@@ -77,7 +77,7 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
      中断した実行を再開する場合と、回答済みUWIや依存の解消・`unhold`で`inbox`へ戻った元の項目を加える場合も、作業の再開前に`atk wi show --pull`で対応表の全件の状態を照会し、`inbox`の項目を同じ操作で`processing`へ移す。
      途中で失敗した場合は、CLIの診断と残った状態を同じ対応表に記録し、未完了の工程から再開する。
    - ユーザーの明示の追加、回答済みUWIから作ったAWIは対応表へ反映して比較の基準を更新する。
-     集合の固定後の追加は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」の基準で扱う。
+     集合の固定後の追加は`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」の基準で扱う。
 2. `atk wi`の`adopt`や`reject`に`--commit`を渡す場合は`--target-repo`に対象worktreeの絶対パスを、それ以外の操作では保存された`target_repo`を使う。
    Gitの起点の比較、実装、検証、commit、レビューには対応表のworktreeと開始時のHEADを使い、別のworktreeや複製元のHEADで代用しない。
 3. frontmatterに`merge_branch`を持つマージ用AWIは計画・実装・実行レビューを省き、implementの「マージ用AWIの処理」に従って直接取り込んで終了する。

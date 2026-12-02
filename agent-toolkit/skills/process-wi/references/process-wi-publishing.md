@@ -15,10 +15,11 @@
   常駐には最終完了が無く、公開単位ごとに検収して取り込みへ戻る。
   優先WIの部分統合が完了した場合は、残りのレーン・WIと起動コマンドの次の通知を待たず、同じ手順で公開へ進める。
   常駐の公開時機は`agent-toolkit:process-loop/references/orchestrator-runtime.md`「継続中の公開と更新」に従う。
-- 新着WIの点検と処理対象への追加の判断は、選定メインが`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」と「処理対象WIの追加」で行う。
+- 選定メインは新着WIを`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で判定する。
+  処理対象への追加は`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」で行う。
   常駐では追加分の実装と公開を並行し、新着の存在だけでpushを止めない。
   手動の単回実行は同じ実行へ加えた項目の必要な工程を終えてから公開へ進む。
-  公開対象は、選定で確定した項目と、`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」で合流した項目である。
+  公開対象は、選定で確定した項目と、`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」で合流した項目である。
   目標が明示されている場合の必要な作業は`agent-toolkit:process-wi/references/process-wi-selection.md`「明示された目標からの実行」に従い、手動の単回実行のそれ以外の新規項目はキューに残す。
 - all-reposの統括は各レーンの統合済みの完全OIDとAWIの状態・延期adoptを検収し、対象ごとの公開担当へ公開・CI・リリース・延期adoptを渡しながら次の実装と統合を続ける。
   ある対象が回答待ちや続行不能でも、独立した他の対象は公開を続ける。

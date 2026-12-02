@@ -50,7 +50,7 @@ frontmatterに`merge_branch`を持つマージ用AWIは、手動の実行では�
 巡回（process-loop）では通常の`lane-NN`へ置き、レーン担当が同じ手順で取り込む。
 
 この条件は作業を伴う回答済みUWIにも適用し、ファイルの変更を伴わない項目も待機状態にせず通常レーンへ記録する。
-追加分の実施担当と資源は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」手順5で比べる。
+追加分の実施担当と資源は`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」手順5で比べる。
 選定上の所属レーンと実施担当は別の事柄であり、専用worktreeを要しない作業でも採否・実施・終了の責任を引き継ぐ。
 外部操作の承認は、レーンへの割り当てとは別に得る。
 `上流投入`が`なし`以外の場合、`上流投入先`には1件以上の空でない文字列のリストを、`上流要求`には空でない文字列を指定し、`なし`の場合は3行とも省略する。

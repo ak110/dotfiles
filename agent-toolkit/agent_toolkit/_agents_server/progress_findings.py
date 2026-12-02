@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     import pathlib
     from collections.abc import Callable, Sequence
 
-    from agent_toolkit._agents_server import progress_evidence
+    from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle
     from agent_toolkit._atk.wi.formatters import NewWorkItem
     from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 
@@ -170,7 +170,7 @@ def transfers(
     import json  # pylint: disable=import-outside-toplevel
     from functools import partial  # pylint: disable=import-outside-toplevel
 
-    from agent_toolkit._agents_server import progress_evidence  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import progress_evidence_lifecycle, progress_history  # pylint: disable=import-outside-toplevel
     from agent_toolkit._agents_server.shared_layout import valid_session_id  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi import headings  # pylint: disable=import-outside-toplevel
     from agent_toolkit._common.wi_layout import DATED_NAME  # pylint: disable=import-outside-toplevel
@@ -178,7 +178,7 @@ def transfers(
     contract = root / "work-contract.md"
     if not contract.is_file():
         return ()
-    body = progress_evidence.checked(partial(progress_evidence.read_evidence, contract), None)
+    body = progress_history.checked(partial(progress_evidence_lifecycle.read_evidence, contract), None)
     if body is None:
         return ("統括が決めた移管の根拠未確認（作業契約を読めない）",)
     prefix = "- 移管: "
@@ -187,7 +187,7 @@ def transfers(
     for line in headings.last_h2_section_lines(body, "完遂事項") or ():
         if not line.startswith(prefix):
             continue
-        row = progress_evidence.checked(partial(json.loads, line.removeprefix(prefix)), None)
+        row = progress_history.checked(partial(json.loads, line.removeprefix(prefix)), None)
         if not isinstance(row, dict):
             details.append("統括が決めた移管の根拠未確認（作業契約の移管行が不正）")
             continue
@@ -204,8 +204,8 @@ def transfers(
         ):
             details.append("統括が決めた移管の根拠未確認（対象・担当の対応を確かめる）")
             continue
-        deadline = progress_evidence.checked(
-            partial(progress_evidence.read_timestamp, row.get("再確認時刻"), now, future=True), None
+        deadline = progress_history.checked(
+            partial(progress_history.read_timestamp, row.get("再確認時刻"), now, future=True), None
         )
         reason = row.get("待機理由")
         waiting = deadline is not None and deadline > now and isinstance(reason, str) and bool(reason.strip())
@@ -231,7 +231,7 @@ def time_overruns(
     from functools import partial  # pylint: disable=import-outside-toplevel
     from statistics import median  # pylint: disable=import-outside-toplevel
 
-    from agent_toolkit._agents_server.progress_evidence import (  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.progress_history import (  # pylint: disable=import-outside-toplevel
         checked,
         evidence_field,
         read_timestamp,
@@ -281,7 +281,7 @@ type Overrun = tuple[str, float, float, int, bool]
 @dataclasses.dataclass(frozen=True)
 class ScopeEvidence:
     observations: frozenset[str]
-    reflections: dict[str, progress_evidence.Reflection]
+    reflections: dict[str, progress_evidence_lifecycle.Reflection]
     ready: set[str]
     unassigned: set[str]
     live_lanes: set[str]
@@ -296,13 +296,13 @@ def inspect_scope(
     now: float,
     processing_times: Callable[[pathlib.Path, float], dict[str, float] | None],
 ) -> ScopeEvidence:
-    from agent_toolkit._agents_server import progress_evidence  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import progress_evidence_lifecycle  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi import constants, listing  # pylint: disable=import-outside-toplevel
 
     key = scope.repository.key
     selected = frozenset(name for target, name in assigned.observation_only if target == key)
     observations = frozenset(listing.recorded_observation_wis(scope, selected=selected))
-    reflections = progress_evidence.read_reflections(scope, observations, now)
+    reflections = progress_evidence_lifecycle.read_reflections(scope, observations, now)
     ready = set(scope.readiness.ready).intersection(entry[0].name for entry in scope.candidates)
     unassigned = {
         wi for wi in ready - observations if (key, wi) not in assigned.selection and assigned.for_wi(key, wi) is False
@@ -371,7 +371,7 @@ def collect_progress_findings(
 ) -> tuple[dict[str, ProgressCategory], progress_evidence.Assignments, set[str], set[str], bool]:
     from functools import cache, partial  # pylint: disable=import-outside-toplevel
 
-    from agent_toolkit._agents_server import progress_evidence  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_history  # pylint: disable=import-outside-toplevel
     from agent_toolkit._agents_server.progress_history import processing_times  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.managed_temp import find_session_temp  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi import constants, headings, uwi_scan  # pylint: disable=import-outside-toplevel
@@ -446,7 +446,9 @@ def collect_progress_findings(
             for entry in scope.entries
             if entry[0].name in old_marks and entry[3] in constants.WI_PROCESSABLE_STATES and entry[4] == constants.WI_TYPE_AWI
         }
-        for wi in progress_evidence.awaiting_push(scope, assigned, frozenset(entry[0].name for entry in scope.entries)):
+        for wi in progress_evidence_lifecycle.awaiting_push(
+            scope, assigned, frozenset(entry[0].name for entry in scope.entries)
+        ):
             unpushed_rows.append((key, wi))
         for wi, (path, body) in sorted(current.items()):
             identity = (key, wi)
@@ -536,18 +538,18 @@ def collect_progress_findings(
             unassigned_target_rows.append((key, len(ready), min(ready)))
         elif assignment == "unknown":
             unconfirmed_rows.append((key, f"対象の稼働担当未確認（処理可能{len(ready)}件）"))
-    for key, issue in progress_evidence.publication_problems(progress, assigned):
+    for key, issue in progress_evidence_lifecycle.publication_problems(progress, assigned):
         lane_issue_rows.append((key, "公開", issue))
-    for key, session, issue in progress_evidence.verification_problems(assigned):
+    for key, session, issue in progress_evidence_lifecycle.verification_problems(assigned):
         lane_issue_rows.append((key, session, issue))
-    for key, session, issue in progress_evidence.review_problems(assigned):
+    for key, session, issue in progress_evidence_lifecycle.review_problems(assigned):
         lane_issue_rows.append((key, session, issue))
     for (key, session), remaining in assigned.lane_pending.items():
         raw_activity = assigned.last_activity.get(session)
-        activity = progress_evidence.checked(partial(progress_evidence.read_timestamp, raw_activity, now), None)
+        activity = progress_history.checked(partial(progress_history.read_timestamp, raw_activity, now), None)
         if activity is not None and now - activity >= WAIT_SECONDS and remaining <= external_waits.get(key, set()):
             remarks.add("遊休")
-    stalled = progress_evidence.stalled_lanes(assigned, now, SELF_CHECK_INTERVAL_SECONDS)
+    stalled = progress_evidence_lifecycle.stalled_lanes(assigned, now, SELF_CHECK_INTERVAL_SECONDS)
     for key, session, activity, latest in stalled:
         received = {wi for owner, target, wi in assigned.receipts if owner == session and target == key}
         if received and not received.intersection(ready_by_target.get(key, ())):

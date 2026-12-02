@@ -2335,8 +2335,8 @@
     "Codex系列名を実行時の完全IDへ解決して工程別の候補を返す。": 1,
     "Windowsでappnameがappauthorとしても付与される二重階層を防ぐ。": 1,
     "候補中のCodex系列名を実行時の完全IDへ解決する。": 1,
-    "実行系の一覧と異なる候補の警告に添える次の操作。": 1,
-    "変更可能設定の複数キーを検証して保存し、保存内容が変わったかを返す。 他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。 統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。": 1
+    "変更可能設定の複数キーを検証して保存し、保存内容が変わったかを返す。 他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。 統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。": 1,
+    "実行系の一覧と異なる候補の警告に添える次の操作。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_connections_test.py": {
     "config connectionsの契約を検証する。": 1
@@ -6363,7 +6363,7 @@
   "agent-toolkit/agent_toolkit/_hooks/improvement_status_advisor.py": {
     "Claude Codeメインの直接応答に該当する報告行があれば、非遮断の通知を返す。": 1,
     "`不要`の理由の先頭に置く区分名。": 1,
-    "書式と区分の定義元は`agent-toolkit:report-to-user/references/main-reporting.md`「進捗報告」にある。通知は区分を本文に挙げる。": 1
+    "区分は`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗報告」とそろえる。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/improvement_status_advisor_test.py": {
     "`improvement_status_advisor`が、改善点の報告の書式と未調査の理由を送達の前後に通知することを確かめる。": 1
@@ -8489,7 +8489,7 @@
     "「原因は未確定だが、既存AWIへ引き継ぎ済み」のように逆接が続く形は、後段の処置・担当を理由にしているため除く。": 1,
     "判定は区分名と冒頭の語句との文字列照合だけとし、理由の意味は推定しない。送達は止めない。": 1,
     "引用と字下げのコード例を除き、項目記号と字下げを外した報告の本文行。": 1,
-    "書式と区分の定義元は`skills/report-to-user/references/main-reporting.md`「進捗報告」にある。警告は区分を本文に挙げ、定義元を読まずに直せるようにする。": 1,
+    "書式と区分の定義元は`skills/report-to-user/references/progress-reporting.md`「進捗報告」にある。警告は区分を本文に挙げ、定義元を読まずに直せるようにする。": 1,
     "気付いた改善点の行。送達ツールでは、30分点検の「改善案:」に続く項目も報告として受け取る。": 1,
     "自動挿入の要素とフェンス内を除いた行。Pythonの`runtime_inserted.report_lines`と同じ境界にし、フェンスの境界はnullで返す。": 1
   },

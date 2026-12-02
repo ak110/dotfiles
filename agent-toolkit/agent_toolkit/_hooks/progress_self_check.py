@@ -63,7 +63,7 @@ _ORPHAN_KEEP_NOTICE_SECONDS = 24 * 60 * 60
 _llm_notice = _notice_formatter(SOURCE)
 
 _SELF_CHECK_NOTICE_BODY = (
-    "通知時刻は点検結果ではない。`agent-toolkit:report-to-user/references/main-reporting.md`「進捗点検」で完成条件の根拠と残工程を照合し、"
+    "通知時刻は点検結果ではない。`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」で完成条件の根拠と残工程を照合し、"
     "差があれば記録を更新して未達と処置を報告してください。"
 )
 _DELEGATED_NOTICE_BODY = "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
@@ -87,7 +87,7 @@ def _number(value: object) -> float | None:
 def _throughput_history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str, int]] | None:
     from functools import partial  # pylint: disable=import-outside-toplevel
 
-    from agent_toolkit._agents_server.progress_evidence import checked  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.progress_history import checked  # pylint: disable=import-outside-toplevel
     from agent_toolkit._common.wi_layout import DATED_NAME  # pylint: disable=import-outside-toplevel
     from agent_toolkit._git import command as git  # pylint: disable=import-outside-toplevel
 
@@ -226,7 +226,7 @@ def _throughput_text(
     from collections import defaultdict  # pylint: disable=import-outside-toplevel
     from functools import partial  # pylint: disable=import-outside-toplevel
 
-    from agent_toolkit._agents_server.progress_evidence import checked, read_timestamp  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.progress_history import checked, read_timestamp  # pylint: disable=import-outside-toplevel
 
     cutoff = previous if previous is not None and 0 <= previous < now else now - SELF_CHECK_INTERVAL_SECONDS
     scopes: dict[pathlib.Path, set[str]] = defaultdict(set)
@@ -436,7 +436,7 @@ def _answered_wi_text(session_id: str, rows: tuple[NewWorkItem, ...], *, process
         f"\n[answered_uwi] 回答済みで未着手のUWI: {len(answered)}件（例 {answered[0]}）。"
         f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category answered_uwi`。"
         "`agent-toolkit:manage-wi/references/answer-transitions.md`「回答後の状態遷移」と"
-        "`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」を使う。"
+        "`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」を使う。"
         f"{action}\n"
     )
 

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from pyfltr.command import execution_slot
 
-from agent_toolkit._agents_server import progress_evidence, progress_findings
+from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_findings
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
@@ -172,9 +172,9 @@ def test_unpushed_integration_uses_tracking_ref_not_old_selection_mark(tmp_path)
         integrated_marks={(repo.key, old), (repo.key, new)}, integrations={(repo.key, new): (head, "main")}
     )
 
-    assert progress_evidence.awaiting_push(scope, assigned, frozenset({old, new})) == (new,)
+    assert progress_evidence_lifecycle.awaiting_push(scope, assigned, frozenset({old, new})) == (new,)
     git_repository.run_git(worktree, "update-ref", ref, "HEAD")
-    assert not progress_evidence.awaiting_push(scope, assigned, frozenset({old, new}))
+    assert not progress_evidence_lifecycle.awaiting_push(scope, assigned, frozenset({old, new}))
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -205,25 +205,27 @@ def test_review_health_uses_current_review_result_not_predecessor(tmp_path, monk
             ),
             session_updated_at=datetime.datetime.fromtimestamp(stamp, datetime.UTC).isoformat(),
         )
-        progress_evidence._read_review(assigned, "reviewer", info, {"対象HEAD": head, "round": round_number}, active, 4000.0)
+        progress_evidence_lifecycle.read_review(
+            assigned, "reviewer", info, {"対象HEAD": head, "round": round_number}, active, 4000.0
+        )
 
     record(1000.0, round_number="1")
-    assert not progress_evidence.review_problems(assigned)
+    assert not progress_evidence_lifecycle.review_problems(assigned)
     record(2000.0)
-    assert progress_evidence.review_problems(assigned) == ((*current_lane, "実行レビュー第2回の未解決1件"),)
+    assert progress_evidence_lifecycle.review_problems(assigned) == ((*current_lane, "実行レビュー第2回の未解決1件"),)
     record(2100.0, active=True, round_number="3")
-    assert not progress_evidence.review_problems(assigned)
+    assert not progress_evidence_lifecycle.review_problems(assigned)
 
     git_repository.run_git(worktree, "commit", "--allow-empty", "-m", "再レビュー対象")
     latest = git_repository.git_output(worktree, "rev-parse", "HEAD")
     recheck = root / "review-arbitrary-name.md"
     recheck.write_text(f"レビューHEAD: {latest}\n未解決の指摘数: 1\n", encoding="utf-8")
     record(2200.0, round_number="1", source=recheck, followups=("再レビューせよ\nround: 2",))
-    assert progress_evidence.review_problems(assigned) == ((*current_lane, "実行レビュー第2回の未解決1件"),)
+    assert progress_evidence_lifecycle.review_problems(assigned) == ((*current_lane, "実行レビュー第2回の未解決1件"),)
     record(2300.0, round_number="3", body=f"レビューHEAD: {latest}\n未解決の指摘数: 2\n")
-    assert progress_evidence.review_problems(assigned) == ((*current_lane, "実行レビュー第3回の未解決2件"),)
+    assert progress_evidence_lifecycle.review_problems(assigned) == ((*current_lane, "実行レビュー第3回の未解決2件"),)
     record(2400.0, round_number="3", body=f"レビューHEAD: {head}\n未解決の指摘数: 2\n")
-    assert not progress_evidence.review_problems(assigned)
+    assert not progress_evidence_lifecycle.review_problems(assigned)
 
 
 @pytest.mark.parametrize(
@@ -292,7 +294,7 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
         session_updated_at="1970-01-01T01:00:00+00:00",
     )
     assigned = progress_evidence.Assignments()
-    progress_evidence._read_review(
+    progress_evidence_lifecycle.read_review(
         assigned, "review", info, {"対象HEAD": first_head, "round": str(initial_round)}, False, 4000.0
     )
     expected = {("review", failure_turn): 3000.0}
@@ -308,7 +310,7 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
     if repeated:
         record.write_text(entry("1970-01-01T00:50:00+00:00", failed), encoding="utf-8")
         missing = progress_evidence.Assignments()
-        progress_evidence._read_review(
+        progress_evidence_lifecycle.read_review(
             missing, "review", info, {"対象HEAD": first_head, "round": str(initial_round)}, False, 4000.0
         )
         assert not missing.review_failures
@@ -353,7 +355,7 @@ def test_publication_progress_distinguishes_ci_correction_from_interruption(tmp_
             LaunchInfo(final_responses=((turn, response),)),
             session_updated_at=datetime.datetime.fromtimestamp(stamp, datetime.UTC).isoformat(),
         )
-        progress_evidence._publication_result(assignments, info, True, 4000.0)
+        progress_evidence_lifecycle.record_publication(assignments, info, True, 4000.0)
         assert assignments.publication_results[tmp_path] == (stamp, expected, None)
 
 
@@ -413,11 +415,13 @@ def test_publication_problem_tracks_the_matched_branch_or_reports_unknown(tmp_pa
     issue = "公開CIの修正待ち"
     assigned = progress_evidence.Assignments(publication_results={tmp_path: (10.0, issue, head)})
     monkeypatch.setattr(
-        progress_evidence, "_matches_branch_head", lambda cwd, branch, oid: (cwd, branch, oid) == (tmp_path, "develop", head)
+        progress_evidence_lifecycle,
+        "_matches_branch_head",
+        lambda cwd, branch, oid: (cwd, branch, oid) == (tmp_path, "develop", head),
     )
-    assert progress_evidence.publication_problems(snapshot, assigned) == ((a.key, issue),)
+    assert progress_evidence_lifecycle.publication_problems(snapshot, assigned) == ((a.key, issue),)
     assigned.publication_results[tmp_path] = (10.0, issue, None)
-    findings = progress_evidence.publication_problems(snapshot, assigned)
+    findings = progress_evidence_lifecycle.publication_problems(snapshot, assigned)
     assert findings == ((f"{a.key}、{b.key}", f"公開結果の系統を未確認（{issue}）"),)
 
 
@@ -675,7 +679,7 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
     monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
     overdue = tuple((name, 10000.0 + index * 60, 600.0, 3, False) for index, name in enumerate(overrun_names))
     monkeypatch.setattr(progress_findings, "time_overruns", lambda *_args, **_kwargs: (overdue, ()))
-    monkeypatch.setattr(progress_evidence, "awaiting_push", lambda *_args: tuple(unpushed_names))
+    monkeypatch.setattr(progress_evidence_lifecycle, "awaiting_push", lambda *_args: tuple(unpushed_names))
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(old_names)), tmp_path)
     snapshot = ProgressWiSnapshot(new_wis, (scope,), (repo,))
     monkeypatch.setattr(listing, "progress_wi_snapshot", lambda *_args, **_kwargs: snapshot)

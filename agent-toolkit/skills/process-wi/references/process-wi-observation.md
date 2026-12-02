@@ -94,7 +94,7 @@ atk run-script pick-wi-check -- <選定YAML> --handoff-observation <WI名> --lan
    人間由来の条件は、ユーザーが既に完了を指示した場合を除き、手順4のUWIでユーザーの判断を求める。
    採用後の発生は、振り返りの効果確認の工程で`atk run-script effect-candidates`が確認待ちとして並べる（`agent-toolkit:process-wi/references/effect-records.md`）。
    それ以外の観測待ちの項目（後続の実行でエージェントが前提を整えられる項目）は、必要なUWIと依存を手順4で保存するまで`processing`のまま保つ。
-7. 観測で完成条件を満たせなかった項目は、観測結果を引き継ぎ、`agent-toolkit:process-wi/references/process-wi-additions.md`「既存WIの再開」の`--reopen-wi`と`--new-plan`で元の計画から再開する。
+7. 観測で完成条件を満たせなかった項目は、観測結果を引き継ぎ、`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「既存WIの再開」の`--reopen-wi`と`--new-plan`で元の計画から再開する。
    担当側で満たせない外部の前提で進められない場合だけ、試した代替手段と結果を`reimplement`で記録し、終了区分を`終了しない`として、記録の成功を確かめてから`atk wi return-to-inbox <ファイル名> --target-repo=<対象リポジトリの絶対パス>`で戻す。
    追記に失敗した項目は`processing`のまま保つ。
 

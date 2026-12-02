@@ -85,7 +85,7 @@ SOFTWARE.
     残る作業に関わる主張だけを確かめ直し、前の自己申告の成功を証拠にしない。
     引き継いだものとやり直したものを分けて報告する。
   - `skills/ketchup/SKILL.md`。
-    取り込み先は`skills/report-to-user/references/main-reporting.md`「進捗報告」（ユーザーは自分の最後の発話までを覚えている前提で書く）。
+    取り込み先は`skills/report-to-user/references/progress-reporting.md`「進捗報告」（ユーザーは自分の最後の発話までを覚えている前提で書く）。
   - `skills/poteto-mode/references/codex-tools.md`。
     取り込み先は`skills/host-codex/SKILL.md`（ツールの対応表の形式だけ）。
 - 改変: 日本語へ翻訳し、既存の委譲と復元の手順へ要約・再構成して組み込んだ。

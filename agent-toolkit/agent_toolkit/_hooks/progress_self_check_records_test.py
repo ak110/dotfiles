@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._agents_server import progress_evidence, progress_findings
+from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_findings
 from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._common import session_registry, session_state
 from agent_toolkit._hooks import progress_self_check
@@ -45,7 +45,7 @@ def test_freeform_assignment_does_not_hide_progress_counts(tmp_path, monkeypatch
         result, "owner", dict.fromkeys(launches), {}, 0.0, lambda *_: None, target_keys=((common, "repo"),)
     )
     monkeypatch.setattr(session_registry, "resolve", resolve)
-    monkeypatch.setattr(progress_evidence, "_publication_common", lambda _path: common)
+    monkeypatch.setattr(progress_evidence_lifecycle, "publication_common", lambda _path: common)
     for session in launches:
         progress_evidence._assigned_session(scan, session, {"owner_agent_id": "main"}, tmp_path)
     assert result.complete

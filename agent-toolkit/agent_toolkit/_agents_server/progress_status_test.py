@@ -6,7 +6,7 @@ import sys
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import progress_evidence, progress_status
+from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_status
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
 
@@ -158,7 +158,7 @@ def test_quiet_lane_distinguishes_live_commands_from_a_stall(tmp_path, monkeypat
         },
         lane_records={lane: progress_evidence.LaneEvidence("lane-01", frozenset({"a.md"}), frozenset())},
     )
-    monkeypatch.setattr(progress_evidence, "_last_commit", lambda *_: 100)
+    monkeypatch.setattr(progress_evidence_lifecycle, "_last_commit", lambda *_: 100)
     report = progress_status.Report()
     progress_status._sessions(report, assigned, {lane: worker}, 2000)  # noqa: SLF001  # pylint: disable=protected-access
     assert report.lanes[0]["command_active"] is worker
