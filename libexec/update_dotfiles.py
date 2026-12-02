@@ -88,7 +88,7 @@ import update_dotfiles_git  # noqa: E402  # pylint: disable=wrong-import-positio
 import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
 import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
 import update_dotfiles_stages  # noqa: E402  # pylint: disable=wrong-import-position
-from agent_toolkit._common import dotfiles_mode, plugin_environment, process_tree  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._common import dotfiles_mode, native_launch, process_tree  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_process import run_git_pull  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_runtime import child_env  # noqa: E402  # pylint: disable=wrong-import-position
 
@@ -227,7 +227,7 @@ def _prepare_agent_toolkit_environment(total: int, *, timeout: float | None = No
         update_dotfiles_runtime.logger.info("%s: minimalのため省略（agent-toolkitを導入しない）", title)
         return
     plugin_root = update_dotfiles_runtime.DOTFILES_ROOT / "agent-toolkit"
-    argv = plugin_environment.launch_tool_command(plugin_root, "--prepare", "agent_toolkit/atk.py")
+    argv = native_launch.launch_tool_command(plugin_root, "--prepare", "agent_toolkit/atk.py")
     returncode, _ = _run_step(
         1,
         total,
