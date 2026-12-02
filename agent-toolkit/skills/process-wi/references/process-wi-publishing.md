@@ -106,7 +106,8 @@ process-loopで「後続に使う改善の先行」を選んだ時は、公開�
 3. 公開の開始時に、実際に含む全てのcommitとWI、入力SHA、検証とCIの担当と実行識別子、未完了の群の再開位置を既存の進捗記録へ対応付ける。
    publish-changesの「push前」に従う。
 4. 入力SHAのCIと公開後の操作を検収して次の公開単位へ進む（各単位の成功と全件の完了を区別する）。
-   CI失敗は履歴の差し戻しをせず、`agent-toolkit:process-wi/references/process-wi-ci-fix.md`の修正レーンで直し、次のpushに入れる（fix-forward）。
+   CI失敗は`agent-toolkit:publish-changes/references/ci.md`「選択の流れ」で分類する。
+   同じ公開系列で直すものは履歴の差し戻しをせず、`agent-toolkit:process-wi/references/process-wi-ci-fix.md`の修正レーンで直して次のpushに入れる（fix-forward）。
    失敗は未完了として記録し、修正を統合した次のOIDの公開を塞がない。
    master等へのリリースは、そのリリース単位のCI成功を条件とし、通常のベースブランチへのpushと区別する。
 
@@ -132,7 +133,9 @@ process-loopで「後続に使う改善の先行」を選んだ時は、公開�
 7. 生成物を同期し、リリースの検査がバージョン更新を求める公開先へ出す時だけ、publish-changesの「バージョンと生成物」に従って採番する。
    採番と生成物の同期は公開担当が自分の準備用worktreeで行い、統括は公開対象と範囲、統合先、選定原本を渡して、準備のための別レーンを起動しない（手順は`agent-toolkit:delegate/roles/publication.subagent.md`「生成物とpush」）。
    公開の実行と委譲・検収は`publication`の役割文書（委譲元向け）に従う。
-   CIの監視で失敗したjobを見たら、全pipelineの終了を待たずに入力SHA・job・診断・残る監視の識別子をCI修正担当へ渡す。
+   CIの監視で失敗したjobを見たら、全pipelineの終了を待たずに入力SHA・job・診断・残る監視の識別子を起動元へ知らせる。
+   失敗は`agent-toolkit:publish-changes/references/ci.md`「選択の流れ」で分類する。
+   同じ公開系列の修正が必要な場合だけ、これらの情報をCI修正担当へ渡す。
    CI修正担当は、`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「検証またはCIの失敗」に従う。
    継続中のjobの監視と最終SHAの全体のCIの成功の確認は保ち、終了時の一括通知しかない監視では既存の公開状態の照会を並行して使って途中の失敗を得る。
 8. 主作業ツリーの書き込み所有権は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「書き込み所有権とレーンの境界」に従う。
