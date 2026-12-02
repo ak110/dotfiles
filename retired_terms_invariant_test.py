@@ -153,6 +153,16 @@ _RETIRED_TERMS = (
                 line_exact=f'_AMBIGUOUS_USER_TERM = "{_AMBIGUOUS_USER_TERM}"',
             ),
             _AllowedLocation(
+                "agent-toolkit/agent_toolkit/_plan/review_contract.py",
+                line_exact=(
+                    rf'_LEGACY_QUOTE_LABEL = re.compile(r"(?:{_AMBIGUOUS_USER_TERM}|ユーザー)の発話（統括会話 [^\n]+）[:：]")'
+                ),
+            ),
+            _AllowedLocation(
+                "agent-toolkit/agent_toolkit/_plan/review_contract_test.py",
+                line_exact=f'@pytest.mark.parametrize("label", ["{_AMBIGUOUS_USER_TERM}の発話", "ユーザーの発話"])',
+            ),
+            _AllowedLocation(
                 "agent-toolkit/skills/atk-mode/fixtures/multi-turn/protection_removal_agent/private/comparisons.jsonl",
                 line_substring=(
                     "既存validateの同じ完成条件を根拠に、"

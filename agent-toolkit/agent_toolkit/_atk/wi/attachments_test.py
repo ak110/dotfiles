@@ -7,7 +7,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.wi import attachments, bulk, sync
+from agent_toolkit._atk.wi import attachments, bulk_sync, sync
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.wi_entry_files import entry_path
 
@@ -54,7 +54,7 @@ def test_attachments_sync_and_remove(
         sync.pull(first)
         assert [path.name for path in attachments.paths(first, _NAME)] == [image.name]
         if not single:
-            bulk._remove_candidates(first, [(wi, "", "", "inbox", "awi")], note=None)  # noqa: SLF001
+            bulk_sync.remove_candidates(first, [(wi, "", "", "inbox", "awi")], note=None)
     if single:
         _command(first, monkeypatch, "rm", _NAME, "--target-repo=github.com/example/foo")
         assert not attachments.paths(first, _NAME)

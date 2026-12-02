@@ -541,7 +541,7 @@ def test_prune_drops_dead_generations_but_keeps_unseen_live_and_unknown_processe
     dead.is_running.return_value = False
     detached.is_running.return_value = True
     unknown.is_running.side_effect = psutil.AccessDenied(404)
-    known = cast(set[psutil.Process], {root, dead, replacement, detached, unknown})
+    known: set[psutil.Process] = {root, dead, replacement, detached, unknown}
     process_loop_cli_monitor._prune_exited_descendants(  # pylint: disable=protected-access
         known, [cast(psutil.Process, replacement)], root.pid
     )

@@ -1,10 +1,10 @@
 ---
-verified-digest: 0294a8f6f7f70979719939669a0cb9bbf79defc1cbbb88714c701ab5e1041198
+verified-digest: 6a38f7a50a255ec46ce0f6b77be78e1656fa498ebd11665b4a9cbcb4c324ad90
 name: git-sync-interleavings
 user-invocable: false
 description: >
-  private-notesのGit同期（`git_sync.py`、`git_sync_lock.py`、`wi/sync.py`、`wi/background_sync.py`）の
-  ロック、pull、push、commit、分岐とrebaseの扱いを変える時と、それらへ触れた変更を検査せずに統合した後に、
+  private-notesのGit同期のロック、pull、push、commit、分岐とrebase、WIの適用直前の照合を変える時と、
+  それらへ触れた変更を検査せずに統合した後に、
   並行する複数の実行主体の全ての順序で更新が失われないかを確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_atk/git_sync.py
@@ -13,6 +13,8 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/wi/sync.py
   - agent-toolkit/agent_toolkit/_atk/wi/background_sync.py
   - agent-toolkit/agent_toolkit/_atk/wi/background_sync_test.py
+  - agent-toolkit/agent_toolkit/_atk/wi/bulk_sync.py
+  - agent-toolkit/agent_toolkit/_atk/wi/bulk_sync_test.py
   - agent-toolkit/agent_toolkit/_atk/wi/mutations/transitions.py
   - agent-toolkit/agent_toolkit/_atk/wi/mutations/transition_preflight.py
   - agent-toolkit/agent_toolkit/_git/command.py
@@ -30,10 +32,11 @@ verifies:
 ## 実行
 
 裏の同期（`wi/background_sync.py`のworkerが、WIの操作とは別にremoteと受信・送信する処理）の停止位置を固定した補助試験も行う。
-この試験だけで網羅検査を代用しない。
+一括操作の候補照合は、別cloneが候補の確認中に既存候補を編集して新着を送る順序を固定し、確認済みで変更のない候補だけが反映されることを確かめる。
+いずれの試験も網羅検査を代用しない。
 
 ```bash
-uv run --frozen pytest -q -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/wi/background_sync_test.py
+uv run --frozen pytest -q -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/wi/{background_sync_test,bulk_sync_test}.py
 ```
 
 workerの最初の受信・送信を一時停止し、通信中に別の主体が作業ツリーのロックを取得できることを確かめる。
@@ -155,6 +158,11 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 - 版の記録と対象変更後の追従は、`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」「追従の手順」に従う。
   本リポジトリではpyfltrの`ci`とcommit時の`fast`で記録を検査する。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/git-sync-interleavings/SKILL.md`で記録を進める。
+- 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
+  境界と実Gitの補助試験は`verifies`の対象に含める。
+  既に受け取った候補の絞り込みや表示だけを変えた時は、一括CLIの試験で確かめる。
+  `wi/bulk.py`で受信・確認・適用の順序を変える時や、`wi/mutations/transition_cli.py`で送信設定の渡し方を変える時は、同期境界の変更として検証する。
+  一括の候補取得と適用直前の受信は`pull_remote`を使い、旧形式の移行や送信を行わない。
 - Gitの起動、ロックの区間、remoteへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で拾う。
   WIの状態遷移の流れ（`push_pending`の有無、commitの単位）を変えた時は`_atk_update`を合わせる。
 - 検査が働くことは、`git_sync.py`の一時的な複製へ次の変異を適用し、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first`で確かめた。
@@ -175,6 +183,12 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   裏の同期の補助試験も18件成功した。
   網羅検査は共有の同期処理の性質を確かめる。
   一括指定の候補選定・確認・適用直前の照合は、一括操作のCLI試験で別に確かめる。
+- 2026年12月2日の境界分離後、Linuxで全6シナリオの1,639通りと実Gitの補助試験19件を実行した。
+  既知の98通り以外の違反は無かった。
+  一括の補助試験では、変更のない確認済みの候補だけが処理されることを確認した。
+- 2026年12月2日に受信を旧形式の移行から分け、Linuxで全6シナリオの1,639通りを再検査した。
+  既知の98通り以外の違反は無かった。
+  一括のadoptとrejectに`--skip-push`を渡す実Gitの対照では、旧予約があってもremoteの参照を変えずに対象の変更をローカルへ確定した。
 - workerの場合は一時複製の`background_sync.py`のrebaseに`-Xtheirs`を加えた。
   `worker-conflict`の最初の順序で、worker側の送信によって競合を保つ性質が破れた。
   worktreeには変異を適用していない。

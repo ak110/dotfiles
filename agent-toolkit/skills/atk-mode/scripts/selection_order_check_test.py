@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
+import selection_compact
 import selection_contract
 
 _REASON = "担当を起動できない。証拠は起動ログ。修正の配布後に解除する。"
@@ -74,3 +75,52 @@ def test_urgent_without_reason_is_rejected() -> None:
     facts["08-urgent.md"]["priority_reason"] = " "
     with pytest.raises(ValueError, match="08-urgent.md"):
         _check(facts, {"01-old.md"}, set())
+
+
+@pytest.mark.parametrize(("urgent_first", "reason"), [(True, ""), (False, ""), (False, "01-old.mdの成果を先に使う")])
+def test_selection_records_when_urgent_cannot_be_first(urgent_first: bool, reason: str) -> None:
+    names = ["01-old.md", "08-urgent.md"]
+    if urgent_first:
+        names.reverse()
+    original_facts = _facts()
+    facts = [dict(original_facts[name], staleness={"status": "current"}) for name in names]
+    items = [{"WI": name, "レーン": "lane-01"} for name in names]
+    if reason:
+        next(row for row in items if row["WI"] == "08-urgent.md")["優先着手できない理由"] = reason
+        next(fact for fact in facts if fact["filename"] == "08-urgent.md")["prerequisites"] = ["01-old.md"]
+    if not urgent_first and not reason:
+        with pytest.raises(ValueError, match="urgentをlane-01の通常WIより先に置く"):
+            selection_compact.compact_selection({"選定": items}, facts)
+    else:
+        selected, _ = selection_compact.compact_selection({"選定": items}, facts)
+        ordered = cast(list[dict[str, str]], selected["選定"])
+        assert [row["WI"] for row in ordered] == names
+        assert ordered[-1].get("優先着手できない理由", "") == reason
+
+
+@pytest.mark.parametrize("dependent", [False, True])
+def test_two_urgent_wis_fit_the_single_available_lane(dependent: bool) -> None:
+    first, second = "08-urgent.md", "09-urgent.md"
+    facts = [dict(_facts()[name], staleness={"status": "current"}) for name in (first, second)]
+    if dependent:
+        facts[1]["prerequisites"] = [first]
+    items = [{"WI": name, "レーン": "lane-01"} for name in (first, second)]
+    selected, count = selection_compact.compact_selection({"選定": items}, facts)
+    assert count == 2 and selection_contract.lane_bound(count) == 1
+    ordered = cast(list[dict[str, str]], selected["選定"])
+    assert [row["WI"] for row in ordered] == [first, second]
+    with pytest.raises(ValueError, match="同じレーン|レーン数が上限"):
+        selection_compact.compact_selection({"選定": [items[0], {**items[1], "レーン": "lane-02"}]}, facts)
+
+
+def test_regenerated_scope_uses_current_priority_without_new_arrival() -> None:
+    first, second, new = "01-old.md", "02-old.md", "03-old.md"
+    facts = [dict(_facts()[name], staleness={"status": "current"}) for name in (first, second, new)]
+    facts[1].update(priority="urgent", priority_reason=_REASON)
+    rows = [{"WI": name, "レーン": "lane-01"} for name in (second, first)]
+    with pytest.raises(ValueError, match="着手できる候補に割当がない"):
+        selection_compact.compact_selection({"選定": rows}, facts)
+    scoped, _ = selection_compact.compact_selection({"選定": rows}, facts, names={first, second})
+    assert [row["WI"] for row in cast(list[dict[str, str]], scoped["選定"])] == [second, first]
+    with pytest.raises(ValueError, match="urgentをlane-01の通常WIより先"):
+        selection_compact.compact_selection({"選定": rows[::-1]}, facts, names={first, second})
