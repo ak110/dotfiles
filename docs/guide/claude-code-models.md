@@ -128,7 +128,7 @@ orchestrate、対話中のメインと軽量起動は対象外である。
 
 Claude Codeの[advisor](https://code.claude.com/docs/en/advisor)は、全会話を読む別モデルへの追加相談で、呼び出すたびにそのモデルの使用量が加わる。
 [Ultracode](https://code.claude.com/docs/en/model-config#adjust-effort-level)は動的なワークフローを構成する設定で、effortとは別の機能である。
-追加する場合は、既存の委譲・独立文脈レビューと役割が重ならないか、相談や作業構成にかかる費用を含めて比較する。
+追加する場合は、既存の委譲・独立コンテキストレビューと役割が重ならないか、相談や作業構成にかかる費用を含めて比較する。
 
 agent-toolkitには、advisorとは別に、委譲先が自分を起動した委譲元へ助言を求める仕組みがある。
 委譲元は委譲先の会話の抜粋だけを読んで助言を返すため、会話全体を読むadvisorより追加の使用量が小さく、Codexなどの委譲先でも使える。

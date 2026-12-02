@@ -16,7 +16,7 @@ agent-toolkitの規範は、全エージェントへ常に読み込ませるフ�
 委譲先の判定は`agent_toolkit/_common/delegated_session.py`が持ち、`AGENT_TOOLKIT_DELEGATED_SESSION`が`1`の場合と`AGENT_TOOLKIT_OWNER_SESSION`が設定されている場合を`agents_server`の子とする。
 後者を併用するのは、Codex backendがstatusline表示の判定のために子のApp Serverから前者を除くためである。
 知識境界として、条文の本文は入口と手順書が持ち、フックは所在を示すだけ、`agents_server`は原本から節を切り出し、宣言された資料を入れるだけで、内容を判定しない。
-Claude Codeの`additionalContext`文字列は10,000文字の上限へ合わせ、最大構成の追加文脈を同上限内に保つテストを`agent-toolkit/agent_toolkit/_hooks/rules_context_startup_test.py`へ置く。
+Claude Codeの`additionalContext`文字列は10,000文字の上限へ合わせ、最大構成の追加コンテキストを同上限内に保つテストを`agent-toolkit/agent_toolkit/_hooks/rules_context_startup_test.py`へ置く。
 ファイル保存と2,000文字のプレビューは別の出力契約として扱い、それぞれの観測条件と保証範囲を監査記録へ残す。
 Codex backendの子のApp Serverへ`AGENT_TOOLKIT_DELEGATED_SESSION`を渡す案はClaude委譲先の中で起動したCodex委譲先がstatusline表示でClaude委譲先と誤判定されるため採らない。
 全エージェントへ常に読み込ませる規範ファイルを廃止した経緯は、削除前の撤去台帳`docs/development/removed-mechanisms-hooks.md`「常時規範と委譲のスキル」にある（読み方は[索引](index.md)）。
@@ -43,11 +43,11 @@ dotfilesがホストを限って配る`*.local.md`もある。
 却下した代替案は次の2つである。
 `SessionStart`・`SubagentStart` hookで`*.local.md`の本文を注入する案は、出力量がホストごとに変わる。
 hookの通知へ規範の本文を差し込まない方針（`agent-toolkit/skills/atk-mode/references/agent-documents.md`「置き場所と配送」）にも反する。
-作業に該当しないファイルも毎回の起動で文脈へ入り、hookの信頼登録を要する条件もCodexのメインに残る。
+作業に該当しないファイルも毎回の起動でコンテキストへ入り、hookの信頼登録を要する条件もCodexのメインに残る。
 `agents_server`の`developerInstructions`へ本文を連結する手段だけで届ける案は、Codexのメインとネイティブのサブエージェントに届かず不足する。
 この連結は`agents_server`の委譲先へ届ける手段として併用する（`design-agents-server-instructions.md`「委譲先への指示と起動時の規範」）。
 会話圧縮の後は、読込指示が対象とする規範本文を再取得する。
-ツールで読んだ本文は会話履歴の一部であり、圧縮で文脈から失われるためである。
+ツールで読んだ本文は会話履歴の一部であり、圧縮でコンテキストから失われるためである。
 起動・再開指示に同じファイルの本文が境界付きで含まれる場合は、読込指示の側で読み直さない。
 
 容量超過時の整理は`agent-basics/skills/agent-document-standards/references/agent-documents-additions.md`「記述量の水準」に従う。

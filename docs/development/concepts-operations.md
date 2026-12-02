@@ -21,7 +21,7 @@
 ## [`atk`の出力と操作](concepts-workflows.md#atkの出力と操作)
 
 - `atk`は、受け取るエージェントが次の判断に使う行だけを出力し、人とエージェントで出力形式を分ける。
-- 文脈の長さや使用量はエージェントへ渡さず、人の端末だけに表示する。
+- コンテキストの長さや使用量はエージェントへ渡さず、人の端末だけに表示する。
 
 ## [AWI・UWIの本文と投入](concepts-wi-drafting.md#awiuwiの本文と投入)
 
@@ -92,7 +92,7 @@
   メタ分析はキューごとに1回、調査は私用環境の1台だけで実行する。
   調査の提案は確認UWI 1件で届け、選ばれた提案だけをAWIにする（[本文](concepts-session-review.md#週次の外部情報の調査)、2026年11月23日のユーザー要求）。
 
-## [Codexの文脈長設定](concepts-codex-context.md#codexの文脈長設定)
+## [Codexのコンテキスト長設定](concepts-codex-context.md#codexのコンテキスト長設定)
 
 - 自動圧縮の境界はClaude Code（`autoCompactWindow`）とCodex（`model_auto_compact_token_limit`）で400kにそろえ、Codexの`model_context_window=1000000`は保つ。
   250kは小さすぎる（2026年11月23日のユーザー指示。それまでのCodexの900kを置き換えた）。

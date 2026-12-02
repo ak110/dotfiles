@@ -127,8 +127,8 @@ JSONでは欄の値ごと、通常の標準出力では全体で数え、同じ�
 
 ## UserPromptSubmit
 
-エージェントがそのターンの応答を作る前に、`hookSpecificOutput.additionalContext`でユーザー発話の前に文脈を差し込む。
-Claude Codeでは`decision`と独立に差し込め、標準出力へ書いたテキストも文脈に加わる。
+エージェントがそのターンの応答を作る前に、`hookSpecificOutput.additionalContext`でユーザー発話の前にコンテキストを差し込む。
+Claude Codeでは`decision`と独立に差し込め、標準出力へ書いたテキストもコンテキストに加わる。
 Codexでは`hookSpecificOutput.hookEventName`に`UserPromptSubmit`を指定して`additionalContext`を返す。
 
 ## 組織向け設定

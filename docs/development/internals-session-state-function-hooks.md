@@ -37,13 +37,13 @@ Stop内部で発行した終了要求は終了要求ファイルで管理し、`
 保持期限の管理とファイル回収処理は`agents_exit_session.sweep_function_hook_files`が担当する。
 各ファイルに保存する文字列は、用途ごとに定めた固定値に限る。
 
-## 会話内操作の要求と再開
+## 会話内操作のリクエストと再開
 
-MCP・設定hookとmodは、`ui-request-{session_id}-{要求ID}.txt`と`ui-response-{session_id}-{要求ID}.txt`で期限付きの要求と応答を交換する。
+MCP・設定hookとmodは、`ui-request-{session_id}-{リクエストID}.txt`と`ui-response-{session_id}-{リクエストID}.txt`で期限付きのリクエストと応答を交換する。
 これらは`ui-requests/{セッションIDのASCII和を64で割った余りの2桁hex}/`へ置き、終了目印など過去会話の状態をポーリングの列挙対象から分離する。
-分割先は固定64ディレクトリに限り、要求・応答ファイルには既存の保持期限による回収も適用する。
-Python側が要求をatomicに保存し、modが同じ要求IDの描画・予約・観測結果を書く。
-同期要求は呼び出し元がfinallyで両ファイルを回収し、非同期観測は応答後、未処理要求は期限後に`_common/function_hook_requests.py`が回収する。
+分割先は固定64ディレクトリに限り、リクエスト・応答ファイルには既存の保持期限による回収も適用する。
+Python側がリクエストをatomicに保存し、modが同じリクエストIDの描画・予約・観測結果を書く。
+同期リクエストは呼び出し元がfinallyで両ファイルを回収し、非同期観測は応答後、未処理のリクエストは期限後に`_common/function_hook_requests.py`が回収する。
 許可判定用の対話APIは`$.session.surfaces()`が返す対話画面の種別・実行中の版・実効autoModeを取得し、承認要求と実入力の一致を確認する側へ結果を渡す。
 
 `restart-{session_id}.txt`はmodが所有する1回限りの再開印である。
@@ -55,7 +55,7 @@ modの会話状態には描画本文・処理済みID・バックグラウンド
 切替後にも読み返す本文は、transcriptに残るツール入力から描く。
 
 Code Modeの通常awaitでは、内側Bashの`tool_use_id`を圧縮の待機識別に使う。
-設定PreToolUseが`repl_`付きBashの開始を、PostToolUse・PostToolUseFailureが終了を同じ要求形式でmodへ渡す。
+設定PreToolUseが`repl_`付きBashの開始を、PostToolUse・PostToolUseFailureが終了を同じリクエスト形式でmodへ渡す。
 この待機は`replExpiresAt`を持ち、TaskStopとStopの`background_tasks`一覧による回収から除く。
 外側REPLのtask IDとの対応は作らない。
 REPL内のツール呼び出しは実行中のセッション記録にまだ無い場合がある（[観測と再検証](audit-records-hooks-protocol.md#agent-toolkitskillshost-claude-codeskillmdcode-modeでのツールの探索と実行結果の回収2026年11月25日)）。

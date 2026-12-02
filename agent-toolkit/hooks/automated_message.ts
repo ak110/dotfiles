@@ -27,7 +27,7 @@ export function automatedMessage(source: string, kind: string, body: string): st
 
 // 本文を次のターンの入力として会話へ投入する。Claude Codeはpluginのpromptを会話がidleになってから実行するため、
 // 実行中のターンには届かず、ターンの終了後にこの本文だけで新しいターンが始まる。
-// 実行中のターンへ届ける本文は、hookの要求への応答（`ui_requests.tsx`の`reason`）に載せ、hookがツール結果へ添える。
+// 実行中のターンへ届ける本文は、hookのリクエストへの応答（`ui_requests.tsx`の`reason`）に載せ、hookがツール結果へ添える。
 export async function startNextTurn($: EngineInterface, text: string): Promise<void> {
   const bounded = text.length <= HOOK_CONTEXT_CHARS || Array.from(text).length <= HOOK_CONTEXT_CHARS
     ? text

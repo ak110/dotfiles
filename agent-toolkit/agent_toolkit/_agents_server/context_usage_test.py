@@ -236,8 +236,8 @@ async def test_agent_list_and_show_omit_context_usage(
 ) -> None:
     """`list`・`show`は受信主体ごとに分類した項目だけを返す。
 
-    エージェント環境では文脈量も、状態ファイルへ加わった未分類の値（費用、キャッシュ量、利用枠の使用率）も返さず、
-    状態・ラベル・経過など判断に使う項目を返す。人の端末では分類済みの文脈量だけを加える。
+    エージェント環境ではコンテキスト量も、状態ファイルへ加わった未分類の値（費用、キャッシュ量、利用枠の使用率）も返さず、
+    状態・ラベル・経過など判断に使う項目を返す。人の端末では分類済みのコンテキスト量だけを加える。
     """
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")

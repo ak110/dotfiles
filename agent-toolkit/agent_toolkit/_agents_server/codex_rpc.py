@@ -182,7 +182,7 @@ class JsonRpcProcess:
         self._initialization_stage = "process_started"
         _LOG.info("Codex App Server初期化段階: %s", self.initialization_diagnostic())
         try:
-            # 子プロセスが応答を返さないまま生存する場合、読取taskが失敗しても要求の応答futureは解消しない。
+            # 子プロセスが応答を返さないまま生存する場合、読取taskが失敗してもリクエストの応答futureは解消しない。
             async with asyncio.timeout(shared_state.SESSION_INITIALIZATION_TIMEOUT):
                 self._initialization_stage = "initialize_requested"
                 initialize_result = await self.request(

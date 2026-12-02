@@ -15,7 +15,7 @@ from agent_toolkit._agents_server import claude, claude_plugins, claude_stream, 
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_support import AssistantMessage, ManualObserver, QueueClaudeClient, ResultMessage
 
-# 所有loopと実helperの接続、およびSDK制御要求の故障境界を直接検証する。
+# 所有loopと実helperの接続、およびSDK制御リクエストの故障境界を直接検証する。
 # pylint: disable=protected-access
 
 
@@ -140,7 +140,7 @@ async def test_reload_failure_keeps_connection_and_completes_followup(
                 attempted.set()
 
     async def control(_payload: dict[str, str], **_kwargs: Any) -> dict[str, Any]:
-        raise RuntimeError("SDK制御要求の失敗")
+        raise RuntimeError("SDK制御リクエストの失敗")
 
     def copy_failure(_source: pathlib.Path, _target: pathlib.Path, **_kwargs: Any) -> None:
         raise OSError("複製失敗")

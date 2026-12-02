@@ -1,4 +1,4 @@
-"""通常CodexのMCP要求が付けるthreadIdから、親と復旧対象を分離する。"""
+"""通常CodexのMCPリクエストが付けるthreadIdから、親と復旧対象を分離する。"""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import registry_index, session_registry, state_paths
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 
-# SDKが登録する公開要求の境界とMCPの起動寿命を、モデルを呼ばずに接続する。
+# SDKで受ける公開MCPリクエストの境界とMCPの起動寿命を、モデルを呼ばずに接続する。
 # pylint: disable=protected-access
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 

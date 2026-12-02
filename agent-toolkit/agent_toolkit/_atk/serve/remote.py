@@ -45,7 +45,7 @@ _PYTHON_MINOR = "3.15"
 
 _PREPARE_TIMEOUT_SEC = 60.0
 # 版の照会の上限秒数。`uv python list`はPATHの全てのPythonを調べ、応答しない1つで止まるが、
-# `uv run`は最初に見つけたPythonで起動できる。照会だけで要求の期限を費やさず、単発の`read`の30秒でも起動を試す時間を残す。
+# `uv run`は最初に見つけたPythonで起動できる。照会だけで操作全体の期限を費やさず、単発の`read`の30秒でも起動を試す時間を残す。
 _RESOLVE_TIMEOUT_SEC = 10.0
 
 _HELPER_UV_CACHE = ".cache/agent-toolkit/remote-helper-uv"
@@ -311,7 +311,7 @@ async def _launch(
 ) -> tuple[str, bytes]:
     """`uv run`で起動したPythonへ`python -B`以降の`program`を渡して単発SSHで実行し、起動できた版と標準出力を返す。
 
-    単発の要求では、同じ要求の開始・結果の通知を標準エラー出力の独立した行から読む。
+    単発のリクエストでは、同じリクエストの開始・結果の通知を標準エラー出力の独立した行から読む。
     開始後の操作の失敗や結果不明では起動し直さず、起動前の失敗だけを次の試行へ渡す。
     接続先へ接続できない失敗は、選び直しても変わらないためそのまま送出する。
     版の照会と全ての試行は`timeout`秒の1つの期限を共有し、期限に達すると上限を`timeout`秒とする`subprocess.TimeoutExpired`を送出する。
@@ -349,7 +349,7 @@ async def _launch(
                 if returncode == _SSH_CONNECTION_FAILED:
                     raise failure
     except subprocess.TimeoutExpired as error:
-        # 期限に達した段階へ渡した残り時間ではなく、要求全体の上限を示す。
+        # 期限に達した段階へ渡した残り時間ではなく、操作全体の上限を示す。
         raise subprocess.TimeoutExpired(error.cmd, timeout) from None
     assert failure is not None
     raise failure
@@ -368,7 +368,7 @@ async def run_remote_helper(
     """リモートヘルパーを単発SSHで起動し、標準出力をUTF-8文字列で返す。
 
     Pythonの版、依存の取得、失敗、期限と停止の扱いは`_launch`に従う。
-    ヘルパーを読み込んだ後、操作の開始と結果を要求識別子付きで通知する。
+    ヘルパーを読み込んだ後、操作の開始と結果をリクエスト識別子付きで通知する。
     """
     request = secrets.token_hex(16)
     code = (
@@ -459,7 +459,7 @@ async def start_resident_helper(
 ) -> tuple[asyncio.subprocess.Process, asyncio.Task[None]]:
     """リモートヘルパーを常駐モード（`serve`）でSSH越しに起動し、子プロセスと標準エラー出力の転写タスクを返す。
 
-    標準入力でRPC要求を送り、標準出力から行区切りJSONを読むため、3つの標準ストリームをパイプにする。
+    標準入力でRPCリクエストを送り、標準出力から行区切りJSONを読むため、3つの標準ストリームをパイプにする。
     ヘルパーは初回の一覧を1行のJSONで出力し、`asyncio`が標準で使う64KiBの上限を超えると`readline()`が例外を
     送出するため、行の上限を`stream_limit`で与える。
     ヘルパーの起動失敗（依存解決の失敗など）は標準出力が空のまま終わり原因が残らないため、

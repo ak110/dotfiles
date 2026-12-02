@@ -47,7 +47,7 @@ OSS providerや`-c model_provider=...`でOpenAI以外のproviderを選んだ場�
 自動復旧を使う場合は`dotfiles-codex`、`sol`・`astra`・`terra`、または`codex-medium`・`codex-xhigh`から対話を開始する。
 これらの入口は、管理daemonの再起動後に同じ端末・会話・作業ディレクトリで進行中の仕事を再開する。
 通常終了・Ctrl+C・完了済みの仕事は再実行しない。
-権限と承認の方針を保持し、再起動前の承認要求への応答を新しい要求へ転用しない。
+権限と承認の方針を保持し、再起動前の承認リクエストへの応答を新しいリクエストへ転用しない。
 新しい承認や認証が必要な場合は、Codexの表示に従って操作する。
 
 `atk run-skill`とprocess-loopの非対話Codex、および`agents_server`の委譲先は、daemonの再起動の後も作業を続ける（仕組みは[Codexの実行基盤の設計](../development/design-hosts-codex-runtime.md)を参照）。

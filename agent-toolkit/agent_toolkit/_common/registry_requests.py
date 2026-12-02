@@ -13,13 +13,13 @@ EFFORT_REQUEST_SUFFIX = ".effort-request"
 RELEASE_REQUEST_SUFFIX = ".release-request"
 _SUFFIXES = (EFFORT_REQUEST_SUFFIX, RELEASE_REQUEST_SUFFIX)
 
-# 時刻の刻みが粗いファイルシステム（ext3は1秒、Windowsは最大15.6ミリ秒）では、列挙の直後に同じ刻みの中で置かれた要求が
+# 時刻の刻みが粗いファイルシステム（ext3は1秒、Windowsは最大15.6ミリ秒）では、列挙の直後に同じ刻みの中で置かれたリクエストが
 # 更新時刻を変えない。刻みより十分古い更新時刻の一覧だけを再利用し、それより新しい間は毎回列挙し直す。
 _TRUSTED_AGE_NS = 2_000_000_000
 
 _LISTINGS: dict[str, tuple[tuple[int, int], tuple[str, ...]]] = {}
 
-# pyfltr: allow-comment 所有側は期限の直前に受理した要求へ期限の直後に結果を書くため、期限後もこの間は残す。
+# pyfltr: allow-comment 所有側は期限の直前に受理したリクエストへ期限の直後に結果を書くため、期限後もこの間は残す。
 _EXPIRED_RETENTION_SECONDS = 60.0
 
 
@@ -54,14 +54,14 @@ def respond(request: pathlib.Path, response_path: pathlib.Path, response: dict[s
         return
     if isinstance(packet, dict) and "request_id" in packet:
         if packet["request_id"] != request.stem:
-            raise ValueError("要求IDがファイル名と一致しない")
+            raise ValueError("リクエストIDがファイル名と一致しない")
         if "result" not in packet:
             atomic_file.atomic_write(request, json.dumps({**packet, "result": response}, ensure_ascii=False) + "\n")
         with contextlib.suppress(OSError):
             request.replace(_result_path(request))
         return
 
-    # 旧要求側は待機終了で要求を先に消す。遅れて書いた応答だけを残さない。  # pyfltr: allow-comment
+    # 旧リクエスト側は待機終了でリクエストを先に消す。遅れて書いた応答だけを残さない。  # pyfltr: allow-comment
     atomic_file.atomic_write(response_path, json.dumps(response, ensure_ascii=False) + "\n")
     if not request.exists():
         response_path.unlink(missing_ok=True)
@@ -95,7 +95,8 @@ def pending_payload(path: pathlib.Path, response: pathlib.Path) -> dict[str, Any
     now = time.monotonic()
     if deadline <= now:
         if deadline <= now - _EXPIRED_RETENTION_SECONDS:
-            # pyfltr: allow-comment 要求側は期限で待機を終えている。全ての管理サービスの巡回が毎秒読み直さないよう削除する。
+            # pyfltr: allow-comment リクエスト側は期限で待機を終えている。
+            # pyfltr: allow-comment 全ての管理サービスの巡回が毎秒読み直さないよう削除する。
             with contextlib.suppress(OSError):
                 path.unlink()
         return None
@@ -118,7 +119,7 @@ def read_result(request: pathlib.Path, legacy_response: pathlib.Path) -> tuple[s
 def read_response(response_path: pathlib.Path) -> tuple[str | None, PermissionError | None]:
     """公開済みの応答を読み、本文と読取拒否を返す。
 
-    応答が無い間と読取拒否の間は本文が`None`になり、呼出側が要求の期限内で次の巡回に読み直す。
+    応答が無い間と読取拒否の間は本文が`None`になり、呼出側がリクエストの期限内で次の巡回に読み直す。
     一時的な共有拒否はこの再読で吸収される。期限まで拒否が続いた場合に原因を報告できるよう、拒否は呼出側へ返す。
     """
     try:

@@ -75,13 +75,13 @@ def _record_schema_collection_events(
 
 
 def _context_at_events(collected: list[_CollectedRecord], locator: str, phrases: list[str]) -> tuple[list[dict[str, Any]], int]:
-    """指定した記録位置の時点で、各phraseがその記録の文脈にあったかを判定する。
+    """指定した記録位置の時点で、各phraseがその記録のコンテキストにあったかを判定する。
 
-    文脈はエージェントごとに独立するため、母集団は指定した記録の指定行より前のレコードだけとする。
-    指定行より前で最後の圧縮境界（有効境界）の行自身とそれより後の一致は、圧縮後も文脈にある一致として扱う。
-    Codexは`compacted`レコードの`replacement_history`が圧縮後の文脈を保持し、
+    コンテキストはエージェントごとに独立するため、母集団は指定した記録の指定行より前のレコードだけとする。
+    指定行より前で最後の圧縮境界（有効境界）の行自身とそれより後の一致は、圧縮後もコンテキストにある一致として扱う。
+    Codexは`compacted`レコードの`replacement_history`が圧縮後のコンテキストを保持し、
     Claude Codeは境界の直後にルールファイルと起動済みスキル本文を再注入するため、
-    境界以後に現れた一致だけで圧縮後の文脈を判定できる。
+    境界以後に現れた一致だけで圧縮後のコンテキストを判定できる。
     """
     if ":" in locator:
         record_id, raw_line = locator.rsplit(":", 1)
@@ -101,8 +101,8 @@ def _context_at_events(collected: list[_CollectedRecord], locator: str, phrases:
     if any(gap.line is not None and gap.line < target_line for gap in selected.gaps):
         return [
             _error_event(
-                f"欠測を含むため文脈を判定できない: {locator}",
-                next_action="欠測位置を確認し、正常行の本文を--detailで取得する。文脈の完全性は未確認として扱う",
+                f"欠測を含むためコンテキストを判定できない: {locator}",
+                next_action="欠測位置を確認し、正常行の本文を--detailで取得する。コンテキストの完全性は未確認として扱う",
             )
         ], 2
     if not phrases or any(not phrase for phrase in phrases):
