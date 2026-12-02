@@ -4,6 +4,7 @@ import subprocess
 from typing import Any
 
 import pyfltr_precommit
+import pyfltr_precommit_verification
 import pytest
 from _pyfltr_precommit_test_support import _install_pyfltr, _iso, _repository
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
@@ -300,7 +301,7 @@ def test_lane_integration_verification_runs_file_lines_and_textlint(
 
 
 @pytest.mark.parametrize("scope", ["none", "incomplete", "covering", "scan-incomplete", "scan-covering"])
-def test_integration_cross_contracts_runs_only_uncovered_scope(
+def test_integration_cross_contracts_does_not_use_history_without_evidence(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scope: str
 ) -> None:
     repository = _repository(tmp_path)
@@ -337,28 +338,22 @@ def test_integration_cross_contracts_runs_only_uncovered_scope(
         return native(argv, check=kwargs.pop("check", False), **kwargs)
 
     monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
-    incomplete = scope.endswith("incomplete")
-    assert pyfltr_precommit.main(["--integration-cross-contracts", base]) == (7 if incomplete else 0)
+    assert pyfltr_precommit.main(["--integration-cross-contracts", base]) == (0 if scope == "none" else 7)
     if scope == "none":
         assert not calls
     else:
-        assert any(call[0] == "show-run" for call in calls)
-        assert [call for call in calls if call[0] == "run"] == (
+        assert calls == [
             [
-                [
-                    "run",
-                    "--no-fix",
-                    "--commands=pytest",
-                    "--no-always-targets",
-                    "--no-exclude",
-                    "--no-quiet",
-                    "--output-format=jsonl",
-                    required,
-                ]
+                "run",
+                "--no-fix",
+                "--commands=pytest",
+                "--no-always-targets",
+                "--no-exclude",
+                "--no-quiet",
+                "--output-format=jsonl",
+                required,
             ]
-            if incomplete
-            else []
-        )
+        ]
 
 
 def _override_repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, str]:
@@ -401,8 +396,6 @@ def test_verify_run_requires_override_path_and_type_success(
     argv = ["run", "--no-always-targets", "--commands=pytest,ty", *targets]
     _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=argv, other_status=tools, run_started_at=_iso(50))
     assert (pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN", base=base).run_id is not None) is expect
-    reused = pyfltr_precommit.find_reusable_run(repository, "pyfltr", cross_required={"ty": {"proxy_helper.py"}})
-    assert (reused.run_id == "01RUN") is expect
 
 
 def test_integration_runs_override_type_check_even_without_cross_test(
@@ -488,6 +481,125 @@ def test_new_integration_run_requires_success_of_each_required_command(
     assert [argv[3] for argv in executed] == ["--commands=pytest,ty" if include_reader else "--commands=ty"]
 
 
+@pytest.mark.parametrize("verified", [True, False])
+def test_integration_keeps_only_commands_without_coverage(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, verified: bool
+) -> None:
+    repository, base = _override_repository(tmp_path)
+    (repository / "spec.txt").write_text("新", encoding="utf-8")
+    (repository / "other_test.py").write_text(
+        "from pathlib import Path\ndef test_spec():\n    assert Path('spec.txt').read_text()\n", encoding="utf-8"
+    )
+    commit_all(repository, "合成候補だけにある入力")
+    monkeypatch.chdir(repository)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    path = tmp_path / "run-record.json"
+
+    def record_run(candidate, _root, _executable):
+        assert candidate == path
+        return ("01VERIFIED", None) if verified else None
+
+    def coverage(_executable, _root, run_id, required, **_kwargs):
+        assert run_id == "01VERIFIED"
+        return "" if required == {"pytest": {"other_test.py"}} else "型検査の成功記録なし"
+
+    def rerun(_executable, _root, required):
+        assert required == (
+            {"ty": {"proxy_helper.py"}} if verified else {"pytest": {"other_test.py"}, "ty": {"proxy_helper.py"}}
+        )
+        return 9
+
+    monkeypatch.setattr(pyfltr_precommit_verification, "_integration_record_run", record_run)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_archived_coverage_problem", coverage)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", rerun)
+    assert pyfltr_precommit.main(["--integration-cross-contracts", base, "--integration-evidence", str(path)]) == 9
+
+
+@pytest.mark.parametrize("configuration", ["same", "changed", "unknown"])
+def test_integration_evidence_requires_unchanged_explicit_configuration(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, configuration: str
+) -> None:
+    config = tmp_path / "global.toml"
+    config.touch()
+    if configuration != "unknown":
+        monkeypatch.setenv("PYFLTR_GLOBAL_CONFIG", str(config))
+    else:
+        monkeypatch.delenv("PYFLTR_GLOBAL_CONFIG", raising=False)
+    boundary = "2000-01-01T00:00:00Z" if configuration == "changed" else "2100-01-01T00:00:00Z"
+    result = tmp_path / "stdout.bin"
+    result.write_text('{"kind":"header","run_id":"01VERIFIED"}\n', encoding="utf-8")
+    record = tmp_path / "record.json"
+    executable = str(tmp_path / "pyfltr")
+    argv = [executable, "run", "--no-fix", "--output-format=jsonl", "other_test.py"]
+    repository = init_repository(tmp_path / "repo", commit_message="初期")
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
+    record.write_text(json.dumps({"argv": argv, "git_head": head}), encoding="utf-8")
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda path: path)
+    monkeypatch.setattr(
+        pyfltr_precommit.run_command,
+        "reusable_success",
+        lambda path, args, root, equivalent_head=None: (
+            {"stdout_path": str(result), "timing": {"command_started_at": boundary}}
+            if (path, args, root, equivalent_head) == (record, argv, repository, None)
+            else None
+        ),
+    )
+    assert pyfltr_precommit_verification._integration_record_run(record, repository, executable) == (
+        ("01VERIFIED", None) if configuration == "same" else None
+    )
+
+
+@pytest.mark.parametrize("changed", ["docs/spec.md", "pyproject.toml", "proxy_helper.py"])
+def test_followup_type_evidence_allows_only_plain_markdown_changes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    root, old = _override_repository(tmp_path)
+    for name in ("docs/spec.md", "pyproject.toml"):
+        path = root / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("# before\n", encoding="utf-8")
+    old = commit_all(root, "検証したレーン")
+    with (root / changed).open("a", encoding="utf-8") as stream:
+        stream.write("# after\n")
+    current = commit_all(root, "最新の候補")
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    assert pyfltr_precommit_verification._type_check_neutral_docs(root, old, current) == (
+        frozenset({changed}) if changed == "docs/spec.md" else None
+    )
+
+
+def test_followup_keeps_new_cross_test_and_reuses_only_type_evidence(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, base = _override_repository(tmp_path)
+    (root / "spec.txt").write_text("新", encoding="utf-8")
+    (root / "other_test.py").write_text(
+        "from pathlib import Path\ndef test_spec():\n    assert Path('spec.txt').read_text()\n", encoding="utf-8"
+    )
+    commit_all(root, "合成後の必須対象")
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    monkeypatch.setattr(
+        pyfltr_precommit_verification, "_integration_record_run", lambda *_args: ("01VERIFIED", frozenset({"docs/spec.md"}))
+    )
+    used = []
+
+    def archive(_tool, _root, _run, required, *, builtin_ty, **_kwargs):
+        assert builtin_ty
+        used.append(required)
+        return ""
+
+    def rerun(_tool, _root, required):
+        assert required == {"pytest": {"other_test.py"}}
+        return 9
+
+    monkeypatch.setattr(pyfltr_precommit_verification, "_archived_coverage_problem", archive)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", rerun)
+    proof = tmp_path / "record.json"
+    assert pyfltr_precommit.main(["--integration-cross-contracts", base, "--integration-evidence", str(proof)]) == 9
+    assert used == [{"ty": {"proxy_helper.py"}}]
+
+
 @pytest.mark.parametrize("include_reader", [False, True])
 @pytest.mark.parametrize("path_expression", ["Path('docs/spec.txt')", "Path(__file__).parent / 'docs/spec.txt'"])
 def test_verify_run_requires_reader_even_when_changed_document_is_not_an_argument(
@@ -508,8 +620,6 @@ def test_verify_run_requires_reader_even_when_changed_document_is_not_an_argumen
     argv = ["run", "--no-always-targets", "--commands=pytest", reader if include_reader else "other_test.py"]
     _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=argv)
     result = pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN", base=base)
-    reused = pyfltr_precommit.find_reusable_run(repository, "pyfltr", cross_required={"pytest": {reader}})
-    assert (reused.run_id == "01RUN") is include_reader
     if include_reader:
         assert result.run_id == "01RUN"
     else:
@@ -542,14 +652,11 @@ def test_only_actual_command_targets_count_for_verification_and_integration_reus
     _install_pyfltr(
         monkeypatch, root, pytest_started_at=_iso(60), argv=argv, other_status={"ty": "succeeded"}, effective=effective
     )
-    required = {"pytest": readers, "ty": typed}
 
     verified = pyfltr_precommit.find_reusable_run(root, "pyfltr", run_id="01RUN", base=base)
-    reused = pyfltr_precommit.find_reusable_run(root, "pyfltr", cross_required=required)
 
     if missing_tool is None:
-        assert verified.run_id == reused.run_id == "01RUN"
+        assert verified.run_id == "01RUN"
     else:
         missing = "first_test.py" if missing_tool == "pytest" else proxy
         assert verified.run_id is None and verified.reason == f"指定runの{missing_tool}で未検査の必須対象: {missing}"
-        assert reused.run_id is None

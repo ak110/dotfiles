@@ -355,7 +355,10 @@ def verification_input_attributes(argv: list[str], cwd: pathlib.Path) -> dict[st
         return None
 
 
-def reusable_success(path: pathlib.Path, argv: list[str], cwd: pathlib.Path) -> dict[str, Any] | None:
+def reusable_success(
+    path: pathlib.Path, argv: list[str], cwd: pathlib.Path, *, equivalent_head: str | None = None
+) -> dict[str, Any] | None:
+    """照合先のHEADを変える場合、入力同一性は呼び出し側で確かめる。pyfltr: allow-comment"""
     try:
         observed = json.loads(path.read_text(encoding="utf-8"))
         head, status = _git_state(cwd)
@@ -393,7 +396,7 @@ def reusable_success(path: pathlib.Path, argv: list[str], cwd: pathlib.Path) -> 
         expected = {
             "argv": argv,
             "cwd": str(cwd),
-            "git_head": head,
+            "git_head": head if equivalent_head is None else equivalent_head,
             "git_status": [],
             "execution_conditions": conditions,
             "child_exit_code": 0,

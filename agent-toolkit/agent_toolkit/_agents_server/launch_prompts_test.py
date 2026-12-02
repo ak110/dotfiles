@@ -65,6 +65,34 @@ def _toolkit(root: pathlib.Path, version: str) -> pathlib.Path:
     return root
 
 
+@pytest.mark.parametrize(
+    ("dirname", "manifest", "expected"),
+    [
+        ("agent-basics", True, "agent-basics plugin version: 1.54.0.10257"),
+        ("1.54.0.10257", True, None),
+        ("agent-basics", False, None),
+    ],
+)
+def test_resource_notice_adds_version_only_for_unversioned_readable_installation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, dirname: str, *, manifest: bool, expected: str | None
+) -> None:
+    toolkit = tmp_path / "agent-toolkit"
+    (toolkit / "skills").mkdir(parents=True)
+    basics = tmp_path / dirname
+    if manifest:
+        (basics / ".claude-plugin").mkdir(parents=True)
+        (basics / ".claude-plugin/plugin.json").write_text('{"name":"agent-basics","version":"1.54.0.10257"}', encoding="utf-8")
+    monkeypatch.setattr(plugin_roots, "resolve_plugin_root", lambda *_args: basics)
+
+    lines = launch_prompts.plugin_resource_instructions(toolkit, "codex", str(tmp_path)).splitlines()
+
+    index = lines.index(f"agent-basics plugin root: {basics}")
+    versions = [line for line in lines if line.startswith("agent-basics plugin version:")]
+    assert versions == ([] if expected is None else [expected])
+    if expected is not None:
+        assert lines[index + 1] == expected
+
+
 _SERVER_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
@@ -85,7 +113,7 @@ _SERVER_ROOT = pathlib.Path(__file__).resolve().parents[2]
 def test_resource_instructions_name_caller_launcher_on_version_skew(
     tmp_path: pathlib.Path, starting: bool, caller_version: str | None, delegated: bool, expected: str | None
 ) -> None:
-    server_version = launch_prompts._plugin_version(_SERVER_ROOT)
+    server_version = plugin_roots.installed_plugin_version(_SERVER_ROOT, "agent-toolkit")
     assert server_version is not None
     environment = {}
     caller = tmp_path / "caller"

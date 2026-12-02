@@ -16,9 +16,33 @@ from typing import Any
 from agent_toolkit._common import process_tree, runtime_environment
 lazy from agent_toolkit._common import service_distribution
 
+_VERSION_COMPONENT = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][0-9A-Za-z.-]+)?\Z")
+
 
 class PluginRootError(ValueError):
     pass
+
+
+def installed_plugin_version(root: pathlib.Path, name: str, *, host: str = "claude") -> str | None:
+    manifest = root / ("plugin.json" if host == "agy" else ".claude-plugin/plugin.json")
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except OSError, UnicodeError, json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict) or data.get("name") != name:
+        return None
+    version = data.get("version")
+    return version if isinstance(version, str) and version else None
+
+
+def agent_basics_runtime_notice(root: pathlib.Path, host: str) -> str:
+    root_line = f"agent-basics plugin root: {root}"
+    if _VERSION_COMPONENT.fullmatch(root.name):
+        return root_line
+    version = installed_plugin_version(root, "agent-basics", host=host)
+    if version is None or not _VERSION_COMPONENT.fullmatch(version):
+        return root_line
+    return f"{root_line}\nagent-basics plugin version: {version}"
 
 
 @dataclasses.dataclass(frozen=True)

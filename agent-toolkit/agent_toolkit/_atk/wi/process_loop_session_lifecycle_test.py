@@ -11,7 +11,8 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
+from unittest.mock import Mock
 
 import psutil
 import pytest
@@ -507,6 +508,46 @@ def test_idle_claude_cli_stops_only_for_unwaited_weekly_limit(
     else:
         assert run().returncode == 0
     assert calls == ([] if policy == "always" else [connection])
+
+
+def test_orchestrator_activity_resolves_known_record_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "session.jsonl"
+    path.touch()
+    os.utime(path, (100, 100))
+    calls = []
+
+    def find(identifier, **_homes):
+        calls.append(identifier)
+        return session_record_paths.SessionRecord("claude", (path,))
+
+    monkeypatch.setattr(session_record_paths, "find_session_record", find)
+    activity = process_loop_cli_monitor._ActivityRecord()  # pylint: disable=protected-access
+    update = process_loop_cli_monitor._last_record_update  # pylint: disable=protected-access
+    assert update("original", {}, 90, activity) == 100
+    os.utime(path, (110, 110))
+    assert update("original", {}, 90, activity) == 110
+    assert update("original", {}, 90, activity) == 110
+    assert calls == ["original"]
+    assert update("next", {}, 90, activity) == 110
+    assert calls == ["original", "next"]
+
+
+def test_prune_drops_dead_generations_but_keeps_unseen_live_and_unknown_processes() -> None:
+    root = Mock(spec=psutil.Process, pid=101)
+    dead = Mock(spec=psutil.Process, pid=202)
+    replacement = Mock(spec=psutil.Process, pid=202)
+    detached = Mock(spec=psutil.Process, pid=303)
+    unknown = Mock(spec=psutil.Process, pid=404)
+    dead.is_running.return_value = False
+    detached.is_running.return_value = True
+    unknown.is_running.side_effect = psutil.AccessDenied(404)
+    known: set[psutil.Process] = {root, dead, replacement, detached, unknown}
+    process_loop_cli_monitor._prune_exited_descendants(  # pylint: disable=protected-access
+        known, [cast(psutil.Process, replacement)], root.pid
+    )
+    assert known == {root, replacement, detached, unknown}
+    root.is_running.assert_not_called()
+    replacement.is_running.assert_not_called()
 
 
 def test_idle_claude_cli_stall_stops_while_usage_refresh_hangs(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

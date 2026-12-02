@@ -3,10 +3,31 @@ from __future__ import annotations
 import typing
 
 from agent_toolkit._plan import selection as _selection
-from selection_contract import check_urgent_candidates, detail_requirement, lane_bound, unfinished_assignment
+from selection_contract import check_urgent_candidates, detail_requirement, lane_bound
 
 _LANE_NONE = "なし"
 _STALENESS_KEY = "鮮度"
+
+
+def partition_existing(existing: object) -> tuple[dict[str, str], set[str], set[str]]:
+    integrated_lanes = _selection.integrated_lanes(existing)
+    placed: dict[str, str] = {}
+    integrated: set[str] = set()
+    handed_off: set[str] = set()
+    for item in typing.cast(list[dict[str, object]], _selection.decisions(existing) or []):
+        name = str(item[_selection.WI_KEY])
+        lane = str(item[_selection.LANE_KEY])
+        status = item.get(_selection.INTEGRATION_STATE_KEY)
+        observation = item.get(_selection.OBSERVATION_OWNER_KEY) == _selection.OBSERVATION_OWNER_MAIN
+        if observation:
+            handed_off.add(name)
+        if status == _selection.INTEGRATED or (
+            not observation and status != _selection.NOT_INTEGRATED and lane in integrated_lanes
+        ):
+            integrated.add(name)
+        elif not observation and lane != _LANE_NONE:
+            placed[name] = lane
+    return placed, integrated, handed_off
 
 
 def compact_selection(
@@ -24,14 +45,15 @@ def compact_selection(
     source_items = _selection.decisions(judgments)
     if source_items is None or any(not isinstance(item, dict) for item in source_items):
         raise ValueError("判断入力の選定はWIごとの写像の列にする")
-    placed = {name: lane for name, lane in unfinished_assignment(existing).items() if lane != _LANE_NONE} if existing else {}
     facts = {row["filename"]: row for row in candidates}
     if len(facts) != len(candidates):
         raise ValueError("対象系統の候補に同じWIが複数ある")
     waiting = _publication_waits(judgments, facts)
-    scope = (set(facts) if names is None else set(facts) & names) - waiting.keys()
+    placed, integrated, handed_off = partition_existing(existing)
+    scope = (set(facts) if names is None else set(facts) & names) - waiting.keys() - integrated - handed_off
+    satisfied = integrated - waiting.keys()
     while names is not None or waiting:
-        available = scope | (placed.keys() - waiting.keys())
+        available = (scope | placed.keys() | satisfied) - waiting.keys()
         remaining = {name for name in scope if set(facts[name].get("prerequisites", [])) <= available}
         if remaining == scope:
             break
@@ -53,7 +75,7 @@ def compact_selection(
     allocation = placed | {name: str(item[_selection.LANE_KEY]) for name, item in selected.items()}
     unassigned: dict[str, list[str]] = {}
     for name in sorted(scope):
-        prerequisites = facts[name].get("prerequisites", [])
+        prerequisites = [prior for prior in facts[name].get("prerequisites", []) if prior not in satisfied]
         active_lanes = {placed[prior] for prior in prerequisites if prior in placed}
         missing = [prior for prior in prerequisites if prior not in allocation or allocation[prior] == _LANE_NONE]
         if name not in allocation:

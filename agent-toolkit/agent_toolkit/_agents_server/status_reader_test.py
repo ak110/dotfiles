@@ -127,6 +127,11 @@ def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root
     assert sessions["next-turn"]["status"] == "running"
     assert sessions["finished-unread"]["status"] == "completed"
     assert sessions["finished-unread"]["registry_superseded"] is True
+    ownership = status_reader.load_root(_ROOT, state_root, reconcile_registry=False).sessions
+    assert ownership[_RELEASED]["status"] == "running"
+    assert {item: row["owner_status_file"] for item, row in ownership.items()} == {
+        item: row["owner_status_file"] for item, row in sessions.items()
+    }
 
     listed = session_listing.list_groups(human=False, root_session_id=_ROOT, include_terminated=False)
     shown = {session["session_id"]: session for _root, rows in listed for session in rows}

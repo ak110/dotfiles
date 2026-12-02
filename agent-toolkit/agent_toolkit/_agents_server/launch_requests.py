@@ -30,6 +30,7 @@ from agent_toolkit._agents_server.launch_requests_inputs import (
     with_startup_documents,
     wrap_delivery_body,
 )
+from agent_toolkit._agents_server.launch_requests_materials import prepare_reader_materials
 from agent_toolkit._agents_server.launch_requests_preflight import (
     PREFLIGHT_COMMANDS,
     _check_plugin_commands_sync,
@@ -792,7 +793,9 @@ def task_document_request(
                 "通常委譲の作業記録先を用意できません。委譲先は起動していない。",
                 next_action="managed-tempの診断を確認し、記録先を確保してからstartを再発行する",
             )
-    inputs = dict(extra_params)
+    inputs = dict(
+        prepare_reader_materials(extra_params) if task_document.name == "reader-fit-review.subagent.md" else extra_params
+    )
     if handoff_path is not None and _HANDOFF_INPUT_NAME not in inputs:
         inputs[_HANDOFF_INPUT_NAME] = f"{handoff_path}（新規）"
     role = task_document.name.removesuffix(_TASK_DOCUMENT_SUFFIX)

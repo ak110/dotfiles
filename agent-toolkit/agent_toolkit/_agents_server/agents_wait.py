@@ -289,7 +289,7 @@ def _target_origins(
     if registry_error is not None:
         return {}, (f"待機対象登録簿を読めません: {registry_error}", 9, _BROKEN_STATE_NEXT_ACTION)
     # 古いhookが祖先の名前空間へ登録した対象は、本来の書込主体の通知を回収する権限を与えない。
-    owners = status_reader.load_root(root_session_id, state_root).sessions
+    owners = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions
     for session_id in set(registered_ids):
         owner = owners.get(session_id, {}).get("owner_status_file")
         if (
@@ -603,7 +603,7 @@ def _wait_for_result(
                         ",".join(sorted(current_origins[session_id])),
                     )
                 status_paths = shared_layout.list_status_files(root_session_id, state_root)
-                owners = status_reader.load_root(root_session_id, state_root).sessions
+                owners = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions
                 stranded_roots: list[str] | None = None
                 collected: list[dict[str, Any]] = []
                 result_turns: dict[str, int] = {}
@@ -753,18 +753,22 @@ def _wait_for_result(
                         run_path, json.dumps(row, ensure_ascii=False, separators=(",", ":")), 0, continuable=True
                     )
                 now = time.monotonic()
-                retained = {session_id: _session_is_retained(status_paths, session_id) for session_id in ordered_ids}
-                selected = next((session_id for session_id in ordered_ids if retained[session_id] is not False), None)
-                if selected is None and ordered_ids:
-                    selected = ordered_ids[0]
-                response = _running_response(
-                    selected,
-                    {} if selected is None else _session_output_activity(status_paths, selected),
-                )
-                if selected is not None:
-                    _add_session_label(response, status_paths, selected)
                 remaining = deadline - now
                 if remaining <= 0:
+                    selected = next(
+                        (
+                            session_id
+                            for session_id in ordered_ids
+                            if _session_is_retained(status_paths, session_id) is not False
+                        ),
+                        ordered_ids[0] if ordered_ids else None,
+                    )
+                    response = _running_response(
+                        selected,
+                        {} if selected is None else _session_output_activity(status_paths, selected),
+                    )
+                    if selected is not None:
+                        _add_session_label(response, status_paths, selected)
                     response["next_action"] = _RERUN_WAIT_NEXT_ACTION
                     awaiting = continuation_wait.continuation_notices(recipient_session_id, set(ordered_ids), state_root)
                     output = "\n".join(
