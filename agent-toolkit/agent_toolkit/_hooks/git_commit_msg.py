@@ -15,6 +15,7 @@ lazy import psutil
 
 from agent_toolkit._common import commit_hook_environment, inherited_venv, process_tree
 from agent_toolkit._git import command as git_command
+lazy from agent_toolkit._atk import outcome
 lazy from agent_toolkit._atk.managed_temp import paths
 lazy from agent_toolkit._atk.managed_temp.creation import find_session_temp
 lazy from agent_toolkit._atk.managed_temp.errors import ManagedTempError
@@ -23,6 +24,7 @@ lazy from agent_toolkit._common.shell_segments import ExecutionSegment
 lazy from agent_toolkit._hooks.pretooluse import shell_checks_git
 
 _HOOK_NAME = re.compile(r"[a-z][a-z-]*")
+_REMOVAL_FIELD = re.compile(r"(由来:|観測:|承認:|承認不要:)")
 
 
 def _existing_hook(name: str, directory: pathlib.Path, original: dict[str, str]) -> pathlib.Path | None:
@@ -126,10 +128,27 @@ def _warn_message(body: bytes, original: dict[str, str]) -> None:
     if not has_agent_commit_context():
         return
     cleaned = git_command.run(["stripspace", "--strip-comments"], input=body, env=original, capture_output=True, check=True)
+    message = cleaned.stdout.decode("utf-8", errors="replace")
     for reason, fix in shell_checks_git._git_commit_format_violations(  # noqa: SLF001  # pylint: disable=protected-access
-        (cleaned.stdout.decode("utf-8", errors="replace"),),
+        (message,),
     ):
         next_action.report(f"警告: {reason}", next_action=fix)
+    for line in message.splitlines():
+        if not line.startswith("撤去:"):
+            continue
+        _, *parts = _REMOVAL_FIELD.split(line)
+        values = {label: value.strip().strip("。").strip() for label, value in zip(parts[::2], parts[1::2], strict=True)}
+        missing = [f"`{label}`" for label in ("由来:", "観測:") if not values.get(label)]
+        origin = values.get("由来:", "")
+        if origin.startswith("ユーザーの是正") and not (values.get("承認:") or values.get("承認不要:")):
+            missing.append("`承認:`または`承認不要:`の根拠")
+        if missing:
+            outcome.report_warning(
+                f"`撤去:`の行に{'・'.join(missing)}が無い。",
+                next_action="撤去前の判断根拠を確かめ、commit本文に不足する欄を記録してください。"
+                "dotfilesの手順は`edit-dotfiles-norms`「撤去した仕組みの照合」にあります。",
+                source="removal_record",
+            )
 
 
 def session_fixture_scope(cwd: pathlib.Path, session_id: str) -> pathlib.Path | None:

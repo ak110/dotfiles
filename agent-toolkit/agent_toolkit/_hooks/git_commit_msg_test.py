@@ -361,3 +361,48 @@ def test_existing_hook_receives_stdin(repo: pathlib.Path) -> None:
     after = _git(repo, "rev-parse", "HEAD").stdout.strip()
     assert (repo / "event").read_text(encoding="utf-8").strip() == "amend"
     assert (repo / "original-stdin").read_text(encoding="utf-8").strip() == f"{before} {after}"
+
+
+@pytest.mark.parametrize(
+    ("body", "missing"),
+    [
+        ("撤去: 試験用の案内。観測: 15会話", ("由来:",)),
+        ("撤去: 試験用の案内。由来: 技術判断（abc1234）", ("観測:",)),
+        ("撤去: 試験用の案内", ("由来:", "観測:")),
+        ("撤去: 試験用の案内。由来: 技術判断（abc1234）。観測: 印がなく数えられない", ()),
+        ("撤去: 試験用の案内。由来: ユーザーの是正（abc1234）。観測: 15会話", ("承認:", "承認不要:")),
+        ("撤去: 試験用の案内。由来: ユーザーの是正（abc1234）。観測: 15会話。承認: claude:fixture:2", ()),
+        (
+            "撤去: 試験用の案内。由来: ユーザーの是正（abc1234）。観測: 15会話。承認不要: 同じ保護を別の入口で確認",
+            (),
+        ),
+        ("別の理由を先に書く。\n\n撤去: 試験用の案内。由来: ユーザーの是正（abc1234）。観測: 15会話。承認不要:", ("承認:",)),
+        ("撤去: 試験用の案内。由来: ユーザーの是正（abc1234）。承認: 観測: 15会話", ("承認:",)),
+        ("撤去: 試験用の案内。由来: ユーザーの是正（abc1234）。承認不要: 。観測: 15会話", ("承認不要:",)),
+        ("撤去: 試験用の案内。由来: ユーザーの是正（abc1234）。承認: claude:fixture:2。観測: 15会話", ()),
+        ("撤去: 試験用の案内。由来: 技術判断（abc1234）。観測: 承認: 記録", ("観測:",)),
+        ("本文で撤去: の形式を説明する。", ()),
+    ],
+    ids=[
+        "no-origin",
+        "no-observation",
+        "neither",
+        "technical",
+        "no-approval-record",
+        "approved",
+        "same-protection",
+        "blank-reason-mid-body",
+        "blank-approval-before-field",
+        "blank-exemption-before-field",
+        "approval-before-field",
+        "blank-observation-before-field",
+        "not-a-record",
+    ],
+)
+def test_removal_record_warns_without_blocking_commit(repo: pathlib.Path, body: str, missing: tuple[str, ...]) -> None:
+    result = _git(repo, "commit", "--allow-empty", "-m", f"{_GOOD}\n\n{body}")
+    assert result.returncode == 0, result.stderr
+    assert _git(repo, "show", "-s", "--format=%B").stdout.rstrip().endswith(body)
+    assert ('source="removal_record" kind="warn"' in result.stderr) is bool(missing)
+    for label in missing:
+        assert f"`{label}`" in result.stderr
