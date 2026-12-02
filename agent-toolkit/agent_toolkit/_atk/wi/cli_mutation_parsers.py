@@ -377,6 +377,13 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         ),
     ).completer = _editable_filename_completer  # type: ignore[attr-defined]
     edit.add_argument(
+        "--draft-base",
+        nargs=2,
+        metavar=("BRANCH", "OID"),
+        help="AWIを調べ直した宛先ブランチと完全OID。投入時と同じ基点の照合を行い、target_commitに記録する。",
+    )
+    edit.add_argument("--force", action="store_true", help="--draft-baseの拒否を警告に変えて指定した基点を記録する。")
+    edit.add_argument(
         "--body-file",
         metavar="PATH",
         default=None,
