@@ -34,8 +34,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
+        "--preview-x-approval", type=Path, metavar="JSON", help="旧枠を含む週次Xの残額を照合する。登録・送信は行わない。"
+    )
+    group.add_argument(
         "--install-x-approval", type=Path, metavar="JSON", help="照合済みの週次Xの承認枠を登録する。X APIは呼ばない。"
     )
+    parser.add_argument("--expected-x-remaining", type=int, metavar="MICROUSD", help="承認枠の事前照合で表示された残額。")
     group.add_argument(
         "--subscription-candidates",
         action="store_true",
@@ -53,8 +57,10 @@ def main(argv: list[str] | None = None) -> int:
         key: tuple(values) for key, values in (("accounts", args.remove_account), ("queries", args.remove_query)) if values
     }
     audit = args.subscription_candidates or args.candidate_year is not None
-    if sum(map(bool, (audit, add or remove, args.mark_read, args.install_x_approval))) > 1:
-        parser.error("候補の集計、購読の変更、読了の記録、承認枠の登録は別々に実行する")
+    if sum(map(bool, (audit, add or remove, args.mark_read, args.install_x_approval or args.preview_x_approval))) > 1:
+        parser.error("候補の集計、購読の変更、読了の記録、承認枠の照合・登録は別々に実行する")
+    if (args.install_x_approval is not None) != (args.expected_x_remaining is not None):
+        parser.error("--install-x-approvalと--expected-x-remainingは一緒に指定する")
     try:
         result = _run(args, add, remove, audit=audit)
     except ActionableError as error:
@@ -81,8 +87,20 @@ def _run(
     *,
     audit: bool,
 ) -> dict[str, object]:
+    if args.preview_x_approval is not None:
+        balance = research_sources.preview_x_approval(args.preview_x_approval)
+        return {
+            "x_approval": {
+                "remaining_microusd": balance.remaining,
+                "has_previous_approval": balance.has_previous_approval,
+            }
+        }
     if args.install_x_approval is not None:
-        return {"x_approval": {"remaining_microusd": research_sources.install_x_approval(args.install_x_approval)}}
+        return {
+            "x_approval": {
+                "remaining_microusd": research_sources.install_x_approval(args.install_x_approval, args.expected_x_remaining)
+            }
+        }
     if add or remove:
         return {"x_subscriptions": research_subscriptions.update(add=add, remove=remove)}
     if audit:

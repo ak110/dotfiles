@@ -141,12 +141,26 @@ def x_approval_path() -> pathlib.Path:
     return _directory() / "research-x-approval.sqlite3"
 
 
-def install_x_approval(path: pathlib.Path) -> int:
+def _approval_registration_token() -> str:
+    if config.resolve_mutable_setting("weekly_research_x_api") != "false":
+        raise SourceError("週次Xの承認を照合・登録する前に、実行ホストのweekly_research_x_apiをfalseに設定する")
     token = x_token()
     if token is None:
-        raise SourceError(f"週次Xの承認を登録する前に{X_TOKEN_VARIABLE}を設定する")
-    return research_x_budget.install(
+        raise SourceError(f"週次Xの承認を照合・登録する前に{X_TOKEN_VARIABLE}を設定する")
+    return token
+
+
+def preview_x_approval(path: pathlib.Path) -> research_x_budget.Balance:
+    token = _approval_registration_token()
+    return research_x_budget.preview(
         x_approval_path(), session_review.read(path), token, now=datetime.datetime.now(datetime.UTC)
+    )
+
+
+def install_x_approval(path: pathlib.Path, expected: int) -> int:
+    token = _approval_registration_token()
+    return research_x_budget.install(
+        x_approval_path(), session_review.read(path), token, now=datetime.datetime.now(datetime.UTC), expected=expected
     )
 
 
