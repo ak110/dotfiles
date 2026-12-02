@@ -238,10 +238,10 @@ class CliTurnManager:
             if repair_result_contract:
                 if not session.result_contract_recovery_pending or not session.result_contract_recovery_consumed:
                     raise RuntimeError("返却形式の回復を予約した保留結果がありません")
-            elif not session.terminal:
-                await self.prepare_active_reply(session)
-            if not repair_result_contract:
+            else:
                 await launch_requests.reject_stale_role_reply(session)
+                if not session.terminal:
+                    await self.prepare_active_reply(session)
             previous_result = session.previous_result()
             await self._stop_owned_task(session.session_id)
             await self._start_turn(
