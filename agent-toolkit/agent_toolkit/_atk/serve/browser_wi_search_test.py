@@ -192,6 +192,39 @@ async def test_filter_control_keeps_position_and_closes_when_returning_to_normal
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_clear_conditions_is_only_available_in_search_even_before_initialization(
+    browser_harness: _BrowserHarness,
+) -> None:
+    page = browser_harness.page
+    requested = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delay_wi(route: playwright.async_api.Route) -> None:
+        requested.set()
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/static/wi.js", delay_wi)
+    await page.goto(browser_harness.base_url + "/", wait_until="commit")
+    buttons = page.get_by_role("button", name="条件をクリア", exact=True)
+    expect = playwright.async_api.expect
+    try:
+        await asyncio.wait_for(requested.wait(), timeout=5)
+        await expect(page.locator("#wi-mode-normal")).to_be_checked()
+        await expect(buttons).to_have_count(0)
+    finally:
+        release.set()
+    await expect(page.locator("#entry-list .entry-select").first).to_be_visible()
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await expect(buttons).to_have_count(0)
+    await page.get_by_role("radio", name="条件検索", exact=True).check()
+    await expect(page.locator("#clear-filters-button")).to_be_visible()
+    await page.locator("#clear-filters-button").click()
+    await expect(page.locator("#wi-mode-search")).to_be_checked()
+    await expect(page.locator("#clear-filters-button")).to_be_visible()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     old_name = f"{datetime.datetime.now() - datetime.timedelta(days=40):%Y%m%d-%H%M%S}-001.md"
