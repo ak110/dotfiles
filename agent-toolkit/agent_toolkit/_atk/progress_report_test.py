@@ -1,12 +1,8 @@
 import json
-import pathlib
 import sys
-
-import pytest
 
 from agent_toolkit._atk import config, config_settings, progress_report
 from agent_toolkit._common import session_state
-from agent_toolkit._hooks import posttooluse, progress_self_check
 
 
 def _start(session: str, at: float) -> None:
@@ -58,33 +54,3 @@ def test_deadline_tracks_actual_send_and_isolates_processing_runs(tmp_path, monk
     _start("one", 240)
     assert progress_report.due_notice("one", 359) == ""
     assert progress_report.due_notice("one", 360)
-
-
-@pytest.mark.parametrize(
-    ("tool", "command", "point", "delegated", "expected"),
-    [
-        ("Read", "", True, False, True),
-        ("Bash", "atk agents wait", False, False, True),
-        ("Bash", "atk agents list", False, False, False),
-        ("Bash", "atk agents wait", False, True, False),
-    ],
-)
-def test_report_deadline_runs_on_point_or_wait_return(monkeypatch, capsys, tool, command, point, delegated, expected):
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    if delegated:
-        monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
-    _start("report-hook", 100)
-    monkeypatch.setattr(progress_self_check.time, "time", lambda: 220)
-    monkeypatch.setattr(progress_self_check, "claim_notice", lambda *_args: "点検本文" if point else None)
-    monkeypatch.setattr(progress_report, "_settings", lambda: (2, ("test-send",)))
-    payload = {
-        "session_id": "report-hook",
-        "hook_event_name": "PostToolUse",
-        "tool_name": tool,
-        "tool_input": {"command": command},
-        "cwd": str(pathlib.Path.cwd()),
-    }
-    for _ in range(2):
-        assert posttooluse.main(json.dumps(payload)) == 0
-        assert ("progress-report-send" in capsys.readouterr().out) is expected

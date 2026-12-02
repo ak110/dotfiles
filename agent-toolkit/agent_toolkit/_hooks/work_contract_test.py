@@ -49,7 +49,7 @@ def test_compact_contract_announces_location_without_body(
     notice = work_contract.notice("session")
     assert notice is not None and str(path) in notice
     assert "長" * 50 not in notice
-    assert "Read" in notice
+    assert "作業契約の原本を読み取りツールで全文読み" in notice
     assert ("作業契約が4000文字を超えています" in notice) == (size > 4000)
     assert ("保存済みのAWIへ移した要求が残っていれば、" in notice) == (size > 4000)
     assert "作業が長引いても目的を見失わないよう" in notice

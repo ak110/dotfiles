@@ -143,7 +143,12 @@ def _make_repo(root: pathlib.Path) -> dict[str, pathlib.Path]:
         entries.append({"name": name, "source": f"./{name}", "version": version, "description": data["description"]})
         for filename in ("README.md", "LICENSE"):
             (root / name / filename).write_text(f"{name}\n", encoding="utf-8")
-    shutil.copyfile(sources["agent-toolkit"].manifest.parent.parent / ".mcp.json", root / codex_plugin_manifests.MCP_SOURCE)
+    toolkit_source = sources["agent-toolkit"].manifest.parent.parent
+    shutil.copyfile(toolkit_source / ".mcp.json", root / codex_plugin_manifests.MCP_SOURCE)
+    hooks = root / "agent-toolkit" / "hooks"
+    hooks.mkdir()
+    for filename in ("hooks.json", "hooks.codex.json"):
+        shutil.copyfile(toolkit_source / "hooks" / filename, hooks / filename)
     marketplace = root / ".claude-plugin" / "marketplace.json"
     marketplace.parent.mkdir(parents=True)
     marketplace.write_text(json.dumps({"name": "test-marketplace", "plugins": entries}) + "\n", encoding="utf-8")
