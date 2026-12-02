@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import responses, resume_waits, state, turn_state, wait_output_tracking
+from agent_toolkit._agents_server import responses, resume_waits, state, turn_state, wait_file, wait_output_tracking
 from agent_toolkit._common import session_registry
 
 
@@ -339,7 +339,7 @@ def test_background_wait_reads_same_size_rewrite_in_coarse_timestamp_window(
     output = tmp_path / "wait.out"
     session.agents_wait_background_outputs.add(str(output))
     second = time.time_ns() // 1_000_000_000 * 1_000_000_000
-    monkeypatch.setattr(wait_output_tracking, "_file_stamp", lambda _path: (1, 2, 50, second, second))
+    monkeypatch.setattr(wait_file, "stamp", lambda _path: (1, 2, 50, second, second))
     monkeypatch.setattr(wait_output_tracking, "time", SimpleNamespace(time_ns=lambda: second))
 
     output.write_text('{"session_id":"first-child","status":"completed"}\n', encoding="utf-8")

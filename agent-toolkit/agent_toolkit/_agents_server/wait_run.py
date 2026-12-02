@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import pathlib
+import time
 from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter
 
-from agent_toolkit._agents_server import result_projection, shared_layout
+from agent_toolkit._agents_server import result_projection, shared_layout, wait_file
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.json_lines import split_lines
 
@@ -139,16 +141,27 @@ def reusable(run: WaitRun, targets: list[str]) -> bool:
 
 def delivered_children(directory: pathlib.Path, turns: dict[str, int]) -> set[str]:
     delivered: set[str] = set()
+    now_ns = time.time_ns()
     for path in directory.glob("*.json"):
         if path.name == "current.json":
             continue
         with contextlib.suppress(OSError, UnicodeError, ValueError):
-            run = read_run(path)
-            if isinstance(run, (ForegroundDeliveredRun, ConsumedRun)):
-                delivered.update(key for key, seq in run.result_turns.items() if turns.get(key) == seq)
-                if delivered == turns.keys():
-                    break
+            stamp = wait_file.stamp(path)
+            read = _cached_delivered_turns if wait_file.stable(stamp, now_ns) else _read_delivered_turns
+            delivered.update(key for key, seq in read(path, stamp) if turns.get(key) == seq)
+            if delivered == turns.keys():
+                break
     return delivered
+
+
+def _read_delivered_turns(path: pathlib.Path, stamp: wait_file.Stamp) -> tuple[tuple[str, int], ...]:
+    run = read_run(path)
+    if wait_file.stamp(path) != stamp:
+        raise OSError("待機runが読取中に更新された")
+    return tuple(run.result_turns.items()) if isinstance(run, (ForegroundDeliveredRun, ConsumedRun)) else ()
+
+
+_cached_delivered_turns = functools.lru_cache(maxsize=1024)(_read_delivered_turns)
 
 
 def add_first_review_reply_actions(

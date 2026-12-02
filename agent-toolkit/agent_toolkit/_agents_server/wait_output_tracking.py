@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import tool_names, wait_summary
+from agent_toolkit._agents_server import tool_names, wait_file, wait_summary
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, SessionState
 from agent_toolkit._common import agents_server_tools, background_output, session_layout, session_registry
@@ -109,25 +109,17 @@ def _read_background_outputs(paths: tuple[str, ...]) -> set[str]:
     return collected
 
 
-def _file_stamp(path: pathlib.Path) -> tuple[int, int, int, int, int]:
-    info = path.stat()
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
-
-
 def _read_wait_file(path: pathlib.Path, *, summary: bool) -> tuple[frozenset[str], tuple[pathlib.Path, ...]]:
-    stamp = _file_stamp(path)
-    earliest = time.time_ns() - 2_000_000_000
-    # pyfltr: allow-comment 秒精度のファイル時刻では、同じ秒の同サイズ書き換えを識別できない。
-    if any(value % 1_000_000_000 == 0 and value >= earliest for value in stamp[-2:]):
-        return _parse_wait_file(path, stamp, summary=summary)
-    return _cached_wait_file(path, stamp, summary=summary)
+    stamp = wait_file.stamp(path)
+    read = _cached_wait_file if wait_file.stable(stamp, time.time_ns()) else _parse_wait_file
+    return read(path, stamp, summary=summary)
 
 
 def _parse_wait_file(
-    path: pathlib.Path, stamp: tuple[int, int, int, int, int], *, summary: bool
+    path: pathlib.Path, stamp: wait_file.Stamp, *, summary: bool
 ) -> tuple[frozenset[str], tuple[pathlib.Path, ...]]:
     body = path.read_text(encoding="utf-8")
-    if _file_stamp(path) != stamp:
+    if wait_file.stamp(path) != stamp:
         raise OSError("待機出力が読取中に更新された")
     if summary:
         collected, saved = _wait_output_sources(body)
