@@ -92,11 +92,12 @@ export function register(on: On): void {
           } catch {
             // 配置された可能性があるため、表示に使う本文は保持する。 pyfltr: allow-comment
           }
-          ok = placed?.isPlaced === true;
-          reason = placed === undefined
-            ? "報告の配置結果を確認できません。必要な情報は通常の応答本文で伝えてください。"
-            : placed.isPlaced ? "" : `${placed.reason}。報告は未送信です。必要な情報は通常の応答本文で伝えてください。`;
-          if (ok) {
+          if (placed?.isPlaced === false) {
+            notDelivered = true;
+            reason = `${placed.reason}。報告は未送信です。必要な情報は通常の応答本文で伝えてください。`;
+            await $.state.set({ plugin: "agent-toolkit", key: "uiMessages" }, messages);
+          } else if (placed?.isPlaced === true) {
+            ok = true;
             // 呼出しを識別できる時は、警告を送信結果の本文（データとして読まれる）に入れず応答の別欄で返す。 pyfltr: allow-comment
             // MCPが呼出しごとに預け、PostToolUseのhookが結果の外の添付として届ける（`_hooks/posttooluse.py`）。 pyfltr: allow-comment
             // `tool.call`への登録はCode Modeの結果待ちを無効にするため使わない（design-hooks-send-to-user.md）。 pyfltr: allow-comment
@@ -106,13 +107,12 @@ export function register(on: On): void {
               deliveryGuidance(sendGuidanceDelivered),
               ...(typeof request.input.tool_use_id === "string" ? [] : found),
             ].join("\n");
-          }
-          if (placed?.isPlaced === false) {
-            notDelivered = true;
-            await $.state.set({ plugin: "agent-toolkit", key: "uiMessages" }, messages);
-          } else if (ok && typeof request.input.tool_use_id === "string") {
-            const calls = (await $.state.get({ plugin: "agent-toolkit", key: "uiCalls" })).value ?? {};
-            await $.state.set({ plugin: "agent-toolkit", key: "uiCalls" }, { ...calls, [request.input.tool_use_id]: request.id });
+            if (typeof request.input.tool_use_id === "string") {
+              const calls = (await $.state.get({ plugin: "agent-toolkit", key: "uiCalls" })).value ?? {};
+              await $.state.set({ plugin: "agent-toolkit", key: "uiCalls" }, { ...calls, [request.input.tool_use_id]: request.id });
+            }
+          } else {
+            reason = "報告の配置結果を確認できません。";
           }
         } else if (request.operation === "compact_conversation") {
           const resume = request.input.resume === true;
