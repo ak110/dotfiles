@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import json
 import logging
 import os
 import pathlib
@@ -251,7 +250,7 @@ def plugin_resource_instructions(toolkit_root: pathlib.Path, host: str, project:
     toolkit_notice = f"agent-toolkit plugin root: {toolkit_root}\n" if host == "claude" else ""
     completion = "\n\n" + CODEX_COMPLETION_GUIDANCE if starting and host == "codex" else ""
     resources = _normative(
-        toolkit_notice + f"agent-basics plugin root: {basics_root}\n"
+        toolkit_notice + plugin_roots.agent_basics_runtime_notice(basics_root, host) + "\n"
         "`agent-basics:`で始まる品質資料はagent-basicsのroot、"
         "`agent-toolkit:`のスキルと実行基盤の内部資源はagent-toolkitのrootから読んでください。"
         "それぞれの実在する絶対パスを使い、他方のバージョンからcacheパスを組み立てないでください。" + completion,
@@ -259,17 +258,6 @@ def plugin_resource_instructions(toolkit_root: pathlib.Path, host: str, project:
     )
     caller = caller_runtime_instructions(toolkit_root)
     return resources if caller is None else f"{resources}\n\n{caller}"
-
-
-def _plugin_version(root: pathlib.Path) -> str | None:
-    try:
-        manifest = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    except OSError, UnicodeDecodeError, json.JSONDecodeError:
-        return None
-    if not isinstance(manifest, dict) or manifest.get("name") != "agent-toolkit":
-        return None
-    version = manifest.get("version")
-    return version if isinstance(version, str) and version else None
 
 
 def caller_runtime_instructions(toolkit_root: pathlib.Path) -> str | None:
@@ -287,8 +275,12 @@ def caller_runtime_instructions(toolkit_root: pathlib.Path) -> str | None:
         return None
     value = caller.environment.get(delegated_session.CALLER_PLUGIN_ROOT_ENV)
     caller_root = pathlib.Path(value) if value else None
-    caller_version = _plugin_version(caller_root) if caller_root is not None and caller_root.is_absolute() else None
-    server_version = _plugin_version(toolkit_root)
+    caller_version = (
+        plugin_roots.installed_plugin_version(caller_root, "agent-toolkit")
+        if caller_root is not None and caller_root.is_absolute()
+        else None
+    )
+    server_version = plugin_roots.installed_plugin_version(toolkit_root, "agent-toolkit")
     if caller_version is None:
         command, _argument_note = plugin_environment.launcher_command(toolkit_root)
         return _normative(
