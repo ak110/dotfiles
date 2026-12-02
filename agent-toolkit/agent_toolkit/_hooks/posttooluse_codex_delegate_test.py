@@ -237,5 +237,5 @@ def test_windows_atk_wait_clears_pending_observation(
     )
     assert result.returncode == 0, result.stderr
     assert _read_state(tmp_path, sid)["agents_server_sessions"][child]["pending_observation"] is False
-    monkeypatch.setattr(session_state, "state_path", lambda _sid: path)
+    monkeypatch.setattr(session_state, "state_path", lambda _sid, *, state_root=None: (state_root or path.parent) / path.name)
     assert agents_server_session_advisor.evaluate(json.dumps({"session_id": sid}))[0] == "approve"

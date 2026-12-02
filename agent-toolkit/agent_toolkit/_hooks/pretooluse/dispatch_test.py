@@ -295,7 +295,7 @@ def test_clear_policy_correction_permits_wi_and_commit(
     tool: str,
     old_wait: bool,
 ) -> None:
-    monkeypatch.setattr(session_state, "state_path", lambda sid: tmp_path / f"{sid}.json")
+    monkeypatch.setattr(session_state, "state_path", lambda sid, *, state_root=None: (state_root or tmp_path) / f"{sid}.json")
     monkeypatch.setattr(hook, "_record_activity", lambda *_args, **_kwargs: None)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     session = "intake-correction"

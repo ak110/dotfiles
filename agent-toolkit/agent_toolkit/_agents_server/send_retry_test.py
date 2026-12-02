@@ -43,7 +43,9 @@ async def test_initial_delivery_does_not_need_state_write(tmp_path, monkeypatch)
 
     state_parent = tmp_path / "not-directory"
     state_parent.write_text("検証用", encoding="utf-8")
-    monkeypatch.setattr(session_state, "state_path", lambda _sid: state_parent / "state.json")
+    monkeypatch.setattr(
+        session_state, "state_path", lambda _sid, *, state_root=None: (state_root or state_parent) / "state.json"
+    )
     body = "用語集を更新した。"
     request = AsyncMock(return_value={"ok": True})
     result, sources = await send_retry.deliver(request, {"message": body}, "initial-case", set(), body)
