@@ -192,7 +192,12 @@ def test_registered_local_dispatch_is_required_in_scoped_argv_and_run(
 @pytest.mark.parametrize("include_consumer", [False, True])
 @pytest.mark.parametrize(
     ("provider", "entry"),
-    [("ssh_transport.py", "close"), ("sessions.py", "stop_remote_clients"), ("plans/views.py", "stop_remote_watchers")],
+    [
+        ("ssh_transport.py", "close"),
+        ("sessions.py", "stop_remote_clients"),
+        ("plans/views.py", "stop_remote_watchers"),
+        ("remote.py", "stop_resident_helper_until_confirmed"),
+    ],
 )
 def test_shared_lifecycle_run_must_include_its_indirect_test(
     tmp_path: pathlib.Path,

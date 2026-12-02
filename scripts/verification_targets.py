@@ -41,8 +41,10 @@ _SHARED_BEHAVIORS = (
         (
             (_SERVE + "app.py", "create_app"),
             (_SERVE + "runtime.py", "register_lifecycle"),
-            (_SERVE + "remote.py", "run_remote_helper"),
-            (_SERVE + "remote.py", "start_resident_helper"),
+            *(
+                (_SERVE + "remote.py", name)
+                for name in ("start_resident_helper", "stop_resident_helper_until_confirmed", "raise_if_cancelling")
+            ),
             *((_SERVE + "plans/remote.py", f"RemoteWatcher.{name}") for name in ("__init__", "run", "_connect")),
             (_SERVE + "plans/views.py", "start_remote_watchers"),
             (_SERVE + "plans/views.py", "stop_remote_watchers"),
