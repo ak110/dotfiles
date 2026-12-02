@@ -111,16 +111,16 @@ CWD_DESCRIPTION = parameter_description(
 
 
 HANDOFF_MODEL_INPUTS = (
-    "前任が候補列で起動した場合は、役割または作業に対応する工程名を`model_type`へ明示する。"
-    "候補列の直接指定や役割の工程を`write`以外へ変える場合は、認められた例外に限り`model_override`と`model_override_evidence`を添える。"
+    "前任のユーザー指定は変更しない限り引き継ぐ。それ以外の候補列からの切替は、対応する工程名を`model_type`へ指定する。"
+    "新たなユーザー指定は`model_override=user_instruction`を添える。"
     "後任も、今回の執筆モデルの利用をユーザーが指示した場合だけ`write`を選ぶ。"
 )
 
 
 HANDOFF_FROM_DESCRIPTION = parameter_description(
-    "終了した前任のsession_id。model_typeに後任の工程名を指定できる。直接指定にはmodel_overrideとmodel_override_evidenceも渡す。"
+    "終了した前任のsession_id。model_typeに後任の工程名を指定できる。新たに直接指定する場合はmodel_overrideも渡す。"
     "前任の作業ディレクトリが無い時や別の場所で続ける時は、存在するディレクトリの絶対パスをcwdへ渡す（省略時は前任のcwd）。"
-    "前任が候補列で起動した場合はmodel_typeを省略できない。用途・cwd・label・起動本文と進捗を復元して後任を起動する。"
+    "前任のユーザー指定のモデルを続ける場合はmodel_typeを省略できる。用途・cwd・label・起動本文と進捗を復元して後任を起動する。"
     "可用性失敗の前任候補は保持期限にかかわらず除外する。実行中の前任は終了を待つかkillしてから指定する。"
     "応答のsession_idは後任であり、atk agents waitの待機対象になる。"
     "復元したcwdとmodel_typeも応答へ返す。"
@@ -237,14 +237,13 @@ MODEL_TYPE_DESCRIPTION = parameter_description(
     "候補は先頭から試し、起動できない候補を除いて次の候補へ切り替える。"
     "delegateでは必須。他のmodeでは省略してよく、省略時はtaskが`<役割名>.subagent.md`に対応する工程別設定、"
     "exploreとshellが`chores_fast`、writeが`write`の設定を使う。"
-    "候補列の直接指定と役割の工程を`write`以外へ変える場合はmodel_overrideとmodel_override_evidenceが必須。"
-    "handoff_fromでは前任の候補列を自動で継承しない。同じWIの本人コメントを根拠にする場合は"
-    "model_override=user_instructionとmodel_override_evidence=wi:<WI名.md>を指定する。"
+    "候補列の直接指定と役割の工程を`write`以外へ変える場合はmodel_overrideで区分を示す。"
+    "週間上限による切替だけはmodel_override_evidence=phase:<起動した工程名>を渡す。"
     "自由本文の実装・修正は`mode=delegate, model_type=execute`を使う。レーンと役割の契約が必要なら所定の`exec`を使う。"
     "自由本文では`orchestrate`を、軽量modeでは`execute`も拒否する。"
-    "本人指示による上書きは対象、工程、全候補を原文・回答と起動前に照合する。根拠には原文・回答の所在を指定する。"
-    "設定済みの`write`はユーザーが執筆モデルの利用を指示した場合だけ選び、照合引数は渡さない。"
-    "照合して起動した上書きは応答の`warnings`へ示す。"
+    "ユーザーが上書きを指定した場合はmodel_override=user_instructionを渡す。"
+    "設定済みの`write`はユーザーが執筆モデルの利用を指示した場合だけ選び、上書きの区分は渡さない。"
+    "上書きによる起動は応答の`warnings`へ示す。"
     "指定した値はそのsessionだけに使い、恒常的な変更は`atk config set`で行う。"
 )
 

@@ -40,7 +40,6 @@
 | `extra_params` | 次の各入力 |
 | `model_type` | レーン担当にはWIの実装指定を渡さず、役割の既定を使う。レーンが`実装担当`を起動する時は対象WIの`担当モデル.実装担当`（ユーザー由来の場合だけ）を渡す。指定値と実行値の比較と記録は、delegateのモデル設定の手順の「工程別モデル設定」に従う |
 | `model_override` | 上記の指定がある場合は `user_instruction` |
-| `model_override_evidence` | 上記の指定がある場合は原文・回答の所在（WIの`ユーザーコメント`は`wi:<WI名.md>`。delegateのモデル設定の手順の「本人指定による上書き」） |
 
 - `担当種別`: 通常は`レーン担当`、本人指定のモデルで実装だけを担う下位担当は`実装担当`、公開工程のCI失敗の修正では`CI修正担当`、同じthreadを続けられないレビュー修正では`レビュー修正担当`とする。
   統合だけを担う担当を新しく起こす場合も`レーン担当`とする（統合の手順は担当がlane-integrationの役割文書で読む）。
@@ -98,6 +97,7 @@
 - 計画の準備、実装の完了、質問の下書き、続行不能、統合の準備と完了の返却を受領する前は、`agent-toolkit:process-wi/references/lane-receipt.md`を読む。
 - 統合の返却が、mergeの競合で必要な判断か、統合先との組合せだけで起きた変更範囲の検証の失敗への是正commitを示す時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`を読む。
 - 統合の返却で検証結果の警告の判定を受領する時は、`agent-toolkit:process-wi/references/lane-integration-format.md`を読む。
+- 再レビュー不要の局所修正を受ける時は、`agent-toolkit:exec-review/references/review-record-acceptance.md`で、修正後の証拠を該当する条件に対応付ける。
 
 <!-- return-contract:exec:start -->
 <!-- 生成元: skills/delegate/roles/exec.subagent.md「出力」。手動編集しない。 -->

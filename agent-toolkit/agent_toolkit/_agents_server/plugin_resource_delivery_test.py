@@ -286,6 +286,38 @@ async def test_public_start_delivers_both_resource_roots(
             assert "品質資料を参照する" in backend.delivered[-1]
 
 
+@pytest.mark.parametrize("host", ["agy", "claude", "codex"])
+@pytest.mark.asyncio
+async def test_public_start_resolves_basics_next_to_source_of_held_agy_root(
+    resources: ResourceInventory, monkeypatch: pytest.MonkeyPatch, host: str
+) -> None:
+    project = resources.root / "project-b"
+    toolkit = resources.toolkit.with_name("agent-toolkit-agy")
+    shutil.copytree(resources.toolkit, toolkit)
+    source = resources.root / "generated" / toolkit.name
+    source.mkdir(parents=True)
+    (toolkit / "plugin.json").write_text('{"name":"agent-toolkit"}', encoding="utf-8")
+    (toolkit.parent / ".agent-toolkit-plugin-root.json").write_text(
+        json.dumps({"source": str(source), "root_name": toolkit.name}), encoding="utf-8"
+    )
+    basics = source.with_name("agent-basics-agy")
+    shutil.copytree(resources.basics("agy", project), basics)
+    manifest = basics / ".claude-plugin/plugin.json"
+    manifest.parent.mkdir()
+    shutil.copyfile(basics / "plugin.json", manifest)
+    monkeypatch.setattr(plugin_root, "SERVER_PLUGIN_ROOT", toolkit)
+    monkeypatch.setattr(manager_start, "SERVER_PLUGIN_ROOT", toolkit)
+    assert plugin_roots.resolve_plugin_root("agent-basics", toolkit, host, project) == basics
+    async with manager.AgentsServerManager(None) as current:
+        backend = ResourceBackend(current.sessions, host)
+        install_backend(current, host, backend)
+        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        response = await _start(monkeypatch, "explore", resources, project, _CANDIDATES[host])
+        assert response["launch_identity"]["engine"] == host and response["status"] == "running"
+        assert f"agent-basics plugin root: {basics}\n" in backend.delivered[-1]
+        assert not resources.calls
+
+
 @pytest.mark.parametrize("failure", ["inventory", "backend"])
 @pytest.mark.asyncio
 async def test_public_start_resolves_resources_again_after_engine_fallback(

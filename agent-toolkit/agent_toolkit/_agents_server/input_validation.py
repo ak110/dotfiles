@@ -33,7 +33,7 @@ def validate_shell_request(command: str, summary_policy: str) -> None:
 
 _MODEL_EFFORT_NEXT_ACTION = (
     "工程設定の候補が対応するmodelとeffortを確かめる。直接指定が認められた場合は候補を"
-    "`<engine>:<model>/<effort>`で書き、`model_override`と`model_override_evidence`を添える"
+    "`<engine>:<model>/<effort>`で書き、`model_override`を添える"
 )
 
 

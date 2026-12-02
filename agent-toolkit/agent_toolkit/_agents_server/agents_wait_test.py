@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, result_projection, shared_layout, state
+from agent_toolkit._agents_server import agents_wait, result_projection, shared_layout, shared_roots, state
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_wait_support import _running_body, _wait_for_session_1_result, _write_own_status
@@ -73,6 +73,48 @@ def test_agents_wait_outputs_every_retained_result(
     assert not captured.err
     assert not (wait_environment / "session-1.json").exists()
     assert not (wait_environment / "session-2.json").exists()
+
+
+def test_agy_shell_waits_for_child_and_notifies_its_parent(
+    wait_environment: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = "root-session"
+    shell = {
+        "AGENT_TOOLKIT_OWNER_SESSION": root,
+        "AGENT_TOOLKIT_DELEGATED_SESSION": "1",
+        "AGENT_TOOLKIT_STATUS_HOST_SESSION": "writer",
+        "ANTIGRAVITY_CONVERSATION_ID": "agy-conv",
+        "AI_AGENT": "1",
+    }
+    shared_roots.write_host_alias(root, "writer", "agy-conv", tmp_path)
+    _write_own_status(wait_environment, [{"session_id": "agy-conv"}])
+    wait_environment.mkdir()
+    (wait_environment / "grandchild.json").write_text(
+        json.dumps({"session_id": "grandchild", "status": "completed", "owner_status_file": "writer.json"}), encoding="utf-8"
+    )
+    with monkeypatch.context() as child_environment:
+        child_environment.delenv("CLAUDE_CODE_SESSION_ID")
+        for key, value in shell.items():
+            child_environment.setenv(key, value)
+        with pytest.raises(SystemExit, match="^0$"):
+            atk.main(["agents", "wait"])
+        assert "終了行: session_id=grandchild label=なし status=completed" in capsys.readouterr().out
+        with pytest.raises(SystemExit, match="^0$"):
+            atk.main(["agents", "notify", "--body", "委譲先から親への連絡"])
+        (notice,) = shared_layout.notices_directory(root, tmp_path).glob("agy-conv.*.json")
+        capsys.readouterr()
+    (wait_environment / "agy-conv.json").write_text(
+        json.dumps({"session_id": "agy-conv", "status": "completed", "owner_status_file": "root.json"}), encoding="utf-8"
+    )
+    with pytest.raises(SystemExit, match="^0$"):
+        atk.main(["agents", "wait"])
+    output = json.loads(capsys.readouterr().out)
+    assert output["session_id"] == "agy-conv"
+    assert "委譲先から親への連絡" in output["notices"][0]["body"]
+    assert not notice.exists()
 
 
 @pytest.mark.parametrize("turn_seq", [1, 2, 4], ids=["initial-turn", "followup-turn", "auto-resumed-turn"])

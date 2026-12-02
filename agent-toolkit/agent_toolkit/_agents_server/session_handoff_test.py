@@ -19,7 +19,6 @@ from agent_toolkit._agents_server import (
     launch_requests,
     manager_start,
     mcp_tools,
-    model_override,
     record_paths,
     resume_waits,
     session_handoff,
@@ -311,7 +310,6 @@ async def test_public_start_rejects_mixed_handoff_inputs(extra: dict[str, str]) 
 async def test_public_handoff_selects_explicit_model_and_keeps_full_input(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, record_extractor: pathlib.Path, engine: str
 ) -> None:
-    monkeypatch.setattr(model_override, "require", lambda *_args, **_kwargs: None)
     del record_extractor
     before = f"{engine}:provider/before@medium" if engine == "opencode" else f"{engine}:before/medium"
     after = f"{engine}:provider/after@medium" if engine == "opencode" else f"{engine}:after/medium"
@@ -329,7 +327,6 @@ async def test_public_handoff_selects_explicit_model_and_keeps_full_input(
             handoff_from=previous.session_id,
             model_type=after,
             model_override="user_instruction",
-            model_override_evidence="ユーザーが後任のモデルを指定",
         )
         successor = manager.sessions[response["session_id"]]
         assert successor.model == ("provider/after" if engine == "opencode" else "after") and successor.engine == engine
@@ -698,9 +695,11 @@ async def test_handoff_guidance_after_direct_model_availability_failure(
         )
         assert action is not None
         assert json.dumps({"handoff_from": predecessor.session_id}, ensure_ascii=False) in action
-        assert all(key in action for key in ("工程名", "model_type", "model_override", "model_override_evidence"))
+        assert all(key in action for key in ("工程名", "model_type", "model_override"))
         with pytest.raises(ActionableError, match="model_override"):
             await mcp_tools.start(handoff_from=predecessor.session_id)
+        with pytest.raises(ActionableError, match="model_override"):
+            await mcp_tools.start(handoff_from=predecessor.session_id, model_override="user_instruction")
         response = await mcp_tools.start(handoff_from=predecessor.session_id, model_type="chores")
         assert manager.sessions[response["session_id"]].model == "after"
 
@@ -712,8 +711,6 @@ async def test_handoff_uses_current_write_without_model_override(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, record_extractor: pathlib.Path, explicit: bool, role: bool
 ) -> None:
     del record_extractor
-    require = Mock(side_effect=AssertionError("設定済みの工程を本人発話と照合した"))
-    monkeypatch.setattr(model_override, "require", require)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "codex:drafting/medium")
     document = task_documents.role_document_directory(tmp_path) / "draft.subagent.md"
     if role:
@@ -750,7 +747,6 @@ async def test_handoff_uses_current_write_without_model_override(
         assert response.structured_content["model_type"] == "write"
         assert "warnings" not in response.structured_content
         assert backend.start_calls == [("drafting", "medium", "write"), ("revised-drafting", "high", "write")]
-        require.assert_not_called()
 
 
 @pytest.mark.asyncio
