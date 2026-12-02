@@ -4,9 +4,10 @@ import contextlib
 import json
 import pathlib
 import subprocess
+import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 import psutil
 
@@ -29,6 +30,8 @@ from agent_toolkit._common import process_loop_session as _coordinator_identity
 from agent_toolkit._common import session_record_paths as _record_paths
 from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common.next_action import recover_from_failure
+
+_PRUNE_CHILDREN_INTERVAL_SECONDS = 30.0
 
 
 class ClaudeUsageLimit(Exception):
@@ -65,7 +68,7 @@ def _stop_orchestrator(
     *,
     context: str,
     on_residual: Callable[[process_tree.ReclaimError], None] | None,
-    known: list[psutil.Process] | None = None,
+    known: Collection[psutil.Process] | None = None,
     pins: process_tree.ProcessIdentityPins | None = None,
 ) -> None:
     failure = process_tree.stop_owned_process(process, context=context, known=known or (), pins=pins)
@@ -83,7 +86,7 @@ def _raise_claude_usage_limit(
     identifier: str | None,
     on_residual: Callable[[process_tree.ReclaimError], None] | None = None,
     *,
-    known: list[psutil.Process],
+    known: Collection[psutil.Process],
     pins: process_tree.ProcessIdentityPins,
 ) -> None:
     if identifier is None:
@@ -207,6 +210,14 @@ def _last_record_update(
     return max(updates, default=started_at)
 
 
+def _prune_exited_descendants(known: set[psutil.Process], observed: list[psutil.Process], root_pid: int) -> None:
+    for target in known.difference(observed):
+        if target.pid != root_pid:
+            with contextlib.suppress(psutil.Error, OSError):
+                if not target.is_running():
+                    known.discard(target)
+
+
 def run_cli_session(
     argv: list[str],
     env: dict[str, str],
@@ -230,6 +241,7 @@ def run_cli_session(
     """
     started_at = time.time()
     last_usage_check = time.monotonic()
+    next_prune = last_usage_check + _PRUNE_CHILDREN_INTERVAL_SECONDS
     scheduled = env.get(_coordinator_identity.ONCE_ENV) != "1"
     next_refresh = last_usage_check + _schedule.EVALUATE_INTERVAL_SECONDS
     next_inspection = last_usage_check + _schedule.INSPECTION_INTERVAL_SECONDS
@@ -284,7 +296,7 @@ def run_cli_session(
             return bool(chunk)
 
         process: subprocess.Popen[bytes] | None = None
-        known: list[psutil.Process] = []
+        known: set[psutil.Process] = set()
         try:
             with _control.resume_launch(resume_request_id):
                 if prepare_resume is not None:
@@ -316,8 +328,7 @@ def run_cli_session(
                         if publish_resume is not None:
                             publish_resume(_registry.PublicationState.RESULT_INTERRUPTED)
                         raise
-            known = process_tree.collect_descendants(process.pid, pins=pins, include_root=True)
-            known_processes = set(known)
+            known.update(process_tree.collect_descendants(process.pid, pins=pins, include_root=True))
             identity = _registry.ProcessIdentity.of(process.pid)
             if identity is None:
                 raise _next_action.ActionableError(
@@ -332,10 +343,12 @@ def run_cli_session(
             if on_process_started is not None:
                 on_process_started(identity)
             while True:
-                for target in process_tree.collect_descendants(process.pid, pins=pins):
-                    if target not in known_processes:
-                        known_processes.add(target)
-                        known.append(target)
+                observed = process_tree.collect_descendants(process.pid, pins=pins)
+                # Windowsでは終了した親からも保持中のハンドルとPPIDで子を辿る。  # pyfltr: allow-comment
+                if sys.platform != "win32" and (now := time.monotonic()) >= next_prune:
+                    _prune_exited_descendants(known, observed, process.pid)
+                    next_prune = now + _PRUNE_CHILDREN_INTERVAL_SECONDS
+                known.update(observed)
                 receive_identity()
                 if identity_pending:
                     captured = startup_identity.read(env)
