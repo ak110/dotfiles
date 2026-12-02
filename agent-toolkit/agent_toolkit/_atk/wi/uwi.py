@@ -116,8 +116,9 @@ def answer_uwi(
     state: str | None = None,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
     expected_content: str | None = None,
+    allow_clear: bool = False,
 ) -> bool:
-    if not answer.strip():
+    if not answer.strip() and not allow_clear:
         raise WebInputError("回答本文が空です", next_action="回答を記入して再実行する")
     with storage.mutation(private_notes) as mutation:
         try:
@@ -130,6 +131,8 @@ def answer_uwi(
         if expected_content is not None and text != expected_content:
             raise RuntimeError("編集中に他プロセスが対象を変更しました")
         require_uwi_entry(path, text)
+        if not answer.strip() and not _wi_uwi_scan.is_uwi_answered(text):
+            raise WebInputError("削除できる回答がありません", next_action="現在の回答を確認してから再実行する")
         if ANSWER_MARKER not in text:
             raise WebInputError(
                 f"回答欄マーカーがありません: {path.name}",

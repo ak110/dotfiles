@@ -15,6 +15,7 @@ from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
 # pylint: disable=wrong-import-position,protected-access
 # 使うサブコマンドだけを読み込む。
 lazy from agent_toolkit._agents_server import commands as _agents
+lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime_version
 lazy from agent_toolkit._agents_server.session_listing import serve_agent_listing as _agent_listing  # noqa: E402
 lazy from agent_toolkit._atk import agents_exit_session as _agents_exit_session  # noqa: E402
@@ -95,6 +96,7 @@ _PROCESSING_LIST_COMMAND = "wi-processing-lists"
 # pylint: disable=unnecessary-lambda
 _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None]], ...] = (
     ("info", lambda parser: _info.build_parser(parser)),
+    ("status", lambda parser: _progress_status.build_parser(parser)),
     ("setup-project", lambda parser: _setup_project.build_parser(parser)),
     ("wi", lambda parser: _wi_cli.build_parser(parser)),
     ("run-script", lambda parser: _run_script.build_parser(parser)),
@@ -291,6 +293,7 @@ def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
 
 
 _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
+    "status": lambda invocation: _progress_status.run(invocation.args, home=invocation.home, now=invocation.now.timestamp()),
     "wait-schedule": lambda invocation: _wait_schedule_cmd.dispatch(invocation.args),
     "weekly": lambda invocation: _weekly_cmd.dispatch(invocation.args),
     "agents": lambda invocation: _agents.dispatch(invocation.args),
@@ -442,6 +445,8 @@ def main(
 
 def _skips_managed_temp_sweep(args: argparse.Namespace) -> bool:
     match args.command:
+        case "status":
+            return True
         case "wait-schedule":
             return args.prompt_only
         case "wi":

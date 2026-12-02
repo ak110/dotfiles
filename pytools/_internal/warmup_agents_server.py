@@ -126,7 +126,9 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         checks = _check_targets(commands, skip_startup=_UNCHANGED)
     else:
         checks = _check_targets(commands)
+    started = time.monotonic()
     outcomes = asyncio.run(checks)
+    logger.info("依存の確認・共有受付の起動と公開: %.3f秒", time.monotonic() - started, extra=log_format.LOG_ONLY)
     inherited_job_targets: list[str] = []
     reclaim_errors = [outcome for outcome in outcomes if isinstance(outcome, process_tree.ReclaimError)]
     for command, outcome in zip(commands, outcomes, strict=True):

@@ -112,12 +112,17 @@ export function closeWiReferences() {
 
 async function openReferencedWi(filename, origin) {
   const parent = origin.closest('dialog');
-  const parentFilename = parent?.querySelector('#detail-filename')?.textContent;
+  const parentFilename = parent?.querySelector('.detail-filename')?.textContent;
   const dialog = document.createElement('dialog');
   dialog.className = 'dialog-shell detail-dialog wi-reference-dialog';
   const title = document.createElement('h2');
   title.id = `wi-reference-title-${childDialogs.length + 1}`;
-  title.textContent = filename;
+  const titleFilename = document.createElement('span');
+  const titleState = document.createElement('span');
+  title.append(titleFilename, ' ', titleState);
+  titleFilename.className = 'detail-filename';
+  titleFilename.textContent = filename;
+  titleState.className = 'status-chip state-badge';
   title.className = "page-heading";
   dialog.setAttribute('aria-labelledby', title.id);
   const header = document.createElement('header');
@@ -162,7 +167,7 @@ async function openReferencedWi(filename, origin) {
     dialog.remove();
     if (!origin.isConnected) {
       const scope = parent ?? document.getElementById(`screen-${document.body.dataset.screen}`);
-      const sameParentEntry = parent?.querySelector('#detail-filename')?.textContent === parentFilename;
+      const sameParentEntry = parent?.querySelector('.detail-filename')?.textContent === parentFilename;
       const replacement = sameParentEntry
         ? scope?.querySelector(`[data-wi-reference-name="${CSS.escape(filename)}"]`)
         : null;
@@ -202,7 +207,9 @@ async function openReferencedWi(filename, origin) {
         parts.set(part.id, part);
         part.removeAttribute('id');
       }
-      renderDetailView(entry, id => parts.get(id), title);
+      parts.set('detail-filename', titleFilename);
+      parts.set('detail-state', titleState);
+      renderDetailView(entry, id => parts.get(id));
       body.replaceChildren(view);
       open.hidden = false;
       open.addEventListener('click', () => {

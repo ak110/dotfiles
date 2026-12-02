@@ -74,7 +74,7 @@ Codexの上限を検出した単回実行の終了0はCLIの停止を示す。
 | rotate | 前の区切りから3時間、統括の会話の稼働が20時間 | 原子的な操作を終えた区切りで、process-wiのall-reposの「統括の交代」で交代する |
 | publish | 対象に未公開の統合がある。優先WIの統合か、汎用の期限（10件か、最初の未公開commitから2時間30分）への到達を本文に示す | 本書「継続中の公開と更新」に該当したら、process-wiの公開工程の「独立した公開単位」で公開担当を起動する |
 | release_check | 系統がリモートの既定ブランチと異なる対象に未リリースのcommitがある間、30分ごと | 対象プロジェクトのリリース手順で要否を判定させる。process-wiの公開工程の「公開状態の検収と再起動」の手順3で公開担当へ渡す |
-| version_mismatch | `atk serve versions`の不一致か、ホスト本体の版が区間の開始時と異なる | 更新・再起動の要否を判定し、取り込みが要れば交代する。後任が`atk serve versions --published <公開OID>`で稼働版を検収する。dotfilesの運用対象と確認操作は`docs/development/operations-services.md` |
+| version_mismatch | `atk serve versions`の不一致か、ホスト本体の版が区間の開始時と異なる | 更新・再起動の要否を判定し、取り込みが要れば交代する。後任が`atk serve versions --published <公開OID> --published-branch <developまたはmaster>`で稼働版を検収する。dotfilesの運用対象と確認操作は`docs/development/operations-services.md` |
 | new_work | 新着AWI、新たに回答されたUWI（CI失敗とIssue・PRの定期確認で保存されたAWIを含む） | 固定の手順2で`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」により判定する |
 | `abort`の通知 | `atk wi process-loop abort` | 本書「中断と終了」 |
 | 追加指示の通知 | `atk wi process-loop instruct` | 現在の会話で、対象に関係する部分を適用する |

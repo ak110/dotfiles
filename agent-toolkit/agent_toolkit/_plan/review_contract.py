@@ -9,9 +9,9 @@ from collections.abc import Mapping, Set
 
 from markdown_it import MarkdownIt
 
-from agent_toolkit._atk.wi.constants import normalized_wi_type
 from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
 from agent_toolkit._common.markdown_headings import h2_sections, last_h2_section_items, last_h2_section_lines
+from agent_toolkit._common.wi_layout import normalized_wi_type
 
 
 def required_counts(original: str) -> tuple[int, int | None] | None:
@@ -55,7 +55,8 @@ def completion_conditions(original: str) -> list[tuple[int, str]]:
     number: int | None = None
     for token in MarkdownIt().parse("\n".join(lines)):
         if token.level == 0 and token.type in {"ordered_list_open", "bullet_list_open"}:
-            number = int(token.attrGet("start") or 1) if token.type == "ordered_list_open" else None
+            start = token.attrGet("start")
+            number = int(start if start is not None else 1) if token.type == "ordered_list_open" else None
         elif token.level == 1 and token.type == "list_item_open" and token.map is not None:
             item = "\n".join(lines[token.map[0] : token.map[1]]).strip()
             items.append((number, item))
@@ -151,7 +152,8 @@ def validate(
         original = (originals or {}).get(name, "")
         for index, _ in enumerate(quoted_passages(original), 1):
             reference = f"引用{index}"
-            if sum(row[2] == "原文照合" and bool(row[3]) and row[4] == reference for row in own) != 1:
+            sources = {reference, f"{name} {reference}"}
+            if sum(row[2] == "原文照合" and bool(row[3]) and row[4] in sources for row in own) != 1:
                 errors.append(f"{name}: {reference} に対応する原文照合行が無いか重複している")
         numbered = {str(number): item for number, item in completion_conditions(original)}
         excluded = excluded_reflections(original)

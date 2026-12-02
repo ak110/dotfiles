@@ -233,6 +233,7 @@ class Element {{
     }});
     return this.children.flatMap(child => [ ...(matches(child) ? [child] : []), ...child.querySelectorAll(selector) ]);
   }}
+  scrollIntoView() {{}}
   showModal() {{ this.open = true; }}
   close() {{ this.open = false; }}
   focus() {{
