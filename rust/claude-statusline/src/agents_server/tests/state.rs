@@ -1,4 +1,36 @@
+use super::super::state::{parse_alias, resolve_alias_root};
 use super::*;
+
+#[test]
+fn alias_parser_accepts_only_current_version_and_valid_id() {
+    assert_eq!(
+        parse_alias(&format!(
+            r#"{{"version":{STATE_VERSION},"root_session_id":"root-2"}}"#
+        )),
+        Some("root-2".to_owned())
+    );
+    assert_eq!(parse_alias(r#"{"root_session_id":"root-2"}"#), None);
+    assert_eq!(
+        parse_alias(&format!(
+            r#"{{"version":{STATE_VERSION},"root_session_id":"../root-2"}}"#
+        )),
+        None
+    );
+}
+
+#[test]
+fn alias_resolution_checks_the_valid_root_directory() {
+    let alias = format!(r#"{{"version":{STATE_VERSION},"root_session_id":"root-2"}}"#);
+    assert_eq!(
+        resolve_alias_root(Some(&alias), |root| root == "root-2").as_deref(),
+        Some("root-2"),
+    );
+    assert_eq!(resolve_alias_root(Some(&alias), |_| false), None);
+    assert_eq!(
+        resolve_alias_root(Some("invalid JSON"), |_| panic!("不正な別名の照会")),
+        None,
+    );
+}
 
 #[test]
 fn state_directory_follows_platformdirs_rules() {
