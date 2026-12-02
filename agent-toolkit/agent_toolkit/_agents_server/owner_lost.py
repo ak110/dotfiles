@@ -131,7 +131,7 @@ def _notice_owners(
 ) -> Iterator[tuple[str, str | None]]:
     roots = _result_roots(session_id, own_root_session_id, state_root, roots=roots)
     for root_session_id in roots:
-        owner = status_reader.load_root(root_session_id, state_root).sessions.get(session_id, {})
+        owner = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions.get(session_id, {})
         owner_file = owner.get("owner_status_file") if owner.get("host_session_id") == recipient_session_id else None
         yield root_session_id, owner_file
 
