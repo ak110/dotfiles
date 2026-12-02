@@ -33,7 +33,7 @@ async def test_narrow_work_items_keep_unique_identifiers_visible(browser_harness
     await page.set_viewport_size({"width": width, "height": 800})
     await page.goto(browser_harness.base_url + "/")
     for name in names:
-        row = page.locator(".entry-select").filter(has=page.locator(".filename-cell", has_text=name))
+        row = page.locator(".entry-row").filter(has=page.locator(".entry-select", has_text=name))
         for selector in (".filename-cell", ".target-repo-cell"):
             cell = row.locator(selector)
             await playwright.async_api.expect(cell).to_be_visible()
@@ -116,6 +116,15 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
 
     assert await page.locator("#wi-filter-toggle").get_attribute("aria-expanded") == "false"
+    table = page.get_by_role("table", name="ワークアイテム一覧", exact=True)
+    expect = playwright.async_api.expect
+    await expect(page.locator("#clear-filters-button")).to_be_hidden()
+    await expect(table.get_by_role("columnheader")).to_have_text(
+        ["ファイル名", "種別", "ラベル", "リポジトリ", "タイトル", "操作"]
+    )
+    await expect(row.get_by_role("cell")).to_have_count(6)
+    await expect(row.locator("time.row-update-time")).to_contain_text("更新: ")
+    await expect(page.get_by_text("リポジトリ・タイトルは一覧を横にスクロールして表示できます。")).to_be_visible()
     summary_box = await row.locator(".summary-cell").bounding_box()
     status_box = await row.locator(".status-cell").bounding_box()
     filename_box = await row.locator(".filename-cell").bounding_box()
@@ -129,7 +138,10 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     kind_box = await row.locator(".entry-kind").bounding_box()
     assert kind_box is not None
     assert filename_box["x"] < kind_box["x"] < status_box["x"] < target_box["x"] < summary_box["x"]
-    assert max(box["y"] for box in (filename_box, kind_box, status_box, target_box, summary_box)) - row_box["y"] < 22
+    assert all(
+        row_box["y"] <= box["y"] < row_box["y"] + row_box["height"]
+        for box in (filename_box, kind_box, status_box, target_box, summary_box)
+    )
     await playwright.async_api.expect(row.locator(".filename-cell")).to_be_in_viewport()
     await row.locator(".summary-cell").scroll_into_view_if_needed()
     await playwright.async_api.expect(row.locator(".summary-cell")).to_be_in_viewport()
@@ -290,7 +302,8 @@ async def test_work_item_rows_keep_fixed_columns_and_equal_heights(screen_harnes
         """rows => rows.map(row => {
           const filename = row.querySelector('.filename-cell');
           const status = row.querySelector('.status-cell');
-          const childHeights = Array.from(status.children, child => child.getBoundingClientRect().height);
+          const childHeights = Array.from(status.children).filter(child => !child.hidden)
+            .map(child => child.getBoundingClientRect().height);
           return {
             height: row.getBoundingClientRect().height,
             filenameClientWidth: filename.clientWidth,

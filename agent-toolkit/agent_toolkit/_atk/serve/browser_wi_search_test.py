@@ -47,14 +47,14 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     assert "UTF-8として保存し直す" in warning_text
     assert await page.locator('#entry-list .entry-select[data-kind="unknown"]').count() == 1
 
-    awi_row = page.locator('#entry-list .entry-select[data-kind="awi"]').filter(has_text="awi.md")
+    awi_row = page.locator('#entry-list .entry-row:has(.entry-select[data-key="awi.md"])')
     assert await awi_row.locator(".entry-kind").text_content() == "AWI"
     assert await awi_row.locator(".plan-badge").text_content() == "計画あり"
     assert await awi_row.locator(".state-badge").text_content() == "inbox"
-    assert await awi_row.locator(".filename-cell").text_content() == "awi.md"
+    assert await awi_row.locator(".entry-select").text_content() == "awi.md"
     assert await awi_row.locator(".summary-cell").text_content() == "編集対象の本文"
 
-    empty_row = page.locator("#entry-list .entry-select").filter(has_text="empty.md")
+    empty_row = page.locator('#entry-list .entry-row:has(.entry-select[data-key="empty.md"])')
     assert await empty_row.locator(".plan-badge").count() == 0
     await empty_row.click()
     empty_dialog = page.locator("#detail-dialog")

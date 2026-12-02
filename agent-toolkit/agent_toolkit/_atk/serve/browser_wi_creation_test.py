@@ -125,7 +125,7 @@ async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
     assert harness.operations.add_calls[-1]["target_repo"] is None
     detail = page.locator("#detail-dialog")
     await playwright.async_api.expect(detail).to_be_hidden()
-    await page.locator("#entry-list .entry-select").filter(has_text="frontmatter指定の本文").wait_for(state="visible")
+    await page.locator("#entry-list .entry-row").filter(has_text="frontmatter指定の本文").wait_for(state="visible")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -211,7 +211,7 @@ async def test_create_dialog_choice_validation_precedes_only_single_entry(browse
     assert single_payload["choices"] == ["第一", "第二"]
     await dialog.wait_for(state="hidden")
     assert harness.operations.add_calls[-1]["messages"] == ["質問の本文"]
-    created = page.locator("#entry-list .entry-select").filter(has_text="質問の本文")
+    created = page.locator("#entry-list .entry-row").filter(has_text="質問の本文").locator(".entry-select")
     await created.wait_for(state="visible")
     filename = await created.get_attribute("data-key")
     assert filename is not None

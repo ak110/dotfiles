@@ -712,11 +712,12 @@ export function createSettingsView({content, navigation, actions}) {
       cell.textContent = candidates.map(model => model.split(":", 1)[0]).join(" → ");
       if (normalizeCandidates(local.settings[key]?.effective) !== normalizeCandidates(reordered)) {
         cell.className = "engine-order-changed";
-        const mark = element("span", " *", "engine-order-mark");
-        mark.setAttribute("aria-label", "適用すると変更");
-        mark.title = "適用すると変更";
-        cell.append(mark);
+        cell.append(element("span", "変更あり", "engine-order-mark"));
       }
+    }
+    if (body.querySelector(".engine-order-changed")) {
+      headers.cells[1].textContent = "適用後（未適用）";
+      table.setAttribute("aria-label", "適用後のエンジン順（未適用）");
     }
     return table;
   }

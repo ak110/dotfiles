@@ -17,17 +17,18 @@ entries = [
 renderEntries([{state: 'inbox', filename: 'bad.md', reason: 'UTF-8として読み取れません'}], true);
 const announced = elements['result-status'].textContent;
 const warning = elements['list-warning'].textContent;
-const awiCells = elements['entry-list'].children[2].children[0].children;
+const awiCells = elements['entry-list'].children[2].children;
 const kind = awiCells.find(cell => cell.classList.contains('entry-kind')).textContent;
-const states = awiCells.find(cell => cell.classList.contains('status-cell')).children.map(child => child.textContent);
+const status = awiCells.find(cell => cell.classList.contains('status-cell'));
+const states = status.children.filter(child => !child.hidden).map(child => child.textContent);
 const targetCell = awiCells.find(cell => cell.classList.contains('target-repo-cell'));
 const summary = awiCells.find(cell => cell.classList.contains('summary-cell')).textContent;
 elements['result-status'].textContent = '変更しない';
 renderEntries([], false);
 process.stdout.write(JSON.stringify({
-  keys: elements['entry-list'].children.map(item => item.children[0].dataset.key),
-  unanswered: elements['entry-list'].children[0].children[0].dataset.unansweredUwi,
-  unknownKind: elements['entry-list'].children[1].children[0].dataset.kind,
+  keys: elements['entry-list'].children.map(item => item.children[0].children[0].dataset.key),
+  unanswered: elements['entry-list'].children[0].children[0].children[0].dataset.unansweredUwi,
+  unknownKind: elements['entry-list'].children[1].children[0].children[0].dataset.kind,
   count: elements['entry-count'].textContent,
   warning,
   announced,
@@ -35,7 +36,7 @@ process.stdout.write(JSON.stringify({
   states,
   targetLabel: targetCell.textContent,
   targetAria: targetCell.attributes['aria-label'],
-  rowAria: elements['entry-list'].children[2].children[0].attributes['aria-label'],
+  rowAria: elements['entry-list'].children[2].children[0].children[0].attributes['aria-label'],
   summary,
   sseStatus: elements['result-status'].textContent
 }));

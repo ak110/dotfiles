@@ -66,7 +66,7 @@ async def test_entry_copy_button_copies_filename_and_summary_without_selecting(
     row = page.locator("#entry-list .entry-row").first
     await row.locator(".entry-copy").wait_for(state="visible")
     await row.locator(".entry-copy").scroll_into_view_if_needed()
-    filename = await row.locator(".filename-cell").inner_text()
+    filename = await row.locator(".entry-select").inner_text()
     summary = await row.locator(".summary-cell").inner_text()
     original_selection = await row.locator(".entry-select").bounding_box()
     original_summary = await row.locator(".summary-cell").bounding_box()

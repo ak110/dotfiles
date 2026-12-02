@@ -255,6 +255,8 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     expected = [entry.split(":", 1)[0] for entry in reversed(current)]
     await playwright.async_api.expect(after).to_contain_text(" → ".join(expected))
     await playwright.async_api.expect(after).to_have_class("engine-order-changed")
+    await playwright.async_api.expect(after.get_by_text("変更あり", exact=True)).to_be_visible()
+    await playwright.async_api.expect(engine_order.get_by_role("columnheader", name="適用後（未適用）")).to_be_visible()
     await playwright.async_api.expect(engine_order.get_by_role("columnheader", name="今")).to_have_count(0)
     assert not config_settings.load_config()
     await engine_order.get_by_role("button", name="適用").click()
@@ -264,6 +266,7 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
         for name, value in config_settings.ENGINE_ORDER_MODELS["claude-primary"].items()
     )
     await playwright.async_api.expect(engine_order.locator("td.engine-order-changed")).to_have_count(0)
+    await playwright.async_api.expect(engine_order.get_by_role("columnheader", name="適用後", exact=True)).to_be_visible()
 
 
 @pytest.mark.asyncio(loop_scope="session")

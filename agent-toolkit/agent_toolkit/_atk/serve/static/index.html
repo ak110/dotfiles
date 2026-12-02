@@ -129,7 +129,7 @@
             </div>
           </div>
         </div>
-        <button id="clear-filters-button" class="button-text" type="button">条件をクリア</button>
+        <button id="clear-filters-button" class="button-text" type="button" hidden>条件をクリア</button>
       </div>
     </aside>
     <section class="entry-pane card">
@@ -145,9 +145,15 @@
         </div>
         <button id="copy-all-button" class="button-text button-icon" type="button" title="絞り込み結果の全ページをコピー" aria-label="絞り込み結果の全ページをコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button>
       </div>
-      <div class="wi-entry-table" tabindex="0" role="region" aria-label="項目の表">
-        <div class="wi-entry-head" aria-hidden="true"><span>ファイル名</span><span>種別</span><span>ラベル</span><span>リポジトリ</span><span>タイトル</span></div>
-        <ul id="entry-list" class="entry-list" aria-label="エントリ一覧"></ul>
+      <p class="wi-table-scroll-hint secondary-text">リポジトリ・タイトルは一覧を横にスクロールして表示できます。</p>
+      <div class="wi-table-scroll" tabindex="0" role="region" aria-label="ワークアイテム一覧のスクロール">
+        <div class="wi-entry-table" role="table" aria-label="ワークアイテム一覧">
+          <div class="wi-entry-head" role="row">
+            <span role="columnheader">ファイル名</span><span role="columnheader">種別</span><span role="columnheader">ラベル</span>
+            <span role="columnheader">リポジトリ</span><span role="columnheader">タイトル</span><span class="visually-hidden" role="columnheader">操作</span>
+          </div>
+          <ul id="entry-list" class="entry-list" role="rowgroup"></ul>
+        </div>
       </div>
       <nav id="pagination" class="pagination" aria-label="一覧ページ">
         <button id="previous-page-button" class="button-secondary" type="button" disabled title="前のページ"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前のページ</span></button>
