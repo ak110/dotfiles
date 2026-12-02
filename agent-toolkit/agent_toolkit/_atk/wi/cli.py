@@ -294,7 +294,7 @@ def dispatch(
                 sender_session=args.sender_session,
             ),
             "instruct-cancel": _process_loop_control.cmd_process_loop_instruct_cancel,
-            "resume": lambda: _process_loop_control.cmd_process_loop_resume(args.value),
+            "resume": lambda: _process_loop_control.cmd_process_loop_resume(args.value, migration_home=args.migrate_state_home),
             "resume-cancel": _process_loop_control.cmd_process_loop_resume_cancel,
             "rotate": lambda: _process_loop_control.cmd_process_loop_rotate(args.handoff_file),
         }

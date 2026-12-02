@@ -21,6 +21,7 @@ from agent_toolkit._common import (
     delegated_session,
     file_lock,
     plugin_environment,
+    process_loop_migration,
     runtime_environment,
     service_distribution,
     windows_job,
@@ -29,6 +30,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import read_diagnostic_tail
 from agent_toolkit._common.next_action import report, with_next_action
 from agent_toolkit._common.service_code_identity import code_digest
+lazy from agent_toolkit._agents_server import service_migration
 
 
 def _add_service_diagnostic(error: Exception, directory: pathlib.Path, generation: str) -> None:
@@ -478,6 +480,8 @@ class _HandshakeInterrupted(ConnectionError):
 class _Forwarder:
     def __init__(self, caller: runtime_environment.CallerContext) -> None:
         self.caller = caller
+        self.migration = process_loop_migration.from_caller(caller)
+        self._migration_inflight: set[str | int] = set()
         self.condition = threading.Condition()
         self.peer: Any = None
         self.pending: dict[str | int, str] = {}
@@ -592,7 +596,8 @@ class _Forwarder:
                     return
             else:
                 self.condition.wait_for(lambda: self.closed or not self._flushing)
-                self._send(message)
+                if not self._start_legacy_request(message):
+                    self._send(message)
                 return
         if unsupported:
             # pyfltr: allow-comment 準備中のローカル応答は旧時代のinitializeだけなので、discoverも旧時代の接続として拒否する。
@@ -615,6 +620,42 @@ class _Forwarder:
                     if method == "tools/list":
                         self._discovery_listed = True
             self._write_output(response)
+
+    def _start_legacy_request(self, message: dict) -> bool:
+        identifier = message.get("id")
+        params = message.get("params")
+        if (
+            self.closed
+            or self.migration is None
+            or message.get("method") != "tools/call"
+            or not isinstance(identifier, (str, int))
+            or isinstance(identifier, bool)
+            or not isinstance(params, dict)
+            or not isinstance(arguments := params.get("arguments"), dict)
+        ):
+            return False
+        meta = params.get("_meta")
+        if meta is not None and not isinstance(meta, dict):
+            return False
+        conversation = meta.get("threadId") if meta is not None else None
+        if not self.migration.routes(params.get("name"), arguments.get("session_id"), conversation, self.caller.environment):
+            return False
+        if identifier not in self._migration_inflight:
+            self._migration_inflight.add(identifier)
+            legacy = self.migration.legacy_caller(self.caller)
+            threading.Thread(target=self._reply_from_legacy, args=(identifier, legacy, message), daemon=True).start()
+        return True
+
+    def _reply_from_legacy(self, identifier: str | int, caller: runtime_environment.CallerContext, message: dict) -> None:
+        try:
+            response = service_migration.reply(caller, message)
+            with self.condition:
+                if self.closed or self.input_closed:
+                    return
+            self.output(response)
+        finally:
+            with self.condition:
+                self._migration_inflight.discard(identifier)
 
     def _send(self, message: dict, *, already_replied: bool = False) -> None:
         self.condition.wait_for(lambda: self.peer is not None or self.closed)
@@ -642,7 +683,8 @@ class _Forwarder:
         try:
             for message, already_replied in messages:
                 with self.condition:
-                    self._send(message, already_replied=already_replied)
+                    if already_replied or not self._start_legacy_request(message):
+                        self._send(message, already_replied=already_replied)
         finally:
             with self.condition:
                 self._flushing = False

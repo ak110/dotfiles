@@ -42,9 +42,10 @@ def scope_mismatch(caller_directory: pathlib.Path, owner_directory: pathlib.Path
 
 
 def unsent_call(tool: str, error: RequestNotSentError) -> ActionableError:
-    reason = f"追送は未配送です: {error}" if tool == "send_message" else str(error)
+    prefix = {"send_message": "追送は未配送です: ", "kill": "停止は未実行です: "}.get(tool, "")
+    reason = f"{prefix}{error}"
     return ActionableError(
-        reason, next_action=error.next_action or "接続先の状態を確認し、通信が復旧してから同じ指示を送り直す"
+        reason, next_action=error.next_action or "接続先の状態を確認し、通信が復旧してから同じ操作を実行する"
     )
 
 

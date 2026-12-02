@@ -28,10 +28,9 @@ from typing import Literal
 from filelock import FileLock
 
 from agent_toolkit._common import message_format
-from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import locked_rotate_and_append as _locked_rotate_and_append
-from agent_toolkit._common.process_loop_session import is_process_loop_session, rotation_handoff
+from agent_toolkit._common.process_loop_session import control_root, is_process_loop_session, rotation_handoff
 
 _MAX_BYTES = 1_000_000
 _ABORT_FILENAME = "process-wi-abort"
@@ -82,7 +81,7 @@ class Instruction:
 
 
 def log_path() -> Path:
-    return _state_paths.state_dir() / "process-wi.log"
+    return control_root() / "process-wi.log"
 
 
 if __name__ == "__main__":

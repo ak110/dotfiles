@@ -15,6 +15,7 @@ from agent_toolkit._atk.wi import process_loop_session as session
 from agent_toolkit._common import process_loop_session as coordinator
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.console_title import console_title
+from agent_toolkit._common.process_loop_migration import ACTIVE_HOME_ENV
 
 _MAX_CONSECUTIVE_FAILURES = 3
 _RETRY_DELAY_SECONDS = 1.0
@@ -36,12 +37,15 @@ def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int) -> int:
     failures = 0
     previous: str | None = None
     handoff: tuple[str, pathlib.Path] | None = None
+    migrated_home: str | None = None
     while not control.consume_process_loop_abort():
         request = control.read_resume_request()
         if request is not None and request.mode == "auto":
             raise ValueError("旧方式のauto再開予約が残っている。resume-cancelで取り消し、必要なら会話IDを指定する")
         resume_id = request.session_id if request is not None else None
         child_env = env.child_env()
+        if migrated_home is not None:
+            child_env[ACTIVE_HOME_ENV] = migrated_home
         child_env[env.NO_ALERTS_ENV] = "1" if no_alerts else "0"
         child_env[env.ALERT_INTERVAL_ENV] = str(alert_interval)
         try:
@@ -92,6 +96,8 @@ def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int) -> int:
         except OSError as error:
             log.append("session_launch_failed", error=type(error).__name__, detail=str(error))
             normal = False
+        finally:
+            migrated_home = child_env.get(ACTIVE_HOME_ENV, migrated_home)
         if control.consume_process_loop_abort():
             return 0
         if normal:

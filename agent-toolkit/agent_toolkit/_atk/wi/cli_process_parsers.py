@@ -41,6 +41,9 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     resume.add_argument(
         "value", nargs="?", metavar="ID", help="再開する会話ID。Claude Codeでは必須。省略できる実行系では会話選択画面を開く。"
     )
+    resume.add_argument(
+        "--migrate-state-home", metavar="ABSOLUTE_DIR", help="正式に切り替える移行先の状態ホームの絶対パス。会話IDが必須。"
+    )
     _atk_help.add_command(loop_sub, "resume-cancel", **_atk_help.HELP["atk wi process-loop resume-cancel"])
     rotate = _atk_help.add_command(loop_sub, "rotate", **_atk_help.HELP["atk wi process-loop rotate"])
     rotate.add_argument("--handoff-file", required=True, type=pathlib.Path, help="引き継ぎ記録の絶対パス。")

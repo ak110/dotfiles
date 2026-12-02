@@ -30,7 +30,9 @@ from agent_toolkit._common import process_loop_session as _coordinator_identity
 from agent_toolkit._common import session_record_paths as _record_paths
 from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.process_loop_migration import ACTIVE_HOME_ENV
 lazy from agent_toolkit._atk.wi import process_loop_herdr as _herdr
+lazy from agent_toolkit._atk.wi import process_loop_state_migration as _migration
 
 _PRUNE_CHILDREN_INTERVAL_SECONDS = 30.0
 
@@ -302,7 +304,7 @@ def run_cli_session(
         process: subprocess.Popen[bytes] | None = None
         known: set[psutil.Process] = set()
         try:
-            with _control.resume_launch(resume_request_id):
+            with _control.resume_launch(resume_request_id) as request:
                 if prepare_resume is not None:
                     try:
                         prepare_resume()
@@ -316,13 +318,14 @@ def run_cli_session(
                 with _process_loop_log.launch_instructions(starting_process=True) as instructions:
                     if instructions:
                         argv = [*argv[:-1], f"{argv[-1]}\n\n追加指示:\n{instructions}"]
+                    child_env, migrated_home = _migration.prepare_launch(request, env, cwd, orchestrator)
                     if publish_resume is not None:
                         publish_resume(_registry.PublicationState.PENDING_RUNNING)
                     try:
                         process = resources.enter_context(
                             subprocess.Popen(
                                 argv,
-                                env=env,
+                                env=child_env,
                                 cwd=cwd,
                                 stdout=stdout,
                                 creationflags=_pl_env.session_creation_flags(orchestrator),
@@ -332,6 +335,8 @@ def run_cli_session(
                         if publish_resume is not None:
                             publish_resume(_registry.PublicationState.RESULT_INTERRUPTED)
                         raise
+                    if migrated_home is not None:
+                        env[ACTIVE_HOME_ENV] = migrated_home
             known.update(process_tree.collect_descendants(process.pid, pins=pins, include_root=True))
             identity = _registry.ProcessIdentity.of(process.pid)
             if identity is None:

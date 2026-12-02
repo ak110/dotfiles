@@ -1,9 +1,9 @@
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 lazy import os
 lazy import pathlib
 
-lazy from agent_toolkit._common import state_paths
+lazy from agent_toolkit._common import runtime_environment, state_paths
 lazy from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._common.delegated_session import is_delegated
 lazy from agent_toolkit._common.session_state import read_state, update_state
@@ -11,6 +11,7 @@ lazy from agent_toolkit._common.session_state import read_state, update_state
 _SESSION_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION"
 _SESSION_ID_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID"
 CLAIM_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM"
+CONTROL_ROOT_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_CONTROL_ROOT"
 ONCE_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ONCE"
 _CLAIM_STATE_PREFIX = "process-loop-claim-"
 _CLAIMED_KEY = "claimed_session_id"
@@ -18,6 +19,33 @@ _PREDECESSOR_KEY = "rotation_predecessor"
 _HANDOFF_KEY = "rotation_handoff"
 REPORT_SAVED_AT_KEY = "process_loop_report_saved_at"
 _TOKEN = re.compile(r"[A-Za-z0-9_-]+\Z")
+
+
+def _configured_control_root(environment: Mapping[str, str]) -> pathlib.Path | None:
+    if (
+        (configured := environment.get(CONTROL_ROOT_ENV))
+        and environment.get(_SESSION_ENV) == "1"
+        and not is_delegated(environment)
+    ):
+        path = pathlib.Path(configured)
+        if path.is_absolute() and "\0" not in configured:
+            return path
+    return None
+
+
+def control_root(environ: Mapping[str, str] | None = None) -> pathlib.Path:
+    environment = runtime_environment.environment() if environ is None else environ
+    return _configured_control_root(environment) or state_paths.state_dir()
+
+
+def _read_claim(key: str, environ: Mapping[str, str]) -> dict:
+    root = _configured_control_root(environ)
+    return read_state(key, state_root=root) if root is not None else read_state(key)
+
+
+def _update_claim(key: str, mutator: Callable[[dict], dict | None], environ: Mapping[str, str]) -> bool:
+    root = _configured_control_root(environ)
+    return update_state(key, mutator, state_root=root) if root is not None else update_state(key, mutator)
 
 
 def record_codex_report_save(session_id: str, started_at: float, environ: Mapping[str, str]) -> bool:
@@ -50,7 +78,7 @@ def _expected_session_id(environ: Mapping[str, str]) -> str | None:
 
 def claimed_process_loop_session_id(environ: Mapping[str, str]) -> str | None:
     key = _claim_key(environ)
-    claimed = read_state(key).get(_CLAIMED_KEY) if key else None
+    claimed = _read_claim(key, environ).get(_CLAIMED_KEY) if key else None
     return claimed if isinstance(claimed, str) else None
 
 
@@ -83,7 +111,9 @@ def identified_process_loop_session_id(environ: Mapping[str, str]) -> str | None
 
 
 def _rotation_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
-    return (state_paths.state_dir() if state_root is None else state_root) / "process-loop-predecessors"
+    if state_root is None or state_root == state_paths.state_dir():
+        state_root = control_root()
+    return state_root / "process-loop-predecessors"
 
 
 def rotation_predecessors(session_id: str, *, state_root: pathlib.Path | None = None) -> frozenset[str]:
@@ -106,8 +136,8 @@ def iter_rotation_predecessors(session_id: str, *, state_root: pathlib.Path | No
         current = previous
 
 
-def _record_predecessor(session_id: str, previous: str) -> None:
-    directory = _rotation_directory()
+def _record_predecessor(session_id: str, previous: str, environ: Mapping[str, str]) -> None:
+    directory = _rotation_directory(control_root(environ))
     directory.mkdir(parents=True, exist_ok=True)
     atomic_write(directory / session_id, previous)
 
@@ -118,10 +148,10 @@ def prepare_rotation_launch(environ: Mapping[str, str], previous: str) -> None:
     if identifier := environ.get(_SESSION_ID_ENV):
         if not _TOKEN.fullmatch(identifier) or identifier == previous:
             raise ValueError("後任の会話IDが不正です")
-        _record_predecessor(identifier, previous)
+        _record_predecessor(identifier, previous, environ)
         return
     key = _claim_key(environ)
-    if key is None or not update_state(key, lambda state: {**state, _PREDECESSOR_KEY: previous}):
+    if key is None or not _update_claim(key, lambda state: {**state, _PREDECESSOR_KEY: previous}, environ):
         raise OSError("統括の起動に交代元を記録できません")
 
 
@@ -129,7 +159,7 @@ def rotation_handoff(session_id: str | None, environ: Mapping[str, str]) -> path
     if environ.get(ONCE_ENV) == "1" or is_delegated(environ) or not is_identified_process_loop_session(session_id, environ):
         return None
     key = _claim_key(environ)
-    request = read_state(key).get(_HANDOFF_KEY) if key is not None else None
+    request = _read_claim(key, environ).get(_HANDOFF_KEY) if key is not None else None
     if isinstance(request, dict) and request.get("session_id") == session_id and isinstance(path := request.get("path"), str):
         return pathlib.Path(path)
     return None
@@ -138,7 +168,7 @@ def rotation_handoff(session_id: str | None, environ: Mapping[str, str]) -> path
 def reserve_rotation(session_id: str, path: pathlib.Path, environ: Mapping[str, str]) -> None:
     key = _claim_key(environ)
     handoff = {"session_id": session_id, "path": str(path)}
-    if key is None or not update_state(key, lambda state: {**state, _HANDOFF_KEY: handoff}):
+    if key is None or not _update_claim(key, lambda state: {**state, _HANDOFF_KEY: handoff}, environ):
         raise OSError("統括の交代予約を保存できません")
 
 
@@ -160,10 +190,10 @@ def claim_process_loop_session(session_id: str, environ: Mapping[str, str]) -> N
             return None
         previous = state.get(_PREDECESSOR_KEY)
         if isinstance(previous, str) and _TOKEN.fullmatch(previous) and previous != session_id:
-            _record_predecessor(session_id, previous)
+            _record_predecessor(session_id, previous, environ)
         return {**state, _CLAIMED_KEY: session_id}
 
-    update_state(key, claim)
+    _update_claim(key, claim, environ)
 
 
 if __name__ == "__main__":

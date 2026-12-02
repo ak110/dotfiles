@@ -195,6 +195,8 @@ Claude Codeでは起動元の`atk wi process-loop`が同じ会話を圧縮して
 旧方式の`auto`予約が残ると起動は止まる。
 `status`で予約を確かめ、`resume-cancel`で取り消してから、必要なら会話IDで予約し直す。
 
+管理サービスの状態ホーム自体を切り替える場合は、[状態ホームの移行手順](claude-code-process-loop-migration.md)に従う。
+
 ### 巡回の中断と追加指示
 
 `atk wi process-loop abort`と`atk wi process-loop instruct`は、稼働中の巡回会話（`--once`の実行を除く）へ次のツール実行後の通知として届く。

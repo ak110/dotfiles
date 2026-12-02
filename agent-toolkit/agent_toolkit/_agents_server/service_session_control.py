@@ -109,23 +109,25 @@ def _show_handoff(
 
 
 async def _forward_call(target: dict, operation: str, params: CallToolRequestParams, arguments: dict) -> Any:
+    mutation = params.name in {"send_message", "kill"}
     try:
         return await service_rpc.request(
             target,
             operation,
             {**arguments, "params": params.model_dump(by_alias=True, exclude_none=True)},
-            mark_unsent=params.name == "send_message",
+            mark_unsent=mutation,
         )
     except service_rpc.RequestNotSentError as error:
-        if params.name != "send_message" and error.next_action is None:
+        if not mutation and error.next_action is None:
             raise
         raise service_rpc.unsent_call(params.name, error) from error
     except (OSError, EOFError, RuntimeError) as error:
-        if params.name != "send_message":
+        if not mutation:
             raise
+        status = "追送の配送成否" if params.name == "send_message" else "停止の成否"
         raise ActionableError(
-            f"追送の配送成否は未確定です: {type(error).__name__}: {error}",
-            next_action="同じ指示を直ちに再送せず、showや受信側の記録で配送を確かめる",
+            f"{status}は未確定です: {type(error).__name__}: {error}",
+            next_action="同じ操作を再送せず、showや受信側の記録で成否を確かめる",
         ) from error
 
 

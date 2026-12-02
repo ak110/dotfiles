@@ -49,6 +49,10 @@
   対象の管理操作は `atk agents` の `list`、`show`、`wait`、`start`、`send-message`、`kill`、`stop` の実行に限る。
   `notify` や `--help`・`-h`・`--schema` を指定した表示では、この配布先を選択しない。
   明示隔離と更新用の起動経路は変えない。
+- `AGENT_TOOLKIT_PROCESS_LOOP_CONTROL_ROOT`: 状態ホームを移した統括に、移行前の巡回制御ファイルを読むためランチャーが渡す絶対パス。
+- `AGENT_TOOLKIT_PROCESS_LOOP_MIGRATION`: 状態ホームを移した統括に、旧側の受付と操作対象の旧レーンを識別するためランチャーが渡す内部値。
+  MCP転送は移行の予約と再開した統括の会話が一致した場合に、対象の旧レーンへの `show`・`send_message`・`kill` だけを旧側へ転送する。
+- `AGENT_TOOLKIT_PROCESS_LOOP_ACTIVE_MIGRATION_HOME`: 移行に成功したランチャーが同じ稼働中の次回起動で使う移行先の状態ホーム。
 - `AGENT_TOOLKIT_PROCESS_LOOP_INSTRUCTION`: 常駐実行がセッション起動時に渡す追加指示の本文。
   `rules_context`が委譲先を除くメインセッション開始時のコンテキストへ配置する。
 - `AGENT_TOOLKIT_SESSION_START_INPUT`: process-loop・run-skillが渡す起動元、スキル、モードと可変入力のJSON。

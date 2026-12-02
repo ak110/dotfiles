@@ -8,8 +8,8 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session, environment
 from agent_toolkit._atk.wi import process_loop_control as _pl_control
-from agent_toolkit._atk.wi import process_loop_log
-from agent_toolkit._common import delegated_session, process_loop_session
+from agent_toolkit._atk.wi import process_loop_log, process_loop_schedule
+from agent_toolkit._common import delegated_session, process_loop_session, runtime_environment, state_paths
 from agent_toolkit._testing.process_loop_support import isolate_process_loop_commands
 
 
@@ -20,6 +20,65 @@ def _isolate_process_loop_commands(monkeypatch: pytest.MonkeyPatch, tmp_path: pa
 
 
 _PROCESS_LOOP_INSTRUCTION_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_INSTRUCTION"
+
+
+def test_migrated_coordinator_and_launcher_share_control_files(tmp_path: pathlib.Path) -> None:
+    control = tmp_path / "old" / "agent-toolkit"
+    launcher = {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
+    launcher.update({"XDG_STATE_HOME": str(control.parent), "LOCALAPPDATA": str(control.parent)})
+    migrated = {
+        **launcher,
+        "XDG_STATE_HOME": str(tmp_path / "new"),
+        "LOCALAPPDATA": str(tmp_path / "new"),
+        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+        process_loop_session.CONTROL_ROOT_ENV: str(control),
+        process_loop_session.CLAIM_ENV: "migrated",
+    }
+    with runtime_environment.bind(runtime_environment.CallerContext(launcher, tmp_path)):
+        _pl_control.cmd_process_loop_instruct("旧ランチャーからの指示")
+    with runtime_environment.bind(runtime_environment.CallerContext(migrated, tmp_path)):
+        assert state_paths.state_dir() != control
+        assert [item.body for item in process_loop_log.read_instructions()] == ["旧ランチャーからの指示"]
+        assert process_loop_schedule.state_path().parent == control
+        process_loop_session.prepare_rotation_launch(migrated, "predecessor")
+        process_loop_session.claim_process_loop_session("coordinator", migrated)
+        process_loop_session.reserve_rotation("coordinator", tmp_path / "handoff.md", migrated)
+        _pl_control.cmd_process_loop_abort()
+    with runtime_environment.bind(runtime_environment.CallerContext(launcher, tmp_path)):
+        assert process_loop_session.claimed_process_loop_session_id(migrated) == "coordinator"
+        assert process_loop_session.rotation_handoff("coordinator", migrated) == tmp_path / "handoff.md"
+        assert process_loop_log.abort_path().is_file()
+        _pl_control.cmd_process_loop_abort_cancel()
+    with runtime_environment.bind(runtime_environment.CallerContext(migrated, tmp_path)):
+        assert not process_loop_log.abort_path().exists()
+        assert process_loop_session.rotation_predecessors("coordinator", state_root=state_paths.state_dir()) == {"predecessor"}
+
+
+@pytest.mark.parametrize("prelaunch", ["abort", "changed", "spawn-failed", "started"])
+def test_migration_reservation_is_consumed_only_after_start(tmp_path: pathlib.Path, prelaunch: str) -> None:
+    destination = str(tmp_path / "migrated")
+    _pl_control.cmd_process_loop_resume("coordinator", migration_home=destination)
+    request = _pl_control.read_resume_request()
+    assert request is not None and request.migration_home == destination
+    if prelaunch == "abort":
+        _pl_control.cmd_process_loop_abort()
+    if prelaunch == "changed":
+        _pl_control.cmd_process_loop_resume("other", migration_home=destination)
+    if prelaunch in {"abort", "changed"}:
+        with pytest.raises(_pl_control.ResumeChanged), _pl_control.resume_launch(request.request_id):
+            pytest.fail("失効した起動を受理した")
+        preserved = _pl_control.read_resume_request()
+        assert preserved is not None
+        assert preserved.session_id == ("coordinator" if prelaunch == "abort" else "other")
+    elif prelaunch == "spawn-failed":
+        with pytest.raises(OSError), _pl_control.resume_launch(request.request_id) as claimed:
+            assert claimed == request
+            raise OSError("起動前の失敗")
+        assert _pl_control.read_resume_request() == request
+    else:
+        with _pl_control.resume_launch(request.request_id) as claimed:
+            assert claimed == request
+        assert _pl_control.read_resume_request() is None
 
 
 def test_instruction_append_rejects_duplicate_and_over_limit(monkeypatch, tmp_path) -> None:
