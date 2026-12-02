@@ -8,7 +8,7 @@ import itertools
 import json
 import os
 import pathlib
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import pytest
 
@@ -146,6 +146,38 @@ async def test_startup_publishes_registry_derived_resume_state_kept_as_expired(t
 
 
 _PARENTS = ("first-parent", "second-parent")
+_FREEZE_KEYS = (("first-parent", "first.json"), ("first-parent", "root.json"), ("second-parent", "root.json"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("insertion_order", list(itertools.permutations(_FREEZE_KEYS)))
+async def test_freeze_acquires_projection_locks_in_key_order(
+    tmp_path: pathlib.Path, insertion_order: tuple[tuple[str, str], ...]
+) -> None:
+    hub = service_projection.ProjectionHub("new", tmp_path / "services" / "agents-server")
+    acquired = []
+    released = []
+
+    class RecordingLock(asyncio.Lock):
+        def __init__(self, key: tuple[str, str]) -> None:
+            super().__init__()
+            self.key = key
+
+        async def acquire(self) -> Literal[True]:
+            acquired.append(self.key)
+            return await super().acquire()
+
+        def release(self) -> None:
+            released.append(self.key)
+            super().release()
+
+    for key in insertion_order:
+        hub._locks[key] = RecordingLock(key)  # pylint: disable=protected-access
+
+    await hub.freeze("test")
+
+    assert acquired == list(_FREEZE_KEYS)
+    assert released == list(reversed(_FREEZE_KEYS))
 
 
 def _identity(parent: str) -> dict[str, Any]:

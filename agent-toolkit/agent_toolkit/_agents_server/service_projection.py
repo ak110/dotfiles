@@ -126,7 +126,7 @@ class ProjectionHub:
             self._freezes.add(token)
             acquired = []
             try:
-                for lock in tuple(self._locks.values()):
+                for _, lock in sorted(self._locks.items()):
                     await lock.acquire()
                     acquired.append(lock)
                 for writer in tuple(self.writers.values()):

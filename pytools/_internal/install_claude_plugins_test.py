@@ -485,6 +485,35 @@ class TestEnsurePluginCacheComplete:
     def _cache_dir(self, tmp_path: pathlib.Path) -> pathlib.Path:
         return tmp_path / "plugins" / "cache" / "ak110-dotfiles" / self._NAME / "1.0.0"
 
+    @pytest.mark.parametrize(("name", "other"), [("agent-toolkit", "agent-basics"), ("agent-basics", "agent-toolkit")])
+    def test_mismatched_cache_is_not_locked_or_modified(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, name: str, other: str
+    ) -> None:
+        marketplace = self._cache_dir(tmp_path).parents[1]
+        cache_dir = marketplace / other / "1.0.0"
+        artifact = cache_dir / ".venv"
+        artifact.mkdir(parents=True)
+        holders = cache_dir / ".dotfiles-retired-holders.json"
+        holders.write_text("{}", encoding="utf-8")
+        self._prepare(monkeypatch, tmp_path, install_path=cache_dir, name=name)
+        cache_lock = _claude_plugin_references.cache_lock
+        locked = []
+
+        def record_lock(path: pathlib.Path):
+            locked.append(path.resolve())
+            return cache_lock(path)
+
+        monkeypatch.setattr(_claude_plugin_references, "cache_lock", record_lock)
+        monkeypatch.setattr(_claude_common, "run_claude", lambda *_args, **_kwargs: _FakeResult())
+
+        assert _install_claude_plugins._install_plugin(name)
+        assert _install_claude_plugins._update_plugin(name)
+        assert _install_claude_plugins._ensure_plugin_cache_complete(name) == "unchanged"
+        assert _install_claude_plugins._remove_development_artifacts(name) == (False, 0, False)
+        assert locked == [marketplace.resolve() / name] * 3
+        assert holders.is_file()
+        assert artifact.is_dir()
+
     def test_complete_cache_does_not_reinstall(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
         cache_dir = self._cache_dir(tmp_path)
         self._prepare(monkeypatch, tmp_path, install_path=cache_dir)
@@ -529,6 +558,24 @@ class TestEnsurePluginCacheComplete:
         assert _install_claude_plugins._ensure_plugin_cache_complete(self._NAME) == "repaired"
         assert calls == [self._NAME]
         assert _install_claude_plugins._missing_plugin_cache_files(self._NAME, cache_dir) == []
+
+    def test_repair_defers_if_install_path_changes_to_another_plugin(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        cache_dir = self._cache_dir(tmp_path)
+        self._prepare(monkeypatch, tmp_path, install_path=cache_dir)
+        self._write_cache(cache_dir, missing=("scripts/launch.py.lock",))
+        other = cache_dir.parents[1] / "agent-basics" / cache_dir.name
+        other.mkdir(parents=True)
+
+        def fake_install(_name: str) -> bool:
+            self._prepare(monkeypatch, tmp_path, install_path=other)
+            return True
+
+        monkeypatch.setattr(_install_claude_plugins, "_install_plugin", fake_install)
+
+        assert _install_claude_plugins._ensure_plugin_cache_complete(self._NAME) == "deferred"
+        assert other.is_dir()
 
     @pytest.mark.skipif(sys.platform != "linux", reason="実行名をsymlinkで与える常駐プロセスはLinuxで起動する")
     @pytest.mark.parametrize("holder", ["mcp-cwd", "claude-session"])
