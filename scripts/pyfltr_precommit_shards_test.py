@@ -5,7 +5,7 @@ import pathlib
 import pyfltr_precommit
 import pyfltr_precommit_verification
 import pytest
-from _pyfltr_precommit_test_support import _install_pyfltr, _iso, _repository
+from _pyfltr_precommit_test_support import _install_pyfltr, _iso, _repository, _structured_input
 from agent_toolkit._testing.git_repository import commit_all
 
 _SPEC = importlib.util.spec_from_file_location(
@@ -78,6 +78,33 @@ def test_verify_run_accepts_run_without_pytest_paired_with_passed_shards(
     assert "分割実行" in capsys.readouterr().out
     # 分割実行を組にしない従来の受理は、pytestを除いたrunを受け付けない。  pyfltr: allow-comment
     assert pyfltr_precommit.main(["--verify-run", "01RUN"]) == 1
+
+
+@pytest.mark.parametrize(("maxfail", "expected"), [(10, 0), (3, 1), (None, 1)])
+def test_structured_run_matches_shards_by_effective_options(
+    repository: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    maxfail: int | None,
+    expected: int,
+) -> None:
+    record = tmp_path / "record"
+    _record(repository, record, pytest_args=["--maxfail", "10"])
+    _install(monkeypatch, repository, ["run", "--no-fix", "--disable=pytest"])
+    shown = {
+        "meta": {
+            "cwd": str(repository),
+            "version": "3.30.1",
+            "started_at": _iso(60),
+            "status": "completed",
+            "exit_code": 0,
+            "verification_input": _structured_input(
+                disable=["pytest"], pytest_options={"known": True, "basetemp": None, "workers": None, "maxfail": maxfail}
+            ),
+        }
+    }
+    monkeypatch.setattr(pyfltr_precommit_verification, "_query_json", lambda *_args: shown)
+    assert _verify(repository, record) == expected
 
 
 @pytest.mark.parametrize(

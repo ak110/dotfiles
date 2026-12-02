@@ -28,17 +28,38 @@ _NEUTRAL_PYTEST_OPTIONS = frozenset({"-n", "--numprocesses", "--maxfail"})
 
 
 def pytest_basetemp(args: Iterable[str]) -> str | None:
+    return pytest_options(args).basetemp
+
+
+class PytestOptions(NamedTuple):
+    basetemp: str | None
+    workers: int | str | None
+    maxfail: int | None
+
+
+def pytest_options(args: Iterable[str]) -> PytestOptions:
     tokens = iter(args)
     basetemp = None
+    workers: int | str | None = None
+    maxfail = None
     for token in tokens:
         name, separator, value = token.partition("=")
         if not separator:
             value = next(tokens, "")
         if name == "--basetemp" and value and basetemp is None:
             basetemp = value
-        elif name not in _NEUTRAL_PYTEST_OPTIONS or not (value.isdecimal() or (name != "--maxfail" and value == "auto")):
+        elif name not in _NEUTRAL_PYTEST_OPTIONS:
             raise ValueError("試験範囲を変えない引数と確認できない")
-    return basetemp
+        elif name != "--maxfail" and value == "auto":
+            workers = value
+        elif value.isdecimal() and len(value) <= 10:
+            if name == "--maxfail":
+                maxfail = int(value)
+            else:
+                workers = int(value)
+        else:
+            raise ValueError("pytestのワーカー数か最大失敗数を確認できない")
+    return PytestOptions(basetemp, workers, maxfail)
 
 
 class RunOptions(NamedTuple):
