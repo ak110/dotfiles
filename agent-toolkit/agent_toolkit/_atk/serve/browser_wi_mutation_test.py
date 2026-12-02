@@ -561,12 +561,13 @@ async def test_detail_save_response_lost(browser_harness: _BrowserHarness, opera
     await page.reload()
     row = page.locator('.entry-select[data-key="target.md"]')
     await playwright.async_api.expect(row).to_be_visible()
+    summary = page.locator(".entry-row").filter(has=row).locator(".summary-cell")
     if operation == "save":
-        await playwright.async_api.expect(row).to_contain_text(marker)
+        await playwright.async_api.expect(summary).to_contain_text(marker)
     elif operation == "answer":
         await playwright.async_api.expect(row).to_have_attribute("data-unanswered-uwi", "false")
     else:
-        await playwright.async_api.expect(row).to_contain_text("変更操作の対象")
+        await playwright.async_api.expect(summary).to_contain_text("変更操作の対象")
     if "filename=target.md" not in page.url:
         await row.click()
     await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text(marker)
