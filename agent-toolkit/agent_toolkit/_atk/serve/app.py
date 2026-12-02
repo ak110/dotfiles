@@ -112,9 +112,11 @@ def register_version_routes(
         return _shell_routes.json_no_store({"revision": revision})
 
     def checks_for_runtime() -> list[versions.VersionCheck]:
+        published, branch = versions.latest_publication(repo)
         checks = versions.check_versions(
             repo,
-            versions.latest_published(repo),
+            published,
+            published_branch=branch,
             serve_revision=revision,
             include_serve=True,
             agents=agents_version() if agents_version else (False, None),

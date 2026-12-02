@@ -53,7 +53,7 @@ def _reset_times(now: datetime.datetime) -> tuple[datetime.datetime, ...]:
         contract = profile.get("contract")
         oldest = now - _WEEK - datetime.timedelta(days=1)
         history = usage_observation.claude_weekly_history(account, observed_since=(oldest - _WEEK).timestamp())
-        resets = []
+        resets: list[datetime.datetime] = []
         for window in history:
             if contract and not str(contract).startswith("unknown") and window.get("contract") != contract:
                 continue

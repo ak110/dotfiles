@@ -6,6 +6,21 @@ from collections.abc import Iterator
 
 from agent_toolkit._common.next_action import ActionableError
 
+WI_TYPE_AWI = "awi"
+WI_TYPE_UWI = "uwi"
+WI_TYPES = (WI_TYPE_AWI, WI_TYPE_UWI)
+_LEGACY_WI_TYPES = {"feedback": WI_TYPE_AWI, "tbd": WI_TYPE_UWI}
+
+
+def normalized_wi_type(value: object) -> str | None:
+    """旧形式の値も読み取る。保存時は現行の値だけを使う。  pyfltr: allow-comment"""
+    if not isinstance(value, str) or not value:
+        return None
+    if value in WI_TYPES:
+        return value
+    return _LEGACY_WI_TYPES.get(value)
+
+
 DATED_NAME = re.compile(r"\d{8}-\d{6}-\d{3,}\.md")
 """年月の固定保存先を名前から決められるWIファイル名。"""
 

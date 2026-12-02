@@ -9,9 +9,9 @@ from collections.abc import Mapping, Set
 
 from markdown_it import MarkdownIt
 
-from agent_toolkit._atk.wi.constants import normalized_wi_type
 from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
 from agent_toolkit._common.markdown_headings import h2_sections, last_h2_section_items, last_h2_section_lines
+from agent_toolkit._common.wi_layout import normalized_wi_type
 
 
 def required_counts(original: str) -> tuple[int, int | None] | None:
