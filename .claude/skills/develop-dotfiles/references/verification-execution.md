@@ -66,14 +66,17 @@ exit "$rc"
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更した契約を使うテストを実行する（pyfltr 3.31.0以降）。
    全量は統合後のdevelop CIで実行する。
    `uv run --frozen python scripts/pyfltr_precommit.py --consumer-tests <変更ファイル...>`で、文書を読む横断試験やhookの入口を経由する試験を含む、根拠付きの候補のJSONを取得する。
+   `--against <完全OID>`を使う場合は、そのOIDとの変更集合から候補を選び、実行引数へパスを追加しても候補の意味判定を変えない。
+   比較元を渡さない場合は、明示した対象パスで候補を選ぶため、パスの追加で意味判定の対象が変わり得る。
    `required=true`の直接importのテストと、`reference_contracts`、`cross_contracts`のテストを引数へ加える。
    残る候補は実際の利用関係から採否を決める。
    `cross_contracts`は変更した実ファイルを直接読むテスト、共有の走査範囲、スクリプトの利用関係、役割文書の入出力などから必要なテストを選ぶ。
    基底クラスのメソッド署名が変わった時は、静的にたどれる派生実装を`type_checks`に返す。
    `type_checks`のパスを対象に加え、`ty`を実行する。
-   これらの必須対象は、個別検証ではHEADからの差分と明示した未追跡ファイル、`--against`を渡した時はその基点からの差分で決まる。
+   `cross_contracts`と`type_checks`は、個別検証ではHEADからの差分と明示した未追跡ファイル、`--against`指定時はその基点からの差分で決まる。
+   `reference_contracts`は比較元の有無にかかわらず、実行対象に明示した参照検査も別に含める。
    commit済みの変更を確かめるには、比較元のOIDを`--against`へ渡す。
-   削除・改名の旧パスも含め、検証の引数へ足しただけの試験は変更として扱わない。
+   差分には削除・改名の旧パスを含め、検証の引数へ足しただけの試験は含めない。
    元のJSONを保持し、曖昧な候補ごとに`source`・`test`・`include`（真偽値）・`reason`（空でない文字列）を持つ`decisions`配列を足して検証の証拠へ保存する（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」の`--consumer-review`へ渡す判定JSON）。
    候補に出ない不変条件試験、動的な呼び出し、設定の移行、通知の旧期待値、CLI全体の一覧は、`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」の探索で補う。
 5. 失敗の確かめ直しには次の形を使う。

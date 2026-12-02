@@ -543,8 +543,8 @@ def test_static_read_is_required_from_git_diff_not_argv(
     (root / path).write_text("changed", encoding="utf-8")
     expected = [{"test": reader, "reason": "direct-file-read:docs/spec.txt"}]
     with_source = consumer_tests(root, [path], base=base)
-    assert with_source["cross_contracts"] == consumer_tests(root, [], base=base)["cross_contracts"] == expected
-    assert required_tests(consumer_tests(root, [], base=base)) == [reader]
+    without_sources = consumer_tests(root, [], base=base)
+    assert with_source == without_sources and with_source["cross_contracts"] == expected
     assert {(candidate["test"], candidate["required"]) for candidate in with_source["candidates"]} == {
         (reader, False),
         (mention, False),
@@ -560,11 +560,37 @@ def test_static_read_is_required_from_git_diff_not_argv(
     evidence = tmp_path / "consumer-review.json"
     evidence.write_text(json.dumps(review), encoding="utf-8")
     monkeypatch.chdir(root)
-    for target, options in ((path, ["--consumer-review", str(evidence)]), (mention, [])):
+    options = ["--consumer-review", str(evidence)]
+    for target in (path, mention):
         argv = ["run", "--commands=pytest", target]
         assert precommit_main(["--check-argv", json.dumps(argv), "--against", base, *options]) == 1
         assert reader in capsys.readouterr().err
-    assert precommit_main(["--check-argv", json.dumps(["run", "--commands=pytest", reader]), "--against", base]) == 0
+    assert precommit_main(["--check-argv", json.dumps(["run", "--commands=pytest", reader]), "--against", base, *options]) == 0
+
+
+def test_comparison_keeps_only_the_referenced_same_name_document(tmp_path: pathlib.Path) -> None:
+    source = "first/SKILL.md"
+    actual = "first_reader_test.py"
+    root = init_repository(
+        tmp_path / "repo",
+        files={
+            source: "前",
+            "other/SKILL.md": "不変",
+            actual: "from pathlib import Path\ndef test_read():\n    assert (Path('first') / 'SKILL.md').read_text()\n",
+            "other_reader_test.py": (
+                "from pathlib import Path\ndef test_read():\n    assert Path('other/SKILL.md').read_text()\n"
+            ),
+            "name_only_test.py": "REFERENCE = 'SKILL.md'\n",
+        },
+    )
+    base = commit_all(root, "基点")
+    (root / source).write_text("後", encoding="utf-8")
+    without_targets = consumer_tests(root, [], base=base)
+    with_targets = consumer_tests(root, [source, actual, "other/SKILL.md"], base=base)
+    assert with_targets == without_targets
+    assert without_targets["sources"] == [source]
+    assert {(row["source"], row["test"]) for row in without_targets["candidates"]} == {(source, actual)}
+    assert actual in required_tests(without_targets)
 
 
 def test_entry_length_check_is_required_when_only_entry_changes(

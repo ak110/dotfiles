@@ -116,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--consumer-review", type=pathlib.Path, help="現在の候補JSONと根拠付きdecisionsを保持した検証証拠。")
     parser.add_argument("--check-argv", help="予定pyfltr argvのJSON配列を読み取り専用で確認する。run成功の証明ではない。")
-    parser.add_argument("--against", metavar="OID", help="合成候補と比べる統合先の完全OID。横断試験の範囲を検査する。")
+    parser.add_argument("--against", metavar="OID", help="合成候補と比べる統合先の完全OID。比較差分から候補と横断試験を選ぶ。")
     parser.add_argument(
         "--integration-cross-contracts", metavar="OID", help="統合先の完全OIDから必要な横断試験を選び、合成候補で検証する。"
     )
@@ -182,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(
             f"意味判定を取得できない: {exc}\n"
             "次の操作: --consumer-reviewのパス・読取権限・UTF-8 JSONを確認する。"
-            "修正できない場合は--consumer-tests <変更ファイル...>で候補を再取得し、"
+            f"修正できない場合は`{_consumer_query(args.against)}`で候補を再取得し、"
             "根拠付きdecisionsを記録したJSONのパスを--consumer-reviewへ渡して再実行する。"
         )
     if args.check_argv is not None:
@@ -415,6 +415,11 @@ def _run_review_static(root: pathlib.Path, executable: str, base: str) -> int:
     ).returncode
 
 
+def _consumer_query(base: str | None) -> str:
+    scope = "--against <同じ比較元の完全OID>" if base is not None else "<変更ファイル...>"
+    return f"uv run --frozen python scripts/pyfltr_precommit.py --consumer-tests {scope}"
+
+
 def _check_planned_argv(value: str, review: object, *, base: str | None = None) -> int:
     try:
         planned = json.loads(value)
@@ -440,8 +445,7 @@ def _check_planned_argv(value: str, review: object, *, base: str | None = None) 
         print(reason, file=sys.stderr)
         if "判定" in reason or "曖昧候補" in reason:
             action = (
-                "`uv run --frozen python scripts/pyfltr_precommit.py --consumer-tests <変更ファイル...>`で候補を再取得し、"
-                "現行HEADの全曖昧候補へ根拠付きdecisionsを記録して--consumer-reviewへ渡す。"
+                f"`{_consumer_query(base)}`で候補を再取得し、全曖昧候補へ根拠付きdecisionsを記録して--consumer-reviewへ渡す。"
             )
         elif reason.startswith("argv不適合: --commands"):
             action = "表示した必須コマンドを--commandsへ加え、run/ciの予定argvを--check-argvへ再度渡す。"
