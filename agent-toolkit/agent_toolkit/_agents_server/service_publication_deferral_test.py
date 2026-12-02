@@ -8,15 +8,18 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import service_rpc
+from agent_toolkit._agents_server import service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_publication_test import (
     _OWNED,
+    _PARENT,
+    _SESSION,
     _isolated_directory,
     _launch_previous_generation,
     _start_generation,
     _wait_for_child_file,
 )
+from agent_toolkit._common import session_registry
 
 pytestmark = pytest.mark.windows
 
@@ -69,6 +72,71 @@ async def test_publication_deferred_by_unfinished_turn_keeps_previous_owner_and_
             assert await asyncio.to_thread(processes[0].wait, 30) == 0
             processes.pop()
             assert await deliver(new, "owns", _OWNED)
+            assert registry.retired("old", old["process"])
+    finally:
+        stop.set()
+        if serving is not None:
+            await asyncio.gather(serving, return_exceptions=True)
+        for process in processes:
+            process.kill()
+            process.wait()
+
+
+@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.asyncio
+async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = _isolated_directory(tmp_path, monkeypatch)
+    registry = GenerationRegistry(directory)
+    processes: list[subprocess.Popen] = []
+    stop = asyncio.Event()
+    serving = None
+    try:
+        old = await _launch_previous_generation(tmp_path, directory, "IN_PROGRESS", processes, mode="observe_delivered")
+        await _wait_for_child_file(tmp_path / "turn-held", processes[0])
+        registry.reserve("new", tmp_path / "new", "1.0.1")
+        serving, new = await _start_generation(directory, "new", stop)
+        caller = {
+            "environment": {
+                "CODEX_THREAD_ID": _PARENT,
+                "HOME": str(tmp_path),
+                "USERPROFILE": str(tmp_path),
+                "XDG_STATE_HOME": str(tmp_path / "state"),
+                "LOCALAPPDATA": str(tmp_path / "state"),
+            },
+            "cwd": str(tmp_path),
+            "connection_id": "observation",
+            "credit_shortages": {},
+        }
+
+        async with asyncio.timeout(30):
+            assert (await service_rpc.request(new, "publish", {}))["generation"] == "new"
+            assert not (tmp_path / "finish-turn").exists() and service_transport.process_alive(old["process"])
+            assert await service_rpc.request(old, "owns", _OWNED)
+            assert not await service_rpc.request(new, "owns", _OWNED)
+            for name, arguments, answer in (
+                ("show", {}, "running"),
+                ("send_message", {"prompt": "確認中の指示"}, "steered"),
+            ):
+                result = await service_rpc.request(
+                    new,
+                    "public_call",
+                    {
+                        "caller": caller,
+                        "params": {"name": name, "arguments": {"session_id": _SESSION, **arguments}},
+                    },
+                )
+                assert not result.get("isError"), result
+                assert answer in str(result["structuredContent"])
+            assert (tmp_path / "delivered-steer").read_text(encoding="utf-8").splitlines() == ["steered"]
+
+            (tmp_path / "finish-turn").touch()
+            assert await asyncio.to_thread(processes[0].wait, 20) == 0
+            processes.pop()
+            assert await service_rpc.request(new, "owns", _OWNED)
+            owner = session_registry.resolve(_SESSION, state_root=directory.parent.parent)
+            assert owner.server_instance == new["server_instance"]
             assert registry.retired("old", old["process"])
     finally:
         stop.set()

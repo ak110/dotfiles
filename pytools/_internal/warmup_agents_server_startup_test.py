@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import psutil
 import pytest
-from agent_toolkit._agents_server import service_forward, service_transport
+from agent_toolkit._agents_server import service_forward, service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import delegated_session, plugin_environment, process_tree, windows_job
 from agent_toolkit._common.runtime_environment import CallerContext
@@ -81,8 +81,18 @@ def _launch_command(root: pathlib.Path) -> list[str]:
         "配布物の比較と回収を含むLinuxの全量検証で所有CPU 3.37秒を観測したため、4秒で上限を設ける。"
     ),
 )
+@pytest.mark.parametrize(
+    "defer",
+    [
+        False,
+        pytest.param(
+            True,
+            marks=pytest.mark.cpu_limit(6.0, reason="旧受付での公開延期後に、同じ候補で依存・起動と公開確認を再試行する。"),
+        ),
+    ],
+)
 def test_published_service_outlives_startup_check(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str], defer: bool
 ) -> None:
     """公開した世代は確認用の接続と子の終了後も生存し、次の版が受付を引き継ぐ。  pyfltr: allow-comment
 
@@ -140,6 +150,17 @@ def test_published_service_outlives_startup_check(
 
     try:
         previous = published(previous_root)
+        if defer:
+
+            def blocked(*_args: Any, **_kwargs: Any) -> None:
+                raise service_rpc.HandoverDeferred("旧版の準備が終わらないため、現行の受付先をそのまま使う")
+
+            with monkeypatch.context() as deferred:
+                deferred.setattr(service_forward, "publish_service", blocked)
+                failed, _ = post_apply.run([("agents_server", _warmup.run)])
+            assert not failed[0].ok
+            assert "段階=publish" in (failed[0].reason or "") and "現行の受付先" in (failed[0].reason or "")
+            assert registry.current() == previous and service_transport.process_alive(previous["process"])
         results, _ = post_apply.run([("agents_server", _warmup.run)])
         assert results[0].ok, results[0].reason
         current = registry.current()

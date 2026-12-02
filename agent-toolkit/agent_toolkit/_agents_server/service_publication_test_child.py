@@ -43,11 +43,19 @@ async def hold_turn(coordinator):
     service_coordinator._FREEZE_SECONDS = 1.0
     entered = asyncio.Event()
 
+    async def observing():
+        while not pathlib.Path("finish-hold").exists():
+            await asyncio.sleep(0.05)
+
     async def held():
         async with coordinator.gate.admit(new_turn=True, session_id="held"):
-            entered.set()
-            while not pathlib.Path("finish-hold").exists():
-                await asyncio.sleep(0.05)
+            if mode == "observe_delivered":
+                watcher = asyncio.create_task(coordinator.gate.observe_until_preparing(observing()))
+                entered.set()
+                await watcher
+            else:
+                entered.set()
+                await observing()
 
     async def later():
         while not coordinator._updates:
@@ -102,8 +110,19 @@ async def main():
                 await runtime.broker.emit(identifier, {"end": True})
                 client = SdkResource(service_io.Resource(runtime, identifier, runtime.target))
                 manager._backend("claude")._sdk_clients[session_id] = client
+            if mode == "observe_delivered":
+                session.status = "running"
+                session.record_turn_started("test-turn")
+
+                async def steer(received, body):
+                    assert received is session and "確認中の指示" in body
+                    with pathlib.Path("delivered-steer").open("a", encoding="utf-8") as output:
+                        print("steered", file=output)
+                    return {"delivery": "steered", "status": session.status}
+
+                manager._backend("codex").send_message = steer
             await manager.save_control_state()
-    if mode == "hold_turn":
+    if mode in {"hold_turn", "observe_delivered"}:
         await hold_turn(coordinator)
     while not finish.exists() and not serving.done():
         await asyncio.sleep(0.05)

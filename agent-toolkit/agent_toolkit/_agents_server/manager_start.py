@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import (
     manager_start_lifecycle,
     plugin_root,
     result_contract,
+    service_turns,
     session_identity,
     state,
     unavailable_candidates,
@@ -216,6 +217,19 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             ticket.release()
         response.update(ticket.response_fields())
         return response
+
+    async def _observe_started_session(self, session: SessionState, registration_warnings: list[dict[str, str]]) -> None:
+        gate = service_turns.current()
+        if (
+            gate is not None
+            and session.turn_start_sent
+            and not session.turn_start_ambiguous
+            and not registration_warnings
+            and HANDOFF_FINISH.get() is None
+        ):
+            await gate.observe_until_preparing(self._await_start_outcome(session))
+        else:
+            await self._await_start_outcome(session)
 
     @staticmethod
     def _startup_documents(
@@ -435,10 +449,10 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                     session.start_observation = session_launchers.START_OBSERVATION.get()
                     if session.status == "starting":
                         session.status = "running"
-                    await self._save_started_session(session)
+                    registration_warnings = await self._save_started_session(session)
                     if guard := START_RESOURCE_GUARD.get():
                         await guard(session)
-                    await self._await_start_outcome(session)
+                    await self._observe_started_session(session, registration_warnings)
 
                     session.availability_checked = True
                     response: dict[str, Any] = {
