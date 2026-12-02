@@ -77,6 +77,16 @@ class CrossScope(NamedTuple):
     tests: list[dict[str, str]]
     type_checks: list[dict[str, str]]
 
+    def by_command(self, override_command: str) -> dict[str, set[str]]:
+        return {
+            command: paths
+            for command, paths in (
+                ("pytest", {row["test"] for row in self.tests}),
+                (override_command, {row["path"] for row in self.type_checks}),
+            )
+            if paths
+        }
+
 
 def _scoped_contracts(root: pathlib.Path, base: str, changes: Mapping[str, str], paths: Iterable[pathlib.Path]) -> CrossScope:
     if not changes:

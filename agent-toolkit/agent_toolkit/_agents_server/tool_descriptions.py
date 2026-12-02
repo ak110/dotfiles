@@ -111,14 +111,15 @@ CWD_DESCRIPTION = parameter_description(
 
 
 HANDOFF_MODEL_INPUTS = (
-    "前任のユーザー指定は変更しない限り引き継ぐ。それ以外の候補列からの切替は、対応する工程名を`model_type`へ指定する。"
+    "前任の役割設定内の候補列と記録済みのユーザー指定は、変更しない限り引き継ぐ。"
+    "工程が不明な自由本文の直接指定から続ける場合などは、工程名か設定内の候補を`model_type`へ明示する。"
     "新たなユーザー指定は`model_override=user_instruction`を添える。"
     "後任も、今回の執筆モデルの利用をユーザーが指示した場合だけ`write`を選ぶ。"
 )
 
 
 HANDOFF_FROM_DESCRIPTION = parameter_description(
-    "終了した前任のsession_id。model_typeに後任の工程名を指定できる。新たに直接指定する場合はmodel_overrideも渡す。"
+    "終了した前任のsession_id。model_typeに後任の工程名かその設定済み候補を指定できる。候補外にはmodel_overrideも渡す。"
     "前任の作業ディレクトリが無い時や別の場所で続ける時は、存在するディレクトリの絶対パスをcwdへ渡す（省略時は前任のcwd）。"
     "前任のユーザー指定のモデルを続ける場合はmodel_typeを省略できる。用途・cwd・label・起動本文と進捗を復元して後任を起動する。"
     "可用性失敗の前任候補は保持期限にかかわらず除外する。実行中の前任は終了を待つかkillしてから指定する。"
@@ -237,7 +238,8 @@ MODEL_TYPE_DESCRIPTION = parameter_description(
     "候補は先頭から試し、起動できない候補を除いて次の候補へ切り替える。"
     "delegateでは必須。他のmodeでは省略してよく、省略時はtaskが`<役割名>.subagent.md`に対応する工程別設定、"
     "exploreとshellが`chores_fast`、writeが`write`の設定を使う。"
-    "候補列の直接指定と役割の工程を`write`以外へ変える場合はmodel_overrideで区分を示す。"
+    "役割または前任の工程がある場合はその候補、自由本文の場合はその起動区分で選べる1工程の候補だけを直接指定できる。"
+    "設定外の候補や役割の工程を`write`以外へ変える場合はmodel_overrideで区分を示す。"
     "週間上限による切替だけはmodel_override_evidence=phase:<起動した工程名>を渡す。"
     "自由本文の実装・修正は`mode=delegate, model_type=execute`を使う。レーンと役割の契約が必要なら所定の`exec`を使う。"
     "自由本文では`orchestrate`を、軽量modeでは`execute`も拒否する。"
