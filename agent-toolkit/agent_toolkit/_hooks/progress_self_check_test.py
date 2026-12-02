@@ -15,6 +15,7 @@ from collections.abc import Mapping
 import pytest
 
 from agent_toolkit._atk import lane_cleanup
+from agent_toolkit._atk.wi import listing
 from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._common import session_state
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
@@ -402,6 +403,32 @@ def test_process_loop_new_wis_reports_unconfirmed(monkeypatch, failed):
     notice = _due_notice(sid)
     assert "新着WIは未確認" in notice
     assert "0件" not in notice
+
+
+def test_manually_selected_main_repeats_answered_uwi_until_processing(monkeypatch):
+    sid = _session_id()
+    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
+    monkeypatch.setattr(progress_self_check, "_orphan_worktree_notice", lambda *_args: "")
+    session_state.update_state(sid, lambda state: {**state, session_state.PROCESS_WI_STATE_KEY: True})
+    name = "20261123-145959-001.md"
+    rows = (NewWorkItem(name, "process-wi", False, answered_inbox=True),)
+    monkeypatch.setattr(listing, "progress_new_wis", lambda *_args: rows)
+    payload = {"session_id": sid}
+    assert progress_self_check.claim_notice(payload, now=1) is None
+    for now in (1801, 3601):
+        notice = progress_self_check.claim_notice(payload, now=now)
+        assert notice is not None
+        assert name in notice and "--category answered_uwi" in notice
+        assert "処理可能な新着WI" not in notice
+        assert_output_policy(
+            "answered_uwi_repeat", next(line for line in notice.splitlines() if "--category answered_uwi" in line)
+        )
+        notice_module.record_delivery(notice)
+    rows = (NewWorkItem(name, "process-wi", False),)
+    notice = progress_self_check.claim_notice(payload, now=5401)
+    assert not notice or name not in notice
 
 
 def test_new_wi_preview_counts_all_but_repeats_only_undelivered_ids() -> None:

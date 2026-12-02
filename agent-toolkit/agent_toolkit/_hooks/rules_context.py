@@ -46,9 +46,20 @@ lazy from agent_toolkit._common import (
     session_state,
     wait_schedule,
 )
-lazy from agent_toolkit._common.process_loop_session import claim_process_loop_session, is_process_loop_session
+lazy from agent_toolkit._common.process_loop_session import (
+    claim_process_loop_session,
+    is_identified_process_loop_session,
+    is_process_loop_session,
+)
 lazy from agent_toolkit._common.session_state import update_state
-lazy from agent_toolkit._hooks import agents_server_session_advisor, repository_protection, session_title, timing, work_contract
+lazy from agent_toolkit._hooks import (
+    agents_server_session_advisor,
+    progress_self_check,
+    repository_protection,
+    session_title,
+    timing,
+    work_contract,
+)
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.message_format import xml_message
 lazy from agent_toolkit._hooks.review_receipt import forget_reads as forget_review_receipt_reads
@@ -502,6 +513,12 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                         recovery = _llm_notice(notices)
                 if not delegated and subject == MAIN_AGENT_ID and (analysis_notice := _batch_analysis_notice()):
                     recovery = f"{recovery}\n{_llm_notice(analysis_notice)}"
+                if not delegated and subject == MAIN_AGENT_ID:
+                    answered = progress_self_check.answered_wi_notice(
+                        session_id, process_loop=is_identified_process_loop_session(session_id, os.environ)
+                    )
+                    if answered:
+                        recovery = f"{recovery}\n{_llm_notice(answered)}"
                 content = f"{content}\n\n{recovery}" if content else recovery
     elif event_name == "SubagentStart":
         content = compose_subagent_start()

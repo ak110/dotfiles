@@ -282,7 +282,7 @@ def classify_new_wis(rows: Sequence[NewWorkItem]) -> tuple[list[NewWorkItem], li
         if row.merge_pending != "processing" and (row.merge_pending or (row.source == "implement" and row.has_merge_branch))
     ]
     tracked = [row for row in rows if row.merge_pending == "processing"]
-    regular = [row for row in rows if row not in pending_merges and row not in tracked]
+    regular = [row for row in rows if not row.answered_inbox and row not in pending_merges and row not in tracked]
     return pending_merges, regular, tracked
 
 
@@ -297,7 +297,7 @@ def collect_progress_findings(
     from agent_toolkit._agents_server import progress_evidence  # pylint: disable=import-outside-toplevel
     from agent_toolkit._agents_server.progress_history import processing_times  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.managed_temp import find_session_temp  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import constants, headings, uwi_scan  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import constants, headings  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi.listing import recorded_observation_wis  # pylint: disable=import-outside-toplevel
 
     assigned = progress_evidence.assignments(session_id, progress, state, now)
@@ -315,6 +315,7 @@ def collect_progress_findings(
     stalled_rows: list[tuple[float, str, str, str, float, float]] = []
     transfer_rows: list[str] = []
     answered_uwi_rows: list[tuple[str, str]] = []
+    newly_answered = {row.filename for row in progress.new_wis or () if row.answered_inbox}
     unconfirmed_rows: list[tuple[str, str]] = []
 
     if assigned.plan_missing:
@@ -344,14 +345,7 @@ def collect_progress_findings(
         candidates = {entry[0].name: entry for entry in scope.candidates}
         ready = set(scope.readiness.ready).intersection(candidates)
         ready_by_target[key] = ready
-        for path, _, body, entry_state, kind in scope.entries:
-            if (
-                kind == constants.WI_TYPE_UWI
-                and entry_state == constants.WI_STATE_INBOX
-                and uwi_scan.is_uwi_answered(body)
-                and assigned.for_wi(key, path.name) is not True
-            ):
-                answered_uwi_rows.append((key, path.name))
+        answered_uwi_rows.extend((key, path.name) for path, *_ in scope.entries if path.name in newly_answered)
         if any(
             entry_state == constants.WI_STATE_PROCESSING
             or (entry_state == constants.WI_STATE_INBOX and (key, path.name) in assigned.selection)

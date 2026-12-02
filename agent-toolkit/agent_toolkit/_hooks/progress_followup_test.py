@@ -552,7 +552,7 @@ def test_notice_uses_the_interval_before_reserving_the_next_notice(monkeypatch):
 
     def see_previous(_session, _actor, _now, context, **_kwargs):
         assert context[progress_self_check.STATE_KEY]["main"]["last_notified_at"] == previous
-        return ""
+        return "", ""
 
     monkeypatch.setattr(progress_self_check, "update_state", update)
     monkeypatch.setattr(progress_self_check, "is_main_agent_context", lambda *_args: True)
@@ -656,6 +656,7 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
         NewWorkItem("20261201-050000-001.md", "implement", True, "inbox"),
         NewWorkItem("20261201-050000-002.md", "implement", True, "inbox"),
         *(NewWorkItem(f"20261201-060000-{index:03}.md", "process-loop", False) for index in range(1, 16)),
+        *(NewWorkItem(name, "process-loop", False, answered_inbox=True) for name in uwi_names),
     )
     entries = (
         *((Path(name), repo.key, "", "processing", "awi") for name in overrun_names),

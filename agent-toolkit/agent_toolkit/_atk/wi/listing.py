@@ -30,6 +30,7 @@ from agent_toolkit._atk.wi.constants import (
     OBSERVATION_ONLY_RESUME_LINE,
     OBSERVATION_RESUME_HEADING,
     WI_PROCESSABLE_STATES,
+    WI_STATE_INBOX,
     WI_STATE_PROCESSING,
     WI_STATES,
     WI_TYPE_AWI,
@@ -825,7 +826,13 @@ def progress_wi_snapshot(
                 )
                 if own and merge_pending is None:
                     continue
-                rows[path.name] = NewWorkItem(path.name, source, bool(branch), merge_pending)
+                rows[path.name] = NewWorkItem(
+                    path.name,
+                    source,
+                    bool(branch),
+                    merge_pending,
+                    answered_inbox=kind == WI_TYPE_UWI and state == WI_STATE_INBOX,
+                )
             if track_merges:
                 for path, _repo, body, state, kind in new_candidates:
                     if path.name in rows or kind != WI_TYPE_AWI or state == WI_STATE_PROCESSING:
