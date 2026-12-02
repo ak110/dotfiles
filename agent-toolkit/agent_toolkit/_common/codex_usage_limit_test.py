@@ -158,6 +158,25 @@ def test_rollout_cursor_does_not_parse_unchanged_or_preceding_committed_lines(
     assert codex_usage_limit.from_rollout(path, cursor=cursor) is None
 
 
+@pytest.mark.parametrize("previously_limited", [False, True])
+def test_rollout_cursor_recovers_when_same_inode_is_rewritten_and_grows(
+    tmp_path: pathlib.Path, previously_limited: bool
+) -> None:
+    path = tmp_path / "rollout.jsonl"
+    start = b'{"type":"event_msg","payload":{"type":"task_started"}}\n'
+    limited = b'{"type":"event_msg","payload":{"type":"task_complete","error":{"codex_error_info":"usage_limit_exceeded"}}}\n'
+    path.write_bytes(limited if previously_limited else start)
+    before = path.stat()
+    cursor = codex_usage_limit.RolloutCursor()
+    assert (cursor.read(path) is not None) is previously_limited
+    path.write_bytes(start * 10 + (b"" if previously_limited else limited))
+    after = path.stat()
+    assert (before.st_dev, before.st_ino) == (after.st_dev, after.st_ino)
+    assert after.st_size > before.st_size
+    assert cursor.read(path) == codex_usage_limit.from_rollout(path)
+    assert (cursor.read(path) is not None) is not previously_limited
+
+
 def _write_rollout(path: pathlib.Path, events: list[dict[str, Any]], *, mtime: float | None = None) -> pathlib.Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(json.dumps(event) for event in events) + "\n", encoding="utf-8")

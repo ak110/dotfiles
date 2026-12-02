@@ -466,6 +466,10 @@ def run_cli_session(
                         )
                         return subprocess.CompletedProcess(argv, 1)
                     if rollout is not None and _codex_usage_limit.from_rollout(rollout, cursor=rollout_cursor) is not None:
+                        # 切り詰め後の末尾が偶然同じ場合にも、停止は現在の原本で確認する。  # pyfltr: allow-comment
+                        rollout_cursor = _codex_usage_limit.RolloutCursor()
+                        if _codex_usage_limit.from_rollout(rollout, cursor=rollout_cursor) is None:
+                            continue
                         _process_loop_log.append("session_usage_limit", rollout_path=str(rollout))
                         _stop_orchestrator(
                             process,
