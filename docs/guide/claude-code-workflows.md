@@ -56,12 +56,12 @@ cloneの無い対象も`atk config repos add github.com/example/project --edit a
 
 未回答の確認があっても、回答に依存しない作業は続く。
 
-常駐中の操作は次のコマンドで行う。
+常駐中の操作は、巡回の会話欄と別の、同じOSアカウントの通常シェルの対話端末で行う。
 
 ```bash
 atk wi process-loop status
 atk wi process-loop abort
-atk wi process-loop instruct '次の処理へ適用する指示'
+atk wi process-loop instruct --from-user '次の処理へ適用する指示'
 ```
 
 `abort`と`instruct`が届く先と適用される範囲は[巡回の中断と追加指示](claude-code-wi.md#巡回の中断と追加指示)を参照。

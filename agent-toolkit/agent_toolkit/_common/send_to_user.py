@@ -1,6 +1,7 @@
 COMPLETION_KIND = "completion"
 COMPLETION_ENDING = "以上で、このセッションの作業は全て終わった。"
 CLAUDE_TOOL_NAME = "mcp__plugin_agent-toolkit_agents_server__send_to_user"
+UNKNOWN_DELIVERY_ACTION = "配置結果を確認できないため再送せず、必要な情報だけを通常の応答本文で伝える"
 
 
 def normalize_completion_message(message: str) -> str:

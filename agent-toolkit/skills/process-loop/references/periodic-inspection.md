@@ -36,7 +36,8 @@
      `agent-toolkit:process-wi/references/process-wi-all-repos.md`「担当の役割」手順5と同じ型で、未起票の独立した発生が2件以上あれば、型と個々のWI名を届け、起票は統括に任せる。
      会話の再開・交代や、前回の点検の終了有無は調べる期間を変えない。
      起票時刻や対策の照会結果が確認できない束は未確認とする。
-4. 異常が1件以上あれば、本文を書いたファイルを点検担当のmanaged-tempに置き、`atk wi process-loop instruct --body-file <絶対パス>`で統括へ届ける。
+4. 異常が1件以上あれば、本文を書いたファイルを点検担当のmanaged-tempに置き、`atk wi process-loop instruct --from-agent agent-toolkit:process-loop/inspect --body-file <絶対パス>`で統括へ届ける。
+   会話IDが実行環境になく、自分の会話IDを確認できる時は`--sender-session <ID>`で渡す。
    本文は異常の種類ごとに1行とし、件数、代表1件（登録の対象、レーン、WIのファイル名、観測した事実と時刻）、確かめていない範囲を書く。
    型の対策が未起票だけは同じ型のWI名を全て示す。
    他は残りの対象を列挙せず、統括が読み直せる一覧のコマンドを添える。

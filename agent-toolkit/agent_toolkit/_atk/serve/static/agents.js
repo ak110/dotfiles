@@ -119,7 +119,7 @@ function agentRow(agent, depth) {
   );
   for (const [field, label, value] of [
     ["status", "状態", statusLabels[state]],
-    ["elapsed", "経過時間", agent.elapsed], ["usage", "コンテキスト", agent.usage],
+    ["elapsed", "経過時間", agent.elapsed], ["usage", "コンテキスト使用量", agent.usage],
   ]) {
     const cell = document.createElement("span");
     cell.className = `agent-${field} text-clip`;

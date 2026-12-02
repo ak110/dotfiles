@@ -460,6 +460,7 @@ async def test_remote_helper_failure_does_not_offer_ssh_as_normal_action(
         ({"ok": True}, "delivered"),
         ({"next_action": "Codexには会話内modが無く、本文を表示できない。同じ本文を最終応答に書く"}, "unavailable"),
         ({"ok": False}, "rejected"),
+        ({"next_action": "配置結果を確認できないため再送せず、必要な情報だけを通常の応答本文で伝える"}, "unknown"),
         (None, "unknown"),
     ],
 )
