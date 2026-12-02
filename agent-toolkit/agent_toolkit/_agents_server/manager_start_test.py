@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import session_errors, state
+from agent_toolkit._agents_server import service_turns, session_errors, state
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_support import (
@@ -95,6 +95,66 @@ async def test_start_is_listed_as_starting_until_backend_initialization_finishes
         response = await start_task
         assert response["status"] == "running"
         assert (await manager.show_session("codex-session"))["status"] == "running"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delivery", ["confirmed", "ambiguous", "unconfirmed", "registration_failed"])
+async def test_publication_bypasses_only_post_delivery_start_observation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, delivery: str
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium")
+    gate = service_turns.TurnGate("old", {"generation": "old", "epoch": 1})
+    observing, model_output = asyncio.Event(), asyncio.Event()
+    async with _manager_with_fake("codex") as (manager, backend):
+        original_start = backend.start
+        original_save = manager._save_started_session
+
+        async def start(*args: Any, **kwargs: Any) -> state.SessionState:
+            session = await original_start(*args, **kwargs)
+            if delivery in {"confirmed", "registration_failed"}:
+                session.record_turn_started("running-turn")
+            elif delivery == "ambiguous":
+                session.record_turn_ambiguous()
+            return session
+
+        async def save(session: state.SessionState) -> list[dict[str, str]]:
+            warnings = await original_save(session)
+            return [{"scope": "registration", "message": "失敗"}] if delivery == "registration_failed" else warnings
+
+        async def observe(_session: state.SessionState) -> None:
+            observing.set()
+            await model_output.wait()
+
+        async def start_publicly() -> dict[str, Any]:
+            async with gate.admit(new_turn=True):
+                return await manager.start("execute", "調査", str(tmp_path))
+
+        monkeypatch.setattr(backend, "start", start)
+        monkeypatch.setattr(manager, "_save_started_session", save)
+        monkeypatch.setattr(manager, "_await_start_outcome", observe)
+        async with asyncio.TaskGroup() as tasks:
+            starting = tasks.create_task(start_publicly())
+            await observing.wait()
+            preparation = tasks.create_task(gate.freeze("update"))
+            try:
+                if delivery == "confirmed":
+                    await asyncio.wait_for(asyncio.shield(preparation), timeout=2.0)
+                    assert not model_output.is_set()
+                    assert (await starting)["status"] == "running"
+                    assert not manager.sessions["codex-session"].turn_completed
+                    await gate.observe_current({"generation": "new", "epoch": 2})
+                    async with gate.admit(new_turn=False, session_id="codex-session"):
+                        assert (await manager.show_session("codex-session"))["status"] == "running"
+                    with pytest.raises(service_turns.MoveRequired):
+                        async with gate.admit(new_turn=True):
+                            pytest.fail("旧世代で起動した")
+                else:
+                    await asyncio.sleep(0)
+                    assert not preparation.done() and not starting.done()
+            finally:
+                model_output.set()
+            await preparation
+            await starting
 
 
 @pytest.mark.asyncio

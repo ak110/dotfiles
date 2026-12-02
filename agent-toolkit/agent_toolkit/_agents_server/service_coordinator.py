@@ -345,7 +345,7 @@ class ServiceCoordinator(ServiceSessionControl):
         return self.projections.inventory()
 
     async def _freeze_turns(self, token: str, update: _Update) -> None:
-        """受理済みの新turnの終了を待って受付を静止する。期限か取消で静止を諦め、準備を取り消す。  pyfltr: allow-comment
+        """新turnの受付と配送の確定を待つ。期限か取消で準備を取り消す。  pyfltr: allow-comment
 
         静止の前は会話も射影も移しておらず、取り消しても受理済みの操作と未回収の成果は旧世代に残る。
         取り消した準備は監督が静止を解き、待っていた後続の起動を旧世代で受け付ける。
@@ -368,7 +368,7 @@ class ServiceCoordinator(ServiceSessionControl):
         reason = "公開側か終了要求が準備を取り消した" if update.aborted.is_set() else f"{_FREEZE_SECONDS:g}秒以内に終わらない"
         update.aborted.set()
         raise RuntimeError(
-            f"受理済みの新しいturnが終わらず、受付を静止できないため更新の準備を取り消しました（{reason}）。"
+            f"受理済みの新しいturnの受付・配送が確定せず、更新の準備を取り消しました（{reason}）。"
             f"静止を待たせた操作: {', '.join(self.gate.holders()) or 'なし'}。旧世代が受付を続けます"
         )
 
