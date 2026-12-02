@@ -314,7 +314,15 @@ class _Module:
             name = pending.pop()
             if name in definitions:
                 continue
-            if node := self.definitions.get(name):
+            owner, _, member = name.partition(".")
+            node = self.definitions.get(owner)
+            if member:
+                node = (
+                    next((method for method in node.body if isinstance(method, _FUNCTIONS) and method.name == member), None)
+                    if isinstance(node, ast.ClassDef)
+                    else None
+                )
+            if node:
                 definitions[name] = ast.dump(node)
                 pending.update(_global_reads(node))
             elif name in self.imports:

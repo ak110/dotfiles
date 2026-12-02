@@ -190,23 +190,32 @@ def test_registered_local_dispatch_is_required_in_scoped_argv_and_run(
 
 
 @pytest.mark.parametrize("include_consumer", [False, True])
+@pytest.mark.parametrize(
+    ("provider", "entry"),
+    [("ssh_transport.py", "close"), ("sessions.py", "stop_remote_clients"), ("plans/views.py", "stop_remote_watchers")],
+)
 def test_shared_lifecycle_run_must_include_its_indirect_test(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], include_consumer: bool
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    include_consumer: bool,
+    provider: str,
+    entry: str,
 ) -> None:
     directory = "agent-toolkit/agent_toolkit/_atk/serve"
-    transport = f"{directory}/ssh_transport.py"
+    source = f"{directory}/{provider}"
     lifecycle = f"{directory}/lifecycle_test.py"
     hook_budget = "agent-toolkit/agent_toolkit/hook_budget_test.py"
     entry_import = "from agent_toolkit._atk.serve import app as serve_app\n"
     root = init_repository(
         tmp_path / "repo",
         files={
-            transport: "def close(app):\n    app.close(1)\n\ndef unrelated():\n    return 1\n",
+            source: f"def {entry}(app):\n    app.close(1)\n\ndef unrelated():\n    return 1\n",
             lifecycle: entry_import + "\nasync def test_lifecycle():\n"
             "    app = serve_app.create_app(plans_context=plans())\n"
             "    async with app.test_app():\n        assert app\n",
             f"{directory}/construct_only_test.py": entry_import + "\ndef test_unused_context():\n"
-            "    assert serve_app.create_app(plans_context=plans(), sessions_context=sessions())\n",
+            "    assert serve_app.create_app(plans_context=plans(), sessions_context=session_context())\n",
             f"{directory}/local_test.py": entry_import + "\nasync def test_local():\n"
             "    app = serve_app.create_app(plans_context=None)\n"
             "    async with app.test_app():\n        assert app\n",
@@ -215,17 +224,17 @@ def test_shared_lifecycle_run_must_include_its_indirect_test(
         commit_message="基点",
     )
     base = run_git(root, "rev-parse", "HEAD").stdout.strip()
-    (root / transport).write_text("def close(app):\n    app.close(2)\n\ndef unrelated():\n    return 1\n", encoding="utf-8")
+    (root / source).write_text(f"def {entry}(app):\n    app.close(2)\n\ndef unrelated():\n    return 1\n", encoding="utf-8")
     commit_all(root, "停止経路の輸送を変更")
     monkeypatch.chdir(root)
     monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
     options = ["--against", base]
-    assert pyfltr_precommit.main(["--consumer-tests", *options, transport]) == 0
+    assert pyfltr_precommit.main(["--consumer-tests", *options, source]) == 0
     snapshot = json.loads(capsys.readouterr().out)
     assert [row for row in snapshot["cross_contracts"] if row["reason"].startswith("shared-behavior:")] == [
         {"test": lifecycle, "reason": "shared-behavior:serve-remote-lifecycle"}
     ]
-    argv = ["run", "--no-always-targets", transport, hook_budget, *([lifecycle] if include_consumer else [])]
+    argv = ["run", "--no-always-targets", source, hook_budget, *([lifecycle] if include_consumer else [])]
     assert pyfltr_precommit.main(["--check-argv", json.dumps(argv), *options]) == int(not include_consumer)
     if not include_consumer:
         assert lifecycle in capsys.readouterr().err

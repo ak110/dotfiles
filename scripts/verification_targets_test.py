@@ -18,17 +18,25 @@ _PLUGIN = "agent-" + "toolkit"
 _MISSING_REFERENCE = f"{_PLUGIN}/agent_toolkit/_atk/wi.py"
 
 
-@pytest.mark.parametrize("implementation", ["provider.py", "registration.py", "unrelated.py"])
+@pytest.mark.parametrize(
+    ("implementation", "before", "after", "affected"),
+    [
+        ("provider.py", "return 1", "return 2", True),
+        ("registration.py", "read() + 1", "read() + 2", True),
+        ("provider.py", "return 3", "return 4", False),
+        ("unrelated.py", "return 1", "return 2", False),
+    ],
+)
 def test_shared_behavior_selects_only_tests_that_use_its_entry(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, implementation: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, implementation: str, before: str, after: str, affected: bool
 ) -> None:
     behavior = SharedBehavior(
-        "cache-refresh", "pkg.entry.refresh", (("pkg/provider.py", "read"), ("pkg/registration.py", "start"))
+        "cache-refresh", "pkg.entry.refresh", (("pkg/provider.py", "Cache.read"), ("pkg/registration.py", "start"))
     )
     monkeypatch.setattr(verification_targets, "_SHARED_BEHAVIORS", (behavior,))
     source = {
-        "provider.py": "def read():\n    return 1\n",
-        "registration.py": "from .provider import read\ndef start():\n    return read() + 1\n",
+        "provider.py": "class Cache:\n    def read(self):\n        return 1\n    def describe(self):\n        return 3\n",
+        "registration.py": "from .provider import Cache\ndef start():\n    return Cache().read() + 1\n",
         "unrelated.py": "def read():\n    return 1\n",
     }
     root = init_repository(
@@ -45,10 +53,8 @@ def test_shared_behavior_selects_only_tests_that_use_its_entry(
     )
     base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     path = f"pkg/{implementation}"
-    (root / path).write_text(source[implementation].replace("1", "2"), encoding="utf-8")
-    expected = (
-        [{"test": "pkg/cache_test.py", "reason": "shared-behavior:cache-refresh"}] if implementation != "unrelated.py" else []
-    )
+    (root / path).write_text(source[implementation].replace(before, after), encoding="utf-8")
+    expected = [{"test": "pkg/cache_test.py", "reason": "shared-behavior:cache-refresh"}] if affected else []
     snapshot = consumer_tests(root, [path], base=base)
     assert [item for item in snapshot["cross_contracts"] if item["reason"].startswith("shared-behavior:")] == expected
     scope, _ = verification_targets.integration_scope(root, base)
