@@ -209,7 +209,7 @@ Codexの`.agents/skills`がシンボリックリンクである場合は、リ�
 
 - 他の担当の返却などから、自分で測定していない数値を転記する時は、取得に使ったコマンドまたは実行の識別子を併記する。
   取得元を示せない場合は「観測」でなく「報告」として書く。
-  観測と報告の区別は`agent-basics:quality-principles/references/facts.md`と`agent-toolkit:delegate/references/delegation-receiving.md`に従う
+  観測と報告の区別は`agent-basics:quality-principles/references/facts.md`「結果の返却」と`agent-toolkit:delegate/references/delegation-receiving.md`「受領後の扱い」に従う
 - APIやCLIの存在確認にとどめず、要求の実現に必要な利用側の仕組み、処理の開始から完了までの状態遷移、処理の途中で失敗した場合の状態を、現物で確かめた根拠と確認範囲に対応付けて書く
 - 未確認の範囲を書いてよいのは、起草者の環境で使える手段（読み取りの照会、権限や接続性の確認など）では確かめられず、かつ未確定でも実現方式の成立や完成条件の判定が左右されない場合に限る。
   未確認の結果を失敗として記録する設計にしたことは、この例外の根拠から除く。
