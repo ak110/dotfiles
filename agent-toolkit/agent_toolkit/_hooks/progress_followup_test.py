@@ -9,11 +9,12 @@ from types import SimpleNamespace
 import pytest
 from pyfltr.command import execution_slot
 
+from agent_toolkit._agents_server import progress_evidence, progress_findings
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
-from agent_toolkit._hooks import progress_evidence, progress_self_check
+from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._plan import locations, owner_records
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
@@ -80,7 +81,7 @@ def test_overrun_warning_lists_only_the_top_wis(tmp_path, monkeypatch):
     names = [f"20261129-022850-{index:03}.md" for index in range(1, 21)]
     monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: progress_evidence.Assignments(complete=True))
     overdue = tuple((name, 10000.0 + index * 60, 600.0, 3, False) for index, name in enumerate(names))
-    monkeypatch.setattr(progress_self_check, "time_overruns", lambda *_args, **_kwargs: (overdue, ()))
+    monkeypatch.setattr(progress_findings, "time_overruns", lambda *_args, **_kwargs: (overdue, ()))
     scope = RepositorySnapshot(
         repo,
         tuple((Path(name), repo.key, "", "processing", "awi") for name in names),
@@ -551,7 +552,7 @@ def test_notice_uses_the_interval_before_reserving_the_next_notice(monkeypatch):
 
     def see_previous(_session, _actor, _now, context, **_kwargs):
         assert context[progress_self_check.STATE_KEY]["main"]["last_notified_at"] == previous
-        return "", None
+        return ""
 
     monkeypatch.setattr(progress_self_check, "update_state", update)
     monkeypatch.setattr(progress_self_check, "is_main_agent_context", lambda *_args: True)
@@ -667,7 +668,7 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
     assigned.integrated_marks.update((repo.key, name) for name in old_names)
     monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
     overdue = tuple((name, 10000.0 + index * 60, 600.0, 3, False) for index, name in enumerate(overrun_names))
-    monkeypatch.setattr(progress_self_check, "time_overruns", lambda *_args, **_kwargs: (overdue, ()))
+    monkeypatch.setattr(progress_findings, "time_overruns", lambda *_args, **_kwargs: (overdue, ()))
     monkeypatch.setattr(progress_evidence, "awaiting_push", lambda *_args: tuple(unpushed_names))
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(old_names)), tmp_path)
     snapshot = ProgressWiSnapshot(new_wis, (scope,), (repo,))
@@ -682,10 +683,10 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
         assert "取り込み前のマージ用AWI 2件: 20261201-050000-001.md、20261201-050000-002.md" in body
         assert "処理可能な新着WI: 計15件（例 20261201-060000-001.md" in body
         assert "20261201-060000-002.md" not in body
-        assert "回答済みで未着手のUWI: 12件（例 " in body
-        assert "見込み超過: 24件（例 " in body
-        assert "統合済み・未反映: 11件（例 " in body
-        assert "旧統合済み表示の要照合: 8件（例 " in body
+        assert "[answered_uwi] 回答済みで未着手のUWI: 12件（例 " in body
+        assert "[overrun] 見込み超過: 24件（例 " in body
+        assert "[unpushed] 統合済み・未反映: 11件（例 " in body
+        assert "[old_integrated] 旧統合済み表示の要照合: 8件（例 " in body
         assert "WI処理量:" in body and "律速の観測:" in body and "点検時刻:" in body
         assert "atk run-script progress-check-detail" in body
         assert len(body) <= output_budget.NOTICE_BODY_CHARS
@@ -716,3 +717,12 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
     filtered = json.loads(capsys.readouterr().out)
     assert list(filtered.keys()) == ["overrun"]
     assert len(filtered["overrun"]["items"]) == 24
+
+    with pytest.raises(SystemExit) as unknown_exit:
+        atk.main(
+            ["run-script", "progress-check-detail", "--", "--session-id", sid, "--category", "no_such_kind"],
+            home=tmp_path,
+        )
+    assert unknown_exit.value.code == 2
+    stderr = capsys.readouterr().err
+    assert "未知の種類" in stderr and "overrun" in stderr and "new_wi" in stderr

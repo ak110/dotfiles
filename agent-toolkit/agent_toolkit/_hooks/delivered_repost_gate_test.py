@@ -531,10 +531,11 @@ def test_progress_reuses_previous_hourly_goal_and_requires_pressure_values():
 
 
 def test_throughput_gate_reads_compact_progress_self_check_notice(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
+    from agent_toolkit._agents_server import progress_evidence  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.config import ConfiguredRepository  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi.readiness import ReadinessResult  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks import progress_evidence, progress_self_check  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._hooks import progress_self_check  # pylint: disable=import-outside-toplevel
 
     repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
     assigned = progress_evidence.Assignments(complete=True)

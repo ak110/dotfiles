@@ -2,7 +2,9 @@
 
 [設計記録の索引](design.md)から参照する主題別の記録である。
 
-2026年12月1日に、選定原本の書き込み予定・規範指定・重なり判定の仕組み（`書込対象`、`公開工程の書込対象`、`公開工程の規範根拠`、`導出した新設先`、`書き込まない反映先`、`レーン間の重なり`、`プロジェクト規範の指定`、`--extend-write-targets`、`check_selection_norms.py`、`check_selection_decisions.py`、`check_selection_paths.py`、`pyproject.toml`の`norm-spec`）を撤去し、選定原本を割当と状態だけに限定した。
+2026年12月1日に、選定原本の書き込み予定・規範指定・重なり判定の仕組みを撤去し、選定原本を割当と状態だけに限定した。
+撤去した欄は`書込対象`、`公開工程の書込対象`、`公開工程の規範根拠`、`導出した新設先`、`書き込まない反映先`、`レーン間の重なり`、`プロジェクト規範の指定`である。
+あわせて`--extend-write-targets`、`check_selection_norms.py`、`check_selection_decisions.py`、`check_selection_paths.py`、`pyproject.toml`の`norm-spec`も撤去した。
 
 ## 役割分担と撤去の理由
 

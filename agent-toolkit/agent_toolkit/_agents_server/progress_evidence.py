@@ -12,16 +12,17 @@ from collections.abc import Callable
 from functools import cache, partial
 from typing import TYPE_CHECKING, Literal
 
-from agent_toolkit._common import json_lines, task_documents
-from agent_toolkit._common.wi_layout import DATED_NAME
-from agent_toolkit._git import command as git
-from agent_toolkit._hooks.progress_history import (
+from agent_toolkit._agents_server.progress_history import (
     checked,
     evidence_field,
+    progress_coverage,
     read_timestamp,
     review_requests,
     review_response_times,
 )
+from agent_toolkit._common import json_lines, task_documents
+from agent_toolkit._common.wi_layout import DATED_NAME
+from agent_toolkit._git import command as git
 
 if TYPE_CHECKING:
     from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
@@ -316,14 +317,13 @@ def _role(info: ResumeInfo) -> str | None:
 
 def assignments(session_id: str, snapshot: ProgressWiSnapshot, state: dict, now: float) -> Assignments:
     from agent_toolkit._atk import managed_temp  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks import agents_server_observations  # pylint: disable=import-outside-toplevel
 
     result = Assignments()
     tracked = state.get("agents_server_sessions", {})
     root = managed_temp.find_session_temp(session_id)
     if not isinstance(tracked, dict) or len(tracked) > 256 or root is None:
         return result
-    owner, live = agents_server_observations.progress_coverage(session_id, activity=result.last_activity)
+    owner, live = progress_coverage(session_id, activity=result.last_activity)
     result.complete = live is not None
     result.live_sessions = frozenset(live) if live is not None else None
     owned = owner or session_id
