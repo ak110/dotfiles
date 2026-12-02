@@ -7,6 +7,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import add_cli, add_drafts, frontmatter, layout
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 
@@ -121,7 +122,15 @@ def test_cli_rejects_invalid_draft_sets_before_writing(
     diagnostic: str,
 ) -> None:
     notes, add = drafts
-    assert add(_draft("A", needs=first if first == "B" else ""), _draft(second_key, needs=second_needs), options=options) == 1
+    fields = f"\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}" if options else ""
+    assert (
+        add(
+            _draft("A", needs=first if first == "B" else "") + fields,
+            _draft(second_key, needs=second_needs) + fields,
+            options=options,
+        )
+        == 1
+    )
     assert diagnostic in capsys.readouterr().err
     assert not _saved(notes)
 
@@ -295,8 +304,9 @@ def test_unkeyed_add_without_automatic_retry(
     else:
         (namespace / "work-contract.md").unlink()
         options = ()
-    assert add(_unkeyed("A"), options=options) == 0
-    assert add(_unkeyed("A"), options=options) == 0
+    body = _unkeyed("A") + (f"\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}" if is_uwi else "")
+    assert add(body, options=options) == 0
+    assert add(body, options=options) == 0
     saved = list(layout.iter_entry_paths(notes))
     assert len(saved) == 2
     assert all(add_drafts.RETRY_FINGERPRINT not in path.read_text(encoding="utf-8") for path in saved)

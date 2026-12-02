@@ -1,5 +1,6 @@
 import pathlib
 import subprocess
+from collections.abc import Callable
 
 import pytest
 
@@ -209,6 +210,7 @@ class TestEditBodyFile:
             expected_content: str | None = None,
             finalized_content: dict[str, str] | None = None,
             allow_terminal: bool = False,
+            content_transformer: Callable[[str, str], str] = mutation_content.invalidate_repo_bound_metadata,
         ) -> bool:
             assert not allow_terminal
             path.write_text(path.read_text(encoding="utf-8").replace("編集前", "競合側の変更"), encoding="utf-8")
@@ -221,6 +223,7 @@ class TestEditBodyFile:
                 storage=storage,
                 expected_content=expected_content,
                 finalized_content=finalized_content,
+                content_transformer=content_transformer,
             )
 
         monkeypatch.setattr(mutation_content, "edit_entry_content", conflict)

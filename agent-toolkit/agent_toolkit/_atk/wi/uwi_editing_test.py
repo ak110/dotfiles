@@ -7,6 +7,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import uwi as uwi_module
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_uwi_support import _body_file_args, _invoke_uwi_add, _make_uwi_add_fake
 from agent_toolkit._testing.wi_uwi_support import _clear_agent_environment as _clear_agent_environment
@@ -133,6 +134,69 @@ def test_uwi_list_filters_answers_and_honors_sync_option(
 
 
 class TestUwiEdit:
+    @pytest.mark.usefixtures("_clear_agent_environment")
+    @pytest.mark.parametrize("interactive", [False, True])
+    @pytest.mark.parametrize(
+        ("grounds", "accepted"),
+        [
+            ("", False),
+            ("\n\n## 判断材料\n\nユーザーにしか決められない点: ", False),
+            (f"\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}", True),
+        ],
+        ids=["missing", "empty", "present"],
+    )
+    def test_unanswered_question_grounds_are_checked_on_both_edit_paths(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+        interactive: bool,
+        grounds: str,
+        accepted: bool,
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        myrepo = tmp_path / "myrepo"
+        myrepo.mkdir()
+        git_run = _make_uwi_add_fake(myrepo)
+        changed_question = f"更新した方針を採用しますか？{grounds}"
+
+        def run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+            if cmd[0] != "fake-editor":
+                return git_run(cmd, *args, **kwargs)
+            edited = pathlib.Path(cmd[1])
+            text = edited.read_text(encoding="utf-8")
+            edited.write_text(
+                text[: text.index("## 質問")] + f"## 質問\n\n{changed_question}\n\n" + text[text.rindex("## 回答") :],
+                encoding="utf-8",
+            )
+            return subprocess.CompletedProcess(cmd, 0)
+
+        monkeypatch.setattr(subprocess, "run", run)
+        assert (
+            _invoke_uwi_add(
+                tmp_path,
+                str(myrepo),
+                "--source",
+                "agent",
+                body=f"この方針を採用しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}",
+            ).code
+            == 0
+        )
+        path = _fixed_path(notes, f"{_FIXED_TIMESTAMP}-001.md")
+        before = path.read_bytes()
+        capsys.readouterr()
+        if interactive:
+            monkeypatch.setenv("EDITOR", "fake-editor")
+        edit_args = [] if interactive else _body_file_args(tmp_path, changed_question)
+        with pytest.raises(SystemExit) as result:
+            atk.main(["wi", "edit", path.name, *edit_args], home=tmp_path)
+        assert result.value.code == (0 if accepted else 1)
+        if accepted:
+            assert "更新した方針を採用しますか？" in path.read_text(encoding="utf-8")
+        else:
+            assert "判断材料に値がある行が必要です" in capsys.readouterr().err
+            assert path.read_bytes() == before
+
     def test_show_body_can_be_reused_without_duplicate_headings(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -143,7 +207,12 @@ class TestUwiEdit:
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()
         monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(myrepo))
-        assert _invoke_uwi_add(tmp_path, str(myrepo), body="この方針を採用しますか？").code == 0
+        assert (
+            _invoke_uwi_add(
+                tmp_path, str(myrepo), body=f"この方針を採用しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+            ).code
+            == 0
+        )
         filename = f"{_FIXED_TIMESTAMP}-001.md"
         capsys.readouterr()
         with pytest.raises(SystemExit) as shown:

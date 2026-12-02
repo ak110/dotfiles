@@ -174,6 +174,6 @@ GitHub CopilotのレビューとDependabotアラートの監査はリポジト�
 回答がすぐに得られない確認事項は、confirm-with-userの「未確定判断の保留と暫定判断」で暫定判断を置いて進める。
 作業完了の報告を所有するメインは、この作業で作ったcommitを公開してからreport-to-userに従って報告する。
 常時稼働サーバーへの反映は統括の公開の流れで担当し、反映が必要な公開担当はreport-to-userの「常時稼働サーバーへの反映」で反映し、反映と稼働確認の結果を返す。
-公開工程の承認スコープは、選定工程で判別した結果を`agent-toolkit:process-wi/references/process-wi-selection.md`「公開工程の承認スコープ」に従って使う。
+公開工程の承認スコープは、選定工程で判別した結果を`agent-toolkit:process-wi/references/process-wi-selection-finalization.md`「公開工程の承認スコープ」に従って使う。
 
 返す報告に含める項目: 処理対象WIごとの採否と公開のcommit、確かめた範囲、未達と見送りの理由と再開条件、ユーザーの判断が必要な事項、適用した手順書。

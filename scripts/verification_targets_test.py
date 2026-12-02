@@ -16,6 +16,56 @@ _PLUGIN = "agent-" + "toolkit"
 _MISSING_REFERENCE = f"{_PLUGIN}/agent_toolkit/_atk/wi.py"
 
 
+def test_integration_compares_changed_wait_reader_with_unchanged_peer(tmp_path: pathlib.Path) -> None:
+    status = f"{_PLUGIN}/agent_toolkit/_atk/status_resources.py"
+    progress = f"{_PLUGIN}/agent_toolkit/_hooks/progress_self_check.py"
+    root = init_repository(
+        tmp_path / "repo", files={status: "x = 1\n", progress: "x = 2\n", "unrelated.py": "x = 3\n"}, commit_message="init"
+    )
+    assert verification_targets.duplicate_scope(root, [status]) == ([status], sorted([status, progress]))
+
+
+@pytest.mark.parametrize(
+    ("leftover", "delete_provider"),
+    [
+        ("from pkg import provider\n\ndef execute():\n    return provider.read()\n", False),
+        ("def execute():\n    import pkg.provider\n", True),
+    ],
+)
+def test_integration_selects_leftover_import_and_its_runtime_test(
+    tmp_path: pathlib.Path, leftover: str, delete_provider: bool
+) -> None:
+    root = init_repository(
+        tmp_path / "repo",
+        files={
+            "pkg/__init__.py": "",
+            "pkg/provider.py": "def read():\n    return 1\n",
+            "pkg/caller.py": leftover,
+            "pkg/caller_test.py": "from pkg.caller import execute\n\ndef test_execute():\n    assert execute() == 1\n",
+            "unrelated.py": "from pathlib import Path\n\ndef execute():\n    return Path('other').read()\n",
+        },
+        commit_message="init",
+    )
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    provider = root / "pkg/provider.py"
+    if delete_provider:
+        provider.unlink()
+    else:
+        provider.write_text("def other():\n    return 1\n", encoding="utf-8")
+    scope, _ = verification_targets.integration_scope(root, base)
+    assert {"path": "pkg/caller.py", "reason": "removed-import"} in scope.type_checks
+    assert {"test": "pkg/caller_test.py", "reason": "removed-import"} in scope.tests
+    assert not any(row["path"] == "unrelated.py" for row in scope.type_checks)
+    if delete_provider:
+        return
+    (root / "pkg/caller.py").write_text(
+        "from pkg.provider import other\n\ndef execute():\n    return other()\n", encoding="utf-8"
+    )
+    scope, _ = verification_targets.integration_scope(root, base)
+    assert {"path": "pkg/caller.py", "reason": "removed-import"} in scope.type_checks
+    assert {"test": "pkg/caller_test.py", "reason": "removed-import"} in scope.tests
+
+
 def test_direct_and_named_consumers(tmp_path: pathlib.Path) -> None:
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     for name, body in {

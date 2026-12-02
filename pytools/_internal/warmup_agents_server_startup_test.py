@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from typing import Any, cast
+from unittest.mock import Mock
 
 import psutil
 import pytest
@@ -46,19 +47,63 @@ def _service_environment(tmp_path_factory: pytest.TempPathFactory) -> dict[str, 
     return environment
 
 
+def _registered_service_running(service: psutil.Process, identity: str) -> bool:
+    try:
+        if service_transport.process_identity(service.pid) != identity:
+            return False
+        status = service.status()
+        # リーダーだけが終了していても、他のスレッドが動いている間は停止が必要。  # pyfltr: allow-comment
+        return status != psutil.STATUS_DEAD and (status != psutil.STATUS_ZOMBIE or service.num_threads() != 1)
+    except FileNotFoundError, ProcessLookupError, psutil.NoSuchProcess:
+        return False
+
+
 def _stop_services(directory: pathlib.Path) -> None:
     for path in directory.glob("*.json"):
         if not re.fullmatch(r"[0-9a-f]{64}", path.stem):
             continue
         identity = json.loads(path.read_text(encoding="utf-8"))["process"]
-        if not service_transport.process_alive(identity):
-            continue
         with contextlib.suppress(psutil.NoSuchProcess):
             service = psutil.Process(int(identity.split(":", 1)[0]))
+            if not _registered_service_running(service, identity):
+                continue
             owners = [process for process in service.parents() if _serves(process, directory)]
             result = process_tree.stop_tree(owners[-1] if owners else service)
             assert not result.residual and not result.unresolved, result.descriptions()
-        assert not service_transport.process_alive(identity)
+            if _registered_service_running(service, identity):
+                service.kill()
+                deadline = time.monotonic() + process_tree.RECLAIM_TIMEOUT_SECONDS
+                while _registered_service_running(service, identity):
+                    assert time.monotonic() < deadline, process_tree.identity(service.pid)
+                    time.sleep(0.02)
+
+
+@pytest.mark.parametrize(("stage", "error"), [("identity", PermissionError), ("status", psutil.AccessDenied)])
+def test_stop_services_does_not_accept_unreadable_process(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str, error: type[Exception]
+) -> None:
+    record = tmp_path / f"{'a' * 64}.json"
+    record.write_text(json.dumps({"process": "123:456"}), encoding="utf-8")
+    service = Mock(pid=123)
+    if stage == "status":
+        service.status.side_effect = error
+    monkeypatch.setattr(psutil, "Process", lambda _pid: service)
+    monkeypatch.setattr(
+        service_transport, "process_identity", Mock(return_value="123:456", side_effect=error if stage == "identity" else None)
+    )
+    with pytest.raises(error):
+        _stop_services(tmp_path)
+
+
+@pytest.mark.parametrize(("threads", "running"), [(1, False), (2, True)])
+def test_registered_zombie_is_running_while_other_threads_remain(
+    monkeypatch: pytest.MonkeyPatch, threads: int, running: bool
+) -> None:
+    service = Mock(pid=123)
+    service.status.return_value = psutil.STATUS_ZOMBIE
+    service.num_threads.return_value = threads
+    monkeypatch.setattr(service_transport, "process_identity", lambda _pid: "123:456")
+    assert _registered_service_running(service, "123:456") is running
 
 
 def _serves(process: psutil.Process, directory: pathlib.Path) -> bool:

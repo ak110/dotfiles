@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi import add, add_reports, frontmatter, layout, sync, u
 from agent_toolkit._common import display_time, session_activity, session_review
 from agent_toolkit._testing import git_repository, late_descendant
 from agent_toolkit._testing.run_skill_support import record_completed_batch_analysis
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 _REAL_REPORT_CPU = pytest.mark.cpu_limit(
     2.0,
@@ -87,7 +88,9 @@ def test_recovers_finished_analysis_with_saved_report_scope(tmp_path, monkeypatc
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", run_id)
     names = add.add_entries(
         notes,
-        messages=["---\nrun_skill_report: true\n---\n# 結果\n\n準備済み範囲を分析した。"],
+        messages=[
+            f"---\nrun_skill_report: true\n---\n# 結果\n\n準備済み範囲を分析した。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+        ],
         target_repo=target["target_repo"],
         source="run-skill",
         now=datetime.datetime.now(datetime.UTC),
@@ -311,7 +314,9 @@ def test_batch_prepares_all_and_commits_scope_after_one_report(tmp_path, monkeyp
         monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
         add.add_entries(
             notes,
-            messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n2件を確認した。"],
+            messages=[
+                f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n2件を確認した。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+            ],
             target_repo=args.target_repo,
             source="run-skill",
             now=datetime.datetime.now(datetime.UTC),
@@ -447,7 +452,10 @@ def test_missing_finish_keeps_report_and_suppresses_auto_retry(tmp_path, monkeyp
         monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", args.run_id)
         add.add_entries(
             notes,
-            messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n報告まで保存した。"],
+            messages=[
+                "---\nrun_skill_report: true\n---\n# 振り返り結果\n\n報告まで保存した。\n\n"
+                f"## 判断材料\n\n{UWI_DECISION_FIELDS}"
+            ],
             target_repo=args.target_repo,
             source="run-skill",
             now=datetime.datetime.now(datetime.UTC),
@@ -513,7 +521,9 @@ def test_activity_resumed_after_selection_is_deferred(tmp_path, monkeypatch, oth
         monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
         add.add_entries(
             notes,
-            messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n対象を確認した。"],
+            messages=[
+                f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n対象を確認した。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+            ],
             target_repo=args.target_repo,
             source="run-skill",
             now=datetime.datetime.now(datetime.UTC),
@@ -651,7 +661,9 @@ def test_prepare_failure_isolates_target_and_runs_model_for_rest(tmp_path, monke
         monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
         add.add_entries(
             notes,
-            messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n1件を確認した。"],
+            messages=[
+                f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n1件を確認した。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+            ],
             target_repo=args.target_repo,
             source="run-skill",
             now=datetime.datetime.now(datetime.UTC),
@@ -845,7 +857,9 @@ def _report_and_finish(notes, monkeypatch, calls):
         monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
         add.add_entries(
             notes,
-            messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n確認した。"],
+            messages=[
+                f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n確認した。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+            ],
             target_repo=args.target_repo,
             source="run-skill",
             now=datetime.datetime.now(datetime.UTC),

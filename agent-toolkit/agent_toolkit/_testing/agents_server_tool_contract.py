@@ -112,6 +112,7 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         "input_schema": {
             "properties": {
                 "checked": {"default": False, "type": "boolean"},
+                "draft": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "ready": {"default": False, "type": "boolean"},
             },
             "type": "object",

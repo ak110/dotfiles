@@ -23,6 +23,7 @@ from agent_toolkit._testing.git_fakes import fake_git_worktree_remote_response a
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_add_support import _patch_add_editor, _patch_add_git, _prepare_notes
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit._testing.wi_entry_files import write_awi
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
@@ -121,7 +122,7 @@ def test_run_skill_invalid_guard_preserves_other_wi(host: str, source: str, kind
     notes = git_repository.init_repository(pathlib.Path.home() / "private-notes", commit_message="initial")
     assert add_module.add_entries(
         notes,
-        messages=["# 報告: 対照\n"],
+        messages=["# 報告: 対照\n" if kind == "report" else f"# 表示順を決める\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"],
         target_repo=f"{host}/owner/repo",
         source=source,
         now=_FIXED_DT,

@@ -81,7 +81,7 @@ def test_compaction_delivers_the_contract_reference(
     output = capsys.readouterr().out
     assert "目的: A全体" not in output
     context = json.loads(output)["hookSpecificOutput"]["additionalContext"]
-    assert str(path) in context and "Read" in context
+    assert str(path) in context and "作業契約の原本を読み取りツールで全文読み" in context
     assert "「更新する時点」" in context
     assert "`agent-toolkit/skills/work-contract/references/continuing-work.md`「追加入力の統合」" in context
 
@@ -243,6 +243,6 @@ def test_compaction_oversized_contract_delivers_location(tmp_path, monkeypatch, 
         == 0
     )
     context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
-    assert str(path) in context and "Read" in context
+    assert work_contract.short_notice(path) in context
     assert "保存済みのAWIへ移した要求が残っていれば、" in context
     assert "要件" * 10 not in context

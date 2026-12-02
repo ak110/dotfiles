@@ -31,11 +31,17 @@
      合成後のファイルに対して、`cross_contracts`の必須試験と`type_checks`の派生実装に対する`ty`を実行する。
      統合先が進んだ場合は新しい組で対象を確かめ、入力が変わった証拠だけを取り直す。
      `atk lane integrate`は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`から必須の横断検証を呼ぶ。
+     合成候補の`check-script-imports`は、CIと同じ登録コマンドにファイル名を渡さず、euryaleの共有検証枠で1回実行する。
+     旧名の参照だけでは分からない、存在するモジュールに対する層違反も検出する。
+     変更Pythonと直接参照や責務を共有する比較相手をaridの位置引数に渡し、変更ファイルに触れる重複を判定する。
+     移動・削除したimport名を参照するPythonはtyと既存の利用側試験に加え、起動時の循環は既存の専用試験で調べる。
      自動検証は網羅検査の更新記録と、差分がある時はリポジトリ直下および`agent-toolkit/`直下の横断の不変条件を確かめる。
      追加・変更・型変更されたファイルがあれば、`file-lines`は全追跡ファイル、textlintはその変更ファイルだけを検査する。
      textlintはerrorがあれば終了1、warningだけなら終了0で、終了の内訳は`pyfltr show-run <run_id>`で確かめる。
      合成候補で必要な試験と`ty`の成功を再利用できなければ該当の検証を実行し、失敗ならfast-forwardしない。
      同じ候補でコマンドを分けて検証した場合は、`uv run --frozen python -m agent_toolkit._atk.run_command -- pyfltr run --no-fix --output-format=jsonl <検証の引数>`の成功記録を引き継ぐ。
+     候補全体を直接検証する場合は、同じ実行記録の入口の `--` の後に `uv run --frozen python scripts/pyfltr_precommit.py --verification-manages-slot --integration-cross-contracts <統合先の完全OID>` を渡す。
+     この記録で横断検証の実行自体を省く場合は、基点と候補HEAD、作業ツリーの絶対パス、コマンド、実行条件、検証入力が同じ時だけ全体の成功を再利用する。
      検証手順を直接実行する場合は、その`record_path`を`--integration-evidence`へ渡す。
      `atk lane integrate`から同じ記録を使う場合は、検証の開始前に作業ツリー外の固定の参照パスを決め、両方に`DOTFILES_INTEGRATION_EVIDENCE`を渡す（記録が複数ならOSのパス区切りを使う）。
      `PYFLTR_GLOBAL_CONFIG`は両方で同じ絶対パスの設定ファイルを指定し、実行後に変更しない。
@@ -129,6 +135,15 @@
    候補push前に、記録にあるHEADと基点の完全OIDが送る候補の組と一致し、必須の試験と`ty`が成功したことを検収する。
    予定argvだけ、旧HEAD（内容が同じ場合を含む）、異なる基点、必要な試験の一部だけの結果は受理しない。
    一致する`atk lane integrate`の証拠は再利用する。
+   全体の`check-script-imports`には、統合時の横断検証の記録（`verification-project-0`）の`stdout_path`にある「合成候補のcheck-script-imports（全体）」の記録を使う。
+   「横断検証を再利用する」と出力された時や記録に`reused_from`がある時は、参照元の記録の`stdout_path`をたどり、同チェックを実行した記録を得る。
+   レーン担当は、検査を実行したホストの`hostname`の観測と、実行元の個別記録の絶対パスを、公開への既存の引き継ぎに残す。
+   公開担当は、引き継ぎがその記録に対応し、実行ホストがeuryaleであることを確かめる。
+   個別記録では、`git_head`が送る完全OID、`git_status`が空の配列、`execution_conditions`がnullでないことを確かめる。
+   `execution_conditions`は実行前後のHEADが同じで作業ツリーが両方ともcleanだった場合だけ記録される。
+   `argv`がCIの登録と一致し、`child_exit_code`と`wrapper_exit_code`がともに0、時間切れ・シグナル・失敗が無ければ、同チェックを繰り返さない。
+   ホスト・実行前後の状態・成功のいずれかを立証できなければ、euryaleで公開する候補のcleanな作業ツリーに切り替え、次を実行する。
+   `uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --no-project --script scripts/check_script_imports.py`
    証拠が無いか一致しなければ候補を送らず、同じ組で検証し、失敗は是正後の候補で確かめ直す。
 3. 本書「push前のチェックとCIだけが実行するチェック」の手順を実行する。
 4. ローカルの全体検証が必要と判定した場合は、`make sync`の後にpytest以外を`uv run --frozen pyfltr run --no-fix --disable=pytest`で実行する。
