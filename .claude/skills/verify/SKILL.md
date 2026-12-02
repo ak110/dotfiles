@@ -75,6 +75,7 @@ CLI以外を確かめる場合は、次の表のうち該当する入口で、�
 | 機能 | 隔離した代表操作と期待結果 |
 | --- | --- |
 | CLI | 以下のWI・計画・設定を操作し、結果と保存先を比べる |
+| `atk status` | 隔離した設定の複数対象で `atk status` と `atk status --target-repo <対象>` を実行し、件数・未確認・絞り込みを照合する |
 | `atk serve` | `.claude/skills/develop-dotfiles/references/browser.md`「画面とブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
 | hook | `<sandbox> run <S> hook env AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START=false uv run --no-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py agent_toolkit/hook.py rules_context_codex < <S>/work/hook-input.json`で隔離したSessionStart入力を渡し、終了0と通知JSONを確かめる |
 | MCP | 下記の隔離したstdioのテストで、公開ランチャーの応答と転送・管理サービスの回収を確かめる |
