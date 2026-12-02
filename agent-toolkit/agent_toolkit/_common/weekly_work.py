@@ -41,4 +41,4 @@ DEFINITIONS = MappingProxyType(
 REQUIRED_RESULT_SCOPES = frozenset(work.scope for work in DEFINITIONS.values() if work.require_saved_result)
 
 _SLOT_NAMES = "|".join(map(re.escape, DEFINITIONS))
-SLOT_PATTERN = re.compile(rf"(?P<work>{_SLOT_NAMES})@(?P<date>\d{{4}}-\d{{2}}-\d{{2}})")
+SLOT_PATTERN = re.compile(rf"(?P<work>{_SLOT_NAMES})@(?P<utc>u)?(?P<date>\d{{4}}-\d{{2}}-\d{{2}})")

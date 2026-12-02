@@ -6,6 +6,7 @@
 元のSessionStart入力、会話ID、cwd、モデルとeffort、接続の所在、ログ、残時間、実行中のdeadlineとCLIのPID世代を保持する。
 週次の起動では元の週枠も `weekly_slot` に保存する。
 認証値は保存しない。
+`--resume`の続行は、元の会話・実行ID・報告先・batchの準備範囲・残時間を引き継ぐ。
 `_atk/run_skill.py`は公開`--resume`で同じ入力を復元し、元と同じスキル・モード・cwdの排他を取得してから旧CLIの終了を確認する。
 CLI出力readerによる会話ID更新は、同じPID世代の実行中に限定して起動側の更新と直列化する。
 

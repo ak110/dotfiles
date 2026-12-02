@@ -68,3 +68,25 @@ How many characters of a successful Bash or PowerShell command's output Claude r
 同じ形で上限の前後の大きさのファイルを`cat`させ、ストリームの`tool_use_result`の`persistedOutputPath`の有無で再検証する。
 上限値の解釈が変わった疑いがある場合は、本体のバイナリから`bashOutputMaxChars`の説明と、BashツールとPowerShellツールの`maxResultSizeChars`が指定値を4,000から128,000へ収める関数を確かめる。
 検索の手順は`.claude/skills/develop-dotfiles/references/host-binaries.md`「ホスト本体のバイナリの検索」に従う。
+
+## 配布する設定と除去する旧設定
+
+ユーザー向けの推奨設定は[Claude Codeの推奨設定](../guide/claude-code-settings.md)にある。
+
+- 以前に配布していた`env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`と`env.CLAUDE_CODE_AUTO_COMPACT_WINDOW`は、`/autocompact`より優先されて会話の途中で変えられないため、設定更新時に除去する。
+- 旧`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS`はFunction hooksに不要になったため、設定更新時に除去する。
+- `context7`は認証が必要なため推奨を廃止し、インストール済みなら自動で無効化する。
+- `pyright-lsp`はClaude Codeがインストールを推奨するが、誤動作が発生するため無効にする。
+- `claude-md-management`は`CLAUDE.local.md`を`.claude.local.md`と誤認し、`AGENTS.md`を走査しないため、インストール済みなら自動で無効化する。
+- TypeScriptのコンパイラーは最新版を使い、`typescript-lsp`には言語サーバーが必要とする6系列を自動で併設・接続する。
+
+## 完了報告の後の自動終了の対象
+
+ユーザー向けの説明は[導入ガイド](../guide/claude-code-guide.md#claude-codeのモデル別ランチャー)にある。
+判定の実装は[完了報告の後の自動終了の要求](design-hooks-stop-handler.md#完了報告の後の自動終了の要求)にある。
+
+- モデルを明示した場合や会話を再開した場合も、端末だけに対話画面がある明示起動の作業を対象にする。
+  同じターンの完了報告が送達され、未回答の質問や保留条件が無い時に自動終了する。
+- 管理コマンド、Claude Desktopへ開く起動、背景起動では自動終了せず、報告も追記しない。
+- 公式の`claude`を直接起動した時、`poteto-mode`や非対話起動、Function hooksを読み込めない場合は対象外とする。
+- 自動終了の確認でセッションに残り、その後に手動で終了した場合も完了報告が表示されることがあるため、報告の表示だけでは自動終了したかどうかは分からない。

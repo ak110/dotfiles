@@ -314,3 +314,51 @@ async def test_remote_read_failure_reason_is_returned_for_the_host_row(monkeypat
         assert selected["automatic_errors"] == {"offline": "SSH先に接続できません。接続先とSSHの接続を確認する"}
     finally:
         await app.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("success", [False, True])
+async def test_remote_catalog_is_refreshed_without_delaying_settings_and_only_once(monkeypatch, success):
+    host = "current"
+    endpoint = f"/api/settings?host={host}"
+    release = threading.Event()
+    started = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    fetches = []
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
+
+    def runner(target, operation, payload):
+        assert (target, operation, payload) == (host, "atk config snapshot --read-only --observe-model-catalog", None)
+        fetches.append(target)
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(5)
+        return subprocess.CompletedProcess([], 0 if success else 1, b'{"model_candidates":{"agy":["remote-model"]}}', b"")
+
+    def snapshot(target, *, read_only=False):
+        assert target == host and read_only
+        return {"settings": {"serve_host": {}}, "model_candidates": {}, "model_candidate_engines": ["agy"]}, runner
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    await app.startup()
+    try:
+        client = app.test_client()
+        try:
+            async with asyncio.timeout(3):
+                assert (await client.get(endpoint)).status_code == 200
+                await started.wait()
+                background_task = next(iter(app.background_tasks))
+                repeated = await (await client.get(endpoint)).get_json()
+                assert repeated["model_candidates"] == {}
+                assert fetches == [host]
+        finally:
+            release.set()
+        await background_task
+        current = await (await client.get(endpoint + "&background=1")).get_json()
+        assert current["model_candidates"] == ({"agy": ["remote-model"]} if success else {})
+        assert "serve_host" in current["settings"]
+        assert fetches == [host]
+    finally:
+        await app.shutdown()

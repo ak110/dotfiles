@@ -183,7 +183,7 @@ try {{
             "-EncodedCommand",
             base64.b64encode(script.encode("utf-16le")).decode("ascii"),
         ],
-        timeout=30.0,
+        timeout=60.0,
         tag="media-remote",
     )
     if result is None or result.returncode != 0:
