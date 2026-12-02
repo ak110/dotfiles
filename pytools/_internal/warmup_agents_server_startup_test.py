@@ -14,11 +14,16 @@ import psutil
 import pytest
 from agent_toolkit._agents_server import service_forward, service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import delegated_session, plugin_environment, process_tree, windows_job
+from agent_toolkit._agents_server.service_publication_test import _OWNED, _PARENT, _SESSION, _wait_for_child_file
+from agent_toolkit._agents_server.service_publication_test_child import PREVIOUS_GENERATION
+from agent_toolkit._common import delegated_session, plugin_environment, process_tree, service_distribution, windows_job
 from agent_toolkit._common.runtime_environment import CallerContext
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.codex_plugin_support import _REAL_MCP_PREPARE_TIMEOUT
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
+from mcp import ClientSession
+from mcp.client.stdio import StdioServerParameters, stdio_client
+from mcp.types import CallToolResult
 
 from pytools import post_apply
 from pytools._internal import common as _common
@@ -70,6 +75,164 @@ def _launch_command(root: pathlib.Path) -> list[str]:
         str(root),
         str(root / "agent_toolkit" / "agents_server_mcp.py"),
     ]
+
+
+async def _show_on_reconnect(root: pathlib.Path, environment: dict[str, str], cwd: pathlib.Path) -> CallToolResult:
+    command = _launch_command(root)
+    parameters = StdioServerParameters(command=command[0], args=command[1:], env=environment, cwd=cwd)
+    async with stdio_client(parameters) as (read, write), ClientSession(read, write) as client:
+        await client.initialize()
+        return await client.call_tool("show", {"session_id": _SESSION})
+
+
+async def _process_loop_cli(
+    root: pathlib.Path, environment: dict[str, str], cwd: pathlib.Path, *args: str
+) -> subprocess.CompletedProcess[str]:
+    def run() -> subprocess.CompletedProcess[str]:
+        commands = [sys.executable, str(root / "scripts" / "launch.py"), "--project", str(root)]
+        return subprocess.run(
+            [*commands, "agent_toolkit/atk.py", "agents", *args],
+            env=environment,
+            cwd=cwd,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=25,
+            check=False,
+        )
+
+    return await asyncio.to_thread(run)
+
+
+@pytest.mark.windows
+@pytest.mark.asyncio
+@pytest.mark.timeout(180)
+@pytest.mark.cpu_limit(8.0, reason="隔離した2配布物で公開MCP、管理CLI、更新の公開と回収を同じ試行で通す。")
+async def test_process_loop_tools_cross_real_deferred_publication(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str]
+) -> None:
+    old_source = pathlib.Path(os.environ.get("TEST_AGENTS_PREVIOUS_DISTRIBUTION", str(_PLUGIN_ROOT)))
+    environment = dict(
+        service_environment,
+        HOME=str(tmp_path),
+        USERPROFILE=str(tmp_path),
+        XDG_CONFIG_HOME=str(tmp_path / "config"),
+        XDG_STATE_HOME=str(tmp_path / "state"),
+        LOCALAPPDATA=str(tmp_path / "state"),
+        AGENT_TOOLKIT_PRIVATE_NOTES=str(tmp_path / "notes"),
+    )
+    monkeypatch.setattr(os, "environ", environment)
+    monkeypatch.setattr(_warmup, "_STARTUP_TIMEOUT", 45.0)
+    old_root = tmp_path / "old" / "agent-toolkit"
+    new_root = tmp_path / "new" / "agent-toolkit"
+    ignore = shutil.ignore_patterns(".venv", "__pycache__", "node_modules", "*_test.py")
+    shutil.copytree(old_source, old_root, ignore=ignore)
+    shutil.copytree(_PLUGIN_ROOT, new_root, ignore=ignore)
+    for root in (old_root, new_root):
+        shutil.copytree(_PLUGIN_ROOT.with_name("agent-basics"), root.with_name("agent-basics"), ignore=ignore)
+    with (new_root / "agent_toolkit" / "agents_server_mcp.py").open("a", encoding="utf-8") as script:
+        script.write("# updated\n")
+    registry = GenerationRegistry(service_transport.namespace(CallerContext(environment, tmp_path)))
+    old_generation, old_version = service_forward.code_identity(old_root, registry.directory)
+    new_generation, _ = service_forward.code_identity(new_root, registry.directory)
+    registry.reserve(old_generation, old_root, old_version)
+    previous_identity = service_distribution.identity(old_root)
+    service_distribution.publish(registry.directory, previous_identity)
+    script = tmp_path / "previous.py"
+    script.write_text(PREVIOUS_GENERATION, encoding="utf-8")
+    finish = tmp_path / "finish-turn"
+    child_environment = dict(environment, PYTHONPATH=str(old_root), TEST_AGENTS_PREVIOUS_GENERATION=old_generation)
+    options = [
+        str(registry.directory),
+        _PARENT,
+        _SESSION,
+        "IN_PROGRESS",
+        str(tmp_path / "inject-failure"),
+        str(finish),
+        "legacy_observation",
+    ]
+    caller = dict(
+        environment,
+        CLAUDE_CODE_SESSION_ID=_PARENT,
+        AGENT_TOOLKIT_PROCESS_LOOP_SESSION="1",
+        AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID=_PARENT,
+        AGENT_TOOLKIT_PROCESS_LOOP_MCP_ROOT=str(old_root),
+    )
+    state = caller.copy()
+    state.pop("CODEX_THREAD_ID", None)
+    state.pop(delegated_session.CALLER_PLUGIN_ROOT_ENV, None)
+    isolated_state = {**state, service_distribution.SCOPE_ENV: "integration-test"}
+    isolated_directory = service_transport.namespace(CallerContext(isolated_state, tmp_path))
+    arguments = json.dumps({"session_id": _SESSION, "prompt": "確認中の指示"})
+
+    async def operations(phase: str, generation: str, count: int) -> None:
+        shown = await _show_on_reconnect(new_root, state, tmp_path)
+        assert not shown.is_error and shown.structured_content and shown.structured_content.get("status") == "running", shown
+        result = await _process_loop_cli(new_root, state, tmp_path, "send-message", "--arguments", arguments)
+        assert result.returncode == 0 and "steered" in result.stdout, (result.stdout, result.stderr)
+        assert (tmp_path / "delivered-steer").read_text(encoding="utf-8").splitlines() == ["steered"] * count
+        current = registry.current()
+        assert current is not None and current["generation"] == generation
+        print(f"{phase}: MCP show, CLI send-message, generation={generation}, deliveries={count}")
+
+    with subprocess.Popen([sys.executable, str(script), *options], cwd=tmp_path, env=child_environment) as previous:
+        try:
+            async with asyncio.timeout(135):
+                await _wait_for_child_file(registry.directory / f"{old_generation}.json", previous)
+                await _wait_for_child_file(tmp_path / "turn-held", previous)
+                old = service_rpc.discovery(registry.directory, old_generation)
+                registry.publish(
+                    old_generation, endpoint=old["endpoint"], process=old["process"], server_instance=old["server_instance"]
+                )
+                print(f"old={old_root} identity={previous_identity}")
+                print(f"new={new_root} identity={service_distribution.identity(new_root)}")
+                print(f"normal-scope={registry.directory}")
+                await operations("before", old_generation, 1)
+
+                with monkeypatch.context() as isolated:
+                    isolated.setenv(service_distribution.SCOPE_ENV, "integration-test")
+                    rejected = await _CHECK_STARTUP(_launch_command(new_root))
+                assert not rejected.ok and "隔離した管理サービスの起動から通常側へ公開できません" in rejected.message
+                current = registry.current()
+                assert current is not None and current["generation"] == old_generation
+                print(f"isolated: {rejected.message}")
+                isolated_show = await _show_on_reconnect(new_root, isolated_state, tmp_path)
+                assert isolated_show.is_error or (isolated_show.structured_content or {}).get("status") != "running"
+                isolated_cli = await _process_loop_cli(
+                    new_root, isolated_state, tmp_path, "send-message", "--arguments", arguments
+                )
+                assert isolated_cli.returncode != 0 and "steered" not in isolated_cli.stdout
+                assert (tmp_path / "delivered-steer").read_text(encoding="utf-8").splitlines() == ["steered"]
+                print(f"isolated-scope={isolated_directory}: MCPでは照会できず、CLIは終了{isolated_cli.returncode}で未配送")
+
+                deferred = await _CHECK_STARTUP(_launch_command(new_root))
+                assert not deferred.ok and "段階=publish" in deferred.message and "旧世代が受付" in deferred.message, deferred
+                print(f"warmup: {deferred.message}")
+                assert await service_rpc.request(old, "owns", _OWNED)
+                await operations("deferred", old_generation, 2)
+
+                (tmp_path / "finish-hold").touch()
+                accepted = await _CHECK_STARTUP(_launch_command(new_root))
+                assert accepted.ok, accepted.message
+                print(f"warmup: {accepted.message}")
+                new = registry.current()
+                assert new is not None and new["generation"] == new_generation
+                assert service_transport.process_alive(old["process"])
+                assert await service_rpc.request(old, "owns", _OWNED)
+                assert not await service_rpc.request(new, "owns", _OWNED)
+                await operations("published", new_generation, 3)
+
+                finish.touch()
+                assert await asyncio.to_thread(previous.wait, 25) == 0
+                assert await service_rpc.request(new, "owns", _OWNED)
+                result = await _process_loop_cli(new_root, state, tmp_path, "wait")
+                assert result.returncode == 0 and "旧世代の作業結果" in result.stdout, (result.stdout, result.stderr)
+                print("handover: 旧担当のみから新担当のみへ移譲し、CLI waitで旧成果を受領")
+        finally:
+            if previous.poll() is None:
+                previous.kill()
+                await asyncio.to_thread(previous.wait, 10)
+            _stop_services(registry.directory)
+            _stop_services(isolated_directory)
 
 
 @pytest.mark.windows
