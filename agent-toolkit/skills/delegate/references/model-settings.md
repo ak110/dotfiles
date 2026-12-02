@@ -110,7 +110,8 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
   effortを省くと`medium`になる。
 - 現在の値は`atk config show`か`atk config get <キー>...`、エンジン順は`atk config engine-order show`で表示する（初期値は`codex-balanced`と同じ）。
   `atk config engine-order <名前>`は`write_model`を除く7キーについて、現在のモデル名・effortを保ったままエンジン順を一括で並べ替え、現在値に無いエンジンがあれば既定値から補う（`cli_model`・`orchestrate_model`へ`agy`は補わない）。
-- モデル・従量課金予算・Code Mode・Claude週次ペース保護（`claude_worker_quota_guard`）を変更する`atk config set`、`engine-order <名前>`、一時指定の保存・解除、および同じ書き込みを行う`atk config update`は、ユーザーが変更を指示した時だけ実行する。
+- モデル・従量課金予算・Code Mode・Claude週次ペース保護（`claude_worker_quota_guard`）の変更は、ユーザーが変更を指示した時だけ実行する。
+  対象は`atk config set`、`engine-order <名前>`、一時指定の保存・解除、および同じ書き込みを行う`atk config update`である。
   Claude Codeでは操作の直前に確認し、確認を出せないホストではユーザー本人に端末か設定画面での操作を依頼する。
   エージェントによる`atk config update`で事前に入力を判別できない場合も、保護対象の書き込みを見逃さないよう同じ扱いとする。
 - 環境変数`AGENT_TOOLKIT_CONFIG_<キー名の大文字>`が空でない間は、保存値よりその値を使う。

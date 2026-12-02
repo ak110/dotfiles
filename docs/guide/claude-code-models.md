@@ -169,7 +169,15 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値は`0`（従量課金を使わない）。正の数値または`unlimited`を指定し、その製品の使用額だけと比べる |
 | `claude_code_mode` | 初期値は`true`。対話Claude CodeでCode Modeを有効にするか。仕事環境で無効にする場合は`false`を設定する |
 
-未設定の環境では、executeは`agy:gemini-4-neon/medium,codex:sol/medium,claude:opus[1m]/medium`、reviewは`claude:sonnet[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium`、review_fastは`claude:haiku/medium,agy:gemini-4-hydrogen/medium,codex:luna/medium`、choresは`agy:gemini-4-neon/medium,codex:sol/medium,claude:sonnet[1m]/low`、chores_fastは`agy:gemini-4-hydrogen/medium,codex:luna/medium,claude:haiku/low`、cliは`claude:opus[1m]/medium,codex:sol/high`の順に試す。
+未設定の環境では、次の順で候補を試す。
+
+- execute: `agy:gemini-4-neon/medium,codex:sol/medium,claude:opus[1m]/medium`
+- review: `claude:sonnet[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium`
+- review_fast: `claude:haiku/medium,agy:gemini-4-hydrogen/medium,codex:luna/medium`
+- chores: `agy:gemini-4-neon/medium,codex:sol/medium,claude:sonnet[1m]/low`
+- chores_fast: `agy:gemini-4-hydrogen/medium,codex:luna/medium,claude:haiku/low`
+- cli: `claude:opus[1m]/medium,codex:sol/high`
+
 以前に保存した候補列はそのまま使う。
 
 同じprivate-notesを同期する環境では、工程別モデル、`codex_fast_mode`、リセット設定を共有する。

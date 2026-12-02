@@ -28,7 +28,8 @@ Antigravity CLIの権限を見直す作業は、この記録を根拠として�
 
 ## 5工程の起動試行結果（2026年12月2日、`euryale`）
 
-`AntigravityManager.start`で実際の`agy`プロセスを5工程すべてで起動し、全件が最初の応答で`状態: completed`かつ`status=completed`・`error=None`で完了することを確かめた（`agy models`で`gemini-4-neon-medium`・`gemini-4-hydrogen-medium`の利用可を確認済み）。
+`AntigravityManager.start`で実際の`agy`プロセスを5工程すべてで起動し、全件が最初の応答で`状態: completed`かつ`status=completed`・`error=None`で完了することを確かめた。
+事前の`agy models`で`gemini-4-neon-medium`・`gemini-4-hydrogen-medium`の利用可を確認済みである。
 
 | 工程 | 候補 | `launch_kind` | 試行タスク | 結果 |
 | --- | --- | --- | --- | --- |
