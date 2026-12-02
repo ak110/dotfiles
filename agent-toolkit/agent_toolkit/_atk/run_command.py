@@ -293,7 +293,7 @@ def reusable_success(
     cwd: pathlib.Path,
     *,
     equivalent_head: str | None = None,
-    next_action: str = "適合する成功記録が無ければ、必要な検証を実行する",
+    next_action: str = "適合する成功記録が無ければ、必要な検証を実行してください",
 ) -> dict[str, Any] | None:
     """照合先のHEADを変える場合、入力同一性は呼び出し側で確かめる。pyfltr: allow-comment"""
     try:
@@ -496,7 +496,7 @@ def main() -> int:
     needs_slot = not is_git_diff_check(argv)
     if needs_slot and args.reuse is not None:
         path = args.reuse.resolve()
-        saved = reusable_success(path, argv, cwd, next_action="この呼び出しで検証を実行する")
+        saved = reusable_success(path, argv, cwd, next_action="この呼び出しで実行する検証の結果を確認してください")
         if saved is not None:
             _print_result(saved, reused_from=path)
             return 0

@@ -80,7 +80,7 @@ def test_integration_reuses_only_identified_unchanged_ignored_tree(
     if change in {"same", "mixed"}:
         assert result["reused_from"] == str(source)
         assert counter.read_text() == "x"
-        assert "統合時は必須検査を一度実行する" not in stderr
+        assert "必須検査を一度実行します" not in stderr
         if change == "mixed":
             assert "保存済み検証の入力の同定方式が異なる" in stderr
     else:
@@ -92,6 +92,6 @@ def test_integration_reuses_only_identified_unchanged_ignored_tree(
             "legacy": "保存済み検証の入力の同定方式が異なる",
             "failed": "child_exit_code",
         }.get(change, "検証入力が変わった")
-        assert reason in stderr and "統合時は必須検査を一度実行する" in stderr
+        assert reason in stderr and "必須検査を一度実行します" in stderr
         if change == "content":
             assert "after" in pathlib.Path(result["stdout_path"]).read_text(encoding="utf-8")

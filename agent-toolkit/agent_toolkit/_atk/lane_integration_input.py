@@ -353,8 +353,8 @@ def verify(
         else:
             if sources:
                 outcome.report_warning(
-                    f"統合の{key}に再利用できる成功記録がない",
-                    next_action="統合時は必須検査を一度実行する",
+                    f"統合の{key}に再利用できる成功記録がないため、必須検査を一度実行します",
+                    next_action="この統合で実行する検査の結果を確認してください",
                 )
             state["completed"] = [value for value in state["completed"] if value != key]
             integration_command(
