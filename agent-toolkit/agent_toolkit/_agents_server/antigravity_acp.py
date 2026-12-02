@@ -1,3 +1,5 @@
+"""通信条件の実測と再検証は audit-records-antigravity.md「委譲先のACP切替」に記録する。  pyfltr: allow-comment"""
+
 from __future__ import annotations
 
 import asyncio
