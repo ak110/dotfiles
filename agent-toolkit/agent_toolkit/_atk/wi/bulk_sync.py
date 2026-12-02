@@ -31,16 +31,10 @@ def _snapshot(candidates: list[_wi_entries.EntryRecord]) -> CandidateSnapshot:
     return tuple(_candidate_key(entry) for entry in candidates)
 
 
-def _pull_candidates(private_notes: pathlib.Path) -> None:
-    # 確認対象の取得は、変更の確定後に裏で送信するかどうかとは別に同期する。  # pyfltr: allow-comment
-    with _wi_sync.local_save(False):
-        _wi_sync.pull(private_notes)
-
-
 def read_candidates[T](private_notes: pathlib.Path, *, skip_pull: bool, read: Callable[[], T]) -> T:
     with _wi_sync.repo_lock(private_notes):
         if not skip_pull:
-            _pull_candidates(private_notes)
+            _wi_sync.pull_remote(private_notes)
         return read()
 
 
@@ -56,7 +50,7 @@ def apply_confirmed_candidates(
     confirmed_keys = set(confirmed)
     with _wi_sync.repo_lock(private_notes):
         _wi_sync.ensure_mutation_allowed(private_notes)
-        _pull_candidates(private_notes)
+        _wi_sync.pull_remote(private_notes)
         current = select()
         current_keys = {_candidate_key(entry) for entry in current}
         applicable = [entry for entry in current if _candidate_key(entry) in confirmed_keys]
