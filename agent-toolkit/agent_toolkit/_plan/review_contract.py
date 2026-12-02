@@ -328,7 +328,13 @@ def _validate_passage(
         return [f"{label}: {verdict}"]
 
     units = _requirement_units(passage)
-    numbers = dict.fromkeys(re.findall(r"原文要求([1-9][0-9]*)", evidence)) if verdict == "達成" or deferred else {}
+    numbers = (
+        dict.fromkeys(
+            number for group in re.findall(r"原文要求([1-9][0-9]*(?:・[1-9][0-9]*)*)", evidence) for number in group.split("・")
+        )
+        if verdict == "達成" or deferred
+        else {}
+    )
     pending = {index: unit for index, unit in enumerate(units, 1) if index not in exclusions}
     errors = []
     has_deferred_unit = False

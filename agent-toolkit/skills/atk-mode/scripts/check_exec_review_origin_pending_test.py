@@ -51,7 +51,7 @@ def test_origin_acceptance_defers_only_matching_units(
     verdict = "未達" if case == "未達" else "根拠不足"
     evidence = "延期: " if case == "理由なし" else deferred
     row = f"{wi} 原文要求2「{unit}」: {verdict} — 根拠: {evidence}\n"
-    refs = "原文要求1" if case == "参照なし" else "原文要求1、原文要求2"
+    refs = "原文要求1" if case == "参照なし" else "原文要求1・2"
     report.write_text(
         f"レビューHEAD: {head}\n"
         f"{name} 固定対象証拠: {observed}\n"
