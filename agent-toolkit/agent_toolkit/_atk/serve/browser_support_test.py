@@ -409,9 +409,9 @@ async def _open_question(page: playwright.async_api.Page) -> playwright.async_ap
 
 
 async def _open_filters(page: playwright.async_api.Page) -> None:
-    details = page.locator(".filters details")
-    if not await details.evaluate("element => element.open"):
-        await details.locator("summary").click()
+    toggle = page.locator("#wi-filter-toggle")
+    if await toggle.get_attribute("aria-expanded") != "true":
+        await toggle.click()
 
 
 async def _shift_click_default_prevented(link: playwright.async_api.Locator) -> bool:

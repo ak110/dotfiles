@@ -241,9 +241,7 @@ export function setDetailMode(mode) {
   if (adopt.parentElement !== adoptLocation) adoptLocation.prepend(adopt);
   more.hidden = waiting || !Array.from(more.querySelectorAll('button')).some(button => !button.hidden);
   syncDetailMutationAvailability();
-  const adoptPrimary = !answering && !byId('adopt-button').hidden;
-  byId('edit-button').className = answering || adoptPrimary ? 'button-secondary' : 'button-primary';
-  byId('adopt-button').className = adoptPrimary ? 'button-primary' : 'button-secondary';
+  edit.className = answering ? 'button-secondary' : 'button-primary';
   if (!editing) setFieldError(byId('edit-content'), byId('edit-content-error'), '');
   if (!answering) setFieldError(byId('answer-input'), byId('answer-input-error'), '');
   if (!commenting) setFieldError(byId('user-comment-input'), byId('user-comment-input-error'), '');

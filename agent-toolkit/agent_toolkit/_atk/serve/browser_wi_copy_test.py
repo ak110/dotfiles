@@ -85,13 +85,13 @@ async def test_entry_copy_button_copies_filename_and_summary_without_selecting(
           return {
             width: summaryRect.width,
             prefixWidth: context.measureText(summary.textContent.slice(0, 6) + '…').width,
-            summaryBottom: summaryRect.bottom,
-            statusTop: statusRect.top
+            summaryLeft: summaryRect.left,
+            statusRight: statusRect.right
           };
         }""")
         assert metrics["width"] >= metrics["prefixWidth"], metrics
         assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-        assert metrics["summaryBottom"] <= metrics["statusTop"], metrics
+        assert metrics["summaryLeft"] >= metrics["statusRight"], metrics
 
     await assert_readable()
 
@@ -163,16 +163,16 @@ async def test_copy_all_is_above_individual_copy(browser_harness: _BrowserHarnes
     individual = page.locator("#entry-list .entry-copy").first
     await playwright.async_api.expect(button).to_be_visible()
     await playwright.async_api.expect(individual).to_be_visible()
-    await playwright.async_api.expect(button.locator("span")).not_to_have_css("position", "absolute")
-    context = await page.locator("#wi-effective-conditions").bounding_box()
-    summary = await page.locator(".summary-cell").first.bounding_box()
-    assert context is not None and summary is not None
-    assert context["x"] == pytest.approx(summary["x"], abs=1)
+    await playwright.async_api.expect(button.locator("span")).to_have_count(0)
+    await playwright.async_api.expect(button).to_have_attribute("title", "絞り込み結果の全ページをコピー")
+    await individual.scroll_into_view_if_needed()
+    await playwright.async_api.expect(individual).to_be_in_viewport()
     button_box = await button.bounding_box()
     individual_box = await individual.bounding_box()
     assert button_box is not None and individual_box is not None
     assert button_box["y"] + button_box["height"] <= individual_box["y"]
-    assert abs(button_box["x"] + button_box["width"] - individual_box["x"] - individual_box["width"]) <= 4
+    assert 0 <= button_box["x"] < width
+    assert 0 <= individual_box["x"] < width
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
@@ -188,7 +188,7 @@ async def test_copy_all_work_items_preserves_filters_across_pages(browser_harnes
     harness = browser_harness
     page = harness.page
     expected = set()
-    for index in range(101):
+    for index in range(301):
         filename = f"copy-all-{index:03}.md"
         summary = f"コピー対象 {index}"
         expected.add(f"{filename} {summary}")
@@ -207,10 +207,10 @@ async def test_copy_all_work_items_preserves_filters_across_pages(browser_harnes
     await _open_filters(page)
     await page.get_by_label("重要", exact=True).select_option("yes")
     await page.get_by_label("対象リポジトリ", exact=True).select_option("copy/repo")
-    await page.get_by_label("検索", exact=True).fill("コピー対象")
-    await playwright.async_api.expect(page.locator("#pagination-status")).to_have_text("ページ 1 / 2（全101件）")
+    await page.get_by_label("ワークアイテムを検索", exact=True).fill("コピー対象")
+    await playwright.async_api.expect(page.locator("#pagination-status")).to_have_text("ページ 1 / 2（全301件）")
     await page.get_by_role("button", name=re.compile("^次のページ")).click()
-    await playwright.async_api.expect(page.locator("#pagination-status")).to_have_text("ページ 2 / 2（全101件）")
+    await playwright.async_api.expect(page.locator("#pagination-status")).to_have_text("ページ 2 / 2（全301件）")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(1)
     started = asyncio.Event()
     release = asyncio.Event()
@@ -235,12 +235,12 @@ async def test_copy_all_work_items_preserves_filters_across_pages(browser_harnes
     finally:
         release.set()
     await playwright.async_api.expect(page.locator("#copy-all-button use")).to_have_attribute("href", "#icon-check")
-    await playwright.async_api.expect(page.locator("#copy-all-announcement")).to_have_text("101件をコピーしました。")
+    await playwright.async_api.expect(page.locator("#copy-all-announcement")).to_have_text("301件をコピーしました。")
     await playwright.async_api.expect(page.locator("#copy-all-status")).to_be_hidden()
     copied = (await page.evaluate("navigator.clipboard.readText()")).splitlines()
-    assert len(copied) == 101
+    assert len(copied) == 301
     assert set(copied) == expected
-    await playwright.async_api.expect(page.locator("#pagination-status")).to_have_text("ページ 2 / 2（全101件）")
+    await playwright.async_api.expect(page.locator("#pagination-status")).to_have_text("ページ 2 / 2（全301件）")
     await playwright.async_api.expect(page.locator("#copy-all-button")).to_be_enabled()
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     await page.unroute("**/api/entries?*", delay_copy)
@@ -256,13 +256,13 @@ async def test_copy_all_work_items_reports_empty_and_clipboard_failure(browser_h
     await page.goto(browser_harness.base_url + "/")
     await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
     await _open_filters(page)
-    await page.get_by_label("検索", exact=True).fill("一致しない検索")
+    await page.get_by_label("ワークアイテムを検索", exact=True).fill("一致しない検索")
     await playwright.async_api.expect(page.locator("#empty-state")).to_be_visible()
     await page.get_by_role("button", name="絞り込み結果の全ページをコピー", exact=True).click()
     await playwright.async_api.expect(page.locator("#copy-all-status")).to_contain_text("項目は0件")
     await playwright.async_api.expect(page.locator("#operation-notice")).to_be_hidden()
     await page.get_by_role("button", name="条件をクリア", exact=True).first.click()
-    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
+    await playwright.async_api.expect(page.locator('.entry-select[data-key="awi.md"]')).to_be_visible()
     await page.get_by_role("button", name="絞り込み結果の全ページをコピー", exact=True).click()
     await playwright.async_api.expect(page.locator("#operation-notice")).to_contain_text("書込拒否")
     await playwright.async_api.expect(page.locator("#copy-all-status")).to_be_empty()
@@ -284,7 +284,7 @@ async def test_copy_all_feedback_follows_current_filters(browser_harness: _Brows
     await page.goto(harness.base_url + "/")
     await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
     await _open_filters(page)
-    search = page.get_by_label("検索", exact=True)
+    search = page.get_by_label("ワークアイテムを検索", exact=True)
     await search.fill("コピー状態")
     rows = page.locator("#entry-list .entry-select")
     await playwright.async_api.expect(rows).to_have_count(2)
@@ -324,7 +324,7 @@ async def test_copy_all_delayed_feedback_does_not_return_to_old_filter(browser_h
     await page.goto(harness.base_url + "/")
     await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
     await _open_filters(page)
-    search = page.get_by_label("検索", exact=True)
+    search = page.get_by_label("ワークアイテムを検索", exact=True)
     await search.fill("コピー遅延の対象")
     rows = page.locator("#entry-list .entry-select")
     await playwright.async_api.expect(rows).to_have_count(1)

@@ -114,9 +114,8 @@ async def test_reset_inventory_distinguishes_zero_and_missing(
     await expect(balance).to_have_count(0)
     await expect(page.get_by_text("Codexの利用枠 · 使用済み", exact=True)).to_be_visible()
     await expect(page.get_by_text("Codexの利用枠 · 利用可能", exact=True)).to_be_visible()
-    for label, value in (("通常利用", "利用不可"), ("支出上限", "到達"), ("上限に達した枠", "週")):
-        field = page.locator("dl > div").filter(has=page.get_by_text(label, exact=True))
-        await expect(field.locator("dd")).to_have_text(value)
+    for label in ("通常利用", "支出上限", "上限に達した枠"):
+        await expect(page.get_by_text(label, exact=True)).to_have_count(0)
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
     await page.get_by_role("button", name="再取得").click()
     await expect(inventory).to_have_count(0)

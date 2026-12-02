@@ -234,12 +234,10 @@ async def test_create_dialog_choice_validation_precedes_only_single_entry(browse
     )
     await dialog.locator("#create-content").fill(show_text)
     await playwright.async_api.expect(dialog.locator("#create-choices")).to_have_value("")
-    await playwright.async_api.expect(dialog.locator("#create-mode-hint")).to_be_visible()
-    await playwright.async_api.expect(dialog.locator("#create-mode-hint")).to_contain_text("単件入力欄は使用しません")
+    await playwright.async_api.expect(dialog.locator("#create-mode-hint")).to_have_count(0)
     await playwright.async_api.expect(dialog.locator("#uwi-fields")).to_be_hidden()
     await playwright.async_api.expect(dialog.locator("#create-repo-fields")).to_be_hidden()
     await dialog.locator("#create-content").fill("単件の本文")
-    await playwright.async_api.expect(dialog.locator("#create-mode-hint")).to_be_hidden()
     await playwright.async_api.expect(dialog.locator("#uwi-fields")).to_be_visible()
     await dialog.locator("#create-content").fill(show_text)
     async with page.expect_request(
@@ -271,7 +269,6 @@ async def test_create_dialog_show_text_after_preface_stays_single_entry(browser_
         "次の項目について確認したい。\n\n"
         "### pasted.md [inbox]\n---\ntarget_repo: batch/repo\ntype: awi\n---\n\n貼り付けた本文\n"
     )
-    await playwright.async_api.expect(dialog.locator("#create-mode-hint")).to_be_hidden()
     await playwright.async_api.expect(dialog.locator("#uwi-fields")).to_be_visible()
     await playwright.async_api.expect(dialog.locator("#create-repo-fields")).to_be_visible()
     await dialog.locator("#create-choices").fill("一択")

@@ -33,8 +33,8 @@ async def test_navigation_switches_screens_in_declared_order(screen_harness: _Sc
     assert await navigation.locator("a").all_inner_texts() == [
         "ワークアイテム",
         "処理対象WI一覧",
-        "セッション",
         "エージェント",
+        "セッション",
         "利用枠",
         "設定",
     ]

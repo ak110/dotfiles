@@ -57,83 +57,79 @@
             <select id="waiting-target-filter"><option value="">全リポジトリ</option></select>
           </div>
           <search class="wi-query-search">
-            <label for="search-input" class="visually-hidden">検索</label>
+            <label for="search-input" class="visually-hidden">ワークアイテムを検索</label>
             <svg class="app-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
             <input id="search-input" type="search" placeholder="ワークアイテムを検索" title="本文・ファイル名・リポジトリ・出所を検索">
           </search>
         </div>
-        <div class="wi-filter-actions">
-          <details>
-            <summary>検索条件</summary>
-            <div class="filters-body">
-              <div class="filter-grid">
-                <div class="filter-field">
-                  <label for="state-filter">状態</label>
-                  <select id="state-filter">
-                    <option value="active">active</option>
-                    <option value="processable">processable</option>
-                    <option value="all" selected>all</option>
-                    <option value="inbox">inbox</option>
-                    <option value="processing">processing</option>
-                    <option value="hold">hold</option>
-                    <option value="adopted">adopted</option>
-                    <option value="rejected">rejected</option>
-                  </select>
-                </div>
-                <div class="filter-field">
-                  <label for="period-filter">期間</label>
-                  <select id="period-filter">
-                    <option value="2w">直近2週間</option>
-                    <option value="4w">直近4週間</option>
-                    <option value="8w">直近8週間</option>
-                    <option value="all" selected>全期間</option>
-                  </select>
-                </div>
-                <div class="filter-field">
-                  <label for="target-filter">対象リポジトリ</label>
-                  <select id="target-filter"><option value="">すべて</option></select>
-                </div>
-                <div class="filter-field">
-                  <label for="kind-filter">種別</label>
-                  <select id="kind-filter">
-                    <option value="all">すべて</option>
-                    <option value="awi">AWI</option>
-                    <option value="uwi">UWI</option>
-                  </select>
-                </div>
-                <div class="filter-field">
-                  <label for="answer-filter">回答</label>
-                  <select id="answer-filter">
-                    <option value="all">すべて</option>
-                    <option value="no">未回答</option>
-                    <option value="yes">回答済み</option>
-                  </select>
-                </div>
-                <div class="filter-field">
-                  <label for="important-filter">重要</label>
-                  <select id="important-filter">
-                    <option value="all">すべて</option>
-                    <option value="yes">重要</option>
-                    <option value="no">非重要</option>
-                  </select>
-                </div>
-                <div class="filter-field">
-                  <label for="source-filter">出所</label>
-                  <select id="source-filter">
-                    <option value="">すべて</option>
-                    <option value="unset">未設定</option>
-                    <option value="set">設定あり</option>
-                  </select>
-                </div>
-                <div class="filter-field">
-                  <label id="target-branch-filter-label" for="target-branch-filter" hidden>系統</label>
-                  <select id="target-branch-filter" hidden><option value="">すべて</option></select>
-                </div>
-              </div>
+        <button id="wi-filter-toggle" class="button-secondary" type="button" aria-expanded="false" aria-controls="wi-filter-options">検索条件</button>
+        <div id="wi-filter-options" hidden>
+          <div class="filter-grid">
+            <div class="filter-field">
+              <label for="state-filter">状態</label>
+              <select id="state-filter">
+                <option value="active">active</option>
+                <option value="processable">processable</option>
+                <option value="all" selected>all</option>
+                <option value="inbox">inbox</option>
+                <option value="processing">processing</option>
+                <option value="hold">hold</option>
+                <option value="adopted">adopted</option>
+                <option value="rejected">rejected</option>
+              </select>
             </div>
-          </details>
-          <button id="clear-filters-button" class="button-text" type="button">条件をクリア</button>
+            <div class="filter-field">
+              <label for="period-filter">期間</label>
+              <select id="period-filter">
+                <option value="2w">直近2週間</option>
+                <option value="4w">直近4週間</option>
+                <option value="8w">直近8週間</option>
+                <option value="all" selected>全期間</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="target-filter">対象リポジトリ</label>
+              <select id="target-filter"><option value="">すべて</option></select>
+            </div>
+            <div class="filter-field">
+              <label for="kind-filter">種別</label>
+              <select id="kind-filter">
+                <option value="all">すべて</option>
+                <option value="awi">AWI</option>
+                <option value="uwi">UWI</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="answer-filter">回答</label>
+              <select id="answer-filter">
+                <option value="all">すべて</option>
+                <option value="no">未回答</option>
+                <option value="yes">回答済み</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="important-filter">重要</label>
+              <select id="important-filter">
+                <option value="all">すべて</option>
+                <option value="yes">重要</option>
+                <option value="no">非重要</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="source-filter">出所</label>
+              <select id="source-filter">
+                <option value="">すべて</option>
+                <option value="unset">未設定</option>
+                <option value="set">設定あり</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label id="target-branch-filter-label" for="target-branch-filter" hidden>系統</label>
+              <select id="target-branch-filter" hidden><option value="">すべて</option></select>
+            </div>
+          </div>
         </div>
+        <button id="clear-filters-button" class="button-text" type="button">条件をクリア</button>
       </div>
     </aside>
     <section class="entry-pane card">
