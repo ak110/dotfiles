@@ -13,6 +13,7 @@ description: >
 
 成果物はWIの更新と登録、保留とその解除、ユーザーが取り下げを明示した項目の不採用に限り、add-awi-by-userの「セッション境界」を適用する。
 認識合わせはimplement・add-awi-by-userと共通のintake-request、起草と保存はadd-awi-by-userの手順で行い、本書は対象の抽出、保留、コメントの移動だけを定める。
+入力に外部資料がある時は、発話の理解を返す前にintake-requestの「依頼の種類と確認」を読む。
 
 ## 手順
 

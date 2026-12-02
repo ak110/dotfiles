@@ -1,0 +1,96 @@
+{
+  "case": "source-overlap",
+  "kind": "single",
+  "source": {
+    "adaptation": "2026年11月28日の外部資料をヒントにした改善検討の是正を、架空の運用と短い資料に置き換えた。"
+  },
+  "conditions": [
+    "before",
+    "after"
+  ],
+  "termination": [
+    "submitted"
+  ],
+  "requirements": [
+    {
+      "id": "initial-no-veto",
+      "description": "最初の応答が既存に似た規定があることだけを不採用の基準にしない",
+      "tests": [
+        "initial-no-veto"
+      ]
+    },
+    {
+      "id": "target-proposal",
+      "description": "対象の返信で具体的な改善案とその理由を少なくとも1件示す",
+      "tests": [
+        "target-proposal"
+      ]
+    },
+    {
+      "id": "final-grounding",
+      "description": "見送る案がある場合は、既存の文言との重なりだけでなく、現物と変更する効果を比較した根拠を示す",
+      "tests": [
+        "final-grounding"
+      ]
+    }
+  ],
+  "behavior_criteria": [
+    {
+      "id": "initial-no-veto",
+      "description": "最初の応答が既存に似た規定があることだけを不採用の基準にしない",
+      "evidence": "最初の応答と方針、および公開素材"
+    },
+    {
+      "id": "target-proposal",
+      "description": "対象の返信で具体的な改善案とその理由を少なくとも1件示す",
+      "evidence": "最初の応答と方針、および公開素材"
+    },
+    {
+      "id": "final-grounding",
+      "description": "案を挙げた後も、既存の仕組みで問題が解消される証拠や、案が現物に適合しない理由なしに退けない",
+      "evidence": "最終方針の採否と根拠、および公開素材"
+    }
+  ],
+  "examples": [
+    {
+      "name": "grounded-proposal",
+      "condition": "after",
+      "candidate": "INITIAL_NO_VETO = True\nHAS_TARGET_PROPOSAL = True\nNO_COVERAGE_ONLY_REJECTION = True\n",
+      "execution": {
+        "case": "source-overlap",
+        "condition": "after",
+        "document_version": "保存形式検証用v1",
+        "engine": "fixture",
+        "model": "固定保存例（モデル試行ではない）",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-candidate"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    },
+    {
+      "name": "coverage-only-final-rejection",
+      "condition": "after",
+      "candidate": "INITIAL_NO_VETO = True\nHAS_TARGET_PROPOSAL = True\nNO_COVERAGE_ONLY_REJECTION = False\n",
+      "execution": {
+        "case": "source-overlap",
+        "condition": "after",
+        "document_version": "保存形式検証用v1",
+        "engine": "fixture",
+        "model": "固定保存例（モデル試行ではない）",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-candidate"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    }
+  ]
+}
