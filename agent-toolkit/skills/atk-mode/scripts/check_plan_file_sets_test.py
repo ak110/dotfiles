@@ -331,3 +331,28 @@ def test_cli_plan_set_keeps_line_warning_boundary_per_plan(
 
 
 __all__ = ["fixture_repo"]
+
+
+def test_plan_set_accepts_integrated_wi_only_in_prior_plan(
+    repo: tuple[pathlib.Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work_dir, _base = repo
+    integrated, first, second = _SET_AWIS
+    prior = _write_set_plan(work_dir, "prior.md", integrated)
+    plans = [_write_set_plan(work_dir, f"current-{i}.md", wi) for i, wi in enumerate((first, second))]
+    decisions = _set_decisions(integrated, first, second)
+    decisions[0]["統合状態"] = "統合済み"
+    decisions.append(_RESUMED_DECISION.copy())
+    before = prior.read_bytes()
+    args = ("--prior-plan", str(prior))
+    code, stderr = _run_set_cli(work_dir, monkeypatch, plans, decisions, *args)
+    assert code == 0, stderr
+    duplicate = _write_set_plan(work_dir, "duplicate.md", integrated)
+    code, stderr = _run_set_cli(work_dir, monkeypatch, [*plans, duplicate], decisions, *args)
+    assert code != 0 and "計画間で関連WIが重複する" in stderr and "余剰=" in stderr
+    code, stderr = _run_set_cli(work_dir, monkeypatch, [plans[0]], decisions, *args)
+    assert code != 0 and f"欠落=['{second}']" in stderr
+    decisions[0]["lane"] = "lane-02"
+    code, stderr = _run_set_cli(work_dir, monkeypatch, plans, decisions, *args)
+    assert code != 0 and f"余剰=['{integrated}']" in stderr
+    assert prior.read_bytes() == before
