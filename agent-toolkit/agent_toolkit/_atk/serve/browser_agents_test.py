@@ -369,7 +369,7 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     roots = [
         {
             "id": "fixture-root",
-            "name": "検証担当",
+            "name": "レーン担当",
             "status": "running",
             "engine": "codex",
             "record": {"engine": "codex", "id": "fixture-root"},
@@ -383,7 +383,7 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     content = page.locator("#agents-app")
     await expect(content).to_be_focused(timeout=1000)
     await page.keyboard.press("Tab")
-    await expect(row.get_by_role("link", name="検証担当")).to_be_focused()
+    await expect(row.get_by_role("link", name="レーン担当")).to_be_focused()
 
     roots = None
     await page.clock.fast_forward(2100)
