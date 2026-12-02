@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Mapping
 
 from agent_toolkit._agents_server.launch_requests_inputs import _PLUGIN_ROOT_VARIABLE, input_file_list, named_input_lines
+from agent_toolkit._agents_server.launch_requests_materials import prepare_reader_materials
 from agent_toolkit._common import runtime_environment, task_documents
 from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._atk import review_table
@@ -157,7 +158,12 @@ def continuation_prompt(
             )
     if contract.instruction == "再レビューせよ" and documents[0].name == "exec-review.subagent.md":
         _check_review_responses(launch_prompt, documents[0], params["round"], cwd)
-    body = "\n".join([contract.instruction, *named_input_lines(params)])
+    inputs = (
+        prepare_reader_materials(params)
+        if documents[0].name == "reader-fit-review.subagent.md" and "成果物" in params
+        else params
+    )
+    body = "\n".join([contract.instruction, *named_input_lines(inputs)])
     return body if supplement is None else f"{body}{_SUPPLEMENT_BOUNDARY}{supplement}"
 
 

@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import mcp_tools
+from agent_toolkit._agents_server.launch_requests_continuation import continuation_prompt
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import _actionable_message, _observed_input_params
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository
@@ -206,6 +207,7 @@ async def test_reader_fit_start_accepts_consistent_material_forms(
 ) -> None:
     params = _observed_input_params("reader-fit-review.subagent.md", tmp_path)
     cwd = tmp_path
+    scope = tmp_path / "guide-scope.diff"
     if form in {"git", "git-scope"}:
         repository = init_repository(tmp_path / "repo", files={"guide.md": "旧本文\n"}, commit_message="比較元")
         base = git_output(repository, "rev-parse", "HEAD")
@@ -213,7 +215,6 @@ async def test_reader_fit_start_accepts_consistent_material_forms(
         head = commit_all(repository, "本文を更新")
         comparison: Any = {"repository": str(repository), "base": base, "head": head, "paths": ["guide.md"]}
         if form == "git-scope":
-            scope = tmp_path / "guide-scope.diff"
             scope.write_text("--- a/guide.md\n+++ b/guide.md\n@@\n-旧本文\n+現行本文\n", encoding="utf-8")
             comparison["判定範囲差分"] = {"guide.md": str(scope)}
         params["成果物"] = str(repository / "guide.md")
@@ -238,7 +239,6 @@ async def test_reader_fit_start_accepts_consistent_material_forms(
         comparison = _saved_reader_materials(tmp_path, current)
         params["成果物"] = str(current)
         if form == "scope":
-            scope = tmp_path / "scope.diff"
             scope.write_text("", encoding="utf-8")
             comparison["判定範囲差分"] = str(scope)
         if form == "legacy":
@@ -253,6 +253,21 @@ async def test_reader_fit_start_accepts_consistent_material_forms(
 
     assert response["session_id"] == "reader"
     manager.start.assert_awaited_once()
+    if form in {"git", "git-scope"}:
+        prompt = manager.start.await_args.args[1]
+        followup = continuation_prompt(
+            prompt,
+            (),
+            instruction="対象を更新して再レビューせよ",
+            extra_params={key: value for key, value in params.items() if key in {"成果物", "比較資料", "修正範囲"}},
+        )
+        for delivery in (prompt, followup):
+            comparison_line = next(line for line in delivery.splitlines() if line.startswith("比較資料: "))
+            (saved,) = json.loads(comparison_line.removeprefix("比較資料: "))
+            assert pathlib.Path(saved["比較元本文"]).read_text(encoding="utf-8") == "旧本文\n"
+            assert pathlib.Path(saved["現行本文"]).read_text(encoding="utf-8") == "現行本文\n"
+            assert "-旧本文\n+現行本文\n" in pathlib.Path(saved["今回差分"]).read_text(encoding="utf-8")
+            assert saved.get("判定範囲差分") == (str(scope) if form == "git-scope" else None)
 
 
 @pytest.mark.parametrize(

@@ -15,6 +15,7 @@ from agent_toolkit._common import private_notes, runtime_environment, task_docum
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import related_wis, review_contract
+lazy from agent_toolkit._atk import managed_temp
 
 
 def _material_error(name: str, reason: str) -> ActionableError:
@@ -252,6 +253,76 @@ def _check_reader_materials(params: Mapping[str, str]) -> None:
     _check_reader_unresolved(params, review_kind)
 
 
+def prepare_reader_materials(params: Mapping[str, str]) -> Mapping[str, str]:
+    comparison = params.get("比較資料")
+    if comparison is None:
+        return params
+    try:
+        materials = json.loads(comparison)
+    except json.JSONDecodeError:
+        return params
+    if not isinstance(materials, dict) or set(materials) - {"判定範囲差分"} != {"repository", "base", "head", "paths"}:
+        return params
+    _check_reader_materials(params)
+    repository, base, head = (materials[key] for key in ("repository", "base", "head"))
+
+    def read_git(*args: str, missing_ok: bool = False) -> bytes:
+        result = git_command.run(
+            ["--literal-pathspecs", *args], cwd=repository, capture_output=True, timeout=PREFLIGHT_TIMEOUT, check=False
+        )
+        if result.returncode != 0 and not missing_ok:
+            raise _material_error("比較資料", f"指定版のGit資料を取得できない: {args[-1]}")
+        return result.stdout if result.returncode == 0 else b""
+
+    try:
+        directory = managed_temp.create_managed_temp("reader-materials")
+        saved = []
+        for index, path in enumerate(materials["paths"]):
+            files = {}
+            destination = directory / str(index)
+            for field, subdir, contents in (
+                ("比較元本文", "base", read_git("show", f"{base}:{path}", missing_ok=True)),
+                ("現行本文", "head", read_git("show", f"{head}:{path}")),
+                (
+                    "今回差分",
+                    "diff",
+                    read_git(
+                        "-c",
+                        "core.quotePath=false",
+                        "diff",
+                        "--no-renames",
+                        "--no-ext-diff",
+                        "--no-textconv",
+                        "--no-color",
+                        "--text",
+                        "--src-prefix=a/",
+                        "--dst-prefix=b/",
+                        base,
+                        head,
+                        "--",
+                        path,
+                    ),
+                ),
+            ):
+                saved_path = destination / subdir / path
+                saved_path.parent.mkdir(parents=True, exist_ok=True)
+                saved_path.write_bytes(contents)
+                files[field] = str(saved_path)
+            if scope := materials.get("判定範囲差分", {}).get(path):
+                files["判定範囲差分"] = scope
+            saved.append(files)
+    except (OSError, managed_temp.ManagedTempError) as error:
+        raise _material_error("比較資料", f"指定版の資料を保存できない: {error}") from error
+    prepared = {
+        **params,
+        "成果物": json.dumps([row["現行本文"] for row in saved], ensure_ascii=False),
+        "比較資料": json.dumps(saved, ensure_ascii=False),
+        "修正範囲": f"{params.get('修正範囲', '')}（比較元: {base}、対象版: {head}）",
+    }
+    _check_reader_materials(prepared)
+    return prepared
+
+
 def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, str]) -> None:
     role = task_document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
     if role == "wi-draft-review":
@@ -481,7 +552,13 @@ def _check_git_reader_materials(materials: dict[str, Any], current: list[pathlib
     paths = materials["paths"]
     if not isinstance(repository, str) or not pathlib.Path(repository).is_absolute():
         raise _material_error("比較資料", "repositoryにGit作業ツリーの絶対パスが必要")
-    if not isinstance(paths, list) or not paths or any(not isinstance(path, str) for path in paths):
+    if (
+        not isinstance(paths, list)
+        or not paths
+        or any(
+            not isinstance(path, str) or pathlib.Path(path).is_absolute() or ".." in pathlib.Path(path).parts for path in paths
+        )
+    ):
         raise _material_error("比較資料", "pathsに空でないリポジトリ相対パス配列が必要")
     if len(paths) != len(current) or {pathlib.Path(repository) / path for path in paths} != set(current):
         raise _material_error("比較資料", "pathsが成果物の集合と一致しない")
