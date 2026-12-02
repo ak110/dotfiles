@@ -8,8 +8,8 @@ import pathlib
 from typing import Any
 
 from agent_toolkit._agents_server import service_transport
-from agent_toolkit._agents_server.session_errors import DelegateBackendError
 from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._agents_server.session_errors import DelegateBackendError
 
 
 class RequestNotSentError(OSError):

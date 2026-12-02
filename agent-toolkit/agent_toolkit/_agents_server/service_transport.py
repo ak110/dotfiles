@@ -15,8 +15,8 @@ from collections.abc import Callable, Generator
 from multiprocessing import connection
 from typing import TYPE_CHECKING, Any
 
-from agent_toolkit._agents_server.session_errors import ProcessIdentityMismatch
 from agent_toolkit._common import delegated_session, runtime_environment, service_distribution
+lazy from agent_toolkit._agents_server.session_errors import ProcessIdentityMismatch
 
 if TYPE_CHECKING:
     import asyncio
