@@ -126,7 +126,10 @@ def _retry_git_value(*arguments: str, plugin: pathlib.Path | None, timeout: floa
     try:
         return git_value(*arguments, plugin=plugin, timeout=timeout)
     except process_tree.ReclaimError as error:
-        raise GitReclaimError("Git取得の再試行可否の確認を回収できません。", reclaim=error) from error
+        raise GitReclaimError(
+            f"Gitの再試行可否を確認する子プロセスの回収または所有を確認できないため更新を中止しました: {error}",
+            reclaim=error,
+        ) from error
     except (OSError, subprocess.TimeoutExpired) as error:
         update_dotfiles_runtime.logger.warning("Git取得の再試行可否を確認できません: %s", error)
         return None
