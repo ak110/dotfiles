@@ -131,7 +131,8 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    状態確認・中断・追送には既存の `show`・`kill`・`send_message` を使う。
    AntigravityとOpenCodeのレーンへの追送はturn終了後に行う。
 4. 検証・統合・公開の成功を再利用し、公開途中なら記録した公開OIDと稼働版を比べて未完の工程から続ける。
-   dotfilesの公開反映からの再開では、公開操作の原本が示すOIDに対して`atk serve versions --published <公開OID>`で稼働版を検収してから次の公開へ進む。
+   dotfilesの公開反映からの再開では、同じ公開操作の記録にある対象ホストの公開OIDと配布経路を対で取得する。
+   `docs/development/operations-services.md`の公開検収手順に沿って、`atk serve versions --published <公開OID> --published-branch <developまたはmaster>`で稼働版を検収してから次の公開へ進む。
    共有サービスの版と統括のMCP接続は別に検収し、CLIが選ぶ隔離領域だけが旧版でも共有側を未反映とは判定しない。
    復元が済むまで引き継ぎ記録を保つ。
    再開直後の追加候補の確認には「取得済み候補の受領」を使う。

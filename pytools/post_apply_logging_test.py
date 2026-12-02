@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from agent_toolkit._atk.managed_temp import creation, paths, resources, sweep
+from agent_toolkit._atk.managed_temp import auto_sweep, creation, paths, sweep
 from agent_toolkit._common import plugin_environment, plugin_environment_cleanup
 
 from pytools import post_apply
@@ -82,8 +82,13 @@ def test_warmup_pressure_keeps_weekend_contract(monkeypatch):
     monkeypatch.delenv(sweep.MIN_FREE_RATIO_ENV, raising=False)
     monkeypatch.setattr(sweep, "_disk_usage", lambda _root: SimpleNamespace(total=237 * 1024**3, free=19 * 1024**3))
 
+    starts = []
+    monkeypatch.setattr(auto_sweep, "_start_worker", lambda: starts.append("auto-sweep"))
+    monkeypatch.setattr(sweep, "sweep_managed_temp", lambda **_kwargs: pytest.fail("更新は掃引本体を待たない"))
+
     plugin_warmup.cleanup_prepared(plugin_warmup.PreparedTargets([]), approved_commands=[])
 
+    assert starts == ["auto-sweep"]
     assert standalone.read_text(encoding="utf-8") == "引き継ぎ"
     assert creation.find_session_temp("weekend") == session
     assert contract.read_text(encoding="utf-8") == "再開条件"
@@ -104,23 +109,7 @@ def test_warmup_summarizes_cleanup_and_keeps_details_in_log(tmp_path, monkeypatc
     )
     monkeypatch.setattr(plugin_warmup.session_review, "sweep", lambda **kwargs: None)
 
-    area = paths.temp_root() / "cleanup-test"
-    for name in ("deleted-key", "busy-key", "denied-key"):
-        cache = area / name
-        cache.mkdir(parents=True)
-        (cache / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n", encoding="ascii")
-    (area / "protected").symlink_to(current, target_is_directory=True)
-    monkeypatch.setattr(resources, "process_references", lambda: [])
-    remove_tree = resources.shutil.rmtree
-
-    def remove(cache: Path) -> None:
-        if cache.name == "denied-key":
-            raise PermissionError(errno.EACCES, "access denied", str(cache))
-        if cache.name == "busy-key":
-            raise OSError(errno.EBUSY, "resource busy", str(cache))
-        remove_tree(cache)
-
-    monkeypatch.setattr(resources, "shutil", SimpleNamespace(rmtree=remove))
+    monkeypatch.setattr(auto_sweep, "schedule", lambda _now: None)
 
     with post_apply._configure_logging():
         plugin_warmup.cleanup_prepared(plugin_warmup.PreparedTargets([["python", "--project", "root"]]), approved_commands=[])
@@ -129,76 +118,10 @@ def test_warmup_summarizes_cleanup_and_keeps_details_in_log(tmp_path, monkeypatc
     assert "保持1件、削除1件、保留1件" in screen
     assert "update-dotfiles logs" not in screen
     saved = post_apply._UPDATE_LOG_PATH.read_text(encoding="utf-8")
-    assert "一時資源1件の回収を保留" in screen
-    assert "アクセス権" in captured.err
-    assert f"一時資源の回収を保留: {area / 'denied-key'}" in saved
-    assert f"一時資源の回収を保留: {area / 'busy-key'}" not in saved
-    for detail in ("再生成物2件", "保護対象を回収から除外", "一時資源を1件回収", "resource busy", "access denied"):
+    for detail in ("共有依存環境の登録・回収", "振り返りの回収", "一時資源の回収の予約"):
         assert detail not in screen and detail in saved
-    for name in (current.name, old.name, broken.name, "busy-key", "deleted-key", "denied-key"):
+    for name in (current.name, old.name, broken.name):
         assert name not in screen and name in saved
-
-
-@pytest.mark.skipif(not hasattr(os, "O_PATH") or os.geteuid() == 0, reason="Linuxの非rootアカウントでアクセス拒否を再現する")
-@pytest.mark.parametrize(
-    ("blocked", "mode", "reason"),
-    [
-        ("project", 0o100, "走査不能"),
-        ("project/cache/CACHEDIR.TAG", 0, "再生成物の確認失敗"),
-        ("project/.venv", 0, "再生成物の確認失敗"),
-        ("project/cache", 0o500, "回収失敗"),
-    ],
-    ids=["walk", "tag-read", "marker-lookup", "remove"],
-)
-def test_update_reports_unresolved_permission_error_and_retries(blocked, mode, reason, tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("UPDATE_DOTFILES_RUN_ID", "update")
-    monkeypatch.setenv(plugin_environment.RUNTIME_DATA_ENV, str(tmp_path))
-    monkeypatch.setattr(resources, "process_references", lambda: [])
-    area = paths.temp_root() / "permission-test"
-    project = area / "project"
-    cache = project / (".venv" if blocked == "project/.venv" else "cache")
-    cache.mkdir(parents=True)
-    if cache.name == ".venv":
-        (cache / "pyvenv.cfg").touch()
-        (project / "uv.lock").touch()
-    else:
-        (cache / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n", encoding="ascii")
-    restricted = area / blocked
-    original = restricted.stat().st_mode
-    restricted.chmod(mode)
-    try:
-        with post_apply._configure_logging():
-            plugin_warmup.cleanup_prepared(plugin_warmup.PreparedTargets([]), approved_commands=[])
-        screen = capsys.readouterr()
-        assert not screen.out and len(screen.err.splitlines()) == 1
-        assert "一時資源1件" in screen.err and "update-dotfiles logs" not in screen.err
-        saved = post_apply._UPDATE_LOG_PATH.read_text(encoding="utf-8")
-        assert any(
-            reason in line and str(restricted) in line and os.strerror(errno.EACCES) in line for line in saved.splitlines()
-        )
-    finally:
-        restricted.chmod(original)
-    assert cache.is_dir()
-    with post_apply._configure_logging():
-        plugin_warmup.cleanup_prepared(plugin_warmup.PreparedTargets([]), approved_commands=[])
-    assert capsys.readouterr() == ("", "")
-    assert not cache.exists()
-
-
-def test_update_cleanup_io_error_points_to_log_and_retry(monkeypatch, capsys):
-    monkeypatch.setenv("UPDATE_DOTFILES_RUN_ID", "update")
-    target = paths.temp_root() / "unreadable"
-    reason = os.strerror(errno.EIO)
-    monkeypatch.setattr(sweep, "sweep_managed_temp", lambda **_kwargs: sweep.SweepResult([], ((target, reason),)))
-
-    with post_apply._configure_logging():
-        plugin_warmup.cleanup_prepared(plugin_warmup.PreparedTargets([]), approved_commands=[])
-
-    screen = capsys.readouterr()
-    assert "更新ログで対象と理由を確認" in screen.err
-    assert "原因を解消した後に update-dotfiles を再実行" in screen.err
-    saved = post_apply._UPDATE_LOG_PATH.read_text(encoding="utf-8")
-    assert f"一時資源の回収を保留: {target}: {reason}" in saved
 
 
 def test_update_hides_success_but_preserves_manual_recovery(monkeypatch, tmp_path, capsys):
