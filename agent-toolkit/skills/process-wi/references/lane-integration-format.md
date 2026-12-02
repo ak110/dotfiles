@@ -88,6 +88,8 @@ manifestは次の欄を持つJSONオブジェクトである。
 - `verification`: 統合前とmerge後の検証のargvの順序付き配列。
   マージありでは、統合先と合成候補のcommitの`pyproject.toml`にある`[tool.agent-toolkit.lane-integration]`の`verification`も必須となる。
   この設定値はコマンド1個のargv配列であり、CLIが末尾へ統合先の完全OIDを渡し、合成候補のworktreeで実行する。
+  プロジェクト固有の検証は、再開時もコマンドを起動する。
+  `verification_records`や前回の成功で起動を省かず、そのコマンドが実効入力を照合して再利用を判断する。
   コマンドが成功記録を調べ、再実行の時だけ自身で共有枠を取る場合は、コマンドが受理する`--verification-manages-slot`をargvへ加える。
   省略時は起動側が枠を取る。
   同じ設定は1回だけ実行し、設定が変わる統合では統合前後の両方を検証する。

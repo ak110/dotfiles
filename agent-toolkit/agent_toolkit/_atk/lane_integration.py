@@ -295,7 +295,9 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
             else:
                 _lane_integration_input.verify(record, state, manifest.get("verification", []), worktree)
             if required:
-                _lane_integration_input.verify(record, state, required, worktree, prefix="verification-project")
+                _lane_integration_input.verify(
+                    record, state, required, worktree, prefix="verification-project", reuse_records=False
+                )
             advanced = _update_target(record, state, manifest, args, target, worktree, candidate)
             if advanced is not None:
                 return dict(

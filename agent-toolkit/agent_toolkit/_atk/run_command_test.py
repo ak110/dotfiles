@@ -107,6 +107,20 @@ def test_reuse_requires_unchanged_execution_state(monkeypatch, tmp_path, changed
     assert (reused is not None) == (changed is None)
 
 
+def test_reuse_uses_supplied_evidence_head_without_accepting_dirty_worktree(tmp_path: pathlib.Path) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", files={"value.txt": "original"}, commit_message="初期状態")
+    original = git_repository.git_output(repo, "rev-parse", "HEAD")
+    argv = [sys.executable, "-c", "pass"]
+    observed, code, failure = run_command.execute(argv, repo, 30)
+    assert code == 0 and failure is None
+    record = pathlib.Path(observed["record_path"])
+    git_repository.run_git(repo, "commit", "--quiet", "--allow-empty", "-m", "記録後の版変更")
+    assert run_command.reusable_success(record, argv, repo) is None
+    assert run_command.reusable_success(record, argv, repo, equivalent_head=original) is not None
+    (repo / "value.txt").write_text("dirty", encoding="utf-8")
+    assert run_command.reusable_success(record, argv, repo, equivalent_head=original) is None
+
+
 @pytest.mark.parametrize("environment", [".venv", "node_modules"])
 def test_reuse_requires_the_local_tool_runtime(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, environment: str

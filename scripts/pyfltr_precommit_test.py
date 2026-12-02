@@ -96,8 +96,6 @@ def test_reuses_only_the_archived_dedicated_pytest_execution(
     )
     assert pyfltr_precommit.main(["--verify-run", "01RUN"]) == int(case != "valid")
     assert sum(command[-1] == "--commands=pytest" for command in calls) == int(case != "failed-run")
-    cross = pyfltr_precommit.find_reusable_run(repository, "pyfltr", cross_required={"pytest": set(tests)})
-    assert (cross.run_id == "01RUN") == (case == "valid")
 
 
 @pytest.mark.parametrize(

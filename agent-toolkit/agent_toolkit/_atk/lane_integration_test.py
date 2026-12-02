@@ -13,7 +13,7 @@ import pytest
 import yaml
 from pyfltr.command import execution_slot
 
-from agent_toolkit._atk import lane, lane_integration_input, lane_records, run_script
+from agent_toolkit._atk import lane, lane_integration, lane_integration_input, lane_records, run_command, run_script
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
@@ -45,7 +45,7 @@ def test_project_verification_can_check_saved_success_without_claiming_slot(
     required = lane_integration_input.project_verification(repo, base, candidate)
     assert required == [(["checker", "--verification-manages-slot", base], False)]
     state = {"input": {"manifest": {}}, "completed": []}
-    lane_integration_input.verify({}, state, required, repo, prefix="verification-project")
+    lane_integration_input.verify({}, state, required, repo, prefix="verification-project", reuse_records=False)
     lane_integration_input.verify({}, state, [["legacy"]], repo)
     lane_integration_input.verify({}, state, [["git", "diff", "--check", base, "HEAD"]], repo)
     assert launches == [
@@ -53,6 +53,49 @@ def test_project_verification_can_check_saved_success_without_claiming_slot(
         ("verification-0", ["legacy"], repo, None, True),
         ("verification-0", ["git", "diff", "--check", base, "HEAD"], repo, None, False),
     ]
+
+
+@pytest.mark.parametrize("source", ["manifest", "previous"])
+def test_project_verification_rechecks_external_input_before_fast_forward(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    base = git_repository.git_output(repo, "rev-parse", "HEAD")
+    config = tmp_path / "external.toml"
+    config.write_text("pass", encoding="utf-8")
+    monkeypatch.setenv("PYFLTR_GLOBAL_CONFIG", str(config))
+    checker = [
+        sys.executable,
+        "-c",
+        "from pathlib import Path; import os; "
+        "raise SystemExit(0 if Path(os.environ['PYFLTR_GLOBAL_CONFIG']).read_text(encoding='utf-8') == 'pass' else 9)",
+    ]
+    (worktree / "pyproject.toml").write_text(
+        "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(checker) + "\n", encoding="utf-8"
+    )
+    head = git_repository.commit_all(worktree, "必須検証のある候補")
+    manifest = _write_empty_finalization_manifest(tmp_path)
+    if source == "manifest":
+        observed, code, failure = run_command.execute([*checker, base], worktree, 30)
+        assert code == 0 and failure is None
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        manifest.write_text(json.dumps({**data, "verification_records": [observed["record_path"]]}), encoding="utf-8")
+    args = _integration_args(record, repo, manifest, head)
+    if source == "previous":
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(lane_integration, "_update_target", lambda *_args: {"expected": base, "actual": base})
+            code, state, stderr = _invoke(capsys, *args)
+        assert code == 1 and state["phase"] == "verified", stderr
+        assert state["results"]["verification-project-0"]["child_exit_code"] == 0
+    config.write_text("fail", encoding="utf-8")
+
+    code, state, stderr = _invoke(capsys, *args)
+
+    assert code == 2 and state["failed_step"] == "verification-project-0", stderr
+    assert state["results"]["verification-project-0"]["child_exit_code"] == 9
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
 
 
 def test_verify_command_runs_only_builtin_diff_check_without_slot(

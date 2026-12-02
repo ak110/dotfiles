@@ -30,6 +30,13 @@
      統合先が進んだ場合は新しい組で対象を確かめ、入力が変わった証拠だけを取り直す。
      `atk lane integrate`は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`から必須の横断検証を呼ぶ。
      合成候補で必要な試験と`ty`の成功を再利用できなければ該当の検証を実行し、失敗ならfast-forwardしない。
+     同じ候補でコマンドを分けて検証した場合は、`uv run --frozen python -m agent_toolkit._atk.run_command -- pyfltr run --no-fix --output-format=jsonl <検証の引数>`の成功記録を引き継ぐ。
+     検証手順を直接実行する場合は、その`record_path`を`--integration-evidence`へ渡す。
+     `atk lane integrate`から同じ記録を使う場合は、検証の開始前に作業ツリー外の固定の参照パスを決め、両方に`DOTFILES_INTEGRATION_EVIDENCE`を渡す（記録が複数ならOSのパス区切りを使う）。
+     `PYFLTR_GLOBAL_CONFIG`は両方で同じ絶対パスの設定ファイルを指定し、実行後に変更しない。
+     記録を渡さない場合は横断検証を実行し、過去のrunを自動で採らない。
+     追随前後で異なるのが `docs/` 配下の通常のMarkdownファイルの本文だけなら、実際の対象がそろった組み込みの `ty` の成功を再利用できる。
+     追随後のpytestや、入力の一致を立証できない他の検証は実行する。
      この自動検証はmanifestの変更範囲検証と最終runの受理を置き換えない。
      担当数にかかわらず、同じ公開候補に複数の群を合わせた場合は合成版として扱う。
      初めの群を取り込む前の統合先の完全OIDを`--against`へ渡し、最終候補の完全HEAD OIDと組にする。
