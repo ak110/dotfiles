@@ -4,6 +4,8 @@ import datetime
 import hashlib
 import json
 import pathlib
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -11,6 +13,7 @@ import pytest
 from agent_toolkit._atk import config, config_usage, usage_refresh, weekly_schedule
 from agent_toolkit._atk.usage_refresh import _ActivityClock
 from agent_toolkit._common import state_paths, usage_observation, usage_settings
+from agent_toolkit._common.claude_connection import Connection
 
 
 @pytest.fixture(autouse=True)
@@ -261,6 +264,118 @@ def test_refresh_uses_explicit_authentication_after_parent_isolation(monkeypatch
     assert len(environments) == 2
     assert all(environment["CLAUDE_CODE_OAUTH_TOKEN"] == "synthetic-oauth" for environment in environments)
     assert usage_observation.snapshot()["windows"][0]["used_percent"] == 75
+
+
+def test_claude_refresh_shares_only_fresh_matching_account_and_respects_force(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [100.0]
+    account = ["first@example.test"]
+    calls: list[str] = []
+
+    def run(argv, **_kwargs):
+        if "auth" in argv:
+            calls.append("auth")
+            return SimpleNamespace(
+                returncode=0, stdout=json.dumps({"email": account[0], "organization": "test", "subscriptionType": "pro"})
+            )
+        calls.append("usage")
+        limit = {"kind": "weekly_all", "percent": calls.count("usage"), "resets_at": 135}
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"usage_report": {"rate_limits": {"limits": [limit]}}}))
+
+    monkeypatch.setattr(usage_refresh.time, "time", lambda: clock[0])
+    monkeypatch.setattr(usage_refresh.process_tree, "run_with_timeout", run)
+    environment = {"CLAUDE_CONFIG_DIR": str(tmp_path)}
+    chosen = Connection("subscription")
+    first = usage_refresh.refresh_claude(chosen, environment)
+    clock[0] += 1
+    assert usage_refresh.refresh_claude(chosen, environment) == first
+    assert calls == ["auth", "usage", "auth"]
+    forced = usage_refresh.refresh_claude(chosen, environment, force=True)
+    assert forced[0].used_percent == 2
+    account[0] = "second@example.test"
+    different = usage_refresh.refresh_claude(chosen, environment)
+    assert different[0].account != forced[0].account
+    assert different[0].used_percent == 3
+    clock[0] = 132.0
+    assert usage_refresh.refresh_claude(chosen, environment)[0].used_percent == 4
+    other_home = {"CLAUDE_CONFIG_DIR": str(tmp_path / "other")}
+    assert usage_refresh.refresh_claude(chosen, other_home)[0].used_percent == 5
+    clock[0] = 135.0
+    assert usage_refresh.refresh_claude(chosen, environment)[0].used_percent == 6
+    assert calls.count("usage") == 6
+
+
+def test_concurrent_claude_refresh_for_one_account_reads_usage_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    auth_ready = threading.Barrier(2)
+    requests: list[list[str]] = []
+
+    def run(argv, **_kwargs):
+        requests.append(argv)
+        if "auth" in argv:
+            auth_ready.wait(5)
+            return SimpleNamespace(
+                returncode=0, stdout='{"email":"same@example.test","organization":"test","subscriptionType":"pro"}'
+            )
+        return SimpleNamespace(
+            returncode=0,
+            stdout='{"usage_report":{"rate_limits":{"limits":[{"kind":"weekly_all","percent":75,"resets_at":1000}]}}}',
+        )
+
+    monkeypatch.setattr(usage_refresh.process_tree, "run_with_timeout", run)
+    chosen = Connection("subscription")
+    environment = {"CLAUDE_CONFIG_DIR": str(tmp_path)}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(usage_refresh.refresh_claude, chosen, environment) for _ in range(2)]
+        first, second = [future.result(timeout=10) for future in futures]
+    assert first == second and first[0].used_percent == 75
+    assert sum("/usage" in argv for argv in requests) == 1
+    assert sum("auth" in argv for argv in requests) == 2
+
+
+def test_claude_refresh_separates_proxy_configuration(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(argv, **kwargs):
+        if "auth" in argv:
+            return SimpleNamespace(
+                returncode=0, stdout='{"email":"same@example.test","organization":"test","subscriptionType":"pro"}'
+            )
+        observed.append(kwargs["env"]["HTTPS_PROXY"])
+        limit = {"kind": "weekly_all", "percent": len(observed)}
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"usage_report": {"rate_limits": {"limits": [limit]}}}))
+
+    observed: list[str] = []
+    monkeypatch.setattr(usage_refresh.process_tree, "run_with_timeout", run)
+    chosen = Connection("subscription")
+    first = {"CLAUDE_CONFIG_DIR": str(tmp_path), "HTTPS_PROXY": "http://one.example.test"}
+    second = {**first, "HTTPS_PROXY": "http://two.example.test"}
+    bypass = {**second, "no_proxy": "*"}
+    private = {**first, "HTTPS_PROXY": "http://synthetic:dummy@proxy.example.test"}
+    assert usage_refresh.refresh_claude(chosen, first)[0].used_percent == 1
+    assert usage_refresh.refresh_claude(chosen, second)[0].used_percent == 2
+    assert usage_refresh.refresh_claude(chosen, first)[0].used_percent == 1
+    assert usage_refresh.refresh_claude(chosen, second)[0].used_percent == 2
+    assert usage_refresh.refresh_claude(chosen, bypass)[0].used_percent == 3
+    assert usage_refresh.refresh_claude(chosen, private)[0].used_percent == 4
+    assert usage_refresh.refresh_claude(chosen, private)[0].used_percent == 5
+    assert len(observed) == 5
+
+
+def test_failed_claude_usage_is_not_sent_twice(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    attempts = 0
+
+    def run(argv, **_kwargs):
+        if "auth" in argv:
+            return SimpleNamespace(returncode=0, stdout='{"email":"same@example.test","subscriptionType":"pro"}')
+        nonlocal attempts
+        attempts += 1
+        raise OSError("synthetic failure")
+
+    monkeypatch.setattr(usage_refresh.process_tree, "run_with_timeout", run)
+    with pytest.raises(OSError, match="synthetic failure"):
+        usage_refresh.refresh_claude(Connection("subscription"), {"CLAUDE_CONFIG_DIR": str(tmp_path)})
+    assert attempts == 1
 
 
 @pytest.mark.parametrize(
