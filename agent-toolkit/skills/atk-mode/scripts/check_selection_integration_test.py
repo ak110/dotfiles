@@ -1,12 +1,15 @@
 # pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 
+import io
 import json
 import pathlib
+import sys
 
 import check_selection_loading
 import pytest
 import yaml
 from agent_toolkit._atk import lane_records
+from agent_toolkit._atk.wi.listing import selection_snapshot
 from agent_toolkit._testing import git_repository, plan_fixture, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
@@ -648,3 +651,48 @@ def test_revalidation_cannot_save_missing_detail_requirement_without_source(env,
     diagnostic = capsys.readouterr().err
     assert "missing.md" in diagnostic and "詳細化要否" in diagnostic and "次の操作:" in diagnostic
     assert selection.read_bytes() == original
+
+
+@pytest.mark.parametrize("scoped", [False, True])
+def test_merge_keeps_integrated_and_handed_off_candidates_out_of_new_assignments(
+    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scoped: bool
+) -> None:
+    repo, notes = env
+    integrated, observation, follower, waiting = (f"20261202-080000-{n:03}.md" for n in range(1, 5))
+    for name in (integrated, observation):
+        _awi(notes, name, "既存のWI", state="processing")
+    selection, judgment, handoff, candidate, merged = (
+        tmp_path / name for name in ("old.yaml", "judgment.yaml", "handoff.yaml", "candidates.jsonl", "merged.yaml")
+    )
+    judgment.write_text(
+        yaml.safe_dump({"選定": [{"WI": name, "レーン": "lane-01"} for name in (integrated, observation)]}, allow_unicode=True),
+        encoding="utf-8",
+    )
+    args = ("--work-dir", str(repo))
+    assert _dispatch(str(judgment), "--generate", "--output", str(selection), *args) == 0
+    assert _dispatch(str(selection), "--handoff-observation", observation, "--output", str(handoff), *args) == 0
+    assert _dispatch(str(handoff), "--mark-integrated", "lane-01", "--output", str(selection), *args) == 0
+    _awi(notes, follower, "統合済みを先行とする", dependencies=[integrated])
+    _awi(notes, waiting, "観測待ちを先行とする", dependencies=[observation])
+    rows = selection_snapshot(notes, repo).candidate_records()
+    assert {row["filename"] for row in rows} == {integrated, observation, follower, waiting}
+    candidate.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+    before = selection.read_bytes(), candidate.read_bytes()
+
+    def add(*names: str) -> int:
+        value = yaml.safe_dump({"選定": [{"WI": name, "レーン": "lane-01"} for name in names]}, allow_unicode=True)
+        monkeypatch.setattr(sys, "stdin", io.StringIO(value))
+        scope = tuple(arg for name in (integrated, observation, follower, waiting) for arg in ("--wi", name)) if scoped else ()
+        return _dispatch(
+            str(selection), "--merge", "-", "--candidate-file", str(candidate), "--output", str(merged), *args, *scope
+        )
+
+    assert add(waiting, follower) != 0
+    assert add(follower) == 0
+    assert (selection.read_bytes(), candidate.read_bytes()) == before
+    old = yaml.safe_load(before[0])
+    new = yaml.safe_load(merged.read_bytes())
+    assert new["選定"][:-1] == old["選定"]
+    assert new["選定"][-1]["WI"] == follower
+    assert new["選定"][0]["統合状態"] == "統合済み"
+    assert new["選定"][1]["公開後の観測担当"] == "統括" and "統合状態" not in new["選定"][1]

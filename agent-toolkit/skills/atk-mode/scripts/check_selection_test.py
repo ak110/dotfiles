@@ -292,7 +292,7 @@ def test_compact_selection_keeps_candidate_scope_and_dependency_order(
     assert _dispatch(str(saved), "--require-integrated") == 0
     capsys.readouterr()
     assert _dispatch(str(saved), "--reopen-wi", ready, "--output", str(saved), "--work-dir", str(repo)) == 0
-    assert "N=3、上限B=1" in capsys.readouterr().out
+    assert "N=1、上限B=1" in capsys.readouterr().out
     assert _dispatch(str(saved), "--require-integrated") != 0
 
 
@@ -387,11 +387,43 @@ def test_addition_merges_into_integrated_lane_beyond_bound() -> None:
         "選定": [{"WI": integrated, "レーン": "lane-01", "統合状態": "統合済み"}, {"WI": unfinished, "レーン": "lane-02"}],
         "レーン順序": [{"レーン": "lane-01", "統合状態": "統合済み"}, {"レーン": "lane-02"}],
     }
-    facts = [{"filename": follower, "prerequisites": [], "staleness": "ok"}]
+    facts = [
+        {"filename": integrated, "prerequisites": [], "staleness": "ok"},
+        {"filename": follower, "prerequisites": [integrated], "staleness": "ok"},
+    ]
     _, count = selection_compact.compact_selection(
-        {"選定": [{"WI": follower, "レーン": "lane-01"}]}, facts, existing, {follower}
+        {"選定": [{"WI": follower, "レーン": "lane-01"}]}, facts, existing, {integrated, follower}
     )
     assert count == 2 and selection_contract.lane_bound(count) == 1
+
+
+@pytest.mark.parametrize(
+    ("prerequisite", "destination", "valid"),
+    [(None, "lane-01", True), ("pending.md", "lane-02", False), ("observation.md", "lane-01", False)],
+)
+def test_addition_keeps_explicit_pending_and_observation_in_existing_lane(
+    prerequisite: str | None, destination: str, valid: bool
+) -> None:
+    existing: dict[str, object] = {
+        "選定": [
+            {"WI": "completed.md", "レーン": "lane-01"},
+            {"WI": "pending.md", "レーン": "lane-01", "統合状態": "未統合"},
+            {"WI": "observation.md", "レーン": "lane-01", "公開後の観測担当": "統括"},
+        ],
+        "レーン順序": [{"レーン": "lane-01", "統合状態": "統合済み"}],
+    }
+    candidates: list[dict[str, typing.Any]] = [
+        {"filename": name, "prerequisites": [], "staleness": "ok"} for name in ("completed.md", "pending.md", "observation.md")
+    ]
+    candidates.append({"filename": "new.md", "prerequisites": [prerequisite] if prerequisite else [], "staleness": "ok"})
+    judgments = {"選定": [{"WI": "new.md", "レーン": destination}]}
+    if not valid:
+        with pytest.raises(ValueError, match="未完の先行WI"):
+            selection_compact.compact_selection(judgments, candidates, existing)
+        return
+    generated, count = selection_compact.compact_selection(judgments, candidates, existing)
+    assert [row["WI"] for row in typing.cast(list[dict[str, object]], generated["選定"])] == ["new.md"]
+    assert count == 2
 
 
 def test_generation_keeps_the_existing_repository_snapshot_until_addition(
@@ -427,8 +459,9 @@ def test_generation_keeps_the_existing_repository_snapshot_until_addition(
     assert yaml.safe_load(saved.read_text(encoding="utf-8")) == data
 
 
+@pytest.mark.parametrize("prior_state", ["adopted", "deferred", "observation", "explicit-pending"])
 def test_transfer_keeps_unfinished_prerequisite_with_its_follower(
-    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str], prior_state: str
 ) -> None:
     repo, notes = env
     prior, follower, other = (f"20261129-042000-{number:03}.md" for number in range(1, 4))
@@ -439,7 +472,8 @@ def test_transfer_keeps_unfinished_prerequisite_with_its_follower(
         {"WI": name, "レーン": lane, "鮮度": {"status": "current"}, "詳細化要否": "詳細化あり"}
         for name, lane in [(prior, "lane-01"), (follower, "lane-01"), (other, "lane-02")]
     ]
-    selection = {"選定": rows, "レーン順序": [{"レーン": "lane-01"}, {"レーン": "lane-02"}], "追加WI": [prior, follower]}
+    lane_order = [{"レーン": "lane-01"}, {"レーン": "lane-02"}]
+    selection = {"選定": rows, "レーン順序": lane_order, "追加WI": [prior, follower]}
     saved = tmp_path / "selection.yaml"
     saved.write_text(yaml.safe_dump(selection, allow_unicode=True), encoding="utf-8")
     original = saved.read_bytes()
@@ -448,8 +482,21 @@ def test_transfer_keeps_unfinished_prerequisite_with_its_follower(
         assert _dispatch(*args, name) != 0
         assert "同じレーンの後ろ" in capsys.readouterr().err
         assert saved.read_bytes() == original
-    _awi(notes, prior, "先行", state="adopted")
-    (notes / "inbox" / prior).unlink()
-    rows[0]["統合状態"] = "統合済み"
+    if prior_state == "adopted":
+        _awi(notes, prior, "先行", state="adopted")
+        (notes / "inbox" / prior).unlink()
+    if prior_state in {"adopted", "deferred"}:
+        rows[0]["統合状態"] = "統合済み"
+    elif prior_state == "observation":
+        rows[0]["公開後の観測担当"] = "統括"
+    else:
+        rows[0]["統合状態"] = "未統合"
+        rows[1]["統合状態"] = "未統合"
+        lane_order[0]["統合状態"] = "統合済み"
     saved.write_text(yaml.safe_dump(selection, allow_unicode=True), encoding="utf-8")
-    assert _dispatch(*args, follower) == 0, capsys.readouterr().err
+    code = _dispatch(*args, follower)
+    error = capsys.readouterr().err
+    if prior_state in {"adopted", "deferred"}:
+        assert code == 0, error
+    else:
+        assert code != 0 and "同じレーンの後ろ" in error
