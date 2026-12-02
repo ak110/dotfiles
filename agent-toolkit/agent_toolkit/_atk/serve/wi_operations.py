@@ -26,8 +26,8 @@ from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter
-from agent_toolkit._atk.wi import headings as wi_headings
 from agent_toolkit._atk.wi import mutations as awi_mutations
+from agent_toolkit._atk.wi import observation_record as wi_observation_record
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import repo as awi_repo
 from agent_toolkit._atk.wi import sync as wi_sync
@@ -232,7 +232,7 @@ def _branch_field(branch: str | None) -> dict[str, str]:
 def _awaiting_observation(kind: str, state: str, text: str) -> bool:
     if kind != wi_constants.WI_TYPE_AWI or state not in wi_constants.WI_PROCESSABLE_STATES:
         return False
-    lines = wi_headings.last_h2_section_lines(text, wi_constants.OBSERVATION_RESUME_HEADING) or ()
+    lines = wi_observation_record.latest_lines(text) or ()
     resume = next((line.rstrip() for line in lines if line.strip()), "")
     return resume == wi_constants.OBSERVATION_ONLY_RESUME_LINE
 
@@ -534,7 +534,7 @@ class Operations:
                 **_entry(path, kind or "unknown", state, text, metadata, body),
                 **_branch_field(_target_branch(metadata, metadata.get("target_repo"), wi_branches.registry())),
             }
-            display_text = text
+            display_text = wi_observation_record.for_display(text)
             if kind == wi_constants.WI_TYPE_UWI and uwi_mutations.ANSWER_MARKER in text:
                 before_answer, answer = text.rsplit(uwi_mutations.ANSWER_MARKER, 1)
                 display_text = before_answer + answer

@@ -100,7 +100,11 @@ atk run-script pick-wi-check -- <選定YAML> --handoff-observation <WI名> --lan
 
 ## 反映後の観測の再開記録
 
-詳細をmanaged-tempのファイルへ書き、`atk wi record-observation <ファイル名> <needs-verify|reimplement> --body-file <絶対パス> --target-repo=<対象worktree>`でAWIへ追記する。
+詳細をmanaged-tempのファイルへ書き、`atk wi record-observation <ファイル名> <needs-verify|reimplement> --body-file <絶対パス> --target-repo=<対象worktree>`でAWIの再開記録を更新する。
+保存後は最新の正式なH2一節を使う。
+CLIが付けた最上位の終端コメント以降の通常追記は再開記録に含めない。
+未更新の旧形式では最後の正式な同名節を読む。
+旧記録と見出しなしの独立結果の境界が不明な場合、元の本文を保ったままCLIが示すファイルの親子blobを確認する。
 見出しと再開区分はCLIが付ける。
 計画にも残す場合は保存した節を転記する。
 

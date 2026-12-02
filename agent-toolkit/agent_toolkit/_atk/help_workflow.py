@@ -135,14 +135,14 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi set-dependencies <WIのファイル名> --depends-on=<WIのファイル名>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi record-observation": {
-        "summary": "未終了AWIに反映後の観測の再開記録を追記する",
+        "summary": "未終了AWIの反映後の観測の再開記録を更新する",
         "description": (
-            "AWIの再開記録を追記する。\n\n"
+            "AWIの再開記録を最新の一節に更新する。\n\n"
             "目的: 次に行う観測か再実装を引き継ぐ。反映後の確認や再実装が担当の交代で失われないようにする。\n"
             "利用場面: 公開後の観測だけが残るか、観測して再実装が必要と判定したとき。\n"
-            "対象と出力: 見出しと再開区分を付けて対象の本文へ追記し、commitとpushを行う。状態と冷却期限は変えない。\n"
+            "対象と出力: 最新の見出しと再開区分を保存し、commitとpushを行う。状態と冷却期限は変えない。\n"
             "前提: 対象は未終了のAWIとし、詳細はUTF-8のファイルで渡す。\n"
-            "復元・後始末: 区分を変える場合は同じコマンドで新しい記録を追記する。"
+            "復元・後始末: 区分を変える場合は同じコマンドで更新する。旧記録の境界が不明なら保存せず、該当パスの履歴を確認する。"
         ),
         "epilog": "実行例:\n\n  atk wi record-observation <WIのファイル名> needs-verify --body-file observation.md\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
