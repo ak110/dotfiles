@@ -317,6 +317,7 @@ def run_cli_session(
                             publish_resume(_registry.PublicationState.RESULT_INTERRUPTED)
                         raise
             known = process_tree.collect_descendants(process.pid, pins=pins, include_root=True)
+            known_processes = set(known)
             identity = _registry.ProcessIdentity.of(process.pid)
             if identity is None:
                 raise _next_action.ActionableError(
@@ -332,7 +333,8 @@ def run_cli_session(
                 on_process_started(identity)
             while True:
                 for target in process_tree.collect_descendants(process.pid, pins=pins):
-                    if target not in known:
+                    if target not in known_processes:
+                        known_processes.add(target)
                         known.append(target)
                 receive_identity()
                 if identity_pending:
