@@ -29,9 +29,9 @@ from collections.abc import Callable, Generator
 
 import psutil
 
-from agent_toolkit._agents_server import shared_layout, status_reader
+from agent_toolkit._agents_server import shared_layout
 from agent_toolkit._atk import config_settings
-from agent_toolkit._common import file_lock
+from agent_toolkit._common import file_lock, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 
 CONFIG_KEY = "agents_concurrency"

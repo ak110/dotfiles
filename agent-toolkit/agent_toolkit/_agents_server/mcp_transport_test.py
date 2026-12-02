@@ -40,6 +40,7 @@ from agent_toolkit._agents_server import (
     service_transport,
     session_errors,
     state,
+    tool_call_metrics,
 )
 from agent_toolkit._agents_server import service as agents_service
 from agent_toolkit._agents_server.service_context import Conversation, ServiceManagers
@@ -181,6 +182,17 @@ async def test_stdio_tool_results(tmp_path: pathlib.Path, launcher_environment: 
             assert result.is_error
             body = "\n".join(part.text for part in result.content if part.type == "text")
             assert NEXT_ACTION_PREFIX in body
+
+    metrics = tmp_path / "agent-toolkit" / tool_call_metrics.FILE_NAME
+    with metrics.open(encoding="utf-8") as stream:
+        rows = [json.loads(line) for line in stream]
+    start, end = [row for row in rows if row["tool"] == "list"]
+    assert (start["phase"], end["phase"], end["result"]) == ("start", "end", "success")
+    assert start["call_id"] == end["call_id"]
+    instance_path = tmp_path / "agent-toolkit" / logging_config.INSTANCE_DIRECTORY_NAME / f"{start['instance_id']}.jsonl"
+    assert instance_path.is_file()
+    [start_rejected] = [row for row in rows if row["tool"] == "start" and row["phase"] == "end"]
+    assert start_rejected["result"] == "invalid_input"
 
 
 @pytest.mark.asyncio

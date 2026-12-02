@@ -19,6 +19,7 @@ def _codex_stop_payload(session_id: str, transcript: pathlib.Path) -> str:
 
 def test_codex_run_skill_session_warns_until_report_is_saved(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     from agent_toolkit._atk.wi import add as wi_add  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi.add_reports import RunReportGap  # pylint: disable=import-outside-toplevel
     from agent_toolkit._common import mcp_environment  # pylint: disable=import-outside-toplevel
 
     _set_state_directory(monkeypatch, tmp_path)
@@ -28,7 +29,11 @@ def test_codex_run_skill_session_warns_until_report_is_saved(monkeypatch: pytest
     monkeypatch.setenv(mcp_environment.SESSION_START_INPUT_ENV, json.dumps({"source": "run-skill", "skill": "my-skill"}))
     _replace_checks(monkeypatch, {"response_language_advisor": ("approve", "")})
     saved = {"value": False}
-    monkeypatch.setattr(wi_add, "has_synced_run_report", lambda *_args, **_kwargs: saved["value"])
+    monkeypatch.setattr(
+        wi_add,
+        "check_run_report_sync",
+        lambda *_args, **_kwargs: None if saved["value"] else RunReportGap("報告用UWIが無い", {}, confirmed_unsynced=True),
+    )
     transcript = _write_transcript(tmp_path, [])
 
     blocked = stop.evaluate(_codex_stop_payload("codex-run-skill", transcript))

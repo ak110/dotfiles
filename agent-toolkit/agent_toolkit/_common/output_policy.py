@@ -1,5 +1,4 @@
 import functools
-import hashlib
 import json
 import pathlib
 from typing import TypedDict, cast
@@ -15,18 +14,6 @@ REVIEW_RECEIPT_DOCUMENTS = {
 }
 
 
-def current_document_read(record: object) -> bool:
-    if record == "activated":
-        return True
-    if not isinstance(record, list) or len(record) != 2 or not all(isinstance(value, str) for value in record):
-        return False
-    path, expected = record
-    try:
-        return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest() == expected
-    except OSError:
-        return False
-
-
 def has_read_review_guidance(session_id: str, documents: tuple[str, ...]) -> bool:
     if not valid_session_id(session_id):
         return False
@@ -34,8 +21,7 @@ def has_read_review_guidance(session_id: str, documents: tuple[str, ...]) -> boo
     prior = subjects.get("main", {}) if isinstance(subjects, dict) else {}
     seen = prior.get("read", {})
     return all(
-        document in REVIEW_RECEIPT_DOCUMENTS and current_document_read(seen.get(REVIEW_RECEIPT_DOCUMENTS[document]))
-        for document in documents
+        document in REVIEW_RECEIPT_DOCUMENTS and seen.get(REVIEW_RECEIPT_DOCUMENTS[document]) is True for document in documents
     )
 
 

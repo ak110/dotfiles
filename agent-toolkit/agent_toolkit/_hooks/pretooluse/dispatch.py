@@ -114,6 +114,7 @@ lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_TOOL_NAMES,
     _check_agents_server_continuation_target,
     _check_task_stop,
+    generic_agent_notice,
 )
 lazy from agent_toolkit._hooks.pretooluse.content_checks import (
     _check_lockfiles,
@@ -346,7 +347,10 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     if tool_name in _AGENTS_SERVER_TOOL_NAMES:
         return _decide_agents_server_tool(payload, tool_name, tool_input, session_id)
     if tool_name in AGENT_TOOL_NAMES:
-        return check_task_document_launch(tool_name, tool_input)
+        decision = check_task_document_launch(tool_name, tool_input)
+        if warning := generic_agent_notice(payload, tool_input):
+            return dataclasses.replace(decision, notices=(*decision.notices, warning))
+        return decision
     if tool_name in _SHELL_TOOL_NAMES:
         command = tool_input.get("command")
         shell = _decide_bash_tool(payload, tool_input, session_id, is_codex=is_codex) if tool_name == "Bash" else Decision()

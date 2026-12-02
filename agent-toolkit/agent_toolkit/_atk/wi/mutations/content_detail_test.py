@@ -43,14 +43,15 @@ def test_detail_saves_and_marks_processing_awi(agent_env: pathlib.Path, tmp_path
     assert "詳細化した要求" in parsed[1]
 
 
-def test_detail_user_awi_with_origin_review_warning(agent_env: pathlib.Path, tmp_path: pathlib.Path, capsys) -> None:
+def test_detail_quoted_user_awi_without_review_record(agent_env: pathlib.Path, tmp_path: pathlib.Path, capsys) -> None:
     path = _processing_entry(agent_env, source="user")
     quote = "請求書の取引日を表示する"
     old = path.read_text(encoding="utf-8") + f"\n## ユーザー指摘の逐語引用\n\n{quote}\n"
     path.write_text(old, encoding="utf-8")
     draft = f"# 詳細化した要求\n\n取引日のない行は未登録と表示する。\n\n## ユーザー指摘の逐語引用\n\n{quote}\n"
+
     assert _detail(tmp_path, draft) == 0
-    assert "原要求の検収が不成立" in capsys.readouterr().err
+    assert "原要求の検収" not in capsys.readouterr().err
     saved = path.read_text(encoding="utf-8")
     parsed = frontmatter_parser.parse_frontmatter(saved)
     assert parsed is not None

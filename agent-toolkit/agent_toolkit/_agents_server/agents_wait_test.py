@@ -655,3 +655,22 @@ def test_orchestrator_wait_returns_on_process_loop_signal_only_for_the_orchestra
     with pytest.raises(SystemExit, match="3"):
         atk.main(["agents", "wait"])
     assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"
+
+
+def test_orchestrator_wait_reports_service_load_at_deadline(monkeypatch, wait_environment, capsys):
+    _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0.0)
+    notices = iter(("agents_serverの負荷が注意線を超えた", ""))
+    monkeypatch.setattr(
+        agents_wait.process_loop_schedule, "claim_service_load_notice", lambda session_id, *, environ: next(notices)
+    )
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "wait"])
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "process_loop_signal"
+    assert result["agent_message"] == "agents_serverの負荷が注意線を超えた"
+    with pytest.raises(SystemExit, match="3"):
+        atk.main(["agents", "wait"])
+    assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"

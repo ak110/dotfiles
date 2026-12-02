@@ -17,7 +17,6 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi.add_reports import (
     check_run_report_sync,
-    compare_draft_openings,
     has_committed_run_report,
     has_synced_run_report,
     print_deferral_candidates,
@@ -473,7 +472,6 @@ def add_entries(
     draft_namespace: str | None = None,
     resolve_draft_links: bool = True,
     detailed: bool = False,
-    origin_reviews: tuple[str, ...] = (),
     agent_cli: bool = False,
     prepare_storage: Callable[[], pathlib.Path] | None = None,
     home: pathlib.Path | None = None,
@@ -508,7 +506,6 @@ def add_entries(
         target_commit=target_commit,
         source=source,
         cooldown_until=cooldown_until,
-        origin_reviews=origin_reviews,
         agent_cli=agent_cli,
     )
     if entry_type == WI_TYPE_UWI and question_type == QUESTION_TYPE_REPORT:
@@ -677,7 +674,6 @@ __all__ = [
     "print_draft_openings",
     "saving_dry_run_output",
     "print_deferral_candidates",
-    "compare_draft_openings",
     "_parse_leading_frontmatter",
     "body_is_effectively_empty",
     "check_run_report_sync",

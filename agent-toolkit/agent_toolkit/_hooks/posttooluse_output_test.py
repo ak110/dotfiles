@@ -223,6 +223,7 @@ def test_review_update_requires_documents_from_wait_envelope(tmp_path, capsys, e
     assert '"deny"' not in first
     observe("Skill", {"skill": "agent-basics:review-standards"}, "起動")
     observe("Read", {"file_path": str(subject)}, {"file": {"content": "レビューの本文\n"}})
+    subject.write_text("レビューの本文\n補足\n", encoding="utf-8")
     assert "採否を判断する前に" not in observe("Bash", {"command": "atk agents wait"}, {"stdout": end})
     assert "レビュー返却が指定した資料の取得を確認できない" not in update()
 

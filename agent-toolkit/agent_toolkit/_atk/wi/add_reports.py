@@ -5,6 +5,7 @@ import dataclasses
 import io
 import pathlib
 import re
+import stat
 import subprocess
 import sys
 from collections import Counter
@@ -35,10 +36,12 @@ class RunReportGap:
 
     `reason`は段階ごとの固定の区分で、失敗の識別に使える。
     `detail`は段階に固有の観測値（ファイル名、commitなど）で、失敗の調査に使う。
+    `confirmed_unsynced`は未同期を観測できた場合だけ真となる。
     """
 
     reason: str
     detail: dict[str, object]
+    confirmed_unsynced: bool = False
 
 
 _CANDIDATE_LIMIT = 5
@@ -109,9 +112,14 @@ def check_run_report_sync(
         candidates: list[dict[str, object]] = []
         matched = 0
         unsaved: list[str] = []
-        for path in iter_entry_paths(private_notes):
-            if path.is_file():
-                content = path.read_text(encoding="utf-8")
+        read_errors: list[OSError] = []
+        for path in iter_entry_paths(private_notes, on_error=read_errors.append):
+            try:
+                content = path.read_text(encoding="utf-8") if stat.S_ISREG(path.stat().st_mode) else None
+            except OSError as error:
+                read_errors.append(error)
+                continue
+            if content is not None:
                 parsed = _frontmatter.parse_frontmatter(content)
                 if parsed is None:
                     continue
@@ -156,9 +164,19 @@ def check_run_report_sync(
                     if sync_report and not path.is_symlink():
                         unsaved.append(relative)
                     if gap is None:
+                        head_state = "内容が異なる"
+                        if committed.returncode != 0:
+                            entry = _git_command.run(
+                                ["ls-tree", "HEAD", "--", f":(literal){relative}"],
+                                private_notes,
+                                capture_output=True,
+                                text=True,
+                            )
+                            head_state = "未commit" if entry.returncode == 0 and not entry.stdout else "照会不能"
                         gap = RunReportGap(
                             "報告用UWIがHEADのcommitと一致しない",
-                            {"file": relative, "head": "未commit" if committed.returncode != 0 else "内容が異なる"},
+                            {"file": relative, "head": head_state},
+                            confirmed_unsynced=head_state != "照会不能",
                         )
                     continue
                 if remote_revision is None:
@@ -185,7 +203,10 @@ def check_run_report_sync(
                 gap = RunReportGap(
                     "報告用UWIのcommitがリモートへ未到達",
                     {"file": relative, "commit": commit, "remote_revision": remote_revision},
+                    confirmed_unsynced=reached.returncode == 1,
                 )
+        if read_errors:
+            return RunReportGap("報告用UWIの保存先を確認できない", {"path": read_errors[0].filename})
         repaired = matched == 1 and len(unsaved) == 1
         if repaired:
             if remote_revision is not None and _git_command.output(["rev-parse", "HEAD"], private_notes) != remote_revision:
@@ -226,10 +247,15 @@ def check_run_report_sync(
         return check_run_report_sync(private_notes, run_id=run_id, scope=scope, local_only=local_only, weekly_slot=weekly_slot)
     if gap is not None:
         return gap
+    if matched == 0:
+        root = _git_command.run(["rev-parse", "--show-toplevel"], private_notes, capture_output=True, text=True)
+        if root.returncode != 0 or pathlib.Path(root.stdout.strip()).resolve() != private_notes.resolve():
+            return RunReportGap("private-notesのGit作業ツリーを確認できない", {"private_notes": str(private_notes)})
     candidates.sort(key=lambda item: str(item["file"]), reverse=True)
     return RunReportGap(
         "報告用UWIが無い",
         {"run_id": run_id, "scope": expected, "candidates": candidates[:_CANDIDATE_LIMIT], "candidate_count": len(candidates)},
+        confirmed_unsynced=matched == 0,
     )
 
 
@@ -246,16 +272,9 @@ def _run_report_content(content: str) -> tuple[dict[str, object], str] | None:
     return {key: value for key, value in data.items() if key != "state"}, body.rsplit(_uwi.ANSWER_MARKER, 1)[0]
 
 
-def compare_draft_openings(
-    messages: list[str], sources: list[str], *, compare_paths: list[str] | None = None, is_uwi: bool = False
-) -> list[tuple[str, str]]:
-    if compare_paths is not None and len(compare_paths) != len(messages):
-        raise WebInputError(
-            f"原稿と冒頭比較ファイルの件数が一致しない: 原稿={len(messages)}、比較={len(compare_paths)}",
-            next_action="--body-fileと--compare-opening-fileを同じ件数、同じ対応順で指定して再実行する",
-        )
+def draft_openings(messages: list[str], sources: list[str], *, is_uwi: bool = False) -> list[tuple[str, str]]:
     openings: list[tuple[str, str]] = []
-    for index, (message, source) in enumerate(zip(messages, sources, strict=True)):
+    for message, source in zip(messages, sources, strict=True):
         raw = message.removeprefix("\ufeff")
         normalized = _frontmatter.normalize_newlines(raw)
         parsed = _frontmatter.parse_frontmatter(normalized)
@@ -278,23 +297,6 @@ def compare_draft_openings(
                 len(lines),
             )
             opening = "".join(lines[start:end])
-        if compare_paths is not None:
-            comparison = pathlib.Path(compare_paths[index]).expanduser()
-            try:
-                expected = comparison.read_bytes().decode("utf-8")
-            except (OSError, UnicodeDecodeError) as error:
-                raise WebInputError(
-                    f"冒頭比較ファイルをUTF-8として読めない: {comparison}（{error}）",
-                    next_action="--compare-opening-fileのパス・読取権限・UTF-8の文字コードを確認して再実行する",
-                ) from error
-            if opening != expected:
-                raise WebInputError(
-                    f"原稿の冒頭と比較ファイルが一致しない: 原稿={source}、比較={comparison}",
-                    next_action=(
-                        "--compare-opening-fileを外して現行原稿でdry-runを実行し、"
-                        "返された冒頭保存先を比較ファイルとして指定し直す"
-                    ),
-                )
         openings.append((source, opening))
     return openings
 
@@ -303,13 +305,12 @@ def print_draft_openings(
     messages: list[str],
     sources: list[str],
     *,
-    compare_paths: list[str] | None = None,
     output_paths: list[str] | None = None,
     is_uwi: bool = False,
 ) -> None:
     saved: list[tuple[str, pathlib.Path, str]] = []
     try:
-        openings = compare_draft_openings(messages, sources, compare_paths=compare_paths, is_uwi=is_uwi)
+        openings = draft_openings(messages, sources, is_uwi=is_uwi)
         targets = [pathlib.Path(path).expanduser().resolve() for path in output_paths or ()]
         if output_paths is not None:
             if len(targets) != len(openings) or len(set(targets)) != len(targets):
@@ -317,11 +318,11 @@ def print_draft_openings(
                     "冒頭抜粋の保存先が原稿と一対一で対応しない",
                     next_action="原稿と同じ件数・順序で異なる--opening-outputを指定する",
                 )
-            inputs = {pathlib.Path(path).expanduser().resolve() for path in [*sources, *(compare_paths or ())]}
+            inputs = {pathlib.Path(path).expanduser().resolve() for path in sources}
             if inputs.intersection(targets):
                 raise WebInputError(
-                    "冒頭抜粋の出力先と原稿または比較入力が同じ",
-                    next_action="作業用の--opening-outputを原稿・比較入力と異なるパスに指定する",
+                    "冒頭抜粋の出力先と原稿が同じ",
+                    next_action="作業用の--opening-outputを原稿と異なるパスに指定する",
                 )
         for index, (source, opening) in enumerate(openings):
             if targets:

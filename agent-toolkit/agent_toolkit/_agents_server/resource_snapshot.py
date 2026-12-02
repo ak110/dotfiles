@@ -9,7 +9,8 @@ from typing import Any
 
 import psutil
 
-from agent_toolkit._agents_server import shared_layout, state, status_reader
+from agent_toolkit._agents_server import shared_layout, state
+from agent_toolkit._common import status_reader
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.resources")
 

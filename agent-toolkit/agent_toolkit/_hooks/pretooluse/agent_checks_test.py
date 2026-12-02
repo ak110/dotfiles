@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from agent_toolkit._common import session_state, skill_modes
+from agent_toolkit._common import delegated_session, session_state, skill_modes
 from agent_toolkit._hooks import work_contract
 from agent_toolkit._testing.pretooluse_support import (
     _EXECUTE_REVIEW_TASK_NAMES,
@@ -640,15 +640,48 @@ class TestAgentTaskLaunchIndependence:
 
 
 @pytest.mark.parametrize("tool_name", ["Agent", "Task"])
-def test_generic_agent_starts_on_first_call(tmp_path: pathlib.Path, tool_name: str) -> None:
+@pytest.mark.parametrize(
+    ("agent_type", "expects_warning"),
+    [
+        (None, True),
+        ("general-purpose", True),
+        ("Explore", True),
+        ("Plan", True),
+        ("claude", True),
+        ("web-fetch", False),
+        ("claude-code-guide", False),
+    ],
+)
+def test_generic_agent_warning_does_not_block_start(
+    tmp_path: pathlib.Path, tool_name: str, agent_type: str | None, expects_warning: bool
+) -> None:
     payload = {
         "session_id": "generic-start",
         "tool_name": tool_name,
-        "tool_input": {"subagent_type": "Explore", "prompt": "担当の作業を進める。"},
+        "tool_input": {"prompt": "担当の作業を進める。"},
     }
-    result = _run(payload, env_overrides=_plan_file_state_env(tmp_path))
+    if agent_type is not None:
+        payload["tool_input"]["subagent_type"] = agent_type
+    env = _plan_file_state_env(tmp_path)
+    result = _run(payload, env_overrides=env)
     assert result.returncode == 0 and not result.stderr
     assert "deny" not in result.stdout
+    assert ("組み込みの汎用定義" in _additional_context(result)) is expects_warning
+    repeated = _run(payload, env_overrides=env)
+    assert "組み込みの汎用定義" not in _additional_context(repeated)
+
+
+@pytest.mark.parametrize("runtime", ["agy", "lightweight"])
+def test_generic_agent_warning_is_not_sent_in_alternate_paths(tmp_path: pathlib.Path, runtime: str) -> None:
+    payload = {"tool_name": "Agent", "session_id": "generic-start", "tool_input": {"subagent_type": "Explore"}}
+    env = _plan_file_state_env(tmp_path)
+    if runtime == "agy":
+        payload["runtime"] = "agy"
+    else:
+        env[delegated_session.LAUNCH_KIND_ENV] = "explore"
+    result = _run(payload, env_overrides=env)
+    assert result.returncode == 0 and not result.stderr
+    assert "組み込みの汎用定義" not in _additional_context(result)
 
 
 class TestWorkflowSkillInvocation:
