@@ -10,7 +10,15 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import research_sources, run_skill, run_skill_batch, run_skill_state, weekly_command, weekly_schedule
+from agent_toolkit._atk import (
+    research_sources,
+    run_skill,
+    run_skill_batch,
+    run_skill_state,
+    weekly_account,
+    weekly_command,
+    weekly_schedule,
+)
 from agent_toolkit._common import private_notes, session_activity, session_review, usage_observation, usage_settings
 
 _JST = zoneinfo.ZoneInfo("Asia/Tokyo")
@@ -46,7 +54,7 @@ def _weekly(monkeypatch, tmp_path, tokyo):
         lambda now: (weekly_schedule.slot_start(weekly_schedule.latest_slot(now)) - datetime.timedelta(hours=12),),
     )
     monkeypatch.setattr(weekly_command, "_refresh_reset", lambda _now: None)
-    monkeypatch.setattr(weekly_command, "confirm_current_account", lambda: True)
+    monkeypatch.setattr(weekly_account, "confirm_current_account", lambda: True)
     state: dict[str, Any] = {"calls": [], "save": True, "code": 0}
 
     monkeypatch.setattr(
@@ -204,7 +212,7 @@ def test_due_does_not_start_when_authentication_cannot_be_confirmed(weekly, monk
     now = _at(2026, 11, 22, 15)
     _clock(monkeypatch, now)
     assert _due(now) == ["meta", "research"]
-    monkeypatch.setattr(weekly_command, "confirm_current_account", lambda: False)
+    monkeypatch.setattr(weekly_account, "confirm_current_account", lambda: False)
     assert weekly_command.run_due() == 0
     assert weekly["calls"] == []
 
@@ -218,7 +226,7 @@ def test_due_rechecks_week_after_the_account_changes(weekly, monkeypatch):
         monkeypatch.setattr(weekly_schedule, "_reset_times", lambda _now: ())
         return True
 
-    monkeypatch.setattr(weekly_command, "confirm_current_account", change_account)
+    monkeypatch.setattr(weekly_account, "confirm_current_account", change_account)
     assert weekly_command.run_due() == 0
     assert weekly["calls"] == []
 
