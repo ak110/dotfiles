@@ -26,7 +26,6 @@ from agent_toolkit._agents_server import (
     shared_layout,
     shared_roots,
     state,
-    status_reader,
     wait_delivery,
     wait_run,
     wait_targets,
@@ -47,7 +46,7 @@ from agent_toolkit._agents_server.wait_delivery import saved_wait_recovery as _s
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_agent_environment, is_human_terminal
 from agent_toolkit._atk.wi import process_loop_schedule
-from agent_toolkit._common import delegated_session, session_registry
+from agent_toolkit._common import delegated_session, session_registry, status_reader
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
@@ -738,11 +737,14 @@ def _wait_for_result(
                         run_path, with_next_action(read_failure, _READ_FAILURE_NEXT_ACTION), 6, stream="stderr"
                     )
 
-                if (
-                    signal_session is not None
-                    and process_loop_schedule.has_signal(signal_session)
-                    and (signal := process_loop_schedule.take_signal(signal_session))
-                ):
+                signal = ""
+                if signal_session is not None and process_loop_schedule.has_signal(signal_session):
+                    signal = process_loop_schedule.take_signal(signal_session) or ""
+                now = time.monotonic()
+                remaining = deadline - now
+                if signal_session is not None and not signal and remaining <= 0:
+                    signal = process_loop_schedule.claim_service_load_notice(signal_session, environ=env)
+                if signal:
                     _LOG.info("wait_return reason=process_loop_signal")
                     row = {
                         "status": "process_loop_signal",
@@ -752,8 +754,6 @@ def _wait_for_result(
                     return _publish_wait_result(
                         run_path, json.dumps(row, ensure_ascii=False, separators=(",", ":")), 0, continuable=True
                     )
-                now = time.monotonic()
-                remaining = deadline - now
                 if remaining <= 0:
                     selected = next(
                         (

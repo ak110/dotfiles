@@ -9,7 +9,6 @@ import os
 import pathlib
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import time
@@ -17,8 +16,9 @@ from typing import Any
 
 from pyfltr.command import execution_slot
 
-from agent_toolkit._atk import managed_temp, outcome
+from agent_toolkit._atk import managed_temp, outcome, verification_inputs
 from agent_toolkit._atk.environment import is_human_terminal
+from agent_toolkit._atk.verification_inputs import verification_input_attributes
 from agent_toolkit._common import delegated_session, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
@@ -28,8 +28,6 @@ _EXIT_TIMEOUT = 124
 _EXIT_WRAPPER_FAILURE = 125
 
 _GIT_STATE_TIMEOUT_SECONDS = 30.0
-_VERIFICATION_CACHE_NAMES = frozenset({"__pycache__", ".ruff_cache", ".hypothesis", ".pytest_cache"})
-_VERIFICATION_TREE_NAMES = frozenset({".venv", "node_modules", "agent-toolkit-agy", "agent-toolkit-codex", "agent-basics-agy"})
 # 成功記録の再利用判定で値を比べない環境変数。エージェントの会話・ツール呼び出し・委譲・巡回の識別子と引き継ぎ記録の場所、
 # ホストとのメッセージング、端末・SSH・D-Busのセッション、シェルの作業ディレクトリと階層、
 # miseのセッション差分とshimの起動経路（プロセス番号を含む）は、
@@ -277,98 +275,34 @@ def execution_conditions(environment: dict[str, str] | None = None) -> dict[str,
     }
 
 
-def _input_stat(value: os.stat_result) -> tuple[int, int, int, int, int]:
-    return value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns
-
-
-def _input_attributes_stable(value: os.stat_result, second: int) -> bool:
-    return not any(
-        stamp % 1_000_000_000 == 0 and stamp // 1_000_000_000 >= second for stamp in (value.st_mtime_ns, value.st_ctime_ns)
-    )
-
-
-def _verification_tree(root: pathlib.Path, second: int) -> str:
-    fingerprint = hashlib.blake2b(digest_size=16)
-    stop_at = time.monotonic() + 10
-    pending = [root]
-    while pending:
-        directory = pending.pop()
-        if time.monotonic() > stop_at:
-            raise OSError("検証入力を判定できない")
-        with os.scandir(directory) as entries:
-            for entry in sorted(entries, key=lambda item: item.name):
-                path = pathlib.Path(entry.path)
-                if entry.is_dir(follow_symlinks=False):
-                    if entry.name not in _VERIFICATION_CACHE_NAMES:
-                        pending.append(path)
-                    continue
-                stats = [entry.stat(follow_symlinks=False)]
-                if entry.is_symlink():
-                    if path.is_dir() and not path.resolve(strict=True).is_relative_to(root):
-                        raise OSError("別のディレクトリへの参照を確認できない")
-                    if not path.is_dir():
-                        stats.append(entry.stat())
-                if not all(_input_attributes_stable(item, second) for item in stats):
-                    raise OSError("検証入力の時刻を同定できない")
-                fingerprint.update(os.fsencode(path.relative_to(root)))
-                fingerprint.update(b"\0")
-                fingerprint.update(repr(tuple(_input_stat(item) for item in stats)).encode("ascii") + b"\0")
-    return fingerprint.hexdigest()
-
-
-def verification_input_attributes(argv: list[str], cwd: pathlib.Path) -> dict[str, list[int] | str] | None:
-    env = dict(os.environ)
-    strip_inherited_venv(env)
-    search = os.pathsep.join(str(cwd / part) for part in env.get("PATH", os.defpath).split(os.pathsep))
-    command = str(cwd / argv[0]) if os.path.dirname(argv[0]) else argv[0]
-    executable = shutil.which(command, path=search)
-    if executable is None:
-        return None
-    try:
-        ignored = _git_command.run(
-            ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
-            cwd,
-            capture_output=True,
-            timeout=_GIT_STATE_TIMEOUT_SECONDS,
-        )
-        if ignored.returncode:
-            return None
-        current_second = time.time_ns() // 1_000_000_000
-        result: dict[str, list[int] | str] = {}
-        inputs = {cwd / executable}
-        for name in ignored.stdout.split(b"\0"):
-            if not name:
-                continue
-            path = cwd / os.fsdecode(name)
-            if name.endswith(b"/") or path.is_dir():
-                if path.name in _VERIFICATION_CACHE_NAMES:
-                    continue
-                if path.name not in _VERIFICATION_TREE_NAMES or path.is_symlink():
-                    return None
-                result[str(path)] = _verification_tree(path.resolve(), current_second)
-                continue
-            inputs.add(path)
-        for path in sorted(inputs):
-            stat = path.stat()
-            if not _input_attributes_stable(stat, current_second):
-                return None
-            result[str(path.resolve())] = list(_input_stat(stat))
-        return result
-    except OSError, ValueError, subprocess.SubprocessError:
-        return None
+def _different_verification_inputs(observed: dict[str, Any], argv: list[str], cwd: pathlib.Path) -> str | None:
+    version = observed.get("verification_inputs_version")
+    if type(version) is not int or version != verification_inputs.VERSION:
+        return "保存済み検証の入力の同定方式が異なる"
+    previous = observed.get("verification_inputs")
+    if previous is None:
+        return "保存済み検証の入力を同定できていない"
+    current = verification_input_attributes(argv, cwd)
+    if current is None:
+        return "現在の検証入力を同定できない"
+    if previous != current:
+        return "検証入力が変わった"
+    return None
 
 
 def reusable_success(
-    path: pathlib.Path, argv: list[str], cwd: pathlib.Path, *, equivalent_head: str | None = None
+    path: pathlib.Path,
+    argv: list[str],
+    cwd: pathlib.Path,
+    *,
+    equivalent_head: str | None = None,
+    next_action: str = "適合する成功記録が無ければ、必要な検証を実行してください",
 ) -> dict[str, Any] | None:
     """照合先のHEADを変える場合、入力同一性は呼び出し側で確かめる。pyfltr: allow-comment"""
     try:
         observed = json.loads(path.read_text(encoding="utf-8"))
         head, status = _git_state(cwd)
         if not isinstance(observed, dict) or head is None or status is None or status:
-            return None
-        inputs = verification_input_attributes(argv, cwd)
-        if inputs is None or observed.get("verification_inputs") != inputs:
             return None
         conditions = execution_conditions()
         previous = observed.get("execution_conditions")
@@ -393,7 +327,7 @@ def reusable_success(
                 reasons.append("実行条件の項目構成が異なる")
             outcome.report_warning(
                 f"保存済み検証を再利用しない: {path}: {'; '.join(reasons)}",
-                next_action="変更した条件で必要な検証を実行する（環境値は記録・表示しない）",
+                next_action=next_action,
             )
             return None
         expected = {
@@ -412,13 +346,19 @@ def reusable_success(
         if different:
             outcome.report_warning(
                 f"保存済み検証を再利用しない: {path}: 条件が異なる {', '.join(different)}",
-                next_action="異なる条件に対応する検証を実行してください",
+                next_action=next_action,
             )
             return None
         if observed["timed_out"] is not False or any(
             not isinstance(observed[key], int) or isinstance(observed[key], bool)
             for key in ("child_exit_code", "wrapper_exit_code")
         ):
+            return None
+        if reason := _different_verification_inputs(observed, argv, cwd):
+            outcome.report_warning(
+                f"保存済み検証を再利用しない: {path}: {reason}",
+                next_action=next_action,
+            )
             return None
         for name in ("stdout", "stderr"):
             output = observed.get(name + "_path")
@@ -518,6 +458,7 @@ def _execute(
     metadata["execution_conditions"] = (
         conditions if git_head is not None and git_status == [] and _git_state(cwd) == (git_head, []) else None
     )
+    metadata["verification_inputs_version"] = verification_inputs.VERSION if capture_inputs else None
     metadata["verification_inputs"] = (
         inputs if child_exit_code == 0 and inputs is not None and inputs == verification_input_attributes(argv, cwd) else None
     )
@@ -560,7 +501,7 @@ def main() -> int:
     needs_slot = not is_git_diff_check(argv)
     if needs_slot and args.reuse is not None:
         path = args.reuse.resolve()
-        saved = reusable_success(path, argv, cwd)
+        saved = reusable_success(path, argv, cwd, next_action="この呼び出しで実行する検証の結果を確認してください")
         if saved is not None:
             _print_result(saved, reused_from=path)
             return 0

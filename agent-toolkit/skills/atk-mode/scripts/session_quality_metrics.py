@@ -337,7 +337,7 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
 
 
 def first_pass_metrics(
-    events: list[dict[str, Any]], since: datetime.datetime, until: datetime.datetime
+    events: list[dict[str, Any]], since: datetime.datetime, until: datetime.datetime, *, include_ci_success_urls: bool = False
 ) -> list[dict[str, Any]]:
     """段階別の分子・観測分母を返し、版変更でも初回失敗を保持する。"""
     units: dict[tuple[str, str], list[dict[str, Any]]] = collections.defaultdict(list)
@@ -391,29 +391,31 @@ def first_pass_metrics(
         group["unknown_count"] += outcome == "unknown"
         group["not_performed_count"] += outcome == "not-performed"
         group["unresolved_count"] += records[-1].get("latest_outcome", records[-1]["outcome"]) != "success"
-        group["units"].append(
-            {
-                "work": work,
-                "first_outcome": outcome,
-                "version": first.get("version"),
-                "environment": first.get("environment"),
-                "source": first["source"],
-                "latest_source": records[-1].get("latest_source", records[-1]["source"]),
-                "attempts": len(records),
-                "repeat_count": max(0, len(records) - 1),
-                "finding_count": None,
-                "accepted_finding_count": None,
-                "review_tables": first.get("review_tables", []),
-                "scope_change_count": scope_changes,
-                "unresolved_finding_observations": sum(row.get("findings", 0) for row in records)
-                if stage == "review"
-                else None,
-                "correction_count": corrections,
-                "elapsed_seconds": (
-                    records[-1].get("latest_timestamp", records[-1]["timestamp"]) - first["timestamp"]
-                ).total_seconds(),
-            }
-        )
+        unit = {
+            "work": work,
+            "first_outcome": outcome,
+            "version": first.get("version"),
+            "environment": first.get("environment"),
+            "source": first["source"],
+            "latest_source": records[-1].get("latest_source", records[-1]["source"]),
+            "attempts": len(records),
+            "repeat_count": max(0, len(records) - 1),
+            "finding_count": None,
+            "accepted_finding_count": None,
+            "review_tables": first.get("review_tables", []),
+            "scope_change_count": scope_changes,
+            "unresolved_finding_observations": sum(row.get("findings", 0) for row in records) if stage == "review" else None,
+            "correction_count": corrections,
+            "elapsed_seconds": (
+                records[-1].get("latest_timestamp", records[-1]["timestamp"]) - first["timestamp"]
+            ).total_seconds(),
+        }
+        if stage == "ci" and (run_url := first.get("identity")):
+            if outcome == "failure":
+                unit["run_url"] = run_url
+            elif outcome == "success" and include_ci_success_urls:
+                unit["ci_success_url"] = run_url
+        group["units"].append(unit)
     for group in groups.values():
         count = group["observed_count"]
         group["first_success_ratio"] = group["first_success_count"] / count if count else None

@@ -37,7 +37,7 @@ lazy from agent_toolkit._atk import (
     run_skill_batch_records,
     run_skill_state,
     run_skill_weekly_result,
-    weekly_command,
+    weekly_account,
     weekly_schedule,
 )
 lazy from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
@@ -441,7 +441,7 @@ def _save_failure_report(failure_key: str, message: Callable[[], str], *, defer_
 def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespace], int], *, manual: bool) -> int:
     if not manual and (
         not weekly_auto_start_due(work, now=time.time())
-        or not weekly_command.confirm_current_account()
+        or not weekly_account.confirm_current_account()
         or not weekly_auto_start_due(work, now=time.time())
     ):
         session_review.launch_result()

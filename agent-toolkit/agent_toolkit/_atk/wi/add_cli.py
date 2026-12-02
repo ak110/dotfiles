@@ -18,7 +18,6 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi.add_reports import (
-    compare_draft_openings,
     print_deferral_candidates,
     print_draft_openings,
     saving_dry_run_output,
@@ -261,7 +260,6 @@ def _cmd_add(
                 target_commit=target_commit,
                 source=args.source,
                 cooldown_until=getattr(args, "cooldown_until", None),
-                origin_reviews=tuple(getattr(args, "origin_review", None) or ()),
                 agent_cli=is_agent_environment(),
             )
             item_branches, resolved_branch = add.resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
@@ -318,7 +316,6 @@ def _cmd_add(
             print_draft_openings(
                 messages,
                 sources,
-                compare_paths=args.compare_opening_file,
                 output_paths=args.opening_output,
                 is_uwi=args.type == WI_TYPE_UWI,
             )
@@ -344,11 +341,6 @@ def _cmd_add(
             if args.type == WI_TYPE_AWI:
                 print_deferral_candidates(messages, sources)
             return
-        if args.compare_opening_file is not None:
-            if args.type == WI_TYPE_UWI:
-                for message in messages:
-                    parse_entry_message(message, entry_type=WI_TYPE_UWI)
-            compare_draft_openings(messages, sources, compare_paths=args.compare_opening_file, is_uwi=args.type == WI_TYPE_UWI)
         generated = add.add_entries(
             private_notes,
             messages=messages,
@@ -369,7 +361,6 @@ def _cmd_add(
             draft_basis=draft_basis,
             draft_namespace=namespace,
             detailed=detailed,
-            origin_reviews=tuple(getattr(args, "origin_review", None) or ()),
             agent_cli=is_agent_environment(),
             prepare_storage=prepare_storage,
             home=home,

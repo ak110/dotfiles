@@ -54,6 +54,13 @@ def normal_namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
     return base
 
 
+def scoped_namespace(base: pathlib.Path, scope: str | None) -> pathlib.Path:
+    if not scope:
+        return base
+    digest = hashlib.sha256(scope.encode()).hexdigest()
+    return base.with_name(f"{base.name}-isolated-{digest}")
+
+
 def _published_mcp_root(root: pathlib.Path, caller: runtime_environment.CallerContext) -> pathlib.Path | None:
     directory = normal_namespace(caller)
     current = agents_generation_index.current_generation(directory) if directory.is_dir() else None

@@ -145,17 +145,8 @@ def test_hook_disabled_records_and_announces_pending(tmp_path, monkeypatch) -> N
     assert run_skill_batch.hook_request({"hook_event_name": "SessionEnd", "session_id": "main"}, host="codex") is None
 
 
-def test_hook_requests_existing_cli_without_wait(tmp_path, monkeypatch) -> None:
-    calls = []
-    weekly_schedule.write_record(
-        "meta",
-        {"completed_slot": weekly_schedule.slot_id("meta", weekly_schedule.latest_slot(datetime.datetime.now(datetime.UTC)))},
-    )
-
-    def spawn(argv, **kwargs):
-        calls.append((argv, kwargs))
-        return types.SimpleNamespace(pid=None, wait=lambda: 0)
-
+def _request_batch_start(tmp_path, monkeypatch, spawn) -> None:
+    monkeypatch.setattr(weekly_schedule, "latest_scheduled_slot", lambda _now: None)
     monkeypatch.setattr(run_skill_batch.repo, "resolve_repo_id_or_raise", lambda *args, **kwargs: "example.com/team/repo")
     monkeypatch.setattr(session_activity, "host_process", object)
     monkeypatch.setattr(run_skill_batch.subprocess, "Popen", spawn)
@@ -168,6 +159,16 @@ def test_hook_requests_existing_cli_without_wait(tmp_path, monkeypatch) -> None:
         },
         host="claude",
     )
+
+
+def test_hook_requests_existing_cli_without_wait(tmp_path, monkeypatch) -> None:
+    calls = []
+
+    def spawn(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return types.SimpleNamespace(pid=None, wait=lambda: 0)
+
+    _request_batch_start(tmp_path, monkeypatch, spawn)
     assert len(calls) == 1
     assert calls[0][0][-4:] == ["run-skill", "--args", "batch", "agent-toolkit:review-session"]
     assert calls[0][1]["stdin"] == run_skill_batch.subprocess.DEVNULL
@@ -186,18 +187,7 @@ def test_hook_launch_does_not_open_console_window_on_windows(tmp_path, monkeypat
         return types.SimpleNamespace(pid=None, wait=lambda: 0)
 
     monkeypatch.setattr(run_skill_batch, "sys", types.SimpleNamespace(**(vars(sys) | {"platform": platform})))
-    monkeypatch.setattr(run_skill_batch.repo, "resolve_repo_id_or_raise", lambda *args, **kwargs: "example.com/team/repo")
-    monkeypatch.setattr(session_activity, "host_process", object)
-    monkeypatch.setattr(run_skill_batch.subprocess, "Popen", spawn)
-    run_skill_batch.hook_request(
-        {
-            "hook_event_name": "SessionStart",
-            "session_id": "main",
-            "cwd": str(tmp_path),
-            "transcript_path": str(tmp_path / "x.jsonl"),
-        },
-        host="claude",
-    )
+    _request_batch_start(tmp_path, monkeypatch, spawn)
     assert len(calls) == 1
     if platform == "win32":
         # Win32のDETACHED_PROCESS=0x8、CREATE_NO_WINDOW=0x08000000、CREATE_NEW_PROCESS_GROUP=0x200。

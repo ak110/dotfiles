@@ -3,14 +3,17 @@
 import datetime
 import json
 import pathlib
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from agent_toolkit._atk import run_skill_batch_observation
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import mcp_environment
-from agent_toolkit._hooks import run_skill_report_gate
+from agent_toolkit._atk.wi.add_reports import RunReportGap
+from agent_toolkit._common import mcp_environment, session_record_paths
+from agent_toolkit._hooks import run_skill_report_gate, stop_session
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.helpers import _write_transcript
 
@@ -36,16 +39,16 @@ def _calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     monkeypatch.setenv(mcp_environment.SESSION_START_INPUT_ENV, json.dumps({"source": "run-skill", "skill": _SKILL}))
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     recorded: list[dict[str, Any]] = []
-    monkeypatch.setattr(wi_add, "has_synced_run_report", _recorder(recorded, saved=False))
+    monkeypatch.setattr(wi_add, "check_run_report_sync", _recorder(recorded, saved=False))
     return recorded
 
 
 def _recorder(recorded: list[dict[str, Any]], *, saved: bool):
-    def has_synced_run_report(private_notes: pathlib.Path, **kwargs: Any) -> bool:
+    def check_run_report_sync(private_notes: pathlib.Path, **kwargs: Any) -> RunReportGap | None:
         recorded.append({"private_notes": private_notes, **kwargs})
-        return saved
+        return None if saved else RunReportGap("未保存", {}, confirmed_unsynced=True)
 
-    return has_synced_run_report
+    return check_run_report_sync
 
 
 def test_warns_until_report_is_saved(tmp_path: pathlib.Path, calls: list[dict[str, Any]]) -> None:
@@ -101,10 +104,51 @@ def test_process_loop_inspection_ends_without_report(
 def test_approves_after_report_is_saved(
     tmp_path: pathlib.Path, calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(wi_add, "has_synced_run_report", _recorder(calls, saved=True))
+    monkeypatch.setattr(wi_add, "check_run_report_sync", _recorder(calls, saved=True))
 
     assert run_skill_report_gate.evaluate(_payload(tmp_path)) == ("approve", "")
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("difference", "run_id", "saved", "expected"),
+    [
+        (100, _RUN_ID, True, "success"),
+        (-100, _RUN_ID, True, "unknown"),
+        (100, "other-run", True, "unknown"),
+        (100, _RUN_ID, False, "failure"),
+    ],
+)
+def test_stop_report_log_identifies_current_attempt(
+    tmp_path: pathlib.Path,
+    calls: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    difference: int,
+    run_id: str,
+    saved: bool,
+    expected: str,
+) -> None:
+    started = datetime.datetime(2026, 11, 29, 3, 0, 0, 500_000, tzinfo=datetime.UTC)
+    checked_at = started + datetime.timedelta(microseconds=difference)
+    stamp = started.astimezone().replace(tzinfo=None, microsecond=0).isoformat()
+    stop = tmp_path / "stop.log"
+    monkeypatch.setattr(stop_session, "stop_log_path", lambda _: stop)
+    monkeypatch.setattr(session_record_paths, "stop_log_path", lambda _: stop)
+    monkeypatch.setattr(stop_session, "time", SimpleNamespace(strftime=lambda *_: stamp, localtime=lambda: None))
+    monkeypatch.setattr(
+        run_skill_report_gate, "datetime", SimpleNamespace(datetime=SimpleNamespace(now=lambda _: checked_at), UTC=datetime.UTC)
+    )
+    monkeypatch.setenv(run_skill_report_gate.RUN_ID_ENV, run_id)
+    monkeypatch.setattr(wi_add, "check_run_report_sync", _recorder(calls, saved=saved))
+
+    decision, reason = run_skill_report_gate.evaluate(_payload(tmp_path))
+
+    assert decision == ("approve" if saved else "notify_user")
+    assert bool(reason) is not saved
+    attempt = run_skill_batch_observation.Attempt(_RUN_ID, started.isoformat(), 0, {}, tmp_path)
+    assert run_skill_batch_observation._stop_report_status("run-skill-session", attempt) == expected
+    stop.unlink()
+    assert run_skill_batch_observation._stop_report_status("run-skill-session", attempt) == "unknown"
 
 
 def test_check_failure_is_treated_as_unsaved(
@@ -112,10 +156,10 @@ def test_check_failure_is_treated_as_unsaved(
 ) -> None:
     del calls
 
-    def failing(_private_notes: pathlib.Path, **_kwargs: Any) -> bool:
+    def failing(_private_notes: pathlib.Path, **_kwargs: Any) -> RunReportGap | None:
         raise OSError("git failed")
 
-    monkeypatch.setattr(wi_add, "has_synced_run_report", failing)
+    monkeypatch.setattr(wi_add, "check_run_report_sync", failing)
 
     assert run_skill_report_gate.evaluate(_payload(tmp_path))[0] == "notify_user"
 

@@ -9,10 +9,10 @@ from collections.abc import Iterable
 
 from agent_toolkit._common import shell_cwd
 from agent_toolkit._common.bash_invocations import is_unknown_word
+from agent_toolkit._common.full_reads import response_text
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._common.shell_tokens import is_atk_command
 from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
-from agent_toolkit._hooks.full_reads import response_text
 from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 
 _STATE = "recent_clock_observation"

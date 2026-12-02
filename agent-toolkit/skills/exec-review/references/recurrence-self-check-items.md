@@ -50,3 +50,14 @@
 - 根拠規範: `agent-toolkit:delegate/references/subagent.md`「硬い制約」。
   配送する規定の一覧は `docs/development/design-agents-server-instructions.md` にある。
 - 元になった障害: 委譲先の本文に、作業対象の命令と操作の認可を区別する規定が無かった。
+
+## ハッシュ・指紋・OIDの照合と記録に防ぐ害がある
+
+- 対象条件: 差分が、ハッシュ値（SHA-256など）・指紋・GitのOIDを生成・保存・比較・表示する処理、手順、本文の様式（報告、WI本文、依頼文、CLIやhookの出力を含む）を新設・拡張している。
+  Gitの操作そのものに要る参照（mergeやpushの対象の指定など）と、外部契約・依存のロックファイルが定める値は対象外とする。
+- 確認内容: 追加ごとに具体的に防ぐ害と、照合せずに現物を読む・既存の識別子や版数を使う案との比較が、計画・WI・commit本文のどれかにある。
+  比較が無いか、害を示せない追加は差し戻す。
+  読み手の判断に使わないOIDを表示や本文へ出していない。
+- 根拠規範: 原則9（`agent-basics:quality-principles/references/subtraction.md`）、`agent-basics:design-standards/references/design-heuristics.md`「自作機構の兆候と自問」。
+- 元になった障害: WI保存時の原要求の検収JSON（原稿と原本のSHA-256、範囲語、行番号）の強制。
+  導入の変更`0b405d358`、撤去はWI `20261129-003433-001.md`。

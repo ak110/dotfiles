@@ -148,10 +148,13 @@ def progress_coverage(
     from agent_toolkit._agents_server import (  # pylint: disable=import-outside-toplevel
         shared_layout,
         shared_roots,
-        status_reader,
     )
     from agent_toolkit._agents_server import state as _agents_server_state  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._common import session_launchers, session_registry  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import (  # pylint: disable=import-outside-toplevel
+        session_launchers,
+        session_registry,
+        status_reader,  # pylint: disable=import-outside-toplevel
+    )
     from agent_toolkit._common.next_action import ActionableError  # pylint: disable=import-outside-toplevel
 
     env = os.environ if environment is None else environment
