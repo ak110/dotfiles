@@ -12,6 +12,7 @@ import quart
 from agent_toolkit._atk import git_sync as _git_sync
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
+from agent_toolkit._atk.serve import ssh_transport
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import timings as _timings
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
@@ -295,6 +296,7 @@ def register_lifecycle(
     @app.before_serving
     async def start_background_tasks() -> None:
         try:
+            ssh_transport.install(app)
             await serve_plans.start_local_watchers_async(plans)
             serve_plans.start_remote_watchers(plans)
             await serve_sessions.start_local_watch_async(sessions)
@@ -334,13 +336,16 @@ def register_lifecycle(
             background.append(runtime.warmup_task)
             runtime.warmup_task = None
         previous = await asyncio.gather(*background, return_exceptions=True)
-        outcomes = await asyncio.gather(
-            serve_sessions.stop_remote_clients(sessions),
-            serve_sessions.stop_local_watch_async(sessions),
-            serve_plans.stop_remote_watchers(plans),
-            serve_plans.stop_local_watchers_async(plans),
-            return_exceptions=True,
-        )
+        try:
+            outcomes = await asyncio.gather(
+                serve_sessions.stop_remote_clients(sessions),
+                serve_sessions.stop_local_watch_async(sessions),
+                serve_plans.stop_remote_watchers(plans),
+                serve_plans.stop_local_watchers_async(plans),
+                return_exceptions=True,
+            )
+        finally:
+            await asyncio.to_thread(ssh_transport.close, app)
         for outcome in (*previous, *outcomes):
             if isinstance(outcome, BaseException) and not isinstance(outcome, asyncio.CancelledError):
                 raise outcome
