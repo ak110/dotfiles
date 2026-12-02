@@ -25,6 +25,7 @@ _UPSTREAM_TARGETS_KEY = "上流投入先"
 _IMPLEMENTATION_SECONDS_KEY = "実装秒数"
 _INTEGRATION_SECONDS_KEY = "統合秒数"
 _BLOCKERS_KEY = "続行できない理由"
+_URGENT_DELAY_KEY = "優先着手できない理由"
 _DECISION_STRING_KEYS = ("再開位置", "プロジェクト固有の公開後の操作の順序", "上流投入", "上流要求")
 _DECISION_KEYS = frozenset(
     {
@@ -37,6 +38,7 @@ _DECISION_KEYS = frozenset(
         _selection.OBSERVATION_OWNER_KEY,
         _selection.TRANSFERRED_FROM_KEY,
         _UPSTREAM_TARGETS_KEY,
+        _URGENT_DELAY_KEY,
         *_DECISION_STRING_KEYS,
     }
 )
@@ -94,7 +96,7 @@ _NEXT_LANE_BOUND = (
     "メインの直接作業・別のサブエージェント・既存レーンへの合流を品質・費用・時間で比較し、"
     "診断が示す時点の上限内のレーンへまとめ、複数成分は同じレーンで順に扱う。"
     "担当者の選択とレーンという資源の数を区別し、"
-    "`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」手順5に従う"
+    "`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」手順5に従う"
 )
 
 
@@ -138,6 +140,23 @@ def check_urgent_candidates(facts: Mapping[str, Mapping[str, typing.Any]]) -> No
                     f"{name}: urgentに優先の根拠が無い。"
                     "`atk wi set-priority`で根拠を補うか、損失を示せなければnormalへ戻してから候補を取り直す"
                 )
+
+
+def check_urgent_order(
+    decisions: typing.Iterable[Mapping[str, typing.Any]], facts: Mapping[str, Mapping[str, typing.Any]]
+) -> None:
+    lanes_with_normal_work: set[str] = set()
+    for row in decisions:
+        name = row[_selection.WI_KEY]
+        lane = row.get(_selection.LANE_KEY, _LANE_NONE)
+        candidate = facts[name]
+        if lane == _LANE_NONE or candidate.get("type") == "uwi":
+            continue
+        if candidate.get("priority") == _wi_priority.URGENT:
+            if lane in lanes_with_normal_work and not _has_text(row.get(_URGENT_DELAY_KEY)):
+                raise ValueError(f"{name}: urgentを{lane}の通常WIより先に置くか、`{_URGENT_DELAY_KEY}`を記す")
+        else:
+            lanes_with_normal_work.add(lane)
 
 
 def _remaining_candidates(facts: Mapping[str, Mapping[str, typing.Any]], assigned: set[str]) -> list[str]:
@@ -306,6 +325,7 @@ def generate_selection(
             )
         )
     generated[_selection.DECISIONS_KEY] = decisions
+    check_urgent_order(decisions, facts)
     generated[_selection.LANE_COSTS_KEY] = copy.deepcopy(costs)
     excluded, record = _confirm_exclusions(
         judgments, facts, seen, already_selected, additional=additional, full_candidates=full_candidates
@@ -438,6 +458,8 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
             _selection.DETAIL_REQUIRED,
         ):
             errors.append(f"{label}: 詳細化要否は詳細化なしまたは詳細化ありを指定する")
+        if _URGENT_DELAY_KEY in item and not _has_text(item[_URGENT_DELAY_KEY]):
+            errors.append(f"{label}: `{_URGENT_DELAY_KEY}`には空でない理由を指定する")
         state = item.get(_selection.INTEGRATION_STATE_KEY, _selection.NOT_INTEGRATED)
         if state not in (_selection.NOT_INTEGRATED, _selection.INTEGRATED):
             errors.append(f"{label}: 統合状態は未統合か統合済みを指定する: {state!r}")

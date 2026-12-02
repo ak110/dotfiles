@@ -37,6 +37,7 @@ lazy from agent_toolkit._atk import (
     run_skill_batch_records,
     run_skill_state,
     run_skill_weekly_result,
+    weekly_account,
     weekly_schedule,
 )
 lazy from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
@@ -223,11 +224,12 @@ def _failure_blocks(key: str, *, same_version: bool) -> bool:
 def weekly_auto_start_due(work: str, *, now: float) -> bool:
     if not weekly_schedule.enabled(work) or session_review.consultation_open():
         return False
-    slot = weekly_schedule.latest_slot(datetime.datetime.fromtimestamp(now, datetime.UTC))
-    identifier = weekly_schedule.slot_id(work, slot)
-    if weekly_schedule.completed(work, slot):
+    slot = weekly_schedule.latest_scheduled_slot(datetime.datetime.fromtimestamp(now, datetime.UTC))
+    if slot is None:
+        return False
+    if completed := weekly_schedule.completed_slot(work, slot):
         if work == "research":
-            research_sources.commit_positions(identifier)
+            research_sources.commit_positions(completed)
         return False
     record = weekly_schedule.read_record(work)
     if weekly_work.DEFINITIONS[work].failure_policy == "count-failures":
@@ -437,7 +439,11 @@ def _save_failure_report(failure_key: str, message: Callable[[], str], *, defer_
 
 
 def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespace], int], *, manual: bool) -> int:
-    if not manual and not weekly_auto_start_due(work, now=time.time()):
+    if not manual and (
+        not weekly_auto_start_due(work, now=time.time())
+        or not weekly_account.confirm_current_account()
+        or not weekly_auto_start_due(work, now=time.time())
+    ):
         session_review.launch_result()
         return 0
     previous = weekly_schedule.read_record(work)
@@ -456,19 +462,20 @@ def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse
     if getattr(args, "resume_record", None) is not None:
         if definition.require_saved_result:
             return run_skill_weekly_result.resume(definition, args, execute, _weekly_failed)
-        if isinstance(slot := previous.get("slot"), str):
+        slot = getattr(args.resume_record, "weekly_slot", None) or previous.get("slot")
+        if isinstance(slot, str):
             args.weekly_slot = slot
         return execute(args)
     work_dir = getattr(args, "work_dir", None)
     if manual:
-        latest = weekly_schedule.latest_slot(datetime.datetime.fromtimestamp(time.time(), datetime.UTC))
-        if weekly_schedule.completed(work, latest):
+        latest = weekly_schedule.manual_slot(datetime.datetime.fromtimestamp(time.time(), datetime.UTC))
+        if completed := weekly_schedule.completed_slot(work, latest):
             if work == "research":
-                research_sources.commit_positions(weekly_schedule.slot_id(work, latest))
+                research_sources.commit_positions(completed)
             session_review.launch_result()
             outcome.report_success(
-                f"{definition.title}の最新の週枠（{weekly_schedule.slot_id(work, latest)}）は"
-                "結果のUWIが保存済みのため実行しなかった。次の週枠は日曜14時以降に実行できる"
+                f"{definition.title}の最新の週枠（{completed}）は"
+                "結果のUWIが保存済みのため実行しなかった。次の週枠が始まってから実行してください"
             )
             return 0
         work_dir = (
@@ -483,7 +490,11 @@ def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse
             )
             return 2
     now = datetime.datetime.fromtimestamp(time.time(), datetime.UTC)
-    identifier = weekly_schedule.slot_id(work, weekly_schedule.latest_slot(now))
+    slot = weekly_schedule.manual_slot(now) if manual else weekly_schedule.latest_scheduled_slot(now)
+    if slot is None:
+        session_review.launch_result()
+        return 0
+    identifier = weekly_schedule.slot_id(work, slot)
     record: dict[str, Any] = {"slot": identifier, "started_at": now.isoformat()}
     if definition.failure_policy == "count-failures" and previous.get("slot") == identifier:
         record.update(

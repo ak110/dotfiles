@@ -1,7 +1,6 @@
 # pylint: disable=protected-access
 """posttooluseの契約テスト。"""
 
-import hashlib
 import json
 import pathlib
 
@@ -10,10 +9,73 @@ import pytest
 from agent_toolkit._agents_server import agents_wait, result_projection, shared_layout, wait_targets
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
 from agent_toolkit._common import state_paths
-from agent_toolkit._common.session_state import update_state
+from agent_toolkit._common.session_state import read_state, update_state
+from agent_toolkit._hooks.review_receipt import forget_reads
 from agent_toolkit._testing.posttooluse_support import _isolate_conversation, _load_posttooluse_module, _write_root_status
 
 _POSTTOOLUSE_MODULE = _load_posttooluse_module()
+
+
+@pytest.mark.parametrize(
+    ("event", "tools", "response"),
+    [
+        (
+            "PostToolUseFailure",
+            ("mcp__plugin_agent-toolkit_agents_server__start", "mcp__plugin_agent-toolkit_agents_server__show"),
+            {},
+        ),
+        ("PostToolUse", ("mcp__agents_server__start", "mcp__agents_server__show"), {"isError": True}),
+        ("PostToolUse", ("functions.exec", "functions.exec"), {"exit_code": 1}),
+        (
+            "PostToolUse",
+            ("functions.exec", "functions.exec"),
+            [
+                {"type": "input_text", "text": "Script failed\nWall time 0.9 seconds\nOutput:\n"},
+                {"type": "input_text", "text": "Script error:\nテスト用の失敗"},
+            ],
+        ),
+    ],
+)
+def test_stalled_operations_are_reported_before_success_or_user_input(capsys, event, tools, response):
+    def observe(tool, target):
+        payload = {
+            "hook_event_name": event,
+            "session_id": "stalled-tool-session",
+            "tool_name": tool,
+            "tool_input": {"session_id": target},
+            "tool_response": response,
+        }
+        assert _POSTTOOLUSE_MODULE.main(json.dumps(payload)) == 0
+        return capsys.readouterr().out
+
+    assert "実行失敗」が続いた" not in observe(tools[0], "first")
+    shown = observe(tools[1], "second")
+    assert "実行失敗」が続いた" in shown
+    assert "個別の入力" in shown and "共通の依存先" in shown
+    assert "実行失敗」が続いた" not in observe(tools[1], "second")
+    assert not read_state("stalled-tool-session").get("agents_server_sessions")
+
+
+def test_pending_start_does_not_register_session_and_progress_ends_the_streak(capsys):
+    def observe(request, status):
+        payload = {
+            "hook_event_name": "PostToolUse",
+            "session_id": "pending-tool-session",
+            "tool_name": "mcp__agents_server__start_status",
+            "tool_input": {"request_id": request},
+            "tool_response": {"structuredContent": status},
+        }
+        assert _POSTTOOLUSE_MODULE.main(json.dumps(payload)) == 0
+        return capsys.readouterr().out
+
+    request = "request"
+    assert "が続いた" not in observe(request, {"request_status": "pending"})
+    assert not read_state("pending-tool-session").get("agents_server_sessions")
+    assert "が続いた" not in observe("another-request", {"request_status": "pending"})
+    assert "が続いた" not in observe(request, {"request_status": "pending"})
+    assert "が続いた" not in observe(request, {"request_status": "started", "session_id": "child", "status": "running"})
+    assert "が続いた" not in observe(request, {"request_status": "pending"})
+    assert "起動結果を待機中」が続いた" in observe(request, {"request_status": "pending"})
 
 
 def test_list_response_writes_conversation_root_alias(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
@@ -244,9 +306,6 @@ def test_start_registers_wait_target_for_delegated_caller(
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.parametrize("via", ["terminal", "jsonl", "mcp"])
 def test_receipt_shortens_only_guidance_already_read_and_received_by_recipient(tmp_path, via) -> None:
-    document = tmp_path / "reviewee.md"
-    document.write_text("既読の本文", encoding="utf-8")
-    digest = hashlib.sha256(document.read_bytes()).hexdigest()
     recipient = "6e52e871-44ac-4011-a502-97e16b3a7b0b"
     item = {"status": "completed", "agent_message": "指摘1件", "next_action": "個別のエラーを確かめてください。"}
     first = result_projection.with_result_next_action(item, "example-review")
@@ -256,9 +315,7 @@ def test_receipt_shortens_only_guidance_already_read_and_received_by_recipient(t
         recipient,
         lambda state: {
             **state,
-            "exec_review_receipt_sources": {
-                "main": {"read": {"SKILL.md": "activated", "reviewee.md": [str(document), digest]}}
-            },
+            "exec_review_receipt_sources": {"main": {"read": {"SKILL.md": True, "reviewee.md": True}}},
         },
     )
     assert result_projection.concise_review_receipt(first, recipient) == first
@@ -292,5 +349,5 @@ def test_receipt_shortens_only_guidance_already_read_and_received_by_recipient(t
     assert result_projection.concise_review_receipt(first, None) == first
     changed = result_projection.with_result_next_action(item, "reader-fit-review")
     assert result_projection.concise_review_receipt(changed, recipient) == changed
-    document.write_text("新しい版", encoding="utf-8")
+    forget_reads(recipient, "main", retain_requirements=True)
     assert result_projection.concise_review_receipt(first, recipient) == first

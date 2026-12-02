@@ -242,21 +242,24 @@ def _glab_pipeline_list(repository: str, ref: str, sha: str, subprocess_timeout:
     )
     if not isinstance(payload, list) or not all(isinstance(item, dict) for item in payload):
         raise RunListError(f"glab ci list returned unexpected JSON shape: {payload!r}")
-    pipelines = list(payload)
-    seen_ids = {item.get("id") for item in pipelines}
-    for parent in payload:
+    roots = [_normalize_gitlab_pipeline(item) for item in payload]
+    pipelines = list(roots)
+    seen_ids = {item.get("databaseId") for item in pipelines}
+    for parent, run in zip(payload, roots, strict=True):
         parent_id = parent.get("id")
         parent_project_id = parent.get("project_id")
         if not isinstance(parent_id, int) or isinstance(parent_id, bool):
             raise RunListError(f"glab ci list returned invalid pipeline id: {parent!r}")
         if not isinstance(parent_project_id, int) or isinstance(parent_project_id, bool):
             continue
-        for child in _glab_downstream_pipelines(repository, parent_id, parent_project_id, subprocess_timeout):
+        children = _glab_downstream_pipelines(repository, parent_id, parent_project_id, subprocess_timeout)
+        run["downstreamPipelineIds"] = [child["id"] for child in children]
+        for child in children:
             child_id = child.get("id")
             if child_id not in seen_ids:
-                pipelines.append(child)
+                pipelines.append(_normalize_gitlab_pipeline(child))
                 seen_ids.add(child_id)
-    return [_normalize_gitlab_pipeline(item) for item in pipelines]
+    return pipelines
 
 
 def _glab_downstream_pipelines(
@@ -416,15 +419,16 @@ def _github_ci_configured(repository: str, sha: str, subprocess_timeout: float) 
     return False
 
 
-def _gitlab_ci_exclusion(repository: str, sha: str, ref: str, subprocess_timeout: float) -> list[str] | None:
-    """CI Lintで確定した非生成理由を返す。判定不能なら既存の登録待機へ進める。"""
+def _gitlab_ci_lint(
+    repository: str, sha: str, ref: str, subprocess_timeout: float, *, dry_run: bool = True
+) -> dict[str, Any] | None:
     try:
         target = _parse_repository(repository)
         # GETのcontent_refで対象commitの設定を読み、dry_run_refでpush先の文脈を指定する。
         # API仕様: https://docs.gitlab.com/api/lint/#validate-existing-cicd-configuration
         endpoint = (
             f"projects/{quote(target.project_path, safe='')}/ci/lint?content_ref={quote(sha, safe='')}"
-            f"&dry_run=true&dry_run_ref={quote(_short_ref(ref), safe='')}&include_jobs=true"
+            f"&dry_run={str(dry_run).lower()}&dry_run_ref={quote(_short_ref(ref), safe='')}&include_jobs=true"
         )
         payload = _run_forge_json_command(
             ["glab", "api", endpoint, "-X", "GET", "--output", "json"],
@@ -434,7 +438,15 @@ def _gitlab_ci_exclusion(repository: str, sha: str, ref: str, subprocess_timeout
         )
     except RunListError:
         return None
-    if not isinstance(payload, dict) or payload.get("valid") is not False:
+    return payload if isinstance(payload, dict) else None
+
+
+def _gitlab_ci_exclusion(
+    repository: str, sha: str, ref: str, subprocess_timeout: float, *, include_missing_config: bool = False
+) -> list[str] | None:
+    """CI Lintで確定した非生成理由を返す。判定不能なら既存の登録待機へ進める。"""
+    payload = _gitlab_ci_lint(repository, sha, ref, subprocess_timeout)
+    if payload is None or payload.get("valid") is not False:
         return None
     jobs = payload.get("jobs")
     errors = payload.get("errors")
@@ -442,6 +454,8 @@ def _gitlab_ci_exclusion(repository: str, sha: str, ref: str, subprocess_timeout
         return None
     # 設定誤りを非生成へ誤分類すると失敗CIを見逃すため、確認済みの完全一致だけを受理する。
     non_generation = {"The pipeline did not run. Review the workflow:rules configuration for the pipeline."}
+    if include_missing_config and errors == ["Missing CI config file"]:
+        return errors
     if not all(isinstance(error, str) and error in non_generation for error in errors):
         return None
     return errors

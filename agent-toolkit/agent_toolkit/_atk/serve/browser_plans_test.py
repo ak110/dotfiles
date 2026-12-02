@@ -546,7 +546,7 @@ async def test_plan_wi_links_open_here_and_support_middle_click(screen_harness: 
     await expect(preview.get_by_role("link", name="20261011-203736-1001.md")).to_be_visible()
     await related.click()
     first = page.locator(".wi-reference-dialog").first
-    await expect(first.get_by_role("heading", name=f"本文から `{legacy}` を参照。", exact=True)).to_be_visible()
+    await expect(first.get_by_role("heading", name=f"{filename} inbox", exact=True)).to_be_visible()
     await expect(first.get_by_text(filename, exact=True)).to_be_visible()
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
         await page.screenshot(path=Path(directory) / "005-plan-dialog.png")

@@ -43,8 +43,9 @@ SEND_MESSAGE_DESCRIPTION = """実行中turnへ追加指示を送り、終了済�
 `timeout`の省略時は270秒を待機上限とする。待つのは継続要求の配送結果が確定するまでとする。委譲先の応答生成の完了は待たない。
 保持中の終了済み担当への追送が起動枠を待つ間に上限に達した場合は、未配送なので同じ指示を再送できる。
 それ以外の期限切れでは配送の成否が確定しないため、`atk agents wait`で状態を確認する。
-Claude・Codexの実行中turnにはsteerする。Antigravity・OpenCodeの実行中turnは受理しない。
-後者は`atk agents wait`で終了を観測して同じsessionへ`send_message`を再送する。
+Claude・Codexの実行中turnには指示を加える。
+Antigravityでは実行中turnを型付きで中断し、直前の結果を保持して同じsessionの新しいturnを開始する。
+OpenCodeでは実行中turnへ配送しない。`atk agents wait`で終了を観測して同じsessionへ`send_message`を再送する。
 同じ仕事の継続では、結果回収を前提にせず同じsessionのreplyを開始する。完了した担当へ別の仕事を割り当てる場合は`new_assignment=true`を指定する。
 子session・背景taskの完了待ちの保留中には待機対象を引き継いで新しいturnを開始し、古い待機表明を結果として返さない。
 保持期限を過ぎた場合と、sessionを所有する実行主体が終了している場合も、保持済みの最小状態から会話を暗黙に再開する。
@@ -110,11 +111,16 @@ CWD_DESCRIPTION = parameter_description(
 )
 
 
+WRITE_USE_POLICY = (
+    "`write`は対象の日本語文面の書き直しに使い、対象外はユーザー指定時だけ使う。"
+    "対象は agent-toolkit:delegate/references/model-settings.md「工程別モデル設定」の手順3。"
+)
+
+
 HANDOFF_MODEL_INPUTS = (
     "前任の役割設定内の候補列と記録済みのユーザー指定は、変更しない限り引き継ぐ。"
     "工程が不明な自由本文の直接指定から続ける場合などは、工程名か設定内の候補を`model_type`へ明示する。"
-    "新たなユーザー指定は`model_override=user_instruction`を添える。"
-    "後任も、今回の執筆モデルの利用をユーザーが指示した場合だけ`write`を選ぶ。"
+    "新たなユーザー指定は`model_override=user_instruction`を添える。" + WRITE_USE_POLICY
 )
 
 
@@ -244,7 +250,7 @@ MODEL_TYPE_DESCRIPTION = parameter_description(
     "自由本文の実装・修正は`mode=delegate, model_type=execute`を使う。レーンと役割の契約が必要なら所定の`exec`を使う。"
     "自由本文では`orchestrate`を、軽量modeでは`execute`も拒否する。"
     "ユーザーが上書きを指定した場合はmodel_override=user_instructionを渡す。"
-    "設定済みの`write`はユーザーが執筆モデルの利用を指示した場合だけ選び、上書きの区分は渡さない。"
+    f"{WRITE_USE_POLICY}設定済み候補に上書きの区分は渡さない。"
     "上書きによる起動は応答の`warnings`へ示す。"
     "指定した値はそのsessionだけに使い、恒常的な変更は`atk config set`で行う。"
 )
@@ -310,7 +316,7 @@ START_DESCRIPTION = "\n".join(
         "`subagent_md_path`・`extra_params`・`whole_contract_path` | `<役割名>.subagent.md`の`mode:`、対応する工程別設定 |",
         "| `delegate` | 自由本文の単発作業 | `prompt`・`model_type`・`whole_contract_path` | 通常起動、省略不可 |",
         "| `explore` | 読み取り専用の調査とレビュー | `prompt` | 軽量起動、`chores_fast` |",
-        "| `write` | 確定した文章の起草と小規模な定型書込 | `prompt` | 軽量起動、ユーザー指示がある場合に`write` |",
+        "| `write` | 確定した文章の起草と小規模な定型書込 | `prompt` | 軽量起動、冒頭の使用条件で `write` |",
         "| `shell` | コマンド実行と結果の要約 | `command`・`summary_policy` | 軽量起動、`chores_fast` |",
         "",
         "modeを省き、役割文書なしでpromptとwhole_contract_pathを渡すと`delegate`、それ以外は`task`。",
@@ -328,7 +334,7 @@ START_DESCRIPTION = "\n".join(
         '- delegate: `{"cwd": "/repo", "mode": "delegate", "prompt": "<依頼本文>", "model_type": "chores", '
         '"whole_contract_path": "/abs/work-contract.md"}`',
         '- explore: `{"cwd": "/repo", "mode": "explore", "prompt": "<質問と範囲>"}`',
-        f"- write: {START_MODE_EXAMPLES['write']}。ユーザー指示がある場合のみ。",
+        f"- write: {START_MODE_EXAMPLES['write']}。冒頭の使用条件に従う。",
         '- shell: `{"cwd": "/repo", "mode": "shell", "command": "make test", '
         '"summary_policy": "終了コードと失敗したテスト名"}`',
         "",

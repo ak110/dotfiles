@@ -56,7 +56,9 @@ agent-toolkitを使う間、この本文は常に文脈にある。
    会話の中だけで通じる略称を使わない。
    定義は1か所に置き、他の場所は用語で呼ぶ。
 9. **足す前に引く。**
+   新しく作る時は、今の要件に必要なものに絞る。
    規範、仕組み、コードを足す前に、無くす・統合する・既存を使う案を比べる。
+   直す時は、差分の大小ではなく、同じ問題を生む原因を取り除く範囲を選ぶ。
    足すなら、置き換える既存のものの撤去を同じ変更で決め、既存の成果物に残る違反も同じ変更で直す。
    決める前に同種の既存例を探し、合わせるか、違える理由を示す。
 <!-- quality-principles:principles:end -->
@@ -200,6 +202,7 @@ agent-toolkitの文書は次の語をこの意味で使う。
 - commitする、履歴を書き換える、未commitの差分を破棄する: commit-changes。
   push・公開・CIを扱う: publish-changes
 - コマンドを実行・待機する、一時ファイルを置く、設定領域（`/etc`など）を変更する前に退避する: run-commands
+- エンドユーザー向け日本語文書の節を追加・改稿する: `agent-toolkit:delegate/references/delegation-launch.md`「日本語の文面の書き直し」
 - 外部へ投稿する前: review-external-writes。
   指示文を評価する: refine-prompt
 - Claude Code固有の操作: host-claude-code。

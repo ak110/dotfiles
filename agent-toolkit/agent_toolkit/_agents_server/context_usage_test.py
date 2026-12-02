@@ -25,6 +25,7 @@ from agent_toolkit._agents_server import (
     state,
     status_file,
 )
+from agent_toolkit._agents_server.cli_turn_test import _ACP_OPEN, _acp_update
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -132,55 +133,22 @@ def test_shared_usage_examples_match_python_format() -> None:
 
 
 @pytest.mark.asyncio
-async def test_antigravity_uses_latest_response_step_and_retains_terminal_usage(
+async def test_antigravity_uses_latest_acp_update_and_retains_terminal_usage(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host_environ: Callable[[], dict[str, str]]
 ) -> None:
-    """公式資料のheadless出力のstep形式を実プロセスから渡し、checkpointと会話の累計を分子へ混ぜない。"""
-    # 2026-10-13取得のhttps://antigravity.google/docs/cli/headless/のstream-json形。
+    name = "agy-context"
     events: list[dict[str, Any]] = [
-        {"event": "init", "conversation_id": "agy-context", "init": {}},
-        {
-            "event": "step_update",
-            "step_update": {
-                "conversation_id": "agy-context",
-                "step_index": 3,
-                "state": "ACTIVE",
-                "step_type": "agent_response",
-                "usage": {"total_tokens": 53500, "cache_read_tokens": 0},
-            },
-        },
-        {
-            "event": "step_update",
-            "step_update": {
-                "conversation_id": "agy-context",
-                "step_index": 3,
-                "state": "DONE",
-                "step_type": "agent_response",
-                "text_delta": "完了",
-                "usage": {"total_tokens": 1000, "cache_read_tokens": 2500},
-            },
-        },
-        {
-            "event": "step_update",
-            "step_update": {
-                "step_type": "checkpoint",
-                "usage": {"total_tokens": 99999, "cache_read_tokens": 0},
-            },
-        },
-        {
-            "event": "result",
-            "result": {
-                "status": "SUCCESS",
-                "response": "状態: completed\n結果: 完了",
-                "usage": {"total_tokens": 999999, "cache_read_tokens": 0},
-            },
-        },
+        _acp_update(name, "usage_update", used=53500, size=65536),
+        _acp_update(name, "agent_message_chunk", content={"type": "text", "text": "状態: completed\n結果: 完了"}),
+        _acp_update(name, "usage_update", used=3500, size=65536),
     ]
-    script = tmp_path / "headless.py"
+    script = tmp_path / "acp.py"
     script.write_text(
-        "import json\n"
-        + f"events = json.loads({json.dumps(json.dumps(events))})\n"
-        + "for event in events:\n    print(json.dumps(event), flush=True)\n",
+        _ACP_OPEN
+        + f"request = acp_open({name!r})\n"
+        + "".join(f"print({json.dumps(event, ensure_ascii=False)!r}, flush=True)\n" for event in events)
+        + "result = {'stopReason':'end_turn','usage':{'totalTokens':999999}}\n"
+        + "print(json.dumps({'jsonrpc':'2.0','id':request,'result':result}), flush=True)\n",
         encoding="utf-8",
     )
 
@@ -202,7 +170,7 @@ async def test_antigravity_uses_latest_response_step_and_retains_terminal_usage(
             session = await backend.start("調査", str(tmp_path))
             await terminal.wait()
             assert session.context_tokens == 3500
-            assert session.context_window is None
+            assert session.context_window == 65536
             assert session.agent_message == "状態: completed\n結果: 完了"
         finally:
             await backend.close()

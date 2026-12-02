@@ -31,7 +31,7 @@ description: >
 - 宛先リポジトリが複数ある時は`agent-toolkit:draft-wi/references/cross-repository-submission.md`を読む。
   代表AWI、依存、移管の手順がそこにあるため。
 - 原稿を保存する前後は`agent-toolkit:draft-wi/references/wi-saving.md`を読む。
-  dry-run、原要求の検収結果、投入前の読み直し、保存結果の検収の順序と`atk`の引数（公開契約）がそこにあるため。
+  dry-run、原要求の検収、投入前の読み直し、保存結果の検収の順序と`atk`の引数（公開契約）がそこにあるため。
 - 保存前に原稿の意味を検収する時（付随型の委譲元、専念型の投入前レビュー担当、直接起草するメイン）は`agent-toolkit:draft-wi/references/draft-semantic-review.md`を読む。
   起草者から独立して原要求の充足を判定する順序と差戻しの基準がそこにあるため。
 - WI投入担当（`add-wi`）へ要求を渡す委譲元は、起動の前に`agent-toolkit:draft-wi/references/add-wi-inputs.md`を読む。

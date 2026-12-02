@@ -15,7 +15,12 @@ from agent_toolkit._git import command as git_command
 from pytools._internal import repository_references
 from pytools._internal.common import format_cli_error
 from scripts.verification_scan_rules import required_scan_tests
-from scripts.verification_script_uses import required_override_checks, required_read_tests, required_script_tests
+from scripts.verification_script_uses import (
+    removed_import_users,
+    required_override_checks,
+    required_read_tests,
+    required_script_tests,
+)
 
 _HELP_TEST = "agent-toolkit/agent_toolkit/atk_help_test.py"
 _LINK_TEST = "markdown_link_anchor_invariant_test.py"
@@ -35,8 +40,11 @@ _ROLE_GENERATORS = {
     _TOOLKIT + "_common/task_documents.py": {"require_role_document", "launch_contract_documents", "input_contract_body"},
 }
 _REFERENCE_DEFINITIONS = frozenset({"_test_helpers.py", "pytools/_internal/repository_references.py"})
+_GENERIC_DOCUMENT_NAMES = frozenset({"README.md", "SKILL.md"})
+_PATH_JOIN = re.compile(r"""["']\)?\s*/\s*["']""")
 _HELP_CHANGE = re.compile(r"\b(add_parser|add_subparsers|register_subcommand|help_text)\b|\bhelp\s*=|--help")
 _STOP_CHANGE = re.compile(r"\.(?:kill|terminate|stop_owned_process|reclaim_processes|reclaim_unreaped)\b|\btimeout\s*=")
+_WAIT_READERS = frozenset({_TOOLKIT + "_atk/status_resources.py", _TOOLKIT + "_hooks/progress_self_check.py"})
 
 
 def _diff(root: pathlib.Path, base: str, *args: str) -> bytes:
@@ -261,6 +269,50 @@ def cross_scope(root: pathlib.Path, base: str) -> CrossScope:
     if not changes:
         return CrossScope([], [])
     paths = _listed_paths(root, "--", "*.py")
+    return _cross_scope_with_paths(root, base, changes, paths)
+
+
+def integration_scope(root: pathlib.Path, base: str) -> tuple[CrossScope, list[str]]:
+    changes = _changes(root, base)
+    if not changes:
+        return CrossScope([], []), []
+    paths = _listed_paths(root, "--", "*.py")
+    scope = _cross_scope_with_paths(root, base, changes, paths)
+    needed = {row["test"] for row in scope.tests}
+    for user in sorted(removed_import_users(root, paths, changes, base=base)):
+        scope.type_checks.append({"path": user, "reason": "removed-import"})
+        test = user if _is_test(pathlib.PurePosixPath(user)) else user.removesuffix(".py") + "_test.py"
+        if test not in needed and root / test in paths and (root / test).is_file():
+            scope.tests.append({"test": test, "reason": "removed-import"})
+            needed.add(test)
+    for path in sorted(paths):
+        relative = path.relative_to(root)
+        name = relative.as_posix()
+        if (
+            path.is_file()
+            and path.name.endswith("_invariant_test.py")
+            and relative.parent.as_posix() in {".", "agent-toolkit"}
+            and name not in needed
+        ):
+            scope.tests.append({"test": name, "reason": "integration-invariant"})
+    return scope, sorted(name for name, status in changes.items() if status in {"A", "M", "T"})
+
+
+def duplicate_scope(root: pathlib.Path, changed: Iterable[str]) -> tuple[list[str], list[str]]:
+    focused = sorted(name for name in changed if name.endswith(".py") and (root / name).is_file())
+    if not focused:
+        return [], []
+    modules = set().union(
+        *(_imported_modules(ast.parse((root / name).read_bytes(), filename=name), root / name) for name in focused)
+    )
+    paths = _listed_paths(root, "--", "*.py")
+    peers = {path.relative_to(root).as_posix() for path in paths if path.is_file() and _module_name(path) in modules}
+    if _WAIT_READERS.intersection(focused):
+        peers.update(path for path in _WAIT_READERS if root / path in paths and (root / path).is_file())
+    return focused, sorted(peers.union(focused))
+
+
+def _cross_scope_with_paths(root: pathlib.Path, base: str, changes: Mapping[str, str], paths: set[pathlib.Path]) -> CrossScope:
     scoped = _scoped_contracts(root, base, changes, paths)
     return CrossScope(_diff_contracts(root, base, changes) + scoped.tests, scoped.type_checks)
 
@@ -288,14 +340,15 @@ def consumer_tests(root: pathlib.Path, files: list[str], *, base: str | None = N
         if not path.is_file() and changes.get(path.relative_to(root).as_posix()) != "D":
             raise ValueError(f"リポジトリ内のファイルでない: {path}")
     existing = {path for path in requested if path.is_file()}
-    changed = {path for path in existing if not _is_test(path)}
-    relative_files = [path.relative_to(root).as_posix() for path in existing]
+    compared = existing if base is None else {root / name for name, status in changes.items() if status in {"A", "M", "T"}}
+    changed = {path for path in compared if path.is_file() and not _is_test(path)}
+    relative_files = sorted(path.relative_to(root).as_posix() for path in existing | changed)
     selected_cross = _diff_contracts(root, base or head_oid, changes)
     if base is None and existing:
         literal = [f":(literal){name}" for name in relative_files]
         for path in _listed_paths(root, "--others", "--exclude-standard", "--", *literal):
             changes.setdefault(path.relative_to(root).as_posix(), "A")
-    support = _support_references(paths, root, changed)
+    support = _support_references(paths, root, changed, qualified_documents=base is not None)
     hook_entries = _hook_entry_references(paths, root, changed)
     candidates: list[dict[str, Any]] = []
     for path in sorted(paths):
@@ -325,7 +378,7 @@ def consumer_tests(root: pathlib.Path, files: list[str], *, base: str | None = N
                 reasons.append("text-reference")
             if source.relative_to(root).as_posix() in body:
                 reasons.append("path-reference")
-            elif not python and _mentions_filename(body, source.name):
+            elif not python and _mentions_document(body, path, source, qualified=base is not None):
                 reasons.append("filename-reference")
             if imports & support.get(source, set()):
                 reasons.append("test-support-reference")
@@ -385,8 +438,18 @@ def _mentions_filename(body: str, name: str) -> bool:
     return re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w.-])", body) is not None
 
 
+def _mentions_document(body: str, reader: pathlib.Path, source: pathlib.Path, *, qualified: bool) -> bool:
+    if not qualified or source.name not in _GENERIC_DOCUMENT_NAMES:
+        return _mentions_filename(body, source.name)
+    joined = _PATH_JOIN.sub("/", body)
+    local_reference = reader.parent == source.parent and re.search(
+        rf"""(?<![\w./-]){re.escape(source.name)}(?![\w.-])""", joined
+    )
+    return bool(local_reference) or _mentions_filename(joined, f"{source.parent.name}/{source.name}")
+
+
 def _support_references(
-    paths: set[pathlib.Path], root: pathlib.Path, changed: set[pathlib.Path]
+    paths: set[pathlib.Path], root: pathlib.Path, changed: set[pathlib.Path], *, qualified_documents: bool
 ) -> dict[pathlib.Path, set[str]]:
     sources = {source for source in changed if source.suffix != ".py"}
     if not sources:
@@ -397,7 +460,9 @@ def _support_references(
             continue
         body = path.read_text(encoding="utf-8")
         for source in sources:
-            if source.relative_to(root).as_posix() in body or _mentions_filename(body, source.name):
+            if source.relative_to(root).as_posix() in body or _mentions_document(
+                body, path, source, qualified=qualified_documents
+            ):
                 result[source].add(_module_name(path))
     return result
 

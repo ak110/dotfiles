@@ -55,9 +55,9 @@ def claimed_process_loop_session_id(environ: Mapping[str, str]) -> str | None:
 
 
 def is_process_loop_session(session_id: str | None, environ: Mapping[str, str]) -> bool:
-    """`atk wi process-loop`が起動した会話のhookかを返す。
+    """`atk wi process-loop`が起動した会話のhookかを返す。  pyfltr: allow-comment
 
-    入れ子の`claude`・`codex exec`・`agy -p`は親の環境印を継承するが、hook入力の会話IDは異なる。
+    入れ子の非対話CLIは親の環境印を継承しても、hook入力の会話IDは異なる。
     統括の会話IDを確定できる場合は両IDの一致で判定する。確定できない旧起動では、環境印だけを使う既存の判定を維持する。
     """
     if environ.get(_SESSION_ENV) != "1":

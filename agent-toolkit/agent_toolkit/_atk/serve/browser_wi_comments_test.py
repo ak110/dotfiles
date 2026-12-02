@@ -36,10 +36,11 @@ async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness
     await page.set_viewport_size({"width": width, "height": 760})
     await page.goto(browser_harness.base_url + "/")
     await page.locator('.entry-select[data-key="awi.md"]').click()
-    detail = page.get_by_role("dialog", name=title, exact=True)
-    heading = detail.get_by_role("heading", name=title, exact=True)
+    detail = page.get_by_role("dialog", name="awi.md inbox", exact=True)
+    heading = detail.get_by_role("heading", name="awi.md inbox", exact=True)
     expect = playwright.async_api.expect
     await expect(heading).to_have_count(1)
+    await expect(detail.get_by_role("heading", name=title, exact=True)).to_be_visible()
     await expect(detail.get_by_role("heading", name="本文", exact=True)).to_have_count(0)
     await expect(detail.get_by_role("heading", name="本来の節", exact=True)).to_be_in_viewport()
     content = await detail.locator("#detail-content").bounding_box()
@@ -60,6 +61,15 @@ async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness
     assert input_box is not None and save_box is not None
     assert input_box["y"] + input_box["height"] <= save_box["y"]
     assert input_box["x"] + input_box["width"] == pytest.approx(save_box["x"] + save_box["width"], abs=1)
+    await comment.fill("未保存のコメント")
+    page.once("dialog", lambda confirmation: confirmation.dismiss())
+    await detail.get_by_role("button", name="閲覧に戻る").click()
+    await expect(comment).to_have_value("未保存のコメント")
+    page.once("dialog", lambda confirmation: confirmation.accept())
+    await detail.get_by_role("button", name="閲覧に戻る").click()
+    await expect(comment).to_be_hidden()
+    await expect(detail.get_by_role("button", name="ユーザーコメント", exact=True)).to_be_focused()
+    assert "未保存のコメント" not in path.read_text(encoding="utf-8")
 
 
 @pytest.mark.asyncio(loop_scope="session")

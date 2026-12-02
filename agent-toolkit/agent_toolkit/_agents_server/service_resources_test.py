@@ -78,6 +78,7 @@ async def test_events_replay_ack_and_backpressure() -> None:
     blocked = asyncio.create_task(broker.emit(resource, {"number": 256}))
     await asyncio.sleep(0)
     assert not blocked.done()
+    assert broker.emitted_events == 256
     assert await broker.transfer(resource, "G1", "G2")
     first = await broker.events(resource, "G2", 0)
     assert first == await broker.events(resource, "G2", 0)
@@ -91,6 +92,7 @@ async def test_events_replay_ack_and_backpressure() -> None:
     assert len(await broker.events(resource, "G2", 0)) == 256
     await broker.acknowledge(resource, "G2", 257)
     assert resource not in broker._resources
+    assert broker.emitted_events == 257
 
 
 def test_sdk_codec_preserves_types_and_all_fields() -> None:

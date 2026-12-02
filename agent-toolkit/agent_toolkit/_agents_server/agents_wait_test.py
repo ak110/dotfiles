@@ -8,8 +8,16 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, result_projection, shared_layout, shared_roots, state
+from agent_toolkit._agents_server import (
+    agents_wait,
+    delegation_ownership,
+    result_projection,
+    shared_layout,
+    shared_roots,
+    state,
+)
 from agent_toolkit._atk import managed_temp
+from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_wait_support import _running_body, _wait_for_session_1_result, _write_own_status
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
@@ -468,6 +476,117 @@ def test_wait_displays_recovered_continuation_without_redelivering_result(
 
 
 @pytest.mark.parametrize(
+    "mode",
+    [
+        "same",
+        "simultaneous",
+        "target",
+        "branch",
+        "stale",
+        "restarted",
+        "finalized",
+        "killed",
+        "foreign",
+        "malformed",
+        "transferred-in",
+        "transferred-in-finalized",
+        "transferred-in-stopped",
+        "transferred-out",
+    ],
+)
+def test_wait_groups_only_current_ready_lanes_for_one_destination(
+    wait_environment: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+) -> None:
+    old_id, new_id = "session-2", "session-3"
+    if mode.startswith("transferred-"):
+        previous, successor = ("root-session", "other-root") if mode == "transferred-out" else ("other-root", "root-session")
+        delegation_ownership.move(
+            old_id, previous=previous, successor=successor, source=(previous, f"{previous}.json"), root=tmp_path
+        )
+    roles = pathlib.Path(agents_wait.__file__).resolve().parents[2] / "skills" / "delegate" / "roles"
+    role = roles / "exec.subagent.md"
+    worktree = tmp_path / "target"
+    ready = "統合準備完了\n統合区分: マージあり"
+    existing = {
+        "owner_agent_id": "different-owner" if mode == "foreign" else "main",
+        "pending_observation": False,
+        "kill_requested": mode == "killed",
+    }
+    monkeypatch.setattr(
+        agents_wait.continuation_wait.session_state,
+        "read_state",
+        lambda owner: (
+            {"agents_server_sessions": {old_id: existing}}
+            if (owner == "other-root") == mode.startswith("transferred-in")
+            else {}
+        ),
+    )
+    original_resolve = session_registry.resolve
+
+    def resolve(identifier: str, **kwargs: Any) -> session_registry.SessionResolution:
+        if identifier not in {old_id, new_id}:
+            return original_resolve(identifier, **kwargs)
+        old = identifier == old_id
+        base = worktree if not old or mode != "target" else tmp_path / "other"
+        branch = "develop" if not old or mode != "branch" else "other"
+        inputs = (
+            f"{task_documents.task_prompt_header(role)}\n入力:\n担当種別: レーン担当\n"
+            f"レーン識別子: lane-{identifier[-1]}\n統合先worktree: {base}\n統合先branch: {branch}"
+        )
+        if old and mode == "malformed":
+            inputs += "\n廃止済みの入力形式"
+        body = "統合完了" if old and mode in {"finalized", "transferred-in-finalized"} else ready
+        sequence = 1 if old and mode == "stale" else 2
+        info = session_registry.ResumeInfo(
+            engine="codex",
+            cwd=str(tmp_path),
+            model=None,
+            effort=None,
+            model_type=None,
+            launch_kind="delegate",
+            turn_seq=2,
+            status="completed",
+            session_updated_at="2026-09-15T00:00:01+00:00",
+            launch_info=session_registry.LaunchInfo(prompt=inputs, final_responses=((sequence, body),)),
+        )
+        resolution = (
+            session_registry.Resolution.RUNNING if old and mode == "restarted" else session_registry.Resolution.TERMINAL
+        )
+        if old and mode == "transferred-in-stopped":
+            resolution = session_registry.Resolution.RELEASED
+        return session_registry.SessionResolution(resolution, resume_info=info)
+
+    monkeypatch.setattr(session_registry, "resolve", resolve)
+    wait_environment.mkdir(parents=True, exist_ok=True)
+    saved = (old_id, new_id) if mode == "simultaneous" else (new_id,)
+    for identifier in saved:
+        (wait_environment / f"{identifier}.json").write_text(
+            json.dumps({"session_id": identifier, "status": "completed"}), encoding="utf-8"
+        )
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "wait"])
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert next(row for row in rows if row["session_id"] == new_id)["status"] == "completed"
+    if mode == "transferred-in":
+        (notice,) = [row for row in rows if row["session_id"] == old_id]
+        assert notice["status"] == "awaiting_reply"
+        assert "agent_message" not in notice and "agent_message_path" not in notice
+    if mode in {"transferred-out", "transferred-in-finalized", "transferred-in-stopped"}:
+        assert all(row["session_id"] != old_id for row in rows)
+    actions = [row["next_action"] for row in rows if "集約候補" in row.get("next_action", "")]
+    if mode in {"same", "simultaneous", "transferred-in"}:
+        (action,) = actions
+        assert str(worktree) in action and "develop" in action
+        assert "lane-2" in action and "lane-3" in action and "代表レーンへ" in action
+    else:
+        assert not actions
+
+
+@pytest.mark.parametrize(
     ("label", "expected"),
     [("exec-review", "references/reviewee.md"), ("lane-reader-fit-review", "reader-fit-review.parent.md"), ("lane-exec", None)],
 )
@@ -533,6 +652,25 @@ def test_orchestrator_wait_returns_on_process_loop_signal_only_for_the_orchestra
     assert "公開を急ぐ" in rows[0]["agent_message"] and "`atk agents wait`を再実行" in rows[0]["next_action"]
     assert not process_loop_log.read_instructions()
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0.0)
+    with pytest.raises(SystemExit, match="3"):
+        atk.main(["agents", "wait"])
+    assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"
+
+
+def test_orchestrator_wait_reports_service_load_at_deadline(monkeypatch, wait_environment, capsys):
+    _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0.0)
+    notices = iter(("agents_serverの負荷が注意線を超えた", ""))
+    monkeypatch.setattr(
+        agents_wait.process_loop_schedule, "claim_service_load_notice", lambda session_id, *, environ: next(notices)
+    )
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "wait"])
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "process_loop_signal"
+    assert result["agent_message"] == "agents_serverの負荷が注意線を超えた"
     with pytest.raises(SystemExit, match="3"):
         atk.main(["agents", "wait"])
     assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"

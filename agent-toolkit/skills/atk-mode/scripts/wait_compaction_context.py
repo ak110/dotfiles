@@ -9,7 +9,8 @@ import os
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import shared_roots, status_reader, wait_targets
+from agent_toolkit._agents_server import shared_roots, wait_targets
+from agent_toolkit._common import status_reader
 from agent_toolkit._common.bash_invocations import extract_bash_invocations
 from agent_toolkit._common.shell_tokens import is_atk_command
 

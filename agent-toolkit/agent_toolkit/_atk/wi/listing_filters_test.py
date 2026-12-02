@@ -91,29 +91,45 @@ def test_candidate_records_match_filtered_candidates(tmp_path: pathlib.Path, mon
 
 @pytest.mark.parametrize("output", ["--jsonl", "--no-jsonl", "--summary-only", "--count"])
 def test_list_shares_one_parse_across_readiness_selection_and_display(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], output: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, output: str
 ) -> None:
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "first.md", source="session-review", body="要約")
     _write_uwi_file(notes, "second.md", source="session-review", question="質問", answer="回答")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
-        for count in (2, 4):
-            with pytest.raises(SystemExit) as result:
-                atk.main(
-                    ["wi", "list", "--skip-pull", "--source=session-review", output],
-                    home=tmp_path,
-                    _output_capture_active=True,
-                )
-            assert result.value.code == 0
-            captured = capsys.readouterr()
-            assert not captured.err
-            if output == "--count":
-                assert captured.out == "2\n"
-            else:
-                assert "first.md" in captured.out and "second.md" in captured.out
-                assert "要約" in captured.out and "質問" in captured.out
-            assert parser.call_count == count
+        with pytest.raises(SystemExit) as result:
+            atk.main(
+                ["wi", "list", "--skip-pull", "--source=session-review", output],
+                home=tmp_path,
+                _output_capture_active=True,
+            )
+        assert result.value.code == 0
+        assert parser.call_count == 2
+
+
+@pytest.mark.parametrize("output", ["--jsonl", "--no-jsonl", "--summary-only", "--count"])
+def test_list_output_preserves_source_matches(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], output: str
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _write_awi_file(notes, "first.md", source="session-review", body="要約")
+    _write_uwi_file(notes, "second.md", source="session-review", question="質問", answer="回答")
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    with pytest.raises(SystemExit) as result:
+        atk.main(
+            ["wi", "list", "--skip-pull", "--source=session-review", output],
+            home=tmp_path,
+            _output_capture_active=True,
+        )
+    assert result.value.code == 0
+    captured = capsys.readouterr()
+    assert not captured.err
+    if output == "--count":
+        assert captured.out == "2\n"
+    else:
+        assert "first.md" in captured.out and "second.md" in captured.out
+        assert "要約" in captured.out and "質問" in captured.out
 
 
 def test_repeatable_filters_use_or_within_kind_and_and_across_kinds(

@@ -83,7 +83,7 @@ def _run(
         return {"subscription_candidates": candidates}
     slot = args.slot or os.environ.get(weekly_schedule.SLOT_ENV)
     if not slot:
-        slot = weekly_schedule.slot_id("research", weekly_schedule.latest_slot(datetime.datetime.now(datetime.UTC)))
+        slot = weekly_schedule.slot_id("research", weekly_schedule.manual_slot(datetime.datetime.now(datetime.UTC)))
     work, _date = weekly_schedule.parse_slot_id(slot)
     if work != "research":
         raise ValueError(f"外部情報の調査の回ではない: {slot}")

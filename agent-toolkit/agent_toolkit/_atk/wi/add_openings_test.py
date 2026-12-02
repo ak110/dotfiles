@@ -10,7 +10,6 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._atk.wi import add as add_module
 from agent_toolkit._atk.wi import add_reports
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as uwi_module
@@ -22,14 +21,12 @@ from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_note
 @pytest.mark.parametrize("operation", ["add", "edit"])
 @pytest.mark.parametrize("entry_type", ["awi", "uwi"])
 @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
-def test_public_dry_run_compares_received_opening(tmp_path, monkeypatch, capsys, operation, entry_type, newline):
+def test_public_dry_run_extracts_received_opening(tmp_path, monkeypatch, capsys, operation, entry_type, newline):
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     opening = "# 表題\n\n質問と理由。  \n\n```text\n## 引用\n```\n\n\n".replace("\n", newline)
     body = tmp_path / "draft.md"
     body.write_bytes((opening + "## 反映内容と反映先\n対象\n".replace("\n", newline)).encode())
-    comparison = tmp_path / "opening.md"
-    comparison.write_bytes(opening.encode())
     argv = ["wi", operation, "--target-repo", "github.com/example/repo", "--body-file", str(body), "--dry-run"]
     stored = None
     original = b""
@@ -45,7 +42,7 @@ def test_public_dry_run_compares_received_opening(tmp_path, monkeypatch, capsys,
     elif entry_type == "uwi":
         argv.extend(["--type=uwi", "--question-type=yes-no"])
     with pytest.raises(SystemExit) as result:
-        atk.main([*argv, "--compare-opening-file", str(comparison)], home=tmp_path)
+        atk.main(argv, home=tmp_path)
     assert result.value.code == 0
     output = capsys.readouterr()
     saved = re.search(r"^冒頭保存先: (.+)$", output.out, re.MULTILINE)
@@ -75,171 +72,11 @@ def test_public_dry_run_updates_same_opening_output(tmp_path, monkeypatch, capsy
         assert result.value.code == 0
         assert saved.read_bytes().startswith(f"# {heading}".encode())
         capsys.readouterr()
+    before = body.read_bytes()
     with pytest.raises(SystemExit) as result:
-        atk.main([*argv, "--opening-output", str(saved), "--compare-opening-file", str(saved)], home=tmp_path)
+        atk.main([*argv, "--opening-output", str(body)], home=tmp_path)
     assert result.value.code != 0
-    assert saved.read_bytes().startswith("# 修正".encode())
-
-
-@pytest.mark.parametrize("difference", ["body", "newline", "trailing", "missing", "encoding"])
-@pytest.mark.parametrize("operation", ["add", "edit"])
-def test_public_dry_run_rejects_changed_or_unreadable_opening(tmp_path, monkeypatch, capsys, operation, difference):
-    notes = _setup_notes(tmp_path)
-    _patch_cmd_add_operations(monkeypatch)
-    opening = "# 表題\n\n説明\n\n"
-    args = _cmd_add_args(tmp_path, opening + "## 反映内容と反映先\n対象\n", dry_run=True)
-    comparison = tmp_path / "opening.md"
-    if difference != "missing":
-        expected = {
-            "body": opening.replace("説明", "変更"),
-            "newline": opening.replace("\n", "\r\n"),
-            "trailing": opening[:-1],
-            "encoding": "",
-        }[difference]
-        comparison.write_bytes(b"\xff" if difference == "encoding" else expected.encode())
-    argv = [
-        "wi",
-        operation,
-        "--target-repo",
-        args.target_repo,
-        "--body-file",
-        args.body_file[0],
-        "--dry-run",
-        "--compare-opening-file",
-        str(comparison),
-    ]
-    stored = None
-    original = b""
-    if operation == "edit":
-        stored = _write_awi_file(notes, "draft.md", target_repo=args.target_repo)
-        original = stored.read_bytes()
-        argv.insert(2, "draft.md")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-    with pytest.raises(SystemExit) as result:
-        atk.main(argv, home=tmp_path)
-    assert result.value.code != 0
-    output = capsys.readouterr()
-    assert "冒頭保存先:" not in output.out
-    assert str(comparison) in output.err
-    assert "次の操作:" in output.err
-    if stored is not None:
-        assert stored.read_bytes() == original
-
-
-@pytest.mark.parametrize("comparison", ["matching", "changed", "none"])
-@pytest.mark.parametrize("operation", ["add", "edit"])
-def test_public_save_compares_opening_before_writing(tmp_path, monkeypatch, capsys, operation, comparison):
-    notes = _setup_notes(tmp_path)
-    pushed: list[object] = []
-    if operation == "add":
-        _patch_cmd_add_operations(monkeypatch)
-        monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *args, **_kwargs: pushed.append(args))
-    opening = "# 表題\n\n説明\n\n"
-    body = tmp_path / "draft.md"
-    body.write_text(opening + "## 反映内容と反映先\n対象\n", encoding="utf-8")
-    expected = tmp_path / "opening.md"
-    expected.write_text(opening if comparison == "matching" else opening.replace("説明", "変更"), encoding="utf-8")
-    argv = ["wi", operation, "--target-repo", "github.com/example/repo", "--body-file", str(body)]
-    stored = None
-    original = b""
-    if operation == "edit":
-        stored = _write_awi_file(notes, "draft.md", target_repo="github.com/example/repo")
-        original = stored.read_bytes()
-        argv.insert(2, "draft.md")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-    if comparison != "none":
-        argv.extend(["--compare-opening-file", str(expected)])
-    with pytest.raises(SystemExit) as result:
-        atk.main(argv, home=tmp_path)
-    output = capsys.readouterr()
-    saved = list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
-    if comparison == "changed":
-        assert result.value.code == 1
-        assert "原稿の冒頭と比較ファイルが一致しない" in output.err and "次の操作:" in output.err
-        assert not pushed
-        if stored is None:
-            assert not saved
-        else:
-            assert stored.read_bytes() == original
-    else:
-        assert result.value.code == 0, output.err
-        if stored is None:
-            assert len(saved) == 1 and "説明" in saved[0].read_text(encoding="utf-8")
-        else:
-            assert stored.read_bytes() != original and "説明" in stored.read_text(encoding="utf-8")
-
-
-@pytest.mark.parametrize("comparison", ["matching", "changed", "missing"])
-def test_public_edit_compares_opening_even_without_changes(tmp_path, monkeypatch, capsys, comparison):
-    notes = _setup_notes(tmp_path)
-    stored = _write_awi_file(notes, "draft.md", target_repo="github.com/example/repo")
-    original = stored.read_bytes()
-    body = tmp_path / "draft.md"
-    body.write_bytes(original)
-    openings = add_module.compare_draft_openings([original.decode("utf-8")], [str(body)])
-    assert len(openings) == 1
-    opening = openings[0][1]
-    expected = tmp_path / "opening.md"
-    if comparison != "missing":
-        expected.write_text(opening if comparison == "matching" else opening + "変更\n", encoding="utf-8")
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-    argv = ["wi", "edit", "draft.md", "--body-file", str(body), "--compare-opening-file", str(expected)]
-    with pytest.raises(SystemExit) as result:
-        atk.main(argv, home=tmp_path)
-    output = capsys.readouterr()
-    assert stored.read_bytes() == original
-    if comparison == "matching":
-        assert result.value.code in (0, None), output.err
-        assert "差分なし" in output.out + output.err
-    else:
-        assert result.value.code == 1
-        assert str(expected) in output.err and "次の操作:" in output.err
-        assert "差分なし" not in output.out + output.err
-
-
-@pytest.mark.parametrize("mode", ["no-body", "append"])
-def test_public_edit_rejects_comparison_without_replacing_body(tmp_path, monkeypatch, capsys, mode):
-    notes = _setup_notes(tmp_path)
-    _patch_cmd_add_operations(monkeypatch)
-    stored = _write_awi_file(notes, "draft.md", target_repo="github.com/example/repo")
-    original = stored.read_bytes()
-    comparison = tmp_path / "opening.md"
-    comparison.write_text("# 表題\n\n", encoding="utf-8")
-    argv = ["wi", "edit", "draft.md", "--compare-opening-file", str(comparison)]
-    if mode == "append":
-        body = tmp_path / "append.md"
-        body.write_text("追記\n", encoding="utf-8")
-        argv.extend(["--append", "--body-file", str(body)])
-    with pytest.raises(SystemExit) as result:
-        atk.main(argv, home=tmp_path)
-    assert result.value.code == 2
-    assert "--body-file" in capsys.readouterr().err
-    assert stored.read_bytes() == original
-
-
-@pytest.mark.parametrize("comparisons", ["matching", "swapped", "short", "long"])
-def test_public_dry_run_matches_each_opening_to_its_source(tmp_path, monkeypatch, capsys, comparisons):
-    notes = _setup_notes(tmp_path)
-    _patch_cmd_add_operations(monkeypatch)
-    argv = ["wi", "add", "--target-repo", "github.com/example/repo", "--dry-run"]
-    paths = []
-    for index in range(2):
-        body = tmp_path / f"body-{index}.md"
-        opening = tmp_path / f"opening-{index}.md"
-        text = f"# 表題{index}\n\n説明\n\n"
-        body.write_text(text + "## 反映内容と反映先\n対象\n", encoding="utf-8")
-        opening.write_text(text, encoding="utf-8")
-        argv.extend(["--body-file", str(body)])
-        paths.append(opening)
-    selected = {"matching": paths, "swapped": list(reversed(paths)), "short": paths[:1], "long": paths + paths[:1]}
-    for path in selected[comparisons]:
-        argv.extend(["--compare-opening-file", str(path)])
-    with pytest.raises(SystemExit) as result:
-        atk.main(argv, home=tmp_path)
-    assert result.value.code == (0 if comparisons == "matching" else 1)
-    output = capsys.readouterr()
-    assert output.out.count("冒頭保存先:") == (2 if comparisons == "matching" else 0)
-    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+    assert body.read_bytes() == before
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
@@ -325,14 +162,14 @@ def test_wrapped_uwi_preview_matches_saved_question(tmp_path, monkeypatch, capsy
     assert dry_run.value.code == 0, capsys.readouterr().err
     assert preview.read_bytes() == opening.replace("\n", newline).encode()
     with pytest.raises(SystemExit) as save:
-        atk.main([*argv, "--compare-opening-file", str(preview)], home=tmp_path)
+        atk.main(argv, home=tmp_path)
     assert save.value.code == 0, capsys.readouterr().err
     expected_question = "## 質問\n\n" + opening
     saved = [path for path in notes.rglob("*.md") if expected_question in path.read_text(encoding="utf-8")]
     assert len(saved) == 1
 
 
-@pytest.mark.parametrize("mode", ["dry-run", "save-compare", "save"])
+@pytest.mark.parametrize("mode", ["dry-run", "save"])
 def test_uwi_with_empty_opening_is_rejected_before_save(tmp_path, monkeypatch, capsys, mode):
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
@@ -350,8 +187,6 @@ def test_uwi_with_empty_opening_is_rejected_before_save(tmp_path, monkeypatch, c
     ]
     if mode == "dry-run":
         argv.append("--dry-run")
-    elif mode == "save-compare":
-        argv.extend(["--compare-opening-file", str(tmp_path / "missing.md")])
     with pytest.raises(SystemExit) as result:
         atk.main(argv, home=tmp_path)
     assert result.value.code != 0

@@ -17,7 +17,7 @@ from agent_toolkit._common.next_action import ActionableError
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 # 本番は委譲先へ全体作業契約の手順書を、役割のplugin rootからのこの相対パスで示す（`launch_requests.handoff_notice`）。
-_WORK_CONTRACT_PROCEDURE = "skills/work-contract/SKILL.md"
+_WORK_CONTRACT_PROCEDURE = "skills/work-contract/references/continuing-work.md"
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])

@@ -21,13 +21,13 @@ agent-toolkitを導入すると、同じマーケットプレイスのagent-basi
 ## Codexへの導入
 
 Codexのプラグイン画面で`ak110-dotfiles`マーケットプレイスの`agent-basics`を選び、プロジェクトで有効にする。
-基本の起動スキルと読込表はClaude Codeと共通であり、ツール`Skill`を使えない環境では該当する`SKILL.md`を読む。
+基本の起動スキルと読込表はClaude Codeと共通である。
 agent-toolkitと併用する場合は、Codexでは両プラグインを明示的に導入・更新する。
 
 ## Agent Plugins 1.0.0
 
 `agent-basics/plugin.json`と同じディレクトリの`skills/`を、Agent Plugins対応ホストへ渡す。
-manifestはClaude固有の依存宣言を持たず、独立パッケージとして利用できる。
+独立パッケージとして利用できる。
 
 ## 単独導入のbootstrap
 
@@ -44,8 +44,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/ak110/dotfiles/master/instal
 pwsh -NoProfile -File ./install-claude.ps1 -BasicsOnly
 ```
 
-Bash版の単独導入はJSONの読取りに既存のPython 3を使う。
-PowerShell版はPowerShellのJSON処理を使う。
+Bash版の単独導入はPython 3を前提とする。
 uvはtoolkitも導入する場合の前提である。
 
 ## 適用範囲
@@ -55,6 +54,18 @@ uvはtoolkitも導入する場合の前提である。
 認可・WI・委譲・セッション管理・完了報告には、利用するプロジェクトの手順を適用する。
 agent-toolkitはこれらの運用を提供し、品質判断でagent-basicsを参照する。
 併用時の導入と最初の操作は[agent-toolkitのREADME](https://github.com/ak110/dotfiles/tree/master/agent-toolkit)を参照。
+
+## 動画制作
+
+短編や長編の動画を作るときは [video-production](skills/video-production/SKILL.md) を使う。
+手元素材で全編を試写してから、有料生成が必要なカットと費用を確かめる。
+
+- Claude Codeは `/agent-basics:video-production` を起動する。
+- Codexはagent-basicsを有効にし、スキルの選択欄から `video-production` を選ぶ。
+- Agent Plugins対応ホストは、プラグインの `video-production` を選ぶ。
+  スキルを選べないホストでは、上のリンクから手順を開く。
+
+所定の動画生成サービスや有料契約は不要で、試写と差し替えには手元の編集環境を使う。
 
 ## Web実装の追加ガイド
 

@@ -37,16 +37,16 @@ def resolve(
     return path
 
 
-def render(paths: Sequence[pathlib.Path]) -> str:
+def render(paths: Sequence[pathlib.Path], *, track_changes: bool = False) -> str:
     rendered = []
     for path in dict.fromkeys(paths):
         raw = path.read_bytes()
         owner = next((parent.parent for parent in path.parents if parent.name == "skills"), path.parent)
         body = raw.decode("utf-8").replace("${CLAUDE_PLUGIN_ROOT}", str(owner)).rstrip("\n")
+        version = f"{_DIGEST_PREFIX}{hashlib.sha256(raw).hexdigest()}\n" if track_changes else ""
         rendered.append(
             auto_message(
-                f"{_PATH_PREFIX}{path}\n{_DIGEST_PREFIX}{hashlib.sha256(raw).hexdigest()}\n"
-                f"相対参照の基点: {path.parent}\n{body}",
+                f"{_PATH_PREFIX}{path}\n{version}相対参照の基点: {path.parent}\n{body}",
                 source="agents-server",
                 kind=_ELEMENT_KIND,
             )

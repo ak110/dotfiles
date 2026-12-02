@@ -3,7 +3,8 @@ import concurrent.futures
 import json
 import os
 import threading
-from unittest.mock import Mock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from mcp.types import CallToolRequestParams
@@ -80,6 +81,46 @@ def test_next_handoff_preserves_physical_parent_and_past_waiters(tmp_path):
     assert final.wait_stashes == (("initial", "root.json", "first"), ("middle", "root.json", "second"))
     assert ownership.children("middle", tmp_path) == []
     assert ownership.children("after", tmp_path) == [final]
+    ownership.refresh_statusline(tmp_path)
+    saved = tmp_path / "agents-server" / "delegation-statusline.json"
+    assert json.loads(saved.read_text(encoding="utf-8")) == {
+        "version": 1,
+        "sessions": [{"session_id": "child", "owner": "after", "source_root": "initial", "source_writer": "root.json"}],
+    }
+    saved.unlink()
+    ownership.refresh_statusline(tmp_path)
+    assert json.loads(saved.read_text(encoding="utf-8"))["sessions"][0]["owner"] == "after"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("conflict", [True, False])
+async def test_partial_batch_transfer_refreshes_statusline(tmp_path, monkeypatch, conflict):
+    target = {"generation": "current", "process": service_transport.process_identity(os.getpid())}
+    handoff = _coordinator(tmp_path / "services" / "agents-server", target)
+    children = ("first", "second")
+    monkeypatch.setattr(handoff, "_require_predecessor", AsyncMock())
+    monkeypatch.setattr(handoff, "_physical_parent", lambda _: "former")
+    monkeypatch.setattr(handoff, "_wait_source", lambda *_: ("former", "root.json"))
+    monkeypatch.setattr(session_registry, "delegation_children", lambda **_: {"former": children})
+
+    def resolve(child, **_):
+        if child == "second" and not conflict:
+            raise OSError("状態を読み取れない")
+        return SimpleNamespace(released_reason=None)
+
+    monkeypatch.setattr(session_registry, "resolve", resolve)
+    move = ownership.move
+    monkeypatch.setattr(ownership, "move", lambda child, **request: move(child, **request) if child == "first" else None)
+
+    error, message = (ActionableError, "所有者が並行更新されました") if conflict else (OSError, "状態を読み取れない")
+    with pytest.raises(error, match=message):
+        await handoff._handoff_sessions("next", Mock(), predecessor="former", identifier=None)  # pylint: disable=protected-access
+
+    assert [row.session_id for row in ownership.children("next", tmp_path)] == ["first"]
+    display = json.loads((tmp_path / "agents-server" / "delegation-statusline.json").read_text(encoding="utf-8"))
+    assert display["sessions"] == [
+        {"session_id": "first", "owner": "next", "source_root": "former", "source_writer": "root.json"}
+    ]
 
 
 def test_wait_reads_only_transferred_material_from_old_inbox_and_stash(tmp_path, capsys, monkeypatch):
@@ -347,8 +388,20 @@ async def _grandchild_scenario(tmp_path, monkeypatch, capsys):
         denied = await call(parent, "transfer_ownership", session_id="grandchild")
         assert denied.is_error and "turnを実行中" in str(denied.content) and "次の操作:" in str(denied.content)
         _complete(child)
-        taken = await call(parent, "transfer_ownership", session_id="grandchild")
+        with monkeypatch.context() as failing:
+            failing.setattr(ownership, "atomic_write", Mock(side_effect=OSError("表示参照を書き込めない")))
+            taken = await call(parent, "transfer_ownership", session_id="grandchild")
         assert not taken.is_error and taken.structured_content["sessions"] == [{"session_id": "grandchild", "owner": "parent"}]
+        assert "session_id=grandchild" in taken.structured_content["warnings"][0]
+        display = tmp_path / "agents-server" / "delegation-statusline.json"
+        assert not display.exists()
+        own = ownership.lookup("grandchild", tmp_path)
+        repaired = await call(parent, "transfer_ownership", session_id="grandchild")
+        assert not repaired.is_error and "warnings" not in repaired.structured_content
+        assert ownership.lookup("grandchild", tmp_path) == own
+        assert json.loads(display.read_text(encoding="utf-8"))["sessions"] == [
+            {"session_id": "grandchild", "owner": "parent", "source_root": "middle", "source_writer": "root.json"}
+        ]
         assert not (await call(parent, "show", session_id="grandchild")).is_error
         assert not (await call(parent, "send_message", session_id="grandchild", prompt="続行")).is_error
         assert delivered == ["続行"]
@@ -437,6 +490,11 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, repla
         taken = await service.call_tool(None, CallToolRequestParams(name="transfer_ownership", arguments=arguments))
     assert not taken.is_error, taken.content
     assert taken.structured_content["sessions"] == [{"session_id": "child", "owner": "next"}]
+    display = json.loads((tmp_path / "agents-server" / "delegation-statusline.json").read_text(encoding="utf-8"))
+    assert display == {
+        "version": 1,
+        "sessions": [{"session_id": "child", "owner": "next", "source_root": "former", "source_writer": "root.json"}],
+    }
     shared_layout.status_directory("next", tmp_path).mkdir(parents=True, exist_ok=True)
     try:
         _assert_successor_receives_once(tmp_path, monkeypatch, capsys, received=received)

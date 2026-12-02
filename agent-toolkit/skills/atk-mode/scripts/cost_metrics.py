@@ -14,20 +14,30 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from agent_toolkit._agents_server import record_paths
+from agent_toolkit._agents_server import record_paths, tool_call_metrics
 from agent_toolkit._atk import review_table, review_table_format, session_record_format
 from agent_toolkit._atk.wi import layout as wi_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
-from agent_toolkit._common import host_homes, model_pricing, private_notes, session_cost, session_record_paths
+from agent_toolkit._common import (
+    host_homes,
+    model_pricing,
+    private_notes,
+    review_batch_observation,
+    session_cost,
+    session_record_paths,
+    state_paths,
+)
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.session_family import _scan_record_metadata
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
+from session_ci_failure_evidence import collect as collect_ci_failure
 from session_evidence_catalog import _workflow_evidence
 from session_evidence_extract import _CollectedRecord, _load_records, _parse_timestamp, _Record, _Runtime
 from session_evidence_hook_notices import _hook_notice_events
 from session_evidence_records import _collect_records
 from session_evidence_stats import _add_tokens, _codex_normalized_tokens, _parse_cli_timestamp, _stats_summary_data
+from session_mcp_tool_metrics import measure as measure_mcp_tool_calls
 from session_quality_metrics import collect_quality_events, first_pass_metrics
 
 _TOKEN_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
@@ -322,6 +332,8 @@ def _session_metrics(
     since: datetime.datetime,
     until: datetime.datetime,
     codex_archive: Path | None = None,
+    *,
+    include_ci_success_urls: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     sessions, candidates, coverage = _scan_sessions(roots, since, codex_archive)
     cli_resolved: dict[str, _Runtime] = {}
@@ -381,7 +393,9 @@ def _session_metrics(
         )
         item = family[0]
         workflow, _ = _workflow_evidence(item)
-        for quality in first_pass_metrics(collect_quality_events(family, workflow), since, until):
+        for quality in first_pass_metrics(
+            collect_quality_events(family, workflow), since, until, include_ci_success_urls=include_ci_success_urls
+        ):
             weeks[quality["week"]]["first_pass"].append(quality)
         scopes = ("all", "process-wi") if workflow == "process-wi" else ("all",)
         for scope in scopes:
@@ -432,12 +446,91 @@ def _session_cwd(records: list[_Record]) -> str | None:
     return None
 
 
+_CI_COMPARISON_FIELDS = ("commit", "workflow_id", "event", "head_repository_id", "head_branch", "pull_request")
+
+
+def _ci_comparison_key(row: dict[str, Any]) -> tuple[Any, ...] | None:
+    event = row.get("event")
+    if event not in {"push", "pull_request", "pull_request_target"} or not isinstance(row.get("run_number"), int):
+        return None
+    fields = _CI_COMPARISON_FIELDS[:-1] if event == "push" else _CI_COMPARISON_FIELDS
+    key = tuple(row.get(name) for name in ("repository", *fields))
+    return key if all(value is not None for value in key) else None
+
+
+def _possible_prior_identity(candidate: dict[str, Any], failure: dict[str, Any]) -> bool:
+    earlier = candidate.get("run_number")
+    later = failure.get("run_number")
+    if isinstance(earlier, int) and isinstance(later, int) and earlier >= later:
+        return False
+    fields = _CI_COMPARISON_FIELDS[:-1] if failure.get("event") == "push" else _CI_COMPARISON_FIELDS
+    return all(
+        left is None or right is None or left == right
+        for name in fields
+        for left, right in [(candidate.get(name), failure.get(name))]
+    )
+
+
+def _add_ci_failure_evidence(weeks: dict[str, dict[str, Any]]) -> None:
+    by_url: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    success_urls: set[str] = set()
+    for week in weeks.values():
+        for quality in week["first_pass"]:
+            if quality["stage"] == "ci":
+                for unit in quality["units"]:
+                    if run_url := unit.get("run_url"):
+                        by_url[run_url].append(unit)
+                    if success_url := unit.pop("ci_success_url", None):
+                        success_urls.add(success_url)
+    if not by_url:
+        return
+    evidence = {url: collect_ci_failure(url) for url in by_url}
+    failure_repos = {url.rpartition("/actions/runs/")[0] for url in by_url}
+    success_evidence = {
+        url: collect_ci_failure(url, metadata_only=True)
+        for url in sorted(success_urls.difference(by_url))
+        if url.rpartition("/actions/runs/")[0] in failure_repos
+    }
+    evidence.update(success_evidence)
+    incomplete: dict[str, list[tuple[str, dict[str, Any]]]] = collections.defaultdict(list)
+    for url, row in evidence.items():
+        if _ci_comparison_key(row) is None:
+            incomplete[url.rpartition("/actions/runs/")[0]].append((url, row))
+    first: dict[tuple[Any, ...], str] = {}
+    for url, row in sorted(evidence.items(), key=lambda pair: (pair[1].get("run_number") or 0, pair[0])):
+        key = _ci_comparison_key(row)
+        if key is not None:
+            earlier = first.setdefault(key, url)
+            if earlier != url:
+                row = {"excluded": "同じcommit・workflow・起動条件の後続実行", "first_run_url": earlier}
+        elif "jobs" in row:
+            row = {**row, "rerun_comparison_missing": "別の実行と同じ起動条件かを特定できない"}
+        if not (units := by_url.get(url)):
+            continue
+        if "jobs" in row and any(
+            prior != url and _possible_prior_identity(candidate, row)
+            for prior, candidate in incomplete[url.rpartition("/actions/runs/")[0]]
+        ):
+            row.setdefault("rerun_comparison_missing", "先行の候補を同じ起動条件か比較できない")
+        units[0]["ci_failure_evidence"] = row
+        for unit in units[1:]:
+            unit["ci_failure_evidence"] = {"excluded": "同じ初回実行の重複記録", "first_run_url": url}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--since", required=True, metavar="DATE", help="開始日時（必須）。日付・ISO 8601、時差なしはローカル時刻。"
     )
     parser.add_argument("--until", metavar="DATE", help="終了日時。省略時は実行時刻。日付はローカル0時。")
+    parser.add_argument(
+        "--batch-observation", action="store_true", help="振り返りbatchの起動区間ごとの工程観測だけを集計する。"
+    )
+    parser.add_argument(
+        "--ci-failure-evidence",
+        action="store_true",
+        help="初回CI失敗の分類材料をGitHub Actionsから取得する。通常の集計は記録だけを読む。",
+    )
     parser.add_argument(
         "--claude-projects-dir", type=Path, metavar="DIR", help="Claude記録ディレクトリのパス。省略時は~/.claude/projects。"
     )
@@ -462,6 +555,10 @@ def main(argv: list[str] | None = None) -> int:
         until = _parse_cli_timestamp(args.until) if args.until else datetime.datetime.now().astimezone()
         if since > until:
             raise ValueError("開始が終了より後である")
+        if args.batch_observation:
+            summary = review_batch_observation.summarize(state_paths.state_dir() / "run-skill", since, until)
+            print(json.dumps({"kind": "batch-observation", **summary}, ensure_ascii=False))
+            return 0
         weeks: dict[str, dict[str, Any]] = {}
         day = datetime.date.fromisoformat(_week(since))
         while day.isoformat() <= _week(until):
@@ -480,9 +577,14 @@ def main(argv: list[str] | None = None) -> int:
         scan_roots = {key: str(value) for key, value in roots.items()}
         if archive_root is not None:
             scan_roots["codex_archive"] = str(archive_root)
-        coverage, session_rows = _session_metrics(roots, weeks, since, until, codex_archive=archive_root)
+        coverage, session_rows = _session_metrics(
+            roots, weeks, since, until, codex_archive=archive_root, include_ci_success_urls=args.ci_failure_evidence
+        )
         notes = (args.private_notes or private_notes.default_private_notes()).expanduser().resolve()
         coverage.update(_queue_metrics(notes, weeks, since, until))
+        mcp_rows, coverage["mcp_tool_calls"] = measure_mcp_tool_calls(
+            state_paths.state_dir() / tool_call_metrics.FILE_NAME, since, until, _week
+        )
     except (ValueError, OSError, yaml.YAMLError, subprocess.CalledProcessError) as error:
         print(
             json.dumps(
@@ -495,6 +597,8 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         return 2
+    if args.ci_failure_evidence:
+        _add_ci_failure_evidence(weeks)
     for week in weeks.values():
         notices = week.pop("hook_notices")
         notice_counts: collections.Counter[tuple[Any, ...]] = collections.Counter()
@@ -530,7 +634,7 @@ def main(argv: list[str] | None = None) -> int:
             for runtime, info in coverage["by_runtime"].items()
         }
         print(json.dumps(week, ensure_ascii=False))
-    for row in session_rows:
+    for row in (*session_rows, *mcp_rows):
         print(json.dumps(row, ensure_ascii=False))
     print(
         json.dumps(

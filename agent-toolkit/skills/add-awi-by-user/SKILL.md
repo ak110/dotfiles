@@ -55,7 +55,10 @@ description: >
    - 原稿確定・不採用・登録0件の前にintake-requestの手順6を再点検する。
      選好を要する不採用はintake-requestの手順7で確認し、未調査や根拠の薄い候補の撤回だけなら残る検討へ戻る。
    - 起草者は`agent-toolkit:draft-wi/references/wi-saving.md`「保存前の確認」と、投入前レビューの起動契約`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の「入力」に従う。
-     原稿を原文と読み比べ、独立検収者が同書「原要求の検収結果」で合格を返した後に、`atk wi add --dry-run`で冒頭（H1から最初のH2まで）の抽出を確かめる。
+     新規原稿では`agent-toolkit:draft-wi/references/origin-and-approval.md`の「由来と`source`」で決めた値をfrontmatterに入れてから、検収者へ渡す。
+     更新では保存済みの値を保つ。
+     独立検収者が合格した原稿で実行したdry-runの冒頭と検収結果を受け取る。
+     CLIの選択と実行主体は同書「保存前の確認」に従い、起草者は同じdry-runを繰り返さない。
      保存する原稿は毎回同じ親契約で独立検収する。
      会話原本と起動発話の位置を渡し、同時にそろった原稿は識別子と原稿の所在を対応付ける。
      指摘は本書「指摘の分類と処置」で扱う。

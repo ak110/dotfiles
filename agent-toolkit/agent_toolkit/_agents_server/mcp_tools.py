@@ -354,13 +354,15 @@ def relay_result(
 @mcp.tool(
     name="send_to_user_preflight",
     title="完了報告の事前確認",
-    description="メイン専用。長い完了報告を書く前に引数なしで呼び、未読・未回収を確認する。報告が未読の資料や未回収の結果を欠いたまま届くのを防ぐ。送信は行わない。",
+    description="メイン専用。引数なしで未読・未回収を確認する。見送りを記した完了報告は送信前にdraftも渡して、現物確認を残していないか確かめる。送信は行わない。",
     annotations=ToolAnnotations(read_only_hint=True),
 )
 async def send_to_user_preflight(
     checked: Annotated[bool, Field(description="PreToolUse専用。呼出元は指定しない。")] = False,
     ready: Annotated[bool, Field(description="PreToolUse専用。未読・未回収がなければ真。")] = False,
+    draft: Annotated[str | None, Field(description="送信前に見送りを確認する完了報告の原稿。")] = None,
 ) -> dict[str, Any]:
+    del draft
     caller = runtime_environment.current()
     if (_UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment)) or not checked:
         raise ValueError("完了報告の事前確認を証明できない。メイン会話でPreToolUseを有効にする。")

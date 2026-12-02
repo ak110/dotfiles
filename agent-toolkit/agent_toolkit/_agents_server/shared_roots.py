@@ -34,8 +34,8 @@ from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import registry_forwarding
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
-lazy from agent_toolkit._agents_server import status_reader
 lazy from agent_toolkit._agents_server.retained_results import read_retained_result
+lazy from agent_toolkit._common import status_reader
 
 
 @dataclasses.dataclass(frozen=True)
@@ -126,6 +126,12 @@ def resolve_conversation_root(
         or _delegated_session.current_conversation_session_id(environment)
         or _process_loop_session_id(environment)
     )
+    return _resolve_conversation_root(current_session_id, state_root)
+
+
+def _resolve_conversation_root(
+    current_session_id: str | None, state_root: pathlib.Path | None, *, require_alias: bool = False
+) -> ConversationRootResolution | None:
     if current_session_id is None or not valid_session_id(current_session_id):
         return None
     alias_path = aliases_directory(state_root) / f"{current_session_id}.json"
@@ -133,7 +139,7 @@ def resolve_conversation_root(
     try:
         payload = json.loads(alias_path.read_text(encoding="utf-8"))
     except FileNotFoundError, OSError, UnicodeError, json.JSONDecodeError:
-        direct = status_directory(current_session_id, state_root).is_dir()
+        direct = not require_alias and status_directory(current_session_id, state_root).is_dir()
         return ConversationRootResolution(
             current_session_id=current_session_id,
             root_session_id=current_session_id,
@@ -153,11 +159,11 @@ def resolve_conversation_root(
         if mapping_confirmed:
             resolved_root_session_id = root_session_id
         else:
-            mapping_confirmed = status_directory(current_session_id, state_root).is_dir()
+            mapping_confirmed = not require_alias and status_directory(current_session_id, state_root).is_dir()
             resolved_root_session_id = current_session_id
     else:
         alias_valid = False
-        mapping_confirmed = status_directory(current_session_id, state_root).is_dir()
+        mapping_confirmed = not require_alias and status_directory(current_session_id, state_root).is_dir()
         resolved_root_session_id = current_session_id
     return ConversationRootResolution(
         current_session_id=current_session_id,
@@ -224,10 +230,13 @@ def resolve_status_owner_identity(
 
 
 def resolve_host_writer(identity: StatusFileIdentity, state_root: pathlib.Path | None) -> StatusFileIdentity:
-    if identity.host_session_id is None:
-        return identity
+    host = identity.host_session_id
+    return identity if host is None else _confirmed_host_writer(identity.root_session_id, host, state_root) or identity
+
+
+def _confirmed_host_writer(root: str, host: str, state_root: pathlib.Path | None) -> StatusFileIdentity | None:
     try:
-        paths = tuple(hosts_directory(identity.root_session_id, state_root).iterdir())
+        paths = tuple(hosts_directory(root, state_root).iterdir())
     except FileNotFoundError:
         paths = ()
     except OSError as error:
@@ -249,15 +258,11 @@ def resolve_host_writer(identity: StatusFileIdentity, state_root: pathlib.Path |
             payload = json.loads(path.read_text(encoding="utf-8"))
         except OSError, UnicodeError, json.JSONDecodeError:
             continue
-        if (
-            isinstance(payload, dict)
-            and payload.get("version") == 1
-            and payload.get("host_session_id") == identity.host_session_id
-        ):
+        if isinstance(payload, dict) and payload.get("version") == 1 and payload.get("host_session_id") == host:
             writers.append(path.stem)
     current_writers: list[str] = []
     cutoff = status_reader.heartbeat_cutoff()
-    for path in list_status_files(identity.root_session_id, state_root):
+    for path in list_status_files(root, state_root):
         try:
             payload = status_reader.read_payload(path)
         except (OSError, UnicodeError, ValueError) as error:
@@ -267,7 +272,7 @@ def resolve_host_writer(identity: StatusFileIdentity, state_root: pathlib.Path |
                     next_action="状態ファイルの読取権限とJSONを確認し、同じ待機操作を再実行する",
                 ) from error
             continue
-        if payload.get("host_session_id") != identity.host_session_id:
+        if payload.get("host_session_id") != host:
             continue
         if status_reader.heartbeat_is_current(payload, cutoff):
             current_writers.append(path.stem)
@@ -275,11 +280,11 @@ def resolve_host_writer(identity: StatusFileIdentity, state_root: pathlib.Path |
     if current_writers:
         writers = current_writers
     if not writers:
-        return identity
+        return None
     if len(writers) != 1:
         raise ActionableError(
             "委譲元sessionに対応する書込主体を一意に解決できません: "
-            f"host_session_id={identity.host_session_id}, writers={','.join(sorted(writers))}",
+            f"host_session_id={host}, writers={','.join(sorted(writers))}",
             next_action=(
                 recover_from_failure(
                     component="索引の書込主体",
@@ -290,7 +295,24 @@ def resolve_host_writer(identity: StatusFileIdentity, state_root: pathlib.Path |
             ),
         )
     writer_session_id = writers[0]
-    return StatusFileIdentity(identity.root_session_id, f"{writer_session_id}.json", writer_session_id)
+    return StatusFileIdentity(root, f"{writer_session_id}.json", writer_session_id)
+
+
+def _codex_wait_identity(environment: Mapping[str, str], state_root: pathlib.Path | None) -> StatusFileIdentity | None:
+    thread = environment.get("CODEX_THREAD_ID")
+    owner = _delegated_session.owner_session_id(environment)
+    if not thread or not owner or thread != _delegated_session.current_conversation_session_id(environment):
+        return None
+    resolution = _resolve_conversation_root(thread, state_root, require_alias=True)
+    if resolution is None or not resolution.mapping_confirmed:
+        return None
+    root = resolution.root_session_id
+    writer = _confirmed_host_writer(root, thread, state_root)
+    if writer is not None:
+        return writer
+    if root == thread:
+        return StatusFileIdentity(root, "root.json", None)
+    return None
 
 
 _EXPLICIT_ROOT_NEXT_ACTION = (
@@ -308,8 +330,9 @@ def resolve_wait_identity(
     ownerを持たないCodex最上位の会話は書込主体を環境から解決できない。この会話のMCPはプロセス専用ルートの
     `root.json`へ書くため、索引が確認済みのルートを指す場合だけ、そのルートの`root.json`を読む。
     """
-    inferred = resolve_conversation_root(environment, state_root)
-    identity = resolve_status_owner_identity(environment, state_root)
+    direct = _codex_wait_identity(environment, state_root)
+    inferred = None if direct is not None else resolve_conversation_root(environment, state_root)
+    identity = direct if direct is not None else resolve_status_owner_identity(environment, state_root)
     if explicit_root_session_id is None:
         if (
             identity is None
@@ -332,10 +355,15 @@ def resolve_wait_identity(
             next_action=_EXPLICIT_ROOT_NEXT_ACTION,
         )
 
-    if inferred is not None and inferred.mapping_confirmed and inferred.root_session_id != explicit_root_session_id:
+    confirmed_root = None
+    if direct is not None:
+        confirmed_root = direct.root_session_id
+    elif inferred is not None and inferred.mapping_confirmed:
+        confirmed_root = inferred.root_session_id
+    if confirmed_root is not None and confirmed_root != explicit_root_session_id:
         raise ActionableError(
             "確認済みのルートsessionと指定したroot_session_idが一致しません: "
-            f"conversation={inferred.root_session_id}, explicit={explicit_root_session_id}",
+            f"conversation={confirmed_root}, explicit={explicit_root_session_id}",
             next_action="`--root-session-id`を外して再実行する",
         )
     if identity is not None:

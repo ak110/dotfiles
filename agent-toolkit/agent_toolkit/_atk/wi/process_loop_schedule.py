@@ -32,6 +32,7 @@ from agent_toolkit._atk.wi import process_loop_log
 from agent_toolkit._common import display_time, process_loop_session, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.delegated_session import current_conversation_session_id, is_delegated
+lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
 
 ROTATE_SECONDS = 10800
 """前の区切り（統括の会話の開始）から区切りの時機を知らせるまでの秒数。  pyfltr: allow-comment"""
@@ -76,6 +77,7 @@ class RepositoryObservation:
     oldest_unpublished_at: float | None = None
     unreleased_at: float | None = None
     """系統ブランチが既定ブランチと異なり、既定ブランチへ未反映のcommitがある時の最古のcommitの時刻。  pyfltr: allow-comment"""
+    unpublished_urgent: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -124,16 +126,19 @@ def evaluate(now: float, context: Context) -> list[Item]:
     for repo in context.repositories:
         if repo.unpublished_wis >= 1 and repo.oldest_unpublished_at is not None:
             due = repo.unpublished_wis >= PUBLISH_COUNT or now - repo.oldest_unpublished_at >= PUBLISH_SECONDS
+            urgent = "、".join(repo.unpublished_urgent)
+            urgency = f" 優先WI {urgent} を含むため、汎用の期限を待たずに公開担当を起動する。" if urgent else ""
+            identity = f":urgent:{hashlib.sha256(urgent.encode()).hexdigest()[:16]}" if urgent else ""
             items.append(
                 Item(
-                    f"publish:{repo.target}:{repo.oldest_unpublished}:{int(due)}",
+                    f"publish:{repo.target}:{repo.oldest_unpublished}:{int(due)}{identity}",
                     "publish",
                     repo.target,
                     f"公開（{repo.target}）: 未公開の統合{repo.unpublished_wis}件、最古の未公開commit "
                     f"{display_time.format_display_time(repo.oldest_unpublished_at)}"
                     f"（{_elapsed(now - repo.oldest_unpublished_at)}経過）。"
                     f"汎用の期限（10件か最初の未公開commitから2時間30分）に{'達した' if due else '未達'}。"
-                    "期限に達したか、対象のプロジェクト規範が即時の公開を定める場合は公開担当を起動する",
+                    + (urgency or "期限に達したか、対象のプロジェクト規範が即時の公開を定める場合は公開担当を起動する"),
                 )
             )
         if repo.unreleased_at is not None:
@@ -330,6 +335,29 @@ def _branch(repo: Any) -> str | None:
     return current or None
 
 
+def _unpublished_urgent(names: set[str], target: str) -> tuple[str, ...]:
+    from agent_toolkit._atk.wi import layout, priority, uwi_scan  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi.entry_text import parse_frontmatter  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    notes = uwi_scan.private_notes_root()
+    if not names or notes is None:
+        return ()
+    result = []
+    for name in sorted(names):
+        path = layout.unique_dated_entry_path(notes, name)
+        if path is None:
+            continue
+        try:
+            parsed = parse_frontmatter(path.read_text(encoding="utf-8"))
+        except OSError, UnicodeError:
+            continue
+        if parsed is not None:
+            metadata, _ = parsed
+            if metadata.get("target_repo") == target and priority.priority_of(metadata) == priority.URGENT:
+                result.append(name)
+    return tuple(result)
+
+
 def observe_repository(repo: Any) -> RepositoryObservation | None:
     """登録対象の系統ブランチの未公開の統合と、既定ブランチへの未反映を観測する。  pyfltr: allow-comment"""
     branch = _branch(repo)
@@ -362,6 +390,7 @@ def observe_repository(repo: Any) -> RepositoryObservation | None:
         oldest[0] if oldest else None,
         oldest[1] if oldest else None,
         unreleased_at,
+        _unpublished_urgent(names, repo.key.partition("@")[0]),
     )
 
 
@@ -679,10 +708,11 @@ def wait_for_signal(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """次にやることか追加指示が現れるまで待ち、本文を標準出力へ書いて0を返す。時間切れは3を返す。  pyfltr: allow-comment"""
+    """指示を待ち、期限では負荷超過も確かめる。通知があれば0、時間切れは3。  pyfltr: allow-comment"""
     from agent_toolkit._atk import outcome  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-    session_id = orchestrator_session_id(os.environ if environ is None else environ)
+    environment = os.environ if environ is None else environ
+    session_id = orchestrator_session_id(environment)
     if session_id is None:
         outcome.report_failure(
             "巡回の統括の会話から実行されていない",
@@ -698,6 +728,9 @@ def wait_for_signal(
             return 0
         remaining = deadline - clock()
         if remaining <= 0:
+            if notice := claim_service_load_notice(session_id, environ=environment):
+                print(notice.strip(), flush=True)
+                return 0
             print(
                 "次にやることと追加指示は現れなかった。`atk wi process-loop wait`を再実行して待機を続ける。",
                 file=sys.stderr,

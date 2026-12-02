@@ -240,7 +240,7 @@ def test_list_renders_branch_badge_and_filter_only_when_registered() -> None:
     result = _run_node_ui(
         """
 const rows = entries => { wiState.entries = entries; renderEntries(); return byId('entry-list').children.map(
-  row => row.children[0].children.find(cell => cell.classList.contains('status-cell')).children
+  row => row.children.find(cell => cell.classList.contains('status-cell')).children
     .filter(cell => cell.classList.contains('branch-badge')).map(cell => cell.textContent)); };
 const entry = (filename, extra = {}) => ({
   kind: 'awi', state: 'inbox', filename, important: false, answered: null, awaiting_observation: false, cooldown_until: null,

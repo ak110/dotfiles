@@ -62,6 +62,11 @@ def test_cli_html_candidate_selection_download_and_search(
         page.goto((output / "report.html").as_uri())
         expect = playwright.sync_api.expect
         expect(page.get_by_role("heading", name="容量レポート", exact=True)).to_be_visible()
+        tile_style = page.locator(".tile").first
+        expect(tile_style).to_have_css("font-size", "14px")
+        page.locator("html").evaluate("(root) => { root.style.fontSize = '32px'; }")
+        expect(tile_style).to_have_css("font-size", "28px")
+        page.locator("html").evaluate("(root) => { root.style.removeProperty('font-size'); }")
         areas = page.locator(".tile").evaluate_all(
             "tiles => tiles.map(t => ({title:t.title, area:parseFloat(t.style.width)*parseFloat(t.style.height)}))"
         )
@@ -119,6 +124,108 @@ def test_cli_html_candidate_selection_download_and_search(
         assert not errors
         assert requests == [(output / "report.html").as_uri()]
     assert calls == [["uv", "cache", "dir", "--no-config"]]
+
+
+def test_cli_html_paging_keeps_keyboard_operation_in_view(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser: playwright.sync_api.Browser,
+) -> None:
+    target = tmp_path / ("deeply-nested-" * 5) / "fixture"
+    target.mkdir(parents=True)
+    for index in range(117):
+        (target / f"project-{index:03d}-list.txt").write_bytes(b"x" * (index + 1))
+    dirsize_test.mock_uv(monkeypatch, tmp_path / "outside")
+    output = tmp_path / "report"
+    dirsize_test.run_report(monkeypatch, target, output)
+
+    with browser.new_context(viewport={"width": 320, "height": 840}) as context:
+        page = context.new_page()
+        page.goto((output / "report.html").as_uri())
+        search = page.get_by_role("searchbox", name="パスを検索")
+        scope = page.get_by_label("表示範囲")
+        previous = page.get_by_role("button", name="前のページ")
+        following = page.get_by_role("button", name="次のページ")
+        number = page.locator("#page")
+        rows = page.locator("#rows > tr")
+        expect = playwright.sync_api.expect
+        search.focus()
+        for _ in range(3):
+            page.keyboard.press("Tab")
+            if following.evaluate("button => document.activeElement === button"):
+                break
+        expect(following).to_be_focused()
+        for active, count, label in [(previous, 18, "2 / 2"), (following, 100, "1 / 2")]:
+            page.keyboard.press("Enter")
+            expect(rows).to_have_count(count)
+            expect(number).to_have_text(label)
+            expect(number).to_be_in_viewport(ratio=1)
+            expect(active).to_be_focused()
+            expect(active).to_be_enabled()
+            expect(active).to_be_in_viewport(ratio=1)
+            assert rows.last.get_by_role("cell").evaluate_all(
+                """cells => cells.slice(0, 2).every(cell => {
+                  const text = document.createRange();
+                  text.selectNodeContents(cell);
+                  const fragments = [...text.getClientRects()];
+                  return fragments.length > 0 && fragments.every(rect => rect.top >= 0 && rect.bottom <= innerHeight);
+                })"""
+            )
+
+        search.focus()
+        page.keyboard.type("project-116")
+        expect(search).to_be_focused()
+        expect(rows).to_have_count(1)
+        expect(number).to_have_text("1 / 1")
+        expect(rows).to_contain_text(["project-116-list.txt"])
+        scope.select_option("directory")
+        expect(rows).to_have_count(0)
+
+
+def test_cli_html_at_narrow_width_with_large_default_text(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser: playwright.sync_api.Browser,
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "sample.txt").write_bytes(b"x" * 17)
+    dirsize_test.mock_uv(monkeypatch, tmp_path / "outside")
+    output = tmp_path / "report"
+    data = dirsize_test.run_report(monkeypatch, target, output)
+    expect = playwright.sync_api.expect
+    with browser.new_context(viewport={"width": 390, "height": 780}) as context:
+        page = context.new_page()
+        cdp = context.new_cdp_session(page)
+        code = page.get_by_text("uv cache prune", exact=True)
+        sizes = []
+        for standard, fixed in [(16, 13), (32, 26)]:
+            cdp.send("Page.setFontSizes", {"fontSizes": {"standard": standard, "fixed": fixed}})
+            page.goto((output / "report.html").as_uri())
+            expect(page.locator("html")).to_have_css("font-size", f"{standard}px")
+            sizes.append(code.evaluate("(el) => parseFloat(getComputedStyle(el).fontSize)"))
+        assert sizes[0] >= 14 and sizes[1] > sizes[0]
+
+        assert page.evaluate("document.documentElement.scrollWidth") <= 390
+        for control in (page.get_by_role("searchbox"), page.locator("label[for=search]")):
+            box = control.bounding_box()
+            assert box is not None and 0 <= box["x"] < box["x"] + box["width"] <= 390
+        time = page.locator("#time")
+        expect(time).to_have_text(f"取得時刻: {data['time']}")
+        assert time.evaluate(
+            "(el) => el.scrollWidth <= el.clientWidth && el.clientHeight > parseFloat(getComputedStyle(el).lineHeight)"
+        )
+        assert page.locator(".table-wrap").evaluate("(el) => el.scrollWidth > el.clientWidth")
+        for _ in range(3):
+            page.keyboard.press("Tab")
+        expect(page.get_by_role("searchbox")).to_be_focused()
+        page.keyboard.insert_text("sample")
+        expect(page.get_by_role("cell").first).to_contain_text("sample.txt")
+        expect(page.get_by_role("cell", name="17 B", exact=True)).to_be_visible()
+        page.keyboard.insert_text("-missing")
+        expect(page.locator("#count")).to_have_text("一致するパスなし。検索条件・表示範囲を変更する。")
+        page.keyboard.press("Tab")
+        expect(page.get_by_label("表示範囲")).to_be_focused()
 
 
 def test_search_matches_ascii_path_with_turkish_locale(tmp_path, monkeypatch, browser):

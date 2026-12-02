@@ -19,7 +19,7 @@ Claude Code 2.1.292のセッションで、要求本文を`extra_params`へ埋�
 
 2026年8月31日から9月2日までの5セッションの観測で、出力トークン量はレーン数へほぼ比例し、レーン数を増やしたセッションで所要時間が短くなる傾向は観測されなかった。
 
-## agent-toolkit/skills/process-wi/references/process-wi-lanes.md：統合とAWI終了：2026年9月3日
+## agent-toolkit/skills/process-wi/references/process-wi-lane-integration.md：統合とAWI終了：2026年9月3日
 
 2026年9月3日にgit version 2.43.0で、upstreamを設定した専用branchをローカルの`develop`へ統合した直後に`branch -d`が未統合として拒否されることを確認した。
 再検証は`git branch -vv`で追跡先を確認して同じ状態の`branch -d`の終了コードを観測する。

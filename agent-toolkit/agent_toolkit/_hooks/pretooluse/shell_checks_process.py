@@ -7,6 +7,7 @@ import re
 import warnings
 lazy from collections.abc import Sequence
 
+lazy from agent_toolkit._common import shell_file_reads
 lazy from agent_toolkit._common.bash_invocations import (
     _bash_substitution,
     extract_bash_invocations,
@@ -15,7 +16,6 @@ lazy from agent_toolkit._common.bash_invocations import (
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments, split_bash_segments
 lazy from agent_toolkit._common.shell_tokens import split_words
 lazy from agent_toolkit._common.uv_arguments import is_python_token
-lazy from agent_toolkit._hooks.pretooluse import large_reads
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import git_subcommand_tokens
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import (
@@ -182,7 +182,7 @@ def _git_process_kill_match(segment: str, raw_tokens: Sequence[str]) -> bool:
 
 def _runs_arguments(name: str, tokens: Sequence[str]) -> bool:
     if name in _ARGUMENT_EXECUTORS or is_python_token(name):
-        return not large_reads.arguments_are_data(tokens)
+        return not shell_file_reads.arguments_are_data(tokens)
     if name in _STANDALONE_LAUNCHERS:
         return True
     if name in _SUBCOMMAND_LAUNCHERS:

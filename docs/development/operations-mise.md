@@ -47,3 +47,8 @@ lockedモードの`install`が失敗しても、lockを書き戻すlockedなし�
 前提になる段（ロックの取得、git timeout設定の検証、dotfiles自身のGit更新、`chezmoi init`、`chezmoi apply`）が失敗したときは、ソースの状態が不確定なまま配備しないよう、その時点で止める。
 前提を壊さない段が失敗したときは、失敗を記録して後続の段を続け、最後に失敗した段と次の操作の一覧を標準エラーへ表示し、終了コード1で終える。
 分類の詳細は`libexec/update_dotfiles.py`のモジュールdocstringにある。
+
+### GitHub APIへの接続
+
+mise経由でインストールされる一部ツール（`jq`・`actionlint`・`pinact`など）では、aquaがGitHub artifact attestations検証のために`api.github.com`へアクセスする。
+ユーザー向けのトークンの設定は[dotfilesの設定](../guide/dotfiles-settings.md#githubトークンの設定任意)にある。

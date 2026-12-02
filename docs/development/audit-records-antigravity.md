@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-toolkit/agent_toolkit/_atk/config.py：Antigravity CLIのモデル指定：2026年9月18日
+## agent-toolkit/agent_toolkit/_common/effort.py：Antigravity CLIのモデル指定：2026年9月18日
 
 2026年9月18日、Antigravity CLI 1.2.5（`/home/aki/.local/bin/agy`）で確認した。
 `agy models`は終了コード0で14件を返し、各行は推論の深さを含む完全スラッグと表示名をタブで区切る。
@@ -38,3 +38,21 @@ agy -p 'reply with OK only' --model gemini-3.8-flash --effort medium --output-fo
 `step_update`の2行には`text_delta`があり、公開ストリームに表示用の本文が含まれることを確認した。
 標準エラーには、slash command expansionを無効にすると`--mode plan`が適用されないという説明が1行出た。
 再検証は`agy --version`で版数を記録し、同じ指示で`--print-timeout`を`3600`と`3600s`へ変えて終了コード、標準エラーおよびイベント種別を確認する。
+
+## 委譲先のACP切替
+
+2026年12月2日、LinuxでAntigravity ACP Server 1.5.22に接続し、認証方式は上書きしなかった。
+`initialize`は`loadSession`と、`_meta.antigravity.systemPrompt.append`、画像と組み込み文脈の対応を返した。
+`session/new`は`model`・`thought_level`・`mode`の設定を返した。
+`gemini-4-hydrogen`・`low`で短い異なる返却を2回要求し、`session/load`で同じ会話IDに続く結果を受けた。
+2回とも`end_turn`と使用量を観測した。
+先行turnが`sleep 12`のツール呼出しに達してから追送し、先行結果は`interrupted`、同じIDの新turnの結果は`completed`となった。
+別の実行中turnを明示中断し、同じIDで次の指示へ続いた。
+移行前の起動で作成した会話を`session/load`で開き、同じIDで新たな回答を受け取った。
+`atk agents logs`は新規会話の2つの回答と、移行前の会話の新旧2つの回答を表示した。
+
+読み取り専用の子に定型句を返させる試行では、`invoke_subagent`の`tool_call`と、同じ`toolCallId`の完了更新が届き、親は同じturnで子の返却を受け取った。
+ACP通知のどちらにも子の会話IDや結果原本が無く、親の生成した文章にだけ会話IDが現れた。
+この文を機械の追跡根拠にはせず、別turnへの自動再開は保証しない案内を維持する。
+再検証は隔離ディレクトリで実際の`agy acp`を接続し、同じ会話IDへの追送・実行中の中断と`session/update`を採取する。
+子の試行では子の開始と完了が別turnにまたがる入力を与え、通知の識別子・結果と再開を別々に観測する。

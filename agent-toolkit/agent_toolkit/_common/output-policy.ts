@@ -64,6 +64,15 @@ export default {
         "merge_branch: なし"
       ]
     },
+    "answered_uwi_repeat": {
+      "max_chars": 600,
+      "includes": [
+        "回答済みで未着手のUWI: 1件",
+        "20261123-145959-001.md",
+        "--category answered_uwi"
+      ],
+      "excludes": ["処理可能な新着WI"]
+    },
     "wi_progress_repeat": {
       "max_chars": 30,
       "includes": [

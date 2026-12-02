@@ -1,15 +1,25 @@
 import argparse
 import datetime
+import json
 import pathlib
 import time
 import types
 import zoneinfo
+from dataclasses import asdict
 from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import research_sources, run_skill, run_skill_batch, run_skill_state, weekly_command, weekly_schedule
-from agent_toolkit._common import private_notes, session_activity, session_review
+from agent_toolkit._atk import (
+    research_sources,
+    run_skill,
+    run_skill_batch,
+    run_skill_state,
+    weekly_account,
+    weekly_command,
+    weekly_schedule,
+)
+from agent_toolkit._common import private_notes, session_activity, session_review, usage_observation, usage_settings
 
 _JST = zoneinfo.ZoneInfo("Asia/Tokyo")
 _REPO = "github.com/test/package"
@@ -38,6 +48,13 @@ def _weekly(monkeypatch, tmp_path, tokyo):
         run_skill_batch.config_settings, "repository_settings", lambda **_args: {_REPO: {"path": str(tmp_path)}}
     )
     monkeypatch.setattr(run_skill_batch, "_save_failure_report", lambda *_args: True)
+    monkeypatch.setattr(
+        weekly_schedule,
+        "_reset_times",
+        lambda now: (weekly_schedule.slot_start(weekly_schedule.latest_slot(now)) - datetime.timedelta(hours=12),),
+    )
+    monkeypatch.setattr(weekly_command, "_refresh_reset", lambda _now: None)
+    monkeypatch.setattr(weekly_account, "confirm_current_account", lambda: True)
     state: dict[str, Any] = {"calls": [], "save": True, "code": 0}
 
     monkeypatch.setattr(
@@ -57,7 +74,8 @@ def _weekly(monkeypatch, tmp_path, tokyo):
 
 def _save_result(slot):
     notes = private_notes.default_private_notes()
-    path = notes / "2026" / "11" / f"20261122-060000-{len(list(notes.rglob('*.md'))) + 1:03d}.md"
+    day = max(weekly_schedule.parse_slot_id(slot)[1], datetime.date(2026, 11, 22))
+    path = notes / str(day.year) / f"{day.month:02d}" / f"{day:%Y%m%d}-060000-{len(list(notes.rglob('*.md'))) + 1:03d}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"---\ntype: uwi\nsource: run-skill\nweekly_slot: {slot}\n---\n\n## 質問\n\n結果\n", encoding="utf-8")
     return path
@@ -84,6 +102,138 @@ def test_latest_slot_starts_at_sunday_14_local_time(tokyo, moment, expected):
     del tokyo
     now = datetime.datetime.fromtimestamp(_at(*moment), datetime.UTC)
     assert weekly_schedule.latest_slot(now) == expected
+
+
+def test_scheduled_slot_uses_utc_elapsed_time_and_keeps_distinct_dst_weeks(monkeypatch):
+    tz = zoneinfo.ZoneInfo("America/New_York")
+    starts = [datetime.datetime(2026, 11, day, 4, 30, tzinfo=datetime.UTC) for day in (1, 8)]
+    assert [start.astimezone(tz).weekday() for start in starts] == [6, 5]
+    for start in starts:
+        reset = start - datetime.timedelta(hours=12)
+        monkeypatch.setattr(
+            weekly_schedule, "_reset_times", lambda _now, value=reset: (value, value - datetime.timedelta(days=7))
+        )
+        assert weekly_schedule.latest_scheduled_slot(start) == start
+        before = start - datetime.timedelta(seconds=1)
+        assert weekly_schedule.latest_scheduled_slot(before) == start - datetime.timedelta(days=7)
+    assert weekly_schedule.slot_id("meta", starts[0]) != weekly_schedule.slot_id("meta", starts[1])
+
+
+@pytest.mark.parametrize("hours", [167, 169])
+def test_schedule_after_usage_rollover_uses_the_actual_prior_reset(monkeypatch, hours):
+    old = datetime.datetime(2026, 11, 22, 2, tzinfo=datetime.UTC)
+    upcoming = old + datetime.timedelta(hours=hours)
+    monkeypatch.setattr(usage_settings, "read_metadata", lambda _engine: {"account": "active", "contract": "max"})
+
+    def observe(account, *, observed_since):
+        assert account == "active"
+        assert observed_since < old.timestamp()
+        return [
+            {"contract": "old-plan", "resets_at": (old + datetime.timedelta(hours=1)).timestamp()},
+            {"contract": "max", "resets_at": upcoming.timestamp()},
+            {"contract": "max", "resets_at": old.timestamp()},
+        ]
+
+    monkeypatch.setattr(usage_observation, "claude_weekly_history", observe)
+    start = old + datetime.timedelta(hours=12)
+    assert weekly_schedule.latest_scheduled_slot(start - datetime.timedelta(seconds=1)) is None
+    assert weekly_schedule.latest_scheduled_slot(start) == start
+
+
+@pytest.mark.parametrize("days_from_sunday", range(7))
+@pytest.mark.parametrize("direction", ["automatic-first", "manual-first"])
+def test_weekly_completion_alias_covers_the_whole_legacy_interval(monkeypatch, days_from_sunday, direction):
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    try:
+        legacy = datetime.date(2026, 1, 4)
+        start = datetime.datetime.combine(legacy + datetime.timedelta(days=days_from_sunday), datetime.time(15), datetime.UTC)
+        manual = weekly_schedule.latest_slot(start)
+        assert manual == legacy
+        if direction == "automatic-first":
+            saved, check = weekly_schedule.slot_id("research", start), manual
+        else:
+            saved, check = weekly_schedule.slot_id("research", manual), start
+        _save_result(saved)
+        assert weekly_schedule.completed_slot("research", check) == saved
+        assert weekly_schedule.completed_slot("research", check + datetime.timedelta(days=7)) is None
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+@pytest.mark.parametrize("legacy_json", [False, True])
+def test_latest_observation_controls_start_after_a_reset_correction(monkeypatch, tmp_path, legacy_json):
+    first = datetime.datetime(2026, 1, 9, 2, tzinfo=datetime.UTC)
+    corrected = first + datetime.timedelta(hours=1)
+    _clock(monkeypatch, first.timestamp())
+    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(usage_settings, "read_metadata", lambda _engine: {"account": "active", "contract": "max"})
+    last = first.timestamp() - 30
+    windows = [
+        usage_observation.QuotaWindow("claude", "active", "weekly_all", 15, reset.timestamp(), last + index, contract="max")
+        for index, reset in enumerate((first, corrected))
+    ]
+    if legacy_json:
+        (tmp_path / "usage-observations.json").write_text(
+            json.dumps({"observations": [{"window": asdict(window)} for window in windows], "latest": {}}),
+            encoding="utf-8",
+        )
+    else:
+        usage_observation.observe([windows[0]], setting_signature="fixture", active_seconds=0)
+        usage_observation.observe([windows[1]], setting_signature="fixture", active_seconds=0)
+    assert weekly_schedule.latest_scheduled_slot(first + datetime.timedelta(hours=12, minutes=30)) is None
+    assert weekly_schedule.latest_scheduled_slot(corrected + datetime.timedelta(hours=12)) == corrected + datetime.timedelta(
+        hours=12
+    )
+
+
+def test_manual_week_does_not_repeat_dynamic_result_when_observation_is_missing(tokyo):
+    _save_result("research@u2026-11-30")
+    assert weekly_schedule.completed_slot("research", datetime.date(2026, 11, 29)) == "research@u2026-11-30"
+    assert weekly_schedule.completed_slot("research", datetime.date(2026, 12, 6)) is None
+
+
+def test_legacy_sunday_result_does_not_complete_two_dynamic_dst_weeks(monkeypatch):
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    try:
+        _save_result("research@2026-11-01")
+        early = datetime.datetime(2026, 11, 1, 4, 30, tzinfo=datetime.UTC)
+        late = datetime.datetime(2026, 11, 8, 4, 30, tzinfo=datetime.UTC)
+        assert weekly_schedule.completed_slot("research", early) == "research@2026-11-01"
+        assert weekly_schedule.completed_slot("research", late) is None
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_due_does_not_start_when_authentication_cannot_be_confirmed(weekly, monkeypatch):
+    now = _at(2026, 11, 22, 15)
+    _clock(monkeypatch, now)
+    assert _due(now) == ["meta", "research"]
+    monkeypatch.setattr(weekly_account, "confirm_current_account", lambda: False)
+    assert weekly_command.run_due() == 0
+    assert weekly["calls"] == []
+
+
+def test_due_rechecks_week_after_the_account_changes(weekly, monkeypatch):
+    now = _at(2026, 11, 22, 15)
+    _clock(monkeypatch, now)
+    assert _due(now) == ["meta", "research"]
+
+    def change_account():
+        monkeypatch.setattr(weekly_schedule, "_reset_times", lambda _now: ())
+        return True
+
+    monkeypatch.setattr(weekly_account, "confirm_current_account", change_account)
+    assert weekly_command.run_due() == 0
+    assert weekly["calls"] == []
+
+
+def test_no_matching_claude_account_does_not_schedule_inherited_observations(monkeypatch):
+    monkeypatch.setattr(weekly_schedule.usage_settings, "read_metadata", lambda _engine: {})
+    assert weekly_schedule.latest_scheduled_slot(datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC)) is None
 
 
 def test_before_sunday_14_does_not_start_new_slot_when_previous_completed(weekly, monkeypatch):
@@ -190,6 +340,7 @@ def test_disabled_work_does_not_start(weekly, monkeypatch, setting, value, expec
 def test_research_is_disabled_by_default(tokyo, monkeypatch):
     del tokyo
     monkeypatch.setattr(session_activity, "living_root_session_ids", frozenset)
+    monkeypatch.setattr(weekly_schedule, "latest_scheduled_slot", lambda now: now)
     now = _at(2026, 11, 22, 15)
     assert _due(now) == ["meta"]
 
@@ -358,7 +509,7 @@ def test_new_weekly_work_manual_and_resume_use_weekly_slot(weekly, monkeypatch, 
         argv = ["--args", mode, "--work-dir", str(tmp_path), "review-session"]
     assert run_skill.dispatch(parser.parse_args(argv)) == 0
     assert weekly["calls"] == [identifier]
-    assert weekly_schedule.completed(mode, datetime.date(2026, 11, 22))
+    assert weekly_schedule.completed_slot(mode, datetime.date(2026, 11, 22))
 
 
 @pytest.mark.parametrize("mode", ["architecture", "ui-sweep"])

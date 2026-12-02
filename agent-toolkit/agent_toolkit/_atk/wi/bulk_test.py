@@ -1,4 +1,3 @@
-import contextlib
 import io
 import pathlib
 import subprocess
@@ -72,13 +71,13 @@ def _patch_storage(
     *,
     on_pull: Callable[[], None] | None = None,
 ) -> None:
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
 
-    def fake_pull(_private_notes: pathlib.Path) -> None:
+    def fake_pull(private_notes: pathlib.Path) -> None:
+        _wi_sync.assert_repo_lock_held(private_notes)
         if on_pull is not None:
             on_pull()
 
-    monkeypatch.setattr(_wi_sync, "pull", fake_pull)
+    monkeypatch.setattr(_wi_sync, "pull_remote", fake_pull)
     monkeypatch.setattr(
         _wi_sync,
         "commit_and_push",

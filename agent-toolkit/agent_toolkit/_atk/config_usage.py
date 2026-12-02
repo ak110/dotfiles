@@ -205,7 +205,15 @@ def display_windows(windows: list[dict[str, Any]], history: list[dict[str, Any]]
                 prior = max(older, key=lambda row: row["observed_at"])
                 latest.update(used_percent=prior["used_percent"], usage_observed_at=prior["observed_at"])
         visible.append(latest)
-    return sorted(visible, key=lambda item: (item["engine"], item["duration_seconds"] or float("inf"), item["window_id"]))
+
+    def order(window: dict[str, Any]) -> tuple[str, str, float, str]:
+        engine, kind, scope = _display_key(window)
+        group = scope if engine == "claude" and kind == "weekly_scoped" else ""
+        if engine == "codex" and window.get("limit_name") and window["limit_name"] != kind:
+            group = window["limit_name"]
+        return engine, group, -(window["duration_seconds"] or 0), kind
+
+    return sorted(visible, key=order)
 
 
 def claude_manual_reset_advice(

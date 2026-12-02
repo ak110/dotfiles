@@ -78,6 +78,40 @@ async def test_preflight_returns_readiness_without_blocking(monkeypatch, capsys,
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("report", "remind"),
+    [
+        ("## 作業完了報告\n\n### 変えずに残したもの\n\n- 削除条件の成立は未確認。", True),
+        ("## 作業完了報告\n\n### 見送り\n\n- 実測では旧環境が参照するため残した。", False),
+        ("## 作業完了報告\n\n### 見送り\n\n- 転送の拒否は実測すれば判定できるので変えずに残した。", True),
+        ("## 作業完了報告\n\n### 見送り\n\n- 現物で確認し削除条件に該当しないため残した。当初の未確認は解消済み。", False),
+        ("## 作業完了報告\n\n### 見送り\n\n- 実機の入力がなく未確認。公開後に再開する。", False),
+        ("## 作業完了報告\n\n### 次の工程\n\n- 公開後の結果は未確認。", False),
+        ("## 途中報告\n\n### 見送り\n\n- 現物での確認は未確認。", False),
+        ("## 作業完了報告\n\n```markdown\n### 見送り\n\n- 未確認。\n```", False),
+    ],
+)
+async def test_preflight_rechecks_retained_items_before_sending(monkeypatch, capsys, report, remind):
+    monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: None)
+    monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
+    payload = {
+        "session_id": "preflight-retained-items",
+        "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_to_user_preflight",
+        "tool_input": {"draft": report},
+    }
+    assert dispatch.main(json.dumps(payload)) == 0
+    specific = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert specific["permissionDecision"] == "allow"
+    guidance = specific.get("additionalContext", "")
+    assert ("見送りに再確認が必要な候補が1件" in guidance) == remind
+    assert ("現物を確かめ" in guidance) == remind
+    response = await mcp_tools.mcp.call_tool("send_to_user_preflight", specific["updatedInput"])
+    assert isinstance(response, CallToolResult)
+    assert response.structured_content == {"ready": not remind}
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
 @pytest.mark.parametrize("call_prefix", ["toolu", "repl"])
 @pytest.mark.parametrize("kind", [None, "completion"])
 async def test_saved_report_uses_one_validated_snapshot(monkeypatch, tmp_path, capsys, call_prefix, kind):

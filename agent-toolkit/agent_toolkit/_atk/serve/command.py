@@ -36,6 +36,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("-f", "--follow", action="store_true", help="直近100行を表示して追従")
     parser.add_argument("--published", help="検収する公開コミットの完全OID（省略時はdotfilesのupstreamの公開先を照会）")
+    parser.add_argument("--published-branch", choices=("develop", "master"), help="--publishedの配布経路")
     parser.add_argument("--skip-serve", action="store_true", help="atk serveが未導入のホストでversionsの対象から外す")
     parser.add_argument(
         "--skip-agents-server", action="store_true", help="agents_serverが未導入のホストでversionsの対象から外す"
@@ -71,8 +72,10 @@ def dispatch(
         return serve_cli.show_versions(
             args, home=home, agents_version=agents_version, isolated_agents_version=isolated_agents_version
         )
-    if args.published is not None or args.skip_serve or args.skip_agents_server:
-        args.serve_parser.error("--published・--skip-serve・--skip-agents-serverは`atk serve versions`で指定してください。")
+    if args.published is not None or args.published_branch is not None or args.skip_serve or args.skip_agents_server:
+        args.serve_parser.error(
+            "--published・--published-branch・--skip-serve・--skip-agents-serverは`atk serve versions`で指定してください。"
+        )
     serve_cli = importlib.import_module("agent_toolkit._atk.serve.cli")
     if args.serve_action == "logs":
         return serve_cli.show_logs(follow=args.follow)

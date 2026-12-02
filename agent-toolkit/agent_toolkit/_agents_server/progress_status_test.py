@@ -1,0 +1,202 @@
+import json
+import pathlib
+import subprocess
+import sys
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_status
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
+
+
+def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monkeypatch):
+    one = git_repository.init_repository(tmp_path / "one", origin="https://example.test/team/one.git")
+    two = git_repository.init_repository(tmp_path / "two", origin="https://example.test/team/two.git")
+    disabled_id = "example.test/team/disabled"
+    disabled = git_repository.init_repository(tmp_path / "disabled", origin=f"https://{disabled_id}.git")
+    notes = _setup_notes(tmp_path)
+    git_repository.init_repository(notes, initial_branch="main")
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    one_id, two_id = "example.test/team/one", "example.test/team/two"
+    unresolved_id = "example.test/team/unresolved"
+    _write_awi_file(notes, "20261123-144500-001.md", target_repo=one_id)
+    _write_awi_file(notes, "20261123-144500-002.md", target_repo=two_id)
+    _write_awi_file(notes, "20261123-144500-004.md", target_repo=disabled_id)
+    _write_awi_file(notes, "20261123-144500-005.md", target_repo=unresolved_id)
+    git_repository.commit_all(notes, "initial queue")
+    git_repository.run_git(notes, "remote", "add", "origin", str(remote))
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    publisher = tmp_path / "publisher"
+    git_repository.run_git(tmp_path, "clone", "-b", "main", str(remote), str(publisher))
+    _write_awi_file(publisher, "20261123-144500-003.md", target_repo=one_id)
+    git_repository.commit_all(publisher, "external addition")
+    git_repository.run_git(publisher, "push")
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
+        json.dumps(
+            {
+                one_id: {"edit": "allow", "path": str(one), "process_loop": True},
+                two_id: {"edit": "allow", "path": str(two), "process_loop": True},
+                disabled_id: {"edit": "allow", "path": str(disabled), "process_loop": False},
+                unresolved_id: {"edit": "allow"},
+            }
+        ),
+    )
+    monkeypatch.setenv("AI_AGENT", "1")
+
+    def invoke(*args):
+        result = subprocess.run(
+            [sys.executable, "-m", "agent_toolkit.atk", "status", *args],
+            capture_output=True,
+            timeout=30,
+            encoding="utf-8",
+            cwd=one,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        return result.stdout
+
+    head = git_repository.run_git(notes, "rev-parse", "HEAD").stdout
+    result = json.loads(invoke())
+    assert {row["repo"]: row["processable"] for row in result["repositories"]} == {one_id: 1, two_id: 1}
+    assert result["freshness"]["wi_queue"] == "local"
+    assert all(row["live_lanes"] is None for row in result["repositories"])
+    assert any(item["source"] == "sessions" for item in result["unconfirmed"])
+    assert git_repository.run_git(notes, "rev-parse", "HEAD").stdout == head
+
+    pulled = json.loads(invoke("--pull", "--target-repo", str(one)))
+    assert [(row["repo"], row["processable"]) for row in pulled["repositories"]] == [(one_id, 2)]
+    assert pulled["freshness"]["wi_queue"] == "pulled"
+    assert git_repository.run_git(notes, "rev-parse", "HEAD").stdout != head
+    monkeypatch.delenv("AI_AGENT")
+    text = invoke("--target-repo", str(one))
+    assert "要対応:" in text and one_id in text and "処理可能2件" in text and two_id not in text
+
+
+def test_status_distinguishes_action_from_waiting_and_unknown(tmp_path, monkeypatch, capsys):
+    one_id, two_id = "example.test/team/one", "example.test/team/two"
+    one = git_repository.init_repository(tmp_path / "one", origin=f"https://{one_id}.git", initial_branch="main")
+    two = git_repository.init_repository(tmp_path / "two", origin=f"https://{two_id}.git", initial_branch="main")
+    notes = _setup_notes(tmp_path)
+    pending, published, waiting = [f"20261123-144500-00{i}.md" for i in range(1, 4)]
+    _write_awi_file(notes, pending, target_repo=one_id)
+    _write_awi_file(notes, published, target_repo=one_id)
+    item = _write_awi_file(notes, waiting, target_repo=two_id)
+    item.write_text(
+        item.read_text(encoding="utf-8").replace("state: inbox", 'state: inbox\ncooldown_until: "2099-01-01T00:00:00Z"'),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
+        json.dumps(
+            {repo: {"edit": "allow", "path": str(path), "process_loop": True} for repo, path in ((one_id, one), (two_id, two))}
+        ),
+    )
+    head = git_repository.commit_all(one, "initial published commit")
+    git_repository.run_git(one, "update-ref", "refs/remotes/origin/main", head)
+    git_repository.run_git(one, "branch", "--set-upstream-to=origin/main", "main")
+    git_repository.commit_all(one, "local finished commit")
+    local_head = git_repository.run_git(one, "rev-parse", "HEAD").stdout.strip()
+    lane = (one_id, "fixture-lane")
+    assigned = progress_evidence.Assignments(
+        complete=True,
+        lane_worktrees={lane: one},
+        lane_records={lane: progress_evidence.LaneEvidence("lane-01", frozenset(), frozenset({published}), integrated=True)},
+        session_rows={lane[1]: {"status": "running", "engine": "codex", "context_tokens": 1234}},
+        integrations={(one_id, published): (local_head, "main")},
+        latest_review={one: (20, local_head, "完了返却が未回収")},
+        review_history_missing=True,
+        uncertain={two_id},
+    )
+    monkeypatch.setattr(progress_status, "_coordinator", lambda: ("fixture-coordinator", {}))
+    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args, **_kwargs: assigned)
+
+    def invoke():
+        with pytest.raises(SystemExit) as result:
+            atk.main(["status"], home=tmp_path)
+        assert result.value.code == 0
+        return capsys.readouterr().out
+
+    monkeypatch.setenv("AI_AGENT", "1")
+    structured = json.loads(invoke())
+    assert structured["freshness"]["wi_queue"] == "local"
+    repositories = {row["repo"]: row for row in structured["repositories"]}
+    assert repositories[two_id]["processable"] == 0 and repositories[two_id]["cooldown"] == 1
+    assert repositories[two_id]["live_lanes"] is None
+    assert structured["lanes"][0]["session_id"] == structured["sessions"][0]["session_id"] == lane[1]
+    assert "context_tokens" not in structured["sessions"][0]
+    assert {row["kind"] for row in structured["attention"] if row.get("target") == one_id} >= {
+        "repository_unassigned",
+        "integrated_not_published",
+        "review_unresolved",
+    }
+    assert not any(row.get("target") == two_id for row in structured["attention"])
+    assert any(row["source"] == "review" for row in structured["unconfirmed"])
+    monkeypatch.delenv("AI_AGENT")
+    summary = invoke()
+    assert "統合済み・未公開" in summary and "実行レビュー未収束" in summary and "未確認:" in summary
+    assert f"{two_id}: 処理可能0件、稼働未確認/" in summary
+
+
+@pytest.mark.parametrize("worker", [False, True])
+def test_quiet_lane_distinguishes_live_commands_from_a_stall(tmp_path, monkeypatch, worker):
+    lane = ("gh.test/team/repo@next", "lane-session")
+    worktree = pathlib.Path(tmp_path)
+    assigned = progress_evidence.Assignments(
+        live_sessions=frozenset({lane[1]}),
+        lane_worktrees={lane: worktree},
+        last_activity={lane[1]: "1970-01-01T00:02:00Z"},
+        session_rows={
+            lane[1]: {
+                "model": "model",
+                "updated_at": "1970-01-01T00:02:00Z",
+                "context_tokens": 4321,
+                "context_usage": 0.1,
+            }
+        },
+        lane_records={lane: progress_evidence.LaneEvidence("lane-01", frozenset({"a.md"}), frozenset())},
+    )
+    monkeypatch.setattr(progress_evidence_lifecycle, "_last_commit", lambda *_: 100)
+    report = progress_status.Report()
+    progress_status._sessions(report, assigned, {lane: worker}, 2000)  # noqa: SLF001  # pylint: disable=protected-access
+    assert report.lanes[0]["command_active"] is worker
+    assert [item["kind"] for item in report.attention] == ([] if worker else ["lane_stalled"])
+    assert report.sessions == [{"model": "model", "session_id": lane[1], "seconds_since_activity": 1880}]
+
+
+@pytest.mark.parametrize(("branch", "version"), [("develop", "1.2.3.1"), ("master", "1.2.3")])
+def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, capsys, branch, version):
+    repo_id = "github.com/ak110/dotfiles"
+    checkout = git_repository.init_repository(tmp_path / "dotfiles", origin=f"https://{repo_id}.git", initial_branch=branch)
+    _setup_notes(tmp_path)
+    for relative, text in (
+        ("libexec/update_dotfiles.py", ""),
+        ("agent-toolkit/.claude-plugin/plugin.json", '{"version":"1.2.3"}'),
+        ("agent-toolkit/agent_toolkit/__init__.py", ""),
+    ):
+        path = checkout / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    published = git_repository.commit_all(checkout, "publish")
+    git_repository.run_git(checkout, "update-ref", f"refs/remotes/origin/{branch}", published)
+    git_repository.run_git(checkout, "branch", f"--set-upstream-to=origin/{branch}", branch)
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
+        json.dumps({repo_id: {"edit": "allow", "path": str(checkout), "process_loop": True}}),
+    )
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setattr(progress_status.versions, "serve_running", lambda *_args: published)
+    monkeypatch.setattr(progress_status.runtime_version, "observe", lambda: (True, "0.0.0/old"))
+
+    with pytest.raises(SystemExit) as result:
+        atk.main(["status", "--target-repo", str(checkout)], home=tmp_path)
+
+    assert result.value.code == 0
+    rows = json.loads(capsys.readouterr().out)["repositories"]
+    observed = {item["service"]: item for item in rows[0]["versions"]}
+    assert observed["atk serve"]["status"] == "match"
+    assert observed["agents_server"]["status"] == "mismatch"
+    assert observed["agents_server"]["published"].partition("/")[0] == version

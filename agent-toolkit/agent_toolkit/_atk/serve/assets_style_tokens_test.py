@@ -68,7 +68,8 @@ def _uses_shared_values(prop: str, value: str) -> bool:
         return False
     if prop.startswith(("font", "line-height")) and re.search(r"\d", value):
         return False
-    return all(word in _KEYWORDS for word in _KEYWORD.findall(value))
+    keywords = _KEYWORDS | {"inset"} if prop == "box-shadow" else _KEYWORDS
+    return all(word in keywords for word in _KEYWORD.findall(value))
 
 
 def _unshared_declarations(css: str) -> list[tuple[str, str, str]]:
@@ -83,6 +84,11 @@ def _unshared_declarations(css: str) -> list[tuple[str, str, str]]:
             if (selector, prop) not in _GEOMETRY and _CONTROL_PROPERTY.fullmatch(prop) and not _uses_shared_values(prop, value):
                 violations.append((selector, prop, value))
     return violations
+
+
+@pytest.mark.parametrize("value", ["inset 2px 0 var(--color-warning)", "inset var(--wi-row-rail) 0 #fc0"])
+def test_inset_shadow_requires_tokens_for_size_and_color(value: str) -> None:
+    assert _unshared_declarations(f".entry-row {{ box-shadow: {value}; }}") == [(".entry-row", "box-shadow", value)]
 
 
 @pytest.mark.parametrize("name", [name for name in assets.STYLES if name != "app_markdown.css"])

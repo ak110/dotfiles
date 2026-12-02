@@ -5,9 +5,9 @@ import pathlib
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._agents_server import delegation_ownership as ownership
-from agent_toolkit._agents_server import handoff_wait, shared_layout, status_reader
+from agent_toolkit._agents_server import handoff_wait, shared_layout
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._common import process_loop_session, session_activity, session_launchers, session_registry
+from agent_toolkit._common import process_loop_session, session_activity, session_launchers, session_registry, status_reader
 from agent_toolkit._common.next_action import ActionableError
 
 if TYPE_CHECKING:
@@ -122,54 +122,70 @@ class ServiceHandoff:
         receipts = handoff_wait.HandoffReceipts(root)
         received = []
         skipped = []
-        for target in targets:
-            async with ownership.transfer_lock(root, target) if not inspect else contextlib.nullcontext():
-                existing = await run_file_operation(ownership.lookup, target, root)
-                observed = await run_file_operation(session_registry.resolve, target, state_root=root)
-                previous = existing.owner if existing is not None else await run_file_operation(self._physical_parent, target)
-                if observed.released_reason == "stopped" or previous is None:
-                    skipped.append({"session_id": target, "reason": "破棄済み" if previous else "存在しない"})
-                    continue
-                if previous == successor:
-                    if existing is not None:
-                        received.append({"session_id": target, "owner": successor})
-                    else:
-                        skipped.append({"session_id": target, "reason": "自分が起動した子"})
-                    continue
-                if predecessor is None:
-                    await self._check_grandchild(successor, previous, manager)
-                elif previous != predecessor:
-                    if identifier is not None and previous in series:
-                        await self._require_predecessor(previous, successor, series)
-                    else:
-                        skipped.append({"session_id": target, "reason": "別の会話へ移譲済み", "owner": previous})
+        refresh_statusline = False
+        statusline_current = True
+        try:
+            for target in targets:
+                async with ownership.transfer_lock(root, target) if not inspect else contextlib.nullcontext():
+                    existing = await run_file_operation(ownership.lookup, target, root)
+                    observed = await run_file_operation(session_registry.resolve, target, state_root=root)
+                    previous = (
+                        existing.owner if existing is not None else await run_file_operation(self._physical_parent, target)
+                    )
+                    if observed.released_reason == "stopped" or previous is None:
+                        skipped.append({"session_id": target, "reason": "破棄済み" if previous else "存在しない"})
                         continue
-                if inspect:
-                    received.append({"session_id": target, "owner": previous})
-                    continue
-                source = (
-                    await run_file_operation(self._wait_source, previous, target)
-                    if existing is None
-                    else (existing.source_root, existing.source_writer)
-                )
-                previous_waiter = await run_file_operation(self._wait_source, previous) if existing is not None else source
-                async with ownership.lock_wait_route(root, previous_waiter):
-                    wait_stashes = await run_file_operation(
-                        handoff_wait.pending_stashes, previous_waiter, target, root, owner=previous, receipts=receipts
+                    if previous == successor:
+                        if existing is not None:
+                            refresh_statusline = True
+                            received.append({"session_id": target, "owner": successor})
+                        else:
+                            skipped.append({"session_id": target, "reason": "自分が起動した子"})
+                        continue
+                    if predecessor is None:
+                        await self._check_grandchild(successor, previous, manager)
+                    elif previous != predecessor:
+                        if identifier is not None and previous in series:
+                            await self._require_predecessor(previous, successor, series)
+                        else:
+                            skipped.append({"session_id": target, "reason": "別の会話へ移譲済み", "owner": previous})
+                            continue
+                    if inspect:
+                        received.append({"session_id": target, "owner": previous})
+                        continue
+                    source = (
+                        await run_file_operation(self._wait_source, previous, target)
+                        if existing is None
+                        else (existing.source_root, existing.source_writer)
                     )
-                    result = await run_file_operation(
-                        ownership.move,
-                        target,
-                        previous=previous,
-                        successor=successor,
-                        source=source,
-                        wait_stashes=wait_stashes,
-                        root=root,
-                    )
-                if result is None:
-                    raise ActionableError(
-                        f"session {target}の所有者が並行更新されました",
-                        next_action="listで現在の委譲元を確かめ、必要な引き取りだけ再実行する",
-                    )
-                received.append({"session_id": target, "owner": successor})
-        return {"sessions": received, "skipped": skipped}
+                    previous_waiter = await run_file_operation(self._wait_source, previous) if existing is not None else source
+                    async with ownership.lock_wait_route(root, previous_waiter):
+                        wait_stashes = await run_file_operation(
+                            handoff_wait.pending_stashes, previous_waiter, target, root, owner=previous, receipts=receipts
+                        )
+                        refresh_statusline = True
+                        result = await run_file_operation(
+                            ownership.move,
+                            target,
+                            previous=previous,
+                            successor=successor,
+                            source=source,
+                            wait_stashes=wait_stashes,
+                            root=root,
+                        )
+                    if result is None:
+                        raise ActionableError(
+                            f"session {target}の所有者が並行更新されました",
+                            next_action="listで現在の委譲元を確かめ、必要な引き取りだけ再実行する",
+                        )
+                    received.append({"session_id": target, "owner": successor})
+        finally:
+            if refresh_statusline and not inspect:
+                statusline_current = await run_file_operation(ownership.refresh_statusline, root)
+        response: dict[str, Any] = {"sessions": received, "skipped": skipped}
+        if not statusline_current and received:
+            response["warnings"] = [
+                "移譲は確定しましたがstatusLineの参照を更新できませんでした。"
+                f"同じ会話で transfer_ownership に session_id={received[0]['session_id']} を渡して表示を復元してください。"
+            ]
+        return response

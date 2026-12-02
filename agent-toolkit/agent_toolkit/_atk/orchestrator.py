@@ -198,8 +198,10 @@ def select_available_with_provider(
     probe_models: dict[str, str] = {}
     role = context.role
     two_pass = role == "orchestrate"
+    missing_claude: ValueError | None = None
 
     def _claude_conns(payg_mode: str) -> tuple[_connection.Connection, ...]:
+        nonlocal missing_claude
         if not any(engine == "claude" for engine, _, _ in candidates):
             return ()
         choices = _connection.candidates(role, env=env, cli=True, payg_mode=payg_mode)
@@ -212,8 +214,11 @@ def select_available_with_provider(
                 pass
             else:
                 conns = (saved, *(item for item in conns if item.kind != saved.kind))
-        if not conns and not two_pass:
-            choices.require_first()
+        if not conns and (missing_claude is None or choices.diagnostics):
+            try:
+                choices.require_first()
+            except ValueError as error:
+                missing_claude = error
         return conns
 
     def _codex_provs(payg_mode: str) -> tuple[str | None, ...]:
@@ -244,6 +249,11 @@ def select_available_with_provider(
         ]
         if payg_candidates:
             pass_configs.append(("only", payg_candidates, payg_claude, payg_codex))
+
+    if missing_claude is not None and not any(conns for _, _, conns, _ in pass_configs):
+        if all(engine == "claude" for engine, _, _ in candidates):
+            raise NoAvailableCandidateError("claude", 1, str(missing_claude)) from missing_claude
+        _notify(context, str(missing_claude), "設定済みの別の候補を試す")
 
     while True:
         last_failure = (candidates[-1][0], 1, "")
@@ -328,11 +338,16 @@ def _launch(command: list[str], **kwargs: typing.Any) -> subprocess.CompletedPro
 
 
 def _probe_model(orchestrator: str) -> str:
-    for key in ("chores_fast_model", "review_fast_model"):
+    keys = ("chores_fast_model", "review_fast_model")
+    if orchestrator == "agy":
+        keys += ("chores_model", "review_model", "write_model", "execute_model", "orchestrate_model", "cli_model")
+    for key in keys:
         for engine, model, _effort in _config.parse_stage_model_candidates(_config.resolve_mutable_setting(key)):
             if engine == orchestrator:
                 return _config.resolve_catalog([(engine, model, _PROBE_EFFORT)])[0][1]
-    model = {"claude": "haiku", "codex": "luna", "agy": "gemini-3.8-flash"}.get(orchestrator)
+    if orchestrator == "agy":
+        raise ValueError("Antigravityの候補がありません。atk config set chores_fast_modelで候補を設定してください")
+    model = {"claude": "haiku", "codex": "luna"}.get(orchestrator)
     if model is None:
         raise ValueError(f"軽量可用性プローブに対応しないengine: {orchestrator}")
     return _config.resolve_catalog([(orchestrator, model, _PROBE_EFFORT)])[0][1]

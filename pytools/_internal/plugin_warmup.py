@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import psutil
-from agent_toolkit._atk.managed_temp import sweep
+from agent_toolkit._atk.managed_temp import auto_sweep
 from agent_toolkit._common import plugin_environment, plugin_environment_cleanup, process_tree, session_review
 
 from pytools._internal import claude_common, common, install_codex_plugins, log_format, post_apply_outcome
@@ -224,6 +224,7 @@ def cleanup_prepared(prepared: PreparedTargets, *, approved_commands: Sequence[S
     準備に成功しても承認されなかったrootの環境は保持し、更新器の登録は行わない。
     旧形式の対象が登録されている間は、その版のhookとMCPが使う共有環境を特定できないため、共有環境を回収しない。
     """
+    started = time.monotonic()
     commands = prepared.commands
     try:
         required = [
@@ -265,6 +266,8 @@ def cleanup_prepared(prepared: PreparedTargets, *, approved_commands: Sequence[S
             plugin_environment.runtime_data(os.environ) / "environments",
             error,
         )
+    logger.info("共有依存環境の登録・回収: %.3f秒", time.monotonic() - started, extra=log_format.LOG_ONLY)
+    started = time.monotonic()
     try:
         session_review.sweep(now=time.time())
     except (OSError, ValueError, KeyError, TypeError) as error:
@@ -274,19 +277,10 @@ def cleanup_prepared(prepared: PreparedTargets, *, approved_commands: Sequence[S
             session_review.directory(),
             error,
         )
-    result = sweep.sweep_managed_temp(now=datetime.datetime.now(datetime.UTC), force=True)
-    for target, error in result.failed:
-        logger.warning("一時資源の回収を保留: %s: %s", target, error, extra=log_format.LOG_ONLY)
-    if result.failed:
-        logger.warning(
-            "一時資源%d件の回収を保留した。更新ログで対象と理由を確認し、権限不足の場合は対象のアクセス権を修正してください。"
-            "原因を解消した後に update-dotfiles を再実行してください",
-            len(result.failed),
-        )
-    for target in result.deleted:
-        logger.info("一時資源を回収: %s", target, extra=log_format.LOG_ONLY)
-    if result.deleted:
-        logger.info("一時資源を%d件回収した", len(result.deleted), extra=log_format.LOG_ONLY)
+    logger.info("振り返りの回収: %.3f秒", time.monotonic() - started, extra=log_format.LOG_ONLY)
+    started = time.monotonic()
+    auto_sweep.schedule(datetime.datetime.now(datetime.UTC))
+    logger.info("一時資源の回収の予約: %.3f秒（走査を待たない）", time.monotonic() - started, extra=log_format.LOG_ONLY)
 
 
 def existing_targets(candidates: Sequence[Path | None], *, tag: str) -> list[Path]:

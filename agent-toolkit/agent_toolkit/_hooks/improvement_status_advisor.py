@@ -24,7 +24,7 @@ _HOOK_ID = "improvement_status_advisor"
 _notice = _notice_formatter(_HOOK_ID, default_tag=_WARN_TAG)
 
 # `不要`の理由の先頭に置く区分名。
-# 書式と区分の定義元は`agent-toolkit:report-to-user/references/main-reporting.md`「進捗報告」にある。通知は区分を本文に挙げる。
+# 区分は`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗報告」とそろえる。
 _UNNEEDED_CATEGORIES = ("非欠陥", "処置済み", "被覆", "所有範囲外", "見送り")
 _UNNEEDED_STATUS = re.compile(r"AWI化ステータス:\s*不要[ \t]*")
 _CATEGORY_STATUS = re.compile(r"AWI化ステータス:\s*(不要|予定)[ \t]*")

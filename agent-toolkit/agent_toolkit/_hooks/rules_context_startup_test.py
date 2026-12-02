@@ -163,7 +163,8 @@ def test_session_start_context_fits_cap_with_maximum_instruction(
     assert f"このセッションのmanaged-temp: {session_temp}" in output
     assert "起動部分:" in output and str(root / "scripts") in output
     if contract:
-        assert str(record) in output or rules_context.work_contract.SHORT_NOTICE in output
+        assert rules_context.work_contract.short_notice(record) in output
+        assert "目的: 継続" not in output and "要件の記録" not in output
 
 
 @pytest.mark.parametrize("host", ["claude", "codex"])

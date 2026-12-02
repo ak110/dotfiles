@@ -113,3 +113,4 @@ fn displayed_ids(files: &[StateFile]) -> Vec<String> {
 mod lifecycle;
 mod rendering;
 mod state;
+mod transferred;
