@@ -212,6 +212,7 @@ def bundle_contents_at_ref(
     relative_main: pathlib.Path,
     ref: str,
     *,
+    include_orphans: bool = False,
     directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
 ) -> dict[str, bytes]:
     relative_parent = pathlib.Path(directory) / relative_main.parent
@@ -234,7 +235,7 @@ def bundle_contents_at_ref(
         and (path == main_path or path.name.startswith(f"{stem}."))
         and not excluded_path(path)
     )
-    if main_path not in bundle:
+    if main_path not in bundle and not include_orphans:
         return {}
     contents: dict[str, bytes] = {}
     for path in bundle:

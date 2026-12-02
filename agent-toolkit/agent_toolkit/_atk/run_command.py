@@ -161,6 +161,7 @@ def execute(
     *,
     verification: bool = False,
     capture_inputs: bool = True,
+    extra_env: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], int, str | None]:
     started = time.monotonic()
     timing: dict[str, Any] = {
@@ -211,7 +212,9 @@ def execute(
             with ownership:
                 command_started = time.monotonic()
                 timing["command_started_at"] = datetime.datetime.now(datetime.UTC).isoformat()
-                observed, code, failure = _execute(argv, cwd, timeout, directory, capture_inputs=capture_inputs)
+                observed, code, failure = _execute(
+                    argv, cwd, timeout, directory, capture_inputs=capture_inputs, extra_env=extra_env
+                )
                 timing["command_finished_at"] = datetime.datetime.now(datetime.UTC).isoformat()
                 timing["command_elapsed"] = time.monotonic() - command_started
         finally:
@@ -435,9 +438,11 @@ def _execute(
     directory: pathlib.Path,
     *,
     capture_inputs: bool,
+    extra_env: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], int, str | None]:
     """終了する子プロセスを実行して記録を保存し、表示とは別に結果・終了コード・保存の失敗を返す。"""
     child_env = dict(os.environ)
+    child_env.update(extra_env or {})
     strip_inherited_venv(child_env)
     conditions = execution_conditions(child_env)
     git_head, git_status = _git_state(cwd)

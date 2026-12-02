@@ -12,8 +12,8 @@ import time
 import tomllib
 import typing
 
+from agent_toolkit._atk import lane_plan_save, run_command
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import run_command
 from agent_toolkit._common import atomic_file
 from agent_toolkit._plan import structure as _plan_structure
 
@@ -281,6 +281,11 @@ def integration_command(
 ) -> None:
     if key in state["completed"]:
         return
+    recovered, environment, error = lane_plan_save.prepare(record, state, key, argv)
+    if error is not None:
+        raise IntegrationStepError(error, state, record["record_path"], key)
+    if recovered:
+        return
     is_verification = key.startswith("verification-")
     require_slot = is_verification if shared_slot is None else shared_slot
     observed, code, failure = run_command.execute(
@@ -289,6 +294,7 @@ def integration_command(
         timeout,
         verification=require_slot,
         capture_inputs=is_verification and not run_command.is_git_diff_check(argv),
+        **({"extra_env": environment} if environment is not None else {}),
     )
     observed = _lane_records.persist_observed(record, key, observed)
     state.setdefault("results", {})[key] = observed

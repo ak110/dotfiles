@@ -11,6 +11,8 @@
   設定コマンドはこの誤記を見つけると正規名を案内する。
   `atk run-skill --isolated-private-notes`は正規名で隔離先を子に渡す。
   子が解決した先と親が実行記録に保存した先が一致する場合だけ、報告を保存する。
+- `AGENT_TOOLKIT_PLAN_SAVE_EVIDENCE`: レーン統合が起動する標準の計画保存にだけ渡す内部変数。
+  保存したバンドルとローカルcommitの照合用の記録先を指定する。
 - `AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV`・`AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV`: Claudeの共有接続envを上書きする複数行の`KEY=VALUE`。
   設定の確認時は秘密値だけを伏せ、起動時は`_common/env_values.py`で読み取る。
 - `AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV`: Xの共有接続envを上書きする複数行の`KEY=VALUE`。
