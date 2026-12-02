@@ -83,7 +83,12 @@ def recorded_pytest_options(value: object) -> tuple[str | None, int | str | None
 
 
 def recorded_pytest_paths(
-    root: pathlib.Path, record: dict[str, typing.Any], latest: int, basetemp: pathlib.Path | None
+    root: pathlib.Path,
+    record: dict[str, typing.Any],
+    latest: int,
+    basetemp: pathlib.Path | None,
+    *,
+    allow_basetemp: bool,
 ) -> set[pathlib.Path] | None:
     executions = record.get("pytest_executions")
     if not isinstance(executions, list) or not executions:
@@ -103,19 +108,27 @@ def recorded_pytest_paths(
             or (options := recorded_pytest_options(execution.get("options"))) is None
         ):
             return None
-        if basetemp is not None:
-            observed, _, _ = options
-            try:
-                if (
-                    observed is None
-                    or pytest_verification_area.fixtures(observed) != basetemp
-                    or not pytest_verification_area.used_during(basetemp, started_ns=started, finished_ns=finished)
-                ):
-                    return None
-            except ValueError:
-                return None
+        observed, _, _ = options
+        if not _verified_pytest_area(observed, basetemp, started, finished, allowed=allow_basetemp):
+            return None
         actual.update(paths)
     return actual
+
+
+def _verified_pytest_area(
+    observed: str | None, expected: pathlib.Path | None, started: int, finished: int, *, allowed: bool
+) -> bool:
+    if observed is None:
+        return expected is None
+    if not allowed:
+        return False
+    try:
+        area = pytest_verification_area.fixtures(observed)
+    except ValueError:
+        return False
+    return (expected is None or area == expected) and pytest_verification_area.used_during(
+        area, started_ns=started, finished_ns=finished
+    )
 
 
 def recorded_cwd_within(root: pathlib.Path, value: object) -> bool:

@@ -431,7 +431,7 @@ def _structured_coverage_problem(
         ):
             return "追随前の型検査がMarkdown本文を入力にしないことを確認できない"
         if command == "pytest":
-            actual = archive_input.recorded_pytest_paths(root, record, latest, basetemp)
+            actual = archive_input.recorded_pytest_paths(root, record, latest, basetemp, allow_basetemp=require_pytest)
         else:
             tool = tools.get(command)
             actual = (
