@@ -14,9 +14,10 @@ description: >
 ## 資料を読む時機
 
 - 途中経過を送る時と、進捗点検の通知（`source="progress-self-check"`）を受けた時は、`agent-toolkit:report-to-user/references/progress-reporting.md`の該当する節に従う。
+  途中報告の書式、AWI化ステータスの区分、点検の手順がそこにあるため。
 - 作業中に改善点や逸脱を見つけた時は、`agent-toolkit:report-to-user/references/main-reporting.md`の該当する節に従う。
   停止の回避策を確定した時と、ユーザー向けの発話を書く時も、同じ資料の該当する節に従う。
-  途中報告の書式、AWI化ステータスの区分、点検の手順がそこにあるため。
+  改善点の処置、逸脱への対応、回避策の共有、発話の規則を扱う。
 - 協調モードの作業完了報告、自律モードの報告用UWI、検証結果の書き方を確定する時は、`agent-toolkit:report-to-user/references/report-formats.md`を読む。
   見出しの構成と各欄の適用条件、報告用UWIの保存手順がそこにあるため。
 - 中止・置換・待機・技術的不成立でターンを終える時は、`agent-toolkit:report-to-user/references/termination-evidence.md`に従って判断を記録する。
