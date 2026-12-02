@@ -70,9 +70,9 @@ URLで決まる現在地は、画面の見出し、ナビゲーションの現�
 ## アニメーション、画像、パフォーマンス
 
 - 設計は`agent-basics:ui-ux-standards/references/ui-ux.md`「画面の動き」に従い、Webでは動き軽減を`prefers-reduced-motion`メディア特性で判定し、動かすプロパティは`transform`と`opacity`を優先する
-- 動きを伴う操作の状態切替には、途中から逆方向へ切り替えられる CSS トランジションを使う。
+- 動きを伴う操作の状態切替には、途中から逆方向へ切り替えられるCSSトランジションを使う。
   `@keyframes` は一度だけの演出と読み込み中の表示に限る
-- 動かすプロパティを列挙し、`transition: all` や Tailwind の `transition-all` で一括指定しない。
+- 動かすプロパティを列挙し、`transition: all`やTailwindの`transition-all`で一括指定しない。
   動きの最初にカクつきを実測した場合だけ、該当する `transform`、`opacity`、`filter` に `will-change` を指定して効果を確かめる
 - 画像には幅と高さを指定してCLSを防ぎ、仮想スクロールの採否は件数ではなく実際の描画負荷で決める
 
