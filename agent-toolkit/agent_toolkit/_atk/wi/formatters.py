@@ -27,6 +27,8 @@ class NewWorkItem:
         merge = "、merge_branch: あり" if self.has_merge_branch else "" if omit_defaults else "、merge_branch: なし"
         if self.merge_pending == "processing":
             merge += "、担当済み・取り込み結果待ち"
+        elif self.merge_pending:
+            merge += "、取り込み前のマージ用AWI（最優先・割当停止対象外）"
         return f"{name} (source: {self.source}{merge})"
 
 

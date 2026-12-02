@@ -940,3 +940,76 @@ def test_scoped_notices_merge_at_delivery_even_if_built_before_either_was_sent()
     notice_module.stage_new_wi_preview(text, sid, "main", snapshot)
     notice_module.record_delivery(text)
     assert left.filename in notice_module.new_wi_preview(sid, "main", [left])[0]
+
+
+def test_pending_merge_awi_repeats_every_check_including_initial_baseline(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit import atk  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import config  # pylint: disable=import-outside-toplevel
+    from agent_toolkit.atk_test import (  # pylint: disable=import-outside-toplevel
+        _make_subprocess_fake,
+        _setup_notes,
+        _write_awi_file,
+    )
+
+    notes = _setup_notes(tmp_path)
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    repo = "github.com/example/foo"
+    repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git")
+    monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
+    sid = _session_id()
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid)
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+
+    initial_merge = _write_awi_file(notes, "20261201-130726-001.md", source="implement")
+    initial_merge.write_text(
+        initial_merge.read_text(encoding="utf-8").replace(
+            "source: implement\n", "source: implement\nmerge_branch: feat/init\n"
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(
+            [
+                "wi",
+                "list",
+                "--skip-pull",
+                "--count",
+                "--configured-repos",
+                "--snapshot-output",
+                str(tmp_path / "baseline.json"),
+            ],
+            home=tmp_path,
+        )
+
+    new_merge = _write_awi_file(notes, "20261201-173332-001.md", source="implement")
+    new_merge.write_text(
+        new_merge.read_text(encoding="utf-8").replace("source: implement\n", "source: implement\nmerge_branch: feat/new\n"),
+        encoding="utf-8",
+    )
+    regular = _write_awi_file(notes, "20261201-174000-001.md", source="process-loop")
+
+    payload = {"session_id": sid, "cwd": str(tmp_path)}
+    assert progress_self_check.claim_notice(payload, now=1.0) is None
+    first = progress_self_check.claim_notice(payload, now=1801.0)
+    assert first is not None
+    assert initial_merge.name in first and new_merge.name in first and regular.name in first
+    assert "最初に取り込む" in first and "一時停止の対象外" in first
+    notice_module.record_delivery(first)
+
+    second = progress_self_check.claim_notice(payload, now=3601.0)
+    assert second is not None
+    assert initial_merge.name in second and new_merge.name in second
+    assert "最初に取り込む" in second and "一時停止の対象外" in second
+    assert regular.name not in second
+    notice_module.record_delivery(second)
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["wi", "start-processing", new_merge.name, f"--target-repo={repo}"], home=tmp_path)
+    third = progress_self_check.claim_notice(payload, now=5401.0)
+    assert third is not None
+    assert initial_merge.name in third
+    assert f"取り込み結果待ち（再割当不要）: {new_merge.name}" in third

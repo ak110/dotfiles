@@ -41,7 +41,11 @@ def scan(notes: pathlib.Path, sources: dict, notified: set[str]) -> tuple[dict[s
             if key in notified or key in result or key in answers:
                 continue
             if kind == WI_TYPE_AWI and identity not in baseline:
-                label = "処理可能な新着AWI"
+                frontmatter = (parse_frontmatter(body) or ({}, ""))[0]
+                if frontmatter.get("source") == "implement" and frontmatter.get("merge_branch"):
+                    label = "取り込み前のマージ用AWI（統合だけで完了・最優先・割当停止対象外）"
+                else:
+                    label = "処理可能な新着AWI"
             elif (
                 kind == WI_TYPE_UWI and uwi_scan.is_uwi_answered(body) and (identity in unanswered or identity not in baseline)
             ):

@@ -188,3 +188,34 @@ def test_other_clone_is_notified_after_detached_fetch(tmp_path: pathlib.Path, mo
     now = time.time()
     assert remote_item in (process_wi_notifications.build_notice(_SESSION) or "")
     assert len(worker) == 1
+
+
+def test_circuit_distinguishes_merge_awi_in_immediate_notice(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _SESSION)
+    assert session_state.update_state(_SESSION, session_state.set_process_wi_invoked)
+    _save(notes, 1)
+    _commit(notes)
+    initial = tuple(entries.iter_entries(notes, WI_STATES, None))
+    assert snapshot.record_list_start(
+        notes,
+        initial,
+        configured_start=lambda: ([(_REPO, None)], snapshot.identifiers(initial)),
+        candidate_list=True,
+        output=None,
+        configured_output=False,
+    )
+    merge_name = _save(notes, 2)
+    merge_path = notes / "2026" / "11" / merge_name
+    merge_path.write_text(
+        merge_path.read_text(encoding="utf-8").replace(
+            "state: inbox\n", "state: inbox\nsource: implement\nmerge_branch: feat/x\n"
+        ),
+        encoding="utf-8",
+    )
+    normal_name = _save(notes, 3)
+    _commit(notes)
+    notice = process_wi_notifications.build_notice(_SESSION) or ""
+    assert f"取り込み前のマージ用AWI（統合だけで完了・最優先・割当停止対象外） {merge_name}" in notice
+    assert f"処理可能な新着AWI {normal_name}" in notice

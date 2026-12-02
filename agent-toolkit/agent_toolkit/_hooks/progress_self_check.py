@@ -805,8 +805,17 @@ def _new_wi_text(
     if (rows := progress.new_wis) is None:
         text = f"新着WIは未確認（{progress.baseline_error or '開始時集合なし'}）。"
         return text + point_text, None
+    pending_merges = [row for row in rows if row.merge_pending and row.merge_pending != "processing"]
     tracked = [row for row in rows if row.merge_pending == "processing"]
-    text, snapshot = _notice.new_wi_preview(session_id, recipient, [row for row in rows if row.merge_pending != "processing"])
+    regular = [row for row in rows if not row.merge_pending]
+    text, snapshot = _notice.new_wi_preview(session_id, recipient, regular)
+    if pending_merges:
+        names = "、".join(row.filename for row in pending_merges)
+        text = (
+            f"取り込み前のマージ用AWI {len(pending_merges)}件: {names}"
+            "（統合だけで成果が届くため最初に取り込む。レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象外）。 "
+            + text
+        )
     if tracked:
         text += " 取り込み結果待ち（再割当不要）: " + "、".join(row.filename for row in tracked) + "。"
     return text + point_text, snapshot
