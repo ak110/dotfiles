@@ -63,6 +63,7 @@ for (const placed of [true, false]) {
     const response = JSON.parse(responses.at(-1) ?? "{}");
     expect(response.id).toBe(id);
     expect(response.ok).toBe(placed);
+    expect(response.notDelivered).toBe(placed ? undefined : true);
     if (placed) {
       expect(response.reason.split("\n")[0]).toBe("送信済み。作業を続けるか、最後の回答を通常のテキストで書く。送った本文は繰り返さない。");
       const rendered = JSON.stringify(await $.ui.render({ surface: "terminal", component: "Placed", requestId: "placed-row", props: { plugin: "agent-toolkit", id } }));
@@ -77,6 +78,45 @@ for (const placed of [true, false]) {
     }
   });
 }
+
+test("配置結果が不明な報告を再配置せず、同じ回の次の報告には応答する", async ($, on) => {
+  mock.env(on, { HOME: "/home/tester" });
+  const clock = mock.clock(on);
+  const session = "ui-session";
+  const first = "1".repeat(32);
+  const second = "2".repeat(32);
+  on("session.id", () => ({ value: session }));
+  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
+  on("fs.exists", () => ({ value: true }));
+  on("fs.list", () => ({ value: [first, second].map((id) => ({
+    name: `ui-request-${session}-${id}.txt`, kind: "file", size: 1, mtimeMs: 0, isLink: false,
+  })) }));
+  on("fs.read", (_$, e) => {
+    const id = e.path.endsWith(`-${first}.txt`) ? first : second;
+    return { value: JSON.stringify({ id, operation: "send_to_user", input: { message: "表示する本文" }, expires: 99999999999 }) };
+  });
+  const placements: string[] = [];
+  on("ui.place", (_$, e) => {
+    placements.push(e.id);
+    if (e.id === first) throw new Error("配置結果を受け取れない");
+    return { value: { isPlaced: true, requestId: "placed-row" } };
+  });
+  const responses: { id: string; ok: boolean; reason: string; notDelivered?: true }[] = [];
+  on("fs.write", (_$, e) => {
+    if (e.path.includes(`ui-response-${session}-`)) responses.push(JSON.parse(e.text));
+    return { value: undefined };
+  });
+  await $.turn.start({ text: "操作", turnId: "ui-turn" });
+  await clock.advance(100);
+  expect(responses.map(({ id, ok }) => ({ id, ok }))).toEqual([{ id: first, ok: false }, { id: second, ok: true }]);
+  expect(responses[0]?.reason).toContain("通常の応答本文で伝えて");
+  expect(responses[0]?.notDelivered).toBe(undefined);
+  const rendered = JSON.stringify(await $.ui.render({ surface: "terminal", component: "Placed", requestId: "placed-row", props: { plugin: "agent-toolkit", id: second } }));
+  expect(rendered).toContain('"text":"表示する本文"');
+  await clock.advance(100);
+  expect(placements).toEqual([first, second]);
+  expect(responses).toHaveLength(2);
+});
 
 test("未展開の本文参照は表示しない", async ($, on) => {
   mock.env(on, { HOME: "/home/tester" });
@@ -95,6 +135,7 @@ test("未展開の本文参照は表示しない", async ($, on) => {
   expect(placements).toBe(0);
   const response = JSON.parse(replies.at(-1) ?? "{}");
   expect(response.ok).toBe(false);
+  expect(response.notDelivered).toBe(true);
   expect(response.reason).toContain("未送信");
 });
 

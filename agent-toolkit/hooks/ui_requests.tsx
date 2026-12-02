@@ -75,18 +75,27 @@ export function register(on: On): void {
         let autoMode: { hard_deny?: unknown; soft_deny?: unknown } | undefined;
         let flagAutoModePresent: boolean | undefined;
         let reason = "未対応の会話操作";
+        let notDelivered: true | undefined;
         let warnings: string[] | undefined;
         let applyBy: number | undefined;
         const skipped = Array.isArray(request.input.misdetection_checks) ? request.input.misdetection_checks : [];
         if (request.operation === "send_to_user" &&
             (typeof request.input.message !== "string" || request.input.body_ref != null)) {
           reason = "検査済みの本文がない。報告は未送信です。";
+          notDelivered = true;
         } else if (request.operation === "send_to_user" && typeof request.input.message === "string") {
           const messages = (await $.state.get({ plugin: "agent-toolkit", key: "uiMessages" })).value ?? {};
           await $.state.set({ plugin: "agent-toolkit", key: "uiMessages" }, { ...messages, [request.id]: request.input.message });
-          const placed = await $.ui.place({ id: request.id });
-          ok = placed.isPlaced;
-          reason = placed.isPlaced ? "" : `${placed.reason}。報告は未送信です。必要な情報は通常の応答本文で伝えてください。`;
+          let placed;
+          try {
+            placed = await $.ui.place({ id: request.id });
+          } catch {
+            // 配置された可能性があるため、表示に使う本文は保持する。 pyfltr: allow-comment
+          }
+          ok = placed?.isPlaced === true;
+          reason = placed === undefined
+            ? "報告の配置結果を確認できません。必要な情報は通常の応答本文で伝えてください。"
+            : placed.isPlaced ? "" : `${placed.reason}。報告は未送信です。必要な情報は通常の応答本文で伝えてください。`;
           if (ok) {
             // 呼出しを識別できる時は、警告を送信結果の本文（データとして読まれる）に入れず応答の別欄で返す。 pyfltr: allow-comment
             // MCPが呼出しごとに預け、PostToolUseのhookが結果の外の添付として届ける（`_hooks/posttooluse.py`）。 pyfltr: allow-comment
@@ -98,8 +107,10 @@ export function register(on: On): void {
               ...(typeof request.input.tool_use_id === "string" ? [] : found),
             ].join("\n");
           }
-          if (!ok) await $.state.set({ plugin: "agent-toolkit", key: "uiMessages" }, messages);
-          else if (typeof request.input.tool_use_id === "string") {
+          if (placed?.isPlaced === false) {
+            notDelivered = true;
+            await $.state.set({ plugin: "agent-toolkit", key: "uiMessages" }, messages);
+          } else if (ok && typeof request.input.tool_use_id === "string") {
             const calls = (await $.state.get({ plugin: "agent-toolkit", key: "uiCalls" })).value ?? {};
             await $.state.set({ plugin: "agent-toolkit", key: "uiCalls" }, { ...calls, [request.input.tool_use_id]: request.id });
           }
@@ -176,7 +187,7 @@ export function register(on: On): void {
           }
         }
         if (request.expires * 1000 > Date.now() && await $.fs.exists(source)) {
-          await $.fs.write(response, JSON.stringify({ id: request.id, ok, reason, warnings, interactive, version, auto_mode: autoMode, flag_auto_mode_present: flagAutoModePresent, applyBy, expires: request.expires }));
+          await $.fs.write(response, JSON.stringify({ id: request.id, ok, reason, notDelivered, warnings, interactive, version, auto_mode: autoMode, flag_auto_mode_present: flagAutoModePresent, applyBy, expires: request.expires }));
           if (request.operation === "send_to_user" && ok) sendGuidanceDelivered = true;
           if (request.detached) cleanupNeeded = true;
         } else if (request.operation === "periodic_recheck" && reason) {
