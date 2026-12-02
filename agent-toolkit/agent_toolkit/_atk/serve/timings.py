@@ -32,7 +32,7 @@ MAX_LOG_BYTES = 1024 * 1024
 """記録ファイル1世代の上限。超えたら`.1`へ回し、合計2世代（約2MiB）に保つ。"""
 
 REQUEST_ID_HEADER = "X-Atk-Request-Id"
-"""画面の取得記録とサーバーの要求記録を対応付ける要求ID。画面が生成して送り、無ければサーバーが生成する。"""
+"""画面の取得記録とサーバーのリクエスト記録を対応付けるリクエストID。画面が生成して送り、無ければサーバーが生成する。"""
 
 _REQUEST_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
@@ -48,7 +48,7 @@ _BROWSER_NUMBER_FIELDS = frozenset(
 _MAX_STRING_LENGTH = 200
 
 _UNRECORDED_PATHS = frozenset({"/api/events", "/api/plans/events", "/api/sessions/events", "/api/timings"})
-"""記録しない要求。SSEの購読は応答の開始で終わらない常駐接続であり、所要記録の送信は記録自身である。"""
+"""記録しないリクエスト。SSEの購読は応答の開始で終わらない常駐接続であり、所要記録の送信は記録自身である。"""
 
 
 def default_log_path() -> pathlib.Path:
@@ -107,7 +107,7 @@ class RequestTiming:
 
 
 CURRENT: contextvars.ContextVar[RequestTiming | None] = contextvars.ContextVar("atk_serve_request_timing", default=None)
-"""処理中の要求の計測先。`asyncio.to_thread`はcontextを写して実行するため、実行枠のスレッドからも参照できる。"""
+"""処理中のリクエストの計測先。`asyncio.to_thread`はcontextを写して実行するため、実行枠のスレッドからも参照できる。"""
 
 
 def now_iso() -> str:
@@ -134,7 +134,7 @@ def register(app: quart.Quart, log: TimingLog) -> None:
         timing = RequestTiming(_request_id(quart.request.headers.get(REQUEST_ID_HEADER)), time.perf_counter())
         quart.g.atk_timing = timing
         quart.g.atk_timing_token = CURRENT.set(timing)
-        # `repo_lock`の待機と保持を同じ要求の記録へ加える。CLIなど観測先を設定しない処理は従来どおり計測しない。
+        # `repo_lock`の待機と保持を同じリクエストの記録へ加える。CLIなど観測先を設定しない処理は従来どおり計測しない。
         quart.g.atk_lock_token = _git_sync.LOCK_OBSERVER.set(timing)
 
     @app.after_request
@@ -205,5 +205,5 @@ def _browser_record(record: typing.Any) -> dict[str, typing.Any] | None:
 
 
 def record_event(log: TimingLog, kind: str, **fields: typing.Any) -> None:
-    """要求に属さない処理（定期同期、変更通知の発行など）を記録する。"""
+    """リクエストに属さない処理（定期同期、変更通知の発行など）を記録する。"""
     log.write({"at": now_iso(), "source": "server", "kind": kind, **fields})

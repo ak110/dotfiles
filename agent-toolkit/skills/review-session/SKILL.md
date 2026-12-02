@@ -116,7 +116,7 @@ OpenCodeの記録位置（line）はメッセージとパートの並びに基�
 3. 同じ診断で再び失敗した時と、原因が一過性でない時は、draft-wiで欠陥AWIを起草・登録する。
    本文にはセッションID、失敗した事象、原因、解除条件、再現手順を書き、再開の工程を「そのセッションをresumeして`atk-mode`の`review-session`を再実行する」とする。
    起動の形はホストに合わせて書く（Claude Codeは`/atk-mode review-session`、Codexは`$atk-mode review-session`）。
-   記録にはtranscriptのパスを含めず、記録の全体をメインの文脈へ読み込んで分析する代替も避ける。
+   記録にはtranscriptのパスを含めず、記録の全体をメインのコンテキストへ読み込んで分析する代替も避ける。
 4. 空の文書を作ったり、別のセッションの分析結果を流用したりして完了扱いにすることは避ける。
    振り返りの完了は、今回の対象範囲の取得、分析、報告を全て終えた時に判定する。
 5. 手動の起動では、分析が未完了であることと登録した欠陥AWIを、`agent-toolkit:review-session/references/report-formats-retrospective.md`の「未実施と失敗の報告」の書式で報告する。

@@ -113,7 +113,7 @@ def test_review_binds_verdict_zero_to_the_original(tmp_path: pathlib.Path, capsy
         ("local-other-log-condition", "修正後HEADと条件の検証記録が無い"),
         ("local-other-wi", "この採用対象の受理した完成条件が無い"),
         ("local-missing-log", "修正後HEADと条件の検証記録が無い"),
-        ("local-recheck", "再レビュー不要が独立文脈レビューの返却で確定していない"),
+        ("local-recheck", "再レビュー不要が独立コンテキストレビューの返却で確定していない"),
         ("local-another-failure", "完成条件反映1: 未達"),
         ("local-wrong-scope", "不足 1件"),
     ],

@@ -314,10 +314,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--context-at",
         metavar="RECORD:LINE",
-        help="指定した<記録>:<行番号>（数値だけならメイン記録）の時点で、`--phrase`の各文字列がその記録の文脈にあったかを"
+        help="指定した<記録>:<行番号>（数値だけならメイン記録）の時点で、`--phrase`の各文字列がその記録のコンテキストにあったかを"
         "判定する。母集団は指定した記録の指定行より前の行だけとし、親セッションや他の委譲先の記録は含めない。"
         "判定はphraseごとの`context-verdict`（`present`・`dropped-by-compaction`・`absent`）と、"
-        "一致ごとの`context-match`（行、時刻、本文、文脈へ入る方法を表す`channel`、有効な圧縮境界より前か）で返す。"
+        "一致ごとの`context-match`（行、時刻、本文、コンテキストへ入る方法を表す`channel`、有効な圧縮境界より前か）で返す。"
         "記録が不明、行番号が範囲外、`--phrase`が無いか空の場合はエラーイベントを出力して終了コード2を返す。",
     )
     parser.add_argument(

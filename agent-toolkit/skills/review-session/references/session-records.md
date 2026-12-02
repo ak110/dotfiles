@@ -50,7 +50,7 @@ Claude Codeの記録では、`type`が`user`のレコードの`message.content`�
 `agent-toolkit:atk-mode`をSkillで起動した記録では、作業の名前（`review-session`など）は`input.args`にある。
 スキル名の部分一致で探すと、利用できるスキルの一覧を持つ`attachment`型のレコードに多数誤って一致する。
 
-Codexの記録には、スキルの起動を一意に示す専用のレコードが無い（`SKILL.md`の読み込みとして実行されるため、スキル名は一覧の表示、文脈の再掲、パスを含むコマンドの入出力など随所に現れる）。
+Codexの記録には、スキルの起動を一意に示す専用のレコードが無い（`SKILL.md`の読み込みとして実行されるため、スキル名は一覧の表示、コンテキストの再掲、パスを含むコマンドの入出力など随所に現れる）。
 Codexでは、`type`が`response_item`、`payload.type`が`message`、`payload.role`が`user`のレコードの`content`にある`input_text`要素の`text`に、スキルの起動を依頼したプロンプトの本文が含まれることだけを判定の条件とする。
 最初のuserレコードは実行環境が挿入する前置きの文である。
 このプロンプトの本文を経由しない起動は、判定不能として扱う。
@@ -196,7 +196,7 @@ JSON Linesの記録への無制限の汎用検索と、記録や`candidates.md`�
 | ツール呼び出しを1件ずつ並べる | `--tool-calls`（発話とツール呼び出しの時系列は`--bundle`が生成する`conversation.jsonl`にある） |
 | 失敗したツール結果の文言を探す | `--tool-calls --failure-fixed-string <文字列>` |
 | 人間の入力を探す | `--user-events --user-match-fixed <文字列>`か`--user-match-regex <正規表現>`（直前のアシスタント発話は`--with-preceding-assistant`） |
-| 条文がその時点の文脈にあったかを調べる | `--context-at <record>:<line> --phrase=<文字列>` |
+| 条文がその時点のコンテキストにあったかを調べる | `--context-at <record>:<line> --phrase=<文字列>` |
 
 - 固定文字列を含む記録ファイルを記録をまたいで探す時は、`rg -l -F -- '<文字列>' <記録のディレクトリ>`で列挙し、見つかった各パスを`--transcript <記録の絶対パス>`へ渡して照会する。
   ファイル名と件数だけを返すBashの検索は、原記録の本文参照の警告の対象外である。

@@ -141,7 +141,7 @@ async def test_reads_respond_while_updates_wait_for_lock(
     """更新が共通ロックを待って更新用の実行枠を全て占める間も、一覧・詳細・検索・候補はローカル内容で応答する。
 
     参照が更新と同じ枠を共有すると、ロックの解放（最大30秒）まで参照が待つ。所要記録には更新のロック待機と
-    参照の各区間が要求IDで残り、本文と検索語は含まれない。
+    参照の各区間がリクエストIDで残り、本文と検索語は含まれない。
     """
     notes = _rebasing_notes(tmp_path, make_clean_repo)
     rebase_dir = subprocess.run(

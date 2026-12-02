@@ -1,4 +1,4 @@
-"""通常CodexのMCP要求が付けるthreadIdから、親と復旧対象を分離する。"""
+"""通常CodexのMCPリクエストが付けるthreadIdから、親と復旧対象を分離する。"""
 
 from __future__ import annotations
 

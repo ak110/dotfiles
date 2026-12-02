@@ -1,6 +1,6 @@
 # `CI記録`だけを基準とする実行レビューの起動
 
-計画がなく、CI失敗の修正だけを独立文脈レビューへ渡す場合の入力である。
+計画がなく、CI失敗の修正だけを独立コンテキストレビューへ渡す場合の入力である。
 exec-reviewの「起動」と、process-wiのCI修正の「修正系列」手順4を使う。
 
 1. `レビュー基準: CI記録`と、CI記録の7項目（`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「修正commitが必要なCI失敗を修正するエージェント」の手順3）、`修正系列の開始時のHEAD`、`原因commitOID`を渡す。

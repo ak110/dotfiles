@@ -235,7 +235,7 @@ class CodexInstructionsMixin:
         """thread開始・再開のリクエストへ常に載せる設定を返す。
 
         `bypass_hook_trust`は、hookの定義が変わった後もcodexが承認済みの記録を要求せずにhookを実行するために渡す。
-        `agents_server`が開始する委譲先は対話UIを持たず、承認要求へ応答する主体が存在しないため、
+        `agents_server`が開始する委譲先は対話UIを持たず、承認リクエストへ応答する主体が存在しないため、
         このキーが無いとプラグインの更新のたびに委譲先が起動しない。
         この制約は`launch_kind`によらず同じであるため、軽量起動と通常の委譲で分けない。
         `bypass_hook_trust`は`codex app-server`のコマンドラインオプションとしても`-c`による設定上書きとしても受理されず、

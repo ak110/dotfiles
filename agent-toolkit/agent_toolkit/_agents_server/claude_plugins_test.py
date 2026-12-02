@@ -307,10 +307,10 @@ async def test_reload_switches_complete_input_before_control_request(
             assert Path(options["plugins"][0]["path"]) == mirror
             assert (mirror / "skills/content.md").read_text(encoding="utf-8") == "更新後"
             assert json.loads((mirror / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"] == new_version
-            raise claude_plugins.PluginReloadError("SDK制御要求失敗")
+            raise claude_plugins.PluginReloadError("SDK制御リクエスト失敗")
 
         client = SimpleNamespace(_query=SimpleNamespace(_send_control_request=AsyncMock(side_effect=request)))
-        with pytest.raises(claude_plugins.PluginReloadError, match="SDK制御要求失敗"):
+        with pytest.raises(claude_plugins.PluginReloadError, match="SDK制御リクエスト失敗"):
             await reloader.reload(client)
         client._query._send_control_request.assert_awaited_once()
         assert (mirror / "skills/content.md").read_text(encoding="utf-8") == "初期内容"

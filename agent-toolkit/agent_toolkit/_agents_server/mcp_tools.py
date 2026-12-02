@@ -226,7 +226,7 @@ _REQUEST_MANAGERS: contextvars.ContextVar[_RequestManagers | None] = contextvars
     "agents_server_request_managers", default=None
 )
 _TOOL_USE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("agents_server_tool_use_id", default=None)
-"""Claude CodeがMCP要求の`_meta`へ渡す呼出しのtool_use_id。送達表示を呼出し単位で区別するために使う。"""
+"""Claude CodeがMCPリクエストの`_meta`へ渡す呼出しのtool_use_id。送達表示を呼出し単位で区別するために使う。"""
 
 
 @contextlib.asynccontextmanager
@@ -273,7 +273,10 @@ async def _manager_scope(params: CallToolRequestParams) -> AsyncGenerator[None]:
         yield
         return
     if not isinstance(identifier, str) or not shared_roots.valid_session_id(identifier):
-        raise ActionableError("MCP要求のthreadIdが不正", next_action="CodexのバージョンとMCP要求の会話IDを確認して再接続する")
+        raise ActionableError(
+            "MCPリクエストのthreadIdが不正",
+            next_action="CodexのバージョンとMCPリクエストの会話IDを確認して再接続する",
+        )
     if identifier == _default_manager().launcher_session_id():
         yield
         return
@@ -571,7 +574,7 @@ async def permissions(
     name="compact_conversation",
     title="会話圧縮の予約",
     description=(
-        "メイン専用。会話圧縮を予約し、文脈の上限で作業が途切れる前に同じ会話を続けられるようにする。"
+        "メイン専用。会話圧縮を予約し、コンテキストの上限で作業が途切れる前に同じ会話を続けられるようにする。"
         "resumeを指定すると対話画面で圧縮成功後に次のターンを開始する。受付は完了ではない。"
     ),
     annotations=ToolAnnotations(destructive_hint=False),

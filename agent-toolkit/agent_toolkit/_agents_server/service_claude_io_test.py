@@ -1,4 +1,4 @@
-# SDKの所有taskと制御要求の内部境界を、実CLIの代わりに検証する。
+# SDKの所有taskと制御リクエストの内部境界を、実CLIの代わりに検証する。
 # pylint: disable=protected-access
 
 import asyncio
