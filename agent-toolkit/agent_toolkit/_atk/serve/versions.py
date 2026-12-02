@@ -96,21 +96,23 @@ def startup_revision(repo: pathlib.Path) -> str | None:
     return None
 
 
-def latest_published(repo: pathlib.Path, *, local_only: bool = False) -> str | None:
+def latest_publication(repo: pathlib.Path, *, local_only: bool = False) -> tuple[str | None, str | None]:
     try:
         branch = _git(repo, "symbolic-ref", "HEAD")
         remote, ref = _git(repo, "for-each-ref", "--format=%(upstream:remotename) %(upstream:remoteref)", branch).split()
         if remote != "origin" or not ref.startswith("refs/heads/"):
-            return None
+            return None, None
+        tracking_branch = ref.removeprefix("refs/heads/")
+        route = tracking_branch if tracking_branch in ("develop", "master") else None
         if local_only:
-            tracking = f"refs/remotes/origin/{ref.removeprefix('refs/heads/')}"
-            return full_oid(_git(repo, "rev-parse", "--verify", tracking))
+            tracking = f"refs/remotes/origin/{tracking_branch}"
+            return full_oid(_git(repo, "rev-parse", "--verify", tracking)), route
         oid, returned_ref = _git(repo, "ls-remote", "--exit-code", "--refs", "origin", ref).split()
         if returned_ref == ref:
-            return full_oid(oid)
+            return full_oid(oid), route
     except _GIT_ERRORS:
         pass
-    return None
+    return None, None
 
 
 @functools.lru_cache(maxsize=4)
@@ -151,11 +153,12 @@ def _module_contents(
             yield path, contents.read()
 
 
-def published_plugin(repo: pathlib.Path, revision: str | None) -> str | None:
+def published_plugin(repo: pathlib.Path, revision: str | None, branch: str | None) -> str | None:
     if revision is None or full_oid(revision) is None:
         return None
+    if branch not in ("develop", "master"):
+        return None
     try:
-        branch = _git(repo, "branch", "--show-current")
         return _published_plugin(repo, revision, branch == "develop")
     except (*_GIT_ERRORS, tarfile.TarError):
         return None
@@ -180,6 +183,7 @@ def check_versions(
     repo: pathlib.Path,
     published: str | None,
     *,
+    published_branch: str | None,
     serve_revision: str | None,
     include_serve: bool,
     agents: tuple[bool, str | None],
@@ -189,7 +193,7 @@ def check_versions(
         checks.append(VersionCheck("atk serve", serve_revision, published))
     include_agents, agents_version = agents
     if include_agents:
-        checks.append(VersionCheck("agents_server", agents_version, published_plugin(repo, published)))
+        checks.append(VersionCheck("agents_server", agents_version, published_plugin(repo, published, published_branch)))
     return checks
 
 
@@ -200,11 +204,17 @@ def show_versions(
     serve_address: tuple[str, int] | None,
     agents: tuple[bool, str | None],
     isolated_agents: tuple[str, str | None] | None = None,
+    published_branch: str | None = None,
 ) -> int:
-    target = latest_published(repo) if published is None else published
+    if published is None:
+        target, branch = latest_publication(repo)
+    else:
+        target = published
+        branch = published_branch
     checks = check_versions(
         repo,
         target,
+        published_branch=branch,
         serve_revision=serve_running(*serve_address) if serve_address else None,
         include_serve=serve_address is not None,
         agents=agents,
@@ -216,6 +226,8 @@ def show_versions(
         directory, identity = isolated_agents
         print(f"CLIが選ぶ隔離領域: {directory}（agents_serverの稼働バージョン: {_label(identity)}）")
         print("隔離領域の版は共有側の更新では置き換わりません。実際のMCP接続先は別に確認してください。")
+    if agents[0] and target is not None and branch is None:
+        print("公開の配布経路を特定できません。--published と --published-branch（develop または master）を指定してください。")
     if not checks or any(check.status != "match" for check in checks):
         print("接続と稼働状態を確認し、必要な更新・再起動の後に同じコマンドで再確認してください。")
         return 1
