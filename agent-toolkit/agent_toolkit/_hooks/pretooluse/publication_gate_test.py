@@ -10,6 +10,7 @@ from agent_toolkit._atk.wi import listing, snapshot
 from agent_toolkit._common import session_state
 from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._hooks.pretooluse import dispatch
+from agent_toolkit._testing import git_repository
 from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_awi_file
 
 
@@ -39,7 +40,7 @@ def _register_circuit(tmp_path, monkeypatch, owner):
 @pytest.mark.parametrize("failure", [None, "snapshot", "source", "session_state", "directory"])
 def test_single_lane_list_preserves_start_of_circuit(tmp_path, monkeypatch, capsys, first_configured, handoff, failure):
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    git_repository.init_repository(notes, commit_message="WIの隔離保存先")
     repo = "github.com/example/foo"
     repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
@@ -111,6 +112,7 @@ def test_single_lane_list_preserves_start_of_circuit(tmp_path, monkeypatch, caps
                 expected.add(("github.com/example/outside", outside.name))
             assert snapshot.read(listing_copy) == expected
     assert snapshot.progress_sources(session) == sources
+    git_repository.commit_all(notes, "WIを確定")
     payload = {"session_id": session, "cwd": str(tmp_path)}
     if failure in {"directory", "snapshot", "source"}:
         assert listing.progress_new_wis(session) is None
@@ -125,7 +127,7 @@ def test_single_lane_list_preserves_start_of_circuit(tmp_path, monkeypatch, caps
 @pytest.mark.parametrize("legacy_file", ["valid", "missing", "changed"])
 def test_circuit_resume_uses_legacy_start(tmp_path, monkeypatch, configured, explicit, legacy_file):
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    git_repository.init_repository(notes, commit_message="WIの隔離保存先")
     repo = "github.com/example/foo"
     repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
@@ -167,6 +169,7 @@ def test_circuit_resume_uses_legacy_start(tmp_path, monkeypatch, configured, exp
         assert output.read_text(encoding="utf-8") == "以前の出力"
 
     assert snapshot.progress_sources(session) == legacy
+    git_repository.commit_all(notes, "WIを確定")
     payload = {"session_id": session, "cwd": str(tmp_path)}
     assert progress_self_check.claim_notice(payload, now=1.0) is None
     notice = progress_self_check.claim_notice(payload, now=1801.0)
@@ -178,7 +181,7 @@ def test_circuit_resume_uses_legacy_start(tmp_path, monkeypatch, configured, exp
 @pytest.mark.parametrize("destination", ["develop", "maintenance", "feature/work"])
 def test_new_wis_survive_branch_registration_during_the_same_conversation(tmp_path, monkeypatch, destination):
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    git_repository.init_repository(notes, commit_message="WIの隔離保存先")
     repo = "github.com/example/foo"
     configured = (config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git"),)
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: configured)
@@ -201,6 +204,7 @@ def test_new_wis_survive_branch_registration_during_the_same_conversation(tmp_pa
             encoding="utf-8",
         )
     outside = _write_awi_file(notes, "20261124-085011-003.md", target_repo="github.com/example/outside")
+    git_repository.commit_all(notes, "WIを確定")
     payload = {"session_id": session, "cwd": str(tmp_path)}
     assert progress_self_check.claim_notice(payload, now=1.0) is None
     notice = progress_self_check.claim_notice(payload, now=1801.0)
@@ -280,7 +284,7 @@ def test_publication_does_not_query_or_wait_for_new_work(tmp_path, monkeypatch, 
 
 def test_own_processing_wis_leave_progress_notice(tmp_path, monkeypatch):
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    git_repository.init_repository(notes, commit_message="WIの隔離保存先")
     repo = "github.com/example/foo"
     repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
@@ -299,6 +303,7 @@ def test_own_processing_wis_leave_progress_notice(tmp_path, monkeypatch):
     names = tuple(f"20261124-085010-00{number}.md" for number in range(1, 4))
     for name in names:
         _write_awi_file(notes, name)
+    git_repository.commit_all(notes, "着手前のWIを確定")
     run("start-processing", *names[:2], f"--target-repo={repo}")
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", session)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "direct-delegate")
@@ -312,6 +317,7 @@ def test_own_processing_wis_leave_progress_notice(tmp_path, monkeypatch):
 
     outside = "20261124-085011-001.md"
     _write_awi_file(notes, outside)
+    git_repository.commit_all(notes, "別のWIを確定")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "other-session")
     run("start-processing", outside, f"--target-repo={repo}")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
@@ -320,14 +326,15 @@ def test_own_processing_wis_leave_progress_notice(tmp_path, monkeypatch):
     assert progress_self_check.claim_notice(payload, now=1.0) is None
     notice = progress_self_check.claim_notice(payload, now=1801.0)
     assert notice is not None
-    assert f"処理可能な新着WI: 計2件（例 {names[2]}" in notice
+    assert f"処理可能な新着WI: 確認分1件（例 {names[2]}" in notice
     assert "progress-check-detail" in notice
+    assert outside in notice and "着手記録を照合できない" in notice
     assert all(name not in notice for name in names[:2])
 
 
 def test_new_merge_stays_pending_until_adoption(tmp_path, monkeypatch):
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    git_repository.init_repository(notes, commit_message="WIの隔離保存先")
     repo = "github.com/example/foo"
     repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
@@ -336,6 +343,7 @@ def test_new_merge_stays_pending_until_adoption(tmp_path, monkeypatch):
     item = _write_awi_file(notes, "20261124-085011-004.md", source="implement")
     raw = item.read_text(encoding="utf-8").replace("source: implement\n", "source: implement\nmerge_branch: feature/test\n")
     item.write_text(raw, encoding="utf-8")
+    git_repository.commit_all(notes, "着手前のWIを確定")
     with pytest.raises(SystemExit, match="0"):
         atk.main(["wi", "start-processing", item.name, f"--target-repo={repo}"], home=tmp_path)
     assert listing.progress_new_wis(session) == ()
@@ -346,4 +354,5 @@ def test_new_merge_stays_pending_until_adoption(tmp_path, monkeypatch):
 
     adopted = item.read_text(encoding="utf-8").replace("state: processing", "state: adopted")
     item.write_text(adopted, encoding="utf-8")
+    git_repository.commit_all(notes, "採用を確定")
     assert listing.progress_new_wis(session, track_merges=True) == ()

@@ -33,7 +33,7 @@ def state_path(session_id: str, kind: str) -> pathlib.Path:
 
 def request_path(session_id: str, kind: str, identifier: str) -> pathlib.Path:
     if re.fullmatch(r"[a-f0-9]{32}", identifier) is None:
-        raise ValueError("要求IDが不正")
+        raise ValueError("リクエストIDが不正")
     base = state_path(session_id, kind)
     return base.with_name(f"{base.stem}-{identifier}.txt")
 
@@ -131,7 +131,8 @@ async def request(session_id: str, operation: str, inputs: dict[str, Any], *, ti
                 if operation == "apply_runtime_changes" and isinstance(apply_by, (int, float)):
                     now = time.time() * 1000
                     if now < apply_by <= now + 60_000:
-                        # Modは要求の消失を受付回収とみなさない。肯定応答を読んだ呼出元だけが確定する。 pyfltr: allow-comment
+                        # Modはリクエストの消失を受付回収とみなさない。 pyfltr: allow-comment
+                        # 肯定応答を読んだ呼出元だけが確定する。 pyfltr: allow-comment
                         atomic_write(response, json.dumps({"id": identifier, "collected": True, "expires": apply_by / 1000}))
                         collected = True
                 return result
@@ -176,7 +177,7 @@ def interactive_available(
 
 
 def main() -> int:
-    """modが処理済み・期限切れと確認した一時要求を単発で回収する。"""
+    """modが処理済み・期限切れと確認した一時リクエストを単発で回収する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cleanup-session", required=True)
     args = parser.parse_args()

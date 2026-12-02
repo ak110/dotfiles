@@ -96,7 +96,7 @@ def test_equivalent_evidence_is_only_for_proven_non_ci_target(tmp_path, monkeypa
                 merge_verification.check(_body(evidence), head=_COMMIT)
         _write_evidence(evidence, review, values)
         evidence.write_text(evidence.read_text(encoding="utf-8") + "\n", encoding="utf-8")
-        with pytest.raises(ActionableError, match="独立文脈レビューで"):
+        with pytest.raises(ActionableError, match="独立コンテキストレビューで"):
             merge_verification.check(_body(evidence), head=_COMMIT)
 
 

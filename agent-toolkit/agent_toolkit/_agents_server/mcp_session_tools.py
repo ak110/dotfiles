@@ -491,7 +491,7 @@ def register_session_tools(
         name="show",
         title="委譲sessionの詳細",
         description=(
-            "1件のsessionについて、文脈復旧またはトラブルシューティング用の詳細を返す。\n"
+            "1件のsessionについて、コンテキストの復旧またはトラブルシューティング用の詳細を返す。\n"
             "\n"
             "`verbose`を指定しない場合は識別名、起動prompt、cwd、種別、model_type、status、結果の有無および進行中の停滞診断を返す。\n"
             "`model_type`は工程別設定の種別名、または起動ツールの`model_type`へ渡した候補列である。\n"

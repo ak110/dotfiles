@@ -111,7 +111,7 @@ def _local_fixes(
 ) -> dict[str, set[str]]:
     rechecks = [line for line in result.splitlines() if line.startswith("再レビュー:")]
     if len(rechecks) != 1 or not re.fullmatch(r"再レビュー: 不要（\S.*）", rechecks[0]):
-        raise ValueError("再レビュー不要が独立文脈レビューの返却で確定していない")
+        raise ValueError("再レビュー不要が独立コンテキストレビューの返却で確定していない")
     rows = review_table.read_rows(table)
     current_rows = [row for row in rows if row[1] == "exec-review" and int(row[0]) == round_number]
     if not current_rows or any(int(row[0]) > round_number for row in rows if row[1] == "exec-review"):
@@ -178,7 +178,9 @@ def main() -> int:
         help="固定対象のWI名と元の対象一覧。実物に対応する一覧は返却の固定対象証拠から読む。",
     )
     parser.add_argument("--review-head", help="条件別判定の照合時に使う、受理対象のレビューHEAD。")
-    parser.add_argument("--review-contract", type=pathlib.Path, metavar="PATH", help="独立文脈レビューで検収した条件表。")
+    parser.add_argument(
+        "--review-contract", type=pathlib.Path, metavar="PATH", help="独立コンテキストレビューで検収した条件表。"
+    )
     parser.add_argument("--adoption-head", help="再レビュー不要の修正後、実際に採用する完全OID。")
     parser.add_argument("--local-fix", nargs=2, metavar=("TABLE", "ROUND"), help="受理した修正の指摘管理表とラウンド。")
     parser.add_argument(

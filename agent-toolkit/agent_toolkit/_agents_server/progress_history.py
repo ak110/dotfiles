@@ -87,9 +87,9 @@ def _review_text_timestamps(session: str, engine: str, wanted: set[str], now: fl
     return found
 
 
-def _processing_times(notes: pathlib.Path, now: float) -> dict[str, float] | None:
+def _processing_times(notes: pathlib.Path, now: float, revision: str) -> dict[str, float] | None:
     result = git.run(
-        ["log", "--max-count=256", "--grep=^chore: start processing ", "--format=%x1e%at", "--name-only", "-z", "HEAD", "--"],
+        ["log", "--max-count=256", "--grep=^chore: start processing ", "--format=%x1e%at", "--name-only", "-z", revision, "--"],
         cwd=notes,
         capture_output=True,
         text=True,
@@ -114,8 +114,8 @@ def _processing_times(notes: pathlib.Path, now: float) -> dict[str, float] | Non
     return times
 
 
-def processing_times(notes: pathlib.Path, now: float) -> dict[str, float] | None:
-    return checked(partial(_processing_times, notes, now), None)
+def processing_times(notes: pathlib.Path, now: float, revision: str = "HEAD") -> dict[str, float] | None:
+    return checked(partial(_processing_times, notes, now, revision), None)
 
 
 def read_timestamp(value: object, now: float, *, future: bool = False) -> float | None:

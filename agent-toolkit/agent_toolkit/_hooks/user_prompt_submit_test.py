@@ -184,7 +184,7 @@ class TestUserConfirmationSkillPrompt:
 
     @pytest.mark.parametrize("source", ["startup", "clear", "compact"])
     def test_claude_notifies_once_per_context(self, source: str, tmp_path: pathlib.Path) -> None:
-        """Claude Codeでも文脈ごとに起動案内を一度返し、起動の前後とも同じ案内を繰り返さない。"""
+        """Claude Codeでもコンテキストごとに起動案内を一度返し、起動の前後とも同じ案内を繰り返さない。"""
         self._session_start(source, tmp_path)
         context = self._prompt("表示が変わった原因は何か", tmp_path)
         assert not self._has_notice(context)
@@ -279,7 +279,7 @@ class TestUserConfirmationSkillPrompt:
 
     @pytest.mark.parametrize("source", ["startup", "clear", "compact"])
     def test_codex_notifies_once_per_context(self, source: str, tmp_path: pathlib.Path) -> None:
-        """CodexではSkillの起動を観測できないため、文脈1つにつき最初の実ユーザー発話へ1回だけ返す。"""
+        """CodexではSkillの起動を観測できないため、コンテキスト1つにつき最初の実ユーザー発話へ1回だけ返す。"""
         self._session_start(source, tmp_path, host="codex")
         context = self._prompt("表示が変わった原因は何か", tmp_path, host="codex")
         assert not self._has_notice(context)
@@ -577,7 +577,7 @@ class TestNonMatchingPrompts:
         assert state["plan_mode_skill_invoked"] is True
 
 
-# test-copy-contract: 同じ文脈の最初の入力に、条件の付かない案内を1回だけ配送する契約（再配送は会話の圧縮の後）。
+# test-copy-contract: 同じコンテキストの最初の入力に、条件の付かない案内を1回だけ配送する契約（再配送は会話の圧縮の後）。
 @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}])
 def test_feedback_rule_is_delivered_once_per_context(tmp_path: pathlib.Path, host_fields: dict) -> None:
     for index, prompt in enumerate(
@@ -756,7 +756,7 @@ def test_ordinary_prompts_keep_input_observation_without_reinjecting_procedure(t
         assert result.returncode == 0, result.stderr
         context = json.loads(result.stdout)["hookSpecificOutput"].get("additionalContext", "") if result.stdout else ""
         bodies = _notice_bodies(context) if context else []
-        # 発話の理解の案内は同じ文脈で最初の入力にだけ届ける（同じ文面の繰り返しは読み飛ばされる）。 pyfltr: allow-comment
+        # 同じ案内の繰り返しは読み飛ばされるため、最初の入力にだけ届ける。 pyfltr: allow-comment
         if index:
             assert not bodies
         else:
@@ -769,7 +769,7 @@ def test_ordinary_prompts_keep_input_observation_without_reinjecting_procedure(t
 
 @pytest.mark.parametrize("source", ["compact", "clear", "startup"])
 def test_utterance_notice_returns_after_context_loss(tmp_path, source):
-    """文脈を失うSessionStartの後は、発話の理解の案内を再び1回届ける。 pyfltr: allow-comment"""
+    """コンテキストを失うSessionStartの後は、発話の理解の案内を再び1回届ける。 pyfltr: allow-comment"""
     sid = "utterance-after-compact"
 
     def utterance_count() -> int:

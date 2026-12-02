@@ -116,6 +116,7 @@ def test_process_loop_point_shows_local_candidates_without_initial_scope(tmp_pat
 
     git_repository.init_repository(notes, commit_message="隔離したWIキュー")
     _write_awi_file(notes, "20261123-140000-001.md", source="implement")
+    git_repository.commit_all(notes, "WIを確定")
     repo = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repo,))
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
@@ -140,6 +141,7 @@ def test_progress_uses_prepared_registration_and_branch_settings_without_reloadi
     git_repository.init_repository(notes, commit_message="隔離したWIキュー")
     name = "20261123-140000-001.md"
     _write_awi_file(notes, name, source="implement")
+    git_repository.commit_all(notes, "WIを確定")
     repo_id = "github.com/example/foo"
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     registered = tuple(
@@ -246,6 +248,7 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
             with pytest.raises(SystemExit) as saved:
                 atk.main(["wi", "record-observation", wi, mode, "--body-file", str(details)], home=tmp_path)
         assert saved.value.code == 0
+        git_repository.commit_all(notes, "観測記録を確定")
 
     observation_record(observation)
 
@@ -355,12 +358,15 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
 
     def counted(*args, **kwargs):
         nonlocal acquired
-        acquired += 1
+        if kwargs.get("entries") is not None:
+            acquired += 1
         return take_snapshot(*args, **kwargs)
 
     monkeypatch.setattr(listing, "configured_repo_snapshot", counted)
 
     def tick(*, offset=0):
+        if git_repository.git_output(notes, "status", "--porcelain"):
+            git_repository.commit_all(notes, "WIの変更を確定")
         before = acquired
         now = time.time() + offset
         _seed(sid, "main", started_at=now - 2 * _INTERVAL, last_notified_at=now - _INTERVAL - 1)
@@ -396,7 +402,7 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     assert f"{old_mark}（処理可能・担当なし" in tick()
     observation_record(old_mark, mode="reimplement")
     boundary = int(time.time())
-    monkeypatch.setattr(progress_findings, "current_restart", lambda _notes, _path, _body, at: at >= boundary)
+    monkeypatch.setattr(progress_findings, "current_restart", lambda _notes, _path, _body, at, _revision: at >= boundary)
     assert f"{old_mark}（再実装が残る" in tick()
     deliver(worker, f"受領WI: {old_mark}")
     log_start(handoff, "実再開", old_mark)

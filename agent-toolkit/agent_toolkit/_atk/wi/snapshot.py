@@ -102,25 +102,29 @@ def _progress_session_id(*, include_delegate: bool = False) -> str | None:
     return expected if conversation is None or conversation == expected else None
 
 
-def processing_started(session_id: str, private_notes: pathlib.Path) -> frozenset[str]:
+def processing_started(session_id: str, private_notes: pathlib.Path) -> dict[str, str]:
     roots = session_state.read_state(session_id).get(_PROCESSING_STARTED)
-    names = roots.get(str(private_notes.resolve())) if isinstance(roots, dict) else None
-    return frozenset(name for name in names if isinstance(name, str)) if isinstance(names, list) else frozenset()
+    entries = roots.get(str(private_notes.resolve())) if isinstance(roots, dict) else None
+    return (
+        {name: claim for name, claim in entries.items() if isinstance(name, str) and isinstance(claim, str) and claim}
+        if isinstance(entries, dict)
+        else {}
+    )
 
 
-def remember_processing_started(private_notes: pathlib.Path, filenames: Iterable[str]) -> None:
+def remember_processing_started(private_notes: pathlib.Path, filenames: Iterable[str], claim: str) -> None:
     session_id = _progress_session_id(include_delegate=True)
-    new_names = set(filenames)
-    if not session_id or not new_names:
+    started = dict.fromkeys(filenames, claim)
+    if not session_id or not started:
         return
     location = str(private_notes.resolve())
 
     def remember(state: dict) -> dict:
         previous = state.get(_PROCESSING_STARTED)
         roots = previous if isinstance(previous, dict) else {}
-        names = roots.get(location)
-        known = {name for name in names if isinstance(name, str)} if isinstance(names, list) else set()
-        return {**state, _PROCESSING_STARTED: {**roots, location: sorted(known | new_names)}}
+        entries = roots.get(location)
+        known = entries if isinstance(entries, dict) else {}
+        return {**state, _PROCESSING_STARTED: {**roots, location: {**known, **started}}}
 
     session_state.update_state(session_id, remember)
 
@@ -341,6 +345,8 @@ def progress_sources(session_id: str) -> dict:
     source = _read_start(directory)
     if source is None:
         return {}
+    if not isinstance(source, dict):
+        raise ValueError("開始時集合の登録にJSONオブジェクトが必要")
     ready = source.get("ready")
     return {
         json.dumps([repo, branch]): {

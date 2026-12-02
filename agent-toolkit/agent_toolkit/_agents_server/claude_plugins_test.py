@@ -217,7 +217,7 @@ async def test_unloaded_scope_without_install_path_is_ignored(tmp_path: Path, in
 async def test_copy_failure_preserves_previous_input(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inventory: SimpleNamespace, at: int | str
 ) -> None:
-    """コピー途中の失敗では固定pathに以前の完全な内容を残し、SDK要求を送らない。"""
+    """コピー途中の失敗では固定pathに以前の完全な内容を残し、SDKの制御リクエストを送らない。"""
     root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
     inventory.items = [_installed(root)]
     options = _options(tmp_path, root)
@@ -307,10 +307,10 @@ async def test_reload_switches_complete_input_before_control_request(
             assert Path(options["plugins"][0]["path"]) == mirror
             assert (mirror / "skills/content.md").read_text(encoding="utf-8") == "更新後"
             assert json.loads((mirror / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"] == new_version
-            raise claude_plugins.PluginReloadError("SDK制御要求失敗")
+            raise claude_plugins.PluginReloadError("SDK制御リクエスト失敗")
 
         client = SimpleNamespace(_query=SimpleNamespace(_send_control_request=AsyncMock(side_effect=request)))
-        with pytest.raises(claude_plugins.PluginReloadError, match="SDK制御要求失敗"):
+        with pytest.raises(claude_plugins.PluginReloadError, match="SDK制御リクエスト失敗"):
             await reloader.reload(client)
         client._query._send_control_request.assert_awaited_once()
         assert (mirror / "skills/content.md").read_text(encoding="utf-8") == "初期内容"

@@ -490,7 +490,7 @@ class ServiceManagers:
         except service_turns.MoveRequired:
             return
         except Exception:
-            _LOG.exception("操作要求を処理できませんでした: path=%s。要求の所在と所有状態を確認してください", path)
+            _LOG.exception("操作リクエストを処理できませんでした: path=%s。リクエストの所在と所有状態を確認してください", path)
         finally:
             conversation.active -= 1
 
@@ -583,7 +583,9 @@ class ServiceManagers:
         metadata = params.meta
         identifier = metadata.get("threadId") if metadata else None
         if identifier is not None and (not isinstance(identifier, str) or not shared_roots.valid_session_id(identifier)):
-            raise ActionableError("MCP要求のthreadIdが不正", next_action="ホストのMCP要求の会話IDを確認して再接続する")
+            raise ActionableError(
+                "MCPリクエストのthreadIdが不正", next_action="ホストのMCPリクエストの会話IDを確認して再接続する"
+            )
         if identifier is not None:
             env["CODEX_THREAD_ID"] = identifier
         elif env.get("CLAUDE_CODE_SESSION_ID"):

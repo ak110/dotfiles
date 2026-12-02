@@ -75,7 +75,15 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
                 "s.bind(sys.argv[1]); threading.Event().wait()"
             )
             # pyfltr: allow-comment ソケットのパス長制限に対し、pytestの実行領域の深さに依存させない。
-            process = real_popen([sys.executable, "-c", script, path.name], *args, cwd=path.parent, **kwargs)
+            assert not args and kwargs.keys() == {"stdin", "stdout", "stderr", "start_new_session"}
+            process = real_popen(
+                [sys.executable, "-c", script, path.name],
+                cwd=path.parent,
+                stdin=kwargs["stdin"],
+                stdout=kwargs["stdout"],
+                stderr=kwargs["stderr"],
+                start_new_session=kwargs["start_new_session"],
+            )
             masters.append(process)
             return process
         return real_popen(cmd, *args, **kwargs)
@@ -141,7 +149,7 @@ async def test_reads_respond_while_updates_wait_for_lock(
     """更新が共通ロックを待って更新用の実行枠を全て占める間も、一覧・詳細・検索・候補はローカル内容で応答する。
 
     参照が更新と同じ枠を共有すると、ロックの解放（最大30秒）まで参照が待つ。所要記録には更新のロック待機と
-    参照の各区間が要求IDで残り、本文と検索語は含まれない。
+    参照の各区間がリクエストIDで残り、本文と検索語は含まれない。
     """
     notes = _rebasing_notes(tmp_path, make_clean_repo)
     rebase_dir = subprocess.run(

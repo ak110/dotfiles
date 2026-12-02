@@ -89,7 +89,7 @@ class CodexClientsMixin:
 
         接続は生成直後からmanagerが保持し、呼び出し元の文脈でsessionへ移譲するか、
         用途を終えた時点で`_discard_client`で終了させる。解放に失敗した接続はmanagerの停止で再試行する。
-        サーバー要求への応答と接続障害の反映は、この接続が所有するsessionだけを対象にする。
+        サーバーからのリクエストへの応答と接続障害の反映は、この接続が所有するsessionだけを対象にする。
         """
         client: JsonRpcProcess | None = None
         runtime = service_io.current()
