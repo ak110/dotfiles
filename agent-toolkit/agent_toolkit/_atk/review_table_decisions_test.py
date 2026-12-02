@@ -37,6 +37,17 @@ def test_repair_decision_is_separate_from_response(tmp_path: Path, capsys: pytes
             review_table_cli.dispatch(save)
         assert path.read_bytes() == original
 
+    defects = (
+        adoption.replace("採否: 採用\n", "")
+        .replace("処置量: 現在の契約を置き換える条件分岐を一つ減らす", "処置量:")
+        .replace("同一論点の前回行: 行1", "同一論点の前回行: 行1\n同一論点の前回行: なし")
+    )
+    reason_file.write_text(defects, encoding="utf-8")
+    with pytest.raises(ValueError) as rejected:
+        review_table_cli.dispatch(save)
+    assert all(label in str(rejected.value) for label in ("採否:", "処置量:", "同一論点の前回行:"))
+    assert path.read_bytes() == original
+
     reason_file.write_text(adoption, encoding="utf-8")
     assert review_table_cli.dispatch(save) == 0
     assert review_table_cli.dispatch(repair) == 0
