@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from agent_toolkit._testing import session_definition_reads_support as reads_support
 from agent_toolkit._testing import session_evidence_support as support
+from session_evidence_tool_calls_definitions import _cell_operations
 
 
 def _launch_entry(route: str) -> dict:
@@ -119,6 +120,10 @@ def test_read_and_launch_in_the_same_codex_cell_remain_suspected(
         ("start-submit", True),
         ("exec-start-submit", True),
         ("same-cell-start", True),
+        ("python-match-start", False),
+        ("comment-and-quote", False),
+        ("computed-call", True),
+        ("mixed-real-start", True),
     ],
 )
 def test_unresolved_read_is_mandatory_only_when_any_launch_follows_it(
@@ -151,6 +156,22 @@ def test_unresolved_read_is_mandatory_only_when_any_launch_follows_it(
         entries.append(_launch_entry(context))
     elif context == "agent-without-definition":
         entries.append(support.claude_call("2026-10-21T00:00:04Z", "launch", "Agent", {"prompt": "調査せよ"}))
+    cells = {
+        "python-match-start": """await tools.exec_command({cmd: "python3 -c 'print(re.search(p, s).start())'"});""",
+        "comment-and-quote": '// tools.spawn_agent({});\nlet x = "tools.mcp__agents_server__start({})";',
+        "computed-call": "await tools[method]({});",
+        "mixed-real-start": (
+            """await tools.exec_command({cmd: "python3 -c 'print(match.start())'"});"""
+            "await tools.mcp__agents_server__start({subagent_md_path: 'add-wi'});"
+        ),
+    }
+    if context in cells:
+        entries.append(
+            support.codex_item(
+                "2026-10-21T00:00:04Z",
+                {"type": "custom_tool_call", "name": "functions.exec", "call_id": "cell", "input": cells[context]},
+            )
+        )
     output, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, entries, kind=None)
     unresolved = next(row for row in candidates if row["candidate_kind"] == "definition-read-unresolved")
     check = unresolved["calls"][0]["launch_check"]
@@ -159,3 +180,52 @@ def test_unresolved_read_is_mandatory_only_when_any_launch_follows_it(
     assert (unresolved["candidate_id"] in output["mandatory_candidates"]) is suspected
     index = [json.loads(line) for line in Path(output["review_index_path"]).read_text(encoding="utf-8").splitlines()]
     assert next(row for row in index if row["candidate_id"] == unresolved["candidate_id"])["mandatory"] is suspected
+
+
+def test_cell_roles_belong_to_launch_arguments_not_other_calls() -> None:
+    definitions = {"add-wi.subagent.md", "reader-fit-review.subagent.md"}
+    script = (
+        "await tools.mcp__agents_server__start({"
+        "subagent_md_path: 'add-wi', options: getOptions({subagent_md_path: 'reader-fit-review'})});"
+        "await tools.exec_command({cmd: 'cat reader-fit-review.subagent.md'});"
+        "await tools.apply_patch('*** Begin Patch');"
+    )
+    assert _cell_operations(script, definitions) == (True, {"add-wi"}, True)
+
+
+@pytest.mark.parametrize(
+    ("operation", "suspected"),
+    [
+        ("await tools.mcp__agents_server__start({subagent_md_path: 'reader-fit-review'});", True),
+        ("await tools.mcp__agents_server__start({...request, cwd: '/repo'});", True),
+        ("await tools.mcp__agents_server__start_submit({arguments: {...request, cwd: '/repo'}});", True),
+        ("await tools.apply_patch('*** Begin Patch');", False),
+        ("const x = 4 / (await tools.mcp__agents_server__start({subagent_md_path: 'reader-fit-review'}));", True),
+        ("const x = (await tools.apply_patch('*** Begin Patch')) / 4;", False),
+    ],
+)
+def test_definition_related_operations_skip_non_callable_literals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], operation: str, suspected: bool
+) -> None:
+    entries = [{"type": "user", "message": {"role": "user", "content": "作業依頼"}}]
+    entries.extend(reads_support.read_call("Read"))
+    for offset, cell in enumerate(
+        (
+            r"const pattern = /tools.spawn_agent\(\)|tools.mcp__agents_server__start\(/;",
+            r"const pattern = active && /tools.spawn_agent\(\)/;",
+            r"const pattern = active || /tools.spawn_agent\(\)/;",
+            r"const pattern = active ? /tools.spawn_agent\(\)/ : /tools.mcp__agents_server__start\(/;",
+            "const description = 'tools.spawn_agent({})'; // tools.mcp__agents_server__start_submit({});",
+            operation,
+        )
+    ):
+        entries.append(
+            support.codex_item(
+                f"2026-10-21T00:00:{offset + 4:02}Z",
+                {"type": "custom_tool_call", "name": "functions.exec", "call_id": str(offset), "input": cell},
+            )
+        )
+    _, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, entries)
+    event = candidates[0]["calls"][0]
+    assert event["launch_check"]["launch_lines"] == ([len(entries)] if suspected else [])
+    assert [related["line"] for related in event["related_operations"]] == [len(entries)]

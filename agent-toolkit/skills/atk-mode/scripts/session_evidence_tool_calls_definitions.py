@@ -233,9 +233,108 @@ _START_TOOLS = frozenset({"start", "start_submit"})
 pyfltr: allow-comment
 """
 
-_START_CALL = re.compile(r"start(?:_submit)?\s*\(")
+_CELL_TOKEN = re.compile(
+    r'//[^\n]*|/\*[\s\S]*?(?:\*/|$)|"(?:\\[\s\S]|[^"\\])*"|'
+    r"'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|&&|\|\||\?\?|=>|[$\w]+|[^\s]"
+)
+_CELL_LAUNCH = frozenset({"mcp__agents_server__start", "mcp__agents_server__start_submit", "spawn_agent"})
 
-_START_ROLE = re.compile(r"""subagent_md_path["']?\s*:\s*["'`]([^"'`]+)["'`]""")
+
+_CELL_REGEXP = re.compile(r"/(?:\\[^\n]|\[(?:\\[^\n]|[^\]\n\\])*\]|[^/\[\n\\])+/[a-zA-Z]*")
+_REGEXP_CONTEXT = frozenset({"=", "(", ":", "{", ",", "[", "!", "?", ";", "return", "=>", ">", "&&", "||", "??"})
+
+
+def _cell_tokens(source: str) -> list[str]:
+    tokens: list[str] = []
+    offset = 0
+    while match := _CELL_TOKEN.search(source, offset):
+        token = match[0]
+        offset = match.end()
+        if token.startswith(("//", "/*")):
+            continue
+        if (
+            token == "/"
+            and (not tokens or tokens[-1] in _REGEXP_CONTEXT)
+            and (literal := _CELL_REGEXP.match(source, match.start()))
+        ):
+            token, offset = literal[0], literal.end()
+        tokens.append(token)
+    return tokens
+
+
+def _cell_object_fields(tokens: list[str]) -> tuple[dict[str, list[str]], bool]:
+    if not tokens or tokens[0] != "{":
+        return {}, True
+    uncertain = False
+    fields: dict[str, list[str]] = {}
+    depth = 0
+    start = 1
+    for idx, token in enumerate(tokens[1:], 1):
+        if depth == 0 and token in {",", "}"}:
+            field = tokens[start:idx]
+            if len(field) >= 3 and field[1] == ":":
+                fields[field[0].strip("\"'")] = field[2:]
+            elif field:
+                uncertain = True
+            if token == "}":
+                return fields, uncertain or idx != len(tokens) - 1
+            start = idx + 1
+        depth += (token in {"{", "(", "["}) - (token in {"}", ")", "]"})
+    return fields, True
+
+
+def _cell_operations(source: str, definitions: set[str]) -> tuple[bool, set[str], bool]:
+    tokens = _cell_tokens(source)
+    roles: set[str] = set()
+    launch = edit = False
+    uncertain = False
+    for idx, token in enumerate(tokens):
+        if token in {"'", '"', "`"} or token.startswith("`") and re.search(r"(?<!\\)\$\{", token):
+            uncertain = True
+        if token != "tools":
+            continue
+        member = tokens[idx + 1 : idx + 3]
+        if len(member) != 2 or member[0] != ".":
+            uncertain |= member[:1] in (["["], ["?"], [")"], [";"], [])
+            continue
+        name = member[1]
+        if name == "apply_patch":
+            edit |= tokens[idx + 3 : idx + 4] == ["("]
+        if name not in _CELL_LAUNCH:
+            continue
+        launch = True
+        if tokens[idx + 3 : idx + 4] != ["("]:
+            uncertain = True
+            continue
+        depth = 1
+        for end in range(idx + 4, len(tokens)):
+            depth += (tokens[end] == "(") - (tokens[end] == ")")
+            if not depth:
+                break
+        else:
+            uncertain = True
+            continue
+        fields, dynamic = _cell_object_fields(tokens[idx + 4 : end])
+        uncertain |= dynamic
+        if name == "spawn_agent":
+            for field in ("message", "prompt"):
+                values = fields.get(field, [])
+                if len(values) == 1 and values[0].startswith(('"', "'", "`")):
+                    roles.update(_role_name(definition) for definition in definitions if definition in values[0])
+                elif values:
+                    uncertain = True
+        else:
+            if name.endswith("_submit"):
+                fields, dynamic = _cell_object_fields(fields.get("arguments", []))
+                uncertain |= dynamic
+            values = fields.get("subagent_md_path", [])
+            if len(values) == 1 and values[0].startswith(('"', "'", "`")) and "${" not in values[0]:
+                roles.add(_role_name(values[0][1:-1]))
+            elif values or not fields:
+                uncertain = True
+    if uncertain:
+        roles.update(_role_name(definition) for definition in definitions)
+    return launch or uncertain, roles, edit
 
 
 def _role_name(value: str) -> str:
@@ -244,23 +343,11 @@ def _role_name(value: str) -> str:
 
 
 def _launched_roles(call: _ToolCall, inputs: dict[str, Any], definitions: set[str]) -> set[str]:
-    """呼び出しが起動する担当の役割名を返す。
-
-    `agents_server`の`start`は`subagent_md_path`（`start_submit`は`arguments`の同じ引数）、Codexの`functions.exec`はセル本文の`start(`か`start_submit(`の呼出しにある同じ引数で判定する。
-    `Agent`・`Task`・`spawn_agent`のように入力から役割を確定できない起動は、入力が手順書のファイル名を含めば
-    その役割の起動とみなす（`definitions`は判定する手順書のファイル名の集合）。外側セル内の`spawn_agent(`も、
-    前後の関連操作の抽出と同じく起動として扱い、セル本文に手順書のファイル名を含めば同じ規則を適用する。
-    """
     name = call.tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
     if name in _START_TOOLS:
         arguments = inputs.get("arguments") if name == "start_submit" else inputs
         role = arguments.get("subagent_md_path") if isinstance(arguments, dict) else None
         return {_role_name(role)} if isinstance(role, str) else set()
-    if name.casefold() == "exec":
-        roles = {_role_name(role) for role in _START_ROLE.findall(call.text)} if _START_CALL.search(call.text) else set()
-        if re.search(r"spawn_agent\s*\(", call.text):
-            roles |= {_role_name(definition) for definition in definitions if definition in call.text}
-        return roles
     if name in {"Agent", "Task", "spawn_agent"}:
         text = json.dumps(inputs, ensure_ascii=False) if inputs else call.text
         return {_role_name(definition) for definition in definitions if definition in text}
@@ -283,18 +370,6 @@ def _launch_check(
     return {"status": "cleared", "reason": "読取の後に同じ役割の起動が無い", "launch_lines": []}
 
 
-def _is_launch(call: _ToolCall) -> bool:
-    """役割を問わず、呼び出しが担当を起動するかを返す。
-
-    取得を確定できない読取は読んだ手順書を特定できず、役割名の照合を伴う`_launched_roles`では常に起動なしとなるため、
-    起動の有無だけで判定する。 pyfltr: allow-comment
-    """
-    name = call.tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
-    if name in _START_TOOLS or name in {"Agent", "Task", "spawn_agent"}:
-        return True
-    return name.casefold() == "exec" and re.search(r"(?:start(?:_submit)?|spawn_agent)\s*\(", call.text) is not None
-
-
 def _unresolved_launch_check(call: _ToolCall, launches: list[_ToolCall]) -> dict[str, Any]:
     lines = [launch.line for launch in launches if launch.line > call.line or launch is call]
     if lines:
@@ -308,24 +383,30 @@ def definition_body_read_events(collected: list[_CollectedRecord]) -> list[dict[
         entries = {record.line: record.entry for record in item.records}
         calls = _record_tool_calls(item.records)
         role_document = _role_document(item)
-        related = []
-        for call in calls:
-            name = call.tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
-            if name in _START_TOOLS | {"Agent", "Task", "spawn_agent", "Edit", "Write", "apply_patch"} or (
-                name.casefold() == "exec" and re.search(r"(?:start(?:_submit)?|spawn_agent|apply_patch)\s*\(", call.text)
-            ):
-                related.append(call)
         definitions = {
             pathlib.PurePath(target).name
             for call in calls
             for target in _definition_read_targets(call.tool, _recorded_input(entries[call.line], call.call_id), call.text)
         }
-        launches = [
-            (call, roles)
-            for call in calls
-            if (roles := _launched_roles(call, _recorded_input(entries[call.line], call.call_id), definitions))
-        ]
-        any_launches = [call for call in calls if _is_launch(call)]
+        related = []
+        launches = []
+        any_launches = []
+        for call in calls:
+            name = call.tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
+            if name.casefold() == "exec":
+                launch, roles, edit = _cell_operations(call.text, definitions)
+            else:
+                launch = name in _START_TOOLS | {"Agent", "Task", "spawn_agent"}
+                edit = name in {"Edit", "Write", "apply_patch"}
+                roles = (
+                    _launched_roles(call, _recorded_input(entries[call.line], call.call_id), definitions) if launch else set()
+                )
+            if launch or edit:
+                related.append(call)
+            if launch:
+                any_launches.append(call)
+            if roles:
+                launches.append((call, roles))
         for call in calls:
             inputs = _recorded_input(entries[call.line], call.call_id)
 
