@@ -6,6 +6,43 @@ import pytest
 from agent_toolkit._atk import run_script
 
 
+@pytest.mark.parametrize("missing_zero", [False, True])
+def test_review_binds_verdict_zero_to_the_original(tmp_path: pathlib.Path, capsys, missing_zero: bool) -> None:
+    original = tmp_path / "20261202-200840-001.md"
+    name = original.name
+    head = "a" * 40
+    conditions = range(15)
+    original.write_text(
+        "## 完成条件\n\n" + "".join(f"{number}. 条件{number}。\n" for number in conditions),
+        encoding="utf-8",
+    )
+    contract = tmp_path / "contract.md"
+    contract.write_text(
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |\n"
+        "| --- | --- | --- | --- | --- |\n"
+        f"| {name} | R1 | 主要完成状態 | 条件を照合する。 | 本文 |\n"
+        + "".join(f"| {name} | {number} | 補足条件 | 条件{number}。 | 完成条件{number} |\n" for number in conditions),
+        encoding="utf-8",
+    )
+    report = tmp_path / "report.md"
+    report.write_text(
+        f"レビューHEAD: {head}\n"
+        f"{name} 完成条件R1: 達成 — 根拠: 受入操作\n"
+        + "".join(
+            f"{name} 完成条件{number}: 達成 — 根拠: 観測{number}\n" for number in conditions if number != 0 or not missing_zero
+        ),
+        encoding="utf-8",
+    )
+    arguments = [str(report), str(original), "--review-contract", str(contract), "--review-head", head]
+    code = run_script.dispatch(argparse.Namespace(script_name="check-exec-review-origin", script_args=arguments))
+    captured = capsys.readouterr()
+    assert code == int(missing_zero)
+    if missing_zero:
+        assert "完成条件0: 判定が無いか重複" in captured.err
+    else:
+        assert "条件別判定がそろっている" in captured.out
+
+
 @pytest.mark.parametrize(
     ("case", "diagnosis"),
     [

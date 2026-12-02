@@ -184,13 +184,13 @@ function saveRows(rows) {
   updateUnsaved();
 }
 
-async function runAction(host, payload, output) {
+async function runAction(host, payload, output, successMessage = "保存しました。") {
   output.setAttribute("role", "status");
   output.textContent = "保存中";
   return enqueue(host, async () => {
     try {
       await request(host, {payload});
-      output.textContent = "保存しました。";
+      output.textContent = successMessage;
       return true;
     } catch (error) {
       output.setAttribute("role", "alert");

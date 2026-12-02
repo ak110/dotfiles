@@ -93,16 +93,13 @@ ENGINE_ORDERS: dict[str, dict[str, tuple[str, ...]]] = {
 }
 
 
-def reorder_candidates_for_engines(candidates: str, engine_order: tuple[str, ...], *, defaults: str = "") -> str:
+def reorder_candidates_for_engines(candidates: str, engine_order: tuple[str, ...]) -> str:
     parts = [part.strip() for part in candidates.split(",") if part.strip()]
-    default_parts = [part.strip() for part in defaults.split(",") if part.strip()]
     ordered: list[str] = []
     matched_engines: set[str] = set()
     for engine in engine_order:
         prefix = f"{engine}:"
         matched = [part for part in parts if part.startswith(prefix)]
-        if not matched:
-            matched = [part for part in default_parts if part.startswith(prefix)]
         ordered.extend(matched)
         matched_engines.add(engine)
     others = [part for part in parts if part.partition(":")[0] not in matched_engines]
@@ -113,8 +110,7 @@ def engine_order_models(name: str, current: Mapping[str, str] | None = None) -> 
     preferences = ENGINE_ORDERS[name]
     base = MODEL_DEFAULTS if current is None else current
     return {
-        key: reorder_candidates_for_engines(base.get(key, MODEL_DEFAULTS[key]), engines, defaults=MODEL_DEFAULTS[key])
-        for key, engines in preferences.items()
+        key: reorder_candidates_for_engines(base.get(key, MODEL_DEFAULTS[key]), engines) for key, engines in preferences.items()
     }
 
 
@@ -567,12 +563,12 @@ def resolve_configured_repositories(*, settings: dict[str, dict[str, Any]] | Non
         ) from error
 
 
-def repository_settings(*, check_paths: bool = True) -> dict[str, dict[str, Any]]:
+def repository_settings(*, check_paths: bool = True, read_only: bool = False) -> dict[str, dict[str, Any]]:
     data = load_config_strict()
     explicit = runtime_environment.environment().get(config_env_name("repositories"))
     if explicit:
         return config_repositories.parse(explicit, check_paths=check_paths)
-    merged = _merged_repositories(data.get("repositories", "{}"))
+    merged = _merged_repositories(data.get("repositories", "{}"), fetch_if_stale=not read_only)
     if check_paths:
         for repo_id, item in merged.items():
             if item["process_loop"] and item.get("path"):
@@ -586,10 +582,12 @@ def persistent_repository_registration(repo_id: str) -> dict[str, Any]:
     return _merged_repositories(load_config_strict().get("repositories", "{}"), require_complete=repo_id).get(repo_id, {})
 
 
-def _merged_repositories(local: object, *, require_complete: str | None = None) -> dict[str, dict[str, Any]]:
+def _merged_repositories(
+    local: object, *, require_complete: str | None = None, fetch_if_stale: bool = True
+) -> dict[str, dict[str, Any]]:
     if not isinstance(local, str):
         raise ValueError("repositoriesの保存値はJSON文字列で指定する")
-    path = shared_settings_path(fetch_if_stale=True)
+    path = shared_settings_path(fetch_if_stale=fetch_if_stale)
     shared = load_shared_settings(path).get("repositories") if path is not None else None
     local_entries = config_repositories.parse_local(local)
     merged = config_repositories.merge(config_repositories.parse_shared(shared or "{}"), local_entries)

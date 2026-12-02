@@ -167,7 +167,7 @@ function handleSearchInput(event) {
 function handleClearFilters(event) {
   const button = event.currentTarget;
   const wasFocused = button === document.activeElement;
-  void clearFilters();
+  void clearFilters({mode: 'search'});
   if (wasFocused && button.getClientRects().length === 0) {
     byId('search-input').focus();
   }
@@ -186,16 +186,22 @@ function bindEvents() {
   byId('create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('empty-create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('clear-filters-button').addEventListener('click', handleClearFilters);
-  byId('empty-clear-button').addEventListener('click', () => clearFilters());
-  const filterOptions = document.querySelector('#screen-wi .filters details');
-  const closeFilterOptions = () => { filterOptions.open = false; };
+  byId('empty-clear-button').addEventListener('click', () => clearFilters({mode: 'search'}));
+  const filterToggle = byId('wi-filter-toggle');
+  const filterOptions = byId('wi-filter-options');
+  const setFilterOptions = open => {
+    filterOptions.hidden = !open;
+    filterToggle.setAttribute('aria-expanded', String(open));
+  };
+  const closeFilterOptions = () => setFilterOptions(false);
+  filterToggle.addEventListener('click', () => setFilterOptions(filterOptions.hidden));
   byId('wi-mode-normal').addEventListener('click', closeFilterOptions);
   byId('wi-mode-normal').addEventListener('change', () => {
     closeFilterOptions();
     void handleFilterChange({mode: 'normal'});
   });
   byId('wi-mode-search').addEventListener('change', () => {
-    filterOptions.open = true;
+    setFilterOptions(true);
     void handleFilterChange();
   });
   byId('wi-mode-waiting').addEventListener('change', () => {
@@ -319,7 +325,7 @@ function initializeApp() {
 async function init() {
   bindEvents();
   const detailBody = byId("detail-dialog-body");
-  attachScrollEdges(detailBody, byId("detail-scroll-actions"), detailBody);
+  attachScrollEdges(detailBody, byId("detail-scroll-actions"), detailBody, {icons: true});
   resyncWhenVisible(() => {
     refreshCooldownDisplays();
     return initialization.then(() => reloadFromExternalChange());
@@ -335,9 +341,6 @@ async function init() {
     resetDetailActions();
   });
   resetDetailActions();
-  if (compact.matches) {
-    document.querySelector('#screen-wi .filters details').open = false;
-  }
   document.addEventListener('focusin', handleFocusIn);
   initializeApp();
   await initialization;

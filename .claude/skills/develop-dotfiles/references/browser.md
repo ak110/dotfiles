@@ -30,6 +30,7 @@
   CLIで起動する場合は本番と同じ設定解決を使い、現行と旧形式の両方の設定ファイルが一時領域内にあることも確かめる。
   Web Pushを無効にし、ホストのサービスを操作する週次処理は起動しない。
   試験用アプリは合成のWI・計画・セッション記録と代替操作を使う。
+  時刻の表示を確かめる時は、数分前・前日の23時台・数日前に更新したWI、冷却中のWI、日付をまたいだ会話を使う。
   手動で起動したプロセスは`agent-toolkit:run-commands/SKILL.md`「待機とバックグラウンド実行」に従い、参照を終えた一時データは`agent-toolkit:run-commands/references/managed-temp.md`「作業用ディレクトリ」に従う。
 - 描画結果の確認には、ブラウザー操作ツールのほかに、`pyproject.toml`の依存にあるPlaywrightのPythonパッケージ（`uv run --frozen python`経由）も使える。
   導入済みのブラウザーバイナリは`~/.cache/ms-playwright`で確かめる。

@@ -50,6 +50,10 @@ cloneの無い対象も`atk config repos add github.com/example/project --edit a
 ほかの配列設定は`atk config add remote_hosts remote-host`と`atk config remove remote_hosts remote-host`で要素単位に操作できる。
 統括担当をCodexにする場合は、起動前に`atk config set cli_model codex:sol/high,claude:opus[1m]/medium`を実行する。
 
+起動後に担当不在や未公開の変更、確認できない情報を調べる時は `atk status` を使う。
+ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先の要対応を、系統の登録があれば系統別に確認できる。
+対象を絞る操作と同期の違いは [process-loopと再開予約](claude-code-wi.md#process-loopと再開予約) を参照。
+
 未回答の確認があっても、回答に依存しない作業は続く。
 
 常駐中の操作は次のコマンドで行う。

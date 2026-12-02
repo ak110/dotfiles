@@ -114,6 +114,7 @@ VALUE_OUTPUT_COMMANDS = frozenset(
 READ_ONLY_COMMANDS = frozenset(
     {
         "atk info",
+        "atk status",
         "atk wi list",
         "atk wi show",
         "atk wi attachments",

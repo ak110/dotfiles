@@ -47,14 +47,21 @@ function blockedLabel(entry) {
   return BLOCKED_LABELS.get(entry.blocked_reason) || '着手不可';
 }
 
-function updateEntryStateDisplay(entry, button, badge) {
+function updateEntryStateDisplay(entry, button, badge, cooldown) {
   const state = displayState(entry);
   const label = entryStateText(entry);
   badge.textContent = label;
   badge.dataset.cooldown = String(state === 'cooldown');
-  if (state === 'cooldown') {
-    badge.title = `解除日時: ${formatDisplayTime(entry.cooldown_until)}`;
-  } else badge.removeAttribute('title');
+  const deadline = state === 'cooldown' ? `解除日時: ${formatDisplayTime(entry.cooldown_until)}` : '';
+  if (deadline) {
+    badge.title = deadline;
+    cooldown.setAttribute('datetime', entry.cooldown_until);
+  } else {
+    badge.removeAttribute('title');
+    cooldown.removeAttribute('datetime');
+  }
+  cooldown.textContent = deadline;
+  cooldown.hidden = !deadline;
   button.setAttribute(
     'aria-label',
     [entry.filename, entry.target_repo || '対象なし', KIND_LABELS[entry.kind] || KIND_LABELS.unknown,
@@ -67,7 +74,7 @@ function updateEntryStateDisplay(entry, button, badge) {
 
 export function refreshCooldownDisplays() {
   clearTimeout(wiState.cooldownTimer);
-  for (const {entry, button, badge} of wiState.entryStateDisplays.values()) updateEntryStateDisplay(entry, button, badge);
+  for (const {entry, button, badge, cooldown} of wiState.entryStateDisplays.values()) updateEntryStateDisplay(entry, button, badge, cooldown);
   if (wiState.currentEntry) {
     byId('detail-state').textContent = entryStateText(wiState.currentEntry);
     if (byId('delete-dialog').open) byId('delete-state').textContent = entryStateText(wiState.currentEntry);
@@ -99,7 +106,7 @@ function appendTextCell(row, className, value) {
 }
 
 function targetRepoDisplay(value) {
-  return value?.split('/').slice(-2).join('/') || '—';
+  return value?.split('/').at(-1) || '—';
 }
 
 export function entryTitle(entry) {
@@ -121,6 +128,7 @@ const copiedLabelDeadlines = new Map();
 function renderEntry(entry) {
   const item = document.createElement('li');
   item.className = 'entry-row list-row';
+  item.setAttribute('role', 'row');
   const button = document.createElement('a');
   button.href = entryPageUrl(entry);
   button.className = 'entry-select';
@@ -131,20 +139,23 @@ function renderEntry(entry) {
   button.setAttribute('aria-current', String(entryKey(wiState.currentEntry) === entryKey(entry)));
 
   const summary = entryTitle(entry);
-  const summaryCell = appendTextCell(button, 'summary-cell text-clip', summary);
-  summaryCell.title = summary;
-  const meta = appendCell(button, 'entry-meta');
-  appendTextCell(meta, 'filename-cell text-clip', entry.filename).title = entry.filename;
-  const targetRepo = appendTextCell(meta, 'target-repo-cell text-clip', targetRepoDisplay(entry.target_repo));
+  const filename = appendCell(item, 'filename-cell');
+  button.textContent = entry.filename;
+  const modified = document.createElement('time');
+  modified.className = 'row-update-time secondary-text';
+  if (entry.updated_at) modified.setAttribute('datetime', entry.updated_at);
+  modified.textContent = `更新: ${formatDisplayTime(entry.updated_at, {unknown: '—'})}`;
+  filename.append(button, modified);
+  const kind = appendTextCell(item, 'entry-kind', KIND_LABELS[entry.kind] || KIND_LABELS.unknown);
+  const status = appendCell(item, 'status-cell');
+  const targetRepo = appendTextCell(item, 'target-repo-cell', targetRepoDisplay(entry.target_repo));
   if (entry.target_repo) {
     targetRepo.title = entry.target_repo;
     targetRepo.setAttribute('aria-label', `対象リポジトリ: ${entry.target_repo}`);
   }
-  const status = appendCell(button, 'status-cell');
-  const kind = document.createElement('span');
-  kind.className = 'entry-kind';
-  kind.textContent = KIND_LABELS[entry.kind] || KIND_LABELS.unknown;
-  status.append(kind);
+  const summaryCell = appendTextCell(item, 'summary-cell text-clip', summary);
+  summaryCell.title = summary;
+  for (const cell of [filename, kind, status, targetRepo, summaryCell]) cell.setAttribute('role', 'cell');
   const badge = document.createElement('span');
   badge.className = 'status-chip state-badge';
   badge.dataset.state = entry.state;
@@ -183,8 +194,11 @@ function renderEntry(entry) {
     attention.textContent = '未回答';
     status.append(attention);
   }
-  updateEntryStateDisplay(entry, button, badge);
-  wiState.entryStateDisplays.set(entryKey(entry), {entry, button, badge});
+  const cooldown = document.createElement('time');
+  cooldown.className = 'row-cooldown-time secondary-text';
+  status.append(cooldown);
+  updateEntryStateDisplay(entry, button, badge, cooldown);
+  wiState.entryStateDisplays.set(entryKey(entry), {entry, button, badge, cooldown});
   button.addEventListener('click', event => {
     if (!isPlainPrimaryClick(event) || button.target) return;
     event.preventDefault();
@@ -228,15 +242,13 @@ function renderEntry(entry) {
       setGlobalError(diagnostic('WI', 'ブラウザー', `${WI_ROOT} / ${entryKey(entry)}`, `コピーに失敗しました。 ${error.message}`));
     }
   });
-  item.append(button, copy);
-  if (summary !== entry.filename) {
-    decorateWiReferences(summaryCell, {filename: entry.filename, beforeLink: () => button.before(summaryCell)});
-  }
+  const copyCell = appendCell(item, 'row-copy-cell');
+  copyCell.setAttribute('role', 'cell');
+  copyCell.append(copy);
+  if (summary !== entry.filename) decorateWiReferences(summaryCell, {filename: entry.filename});
   return item;
 }
 
-// 日常確認の期間だけを制限し、条件検索の入力値はモード往復の間もDOMへ保持する。
-const DEFAULT_PERIOD = '2w';
 const PERIOD_LABELS = {'2w': '直近2週間', '4w': '直近4週間', '8w': '直近8週間'};
 
 function hasNonStateFilters() {
@@ -329,7 +341,7 @@ export function buildQuery(page = wiState.currentPage) {
     return parameters;
   }
   if (wiState.displayMode === 'normal') {
-    return new URLSearchParams({view: 'normal', type: 'all', status: 'active', answered: 'all', period: DEFAULT_PERIOD, page: String(page)});
+    return new URLSearchParams({view: 'normal', type: 'all', status: 'active', answered: 'all', page: String(page)});
   }
   parameters.set('type', byId('kind-filter').value);
   parameters.set('status', byId('state-filter').value);
@@ -413,7 +425,8 @@ function renderEffectiveConditions() {
       (query.has('target_repo') ? `、対象リポジトリ: ${query.get('target_repo')}` : '、全リポジトリ');
     return;
   }
-  const labels = [stateLabel(query.get('status')), PERIOD_LABELS[query.get('period')] || '全期間'];
+  const labels = [stateLabel(query.get('status'))];
+  if (wiState.displayMode === 'search') labels.push(PERIOD_LABELS[query.get('period')] || '全期間');
   for (const [key, label] of [['q', '検索'], ['type', '種別'], ['answered', '回答'],
     ['important', '重要'], ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source_kind', '出所']]) {
     const value = query.get(key);
@@ -432,6 +445,7 @@ export function setDisplayMode(mode) {
   byId('wi-mode-search').checked = mode === 'search';
   byId('wi-mode-waiting').checked = mode === 'waiting';
   byId('waiting-filters').hidden = mode !== 'waiting';
+  byId('clear-filters-button').hidden = mode !== 'search';
   updateCopyAllScope();
   renderEffectiveConditions();
 }

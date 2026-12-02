@@ -69,6 +69,18 @@ HELP: dict[str, dict[str, str]] = {
         "description": "実行環境とpluginの位置・バージョンを表示する。\n\n目的: atkが参照する実行環境を診断する。\n利用場面: 起動したディレクトリ、pluginのバージョンまたは設定の所在を確かめるとき。\n対象と出力: 現在ディレクトリ、実行ファイル、plugin rootとバージョン、設定ファイルと状態ディレクトリの所在を標準出力へ書く。\n前提: なし。\n復元・後始末: 読み取りだけを行うため不要。",
         "epilog": "実行例:\n\n  atk info",
     },
+    "atk status": {
+        "summary": "リポジトリ横断の進行と要対応を表示する",
+        "description": (
+            "リポジトリ横断の進行と要対応を表示する。\n\n"
+            "目的: WI・レーン・委譲・公開と共有検証枠を一度に照会する。\n"
+            "利用場面: 担当なしや停滞、公開済みの版と稼働版の差を確かめるとき。\n"
+            "対象と出力: エージェント環境はJSON、人は要約。取得できない範囲は未確認に分ける。\n"
+            "前提: 既定はローカル読取のみ。`--pull`を指定した場合だけprivate-notesを同期する。\n"
+            "復元・後始末: `--pull`の同期のほかに作業状態を変更しない。"
+        ),
+        "epilog": "実行例:\n\n  atk status\n  atk status --target-repo github.com/owner/repo",
+    },
     "atk setup-project": {
         "summary": "プロジェクトの指示ファイルを移行し共有スキルをリンクする",
         "description": "プロジェクトの指示ファイルを移行し共有スキルをリンクする。\n\n目的: Claude CodeとCodexが同じプロジェクト規範とスキルを読めるようにする。\n利用場面: プロジェクトの指示ファイルをAGENTS.mdへ統一するとき。\n対象と出力: 現在ディレクトリの指示を移行し、共有スキルのリンクを作成する。cleanでは配置済みリンクと、以前に複製した規範（`.claude/rules/agent-toolkit/`・`.claude/rules/agent-basics/`）を削除する。\n前提: 予期しない指示ファイルとリンク先は変更せず失敗する。\n復元・後始末: cleanで共有リンクと複製済み規範を削除できる。移行した指示ファイルはGit履歴から復元できる。",
@@ -154,7 +166,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config engine-order": {
         "summary": "工程別モデル候補列のエンジン順を確認・一括で切り替える",
-        "description": "工程別モデル候補列のエンジン順を確認・一括で切り替える。\n\n目的: 現在の`execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`cli`の7キーに定義されたモデル名とeffortを保ったまま、各工程のエンジンの並び（Claude・Codex・agy）を一括保存し、`write_model`と非モデル設定を保持する。保存済みの候補列に並びのエンジンの候補が無い工程では、初期値の候補を並びの位置へ補う。`show`の指定時と引数の省略時は、保存せずに5つのエンジン順の並び替え結果を表示する。\n利用場面: 工程ごとのClaude/Codex/agyの優先順位を一括で切り替えるとき。切り替える前に各エンジン順が保存する値を見比べるとき。\n対象と出力: エンジン順の名前を指定した実行だけが工程別候補列を保存し、保存した各キーと値を標準出力へ表示する。`show`の指定時と引数の省略時は設定ファイルを書き換えない。エンジン順ごとに`<名前>:`の行と、保存対象の各キーの`<キー>: <値>`を半角空白2文字で字下げした行を標準出力へ書く。未知の名前は終了コード2で終わり、受理する値を標準エラーへ表示する。\n前提: 引数は`show`、または`codex-balanced`、`codex-near-primary`、`codex-primary`、`claude-balanced`、`claude-primary`のいずれかのエンジン順の名前を指定するか、省略する。\n復元・後始末: 個別に元の値へ戻す場合は`atk config set`を使う。並行して稼働するセッションへも新しい値が波及する。`show`と省略時の表示は状態を残さない。",
+        "description": "工程別モデル候補列のエンジン順を確認・一括で切り替える。\n\n目的: 現在の`execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`cli`の7キーに定義されたモデル名とeffortを保ったまま、各工程のエンジンの並び（Claude・Codex・agy）を一括保存し、`write_model`と非モデル設定を保持する。現在の候補列に無いエンジンやモデルは追加しない。`show`の指定時と引数の省略時は、保存せずに5つのエンジン順の並び替え結果を表示する。\n利用場面: 工程ごとのClaude/Codex/agyの優先順位を一括で切り替えるとき。切り替える前に各エンジン順が保存する値を見比べるとき。\n対象と出力: エンジン順の名前を指定した実行だけが工程別候補列を保存し、保存した各キーと値を標準出力へ表示する。`show`の指定時と引数の省略時は設定ファイルを書き換えない。エンジン順ごとに`<名前>:`の行と、保存対象の各キーの`<キー>: <値>`を半角空白2文字で字下げした行を標準出力へ書く。未知の名前は終了コード2で終わり、受理する値を標準エラーへ表示する。\n前提: 引数は`show`、または`codex-balanced`、`codex-near-primary`、`codex-primary`、`claude-balanced`、`claude-primary`のいずれかのエンジン順の名前を指定するか、省略する。\n復元・後始末: 個別に元の値へ戻す場合は`atk config set`を使う。並行して稼働するセッションへも新しい値が波及する。`show`と省略時の表示は状態を残さない。",
         "epilog": "実行例:\n\n  atk config engine-order show\n  atk config engine-order codex-balanced",
     },
     "atk weekly": {
