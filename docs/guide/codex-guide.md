@@ -8,8 +8,7 @@ Codexはagent-toolkitの標準構成に含まれ、単体インストーラー�
 
 単体インストーラーは既存の`~/.codex/AGENTS.md`を保護するため、dotfiles固有のグローバル`AGENTS.md`と共有リンクを配置しない。
 dotfilesユーザーは`update-dotfiles`または`chezmoi apply`で、Codex向け`AGENTS.md`（dotfilesの個人用の規範）、スキルのリンク、プラグインをまとめて設定する。
-agent-toolkitの規範は`AGENTS.md`へ埋め込まず、SessionStartフックが入口のスキル`atk-mode`の起動を求める。
-配布される構成は[architecture-agents-codex.md](../development/architecture-agents-codex.md#codex向けの配布構成)を参照。
+配布される構成と規範の届け方は[architecture-agents-codex.md](../development/architecture-agents-codex.md#codex向けの配布構成)を参照。
 
 ## Codexで`atk wi process-loop`を使う
 
@@ -51,8 +50,8 @@ OSS providerや`-c model_provider=...`でOpenAI以外のproviderを選んだ場�
 権限と承認の方針を保持し、再起動前の承認要求への応答を新しい要求へ転用しない。
 新しい承認や認証が必要な場合は、Codexの表示に従って操作する。
 
-`atk run-skill`とprocess-loopの非対話Codex、および`agents_server`の専用App Serverは、共有daemonとは独立した実行を継続する。
-再開した親の子孫は保存済みの委譲関係から復旧し、元の親へ結果を届ける。
+`atk run-skill`とprocess-loopの非対話Codex、および`agents_server`の委譲先は、daemonの再起動の後も作業を続ける（仕組みは[Codexの実行基盤の設計](../development/design-hosts-codex-runtime.md)を参照）。
+再開した親の委譲先の結果も、元の親へ届く。
 自動復旧が失敗した場合は表示された診断を確認し、`codex doctor`で状態を調べてから`codex resume`で元の会話を選ぶ。
 明示した`--remote`や`--no-daemon`の接続管理は、その指定に従う。
 Windowsで公式CLIを導入した後は、新しい端末を開いて更新されたPATHを使用する。
@@ -65,11 +64,9 @@ Codex向けプラグインは`update-dotfiles`または`chezmoi apply`で更新�
 実行中のセッションは更新前の版を使い続けるため、更新後は新しいセッションで新版を使う。
 更新前の版は、次の版の導入から7日を過ぎると以降の更新で削除する。
 7日より前に置き換わった版で始めた会話を再開すると、会話の履歴が指す旧版のスキルなどのファイルを読めないため、新しいセッションで続ける。
-agent-toolkitの追加・更新後も、実行中の共有daemonは停止・再起動しない。
-エージェントが更新を担当した場合は、再起動もそのエージェントが担当する。
-ユーザーに再起動を依頼しない。
+agent-toolkitの追加・更新後も、実行中の共有daemonは自動では停止・再起動しない。
 
-Codexのコマンド実行から`update-dotfiles`を起動すると、`CODEX_THREAD_ID`を使って更新を独立したjobへ分離する。
+Codexのコマンド実行から`update-dotfiles`を起動すると、更新を独立したjobへ分離する。
 起動元がdaemon再起動で終了しても、jobは更新処理を継続して出力と終了コードを保存する。
 再開した同じ会話では次のコマンドで最新の自己jobの結果を確認できる。
 
@@ -86,8 +83,8 @@ update-dotfiles job
 更新後の再起動は、対象daemonの全クライアントを管理できる保守時間に実施する。
 新規接続を止め、すべての進行中の作業が終わるまで待つ。
 既存クライアントを安全に切断できない場合は延期する。
-安全に切断し、実行元も含め接続中のセッションがないことを確認する。
-`daemon version`は疎通を、`thread/loaded/list`はロード済みスレッドを示すだけであり、無接続の証拠にはならない。
+安全に切断し、実行元も含め接続中のセッションがないことを確認する（確認に使えない照会は[daemonの再起動の確認](../development/operations-codex.md#daemonの再起動の確認)を参照）。
+`daemon version`と`thread/loaded/list`は接続しているクライアントの一覧ではなく、無接続の確認には使えない。
 リモート接続も含めて無接続を確定できなければ延期する。
 実行直前に、対象daemonが稼働中であることを`codex app-server daemon version`の応答で確認する。
 停止中または稼働が不明なら実行しない。
@@ -99,9 +96,7 @@ Bashでは次のコマンドを実行する。
 codex app-server daemon restart
 ```
 
-Windows PowerShell 5.1（`ssh-unelevated`で実行する場合を含む）では、正常な進行通知も標準エラーに出る。
-`$ErrorActionPreference = 'Stop'`のまま直接呼ぶと、停止通知を例外として扱い、起動まで待たずに終了することがある。
-次のようにネイティブコマンドを呼ぶ範囲だけ設定を変更し、終了コードを取得してから元に戻す。
+Windows PowerShell 5.1（`ssh-unelevated`で実行する場合を含む）では、次のように実行する（理由は[daemonの再起動の確認](../development/operations-codex.md#daemonの再起動の確認)を参照）。
 
 ```powershell
 $previousErrorAction = $ErrorActionPreference
@@ -140,7 +135,6 @@ Codexが未信頼と表示した場合や更新時に信頼の案内が出た場
 入口の起動を求めるSessionStartフックはセッション開始時に実行されるため、信頼した後にもう一度新しいセッションを開始する。
 daemonへの更新を反映する手順は[プラグイン更新の反映](#プラグイン更新の反映)を参照。
 
-CodexのStopフックは説明言語だけを判定し、完了報告の起動忘れは通知しない。
 フックの判定内容とClaude Codeとの差は[design-hooks-host-support.md](../development/design-hooks-host-support.md#フックごとの処理とcodexの対応範囲)を参照。
 
 ## CodexのサブスクとAPI接続先
@@ -197,20 +191,16 @@ Codexの週次枠を使い果たすと、ユーザーがChatGPTでチャット�
 dotfilesユーザーでは、`chezmoi apply`後の処理がCodexの公式インストーラーを非対話で実行し、スタンドアローン版を導入・更新する。
 置き換えたmise管理版のCodexは自動で除去する。
 認証情報、設定、セッションは除去しない。
-Windowsでは、公式インストーラーが導入したCodexが実行中の場合は停止せず、導入、更新、旧版の整理を次回へ延期する。
-公式インストーラーは、導入する版の配置が不完全な場合にその版を削除して入れ直すため、実行中のファイルと衝突し得る。
-除去するmise版のCodexが実行中の場合は、その版の除去だけを次回へ延期する。
-権限が無く実行ファイルの所在や起動引数を読めないプロセスも、書き換える版から動いている可能性を否定できないため延期の理由にする。
-延期の表示は、原因のプロセスのPIDと読めた実行パスを示し、実行を確かめたのか否定できないだけなのかを区別する。
+Windowsでは、公式インストーラーが導入したCodexが実行中の場合は停止せず、導入、更新、旧版の整理を次回へ延期する（延期の判定は[Codex CLI本体の旧版整理](../development/operations-codex.md#codex-cli本体の旧版整理)を参照）。
+除去対象のmise版を実行中なら、その版の除去だけを次回へ延期する。
+デスクトップアプリ、app-server daemonとその更新処理、npxで起動したCodexは延期の理由にしない。
 除去を延期した場合は、表示されたプロセスが除去する版なら終了してから、表示された削除コマンドをPowerShellで実行して除去する。
 除去するまで旧版がPATHで先に見つかる環境では、表示された更新済みの起動先（`dotfiles\bin\codex.cmd`）をフルパスで起動する。
 旧npm版とその起動ファイルは自動では削除しない。
 旧npm版などがPATHで先に見つかる間は、警告に表示された正規の起動先をフルパスで指定する。
 旧npm版が不要なら、起動中の旧版を終了し、パッケージ内や同名の起動ファイルから自分で配置・編集したファイルを退避してから、警告の削除コマンドを手動で実行する。
-npmの導入先やパッケージ情報（`package.json`）を確認できない警告は削除コマンドを表示しない。
-警告が示すnpmや`package.json`を直してから`update-dotfiles`を再実行し、削除コマンドが表示された場合だけ実行する。
+削除コマンドが表示されない警告では、警告が示すnpmや`package.json`を直してから`update-dotfiles`を再実行し、削除コマンドが表示された場合だけ実行する。
 本体が見つからない起動ファイルは、不要と確認できたものだけ別の場所へ移す。
-app-server daemonとその更新処理、デスクトップアプリ、npxで起動したCodexは、導入と除去が書き換えない場所から動くため、実行中でも延期の理由にしない。
 
 WindowsではPowerShell 7の利用を推奨する。
 Windows PowerShellでは、環境によって公式インストーラーが使う`Get-FileHash`を解決できず、導入に失敗する。

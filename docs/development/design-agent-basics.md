@@ -21,6 +21,8 @@ Claude Codeではtoolkitの`dependencies`に名前だけの`agent-basics`を指�
 basicsのCodex配布はskillsだけなので、toolkitのhookコマンド変換用の複製を必要としない。
 Agent Plugins 1.0.0向けroot manifestは共通メタデータだけを投影し、Claude固有の依存配列を含めない。
 
+単独導入のbootstrapは、Bash版がJSONの読み取りに既存のPython 3を使い、PowerShell版がPowerShellのJSON処理を使う。
+
 basicsは常時フックとMCPを同梱せず、ホームへtoolkit運用規範を配送しない。
 toolkitの入口と手順書、役割文書とセッション操作は、toolkitを選んだエンドユーザーへの配布として保持する。
 

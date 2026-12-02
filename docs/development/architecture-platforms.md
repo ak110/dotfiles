@@ -27,6 +27,12 @@
 開発とCIの工程からしか動かないなら`scripts/`、
 エンドユーザー環境で他のプログラムから起動されるなら`libexec/`、PATHから直接起動するなら`bin/`が適切。
 
+### Gitの最低対応版
+
+agent-toolkitのGit呼び出しはGit 2.34.1以上に対応し、Git 2.34.1が受理しない引数（`git worktree list -z`など）を使わない。
+worktree登録の列挙は共通実装`agent-toolkit/agent_toolkit/_git/worktrees.py`がGitの保存形式から読む。
+CIでの確認の方針は[CIの実処理所有権](design-release-ci-ownership.md#ciの実処理所有権)、ローカルでの確認手順は[開発コマンド](development.md#開発コマンド)にある。
+
 ### `bin/`を変えるときの確認
 
 `bin/`直下のスクリプトを追加・移設・削除する際は、以下を同時に見直す。
