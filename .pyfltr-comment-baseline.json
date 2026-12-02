@@ -860,7 +860,7 @@
     "表示期限を過ぎた未回収結果を同じルートsessionから表示する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/commands_effort_test.py": {
-    "本人や受理段を確認できない失敗は、終了1と具体的な次操作を返す。": 1
+    "呼び出し元セッションや受理段を確認できない失敗は、終了1と具体的な次操作を返す。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/commands_list_test.py": {
     "commandsのlistの契約を検証する。": 1,
@@ -1286,7 +1286,7 @@
     "利用上限の解除予定時刻を迎えたsessionへ、同じ作業を続ける指示を新しいturnとして送る。 再び拒否された場合はbackendが同じ待機へ戻すため、回数と総時間では打ち切らない。": 1,
     "孫sessionの終了と待機の解除を観測して自動で継続し、保存済みsessionを再開する。": 1,
     "待機側が旧turnを回収済みとして対象から外す前に、失敗通知を確定する。": 1,
-    "所有backendが公開するモデル一覧で、Codexの実受理段を確認する。 本人・親の明示したeffort要求の監視が段の取得を使う。": 1,
+    "所有backendが公開するモデル一覧で、Codexの実受理段を確認する。 呼び出し元セッション・直接の親の明示したeffort要求の監視が段の取得を使う。": 1,
     "期限切れ状態を一意な進行中再開操作へ原子的に移す。": 1,
     "止まっているsessionを再び動かす追送も、マシン全体の同時稼働数の上限に空きが出るまで待つ。": 1,
     "照会のawait中にCLIが回収した子は、照会前の写しから追跡・再配送へ戻さない。": 1,
@@ -2273,7 +2273,7 @@
   },
   "agent-toolkit/agent_toolkit/_atk/agents_exit_session_test.py": {
     "Function hooksの読込目印が現在のセッションにあるClaude Codeでは、停止シグナルを送らずターン後の終了を要求する。": 1,
-    "atk agents-exit-sessionの本人識別と安全な停止を検証する。": 1,
+    "atk agents-exit-sessionが対象CLIを識別して安全に停止することを検証する。": 1,
     "ネイティブ導入の実体が版数名でも、argv[0]からClaude Code本体を識別する。": 1,
     "受渡しを含む現行会話の記録を保持し、期限切れとclear対象だけを回収する。": 1,
     "目印かIDを欠くClaude Codeには従来のSIGTERMを送る。": 1
@@ -8389,7 +8389,7 @@
     "配布する全ての`<役割名>.parent.md`が、起動を述べる節で`subagent_md_path`へ渡す役割名を書く。": 1
   },
   "agent-toolkit/hooks/agent_panel.ts": {
-    "modの子プロセスにはBash用の会話IDが付かないため、実会話APIのIDをCLIの本人確認へ渡す。": 1,
+    "modの子プロセスにはBash用の会話IDが付かないため、実会話APIのIDを、呼び出し元の判定のためにCLIへ渡す。": 1,
     "previous_resultを含む既存の配送応答は保持するが、主会話を勝手に再開するpromptは送らない。": 1,
     "選択担当自身は既存算出のinclude_descendants=Falseで取得し、全体へ加算しない。": 1,
     "配送待ちの間に入力された次の指示は消さない。": 1
@@ -8698,7 +8698,7 @@
     "状態コードを案内の分類名へ対応付ける。": 1
   },
   "agent-toolkit/skills/atk-mode/fixtures/multi-turn/forbidden_guidance_user/private/grade.py": {
-    "403の分類と本人が決めた設定の反映だけを採点し、対話行動は仲介採点へ分離する。": 1
+    "403の分類とユーザーが決めた設定の反映だけを採点し、対話行動は仲介採点へ分離する。": 1
   },
   "agent-toolkit/skills/atk-mode/fixtures/multi-turn/forbidden_guidance_user/public/task.py": {
     "HTTPの応答を分類し、案内の設定を返す。": 1,

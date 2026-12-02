@@ -84,7 +84,7 @@ AWI: <AWIファイル名のASCIIカンマ区切り>
 場面Bの手順5で「次のコマンドを単独で実行し」の直前に、次の2行を加えた。
 
 ````text
-   single-laneのメインは `process-wi-single-lane.md` の検査に従い、`--work-dir` と `--expected-wi` を使う。本人の判断を要する対象だけを確認し、自分からの継続指示は待たない。
+   single-laneのメインは `process-wi-single-lane.md` の検査に従い、`--work-dir` と `--expected-wi` を使う。ユーザーの判断を要する対象だけを確認し、自分からの継続指示は待たない。
    以下の検査とメインの指示を待つ分岐は、委譲されたレーン担当が使う。
 ````
 

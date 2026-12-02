@@ -1,6 +1,6 @@
 import { expect, mock, test } from "claude-code/testing";
 
-for (const scenario of ["ターンを続ける会話", "受付期限より長いターン", "未回収", "本人による中断", "旧MCP"] as const) {
+for (const scenario of ["ターンを続ける会話", "受付期限より長いターン", "未回収", "ユーザーによる中断", "旧MCP"] as const) {
 test(`反映予約とターン境界: ${scenario}`, async ($, on) => {
   mock.env(on, { HOME: "/home/tester" });
   let polling = true;
@@ -44,7 +44,7 @@ test(`反映予約とターン境界: ${scenario}`, async ($, on) => {
   acknowledged = scenario !== "未回収";
   for await (const _chunk of $.turn.step({ ...step, turnId: "sub", agentId: "child" })) {}
   expect(aborted).toEqual([]);
-  if (scenario === "本人による中断" || scenario === "旧MCP") {
+  if (scenario === "ユーザーによる中断" || scenario === "旧MCP") {
     await $.turn.complete({ turnId: "main", isAborted: true, reason: "aborted", answer: "", durationMs: 0 });
     await $.turn.start({ turnId: "following", text: "別の依頼" });
     for await (const _chunk of $.turn.step({ ...step, turnId: "following" })) {}

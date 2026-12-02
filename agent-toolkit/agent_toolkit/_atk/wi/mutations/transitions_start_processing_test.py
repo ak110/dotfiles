@@ -4,11 +4,12 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk.wi.constants import BULK_SOURCE_STATES, bulk_source_states
 from agent_toolkit._atk.wi.layout import entry_state_of
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
 from agent_toolkit._testing.wi_entry_files import entry_path as _test_entry_path
 from agent_toolkit._testing.wi_mutations_support import _disable_transition_git
-from agent_toolkit._testing.wi_mutations_transitions_support import _set_agent_environment
+from agent_toolkit._testing.wi_mutations_transitions_support import _patch_bulk_git, _set_agent_environment, _write_bulk_entry
 from agent_toolkit.atk_test import _FIXED_DT, _GitCall, _make_subprocess_fake, _setup_notes, _write_awi_file
 
 
@@ -262,3 +263,30 @@ def test_user_hold_keeps_implicit_processing_resolution(
     assert exc_info.value.code == 0
     assert _test_entry_path(notes, "processing.md").is_file()
     assert entry_state_of(_test_entry_path(notes, "processing.md")) == "hold"
+
+
+def test_agent_bulk_hold_excludes_processing_entries(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    inbox_entry = _write_bulk_entry(notes, "inbox", "inbox.md")
+    processing_entry = _write_bulk_entry(notes, "processing", "processing.md")
+    commits: list[str] = []
+    _patch_bulk_git(monkeypatch, commits)
+    _set_agent_environment(monkeypatch, agent=True)
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(
+            ["wi", "hold", "--all", "--target-repo=github.com/example/foo", "--yes"],
+            home=tmp_path,
+            now=_FIXED_DT,
+        )
+
+    assert exc_info.value.code == 0
+    assert entry_state_of(inbox_entry) == "hold"
+    assert _test_entry_path(notes, "inbox.md").is_file()
+    assert processing_entry.is_file()
+    assert entry_state_of(processing_entry) == "processing"
+    assert bulk_source_states("hold", actor_is_agent=True) == ("inbox", "rejected", "adopted")
+    assert bulk_source_states("hold", actor_is_agent=False) == BULK_SOURCE_STATES["hold"]

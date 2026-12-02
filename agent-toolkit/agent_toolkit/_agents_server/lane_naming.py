@@ -73,7 +73,7 @@ def write_label(cwd: str) -> str | None:
 
 
 def choose(lane_label: str | None, explicit: str | None) -> str | None:
-    # WI名の明示ラベルは、WIの本人コメントのモデル指定を後任・追送で照合する鍵のため保つ。  # pyfltr: allow-comment
+    # WI名の明示ラベルは、WIのユーザーコメントのモデル指定を後任・追送で照合する鍵のため保つ。  # pyfltr: allow-comment
     if explicit is not None and wi_layout.DATED_NAME.fullmatch(f"{explicit}.md"):
         return explicit
     return lane_label or explicit

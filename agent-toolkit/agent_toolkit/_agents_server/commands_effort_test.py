@@ -31,14 +31,14 @@ def test_cli_effort_rejects_absolute_levels_and_model_changes(arguments):
 
 
 def test_cli_effort_request_failure_reports_next_action(monkeypatch, capsys):
-    """本人や受理段を確認できない失敗は、終了1と具体的な次操作を返す。"""
+    """呼び出し元セッションや受理段を確認できない失敗は、終了1と具体的な次操作を返す。"""
 
     def fail(*_args, **_kwargs):
-        raise ValueError("本人を確認できない")
+        raise ValueError("呼び出し元セッションを確認できない")
 
     monkeypatch.setattr(commands.effort_requests, "request", fail)
     with pytest.raises(SystemExit, match="1"):
         atk.main(["agents", "effort", "up"])
     output = capsys.readouterr()
-    assert "本人を確認できない" in output.err and "次の操作:" in output.err
+    assert "呼び出し元セッションを確認できない" in output.err and "次の操作:" in output.err
     assert "atk agents show" in output.err

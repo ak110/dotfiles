@@ -350,7 +350,7 @@ def test_cmd_add_report_is_saved_without_waiting_for_answer(
     capsys: pytest.CaptureFixture[str],
     question_type: str,
 ) -> None:
-    # 作業結果の報告は回答待ちにせず、本人の判断が要る確認だけが未回答として残る。  # pyfltr: allow-comment
+    # 作業結果の報告は回答待ちにせず、ユーザーの判断が要る確認だけが未回答として残る。  # pyfltr: allow-comment
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "report-session")

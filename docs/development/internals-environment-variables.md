@@ -78,7 +78,7 @@ Claude Codeはユーザー設定（`~/.claude/settings.json`）の`env`をプロ
 起動ごとの層を持たない素の`claude`のために、`claude_code_mode`の保存時とメインのSessionStartで、ユーザー設定に同じキーがあれば値をそろえる。
 
 会話内パネルのeffort操作は、`$.session.id()`の実会話IDを`process.run`の`CLAUDE_CODE_SESSION_ID`へ渡す。
-`effort_requests.py`の既存の本人・直接親の判定を使い、対象担当のIDを呼び出し元として渡さない。
+`effort_requests.py`の既存の呼び出し元セッション・直接の親の判定を使い、対象担当のIDを呼び出し元として渡さない。
 
 Antigravity・OpenCodeの委譲先とAntigravityの統括を起動する時は、親の会話環境を除去した後に`AI_AGENT=1`を設定する。
 親のホスト名は継承せず、端末上でもエージェント実行と判断できるようにする。

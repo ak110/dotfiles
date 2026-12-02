@@ -646,13 +646,15 @@ def test_public_pending_update_keeps_sources_and_start_version(effect_repository
     assert effect_check.pending_reason(path.read_text(encoding="utf-8")) == "監視終了の根拠"
 
 
+@pytest.mark.parametrize("bulk", [False, True])
 def test_implemented_awi_validates_all_targets_before_adopting(
     effect_repository: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    bulk: bool,
 ) -> None:
     notes, worktree, _path = effect_repository
     write_uwi(notes, "answer.md", state="inbox", answer="回答済み")
     write_awi(notes, "implemented.md", state="inbox")
-    selection = ["answer.md", "implemented.md"]
+    selection = ["--all", "--yes", "--skip-pull"] if bulk else ["answer.md", "implemented.md"]
     paths = [entry_path(notes, filename) for filename in ("answer.md", "implemented.md")]
     before = [path.read_bytes() for path in paths]
     oid = git_repository.git_output(worktree, "rev-parse", "HEAD")

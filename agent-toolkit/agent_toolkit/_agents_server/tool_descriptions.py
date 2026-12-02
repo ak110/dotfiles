@@ -65,7 +65,7 @@ Claude・Codexの実行中turnにはsteerする。Antigravity・OpenCodeの実�
 `reply_failed`は新しいturnを開始できなかったこと、`reply_ambiguous`は開始の成否を確定できなかったことを示し、
 いずれも`atk agents wait`で状態を確認してから次の操作を選ぶ。
 実行中の担当への訂正は保持したengine・model・effortで継続する。
-終了した役割のモデルが現在の工程の候補外でも、同じWIの同じ役割への本人指定に一致すれば配送する。
+終了した役割のモデルが現在の工程の候補外でも、同じWIの同じ役割へのユーザー指定に一致すれば配送する。
 どちらにも一致しなければ配送せず、`handoff_from`による引き継ぎを案内する。
 相対effort操作を受理した会話は、その変更を次turnから使う。
 採用済みのengineが実際に利用不能で継続できない場合は、backendが返す理由に従って回復手段を選ぶ。

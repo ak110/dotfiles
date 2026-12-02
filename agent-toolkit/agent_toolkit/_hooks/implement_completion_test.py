@@ -51,7 +51,7 @@ def _post(
 def test_notice_after_unholding_implement_awi(capsys, launch):
     _prompt(launch, capsys)
     _prompt("方針はそれで合っている", capsys)
-    # implementの手順が使う起草のスキルを起動しても、本人が名指しした作業は替わらない。 pyfltr: allow-comment
+    # implementの手順が使う起草のスキルを起動しても、ユーザーが名指しした作業は替わらない。 pyfltr: allow-comment
     termination_evidence.observe_tool(
         json.dumps(
             {

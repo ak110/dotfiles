@@ -1,4 +1,4 @@
-"""atk agents-exit-sessionの本人識別と安全な停止を検証する。"""
+"""atk agents-exit-sessionが対象CLIを識別して安全に停止することを検証する。"""
 
 import json
 import os

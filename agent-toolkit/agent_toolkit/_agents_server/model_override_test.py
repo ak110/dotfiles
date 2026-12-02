@@ -25,7 +25,7 @@ _MODEL = "codex:explicit/high"
 @pytest.mark.parametrize("route", ["task", "delegate", "explore"])
 async def test_public_start_accepts_user_override_without_conversation_or_wi(tmp_path, monkeypatch, route):
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda predecessor: predecessor.prompt)
-    setup = {"cwd": str(tmp_path), "model_type": _MODEL, "model_override": "user_instruction"}
+    setup: dict[str, object] = {"cwd": str(tmp_path), "model_type": _MODEL, "model_override": "user_instruction"}
     if route == "task":
         setup.update(subagent_md_path="exec", extra_params=_observed_input_params("exec.subagent.md", tmp_path))
     else:
