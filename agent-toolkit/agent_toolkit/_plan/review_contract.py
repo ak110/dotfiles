@@ -45,7 +45,8 @@ def completion_conditions(original: str) -> list[tuple[int, str]]:
     number: int | None = None
     for token in MarkdownIt().parse("\n".join(lines)):
         if token.level == 0 and token.type in {"ordered_list_open", "bullet_list_open"}:
-            number = int(token.attrGet("start") or 1) if token.type == "ordered_list_open" else None
+            start = token.attrGet("start")
+            number = int(start if start is not None else 1) if token.type == "ordered_list_open" else None
         elif token.level == 1 and token.type == "list_item_open" and token.map is not None:
             item = "\n".join(lines[token.map[0] : token.map[1]]).strip()
             items.append((number, item))

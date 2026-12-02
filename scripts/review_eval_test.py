@@ -234,7 +234,7 @@ def test_prepare_rebuilds_worktree_and_launch_values(tmp_path, monkeypatch, caps
 
 
 @pytest.mark.parametrize("form", ["list", "paragraph", "legacy"])
-@pytest.mark.parametrize("supplement_form", ["list", "paragraph", "ordered"])
+@pytest.mark.parametrize("supplement_form", ["list", "paragraph", "ordered", "zero"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
@@ -256,6 +256,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
         "list": ("- 条件A\n- 条件B | 縦線\n", "- ", 1),
         "paragraph": ("条件A\n\n条件B | 縦線\n", "", 1),
         "ordered": ("3. 条件A\n3. 条件B | 縦線\n", "3. ", 3),
+        "zero": ("0. 条件A\n0. 条件B | 縦線\n", "0. ", 0),
     }[supplement_form]
     second_number = first_number + 1
     (entries / "20261001-000000-001.md").write_text(

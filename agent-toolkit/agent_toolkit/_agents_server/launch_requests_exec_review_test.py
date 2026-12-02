@@ -165,6 +165,9 @@ async def test_exec_review_explicit_wi_targets_preflight(
         "missing-wi",
         "multiple",
         "valid",
+        "zero",
+        "zero-shifted",
+        "zero-missing",
         "old",
         "old-scope",
         "human",
@@ -188,6 +191,8 @@ async def test_exec_review_condition_table_preflight(
         body += "## 適用範囲\n範囲\n"
     elif defect == "human":
         body = body.replace("source: fix\n", "")
+    elif defect.startswith("zero"):
+        body = body.removesuffix("- 条件\n") + "".join(f"{number}. 条件{number}\n" for number in range(15))
     (directory / name).write_text(body, encoding="utf-8")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     contract = tmp_path / "contract.md"
@@ -195,7 +200,17 @@ async def test_exec_review_condition_table_preflight(
     major = f"| {name} | 2 | 主要完成状態 | 完了 | 本文 |\n"
     supplement = f"| {name} | 1 | 補足条件 | 条件 | 完成条件 |\n"
     content = header + major + supplement
-    if defect == "columns":
+    if defect.startswith("zero"):
+        number_offset = int(defect == "zero-shifted")
+        content = (
+            header
+            + major.replace("| 2 |", "| R1 |")
+            + "".join(
+                f"| {name} | {number + number_offset} | 補足条件 | 条件{number} | 完成条件{number + number_offset} |\n"
+                for number in range(int(defect == "zero-missing"), 15)
+            )
+        )
+    elif defect == "columns":
         content = "条件表なし"
     elif defect == "major":
         content = header + supplement
@@ -243,7 +258,7 @@ async def test_exec_review_condition_table_preflight(
     document = launch_requests.resolve_task_document_path("exec-review")
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
     monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
-    if defect in {"valid", "old", "old-scope", "human"}:
+    if defect in {"valid", "zero", "old", "old-scope", "human"}:
         response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=params)
         assert response["session_id"] == "review"
         sender.assert_awaited_once()
@@ -257,6 +272,10 @@ async def test_exec_review_condition_table_preflight(
             assert "条件番号が不正または重複" in message
             assert "反映内容1" in message
             assert "20261028-130047-002.md: 主要完成状態 0/1件" in message
+        elif defect.startswith("zero"):
+            assert "原本の補足条件 0 が表にない" in str(rejected.value)
+            if defect == "zero-shifted":
+                assert "原本にない補足条件 15" in str(rejected.value)
         sender.assert_not_awaited()
 
 
