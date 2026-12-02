@@ -47,6 +47,7 @@ AWIの保存と隔離worktreeでの実装は、案が確定して変更を求め
    - 例: `git worktree add -b feat/<短い識別名> <一時ディレクトリ> <完全OID>`。
    - 主作業ツリーは変更せず、対象リポジトリのプロジェクト規範に従って隔離worktree内の環境を準備する（`mise trust`、依存同期など）。
 4. 実装し、変更範囲を検証してcommitする。
+   エンドユーザー向けの日本語文書は、節の追加・改稿なら`agent-toolkit:delegate/references/delegation-launch.md`「日本語の文面の書き直し」に従ってから検証と実行レビューへ進む。
    - 認識合わせの後に方針を変える時は、intake-requestの手順7で、報告で進める場合、改訂版を確かめる場合、事前に認可を得る場合を分ける。
    - 保留中のAWIを列挙した処理対象WI一覧（計画）をwrite-planで作る（`source: implement`のAWIは詳細化の対象外で、本文をそのまま実装と実行レビューの基準にする）。
      レビュー指摘管理表は処理対象WI一覧と同じstemに置く。
