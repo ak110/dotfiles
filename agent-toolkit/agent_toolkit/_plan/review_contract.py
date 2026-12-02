@@ -9,15 +9,25 @@ from collections.abc import Mapping, Set
 
 from markdown_it import MarkdownIt
 
-from agent_toolkit._common.markdown_headings import last_h2_section_items, last_h2_section_lines
+from agent_toolkit._atk.wi.constants import normalized_wi_type
+from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
+from agent_toolkit._common.markdown_headings import h2_sections, last_h2_section_items, last_h2_section_lines
 
 
-def required_counts(
-    *, kind: str | None, source: object, sections: Set[str], supplements: int, reflections: int
-) -> tuple[int, int] | None:
-    if kind != "awi" or not source or sections & {"適用範囲", "実現性"}:
-        return None
-    return supplements, reflections
+def required_counts(original: str) -> tuple[int, int | None] | None:
+    parsed = parse_frontmatter(normalize_newlines(original).lstrip("\ufeff"))
+    metadata = parsed[0] if parsed is not None else {}
+    sections = {name for name, _has_body in h2_sections(original)}
+    kind = normalized_wi_type(metadata.get("type"))
+    if kind == "awi" and metadata.get("source") and not sections & {"適用範囲", "実現性"}:
+        return len(completion_conditions(original)), len(last_h2_section_items(original, "反映内容と反映先"))
+    if kind != "uwi" and "完成条件" in sections:
+        return len(completion_conditions(original)), None
+    return None
+
+
+def condition_requirements(originals: Mapping[str, str]) -> dict[str, tuple[int, int | None]]:
+    return {name: counts for name, original in originals.items() if (counts := required_counts(original)) is not None}
 
 
 def read_wi_originals(path: pathlib.Path, names: Set[str]) -> dict[str, tuple[pathlib.Path, str]]:
@@ -121,7 +131,7 @@ def condition_rows(text: str) -> list[list[str]]:
 
 def validate(
     text: str,
-    required: Mapping[str, tuple[int, int]],
+    required: Mapping[str, tuple[int, int | None]],
     *,
     originals: Mapping[str, str] | None = None,
     original_paths: Mapping[str, pathlib.Path] | None = None,
@@ -132,8 +142,9 @@ def validate(
         own = [row for row in rows if row[0] == name]
         major = sum(row[2] == "主要完成状態" for row in own)
         supplements = sum(row[2] == "補足条件" for row in own)
-        if major < 1 or supplements < count:
-            errors.append(f"{name}: 主要完成状態 {major}/1件、補足条件 {supplements}/{count}件")
+        major_minimum = int(reflection_count is not None)
+        if major < major_minimum or supplements < count:
+            errors.append(f"{name}: 主要完成状態 {major}/{major_minimum}件、補足条件 {supplements}/{count}件")
         numbers = [row[1] for row in own]
         if any(not number for number in numbers) or len(set(numbers)) != len(numbers):
             errors.append(f"{name}: 条件番号が不正または重複")
@@ -182,7 +193,7 @@ def validate(
         for number in numbered.keys() - {row[1] for row in own if row[2] == "補足条件"}:
             errors.append(f"{name}: 原本の補足条件 {number} が表にない")
         covered = {int(number) for row in own for number in re.findall(r"反映内容([1-9][0-9]*)(?![0-9])", row[4])}
-        uncovered = [f"反映内容{number}" for number in range(1, reflection_count + 1) if number not in covered]
+        uncovered = [f"反映内容{number}" for number in range(1, (reflection_count or 0) + 1) if number not in covered]
         if uncovered:
             errors.append(
                 f"{name}: 出典に対応する行が無い項目: {'、'.join(uncovered)}。"
@@ -201,8 +212,46 @@ def _origin_passages(original: str, heading: str) -> list[str]:
     ]
 
 
+_LEGACY_QUOTE_LABEL = re.compile(r"(?:本人|ユーザー)の発話（統括会話 [^\n]+）[:：]")
+_LEGACY_QUOTE_ITEM = re.compile(r"[-+*] +「(.+)」[。]?", re.DOTALL)
+
+
+def _legacy_quotes(original: str) -> list[str]:
+    if "の発話（統括会話 " not in original:
+        return []
+    original = normalize_newlines(original).lstrip("\ufeff")
+    parsed = parse_frontmatter(original)
+    lines = (parsed[1] if parsed is not None else original).splitlines()
+    tokens = MarkdownIt().parse("\n".join(lines))
+    passages = []
+    for index, token in enumerate(tokens):
+        if token.level == 0 and token.type == "heading_open" and token.tag == "h2":
+            break
+        if token.level != 0 or token.type != "paragraph_open" or token.map is None:
+            continue
+        start, end = token.map
+        if end != start + 1 or index + 3 >= len(tokens) or not _LEGACY_QUOTE_LABEL.fullmatch(lines[start]):
+            continue
+        following = tokens[index + 3]
+        if following.type != "bullet_list_open" or following.map is None:
+            continue
+        next_start = following.map[0]
+        for item in tokens[index + 4 :]:
+            if item.type == "bullet_list_close" and item.level == 0:
+                break
+            if item.level == 1 and item.type == "list_item_open" and item.map is not None:
+                item_start, item_end = item.map
+                if item_start != next_start:
+                    break
+                content = "\n".join(lines[item_start:item_end]).rstrip()
+                next_start = item_start + len(content.splitlines())
+                if match := _LEGACY_QUOTE_ITEM.fullmatch(content):
+                    passages.append(match[1])
+    return passages
+
+
 def quoted_passages(original: str) -> list[str]:
-    return _origin_passages(original, "ユーザー指摘の逐語引用")
+    return _legacy_quotes(original) + _origin_passages(original, "ユーザー指摘の逐語引用")
 
 
 _SENTENCE_CLOSERS = r"[」』）】”’)\]}］｝]*"
@@ -225,6 +274,33 @@ def _requirement_units(passage: str) -> list[str]:
                 start = match.end()
         if tail := text[start:].strip():
             units.append(tail)
+    return units
+
+
+def _raw_origin_units(original: str) -> set[str]:
+    original = normalize_newlines(original).lstrip("\ufeff")
+    parsed = parse_frontmatter(original)
+    metadata, body = parsed if parsed is not None else ({}, original)
+    sections = {name for name, _has_body in h2_sections(body)}
+    if "完成条件" in sections or metadata.get("source"):
+        return set()
+    if parsed is not None and normalized_wi_type(metadata.get("type")) != "awi":
+        return set()
+    if parsed is None and sections & {"反映内容と反映先", "適用範囲", "実現性", "ユーザー指摘の逐語引用"}:
+        return set()
+    lines = body.splitlines()
+    tokens = MarkdownIt().parse(body)
+    excluded_sections = {"処理結果", "ユーザー指摘の逐語引用", "ユーザーコメント", "回答"}
+    excluded = False
+    units: set[str] = set()
+    for index, token in enumerate(tokens):
+        if token.type == "heading_open" and token.level == 0 and token.tag == "h2":
+            excluded = tokens[index + 1].content in excluded_sections
+        if not excluded and token.type == "paragraph_open" and token.map is not None:
+            start, end = token.map
+            units.update(_requirement_units("\n".join(lines[start:end])))
+            if end > start + 1:
+                units.update(unit for line in lines[start:end] for unit in _requirement_units(line))
     return units
 
 
@@ -291,6 +367,14 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str]) -> None:
         passages = (
             quoted_passages(original) + _origin_passages(original, "ユーザーコメント") + _origin_passages(original, "回答")
         )
+        recorded = requirements.get(name, {})
+        if raw_units := _raw_origin_units(original):
+            if not any(quote in raw_units and verdict == "達成" for quote, verdict in recorded.values()):
+                errors.append(f"{name}: 原文形式の本文に一致する原文要求の達成行が無い")
+            allowed = raw_units | {unit for passage in passages for unit in _requirement_units(passage)}
+            for number, (quote, _) in recorded.items():
+                if quote not in allowed:
+                    errors.append(f"{name} 原文要求{number}: 原文形式の本文または引用と一致しない")
         for index, passage in enumerate(passages, 1):
             errors.extend(
                 _validate_passage(
@@ -298,7 +382,7 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str]) -> None:
                     passage,
                     quotes.get(name, {}).get(index, []),
                     exclusions.get(name, {}).get(index, {}),
-                    requirements.get(name, {}),
+                    recorded,
                 )
             )
     if errors:

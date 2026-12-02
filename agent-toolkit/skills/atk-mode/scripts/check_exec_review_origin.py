@@ -7,7 +7,6 @@ import sys
 from collections import Counter, defaultdict
 
 from agent_toolkit._atk import review_table, review_table_format
-from agent_toolkit._common.markdown_headings import last_h2_section_items
 from agent_toolkit._plan import review_contract
 
 _OID = r"[0-9a-f]{40}"
@@ -51,13 +50,7 @@ def _scope_evidence(result: str, parent: pathlib.Path, names: set[str]) -> dict[
 def _condition_ids(
     table: str, originals: dict[str, str], paths: dict[str, pathlib.Path], names: list[str]
 ) -> dict[str, set[str]]:
-    required = {
-        name: (
-            len(review_contract.completion_conditions(originals[name])),
-            len(last_h2_section_items(originals[name], "反映内容と反映先")),
-        )
-        for name in names
-    }
+    required = review_contract.condition_requirements(originals)
     review_contract.validate(table, required, originals=originals, original_paths=paths)
     result: dict[str, set[str]] = {name: set() for name in names}
     for name, number, kind, _, _ in review_contract.condition_rows(table):
