@@ -294,6 +294,21 @@ def test_restart_after_reinstall_and_symptomatic_restart(
 
 
 @pytest.mark.usefixtures("startup_dir")
+def test_restart_waits_for_slow_interactive_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(setup_media_remote, "_restart", _REAL_RESTART)
+    monkeypatch.setenv(setup_media_remote.STOPPED_ENV, "1")
+    monkeypatch.setattr(setup_media_remote, "_is_up_to_date", lambda _lnk, _vbs: True)
+
+    def delayed_start(command: list[str], *, timeout: float, tag: str) -> subprocess.CompletedProcess[str] | None:
+        assert command[0] == "powershell" and tag == "media-remote"
+        return _ok() if timeout > 45.0 else None
+
+    monkeypatch.setattr(setup_media_remote.common, "run_subprocess", delayed_start)
+
+    assert setup_media_remote.run().failure is None
+
+
+@pytest.mark.usefixtures("startup_dir")
 def test_restart_does_nothing_on_other_hosts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(setup_media_remote, "_restart", _REAL_RESTART)
     monkeypatch.setattr(setup_media_remote.host_roles.socket, "gethostname", lambda: "euryale")
@@ -321,6 +336,7 @@ def test_interactive_restart_failure_is_not_reported_as_restored(monkeypatch: py
     outcome = setup_media_remote.run()
 
     assert outcome.failure is not None
+    assert outcome.next_action and "update-dotfiles" in outcome.next_action
     if unavailable:
         assert "実行に失敗" in outcome.failure
     else:

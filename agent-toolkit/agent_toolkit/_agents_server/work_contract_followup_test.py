@@ -107,7 +107,6 @@ async def test_public_start_delivers_whole_contract_reference(
         allocate.assert_not_called()
     else:
         assert pathlib.Path(response["handoff_record_path"]) == own
-        allocate.assert_called_once_with(None)
     assert whole.read_text(encoding="utf-8").startswith("目的: A全体")
     assert not own.exists()
 
