@@ -127,7 +127,13 @@ class TestRemovedChecksAreSilent:
             {
                 "tool_name": "AskUserQuestion",
                 "tool_input": {
-                    "questions": [{"question": f"概要は{deny_substring}該当する。", "header": "確認", "options": []}]
+                    "questions": [
+                        {
+                            "question": f"確認区分: 選好: 対象範囲\n概要は{deny_substring}該当する。",
+                            "header": "確認",
+                            "options": [],
+                        }
+                    ]
                 },
             },
         ]
