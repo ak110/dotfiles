@@ -14,6 +14,21 @@ from agent_toolkit._testing import git_repository
 pytestmark = pytest.mark.windows
 
 
+def test_generated_stash_classification_without_git() -> None:
+    parents = {
+        "ordinary": ("base",),
+        "generated": ("base", "index"),
+        "edited": ("base", "index", "untracked"),
+        "unexpected": ("base", "index", "untracked", "other"),
+    }
+    assert set(update_dotfiles_stash._stash_parent_candidates(parents)) == {"generated", "edited"}
+    requests = {"generated": "generated base", "edited": "edited base"}
+    assert update_dotfiles_stash._changed_by_user(
+        "generated\n:100644 100644 old new M\tmise.lock\nedited\n:100644 100644 old new M\tkept.txt\n", requests
+    ) == {"edited"}
+    assert update_dotfiles_stash._changed_by_user("unexpected\n", requests) is None
+
+
 def test_plan_migration_protects_user_data_and_verifies_retention_roots() -> None:
     old = {"refs/worktree/update-dotfiles-1": "generated", "refs/worktree/update-dotfiles-2": "edited"}
     commands, _, removed, protected = update_dotfiles_stash.plan_migration(
