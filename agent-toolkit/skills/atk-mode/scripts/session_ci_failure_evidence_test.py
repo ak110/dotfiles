@@ -24,14 +24,20 @@ def test_collect_matches_failures_to_the_first_attempt(monkeypatch: pytest.Monke
         "name": "required",
         "steps": [{"name": "必須checkの全実行結果確認", "conclusion": "failure"}],
     }
+    lint = {
+        **native,
+        "id": 33,
+        "name": "python-lint-other (3.15)",
+        "steps": [{"name": "Python 3.15 pytest以外の検査", "conclusion": "failure"}],
+    }
 
     def github(endpoint: str, *, paginate: bool = False) -> object:
         if endpoint == attempt:
             return {"id": 21, "head_sha": sha, "run_attempt": 1, "conclusion": "failure"}
         assert endpoint == f"{attempt}/jobs?per_page=100" and paginate
         return [
-            {"total_count": 3, "jobs": [native, aggregate]},
-            {"total_count": 3, "jobs": [{"conclusion": "success"}]},
+            {"total_count": 4, "jobs": [native, aggregate]},
+            {"total_count": 4, "jobs": [lint, {"conclusion": "success"}]},
         ]
 
     seen = []
@@ -45,10 +51,14 @@ def test_collect_matches_failures_to_the_first_attempt(monkeypatch: pytest.Monke
     result = evidence.collect(f"https://github.com/{repo}/actions/runs/21")
     assert seen == [(repo, sha)]
     assert result["commit"] == sha
-    assert [(job["job"], job["steps"]) for job in result["jobs"]] == [("pytest-toolkit", ["pytest"])]
+    assert [(job["job"], job["steps"]) for job in result["jobs"]] == [
+        ("pytest-toolkit", ["pytest"]),
+        ("python-lint-other (3.15)", ["Python 3.15 pytest以外の検査"]),
+    ]
     assert result["aggregation_jobs"] == ["required"]
     assert result["pre_commit"]["hooks"][0]["stages"] == ["pre-commit"]
     assert result["jobs"][0]["junit"] == {"missing": "このpytestジョブに対応するJUnitの名前が不明"}
+    assert "junit" not in result["jobs"][1]
 
 
 def test_supported_job_without_matching_artifact_reports_missing(monkeypatch: pytest.MonkeyPatch) -> None:

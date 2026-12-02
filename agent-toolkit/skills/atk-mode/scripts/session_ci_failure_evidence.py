@@ -186,7 +186,7 @@ def _add_junit(repo: str, run_id: str, jobs: list[dict[str, Any]]) -> None:
     for job in jobs:
         if prefix := _artifact_prefix(repo, job["job"]):
             pending.append((job, prefix))
-        elif any("pytest" in name.lower() for name in (job["job"], *job["steps"])):
+        elif any("pytest" in name.casefold() and "pytest以外" not in name.casefold() for name in (job["job"], *job["steps"])):
             job["junit"] = {"missing": "このpytestジョブに対応するJUnitの名前が不明"}
     if not pending:
         return
