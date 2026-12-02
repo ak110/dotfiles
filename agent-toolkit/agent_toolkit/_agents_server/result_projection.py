@@ -349,8 +349,12 @@ def refresh_error_diagnostics(error: Any) -> Any:
     return {**error, "diagnostics": logging_config.refresh_diagnostics_reference(error["diagnostics"])}
 
 
-def public_notice(payload: Mapping[str, str]) -> dict[str, str]:
-    return {"body": payload["body"]}
+def public_notice(payload: Mapping[str, str], *, include_identity: bool = False) -> dict[str, str]:
+    result = {"body": payload["body"]}
+    identifier = payload.get("notice_id")
+    if include_identity and isinstance(identifier, str) and re.fullmatch(r"[0-9]{8}T[0-9]{12}\.[0-9a-f]{16}", identifier):
+        result["notice_id"] = identifier
+    return result
 
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.state")

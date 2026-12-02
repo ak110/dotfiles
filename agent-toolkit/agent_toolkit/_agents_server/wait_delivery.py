@@ -404,5 +404,5 @@ def public_wait_response(payload: Mapping[str, Any]) -> dict[str, Any]:
             key: payload["api_error"][key] for key in result_projection.API_ERROR_PUBLIC_KEYS if key in payload["api_error"]
         }
     if payload.get("notices"):
-        response["notices"] = [result_projection.public_notice(notice) for notice in payload["notices"]]
+        response["notices"] = [result_projection.public_notice(notice, include_identity=True) for notice in payload["notices"]]
     return response
