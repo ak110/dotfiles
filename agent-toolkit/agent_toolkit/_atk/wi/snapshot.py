@@ -1,21 +1,30 @@
+import contextlib
 import hashlib
 import json
 import os
 import pathlib
 import time
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Generator, Iterable
 
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.wi import uwi_scan
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.entries import EntryRecord, canonical_repo
-from agent_toolkit._common import delegated_session, next_action, private_directory, process_loop_session, session_state
+from agent_toolkit._common import (
+    delegated_session,
+    file_lock,
+    next_action,
+    private_directory,
+    process_loop_session,
+    session_state,
+)
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git.remote import normalize_remote_url
 
 type Identifier = tuple[str, str]
+type ConfiguredStart = Callable[[], tuple[list[tuple[str, str | None]], frozenset[Identifier]]]
 
 
 def identifiers(entries: Iterable[EntryRecord]) -> frozenset[Identifier]:
@@ -134,11 +143,60 @@ def _read_start(directory: pathlib.Path) -> dict | None:
         return None
 
 
+@contextlib.contextmanager
+def _start_lock(root: pathlib.Path) -> Generator[None]:
+    with (root / f"{_START_DIRECTORY}.lock").open("a+b") as lock_file:
+        file_lock.acquire_lock(lock_file)
+        try:
+            yield
+        finally:
+            file_lock.release_lock(lock_file)
+
+
+def _record_unavailable(session_id: str, error: Exception) -> None:
+    if not session_state.update_state(session_id, lambda state: {**state, _START_UNAVAILABLE: True}):
+        raise ActionableError(
+            "処理の開始時集合と失敗の記録を保存できない",
+            next_action="保存先の障害を解消して初回取得の原本を回復する。現在の一覧を開始時集合の代わりに使わない",
+        ) from error
+
+
+def _claim_or_record_failure(directory: pathlib.Path, session_id: str) -> bool:
+    try:
+        return _claim_start(directory)
+    except OSError as error:
+        _record_unavailable(session_id, error)
+        raise
+
+
+def _save_start(
+    directory: pathlib.Path,
+    private_notes: pathlib.Path,
+    entries: tuple[EntryRecord, ...],
+    configured_start: ConfiguredStart,
+    ready_by_target: dict[str, list[str]] | None,
+) -> None:
+    digest = save(directory / "baseline.json", entries)
+    unanswered = identifiers(
+        entry for entry in entries if entry[4] == WI_TYPE_UWI and uwi_scan.answer_label(entry[2]) == "unanswered"
+    )
+    targets, configured_ids = configured_start()
+    source = {
+        "targets": targets,
+        "configured": sorted(configured_ids),
+        "notes": str(private_notes.resolve()),
+        "digest": digest,
+        "unanswered": sorted(unanswered),
+        **({"ready": ready_by_target, "ready_checked_at": time.time()} if ready_by_target is not None else {}),
+    }
+    atomic_write(directory / "source.json", json.dumps(source, ensure_ascii=False).encode())
+
+
 def record_list_start(
     private_notes: pathlib.Path,
     entries: tuple[EntryRecord, ...],
     *,
-    configured_start: Callable[[], tuple[list[tuple[str, str | None]], frozenset[Identifier]]],
+    configured_start: ConfiguredStart,
     candidate_list: bool,
     output: pathlib.Path | None,
     configured_output: bool,
@@ -154,53 +212,43 @@ def record_list_start(
         session_id = delegated_session.current_conversation_session_id(os.environ)
         if not session_id or not session_state.read_state(session_id).get(session_state.PROCESS_WI_STATE_KEY):
             return False
-    state = session_state.read_state(session_id)
-    if state.get(_START_UNAVAILABLE):
-        _unavailable("処理の開始時集合は初回取得で保存できなかった", output)
+    try:
+        root = managed_temp.resolve_session_temp(session_id)
+    except (OSError, managed_temp.ManagedTempError) as error:
+        _record_unavailable(session_id, error)
+        _unavailable(f"処理の開始時集合を保存できない: {error}", output)
         return True
-    if _LEGACY_START in state:
+
+    directory = None
+    try:
+        with _start_lock(root):
+            state = session_state.read_state(session_id)
+            if state.get(_START_UNAVAILABLE):
+                raise OSError("初回取得で保存できなかった")
+            if _LEGACY_START not in state:
+                registered = _registered_directory(state)
+                name = f"{_START_DIRECTORY}-{uuid.uuid4().hex}" if direct else _START_DIRECTORY
+                directory = registered or root / name
+                if registered is None and direct:
+                    location = str(directory.resolve())
+                    if not session_state.update_state(session_id, lambda current: {**current, _START_LOCATION: location}):
+                        raise OSError("初回取得の保存先を記録できなかった")
+                # ディレクトリが残っていれば、保存したプロセスが終了しても現在の一覧で作り直さない。  # pyfltr: allow-comment
+                if registered is None and _claim_or_record_failure(directory, session_id):
+                    _save_start(directory, private_notes, entries, configured_start, ready_by_target)
+                    if not direct:
+                        location = str(directory.resolve())
+                        session_state.update_state(session_id, lambda current: {**current, _START_LOCATION: location})
+    except (OSError, ActionableError) as error:
+        _unavailable(f"処理の開始時集合を保存できない: {error}", output)
+        return True
+    if directory is None:
         if output is not None:
             scope = configured_start()[0] if configured_output else None
             _export_legacy(state[_LEGACY_START], private_notes, scope, output)
         return True
-    try:
-        registered = _registered_directory(state)
-        name = f"{_START_DIRECTORY}-{uuid.uuid4().hex}" if direct else _START_DIRECTORY
-        directory = registered or managed_temp.resolve_session_temp(session_id) / name
-        created = registered is None and _claim_start(directory)
-    except (OSError, managed_temp.ManagedTempError) as error:
-        saved = session_state.update_state(session_id, lambda state: {**state, _START_UNAVAILABLE: True})
-        if not saved:
-            raise ActionableError(
-                "処理の開始時集合と失敗の記録を保存できない",
-                next_action="保存先の障害を解消して初回取得の原本を回復する。現在の一覧を開始時集合の代わりに使わない",
-            ) from error
-        _unavailable(f"処理の開始時集合を保存できない: {error}", output)
-        return True
-    path = directory / "baseline.json"
-    if created:
-        # 集合の確定前に試行を記録し、途中で失敗しても次の一覧を初回にしない。  # pyfltr: allow-comment
-        try:
-            digest = save(path, entries)
-            unanswered = identifiers(
-                entry for entry in entries if entry[4] == WI_TYPE_UWI and uwi_scan.answer_label(entry[2]) == "unanswered"
-            )
-            targets, configured_ids = configured_start()
-            new_source = {
-                "targets": targets,
-                "configured": sorted(configured_ids),
-                "notes": str(private_notes.resolve()),
-                "digest": digest,
-                "unanswered": sorted(unanswered),
-                **({"ready": ready_by_target, "ready_checked_at": time.time()} if ready_by_target is not None else {}),
-            }
-            atomic_write(directory / "source.json", json.dumps(new_source, ensure_ascii=False).encode())
-            session_state.update_state(session_id, lambda current: {**current, _START_LOCATION: str(directory.resolve())})
-        except (OSError, ActionableError) as error:
-            _unavailable(f"処理の開始時集合を保存できない: {error}", output)
-            return True
-
     if output is not None:
+        path = directory / "baseline.json"
         source = _read_start(directory)
         if source is None or source["notes"] != str(private_notes.resolve()):
             _unavailable("処理の開始時集合を参照できない", output)

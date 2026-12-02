@@ -1,6 +1,8 @@
 import json
 import pathlib
 import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -386,3 +388,121 @@ def test_point_keeps_available_target_when_another_readiness_fails(tmp_path, mon
     available, unavailable = result.repositories
     assert available.readiness.ready == (name,) and available.problem is None
     assert unavailable.repository == bad and unavailable.problem == "OSError"
+
+
+_CIRCUIT_LIST = """\
+import pathlib
+import sys
+from agent_toolkit import atk
+from agent_toolkit._atk import config
+from agent_toolkit._atk.wi import snapshot
+from agent_toolkit._common import file_lock
+
+root, role, outcome, target = sys.argv[1:]
+root = pathlib.Path(root)
+config.resolve_configured_repositories = lambda **_: tuple(
+    config.ConfiguredRepository(f"github.com/example/{name}", root / name, root / name / ".git", "main")
+    for name in ("foo", "bar")
+)
+if role == "leader":
+    atomic_write = snapshot.atomic_write
+    def pause_before_source(path, data):
+        if path.name == "source.json":
+            print("leader-paused", file=sys.stderr, flush=True)
+            sys.stdin.readline()
+            if outcome == "write-failed":
+                raise OSError("test publication error")
+        atomic_write(path, data)
+    snapshot.atomic_write = pause_before_source
+else:
+    acquire_lock = file_lock.acquire_lock
+    def trace_wait(handle, **kwargs):
+        if pathlib.Path(handle.name).name == "wi-circuit-start.lock":
+            print("follower-awaits", file=sys.stderr, flush=True)
+        return acquire_lock(handle, **kwargs)
+    file_lock.acquire_lock = trace_wait
+    read_start = snapshot._read_start
+    def trace_publication(directory):
+        source = read_start(directory)
+        if source is None:
+            print("follower-found-no-source", file=sys.stderr, flush=True)
+        return source
+    snapshot._read_start = trace_publication
+atk.main(
+    [
+        "wi", "list", "--state=processable", "--selection-candidates", "--skip-pull",
+        f"--target-repo={root / target}", "--target-branch=auto",
+        "--snapshot-output", str(root / f"{role}.json"),
+    ],
+    home=root,
+)
+"""
+
+
+@pytest.mark.parametrize("outcome", ["saved", "write-failed", "terminated"])
+def test_parallel_target_lists_share_the_first_circuit_snapshot(tmp_path, monkeypatch, outcome):
+    notes = _setup_notes(tmp_path)
+    git_repository.init_repository(notes, initial_branch="main")
+    monkeypatch.chdir(notes)
+    session = "parallel-circuit"
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+    for name in ("foo", "bar"):
+        repository = tmp_path / name
+        git_repository.init_repository(repository, initial_branch="main")
+        git_repository.run_git(repository, "remote", "add", "origin", f"https://github.com/example/{name}.git")
+    first = _write_awi_file(notes, "20261124-085015-001.md", target_repo="github.com/example/foo")
+    second = _write_awi_file(notes, "20261124-085015-002.md", target_repo="github.com/example/bar")
+
+    def start(role, target):
+        return subprocess.Popen(
+            [sys.executable, "-c", _CIRCUIT_LIST, str(tmp_path), role, outcome, target],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+
+    def checkpoint(process, signals):
+        assert process.stderr is not None
+        for line in process.stderr:
+            if line.strip() in signals:
+                return line.strip()
+        raise AssertionError("対象別取得が同期点へ到達する前に終了した")
+
+    with ThreadPoolExecutor(max_workers=1) as monitor, start("leader", "foo") as leader:
+        try:
+            assert monitor.submit(checkpoint, leader, {"leader-paused"}).result(timeout=15) == "leader-paused"
+            assert snapshot.progress_sources(session) == {}
+            late = _write_awi_file(notes, "20261124-085015-003.md", target_repo="github.com/example/bar")
+            with start("follower", "bar") as follower:
+                try:
+                    signal = monitor.submit(checkpoint, follower, {"follower-awaits", "follower-found-no-source"})
+                    assert signal.result(timeout=15) == "follower-awaits"
+                    if outcome == "terminated":
+                        leader.kill()
+                        leader_output, leader_error = leader.communicate(timeout=15)
+                    else:
+                        leader_output, leader_error = leader.communicate(input="finish\n", timeout=15)
+                    follower_output, follower_error = follower.communicate(timeout=15)
+                finally:
+                    if follower.poll() is None:
+                        follower.kill()
+        finally:
+            if leader.poll() is None:
+                leader.kill()
+
+    if outcome == "saved":
+        assert leader.returncode == follower.returncode == 0, (leader_error, follower_error)
+        assert {json.loads(line)["filename"] for line in leader_output.splitlines()} == {first.name}
+        assert {json.loads(line)["filename"] for line in follower_output.splitlines()} == {second.name, late.name}
+        expected = {("github.com/example/foo", first.name), ("github.com/example/bar", second.name)}
+        assert snapshot.read(tmp_path / "leader.json") == expected
+        assert snapshot.read(tmp_path / "follower.json") == expected
+    else:
+        assert leader.returncode != 0 and follower.returncode != 0
+        assert "処理の開始時集合" in follower_error and "現在の一覧を開始時集合の代わりに使わない" in follower_error
+        assert not (tmp_path / "follower.json").exists()
+        assert snapshot.progress_sources(session) == {}
