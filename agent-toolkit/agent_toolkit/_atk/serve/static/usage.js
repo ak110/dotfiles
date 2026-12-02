@@ -109,6 +109,13 @@ function observationTime(seconds) {
   return `観測時刻: ${Number.isFinite(seconds) ? displayTimeFromSeconds(seconds) : "不明"}`;
 }
 
+function keepOpenObservations(previous, next) {
+  const open = new Set([...previous.querySelectorAll(".metric-observation-mark[open] summary")].map(node => node.id));
+  for (const summary of next.querySelectorAll(".metric-observation-toggle")) {
+    if (open.has(summary.id)) summary.parentElement.open = true;
+  }
+}
+
 function quota(window, now, id, prediction, refreshFailed) {
   const row = element("article", "", "list-row metric-row");
   const title = quotaName(window);
@@ -381,10 +388,7 @@ function render(payload, reportFailure = false) {
   if (!focusTarget && view.contains(active) && active.tagName === "A") {
     focusTarget = [...body.querySelectorAll("a")].find(link => link.href === active.href);
   }
-  const openObservations = new Set([...view.querySelectorAll(".metric-observation-mark[open] summary")].map(node => node.id));
-  for (const summary of body.querySelectorAll(".metric-observation-toggle")) {
-    if (openObservations.has(summary.id)) summary.parentElement.open = true;
-  }
+  keepOpenObservations(view, body);
   for (const child of [...view.children]) {
     if (child !== antigravity) child.remove();
   }
@@ -497,12 +501,19 @@ function renderAntigravity(result, stale) {
     group.setAttribute("role", "group");
     group.setAttribute("aria-label", name);
     group.append(element("h4", name));
+    const titles = new Map();
     for (const window of windows.slice().sort((left, right) => Number(isWeekly(right)) - Number(isWeekly(left)))) {
       const row = element("article", "", "list-row metric-row");
       const title = isWeekly(window) ? "週" : window.name;
-      row.append(element("h5", title));
-      const showRemaining = Number.isFinite(window.remaining_fraction) &&
-        (!Number.isFinite(window.resets_at) || window.resets_at > now);
+      const ordinal = (titles.get(window.name) ?? 0) + 1;
+      titles.set(window.name, ordinal);
+      const id = `usage-antigravity-${encodeURIComponent(JSON.stringify([name, window.name, ordinal]))}`;
+      const heading = element("h5", title);
+      heading.id = id;
+      heading.tabIndex = -1;
+      row.append(heading);
+      const expired = Number.isFinite(window.resets_at) && window.resets_at <= now;
+      const showRemaining = Number.isFinite(window.remaining_fraction) && !expired;
       if (showRemaining) {
         if (stale) row.dataset.stale = "";
         const reading = element("p", `${stale ? "前回の" : ""}使用率 ${percent.format(1 - window.remaining_fraction)}`,
@@ -511,15 +522,26 @@ function renderAntigravity(result, stale) {
         bar.append(usageProgress(`${name}・${title}`, 100 * (1 - window.remaining_fraction), stale, false));
         row.append(reading, bar);
       } else {
-        row.append(element("p", "使用率不明", "metric-unavailable"));
+        const reading = element("div", "", "metric-reading");
+        reading.append(element("span", "使用率不明", "metric-unavailable"));
+        const reason = expired ? "前回の観測はリセット前です。" : "使用率の値を取得できません。";
+        reading.append(observationMark(id, reason + observationTime(result.observed_at)));
+        row.append(reading);
       }
-      const expired = Number.isFinite(window.resets_at) && window.resets_at <= now;
       values(row, [[expired ? "前回のリセット予定" : "次回リセット", resetTime(window.resets_at, now)]]);
       group.append(row);
     }
     content.append(group);
   }
+  const active = document.activeElement;
+  const activeId = antigravityWindows.contains(active) ? active.id : "";
+  keepOpenObservations(antigravityWindows, content);
   antigravityWindows.replaceChildren(content);
+  if (activeId) {
+    const target = document.getElementById(activeId) ??
+      document.getElementById(activeId.replace(/-observation$/, ""));
+    target?.focus({preventScroll: true});
+  }
   antigravity.hidden = !groups.size;
   const reason = stale ? "最新の利用枠を取得できません。" : "";
   antigravityStatus.textContent = reason ? `前回の観測。${reason}${observationTime(result.observed_at)}` : "";

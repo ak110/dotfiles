@@ -14,12 +14,17 @@ from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
 def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monkeypatch):
     one = git_repository.init_repository(tmp_path / "one", origin="https://example.test/team/one.git")
     two = git_repository.init_repository(tmp_path / "two", origin="https://example.test/team/two.git")
+    disabled_id = "example.test/team/disabled"
+    disabled = git_repository.init_repository(tmp_path / "disabled", origin=f"https://{disabled_id}.git")
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes, initial_branch="main")
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     one_id, two_id = "example.test/team/one", "example.test/team/two"
+    unresolved_id = "example.test/team/unresolved"
     _write_awi_file(notes, "20261123-144500-001.md", target_repo=one_id)
     _write_awi_file(notes, "20261123-144500-002.md", target_repo=two_id)
+    _write_awi_file(notes, "20261123-144500-004.md", target_repo=disabled_id)
+    _write_awi_file(notes, "20261123-144500-005.md", target_repo=unresolved_id)
     git_repository.commit_all(notes, "initial queue")
     git_repository.run_git(notes, "remote", "add", "origin", str(remote))
     git_repository.run_git(notes, "push", "-u", "origin", "main")
@@ -31,7 +36,12 @@ def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monke
     monkeypatch.setenv(
         "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
         json.dumps(
-            {repo: {"edit": "allow", "path": str(path), "process_loop": True} for repo, path in ((one_id, one), (two_id, two))}
+            {
+                one_id: {"edit": "allow", "path": str(one), "process_loop": True},
+                two_id: {"edit": "allow", "path": str(two), "process_loop": True},
+                disabled_id: {"edit": "allow", "path": str(disabled), "process_loop": False},
+                unresolved_id: {"edit": "allow"},
+            }
         ),
     )
     monkeypatch.setenv("AI_AGENT", "1")

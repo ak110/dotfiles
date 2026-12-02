@@ -79,6 +79,55 @@ async def test_claude_report_and_sdk_windows_render_once(
         await expect(weekly.get_by_role("progressbar")).to_have_attribute("value", "80")
 
 
+@pytest.mark.parametrize("width", [1440, 390])
+async def test_antigravity_distinguishes_missing_from_expired_usage(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    now = int(time.time())
+    buckets = [
+        {"group": "Gemini Models", "name": name, "remaining_fraction": fraction, "resets_at": resets_at}
+        for name, fraction, resets_at in (
+            ("Weekly Remaining", 0.4, now + 3600),
+            ("Missing", None, now + 3600),
+            ("Expired", 0.2, now - 3600),
+        )
+    ]
+    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: buckets)
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/usage")
+    expect = playwright.async_api.expect
+    card = page.get_by_role("region", name="Antigravity")
+    rows = card.locator("article.metric-row")
+    await expect(rows).to_have_count(3)
+    weekly = rows.filter(has=page.get_by_role("heading", name="週", exact=True))
+    await expect(weekly.get_by_role("progressbar")).to_have_attribute("value", "60")
+    await expect(weekly.locator("summary")).to_have_count(0)
+    for title, reason in (
+        ("Missing", "使用率の値を取得できません。"),
+        ("Expired", "前回の観測はリセット前です。"),
+    ):
+        row = rows.filter(has=page.get_by_role("heading", name=title, exact=True))
+        await expect(row.get_by_text("使用率不明")).to_be_visible()
+        await expect(row.get_by_role("progressbar")).to_have_count(0)
+        detail = row.locator(".metric-observation-detail")
+        toggle = row.locator("summary")
+        await expect(detail).to_be_hidden()
+        if width == 390:
+            await toggle.click()
+        else:
+            await toggle.press("Enter")
+        await expect(detail).to_be_visible()
+        await expect(detail).to_contain_text(reason + "観測時刻:")
+        await expect(detail).not_to_contain_text("観測時刻: 不明")
+    async with page.expect_response("**/api/usage/antigravity"):
+        await page.get_by_role("button", name="再取得").evaluate("node => node.click()")
+    await expect(page.locator("#usage-antigravity-loading")).to_be_hidden()
+    await expect(toggle).to_be_focused()
+    await expect(rows.locator(".metric-observation-mark[open]")).to_have_count(2)
+
+
 async def test_reset_inventory_distinguishes_zero_and_missing(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
