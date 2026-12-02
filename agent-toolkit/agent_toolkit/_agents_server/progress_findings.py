@@ -579,7 +579,8 @@ def collect_progress_findings(
     register(
         "unassigned",
         tuple(
-            f"{target} {wi}（稼働{live}/{limit}・{'配分可能' if avail else '追加配分は未確定'}）"
+            f"{target} {wi}（稼働{live}/{limit}・"
+            f"{'配分可能' if avail else '上限を使用中' if live >= limit else '追加配分は未確定'}）"
             for target, wi, live, limit, avail in sorted(unassigned_rows)
         ),
     )
