@@ -47,7 +47,7 @@
   通常のClaude統括のMCPと対象の管理操作は、実会話IDが統括の会話IDと一致する時に通常の管理領域の受付世代を優先する。
   受付世代がない場合に限り、この配布物を接続候補にする。
   対象の管理操作は `atk agents` の `list`、`show`、`wait`、`start`、`send-message`、`kill`、`stop` の実行に限る。
-  `notify` や `--help`・`-h`・`--schema` を指定した表示では、この配布先の選択を行わない。
+  `notify` や `--help`・`-h`・`--schema` を指定した表示では、この配布先を選択しない。
   明示隔離と更新用の起動経路は変えない。
 - `AGENT_TOOLKIT_PROCESS_LOOP_INSTRUCTION`: 常駐実行がセッション起動時に渡す追加指示の本文。
   `rules_context`が委譲先を除くメインセッション開始時のコンテキストへ配置する。

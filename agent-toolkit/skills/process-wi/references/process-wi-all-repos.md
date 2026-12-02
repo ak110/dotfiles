@@ -140,7 +140,7 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    型の対策の起草中の束と正式名待ちの状態は、候補の控え・全体作業契約・引き継ぎ記録から戻す。
    引き継ぎ・全体作業契約から対象・系統と選定原本の絶対パスを復元し、「開始と振り分け」の全対象共通の `atk wi pull` を行う。
    成功後、追加配分や待機に進む前に
-   `agent-toolkit:process-wi/references/process-wi-additions.md`「着手可能な未割当の照合」を行う。
+   `agent-toolkit:process-loop/references/orchestrator-runtime.md`「着手可能な未割当の照合」を行う。
    引き継ぎにWI名が無いことは候補から外す理由にしない。
    MCPの `transfer_ownership` の `predecessor_session_id` に前任を指定して子を全件引き取る。
    途中で後任が交代した場合は、起動入力の系列をたどり、引き継ぎ記録の全件と現在の所有者を突き合わせる。

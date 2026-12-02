@@ -25,7 +25,7 @@ description: >
 2. 処理可能なWIを選定し、レーンへ配分する。
    process-wiで対象ごとの設定・認可と候補を確かめ、配分はprocess-wiのall-reposの「開始と振り分け」で行う。
    新着と未着手の取り込みは`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で判定する。
-   交代・再開直後や、枠が空いた時は、同書「着手可能な未割当の照合」で現行の選定原本とキューを確かめる。
+   交代・再開直後や、枠が空いた時は、`agent-toolkit:process-loop/references/orchestrator-runtime.md`「着手可能な未割当の照合」で現行の選定原本とキューを確かめる。
    同じファイルを編集する候補は既存レーンへの合流から比べ、既存レーンに加えられる候補は上限を理由に延期しない。
    通常の担当を起動する前に、下の「後続に使う改善の先行」の要否を判断する。
 3. 終わったレーンの返却を`agent-toolkit:process-wi/references/lane-receipt.md`で検収し、統合をレーン担当へ指示する。
