@@ -48,12 +48,12 @@ class TestUnifiedCompletionLoop:
         """一時的な取得失敗後の成功を両方の待機処理で受理する。"""
         calls = 0
 
-        def fetch() -> tuple[list[wait_ci.RunRecord], list[wait_ci.JobRecord], set[int]]:
+        def fetch() -> tuple[list[wait_ci.RunRecord], list[wait_ci.JobRecord], set[int], tuple[str, ...]]:
             nonlocal calls
             calls += 1
             if calls == 1:
                 raise wait_ci.RunListError("transient completion failure")
-            return [_run()], [], set()
+            return [_run()], [], set(), ()
 
         result, runs, _ = self._run_completion(fetch, follow_mode, lambda: float(calls))
 
@@ -64,7 +64,7 @@ class TestUnifiedCompletionLoop:
     def test_three_snapshot_failures_return_gh_error(self, follow_mode: bool) -> None:
         """3回連続取得失敗を両方の待機処理で同じ終了コードへ変換する。"""
 
-        def fetch() -> tuple[list[wait_ci.RunRecord], list[wait_ci.JobRecord], set[int]]:
+        def fetch() -> tuple[list[wait_ci.RunRecord], list[wait_ci.JobRecord], set[int], tuple[str, ...]]:
             raise wait_ci.RunListError("completion failure")
 
         result, runs, _ = self._run_completion(fetch, follow_mode, lambda: 0.0)
