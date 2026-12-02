@@ -8,6 +8,7 @@ import functools
 import json
 import logging
 import pathlib
+import subprocess
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from typing import Any
 
@@ -50,8 +51,12 @@ from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, 
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
 from agent_toolkit._atk import claude_connection as _claude_connection
+from agent_toolkit._atk import codex_connection as _codex_connection
 from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._atk import config_resolution as _config_resolution
+from agent_toolkit._atk import usage_refresh as _usage_refresh
 from agent_toolkit._common import (
+    claude_quota_guard,
     codex_models,
     display_time,
     session_launchers,
@@ -59,7 +64,6 @@ from agent_toolkit._common import (
     startup_features,
     task_documents,
     usage_forecast,
-    usage_observation,
     usage_settings,
 )
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -85,33 +89,45 @@ HANDOFF_CANDIDATE: contextvars.ContextVar[Callable[[SessionState | None], Awaita
 CLAUDE_QUOTA_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("CLAUDE_QUOTA_OVERRIDE", default=None)
 
 
+def _refresh_claude_weekly_quota() -> None:
+    try:
+        selected = next(
+            item
+            for item in _claude_connection.candidates("delegate", payg_mode="exclude").connections
+            if item.kind in {"subscription", "inherit"}
+        )
+        _usage_refresh.refresh_claude(selected, None)
+    except (OSError, ValueError, StopIteration, subprocess.TimeoutExpired) as error:
+        _LOG.warning("Claudeの週次の使用率を取得し直せないため、直近の観測で判定する: %s", error)
+
+
 def _check_claude_weekly_quota(model_type: str) -> None:
+    if _config_resolution.PAYG_MODE.get() == "only":
+        return
     override = CLAUDE_QUOTA_OVERRIDE.get()
     if override and override.strip():
         _LOG.info("claude_quota_override reason=%s model_type=%s", override.strip(), model_type)
         return
+    if _atk_config.resolve_mutable_setting("claude_worker_quota_guard") != "true":
+        return
     if _claude_connection.managed():
-        role = "orchestrator" if model_type == "cli" else "delegate"
+        role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
         available = _claude_connection.candidates(role).connections
         if not available or available[0].kind != "subscription":
             return
-    try:
-        observed = usage_observation.snapshot(include_history=False)
-        profile = usage_settings.read_metadata("claude")
-    except OSError, ValueError:
-        return
-    window = usage_forecast.claude_weekly_window(observed, profile)
-    if window is None:
-        return
-    prediction = usage_forecast.forecast(window)
-    if prediction.kind not in {"exhausted", "reached"}:
+    window, prediction = claude_quota_guard.observed()
+    if claude_quota_guard.stale(window):
+        _refresh_claude_weekly_quota()
+        window, prediction = claude_quota_guard.observed()
+    if window is None or not claude_quota_guard.exceeds_threshold(prediction):
         return
     used = window.get("used_percent")
     used_text = f"{used:g}%" if isinstance(used, (int, float)) else "不明"
     reset_text = display_time.format_display_time(window.get("resets_at"), weekday=True)
     forecast_text = usage_forecast.format_forecast_ja(prediction)
     raise backends.StartCandidateUnavailable(
-        f"Claude週次枠の保護により新規Claudeサブスク委譲を抑制した（使用率={used_text}、見込み={forecast_text}、次回リセット={reset_text}）",
+        f"Claude週次枠の保護により新規Claudeサブスク委譲を抑制した"
+        f"（使用率={used_text}、閾値={claude_quota_guard.THRESHOLD_PERCENT}%、見込み={forecast_text}、次回リセット={reset_text}）",
         next_action=(
             "急ぎでない作業は別エンジン候補またはリセット後へ回す。"
             "緊急のバグ修正など今すぐClaudeで続行する必要があると判断した場合は、"
@@ -119,6 +135,27 @@ def _check_claude_weekly_quota(model_type: str) -> None:
         ),
         scope="launch_engine",
     )
+
+
+def _payg_pass_candidates(candidates: list[ModelCandidate], model_type: str) -> list[ModelCandidate]:
+    role = _codex_connection.role_of(model_type)
+    eligible: list[ModelCandidate] = []
+    for candidate in candidates:
+        engine = candidate[0]
+        if engine == "claude":
+            if (
+                _config_resolution.payg_budget_status("claude").allowed
+                and _claude_connection.managed()
+                and bool(_claude_connection.candidates(role, payg_mode="only").connections)
+            ):
+                eligible.append(candidate)
+        elif engine == "codex" and (
+            _config_resolution.payg_budget_status("codex").allowed
+            and _codex_connection.managed()
+            and bool(_codex_connection.provider_entries(role, payg_mode="only"))
+        ):
+            eligible.append(candidate)
+    return eligible
 
 
 async def _finish_unstarted_handoff() -> None:
@@ -452,206 +489,238 @@ class ManagerStart(manager_mode_start.ManagerModeStart):  # pylint: disable=too-
         result_guidance = result_contract.initial_result_guidance(launch_kind, role_document or task_role)
         async with _confirm_prelaunch_failure():
             parent_model = await run_file_operation(self.launcher_model) if launch_kind == "delegate" else None
-        for candidate_index, candidate in enumerate(candidates):
-            if candidate in excluded:
-                continue
-            async with _confirm_prelaunch_failure(confirmed=not uncertain_start and unavailable_session is None):
-                engine, model, effort = candidate
-                backend_type = backends.backend_class(engine)
-                if backend_type is None:
-                    raise ActionableError(f"unsupported engine: {engine}", next_action=MODEL_TYPE_NEXT_ACTION)
-                validate_model_effort(model, effort)
+        if model_type == "cli":
+            passes: list[tuple[str, list[ModelCandidate]]] = [("all", candidates)]
+        else:
+            payg_candidates = await run_file_operation(_payg_pass_candidates, candidates, model_type)
+            passes = [("exclude", candidates)]
+            if payg_candidates:
+                passes.append(("only", payg_candidates))
+        permanent_excluded: set[ModelCandidate] = set()
+        for pass_index, (payg_mode, pass_candidates) in enumerate(passes):
+            pass_excluded = set(excluded) if pass_index == 0 else set(permanent_excluded)
+            with _config_resolution.payg_mode_scope(payg_mode):
+                for candidate_index, candidate in enumerate(pass_candidates):
+                    if candidate in pass_excluded:
+                        continue
+                    has_more = candidate_index + 1 < len(pass_candidates) or pass_index + 1 < len(passes)
+                    async with _confirm_prelaunch_failure(confirmed=not uncertain_start and unavailable_session is None):
+                        engine, model, effort = candidate
+                        backend_type = backends.backend_class(engine)
+                        if backend_type is None:
+                            raise ActionableError(f"unsupported engine: {engine}", next_action=MODEL_TYPE_NEXT_ACTION)
+                        validate_model_effort(model, effort)
 
-                try:
-                    resource_instructions = await run_file_operation(
-                        launch_prompts.plugin_resource_instructions, SERVER_PLUGIN_ROOT, engine, cwd, starting=True
+                        try:
+                            resource_instructions = await run_file_operation(
+                                launch_prompts.plugin_resource_instructions, SERVER_PLUGIN_ROOT, engine, cwd, starting=True
+                            )
+                            initial_documents = await run_file_operation(
+                                self._startup_documents, startup_document, startup_inputs, engine, cwd
+                            )
+                            initial_body = launch_requests.with_startup_documents(prompt, initial_documents)
+                            delivery_body = resource_instructions + "\n\n" + wrap_delivery_body(initial_body + result_guidance)
+                            if await run_file_operation(
+                                advice_request.advice_request_eligible,
+                                parent_model,
+                                engine,
+                                model,
+                                model_type=model_type,
+                                launch_kind=launch_kind,
+                                startup_document=role_document,
+                            ):
+                                delivery_body += "\n\n" + launch_prompts.ADVICE_REQUEST_NOTICE
+                        except PluginRootError as exc:
+                            reason = str(exc)
+                            engine_items = {item: reason for item in candidates if item[0] == engine}
+                            excluded.update(engine_items)
+                            pass_excluded.update(engine_items)
+                            permanent_excluded.update(engine_items)
+                            _LOG.warning("startup_material_unavailable engine=%s reason=%s", engine, reason)
+                            continue
+                    try:
+                        if engine == "claude":
+                            await run_file_operation(_check_claude_weekly_quota, model_type)
+                        elif engine == "codex":
+                            await codex_weekly_reserve.check_start(model_type)
+                        session = await self._start_until_initialized(
+                            engine,
+                            delivery_body,
+                            cwd,
+                            model,
+                            effort,
+                            model_type=model_type,
+                            launch_kind=launch_kind,
+                            excluded_candidates=frozenset(excluded),
+                            request_prompt=prompt,
+                        )
+                    except backends.StartCandidateUnavailable as exc:
+                        if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
+                            preferred_codex_quota = exc.origin  # pylint: disable=no-member
+                        if exc.scope == "launch_engine":
+                            engine_items = {item: exc.reason for item in candidates if item[0] == engine}
+                            excluded.update(engine_items)
+                            pass_excluded.update(engine_items)
+                            if exc.next_action:
+                                candidate_actions.update({item: exc.next_action for item in candidates if item[0] == engine})
+                        else:
+                            excluded[candidate] = exc.reason
+                            pass_excluded.add(candidate)
+                            if exc.next_action:
+                                candidate_actions[candidate] = exc.next_action
+                            if engine != "codex" or not engine_availability.codex_quota_exclusion(exc.reason):
+                                await run_file_operation(
+                                    unavailable_candidates.record_unavailable_candidate,
+                                    model_type,
+                                    launch_kind,
+                                    candidate,
+                                    exc.reason,
+                                    now=datetime.datetime.now(datetime.UTC),
+                                )
+                        _LOG.warning(
+                            "モデル開始前の起動環境が成立しません: engine=%s model_type=%s launch_kind=%s reason=%s",
+                            engine,
+                            model_type,
+                            launch_kind,
+                            exc.reason,
+                        )
+                        continue
+                    except session_identity.DuplicateSessionIdentityError:
+                        raise
+                    except Exception as exc:
+                        if not backend_type.START_FAILURE_EXCLUDES_CANDIDATE:
+                            raise
+                        uncertain_start = True
+                        reason = str(exc) or type(exc).__name__
+                        excluded[candidate] = reason
+                        pass_excluded.add(candidate)
+                        if isinstance(exc, ActionableError):
+                            candidate_actions[candidate] = exc.next_action
+                        unavailable_response = None
+                        unavailable_session = None
+                        _LOG.warning(
+                            "cli_start_failed engine=%s model_type=%s model=%s reason=%s", engine, model_type, model, reason
+                        )
+                        continue
+                    if record_candidate := HANDOFF_CANDIDATE.get():
+                        await record_candidate(session)
+                    session.engine = engine
+                    preferred_reason = excluded.get(preferred)
+                    launch_reason = (
+                        "preferred"
+                        if candidate == preferred
+                        else "unknown"
+                        if preferred_reason is None
+                        else "usage_limit"
+                        if preferred[0] == "codex" and engine_availability.codex_quota_exclusion(preferred_reason)
+                        else "unavailable"
                     )
-                    initial_documents = await run_file_operation(
-                        self._startup_documents, startup_document, startup_inputs, engine, cwd
+                    session.launch_preference = {
+                        "preferred": dict(zip(("engine", "model", "effort"), preferred, strict=True)),
+                        "reason": launch_reason,
+                        **(
+                            {"detail": redact_secrets(preferred_reason)}
+                            if launch_reason != "preferred" and preferred_reason
+                            else {}
+                        ),
+                    }
+                    session.preferred_codex_quota = preferred_codex_quota if launch_reason == "usage_limit" else None
+                    session.explicit_role_model = explicit_role_model
+                    session.task_role = startup_document.name if startup_document is not None else task_role
+                    session.start_request = StartRequest(
+                        prompt, startup_document, dict(startup_inputs) if startup_inputs else None
                     )
-                    initial_body = launch_requests.with_startup_documents(prompt, initial_documents)
-                    delivery_body = resource_instructions + "\n\n" + wrap_delivery_body(initial_body + result_guidance)
-                    if await run_file_operation(
-                        advice_request.advice_request_eligible,
-                        parent_model,
-                        engine,
-                        model,
-                        model_type=model_type,
-                        launch_kind=launch_kind,
-                        startup_document=role_document,
-                    ):
-                        delivery_body += "\n\n" + launch_prompts.ADVICE_REQUEST_NOTICE
-                except PluginRootError as exc:
-                    reason = str(exc)
-                    excluded.update({item: reason for item in candidates if item[0] == engine})
-                    _LOG.warning("startup_material_unavailable engine=%s reason=%s", engine, reason)
-                    continue
-            try:
-                if engine == "claude":
-                    await run_file_operation(_check_claude_weekly_quota, model_type)
-                elif engine == "codex":
-                    await codex_weekly_reserve.check_start(model_type)
-                session = await self._start_until_initialized(
-                    engine,
-                    delivery_body,
-                    cwd,
-                    model,
-                    effort,
-                    model_type=model_type,
-                    launch_kind=launch_kind,
-                    excluded_candidates=frozenset(excluded),
-                    request_prompt=prompt,
-                )
-            except backends.StartCandidateUnavailable as exc:
-                if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
-                    preferred_codex_quota = exc.origin  # pylint: disable=no-member
-                if exc.scope == "launch_engine":
-                    excluded.update({item: exc.reason for item in candidates if item[0] == engine})
-                    if exc.next_action:
-                        candidate_actions.update({item: exc.next_action for item in candidates if item[0] == engine})
-                else:
-                    excluded[candidate] = exc.reason
-                    if exc.next_action:
-                        candidate_actions[candidate] = exc.next_action
-                    if engine != "codex" or not engine_availability.codex_quota_exclusion(exc.reason):
+
+                    if self._status_writer is not None:
+                        await self._status_writer.launcher_session_id_async()
+                    session.launcher_session_id = self.launcher_session_id()
+                    session.start_observation = session_launchers.START_OBSERVATION.get()
+                    if session.status == "starting":
+                        session.status = "running"
+                    await self._save_started_session(session)
+                    if guard := START_RESOURCE_GUARD.get():
+                        await guard(session)
+                    await self._await_start_outcome(session)
+
+                    session.availability_checked = True
+                    response: dict[str, Any] = {
+                        "session_id": session.session_id,
+                        "status": session.status,
+                        "engine": engine,
+                        "model_type": model_type,
+                        "model": model,
+                        "effort": effort,
+                        "launch_preference": {k: v for k, v in session.launch_preference.items() if k != "detail"},
+                    }
+                    response.update(state.fast_mode_fields(session.engine, session.fast_mode))
+                    diagnostics = session.claude_connection_diagnostics + session.claude_mcp_diagnostics
+                    if diagnostics:
+                        response["warnings"] = list(diagnostics)
+                    if excluded:
+                        response["excluded_candidates"] = excluded_candidate_payload(excluded, excluded_session_ids)
+                    if self._status_writer is not None:
+                        response["root_session_id"] = self._status_writer.root_session_id
+                    unavailable_reason = self._unavailable_reason(session)
+                    changed_model = unstarted_switch.configured_model_changed(session)
+                    if changed_model:
+                        unstarted = not session.has_started_work and has_more
+                        unavailable_reason = engine_availability.usage_limit_reason(session) if unstarted else None
+                    if changed_model and unavailable_reason is None:
+                        session.label = display_label
+                        session.prompt = prompt
+                        session.announced = True
+                        persistence_warnings = await self._save_started_session(session)
+                        if persistence_warnings:
+                            response["persistence_warnings"] = persistence_warnings
+                        response["label"] = session.label
+                        return response
+                    if unavailable_reason is None:
                         await run_file_operation(
-                            unavailable_candidates.record_unavailable_candidate,
+                            unavailable_candidates.clear_unavailable_candidate,
                             model_type,
                             launch_kind,
                             candidate,
-                            exc.reason,
                             now=datetime.datetime.now(datetime.UTC),
                         )
-                _LOG.warning(
-                    "モデル開始前の起動環境が成立しません: engine=%s model_type=%s launch_kind=%s reason=%s",
-                    engine,
-                    model_type,
-                    launch_kind,
-                    exc.reason,
-                )
-                continue
-            except session_identity.DuplicateSessionIdentityError:
-                raise
-            except Exception as exc:
-                if not backend_type.START_FAILURE_EXCLUDES_CANDIDATE:
-                    raise
-                uncertain_start = True
-                reason = str(exc) or type(exc).__name__
-                excluded[candidate] = reason
-                if isinstance(exc, ActionableError):
-                    candidate_actions[candidate] = exc.next_action
-                unavailable_response = None
-                unavailable_session = None
-                _LOG.warning("cli_start_failed engine=%s model_type=%s model=%s reason=%s", engine, model_type, model, reason)
-                continue
-            if record_candidate := HANDOFF_CANDIDATE.get():
-                await record_candidate(session)
-            session.engine = engine
-            preferred_reason = excluded.get(preferred)
-            launch_reason = (
-                "preferred"
-                if candidate == preferred
-                else "unknown"
-                if preferred_reason is None
-                else "usage_limit"
-                if preferred[0] == "codex" and engine_availability.codex_quota_exclusion(preferred_reason)
-                else "unavailable"
-            )
-            session.launch_preference = {
-                "preferred": dict(zip(("engine", "model", "effort"), preferred, strict=True)),
-                "reason": launch_reason,
-                **({"detail": redact_secrets(preferred_reason)} if launch_reason != "preferred" and preferred_reason else {}),
-            }
-            session.preferred_codex_quota = preferred_codex_quota if launch_reason == "usage_limit" else None
-            session.explicit_role_model = explicit_role_model
-            session.task_role = startup_document.name if startup_document is not None else task_role
-            session.start_request = StartRequest(prompt, startup_document, dict(startup_inputs) if startup_inputs else None)
-
-            if self._status_writer is not None:
-                await self._status_writer.launcher_session_id_async()
-            session.launcher_session_id = self.launcher_session_id()
-            session.start_observation = session_launchers.START_OBSERVATION.get()
-            if session.status == "starting":
-                session.status = "running"
-            await self._save_started_session(session)
-            if guard := START_RESOURCE_GUARD.get():
-                await guard(session)
-            await self._await_start_outcome(session)
-
-            session.availability_checked = True
-            response: dict[str, Any] = {
-                "session_id": session.session_id,
-                "status": session.status,
-                "engine": engine,
-                "model_type": model_type,
-                "model": model,
-                "effort": effort,
-                "launch_preference": {k: v for k, v in session.launch_preference.items() if k != "detail"},
-            }
-            response.update(state.fast_mode_fields(session.engine, session.fast_mode))
-            diagnostics = session.claude_connection_diagnostics + session.claude_mcp_diagnostics
-            if diagnostics:
-                response["warnings"] = list(diagnostics)
-            if excluded:
-                response["excluded_candidates"] = excluded_candidate_payload(excluded, excluded_session_ids)
-            if self._status_writer is not None:
-                response["root_session_id"] = self._status_writer.root_session_id
-            unavailable_reason = self._unavailable_reason(session)
-            changed_model = unstarted_switch.configured_model_changed(session)
-            if changed_model:
-                unstarted = not session.has_started_work and candidate_index + 1 < len(candidates)
-                unavailable_reason = engine_availability.usage_limit_reason(session) if unstarted else None
-            if changed_model and unavailable_reason is None:
-                session.label = display_label
-                session.prompt = prompt
-                session.announced = True
-                persistence_warnings = await self._save_started_session(session)
-                if persistence_warnings:
-                    response["persistence_warnings"] = persistence_warnings
-                response["label"] = session.label
-                return response
-            if unavailable_reason is None:
-                await run_file_operation(
-                    unavailable_candidates.clear_unavailable_candidate,
-                    model_type,
-                    launch_kind,
-                    candidate,
-                    now=datetime.datetime.now(datetime.UTC),
-                )
-                if excluded:
-                    _LOG.info(
-                        "engine_switch session_id=%s model_type=%s launch_kind=%s excluded=%s selected=%s",
-                        session.session_id,
-                        model_type,
-                        launch_kind,
-                        json.dumps(excluded_candidate_payload(excluded, excluded_session_ids), ensure_ascii=False),
-                        json.dumps({"engine": engine, "model": model, "effort": effort}, ensure_ascii=False),
-                    )
-                session.label = display_label
-                session.prompt = prompt
-                session.announced = True
-                persistence_warnings = await self._save_started_session(session)
-                if persistence_warnings:
-                    response["persistence_warnings"] = persistence_warnings
-                _LOG.info(
-                    "session_transition event=start session_id=%s writer=mcp-manager status=%s turn_seq=%d",
-                    session.session_id,
-                    session.status,
-                    session.turn_seq,
-                )
-                response["label"] = session.label
-                return response
-            unavailable_response, unavailable_session = response, session
-            excluded[candidate] = unavailable_reason
-            if candidate == preferred and engine == "codex" and engine_availability.codex_quota_exclusion(unavailable_reason):
-                read_origin = getattr(self._backend(engine), "session_quota_origin", None)
-                if callable(read_origin) and isinstance(origin := read_origin(session), dict):
-                    preferred_codex_quota = origin
-            if candidate_index + 1 < len(candidates):
-                excluded_session_ids[candidate] = session.session_id
-                await self._abandon_unavailable_session(session)
-                if record_candidate is not None:
-                    await record_candidate(None)
+                        if excluded:
+                            _LOG.info(
+                                "engine_switch session_id=%s model_type=%s launch_kind=%s excluded=%s selected=%s",
+                                session.session_id,
+                                model_type,
+                                launch_kind,
+                                json.dumps(excluded_candidate_payload(excluded, excluded_session_ids), ensure_ascii=False),
+                                json.dumps({"engine": engine, "model": model, "effort": effort}, ensure_ascii=False),
+                            )
+                        session.label = display_label
+                        session.prompt = prompt
+                        session.announced = True
+                        persistence_warnings = await self._save_started_session(session)
+                        if persistence_warnings:
+                            response["persistence_warnings"] = persistence_warnings
+                        _LOG.info(
+                            "session_transition event=start session_id=%s writer=mcp-manager status=%s turn_seq=%d",
+                            session.session_id,
+                            session.status,
+                            session.turn_seq,
+                        )
+                        response["label"] = session.label
+                        return response
+                    unavailable_response, unavailable_session = response, session
+                    excluded[candidate] = unavailable_reason
+                    pass_excluded.add(candidate)
+                    if (
+                        candidate == preferred
+                        and engine == "codex"
+                        and engine_availability.codex_quota_exclusion(unavailable_reason)
+                    ):
+                        read_origin = getattr(self._backend(engine), "session_quota_origin", None)
+                        if callable(read_origin) and isinstance(origin := read_origin(session), dict):
+                            preferred_codex_quota = origin
+                    if has_more:
+                        excluded_session_ids[candidate] = session.session_id
+                        await self._abandon_unavailable_session(session)
+                        if record_candidate is not None:
+                            await record_candidate(None)
         if unavailable_response is not None:
             assert unavailable_session is not None
             unavailable_response["excluded_candidates"] = excluded_candidate_payload(excluded, excluded_session_ids)

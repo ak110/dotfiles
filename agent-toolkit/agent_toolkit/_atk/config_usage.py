@@ -14,6 +14,7 @@ from typing import Any
 from agent_toolkit._atk import config_settings, help_text
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
+    claude_quota_guard,
     claude_usage_limit,
     codex_reserve,
     display_time,
@@ -451,6 +452,7 @@ def dispatch(
         for engine in payg_budget.ENGINES
     ]
     reserve = _codex_reserve(metadata["codex"])
+    claude_guard = claude_quota_guard.status(enabled=resolve("claude_worker_quota_guard") == "true")
     if not args.json:
         print(MODEL_ORDER_POLICY)
         for engine in ("claude", "codex"):
@@ -480,6 +482,12 @@ def dispatch(
             f"Codex 週次の取り置き: プラン={reserve['plan'] or '不明'}、閾値={reserve['threshold']:g}%、"
             f"使用率={'未取得' if used is None else f'{used:g}%'}"
             f"（閾値以上ではCodexの委譲を止める{'。現在停止中' if reserve['reached'] else ''}）"
+        )
+        print(
+            f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、"
+            f"閾値={claude_guard['threshold']}%、見込み={claude_guard['forecast']}"
+            f"（見込み{claude_guard['threshold']}%超ではClaudeのサブスク委譲を止める"
+            f"{'。現在停止中' if claude_guard['blocked'] else ''}）"
         )
         registered = sum(right["count"] for right in claude_rights)
         print(f"Claude リセット権 登録在庫: {registered}回（対象・期限はconfig usage --json）")
@@ -531,6 +539,7 @@ def dispatch(
                 "application_boundary": "稼働中のturnは終了させず、次の新規起動・継続境界で実効候補を適用",
                 "payg_budget": {budget.engine: budget.to_json() for budget in budgets},
                 "codex_weekly_reserve": reserve,
+                "claude_weekly_quota_guard": claude_guard,
                 "claude_reset_inventory": claude_rights,
                 "claude_reset_advice": reset_advice,
             },

@@ -791,6 +791,10 @@ async def _no_codex_usage_refresh() -> None:
     return None
 
 
+def _no_claude_usage_refresh() -> None:
+    return None
+
+
 async def _forbidden_backend_process(*args: Any, **_kwargs: Any) -> Any:
     """実backendの子プロセス起動を拒否し、差し替えていない呼び出しを実行環境によらず失敗させる。"""
     raise _backend_process_forbidden(args)
@@ -827,6 +831,7 @@ def _forbid_backend_process(monkeypatch: pytest.MonkeyPatch) -> None:
     # Codexの週次枠の確認は利用枠を読むため`codex app-server`を起動する。  # pyfltr: allow-comment
     # 起動前の確認で実CLIへ触れないよう読まない。  # pyfltr: allow-comment
     monkeypatch.setattr("agent_toolkit._agents_server.codex_weekly_reserve.refresh", _no_codex_usage_refresh)
+    monkeypatch.setattr("agent_toolkit._agents_server.manager_start._refresh_claude_weekly_quota", _no_claude_usage_refresh)
 
 
 @pytest.fixture

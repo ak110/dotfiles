@@ -343,7 +343,7 @@ def run_locked(
 
                 run_skill_batch.record_executor(args, process.pid)
             allow_connection_switch = (
-                orchestrator == "claude" and len(_connection.candidates("orchestrator", env=env, cli=True).connections) > 1
+                orchestrator == "claude" and len(_connection.candidates("orchestrate", env=env, cli=True).connections) > 1
             )
 
             unread_streams.pop_all()
@@ -400,7 +400,7 @@ def run_locked(
         alternatives = (
             tuple(
                 item
-                for item in _connection.candidates("orchestrator", env=env, cli=True).connections
+                for item in _connection.candidates("orchestrate", env=env, cli=True).connections
                 if connection is None or item.kind != connection.kind
             )
             if orchestrator == "claude"

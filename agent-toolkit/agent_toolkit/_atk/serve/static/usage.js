@@ -333,6 +333,12 @@ function render(payload, reportFailure = false) {
       addIssue(name, `usage-${engine}-recovery`, reasons.filter(Boolean).join(" · "), 0);
     }
     values(section, [["プラン", metadata.contract || (settled ? "未取得" : null)]]);
+    if (engine === "claude" && payload.claude_quota_guard) {
+      const guard = payload.claude_quota_guard;
+      const summary = `設定=${guard.enabled ? "有効" : "無効"}、閾値=${guard.threshold}%、見込み=${guard.forecast}` +
+        (guard.blocked ? "（現在停止中）" : "");
+      values(section, [["週次のペース保護", summary]]);
+    }
     if (rows.length === 0 && settled) section.append(element("p", "利用枠の観測はありません。"));
     if (rows.length === 0 && refreshUnavailable) section.append(element("p", "利用枠は未取得です。", "secondary-text"));
     for (const window of rows) {

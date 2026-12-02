@@ -92,6 +92,8 @@ class ProbeContext:
 
     validate_environment: Callable[[Mapping[str, str], Mapping[str, str]], None] | None = None
 
+    role: str = "orchestrate"
+
 
 def _notify(context: ProbeContext, message: str, next_action: str | None = None) -> None:
     """判定の経過と失敗を呼び出し側の出力先へ送る。"""
@@ -192,55 +194,100 @@ def select_available_with_provider(
     待機の回数と総時間に上限を置かない。上限を含まない全候補の失敗は`NoAvailableCandidateError`を送出する。
     """
     probe_models: dict[str, str] = {}
-    claude_connections: tuple[_connection.Connection, ...] = ()
-    if any(engine == "claude" for engine, _, _ in candidates):
-        choices = _connection.candidates("orchestrator", env=env, cli=True)
+    role = context.role
+    two_pass = role == "orchestrate"
+
+    def _claude_conns(payg_mode: str) -> tuple[_connection.Connection, ...]:
+        if not any(engine == "claude" for engine, _, _ in candidates):
+            return ()
+        choices = _connection.candidates(role, env=env, cli=True, payg_mode=payg_mode)
         for diagnostic in choices.warnings:
             _notify(context, diagnostic, "Claude接続設定を確認する")
-        claude_connections = choices.connections
-        if context.claude_connection is not None:
-            saved = _connection.apply_current_settings(context.claude_connection, role="orchestrator", env=env, cli=True)
-            claude_connections = (saved, *(item for item in claude_connections if item.kind != saved.kind))
-        if not claude_connections:
+        conns = choices.connections
+        if context.claude_connection is not None and payg_mode != "only":
+            saved = _connection.apply_current_settings(context.claude_connection, role=role, env=env, cli=True)
+            if payg_mode == "exclude" and saved.kind == "payg":
+                pass
+            else:
+                conns = (saved, *(item for item in conns if item.kind != saved.kind))
+        if not conns and not two_pass:
             choices.require_first()
+        return conns
+
+    def _codex_provs(payg_mode: str) -> tuple[str | None, ...]:
+        if payg_mode == "only":
+            if not _codex_connection.managed():
+                return ()
+            entries, _ = _codex_connection.orchestrator_providers(env, role=role, payg_mode="only")
+            return tuple(provider for _, provider in entries)
+        if context.codex_providers:
+            return context.codex_providers
+        if two_pass and _codex_connection.managed():
+            entries, _ = _codex_connection.orchestrator_providers(env, role=role, payg_mode=payg_mode)
+            return tuple(provider for _, provider in entries)
+        return (None,)
+
+    if not two_pass:
+        pass_configs: list[
+            tuple[str, list[tuple[str, str, str]], tuple[_connection.Connection, ...], tuple[str | None, ...]]
+        ] = [("all", candidates, _claude_conns("all"), _codex_provs("all"))]
+    else:
+        pass_configs = [
+            ("exclude", candidates, _claude_conns("exclude"), _codex_provs("exclude")),
+        ]
+        payg_claude = _claude_conns("only")
+        payg_codex = _codex_provs("only")
+        payg_candidates = [
+            item for item in candidates if (item[0] == "claude" and payg_claude) or (item[0] == "codex" and payg_codex)
+        ]
+        if payg_candidates:
+            pass_configs.append(("only", payg_candidates, payg_claude, payg_codex))
+
     while True:
         last_failure = (candidates[-1][0], 1, "")
         codex_limits: list[tuple[str, UsageLimitState]] = []
         retry_claude = False
-        for orchestrator, model, effort in candidates:
-            connections = claude_connections if orchestrator == "claude" else (None,)
-            providers = (context.codex_providers or (None,)) if orchestrator == "codex" else (None,)
-            claude_limits: list[tuple[str, UsageLimitState]] = []
-            for connection, provider in ((connection, provider) for connection in connections for provider in providers):
-                candidate = f"{orchestrator}:{model}/{effort}"
-                if connection is not None:
-                    candidate += f" (connection: {connection.kind})"
-                elif provider:
-                    candidate += f" (provider: {provider})"
-                selected_context = dataclasses.replace(context, claude_connection=connection)
-                outcome = _probe_candidate(
-                    orchestrator, probe_models, env, cwd, candidate, selected_context, codex_provider=provider
-                )
-                if outcome is None:
-                    return orchestrator, model, effort, provider, connection
-                usage_limit, failure = outcome
-                if usage_limit is not None:
-                    limits = claude_limits if orchestrator == "claude" else codex_limits
-                    limits.append((candidate, usage_limit))
-                    last_failure = (orchestrator, 1, usage_limit.describe())
-                else:
-                    assert failure is not None
-                    last_failure = failure
-            if claude_limits:
-                # 同じClaude会話を保つ。接続候補をすべて評価した後だけ解除を待つ。
-                now = time.time()
+        for _payg_mode, pass_candidates, claude_connections, codex_providers in pass_configs:
+            for orchestrator, model, effort in pass_candidates:
+                connections = claude_connections if orchestrator == "claude" else (None,)
+                providers = codex_providers if orchestrator == "codex" else (None,)
+                if orchestrator == "claude" and not connections:
+                    continue
+                if orchestrator == "codex" and not providers:
+                    continue
+                claude_limits: list[tuple[str, UsageLimitState]] = []
+                for connection, provider in ((connection, provider) for connection in connections for provider in providers):
+                    candidate = f"{orchestrator}:{model}/{effort}"
+                    if connection is not None:
+                        candidate += f" (connection: {connection.kind})"
+                    elif provider:
+                        candidate += f" (provider: {provider})"
+                    selected_context = dataclasses.replace(context, claude_connection=connection)
+                    outcome = _probe_candidate(
+                        orchestrator, probe_models, env, cwd, candidate, selected_context, codex_provider=provider
+                    )
+                    if outcome is None:
+                        return orchestrator, model, effort, provider, connection
+                    usage_limit, failure = outcome
+                    if usage_limit is not None:
+                        limits = claude_limits if orchestrator == "claude" else codex_limits
+                        limits.append((candidate, usage_limit))
+                        last_failure = (orchestrator, 1, usage_limit.describe())
+                    else:
+                        assert failure is not None
+                        last_failure = failure
+                if claude_limits:
+                    # 同じClaude会話を保つ。接続候補をすべて評価した後だけ解除を待つ。
+                    now = time.time()
 
-                def delay_seconds(item: tuple[str, UsageLimitState], observed_at: float = now) -> float:
-                    return item[1].delay_seconds(observed_at)
+                    def delay_seconds(item: tuple[str, UsageLimitState], observed_at: float = now) -> float:
+                        return item[1].delay_seconds(observed_at)
 
-                candidate, usage_limit = min(claude_limits, key=delay_seconds)
-                _wait_for_usage_limit(candidate, usage_limit, context)
-                retry_claude = True
+                    candidate, usage_limit = min(claude_limits, key=delay_seconds)
+                    _wait_for_usage_limit(candidate, usage_limit, context)
+                    retry_claude = True
+                    break
+            if retry_claude:
                 break
         if retry_claude:
             continue
@@ -430,11 +477,11 @@ def _probe_candidate_owned(
         if orchestrator == "claude":
             connection = context.claude_connection
             if connection is None:
-                choices = _connection.candidates("orchestrator", env=env, cli=True)
+                choices = _connection.candidates(context.role, env=env, cli=True)
                 for diagnostic in choices.warnings:
                     _notify(context, diagnostic, "Claude接続設定を確認する")
                 connection = choices.require_first()
-            connection = _connection.apply_current_settings(connection, role="orchestrator", env=env, cli=True)
+            connection = _connection.apply_current_settings(connection, role=context.role, env=env, cli=True)
             probe_env = _connection.connection_environment(probe_env, connection)
             if context.validate_environment is not None:
                 context.validate_environment(env, probe_env)

@@ -29,7 +29,18 @@ def _record(percent: float, plan: str = "promax") -> None:
 
 @pytest.mark.parametrize(
     ("plan", "expected"),
-    [("promax", 95.0), ("pro", 87.5), ("prolite", 75.0), ("plus", 50.0), ("go", 50.0), ("", 50.0), (None, 50.0)],
+    [
+        ("promax", 95.0),
+        ("pro", 87.5),
+        ("prolite", 75.0),
+        ("self_serve_business_prolite", 75.0),
+        ("self_serve_business_pro", 87.5),
+        ("self_serve_business_promax", 95.0),
+        ("plus", 50.0),
+        ("go", 50.0),
+        ("", 50.0),
+        (None, 50.0),
+    ],
 )
 def test_threshold_follows_plan_with_floor(plan, expected) -> None:
     assert codex_reserve.threshold(plan) == expected

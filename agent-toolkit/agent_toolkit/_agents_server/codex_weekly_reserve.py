@@ -39,6 +39,8 @@ def _subscription_first(role: str) -> bool:
 
 
 async def check_start(model_type: str | None) -> None:
+    if config_resolution.PAYG_MODE.get() == "only":
+        return
     if not await run_file_operation(_subscription_first, codex_connection.role_of(model_type)):
         return
     reserve = await current()

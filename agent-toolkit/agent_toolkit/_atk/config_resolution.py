@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+import contextlib
+import contextvars
+from collections.abc import Generator, Mapping
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._common import (
@@ -15,6 +17,29 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.usage_settings import temporary_settings
 
 ORCHESTRATOR_HIGH_UTILIZATION_THRESHOLD = 90.0
+PAYG_MODE: contextvars.ContextVar[str] = contextvars.ContextVar("PAYG_MODE", default="all")
+
+
+@contextlib.contextmanager
+def payg_mode_scope(mode: str) -> Generator[None]:
+    token = PAYG_MODE.set(mode)
+    try:
+        yield
+    finally:
+        PAYG_MODE.reset(token)
+
+
+def payg_has_sufficient_remaining(budget: payg_budget.PaygBudgetStatus) -> bool:
+    if not budget.allowed:
+        return False
+    if budget.unlimited:
+        return True
+    return (
+        budget.budget_usd is not None
+        and budget.budget_usd > 0.0
+        and budget.remaining_usd is not None
+        and budget.remaining_usd >= budget.budget_usd / 2.0
+    )
 
 
 def payg_budget_status(engine: str, *, include_usage_when_disabled: bool = False) -> payg_budget.PaygBudgetStatus:
@@ -47,19 +72,34 @@ def connection_order(
     role: str,
     *,
     orchestrator_prefer_payg: bool | None = None,
+    payg_mode: str | None = None,
 ) -> tuple[str, ...]:
     if engine not in {"claude", "codex"}:
         raise KeyError(engine)
+    effective_mode = PAYG_MODE.get() if payg_mode is None else payg_mode
     budget = payg_budget_status(engine)
-    if role == "orchestrator":
-        prefer_payg = budget.allowed and (
-            _orchestrator_weekly_high_utilization(engine) if orchestrator_prefer_payg is None else orchestrator_prefer_payg
-        )
+    if effective_mode == "only":
+        return ("payg",) if budget.allowed else ()
+    if role in {"cli", "orchestrator"}:
+        if effective_mode == "exclude":
+            return ("subscription",)
+        if orchestrator_prefer_payg is not None:
+            prefer_payg = budget.allowed and orchestrator_prefer_payg
+        else:
+            prefer_payg = payg_has_sufficient_remaining(budget) or (
+                budget.allowed and _orchestrator_weekly_high_utilization(engine)
+            )
         if prefer_payg:
             return ("payg", "subscription")
         return ("subscription", "payg") if budget.allowed else ("subscription",)
+    if role == "orchestrate":
+        if effective_mode == "exclude":
+            return ("subscription",)
+        return ("subscription", "payg") if budget.allowed else ("subscription",)
     # Codexはクレジットの接続を自動の候補に含めない（本人の指示、2026-12-01）。 pyfltr: allow-comment
     base = ("subscription",) if engine == "codex" else ("credits", "subscription")
+    if effective_mode == "exclude":
+        return base
     return (*base, "payg") if budget.allowed else base
 
 

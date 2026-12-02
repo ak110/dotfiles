@@ -678,12 +678,12 @@ export function createSettingsView({content, navigation, actions}) {
     temporaries.set(host, replacement);
   }
 
-  function leadingEngine(candidates) {
-    return String(candidates ?? "").split(",")[0].trim().split(":")[0];
+  function normalizeCandidates(candidates) {
+    return String(candidates ?? "").split(",").map(part => part.trim()).filter(Boolean).join(",");
   }
 
-  // エンジン順はモデル名とeffortを変えず、各工程の候補のうちどのエンジンを先に使うかだけを入れ替える。  pyfltr: allow-comment
-  // 今と適用後の候補を同じ部品の縦の並びで示し、並び替わるだけであることを文で説明せずに見せる。  pyfltr: allow-comment
+  // エンジン順はモデル名とeffortを変えず、各工程の候補の並び替えと不足エンジンの補完だけを行う。  pyfltr: allow-comment
+  // 今と適用後の候補を同じ部品の縦の並びで示し、変化を文で説明せずに見せる。  pyfltr: allow-comment
   function candidateList(candidates) {
     const list = element("ol", "", "engine-order-candidates");
     for (const [index, candidate] of String(candidates ?? "").split(",").map(part => part.trim()).filter(Boolean).entries()) {
@@ -720,7 +720,7 @@ export function createSettingsView({content, navigation, actions}) {
       row.insertCell().append(candidateList(current));
       const cell = row.insertCell();
       cell.append(candidateList(saved));
-      if (leadingEngine(current) !== leadingEngine(saved)) cell.className = "engine-order-changed";
+      if (normalizeCandidates(current) !== normalizeCandidates(saved)) cell.className = "engine-order-changed";
     }
     return table;
   }

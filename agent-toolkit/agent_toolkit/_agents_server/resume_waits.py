@@ -9,7 +9,14 @@ import time
 from collections.abc import Iterable
 from typing import Any
 
-from agent_toolkit._agents_server import api_credits, child_environment, result_contract, state, turn_state
+from agent_toolkit._agents_server import (
+    api_credits,
+    child_environment,
+    configured_model,
+    result_contract,
+    state,
+    turn_state,
+)
 from agent_toolkit._agents_server.result_projection import nonempty_error
 from agent_toolkit._agents_server.state import SessionState, utc_now
 from agent_toolkit._atk import claude_connection, usage_limit_policy
@@ -318,7 +325,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     choices = (
         claude_connection.Candidates((claude_connection.Connection("inherit"),))
         if current == "inherit"
-        else claude_connection.candidates(role, env=child_environment.inherited())
+        else claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="all")
     )
     session.claude_connection_failures[current] = str(original_error or result.get("agent_message") or "利用不能")
     order = [connection.kind for connection in choices.connections]
@@ -344,6 +351,28 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     )
     if wait_for_subscription:
         following = ()
+    if (
+        role == "delegate"
+        and following
+        and current == "subscription"
+        and following[0].kind == "payg"
+        and limit is not None
+        and limit.is_wait_target
+        and not wait_for_subscription
+        and configured_model.has_other_pass1_candidate(session)
+    ):
+        resets_at = limit.resets_at_iso()
+        result["error"] = {
+            "message": (
+                "Claudeのサブスクリプションが利用上限に達した。"
+                "同じ工程にサブスクリプション等で起動できる他候補があるため従量課金へ移らず終了する。"
+                "handoff_fromで後任へ引き継ぐ。"
+            ),
+            "apiErrorStatus": 429,
+            "usageLimit": {"type": limit.limit_type, "resetsAt": resets_at},
+            "cause": original_error,
+        }
+        return False
     if role == "delegate" and following:
         selected = following[0]
         if (

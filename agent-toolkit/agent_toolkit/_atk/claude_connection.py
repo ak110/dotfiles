@@ -14,7 +14,7 @@ import os
 import pathlib
 from collections.abc import Mapping
 
-from agent_toolkit._atk import config_env, config_settings
+from agent_toolkit._atk import config_env, config_resolution, config_settings
 from agent_toolkit._atk.config_resolution import connection_order, connections_configured, payg_budget_status
 from agent_toolkit._atk.config_settings import CONNECTION_KINDS
 from agent_toolkit._common import claude_connection as settings
@@ -98,10 +98,19 @@ def isolation_env_files() -> tuple[str, ...]:
     )
 
 
-def candidates(role: str, *, env: Mapping[str, str] | None = None, cli: bool = False) -> Candidates:
+def candidates(
+    role: str,
+    *,
+    env: Mapping[str, str] | None = None,
+    cli: bool = False,
+    payg_mode: str | None = None,
+) -> Candidates:
+    effective_mode = config_resolution.PAYG_MODE.get() if payg_mode is None else payg_mode
     if not managed():
+        if effective_mode == "only":
+            return Candidates((), ("payg: claude_payg_envが未設定のため利用できない",), (), role)
         return Candidates((Connection("inherit"),), role=role)
-    order = connection_order("claude", role)
+    order = connection_order("claude", role, payg_mode=effective_mode)
     warnings: list[str] = []
     diagnostics: list[str] = []
     api_files: dict[str, str] = {}

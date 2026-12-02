@@ -32,7 +32,11 @@ def managed() -> bool:
 
 
 def role_of(model_type: str | None) -> str:
-    return "orchestrator" if model_type == "cli" else "delegate"
+    if model_type == "cli":
+        return "cli"
+    if model_type == "orchestrate":
+        return "orchestrate"
+    return "delegate"
 
 
 def _api_providers() -> dict[str, str]:
@@ -40,10 +44,10 @@ def _api_providers() -> dict[str, str]:
     return {kind: provider for kind, provider in providers.items() if provider}
 
 
-def provider_entries(role: str) -> tuple[tuple[str, str], ...]:
+def provider_entries(role: str, *, payg_mode: str | None = None) -> tuple[tuple[str, str], ...]:
     api = _api_providers()
     entries: list[tuple[str, str]] = []
-    for kind in config.connection_order("codex", role):
+    for kind in config.connection_order("codex", role, payg_mode=payg_mode):
         provider = SUBSCRIPTION_PROVIDER if kind == "subscription" else api.get(kind)
         if provider:
             entries.append((kind, provider))
@@ -89,8 +93,10 @@ def chatgpt_login(env: Mapping[str, str]) -> bool:
     return result.returncode == 0 and _CHATGPT_LOGIN_STATUS in result.stdout + result.stderr
 
 
-def orchestrator_providers(env: Mapping[str, str]) -> tuple[tuple[tuple[str, str], ...], tuple[str, ...]]:
-    entries = provider_entries("orchestrator")
+def orchestrator_providers(
+    env: Mapping[str, str], *, role: str = "cli", payg_mode: str | None = None
+) -> tuple[tuple[tuple[str, str], ...], tuple[str, ...]]:
+    entries = provider_entries(role, payg_mode=payg_mode)
     if not any(kind == "subscription" for kind, _ in entries) or chatgpt_login(env):
         return entries, ()
     return tuple(entry for entry in entries if entry[0] != "subscription"), (API_KEY_SUBSCRIPTION_DIAGNOSTIC,)

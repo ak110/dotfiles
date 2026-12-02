@@ -67,7 +67,6 @@ def test_connection_keys_show_get_set_and_validate(tmp_path, capsys):
         "codex_auto_reset",
         "codex_credits_provider",
         "usage_reset_permissions",
-        "claude_worker_quota_guard",
         "serve_web_push",
         "serve_web_push_details",
         "serve_plans_root",
@@ -91,28 +90,36 @@ def test_unknown_and_removed_keys_are_ignored_when_loading(tmp_path, capsys, key
 
 
 def test_fixed_connection_order_and_payg_budget(monkeypatch):
-    assert config_module.connection_order("claude", "orchestrator") == ("subscription",)
+    assert config_module.connection_order("claude", "cli") == ("subscription",)
+    assert config_module.connection_order("claude", "orchestrate") == ("subscription",)
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription")
-    assert config_module.connection_order("codex", "orchestrator") == ("subscription",)
+    assert config_module.connection_order("codex", "cli") == ("subscription",)
+    assert config_module.connection_order("codex", "orchestrate") == ("subscription",)
     assert config_module.connection_order("codex", "delegate") == ("subscription",)
 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "20")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "20")
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 5.0)
-    assert config_module.connection_order("claude", "orchestrator") == ("subscription", "payg")
+    assert config_module.connection_order("claude", "cli") == ("payg", "subscription")
+    assert config_module.connection_order("codex", "cli") == ("payg", "subscription")
+    assert config_module.connection_order("claude", "orchestrate") == ("subscription", "payg")
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
-    assert config_module.connection_order("codex", "orchestrator") == ("subscription", "payg")
+    assert config_module.connection_order("codex", "orchestrate") == ("subscription", "payg")
     assert config_module.connection_order("codex", "delegate") == ("subscription", "payg")
 
-    assert config_module.connection_order("claude", "orchestrator", orchestrator_prefer_payg=True) == (
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 12.0)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    assert config_module.connection_order("claude", "cli") == ("subscription", "payg")
+    assert config_module.connection_order("codex", "cli") == ("subscription", "payg")
+    assert config_module.connection_order("claude", "cli", orchestrator_prefer_payg=True) == (
         "payg",
         "subscription",
     )
-    assert config_module.connection_order("codex", "orchestrator", orchestrator_prefer_payg=True) == ("payg", "subscription")
+    assert config_module.connection_order("codex", "cli", orchestrator_prefer_payg=True) == ("payg", "subscription")
 
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 20.0)
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
-    assert config_module.connection_order("claude", "orchestrator", orchestrator_prefer_payg=True) == ("subscription",)
+    assert config_module.connection_order("claude", "cli", orchestrator_prefer_payg=True) == ("subscription",)
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription")
 
 

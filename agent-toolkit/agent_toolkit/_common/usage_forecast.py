@@ -32,10 +32,10 @@ def forecast(window: Mapping[str, Any], now: float | None = None) -> Forecast:
     current = time.time() if now is None else now
     reset = _finite_number(window.get("resets_at"))
     percent = _finite_number(window.get("used_percent"))
-    if window.get("rejected") or (percent is not None and percent >= 100):
-        return Forecast("reached", at=current)
     if reset is not None and reset <= current:
         return Forecast("expired")
+    if window.get("rejected") or (percent is not None and percent >= 100):
+        return Forecast("reached", at=current)
     duration = _finite_number(window.get("duration_seconds"))
     if duration is None or duration <= 0:
         window_id = str(window.get("window_id") or "")

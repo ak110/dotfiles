@@ -303,3 +303,24 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
     assert (claude["budget_usd"], claude["used_usd"], claude["remaining_usd"], claude["allowed"]) == (25.0, 7.5, 17.5, True)
     codex = payload["payg_budget"]["codex"]
     assert (codex["budget_usd"], codex["used_usd"], codex["allowed"]) == (0.0, 3.0, False)
+
+
+def test_usage_output_includes_claude_weekly_quota_guard(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "true")
+    assert _main(tmp_path, "config", "usage") == 0
+    lines = capsys.readouterr().out.splitlines()
+    guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
+    assert "有効" in guard_line and "90%" in guard_line
+
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["claude_weekly_quota_guard"]["enabled"] is True
+    assert payload["claude_weekly_quota_guard"]["threshold"] == 90
+
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
+    assert _main(tmp_path, "config", "usage") == 0
+    lines = capsys.readouterr().out.splitlines()
+    guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
+    assert "無効" in guard_line

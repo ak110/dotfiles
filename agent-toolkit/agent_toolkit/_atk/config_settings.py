@@ -35,78 +35,87 @@ MODEL_TYPES = ("cli", "orchestrate", "execute", "review", "review_fast", "chores
 MODEL_DEFAULTS = {
     "cli_model": "claude:opus[1m]/medium,codex:sol/high",
     "orchestrate_model": "codex:sol/high,claude:opus[1m]/medium",
-    "execute_model": "codex:sol/high,claude:opus[1m]/medium",
-    "review_model": "codex:sol/medium,claude:sonnet[1m]/medium",
-    "review_fast_model": "codex:luna/medium,claude:haiku/medium",
-    "chores_model": "codex:sol/medium,claude:sonnet[1m]/low",
-    "chores_fast_model": "codex:luna/medium,claude:haiku/low",
+    "execute_model": "agy:gemini-4-neon/medium,codex:sol/medium,claude:opus[1m]/medium",
+    "review_model": "claude:sonnet[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium",
+    "review_fast_model": "claude:haiku/medium,agy:gemini-4-hydrogen/medium,codex:luna/medium",
+    "chores_model": "agy:gemini-4-neon/medium,codex:sol/medium,claude:sonnet[1m]/low",
+    "chores_fast_model": "agy:gemini-4-hydrogen/medium,codex:luna/medium,claude:haiku/low",
     "write_model": "agy:gemini-4-neon/medium",
 }
 
 ENGINE_ORDER_KEYS = tuple(key for key in MODEL_DEFAULTS if key != "write_model")
 
-ENGINE_ORDERS: dict[str, dict[str, str]] = {
+ENGINE_ORDERS: dict[str, dict[str, tuple[str, ...]]] = {
     "codex-balanced": {
-        "cli_model": "claude",
-        "orchestrate_model": "codex",
-        "execute_model": "claude",
-        "review_model": "codex",
-        "review_fast_model": "codex",
-        "chores_model": "codex",
-        "chores_fast_model": "codex",
+        "cli_model": ("claude", "codex"),
+        "orchestrate_model": ("codex", "claude"),
+        "execute_model": ("agy", "codex", "claude"),
+        "review_model": ("claude", "agy", "codex"),
+        "review_fast_model": ("claude", "agy", "codex"),
+        "chores_model": ("agy", "codex", "claude"),
+        "chores_fast_model": ("agy", "codex", "claude"),
     },
     "codex-near-primary": {
-        "cli_model": "claude",
-        "orchestrate_model": "codex",
-        "execute_model": "codex",
-        "review_model": "codex",
-        "review_fast_model": "codex",
-        "chores_model": "codex",
-        "chores_fast_model": "codex",
+        "cli_model": ("claude", "codex"),
+        "orchestrate_model": ("codex", "claude"),
+        "execute_model": ("codex", "claude", "agy"),
+        "review_model": ("codex", "claude", "agy"),
+        "review_fast_model": ("codex", "claude", "agy"),
+        "chores_model": ("codex", "claude", "agy"),
+        "chores_fast_model": ("codex", "claude", "agy"),
     },
     "codex-primary": {
-        "cli_model": "codex",
-        "orchestrate_model": "codex",
-        "execute_model": "codex",
-        "review_model": "codex",
-        "review_fast_model": "codex",
-        "chores_model": "codex",
-        "chores_fast_model": "codex",
+        "cli_model": ("codex", "claude"),
+        "orchestrate_model": ("codex", "claude"),
+        "execute_model": ("codex", "claude", "agy"),
+        "review_model": ("codex", "claude", "agy"),
+        "review_fast_model": ("codex", "claude", "agy"),
+        "chores_model": ("codex", "claude", "agy"),
+        "chores_fast_model": ("codex", "claude", "agy"),
     },
     "claude-balanced": {
-        "cli_model": "claude",
-        "orchestrate_model": "claude",
-        "execute_model": "claude",
-        "review_model": "codex",
-        "review_fast_model": "codex",
-        "chores_model": "claude",
-        "chores_fast_model": "claude",
+        "cli_model": ("claude", "codex"),
+        "orchestrate_model": ("claude", "codex"),
+        "execute_model": ("claude", "codex", "agy"),
+        "review_model": ("codex", "claude", "agy"),
+        "review_fast_model": ("codex", "claude", "agy"),
+        "chores_model": ("claude", "codex", "agy"),
+        "chores_fast_model": ("claude", "codex", "agy"),
     },
     "claude-primary": {
-        "cli_model": "claude",
-        "orchestrate_model": "claude",
-        "execute_model": "claude",
-        "review_model": "claude",
-        "review_fast_model": "claude",
-        "chores_model": "claude",
-        "chores_fast_model": "claude",
+        "cli_model": ("claude", "codex"),
+        "orchestrate_model": ("claude", "codex"),
+        "execute_model": ("claude", "codex", "agy"),
+        "review_model": ("claude", "codex", "agy"),
+        "review_fast_model": ("claude", "codex", "agy"),
+        "chores_model": ("claude", "codex", "agy"),
+        "chores_fast_model": ("claude", "codex", "agy"),
     },
 }
 
 
-def reorder_candidates_for_engine(candidates: str, preferred_engine: str) -> str:
+def reorder_candidates_for_engines(candidates: str, engine_order: tuple[str, ...], *, defaults: str = "") -> str:
     parts = [part.strip() for part in candidates.split(",") if part.strip()]
-    prefix = f"{preferred_engine}:"
-    preferred = [part for part in parts if part.startswith(prefix)]
-    others = [part for part in parts if not part.startswith(prefix)]
-    return ",".join([*preferred, *others])
+    default_parts = [part.strip() for part in defaults.split(",") if part.strip()]
+    ordered: list[str] = []
+    matched_engines: set[str] = set()
+    for engine in engine_order:
+        prefix = f"{engine}:"
+        matched = [part for part in parts if part.startswith(prefix)]
+        if not matched:
+            matched = [part for part in default_parts if part.startswith(prefix)]
+        ordered.extend(matched)
+        matched_engines.add(engine)
+    others = [part for part in parts if part.partition(":")[0] not in matched_engines]
+    return ",".join([*ordered, *others])
 
 
 def engine_order_models(name: str, current: Mapping[str, str] | None = None) -> dict[str, str]:
     preferences = ENGINE_ORDERS[name]
     base = MODEL_DEFAULTS if current is None else current
     return {
-        key: reorder_candidates_for_engine(base.get(key, MODEL_DEFAULTS[key]), engine) for key, engine in preferences.items()
+        key: reorder_candidates_for_engines(base.get(key, MODEL_DEFAULTS[key]), engines, defaults=MODEL_DEFAULTS[key])
+        for key, engines in preferences.items()
     }
 
 
@@ -170,6 +179,7 @@ MUTABLE_KEY_DEFAULTS = {
     "claude_credits_env": "",
     "claude_payg_env": "",
     "claude_payg_weekly_budget_usd": "0",
+    "claude_worker_quota_guard": "true",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
     "claude_usage_limit_wait": "five-hour",
@@ -201,6 +211,7 @@ HOST_SETTING_REASONS = {
     "codex_payg_provider": "端末ごとにCodexのconfig.tomlと使う契約が異なるため",
     "claude_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
     "codex_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
+    "claude_worker_quota_guard": "端末のアカウントごとにClaudeのリセット権を使う週だけ保護を切にできるようにするため",
 }
 
 SPLIT_SETTING_KEYS = frozenset({"repositories"})
@@ -232,7 +243,15 @@ KNOWN_MODELS = {
     # 実物を確認した日付と再検証手段は`docs/development/audit-records.md`の
     # 「agent-toolkit/agent_toolkit/_atk/config.py：Antigravity CLIのモデル指定：2026年9月18日」が持つ。
     "agy": frozenset(
-        {"gemini-4-argon", "gemini-4-neon", "gemini-3.8-flash", "claude-opus-5-5", "claude-sonnet-5-5", "gpt-oss-120b"}
+        {
+            "gemini-4-argon",
+            "gemini-4-neon",
+            "gemini-4-hydrogen",
+            "gemini-3.8-flash",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+            "gpt-oss-120b",
+        }
     ),
 }
 
@@ -416,6 +435,7 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
 SETTING_CHOICES = {
     "dotfiles_mode": ("full", "minimal"),
     "claude_usage_limit_wait": ("never", "five-hour", "always"),
+    "claude_worker_quota_guard": ("true", "false"),
     "claude_code_mode": ("true", "false"),
     "codex_usage_limit_wait": ("never", "five-hour", "always"),
     "codex_fast_mode": ("auto", "true", "false"),
@@ -437,6 +457,7 @@ _SETTING_DESCRIPTIONS = {
     "codex_payg_provider": "Codexの従量課金用provider ID",
     "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
     "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
+    "claude_worker_quota_guard": "Claudeの週次枠が見込み90%超のペースの時に新規Claudeサブスク委譲を止めるか",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
     "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",
