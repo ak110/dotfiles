@@ -20,7 +20,7 @@ input[type=checkbox] { width: 24px; min-height: 24px; margin-inline-end: 10px; }
 #total { font-size: 1.7rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 #count, #page { font-variant-numeric: tabular-nums; }
 .controls, .pager { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 16px 0; }
-.pager { scroll-margin-block: 4rem 8px; }
+.pager { scroll-margin-block: 8px; }
 .controls label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .controls label[for="search"], #search { min-inline-size: 0; max-inline-size: 100%; }
 .table-wrap { overflow-x: auto; }
@@ -123,8 +123,9 @@ byId("scope").addEventListener("change", () => { page = 0; renderRows(); });
 function movePage(offset, button, reverse) {
   page += offset;
   renderRows();
-  (button.disabled ? reverse : button).focus({preventScroll: true});
-  button.parentElement.scrollIntoView({block: "nearest", inline: "nearest"});
+  const atBoundary = button.disabled;
+  (atBoundary ? reverse : button).focus({preventScroll: true});
+  button.parentElement.scrollIntoView({block: atBoundary ? "end" : "nearest", inline: "nearest"});
 }
 const previousPage = byId("prev"), nextPage = byId("next");
 previousPage.addEventListener("click", () => movePage(-1, previousPage, nextPage));

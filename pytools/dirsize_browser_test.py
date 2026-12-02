@@ -160,10 +160,17 @@ def test_cli_html_paging_keeps_keyboard_operation_in_view(
             expect(rows).to_have_count(count)
             expect(number).to_have_text(label)
             expect(number).to_be_in_viewport(ratio=1)
-            expect(rows.last).to_be_in_viewport()
             expect(active).to_be_focused()
             expect(active).to_be_enabled()
             expect(active).to_be_in_viewport(ratio=1)
+            assert rows.last.get_by_role("cell").evaluate_all(
+                """cells => cells.slice(0, 2).every(cell => {
+                  const text = document.createRange();
+                  text.selectNodeContents(cell);
+                  const fragments = [...text.getClientRects()];
+                  return fragments.length > 0 && fragments.every(rect => rect.top >= 0 && rect.bottom <= innerHeight);
+                })"""
+            )
 
         search.focus()
         page.keyboard.type("project-116")
