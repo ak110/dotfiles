@@ -342,11 +342,6 @@ function render(payload, reportFailure = false) {
     if (rows.length === 0 && settled) section.append(element("p", "利用枠の観測はありません。"));
     if (rows.length === 0 && refreshUnavailable) section.append(element("p", "利用枠は未取得です。", "secondary-text"));
     for (const window of rows) {
-      if (window.is_active === false) {
-        const status = window.severity === "warning" ? "無効 · 提供元の警告あり" : "無効";
-        addIssue(`${name} · ${quotaName(window)}`, heading.id, status, 2);
-        continue;
-      }
       const id = `usage-${engine}-quota-${encodeURIComponent(JSON.stringify([window.window_id, window.scope]))}`;
       const prediction = predictionFor(window, now);
       section.append(quota(window, now, id, prediction, refreshUnavailable));

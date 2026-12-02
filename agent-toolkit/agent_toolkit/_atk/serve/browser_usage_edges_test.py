@@ -165,9 +165,10 @@ async def test_model_quota_displays_names_and_claude_states_after_refresh(
     for refresh in (False, True):
         if refresh:
             await page.get_by_role("button", name="再取得").click()
-        await expect(model).to_have_count(0)
-        unavailable = page.get_by_text("無効 · 提供元の警告あり", exact=True)
-        await expect(unavailable).to_have_count(1)
+        await expect(model).to_have_count(1)
+        await expect(model).to_be_visible()
+        await expect(page.get_by_text("提供元の警告あり", exact=True)).to_have_count(1)
+        await expect(page.get_by_text("無効 · 提供元の警告あり", exact=True)).to_have_count(0)
         await expect(rows.get_by_text("display_name", exact=False)).to_have_count(0)
         await expect(rows.get_by_role("heading", name="週 · 対象不明")).to_be_visible()
         await expect(rows.get_by_role("heading", name="週 · 全体")).to_be_visible()
@@ -272,3 +273,48 @@ async def test_settings_link_opens_the_local_usage_screen(
     await expect(usage.get_by_role("checkbox", name="手動リセットを推奨する")).to_be_enabled()
     await expect(usage).not_to_contain_text("fixture-remote-window")
     request.node.user_properties.append(("usage_settings_navigation_seconds", time.monotonic() - navigation_started))
+
+
+@pytest.mark.parametrize(
+    ("contract", "session_active", "expected_headings", "absent_headings"),
+    [
+        ("team", True, ["5時間 · 全体", "週 · 全体", "週 · Fable"], []),
+        ("team", False, ["5時間 · 全体", "週 · 全体", "週 · Fable"], []),
+        ("max", None, ["週 · 全体", "週 · Fable"], ["5時間 · 全体"]),
+    ],
+    ids=["team_session_active", "team_weekly_active", "max"],
+)
+async def test_claude_team_and_max_reports_display_all_observed_windows(
+    screen_harness: _ScreenHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    contract: str,
+    session_active: bool | None,
+    expected_headings: list[str],
+    absent_headings: list[str],
+) -> None:
+    now = int(time.time())
+    fable = {"model": {"display_name": "Fable"}, "surface": None}
+    weekly_reset = now + 3 * 86400
+    rows: list[tuple[str, str, int, int, object, bool]] = [
+        ("weekly_all", "weekly", 69, weekly_reset, None, not session_active),
+        ("weekly_scoped", "weekly", 32, weekly_reset, fable, False),
+    ]
+    if session_active is not None:
+        rows.insert(0, ("session", "session", 58, now + 3 * 3600, None, session_active))
+    limits = [
+        {"kind": k, "group": g, "percent": p, "resets_at": r, "scope": s, "severity": "normal", "is_active": a}
+        for k, g, p, r, s, a in rows
+    ]
+    usage_settings.record_metadata("claude", {"account": "local-claude", "contract": contract})
+    usage_refresh.record_claude_report({"rate_limits": {"limits": limits}}, contract=contract)
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/usage")
+    expect = playwright.async_api.expect
+    cards = page.locator("#screen-usage article.metric-row")
+    await expect(cards).to_have_count(len(expected_headings))
+    for heading in expected_headings:
+        await expect(cards.get_by_role("heading", name=heading, exact=True)).to_be_visible()
+    for heading in absent_headings:
+        await expect(cards.get_by_role("heading", name=heading, exact=True)).to_have_count(0)
+    await expect(page.locator("#usage-attention").get_by_text("無効", exact=False)).to_have_count(0)
