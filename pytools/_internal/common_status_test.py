@@ -62,6 +62,7 @@ def test_stop_process_tree_keeps_owned_wait_and_reports_only_live_descendants(mo
     monkeypatch.setattr(common.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(common.time, "sleep", advance)
     residual = common.stop_process_tree(typing.cast(subprocess.Popen, owned))
-    assert residual == ([f"{child.pid}: fake-descendant"] if observation == "running" else [])
+    assert residual == ([f"{child.pid}: {child.name()}"] if observation == "running" else [])
+    assert all("fake-descendant" not in description for description in residual)
     assert child.calls == (["terminate", "kill"] if observation == "running" else ["terminate"])
     assert len(owned.waits) == 1 and owned.returncode == 0
