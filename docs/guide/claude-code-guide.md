@@ -144,7 +144,7 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する。
 Xだけが未設定・残額不足の場合も、他の情報源の調査は続く。
 
 1. 残額を調べる前に、週次調査を起動できる端末で `atk config set weekly_research_x_api false` を実行し、環境変数で上書きしている場合も無効にする。
-   `atk config set weekly_research_auto_start false`で旧版のOSスケジューラ・常駐処理・セッション開始時と終了時の週次起動を止める。
+   `atk config set weekly_research_auto_start false`で旧版のOSスケジューラ・`atk serve`・セッション開始時と終了時の週次起動を止める。
    環境変数での上書きも取り除き、手動でも起動しない。
    旧版は設定を取得の開始時に読むため、個々のHTTP要求が終わっても、取得の実行全体が終了するまで残額の確認に進まない。
    端末ごとに `atk config get state_dir` 配下の `session-review/launches/` で週次調査の起動記録を確認する。
