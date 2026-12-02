@@ -41,7 +41,12 @@ from agent_toolkit._agents_server.state import (
     SessionResumeState,
     SessionState,
 )
-from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS, START_MODE_EXAMPLES, START_MODE_INPUTS
+from agent_toolkit._agents_server.tool_descriptions import (
+    HANDOFF_MODEL_INPUTS,
+    START_MODE_EXAMPLES,
+    START_MODE_INPUTS,
+    WRITE_USE_POLICY,
+)
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import (
@@ -470,11 +475,11 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
                 f"工程と候補を確認し、`start`の`handoff_from`へ`{session.session_id}`を、"
                 + phase_input
                 + (
-                    "。`write`は今回の執筆をユーザーが指示した場合だけ選ぶ"
+                    f"。{WRITE_USE_POLICY}"
                     if current == "write"
-                    else "。今回だけの上書きは、ユーザーが指定した場合にmodel_override=user_instructionを渡す"
+                    else "。今回だけの上書きは、ユーザーが指定した場合にmodel_override=user_instructionを渡す。"
                 )
-                + "。後任へ未配送の指示を渡す"
+                + "後任へ未配送の指示を渡す"
             ),
         )
 
@@ -702,7 +707,7 @@ def whole_contract_reference(
     return (
         auto_message(body, source="agents-server", kind=delegated_session.WHOLE_CONTRACT_KIND)
         + "\n\n"
-        + startup_documents.render([path])
+        + startup_documents.render([path], track_changes=True)
     )
 
 

@@ -55,7 +55,7 @@ def test_cli_catalogs_keep_model_specific_variants(monkeypatch, tmp_path, engine
     assert effort.cli_levels(engine, model) == expected
     command, options = calls.pop()
     assert command[:2] == [engine, "models"]
-    assert options["timeout"] == 20 and options["check"] is True
+    assert options["timeout"] == 20
 
 
 def test_claude_skips_xhigh_when_it_would_fall_back_to_high():

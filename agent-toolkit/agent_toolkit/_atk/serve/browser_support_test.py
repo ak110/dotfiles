@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import contextlib
 import dataclasses
+import datetime
 import json
 import os
 import socket
@@ -408,9 +409,9 @@ async def _open_question(page: playwright.async_api.Page) -> playwright.async_ap
 
 
 async def _open_filters(page: playwright.async_api.Page) -> None:
-    details = page.locator(".filters details")
-    if not await details.evaluate("element => element.open"):
-        await details.locator("summary").click()
+    toggle = page.locator("#wi-filter-toggle")
+    if await toggle.get_attribute("aria-expanded") != "true":
+        await toggle.click()
 
 
 async def _shift_click_default_prevented(link: playwright.async_api.Locator) -> bool:
@@ -631,6 +632,37 @@ def _seed_manual_browser(notes: Path, plans: Path, root: Path) -> None:
     plans.mkdir(parents=True, exist_ok=True)
     (plans / "sample.md").write_text("# 検証用の計画\n", encoding="utf-8")
     _write_session_records(root)
+    _seed_manual_times(notes, root)
+
+
+def _seed_manual_times(notes: Path, root: Path) -> None:
+    now = datetime.datetime.now().astimezone()
+    today = now.date()
+    yesterday = today - datetime.timedelta(days=1)
+    before_midnight = datetime.datetime.combine(yesterday, datetime.time(23, 55)).astimezone()
+    after_midnight = datetime.datetime.combine(today, datetime.time(0, 5)).astimezone()
+    for filename, title, updated in (
+        ("20251201-235500-001.md", "数分前に更新", now - datetime.timedelta(minutes=3)),
+        ("20251201-235500-002.md", "前日の23時台に更新", before_midnight),
+        ("20251201-235500-003.md", "数日前に更新", now - datetime.timedelta(days=4)),
+        ("20251201-235500-004.md", "冷却中のWI", now - datetime.timedelta(minutes=5)),
+    ):
+        path = wi_entry_files.entry_path(notes, filename)
+        cooldown = f"cooldown_until: {(now + datetime.timedelta(hours=2)).isoformat()}\n" if filename.endswith("004.md") else ""
+        path.write_text(
+            f"---\nstate: inbox\ntype: awi\ntarget_repo: example/repo\n{cooldown}---\n\n# {title}\n", encoding="utf-8"
+        )
+        os.utime(path, (updated.timestamp(), updated.timestamp()))
+
+    path = root / "claude" / "projects" / "-home-aki-proj" / "44444444-5555-4666-8777-888888888888.jsonl"
+    records = (
+        {"type": role, "timestamp": stamp.isoformat(), "cwd": "/home/aki/proj", "message": {"content": text}}
+        for role, stamp, text in (
+            ("user", before_midnight, "前日の発話"),
+            ("assistant", after_midnight, "当日の発話"),
+        )
+    )
+    path.write_text("".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records), encoding="utf-8")
 
 
 def _browser_app(

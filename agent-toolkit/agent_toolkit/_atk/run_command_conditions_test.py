@@ -3,10 +3,11 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 
 import pytest
 
-from agent_toolkit._atk import run_command
+from agent_toolkit._atk import run_command, verification_inputs
 from agent_toolkit._common import inherited_venv
 from agent_toolkit._testing import git_repository
 
@@ -14,14 +15,18 @@ from agent_toolkit._testing import git_repository
 def test_verify_command_reuses_before_claiming_the_slot(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo = git_repository.init_repository(tmp_path / "repo", files={"input": "same"}, commit_message="基準")
+    repo = git_repository.init_repository(tmp_path / "repo", files={".gitignore": ".cache/\n"}, commit_message="基準")
+    (repo / ".cache").mkdir()
+    (repo / ".cache" / "input").write_text("same", encoding="utf-8")
+    clock = time.time_ns
+    monkeypatch.setattr(verification_inputs.time, "time_ns", lambda: clock() + 2_000_000_000)
     output = tmp_path / "output"
     output.mkdir()
     monkeypatch.chdir(repo)
     monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: output)
-    argv = [sys.executable, "-c", "print(42)"]
+    argv = [sys.executable, "-c", "from pathlib import Path; print(Path('.cache/input').read_text())"]
     saved, code, _failure = run_command.execute(argv, repo, 30)
-    assert code == 0
+    assert code == 0 and saved["verification_inputs"] is not None
 
     def unexpected_execution(*args: object, **kwargs: object) -> None:
         pytest.fail(f"保存結果を利用できる場合は再度実行しない: {args}, {kwargs}")
@@ -34,16 +39,34 @@ def test_verify_command_reuses_before_claiming_the_slot(
     assert "execution_conditions" not in result
 
 
-def test_ignored_input_changes_invalidate_clean_record(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    repo = git_repository.init_repository(tmp_path / "repo", files={".gitignore": "local.conf\n"}, commit_message="基準")
-    ignored = repo / "local.conf"
+def test_verify_command_applies_requested_timeout(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", files={"input": "same"}, commit_message="基準")
+    monkeypatch.chdir(repo)
+    argv = [sys.executable, "-c", "import time; time.sleep(0.5); print('verified')"]
+    for limit, expected in (("0.05", 124), ("10", 0)):
+        monkeypatch.setattr(sys, "argv", ["verify-command", "--timeout", limit, "--", *argv])
+        assert run_command.main() == expected
+        result = json.loads(capsys.readouterr().out)
+        saved = json.loads(pathlib.Path(result["record_path"]).read_text(encoding="utf-8"))
+        assert saved["timed_out"] is (expected == 124)
+
+
+@pytest.mark.parametrize("name", ["local.conf", "data/.pytest_cache/local.conf"])
+def test_ignored_input_changes_invalidate_clean_record(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", files={".gitignore": "local.conf\ndata/\n"}, commit_message="基準")
+    ignored = repo / name
+    ignored.parent.mkdir(parents=True, exist_ok=True)
     ignored.write_text("pass", encoding="utf-8")
     stable_time = max(ignored.stat().st_mtime_ns, ignored.stat().st_ctime_ns) + 2_000_000_000
     monkeypatch.setattr(run_command.time, "time_ns", lambda: stable_time)
     output = tmp_path / "output"
     output.mkdir()
     monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: output)
-    argv = [sys.executable, "-c", "import pathlib; raise SystemExit(pathlib.Path('local.conf').read_text() != 'pass')"]
+    argv = [sys.executable, "-c", f"import pathlib; raise SystemExit(pathlib.Path({name!r}).read_text() != 'pass')"]
     observed, code, _ = run_command.execute(argv, repo, 30)
     assert code == 0
     record = pathlib.Path(observed["record_path"])

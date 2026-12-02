@@ -99,7 +99,7 @@ def _add_mq_read_sync_args(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _add_draft_comparison_arg(parser: argparse.ArgumentParser) -> None:
+def _add_opening_output_arg(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--opening-output",
         metavar="PATH",
@@ -107,17 +107,5 @@ def _add_draft_comparison_arg(parser: argparse.ArgumentParser) -> None:
         help=(
             "--dry-runの冒頭抜粋を指定先に保存する。複数原稿では--body-fileと同じ件数・順序で反復指定する。"
             "標準出力の全体の保存先（「出力保存先:」）は変えない。"
-        ),
-    )
-    parser.add_argument(
-        "--compare-opening-file",
-        metavar="PATH",
-        action="append",
-        default=None,
-        help=(
-            "原稿の冒頭を、受領済みのUTF-8抽出ファイルと改行・末尾空行を含めて比較する。"
-            "新規では--body-fileと同じ件数・対応順で反復指定し、編集では本文を置き換える--body-fileに対して1件指定する。"
-            "--dry-runでは比較してから冒頭を保存・表示し、本保存では比較が一致した場合だけ保存する。"
-            "不一致・読取不能・件数違いは非0で終了し、保存しない。"
         ),
     )

@@ -549,7 +549,7 @@ async def test_wi_references_open_nested_readonly_dialogs(browser_harness: _Brow
     grandchild_link = child.get_by_role("link", name="20261011-203736-1000.md")
     await grandchild_link.click()
     grandchild = page.locator('dialog[aria-labelledby="wi-reference-title-2"]')
-    await playwright.async_api.expect(grandchild).to_have_accessible_name("孫の本文")
+    await playwright.async_api.expect(grandchild).to_have_accessible_name("20261011-203736-1000.md inbox")
     await playwright.async_api.expect(grandchild).to_contain_text("孫の本文")
     await page.keyboard.press("Escape")
     await playwright.async_api.expect(grandchild).to_have_count(0)

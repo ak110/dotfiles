@@ -107,18 +107,10 @@ document.addEventListener("DOMContentLoaded", () => {
     picker.setAttribute("aria-label", "画面を切り替える");
     picker.autocomplete = "off";
     const links = new Map();
-    const groups = new Map();
     for (const link of nav.querySelectorAll("a[href]")) {
       const name = screenNameFromUrl(link.href);
       links.set(name, link.href);
-      const label = link.dataset.navGroup;
-      if (!groups.has(label)) {
-        const group = document.createElement("optgroup");
-        group.label = label;
-        groups.set(label, group);
-        picker.append(group);
-      }
-      groups.get(label).append(new Option(link.textContent, name));
+      picker.append(new Option(link.textContent, name));
     }
     picker.addEventListener("change", () => {
       navigateTo(links.get(picker.value));

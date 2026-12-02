@@ -170,6 +170,8 @@ def show_versions(
 ) -> int:
     if args.published is not None and versions.full_oid(args.published) is None:
         args.serve_parser.error("--publishedには公開コミットの完全OIDを指定してください。")
+    if args.published_branch and args.published is None:
+        args.serve_parser.error("--published-branchは--publishedとともに指定してください。")
     repo = versions.dotfiles_checkout(home)
     if repo is None:
         _next_action.report("dotfilesのcheckoutを特定できません。", next_action="dotfilesの作業ツリーのatkで照会する")
@@ -182,6 +184,7 @@ def show_versions(
     return versions.show_versions(
         repo,
         published=args.published,
+        published_branch=args.published_branch,
         serve_address=serve_address,
         agents=(not args.skip_agents_server, version),
         isolated_agents=isolated_agents_version() if not args.skip_agents_server and isolated_agents_version else None,

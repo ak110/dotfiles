@@ -1,8 +1,7 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {recordUpdateSuccess, setUpdateError, setDisplayedReadError, BASE_PATH, recoverRead} from "./common.js";
+import {recordUpdateSuccess, setDisplayedReadError, BASE_PATH, recoverRead} from "./common.js";
 import {registerScreen} from "./shell.js";
 
-const checkbox = document.getElementById("agents-terminated");
 const hosts = document.getElementById("agents-hosts");
 const overview = document.getElementById("agents-overview");
 const attention = document.getElementById("agents-attention");
@@ -12,8 +11,8 @@ const statusLabels = {
   failed: "失敗", interrupted: "中断", expired: "期限切れ", unknown: "不明",
 };
 
-async function fetchJson(url, signal) {
-  const response = await recoverRead("agents", BASE_PATH + url, {signal});
+async function fetchJson(url) {
+  const response = await recoverRead("agents", BASE_PATH + url);
   if (!response.ok) throw new Error(`一覧の取得に失敗しました（HTTP ${response.status}）。`);
   return response.json();
 }
@@ -165,7 +164,7 @@ function appendRoot(list, root) {
   }
 }
 
-function renderRoots(content, roots) {
+function renderRoots(content, roots, heading) {
   const activeElement = document.activeElement;
   const focused = content.contains(activeElement) ? activeElement.closest("[data-agent-id]") : null;
   const opened = new Set([...content.querySelectorAll(".agent-action-detail[open]")].map(
@@ -173,7 +172,7 @@ function renderRoots(content, roots) {
   ));
   if (!roots.length) {
     content.replaceChildren(agentText("empty-state", "稼働中の会話・委譲先はありません。"));
-    if (focused) checkbox.focus({preventScroll: true});
+    if (focused) heading.focus({preventScroll: true});
     return;
   }
   const list = agentList();
@@ -190,7 +189,7 @@ function renderRoots(content, roots) {
   if (focused) {
     const target = activeElement.tagName === "SUMMARY" ? sameTarget?.querySelector("summary") :
       [...(sameTarget?.querySelectorAll("a") ?? [])].find(link => link.href === activeElement.href);
-    (target ?? sameTarget?.querySelector(".agent-name[href], summary") ?? checkbox).focus({preventScroll: true});
+    (target ?? sameTarget?.querySelector(".agent-name[href], summary") ?? heading).focus({preventScroll: true});
   }
 }
 
@@ -199,26 +198,20 @@ function watchHost(content, host, hostState) {
   let timer;
   let failed = false;
   let hasSnapshot = false;
-  let generation = 0;
-  let current;
-  let controller;
   let snapshot;
   async function refresh() {
     clearTimeout(timer);
     if (pending) return;
     pending = true;
-    const token = generation;
-    controller = new AbortController();
-    const params = new URLSearchParams({terminated: checkbox.checked ? "1" : "0"});
+    const params = new URLSearchParams({terminated: "0"});
     if (host !== null) params.set("host", host);
     try {
-      const payload = await fetchJson("/api/agents/list?" + params, controller.signal);
+      const payload = await fetchJson("/api/agents/list?" + params);
       if (payload.error) throw new Error(payload.error);
-      if (token !== generation) return;
       hasSnapshot = true;
       const next = JSON.stringify(payload.roots);
       if (snapshot !== next) {
-        renderRoots(content, payload.roots);
+        renderRoots(content, payload.roots, hostState.heading);
         snapshot = next;
       }
       failed = false;
@@ -228,7 +221,6 @@ function watchHost(content, host, hostState) {
       renderOverview();
       recordUpdateSuccess("agents", host);
     } catch {
-      if (token !== generation) return;
       failed = true;
       if (!hasSnapshot) content.replaceChildren(agentText("secondary-text", "一覧は未取得です。"));
       hostState.loading = false;
@@ -237,29 +229,13 @@ function watchHost(content, host, hostState) {
       setDisplayedReadError("agents", host, `${host ?? "ローカル"}のエージェント一覧を取得できません。`, refresh);
     } finally {
       pending = false;
-      if (token !== generation) void refresh();
-      else if (!failed) {
+      if (!failed) {
         const foreground = document.body.dataset.screen === "agents" && !document.hidden;
         timer = setTimeout(refresh, foreground ? 2000 : 30_000);
       }
     }
   }
-  function change() {
-    const selection = checkbox.checked;
-    if (selection !== current) {
-      current = selection;
-      generation += 1;
-      controller?.abort();
-      failed = false;
-      setUpdateError("agents", host);
-      hostState.loading = true;
-      hostState.failed = false;
-      renderOverview();
-    }
-    void refresh();
-  }
-  checkbox.addEventListener("change", change);
-  change();
+  void refresh();
 }
 
 async function init() {

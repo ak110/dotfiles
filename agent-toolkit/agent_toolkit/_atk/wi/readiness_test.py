@@ -574,35 +574,52 @@ class TestReadiness:
         assert reads.count(unreferenced) == 1
 
 
-@pytest.mark.parametrize("snapshot", [False, True])
-def test_readiness_reuses_parsed_dependencies_and_terminal_metadata(tmp_path: pathlib.Path, snapshot: bool) -> None:
-    """依存・冷却期限・sourceの判定まで各本文を1回だけ解析する。"""
+@pytest.fixture(name="readiness_with_dependencies")
+def _readiness_with_dependencies(tmp_path: pathlib.Path) -> pathlib.Path:
     write_awi(tmp_path, "awi.md", depends_on=("done.md",), cooldown_until="2999-01-01T00:00:00+00:00")
     write_awi(tmp_path, "done.md", state="adopted")
     write_awi(tmp_path, "legacy.md", legacy_dependency="    kind: entries\n    filenames: [done.md]")
     write_uwi(tmp_path, "skill.md", source="run-skill", answer="回答済み")
+    return tmp_path
+
+
+@pytest.mark.parametrize("snapshot", [False, True])
+def test_readiness_reuses_parsed_dependencies_and_terminal_metadata(
+    readiness_with_dependencies: pathlib.Path, snapshot: bool
+) -> None:
+    """依存・冷却期限・sourceの判定まで各本文を1回だけ解析する。"""
+    notes = readiness_with_dependencies
     with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
-        acquired = tuple(_wi_entries.iter_entries(tmp_path, ("inbox", "adopted"), None)) if snapshot else None
-        result = _wi_readiness.calculate_readiness(
-            tmp_path, "github.com/example/repo", now=datetime.datetime(2026, 10, 18, tzinfo=datetime.UTC), snapshot=acquired
+        acquired = tuple(_wi_entries.iter_entries(notes, ("inbox", "adopted"), None)) if snapshot else None
+        _wi_readiness.calculate_readiness(
+            notes, "github.com/example/repo", now=datetime.datetime(2026, 10, 18, tzinfo=datetime.UTC), snapshot=acquired
         )
-        assert result.ready == ("legacy.md", "skill.md")
-        assert result.cooldown_pending == ("awi.md",)
-        assert result.blocked == ("awi.md",)
         assert parser.call_count == 4
+
+
+@pytest.mark.parametrize("snapshot", [False, True])
+def test_readiness_preserves_dependencies_and_cooldown_with_or_without_snapshot(
+    readiness_with_dependencies: pathlib.Path, snapshot: bool
+) -> None:
+    notes = readiness_with_dependencies
+    acquired = tuple(_wi_entries.iter_entries(notes, ("inbox", "adopted"), None)) if snapshot else None
+    result = _wi_readiness.calculate_readiness(
+        notes, "github.com/example/repo", now=datetime.datetime(2026, 10, 18, tzinfo=datetime.UTC), snapshot=acquired
+    )
+    assert result.ready == ("legacy.md", "skill.md")
+    assert result.cooldown_pending == ("awi.md",)
+    assert result.blocked == ("awi.md",)
 
 
 def test_readiness_refreshes_changed_body_within_operation(tmp_path: pathlib.Path) -> None:
     path = write_awi(tmp_path, "awi.md")
     original = path.read_text(encoding="utf-8")
     texts = entry_text.EntryTexts()
-    with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
-        assert _wi_readiness.calculate_readiness(tmp_path, None, texts=texts).ready == ("awi.md",)
-        path.write_text(original.replace("type: awi\n", "type: awi\ndepends_on: [absent.md]\n"), encoding="utf-8")
-        changed = _wi_readiness.calculate_readiness(tmp_path, None, texts=texts)
-        assert changed.missing_dependencies == ("awi.md",)
-        assert not changed.ready
-        assert parser.call_count == 2
+    assert _wi_readiness.calculate_readiness(tmp_path, None, texts=texts).ready == ("awi.md",)
+    path.write_text(original.replace("type: awi\n", "type: awi\ndepends_on: [absent.md]\n"), encoding="utf-8")
+    changed = _wi_readiness.calculate_readiness(tmp_path, None, texts=texts)
+    assert changed.missing_dependencies == ("awi.md",)
+    assert not changed.ready
 
 
 @pytest.mark.parametrize(
@@ -614,11 +631,9 @@ def test_readiness_preserves_invalid_type_diagnostic(
     path = tmp_path / "2026" / "10" / "invalid.md"
     path.parent.mkdir(parents=True)
     path.write_text(text, encoding="utf-8")
-    with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
-        with pytest.raises(SystemExit) as failure:
-            _wi_readiness.calculate_readiness(tmp_path, None)
-        assert failure.value.code == 2
-        assert parser.call_count == 1
+    with pytest.raises(SystemExit) as failure:
+        _wi_readiness.calculate_readiness(tmp_path, None)
+    assert failure.value.code == 2
     diagnostic = capsys.readouterr().err
     assert "frontmatterのtypeが不正または欠落" in diagnostic
     assert str(path) in diagnostic

@@ -33,7 +33,7 @@ async def test_narrow_work_items_keep_unique_identifiers_visible(browser_harness
     await page.set_viewport_size({"width": width, "height": 800})
     await page.goto(browser_harness.base_url + "/")
     for name in names:
-        row = page.locator(".entry-select").filter(has=page.locator(".filename-cell", has_text=name))
+        row = page.locator(".entry-row").filter(has=page.locator(".entry-select", has_text=name))
         for selector in (".filename-cell", ".target-repo-cell"):
             cell = row.locator(selector)
             await playwright.async_api.expect(cell).to_be_visible()
@@ -115,7 +115,16 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     await row.wait_for(state="visible")
     await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
 
-    assert not await page.locator(".filters details").evaluate("element => element.open")
+    assert await page.locator("#wi-filter-toggle").get_attribute("aria-expanded") == "false"
+    table = page.get_by_role("table", name="ワークアイテム一覧", exact=True)
+    expect = playwright.async_api.expect
+    await expect(page.locator("#clear-filters-button")).to_be_hidden()
+    await expect(table.get_by_role("columnheader")).to_have_text(
+        ["ファイル名", "種別", "ラベル", "リポジトリ", "タイトル", "操作"]
+    )
+    await expect(row.get_by_role("cell")).to_have_count(6)
+    await expect(row.locator("time.row-update-time")).to_contain_text("更新: ")
+    await expect(page.get_by_text("リポジトリ・タイトルは一覧を横にスクロールして表示できます。")).to_be_visible()
     summary_box = await row.locator(".summary-cell").bounding_box()
     status_box = await row.locator(".status-cell").bounding_box()
     filename_box = await row.locator(".filename-cell").bounding_box()
@@ -126,12 +135,16 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     assert filename_box is not None
     assert target_box is not None
     assert row_box is not None
-    assert summary_box["y"] + summary_box["height"] <= status_box["y"]
-    assert status_box["y"] + status_box["height"] <= filename_box["y"]
-    assert (
-        filename_box["x"] + filename_box["width"] <= target_box["x"]
-        or filename_box["y"] + filename_box["height"] <= target_box["y"]
+    kind_box = await row.locator(".entry-kind").bounding_box()
+    assert kind_box is not None
+    assert filename_box["x"] < kind_box["x"] < status_box["x"] < target_box["x"] < summary_box["x"]
+    assert all(
+        row_box["y"] <= box["y"] < row_box["y"] + row_box["height"]
+        for box in (filename_box, kind_box, status_box, target_box, summary_box)
     )
+    await playwright.async_api.expect(row.locator(".filename-cell")).to_be_in_viewport()
+    await row.locator(".summary-cell").scroll_into_view_if_needed()
+    await playwright.async_api.expect(row.locator(".summary-cell")).to_be_in_viewport()
     assert row_box["y"] >= 0
     assert row_box["y"] + row_box["height"] <= 844
 
@@ -289,7 +302,8 @@ async def test_work_item_rows_keep_fixed_columns_and_equal_heights(screen_harnes
         """rows => rows.map(row => {
           const filename = row.querySelector('.filename-cell');
           const status = row.querySelector('.status-cell');
-          const childHeights = Array.from(status.children, child => child.getBoundingClientRect().height);
+          const childHeights = Array.from(status.children).filter(child => !child.hidden)
+            .map(child => child.getBoundingClientRect().height);
           return {
             height: row.getBoundingClientRect().height,
             filenameClientWidth: filename.clientWidth,
@@ -331,7 +345,7 @@ async def test_wi_rows_are_readable_and_keep_geometry_on_text_only_update(browse
     await playwright.async_api.expect(rows.last.locator(".entry-select")).to_be_in_viewport()
     entry = rows.filter(has=page.locator(f'.entry-select[data-key="{prefix}-120000-033.md"]'))
     await playwright.async_api.expect(entry.locator(".summary-cell")).to_have_text("確認する項目 33")
-    await playwright.async_api.expect(entry.locator(".target-repo-cell")).to_have_text("owner/project")
+    await playwright.async_api.expect(entry.locator(".target-repo-cell")).to_have_text("project")
     await playwright.async_api.expect(entry.locator(".target-repo-cell")).to_have_attribute("title", "github.com/owner/project")
     geometry = "rows => rows.map(row => [row.offsetTop, row.offsetHeight])"
     before = await rows.evaluate_all(geometry)
@@ -381,13 +395,19 @@ async def test_processing_state_remains_readable_with_long_repository_on_narrow_
               const filename = row.querySelector('.filename-cell');
               const copy = row.querySelector('.entry-copy').getBoundingClientRect();
               return {
-                afterBadge: Math.min(copy.left, row.getBoundingClientRect().right, innerWidth)
+                afterBadge: Math.min(copy.left, row.getBoundingClientRect().right)
                   - badge.getBoundingClientRect().right,
                 overflowBadge: badge.scrollWidth - badge.clientWidth,
                 overflowFilename: filename.scrollWidth - filename.clientWidth,
               };
             }"""
         )
+        assert await page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        target = row.locator(".target-repo-cell")
+        await playwright.async_api.expect(target).to_have_text("a-very-long-repository-name")
+        await target.scroll_into_view_if_needed()
+        await playwright.async_api.expect(target).to_be_in_viewport()
+        assert await target.evaluate("node => node.scrollWidth <= node.clientWidth")
         assert limits["afterBadge"] >= 0, limits
         assert limits["overflowBadge"] <= 0 and limits["overflowFilename"] <= 0, limits
 
@@ -400,7 +420,7 @@ async def test_processing_state_remains_readable_with_long_repository_on_narrow_
               const status = badge.parentElement.getBoundingClientRect();
               const copy = badge.closest('.entry-row').querySelector('.entry-copy').getBoundingClientRect();
               return badge.scrollWidth <= badge.clientWidth &&
-                box.right <= Math.min(status.right, copy.left, innerWidth);
+                box.right <= Math.min(status.right, copy.left);
             }"""
         )
     finally:
@@ -408,7 +428,7 @@ async def test_processing_state_remains_readable_with_long_repository_on_narrow_
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_active_awi_detail_highlights_adoption_without_highlighting_edit(browser_harness: _BrowserHarness) -> None:
+async def test_active_awi_detail_highlights_edit_without_highlighting_adoption(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
     await page.locator('.entry-select[data-key="awi.md"]').click()
@@ -416,7 +436,7 @@ async def test_active_awi_detail_highlights_adoption_without_highlighting_edit(b
     expected = playwright.async_api.expect
     adopt = dialog.get_by_role("button", name="採用", exact=True)
     edit = dialog.get_by_role("button", name="編集", exact=True)
-    await expected(adopt).to_have_class("button-primary")
-    await expected(edit).to_have_class("button-secondary")
+    await expected(adopt).to_have_class("button-secondary")
+    await expected(edit).to_have_class("button-primary")
     await edit.click()
     await expected(dialog.get_by_role("button", name="保存", exact=True)).to_have_class("button-primary")

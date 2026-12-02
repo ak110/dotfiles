@@ -33,8 +33,8 @@
    - WIごとの`担当モデル`は選定結果に保持し、WIの実装指定をレーン担当の`model_type`へ渡さない。
      同じレーンに異なる指定があっても、レーンが実装の手順書の「レーン内の分担」で該当するWIの実装だけを指定のモデルへ割り当てる。
    - 初回の`書込担当一覧`は合意済みのセッションIDと担当範囲から確定する。
-     担当が自分のIDを加えるので、起動の結果の`session_id`は自分の記録の一覧へ加えるだけで追送しない。
-     担当の交代・再開・追送の時は一覧を更新して渡す。
+     メインは`start`の応答でレーン担当の`session_id`を一覧に加え、次に一覧を渡す追送（統合開始、担当の交代・再開など）で渡す。
+     IDを加えるためだけの追送は行わない。
      一覧と対象worktreeの対応は選定と所有登録から取得する。
 7. 準備した専用worktreeと処理対象WIを各1名のレーン担当へ渡し、レーン数によらず`agent-toolkit:process-wi/references/process-wi-execution.md`を適用させる。
    工程の境界も同じ契約で続け、メインは`agent-toolkit:process-wi/references/lane-receipt.md`「統合の許可」に従って統合許可を送る。
@@ -158,7 +158,7 @@
    `終了しない`項目と延期の対象は採否を確定しない。
    失敗した場合は、同じmanifestとレビュー対象のHEADで、同じ公開操作から未完了の工程を再開する。
 4. 統合前の稼働の判定では、所有セッション、合意済みの`書込担当一覧`、統合を呼ぶ担当の委譲元の連鎖を共通の認可の集合とする。
-   合意済みの担当は`--writer-session`で指定する（`agent-toolkit:process-wi/references/lane-integration-format.md`「公開統合操作」）。
+   自動除外されない合意済みの書込担当は`--writer-session`で指定する（`agent-toolkit:process-wi/references/lane-integration-format.md`「公開統合操作」）。
    完了済みのレーンと所属WIの記録は、追加の作業に備えて保つ。
 5. 資源は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」に従い、ターンごとの`SessionEnd`では回収しない。
    未統合、dirty、稼働中、状態不明、途中で失敗した対象は、理由と残る操作を回収対象の外へ保存し、再実行では残りから再開する。

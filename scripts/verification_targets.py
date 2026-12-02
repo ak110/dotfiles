@@ -261,6 +261,30 @@ def cross_scope(root: pathlib.Path, base: str) -> CrossScope:
     if not changes:
         return CrossScope([], [])
     paths = _listed_paths(root, "--", "*.py")
+    return _cross_scope_with_paths(root, base, changes, paths)
+
+
+def integration_scope(root: pathlib.Path, base: str) -> tuple[CrossScope, list[str]]:
+    changes = _changes(root, base)
+    if not changes:
+        return CrossScope([], []), []
+    paths = _listed_paths(root, "--", "*.py")
+    scope = _cross_scope_with_paths(root, base, changes, paths)
+    needed = {row["test"] for row in scope.tests}
+    for path in sorted(paths):
+        relative = path.relative_to(root)
+        name = relative.as_posix()
+        if (
+            path.is_file()
+            and path.name.endswith("_invariant_test.py")
+            and relative.parent.as_posix() in {".", "agent-toolkit"}
+            and name not in needed
+        ):
+            scope.tests.append({"test": name, "reason": "integration-invariant"})
+    return scope, sorted(name for name, status in changes.items() if status in {"A", "M", "T"})
+
+
+def _cross_scope_with_paths(root: pathlib.Path, base: str, changes: Mapping[str, str], paths: set[pathlib.Path]) -> CrossScope:
     scoped = _scoped_contracts(root, base, changes, paths)
     return CrossScope(_diff_contracts(root, base, changes) + scoped.tests, scoped.type_checks)
 

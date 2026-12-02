@@ -309,7 +309,7 @@ export async function loadTargetRepos({timing = {}} = {}) {
   }
 }
 
-export async function clearFilters({timing = {}} = {}) {
+export async function clearFilters({timing = {}, mode = 'normal'} = {}) {
   cancelSearchTimer();
   const operation = beginUserListOperation();
   byId('search-input').value = '';
@@ -321,7 +321,7 @@ export async function clearFilters({timing = {}} = {}) {
   byId('target-filter').value = '';
   byId('target-branch-filter').value = '';
   byId('source-filter').value = '';
-  setDisplayMode('normal');
+  setDisplayMode(mode);
   wiState.currentPage = 1;
   wiState.pagination.page = 1;
   try {
