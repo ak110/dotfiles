@@ -85,7 +85,9 @@ def _acceptable(verdict: str, evidence: str, *, pending_observation: bool) -> bo
     qualifier = re.split(r"[:：\s]", evidence, maxsplit=1)[0]
     if verdict == "未達":
         return qualifier == "失効"
-    return qualifier == "任意の判断材料" or (pending_observation and qualifier in {"延期", "公開後"})
+    return qualifier == "任意の判断材料" or (
+        pending_observation and review_contract.pending_observation_verdict(verdict, evidence)
+    )
 
 
 def _verification_matches(path: pathlib.Path, name: str, number: str, head: str) -> bool:
@@ -185,7 +187,7 @@ def main() -> int:
             raise ValueError("同じWI名の原本を複数指定できない")
         originals = {name: path.read_text(encoding="utf-8") for name, path in paths.items()}
         result = args.result.read_text(encoding="utf-8")
-        review_contract.validate_origin_verdicts(result, originals)
+        review_contract.validate_origin_verdicts(result, originals, pending_observation=args.pending_observation)
         if args.review_contract:
             versions = [line.partition(":")[2].strip() for line in result.splitlines() if line.startswith("レビューHEAD:")]
             if versions != [args.review_head]:

@@ -1,0 +1,83 @@
+import argparse
+import pathlib
+
+import pytest
+from agent_toolkit._atk import run_script
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("延期", 0),
+        ("公開後", 0),
+        ("通常採用", 1),
+        ("理由なし", 1),
+        ("違う逐語", 1),
+        ("未達", 1),
+        ("欠落", 1),
+        ("重複", 1),
+        ("別WI", 1),
+        ("参照なし", 1),
+        ("別HEAD", 1),
+        ("固定対象変更", 1),
+        ("局所修正", 2),
+    ],
+)
+def test_origin_acceptance_defers_only_matching_units(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: str, expected: int
+) -> None:
+    original = tmp_path / "20261201-113807-001.md"
+    report = tmp_path / "review.md"
+    table = tmp_path / "contract.md"
+    fixed = tmp_path / "fixed.txt"
+    observed = tmp_path / "observed.txt"
+    name = original.name
+    quote = "ガイドに操作を書く。Windowsで長押しを確認する。"
+    original.write_text(f"## 反映内容と反映先\n\n- {quote}\n\n## ユーザー指摘の逐語引用\n\n> {quote}\n", encoding="utf-8")
+    table.write_text(
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |\n"
+        "| --- | --- | --- | --- | --- |\n"
+        f"| {name} | 反映1 | 主要完成状態 | {quote} | 反映内容1 |\n"
+        f"| {name} | 引用1 | 原文照合 | {quote} | 引用1 |\n",
+        encoding="utf-8",
+    )
+    fixed.write_text("docs/guide.md\n", encoding="utf-8")
+    observed.write_text("docs/other.md\n" if case == "固定対象変更" else "docs/guide.md\n", encoding="utf-8")
+    head = "b" * 40
+    qualifier = "公開後" if case == "公開後" else "延期"
+    deferred = f"{qualifier}: 実機更新後に確認する"
+    wi = "20261201-113807-002.md" if case == "別WI" else name
+    unit = "Linuxで長押しを確認する。" if case == "違う逐語" else "Windowsで長押しを確認する。"
+    verdict = "未達" if case == "未達" else "根拠不足"
+    evidence = "延期: " if case == "理由なし" else deferred
+    row = f"{wi} 原文要求2「{unit}」: {verdict} — 根拠: {evidence}\n"
+    refs = "原文要求1" if case == "参照なし" else "原文要求1、原文要求2"
+    report.write_text(
+        f"レビューHEAD: {head}\n"
+        f"{name} 固定対象証拠: {observed}\n"
+        f"{name} 完成条件反映1: 根拠不足 — 根拠: {deferred}\n"
+        f"{name} 原文要求1「ガイドに操作を書く。」: 達成 — 根拠: 記述を確認した\n"
+        f"{name} 引用照合1: 根拠不足 — 根拠: {deferred}。{refs}\n"
+        + row
+        * (0 if case == "欠落" else 2 if case == "重複" else 1),
+        encoding="utf-8",
+    )
+    argv = [
+        str(report),
+        str(original),
+        "--review-head",
+        "a" * 40 if case == "別HEAD" else head,
+        "--review-contract",
+        str(table),
+        "--scope",
+        name,
+        str(fixed),
+    ]
+    if case != "通常採用":
+        argv.append("--pending-observation")
+    if case == "局所修正":
+        argv.extend(["--local-fix", str(table), "1", "--adoption-head", "a" * 40])
+    original_result = report.read_bytes()
+    request = argparse.Namespace(script_name="check-exec-review-origin", script_args=argv)
+    assert run_script.dispatch(request) == expected, capsys.readouterr().err
+    assert report.read_bytes() == original_result

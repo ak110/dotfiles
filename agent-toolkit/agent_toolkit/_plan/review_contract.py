@@ -307,30 +307,43 @@ def _raw_origin_units(original: str) -> set[str]:
 _EXCLUSIONS = r"(失効|割当外|投入元で完了|回答済み|背景|重複)"
 
 
+def pending_observation_verdict(verdict: str, evidence: str) -> bool:
+    return verdict == "根拠不足" and bool(re.fullmatch(r"(?:延期|公開後)(?:[:：]\s*|\s+)\S.*", evidence))
+
+
 def _validate_passage(
     label: str,
     passage: str,
     matching: list[tuple[str, str]],
     exclusions: dict[int, list[str]],
-    requirements: Mapping[str, tuple[str, str]],
+    requirements: Mapping[str, tuple[str, str, str]],
+    *,
+    pending_observation: bool,
 ) -> list[str]:
     if len(matching) != 1:
         return [f"{label}: 判定が無いか重複している"]
     verdict, evidence = matching[0]
-    if verdict in {"未達", "根拠不足"}:
+    deferred = pending_observation and pending_observation_verdict(verdict, evidence)
+    if not deferred and verdict in {"未達", "根拠不足"}:
         return [f"{label}: {verdict}"]
 
     units = _requirement_units(passage)
-    numbers = dict.fromkeys(re.findall(r"原文要求([1-9][0-9]*)", evidence)) if verdict == "達成" else {}
+    numbers = dict.fromkeys(re.findall(r"原文要求([1-9][0-9]*)", evidence)) if verdict == "達成" or deferred else {}
     pending = {index: unit for index, unit in enumerate(units, 1) if index not in exclusions}
     errors = []
+    has_deferred_unit = False
     for number in numbers:
-        quote, status = requirements.get(number, ("", ""))
+        quote, status, reason = requirements.get(number, ("", "", ""))
+        deferred_unit = deferred and pending_observation_verdict(status, reason)
         index = next((index for index, unit in pending.items() if unit == quote), None)
-        if status != "達成" or index is None:
-            errors.append(f"{label}: 原文要求{number}の逐語・達成判定を照合できない")
+        if index is None or (status != "達成" and not deferred_unit):
+            status_label = "判定" if deferred else "達成判定"
+            errors.append(f"{label}: 原文要求{number}の逐語・{status_label}を照合できない")
         else:
             del pending[index]
+            has_deferred_unit |= deferred_unit
+    if deferred and not has_deferred_unit:
+        errors.append(f"{label}: 延期した原文要求行の参照が無い")
     if verdict == "達成" and not numbers:
         errors.append(f"{label}: 達成した原文要求行の参照が無い")
     if verdict == "除外" and not exclusions:
@@ -345,9 +358,9 @@ def _validate_passage(
     return errors
 
 
-def validate_origin_verdicts(result: str, originals: Mapping[str, str]) -> None:
+def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pending_observation: bool = False) -> None:
     quotes: dict[str, dict[int, list[tuple[str, str]]]] = {}
-    requirements: dict[str, dict[str, tuple[str, str]]] = {}
+    requirements: dict[str, dict[str, tuple[str, str, str]]] = {}
     exclusions: dict[str, dict[int, dict[int, list[str]]]] = {}
     errors = []
     for line in result.splitlines():
@@ -357,22 +370,28 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str]) -> None:
         if match := re.fullmatch(rf"(\S+) 引用除外([1-9][0-9]*)\.([1-9][0-9]*): {_EXCLUSIONS} — 根拠: (\S.*)", line):
             name, block, unit, _, evidence = match.groups()
             exclusions.setdefault(name, {}).setdefault(int(block), {}).setdefault(int(unit), []).append(evidence)
-        if match := re.fullmatch(r"(\S+) 原文要求([1-9][0-9]*)「(.+)」: (達成|未達|根拠不足) — 根拠: \S.*", line):
-            name, index, quote, verdict = match.groups()
+        if match := re.fullmatch(r"(\S+) 原文要求([1-9][0-9]*)「(.+)」: (達成|未達|根拠不足) — 根拠: (\S.*)", line):
+            name, index, quote, verdict, evidence = match.groups()
             rows = requirements.setdefault(name, {})
-            if name in originals and (index in rows or verdict != "達成"):
+            accepted = verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence))
+            if name in originals and (index in rows or not accepted):
                 errors.append(f"{name} 原文要求{index}: 重複または{verdict}")
-            rows[index] = (" ".join(quote.split()), verdict)
+            rows[index] = (" ".join(quote.split()), verdict, evidence)
     for name, original in originals.items():
         passages = (
             quoted_passages(original) + _origin_passages(original, "ユーザーコメント") + _origin_passages(original, "回答")
         )
         recorded = requirements.get(name, {})
         if raw_units := _raw_origin_units(original):
-            if not any(quote in raw_units and verdict == "達成" for quote, verdict in recorded.values()):
-                errors.append(f"{name}: 原文形式の本文に一致する原文要求の達成行が無い")
+            if not any(
+                quote in raw_units
+                and (verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence)))
+                for quote, verdict, evidence in recorded.values()
+            ):
+                status_label = "受理可能な判定行" if pending_observation else "達成行"
+                errors.append(f"{name}: 原文形式の本文に一致する原文要求の{status_label}が無い")
             allowed = raw_units | {unit for passage in passages for unit in _requirement_units(passage)}
-            for number, (quote, _) in recorded.items():
+            for number, (quote, _, _) in recorded.items():
                 if quote not in allowed:
                     errors.append(f"{name} 原文要求{number}: 原文形式の本文または引用と一致しない")
         for index, passage in enumerate(passages, 1):
@@ -383,6 +402,7 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str]) -> None:
                     quotes.get(name, {}).get(index, []),
                     exclusions.get(name, {}).get(index, {}),
                     recorded,
+                    pending_observation=pending_observation,
                 )
             )
     if errors:
