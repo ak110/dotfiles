@@ -13,7 +13,7 @@ from mcp_types import PROTOCOL_VERSION_META_KEY
 
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import delegated_session, runtime_environment, service_distribution
+from agent_toolkit._common import delegated_session, process_loop_migration, runtime_environment, service_distribution
 from agent_toolkit._common.next_action import with_next_action
 
 _SETUP_SECONDS = 30
@@ -155,5 +155,5 @@ def inspect_lanes(caller: runtime_environment.CallerContext, candidates: Iterabl
                 if isinstance(details, dict) and details.get("session_id") == lane:
                     accepted.append(lane)
     except (EOFError, OSError, ValueError, RuntimeError) as error:
-        raise NotSent("旧領域の通常MCPでレーンの所属を確認できない") from error
+        raise process_loop_migration.LegacyInspectionError("旧領域の通常MCPでレーンの所属を確認できない") from error
     return tuple(accepted)

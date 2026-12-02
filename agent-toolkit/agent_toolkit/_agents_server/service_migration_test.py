@@ -159,7 +159,10 @@ async def test_migrated_forwarder_controls_only_the_legacy_lane(
                     process_loop_control.cmd_process_loop_resume(parent, migration_home=str(new_home))
                     request = process_loop_control.read_resume_request()
                     assert request is not None
-                    with process_loop_control.resume_launch(request.request_id) as confirmed:
+                    with (
+                        process_loop_state_migration.bind_lane_inspector(service_migration.inspect_lanes),
+                        process_loop_control.resume_launch(request.request_id) as confirmed,
+                    ):
                         launch, home = process_loop_state_migration.prepare_launch(confirmed, environment, tmp_path, "claude")
                     assert home == str(new_home)
                     assert process_loop_control.read_resume_request() is None

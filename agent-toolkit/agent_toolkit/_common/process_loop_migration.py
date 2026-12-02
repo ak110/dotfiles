@@ -21,6 +21,10 @@ SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,199}\Z")
 CONTROL_TOOLS = frozenset({"send_message", "show", "kill"})
 
 
+class LegacyInspectionError(RuntimeError):
+    pass
+
+
 def state_home_key() -> str:
     return "LOCALAPPDATA" if os.name == "nt" else "XDG_STATE_HOME"
 

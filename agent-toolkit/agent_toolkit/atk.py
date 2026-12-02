@@ -17,6 +17,7 @@ from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
 lazy from agent_toolkit._agents_server import commands as _agents
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime_version
+lazy from agent_toolkit._agents_server import service_migration as _service_migration
 lazy from agent_toolkit._agents_server.session_listing import serve_agent_listing as _agent_listing  # noqa: E402
 lazy from agent_toolkit._atk import agents_exit_session as _agents_exit_session  # noqa: E402
 lazy from agent_toolkit._atk import cli_support as _cli_support
@@ -44,6 +45,7 @@ lazy from agent_toolkit._atk.managed_temp import auto_sweep as _auto_sweep
 lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
+lazy from agent_toolkit._atk.wi import process_loop_state_migration as _process_loop_state_migration
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
 lazy from agent_toolkit._common import private_notes as _private_notes  # noqa: E402
 lazy from agent_toolkit._git import command as _git_command
@@ -292,6 +294,16 @@ def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
     return _agent_listing(include_terminated=include_terminated)
 
 
+def _dispatch_wi(invocation: _Invocation) -> int:
+    args = invocation.args
+    if args.wi_subcommand == "process-loop" and args.process_loop_subcommand is None:
+        with _process_loop_state_migration.bind_lane_inspector(
+            lambda caller, candidates: _service_migration.inspect_lanes(caller, candidates)
+        ):
+            return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)
+    return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)
+
+
 _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
     "status": lambda invocation: _progress_status.run(invocation.args, home=invocation.home, now=invocation.now.timestamp()),
     "wait-schedule": lambda invocation: _wait_schedule_cmd.dispatch(invocation.args),
@@ -323,11 +335,7 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
     _PROCESSING_LIST_COMMAND: lambda invocation: _plans.dispatch_command(invocation.args, home=invocation.home),
     "review-table": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _review_table_cli.dispatch),
     "review-audit": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _review_audit.dispatch),
-    "wi": lambda invocation: _wi_cli.dispatch(
-        invocation.args,
-        home=invocation.home,
-        now=invocation.now,
-    ),
+    "wi": _dispatch_wi,
 }
 """共通の前処理の後に実行するサブコマンドと実行関数の対応。"""
 

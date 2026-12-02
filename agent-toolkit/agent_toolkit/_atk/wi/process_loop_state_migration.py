@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import dataclasses
 import pathlib
+from collections.abc import Callable, Generator
 
-from agent_toolkit._agents_server import service_migration
 from agent_toolkit._atk.wi import process_loop_control, process_loop_env
 from agent_toolkit._common import (
     delegated_session,
@@ -15,6 +17,18 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.next_action import ActionableError
 
+_LaneInspector = Callable[[runtime_environment.CallerContext, tuple[str, ...]], tuple[str, ...]]
+_lane_inspector: contextvars.ContextVar[_LaneInspector | None] = contextvars.ContextVar("legacy_lane_inspector", default=None)
+
+
+@contextlib.contextmanager
+def bind_lane_inspector(inspect: _LaneInspector) -> Generator[None]:
+    token = _lane_inspector.set(inspect)
+    try:
+        yield
+    finally:
+        _lane_inspector.reset(token)
+
 
 def _verify_legacy_lanes(
     migration: process_loop_migration.Migration, caller: runtime_environment.CallerContext, orchestrator: str
@@ -22,11 +36,16 @@ def _verify_legacy_lanes(
     state_root = pathlib.Path(migration.old_home) / "agent-toolkit"
     children = session_registry.delegation_children(state_root=state_root)
     lineage = process_loop_session.rotation_predecessors(migration.session, state_root=state_root) | {migration.session}
-    candidates = sorted({child for parent in lineage for child in children.get(parent, ())})
+    candidates = tuple(sorted({child for parent in lineage for child in children.get(parent, ())}))
+    if not candidates:
+        return ()
+    inspect = _lane_inspector.get()
+    if inspect is None:
+        raise process_loop_migration.LegacyInspectionError("旧領域の通常MCPを調べる処理が用意されていない")
     old = migration.legacy_caller(caller)
     host_key = "CODEX_THREAD_ID" if orchestrator == "codex" else "CLAUDE_CODE_SESSION_ID"
     old = dataclasses.replace(old, environment={**old.environment, host_key: migration.session})
-    return service_migration.inspect_lanes(old, candidates)
+    return inspect(old, candidates)
 
 
 def prepare_launch(
@@ -71,7 +90,7 @@ def prepare_launch(
         migration = process_loop_migration.Migration(identity, env[process_loop_session.CLAIM_ENV], source, destination, ())
         try:
             lanes = _verify_legacy_lanes(migration, runtime_environment.CallerContext(env, cwd), orchestrator)
-        except (service_migration.NotSent, service_migration.OutcomeUnknown) as error:
+        except process_loop_migration.LegacyInspectionError as error:
             raise ActionableError(
                 "移行前の通常接続でレーンを確認できない。再開予約は保持します",
                 next_action="移行前の状態ホームで通常のMCP受付とレーンを確認してから再開する",
