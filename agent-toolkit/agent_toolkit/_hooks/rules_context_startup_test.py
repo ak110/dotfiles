@@ -29,6 +29,23 @@ _COMPLETION_PLAYBOOK = (
 )
 
 
+@pytest.mark.parametrize("host", ["claude", "codex"])
+def test_main_start_records_unversioned_plugin_version_in_cli_notice(
+    host: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    basics = tmp_path / "agent-basics"
+    (basics / ".claude-plugin").mkdir(parents=True)
+    (basics / ".claude-plugin/plugin.json").write_text('{"name":"agent-basics","version":"1.54.0.10257"}', encoding="utf-8")
+    monkeypatch.setattr(plugin_roots, "resolve_plugin_root", lambda *_args: basics)
+    main = rules_context.compose_session_start("startup", delegated=False, host=host)
+    child = rules_context.compose_session_start("startup", delegated=True, host=host)
+
+    assert main is not None and child is not None
+    runtime_notice = next(chunk for chunk in main.split("</atk-auto>") if "起動部分:" in chunk)
+    assert f"agent-basics plugin root: {basics}\nagent-basics plugin version: 1.54.0.10257" in runtime_notice
+    assert "agent-basics plugin version:" not in child
+
+
 # test-copy-contract: 実際に生成したSubagentStart全出力がホストの文字数上限に収まる容量契約。
 def test_subagent_start_context_fits_claude_code_cap(capsys: pytest.CaptureFixture[str]) -> None:
     rules_context.main(json.dumps({"hook_event_name": "SubagentStart", "agent_type": "general-purpose"}))

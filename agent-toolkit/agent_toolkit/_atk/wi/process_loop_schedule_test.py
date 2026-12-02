@@ -1,16 +1,35 @@
 import pathlib
 import subprocess
+import sys
+import time
 import types
 from typing import Any
 
 import pytest
 
 from agent_toolkit._atk.wi import process_loop_log, process_loop_schedule
-from agent_toolkit._common import process_loop_session
+from agent_toolkit._common import process_loop_session, state_paths
 from agent_toolkit._testing import git_repository
 
 _START = 1_000_000.0
 _SESSION = "circuit-session"
+
+
+def test_background_check_is_reaped_without_waiting_for_next_check(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(process_loop_schedule, "_atk_command", lambda *_: [sys.executable, "-c", "raise SystemExit(7)"])
+    child = process_loop_schedule._spawn([], tmp_path, "check.log")  # pylint: disable=protected-access
+    try:
+        deadline = time.monotonic() + 5
+        while child.returncode is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert child.returncode == 7
+        assert (tmp_path / "check.log").is_file()
+    finally:
+        child.wait(timeout=3)
 
 
 def _context(
@@ -288,6 +307,10 @@ class _Process:
 
     def poll(self) -> int | None:
         return None if self.running else 0
+
+    def wait(self) -> int:
+        self.running = False
+        return 0
 
 
 def test_inspection_launches_one_process_at_a_time(monkeypatch, tmp_path):

@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Generator, Iterable, Mapping
 from typing import Any
@@ -597,7 +598,7 @@ def _spawn(arguments: list[str], cwd: pathlib.Path, log_name: str) -> subprocess
     log_path.parent.mkdir(parents=True, exist_ok=True)
     file_lock.rotate_if_needed(log_path, _LOG_MAX_BYTES)
     with log_path.open("ab") as log:
-        return subprocess.Popen(  # noqa: S603  # pylint: disable=consider-using-with  # 自身の配布物のCLIを固定の引数で背景起動し、待たない。
+        child = subprocess.Popen(  # noqa: S603  # pylint: disable=consider-using-with  # 待機は呼び出し元ではなく回収スレッドが行う
             _atk_command(*arguments),
             cwd=cwd,
             env=_child_environment(),
@@ -606,6 +607,8 @@ def _spawn(arguments: list[str], cwd: pathlib.Path, log_name: str) -> subprocess
             stderr=log,
             creationflags=windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
+    threading.Thread(target=child.wait, name="process-loop-check-reaper", daemon=True).start()
+    return child
 
 
 def launch_inspection(cwd: pathlib.Path) -> bool:
