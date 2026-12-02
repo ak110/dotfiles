@@ -148,7 +148,7 @@
   margin: 0;
   padding: var(--space-1);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-small);
+  border-radius: calc(var(--radius-small) + var(--space-1));
   background: var(--color-background);
 }
 #screen-wi .wi-display-mode label {
