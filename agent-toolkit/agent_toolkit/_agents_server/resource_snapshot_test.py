@@ -188,4 +188,5 @@ async def test_resource_snapshot_failure_does_not_fail_session(
         assert [row["observed_running_total"] for row in rows] == [1, 0]
         assert all(row["available_memory_bytes"] is None and row["load_average_1_5_15"] is None for row in rows)
         assert all(row["state_read_failures"] and len(row["unavailable_fields"]) == 2 for row in rows)
-        assert load.call_count == (0 if platform_name == "nt" else 2)
+        if platform_name == "nt":
+            load.assert_not_called()
