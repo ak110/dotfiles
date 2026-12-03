@@ -465,9 +465,20 @@ def cleanup_exit_orphans(
         _lane_records.save(pathlib.Path(saved_path), cleanup)
 
 
-def recover_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
-    if record.get("recovery") is None and (
-        _lane_records.read_selection(record) is not None or record.get("selection") is not None
+def recover_record(record: dict[str, typing.Any], path: pathlib.Path, *, suspend: bool = False) -> None:
+    if suspend and record.get("recovery") is None:
+        selection = _lane_records.read_selection(record)
+        if (
+            selection is None
+            or selection["integrated"]
+            or not selection["processed_wis"]
+            or record.get("integration", {}).get("phase") != "finalized"
+        ):
+            raise ValueError("一部の統合と計画保存を終え、未処置WIが残るレーンだけを中断できる")
+    if (
+        record.get("recovery") is None
+        and (_lane_records.read_selection(record) is not None or record.get("selection") is not None)
+        and not suspend
     ):
         raise ValueError("選定情報が残る登録は回復の対象外。統合と`atk lane delete`か、--reuse-recordによる再利用で扱う")
     repo = pathlib.Path(record["repo"])
@@ -501,6 +512,8 @@ def recover_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
         raise ValueError(f"元のbranchが無い: {record['branch']}。成果の所在を確認する")
     head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{record['branch']}")
     recovery = record.setdefault("recovery", {"phase": "started", "branch": record["branch"], "head": head})
+    if suspend:
+        recovery["suspended"] = True
     if recovery["head"] != head:
         raise ValueError("回復の開始後に元branchのHEADが変わった。成果を確認して同じ操作を再実行する")
     _lane_records.save(path, record)
@@ -524,7 +537,9 @@ def recover_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     _lane_records.save(path, record)
 
 
-def recover(session_id: str, lanes: list[str] | None = None) -> dict[str, typing.Any]:
+def recover(session_id: str, lanes: list[str] | None = None, *, suspend: bool = False) -> dict[str, typing.Any]:
+    if suspend and (lanes is None or len(lanes) != 1):
+        raise ValueError("--suspendでは対象レーンを--laneで1件だけ指定する")
     for lane_id in lanes or []:
         if not _lane_records.LANE.fullmatch(lane_id):
             raise ValueError("レーンは割当識別子（lane-NNかlane-<先頭WIのID>）で指定する")
@@ -546,11 +561,13 @@ def recover(session_id: str, lanes: list[str] | None = None) -> dict[str, typing
                     if record["session_id"] != session_id or path.stem != record["lane"]:
                         raise ValueError("登録の所有sessionまたはlaneが異なる")
                     if _lane_records.resource_state(record).absent:
+                        if suspend:
+                            raise ValueError("中断時に保持する元のbranchを確認できない")
                         path.unlink()
                         result["removed"].append(record["lane"])
                         continue
                     if not _lane_records.recovered(record):
-                        recover_record(record, path)
+                        recover_record(record, path, suspend=suspend)
                     result["recovered"].append({"record_path": str(path), "worktree": record["worktree"], **record["recovery"]})
             except _lane_records.record_errors() as error:
                 result["retained"].append(retained_resource(path, error))
