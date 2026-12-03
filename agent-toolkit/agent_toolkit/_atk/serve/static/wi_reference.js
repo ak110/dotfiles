@@ -89,7 +89,7 @@ export function linkWiReferences(container, entry, {beforeLink, allowUnlistedDat
       if (filename === entry.filename) continue;
       const prefix = node.data.slice(end, match.index);
       const link = wiLink(filename);
-      if (prefix) fragment.append(wrapText ? wrapText(prefix) : prefix);
+      if (prefix) fragment.append(referenceText(prefix, wrapText));
       if (wrapText) {
         link.setAttribute('aria-label', filename);
         link.replaceChildren(wrapText(filename));
@@ -99,11 +99,20 @@ export function linkWiReferences(container, entry, {beforeLink, allowUnlistedDat
     }
     if (!end) continue;
     const suffix = node.data.slice(end);
-    if (suffix) fragment.append(wrapText ? wrapText(suffix) : suffix);
+    if (suffix) fragment.append(referenceText(suffix, wrapText));
     beforeLink?.();
     beforeLink = undefined;
-    node.replaceWith(fragment);
+    const parent = node.parentElement;
+    const previousText = wrapText && parent.dataset.wiReferenceText === '' ? parent : node;
+    previousText.replaceWith(fragment);
   }
+}
+
+function referenceText(value, wrapText) {
+  if (!wrapText) return value;
+  const element = wrapText(value);
+  element.dataset.wiReferenceText = '';
+  return element;
 }
 
 function closeReferencedWi() {

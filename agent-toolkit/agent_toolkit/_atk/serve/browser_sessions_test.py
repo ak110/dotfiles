@@ -605,10 +605,14 @@ async def test_long_session_can_search_jump_and_link_without_initially_rendering
 async def test_sessions_and_agents_share_wi_reference_dialog(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     filename = "question.md"
+    dated = "20261203-132029-001.md"
     (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
     records = [
         {"type": "assistant", "cwd": "/home/aki/proj", "message": {"content": f"Markdownで `{filename}` を確認"}},
-        {"type": "user", "message": {"content": [{"type": "tool_result", "content": f"等幅で {filename} を確認"}]}},
+        {
+            "type": "user",
+            "message": {"content": [{"type": "tool_result", "content": f"等幅で {dated} と {filename} を確認"}]},
+        },
     ]
     record.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in records), encoding="utf-8")
     await page.goto(screen_harness.base_url + "/sessions")
@@ -620,6 +624,7 @@ async def test_sessions_and_agents_share_wi_reference_dialog(screen_harness: _Sc
     viewport = page.viewport_size
     await page.set_viewport_size({"width": 390, "height": 844})
     await expect(reference_text).to_be_hidden()
+    await expect(summary.get_by_role("link", name=dated)).to_be_visible()
     compact_link = summary.get_by_role("link", name=filename)
     await expect(compact_link).to_be_visible()
     await compact_link.click()
@@ -627,7 +632,8 @@ async def test_sessions_and_agents_share_wi_reference_dialog(screen_harness: _Sc
     await page.keyboard.press("Escape")
     assert viewport is not None
     await page.set_viewport_size(viewport)
-    await summary.click()
+    await summary.press("Enter")
+    await expect(page.locator("#detail .kind-tool_result")).to_have_attribute("open", "")
     links = page.locator("#detail .event-markdown, #detail .event > pre").get_by_role("link", name=filename)
     await expect(links).to_have_count(2)
     for link in await links.all():
