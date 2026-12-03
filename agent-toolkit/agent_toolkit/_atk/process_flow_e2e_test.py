@@ -23,7 +23,7 @@ import pytest
 import yaml
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_integration, lane_integration_input, lane_records
+from agent_toolkit._atk import lane_integration, lane_integration_input, lane_records, output_file
 from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
@@ -661,6 +661,48 @@ def test_assignment_does_not_start_work_and_adoption_uses_current_revision(
     assert "[adopted]" in flow.ok("wi", "show", first)
     for name in (second, third):
         assert "[inbox]" in flow.ok("wi", "show", name)
+
+
+def test_agent_wi_revision_output_is_json_and_normal_show_still_saves(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("long", "short"))
+    flow.ok("wi", "commit")
+    path = next(flow.notes.glob(f"20??/??/{first}"))
+    path.write_text(
+        path.read_text(encoding="utf-8") + "\n" + "長い本文を検証する。\n" * 2400 + "\n## ユーザーコメント\n",
+        encoding="utf-8",
+    )
+    git_repository.run_git(flow.notes, "add", str(path))
+    git_repository.run_git(flow.notes, "commit", "-m", "fixture")
+    git_repository.run_git(flow.notes, "push")
+
+    ordinary = flow.ok("wi", "show", first, "--with-revision")
+    assert len(ordinary.encode("utf-8")) > output_file.AUTO_SAVE_THRESHOLD_BYTES
+    expected = json.loads(ordinary)
+    monkeypatch.setenv("AI_AGENT", "1")
+    code, machine_output, err = flow.atk("wi", "show", first, "--with-revision", "--type=all")
+    assert code == 0 and not err, err
+    assert json.loads(machine_output) == expected
+    revision = expected["revision"]
+    assert json.loads(flow.ok("wi", "show", first, "--revision-only", "--expect-revision", revision)) == {
+        "wi": first,
+        "revision": revision,
+    }
+    for flags in (("--type=awi",), ("--skip-pull",)):
+        code, out, err = flow.atk("wi", "show", first, "--with-revision", *flags)
+        assert code != 0 and not out and "併用しない" in err
+    code, out, err = flow.atk("wi", "show", first, "--revision-only", "--expect-revision", "0" * len(revision))
+    assert code != 0 and not out and "着手後にWIが更新された" in err
+
+    assert "# short" in flow.ok("wi", "show", second)
+    saved = flow.ok("wi", "show", first)
+    assert "保存先:" in saved and "ユーザーコメント" in saved
+    assert "長い本文を検証する。" not in saved
+    second_revision = json.loads(flow.ok("wi", "show", second, "--revision-only"))["revision"]
+    revisions = {first: revision, second: second_revision}
+    batch_expected = {"revisions": revisions}
+    monkeypatch.setattr(output_file, "AUTO_SAVE_THRESHOLD_BYTES", 128)
+    assert len(json.dumps(batch_expected).encode("utf-8")) > output_file.AUTO_SAVE_THRESHOLD_BYTES
+    assert json.loads(flow.ok("wi", "show", "--expect-revisions", json.dumps(revisions))) == batch_expected
 
 
 @pytest.mark.parametrize("new_update", [True, False])
