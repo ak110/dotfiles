@@ -14,6 +14,7 @@ displayEntry({
     {key: {type: 'str', value: 'target_repo'}, value: 'example/repo'},
     {key: {type: 'str', value: 'source'}, value: 'web'},
     {key: {type: 'str', value: 'priority'}, value: 'high'},
+    {key: {type: 'str', value: 'updated_at'}, value: 'saved-source-time'},
     {key: {type: 'int', value: 1}, value: 'numeric'},
     {key: {type: 'str', value: '1'}, value: 'textual'},
     {key: {type: 'str', value: 'nested'}, value: {branch: 'main', flags: ['x']}},
@@ -33,19 +34,21 @@ process.stdout.write(JSON.stringify({items, heading: elements['detail-state'].te
         "target_repo",
         "source",
         "priority",
+        "updated_at",
         "int: 1",
         "1",
         "nested",
         "values",
     ]
-    assert [item["className"] for item in result["items"]] == ["metadata-item"] * 7
+    assert [item["className"] for item in result["items"]] == ["metadata-item"] * 8
     assert result["items"][0]["value"] == "example/repo"
     assert result["items"][1]["value"] == "web"
     assert result["items"][2]["value"] == "high"
-    assert result["items"][3]["value"] == "numeric"
-    assert result["items"][4]["value"] == "textual"
-    assert result["items"][5]["value"] == '{\n  "branch": "main",\n  "flags": [\n    "x"\n  ]\n}'
-    assert result["items"][6]["value"] == '[\n  "one",\n  {\n    "enabled": true\n  }\n]'
+    assert result["items"][3]["value"] == "saved-source-time"
+    assert result["items"][4]["value"] == "numeric"
+    assert result["items"][5]["value"] == "textual"
+    assert result["items"][6]["value"] == '{\n  "branch": "main",\n  "flags": [\n    "x"\n  ]\n}'
+    assert result["items"][7]["value"] == '[\n  "one",\n  {\n    "enabled": true\n  }\n]'
     assert all("[object Object]" not in item["value"] for item in result["items"])
 
 

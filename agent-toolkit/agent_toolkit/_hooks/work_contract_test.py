@@ -39,19 +39,19 @@ def test_existing_contract_is_not_a_input_ledger(tmp_path: pathlib.Path, monkeyp
     assert path.read_text(encoding="utf-8") == "目的: A全体\n"
 
 
-@pytest.mark.parametrize("size", [50, 4100])
+@pytest.mark.parametrize("size", [4000, 4001])
 def test_compact_contract_announces_location_without_body(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, size: int
 ) -> None:
     path = tmp_path / "work-contract.md"
-    path.write_text("目的: " + "長" * size + "\n", encoding="utf-8")
+    path.write_text("長" * size + "\n", encoding="utf-8")
     monkeypatch.setattr(work_contract, "record_path", lambda _session: path)
     notice = work_contract.notice("session")
     assert notice is not None and str(path) in notice
     assert "長" * 50 not in notice
     assert "作業契約の原本を読み取りツールで全文読み" in notice
     assert ("作業契約が4000文字を超えています" in notice) == (size > 4000)
-    assert ("保存済みのAWIへ移した要求が残っていれば、" in notice) == (size > 4000)
+    assert ("原本から戻せる履歴を除いてください" in notice) == (size > 4000)
     assert "作業が長引いても目的を見失わないよう" in notice
     assert all(heading in notice for heading in ("目的", "完遂事項", "守る制約"))
     assert "質問、状況照会、継続だけなら更新しない" in notice

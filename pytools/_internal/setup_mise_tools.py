@@ -170,7 +170,7 @@ def _install_next_action(result: subprocess.CompletedProcess[str]) -> str:
     return _INSTALL_NEXT_ACTION
 
 
-def ensure_tools_installed(mise_bin: Path) -> bool:
+def ensure_tools_installed(mise_bin: Path, *, enabled_tools: tuple[str, ...] | None = None) -> bool:
     """`mise install` で global/working-tree 設定のツールを取得する。
 
     miseは実行時のカレントディレクトリから設定ファイルを探索するため、chezmoi後処理の
@@ -188,12 +188,15 @@ def ensure_tools_installed(mise_bin: Path) -> bool:
     取得・導入の失敗は`PostApplyOutcome`の契約どおりスキップと数えるためFalseを返す。
     インストール差分の厳密判定は出力からは行えないため、成功時の`changed`は実行事実を記録してTrueを返す。
     """
+    environment = _LOCKED_INSTALL_ENV.copy()
+    if enabled_tools is not None:
+        environment["MISE_ENABLE_TOOLS"] = ",".join(enabled_tools)
     result = setup_mise_common.run_mise(
         mise_bin,
         ["install", *(setup_mise_common.LIGHTWEIGHT_TOOLS if dotfiles_mode.is_minimal() else ())],
         timeout=setup_mise_common.MISE_INSTALL_TIMEOUT,
         cwd=working_tree_with_config(),
-        extra_env=_LOCKED_INSTALL_ENV,
+        extra_env=environment,
     )
     if result is None:
         setup_mise_common.logger.warning(
@@ -292,7 +295,7 @@ def _connect_typescript_lsp(installs: dict[Path, tuple[str, str]]) -> bool:
         return False
 
 
-def ensure_tool_bin_paths_present(mise_bin: Path) -> bool:
+def ensure_tool_bin_paths_present(mise_bin: Path, *, keep_gcloud: bool = False) -> bool:
     """導入済みツールの実行ファイルの配置先が欠落していれば、同じ版を強制再インストールする。
 
     `symlink_bins`など配置先を変えるツールオプションは導入時にだけ配置を生成し、導入済みの版へ遡及しない。
@@ -318,6 +321,8 @@ def ensure_tool_bin_paths_present(mise_bin: Path) -> bool:
     targets: dict[tuple[str, str], list[Path]] = {}
     for directory in missing:
         owner = _owning_tool(directory, installs)
+        if keep_gcloud and owner is not None and owner[0] == "gcloud":
+            continue
         if dotfiles_mode.is_minimal() and (owner is None or owner[0] not in setup_mise_common.LIGHTWEIGHT_TOOLS):
             continue
         if owner is None:
@@ -478,14 +483,20 @@ def _owning_tool(directory: Path, installs: dict[Path, tuple[str, str]]) -> tupl
     return installs[max(owners, key=lambda install_path: len(install_path.parts))]
 
 
-def ensure_orphan_shims_removed(mise_bin: Path) -> bool:
-    prune = setup_mise_common.run_mise(mise_bin, ["prune", "-y"], timeout=setup_mise_common.MISE_INSTALL_TIMEOUT)
+def ensure_orphan_shims_removed(mise_bin: Path, *, prune_tools: tuple[str, ...] | None = None) -> bool:
+    arguments = ["prune", "-y"]
+    operation = "`prune -y` "
+    next_action = f"`mise prune -y`を手動実行する。{_MISE_REPORT_FALLBACK}"
+    if prune_tools is not None:
+        arguments.extend(("--tools", *prune_tools) if prune_tools else ("--configs",))
+        operation = "gcloudを除いた整理"
+        next_action = "既存版を残すには対象を限定しない整理を行わず、次回の通常更新で再試行する。"
+    prune = setup_mise_common.run_mise(mise_bin, arguments, timeout=setup_mise_common.MISE_INSTALL_TIMEOUT)
     if prune is None:
         setup_mise_common.logger.warning(
             log_format.format_status(
                 "mise",
-                "`prune -y` がタイムアウトまたは例外で中断（処理は継続した）。`mise prune -y`を手動実行する。"
-                f"{_MISE_REPORT_FALLBACK}",
+                f"{operation}がタイムアウトまたは例外で中断（処理は継続した）。{next_action}",
             ),
         )
         return False
@@ -494,7 +505,7 @@ def ensure_orphan_shims_removed(mise_bin: Path) -> bool:
             log_format.format_status(
                 "mise",
                 setup_mise_common.with_mise_output(
-                    f"`prune -y` に失敗（処理は継続した）。`mise prune -y`を手動実行する。{_MISE_REPORT_FALLBACK}",
+                    f"{operation}に失敗（処理は継続した）。{next_action}",
                     prune,
                 ),
             ),

@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import playwright.async_api
@@ -66,7 +67,9 @@ async def test_session_detail_title_shows_engine_and_session_name(
         if variant == "named":
             await expect(page.locator("#session-context")).to_contain_text("Claude Code")
             item = page.locator(f'#sessions .session-item[data-path="{path}"]')
-            await expect(item).to_contain_text("/home/aki/md")
+            await expect(item.locator(".session-cwd")).to_have_text("aki/md")
+            await expect(item).to_have_attribute("title", re.compile(r"/home/aki/md"))
+            await expect(page.locator("#session-context")).to_contain_text("/home/aki/md")
             await expect(item).to_contain_text("browser-test")
         if variant == "long":
             await page.set_viewport_size({"width": 320, "height": 720})
