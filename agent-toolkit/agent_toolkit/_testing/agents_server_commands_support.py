@@ -2,18 +2,24 @@ from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
 # pylint: disable=protected-access
+import dataclasses
+import datetime
 import json
 import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import shared_layout
+from agent_toolkit._agents_server import session_listing, shared_layout
 from agent_toolkit._atk import environment
 
 
 def _write_jsonl(path: pathlib.Path, records: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(json.dumps(record, ensure_ascii=False) for record in records) + "\n", encoding="utf-8")
+
+
+def _agent_row_status(session: dict, now: datetime.datetime) -> dict:
+    return dataclasses.asdict(session_listing.session_status(session, now))
 
 
 def _write_root_sessions(
