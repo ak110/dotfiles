@@ -43,7 +43,6 @@ from agent_toolkit._plan.structure.constants import (
     PLAN_METADATA_RELATED_WI_FIELD,
     PLAN_METADATA_TWO_FILE_FIELDS,
     PLAN_TWO_FILE_MAIN_H2_ORDER,
-    PLAN_USER_UTTERANCE_ORIGIN,
     PLAN_VERIFICATION_TABLE_HEADER,
     REQUEST_H2_CAUSE,
     REQUEST_H2_ORDER,
@@ -76,7 +75,7 @@ from agent_toolkit._plan.structure.request_sections import request_section_probl
 from agent_toolkit._plan.structure.sections_actions import (
     _check_action_section,
     _check_agent_judgment_section,
-    has_adopted_user_utterance,
+    has_adopted_human_user_instruction,
     has_human_action_table,
     has_legacy_action_table,
     legacy_wi_origins,
@@ -281,7 +280,7 @@ def check_plan_main_structure(
                 headings,
                 history_index,
                 content,
-                require_user_event=has_adopted_user_utterance(content),
+                require_user_event=has_adopted_human_user_instruction(content),
             )
         )
     else:
@@ -462,7 +461,7 @@ def check_plan_eight_section_structure(
             headings,
             history_index,
             content,
-            require_user_event=has_adopted_user_utterance(content),
+            require_user_event=has_adopted_human_user_instruction(content),
         )
     )
 
@@ -625,10 +624,9 @@ def check_plan_request_structure(
             f"関連WIが無いバグ対応の計画には`## {REQUEST_H2_CAUSE}`が必要。"
             "`agent-basics:bugfix`の`SKILL.md`「記録」の行頭語で始まる行で書く"
         )
-    if has_adopted_user_utterance(content) and REQUEST_H2_QUOTATION not in filled:
+    if has_adopted_human_user_instruction(content) and REQUEST_H2_QUOTATION not in filled:
         errors.append(
-            f"`{PLAN_USER_UTTERANCE_ORIGIN}`の行を`採用`か`部分採用`とした計画には、"
-            f"ユーザーの原文を転記した`## {REQUEST_H2_QUOTATION}`が必要"
+            f"`ユーザー指示`の行を`採用`か`部分採用`とした計画には、ユーザーの原文を転記した`## {REQUEST_H2_QUOTATION}`が必要"
         )
 
     verification_index = find_heading_index(headings, 2, PLAN_H2_CURRENT_VERIFICATION)
@@ -676,7 +674,7 @@ __all__ = [
     "cause_record_lines",
     "check_bug_file_structure",
     "extract_bug_file_reference",
-    "has_adopted_user_utterance",
+    "has_adopted_human_user_instruction",
     "has_human_action_table",
     "has_legacy_acceptance_table",
     "has_legacy_action_table",

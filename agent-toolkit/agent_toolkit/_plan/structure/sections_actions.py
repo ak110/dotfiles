@@ -18,11 +18,10 @@ from agent_toolkit._plan.structure.constants import (
     PLAN_HUMAN_REVIEW_ROOT_PATTERN,
     PLAN_HUMAN_WI_ORIGIN,
     PLAN_LEGACY_ACTION_TABLE_HEADER,
-    PLAN_USER_UTTERANCE_ORIGIN,
+    PLAN_USER_INSTRUCTION_ORIGIN,
     PLAN_WI_ORIGIN_ALIASES,
     PLAN_WI_ORIGIN_PATTERN,
     PLAN_WI_SCOPE_HEADING,
-    is_user_utterance_origin,
     plan_human_review_path_is_absolute,
 )
 from agent_toolkit._plan.structure.markdown import (
@@ -219,7 +218,7 @@ def _check_human_action_table(  # pylint: disable=too-many-arguments
     private_notes: pathlib.Path | str | None = None,
     home: pathlib.Path | str | None = None,
 ) -> list[str]:
-    """実施内容4列表の由来と根拠を確かめる。  pyfltr: allow-comment
+    """新規書式の実施内容4列表が基準を満たすか確かめる。
 
     由来の区分とWI参照の構文を確かめる。内容の由来と承認範囲はレビューで検収する。
     `[対話由来]`注記は既存書式として受理する。`エージェント由来のWI`は採否にかかわらず根拠を必要とし、
@@ -227,7 +226,7 @@ def _check_human_action_table(  # pylint: disable=too-many-arguments
     `origin_skips`も渡した場合はWI本文を読み、非空の`## 反映内容と反映先`または`## 適用範囲`を持てば指摘を積まない。
     改名前の由来は読み取り互換で受理する。
 
-    人間由来の2区分（`人間由来のWI`と`ユーザー発話`）は、採否にかかわらず原文の要求単位ごとの
+    人間由来の2区分（`人間由来のWI`と`ユーザー指示`）は、採否にかかわらず原文の要求単位ごとの
     分解結果を`根拠`へ必要とする。`根拠`が`-`である行は`origin_notices`へ積み、
     新規作成と改訂を確かめるときだけエラーとする。分解結果を持たない計画は、原文が示した集合と
     成果物が扱う集合との差を誰も観測できないためである。
@@ -254,7 +253,7 @@ def _check_human_action_table(  # pylint: disable=too-many-arguments
             errors.append(f"`## {PLAN_H2_ACTION}`の表に空cellがある: {table.row_location(index)}。{_EMPTY_CELL_FIX}")
             continue
         origin = row[origin_index]
-        canonical_origin = PLAN_USER_UTTERANCE_ORIGIN if is_user_utterance_origin(origin) else canonical_wi_origin(origin)
+        canonical_origin = canonical_wi_origin(origin)
         review_origin = PLAN_HUMAN_REVIEW_ORIGIN_PATTERN.fullmatch(origin)
         wi_origin_match = PLAN_WI_ORIGIN_PATTERN.fullmatch(origin)
         wi_origin_kind = canonical_wi_origin(wi_origin_match.group("kind")) if wi_origin_match is not None else None
@@ -306,7 +305,7 @@ def _check_human_action_table(  # pylint: disable=too-many-arguments
                         )
                 else:
                     errors.append(f"`## {PLAN_H2_ACTION}`の採用以外の`根拠`は理由を自足して記載する: {root}")
-        elif wi_origin_kind == PLAN_HUMAN_WI_ORIGIN or canonical_origin == PLAN_USER_UTTERANCE_ORIGIN:
+        elif wi_origin_kind == PLAN_HUMAN_WI_ORIGIN or canonical_origin == PLAN_USER_INSTRUCTION_ORIGIN:
             if (not root or root == "-") and origin_notices is not None:
                 origin_notices.append(
                     f"`## {PLAN_H2_ACTION}`の人間由来行の`根拠`へ、原文の要求単位ごとの分解結果と採否を記載する:"
@@ -407,7 +406,7 @@ def has_human_action_table(content: str) -> bool:
     return any(table.header == PLAN_HUMAN_ACTION_TABLE_HEADER for table in extract_tables(lines_within(body, start, end)))
 
 
-def has_adopted_user_utterance(content: str) -> bool:
+def has_adopted_human_user_instruction(content: str) -> bool:
     body = list(iter_markdown_body_lines(content))
     headings = extract_headings(content)
     action_index = find_heading_index(headings, 2, PLAN_H2_ACTION)
@@ -427,7 +426,7 @@ def has_adopted_user_utterance(content: str) -> bool:
     origin_index = table.header.index("由来")
     decision_index = table.header.index("採否")
     return any(
-        is_user_utterance_origin(row[origin_index]) and row[decision_index] in ("採用", "部分採用")
+        row[origin_index] == "ユーザー指示" and row[decision_index] in ("採用", "部分採用")
         for row in table.rows
         if len(row) == len(table.header)
     )

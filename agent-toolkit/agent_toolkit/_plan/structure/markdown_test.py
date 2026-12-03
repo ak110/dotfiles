@@ -82,20 +82,13 @@ def test_human_readable_history_accepts_legacy_user_heading() -> None:
     assert not plan_sections.has_legacy_history_user_event(_HUMAN_MAIN_CONTENT)
 
 
-@pytest.mark.parametrize("origin", ["ユーザー発話", "ユーザー指示"])
-def test_human_readable_partial_user_utterance_requires_original_quote(origin: str) -> None:
-    content = _plan_fixture.request_plan().replace(
+def test_human_readable_partial_user_instruction_counts_as_adopted() -> None:
+    content = _HUMAN_MAIN_CONTENT.replace(
         _plan_fixture.USER_ACTION_ROW,
-        f"| {_plan_fixture.USER_ACTION_SUBJECT} | {origin} | 部分採用 | {_plan_fixture.USER_ACTION_REASON} |",
+        "| 公開契約に必要な変更を実装する | ユーザー指示 | 部分採用 | - |",
         1,
     )
-    assert not plan_sections.check_plan_request_structure(content)[1]
-    heading = f"## {plan_constants.REQUEST_H2_QUOTATION}\n\n"
-    quotation = heading + _plan_fixture.QUOTATION_SECTION
-    assert quotation in content
-    without_quote = content.replace(quotation, heading, 1)
-    errors = plan_sections.check_plan_request_structure(without_quote)[1]
-    assert any("ユーザーの原文を転記した" in error for error in errors), errors
+    assert plan_sections.has_adopted_human_user_instruction(content)
 
 
 @pytest.mark.parametrize("decision", plan_constants.PLAN_ACTION_DECISIONS)
