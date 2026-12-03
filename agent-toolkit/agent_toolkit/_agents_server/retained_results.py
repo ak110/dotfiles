@@ -285,7 +285,7 @@ async def take_for_response(
                 _warn_unreadable(message)
             if (end := result_end(entry[1])) is not None:
                 mark_published(path, end)
-            return entry[0], _public_payload(entry[1], state_root)
+            return entry[0], project_retained_result(entry[1], state_root)
 
         try:
             entry = await run_file_operation(prepare)
@@ -327,6 +327,32 @@ def read_retained_result(
         )
     except OSError, UnicodeError, ValueError:
         return None
+
+
+@contextlib.contextmanager
+def handoff_inbox(
+    root: str, session_id: str, owner: str, state_root: pathlib.Path | None
+) -> Generator[list[tuple[pathlib.Path, dict[str, Any]]]]:
+    path = results_directory(root, state_root) / f"{session_id}.json"
+    with _locked(path.parent / f".{session_id}.claim.lock"), _locked(path.with_suffix(".publish.lock")):
+        unreadable: list[str] = []
+        candidates = [(source, result) for source, result in _entries(path, unreadable=unreadable) if _owned(result, owner)]
+        if unreadable:
+            raise _UnreadableResult("; ".join(unreadable))
+        yield candidates
+
+
+def retire_handoff_inbox_result(
+    root: str, session_id: str, state_root: pathlib.Path | None, source: pathlib.Path, payload: dict[str, Any]
+) -> None:
+    if (end := result_end(payload)) is not None:
+        mark_published(results_directory(root, state_root) / f"{session_id}.json", end)
+    source.unlink(missing_ok=True)
+
+
+def read_handoff_stash(path: pathlib.Path, owner: str) -> dict[str, Any] | None:
+    payload = _read(path)
+    return payload if payload is not None and _owned(payload, owner) else None
 
 
 def _expected_turn(session_id: str, turn_seq: int | None, state_root: pathlib.Path | None) -> int | None:
@@ -413,7 +439,7 @@ def take_result(
                 if unchanged:
                     source.unlink()
                     _LOG.info("result_deleted session_id=%s writer=%s collector=%s", session_id, owner_status_file, collector)
-        return _public_payload(payload, state_root), None
+        return project_retained_result(payload, state_root), None
 
 
 def stashed_result_turn(path: pathlib.Path) -> int | None:
@@ -425,7 +451,7 @@ def stashed_result_turn(path: pathlib.Path) -> int | None:
     return end[0] if end is not None else None
 
 
-def _public_payload(payload: dict[str, Any], state_root: pathlib.Path | None) -> dict[str, Any]:
+def project_retained_result(payload: dict[str, Any], state_root: pathlib.Path | None) -> dict[str, Any]:
     from agent_toolkit._agents_server import handoff_next_action  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     session = payload.get("session")

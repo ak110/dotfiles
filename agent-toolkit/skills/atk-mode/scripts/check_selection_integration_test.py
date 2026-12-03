@@ -379,6 +379,120 @@ def test_public_command_records_integrated_lane(env: tuple[pathlib.Path, pathlib
     assert path.read_bytes() == before
 
 
+@pytest.mark.parametrize("observation_only", [False, True])
+def test_publication_ignores_lane_with_no_remaining_owned_wi(tmp_path: pathlib.Path, observation_only: bool) -> None:
+    former = {"WI": "former.md", "レーン": "lane-01", "統合状態": "統合済み"}
+    if observation_only:
+        former.update({"統合状態": "未統合", "公開後の観測担当": "統括"})
+    path = _write_selection(
+        tmp_path / "state.yaml",
+        [former, {"WI": "current.md", "レーン": "lane-02", "統合状態": "未統合"}],
+        [{"レーン": "lane-01"}, {"レーン": "lane-02", "統合状態": "統合済み"}],
+    )
+    before = path.read_bytes()
+    assert _dispatch(str(path), "--require-integrated", "--publication-lane", "lane-01") == 0
+    assert _dispatch(str(path), "--require-integrated", "--publication-lane", "lane-02") == 1
+    assert _dispatch(str(path), "--require-integrated") == 1
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("owner", ["lane-02", "lane-03"])
+def test_publication_waits_for_transferred_prior_wi(tmp_path: pathlib.Path, owner: str) -> None:
+    items = [
+        {"WI": "old.md", "レーン": "lane-01", "統合状態": "統合済み"},
+        {"WI": "moved.md", "レーン": owner, "移管元レーン": ["lane-01"]},
+        {"WI": "target.md", "レーン": "lane-02", "統合状態": "統合済み"},
+        {"WI": "other.md", "レーン": "lane-03"},
+    ]
+    costs = [
+        {"レーン": "lane-01"},
+        {"レーン": "lane-02", "先行レーン": ["lane-01"], "段階": 2},
+        {"レーン": "lane-03"},
+    ]
+    path = _write_selection(tmp_path / "state.yaml", items, costs)
+    assert _dispatch(str(path), "--require-integrated", "--publication-wi", "target.md") == 1
+    items[1]["統合状態"] = "統合済み"
+    _write_selection(path, items, costs)
+    assert _dispatch(str(path), "--require-integrated", "--publication-wi", "target.md") == 0
+
+
+@pytest.mark.parametrize("scope", [(), ("--publication-lane", "lane-03"), ("--publication-wi", "target.md")])
+def test_publication_keeps_observation_distinct_from_a_required_integrated_result(
+    tmp_path: pathlib.Path, scope: tuple[str, ...]
+) -> None:
+    items = [
+        {"WI": "old.md", "レーン": "lane-01", "統合状態": "統合済み"},
+        {"WI": "moved.md", "レーン": "lane-02", "移管元レーン": ["lane-01"], "公開後の観測担当": "統括"},
+        {"WI": "target.md", "レーン": "lane-03", "統合状態": "統合済み"},
+    ]
+    costs = [{"レーン": "lane-01"}, {"レーン": "lane-02"}, {"レーン": "lane-03", "先行レーン": ["lane-01"], "段階": 2}]
+    path = _write_selection(tmp_path / "state.yaml", items, costs)
+    assert _dispatch(str(path), "--require-integrated", *scope) == 1
+    assert _dispatch(str(path), "--require-integrated", "--publication-lane", "lane-02") == 0
+    items[1]["統合状態"] = "統合済み"
+    items[1].pop("公開後の観測担当")
+    _write_selection(path, items, costs)
+    assert _dispatch(str(path), "--require-integrated", *scope) == 0
+
+
+@pytest.mark.parametrize("scope", [(), ("--publication-lane", "lane-03")])
+def test_publication_does_not_follow_prior_of_an_observation_only_lane(tmp_path: pathlib.Path, scope: tuple[str, ...]) -> None:
+    items = [
+        {"WI": "old.md", "レーン": "lane-01", "統合状態": "統合済み"},
+        {"WI": "moved.md", "レーン": "lane-02", "移管元レーン": ["lane-01"], "公開後の観測担当": "統括"},
+        {"WI": "target.md", "レーン": "lane-03", "公開後の観測担当": "統括"},
+    ]
+    costs = [{"レーン": "lane-01"}, {"レーン": "lane-02"}, {"レーン": "lane-03", "先行レーン": ["lane-01"], "段階": 2}]
+    path = _write_selection(tmp_path / "state.yaml", items, costs)
+    assert _dispatch(str(path), "--require-integrated", *scope) == 0
+
+
+def test_publication_tracks_exact_transitive_wis_without_unrelated_lane_members(tmp_path: pathlib.Path) -> None:
+    items = [
+        {"WI": "done.md", "レーン": "lane-01", "統合状態": "統合済み"},
+        {"WI": "moved.md", "レーン": "lane-01", "統合状態": "未統合"},
+        {"WI": "target.md", "レーン": "lane-02", "統合状態": "統合済み", "移管元レーン": ["lane-01"]},
+        {"WI": "leaf.md", "レーン": "lane-03", "統合状態": "統合済み", "移管元レーン": ["lane-01", "lane-02"]},
+    ]
+    costs = [
+        {"レーン": "lane-01"},
+        {"レーン": "lane-02", "先行レーン": ["lane-01"], "段階": 2},
+        {"レーン": "lane-03", "先行レーン": ["lane-02"], "段階": 3},
+    ]
+    path = _write_selection(tmp_path / "state.yaml", items, costs)
+    selection = yaml.safe_load(path.read_text(encoding="utf-8"))
+    allocation = _initial_allocation([{**item, "レーン": "lane-01"} for item in items])
+    names = [item["WI"] for item in items]
+    allocation["不可分成分"] = [
+        {"WI": ["moved.md"], "結合条件": []},
+        {
+            "WI": [name for name in names if name != "moved.md"],
+            "結合条件": [
+                {
+                    "WI1": prior,
+                    "WI2": follower,
+                    "種別": "依存",
+                    "根拠": {
+                        "依存元": follower,
+                        "depends_on": [prior],
+                        "リポジトリ1": "github.com/test/repo",
+                        "リポジトリ2": "github.com/test/repo",
+                    },
+                }
+                for prior, follower in (("done.md", "target.md"), ("target.md", "leaf.md"))
+            ],
+        },
+    ]
+    selection["初回配分"] = allocation
+    path.write_text(yaml.safe_dump(selection, allow_unicode=True), encoding="utf-8")
+    args = (str(path), "--require-integrated")
+    assert _dispatch(*args, "--publication-wi", "leaf.md") == 0
+    assert _dispatch(*args, "--publication-lane", "lane-03") == 0
+    selection["選定"][0]["統合状態"] = "未統合"
+    path.write_text(yaml.safe_dump(selection, allow_unicode=True), encoding="utf-8")
+    assert _dispatch(*args, "--publication-wi", "leaf.md") == 1
+
+
 def test_marks_only_processed_wis_and_requires_every_wi(env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path) -> None:
     repo, notes = env
     names = ("done.md", "partial.md", "new.md")

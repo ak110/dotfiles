@@ -110,12 +110,14 @@ async def with_app_server(
     *,
     command: tuple[str, ...] | None = None,
     cwd: str | None = None,
+    environment: dict[str, str] | None = None,
 ) -> Any:
     with tempfile.TemporaryFile(mode="w+b") as diagnostics:
         try:
             process = await asyncio.create_subprocess_exec(
                 *(command if command is not None else _APP_SERVER_COMMAND),
                 cwd=cwd,
+                env=environment,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=diagnostics,
@@ -184,8 +186,10 @@ async def list_models_from_app_server() -> list[dict[str, Any]]:
     return await with_app_server(fetch_catalog)
 
 
-def list_models_at(command: tuple[str, ...], *, cwd: str | None = None) -> list[dict[str, Any]]:
-    return asyncio.run(with_app_server(fetch_catalog, command=command, cwd=cwd))
+def list_models_at(
+    command: tuple[str, ...], *, cwd: str | None = None, environment: dict[str, str] | None = None
+) -> list[dict[str, Any]]:
+    return asyncio.run(with_app_server(fetch_catalog, command=command, cwd=cwd, environment=environment))
 
 
 def list_models() -> list[dict[str, Any]]:

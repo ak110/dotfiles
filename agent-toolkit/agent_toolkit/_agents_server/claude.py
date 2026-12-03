@@ -52,6 +52,7 @@ from agent_toolkit._agents_server.session_errors import SessionInitializationTim
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState, begin_reply
 from agent_toolkit._atk import claude_connection, config_resolution
 from agent_toolkit._common import claude_connection as connection_settings
+from agent_toolkit._common import connection_limit
 from agent_toolkit._common.next_action import ActionableError
 
 __all__ = [
@@ -135,7 +136,13 @@ class ClaudeServerManager(ClaudeStream):
     ) -> SessionState:
         role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
         inherited_env = child_environment.inherited()
-        choices = claude_connection.candidates(role, env=inherited_env)
+        limit = connection_limit.current()
+        if limit is not None:
+            limit.require_match("claude", limit.kind)
+            choice = claude_connection.configured_connection(limit.kind, env=inherited_env)
+            choices = claude_connection.Candidates((choice,), role=role)
+        else:
+            choices = claude_connection.candidates(role, env=inherited_env)
         failures = list(choices.diagnostics)
         connections = choices.connections
         if (
@@ -222,16 +229,22 @@ class ClaudeServerManager(ClaudeStream):
         del fast_mode
         if existing_session is not None:
             await launch_requests.reject_stale_role_reply(existing_session)
-        selected_connection = claude_connection.apply_current_settings(
-            connection_settings.Connection(
-                existing_session.claude_connection or "inherit" if existing_session else connection_kind,
-                api_env_file or (existing_session.claude_api_env_file if existing_session else None),
-                isolation_env_files,
-            ),
-            role=(existing_session.claude_role if existing_session else None)
-            or ("orchestrator" if model_type == "cli" else "delegate"),
-            env=child_environment.inherited(),
-        )
+        limit = connection_limit.current()
+        prior_kind = (existing_session.claude_connection or "inherit") if existing_session else connection_kind
+        if limit is not None:
+            limit.require_match("claude", prior_kind)
+            selected_connection = claude_connection.configured_connection(limit.kind, env=child_environment.inherited())
+        else:
+            selected_connection = claude_connection.apply_current_settings(
+                connection_settings.Connection(
+                    existing_session.claude_connection or "inherit" if existing_session else connection_kind,
+                    api_env_file or (existing_session.claude_api_env_file if existing_session else None),
+                    isolation_env_files,
+                ),
+                role=(existing_session.claude_role if existing_session else None)
+                or ("orchestrator" if model_type == "cli" else "delegate"),
+                env=child_environment.inherited(),
+            )
         connection_kind = selected_connection.kind
         api_env_file = selected_connection.api_env_file
         isolation_env_files = selected_connection.isolation_env_files
@@ -301,6 +314,8 @@ class ClaudeServerManager(ClaudeStream):
         handoff_prompt: str = "",
         adopted_client: SdkResource | None = None,
     ) -> SessionState:
+        if limit := connection_limit.current():
+            limit.require_match("claude", connection_kind)
         diagnostic = _InitializationDiagnostic()
         if connection_kind == "subscription" and not isolation_env_files:
             isolation_env_files = claude_connection.apply_current_settings(
@@ -463,7 +478,11 @@ class ClaudeServerManager(ClaudeStream):
             previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
             await self._resume_next_turn(session, prompt, **extra)
             return {"delivery": "reply_started", "previous_result": previous}
-        if (session.terminal or held_without_pending) and _returns_to_subscription(session):
+        if (
+            connection_limit.current() is None
+            and (session.terminal or held_without_pending)
+            and _returns_to_subscription(session)
+        ):
             return await self._return_to_subscription(session, prompt, **extra)
         try:
             async with session.turn_control_lock:

@@ -35,6 +35,8 @@ Codex事情を共有ルールへ直接改訂する案は、Claude Codeへホス�
 対象にできるpluginは`marketplace.json`の`plugins[]`から導き、pluginを追加してもバージョン更新の手段を別に用意しない。
 同ディレクトリは`agent-toolkit/`を原本とする自己完結型の通常ディレクトリであり、Agent Plugins用の直下`plugin.json`と`mcp.json`を除外する。
 `.agents/plugins/marketplace.json`のCodex local sourceだけを`./agent-toolkit-codex`へ向け、Claude CodeとAgent Pluginsのsourceは`agent-toolkit/`のまま維持する。
+作業ツリーの生成物は`ak110-dotfiles-development`を、明示登録用の`.local-plugin-marketplace/`は`ak110-dotfiles`を名乗る。
+通常生成は開発用投影だけを更新し、明示登録した配布物を置き換えない。
 生成後は同scriptの`--check`でClaude Code向け原本、marketplace記述、Codex向け派生manifest、`agent-toolkit-codex/`全体の一致を確認する。
 プラグインマニフェストの検証は、Claude Code向けとCodex向けで到達できる保証の水準が異なるため手順を分ける。
 Claude Code向けは`claude plugin validate --strict`を`pyfltr`のカスタムlinter`claude-plugin-validate`から実行し、未知フィールドとメタデータ欠落を失敗として扱う。

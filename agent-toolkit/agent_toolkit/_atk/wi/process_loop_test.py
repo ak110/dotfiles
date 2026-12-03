@@ -257,6 +257,29 @@ def test_launcher_begins_schedule_segment_and_delivers_items_in_launch_prompt(
     if once:
         assert not segments and "公開の時機の項目" not in prompts[0]
         return
-    assert segments[0] == {"supports_rotation": True, "engine": "claude"}
+    assert segments[0] == {"supports_rotation": True, "engine": "claude", "preserve_integrations": False}
     assert "公開の時機の項目" in prompts[0] and process_loop_schedule.HEADING in prompts[0]
     assert "公開の時機の項目" in prompts[1]
+
+
+def test_public_cli_subscription_persists_on_retry(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    _launch(monkeypatch, [False, True], tmp_path)
+    monkeypatch.chdir(tmp_path)
+    probed: list[bool] = []
+    launched: list[bool] = []
+
+    def choose(*_args, subscription_only: bool, **_kwargs):
+        probed.append(subscription_only)
+        return "claude", "test", "medium", None, None
+
+    def run(args, *_rest, **_kwargs):
+        launched.append(args.cli_subscription)
+        return len(launched) > 1
+
+    monkeypatch.setattr(process_loop_session, "select_available_orchestrator", choose)
+    monkeypatch.setattr(process_loop_session, "run_process_session", run)
+    monkeypatch.setattr(process_loop_control, "consume_process_loop_abort", lambda: len(launched) == 2)
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "process-loop", "--cli-subscription"], home=tmp_path)
+    assert result.value.code == 0
+    assert probed == launched == [True, True]

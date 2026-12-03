@@ -5,7 +5,7 @@ import pathlib
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._agents_server import delegation_ownership as ownership
-from agent_toolkit._agents_server import handoff_wait, shared_layout
+from agent_toolkit._agents_server import handoff_wait, shared_layout, wait_receipt
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._common import process_loop_session, session_activity, session_launchers, session_registry, status_reader
 from agent_toolkit._common.next_action import ActionableError
@@ -119,7 +119,7 @@ class ServiceHandoff:
             targets = sorted(set(recorded.get(predecessor, ())) | local | {row.session_id for row in assigned})
         else:
             targets = [identifier]
-        receipts = handoff_wait.HandoffReceipts(root)
+        receipts = wait_receipt.HandoffReceipts(root)
         received = []
         skipped = []
         refresh_statusline = False
@@ -161,7 +161,13 @@ class ServiceHandoff:
                     previous_waiter = await run_file_operation(self._wait_source, previous) if existing is not None else source
                     async with ownership.lock_wait_route(root, previous_waiter):
                         wait_stashes = await run_file_operation(
-                            handoff_wait.pending_stashes, previous_waiter, target, root, owner=previous, receipts=receipts
+                            handoff_wait.pending_stashes,
+                            previous_waiter,
+                            target,
+                            root,
+                            owner=previous,
+                            receipts=receipts,
+                            include_received_results=True,
                         )
                         refresh_statusline = True
                         result = await run_file_operation(

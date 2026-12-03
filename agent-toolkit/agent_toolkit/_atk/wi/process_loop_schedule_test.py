@@ -1,3 +1,4 @@
+import json
 import pathlib
 import subprocess
 import sys
@@ -6,10 +7,15 @@ import types
 from typing import Any
 
 import pytest
+import yaml
 
+from agent_toolkit import atk
+from agent_toolkit._atk import lane
+from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.wi import process_loop_log, process_loop_schedule
 from agent_toolkit._common import process_loop_session, state_paths
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.lane_support import _invoke, _selection
 
 _START = 1_000_000.0
 _SESSION = "circuit-session"
@@ -104,7 +110,7 @@ def test_version_mismatch_and_new_work_items_are_stable():
     assert items[1].id == "new_work:awi:x.md"
 
 
-def test_merge_awis_come_first_and_repeat_every_inspection_interval():
+def test_merge_awis_repeat_without_ordering_other_work():
     context = process_loop_schedule.Context(
         _START,
         True,
@@ -113,13 +119,14 @@ def test_merge_awis_come_first_and_repeat_every_inspection_interval():
         merges=(("m.md", "github.com/o/r"),),
     )
     first = process_loop_schedule.evaluate(_START + 60, context)
-    assert _kinds(first) == ["merge", "version_mismatch", "new_work"]
-    assert "m.md" in first[0].text and "一時停止の対象外" in first[0].text
+    assert _kinds(first) == ["version_mismatch", "new_work", "merge"]
+    assert "m.md" in first[-1].text and "一時停止の対象外" in first[-1].text
+    assert "通常の着手順" in first[-1].text
     assert [item.id for item in first if item.kind == "new_work"] == ["new_work:awi:x.md"]
     same = process_loop_schedule.evaluate(_START + process_loop_schedule.INSPECTION_INTERVAL_SECONDS - 1, context)
     later = process_loop_schedule.evaluate(_START + process_loop_schedule.INSPECTION_INTERVAL_SECONDS, context)
-    assert same[0].id == first[0].id
-    assert later[0].id != first[0].id
+    assert same[-1].id == first[-1].id
+    assert later[-1].id != first[-1].id
 
 
 def test_observe_merges_selects_inbox_merge_awis_of_loop_targets(monkeypatch, tmp_path):
@@ -262,10 +269,164 @@ def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_pa
     current_notice = process_loop_schedule.evaluate(now, active)[0]
     repeat_notice = process_loop_schedule.evaluate(now + 60, active)[0]
     assert previous_notice.id != current_notice.id == repeat_notice.id
-    assert "期限を待たず" in current_notice.text and urgent in current_notice.text
+    assert urgent in current_notice.text and "未達" in current_notice.text
+    assert "現在の支障と解除条件を確認する" in current_notice.text
+    assert "期限を待たず" not in current_notice.text
+    urgent_path.write_text(
+        "---\ntype: awi\ntarget_repo: repo\npriority: urgent\n---\n## 優先の根拠\n\n公開が止まっている。復旧時に解除する。\n",
+        encoding="utf-8",
+    )
+    same_priority = process_loop_schedule.observe_repository(repo)
+    assert same_priority is not None
+    updated = process_loop_schedule.evaluate(now, process_loop_schedule.Context(now, False, (same_priority,)))[0]
+    assert updated == current_notice
     urgent_path.write_text("---\ntype: awi\ntarget_repo: other\npriority: urgent\n---\n", encoding="utf-8")
     different_target = process_loop_schedule.observe_repository(repo)
     assert different_target is not None and different_target.unpublished_urgent == ()
+
+
+def test_inspection_and_publication_keep_the_integrated_branch_after_lane_cleanup(
+    tmp_path, observed, orchestrator, monkeypatch, capsys
+):
+    del orchestrator
+    origin = git_repository.init_bare_repository(tmp_path / "origin.git")
+    work = git_repository.init_repository(
+        tmp_path / "work", initial_branch="develop", origin=str(origin), commit_message="init"
+    )
+    _push_branch(work, "develop")
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    git_repository.run_git(work, "remote", "set-head", "origin", "develop")
+    upstream_head = git_repository.git_output(work, "rev-parse", "origin/develop")
+    integration = tmp_path / "integration"
+    git_repository.run_git(work, "worktree", "add", "--no-track", "-b", "integration", str(integration), "origin/develop")
+    integrated_head = git_repository.commit_all(integration, "fix: ready\n\nWI: 20261203-100634-001.md")
+    repo = ConfiguredRepository("demo", work, work / ".git", "develop")
+    observed["repos"] = (repo,)
+    selection = tmp_path / "selection.yaml"
+    _selection(selection)
+    document = yaml.safe_load(selection.read_text(encoding="utf-8"))
+    document["初回配分"] = {"候補WI": ["20261203-100634-001.md"]}
+    selection.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+    _begin(observed)
+    assert process_loop_schedule.inspection_evidence() == ({}, [])
+
+    monkeypatch.setenv(lane.SESSION_ENV, _SESSION)
+    code, record, stderr = _invoke(
+        capsys, "create", "--integration-worktree", str(integration), "--selection-file", str(selection), "--lane", "lane-01"
+    )
+    assert code == 0 and record["integration_worktree"] == str(integration), stderr
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+    assert code == 0 and deleted["removed"] == ["lane-01"], stderr
+    assert not pathlib.Path(record["record_path"]).exists()
+    process_loop_schedule.refresh(_START + 30)
+    selections, [unconfirmed] = process_loop_schedule.inspection_evidence()
+    assert selections == {"demo@develop": selection}
+    assert unconfirmed.kind == "publication_check" and "追跡先" in unconfirmed.text
+    assert str(integration) in unconfirmed.text
+    git_repository.run_git(integration, "branch", "--set-upstream-to", "origin/develop")
+    process_loop_schedule.refresh(_START + 45)
+    _, [recovered] = process_loop_schedule.inspection_evidence()
+    assert recovered.kind == "publish" and integrated_head in recovered.text
+
+    other_selection = tmp_path / "one-shot-selection.yaml"
+    other_selection.write_text(selection.read_text(encoding="utf-8"), encoding="utf-8")
+    other_checkout = tmp_path / "one-shot-checkout"
+    git_repository.run_git(work, "worktree", "add", "--track", "-b", "one-shot", str(other_checkout), "origin/develop")
+    with monkeypatch.context() as once:
+        once.setenv(process_loop_session.ONCE_ENV, "1")
+        code, _, stderr = _invoke(
+            capsys,
+            "create",
+            "--integration-worktree",
+            str(other_checkout),
+            "--selection-file",
+            str(other_selection),
+            "--lane",
+            "lane-01",
+        )
+        assert code == 0, stderr
+        code, _, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+        assert code == 0, stderr
+    assert process_loop_schedule.inspection_evidence()[0] == selections
+    process_loop_schedule.begin_segment(_START + 60, supports_rotation=True, engine="claude", preserve_integrations=True)
+    selections, [publish] = process_loop_schedule.inspection_evidence()
+    assert selections == {"demo@develop": selection}
+    assert str(integration) in publish.text and integrated_head in publish.text and upstream_head in publish.text
+    assert "履歴が分岐" not in publish.text
+    with pytest.raises(SystemExit) as ended:
+        atk.main(["wi", "process-loop", "status"])
+    assert ended.value.code == 0
+    status = dict(line.split(": ", 1) for line in capsys.readouterr().out.splitlines() if ": " in line)
+    assert json.loads(status["巡回の選定原本"]) == {"demo@develop": str(selection)}
+    assert integrated_head in status["直近の公開観測"] and upstream_head in status["直近の公開観測"]
+
+    git_repository.run_git(integration, "branch", "--unset-upstream")
+    process_loop_schedule.refresh(_START + 90)
+    with pytest.raises(SystemExit) as ended:
+        atk.main(["wi", "process-loop", "status"])
+    assert ended.value.code == 0
+    status = dict(line.split(": ", 1) for line in capsys.readouterr().out.splitlines() if ": " in line)
+    [unconfirmed] = json.loads(status["直近の公開観測"])
+    assert unconfirmed["kind"] == "publication_check" and unconfirmed["target"] == "demo@develop"
+    assert str(integration) in unconfirmed["text"] and "追跡先" in unconfirmed["text"]
+    git_repository.run_git(integration, "branch", "--set-upstream-to", "origin/develop")
+
+    new_upstream = git_repository.commit_all(work, "fix: already published elsewhere")
+    _push_branch(work, "develop")
+    process_loop_schedule.refresh(_START + 120)
+    _, [diverged] = process_loop_schedule.inspection_evidence()
+    assert diverged.id != publish.id and "履歴が分岐" in diverged.text and new_upstream in diverged.text
+
+    git_repository.run_git(integration, "merge", "--no-edit", "origin/develop")
+    process_loop_schedule.refresh(_START + 180)
+    _, [adjusted] = process_loop_schedule.inspection_evidence()
+    assert adjusted.id != diverged.id and "履歴が分岐" not in adjusted.text
+    git_repository.run_git(integration, "push", "origin", "integration:develop")
+    process_loop_schedule.refresh(_START + 240)
+    assert process_loop_schedule.inspection_evidence() == (selections, [])
+
+    _begin(observed, _START + 300)
+    assert process_loop_schedule.inspection_evidence() == ({}, [])
+
+
+@pytest.mark.parametrize("failure", ["checkout", "upstream", "worktree", "remote_ref", "history"])
+def test_publication_observation_failure_does_not_create_candidate(tmp_path, monkeypatch, failure):
+    origin = git_repository.init_bare_repository(tmp_path / "origin.git")
+    work = git_repository.init_repository(
+        tmp_path / "work", initial_branch="develop", origin=str(origin), commit_message="init"
+    )
+    _push_branch(work, "develop")
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    integration = tmp_path / "integration"
+    git_repository.run_git(work, "worktree", "add", "--track", "-b", "integration", str(integration), "origin/develop")
+    git_repository.commit_all(integration, "fix: waiting\n\nWI: 20261203-100634-001.md")
+    repo = ConfiguredRepository("demo", work, work / ".git", "develop")
+    checkout = process_loop_schedule.IntegrationCheckout(integration, "integration", tmp_path / "selection.yaml")
+    if failure == "checkout":
+        git_repository.run_git(integration, "checkout", "--detach")
+    elif failure == "upstream":
+        git_repository.run_git(integration, "branch", "--unset-upstream")
+    elif failure == "worktree":
+        git_repository.run_git(work, "worktree", "remove", str(integration))
+    elif failure == "remote_ref":
+        git_repository.run_git(work, "update-ref", "-d", "refs/remotes/origin/develop")
+    else:
+        original_git = process_loop_schedule._git
+        monkeypatch.setattr(
+            process_loop_schedule, "_git", lambda cwd, *args: None if args[0] == "log" else original_git(cwd, *args)
+        )
+    observed = process_loop_schedule.observe_repository(repo, checkout)
+    assert observed.publication is None and not observed.unpublished_wis
+    reason = {
+        "checkout": "checkout",
+        "upstream": "追跡先",
+        "worktree": "worktree",
+        "remote_ref": "refs/remotes/origin/develop",
+        "history": "履歴を取得できない",
+    }
+    assert observed.publication_problem is not None and reason[failure] in observed.publication_problem
+    [notice] = process_loop_schedule.evaluate(_START, process_loop_schedule.Context(_START, False, (observed,)))
+    assert notice.kind == "publication_check" and "公開状況は未確認" in notice.text
 
 
 @pytest.fixture(name="orchestrator")

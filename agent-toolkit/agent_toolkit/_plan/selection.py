@@ -52,6 +52,21 @@ ADDED_WIS_KEY = "追加WI"
 ADDITION_ALLOCATIONS_KEY = "追加時の配分"
 TRANSFERRED_FROM_KEY = "移管元レーン"
 
+_OBSERVATION_PLAN_RE = re.compile(r"計画:\s*(.+?)）?\s*$")
+_ABSOLUTE_PLAN_RE = re.compile(r"(?:^|(?<=\s))`?((?:/|[A-Za-z]:[/\\]|\\\\)[^`\r\n]+?\.md)(?=$|[`\s、。）])")
+
+
+def resume_plan_path(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip() or value.strip() in {"なし", "計画なし"}:
+        return None
+    observation = _OBSERVATION_PLAN_RE.search(value) if value.startswith("反映後の観測だけが残る") else None
+    if observation is not None:
+        candidate = observation.group(1).strip().strip("`")
+        return None if candidate == "計画なし" else candidate
+    matched = _ABSOLUTE_PLAN_RE.search(value)
+    return matched.group(1) if matched is not None else None
+
+
 DEPRECATED_DECISION_KEYS: typing.Final[frozenset[str]] = frozenset(
     {
         "書込対象",
@@ -113,24 +128,95 @@ def lane_owns(item: dict[str, object], lane: object) -> bool:
     return item.get(LANE_KEY, item.get("lane")) == lane and item.get(OBSERVATION_OWNER_KEY) != OBSERVATION_OWNER_MAIN
 
 
+def wi_is_integrated(item: dict[str, object], integrated: set[str]) -> bool:
+    state = item.get(INTEGRATION_STATE_KEY)
+    if state is not None:
+        return state == INTEGRATED
+    lane = item.get(LANE_KEY, item.get("lane"))
+    return isinstance(lane, str) and lane in integrated and lane_owns(item, lane)
+
+
+def lane_remaining_wis(items: list[dict[str, object]], lane: object, integrated: set[str]) -> list[dict[str, object]]:
+    return [item for item in items if lane_owns(item, lane) and not wi_is_integrated(item, integrated)]
+
+
+def transfer_source_lanes(items: list[dict[str, object]]) -> set[str]:
+    return {lane for item in items for lane in typing.cast(list[str], item.get(TRANSFERRED_FROM_KEY, []))}
+
+
+def lane_has_self_dependency(row: dict[str, object]) -> bool:
+    lane = row.get(LANE_KEY)
+    return any(
+        isinstance(dependencies, list) and lane in dependencies
+        for dependencies in (row.get(PRIOR_LANES_KEY), row.get(START_DEPENDENCIES_KEY))
+    )
+
+
+def lane_requirements(selection: dict[str, object], predecessor: str, followers: set[str]) -> list[dict[str, object]]:
+    items = typing.cast(list[dict[str, object]], decisions(selection) or [])
+    candidates = [
+        item
+        for item in items
+        if item.get(LANE_KEY) == predecessor or predecessor in typing.cast(list[str], item.get(TRANSFERRED_FROM_KEY, []))
+    ]
+    initial = selection.get(INITIAL_ALLOCATION_KEY)
+    exact: set[str] = set()
+    if isinstance(initial, dict):
+        for group in initial.get("不可分成分", []):
+            for edge in group.get("結合条件", []):
+                evidence = edge.get("根拠", {})
+                follower = evidence.get("依存元")
+                if edge.get("種別") == "依存" and follower in followers:
+                    exact.update(name for name in (edge["WI1"], edge["WI2"]) if name != follower)
+    related = exact.intersection(str(item[WI_KEY]) for item in candidates)
+    return [item for item in candidates if not related or str(item[WI_KEY]) in related]
+
+
+def unfinished_lane_requirements(
+    selection: dict[str, object], predecessor: str, followers: set[str]
+) -> list[dict[str, object]]:
+    integrated = integrated_lanes(selection)
+    return [item for item in lane_requirements(selection, predecessor, followers) if not wi_is_integrated(item, integrated)]
+
+
+def start_dependency_lanes(selection: dict[str, object], lane: str, followers: set[str], predecessors: list[str]) -> list[str]:
+    items = typing.cast(list[dict[str, object]], decisions(selection) or [])
+    order = {str(item[WI_KEY]): index for index, item in enumerate(items)}
+    blockers: list[str] = []
+    for predecessor in predecessors:
+        if predecessor == lane:
+            raise ValueError(f"{lane}: 自身を先行レーンには指定できない")
+        requirements = unfinished_lane_requirements(selection, predecessor, followers)
+        moved_here = {str(item[WI_KEY]) for item in requirements if lane_owns(item, lane)}
+        dependent = followers - moved_here
+        if moved_here and dependent and max(order[name] for name in moved_here) >= min(order[name] for name in dependent):
+            raise ValueError(
+                f"{lane}: 移管された先行WI {sorted(moved_here)} を先に処置できない。"
+                "先行WIが別のレーンで先に処置されるか、同じレーンで後続WIより前になるよう再配分する"
+            )
+        for item in requirements:
+            if not lane_owns(item, lane):
+                owner = str(item[LANE_KEY])
+                blockers.append(predecessor if owner == lane else owner)
+    return list(dict.fromkeys(blockers))
+
+
 def pending_lanes(selection: dict[str, object]) -> list[dict[str, object]]:
     items = typing.cast(list[dict[str, object]], decisions(selection))
     costs = typing.cast(list[dict[str, object]], lane_costs(selection))
     names = [str(item[WI_KEY]) for item in items]
     lanes = [str(row[LANE_KEY]) for row in costs]
     assigned = {str(item[LANE_KEY]) for item in items} - {"なし"}
+    known = assigned | transfer_source_lanes(items)
     if len(names) != len(set(names)) or len(lanes) != len(set(lanes)) or assigned != set(lanes):
         raise ValueError("選定のWI・レーンが重複しているか、レーンの所要時間との対応が一致しない")
+    integrated = integrated_lanes(selection)
     pending = []
     for row in costs:
-        members = [item for item in items if lane_owns(item, row[LANE_KEY])]
-        if any(
-            prior not in assigned or prior == row[LANE_KEY] for prior in typing.cast(list[str], row.get(PRIOR_LANES_KEY, []))
-        ):
+        members = lane_remaining_wis(items, row[LANE_KEY], integrated)
+        if any(prior not in known or prior == row[LANE_KEY] for prior in typing.cast(list[str], row.get(PRIOR_LANES_KEY, []))):
             raise ValueError(f"{row[LANE_KEY]}: 先行レーンが存在しないか自身を指している")
-        if row.get(INTEGRATION_STATE_KEY, NOT_INTEGRATED) != INTEGRATED or any(
-            item.get(INTEGRATION_STATE_KEY) == NOT_INTEGRATED for item in members
-        ):
+        if members:
             pending.append(
                 {
                     LANE_KEY: row[LANE_KEY],

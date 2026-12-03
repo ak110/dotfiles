@@ -33,6 +33,8 @@ CODEX_HOME_DIR="${CODEX_HOME:-$HOME/.codex}"
 CODEX_PLUGIN_CACHE_ROOT="$CODEX_HOME_DIR/plugins/cache/ak110-dotfiles/agent-toolkit"
 
 CODEX_PLUGIN_UPDATED=0
+CODEX_TOOLKIT_DISABLED=0
+CODEX_MARKETPLACE_READY=0
 CODEX_SAVED_CACHE_RETRY="次回の実行が退避先から戻します。解消しない場合は退避先を変更せず、表示された内容とパスをdotfilesの作者へ報告してください。"
 
 _print_codex_restart_notice() {
@@ -173,12 +175,12 @@ for item in marketplaces:
     if isinstance(item, dict) and item.get("name") == "ak110-dotfiles" and isinstance(item.get("root"), str):
         try:
             root = pathlib.Path(item["root"]).resolve()
-            marketplace = json.loads((root / ".agents/plugins/marketplace.json").read_text(encoding="utf-8"))
+            marketplace = json.loads((root / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
             entry = next(plugin for plugin in marketplace["plugins"] if plugin.get("name") == sys.argv[2])
             source = entry["source"]
-            if source.get("source") != "local" or not isinstance(source.get("path"), str):
+            if not isinstance(source, str):
                 raise ValueError
-            plugin_root = (root / source["path"]).resolve()
+            plugin_root = (root / source).resolve()
             plugin_root.relative_to(root)
             manifest = plugin_root / ".codex-plugin/plugin.json"
             data = json.loads(manifest.read_text(encoding="utf-8"))
@@ -195,6 +197,54 @@ raise SystemExit(1)
 PY
 }
 
+_prepare_codex_marketplace() {
+    local migration status
+    [ "$CODEX_MARKETPLACE_READY" -eq 0 ] || return 0
+    if ! codex plugin marketplace add ak110/dotfiles --sparse .claude-plugin --sparse agent-toolkit --sparse agent-basics --json >/dev/null; then
+        migration=$(mktemp) || return 1
+        status=0
+        curl -fsSL "$RAW_BASE_URL/libexec/install_codex_marketplace.py" -o "$migration" &&
+            "${CODEX_JSON_PYTHON[@]}" "$migration" || status=$?
+        rm -f -- "$migration"
+        [ "$status" -eq 0 ] || return "$status"
+    fi
+    _upgrade_codex_marketplace || return $?
+    CODEX_MARKETPLACE_READY=1
+}
+
+_upgrade_codex_marketplace() {
+    local plugin_name saved_root CODEX_PLUGIN_CACHE_ROOT status=0
+    local -a saved_plugins=()
+    # marketplace upgrade は無効なプラグインのcacheも入れ替える。 pyfltr: allow-comment
+    for plugin_name in agent-basics agent-toolkit; do
+        CODEX_PLUGIN_CACHE_ROOT="$CODEX_HOME_DIR/plugins/cache/ak110-dotfiles/$plugin_name"
+        saved_root="$CODEX_HOME_DIR/.dotfiles-plugin-cache-saved/ak110-dotfiles/$plugin_name"
+        if ! _restore_codex_plugin_caches "$saved_root" "" 0; then
+            echo "$CODEX_SAVED_CACHE_RETRY 退避先: $saved_root" >&2
+            status=1
+            break
+        fi
+        saved_plugins+=("$plugin_name")
+        if ! _snapshot_codex_plugin_caches "$saved_root" "" 1; then
+            echo "マーケットプレイス更新前の旧cacheを退避できませんでした: $saved_root" >&2
+            status=1
+            break
+        fi
+    done
+    if [ "$status" -eq 0 ]; then
+        codex plugin marketplace upgrade ak110-dotfiles --json >/dev/null || status=$?
+    fi
+    for plugin_name in "${saved_plugins[@]}"; do
+        CODEX_PLUGIN_CACHE_ROOT="$CODEX_HOME_DIR/plugins/cache/ak110-dotfiles/$plugin_name"
+        saved_root="$CODEX_HOME_DIR/.dotfiles-plugin-cache-saved/ak110-dotfiles/$plugin_name"
+        if ! _restore_codex_plugin_caches "$saved_root" "" 0; then
+            echo "$CODEX_SAVED_CACHE_RETRY 退避先: $saved_root" >&2
+            status=1
+        fi
+    done
+    return "$status"
+}
+
 # 旧versionはCODEX_HOME直下の固定の退避先へ移動する。別ボリュームではmvが複製する。
 # 中断した実行が残した退避は、次回の実行が_restore_codex_plugin_cachesで戻す。
 # 目標versionはCLIが置き換えるため元の場所に残して複製し、plugin addの失敗時に戻せるようにする。
@@ -202,6 +252,7 @@ PY
 _snapshot_codex_plugin_caches() {
     local destination="$1"
     local target_version="$2"
+    local copy_only="${3:-0}"
     local cache=""
     [ -d "$CODEX_PLUGIN_CACHE_ROOT" ] || return 0
     mkdir -p "$destination" || return 1
@@ -210,7 +261,7 @@ _snapshot_codex_plugin_caches() {
         # 復元途中の複製（~restoring）など、バージョン番号でない名前は退避しない。
         case "${cache##*/}" in *'~'*) continue ;; esac
         if [ "${cache##*/}" != "$target_version" ]; then
-            mv "$cache" "$destination/" 2>/dev/null || true
+            if [ "$copy_only" -eq 0 ]; then mv "$cache" "$destination/" 2>/dev/null || true; fi
             if [ -e "$cache" ]; then
                 : >"$destination/${cache##*/}~copied" || return 1
             fi
@@ -308,6 +359,7 @@ _install_codex_plugin() {
     local CODEX_PLUGIN_ID="$plugin_name@ak110-dotfiles"
     local CODEX_PLUGIN_CACHE_ROOT="$CODEX_HOME_DIR/plugins/cache/ak110-dotfiles/$plugin_name"
     local before_state=""
+    local before_enabled=""
     local before_state_known=0
     local expected_version=""
     local after_state=""
@@ -326,13 +378,18 @@ _install_codex_plugin() {
         echo "$CODEX_SAVED_CACHE_RETRY" >&2
         return 1
     fi
-    codex plugin marketplace add ak110/dotfiles --json >/dev/null 2>&1 || true
-    codex plugin marketplace upgrade ak110-dotfiles --json >/dev/null
-    expected_version=$(_codex_expected_plugin_version "$plugin_name")
+    _prepare_codex_marketplace
     if ! before_state=$(_codex_plugin_state); then
         echo "Codex plugin更新前の状態を確認できません。" >&2
         return 1
     fi
+    before_enabled=$(_codex_state_value "$before_state" enabled) || return 1
+    if [ "$before_enabled" = "false" ]; then
+        if [ "$plugin_name" = "agent-toolkit" ]; then CODEX_TOOLKIT_DISABLED=1; fi
+        echo "Codex側の$plugin_name は無効に設定されているため、更新しません。"
+        return 0
+    fi
+    expected_version=$(_codex_expected_plugin_version "$plugin_name")
     before_state_known=1
     if [ "$plugin_name" = "agent-toolkit" ]; then
         mkdir -p "$HOME/.local/bin"
@@ -462,10 +519,12 @@ _warm_agents_server() {
     else
         echo "Claude Code plugin一覧からagents_serverのウォームアップ対象を解決できないためClaude Code分をスキップします。" >&2
     fi
-    if expected_version=$(_codex_expected_plugin_version); then
-        script_paths+=("$CODEX_PLUGIN_CACHE_ROOT/$expected_version/agent_toolkit/agents_server_mcp.py")
-    else
-        echo "Codex pluginからagents_serverのウォームアップ対象バージョンを解決できないためCodex分をスキップします。" >&2
+    if [ "$CODEX_TOOLKIT_DISABLED" -eq 0 ]; then
+        if expected_version=$(_codex_expected_plugin_version); then
+            script_paths+=("$CODEX_PLUGIN_CACHE_ROOT/$expected_version/agent_toolkit/agents_server_mcp.py")
+        else
+            echo "Codex pluginからagents_serverのウォームアップ対象バージョンを解決できないためCodex分をスキップします。" >&2
+        fi
     fi
     for script_path in "${script_paths[@]}"; do
         duplicate=0

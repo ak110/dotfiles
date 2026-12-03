@@ -142,11 +142,12 @@ CONNECTION_KINDS = ("subscription", "credits", "payg")
 
 CONNECTION_DEFAULTS = {
     "codex_payg_provider": "",
+    "codex_explicit_credits_provider": "",
 }
 
 ARRAY_KEYS = SERVE_HOSTS_KEYS
 
-PROVIDER_KEYS = frozenset({"codex_payg_provider"})
+PROVIDER_KEYS = frozenset({"codex_payg_provider", "codex_explicit_credits_provider"})
 
 PAYG_BUDGET_KEYS = frozenset(payg_budget.budget_setting_key(engine) for engine in payg_budget.ENGINES)
 
@@ -208,6 +209,7 @@ HOST_SETTING_REASONS = {
     "claude_payg_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
     "weekly_research_x_env": "資格情報を共有のリポジトリへ複製しないため",
     "codex_payg_provider": "端末ごとにCodexのconfig.tomlと使う契約が異なるため",
+    "codex_explicit_credits_provider": "端末ごとの専用providerとAPIクレジット契約に結び付くため",
     "claude_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
     "codex_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
     "claude_worker_quota_guard": "端末のアカウントごとにClaudeのリセット権を使う週だけ保護を切にできるようにするため",
@@ -429,6 +431,7 @@ _SETTING_DESCRIPTIONS = {
     "codex_fast_mode": "Codexの高速モード（autoは契約と提供期間で判定）",
     "claude_auto_reset": "Claudeのリセット権を手動で使う目安をatk config usageで示す",
     "codex_payg_provider": "Codexの従量課金用provider ID",
+    "codex_explicit_credits_provider": "Codexの--creditsでのみ使用する専用API provider ID",
     "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
     "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
     "claude_worker_quota_guard": "Claudeの週次枠が見込み90%超のペースの時に新規Claudeサブスク委譲を止めるか",

@@ -34,7 +34,7 @@ class _ThreadGc:
 @dataclasses.dataclass
 class CpuBudget:
     completed: dict[str, float] = dataclasses.field(default_factory=lambda: {"worker": 0.0, "gc": 0.0, "import": 0.0})
-    active: dict[int, tuple[float, _ThreadGc, float, float]] = dataclasses.field(default_factory=dict)
+    active: dict[int, tuple[float, _ThreadGc, float, float, int | None]] = dataclasses.field(default_factory=dict)
     lock: Any = dataclasses.field(default_factory=threading.RLock)
 
 
@@ -55,6 +55,15 @@ def activate(budget: CpuBudget) -> Generator[None]:
         _budget.reset(token)
 
 
+def _active_thread_clock_id() -> int | None:
+    if sys.platform == "linux":
+        try:
+            return time.pthread_getcpuclockid(threading.get_ident())
+        except OSError:
+            return None
+    return None
+
+
 def _owned_call(budget: CpuBudget, function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
     observed = _thread_gc()
     native = threading.get_native_id()
@@ -63,9 +72,10 @@ def _owned_call(budget: CpuBudget, function: Callable[..., Any], *args: Any, **k
         nested = native in budget.active
     if nested:
         return function(*args, **kwargs)
+    clock_id = _active_thread_clock_id()
     with budget.lock:
         started = _thread_cpu()
-        budget.active[native] = (started, observed, observed.gc_cpu, observed.import_cpu)
+        budget.active[native] = (started, observed, observed.gc_cpu, observed.import_cpu, clock_id)
     token = _pool_start.set(False)
     try:
         with activate(budget):
@@ -73,7 +83,7 @@ def _owned_call(budget: CpuBudget, function: Callable[..., Any], *args: Any, **k
     finally:
         _pool_start.reset(token)
         with budget.lock:
-            _, _, gc_before, import_before = budget.active.pop(native)
+            _, _, gc_before, import_before, _ = budget.active.pop(native)
             budget.completed["worker"] += _thread_cpu() - started
             budget.completed["gc"] += observed.gc_cpu - gc_before
             budget.completed["import"] += observed.import_cpu - import_before
@@ -277,12 +287,19 @@ def snapshot(budget: CpuBudget | None = None) -> dict[str, float]:
     with budget.lock:
         result = {**budget.completed}
 
-        if budget.active:
-            clocks = {row.id: row.user_time + row.system_time for row in _process_threads()}
-            for native, (started, worker, gc_before, import_before) in budget.active.items():
-                result["worker"] += max(0.0, clocks.get(native, started) - started)
-                result["gc"] += worker.gc_cpu - gc_before
-                result["import"] += worker.import_cpu - import_before
+        clocks: dict[int, float] | None = None
+        for native, (started, worker, gc_before, import_before, clock_id) in budget.active.items():
+            try:
+                current = time.clock_gettime(clock_id) if clock_id is not None else None
+            except OSError:
+                current = None
+            if current is None:
+                if clocks is None:
+                    clocks = {row.id: row.user_time + row.system_time for row in _process_threads()}
+                current = clocks.get(native, started)
+            result["worker"] += max(0.0, current - started)
+            result["gc"] += worker.gc_cpu - gc_before
+            result["import"] += worker.import_cpu - import_before
         return result
 
 

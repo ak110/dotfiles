@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import pathlib
@@ -37,7 +38,7 @@ lazy from agent_toolkit._atk import lane_cleanup, lane_records, status_resources
 lazy from agent_toolkit._common import markdown_headings
 lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
 lazy from agent_toolkit._hooks import work_contract
-lazy from agent_toolkit._hooks.notice_render import progress_self_check
+lazy from agent_toolkit._hooks.notice_render import new_wi_progress, progress_self_check
 lazy from agent_toolkit._hooks.notice_text import (
     PROGRESS_SELF_CHECK_DELEGATED,
     PROGRESS_SELF_CHECK_MAIN,
@@ -340,7 +341,7 @@ def _new_wi_text(
     *,
     include_current: bool = True,
     transcript_path: object = None,
-) -> tuple[str, str]:
+) -> tuple[str, str, str | None]:
     from agent_toolkit._atk.wi.listing import progress_wi_snapshot  # pylint: disable=import-outside-toplevel
     from agent_toolkit._hooks.delivered_repost_gate import (  # pylint: disable=import-outside-toplevel
         throughput_records,
@@ -365,14 +366,16 @@ def _new_wi_text(
                 unavailable = unavailable_throughput(now, initial_target_pending=True)
         progress = progress_wi_snapshot(session_id, track_merges=True, include_current=include_current)
     except ActionableError as error:
-        return f"新着WIは未確認。対象別の進行も未確認。{_progress_diagnostic(error.message, session_id)}" + unavailable, ""
+        reason = _progress_diagnostic(error.message, session_id)
+        return f"新着WIは未確認。対象別の進行も未確認。{reason}" + unavailable, "", None
     except (Exception, SystemExit) as error:  # pylint: disable=broad-exception-caught
         return (
             f"新着WIは未確認（{type(error).__name__}）。対象別の進行も未確認。`atk wi list`で確かめてください。" + unavailable,
             "",
+            None,
         )
     if progress is None:
-        return "新着WIは未確認（候補取得なし）。対象別の進行も未確認。" + unavailable, ""
+        return "新着WIは未確認（候補取得なし）。対象別の進行も未確認。" + unavailable, "", None
     try:
         point_text = (
             _point_text(session_id, progress, now, context, previous=previous, transcript_records=records)
@@ -387,7 +390,7 @@ def _new_wi_text(
     if (rows := progress.new_wis) is None:
         reason = _progress_diagnostic(progress.baseline_error or "開始時集合なし", session_id)
         text = f"新着WIは未確認（{reason}）。"
-        return text + freshness + point_text, ""
+        return text + freshness + point_text, "", None
     pending_merges, regular, tracked = classify_new_wis(rows)
     parts: list[str] = []
     if pending_merges:
@@ -396,14 +399,18 @@ def _new_wi_text(
             f"取り込み前のマージ用AWI {len(pending_merges)}件: {names}"
             "（統合だけで成果が届くため最初に取り込む。レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象外）。"
         )
-    if regular:
-        counted = f"確認分{len(regular)}件" if "new_wi" in progress.unconfirmed else f"計{len(regular)}件"
+    confirmed = "new_wi" not in progress.unconfirmed
+    delta = _notice.new_wi_delta(context, recipient, [row.filename for row in regular], confirmed=confirmed)
+    if regular or confirmed:
+        detail = f"{_DETAIL_COMMAND} -- --session-id {session_id} --category new_wi" if delta.show_details else None
         parts.append(
-            f"処理可能な新着WI: {counted}（例 {regular[0].filename}。"
-            f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category new_wi`）。"
+            new_wi_progress(
+                count=len(regular),
+                confirmed=confirmed,
+                example=delta.example,
+                detail_command=detail,
+            )
         )
-    elif "new_wi" not in progress.unconfirmed:
-        parts.append("処理可能な新着WI: 計0件。")
     if tracked:
         if len(tracked) == 1:
             parts.append(f"取り込み結果待ち（再割当不要）: {tracked[0].filename}。")
@@ -418,7 +425,7 @@ def _new_wi_text(
         parts.append(f"{CATEGORY_LABELS[key]}は未確認（例 {clip_text(reasons[0])}）。")
     if progress.unconfirmed and _DETAIL_COMMAND not in point_text:
         parts.append(f"詳しくは `{_DETAIL_COMMAND} -- --session-id {session_id}` で確認する。")
-    return " ".join(parts) + freshness + point_text, _answered_wi_text(session_id, rows, process_loop=True)
+    return " ".join(parts) + freshness + point_text, _answered_wi_text(session_id, rows, process_loop=True), delta.snapshot
 
 
 def _answered_wi_text(session_id: str, rows: tuple[NewWorkItem, ...], *, process_loop: bool) -> str:
@@ -564,9 +571,9 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
     parent_notice = main_agent and not is_delegated(os.environ)
     instruction = PROGRESS_SELF_CHECK_MAIN if parent_notice else PROGRESS_SELF_CHECK_DELEGATED
     is_process_loop = parent_notice and process_loop_session.is_identified_process_loop_session(session_id, os.environ)
-    new_wis, answered = "", ""
+    new_wis, answered, snapshot = "", "", None
     if is_process_loop:
-        new_wis, answered = _new_wi_text(
+        new_wis, answered, snapshot = _new_wi_text(
             session_id,
             agent_id,
             current_time,
@@ -580,6 +587,9 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
     load = claim_service_load_notice(session_id, now=current_time) if parent_notice and is_process_loop else ""
     contract = _contract_notice(session_id, include_corrections=is_process_loop) if agent_id == MAIN_AGENT_ID else ""
     substance = contract + new_wis + instruction + PROGRESS_SELF_CHECK_RECORDS + orphans + load
+    identity = f"{current_time}\n{substance}{answered}" if answered else substance
+    if snapshot is not None:
+        identity = json.dumps((identity, snapshot), ensure_ascii=False)
     with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
         text = _llm_notice(
             progress_self_check(
@@ -589,6 +599,8 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
                 answered=answered,
             ),
             tag="notice",
-            repeat_identity=substance if not answered else f"{current_time}\n{substance}{answered}",
+            repeat_identity=identity,
         )
+    if snapshot is not None:
+        _notice.stage_new_wi_snapshot(text, session_id, agent_id, snapshot)
     return text or None

@@ -23,14 +23,17 @@
    ホームなどプロジェクト外のcwdでは、対象のプロジェクトスキルを明示的に読み込み、通常のプロジェクトhookが担う確認を自分で行う。
    WorktreeCreateとWorktreeRemoveは、対象の設定を読む既存の`atk`操作で実行する。
 5. 統括は全対象の配分、選定結果と成果の検収、公開・CI・報告を所有し、対象数にかかわらず各対象・系統のレーン（`exec`）と公開担当を直接起動・管理する。
-   統括は配分と検収だけを行い、製品の編集・検証・統合・公開は規模によらずレーン担当と公開担当へ出す（2026-12-01のユーザー回答）。
+   統括は`agent-toolkit:atk-mode/SKILL.md`「入口ごとの役割」の責任と境界を守る。
+   製品の編集・検証・統合・公開は規模によらずレーン担当と公開担当に任せる。
 6. 各対象は、process-wiの「実行順」に従い、対象ごとの専用レーンで処理し、取り込み時のCLIの上限で増減する。
    取得した候補・readiness・対象worktree・対象別の`lane_session_id`を使う。
    計画・実行レビューは対象worktreeごとに分け、開始時のCI点検、監査、UWIも対象ごとに行う。
    公開・CI・リリース・延期adoptは統括の別の流れで、対象ごとに公開担当を起動して行う。
 7. 開始後は、点検担当の通知、new_workの項目、公開単位の検収のたびにレーンの過不足を見直す。
+   `agent-toolkit:process-wi/references/progress-evidence.md`「処理の妨げを解消するWI」の担当と偏りを確認し、既存の配分と統合・公開へ判断を渡す。
    追加の対象は`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で決め、手動の単回実行では同節の単回の扱い（ユーザーの明示と目標に必要な作業だけを加える）に従う。
-   初回・追加・再開とも、process-loopで「後続に使う改善の先行」を選んだ時は、同節で着手できる項目だけを起動・追送する。
+   初回・追加・再開とも、process-loopの「後続に使う改善の先行」は、同節のとおり依存するWIか書込資源が空いていないWIに限って着手を待つ。
+   独立して進められるWIの起動・追送は続ける。
    対象ごとの処理可能な件数と稼働レーン数を `atk status` で比べ、追加配分の候補を得る。
    未確認の割当・書込範囲は選定原本と照合する。
    `agent-toolkit:process-wi/references/progress-evidence.md`の点検の証拠で候補を確かめ、空き枠への新規レーン起動と、稼働中のレーンへの未着手・引き継ぎWIの重複しない配送（delegateの「停滞の検知と巻き取り」）に使う。
@@ -146,7 +149,7 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    型の対策の起草中の束と正式名待ちの状態は、候補の控え・全体作業契約・引き継ぎ記録から戻す。
    引き継ぎ・全体作業契約から対象・系統と選定原本の絶対パスを復元し、「開始と振り分け」の全対象共通の `atk wi pull` を行う。
    成功後、追加配分や待機に進む前に
-   `agent-toolkit:process-loop/references/orchestrator-runtime.md`「着手可能な未割当の照合」を行う。
+   `agent-toolkit:process-loop/references/orchestrator-recovery.md`「着手可能な未割当の照合」を行う。
    引き継ぎにWI名が無いことは候補から外す理由にしない。
    MCPの `transfer_ownership` の `predecessor_session_id` に前任を指定して子を全件引き取る。
    途中で後任が交代した場合は、起動入力の系列をたどり、引き継ぎ記録の全件と現在の所有者を突き合わせる。
@@ -174,7 +177,7 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    リポジトリ担当・レーン担当の交代と同じ管理サービス内の世代移行は、delegateの「継続と新規起動」の手順9に従う。
 3. 統括の交代では配下を保ち、通常終了の回収は単回実行とabort・ユーザーの中断に適用する。
    通常終了では、配下のwriterと公開の結果を回収する。
-   中断時に続ける範囲は`agent-toolkit:process-loop/references/orchestrator-runtime.md`「中断と終了」に従う。
+   中断時に続ける範囲は`agent-toolkit:process-loop/references/orchestrator-recovery.md`「中断と終了」に従う。
    通常終了では、統括自身も対象への書き込みを終えたことを確かめてから、セッション終了前に所有を解放する。
    対象ごとに `atk lane delete --session-id <レーン所有session> --repo <統合先worktree>` で回収する。
    異常終了で残った資源は、次の統括が「worktreeと資源」に従って判定する。

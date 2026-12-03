@@ -4,12 +4,21 @@
 
 ## Codexのlocal plugin導入
 
-dotfilesの`post_apply`によるローカルagent-toolkit導入は、Codex CLIを準備した後に`agent-toolkit-codex/`を生成し、マーケットプレイス登録とplugin導入をCodex公式CLIへ委譲する。
+dotfilesの`post_apply`によるローカルagent-toolkit導入は、Codex CLIを準備した後に`.local-plugin-marketplace/`内へ`agent-toolkit-codex/`を生成し、マーケットプレイス登録とplugin導入をCodex公式CLIへ委譲する。
 `agent-toolkit-codex/`の生成に失敗した場合は、post-applyのstep失敗として永続logへ記録し、全体を非0で終了する。
 明示的に無効なpluginは導入状態とcacheを保持し、バージョンの更新も保留する。
 明示的な再有効化後に通常の更新を再開する（[Codexガイド](../guide/codex-guide.md#プラグイン更新の反映)）。
 実際の追加・更新後に共有daemonが稼働中なら、手動の再起動を案内する。
 通常の公式CLIにはdotfilesの復旧処理が介在しないため、Linuxの適用前を含め、自動停止・再起動はしない。
+
+Codex 0.173.0の`plugin/list`は、作業場所から同名の配布元も発見し、別のバージョンのキャッシュに入れ替えることがある。
+作業ツリーの開発用IDを分離し、旧投影に正規IDのcacheを更新させない。
+単体インストーラーはGitHubの正規配布で開発用marketplaceを取得しない。
+移行するのは、既定のユーザー設定に `https://github.com/ak110/dotfiles.git` を取得範囲・参照の指定なしで登録した正規のGitマーケットプレイスだけである。
+Codex APIでユーザー設定層のリビジョンを照合し、`marketplaces.ak110-dotfiles.sparse_paths` だけを書き換える。
+通常更新のローカル登録、別のGit配布元、独自の参照や取得範囲は変更しない。
+単体インストーラーは明示的に無効にしたプラグインを再有効化しない。
+Codex 0.173.0のマーケットプレイス更新は無効なプラグインのcacheも入れ替えるため、既存のキャッシュを複製し、同じパスへ不足分を戻す。
 
 ### Codexプラグインの更新順序
 
@@ -76,7 +85,7 @@ cache version台帳、POSIXの原本接続、Windowsの原本接続とファイ�
 古いバージョンの会話を再開したときのhookは`atk-hook`の復旧が扱うが、会話の履歴が指す古いバージョンのskillなどの絶対パスまで保持する保証はない。
 
 シンボリックリンク方式は代替案として却下する。
-Codex 0.154.0はroot直下のAgent Plugins用`plugin.json`を`.codex-plugin/plugin.json`より優先し、同一rootから導入した場合は`hooks/list`が0件となる。
+Codexはroot直下のAgent Plugins用`plugin.json`を優先し、同形式のplugin hookは読み込まない。
 また、相対シンボリックリンクを含むCodex専用wrapperを公式CLIで導入すると、snapshotには`.codex-plugin`だけが残り、リンク先のhook・skill・実行資源が含まれない。
 そのため、`agent-toolkit-codex/`は全資源を通常ファイルとして生成し、公式CLIへスナップショットとバージョン別のキャッシュの管理を委ねる。
 再検証はCodex CLI 0.154.0で`pytools/_internal/codex_plugin_manifests_proxy_test.py`の`test_codex_0154_registers_all_hooks_independent_of_project_trust`を実行する。

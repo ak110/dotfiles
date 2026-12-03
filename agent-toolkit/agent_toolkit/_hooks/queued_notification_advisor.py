@@ -7,11 +7,11 @@ import json
 import os
 import re
 
-from agent_toolkit._hooks.notice import _WARN_TAG
+from agent_toolkit._hooks.notice import _WARN_TAG, snapshot_names, stage_delivery
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk.agents_exit_session import function_hook_paths
 lazy from agent_toolkit._common import delegated_session
-lazy from agent_toolkit._common.session_state import read_state, update_state
+lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._hooks import background_tasks as _background_tasks
 lazy from agent_toolkit._hooks import transcript_scan as _transcript_scan
 lazy from agent_toolkit._hooks.notice_render import queued_task_results
@@ -19,6 +19,7 @@ lazy from agent_toolkit._hooks.stop_session import parse_stop_session
 
 _HOOK_ID = "queued_notification_advisor"
 _SESSION_STATE_KEY = "queued_notification_notified_ids"
+_DELIVERED = "delivered"
 
 _TASK_NOTIFICATION_RE = re.compile(r"<task-notification>.*?</task-notification>", re.DOTALL)
 _TASK_ID_RE = re.compile(r"<task-id>([^<]+)</task-id>")
@@ -56,21 +57,9 @@ def _notification_target(notification: str, *, include_output_file: bool = True)
 
 def _notified_keys(state: dict) -> set[str]:
     value = state.get(_SESSION_STATE_KEY)
-    if not isinstance(value, list):
-        return set()
-    return {item for item in value if isinstance(item, str)}
-
-
-def _record_notified(session_id: str, keys: list[str]) -> None:
-
-    def _mutator(state: dict) -> dict:
-        known = state.get(_SESSION_STATE_KEY)
-        recorded = [item for item in known if isinstance(item, str)] if isinstance(known, list) else []
-        recorded.extend(key for key in keys if key not in recorded)
-        state[_SESSION_STATE_KEY] = recorded
-        return state
-
-    update_state(session_id, _mutator)
+    if isinstance(value, dict):
+        return snapshot_names(value.get(_DELIVERED))
+    return {item for item in value if isinstance(item, str)} if isinstance(value, list) else set()
 
 
 def evaluate(payload_text: str) -> tuple[str, str]:
@@ -96,24 +85,23 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     if not pending:
         return "approve", ""
 
-    _record_notified(session_id, list(pending))
-    agent_notifications = [
-        notification for notification in pending.values() if _background_tasks.is_agent_task_notification(notification, entries)
-    ]
-    file_notifications = [notification for notification in pending.values() if notification not in agent_notifications]
+    agent_ids = {key for key, text in pending.items() if _background_tasks.is_agent_task_notification(text, entries)}
     notices: list[str] = []
-    if agent_notifications:
+    for agent_tasks, keys in ((True, agent_ids), (False, pending.keys() - agent_ids)):
+        if not keys:
+            continue
         item = queued_task_results(
-            items=[_notification_target(notification, include_output_file=False) for notification in agent_notifications],
-            agent_tasks=True,
+            items=[
+                _notification_target(text, include_output_file=not agent_tasks) for key, text in pending.items() if key in keys
+            ],
+            agent_tasks=agent_tasks,
         )
-        notices.append(_notice(item, removable_cause=True, summary=item.body))
-    if file_notifications:
-        item = queued_task_results(
-            items=[_notification_target(notification) for notification in file_notifications],
-            agent_tasks=False,
-        )
-        notices.append(_notice(item, removable_cause=True, summary=item.body))
+        text = _notice(item, removable_cause=True, summary=item.body)
+        if text:
+            stage_delivery(
+                text, session_id, _SESSION_STATE_KEY, _DELIVERED, json.dumps(sorted(notified | keys)), merge_snapshot=True
+            )
+            notices.append(text)
     return "notify", "\n".join(notices)
 
 

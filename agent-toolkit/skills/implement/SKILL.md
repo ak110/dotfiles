@@ -13,6 +13,7 @@ description: >
 後段の「マージ用AWIの処理」は、process-wiがそのマージ用AWIを主作業ツリーへ取り込む手順である。
 
 ユーザーが`/atk-mode implement [入力]`を名指しした時に協調モードで行う。
+メインの責任と担当の境界は`agent-toolkit:atk-mode/SKILL.md`「入口ごとの役割」に従う。
 メインは検収済みの一時ブランチのpushとマージ用AWIの保留解除までを担当する。
 主作業ツリーへの取り込みと公開は、稼働中の`process-loop`と競合しないよう、「マージ用AWIの処理」へ渡す。
 

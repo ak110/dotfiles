@@ -75,26 +75,39 @@ def _publication_pending(
     }
     if unknown := wis - members.keys():
         raise ValueError(f"公開単位のWIが選定のレーンに無い: {sorted(unknown)}")
-    owner_lanes = {str(members[name][_selection.LANE_KEY]) for name in wis}
-    visited: set[str] = set()
-    remaining = list(lanes | owner_lanes)
-    wanted = set(lanes)
-    while remaining:
-        lane = remaining.pop()
-        if lane in visited:
-            continue
-        visited.add(lane)
-        for prior in costs[lane].get(_selection.PRIOR_LANES_KEY, []):
-            wanted.add(prior)
-            remaining.append(prior)
-    blocked = [row for row in pending if row[_selection.LANE_KEY] in wanted]
     integrated = _selection.integrated_lanes(selection)
+    if not lanes and not wis:
+        lanes = set(costs)
+    blocked = [row for row in pending if row[_selection.LANE_KEY] in lanes]
+    reported = {str(name) for row in blocked for name in typing.cast(list[str], row[_selection.WI_KEY])}
+    visited: set[tuple[str, frozenset[str]]] = set()
+    selected_by_lane: dict[str, set[str]] = {}
+    for name, item in members.items():
+        lane = str(item[_selection.LANE_KEY])
+        if lane in lanes:
+            selected_by_lane.setdefault(lane, set()).add(name)
+    remaining = [(lane, frozenset(names)) for lane, names in selected_by_lane.items()]
     for name in sorted(wis):
         item = members[name]
-        lane = str(item[_selection.LANE_KEY])
-        default = _selection.INTEGRATED if lane in integrated else _selection.NOT_INTEGRATED
-        if lane not in wanted and item.get(_selection.INTEGRATION_STATE_KEY, default) != _selection.INTEGRATED:
-            blocked.append({_selection.WI_KEY: name, _selection.LANE_KEY: lane})
+        owner = str(item[_selection.LANE_KEY])
+        remaining.append((owner, frozenset((name,))))
+        if name not in reported and not _selection.wi_is_integrated(item, integrated):
+            blocked.append({_selection.WI_KEY: name, _selection.LANE_KEY: owner})
+            reported.add(name)
+    while remaining:
+        lane, followers = remaining.pop()
+        if (lane, followers) in visited:
+            continue
+        visited.add((lane, followers))
+        for prior in costs[lane].get(_selection.PRIOR_LANES_KEY, []):
+            for item in _selection.lane_requirements(selection, prior, set(followers)):
+                name, owner = str(item[_selection.WI_KEY]), str(item[_selection.LANE_KEY])
+                if name not in reported and not _selection.wi_is_integrated(item, integrated):
+                    blocked.append({_selection.WI_KEY: name, _selection.LANE_KEY: owner})
+                    reported.add(name)
+                for related in dict.fromkeys((prior, owner)):
+                    if related in costs:
+                        remaining.append((related, frozenset((name,))))
     return blocked
 
 
@@ -269,10 +282,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             selection = load_selection(args.selection_file)
             pending = _selection.pending_lanes(selection)
-            if args.publication_lane is not None or args.publication_wi is not None:
-                pending = _publication_pending(
-                    selection, pending, set(args.publication_lane or []), set(args.publication_wi or [])
-                )
+            pending = _publication_pending(selection, pending, set(args.publication_lane or []), set(args.publication_wi or []))
         except (InputError, ValueError) as error:
             _next_action.report(str(error), next_action=_FIX_CONTENT)
             return 2

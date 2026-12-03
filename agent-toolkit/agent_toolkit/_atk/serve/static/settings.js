@@ -1,6 +1,6 @@
 import {BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
 import {registerScreen} from "./shell.js";
-import {button, createSettingsView, rowDirty} from "./settings_view.js";
+import {button, createSettingsView, rowDirty, rowSavable} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
 const navigation = document.getElementById("settings-nav");
@@ -128,15 +128,15 @@ function enqueue(host, job) {
 }
 
 function showSaving(row) {
-  row.element.toggleAttribute("data-saving", row.pending > 0);
-  if (row.pending > 0) {
-    row.result.setAttribute("role", "status");
-    row.result.replaceChildren();
-    const progress = document.createElement("span");
-    progress.className = "inline-loading";
-    progress.textContent = "保存中";
-    row.result.append(progress);
-  }
+  row.element.toggleAttribute("data-saving", Boolean(row.pending));
+  if (!row.pending) return;
+  const message = rowSavable(row) ? "前の値を保存中" : "保存中";
+  if (row.result.firstElementChild?.classList.contains("inline-loading") && row.result.textContent === message) return;
+  row.result.setAttribute("role", "status");
+  const progress = document.createElement("span");
+  progress.className = "inline-loading";
+  progress.textContent = message;
+  row.result.replaceChildren(progress);
 }
 
 function showResult(row, message, failed) {
@@ -148,14 +148,14 @@ function showResult(row, message, failed) {
   }
 }
 
-// 保存要求ごとに世代番号を振り、最新の世代の結果だけを入力欄と結果の表示へ反映する。  pyfltr: allow-comment
+// 直列送信した保存のうち、最後に受け付けた操作の結果だけを入力欄と表示へ反映する。  pyfltr: allow-comment
 function saveRows(rows) {
   for (const row of rows) {
-    const generation = ++row.generation;
+    if (!rowSavable(row)) continue;
     const payload = row.payload();
     const submitted = row.inputs.map(input => input.value);
-    row.pending++;
-    showSaving(row);
+    const save = {payload, values: submitted};
+    row.pending = save;
     void enqueue(row.host, async () => {
       let message;
       let failed = false;
@@ -167,12 +167,8 @@ function saveRows(rows) {
         message = error.message;
       }
       await loadHost(row.host, {fresh: true});
-      row.pending--;
-      if (generation !== row.generation) {
-        showSaving(row);
-        updateUnsaved();
-        return;
-      }
+      if (row.pending !== save) return;
+      row.pending = null;
       const refreshed = entries.get(row.host);
       if (!failed && refreshed?.state !== "ready") {
         // 保存は成功したが読み直せなかった時は、入力した値を保存済みとして扱い、古い値へ戻さない。  pyfltr: allow-comment
@@ -227,7 +223,11 @@ function filterSettings() {
 
 function updateUnsaved() {
   const dirty = view.records().filter(record => {
-    const unsaved = record.collect().some(rowDirty);
+    const rows = record.collect();
+    const unsaved = rows.some(rowDirty);
+    if (unsaved && !rows.some(rowSavable)) record.submit.setAttribute("aria-disabled", "true");
+    else record.submit.removeAttribute("aria-disabled");
+    for (const row of rows) showSaving(row);
     record.unsaved.hidden = !unsaved;
     return unsaved;
   });
@@ -247,13 +247,16 @@ function updateUnsaved() {
       search.value = "";
       filterSettings();
       record.block.open = true;
-      record.collect().find(rowDirty)?.inputs.find(input => input.value !== input.dataset.initialValue)?.focus();
+      const row = record.collect().find(rowSavable) ?? record.collect().find(rowDirty);
+      (row?.inputs.find(input => input.value !== input.dataset.initialValue) ?? row?.inputs[0])?.focus();
     }));
   }
   unsavedList.append(button("未保存の変更を取り消す", () => {
     for (const record of dirty) {
       for (const row of record.collect()) {
-        for (const input of row.inputs) input.value = input.dataset.initialValue;
+        row.inputs.forEach((input, index) => {
+          input.value = row.pending?.values[index] ?? input.dataset.initialValue;
+        });
         if (row.result.getAttribute("role") === "alert") row.result.textContent = "";
       }
     }

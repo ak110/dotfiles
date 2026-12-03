@@ -441,6 +441,7 @@ function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
 }
 
 export function setDisplayMode(mode) {
+  if (wiState.displayMode !== mode) byId('wi-state-counts').hidden = true;
   wiState.displayMode = mode;
   byId('wi-mode-normal').checked = mode === 'normal';
   byId('wi-mode-search').checked = mode === 'search';

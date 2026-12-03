@@ -57,7 +57,9 @@ from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import usage_refresh as _usage_refresh
 from agent_toolkit._common import (
     claude_quota_guard,
+    connection_limit,
     display_time,
+    runtime_environment,
     session_launchers,
     startup_documents,
     startup_features,
@@ -85,11 +87,14 @@ __all__ = [
 
 def _refresh_claude_quota(role: str) -> None:
     try:
-        selected = next(
-            item
-            for item in _claude_connection.candidates(role, payg_mode="exclude").connections
-            if item.kind in {"subscription", "inherit"}
-        )
+        if connection_limit.current() == ("claude", "subscription"):
+            selected = _claude_connection.configured_connection("subscription")
+        else:
+            selected = next(
+                item
+                for item in _claude_connection.candidates(role, payg_mode="exclude").connections
+                if item.kind in {"subscription", "inherit"}
+            )
         _usage_refresh.refresh_claude(selected, None)
     except (OSError, ValueError, StopIteration, subprocess.TimeoutExpired) as error:
         _LOG.warning("Claudeの使用率を取得し直せないため、直近の観測で判定する: %s", error)
@@ -105,7 +110,10 @@ def _check_claude_quota(model_type: str) -> None:
     if _atk_config.resolve_mutable_setting("claude_worker_quota_guard") != "true":
         return
     role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
-    if _claude_connection.managed():
+    limit = connection_limit.current()
+    if limit is not None and limit.kind != "subscription":
+        return
+    if limit is None and _claude_connection.managed():
         available = _claude_connection.candidates(role).connections
         if not available or available[0].kind != "subscription":
             return
@@ -313,8 +321,10 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
         result_guidance = result_contract.initial_result_guidance(launch_kind, role_document or task_role)
         async with _confirm_prelaunch_failure():
             parent_model = await run_file_operation(self.launcher_model) if launch_kind == "delegate" else None
-        if model_type == "cli":
+        if connection_limit.current() is not None:
             passes: list[tuple[str, list[ModelCandidate]]] = [("all", candidates)]
+        elif model_type == "cli":
+            passes = [("all", candidates)]
         else:
             payg_candidates = await run_file_operation(_payg_pass_candidates, candidates, model_type)
             passes = [("exclude", candidates)]
@@ -432,6 +442,13 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             "cli_start_failed engine=%s model_type=%s model=%s reason=%s", engine, model_type, model, reason
                         )
                         continue
+                    if connection_limit.current() is not None:
+                        await run_file_operation(
+                            connection_limit.bind_session,
+                            session.session_id,
+                            runtime_environment.environment(),
+                            self._state_root(),
+                        )
                     if record_candidate := HANDOFF_CANDIDATE.get():
                         await record_candidate(session)
                     session.engine = engine

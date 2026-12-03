@@ -48,11 +48,13 @@ def test_configures_both_agents_without_deploying_rules(kind: str, tmp_path: pat
     expected = [
         "claude plugin marketplace add ak110/dotfiles --scope=user",
         "claude plugin marketplace update ak110-dotfiles",
+        "codex plugin marketplace add ak110/dotfiles"
+        " --sparse .claude-plugin --sparse agent-toolkit --sparse agent-basics --json",
+        "codex plugin marketplace upgrade ak110-dotfiles --json",
+        "codex plugin add agent-basics@ak110-dotfiles --json",
         "claude plugin uninstall edit-guardrails@ak110-dotfiles",
         "claude plugin install agent-toolkit@ak110-dotfiles --scope=user",
         "claude plugin update agent-toolkit@ak110-dotfiles --scope=user",
-        "codex plugin marketplace add ak110/dotfiles --json",
-        "codex plugin marketplace upgrade ak110-dotfiles --json",
         "codex plugin add agent-toolkit@ak110-dotfiles --json",
         "uv run --no-cache --no-config --no-project --python 3.15 python",
         "scripts/launch.py",
@@ -63,6 +65,7 @@ def test_configures_both_agents_without_deploying_rules(kind: str, tmp_path: pat
         index = joined.find(command, last_index + 1)
         assert index > last_index, f"未呼び出しまたは順序違反: {command!r}\nlog={joined}"
         last_index = index
+    assert joined.count("codex plugin marketplace upgrade ak110-dotfiles --json") == 1
     assert not any("claude mcp add" in line or "claude mcp remove" in line for line in read_log_lines(stub_log))
     assert result.stderr.splitlines()[-1] == "codex app-server daemon restart"
     assert result.stderr.count("Codex pluginを更新しました。") == 1

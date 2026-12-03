@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import codex, codex_providers, codex_quota, codex_start
+from agent_toolkit._agents_server import codex, codex_providers, codex_quota, codex_start, codex_weekly_reserve
 from agent_toolkit._atk import codex_connection, config
-from agent_toolkit._common import display_time, usage_observation
+from agent_toolkit._common import connection_limit, display_time, usage_observation
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
 from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
@@ -497,3 +499,54 @@ async def test_session_moves_when_its_kind_leaves_the_order_and_does_not_return(
         "openai",
         "openai",
     ]
+
+
+@pytest.mark.asyncio
+async def test_explicit_codex_connection_never_changes_to_another_provider(monkeypatch, tmp_path, provider_environment):
+    del provider_environment
+    client = ProviderClient()
+    client.allowed = True
+    set_connections(monkeypatch, "subscription,payg")
+    monkeypatch.setenv(connection_limit.ENV, "codex:subscription")
+    selected = await codex_providers.select(client.request, str(tmp_path))
+    assert selected.primary == "openai"
+    assert selected.candidates == ()
+    with pytest.raises(ValueError, match="一致しません"):
+        await codex_providers.select(client.request, str(tmp_path), primary="paid-b")
+    client.account_type = "apiKey"
+    with pytest.raises(ValueError, match="認証を確認できません"):
+        await codex_providers.select(client.request, str(tmp_path))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["subscription", "payg", "credits"])
+async def test_competing_subscription_quota_does_not_gate_exact_api_connection(monkeypatch, kind):
+    quota = AsyncMock(return_value=SimpleNamespace(reached=True, describe=lambda: "サブスクリプション週次枠"))
+    monkeypatch.setattr(codex_weekly_reserve, "current", quota)
+    monkeypatch.setenv(connection_limit.ENV, f"codex:{kind}")
+    if kind == "subscription":
+        with pytest.raises(codex_weekly_reserve.StartCandidateUnavailable, match="週次枠"):
+            await codex_weekly_reserve.check_start("delegate")
+        quota.assert_awaited_once()
+    else:
+        await codex_weekly_reserve.check_start("delegate")
+        quota.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget", ["0", "unlimited"])
+async def test_exact_payg_still_requires_its_budget_and_auth(monkeypatch, tmp_path, provider_environment, budget):
+    del provider_environment
+    client = ProviderClient()
+    set_connections(monkeypatch, "subscription,payg")
+    monkeypatch.setenv(connection_limit.ENV, "codex:payg")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", budget)
+    if budget == "0":
+        with pytest.raises(ValueError, match="週予算"):
+            await codex_providers.select(client.request, str(tmp_path))
+        return
+    result = await codex_providers.select(client.request, str(tmp_path))
+    assert (result.primary, result.candidates, result.subscription) == ("paid-b", (), False)
+    monkeypatch.delenv("TEST_PROVIDER_KEY")
+    with pytest.raises(ValueError, match="認証を確認できません"):
+        await codex_providers.select(client.request, str(tmp_path))
