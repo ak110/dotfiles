@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import service_rpc, service_transport
+from agent_toolkit._agents_server import service_forward_delivery, service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import (
     delegated_session,
@@ -390,42 +390,7 @@ def publish_service(
 
 
 def _probe(target: dict) -> str | None:
-    outcome: list[str | None] = []
-
-    def run() -> None:
-        try:
-            service_rpc.request_sync(target, "ping", {}, timeout=_PROBE_SECONDS)
-        except RuntimeError, ValueError:
-            outcome.append(None)
-        except Exception as error:
-            outcome.append(f"{type(error).__name__}: {error}")
-        else:
-            outcome.append(None)
-
-    thread = threading.Thread(target=run, daemon=True)
-    thread.start()
-    thread.join(_PROBE_SECONDS + 5)
-    return outcome[0] if outcome else f"TimeoutError: {_PROBE_SECONDS + 5}秒以内に接続できません"
-
-
-def _stalled_response(identifier: str | int, method: str, target: dict, error: str) -> dict:
-    message = (
-        f"{method}の応答が{_STALL_SECONDS:g}秒以上無く、接続先の管理サービス（generation={target.get('generation')}; "
-        f"process={target.get('process')}）が生存確認に応答しません（{error}）。配送と実行は未確定です。"
-    )
-    next_action = (
-        "同じ要求は再送しないでください。上記processの接続先世代が停止・無応答かをOSのプロセス一覧"
-        "（Linuxは`ps -o pid,stat,etime -p <pid>`）で確かめ、応答が再開すれば`atk agents show <session_id>`で"
-        "対象sessionの状態を確認してください。応答しないままならそのプロセスを処置してください。"
-        "このプロセスは自身のMCP接続の中継先です。"
-        "旧世代（`list`の`server_generations`で`current: false`）なら、処置後は現行世代へ自動で接続し直します。"
-        "現行世代なら処置するとこのMCP接続も終了し、ホストでの再接続（Claude Codeでは`/mcp`）が必要になります"
-    )
-    return {
-        "jsonrpc": "2.0",
-        "id": identifier,
-        "error": {"code": -32000, "message": with_next_action(message, next_action), "data": {"next_action": next_action}},
-    }
+    return service_forward_delivery.probe(target, _PROBE_SECONDS)
 
 
 class _StartupDiscovery:
@@ -494,6 +459,8 @@ class _Forwarder:
         self.progress = 0
         self.target: dict | None = None
         self.sent_at: dict[str | int, float] = {}
+        self.delivery_deadlines: dict[str | int, service_forward_delivery.DeliveryDeadline] = {}
+        self._peer_health = service_forward_delivery.PeerHealth()
         self.abandoned: set[str | int] = set()
         self.startup_messages: list[tuple[dict, bool]] | None = None
         self.discovery: _StartupDiscovery | None = None
@@ -501,6 +468,7 @@ class _Forwarder:
         self._discovery_listed = False
         self.local_replies: set[str | int] = set()
         self._flushing = False
+        self._send_lock = threading.Lock()
         self._output_lock = threading.Lock()
         self._stdin = os.dup(0)
         self.reader = threading.Thread(target=self._read_input, daemon=True)
@@ -531,21 +499,67 @@ class _Forwarder:
                 if self.closed or self.input_closed:
                     return
                 now = time.monotonic()
-                stale = [identifier for identifier, sent in self.sent_at.items() if now - sent >= _STALL_SECONDS]
-                target = self.target
+                stale = [
+                    key
+                    for key, sent in self.sent_at.items()
+                    if now - sent >= _STALL_SECONDS
+                    and ((deadline := self.delivery_deadlines.get(key)) is None or now >= deadline.probe_at)
+                ]
+                target, peer, health = self.target, self.peer, self._peer_health
             if not stale or target is None:
                 continue
+            started_at = time.monotonic()
             error = _probe(target)
+            if peer is not None:
+                health.observe(started_at, error is None)
             if error is None:
                 continue
             with self.condition:
-                abandoned = [(identifier, self.pending.pop(identifier)) for identifier in stale if identifier in self.pending]
+                if self.peer is not peer or self._peer_health is not health:
+                    continue
+                expired = [(key, item) for key, item in self.delivery_deadlines.items() if item.at <= time.monotonic()]
+                abandoned = [
+                    (key, self.pending.pop(key)) for key in stale if key in self.pending and key not in self.delivery_deadlines
+                ]
                 for identifier, _method in abandoned:
                     self.sent_at.pop(identifier, None)
                     self._pending_initialization.pop(identifier, None)
                     self.abandoned.add(identifier)
+            for identifier, deadline in expired:
+                self._expire_delivery(identifier, deadline)
             for identifier, method in abandoned:
-                self.output(_stalled_response(identifier, method, target, error))
+                self.output(service_forward_delivery.stalled_response(identifier, method, target, error, _STALL_SECONDS))
+
+    def _expire_delivery(self, identifier: str | int, deadline: service_forward_delivery.DeliveryDeadline) -> None:
+        with self.condition:
+            if (
+                self.closed
+                or self.input_closed
+                or self.peer is None
+                or self.delivery_deadlines.get(identifier) is not deadline
+                or not deadline.requires_fallback()
+            ):
+                return
+            self.delivery_deadlines.pop(identifier)
+            self.pending.pop(identifier, None)
+            self.sent_at.pop(identifier, None)
+            self.abandoned.add(identifier)
+        self.output(service_forward_delivery.uncertain_reply(identifier))
+
+    def _clear_delivery_deadlines(self) -> None:
+        for deadline in self.delivery_deadlines.values():
+            deadline.cancel()
+        self.delivery_deadlines.clear()
+
+    def take_unresolved(self) -> tuple[tuple[str | int, str], ...]:
+        with self.condition:
+            unresolved = tuple(self.pending.items())
+            self.pending.clear()
+            self.sent_at.clear()
+            self._clear_delivery_deadlines()
+            self.abandoned.clear()
+            self.local_replies.clear()
+            return unresolved
 
     def _read_input(self) -> None:
         buffered = b""
@@ -576,6 +590,7 @@ class _Forwarder:
 
     def _dispatch(self, message: dict) -> None:
         method = message.get("method")
+        send_now = False
         with self.condition:
             if self.closed:
                 return
@@ -596,9 +611,12 @@ class _Forwarder:
                     return
             else:
                 self.condition.wait_for(lambda: self.closed or not self._flushing)
-                if not self._start_legacy_request(message):
-                    self._send(message)
-                return
+                if self.closed or self._start_legacy_request(message):
+                    return
+                send_now = True
+        if send_now:
+            self._send(message)
+            return
         if unsupported:
             # pyfltr: allow-comment 準備中のローカル応答は旧時代のinitializeだけなので、discoverも旧時代の接続として拒否する。
             self.output({"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "Method not found"}})
@@ -658,9 +676,26 @@ class _Forwarder:
                 self._migration_inflight.discard(identifier)
 
     def _send(self, message: dict, *, already_replied: bool = False) -> None:
+        # pyfltr: allow-comment 送信が止まっても受信側は期限と応答を確定できる。書込みの直列化は状態ロックから分ける。
+        with self.condition:
+            peer = self._prepare_send(message, already_replied)
+        if peer is None:
+            return
+        with self._send_lock:
+            with self.condition:
+                if self.closed or self.peer is not peer:
+                    return
+            try:
+                service_transport.send(peer, message)
+            except OSError:
+                with self.condition:
+                    if self.peer is peer:
+                        self.peer = None
+
+    def _prepare_send(self, message: dict, already_replied: bool) -> Any:
         self.condition.wait_for(lambda: self.peer is not None or self.closed)
         if self.closed:
-            return
+            return None
         method = message.get("method")
         if method == "initialize" and "id" in message:
             self._pending_initialization[message["id"]] = message
@@ -672,19 +707,22 @@ class _Forwarder:
             else:
                 self.pending[message["id"]] = method
                 self.sent_at[message["id"]] = time.monotonic()
-        peer = self.peer
-        assert peer is not None
-        try:
-            service_transport.send(peer, message)
-        except OSError:
-            self.peer = None
+                if self.target is not None and (timeout := service_forward_delivery.wait_seconds(message)) is not None:
+                    identifier = message["id"]
+                    deadline = service_forward_delivery.DeliveryDeadline(
+                        identifier, timeout, self.target, _PROBE_SECONDS, self._peer_health, self._expire_delivery
+                    )
+                    self.delivery_deadlines[identifier] = deadline
+                    deadline.start()
+        return self.peer
 
     def _flush_startup(self, messages: list[tuple[dict, bool]]) -> None:
         try:
             for message, already_replied in messages:
                 with self.condition:
-                    if already_replied or not self._start_legacy_request(message):
-                        self._send(message, already_replied=already_replied)
+                    if not already_replied and self._start_legacy_request(message):
+                        continue
+                self._send(message, already_replied=already_replied)
         finally:
             with self.condition:
                 self._flushing = False
@@ -768,6 +806,7 @@ class _Forwarder:
             if message.get("kind") == "redirect":
                 with self.condition:
                     self.peer = None
+                with self._send_lock:
                     service_transport.send(peer, {"kind": "redirect_ack"})
                 continue
             if "method" not in message and "id" in message:
@@ -784,12 +823,17 @@ class _Forwarder:
                     if message["id"] in self.local_replies:
                         self.local_replies.discard(message["id"])
                         continue
+                    if (deadline := self.delivery_deadlines.pop(message["id"], None)) is not None:
+                        deadline.cancel()
+                        if time.monotonic() >= deadline.at and deadline.requires_fallback():
+                            message = service_forward_delivery.uncertain_reply(message["id"])
             self.output(message)
 
     def detach(self, peer: Any) -> None:
         service_transport.disconnect(peer)
         with self.condition:
             self.peer = None
+            self._peer_health = service_forward_delivery.PeerHealth()
             self._pending_initialization.clear()
 
     def close(self) -> None:
@@ -797,6 +841,7 @@ class _Forwarder:
             if self.closed:
                 return
             self.closed = True
+            self._clear_delivery_deadlines()
             if self.discovery is not None:
                 self.discovery.stop_discovery()
                 self.discovery = None
@@ -891,13 +936,7 @@ def forward(
                     if bridge.failure is not None:
                         raise bridge.failure
                     return 0
-                # 監視threadが同じidを配送未確定として返すのと競合しないよう、取り出しと消去をロック下で行う。
-                with bridge.condition:
-                    unresolved = tuple(bridge.pending.items())
-                    bridge.pending.clear()
-                    bridge.sent_at.clear()
-                    bridge.abandoned.clear()
-                    bridge.local_replies.clear()
+                unresolved = bridge.take_unresolved()
 
                 if unresolved:
                     for identifier, method in unresolved:

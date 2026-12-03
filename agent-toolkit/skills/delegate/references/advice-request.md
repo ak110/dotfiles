@@ -56,7 +56,7 @@
    依頼の内容は委譲元が持っているため、記録の全文は読まず、足りない箇所だけを`atk agents show`などで補う。
 2. 助言を返すか担当を巻き取るかを選ぶ。
    基準は継続と復旧の資料（`agent-toolkit:delegate/references/delegation-recovery.md`）の「継続と新規起動」にある。
-   待機の資料（`agent-toolkit:delegate/references/delegation-waiting.md`）の「停滞の検知と巻き取り」も基準とする。
+   待機中の観測の資料（`agent-toolkit:delegate/references/delegation-wait-monitoring.md`）の「停滞の検知と巻き取り」も基準とする。
 3. 助言を返す時は、`agents_server`の`send_message`で同じsessionへ送る。
    決めたい事項への結論と根拠を書き、委譲先が持たない事実（上位の要求、他の担当の成果など）があれば添える。
 4. 委譲先が助言と矛盾する観測を返したら、その観測を確かめてから助言を改める。

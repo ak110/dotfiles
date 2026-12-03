@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import json
 import os
@@ -10,8 +11,10 @@ import subprocess
 import sys
 import textwrap
 import time
+import types
 import typing
 
+import filelock
 import psutil
 import pytest
 
@@ -22,6 +25,74 @@ from agent_toolkit._testing.process_loop_support import set_orchestrate_environm
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _log_files, _records, _run
 
 __all__ = ["_engine_env"]
+
+
+def test_batch_log_path_update_uses_the_sweep_lock(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    manifest = session_review.directory() / "runs" / "test.json"
+    manifest.parent.mkdir(parents=True)
+    original = {"status": "running", "prepared": [{"scope_path": str(tmp_path / "scope")}]}
+    session_review.write(manifest, original)
+    read, write = session_review.read, session_review.write
+    other_owner = filelock.FileLock(session_review.directory() / "state.lock", timeout=0)
+
+    def assert_locked() -> None:
+        with pytest.raises(filelock.Timeout), other_owner:
+            pytest.fail("実行記録の更新中に別の回収処理がロックを取得した")
+
+    def read_locked(path: pathlib.Path) -> dict[str, typing.Any]:
+        assert path == manifest
+        assert_locked()
+        return read(path)
+
+    def write_locked(path: pathlib.Path, value: dict[str, typing.Any]) -> None:
+        assert path == manifest
+        assert_locked()
+        write(path, value)
+
+    monkeypatch.setattr(session_review, "read", read_locked)
+    monkeypatch.setattr(session_review, "write", write_locked)
+    monkeypatch.setattr(run_skill, "_dispatch_with_log", lambda *_args: 0)
+    args = argparse.Namespace(batch_manifest=str(manifest), skill="review-session", args=[])
+    assert run_skill._dispatch_in_environment(args) == 0
+    assert read(manifest) == {**original, "log_path": str(args.log_path)}
+
+
+@pytest.mark.parametrize("resume", [False, True], ids=["fresh", "resume"])
+@pytest.mark.parametrize("release_during_dispatch", [False, True], ids=["held", "released"])
+def test_sweep_lock_does_not_stop_batch_dispatch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, resume: bool, release_during_dispatch: bool
+) -> None:
+    manifest = session_review.directory() / "runs" / "test.json"
+    manifest.parent.mkdir(parents=True)
+    original = {"status": "running", "prepared": [{"scope_path": str(tmp_path / "scope")}]}
+    session_review.write(manifest, original)
+    owner = filelock.FileLock(session_review.directory() / "state.lock", timeout=0)
+    args = argparse.Namespace(batch_manifest=str(manifest), skill="review-session", args=[])
+    if resume:
+        args.resume_record = types.SimpleNamespace(log_path=tmp_path / "resume.log")
+    dispatched: list[pathlib.Path] = []
+
+    def execute(_args, _record, log, log_path, _progress) -> int:
+        assert owner.is_locked
+        assert session_review.read(manifest) == original
+        dispatched.append(log_path)
+        if release_during_dispatch:
+            session_review.write(manifest, {**original, "status": "resolved"})
+            owner.release()
+        log.write("child executed\n")
+        return 0
+
+    monkeypatch.setattr(run_skill, "_dispatch_with_log", execute)
+    with owner:
+        assert run_skill._dispatch_in_environment(args) == 0
+    assert dispatched == [args.log_path]
+    if resume:
+        assert args.log_path == args.resume_record.log_path
+    assert "child executed" in args.log_path.read_text(encoding="utf-8")
+    if release_during_dispatch:
+        assert session_review.read(manifest) == {**original, "status": "resolved", "log_path": str(args.log_path)}
+    else:
+        assert session_review.read(manifest) == original
 
 
 def test_child_session_does_not_inherit_process_loop_markers(

@@ -15,7 +15,7 @@ import os
 import pathlib
 import shlex
 import uuid
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Iterable, Iterator, Mapping
 from typing import Any, Literal, Self
 
 import filelock
@@ -430,11 +430,11 @@ def write(path: pathlib.Path, value: dict[str, Any]) -> None:
 
 
 @contextlib.contextmanager
-def locked() -> Generator[None]:
+def locked(*, timeout: float = 10) -> Generator[None]:
     """記録と完了を同じ短時間ロックで直列化する。"""
     root = directory()
     root.mkdir(parents=True, exist_ok=True)
-    with filelock.FileLock(str(root / "state.lock"), timeout=10, is_singleton=True):
+    with filelock.FileLock(str(root / "state.lock"), timeout=10, is_singleton=True).acquire(timeout=timeout):
         yield
 
 
@@ -814,11 +814,27 @@ def prepare_identity(host: str, session_id: str) -> dict[str, Any]:
         }
 
 
+type _BundlePaths = frozenset[pathlib.Path]
+
+
+def _active_bundles(manifests: Iterable[Mapping[str, Any]]) -> Iterator[pathlib.Path]:
+    return (
+        pathlib.Path(str(item.get("bundle_scope_path", item.get("scope_path", "")))).parent.resolve()
+        for value in manifests
+        if value.get("status") not in {"completed", "resolved"}
+        for item in value.get("prepared", [])
+    )
+
+
 def cleanup_prepared(
-    prepared: Mapping[str, Any], *, completed_before: float | None = None, allow_partial_analysis: bool = False
+    prepared: Mapping[str, Any],
+    *,
+    completed_before: float | None = None,
+    allow_partial_analysis: bool = False,
+    active_bundles: _BundlePaths | None = None,
 ) -> bool:
     try:
-        return _cleanup_prepared(prepared, completed_before=completed_before, allow_partial_analysis=allow_partial_analysis)
+        return _cleanup_prepared(prepared, completed_before, allow_partial_analysis, active_bundles)
     except (OSError, ValueError, KeyError, TypeError) as error:
         logging.getLogger(__name__).warning(
             "bundle回収を保留: %s: %s。対象の内容とアクセス権を確認し、破損した記録は原本から復元してください。"
@@ -829,29 +845,16 @@ def cleanup_prepared(
         return False
 
 
-def _cleanup_prepared(prepared: Mapping[str, Any], *, completed_before: float | None, allow_partial_analysis: bool) -> bool:
-    if prepared.get("unconfirmed_scope") and not (allow_partial_analysis and prepared.get("partial_analysis") is True):
+def _cleanup_prepared(prepared: Mapping[str, Any], before: float | None, partial: bool, active: _BundlePaths | None) -> bool:
+    if prepared.get("unconfirmed_scope") and not (partial and prepared.get("partial_analysis") is True):
         return False
     scope = pathlib.Path(str(prepared.get("bundle_scope_path", prepared["scope_path"])))
     bundle = scope.parent
     if bundle.name != "bundle" or bundle.is_symlink():
         return False
-    for manifest in (directory() / "runs").glob("*.json"):
-        try:
-            value = read(manifest)
-        except (OSError, ValueError) as error:
-            logging.getLogger(__name__).warning(
-                "bundle回収を保留: %s: %s。対象JSONの内容とアクセス権を確認し、破損した記録は原本から復元してください。"
-                "原因の解消後、atk run-skill --args batch agent-toolkit:review-session で回収を再試行できます",
-                manifest,
-                error,
-            )
-            return False
-        if value.get("status") not in {"completed", "resolved"} and any(
-            pathlib.Path(str(item.get("bundle_scope_path", item.get("scope_path", "")))).parent.resolve() == bundle.resolve()
-            for item in value.get("prepared", [])
-        ):
-            return False
+    references = active if active is not None else _active_bundles(read(p) for p in (directory() / "runs").glob("*.json"))
+    if bundle.resolve() in references:
+        return False
     names = {
         "timeline.jsonl",
         "warnings.jsonl",
@@ -864,7 +867,7 @@ def _cleanup_prepared(prepared: Mapping[str, Any], *, completed_before: float | 
     if fingerprints is None:
         try:
             previous = previous_scope(prepared)
-            if completed_before is None or previous is None or read(previous)["records"] != read(scope)["records"]:
+            if before is None or previous is None or read(previous)["records"] != read(scope)["records"]:
                 logging.getLogger(__name__).info("旧bundleを保持（成功scopeとの一致を未確認、操作不要）: %s", scope)
                 return False
         except (OSError, ValueError, KeyError) as error:
@@ -885,7 +888,7 @@ def _cleanup_prepared(prepared: Mapping[str, Any], *, completed_before: float | 
             if path.is_symlink() or not path.is_file():
                 continue
             if digest is None:
-                if completed_before is None or path.stat().st_mtime > completed_before:
+                if before is None or path.stat().st_mtime > before:
                     continue
             elif hashlib.sha256(path.read_bytes()).hexdigest() != digest:
                 continue
@@ -924,24 +927,29 @@ def sweep(*, now: float) -> None:
             if attempt.status != LaunchStatus.STARTING and now - path.stat().st_mtime > 30 * 24 * 60 * 60:
                 path.with_suffix(".log").unlink(missing_ok=True)
                 path.unlink()
-        runs = list((directory() / "runs").glob("*.json"))
+        runs = {path: read(path) for path in (directory() / "runs").glob("*.json")}
         waiting = {target["key"] for target in pending()}
         referenced: set[str] = set()
-        for path in runs:
-            value = read(path)
-            cleanup_succeeded = True
+        for path, value in runs.items():
             if (
                 value.get("status") == "failed"
                 and value.get("report_synced")
                 and all(target["key"] not in waiting for target in value["targets"])
             ):
-                value = BatchWriter(path).resolve(waiting=waiting)
+                runs[path] = BatchWriter(path).resolve(waiting=waiting)
+        active_bundles = frozenset(_active_bundles(runs.values()))
+        for path, value in runs.items():
+            cleanup_succeeded = True
             if value.get("status") not in {"completed", "resolved"}:
                 referenced.update(target["key"] for target in value["targets"])
             elif value.get("status") == "completed":
                 for prepared in value.get("prepared", []):
-                    cleaned = cleanup_prepared(prepared, completed_before=path.stat().st_mtime, allow_partial_analysis=True)
-                    cleanup_succeeded = cleaned and cleanup_succeeded
+                    cleanup_succeeded &= cleanup_prepared(
+                        prepared,
+                        completed_before=path.stat().st_mtime,
+                        allow_partial_analysis=True,
+                        active_bundles=active_bundles,
+                    )
             if (
                 cleanup_succeeded
                 and value.get("status") in {"completed", "resolved"}

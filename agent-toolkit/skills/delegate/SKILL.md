@@ -29,7 +29,8 @@ description: >
   依頼文へ入れてよい要素と重ねて書かない要素の区別、行の形式がそこにあるため。
 - 委譲先のモデルとeffortを選ぶ時と、成果が受入れ基準に届かずモデルかeffortを変える時は、`agent-toolkit:delegate/references/model-settings.md`を読む。
   工程ごとの設定、ユーザー指定による上書き、引き上げの順がそこにあるため。
-- 完了通知を処理する、待機区間を組む、待機と停滞を判定する時と、待機を開始できないか`atk agents wait`が異常の終了コードで終わった時は、`agent-toolkit:delegate/references/delegation-waiting.md`を読む（異常はそこから先へ進む）。
+- 完了通知を処理する、待機区間を組む時と、待機を開始できないか`atk agents wait`が異常の終了コードで終わった時は、`agent-toolkit:delegate/references/delegation-waiting.md`を読む（異常はそこから先へ進む）。
+- 待機中と再開時に先に進める作業を選ぶ時、外部サービスの状態変化を待つ時、委譲先の成果や所要時間を観測する時、完了通知が届かない時や停滞を判定する時は、`agent-toolkit:delegate/references/delegation-wait-monitoring.md`の該当する節を読む。
 - 委譲先の完了報告を受領して検収する時と、`気付いた改善点:`を中継する時は、`agent-toolkit:delegate/references/delegation-receiving.md`を読む。
 - 既存の担当の継続・交代・再起動、可用性の障害による代替起動、`agents_server`の再起動の時と、委譲済みの要求を自分で読む・調べる・回答する前は、`agent-toolkit:delegate/references/delegation-recovery.md`で元の担当へ戻すかを決める。
 - 起動結果を失った時、Codex CLIを直接起動する時、会話を引き継ぐforkを選ぶ時は、`agent-toolkit:delegate/references/delegation-start-recovery.md`を読む。

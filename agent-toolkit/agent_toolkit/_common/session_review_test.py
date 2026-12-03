@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 import types
+from collections import Counter
 
 import pytest
 
@@ -401,6 +402,35 @@ def test_sweep_preserves_pending_and_unfinished_references(tmp_path) -> None:
     os.utime(run, (now - 40 * 86400, now - 40 * 86400))
     session_review.sweep(now=now)
     assert not reviewed.exists() and not run.exists()
+
+
+def test_sweep_reads_each_run_once_and_keeps_bundles_referenced_by_active_run(tmp_path, monkeypatch) -> None:
+    runs = session_review.directory() / "runs"
+    manifests = (runs / "completed.json", runs / "running.json")
+    evidence = b"fixture"
+    disposable = {"timeline.jsonl": hashlib.sha256(evidence).hexdigest()}
+    files = [tmp_path / name / "bundle" / "timeline.jsonl" for name in ("unused", "in-use")]
+    for path in files:
+        path.parent.mkdir(parents=True)
+        path.write_bytes(evidence)
+    prepared = [{"scope_path": str(path.with_name("scope.json")), "disposable_bundle_files": disposable} for path in files]
+    for manifest, status, scopes in zip(manifests, ("completed", "running"), (prepared, prepared[1:]), strict=True):
+        session_review.write(manifest, {"status": status, "targets": [], "prepared": scopes})
+
+    read = session_review.read
+    calls: Counter[pathlib.Path] = Counter()
+
+    def count_reads(path: pathlib.Path) -> dict:
+        if path.parent == runs:
+            calls[path] += 1
+        return read(path)
+
+    monkeypatch.setattr(session_review, "read", count_reads)
+    session_review.sweep(now=time.time())
+
+    assert not files[0].exists()
+    assert files[1].read_bytes() == evidence
+    assert calls == Counter(manifests)
 
 
 def test_complete_rejects_history_replaced_after_prepare(tmp_path, capsys) -> None:

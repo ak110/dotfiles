@@ -238,11 +238,9 @@ def _dispatch_in_environment(args: argparse.Namespace) -> int:
         record.log_path if record is not None else _new_log_path(log_dir, skill_modes.invocation_scope(args.skill, args.args))
     )
     args.log_path = log_path
+    manifest_path = pathlib.Path(batch_manifest) if (batch_manifest := getattr(args, "batch_manifest", None)) else None
     with log_path.open("a" if record is not None else "w", encoding="utf-8") as log:
-        if manifest_path := getattr(args, "batch_manifest", None):
-            manifest = session_review.read(pathlib.Path(manifest_path))
-            manifest["log_path"] = str(log_path)
-            session_review.write(pathlib.Path(manifest_path), manifest)
+        registered = manifest_path is None or _try_register_batch_log(manifest_path, log_path)
         progress = Progress(log, sys.stderr)
         progress.message(f"ログ: {log_path.resolve()}")
         try:
@@ -252,6 +250,24 @@ def _dispatch_in_environment(args: argparse.Namespace) -> int:
             if isinstance(error, ActionableError):
                 _log_line(log, f"次の操作: {error.next_action}")
             raise
+        finally:
+            if manifest_path is not None and not registered:
+                try:
+                    if not _try_register_batch_log(manifest_path, log_path):
+                        _log_line(log, "回収と競合したため振り返り記録へのログ参照の保存を見送った")
+                except (OSError, ValueError) as error:
+                    _log_line(log, f"振り返り記録へのログ参照を保存できなかった: {error}")
+
+
+def _try_register_batch_log(path: pathlib.Path, log_path: pathlib.Path) -> bool:
+    try:
+        with session_review.locked(timeout=0):
+            manifest = session_review.read(path)
+            manifest["log_path"] = str(log_path)
+            session_review.write(path, manifest)
+    except filelock.Timeout:
+        return False
+    return True
 
 
 def _log_preflight_failure(args: argparse.Namespace, log: typing.TextIO, stage: str, detail: str, *, next_action: str) -> int:
