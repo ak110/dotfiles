@@ -59,7 +59,8 @@ def test_warmup_uses_current_launcher_for_each_installed_distribution(
         return _FakeResult(returncode=0)
 
     monkeypatch.setattr(_common, "run_subprocess", run)
-    assert _plugin_warmup.warmup(path, pathlib.Path("/host/python"), tag="warmup", arguments=("--check-dependencies",))
+    python = tmp_path / "host" / "python"
+    assert _plugin_warmup.warmup(path, python, tag="warmup", arguments=("--check-dependencies",))
     args, options = calls[0]
     assert len(calls) == 2
     assert options["timeout"] == 660.0
@@ -67,7 +68,7 @@ def test_warmup_uses_current_launcher_for_each_installed_distribution(
     assert calls[1][0][-2:] == [str(path), "--check-dependencies"]
     current_launcher = pathlib.Path(_plugin_warmup.plugin_environment.__file__).resolve().parents[2] / "scripts/launch.py"
     bootstrap = [
-        "/host/python",
+        str(python),
         str(current_launcher),
         "--project",
         str(root),
@@ -211,6 +212,34 @@ def test_failed_prepare_does_not_retry_same_key_or_skip_other_environment(tmp_pa
     assert len(prepared.failures) == 2
     for path, failure in zip(paths[:2], prepared.failures, strict=True):
         assert str(path) in failure and "--prepare" in failure and "lock denied" in failure
+
+
+def test_ready_environment_skips_prepare_but_keeps_all_targets_for_dependency_checks(tmp_path, monkeypatch):
+    paths = [_target(tmp_path / name) for name in ("first", "second", "new")]
+    ready, missing = tmp_path / "ready", tmp_path / "missing"
+    monkeypatch.setattr(_plugin_warmup, "_resolve_uv", lambda: pathlib.Path("uv"))
+    monkeypatch.setattr(_plugin_warmup, "_find_python", lambda _uv: pathlib.Path(sys.executable))
+    monkeypatch.setattr(
+        _plugin_warmup.plugin_environment,
+        "project_environment",
+        lambda root, *_args, **_kwargs: missing if root == paths[-1].parents[1] else ready,
+    )
+    monkeypatch.setattr(
+        _plugin_warmup.plugin_environment,
+        "prepared_environment_python",
+        lambda target: pathlib.Path("python") if target == ready else None,
+    )
+    calls = []
+
+    def prepare(command, **_kwargs):
+        calls.append(command)
+        return _FakeResult(returncode=0)
+
+    monkeypatch.setattr(_plugin_warmup.common, "run_subprocess", prepare)
+    prepared = _plugin_warmup.prepare_targets(lambda: paths, tag="test")
+    assert not prepared.failures
+    assert [command[-1] for command in prepared.commands] == list(map(str, paths))
+    assert [command[-2:] for command in calls] == [["--prepare", str(paths[-1])]]
 
 
 def test_async_command_preserves_output_and_failure_diagnostic(caplog):
