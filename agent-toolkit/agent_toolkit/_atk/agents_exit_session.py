@@ -478,7 +478,7 @@ def main(repo: pathlib.Path | None = None) -> int:
         print(json.dumps({"exit_session_invoked": True, "status": status, "lane_cleanup": cleanup}, separators=(",", ":")))
         _outcome.report_warning(
             "交代用の安全な終了要求を保存できなかったため停止しない",
-            next_action="終了フックの起動を確認してから `atk agents-exit-session` を再実行する",
+            next_action="終了フックの起動を確認してから `atk agents-exit-session` を再実行してください",
         )
         return 1
     if status == "unsupported":

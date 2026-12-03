@@ -204,10 +204,10 @@ def evaluate(payload_text: str) -> tuple[str, str]:
             ):
                 return "approve", ""
             return "notify_user", _notice(
-                "交代は予約済みだが、Claude Codeのローカル背景作業を確認できないため自動終了を保留した。",
+                "交代は予約済みだが、この会話のバックグラウンドタスクを確認できないため自動終了を保留した。",
                 tag="warn",
                 removable_cause=True,
-                fix="背景作業の完了通知かホストの状態を確認してから、同じ会話で `atk agents-exit-session` を実行してください。",
+                fix="タスクの完了通知かホストの状態を確認し、同じ会話で `atk agents-exit-session` を実行してください。",
             )
         if exit_session_in_entries(entries, engine) is True:
             return "approve", ""
