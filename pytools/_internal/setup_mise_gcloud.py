@@ -1,12 +1,11 @@
 import json
 import os
 import platform
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 import platformdirs
-from agent_toolkit._common import dotfiles_mode
+from agent_toolkit._common import dotfiles_mode, private_directory
 
 from pytools._internal import log_format, setup_mise_common
 
@@ -21,8 +20,7 @@ def _lacks_symlink_privilege() -> bool:
     data = Path(os.environ.get("MISE_DATA_DIR") or platformdirs.user_data_dir("mise", appauthor=False))
     try:
         data.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=data) as temporary:
-            root = Path(temporary)
+        with private_directory.temporary(data, ".gcloud-link-") as root:
             (root / "target").touch()
             try:
                 (root / "link").symlink_to("target")
