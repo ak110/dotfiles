@@ -222,11 +222,14 @@ def record_publication(assigned: Assignments, info: ResumeInfo, terminal: bool, 
     stamp = checked(partial(read_timestamp, info.session_updated_at, now), None)
     if not cwd.is_absolute() or stamp is None:
         return
+    responses = info.launch_info.final_responses
+    lines = responses[-1][1].splitlines() if responses and responses[-1][0] == info.turn_seq else []
+    head = evidence_field(lines, "ベースbranchのHEAD", bullet=False)
+    if terminal and head and OID.fullmatch(head):
+        _record_priority_publication(assigned, cwd, lines, stamp, head)
     previous = assigned.publication_results.get(cwd)
     if previous is not None and previous[0] >= stamp:
         return
-    responses = info.launch_info.final_responses
-    lines = responses[-1][1].splitlines() if responses and responses[-1][0] == info.turn_seq else []
     issue = None
     if terminal and (evidence_field(lines, "CIの結果", bullet=False) == "CI修正待ち" or lines[:1] == ["状態: incomplete"]):
         issue = "公開CIの修正待ち"
@@ -234,10 +237,7 @@ def record_publication(assigned: Assignments, info: ResumeInfo, terminal: bool, 
         issue = "公開工程が中断。CI・反映の完了と再開位置を確認する"
     elif not terminal and now - stamp >= 1800:
         issue = "公開担当は稼働中。CI・反映の進行や待機は担当の記録を確認する"
-    head = evidence_field(lines, "ベースbranchのHEAD", bullet=False)
     assigned.publication_results[cwd] = stamp, issue, head if head and OID.fullmatch(head) else None
-    if terminal and head and OID.fullmatch(head):
-        _record_priority_publication(assigned, cwd, lines, stamp, head)
 
 
 def _record_priority_publication(assigned: Assignments, cwd: pathlib.Path, lines: list[str], stamp: float, head: str) -> None:
@@ -304,7 +304,9 @@ def priority_publication(
 ) -> tuple[str, str]:
     repo = scope.repository
     identity = repo.key, name
-    if identity not in assigned.integrations:
+    known = assigned.integrations.get(identity)
+    retired = assigned.retired_priority_integrations.get((repo.key, branch, name))
+    if known is None and retired is None:
         if identity in assigned.integrated_marks:
             return "unknown", "レーンの統合レシートから公開単位を照合する"
         if name in scope.readiness.blocked_reasons:
@@ -314,8 +316,12 @@ def priority_publication(
         if name in scope.readiness.ready:
             return "ready", f"{lane} の起動可否を確認する"
         return "unknown", "選定原本とレーンの受領・統合記録を照合する"
-    integrated, _ = assigned.integrations[identity]
-    integrated_at = assigned.integration_times.get(identity)
+    if known is None and retired is not None:
+        integrated, integrated_at = retired
+    else:
+        assert known is not None
+        integrated = known[0]
+        integrated_at = assigned.integration_times.get(identity)
     candidates = sorted(
         (
             (stamp, published, stage, cwd)
@@ -406,6 +412,40 @@ def publication_common(cwd: pathlib.Path) -> pathlib.Path | None:
         return common.resolve() if output.returncode == 0 and common.is_absolute() else None
     except OSError, ValueError, subprocess.SubprocessError:
         return None
+
+
+def integrated_receipt(lines: list[str], cwd: pathlib.Path) -> tuple[str, frozenset[str]] | None:
+    if lines[:1] != ["統合完了"]:
+        return None
+    short = evidence_field(lines, "統合後のHEAD", bullet=False)
+    adopted = evidence_field(lines, "adoptしたWI", bullet=False)
+    deferred = evidence_field(lines, "adoptを延期したAWIとcommit", bullet=False)
+    if not short or not re.fullmatch(r"[0-9a-f]{7,64}", short) or adopted is None or deferred is None:
+        return None
+    pending = json.loads(deferred)
+    if not isinstance(pending, list):
+        return None
+    names = {name.strip() for name in adopted.split(",") if DATED_NAME.fullmatch(name.strip())}
+    names.update(
+        row["awi"]
+        for row in pending
+        if isinstance(row, dict) and isinstance(row.get("awi"), str) and DATED_NAME.fullmatch(row["awi"])
+    )
+    if not names:
+        return None
+    result = git.run(
+        ["rev-parse", "--verify", f"{short}^{{commit}}"],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=2.0,
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        recover_stale_lock=False,
+    )
+    head = result.stdout.strip()
+    if result.returncode != 0 or not OID.fullmatch(head):
+        return None
+    return head, frozenset(names)
 
 
 def read_receipt(

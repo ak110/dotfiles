@@ -84,6 +84,7 @@ class Assignments:
     pending_handoffs: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
     publication_results: dict[pathlib.Path, tuple[float, str | None, str | None]] = dataclasses.field(default_factory=dict)
     priority_publication: dict[tuple[str, str, str], tuple[float, str, str]] = dataclasses.field(default_factory=dict)
+    retired_priority_integrations: dict[tuple[str, str, str], tuple[str, float]] = dataclasses.field(default_factory=dict)
     selections: set[pathlib.Path] = dataclasses.field(default_factory=set)
 
     def for_wi(self, target: str, name: str) -> bool | None:
@@ -421,6 +422,36 @@ def _assign_freeform(scan: _AssignmentScan, info: ResumeInfo) -> None:
     scan.result.unassigned_sessions += 1
 
 
+def _retired_priority_lane(scan: _AssignmentScan, info: ResumeInfo, inputs: dict[str, str], selection: pathlib.Path) -> None:
+    if inputs.get("担当種別") != "レーン担当" or info.status != "completed" or not info.launch_info.final_responses:
+        return
+    turn, body = info.launch_info.final_responses[-1]
+    if turn != info.turn_seq:
+        return
+    picked = priority_selections(selection)
+    lane_label = inputs.get("レーン識別子")
+    belonging = [(branch, name) for _, branch, name, lane in picked or () if lane == lane_label]
+    cwd = pathlib.Path(inputs.get("統合先worktree", ""))
+    stamp = checked(partial(read_timestamp, info.session_updated_at, scan.now), None)
+    if not belonging or not cwd.is_absolute() or stamp is None:
+        return
+    common = progress_evidence_lifecycle.publication_common(cwd)
+    receipt = checked(partial(progress_evidence_lifecycle.integrated_receipt, body.splitlines(), cwd), None)
+    if common is None or receipt is None:
+        return
+    head, names = receipt
+    for branch, name in belonging:
+        if name not in names:
+            continue
+        keys = {key for _, directory, key in scan.by_wi.get(name, ()) if directory == common}
+        if len(keys) != 1:
+            continue
+        identity = next(iter(keys)), branch, name
+        observed = scan.result.retired_priority_integrations.get(identity)
+        if observed is None or stamp >= observed[1]:
+            scan.result.retired_priority_integrations[identity] = head, stamp
+
+
 def _assigned_session(scan: _AssignmentScan, session: str, record: object, root: pathlib.Path) -> None:
     from agent_toolkit._common import session_registry  # pylint: disable=import-outside-toplevel
 
@@ -490,15 +521,18 @@ def _assigned_session(scan: _AssignmentScan, session: str, record: object, root:
     if role != "exec":
         uncertain()
         return
+    selection = pathlib.Path(inputs.get("選定結果の出力先ファイル", ""))
+    owned_selection = selection.is_absolute() and selection.resolve().is_relative_to(root.resolve())
     lane = checked(partial(_current_lane, info, inputs, root, scan.selection_document), None)
     if lane is None:
+        if terminal and owned_selection:
+            result.selections.add(selection)
+            _retired_priority_lane(scan, info, inputs, selection)
         if active:
             uncertain()
         return
-    if selection_path := inputs.get("選定結果の出力先ファイル"):
-        selection = pathlib.Path(selection_path)
-        if selection.is_absolute() and selection.resolve().is_relative_to(root.resolve()):
-            result.selections.add(selection)
+    if owned_selection:
+        result.selections.add(selection)
     observations, integrated = lane.observations, lane.integrated
     planned = scan.plans.get(pathlib.Path(info.cwd).resolve(), set()) if active else set()
     pending = lane.pending | (planned - integrated)

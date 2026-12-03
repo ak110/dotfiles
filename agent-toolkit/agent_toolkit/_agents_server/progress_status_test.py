@@ -54,6 +54,9 @@ def test_priority_publication_matches_current_unit_branch_and_receipt(tmp_path, 
     record(assigned, tmp_path, [*fields, "CIの結果: CI成功"], 55, second)
     assert stage(scope, assigned, name, lane, branch)[0] == "awaiting_reflection"
     record(assigned, tmp_path, ["公開完了", *fields, "CIの結果: CI成功"], 60, second)
+    del assigned.integrations[repo.key, name]
+    del assigned.integration_times[repo.key, name]
+    assigned.retired_priority_integrations[repo.key, branch, name] = integrated, 20
     monkeypatch.setattr(progress_status, "_coordinator", lambda: ("fixture-coordinator", {}))
     monkeypatch.setattr(progress_evidence, "assignments", lambda *_args, **_kwargs: assigned)
     monkeypatch.setattr(
@@ -68,6 +71,21 @@ def test_priority_publication_matches_current_unit_branch_and_receipt(tmp_path, 
     assert result.value.code == 0
     (row,) = json.loads(capsys.readouterr().out)["priority_publications"]
     assert (row["wi"], row["branch"], row["stage"]) == (name, branch, "reflected")
+
+
+def test_priority_integration_receipt_recovers_oid_after_lane_worktree_cleanup(tmp_path):
+    shared = git_repository.init_repository(tmp_path / "integration")
+    head = git_repository.commit_all(shared, "integrated")
+    names = ("20261203-085921-001.md", "20261203-090107-001.md")
+    lines = [
+        "統合完了",
+        f"統合後のHEAD: {head[:9]}",
+        f"adoptしたWI: {names[0]}",
+        f'adoptを延期したAWIとcommit: [{{"awi":"{names[1]}","commit":"{head[:9]}"}}]',
+    ]
+    assert progress_evidence_lifecycle.integrated_receipt(lines, shared) == (head, frozenset(names))
+    assert progress_evidence_lifecycle.integrated_receipt(["統合準備完了", *lines[1:]], shared) is None
+    assert progress_evidence_lifecycle.integrated_receipt(lines, tmp_path) is None
 
 
 def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monkeypatch):
