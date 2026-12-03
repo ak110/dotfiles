@@ -56,6 +56,10 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     worktree = pathlib.Path(record["worktree"])
     branch = record["branch"]
     refs = _lane_records.branches(repo)
+    recovery = record.get("recovery", {})
+    resuming = recovery.get("phase") == "resuming"
+    if resuming and _lane_records.git(repo, "rev-parse", f"refs/heads/{branch}") != recovery["head"]:
+        raise ValueError("中断した専用branchのHEADが変わっている。保存した成果を確認する")
     existing_worktrees = _lane_records.worktrees(repo)
     if str(worktree) not in existing_worktrees:
         if worktree.exists():
@@ -77,7 +81,7 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
         elif record["commands"].get("create"):
             _lane_records.procedure(record, "create")
         elif branch in refs:
-            if _lane_records.git(repo, "rev-parse", f"refs/heads/{branch}") != record["initial_head"]:
+            if not resuming and _lane_records.git(repo, "rev-parse", f"refs/heads/{branch}") != record["initial_head"]:
                 raise ValueError("作成途中のbranchが開始HEADから変わっている。成果を確認して回復する")
             _lane_records.git(repo, "worktree", "add", str(worktree), branch)
         else:
@@ -86,7 +90,8 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     if _lane_records.common(worktree) != record["common_dir"]:
         raise ValueError("作成先のGit共通ディレクトリが所有記録と異なる。途中資源を保持した")
     if record.get("project_hook") and registered and registered != branch:
-        _lane_records.git(worktree, "-c", "submodule.recurse=false", "switch", "-c", branch)
+        create_args = () if resuming else ("-c",)
+        _lane_records.git(worktree, "-c", "submodule.recurse=false", "switch", *create_args, branch)
         registered = _lane_records.worktrees(repo).get(str(worktree))
     if registered == "":
         branch_arguments = () if branch in refs else ("-c",)
@@ -104,6 +109,8 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
             "entries": lane_prepare_outputs.capture(worktree, absent) if record["commands"].get("prepare") else {},
         }
     record["ready"] = True
+    if resuming:
+        record.pop("recovery")
     _lane_records.save(path, record)
 
 
@@ -181,6 +188,22 @@ def _free_slot(repo: pathlib.Path, scope: str | None, occupied: set[str], limit:
         ):
             return slot, worktree
     raise ValueError(f"上限{limit}の内側に空き番号が無い。`atk lane delete --list`で保持理由を確かめ、回収してから再実行する")
+
+
+def _resume_suspended(repo: pathlib.Path, scope: str | None, record: dict[str, typing.Any], path: pathlib.Path) -> None:
+    with _lane_records.placement_locked(record["common_dir"], scope):
+        branch_head = _lane_records.git(repo, "rev-parse", f"refs/heads/{record['branch']}")
+        if branch_head != record["recovery"]["head"]:
+            raise ValueError("中断した専用branchのHEADが変わっている。保存した成果を確認する")
+        limit = _lane_records.selection_lane_bound(pathlib.Path(record["selection_file"]))
+        slot, worktree = _free_slot(repo, scope, _occupied(record["common_dir"], path), limit)
+        _lane_records.exclude_placement(_lane_records.main_worktree(repo))
+        worktree.parent.mkdir(parents=True, exist_ok=True)
+        record.update(
+            display_lane=slot, worktree=str(worktree), hook_name=_lane_records.resource_name(slot, scope), ready=False
+        )
+        record["recovery"]["phase"] = "resuming"
+        _lane_records.save(path, record)
 
 
 def _integration_input(args: argparse.Namespace) -> tuple[pathlib.Path, str] | None:
@@ -279,6 +302,14 @@ def _create(args: argparse.Namespace, session_id: str, *, bounded: bool = False)
             _lane_records.require_selection(existing)
             if args.commands_file is not None:
                 existing["commands"] = commands
+            recovery = existing.get("recovery", {})
+            if recovery.get("suspended") and recovery.get("phase") == "started":
+                raise ValueError("中断でworktreeの解放が未完了。同じlane recover --suspendを再実行する")
+            if _lane_records.recovered(existing):
+                if bounded:
+                    _resume_suspended(repo, scope, existing, path)
+                elif recovery.get("suspended"):
+                    raise ValueError("中断した巡回レーンは--integration-worktreeで再開する")
             if not existing.get("ready"):
                 prepare(existing, path)
                 return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)

@@ -27,6 +27,7 @@ from agent_toolkit._atk.lane_records import git as _git
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
+lazy from agent_toolkit._atk import lane_publication as _lane_publication
 
 __all__ = [
     "SESSION_ENV",
@@ -100,6 +101,13 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="対象の割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると全登録。複数指定可能。",
     )
+    recover_parser.add_argument("--suspend", action="store_true", help="部分統合済みの1レーンの成果を保持して番号を空ける。")
+    publication_parser = help_text.add_command(
+        children, "integrate-publication", **help_text.HELP["atk lane integrate-publication"]
+    )
+    publication_parser.add_argument("--trial-id", required=True, help="公開準備に使った保持付き試行のID。")
+    publication_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
+    publication_parser.add_argument("--reviewed-head", required=True, help="検収済みの公開準備commitの完全OID。")
     integrate_parser = help_text.add_command(children, "integrate", **help_text.HELP["atk lane integrate"])
     integrate_parser.add_argument("--record", type=pathlib.Path, required=True, help="所有登録の絶対パス。")
     integrate_parser.add_argument(
@@ -188,6 +196,8 @@ def dispatch(args: argparse.Namespace) -> int:
         except (OSError, ValueError) as error:
             outcome.report_failure(str(error), next_action="指定したリポジトリと所有登録の保存先・読取権限を確認する")
             return 2
+    if args.lane_subcommand == "integrate-publication":
+        return _lane_publication.dispatch(args)
     session_id = args.session_id or _lane_records.current_session_id()
     if session_id is None:
         outcome.report_failure("所有sessionを解決できない", next_action="--session-idで作成したsessionを指定する")
@@ -198,7 +208,7 @@ def dispatch(args: argparse.Namespace) -> int:
         elif args.lane_subcommand == "integrate":
             result = _lane_integration.integrate(args, session_id)
         elif args.lane_subcommand == "recover":
-            result = _lane_cleanup.recover(session_id, args.lane)
+            result = _lane_cleanup.recover(session_id, args.lane, suspend=args.suspend)
         else:
             retire = getattr(args, "retire_integrated", False)
             if retire and not args.session_id:
@@ -239,6 +249,8 @@ def dispatch(args: argparse.Namespace) -> int:
         if args.lane_subcommand == "create" and is_agent_environment():
             keys = ("session_id", "lane", "record_path", "worktree", "branch", "base_branch", "initial_head", "ready", "reused")
             shown = {key: result[key] for key in keys}
+            if "integration_worktree" in result:
+                shown["integration_worktree"] = result["integration_worktree"]
             shown["display_lane"] = _lane_records.display_lane(result)
             prepare = result.get("procedure_results", {}).get("prepare")
             if prepare:

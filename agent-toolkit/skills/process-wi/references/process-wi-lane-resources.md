@@ -53,6 +53,9 @@
 
    巡回の新規・再開・追加では同じ入口を使い、返された `integration_worktree` と `base_branch` を担当の起動へ渡す。
    作成側が統合先のチェックアウト中のbranchを解決するため、`--repo` と `--base-branch` は併用しない。
+   巡回の新規配置は、初回候補数か最新の追加配分の対象数から得た上限を使う。
+   既存worktreeの引き継ぎに上限は適用せず、新規作成に必要な現行の選定情報が無ければ作り直す。
+   上限内に空きが無ければ `atk lane delete --list` の保持理由を確認し、回収できる資源を先に回収する。
    現在のチェックアウトとは別のbranchを基点にする巡回外の操作では、従来の `--repo` と `--base-branch` を使う。
    作成先は主作業ツリー配下の`.claude/worktrees/process-wi-<レーン識別子>`に固定される。
    `process-wi`は対象リポジトリごとに1つだけ起動する前提のため、別セッションや`process-loop`のworktreeから呼んでも同じパスになる。
@@ -108,6 +111,8 @@
    未回収の結果、未統合の差分、使用中、回収の失敗で保持した資源と番号は、保持理由を解消した時点で同じ回収を再実行する。
    回収で空いた番号は、次に作る割当へ`atk lane create`が回す（識別子と番号の区別は`agent-toolkit:process-wi/references/process-wi-selection.md`「対象と保存先」手順3）。
    同じthreadへの追加は、保存したcommit・計画・引き継ぎを使い、`atk lane create`で環境を作り直してから再開する。
+   自身の別作業場所と下位担当の内部の群も、受領時と巡回終了時に作成時の対応表をGitのworktree・branchと照合する。
+   独立レーンの所有登録と試行用worktreeの登録は区別して回収し、使用中・未統合・所有不明の資源には所在、保持理由、再判定条件を返す。
 2. 回収の順は、`--commands-file`に渡したdeleteコマンド、worktree、branch、以前の構成の個別managed-tempとする。
    回収時は主作業リポジトリから実体のパス、Git登録、branchの有無を照会し、全てが無いと確定した登録だけを、警告と最後に記録したHEADを残して回収する。
    組込み回収（`atk lane delete`と`atk lane recover`が行う回収）では、再生成できると判別した無視対象だけが残る登録済みレーンも回収する。

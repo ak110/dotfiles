@@ -281,6 +281,18 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": "レーン専用資源を準備して所有と回収入力を登録する。\n\n目的: レーンの専用worktreeとbranchを作成し、終了時回収の入力を登録する。レーンの作業を他の作業ツリーから隔離し、終了後に資源が残らないようにする。\n利用場面: 初期レーンを起動する前、統合済みレーンを同じ資源で再開するとき。\n対象と出力: --integration-worktree、または--repoと--base-branchの組に、lane・selection-fileを加えて指定する。専用branch・worktreeと所有session、record_pathをJSONで返す。--integration-worktreeでは、そのworktreeとチェックアウト中のbranchをintegration_worktree・base_branchとして返す。同じ登録の準備済み資源は再利用する。\n前提: --worktreeを省略すると、同じGitリポジトリの主作業ツリーの.claude/worktrees/process-wi-<lane>（系統を登録したrepositoryではprocess-wi-<統合先ブランチ>-<lane>）を作成先とし、linked worktreeから呼んでも同じパスへ解決する。WorktreeCreate hookへ渡す名前も作成先と同じ名前とする。固定作成先を別sessionの登録が保持する場合は、回収条件を満たせば回収してから同じパスへ再作成し、未統合・dirty・稼働中の資源と所有登録の無い資源は変更せず理由と回復操作を返して終了2とする。--commands-fileはcreate・prepare・deleteをキーとするJSON objectで、値はshellを使わないargv配列。各引数の{repo}・{worktree}・{branch}・{lane}を資源の値へ展開し、repoをcwdとして実行する。create手順は指定worktreeをGitへ登録し、prepareは必要な前提ファイルと環境を準備する。--timeoutの正の有限上限（省略600秒）は、固有手順（create・prepare・delete）、hook定義にtimeoutが無いWorktreeCreate・WorktreeRemove hook、atk lane integrateの最終化操作へ適用し、実行記録と両出力を保存する。hook定義のtimeoutとintegrateの検証argvは自身の上限で終わる。--reuse-recordは終了を確認した別sessionの登録を新所有sessionへ移して成果を再利用する。再利用元のworktreeが無い場合は移管せず、`atk lane delete --session-id <再利用元の所有session>`で登録を回収してから作成し直す。旧配置（個別managed-temp）の登録も同じ作成先のまま引き継ぐ。\n復元・後始末: 失敗時は資源と登録を保持して回復へ使う。統合後に選定の統合状態を保存し、session終了時に回収する。",
         "epilog": "実行例:\n\n  atk lane create --repo <リポジトリの絶対パス> --base-branch develop --lane lane-01 --selection-file <選定YAMLの絶対パス>",
     },
+    "atk lane integrate-publication": {
+        "summary": "採番・生成物だけの公開準備候補を統合する",
+        "description": (
+            "保持付き試行worktreeの公開準備commitを検証して統合する。"
+            "\n\n目的: 選定レーンを増やさず採番と生成物の同期を統合する。"
+            "\n利用場面: 公開担当が採番・生成物の同期を終えたとき。"
+            "\n対象と出力: 保持付き試行ID、統合先worktree、検収済みの完全OIDを受け取り、統合したOIDと検証原本を返す。"
+            "\n前提: atk trial-worktree create --branch --holdで統合先の確定OIDを基点に作った候補と、cleanな作業ツリーが必要。"
+            "\n復元・後始末: 統合先が進んだ場合は更新せず、最新の基点で準備と検証をやり直す。消費後はatk trial-worktree finishで回収する。"
+        ),
+        "epilog": "実行例:\n\n  atk lane integrate-publication --trial-id <ID> --target-worktree <絶対パス> --reviewed-head <完全OID>",
+    },
     "atk lane delete": {
         "summary": "所有sessionの安全なレーン資源をまとめて回収する",
         "description": "所有sessionの安全なレーン資源をまとめて回収する。\n\n目的: 記録された所有sessionのレーン資源を安全条件で回収する。未統合の成果を失わずに、不要になった作業ツリーとbranchを片付ける。\n利用場面: sessionの最後と、終了処理が保持した対象の再回収。\n対象と出力: 全登録を先に判定し、removedとretainedの理由・残る操作、実体が無いため登録だけを回収したmissing、result_pathをJSONで返す。--listでは全sessionの登録と前回結果を読み、--session-idで1所有sessionへ限定できる。読取は作成と削除を行わない。未回収がある場合は終了1、入力不正は2。\n前提: 所有登録のrepoからGitを照会する。repoが消えている場合だけ同じGit共通ディレクトリを持つ作業ツリーを使い、別リポジトリへの置き換えや照会不能は保持する。統合先branchと所有記録を代替先に置き換えない。固有のdelete手順・WorktreeRemove hookに元の場所が必要な場合は保持する。Git登録と所有記録が一致し、担当と外部プロセスが終了し、存在するworktreeがcleanで、branchが統合先へ到達するか、finalizedの統合入力HEADを保ち、選定の統合状態が統合済みであること。worktreeのパス、Git登録、branchが全て無いと確定した登録は、これらの判定を省いて回収する。worktreeのパスが無くGit登録だけが残る場合はその登録を強制解除し、branchが残る場合は統合済み判定を続ける。終了済み・未解放でcwdが対象worktree配下の委譲sessionは、所有agents_serverへ解放を要求してから使用中を再判定する。実行中・所有側無応答・解放後の残存資源は保持し、session_idと公開stop後の同じlane deleteの再実行を案内する。確認不能は保持する。\n復元・後始末: worktreeのパスが無い登録では固有delete手順を実行せず、警告と最後に記録したHEADを残す。存在する資源は固有delete手順、worktree、branch、旧配置の登録が持つ個別managed-tempの順で回収する。組込み回収では、既知のキャッシュ・仮想環境・生成出力だけが残る登録済みレーンも回収する。判別できない無視対象は保持する。WorktreeRemoveが設定された作業ツリーの撤去はhookが担う。部分失敗は登録を保持し、同じ操作で残る処理から続ける。主作業ツリー、他sessionの登録、証拠とsessionのmanaged-tempは削除しない。\n試行用worktree: --laneを省いた回収では、atk trial-worktreeで登録した試行も同じ機会に再試行し、結果をtrialsに返す。試行の保持はレーンの未回収に数えない。",
