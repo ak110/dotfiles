@@ -26,6 +26,7 @@ from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._atk import run_skill_batch
 lazy from agent_toolkit._atk import run_skill_batch_observation as _batch_observation
 lazy from agent_toolkit._atk import run_skill_state as _run_state
 
@@ -93,6 +94,7 @@ def run_locked(
 ) -> int:
     """ロックを取得した状態で候補を選び、子セッションを実行する。"""
     record = _run_state.load(args.run_id) if getattr(args, "resume_record", None) is not None else None
+    resume_cli = record is not None and (not record.launch_deferred or record.session_id is not None)
     notes: pathlib.Path | None = getattr(args, "isolated_private_notes", None)
     if record is not None and record.isolated_private_notes != notes:
         raise ValueError("再開するrun-skillの隔離先が保存した指定と一致しない")
@@ -103,7 +105,7 @@ def run_locked(
         if record.status == "completed" and not requires_weekly_result:
             _outcome.report_success(f"既に完了した実行: {record.input.run_id}（ログ: {record.log_path}）")
             return 0
-        if record.session_id is None:
+        if resume_cli and record.session_id is None:
             _outcome.report_failure("元の会話IDが未記録", next_action=f"ログ{record.log_path}で起動の成否を確認する")
             return 2
         if record.executor is not None:
@@ -210,7 +212,10 @@ def run_locked(
             exclude_unset=True, exclude=None if manifest else {"batch_analysis"}
         )
     resume_prompt = _resume_prompt(batch=bool(manifest) and scope == session_review.BATCH_SCOPE)
-    launch_prompt = resume_prompt if record is not None else goal
+    if manifest:
+        goal += f"\nbatch manifest: {manifest}"
+        resume_prompt += f"\nbatch manifest: {manifest}"
+    launch_prompt = resume_prompt if resume_cli else goal
     session_id: str | None = record.session_id if record is not None else None
     if orchestrator == "claude":
         if getattr(args, "batch_manifest", None):
@@ -222,7 +227,7 @@ def run_locked(
         argv = [
             "claude",
             "-p",
-            "--resume" if record is not None else "--session-id",
+            "--resume" if resume_cli else "--session-id",
             session_id,
             "--permission-mode",
             "auto",
@@ -247,7 +252,7 @@ def run_locked(
         argv = [
             "codex",
             "exec",
-            *(["resume"] if record is not None else []),
+            *(["resume"] if resume_cli else []),
             "--model",
             model,
             "-c",
@@ -325,6 +330,15 @@ def run_locked(
                 with contextlib.suppress(OSError, ValueError, RuntimeError):
                     log.flush()
                     observation = _batch_observation.start(pathlib.Path(batch_path), log_path)
+            launch_guard = resources.enter_context(contextlib.ExitStack())
+            if manifest and not launch_guard.enter_context(run_skill_batch.launch_access(pathlib.Path(manifest))):
+                writer.defer_launch(session_id=writer.record.session_id if resume_cli else None)
+                args.batch_launch_deferred = True
+                message = "回収と重なったため振り返りの起動を保留した"
+                action = f"回収の終了後に atk run-skill --resume {run_id} で再開する"
+                log_line(log, f"{message}（次の操作: {action}）")
+                _outcome.report_warning(message, next_action=action)
+                return 1
             try:
                 process = resources.enter_context(
                     _process_tree.process_scope(
@@ -355,10 +369,10 @@ def run_locked(
                 )
             writer.attach(executor)
             output.on_thread_id = functools.partial(writer.set_session_id, executor=executor)
-            if getattr(args, "batch_manifest", None):
-                from agent_toolkit._atk import run_skill_batch  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
+            if manifest:
                 run_skill_batch.record_executor(args, process.pid)
+            launch_guard.close()
+            resume_cli = True
             allow_connection_switch = (
                 orchestrator == "claude" and len(_connection.candidates("orchestrate", env=env, cli=True).connections) > 1
             )

@@ -35,6 +35,7 @@ from agent_toolkit._common import (
     registry_index,
     session_activity,
 )
+lazy from agent_toolkit._common import session_review
 
 _RECORD_NAME = ".sweep/last-sweep"
 _PRESSURE_RECORD_NAME = ".sweep/last-pressure"
@@ -808,6 +809,7 @@ def _sweep_locked(
         for identifier in registry_index.pending_session_ids()
         if (area := creation.find_session_temp(identifier)) is not None
     }
+    protected_sessions.update(_review_preparations(temp_root))
     deleted: list[pathlib.Path] = []
     failed: list[tuple[pathlib.Path, str]] = []
     permission_candidates: list[pathlib.Path] = []
@@ -842,6 +844,27 @@ def _sweep_locked(
     still_failed = {path for path, _reason in failed}
     candidates = tuple(path for path in permission_candidates if path in still_failed)
     return SweepResult(deleted, tuple(failed), pressure, candidates)
+
+
+def _review_preparations(temp_root: pathlib.Path) -> set[pathlib.Path]:
+    protected: set[pathlib.Path] = set()
+    for record in (session_review.directory() / "runs").glob("*.json"):
+        try:
+            batch = session_review.read(record)
+        except OSError, ValueError:
+            continue
+        items = batch.get("prepared")
+        if batch.get("status") not in ("running", "usage-limit-paused") or not isinstance(items, list):
+            continue
+        for prepared in items:
+            if not isinstance(prepared, dict) or not isinstance(value := prepared.get("work_dir"), str):
+                continue
+            path = pathlib.Path(value)
+            if path.parent == temp_root and path.name.startswith("review-batch-"):
+                protected.add(path)
+            elif path.parent.parent == temp_root and path.name.startswith("session-review-"):
+                protected.add(path.parent)
+    return protected
 
 
 def _daily_sweep(

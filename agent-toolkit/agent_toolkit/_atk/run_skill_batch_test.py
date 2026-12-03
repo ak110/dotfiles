@@ -371,6 +371,8 @@ def test_usage_limited_batch_is_preserved_until_due(tmp_path, monkeypatch, capsy
         input=types.SimpleNamespace(
             skill="agent-toolkit:review-session", arguments="batch", target_repo=None, run_id=state["run_id"]
         ),
+        status="interrupted",
+        executor=None,
         remaining=30,
         work_dir=tmp_path,
     )

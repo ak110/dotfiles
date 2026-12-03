@@ -8,6 +8,7 @@ import os
 import pathlib
 import sys
 import time
+from collections.abc import Generator
 from typing import Any
 lazy import argparse
 lazy import collections
@@ -617,19 +618,27 @@ def _save_meta_failure(start: pathlib.Path, record: dict[str, Any]) -> bool:
 def execution_live(manifest: dict[str, Any]) -> bool:
     stable = manifest.get("process_identities", [])
     processes = manifest.get("processes", [])
-    if processes:
-        return any(
-            session_registry.ProcessIdentity.from_payload(raw, stable=stable[index] if index < len(stable) else None).exists()
-            for index, raw in enumerate(processes)
-        )
-    # PIDの保存より前に親が中断した回だけ、別会話の環境読取権限には依存せず、起動argvの固有manifestパスで子を特定する。
+    if any(
+        session_registry.ProcessIdentity.from_payload(raw, stable=stable[index] if index < len(stable) else None).exists()
+        for index, raw in enumerate(processes)
+    ):
+        return True
+    record = run_skill_state.load_if_present(manifest.get("run_id", ""))
+    if record is not None and record.executor is not None and record.executor.exists():
+        return True
+    if processes and (record is None or record.status != "running"):
+        return False
+    return _unrecorded_executor_live(manifest)
+
+
+def _unrecorded_executor_live(manifest: dict[str, Any]) -> bool:
     marker = f"batch manifest: {manifest['manifest_path']}"
     username = psutil.Process().username()
     for process in psutil.process_iter():
         try:
             if (
                 process.username() == username
-                and any(marker in part for part in process.cmdline())
+                and any(marker in part.splitlines() for part in process.cmdline())
                 and process.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
             ):
                 return True
@@ -638,6 +647,24 @@ def execution_live(manifest: dict[str, Any]) -> bool:
         except psutil.AccessDenied:
             continue
     return False
+
+
+@contextlib.contextmanager
+def launch_access(path: pathlib.Path) -> Generator[bool]:
+    with contextlib.ExitStack() as locks:
+        manifest = session_review.read(path)
+        if any(item.get("work_dir") for item in manifest["prepared"]) and not locks.enter_context(
+            sweep_access(managed_temp_paths.temp_root(), managed_temp_paths.state_root(create=False))
+        ):
+            yield False
+            return
+        try:
+            locks.enter_context(session_review.locked(timeout=0))
+        except filelock.Timeout:
+            yield False
+            return
+        _pin_prepared(session_review.read(path))
+        yield True
 
 
 def record_executor(args: argparse.Namespace, pid: int) -> None:
@@ -749,6 +776,9 @@ def _resume_batch(args: argparse.Namespace, execute: Callable[[argparse.Namespac
         run_skill_state.mark_completed(args.run_id)
         outcome.report_success(f"既に完了したbatch: {path}")
         return 0
+    if execution_live(manifest):
+        outcome.report_warning("振り返りの子が実行中", next_action="終了後に同じ実行を再開する")
+        return 1
     try:
         if (finished := run_skill_batch_finalize.resume_finished_analysis(manifest, path)) is not None:
             return finished
@@ -767,6 +797,8 @@ def _resume_batch(args: argparse.Namespace, execute: Callable[[argparse.Namespac
             session_review.BatchWriter(path).resume_usage_limited()
         session_review_analysis.ensure(session_review.BatchWriter(path))
         code = execute(args)
+        if getattr(args, "batch_launch_deferred", False):
+            return code
         manifest = session_review.read(path)
         if code:
             if _pause_for_usage_limit(args, path, code):
@@ -809,6 +841,16 @@ def _interrupted_before(runs: pathlib.Path, manifest: dict[str, Any]) -> bool:
     return False
 
 
+def _resume_args(args: argparse.Namespace, path: pathlib.Path, record: run_skill_state.RunRecord) -> argparse.Namespace:
+    resumed = argparse.Namespace(**vars(args))
+    resumed.skill, resumed.args = record.input.skill, record.input.arguments
+    resumed.target_repo = record.input.target_repo or str(record.work_dir)
+    resumed.work_dir = str(record.work_dir) if record.input.target_repo is not None else None
+    resumed.timeout, resumed.run_id = record.remaining, record.input.run_id
+    resumed.batch_manifest, resumed.resume_record = str(path), record
+    return resumed
+
+
 def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace], int], *, manual: bool) -> int:
     runs = session_review.directory() / "runs"
     runs.mkdir(parents=True, exist_ok=True)
@@ -827,13 +869,7 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
                     )
                 return 0
             record = run_skill_state.load(old["run_id"])
-            resumed = argparse.Namespace(**vars(args))
-            resumed.skill, resumed.args = record.input.skill, record.input.arguments
-            resumed.target_repo = record.input.target_repo or str(record.work_dir)
-            resumed.work_dir = str(record.work_dir) if record.input.target_repo is not None else None
-            resumed.timeout, resumed.run_id = record.remaining, record.input.run_id
-            resumed.batch_manifest, resumed.resume_record = str(path), record
-            return _resume_batch(resumed, execute)
+            return _resume_batch(_resume_args(args, path, record), execute)
         if old["status"] == "running" and execution_live(old):
             session_review.launch_result()
             return 1
@@ -841,6 +877,12 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             if finished:
                 return finished
             continue
+        if (
+            old["status"] == "running"
+            and (record := run_skill_state.load_if_present(old["run_id"])) is not None
+            and record.launch_deferred
+        ):
+            return _resume_batch(_resume_args(args, path, record), execute)
         if old["status"] == "running" and not old.get("error") and not _interrupted_before(runs, old):
             # 端末の停止などで実行プロセスだけが終了した回は、原因を示す診断を持たない。
             # 1回目は報告と抑止にせず対象を待ちに残し、同じ対象が続けて中断した場合に失敗として報告する。
@@ -914,6 +956,8 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             run_args.batch_manifest, run_args.run_id = str(path), run_id
             session_review_analysis.ensure(writer)
             code = execute(run_args)
+            if getattr(run_args, "batch_launch_deferred", False):
+                return code
             manifest = session_review.read(path)
             if code:
                 if _pause_for_usage_limit(run_args, path, code):

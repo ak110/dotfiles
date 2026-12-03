@@ -282,6 +282,19 @@ def test_resume_does_not_consume_prepared_files_during_sweep(monkeypatch):
     assert calls == ["{}\n"]
 
 
+def test_sweep_keeps_prepared_batch_before_executor_identity_is_saved(monkeypatch):
+    work_dir = managed_temp.create_managed_temp("review-batch")
+    manifest = session_review.directory() / "runs" / ("b" * 32 + ".json")
+    manifest.parent.mkdir(parents=True)
+    session_review.write(
+        manifest,
+        {"status": "running", "prepared": [{"work_dir": str(work_dir)}]},
+    )
+    (work_dir / "prepared.txt").write_text("未登録の子が使う資料\n", encoding="utf-8")
+    _assert_sweeps_keep(monkeypatch, {work_dir}, datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=8))
+    assert (work_dir / "prepared.txt").is_file()
+
+
 @pytest.mark.parametrize("change", ["none", "append", "generation", "prefix", "older"])
 def test_partial_completion_preserves_new_input(tmp_path, change):
     path = tmp_path / "partial.jsonl"
