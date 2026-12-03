@@ -612,6 +612,7 @@ def test_explained_wait_does_not_trigger_format_recovery(tmp_path, role, explana
     [
         ("待機中: bg-1\n次に確認する。", "待機表明が最後の行にありません"),
         ("状況の説明\n待機中: ", "待機表明に実行識別子がありません"),
+        ("状況の説明\n待機中:bg-1", "コロンと実行識別子の間に半角空白が必要です"),
         ("説明\n状態: pending\n待機中: bg-1", "待機表明が混ざっています"),
         ("続行できない区分: external_wait\n待機中: bg-1", "待機表明が混ざっています"),
         ("続行できない理由: 入力待ち\n待機中: bg-1", "待機表明が混ざっています"),
@@ -637,7 +638,7 @@ def test_completed_and_unavailable_remain_results_not_waits(tmp_path) -> None:
 
 def test_fenced_result_head_does_not_conflict_with_wait() -> None:
     assert result_contract.is_wait_statement(
-        "説明\n```text\n状態: completed\n計画検査完了\n```\n待機中: bg-1", ("計画検査完了",)
+        "説明\n待機中: bg-1\n```text\n状態: completed\n計画検査完了\n```", ("計画検査完了",)
     )
 
 

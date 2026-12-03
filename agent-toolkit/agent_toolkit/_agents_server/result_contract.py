@@ -55,7 +55,7 @@ def _has_result_lines(lines: list[str], result_heads: tuple[str, ...]) -> bool:
 def wait_statement_target(message: object, result_heads: tuple[str, ...] = ()) -> str | None:
     if not isinstance(message, str) or _WAIT_PREFIX not in message:
         return None
-    lines = _visible_result_lines(message.rstrip())
+    lines = [line for line in _visible_result_lines(message) if line.strip()]
     if not lines or not lines[-1].startswith(_WAIT_PREFIX + " ") or _has_result_lines(lines[:-1], result_heads):
         return None
     return lines[-1].removeprefix(_WAIT_PREFIX).strip() or None
@@ -122,7 +122,7 @@ def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str 
     message = result.get("agent_message")
     if reason is None or not isinstance(message, str) or _WAIT_PREFIX not in message:
         return reason
-    lines = _visible_result_lines(message.rstrip())
+    lines = [line for line in _visible_result_lines(message) if line.strip()]
     if not any(line.startswith(_WAIT_PREFIX) for line in lines):
         return reason
     heads = declared_result_heads(task_documents.launched_task_document(session.prompt))
@@ -130,8 +130,10 @@ def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str 
         conflict = "返却の固定行または続行できない区分・理由と待機表明が混ざっています。"
     elif not lines[-1].startswith(_WAIT_PREFIX):
         conflict = "待機表明が最後の行にありません。"
-    elif not is_wait_statement(message, heads):
+    elif not lines[-1].removeprefix(_WAIT_PREFIX).strip():
         conflict = "待機表明に実行識別子がありません。"
+    elif not lines[-1].startswith(_WAIT_PREFIX + " "):
+        conflict = "コロンと実行識別子の間に半角空白が必要です。"
     else:
         return reason
     return (

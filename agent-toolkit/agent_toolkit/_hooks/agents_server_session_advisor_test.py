@@ -112,15 +112,21 @@ def _run_stop(
         ("待機中: other\n待機中: child", {"child"}),
         ("待機中: child\n説明", set()),
         ("説明\n```text\n待機中: child\n```", set()),
+        ("説明\n待機中: child\n```text\n待機中: other\n```", {"child"}),
         ("状態: completed\n待機中: child", set()),
         ("続行できない区分: external_wait\n続行できない理由: 外部待ち\n待機中: child", set()),
         ("統合準備完了\n待機中: child", set()),
     ],
 )
-def test_stop_wait_only_suppresses_ids_from_accepted_wait(message, expected):
+@pytest.mark.parametrize("version_skew", [False, True])
+def test_stop_wait_only_suppresses_ids_from_accepted_wait(message, expected, version_skew):
     plugin = pathlib.Path(__file__).resolve().parents[2]
     role = task_documents.require_role_document(plugin, "exec")
-    body = auto_message(task_documents.task_prompt_header(role), source="agents-server", kind="delivery")
+    notices = [auto_message("配布物の所在", source="agent-toolkit", kind="plugin-resources")]
+    if version_skew:
+        notices.append(auto_message("委譲元と委譲先の版が異なる", source="agent-toolkit", kind="caller-runtime"))
+    notices.append(auto_message(task_documents.task_prompt_header(role), source="agents-server", kind="delivery"))
+    body = "\n\n".join(notices)
     entries = [{"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": body}]}}]
     assert advisor._declared_waiting_target_ids(message, entries) == expected
     assert result_contract.is_wait_statement(message, result_contract.declared_result_heads(role)) is bool(expected)
