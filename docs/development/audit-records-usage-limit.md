@@ -41,4 +41,4 @@ atk run-script session-review-evidence -- --claude-session-id '<対象session ID
   `process_loop_session_lifecycle_test.py`の停止・再開の合成プロセス試験も参照する。
   稼働中のprocess-loopのargvにはresume指定が無い通常起動を観測した。
   実稼働中の統括を停止する実験と自然発生する利用上限からの復帰は実施していない
-- 現行版の巡回の終了前検収は`agent-toolkit/skills/process-wi/references/process-wi-all-repos-results.md`「結果と終了」、CLIの起動・終了と再開予約は`_atk/wi/process_loop.py`の`_run_loop`で確かめる
+- 現行の巡回の終了前検収は`agent-toolkit/skills/process-wi/references/process-wi-all-repos-results.md`「結果と終了」、CLIの起動・終了と再開予約は`_atk/wi/process_loop.py`の`_run_loop`で確かめる

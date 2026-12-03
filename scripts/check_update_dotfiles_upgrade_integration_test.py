@@ -27,9 +27,9 @@ __all__ = ["_chezmoi_bin", "fake_preflight_probes", "mock_hosted_runner"]
 def test_initial_apply_retried_once_and_update_verified_only_after_old_version_applied(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], retry_status: int
 ) -> None:
-    """旧版の初期適用は同じ旧版で1回だけ再試行し、旧版を適用できた場合だけ現行版への更新を検証する。
+    """更新元の初期適用を同じコミットで1回だけ再試行する。  pyfltr: allow-comment
 
-    再試行でも失敗した場合は、旧版の状態が無いまま更新すれば成功する状況でも検証失敗とし、更新を開始しない。
+    更新元を適用できなければ、更新元が無いままでは成功する操作でも更新の検証を始めない。
     """
     uv = tmp_path / "uv"
     uv.write_bytes(b"test-uv")
@@ -59,28 +59,28 @@ def test_initial_apply_retried_once_and_update_verified_only_after_old_version_a
         with pytest.raises(upgrade.UpgradeCheckError, match="終了コード23") as caught:
             check()
         message = str(caught.value)
-        assert "旧版の初期適用が1回の再試行でも失敗し、現行版への更新は未実行である" in message
+        assert "更新元の初期適用が1回の再試行でも失敗し、検証対象への更新は未実行である" in message
         assert "old-oid" in message and "1970-01-09T02:26:40+00:00" in message
-        assert "current-oid" in message and "修正を含む公開版" in message
-        assert "同じ旧版が選ばれる" in message
-        assert "修正commit" in message
+        assert "current-oid" in message and "修正を含む公開コミット" in message
+        assert "同じ更新元が選ばれる" in message
+        assert "修正コミット" in message
     stdout, stderr = capsys.readouterr()
     initial_applies = [arguments for arguments in calls if arguments[0] == "chezmoi"]
     assert len(initial_applies) == 2
     assert initial_applies[0] == initial_applies[1]
     assert "失敗したステップ: 旧版の工程1\n" in stdout
     assert "child-error-1\n" in stderr
-    assert "旧版old-oidの初期適用に失敗したため、同じ旧版で1回だけ再試行する" in stderr
+    assert "更新元コミットold-oidの初期適用に失敗したため、同じコミットで1回だけ再試行する" in stderr
     assert ("失敗したステップ: 旧版の工程2\n" in stdout) == (retry_status != 0)
     assert sum(arguments[0] == "cmd.exe" for arguments in calls) == (retry_status == 0)
-    assert ("旧版更新経路を確認した: old-oid -> current-oid" in stdout) == (retry_status == 0)
+    assert ("更新経路を確認した: old-oid -> current-oid" in stdout) == (retry_status == 0)
 
 
 @pytest.mark.parametrize("phase", ["clone", "update"])
 def test_other_upgrade_failures_keep_general_diagnostic(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, phase: str
 ) -> None:
-    """cloneと現行版への更新の失敗には、従来の次操作を示す。"""
+    """cloneと検証対象への更新の失敗では、初期適用の再試行を案内しない。  pyfltr: allow-comment"""
     uv = tmp_path / "uv"
     uv.write_bytes(b"test-uv")
     monkeypatch.setenv("UV", str(uv))
@@ -95,7 +95,7 @@ def test_other_upgrade_failures_keep_general_diagnostic(
     message = str(caught.value)
     assert "終了コード17" in message
     assert "Git・依存導入・chezmoi適用の問題を解消して検証を再実行する。" in message
-    assert "旧版の初期適用に失敗" not in message
+    assert "更新元コミットold-oidの初期適用に失敗" not in message
 
 
 @pytest.mark.parametrize(("old_pin", "expected"), [("3.13\n", "3.13"), (None, None)])

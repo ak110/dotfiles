@@ -18,7 +18,7 @@ error: invalid model selection (--model "gemini-3.8-flash" --effort ""): --model
 ```
 
 同じ呼び出しへ`--effort low`を加えると終了コード0で終わり、標準出力へ`OK`だけを書いた。
-この検証により、`--model`へベース名を渡し`--effort`を別に渡す`agent_toolkit/_agents_server/antigravity.py`の`build_command`の形が、現行版で成立することを確認した。
+この検証により、`--model`へベース名を渡し`--effort`を別に渡す`agent_toolkit/_agents_server/antigravity.py`の`build_command`の形が、観測したバージョンで成立することを確認した。
 再検証は`agy models`の出力から完全スラッグの接尾辞の有無を確認し、`agy -p 'reply with OK only' --model <ベース名>`を`--effort`の有無で1回ずつ実行して終了コードと標準エラーを比べる。
 
 2026年9月23日、Antigravity CLI 1.2.9で非対話実行の時間指定を確認した。
@@ -30,9 +30,9 @@ error: invalid model selection (--model "gemini-3.8-flash" --effort ""): --model
 agy -p 'reply with OK only' --model gemini-3.8-flash --effort medium --output-format stream-json --print-timeout 3600s
 ```
 
-2026年9月24日の同版の出力では、`result`イベントの`status`と`response`は内側の`result`オブジェクトにあり、状態値は`SUCCESS`、本文は`OK`であった。
+2026年9月24日の同じバージョンの出力では、`result`イベントの`status`と`response`は内側の`result`オブジェクトにあり、状態値は`SUCCESS`、本文は`OK`であった。
 作業ツリーの`start_custom`で同じ候補を起動した結果もagyのsessionが`completed`となり、待機応答の本文に`OK`を受け取った。
-同日、同版へ「検証完了」とだけ答える指示を与えた。
+同日、同じバージョンへ「検証完了」とだけ答える指示を与えた。
 `--output-format stream-json --print-timeout 120s --model gemini-3.8-flash --effort low --mode plan --disable-slash-commands`で実行すると、終了コード0で5行のJSONLを返した。
 イベントは`init`が1行、`step_update`が3行、`result`が1行で、最後の`result.response`は`検証完了`だった。
 `step_update`の2行には`text_delta`があり、公開ストリームに表示用の本文が含まれることを確認した。

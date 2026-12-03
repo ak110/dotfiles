@@ -38,7 +38,7 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
 
     動作確認後にnpmで導入したCLIを案内し、miseから移行する。
     取得・導入・更新と動作確認の失敗は警告を出力してスキップと数える。
-    miseで導入したCodexの撤去と中継の再生成の失敗は失敗と数える。
+    miseで導入したCodexの撤去、公式パッケージの整理、中継の再生成の失敗は失敗と数える。
     """
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()

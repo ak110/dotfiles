@@ -6,7 +6,7 @@
 
 2026年9月16日、参考実利用バージョンの取得元を確認した。
 `~/glatasks/package.json`は`drizzle-orm`を`^0.45.2`、`drizzle-kit`を`^0.31.10`で指定する。
-再検証は同ファイルから、この2つの依存の版指定を取得する。
+再検証は同ファイルから、この2つの依存のバージョン指定を取得する。
 いずれかの依存が更新されたときに再検証する。
 
 ## agent-basics/skills/writing-standards/references/textlint-violations.md：逐語引用の検出範囲：2026年9月5日
@@ -47,8 +47,8 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
   修正commit `60161d7`後の実行39227766095は成功とされる。
   今回の文書追随ではWindows上で再現していない
 - 観測したバージョン: uvが作成したWindows runnerの仮想環境。
-  観測したPythonの正確な版は未確認。
-  Python公式`Doc/library/venv.rst`の3.7.2の変更記録はredirectorの仕様の根拠であり、観測版とは区別する
+  観測したPythonの正確なバージョンは未確認。
+  Python公式`Doc/library/venv.rst`の3.7.2の変更記録はredirectorの仕様の根拠であり、観測したバージョンとは区別する
 - 再検証手段: Windows仮想環境の`sys.executable`で子を起動し、`Popen.pid`と子の`os.getpid()`の標準出力を比べる。
   子の自己申告PIDとの一致を求める試験と、`Popen.pid`をプロセスの木の根として停止・生存確認に使うテストを分けて確認する
 
@@ -69,7 +69,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
 
 ## agent-basics/skills/agent-document-standards/references/sub-agents.md：コンテキスト境界：2026年9月13日
 
-2026年9月13日時点で、`main`と名前付きエージェントを列挙した名簿はClaude Code v2.1.206以降の版で付くことを確認した。
+2026年9月13日時点で、`main`と名前付きエージェントを列挙した名簿はClaude Code v2.1.206以降で付くことを確認した。
 再検証は`tools`に`SendMessage`を含む定義を、ほかの名前付きエージェントが稼働するセッションから起動し、サブエージェントの記録に名簿が現れるかと`claude --version`のバージョンを確認する。
 
 ## agent-basics/skills/writing-standards/references/textlint-violations.md：チェッカーが扱う規則：2026年9月10日

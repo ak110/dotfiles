@@ -23,7 +23,7 @@ WI原本の2026年10月22日の観測（Codex CLI 0.163.0）では、起動直�
 ## agent-toolkit/skills/host-codex/SKILL.md：Codex固有の入出力：2026年11月5日
 
 - 観測日: 2026年11月6日（起票時の2026年11月5日の観測に対する同一入力欄の再確認）。
-- 確認版: Codex CLI 0.166.0。
+- 確認した環境: Codex CLI 0.166.0。
   公開functions.execの外側pragma、functions.waitと空入力write_stdinがyield_time_ms=120000を受理した。
   外側cellから内側sessionへの回収を通し、有限のコマンドが先に終了した場合は指定時間まで待たず終了0を返した。
   exec_command起動は1000msとし、公開上限30000ms以内で実行した。
@@ -36,7 +36,7 @@ WI原本の2026年10月22日の観測（Codex CLI 0.163.0）では、起動直�
 ## agent-toolkit/skills/host-codex/SKILL.md：agents_serverの二層待機：2026年11月15日
 
 - 観測日: 2026年11月15日
-- 確認版: Codex CLI 0.169.0。
+- 確認した環境: Codex CLI 0.169.0。
   有限210秒の検体で空入力write_stdinの180000ms指定が180.001秒待ち、同じsessionを後続で終了7まで回収した。
   外側pragmaとfunctions.waitも180000msを受理した。
   190秒で終了0の検体は、終了済みなら指定時間まで待たず回収できた。

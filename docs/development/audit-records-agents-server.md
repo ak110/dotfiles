@@ -14,7 +14,7 @@ haikuの委譲先に`sleep 2`をバックグラウンド実行させて直ちに
 待機5秒では`task_notification`（Stop hookの実行中）、`ResultMessage`、再開turnの`ResultMessage`、`idle`の順に届き、最初の結果の後に`idle`は届かなかった。
 どちらも再開turnが実行された。
 CLIのスキーマ記述は`idle`を、保留した結果の送出とバックグラウンドエージェントの待機の後に発行するturnの終了の信号と説明する。
-同じ版の組で上記の環境変数を与えた委譲先へバックグラウンド実行の`sleep 2`と即時のturn終了を指示して再検証する。
+同じバージョンの組み合わせで上記の環境変数を与えた委譲先へバックグラウンド実行の`sleep 2`と即時のturn終了を指示して再検証する。
 Stop hookに0秒と5秒の待機を入れた2条件で、`receive_messages()`の全メッセージの種別、`subtype`、`state`、`origin`を到着順に保存して比べる。
 
 ## agent-toolkit/agent_toolkit/_agents_server/claude.py：CLIプロセスの終了とバックグラウンドタスクの通知：2026年11月19日
@@ -27,7 +27,7 @@ haikuの会話に`sleep 901`と`sleep 902`をバックグラウンド実行さ�
 新しいクライアントでは、そのタスクの`TaskNotificationMessage`（`status`は`stopped`）が`SystemMessage`（`init`）より前に届いた。
 `summary`は前の会話の終了までに完了しなかった旨である。
 続いて、`origin.kind`が`task-notification`で本文が空の`ResultMessage`、2つ目の`init`、依頼したturnの`ResultMessage`の順に届いた。
-再検証は同じ版の組で同じ手順を実行し、`receive_messages()`の全メッセージの種別、`task_id`、`status`を到着順に保存して、会話記録の`queue-operation`と比べる。
+再検証は同じバージョンの組み合わせで同じ手順を実行し、`receive_messages()`の全メッセージの種別、`task_id`、`status`を到着順に保存して、会話記録の`queue-operation`と比べる。
 
 ## agent-toolkit/agent_toolkit/_agents_server/codex.py：コンパクション計測通知：2026年9月10日
 
@@ -35,7 +35,7 @@ haikuの会話に`sleep 901`と`sleep 902`をバックグラウンド実行さ�
 `v2/ItemStartedNotification.json`は`item`・`startedAtMs`・`threadId`・`turnId`を必須とし、`startedAtMs`をitem lifecycle開始時のUnix時刻（ミリ秒）と定める。
 `v2/ItemCompletedNotification.json`は`completedAtMs`・`item`・`threadId`・`turnId`を必須とし、`completedAtMs`をitem lifecycle完了時のUnix時刻（ミリ秒）と定める。
 `ThreadItem`は`id`と`type`を必須とし、`type`が`contextCompaction`である`ContextCompactionThreadItem`を変種に持つ。
-再検証は同じコマンドで現行版のJSON Schemaを生成する。
+再検証は同じコマンドで再検証するバージョンのJSON Schemaを生成する。
 続いて、2つの通知の必須項目と時刻の説明、`ContextCompactionThreadItem`の必須項目を確認する。
 
 ## agent-toolkit/agent_toolkit/_agents_server/codex.py：孫sessionの待機表明と自動再開：2026年10月1日
@@ -56,7 +56,7 @@ Codex担当がCLI 0.164.0の同日rolloutで、先頭`session_meta.model_provide
 対象はリポジトリ外のセッション記録である。
 値を再掲せず、フィールドの所在と型を確認した。
 互換性検体はこの形を架空のIDと暗号文へ置換している。
-再確認時は当該版の実会話で生成したrolloutの`session_meta`と不透明状態を持つ応答のキーを読み、接続先選択と生成先の記録を分けて照合する。
+再確認時は観測対象のバージョンでの実会話で生成したrolloutの`session_meta`と不透明状態を持つ応答のキーを読み、接続先選択と生成先の記録を分けて照合する。
 元障害の別ホストの原記録を再現したという証拠には用いない。
 
 ## agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：委譲先のベース指示：2026年10月23日
@@ -92,7 +92,7 @@ Codexが<https://learn.chatgpt.com/docs/extend/mcp?surface=cli>の`tool_timeout_
 ## agent-toolkit/agent_toolkit/_agents_server/codex.py：待機中の独立圧縮turn：2026年11月2日
 
 - 観測日: 2026年11月2日。
-- 確認版: Codex CLI 0.166.0。
+- 確認した環境: Codex CLI 0.166.0。
   公式App Serverの公開`thread/compact/start`は空オブジェクトを返してから、別turnのcontextCompaction項目とturn/completedを通知した。
   圧縮中の通常turn/startは`ActiveTurnNotSteerable { turn_kind: Compact }`を返した。
 - 再検証: 公開generate-json-schemaでthreadIdの入力契約を確認し、読み取り専用の新規threadで初回応答、圧縮受付、独立turn完了、保持情報を答える通常turnの順に観測する。

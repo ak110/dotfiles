@@ -4,7 +4,7 @@
 
 ## agent-basics/skills/coding-standards/references/file-editing.md：ファイル更新時の編集ツールの前提：2026年10月7日
 
-確認日は2026年10月7日、観測した版はClaude Code 2.1.292である。
+確認日は2026年10月7日、観測したバージョンはClaude Code 2.1.292である。
 `agents_server`で起動したClaudeの委譲先（auto mode）で、管理対象一時領域の1行のファイルを使って取得手段ごとにEditとWriteを発行した。
 拒否されたのは次の4条件で、文面はいずれも`File has not been read yet. Read it first before writing to it.`だった。
 

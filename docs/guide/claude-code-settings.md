@@ -35,7 +35,7 @@ agent-toolkitの実効設定は`atk config list`で一覧表示し、`atk config
 
 ### Code Mode
 
-Code ModeはClaude Code 2.1.323以降のネイティブ版と対応アカウント・モデルを必要とする。
+Code ModeはClaude Code 2.1.323以降のネイティブ実行ファイルと、対応アカウント・モデルを必要とする。
 初回起動では確認に回答し、画面の`Code Mode (experimental) is on`を確認する。
 Agent SDK、`-p`、VSCodeパネルは対象外である。
 Remote Control、Chrome連携、computer useは併用できず、Code Modeの会話をDesktopやcloudへ移動できない。
