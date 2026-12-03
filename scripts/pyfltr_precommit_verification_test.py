@@ -489,6 +489,49 @@ def test_integration_cross_contracts_does_not_use_history_without_evidence(
         ]
 
 
+@pytest.mark.parametrize("pytest_status", (0, 1))
+def test_workflow_edit_passes_shared_fixture_test_to_pytest(tmp_path, monkeypatch, pytest_status):
+    workflow = ".github/workflows/ci.yaml"
+    consumer = "ci_workflow_ownership_test.py"
+    root = init_repository(
+        tmp_path / "repo",
+        files={
+            workflow: "jobs: {lint: {}}\n",
+            "_test_helpers.py": (
+                "import pytest\n@pytest.fixture(name='workflow_data')\ndef _workflow_fixture():\n    return load_workflow()\n"
+            ),
+            consumer: (
+                "from _test_helpers import _workflow_fixture as fixture\n"
+                "def test_jobs(workflow_data):\n    assert workflow_data\n"
+            ),
+            "mentions_only_test.py": f"def test_name():\n    assert {workflow!r}\n",
+        },
+        commit_message="基点",
+    )
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    (root / workflow).write_text("jobs: {lint: {}, pytest: {}}\n", encoding="utf-8")
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_import_check", lambda _root: 0)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_duplicate_check", lambda _root, _changed: 0)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_integration_static", lambda _cmd, _root, _changed: 0)
+    calls = []
+    native = subprocess.run
+
+    def run(argv, **kwargs):
+        if argv[0] == "pyfltr":
+            calls.append(argv)
+            return subprocess.CompletedProcess(
+                argv, pytest_status, json.dumps({"kind": "command", "command": "pytest", "status": "succeeded", "files": 1})
+            )
+        return native(argv, check=kwargs.pop("check", False), **kwargs)
+
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+    assert pyfltr_precommit.main(["--integration-cross-contracts", base]) == pytest_status
+    assert len(calls) == 1 and "--commands=pytest" in calls[0]
+    assert calls[0].count(consumer) == 1 and "mentions_only_test.py" not in calls[0]
+
+
 def _override_repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, str]:
     original = "class Base:\n    def request(self, method: str) -> str:\n        return method\n"
     repository = init_repository(

@@ -162,6 +162,16 @@ class TestCheckText:
                 "rejectしたWI: なし\n"
                 '変更したエージェント向け文書: ["docs/example/exec.subagent.md"]'
             ),
+            (
+                "統合完了\n"
+                "統合後のHEAD: 0123456789abcdef0123456789abcdef01234567\n"
+                "保存した計画ファイル: []\n"
+                "adoptしたWI: なし\n"
+                "rejectしたWI: なし\n"
+                "adoptを延期したAWIとcommit: []\n"
+                "今回変更したエージェント向け文書: []\n"
+                '累積で変更したエージェント向け文書: ["docs/example/exec.subagent.md"]'
+            ),
             "状態: completed\nレビューしたHEAD: abc1234\n未解決の指摘数: 0",
             "続行できない理由: 認可範囲の外にある既存不良が変更範囲の検証を妨げる",
         ],
