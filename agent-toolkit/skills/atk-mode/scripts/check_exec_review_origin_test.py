@@ -325,7 +325,10 @@ def test_mixed_wi_formats_bind_only_explicit_conditions_and_keep_legacy_quotes(
 
 
 @pytest.mark.parametrize("omit", ["", "outer", "inside"])
-def test_cli_accepts_one_background_row_per_fence_without_skipping_actual_requests(tmp_path, capsys, omit) -> None:
+@pytest.mark.parametrize("log_separator", ["\n", "\f", "\u2028"])
+def test_cli_accepts_one_background_row_per_fence_without_skipping_actual_requests(
+    tmp_path, capsys, omit, log_separator
+) -> None:
     original = tmp_path / "20261203-113555-001.md"
     name = original.name
     original.write_text(
@@ -334,7 +337,7 @@ def test_cli_accepts_one_background_row_per_fence_without_skipping_actual_reques
         "## ユーザー指摘の逐語引用\n\n"
         "> 最初の操作を保つ。\n\n"
         "```\nログ一行目。次の詳細。\n\nStack trace. With details!\n```\n\n"
-        "~~~~text\n保存先を示す。\n\n```console\nINFO. Detail!\n\n再取得。\n```\n\n"
+        f"~~~~text\n保存先を示す。\n\n```console\nINFO. Detail!{log_separator}再取得。\n```\n\n"
         "戻る操作を確認する。\n~~~~\n",
         encoding="utf-8",
     )

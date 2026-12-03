@@ -255,7 +255,7 @@ def _legacy_quotes(original: str) -> list[str]:
         return []
     original = normalize_newlines(original).lstrip("\ufeff")
     parsed = parse_frontmatter(original)
-    lines = (parsed[1] if parsed is not None else original).splitlines()
+    lines = (parsed[1] if parsed is not None else original).split("\n")
     tokens = MarkdownIt().parse("\n".join(lines))
     passages = []
     for index, token in enumerate(tokens):
@@ -278,7 +278,7 @@ def _legacy_quotes(original: str) -> list[str]:
                 if item_start != next_start:
                     break
                 content = "\n".join(lines[item_start:item_end]).rstrip()
-                next_start = item_start + len(content.splitlines())
+                next_start = item_start + content.count("\n") + 1
                 if match := _LEGACY_QUOTE_ITEM.fullmatch(content):
                     passages.append(match[1])
     return passages
@@ -316,7 +316,8 @@ def _fence_unit(text: str) -> list[str]:
 
 
 def _markdown_requirement_units(passage: str) -> list[str]:
-    lines = passage.splitlines()
+    passage = normalize_newlines(passage)
+    lines = passage.split("\n")
     end = 0
     units: list[str] = []
     for token in MarkdownIt().parse(passage):
@@ -352,7 +353,7 @@ def _raw_origin_units(original: str) -> set[str]:
         return set()
     if parsed is None and sections & {"反映内容と反映先", "適用範囲", "実現性", "ユーザー指摘の逐語引用"}:
         return set()
-    lines = body.splitlines()
+    lines = body.split("\n")
     tokens = MarkdownIt().parse(body)
     excluded_sections = {"処理結果", "ユーザー指摘の逐語引用", "ユーザーコメント", "回答"}
     excluded = False
