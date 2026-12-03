@@ -116,6 +116,32 @@ def test_browser_gate_accepts_only_complete_coverage_from_matching_records(
     assert verification_browser.check_browser_evidence(tmp_path, _BASE, set(_TARGETS), [one, two])
 
 
+@pytest.mark.parametrize("complete", [False, True])
+def test_browser_preparation_publishes_only_usable_proof(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, complete: bool
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    index = tmp_path / "chromium.json"
+    record = _record(tmp_path, "run", _TARGETS, _TARGETS if complete else _TARGETS[:1])
+
+    def execute(argv, cwd, _timeout, *, verification):
+        assert (argv, cwd, verification) == (verification_browser.browser_argv(_BASE, _TARGETS), root, True)
+        return {"record_path": str(record)}, 0, None
+
+    monkeypatch.setattr(run_command, "execute", execute)
+    monkeypatch.setattr(run_command, "reusable_success", lambda *_: {"wrapper_exit_code": 0})
+    assert verification_browser.prepare_browser_evidence(root, _BASE, set(_TARGETS), [index]) == (0 if complete else 1)
+    assert index.exists() == complete
+    assert verification_browser.check_browser_evidence(root, _BASE, set(_TARGETS), [index]) == complete
+
+
+def test_browser_preparation_without_required_nodes_does_not_write_an_index(tmp_path: pathlib.Path) -> None:
+    index = tmp_path / "chromium.json"
+    assert verification_browser.prepare_browser_evidence(tmp_path, _BASE, set(), [index]) == 0
+    assert not index.exists()
+
+
 def test_only_fully_passed_browser_reports_are_recorded() -> None:
     observed = verification_browser._BrowserResults()
     for node in ("passed", "skipped", "xfail", "setup_failed", "teardown_failed", "incomplete"):
@@ -170,7 +196,10 @@ def test_both_verification_entries_gate_successful_ordinary_results(
         assert error.value.code == 2
         assert "--against" in capsys.readouterr().err
     assert pyfltr_precommit.main(args) == 1
-    assert "Chromiumの実行証拠が不足" in capsys.readouterr().err
+    diagnostic = capsys.readouterr().err
+    assert "Chromiumの実行証拠が不足" in diagnostic
+    assert "作業ツリー外の未作成の索引の絶対パスを DOTFILES_INTEGRATION_EVIDENCE に設定" in diagnostic
+    assert "作成から --mode check と実統合までは同じ起動条件と索引パスを使う" in diagnostic
     required = tuple(sorted(browser_scope(root, base)))
     record = _record(tmp_path, "browser", required, required, base=base)
     monkeypatch.setattr(run_command, "reusable_success", lambda path, argv, cwd: {"wrapper_exit_code": 0})

@@ -56,6 +56,47 @@ def test_project_verification_can_check_saved_success_without_claiming_slot(
     ]
 
 
+@pytest.mark.parametrize("mode", ["prepare", "check"])
+def test_verify_project_does_not_advance_integration(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], mode: str
+) -> None:
+    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
+    worktree = pathlib.Path(record["worktree"])
+    base = git_repository.git_output(repo, "rev-parse", "HEAD")
+    path = pathlib.Path(record["record_path"])
+    saved, selected = path.read_bytes(), selection.read_bytes()
+    config = worktree / "pyproject.toml"
+    command = [sys.executable, "-c", "import sys; print(' '.join(sys.argv[1:]))"]
+    config.write_text(
+        "[tool.agent-toolkit.lane-integration]\nverification = "
+        + json.dumps(command)
+        + '\nverification_modes = {prepare = "--prepare-browser-evidence", check = "--check-browser-evidence"}\n',
+        encoding="utf-8",
+    )
+    head = git_repository.commit_all(worktree, "候補で使う検証を設定")
+    code, report, stderr = _invoke(
+        capsys,
+        "verify-project",
+        "--record",
+        str(path),
+        "--target-worktree",
+        str(repo),
+        "--base",
+        base,
+        "--candidate-head",
+        head,
+        "--mode",
+        mode,
+    )
+    assert code == 0, stderr
+    output = pathlib.Path(report["records"][0]["stdout_path"]).read_text(encoding="utf-8").strip()
+    assert output == f"{base} --{mode}-browser-evidence"
+    assert path.read_bytes() == saved
+    assert selection.read_bytes() == selected
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
+    assert git_repository.git_output(worktree, "rev-parse", "HEAD") == head
+
+
 @pytest.mark.parametrize("source", ["manifest", "previous"])
 def test_project_verification_rechecks_external_input_before_fast_forward(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], source: str
