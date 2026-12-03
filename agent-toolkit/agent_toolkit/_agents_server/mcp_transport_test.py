@@ -758,6 +758,33 @@ def test_launcher_check_dependencies_exits_silently(tmp_path: pathlib.Path, laun
             assert not list((server.state_dir / logging_config.INSTANCE_DIRECTORY_NAME).glob("*.jsonl"))
 
 
+def test_recovery_checks_status_only_for_processes_owned_by_the_test(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    namespace = tmp_path / "agent-toolkit" / "services" / "agents-server"
+    checked: list[int] = []
+
+    def status(pid: int) -> str:
+        checked.append(pid)
+        return psutil.STATUS_RUNNING
+
+    processes = {
+        1: SimpleNamespace(pid=1, cmdline=lambda: ["python", "unrelated.py"], status=lambda: status(1)),
+        2: SimpleNamespace(
+            pid=2,
+            cmdline=lambda: ["python", "agent_toolkit/_agents_server/service.py", str(namespace), "socket"],
+            status=lambda: status(2),
+        ),
+    }
+    monkeypatch.setattr(service_lifetime.psutil, "process_iter", lambda: iter(processes.values()))
+    monkeypatch.setattr(service_lifetime.psutil, "Process", processes.__getitem__)
+    identity = object()
+    monkeypatch.setattr(service_lifetime.process_identity.ProcessIdentity, "capture", lambda _: identity)
+
+    assert service_lifetime._targets(tmp_path) == [(2, processes[2], identity)]
+    assert checked == [2]
+
+
 @pytest.mark.parametrize("capture", [False, True], ids=["before-capture", "after-capture"])
 @pytest.mark.cpu_limit(2.0, reason="実MCPの管理サービスを起動し、試験例外後に独立した起動元と本体の終了を待つ。")
 @pytest.mark.timeout(40)

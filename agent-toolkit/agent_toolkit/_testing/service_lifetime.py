@@ -45,8 +45,9 @@ def _targets(state_base: Path) -> list[tuple[int, psutil.Process, process_identi
         try:
             process = psutil.Process(listed.pid)
             arguments = process.cmdline()
-            if not arguments or process.status() in {psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD}:
+            if not arguments:
                 continue
+            priority: int | None = None
             if len(arguments) >= 3 and (
                 Path(arguments[-3]).parts[-2:] == ("_agents_server", "service.py")
                 or arguments[-3] == "agent_toolkit/_agents_server/service.py"
@@ -56,11 +57,12 @@ def _targets(state_base: Path) -> list[tuple[int, psutil.Process, process_identi
                     r"agents-server(?:-elevated|-standard)?(?:-isolated-[0-9a-f]{64})?", namespace.name
                 ):
                     priority = 1 if "--agents-service" in arguments else 2
-                    found.append((priority, process, process_identity.ProcessIdentity.capture(process)))
             elif any(Path(arg).name == "agents_server_mcp.py" for arg in arguments[1:]) and process.environ().get(
                 state_variable
             ) == str(state_base):
-                found.append((0, process, process_identity.ProcessIdentity.capture(process)))
+                priority = 0
+            if priority is not None and process.status() not in {psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD}:
+                found.append((priority, process, process_identity.ProcessIdentity.capture(process)))
         except psutil.NoSuchProcess, psutil.AccessDenied:
             continue
     return sorted(found, key=lambda target: target[0])
