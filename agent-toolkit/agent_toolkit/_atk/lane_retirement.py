@@ -7,6 +7,7 @@ from agent_toolkit._atk.managed_temp import paths as temp_paths
 from agent_toolkit._common import state_paths
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktrees as git_worktrees
+lazy from agent_toolkit._atk.managed_temp import trial_registry
 
 
 def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
@@ -120,6 +121,16 @@ def orphan_candidates(
     if entries[0].bare:
         raise ValueError("repoが主作業ツリーを持たない")
     trees = {str(entry.path.resolve()): entry.branch or "" for entry in entries}
+    branches = set(_lane_records.branches(repo))
+    for file in trial_registry.files(temp_paths.state_root_path()):
+        try:
+            trial = trial_registry.load(file)
+        except FileNotFoundError:
+            continue
+        if str(trial.common) == common:
+            owned_paths.add(str(trial.trial.path))
+            if trial.trial.ref is not None:
+                owned_branches.add(trial.trial.ref.removeprefix("refs/heads/"))
     locked = {str(entry.path.resolve()) for entry in entries if entry.locked}
     main = entries[0].path.resolve()
     protected = integration_worktrees(common) | {str(main), str(repo.resolve())}
@@ -157,4 +168,4 @@ def orphan_candidates(
         candidate(path, branch or None)
         for path, branch in sorted(trees.items())
         if path not in owned_paths and branch not in owned_branches and path not in {str(main), str(repo.resolve())}
-    ] + [candidate(None, branch) for branch in sorted(set(_lane_records.branches(repo)) - owned_branches - set(trees.values()))]
+    ] + [candidate(None, branch) for branch in sorted(branches - owned_branches - set(trees.values()))]

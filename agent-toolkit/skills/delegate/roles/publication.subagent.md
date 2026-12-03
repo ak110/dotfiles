@@ -11,7 +11,6 @@ optional_inputs:
 - プロジェクト固有の公開後の操作
 - 延期adopt
 - 公開対象のadopt済みAWI
-- 選定原本
 writes_worktree: false
 ---
 
@@ -36,7 +35,6 @@ push先はカレントブランチの上流追跡ブランチとし、カレン�
 - 任意入力の省略値は`なし`とする。
 - `延期adopt`: 状態の変更は、AWI名と実装commitのOID（か空文字列）の組で受け取った集合に限る。
 - `公開対象のadopt済みAWI`: プロジェクト固有の公開の手順で参照するために使い、WIの状態の変更からは除く。
-- `選定原本`: 準備用レーンの`atk lane create --selection-file`へ渡す選定YAMLの絶対パス。
 
 ## 配備前の準備
 
@@ -54,13 +52,15 @@ pushやリリースが対象の配備を始める場合は、その操作より�
 1. 着手前にcommit-changesとpublish-changesを起動し、その手順で公開する。
    統合済みの検証証拠と公開先を確かめ、その時点のベースブランチを通常どおりpushし、pushしたcommitのCIをバックグラウンドで確認する。
    採番か生成物の同期が要る時は、次の準備を終えてからpushする。
-   - 自分が所有する公開準備用のworktreeを`atk lane create`（選定にも既存の登録にも無い`lane-NN`）で作り、そのworktreeだけで採番・生成物の同期・検証・commitを行う。
+   - 統合先の確定OIDを `--base` へ渡し、`atk trial-worktree create <専用作成先> --repo <統合先worktree> --base <完全OID> --branch --hold` で公開準備候補を1つ作る。
+     プロジェクトのworktree準備手順に従って、候補だけに必要な環境を用意する。
+     その候補だけで採番・生成物の同期・検証・commitを行う。
      他のレーン担当へは依頼しない。
-   - 準備したcommitを、空の計画・WI（`"plans": []`、`"wis": []`）のmanifestで`atk lane integrate`へ渡して統合する。
+   - `atk lane integrate-publication --trial-id <ID> --target-worktree <統合先worktree> --reviewed-head <完全OID>` で候補を統合する。
      主作業ツリーを更新するのはこの統合だけとし、統合先の排他はこの操作が取る。
-   - 統合先が準備の基点から進んでいたら、新しい統合先を取り込んだ候補で採番・同期・検証をやり直す必要を判定してから統合へ戻る。
-     準備済みの同じ候補から再開する時は採番し直さず、中断時のcommitとpushの進み具合は`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」で判断する。
-   - 公開の検収後に`atk lane delete --lane <レーン識別子>`で準備用レーンを回収する。
+     選定原本やレーンの空きは不要であり、一般の実装・CI修正には使わない。
+   - 候補の保持・再開・差し替えは`agent-toolkit:publish-changes/SKILL.md`「公開準備候補の再開と差し替え」に従う。
+   - 公開の検収後に候補の全commitが統合済みで作業ツリーがcleanと確かめ、`atk trial-worktree finish <ID> --expected-path <専用作成先> --consumed --discard` で候補を回収する。
    公開中に統合した変更は次のpushに入れる。
    受け取った`bump種別`を使い、全体検証にはpublish-changesの「検証とCI」の分岐を適用する。
 2. 全体検証かCIが失敗したら、`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「検証またはCIの失敗」を読んで進む。
