@@ -7,7 +7,7 @@
 
 - 待機を始める時と待機手段を選ぶ時は、「待機手段の選択」から上から実行する。
 - `atk agents wait`が返った時は「`atk agents wait`の応答の扱い」、待機だけを理由にターンを終える時と完了通知でターンが始まった時は「完了通知を待ってターンを終える場合」を使う。
-- 待機中と再開時に先に進める作業を選ぶ時、外部サービスの状態変化を待つ時、委譲先の成果や所要時間を観測する時、完了通知が届かない時や活動が変わらず停滞を判定する時は、`agent-toolkit:delegate/references/delegation-wait-monitoring.md`の該当する節を読む。
+- 待機中と再開時に先に進める作業を選ぶ時、外部サービスの状態変化を待つ時、委譲先の成果や所要時間を観測する時、完了通知が届かない時や停滞を判定する時は、`agent-toolkit:delegate/references/delegation-wait-monitoring.md`の該当する節を読む。
 - `atk agents wait`が0と3以外で終わった時と、待機の起動が拒否された時は、待機の異常の資料（`agent-toolkit:delegate/references/delegation-wait-anomalies.md`）を読む。
   ホストがバックグラウンド待機を止めた時と、起動前にバージョンの不一致が示された時も、同じ資料を読む。
   終了コードごとの対処と再試行の条件がそこにあるため。
