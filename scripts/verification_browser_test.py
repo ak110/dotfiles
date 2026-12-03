@@ -186,6 +186,16 @@ def test_agent_screen_requires_its_own_data_and_recovery_test() -> None:
         assert browser < shared
 
 
+def test_session_summary_requires_touch_links_and_tool_name_suffixes() -> None:
+    for asset in ("app_sessions.css", "sessions_detail.js"):
+        _, browser = verification_browser.ui_tests([_SERVE + "static/" + asset])
+        assert {
+            _SERVE + "browser_sessions_wi_reference_test.py::test_session_reference_links_are_independent_on_touch",
+            _SERVE + "browser_sessions_test.py::test_closed_tool_summaries_show_distinct_name_suffixes[320]",
+            _SERVE + "browser_sessions_test.py::test_closed_tool_summaries_show_distinct_name_suffixes[1280]",
+        } <= browser
+
+
 def test_payg_uses_both_budget_display_cases() -> None:
     _, payg = verification_browser.ui_tests([_SERVE + "static/usage_payg.js"])
     stem = _SERVE + "browser_usage_test.py::test_weekly_payg_budget_display_and_local_save"
