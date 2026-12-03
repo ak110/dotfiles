@@ -140,10 +140,13 @@
       <div id="list-warning-box" class="list-warning notice notice-warning" role="alert" hidden><details id="list-warning-details"><summary id="list-warning-summary"></summary><div id="list-warning" hidden></div></details></div>
       <div class="entry-columns">
         <div class="list-context">
-          <div id="wi-effective-conditions" class="secondary-text" role="status">通常表示: active</div>
+          <div>
+            <div id="wi-effective-conditions" class="secondary-text" role="status">通常表示: active</div>
+            <div id="wi-state-counts" class="secondary-text" hidden></div>
+          </div>
           <span id="loading-indicator" class="inline-loading" role="status" hidden><span class="visually-hidden">読み込み中</span></span>
         </div>
-        <button id="copy-all-button" class="button-text button-icon" type="button" title="絞り込み結果の全ページをコピー" aria-label="絞り込み結果の全ページをコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button>
+        <button id="copy-all-button" class="button-text" type="button" title="絞り込み結果の全ページをコピー" aria-label="絞り込み結果の全ページをコピー" aria-describedby="wi-effective-conditions"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg>全ページをコピー</button>
       </div>
       <p class="wi-table-scroll-hint secondary-text">見切れたラベル・種別・リポジトリ・タイトルは横にスクロールして表示できます。</p>
       <div class="wi-table-scroll" tabindex="0" role="region" aria-label="ワークアイテム一覧のスクロール">
@@ -468,25 +471,28 @@
           </div>
         </div>
         <div id="session-reading" class="reading-column reading-toolbar" hidden>
-          <div class="reading-tools">
-            <div class="reading-search" role="group" aria-label="検索と一致箇所">
-              <label for="session-search" class="visually-hidden">記録内検索</label>
-              <input id="session-search" type="search" name="session-record-search" placeholder="記録内検索">
-              <span class="reading-matches">
-                <output id="session-search-count" aria-live="polite"></output>
-                <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-                <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
-              </span>
-            </div>
+          <div class="reading-options">
             <label class="reading-filter"><input id="session-conversation" type="checkbox"> 会話だけ表示</label>
-            <div class="reading-options">
+          </div>
+          <details id="session-reading-tools">
+            <summary>記録内検索と発話移動</summary>
+            <div class="reading-tools">
+              <div class="reading-search" role="group" aria-label="検索と一致箇所">
+                <label for="session-search" class="visually-hidden">記録内検索</label>
+                <input id="session-search" type="search" name="session-record-search" placeholder="記録内検索">
+                <span class="reading-matches">
+                  <output id="session-search-count" aria-live="polite"></output>
+                  <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
+                  <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+                </span>
+              </div>
               <div class="reading-navigation" role="group" aria-labelledby="session-user-navigation-label">
                 <span id="session-user-navigation-label" class="visually-hidden">ユーザー発話</span>
                 <button id="session-user-prev" class="button-secondary browse-icon-action" type="button" aria-label="前のユーザー発話" data-tooltip="前のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
                 <button id="session-user-next" class="button-secondary browse-icon-action" type="button" aria-label="次のユーザー発話" data-tooltip="次のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
               </div>
             </div>
-          </div>
+          </details>
         </div>
         <details id="session-record-meta" class="reading-column record-context" hidden>
           <summary>記録の詳細</summary>

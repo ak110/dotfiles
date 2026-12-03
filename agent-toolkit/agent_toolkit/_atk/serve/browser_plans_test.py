@@ -4,6 +4,7 @@ import asyncio
 import functools
 import json
 import os
+import re
 import urllib.parse
 from pathlib import Path
 
@@ -389,14 +390,34 @@ class TestPlanOperationTimings:
         await wait_for_operation("open-file", "click", {"/api/plans/file"}, opened_request_ids)
 
 
+@pytest.mark.cpu_limit(1.5, reason="複数の長いパスの識別と開閉を2画面幅で確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     screen_harness: _ScreenHarness,
 ) -> None:
     harness = screen_harness
     review_row = '"1"\t"implementation-review"\t"a.py:1"\t"指摘"\t"要"\t"対応済み"\t""\n'
+    long_prefix = "prefix_" * 16
+    locations = {f"src/review/{long_prefix}{name}.py:55": name for name in ("left", "right")}
+    locations.update({f"src/{long_prefix}{name}/shared/actions.py:55": name for name in ("west", "east")})
+    locations.update({f"src/review/{long_prefix}{name}-tests.py:55": name for name in ("alpha", "omega")})
+    locations.update(
+        {
+            "src/actions.py:55": "src",
+            "mirror/src/actions.py:55": "mirror",
+            **{f"src/review/tests/{name}ConfigurationIntegrationTests.py:55": name for name in ("alpha", "omega")},
+            **{
+                f"src/review/{group}{'repeat' * 5}{tag}-{group}.py:55": f"-{group}"
+                for group in ("specs", "tests")
+                for tag in ("X", "Y")
+            },
+        }
+    )
     (harness.root / "plan.exec-review.tsv").write_text(
-        "".join(review_row.replace("a.py:1", f"src/long-component/review/actions.py:{n}") for n in range(1, 24)),
+        "".join(
+            review_row.replace("a.py:1", location)
+            for location in (*[f"src/long-component/review/actions.py:{n}" for n in range(1, 24)], *locations)
+        ),
         encoding="utf-8",
     )
     await harness.page.set_viewport_size({"width": 1280, "height": 900})
@@ -440,6 +461,15 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     )
     assert widths["full"] == widths["visible"]
     assert min(widths["columns"][:2]) > max(widths["columns"][2:])
+    path = review.locator(".review-path").first
+    await expect(path.locator("summary")).to_have_text(re.compile(r"actions\.py:1$"))
+    await expect(path.locator("div")).to_be_hidden()
+    await expect(review.locator(".review-path summary").nth(1)).to_have_text(re.compile(r"actions\.py:2$"))
+    await expect(review.get_by_role("cell", name="implementation-review").first).to_be_visible()
+    await path.locator("summary").press("Enter")
+    await expect(path.locator("div")).to_have_text("src/long-component/review/actions.py:1")
+    await expect(path.locator("div")).to_be_visible()
+    await path.locator("summary").press("Enter")
     await expect(headers.last).to_have_text("対応不要理由")
     await expect(headers.last).to_be_in_viewport(ratio=0.99)
     await review.focus()
@@ -454,6 +484,31 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     )
     await harness.page.get_by_role("button", name="先頭へ").click()
     await harness.page.wait_for_function("document.querySelector('.review-scroll').scrollTop === 0")
+    for width in (1280, 320):
+        await harness.page.set_viewport_size({"width": width, "height": 900})
+        labels = await review.locator(".review-path").evaluate_all(
+            """details => details.map(detail => {
+                const label = detail.querySelector(".review-path-name");
+                return {
+                    path: detail.querySelector("div").textContent.replace(/:[0-9]+$/, ""),
+                    label: label.textContent,
+                    fits: label.scrollWidth <= label.clientWidth + 1 && label.scrollHeight <= label.clientHeight + 1,
+                };
+            })"""
+        )
+        by_path = {entry["path"]: entry["label"] for entry in labels}
+        assert len({(entry["path"], entry["label"]) for entry in labels}) == len(by_path)
+        assert len(set(by_path.values())) == len(by_path), (width, by_path)
+        assert all(entry["fits"] for entry in labels), (width, [entry for entry in labels if not entry["fits"]])
+        for location, distinct in locations.items():
+            detail = review.locator(".review-path").filter(has=harness.page.get_by_text(location, exact=True))
+            summary = detail.locator("summary")
+            await expect(summary).to_have_count(1)
+            assert distinct in by_path[location.removesuffix(":55")]
+            await summary.press("Enter")
+            await expect(detail.locator("div")).to_have_text(location)
+            await expect(detail.locator("div")).to_be_visible()
+            await summary.press("Enter")
 
 
 @pytest.mark.asyncio(loop_scope="session")

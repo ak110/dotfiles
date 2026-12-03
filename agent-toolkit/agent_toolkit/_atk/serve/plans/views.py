@@ -6,10 +6,12 @@ URLと処理の対応付けは`_atk/serve/app.py`が行い、本モジュール�
 from __future__ import annotations
 
 import asyncio
+import collections
 import dataclasses
 import hashlib
 import html as html_lib
 import pathlib
+import re
 import socket
 import threading
 import typing
@@ -299,6 +301,67 @@ async def resolve_source_id(context: PlansContext, host: str, source_id: str, re
     return ""
 
 
+_REVIEW_PATH_HINT_CHARS = 12
+
+
+def _review_location(value: str) -> tuple[str, str] | None:
+    _, separator, name = value.replace("\\", "/").rpartition("/")
+    if not separator or not name:
+        return None
+    match = re.fullmatch(r"(.+?)(:\d+(?::\d+)?(?:[-–]\d+)?)", name)
+    return (value.removesuffix(match[2]), match[2]) if match else (value, "")
+
+
+def _compact_review_path(path: str, shared: int) -> str:
+    name = path.rsplit("/", 1)[-1]
+    if shared < len(name) <= _REVIEW_PATH_HINT_CHARS:
+        return "…/" + name
+    split = len(path) - shared
+    if not split:
+        return path
+    if path[split - 1].isalnum():
+        token_tail = re.split(r"[\W_]", path[split:], maxsplit=1)[0]
+        split += min(len(token_tail), _REVIEW_PATH_HINT_CHARS // 2)
+    fragment = path[:split].rstrip("/").rsplit("/", 1)[-1][-_REVIEW_PATH_HINT_CHARS:]
+    if split <= len(path) - len(name):
+        return f"…/{fragment}/…/{name[-_REVIEW_PATH_HINT_CHARS:]}"
+    extension = pathlib.PurePosixPath(name).suffix
+    if split == len(path):
+        return "…/" + fragment
+    marker = "" if path[split:] == extension else "…"
+    return f"…/{fragment}{marker}{extension}"
+
+
+def _review_location_labels(values: typing.Iterable[str]) -> dict[str, tuple[str, str]]:
+    locations = {value: parts for value in values if (parts := _review_location(value)) is not None}
+    paths = {path: path.replace("\\", "/")[::-1] for path, _ in locations.values()}
+    reversed_paths = sorted(set(paths.values()))
+    shared_lengths = dict.fromkeys(reversed_paths, 0)
+    # 逆順に並べると、最も長く語尾が一致する候補は前後だけで足りる。  pyfltr: allow-comment
+    for left, right in zip(reversed_paths, reversed_paths[1:], strict=False):
+        shared = next((i for i, (a, b) in enumerate(zip(left, right, strict=False)) if a != b), min(len(left), len(right)))
+        shared_lengths[left] = max(shared_lengths[left], shared)
+        shared_lengths[right] = max(shared_lengths[right], shared)
+
+    hints = {path: _compact_review_path(reverse[::-1], shared_lengths[reverse]) for path, reverse in paths.items()}
+    counts = collections.Counter(hints.values())
+    # 元パスと衝突する候補も除く。省略を解除した行との間に新しい重複を作らないため。  pyfltr: allow-comment
+    labels = {path: hint if counts[hint] == 1 and (hint == path or hint not in paths) else path for path, hint in hints.items()}
+    return {value: (labels[path], line) for value, (path, line) in locations.items()}
+
+
+def _review_cell(value: str, location: tuple[str, str] | None) -> str:
+    escaped = html_lib.escape(value)
+    if location is None:
+        return f"<td>{escaped}</td>"
+    hint, line = map(html_lib.escape, location)
+    return (
+        '<td><details class="review-path"><summary>'
+        f'<span class="review-path-name">{hint}</span>{line}</summary>'
+        f"<div>{escaped}</div></details></td>"
+    )
+
+
 def review_table_html(text: str) -> str:
     try:
         rows = _review_table_format.display_rows(text)
@@ -309,7 +372,14 @@ def review_table_html(text: str) -> str:
     indices = [_review_table_format.COLUMNS.index(name) for name in order]
     columns = "".join(f'<col class="review-{name}">' for name in order)
     head = "".join(f'<th scope="col">{html_lib.escape(_review_table_format.COLUMN_LABELS[i])}</th>' for i in indices)
-    body = "".join("<tr>" + "".join(f"<td>{html_lib.escape(row[i])}</td>" for i in indices) + "</tr>" for row in rows)
+    location_index = _review_table_format.COLUMNS.index("location")
+    labels = _review_location_labels(row[location_index] for row in rows)
+    body = "".join(
+        "<tr>"
+        + "".join(_review_cell(row[index], labels.get(row[index]) if index == location_index else None) for index in indices)
+        + "</tr>"
+        for row in rows
+    )
     return (
         f'<table class="review-table">\n<colgroup>{columns}</colgroup>\n'
         f"<thead><tr>{head}</tr></thead>\n<tbody>{body}</tbody>\n</table>\n"
