@@ -1,5 +1,6 @@
 """公開startから候補切替、起動済みsessionの追送、taskの記録配送へつながる契約を検証する。"""
 
+import asyncio
 import datetime
 import json
 import os
@@ -13,6 +14,7 @@ import pytest
 from agent_toolkit._agents_server import (
     agents_wait,
     backends,
+    child_environment,
     codex,
     launch_prompts,
     launch_requests,
@@ -28,7 +30,15 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.tool_descriptions import StartMode
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import atomic_file, delegated_session, display_time, session_registry, state_paths
+from agent_toolkit._common import (
+    atomic_file,
+    connection_limit,
+    delegated_session,
+    display_time,
+    runtime_environment,
+    session_registry,
+    state_paths,
+)
 from agent_toolkit._testing import agents_server_support
 from agent_toolkit._testing.helpers import delivery_payload
 
@@ -726,3 +736,28 @@ async def test_task_start_delivers_launcher_record_without_manual_input(
             assert delivered["record_path"] == str(paths[0])
         else:
             assert "record_path" not in delivered
+
+
+@pytest.mark.asyncio
+async def test_connection_limit_filters_parent_and_grandchild_without_affecting_other_conversation(tmp_path):
+    async def start(environment, candidates, expected):
+        with runtime_environment.bind(runtime_environment.CallerContext(environment, tmp_path)):
+            async with manager.AgentsServerManager(None) as current:
+                for engine in ("codex", "claude"):
+                    agents_server_support.install_backend(current, engine, ObservedBackend(current.sessions, engine))
+                response = await current.start(candidates, "隔離した委譲", str(tmp_path))
+                assert response["engine"] == expected
+                return child_environment.inherited()
+
+    original = dict(os.environ)
+    restricted = {**original, connection_limit.ENV: "claude:subscription"}
+    selection = "codex:test/medium,claude:test/medium"
+    child, other = await asyncio.gather(
+        start(restricted, selection, "claude"),
+        start(original, selection, "codex"),
+    )
+    assert connection_limit.ENV not in other
+    assert child[connection_limit.ENV] == "claude:subscription"
+    await start(child, selection, "claude")
+    with pytest.raises(ValueError, match="一致する起動候補がありません"):
+        await start(child, "codex:test/medium", "codex")

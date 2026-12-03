@@ -20,6 +20,7 @@ from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import codex_connection
+from agent_toolkit._common import connection_limit
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -132,8 +133,16 @@ class CodexTurnsMixin:
             session.owner_root_session_id = self._root_session_id
         await session.attach_executor_async(_client_pid(client))
         provider = session.codex_model_provider or session.codex_state_provider
+        limit = connection_limit.current()
+        if limit is not None:
+            kind = codex_connection.recorded_explicit_kind(provider, session.codex_subscription_provider)
+            limit.require_match("codex", kind)
+            if codex_connection.configured_provider(limit.kind) != provider:
+                raise ValueError("起動時のCodex接続先と現在の接続設定が一致しません。")
         subscription: bool | None = await run_file_operation(codex_connection.subscription_provider_for, provider) is not None
-        if not codex_providers.has_provider_configuration() and provider in (None, "openai"):
+        if limit is not None:
+            subscription = limit.kind == "subscription"
+        elif not codex_providers.has_provider_configuration() and provider in (None, "openai"):
             subscription = provider == "openai" if provider is not None else None
         params: dict[str, Any] = {
             "threadId": session.session_id,

@@ -39,7 +39,7 @@ _AVAILABILITY_PROBE_PROMPT = _automated_prompt.wrap(
 
 
 def _with_schedule(body: str, schedule: bool) -> str:
-    """起動コマンドが判定した次にやることを本文の末尾へ足し、その区間の起動で配送済みにする。  pyfltr: allow-comment"""
+    """起動コマンドが判定した次の操作を本文の末尾へ足し、その区間の起動で配送済みにする。  pyfltr: allow-comment"""
     notice = _schedule.take_for_launch() if schedule else ""
     return f"{body}\n\n{notice}" if notice else body
 
@@ -111,6 +111,7 @@ def select_available_orchestrator(
     cwd: pathlib.Path,
     *,
     resume_session_id: str | None = None,
+    subscription_only: bool = False,
 ) -> tuple[str, str, str, str | None, _connection.Connection | None]:
     """候補を先頭から事前に試し、最初に可用な3つ組とCodexのprovider IDを返す。全候補が失敗した場合は異常終了する。
 
@@ -118,9 +119,21 @@ def select_available_orchestrator(
     再開では保存したproviderを使い、その種別を使用順から外した場合だけ使用順の先頭の利用可能な候補へ移す。
     """
     info = _registry.resolve(resume_session_id).resume_info if resume_session_id else None
+    if resume_session_id and info is None and subscription_only:
+        raise ValueError("--cli-subscriptionで再開するには、サブスクリプション接続で起動した登録済みの会話が必要です。")
     if info is not None:
         if info.model is None or info.effort is None:
             raise ValueError("統括の再開に必要なモデル設定が無い。セッション登録を確認する")
+        if subscription_only and not (
+            (info.engine == "claude" and info.claude_connection == "subscription")
+            or (
+                info.engine == "codex"
+                and info.codex_model_provider == info.codex_subscription_provider == _codex_connection.SUBSCRIPTION_PROVIDER
+            )
+        ):
+            raise ValueError(
+                "--cli-subscriptionでは別の接続の会話を再開できません。サブスクリプションの会話を指定してください。"
+            )
         candidates = [(info.engine, info.model, info.effort)]
     selected = (
         _connection.Connection(info.claude_connection or _claude_settings.LEGACY_API_KIND, info.claude_api_env_file)
@@ -134,8 +147,9 @@ def select_available_orchestrator(
         prompt=_AVAILABILITY_PROBE_PROMPT,
         record_wait=_record_usage_limit_wait,
         claude_connection=selected,
-        codex_providers=_codex_orchestrator_providers(candidates, env, info),
+        codex_providers=() if subscription_only else _codex_orchestrator_providers(candidates, env, info),
         role="cli",
+        subscription_only=subscription_only,
     )
     try:
         return _orchestrator.select_available_with_provider(candidates, env, cwd, context)
@@ -244,6 +258,7 @@ def _run_process_session(
                 original_env,
                 session_path,
                 resume_session_id=limited.session_id,
+                subscription_only=getattr(args, "cli_subscription", False),
             )
             args = argparse.Namespace(**vars(args))
             args.resume = limited.session_id
@@ -314,6 +329,7 @@ def _run_selected_process_session(
             on_residual=on_residual,
             codex_provider=codex_provider,
             resume_request_id=getattr(args, "resume_request_id", None),
+            subscription_only=getattr(args, "cli_subscription", False),
             publish_resume=publish_resume,
             claude_connection=claude_connection,
         )
@@ -334,6 +350,7 @@ def _run_started_process_session(
     on_residual: Callable[[process_tree.ReclaimError], None] | None = None,
     codex_provider: str | None = None,
     resume_request_id: str | None = None,
+    subscription_only: bool = False,
     publish_resume: Callable[[_registry.PublicationState], None] | None = None,
     claude_connection: _connection.Connection | None = None,
 ) -> bool:
@@ -375,6 +392,7 @@ def _run_started_process_session(
             on_residual=on_residual,
             codex_provider=codex_provider,
             resume_request_id=resume_request_id,
+            codex_subscription_only=subscription_only and orchestrator == "codex",
             prepare_resume=prepare_resume,
             publish_resume=publish_resume,
             claude_connection=claude_connection,

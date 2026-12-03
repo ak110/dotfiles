@@ -5,7 +5,7 @@ import logging
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
-from agent_toolkit._common import codex_models, codex_reserve
+from agent_toolkit._common import codex_models, codex_reserve, connection_limit
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
@@ -41,7 +41,11 @@ def _subscription_first(role: str) -> bool:
 async def check_start(model_type: str | None) -> None:
     if config_resolution.PAYG_MODE.get() == "only":
         return
-    if not await run_file_operation(_subscription_first, codex_connection.role_of(model_type)):
+    limit = connection_limit.current()
+    if limit is not None:
+        if limit != ("codex", "subscription"):
+            return
+    elif not await run_file_operation(_subscription_first, codex_connection.role_of(model_type)):
         return
     reserve = await current()
     if reserve is not None and reserve.reached:

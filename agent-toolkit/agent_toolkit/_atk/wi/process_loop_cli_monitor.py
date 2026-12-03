@@ -273,6 +273,7 @@ def run_cli_session(
     on_process_started: Callable[[_registry.ProcessIdentity], None] | None = None,
     on_residual: Callable[[process_tree.ReclaimError], None] | None = None,
     codex_provider: str | None = None,
+    codex_subscription_only: bool = False,
     resume_request_id: str | None = None,
     prepare_resume: Callable[[], None] | None = None,
     publish_resume: Callable[[_registry.PublicationState], None] | None = None,
@@ -454,7 +455,11 @@ def run_cli_session(
                             claude_connection=claude_connection.kind if claude_connection is not None else None,
                             claude_role="orchestrator" if orchestrator == "claude" else None,
                             codex_model_provider=codex_provider,
-                            codex_subscription_provider=_codex_connection.subscription_provider_for(codex_provider),
+                            codex_subscription_provider=(
+                                _codex_connection.SUBSCRIPTION_PROVIDER
+                                if codex_subscription_only
+                                else _codex_connection.subscription_provider_for(codex_provider)
+                            ),
                             processes=tuple(item for item in (_registry.owner_process(), identity) if item),
                         )
                     if on_session_started is not None:

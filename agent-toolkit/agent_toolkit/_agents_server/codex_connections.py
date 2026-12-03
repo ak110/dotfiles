@@ -33,7 +33,7 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState, begin_reply
 from agent_toolkit._atk import codex_connection
 from agent_toolkit._atk.usage_limit_policy import should_wait
-from agent_toolkit._common import codex_fast_mode, session_record_paths, startup_features
+from agent_toolkit._common import codex_fast_mode, connection_limit, session_record_paths, startup_features
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -49,7 +49,12 @@ class CodexConnectionsMixin:
 
     async def _switch_provider(self: CodexManager, session: SessionState, client: Any) -> bool:
         """新しいturnを開始する前に、同じthreadを独立API認証の次候補へcold resumeする。"""
-        if session.turn_start_ambiguous or session.turn_start_sent and not session.turn_completed:
+        if (
+            connection_limit.current() is not None
+            or session.turn_start_ambiguous
+            or session.turn_start_sent
+            and not session.turn_completed
+        ):
             return False
         selection = await codex_providers.select(
             client.request,
@@ -153,8 +158,10 @@ class CodexConnectionsMixin:
                 "Codexの再開条件を取得できず、再開先との状態互換性を確認できない"
             ) from error
         subscription: bool | None = await run_file_operation(codex_connection.subscription_provider_for, target) is not None
-        if not codex_providers.has_provider_configuration() and target == "openai":
-            subscription = target == "openai"
+        if connection_limit.current() is not None and selection is not None:
+            subscription = selection.subscription
+        elif not codex_providers.has_provider_configuration() and target == "openai":
+            subscription = True
         resume_params: dict[str, Any] = {
             "threadId": session.session_id,
             "cwd": session.cwd,
@@ -353,6 +360,12 @@ class CodexConnectionsMixin:
     @staticmethod
     async def _apply_connection_order(session: SessionState, client: Any) -> codex_providers.ProviderSelection | None:
         role = codex_connection.role_of(session.model_type)
+        if limit := connection_limit.current():
+            kind = codex_connection.recorded_explicit_kind(session.codex_model_provider, session.codex_subscription_provider)
+            limit.require_match("codex", kind)
+            return await codex_providers.select(
+                client.request, session.cwd, primary=session.codex_model_provider, role=role, client=client
+            )
         if not codex_connection.outside_order(
             session.codex_model_provider, role, subscription_provider=session.codex_subscription_provider
         ):

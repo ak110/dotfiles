@@ -838,3 +838,111 @@ def test_claude_reclaims_owned_settings_when_child_cannot_start(
         )
     assert exc.value.code == 127
     assert len(paths) == 1 and not paths[0].exists()
+
+
+@pytest.mark.parametrize("system", ["posix", "nt"])
+@pytest.mark.parametrize("entrypoint", [agent_launcher.main_opus, agent_launcher.main_sonnet, agent_launcher.main_fable])
+def test_selected_claude_subscription_reaches_child_and_preserves_prompt(monkeypatch, tmp_path, system, entrypoint):
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-subscription")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-other-account")
+    monkeypatch.delenv(agent_launcher.connection_limit.ENV, raising=False)
+    calls = []
+    monkeypatch.setattr(agent_launcher, "_wait_for_claude", lambda argv, env: calls.append((argv, env)) or 0)
+
+    with pytest.raises(SystemExit, match="^0$"):
+        entrypoint(
+            ["--subscription", "-p", "--", "--payg"],
+            os_name=system,
+            home=tmp_path,
+            resolve=lambda *_args: tmp_path / "claude",
+            isatty=lambda _fd: False,
+        )
+
+    argv, environment = calls[0]
+    assert argv[-2:] == ["--", "--payg"]
+    assert "--subscription" not in argv
+    assert environment[agent_launcher.connection_limit.ENV] == "claude:subscription"
+    assert "ANTHROPIC_API_KEY" not in environment
+
+
+@pytest.mark.parametrize("system", ["posix", "nt"])
+def test_selected_codex_subscription_uses_process_local_mcp_environment(monkeypatch, tmp_path, system):
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-other-account")
+    monkeypatch.delenv(agent_launcher.connection_limit.ENV, raising=False)
+    calls = []
+
+    def observe(_binary, argv, environment):
+        calls.append((argv, environment))
+        raise SystemExit(0)
+
+    def run(argv, *, env, check):
+        assert not check
+        calls.append((argv, env))
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(agent_launcher.codex_connection, "chatgpt_login", lambda _env, **_kwargs: True)
+    monkeypatch.setattr(os, "execve", observe)
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(SystemExit, match="^0$"):
+        agent_launcher.main_sol(
+            ["--subscription", "-m", "synthetic-model", "--", "--credits"],
+            os_name=system,
+            home=tmp_path,
+            resolve=lambda *_args: tmp_path / "codex",
+        )
+
+    argv, environment = calls[0]
+    assert "--no-daemon" in argv
+    assert argv[-2:] == ["--", "--credits"]
+    assert 'model_provider="openai"' in argv
+    assert environment[agent_launcher.connection_limit.ENV] == "codex:subscription"
+    assert "OPENAI_API_KEY" not in environment
+
+
+@pytest.mark.parametrize("flags", [("--subscription", "--payg"), ("--credits",)])
+def test_claude_refuses_conflicting_arguments_or_interactive_api_credits(monkeypatch, tmp_path, flags):
+    monkeypatch.setattr(agent_launcher, "_wait_for_claude", lambda *_args: pytest.fail("本体は起動しない"))
+    with pytest.raises(SystemExit, match="^2$"):
+        agent_launcher.main_opus(list(flags), os_name="nt", home=tmp_path, resolve=lambda *_args: tmp_path / "claude")
+
+
+@pytest.mark.parametrize("entry", [agent_launcher.main_sol, agent_launcher.main_astra, agent_launcher.main_terra])
+@pytest.mark.parametrize("selection", [[], ["--subscription"]])
+@pytest.mark.parametrize(
+    "spec",
+    [
+        ["-c", 'model="example"'],
+        ["--config", 'model_reasoning_effort="high"'],
+        ['-cmodel_reasoning_effort="low"'],
+        ['--config=model="example"'],
+    ],
+)
+def test_selected_codex_accepts_model_and_effort_config(monkeypatch, tmp_path, entry, selection, spec):
+    calls = []
+    monkeypatch.delenv(agent_launcher.connection_limit.ENV, raising=False)
+    monkeypatch.setattr(agent_launcher.codex_connection, "chatgpt_login", lambda _env, **_kwargs: True)
+    monkeypatch.setattr(subprocess, "run", lambda argv, **_kwargs: calls.append(argv) or subprocess.CompletedProcess(argv, 0))
+    explicit_model = [] if any("model=" in item for item in spec) else ["-m", "example"]
+    with pytest.raises(SystemExit, match="^0$"):
+        entry(
+            [*selection, *spec, *explicit_model, "exec", "prompt"],
+            os_name="nt",
+            home=tmp_path,
+            resolve=lambda *_args: tmp_path / "codex",
+            run=lambda argv: calls.append(argv) or 0,
+        )
+    assert calls[0][-len(spec + explicit_model + ["exec", "prompt"]) :] == [*spec, *explicit_model, "exec", "prompt"]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["-c", 'model_provider="other"'],
+        ["-cmodel_providers.openai.requires_openai_auth=false"],
+        ['--config=forced_login_method="api"'],
+        ["--remote", "remote.example.invalid"],
+    ],
+)
+def test_selected_codex_still_refuses_connection_overrides(options):
+    with pytest.raises(ValueError, match="接続指定"):
+        agent_launcher._require_codex_connection_arguments(options)

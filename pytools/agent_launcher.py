@@ -5,6 +5,7 @@
 """
 
 import argparse
+import contextlib
 import json
 import os
 import pathlib
@@ -16,8 +17,9 @@ import uuid
 from collections.abc import Callable
 from typing import NoReturn
 
-from agent_toolkit._common import startup_features
-lazy from agent_toolkit._atk import claude_code_mode
+from agent_toolkit._common import connection_limit, startup_features
+lazy from agent_toolkit._atk import claude_code_mode, codex_connection
+lazy from agent_toolkit._atk import claude_connection as claude_selection
 lazy from agent_toolkit._common import claude_connection, codex_models, completion_exit, host_homes
 
 from pytools._internal import common
@@ -285,9 +287,17 @@ def _wait_for_claude(command: list[str], env: dict[str, str]) -> int:
                 continue
 
 
-def _run_completion_launcher(command: list[str], wrapper: str, home: pathlib.Path, os_name: str) -> int:
+def _run_completion_launcher(
+    command: list[str],
+    wrapper: str,
+    home: pathlib.Path,
+    os_name: str,
+    *,
+    environment: dict[str, str] | None = None,
+    flag: str | None = None,
+) -> int:
     launch = uuid.uuid4().hex
-    env = {**os.environ, completion_exit.LAUNCH_ENV: launch}
+    env = {**(os.environ if environment is None else environment), completion_exit.LAUNCH_ENV: launch}
     root = host_homes.claude_config_dir(env, home=home)
     status = _wait_for_claude(command, env)
     path = completion_exit.state_path(launch, root=root)
@@ -301,10 +311,128 @@ def _run_completion_launcher(command: list[str], wrapper: str, home: pathlib.Pat
                 print("このセッションの完了報告:")
                 print(message)
                 print("同じ起動方法で再開:")
-                print(f"{wrapper} --resume {session}")
+                print(f"{wrapper}{f' --{flag}' if flag else ''} --resume {session}")
         except OSError:
             pass
     return status if os_name == "nt" or status >= 0 else 128 - status
+
+
+def _connection_arguments(command_name: str, arguments: list[str]) -> tuple[connection_limit.ConnectionLimit | None, list[str]]:
+    value_options = (
+        (_CLAUDE_VALUE_OPTIONS - {"-r", "--resume"}) | {"--model"} if command_name == "claude" else _CODEX_VALUE_OPTIONS
+    )
+    result: list[str] = []
+    selected = None
+    index = 0
+    while index < len(arguments):
+        token = arguments[index]
+        index += 1
+        if token == "--":
+            result.extend(arguments[index - 1 :])
+            break
+        if token in {"--payg", "--subscription", "--credits"}:
+            if selected is not None:
+                raise ValueError("--payg・--subscription・--credits は同時に指定できません。")
+            selected = connection_limit.ConnectionLimit(command_name, token[2:])
+            continue
+        result.append(token)
+        if token in value_options and index < len(arguments) and arguments[index] != "--":
+            result.append(arguments[index])
+            index += 1
+    return selected, result
+
+
+def _require_codex_connection_arguments(arguments: list[str]) -> None:
+    tokens = iter(arguments)
+    for token in tokens:
+        name, equals, value = token.partition("=")
+        if name in {"--remote", "--profile", "--oss", "--local-provider", "-p"} or token.startswith("-p"):
+            raise ValueError("Codexの接続指定と、別の接続を選ぶ引数は併用できません。")
+        if name in {"-c", "--config"} or token.startswith("-c"):
+            setting = (
+                value
+                if equals and name in {"-c", "--config"}
+                else token[2:]
+                if name not in {"-c", "--config"}
+                else next(tokens, "")
+            )
+            key, sep, _ = setting.partition("=")
+            if not sep or key.strip() not in {"model", "model_reasoning_effort"}:
+                raise ValueError("Codexの接続指定と併用できる -c の項目は model と model_reasoning_effort です。")
+        elif name in _CODEX_VALUE_OPTIONS and not equals:
+            next(tokens, None)
+
+
+def _run_selected_model(
+    selection: connection_limit.ConnectionLimit,
+    command_bin: str,
+    model_args: tuple[str, ...],
+    argv: list[str],
+    *,
+    home: pathlib.Path,
+    os_name: str,
+    family: str | None,
+    full: bool,
+    wrapper: str | None,
+    isatty: TerminalChecker,
+) -> int:
+    prefix = argv[: argv.index("--")] if "--" in argv else argv
+    environment = dict(os.environ)
+    try:
+        if inherited := connection_limit.read(environment):
+            inherited.require_match(*selection)
+        if selection.engine == "claude":
+            if not _claude_conversation(argv):
+                raise ValueError("接続指定はClaudeの会話起動でのみ使用できます。")
+            if any(
+                flag.partition("=")[0]
+                in {"--cloud", "--desktop", "--remote", "--remote-control", "--teleport", "--bg", "--background"}
+                for flag in prefix
+            ):
+                raise ValueError("接続指定は、環境を引き継げない別の起動先とは併用できません。")
+            connection = claude_selection.configured_connection(
+                selection.kind, env=environment, interactive=not any(option in {"-p", "--print"} for option in prefix)
+            )
+            environment = claude_connection.connection_environment(environment, connection)
+            environment.pop("ANTHROPIC_API_KEY", None)
+            environment[connection_limit.ENV] = selection.to_environment()
+            model_args, argv, settings_file = _claude_conversation_arguments(model_args, argv, full=full, connection=connection)
+            command = [command_bin, *model_args, *argv]
+            with settings_file if settings_file is not None else contextlib.nullcontext():
+                if wrapper is not None and _can_retain_claude_output(argv, isatty):
+                    return _run_completion_launcher(
+                        command, wrapper, home, os_name, environment=environment, flag=selection.kind
+                    )
+                status = _wait_for_claude(command, environment)
+                return status if os_name == "nt" or status >= 0 else 128 - status
+
+        _require_codex_connection_arguments(prefix)
+        if not codex_launcher.uses_startup_features(argv):
+            raise ValueError("接続指定はCodexの会話起動でのみ使用できます。")
+        provider = codex_connection.configured_provider(selection.kind)
+        if selection.kind == "subscription":
+            environment = codex_connection.subscription_environment(environment)
+            if not codex_connection.chatgpt_login(environment, executable=command_bin):
+                raise ValueError("codex loginでChatGPTにログインしてください。")
+        elif provider == codex_connection.SUBSCRIPTION_PROVIDER:
+            if not codex_connection.api_key_login(environment, executable=command_bin):
+                raise ValueError("従量課金にはCodexへのAPIキーのログインが必要です。")
+        elif not codex_connection.independent_api_auth(
+            codex_connection.provider_definition(provider, environment), environment
+        ):
+            raise ValueError(f"{selection.kind} 用providerの専用API認証を確認できません。")
+        environment[connection_limit.ENV] = selection.to_environment()
+        assert family is not None
+        provider_args = codex_connection.provider_arguments(provider)
+        model_args = _codex_model_args(command_bin, family, [*provider_args, *argv], environment=environment)
+        startup_args = [] if full else startup_features.codex_arguments()
+        args = [*(() if "--no-daemon" in prefix else ("--no-daemon",)), *startup_args, *provider_args, *model_args, *argv]
+        if os_name != "nt":
+            os.execve(command_bin, ["codex", *args], environment)
+        return subprocess.run([command_bin, *args], env=environment, check=False).returncode
+    except (OSError, ValueError) as error:
+        print(f"指定された接続で起動できません: {error}", file=sys.stderr)
+        return 2
 
 
 def _run_model(
@@ -321,6 +449,7 @@ def _run_model(
     family: str | None = None,
     full: bool = True,
     wrapper: str | None = None,
+    selection: connection_limit.ConnectionLimit | None = None,
 ) -> int:
     command_bin = _resolve_command(command_name, home, resolve)
     if command_bin is None:
@@ -336,6 +465,19 @@ def _run_model(
     del which
     if command_name == "claude" and _has_claude_model(argv):
         model_args = tuple(option for option in model_args if not option.startswith("--model="))
+    if selection is not None:
+        return _run_selected_model(
+            selection,
+            command_bin,
+            model_args,
+            argv,
+            home=home,
+            os_name=os_name,
+            family=family,
+            full=full,
+            wrapper=wrapper,
+            isatty=isatty,
+        )
     if command_name == "claude" and _claude_conversation(argv):
         try:
             model_args, argv, settings_file = _claude_conversation_arguments(model_args, argv, full=full)
@@ -429,11 +571,17 @@ def _main(
     full = actual_argv[:1] == ["--full"]
     if full:
         actual_argv.pop(0)
+    try:
+        selection, actual_argv = _connection_arguments(command_name, actual_argv)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        sys.exit(2)
     if _has_wrapper_help(command_name, actual_argv):
         defaults = f"-m <利用可能な最新の{family}系列>" if family else " ".join(model_args)
         print(f"使い方: {wrapper} [引数 ...]\n{command_name}を起動する。既定: {defaults}")
         print(f"残りの引数は{command_name}へ渡す。本体のヘルプは `{command_name} --help` で表示する。")
         print("先頭の --full で追加機能を止めずに起動する。")
+        print("--payg・--subscription・--credits のいずれかで、この会話と委譲先の接続を指定する。")
         sys.exit(0)
     actual_home = pathlib.Path.home() if home is None else home
     sys.exit(
@@ -450,6 +598,7 @@ def _main(
             family=family,
             full=full,
             wrapper=wrapper,
+            selection=selection,
         )
     )
 
@@ -675,7 +824,7 @@ def _settings_value(value: str) -> dict[str, object]:
 
 
 def _claude_conversation_arguments(
-    model_args: tuple[str, ...], argv: list[str], *, full: bool
+    model_args: tuple[str, ...], argv: list[str], *, full: bool, connection: claude_connection.Connection | None = None
 ) -> tuple[tuple[str, ...], list[str], claude_connection.SettingsFile | None]:
     """会話を始める起動の引数へ、起動単位の設定を1つの`--settings`にまとめて加える。
 
@@ -714,9 +863,27 @@ def _claude_conversation_arguments(
             if token in _CLAUDE_VALUE_OPTIONS | {"--model"} and index < len(argv) and not argv[index].startswith("-"):
                 remaining.append(argv[index])
                 index += 1
-    merged = claude_connection.merge_settings(
-        json.dumps(settings), claude_code_mode.settings_env(), None, force_file=user_settings, isolate_auth=False
-    )
+    if connection is None:
+        merged = claude_connection.merge_settings(
+            json.dumps(settings), claude_code_mode.settings_env(), None, force_file=user_settings, isolate_auth=False
+        )
+    else:
+        overrides = claude_connection.connection_overrides(connection)
+        overrides.pop("ANTHROPIC_API_KEY", None)
+        merged = claude_connection.merge_settings(
+            json.dumps(settings),
+            {
+                **overrides,
+                **claude_code_mode.settings_env(connection_kind=connection.kind),
+                connection_limit.ENV: connection_limit.ConnectionLimit("claude", connection.kind).to_environment(),
+            },
+            None,
+            force_file=user_settings or bool(connection.api_env_file),
+            isolate_auth=True,
+            isolation_keys=claude_connection.isolation_keys(connection),
+            drop_parent_env=frozenset({connection_limit.ENV}),
+            key_helper_command=claude_connection.api_key_helper(connection.api_env_file) if connection.api_env_file else None,
+        )
     return (
         (*result, f"--settings={merged}", *(() if full else ("--no-chrome",))),
         remaining,
@@ -724,7 +891,9 @@ def _claude_conversation_arguments(
     )
 
 
-def _codex_model_args(binary: str, family: str, argv: list[str]) -> tuple[str, ...]:
+def _codex_model_args(
+    binary: str, family: str, argv: list[str], *, environment: dict[str, str] | None = None
+) -> tuple[str, ...]:
     settings: list[str] = []
     cwd = None
     remote = False
@@ -758,6 +927,8 @@ def _codex_model_args(binary: str, family: str, argv: list[str]) -> tuple[str, .
                     key, separator, raw = value.partition("=")
                     if separator and key.strip().strip("\"'") == "model_provider":
                         provider = raw.strip().strip("\"'")
+                    if separator and key.strip() == "model":
+                        return ()
             elif option in _CODEX_CWD_OPTIONS:
                 cwd = value
         elif exec_subcommand and not option.startswith("-"):
@@ -770,12 +941,16 @@ def _codex_model_args(binary: str, family: str, argv: list[str]) -> tuple[str, .
             exec_subcommand = option in {"exec", "e"}
             first_positional = False
         index += 1
-    if provider not in (None, "openai"):
+    if provider not in (None, "openai") and environment is None:
         return ()
     if remote:
         raise ValueError("リモート接続のモデル一覧を取得できません。")
     try:
-        catalog = codex_models.list_models_at((binary, *settings, "app-server", "--stdio"), cwd=cwd)
+        command = (binary, *settings, "app-server", "--stdio")
+        if environment is None:
+            catalog = codex_models.list_models_at(command, cwd=cwd)
+        else:
+            catalog = codex_models.list_models_at(command, cwd=cwd, environment=environment)
     except OSError, ValueError:
         raise ValueError("Codexのモデル一覧を取得できません。接続とログインを確認してください。") from None
     try:

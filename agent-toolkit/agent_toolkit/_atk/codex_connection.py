@@ -54,6 +54,34 @@ def provider_entries(role: str, *, payg_mode: str | None = None) -> tuple[tuple[
     return tuple(entries)
 
 
+def configured_provider(kind: str) -> str:
+    if kind == "subscription":
+        return SUBSCRIPTION_PROVIDER
+    if kind == "payg":
+        if not config.payg_budget_status("codex").allowed:
+            raise ValueError("Codexの週予算が無効または上限に達しているため、従量課金では起動できません。")
+        key = "codex_payg_provider"
+    elif kind == "credits":
+        key = "codex_explicit_credits_provider"
+    else:
+        raise ValueError(f"Codexで指定できない接続です: {kind}")
+    if not (provider := config.resolve_mutable_setting(key)):
+        raise ValueError(f"atk config set {key}で専用providerを指定してください。")
+    if kind == "credits" and provider in {SUBSCRIPTION_PROVIDER, config.resolve_mutable_setting("codex_payg_provider")}:
+        raise ValueError("--creditsにはサブスクリプション・従量課金とは別の専用providerが必要です。")
+    return provider
+
+
+def recorded_explicit_kind(provider: str | None, subscription_provider: str | None) -> str | None:
+    if (
+        provider
+        and provider not in {SUBSCRIPTION_PROVIDER, config.resolve_mutable_setting("codex_payg_provider")}
+        and provider == config.resolve_mutable_setting("codex_explicit_credits_provider")
+    ):
+        return "credits"
+    return provider_kind(provider, subscription_provider=subscription_provider)
+
+
 def provider_kind(provider: str | None, *, subscription_provider: str | None) -> str | None:
     if provider is None:
         return None
@@ -75,11 +103,23 @@ def subscription_provider_for(provider: str | None) -> str | None:
     return provider
 
 
-def chatgpt_login(env: Mapping[str, str]) -> bool:
-    """`codex login status`の公開出力から、有効なアカウントがChatGPTログインかを返す。"""
+def subscription_environment(env: Mapping[str, str]) -> dict[str, str]:
+    result = dict(env)
+    for key in (
+        "CODEX_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "OPENAI_IDENTITY_TOKEN_FILE",
+        "OPENAI_IDENTITY_PROVIDER_ID",
+    ):
+        result.pop(key, None)
+    return result
+
+
+def _login_status(env: Mapping[str, str], executable: str) -> str:
     try:
         result = process_tree.run_with_timeout(
-            ["codex", "login", "status"],
+            [executable, "login", "status"],
             env=dict(env),
             capture_output=True,
             text=True,
@@ -89,8 +129,17 @@ def chatgpt_login(env: Mapping[str, str]) -> bool:
             timeout=30,
         )
     except OSError, subprocess.TimeoutExpired:
-        return False
-    return result.returncode == 0 and _CHATGPT_LOGIN_STATUS in result.stdout + result.stderr
+        return ""
+    return result.stdout + result.stderr if result.returncode == 0 else ""
+
+
+def chatgpt_login(env: Mapping[str, str], *, executable: str = "codex") -> bool:
+    return _CHATGPT_LOGIN_STATUS in _login_status(env, executable)
+
+
+def api_key_login(env: Mapping[str, str], *, executable: str = "codex") -> bool:
+    status = _login_status(env, executable)
+    return "API key configured" in status or "Logged in using an API key" in status
 
 
 def orchestrator_providers(
@@ -107,15 +156,36 @@ def provider_arguments(provider: str) -> list[str]:
     return ["-c", f"model_provider={json.dumps(provider)}"]
 
 
-def probe_definition_arguments(provider: str, env: Mapping[str, str]) -> list[str]:
+def provider_definition(provider: str, env: Mapping[str, str]) -> dict[str, Any]:
     path = host_homes.codex_home(env) / "config.toml"
     try:
         loaded = tomllib.loads(path.read_text(encoding="utf-8"))
     except OSError, UnicodeError, tomllib.TOMLDecodeError:
-        return []
+        return {}
     providers = loaded.get("model_providers")
     definition = providers.get(provider) if isinstance(providers, dict) else None
-    if not isinstance(definition, dict):
+    return definition if isinstance(definition, dict) else {}
+
+
+def independent_api_auth(provider: dict[str, Any], env: Mapping[str, str]) -> bool:
+    if provider.get("requires_openai_auth", False):
+        return False
+    env_key = provider.get("env_key")
+    if isinstance(env_key, str) and env.get(env_key):
+        return True
+    if provider.get("experimental_bearer_token"):
+        return True
+    headers = provider.get("http_headers")
+    if isinstance(headers, dict) and any(key.lower() == "authorization" and value for key, value in headers.items()):
+        return True
+    env_headers = provider.get("env_http_headers")
+    return isinstance(env_headers, dict) and any(
+        key.lower() == "authorization" and isinstance(value, str) and env.get(value) for key, value in env_headers.items()
+    )
+
+
+def probe_definition_arguments(provider: str, env: Mapping[str, str]) -> list[str]:
+    if not (definition := provider_definition(provider, env)):
         return []
     return ["-c", f"model_providers.{_toml_key(provider)}={_toml_value(definition)}"]
 

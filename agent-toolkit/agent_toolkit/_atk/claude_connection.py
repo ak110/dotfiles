@@ -98,6 +98,26 @@ def isolation_env_files() -> tuple[str, ...]:
     )
 
 
+def configured_connection(kind: str, *, env: Mapping[str, str] | None = None, interactive: bool = False) -> Connection:
+    isolation = isolation_env_files()
+    if kind == "subscription":
+        selected = Connection(kind, isolation_env_files=isolation)
+        prepared = connection_environment(os.environ if env is None else env, selected)
+        if subscription_available(prepared, isolation_keys=isolation_keys(selected)):
+            return selected
+        raise ValueError("claude auth loginでサブスクリプションへログインしてください。")
+    if kind not in API_KINDS:
+        raise ValueError(f"Claudeで指定できない接続です: {kind}")
+    if kind == "credits" and interactive:
+        raise ValueError("月次APIクレジットは対話起動に使えません。--printまたはClaude Agent SDKで利用してください。")
+    if kind == "payg" and not payg_budget_status("claude").allowed:
+        raise ValueError("Claudeの週予算が無効または上限に達しているため、従量課金では起動できません。")
+    file, warning = _api_env_file(kind)
+    if file is None:
+        raise ValueError(warning or f"atk config set claude_{kind}_envで認証を設定してください。")
+    return Connection(kind, file, isolation)
+
+
 def candidates(
     role: str,
     *,
