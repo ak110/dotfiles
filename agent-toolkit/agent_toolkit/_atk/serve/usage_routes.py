@@ -121,6 +121,8 @@ def register_usage_routes(app: quart.Quart) -> None:
     rate_task: asyncio.Task[None] | None = None
     rate: dict[str, str | float] | None = None
     rate_expires_at = float("-inf")
+    payg_observations: dict[str, tuple[float, dict[str, Any]]] = {}
+    payg_attempt: tuple[float, list[str]] | None = None
 
     async def refresh_rate() -> None:
         nonlocal rate, rate_expires_at
@@ -155,11 +157,34 @@ def register_usage_routes(app: quart.Quart) -> None:
 
     @app.get("/api/usage")
     async def usage_view() -> quart.Response:
-        return json_no_store(await asyncio.to_thread(_display_data))
+        display = await asyncio.to_thread(_display_data)
+        snapshot: dict[str, Any] = {}
+        current_week = payg_budget.week_start_jst().timestamp()
+        observations = {engine: entry for engine, entry in payg_observations.items() if entry[0] >= current_week}
+        if observations:
+            snapshot["budgets"] = {engine: data for engine, (_, data) in observations.items()}
+            snapshot["budget_observed_at"] = {engine: observed_at for engine, (observed_at, _) in observations.items()}
+        if payg_attempt is not None and payg_attempt[0] >= current_week and payg_attempt[1]:
+            snapshot["budget_failures"] = payg_attempt[1]
+        rate_ttl = rate_expires_at - time.monotonic()
+        if rate is not None and rate_ttl > 0:
+            snapshot.update(rate=rate, rate_ttl=rate_ttl)
+        if snapshot:
+            display["payg_snapshot"] = snapshot
+        return json_no_store(display)
 
     @app.get("/api/usage/payg-budget")
     async def usage_payg_budget() -> quart.Response:
-        return json_no_store(await asyncio.to_thread(_payg_budgets))
+        nonlocal payg_attempt
+        observed_at = time.time()
+        budgets = await asyncio.to_thread(_payg_budgets)
+        if payg_attempt is None or observed_at >= payg_attempt[0]:
+            payg_attempt = observed_at, [engine for engine in payg_budget.ENGINES if not budgets.get(engine)]
+        for engine, budget in budgets.items():
+            previous = payg_observations.get(engine)
+            if budget and (previous is None or observed_at >= previous[0]):
+                payg_observations[engine] = observed_at, budget
+        return json_no_store(budgets)
 
     @app.get("/api/usage/exchange-rate")
     async def usage_exchange_rate() -> quart.Response:
@@ -168,7 +193,10 @@ def register_usage_routes(app: quart.Quart) -> None:
             rate_task = asyncio.create_task(refresh_rate())
         if rate_task is not None and not rate_task.done():
             await asyncio.shield(rate_task)
-        return json_no_store({"rate": rate})
+        response = json_no_store({"rate": rate})
+        if rate is not None:
+            response.headers["X-Atk-Rate-Ttl"] = str(max(0.0, rate_expires_at - time.monotonic()))
+        return response
 
     @app.post("/api/usage/antigravity")
     async def usage_antigravity() -> quart.Response:
