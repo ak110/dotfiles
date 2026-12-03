@@ -12,7 +12,7 @@ import pytest
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import service_rpc, service_session_control, service_transport, tool_commands
+from agent_toolkit._agents_server import service_rpc, service_session_control, service_transport, shared_layout, tool_commands
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import delegated_session
 
@@ -200,3 +200,18 @@ def test_cli_falls_back_to_accepting_generation_when_owner_closed(
 
     assert targets == ["g0", "g1"]
     assert capsys.readouterr().out == "ok\n"
+
+
+def test_ambiguous_writer_denies_cli_send_before_service_delivery(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "old-root")
+    monkeypatch.setenv("CODEX_THREAD_ID", "lane-host")
+    monkeypatch.setattr(service_transport, "namespace", lambda _caller: tmp_path / "services" / "agents-server")
+    sent = _serve(monkeypatch, lambda _arguments: {"content": []})
+    directory = shared_layout.hosts_directory("old-root", tmp_path)
+    directory.mkdir(parents=True)
+    for writer in ("old-writer", "new-writer"):
+        (directory / f"{writer}.json").write_text(json.dumps({"version": 1, "host_session_id": "lane-host"}), encoding="utf-8")
+    with pytest.raises(SystemExit, match="^4$"):
+        atk.main(["agents", "send-message", "--arguments", '{"session_id": "reviewer", "message": "続けて"}'])
+    assert "書込主体を一意に解決できません" in capsys.readouterr().err
+    assert not sent
