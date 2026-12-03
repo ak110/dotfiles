@@ -24,6 +24,9 @@ WIの要求内で編集先を決める判断と、要求を超える場合の通
 
 ## 継続する工程
 
+選定された通常AWIは、計画へ入れる直前（計画なしなら実行直前）に、対象を絞って `agent-toolkit:process-wi/references/process-wi-planning.md`「着手と更新版の記録」を行う。
+既着手や観測のみの再開では、状態を変えない。
+
 計画と実装の品質基準はwriting-standards、検証単位の選定はtesting-standardsが扱う。
 同じ担当の中でも、実装の成果に依存する工程と独立した準備の順を分け、`agent-toolkit:process-wi/references/process-wi-planning.md`「計画の起草」の準備の判断を適用する。
 全ての残工程と後続の未確定事項を点検し、独立した準備は、元の担当、検証・レビュー待ちの活用、読み取り専用の分担をdelegateの「要否判定」で比べて進める。
@@ -61,7 +64,7 @@ WIの要求内で編集先を決める判断と、要求を超える場合の通
    - レーン専用の資源を使う場合は、`exec`の役割文書（委譲元向け）と`agent-toolkit:process-wi/references/lane-receipt.md`の検収に、完成条件証拠の受領時の受理記録を使う。
      完成条件の意味の検収はexec-reviewの「統合時の完成条件判定」に従い、変更の影響を受ける条件と未検収の部分だけに行う。
    - 検収済みのHEAD、全計画、WI、採否、受理した返却ファイルと`レビューHEAD`の組から統合の準備をする。
-     統合の入力は、親として統合を指示する場合は`agent-toolkit:process-wi/references/lane-receipt.md`「統合の指示と受領」で確定する。
+     統合の入力は、親として統合を指示する場合は`agent-toolkit:process-wi/references/lane-integration-receipt.md`「統合の指示と受領」で確定する。
      自分でCLIを呼ぶ場合は`agent-toolkit:process-wi/references/lane-integration-format.md`「入力」で確定する。
    - 複数レーンの実行では、準備を終えた後に`exec`の役割文書（委譲先向け）の「出力」の`UWI保存状況`を含む`統合準備完了`を返す。
      該当する回答と事後承認についてメインのUWIの保存とファイル名を受け取り、`統合許可`を受けてから統合へ進む（依存の条件とUWIの保存をメインが確かめるため。統合先のHEADの更新は`atk lane integrate`が1レーンずつに限る）。

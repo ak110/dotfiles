@@ -20,7 +20,7 @@ import pytest_asyncio
 
 from agent_toolkit._atk import config_settings, usage_refresh
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, entry_index, timings, wi_operations
+from agent_toolkit._atk.serve import config, entry_index, timings, usage_exchange, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
@@ -371,6 +371,7 @@ async def _browser_harness_fixture(
     browser: playwright.async_api.Browser,
 ) -> AsyncGenerator[_BrowserHarness]:
     _write_entries(tmp_path)
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
     original_parse = wi_frontmatter.parse_frontmatter
 
     def parse_with_integer_key(text: str) -> tuple[dict[Any, Any], str] | None:
@@ -409,9 +410,7 @@ async def _open_question(page: playwright.async_api.Page) -> playwright.async_ap
 
 
 async def _open_filters(page: playwright.async_api.Page) -> None:
-    toggle = page.locator("#wi-filter-toggle")
-    if await toggle.get_attribute("aria-expanded") != "true":
-        await toggle.click()
+    await page.get_by_role("radio", name="条件検索", exact=True).check()
 
 
 async def _shift_click_default_prevented(link: playwright.async_api.Locator) -> bool:
@@ -791,6 +790,7 @@ async def _screen_harness_fixture(
     browser: playwright.async_api.Browser,
     request: pytest.FixtureRequest,
 ) -> AsyncGenerator[_ScreenHarness]:
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
     _isolate_creation_time_index(tmp_path, monkeypatch)
     _write_entries(tmp_path)
     plans_root = tmp_path / "plans"

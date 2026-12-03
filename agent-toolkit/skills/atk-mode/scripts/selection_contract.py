@@ -598,6 +598,23 @@ def unfinished_assignment(selection: dict[str, object]) -> dict[str, str]:
     }
 
 
+def addition_exceeds_lane_bound(lanes: set[str], existing_lanes: set[str], count: int) -> bool:
+    return bool(lanes - existing_lanes) and len(lanes) > lane_bound(count)
+
+
+def _lanes_before_latest_addition(
+    assignments: dict[str, str], allocations: list[dict[str, str]], items: list[dict[str, typing.Any]]
+) -> set[str]:
+    past = (assignments, *allocations[:-1])
+    past_wis = {name for allocation in past for name in allocation}
+    added = allocations[-1].keys() - past_wis
+    return (
+        {lane for allocation in past for lane in allocation.values()}
+        | {lane for item in items for lane in item.get(_selection.TRANSFERRED_FROM_KEY, [])}
+        | {item[_selection.LANE_KEY] for item in items if item[_selection.WI_KEY] not in added}
+    )
+
+
 def allocation_errors(selection: dict[str, object]) -> list[_next_action.ActionableError]:
     """初回・各追加時点を別々に検査し、再配分で過去の上限違反を隠さない。  pyfltr: allow-comment"""
     data = typing.cast(dict[str, typing.Any], selection[_selection.INITIAL_ALLOCATION_KEY])
@@ -608,7 +625,7 @@ def allocation_errors(selection: dict[str, object]) -> list[_next_action.Actiona
     added = set(typing.cast(list[str], selection.get(_selection.ADDED_WIS_KEY, [])))
     errors: list[_next_action.ActionableError] = []
     violation = _next_action.ActionableError
-    if not set(assignments) <= candidates or candidates & added or set(assignments) & added:
+    if not set(assignments) <= candidates or set(assignments) & added:
         errors.append(violation("初回候補・初回割当・追加WIの集合が矛盾する", next_action=_NEXT_ALLOCATION_SETS))
     if selected != set(assignments) | added:
         errors.append(violation("選定のWI集合が初回割当と追加WIの和に一致しない", next_action=_NEXT_SELECTED_SET))
@@ -658,27 +675,35 @@ def allocation_errors(selection: dict[str, object]) -> list[_next_action.Actiona
             errors.append(
                 violation(f"不可分成分を複数の初回レーンへ分けている: {sorted(names)}", next_action=_NEXT_COMPONENT_LANE)
             )
-    checks = [("初回配分", len(candidates), set(assignments.values()))]
+    checks: list[tuple[str, int, set[str], set[str]]] = [("初回配分", len(candidates), set(assignments.values()), set())]
     if _selection.ADDITION_ALLOCATIONS_KEY in selection:
         allocations = typing.cast(list[dict[str, str]], selection[_selection.ADDITION_ALLOCATIONS_KEY])
         for index, assignment in enumerate(allocations, start=1):
             if assignment.keys() - selected:
                 errors.append(violation(f"追加時の配分{index}: 選定にないWIがある", next_action=_NEXT_SELECTED_SET))
         if allocations:
-            checks.append((f"追加時の配分{len(allocations)}", len(allocations[-1]), set(allocations[-1].values())))
+            latest = allocations[-1]
+            checks.append(
+                (
+                    f"追加時の配分{len(allocations)}",
+                    len(latest),
+                    set(latest.values()),
+                    _lanes_before_latest_addition(assignments, allocations, items),
+                )
+            )
     else:
         # 旧形式で復元できる累計だけを検査する。新契約で必要な各時点の集合は推測で作らない。  # pyfltr: allow-comment
         cumulative_lanes = set(current.values()) | {
             lane for item in items for lane in item.get(_selection.TRANSFERRED_FROM_KEY, [])
         }
-        checks.append(("累計の全体配分", len(candidates), cumulative_lanes))
-    for scope, count, lanes in checks:
+        checks.append(("累計の全体配分", len(candidates), cumulative_lanes, set()))
+    for scope, count, lanes, existing_lanes in checks:
         bound = lane_bound(count)
-        total = len(lanes - {_LANE_NONE})
-        if total > bound:
+        active_lanes = lanes - {_LANE_NONE}
+        if addition_exceeds_lane_bound(active_lanes, existing_lanes, count):
             errors.append(
                 violation(
-                    f"{scope}: N={count}、上限B={bound}、実レーン数={total}: レーン数が上限を超える",
+                    f"{scope}: N={count}、上限B={bound}、実レーン数={len(active_lanes)}: レーン数が上限を超える",
                     next_action=_NEXT_LANE_BOUND,
                 )
             )

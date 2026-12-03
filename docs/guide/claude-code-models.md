@@ -165,10 +165,16 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 | キー | 内容 |
 | --- | --- |
 | `codex_fast_mode` | 初期値は`auto`。対象契約のサブスクリプション接続で、追加料金なしの提供期間中だけfast modeを使う。`true`は常に有効、`false`は常に無効 |
-| `claude_worker_quota_guard` | 初期値は`true`（端末ごとの設定）。Claudeの週次枠の見込み使用率が90%を超えた時に、Claudeのサブスクリプション委譲の新規起動を止めるか。`false`にするとペース保護を無効化する |
+| `claude_worker_quota_guard` | 初期値は`true`（端末ごとの設定）。Claudeの週次枠か5時間枠の見込み使用率が90%を超えた時、または上限に達した時に、Claudeのサブスクリプション委譲の新規起動を止めるか。`false`にするとペース保護を無効化する |
 | `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限に達した時に解除を待つ範囲。`five-hour`（初期値）は5時間枠だけ、`always`は週次枠なども待ち、`never`は待たずに次の候補へ進む |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値は`0`（従量課金を使わない）。正の数値または`unlimited`を指定し、その製品の使用額だけと比べる |
 | `claude_code_mode` | 初期値は`true`。対話Claude CodeでCode Modeを有効にするか。仕事環境で無効にする場合は`false`を設定する |
+
+5時間枠の保護は直近の消費の速さで判定する。
+`atk config usage` の「Claude 5時間枠のペース保護」で、見込みと抑止の状態を確認できる。
+抑止した時は次の候補を試す。
+急ぐ場合は、委譲を起動するエージェントが `agents_server` のMCPツール `start` の引数 `claude_quota_override` に理由を文字列で渡すと、1回だけペース保護を通さずに起動を試せる。
+プロバイダーの利用上限は変わらない。
 
 未設定の環境では、次の順で候補を試す。
 

@@ -83,19 +83,19 @@ __all__ = [
 ]
 
 
-def _refresh_claude_weekly_quota() -> None:
+def _refresh_claude_quota(role: str) -> None:
     try:
         selected = next(
             item
-            for item in _claude_connection.candidates("delegate", payg_mode="exclude").connections
+            for item in _claude_connection.candidates(role, payg_mode="exclude").connections
             if item.kind in {"subscription", "inherit"}
         )
         _usage_refresh.refresh_claude(selected, None)
     except (OSError, ValueError, StopIteration, subprocess.TimeoutExpired) as error:
-        _LOG.warning("Claudeの週次の使用率を取得し直せないため、直近の観測で判定する: %s", error)
+        _LOG.warning("Claudeの使用率を取得し直せないため、直近の観測で判定する: %s", error)
 
 
-def _check_claude_weekly_quota(model_type: str) -> None:
+def _check_claude_quota(model_type: str) -> None:
     if _config_resolution.PAYG_MODE.get() == "only":
         return
     override = CLAUDE_QUOTA_OVERRIDE.get()
@@ -104,23 +104,32 @@ def _check_claude_weekly_quota(model_type: str) -> None:
         return
     if _atk_config.resolve_mutable_setting("claude_worker_quota_guard") != "true":
         return
+    role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
     if _claude_connection.managed():
-        role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
         available = _claude_connection.candidates(role).connections
         if not available or available[0].kind != "subscription":
             return
-    window, prediction = claude_quota_guard.observed()
-    if claude_quota_guard.stale(window):
-        _refresh_claude_weekly_quota()
-        window, prediction = claude_quota_guard.observed()
-    if window is None or not claude_quota_guard.exceeds_threshold(prediction):
+    readings = claude_quota_guard.observed_pacing()
+    if any(claude_quota_guard.stale(window) for window, _ in readings):
+        _refresh_claude_quota(role)
+        readings = claude_quota_guard.observed_pacing()
+    blocked = next(
+        (
+            (label, window, prediction)
+            for label, (window, prediction) in zip(("週次枠", "5時間枠"), readings, strict=True)
+            if window is not None and claude_quota_guard.exceeds_threshold(prediction)
+        ),
+        None,
+    )
+    if blocked is None:
         return
+    label, window, prediction = blocked
     used = window.get("used_percent")
     used_text = f"{used:g}%" if isinstance(used, (int, float)) else "不明"
     reset_text = display_time.format_display_time(window.get("resets_at"), weekday=True)
     forecast_text = usage_forecast.format_forecast_ja(prediction)
     raise backends.StartCandidateUnavailable(
-        f"Claude週次枠の保護により新規Claudeサブスク委譲を抑制した"
+        f"Claude{label}の保護により新規Claudeサブスク委譲を抑制した"
         f"（使用率={used_text}、閾値={claude_quota_guard.THRESHOLD_PERCENT}%、見込み={forecast_text}、次回リセット={reset_text}）",
         next_action=(
             "急ぎでない作業は別エンジン候補またはリセット後へ回す。"
@@ -361,7 +370,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             continue
                     try:
                         if engine == "claude":
-                            await run_file_operation(_check_claude_weekly_quota, model_type)
+                            await run_file_operation(_check_claude_quota, model_type)
                         elif engine == "codex":
                             await codex_weekly_reserve.check_start(model_type)
                         session = await self._start_until_initialized(

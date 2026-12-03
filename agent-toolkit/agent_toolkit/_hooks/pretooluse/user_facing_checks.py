@@ -6,6 +6,7 @@ from agent_toolkit._hooks.pretooluse.decision import Decision
 from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 from agent_toolkit._hooks.pretooluse.warning_context import format_warning_context
 lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
+lazy from agent_toolkit._hooks.notice_render import confirmation_without_subject, user_facing_language
 
 USER_FACING_TEXT_TOOL_NAMES: frozenset[str] = frozenset({"AskUserQuestion", "ExitPlanMode"})
 _CONFIRMATION_CATEGORIES = frozenset({"目的", "要件", "選好", "認可", "ユーザー固有の値"})
@@ -53,7 +54,7 @@ def _confirmation_warning(questions: object) -> str | None:
     if not isinstance(questions, list):
         return None
     missing = [
-        f"質問{index}"
+        index
         for index, question in enumerate(questions, 1)
         if isinstance(question, dict)
         and (not isinstance(text := question.get("question"), str) or not _has_confirmation_subject(text))
@@ -61,14 +62,9 @@ def _confirmation_warning(questions: object) -> str | None:
     if not missing:
         return None
     return _llm_notice(
-        f"確認区分と対象がない問い: {'、'.join(missing)}。この送信は止めません。",
+        confirmation_without_subject(indexes=missing),
         tag="warn",
         removable_cause=False,
-        fix="技術・`QCD`・既存の認可で決まることは自分で決めてください。"
-        "ツールや手続きの不足を理由に案を退けた場合は、ツールや手続きを直して実行する案とも比べてください。"
-        "ユーザーにしか決められない点があるときは、区分名だけでなく、"
-        "何を決めてもらうかと手元の証拠では決められない理由を質問本文に書いてください。"
-        "書式: 確認区分: 区分: 決めてもらう対象（区分は目的・要件・選好・認可・ユーザー固有の値）。",
     )
 
 
@@ -84,10 +80,9 @@ def decide_user_facing_text_tool(payload: dict, tool_name: str, tool_input: dict
         if outcome is _response_language_check.CheckOutcome.WARN:
             warnings.append(
                 _llm_notice(
-                    f"対象の入力欄: `{name}`。この入力本文を日本語の説明として判定できない。",
+                    user_facing_language(field_name=name),
                     tag="warn",
                     removable_cause=True,
-                    fix=_response_language_check.WARNING_FIX,
                 )
             )
             break

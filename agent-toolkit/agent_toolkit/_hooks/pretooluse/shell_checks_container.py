@@ -7,6 +7,7 @@ import re
 
 lazy from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, extract_bash_invocations
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
+lazy from agent_toolkit._hooks.notice_text import CONTAINER_WRITABLE_HOST_MOUNT
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 
 
@@ -172,18 +173,5 @@ def _warn_container_root_bind_mount(command: str) -> str | None:
                 writable |= fields.get("type") == "bind" and not readonly
         if not writable or user is not None and user.split(":", 1)[0] not in {"root", "0"}:
             continue
-        return _llm_notice(
-            "`root`またはユーザー未指定のコンテナーへ、書き込み可能なホストのバインドマウントを渡している。"
-            "生成物が`root`所有でホストに残り、実行中の`OS`アカウントで削除できなくなる可能性がある。",
-            tag=_WARN_TAG,
-            subject=command,
-            removable_cause=True,
-            fix=(
-                '元の起動のマウントを`--mount "type=bind,src=$PWD,dst=/source,readonly" '
-                "--mount type=volume,dst=/work`にし、コンテナー内で`cp -a /source/. /work/`として専用領域で作業してください。"
-                'ホストへ書く必要があれば`--user "$(id -u):$(id -g)"`で起動してください。'
-                "非`root`実行の原則は`agent-basics:coding-standards/references/dockerfiles.md`「基本」を確認してください。"
-                "正当な`root`実行は、所有者と回収方法を確認した上で継続してよい。"
-            ),
-        )
+        return _llm_notice(CONTAINER_WRITABLE_HOST_MOUNT, tag=_WARN_TAG, subject=command, removable_cause=True)
     return None

@@ -13,7 +13,7 @@ import pytest
 
 from agent_toolkit._common import plugin_environment
 from agent_toolkit._common.session_state import read_state, update_state
-from agent_toolkit._hooks import rules_context, rules_context_codex
+from agent_toolkit._hooks import notice_render, notice_text, rules_context, rules_context_codex
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
 from agent_toolkit._testing.rules_context_support import _output, _session_start_length_report
@@ -151,14 +151,26 @@ def test_session_start_delegated_requests_reread_only_after_compaction(
     assert ("最後の回答は通常のテキスト" in output) == interactive
     assert ("AskUserQuestion" in output) == interactive
     assert ("ユーザー向けの本文は最終応答に書いてください" in output) == (host == "claude" and not delegated and run_skill)
-    assert output.count(rules_context.DELEGATED_COMPACT_NOTICE) == (1 if delegated and source == "compact" else 0)
+    assert output.count(notice_text.DELEGATED_COMPACT_NOTICE) == (1 if delegated and source == "compact" else 0)
     if delegated:
         assert rules_context.ENTRY_START_NOTICE not in output
         assert rules_context.ENTRY_COMPACT_NOTICE not in output
-    notice = rules_context.delegated_compact_notice(None)
+    notice = rules_context.delegated_compact_notice(None).body
     assert "\n" not in notice
     assert str(rules_context.SUBAGENT_PLAYBOOK_PATH) in notice
     assert rules_context.SUBAGENT_PLAYBOOK_PATH.is_file()
+
+
+def test_delegated_compaction_reuses_owned_contract_length_notice(tmp_path):
+    path = tmp_path / "own.md"
+    body = "長" * 4001
+    path.write_text(body, encoding="utf-8")
+    expected = rules_context.work_contract.length_notice(path, body)
+    notice = rules_context.delegated_compact_notice(None, path).body
+    assert expected and expected in notice
+    assert body not in notice
+    path.write_bytes(b"\xff")
+    assert "作業契約が4000文字を超えています" not in rules_context.delegated_compact_notice(None, path).body
 
 
 def test_builtin_child_compaction_keeps_main_records_and_points_to_its_own_temp(
@@ -197,7 +209,7 @@ def test_builtin_child_compaction_keeps_main_records_and_points_to_its_own_temp(
     assert f"このサブエージェント専用の一時領域: {tmp_path / 'agent-child-1'}" in output
     assert "--conversation-digest" not in output
     assert not (tmp_path / "compaction-digest").exists()
-    assert rules_context.DELEGATED_COMPACT_NOTICE in output
+    assert notice_text.DELEGATED_COMPACT_NOTICE in output
 
 
 # test-copy-contract: 主体種別・委譲環境・ホストを変えても、サブエージェントへは入口の所在の1行だけを配送する契約。
@@ -220,8 +232,9 @@ def test_subagent_start_points_to_subagent_entry_without_rule_bodies(
     handler = rules_context.main if host == "claude" else rules_context_codex.main
     handler(json.dumps({"hook_event_name": "SubagentStart", "agent_type": agent_type}))
     output = _output(capsys)
-    assert _notice_lines(output, rules_context.SUBAGENT_ENTRY_NOTICE) == [rules_context.SUBAGENT_ENTRY_NOTICE]
-    assert str(rules_context.SUBAGENT_PLAYBOOK_PATH) in rules_context.SUBAGENT_ENTRY_NOTICE
+    entry = notice_render.subagent_entry(playbook=str(rules_context.SUBAGENT_PLAYBOOK_PATH)).body
+    assert _notice_lines(output, entry) == [entry]
+    assert str(rules_context.SUBAGENT_PLAYBOOK_PATH) in entry
     assert rules_context.SUBAGENT_PLAYBOOK_PATH.is_file()
     assert 'kind="rules-' not in output
     assert _document_references(output) == {str(rules_context.SUBAGENT_PLAYBOOK_PATH)}

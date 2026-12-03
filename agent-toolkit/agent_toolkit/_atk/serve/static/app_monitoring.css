@@ -79,13 +79,6 @@
   margin-block: var(--space-2);
 }
 
-.agent-status-detail {
-  display: block;
-  font-size: var(--font-size-secondary);
-  color: var(--color-warning);
-  white-space: normal;
-}
-
 #agents-app .agent-row[data-attention] { background: var(--color-warning-quiet); }
 
 .metric-reading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
@@ -109,6 +102,9 @@
 }
 
 .metric-row[data-stale] .metric-track progress { --metric-fill: var(--color-secondary-text); }
+.metric-quota-group > h4 { margin-block: var(--space-3) var(--space-1); }
+.metric-quota-group > .metric-row { padding-block: var(--space-2); }
+.metric-quota-group > .metric-row > h5 { margin-block: 0 var(--space-1); }
 .metric-row .metric-unavailable { font-weight: var(--weight-label); }
 .metric-row .metric-track { margin-block-start: var(--space-2); }
 .metric-row .metric-track:has(.metric-marker) {
@@ -131,9 +127,20 @@
   inset-inline-start: var(--metric-marker-position);
   border-inline-start: 2px solid var(--color-text);
 }
-.metric-row .metric-scale {
-  text-align: end;
-  font-size: var(--font-size-small);
+#usage-workspace .monitor-overview {
+  margin-block-end: var(--space-3);
+  padding-block: 0 var(--space-2);
+}
+#usage-workspace .monitor-list-heading { justify-content: flex-end; margin-block-end: 0; }
+#usage-payg { margin-block-start: var(--space-5); }
+#usage-payg-dialog .form-field { margin-block-end: var(--space-3); }
+#usage-payg :is(.payg-notice, #usage-payg-budget-status, #usage-payg-week):empty,
+#usage-payg-message:empty { margin: 0; }
+#usage-payg-save { min-inline-size: 6rem; }
+@media (max-height: 30rem) {
+  #screen-usage #usage-payg-dialog { overflow: auto; }
+  #usage-payg-dialog .dialog-frame { display: block; max-height: none; }
+  #usage-payg-dialog .dialog-body { overflow: visible; }
 }
 
 @media (max-width: 480px) {

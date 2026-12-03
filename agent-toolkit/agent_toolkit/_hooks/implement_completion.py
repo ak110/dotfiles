@@ -24,6 +24,8 @@ lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_comm
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
 lazy from agent_toolkit._hooks.background_tasks_launches import is_background_bash_response
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._hooks.notice import NoticeText
+lazy from agent_toolkit._hooks.notice_render import implement_release_complete
 lazy from agent_toolkit._hooks.termination_evidence_state import named_work
 
 _WORK = "implement"
@@ -60,7 +62,7 @@ def _is_released_implement_awi(root: pathlib.Path, name: str) -> bool:
     return metadata.get("source") == _SOURCE and metadata.get("state") == _STATE_INBOX
 
 
-def notice_body(payload: dict, session_id: str, tool_name: str, tool_input: dict, event_name: str) -> str | None:
+def notice_body(payload: dict, session_id: str, tool_name: str, tool_input: dict, event_name: str) -> NoticeText | None:
     """`implement`の会話で`source: implement`のAWIの保留を解いた直後なら、残りの工程の案内本文を返す。  pyfltr: allow-comment"""
     command = tool_input.get("command")
     if (
@@ -87,10 +89,4 @@ def notice_body(payload: dict, session_id: str, tool_name: str, tool_input: dict
     released = [name for name in dict.fromkeys(names) if _is_released_implement_awi(root, name)]
     if not released:
         return None
-    return (
-        "完了で終える場合は、`agent-toolkit:report-to-user/SKILL.md`「工程」に従い、"
-        "未保存のWI原稿を先に保存し（工程3）、作業契約の要求ごとの結果を確かめ（工程5）、"
-        '完了報告を`send_to_user`の`kind: "completion"`で送って送達の成功を確かめてから、'
-        "最後のツール呼び出しとして`atk agents-exit-session --after-completion`を実行してください（工程7）。"
-        f"保留を解いた`source: implement`のAWI: {'、'.join(released)}"
-    )
+    return implement_release_complete(released=released)

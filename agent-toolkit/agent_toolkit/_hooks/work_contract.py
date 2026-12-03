@@ -9,9 +9,10 @@ import re
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._hooks import notice as notice_module
-from agent_toolkit._hooks.notice import resolve_notice
+from agent_toolkit._hooks.notice import NoticeText, resolve_notice
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._common import session_registry
+lazy from agent_toolkit._hooks.notice_render import delegated_work_contract_notice
 
 RECORD_NAME = "work-contract.md"
 DELEGATED_NOTICE_KEY = "whole_contract_notified"
@@ -164,7 +165,7 @@ def _launched_contract(session_id: str) -> tuple[pathlib.Path, str] | None:
     return (pathlib.Path(path), digest) if isinstance(path, str) and isinstance(digest, str) else None
 
 
-def delegated_notice(session_id: str, *, agent: str = "main") -> tuple[str, str] | None:
+def delegated_notice(session_id: str, *, agent: str = "main") -> NoticeText | None:
     if not session_id or not delegated_session.is_delegated(os.environ):
         return None
     launched = _launched_contract(session_id)
@@ -174,17 +175,23 @@ def delegated_notice(session_id: str, *, agent: str = "main") -> tuple[str, str]
     try:
         current = hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError:
-        return (
-            f"全体作業契約を読めない。原本: `{path}`。",
-            "委譲元へ原本の所在と読取可能性を確認してください。",
-        )
+        return delegated_work_contract_notice(path=str(path), readable=False)
     notified = read_state(session_id).get(DELEGATED_NOTICE_KEY, {})
     seen = notified.get(agent, []) if isinstance(notified, dict) else []
     if current == delivered or current in seen:
         return None
-    text = f"全体作業契約が起動後に更新された。原本: `{path}`。"
-    notice_module.stage_delivery(text, session_id, DELEGATED_NOTICE_KEY, agent, current)
-    return text, "原本を全文読み、現行要求と「暫定規範」を確かめて続行へ適用してください。"
+    item = delegated_work_contract_notice(path=str(path), readable=True)
+    notice_module.stage_delivery(item.body, session_id, DELEGATED_NOTICE_KEY, agent, current)
+    return item
+
+
+def length_notice(path: pathlib.Path, body: str) -> str:
+    if len(body.rstrip("\n")) <= _LONG_CONTRACT_CHARACTERS:
+        return ""
+    return (
+        f"作業契約が{_LONG_CONTRACT_CHARACTERS}文字を超えています: `{path}`。"
+        "`agent-toolkit:work-contract/SKILL.md`「記録する内容」に従い、現行の要求・制約を保ち、原本から戻せる履歴を除いてください。"
+    )
 
 
 def notice(session_id: str) -> str | None:
@@ -192,7 +199,7 @@ def notice(session_id: str) -> str | None:
     if path is None or not path.is_file():
         return None
     try:
-        body = path.read_bytes().decode("utf-8").rstrip("\n")
+        body = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         return (
             f"現行の作業契約を読めない（{type(error).__name__}: {error}）。\n"
@@ -201,12 +208,4 @@ def notice(session_id: str) -> str | None:
             "所在と診断を委譲元（委譲元が無ければユーザー）へ報告してください。"
             f"{RETURN_CRITERION}"
         )
-    if len(body) > _LONG_CONTRACT_CHARACTERS:
-        return (
-            f"{short_notice(path)}\n"
-            f"作業契約が{_LONG_CONTRACT_CHARACTERS}文字を超えています。"
-            "発話の転記、時刻、経緯、完了した要求、保存済みのAWIへ移した要求が残っていれば、"
-            "`agent-toolkit:work-contract/SKILL.md`「更新する時点」に従って現在の目的・要件だけに書き直してください。"
-            f"{RETURN_CRITERION}"
-        )
-    return f"{short_notice(path)}\n{RETURN_CRITERION}"
+    return "\n".join(part for part in (short_notice(path), length_notice(path, body), RETURN_CRITERION) if part)

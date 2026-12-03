@@ -1,6 +1,6 @@
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 import type { EngineInterface, On } from "claude-code";
-import { automatedMessage, changedWarning, startNextTurn } from "./automated_message.ts";
+import { changedWarning, periodicRecheckNotices, runtimeNotices, startNextTurn } from "./automated_message.ts";
 import { isMarked, mountPeriodicRecheck, parseCronJobs } from "./periodic_recheck.ts";
 
 const SESSION_ID = /^[A-Za-z0-9_-]+$/;
@@ -37,9 +37,7 @@ async function statePath($: EngineInterface, sessionId: string, kind: "marker" |
 }
 
 function cleanupWarning(reason: string): string {
-  return automatedMessage("periodic-recheck", "warn", `待機状況の定期確認taskを自動削除できなかった（理由: ${reason}）。` +
-    "`CronList`・`CronDelete`の許可と公開状態を確認せよ。" +
-    "次にターンを終えるとき、待機対象が全て終了していれば自動削除を再判定する。");
+  return periodicRecheckNotices.notRemoved({ reason });
 }
 
 // Stopが同じターンの非同期判定を書き、ここで一度だけ消費する。欠落・不明は回収の許可にしない。
@@ -340,12 +338,9 @@ export function register(on: On): void {
       try {
         const error = await requestRotationExit($, request, content, sessionId, e.isAborted, () => inputSequence === sequence);
         if (error !== undefined) {
-          const note = changedWarning(rotationWarnings, sessionId, error === null ? undefined : automatedMessage(
-            "rotation-exit", "warn",
-            "巡回の自動交代を保留した。同じ会話がまだ開いている場合は、理由に応じた確認を行い、" +
-            "問題の解消後に `atk agents-exit-session` を再実行してください。" +
-            `\n理由: ${error}`,
-          ));
+          const note = changedWarning(
+            rotationWarnings, sessionId, error === null ? undefined : runtimeNotices.rotationDeferred({ error }),
+          );
           if (note && error !== null) {
             try {
               $.ui.toast(`巡回の自動交代を保留: ${error.slice(0, 300)}。理由を解消し、同じ会話で atk agents-exit-session を再実行してください。`);

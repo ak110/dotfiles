@@ -266,8 +266,9 @@ async def _saved_mutation_commit_failure(
             await page.locator("#create-kind").select_option("batch")
             await page.locator("#create-content").fill("### imported.md [inbox]\n" + content)
         else:
-            await page.locator("#create-target").fill("github.com/example/repo")
-            await page.locator("#create-content").fill("# 保存する新規要求\n\n新規本文")
+            await page.locator("#create-content").fill(
+                "---\ntarget_repo: github.com/example/repo\n---\n\n# 保存する新規要求\n\n新規本文"
+            )
         route_pattern = "**/api/entries/batch" if operation == "batch" else "**/api/entries"
         submit = "#create-submit-button"
     elif operation == "important":
@@ -327,7 +328,7 @@ async def _saved_mutation_commit_failure(
             metadata, body = parsed
             assert metadata["type"] == "awi"
             assert metadata["target_repo"] == "github.com/example/repo"
-            assert body == "\n# 保存する新規要求\n\n新規本文\n"
+            assert body == "\n# 保存する新規要求\n\n新規本文"
         await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(2)
     elif operation == "delete":
         await playwright.async_api.expect(page.locator("#detail-dialog")).to_be_hidden()

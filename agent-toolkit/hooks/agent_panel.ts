@@ -1,5 +1,5 @@
 import type { EngineInterface, On, SessionUsage } from "claude-code";
-import { automatedMessage, fitsNotice, startNextTurn } from "./automated_message.ts";
+import { permissionRequestNotice, startNextTurn } from "./automated_message.ts";
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 
 const SERVER = "plugin_agent-toolkit_agents_server";
@@ -44,10 +44,7 @@ async function call($: EngineInterface, tool: string, args: Record<string, unkno
 }
 
 export function permissionPrompt(requestId: string, display: string): string {
-  const instructions = "要求JSON全体を質問本文に逐語で含め、AskUserQuestionでユーザーへ確認せよ。allow_choiceの選択肢と拒否の選択肢を提示し、回答を代筆せず実回答を待て。コード全体・実入力・出所・scopeを省略するな。";
-  const inline = instructions + "\n" + display;
-  const reference = `要求全文は通知の上限を超えた。agents_serverのpermissionsで ${JSON.stringify({ action: "get", request_id: requestId })} を取得し、保留中の要求と既存UWIの回答原文・出所を確認せよ。全文を取得できない場合は確認を進めない。\n` + instructions;
-  return automatedMessage("permissions-panel", "notice", fitsNotice(inline) ? inline : reference);
+  return permissionRequestNotice({ requestId, display });
 }
 
 async function refreshMembers($: EngineInterface, state: Panel): Promise<void> {

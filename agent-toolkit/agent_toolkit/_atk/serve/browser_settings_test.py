@@ -16,6 +16,7 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing import wi_entry_files
 
 pytestmark = [pytest.mark.browser]
 
@@ -23,6 +24,30 @@ pytestmark = [pytest.mark.browser]
 @pytest.fixture(autouse=True)
 def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_repository_short_name_save_refreshes_existing_work_list(screen_harness: _ScreenHarness) -> None:
+    repo = "github.com/example/long-name"
+    config.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+    path = wi_entry_files.entry_path(screen_harness.root.parent, "repo-name.md")
+    path.write_text(f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# Repository\n", encoding="utf-8")
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/")
+    row = page.locator(".entry-row:has(a[data-key='repo-name.md']) .target-repo-cell")
+    await expect(row).to_have_text("long-name")
+    for saved, shown in (("運用", "運用"), ("", "long-name")):
+        await page.locator(".app-nav:visible").get_by_role("link", name="設定", exact=True).click()
+        await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
+        repository = page.locator(f'[data-repository="{repo}"]')
+        if not await repository.evaluate("node => node.open"):
+            await _open_setting(repository)
+        await repository.get_by_label("ワークアイテム画面の短縮名").fill(saved)
+        await repository.get_by_role("button", name="保存", exact=True).click()
+        await expect(repository.locator("[data-row-result]").first).to_have_text("保存しました。")
+        await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
+        await expect(row).to_have_text(shown)
 
 
 async def _open_setting(row: playwright.async_api.Locator) -> None:
@@ -56,7 +81,7 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
             ],
         ),
         ("工程別モデル", "models", ["execute_model", "codex_fast_mode", "agents_concurrency"]),
-        ("接続・資格情報", "connections", ["claude_payg_weekly_budget_usd", "claude_credits_env", "codex_payg_provider"]),
+        ("接続・資格情報", "connections", ["claude_credits_env", "codex_payg_provider"]),
     ):
         if mobile:
             await page.locator("#settings-group-picker").select_option(label=title)
@@ -64,6 +89,7 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
             await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
         for key in keys:
             await expect(page.locator(f'#settings-group-{group} [data-setting="{key}"]')).to_be_visible()
+    await expect(page.locator('[data-setting$="_payg_weekly_budget_usd"]')).to_have_count(0)
     await page.locator("#settings-search").fill("weekly_research_x")
     rows = page.locator("[data-setting]:visible")
     await expect(rows).to_have_count(2)
@@ -106,7 +132,16 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_PORT", "54001")
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
-    ordinary_keys = config_settings.MUTABLE_KEY_DEFAULTS.keys() - {"repositories", "claude_auto_reset"}
+    ordinary_keys = (
+        config_settings.MUTABLE_KEY_DEFAULTS.keys()
+        - {
+            "repositories",
+            "claude_auto_reset",
+            "progress_report_argv",
+            "progress_report_minutes",
+        }
+        - config_settings.PAYG_BUDGET_KEYS
+    )
     rows = page.locator("[data-setting]")
     await playwright.async_api.expect(rows).to_have_count(len(ordinary_keys))
     assert set(await rows.evaluate_all("elements => elements.map(row => row.dataset.setting)")) == ordinary_keys
@@ -214,9 +249,16 @@ async def test_settings_temporary_repository_and_array_operations(
     existing = repos.locator('[data-repository="github.com/example/project"]')
     await _open_setting(existing)
     await existing.get_by_label("編集可否").select_option("awi")
+    short_name = existing.get_by_label("ワークアイテム画面の短縮名")
+    await short_name.fill("短い名前")
     await existing.get_by_role("button", name="保存", exact=True).click()
     await playwright.async_api.expect(existing.locator("[data-row-result]").first).to_have_text("保存しました。")
     assert "github.com/example/project" in config_settings.load_config()["repositories"]
+    assert config_settings.repository_settings()["github.com/example/project"]["short_name"] == "短い名前"
+    await short_name.fill("")
+    await existing.get_by_role("button", name="保存", exact=True).click()
+    await playwright.async_api.expect(existing.locator("[data-row-result]").first).to_have_text("保存しました。")
+    assert "short_name" not in config_settings.repository_settings()["github.com/example/project"]
     page.once("dialog", lambda dialog: dialog.accept())
     await existing.get_by_role("button", name="登録を削除").click()
     await playwright.async_api.expect(existing).to_have_count(0)
@@ -250,6 +292,7 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     nav = page.get_by_role("navigation", name="設定の分類")
     await nav.get_by_text("工程別モデル", exact=True).click()
     engine_order = page.locator("[data-engine-order]")
+    await engine_order.locator("summary").click()
     order = engine_order.get_by_label("engine-order")
     await order.select_option("claude-primary")
     execute_row = engine_order.locator('tr[data-engine-order-key="execute_model"]')

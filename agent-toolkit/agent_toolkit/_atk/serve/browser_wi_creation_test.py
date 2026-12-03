@@ -1,8 +1,10 @@
+import json
 import re
 
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _browser_harness_fixture,
@@ -15,6 +17,19 @@ from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 pytestmark = [
     pytest.mark.browser,
 ]
+
+
+@pytest.fixture
+def registered_create_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        config_settings.config_env_name("repositories"),
+        json.dumps(
+            {
+                "github.com/example/repo": {"edit": "awi"},
+                "github.com/ignored/repo": {"edit": "awi"},
+            }
+        ),
+    )
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -129,6 +144,7 @@ async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.usefixtures("registered_create_targets")
 async def test_create_dialog_auto_switches_show_format_to_batch(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
@@ -152,7 +168,7 @@ async def test_create_dialog_auto_switches_show_format_to_batch(browser_harness:
     await question_type.select_option("post-approval")
     await playwright.async_api.expect(create_dialog.locator("#choice-fields")).to_be_hidden()
     await question_type.select_option("yes-no")
-    await create_dialog.locator("#create-target").fill("ignored/repo")
+    await create_dialog.locator("#create-target").select_option("github.com/ignored/repo")
     show_text = (
         "## target_repo: batch/repo\n"
         "### auto-imported.md [inbox]\n---\ntarget_repo: batch/repo\ntype: awi\n---\n\n自動切替の本文  \n"
@@ -181,6 +197,7 @@ async def test_create_dialog_auto_switches_show_format_to_batch(browser_harness:
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.usefixtures("registered_create_targets")
 async def test_create_dialog_choice_validation_precedes_only_single_entry(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
@@ -192,7 +209,7 @@ async def test_create_dialog_choice_validation_precedes_only_single_entry(browse
     await playwright.async_api.expect(dialog.locator("label[for='create-choices']")).to_have_text(
         "選択肢（1行1件、2件以上必須）"
     )
-    await dialog.locator("#create-target").fill("github.com/example/repo")
+    await dialog.locator("#create-target").select_option("github.com/example/repo")
     await dialog.locator("#create-content").fill("質問の本文")
     choices = dialog.locator("#create-choices")
     await choices.fill("一択")
@@ -256,6 +273,7 @@ async def test_create_dialog_choice_validation_precedes_only_single_entry(browse
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.usefixtures("registered_create_targets")
 async def test_create_dialog_show_text_after_preface_stays_single_entry(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
@@ -264,7 +282,7 @@ async def test_create_dialog_show_text_after_preface_stays_single_entry(browser_
     dialog = page.get_by_role("dialog", name="新規追加")
     await dialog.locator("#create-kind").select_option("uwi")
     await dialog.locator("#create-question-type").select_option("choice")
-    await dialog.locator("#create-target").fill("example/repo")
+    await dialog.locator("#create-target").select_option("github.com/example/repo")
     await dialog.locator("#create-content").fill(
         "次の項目について確認したい。\n\n"
         "### pasted.md [inbox]\n---\ntarget_repo: batch/repo\ntype: awi\n---\n\n貼り付けた本文\n"
@@ -353,6 +371,31 @@ async def test_invalid_input_focus_keeps_whole_error_in_dialog_body(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.usefixtures("registered_create_targets")
+async def test_missing_target_repo_moves_focus_to_the_registered_choices(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    await page.set_viewport_size({"width": 390, "height": 650})
+    await page.goto(browser_harness.base_url + "/")
+    await page.get_by_role("button", name="新規追加").click()
+    dialog = page.get_by_role("dialog", name="新規追加")
+    content = dialog.locator("#create-content")
+    target = dialog.locator("#create-target")
+    hint = dialog.locator("#create-target-error")
+    await content.fill("対象の選び直し")
+    await dialog.get_by_role("button", name="追加", exact=True).click()
+    expect = playwright.async_api.expect
+    await expect(hint).to_have_text("登録済みの対象リポジトリを選んでください。")
+    await expect(hint).to_be_in_viewport()
+    await expect(target).to_be_focused()
+    await expect(content).to_have_value("対象の選び直し")
+    await target.select_option("github.com/example/repo")
+    await expect(hint).to_be_hidden()
+    await dialog.get_by_role("button", name="追加", exact=True).click()
+    await expect(dialog).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.usefixtures("registered_create_targets")
 async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _BrowserHarness) -> None:
     """新規追加の失敗は開いたダイアログ内へ表示し、ページ通知を表示しない。"""
     page = browser_harness.page
@@ -365,7 +408,7 @@ async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _Br
     await page.get_by_role("button", name="新規追加").click()
     create_dialog = page.get_by_role("dialog", name="新規追加")
     await create_dialog.locator("#create-content").fill("新規本文")
-    await create_dialog.locator("#create-target").fill("example/repo")
+    await create_dialog.locator("#create-target").select_option("github.com/example/repo")
     await create_dialog.get_by_role("button", name="追加").click()
 
     await playwright.async_api.expect(create_dialog.locator("#create-alert")).to_contain_text("追加処理に失敗しました")

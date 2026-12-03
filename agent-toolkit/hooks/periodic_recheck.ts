@@ -1,6 +1,6 @@
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 import type { EngineInterface } from "claude-code";
-import { automatedMessage, changedWarning } from "./automated_message.ts";
+import { changedWarning, periodicRecheckNotices } from "./automated_message.ts";
 
 // `agents_server`の`start`の処理の中で、メインの定期再確認のtaskを`CronCreate`で装着する。
 // モデルが起動前に`atk wait-schedule`と`CronCreate`を呼ぶ手順は装着漏れを残し、起動までの呼び出しも増やすため、
@@ -32,17 +32,7 @@ export async function isDelegated($: EngineInterface): Promise<boolean> {
 
 // 装着できなかった事実は許可とツールの公開状態の確認を要するため`warn`とする。
 function notMounted(reason: string, permission = false): string {
-  return automatedMessage(
-    "periodic-recheck",
-    "warn",
-    `待機状況の定期確認taskを自動作成できなかった（理由: ${reason}）。` +
-      "理由に示したツールの許可と公開状態を確認せよ。" +
-      (permission
-        ? "許可設定の確認先はユーザーの `~/.claude/settings.json`（`CLAUDE_CONFIG_DIR` 指定時はその配下の `settings.json`）、" +
-          "プロジェクトの `.claude/settings.json` と `.claude/settings.local.json`。セッションの権限モードも確認せよ。"
-        : "") +
-      "確認できるまでは、委譲先とバックグラウンドタスクの完了通知を待って結果を回収せよ。",
-  );
+  return periodicRecheckNotices.notMounted({ reason, permission });
 }
 
 export function isMarked(prompt: string): boolean {

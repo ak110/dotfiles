@@ -15,6 +15,8 @@ lazy from agent_toolkit._common.session_state import (
 lazy from agent_toolkit._common.task_stop_state import has_recent_completion, target_ids
 lazy from agent_toolkit._hooks import agents_server_observations as _agents_server_observations
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
+lazy from agent_toolkit._hooks.notice_render import generic_agent_launch, task_stop_targets
+lazy from agent_toolkit._hooks.notice_text import TASK_STOP_OWNER_MISMATCH, TASK_STOP_OWNER_UNCONFIRMED
 lazy from agent_toolkit._hooks.pretooluse.decision import Decision
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 
@@ -51,16 +53,11 @@ def generic_agent_notice(payload: dict, tool_input: dict) -> str | None:
     agent_type = agent_type or "general-purpose"
     if agent_type not in _GENERIC_AGENT_TYPES:
         return None
-    mode = "`explore`" if agent_type == "Explore" else "`delegate`または役割文書を指定する`task`"
     return _llm_notice(
-        f"組み込みの汎用定義`{agent_type}`による起動です。",
+        generic_agent_launch(agent_type=agent_type),
         tag=_WARN_TAG,
         subject=agent_type,
         removable_cause=False,
-        fix=(
-            f"次回は対応する`mode`（{mode}）で`agents_server`の`start`を使ってください。"
-            "組み込みのツールが必要な場合は、`agent-toolkit:delegate`「起動手段」の手順3を読み、理由を報告してください。"
-        ),
     )
 
 
@@ -85,19 +82,7 @@ def _check_task_stop(session_id: str, tool_input: dict) -> str | None:
     targets = target_ids(tool_input)
     if not targets or targets & recorded_ids or has_recent_completion(session_id, targets, now=now):
         return None
-    return _block_notice(
-        "TaskStopの対象には、バックグラウンドタスクの所有記録も停滞検知完了記録も無い。",
-        fix=(
-            "自セッションが起動した対象はバックグラウンドタスクの所有記録に一致する識別子を指定してください。"
-            "その他の対象は、`active_tool_uses`と`api_error`が無く活動が止まっていることを確かめて停滞を確定し、"
-            "対象別の停滞検知完了記録を作成してからTaskStopを実行してください。"
-            "ユーザーの介入では停止せず、採否を確定した差分を稼働中の担当へ追送してください。"
-            "記録は`atk run-script record-stall-detection -- "
-            "--session-id <現在のCLAUDE_CODE_SESSION_ID> --task-id <停止対象の完全なタスクID>`で作成し、"
-            "終了コード0を返した対象だけを5分以内に停止してください。"
-        ),
-        details="停止対象: " + ", ".join(sorted(targets)),
-    )
+    return _block_notice(TASK_STOP_OWNER_UNCONFIRMED, details=task_stop_targets(targets=sorted(targets)))
 
 
 def _check_agents_server_continuation_target(session_id: str, tool_input: dict, *, actor: str | None = None) -> Decision:
@@ -107,7 +92,5 @@ def _check_agents_server_continuation_target(session_id: str, tool_input: dict, 
     state = read_state(session_id)
     record = _agents_server_observations.session_record(state, remote_session_id)
     if record is not None and record.get("recovered_start") is True and record.get("launcher_agent_id") != actor:
-        return Decision(
-            block=_block_notice("起動を回復した主体と操作の呼出主体が異なる。", fix="起動時の主体から操作してください。")
-        )
+        return Decision(block=_block_notice(TASK_STOP_OWNER_MISMATCH))
     return Decision(allow=True)

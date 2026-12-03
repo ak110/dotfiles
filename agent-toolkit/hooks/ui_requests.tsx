@@ -2,7 +2,7 @@ import type { EngineInterface, On } from "claude-code";
 import { collectCommonTasks, exitStatePath } from "./session_exit.ts";
 import { deliveryGuidance, reportWarnings } from "./send_to_user.tsx";
 import { pluginLaunchCommand } from "./plugin_launch.ts";
-import { startNextTurn } from "./automated_message.ts";
+import { compactionRequestNotices, startNextTurn, uiRequestCleanupNotice } from "./automated_message.ts";
 import { mountPeriodicRecheck } from "./periodic_recheck.ts";
 import { reserveRuntimeChange } from "./runtime_changes.ts";
 
@@ -117,11 +117,11 @@ export function register(on: On): void {
         } else if (request.operation === "compact_conversation") {
           const resume = request.input.resume === true;
           if (resume && (await $.session.surfaces()).length === 0) {
-            reason = "圧縮後の自動再開は対話画面がある時だけ予約できる。圧縮だけが必要ならcompact_conversationを引数なしで再実行せよ。";
+            reason = compactionRequestNotices.requiresTerminal;
           } else {
             await $.state.set({ plugin: "agent-toolkit", key: "compactRequested" }, resume ? "resume" : true);
             ok = true;
-            reason = "圧縮を予約した。完了ではない。現在のターンを終えてホストの結果を待て。";
+            reason = compactionRequestNotices.reserved;
           }
         } else if (request.operation === "interactive_available") {
           try {
@@ -201,7 +201,7 @@ export function register(on: On): void {
             if (cleaned.exitCode !== 0 || cleaned.isStdoutTruncated || cleaned.isStderrTruncated || JSON.parse(cleaned.stdout)?.complete !== true) throw new Error("回収の確認応答がない");
           } catch (error) {
             cleanupFailed = true;
-            $.ui.toast(`会話内の一時要求を回収できない。通常の要求処理は続ける。保存先の権限と次の診断を確認せよ: ${String(error)}`);
+            $.ui.toast(uiRequestCleanupNotice({ error: String(error) }));
           }
         }
       } finally { busy = false; }

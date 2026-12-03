@@ -29,13 +29,19 @@ from agent_toolkit._common.delegated_session import is_delegated
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.session_state import PROCESS_WI_STATE_KEY, read_state, update_state
 from agent_toolkit._hooks import notice as _notice
-from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
+from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
 from agent_toolkit._hooks.message_format import llm_notice
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import lane_cleanup, lane_records, status_resources
 lazy from agent_toolkit._common import markdown_headings
 lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
 lazy from agent_toolkit._hooks import work_contract
+lazy from agent_toolkit._hooks.notice_render import progress_self_check
+lazy from agent_toolkit._hooks.notice_text import (
+    PROGRESS_SELF_CHECK_DELEGATED,
+    PROGRESS_SELF_CHECK_MAIN,
+    PROGRESS_SELF_CHECK_RECORDS,
+)
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server import progress_evidence
@@ -64,12 +70,6 @@ SOURCE = "progress-self-check"
 _ORPHAN_KEEP_NOTICE_SECONDS = 24 * 60 * 60
 
 _llm_notice = _notice_formatter(SOURCE)
-
-_SELF_CHECK_NOTICE_BODY = (
-    "通知時刻は点検結果ではない。`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」で完成条件の根拠と残工程を照合し、"
-    "差があれば記録を更新して未達と処置を報告してください。"
-)
-_DELEGATED_NOTICE_BODY = "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
 
 _THROUGHPUT_WINDOW = 3 * 60 * 60
 _TARGET_CHECK_INTERVAL = 60 * 60
@@ -494,14 +494,20 @@ def report_notice(payload: dict) -> str:
     return llm_notice(body, "progress-report", tag="notice") if body else ""
 
 
-def _corrections_notice(session_id: str) -> str:
+def _contract_notice(session_id: str, *, include_corrections: bool) -> str:
     path = work_contract.record_path(session_id)
     if path is None:
         return ""
     try:
         body = path.read_text(encoding="utf-8")
     except OSError, UnicodeError:
-        return f"\n未処理の是正は未確認。作業契約を読み直す: {path}"
+        return f"\n未処理の是正は未確認。作業契約を読み直す: {path}" if include_corrections else ""
+    warning = work_contract.length_notice(path, body)
+    text = f"\n{warning}" if warning else ""
+    return text + (_corrections_notice(body) if include_corrections else "")
+
+
+def _corrections_notice(body: str) -> str:
     section = markdown_headings.last_h2_section_lines(body, "完遂事項") or ()
     lines = markdown_headings.without_literal_blocks("\n".join(section)).splitlines()
     prefix = "- 未処理の是正: "
@@ -546,15 +552,9 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
 
     if not update_state(session_id, update) or elapsed is None:
         return None
-    elapsed_text = (
-        f"この主体の初回観測から{format_elapsed(elapsed)}たった。"
-        if elapsed >= 0
-        else "初回観測の保存時刻が通知生成時刻より後にあるため、経過時間は不明。"
-    )
     main_agent = is_main_agent_context(payload)
     parent_notice = main_agent and not is_delegated(os.environ)
-    instruction = _SELF_CHECK_NOTICE_BODY if parent_notice else _DELEGATED_NOTICE_BODY
-    previous_text = f"前回の通知から{format_elapsed(since_notice)}たった。" if since_notice is not None else ""
+    instruction = PROGRESS_SELF_CHECK_MAIN if parent_notice else PROGRESS_SELF_CHECK_DELEGATED
     is_process_loop = parent_notice and process_loop_session.is_identified_process_loop_session(session_id, os.environ)
     new_wis, answered = "", ""
     if is_process_loop:
@@ -570,11 +570,16 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
         answered = answered_wi_notice(session_id, process_loop=False)
     orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
     load = claim_service_load_notice(session_id, now=current_time) if parent_notice and is_process_loop else ""
-    corrections = _corrections_notice(session_id) if is_process_loop else ""
-    substance = corrections + new_wis + instruction + orphans + load
+    contract = _contract_notice(session_id, include_corrections=is_process_loop) if agent_id == MAIN_AGENT_ID else ""
+    substance = contract + new_wis + instruction + PROGRESS_SELF_CHECK_RECORDS + orphans + load
     with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
         text = _llm_notice(
-            elapsed_text + previous_text + substance + answered,
+            progress_self_check(
+                elapsed=format_elapsed(elapsed) if elapsed >= 0 else None,
+                previous=format_elapsed(since_notice) if since_notice is not None else None,
+                substance=substance,
+                answered=answered,
+            ),
             tag="notice",
             repeat_identity=substance if not answered else f"{current_time}\n{substance}{answered}",
         )

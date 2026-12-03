@@ -42,7 +42,7 @@ async def test_usage_reset_settings_save_explicitly_and_read_back(screen_harness
     await checkbox.check()
     assert config_settings.load_config().get(key) is None
     await form.get_by_role("button", name="保存").click()
-    await expect(form.get_by_role("status")).to_contain_text("現在: 有効。 保存しました")
+    await expect(form.get_by_role("status")).to_contain_text("保存しました")
     await page.reload()
     await expect(checkbox).to_be_checked()
     assert config_settings.load_config()[key] == "true"
@@ -92,7 +92,7 @@ async def test_saved_setting_stays_saved_when_observation_needs_retry(screen_har
     form = choice.locator("..")
     await choice.check()
     await form.get_by_role("button", name="保存").click()
-    await expect(form.get_by_role("status")).to_have_text("現在: 有効。 保存しました。")
+    await expect(form.get_by_role("status")).to_have_text("保存しました。")
     banner = page.locator("#update-status")
     await expect(banner).to_contain_text("利用枠を読み取れません")
     await expect(banner.get_by_role("button", name="再取得")).to_be_visible()
@@ -135,7 +135,7 @@ async def test_reset_save_keeps_keyboard_in_the_setting(screen_harness: _ScreenH
           node.closest('[role="status"]').textContent.trim(),
           getComputedStyle(node, '::before').borderTopStyle,
           node.closest('form').querySelector('input[type="checkbox"]').matches(':disabled'),
-        ]""") == ["現在: 無効。", "solid", True]
+        ]""") == ["", "solid", True]
         await expect(status).to_be_focused(timeout=1000)
         await expect(status).to_be_in_viewport()
         await page.keyboard.press("Enter")
@@ -151,7 +151,7 @@ async def test_reset_save_keeps_keyboard_in_the_setting(screen_harness: _ScreenH
     await page.keyboard.press("Tab")
     await expect(save).to_be_focused()
     await page.keyboard.press("Enter")
-    await expect(status).to_contain_text("現在: 有効。 保存しました")
+    await expect(status).to_contain_text("保存しました")
     await expect(status).to_be_focused()
     await expect(status).to_be_in_viewport()
     assert writes == [{"engine": engine, "enabled": True}] * 2

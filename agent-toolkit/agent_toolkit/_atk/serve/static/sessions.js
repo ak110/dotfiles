@@ -105,6 +105,8 @@ function renderSessions() {
     }
     row.setAttribute("role", "listitem");
     row.setAttribute("aria-level", String(level));
+    const compact = !childCount || !(expandedKeys.has(key) || queryText);
+    row.dataset.compact = String(compact);
     row.style.setProperty("--session-depth", String(level - 1));
     let item = row.querySelector(".session-item");
     if (!item) {
@@ -123,15 +125,31 @@ function renderSessions() {
     const labelText = entry.label;
     row.querySelector(":scope > .session-cwd")?.remove();
     item.removeAttribute("aria-label");
-    cwd.textContent = labelText || entry.cwd || "作業ディレクトリ不明";
-    item.title = [labelText, entry.cwd].filter(Boolean).join(" — ");
+    const directory = (entry.cwd ?? "").split(/[\\/]+/).filter(Boolean).slice(-2).join("/");
+    const time = formatDisplayTime(entry.started_at);
+    cwd.textContent = labelText || directory || entry.cwd || "作業ディレクトリ不明";
+    if (compact && !labelText && directory) {
+      const path = document.createElement("bdi");
+      path.textContent = directory;
+      cwd.classList.add("session-directory");
+      cwd.replaceChildren(path);
+    }
+    item.title = [labelText, entry.cwd, entry.host, time].filter(Boolean).join(" — ");
 
     const meta = document.createElement("div");
     meta.className = "session-meta pane-item-meta";
     const host = document.createElement("span");
-    host.textContent = [labelText && entry.cwd, entry.host].filter(Boolean).join(" · ");
+    host.className = "session-host";
+    const hostName = entry.host ?? "";
+    if (compact && hostName.length > 4) {
+      const head = document.createElement("span");
+      const tail = document.createElement("span");
+      head.textContent = hostName.slice(0, -4);
+      tail.textContent = hostName.slice(-4);
+      host.append(head, tail);
+    } else host.textContent = hostName;
     const startedAt = document.createElement("span");
-    startedAt.textContent = formatDisplayTime(entry.started_at);
+    startedAt.textContent = compact && time.startsWith(`${new Date().getFullYear()}-`) ? time.slice(5) : time;
     meta.append(host, startedAt);
     item.replaceChildren(cwd, meta);
 
@@ -175,7 +193,7 @@ function renderSessions() {
       decorateWiReferences(cwd, {beforeLink: () => {
         item.before(cwd);
         const action = document.createElement("span");
-        action.className = "pane-item-title";
+        action.className = "pane-item-title session-open-action";
         action.textContent = "セッションを開く";
         item.prepend(action);
         item.setAttribute("aria-label", `${action.textContent}: ${labelText}`);

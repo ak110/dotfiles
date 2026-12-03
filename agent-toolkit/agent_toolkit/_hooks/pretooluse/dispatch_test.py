@@ -11,6 +11,7 @@ import pytest
 
 from agent_toolkit import atk, hook
 from agent_toolkit._common import session_state
+from agent_toolkit._hooks.notice import NoticeText
 from agent_toolkit._hooks.pretooluse import agent_checks
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
 from agent_toolkit._testing import git_repository
@@ -83,7 +84,7 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
     monkeypatch.setattr(
         pretooluse.repository_protection,
         "path_restriction",
-        lambda *args, **kwargs: ("対象リポジトリの編集は許可されていない。", "対象の編集可否を確認してください。"),
+        lambda *args, **kwargs: NoticeText("対象リポジトリの編集は許可されていない。", "対象の編集可否を確認してください。"),
     )
     for tool_name, tool_input in (
         ("Bash", {"command": "git commit --amend"}),

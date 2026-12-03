@@ -24,15 +24,17 @@ def shared_write_path() -> pathlib.Path | None:
     return path if path is not None and git_sync.has_remote(path.parent) else None
 
 
-def commit_values(path: pathlib.Path, values: dict[str, str], message: str) -> None:
+def commit_values(path: pathlib.Path, values: dict[str, str], message: str, *, notes_root: pathlib.Path | None = None) -> None:
+    notes = notes_root or path.parent
+    tracked = path.relative_to(notes).as_posix()
     existed = path.exists()
     atomic_write(path, json.dumps(values, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     try:
-        wi_sync.commit_and_push(path.parent, message, [path.name], skip_push=True)
+        wi_sync.commit_and_push(notes, message, [tracked], skip_push=True)
     except OSError, subprocess.SubprocessError:
-        git_command.run(["reset", "--", path.name], cwd=path.parent, check=True)
+        git_command.run(["reset", "--", tracked], cwd=notes, check=True)
         if existed:
-            git_command.run(["restore", "--worktree", "--", path.name], cwd=path.parent, check=True)
+            git_command.run(["restore", "--worktree", "--", tracked], cwd=notes, check=True)
         else:
             path.unlink()
         raise
@@ -61,15 +63,15 @@ def _push_pending(notes: pathlib.Path, *, allow_offline: bool) -> bool:
     return True
 
 
-def _verify_committed(path: pathlib.Path, expected: dict[str, str]) -> None:
-    result = git_command.run(["show", f"HEAD:{path.name}"], cwd=path.parent, capture_output=True, text=True, check=False)
+def _verify_committed(notes: pathlib.Path, tracked: str, expected: dict[str, str]) -> None:
+    result = git_command.run(["show", f"HEAD:{tracked}"], cwd=notes, capture_output=True, text=True, check=False)
     try:
         committed = json.loads(result.stdout) if result.returncode == 0 else None
     except json.JSONDecodeError:
         committed = None
-    if committed != expected or git_command.output(["status", "--porcelain", "--", path.name], path.parent):
+    if committed != expected or git_command.output(["status", "--porcelain", "--", tracked], notes):
         raise _next_action.ActionableError(
-            f"{path}の保存内容をcommitで確認できない", next_action="private-notesの作業ツリーとcommitを確認する"
+            f"{notes / tracked}の保存内容をcommitで確認できない", next_action="private-notesの作業ツリーとcommitを確認する"
         )
 
 
@@ -78,26 +80,29 @@ def update_shared_settings(
     update: Callable[[dict[str, str]], dict[str, str]],
     *,
     allow_offline: bool = False,
+    read_values: Callable[[pathlib.Path], dict[str, str]] = _settings.load_shared_settings,
+    notes_root: pathlib.Path | None = None,
 ) -> bool:
-    notes = path.parent
+    notes = notes_root or path.parent
+    tracked = path.relative_to(notes).as_posix()
     next_action = f"{notes}のGit同期の状態を確認し、未同期の変更を解消してから再実行する"
     try:
         with background_sync.exclusive(notes), wi_sync.repo_lock(notes):
             reachable = _sync(notes, path, allow_offline=allow_offline)
-            if git_command.output(["status", "--porcelain", "--ignored=matching", "--", path.name], notes):
+            if git_command.output(["status", "--porcelain", "--ignored=matching", "--", tracked], notes):
                 raise _next_action.ActionableError(
                     f"{path}に未保存の変更がある", next_action="共有設定のGit作業ツリーを確認する"
                 )
-            current = _settings.load_shared_settings(path)
+            current = read_values(path)
             changed = update(dict(current))
             if changed.get(_REPOSITORIES) != current.get(_REPOSITORIES):
                 config_repository_readers.require_compatible_readers()
             if changed != current:
-                commit_values(path, changed, "chore: update shared agent settings")
+                commit_values(path, changed, "chore: update shared agent settings", notes_root=notes_root)
             if reachable:
                 reachable = _push_pending(notes, allow_offline=allow_offline)
             if allow_offline:
-                _verify_committed(path, changed)
+                _verify_committed(notes, tracked, changed)
             if not reachable or git_sync.push_was_deferred(notes):
                 if not allow_offline:
                     raise _next_action.ActionableError(

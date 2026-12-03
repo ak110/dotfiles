@@ -530,6 +530,18 @@ def test_progress_reuses_previous_hourly_goal_and_requires_pressure_values():
     assert delivered_repost_gate._missing_progress(checks, report + changed) is None
 
 
+def test_throughput_report_limits_pressure_excerpt_without_changing_the_check():
+    figures = "作業項目を2件処理した"
+    bottlenecks = "検証枠の待機" + "詳細" * 500
+    checks = [{"conditions": set(), "figures": figures, "bottlenecks": bottlenecks}]
+
+    reminder = delivered_repost_gate._missing_progress(checks, figures) or ""
+    assert "検証枠の待機" in reminder
+    assert "残りは省略" in reminder
+    assert len(reminder) < 700
+    assert delivered_repost_gate._missing_progress(checks, f"{figures}。{bottlenecks}") is None
+
+
 def test_throughput_gate_reads_compact_progress_self_check_notice(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
     from agent_toolkit._agents_server import progress_evidence  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.config import ConfiguredRepository  # pylint: disable=import-outside-toplevel

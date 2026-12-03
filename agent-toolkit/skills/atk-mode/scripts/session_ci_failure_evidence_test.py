@@ -91,7 +91,17 @@ def test_later_failure_is_not_counted_as_a_first_failure(monkeypatch: pytest.Mon
     assert "jobs" not in result
 
 
-def test_junit_reports_only_failed_nodes_with_explicit_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("job_name", "expected_name"),
+    [
+        ("pytest-toolkit (3.15, 1/3)", "pytest-toolkit-junit-1-of-3"),
+        ("pytest (3.15, 2/2)", "pytest-root-junit-2-of-2"),
+        ("pytest (3.15)", "pytest-root-junit"),
+    ],
+)
+def test_junit_reports_only_failed_nodes_with_explicit_identity(
+    monkeypatch: pytest.MonkeyPatch, job_name: str, expected_name: str
+) -> None:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr(
@@ -106,7 +116,6 @@ def test_junit_reports_only_failed_nodes_with_explicit_identity(monkeypatch: pyt
         )
     sha = "a" * 40
     run_url = "https://github.com/ak110/dotfiles/actions/runs/21"
-    expected_name = "pytest-toolkit-junit-1-of-3"
 
     def github(endpoint: str, *, paginate: bool = False) -> object:
         if endpoint.endswith("/attempts/1"):
@@ -121,7 +130,7 @@ def test_junit_reports_only_failed_nodes_with_explicit_identity(monkeypatch: pyt
                             "conclusion": "failure",
                             "head_sha": sha,
                             "id": 31,
-                            "name": "pytest-toolkit (3.15, 1/3)",
+                            "name": job_name,
                             "started_at": "2026-11-29T03:00:00Z",
                             "completed_at": "2026-11-29T03:01:00Z",
                         }

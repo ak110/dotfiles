@@ -13,6 +13,7 @@
   flex: 1 1 auto;
   min-height: 0;
 }
+#screen-sessions #sessions-filter-scope { pointer-events: none; }
 /* 区切り線は木構造の行が1本だけ持ち、行内の項目は下線を持たない。 */
 #screen-sessions .session-tree-row {
   --session-row-indent: min(calc(var(--session-depth) * var(--space-3)), var(--session-indent-limit));
@@ -193,6 +194,61 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+#screen-sessions .event:not([open]) > summary {
+  box-sizing: border-box;
+  block-size: calc(var(--control-height) + var(--space-4));
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+#screen-sessions .event:not([open]) > summary .event-kind {
+  flex: none;
+  white-space: nowrap;
+}
+#screen-sessions .event:not([open]) > summary :is(.event-name, .event-input-summary) {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#screen-sessions .event:not([open]) > summary :is(.event-name, .event-input-summary):has(a) {
+  flex-shrink: 0;
+  max-inline-size: 45%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#screen-sessions .event-time-short { display: none; }
+@media (max-width: 480px) {
+  #screen-sessions .event:not([open]) > summary .event-time:has(.event-time-short) > :first-child { display: none; }
+  #screen-sessions .event:not([open]) > summary .event-time-short { display: inline; }
+  #screen-sessions .event:not([open]) > summary :is(.event-name, .event-input-summary):has(a) {
+    flex: 1 1 auto;
+    min-inline-size: 2rem;
+  }
+  #screen-sessions .event:not([open]) > summary .event-reference-text {
+    display: none;
+  }
+  #screen-sessions .event:not([open]) > summary a[data-wi-reference-name] {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--control-height);
+  }
+  #screen-sessions .event:not([open]) > summary a[data-wi-reference-name]::after {
+    content: "WI" / "";
+    display: inline-block;
+    font-size: var(--font-size-secondary);
+    padding: var(--space-2) var(--space-1);
+  }
+}
+@media (max-width: 360px) {
+  #screen-sessions .kind-user_report:not([open]) > summary .event-kind {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #screen-sessions .event:not([open]) > summary .report-recipient { display: none; }
+  #screen-sessions .event:not([open]) > summary .event-link-caption { display: none; }
+}
 /* 整形しない本文の`<pre>`に限る。整形したアシスタントの発言の中のコードブロックへ及ぼさない。 */
 #screen-sessions .event > pre {
   margin: 0;
@@ -236,7 +292,7 @@ body[data-screen="agents"] {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-medium);
 }
-#agents-app { inline-size: min(100%, var(--agent-workspace-width)); margin-inline: auto; box-sizing: border-box; }
+#agents-app { inline-size: min(100%, var(--task-workspace-width)); margin-inline: auto; box-sizing: border-box; }
 #agents-app .display-option:has(:focus-visible) { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 #agents-hosts .agent-host-heading { margin-block-end: var(--space-3); }
 #agents-hosts .agent-name { font-weight: var(--weight-label); }
@@ -247,7 +303,7 @@ body[data-screen="agents"] {
 }
 #agents-app .agent-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 7rem 9rem 10rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
   align-items: center;
   gap: var(--space-1) var(--space-2);
   padding-block: var(--space-row);
@@ -260,43 +316,34 @@ body[data-screen="agents"] {
 }
 
 #agents-app .agent-identity:has(> .agent-name) { align-content: center; }
-#agents-app .agent-status { grid-column: 2; }
-#agents-app .agent-elapsed { grid-column: 3; }
-#agents-app .agent-usage { grid-column: 4; }
-#agents-app .agent-elapsed,
-#agents-app .agent-usage {
+#agents-app .agent-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: var(--space-2);
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
+#agents-app .agent-metrics > :empty { display: none; }
+#agents-app .agent-metrics .agent-value { white-space: nowrap; }
+
+@container agents (inline-size >= 42rem) {
+  #agents-app .agent-metrics:not(:has(> .agent-reset, > .agent-http)) {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(max-content, 1fr);
+  }
+  #agents-app .agent-metrics:not(:has(> .agent-reset, > .agent-http)) > :empty { display: block; }
+}
 
 @container agents (inline-size < 42rem) {
-  #agents-app .agent-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 4.5rem) minmax(0, 6.5rem);
-  }
-  #agents-app .agent-identity {
-    grid-column: 1 / -1;
-  }
-  #agents-app .agent-status {
-    grid-column: 1;
-  }
-  #agents-app .agent-status > .status-chip {
-    box-sizing: border-box;
-    padding-inline: var(--space-1);
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  #agents-app .agent-elapsed {
-    grid-column: 2;
-  }
-  #agents-app .agent-usage {
-    grid-column: 3;
-  }
+  #agents-app .agent-row { grid-template-columns: minmax(0, 1fr); }
 }
 
 .settings-section-heading {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--space-2);
 }
 .settings-guide {
@@ -521,3 +568,63 @@ body[data-screen="agents"] {
 }
 #session-search-count { font-variant-numeric: tabular-nums; }
 ::highlight(session-search) { background-color: Mark; color: MarkText; }
+
+#screen-sessions .session-tree-row[data-compact="true"] .session-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  block-size: calc(var(--control-height) + var(--space-3));
+  padding: 0 var(--space-2);
+  white-space: nowrap;
+}
+#screen-sessions .session-tree-row[data-compact="true"] .session-item .session-cwd {
+  flex: 1 1 auto;
+}
+#screen-sessions .session-tree-row[data-compact="true"] .session-item .session-directory {
+  direction: rtl;
+  text-align: left;
+}
+#screen-sessions .session-tree-row[data-compact="true"] .session-meta {
+  min-inline-size: 0;
+  margin-block-start: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  max-inline-size: 65%;
+}
+#screen-sessions .session-tree-row[data-compact="true"] .session-host {
+  display: inline-flex;
+  min-inline-size: 4.5ch;
+}
+#screen-sessions .session-host > :first-child {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#screen-sessions .session-host > :last-child { flex: none; }
+#screen-sessions .session-tree-row[data-compact="true"] .session-warning {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#screen-sessions .session-tree-row[data-compact="true"]:has(> .session-cwd) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 11.5rem) auto;
+}
+#screen-sessions .session-tree-row[data-compact="true"] > .session-cwd {
+  padding: 0 var(--space-2);
+  align-self: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#screen-sessions .session-tree-row[data-compact="true"]:has(> .session-cwd) > .session-item {
+  grid-column: 2;
+  padding-inline: var(--space-1);
+}
+#screen-sessions .session-tree-row[data-compact="true"]:has(> .session-cwd) .session-meta { max-inline-size: 100%; }
+#screen-sessions .session-tree-row[data-compact="true"] .session-open-action { display: none; }
+#screen-sessions .session-tree-row[data-compact="true"]:has(> .session-cwd) > :is(.session-tree-toggle, .session-tree-leaf) {
+  grid-column: 3;
+  grid-row: 1;
+}

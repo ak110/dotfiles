@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 import json
 import pathlib
 import shutil
@@ -9,8 +10,8 @@ import pytest
 import quart
 
 from agent_toolkit._atk import config, usage_refresh
-from agent_toolkit._atk.serve import shell_routes, usage_routes
-from agent_toolkit._common import process_tree, state_paths, usage_observation, usage_settings
+from agent_toolkit._atk.serve import shell_routes, usage_exchange, usage_routes
+from agent_toolkit._common import payg_budget, process_tree, state_paths, usage_observation, usage_settings
 
 
 @pytest.fixture(name="usage_client")
@@ -23,6 +24,83 @@ def _usage_client_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     shell_routes.register_error_handlers(app)
     usage_routes.register_usage_routes(app)
     return app.test_client()
+
+
+@pytest.mark.asyncio
+async def test_display_payg_budget_keeps_disabled_spend_and_jst_rollover(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    one_second_before = datetime.datetime(2026, 11, 29, 14, 59, 59, tzinfo=datetime.UTC)
+    current = one_second_before
+    raw = {"claude": "20", "codex": "unlimited"}
+    usage = {"claude": 7.5, "codex": 3.25}
+
+    def snapshot(engine: str, *, include_usage_when_disabled: bool = False) -> payg_budget.PaygBudgetStatus:
+        assert include_usage_when_disabled
+        week = payg_budget.week_start_jst(current)
+        budget = payg_budget.parse_budget(raw[engine])
+        amount = usage[engine] if week.day == 23 else 0.0
+        return payg_budget.PaygBudgetStatus(engine, raw[engine], budget, budget is None, amount, week, False)
+
+    monkeypatch.setattr(config, "payg_budget_status", snapshot)
+
+    async def budgets():
+        return await (await usage_client.get("/api/usage/payg-budget")).get_json()
+
+    displays = await budgets()
+    assert displays["claude"] == {
+        "budget_usd": 20,
+        "used_usd": 7.5,
+        "remaining_usd": 12.5,
+        "resets_at": "2026-11-30T00:00:00+09:00",
+        "unlimited": False,
+    }
+    assert displays["codex"]["used_usd"] == 3.25
+    assert displays["codex"]["unlimited"] and displays["codex"]["remaining_usd"] is None
+    raw["claude"] = "0"
+    disabled = (await budgets())["claude"]
+    assert disabled["budget_usd"] == 0 and disabled["used_usd"] == 7.5
+    current += datetime.timedelta(seconds=1)
+    next_week = (await budgets())["claude"]
+    assert next_week["used_usd"] == 0 and next_week["resets_at"] == "2026-12-07T00:00:00+09:00"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rates_available", [True, False])
+async def test_rate_read_is_cached_and_does_not_hold_usage_read(usage_client, monkeypatch: pytest.MonkeyPatch, rates_available):
+    started, release = threading.Event(), threading.Event()
+    calls = 0
+    rate = {"jpy_per_usd": 150.0, "reference_date": "2026-11-28"} if rates_available else None
+
+    def fetch():
+        nonlocal calls
+        calls += 1
+        started.set()
+        if not release.wait(4):
+            raise TimeoutError("レート取得の試験を終了できませんでした")
+        return rate
+
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", fetch)
+    pending = asyncio.create_task(usage_client.get("/api/usage/exchange-rate"))
+    try:
+        assert await asyncio.to_thread(started.wait, 3)
+        assert (await usage_client.get("/api/usage/payg-budget")).status_code == 200
+        assert not pending.done()
+    finally:
+        release.set()
+        response = await pending
+    assert await response.get_json() == {"rate": rate}
+    assert await (await usage_client.get("/api/usage/exchange-rate")).get_json() == {"rate": rate}
+    assert calls == 1
+
+
+def test_reference_rate_requires_two_prices_for_one_reference_date() -> None:
+    xml = (
+        b'<Envelope xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">'
+        b'<Cube><Cube time="2026-12-02"><Cube currency="USD" rate="1.1"/>'
+        b'<Cube currency="JPY" rate="165"/></Cube></Cube></Envelope>'
+    )
+    assert usage_exchange.parse_daily_rate(xml) == {"jpy_per_usd": 150.0, "reference_date": "2026-12-02"}
+    with pytest.raises(ValueError, match="USDとJPY"):
+        usage_exchange.parse_daily_rate(xml.replace(b'currency="USD"', b'currency="CAD"'))
 
 
 @pytest.mark.parametrize("enabled", [False, True])

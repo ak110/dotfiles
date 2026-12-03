@@ -9,6 +9,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import attachments, bulk_sync, sync
 from agent_toolkit._testing import git_repository as git
+from agent_toolkit._testing import isolation
 from agent_toolkit._testing.wi_entry_files import entry_path
 
 leaf_git_commands = git.leaf_git_commands
@@ -56,6 +57,7 @@ def test_attachments_sync_and_remove(
         if not single:
             bulk_sync.remove_candidates(first, [(wi, "", "", "inbox", "awi")], note=None)
     if single:
+        isolation.allow_owned_background_sync(monkeypatch, tmp_path)
         _command(first, monkeypatch, "rm", _NAME, "--target-repo=github.com/example/foo")
         assert not attachments.paths(first, _NAME)
         expected = git.git_output(first, "rev-parse", "HEAD")

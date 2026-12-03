@@ -335,7 +335,9 @@ def test_preflight_rejects_known_pytest_scope_omissions(planned: list[str]) -> N
     assert pyfltr_precommit.main(["--check-argv", json.dumps(planned)]) == 1
 
 
-@pytest.mark.parametrize(("case", "expected"), [("lines", 1), ("textlint-error", 1), ("textlint-warning", 0), ("empty", 0)])
+@pytest.mark.parametrize(
+    ("case", "expected"), [("lines", 1), ("known-lines", 0), ("textlint-error", 1), ("textlint-warning", 0), ("empty", 0)]
+)
 def test_lane_integration_verification_runs_file_lines_and_textlint(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str, expected: int
 ) -> None:
@@ -347,6 +349,9 @@ def test_lane_integration_verification_runs_file_lines_and_textlint(
     """
     repository = _repository(tmp_path)
     target = "scope.txt"
+    if case == "known-lines":
+        (repository / "known.md").write_bytes(b"x\n" * (MARKDOWN_LIMIT + 1))
+        commit_all(repository, "既存の行数超過")
     if case == "lines":
         target = "scope.md"
         source = repository / target
@@ -376,16 +381,14 @@ def test_lane_integration_verification_runs_file_lines_and_textlint(
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         if argv[0] == "pyfltr":
             calls.append(argv[1:])
-            assert kwargs["env"]["DOTFILES_FILE_LINES_ALL"] == "1"
-            status = check_repository(repository) if case == "lines" else expected
-            return subprocess.CompletedProcess(argv, status, "", "")
+            return subprocess.CompletedProcess(argv, expected, "", "")
         return native(argv, check=kwargs.pop("check", False), **kwargs)
 
     monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
     configured = ["--verification-manages-slot", "--integration-cross-contracts"]
     assert pyfltr_precommit.main([*configured, base]) == expected
     assert calls == (
-        [] if case == "empty" else [["run", "--no-fix", "--no-always-targets", "--commands=file-lines,textlint", target]]
+        [] if case in {"empty", "lines"} else [["run", "--no-fix", "--no-always-targets", "--commands=textlint", target]]
     )
 
 
@@ -464,7 +467,7 @@ def test_integration_cross_contracts_does_not_use_history_without_evidence(
 
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         if argv[0] == "pyfltr":
-            if "--commands=file-lines,textlint" in argv:
+            if "--commands=textlint" in argv:
                 return subprocess.CompletedProcess(argv, 0)
             calls.append(argv[1:])
             return subprocess.CompletedProcess(argv, 7)
@@ -514,7 +517,7 @@ def test_workflow_edit_passes_shared_fixture_test_to_pytest(tmp_path, monkeypatc
     monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
     monkeypatch.setattr(pyfltr_precommit_verification, "_run_import_check", lambda _root: 0)
     monkeypatch.setattr(pyfltr_precommit_verification, "_run_duplicate_check", lambda _root, _changed: 0)
-    monkeypatch.setattr(pyfltr_precommit_verification, "_run_integration_static", lambda _cmd, _root, _changed: 0)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_integration_static", lambda *_args: 0)
     calls = []
     native = subprocess.run
 
@@ -586,7 +589,7 @@ def test_integration_runs_override_type_check_even_without_cross_test(
 
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         if argv[0] == "pyfltr":
-            if "--commands=file-lines,textlint" in argv:
+            if "--commands=textlint" in argv:
                 return subprocess.CompletedProcess(argv, 0)
             pyfltr_calls.append(argv)
             return subprocess.CompletedProcess(argv, 7)
@@ -638,7 +641,7 @@ def test_new_integration_run_requires_success_of_each_required_command(
 
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         if argv[0] == "pyfltr":
-            if "--commands=file-lines,textlint" in argv:
+            if "--commands=textlint" in argv:
                 return subprocess.CompletedProcess(argv, 0)
             executed.append(argv)
             records = [

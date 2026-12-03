@@ -1,9 +1,9 @@
 // WI一覧の行・状態・条件の描画と検索パラメーター。
 import {
-  KIND_LABELS, STATE_LABELS, byId, entryKey, isPlainPrimaryClick, wiState
+  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, repositoryCollisionNames, repositoryName, wiState
 } from "./wi_state.js";
 import {
-  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, formatDisplayTime, renderList, renderWarnings
+  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, renderList, renderWarnings
 } from "./common.js";
 import {
   entryButtonForKey, selectEntry
@@ -17,6 +17,9 @@ import {
 } from "./wi_list.js";
 
 function kindLabel(kind) { return KIND_LABELS[kind] || '種別不明'; }
+function unansweredQuestion(entry) {
+  return entry.kind === 'uwi' && entry.answered === false && !TERMINAL_STATES.has(entry.state);
+}
 export function stateLabel(state) { return STATE_LABELS[state] || state || '不明'; }
 // inboxの回答済みuwiは表示だけをansweredにし、色は保存状態inboxのバッジと同じにする。
 // 状態フィルター・件数・操作の可否は保存状態で判定する。
@@ -29,52 +32,32 @@ export function entryStateText(entry) {
   return STATE_LABELS[displayState(entry)] || STATE_LABELS.unknown;
 }
 
-const BLOCKED_LABELS = new Map([
-  ['frontmatter-broken', '項目の情報に不備'],
-  ['branch-unregistered', '系統が未登録'],
-  ['invalid-cooldown', '再開日時が不正'],
-  ['invalid-dependency', '依存先の指定が不正'],
-  ['missing-dependency', '依存先が見つからない'],
-  ['self-dependency', '自身への依存'],
-  ['cyclic-dependency', '依存先が循環'],
-  ['dependency-unmet-internal', '依存先の処理待ち'],
-  ['dependency-unmet-external', '着手条件待ち'],
-]);
-
 function blockedLabel(entry) {
-  if (entry.waiting_for_answer === true) return '回答待ち';
+  if (entry.waiting_for_answer === true) return 'waiting_for_answer';
   if (!entry.blocked_reason || entry.blocked_reason === 'cooldown-until') return '';
-  return BLOCKED_LABELS.get(entry.blocked_reason) || '着手不可';
+  return entry.blocked_reason;
 }
 
-function updateEntryStateDisplay(entry, button, badge, cooldown) {
+function updateEntryStateDisplay(entry, button, badge, title) {
   const state = displayState(entry);
   const label = entryStateText(entry);
   badge.textContent = label;
   badge.dataset.cooldown = String(state === 'cooldown');
-  const deadline = state === 'cooldown' ? `解除日時: ${formatDisplayTime(entry.cooldown_until)}` : '';
-  if (deadline) {
-    badge.title = deadline;
-    cooldown.setAttribute('datetime', entry.cooldown_until);
-  } else {
-    badge.removeAttribute('title');
-    cooldown.removeAttribute('datetime');
-  }
-  cooldown.textContent = deadline;
-  cooldown.hidden = !deadline;
   button.setAttribute(
     'aria-label',
     [entry.filename, entry.target_repo || '対象なし', KIND_LABELS[entry.kind] || KIND_LABELS.unknown,
-      label, badge.title, blockedLabel(entry), entry.plan ? '計画あり' : '', entry.target_branch ? `系統 ${entry.target_branch}` : '',
-      entry.important === true ? '重要' : '',
-      entry.kind === 'uwi' && entry.answered === false ? '未回答' : '', entry.summary || '要約なし']
+      label, blockedLabel(entry), entry.plan ? 'plan' : '', entry.target_branch ? `系統 ${entry.target_branch}` : '',
+      entry.important === true ? 'important' : '',
+      unansweredQuestion(entry) ? 'unanswered' : '', title]
       .filter(Boolean).join('、')
   );
 }
 
 export function refreshCooldownDisplays() {
   clearTimeout(wiState.cooldownTimer);
-  for (const {entry, button, badge, cooldown} of wiState.entryStateDisplays.values()) updateEntryStateDisplay(entry, button, badge, cooldown);
+  for (const {entry, button, badge, title} of wiState.entryStateDisplays.values()) {
+    updateEntryStateDisplay(entry, button, badge, title);
+  }
   if (wiState.currentEntry) {
     byId('detail-state').textContent = entryStateText(wiState.currentEntry);
     if (byId('delete-dialog').open) byId('delete-state').textContent = entryStateText(wiState.currentEntry);
@@ -105,10 +88,6 @@ function appendTextCell(row, className, value) {
   return cell;
 }
 
-function targetRepoDisplay(value) {
-  return value?.split('/').at(-1) || '—';
-}
-
 export function entryTitle(entry) {
   return entry.summary?.replace(/^#{1,6}\s+/, '') || entry.filename;
 }
@@ -125,36 +104,56 @@ export function entrySelectionFromUrl() {
 const COPIED_LABEL_MS = 2000;
 const copiedLabelDeadlines = new Map();
 
-function renderEntry(entry) {
+function renderRepositoryCell(cell, entry, collisions) {
+  const identifier = entry.target_repo_id || entry.target_repo;
+  const name = (wiState.repoNames === null && entry.target_repo_name) || repositoryName(identifier, entry.target_repo);
+  cell.textContent = name;
+  if (typeof identifier === 'string' && collisions.has(name)) {
+    appendTextCell(cell, 'target-repo-identifier secondary-text', identifier);
+  }
+}
+
+export function refreshRepositoryDisplays() {
+  const collisions = repositoryCollisionNames();
+  const entries = new Map(wiState.entries.map(entry => [entryKey(entry), entry]));
+  for (const row of byId('entry-list').querySelectorAll('.entry-row')) {
+    const entry = entries.get(row.querySelector('.entry-select')?.dataset.key);
+    if (entry) renderRepositoryCell(row.querySelector('.target-repo-cell'), entry, collisions);
+  }
+  renderEffectiveConditions(collisions);
+}
+
+function renderEntry(entry, collisions) {
   const item = document.createElement('li');
   item.className = 'entry-row list-row';
+  item.dataset.terminal = String(TERMINAL_STATES.has(entry.state));
   item.setAttribute('role', 'row');
   const button = document.createElement('a');
   button.href = entryPageUrl(entry);
   button.className = 'entry-select';
   button.dataset.key = entryKey(entry);
   button.dataset.kind = entry.kind || 'unknown';
-  const unanswered = entry.kind === 'uwi' && entry.answered === false;
+  const unanswered = unansweredQuestion(entry);
   button.dataset.unansweredUwi = String(unanswered);
   button.setAttribute('aria-current', String(entryKey(wiState.currentEntry) === entryKey(entry)));
 
-  const summary = entryTitle(entry);
+  const title = entryTitle(entry);
+  const summary = title === entry.filename ? '' : title;
   const filename = appendCell(item, 'filename-cell');
   button.textContent = entry.filename;
-  const modified = document.createElement('time');
-  modified.className = 'row-update-time secondary-text';
-  if (entry.updated_at) modified.setAttribute('datetime', entry.updated_at);
-  modified.textContent = `更新: ${formatDisplayTime(entry.updated_at, {unknown: '—'})}`;
-  filename.append(button, modified);
-  const kind = appendTextCell(item, 'entry-kind', KIND_LABELS[entry.kind] || KIND_LABELS.unknown);
+  filename.append(button);
   const status = appendCell(item, 'status-cell');
-  const targetRepo = appendTextCell(item, 'target-repo-cell', targetRepoDisplay(entry.target_repo));
+  const kind = appendTextCell(item, 'entry-kind', KIND_LABELS[entry.kind] || KIND_LABELS.unknown);
+  const targetRepo = appendCell(item, 'target-repo-cell');
+  renderRepositoryCell(targetRepo, entry, collisions);
   if (entry.target_repo) {
     targetRepo.title = entry.target_repo;
+    button.title = entry.target_repo;
     targetRepo.setAttribute('aria-label', `対象リポジトリ: ${entry.target_repo}`);
   }
-  const summaryCell = appendTextCell(item, 'summary-cell text-clip', summary);
-  summaryCell.title = summary;
+  const summaryCell = appendCell(item, 'summary-cell text-clip');
+  summaryCell.textContent = summary;
+  if (summary) summaryCell.title = summary;
   for (const cell of [filename, kind, status, targetRepo, summaryCell]) cell.setAttribute('role', 'cell');
   const badge = document.createElement('span');
   badge.className = 'status-chip state-badge';
@@ -164,7 +163,7 @@ function renderEntry(entry) {
   if (entry.important === true) {
     const important = document.createElement('span');
     important.className = 'status-chip attention-badge important-badge';
-    important.textContent = '重要';
+    important.textContent = 'important';
     important.dataset.state = 'warning';
     status.append(important);
   }
@@ -184,21 +183,18 @@ function renderEntry(entry) {
   if (entry.plan) {
     const plan = document.createElement('span');
     plan.className = 'status-chip plan-badge';
-    plan.textContent = '計画あり';
+    plan.textContent = 'plan';
     status.append(plan);
   }
   if (unanswered) {
     const attention = document.createElement('span');
     attention.className = 'status-chip attention-badge unanswered-badge';
     attention.dataset.state = 'warning';
-    attention.textContent = '未回答';
+    attention.textContent = 'unanswered';
     status.append(attention);
   }
-  const cooldown = document.createElement('time');
-  cooldown.className = 'row-cooldown-time secondary-text';
-  status.append(cooldown);
-  updateEntryStateDisplay(entry, button, badge, cooldown);
-  wiState.entryStateDisplays.set(entryKey(entry), {entry, button, badge, cooldown});
+  updateEntryStateDisplay(entry, button, badge, summary);
+  wiState.entryStateDisplays.set(entryKey(entry), {entry, button, badge, title: summary});
   button.addEventListener('click', event => {
     if (!isPlainPrimaryClick(event) || button.target) return;
     event.preventDefault();
@@ -245,7 +241,7 @@ function renderEntry(entry) {
   const copyCell = appendCell(item, 'row-copy-cell');
   copyCell.setAttribute('role', 'cell');
   copyCell.append(copy);
-  if (summary !== entry.filename) decorateWiReferences(summaryCell, {filename: entry.filename});
+  if (summary) decorateWiReferences(summaryCell, {filename: entry.filename});
   return item;
 }
 
@@ -309,15 +305,16 @@ export function renderEntries(warnings = [], announce = false) {
   const focusedKey = document.activeElement?.classList?.contains('entry-select')
     ? document.activeElement.dataset.key : null;
   wiState.entryStateDisplays.clear();
-  renderList(list, wiState.entries, entryKey, entry => renderEntry(entry));
+  const collisions = repositoryCollisionNames();
+  renderList(list, wiState.entries, entryKey, entry => renderEntry(entry, collisions));
   refreshCooldownDisplays();
   if (focusedKey) {
     (entryButtonForKey(focusedKey) || list.querySelector('.entry-select') || byId('empty-clear-button')).focus();
   }
-  const unanswered = wiState.entries.filter(entry => entry.kind === 'uwi' && entry.answered === false).length;
+  const unanswered = wiState.entries.filter(unansweredQuestion).length;
   byId('entry-count').textContent = `表示中: ${wiState.entries.length}件（未回答の質問 ${unanswered}件）`;
   renderPagination();
-  renderEffectiveConditions();
+  renderEffectiveConditions(collisions);
   // 除外したファイルは状態を読めず、状態とファイル名では年月の保存先を特定できないため、応答が持つ実際のパスを対象に示す。
   renderListWarnings(warnings.map(item => diagnostic(
     'WI', SERVE_HOST, item.path || `${WI_ROOT} / ${item.state}/${item.filename}`,
@@ -418,11 +415,15 @@ export async function copyAllEntries() {
   }
 }
 
-function renderEffectiveConditions() {
+function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
   const query = buildQuery();
+  const selectedRepository = identifier => {
+    const name = repositoryName(identifier);
+    return collisions.has(name) ? `${name}（${identifier}）` : name;
+  };
   if (wiState.displayMode === 'waiting') {
-    byId('wi-effective-conditions').textContent = '判断待ち: 未回答、active、全期間、重要順・作成日時の古い順' +
-      (query.has('target_repo') ? `、対象リポジトリ: ${query.get('target_repo')}` : '、全リポジトリ');
+    byId('wi-effective-conditions').textContent = '判断待ち: 採否未確定の質問、全期間、重要順・作成日時の古い順' +
+      (query.has('target_repo') ? `、対象リポジトリ: ${selectedRepository(query.get('target_repo'))}` : '、全リポジトリ');
     return;
   }
   const labels = [stateLabel(query.get('status'))];
@@ -433,7 +434,7 @@ function renderEffectiveConditions() {
     if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {
       const option = {type: KIND_LABELS, answered: {yes: '回答済み', no: '未回答'},
         important: {yes: '重要', no: '非重要'}, source_kind: {set: '設定あり', unset: '未設定'}}[key]?.[value];
-      labels.push(`${label}: ${option ?? value}`);
+      labels.push(`${label}: ${key === 'target_repo' ? selectedRepository(value) : option ?? value}`);
     }
   }
   byId('wi-effective-conditions').textContent = `${wiState.displayMode === 'normal' ? '通常表示' : '条件検索'}: ${labels.join('、')}`;
@@ -445,6 +446,12 @@ export function setDisplayMode(mode) {
   byId('wi-mode-search').checked = mode === 'search';
   byId('wi-mode-waiting').checked = mode === 'waiting';
   byId('waiting-filters').hidden = mode !== 'waiting';
+  byId('wi-filter-options').hidden = mode !== 'search';
+  const search = byId('search-input');
+  const hint = byId('wi-search-inactive');
+  hint.hidden = mode === 'search' || !search.value.trim();
+  if (hint.hidden) search.removeAttribute('aria-describedby');
+  else search.setAttribute('aria-describedby', hint.id);
   byId('clear-filters-button').hidden = mode !== 'search';
   updateCopyAllScope();
   renderEffectiveConditions();

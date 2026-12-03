@@ -21,6 +21,7 @@ lazy from agent_toolkit._atk.managed_temp.creation import find_session_temp
 lazy from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 lazy from agent_toolkit._common import fixture_commit_scope, next_action
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment
+lazy from agent_toolkit._hooks.notice_text import GIT_COMMIT_RECHECK_FIX
 lazy from agent_toolkit._hooks.pretooluse import shell_checks_git
 
 _HOOK_NAME = re.compile(r"[a-z][a-z-]*")
@@ -129,10 +130,10 @@ def _warn_message(body: bytes, original: dict[str, str]) -> None:
         return
     cleaned = git_command.run(["stripspace", "--strip-comments"], input=body, env=original, capture_output=True, check=True)
     message = cleaned.stdout.decode("utf-8", errors="replace")
-    for reason, fix in shell_checks_git._git_commit_format_violations(  # noqa: SLF001  # pylint: disable=protected-access
+    for violation in shell_checks_git._git_commit_format_violations(  # noqa: SLF001  # pylint: disable=protected-access
         (message,),
     ):
-        next_action.report(f"警告: {reason}", next_action=fix)
+        next_action.report(f"警告: {violation.body}", next_action=violation.fix or GIT_COMMIT_RECHECK_FIX)
     for line in message.splitlines():
         if not line.startswith("撤去:"):
             continue

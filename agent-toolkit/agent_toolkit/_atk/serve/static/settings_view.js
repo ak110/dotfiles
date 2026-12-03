@@ -2,6 +2,7 @@ import {formatDisplayTime} from "./common.js";
 
 // 旧版のSSH先ホストが返す撤去済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
 const resetSettings = new Set(["claude_auto_reset", "codex_auto_reset", "usage_reset_permissions"]);
+const usageBudgetSettings = new Set(["claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd"]);
 const FAST_MODE_LABELS = {auto: "自動判定", true: "高速", false: "通常"};
 const BOOLEAN_LABELS = {true: "有効", false: "無効"};
 const REPOSITORY_SHARED = [
@@ -10,6 +11,7 @@ const REPOSITORY_SHARED = [
   ["branches", "系統（カンマ区切り）"],
   ["default_branch", "省略時の系統"],
   ["merge_from", "リリース前に取り込む系統（対象=取込元、カンマ区切り）"],
+  ["short_name", "ワークアイテム画面の短縮名"],
 ];
 const GROUPS = [
   ["models", "工程別モデル", "claude-code-models.md#工程別モデル設定"],
@@ -53,7 +55,7 @@ function groupId(key) {
     key.endsWith("_model") || key === "codex_fast_mode" || key === "agents_concurrency" ? "models" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
     /usage|reset|quota_guard/.test(key) ? "usage" :
-    /payg_weekly_budget|provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
+    /provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
 }
 
 function element(tag, text = "", className = "") {
@@ -151,8 +153,9 @@ export function createSettingsView({content, navigation, actions}) {
       const target = element("section");
       target.id = `settings-group-${id}`;
       const header = element("header", "", "settings-section-heading");
-      header.append(element("h3", title, "page-heading"));
-      const link = element("a", "?", "settings-guide");
+      target.setAttribute("aria-label", title);
+      const link = element("a", "", "settings-guide");
+      link.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-circle-help"></use></svg>';
       link.href = GUIDE + url;
       link.setAttribute("aria-label", `${title}のガイド`);
       link.title = `${title}のガイド`;
@@ -417,6 +420,7 @@ export function createSettingsView({content, navigation, actions}) {
       (attributes.branches ?? []).join(","),
       attributes.default_branch ?? "",
       Object.entries(attributes.merge_from ?? {}).map(([target, source]) => `${target}=${source}`).join(","),
+      attributes.short_name ?? "",
     ];
   }
 
@@ -594,7 +598,9 @@ export function createSettingsView({content, navigation, actions}) {
     form.addEventListener("submit", event => {
       event.preventDefault();
       const payload = {action: "repo", operation: "add", repo: fields.repo.value, edit: fields.edit.value, platforms: joinList(fields.platforms.value)};
-      for (const name of ["branches", "default_branch", "path"]) if (fields[name].value) payload[name] = fields[name].value;
+      for (const name of ["branches", "default_branch", "path", "short_name"]) {
+        if (fields[name].value) payload[name] = fields[name].value;
+      }
       if (fields.merge_from.value) payload.merge_from = joinList(fields.merge_from.value);
       void actions.run("", payload, output).then(saved => {
         if (!saved) return;
@@ -729,10 +735,13 @@ export function createSettingsView({content, navigation, actions}) {
     if (!engineOrderBlock) {
       engineOrderBlock = element("div", "", "settings-engine-orders");
       sections.get("models").append(engineOrderBlock);
-      const item = element("div", "", "settings-row settings-engine-order");
+      const item = element("details", "", "settings-row settings-engine-order");
       item.dataset.engineOrder = "";
+      const summary = element("summary");
+      summary.append(element("strong", "engine-order", "settings-row-label"));
+      const rowBody = element("div", "", "settings-row-body");
       const field = element("div", "", "settings-engine-order-field");
-      const label = element("label", "engine-order");
+      const label = element("label", "engine-order", "visually-hidden");
       engineOrderSelect = control([""], false, {"": "未選択"});
       label.htmlFor = engineOrderSelect.id;
       engineOrderSelect.addEventListener("change", () => {
@@ -747,7 +756,8 @@ export function createSettingsView({content, navigation, actions}) {
         return actions.run("", {action: "engine-order", engine_order: name}, output, `${name} を保存しました。`);
       });
       field.append(label, engineOrderSelect, engineOrderApply);
-      item.append(field, engineOrderChanges, output);
+      rowBody.append(field, engineOrderChanges, output);
+      item.append(summary, rowBody);
       engineOrderBlock.append(item);
     }
     const options = ["", ...orders.map(([name]) => name)];
@@ -860,7 +870,8 @@ export function createSettingsView({content, navigation, actions}) {
     const local = data("");
     if (!local?.settings) return;
     for (const key of Object.keys(local.settings)) {
-      if (resetSettings.has(key) || key === "repositories") continue;
+      if (resetSettings.has(key) || usageBudgetSettings.has(key) || key === "repositories" ||
+          ["progress_report_argv", "progress_report_minutes"].includes(key)) continue;
       reconcileSetting(key);
     }
     renderEngineOrders();

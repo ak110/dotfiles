@@ -651,7 +651,7 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
     from agent_toolkit._atk.wi import listing  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi.formatters import NewWorkItem  # pylint: disable=import-outside-toplevel
     from agent_toolkit._common import session_state  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks import output_budget  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._hooks import notice_text, output_budget  # pylint: disable=import-outside-toplevel
 
     sid = "compact-budget-session"
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
@@ -703,7 +703,7 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
         combined = body + "\n" + "別の通常通知。" * 20
         response = {"hookSpecificOutput": {"additionalContext": combined}}
         assert not output_budget.bound_response(response, sid)
-        assert output_budget.OVER_LIMIT_MARKER not in response["hookSpecificOutput"]["additionalContext"]
+        assert notice_text.HOOK_OUTPUT_OVER_LIMIT_BODY not in response["hookSpecificOutput"]["additionalContext"]
 
     before_state = session_state.read_state(sid)
     with pytest.raises(SystemExit) as exited:

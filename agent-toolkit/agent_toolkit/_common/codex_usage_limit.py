@@ -60,13 +60,16 @@ def thread_id_from_stream_lines(lines: Iterable[str]) -> str | None:
     return None
 
 
-def _records(path: pathlib.Path) -> Iterator[dict[str, Any]]:
+def _records(path: pathlib.Path, *, events_only: bool = False) -> Iterator[dict[str, Any]]:
     with path.open(encoding="utf-8", errors="replace") as stream:
-        yield from _decode_records(stream)
+        yield from _decode_records(stream, events_only=events_only)
 
 
-def _decode_records(lines: Iterable[str]) -> Iterator[dict[str, Any]]:
+def _decode_records(lines: Iterable[str], *, events_only: bool) -> Iterator[dict[str, Any]]:
     for line in lines:
+        # 上限判定に限って不要な行を省き、Unicodeエスケープの可能性があればデコードする。  # pyfltr: allow-comment
+        if events_only and "event_msg" not in line and "\\u" not in line:
+            continue
         try:
             record = json.loads(line)
         except ValueError:
@@ -150,12 +153,12 @@ def _read_rollout(path: pathlib.Path) -> UsageLimitState | None:
             if offset:
                 _, _, tail = tail.partition(b"\n")
             with io.StringIO(tail.decode("utf-8", errors="replace"), newline=None) as lines:
-                known, latest = _limit_state(_decode_records(lines), complete=offset == 0)
+                known, latest = _limit_state(_decode_records(lines, events_only=True), complete=offset == 0)
             if known:
                 return latest
     except OSError:
         pass
-    return _limit_state(_records(path), complete=True)[1]
+    return _limit_state(_records(path, events_only=True), complete=True)[1]
 
 
 def _version(stat: os.stat_result) -> _Version:

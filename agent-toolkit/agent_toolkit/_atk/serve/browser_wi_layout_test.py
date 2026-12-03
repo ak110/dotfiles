@@ -44,6 +44,43 @@ async def test_narrow_work_items_keep_unique_identifiers_visible(browser_harness
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [320, 1280])
+async def test_work_item_shows_cooldown_but_opens_detail_for_deadline(browser_harness: _BrowserHarness, width: int) -> None:
+    page = browser_harness.page
+    filename = "20251201-235500-004.md"
+    _entry_path(browser_harness.root, filename).write_text(
+        "---\ntype: awi\nstate: inbox\ncooldown_until: '2099-01-02T00:00:10+00:00'\n---\n\n# 冷却中の項目\n",
+        encoding="utf-8",
+    )
+    await page.set_viewport_size({"width": width, "height": 840})
+    await page.goto(browser_harness.base_url + "/")
+    row = page.locator(".entry-row").filter(has=page.get_by_text(filename, exact=True))
+    await playwright.async_api.expect(row.locator(".state-badge")).to_have_text("cooldown")
+    expect = playwright.async_api.expect
+    await expect(row.locator("time")).to_have_count(0)
+    await expect(row).not_to_contain_text("2099-01-02 09:00")
+    assert await row.locator(".state-badge").get_attribute("title") is None
+    assert "2099-01-02 09:00" not in (await row.locator(".entry-select").get_attribute("aria-label") or "")
+    geometry = await row.evaluate("""row => {
+        const scroller = row.closest('.wi-table-scroll');
+        const clip = scroller.getBoundingClientRect();
+        const bounds = ['.entry-select', '.state-badge'].map(selector => {
+            const range = document.createRange();
+            range.selectNodeContents(row.querySelector(selector));
+            return [...range.getClientRects()].map(rect => [rect.left, rect.right]);
+        });
+        return {left: clip.left, right: clip.right, scroll: scroller.scrollLeft, bounds};
+    }""")
+    assert geometry["scroll"] == 0
+    assert all(
+        fragments and all(geometry["left"] <= left < right <= geometry["right"] for left, right in fragments)
+        for fragments in geometry["bounds"]
+    ), geometry
+    await row.locator(".entry-select").click()
+    await expect(page.locator("#detail-metadata")).to_contain_text("2099-01-02T00:00:10+00:00")
+
+
 @pytest.mark.cpu_limit(
     1.75,
     reason=(
@@ -115,16 +152,21 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     await row.wait_for(state="visible")
     await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
 
-    assert await page.locator("#wi-filter-toggle").get_attribute("aria-expanded") == "false"
+    await playwright.async_api.expect(page.locator("#wi-filter-options")).to_be_hidden()
     table = page.get_by_role("table", name="ワークアイテム一覧", exact=True)
     expect = playwright.async_api.expect
     await expect(page.locator("#clear-filters-button")).to_be_hidden()
     await expect(table.get_by_role("columnheader")).to_have_text(
-        ["ファイル名", "種別", "ラベル", "リポジトリ", "タイトル", "操作"]
+        ["ファイル名", "ラベル", "種別", "リポジトリ", "タイトル", "操作"]
     )
     await expect(row.get_by_role("cell")).to_have_count(6)
-    await expect(row.locator("time.row-update-time")).to_contain_text("更新: ")
-    await expect(page.get_by_text("リポジトリ・タイトルは一覧を横にスクロールして表示できます。")).to_be_visible()
+    await expect(row.locator("time.row-update-time")).to_have_count(0)
+    assert await row.locator(".entry-select").evaluate(
+        "node => parseInt(getComputedStyle(node).fontWeight)"
+    ) > await row.locator(".summary-cell").evaluate("node => parseInt(getComputedStyle(node).fontWeight)")
+    await expect(
+        page.get_by_text("見切れたラベル・種別・リポジトリ・タイトルは横にスクロールして表示できます。")
+    ).to_be_visible()
     summary_box = await row.locator(".summary-cell").bounding_box()
     status_box = await row.locator(".status-cell").bounding_box()
     filename_box = await row.locator(".filename-cell").bounding_box()
@@ -137,7 +179,8 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     assert row_box is not None
     kind_box = await row.locator(".entry-kind").bounding_box()
     assert kind_box is not None
-    assert filename_box["x"] < kind_box["x"] < status_box["x"] < target_box["x"] < summary_box["x"]
+    assert filename_box["x"] < status_box["x"] < kind_box["x"] < target_box["x"] < summary_box["x"]
+    await expect(row.locator(".state-badge")).to_be_in_viewport(ratio=1)
     assert all(
         row_box["y"] <= box["y"] < row_box["y"] + row_box["height"]
         for box in (filename_box, kind_box, status_box, target_box, summary_box)
@@ -413,7 +456,7 @@ async def test_processing_state_remains_readable_with_long_repository_on_narrow_
 
         question = page.locator("#entry-list .entry-row").filter(has=page.locator('.entry-select[data-key="question.md"]'))
         unanswered = question.locator(".unanswered-badge")
-        await playwright.async_api.expect(unanswered).to_have_text("未回答")
+        await playwright.async_api.expect(unanswered).to_have_text("unanswered")
         assert await unanswered.evaluate(
             """badge => {
               const box = badge.getBoundingClientRect();

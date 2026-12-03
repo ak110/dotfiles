@@ -1,13 +1,17 @@
 """公開設定操作と実際の候補解決の一致、期限後の最新設定を検証する。"""
 
+import datetime
 import json
+import os
 import pathlib
 import time
 
 import pytest
+import quart
 
 from agent_toolkit._atk import config, config_usage, usage_refresh
-from agent_toolkit._common import display_time, state_paths, usage_observation, usage_settings
+from agent_toolkit._atk.serve import usage_routes
+from agent_toolkit._common import display_time, payg_budget, session_registry, state_paths, usage_observation, usage_settings
 from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
     _isolate_serve_environment_fixture,
@@ -286,8 +290,6 @@ def test_usage_and_snapshot_keep_existing_window_keys_but_editor_gets_extra_fiel
 def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from agent_toolkit._common import payg_budget  # pylint: disable=import-outside-toplevel
-
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "25")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda engine, **_kwargs: {"claude": 7.5, "codex": 3.0}[engine])
@@ -305,25 +307,94 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
     assert (codex["budget_usd"], codex["used_usd"], codex["allowed"]) == (0.0, 3.0, False)
 
 
-def test_usage_output_includes_claude_weekly_quota_guard(
+@pytest.mark.asyncio
+async def test_payg_week_boundary_keeps_existing_accounting_and_permission_at_the_jst_week_boundary(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    monday = datetime.datetime(2026, 11, 30, 0, 0, tzinfo=payg_budget.JST)
+    project = tmp_path / "claude" / "projects" / "work"
+    project.mkdir(parents=True)
+    session_id = "payg-boundary-test"
+    record_path = project / f"{session_id}.jsonl"
+    record_path.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "timestamp": (monday + datetime.timedelta(seconds=seconds)).astimezone(datetime.UTC).isoformat(),
+                    "message": {"id": str(seconds), "model": "claude-opus-5-5", "usage": {"input_tokens": tokens}},
+                }
+            )
+            for seconds, tokens in [(-1, 1_000_000), (1, 250_000)]
+        ),
+        encoding="utf-8",
+    )
+    session_registry.publish(
+        session_id,
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        engine="claude",
+        cwd=str(tmp_path),
+        claude_connection="payg",
+        state_root=state_paths.state_dir(),
+    )
+    published = session_registry.registry_directory(state_paths.state_dir()) / f"{session_id}.json"
+    current = (monday + datetime.timedelta(seconds=1)).timestamp()
+    os.utime(published, (current, current))
+    os.utime(record_path, (current, current))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "3")
+    monkeypatch.setattr(payg_budget, "week_start_jst", lambda _now=None: monday)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    cli = json.loads(capsys.readouterr().out)["payg_budget"]["claude"]
+    assert (cli["used_usd"], cli["remaining_usd"], cli["allowed"]) == (5.0, 0.0, False)
+    app = quart.Quart(__name__)
+    usage_routes.register_usage_routes(app)
+    response = await app.test_client().get("/api/usage/payg-budget")
+    assert response.status_code == 200
+    display = (await response.get_json())["claude"]
+    assert (display["used_usd"], display["remaining_usd"]) == (5.0, 0.0)
+    assert config.connection_order("claude", "worker", payg_mode="only") == ()
+
+
+def test_usage_output_includes_claude_quota_guards(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    now = 2_000_000_000
+    monkeypatch.setattr(config_usage.time, "time", lambda: now)
+    usage_settings.record_metadata("claude", {"account": "account", "contract": "max"})
+    for stamp, used in ((now - 900, 30), (now, 50)):
+        usage_observation.observe(
+            [usage_observation.QuotaWindow("claude", "account", "session", used, now + 3600, stamp, contract="max")],
+            setting_signature="unknown",
+            active_seconds=0,
+        )
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "true")
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
-    guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
-    assert "有効" in guard_line and "90%" in guard_line
+    for label in ("Claude 週次のペース保護", "Claude 5時間枠のペース保護"):
+        guard_line = next(line for line in lines if line.startswith(label))
+        assert "有効" in guard_line and "90%" in guard_line
+
+        assert ("現在停止中" in guard_line) == ("5時間枠" in label)
+    assert "上限に達する見込み" in guard_line
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["claude_weekly_quota_guard"]["enabled"] is True
-    assert payload["claude_weekly_quota_guard"]["threshold"] == 90
+    for key in ("claude_weekly_quota_guard", "claude_five_hour_quota_guard"):
+        assert payload[key]["enabled"] is True
+        assert payload[key]["threshold"] == 90
+
+    assert payload["claude_five_hour_quota_guard"]["blocked"] is True
+    assert payload["claude_weekly_quota_guard"]["blocked"] is False
 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
-    guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
-    assert "無効" in guard_line
+    for label in ("Claude 週次のペース保護", "Claude 5時間枠のペース保護"):
+        guard_line = next(line for line in lines if line.startswith(label))
+        assert "無効" in guard_line and "現在停止中" not in guard_line
 
 
 @pytest.mark.parametrize(

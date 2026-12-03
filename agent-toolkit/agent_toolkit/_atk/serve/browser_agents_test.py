@@ -21,7 +21,11 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _write_session_records,
 )
 from agent_toolkit._common import session_activity, session_layout, session_registry, state_paths
-from agent_toolkit._testing.agents_server_commands_support import _write_completed_child_result, _write_root_sessions
+from agent_toolkit._testing.agents_server_commands_support import (
+    _agent_row_status,
+    _write_completed_child_result,
+    _write_root_sessions,
+)
 
 pytestmark = [pytest.mark.browser]
 
@@ -85,7 +89,7 @@ async def test_agent_record_link_and_independent_remote_failure(
         record = panel.get_by_role("link", name="claude", exact=True)
         await record.focus()
         exited.set()
-        await playwright.async_api.expect(panel.get_by_text("終了", exact=True)).to_be_visible()
+        await playwright.async_api.expect(panel.get_by_text("terminated", exact=True)).to_be_visible()
         await playwright.async_api.expect(record).to_be_focused()
         await record.press("Enter")
         await playwright.async_api.expect(page.locator("#screen-sessions")).to_be_visible()
@@ -166,11 +170,13 @@ async def test_agent_launch_reason_is_not_listed(
         for reason in reasons:
             row = root.locator(f'[data-agent-id="child-{reason}"]')
             await row.evaluate("element => element.scrollIntoView({block: 'center'})")
-            await expect(row.get_by_text("稼働中", exact=True)).to_be_visible()
+            if reason != "usage_limit":
+                await expect(row.get_by_text("running", exact=True)).to_be_visible()
             for text in ("優先候補", "利用枠で代替", "利用不可で代替", "起動理由不明", f"[{reason}]"):
                 await expect(row.get_by_text(text, exact=False)).to_have_count(0)
         waiting = root.locator('[data-agent-id="child-usage_limit"]')
-        await expect(waiting.locator(".agent-status")).not_to_contain_text("利用上限の解除待ち")
+        await expect(waiting.locator(".agent-status")).to_have_count(0)
+        await expect(waiting.locator(".agent-reset .agent-value")).to_have_text("解除時刻確認中")
         await expect(waiting.locator("details > p")).to_be_hidden()
         await waiting.locator("summary").press("Space")
         await expect(waiting.locator("details[open] > p")).to_contain_text("利用上限の解除待ち")
@@ -206,7 +212,7 @@ async def test_agent_remote_record_lookup_failure_preserves_agent_rows(
     async with _serve(app, browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/agents")
         row = page.locator('[data-agent-id="remote-agent"]')
-        await playwright.async_api.expect(row).to_contain_text("稼働中")
+        await playwright.async_api.expect(row).to_contain_text("running")
         await playwright.async_api.expect(row).to_contain_text("記録の所在を確認できません")
         await playwright.async_api.expect(page.locator("#agents-attention li:visible")).to_contain_text("記録を開けない 1件")
         await playwright.async_api.expect(row.get_by_role("link")).to_have_count(0)
@@ -278,14 +284,14 @@ async def test_agent_activity_records_drive_root_states(
         await playwright.async_api.expect(panel).not_to_contain_text("経過時間は不明")
         await playwright.async_api.expect(panel).not_to_contain_text("行動・コンテキスト使用量は不明")
         for identifier, expected in (
-            ("live", "稼働中"),
-            ("alone", "稼働中"),
-            ("finished", "終了"),
-            ("missing", "不明"),
-            ("broken", "不明"),
+            ("live", "running"),
+            ("alone", "running"),
+            ("finished", "terminated"),
+            ("missing", "unknown"),
+            ("broken", "unknown"),
         ):
             root = page.locator(f'li[data-agent-id="{identifier}"]')
-            await playwright.async_api.expect(root.locator(":scope > .agent-row > .agent-status .agent-value")).to_have_text(
+            await playwright.async_api.expect(root.locator(":scope > .agent-row .agent-status .agent-value")).to_have_text(
                 expected
             )
         child = page.locator('[data-agent-id="live"] [data-agent-id="live-child"]')
@@ -293,17 +299,15 @@ async def test_agent_activity_records_drive_root_states(
         await playwright.async_api.expect(child).to_contain_text("作業を検査")
         await playwright.async_api.expect(child).to_contain_text("子の表示名")
         grandchild = child.locator(':scope > ul > li[data-agent-id="live-grandchild"]')
-        await playwright.async_api.expect(grandchild.locator(".agent-action")).to_have_text(
-            "API再試行 overloaded · HTTP 529 · 3回"
-        )
-        await playwright.async_api.expect(page.locator("#agents-attention")).to_contain_text("再試行 1件")
-        await playwright.async_api.expect(page.locator("#agents-attention")).to_contain_text("状態不明 2件")
-        await playwright.async_api.expect(panel.get_by_text("完了", exact=True)).to_be_visible()
+        await playwright.async_api.expect(grandchild.locator(".agent-action")).to_have_text("API再試行 overloaded")
+        await playwright.async_api.expect(grandchild.locator(".agent-http .agent-value")).to_have_text("HTTP 529")
+        await playwright.async_api.expect(grandchild.locator(".agent-count .agent-value")).to_have_text("3回")
+        await playwright.async_api.expect(page.locator("#agents-attention")).to_contain_text("API再試行 1件")
+        await playwright.async_api.expect(page.locator("#agents-attention")).to_contain_text("unknown 2件")
+        await playwright.async_api.expect(panel.get_by_text("completed", exact=True)).to_be_visible()
         action = grandchild.locator("summary")
         await action.press("Space")
-        await playwright.async_api.expect(grandchild.locator("details[open] > p")).to_have_text(
-            "API再試行 overloaded · HTTP 529 · 3回"
-        )
+        await playwright.async_api.expect(grandchild.locator("details[open] > p")).to_have_text("API再試行 overloaded")
         await playwright.async_api.expect(child.locator(":scope > .agent-row .agent-usage .agent-value")).to_have_text(
             "2.0k/25%"
         )
@@ -311,22 +315,23 @@ async def test_agent_activity_records_drive_root_states(
             "コンテキスト使用量:"
         )
         await playwright.async_api.expect(grandchild.locator(".agent-usage .agent-value")).to_have_text("92.5k/11%")
+        await page.set_viewport_size({"width": 1280, "height": 900})
+        parent_boxes, child_boxes = await panel.evaluate("""(panel) =>
+            ["live", "live-child"].map(id => ["elapsed", "usage", "status"].map(column => {
+              const cell = panel.querySelector(`[data-agent-id="${id}"] > .agent-row .agent-${column}`);
+              const {x, width} = cell.getBoundingClientRect();
+              return [x, width];
+            }))""")
+        for parent_box, child_box in zip(parent_boxes, child_boxes, strict=True):
+            assert parent_box[1] > 0 and child_box[1] > 0
+            assert parent_box == pytest.approx(child_box)
         for width in (1280, 360):
             await page.set_viewport_size({"width": width, "height": 900})
-            parent_boxes, child_boxes = await panel.evaluate("""(panel) =>
-                ["live-child", "live-grandchild"].map(id => ["status", "elapsed", "usage"].map(column => {
-                  const cell = panel.querySelector(`[data-agent-id="${id}"] > .agent-row .agent-${column}`);
-                  const {x, width} = cell.getBoundingClientRect();
-                  return [x, width];
-                }))""")
-            for parent_box, child_box in zip(parent_boxes, child_boxes, strict=True):
-                assert parent_box[1] > 0 and child_box[1] > 0
-                assert parent_box == pytest.approx(child_box)
             await playwright.async_api.expect(grandchild.locator(".agent-elapsed")).to_have_css(
                 "font-variant-numeric", "tabular-nums"
             )
-            await grandchild.locator(".agent-status").scroll_into_view_if_needed()
-            await playwright.async_api.expect(grandchild.locator(".agent-status")).to_be_in_viewport()
+            await grandchild.locator(".agent-http").scroll_into_view_if_needed()
+            await playwright.async_api.expect(grandchild.locator(".agent-http")).to_be_in_viewport()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -339,7 +344,7 @@ async def test_agent_screen_always_excludes_terminated_without_result(screen_har
     expect = playwright.async_api.expect
     await expect(screen.get_by_role("checkbox")).to_have_count(0)
     await expect(screen.get_by_role("heading", name="確認が必要なホスト")).to_have_count(0)
-    await expect(screen.get_by_role("heading", name="ホスト別の稼働状況")).to_be_visible()
+    await expect(screen.get_by_role("heading", name="ホスト別の稼働状況")).to_have_count(0)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -381,7 +386,7 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     ]
     await banner.get_by_role("button", name="再取得").click()
     row = panel.locator('[data-agent-id="fixture-root"]')
-    await expect(row).to_contain_text("稼働中")
+    await expect(row).to_contain_text("running")
     await expect(banner).to_be_hidden()
     content = page.locator("#agents-app")
     await expect(content).to_be_focused(timeout=1000)
@@ -391,13 +396,51 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     roots = None
     await page.clock.fast_forward(2100)
     await expect(banner).to_contain_text("前回取得")
-    await expect(row).to_contain_text("稼働中")
+    await expect(row).to_contain_text("running")
     await expect(panel.get_by_text("一覧は未取得です。")).to_have_count(0)
 
     roots = [{"id": "fixture-root", "status": "completed", "engine": "codex", "children": []}]
     await banner.get_by_role("button", name="再取得").click()
-    await expect(row).to_contain_text("完了")
+    await expect(row).to_contain_text("completed")
     await expect(banner).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_agent_row_values_match_shared_statusline_contract(screen_harness: _ScreenHarness) -> None:
+    path = pathlib.Path(__file__).resolve().parents[4] / "rust/claude-statusline/testdata/agents_server_state.json"
+    contract = json.loads(path.read_text(encoding="utf-8"))
+    now = datetime.datetime.fromisoformat(contract["row_now"])
+    cases = contract["row_cases"]
+    rows = [
+        {
+            "id": case["id"],
+            "name": f"担当 {case['id']} (codex:sol/high)",
+            "children": [],
+            **_agent_row_status(case["session"], now),
+        }
+        for case in cases
+    ]
+    page = screen_harness.page
+    await page.route("**/api/agents/list**", lambda route: route.fulfill(json={"roots": rows}))
+    await page.goto(screen_harness.base_url + "/agents")
+    panel = page.locator("#agents-hosts")
+    for width in (1366, 700, 680, 320):
+        await page.set_viewport_size({"width": width, "height": 650})
+        for case in cases:
+            row = panel.locator(f'[data-agent-id="{case["id"]}"] > .agent-row')
+            values = row.locator(".agent-value")
+            await playwright.async_api.expect(values).to_have_text(case["values"])
+            assert await values.evaluate_all("""nodes => {
+              const range = document.createRange();
+              if (!nodes.every(node => {
+                range.selectNodeContents(node);
+                return range.getClientRects().length === 1;
+              })) return false;
+              const cells = nodes.map(node => node.parentElement.getBoundingClientRect());
+              return cells.every((cell, i) => i === 0 || cell.top > cells[i - 1].top ||
+                (cell.top === cells[i - 1].top && cell.left > cells[i - 1].left));
+            }"""), (case["id"], width)
+        assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
 
 
 @pytest.mark.asyncio(loop_scope="session")

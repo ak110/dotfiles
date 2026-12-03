@@ -6,6 +6,7 @@ pyfltr: allow-comment
 
 import contextlib
 import json
+import os
 import shlex
 import stat
 import subprocess
@@ -507,15 +508,17 @@ def _plugin_files(root: Path, source_root: Path, generated: dict[Path, str]) -> 
     outputs = {}
     for path in (Path(item.decode()) for item in result.stdout.split(b"\0") if item):
         source = root / path
-        if not source.exists():
+        try:
+            metadata = source.stat()
+        except OSError:
             continue
-        if not source.is_file():
+        if not stat.S_ISREG(metadata.st_mode):
             raise ValueError(f"プラグイン原本が通常ファイルではない: {path}")
         relative = path.relative_to(source_root)
         if path in OPTIONAL_TARGETS and path not in generated:
             continue
         content = generated[path].encode() if path in generated else source.read_bytes()
-        outputs[relative] = (content, stat.S_IMODE(source.stat().st_mode))
+        outputs[relative] = (content, stat.S_IMODE(metadata.st_mode))
     return outputs
 
 
@@ -585,9 +588,18 @@ def _codex_root_difference_details(
 ) -> tuple[tuple[Path, str], ...]:
     """`agent-toolkit-codex/`について、相対パスと不一致の種類を返す。"""
     target_root = root / target
-    existing = {path.relative_to(target_root) for path in target_root.rglob("*") if path.is_file() or path.is_symlink()}
+    # Windowsのchmodが保存できるのは書き込み可否だけ。  # pyfltr: allow-comment
+    compared_mode = stat.S_IWRITE if os.name == "nt" else 0o7777
+    existing = {}
+    for path in target_root.rglob("*"):
+        try:
+            metadata = path.lstat()
+        except OSError:
+            continue
+        if stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode):
+            existing[path.relative_to(target_root)] = metadata
     differences = []
-    for relative in sorted(existing | set(expected), key=str):
+    for relative in sorted(existing.keys() | expected.keys(), key=str):
         if relative not in existing:
             differences.append((relative, "欠落"))
             continue
@@ -596,12 +608,13 @@ def _codex_root_difference_details(
             continue
         path = target_root / relative
         content, mode = expected[relative]
-        if path.is_symlink():
+        metadata = existing[relative]
+        if stat.S_ISLNK(metadata.st_mode):
             differences.append((relative, "mode差"))
             continue
-        if path.read_bytes() != content:
+        if metadata.st_size != len(content) or path.read_bytes() != content:
             differences.append((relative, "内容差"))
-        if stat.S_IMODE(path.stat().st_mode) != mode:
+        if metadata.st_mode & compared_mode != mode & compared_mode:
             differences.append((relative, "mode差"))
     return tuple(differences)
 

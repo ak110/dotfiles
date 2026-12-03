@@ -184,6 +184,9 @@ WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、
    report-to-userで成果、検証、公開の結果をまとめた作業完了報告を届け、同スキルの終了処理まで行う。
    計画の保存か公開の成功を要約しただけで終えず、同期の振り返りは起動しない。
 
+process-wiでは、新規計画に入れる通常AWIを `agent-toolkit:process-wi/references/process-wi-planning.md`「着手と更新版の記録」で決める。
+選定原本にあるだけの後続WIを先に詳細化・開始しない。
+
 ## 返す報告に含める項目
 
 計画の要否、詳細化したWIと新しく保存したAWI、処理対象WI一覧の絶対パス、`wi-processing-list-create`と`wi-processing-list-check`の終了コードと警告、確認へ回した事項、メインによる起動では実装、実行レビュー、計画の保存、公開の結果を返す。

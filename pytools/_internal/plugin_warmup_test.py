@@ -59,7 +59,8 @@ def test_warmup_uses_current_launcher_for_each_installed_distribution(
         return _FakeResult(returncode=0)
 
     monkeypatch.setattr(_common, "run_subprocess", run)
-    assert _plugin_warmup.warmup(path, pathlib.Path("/host/python"), tag="warmup", arguments=("--check-dependencies",))
+    python = tmp_path / "host" / "python"
+    assert _plugin_warmup.warmup(path, python, tag="warmup", arguments=("--check-dependencies",))
     args, options = calls[0]
     assert len(calls) == 2
     assert options["timeout"] == 660.0
@@ -67,7 +68,7 @@ def test_warmup_uses_current_launcher_for_each_installed_distribution(
     assert calls[1][0][-2:] == [str(path), "--check-dependencies"]
     current_launcher = pathlib.Path(_plugin_warmup.plugin_environment.__file__).resolve().parents[2] / "scripts/launch.py"
     bootstrap = [
-        "/host/python",
+        str(python),
         str(current_launcher),
         "--project",
         str(root),

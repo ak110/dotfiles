@@ -77,6 +77,9 @@ record = {{
         "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS",
     )}},
 }}
+if kind == "session" and os.environ.get("FAKE_CAPTURE_RUN_RECORD"):
+    active = pathlib.Path(os.environ["FAKE_CAPTURE_RUN_RECORD"])
+    record["active_run"] = json.loads(active.read_text(encoding="utf-8"))
 record_path = record_dir / f"{{time.time_ns()}}-{{uuid.uuid4().hex}}.json"
 pending = record_path.with_suffix('.tmp')
 pending.write_text(json.dumps(record), encoding="utf-8")
@@ -265,6 +268,8 @@ def _engine_env(
     monkeypatch.setenv("PATH", os.pathsep.join((str(bin_dir), os.environ.get("PATH", ""))))
     monkeypatch.setenv("FAKE_RECORD_DIR", str(records))
     monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    if os.name == "nt":
+        monkeypatch.setenv("LOCALAPPDATA", str(state))
     set_orchestrate_environment(monkeypatch, "claude:sonnet/high")
     for name in ("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "AGENT_TOOLKIT_RESTART_SPEC"):
         monkeypatch.delenv(name, raising=False)

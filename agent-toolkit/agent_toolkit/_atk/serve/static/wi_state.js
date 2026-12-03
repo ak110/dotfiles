@@ -1,10 +1,10 @@
 // WI画面の状態・状態集合と要素の識別。
 // エラー表示は既存のError契約に合わせ、error.messageを直接参照する。
-export const KIND_LABELS = {awi: 'AWI', uwi: 'UWI', unknown: '種別不明'};
+export const KIND_LABELS = {awi: 'awi', uwi: 'uwi', unknown: 'unknown'};
 // 確認状態の値ごとの表示名。キーを持たない項目は表示しない。
 export const STATE_LABELS = {
   inbox: 'inbox', processing: 'processing', hold: 'hold', adopted: 'adopted', rejected: 'rejected',
-  cooldown: '再開待ち', answered: '回答済み', unknown: '不明',
+  cooldown: 'cooldown', answered: 'answered', unknown: 'unknown',
   active: 'active', processable: 'processable', all: 'all'
 };
 export const PROCESSABLE_STATES = new Set(['inbox', 'processing']);
@@ -27,6 +27,8 @@ export const wiState = {
   // 系統を登録したrepositoryの識別子から`{branches, default_branch}`への対応。系統を登録しなければ空。
   branchRegistry: {},
   repoCandidates: [],
+  repoNames: null,
+  waitingRepoCandidates: [],
   knownEntryRequestGeneration: 0,
   listLoadingVisible: false,
   listRequestPending: false,
@@ -66,6 +68,25 @@ export const wiState = {
 };
 
 export const byId = id => document.getElementById(id);
+export function repositoryName(value, original = value, names = wiState.repoNames) {
+  if (typeof value !== "string" || !value) return "—";
+  return (names && Object.hasOwn(names, value) && names[value]) ||
+    original.split("/").at(-1) || "—";
+}
+
+export function repositoryCollisionNames() {
+  const repos = new Set([...wiState.repoCandidates, ...wiState.waitingRepoCandidates,
+    ...Object.keys(wiState.repoNames ?? {}), ...wiState.entries.map(entry => entry.target_repo_id || entry.target_repo)]);
+  const seen = new Set();
+  const repeated = new Set();
+  for (const repo of repos) {
+    if (typeof repo !== "string" || !repo) continue;
+    const name = repositoryName(repo);
+    if (seen.has(name)) repeated.add(name);
+    else seen.add(name);
+  }
+  return repeated;
+}
 export const entryKey = entry => entry ? entry.filename : '';
 export const isPlainPrimaryClick = event =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;

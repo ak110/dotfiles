@@ -1,5 +1,6 @@
 """Hook識別子を固定したLLM通知整形関数を生成する。"""
 
+from typing import NamedTuple
 lazy import contextlib
 lazy import hashlib
 lazy import inspect
@@ -18,6 +19,12 @@ _delivery_candidates: list[dict[str, str]] = []
 _output_context = {"deferred": 0}
 
 _informational: list[str] = []
+
+
+class NoticeText(NamedTuple):
+    body: str
+    fix: str | None = None
+    unabridged_body: str | None = None
 
 
 def begin_delivery() -> None:
@@ -248,12 +255,13 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     tag: str = "",
     fingerprint_input: str | None = None,
     repeat_identity: str | None = None,
+    unabridged_body: str | None = None,
 ) -> bool:
     if not session_id:
         return True
     prefix = _warning_context.get("cycle") or f"{hook_id}|main|"
     key = f"{prefix}{hook_id}|{cause}"
-    fields = [body, fix] if repeat_identity is None else [repeat_identity]
+    fields = [body if unabridged_body is None else unabridged_body, fix] if repeat_identity is None else [repeat_identity]
     if fingerprint_input is not None:
         fields.append(fingerprint_input)
     fingerprint = hashlib.sha256(json.dumps(fields, ensure_ascii=False).encode("utf-8")).hexdigest()
@@ -301,7 +309,7 @@ def _with_fix(body: str, fix: str | None) -> str:
 def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
 
     def format_notice(  # noqa: PLR0913 -- 通知の種別ごとに必須となる引数をキーワードで受け取る
-        body: str,
+        body: str | NoticeText,
         *,
         tag: str = default_tag,
         fix: str | None = None,
@@ -311,6 +319,9 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
         subject: str = "",
         repeat_identity: str | None = None,
     ) -> str:
+        unabridged_body = None
+        if isinstance(body, NoticeText):
+            body, fix, unabridged_body = body
         frame = inspect.currentframe()
         caller = frame.f_back if frame is not None else None
         cause = caller.f_code.co_name.removeprefix("_check_").removeprefix("_collect_") if caller else "unknown"
@@ -330,6 +341,7 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
                 removable_cause=removable_cause,
                 escalate_on_repeat=escalate_on_repeat,
                 summary=summary,
+                unabridged_body=unabridged_body,
             )
         session_id = _warning_context.get("session_id")
         if tag != "block" and not _claim_notice(
@@ -340,6 +352,7 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
             fix,
             tag=tag,
             repeat_identity=repeat_identity,
+            unabridged_body=unabridged_body,
         ):
             return ""
         return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag)
@@ -349,8 +362,12 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
 
 def block_formatter(hook_id: str) -> Callable[..., str]:
 
-    def format_block(body: str, *, fix: str, details: str = "") -> str:
-        if not fix.strip():
+    def format_block(body: str | NoticeText, *, fix: str | None = None, details: str = "") -> str:
+        if isinstance(body, NoticeText):
+            body, fix, _ = body
+        elif fix is None:
+            raise TypeError("block通知にはfixが必要です")
+        if fix is None or not fix.strip():
             raise ValueError("block通知のfixは空文字列以外で指定する必要がある")
         reason = _message_format.llm_notice(_with_fix(body, fix), hook_id, tag="block")
         return f"{reason}\n\n{_message_format.llm_notice(details, hook_id)}" if details else reason
@@ -361,20 +378,34 @@ def block_formatter(hook_id: str) -> Callable[..., str]:
 def warning_formatter(hook_id: str) -> Callable[..., str]:
 
     def format_warning(  # noqa: PLR0913 -- 反復の判定に要する値をキーワードで受け取る
-        body: str,
+        body: str | NoticeText,
         *,
-        fix: str,
+        fix: str | None = None,
         cause: str,
         session_id: str,
         removable_cause: bool,
         escalate_on_repeat: bool = False,
         summary: str | None = None,
         fingerprint_input: str | None = None,
+        unabridged_body: str | None = None,
     ) -> str:
-        if not fix.strip():
+        if isinstance(body, NoticeText):
+            body, fix, unabridged_body = body
+        elif fix is None:
+            raise TypeError("warn通知にはfixが必要です")
+        if fix is None or not fix.strip():
             raise ValueError("warn通知のfixは空文字列以外で指定する必要がある")
         del removable_cause, escalate_on_repeat, summary
-        if not _claim_notice(session_id, hook_id, cause, body, fix, tag=_WARN_TAG, fingerprint_input=fingerprint_input):
+        if not _claim_notice(
+            session_id,
+            hook_id,
+            cause,
+            body,
+            fix,
+            tag=_WARN_TAG,
+            fingerprint_input=fingerprint_input,
+            unabridged_body=unabridged_body,
+        ):
             return ""
         return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=_WARN_TAG)
 

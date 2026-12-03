@@ -168,22 +168,18 @@ class TestPluginRecommendations:
 
     def test_prints_multiple_recommendations_bash(
         self,
-        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
         capsys: pytest.CaptureFixture[str],
     ):
-        monkeypatch.setattr(post_apply.sys, "platform", "linux")
         fake_recommendations = [
             "claude plugin install a --scope=user",
             "claude plugin install b --scope=user",
             "claude plugin disable c --scope=user",
         ]
-        steps: list[tuple[str, post_apply.Callable[[], post_apply_outcome.PostApplyOutcome]]] = [
-            ("plugins", _make_plugin_step(fake_recommendations)),
-        ]
-        with pytest.raises(SystemExit):
-            post_apply.main(runner=lambda: post_apply.run(steps=steps))
+        with caplog.at_level("INFO", logger=post_apply.logger.name):
+            post_apply._print_plugin_recommendations(fake_recommendations, windows=False)
         stdout_lines = capsys.readouterr().out.splitlines()
-        assert any("推奨プラグイン設定" in line for line in stdout_lines)
+        assert any("推奨プラグイン設定" in record.message for record in caplog.records)
         assert "claude plugin install a --scope=user && \\" in stdout_lines
         assert "claude plugin install b --scope=user && \\" in stdout_lines
         assert "claude plugin disable c --scope=user" in stdout_lines
@@ -192,21 +188,14 @@ class TestPluginRecommendations:
 
     def test_prints_multiple_recommendations_windows(
         self,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
         capsys: pytest.CaptureFixture[str],
     ):
         """Windows では && ^ で連結し、最終行のみ継続記号なしで出力する。"""
-        monkeypatch.setattr(post_apply.sys, "platform", "win32")
         fake_recommendations = [
             "claude plugin install a --scope=user",
             "claude plugin disable b --scope=user",
         ]
-        steps: list[tuple[str, post_apply.Callable[[], post_apply_outcome.PostApplyOutcome]]] = [
-            ("plugins", _make_plugin_step(fake_recommendations)),
-        ]
-        with caplog.at_level("INFO", logger=post_apply.logger.name), pytest.raises(SystemExit):
-            post_apply.main(runner=lambda: post_apply.run(steps=steps))
+        post_apply._print_plugin_recommendations(fake_recommendations, windows=True)
         stdout_lines = capsys.readouterr().out.splitlines()
         assert "claude plugin install a --scope=user && ^" in stdout_lines
         assert "claude plugin disable b --scope=user" in stdout_lines

@@ -8,6 +8,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import textwrap
 import time
 import typing
 
@@ -243,8 +244,15 @@ def test_public_runner_stops_limited_cli_and_switches_same_conversation(
     assert [record["connection"] for record in _records(engine_env, "probe")] == ["subscription", "subscription", "payg"]
 
 
-@pytest.mark.parametrize("batch", [False, True])
-@pytest.mark.parametrize("engine", ["claude", "codex"])
+@pytest.mark.parametrize(
+    ("engine", "batch"),
+    [
+        ("claude", False),
+        ("claude", True),
+        pytest.param("codex", False, marks=pytest.mark.windows),
+        ("codex", True),
+    ],
+)
 def test_public_resume_restores_execution_after_launcher_process_exit(
     engine_env: _Env,
     tmp_path: pathlib.Path,
@@ -270,6 +278,24 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
             }
         )
     launcher = [sys.executable, "-c", "import sys; from agent_toolkit import atk; atk.main(sys.argv[1:])", "run-skill"]
+    if os.name == "nt":
+        # WindowsのCreateProcessは試験用のshebangを実行しない。偽Codexの起動だけを実Pythonへ変換する。  # pyfltr: allow-comment
+        bootstrap = textwrap.dedent("""
+            import subprocess
+            import sys
+            from pathlib import Path
+            from agent_toolkit import atk
+
+            fake_codex = str(Path(sys.argv.pop(1)) / "codex")
+            class FakeCodexProcess(subprocess.Popen):
+                def __init__(self, command, *args, **kwargs):
+                    if isinstance(command, (list, tuple)) and command and command[0] == "codex":
+                        command = [sys.executable, fake_codex, *command[1:]]
+                    super().__init__(command, *args, **kwargs)
+            subprocess.Popen = FakeCodexProcess
+            atk.main(sys.argv[1:])
+            """)
+        launcher = [sys.executable, "-c", bootstrap, str(engine_env.bin_dir), "run-skill"]
     options = ["--target-repo", str(engine_env.repo), "--timeout", "10", "--args", "元の追加指示", "resume-skill"]
     if batch:
         transcript = tmp_path / "resume-source.jsonl"
@@ -297,7 +323,7 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
         timeout=20,
         check=False,
     )
-    assert first.returncode == 7, first.stderr
+    assert first.returncode == 7, (first.stderr, [p.read_text(encoding="utf-8") for p in _log_files(engine_env)])
     original = _records(engine_env, "session")[0]
     run_id = original["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"]
     record_path = engine_env.state / "agent-toolkit/run-skill/runs" / f"{run_id}.json"
@@ -308,9 +334,7 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
     environment.update(
         FAKE_SESSION_EXIT="0", FAKE_REPORT_MODE="saved", FAKE_PROBE_REJECT_COUNT="2" if engine == "claude" else "0"
     )
-    ready = tmp_path / "resumed-ready"
-    release = tmp_path / "resume-release"
-    environment.update(FAKE_SESSION_STARTED_FILE=str(ready), FAKE_SESSION_HOLD_FILE=str(release))
+    environment["FAKE_CAPTURE_RUN_RECORD"] = str(record_path)
     with process_tree.process_scope(
         [*launcher, "--resume", run_id],
         env=environment,
@@ -320,22 +344,13 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
         text=True,
         encoding="utf-8",
     ) as resumed:
-        try:
-            deadline = time.monotonic() + 15
-            while not ready.exists():
-                assert resumed.poll() is None, resumed.communicate()
-                assert time.monotonic() < deadline, "再開したCLIが実行状態へ到達しない"
-                time.sleep(0.01)
-            active = json.loads(record_path.read_text(encoding="utf-8"))
-            assert active["status"] == "running" and active["remaining"] == before["remaining"]
-            assert active["input"] == before["input"]
-            release.touch()
-            _out, error = resumed.communicate(timeout=20)
-            assert resumed.returncode == 0, error
-        finally:
-            release.touch()
+        _out, error = resumed.communicate(timeout=20)
+        assert resumed.returncode == 0, error
     sessions = _records(engine_env, "session")
     assert len(sessions) == 2
+    active = sessions[1]["active_run"]
+    assert active["status"] == "running" and active["remaining"] == before["remaining"]
+    assert active["input"] == before["input"]
     assert json.loads(sessions[1]["env"]["AGENT_TOOLKIT_SESSION_START_INPUT"]) == json.loads(
         original["env"]["AGENT_TOOLKIT_SESSION_START_INPUT"]
     )

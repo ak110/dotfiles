@@ -99,6 +99,8 @@
    起動の結果に返ったsessionの識別子を既存の進捗記録へ残す。
 
 2. 同じセッションで前回の公開後に新しいcommitを統合した場合は、追加の差分の項目を入力に起動し直す。
+   公開CIの修正では、`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「公開CI修正の統合引き継ぎ」で受理した統合後の完全OIDを、次の公開単位の入力に使う。
+   修正の実装完了だけでは正式公開を再開しない。
 3. 新しいcommitが無く、CIが未判定か配備の準備や公開後の操作が未完了なら、`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「公開工程の続行不能の回復と再開」に従う。
    公開担当のsessionがあれば不足していた入力を渡し、無ければ同じ公開先とcommitの未完了の工程を入力に新しく起動する。
    既存の`引き継ぎ記録先`を渡し、バージョン更新の完了を確認した場合だけ元の採番指定を`bump不要`へ変更する。

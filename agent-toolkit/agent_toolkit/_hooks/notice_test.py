@@ -16,6 +16,7 @@ from agent_toolkit._hooks.notice import (
     set_warning_session_id,
     warning_formatter,
 )
+from agent_toolkit._hooks.notice_render import improvement_uninvestigated
 from agent_toolkit._testing.helpers import auto_message_opening_attributes
 
 
@@ -81,6 +82,28 @@ def test_warning_formatter_never_escalates_repetition(monkeypatch: pytest.Monkey
     assert not second_blocks
     assert "retry" in first
     assert second == ""
+
+
+def test_repetition_distinguishes_changes_after_the_display_limit() -> None:
+    format_notice = formatter("improvement_status_advisor")
+    report = "気付いた改善点: 対象の調査 " * 200
+    with notice_cycle("notice-display-limit", "pretooluse", "main"):
+
+        def warning(tail: str) -> str:
+            return format_notice(improvement_uninvestigated(lines=[report + tail]), tag="warn", removable_cause=True)
+
+        first = warning("first")
+        record_delivery(first)
+        second = warning("second")
+        record_delivery(second)
+        duplicate = warning("second")
+
+    assert first
+    assert first == second
+    assert "残りは省略" in first
+    assert "報告を更新してください" in first
+    assert "first" not in first and "second" not in first
+    assert duplicate == ""
 
 
 @pytest.mark.parametrize("fix", ["", " ", "\t"])

@@ -30,6 +30,7 @@ def build_parser(sub: argparse._SubParsersAction) -> None:
         if name == "remove":
             continue
         command.add_argument("--edit", choices=("allow", "awi", "deny"), required=name == "add", help="編集可否。addでは必須。")
+        command.add_argument("--short-name", help="ワークアイテム画面で表示する短縮名。空文字列で解除する。")
         command.add_argument("--path", help="ローカルworktreeのパス。相対パスと~は絶対パスへ解決する。")
         command.add_argument(
             "--process-loop",
@@ -79,6 +80,8 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
         item = dict(repositories.get(repo_id, {"process_loop": False, "platforms": ["linux", "windows"]}))
         if args.edit is not None:
             item["edit"] = args.edit
+        if (short_name := getattr(args, "short_name", None)) is not None:
+            item["short_name"] = short_name
         if args.path is not None:
             item["path"] = args.path
         elif args.repos_subcommand == "add" and located:
@@ -118,6 +121,11 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
             shared_path,
             lambda shared: _with_shared_entry(shared, repo_id, attributes, fields if exists else None),
         )
+    if shared_path is not None:
+        alias = config_repositories.shared_short_name_path(shared_path, repo_id)
+        if getattr(args, "short_name", None) is not None or (item is None and alias.exists()):
+            name = item.get("short_name") if item is not None else None
+            _save_short_name(shared_path, alias, repo_id, name)
 
     path = config_settings.config_file_path()
     with config_settings.local_config_lock(path):
@@ -157,6 +165,20 @@ def _shared_repositories() -> dict[str, dict[str, Any]]:
     path = config_settings.shared_settings_path(fetch_if_stale=True)
     shared = config_settings.load_shared_settings(path).get("repositories") if path is not None else None
     return config_repositories.parse_shared(shared) if shared is not None else {}
+
+
+def _save_short_name(shared_path: pathlib.Path, alias: pathlib.Path, repo_id: str, short_name: str | None) -> None:
+    def update_name(_current: dict[str, str]) -> dict[str, str]:
+        if short_name:
+            current = config_settings.load_shared_settings(shared_path).get("repositories", "{}")
+            if repo_id not in config_repositories.parse_shared(current):
+                raise ValueError(f"共有側に登録がない: {repo_id}")
+            return {"name": short_name}
+        return {}
+
+    config_shared_migration.update_shared_settings(
+        alias, update_name, read_values=config_repositories.read_short_name, notes_root=shared_path.parent
+    )
 
 
 def _with_shared_entry(
@@ -208,6 +230,8 @@ def _print_repositories(repositories: dict[str, Any]) -> None:
     edit = {"allow": "可", "awi": "AWIのみ", "deny": "不可"}
     for repo, entry in sorted(repositories.items()):
         print(repo)
+        if short_name := entry.get("short_name"):
+            print(f"  短縮名: {short_name}")
         print(f"  編集: {edit[entry['edit']]} / 巡回: {'対象' if entry['process_loop'] else '対象外'}")
         print(f"  検証OS: {', '.join(entry['platforms'])}")
         if path := entry.get("path"):

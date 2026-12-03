@@ -255,6 +255,138 @@ def test_cli_accepts_integrated_prior_plan_for_added_lane_wi(repo: tuple[pathlib
     )
 
 
+@pytest.mark.parametrize(
+    ("case", "diagnostic"),
+    [
+        ("valid", ""),
+        ("valid-prior-handoff", ""),
+        ("missing", "欠落="),
+        ("handoff", "余剰="),
+        ("integrated", "余剰="),
+        ("added-handoff", "--added-wi"),
+        ("added-foreign-handoff", "--added-wi"),
+        ("foreign-prior-handoff", "余剰="),
+    ],
+)
+def test_cli_keeps_handed_off_observations_out_of_new_plan(repo, capsys, case, diagnostic):
+    work_dir, _base = repo
+    names = [f"20261201-120000-{index:03}.md" for index in range(1, 14)]
+    names[0] = _plan_fixture.WI_FILES[0][0]
+    current, handed_off, integrated = names[:6], names[6:8], names[8:]
+    prior = work_dir / "prior.md"
+    prior_names = integrated[:]
+    if case == "valid-prior-handoff":
+        prior_names.extend(handed_off)
+    elif case == "foreign-prior-handoff":
+        prior_names.append(handed_off[1])
+    prior.write_text(
+        _plan_fixture.eight_section_plan(repo=work_dir, related_wi=tuple((name, name) for name in prior_names)),
+        encoding="utf-8",
+    )
+    selection = work_dir / "selection.yaml"
+    rows = [
+        *({"WI": name, "レーン": "lane-01"} for name in current),
+        *({"WI": name, "レーン": "lane-01", "公開後の観測担当": "統括"} for name in handed_off),
+        *({"WI": name, "レーン": "lane-01", "統合状態": "統合済み"} for name in integrated),
+    ]
+    if case in {"added-foreign-handoff", "foreign-prior-handoff"}:
+        rows[7]["レーン"] = "lane-02"
+    selection.write_text(yaml.safe_dump({"選定": rows}), encoding="utf-8")
+    plan = work_dir / "additional.md"
+    argv = [
+        "--selection-file",
+        str(selection),
+        "--lane",
+        "lane-01",
+        "--prior-plan",
+        str(prior),
+        "--work-dir",
+        str(work_dir),
+        str(plan),
+    ]
+    named = current[:]
+    if case == "missing":
+        offender = named.pop()
+    elif case == "handoff":
+        offender = handed_off[0]
+        named.append(offender)
+    elif case == "integrated":
+        offender = integrated[0]
+        named.append(offender)
+    elif case in {"added-handoff", "added-foreign-handoff"}:
+        offender = handed_off[case == "added-foreign-handoff"]
+        named.append(offender)
+        argv.extend(("--added-wi", offender))
+    elif case == "foreign-prior-handoff":
+        offender = handed_off[1]
+    else:
+        offender = ""
+    plan.write_text(
+        _plan_fixture.eight_section_plan(repo=work_dir, related_wi=tuple((name, name) for name in named)),
+        encoding="utf-8",
+    )
+
+    code = check_plan_file.main(argv)
+    result = capsys.readouterr().err
+    assert code == bool(diagnostic), result
+    if diagnostic:
+        assert diagnostic in result and offender in result
+
+
+@pytest.mark.parametrize(
+    ("case", "diagnostic"),
+    [("valid", ""), ("missing", "欠落="), ("unstarted", "余剰="), ("foreign", "--starting-wi")],
+)
+def test_cli_checks_only_starting_wis_and_prior_plans(repo, capsys, case, diagnostic):
+    work_dir, _base = repo
+    current = _plan_fixture.WI_FILES[0][0]
+    awaiting = "20261201-120000-901.md"
+    prior_wi = "20261201-120000-902.md"
+    foreign = "20261201-120000-903.md"
+    selection = work_dir / "selection.yaml"
+    selection.write_text(
+        yaml.safe_dump(
+            {
+                "選定": [
+                    *({"WI": name, "レーン": "lane-01"} for name in (current, awaiting, prior_wi)),
+                    {"WI": foreign, "レーン": "lane-02"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    prior_plan = work_dir / "prior.md"
+    prior_plan.write_text(
+        _plan_fixture.eight_section_plan(repo=work_dir, related_wi=((prior_wi, "完了前の作業"),)),
+        encoding="utf-8",
+    )
+    names = [current]
+    if case == "missing":
+        names = [awaiting]
+    elif case == "unstarted":
+        names.append(awaiting)
+    plan = work_dir / "current.md"
+    plan.write_text(
+        _plan_fixture.eight_section_plan(repo=work_dir, related_wi=tuple((name, "要求") for name in names)),
+        encoding="utf-8",
+    )
+    args = [
+        "--selection-file",
+        str(selection),
+        "--lane",
+        "lane-01",
+        "--prior-plan",
+        str(prior_plan),
+        "--starting-wi",
+        foreign if case == "foreign" else current,
+        "--work-dir",
+        str(work_dir),
+        str(plan),
+    ]
+    assert check_plan_file.main(args) == bool(diagnostic)
+    assert diagnostic in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("root", ("", "-"))
 def test_lane_selection_rejects_missing_human_reason(repo: tuple[pathlib.Path, str], root: str) -> None:
     """人間由来の実施行に根拠がない計画は、選定レーンを指定すると基準を満たさず失敗する。"""

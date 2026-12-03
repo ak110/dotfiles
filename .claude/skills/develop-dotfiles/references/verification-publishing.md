@@ -15,7 +15,7 @@
    定義元の`agent-basics:check-execution/references/verification-scope.md`「実行条件と再実行」は、条件の一致する成功の集合を合わせることを認める。
    dotfilesの統合前の最終確認はこれより厳しい追加の条件とし、最終の内容での単一の実行に限る（例外は手順2の分割実行だけである）。
    - 形は`uv run --frozen pyfltr run --no-fix --no-always-targets --commands=<検証コマンドの実行の手順2で選んだ全コマンド> <対象ファイルの絶対パス>`とする。
-     このrunに`DOTFILES_FILE_LINES_ALL=1`を渡し、`file-lines`だけは全追跡ファイルを調べる。
+     このrunからは`file-lines`を外し、下記の統合先を指定する検査で全追跡ファイルを調べる。
      手順2の場合を除き、別のrunは立てない。
      検証対象は`agent-basics:check-execution/references/verification-scope.md`「直接影響範囲の類型」「ローカルとCIの分担」に従い、競合解消に関わるテストとdevelop CIが実行しないチェックを含める。
    - 起動の前に`uv run --frozen python scripts/pyfltr_precommit.py --check-argv '<予定argvのJSON配列>' --consumer-review <判定JSONの絶対パス>`で引数と必須の範囲を確かめる。
@@ -36,7 +36,12 @@
      変更Pythonと直接参照や責務を共有する比較相手をaridの位置引数に渡し、変更ファイルに触れる重複を判定する。
      移動・削除したimport名を参照するPythonはtyと既存の利用側試験に加え、起動時の循環は既存の専用試験で調べる。
      自動検証は網羅検査の更新記録と、差分がある時はリポジトリ直下および`agent-toolkit/`直下の横断の不変条件を確かめる。
-     追加・変更・型変更されたファイルがあれば、`file-lines`は全追跡ファイル、textlintはその変更ファイルだけを検査する。
+     統合時の`file-lines`は全追跡ファイルを検査し、統合先の完全OIDから変わっていない既知の上限超過だけを記録して続行する。
+     候補で変更したファイルの超過、検査の設定や属性を変更した時の超過、比較不能は失敗とする。
+     各レーンでは上限以下でも、合成すると上限を超えるファイルはここで直す。
+     通常CIの`file-lines`では既知の超過を除外しない。
+     `atk lane integrate`を経由せず実行する時は、同じ候補で`uv run --frozen python scripts/check_file_lines.py --integration-base "$integration_base"`を単独で実行する。
+     textlintは追加・変更・型変更されたファイルだけを検査する。
      textlintはerrorがあれば終了1、warningだけなら終了0で、終了の内訳は`pyfltr show-run <run_id>`で確かめる。
      合成候補で必要な試験と`ty`の成功を再利用できなければ該当の検証を実行し、失敗ならfast-forwardしない。
      同じ候補でコマンドを分けて検証した場合は、`uv run --frozen python -m agent_toolkit._atk.run_command -- pyfltr run --no-fix --output-format=jsonl <検証の引数>`の成功記録を引き継ぐ。
@@ -97,7 +102,8 @@
      [[ ${1-} == -- ]] || { echo "検証引数の前に -- が必要" >&2; exit 2; }
      shift
      make sync
-     DOTFILES_FILE_LINES_ALL=1 uv run --frozen python scripts/prepare_verification_tools.py "${mise_tools[@]}" -- \
+     uv run --frozen python scripts/check_file_lines.py --integration-base "$integration_base"
+     uv run --frozen python scripts/prepare_verification_tools.py "${mise_tools[@]}" -- \
          pyfltr run --output-format=jsonl "$@" > "$log_prefix.out" 2> "$log_prefix.err" || {
          code=$?
          cat "$log_prefix.err" >&2
@@ -204,6 +210,21 @@ Rustとfixtureの変更は`rust-lint`、Pythonとserveの変更は`browser-e2e`�
 共有設定、未知の変更、比較不能、初回push、`master`・`develop`へのpushは両方を実行する。
 選ばずに成功とした結果と判定の失敗・出力の欠落を分け、必須check名と失敗の伝播を保つ。
 Pythonのpytest・lint、完全導入と更新の検証には領域の選択を当てない。
+
+## CI試験の初回結果を確認する
+
+対策を含む最初のOIDと反映日時を記録し、GitHub Actionsの`CI`を`develop`へのpushとPRに分けて取得する。
+各run IDに`gh api --paginate "repos/$repo/actions/runs/$run_id/attempts/1/jobs?per_page=100"`を使い、`run_attempt`が増えても初回のjobとstepを使う。
+対象の実行は、共通CIを所有し、直下とtoolkitの各pytest stepが実際に実行されたrunとする。
+集約jobの結果だけでは、試験の実行を確認しない。
+`develop`は対策後の対象実行の新しい方から20件、PRは対策後かつ直近30日の対象実行を全件集計する。
+PRが3件未満なら件数不足とし、pushと合算しない。
+
+製品の失敗、製品と無関係な試験失敗、原因不明、jobの時間切れ、非所有、取消、試験未実行、証拠の欠落を分けて数える。
+jobの時間切れはjobログの上限診断で通常の取消と分け、試験のCPU超過とは数え方を分ける。
+jobとstepの時刻から準備・試験・保存にかかった時間を記録し、時間切れ時に未実行のstepを成功に数えない。
+run ID、完全OID、初回job・step、失敗の分類根拠を残し、不足や原因不明がある時は無関係な失敗0件を確認済みとしない。
+この観測の不足だけでは候補の公開を止めない。
 
 ## Windowsの更新を最後まで試す
 

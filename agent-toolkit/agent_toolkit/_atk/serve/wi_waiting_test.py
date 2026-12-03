@@ -10,7 +10,7 @@ from agent_toolkit._testing.serve_support import _disable_wi_git, _run_node_ui
 
 
 @pytest.mark.asyncio
-async def test_waiting_api_selects_active_unanswered_across_pages_and_repos(tmp_path: pathlib.Path) -> None:
+async def test_waiting_api_selects_active_questions_across_pages_and_repos(tmp_path: pathlib.Path) -> None:
     names = [f"20200101-000000-{index:03d}.md" for index in range(301)]
     for index, name in enumerate(names):
         wi_entry_files.write_uwi(
@@ -26,6 +26,11 @@ async def test_waiting_api_selects_active_unanswered_across_pages_and_repos(tmp_
     wi_entry_files.write_uwi(tmp_path, "answered.md", answer="保存済み")
     wi_entry_files.write_uwi(tmp_path, "adopted.md", state="adopted")
     wi_entry_files.write_uwi(tmp_path, "rejected.md", state="rejected")
+    wi_entry_files.write_uwi(tmp_path, "report.md")
+    report = wi_entry_files.entry_path(tmp_path, "report.md")
+    report.write_text(
+        report.read_text(encoding="utf-8").replace("type: uwi", "type: uwi\nquestion_type: report"), encoding="utf-8"
+    )
     wi_entry_files.write_awi(tmp_path, "awi.md")
     app = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path))
     client = app.test_client()
@@ -33,9 +38,10 @@ async def test_waiting_api_selects_active_unanswered_across_pages_and_repos(tmp_
     assert first.status_code == 200
     payload = await first.get_json()
     assert [item["filename"] for item in payload["entries"]] == [names[-1], *names[:299]]
-    assert payload["pagination"] == {"page": 1, "page_size": 300, "page_count": 2, "total_count": 301}
+    assert payload["pagination"] == {"page": 1, "page_size": 300, "page_count": 2, "total_count": 302}
     second = await (await client.get("/api/entries?view=waiting&page=2")).get_json()
-    assert [item["filename"] for item in second["entries"]] == [names[299]]
+    assert [item["filename"] for item in second["entries"]] == [names[299], "answered.md"]
+    assert second["entries"][1]["answered"] is True
     limited = await (await client.get("/api/entries?view=waiting&target_repo=github.com/example/repo-1")).get_json()
     assert [item["filename"] for item in limited["entries"]] == names[1::2]
     path = wi_entry_files.entry_path(tmp_path, names[0])
@@ -44,7 +50,7 @@ async def test_waiting_api_selects_active_unanswered_across_pages_and_repos(tmp_
     moved = wi_entry_files.entry_path(tmp_path, names[2])
     moved.write_text(moved.read_text(encoding="utf-8").replace("state: hold", "state: adopted"), encoding="utf-8")
     updated = await (await client.get("/api/entries?view=waiting")).get_json()
-    assert [item["filename"] for item in updated["entries"]] == [names[-1], *names[3:-1]]
+    assert [item["filename"] for item in updated["entries"]] == [names[-1], names[0], *names[3:-1], "answered.md"]
     invalid = await client.get("/api/entries?view=unknown")
     assert invalid.status_code == 400
 
@@ -68,8 +74,8 @@ async def test_waiting_answer_api_keeps_dependent_awi_held(tmp_path: pathlib.Pat
     assert await response.get_json() == {"changed": True, "state": "hold"}
     assert path.read_text(encoding="utf-8").endswith(uwi.ANSWER_MARKER + "\nこの方針で進める\n")
     remaining = await (await client.get("/api/entries?view=waiting&page=1")).get_json()
-    assert not remaining["entries"]
-    assert remaining["pagination"]["total_count"] == 0
+    assert [(item["filename"], item["answered"]) for item in remaining["entries"]] == [("held.md", True)]
+    assert remaining["pagination"]["total_count"] == 1
     assert dependent.read_text(encoding="utf-8") == before
 
 
@@ -125,7 +131,7 @@ process.stdout.write(JSON.stringify({query, selected, failed, advanced,
     assert result["query"] == "view=waiting&page=1&target_repo=example%2Fwaiting"
     assert result["selected"] == {"value": "はい", "calls": 0}
     assert result["failed"] == {"filename": "a.md", "input": "はい", "posts": 1}
-    assert result["advanced"] == {"filename": "z.md", "input": "", "progress": "現在 1 / 1件・未回答 残り1件"}
+    assert result["advanced"] == {"filename": "z.md", "input": "", "progress": "判断待ち一覧 1 / 1件（次へは未回答のみ）"}
     assert result["closed"] is True
     assert "q=%E6%A4%9C%E7%B4%A2%E5%85%A5%E5%8A%9B" in result["search"]
     assert "status=hold" in result["search"]

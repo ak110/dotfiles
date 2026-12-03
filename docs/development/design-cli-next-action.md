@@ -17,7 +17,8 @@
 指定名の探索とファイル名の検証を持つshowへ集約し、状態ごとに`cat`などの別手段を案内する形は採らない。
 
 次の操作を必須とする構造は`atk`以外の発生源にも同じ形で置く。
-hookは`_hooks/notice.py`の`block_formatter`と`warn`区分の整形関数が解消手段`fix`を必須とする。
+hookは`_hooks/notice_text.py`の定義で理由と解消手段`fix`を分ける。
+`_hooks/notice.py`の`block_formatter`と`warn`区分の整形関数は`fix`を必須とする。
 通知を届ける場合は同じ行を保持し、同じ条件の警告は初回だけ届ける。
 Web APIの入力エラー応答は、`error`へ`str()`が返す理由だけを保ち、例外の次の操作を`next_action`項目として別に返す。
 WI一覧から除外したファイルの警告も、`reason`の理由と`next_action`の修正・確認操作を分けて返し、WI画面は両方をテキストとして表示する。

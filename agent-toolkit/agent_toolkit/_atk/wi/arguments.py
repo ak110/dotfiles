@@ -162,6 +162,7 @@ def add_adopt_parser(sub: Any) -> None:
         action="store_true",
         help="管理リポジトリへのpushを省略する。",
     )
+    adopt.add_argument("--expect-revision", metavar="OID", help="同期後も単一WIの更新版が一致する場合だけ採用する。")
     adopt.add_argument("--effect-check", choices=("pending", "not_required"), help="後日の効果確認を明示するときだけ指定する。")
     adopt.add_argument("--effect-check-reason", help="確認要否の理由（not_requiredでは必須、1行）。")
     add_bulk_transition_args(adopt, action_label="採用")

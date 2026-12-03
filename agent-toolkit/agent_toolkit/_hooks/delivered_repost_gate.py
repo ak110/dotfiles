@@ -25,6 +25,17 @@ lazy from agent_toolkit._hooks import stop_session as _stop_session
 lazy from agent_toolkit._hooks.background_tasks_notifications import _delivered_user_body
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.message_format import llm_notice
+lazy from agent_toolkit._hooks.notice_render import (
+    throughput_actions_needed,
+    throughput_bottlenecks,
+    throughput_figures,
+    throughput_report_followup,
+)
+lazy from agent_toolkit._hooks.notice_text import (
+    REPORT_DELIVERY_CONTINUED_AFTER_TEXT,
+    REPORT_DELIVERY_SHARED_WITH_TOOL,
+    THROUGHPUT_ACTION_REPEATED_NOTICE,
+)
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
 lazy from agent_toolkit._hooks.user_response_advisor import _human_prompt, _input_text
 
@@ -193,7 +204,7 @@ def throughput_report_notice(payload: dict, message: str) -> str | None:
         return {**state, "throughput_report_notified_at": checked_at}
 
     if session_state.update_state(session, claim):
-        return llm_notice(f"次の報告で補ってください。{gap}", "atk-throughput-report", tag="notice")
+        return llm_notice(throughput_report_followup(gap=gap), "atk-throughput-report", tag="notice")
     return None
 
 
@@ -202,19 +213,15 @@ def _missing_progress(checks: list[dict], message: str) -> str | None:
     gaps: list[str] = []
     figures = str(latest["figures"])
     if figures not in message:
-        gaps.append(f"進捗点検の4件数: {figures}")
+        gaps.append(throughput_figures(figures=figures))
     if (bottlenecks := latest.get("bottlenecks")) and bottlenecks not in message:
-        gaps.append(f"進捗点検の律速: {bottlenecks}")
+        gaps.append(throughput_bottlenecks(bottlenecks=bottlenecks))
     conditions = latest["conditions"]
     if not conditions:
         return "\n".join(gaps) or None
     actions = _progress_actions(message)
     if not actions or any(condition not in message for condition in conditions):
-        gaps.append(
-            f"該当条件（{'、'.join(sorted(conditions))}）と、打ち手を報告してください。"
-            "書式: 打ち手: 分類：対象；変更前→変更後。 "
-            f"分類: {'、'.join(_ACTION_CATEGORIES)}"
-        )
+        gaps.append(throughput_actions_needed(conditions=sorted(conditions), categories=_ACTION_CATEGORIES))
     else:
         for condition in conditions:
             prior = next(
@@ -222,7 +229,7 @@ def _missing_progress(checks: list[dict], message: str) -> str | None:
                 None,
             )
             if prior and condition in prior["conditions"] and actions <= prior["actions"]:
-                gaps.append("前の区間と同じ条件が続いています。前の報告とは別の打ち手を実行して1行で報告してください。")
+                gaps.append(THROUGHPUT_ACTION_REPEATED_NOTICE)
                 break
     return "\n".join(gaps) or None
 
@@ -443,26 +450,8 @@ def pretooluse_notice(payload: dict, session_id: str) -> str | None:
     if _visible_response_id(turn, tool_use_id) is None:
         if not _follows_text_only_response(turn, tool_use_id):
             return None
-        return (
-            _delivery_notice(
-                "送達指定のある会話で、通常本文だけの応答の後、ユーザーの発話が無いままツール呼び出しが続いています。",
-                fix=(
-                    "途中の報告は `send_to_user` で送ってからツールを呼び、通常の本文はターンの最後の回答だけにしてください。"
-                ),
-                subject="after-text-only-response",
-            )
-            or None
-        )
-    return (
-        _delivery_notice(
-            "送達指定のある会話で、ツール呼び出しと同じ応答に通常本文があります。",
-            fix=(
-                "後にツール呼び出しが続く報告や確認の前置きは `send_to_user` で送り、"
-                "最後の回答は通常のテキストで書いてください。"
-            ),
-        )
-        or None
-    )
+        return _delivery_notice(REPORT_DELIVERY_CONTINUED_AFTER_TEXT, subject="after-text-only-response") or None
+    return _delivery_notice(REPORT_DELIVERY_SHARED_WITH_TOOL) or None
 
 
 def evaluate(payload_text: str, *, quiet_intermission: bool = False) -> tuple[str, str]:
