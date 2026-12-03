@@ -332,26 +332,15 @@ def append_entry_content(
     if state not in WI_EDITABLE_STATES:
         raise WebInputError("追記可能状態はinbox、processingまたはholdです", next_action=_EDITABLE_STATE_NEXT_ACTION)
 
-    directory = private_notes / state
-    paths, _missing = _wi_entries.read_named_entries(
-        private_notes, _wi_entries.validate_named_filenames(private_notes, [filename]), target_repo=None
-    )
-    path = paths[0][0] if paths else directory / filename
-
-    def validate(previous: str, updated: str) -> None:
-        if _wi_entries.entry_type_of(path, previous) == WI_TYPE_UWI:
-            raise WebInputError("UWIには追記できません", next_action="--appendを外して本文全体を置き換える")
-
     return _append_entry(
         private_notes,
-        directory=directory,
+        directory=private_notes / state,
         filename=filename,
         content=content,
         target_repo=target_repo,
         storage=storage,
         expected_content=expected_content,
         commit_message="chore: append wi item",
-        content_validator=validate,
         finalized_content=finalized_content,
         dry_run=dry_run,
     )
@@ -892,12 +881,14 @@ def cmd_append(
         path = resolve_editable_targets([args.filename], private_notes)[0]
         snapshot = path.read_bytes()
         normalized_target_repo = resolve_repo_id(args.target_repo) if args.target_repo is not None else None
-        verify_target_repo_content(path, _frontmatter.decode_entry_text(snapshot), normalized_target_repo)
+        normalized = _frontmatter.decode_entry_text(snapshot)
+        verify_target_repo_content(path, normalized, normalized_target_repo)
 
     original = snapshot.decode("utf-8")
     draft = message.encode("utf-8")
+    entry_type = _wi_entries.entry_type_of(path, normalized)
     if observation:
-        if _wi_entries.entry_type_of(path, original) != WI_TYPE_AWI:
+        if entry_type != WI_TYPE_AWI:
             raise WebInputError("再開記録を更新できるのは未終了AWIだけです", next_action="未終了AWIを指定する")
         try:
             content = _observation_update.replacement(private_notes, path, snapshot, message)
@@ -907,6 +898,9 @@ def cmd_append(
                 next_action=_USER_COMMENT_BROKEN_NEXT_ACTION.format(name=path.name),
             ) from error
         insertion = draft
+    elif entry_type == WI_TYPE_UWI:
+        updated, inserted = _uwi_body.append_progress(original, message)
+        content, insertion = updated.encode("utf-8"), inserted.encode("utf-8")
     elif is_agent_environment():
         try:
             before_user_comment, saved_user_comment = _user_comment.split_before_user_comment(original)

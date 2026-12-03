@@ -14,8 +14,54 @@ ANSWER_MARKER = "<!-- ユーザーはこの行以降に回答を追記する -->
 QUESTION_HEADING = "## 質問"
 
 ANSWER_HEADING = "## 回答"
+PROGRESS_HEADING = "## 経過"
 
 _RESERVED_MARKUP_HEADINGS = (QUESTION_HEADING, ANSWER_HEADING)
+
+
+def append_progress(previous: str, message: str) -> tuple[str, str]:
+    def headings(text: str) -> list[tuple[int, str]]:
+        return [
+            (token.map[0], name.strip())
+            for token, name in _markdown_headings.top_level_atx_headings(text, 2)
+            if token.map is not None
+        ]
+
+    if (
+        not message.strip()
+        or ANSWER_MARKER in message
+        or any(line.strip() == "---" for line in message.splitlines())
+        or any(token.level == 0 for depth in (1, 2) for token, _ in _markdown_headings.parse_headings(message, depth))
+    ):
+        raise WebInputError("UWIの経過に質問・回答・別の節は指定できません", next_action="追記する経過本文だけを指定する")
+
+    sections = headings(previous)
+    names = [name for _, name in sections]
+    question, answer, progress = (value.removeprefix("## ") for value in (QUESTION_HEADING, ANSWER_HEADING, PROGRESS_HEADING))
+    malformed = WebInputError("UWIの質問・経過・回答の位置を確定できません", next_action="保存済みUWIを確認する")
+    if names.count(question) != 1 or names.count(answer) != 1 or names.count(progress) > 1:
+        raise malformed
+    end = names.index(answer)
+    if names.index(question) >= end or (progress in names and not names.index(question) < names.index(progress) < end):
+        raise malformed
+
+    lines = re.findall(r"[^\r\n]*(?:\r\n|\r|\n|$)", previous)
+    answer_stop = sections[end + 1][0] if end + 1 < len(sections) else len(lines)
+    if not any(line.strip() == ANSWER_MARKER for line in lines[sections[end][0] + 1 : answer_stop]):
+        raise malformed
+    existing = progress in names
+    position = sections[names.index(progress) + 1 if existing else end][0]
+    before, after = "".join(lines[:position]), "".join(lines[position:])
+    newline = "\r\n" if before.endswith("\r\n") else "\n"
+    body = _markdown_headings.normalize_newlines(message).strip("\n").replace("\n", newline)
+    heading = "" if existing else PROGRESS_HEADING + newline * 2
+    separator = "" if before.endswith(newline * 2) else newline
+    insertion = separator + heading + body + newline * 2
+    updated = before + insertion + after
+    expected = names if existing else [*names[:end], progress, *names[end:]]
+    if [name for _, name in headings(updated)] != expected:
+        raise WebInputError("UWIの経過を追記すると既存の節が変わります", next_action="経過のコードブロックなどを閉じて指定する")
+    return updated, insertion
 
 
 _SENTENCE_BOUNDARY = re.compile(r"(?<=[。．.!！])|\n")

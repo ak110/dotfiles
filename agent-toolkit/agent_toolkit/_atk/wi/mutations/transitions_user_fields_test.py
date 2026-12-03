@@ -260,8 +260,6 @@ class TestEditNoChanges:
 
 
 class TestAppendEdit:
-    """`edit --append`のraw bytes保持・競合・UWI拒否を検証する。"""
-
     def test_append_preserves_lf_bytes_and_adds_utf8_message(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -302,39 +300,84 @@ class TestAppendEdit:
         assert path.read_bytes() == original + b"\n\n" + "追記本文".encode()
 
     @pytest.mark.parametrize("answer", ["", "既存回答"])
-    def test_append_rejects_uwi_before_writing(
+    @pytest.mark.parametrize("existing", [False, True])
+    @pytest.mark.parametrize("newline", ["\n", "\r\n"])
+    def test_append_uwi_progress_preserves_original_bytes(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
         answer: str,
+        existing: bool,
+        newline: str,
     ) -> None:
         notes = _setup_notes(tmp_path)
         path = _write_uwi_entry(notes, "uwi-001.md", answer=answer)
+        body = path.read_text(encoding="utf-8")
+        position = "## 回答"
+        if existing:
+            position = "## 選択肢と帰結"
+            body = body.replace("## 回答", f"## 経過\n\n先の経過\n\n{position}\n\n既存の選択肢\n\n## 回答")
+        original = body.replace("\n", newline).encode()
+        path.write_bytes(original)
+        git_calls: list[_GitCall] = []
+        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake(git_calls))
+        body_file = _write_body_file(tmp_path, "外部の返事を待つ。")
+        args = ["wi", "edit", "--append", path.name, "--body-file", str(body_file)]
+        inserted = ("" if existing else "## 経過\n\n") + "外部の返事を待つ。\n\n"
+
+        with pytest.raises(SystemExit) as dry:
+            atk.main([*args, "--dry-run"], home=tmp_path)
+        assert dry.value.code == 0
+        preview = capsys.readouterr().out.replace("\r\n", "\n")
+        _, _, preview = preview.partition(f"挿入される追記本文（{path.name}）:\n")
+        assert preview.partition("追記本文の終わり")[0].strip() == inserted.strip()
+        assert path.read_bytes() == original
+        assert not any("pull" in call["cmd"] for call in git_calls)
+
+        with pytest.raises(SystemExit) as save:
+            atk.main(args, home=tmp_path)
+        assert save.value.code == 0
+        assert path.read_bytes() == original.replace(
+            position.encode(), (inserted.replace("\n", newline) + position).encode(), 1
+        )
+
+    @pytest.mark.parametrize("message", ["## 回答\n\n偽の回答", "## 別節\n\n本文", "```\n閉じないブロック"])
+    def test_append_rejects_changes_to_uwi_structure(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+        message: str,
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        path = _write_uwi_entry(notes, "uwi-001.md")
         original = path.read_bytes()
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-        body_file = _write_body_file(tmp_path, "追記本文")
+        body_file = _write_body_file(tmp_path, message)
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "edit", "--append", "uwi-001.md", "--body-file", str(body_file)], home=tmp_path)
 
         assert exc_info.value.code == 1
         err = capsys.readouterr().err
-        assert "UWIには追記できません" in err
+        assert "UWIの経過" in err
         next_actions = [line for line in err.splitlines() if line.startswith("次の操作: ")]
         assert len(next_actions) == 1
-        assert "--appendを外して" in next_actions[0]
         assert path.read_bytes() == original
 
+    @pytest.mark.parametrize("is_uwi", [False, True])
     def test_append_expected_bytes_conflict_keeps_message_unapplied(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
+        is_uwi: bool,
     ) -> None:
         """snapshot後の競合時は追記本文を反映しない。"""
         notes = _setup_notes(tmp_path)
-        path = _write_awi_file(notes, "fb-001.md", body="本文")
+        path = _write_uwi_entry(notes, "uwi-001.md", answer="") if is_uwi else _write_awi_file(notes, "fb-001.md", body="本文")
+        competing_content = path.read_bytes() + "競合側の変更".encode()
         original_append = mutation_content.append_entry_content
 
         def conflict(
@@ -349,7 +392,7 @@ class TestAppendEdit:
             finalized_content: dict[str, str] | None = None,
             dry_run: bool = False,
         ) -> bool:
-            path.write_bytes(path.read_bytes() + "競合側の変更".encode())
+            path.write_bytes(competing_content)
             return original_append(
                 private_notes,
                 state=state,
@@ -367,13 +410,13 @@ class TestAppendEdit:
         body_file = _write_body_file(tmp_path, "追記本文")
 
         with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "edit", "--append", "fb-001.md", "--body-file", str(body_file)], home=tmp_path)
+            atk.main(["wi", "edit", "--append", path.name, "--body-file", str(body_file)], home=tmp_path)
 
         assert exc_info.value.code == 1
         captured = capsys.readouterr()
-        assert "fb-001.md" in captured.err
+        assert path.name in captured.err
         assert "反映していない" in captured.err
-        assert "追記本文".encode() not in path.read_bytes()
+        assert path.read_bytes() == competing_content
 
 
 def test_cli_edit_reports_body_mismatch_when_saved_body_is_altered(
