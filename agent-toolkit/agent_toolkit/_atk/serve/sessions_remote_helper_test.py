@@ -29,6 +29,52 @@ from agent_toolkit._testing.serve_sessions_support import (
     _write,
 )
 
+_RESTRICTED_RUNNER = """
+# 接続元が uv run の --with で用意する依存だけを、ヘルパーから import できるようにする。
+import importlib.abc
+import sys
+
+allowed = set(sys.stdlib_module_names) | {"agent_toolkit", "platformdirs", "psutil", "watchdog"}
+
+
+class _RemoteRuntimeOnly(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path, target=None):
+        if name.partition(".")[0] not in allowed:
+            raise ImportError(f"リモートの実行環境に無いモジュール: {name}")
+        return None
+
+
+sys.meta_path.insert(0, _RemoteRuntimeOnly())
+helper_path, operation = sys.argv[1:]
+sys.argv = [helper_path, operation]
+namespace = {"__name__": "__main__", "__file__": helper_path}
+with open(helper_path, encoding="utf-8") as file:
+    exec(compile(file.read(), helper_path, "exec"), namespace)
+"""
+
+
+@pytest.mark.parametrize("operation", ["list", "serve"])
+def test_helper_imports_only_remote_runtime_dependencies(operation: str) -> None:
+    helper_path = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
+    completed = subprocess.run(
+        [sys.executable, "-c", _RESTRICTED_RUNNER, str(helper_path), operation],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=10,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stderr == ""
+    payload = json.loads(completed.stdout)
+    if operation == "list":
+        assert payload["entries"] == []
+    else:
+        assert payload["type"] == "ready"
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("engine", ["claude", "codex"])
