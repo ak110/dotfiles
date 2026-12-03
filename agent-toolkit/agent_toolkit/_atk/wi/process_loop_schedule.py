@@ -540,7 +540,6 @@ def _child_environment() -> dict[str, str]:
 
 
 def observe_service_versions() -> tuple[str, ...]:
-    """`atk serve versions`の照合結果から、稼働版と公開版の不一致の行だけを返す。  pyfltr: allow-comment"""
     try:
         result = process_tree.run_with_timeout(
             _atk_command("serve", "versions"),
@@ -555,7 +554,11 @@ def observe_service_versions() -> tuple[str, ...]:
         )
     except OSError, subprocess.SubprocessError:
         return ()
-    return tuple(line.strip() for line in result.stdout.splitlines() if "不一致" in line)
+    return tuple(
+        line.strip()
+        for line in result.stdout.splitlines()
+        if line.startswith(("atk serve:", "agents_server:")) and ("不一致" in line or "バージョンを取得できません" in line)
+    )
 
 
 def host_version(engine: str) -> str | None:

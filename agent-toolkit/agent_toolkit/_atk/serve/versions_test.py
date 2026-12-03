@@ -115,9 +115,8 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
         assert await (await client.get("/api/runtime-identity")).get_json() == {"revision": previous}
         warnings = await (await client.get("/api/runtime-versions")).get_json()
         assert warnings == [
-            "atk serve: 公開バージョンと不一致（未反映）（稼働バージョン: "
-            f"{versions.revision_version(checkout, previous)}、"
-            f"公開バージョン: {versions.revision_version(checkout, published)}）",
+            "atk serve: 公開バージョンと不一致（未反映）（稼働バージョン: 配布バージョン不明、"
+            f"公開バージョン: {versions.revision_version(checkout, published, 'develop')}）",
             versions.VersionCheck(
                 "agents_server", running_agents, versions.published_plugin(checkout, published, "develop")
             ).message(),
@@ -224,15 +223,78 @@ def test_explicit_oid_without_route_rejects_unreachable_origin(publication, caps
     assert "公開の配布経路を特定できません" in capsys.readouterr().out
 
 
-def test_explicit_route_rejects_identity_from_the_other_route(publication):
+@pytest.mark.parametrize("checkout_branch", ("develop", "master"))
+@pytest.mark.parametrize("target_branch", ("develop", "master"))
+def test_explicit_route_uses_same_oid_labels_independently_of_checkout(
+    publication, capsys, monkeypatch, checkout_branch, target_branch
+):
     origin, checkout, published = publication
     git(origin, "branch", "master", published)
+    git(checkout, "fetch", "origin", "master:refs/remotes/origin/master")
+    if checkout_branch == "master":
+        git(checkout, "switch", "--track", "origin/master")
     identity = versions.published_plugin(checkout, published, "develop")
     assert identity is not None
+    monkeypatch.setattr(versions, "serve_running", lambda *_: published)
     result = versions.show_versions(
-        checkout, published=published, published_branch="master", serve_address=None, agents=(True, identity)
+        checkout,
+        published=published,
+        published_branch=target_branch,
+        serve_address=("127.0.0.1", 1234),
+        agents=(True, identity),
+    )
+    lines = capsys.readouterr().out.splitlines()
+    label = "1.0.0.1" if target_branch == "develop" else "1.0.0"
+    assert lines[0] == f"公開バージョン: {label}"
+    assert "Git OIDが一致" in lines[1]
+    assert "配布バージョン不明" in lines[1]
+    assert all(line.endswith(f"公開バージョン: {label}）") for line in lines[1:3])
+    assert (f"照合系統: {target_branch}、追跡系統: {checkout_branch}" in lines) is (target_branch != checkout_branch)
+    assert result == (1 if target_branch == "master" else 0)
+    assert ("同じOIDのdevelop系統と一致" in lines[2]) is (target_branch == "master")
+    assert "未反映" not in lines[2]
+
+
+def test_explicit_route_does_not_treat_an_unmatched_fingerprint_as_other_route(publication, capsys):
+    _origin, checkout, published = publication
+    identity = versions.published_plugin(checkout, published, "develop")
+    assert identity is not None
+    running_version, _, fingerprint = identity.partition("/")
+    other_fingerprint = ("0" if fingerprint[0] != "0" else "1") + fingerprint[1:]
+    result = versions.show_versions(
+        checkout,
+        published=published,
+        published_branch="master",
+        serve_address=None,
+        agents=(True, f"{running_version}/{other_fingerprint}"),
     )
     assert result == 1
+    output = capsys.readouterr().out
+    assert "未反映" in output
+    assert "同じOIDのdevelop系統と一致" not in output
+
+
+@pytest.mark.parametrize("has_upstream", (True, False))
+def test_explicit_route_with_only_serve_reports_oid_without_guessing_its_distribution(
+    publication, capsys, monkeypatch, has_upstream
+):
+    _origin, checkout, published = publication
+    if not has_upstream:
+        git(checkout, "branch", "--unset-upstream")
+    monkeypatch.setattr(versions, "serve_running", lambda *_: published)
+
+    def unexpected_plugin_check(*_):
+        pytest.fail("照合対象外のagents_serverの配布版を取得した")
+
+    monkeypatch.setattr(versions, "published_plugin", unexpected_plugin_check)
+    result = versions.show_versions(
+        checkout, published=published, published_branch="master", serve_address=("127.0.0.1", 1234), agents=(False, None)
+    )
+    output = capsys.readouterr().out
+    assert result == 0
+    assert "Git OIDが一致" in output
+    assert "稼働バージョン: 配布バージョン不明" in output
+    assert f"追跡系統: {'develop' if has_upstream else '確認不能'}" in output
 
 
 @pytest.mark.parametrize("advanced", ("develop", "master"))
