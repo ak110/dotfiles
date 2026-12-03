@@ -273,13 +273,14 @@ def read_selection(record: dict[str, typing.Any]) -> dict[str, typing.Any] | Non
 
 
 def selection_lane_bound(path: pathlib.Path) -> int:
+    restore = "選定原本からレーン上限を取得できない。現行のpick-wi-check --generateか--merge -で選定を保存し直す"
     try:
         document = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, yaml.YAMLError) as exc:
-        raise ValueError("選定原本からレーン上限を取得できない。現行の契約で選定を作り直す") from exc
+        raise ValueError(restore) from exc
     limit = selection.active_lane_bound(document)
     if limit is None:
-        raise ValueError("選定原本からレーン上限を取得できない。現行の契約で選定を作り直す")
+        raise ValueError(restore)
     return limit
 
 

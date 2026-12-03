@@ -68,11 +68,14 @@ def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, 
     assert not record_path.exists() and pathlib.Path(reused["record_path"]).is_file()
 
 
-def test_circulation_bounds_new_slots_but_keeps_existing_worktree(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("compact", (False, True))
+def test_circulation_bounds_new_slots_but_keeps_existing_worktree(tmp_path, monkeypatch, capsys, compact):
     monkeypatch.setenv(lane.SESSION_ENV, "lane-target-worktree")
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     selected = tmp_path / "selection.yaml"
-    data = {"初回配分": {"候補WI": ["20261203-100634-001.md"]}}
+    data: dict[str, object] = (
+        {"レーン順序": [], "レーン上限の候補数": 10} if compact else {"初回配分": {"候補WI": ["20261203-100634-001.md"]}}
+    )
 
     def write():
         selected.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
@@ -86,14 +89,31 @@ def test_circulation_bounds_new_slots_but_keeps_existing_worktree(tmp_path, monk
     assert code == 0 and first["display_lane"] == "lane-01", stderr
     code, _, stderr = _invoke(capsys, *create, "lane-20261203-101126-001")
     assert code == 2 and "上限1の内側に空き番号が無い" in stderr
-    data["追加時の配分"] = [{f"20261203-100000-{index:03d}.md": "なし" for index in range(11)}]
+    updated = "レーン上限の候補数" if compact else "追加時の配分"
+    data[updated] = 11 if compact else [{f"20261203-100000-{index:03d}.md": "なし" for index in range(11)}]
     write()
     code, second, stderr = _invoke(capsys, *create, "lane-20261203-101126-001")
     assert code == 0 and second["display_lane"] == "lane-02", stderr
-    del data["追加時の配分"]
+    del data[updated]
     write()
     code, reused, stderr = _invoke(capsys, *create, "lane-20261203-101126-001")
     assert code == 0 and reused["reused"] and reused["worktree"] == second["worktree"], stderr
+
+
+@pytest.mark.parametrize("extra", ({}, {"レーン上限の候補数": True}, {"レーン上限の候補数": -1}))
+def test_compact_selection_without_a_valid_bound_creates_nothing(tmp_path, monkeypatch, capsys, extra):
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-no-bound")
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    selected = tmp_path / "selection.yaml"
+    selected.write_text(yaml.safe_dump({"レーン順序": [], **extra}, allow_unicode=True), encoding="utf-8")
+    code, _, stderr = _invoke(
+        capsys, "create", "--integration-worktree", str(repo), "--selection-file", str(selected), "--lane", "lane-01"
+    )
+    assert code == 2 and "選定原本からレーン上限を取得できない" in stderr
+    assert len(git_repository.git_output(repo, "worktree", "list").splitlines()) == 1
+    assert git_repository.git_output(repo, "branch", "--list").splitlines() == ["* main"]
+    code, listed, stderr = _invoke(capsys, "delete", "--list")
+    assert code == 0 and not listed["records"], stderr
 
 
 @pytest.mark.parametrize("prior", ("absent", "owned_branch", "existing", "transfer_branch"))

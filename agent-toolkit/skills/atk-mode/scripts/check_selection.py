@@ -403,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 validate_compact_transfer(work_dir, selection, args.transfer_wi)
                 if _selection.LANE_ORDER_KEY in selection and args.to_lane in _selection.integrated_lanes(previous):
-                    compact_resumption_count(work_dir, previous, selection, [args.transfer_wi])
+                    candidate_count = compact_resumption_count(work_dir, previous, selection, [args.transfer_wi])
             except (OSError, UnicodeError, ValueError) as error:
                 raise InputError(
                     str(error),
@@ -487,6 +487,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise InputError("\n".join([*models, *structural]), next_action=_FIX_CONTENT)
         if args.mark_integrated is not None:
             _mark_integrated(selection, set(args.mark_integrated), processed_wis)
+        if candidate_count is not None and _selection.LANE_ORDER_KEY in selection:
+            selection[_selection.LANE_CANDIDATE_COUNT_KEY] = candidate_count
         if reorder:
             try:
                 derive_lane_order(selection)

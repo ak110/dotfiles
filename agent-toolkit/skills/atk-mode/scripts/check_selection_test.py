@@ -328,7 +328,8 @@ def test_compact_selection_keeps_candidate_scope_and_dependency_order(
     assert _dispatch(*argv) == 0
     assert "N=3、上限B=1" in capsys.readouterr().out
     result = yaml.safe_load(saved.read_text(encoding="utf-8"))
-    assert set(result) == {"選定", "レーン順序"}
+    assert set(result) == {"選定", "レーン順序", "レーン上限の候補数"}
+    assert result["レーン上限の候補数"] == 3
     assert [item["WI"] for item in result["選定"]] == [prior, follower, ready]
     assert all("実装秒数" not in row and "統合秒数" not in row for row in result["レーン順序"])
     assert _dispatch(str(saved), "--require-integrated") != 0
@@ -337,6 +338,7 @@ def test_compact_selection_keeps_candidate_scope_and_dependency_order(
     capsys.readouterr()
     assert _dispatch(str(saved), "--reopen-wi", ready, "--output", str(saved), "--work-dir", str(repo)) == 0
     assert "N=1、上限B=1" in capsys.readouterr().out
+    assert yaml.safe_load(saved.read_bytes())["レーン上限の候補数"] == 1
     assert _dispatch(str(saved), "--require-integrated") != 0
 
 
