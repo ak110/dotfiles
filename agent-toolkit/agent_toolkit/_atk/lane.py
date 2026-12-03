@@ -27,6 +27,7 @@ from agent_toolkit._atk.lane_records import git as _git
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
+lazy from agent_toolkit._atk import lane_project_verification as _lane_project_verification
 lazy from agent_toolkit._atk import lane_publication as _lane_publication
 
 __all__ = [
@@ -108,6 +109,13 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     publication_parser.add_argument("--trial-id", required=True, help="公開準備に使った保持付き試行のID。")
     publication_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
     publication_parser.add_argument("--reviewed-head", required=True, help="検収済みの公開準備commitの完全OID。")
+    project = help_text.add_command(children, "verify-project", **help_text.HELP["atk lane verify-project"])
+    project.add_argument("--record", type=pathlib.Path, required=True, help="候補レーンの所有登録の絶対パス。")
+    project.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
+    project.add_argument("--base", required=True, help="統合先HEADの完全OID。")
+    project.add_argument("--candidate-head", required=True, help="現在の候補HEADの完全OID。")
+    project.add_argument("--mode", choices=("prepare", "check"), required=True, help="証拠を作るか、受理可否を確かめるか。")
+    project.add_argument("--session-id", help="所有session。省略すると実行環境から解決する。")
     integrate_parser = help_text.add_command(children, "integrate", **help_text.HELP["atk lane integrate"])
     integrate_parser.add_argument("--record", type=pathlib.Path, required=True, help="所有登録の絶対パス。")
     integrate_parser.add_argument(
@@ -207,6 +215,10 @@ def dispatch(args: argparse.Namespace) -> int:
             result = _lane_create.create(args, session_id)
         elif args.lane_subcommand == "integrate":
             result = _lane_integration.integrate(args, session_id)
+        elif args.lane_subcommand == "verify-project":
+            result, status = _lane_project_verification.verify_project(args, session_id)
+            _print_result(result)
+            return status
         elif args.lane_subcommand == "recover":
             result = _lane_cleanup.recover(session_id, args.lane, suspend=args.suspend)
         else:

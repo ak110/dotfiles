@@ -244,10 +244,11 @@ def finalization_values(state: dict[str, typing.Any], started: datetime.datetime
     }
 
 
-def expand(record: dict[str, typing.Any], values: dict[str, str] | None, argv: list[str]) -> list[str]:
+def expand(record: dict[str, typing.Any], values: dict[str, str] | None, argv: list[str], *, key: str = "") -> list[str]:
     if values:
         argv = _expand_finalization_values(record, values, argv)
-    if argv:
+    # 計画保存は証拠と照合するargvを保持し、実行時に現行CLIへ切り替える。  # pyfltr: allow-comment
+    if argv and lane_plan_save.arguments(key, argv) is None:
         program = pathlib.Path(argv[0])
         if program.is_absolute() and program.parts[-2:] == ("scripts", "atk") and not program.exists():
             return atk_script(*argv[1:])
@@ -299,17 +300,18 @@ def integration_command(
     timeout: float | None,
     shared_slot: bool | None = None,
 ) -> None:
-    if key in state["completed"]:
+    plan_args = lane_plan_save.arguments(key, argv)
+    if key in state["completed"] and plan_args is None:
         return
     recovered, environment, error = lane_plan_save.prepare(record, state, key, argv)
     if error is not None:
         raise IntegrationStepError(error, state, record["record_path"], key)
-    if recovered:
+    if recovered or key in state["completed"]:
         return
     is_verification = key.startswith("verification-")
     require_slot = is_verification if shared_slot is None else shared_slot
     observed, code, failure = run_command.execute(
-        argv,
+        atk_script(*plan_args) if plan_args is not None else argv,
         cwd,
         timeout,
         verification=require_slot,
@@ -318,21 +320,28 @@ def integration_command(
     )
     observed = _lane_records.persist_observed(record, key, observed)
     state.setdefault("results", {})[key] = observed
-    if code == 0:
+    if code == 0 and plan_args is None:
         state["completed"].append(key)
     _lane_records.save(pathlib.Path(record["record_path"]), record)
     if code:
         message = f"統合の{key}が終了{code}: {failure or observed['record_path']}。同じlane integrateで再開する"
         raise IntegrationStepError(message, state, record["record_path"], key)
+    if plan_args is not None:
+        evidence = pathlib.Path(state["plan_saves"][key]["evidence"])
+        if error := lane_plan_save.finish(record, state, key, plan_args, evidence, saved_state="local"):
+            raise IntegrationStepError(error, state, record["record_path"], key)
 
 
-def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[tuple[list[str], bool]]:
-    commands: dict[tuple[str, ...], tuple[list[str], bool]] = {}
+def project_verification(
+    cwd: pathlib.Path, base: str, candidate: str, *, operation: str | None = None
+) -> list[tuple[list[str], bool]]:
+    commands: dict[tuple[str, ...], tuple[list[str], bool, dict[str, str]]] = {}
     for commit in dict.fromkeys((base, candidate)):
         if not _lane_records.git(cwd, "ls-tree", commit, "--", "pyproject.toml"):
             continue
         project = tomllib.loads(_lane_records.git(cwd, "show", f"{commit}:pyproject.toml"))
-        policy = project.get("tool", {}).get("agent-toolkit", {}).get("lane-integration", {})
+        toolkit = project.get("tool", {}).get("agent-toolkit", {})
+        policy = toolkit.get("lane-integration", {})
         if not isinstance(policy, dict) or set(policy) - {"verification"}:
             raise ValueError("[tool.agent-toolkit.lane-integration]にはverificationのargvを指定する")
         if "verification" not in policy:
@@ -340,10 +349,21 @@ def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[t
         argv = policy["verification"]
         if not isinstance(argv, list) or not argv or not all(isinstance(value, str) and value for value in argv):
             raise ValueError("lane-integration.verificationは空でない文字列のargv配列で指定する")
+        modes = toolkit.get("lane-project-verification", {}) if operation is not None else {}
+        if (
+            not isinstance(modes, dict)
+            or set(modes) - {"prepare", "check"}
+            or not all(isinstance(value, str) and re.fullmatch(r"--[a-z][a-z0-9-]*", value) for value in modes.values())
+        ):
+            raise ValueError("lane-project-verificationにはprepare・checkに対応するオプション名を指定する")
         slot_option = "--verification-manages-slot"
         key = tuple(value for value in argv if value != slot_option)
-        commands[key] = ([*argv, base], slot_option not in argv)
-    return list(commands.values())
+        commands[key] = ([*argv, base], slot_option not in argv, modes)
+    if operation is None:
+        return [(argv, slot) for argv, slot, _modes in commands.values()]
+    if not commands or any(operation not in modes for _argv, _slot, modes in commands.values()):
+        raise ValueError(f"基点と候補の必須検証が事前操作 {operation} に対応していない")
+    return [([*argv, modes[operation]], slot) for argv, slot, modes in commands.values()]
 
 
 def verify(
@@ -568,7 +588,14 @@ def plan_check_location(argv: list[str], cwd: pathlib.Path, common_dir: str) -> 
     if "wi-processing-list-check" not in argv:
         return argv, cwd
     declared: set[str] = set()
-    for value in argv:
+    after_prior_option = False
+    for value in argv[argv.index("wi-processing-list-check") + 1 :]:
+        if after_prior_option:
+            after_prior_option = False
+            continue
+        if value == "--prior-plan":
+            after_prior_option = True
+            continue
         path = pathlib.Path(value)
         if path.suffix != ".md" or not path.is_absolute() or not path.is_file():
             continue

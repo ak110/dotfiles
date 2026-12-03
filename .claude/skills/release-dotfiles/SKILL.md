@@ -21,9 +21,10 @@ description: >
 
 対象は`agent-toolkit:atk-mode`の作業`process-wi`と、`operate-ak110-projects`「リリース運用」の恒常的な認可か明示の指定で公開まで担当する協調モードである。
 協調モード（自律モードの外の作業）は`agent-toolkit:atk-mode/SKILL.md`、公開担当は`agent-toolkit:process-wi/SKILL.md`「用語」の意味で使う。
-統括はprocess-wiかprocess-loopを進めるメイン、公開単位は1回の`develop`へのpushで公開する統合済みのcommitのまとまりを指す。
+統括はprocess-wiかprocess-loopを進めるメインを指す。
 通常変更をまとめてPR・CI・同期の固定費を抑えながら、公開済みの変更を`master`で待たせすぎないため、3時間を目安にまとめ、6時間以内にマージする。
-統括が公開単位のCI成功時と、起動コマンドのrelease_checkの項目を受けた時に判定し、公開を委譲する時は、公開担当にCI成功直後の判定と、必要なPRの作成・マージ・検収を割り当てる。
+統括は統合済みの変更をpushした`develop`のCIが成功した時と、起動コマンドのrelease_checkの項目を受けた時に判定する。
+公開を委譲する時は、公開担当にCI成功直後の判定と、必要なPRの作成・マージ・検収を割り当てる。
 この範囲に当たらない作業では、手順4で採番してからリリースPRを手で作り、マージの後は`merge-pr`の手順でブランチの同期、CI、必要なリリースを検収する。
 
 1. `develop`へpushする前に、`rust/claude-statusline/`配下の差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`rust/claude-statusline/Cargo.toml`の`version`を上げる。
@@ -40,8 +41,9 @@ description: >
    WIキューの消化状態は条件にしない。
    - `master`にある不具合の修正を含む`develop`のCIが成功したら、不具合を残さないため時間条件を使わず手順4へ進む。
    - 通常変更は3時間未満ならまとめる。
-     3時間に達してから最初の`develop`公開単位のCI成功で、手順4へ進む。
-   - 次の公開単位が無いか、そこまで待つと期限に間に合わない場合は、新しいpushを待たず、3時間経過後の判定でCI成功を確認した`develop`を手順4へ渡す。
+     3時間に達した後、最初に`develop`へのpushのCIが成功した時点で手順4へ進む。
+   - 次の`develop`へのpushが無いか、その公開を待つと期限に間に合わない場合は、新しいpushを待たない。
+     3時間経過後の判定でCI成功を確認した`develop`を手順4へ渡す。
      待てるかは、次の公開とCIに加え、PRの作成・必須チェック・マージまでの所要見込みと点検間隔を期限までの残り時間と比べて判断する。
      見込みを立てられない次の公開は待たない。
    - 対象の完全OIDのCI成功を確認できなければ手順4へ進まない。
@@ -84,7 +86,7 @@ description: >
    先に手動でfast-forwardしない。
    常駐の公開担当は主作業ツリーの同期を統括の直列統合へ引き継ぎ、PR操作とCI検収だけを行う。
    共通CIを再利用した場合も、マージした完全OIDのCI結果を`merge-pr`の手順で確かめる。
-6. `master`へのリリースを確認した公開単位ごとに、`master`を追うホストでは `update-dotfiles` から稼働中のバージョンの確認まで続ける。
+6. `master`へのリリースを確認するたびに、`master`を追うホストでは `update-dotfiles` から稼働中のバージョンの確認まで続ける。
    developを追うホストでは、リリースの対象OIDを反映済み（`agent-toolkit:process-loop`の手順4）なら稼働中のバージョンの確認だけを行う。
    未反映（手順4の採番のpush、協調モードや手動のリリースなど）なら、`update-dotfiles`から確認まで行う。
    ホストごとの追跡系統に対応する公開OID・配布物のバージョンを `docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」の手順へ渡す。

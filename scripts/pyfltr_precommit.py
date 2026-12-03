@@ -26,7 +26,7 @@ from verification_targets import browser_scope, consumer_tests
 lazy from pyfltr.config.config import load_config
 
 from pytools._internal import pytest_verification_area
-from scripts.verification_browser import check_browser_evidence
+from scripts.verification_browser import check_browser_evidence, prepare_browser_evidence
 
 _QUERY_TIMEOUT_SECONDS = 60
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
@@ -121,6 +121,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--integration-cross-contracts", metavar="OID", help="統合先の完全OIDから必要な横断試験を選び、合成候補で検証する。"
     )
+    browser_operation = parser.add_mutually_exclusive_group()
+    browser_operation.add_argument("--prepare-browser-evidence", action="store_true", help="必須Chromium試験の証拠索引を作る。")
+    browser_operation.add_argument(
+        "--check-browser-evidence", action="store_true", help="必須Chromium試験の証拠だけを照合する。"
+    )
     parser.add_argument(
         "--integration-evidence",
         action="append",
@@ -177,6 +182,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--pytest-shardsは--verify-runと組で指定する")
     if args.verification_manages_slot and args.integration_cross_contracts is None:
         parser.error("--verification-manages-slotは--integration-cross-contractsと組で指定する")
+    browser_operation_requested = args.prepare_browser_evidence or args.check_browser_evidence
+    if browser_operation_requested and (args.integration_cross_contracts is None or args.integration_evidence):
+        parser.error("Chromium証拠の事前操作には統合基点とDOTFILES_INTEGRATION_EVIDENCEを使う")
     if args.integration_evidence and args.integration_cross_contracts is None and args.verify_run is None:
         parser.error("--integration-evidenceは--integration-cross-contractsか--verify-runと組で指定する")
     try:
@@ -210,6 +218,17 @@ def main(argv: list[str] | None = None) -> int:
     evidence = args.integration_evidence or [
         pathlib.Path(path) for path in os.environ.get(_INTEGRATION_EVIDENCE_ENV, "").split(os.pathsep) if path
     ]
+    if browser_operation_requested:
+        root = pathlib.Path.cwd()
+        base = args.integration_cross_contracts
+        try:
+            targets = browser_scope(root, base)
+            if args.prepare_browser_evidence:
+                return prepare_browser_evidence(root, base, targets, evidence)
+            return 0 if check_browser_evidence(root, base, targets, evidence) else 1
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"Chromium証拠の入力を確認できない: {error}", file=sys.stderr)
+            return 2
     if args.integration_cross_contracts is not None:
         return verify_integration_cross_contracts(pyfltr, args.integration_cross_contracts, evidence)
     if args.review_static is not None:

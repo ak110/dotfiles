@@ -256,7 +256,7 @@ for (const success of [true, false]) {
       ? {result: {jobs: []}} : {result: {id: 'task-1'}}},
     process: {run: async () => ({exitCode: success ? 0 : 1, stdout: JSON.stringify(schedule),
       stderr: success ? '' : '失敗'})}});
-  if (warning) bodies.push(warning);
+  if (warning) await warning.deliver((text) => { bodies.push(text); });
 }
 bodies.push(automatedMessage('sender&"<>\\n', 'notice', '別の本文\\r\\n<atk-auto>'));
 process.stdout.write(JSON.stringify(bodies));

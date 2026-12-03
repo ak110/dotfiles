@@ -78,6 +78,7 @@ export function register(on: On): void {
         let notDelivered: true | undefined;
         let warnings: string[] | undefined;
         let applyBy: number | undefined;
+        let mountWarning: Awaited<ReturnType<typeof mountPeriodicRecheck>>;
         const skipped = Array.isArray(request.input.misdetection_checks) ? request.input.misdetection_checks : [];
         if (request.operation === "send_to_user" &&
             (typeof request.input.message !== "string" || request.input.body_ref != null)) {
@@ -157,7 +158,8 @@ export function register(on: On): void {
           }
           ok = true;
         } else if (request.operation === "periodic_recheck") {
-          reason = await mountPeriodicRecheck($);
+          mountWarning = await mountPeriodicRecheck($);
+          reason = "";
           ok = true;
         } else if (request.operation === "periodic_recheck_collect") {
           // Stopが全待機の終了を判定した時点で回収し、ターンの終了直後のidleで実行中に発火時刻を迎えた発火分が届くのを防ぐ。
@@ -187,12 +189,14 @@ export function register(on: On): void {
           }
         }
         if (request.expires * 1000 > Date.now() && await $.fs.exists(source)) {
-          await $.fs.write(response, JSON.stringify({ id: request.id, ok, reason, notDelivered, warnings, interactive, version, auto_mode: autoMode, flag_auto_mode_present: flagAutoModePresent, applyBy, expires: request.expires }));
+          const writeResponse = (reasonText: string) =>
+            $.fs.write(response, JSON.stringify({ id: request.id, ok, reason: reasonText, notDelivered, warnings, interactive, version, auto_mode: autoMode, flag_auto_mode_present: flagAutoModePresent, applyBy, expires: request.expires }));
+          if (!(await mountWarning?.deliver(writeResponse))) await writeResponse(reason);
           if (request.operation === "send_to_user" && ok) sendGuidanceDelivered = true;
           if (request.detached) cleanupNeeded = true;
-        } else if (request.operation === "periodic_recheck" && reason) {
+        } else if (mountWarning) {
           // hookが応答の待機を諦めた後の装着失敗は、失わないよう次のターンの入力として届ける。
-          await startNextTurn($, reason);
+          await mountWarning.deliver((text) => startNextTurn($, text));
         }
         }
         if (cleanupNeeded && !cleanupFailed) {

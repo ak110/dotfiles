@@ -36,6 +36,27 @@ def _commit(notes: pathlib.Path) -> None:
     git_repository.run_git(notes, "commit", "-m", "保存")
 
 
+def _record_start(notes: pathlib.Path) -> None:
+    _commit(notes)
+    initial = tuple(entries.iter_entries(notes, WI_STATES, None))
+    assert snapshot.record_list_start(
+        notes,
+        initial,
+        configured_start=lambda: ([(_REPO, None)], snapshot.identifiers(initial)),
+        candidate_list=True,
+        output=None,
+        configured_output=False,
+    )
+
+
+def _direct_notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, session: str) -> pathlib.Path:
+    notes = git_repository.init_repository(tmp_path / "notes")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+    assert session_state.update_state(session, session_state.set_process_wi_invoked)
+    return notes
+
+
 @pytest.mark.parametrize("direct", [False, True])
 def test_circuit_notifies_new_processable_work_once(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], direct: bool
@@ -51,16 +72,7 @@ def test_circuit_notifies_new_processable_work_once(
     original = _save(notes, 1)
     answered_elsewhere = _save(notes, 2, uwi=True)
     missing_submitter = _save(notes, 3, uwi=True)
-    _commit(notes)
-    initial = tuple(entries.iter_entries(notes, WI_STATES, None))
-    assert snapshot.record_list_start(
-        notes,
-        initial,
-        configured_start=lambda: ([(_REPO, None)], snapshot.identifiers(initial)),
-        candidate_list=True,
-        output=None,
-        configured_output=False,
-    )
+    _record_start(notes)
     assert process_wi_notifications.build_notice(_SESSION) is None
     foreign = _save(notes, 4, repository="github.com/test/other")
     added = _save(notes, 5)
@@ -83,25 +95,37 @@ def test_circuit_notifies_new_processable_work_once(
     assert process_wi_notifications.build_notice(_SESSION) is None
 
 
+def test_reset_queue_scope_discards_late_delivery() -> None:
+    assert session_state.update_state(_SESSION, session_state.set_process_wi_invoked)
+    state = session_state.read_state(_SESSION)
+    receipt = json.dumps(
+        {
+            "scope": [True, state[session_state.PROCESS_WI_STARTED_AT_KEY]],
+            "before": dict.fromkeys(("notes", "index_path", "stamp", "pending_answers")),
+            "updates": {"notes": "/queued", "stamp": "old"},
+            "ids": ["awi:old.md"],
+            "circuit": False,
+        }
+    )
+
+    def reset(state: dict) -> dict:
+        state[session_state.PROCESS_WI_STATE_KEY] = False
+        process_wi_notifications.clear(state)
+        return state
+
+    assert session_state.update_state(_SESSION, reset)
+    with pytest.raises(OSError, match="送達を記録できない"):
+        process_wi_notifications.finish_notice(_SESSION, receipt)
+    assert "process_wi_change_notifications" not in session_state.read_state(_SESSION)
+
+
 @pytest.mark.parametrize("sender_action", ["exit", "receive", "receive_then_exit"])
 def test_circuit_rechecks_suppressed_answer_without_scanning_queue(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, sender_action: str
 ) -> None:
-    notes = git_repository.init_repository(tmp_path / "notes")
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _SESSION)
-    assert session_state.update_state(_SESSION, session_state.set_process_wi_invoked)
+    notes = _direct_notes(tmp_path, monkeypatch, _SESSION)
     answered = _save(notes, 1, uwi=True)
-    _commit(notes)
-    initial = tuple(entries.iter_entries(notes, WI_STATES, None))
-    assert snapshot.record_list_start(
-        notes,
-        initial,
-        configured_start=lambda: ([(_REPO, None)], snapshot.identifiers(initial)),
-        candidate_list=True,
-        output=None,
-        configured_output=False,
-    )
+    _record_start(notes)
     assert uwi_watch.add(_SENDER, [answered])
     _save(notes, 1, uwi=True, answer="回答\n")
     _commit(notes)
@@ -117,7 +141,8 @@ def test_circuit_rechecks_suppressed_answer_without_scanning_queue(
     if sender_action == "exit":
         living.clear()
         notice = process_wi_notifications.build_notice(_SESSION)
-        assert notice is not None and answered in notice.body and "題名1" in notice.body
+        assert notice is not None and answered in notice.text.body and "題名1" in notice.text.body
+        process_wi_notifications.finish_notice(_SESSION, notice.receipt)
     elif sender_action == "receive":
         assert answered in (uwi_completion.build_notice(_SENDER) or "")
         assert process_wi_notifications.build_notice(_SESSION) is None
@@ -188,26 +213,14 @@ def test_other_clone_is_notified_after_detached_fetch(tmp_path: pathlib.Path, mo
             process.wait(timeout=10)
     now = time.time()
     notice = process_wi_notifications.build_notice(_SESSION)
-    assert notice is not None and remote_item in notice.body
+    assert notice is not None and remote_item in notice.text.body
     assert len(worker) == 1
 
 
 def test_circuit_distinguishes_merge_awi_in_immediate_notice(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    notes = git_repository.init_repository(tmp_path / "notes")
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _SESSION)
-    assert session_state.update_state(_SESSION, session_state.set_process_wi_invoked)
+    notes = _direct_notes(tmp_path, monkeypatch, _SESSION)
     _save(notes, 1)
-    _commit(notes)
-    initial = tuple(entries.iter_entries(notes, WI_STATES, None))
-    assert snapshot.record_list_start(
-        notes,
-        initial,
-        configured_start=lambda: ([(_REPO, None)], snapshot.identifiers(initial)),
-        candidate_list=True,
-        output=None,
-        configured_output=False,
-    )
+    _record_start(notes)
     merge_name = _save(notes, 2)
     merge_path = notes / "2026" / "11" / merge_name
     merge_path.write_text(
@@ -220,5 +233,30 @@ def test_circuit_distinguishes_merge_awi_in_immediate_notice(tmp_path: pathlib.P
     _commit(notes)
     notice = process_wi_notifications.build_notice(_SESSION)
     assert notice is not None
-    assert f"取り込み前のマージ用AWI（統合だけで完了・割当停止対象外） {merge_name}" in notice.body
-    assert f"処理可能な新着AWI {normal_name}" in notice.body
+    assert f"取り込み前のマージ用AWI（統合だけで完了・割当停止対象外） {merge_name}" in notice.text.body
+    assert f"処理可能な新着AWI {normal_name}" in notice.text.body
+
+
+def test_late_delivery_keeps_the_newer_scan_cursor(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = _direct_notes(tmp_path, monkeypatch, _SESSION)
+    _save(notes, 1)
+    _record_start(notes)
+    assert process_wi_notifications.build_notice(_SESSION) is None
+    first = _save(notes, 2)
+    _commit(notes)
+    old = process_wi_notifications.build_notice(_SESSION)
+    assert old is not None and first in old.text.body
+    second = _save(notes, 3)
+    _commit(notes)
+    new = process_wi_notifications.build_notice(_SESSION)
+    assert new is not None and first in new.text.body and second in new.text.body
+    process_wi_notifications.finish_notice(_SESSION, new.receipt)
+    new_state = session_state.read_state(_SESSION)["process_wi_change_notifications"]
+    process_wi_notifications.finish_notice(_SESSION, old.receipt)
+    assert session_state.read_state(_SESSION)["process_wi_change_notifications"] == new_state
+
+    def unexpected_scan(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("遅着で最新の索引の照合結果が失われた")
+
+    monkeypatch.setattr(process_wi_notifications.queue_changes, "scan", unexpected_scan)
+    assert process_wi_notifications.build_notice(_SESSION) is None

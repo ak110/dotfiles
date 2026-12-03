@@ -209,17 +209,24 @@ def commit_plan(
         _atk_git_sync.commit_and_push(private_notes, message, relative_paths, skip_push=True)
         if evidence_path is not None and evidence is not None:
             _save_evidence.record_commit(pathlib.Path(evidence_path), evidence, private_notes)
-        if checkout_record is not None:
+        defer_cleanup = evidence_path is not None and os.environ.get(_save_evidence.DEFER_CLEANUP_ENV) == "1"
+        if checkout_record is not None and not defer_cleanup:
             _plans_storage.remove_checked_out_working_bundle(working_bundle, snapshots, requested_relative)
             _plans_checkout.remove_checkout_record(requested_relative, directory=directory)
             _owner_records.remove_owner_record(working_main)
             working_main.with_name(_bundle_kinds.CREATED_RECORD.name_for(working_main.stem)).unlink(missing_ok=True)
-        elif working_bundle:
+        elif working_bundle and not defer_cleanup:
             _plans_storage.remove_finalized_working_bundle(working_bundle, snapshots, bundle, relative_main, working_root)
             _owner_records.remove_owner_record(working_main)
             working_main.with_name(_bundle_kinds.CREATED_RECORD.name_for(working_main.stem)).unlink(missing_ok=True)
     sync_code = _background_sync.finish_local_save(private_notes, 0, skip=skip_push)
-    return {"plan_file": relative_main.as_posix(), "paths": relative_paths, "message": message, "sync_code": sync_code}
+    return {
+        "plan_file": relative_main.as_posix(),
+        "paths": relative_paths,
+        "message": message,
+        "sync_code": sync_code,
+        "cleanup_deferred": defer_cleanup,
+    }
 
 
 def _commit_directory(
