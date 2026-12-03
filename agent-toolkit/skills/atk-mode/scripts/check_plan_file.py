@@ -464,27 +464,30 @@ def main(argv: list[str] | None = None) -> int:
             ),
         )
         return 2
-    for error in errors:
-        print(error, file=sys.stderr)
-    for warning in warnings:
-        print(f"[warn] {warning}", file=sys.stderr)
+    diagnostics = [*errors, *(f"[warn] {warning}" for warning in warnings)]
     if (next_action := _wi_comparison_skip_next_action(warning_details)) is not None:
-        print(_next_action.next_action_line(next_action), file=sys.stderr)
-    if errors:
-        if all(
-            "対象リポジトリが作業ディレクトリのGitルートと一致しない" in error or "先行計画の対象リポジトリが異なる:" in error
-            for error in errors
-        ):
-            return 1
-        print(
-            _next_action.next_action_line(
+        diagnostics.append(_next_action.next_action_line(next_action))
+    if errors and not all(
+        "対象リポジトリが作業ディレクトリのGitルートと一致しない" in error or "先行計画の対象リポジトリが異なる:" in error
+        for error in errors
+    ):
+        _next_action.report_failure(
+            "\n".join(diagnostics),
+            preview_reason=f"計画に修正が必要な診断が{len(errors)}件ある",
+            next_action=(
                 "各行の診断に沿って対象を修正し、同じコマンドで確かめる"
                 "（規定は`agent-toolkit:write-plan/references/plan-format.md`に従う）"
             ),
-            file=sys.stderr,
         )
         return 1
-    return 0
+    if errors:
+        _next_action.record_failure(
+            f"計画と作業ディレクトリの照合に失敗した箇所が{len(errors)}件ある",
+            next_action=("保存先の各診断を読み、対象リポジトリの宣言と`--work-dir`、先行計画の指定を確かめて再実行する"),
+        )
+    for diagnostic in diagnostics:
+        print(diagnostic, file=sys.stderr)
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":

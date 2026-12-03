@@ -187,6 +187,44 @@ def test_long_agents_logs_failure_keeps_full_body_and_action(
     assert summary[-1] == next_action.next_action_line(action)
 
 
+@pytest.mark.parametrize("check", ["writing-check-dash", "wi-quote-check"])
+def test_run_script_long_diagnostics_keep_reason_and_full_stderr(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], check: str
+) -> None:
+    target = tmp_path / "target.md"
+    count = 900
+    if check == "writing-check-dash":
+        target.write_text("本文" + ("—説明\n\n本文" * count), encoding="utf-8")
+        expected = "error: em-dash(U+2014)"
+        summary = f"失敗: ダッシュの規定違反が{count}件ある"
+        argv = [str(target)]
+    else:
+        source = tmp_path / "source.txt"
+        source.write_text("原文。", encoding="utf-8")
+        target.write_text("## ユーザー指摘の逐語引用\n\n" + "```text\n不一致。\n```\n\n" * count, encoding="utf-8")
+        expected = "原文の部分文字列でもありません"
+        summary = f"失敗: 逐語引用に修正が必要な箇所が{count}件ある"
+        argv = [str(target), "--source", str(source)]
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    before = target.read_bytes()
+    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    args = ["run-script", check, "--", *argv]
+    code, stdout, ordinary = run_atk(args, capsys)
+    assert (code, stdout) == (1, "")
+    assert ordinary.count(expected) == count
+    assert len(ordinary.encode("utf-8")) > output_file.AUTO_SAVE_THRESHOLD_BYTES
+
+    monkeypatch.setenv("AI_AGENT", "1")
+    code, stdout, rendered = run_atk(args, capsys)
+    assert (code, stdout) == (1, "")
+    saved, *preview = rendered.splitlines()
+    assert saved.startswith("標準エラー保存先: ")
+    assert pathlib.Path(saved.removeprefix("標準エラー保存先: ")).read_bytes() == ordinary.encode("utf-8")
+    assert preview[-2:] == [summary, ordinary.splitlines()[-1]]
+    assert target.read_bytes() == before
+
+
 def test_common_notice_does_not_replace_saved_failure(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     warning = "警告" * output_file.AUTO_SAVE_THRESHOLD_BYTES
     with pytest.raises(SystemExit, match="2"), output_file.auto_save(lambda: tmp_path):

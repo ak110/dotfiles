@@ -70,8 +70,12 @@ def recording_stderr_failures(record: Callable[[str, str], None]) -> Generator[N
         _stderr_failure_record.reset(token)
 
 
-def report_failure(reason: str, *, next_action: str, preview_reason: str | None = None) -> None:
-    report(reason, next_action=next_action)
+def record_failure(reason: str, *, next_action: str) -> None:
     record = _stderr_failure_record.get()
     if record is not None:
-        record(reason if preview_reason is None else preview_reason, next_action)
+        record(reason, next_action)
+
+
+def report_failure(reason: str, *, next_action: str, preview_reason: str | None = None) -> None:
+    report(reason, next_action=next_action)
+    record_failure(reason if preview_reason is None else preview_reason, next_action=next_action)
