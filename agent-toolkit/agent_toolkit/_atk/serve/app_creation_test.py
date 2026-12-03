@@ -133,7 +133,10 @@ async def test_web_add_mutations_require_target_repo(
     )
     response = await app.test_client().post(path, json=payload)
     assert response.status_code == 400
-    assert "target_repo" in (await response.get_json())["error"]
+    error = await response.get_json()
+    assert "target_repo" in error["error"]
+    assert error["code"] == "missing_target_repo"
+    assert "対象リポジトリを選ぶ" in error["next_action"]
 
 
 @pytest.mark.asyncio

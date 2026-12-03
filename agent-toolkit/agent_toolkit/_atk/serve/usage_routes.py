@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 import subprocess
 import time
 from typing import Any
@@ -6,9 +7,10 @@ from typing import Any
 import quart
 
 from agent_toolkit._atk import config, config_usage, usage_refresh
+from agent_toolkit._atk.serve import usage_exchange
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import claude_quota_guard, process_tree, usage_observation, usage_settings
+from agent_toolkit._common import claude_quota_guard, payg_budget, process_tree, usage_observation, usage_settings
 
 _WINDOW_FIELDS = (
     "engine",
@@ -62,6 +64,22 @@ def _claude_quota_guard(now: float) -> dict[str, Any]:
     return claude_quota_guard.status(enabled=enabled, now=now)
 
 
+def _payg_budgets() -> dict[str, dict[str, Any]]:
+    budgets: dict[str, dict[str, Any]] = {}
+    for engine in payg_budget.ENGINES:
+        try:
+            budget = config.payg_budget_status(engine, include_usage_when_disabled=True)
+        except OSError, ValueError:
+            budgets[engine] = {}
+        else:
+            display = budget.to_json()
+            budgets[engine] = {
+                **{key: display[key] for key in ("budget_usd", "unlimited", "used_usd", "remaining_usd")},
+                "resets_at": (budget.week_start + datetime.timedelta(days=7)).isoformat(),
+            }
+    return budgets
+
+
 def _display_data(refresh: dict[str, Any] | None = None) -> dict[str, Any]:
     state = usage_settings.read_settings() if refresh is None else refresh
     profiles = {engine: usage_settings.read_metadata(engine) for engine in _METADATA_FIELDS}
@@ -100,6 +118,14 @@ def register_usage_routes(app: quart.Quart) -> None:
     agy_checked_at = float("-inf")
     agy_observed_at: float | None = None
     agy_stale = False
+    rate_task: asyncio.Task[None] | None = None
+    rate: dict[str, str | float] | None = None
+    rate_expires_at = float("-inf")
+
+    async def refresh_rate() -> None:
+        nonlocal rate, rate_expires_at
+        rate = await asyncio.to_thread(usage_exchange.fetch_daily_rate)
+        rate_expires_at = time.monotonic() + (1800 if rate else 300)
 
     async def refresh_antigravity() -> None:
         nonlocal agy_windows, agy_checked_at, agy_observed_at, agy_stale, agy_reclaim
@@ -130,6 +156,19 @@ def register_usage_routes(app: quart.Quart) -> None:
     @app.get("/api/usage")
     async def usage_view() -> quart.Response:
         return json_no_store(await asyncio.to_thread(_display_data))
+
+    @app.get("/api/usage/payg-budget")
+    async def usage_payg_budget() -> quart.Response:
+        return json_no_store(await asyncio.to_thread(_payg_budgets))
+
+    @app.get("/api/usage/exchange-rate")
+    async def usage_exchange_rate() -> quart.Response:
+        nonlocal rate_task
+        if (rate_task is None or rate_task.done()) and time.monotonic() >= rate_expires_at:
+            rate_task = asyncio.create_task(refresh_rate())
+        if rate_task is not None and not rate_task.done():
+            await asyncio.shield(rate_task)
+        return json_no_store({"rate": rate})
 
     @app.post("/api/usage/antigravity")
     async def usage_antigravity() -> quart.Response:

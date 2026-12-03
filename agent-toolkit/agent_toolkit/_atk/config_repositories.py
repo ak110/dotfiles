@@ -18,6 +18,7 @@ from agent_toolkit._git import remote
 class RepositoryAttributes(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="forbid", strict=True)
     edit: Literal["allow", "awi", "deny"]
+    short_name: str = ""
     path: str = ""
     process_loop: bool = False
     github_issues: bool = False
@@ -201,6 +202,29 @@ def is_shared_id(repo_id: str) -> bool:
         return False
 
 
+def shared_short_name_path(settings_path: pathlib.Path, repo_id: str) -> pathlib.Path:
+    if not is_shared_id(repo_id):
+        raise ValueError(f"共有するリポジトリの識別子ではない: {repo_id}")
+    name = hashlib.sha256(repo_id.encode("utf-8")).hexdigest()
+    return settings_path.with_name("atk-repository-short-names") / f"{name}.json"
+
+
+def read_short_name(path: pathlib.Path) -> dict[str, str]:
+    try:
+        if path.parent.is_symlink() or path.is_symlink():
+            raise ValueError("シンボリックリンクは使えません")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or (
+            data and (set(data) != {"name"} or not isinstance(data["name"], str) or not data["name"].strip())
+        ):
+            raise ValueError("空でない短縮名をnameに指定する")
+        return data
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        raise ValueError(f"リポジトリの短縮名を{path}から読み取れない: {error}") from error
+
+
 def _load_object(value: str) -> dict[str, Any]:
     try:
         data = json.loads(value)
@@ -284,7 +308,9 @@ def parse_local(value: str) -> dict[str, dict[str, Any]]:
     return repositories
 
 
-def merge(shared: dict[str, dict[str, Any]], local: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def merge(
+    shared: dict[str, dict[str, Any]], local: dict[str, dict[str, Any]], short_names: dict[str, str] | None = None
+) -> dict[str, dict[str, Any]]:
     """旧共有の巡回値は移行前の端末関連付けにだけ適用する。  pyfltr: allow-comment"""
     result = {repo_id: shared_attributes(item) | {"process_loop": False} for repo_id, item in shared.items()}
     for repo_id, item in local.items():
@@ -303,6 +329,9 @@ def merge(shared: dict[str, dict[str, Any]], local: dict[str, dict[str, Any]]) -
         if item.get("path"):
             combined["path"] = item["path"]
         combined["process_loop"] = item.get("process_loop", shared[repo_id].get("process_loop", False))
+    for repo_id, short_name in (short_names or {}).items():
+        if repo_id in shared:
+            result[repo_id]["short_name"] = short_name
     return result
 
 
@@ -356,6 +385,8 @@ def _parse_item(
         "platforms": platforms,
         **_validate_branches(key, attributes),
     }
+    if short_name := attributes.short_name.strip():
+        item["short_name"] = short_name
     if attributes.github_issues:
         item["github_issues"] = True
     authors = attributes.github_issue_trusted_authors

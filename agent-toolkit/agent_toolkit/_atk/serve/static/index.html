@@ -48,7 +48,7 @@
         <fieldset class="wi-display-mode">
           <legend class="visually-hidden">表示モード</legend>
           <label><input id="wi-mode-normal" type="radio" name="wi-display-mode" value="normal" checked>通常表示</label>
-          <label><input id="wi-mode-search" type="radio" name="wi-display-mode" value="search">条件検索</label>
+          <label><input id="wi-mode-search" type="radio" name="wi-display-mode" value="search" aria-controls="wi-filter-options">条件検索</label>
           <label><input id="wi-mode-waiting" type="radio" name="wi-display-mode" value="waiting">判断待ち</label>
         </fieldset>
         <div class="wi-query-input">
@@ -60,9 +60,9 @@
             <label for="search-input" class="visually-hidden">ワークアイテムを検索</label>
             <svg class="app-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
             <input id="search-input" type="search" placeholder="ワークアイテムを検索" title="本文・ファイル名・リポジトリ・出所を検索">
+            <span id="wi-search-inactive" class="secondary-text" hidden>検索語はこの一覧には適用していません。</span>
           </search>
         </div>
-        <button id="wi-filter-toggle" class="button-secondary" type="button" aria-expanded="false" aria-controls="wi-filter-options">検索条件</button>
         <div id="wi-filter-options" hidden>
           <div class="filter-grid">
             <div class="filter-field">
@@ -145,11 +145,11 @@
         </div>
         <button id="copy-all-button" class="button-text button-icon" type="button" title="絞り込み結果の全ページをコピー" aria-label="絞り込み結果の全ページをコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button>
       </div>
-      <p class="wi-table-scroll-hint secondary-text">リポジトリ・タイトルは一覧を横にスクロールして表示できます。</p>
+      <p class="wi-table-scroll-hint secondary-text">見切れたラベル・種別・リポジトリ・タイトルは横にスクロールして表示できます。</p>
       <div class="wi-table-scroll" tabindex="0" role="region" aria-label="ワークアイテム一覧のスクロール">
         <div class="wi-entry-table" role="table" aria-label="ワークアイテム一覧">
           <div class="wi-entry-head" role="row">
-            <span role="columnheader">ファイル名</span><span role="columnheader">種別</span><span role="columnheader">ラベル</span>
+            <span role="columnheader">ファイル名</span><span role="columnheader">ラベル</span><span role="columnheader">種別</span>
             <span role="columnheader">リポジトリ</span><span role="columnheader">タイトル</span><span class="visually-hidden" role="columnheader">操作</span>
           </div>
           <ul id="entry-list" class="entry-list" role="rowgroup"></ul>
@@ -203,7 +203,7 @@
           <textarea id="user-comment-input" aria-describedby="user-comment-input-hint user-comment-input-error"></textarea>
           <p id="user-comment-input-error" class="inline-error" hidden></p>
           <div class="user-comment-actions">
-            <button id="cancel-detail-comment-button" class="button-secondary" type="button">閲覧に戻る</button>
+            <button id="cancel-detail-comment-button" class="button-secondary" type="button">キャンセル</button>
             <button id="save-user-comment-button" class="button-primary" type="button" hidden>コメントを保存</button>
           </div>
         </section>
@@ -242,9 +242,10 @@
           </div>
         </details>
         <div class="detail-footer-right">
-          <button id="cancel-detail-edit-button" class="button-secondary" type="button" hidden>閲覧に戻る</button>
+          <button id="cancel-detail-edit-button" class="button-secondary" type="button" hidden>キャンセル</button>
           <button id="edit-button" class="button-secondary" type="button">編集</button>
           <button id="save-entry-button" class="button-primary" type="button" hidden>保存</button>
+          <button id="cancel-decision-button" class="button-secondary" type="button" hidden>キャンセル</button>
           <button id="confirm-adopt-button" class="button-primary" type="button" hidden>採用を確定</button>
           <button id="confirm-reject-button" class="button-danger" type="button" hidden>却下を確定</button>
         </div>
@@ -276,8 +277,7 @@
           <p id="create-content-error" class="inline-error" hidden></p></div>
           <div id="create-repo-fields" class="dialog-field">
             <label for="create-target">対象リポジトリ（本文のメタデータに無い場合は必須）</label>
-            <input id="create-target" name="target_repo" list="repo-options" aria-describedby="create-target-error">
-            <datalist id="repo-options"></datalist>
+            <select id="create-target" name="target_repo" aria-describedby="create-target-error"><option value="">選択してください</option></select>
             <p id="create-target-error" class="inline-error" hidden></p>
           </div>
           <div id="create-branch-fields" class="dialog-field" hidden>
@@ -359,9 +359,9 @@
     <div id="plans-app" tabindex="-1" class="two-pane browse-workspace" data-view="list">
       <aside id="plans-sidebar" class="pane-sidebar" aria-label="処理対象WI一覧">
         <div class="toolbar pane-search">
-          <label for="plans-filter" class="browse-search-label">処理対象WI一覧を検索</label>
+          <label for="plans-filter" class="visually-hidden">処理対象WI一覧を検索</label>
           <div class="browse-search-field">
-            <input id="plans-filter" type="search" name="plan-search" aria-describedby="plans-filter-scope">
+            <input id="plans-filter" type="search" name="plan-search" placeholder="検索" aria-describedby="plans-filter-scope">
             <span id="plans-filter-scope" role="tooltip">ファイル名・ホスト・本文</span>
           </div>
           <progress id="plans-search-loading" class="monitor-progress" aria-label="処理対象WI一覧の本文を検索中" hidden></progress>
@@ -418,9 +418,6 @@
           <p id="agents-overview" class="visually-hidden" role="status"></p>
           <ul id="agents-attention" class="monitor-links" hidden></ul>
         </section>
-        <div class="monitor-list-heading">
-          <h3 class="section-heading">ホスト別の稼働状況</h3>
-        </div>
         <p id="agents-error" role="status" hidden></p>
         <div id="agents-hosts"></div>
       </div>
@@ -443,9 +440,9 @@
     <div id="sessions-app" tabindex="-1" class="two-pane browse-workspace" data-view="list">
       <aside id="sessions-sidebar" class="pane-sidebar" aria-label="セッション一覧">
         <div class="toolbar pane-search">
-          <label for="sessions-filter" class="browse-search-label">セッションを検索</label>
+          <label for="sessions-filter" class="visually-hidden">セッションを検索</label>
           <div class="browse-search-field">
-            <input id="sessions-filter" type="search" name="session-list-search" aria-describedby="sessions-filter-scope">
+            <input id="sessions-filter" type="search" name="session-list-search" placeholder="検索" aria-describedby="sessions-filter-scope">
             <span id="sessions-filter-scope" role="tooltip">発話・作業ディレクトリ・ホスト・識別子・パス・ラベル</span>
           </div>
         </div>
@@ -484,7 +481,7 @@
             <label class="reading-filter"><input id="session-conversation" type="checkbox"> 会話だけ表示</label>
             <div class="reading-options">
               <div class="reading-navigation" role="group" aria-labelledby="session-user-navigation-label">
-                <span id="session-user-navigation-label">ユーザー発話</span>
+                <span id="session-user-navigation-label" class="visually-hidden">ユーザー発話</span>
                 <button id="session-user-prev" class="button-secondary browse-icon-action" type="button" aria-label="前のユーザー発話" data-tooltip="前のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
                 <button id="session-user-next" class="button-secondary browse-icon-action" type="button" aria-label="次のユーザー発話" data-tooltip="次のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
               </div>
@@ -523,8 +520,8 @@
         <div class="settings-layout">
           <div class="settings-index">
             <search class="settings-search">
-              <label for="settings-search">設定を検索</label>
-              <input id="settings-search" name="setting" type="search">
+              <label for="settings-search" class="visually-hidden">設定を検索</label>
+              <input id="settings-search" name="setting" type="search" placeholder="検索">
               <button id="settings-search-clear" class="button-text" type="button" hidden>検索をクリア</button>
             </search>
             <nav id="settings-nav" aria-label="設定の分類" hidden>
@@ -560,7 +557,7 @@
     <main id="usage-workspace" tabindex="-1" class="metric-page" aria-labelledby="usage-heading">
       <div class="workspace">
         <h2 id="usage-heading" class="visually-hidden">利用枠</h2>
-        <section class="monitor-overview" aria-label="利用枠の再取得と注意">
+        <section class="monitor-overview" aria-label="利用枠の再取得">
           <div class="monitor-list-heading">
             <div class="monitor-toolbar">
               <button id="usage-refresh" class="button-secondary" type="button" aria-describedby="usage-antigravity-refresh-scope">再取得</button>
@@ -569,19 +566,70 @@
           <p id="usage-antigravity-refresh-scope" class="secondary-text" hidden></p>
           <progress id="usage-loading" class="monitor-progress" aria-label="利用枠を取得中" hidden></progress>
           <p id="usage-overview" class="secondary-text" role="status" hidden></p>
-          <ul id="usage-attention" class="monitor-links" hidden></ul>
         </section>
         <div id="usage-content" class="metric-columns">
           <section id="usage-antigravity" class="metric-section" aria-labelledby="usage-antigravity-heading" hidden>
             <header class="metric-provider">
               <h3 id="usage-antigravity-heading" class="section-heading">Antigravity</h3>
-              <div id="usage-antigravity-observation"></div>
               <progress id="usage-antigravity-loading" class="monitor-progress" aria-label="Antigravityを再取得中" hidden></progress>
             </header>
             <p id="usage-antigravity-status" class="visually-hidden" role="status"></p>
             <div id="usage-antigravity-windows"></div>
           </section>
         </div>
+        <section id="usage-payg" aria-labelledby="usage-payg-heading">
+          <h3 id="usage-payg-heading" class="section-heading">従量課金</h3>
+          <p class="secondary-text">起動元端末の週次計上。サブスクリプションの利用枠とは別です。</p>
+          <p id="usage-payg-week" class="secondary-text"></p>
+          <p id="usage-payg-budget-status" class="secondary-text" role="status"></p>
+          <div class="metric-columns">
+            <section class="metric-section" data-payg-engine="claude" aria-labelledby="usage-payg-claude">
+              <header class="metric-provider">
+                <h4 id="usage-payg-claude" class="section-heading">Claude</h4>
+                <button type="button" class="button-secondary" aria-label="Claudeの週予算を変更">変更</button>
+              </header>
+              <p class="payg-notice" role="status"></p>
+              <dl class="metric-details"></dl>
+            </section>
+            <section class="metric-section" data-payg-engine="codex" aria-labelledby="usage-payg-codex">
+              <header class="metric-provider">
+                <h4 id="usage-payg-codex" class="section-heading">Codex</h4>
+                <button type="button" class="button-secondary" aria-label="Codexの週予算を変更">変更</button>
+              </header>
+              <p class="payg-notice" role="status"></p>
+              <dl class="metric-details"></dl>
+            </section>
+          </div>
+          <p id="usage-payg-reference" class="secondary-text"></p>
+        </section>
+        <dialog id="usage-payg-dialog" class="dialog-shell" aria-labelledby="usage-payg-dialog-heading">
+          <form id="usage-payg-form" class="dialog-frame">
+            <header class="dialog-header">
+              <h3 id="usage-payg-dialog-heading" class="page-heading"></h3>
+            </header>
+            <div class="dialog-body">
+              <div class="form-field">
+                <label for="usage-payg-target">変更する端末</label>
+                <select id="usage-payg-target" autofocus></select>
+              </div>
+              <dl class="metric-details">
+                <div><dt>保存値</dt><dd id="usage-payg-saved"></dd></div>
+                <div><dt>実効値</dt><dd id="usage-payg-effective"></dd></div>
+              </dl>
+              <div class="form-field">
+                <label for="usage-payg-value">新しい週予算（USD）</label>
+                <input id="usage-payg-value" aria-describedby="usage-payg-value-help" required disabled>
+                <p id="usage-payg-value-help" class="secondary-text">0で無効、unlimitedで無制限です。</p>
+              </div>
+              <p id="usage-payg-message" role="status"></p>
+              <button id="usage-payg-retry" type="button" class="button-secondary" hidden>再取得</button>
+            </div>
+            <footer class="dialog-footer form-actions">
+              <button id="usage-payg-cancel" type="button" class="button-secondary">キャンセル</button>
+              <button id="usage-payg-save" type="submit" class="button-primary" disabled>保存</button>
+            </footer>
+          </form>
+        </dialog>
       </div>
     </main>
   </section>

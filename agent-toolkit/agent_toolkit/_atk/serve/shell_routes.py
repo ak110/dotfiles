@@ -49,6 +49,14 @@ def safe_base_path(raw: str) -> str:
 
 def register_error_handlers(app: quart.Quart) -> None:
 
+    @app.errorhandler(wi_web_input.MissingTargetRepoError)
+    async def missing_target_repo(error: wi_web_input.MissingTargetRepoError) -> tuple[quart.Response, int]:
+        return quart.jsonify(
+            error=str(error),
+            next_action="対象リポジトリを選ぶか、本文先頭のfrontmatterにtarget_repoを指定する",
+            code="missing_target_repo",
+        ), 400
+
     @app.errorhandler(wi_web_input.WebInputError)
     async def input_error(error: wi_web_input.WebInputError) -> tuple[quart.Response, int]:
 

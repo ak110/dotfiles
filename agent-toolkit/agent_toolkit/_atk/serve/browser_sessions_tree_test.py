@@ -87,6 +87,8 @@ async def test_session_tree_expands_one_branch_and_retains_keyboard_focus(screen
     await page.goto(screen_harness.base_url + "/sessions")
     rows = page.locator("#sessions .session-tree-row")
     await playwright.async_api.expect(rows).to_have_count(2)
+    heights = await rows.evaluate_all("nodes => nodes.map(node => node.getBoundingClientRect().height)")
+    assert max(heights) - min(heights) < 1
     parent = rows.filter(has=page.locator('.session-item[data-engine="claude"]'))
     toggle = parent.locator(".session-tree-toggle")
     await toggle.focus()

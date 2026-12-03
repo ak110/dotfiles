@@ -1,4 +1,4 @@
-import {formatDisplayTime, readFailure} from "./common.js";
+import {readFailure} from "./common.js";
 // WI詳細の表示・選択と外部更新時の入力保護。
 import {
   DELETABLE_STATES, EDITABLE_STATES, FRONTMATTER_EXCLUDED_KEYS, MUTABLE_STATES, PROCESSABLE_STATES,
@@ -85,11 +85,7 @@ function appendMetadataItem(metadata, label, value, entry) {
   const item = document.createElement('div');
   item.className = 'metadata-item';
   const term = document.createElement('dt');
-  term.textContent = ({
-    answered: '回答', updated_at: '最終更新', target_repo: '対象リポジトリ', target_branch: '系統',
-    source: '出所', depends_on: '先に必要な項目', cooldown_until: '再開予定', state: '状態',
-    question_type: '回答形式', scope: '確認範囲', choices: '選択肢', important: '重要', plan: '計画',
-  })[label] ?? label;
+  term.textContent = label;
   const definition = document.createElement('dd');
   if (label === 'depends_on' && Array.isArray(value)) {
     if (!value.length) definition.textContent = 'なし';
@@ -100,9 +96,7 @@ function appendMetadataItem(metadata, label, value, entry) {
       definition.append(line);
     }
   } else {
-    const display = label === 'question_type' ?
-      ({choice: '選択式', 'yes-no': 'はい／いいえ', 'post-approval': '事後承認'})[value] : null;
-    definition.textContent = display ?? formatMetadataValue(value);
+    definition.textContent = formatMetadataValue(value);
     if (entry && label !== 'depends_on') linkWiReferences(definition, entry);
   }
   item.append(term, definition);
@@ -112,16 +106,13 @@ function appendMetadataItem(metadata, label, value, entry) {
 function renderMetadata(entry, metadata) {
   metadata.replaceChildren();
   if (entry.answered === true || entry.answered === false) {
-    appendMetadataItem(metadata, 'answered', entry.answered ? '回答済み' : '未回答');
+    appendMetadataItem(metadata, 'answered', entry.answered);
   }
   for (const item of metadataEntries(entry)) {
     const key = item.key;
     if (key?.type === 'str' && (key.value === 'state' || FRONTMATTER_EXCLUDED_KEYS.has(key.value))) continue;
-    if (key?.type === 'str' && key.value === 'cooldown_until' && entry.cooldown_until) {
-      appendMetadataItem(metadata, key.value, formatDisplayTime(entry.cooldown_until));
-    } else appendMetadataItem(metadata, formatMetadataKey(key), item.value, entry);
+    appendMetadataItem(metadata, formatMetadataKey(key), item.value, entry);
   }
-  appendMetadataItem(metadata, 'updated_at', formatDisplayTime(entry.updated_at, {unknown: '—'}));
 }
 
 function renderAttachmentReferences(content, entry) {
@@ -228,6 +219,7 @@ export function setDetailMode(mode) {
   byId('delete-button').hidden = mutating || !deletable;
   byId('save-entry-button').hidden = !editing;
   byId('save-user-comment-button').hidden = !commenting;
+  byId('cancel-decision-button').hidden = !decisionAction;
   byId('confirm-adopt-button').hidden = decisionAction !== 'adopt';
   byId('confirm-reject-button').hidden = decisionAction !== 'reject';
   const more = byId('detail-more');
@@ -604,5 +596,11 @@ function cancelDetailEdit() {
   origin.focus();
 }
 
+byId('cancel-decision-button').addEventListener('click', () => {
+  const action = byId('decision-panel').dataset.action;
+  setDetailMode('view');
+  if (action === 'reject') byId('detail-more').open = true;
+  byId(`${action}-button`).focus();
+});
 byId('cancel-detail-edit-button').addEventListener('click', cancelDetailEdit);
 byId('cancel-detail-comment-button').addEventListener('click', cancelDetailEdit);

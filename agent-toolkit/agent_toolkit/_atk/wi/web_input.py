@@ -8,6 +8,10 @@ class WebInputError(_next_action.ActionableError):
     pass
 
 
+class MissingTargetRepoError(WebInputError):
+    pass
+
+
 def web_input_error_from(error: Exception, *, next_action: str) -> WebInputError:
     if isinstance(error, _next_action.ActionableError):
         return WebInputError(error.reason, next_action=error.next_action)

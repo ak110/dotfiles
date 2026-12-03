@@ -302,6 +302,56 @@ def _review_start_inputs(
     return params, sender
 
 
+@pytest.mark.parametrize("defect", ["category", "numbers", "summary", "overlap"])
+@pytest.mark.asyncio
+async def test_exec_review_supplement_diagnostic_allows_one_repair(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, defect: str
+) -> None:
+    name = "20261028-130047-001.md"
+    notes = tmp_path / "notes"
+    original = notes / "2026" / "10" / name
+    original.parent.mkdir(parents=True)
+    original.write_text(
+        "---\ntype: awi\nsource: fix\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n\n"
+        "# 要求\n\n## 反映内容と反映先\n\n- 入力を検査する。\n\n"
+        "## 完成条件\n\n- 有効な入力を受理する。\n- 空の入力は理由を示して拒否する。\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    header = ["| WI | 条件番号 | 区分 | 内容 | 出典 |", "| --- | --- | --- | --- | --- |"]
+    major = f"| {name} | R1 | 主要完成状態 | 入力を検査する。 | 反映内容1 |"
+    first = f"| {name} | 1 | 補足条件 | 有効な入力を受理する。 | 完成条件1 |"
+    second = f"| {name} | 2 | 補足条件 | 空の入力は理由を示して拒否する。 | 完成条件2 |"
+    rows = [major, first, second]
+    reference = f"参照: {original}「完成条件」項目1"
+    match defect:
+        case "category":
+            rows[1:] = [row.replace("補足条件", "主要完成状態") for row in rows[1:]]
+            expected = "補足条件 0/2件。## 完成条件の各項目から補足条件を1行ずつ、計2行作る"
+        case "numbers":
+            rows[1:] = [first.replace("| 1 |", "| 3 |"), second.replace("| 2 |", "| 4 |")]
+            expected = "原本にない補足条件 3。使用する補足条件の番号: 1、2"
+        case "summary":
+            rows[1] = first.replace("有効な入力を受理する。", "有効なら通す。")
+            expected = reference
+        case _:
+            rows[0] = major.replace("| R1 |", "| 1 |")
+            expected = "条件番号が不正または重複: 1（主要完成状態、補足条件）"
+    params, sender = _review_start_inputs(tmp_path, monkeypatch, name, [*header, *rows])
+    with pytest.raises(ActionableError, match="review_contract") as rejected:
+        await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
+    assert expected in str(rejected.value)
+    assert "skills/exec-review/references/review-contract.md「記録する行と要求単位」" in str(rejected.value)
+    sender.assert_not_awaited()
+
+    if defect == "summary":
+        first = first.replace("有効な入力を受理する。", reference)
+    pathlib.Path(params["review_contract"]).write_text("\n".join([*header, major, first, second]), encoding="utf-8")
+    response = await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
+    assert response["session_id"] == "review"
+    sender.assert_awaited_once()
+
+
 @pytest.mark.parametrize("form", ["ordered", "bullet", "paragraph"])
 @pytest.mark.parametrize("coverage", ["whole-section", "partial", "wrong-wi", "number-prefix", "complete", "reason"])
 @pytest.mark.asyncio

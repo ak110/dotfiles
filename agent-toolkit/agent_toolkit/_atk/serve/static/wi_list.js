@@ -2,13 +2,13 @@ import {readFailure} from "./common.js";
 import {recordUpdateSuccess, setUpdateError, setDisplayedReadError} from "./common.js";
 import {pushHandlesNotifications} from "./wi_push.js";
 import {
-  ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, entryKey, wiState
+  ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, entryKey, repositoryName, wiState
 } from "./wi_state.js";
 import {
   reloadFromExternalChange
 } from "./wi.js";
 import {
-  buildQuery, renderEntries, setDisplayMode, updateCopyAllScope
+  buildQuery, refreshRepositoryDisplays, renderEntries, setDisplayMode, updateCopyAllScope
 } from "./wi_list_render.js";
 import {
   api, setGlobalError
@@ -226,31 +226,32 @@ export async function enableNotifications() {
   syncNotificationButton();
 }
 
-function replaceOptions(select, values, firstLabel) {
+function repositoryOptionNames(values, shortNames = wiState.repoNames) {
+  const counts = new Map();
+  const names = values.map(value => {
+    const name = repositoryName(value, value, shortNames);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+    return name;
+  });
+  return names.map((name, index) => counts.get(name) > 1 ? `${name}（${values[index]}）` : name);
+}
+
+function replaceOptions(select, values, firstLabel, getNames = entries => entries, {keepMissing = true} = {}) {
   const selected = select.value;
-  if (selected && !values.includes(selected)) values = [...values, selected];
+  if (keepMissing && selected && !values.includes(selected)) values = [...values, selected];
   select.replaceChildren();
   const first = document.createElement('option');
   first.value = '';
   first.textContent = firstLabel;
   select.append(first);
-  values.forEach(value => {
+  const labels = getNames(values);
+  values.forEach((value, index) => {
     const option = document.createElement('option');
     option.value = value;
-    option.textContent = value;
+    option.textContent = labels[index];
     select.append(option);
   });
   select.value = values.includes(selected) ? selected : '';
-}
-
-// 系統を登録したrepositoryは、まだ項目が無くても新規登録の候補へ出す。
-function renderRepoOptions() {
-  const values = [...new Set([...wiState.repoCandidates, ...Object.keys(wiState.branchRegistry)])];
-  byId('repo-options').replaceChildren(...values.map(value => {
-    const option = document.createElement('option');
-    option.value = value;
-    return option;
-  }));
 }
 
 // 系統を登録したrepositoryがある場合だけ、系統で限定する欄を出す。選択肢は登録した系統の和集合とする。
@@ -269,7 +270,6 @@ export async function loadBranchRegistry({timing = {}} = {}) {
     setUpdateError("wi", "branches");
     wiState.branchRegistry = payload.repositories ?? {};
     renderBranchFilter();
-    renderRepoOptions();
     updateCreateBranchChoices();
     return true;
   } catch (error) {
@@ -278,28 +278,40 @@ export async function loadBranchRegistry({timing = {}} = {}) {
   }
 }
 
+function renderCreateRepoOptions({registered_repos = [], repo_names = {}}) {
+  replaceOptions(byId('create-target'), registered_repos, '選択してください',
+    values => repositoryOptionNames(values, repo_names), {keepMissing: false});
+  updateCreateBranchChoices();
+}
+
 export async function loadTargetRepos({timing = {}} = {}) {
   const generation = ++wiState.targetRepoRequestGeneration;
   const requestedState = byId('state-filter').value;
+  const waitingView = wiState.displayMode === 'waiting';
   const scope = JSON.stringify([requestedState, wiState.displayMode]);
   if (repoScope !== scope) setUpdateError("wi", "repos");
   repoScope = scope;
   try {
     const status = encodeURIComponent(requestedState);
     const payload = await (api(`/api/repos?status=${status}`, {timing}));
-    if (generation !== wiState.targetRepoRequestGeneration ||
-        byId('state-filter').value !== requestedState) return false;
+    if (generation !== wiState.targetRepoRequestGeneration) return false;
+    renderCreateRepoOptions(payload);
+    if (byId('state-filter').value !== requestedState) return false;
     const repos = Array.isArray(payload.repos) ? payload.repos : [];
-    replaceOptions(byId('target-filter'), repos, 'すべて');
     // 判断待ちは検索条件のstateに依存せず、activeのrepo候補を別途取得する。
-    if (wiState.displayMode === 'waiting') {
-      const waiting = await api('/api/repos?status=active', {timing});
-      if (generation !== wiState.targetRepoRequestGeneration || wiState.displayMode !== 'waiting') return false;
-      replaceOptions(byId('waiting-target-filter'), waiting.repos, '全リポジトリ');
+    const waiting = waitingView && requestedState !== 'active' ? await api('/api/repos?status=active', {timing}) : payload;
+    if (generation !== wiState.targetRepoRequestGeneration) return false;
+    if (waiting !== payload) renderCreateRepoOptions(waiting);
+    if ((wiState.displayMode === 'waiting') !== waitingView) return false;
+    wiState.repoNames = waiting.repo_names ?? {};
+    wiState.repoCandidates = repos;
+    wiState.waitingRepoCandidates = waitingView && Array.isArray(waiting.repos) ? waiting.repos : [];
+    replaceOptions(byId('target-filter'), repos, 'すべて', repositoryOptionNames);
+    if (waitingView) {
+      replaceOptions(byId('waiting-target-filter'), wiState.waitingRepoCandidates, '全リポジトリ', repositoryOptionNames);
     }
     setUpdateError("wi", "repos");
-    wiState.repoCandidates = repos;
-    renderRepoOptions();
+    refreshRepositoryDisplays();
     return true;
   } catch (error) {
     const isCurrent = generation === wiState.targetRepoRequestGeneration &&

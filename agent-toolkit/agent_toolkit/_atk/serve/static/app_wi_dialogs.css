@@ -1,4 +1,4 @@
-:is(#screen-wi, .wi-reference-layer) dialog.dialog-shell {
+:is(#screen-wi, .wi-reference-layer, #screen-usage) dialog.dialog-shell {
   width: min(42rem, calc(100% - 2rem));
   max-height: calc(100svh - 2rem);
   overflow: hidden;
@@ -15,16 +15,17 @@
 :is(#screen-wi, .wi-reference-layer) dialog.detail-dialog {
   width: min(calc(var(--reading-width) + 2 * var(--space-4)), calc(100% - 2rem));
 }
-:is(#screen-wi, .wi-reference-layer) dialog::backdrop {
+:is(#screen-wi, .wi-reference-layer) dialog::backdrop,
+#usage-payg-dialog::backdrop {
   background: var(--color-backdrop);
 }
-:is(#screen-wi, .wi-reference-layer) .dialog-frame {
+:is(#screen-wi, .wi-reference-layer, #screen-usage) .dialog-frame {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   max-height: calc(100svh - 2rem);
   margin: 0;
 }
-:is(#screen-wi, .wi-reference-layer) .dialog-header {
+:is(#screen-wi, .wi-reference-layer, #screen-usage) .dialog-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -46,13 +47,13 @@
   font-size: var(--font-size-icon);
   line-height: var(--line-height-icon);
 }
-:is(#screen-wi, .wi-reference-layer) .dialog-body {
+:is(#screen-wi, .wi-reference-layer, #screen-usage) .dialog-body {
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-4);
   background: var(--color-surface);
 }
-:is(#screen-wi, .wi-reference-layer) .dialog-footer {
+:is(#screen-wi, .wi-reference-layer, #screen-usage) .dialog-footer {
   padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--color-border);
   background: var(--color-background);
@@ -341,16 +342,16 @@
   }
 }
 @media (max-width: 48rem) {
-  :is(#screen-wi, .wi-reference-layer) dialog.dialog-shell {
+  :is(#screen-wi, .wi-reference-layer, #screen-usage) dialog.dialog-shell {
     width: calc(100% - 1rem);
     max-height: calc(100svh - 1rem);
   }
-  :is(#screen-wi, .wi-reference-layer) .dialog-frame {
+  :is(#screen-wi, .wi-reference-layer, #screen-usage) .dialog-frame {
     max-height: calc(100svh - 1rem);
   }
-  :is(#screen-wi, .wi-reference-layer) .dialog-header,
-  :is(#screen-wi, .wi-reference-layer) .dialog-body,
-  :is(#screen-wi, .wi-reference-layer) .dialog-footer {
+  :is(#screen-wi, .wi-reference-layer, #screen-usage) .dialog-header,
+  :is(#screen-wi, .wi-reference-layer, #screen-usage) .dialog-body,
+  :is(#screen-wi, .wi-reference-layer, #screen-usage) .dialog-footer {
     padding-inline: var(--space-3);
   }
   :is(#screen-wi, .wi-reference-layer) .dialog-footer button {

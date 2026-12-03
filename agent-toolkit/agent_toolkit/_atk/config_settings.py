@@ -611,7 +611,17 @@ def _merged_repositories(
     path = shared_settings_path(fetch_if_stale=fetch_if_stale)
     shared = load_shared_settings(path).get("repositories") if path is not None else None
     local_entries = config_repositories.parse_local(local)
-    merged = config_repositories.merge(config_repositories.parse_shared(shared or "{}"), local_entries)
+    shared_entries = config_repositories.parse_shared(shared or "{}")
+    short_names = {}
+    if path is not None:
+        for repo_id in shared_entries:
+            try:
+                entry = config_repositories.read_short_name(config_repositories.shared_short_name_path(path, repo_id))
+            except ValueError:
+                continue
+            if name := entry.get("name"):
+                short_names[repo_id] = name
+    merged = config_repositories.merge(shared_entries, local_entries, short_names)
     if require_complete is not None and require_complete in local_entries and require_complete not in merged:
         raise ValueError(f"{require_complete} の端末登録に対応する共有登録がありません")
     return merged

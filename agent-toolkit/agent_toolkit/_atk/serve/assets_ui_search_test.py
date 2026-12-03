@@ -49,11 +49,11 @@ process.stdout.write(JSON.stringify({
         "count": "表示中: 3件（未回答の質問 1件）",
         "warning": "［WI / node-test / /notes / inbox/bad.md］一覧から除外したファイル: UTF-8として読み取れません",
         "announced": "3件を表示",
-        "kind": "AWI",
-        "states": ["inbox", "計画あり"],
+        "kind": "awi",
+        "states": ["inbox", "plan"],
         "targetLabel": "a-very-long-repository-name",
         "targetAria": "対象リポジトリ: github.com/example/a-very-long-repository-name",
-        "rowAria": "f.md、github.com/example/a-very-long-repository-name、AWI、inbox、計画あり、本文",
+        "rowAria": "f.md、github.com/example/a-very-long-repository-name、awi、inbox、plan、本文",
         "summary": "本文",
         "sseStatus": "変更しない",
     }
@@ -121,13 +121,14 @@ process.stdout.write(JSON.stringify({warning, folded, cleared, messages}));
 
 def test_assets_populate_target_repo_choices() -> None:
     assert '<select id="target-filter">' in assets.HTML
-    assert '<datalist id="repo-options"></datalist>' in assets.HTML
+    assert '<select id="create-target"' in assets.HTML
     result = _run_node_ui(
         """
 fetchHandler = async (url) => {
   if (url.endsWith('/api/repos?status=all')) {
     const repos = ['github.com/x/alpha', 'github.com/x/beta'];
-    return {ok: true, status: 200, statusText: 'OK', json: async () => ({repos})};
+    return {ok: true, status: 200, statusText: 'OK',
+      json: async () => ({repos, registered_repos: ['github.com/x/beta', 'github.com/x/without-wi']})};
   }
   throw new Error('想定外のURL: ' + url);
 };
@@ -135,13 +136,13 @@ await loadTargetRepos();
 process.stdout.write(JSON.stringify({
   filterValues: byId('target-filter').children.map(option => option.value),
   filterLabels: byId('target-filter').children.map(option => option.textContent),
-  datalistValues: byId('repo-options').children.map(option => option.value),
+  createValues: byId('create-target').children.map(option => option.value),
 }));
 """
     )
     assert result["filterValues"] == ["", "github.com/x/alpha", "github.com/x/beta"]
     assert result["filterLabels"][0] == "すべて"
-    assert result["datalistValues"] == ["github.com/x/alpha", "github.com/x/beta"]
+    assert result["createValues"] == ["", "github.com/x/beta", "github.com/x/without-wi"]
 
 
 def test_assets_load_entries_when_current_repo_candidate_request_fails() -> None:

@@ -167,6 +167,27 @@ def test_readiness_resolves_legacy_repositories_only_for_comparisons(
     assert resolved == [str(first)]
 
 
+@pytest.mark.parametrize("has_short_name", [False, True])
+def test_non_string_targets_do_not_break_display_name_resolution(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, has_short_name: bool
+) -> None:
+    repo = "github.com/example/project"
+    normal = write_awi(tmp_path, "normal.md", target_repo=f"https://{repo}.git")
+    original = normal.read_text(encoding="utf-8")
+    bodies = ("[legacy, malformed]", "{invalid: value}", "123", "null")
+    for index, literal in enumerate(bodies):
+        entry = write_awi(tmp_path, f"legacy-{index}.md")
+        entry.write_text(original.replace(f"https://{repo}.git", literal), encoding="utf-8")
+    monkeypatch.setattr(wi_operations.Operations, "repository_short_names", lambda _: {repo: "作業"} if has_short_name else {})
+    operations = wi_operations.Operations(tmp_path)
+    records, warnings = operations.entries_with_warnings({"status": "active"})
+    assert not warnings
+    assert {item["filename"] for item in records} == {"normal.md", *(f"legacy-{i}.md" for i in range(len(bodies)))}
+    named = {item["filename"]: item["target_repo_name"] for item in records if "target_repo_name" in item}
+    assert named == ({"normal.md": "作業"} if has_short_name else {})
+    assert normal.read_text(encoding="utf-8") == original
+
+
 def test_legacy_confirmation_is_preserved_without_a_special_operation(tmp_path: pathlib.Path) -> None:
     path = write_awi(tmp_path, "legacy.md")
     content = path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nconfirmation: required\n")
