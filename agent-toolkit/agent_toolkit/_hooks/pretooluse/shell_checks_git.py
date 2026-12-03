@@ -12,7 +12,15 @@ lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations
 lazy from agent_toolkit._common.heredocs import mask_heredoc_bodies
 lazy from agent_toolkit._common.shell_tokens import is_atk_command, strip_redirections
 lazy from agent_toolkit._git import command as git_command
-lazy from agent_toolkit._hooks.notice import _WARN_TAG
+lazy from agent_toolkit._hooks.notice import _WARN_TAG, NoticeText
+lazy from agent_toolkit._hooks.notice_text import (
+    GIT_COMMIT_SEPARATOR_MISSING,
+    GIT_STASH_SHARED,
+    git_autosquash_ambiguous,
+    git_commit_guidance,
+    git_commit_work_item_filename,
+    git_multiple_revisions,
+)
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 
 _GLOBAL_OPTIONS_WITH_VALUE = git_invocation.GLOBAL_OPTIONS_WITH_VALUE
@@ -117,15 +125,7 @@ def check_shared_stash_creation(command: str) -> str | None:
                 continue
             if _stash_help_only(args):
                 continue
-        return _llm_notice(
-            "`git stash`で作った共有の退避は、専用作業ツリーを片付けてもリポジトリに残ります。",
-            tag="warn",
-            removable_cause=True,
-            fix=(
-                "担当の差分は一時コミットにするか、元の作業ツリーに残したまま別の`専用worktree`へ移ってください。"
-                "認可済みの既存差分の退避・復元には、作業用ブランチと退避物の手順に従ってください。"
-            ),
-        )
+        return _llm_notice(GIT_STASH_SHARED, tag="warn", removable_cause=True)
     return None
 
 
@@ -258,21 +258,10 @@ def duplicate_autosquash_subject(command: str, cwd: str) -> str | None:
             subject = _duplicate_subject(current.path, prefix, rev if revise else argument)
             if subject is None:
                 continue
-            oid = subject
-            action = (
-                "amend/rewordのfixupを作らずautosquashを中止してください。"
-                if revise
-                else (
-                    f"`{flag}`を外し、`git commit -m '{'fixup' if flag == '--fixup' else 'squash'}! {oid}'`"
-                    " で作り直してください。"
-                )
-            )
             return _llm_notice(
-                "未公開の履歴に同じ件名のコミットがあり、`autosquash`の統合先を一意に決められない。",
+                git_autosquash_ambiguous(flag=flag, oid=subject, revise=bool(revise)),
                 tag="warn",
                 removable_cause=True,
-                fix=action
-                + " `agent-toolkit:commit-changes/references/history-rewrite.md`「fixupの実行上の制約」を参照してください。",
             )
     return None
 
@@ -323,20 +312,14 @@ _WORK_ITEM_FILENAME_PATTERN = re.compile(r"(?<![0-9A-Za-z_-])\d{8}-\d{6}-\d{3}\.
 _WI_TRAILER_PATTERN = re.compile(r"(?m)^WI: \d{8}-\d{6}-\d{3}\.md[ \t]*$")
 
 
-def _git_commit_format_violations(messages: Iterable[str]) -> list[tuple[str, str]]:
-    violations: list[tuple[str, str]] = []
+def _git_commit_format_violations(messages: Iterable[str]) -> list[NoticeText]:
+    violations: list[NoticeText] = []
     for message in messages:
         if match := _WORK_ITEM_FILENAME_PATTERN.search(_WI_TRAILER_PATTERN.sub("", message)):
-            violations.append(
-                (
-                    f"コミットメッセージに作業項目のファイル名（`{match.group()}`）が含まれている。",
-                    "公開するコミットへ作業項目のファイル名を書かないでください。"
-                    "メッセージから作業項目のファイル名を含む行を除いてください。",
-                )
-            )
+            violations.append(git_commit_work_item_filename(filename=match.group()))
         lines = message.splitlines()
         if len(lines) > 1 and lines[1].strip():
-            violations.append(("`commit`の件名と本文の間の空行が欠けている。", "件名の次に空行を1行入れてください。"))
+            violations.append(GIT_COMMIT_SEPARATOR_MISSING)
     return violations
 
 
@@ -345,10 +328,9 @@ def _git_commit_warning(messages: Iterable[str]) -> str | None:
     if not violations:
         return None
     return _llm_notice(
-        "\n".join(reason for reason, _ in violations),
+        git_commit_guidance(violations=violations),
         tag="warn",
         removable_cause=True,
-        fix=" ".join(fix for _, fix in violations),
     )
 
 
@@ -449,13 +431,9 @@ def _warn_git_rev_parse_short_multiple(command: str) -> str | None:
         revisions = _rev_parse_short_revisions(subcommand[1])
         if revisions is not None and len(revisions) >= 2:
             return _llm_notice(
-                f"`git rev-parse`の単一リビジョン検証へ{len(revisions)}つのリビジョン（{'、'.join(revisions)}）を渡している。"
-                "`--short`または`--verify`は1回に1つのリビジョンだけを受理し、複数指定は失敗する。"
-                "`--quiet`によって診断と終了コードが変わるため、終了コード128とは限らない。",
+                git_multiple_revisions(revisions=revisions),
                 tag=_WARN_TAG,
                 subject=command,
                 removable_cause=True,
-                fix="元の`--short`・`--short=<長さ>`・`--verify`などのオプションを保ち、リビジョンごとに"
-                "`git rev-parse <元のオプション> <revision>`を個別に実行して入力と出力の対応を保ってください。",
             )
     return None

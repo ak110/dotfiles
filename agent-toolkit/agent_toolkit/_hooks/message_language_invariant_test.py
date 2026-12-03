@@ -25,12 +25,15 @@ _ALLOWED_BARE_IDENTIFIERS = frozenset(
         "SendMessage",
         "TaskStop",
         "agent-toolkit",
+        "hook",
+        "managed-temp",
         "Claude",
         "Codex",
         "Git",
         "GitHub",
         "Markdown",
         "JSON",
+        "U+FFFD",
         "BOM",
         "YAML",
         "SSE",
@@ -102,10 +105,13 @@ def _collect_notice_texts() -> list[tuple[str, str]]:
                 continue
             func = node.func
             name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
-            if name not in _NOTICE_CALL_NAMES:
+            if path.name == "notice_text.py" and name == "NoticeText":
+                candidates = list(zip(("本文", "fix"), node.args, strict=False))
+            elif name in _NOTICE_CALL_NAMES:
+                candidates = [("本文", node.args[0])] if node.args else []
+                candidates += [(keyword.arg, keyword.value) for keyword in node.keywords if keyword.arg in {"fix", "summary"}]
+            else:
                 continue
-            candidates = [("本文", node.args[0])] if node.args else []
-            candidates += [(keyword.arg, keyword.value) for keyword in node.keywords if keyword.arg in {"fix", "summary"}]
             for label, value in candidates:
                 text = _literal_text(value, constants)
                 if text is not None:
@@ -137,6 +143,12 @@ def _is_japanese_notice(text: str) -> bool:
         ("{tool_name}による編集で対象を確認する。対象: {file_path}", True),
         ("{tool_name}による編集で Retry.", False),
         ("`pkill`／`killall`は使わない。", True),
+        ("このセッションのmanaged-temp: {path}", True),
+        ("このセッションのmanaged-temp: {path} is ready.", False),
+        ("U+FFFDを検出した。", True),
+        ("U+FFFDを検出した。 Retry.", False),
+        ("hookの出力上限を超過。", True),
+        ("hook exceeded its output limit.", False),
         ("日本語の通知。\n判定対象の冒頭: 「English response.」", True),
         ("日本語の通知。判定対象の冒頭: 「English response.」", True),
         ("日本語。判定対象の冒頭: 「English.」 English notice.", False),

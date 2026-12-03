@@ -26,7 +26,8 @@ lazy from agent_toolkit._common import session_activity, uwi_watch
 lazy from agent_toolkit._common.delegated_session import is_delegated
 lazy from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._hooks import uwi_completion
-lazy from agent_toolkit._hooks.notice import formatter
+lazy from agent_toolkit._hooks.notice import NoticeText, formatter
+lazy from agent_toolkit._hooks.notice_text import process_loop_control, wi_queue_changes
 
 _STATE_KEY = "process_wi_change_notifications"
 _PULL_INTERVAL_SECONDS = 60.0
@@ -91,7 +92,8 @@ def build_control_notice(session_id: str) -> str | None:
         or os.environ.get(process_loop_session.ONCE_ENV) == "1"
     ):
         return None
-    notices = []
+    abort = False
+    instructions = schedule = None
     try:
         try:
             request = process_loop_log.abort_path().read_text(encoding="utf-8") or "legacy"
@@ -104,33 +106,32 @@ def build_control_notice(session_id: str) -> str | None:
             return {**state, _ABORT_NOTICE_KEY: request}
 
         if session_state.update_state(session_id, remember) and request is not None:
-            notices.append(
-                "process-loopへの中断要求がある。新たな選定を止め、書き込み担当と公開の結果を回収し、"
-                "完了報告（completion_report: true）を保存してから `atk agents-exit-session` で終了してください。"
-            )
+            abort = True
     except OSError, UnicodeError:
         pass
     try:
         if process_loop_log.has_instructions():
-            with process_loop_log.launch_instructions(timeout=0) as instructions:
+            with process_loop_log.launch_instructions(timeout=0) as fetched:
                 pass
-            if instructions:
-                notices.append("process-loopへの追加指示:\n" + instructions)
+            instructions = fetched
     except OSError, UnicodeError, ValueError, filelock.Timeout:
         pass
     try:
         # 毎ツール呼び出しの経路のため、判定の状態ファイルが前回から変わった時だけ読む。  # pyfltr: allow-comment
         if process_loop_schedule.changed(session_state.read_state(session_id).get(_SCHEDULE_STAMP_KEY)) is not None:
-            if body := process_loop_schedule.take_signal(session_id, instructions=False, lock_timeout=0):
-                notices.append(body)
+            schedule = process_loop_schedule.take_signal(session_id, instructions=False, lock_timeout=0)
             stamp = process_loop_schedule.changed(None)
             session_state.update_state(session_id, lambda state: {**state, _SCHEDULE_STAMP_KEY: stamp})
     except OSError, UnicodeError, ValueError, filelock.Timeout:
         pass
-    return _control_notice("\n\n".join(notices), tag="notice", subject=uuid.uuid4().hex) if notices else None
+    if not (abort or instructions or schedule):
+        return None
+    return _control_notice(
+        process_loop_control(abort=abort, instructions=instructions, schedule=schedule), tag="notice", subject=uuid.uuid4().hex
+    )
 
 
-def build_notice(session_id: str) -> str | None:
+def build_notice(session_id: str) -> NoticeText | None:
     state = session_state.read_state(session_id)
     if not state.get(session_state.PROCESS_WI_STATE_KEY) and not process_loop_session.is_identified_process_loop_session(
         session_id, os.environ
@@ -178,10 +179,7 @@ def build_notice(session_id: str) -> str | None:
         # 走査できなかった版は確定せず、次の操作か既存の30分点検で確認する。  # pyfltr: allow-comment
         return None
 
-    return (
-        "WIキューに変化があった: " + "、".join(result.values()) + "。"
-        "`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」に従って選定へ加えるかを判断してください。"
-    )
+    return wi_queue_changes(changes=list(result.values()))
 
 
 def _remember(session_id: str, updates: dict, result: dict[str, str]) -> bool:

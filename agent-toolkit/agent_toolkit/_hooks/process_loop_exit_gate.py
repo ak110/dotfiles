@@ -24,6 +24,7 @@ lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_comm
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work_from_payload
 lazy from agent_toolkit._hooks.host import is_codex_payload
+lazy from agent_toolkit._hooks.notice_text import PROCESS_LOOP_FINISHED_EXIT_MISSING, PROCESS_LOOP_ROTATION_EXIT_MISSING
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
 
@@ -197,12 +198,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     if process_loop_log.pending_rotation(session_id, os.environ) is not None:
         if exit_session_in_entries(entries, engine) is True:
             return "approve", ""
-        return "notify_user", _notice(
-            "統括の交代は予約済みだが、終了操作を確認できない。",
-            tag="warn",
-            removable_cause=True,
-            fix="配下の終了を待たず、報告を再送せずに、`atk agents-exit-session`で終了してください。",
-        )
+        return "notify_user", _notice(PROCESS_LOOP_ROTATION_EXIT_MISSING, tag="warn", removable_cause=True)
     state = session_state.read_state(session_id)
     if codex:
         if not (_saved_in_codex_turn(state.get(REPORT_SAVED_AT_KEY), boundary) or _codex_report_saved(entries)):
@@ -225,9 +221,4 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         return "approve", ""
     if exit_session_in_entries(entries, engine) is True:
         return "approve", ""
-    return "notify_user", _notice(
-        "報告用の`UWI`は保存済みだが、巡回統括の終了操作を確認できない。",
-        tag="warn",
-        removable_cause=True,
-        fix="未送達の報告があれば送達し、送達済みなら再送せず、`atk agents-exit-session`で終了してください。",
-    )
+    return "notify_user", _notice(PROCESS_LOOP_FINISHED_EXIT_MISSING, tag="warn", removable_cause=True)

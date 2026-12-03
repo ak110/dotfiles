@@ -116,8 +116,8 @@ def test_circuit_rechecks_suppressed_answer_without_scanning_queue(
     assert process_wi_notifications.build_notice(_SESSION) is None
     if sender_action == "exit":
         living.clear()
-        notice = process_wi_notifications.build_notice(_SESSION) or ""
-        assert answered in notice and "題名1" in notice
+        notice = process_wi_notifications.build_notice(_SESSION)
+        assert notice is not None and answered in notice.body and "題名1" in notice.body
     elif sender_action == "receive":
         assert answered in (uwi_completion.build_notice(_SENDER) or "")
         assert process_wi_notifications.build_notice(_SESSION) is None
@@ -186,7 +186,8 @@ def test_other_clone_is_notified_after_detached_fetch(tmp_path: pathlib.Path, mo
             process.kill()
             process.wait(timeout=10)
     now = time.time()
-    assert remote_item in (process_wi_notifications.build_notice(_SESSION) or "")
+    notice = process_wi_notifications.build_notice(_SESSION)
+    assert notice is not None and remote_item in notice.body
     assert len(worker) == 1
 
 
@@ -216,6 +217,7 @@ def test_circuit_distinguishes_merge_awi_in_immediate_notice(tmp_path: pathlib.P
     )
     normal_name = _save(notes, 3)
     _commit(notes)
-    notice = process_wi_notifications.build_notice(_SESSION) or ""
-    assert f"取り込み前のマージ用AWI（統合だけで完了・最優先・割当停止対象外） {merge_name}" in notice
-    assert f"処理可能な新着AWI {normal_name}" in notice
+    notice = process_wi_notifications.build_notice(_SESSION)
+    assert notice is not None
+    assert f"取り込み前のマージ用AWI（統合だけで完了・最優先・割当停止対象外） {merge_name}" in notice.body
+    assert f"処理可能な新着AWI {normal_name}" in notice.body

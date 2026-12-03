@@ -762,7 +762,7 @@ def test_recovered_results_only_warn_for_child_still_awaiting_reply(monkeypatch:
         },
     )
     monkeypatch.setattr(agents_server_observations, "retained_running_session_ids", lambda *_: [])
-    monkeypatch.setattr(advisor, "_notice", lambda body, **_kwargs: body)
+    monkeypatch.setattr(advisor, "_notice", lambda item, **_kwargs: item.body)
 
     assert continuation_wait.continuation_wait_seconds("answered") is None
     assert continuation_wait.continuation_wait_seconds("awaiting") == 42

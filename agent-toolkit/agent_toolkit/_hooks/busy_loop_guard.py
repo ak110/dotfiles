@@ -10,6 +10,7 @@ lazy from agent_toolkit._common.process_loop_session import is_identified_proces
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work
+lazy from agent_toolkit._hooks.notice_text import busy_turns
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session as _parse_stop_session
 lazy from agent_toolkit._hooks.transcript_scan import has_tool_use_block, read_transcript_entries_cached
@@ -86,8 +87,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
 
     _store(session_id, 0, total)
     return "notify_user", _warn(
-        f"ツール呼び出しも待機中の作業もないターンが{count}回続いた。",
+        busy_turns(count=count),
         tag="warn",
         removable_cause=True,
-        fix="作業が進まない理由を確認し、残る作業を進めるか、途中経過を報告して終了してください。",
     )

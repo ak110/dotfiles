@@ -14,6 +14,7 @@ from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._common.shell_tokens import is_atk_command
 from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
 from agent_toolkit._hooks.pretooluse.notices import _llm_notice
+lazy from agent_toolkit._hooks.notice_text import CLOCK_MASKED_TIME, CLOCK_NOT_OBSERVED, CLOCK_TIME_MISMATCH, clock_notation
 
 _STATE = "recent_clock_observation"
 _CLOCK = re.compile(r"date (?:-I(?:seconds|ns)|--iso-8601=(?:seconds|ns))")
@@ -70,12 +71,7 @@ def warning(texts: Iterable[str], payload: dict | None = None, *, skip_masked: b
     for text in texts:
         for line in _visible_lines(text):
             if not skip_masked and _MASKED.search(line):
-                return _llm_notice(
-                    "時刻の一部が伏せ字になっている。観測値か推定と分かる時間帯を示す。",
-                    tag="warn",
-                    removable_cause=False,
-                    fix="根拠とする時計の出力を確かめてください。",
-                )
+                return _llm_notice(CLOCK_MASKED_TIME, tag="warn", removable_cause=False)
             match = _CLAIM.fullmatch(line)
             if not match or payload is None:
                 continue
@@ -99,12 +95,7 @@ def warning(texts: Iterable[str], payload: dict | None = None, *, skip_masked: b
                     observed_local = None
                 matches_clock = observed_local is not None and observed_local.strftime("%Y-%m-%d %H:%M") == value[:16]
             if line.startswith("dateで確認") and not matches_clock:
-                return _llm_notice(
-                    "同じ呼出主体の対応する日時取得結果を確認できない。",
-                    tag="warn",
-                    removable_cause=False,
-                    fix="根拠とする時計の出力を確かめてください。",
-                )
+                return _llm_notice(CLOCK_NOT_OBSERVED, tag="warn", removable_cause=False)
             now = datetime.datetime.now(datetime.UTC)
             try:
                 if display is not None:
@@ -122,12 +113,7 @@ def warning(texts: Iterable[str], payload: dict | None = None, *, skip_masked: b
             except ValueError:
                 continue
             if delta > 120:
-                return _llm_notice(
-                    "明示された現在時刻が時計の値と離れている。",
-                    tag="warn",
-                    removable_cause=False,
-                    fix="時計の値を取得し直し、観測時点を確認してください。",
-                )
+                return _llm_notice(CLOCK_TIME_MISMATCH, tag="warn", removable_cause=False)
     return None
 
 
@@ -136,10 +122,9 @@ def notation_warning(texts: Iterable[str]) -> str | None:
         for line in _visible_lines(text):
             if found := _MACHINE_NOTATION.search(line):
                 return _llm_notice(
-                    f"ユーザーへ届く本文の時刻「{found[0].strip()}」が`UTC`・`T`区切り・タイムゾーン表記を含む。",
+                    clock_notation(display_time=found[0].strip()),
                     tag="warn",
                     removable_cause=False,
-                    fix="時刻はローカル時刻で`2026-12-01 13:50`の形（タイムゾーン表記なし・空白区切り）に直してください。",
                 )
     return None
 

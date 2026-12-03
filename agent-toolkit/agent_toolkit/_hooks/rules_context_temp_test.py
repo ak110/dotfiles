@@ -16,7 +16,7 @@ from agent_toolkit._atk import managed_temp, run_skill_batch, weekly_schedule
 from agent_toolkit._common import session_activity, session_review
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._common.process_loop_session import is_identified_process_loop_session
-from agent_toolkit._hooks import rules_context
+from agent_toolkit._hooks import notice_text, rules_context
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
 from agent_toolkit._testing.rules_context_support import _output
@@ -69,7 +69,7 @@ def test_subagent_start_notifies_existing_session_temp_without_creating(
     output = _output(capsys)
 
     assert f"このセッションのmanaged-temp: {session_root}" in output
-    assert rules_context.SUBAGENT_ENTRY_NOTICE in output
+    assert notice_text.subagent_entry(playbook=str(rules_context.SUBAGENT_PLAYBOOK_PATH)).body in output
 
 
 def test_subagent_start_without_parent_session_temp_omits_notice(

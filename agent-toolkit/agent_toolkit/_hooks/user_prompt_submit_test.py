@@ -18,7 +18,8 @@ import pytest
 from agent_toolkit import hook
 from agent_toolkit._atk import run_skill_batch
 from agent_toolkit._common import automated_prompt, session_state, skill_modes
-from agent_toolkit._hooks import posttooluse, progress_self_check, user_prompt_submit
+from agent_toolkit._hooks import progress_self_check, user_prompt_submit
+from agent_toolkit._hooks.notice_text import VERIFICATION_NOTICE_BODY
 from agent_toolkit._testing import fork_runner as _fork_runner
 from agent_toolkit._testing.helpers import _read_state as _read_full_state
 
@@ -30,9 +31,6 @@ _NOTICE_PATTERN = re.compile(
     r'(?=[^>]*\skind="notice")[^>]*>\n',
 )
 _NOTICE_BOUNDARY_PATTERN = re.compile(r"</?atk-auto\b[^>]*>")
-
-
-_EXPECTED_VERIFICATION_NOTICE_BODY = posttooluse.VERIFICATION_NOTICE_BODY
 
 
 @pytest.fixture(autouse=True)
@@ -328,7 +326,7 @@ class TestMachineInjectedTurn:
         context = ""
         if result.stdout:
             context = json.loads(result.stdout)["hookSpecificOutput"].get("additionalContext", "")
-        assert _EXPECTED_VERIFICATION_NOTICE_BODY not in context
+        assert VERIFICATION_NOTICE_BODY not in context
         assert "発話の理解" not in context
         assert _read_state(tmp_path, sid).get("last_user_prompt_at") is None
 
@@ -354,7 +352,7 @@ class TestMachineInjectedTurn:
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"] if result.stdout else ""
         assert "confirm-with-user/SKILL.md" not in context
         assert "cat --" not in context and "Get-Content" not in context
-        assert _EXPECTED_VERIFICATION_NOTICE_BODY not in context
+        assert VERIFICATION_NOTICE_BODY not in context
 
 
 class TestSlashCommandDetection:

@@ -48,7 +48,7 @@ for (const trigger of ["manual", "auto", "plugin", "precompute"] as const) {
       expect(result.messages?.length).toBe(1);
       const text = result.messages?.[0]?.text ?? "";
       expect(text).toMatch(/^<[^>]+>\s*会話が圧縮され、圧縮前のやり取りと要約は現在の文脈にない。/);
-      expect(text).toContain("直後の復元通知が示す作業契約と会話の要約を読み、作業状態を復元せよ");
+      expect(text).toMatch(/直後の復元通知.*作業契約.*会話の要約.*復元/);
       expect(text).not.toMatch(/会話の要約生成を省き|会話ID:|原本ログ:|\/records\/current-session.jsonl/);
       expect("usage" in result).toBe(false);
     }

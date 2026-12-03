@@ -50,19 +50,11 @@ lazy from agent_toolkit._hooks.background_tasks_launches import collect_backgrou
 lazy from agent_toolkit._hooks.background_tasks_notifications import queued_task_notification_contents
 lazy from agent_toolkit._hooks.delivered_repost_gate import turn_prompt
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._hooks.notice_text import agents_server_pending_results, awaiting_result_summary
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session
 lazy from agent_toolkit._hooks.transcript_scan import iter_assistant_blocks, tool_result_text_blocks
 
 _HOOK_ID = "agents_server_session_advisor"
-_WARNING_BODY = "`agents_server`の`session`に、観測を試みていない作業が残っている。"
-_WARNING_FIX = "実行ホストの`atk agents wait`で観測するか、結果が不要なら`kill(session_id)`で破棄してから終了してください。"
-
-_CLAUDE_WARNING_FIX = (
-    "バックグラウンド実行が使えるなら実行ホストで引数なしの `atk agents wait` を単独でバックグラウンド起動し、"
-    "起動を確認してからターンを終えてください。バックグラウンド実行が使えないなら同じターンでフォアグラウンド回収してください。"
-    "結果が不要なら`kill(session_id)`で破棄してから終了してください。"
-)
-
 _notice = _notice_formatter(_HOOK_ID, default_tag=_WARN_TAG)
 
 # session識別子に現れない文字。待機対象の記述を識別子の語へ区切る。
@@ -110,17 +102,13 @@ def _observation_status(state: dict, owner_agent_id: str) -> tuple[list[str], li
     return pending_session_ids, continued, awaiting
 
 
-def _awaiting_summary(awaiting: dict[str, int]) -> str:
-    return ", ".join(f"{identifier}（返却から {seconds} 秒）" for identifier, seconds in awaiting.items())
-
-
 def outstanding_before_completion(session_id: str, owner_agent_id: str) -> str | None:
     pending, _, awaiting = _observation_status(read_state(session_id), owner_agent_id)
     if not pending and not awaiting:
         return None
     lines = [f"未回収: {', '.join(pending)}"] if pending else []
     if awaiting:
-        lines.append(f"応答待ち: {_awaiting_summary(awaiting)}")
+        lines.append(f"応答待ち: {awaiting_result_summary(awaiting)}")
     return "、".join(lines)
 
 
@@ -144,7 +132,7 @@ def compact_wait_notice(session_id: str, owner_agent_id: str) -> str:
     if not missing:
         lines.append("待機の再開は不要。")
     if awaiting:
-        lines.append(f"応答待ち: {_awaiting_summary(awaiting)}。役割が求める指示を send_message で返してください。")
+        lines.append(f"応答待ち: {awaiting_result_summary(awaiting)}。役割が求める指示を send_message で返してください。")
     return "\n".join(lines)
 
 
@@ -269,22 +257,11 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
         if not pending_session_ids or any(_matching_wait_notices(text, wait_ids) for text in queued):
             return "approve", ""
 
-    description = (
-        "登録済みの未終了sessionについて、現在有効な待機・自動再開の保証を確認できない。"
-        if set(pending_session_ids) & set(continued)
-        else _WARNING_BODY
+    item = agents_server_pending_results(
+        pending=pending_session_ids,
+        awaiting=awaiting,
+        continued=bool(set(pending_session_ids) & set(continued)),
+        background_wait=not (is_codex_payload(payload) or is_antigravity_payload(payload)),
+        recover_wait=bool(entries and wait_ids and _wait_output_needs_recovery(entries, wait_ids)),
     )
-    lines = [f"{description}\n対象session: {', '.join(pending_session_ids)}"] if pending_session_ids else []
-    if awaiting:
-        lines.append(f"応答待ち: {_awaiting_summary(awaiting)}")
-    body = "\n".join(lines)
-    fix = "役割が求める指示を`send_message`で返してください。" if awaiting else ""
-    if pending_session_ids:
-        warning_fix = _WARNING_FIX if is_codex_payload(payload) or is_antigravity_payload(payload) else _CLAUDE_WARNING_FIX
-        if entries and wait_ids and _wait_output_needs_recovery(entries, wait_ids):
-            warning_fix = (
-                "完了通知の保存出力と終了状態を回収し、その結果で残る対象を特定してください。"
-                "失敗・通知不着や別の未回収対象がある場合だけ、次の待機を選んでください。"
-            )
-        fix = f"{warning_fix}{fix}"
-    return "notify", _notice(body, fix=fix, removable_cause=True, summary=body)
+    return "notify", _notice(item, removable_cause=True, summary=item.body)

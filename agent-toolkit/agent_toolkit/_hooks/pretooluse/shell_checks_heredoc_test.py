@@ -145,6 +145,20 @@ class TestBashUnquotedHeredocSubstitution:
         assert "deny" not in result.stdout
         assert substitution in _additional_context(result)
 
+    def test_long_substitution_list_keeps_recovery_action(self, tmp_path: pathlib.Path) -> None:
+        substitutions = "\n".join(f"$(printf 'sample-{index:02}-{('x' * 70)}')" for index in range(16))
+        result = _run(
+            {"tool_name": "Bash", "tool_input": {"command": f"cat <<EOF\n{substitutions}\nEOF"}, "session_id": "long-heredoc"},
+            _plan_file_state_env(tmp_path),
+        )
+        context = _additional_context(result)
+        assert result.returncode == 0
+        assert "sample-00-" in context
+        assert "sample-15-" not in context
+        assert "残りは省略" in context
+        assert "区切り語を引用してください" in context
+        assert "deny" not in result.stdout
+
     def test_here_string_substitution_is_not_blocked(self, tmp_path: pathlib.Path) -> None:
         result = _run(
             {"tool_name": "Bash", "tool_input": {"command": 'cat <<< "$(date)"'}, "session_id": "here-string"},

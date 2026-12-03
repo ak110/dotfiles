@@ -16,6 +16,7 @@ lazy from agent_toolkit._common.bash_invocations import (
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
+lazy from agent_toolkit._hooks.notice_text import SHELL_READ_DROPS_ERRORS, atk_output_loss, git_bash_path, unquoted_heredoc
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_container import (
     _warn_container_root_bind_mount,
@@ -65,14 +66,7 @@ __all__ = [
 def _check_read_predicate_stderr_discard(command: str) -> str | None:
     for invocation in extract_bash_invocations(command):
         if is_read_predicate(invocation.segment.tokens) and invocation.outputs[1] == "/dev/null":
-            return _llm_notice(
-                "読取・存在確認コマンドの標準エラーを`/dev/null`へ捨てるため、入力・パス・権限の異常の診断を失う。",
-                tag=_WARN_TAG,
-                subject=command,
-                removable_cause=True,
-                fix="標準エラーの破棄を外して再実行してください。出力量は標準出力の対象限定・保存で抑え、"
-                "標準エラーは呼び出し元へ残すか別ファイルへ保存し、別の呼び出しで読んでください。",
-            )
+            return _llm_notice(SHELL_READ_DROPS_ERRORS, tag=_WARN_TAG, subject=command, removable_cause=True)
     return None
 
 
@@ -109,47 +103,23 @@ def _check_bash_atk_output_loss(command: str) -> str | None:
         if not invocation.segment.resolved or not is_atk_command(tokens):
             continue
         is_wait = tokens[1:3] == ("agents", "wait")
-        causes: list[str] = []
-        if is_wait and invocation.background:
-            causes.append("シェルの`&`によるバックグラウンド実行")
-        if invocation.output_pipe:
-            causes.append("atkから後段へ出力を渡すパイプ")
-        elif invocation.output_redirected and not _is_atk_resident_display(tokens):
-            causes.append("出力のリダイレクト")
-        if not causes:
+        shell_background = is_wait and invocation.background
+        redirected = invocation.output_redirected and not _is_atk_resident_display(tokens)
+        if not (shell_background or invocation.output_pipe or redirected):
             continue
-        label = "atk agents wait" if is_wait else "atk"
-        waiting = (
-            "`Claude Code`でバックグラウンドで待つ場合は`Bash`の`run_in_background`を使い、"
-            "返されたタスクの識別子で結果を受領してください。"
-            if "CLAUDECODE" in os.environ and not wait_schedule.background_tasks_disabled()
-            else "待機は単独のフォアグラウンド実行とし、CLI自身の期限で返る結果と終了コードを同じターン内に回収してください。"
-            "`Claude Code`の`Bash`では`timeout=600000`を指定し、未終了なら同じコマンドを再発行してください。"
-        )
-        removals = []
-        if invocation.output_pipe or invocation.output_redirected:
-            removals.append("パイプまたはリダイレクト")
-        if is_wait and invocation.background:
-            removals.append("シェルの`&`")
-        action = "と".join(removals) + f"を外して`{label}`を単独で発行してください。"
-        if invocation.output_pipe or invocation.output_redirected:
-            action += "長い出力は`atk`が示す保存先から読んでください。"
-        if is_wait and invocation.background:
-            action += waiting
         return _llm_notice(
-            f"`{label}`の結果と終了状態を直接受領できない入力（{'、'.join(causes)}）を検出した。",
+            atk_output_loss(
+                is_wait=is_wait,
+                shell_background=shell_background,
+                output_pipe=invocation.output_pipe,
+                redirected=redirected,
+                host_background="CLAUDECODE" in os.environ and not wait_schedule.background_tasks_disabled(),
+            ),
             tag=_WARN_TAG,
             subject=command,
             removable_cause=True,
-            fix=action,
         )
     return None
-
-
-_HEREDOC_SUBSTITUTION_DISPLAY_LIMIT = 120
-
-
-"""通知へ載せる置換1件あたりの最大文字数。置換の範囲を特定できる長さに収め、コンテキストの占有を抑える。"""
 
 
 def _check_bash_unquoted_heredoc_substitution(command: str) -> str | None:
@@ -157,20 +127,10 @@ def _check_bash_unquoted_heredoc_substitution(command: str) -> str | None:
     found = heredoc_command_substitutions(command)
     if not found:
         return None
-    shown = "、".join(
-        f"「{text if len(text) <= _HEREDOC_SUBSTITUTION_DISPLAY_LIMIT else text[:_HEREDOC_SUBSTITUTION_DISPLAY_LIMIT] + '…'}」"
-        for text in found
-    )
     return _llm_notice(
-        "区切り語を引用しないヒアドキュメントの本文にコマンド置換がある。"
-        f"`bash`はこの本文を展開し、置換の中のコマンドを実行する。コマンド置換: {shown}",
+        unquoted_heredoc(substitutions=found),
         tag=_WARN_TAG,
         removable_cause=True,
-        fix=(
-            "本文をそのまま書く場合は区切り語を引用してください（`<<'EOF'`）。"
-            "置換の結果を本文へ入れる場合は、事前に変数へ代入して本文では`$VAR`で参照してください。"
-            "リテラルのバッククォートと`$(`は直前に`\\`を置いてエスケープしてください（「\\`」・「\\$(」）。"
-        ),
     )
 
 
@@ -245,15 +205,8 @@ def _warn_windows_drive_letter_path(command: str, *, is_codex: bool) -> str | No
     if not found:
         return None
     return _llm_notice(
-        f"`PATH`へドライブ文字形式の要素（{'、'.join(found)}）を加えている。"
-        "`Git Bash`の`PATH`はコロン区切りのため、ドライブ文字形式の要素は`C`と`/...`の2要素に分かれ、"
-        "この`PATH`では意図したディレクトリが検索対象にならない。"
-        "`PATH`に依存する結果は、修正した指定で実行して確かめてください。",
+        git_bash_path(entries=found),
         tag=_WARN_TAG,
-        fix=(
-            "`/c/Users/...`の形で書くか、"
-            "`\"$(cygpath -u '<Windows形式のパス>')\"`で変換した値を`PATH`へ加えて再実行してください。"
-        ),
         removable_cause=True,
         subject=command,
     )

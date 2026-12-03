@@ -8,7 +8,7 @@ import pytest
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import message_format
 from agent_toolkit._common.session_state import read_state
-from agent_toolkit._hooks import agents_server_session_advisor, notice, output_budget, user_prompt_submit
+from agent_toolkit._hooks import agents_server_session_advisor, notice, notice_text, output_budget, user_prompt_submit
 from agent_toolkit._hooks.message_format import llm_notice
 from agent_toolkit._hooks.pretooluse import dispatch, warning_context
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
@@ -123,7 +123,7 @@ def test_public_entry_bounds_notification_body(extra_chars: int, monkeypatch: py
     assert result.returncode == 0
     context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
     if extra_chars:
-        assert output_budget.OVER_LIMIT_MARKER in context
+        assert notice_text.HOOK_OUTPUT_OVER_LIMIT_BODY in context
         assert _read_reference(context) == sent[0]
         assert context.startswith('<atk-auto source="fixture" kind="notice">')
         assert len(context) < output_budget.NOTICE_BODY_CHARS
@@ -171,7 +171,7 @@ def test_reference_counts_as_delivery_only_when_the_full_body_is_available(can_s
     response = {"hookSpecificOutput": {"additionalContext": text}}
     assert output_budget.bound_response(response, _SESSION if can_save else "", generated)
     context = notice.output_text(response)
-    assert output_budget.OVER_LIMIT_MARKER in context
+    assert notice_text.HOOK_OUTPUT_OVER_LIMIT_BODY in context
     if not can_save:
         assert "会話ID" in context
     notice.record_delivery(context)

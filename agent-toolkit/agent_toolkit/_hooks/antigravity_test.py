@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit import hook
 from agent_toolkit._common import session_state
-from agent_toolkit._hooks import antigravity, host, notice, rules_context
+from agent_toolkit._hooks import antigravity, host, notice, notice_text, rules_context
 from agent_toolkit._hooks.antigravity import _Response
 from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._hooks.pretooluse.decision import Decision
@@ -202,7 +202,7 @@ def test_native_subagent_prompt_points_to_entry_without_rules(
     rewritten = result["overwrite"]["Prompt"]
     rewritten = json.loads(rewritten) if encoded else rewritten
     assert rewritten.startswith("調査せよ")
-    assert rules_context.SUBAGENT_ENTRY_NOTICE in rewritten
+    assert notice_text.subagent_entry(playbook=str(rules_context.SUBAGENT_PLAYBOOK_PATH)).body in rewritten
     assert 'kind="rules-' not in rewritten
 
 

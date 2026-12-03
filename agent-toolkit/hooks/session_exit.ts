@@ -1,6 +1,6 @@
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 import type { EngineInterface, On } from "claude-code";
-import { automatedMessage, changedWarning, startNextTurn } from "./automated_message.ts";
+import { changedWarning, periodicRecheckNotices, startNextTurn } from "./automated_message.ts";
 import { isMarked, mountPeriodicRecheck, parseCronJobs } from "./periodic_recheck.ts";
 
 const SESSION_ID = /^[A-Za-z0-9_-]+$/;
@@ -35,9 +35,7 @@ async function statePath($: EngineInterface, sessionId: string, kind: "marker" |
 }
 
 function cleanupWarning(reason: string): string {
-  return automatedMessage("periodic-recheck", "warn", `待機状況の定期確認taskを自動削除できなかった（理由: ${reason}）。` +
-    "`CronList`・`CronDelete`の許可と公開状態を確認せよ。" +
-    "次にターンを終えるとき、待機対象が全て終了していれば自動削除を再判定する。");
+  return periodicRecheckNotices.notRemoved({ reason });
 }
 
 // Stopが同じターンの非同期判定を書き、ここで一度だけ消費する。欠落・不明は回収の許可にしない。

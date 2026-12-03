@@ -12,6 +12,7 @@ from agent_toolkit._hooks.agent_id import is_main_agent_context
 from agent_toolkit._hooks.bugfix_gate import QUOTED_MATERIAL_RE
 from agent_toolkit._hooks.notice import resolve_notice, warning_formatter
 from agent_toolkit._hooks.stop_session import parse_stop_session
+lazy from agent_toolkit._hooks.notice_text import norm_excuse
 
 _SOURCE = "norm_excuse_gate"
 _CAUSE = "norm_excuse"
@@ -89,13 +90,7 @@ def warning_for_texts(texts: Iterable[str], session_id: str = "", *, event_id: o
             resolve_notice(session_id, _SOURCE, _CAUSE)
         return ""
     return _warning(
-        f"再発防止を見送る報告に当たりうる句「{phrase}」があります。"
-        "同じ害を防ぐ処置、既存対策で防げる根拠、または担当への引き継ぎを示してください。",
-        fix=(
-            "次の操作: `agent-basics:bugfix`を起動し、同スキルの「7つの問い」に従って、"
-            "既存対策が防げなかった理由を区分し、文言・出し方の修正と仕組みの変更を比べてください。"
-            "引用漏れなど実際の見送りでなければ、本文を変える必要はありません。"
-        ),
+        norm_excuse(phrase=phrase),
         cause=_CAUSE,
         session_id=session_id,
         removable_cause=False,

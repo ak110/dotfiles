@@ -17,6 +17,7 @@ lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._hooks import notice
 lazy from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
 lazy from agent_toolkit._hooks.host import is_codex_payload
+lazy from agent_toolkit._hooks.notice_text import VERIFICATION_FAILURE_OBSERVED
 lazy from agent_toolkit._hooks.pretooluse.operation_skills import is_verification_operation
 
 # フェンス付きコードブロック、インラインコードおよび`>`で始まる引用行は、貼り付けた素材として扱う。
@@ -172,10 +173,4 @@ def verification_notice(payload: dict, _tool_name: str, _tool_input: dict, sessi
 
     if not update_state(session_id, consume) or not failure:
         return ""
-    return _failure_notice(
-        "検証・CIの失敗を観測した。",
-        tag="warn",
-        removable_cause=True,
-        subject=failure,
-        fix="失敗の診断を確かめ、`agent-basics:bugfix`の適用条件に従って対処してください。",
-    )
+    return _failure_notice(VERIFICATION_FAILURE_OBSERVED, tag="warn", removable_cause=True, subject=failure)

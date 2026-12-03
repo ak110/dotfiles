@@ -1,5 +1,5 @@
 import { expect, test } from "claude-code/testing";
-import { automatedMessage, changedWarning, HOOK_CONTEXT_CHARS, NOTICE_BODY_CHARS, startNextTurn } from "./automated_message.ts";
+import { automatedMessage, changedWarning, HOOK_CONTEXT_CHARS, languageNotices, NOTICE_BODY_CHARS, startNextTurn, uiRequestCleanupNotice } from "./automated_message.ts";
 import type { EngineInterface } from "claude-code";
 
 test("別の生成元と本文でも、出所・用途と全体の終了境界を保持する", () => {
@@ -12,6 +12,16 @@ test("別の生成元と本文でも、出所・用途と全体の終了境界�
     expect(text.startsWith(`<atk-auto source="${source}" kind="${kind}">\n`)).toBe(true);
     expect(text.endsWith(`\n${body}\n</atk-auto>`)).toBe(true);
   }
+});
+
+test("長い言語検査の診断は末尾を省略し、次の操作と警告の標識を保つ", () => {
+  const diagnostic = "診".repeat(NOTICE_BODY_CHARS * 2);
+  const text = languageNotices.unavailable({ diagnostic });
+  expect(text.startsWith('<atk-auto source="response-language" kind="warn">\n')).toBe(true);
+  expect(text).toContain("次の操作:");
+  expect(text).toContain("長い通知の末尾を省略した");
+  expect(text).not.toContain(diagnostic);
+  expect(Array.from(text).length).toBeLessThan(HOOK_CONTEXT_CHARS);
 });
 
 test("属性の特殊文字を引用し、本文の改行と境界らしい字面は加工しない", () => {
@@ -40,6 +50,15 @@ test("通知本文はUnicode文字で数え、超過時にも終了タグと省�
   expect(Array.from(body).length <= NOTICE_BODY_CHARS).toBe(true);
   expect(body).toContain("hookの出力上限を超過");
   expect(text.endsWith("\n</atk-auto>")).toBe(true);
+});
+
+test("一時要求の回収エラーが長くても原因の冒頭と対処を通知する", () => {
+  const diagnostic = "試".repeat(NOTICE_BODY_CHARS) + "末尾";
+  const text = uiRequestCleanupNotice({ error: diagnostic });
+  expect(text).toContain("保存先の権限");
+  expect(text).toContain("診断: 試");
+  expect(text).not.toContain("末尾");
+  expect(Array.from(text).length).toBeLessThan(NOTICE_BODY_CHARS);
 });
 
 test("次のターンには合成した通知も配送枠内で渡す", async () => {

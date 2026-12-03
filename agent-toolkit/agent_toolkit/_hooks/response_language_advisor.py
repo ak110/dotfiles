@@ -16,6 +16,7 @@ lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work
 lazy from agent_toolkit._hooks.delivered_repost_gate import current_turn_delivery
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._hooks.notice_text import LANGUAGE_FINAL_REPLY, language_completion
 
 _notice = formatter("response-language")
 
@@ -48,19 +49,12 @@ def evaluate(payload_text: str) -> tuple[str, str]:
             return "", ""
         if isinstance(transcript, str) and transcript and current_turn_delivery(transcript)[1] is False:
             return "notify_user", _notice(
-                "最後の本文を日本語の説明として判定できない。",
+                LANGUAGE_FINAL_REPLY,
                 tag="warn",
                 removable_cause=True,
-                fix="次の回答は通常のテキストで日本語で書いてください。"
-                "途中で送った内容は翻訳や要約で繰り返さず、引用・入力素材はそのまま残してください。",
             )
     return "notify_user", _notice(
-        "今回の完了本文を日本語の説明として判定できない。"
-        + f"判定対象の冒頭: {response_language_check._plain_text(text)[:80]}\n",  # pylint: disable=protected-access
+        language_completion(plain_text=response_language_check._plain_text(text)),  # pylint: disable=protected-access
         tag="warn",
         removable_cause=True,
-        fix=(
-            "検出された箇所が自身の説明なら、成果・判断・未達と指定の返却形式、引用・入力素材を保って次の説明は日本語で書いてください。"
-            "日本語以外が引用・入力素材・技術的な識別子だけなら、完了本文の書き直しや再出力は不要です。"
-        ),
     )

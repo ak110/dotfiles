@@ -17,7 +17,7 @@ import pytest
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.wi import process_loop_identity, process_loop_log, submit
 from agent_toolkit._common import plugin_environment, plugin_roots, session_state, skill_modes, windows_powershell
-from agent_toolkit._hooks import plugin_resources, rules_context, termination_evidence_state
+from agent_toolkit._hooks import notice_text, plugin_resources, rules_context, termination_evidence_state
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.rules_context_support import ENTRY_GUIDANCE_COMMAND, _output, _session_start_length_report
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
@@ -64,7 +64,7 @@ def test_subagent_start_does_not_create_session_scoped_managed_temp(
 
     rules_context.main(json.dumps({"hook_event_name": "SubagentStart", "session_id": "session-1"}))
 
-    assert rules_context.SUBAGENT_ENTRY_NOTICE in _output(capsys)
+    assert notice_text.subagent_entry(playbook=str(rules_context.SUBAGENT_PLAYBOOK_PATH)).body in _output(capsys)
 
 
 @pytest.mark.parametrize("host", ["claude", "codex"])

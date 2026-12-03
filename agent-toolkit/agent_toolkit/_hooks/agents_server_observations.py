@@ -8,7 +8,6 @@ Stopの未観測作業の警告（`agents_server_session_advisor`）・Stopの�
 記録の形を知るモジュールを1つにし、書き手と読み手の食い違いを防ぐ。
 """
 
-import dataclasses
 import hashlib
 import json
 import os
@@ -18,7 +17,6 @@ import secrets
 
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
 from agent_toolkit._common import agents_server_tools
-from agent_toolkit._common.next_action import recover_from_failure
 
 # 委譲の観測でだけ使う依存（設定・利用枠・pydanticまで読み込む）は、通常のBashのPostToolUseで毎回読み込まない。
 lazy from agent_toolkit._agents_server import launch_prompts, shared_layout, shared_roots, wait_targets
@@ -31,15 +29,13 @@ lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_agents_wait_command
 lazy from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
-lazy from agent_toolkit._hooks.notice import resolve_notice_in_state
+lazy from agent_toolkit._hooks.notice import NoticeText, resolve_notice_in_state
+lazy from agent_toolkit._hooks.notice_text import (
+    agents_server_missing_response,
+    agents_server_wait_registration_failed,
+    repeated_tool_outcome,
+)
 lazy from agent_toolkit._hooks.tracked_model_types import TRACKED_MODEL_TYPES as _TRACKED_MODEL_TYPES
-
-
-@dataclasses.dataclass(frozen=True)
-class ObservationWarning:
-    body: str
-    fix: str
-
 
 # Claude CodeとCodexが生成するagents_serverの完全修飾MCP tool名。
 _AGENTS_SERVER_NAMESPACES = _agents_server_tool_names.MCP_NAMESPACES
@@ -96,12 +92,6 @@ _AGENTS_SERVER_SESSION_STATE_KEY = "agents_server_sessions"
 
 _OPERATION_OBSERVATIONS = "recent_tool_operation_observations"
 _OPERATION_WINDOW_SECONDS = 300
-
-
-_UNREGISTERED_WAIT_TARGET_FIX = (
-    "`atk agents wait`はこのセッションを待機対象として扱わないため、終了は`agents_server`の`show`で確認してください。"
-)
-"""待機所有者を識別できず待機対象を登録できなかったsessionの次の操作。"""
 
 
 def _extract_agents_server_structured_response(tool_response: object) -> dict:
@@ -182,7 +172,7 @@ def _operation_outcome(payload: dict, tool_name: str) -> str | None:
     return None
 
 
-def operation_notice(payload: dict, *, now: float) -> str | None:
+def operation_notice(payload: dict, *, now: float) -> NoticeText | None:
     tool_name = payload.get("tool_name")
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not session_id or not isinstance(tool_name, str):
@@ -225,12 +215,12 @@ def operation_notice(payload: dict, *, now: float) -> str | None:
             contiguous = same_status and (same_target or outcome == "実行失敗")
             count = min(previous.get("count", 0) + 1, 3) if contiguous else 1
             if count == 2:
-                scope = "同じ操作で" if same_target else f"{previous['operation']}と{operation}で"
-                progress = f"最後に応答を確認した操作: {last_progress}。" if last_progress else "直近の前進は未確認。"
-                notice = (
-                    f"{family}: {scope}「{outcome}」が続いた。{progress}"
-                    "同じ前提の再試行で新しい証拠が得られるかを確かめ、個別の入力と共通の依存先を別々に調べてください。"
-                    "処理中や送達の不明は失敗と区別し、元の操作を重複して起動しないでください。"
+                notice = repeated_tool_outcome(
+                    family=family,
+                    operation=operation,
+                    previous_operation=None if same_target else previous["operation"],
+                    outcome=outcome,
+                    last_progress=last_progress,
                 )
         current = {
             "at": now,
@@ -463,7 +453,7 @@ def _record_agents_server_session_state(
     model_type: str | None = None,
     remote_session_id: str | None = None,
     fallback_status_host_session: str | None = None,
-) -> str | None:
+) -> NoticeText | None:
     if remote_session_id is None:
         value = structured.get("session_id")
         remote_session_id = value if isinstance(value, str) and value else None
@@ -546,7 +536,7 @@ def _record_agents_server_session_state(
                 environment["AGENT_TOOLKIT_STATUS_HOST_SESSION"] = fallback_status_host_session
                 identity = shared_roots.resolve_wait_identity(environment, None)
         except ValueError as error:
-            return f"agents_serverの待機対象を登録できない: {error}"
+            return agents_server_wait_registration_failed(error=str(error))
         if identity is not None and shared_layout.valid_session_id(remote_session_id):
             wait_targets.retain_wait_targets(
                 identity.root_session_id,
@@ -686,7 +676,7 @@ def record_wait_observation_attempt(session_id: str, command: str, owner_agent_i
 
 def observe_tool(
     payload: dict, session_id: str, tool_name: str, tool_input: dict, *, moved_to_background: bool
-) -> list[ObservationWarning]:
+) -> list[NoticeText]:
     """agents_serverのツールの実行結果を観測の記録へ反映し、記録できなかった項目の警告を返す。
 
     `moved_to_background`は実行環境が呼び出しをバックグラウンドタスクへ移し、構造化応答を返さなかったことを示す。
@@ -719,36 +709,15 @@ def observe_tool(
         missing = _agents_server_missing_response_fields(session_id, payload, structured, tool_name)
         if not missing:
             return []
-        return [
-            ObservationWarning(
-                f"`list`の応答で{', '.join(missing)}が欠落しているか不正であり、"
-                "待機対象を識別するための記録を更新できなかった。",
-                recover_from_failure(
-                    component="待機対象の識別",
-                    evidence="元のlist応答",
-                    first_step="対象のsession_idが分かるならshowで照会する",
-                    retry="識別できるまで対象の状態を推定せず、修復後に読取だけを再試行する",
-                ),
-            )
-        ]
+        return [agents_server_missing_response(operation="list", missing=missing)]
 
-    warnings: list[ObservationWarning] = []
+    warnings: list[NoticeText] = []
     operation = tool_name.rsplit("__", 1)[-1]
     owner_agent_id = resolve_hook_agent_id(payload)
     if tool_name in _AGENTS_SERVER_DIAGNOSTIC_TOOLS and not moved_to_background:
         missing = _agents_server_missing_response_fields(session_id, payload, structured, tool_name)
         if missing:
-            warnings.append(
-                ObservationWarning(
-                    f"{operation}の応答で{', '.join(missing)}が欠落しているか不正であり、終了観測の必要な対象を記録できない。",
-                    recover_from_failure(
-                        component="起動済みセッションの追跡",
-                        evidence="元の応答と表示された識別子",
-                        first_step="`atk agents wait` で識別済みの対象の終了を観測する。結果が不要なら認可の範囲で `kill` する",
-                        retry="元の起動は再発行せず、追跡だけを回復する",
-                    ),
-                )
-            )
+            warnings.append(agents_server_missing_response(operation=operation, missing=missing))
     remote_session_id = _agents_server_remote_session_id(tool_input, structured, tool_name)
     if moved_to_background:
         _record_agents_server_observation_attempt(session_id, tool_input, operation=operation)
@@ -788,7 +757,7 @@ def observe_tool(
             fallback_status_host_session=fallback_status_host_session,
         )
     if failure is not None:
-        warnings.append(ObservationWarning(failure, _UNREGISTERED_WAIT_TARGET_FIX))
+        warnings.append(failure)
     return warnings
 
 

@@ -7,10 +7,9 @@ from collections.abc import Sequence
 lazy import hashlib
 
 from agent_toolkit._common import message_format as _message_format
-from agent_toolkit._common.persisted_output_reference import CODEX_NOTICE_REFERENCE_PREFIX
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._common.atomic_file import atomic_write
-lazy from agent_toolkit._hooks import notice, output_budget
+lazy from agent_toolkit._hooks import notice, notice_text, output_budget
 lazy from agent_toolkit._hooks.message_format import llm_notice
 
 _COUNT_HEADER_RE = re.compile(r"\A警告: \d+件\n\n")
@@ -40,38 +39,30 @@ def bounded_codex_context(
     limit = CODEX_CONTEXT_BYTES - reserved_bytes
     if len(encoded) <= limit:
         return context
-    read_manual = "agent-toolkit:run-commands/references/managed-temp.md"
-    retry = (
-        "元の操作の未適用を確認できた場合だけ再試行してください。"
-        if operation_denied
-        else "元の操作は再発行せず、通知だけを回復してください。"
-    )
     with notice.notice_cycle(session_id, "codex-pretooluse-context", agent_id):
         format_notice = notice.formatter("pretooluse")
 
-        def unavailable(cause: str, check: str) -> str:
-            return format_notice(
-                f"{cause} 詳細は未配送。",
-                tag="warn",
-                removable_cause=False,
-                fix=f"`{read_manual}` を読み、{check}を確認してください。{retry}",
-            )
+        def unavailable(item: notice.NoticeText) -> str:
+            return format_notice(item, tag="warn", removable_cause=False)
 
         if not session_id:
-            return unavailable("会話IDが無いため保存できなかった。", "hook入力の会話ID")
+            return unavailable(notice_text.codex_notice_unavailable(problem="session", operation_denied=operation_denied))
 
         try:
             directory = managed_temp.resolve_session_temp(session_id)
             path = directory / f"codex-pretooluse-notices-{hashlib.sha256(encoded).hexdigest()}.md"
-            body = f"{CODEX_NOTICE_REFERENCE_PREFIX}{path}"
-            fix = "保存した通知を取得し、必要な対処を行ってください。"
-            if len(llm_notice(f"{body}\n{fix}", "pretooluse", tag="warn").encode("utf-8")) > limit:
-                return unavailable("保存先のパスが通知枠を超えた。", "短いパスに収まる配置")
-            reference = format_notice(body, tag="warn", removable_cause=False, fix=fix)
+            item = notice_text.codex_notice_reference(path=str(path))
+            if len(llm_notice(f"{item.body}\n{item.fix}", "pretooluse", tag="warn").encode("utf-8")) > limit:
+                return unavailable(notice_text.codex_notice_unavailable(problem="path", operation_denied=operation_denied))
+            reference = format_notice(item, tag="warn", removable_cause=False)
             if not reference:
                 return ""
             output_budget.save_if_missing(path, context, atomic_write)
         except (OSError, ValueError, managed_temp.ManagedTempError) as error:
-            return unavailable(f"通知の一時保存に失敗した（{type(error).__name__}）。", "保存先の権限と空き容量")
+            return unavailable(
+                notice_text.codex_notice_unavailable(
+                    problem="storage", operation_denied=operation_denied, error_type=type(error).__name__
+                )
+            )
         notice.transfer_delivery(context, reference)
         return reference
