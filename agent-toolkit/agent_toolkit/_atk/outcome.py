@@ -175,6 +175,23 @@ def report_failure(message: str, *, next_action: str) -> None:
     受信側が理由だけから次の行動を推測せずに済むよう、次の操作を必須の引数とする。
     """
     print(_next_action.with_next_action(f"{FAILURE_PREFIX}{message}", next_action), file=sys.stderr)
+    record = _stderr_failure_record.get()
+    if record is not None:
+        record(message, next_action)
+
+
+_stderr_failure_record: contextvars.ContextVar[Callable[[str, str], None] | None] = contextvars.ContextVar(
+    "_stderr_failure_record", default=None
+)
+
+
+@contextlib.contextmanager
+def recording_stderr_failures(record: Callable[[str, str], None]) -> Generator[None]:
+    token = _stderr_failure_record.set(record)
+    try:
+        yield
+    finally:
+        _stderr_failure_record.reset(token)
 
 
 _stderr_warning_record: contextvars.ContextVar[Callable[[str], None] | None] = contextvars.ContextVar(
