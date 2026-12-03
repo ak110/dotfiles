@@ -334,6 +334,66 @@ def test_owner_consumer_hold_and_external_use_each_protect(repo, scan_processes,
     assert _retry() == [trial_worktree.Result(trial.path, True)]
 
 
+@pytest.mark.parametrize("source", ["cwd", "argv"])
+def test_recovery_uses_process_paths_without_resolving_them_again(repo, scan_processes, monkeypatch, source):
+    trial = trial_worktree.create(repo, _target())
+    unrelated = repo.parent.resolve()
+    external_argument = unrelated / "external-argument"
+    external_target = unrelated / "observed-path"
+    tracked_file = trial.path / "tracked.txt"
+    if os.name == "nt":
+        pipes = [
+            pathlib.Path(r"\\.\PIPE\gecko-crash"),
+            pathlib.Path(r"\\?\pipe\gecko-crash"),
+            pathlib.Path(r"\\server\PiPe\remote"),
+            pathlib.Path(r"\\?\UNC\server\pipe\remote"),
+        ]
+        file_argument = pathlib.Path(r"\\server\share\pipe\tracked.txt")
+    else:
+        pipes = []
+        file_argument = tracked_file
+    resolve = pathlib.Path.resolve
+
+    def resolve_path(path, *args, **kwargs):
+        if path in pipes:
+            pytest.fail("名前付きパイプをファイルとして開かない")
+        if path == external_target:
+            raise OSError(231, "All pipe instances are busy", str(path))
+        if path == external_argument:
+            return external_target
+        if file_argument != tracked_file and path == file_argument:
+            return tracked_file
+        return resolve(path, *args, **kwargs)
+
+    username = lane_activity.psutil.Process().username()
+
+    class Process:
+        info = {"username": username}
+
+        def __init__(self, pid, cwd, argv):
+            self.pid = pid
+            self._cwd = cwd
+            self._argv = argv
+
+        def cwd(self):
+            return str(self._cwd)
+
+        def cmdline(self):
+            return self._argv
+
+    own = Process(os.getpid(), unrelated, [*map(str, pipes), str(external_argument), str(trial.path)])
+    holder = Process(-1, trial.path if source == "cwd" else unrelated, [str(file_argument)] if source == "argv" else [])
+    processes = [own, holder]
+    with monkeypatch.context() as patch:
+        patch.setattr(pathlib.Path, "resolve", resolve_path)
+        patch.setattr(lane_activity.psutil, "process_iter", lambda *_args, **_kwargs: processes)
+        patch.setattr(lane_activity, "_external_process_paths", scan_processes)
+        held = trial_worktree.finish(trial.id)
+        assert not held.removed and held.reason.endswith("pid=-1")
+        assert trial.path.is_dir()
+    assert _one_retry() == trial_worktree.Result(trial.path, True)
+
+
 def test_explicit_hold_survives_owner_exit(repo):
     with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as owner:
         try:
