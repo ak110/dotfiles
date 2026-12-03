@@ -481,6 +481,8 @@ def test_trial_recovery_uses_latest_external_reference(repo, scan_processes, mon
         patch.setattr(module, attribute, resolve_component)
         patch.setattr(lane_activity.psutil, "process_iter", processes)
         patch.setattr(lane_activity, "_external_process_paths", scan_processes)
+        # 模擬プロセス表には祖先がなく、別の実機表から自己参照を補わない。  # pyfltr: allow-comment
+        patch.setattr(process_identity, "parents", lambda _process: [])
         outcome = trial_worktree.finish(trial.id)
         if observation in {"gone", "outside"}:
             assert iterations == 3

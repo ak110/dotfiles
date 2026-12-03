@@ -181,11 +181,19 @@ def _uncertain_reference(unresolved: list[int], own: frozenset[str]) -> str | No
 
 def _external_references(path: pathlib.Path) -> str | None:
     resolved = path.resolve()
-    own = _own_references()
+    own = None
     unresolved: list[int] = []
     for observed, reason in lane_activity._external_process_paths(unresolved=unresolved):  # pylint: disable=protected-access
-        if reason not in own and observed.is_relative_to(resolved):
+        if not observed.is_relative_to(resolved):
+            continue
+        if own is None:
+            own = _own_references()
+        if reason not in own:
             return reason
+    if not unresolved:
+        return None
+    if own is None:
+        own = _own_references()
     return _uncertain_reference(unresolved, own)
 
 
@@ -200,11 +208,12 @@ def _ensure_unused(record: registry.Record) -> None:
     protected.update(item["record"]["worktree"] for item in resources["records"])
     if any(pathlib.Path(other).resolve().is_relative_to(path.resolve()) for other in protected):
         raise ValueError("レーン・統合先のworktreeは回収しない")
-    own = _own_references()
     unresolved: list[int] = []
     inspection = lane_activity.observe_read_only_activity(worktrees.list_worktrees(path), unresolved=unresolved)
     target = worktrees.owning_resolved_worktree(path, inspection.owners)
-    if target is not None and inspection.processes.get(target) in own:
+    reference = inspection.processes.get(target) if target is not None else None
+    own = _own_references() if reference is not None or unresolved else frozenset()
+    if target is not None and reference in own:
         inspection.processes.pop(target)
         unresolved.clear()
         if reason := _external_references(path):
@@ -515,7 +524,7 @@ def retry_for_sweep(state_root: pathlib.Path) -> list[pathlib.Path]:
 
 def _caller_is(owner: process_identity.ProcessIdentity) -> bool:
     caller = psutil.Process()
-    return any(owner.matches(process) for process in (caller, *process_identity.parents(caller)))
+    return owner.matches(caller) or any(owner.matches(process) for process in process_identity.parents(caller))
 
 
 def publication_trial(trial_id: str) -> registry.Record:
