@@ -168,6 +168,7 @@ GIT_COMMIT_SEPARATOR_MISSING = NoticeText(
     "`commit`の件名と本文の間の空行が欠けている。",
     "件名の次に空行を1行入れてください。",
 )
+GIT_COMMIT_RECHECK_FIX = "`git commit`の件名と本文の書式を確認してください。"
 
 # Gitとファイルの編集  # pyfltr: allow-comment
 _LOCKFILE_EDIT_FIX = {

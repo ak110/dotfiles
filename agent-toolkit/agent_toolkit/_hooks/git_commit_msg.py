@@ -8,7 +8,6 @@ import pathlib
 import re
 import stat
 import subprocess
-import sys
 
 # 1回のcommitでGitは全hook名ぶんこのモジュールを起動し、多くは既存hookへの転送だけで終わる。  # pyfltr: allow-comment
 # commit本文の検査と一時リポジトリの判定だけが使う依存は、使う時まで読み込まない。  # pyfltr: allow-comment
@@ -22,6 +21,7 @@ lazy from agent_toolkit._atk.managed_temp.creation import find_session_temp
 lazy from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 lazy from agent_toolkit._common import fixture_commit_scope, next_action
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment
+lazy from agent_toolkit._hooks.notice_text import GIT_COMMIT_RECHECK_FIX
 lazy from agent_toolkit._hooks.pretooluse import shell_checks_git
 
 _HOOK_NAME = re.compile(r"[a-z][a-z-]*")
@@ -133,10 +133,7 @@ def _warn_message(body: bytes, original: dict[str, str]) -> None:
     for violation in shell_checks_git._git_commit_format_violations(  # noqa: SLF001  # pylint: disable=protected-access
         (message,),
     ):
-        if violation.fix is None:
-            print(f"警告: {violation.body}", file=sys.stderr)
-        else:
-            next_action.report(f"警告: {violation.body}", next_action=violation.fix)
+        next_action.report(f"警告: {violation.body}", next_action=violation.fix or GIT_COMMIT_RECHECK_FIX)
     for line in message.splitlines():
         if not line.startswith("撤去:"):
             continue
