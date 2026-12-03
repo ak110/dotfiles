@@ -49,6 +49,7 @@ pushは委譲元が担う。
 
 ### マージありの統合
 
+複数レーンを合わせる時は、`agent-toolkit:delegate/roles/lane-integration.subagent.md`「複数レーンの集約」に従い、追随後の候補でも広い試験より先にプロジェクト所定の短い検査を通す。
 `agent-toolkit:process-wi/references/lane-integration-operation.md`「マージありの統合」で合成、検収とfast-forwardを行う。
 
 ### 検証結果の警告の判定

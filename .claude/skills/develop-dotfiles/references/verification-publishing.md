@@ -26,6 +26,10 @@
      起動時の`PYTEST_ADDOPTS`は空にする。
      実行ごとに新しい親を使い、`--verify-run`が成功するまで親とその中身を残す。
      `--verify-run`は予定と実行記録が同じ専用領域を指し、その実行で使われたことも確かめる。
+   - 複数レーンを合わせた直後は、範囲pytestと必須の横断pytestより前に行数と参照を確かめる。
+     先に `uv run --frozen python scripts/check_file_lines.py --integration-base "$integration_base"` を実行する。
+     参照はBashで `uv run --frozen pytest skill_reference_form_invariant_test.py agent_toolkit_reference_{invariant,headings_invariant}_test.py` を実行する。
+     失敗したら後段を始めず、是正した候補でやり直す。
    - 合成候補の検証では、最新の統合先をmergeした後、同じ統合先の完全OIDを候補列挙、`--check-argv`、`--verify-run`の`--against`へ渡す。
      同じ比較先と候補で実行引数に変更ファイルや必須試験を追加しても、意味判定は取り直さない。
      追加対象に由来する参照契約も含め、必要な試験と型検査の対象を実行引数へ渡す。
@@ -91,7 +95,8 @@
      判定JSONが不要な場合は、その入力と`--consumer-review`を省いたスクリプトを使う。
      `--` の前に実際に選んだツールを渡す。
      例の `shellcheck` は選定した場合だけ指定し、mise管理ツールがなければ `--tool` の指定を省く。
-     manifestを渡す前の照会で代用せず、追随後のlockと選んだPATHで準備して同じ候補を検証する。
+     追随後のlockとPATHで検証し、manifestを渡す前の照会では代用しない。
+     合成候補のmanifestでは、例の行数検査の直後に上記の参照試験を入れる（CLIが統合先へ追随する再開時も同じ）。
 
      ```bash
      #!/usr/bin/env bash
