@@ -30,6 +30,7 @@ class SharedBehavior:
     implementations: tuple[tuple[str, str], ...]
     context_keywords: frozenset[str] = frozenset()
     context_method: str = ""
+    delivery_sites: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
 
 
 def _names(target: ast.AST) -> Iterator[str]:
@@ -545,7 +546,17 @@ def required_behavior_tests(
     behaviors: tuple[SharedBehavior, ...],
 ) -> list[dict[str, str]]:
     sources = _Sources(root, base, changed)
-    affected = tuple(behavior for behavior in behaviors if changed_definitions(root, base, changed, behavior.implementations))
+    affected = tuple(
+        behavior
+        for behavior in behaviors
+        if changed_definitions(root, base, changed, behavior.implementations)
+        or any(
+            path in changed
+            and _delivery_fingerprint(sources.module(path), symbol, names)
+            != _delivery_fingerprint(sources.module(path, old=True), symbol, names)
+            for path, symbol, names in behavior.delivery_sites
+        )
+    )
     if not affected:
         return []
     hints = {part for behavior in affected for part in behavior.entry.split(".")[-2:]}
@@ -562,6 +573,39 @@ def required_behavior_tests(
             if kind == "shared-behavior"
         )
     return [{"test": test, "reason": reason} for test, reason in sorted(selected)]
+
+
+def registered_module_names(root: pathlib.Path, base: str, changed: set[str], source: str, names: tuple[str, ...]) -> set[str]:
+    sources = _Sources(root, base, changed)
+    return {
+        element.value
+        for old in (True, False)
+        for name in names
+        if isinstance(value := sources.module(source, old=old).assigned_value(name), ast.List | ast.Tuple)
+        for element in value.elts
+        if isinstance(element, ast.Constant) and isinstance(element.value, str) and element.value.isidentifier()
+    }
+
+
+def _delivery_fingerprint(module: _Module, symbol: str, names: tuple[str, ...]) -> tuple[str, ...]:
+    fingerprints: list[str] = []
+
+    def visit(item: ast.AST, conditions: tuple[str, ...]) -> None:
+        if isinstance(item, ast.If):
+            condition = ast.dump(item.test)
+            for child in item.body:
+                visit(child, (*conditions, f"if:{condition}"))
+            for child in item.orelse:
+                visit(child, (*conditions, f"else:{condition}"))
+            return
+        if isinstance(item, ast.Call) and _qualified(item.func, module.imports) in names:
+            fingerprints.append(repr((*conditions, ast.dump(item))))
+        for child in ast.iter_child_nodes(item):
+            visit(child, conditions)
+
+    if (node := module.definitions.get(symbol)) is not None:
+        visit(node, ())
+    return tuple(fingerprints)
 
 
 def _literal_path(value: ast.AST) -> pathlib.Path | None:
