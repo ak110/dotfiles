@@ -342,7 +342,6 @@ _RETIRED_TERMS = (
             replacement="なし（2026年9月13日に廃止）",
             allowed=(
                 _AllowedLocation("docs/development/concepts*.md"),
-                _AllowedLocation("docs/development/concepts*.md", "2026年9月13日のユーザー指示で廃止した"),
                 _AllowedLocation("*_test.py"),
             ),
         )
@@ -696,6 +695,41 @@ def _init_repo(root: pathlib.Path, files: dict[str, str]) -> None:
 def test_retired_terms_absent_outside_allowed_locations() -> None:
     violations = _find_violations(_ROOT)
     assert not violations, "\n".join(violations)
+
+
+_UTTERANCE_CATEGORIES = ("是正", "要望", "質問", "提案", "承認", "回答", "補足")
+
+
+def _opening_utterance_categories(text: str) -> tuple[str, ...]:
+    _, _, after = text.partition("### 発話を受けた最初の応答\n")
+    section, _, _ = after.partition("\n## ")
+    declaration = next(line for line in section.splitlines() if "`分類:` と、" in line)
+    return tuple(declaration.split("`分類:` と、", 1)[1].split("のうち", 1)[0].split("・"))
+
+
+def _interpretation_utterance_categories(text: str) -> tuple[str, ...]:
+    _, _, after = text.partition("## 分類ごとの応じ方\n")
+    section, _, _ = after.partition("\n## ")
+    return tuple(line.removeprefix("### ") for line in section.splitlines() if line.startswith("### "))
+
+
+def test_current_utterance_categories_agree() -> None:
+    skills = _ROOT / "agent-toolkit" / "skills"
+    opening = _opening_utterance_categories((skills / "atk-mode" / "SKILL.md").read_text(encoding="utf-8"))
+    interpretation = _interpretation_utterance_categories(
+        (skills / "interpret-user-input" / "SKILL.md").read_text(encoding="utf-8")
+    )
+    assert opening == interpretation == _UTTERANCE_CATEGORIES
+
+
+def test_retired_utterance_category_is_distinguished_from_an_ordinary_request() -> None:
+    text = (
+        "### 発話を受けた最初の応答\n"
+        "`分類:` と、是正・要望・質問・提案・承認・回答・補足のうち選ぶ。\n"
+        "別の担当への依頼はそのまま記す。\n"
+    )
+    assert _opening_utterance_categories(text) == _UTTERANCE_CATEGORIES
+    assert _opening_utterance_categories(text.replace("・要望・", "・依頼・")) != _UTTERANCE_CATEGORIES
 
 
 def test_reader_documents_do_not_use_end_user_term() -> None:

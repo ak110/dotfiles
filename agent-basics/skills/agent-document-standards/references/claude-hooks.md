@@ -211,7 +211,7 @@ Claude Codeのauto modeのカスタムルールは`~/.claude/settings.json`の`a
 ### ルール区分
 
 - `allow`: 明示的に許可する操作
-- `soft_deny`: 標準では拒否し、ユーザーの指示や文脈に応じて許可（`clears`）する操作
+- `soft_deny`: 標準では拒否し、ユーザーの要求や文脈に応じて許可（`clears`）する操作
 - `hard_deny`: どの状況でも拒否する操作
 - `environment`: 信頼境界（対象のリポジトリ、ドメイン、バケット、クラウドサービスなど）の定義
 

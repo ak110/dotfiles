@@ -34,17 +34,26 @@ USAGE_LIMIT_PAUSE_EXIT_CODE = 86
 """時間上限を超えた場合の終了コード。`timeout`コマンドと同じ値とする。"""
 
 _TITLE = "atk run-skill"
-_USAGE_LIMIT_RESUME_PROMPT = _automated_prompt.wrap(
+_RESUME_TASK = (
     "中断前の要求・作業契約と成果を確認し、同じ実行の最初の未完了工程から作業を続けてください。"
-    "完了済みの操作はその結果を引き継いでください。",
-    source=_automated_prompt.SOURCE_RUN_SKILL,
-    kind="usage-limit-resume",
+    "完了済みの操作はその結果を引き継いでください。"
 )
 _PATH_ACTION = (
     "定期実行の環境変数`PATH`へ`atk`・`claude`・`codex`の実行ファイルの場所を加える（crontabでは`PATH=...`の行を置く）。"
     "PATHに問題が無い場合は`atk config set orchestrate_engine <engine順>`か"
     "`atk config set <engine>_execute_model <モデル>`で候補を変える"
 )
+
+
+def _resume_prompt(*, batch: bool) -> str:
+    task = _RESUME_TASK
+    if batch:
+        task += (
+            "準備済み対象の分析記録と、同じ実行IDの報告用UWIを確認してください。"
+            "分析や報告が済んでいれば再利用し、不足している工程だけを続けてください。"
+            "完了を報告する前に `atk run-script session-review-state -- finish` の成功を確認してください。"
+        )
+    return _automated_prompt.wrap(task, source=_automated_prompt.SOURCE_RUN_SKILL, kind="usage-limit-resume")
 
 
 def build_goal(skill: str, skill_args: str | None, *, launch: str | None = None) -> str:
@@ -200,6 +209,8 @@ def run_locked(
         env[mcp_environment.SESSION_START_INPUT_ENV] = startup_input.model_dump_json(
             exclude_unset=True, exclude=None if manifest else {"batch_analysis"}
         )
+    resume_prompt = _resume_prompt(batch=bool(manifest) and scope == session_review.BATCH_SCOPE)
+    launch_prompt = resume_prompt if record is not None else goal
     session_id: str | None = record.session_id if record is not None else None
     if orchestrator == "claude":
         if getattr(args, "batch_manifest", None):
@@ -221,12 +232,12 @@ def run_locked(
             model,
             "--effort",
             effort,
-            _USAGE_LIMIT_RESUME_PROMPT if record is not None else goal,
+            launch_prompt,
         ]
         argv[-1:-1] = ["--output-format", "stream-json", "--verbose"]
     elif orchestrator == "agy":
         argv = _antigravity.build_command(
-            _USAGE_LIMIT_RESUME_PROMPT if record is not None else goal,
+            launch_prompt,
             model,
             effort,
             session_id,
@@ -243,7 +254,7 @@ def run_locked(
             f"model_reasoning_effort={effort}",
             "--json",
             *([session_id] if session_id is not None else []),
-            _USAGE_LIMIT_RESUME_PROMPT if record is not None else goal,
+            launch_prompt,
         ]
     log.flush()
     codex_home = _host_homes.codex_home(env)
@@ -455,13 +466,11 @@ def run_locked(
                 "--output-format",
                 "stream-json",
                 "--verbose",
-                _USAGE_LIMIT_RESUME_PROMPT,
+                resume_prompt,
             ]
         elif orchestrator == "agy":
             assert output.thread_id is not None
-            argv = _antigravity.build_command(
-                _USAGE_LIMIT_RESUME_PROMPT, model, effort, output.thread_id, timeout=max(1, int(remaining))
-            )
+            argv = _antigravity.build_command(resume_prompt, model, effort, output.thread_id, timeout=max(1, int(remaining)))
         else:
             assert output.thread_id is not None
             argv = [
@@ -474,7 +483,7 @@ def run_locked(
                 f"model_reasoning_effort={effort}",
                 "--json",
                 output.thread_id,
-                _USAGE_LIMIT_RESUME_PROMPT,
+                resume_prompt,
             ]
 
 
