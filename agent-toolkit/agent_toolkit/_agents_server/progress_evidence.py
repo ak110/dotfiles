@@ -104,20 +104,20 @@ def _selection_document(root: pathlib.Path, path: str) -> object:
         return None
 
 
-def priority_selections(path: pathlib.Path) -> set[tuple[str, str, str, str]] | None:
+def priority_selections(path: pathlib.Path) -> list[tuple[str, str, str, str, str | None, str | None]] | None:
     from agent_toolkit._plan import selection as wi_selection  # pylint: disable=import-outside-toplevel
 
     rows = wi_selection.decisions(_selection_document(path.parent, str(path)))
     if rows is None:
         return None
-    selected = set()
+    selected = []
     for row in rows:
         if not isinstance(row, dict) or wi_selection.PRIORITY_PUBLICATION_KEY not in row:
             continue
         priority = wi_selection.priority_target(row[wi_selection.PRIORITY_PUBLICATION_KEY])
         if priority is None:
             return None
-        repo, branch = priority
+        repo, branch, head, check = priority
         name, lane = row.get(wi_selection.WI_KEY), row.get(wi_selection.LANE_KEY)
         if (
             not isinstance(name, str)
@@ -126,7 +126,7 @@ def priority_selections(path: pathlib.Path) -> set[tuple[str, str, str, str]] | 
             or not wi_selection.LANE_ID.fullmatch(lane)
         ):
             return None
-        selected.add((repo, branch, name, lane))
+        selected.append((repo, branch, name, lane, head, check))
     return selected
 
 
@@ -430,7 +430,7 @@ def _retired_priority_lane(scan: _AssignmentScan, info: ResumeInfo, inputs: dict
         return
     picked = priority_selections(selection)
     lane_label = inputs.get("レーン識別子")
-    belonging = [(branch, name) for _, branch, name, lane in picked or () if lane == lane_label]
+    belonging = [(branch, name) for _, branch, name, lane, _, _ in picked or () if lane == lane_label]
     cwd = pathlib.Path(inputs.get("統合先worktree", ""))
     stamp = checked(partial(read_timestamp, info.session_updated_at, scan.now), None)
     if not belonging or not cwd.is_absolute() or stamp is None:

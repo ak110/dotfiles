@@ -375,23 +375,31 @@ def priority_publications(
 ) -> tuple[list[dict[str, str]], list[pathlib.Path]]:
     from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle  # pylint: disable=import-outside-toplevel
 
-    selections = set()
+    selections: dict[tuple[str, str, str, str], set[tuple[str | None, tuple[pathlib.Path, str] | None]]] = {}
     unreadable = []
     for path in sorted(set(extra_selections) | assigned.selections):
         parsed = progress_evidence.priority_selections(path.absolute())
         if parsed is None:
             unreadable.append(path)
         else:
-            selections.update(parsed)
+            for repo, branch, name, lane, head, record in parsed:
+                checked_reflection = (path.absolute().parent, record) if record is not None else None
+                selections.setdefault((repo, branch, name, lane), set()).add((head, checked_reflection))
     rows = []
     for scope in progress.repositories:
         if scope.problem:
             continue
         repo = scope.repository
-        for repo_id, branch, name, lane in sorted(selections):
+        for (repo_id, branch, name, lane), evidence in sorted(selections.items()):
             if repo_id != repo.repo_id or repo.branch not in (None, branch):
                 continue
-            stage, action = progress_evidence_lifecycle.priority_publication(scope, assigned, name, lane, branch)
+            if len(evidence) == 1:
+                head, reflection = next(iter(evidence))
+                stage, action = progress_evidence_lifecycle.priority_publication(
+                    scope, assigned, name, lane, branch, expected_head=head, reflection_record=reflection
+                )
+            else:
+                stage, action = "unknown", "先行公開を指す選定原本が複数あるため同じ公開単位を照合する"
             rows.append({"target": repo.key, "branch": branch, "wi": name, "lane": lane, "stage": stage, "next_action": action})
     return rows, unreadable
 

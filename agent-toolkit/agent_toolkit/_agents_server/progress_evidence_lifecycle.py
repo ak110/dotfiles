@@ -260,7 +260,7 @@ def _record_priority_publication(assigned: Assignments, cwd: pathlib.Path, lines
     if ci_result == "CI修正待ち":
         stage = "ci_failed"
     elif ci_result == "CI成功":
-        stage = "reflected" if lines[:1] == ["公開完了"] and evidence.get("reflection") == "verified" else "awaiting_reflection"
+        stage = "awaiting_reflection"
     else:
         return
     key = repo, branch, head
@@ -299,8 +299,46 @@ def publication_problems(snapshot: ProgressWiSnapshot, assigned: Assignments) ->
     return tuple((key, issue) for key, (_, issue) in sorted(latest.items()) if issue is not None)
 
 
+def priority_reflection_verified(root: pathlib.Path, source: str, repo: str, branch: str, head: str) -> bool:
+    body = checked(partial(read_owned_evidence, root, source), "")
+    raw = evidence_field(body.splitlines(), "先行公開の反映検収", bullet=False)
+    evidence = checked(partial(json.loads, raw), None) if raw is not None else None
+    if not isinstance(evidence, dict) or (evidence.get("repository"), evidence.get("branch"), evidence.get("head")) != (
+        repo,
+        branch,
+        head,
+    ):
+        return False
+    required, hosts, runtime = evidence.get("required_hosts"), evidence.get("hosts"), evidence.get("runtime")
+    if (
+        not isinstance(required, list)
+        or not required
+        or not all(isinstance(host, str) and host for host in required)
+        or not isinstance(hosts, dict)
+        or set(required) != hosts.keys()
+        or not isinstance(runtime, dict)
+    ):
+        return False
+    return all(
+        isinstance(result, dict)
+        and result.get("head") == head
+        and all(isinstance(result.get(key), str) and result[key].strip() for key in ("version", "record"))
+        and pathlib.Path(result["record"]).is_absolute()
+        and not pathlib.Path(result["record"]).is_symlink()
+        and checked(pathlib.Path(result["record"]).is_file, False)
+        for result in [*hosts.values(), runtime]
+    )
+
+
 def priority_publication(
-    scope: RepositorySnapshot, assigned: Assignments, name: str, lane: str, branch: str
+    scope: RepositorySnapshot,
+    assigned: Assignments,
+    name: str,
+    lane: str,
+    branch: str,
+    *,
+    expected_head: str | None = None,
+    reflection_record: tuple[pathlib.Path, str] | None = None,
 ) -> tuple[str, str]:
     repo = scope.repository
     identity = repo.key, name
@@ -322,25 +360,26 @@ def priority_publication(
         assert known is not None
         integrated = known[0]
         integrated_at = assigned.integration_times.get(identity)
-    candidates = sorted(
-        (
-            (stamp, published, stage, cwd)
-            for (target, published_branch, published), (stamp, stage, cwd) in assigned.priority_publication.items()
-            if target == repo.repo_id and published_branch == branch and integrated_at is not None and stamp >= integrated_at
-        ),
-        reverse=True,
-    )
-    for _, published, stage, cwd in candidates:
-        if checked(partial(publication_common, pathlib.Path(cwd)), None) != repo.common_dir:
-            continue
-        if checked(partial(_published, repo.worktree, integrated, published), "unknown") != "published":
-            continue
-        next_action = {
-            "ci_failed": "公開担当の同じOIDのCI記録を確認し、修正から公開を再開する",
-            "awaiting_reflection": "公開担当から同じOIDのホスト別反映と稼働版の証拠を回収する",
-            "reflected": "後続担当が使う版と接続を確認する",
-        }[stage]
-        return stage, f"{published}: {next_action}"
+    if expected_head is not None and (result := assigned.priority_publication.get((repo.repo_id, branch, expected_head))):
+        stamp, stage, cwd = result
+        if (
+            integrated_at is not None
+            and stamp >= integrated_at
+            and checked(partial(publication_common, pathlib.Path(cwd)), None) == repo.common_dir
+            and checked(partial(_published, repo.worktree, integrated, expected_head), "unknown") == "published"
+        ):
+            if (
+                stage == "awaiting_reflection"
+                and reflection_record
+                and priority_reflection_verified(*reflection_record, repo.repo_id, branch, expected_head)
+            ):
+                stage = "reflected"
+            next_action = {
+                "ci_failed": "公開担当の同じOIDのCI記録を確認し、修正から公開を再開する",
+                "awaiting_reflection": "同じOIDのホスト別反映と後任の稼働版の証拠を回収する",
+                "reflected": "後続担当が使う版と接続を確認する",
+            }[stage]
+            return stage, f"{expected_head}: {next_action}"
     return "unknown", "公開担当から同じ公開単位・系統のCIと反映の証拠を回収する"
 
 
