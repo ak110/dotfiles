@@ -491,10 +491,11 @@ for (const surfaces of [[], ["desktop"], ["terminal", "desktop"]] satisfies Opti
 
 
 const ROTATING = `rotation:${"e".repeat(32)}:waiting`;
+const ROTATION_ENV = { AGENT_TOOLKIT_PROCESS_LOOP_SESSION: "1" };
 
 for (const verdict of [undefined, "unknown", `rotation:${"a".repeat(32)}:waiting`]) {
   test(`交代には現行のStop証拠が必要: ${verdict}`, async ($, on) => {
-    const { calls, writes } = engine(on, { request: ROTATING, rotationVerdict: verdict });
+    const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: verdict });
     await $.turn.complete(MAIN_TURN);
     expect(calls).not.toContain("command:exit");
     expect(writes.has(REQUEST_PATH)).toBe(false);
@@ -502,7 +503,7 @@ for (const verdict of [undefined, "unknown", `rotation:${"a".repeat(32)}:waiting
 }
 
 test("交代中の別ターンの証拠を無効にし、現行の空状態が届いてから一度だけ終了する", async ($, on) => {
-  const { calls, writes } = engine(on, { request: ROTATING, rotationVerdict: ROTATING });
+  const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING });
   on("turn.start", (_$, e) => ({ turnId: e.turnId }));
   await $.turn.start({ text: "背景処理の完了", turnId: "t2" });
   await $.turn.complete(MAIN_TURN);
@@ -515,7 +516,7 @@ test("交代中の別ターンの証拠を無効にし、現行の空状態が�
 });
 
 test("予約後の新しい入力で交代を取り消し、遅れて届くStop証拠を使わない", async ($, on) => {
-  const { calls, writes } = engine(on, { request: ROTATING, rotationVerdict: ROTATING });
+  const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING, completion: "requested" });
   on("prompt.submit", (_$, e) => ({ text: e.text }));
   await $.prompt.submit({ text: "続けて", wait: false, origin: { kind: "composer" } });
   await $.turn.complete(MAIN_TURN);
@@ -525,7 +526,7 @@ test("予約後の新しい入力で交代を取り消し、遅れて届くStop�
 
 test("中断した交代とcron回収が拒否された交代は終了しない", async ($, on) => {
   const { calls, writes } = engine(on, {
-    request: ROTATING, rotationVerdict: ROTATING, jobs: [{ id: "session-cron" }], decisions: { CronDelete: "deny" },
+    request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING, jobs: [{ id: "session-cron" }], decisions: { CronDelete: "deny" },
   });
   await $.turn.complete(MAIN_TURN);
   expect(calls).not.toContain("command:exit");

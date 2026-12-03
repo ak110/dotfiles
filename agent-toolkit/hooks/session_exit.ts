@@ -215,7 +215,8 @@ export function register(on: On): void {
   let rotationExitActive = false;
   on("prompt.submit", { text: /^/ }, async ($, e, next) => {
     inputSequence++;
-    if (e.origin.kind === "composer" && !e.text.trimStart().startsWith("<atk-auto")) {
+    if (e.origin.kind === "composer" && !e.text.trimStart().startsWith("<atk-auto") &&
+        await $.env.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") === "1") {
       const request = await statePath($, await $.session.id(), "request");
       if (request) {
         try {
@@ -232,16 +233,18 @@ export function register(on: On): void {
     if (e.agentId === undefined) {
       inputSequence++;
       mainTurn = e.turnId;
-      const sessionId = await $.session.id();
-      const request = await statePath($, sessionId, "request");
-      if (request) {
-        try {
-          if (ROTATION_REQUEST.test(await $.fs.read(request))) {
-            const verdict = await statePath($, sessionId, "rotation-verdict");
-            if (verdict) await $.fs.write(verdict, "unknown");
+      if (await $.env.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") === "1") {
+        const sessionId = await $.session.id();
+        const request = await statePath($, sessionId, "request");
+        if (request) {
+          try {
+            if (ROTATION_REQUEST.test(await $.fs.read(request))) {
+              const verdict = await statePath($, sessionId, "rotation-verdict");
+              if (verdict) await $.fs.write(verdict, "unknown");
+            }
+          } catch (error) {
+            if (!isMissing(error)) throw error;
           }
-        } catch (error) {
-          if (!isMissing(error)) throw error;
         }
       }
       await cancelCompletion($, await completionPath($));
