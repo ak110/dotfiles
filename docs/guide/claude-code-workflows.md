@@ -77,9 +77,9 @@ Claude Codeでは起動元の`atk wi process-loop`が同じ会話を圧縮して
 旧方式の再開予約の確認と取消、検証OSの意味は[WIの登録と回答](claude-code-wi.md)を参照する。
 
 登録全体を1回だけ処理する場合は、会話で `/agent-toolkit:atk-mode process-wi all-repos` を実行する。
-`atk wi process-loop --cli-subscription` を指定すると、統括CLIの準備確認・起動・再試行はサブスクリプション接続に限る。
+`atk wi process-loop --cli-subscription` を指定すると統括CLIの準備確認・起動・再試行はサブスクリプション接続に限る。
 従量課金を優先する週次予算でも切り替えず、統括が起動する委譲先の既定の接続順は変えない。
-別の接続で起動した会話を予約している場合は、サブスクリプション接続で起動した会話のIDを `atk wi process-loop resume ID` で予約し直す。
+別の接続で起動した会話を予約している場合は `atk wi process-loop resume ID` でサブスクリプション接続の会話IDを予約し直す。
 次の起動に `atk wi process-loop --cli-subscription` を指定する。
 
 `atk wi process-loop --once` は、起動した会話が終わった後に次の会話を起動しない指定である。
