@@ -317,7 +317,7 @@ export function register(on: On): void {
     }
     return next(e);
   });
-  const deliveredFailures = new Map<string, string>();
+  const cleanupWarnings = new Map<string, { note: string }>();
   on("turn.complete", async ($, e, next) => {
     const sequence = inputSequence;
     const result = await next(e);
@@ -357,10 +357,19 @@ export function register(on: On): void {
       await completeAndExit($, sessionId, e.isAborted, () => inputSequence === sequence);
       const outcome = await collectPeriodicRecheck($, sessionId, e.isAborted);
       // 未点検のturnは解消の観測に数えず、実際の成功・対象消滅で通知の既往を解く。
-      const note = outcome === undefined ? undefined : changedWarning(deliveredFailures, sessionId, outcome ?? undefined);
-      if (note) {
-        // 同じ失敗による通知ターンの反復を避け、処置できる本文を会話へ一度届ける。
-        $.clock.after(0, async () => { await startNextTurn($, note); });
+      if (outcome === null) cleanupWarnings.delete(sessionId);
+      if (outcome && cleanupWarnings.get(sessionId)?.note !== outcome) {
+        const pending = { note: outcome };
+        cleanupWarnings.set(sessionId, pending);
+        $.clock.after(0, async () => {
+          if (cleanupWarnings.get(sessionId) !== pending) return;
+          try {
+            await startNextTurn($, pending.note);
+          } catch (error) {
+            if (cleanupWarnings.get(sessionId) === pending) cleanupWarnings.delete(sessionId);
+            throw error;
+          }
+        });
       }
       return result;
     }

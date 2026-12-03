@@ -298,6 +298,50 @@ test("回収の同一失敗を省き、未点検・対象変更・解消後の�
   expect(prompts.length).toBe(4);
 });
 
+test("定期確認の回収失敗を渡せなかった時は次の失敗で再案内する", async ($, on) => {
+  const clock = mock.clock(on);
+  let attempts = 0;
+  const delivered: string[] = [];
+  on("prompt.submit", (_$, e) => {
+    attempts++;
+    if (attempts === 1) throw new Error("試験: 通知の受け渡し失敗");
+    delivered.push(e.text);
+    return { text: "" };
+  });
+  const options: Options = { recheck: "complete", deleteResponse: "deny", jobs: [{ id: "common", prompt: COMMON_PROMPT }] };
+  const { calls, writes } = engine(on, options);
+  await $.turn.complete(MAIN_TURN);
+  await clock.advance(1).catch(() => undefined);
+  expect(attempts).toBe(1);
+  expect(delivered).toEqual([]);
+  for (let repeat = 0; repeat < 2; repeat++) {
+    writes.set(RECHECK_PATH, "complete");
+    await $.turn.complete(MAIN_TURN);
+    await clock.advance(1);
+  }
+  expect(calls).toEqual(Array.from({ length: 3 }, () => ["CronList", "CronDelete:common"]).flat());
+  expect(attempts).toBe(2);
+  expect(delivered.length).toBe(1);
+  expect(delivered[0]).toContain("common");
+});
+
+test("定期確認の回収案内は予約中に同じ失敗を重ねず、対象が変われば差し替える", async ($, on) => {
+  const clock = mock.clock(on);
+  const delivered: string[] = [];
+  on("prompt.submit", (_$, e) => { delivered.push(e.text); return { text: "" }; });
+  const options: Options = { recheck: "complete", deleteResponse: "deny", jobs: [{ id: "common", prompt: COMMON_PROMPT }] };
+  const { writes } = engine(on, options);
+  await $.turn.complete(MAIN_TURN);
+  writes.set(RECHECK_PATH, "complete");
+  await $.turn.complete(MAIN_TURN);
+  options.jobs = [{ id: "other", prompt: COMMON_PROMPT }];
+  writes.set(RECHECK_PATH, "complete");
+  await $.turn.complete(MAIN_TURN);
+  await clock.advance(1);
+  expect(delivered.length).toBe(1);
+  expect(delivered[0]).toContain("other");
+});
+
 test("通常回収の削除許可がaskなら呼び出さず理由を届ける", async ($, on) => {
   const clock = mock.clock(on);
   const prompts: string[] = [];
