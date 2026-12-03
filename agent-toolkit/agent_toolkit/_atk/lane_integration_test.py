@@ -70,10 +70,12 @@ def test_verify_project_does_not_advance_integration(
     config.write_text(
         "[tool.agent-toolkit.lane-integration]\nverification = "
         + json.dumps(command)
-        + '\nverification_modes = {prepare = "--prepare-browser-evidence", check = "--check-browser-evidence"}\n',
+        + '\n[tool.agent-toolkit.lane-project-verification]\nprepare = "--prepare-browser-evidence"\n'
+        + 'check = "--check-browser-evidence"\n',
         encoding="utf-8",
     )
     head = git_repository.commit_all(worktree, "候補で使う検証を設定")
+    assert lane_integration_input.project_verification(worktree, base, head) == [([*command, base], True)]
     code, report, stderr = _invoke(
         capsys,
         "verify-project",

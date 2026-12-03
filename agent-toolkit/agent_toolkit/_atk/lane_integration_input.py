@@ -334,21 +334,22 @@ def project_verification(
         if not _lane_records.git(cwd, "ls-tree", commit, "--", "pyproject.toml"):
             continue
         project = tomllib.loads(_lane_records.git(cwd, "show", f"{commit}:pyproject.toml"))
-        policy = project.get("tool", {}).get("agent-toolkit", {}).get("lane-integration", {})
-        if not isinstance(policy, dict) or set(policy) - {"verification", "verification_modes"}:
-            raise ValueError("[tool.agent-toolkit.lane-integration]にはverificationと任意のverification_modesを指定する")
+        toolkit = project.get("tool", {}).get("agent-toolkit", {})
+        policy = toolkit.get("lane-integration", {})
+        if not isinstance(policy, dict) or set(policy) - {"verification"}:
+            raise ValueError("[tool.agent-toolkit.lane-integration]にはverificationのargvを指定する")
         if "verification" not in policy:
             continue
         argv = policy["verification"]
         if not isinstance(argv, list) or not argv or not all(isinstance(value, str) and value for value in argv):
             raise ValueError("lane-integration.verificationは空でない文字列のargv配列で指定する")
-        modes = policy.get("verification_modes", {})
+        modes = toolkit.get("lane-project-verification", {}) if operation is not None else {}
         if (
             not isinstance(modes, dict)
             or set(modes) - {"prepare", "check"}
             or not all(isinstance(value, str) and re.fullmatch(r"--[a-z][a-z0-9-]*", value) for value in modes.values())
         ):
-            raise ValueError("verification_modesにはprepare・checkに対応するオプション名を指定する")
+            raise ValueError("lane-project-verificationにはprepare・checkに対応するオプション名を指定する")
         slot_option = "--verification-manages-slot"
         key = tuple(value for value in argv if value != slot_option)
         commands[key] = ([*argv, base], slot_option not in argv, modes)

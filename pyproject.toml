@@ -116,7 +116,10 @@ verification = [
     "uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py",
     "--verification-manages-slot", "--integration-cross-contracts",
 ]
-verification_modes = { prepare = "--prepare-browser-evidence", check = "--check-browser-evidence" }
+
+[tool.agent-toolkit.lane-project-verification]
+prepare = "--prepare-browser-evidence"
+check = "--check-browser-evidence"
 
 [tool.agent-toolkit.pick-wi-check]
 # `target-seconds`は本リポジトリを処理する1回の巡回の目標所要（3時間。`.claude/skills/develop-dotfiles/references/process-wi-duration.md`）。

@@ -57,7 +57,8 @@
      引数全文を持つ旧形式の記録は再利用しない。
      検証手順を直接実行する場合は、その`record_path`を`--integration-evidence`へ渡す。
      `atk lane integrate`から同じ記録を使う場合は、検証の開始前に作業ツリー外の固定の参照パスを決め、両方に`DOTFILES_INTEGRATION_EVIDENCE`を渡す（記録が複数ならOSのパス区切りを使う）。
-     必須Chromiumの証拠は、同じ環境で `atk lane verify-project --mode prepare` と `--mode check` を使い、[レーンのブラウザー受入](verification-execution.md#レーンのブラウザー受入)に従って作成・照合する。
+     必須Chromiumの証拠は、同じ環境で `atk lane verify-project --mode prepare` と `--mode check` を使う。
+     作成・照合は `.claude/skills/develop-dotfiles/references/verification-execution.md`「レーンのブラウザー受入」に従う。
      `PYFLTR_GLOBAL_CONFIG`は両方で同じ絶対パスの設定ファイルを指定し、実行後に変更しない。
      記録を渡さない場合は横断検証を実行し、過去のrunを自動で採らない。
      追随前後で異なるのが `docs/` 配下の通常のMarkdownファイルの本文だけなら、実際の対象がそろった組み込みの `ty` の成功を再利用できる。

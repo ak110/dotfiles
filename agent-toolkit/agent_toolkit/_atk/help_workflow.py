@@ -288,7 +288,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "\n\n目的: 統合する前に証拠の作成と受理可否の確認を行う。"
             "\n利用場面: 統合先・候補・証拠参照を固定した後。"
             "\n対象と出力: 検証の記録パスを返す。Git統合、WI・選定・所有登録の更新はしない。"
-            "\n前提: プロジェクトが verification_modes を宣言し、候補と統合先が指定したHEADにあること。"
+            "\n前提: プロジェクトが lane-project-verification を宣言し、候補と統合先が指定したHEADにあること。"
             "\n復元・後始末: 統合先や候補が変わったら追随して取り直す。"
         ),
         "epilog": "実行例:\n\n  atk lane verify-project --record <所有登録> --target-worktree <絶対パス> "
