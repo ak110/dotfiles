@@ -73,7 +73,6 @@ lazy from agent_toolkit._common import commit_hook_environment, delegated_sessio
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, heredoc_substitution_commands
 lazy from agent_toolkit._common.heredocs import heredoc_bodies
-lazy from agent_toolkit._common.next_action import recover_from_failure
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
@@ -105,6 +104,19 @@ lazy from agent_toolkit._hooks.notice import (
     new_notices,
     notice_cycle,
     set_warning_session_id,
+)
+lazy from agent_toolkit._hooks.notice_render import (
+    bash_completion_record_failed,
+    review_receipt_materials,
+    unread_output_evidence,
+    unread_review_materials,
+    user_output_invalid_reference,
+)
+lazy from agent_toolkit._hooks.notice_text import (
+    BACKGROUND_OUTPUT_INCOMPLETE,
+    SHELL_BLOCK_NOT_EXECUTED_NOTICE,
+    USER_OUTPUT_CONFLICTING_BODY,
+    USER_OUTPUT_MAIN_ONLY,
 )
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
 lazy from agent_toolkit._hooks.pretooluse import intake_edit, user_facing_checks
@@ -192,21 +204,13 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
         if not is_codex and not is_antigravity_payload(payload):
             try:
                 if materials := record_delivered_bash_completion(payload):
-                    pending_notices.append(
-                        _llm_notice("レビュー返却を受領した。採否の前に次の資料を読む: " + "、".join(materials))
-                    )
+                    pending_notices.append(_llm_notice(review_receipt_materials(paths=materials)))
             except OSError, ValueError, TypeError, KeyError:
                 pending_notices.append(
                     _llm_notice(
-                        "完了通知の結果を記録できなかった。元の操作の成否とは別の記録失敗である。",
+                        bash_completion_record_failed(),
                         tag="warn",
                         removable_cause=False,
-                        fix=recover_from_failure(
-                            component="背景Bashの完了記録",
-                            evidence="完了通知の終了状態と保存出力",
-                            first_step="元の結果で成否と必要な出力を確認する",
-                            retry="元の操作は再発行せず、記録だけを回復する",
-                        ),
                     )
                 )
         if denial_notice := permission_denial_notice.next_notice(payload, session_id):
@@ -241,9 +245,8 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
         if contract_update:
             pending_notices.append(
                 _llm_notice(
-                    contract_update[0],
+                    contract_update,
                     tag="warn",
-                    fix=contract_update[1],
                     removable_cause=True,
                     escalate_on_repeat=False,
                 )
@@ -270,30 +273,20 @@ def _unread_material_notices(payload: dict, tool_name: str, tool_input: dict, se
 
     読取を観測できないホスト（Antigravityなど）でも作業を止めないためである。
     """
-    found: list[tuple[str, str]] = []
+    found = []
     if tool_name in _SHELL_TOOL_NAMES:
         from agent_toolkit._hooks.review_receipt import missing_before_response  # pylint: disable=import-outside-toplevel
 
         if missing := missing_before_response(payload, session_id, tool_input):
-            found.append(
-                (
-                    "レビュー返却が指定した資料の取得を確認できないまま、採否を記録する操作である。",
-                    f"{'、'.join(missing)}を取得し、採否が変わるなら記録を直してください。",
-                )
-            )
+            found.append(unread_review_materials(paths=missing))
     if is_send_to_user_tool(tool_name) and isinstance(message := tool_input.get("message"), str):
         from agent_toolkit._hooks.persisted_output import unread_evidence  # pylint: disable=import-outside-toplevel
 
         if unread := unread_evidence(payload, session_id, message):
-            found.append(
-                (
-                    "画面へ送る根拠に未取得の退避出力がある。",
-                    f"`{unread}`の全文を取得し、根拠が変わるなら報告を訂正してください。",
-                )
-            )
+            found.append(unread_output_evidence(path=unread))
     notices = []
-    for body, fix in found:
-        notices.append(_llm_notice(body, tag="warn", fix=fix, removable_cause=True, escalate_on_repeat=False))
+    for item in found:
+        notices.append(_llm_notice(item, tag="warn", removable_cause=True, escalate_on_repeat=False))
     return [text for text in notices if text]
 
 
@@ -302,12 +295,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     if tool_name in _MAIN_ONLY_MCP_TOOLS and (
         payload.get("agent_id") is not None or delegated_session.is_delegated(os.environ)
     ):
-        return Decision(
-            block=_block_notice(
-                "メイン専用ツールのため実行していない。表示・圧縮・反映の成功として扱わない。",
-                fix="結果本文を委譲元へ最終応答で返してください。",
-            )
-        )
+        return Decision(block=_block_notice(USER_OUTPUT_MAIN_ONLY))
     if tool_name in _MAIN_ONLY_MCP_TOOLS and tool_name.endswith("__send_to_user_preflight"):
         prerequisite = completion_prerequisite(payload, session_id)
         draft = tool_input.get("draft")
@@ -317,11 +305,11 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     hydrated = None
     if is_send_to_user_tool(tool_name) and (reference := tool_input.get("body_ref")) is not None:
         if tool_input.get("message") is not None:
-            return Decision(block=_block_notice("`message`と`body_ref`は同時に指定できない。", fix="いずれか一方を指定する。"))
+            return Decision(block=_block_notice(USER_OUTPUT_CONFLICTING_BODY))
         try:
             text = load_body_reference(session_id, reference)
         except ValueError as error:
-            return Decision(block=_block_notice(str(error), fix="同じ会話の拒否通知にある`body_ref`を指定する。"))
+            return Decision(block=_block_notice(user_output_invalid_reference(diagnostic=str(error))))
         hydrated = {key: value for key, value in tool_input.items() if key != "body_ref"} | {"message": text}
         tool_input = hydrated
     if tool_name in user_facing_checks.USER_FACING_TEXT_TOOL_NAMES:
@@ -397,12 +385,7 @@ def _emit(
         hook_output["permissionDecision"] = "deny"
         reason = decision.block
         if shell_tool:
-            reason += "\n\n" + llm_notice(
-                "このコマンドは全体が実行されていない。連結した他のコマンドの実行も、"
-                "リダイレクトや出力オプションによるファイルの作成も行われていない。\n"
-                "分割して再実行する場合は、前段が作るはずだったファイルの有無を確認してから後段を実行してください。",
-                "pretooluse",
-            )
+            reason += "\n\n" + llm_notice(SHELL_BLOCK_NOT_EXECUTED_NOTICE, "pretooluse")
         hook_output["permissionDecisionReason"] = reason
     elif decision.ask is not None and not is_codex:
         hook_output["permissionDecision"] = "ask"
@@ -549,15 +532,7 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
         if _background_task_outputs.command_reads_path(command, pending_paths):
             warnings.append(
                 _llm_notice(
-                    "未完了のバックグラウンドタスクが書き込む出力ファイルを読み取ろうとしている。",
-                    tag=_WARN_TAG,
-                    fix=(
-                        "読み取った途中経過は進捗の材料に限ってください。"
-                        "完了通知を受けた後に同じ出力ファイルを全量読み直してから結果として使ってください。"
-                    ),
-                    removable_cause=True,
-                    subject=command,
-                    escalate_on_repeat=False,
+                    BACKGROUND_OUTPUT_INCOMPLETE, tag=_WARN_TAG, removable_cause=True, subject=command, escalate_on_repeat=False
                 )
             )
     return Decision(notices=tuple(warnings))

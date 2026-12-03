@@ -10,6 +10,7 @@ from agent_toolkit._common.session_state import read_state
 from agent_toolkit._hooks import host, message_format, notice
 from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, resolve_hook_agent_id
 lazy from agent_toolkit._agents_server import delegation_ownership, handoff_wait, notice_inbox, shared_roots
+lazy from agent_toolkit._hooks.notice_render import upstream_notice_summary
 
 _FIELD = "upstream_notice_delivery"
 _LOG = logging.getLogger("agent-toolkit.hooks.upstream-notice")
@@ -74,11 +75,7 @@ def _announce(payload: dict, session_id: str) -> str:
         identified.update(fresh)
     if not new:
         return ""
-    text = notice.informational(
-        message_format.llm_notice(
-            "上り通知: " + "、".join(new) + "。 `atk agents wait` で受け取って対応してください。", "posttooluse"
-        )
-    )
+    text = notice.informational(message_format.llm_notice(upstream_notice_summary(arrivals=new), "posttooluse"))
     still_pending = identified & {name for names, _label in pending.values() for name in names}
     notice.stage_delivery(text, session_id, _FIELD, "arrivals", json.dumps(sorted(still_pending)), replace=True)
     return text

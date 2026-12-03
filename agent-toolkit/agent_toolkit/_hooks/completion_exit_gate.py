@@ -23,6 +23,7 @@ lazy from agent_toolkit._common import completion_exit, session_state
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice import block_formatter
+lazy from agent_toolkit._hooks.notice_text import COMPLETION_EXIT_REQUIRED
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session
 lazy from agent_toolkit._hooks.termination_evidence_state import (
     STATE_KEY,
@@ -34,7 +35,6 @@ lazy from agent_toolkit._hooks.termination_evidence_state import (
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_transcript
 
 TARGET_WORKS = frozenset({"add-awi-by-user", "implement", "process-user-comments"})
-_EXIT_COMMAND = "atk agents-exit-session --after-completion"
 
 
 def evaluate(payload_text: str) -> tuple[str, str]:
@@ -61,10 +61,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         return "approve", ""
     if not _requires_exit_call(state, session_id, source):
         return "approve", ""
-    return "block", block_formatter("completion_exit_gate")(
-        "このターンで完了報告を送達したが、自動終了の要求を呼んでいない。",
-        fix=f"`{_EXIT_COMMAND}`を実行してください。終了するかは同コマンドとターン終了時の判定が決めるため、その出力に従ってください。",
-    )
+    return "block", block_formatter("completion_exit_gate")(COMPLETION_EXIT_REQUIRED)
 
 
 def _requires_exit_call(state: dict[str, Any], session_id: str, source: str) -> bool:

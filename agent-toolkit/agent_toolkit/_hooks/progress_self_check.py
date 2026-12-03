@@ -36,6 +36,8 @@ lazy from agent_toolkit._atk import lane_cleanup, lane_records, status_resources
 lazy from agent_toolkit._common import markdown_headings
 lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
 lazy from agent_toolkit._hooks import work_contract
+lazy from agent_toolkit._hooks.notice_render import progress_self_check
+lazy from agent_toolkit._hooks.notice_text import PROGRESS_SELF_CHECK_DELEGATED, PROGRESS_SELF_CHECK_MAIN
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server import progress_evidence
@@ -64,12 +66,6 @@ SOURCE = "progress-self-check"
 _ORPHAN_KEEP_NOTICE_SECONDS = 24 * 60 * 60
 
 _llm_notice = _notice_formatter(SOURCE)
-
-_SELF_CHECK_NOTICE_BODY = (
-    "通知時刻は点検結果ではない。`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」で完成条件の根拠と残工程を照合し、"
-    "差があれば記録を更新して未達と処置を報告してください。"
-)
-_DELEGATED_NOTICE_BODY = "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
 
 _THROUGHPUT_WINDOW = 3 * 60 * 60
 _TARGET_CHECK_INTERVAL = 60 * 60
@@ -546,15 +542,9 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
 
     if not update_state(session_id, update) or elapsed is None:
         return None
-    elapsed_text = (
-        f"この主体の初回観測から{format_elapsed(elapsed)}たった。"
-        if elapsed >= 0
-        else "初回観測の保存時刻が通知生成時刻より後にあるため、経過時間は不明。"
-    )
     main_agent = is_main_agent_context(payload)
     parent_notice = main_agent and not is_delegated(os.environ)
-    instruction = _SELF_CHECK_NOTICE_BODY if parent_notice else _DELEGATED_NOTICE_BODY
-    previous_text = f"前回の通知から{format_elapsed(since_notice)}たった。" if since_notice is not None else ""
+    instruction = PROGRESS_SELF_CHECK_MAIN if parent_notice else PROGRESS_SELF_CHECK_DELEGATED
     is_process_loop = parent_notice and process_loop_session.is_identified_process_loop_session(session_id, os.environ)
     new_wis, answered = "", ""
     if is_process_loop:
@@ -574,7 +564,12 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
     substance = corrections + new_wis + instruction + orphans + load
     with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
         text = _llm_notice(
-            elapsed_text + previous_text + substance + answered,
+            progress_self_check(
+                elapsed=format_elapsed(elapsed) if elapsed >= 0 else None,
+                previous=format_elapsed(since_notice) if since_notice is not None else None,
+                substance=substance,
+                answered=answered,
+            ),
             tag="notice",
             repeat_identity=substance if not answered else f"{current_time}\n{substance}{answered}",
         )

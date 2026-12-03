@@ -496,7 +496,10 @@ def _parse_timestamp(value: str) -> datetime.datetime:
 
 
 def _record_timestamp(record: _Record) -> datetime.datetime | None:
-    value = record.entry.get("timestamp")
+    return _timestamp_value(record.entry.get("timestamp"))
+
+
+def _timestamp_value(value: object) -> datetime.datetime | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return datetime.datetime.fromtimestamp(value / 1000, datetime.UTC)
     if not isinstance(value, str):

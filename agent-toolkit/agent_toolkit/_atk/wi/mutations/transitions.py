@@ -25,6 +25,7 @@ from agent_toolkit._atk.wi.mutations.targets import (
     atomic_write_text,
     commit_values_by_path,
 )
+lazy from agent_toolkit._atk.wi import revision as _revision
 
 
 def _update_transition_metadata(
@@ -145,6 +146,7 @@ def transition_entries(
     force: bool = False,
     state: str | None = None,
     expected_content: str | None = None,
+    expected_revision: str | None = None,
     cooldown_days: int | None = None,
     local_worktree: pathlib.Path | None = None,
     skip_push: bool = False,
@@ -161,6 +163,10 @@ def transition_entries(
         expected_content=expected_content,
         cooldown_days=cooldown_days,
     )
+    if expected_revision is not None and (
+        action not in {"adopt", "reject"} or storage.local_only or skip_push or len(filenames) != 1
+    ):
+        raise ValueError("更新版の照合は同期を省略しない1件の採否で使用してください")
     inbox_dir = private_notes / WI_STATE_INBOX
     _wi_filenames.validate_filenames_only(filenames, inbox_dir)
     with storage.mutation(private_notes, push_pending=True, skip_push=skip_push) as mutation:
@@ -181,6 +187,9 @@ def transition_entries(
             cooldown_days=cooldown_days,
             force=force,
         )
+        if expected_revision is not None:
+            _wi_sync.ensure_guarded_update_clean(private_notes)
+            _revision.verify(private_notes, paths[0], expected_revision)
         commit_values: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None] = (
             commit_values_by_path(paths, commit, local_worktree, discover=action == "adopt")
             if action in {"adopt", "reject"}
@@ -208,6 +217,12 @@ def transition_entries(
         changed = [str(path.relative_to(private_notes)) for path in (*paths, *attachment_paths)]
         if action == "start-processing":
             mutation.commit(message, changed, exclusive_claim=True)
+        elif expected_revision is not None:
+
+            def verify_upstream() -> None:
+                _revision.verify(private_notes, paths[0], expected_revision, upstream=True)
+
+            mutation.commit_guarded(message, changed, verify_upstream)
         else:
             mutation.commit(message, changed)
     return [path.name for path in paths]

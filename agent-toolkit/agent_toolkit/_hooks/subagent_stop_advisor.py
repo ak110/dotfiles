@@ -9,6 +9,7 @@ import json
 
 # pylint: disable-next=wrong-import-position,import-error
 from agent_toolkit._hooks.notice import begin_delivery, emit_response, formatter  # noqa: E402
+lazy from agent_toolkit._hooks.notice_text import SUBAGENT_EMPTY_RESULT
 
 _HOOK_ID = "subagent-stop"
 
@@ -34,10 +35,9 @@ def main(payload_text: str) -> int:
     begin_delivery()
     if _is_empty_completion_report(payload.get("last_assistant_message")):
         reason = _notice(
-            "委譲元へ返す最終応答の本文が空である。",
+            SUBAGENT_EMPTY_RESULT,
             tag="warn",
             removable_cause=True,
-            fix="委譲元で成果・判断・未達を確認してください。",
         )
         emit_response({"systemMessage": reason})
         return 0

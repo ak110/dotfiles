@@ -96,6 +96,19 @@ def test_hook_announces_own_inbox_until_wait_collects(tmp_path, monkeypatch, cap
     assert "上り通知" not in _hook(tmp_path)
 
 
+def test_hook_summarizes_many_senders_without_consuming_their_notices(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    (tmp_path / "tmp").mkdir()
+    state_root = state_paths.state_dir()
+    notice_files = [_own_child(state_root, f"sender-{i}", "本文") for i in range(6)]
+
+    rendered = _hook(tmp_path)
+    assert "sender-0" in rendered and "sender-5" not in rendered
+    assert "ほか1担当" in rendered and "atk agents wait" in rendered
+    assert all(path.is_file() for path in notice_files)
+    assert "上り通知" not in _hook(tmp_path)
+
+
 def test_hook_skips_senders_of_a_running_wait_and_announces_others(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     (tmp_path / "tmp").mkdir()

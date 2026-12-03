@@ -16,6 +16,7 @@ lazy from agent_toolkit._common.bash_invocations import (
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments, split_bash_segments
 lazy from agent_toolkit._common.shell_tokens import split_words
 lazy from agent_toolkit._common.uv_arguments import is_python_token
+lazy from agent_toolkit._hooks.notice_text import PROCESS_OWNER_NOT_CONFIRMED, PROCESS_SEARCH_MATCHES_SELF
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import git_subcommand_tokens
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import (
@@ -225,14 +226,7 @@ def _check_bash_process_kill_by_pattern(command: str) -> str | None:
     未知のラッパーへ語を独立した引数で渡す形は見逃すが、規範の保護が主であり、誤遮断を避けるため許容する。
     """
     if any(_has_process_kill_command(source) for source in (command, *heredoc_substitution_commands(command))):
-        return _block_notice(
-            "blocked: パターン一致によるプロセス終了（`pkill`／`killall`）は、対象プロセスの所有を確認できないため禁止する。",
-            fix=(
-                "自身が起動しPIDで特定したプロセスに対して`kill <PID>`を使ってください。"
-                "遮断対象はコマンド名・起動引数・コマンド置換・変数展開したコマンド名・実行名の本文に限る。"
-                "検索・表示するだけなら、そのコマンドの引数へ語を移すか、`p[k]ill`のように文字クラスで書いてください。"
-            ),
-        )
+        return _block_notice(PROCESS_OWNER_NOT_CONFIRMED)
     return None
 
 
@@ -334,15 +328,5 @@ def _check_bash_self_matching_pgrep(command: str) -> str | None:
         except re.error:
             continue
         if matches_itself:
-            return _llm_notice(
-                "`pgrep -f`のパターンがこのコマンド自身の本文に一致するため、"
-                "コマンドを実行するシェル自身を検出し、待機や判定が誤る。",
-                tag="warn",
-                removable_cause=True,
-                fix=(
-                    "自身が起動したプロセスは起動時のPID（`$!`）か、"
-                    "ホストのバックグラウンド実行・`atk agents wait`の識別子で待ってください。"
-                    "プロセスの一覧が必要なら、`[p]ytest`のように先頭の1文字を文字クラスで書き、パターンが本文に一致しない形にしてください。"
-                ),
-            )
+            return _llm_notice(PROCESS_SEARCH_MATCHES_SELF, tag="warn", removable_cause=True)
     return None

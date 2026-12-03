@@ -50,7 +50,8 @@
 
 ## 処理中に確定した必須是正レーン
 
-1. 処理中に加えた対象WIは、`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」で分類と処理開始の手続きを終えてから、本節の基準でレーンへ割り当てる。
+1. 処理中に加えた対象WIは、`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」で分類してから、本節の基準でレーンへ割り当てる。
+   通常AWIは担当が作業に着手するまでは `inbox` を保つ。
    受け入れるのは、明示の追加と、目標の明示がある実行で`agent-toolkit:process-wi/references/process-wi-selection.md`「明示された目標からの実行」で具体化した必要作業である。
    常駐では、本書「常駐中の取り込み」で選んだ候補（最小修正の後に残る正式対応AWIを含む）も受け入れる。
    未回答のUWIと未確定の要求は、回答や確定の後に判定し直す。

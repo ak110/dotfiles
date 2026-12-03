@@ -14,6 +14,8 @@ from agent_toolkit._hooks.host import is_antigravity_payload
 from agent_toolkit._hooks.notice import formatter
 from agent_toolkit._hooks.stop_session import append_stop_log, parse_stop_session
 lazy from agent_toolkit._hooks import agents_server_session_advisor, clock_claims
+lazy from agent_toolkit._hooks.notice_render import completion_outstanding, completion_retained
+lazy from agent_toolkit._hooks.notice_text import COMPLETION_DELEGATION_UNAVAILABLE, COMPLETION_NO_SESSION
 
 _notice = formatter("completion_report_gate")
 
@@ -40,11 +42,7 @@ def retained_item_notice(text: str) -> str:
     if not suspect:
         return ""
     return _notice(
-        f"完了報告の見送りに再確認が必要な候補が{len(suspect)}件ある（例: {suspect[0][:160]}）。",
-        fix=(
-            "依頼と認可の範囲で確認できる項目は現物を確かめ、確認結果に沿って処置してから報告してください。"
-            "確認できない項目は足りない認可・入力・環境と再開条件を示し、確認した見送りと分けてください。"
-        ),
+        completion_retained(item_count=len(suspect), first_item=suspect[0]),
         tag="warn",
         removable_cause=True,
         subject="\n".join(suspect),
@@ -53,23 +51,15 @@ def retained_item_notice(text: str) -> str:
 
 def completion_prerequisite(payload: dict, session_id: str) -> str | None:
     if not session_id:
-        return _notice(
-            "完了報告の会話を特定できない。", fix="この会話の送達ツールを読み直す。", tag="warn", removable_cause=False
-        )
+        return _notice(COMPLETION_NO_SESSION, tag="warn", removable_cause=False)
     try:
         pending = agents_server_session_advisor.outstanding_before_completion(session_id, resolve_hook_agent_id(payload))
     except Exception as error:  # noqa: BLE001 -- 状態照会の障害で送達や終了を止めない
         _log_check_error(session_id, "delegation", error)
-        return _notice(
-            "委譲結果の回収状況を確認できない。",
-            fix="未確認の結果があれば、その旨を報告に含めてください。",
-            tag="warn",
-            removable_cause=False,
-        )
+        return _notice(COMPLETION_DELEGATION_UNAVAILABLE, tag="warn", removable_cause=False)
     if pending:
         return _notice(
-            f"委譲先の未回収の結果または応答待ちがある。\n{pending}",
-            fix="未回収の結果を`atk agents wait`で受け取り、応答待ちの担当へ指示を返してください。",
+            completion_outstanding(pending=pending),
             tag="warn",
             removable_cause=True,
         )

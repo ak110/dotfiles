@@ -35,7 +35,10 @@ def resolve_worktrees(entries: Iterable[Worktree]) -> dict[pathlib.Path, Worktre
 
 
 def owning_resolved_worktree(path: pathlib.Path, resolved: dict[pathlib.Path, Worktree]) -> Worktree | None:
-    canonical = path.resolve()
+    return owning_canonical_worktree(path.resolve(), resolved)
+
+
+def owning_canonical_worktree(canonical: pathlib.Path, resolved: dict[pathlib.Path, Worktree]) -> Worktree | None:
     for candidate in itertools.chain((canonical,), canonical.parents):
         if (owner := resolved.get(candidate)) is not None:
             return owner

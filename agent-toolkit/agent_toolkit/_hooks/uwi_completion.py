@@ -22,6 +22,7 @@ lazy from agent_toolkit._atk.wi.layout import entry_path, entry_state_from_metad
 lazy from agent_toolkit._common import uwi_watch as _uwi_watch
 lazy from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._common.session_state import read_state, update_state
+lazy from agent_toolkit._hooks import notice_render
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID
 
 _SCAN_ANSWERED_KEYS = ("uwi_answered_by_repo", "tbd_answered_by_repo")
@@ -176,8 +177,4 @@ def build_notice(session_id: str) -> str | None:
     if not finished or not _discard(session_id, finished, answered) or not answered:
         return None
 
-    found = "".join(
-        f"リポジトリ{target_repo}に新たに回答されたUWIがある: {', '.join(filenames)}。"
-        for target_repo, filenames in sorted(answered.items())
-    )
-    return f"{found}`agent-toolkit:manage-wi/references/answer-transitions.md`「回答後の状態遷移」に従って反映してください。"
+    return notice_render.uwi_answered(answered=answered)

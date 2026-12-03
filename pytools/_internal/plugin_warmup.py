@@ -200,7 +200,7 @@ def prepare_targets(targets: Callable[[], list[Path]], *, tag: str) -> PreparedT
         python = _find_python(uv)
     except (OSError, ValueError) as error:
         return PreparedTargets([], failures=tuple(f"{target}: Pythonの解決に失敗: {error}" for target in paths))
-    prepared: dict[Path, CommandOutcome | None] = {}
+    prepared: dict[Path, CommandOutcome] = {}
     commands: list[list[str]] = []
     legacy: list[Path] = []
     failures: list[str] = []
@@ -215,14 +215,11 @@ def prepare_targets(targets: Callable[[], list[Path]], *, tag: str) -> PreparedT
             legacy.append(target)
             continue
         if key not in prepared:
-            if plugin_environment.prepared_environment_python(key) is not None:
-                prepared[key] = None
-            else:
-                result = _run_command([*bootstrap, "--prepare", str(target)], retry_dependencies=True)
-                result.report(target=log_format.home_short(target), tag=tag)
-                prepared[key] = result
+            result = _run_command([*bootstrap, "--prepare", str(target)], retry_dependencies=True)
+            result.report(target=log_format.home_short(target), tag=tag)
+            prepared[key] = result
         result = prepared[key]
-        if result is None or result.ok:
+        if result.ok:
             commands.append([*bootstrap, str(target)])
         else:
             failures.append(f"{target}: 共有依存環境の準備（--prepare）に失敗: {result.failure_reason()}")

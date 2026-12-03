@@ -47,8 +47,6 @@ import json
 import os
 import re
 
-from agent_toolkit._common.next_action import recover_from_failure
-
 # pylint: disable-next=wrong-import-position,import-error
 from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
 from agent_toolkit._hooks.notice import (
@@ -60,10 +58,7 @@ from agent_toolkit._hooks.notice import (
     set_warning_session_id,
 )
 from agent_toolkit._hooks.notice import formatter as _notice_formatter  # noqa: E402
-from agent_toolkit._hooks.posttooluse import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
-    UTTERANCE_UNDERSTANDING_NOTICE_BODY,
-    content_notices,
-)
+from agent_toolkit._hooks.posttooluse import content_notices  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 lazy from agent_toolkit._common import (
     automated_prompt,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
     skill_modes,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
@@ -79,10 +74,11 @@ lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: 
     set_process_wi_invoked,
     update_state,
 )
+lazy from agent_toolkit._hooks import notice_render, session_title, termination_evidence, work_contract
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
-lazy from agent_toolkit._hooks import session_title, termination_evidence, work_contract
 lazy from agent_toolkit._hooks.background_task_outputs import remember_completion_prompt
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+lazy from agent_toolkit._hooks.notice_text import TASK_COMPLETION_RESUMED, UNDERSTAND_UTTERANCE
 lazy from agent_toolkit._hooks.pretooluse import intake_edit
 
 _SKILL_COMMAND_PATTERN = re.compile(r"\A(?:agent-toolkit:)?([A-Za-z0-9][A-Za-z0-9_-]*)\b")
@@ -143,24 +139,17 @@ def _work_contract_notice(body: str, version: str) -> str:
 def _utterance_notice() -> str:
     """発話への初動の案内を、同じコンテキスト（セッションの開始か会話の圧縮の後）で最初の実ユーザー入力にだけ届ける。
 
-    同じ文面を入力ごとに届けると読み飛ばされやすくなり、警告を含む通知全体が軽く扱われた（2026年11月25日の分析）。
+    同じ文面を入力ごとに届けると注意を引かなくなり、警告を含む通知全体が軽く扱われた（2026年11月25日の分析）。
     重複抑止の記録は、コンテキストを失うSessionStartで`rules_context`が消すため、圧縮の後は再び届く。 pyfltr: allow-comment
     """
-    return informational(_llm_notice(UTTERANCE_UNDERSTANDING_NOTICE_BODY))
+    return informational(_llm_notice(UNDERSTAND_UTTERANCE))
 
 
 def _entry_work_notice(session_id: str, full_name: str, arguments: str | None) -> str:
     resolve_notice(session_id, "user_prompt_submit", "_entry_work_notice")
     work = full_name.removeprefix("agent-toolkit:")
     mode, _ = skill_modes.split_mode(full_name, arguments)
-    mode_notice = f"続く `{mode}` はモードの指定である。" if mode else ""
-    return informational(
-        _llm_notice(
-            f"起動入力の先頭の語 `{work}` は作業の指定である。"
-            f"スキル`agent-toolkit:{work}`を起動し、その手順に従ってください。"
-            f"{mode_notice}指定の後ろにある本文だけを入力として扱ってください。"
-        )
-    )
+    return informational(_llm_notice(notice_render.entry_work(work=work, mode=mode)))
 
 
 def main(payload_text: str) -> int:
@@ -206,15 +195,9 @@ def main(payload_text: str) -> int:
     except (OSError, ValueError, TypeError, KeyError) as error:
         initial_notices.append(
             _llm_notice(
-                f"今回のユーザー発話を、作業終了時の確認に使う記録へ残せなかった: {error}",
+                notice_render.utterance_record_failed(error=str(error)),
                 tag="warn",
                 removable_cause=False,
-                fix=recover_from_failure(
-                    component="発話の記録",
-                    evidence="会話の原文と記録の診断",
-                    first_step="原文から現在の要求を確認して保持する",
-                    retry="発話を再送せず、欠けた記録だけを回復する",
-                ),
             )
         )
 
@@ -233,17 +216,7 @@ def main(payload_text: str) -> int:
         if not is_codex and not is_antigravity_payload(payload):
             remember_completion_prompt(payload, prompt)
         if not is_codex_payload(payload):
-            harness_notices.append(
-                informational(
-                    _llm_notice(
-                        "このターンは`Claude Code`のバックグラウンドタスク完了の自動通知で始まった。"
-                        "ユーザーの発話ではない。"
-                        "通知が示す保存出力と終了状態を回収し、未終了の担当には有効な待機か自動再開を保ってください。"
-                        "前のターンの終了は、このターンのツール操作を禁じない。",
-                        tag="notice",
-                    )
-                )
-            )
+            harness_notices.append(informational(_llm_notice(TASK_COMPLETION_RESUMED, tag="notice")))
         if self_check_notice is not None:
             harness_notices.append(self_check_notice)
         if report_notice:
@@ -259,15 +232,9 @@ def main(payload_text: str) -> int:
         except (OSError, ValueError) as error:
             notices.append(
                 _llm_notice(
-                    f"今回のユーザー発話と現行の作業契約との対応を記録できない: {error}",
+                    notice_render.utterance_work_contract_record_failed(error=str(error)),
                     tag="warn",
                     removable_cause=False,
-                    fix=recover_from_failure(
-                        component="作業契約の記録",
-                        evidence="会話の原文と記録の診断",
-                        first_step="原文から現在の要求を確認して保持する",
-                        retry="発話を再送せず、欠けた記録だけを回復する",
-                    ),
                 )
             )
         else:

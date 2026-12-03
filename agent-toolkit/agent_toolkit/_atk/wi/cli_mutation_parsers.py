@@ -311,6 +311,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
             "--allとは併用できない。"
         ),
     )
+    reject.add_argument("--expect-revision", metavar="OID", help="同期後も単一WIの更新版が一致する場合だけ不採用にする。")
     _arguments.add_bulk_transition_args(reject, action_label="不採用")
     _arguments.add_target_repo_arg(
         reject,

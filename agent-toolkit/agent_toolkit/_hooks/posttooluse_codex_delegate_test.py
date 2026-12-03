@@ -69,7 +69,7 @@ def test_codex_delegate_hook_reports_ambiguous_writer_aliases(
     output = json.loads(capsys.readouterr().out)
     context = output["hookSpecificOutput"]["additionalContext"]
     assert exit_code == 0
-    assert "agents_serverの待機対象を登録できない" in context
+    assert "`agents_server`の待機対象を登録できない" in context
     assert "書込主体を一意に解決できません" in context
     assert "`atk agents wait`はこのセッションを待機対象として扱わないため" in context
     assert "`show`" in context

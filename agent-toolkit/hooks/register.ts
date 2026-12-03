@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from "claude-code";
 
-import { automatedMessage, startNextTurn } from "./automated_message.ts";
+import { runtimeNotices, sendRouteNotice, startNextTurn } from "./automated_message.ts";
 import { register as registerCompactConversation } from "./compact_conversation.ts";
 import { exitStatePath, register as registerSessionExit } from "./session_exit.ts";
 import { register as registerUsageLimitResume } from "./usage_limit_resume.ts";
@@ -43,10 +43,7 @@ export const register: Register = (on) => {
     const route = listed ? "contract" : "search";
     if ((await $.state.get(key)).value === route) return next(e);
     await $.state.set(key, route);
-    const notice = automatedMessage(listed ? "send-to-user-contract" : "send-to-user-search", "notice",
-      "後にツール呼び出しが続く本文は `send_to_user`、最後の回答は通常のテキスト。送った本文は繰り返さない。" +
-      (listed ? `REPL: \`await tools['${SEND_TO_USER}']({message})\`。` : `検索対象: \`${SEND_TO_USER}\`。`) +
-      "送信する長い完了報告の前は `send_to_user_preflight`。ツールの検索は `searchTools`。質問は `AskUserQuestion`。");
+    const notice = sendRouteNotice({ tool: SEND_TO_USER, listed });
     return next({ ...e, context: [...(e.context ?? []), notice] });
   });
   on("session.start", async ($, e, next) => {
@@ -72,7 +69,7 @@ export const register: Register = (on) => {
       if (waits !== undefined && !usageLimitSession.delegated) {
         await $.fs.write(restart, JSON.stringify({ phase: "resumed", waits }));
         $.clock.after(0, async () => {
-          await startNextTurn($, automatedMessage("runtime-restart", "notice", "再起動後の会話を再開した。停止済み待機の識別: " + JSON.stringify(waits) + "。保持した作業記録と委譲先の状態を確認し、引数なしのatk agents waitを背景で発行し直して結果を回収せよ。未完了の工程から続けよ。"));
+          await startNextTurn($, runtimeNotices.restarted({ waits, recordPath: restart }));
         });
       }
     }

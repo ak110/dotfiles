@@ -106,6 +106,9 @@ def _report_user_fields(private_notes: pathlib.Path, filenames: list[str]) -> No
 
 
 def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
+    expected_revision = getattr(args, "expect_revision", None)
+    if expected_revision is not None and (args.all or args.skip_push or len(args.filenames) != 1):
+        raise ValueError("--expect-revisionは同期を省略せずにファイル名1件を指定してください")
     if args.all:
         filenames = _bulk_transition(args, private_notes, now, action="adopt")
         if filenames:
@@ -128,6 +131,7 @@ def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: dateti
         commit=args.commit,
         local_worktree=local_worktree,
         skip_push=args.skip_push,
+        expected_revision=expected_revision,
         inbox_with_commit=inbox_with_commit,
         effect_check=getattr(args, "effect_check", None),
         effect_check_reason=getattr(args, "effect_check_reason", None),
@@ -140,6 +144,9 @@ def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: dateti
 
 
 def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
+    expected_revision = getattr(args, "expect_revision", None)
+    if expected_revision is not None and (args.all or args.skip_push or len(args.filenames) != 1):
+        raise ValueError("--expect-revisionは同期を省略せずにファイル名1件を指定してください")
     if args.all:
         filenames = _bulk_transition(args, private_notes, now, action="reject")
         if filenames:
@@ -162,6 +169,7 @@ def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
         state=WI_STATE_INBOX if args.if_inbox else None,
         local_worktree=local_worktree,
         skip_push=args.skip_push,
+        expected_revision=expected_revision,
     )
     _outcome.report_success(f"{len(filenames)}件をrejectedへ移した")
     for filename in filenames:

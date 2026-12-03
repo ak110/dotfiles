@@ -35,6 +35,8 @@ lazy from agent_toolkit._common.runtime_inserted import report_lines
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work_from_payload
+lazy from agent_toolkit._hooks.notice_render import skill_report_unsaved
+lazy from agent_toolkit._hooks.notice_text import SKILL_TRIAL_SAVE_TARGET_MISSING
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session as _parse_stop_session
 lazy from agent_toolkit._hooks.termination_evidence_state import completion_playbook_path
@@ -43,10 +45,6 @@ _HOOK_ID = "run_skill_report_gate"
 
 # run-skillの起動元が渡す実行識別子の環境変数。
 RUN_ID_ENV = "AGENT_TOOLKIT_RUN_SKILL_ID"
-
-_REASON_BODY = """\
-`atk run-skill`が起動したこのセッションで、この実行の報告用UWIの保存（コミットと必要なプッシュ）を確認できない。
-作業の完了・未完了は判定していない。"""
 
 _notice = formatter(_HOOK_ID)
 _EVIDENCE_DELIVERY_FAILED = "画面の証拠を引き渡せなかった:"
@@ -99,12 +97,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         notes = run_skill_isolation.report_destination(_private_notes.default_private_notes())
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         append_stop_log(session_id, "run_skill_report_check_error", {**checked, "error": str(error)})
-        return "notify_user", _notice(
-            "観測用の`run-skill`の保存先を確認できない。",
-            tag="warn",
-            removable_cause=True,
-            fix="報告を保存せず、起動元で実行記録と隔離環境を確認してください。",
-        )
+        return "notify_user", _notice(SKILL_TRIAL_SAVE_TARGET_MISSING, tag="warn", removable_cause=True)
     confirmed_unsynced = False
     try:
         gap = _wi_add.check_run_report_sync(notes, run_id=run_id, scope=scope)
@@ -132,13 +125,8 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         {**checked, "scope": scope, "report_check": "unsaved" if confirmed_unsynced else "unknown"},
     )
     reason = _notice(
-        _REASON_BODY,
+        skill_report_unsaved(playbook=str(completion_playbook_path())),
         tag="warn",
         removable_cause=True,
-        fix=(
-            f"残る工程を進めた上で、完了報告の手順書`{completion_playbook_path()}`を全文読み、"
-            "その手順で報告用UWIを保存してコミット・プッシュしてください。"
-            "前提不足などで完了できない場合も、未完了の内容を報告用UWIへ保存してから終えてください。"
-        ),
     )
     return "notify_user", reason

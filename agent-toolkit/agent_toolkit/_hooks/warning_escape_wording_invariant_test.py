@@ -5,6 +5,7 @@
 当たらないと判断した時は、根拠を`hook通知への対応:`の行に書かせる文面にする。 pyfltr: allow-comment
 """
 
+import ast
 import pathlib
 import re
 
@@ -24,11 +25,22 @@ def test_sources_are_found() -> None:
     assert len(_sources()) >= 50
 
 
+def _candidate_lines(path: pathlib.Path) -> list[tuple[int, str]]:
+    source = path.read_text(encoding="utf-8")
+    if path.name == "notice_text.py":
+        return [
+            (node.lineno, node.value)
+            for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        ]
+    return list(enumerate(source.splitlines(), start=1))
+
+
 def test_warnings_do_not_leave_the_decision_to_the_receiver() -> None:
     found = [
         f"{path.relative_to(_ROOT)}:{number}"
         for path in _sources()
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1)
+        for number, line in _candidate_lines(path)
         if _ESCAPE.search(line)
     ]
     assert found == [], "当たらないと判断した時は根拠を`hook通知への対応:`の行に書かせる文面にする"

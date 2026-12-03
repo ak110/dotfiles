@@ -9,6 +9,7 @@ from agent_toolkit._hooks import notice
 from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._common.atomic_file import atomic_write
+lazy from agent_toolkit._hooks import notice_render, notice_text
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -17,7 +18,6 @@ if TYPE_CHECKING:
 
 NOTICE_BODY_CHARS = 3_000
 HOOK_CONTEXT_CHARS = 6_000
-OVER_LIMIT_MARKER = "hookの出力上限を超過。"
 _REFERENCE_CHARS = 1_000
 _BLOCK_INLINE_LIMIT = 1_000
 
@@ -91,28 +91,24 @@ class _Reference:
         try:
             save_if_missing(self.path, self.full, atomic_write)
         except (OSError, ValueError) as error:
-            return _unavailable(f"詳細を保存できなかった（{type(error).__name__}）。", self.source, self.kind)
+            return llm_notice(
+                notice_render.hook_output_save_failed(error_type=type(error).__name__), self.source, tag=self.kind
+            )
         notice.transfer_delivery(self.full, self.preview)
         return self.preview
 
 
-def _unavailable(message: str, source: str, kind: str) -> str:
-    return llm_notice(OVER_LIMIT_MARKER + message, source, tag=kind)
-
-
 def _reference(full: str, session_id: str, *, source: str = "hook", kind: str = "notice") -> str | _Reference:
     if not session_id:
-        return _unavailable("会話IDが無いため詳細を保存できなかった。", source, kind)
+        return llm_notice(notice_text.HOOK_OUTPUT_NO_SESSION_NOTICE, source, tag=kind)
     try:
         directory = managed_temp.resolve_session_temp(session_id)
         path = directory / f"hook-context-{hashlib.sha256(full.encode()).hexdigest()}.md"
     except (OSError, ValueError, managed_temp.ManagedTempError) as error:
-        return _unavailable(f"詳細を保存できなかった（{type(error).__name__}）。", source, kind)
-    preview = llm_notice(
-        OVER_LIMIT_MARKER + f"退避した本文: `{path}`。必要な通知を読むにはこのファイルを開いてください。", source, tag=kind
-    )
+        return llm_notice(notice_render.hook_output_save_failed(error_type=type(error).__name__), source, tag=kind)
+    preview = llm_notice(notice_render.hook_output_reference(path=str(path)), source, tag=kind)
     if len(preview) > _REFERENCE_CHARS:
-        return _unavailable("詳細の保存先パスが長すぎるため参照を返せなかった。", "hook", "notice")
+        return llm_notice(notice_text.HOOK_OUTPUT_PATH_TOO_LONG_NOTICE, "hook", tag="notice")
     return _Reference(preview, full, path, source, kind)
 
 

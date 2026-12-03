@@ -265,3 +265,47 @@ def test_agents_wait_does_not_notify_short_codex_api_retry(
     response = json.loads(capsys.readouterr().out)
     assert "api_error" in response
     assert "handoff_from" not in response["next_action"]
+
+
+def test_agents_wait_reuses_diagnostic_projection_for_many_targets(
+    wait_environment: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first_at = _seconds_ago(state.API_RETRY_NOTICE_SECONDS + 60)
+    path = _write_own_status(
+        wait_environment,
+        [{"session_id": f"session-{index:02d}"} for index in range(32)]
+        + [{**_codex_retrying(first_at), "session_id": "session-z", "label": "retrying"}],
+    )
+    reads = 0
+    original = agents_wait._read_sessions
+
+    def read(candidate: pathlib.Path) -> list[dict[str, object]] | None:
+        nonlocal reads
+        if candidate == path:
+            reads += 1
+        return original(candidate)
+
+    monkeypatch.setattr(agents_wait, "_read_sessions", read)
+    assert _wait_for_session_1_result(wait_environment) == 0
+    response = json.loads(capsys.readouterr().out)
+    assert response["session_id"] == "session-z"
+    assert response["label"] == "retrying"
+    assert "handoff_from" in response["next_action"]
+    assert reads < 8
+
+
+def test_retry_diagnosis_prefers_first_valid_row_and_reads_again_next_pass(tmp_path: pathlib.Path) -> None:
+    invalid, first, later = (tmp_path / name for name in ("invalid.json", "first.json", "later.json"))
+    cleared = {"session_id": "session-1", "engine": "codex"}
+    retry = _codex_retrying(_seconds_ago(300))
+    invalid.write_text(json.dumps({"version": 1, "sessions": [retry, None]}), encoding="utf-8")
+    first.write_text(json.dumps({"version": 1, "sessions": [cleared, retry]}), encoding="utf-8")
+    later.write_text(json.dumps({"version": 1, "sessions": [retry]}), encoding="utf-8")
+
+    paths = [invalid, first, later]
+    snapshot = agents_wait._WaitRetryStatus(paths)
+    assert snapshot.find("session-1") == cleared
+    assert snapshot.find("unknown") is None
+    first.write_text(json.dumps({"version": 1, "sessions": []}), encoding="utf-8")
+    assert snapshot.find("session-1") == cleared
+    assert agents_wait._WaitRetryStatus(paths).find("session-1") == retry

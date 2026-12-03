@@ -1,5 +1,5 @@
 import type { EngineInterface, On } from "claude-code";
-import { automatedMessage, startNextTurn } from "./automated_message.ts";
+import { runtimeNotices, startNextTurn } from "./automated_message.ts";
 import type { RuntimeChange } from "./state.d.ts";
 
 const key = { plugin: "agent-toolkit", key: "runtimeChange" } as const;
@@ -64,9 +64,7 @@ async function finish($: EngineInterface, change: RuntimeChange): Promise<void> 
 
 async function notify($: EngineInterface, change: RuntimeChange): Promise<void> {
   const unanswered = change.targets.filter((target) => !change.results.some((result) => result.target === target));
-  await startNextTurn($, automatedMessage("runtime-changes", "notice",
-    "反映操作の結果。応答本文から成功・失敗を区別し、未確認の対象は状態を確認してから再実行する。保持した作業と子の結果回収を続ける。\n" +
-    JSON.stringify({ results: change.results, unanswered }).replaceAll("<", "\\u003c")));
+  await startNextTurn($, runtimeNotices.changed({ results: { results: change.results, unanswered } }));
 }
 
 async function apply(

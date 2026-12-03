@@ -9,9 +9,10 @@ import re
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._hooks import notice as notice_module
-from agent_toolkit._hooks.notice import resolve_notice
+from agent_toolkit._hooks.notice import NoticeText, resolve_notice
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._common import session_registry
+lazy from agent_toolkit._hooks.notice_render import delegated_work_contract_notice
 
 RECORD_NAME = "work-contract.md"
 DELEGATED_NOTICE_KEY = "whole_contract_notified"
@@ -164,7 +165,7 @@ def _launched_contract(session_id: str) -> tuple[pathlib.Path, str] | None:
     return (pathlib.Path(path), digest) if isinstance(path, str) and isinstance(digest, str) else None
 
 
-def delegated_notice(session_id: str, *, agent: str = "main") -> tuple[str, str] | None:
+def delegated_notice(session_id: str, *, agent: str = "main") -> NoticeText | None:
     if not session_id or not delegated_session.is_delegated(os.environ):
         return None
     launched = _launched_contract(session_id)
@@ -174,17 +175,14 @@ def delegated_notice(session_id: str, *, agent: str = "main") -> tuple[str, str]
     try:
         current = hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError:
-        return (
-            f"全体作業契約を読めない。原本: `{path}`。",
-            "委譲元へ原本の所在と読取可能性を確認してください。",
-        )
+        return delegated_work_contract_notice(path=str(path), readable=False)
     notified = read_state(session_id).get(DELEGATED_NOTICE_KEY, {})
     seen = notified.get(agent, []) if isinstance(notified, dict) else []
     if current == delivered or current in seen:
         return None
-    text = f"全体作業契約が起動後に更新された。原本: `{path}`。"
-    notice_module.stage_delivery(text, session_id, DELEGATED_NOTICE_KEY, agent, current)
-    return text, "原本を全文読み、現行要求と「暫定規範」を確かめて続行へ適用してください。"
+    item = delegated_work_contract_notice(path=str(path), readable=True)
+    notice_module.stage_delivery(item.body, session_id, DELEGATED_NOTICE_KEY, agent, current)
+    return item
 
 
 def notice(session_id: str) -> str | None:

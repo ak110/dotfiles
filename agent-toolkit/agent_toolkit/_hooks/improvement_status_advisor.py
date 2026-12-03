@@ -19,6 +19,7 @@ from agent_toolkit._common import runtime_inserted
 from agent_toolkit._hooks.agent_id import is_main_agent_context
 from agent_toolkit._hooks.notice import _WARN_TAG, set_warning_session_id
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
+from agent_toolkit._hooks.notice_render import improvement_category, improvement_deferral, improvement_uninvestigated
 
 _HOOK_ID = "improvement_status_advisor"
 _notice = _notice_formatter(_HOOK_ID, default_tag=_WARN_TAG)
@@ -57,14 +58,9 @@ def _format_notice(lines: list[str]) -> str:
         for matched in _CATEGORY_STATUS.finditer(line):
             if not line[matched.end() :].startswith(categories[matched.group(1)]):
                 return _notice(
-                    "改善点報告の区分名が、報告行の書式と一致しない。",
+                    improvement_category(status=matched.group(1), categories=categories[matched.group(1)]),
                     removable_cause=True,
                     subject=line,
-                    fix=f"報告行を`AWI化ステータス: {matched.group(1)} <区分> "
-                    + ("<理由>" if matched.group(1) == "不要" else "<再開条件>")
-                    + "`の形に直してください。区分は"
-                    + "・".join(f"`{name}`" for name in categories[matched.group(1)])
-                    + "から選んでください。",
                 )
             if line[matched.end() :].startswith("見送り") and matched.group(1) == "不要":
                 report = line[matched.end() :].split("AWI化ステータス:", 1)[0]
@@ -72,11 +68,9 @@ def _format_notice(lines: list[str]) -> str:
                 missing_fields = [name for name in _DEFERRAL_FIELDS if not values.get(name)]
                 if missing_fields:
                     return _notice(
-                        "見送り報告の比較項目が空または欠落している: " + "、".join(missing_fields) + "。",
+                        improvement_deferral(missing_fields=missing_fields),
                         removable_cause=True,
                         subject=line,
-                        fix="同じ報告行に`作り込み側の候補:`・`見逃し側の候補:`・`比較結論:`を、"
-                        "セミコロンで区切って記録してください。見送り報告に当たらないと判断した時は、根拠を`hook通知への対応:`の行に書いてください。",
                     )
     return ""
 
@@ -113,11 +107,9 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     session_id = payload.get("session_id")
     set_warning_session_id(session_id if isinstance(session_id, str) else "")
     reason_notice = _notice(
-        "`AWI化ステータス: 不要`の理由が、原因を調べていないことを見送りの根拠にしている報告がある。"
-        "該当行: " + " / ".join(lines),
+        improvement_uninvestigated(lines=lines),
         removable_cause=True,
         subject="\n".join(lines),
-        fix="担当と処置を決めるのに足りる最小調査をし、処置・担当を決めてから、その結果に基づいて報告を更新してください。",
     )
     return "notify", "\n\n".join(filter(None, (guidance, reason_notice)))
 

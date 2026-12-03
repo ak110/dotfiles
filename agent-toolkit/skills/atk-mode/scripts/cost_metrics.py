@@ -22,6 +22,7 @@ from agent_toolkit._common import (
     host_homes,
     model_pricing,
     private_notes,
+    record_metadata_index,
     review_batch_observation,
     session_cost,
     session_record_paths,
@@ -274,6 +275,7 @@ def _scan_sessions(
     codex_archive: Path | None = None,
     *,
     extra_coverage: tuple[datetime.datetime, dict[str, Any]] | None = None,
+    reuse_metadata: bool = False,
 ) -> tuple[list[_Session], dict[str, tuple[Path, _Runtime]], dict[str, Any]]:
     sessions: list[_Session] = []
     paths: dict[str, list[tuple[Path, _Runtime]]] = collections.defaultdict(list)
@@ -288,21 +290,31 @@ def _scan_sessions(
     for runtime, root in roots.items():
         oldest: dict[datetime.datetime, datetime.datetime] = {}
         records = list(root.rglob("*.jsonl"))
-        if runtime == "codex" and codex_archive is not None:
-            records.extend(codex_archive.glob("rollout-*.jsonl"))
-        for path in sorted(records):
-            if runtime == "agy" and (
-                path.name not in {"transcript.jsonl", "transcript_full.jsonl"}
+        archives: list[Path] = []
+        if runtime == "codex":
+            records = [path for path in records if path.name.startswith("rollout-")]
+            if codex_archive is not None:
+                archives = [path for path in codex_archive.glob("rollout-*.jsonl") if path.name.startswith("rollout-")]
+        elif runtime == "agy":
+            records = [
+                path
+                for path in records
+                if path.name == "transcript_full.jsonl"
                 or path.name == "transcript.jsonl"
-                and path.with_name("transcript_full.jsonl").is_file()
-            ):
-                continue
-            if runtime == "codex" and not path.name.startswith("rollout-"):
-                continue
+                and not path.with_name("transcript_full.jsonl").is_file()
+            ]
+        summaries: dict[Path, record_metadata_index.RecordSummary] = {}
+        if reuse_metadata:
+            if records:
+                summaries.update(record_metadata_index.summaries(root, runtime, records))
+            if archives and codex_archive is not None:
+                summaries.update(record_metadata_index.summaries(codex_archive, runtime, archives))
+        for path in sorted([*records, *archives]):
             included = [counters for _, counters in periods]
             try:
                 mtime = path.stat().st_mtime
                 included = [counters for start, counters in periods if mtime >= start.timestamp()]
+                meta = summaries[path] if reuse_metadata else _scan_record_metadata(path)
                 if mtime < since.timestamp():
                     identity = (
                         session_record_format.codex_session_id(path)
@@ -313,16 +325,14 @@ def _scan_sessions(
                     )
                     paths[identity].append((path, "codex" if runtime == "codex" else "agy" if runtime == "agy" else "claude"))
 
-                    old_meta = _scan_record_metadata(path)
-                    if old_meta.failure is None:
-                        referenced.update(old_meta.child_ids)
+                    if meta.failure is None:
+                        referenced.update(meta.child_ids)
                     continue
-                meta = _scan_record_metadata(path)
             except OSError:
                 for counters in included:
                     counters["by_runtime"][runtime]["unreadable_record_count"] += 1
                 continue
-            if meta.failure is not None or not meta.record_count or meta.runtime is None:
+            if meta.failure is not None or meta.runtime is None:
                 for counters in included:
                     counters["by_runtime"][runtime]["unreadable_record_count"] += 1
                 continue
@@ -364,7 +374,11 @@ def _session_metrics(
     periods = (_CiPeriod(weeks, since, until),) if previous_ci is None else (previous_ci, _CiPeriod(weeks, since, until))
     current_coverage: dict[str, Any] = {}
     sessions, candidates, scanned = _scan_sessions(
-        roots, periods[0].since, codex_archive, extra_coverage=(since, current_coverage) if previous_ci is not None else None
+        roots,
+        periods[0].since,
+        codex_archive,
+        extra_coverage=(since, current_coverage) if previous_ci is not None else None,
+        reuse_metadata=ci_only,
     )
     coverage = scanned if previous_ci is None else current_coverage
     coverages = {since: coverage}

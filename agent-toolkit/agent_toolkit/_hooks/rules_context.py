@@ -34,7 +34,7 @@ from agent_toolkit._common import (
     skill_modes,
 )
 from agent_toolkit._hooks import plugin_resources
-from agent_toolkit._hooks.notice import begin_delivery, emit_response, forget_subject_notices, new_notices
+from agent_toolkit._hooks.notice import NoticeText, begin_delivery, emit_response, forget_subject_notices, new_notices
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import claude_code_mode
 lazy from agent_toolkit._atk.wi.process_loop_log import Instruction
@@ -56,6 +56,7 @@ lazy from agent_toolkit._common.process_loop_session import (
 lazy from agent_toolkit._common.session_state import update_state
 lazy from agent_toolkit._hooks import (
     agents_server_session_advisor,
+    notice_render,
     progress_self_check,
     repository_protection,
     session_title,
@@ -63,56 +64,37 @@ lazy from agent_toolkit._hooks import (
     work_contract,
 )
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
+lazy from agent_toolkit._hooks.notice_text import (
+    AFTER_CONTEXT_COMPACTION,
+    BACKGROUND_TASKS_DISABLED_NOTICE,
+    CODEX_ENTRY_READ_NOTICE,
+    ENTRY_COMPACT_NOTICE,
+    ENTRY_START_NOTICE,
+    FINAL_REPLY_WITHOUT_SCREEN,
+    QUESTIONS_WITH_TOOL,
+)
 lazy from agent_toolkit._hooks.review_receipt import forget_reads as forget_review_receipt_reads
 lazy from agent_toolkit._hooks.termination_evidence_state import completion_playbook_path
 
 _HOOK_ID = "rules_context"
 _llm_notice = _notice_formatter(_HOOK_ID)
 
-ENTRY_START_NOTICE = "作業を始める前に、スキル`agent-toolkit:atk-mode`を起動してください。"
-ENTRY_COMPACT_NOTICE = (
-    "作業を再開する前にスキル`agent-toolkit:atk-mode`を起動し直してください。"
-    "進めていた作業のスキルは、次に行う操作・判断の条件に該当した時に起動し直してください。"
-)
-"""入口のスキルの起動を求める案内。起動と読み直しを求める1行だけを持ち、規範の本文を載せない。
-
-コンテキストを引き継がずに始まる会話のメインへ届ける。委譲先へは起動の本文が入口を届けるため、案内しない。
-"""
-
-_CODEX_ENTRY_READ_NOTICE = (
-    "最初に規範を読む時から、資料の大きさを確かめ、内側のコマンドと外側のセルの両方の出力上限に収まる範囲で取得してください。"
-    "複数の資料を1回の取得に連結せず、省略されたら未取得の範囲だけを読み直してください。"
-)
-BACKGROUND_TASKS_DISABLED_NOTICE = (
-    "この`Claude Code`では`Bash`のバックグラウンド実行が無効で、`run_in_background`は使えない。"
-    "バックグラウンド指定を試さないでください。"
-    "`agents_server`の待機は単独の`atk agents wait`へ`Bash`の`timeout=600000`を指定してフォアグラウンドで実行し、"
-    "結果と終了コードを回収してください。未終了で返った場合は同じコマンドを再発行してください。"
-    "`sleep`や独自の待機ループで代替しないでください。"
-)
-"""背景実行を無効にした起動で、使える待機方法をメインと委譲先へ伝える本文。
-
-委譲先は親の環境変数を継承するため、同じ条件でメインに限らず通知する。
-"""
-
 PLUGIN_ROOT = plugin_resources.plugin_root()
 SUBAGENT_PLAYBOOK_PATH = PLUGIN_ROOT / "skills/delegate/references/subagent.md"
 """委譲先の入口。`agents_server`が起動の本文を切り出す原本と同じファイルである。"""
-SUBAGENT_ENTRY_NOTICE = f"委譲を受けた担当である。作業の前に、委譲先の入口`{SUBAGENT_PLAYBOOK_PATH}`を全文読んでください。"
-"""起動の本文を受け取らない委譲先（ホストの組み込みの委譲機能で起動した担当）へ、入口の所在を示す1行。"""
-DELEGATED_COMPACT_NOTICE = "作業を再開する前に次を読み直してください: "
-"""委譲先の圧縮後に、起動の本文の原本と役割文書、起動の入力が渡した記録の読み直しを求める1行の書き出し。"""
 
 
-def delegated_compact_notice(launch: work_contract.DelegatedLaunch | None, own_contract: pathlib.Path | None = None) -> str:
-    targets = [f"委譲先の入口`{SUBAGENT_PLAYBOOK_PATH}`", "起動の入力が示した役割文書"]
-    if own_contract is not None:
-        targets.insert(0, f"目的を見返すための自身の作業契約`{own_contract}`（現在の依頼）")
-    if launch is not None and launch.whole_contract is not None:
-        targets.append(f"上位の目的と現行の制約を見失わないための全体作業契約`{launch.whole_contract}`")
-    if launch is not None and launch.handoff is not None and pathlib.Path(launch.handoff).is_file():
-        targets.append(f"自身の引き継ぎ記録`{launch.handoff}`")
-    return DELEGATED_COMPACT_NOTICE + "、".join(targets) + "。"
+def delegated_compact_notice(
+    launch: work_contract.DelegatedLaunch | None, own_contract: pathlib.Path | None = None
+) -> NoticeText:
+    whole = launch.whole_contract if launch is not None else None
+    handoff = launch.handoff if launch is not None else None
+    return notice_render.delegated_compaction(
+        playbook=str(SUBAGENT_PLAYBOOK_PATH),
+        contract=str(own_contract) if own_contract is not None else None,
+        whole_contract=str(whole) if whole is not None else None,
+        handoff=str(handoff) if handoff is not None and pathlib.Path(handoff).is_file() else None,
+    )
 
 
 CLAUDE_CODE_OUTPUT_LIMIT = 10_000
@@ -218,17 +200,11 @@ def compose_session_start(
     elif source in _CONTEXT_LOSING_SOURCES:
         parts.append(_llm_notice(ENTRY_COMPACT_NOTICE if source == "compact" else ENTRY_START_NOTICE))
         if host == "codex":
-            parts.append(_llm_notice(_CODEX_ENTRY_READ_NOTICE))
+            parts.append(_llm_notice(CODEX_ENTRY_READ_NOTICE))
     if host == "claude" and not delegated and os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID"):
-        parts.append(_llm_notice("この実行は画面が無いため、ユーザー向けの本文は最終応答に書いてください。"))
+        parts.append(_llm_notice(FINAL_REPLY_WITHOUT_SCREEN))
     elif host == "claude" and not delegated:
-        parts.append(
-            _llm_notice(
-                "その場で回答を求める質問・選択には、ツール一覧にあれば`AskUserQuestion`を使ってください。"
-                "後にツール呼び出しが続く本文は、使える場合は`send_to_user`で送ってください。"
-                "最後の回答は通常のテキストで書き、送った本文を繰り返さないでください。"
-            )
-        )
+        parts.append(_llm_notice(QUESTIONS_WITH_TOOL))
     toolkit_root = plugin_resources.plugin_root()
     cli = plugin_environment.cli_instructions(toolkit_root)
     if not delegated and startup_allowed and host in {"claude", "codex"}:
@@ -246,13 +222,10 @@ _CONTEXT_LOSING_SOURCES = frozenset({"startup", "clear", "compact"})
 
 
 def _compact_recovery_context() -> str:
-    return _llm_notice(
-        "会話が圧縮された。作業契約と会話の要約で、作業の目的と現行の依頼を復元してください。"
-        "再開時に案内された資料を読み、ほかの資料は次に行う操作・判断の条件に該当した時に読んでください。"
-    )
+    return _llm_notice(AFTER_CONTEXT_COMPACTION)
 
 
-def session_temp_notice(session_temp: pathlib.Path | str) -> str:
+def _subagent_temp_notice(session_temp: pathlib.Path | str, agent_id: object) -> NoticeText:
     """セッションのmanaged-tempの所在と、一時ファイルの置き場所を選ぶ時点で従う行動を対にした通知本文を返す。
 
     所在だけを示す通知では、一時ファイルを作成する時点で`/tmp`が選ばれ、後始末の削除が権限判定に拒否された。
@@ -261,13 +234,12 @@ def session_temp_notice(session_temp: pathlib.Path | str) -> str:
     対象プロジェクトの除外設定に一致する祖先のパスでテストを失敗させ、無関係なテストを改変したため、
     テスト・ツールの一時領域は変えないことを同じ本文で示す。
     """
-    return (
-        f"このセッションのmanaged-temp: {session_temp}\n"
-        "一時ファイルは直下へ置いてください。`/tmp`は使わないでください。"
-        "テスト・ツールは`TMPDIR`などの一時領域の環境変数を変えずに実行してください。"
-        "委譲先のmanaged-temp・専用一時領域の通知を優先してください。"
-        "未通知ならこの領域を指定してください。指定の入出力ファイルは読み書きしてよい。"
-    )
+    if not isinstance(agent_id, str) or not agent_id:
+        return notice_render.session_temp(path=str(session_temp))
+
+    child = pathlib.Path(session_temp) / f"agent-{urllib.parse.quote(agent_id, safe='')}"
+    child.mkdir(exist_ok=True)
+    return notice_render.subagent_temp(path=str(child), session_path=str(session_temp))
 
 
 def _resolve_transcript(session_id: object, transcript_path: object) -> str | None:
@@ -292,7 +264,7 @@ def _resolve_transcript(session_id: object, transcript_path: object) -> str | No
         return None
 
 
-def _conversation_identity_notice(session_id: object, transcript_path: object) -> str:
+def _conversation_identity_notice(session_id: object, transcript_path: object) -> NoticeText:
     """Claudeメイン自身の原文を取得する操作へ、入力から解決した所在を束縛する。"""
     arguments = [str(PLUGIN_ROOT / "scripts/atk"), "run-script", "session-review-evidence", "--"]
     resolved = _resolve_transcript(session_id, transcript_path)
@@ -301,11 +273,8 @@ def _conversation_identity_notice(session_id: object, transcript_path: object) -
     elif isinstance(session_id, str) and session_id:
         arguments.extend(["--claude-session-id", session_id])
     else:
-        return (
-            "会話の原文の所在を入力から取得できない。CLAUDE_CODE_SESSION_IDを確認し、"
-            "`atk run-script session-review-evidence -- --claude-session-id <確認したID> --user-events`で取得してください。"
-        )
-    return f"この会話の原文が必要な場合は`{shlex.join([*arguments, '--user-events'])}`で取得してください。"
+        return notice_render.claude_conversation_source(command=None)
+    return notice_render.claude_conversation_source(command=shlex.join([*arguments, "--user-events"]))
 
 
 def _existing_session_temp(session_id: object) -> str | None:
@@ -318,19 +287,16 @@ def _existing_session_temp(session_id: object) -> str | None:
     return str(path) if path is not None else None
 
 
-def _batch_analysis_notice() -> str:
+def _batch_analysis_notice() -> NoticeText | None:
     if not (manifest := os.environ.get(session_review.BATCH_ENV)):
-        return ""
+        return None
     path = pathlib.Path(manifest)
     analysis = session_review.batch_analysis_path(path)
     try:
         missing = session_review_analysis.unfinished(path, session_review.BatchWriter(path).load())
     except OSError, ValueError:
-        return (
-            f"batchの分析記録: {analysis}。"
-            "記録が無ければ `atk run-script session-review-state -- prepare-analysis` を実行してください。"
-        )
-    return f"batchの分析記録: {analysis}。未完了の対象: {', '.join(missing) if missing else 'なし'}。"
+        missing = None
+    return notice_render.batch_analysis_record(path=str(analysis), missing=missing)
 
 
 def _compaction_notice(session_id: str, transcript_path: object) -> str:
@@ -354,23 +320,9 @@ def _compaction_notice(session_id: str, transcript_path: object) -> str:
     )
 
 
-def _subagent_temp_notice(session_temp: pathlib.Path | str, agent_id: object) -> str:
-    if not isinstance(agent_id, str) or not agent_id:
-        return session_temp_notice(session_temp)
-
-    child = pathlib.Path(session_temp) / f"agent-{urllib.parse.quote(agent_id, safe='')}"
-    child.mkdir(exist_ok=True)
-    return (
-        f"このサブエージェント専用の一時領域: {child}\n"
-        "一時ファイルはこの領域の直下へ置いてください。`/tmp`は使わないでください。"
-        "テスト・ツールは`TMPDIR`などの一時領域の環境変数を変えずに実行してください。"
-        f"親のセッションのmanaged-temp: {session_temp}\n"
-        "親の領域は、委譲元が個別に指定した入力や出力のファイルの読み書きに使ってよい。"
-    )
-
-
 def compose_subagent_start() -> str:
-    return f"{_llm_notice(SUBAGENT_ENTRY_NOTICE)}\n\n{_llm_notice(plugin_environment.cli_instructions(PLUGIN_ROOT))}"
+    entry = _llm_notice(notice_render.subagent_entry(playbook=str(SUBAGENT_PLAYBOOK_PATH)))
+    return f"{entry}\n\n{_llm_notice(plugin_environment.cli_instructions(PLUGIN_ROOT))}"
 
 
 def _parse_payload(payload_text: str) -> dict[str, Any]:
@@ -400,11 +352,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             try:
                 startup_identity.capture(payload, host, os.environ)
             except (OSError, ValueError) as error:
-                startup_warning = (
-                    f"{error}。起動側workerのログを確認し、atk wi process-loop statusで予約を確認してください。"
-                    "原因の解消後にatk wi process-loop resume IDで再予約してください。"
-                    "予約を取り消す場合はatk wi process-loop resume-cancelを使ってください。"
-                )
+                startup_warning = notice_render.startup_reservation_failure(error=str(error))
         if not startup_warning and isinstance(session_id, str):
             claim_process_loop_session(session_id, os.environ)
         if not isinstance(source, str):
@@ -466,8 +414,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
         if not delegated and host == "claude" and (synced := claude_code_mode.sync_user_settings()) is not None:
             # pyfltr: allow-comment -- 共有設定は別のホストでも変わり、このホストのユーザー設定へ届かないため起動時にそろえる。
             code_mode_context = _llm_notice(
-                f"共有設定`claude_code_mode`に合わせて`{synced[0]}`の`env.{claude_code_mode.ENV}`を"
-                f'`"{synced[1]}"`へ書き換えた。素の`claude`では次の起動から反映される。'
+                notice_render.claude_code_mode_synced(path=str(synced[0]), variable=claude_code_mode.ENV, value=synced[1])
             )
             content = f"{content}\n\n{code_mode_context}" if content else code_mode_context
         if not delegated and host == "claude" and source != "compact":
@@ -520,10 +467,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
     try:
         repository_notice = repository_protection.start_notice(str(payload.get("cwd", "")))
     except (OSError, ValueError) as error:
-        repository_notice = (
-            f"repository設定を確認できない: {error}。`atk config repos list`で診断を確認してください。"
-            "編集可否が確定するまで直接編集しないでください。"
-        )
+        repository_notice = notice_render.startup_repository_failure(error=str(error))
     if repository_notice:
         content = f"{content}\n\n{_llm_notice(repository_notice)}" if content else _llm_notice(repository_notice)
     if startup_warning:
@@ -545,7 +489,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             encoded = html.escape(json.dumps(json.loads(raw), ensure_ascii=False))
             content = content.replace(
                 "起動入力: " + encoded,
-                "起動入力ファイル: " + html.escape(str(path)) + "。全文を読んでください。",
+                notice_render.startup_input_reference(escaped_path=html.escape(str(path))),
                 1,
             )
 

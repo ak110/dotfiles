@@ -228,7 +228,7 @@ def compact_resumption_count(
     lanes = set(after.values())
     count = len(candidates - integrated - handed_off)
     limit = selection_contract.lane_bound(count)
-    if lanes - held and len(lanes) > limit:
+    if selection_contract.addition_exceeds_lane_bound(lanes, held, count):
         raise ValueError(f"N={count}、上限B={limit}: 元レーンの再起動に空きがない")
     return count
 

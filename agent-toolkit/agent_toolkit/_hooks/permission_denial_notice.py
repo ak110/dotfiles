@@ -12,19 +12,10 @@ from agent_toolkit._hooks import notice
 from agent_toolkit._hooks.agent_id import is_main_agent_context
 from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks import stop_session
+lazy from agent_toolkit._hooks.notice_render import permission_denial
 
 _STATE_KEY = "pending_permission_denials"
 _SOURCE = "permission_denial_notice"
-_INTRO = "ホストがツール呼び出しを拒否した。"
-_COMMON = "`agent-toolkit:handle-permission-denial/SKILL.md`「共通判断」から始めてください。"
-_MAIN = (
-    _COMMON + " classifierの拒否を偽陽性と判断できる場合は、同書「偽陽性と判断できる拒否への対応」に従ってください。"
-    "具体的な承認と実際の操作が一致し、既存の承認を適用できる時は質問しないでください。"
-    "適用できなければ同じ操作を再試行せず、拒否の事実と偽陽性の根拠を伝え、"
-    "`AskUserQuestion`で「偽陽性として実行を承認する」「該当の操作を撤回する」"
-    "「サブエージェント側でレビューを終えてから判断する」の3択で認可だけを尋ねてください。"
-)
-_DELEGATED = _COMMON + " 拒否の対象・操作・診断と必要な認可を委譲元へ報告してください。自分では質問や再試行をしないでください。"
 _warn = notice.formatter(_SOURCE)
 
 
@@ -76,8 +67,7 @@ def next_notice(payload: dict, session_id: str) -> str:
     pending = session_state.read_state(session_id).get(_STATE_KEY)
     if not isinstance(pending, list) or not any(map(applies, pending)) or not session_state.update_state(session_id, claim):
         return ""
-    guidance = _MAIN if is_main_agent_context(payload) else _DELEGATED
-    return _warn(_INTRO, fix=guidance, tag="warn", removable_cause=False)
+    return _warn(permission_denial(main_agent=is_main_agent_context(payload)), tag="warn", removable_cause=False)
 
 
 def evaluate(payload_text: str) -> tuple[Literal["approve", "notify_user"], str]:

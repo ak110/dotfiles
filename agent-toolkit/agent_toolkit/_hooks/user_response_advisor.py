@@ -40,6 +40,7 @@ lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
 lazy from agent_toolkit._hooks.background_tasks_entries import describe_pending_background_entries
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._hooks.notice_text import USER_PROMPT_RESPONSE_MISSING
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries, read_stop_transcript
 
 _notice = notice.formatter("user_response_advisor", default_tag=_WARN_TAG)
@@ -174,12 +175,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         notice.resolve_notice(session_id, "user_response_advisor", "evaluate", subject="main")
         return "approve", ""
     _stop_session.append_stop_log(session_id, "notify_missing_user_response", {})
-    body = _notice(
-        "人間の発話の後に、ユーザーへ届いた応答本文が無い。",
-        fix="伝える予定だった回答・判断・確認結果を最後の応答本文に書いてください。",
-        removable_cause=True,
-        subject=input_subject,
-    )
+    body = _notice(USER_PROMPT_RESPONSE_MISSING, removable_cause=True, subject=input_subject)
     return ("notify", body) if body else ("approve", "")
 
 

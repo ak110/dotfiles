@@ -1,8 +1,8 @@
 """PreToolUse統合フックの責務別実装。"""
 
 from agent_toolkit._hooks import termination_evidence
-lazy from agent_toolkit._common.next_action import recover_from_failure
 lazy from agent_toolkit._hooks.notice import formatter
+lazy from agent_toolkit._hooks.notice_render import tool_start_record_failed
 lazy from agent_toolkit._hooks.pretooluse import dispatch as _dispatch
 
 
@@ -13,14 +13,8 @@ def main(payload_text: str) -> int:
     except (OSError, ValueError, TypeError, KeyError) as error:
         notices = (
             formatter("pretooluse")(
-                f"ツール呼び出しの開始記録を保存できなかった。元の操作の成否はこの診断では分からない: {error}",
+                tool_start_record_failed(error=str(error)),
                 tag="warn",
-                fix=recover_from_failure(
-                    component="ツール開始の記録",
-                    evidence="元の操作結果と記録の診断",
-                    first_step="元の操作の成否を確認する",
-                    retry="元の操作は再発行せず、記録だけを回復する",
-                ),
                 removable_cause=False,
             ),
         )

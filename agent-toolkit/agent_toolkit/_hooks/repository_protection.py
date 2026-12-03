@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import pathlib
-import shlex
 import subprocess
 
 from agent_toolkit._common import private_notes, process_loop_session, shell_cwd
@@ -17,13 +16,19 @@ from agent_toolkit._common.delegated_session import is_delegated
 from agent_toolkit._common.shell_tokens import is_atk_command
 from agent_toolkit._git import remote
 from agent_toolkit._hooks import tool_input
-from agent_toolkit._hooks.notice import block_formatter
+from agent_toolkit._hooks.notice import NoticeText, block_formatter
 from agent_toolkit._hooks.pretooluse.shell_checks_git import _GLOBAL_OPTIONS_WITH_VALUE, git_subcommand_tokens
 lazy from agent_toolkit._atk import config_repositories, config_settings, managed_temp
+lazy from agent_toolkit._hooks.notice_render import orchestrator_repository_denial, repository_edit_restriction
+lazy from agent_toolkit._hooks.notice_text import (
+    COMMIT_REPOSITORY_UNRESOLVED,
+    COMMIT_TARGET_FROM_ENV_UNRESOLVED,
+    GIT_WORKTREE_UNCONFIRMED,
+    ORCHESTRATOR_REPOSITORY_DENIAL_PREFIX,
+    REPOSITORY_AUTHORIZATION_UNAVAILABLE,
+)
 
 _block = block_formatter("repository-protection")
-_UNRESOLVED_COMMIT = "コミット先のリポジトリを解決できない。"
-_ORCHESTRATOR_DENIAL = "巡回の統括は登録リポジトリ"
 # 作業ツリー・index・履歴・リモートを書き換えるgitのサブコマンド。  # pyfltr: allow-comment
 # `worktree`は終わったレーンの回収に使うため含めない。  # pyfltr: allow-comment
 _ORCHESTRATOR_GIT_WRITES = frozenset(
@@ -51,34 +56,7 @@ _ORCHESTRATOR_GIT_WRITES = frozenset(
 
 
 def _unresolved_commit() -> str:
-    return _block(
-        _UNRESOLVED_COMMIT,
-        fix="作業ディレクトリと`git -C`の値を実在する絶対パスで指定して再実行してください。",
-    )
-
-
-def _guidance(repo_id: str, edit: str | None) -> str:
-    quoted = shlex.quote(repo_id)
-    if edit == "awi":
-        return (
-            "直接編集せず、`agent-toolkit:draft-wi/SKILL.md`を全文読んでください。"
-            f"同書の手順に従い、対象リポジトリに`{repo_id}`を指定してAWIを投入してください（cloneは不要）。"
-        )
-    if edit == "deny":
-        return "編集せず、必要な変更をユーザーへ報告してください。"
-    return (
-        "未登録のため、`agent-toolkit:confirm-with-user/SKILL.md`"
-        f"「未登録リポジトリの編集」に従って登録を確認してください。"
-        f"承認後に`atk config repos add {quoted} --edit allow`を実行してください。"
-    )
-
-
-def _orchestrator_guidance(repo_id: str) -> tuple[str, str]:
-    return (
-        f"{_ORCHESTRATOR_DENIAL}{repo_id}とそのworktreeを直接変更しない。",
-        "編集・検証・統合はレーン担当へ、push・リリースは公開担当へ指示してください。"
-        "終わったレーンの回収は`atk lane delete`か`git worktree remove`で行えます。",
-    )
+    return _block(COMMIT_REPOSITORY_UNRESOLVED)
 
 
 def is_orchestrator(session_id: str) -> bool:
@@ -92,7 +70,7 @@ def path_restriction(
     git_commit: bool = False,
     require_repository: bool = False,
     orchestrator: bool = False,
-) -> tuple[str, str] | None:
+) -> NoticeText | None:
     original = pathlib.Path(path).expanduser().absolute()
 
     candidates = [original, original.resolve()]
@@ -117,19 +95,13 @@ def path_restriction(
             repositories = config_settings.repository_settings(check_paths=False)
         item = repositories.get(location.repo_id)
         if orchestrator and item:
-            return _orchestrator_guidance(location.repo_id)
+            return orchestrator_repository_denial(repo_id=location.repo_id)
         edit = item["edit"] if item else None
         if edit == "allow":
             continue
-        return (
-            f"repository {location.repo_id}は{edit or '未登録（既定deny）'}のため直接編集できない。",
-            _guidance(location.repo_id, edit),
-        )
+        return repository_edit_restriction(repo_id=location.repo_id, edit=edit)
     if require_repository and not found:
-        return (
-            _UNRESOLVED_COMMIT,
-            "対象が実在するGit作業ツリーであることを確認して再実行してください。",
-        )
+        return GIT_WORKTREE_UNCONFIRMED
     return None
 
 
@@ -211,10 +183,7 @@ def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = ""
             ):
                 if not commit:
                     continue
-                return _block(
-                    "環境変数で変更されたコミット先のリポジトリを解決できない。",
-                    fix="対象の指定には`git -C`か`--git-dir`を使い、対象を選ぶ環境変数の代入を外して再実行してください。",
-                )
+                return _block(COMMIT_TARGET_FROM_ENV_UNRESOLVED)
             base = pathlib.Path(current.path)
             prefix = tokens[: len(tokens) - len(parsed[1]) - 1]
             if any(is_unknown_word(token) or "$" in token or "`" in token for token in prefix):
@@ -249,20 +218,16 @@ def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = ""
                 orchestrator=orchestrator,
             )
             if restriction:
-                return _block(restriction[0], fix=restriction[1])
+                return _block(restriction)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        return _block(
-            "リポジトリの編集可否を確認できない。",
-            fix="`atk config repos list`で設定の診断を確認し、登録を直して再実行してください。",
-            details=str(error),
-        )
+        return _block(REPOSITORY_AUTHORIZATION_UNAVAILABLE, details=str(error))
     for path, options in dict.fromkeys(orchestrator_paths):
         try:
             restriction = path_restriction(path, git_options=options, git_commit=True, orchestrator=True)
         except OSError, ValueError, subprocess.SubprocessError:
             continue
-        if restriction and restriction[0].startswith(_ORCHESTRATOR_DENIAL):
-            return _block(restriction[0], fix=restriction[1])
+        if restriction and restriction.body.startswith(ORCHESTRATOR_REPOSITORY_DENIAL_PREFIX):
+            return _block(restriction)
     return None
 
 
@@ -272,7 +237,7 @@ def start_notice(cwd: str) -> str | None:
         return None
     restriction = path_restriction(cwd)
     if restriction:
-        return restriction[0] + "\n次の操作: " + restriction[1]
+        return f"{restriction.body}\n次の操作: {restriction.fix}"
     location = config_repositories.locate(pathlib.Path(cwd))
     if location is None:
         return None

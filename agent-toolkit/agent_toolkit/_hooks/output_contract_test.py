@@ -15,7 +15,7 @@ import pytest
 
 from agent_toolkit._common import session_state
 from agent_toolkit._common.persisted_output_reference import CODEX_NOTICE_REFERENCE_PREFIX
-from agent_toolkit._hooks import notice, output_budget
+from agent_toolkit._hooks import notice, notice_text, output_budget
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
 
@@ -121,7 +121,7 @@ def _build_fixture(
 def _assert_context_fits_without_fallback(output: dict) -> None:
     text = notice.output_text(output)
     assert len(text) <= output_budget.HOOK_CONTEXT_CHARS
-    assert output_budget.OVER_LIMIT_MARKER not in text
+    assert notice_text.HOOK_OUTPUT_OVER_LIMIT_BODY not in text
     assert CODEX_NOTICE_REFERENCE_PREFIX not in text
 
 

@@ -38,10 +38,8 @@ import json
 import re
 import time
 lazy import asyncio
-lazy import shlex
 
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
-from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._hooks.bugfix_gate import QUOTED_MATERIAL_RE, observe_verification
 from agent_toolkit._hooks.notice import _WARN_TAG, begin_delivery, emit_response, new_notices, set_warning_session_id
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
@@ -76,6 +74,13 @@ lazy from agent_toolkit._hooks.background_task_outputs import remember_bash_laun
 lazy from agent_toolkit._hooks.background_tasks_constants import _TASK_STOP_SUCCESS_PREFIX
 lazy from agent_toolkit._hooks.background_tasks_launches import is_background_bash_response
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._hooks.notice_render import (
+    example_scope,
+    plan_file_check,
+    review_receipt_materials,
+    tool_result_record_failed,
+)
+lazy from agent_toolkit._hooks.notice_text import FREE_TEXT_ANSWER
 lazy from agent_toolkit._plan.path_kinds import is_plan_main_file
 
 _HOOK_ID = "posttooluse"
@@ -92,20 +97,6 @@ def _executable_name(token: str) -> str:
     return token.replace("\\", "/").rsplit("/", 1)[-1]
 
 
-VERIFICATION_NOTICE_BODY = (
-    "応答の前に、`agent-toolkit:interpret-user-input/SKILL.md`"
-    "「割り込み・訂正・中止」に従い、現物との比較の要否を判定してください。"
-)
-"""ユーザーが書いた文の内容を現物で確かめる手順の所在を示す注記の本文。
-
-ユーザーが書いた文はUserPromptSubmitの`prompt`と、`AskUserQuestion`の自由記述の回答としてPostToolUseの
-`tool_response`の両方に届くため、両hookがこの1か所の定義を使う。`user_prompt_submit.py`は本モジュールを
-importするため、循環importを避けて本モジュールに置く。
-比べて確かめる対象は発話ごとに異なるため、対象の列挙と、真偽が行動を変えない事実の裏付けを省く判断を受領側の手順として本文に持たせる。
-その列挙をフック側の判定で代替しない。フックの入力は発話本文だけであり、
-規則で分類を誤ると、現物との比較を最も要する発話で注記が返らず、欠落にも気付けないためである。
-"""
-
 _EXAMPLE_WORDS = ("例えば", "たとえば", "例として", "その手の", "に限らず", "だけじゃない")
 _INVESTIGATION_WORDS = re.compile(r"確認|調査|調べ|見直|点検|洗(?:い)?出|探し|チェック|レビュー")
 
@@ -115,18 +106,9 @@ def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | No
 
     if not (any(word in text for word in _EXAMPLE_WORDS) or text.count("とか") >= 2):
         return None
-    body = (
-        "「発話の理解」では、対象の全体と例示を分けて示してください。"
-        "`agent-toolkit:interpret-user-input/SKILL.md`"
-        "「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。"
-        "明示された限定は保ち、例示以外の候補を探してから範囲を確定してください。"
+    return _notice_formatter(source)(
+        example_scope(is_investigation=bool(_INVESTIGATION_WORDS.search(text))), tag="notice", subject=subject
     )
-    if _INVESTIGATION_WORDS.search(text):
-        body += (
-            "調査へ着手する前に、読み取り専用の`explore`へ分担する案と自分で分割取得しながら続ける案を、"
-            "起動・初回読込・検収・統合を含む総費用で比べてください。"
-        )
-    return _notice_formatter(source)(body, tag="notice", subject=subject)
 
 
 def content_notices(prompt: str, source: str, *, subject: str = "") -> list[str]:
@@ -134,15 +116,7 @@ def content_notices(prompt: str, source: str, *, subject: str = "") -> list[str]
     return [] if example is None else [example]
 
 
-UTTERANCE_UNDERSTANDING_NOTICE_BODY = (
-    "調査より先に「発話の理解」を伝えてください。"
-    "送達は`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」に従ってください。"
-)
-
-
 _ASK_USER_QUESTION_TOOL = "AskUserQuestion"
-_FREE_TEXT_ANSWER_PROCEDURE = "自由記述の回答も同節に従ってください。"
-"""`AskUserQuestion`の自由記述の回答への注記で、共通の本文に続ける手順。"""
 # Claude Codeが選択肢を選ばずに注記だけを残した質問へ入れる`answers`の値（2.1.283の記録で観測）。
 _NOTES_ONLY_ANSWER = "(notes only)"
 
@@ -378,14 +352,7 @@ def _plan_main_path_for(display_path: str) -> str:
 
 
 def _plan_file_check_notice(file_path: str, cwd: str) -> str:
-    work_dir_option = f" --work-dir {shlex.quote(cwd)}" if cwd else ""
-    return _llm_notice(
-        f"処理対象WI一覧 {file_path} への書き込み後は、一覧の構造を確かめてください:"
-        f" 起動部分へ`run-script wi-processing-list-check -- {shlex.quote(file_path)}{work_dir_option}`を続けてください。"
-        "一覧の対象リポジトリがこのセッションの作業ディレクトリと異なる場合は、"
-        "`--work-dir`の値に対象リポジトリの絶対パスを指定してください。",
-        tag="notice",
-    )
+    return _llm_notice(plan_file_check(file_path=file_path, cwd=cwd), tag="notice")
 
 
 def _observe_bash_tool(payload: dict, session_id: str, tool_input: dict) -> None:
@@ -488,7 +455,7 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
             )
             notices.append(
                 _llm_notice(
-                    f"{VERIFICATION_NOTICE_BODY}{_FREE_TEXT_ANSWER_PROCEDURE}{UTTERANCE_UNDERSTANDING_NOTICE_BODY}",
+                    FREE_TEXT_ANSWER,
                     tag="notice",
                     subject=subject,
                 )
@@ -510,7 +477,7 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
         warnings = _agents_server_observations.observe_tool(
             payload, session_id, tool_name, tool_input, moved_to_background=notice_task_id is not None
         )
-        notices.extend(_llm_notice(warning.body, tag=_WARN_TAG, fix=warning.fix, removable_cause=False) for warning in warnings)
+        notices.extend(_llm_notice(warning, tag=_WARN_TAG, removable_cause=False) for warning in warnings)
         if tool_name.endswith("__start") and is_main_agent_context(payload):
             # 同じhookパッケージの受信解析を共用し、応答の解釈を二重に持たない。
             # pylint: disable-next=protected-access
@@ -591,12 +558,7 @@ def main(payload_text: str) -> int:
                 else review_receipt.observe(payload, session_id, tool_name, tool_input, cwd)
             )
             if review_reads and (payload.get("agent_id") or is_antigravity_payload(payload)):
-                notices.append(
-                    _llm_notice(
-                        "レビュー返却を受領した。採否を判断する前に、返却が指定した資料を確認してください: "
-                        + "、".join(review_reads)
-                    )
-                )
+                notices.append(_llm_notice(review_receipt_materials(paths=review_reads)))
         elif event_name == "PostToolUse" and review_receipt.is_mcp_delivery(tool_name):
             review_receipt.observe(payload, session_id, tool_name, tool_input, cwd)
         if event_name == "PostToolUse" and (tool_name == "Read" or tool_name in ATK_SHELL_TOOLS):
@@ -614,16 +576,9 @@ def main(payload_text: str) -> int:
     except (OSError, ValueError, TypeError, KeyError) as error:
         notices.append(
             _llm_notice(
-                f"ツール呼び出しの結果を、作業終了時の確認に使う記録へ残せなかった: {error}。"
-                "元の操作の成否とは別の記録失敗である。",
+                tool_result_record_failed(error=str(error)),
                 tag="warn",
                 removable_cause=False,
-                fix=recover_from_failure(
-                    component="ツール結果の記録",
-                    evidence="元のツール結果と記録の診断",
-                    first_step="元の結果で成否と必要な出力を確認する",
-                    retry="元の操作は再発行せず、記録だけを回復する",
-                ),
             )
         )
     updated_output = _persisted_output.replacement(payload)

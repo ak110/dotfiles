@@ -17,8 +17,7 @@ import threading
 import time
 import typing
 
-from agent_toolkit._atk.serve import ssh_transport
-from agent_toolkit._common import network_failures, network_retry
+from agent_toolkit._common import network_failures
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 _LOG = logging.getLogger(__name__)
@@ -388,7 +387,10 @@ async def run_remote_helper(
     return stdout.decode("utf-8")
 
 
+# pyfltr: allow-comment 接続先のヘルパーも本モジュールを読むため、接続元専用の依存は使う関数の中で読み込む。
 async def run_remote_read(bootstrap: str, host: str, op: str, args: list[str], *, timeout: float) -> str:
+    from agent_toolkit._common import network_retry  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
     first_attempt = True
 
     async def read(remaining: float) -> str:
@@ -407,6 +409,8 @@ async def run_remote_read(bootstrap: str, host: str, op: str, args: list[str], *
 
 
 async def _shared_ssh_options(host: str, options: tuple[str, ...], timeout: float) -> tuple[tuple[str, ...], float, str | None]:
+    from agent_toolkit._atk.serve import ssh_transport  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
     try:
@@ -467,6 +471,8 @@ async def start_resident_helper(
     常駐の起動は成否が後から分かるため、起動の前に同じ依存のPythonを単発SSHで起動して、索引へ出ずに起動できる
     Pythonの版を`_launch`で確かめる。
     """
+    from agent_toolkit._atk.serve import ssh_transport  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
     options, remaining, socket = await _shared_ssh_options(host, ssh_options, _PREPARE_TIMEOUT_SEC)
     python, _ = await _launch(host, options, ["-c", "pass"], timeout=remaining)
 

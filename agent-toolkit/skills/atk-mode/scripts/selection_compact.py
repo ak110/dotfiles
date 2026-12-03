@@ -3,7 +3,13 @@ from __future__ import annotations
 import typing
 
 from agent_toolkit._plan import selection as _selection
-from selection_contract import check_urgent_candidates, check_urgent_order, detail_requirement, lane_bound
+from selection_contract import (
+    addition_exceeds_lane_bound,
+    check_urgent_candidates,
+    check_urgent_order,
+    detail_requirement,
+    lane_bound,
+)
 
 _LANE_NONE = "なし"
 _STALENESS_KEY = "鮮度"
@@ -94,9 +100,13 @@ def compact_selection(
             raise ValueError(f"{name}: 先行WIより後ろへ置く")
     check_urgent_order(selected.values(), facts)
     lanes = set(allocation.values()) - {_LANE_NONE}
-    merge_targets = {item.get(_selection.LANE_KEY) for item in _selection.decisions(existing) or () if isinstance(item, dict)}
+    merge_targets = {
+        str(item[_selection.LANE_KEY])
+        for item in _selection.decisions(existing) or ()
+        if isinstance(item, dict) and _selection.LANE_KEY in item
+    }
     count = len(placed.keys() | scope)
-    if lanes - merge_targets and len(lanes) > lane_bound(count):
+    if addition_exceeds_lane_bound(lanes, merge_targets, count):
         raise ValueError(f"N={count}、上限B={lane_bound(count)}、実レーン数={len(lanes)}: レーン数が上限を超える")
     new_lanes = dict.fromkeys(
         str(item[_selection.LANE_KEY]) for item in selected.values() if item[_selection.LANE_KEY] != _LANE_NONE

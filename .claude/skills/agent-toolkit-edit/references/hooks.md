@@ -71,10 +71,13 @@ from agent_toolkit._hooks.notice import formatter
 _llm_notice = formatter("myplugin/myhook")
 ```
 
-- block通知は`block_formatter`、warn通知は`formatter`か`warning_formatter`で作り、解消の手段を本文へ混ぜずに`fix`引数へ渡す。
+- Pythonでエージェントへ伝える定型の文言は`agent_toolkit._hooks.notice_text`の定義へ置き、呼び出し元から名前付きの値を渡す。
+  値の並べ方と表示範囲は`notice_render`に置き、定型文を実行側へ書き戻さない。
+- block通知は`block_formatter`、warn通知は`formatter`か`warning_formatter`で整形し、定義で解消手段の`fix`を本文と分ける。
   `fix`が空か空白だけなら`ValueError`を送出し、整形関数は本文の末尾へ`次の操作: <fix>`の行を足す。
 - `agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「通知本文の整形」は、次の本文にも適用する。
-  対象は、TypeScript製のhookの`agent-toolkit/hooks/automated_message.ts`の`automatedMessage`が包む本文と、`agent-toolkit/agent_toolkit/_common/next_action.py`の次の操作である。
+  TypeScript製のhookの定型は`agent-toolkit/hooks/automated_message.ts`に置き、`automatedMessage`で包む。
+  Pythonの`agent-toolkit/agent_toolkit/_common/next_action.py`が組み立てる次の操作にも同じ基準を使う。
 - 通知の反復と配送の記録は`agent_toolkit._hooks.notice`で管理する。
 - エージェント宛ての通知は本文3,000文字、1回のhook応答は合計6,000文字以内に収める。
   ホスト別の上限が厳しければそちらも守る。

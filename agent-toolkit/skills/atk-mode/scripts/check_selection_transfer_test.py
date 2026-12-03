@@ -64,6 +64,9 @@ def _transfer(
 def test_transfer_moves_added_wi_and_updates_costs(env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path) -> None:
     repo, notes = env
     path = _selection(tmp_path, repo, notes)
+    (notes / "inbox").mkdir(exist_ok=True)
+    pending = (notes / "processing" / "c.md").rename(notes / "inbox" / "c.md")
+    body = pending.read_bytes()
     before = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert _transfer(path, repo, tmp_path, "c.md", "lane-03", {"lane-02": _COST, "lane-03": _COST}) == 0
     after = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -75,6 +78,7 @@ def test_transfer_moves_added_wi_and_updates_costs(env: tuple[pathlib.Path, path
     }
     assert after["初回配分"] == before["初回配分"]
     assert after["追加WI"] == before["追加WI"]
+    assert pending.read_bytes() == body and not (notes / "processing" / "c.md").exists()
     rows = {row["レーン"]: row for row in after["レーンの所要時間"]}
     assert rows["lane-03"]["実装秒数"] == 300 and rows["lane-03"]["統合状態"] == "未統合"
 

@@ -358,25 +358,43 @@ async def test_payg_week_boundary_keeps_existing_accounting_and_permission_at_th
     assert config.connection_order("claude", "worker", payg_mode="only") == ()
 
 
-def test_usage_output_includes_claude_weekly_quota_guard(
+def test_usage_output_includes_claude_quota_guards(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    now = 2_000_000_000
+    monkeypatch.setattr(config_usage.time, "time", lambda: now)
+    usage_settings.record_metadata("claude", {"account": "account", "contract": "max"})
+    for stamp, used in ((now - 900, 30), (now, 50)):
+        usage_observation.observe(
+            [usage_observation.QuotaWindow("claude", "account", "session", used, now + 3600, stamp, contract="max")],
+            setting_signature="unknown",
+            active_seconds=0,
+        )
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "true")
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
-    guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
-    assert "有効" in guard_line and "90%" in guard_line
+    for label in ("Claude 週次のペース保護", "Claude 5時間枠のペース保護"):
+        guard_line = next(line for line in lines if line.startswith(label))
+        assert "有効" in guard_line and "90%" in guard_line
+
+        assert ("現在停止中" in guard_line) == ("5時間枠" in label)
+    assert "上限に達する見込み" in guard_line
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["claude_weekly_quota_guard"]["enabled"] is True
-    assert payload["claude_weekly_quota_guard"]["threshold"] == 90
+    for key in ("claude_weekly_quota_guard", "claude_five_hour_quota_guard"):
+        assert payload[key]["enabled"] is True
+        assert payload[key]["threshold"] == 90
+
+    assert payload["claude_five_hour_quota_guard"]["blocked"] is True
+    assert payload["claude_weekly_quota_guard"]["blocked"] is False
 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
-    guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
-    assert "無効" in guard_line
+    for label in ("Claude 週次のペース保護", "Claude 5時間枠のペース保護"):
+        guard_line = next(line for line in lines if line.startswith(label))
+        assert "無効" in guard_line and "現在停止中" not in guard_line
 
 
 @pytest.mark.parametrize(

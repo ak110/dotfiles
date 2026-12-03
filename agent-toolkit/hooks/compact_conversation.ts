@@ -1,6 +1,6 @@
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 import type { EngineInterface, On } from "claude-code";
-import { automatedMessage, startNextTurn } from "./automated_message.ts";
+import { compactionNotices, startNextTurn } from "./automated_message.ts";
 
 // 実ホストの版・入力・結果と再検証はdocs/development/audit-records-compaction.mdの
 // 「agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年10月9日」に記録する。
@@ -24,7 +24,7 @@ function schedule($: EngineInterface, state: CompactState): void {
         const interactive = (await $.session.surfaces()).length > 0;
         if (resume && !interactive) {
           state.pending = false;
-          $.ui.toast(automatedMessage("compact-conversation", "warn", "対話画面が無いため圧縮と自動再開を取り消した。圧縮だけが必要ならcompact_conversationを引数なしで再予約せよ。"));
+          $.ui.toast(compactionNotices.noTerminal());
           return;
         }
         // headlessでは直接APIが拒否されるため、ホストが実行する/compactを使う。
@@ -36,19 +36,19 @@ function schedule($: EngineInterface, state: CompactState): void {
           const result = await $.session.compact();
           compacted = result.skip === undefined;
           if (!compacted) {
-            $.ui.toast(automatedMessage("compact-conversation", "warn", `会話圧縮は見送られた。予約状態は解除済み。通常の作業を続け、圧縮が必要ならcompact_conversationを引数なしで再予約せよ。理由: ${result.skip}`));
+            $.ui.toast(compactionNotices.skipped({ reason: result.skip }));
           }
         }
         state.pending = false;
       } catch (error) {
         state.pending = false;
-        $.ui.toast(automatedMessage("compact-conversation", "warn", `会話圧縮の予約実行に失敗した。予約状態は解除済み。通常の作業を続け、圧縮が必要ならcompact_conversationを引数なしで再予約せよ。原因: ${String(error)}`));
+        $.ui.toast(compactionNotices.failed({ cause: String(error) }));
       }
       if (resume && compacted) {
         try {
-          await startNextTurn($, automatedMessage("compact-conversation", "notice", "会話の圧縮が完了した。作業契約と圧縮前の記録から残る工程を復元して作業を続けよ。"));
+          await startNextTurn($, compactionNotices.resumed());
         } catch (error) {
-          $.ui.toast(automatedMessage("compact-conversation", "warn", `会話の圧縮は完了したが、自動再開に失敗した。作業を続ける時は次の入力で再開を指示せよ。原因: ${String(error)}`));
+          $.ui.toast(compactionNotices.resumeFailed({ cause: String(error) }));
         }
       }
     });
@@ -79,12 +79,7 @@ export function register(on: On): void {
     return {
       messages: [{
         role: "user" as const,
-        text: automatedMessage("compact-conversation", "notice",
-          // 受け取る側は圧縮が起きたことを知らない。出来事、要約が無いこと、最初の操作の順で伝える。
-          // 読む対象と読み直す入口・手順書はこの直後に届くSessionStartの通知が示すため、ここでは重ねない。
-          "会話が圧縮され、圧縮前のやり取りと要約は現在の文脈にない。" +
-          "直後の復元通知が示す作業契約と会話の要約を読み、作業状態を復元せよ。" +
-          "同じ通知が求める入口と手順書の読み直しも、作業を再開する前に行え。"),
+        text: compactionNotices.restoreContext(),
         toolUses: [],
       }],
     };
