@@ -46,7 +46,8 @@ def _record(
 
 
 def _verify(repository: pathlib.Path, record: pathlib.Path, *options: str) -> int:
-    return pyfltr_precommit.main(["--verify-run", "01RUN", "--pytest-shards", str(record), *options])
+    comparison = [] if "--against" in options else ["--against", shards._head(repository)]
+    return pyfltr_precommit.main(["--verify-run", "01RUN", "--pytest-shards", str(record), *comparison, *options])
 
 
 @pytest.fixture(name="repository")
@@ -77,7 +78,7 @@ def test_verify_run_accepts_run_without_pytest_paired_with_passed_shards(
     assert _verify(repository, tmp_path / "record") == 0
     assert "分割実行" in capsys.readouterr().out
     # 分割実行を組にしない従来の受理は、pytestを除いたrunを受け付けない。  pyfltr: allow-comment
-    assert pyfltr_precommit.main(["--verify-run", "01RUN"]) == 1
+    assert pyfltr_precommit.main(["--verify-run", "01RUN", "--against", shards._head(repository)]) == 1
 
 
 @pytest.mark.parametrize(("maxfail", "expected"), [(10, 0), (3, 1), (None, 1)])
@@ -168,14 +169,17 @@ def test_required_consumer_must_be_collected_by_the_shards(
     collected: bool,
 ) -> None:
     consumer = "src/consumer_test.py"
+    base = shards._head(repository)
     (repository / consumer).write_text("import a\n", encoding="utf-8")
     commit_all(repository, "consumer")
+    (repository / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    commit_all(repository, "利用側試験を要する変更")
     tests = (
         (f"{consumer}::test_a", "src/x_test.py::test_b") if collected else ("src/x_test.py::test_a", "src/x_test.py::test_b")
     )
     _record(repository, tmp_path / "record", tests=tests)
     _install(monkeypatch, repository, ["run", "--no-fix", "--disable=pytest", "src/a.py"])
-    assert _verify(repository, tmp_path / "record") == int(not collected)
+    assert _verify(repository, tmp_path / "record", "--against", base) == int(not collected)
     if not collected:
         assert f"分割実行で未収集の必須試験: {consumer}" in capsys.readouterr().err
 

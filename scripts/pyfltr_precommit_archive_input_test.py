@@ -6,6 +6,7 @@ import pyfltr_precommit_archive_input
 import pyfltr_precommit_verification
 import pytest
 from _pyfltr_precommit_test_support import _install_pyfltr, _iso, _repository, _structured_input
+from agent_toolkit._testing.git_repository import run_git
 
 
 @pytest.mark.parametrize(
@@ -60,7 +61,8 @@ def test_verify_run_uses_structured_input_without_reverting_to_legacy(
         return {"command": command} if "--commands=pytest" in arguments else {"meta": meta, "commands": [command]}
 
     monkeypatch.setattr(pyfltr_precommit_verification, "_query_json", query)
-    assert pyfltr_precommit.main(["--verify-run", "01RUN"]) == expected
+    base = run_git(root, "rev-parse", "HEAD").stdout.strip()
+    assert pyfltr_precommit.main(["--verify-run", "01RUN", "--against", base]) == expected
 
 
 @pytest.mark.parametrize(
