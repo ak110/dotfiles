@@ -180,11 +180,18 @@ def recent_session_diagnostic() -> str:
 
 
 def cmd_process_loop_status() -> None:
+    from agent_toolkit._atk.wi.process_loop_schedule import inspection_evidence  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
     status = "あり" if _process_loop_abort_path().exists() else "なし"
     print(f"process-loopへの中断要求: {status}")
     request = read_resume_request()
     print("再開予約: 未予約" if request is None else f"再開予約: {request.mode} {request.session_id or ''}".rstrip())
     print(recent_session_diagnostic())
+    selections, publications = inspection_evidence()
+    if selections:
+        print("巡回の選定原本: " + json.dumps({key: str(path) for key, path in selections.items()}, ensure_ascii=False))
+    if publications:
+        print("直近の公開観測: " + json.dumps([dataclasses.asdict(item) for item in publications], ensure_ascii=False))
     instructions = _process_loop_log.read_instructions()
     print(f"保持中の追加指示: {len(instructions)}件")
     for index, instruction in enumerate(instructions, start=1):

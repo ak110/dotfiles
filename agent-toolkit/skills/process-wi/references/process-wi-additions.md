@@ -26,7 +26,7 @@
    回答済みで未着手の新着UWIは着手まで進捗点検と圧縮後の復元に示される。
    常駐の統括は手順3に進む。
    公開・CI・報告の進行中も取り込み、新着の存在だけで公開を止めない。
-   常駐の統括は交代・再開の直後と枠が空いた時に、追加配分や待機より先に`agent-toolkit:process-loop/references/orchestrator-runtime.md`「着手可能な未割当の照合」を実行する。
+   常駐の統括は交代・再開の直後と枠が空いた時に、追加配分や待機より先に`agent-toolkit:process-loop/references/orchestrator-recovery.md`「着手可能な未割当の照合」を実行する。
 3. 候補差分は`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」手順5と同じ方法で取得し、必要な本文を`atk wi show`で読む。
    新着、回答済みUWIと元項目、未着手、条件が変わった依存待ちを`agent-toolkit:process-wi/references/process-wi-selection.md`「処理対象の決定」と同じ条件で判定する。
    処理可能な`source: implement`で`merge_branch`を持つマージ用AWIは、統合だけで成果が届き、待つほど実装済みの成果の反映が遅れる。
