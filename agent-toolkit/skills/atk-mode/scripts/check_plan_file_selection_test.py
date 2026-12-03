@@ -388,12 +388,14 @@ def test_cli_checks_only_starting_wis_and_prior_plans(repo, capsys, case, diagno
 
 
 @pytest.mark.parametrize("root", ("", "-"))
-def test_lane_selection_rejects_missing_human_reason(repo: tuple[pathlib.Path, str], root: str) -> None:
+@pytest.mark.parametrize("origin", ("ユーザー発話", "ユーザー指示"))
+def test_lane_selection_rejects_missing_human_reason(repo: tuple[pathlib.Path, str], root: str, origin: str) -> None:
     """人間由来の実施行に根拠がない計画は、選定レーンを指定すると基準を満たさず失敗する。"""
     work_dir, _base = repo
     filename = _plan_fixture.WI_FILES[0][0]
     content = _plan_fixture.eight_section_plan(repo=work_dir.resolve(), related_wi=((filename, "要求"),))
-    content = content.replace(_plan_fixture.USER_ACTION_REASON, root, 1)
+    row = f"| {_plan_fixture.USER_ACTION_SUBJECT} | {origin} | 採用 | {root} |"
+    content = content.replace(_plan_fixture.USER_ACTION_ROW, row, 1)
     plan_path = work_dir / "plan.md"
     plan_path.write_text(content, encoding="utf-8")
     selection_path = work_dir / "selection.yaml"

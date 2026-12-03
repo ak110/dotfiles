@@ -630,7 +630,7 @@ class TestExampleScopeNotice:
         "例えばアプリ呼び出しの分がチャット画面の消費CRのバッジに表示されないとか？\n"
         "（報告者の勘違いの可能性もあるのでそれも含めて調査して。）"
     )
-    _UTTERANCE = "interpret-user-input/SKILL.md"
+    _UTTERANCE = "resolve-user-input/SKILL.md"
 
     @classmethod
     def _example_bodies(cls, result: subprocess.CompletedProcess[str]) -> list[str]:

@@ -9,6 +9,7 @@ from agent_toolkit._atk.wi.constants import WI_TYPE_AWI, is_detailed, normalized
 from agent_toolkit._plan import locations as _plan_locations
 from agent_toolkit._plan import selection as _selection
 from agent_toolkit._plan import structure
+from agent_toolkit._plan.structure.constants import is_user_utterance_origin
 
 # 選定結果のdecisionが既存計画での再開を示すキーと、行を省略した場合に使う値
 # （`agent-toolkit:process-wi/references/process-wi-selection-format.md`「選定結果の書式」）。
@@ -258,9 +259,8 @@ def _missing_human_reasons(text: str) -> list[str]:
             if len(row) != len(table.header):
                 continue
             origin = row[table.header.index("由来")]
-            if (origin.startswith("人間由来のWI (") or origin == "ユーザー指示") and row[
-                table.header.index("根拠")
-            ].strip() in {"", "-"}:
+            human_origin = origin.startswith("人間由来のWI (") or is_user_utterance_origin(origin)
+            if human_origin and row[table.header.index("根拠")].strip() in {"", "-"}:
                 errors.append(
                     f"人間由来行の根拠がない: {table.row_location(index)}。"
                     "`根拠`列へ原文の要求単位ごとの分解と、各単位を実施範囲へ採るか外すかを書く"

@@ -418,7 +418,7 @@ def _answered_wi_text(session_id: str, rows: tuple[NewWorkItem, ...], *, process
     action = (
         "`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」から追加へ進む。"
         if process_loop
-        else "処理中の主題を保留していた回答はこの回で反映し、それ以外はユーザーの指示がなければ次回に残す。"
+        else "処理中の主題を保留していた回答はこの回で反映し、それ以外はユーザーから要望がなければ次回に残す。"
     )
     return (
         f"\n[answered_uwi] 回答済みで未着手のUWI: {len(answered)}件（例 {answered[0]}）。"

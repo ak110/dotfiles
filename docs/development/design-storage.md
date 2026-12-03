@@ -9,7 +9,7 @@
 
 エージェントの一時領域は、一時root（POSIXはXDGのユーザーキャッシュ配下の`agent-toolkit/managed-temp`、Windowsは`LOCALAPPDATA`配下）の直下の実体だけで管理する。
 `atk`自身が作成する保存物（長い出力、待機の本文、handoff、レーンの回収結果、plugin-rootの複製など）は内部の`agent_toolkit._atk.managed_temp`が作成し、包含判定付きの削除で回収する。
-各セッションとエージェントが独自コマンドの使い方を毎回学び直す費用を除くため、公開の`atk managed-temp`は削除した（2026年10月25日、ユーザー指示）。
+各セッションとエージェントが独自コマンドの使い方を毎回学び直す費用を除くため、公開の`atk managed-temp`は削除した（2026年10月25日、ユーザーの発話）。
 
 ### セッションのmanaged-tempの解決
 
