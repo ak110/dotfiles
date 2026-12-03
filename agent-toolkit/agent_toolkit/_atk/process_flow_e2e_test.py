@@ -237,7 +237,7 @@ def _review(flow: _Flow, record: dict[str, Any], wi: str) -> pathlib.Path:
     return table
 
 
-def _adopt(flow: _Flow, wi: str, commit: str, atk_argv: list[str] | None = None) -> list[str]:
+def _adopt(flow: _Flow, wi: str, commit: str, atk_argv: list[str] | None = None, *, revision: str | None = None) -> list[str]:
     arguments = [
         "wi",
         "adopt",
@@ -247,8 +247,8 @@ def _adopt(flow: _Flow, wi: str, commit: str, atk_argv: list[str] | None = None)
         "--note=通しの試験で統合を検収した",
         "--commit",
         commit,
-        "--skip-push",
     ]
+    arguments.extend(["--skip-push"] if revision is None else ["--expect-revision", revision])
     return [*atk_argv, *arguments] if atk_argv is not None else lane_integration_input.atk_script(*arguments)
 
 
@@ -653,7 +653,7 @@ def test_assignment_does_not_start_work_and_adoption_uses_current_revision(
     assert code != 0 and "着手後に更新された" in err
     updated = json.loads(flow.ok("wi", "show", first, "--with-revision"))
     assert updated["revision"] != revision and "別の環境からの追記。" in updated["body"]
-    wis[0]["commands"] = [[*_adopt(flow, first, head), "--expect-revision", updated["revision"]]]
+    wis[0]["commands"] = [_adopt(flow, first, head, revision=updated["revision"])]
     manifest = _manifest(flow, wis, processed_wis=[first], wi_revisions={first: updated["revision"]})
     code, state, err = _integrate(flow, record, head, manifest, "--restart-review")
     assert code == 0 and state["phase"] == "finalized", err
@@ -678,7 +678,7 @@ def test_integration_checks_all_wis_against_the_same_sync(
     first_commit = _implement(flow, record, first)
     head = _implement(flow, record, second)
     wis = [
-        {"name": wi, "commands": [[*_adopt(flow, wi, commit), "--expect-revision", revisions[wi]]]}
+        {"name": wi, "commands": [_adopt(flow, wi, commit, revision=revisions[wi])]}
         for wi, commit in ((first, first_commit), (second, head))
     ]
     manifest = _manifest(flow, wis, wi_revisions=revisions)
