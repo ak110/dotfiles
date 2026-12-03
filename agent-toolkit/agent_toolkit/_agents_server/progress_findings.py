@@ -368,6 +368,45 @@ def classify_new_wis(rows: Sequence[NewWorkItem]) -> tuple[list[NewWorkItem], li
     return pending_merges, regular, tracked
 
 
+def priority_publications(
+    progress: ProgressWiSnapshot,
+    assigned: progress_evidence.Assignments,
+    extra_selections: tuple[pathlib.Path, ...] = (),
+) -> tuple[list[dict[str, str]], list[pathlib.Path]]:
+    from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle  # pylint: disable=import-outside-toplevel
+
+    selections = set()
+    unreadable = []
+    for path in sorted(set(extra_selections) | assigned.selections):
+        parsed = progress_evidence.priority_selections(path.absolute())
+        if parsed is None:
+            unreadable.append(path)
+        else:
+            selections.update(parsed)
+    rows = []
+    for scope in progress.repositories:
+        if scope.problem:
+            continue
+        repo = scope.repository
+        for repo_id, branch, name, lane in sorted(selections):
+            if repo_id != repo.repo_id or repo.branch not in (None, branch):
+                continue
+            stage, action = progress_evidence_lifecycle.priority_publication(scope, assigned, name, lane, branch)
+            rows.append({"target": repo.key, "branch": branch, "wi": name, "lane": lane, "stage": stage, "next_action": action})
+    return rows, unreadable
+
+
+PRIORITY_PUBLICATION_STAGES = {
+    "ci_failed": "CI失敗",
+    "awaiting_reflection": "CI成功・反映未確認",
+    "reflected": "反映済み",
+    "ready": "起動候補",
+    "running": "稼働中",
+    "blocked": "解除条件待ち",
+    "unknown": "証拠未確認",
+}
+
+
 def collect_progress_findings(
     session_id: str,
     progress: ProgressWiSnapshot,
@@ -548,6 +587,15 @@ def collect_progress_findings(
             unassigned_target_rows.append((key, len(ready), min(ready)))
         elif assignment == "unknown":
             unconfirmed_rows.append((key, f"対象の稼働担当未確認（処理可能{len(ready)}件）"))
+    priority_rows, unreadable_selections = priority_publications(progress, assigned)
+    for item in priority_rows:
+        if item["stage"] in {"ci_failed", "awaiting_reflection", "unknown", "ready"}:
+            description = PRIORITY_PUBLICATION_STAGES[item["stage"]]
+            lane_issue_rows.append(
+                (item["target"], f"先行公開 {item['lane']} {item['wi']}", f"{description}。{item['next_action']}")
+            )
+    for path in unreadable_selections:
+        unconfirmed_rows.append(("", f"先行群の選定原本を確認する: {path}"))
     for key, issue in progress_evidence_lifecycle.publication_problems(progress, assigned):
         lane_issue_rows.append((key, "公開", issue))
     for key, session, issue in progress_evidence_lifecycle.verification_problems(assigned):

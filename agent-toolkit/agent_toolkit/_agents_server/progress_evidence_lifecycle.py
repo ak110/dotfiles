@@ -299,7 +299,9 @@ def publication_problems(snapshot: ProgressWiSnapshot, assigned: Assignments) ->
     return tuple((key, issue) for key, (_, issue) in sorted(latest.items()) if issue is not None)
 
 
-def priority_publication(scope: RepositorySnapshot, assigned: Assignments, name: str, lane: str) -> tuple[str, str]:
+def priority_publication(
+    scope: RepositorySnapshot, assigned: Assignments, name: str, lane: str, branch: str
+) -> tuple[str, str]:
     repo = scope.repository
     identity = repo.key, name
     if identity not in assigned.integrations:
@@ -317,8 +319,8 @@ def priority_publication(scope: RepositorySnapshot, assigned: Assignments, name:
     candidates = sorted(
         (
             (stamp, published, stage, cwd)
-            for (target, branch, published), (stamp, stage, cwd) in assigned.priority_publication.items()
-            if target == repo.repo_id and branch == repo.branch and integrated_at is not None and stamp >= integrated_at
+            for (target, published_branch, published), (stamp, stage, cwd) in assigned.priority_publication.items()
+            if target == repo.repo_id and published_branch == branch and integrated_at is not None and stamp >= integrated_at
         ),
         reverse=True,
     )

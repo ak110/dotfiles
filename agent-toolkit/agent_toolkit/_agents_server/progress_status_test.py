@@ -8,13 +8,13 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_status
 from agent_toolkit._atk.config_settings import ConfiguredRepository
-from agent_toolkit._atk.wi.listing import RepositorySnapshot
+from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
 
 
-def test_priority_publication_matches_current_unit_branch_and_receipt(tmp_path, monkeypatch):
+def test_priority_publication_matches_current_unit_branch_and_receipt(tmp_path, monkeypatch, capsys):
     repo_id = "github.com/example/dotfiles"
     branch = "develop"
     name = "20261203-000000-001.md"
@@ -36,25 +36,38 @@ def test_priority_publication_matches_current_unit_branch_and_receipt(tmp_path, 
     scope = RepositorySnapshot(repo, (), ReadinessResult(ready=(name,)), tmp_path)
     assigned = progress_evidence.Assignments()
     stage = progress_evidence_lifecycle.priority_publication
-    assert stage(scope, assigned, name, lane)[0] == "ready"
+    assert stage(scope, assigned, name, lane, branch)[0] == "ready"
     blocked = RepositorySnapshot(repo, (), ReadinessResult(blocked=(name,)), tmp_path)
-    assert stage(blocked, assigned, name, lane)[0] == "blocked"
+    assert stage(blocked, assigned, name, lane, branch)[0] == "blocked"
     assigned.integrations[repo.key, name] = integrated, "shared-integration"
     assigned.integration_times[repo.key, name] = 20
     assigned.priority_publication[repo_id, branch, first] = 10, "reflected", str(tmp_path)
     assigned.priority_publication[repo_id, "master", second] = 30, "reflected", str(tmp_path)
     assigned.priority_publication[repo_id, branch, other] = 40, "ci_failed", str(tmp_path)
-    assert stage(scope, assigned, name, lane)[0] == "unknown"
+    assert stage(scope, assigned, name, lane, branch)[0] == "unknown"
 
     record = progress_evidence_lifecycle._record_priority_publication
     evidence = f'先行公開の証拠: {{"repository":"{repo_id}","branch":"{branch}","reflection":"verified"}}'
     fields = [f"CIで検証したcommit: {second}", evidence]
     record(assigned, tmp_path, [*fields, "CIの結果: CI修正待ち"], 50, second)
-    assert stage(scope, assigned, name, lane)[0] == "ci_failed"
+    assert stage(scope, assigned, name, lane, branch)[0] == "ci_failed"
     record(assigned, tmp_path, [*fields, "CIの結果: CI成功"], 55, second)
-    assert stage(scope, assigned, name, lane)[0] == "awaiting_reflection"
+    assert stage(scope, assigned, name, lane, branch)[0] == "awaiting_reflection"
     record(assigned, tmp_path, ["公開完了", *fields, "CIの結果: CI成功"], 60, second)
-    assert stage(scope, assigned, name, lane)[0] == "reflected"
+    monkeypatch.setattr(progress_status, "_coordinator", lambda: ("fixture-coordinator", {}))
+    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args, **_kwargs: assigned)
+    monkeypatch.setattr(
+        progress_status.listing,
+        "status_snapshot",
+        lambda *_args, **_kwargs: ProgressWiSnapshot(None, (scope,), (repo,)),
+    )
+    monkeypatch.setattr(progress_status, "_versions", lambda *_args: None)
+    monkeypatch.setenv("AI_AGENT", "1")
+    with pytest.raises(SystemExit) as result:
+        atk.main(["status", "--selection-file", str(selection)], home=tmp_path)
+    assert result.value.code == 0
+    (row,) = json.loads(capsys.readouterr().out)["priority_publications"]
+    assert (row["wi"], row["branch"], row["stage"]) == (name, branch, "reflected")
 
 
 def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monkeypatch):
