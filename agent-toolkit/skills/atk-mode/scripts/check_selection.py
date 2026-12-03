@@ -371,13 +371,10 @@ def main(argv: list[str] | None = None) -> int:
             _next_action.report_failure(str(error), next_action=_FIX_CONTENT)
             return 2
         if pending:
-            for row in pending:
-                print(f"未統合: {json.dumps(row, ensure_ascii=False)}", file=sys.stderr)
-            print(
-                _next_action.next_action_line(
-                    "未起動・未完了レーンを開始・継続する。延期するWIは理由・解除条件・再開位置を検収する"
-                ),
-                file=sys.stderr,
+            _next_action.report_failure(
+                "\n".join(f"未統合: {json.dumps(row, ensure_ascii=False)}" for row in pending),
+                preview_reason=f"未統合のレーンが{len(pending)}件ある",
+                next_action="未起動・未完了レーンを開始・継続する。延期するWIは理由・解除条件・再開位置を検収する",
             )
             return 1
         if args.publication_wi is not None:
@@ -598,11 +595,13 @@ def main(argv: list[str] | None = None) -> int:
     except InputError as error:
         _next_action.report_failure(error.reason, next_action=error.next_action)
         return 2
-    for error in errors:
-        print(error.reason, file=sys.stderr)
     if errors:
         actions = list(dict.fromkeys(error.next_action for error in errors))
-        print(_next_action.next_action_line("。".join([*actions, _NEXT_RERUN])), file=sys.stderr)
+        _next_action.report_failure(
+            "\n".join(error.reason for error in errors),
+            preview_reason=f"選定に修正が必要な診断が{len(errors)}件ある",
+            next_action="。".join([*actions, _NEXT_RERUN]),
+        )
         return 1
     if args.output is not None:
         try:

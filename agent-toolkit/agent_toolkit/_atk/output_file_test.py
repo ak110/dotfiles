@@ -579,3 +579,36 @@ def test_failed_user_events_query_shows_error_instead_of_zero_count(
     code, output, error = run_atk(["run-script", "session-review-evidence", "--", str(trace), "--user-events"], capsys)
     assert code == 0, error
     assert output.splitlines()[2:] == ["発話: 0件"]
+
+
+@pytest.mark.parametrize("oversized", [False, True], ids=["inline", "saved"])
+def test_pending_selection_preserves_full_rows_and_failure_guidance(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], oversized: bool
+) -> None:
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    source = tmp_path / "selection.yaml"
+    suffix = "-" + "x" * 2200 if oversized else ""
+    wi_names = [f"20261204-{i:06d}-001{suffix}.md" for i in range(24 if oversized else 2)]
+    content = json.dumps(
+        {
+            "選定": [
+                {"WI": name, "レーン": "lane-01", "鮮度": {"status": "current", "later_commit_count": 0}} for name in wi_names
+            ],
+            "レーン順序": [{"レーン": "lane-01"}],
+        },
+        ensure_ascii=False,
+    )
+    source.write_text(content, encoding="utf-8")
+    code, stdout, stderr = run_atk(["run-script", "pick-wi-check", "--", str(source), "--require-integrated"], capsys)
+    assert code == 1
+    assert stdout == ""
+    assert source.read_text(encoding="utf-8") == content
+    lines = stderr.splitlines()
+    action = "次の操作: 未起動・未完了レーンを開始・継続する。延期するWIは理由・解除条件・再開位置を検収する"
+    if oversized:
+        source_path = pathlib.Path(lines[0].removeprefix("標準エラー保存先: "))
+        assert lines[-2:] == ["失敗: 未統合のレーンが1件ある", action]
+        lines = source_path.read_text(encoding="utf-8").splitlines()
+    assert lines[1:] == [action]
+    assert json.loads(lines[0].removeprefix("未統合: "))["WI"] == wi_names
