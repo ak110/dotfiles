@@ -190,7 +190,7 @@ def resolved_wis(
                     continue
                 after, after_rev = _saved_plan(notes, lane, after_ref, priors, allow_digest=True)
                 if digest is not None and main.resolve() != priors[after].resolve():
-                    raise ValueError(f"補う計画と同じ保存束に引継ぎ記録がない: {wi}")
+                    raise ValueError(f"補う計画と同じ保存束に引き継ぎ記録がない: {wi}")
                 if (
                     (before, after) not in itertools.pairwise(indices)
                     or before >= after
