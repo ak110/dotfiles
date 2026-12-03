@@ -1,5 +1,6 @@
 import ast
 import pathlib
+import unicodedata
 from collections import deque
 
 import pytest
@@ -141,6 +142,9 @@ def _is_owned_start_cleanup(node: ast.Call, owner: ast.AST, parents: dict[ast.AS
 
 
 def _violations(path: pathlib.Path, source: str) -> list[str]:
+    normalized_source = unicodedata.normalize("NFKC", source)
+    if not any(name in normalized_source for name in ("subprocess", "kill", "terminate")):
+        return []
     tree = ast.parse(source, filename=str(path))
     parents: dict[ast.AST, ast.AST] = {}
     modules = {"subprocess"}
