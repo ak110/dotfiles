@@ -446,10 +446,19 @@ def test_ci_scope_failure_is_not_an_intentional_skip(
         assert f"実行={selected}" in result.stdout and "文書だけの変更" in result.stdout
 
 
-def test_master_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_data: dict[str, object]) -> None:
+def test_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_data: dict[str, object]) -> None:
     launcher = workflow_mapping(workflow_jobs(workflow_data)["atk-launcher-build"])
-    master_push = "github.event_name == 'push' && github.ref == 'refs/heads/master'"
-    assert launcher["if"] == f"needs.common-ci-owner.outputs.rust == 'true' || ({master_push})"
+    publication = (
+        "github.event_name == 'push' && "
+        "(github.ref == 'refs/heads/master' || "
+        "(github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))"
+    )
+    assert launcher["if"] == (
+        "needs.common-ci-owner.outputs.rust == 'true' || "
+        "(github.event_name == 'push' && "
+        "(github.ref == 'refs/heads/master' || "
+        "(github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true')))"
+    )
     matrix = workflow_mapping(workflow_mapping(launcher["strategy"])["matrix"])
     assert matrix["include"] == [
         {"os": "ubuntu-latest", "target": "x86_64-unknown-linux-musl", "binary": "atk-launcher"},
@@ -459,7 +468,9 @@ def test_master_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_da
         "atk-launcher-${{ matrix.target }}${{ matrix.os == 'windows-latest' && '.exe' || '' }}"
     )
     upload = next(step for step in workflow_steps(launcher) if "upload-artifact@" in str(step.get("uses", "")))
-    assert upload["if"] == master_push
+    assert upload["if"] == publication
+    attestation = next(step for step in workflow_steps(launcher) if "attest@" in str(step.get("uses", "")))
+    assert attestation["if"] == publication
     assert workflow_mapping(upload["with"])["name"] == "atk-launcher-release-${{ env.ASSET }}"
     assert workflow_mapping(upload["with"])["path"] == "${{ env.ASSET }}"
     release = workflow_mapping(
@@ -468,13 +479,13 @@ def test_master_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_da
         )
     )
     trigger = workflow_mapping(workflow_mapping(release["on"])["workflow_run"])
-    assert trigger == {"workflows": ["CI"], "branches": ["master"], "types": ["completed"]}
+    assert trigger == {"workflows": ["CI"], "branches": ["master", "develop"], "types": ["completed"]}
     jobs = workflow_jobs(release)
     source = workflow_mapping(jobs["source"])
     assert str(source["if"]).split(" && ") == [
         "github.event.workflow_run.event == 'push'",
         "github.event.workflow_run.conclusion == 'success'",
-        "github.event.workflow_run.head_branch == 'master'",
+        "(github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'develop')",
         "github.event.workflow_run.head_repository.full_name == github.repository",
     ]
     publish = workflow_mapping(jobs["release"])
@@ -485,3 +496,153 @@ def test_master_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_da
     assert workflow_mapping(download["with"])["pattern"] == "atk-launcher-release-*"
     assert "assets/atk-launcher-x86_64-unknown-linux-musl" in str(steps[-1]["run"])
     assert "assets/atk-launcher-x86_64-pc-windows-msvc.exe" in str(steps[-1]["run"])
+
+
+@pytest.mark.parametrize(
+    ("branch", "proof", "published"),
+    [
+        ("master", "valid", True),
+        ("develop", "valid", True),
+        ("develop", "mismatch", False),
+        ("develop", "missing", False),
+        ("other", "valid", False),
+    ],
+)
+def test_launcher_release_checks_both_proofs_before_publishing(
+    tmp_path: Path, branch: str, proof: str, published: bool
+) -> None:
+    release = workflow_mapping(
+        yaml.load(
+            (REPO_ROOT / ".github/workflows/release-atk-launcher.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader
+        )
+    )
+    publish = workflow_mapping(workflow_jobs(release)["release"])
+    step = workflow_steps(publish)[-1]
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    (assets / "atk-launcher-x86_64-unknown-linux-musl").write_bytes(b"linux")
+    if proof != "missing":
+        (assets / "atk-launcher-x86_64-pc-windows-msvc.exe").write_bytes(b"windows")
+    calls = tmp_path / "calls"
+    digest = "a" * 40
+    tag = "atk-launcher-" + ("develop-" if branch == "develop" else "") + "b" * 40
+    environment = {
+        **os.environ,
+        "GITHUB_REPOSITORY": "ak110/dotfiles",
+        "HEAD_SHA": digest,
+        "HEAD_BRANCH": branch,
+        "TAG": tag,
+        "PROOF": proof,
+        "CALLS": str(calls),
+    }
+    preamble = r"""
+gh() {
+  if [[ "$1" == attestation ]]; then
+    printf '%s\n' "$*" >> "$CALLS"
+    if [[ "$PROOF" == mismatch && "$3" == *.exe ]]; then return 1; fi
+  elif [[ "$1" == release && "$2" == create ]]; then
+    printf '%s\n' "${*:1:9}" >> "$CALLS"
+  else
+    return 2
+  fi
+}
+"""
+    result = subprocess.run(
+        ["bash"],
+        input=preamble + workflow_step_source(step),
+        cwd=tmp_path,
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=10,
+    )
+    requests = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+    assert (result.returncode == 0) is published, result.stderr
+    assert any(request.startswith("release create ") for request in requests) is published
+    attestations = [request for request in requests if request.startswith("attestation verify ")]
+    assert len(attestations) == (0 if branch == "other" else 1 if proof == "missing" else 2)
+    for request in attestations:
+        assert "--signer-workflow ak110/dotfiles/.github/workflows/ci.yaml" in request
+        assert f"--source-ref refs/heads/{branch} --source-digest {digest} --deny-self-hosted-runners" in request
+    if published:
+        assert requests[-1].startswith(f"release create {tag} ")
+        assert f"--target {digest} --latest=false" in requests[-1]
+        assert ("--prerelease" in requests[-1]) is (branch == "develop")
+
+
+@pytest.mark.parametrize(
+    ("existing", "needed"),
+    [("formal", "false"), ("develop", "false"), ("missing", "true"), ("incomplete", "true")],
+)
+def test_develop_launcher_build_reuses_only_complete_release(
+    tmp_path: Path, workflow_data: dict[str, object], existing: str, needed: str
+) -> None:
+    ci = workflow_mapping(workflow_jobs(workflow_data)["common-ci-owner"])
+    step = next(step for step in workflow_steps(ci) if step.get("id") == "launcher-release")
+    assert step["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/develop'"
+    crate = tmp_path / "rust/atk-launcher"
+    crate.mkdir(parents=True)
+    (crate / "Cargo.toml").touch()
+    output = tmp_path / "github-output"
+    preamble = r"""
+git() {
+  case "$*" in
+    'rev-parse HEAD:rust/atk-launcher') printf 'source-tree\n' ;;
+    'show-ref --verify --quiet refs/tags/atk-launcher-develop-source-tree') [[ "$EXISTING" == develop ]] ;;
+    *) return 3 ;;
+  esac
+}
+gh() {
+  local assets='atk-launcher-x86_64-pc-windows-msvc.exe atk-launcher-x86_64-unknown-linux-musl'
+  case "$3:$EXISTING" in
+    atk-launcher-source-tree:formal) printf 'false\tfalse\t%s\n' "$assets" ;;
+    atk-launcher-develop-source-tree:develop) printf 'false\ttrue\t%s\n' "$assets" ;;
+    atk-launcher-source-tree:incomplete|atk-launcher-develop-source-tree:incomplete)
+      printf 'false\ttrue\tatk-launcher-x86_64-pc-windows-msvc.exe\n' ;;
+    *) return 1 ;;
+  esac
+}
+"""
+    result = subprocess.run(
+        ["bash"],
+        input=preamble + workflow_step_source(step),
+        cwd=tmp_path,
+        env={**os.environ, "GITHUB_OUTPUT": str(output), "EXISTING": existing},
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert output.read_text(encoding="utf-8") == f"needed={needed}\n"
+
+    workflow = workflow_mapping(
+        yaml.load(
+            (REPO_ROOT / ".github/workflows/release-atk-launcher.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader
+        )
+    )
+    release = workflow_mapping(workflow_jobs(workflow)["release"])
+    step = next(step for step in workflow_steps(release) if step.get("id") == "existing")
+    output.write_text("", encoding="utf-8")
+    result = subprocess.run(
+        ["bash"],
+        input=preamble + workflow_step_source(step),
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "GITHUB_OUTPUT": str(output),
+            "EXISTING": existing,
+            "TAG": "atk-launcher-develop-source-tree",
+            "HEAD_BRANCH": "develop",
+        },
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert output.read_text(encoding="utf-8") == ("publish=true\n" if needed == "true" else "")

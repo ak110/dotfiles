@@ -6,11 +6,15 @@ import typing
 
 import httpx
 import pytest
+from agent_toolkit._common import native_launch
 from agent_toolkit._testing import git_repository
 
 from pytools._internal import setup_atk_launcher as mod
 
-pytestmark = pytest.mark.skipif(sys.platform not in {"linux", "win32"}, reason="ランチャー配布の対象OSではない")
+pytestmark = [
+    pytest.mark.windows,
+    pytest.mark.skipif(sys.platform not in {"linux", "win32"}, reason="ランチャー配布の対象OSではない"),
+]
 
 _MANIFEST = "rust/atk-launcher/Cargo.toml"
 _CONTENT = b"MZfixture" if sys.platform == "win32" else b"\x7fELFfixture"
@@ -47,53 +51,71 @@ def test_installs_release_matching_crate_and_repairs_stale_destination(launcher_
     assert requests == [f"https://github.com/ak110/dotfiles/releases/download/atk-launcher-{git_tree}/{_ASSET}"] * 2
 
 
-@pytest.mark.parametrize("unpublished", ["404", "worktree"], ids=["unpublished-commit", "dirty-crate"])
-def test_builds_current_source_when_no_matching_release(
-    launcher_tree: pathlib.Path, monkeypatch: pytest.MonkeyPatch, unpublished: str
+@pytest.mark.parametrize("failure", ["missing", "dirty", "connect"])
+@pytest.mark.parametrize("existing", [False, True])
+def test_unavailable_release_never_runs_cargo(
+    launcher_tree: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: str, existing: bool
 ) -> None:
-    if unpublished == "worktree":
+    destination = pathlib.Path.home() / ".local" / "bin" / _NAME
+    if existing:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(_CONTENT)
+        if sys.platform != "win32":
+            destination.chmod(0o755)
+    if failure == "dirty":
         (launcher_tree / _MANIFEST).write_text('[package]\nname = "changed"\n', encoding="utf-8")
-    monkeypatch.setattr(mod.setup_mise_binary, "find_mise_binary", lambda: pathlib.Path("mise"))
     original = mod.common.run_subprocess
     requests: list[str] = []
-    builds: list[list[str]] = []
 
     def run(command: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[str] | None:
-        if command[0] == "git":
-            return original(command, **kwargs)
-        builds.append(command)
-        target = "x86_64-pc-windows-msvc" if sys.platform == "win32" else "x86_64-unknown-linux-gnu"
-        artifact = launcher_tree / "rust" / "atk-launcher" / "target" / target / "release" / _NAME
-        artifact.parent.mkdir(parents=True)
-        artifact.write_bytes(_CONTENT)
-        assert kwargs["cwd"] == launcher_tree
-        assert command == [
-            "mise",
-            "exec",
-            "--",
-            "cargo",
-            "build",
-            "--release",
-            "--locked",
-            "--manifest-path",
-            _MANIFEST,
-            "--target",
-            target,
-            "--target-dir",
-            "rust/atk-launcher/target",
-        ]
-        return subprocess.CompletedProcess(command, 0)
+        assert command[0] == "git", command
+        return original(command, **kwargs)
 
-    def missing(request: httpx.Request) -> httpx.Response:
+    def unavailable(request: httpx.Request) -> httpx.Response:
         requests.append(str(request.url))
+        if failure == "connect":
+            raise httpx.ConnectError("certificate verification failed", request=request)
         return httpx.Response(404)
 
     monkeypatch.setattr(mod.common, "run_subprocess", run)
-    with httpx.Client(transport=httpx.MockTransport(missing)) as client:
+    with httpx.Client(transport=httpx.MockTransport(unavailable)) as client:
+        outcome = mod.setup_atk_launcher(launcher_tree, client=client)
+    assert not outcome.changed and outcome.failure is None
+    assert len(requests) == (0 if failure == "dirty" else 1)
+    assert destination.exists() is existing
+    if existing:
+        assert destination.read_bytes() == _CONTENT
+    else:
+        command = native_launch.launch_tool_command(launcher_tree, "atk")
+        assert command[:2] == ["uv", "run"]
+        assert command[-2:] == [str(launcher_tree / "scripts" / "launch.py"), "atk"]
+    [notice] = outcome.notices
+    assert ("既設のランチャーを維持" if existing else "既存のuv経路") in notice.message
+    assert {
+        "missing": "対象版のCIと公開",
+        "dirty": "Gitの状態とクレートの未公開変更",
+        "connect": "certificate verification failed",
+    }[failure] in notice.message
+
+
+def test_develop_installs_prerelease_matching_same_tree_and_reuses_it(launcher_tree: pathlib.Path) -> None:
+    git_repository.run_git(launcher_tree, "switch", "-c", "develop")
+    git_tree = git_repository.git_output(launcher_tree, "rev-parse", "HEAD:rust/atk-launcher")
+    requests: list[str] = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        if f"/atk-launcher-develop-{git_tree}/" in request.url.path:
+            return httpx.Response(200, content=_CONTENT)
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(serve)) as client:
         assert mod.setup_atk_launcher(launcher_tree, client=client).changed
-    assert len(requests) == (1 if unpublished == "404" else 0)
-    assert len(builds) == 1
-    assert (pathlib.Path.home() / ".local" / "bin" / _NAME).read_bytes() == _CONTENT
+        assert not mod.setup_atk_launcher(launcher_tree, client=client).changed
+    assert requests == [
+        f"https://github.com/ak110/dotfiles/releases/download/atk-launcher-{git_tree}/{_ASSET}",
+        f"https://github.com/ak110/dotfiles/releases/download/atk-launcher-develop-{git_tree}/{_ASSET}",
+    ]
 
 
 def test_invalid_release_leaves_existing_binary(launcher_tree: pathlib.Path) -> None:
