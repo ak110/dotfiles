@@ -76,6 +76,13 @@ def _publish_test_distribution(environment: dict[str, str], cwd: pathlib.Path, r
 
 @contextlib.asynccontextmanager
 async def _stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]) -> AsyncGenerator[ClientSession]:
+    with service_lifetime.guard(tmp_path) if os.name == "nt" else contextlib.nullcontext():
+        async with _owned_stdio_client(tmp_path, host_environment) as client:
+            yield client
+
+
+@contextlib.asynccontextmanager
+async def _owned_stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]) -> AsyncGenerator[ClientSession]:
     plugin_root = pathlib.Path(__file__).resolve().parents[2]
     env = {
         key: value
@@ -101,7 +108,7 @@ async def _stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]
         with anyio.fail_after(20):
             if os.name == "nt":
                 caller = runtime_environment.CallerContext(env, tmp_path)
-                existing = await asyncio.to_thread(service_forward.ensure_service, caller, plugin_root)
+                existing = await anyio.to_thread.run_sync(service_forward.ensure_service, caller, plugin_root)
             async with stdio_client(params) as streams:
                 read, write = streams
                 async with ClientSession(read, write) as client:
@@ -204,6 +211,50 @@ async def test_stdio_tool_results(tmp_path: pathlib.Path, launcher_environment: 
     assert instance_path.is_file()
     [start_rejected] = [row for row in rows if row["tool"] == "start" and row["phase"] == "end"]
     assert start_rejected["result"] == "invalid_input"
+
+
+@pytest.mark.asyncio
+async def test_stdio_cancellation_waits_for_owned_startup_before_recovery(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = sys.modules[__name__]
+    async_runtime = anyio
+    scope = async_runtime.CancelScope()
+    started, release, published = (threading.Event() for _ in range(3))
+    recovered: list[bool] = []
+
+    def ensure_service(*_args: object) -> dict[str, str]:
+        started.set()
+        assert release.wait(3)
+        published.set()
+        return {"process": "1:1"}
+
+    async def cancel_startup() -> None:
+        assert await async_runtime.to_thread.run_sync(started.wait, 3)
+        scope.cancel()
+        await async_runtime.sleep(0)
+        release.set()
+
+    @contextlib.contextmanager
+    def deadline(_seconds: float) -> Generator[None]:
+        with scope:
+            yield
+        if scope.cancel_called:
+            raise TimeoutError
+
+    monkeypatch.setattr(module, "os", SimpleNamespace(**(vars(os) | {"name": "nt"})))
+    monkeypatch.setattr(module, "anyio", SimpleNamespace(fail_after=deadline, to_thread=async_runtime.to_thread))
+    monkeypatch.setattr(module, "_publish_test_distribution", lambda *_args: tmp_path)
+    monkeypatch.setattr(module, "_stop_mcp_services", lambda _: recovered.append(published.is_set()))
+    monkeypatch.setattr(service_lifetime, "guard", lambda _: contextlib.nullcontext())
+    monkeypatch.setattr(service_forward, "ensure_service", ensure_service)
+    async with async_runtime.create_task_group() as tasks:
+        tasks.start_soon(cancel_startup)
+        with pytest.raises(TimeoutError):
+            async with _stdio_client(tmp_path, {}):
+                pytest.fail("取り消された起動からstdioクライアントを作成した")
+    assert scope.cancel_called
+    assert recovered == [True]
 
 
 @pytest.mark.asyncio
