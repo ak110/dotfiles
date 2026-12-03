@@ -328,7 +328,7 @@ async def _saved_mutation_commit_failure(
             metadata, body = parsed
             assert metadata["type"] == "awi"
             assert metadata["target_repo"] == "github.com/example/repo"
-            assert body.strip("\n") == "# 保存する新規要求\n\n新規本文"
+            assert body == "\n# 保存する新規要求\n\n新規本文"
         await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(2)
     elif operation == "delete":
         await playwright.async_api.expect(page.locator("#detail-dialog")).to_be_hidden()
