@@ -154,7 +154,10 @@ def _rotation_exit_verdict(session_id: str, payload: dict, snapshot: tuple[pathl
             return
         tasks = payload.get("background_tasks")
         verdict = request.with_name(f"rotation-verdict-{session_id}.txt")
-        atomic_write(verdict, raw if isinstance(tasks, list) and not tasks else "unknown")
+        if not isinstance(tasks, list):
+            atomic_write(verdict, f"unknown:{raw}")
+        else:
+            atomic_write(verdict, "unknown" if tasks else raw)
     except FileNotFoundError:
         return
     except (OSError, UnicodeError) as error:
