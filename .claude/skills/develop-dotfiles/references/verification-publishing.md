@@ -181,11 +181,9 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 4. Windowsの分岐の実装、公開ランチャー、テストの入力・配置・共有fixtureを変え、同じ結果を手元で観測できない場合は、認可済みの候補branchの既存CIで、公開branchへ反映する前にWindows側を確かめる。
    Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:testing-standards/references/testing.md`「プラットフォーム分岐の検証」に従い、Linuxで完全に観測できる変更はローカルの検証と通常のCIで終える。
 
-CIの`python-lint (3.15)`は循環importを調べるジョブとその他のlintを実行するジョブの両方が成功したときに成功する。
-`pyfltr ci --commands=pylint`は全対象をまとめてPylintに渡し、循環importだけを調べる。
-`make test`も同じPylint設定を使い、`make format`（`pyfltr fast`）はPylintを実行しない。
-その他は`pyfltr ci --disable=pylint,pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types`で実行する。
-Pythonの型は`ty`と`mypy`で確かめる。
+CIの`python-lint (3.15)`は、tyを含むlintジョブの失敗を集約する。
+そのlintは`pyfltr ci --disable=pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types`で実行する。
+agent_toolkitの起動時の循環importは`agent-toolkit/import_cycle_invariant_test.py`で調べる。
 Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で3分割した`pytest-toolkit (3.15, 1/3)`〜`(3.15, 3/3)`が担う。
 必須checkの`pytest-toolkit (3.15)`が全分割の成功を集約する。
 これらは最低Git 2.34.1で、skills配下と横断不変条件も含めて各テストを1回実行する。

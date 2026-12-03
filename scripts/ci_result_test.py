@@ -16,17 +16,19 @@ from agent_toolkit._testing.git_repository import commit_all, init_repository, r
 
 @pytest.mark.parametrize("owns", ["true", "false", ""])
 @pytest.mark.parametrize("result", ["success", "failure", "skipped", "cancelled"])
+@pytest.mark.parametrize("job", ["browser-e2e-shards", "python-lint"])
 def test_required_check_result(
     tmp_path: Path,
     host_environ: Callable[[], dict[str, str]],
     owns: str,
     result: str,
+    job: str,
 ) -> None:
     environment = {
         **host_environ(),
         "OWNS": owns,
         "OWNER_REASON": "同期pushの非所有run",
-        "NEEDS": json.dumps({"common-ci-owner": {"result": "success"}, "browser-e2e-shards": {"result": result}}),
+        "NEEDS": json.dumps({"common-ci-owner": {"result": "success"}, job: {"result": result}}),
         "PYTHONIOENCODING": "utf-8",
     }
     process = subprocess.run(
@@ -83,11 +85,11 @@ def _workflow_job_names() -> set[str]:
         "non-owner",
         "browser-first-step-skipped",
         "browser-second-step-skipped",
-        "missing-pylint-cross-module",
-        "failed-pylint-cross-module",
         "missing-atk-launcher-build",
         "failed-atk-launcher-build",
         "skipped-atk-launcher-build",
+        "missing-python-lint",
+        "failed-python-lint",
     ],
 )
 def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, evidence: str) -> None:
@@ -138,16 +140,16 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
     elif evidence in {"browser-first-step-skipped", "browser-second-step-skipped"}:
         name = "browser-e2e (1/2)" if evidence == "browser-first-step-skipped" else "browser-e2e (2/2)"
         next(job for job in jobs if job["name"] == name)["steps"][0]["conclusion"] = "skipped"
-    elif evidence == "missing-pylint-cross-module":
-        jobs.remove(next(job for job in jobs if job["name"] == "pylint (3.15) (cross-module)"))
-    elif evidence == "failed-pylint-cross-module":
-        next(job for job in jobs if job["name"] == "pylint (3.15) (cross-module)")["conclusion"] = "failure"
     elif evidence.endswith("-atk-launcher-build"):
         build = next(job for job in jobs if job["name"] == "atk-launcher-build (windows-latest)")
         if evidence == "missing-atk-launcher-build":
             jobs.remove(build)
         else:
             build["conclusion"] = "failure" if evidence == "failed-atk-launcher-build" else "skipped"
+    elif evidence == "missing-python-lint":
+        jobs.remove(next(job for job in jobs if job["name"] == "python-lint-other (3.15)"))
+    elif evidence == "failed-python-lint":
+        next(job for job in jobs if job["name"] == "python-lint-other (3.15)")["conclusion"] = "failure"
 
     def pages(path: str, key: str) -> list[dict[str, Any]]:
         if key == "workflow_runs":

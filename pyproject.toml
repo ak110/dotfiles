@@ -105,6 +105,7 @@ dev = [
     "pytest-asyncio>=1.0",
     "pytest-timeout>=2",
     "pytest-xdist>=3.8.0",
+    "ty>=1.0,<1.1",
     "types-PyYAML",
 ]
 pytest-impact = ["testscope==0.4.2"]
@@ -129,9 +130,8 @@ comment-check-fast = true
 command-timeout = 900
 # 全通常pytestはCIの900秒時点で84%だったため、試験集合を保ってpytestだけに余裕を持たせる。
 pytest-timeout = 1500
-pylint = true
-pylint-fast = false
-pylint-pydantic = false
+pylint = false
+mypy = false
 pyright = false
 ty = true
 # linked worktreeの祖先にある複製元のprojectが選ばれても、対象版と先頭の探索先をこのcwdへそろえる。
@@ -150,11 +150,6 @@ ty-args = [
 # 書き換えないよう、`ruff-format`のlint自動修正を無効にする。
 # lintの自動修正は`make format`（`uv run --frozen pyfltr fast`）のfix段が引き続き担う。
 ruff-format-by-check = false
-# リポジトリ直下、agent-toolkit/およびagent-toolkit/agent_toolkit/の`conftest.py`は、いずれもトップレベルの
-# モジュール`conftest`へ解決されるため、mypyが"Duplicate module named"を報告して検査全体を中断する。
-# 除外指定はファイル名で一致するため、3件の`conftest.py`をまとめてmypyの対象から外す。
-# 3件ともRuffとtyの対象に含める。
-mypy-exclude = ["conftest.py"]
 shellcheck = true
 shfmt = true
 colloquial-check = true
@@ -471,10 +466,6 @@ pass-filenames = false
 # 判定対象はプラグインroot配下の全ファイルで、対象ファイルの限定はスクリプトがGitの差分で行う。
 fast = false
 
-[tool.pylint."messages control"]
-disable = ["all"]
-enable = ["cyclic-import"]
-
 # 既存の重複はarid-baseline.jsonで抑制し、新しい重複だけを検出する。
 # 個別の`# arid: disable`と`# arid: enable`による領域抑制は使わない。
 [tool.arid]
@@ -494,27 +485,6 @@ extend-aliases = { datetime = "datetime" }
 
 [tool.ruff.lint.per-file-ignores]
 "**_test.py" = ["S102", "S301", "S306", "S307", "S602", "S604", "S605", "S608"]
-
-[tool.mypy]
-# agent_toolkitはagent-toolkit/を起点に解決する。起点が無いと、部分実行が作ったキャッシュを全体の実行が使った時に
-# agent_toolkitのモジュールを属性の無いモジュールとして扱い、誤ってattr-definedを報告する。
-mypy_path = "agent-toolkit"
-# 共有キャッシュ（MYPY_CACHE_DIR）には、agent-toolkit/を別の検査で扱っていた旧構成の保存済み情報が残る。
-# 旧構成はagent_toolkitを型情報の無い導入済みパッケージとして扱ったため、その情報を新構成で使うと
-# mypyの増分検査が誤ったattr-definedを報告し、以後も保存済みの診断を再生する。
-# キャッシュの互換性に含まれる設定値を旧構成と変え、旧構成の保存済み情報を使わせない。
-# disallow_untyped_callsを有効にしていないため、この値は検査結果を変えない。
-untyped_calls_exclude = ["agent_toolkit"]
-allow_redefinition = true
-check_untyped_defs = true
-explicit_package_bases = true
-ignore_missing_imports = true
-strict_optional = true
-strict_equality = true
-warn_no_return = true
-warn_redundant_casts = true
-warn_unused_configs = true
-show_error_codes = true
 
 [tool.typos.default.extend-words]
 # gitエイリアス名（ba = branch --all）・CSSクラス名（.pl-ba）
