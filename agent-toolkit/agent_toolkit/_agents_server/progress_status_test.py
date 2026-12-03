@@ -59,16 +59,17 @@ def test_priority_publication_matches_current_unit_branch_and_receipt(tmp_path, 
     assert stage(scope, assigned, name, lane, branch, expected_head=second)[0] == "awaiting_reflection"
     observation = tmp_path / "inspection.md"
     runtime = tmp_path / "runtime.out"
-    runtime.write_text(f"稼働版: 2.331.0、公開OID: {second}\n", encoding="utf-8")
+    runtime.write_text(f"稼働版: 2.331.0.42、公開OID: {second}\n", encoding="utf-8")
     host = tmp_path / "host.out"
-    host.write_text(f"配布版: 2.331.0、公開OID: {second}\n", encoding="utf-8")
+    host.write_text(f"配布版: 2.331.0.42、公開OID: {second}\n", encoding="utf-8")
     proof = {
         "repository": repo_id,
         "branch": branch,
         "head": second,
-        "required_hosts": ["fixture-host"],
-        "hosts": {"fixture-host": {"head": second, "record": str(host), "version": "2.331.0"}},
-        "runtime": {"head": second, "record": str(runtime), "version": "2.331.0"},
+        "publications": {branch: {"head": second, "version": "2.331.0.42"}},
+        "required_hosts": {"fixture-host": branch},
+        "hosts": {"fixture-host": {"branch": branch, "head": second, "record": str(host), "version": "2.331.0.42"}},
+        "runtime": {"host": "fixture-host", "branch": branch, "head": second, "record": str(runtime), "version": "2.331.0.42"},
     }
     observation.write_text("先行公開の反映検収: " + json.dumps({**proof, "head": first}), encoding="utf-8")
     assert (
@@ -98,6 +99,36 @@ def test_priority_publication_matches_current_unit_branch_and_receipt(tmp_path, 
     assert result.value.code == 0
     (row,) = json.loads(capsys.readouterr().out)["priority_publications"]
     assert (row["wi"], row["branch"], row["stage"]) == (name, branch, "reflected")
+    release = {"branch": "master", "head": other, "version": "2.331.0"}
+    proof["publications"]["master"] = {"head": other, "version": "2.331.0"}
+    proof["required_hosts"]["release-host"] = "master"
+    release_record = tmp_path / "release-host.out"
+    release_record.write_text(f"配布版: 2.331.0、公開OID: {other}\n", encoding="utf-8")
+    proof["hosts"]["release-host"] = {**release, "record": str(release_record)}
+    runtime.write_text(f"稼働版: 2.331.0、公開OID: {other}\n", encoding="utf-8")
+    proof["runtime"] = {**release, "host": "release-host", "record": str(runtime)}
+    cases = [
+        (proof, "reflected"),
+        ({**proof, "head": first}, "awaiting_reflection"),
+        (
+            {**proof, "publications": {**proof["publications"], branch: {"head": first, "version": "2.331.0.42"}}},
+            "awaiting_reflection",
+        ),
+        ({**proof, "hosts": {"fixture-host": proof["hosts"]["fixture-host"]}}, "awaiting_reflection"),
+        ({**proof, "runtime": None}, "awaiting_reflection"),
+        ({**proof, "runtime": {**proof["runtime"], "host": "fixture-host"}}, "awaiting_reflection"),
+        ({**proof, "runtime": {**proof["runtime"], "version": "2.330.0"}}, "awaiting_reflection"),
+    ]
+    for key, value in (("branch", branch), ("head", first), ("version", "2.330.0"), ("record", str(tmp_path / "missing"))):
+        hosts = {**proof["hosts"], "release-host": {**proof["hosts"]["release-host"], key: value}}
+        cases.append(({**proof, "hosts": hosts}, "awaiting_reflection"))
+    for result_proof, expected in cases:
+        observation.write_text("先行公開の反映検収: " + json.dumps(result_proof), encoding="utf-8")
+        with pytest.raises(SystemExit) as result:
+            atk.main(["status", "--selection-file", str(selection)], home=tmp_path)
+        assert result.value.code == 0
+        (row,) = json.loads(capsys.readouterr().out)["priority_publications"]
+        assert row["stage"] == expected, result_proof
 
 
 def test_priority_integration_receipt_recovers_oid_after_lane_worktree_cleanup(tmp_path):

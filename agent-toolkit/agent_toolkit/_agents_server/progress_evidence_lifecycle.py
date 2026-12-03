@@ -309,24 +309,50 @@ def priority_reflection_verified(root: pathlib.Path, source: str, repo: str, bra
         head,
     ):
         return False
-    required, hosts, runtime = evidence.get("required_hosts"), evidence.get("hosts"), evidence.get("runtime")
+    required, publications = evidence.get("required_hosts"), evidence.get("publications")
+    hosts, runtime = evidence.get("hosts"), evidence.get("runtime")
     if (
-        not isinstance(required, list)
+        not isinstance(required, dict)
         or not required
-        or not all(isinstance(host, str) and host for host in required)
+        or not all(host and isinstance(target, str) and target for host, target in required.items())
+        or not isinstance(publications, dict)
+        or publications.keys() != {branch, *required.values()}
         or not isinstance(hosts, dict)
-        or set(required) != hosts.keys()
+        or required.keys() != hosts.keys()
         or not isinstance(runtime, dict)
     ):
         return False
-    return all(
-        isinstance(result, dict)
-        and result.get("head") == head
-        and all(isinstance(result.get(key), str) and result[key].strip() for key in ("version", "record"))
-        and pathlib.Path(result["record"]).is_absolute()
-        and not pathlib.Path(result["record"]).is_symlink()
-        and checked(pathlib.Path(result["record"]).is_file, False)
-        for result in [*hosts.values(), runtime]
+    for expected in publications.values():
+        if not isinstance(expected, dict):
+            return False
+        oid, version = expected.get("head"), expected.get("version")
+        if not isinstance(oid, str) or not OID.fullmatch(oid) or not isinstance(version, str) or not version.strip():
+            return False
+    if publications[branch]["head"] != head:
+        return False
+
+    def matches(host: str, observed: object) -> bool:
+        if not isinstance(observed, dict) or host not in required:
+            return False
+        target = required[host]
+        expected = publications[target]
+        if (observed.get("branch"), observed.get("head"), observed.get("version")) != (
+            target,
+            expected["head"],
+            expected["version"],
+        ):
+            return False
+        record = observed.get("record")
+        if not isinstance(record, str):
+            return False
+        path = pathlib.Path(record)
+        return path.is_absolute() and not path.is_symlink() and checked(path.is_file, False)
+
+    runtime_host = runtime.get("host")
+    return (
+        isinstance(runtime_host, str)
+        and matches(runtime_host, runtime)
+        and all(matches(host, result) for host, result in hosts.items())
     )
 
 
