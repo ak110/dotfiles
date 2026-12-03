@@ -332,13 +332,16 @@ def integration_command(
             raise IntegrationStepError(error, state, record["record_path"], key)
 
 
-def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[tuple[list[str], bool]]:
-    commands: dict[tuple[str, ...], tuple[list[str], bool]] = {}
+def project_verification(
+    cwd: pathlib.Path, base: str, candidate: str, *, operation: str | None = None
+) -> list[tuple[list[str], bool]]:
+    commands: dict[tuple[str, ...], tuple[list[str], bool, dict[str, str]]] = {}
     for commit in dict.fromkeys((base, candidate)):
         if not _lane_records.git(cwd, "ls-tree", commit, "--", "pyproject.toml"):
             continue
         project = tomllib.loads(_lane_records.git(cwd, "show", f"{commit}:pyproject.toml"))
-        policy = project.get("tool", {}).get("agent-toolkit", {}).get("lane-integration", {})
+        toolkit = project.get("tool", {}).get("agent-toolkit", {})
+        policy = toolkit.get("lane-integration", {})
         if not isinstance(policy, dict) or set(policy) - {"verification"}:
             raise ValueError("[tool.agent-toolkit.lane-integration]にはverificationのargvを指定する")
         if "verification" not in policy:
@@ -346,10 +349,21 @@ def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[t
         argv = policy["verification"]
         if not isinstance(argv, list) or not argv or not all(isinstance(value, str) and value for value in argv):
             raise ValueError("lane-integration.verificationは空でない文字列のargv配列で指定する")
+        modes = toolkit.get("lane-project-verification", {}) if operation is not None else {}
+        if (
+            not isinstance(modes, dict)
+            or set(modes) - {"prepare", "check"}
+            or not all(isinstance(value, str) and re.fullmatch(r"--[a-z][a-z0-9-]*", value) for value in modes.values())
+        ):
+            raise ValueError("lane-project-verificationにはprepare・checkに対応するオプション名を指定する")
         slot_option = "--verification-manages-slot"
         key = tuple(value for value in argv if value != slot_option)
-        commands[key] = ([*argv, base], slot_option not in argv)
-    return list(commands.values())
+        commands[key] = ([*argv, base], slot_option not in argv, modes)
+    if operation is None:
+        return [(argv, slot) for argv, slot, _modes in commands.values()]
+    if not commands or any(operation not in modes for _argv, _slot, modes in commands.values()):
+        raise ValueError(f"基点と候補の必須検証が事前操作 {operation} に対応していない")
+    return [([*argv, modes[operation]], slot) for argv, slot, modes in commands.values()]
 
 
 def verify(

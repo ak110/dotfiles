@@ -117,6 +117,10 @@ verification = [
     "--verification-manages-slot", "--integration-cross-contracts",
 ]
 
+[tool.agent-toolkit.lane-project-verification]
+prepare = "--prepare-browser-evidence"
+check = "--check-browser-evidence"
+
 [tool.agent-toolkit.pick-wi-check]
 # `target-seconds`は本リポジトリを処理する1回の巡回の目標所要（3時間。`.claude/skills/develop-dotfiles/references/process-wi-duration.md`）。
 # 実測から選定量を決める目標。選定後の超過は警告として配分を比較し、着手済みの項目は外さない。
