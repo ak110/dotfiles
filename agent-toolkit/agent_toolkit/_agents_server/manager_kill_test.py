@@ -6,7 +6,11 @@ from __future__ import annotations
 # pylint: disable=protected-access
 import asyncio
 import json
+import os
 import pathlib
+import sys
+import threading
+import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -28,6 +32,13 @@ from agent_toolkit._testing.agents_server_support import (
 )
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+
+def _host_io_pressure() -> str:
+    try:
+        return pathlib.Path("/proc/pressure/io").read_text(encoding="ascii").strip().replace("\n", "; ")
+    except OSError:
+        return "未確認"
 
 
 @pytest.mark.asyncio
@@ -334,7 +345,37 @@ async def test_kill_stop_discards_only_after_terminal_result(tmp_path: pathlib.P
 async def test_kill_stop_retains_result_for_agents_wait(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    started_at = time.monotonic()
+
+    def phase(label: str) -> None:
+        # pyfltr: allow-comment ワーカーを強制終了するとpytestの捕捉ログは親へ返らない。
+        with capsys.disabled():
+            sys.stderr.write(f"中断後の結果回収: {label} 経過={time.monotonic() - started_at:.3f}秒\n")
+            sys.stderr.flush()
+
+    atomic_write = agents_wait.atomic_write
+    fsync = os.fsync
+    test_thread = threading.get_ident()
+
+    def observed_fsync(fd: int) -> None:
+        if threading.get_ident() != test_thread:
+            fsync(fd)
+            return
+        phase(f"同期前のホスト全体のI/O圧力: {_host_io_pressure()}")
+        phase("回収記録の同期開始")
+        try:
+            fsync(fd)
+        finally:
+            phase(f"同期呼出しの終了時のホスト全体のI/O圧力: {_host_io_pressure()}")
+        phase("回収記録の同期完了")
+
+    def observed_write(path: pathlib.Path, content: str | bytes, *, fsync: bool = False) -> None:
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "fsync", observed_fsync)
+            atomic_write(path, content, fsync=fsync)
+
     writer = status_file.StatusFileWriter(
         {},
         shared_roots.StatusFileIdentity("root-session", "root.json", None),
@@ -349,11 +390,15 @@ async def test_kill_stop_retains_result_for_agents_wait(
         _complete(session, message="CLI回収")
         manager.sessions[session.session_id] = session
 
+        phase("中断要求")
         response = await manager.kill(session.session_id, timeout=0, stop=True)
         assert response["status"] == "completed"
         assert "agent_message" not in response
+        phase("中断応答を確認")
         result_path = shared_layout.results_directory("root-session", tmp_path) / f"{session.session_id}.json"
         assert result_path.exists()
+        phase("結果ファイルを確認し待機CLIで回収開始")
+        monkeypatch.setattr(agents_wait, "atomic_write", observed_write)
         assert (
             agents_wait.wait_for_result(
                 environment={"CLAUDE_CODE_SESSION_ID": "root-session"},
@@ -363,6 +408,7 @@ async def test_kill_stop_retains_result_for_agents_wait(
         )
         assert json.loads(capsys.readouterr().out)["agent_message"] == "CLI回収"
         assert not result_path.exists()
+        phase("本文と結果ファイルの削除を確認")
         await manager.close()
 
 
