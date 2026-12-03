@@ -25,6 +25,7 @@ def test_current_workflow_provides_both_scopes() -> None:
     root = subject.load_scope(workflow, "root")
     toolkit = subject.load_scope(workflow, "toolkit")
     assert root["pathspecs"]
+    assert not any(arg.startswith("--test-shard=") for arg in root["pytest_args"])
     assert toolkit["path"]
     assert toolkit["shards"]
 
