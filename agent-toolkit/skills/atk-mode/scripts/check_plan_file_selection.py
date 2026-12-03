@@ -129,6 +129,7 @@ def _check_lane_selection(
         lane=lane,
         plan_paths=plan_paths,
         private_notes=private_notes,
+        starting_wis=frozenset(starting_wi),
     )
 
 
@@ -210,22 +211,27 @@ def _check_wi_selection(
     lane: str | None = None,
     plan_paths: tuple[pathlib.Path, ...] = (),
     private_notes: pathlib.Path | str | None = None,
+    starting_wis: frozenset[str] = frozenset(),
 ) -> list[str]:
     errors: list[str] = []
     duplicate_expected = sorted({name for name in expected if expected.count(name) > 1})
     if duplicate_expected:
         errors.append(f"期待WIが重複する: {duplicate_expected}。比較元の各WIを1回ずつ指定する")
     related: list[tuple[str, str]] = []
-    for label, text in plans:
+    current_members: dict[pathlib.Path, frozenset[str]] = {}
+    for index, (label, text) in enumerate(plans):
         metadata, metadata_errors = structure.parse_plan_metadata(text)
         if metadata_errors:
             errors.extend(_labeled(label, error) for error in metadata_errors)
             continue
         if metadata is not None:
             related.extend(metadata.related_wi)
+            if index < len(plan_paths):
+                current_members[plan_paths[index]] = frozenset(name for name, _ in metadata.related_wi)
     if errors and len(plans) == 1:
         return errors
     current_names = {name for name, _summary in related}
+    current_counts = collections.Counter(name for name, _ in related)
     prior_indices: dict[str, list[int]] = collections.defaultdict(list)
     for index, prior_plan in enumerate(prior_plans):
         if not prior_plan.is_absolute():
@@ -251,7 +257,17 @@ def _check_wi_selection(
     counts = collections.Counter(filename for filename, _summary in related)
     resolved: set[str] = set()
     if lane is not None and not errors:
-        resolved, handoff_errors = resolved_wis(plan_paths, prior_plans, prior_indices, current_names, lane, private_notes)
+        resolved, handoff_errors = resolved_wis(
+            plan_paths,
+            prior_plans,
+            prior_indices,
+            current_names,
+            lane,
+            private_notes,
+            current_counts=current_counts,
+            current_members=current_members,
+            starting_wis=starting_wis,
+        )
         errors.extend(handoff_errors)
     duplicates = sorted(name for name, count in counts.items() if count > 1 and name not in resolved)
     if duplicates:
