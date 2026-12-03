@@ -15,7 +15,7 @@
 「入力」で方針か本文を指定し、独立した担当の返却を「検収と修正」で確かめる。
 検収は意味・成立性・引き継ぎ可能性を対象にし、表現だけの推敲を保存の条件にしない（review-standardsの「文章成果物の実害」にある作業項目の基準）。
 
-- add-awi-by-userで原稿の独立レビュー結果を検収する前は、`agent-toolkit:intake-request/references/omission-check.md`を読む。
+- add-awi-by-userで別のコンテキストで行った原稿レビューの結果を検収する前は、`agent-toolkit:intake-request/references/omission-check.md`を読む。
   考慮漏れの全類型と各類型の判定基準がそこにあり、読まずに検収すると類型の欠落を通すため。
 
 ## 入力
