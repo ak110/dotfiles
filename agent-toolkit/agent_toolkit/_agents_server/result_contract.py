@@ -16,7 +16,9 @@ from agent_toolkit._common.next_action import ActionableError
 _REASON_PREFIX = "続行できない理由:"
 _CLASSIFICATION_PREFIX = "続行できない区分:"
 
-_STATE_HEAD = "状態: completed"
+_STATE_PREFIX = "状態:"
+_STATE_HEAD = f"{_STATE_PREFIX} completed"
+_WAIT_PREFIX = "待機中:"
 
 INITIAL_FREEFORM_RESULT_GUIDANCE = (
     "初回依頼の返却書式:\n"
@@ -26,7 +28,8 @@ INITIAL_FREEFORM_RESULT_GUIDANCE = (
     "続行できないときは、該当する結果の行を次の2行に置き換える。インデントは揃える。\n"
     f"{_CLASSIFICATION_PREFIX} <所定の区分>\n"
     f"{_REASON_PREFIX} <不足する前提と再開条件>\n"
-    "完了通知で同じセッションが再開される対象を待つだけなら、最後の行に次の待機表明を置く。前に状況を書いてよい。\n"
+    "完了通知で同じセッションが再開される対象を待つだけなら、最後の行に次の待機表明を置く。"
+    "前に状況の説明を書いてよいが、返却の固定行と続行できない区分・理由は混ぜない。\n"
     "待機中: <実行識別子>"
 )
 
@@ -35,11 +38,37 @@ def initial_result_guidance(launch_kind: str, role: object) -> str:
     return "\n\n" + INITIAL_FREEFORM_RESULT_GUIDANCE if launch_kind in FREEFORM_RESULT_CONTRACT_KINDS and not role else ""
 
 
-def is_wait_statement(message: object) -> bool:
-    if not isinstance(message, str) or not (body := message.strip()):
+def declared_result_heads(document: pathlib.Path | None) -> tuple[str, ...]:
+    declaration = task_documents.read_declaration(document) if document is not None else None
+    return declaration.result_heads if isinstance(declaration, task_documents.TaskDocumentDeclaration) else ()
+
+
+def _has_result_lines(lines: list[str], result_heads: tuple[str, ...]) -> bool:
+    return any(
+        line.startswith((_STATE_PREFIX, _REASON_PREFIX, _CLASSIFICATION_PREFIX))
+        or any(_head_matches(line, head) for head in result_heads)
+        for raw in lines
+        if (line := raw.strip().removeprefix("- "))
+    )
+
+
+def wait_statement_target(message: object, result_heads: tuple[str, ...] = ()) -> str | None:
+    if not isinstance(message, str) or _WAIT_PREFIX not in message:
+        return None
+    lines = _visible_result_lines(message.rstrip())
+    if not lines or not lines[-1].startswith(_WAIT_PREFIX + " ") or _has_result_lines(lines[:-1], result_heads):
+        return None
+    return lines[-1].removeprefix(_WAIT_PREFIX).strip() or None
+
+
+def is_wait_statement(message: object, result_heads: tuple[str, ...] = ()) -> bool:
+    return wait_statement_target(message, result_heads) is not None
+
+
+def is_session_wait_statement(session: SessionState, message: object) -> bool:
+    if not isinstance(message, str) or _WAIT_PREFIX not in message:
         return False
-    last_line = body.splitlines()[-1]
-    return re.fullmatch(r"待機中: [^\r\n]+", last_line) is not None and bool(_visible_result_lines(body)[-1])
+    return is_wait_statement(message, declared_result_heads(task_documents.launched_task_document(session.prompt)))
 
 
 RECOVERY_NEXT_ACTION = (
@@ -89,6 +118,30 @@ def _visible_result_lines(message: str) -> list[str]:
 
 
 def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str | None:
+    reason = _invalid_result_reason(session, result)
+    message = result.get("agent_message")
+    if reason is None or not isinstance(message, str) or _WAIT_PREFIX not in message:
+        return reason
+    lines = _visible_result_lines(message.rstrip())
+    if not any(line.startswith(_WAIT_PREFIX) for line in lines):
+        return reason
+    heads = declared_result_heads(task_documents.launched_task_document(session.prompt))
+    if _has_result_lines(lines, heads):
+        conflict = "返却の固定行または続行できない区分・理由と待機表明が混ざっています。"
+    elif not lines[-1].startswith(_WAIT_PREFIX):
+        conflict = "待機表明が最後の行にありません。"
+    elif not is_wait_statement(message, heads):
+        conflict = "待機表明に実行識別子がありません。"
+    else:
+        return reason
+    return (
+        f"{reason}。{conflict}"
+        "待機を続けるなら、返却の固定行や続行できない区分・理由と混ぜず、"
+        "最後の行を「待機中: <実行識別子>」にしてください"
+    )
+
+
+def _invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str | None:
     if result.get("status") != "completed":
         return None
     message = result.get("agent_message")
@@ -123,7 +176,7 @@ def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str 
         return None
     if not isinstance(message, str):
         return "委譲の返却本文が必要です"
-    if is_wait_statement(message):
+    if is_session_wait_statement(session, message):
         return None
     lines = _visible_result_lines(message)
     has_reason = False
@@ -230,11 +283,7 @@ def _usability_observation(lines: list[str], index: int, prefix: str) -> list[st
 
 
 def _role_head_reason(document: pathlib.Path, message: str) -> str | None:
-    declaration = task_documents.read_declaration(document)
-    heads = (
-        _STATE_HEAD,
-        *(declaration.result_heads if isinstance(declaration, task_documents.TaskDocumentDeclaration) else ()),
-    )
+    heads = (_STATE_HEAD, *declared_result_heads(document))
     lines = [line.strip().removeprefix("- ") for line in _visible_result_lines(message)]
     notify_only = (
         document.name == "exec.subagent.md"

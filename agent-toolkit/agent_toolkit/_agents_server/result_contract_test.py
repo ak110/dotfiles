@@ -229,7 +229,10 @@ def test_valid_result_is_not_held(tmp_path: pathlib.Path, message: str) -> None:
         ("続行できない区分: owner_input\n続行できない理由:   ", "2行目の続行できない理由が空です"),
         (
             "待機中: session-1\n続行できない理由: 入力が必要",
-            "2行目の続行できない理由の直前に同じインデントの続行できない区分がありません",
+            "2行目の続行できない理由の直前に同じインデントの続行できない区分がありません。"
+            "返却の固定行または続行できない区分・理由と待機表明が混ざっています。"
+            "待機を続けるなら、返却の固定行や続行できない区分・理由と混ぜず、"
+            "最後の行を「待機中: <実行識別子>」にしてください",
         ),
     ],
 )
@@ -590,6 +593,52 @@ def _role_session(name: str, **fields: Any) -> state.SessionState:
     document = task_documents.find_role_document(launch_prompts.PLUGIN_ROOT, name)
     assert document is not None, name
     return state.SessionState("role", str(document.parent), prompt=task_documents.task_prompt_header(document), **fields)
+
+
+@pytest.mark.parametrize("role", [None, "add-wi.subagent.md"])
+@pytest.mark.parametrize(
+    "explanation",
+    ["2件の原稿をレビュー担当が検収しています。", "定期確認の予約はできませんでしたが、待機は続けられます。"],
+)
+def test_explained_wait_does_not_trigger_format_recovery(tmp_path, role, explanation) -> None:
+    session = _role_session(role) if role else state.SessionState("free", str(tmp_path), launch_kind="explore")
+    message = f"{explanation}\n\n待機中: bg-1\n"
+    assert result_contract.is_wait_statement(message)
+    assert result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message}) is None
+
+
+@pytest.mark.parametrize(
+    ("message", "reason"),
+    [
+        ("待機中: bg-1\n次に確認する。", "待機表明が最後の行にありません"),
+        ("状況の説明\n待機中: ", "待機表明に実行識別子がありません"),
+        ("説明\n状態: pending\n待機中: bg-1", "待機表明が混ざっています"),
+        ("続行できない区分: external_wait\n待機中: bg-1", "待機表明が混ざっています"),
+        ("続行できない理由: 入力待ち\n待機中: bg-1", "待機表明が混ざっています"),
+        ("計画検査完了\n統合区分: マージあり\n待機中: bg-1", "待機表明が混ざっています"),
+    ],
+)
+def test_rejected_wait_explains_boundary(message, reason) -> None:
+    session = _role_session("exec.subagent.md")
+    assert not result_contract.is_session_wait_statement(session, message)
+    diagnostic = result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message})
+    assert diagnostic is not None
+    assert reason in diagnostic
+    assert "最後の行を「待機中: <実行識別子>」" in diagnostic
+
+
+def test_completed_and_unavailable_remain_results_not_waits(tmp_path) -> None:
+    session = state.SessionState("free", str(tmp_path), launch_kind="explore")
+    for result_body in ("状態: completed", "続行できない区分: external_wait\n続行できない理由: 外部の完了待ち"):
+        message = result_body + "\n待機中: bg-1"
+        assert not result_contract.is_wait_statement(message)
+        assert result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message}) is None
+
+
+def test_fenced_result_head_does_not_conflict_with_wait() -> None:
+    assert result_contract.is_wait_statement(
+        "説明\n```text\n状態: completed\n計画検査完了\n```\n待機中: bg-1", ("計画検査完了",)
+    )
 
 
 def test_publication_role_accepts_ci_correction_and_success_examples() -> None:

@@ -166,7 +166,7 @@ def is_final_response_with_unobserved_children(session: SessionState) -> bool:
         and result["status"] == "completed"
         and isinstance(message := result.get("agent_message"), str)
         and message.strip()
-        and not result_contract.is_wait_statement(message)
+        and not result_contract.is_session_wait_statement(session, message)
         and (session.live_child_session_ids or session.terminal_child_session_ids)
         and not session.live_tasks
         and not session.codex_live_subagent_thread_ids
@@ -197,7 +197,9 @@ def finalize_pending_result(
     if result is None:
         raise RuntimeError("auto-resume wait has no pending result")
     final_response = is_final_response_with_unobserved_children(session)
-    wait_statement = is_background_completion_wait(session) and result_contract.is_wait_statement(result.get("agent_message"))
+    wait_statement = is_background_completion_wait(session) and result_contract.is_session_wait_statement(
+        session, result.get("agent_message")
+    )
     unfinished_tasks = set(session.live_tasks)
     unobserved = set(session.live_child_session_ids) | set(session.codex_live_subagent_thread_ids) | set(unobserved_sessions)
     if final_response:
