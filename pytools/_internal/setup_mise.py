@@ -16,6 +16,7 @@ from pytools._internal import (
     post_apply_outcome,
     setup_mise_binary,
     setup_mise_common,
+    setup_mise_gcloud,
     setup_mise_tools,
 )
 from pytools._internal.setup_mise_binary import ensure_mise_installed, find_mise_binary
@@ -57,22 +58,25 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     if not dotfiles_mode.is_minimal():
         changed |= setup_mise_tools.ensure_global_node(mise_bin)
         changed |= setup_mise_binary.ensure_gcloud_plugin_usable(mise_bin)
+    skipped = setup_mise_gcloud.skip_install(mise_bin, cwd=working_tree_with_config())
     maintenance_key = _maintenance_key(mise_bin)
-    unchanged = maintenance_key is not None and post_apply_cache.matches("mise-tools", maintenance_key)
+    unchanged = skipped is None and maintenance_key is not None and post_apply_cache.matches("mise-tools", maintenance_key)
     installed = False
     if unchanged:
         setup_mise_common.logger.info(
             log_format.format_status("mise", "設定・lock・導入状態が同じためinstall・prune・reshimを省略")
         )
     else:
-        installed = setup_mise_tools.ensure_tools_installed(mise_bin)
+        installed = setup_mise_tools.ensure_tools_installed(mise_bin, enabled_tools=skipped.enabled_tools if skipped else None)
         changed |= installed
-    repaired = setup_mise_tools.ensure_tool_bin_paths_present(mise_bin)
+    repaired = setup_mise_tools.ensure_tool_bin_paths_present(mise_bin, keep_gcloud=skipped is not None)
     changed |= repaired
     if not unchanged or repaired:
-        pruned = dotfiles_mode.is_minimal() or setup_mise_tools.ensure_orphan_shims_removed(mise_bin)
+        pruned = dotfiles_mode.is_minimal() or setup_mise_tools.ensure_orphan_shims_removed(
+            mise_bin, prune_tools=skipped.prune_tools if skipped else None
+        )
         changed |= pruned and not dotfiles_mode.is_minimal()
-        if installed and pruned and (key := _maintenance_key(mise_bin)) is not None:
+        if skipped is None and installed and pruned and (key := _maintenance_key(mise_bin)) is not None:
             post_apply_cache.save("mise-tools", key)
     if setup_mise_common.is_windows():
         try:
