@@ -257,7 +257,7 @@ def test_launcher_begins_schedule_segment_and_delivers_items_in_launch_prompt(
     if once:
         assert not segments and "公開の時機の項目" not in prompts[0]
         return
-    assert segments[0] == {"supports_rotation": True, "engine": "claude"}
+    assert segments[0] == {"supports_rotation": True, "engine": "claude", "preserve_integrations": False}
     assert "公開の時機の項目" in prompts[0] and process_loop_schedule.HEADING in prompts[0]
     assert "公開の時機の項目" in prompts[1]
 

@@ -69,7 +69,12 @@ def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int, cli_subscript
             )
             if not once:
                 try:
-                    schedule.begin_segment(time.time(), supports_rotation=supports_rotation, engine=engine)
+                    schedule.begin_segment(
+                        time.time(),
+                        supports_rotation=supports_rotation,
+                        engine=engine,
+                        preserve_integrations=resume_id is not None or rotation_predecessor is not None,
+                    )
                 except Exception as error:  # noqa: BLE001  # 時機の判定の失敗で巡回を止めない
                     log.append("schedule_begin_failed", error=type(error).__name__, detail=str(error))
             prompt = (

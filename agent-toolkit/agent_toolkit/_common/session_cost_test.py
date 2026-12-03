@@ -1,5 +1,6 @@
 """Claudeの累積額と子孫の重複、応答別単価、未知モデルを費用の外部結果で検証する。"""
 
+import datetime
 from typing import Any
 
 import pytest
@@ -227,3 +228,46 @@ def test_incomplete_family_keeps_known_subtotal() -> None:
     assert result["estimated_usd"] is None
     assert result["known_usd"] == 4.5
     assert result["incomplete"]
+
+
+def test_weekly_codex_recovers_delta_before_discarding_outside_rows() -> None:
+    start = datetime.datetime(2026, 11, 29, 15, tzinfo=datetime.UTC)
+    before = start - datetime.timedelta(seconds=1)
+    end = start + datetime.timedelta(days=7)
+
+    def count(moment: datetime.datetime, total: int) -> dict[str, Any]:
+        return {
+            "type": "event_msg",
+            "timestamp": moment.isoformat(),
+            "payload": {
+                "type": "token_count",
+                "info": {"total_token_usage": {"total_tokens": total, "input_tokens": total, "output_tokens": 0}},
+            },
+        }
+
+    record = session_cost.CostRecord(
+        "codex",
+        "codex",
+        [
+            {"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}},
+            count(before, 750_000),
+            count(start, 1_000_000),
+            count(start + datetime.timedelta(seconds=1), 1_000_000),
+            count(end, 2_000_000),
+        ],
+    )
+    assert session_cost.weekly_record_cost_usd(record, start, end) == 1.0
+    record.entries.pop(1)
+    assert session_cost.weekly_record_cost_usd(record, start, end) is None
+
+
+def test_weekly_claude_keeps_the_boundary_and_counts_each_response_once() -> None:
+    start = datetime.datetime(2026, 11, 29, 15, tzinfo=datetime.UTC)
+    end = start + datetime.timedelta(days=7)
+    entries = [
+        _claude("previous", "claude-opus-5-5", {"input_tokens": 750_000}, timestamp="2026-11-29T14:59:59Z"),
+        _claude("boundary", "claude-opus-5-5", {"input_tokens": 125_000}, timestamp=start.isoformat()),
+        _claude("boundary", "claude-opus-5-5", {"input_tokens": 250_000}, timestamp=start.isoformat()),
+        _claude("next", "claude-opus-5-5", {"input_tokens": 750_000}, timestamp=end.isoformat()),
+    ]
+    assert session_cost.weekly_record_cost_usd(session_cost.CostRecord("claude", "claude", entries), start, end) == 1.0
