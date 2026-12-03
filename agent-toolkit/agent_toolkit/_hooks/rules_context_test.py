@@ -166,10 +166,11 @@ def test_delegated_compaction_reuses_owned_contract_length_notice(tmp_path):
     body = "長" * 4001
     path.write_text(body, encoding="utf-8")
     expected = rules_context.work_contract.length_notice(path, body)
-    assert expected and expected in rules_context.delegated_compact_notice(None, path)
-    assert body not in rules_context.delegated_compact_notice(None, path)
+    notice = rules_context.delegated_compact_notice(None, path).body
+    assert expected and expected in notice
+    assert body not in notice
     path.write_bytes(b"\xff")
-    assert "作業契約が4000文字を超えています" not in rules_context.delegated_compact_notice(None, path)
+    assert "作業契約が4000文字を超えています" not in rules_context.delegated_compact_notice(None, path).body
 
 
 def test_builtin_child_compaction_keeps_main_records_and_points_to_its_own_temp(
