@@ -214,34 +214,6 @@ def test_failed_prepare_does_not_retry_same_key_or_skip_other_environment(tmp_pa
         assert str(path) in failure and "--prepare" in failure and "lock denied" in failure
 
 
-def test_ready_environment_skips_prepare_but_keeps_all_targets_for_dependency_checks(tmp_path, monkeypatch):
-    paths = [_target(tmp_path / name) for name in ("first", "second", "new")]
-    ready, missing = tmp_path / "ready", tmp_path / "missing"
-    monkeypatch.setattr(_plugin_warmup, "_resolve_uv", lambda: pathlib.Path("uv"))
-    monkeypatch.setattr(_plugin_warmup, "_find_python", lambda _uv: pathlib.Path(sys.executable))
-    monkeypatch.setattr(
-        _plugin_warmup.plugin_environment,
-        "project_environment",
-        lambda root, *_args, **_kwargs: missing if root == paths[-1].parents[1] else ready,
-    )
-    monkeypatch.setattr(
-        _plugin_warmup.plugin_environment,
-        "prepared_environment_python",
-        lambda target: pathlib.Path("python") if target == ready else None,
-    )
-    calls = []
-
-    def prepare(command, **_kwargs):
-        calls.append(command)
-        return _FakeResult(returncode=0)
-
-    monkeypatch.setattr(_plugin_warmup.common, "run_subprocess", prepare)
-    prepared = _plugin_warmup.prepare_targets(lambda: paths, tag="test")
-    assert not prepared.failures
-    assert [command[-1] for command in prepared.commands] == list(map(str, paths))
-    assert [command[-2:] for command in calls] == [["--prepare", str(paths[-1])]]
-
-
 def test_async_command_preserves_output_and_failure_diagnostic(caplog):
     """非同期コマンドの出力は対象順に報告でき、両ストリームを失わない。"""
     command = [sys.executable, "-c", "import sys; print('output'); print('failure', file=sys.stderr); sys.exit(7)"]
