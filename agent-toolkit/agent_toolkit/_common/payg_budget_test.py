@@ -7,7 +7,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._common import payg_budget, session_registry, state_paths
+from agent_toolkit._common import payg_budget, session_cost_records, session_registry, state_paths
 
 
 def test_parse_and_normalize_budget() -> None:
@@ -156,9 +156,12 @@ def test_unseparated_claude_keeps_only_its_former_contribution(
         assert status.used_usd == (0 if cap == "0" else expected)
 
 
-@pytest.mark.parametrize("active_copy", ["prefix", "identical"])
-def test_codex_archived_copy_keeps_this_week_once(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, active_copy: str
+@pytest.mark.parametrize("swap_locations", [False, True])
+@pytest.mark.parametrize(
+    ("copies", "expected"), [("prefix", 1), ("distinct_tails", 1), ("distinct_charges", 2), ("same_stamp", 2)]
+)
+def test_codex_weekly_charges_do_not_depend_on_how_rollouts_are_copied(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, swap_locations: bool, copies: str, expected: float
 ) -> None:
     state = tmp_path / "state"
     codex = tmp_path / "codex"
@@ -190,10 +193,191 @@ def test_codex_archived_copy_keeps_this_week_once(
     entries = [*prefix, sample(now, 50_000)]
     active = codex / "sessions" / "2026" / "11" / "29" / logfile
     archived = codex / "archived_sessions" / logfile
-    for path, content in ((active, prefix if active_copy == "prefix" else entries), (archived, entries)):
+    if copies == "prefix":
+        left, right = prefix, entries
+    elif copies == "same_stamp":
+        repeated = [*entries, sample(now, 50_000)]
+        left, right = [*repeated, {"type": "response_item"}], [*repeated, {"type": "session_meta"}]
+    elif copies == "distinct_charges":
+        left, right = [*entries, {"type": "response_item"}], [*entries, sample(now + datetime.timedelta(seconds=1), 50_000)]
+    else:
+        left, right = [*entries, {"type": "response_item"}], [*entries, {"type": "session_meta"}]
+    combinations = ((active, right), (archived, left)) if swap_locations else ((active, left), (archived, right))
+    for path, content in combinations:
         path.parent.mkdir(parents=True)
         path.write_text("\n".join(map(json.dumps, content)), encoding="utf-8")
         os.utime(path, (before.timestamp(), before.timestamp()))
-    status = payg_budget.check_payg_budget("codex", "1", now=now, codex_payg_provider="test")
-    assert status.used_usd == 1.0
+    status = payg_budget.check_payg_budget("codex", "1.5", now=now, codex_payg_provider="test")
+    assert status.used_usd == expected
+    assert status.allowed is (expected < 1.5)
+
+
+@pytest.mark.parametrize("reverse_registry", [False, True])
+def test_claude_legacy_eligibility_unions_aliases_before_charging(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reverse_registry: bool
+) -> None:
+    start = datetime.datetime(2026, 11, 30, tzinfo=payg_budget.JST)
+    before, now = (start + datetime.timedelta(seconds=offset) for offset in (-1, 1))
+    state = tmp_path / "state"
+    project = tmp_path / "claude" / "projects" / "work"
+    project.mkdir(parents=True)
+    registry = session_registry.registry_directory(state)
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    record = project / "eligible.jsonl"
+    record.write_text(
+        "\n".join(
+            map(
+                json.dumps,
+                [
+                    {"type": "user", "timestamp": before.isoformat()},
+                    {"type": "cost-state", "timestamp": now.isoformat(), "totalCostUSD": 6},
+                ],
+            )
+        ),
+        encoding="utf-8",
+    )
+    (project / "ineligible.jsonl").hardlink_to(record)
+    os.utime(record, (now.timestamp(), now.timestamp()))
+    for session_id, moment in (("eligible", now), ("ineligible", before)):
+        session_registry.publish(
+            session_id,
+            state=session_registry.PublicationState.PENDING_RUNNING,
+            engine="claude",
+            cwd=str(tmp_path),
+            state_root=state,
+            claude_connection="payg",
+        )
+        os.utime(registry / f"{session_id}.json", (moment.timestamp(), moment.timestamp()))
+    glob = pathlib.Path.glob
+
+    def ordered_glob(path, pattern, **kwargs):
+        matched = glob(path, pattern, **kwargs)
+        return iter(sorted(matched, reverse=reverse_registry)) if path == registry and pattern == "*.json" else matched
+
+    monkeypatch.setattr(pathlib.Path, "glob", ordered_glob)
+    status = payg_budget.check_payg_budget("claude", "1.5", now=now)
+    assert status.used_usd == 6.0
     assert not status.allowed
+
+
+@pytest.mark.parametrize("already_charged", [False, True])
+def test_codex_legacy_and_weekly_union_counts_only_recorded_charges(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, already_charged: bool
+) -> None:
+    state = tmp_path / "state"
+    codex = tmp_path / "codex"
+    start = datetime.datetime(2026, 11, 30, tzinfo=payg_budget.JST)
+    before = start - datetime.timedelta(seconds=1)
+    now = start + datetime.timedelta(seconds=1)
+    session_id = "01a227d1-ed98-7000-8000-000000000000"
+    filename = f"rollout-2026-11-29T23-59-59-{session_id}.jsonl"
+    active = codex / "sessions" / "2026" / "11" / "29" / filename
+    archive = codex / "archived_sessions" / filename
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+    session_registry.publish(
+        session_id,
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        engine="codex",
+        cwd=str(tmp_path),
+        state_root=state,
+        codex_model_provider="test",
+    )
+    timestamp = now.timestamp()
+    os.utime(session_registry.registry_directory(state) / f"{session_id}.json", (timestamp, timestamp))
+
+    def tokens(moment: datetime.datetime, last: int | None, total: int) -> dict:
+        info = {"total_token_usage": {"input_tokens": 0, "output_tokens": total, "total_tokens": total}}
+        if last is not None:
+            info["last_token_usage"] = {"input_tokens": 0, "output_tokens": last}
+        return {
+            "type": "event_msg",
+            "timestamp": moment.isoformat(),
+            "payload": {"type": "token_count", "info": info},
+        }
+
+    prefix = [{"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}}, tokens(before, 150_000, 150_000)]
+    legacy_rows = [
+        *prefix,
+        tokens(now, 50_000 if already_charged else None, 200_000),
+        {"type": "turn_context", "payload": {"model": "fixture-unknown-model"}},
+        tokens(now + datetime.timedelta(seconds=1), 1_000, 201_000),
+    ]
+    weekly_rows = [*prefix, tokens(now, 50_000, 200_000), {"type": "session_meta"}]
+    for path, rows in ((active, legacy_rows), (archive, weekly_rows)):
+        path.parent.mkdir(parents=True)
+        path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        os.utime(path, (timestamp, timestamp))
+
+    def total() -> float:
+        return payg_budget.weekly_payg_spend_usd("codex", now=now, state_root=state, codex_payg_provider="test")
+
+    old = session_cost_records.estimate_detail_cost("codex", active, legacy_rows, include_descendants=False)
+    assert old["known_usd"] == (4 if already_charged else 3)
+    path_source = payg_budget.session_record_paths.payg_record_paths
+    paths = sorted(path_source("codex", codex_home=codex))
+    for direction in (paths, paths[::-1]):
+        monkeypatch.setattr(
+            payg_budget.session_record_paths,
+            "payg_record_paths",
+            lambda *args, direction=direction, **kwargs: direction,
+        )
+        assert total() == 4
+    assert not payg_budget.check_payg_budget("codex", "4", now=now, codex_payg_provider="test").allowed
+
+
+@pytest.mark.parametrize("same_response", [False, True])
+def test_claude_weekly_snapshot_and_legacy_estimate_count_an_overlap_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, same_response: bool
+) -> None:
+    state = tmp_path / "state"
+    home = tmp_path / "claude"
+    now = datetime.datetime(2026, 11, 30, 0, 0, 1, tzinfo=payg_budget.JST)
+    after = now + datetime.timedelta(seconds=1)
+    session_id = "same-claude-session"
+    active = home / "projects" / "legacy" / f"{session_id}.jsonl"
+    copy = home / "projects" / "copy" / f"{session_id}.jsonl"
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    session_registry.publish(
+        session_id,
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        engine="claude",
+        cwd=str(tmp_path),
+        state_root=state,
+        claude_connection="payg",
+    )
+    stamp = after.timestamp()
+    os.utime(session_registry.registry_directory(state) / f"{session_id}.json", (stamp, stamp))
+
+    def response(identity: str, moment: datetime.datetime, model: str, output: int) -> dict:
+        return {
+            "type": "assistant",
+            "timestamp": moment.isoformat(),
+            "message": {"id": identity, "model": model, "usage": {"output_tokens": output}},
+        }
+
+    legacy_rows = [
+        response("known", now, "claude-opus-5-5", 50_000),
+        response("unknown", after, "fixture-unknown-model", 1_000),
+    ]
+    weekly_rows = [
+        response("known" if same_response else "independent", now, "claude-opus-5-5", 50_000),
+        {"type": "cost-state", "timestamp": after.isoformat(), "totalCostUSD": 1},
+    ]
+
+    def write(path: pathlib.Path, rows: list[dict]) -> None:
+        path.parent.mkdir(parents=True)
+        path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        os.utime(path, (stamp, stamp))
+
+    def total() -> float:
+        return payg_budget.weekly_payg_spend_usd("claude", now=now, state_root=state)
+
+    write(active, legacy_rows)
+    assert total() == 1
+    write(copy, weekly_rows)
+    assert session_cost_records.estimate_detail_cost("claude", copy, weekly_rows, include_descendants=False)["known_usd"] == 1
+    assert total() == (1 if same_response else 2)
+    assert payg_budget.check_payg_budget("claude", "1.5", now=now).allowed is same_response

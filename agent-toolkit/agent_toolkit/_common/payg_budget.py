@@ -7,6 +7,7 @@ import math
 import pathlib
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 
 from agent_toolkit._common import session_cost, session_cost_records, session_record_paths, session_registry
@@ -138,26 +139,97 @@ def _payg_sessions(
     return sessions
 
 
-def _contains_prefix(left: session_cost.CostRecord, right: session_cost.CostRecord) -> bool:
-    return len(left.entries) >= len(right.entries) and all(a == b for a, b in zip(left.entries, right.entries, strict=False))
+_FileKey = tuple[int, int] | pathlib.Path
 
 
-def _weekly_path_amounts(
-    records: dict[pathlib.Path, session_cost.CostRecord],
-    amounts: dict[pathlib.Path, float | None],
-    legacy: set[pathlib.Path],
-) -> list[float]:
-    unknown = [records[path] for path in legacy if amounts.get(path) is None and path in records]
-    distinct: list[pathlib.Path] = []
-    known = (path for path, amount in amounts.items() if amount is not None)
-    for path in sorted(known, key=lambda path: -len(records[path].entries)):
-        record = records[path]
-        if any(_contains_prefix(records[previous], record) for previous in distinct):
+@dataclasses.dataclass
+class _PaygFiles:
+    paths: dict[_FileKey, pathlib.Path] = dataclasses.field(default_factory=dict)
+    aliases: dict[pathlib.Path, _FileKey] = dataclasses.field(default_factory=dict)
+    mtimes: dict[_FileKey, float] = dataclasses.field(default_factory=dict)
+    by_session: dict[str, set[_FileKey]] = dataclasses.field(default_factory=dict)
+    sessions: dict[_FileKey, set[str]] = dataclasses.field(default_factory=dict)
+
+    def add(self, session_id: str, path: pathlib.Path) -> None:
+        try:
+            resolved = path.resolve()
+            condition = resolved.stat()
+        except OSError:
+            return
+        key: _FileKey = (condition.st_dev, condition.st_ino) if condition.st_ino else resolved
+        self.paths[key] = min(resolved, self.paths.get(key, resolved))
+        self.aliases[resolved] = key
+        self.mtimes[key] = max(condition.st_mtime, self.mtimes.get(key, condition.st_mtime))
+        self.by_session.setdefault(session_id, set()).add(key)
+        self.sessions.setdefault(key, set()).add(session_id)
+
+    def groups(self) -> Iterator[tuple[set[str], set[_FileKey]]]:
+        remaining = set(self.by_session)
+        while remaining:
+            first = remaining.pop()
+            sources = {first}
+            pending = [first]
+            keys: set[_FileKey] = set()
+            while pending:
+                for key in self.by_session[pending.pop()] - keys:
+                    keys.add(key)
+                    connected = self.sessions[key] & remaining
+                    sources.update(connected)
+                    remaining.difference_update(connected)
+                    pending.extend(connected)
+            yield sources, keys
+
+
+def _legacy_files(
+    files: _PaygFiles,
+    sessions: set[str],
+    locator: session_record_paths.RecordLocator,
+    engine: str,
+    start_ts: float,
+    unknown: set[_FileKey],
+) -> set[_FileKey]:
+    legacy: set[_FileKey] = set()
+    if not unknown:
+        return legacy
+    for session_id in sessions:
+        found = locator.find(session_id)
+        if found is None or found.engine != engine:
             continue
-        if any(_contains_prefix(previous, record) or _contains_prefix(record, previous) for previous in unknown):
-            continue
-        distinct.append(path)
-    return [amount for path in distinct if (amount := amounts[path]) is not None]
+        for path in found.paths:
+            try:
+                key = files.aliases.get(path.resolve())
+            except OSError:
+                continue
+            if key is not None and key in unknown and files.mtimes[key] >= start_ts:
+                legacy.add(key)
+    return legacy
+
+
+def _weekly_group_amount(weekly: list[session_cost.ChargeLedger], legacy: list[session_cost.ChargeLedger]) -> float:
+    selected = {ledger.snapshot for ledger in legacy if ledger.snapshot is not None}
+    if not selected:
+        newest = max(
+            (ledger.snapshot for ledger in weekly if ledger.snapshot is not None and ledger.snapshot[0] is not None),
+            key=lambda snapshot: (snapshot[0] or datetime.datetime.min.replace(tzinfo=datetime.UTC), snapshot[1]),
+            default=None,
+        )
+        if newest is not None:
+            selected.add(newest)
+
+    covered = {key for ledger in [*legacy, *weekly] if ledger.snapshot in selected for key in ledger.covered}
+    legacy_charges: dict[tuple[object, ...], float] = {}
+    for ledger in legacy:
+        for key, (_, amount) in ledger.charges.items():
+            legacy_charges[key] = max(legacy_charges.get(key, amount), amount)
+    weekly_charges: dict[tuple[object, ...], tuple[datetime.datetime, float]] = {}
+    for ledger in weekly:
+        for key, (moment, amount) in ledger.charges.items():
+            if moment is not None and (key not in weekly_charges or (moment, amount) > weekly_charges[key]):
+                weekly_charges[key] = (moment, amount)
+    individual = {key: amount for key, (_, amount) in weekly_charges.items()} | legacy_charges
+    return math.fsum(
+        [*(amount for _, amount in selected), *(amount for key, amount in individual.items() if key not in covered)]
+    )
 
 
 def weekly_payg_spend_usd(
@@ -187,47 +259,28 @@ def weekly_payg_spend_usd(
         recorded_ids=set(locations),
     )
     locator = session_record_paths.RecordLocator(claude_home=claude_home, codex_home=codex_home, state_root=state_root)
-    amounts: list[float] = []
-    seen: set[pathlib.Path] = set()
-    for session_id, previously_selected in session_ids.items():
-        records: dict[pathlib.Path, session_cost.CostRecord] = {}
+    files = _PaygFiles()
+    for session_id in session_ids:
         for path in locations[session_id]:
-            try:
-                resolved = path.resolve()
-            except OSError:
-                continue
-            if resolved in seen:
-                continue
-            seen.add(resolved)
-            if entries := _session_record_entries(resolved):
-                records[resolved] = session_cost.CostRecord(str(resolved), engine, entries)
-        weekly = {path: session_cost.weekly_record_cost_usd(record, start, end) for path, record in records.items()}
-        legacy: set[pathlib.Path] = set()
-        if previously_selected and any(amount is None for amount in weekly.values()):
-            found = locator.find(session_id)
-            if found is not None and found.engine == engine:
-                for path in found.paths:
-                    try:
-                        resolved = path.resolve()
-                        if resolved in records and resolved.stat().st_mtime >= start_ts:
-                            legacy.add(resolved)
-                    except OSError:
-                        continue
-        amounts.extend(_weekly_path_amounts(records, weekly, legacy))
-        for path in legacy:
-            if weekly[path] is not None:
-                continue
-            amount = session_cost_records.estimate_detail_cost(
-                engine,
-                path,
-                records[path].entries,
-                include_descendants=False,
-                claude_home=claude_home,
-                codex_home=codex_home,
-                state_root=state_root,
-            ).get("known_usd")
-            if isinstance(amount, (int, float)) and math.isfinite(amount) and amount > 0:
-                amounts.append(float(amount))
+            files.add(session_id, path)
+    amounts: list[float] = []
+    for sessions, keys in files.groups():
+        records = {}
+        for key in keys:
+            path = files.paths[key]
+            if entries := _session_record_entries(path):
+                records[key] = session_cost.CostRecord(str(path), engine, entries)
+        ledgers = {key: session_cost.weekly_record_ledger(record, start, end) for key, record in records.items()}
+        eligible = {session_id for session_id in sessions if session_ids[session_id]}
+        legacy = _legacy_files(
+            files, eligible, locator, engine, start_ts, {key for key, ledger in ledgers.items() if ledger.unseparated}
+        )
+        amounts.append(
+            _weekly_group_amount(
+                [ledger for ledger in ledgers.values() if not ledger.unseparated],
+                [session_cost_records.legacy_payg_ledger(engine, files.paths[key], records[key].entries) for key in legacy],
+            )
+        )
     return math.fsum(amounts)
 
 
