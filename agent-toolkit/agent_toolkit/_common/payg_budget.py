@@ -7,9 +7,10 @@ import math
 import pathlib
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 
-from agent_toolkit._common import session_cost_records, session_record_paths, session_registry
+from agent_toolkit._common import session_cost, session_cost_records, session_record_paths, session_registry
 
 JST = datetime.timezone(datetime.timedelta(hours=9))
 UNLIMITED = "unlimited"
@@ -110,28 +111,125 @@ def _session_record_entries(path: pathlib.Path) -> list[dict[str, Any]]:
     return entries
 
 
-def _iter_payg_session_ids(
-    *, engine: str, codex_payg_provider: str, start_ts: float, state_root: pathlib.Path | None = None
-) -> list[str]:
+def _payg_sessions(
+    *,
+    engine: str,
+    codex_payg_provider: str,
+    start_ts: float,
+    state_root: pathlib.Path | None,
+    recorded_ids: set[str],
+) -> dict[str, bool]:
     directory = session_registry.registry_directory(state_root)
-    if not directory.is_dir():
-        return []
-    session_ids: list[str] = []
+    sessions = {}
     for path in directory.glob("*.json"):
-        try:
-            if path.stat().st_mtime < start_ts:
-                continue
-        except OSError:
-            continue
         session_id = path.stem
+        if session_id not in recorded_ids:
+            continue
+        try:
+            previously_selected = path.stat().st_mtime >= start_ts
+        except OSError:
+            previously_selected = False
         try:
             resolution = session_registry.resolve(session_id, state_root=state_root)
         except OSError, ValueError:
             continue
         info = resolution.resume_info
         if info is not None and _is_payg_record(info, engine=engine, codex_payg_provider=codex_payg_provider):
-            session_ids.append(session_id)
-    return session_ids
+            sessions[session_id] = previously_selected
+    return sessions
+
+
+_FileKey = tuple[int, int] | pathlib.Path
+
+
+@dataclasses.dataclass
+class _PaygFiles:
+    paths: dict[_FileKey, pathlib.Path] = dataclasses.field(default_factory=dict)
+    aliases: dict[pathlib.Path, _FileKey] = dataclasses.field(default_factory=dict)
+    mtimes: dict[_FileKey, float] = dataclasses.field(default_factory=dict)
+    by_session: dict[str, set[_FileKey]] = dataclasses.field(default_factory=dict)
+    sessions: dict[_FileKey, set[str]] = dataclasses.field(default_factory=dict)
+
+    def add(self, session_id: str, path: pathlib.Path) -> None:
+        try:
+            resolved = path.resolve()
+            condition = resolved.stat()
+        except OSError:
+            return
+        key: _FileKey = (condition.st_dev, condition.st_ino) if condition.st_ino else resolved
+        self.paths[key] = min(resolved, self.paths.get(key, resolved))
+        self.aliases[resolved] = key
+        self.mtimes[key] = max(condition.st_mtime, self.mtimes.get(key, condition.st_mtime))
+        self.by_session.setdefault(session_id, set()).add(key)
+        self.sessions.setdefault(key, set()).add(session_id)
+
+    def groups(self) -> Iterator[tuple[set[str], set[_FileKey]]]:
+        remaining = set(self.by_session)
+        while remaining:
+            first = remaining.pop()
+            sources = {first}
+            pending = [first]
+            keys: set[_FileKey] = set()
+            while pending:
+                for key in self.by_session[pending.pop()] - keys:
+                    keys.add(key)
+                    connected = self.sessions[key] & remaining
+                    sources.update(connected)
+                    remaining.difference_update(connected)
+                    pending.extend(connected)
+            yield sources, keys
+
+
+def _legacy_files(
+    files: _PaygFiles,
+    sessions: set[str],
+    locator: session_record_paths.RecordLocator,
+    engine: str,
+    start_ts: float,
+    unknown: set[_FileKey],
+) -> set[_FileKey]:
+    legacy: set[_FileKey] = set()
+    if not unknown:
+        return legacy
+    for session_id in sessions:
+        found = locator.find(session_id)
+        if found is None or found.engine != engine:
+            continue
+        for path in found.paths:
+            try:
+                key = files.aliases.get(path.resolve())
+            except OSError:
+                continue
+            if key is not None and key in unknown and files.mtimes[key] >= start_ts:
+                legacy.add(key)
+    return legacy
+
+
+def _weekly_group_amount(weekly: list[session_cost.ChargeLedger], legacy: list[session_cost.ChargeLedger]) -> float:
+    selected = {ledger.snapshot for ledger in legacy if ledger.snapshot is not None}
+    if not selected:
+        newest = max(
+            (ledger.snapshot for ledger in weekly if ledger.snapshot is not None and ledger.snapshot[0] is not None),
+            key=lambda snapshot: (snapshot[0] or datetime.datetime.min.replace(tzinfo=datetime.UTC), snapshot[1]),
+            default=None,
+        )
+        if newest is not None:
+            selected.add(newest)
+
+    covered = {key for ledger in [*legacy, *weekly] if ledger.snapshot in selected for key in ledger.covered}
+    legacy_charges: dict[tuple[object, ...], float] = {}
+    for ledger in legacy:
+        for key, (_, amount) in ledger.charges.items():
+            legacy_charges[key] = max(legacy_charges.get(key, amount), amount)
+    weekly_charges: dict[tuple[object, ...], tuple[datetime.datetime, float]] = {}
+    for ledger in weekly:
+        for key, (moment, amount) in ledger.charges.items():
+            if moment is not None and (key not in weekly_charges or (moment, amount) > weekly_charges[key]):
+                weekly_charges[key] = (moment, amount)
+    individual = {key: amount for key, (_, amount) in weekly_charges.items()} | legacy_charges
+    return math.fsum(
+        [*(amount for _, amount in selected), *(amount for key, amount in individual.items() if key not in covered)]
+    )
 
 
 def weekly_payg_spend_usd(
@@ -143,46 +241,47 @@ def weekly_payg_spend_usd(
     codex_home: pathlib.Path | None = None,
     state_root: pathlib.Path | None = None,
 ) -> float:
-    start = week_start_jst(now)
-    start_ts = start.timestamp()
-    session_ids = _iter_payg_session_ids(
-        engine=engine, codex_payg_provider=codex_payg_provider, start_ts=start_ts, state_root=state_root
-    )
-    if not session_ids:
+    if engine not in ENGINES or (engine == "codex" and not codex_payg_provider):
         return 0.0
+    if not session_registry.registry_directory(state_root).is_dir():
+        return 0.0
+    start = week_start_jst(now)
+    end = start + datetime.timedelta(days=7)
+    start_ts = start.timestamp()
+    locations: dict[str, list[pathlib.Path]] = {}
+    for session_id, path in session_record_paths.payg_record_paths(engine, claude_home=claude_home, codex_home=codex_home):
+        locations.setdefault(session_id, []).append(path)
+    session_ids = _payg_sessions(
+        engine=engine,
+        codex_payg_provider=codex_payg_provider,
+        start_ts=start_ts,
+        state_root=state_root,
+        recorded_ids=set(locations),
+    )
     locator = session_record_paths.RecordLocator(claude_home=claude_home, codex_home=codex_home, state_root=state_root)
-    seen_paths: set[pathlib.Path] = set()
-    total = 0.0
+    files = _PaygFiles()
     for session_id in session_ids:
-        found = locator.find(session_id)
-        if found is None:
-            continue
-        for record_path in found.paths:
-            resolved = record_path.resolve()
-            if resolved in seen_paths:
-                continue
-            try:
-                if resolved.stat().st_mtime < start_ts:
-                    continue
-            except OSError:
-                continue
-            seen_paths.add(resolved)
-            parsed = _session_record_entries(resolved)
-            if not parsed:
-                continue
-            cost = session_cost_records.estimate_detail_cost(
-                found.engine,
-                resolved,
-                parsed,
-                include_descendants=False,
-                claude_home=claude_home,
-                codex_home=codex_home,
-                state_root=state_root,
+        for path in locations[session_id]:
+            files.add(session_id, path)
+    amounts: list[float] = []
+    for sessions, keys in files.groups():
+        records = {}
+        for key in keys:
+            path = files.paths[key]
+            if entries := _session_record_entries(path):
+                records[key] = session_cost.CostRecord(str(path), engine, entries)
+        ledgers = {key: session_cost.weekly_record_ledger(record, start, end) for key, record in records.items()}
+        eligible = {session_id for session_id in sessions if session_ids[session_id]}
+        legacy = _legacy_files(
+            files, eligible, locator, engine, start_ts, {key for key, ledger in ledgers.items() if ledger.unseparated}
+        )
+        amounts.append(
+            _weekly_group_amount(
+                [ledger for ledger in ledgers.values() if not ledger.unseparated],
+                [session_cost_records.legacy_payg_ledger(engine, files.paths[key], records[key].entries) for key in legacy],
             )
-            known = cost.get("known_usd")
-            if isinstance(known, (int, float)) and math.isfinite(known) and known > 0:
-                total = math.fsum((total, float(known)))
-    return total
+        )
+    return math.fsum(amounts)
 
 
 def _cached_weekly_spend(engine: str, codex_payg_provider: str, start: datetime.datetime) -> float:
@@ -192,7 +291,7 @@ def _cached_weekly_spend(engine: str, codex_payg_provider: str, start: datetime.
         cached = _spend_cache.get(key)
         if cached is not None and current - cached[0] < SPEND_CACHE_SECONDS:
             return cached[1]
-    used = weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider)
+    used = weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider, now=start)
     with _spend_cache_lock:
         for stale in [cached_key for cached_key in _spend_cache if cached_key[0] == engine]:
             del _spend_cache[stale]

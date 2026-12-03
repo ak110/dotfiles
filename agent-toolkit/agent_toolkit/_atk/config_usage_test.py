@@ -9,9 +9,18 @@ import time
 import pytest
 import quart
 
-from agent_toolkit._atk import config, config_usage, usage_refresh
+from agent_toolkit._agents_server import manager_start
+from agent_toolkit._atk import claude_connection, codex_connection, config, config_resolution, config_usage, usage_refresh
 from agent_toolkit._atk.serve import usage_routes
-from agent_toolkit._common import display_time, payg_budget, session_registry, state_paths, usage_observation, usage_settings
+from agent_toolkit._common import (
+    display_time,
+    payg_budget,
+    session_cost,
+    session_registry,
+    state_paths,
+    usage_observation,
+    usage_settings,
+)
 from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
     _isolate_serve_environment_fixture,
@@ -307,55 +316,135 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
     assert (codex["budget_usd"], codex["used_usd"], codex["allowed"]) == (0.0, 3.0, False)
 
 
-@pytest.mark.asyncio
-async def test_payg_week_boundary_keeps_existing_accounting_and_permission_at_the_jst_week_boundary(
-    tmp_path, monkeypatch, capsys
-) -> None:
-    monday = datetime.datetime(2026, 11, 30, 0, 0, tzinfo=payg_budget.JST)
-    project = tmp_path / "claude" / "projects" / "work"
-    project.mkdir(parents=True)
-    session_id = "payg-boundary-test"
-    record_path = project / f"{session_id}.jsonl"
-    record_path.write_text(
-        "\n".join(
-            json.dumps(
+def _weekly_payg_entries(engine, monday):
+    rows = []
+    if engine == "codex":
+        rows.append({"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}})
+    total = 0
+    token_usage = ((-1, 750_000), (1, 250_000)) if engine == "claude" else ((-1, 150_000), (1, 50_000))
+    for seconds, tokens in token_usage:
+        timestamp = (monday + datetime.timedelta(seconds=seconds)).isoformat()
+        if engine == "claude":
+            rows.append(
                 {
                     "type": "assistant",
-                    "timestamp": (monday + datetime.timedelta(seconds=seconds)).astimezone(datetime.UTC).isoformat(),
+                    "timestamp": timestamp,
                     "message": {"id": str(seconds), "model": "claude-opus-5-5", "usage": {"input_tokens": tokens}},
                 }
             )
-            for seconds, tokens in [(-1, 1_000_000), (1, 250_000)]
-        ),
-        encoding="utf-8",
+        else:
+            total += tokens
+            rows.append(
+                {
+                    "type": "event_msg",
+                    "timestamp": timestamp,
+                    "payload": {
+                        "type": "token_count",
+                        "info": {
+                            "last_token_usage": {"output_tokens": tokens},
+                            "total_token_usage": {"output_tokens": total, "total_tokens": total},
+                        },
+                    },
+                }
+            )
+    return rows
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+@pytest.mark.parametrize(
+    ("already_running", "budget", "remaining", "allowed", "first"),
+    [(False, "3", 2, True, "payg"), (True, "1", 0, False, "subscription"), (False, "5", 4, True, "payg")],
+)
+async def test_payg_week_boundary_corrects_accounting_and_permission(
+    tmp_path, monkeypatch, capsys, engine, already_running, budget, remaining, allowed, first
+) -> None:
+    monday = datetime.datetime(2026, 11, 30, 0, 0, tzinfo=payg_budget.JST)
+    session_id = "86def2a3-00e4-4c3c-ba2f-955054203b6f"
+    provider = "payg-test-provider"
+    record_path = (
+        tmp_path / "claude" / "projects" / "work" / f"{session_id}.jsonl"
+        if engine == "claude"
+        else tmp_path / "codex" / "archived_sessions" / f"rollout-2026-11-29T23-59-59-{session_id}.jsonl"
     )
+    record_path.parent.mkdir(parents=True)
+    rows = _weekly_payg_entries(engine, monday)
+    record_path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    assert session_cost.estimate_record(session_cost.CostRecord(session_id, engine, rows)).to_json()["known_usd"] == 4.0
     session_registry.publish(
         session_id,
         state=session_registry.PublicationState.PENDING_RUNNING,
-        engine="claude",
+        engine=engine,
         cwd=str(tmp_path),
-        claude_connection="payg",
+        claude_connection="payg" if engine == "claude" else None,
+        codex_model_provider=provider if engine == "codex" else None,
         state_root=state_paths.state_dir(),
     )
     published = session_registry.registry_directory(state_paths.state_dir()) / f"{session_id}.json"
-    current = (monday + datetime.timedelta(seconds=1)).timestamp()
-    os.utime(published, (current, current))
-    os.utime(record_path, (current, current))
+    current = monday.timestamp() + 1
+    registry_update = monday.timestamp() - 1 if already_running else current
+    os.utime(published, (registry_update, registry_update))
+    os.utime(record_path, (registry_update, registry_update))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "3")
+    monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{engine.upper()}_PAYG_WEEKLY_BUDGET_USD", budget)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", provider)
     monkeypatch.setattr(payg_budget, "week_start_jst", lambda _now=None: monday)
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    monkeypatch.setattr(config_resolution, "_orchestrator_weekly_high_utilization", lambda _engine: False)
     assert _main(tmp_path, "config", "usage", "--json") == 0
-    cli = json.loads(capsys.readouterr().out)["payg_budget"]["claude"]
-    assert (cli["used_usd"], cli["remaining_usd"], cli["allowed"]) == (5.0, 0.0, False)
+    cli = json.loads(capsys.readouterr().out)["payg_budget"][engine]
+    assert (cli["used_usd"], cli["remaining_usd"], cli["allowed"]) == (1.0, remaining, allowed)
+    assert set(cli) == {
+        "engine",
+        "setting",
+        "budget_usd",
+        "unlimited",
+        "used_usd",
+        "remaining_usd",
+        "week_start",
+        "allowed",
+    }
     app = quart.Quart(__name__)
     usage_routes.register_usage_routes(app)
     response = await app.test_client().get("/api/usage/payg-budget")
     assert response.status_code == 200
-    display = (await response.get_json())["claude"]
-    assert (display["used_usd"], display["remaining_usd"]) == (5.0, 0.0)
-    assert config.connection_order("claude", "worker", payg_mode="only") == ()
+    display = (await response.get_json())[engine]
+    assert (display["used_usd"], display["remaining_usd"]) == (1.0, remaining)
+    assert config.connection_order(engine, "worker", payg_mode="only") == (("payg",) if allowed else ())
+
+    orders = []
+    if engine == "claude":
+        monkeypatch.setattr(claude_connection, "managed", lambda: True)
+        monkeypatch.setattr(
+            claude_connection, "_api_env_file", lambda kind: ("fake.env", None) if kind == "payg" else (None, None)
+        )
+        monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
+        orders = [item.kind for item in claude_connection.candidates("cli", env={}, cli=True).connections]
+    else:
+        orders = [kind for kind, _ in codex_connection.provider_entries("cli")]
+    assert orders == ([first, "subscription"] if allowed else ["subscription"])
+    candidate = (engine, "isolated-fixture", "medium")
+    assert manager_start._payg_pass_candidates([candidate], "execute") == ([candidate] if allowed else [])
+
+    old_spend = 0.0 if already_running else 4.0
+    old_allowed = old_spend < float(budget)
+    with monkeypatch.context() as old:
+        old.setattr(payg_budget, "weekly_payg_spend_usd", lambda *_args, **_kwargs: old_spend)
+        old.setattr(payg_budget, "_spend_cache", {})
+        assert (payg_budget.check_payg_budget(engine, budget, codex_payg_provider=provider).allowed) is old_allowed
+        if engine == "claude":
+            old_order = [item.kind for item in claude_connection.candidates("cli", env={}, cli=True).connections]
+        else:
+            old_order = [kind for kind, _ in codex_connection.provider_entries("cli")]
+        expected_old = (
+            ["subscription", "payg"]
+            if old_allowed and old_spend
+            else ["payg", "subscription"]
+            if old_allowed
+            else ["subscription"]
+        )
+        assert old_order == expected_old
 
 
 def test_usage_output_includes_claude_quota_guards(
