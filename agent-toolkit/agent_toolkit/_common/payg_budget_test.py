@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import datetime
+import json
+import os
+import pathlib
 
 import pytest
 
-from agent_toolkit._common import payg_budget, session_registry
+from agent_toolkit._common import payg_budget, session_registry, state_paths
 
 
 def test_parse_and_normalize_budget() -> None:
@@ -87,3 +90,67 @@ def test_payg_records_are_counted_only_for_their_own_product() -> None:
         ("codex", claude_payg, False),
     ):
         assert payg_budget._is_payg_record(record, engine=engine, codex_payg_provider="my-payg") is counted
+
+
+@pytest.mark.parametrize(
+    ("old_registry", "include_separable", "expected"), [(False, False, 6), (False, True, 7), (True, True, 1)]
+)
+def test_unseparated_claude_keeps_only_its_former_contribution(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    old_registry: bool,
+    include_separable: bool,
+    expected: float,
+) -> None:
+    start = datetime.datetime(2026, 11, 29, 15, tzinfo=datetime.UTC)
+    previous = start - datetime.timedelta(seconds=1)
+    current = start + datetime.timedelta(seconds=1)
+    state = tmp_path / "state"
+    project = tmp_path / "claude" / "projects" / "work"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+
+    def response(moment: datetime.datetime, tokens: int) -> dict:
+        return {
+            "type": "assistant",
+            "timestamp": moment.isoformat(),
+            "message": {"id": moment.isoformat(), "model": "claude-opus-5-5", "usage": {"input_tokens": tokens}},
+        }
+
+    def add(name, subscription, registered, entries):
+        path = project / f"{name}.jsonl"
+        path.write_text("\n".join(map(json.dumps, entries)), encoding="utf-8")
+        updated = current.timestamp()
+        os.utime(path, (updated, updated))
+        session_registry.publish(
+            name,
+            state=session_registry.PublicationState.PENDING_RUNNING,
+            engine="claude",
+            cwd=str(tmp_path),
+            state_root=state,
+            claude_connection="subscription" if subscription else "payg",
+        )
+        registry_path = session_registry.registry_directory(state) / f"{name}.json"
+        os.utime(registry_path, (registered.timestamp(), registered.timestamp()))
+
+    add(
+        "ambiguous",
+        False,
+        previous if old_registry else current,
+        [
+            response(previous, 750_000),
+            response(current, 2_000_000),
+            {"type": "cost-state", "timestamp": current.isoformat(), "totalCostUSD": 6},
+        ],
+    )
+    if include_separable:
+        add("separable", False, current, [response(previous, 750_000), response(current, 250_000)])
+    add("subscription", True, current, [response(current, 1_000_000)])
+
+    assert payg_budget.weekly_payg_spend_usd("claude", now=current, state_root=state) == expected
+    assert payg_budget.weekly_payg_spend_usd("codex", now=current, state_root=state, codex_payg_provider="test") == 0
+    for cap in ("0", "1.50", "7", "unlimited"):
+        status = payg_budget.check_payg_budget("claude", cap, now=current)
+        assert status.allowed == (cap == "unlimited" or (cap != "0" and expected < float(cap)))
+        assert status.used_usd == (0 if cap == "0" else expected)

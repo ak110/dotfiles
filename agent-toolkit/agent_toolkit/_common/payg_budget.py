@@ -9,7 +9,7 @@ import threading
 import time
 from typing import Any
 
-from agent_toolkit._common import session_cost_records, session_record_paths, session_registry
+from agent_toolkit._common import session_cost, session_cost_records, session_record_paths, session_registry
 
 JST = datetime.timezone(datetime.timedelta(hours=9))
 UNLIMITED = "unlimited"
@@ -110,28 +110,32 @@ def _session_record_entries(path: pathlib.Path) -> list[dict[str, Any]]:
     return entries
 
 
-def _iter_payg_session_ids(
-    *, engine: str, codex_payg_provider: str, start_ts: float, state_root: pathlib.Path | None = None
-) -> list[str]:
+def _payg_sessions(
+    *,
+    engine: str,
+    codex_payg_provider: str,
+    start_ts: float,
+    state_root: pathlib.Path | None,
+    recent_records: set[str],
+) -> dict[str, bool]:
     directory = session_registry.registry_directory(state_root)
-    if not directory.is_dir():
-        return []
-    session_ids: list[str] = []
+    sessions = {}
     for path in directory.glob("*.json"):
         try:
-            if path.stat().st_mtime < start_ts:
-                continue
+            previously_selected = path.stat().st_mtime >= start_ts
         except OSError:
-            continue
+            previously_selected = False
         session_id = path.stem
+        if not previously_selected and session_id not in recent_records:
+            continue
         try:
             resolution = session_registry.resolve(session_id, state_root=state_root)
         except OSError, ValueError:
             continue
         info = resolution.resume_info
         if info is not None and _is_payg_record(info, engine=engine, codex_payg_provider=codex_payg_provider):
-            session_ids.append(session_id)
-    return session_ids
+            sessions[session_id] = previously_selected
+    return sessions
 
 
 def weekly_payg_spend_usd(
@@ -143,45 +147,55 @@ def weekly_payg_spend_usd(
     codex_home: pathlib.Path | None = None,
     state_root: pathlib.Path | None = None,
 ) -> float:
-    start = week_start_jst(now)
-    start_ts = start.timestamp()
-    session_ids = _iter_payg_session_ids(
-        engine=engine, codex_payg_provider=codex_payg_provider, start_ts=start_ts, state_root=state_root
-    )
-    if not session_ids:
+    if engine not in ENGINES or (engine == "codex" and not codex_payg_provider):
         return 0.0
+    if not session_registry.registry_directory(state_root).is_dir():
+        return 0.0
+    start = week_start_jst(now)
+    end = start + datetime.timedelta(days=7)
+    start_ts = start.timestamp()
+    recent_records = session_record_paths.recently_updated_session_ids(
+        engine, start_ts, claude_home=claude_home, codex_home=codex_home
+    )
+    session_ids = _payg_sessions(
+        engine=engine,
+        codex_payg_provider=codex_payg_provider,
+        start_ts=start_ts,
+        state_root=state_root,
+        recent_records=recent_records,
+    )
     locator = session_record_paths.RecordLocator(claude_home=claude_home, codex_home=codex_home, state_root=state_root)
-    seen_paths: set[pathlib.Path] = set()
-    total = 0.0
-    for session_id in session_ids:
+    records: dict[pathlib.Path, bool] = {}
+    for session_id, previously_selected in session_ids.items():
         found = locator.find(session_id)
-        if found is None:
+        if found is None or found.engine != engine:
             continue
-        for record_path in found.paths:
-            resolved = record_path.resolve()
-            if resolved in seen_paths:
-                continue
+        for path in found.paths:
             try:
-                if resolved.stat().st_mtime < start_ts:
-                    continue
+                resolved = path.resolve()
+                recently_updated = resolved.stat().st_mtime >= start_ts
             except OSError:
                 continue
-            seen_paths.add(resolved)
-            parsed = _session_record_entries(resolved)
-            if not parsed:
-                continue
-            cost = session_cost_records.estimate_detail_cost(
-                found.engine,
-                resolved,
-                parsed,
+            if recently_updated or previously_selected:
+                records[resolved] = records.get(resolved, False) or (previously_selected and recently_updated)
+    total = 0.0
+    for path, previously_counted in records.items():
+        entries = _session_record_entries(path)
+        if not entries:
+            continue
+        amount = session_cost.weekly_record_cost_usd(session_cost.CostRecord(str(path), engine, entries), start, end)
+        if amount is None and previously_counted:
+            amount = session_cost_records.estimate_detail_cost(
+                engine,
+                path,
+                entries,
                 include_descendants=False,
                 claude_home=claude_home,
                 codex_home=codex_home,
                 state_root=state_root,
-            )
-            known = cost.get("known_usd")
-            if isinstance(known, (int, float)) and math.isfinite(known) and known > 0:
-                total = math.fsum((total, float(known)))
+            ).get("known_usd")
+        if isinstance(amount, (int, float)) and math.isfinite(amount) and amount > 0:
+            total = math.fsum((total, float(amount)))
     return total
 
 
@@ -192,7 +206,7 @@ def _cached_weekly_spend(engine: str, codex_payg_provider: str, start: datetime.
         cached = _spend_cache.get(key)
         if cached is not None and current - cached[0] < SPEND_CACHE_SECONDS:
             return cached[1]
-    used = weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider)
+    used = weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider, now=start)
     with _spend_cache_lock:
         for stale in [cached_key for cached_key in _spend_cache if cached_key[0] == engine]:
             del _spend_cache[stale]

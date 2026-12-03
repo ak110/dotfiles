@@ -100,7 +100,22 @@ def _claude_usages(entries: list[dict[str, Any]]) -> list[tuple[int, dict[str, A
     return list(latest.values())
 
 
-def _codex_usages(entries: list[dict[str, Any]]) -> list[tuple[int, dict[str, Any], str | None, dict[str, Any]]]:
+_UsageSample = tuple[int, dict[str, Any], str | None, dict[str, Any] | None]
+
+
+def _cumulative_token_delta(total: dict[str, Any], previous: dict[str, Any] | None) -> dict[str, int] | None:
+    if previous is None or "input_tokens" not in total or "output_tokens" not in total:
+        return None
+    keys = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")
+    if "input_tokens" not in previous or "output_tokens" not in previous:
+        return None
+    if any(type(sample[key]) is not int or sample[key] < 0 for sample in (previous, total) for key in keys if key in sample):
+        return None
+    delta = {key: _number(total.get(key)) - _number(previous.get(key)) for key in keys}
+    return delta if min(delta.values()) >= 0 else None
+
+
+def _codex_usages(entries: list[dict[str, Any]], *, recover_cumulative: bool = False) -> list[_UsageSample]:
     samples = []
     model = None
     previous_total = None
@@ -114,14 +129,22 @@ def _codex_usages(entries: list[dict[str, Any]]) -> list[tuple[int, dict[str, An
         if entry.get("type") != "event_msg" or payload.get("type") != "token_count":
             continue
         info = payload.get("info")
-        if not isinstance(info, dict) or not isinstance(info.get("last_token_usage"), dict):
+        if not isinstance(info, dict):
+            continue
+        usage = info.get("last_token_usage")
+        if not isinstance(usage, dict) and not recover_cumulative:
             continue
         total = info.get("total_token_usage")
         if isinstance(total, dict) and "total_tokens" in total:
             if total == previous_total:
                 continue
+            if not isinstance(usage, dict):
+                usage = _cumulative_token_delta(total, previous_total)
             previous_total = dict(total)
-        usage = info["last_token_usage"]
+        if not isinstance(usage, dict):
+            if isinstance(total, dict):
+                samples.append((line, entry, model, None))
+            continue
         if not any(_number(value) for value in usage.values()):
             continue
         samples.append(
@@ -174,6 +197,52 @@ def _other_usages(entries: list[dict[str, Any]], engine: str) -> list[tuple[int,
     return samples
 
 
+def _price_usage(model: str | None, usage: dict[str, Any]) -> tuple[dict[str, int], float | None]:
+    tokens = {key: _number(usage.get(key)) for key in model_pricing.TOKEN_COMPONENTS}
+    creation = usage.get("cache_creation")
+    short_write = _number(creation.get("ephemeral_5m_input_tokens")) if isinstance(creation, dict) else 0
+    return tokens, model_pricing.response_price(model, tokens, short_write_tokens=short_write)
+
+
+def weekly_record_cost_usd(record: CostRecord, start: datetime.datetime, end: datetime.datetime) -> float | None:
+    snapshot = _snapshot(record.entries) if record.engine == "claude" else None
+    reported = 0.0
+    if snapshot is not None and snapshot.amount:
+        if snapshot.timestamp is None:
+            return None
+        if snapshot.timestamp >= start:
+            prefix = record.entries[: snapshot.line + 1]
+            first = min(
+                (stamp for entry in prefix if (stamp := _timestamp(entry.get("timestamp"))) is not None),
+                default=snapshot.timestamp,
+            )
+            if first < start or (first < end <= snapshot.timestamp):
+                return None
+            if snapshot.timestamp < end:
+                reported = snapshot.amount
+
+    samples = (
+        _claude_usages(record.entries) if record.engine == "claude" else _codex_usages(record.entries, recover_cumulative=True)
+    )
+    estimates = [reported]
+    for line, entry, model, usage in samples:
+        moment = _timestamp(entry.get("timestamp"))
+        if snapshot is not None and line <= snapshot.line:
+            if snapshot.timestamp is not None and (
+                (snapshot.timestamp < start and moment is not None and moment >= start)
+                or (snapshot.timestamp >= start and moment is None)
+            ):
+                return None
+            continue
+        if moment is None:
+            return None
+        if start <= moment < end:
+            if usage is None or (amount := _price_usage(model, usage)[1]) is None:
+                return None
+            estimates.append(amount)
+    return math.fsum(estimates)
+
+
 def estimate_record(record: CostRecord, *, covered_by: _Snapshot | None = None) -> CostEstimate:
     """Claude累積額を優先し、その後の応答か未収録部分だけを単価で補う。"""
     result = CostEstimate()
@@ -197,10 +266,9 @@ def estimate_record(record: CostRecord, *, covered_by: _Snapshot | None = None) 
                 continue
             if moment <= covered_by.timestamp:
                 continue
-        tokens = {key: _number(usage.get(key)) for key in model_pricing.TOKEN_COMPONENTS}
-        creation = usage.get("cache_creation")
-        short_write = _number(creation.get("ephemeral_5m_input_tokens")) if isinstance(creation, dict) else 0
-        amount = model_pricing.response_price(model, tokens, short_write_tokens=short_write)
+        if usage is None:
+            continue
+        tokens, amount = _price_usage(model, usage)
         if amount is None:
             result.unknown_models[model or ""] += 1
             for key, value in tokens.items():
