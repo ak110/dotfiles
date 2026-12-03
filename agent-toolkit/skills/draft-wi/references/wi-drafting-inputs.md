@@ -45,6 +45,9 @@ atk run-script session-review-evidence -- --transcript <対象の記録の絶対
 atk run-script session-review-evidence -- --user-events-file <元の保存ファイルの絶対パス> --user-event-at <record>:<line>
 ```
 
+標準出力の発話一覧は多い場合に先頭だけを表示する。
+対象が一覧に無ければ、保存先のJSONLの`kind == "user"`の行から記録位置を探す。
+
 取得元は、取得済みの出所ファイルと`record`・`line`、要求が明示した識別子か記録のパス、委譲関係から解決した記録の順に選ぶ。
 メインはホストが公開している自分のセッション識別子を指定し、`agents_server`の担当は`--delegation-record root`でユーザー発話を持つ最上位の会話を解決する。
 `確定済みの観測`の位置が未取得の担当は、直接の委譲元の操作を既知の条件に限定して照会する。
