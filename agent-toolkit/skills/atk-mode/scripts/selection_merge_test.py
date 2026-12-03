@@ -689,3 +689,73 @@ def test_public_merge_recounts_unfinished_work_and_preserves_past_allocation(inp
         past, current = yaml.safe_load(existing.read_bytes())["追加時の配分"]
         assert past == first
         assert len(current) == 20 and set(current.values()) == {"lane-02", "lane-03"}
+
+
+def test_public_merge_accepts_unassigned_initial_candidate_and_preserves_history(inputs, tmp_path, capsys):
+    repo, existing, added = inputs
+    original = yaml.safe_load(existing.read_bytes())
+    initial = original["初回配分"]
+    initial["候補WI"].append("c.md")
+    assert "c.md" not in initial["レーン割当"]
+    existing.write_text(yaml.safe_dump(original, allow_unicode=True), encoding="utf-8")
+    mapping = tmp_path / "map.json"
+    mapping.write_text(json.dumps({"lane-03": "lane-01", "lane-04": "lane-02"}), encoding="utf-8")
+
+    assert _merge_into_existing(repo, existing, added, mapping) == 0, capsys.readouterr().err
+    saved = existing.read_bytes()
+    result = yaml.safe_load(saved)
+    assert result["初回配分"] == initial
+    assert result["追加WI"].count("c.md") == 1
+    assert {row["レーン"] for row in result["選定"] if row["WI"] == "c.md"} == {"lane-01"}
+    assert sum(row["WI"] == "c.md" for row in result["選定"]) == 1
+    assert _merge_into_existing(repo, existing, added, mapping) != 0
+    assert "c.md" in capsys.readouterr().err
+    assert existing.read_bytes() == saved
+
+
+@pytest.mark.parametrize("target", ["active", "integrated", "new"])
+def test_public_merge_applies_bound_only_when_assigning_new_lane(inputs, tmp_path, capsys, target):
+    repo, existing, added = inputs
+    if target == "integrated":
+        historical = "historic.md"
+        notes = tmp_path / "notes" / "processing"
+        (notes / historical).write_bytes((notes / "a.md").read_bytes())
+        original = yaml.safe_load(existing.read_bytes())
+        original["選定"].append(_item(historical, "lane-06"))
+        original["レーンの所要時間"].append(_cost("lane-06"))
+        assignments = {row["WI"]: row["レーン"] for row in original["選定"]}
+        original["初回配分"] = _allocation(assignments, 21)
+        existing.write_text(yaml.safe_dump(original, allow_unicode=True), encoding="utf-8")
+        assert _dispatch(str(existing), "--mark-integrated", "lane-06", "--output", str(existing), "--work-dir", str(repo)) == 0
+    original = yaml.safe_load(existing.read_bytes())
+    done = [row["WI"] for row in original["選定"] if row["レーン"] == "lane-01"][:6]
+    assert (
+        _dispatch(
+            str(existing),
+            "--mark-integrated",
+            "lane-01",
+            "--mark-integrated-wis",
+            json.dumps(done),
+            "--output",
+            str(existing),
+            "--work-dir",
+            str(repo),
+        )
+        == 0
+    )
+    before = existing.read_bytes()
+    destination = {"active": "lane-01", "integrated": "lane-06", "new": "lane-03"}[target]
+    mapping = tmp_path / "map.json"
+    mapping.write_text(json.dumps({"lane-03": destination, "lane-04": "lane-02"}), encoding="utf-8")
+
+    code = _merge_into_existing(repo, existing, added, mapping)
+    diagnostic = capsys.readouterr().err
+    if target == "new":
+        assert code != 0 and "N=7、上限B=1、実レーン数=3" in diagnostic
+        assert existing.read_bytes() == before
+    else:
+        assert code == 0, diagnostic
+        result = yaml.safe_load(existing.read_bytes())
+        latest = result["追加時の配分"][-1]
+        assert len(latest) == 7 and latest["c.md"] == destination
+        assert _dispatch(str(existing), "--work-dir", str(repo)) == 0, capsys.readouterr().err

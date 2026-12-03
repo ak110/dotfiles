@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import typing
+from collections import Counter
 
 import selection_compact
 import selection_contract
@@ -156,9 +157,9 @@ def merge_selection(
         if coefficients != _selection.correction_coefficients(additional_correction):
             raise ValueError("追加YAMLの`見込みの補正`の係数が既存と異なる。同じ工程別係数で追加分を補正する")
     first, second = _rows(existing), _rows(added)
-    names = [str(item[_selection.WI_KEY]) for item in [*first, *second]]
-    if len(names) != len(set(names)):
-        raise ValueError("同一WIを二重に追加できない")
+    names = Counter(str(item[_selection.WI_KEY]) for item in [*first, *second])
+    if duplicates := sorted(name for name, count in names.items() if count > 1):
+        raise ValueError(f"同一WIを二重に追加できない: {duplicates}。選定原本の既存割当を確認する")
     if any(
         reason != "なし" for data in (existing, added) for reason in typing.cast(list[str], data.get("続行できない理由", []))
     ):
