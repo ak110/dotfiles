@@ -56,6 +56,26 @@ def _is_context_target(target: ast.expr) -> bool:
     return isinstance(target, ast.Subscript) and _is_context_key(target.slice)
 
 
+def _direct_context_call_values(call: ast.Call) -> list[ast.expr]:
+    if isinstance(call.func, ast.Attribute) and call.func.attr == "setdefault":
+        return [call.args[1]] if len(call.args) == 2 and _is_context_key(call.args[0]) else []
+    if not (
+        isinstance(call.func, ast.Name)
+        and call.func.id == "dict"
+        or isinstance(call.func, ast.Attribute)
+        and call.func.attr == "update"
+    ):
+        return []
+    values = [keyword.value for keyword in call.keywords if keyword.arg in _MODEL_CONTEXT_KEYS]
+    if len(call.args) == 1 and isinstance(call.args[0], (ast.List, ast.Tuple)):
+        values.extend(
+            pair.elts[1]
+            for pair in call.args[0].elts
+            if isinstance(pair, (ast.List, ast.Tuple)) and len(pair.elts) == 2 and _is_context_key(pair.elts[0])
+        )
+    return values
+
+
 def _output_offenders(source: str, path: pathlib.Path) -> list[int]:
     offenders = []
     tree = ast.parse(source)
@@ -69,15 +89,16 @@ def _output_offenders(source: str, path: pathlib.Path) -> list[int]:
         ):
             permitted.update(id(child) for child in ast.walk(node))
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and id(node) not in permitted:
+        if isinstance(node, ast.Call):
             direct = (
                 any(keyword.arg == "file" and ast.unparse(keyword.value) == "sys.stderr" for keyword in node.keywords)
                 or isinstance(node.func, ast.Attribute)
                 and ast.unparse(node.func) == "sys.stderr.write"
             )
-            if direct:
+            if direct and id(node) not in permitted:
                 offenders.append(node.lineno)
-        if isinstance(node, ast.Dict):
+            offenders.extend(value.lineno for value in _direct_context_call_values(node) if _has_direct_output_literal(value))
+        elif isinstance(node, ast.Dict):
             for key, value in zip(node.keys, node.values, strict=True):
                 if _is_context_key(key) and _has_direct_output_literal(value):
                     offenders.append(value.lineno)
@@ -111,6 +132,10 @@ def test_production_output_has_no_direct_diagnostics_or_unmarked_literals() -> N
         'context["additionalContext"] = f"未標識の本文: {notice}"',
         'context["permissionDecisionReason"]: str = "未標識の本文"',
         'context["ephemeralMessage"] += "未標識の本文"',
+        'dict(additionalContext="未標識の本文")',
+        'context.update(permissionDecisionReason=f"未標識の本文: {notice}")',
+        'context.update([("ephemeralMessage", "未標識の本文")])',
+        'context.setdefault("additionalContext", "未標識の本文")',
     ],
 )
 def test_output_invariant_rejects_introduced_bad_output(source: str) -> None:
@@ -142,6 +167,10 @@ def test_diagnostic_exception_does_not_allow_unmarked_context() -> None:
         '{"additionalContext": format_notice(f"通知: {notice}") + "\\n"}',
         'context["additionalContext"] = "\\n".join(notices)',
         'other["sessionTitle"] = "任意の計画名"',
+        'record(additionalContext="計測上の名称")',
+        "context.update(additionalContext=format_notice(notice))",
+        'context.update([("sessionTitle", "任意の計画名")])',
+        'context.setdefault("additionalContext", format_notice(notice))',
     ],
 )
 def test_output_invariant_accepts_formatted_or_non_model_output(source: str) -> None:
