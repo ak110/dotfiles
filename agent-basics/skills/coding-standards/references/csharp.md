@@ -10,7 +10,8 @@ C#のコードとテストを書く時とレビューする時の、プロジェ
 - 識別子やプロトコル語など機械向けの文字列は、`StringComparison.Ordinal`または`OrdinalIgnoreCase`で比較し、変換には`ToUpperInvariant()`・`ToLowerInvariant()`を使う。
   引数なしの`ToUpper()`・`ToLower()`、カルチャを取らない`char.ToUpper`・`char.ToLower`、検索値に`string`を渡し比較方式を省略する`StartsWith`・`EndsWith`・`IndexOf`や`Compare`など、現在のカルチャに依存する形は人が読む文に限る。
 - カルチャ指定と序数比較の漏れを検出するため、CA1304・CA1309・CA1310・CA1311を警告以上で有効にする。
-- 現行の.NET LTS以降を前提にし、`Nullable`と`TreatWarningsAsErrors`を有効にする。
+- 新規の対象ランタイムにはサポート中の.NET LTSを基本とし、既存の修正では約束した互換範囲を守る。
+- `Nullable`と`TreatWarningsAsErrors`を有効にする。
 
 ## 非同期処理と例外
 

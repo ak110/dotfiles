@@ -23,10 +23,10 @@ description: >
   設計の判定順は前者に、案の採否・実施順の比べ方、責務の配置、設計品質の劣化確認、外部資料の評価は後者にあるため。
 - 統合、レビュー、試験などの既存の開発運用を見直す時や、新しいプロジェクトで開発の進め方を選ぶ時は、`agent-basics:design-standards/references/development-practices.md` を読む。
   運用ごとの向く条件、向かない条件、見直す兆候から比較する案を選ぶため。
-- 計画ファイルを作る時は、`agent-basics:design-standards/references/design-data-interfaces.md` を読む。
-  公開契約と呼び出し元への出力（API、CLI、設定、Webhookなど）、認証・認可・ファイルの受理、永続データ（DB・外部操作との組合せ・保持・移行・削除）、一時状態を含む状態や業務ルールを持つ機能と、その不変条件を設計・変更・レビューする時も読む。
+- 次のいずれかの設計・変更・レビューでは、`agent-basics:design-standards/references/design-data-interfaces.md`を読む。
+  対象は、公開契約と呼び出し元への出力（API、CLI、設定、Webhookなど）、認証・認可・ファイルの受理、永続データ（DB・外部操作との組合せ・保持・移行・削除）、一時状態を含む状態や業務ルールを持つ機能とその不変条件である。
   契約や永続データは、対話やWIで案を出す時点から対象になる。
-  計画を作らず、これらを変えない内部名だけの改名は対象外である。
+  これらを変えない内部名だけの改名は、計画の有無によらず対象外である。
 - 並行処理と排他、イベントループ上の処理、複数の主体が同じ保存先へ書く構成、非同期ジョブ・再試行・定期実行・常駐プロセスを設計・変更・レビューする時は、`agent-basics:design-standards/references/design-runtime.md` を読む。
   再試行を足す・変える時も、同じ資料を読む。
 - インターネットへ公開するサービスを設計・配置する時（コード変更の有無を問わない）と、公開用の証明書・DNS・リバースプロキシを設定する時も、`agent-basics:design-standards/references/design-runtime.md` を読む。

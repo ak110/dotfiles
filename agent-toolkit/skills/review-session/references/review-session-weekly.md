@@ -15,7 +15,8 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
    比較期間は題名と件数を取り、全文を読むのは反復する束に関係するAWI・batch報告と確認UWIの回答に限る。
 3. 配布済み対策の後の再発、記録された効果不足、ユーザーが述べた反復、対象期間に独立した複数の発生のいずれかを反復と判定する（同じ事象の重複起票は別に数えない）。
    記録の欠損、資料の取得不能、ユーザーの判断待ちなど外部の前提が欠ける束を除き、引き継いだ束、ユーザーが介入した束、その他の順に、全ての反復の束を同じ実行で手順4・5まで進める。
-4. `atk wi grep --state=all --target-repo=all`と`atk wi show`で過去の対策を全期間で読み、`agent-toolkit:review-session/references/review-session-analysis.md`「原因と対策」で効果を判定する。
+4. `atk wi grep --state=all --target-repo=all`と`atk wi show`で過去の対策を全期間で読む。
+   効果は`agent-toolkit:review-session/references/review-session-analysis-judgment.md`「原因と対策」で判定する。
    区分は未反映・未適用・範囲不足・適用後の同原因・別原因・効果未確認を使う。
    会話の照会は反復の束の適用証拠を得る箇所だけにし、`session-review-evidence` で必要な位置を得る。
 5. 同じ害の束ごとに、bugfixの「案を比べる」で対策を選び直す。

@@ -101,7 +101,8 @@ AWIとして登録して処理する場合（`process-wi`の処理中に見つ�
 
 ## 類似見直しの分担
 
-調査の責任者は、bugfixスキルの類似見直しの手順（「探す対象を決める」）に従い、判定規則・母集団・判定基準をsimilar-reviewの起動契約（`agent-toolkit:delegate/roles/similar-review.parent.md`）で起動する担当へ渡す。
+調査の責任者は、bugfixの類似見直しに従って分担の要否を決める。
+分担する場合は、判定規則・母集団・判定基準をsimilar-reviewの起動契約（`agent-toolkit:delegate/roles/similar-review.parent.md`）で起動する担当へ渡す。
 起動の引数と工程の区分は同じ起動契約に従う。
 AWIの登録時に確定した調査は、対象の変化か新しい証拠が再確認を要する時だけ見直す。
 

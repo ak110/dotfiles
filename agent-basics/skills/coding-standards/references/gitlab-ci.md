@@ -20,7 +20,7 @@ TLS検証を外す設定は原則4の適用である。
 
 ## lint / 検証
 
-- ローカルで済む検証は、先に[`gitlab-ci-local`](https://github.com/firecow/gitlab-ci-local)などで確かめる。
+- ローカルでしか見つからない問題を確かめるか反復を短くできる場合は、[`gitlab-ci-local`](https://github.com/firecow/gitlab-ci-local)などを先に使う。
 - 最終の確認は、`include`、`workflow`、変数をまとめて評価するGitLab本体のlint（`/api/v4/ci/lint`の`content`へYAML全文を渡すか、Web UIの`/-/ci/lint`）で行う。
 - GitLabに接続できない環境では、検討した設定と本体のlintへ渡す入力を返し、構文の判定はGitLabへ接続できる環境で行う。
 

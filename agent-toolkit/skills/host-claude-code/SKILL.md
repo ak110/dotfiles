@@ -54,7 +54,8 @@ Claude Codeで動く担当が共通の手順をこのホストのツールと通
 4. 推奨する案を第1の選択肢にしてlabelの末尾に`(Recommended)`を付け、`共通前提:`、質問、選択肢はconfirm-with-userの手順で組む。
    方針の認識合わせはintake-requestの手順7の問いを使い、選択肢に推奨の付記を付けない。
 5. `askUserQuestionTimeout`が`never`でも、REPLの実行上限（Claude Code 2.1.331で2時間）は質問を打ち切る。
-   `REPL execution exceeded its wall-clock limit`はユーザーの回答でも拒否でもないため、同じ質問を出し直してチャットでも回答できると伝える。
+   `REPL execution exceeded its wall-clock limit`は回答でも拒否でもない。
+   未回答で判断が引き続き必要な問いだけを出し直し、チャットでも回答できると伝える。
 
 ## ターンの終え方
 

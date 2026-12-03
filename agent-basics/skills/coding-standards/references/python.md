@@ -14,13 +14,13 @@ pytestは「テストコード（pytest）」、解析結果への対応は「�
   パッケージとして配布するライブラリの公開APIは、`agent-basics:coding-standards/references/implementation-time.md`「コメントの記述粒度」のライブラリユーザー向け説明の例外に従う。
   `__doc__`、`inspect.getdoc()`、引数を省いた `@mcp.tool()` などが参照する場合は、明示の引数へ移すか必要な部分だけを残す。
 - `import`は可能な限り`import xxx`の形で最上部に書き、`as`の別名は定着した略称（`np`など）、名前の衝突の回避、互換APIへの差し替えに限る。
-- `@typing.final`のメソッドはサブクラスの都合で外さず、差は抽象メソッドへの委譲などで吸収する。
+- `@typing.final`が守る契約が必要なら制約を保つ。
+  実装差のために抽象メソッドへ委譲する案と、契約を整理する案を比べる。
 
 ### 標準ライブラリとログ
 
 - 表形式の処理に使うライブラリは、データ量と連携先の型からpandas・polarsなどを比べる。
   既存プロジェクトでは採用済みのものに合わせる。
-- シグネチャの都合で受けるが使わない引数は、関数の先頭で`del xxx # noqa`と書く。
 - `Literal`で分岐する時は、`assert_never`などで全ての場合を網羅したことを確かめる。
 - `subprocess`をテキストモード（`text=True`か`encoding`の指定）で起動すると、Windowsでは入力の`\n`が`\r\n`へ変わる。
   改行を厳密に保つ子プロセス（`git update-ref --stdin`など）へは、バイト列へ符号化して渡す。
@@ -29,8 +29,10 @@ pytestは「テストコード（pytest）」、解析結果への対応は「�
 
 ### 入力検証とセキュリティ
 
-- APIの境界と外部からの入力は、`pydantic` v2などの型で駆動する検証ライブラリで検証する。
-- 外部入力は引数で渡し、SQLはプレースホルダーで組み立て、一時ファイルは`tempfile`の安全なAPIで作り、セキュリティ用途の乱数はCSPRNG（`secrets`など）で作る。
+- APIの境界と外部からの入力は、契約に必要な条件を検証する。
+  既存の型・検証関数を使い、構造化データに必要なら`pydantic`などを比べる。
+- 外部入力はコードと分けてデータとして渡す。
+  SQLはプレースホルダーを使い、一時ファイルは`tempfile`の安全なAPIで作り、セキュリティ用途の乱数はCSPRNG（`secrets`など）で作る。
 - PEP 750のテンプレート文字列（`t"..."`、Python 3.14以降）の安全性は後段のレンダラーで決まるため、SQLやHTMLの生成では安全対策を持つレンダラーと組み合わせる。
 
 次の構文を避ける（括弧内はruffの規則名。配布先で有効とは限らないため、検査が無くても守る）。
@@ -45,7 +47,8 @@ pytestは「テストコード（pytest）」、解析結果への対応は「�
 ### 資源の寿命
 
 - 資源は取得の直後に`with`か`async with`で囲み、寿命が関数やfixtureにまたがる時は`ExitStack`やfixtureの`yield`などで解放の責任を渡す。
-- 資源を持つ自作のクラスには`__enter__`と`__exit__`（非同期は`__aenter__`と`__aexit__`）を実装する。
+- 呼び出し側が資源を持つ自作クラスの寿命を`with`で管理する場合は、対応するコンテキストマネージャーの契約を実装する。
+  既存の寿命管理で取得と解放が対応していれば、別のインターフェースを追加しない。
 - 後始末を順に行う時は、前段で例外、`KeyboardInterrupt`、`CancelledError`が起きても後段の解放が実行される構造にする。
 - pylintの`consider-using-with`とruffの`SIM115`を行単位で抑えるのは、常駐するプロセスが資源をプロセスの寿命を超えて持つ場合か、`__exit__`の仕様が要件に合わない場合に限り、理由をコメントに書く。
 
@@ -89,10 +92,12 @@ uvとPEP 723のスクリプト（`# /// script`のメタデータ）には次の
 - テストファイルの配置はプロジェクトの方針に従い、無ければ同居（隣に`<name>_test.py`を置き配布物から除く）か集約（`tests/<module>_test.py`）を選ぶ。
 - 入力だけが違うテストは`@pytest.mark.parametrize`、戻り値を使わないfixtureは`@pytest.mark.usefixtures`で書き、外側から`parametrize`、`asyncio`、`usefixtures`の順に重ねる。
 - 空のコレクションの検証は`assert not x`と書く（pylintの`use-implicit-booleaness-not-comparison`）。
-- pyfltrで大きなテストスイートを実行する時は、計測に基づいて`[tool.pyfltr]`の`command-timeout`を延ばす（現行のバージョンの値と挙動は<https://ak110.github.io/pyfltr/llms.txt>で確かめる）。
+- pyfltrの`command-timeout`は、遅延の原因を確かめ、正常な実行にも現行の上限を超える所要が必要と計測できた場合に延ばす。
+  使用中のバージョンの値と挙動は<https://ak110.github.io/pyfltr/llms.txt>で確かめる。
 - fixture関数の名前は`_`で始めてテストから参照する名前を`name`引数で公開し、複数の値を返すfixtureは型エイリアスかdataclassで各値の意味を示す。
 - `pytest-asyncio`は`asyncio_mode = "strict"`で使い、テストに`@pytest.mark.asyncio`、fixtureに`@pytest_asyncio.fixture`を付ける（strictでは`@pytest.fixture`と`async def`の組み合わせは働かない）。
-- monkeypatchの代用の関数は、副作用と戻り値をlambdaに混ぜず`def`で定義し、対象のAPIへ引数が増えても呼び出しが失敗しないよう引数の末尾に`**kwargs`を置く。
+- monkeypatchで副作用を持つ代用は`def`で定義する。
+  呼び出しの契約を検証する代用には引数を明示し、`**kwargs`は透過的に引き継ぐ代用など、追加引数を受ける意図がある場合に使う。
   引数をそのまま別の関数へ渡す代用の関数では、`*args`と`**kwargs`の型を`typing.Any`にする（`object`ではpyright、ty、mypyが渡し先で型の不一致を報告する）。
 
 Windowsのvenvの`python.exe`は、Python本体を子プロセスとして起動するランチャーである。
