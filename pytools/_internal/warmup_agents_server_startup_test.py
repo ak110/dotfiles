@@ -38,10 +38,12 @@ _PLUGIN_ROOT = pathlib.Path(plugin_environment.__file__).resolve().parents[2]
 def _prepared_service_environment(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
     # WindowsのDLL読み込みが260文字のパス上限を超えないよう、短い領域へ準備する。  # pyfltr: allow-comment
     runtime = tmp_path_factory.mktemp("rt")
+    uv_cache = isolation.host_package_cache_environ()["UV_CACHE_DIR"]
     with isolation.isolated_development_state(runtime):
-        environment = dict(os.environ, AGENT_TOOLKIT_RUNTIME_DATA=str(runtime))
+        environment = dict(os.environ, AGENT_TOOLKIT_RUNTIME_DATA=str(runtime), UV_CACHE_DIR=uv_cache)
         prepare_plugin_environment(_PLUGIN_ROOT, environment, timeout=_REAL_MCP_PREPARE_TIMEOUT)
-    return {key: environment[key] for key in ("AGENT_TOOLKIT_RUNTIME_DATA", "PATH", "UV_PYTHON", "UV_PYTHON_DOWNLOADS")}
+    keys = ("AGENT_TOOLKIT_RUNTIME_DATA", "PATH", "UV_CACHE_DIR", "UV_PYTHON", "UV_PYTHON_DOWNLOADS")
+    return {key: environment[key] for key in keys}
 
 
 @pytest.fixture(name="service_environment")
