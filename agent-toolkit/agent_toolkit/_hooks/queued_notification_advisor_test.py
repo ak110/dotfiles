@@ -5,7 +5,9 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._common.session_state import update_state
 from agent_toolkit._hooks import background_tasks as _background_tasks
+from agent_toolkit._hooks import notice, stop
 from agent_toolkit._hooks import queued_notification_advisor as subject
 from agent_toolkit._hooks import transcript_scan as _transcript_scan
 from agent_toolkit._testing.helpers import _write_transcript
@@ -45,7 +47,10 @@ def _evaluate(
 ) -> tuple[str, str]:
     _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()  # pylint: disable=protected-access
     payload = {"session_id": session_id, "transcript_path": str(transcript), "stop_hook_active": stop_hook_active}
-    return subject.evaluate(json.dumps(payload))
+    notice.begin_delivery()
+    decision, text = subject.evaluate(json.dumps(payload))
+    notice.record_delivery(text)
+    return decision, text
 
 
 def test_enqueued_notification_reports_task_id_and_output_file(tmp_path: pathlib.Path) -> None:
@@ -190,6 +195,34 @@ def test_new_notification_after_notified_one_is_reported_alone(tmp_path: pathlib
     assert decision == "notify"
     assert "bj8pfie1d" in body
     assert "b6n4gipz5" not in body
+
+
+def test_failed_stop_emission_keeps_new_notice_pending_and_old_notice_quiet(tmp_path, monkeypatch, capsys) -> None:
+    transcript = _write_transcript(
+        tmp_path, [_queue("enqueue", _notification("already-delivered")), _queue("enqueue", _notification("retry-task"))]
+    )
+    assert update_state(
+        "queued-session", lambda state: {**state, "queued_notification_notified_ids": ["task:already-delivered"]}
+    )
+    payload = json.dumps({"session_id": "queued-session", "transcript_path": str(transcript)})
+    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("queued_notification_advisor",))
+    with monkeypatch.context() as failed_response:
+
+        def fail_to_write(response: dict) -> None:
+            text = response["hookSpecificOutput"]["additionalContext"]
+            assert "retry-task" in text and "already-delivered" not in text
+            raise BrokenPipeError("Stopの返却先が閉じた")
+
+        failed_response.setattr(stop, "emit_response", fail_to_write)
+        with pytest.raises(BrokenPipeError, match="返却先が閉じた"):
+            stop.main(payload)
+    assert capsys.readouterr().out == ""
+    assert stop.main(payload) == 0
+    text = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    assert "retry-task" in text and "already-delivered" not in text
+    assert stop.main(payload) == 0
+    response = json.loads(capsys.readouterr().out)
+    assert "retry-task" not in notice.output_text(response) and "already-delivered" not in notice.output_text(response)
 
 
 @pytest.mark.parametrize(
