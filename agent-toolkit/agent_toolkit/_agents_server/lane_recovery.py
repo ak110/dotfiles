@@ -89,7 +89,7 @@ def candidate(session: SessionState) -> str | None:
     head = message.partition("\n")[0].strip()
     if (
         head in _OWNER_WAIT_HEADS
-        or result_contract.is_wait_statement(message)
+        or result_contract.is_session_wait_statement(session, message)
         or any(line.strip().startswith("続行できない区分:") for line in message.splitlines())
     ):
         return None
