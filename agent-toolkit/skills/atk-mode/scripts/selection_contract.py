@@ -15,6 +15,7 @@ from agent_toolkit._atk.wi.constants import is_detailed, requires_detail_for_pla
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._plan import selection as _selection
 from agent_toolkit._plan import selection_estimate as _estimate
+from agent_toolkit._plan.selection import lane_bound as lane_bound
 
 EXCLUSION_CONFIRMATION_KEY = "除外確認"
 EXCLUSION_RECORDS_KEY = "除外記録"
@@ -595,10 +596,6 @@ def unfinished_assignment(selection: dict[str, object]) -> dict[str, str]:
         and item.get(_selection.INTEGRATION_STATE_KEY) != _selection.INTEGRATED
         and item[_selection.LANE_KEY] not in integrated
     }
-
-
-def lane_bound(count: int) -> int:
-    return (count + 9) // 10
 
 
 def allocation_errors(selection: dict[str, object]) -> list[_next_action.ActionableError]:

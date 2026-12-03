@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shlex
 import sys
 import time
@@ -35,6 +36,7 @@ _READY_FILE = ".agent-toolkit-dependencies-ready"
 _PREPARE_LOCK_TIMEOUT = 300.0
 _PREPARE_LOCK_INTERVAL = 0.1
 LAUNCH_UV_CACHE = ".launch-uv-cache"
+_SESSION_START_ENV_FILE = re.compile(r"sessionstart-hook-[0-9]+\.sh")
 
 
 def runtime_data(environment: Mapping[str, str]) -> Path:
@@ -373,14 +375,29 @@ def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> No
         # BashのPATHではドライブのコロンも区切りになるため、Git Bashの表記へ変換する。
         scripts = f'"$(cygpath -u {scripts})"'
     data = shlex.quote(str(runtime_data(environment)))
-    with Path(value).open("a", encoding="utf-8", newline="\n") as output:
-        output.write(f'\nexport PATH={scripts}:"$PATH"\nexport {RUNTIME_DATA_ENV}={data}\n')
-        if (root / "agent_toolkit/_hooks/git_commit_msg.py").is_file():
-            from agent_toolkit._common import commit_hook_environment  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    exports = f'\nexport PATH={scripts}:"$PATH"\nexport {RUNTIME_DATA_ENV}={data}\n'
+    if (root / "agent_toolkit/_hooks/git_commit_msg.py").is_file():
+        from agent_toolkit._common import commit_hook_environment  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-            hooks = commit_hook_environment.claude_directory(Path.home())
-            with prepare_lock(hooks):
-                output.write(commit_hook_environment.install_claude(hooks, root))
+        hooks = commit_hook_environment.claude_directory(Path.home())
+        with prepare_lock(hooks):
+            exports += commit_hook_environment.install_claude(hooks, root)
+
+    path = Path(value)
+    with path.open("a", encoding="utf-8", newline="\n") as output:
+        output.write(exports)
+    if not _SESSION_START_ENV_FILE.fullmatch(path.name):
+        return
+    # Claudeは同じ会話の断片を名前順に読むため、後ろの断片にも新しい値を残す。  # pyfltr: allow-comment
+    for sibling in path.parent.iterdir():
+        if (
+            sibling.name > path.name
+            and _SESSION_START_ENV_FILE.fullmatch(sibling.name)
+            and not sibling.is_symlink()
+            and sibling.is_file()
+        ):
+            with sibling.open("a", encoding="utf-8", newline="\n") as output:
+                output.write(exports)
 
 
 def launcher_command(root: Path, *, windows: bool | None = None) -> tuple[str, str]:

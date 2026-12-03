@@ -6,6 +6,7 @@ on:
       - CI
     branches:
       - master
+      - develop
     types:
       - completed
 
@@ -16,7 +17,7 @@ jobs:
     if: >-
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'master' &&
+      (github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'develop') &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -31,12 +32,18 @@ jobs:
           persist-credentials: false
       - name: クレートのGitツリーから公開タグを決める
         id: source
+        env:
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         shell: bash
         run: |
           set -euo pipefail
           if [[ -f rust/atk-launcher/Cargo.toml ]]; then
             oid=$(git rev-parse HEAD:rust/atk-launcher)
-            echo "tag=atk-launcher-$oid" >> "$GITHUB_OUTPUT"
+            case "$HEAD_BRANCH" in
+              master) echo "tag=atk-launcher-$oid" >> "$GITHUB_OUTPUT" ;;
+              develop) echo "tag=atk-launcher-develop-$oid" >> "$GITHUB_OUTPUT" ;;
+              *) exit 1 ;;
+            esac
           fi
 
   release:
@@ -54,6 +61,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
       TAG: ${{ needs.source.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,12 +74,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          linux_asset=atk-launcher-x86_64-unknown-linux-musl
+          windows_asset=atk-launcher-x86_64-pc-windows-msvc.exe
+          if [[ "$HEAD_BRANCH" == develop ]] &&
+              state=$(gh release view "atk-launcher-${TAG#atk-launcher-develop-}" --json isDraft,isPrerelease,assets --jq \
+                '[.isDraft,.isPrerelease,([.assets[].name]|sort|join(" "))]|@tsv') &&
+              [[ "$state" == "false"$'\t'"false"$'\t'"$windows_asset $linux_asset" ]]; then
+            echo "同じソースの正式版を使う: $TAG"
+            exit 0
+          fi
           if git show-ref --verify --quiet "refs/tags/$TAG"; then
-            linux_asset=atk-launcher-x86_64-unknown-linux-musl
-            windows_asset=atk-launcher-x86_64-pc-windows-msvc.exe
-            state=$(gh release view "$TAG" --json isDraft,assets --jq \
-              '[.isDraft, ([.assets[].name] | sort | join(" "))] | @tsv')
-            if [[ "$state" == "false"$'\t'"$windows_asset $linux_asset" ]]; then
+            state=$(gh release view "$TAG" --json isDraft,isPrerelease,assets --jq \
+              '[.isDraft,.isPrerelease,([.assets[].name]|sort|join(" "))]|@tsv')
+            prerelease=false
+            if [[ "$HEAD_BRANCH" == develop ]]; then prerelease=true; fi
+            if [[ "$state" == "false"$'\t'"$prerelease"$'\t'"$windows_asset $linux_asset" ]]; then
               echo "同じソースの配布物は公開済み: $TAG"
               exit 0
             fi
@@ -92,6 +109,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          release_options=(--latest=false)
+          case "$HEAD_BRANCH" in
+            master) source_ref=refs/heads/master ;;
+            develop) source_ref=refs/heads/develop; release_options+=(--prerelease) ;;
+            *) exit 1 ;;
+          esac
           assets=(
             assets/atk-launcher-x86_64-unknown-linux-musl
             assets/atk-launcher-x86_64-pc-windows-msvc.exe
@@ -100,7 +123,7 @@ jobs:
             test -s "$asset"
             gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yaml" \
-              --source-ref refs/heads/master --source-digest "$HEAD_SHA" \
+              --source-ref "$source_ref" --source-digest "$HEAD_SHA" \
               --deny-self-hosted-runners
           done
           notes=$(cat <<EOF
@@ -111,10 +134,10 @@ jobs:
           \`\`\`bash
           gh attestation verify <ファイル名> --repo $GITHUB_REPOSITORY \\
             --signer-workflow $GITHUB_REPOSITORY/.github/workflows/ci.yaml \\
-            --source-ref refs/heads/master --source-digest $HEAD_SHA
+            --source-ref $source_ref --source-digest $HEAD_SHA
           \`\`\`
           EOF
           )
           # リポジトリ全体の latest はstatusLineの導入に使われる。
           gh release create "$TAG" "${assets[@]}" --target "$HEAD_SHA" \
-            --latest=false --title "$TAG" --notes "$notes"
+            "${release_options[@]}" --title "$TAG" --notes "$notes"
