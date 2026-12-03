@@ -91,10 +91,9 @@ async def test_publication_deferred_by_unfinished_turn_keeps_previous_owner_and_
 async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, legacy: bool
 ) -> None:
+    # pyfltr: allow-comment 配布物の照合ではなく、同じ隔離サービス内の世代交代を検証する。
+    monkeypatch.setenv(service_distribution.SCOPE_ENV, "publication-deferral")
     directory = _isolated_directory(tmp_path, monkeypatch)
-    distribution = pathlib.Path(service_rpc.__file__).resolve().parents[2]
-    directory.mkdir(parents=True)
-    service_distribution.publish(directory, service_distribution.identity(distribution))
     registry = GenerationRegistry(directory)
     processes: list[subprocess.Popen] = []
     stop = asyncio.Event()
@@ -108,6 +107,7 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
         serving, new = await _start_generation(directory, "new", stop)
         environment = {
             "CODEX_THREAD_ID": _PARENT,
+            service_distribution.SCOPE_ENV: os.environ[service_distribution.SCOPE_ENV],
             "HOME": str(tmp_path),
             "USERPROFILE": str(tmp_path),
             "XDG_STATE_HOME": str(tmp_path / "state"),
@@ -150,7 +150,7 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
         async with asyncio.timeout(30):
             await shared_operations(old)
             if legacy:
-                with pytest.raises(service_rpc.HandoverDeferred):
+                with pytest.raises(service_rpc.HandoverDeferred, match="静止を待たせた操作: held"):
                     await service_rpc.request(new, "publish", {})
                 current = registry.current()
                 assert current is not None and current["generation"] == "old"
