@@ -53,7 +53,6 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
         "test-windows-result",
         "update-dotfiles-upgrade-windows",
         "python-lint",
-        "pylint",
         "pytest-root",
         "pytest-toolkit",
         "pytest-toolkit-result",
