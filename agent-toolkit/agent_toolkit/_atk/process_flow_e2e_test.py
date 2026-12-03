@@ -723,7 +723,7 @@ def test_direct_merge_checks_revision_before_taking_only_the_started_wi(flow: _F
     saved = json.loads(flow.ok("wi", "show", first, "--with-revision"))
     assert saved["revision"] != captured["revision"]
     assert "詳細化した経路。" in saved["body"] and "別の環境からの追記。" in saved["body"]
-    _settle_background_sync(flow)
+    flow.ok("wi", "commit")
     assert _state(flow, second) == "inbox"
     base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     git_repository.run_git(flow.repo, "switch", "-c", "work")
