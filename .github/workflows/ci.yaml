@@ -489,9 +489,21 @@ jobs:
         run: uv cache prune --ci
   pytest-root:
     needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'pytest (3.15) (non-owner)' || 'pytest (3.15)' }}
+    name: >-
+      ${{ needs.common-ci-owner.outputs.owns == 'false' &&
+      format('pytest (3.15, {0}) (non-owner)', matrix.shard) ||
+      format('pytest (3.15, {0})', matrix.shard) }}
     runs-on: ubuntu-latest
     timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: >-
+          ${{ fromJSON((github.event_name == 'pull_request' ||
+          github.ref == 'refs/heads/develop' ||
+          github.ref == 'refs/heads/master' ||
+          startsWith(github.ref, 'refs/heads/hotfix/')) &&
+          '["1/2", "2/2"]' || '["1/1"]') }}
     container:
       image: ghcr.io/ak110/pyfltr:latest
       options: --user root
@@ -517,7 +529,9 @@ jobs:
           fetch-depth: 2
       - name: pytestの全件履歴を取得
         id: impact-history
-        if: needs.common-ci-owner.outputs.owns == 'true' && github.event_name == 'push' && github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master'
+        if: >-
+          needs.common-ci-owner.outputs.owns == 'true' &&
+          github.event_name == 'push' && matrix.shard == '1/1'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .testscope
@@ -536,6 +550,7 @@ jobs:
         env:
           AGENT_TOOLKIT_TEST_GIT: ${{ steps.minimum-git.outputs.git }}
           IMPACT_CACHE_KEY: ${{ steps.impact-history.outputs.cache-matched-key }}
+          TEST_SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
           git ls-files -z -- '*_test.py' 'test_*.py' \
@@ -546,8 +561,17 @@ jobs:
           # 全ケースの合否と個別所要をJUnit XMLへ保存する。timeは各試験のsetup・call・teardownの合計であり、
           # jobの準備と終了処理はActionsのstep時刻で別に観測する。
           # container jobではrunner.tempがコンテナー内のパスと異なるため、保存先をstep出力で後続へ渡す。
-          junit="$RUNNER_TEMP/pytest-root-junit.xml"
-          echo "junit=$junit" >> "$GITHUB_OUTPUT"
+          shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
+          junit="$RUNNER_TEMP/pytest-root-junit-$shard.xml"
+          {
+            echo "junit=$junit"
+            echo "artifact=pytest-root-junit-$shard"
+          } >> "$GITHUB_OUTPUT"
+          if [[ "$TEST_SHARD" != 1/1 ]]; then
+            uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 \
+              --test-shard="$TEST_SHARD" "${targets[@]}"
+            exit
+          fi
           selection=()
           baseline=false
           impact_base=${IMPACT_CACHE_KEY##*-}
@@ -592,7 +616,7 @@ jobs:
         if: ${{ !cancelled() && needs.common-ci-owner.outputs.owns == 'true' && steps.pytest.outputs.junit != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pytest-root-junit
+          name: ${{ steps.pytest.outputs.artifact }}
           path: ${{ steps.pytest.outputs.junit }}
           if-no-files-found: error
       - name: pytestの全件履歴を保存
@@ -604,6 +628,25 @@ jobs:
       - name: Prune uv cache for CI
         if: needs.common-ci-owner.outputs.owns == 'true'
         run: uv cache prune --ci
+  pytest-root-result:
+    needs:
+      - common-ci-owner
+      - pytest-root
+    if: ${{ !cancelled() }}
+    name: >-
+      ${{ needs.common-ci-owner.outputs.owns == 'false' &&
+      'pytest (3.15) (non-owner)' || 'pytest (3.15)' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 必須checkの全実行結果確認
+        env:
+          OWNS: ${{ needs.common-ci-owner.outputs.owns }}
+          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
+          NEEDS: ${{ toJSON(needs) }}
+        shell: bash
+        run: python3 scripts/ci_result.py
   pytest-toolkit:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && format('pytest-toolkit (3.15, {0}) (non-owner)', matrix.shard) || format('pytest-toolkit (3.15, {0})', matrix.shard) }}

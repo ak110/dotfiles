@@ -7,6 +7,7 @@ import urllib.parse
 import urllib.request
 
 _BROWSER_SHARDS = ("browser-e2e (1/2)", "browser-e2e (2/2)")
+_ROOT_PYTEST_SHARDS = ("pytest (3.15, 1/2)", "pytest (3.15, 2/2)")
 _DEVELOP_CHECKS = frozenset(
     {
         "common-ci-owner",
@@ -24,6 +25,7 @@ _DEVELOP_CHECKS = frozenset(
         "python-lint-other (3.15)",
         "python-lint (3.15)",
         "pytest (3.15)",
+        *_ROOT_PYTEST_SHARDS,
         "pytest-toolkit (3.15)",
         *(f"pytest-toolkit (3.15, {shard}/3)" for shard in range(1, 4)),
     }
@@ -79,6 +81,7 @@ def _has_develop_checks(jobs: typing.Iterable[dict[str, typing.Any]]) -> bool:
     checks = set()
     selected_steps = {
         **dict.fromkeys(_BROWSER_SHARDS, "ブラウザーE2Eの実行"),
+        **dict.fromkeys(_ROOT_PYTEST_SHARDS, "Python 3.15 pytest 直下"),
         "rust-lint": "Rust検証の実行",
     }
     for job in jobs:

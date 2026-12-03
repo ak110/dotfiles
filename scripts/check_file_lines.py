@@ -112,9 +112,10 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--integration-base", metavar="OID", help="統合先の完全OIDから変わらない超過だけを報告に分ける")
     parser.add_argument("files", nargs="*", type=pathlib.Path)
     args = parser.parse_args(argv)
-    return check_repository(pathlib.Path.cwd(), args.files)
+    return check_repository(pathlib.Path.cwd(), args.files, integration_base=args.integration_base)
 
 
 if __name__ == "__main__":
