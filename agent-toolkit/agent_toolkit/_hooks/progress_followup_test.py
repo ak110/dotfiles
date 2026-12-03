@@ -654,7 +654,7 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
     from agent_toolkit._common import session_state  # pylint: disable=import-outside-toplevel
     from agent_toolkit._hooks import delivered_repost_gate, notice_text, output_budget  # pylint: disable=import-outside-toplevel
 
-    sid = "compact-budget-session"
+    sid = str(uuid.uuid4())
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid)
@@ -682,22 +682,31 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
             for index in range(20)
         ],
     )
+    # 18:42の通知の区間4〜9。時刻・世代・プロセスだけを試験用に置き換える。pyfltr: allow-comment
+    measured = (
+        (301, 3215, 10, 32.40, 1_419_185, 8_694, 5_324_615_428, 175_721_725),
+        (301, 7516, 10, 29.08, 675_426, 8_052, 2_245_170_605, 227_008_777),
+        (300, 8398, 10, 29.39, 1_057_574, 9_096, 3_815_526_135, 212_853_374),
+        (301, 7727, 9, 30.74, 1_854_477, 24_231, 6_876_152_501, 185_536_885),
+        (300, 3810, 8, 18.93, 1_445_812, 77_156, 5_381_673_717, 132_319_672),
+        (300, 3397, 9, 20.52, 1_690_479, 240_457, 5_460_236_274, 317_120_572),
+    )
     load_windows = [
         service_load.Window(
             sequence=i + 4,
             started_at=100 + i * 300,
-            ended_at=400 + i * 300,
-            elapsed_seconds=300,
-            events=3200,
-            active_agents_peak=9,
-            cpu_seconds=30,
+            ended_at=100 + i * 300 + elapsed,
+            elapsed_seconds=elapsed,
+            events=events,
+            active_agents_peak=active,
+            cpu_seconds=cpu,
             io_source="linux_syscalls",
-            read_count=1_400_000,
-            write_count=10_000,
-            read_bytes=5_300_000_000,
-            write_bytes=175_000_000,
+            read_count=reads,
+            write_count=writes,
+            read_bytes=read_bytes,
+            write_bytes=write_bytes,
         )
-        for i in range(6)
+        for i, (elapsed, events, active, cpu, reads, writes, read_bytes, write_bytes) in enumerate(measured)
     ]
     load = service_load.Snapshot(schema_version=1, generation="sample", process="100:123", windows=load_windows)
     monkeypatch.setattr(progress_service_load, "current_directory", lambda *_args: tmp_path)
@@ -730,13 +739,31 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
     snapshot = ProgressWiSnapshot(new_wis, (scope,), (repo,))
     monkeypatch.setattr(listing, "progress_wi_snapshot", lambda *_args, **_kwargs: snapshot)
 
-    payload = {"session_id": sid, "cwd": str(tmp_path)}
+    payload = {
+        "hook_event_name": "PostToolUse",
+        "session_id": sid,
+        "cwd": str(tmp_path),
+        "tool_name": "Read",
+        "tool_input": {"file_path": str(tmp_path / "sample.txt")},
+        "tool_response": {},
+    }
+    clock = {"now": 1801.0}
+    monkeypatch.setattr(progress_self_check.time, "time", lambda: clock["now"])
     assert progress_self_check.claim_notice(payload, now=1.0) is None
-    first = progress_self_check.claim_notice(payload, now=1801.0)
-    second = progress_self_check.claim_notice(payload, now=3601.0)
-    assert first is not None and second is not None
+
+    def delivered(when: float) -> str:
+        clock["now"] = when
+        result = _run_hook_in_process("posttooluse", payload)
+        assert result.returncode == 0, result.stderr
+        response = json.loads(result.stdout)
+        return response["hookSpecificOutput"]["additionalContext"]
+
+    first, second = (delivered(when) for when in (1801.0, 3601.0))
     assert "注意線を超えた: 6件" in first and first.count("代表: 区間") == 1
     assert "agents_serverの負荷" not in second
+    assert "処理可能な新着WI: 計15件（例 20261201-060000-001.md" in first
+    assert "処理可能な新着WI: 計15件。" in second
+    assert "--category new_wi" not in second
     for body in (first, second):
         assert "未処理の是正 20件" in body and "長い是正の原文" not in body
         assert f"{contract}\n取り込み前のマージ用AWI" in body
@@ -744,7 +771,6 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
         assert "長すぎる作業ツリー" not in body and "長すぎる保持理由" not in body
         assert "[unconfirmed] 未確認:" in body and "長い未確認理由" * 15 not in body
         assert "取り込み前のマージ用AWI 2件: 20261201-050000-001.md、20261201-050000-002.md" in body
-        assert "処理可能な新着WI: 計15件（例 20261201-060000-001.md" in body
         assert "20261201-060000-002.md" not in body
         assert "[answered_uwi] 回答済みで未着手のUWI: 12件（例 " in body
         assert "[overrun] 見込み超過: 24件（例 " in body
