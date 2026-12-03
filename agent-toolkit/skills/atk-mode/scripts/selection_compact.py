@@ -23,13 +23,10 @@ def partition_existing(existing: object) -> tuple[dict[str, str], set[str], set[
     for item in typing.cast(list[dict[str, object]], _selection.decisions(existing) or []):
         name = str(item[_selection.WI_KEY])
         lane = str(item[_selection.LANE_KEY])
-        status = item.get(_selection.INTEGRATION_STATE_KEY)
         observation = item.get(_selection.OBSERVATION_OWNER_KEY) == _selection.OBSERVATION_OWNER_MAIN
         if observation:
             handed_off.add(name)
-        if status == _selection.INTEGRATED or (
-            not observation and status != _selection.NOT_INTEGRATED and lane in integrated_lanes
-        ):
+        if _selection.wi_is_integrated(item, integrated_lanes):
             integrated.add(name)
         elif not observation and lane != _LANE_NONE:
             placed[name] = lane

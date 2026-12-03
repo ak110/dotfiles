@@ -189,6 +189,46 @@ def test_remote_repository_short_name_has_its_own_shared_storage(hosts) -> None:
     assert config_settings.repository_settings()[repo]["short_name"] == "運用"
 
 
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"overrides": {"edit": "deny"}},
+        {"overrides": {"edit": "deny"}, "process_loop": True},
+        {"edit": "deny", "platforms": ["windows"], "process_loop": False},
+    ],
+)
+def test_repository_path_recovers_without_a_compatible_acceptor(hosts, values):
+    repo = "example.test/team/proj"
+    clone = _clone(hosts.tmp_path, "correct-checkout", "https://example.test/team/proj.git")
+    wrong = _clone(hosts.tmp_path, "wrong-checkout", "https://example.test/team/other.git")
+    hosts.use("a")
+    assert _main(hosts.tmp_path, "config", "repos", "add", repo, "--edit", "allow") == 0
+    root = hosts.use("b", compatible_acceptor=False)
+    shared = hosts.notes["b"] / config_settings.SHARED_SETTINGS_FILENAME
+    shared_before = shared.read_bytes()
+    registered = {**values, "path": str(hosts.tmp_path / "deleted-checkout")}
+    hosts.write_local("b", {"repositories": json.dumps({repo: registered})})
+    config_set = {"action": "repo", "operation": "set", "repo": repo}
+    with pytest.raises(ValueError, match="同じorigin"):
+        config_module.update_settings({**config_set, "path": str(wrong)})
+    assert _main(hosts.tmp_path, "config", "repos", "set", repo, "--path", str(wrong)) == 2
+    assert json.loads(hosts.local("b")["repositories"]) == {repo: registered}
+
+    assert _main(hosts.tmp_path, "config", "repos", "set", repo, "--path", str(clone)) == 0
+    assert json.loads(hosts.local("b")["repositories"]) == {repo: {**values, "path": str(clone.resolve())}}
+    second = _clone(hosts.tmp_path, "another-checkout", "https://example.test/team/proj.git")
+    config_module.update_settings({**config_set, "path": str(second)})
+    expected = {repo: {**values, "path": str(second.resolve())}}
+    assert json.loads(hosts.local("b")["repositories"]) == expected
+    assert not (root / "state" / "services").exists()
+
+    assert _main(hosts.tmp_path, "config", "repos", "set", repo, "--path", str(clone), "--edit", "awi") == 2
+    assert _main(hosts.tmp_path, "config", "repos", "set", repo, "--path", str(clone), "--short-name", "Display") == 2
+    assert not config_repositories.shared_short_name_path(shared, repo).exists()
+    assert shared.read_bytes() == shared_before
+    assert json.loads(hosts.local("b")["repositories"]) == expected
+
+
 def test_local_only_repository_stays_on_host(hosts):
     hosts.use("a")
     local = git.init_repository(hosts.tmp_path / "no-origin")

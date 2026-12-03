@@ -3,12 +3,20 @@ from __future__ import annotations
 import contextlib
 import json
 import pathlib
-from collections.abc import Generator, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 
 from agent_toolkit._agents_server import shared_layout
 from agent_toolkit._common import file_lock
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.json_lines import split_lines
-lazy from agent_toolkit._agents_server import delegation_ownership, notice_inbox, retained_results, wait_run
+lazy from agent_toolkit._agents_server import (
+    delegation_ownership,
+    handoff_wait_results,
+    notice_inbox,
+    retained_results,
+    wait_run,
+)
+lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._common import session_record_paths, session_registry, transcript
 
 
@@ -135,6 +143,7 @@ def pending_stashes(
     *,
     owner: str | None = None,
     receipts: HandoffReceipts | None = None,
+    include_received_results: bool = False,
 ) -> tuple[tuple[str, str, str], ...]:
     root, writer = route
     directory = _owner_directory(root, writer, state_root)
@@ -148,7 +157,8 @@ def pending_stashes(
             continue
         path = candidate.with_suffix(".json")
         result, notices = _stashed(path, identifier)
-        if not (result.exists() or notices):
+        snapshot = handoff_wait_results.snapshot_path(candidate, identifier)
+        if not (result.exists() or notices or snapshot.is_file()):
             continue
         record = wait_run.read_run(path)
         if record is None or record.run_id != candidate.name:
@@ -162,6 +172,10 @@ def pending_stashes(
             and owner is not None
             and receipts is not None
             and receipts.received(owner, path)
+            and (
+                not include_received_results
+                or (retained_results.stashed_result_turn(result) is None and not snapshot.is_file())
+            )
         ):
             continue
         pending.append((root, writer, record.run_id))
@@ -191,8 +205,9 @@ def transfer_targets(recipient: str | None, state_root: pathlib.Path | None) -> 
 
 def _has_stashed(grant: delegation_ownership.Transfer, state_root: pathlib.Path | None) -> bool:
     for root, writer, run_id in grant.wait_stashes:
-        result, notices = _stashed(_pinned_run(root, writer, run_id, state_root), grant.session_id)
-        if result.exists() or notices:
+        path = _pinned_run(root, writer, run_id, state_root)
+        result, notices = _stashed(path, grant.session_id)
+        if result.exists() or notices or handoff_wait_results.snapshot_path(path.with_suffix(""), grant.session_id).is_file():
             return True
     return False
 
@@ -222,37 +237,49 @@ def take_transfer(
     state_root: pathlib.Path | None,
     active_route: tuple[str, str],
     stash: pathlib.Path,
-) -> tuple[dict | None, str | None, list[dict[str, str]]]:
+    write_history: Callable[[str, dict], pathlib.Path],
+) -> tuple[dict | None, str | None, list[dict[str, str]], str | None]:
     identifier = grant.session_id
     target_result = stash / "results" / f"{identifier}.json"
     target_notices = stash / "notices"
-    for root, writer, run_id in grant.wait_stashes:
-        with _try_source_lock(root, writer, state_root, active_route) as available:
-            if not available:
-                return None, None, []
-            path = _pinned_run(root, writer, run_id, state_root)
-            if path.with_suffix("") == stash:
-                continue
-            result, notices = _stashed(path, identifier)
-            if result.exists() and not target_result.exists():
+    try:
+        with contextlib.ExitStack() as locks:
+            for root, writer in dict.fromkeys((root, writer) for root, writer, _ in grant.wait_stashes):
+                if not locks.enter_context(_try_source_lock(root, writer, state_root, active_route)):
+                    return None, None, [], None
+            pinned, old_notices = _source_candidates(grant, state_root, stash, target_result)
+            payload, history = handoff_wait_results.collect(
+                stash=stash,
+                identifier=identifier,
+                root=grant.source_root,
+                owner=grant.source_writer,
+                state_root=state_root,
+                pinned=pinned,
+            )
+            if payload is not None:
                 target_result.parent.mkdir(parents=True, exist_ok=True)
-                result.replace(target_result)
-            for prior in notices:
+                atomic_write(target_result, json.dumps(payload, ensure_ascii=False), fsync=True)
+            for prior, received in old_notices:
+                if received:
+                    prior.unlink(missing_ok=True)
+                    continue
                 target_notices.mkdir(parents=True, exist_ok=True)
                 target = target_notices / prior.name
                 if not target.exists():
                     prior.replace(target)
-    result, error = retained_results.take_result(
-        grant.source_root,
-        identifier,
-        grant.source_writer,
-        collector="atk-agents-wait",
-        state_root=state_root,
-        stash_path=target_result,
-        expected_turn_seq=retained_results.stashed_result_turn(target_result) if target_result.exists() else None,
-    )
-    if error is not None:
-        return None, error, []
+                else:
+                    prior.unlink(missing_ok=True)
+        history_path = (
+            str(
+                write_history(
+                    f"{identifier}-handoff-history", {"agent_message": json.dumps(history, ensure_ascii=False, indent=2) + "\n"}
+                )
+            )
+            if history
+            else None
+        )
+    except (OSError, UnicodeError, ValueError, managed_temp.ManagedTempError) as error:
+        return None, str(error), [], None
     notices = notice_inbox.take_notices(
         grant.source_root,
         identifier,
@@ -261,7 +288,61 @@ def take_transfer(
         owner_status_file=grant.source_writer,
         stash_directory=target_notices,
     )
-    return result, None, notices
+    result = retained_results.project_retained_result(payload, state_root) if payload is not None else None
+    return result, None, notices, history_path
+
+
+def _source_candidates(
+    grant: delegation_ownership.Transfer,
+    state_root: pathlib.Path | None,
+    stash: pathlib.Path,
+    target_result: pathlib.Path,
+) -> tuple[list[handoff_wait_results.Candidate], list[tuple[pathlib.Path, bool]]]:
+    receipts = HandoffReceipts(state_root)
+    past_owners = {}
+    candidates = []
+    old_notices = []
+    if (
+        not handoff_wait_results.snapshot_path(stash, grant.session_id).is_file()
+        and (payload := retained_results.read_handoff_stash(target_result, grant.source_writer)) is not None
+    ):
+        candidates.append(handoff_wait_results.Candidate(target_result, payload))
+    for root, writer, run_id in grant.wait_stashes:
+        path = _pinned_run(root, writer, run_id, state_root)
+        if path.with_suffix("") == stash:
+            continue
+        result, notices = _stashed(path, grant.session_id)
+        snapshot = handoff_wait_results.snapshot_path(path.with_suffix(""), grant.session_id)
+        if not (result.exists() or notices or snapshot.is_file()):
+            continue
+        record = wait_run.read_run(path)
+        route = (root, writer)
+        if route not in past_owners:
+            past_owners[route] = _source_owner(root, writer, grant, state_root)
+        prior_owner = past_owners[route]
+        received = (
+            record is not None
+            and (_delivered(record, grant.session_id) or isinstance(record, wait_run.PublishedRun))
+            and receipts.received(prior_owner, path)
+        )
+        if snapshot.is_file():
+            candidates.extend(handoff_wait_results.read_prior_snapshot(snapshot, received=received))
+        if (payload := retained_results.read_handoff_stash(result, grant.source_writer)) is not None:
+            candidates.append(handoff_wait_results.Candidate(result, payload, received=received))
+        old_notices.extend((notice, received) for notice in notices)
+    return candidates, old_notices
+
+
+def _source_owner(root: str, writer: str, grant: delegation_ownership.Transfer, state_root: pathlib.Path | None) -> str:
+    index = shared_layout.hosts_directory(root, state_root) / writer
+    with contextlib.suppress(OSError, ValueError):
+        data = json.loads(index.read_text(encoding="utf-8"))
+        host = data.get("host_session_id") if isinstance(data, dict) and data.get("version") == 1 else None
+        if isinstance(host, str) and shared_layout.valid_session_id(host):
+            return host
+    if (root, writer) == (grant.source_root, grant.source_writer):
+        return grant.physical_parent
+    return root if writer == "root.json" else pathlib.Path(writer).stem
 
 
 def stashed_notice_names(

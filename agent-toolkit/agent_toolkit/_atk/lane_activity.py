@@ -83,12 +83,14 @@ def _owners_by_cwd(
     return {cwd: git_worktrees.owning_resolved_worktree(pathlib.Path(cwd), owners) for cwd in candidates}
 
 
-def observe_read_only_activity(entries: list[git_worktrees.Worktree]) -> ReadOnlyActivityInspection:
+def observe_read_only_activity(
+    entries: list[git_worktrees.Worktree], *, unresolved: list[int] | None = None
+) -> ReadOnlyActivityInspection:
     owners = git_worktrees.resolve_worktrees(entries)
     registry = registry_index.entries(state_paths.state_dir())
     processes: dict[git_worktrees.Worktree, str] = {}
-    for path, reason in _external_process_paths():
-        if (owner := git_worktrees.owning_resolved_worktree(path, owners)) is not None:
+    for path, reason in _external_process_paths(unresolved=unresolved):
+        if (owner := git_worktrees.owning_canonical_worktree(path, owners)) is not None:
             processes.setdefault(owner, reason)
     return ReadOnlyActivityInspection(owners, registry, _owners_by_cwd(registry, owners), processes)
 
@@ -205,13 +207,13 @@ def process_activity(worktree: pathlib.Path) -> str | None:
         (
             reason
             for path, reason in _external_process_paths()
-            if git_worktrees.owning_resolved_worktree(path, resolved) == target
+            if git_worktrees.owning_canonical_worktree(path, resolved) == target
         ),
         None,
     )
 
 
-def _external_process_paths() -> Iterator[tuple[pathlib.Path, str]]:
+def _external_process_paths(*, unresolved: list[int] | None = None) -> Iterator[tuple[pathlib.Path, str]]:
     username = psutil.Process().username()
     for process in psutil.process_iter(["username"]):
         if process.info["username"] != username:
@@ -231,12 +233,19 @@ def _external_process_paths() -> Iterator[tuple[pathlib.Path, str]]:
             continue
         for argument in argv:
             candidate = pathlib.Path(argument.split("=", 1)[-1])
-            if not candidate.is_absolute():
+            # Windowsではパスの解決がパイプを開く。UNCで予約された共有名 pipe をファイル参照から外す。  # pyfltr: allow-comment
+            drive = candidate.drive.casefold()
+            if not candidate.is_absolute() or (drive.startswith("\\\\") and drive.endswith("\\pipe")):
                 continue
-            # 名前付きパイプ（\\.\pipe\...）など解決できない引数はworktreeを指さない。  # pyfltr: allow-comment
             try:
-                resolved = candidate.resolve()
+                resolved = (
+                    candidate.resolve()
+                    if unresolved is None
+                    else pathlib.Path(os.path.realpath(candidate, strict=os.path.ALLOW_MISSING))
+                )
             except OSError:
+                if unresolved is not None:
+                    unresolved.append(process.pid)
                 continue
             yield resolved, f"外部プロセスが資源を参照中: pid={process.pid}"
 

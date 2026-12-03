@@ -25,6 +25,14 @@ PROGRESS_SELF_CHECK_MAIN = (
 PROGRESS_SELF_CHECK_DELEGATED = (
     "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
 )
+PROGRESS_SELF_CHECK_RECORDS = (
+    "`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」で、"
+    "繰り返し読む作業記録の重複を確かめてください。"
+)
+NEW_WI_TOTAL = "処理可能な新着WI: 計{count}件"
+NEW_WI_PARTIAL = "処理可能な新着WI: 確認分{count}件"
+NEW_WI_DETAIL = "全件: `{command}`"
+NEW_WI_EXAMPLE = "例 {filename}。"
 TRUNCATED_OUTPUT_GUIDANCE = (
     "この出力は省略された。判断に必要な未取得部分を補ってください。"
     "対象や条件を限定するか、収まる範囲に分けて再実行するか、"
@@ -51,7 +59,7 @@ VERIFICATION_FAILURE_OBSERVED = NoticeText(
 
 # タスク起動と発話  # pyfltr: allow-comment
 VERIFICATION_NOTICE_BODY = (
-    "応答の前に、`agent-toolkit:interpret-user-input/SKILL.md`"
+    "応答の前に、`agent-toolkit:resolve-user-input/SKILL.md`"
     "「割り込み・訂正・中止」に従い、現物との比較の要否を判定してください。"
 )
 _UNDERSTAND_UTTERANCE_BODY = (
@@ -467,7 +475,7 @@ ASSEMBLY: dict[str, str] = {
     "UTTERANCE_RECORD_FAILED_COMPONENT": "発話の記録",
     "UTTERANCE_WORK_CONTRACT_RECORD_FAILED_BODY": "今回のユーザー発話と現行の作業契約との対応を記録できない: {error}",
     "UTTERANCE_WORK_CONTRACT_RECORD_FAILED_COMPONENT": "作業契約の記録",
-    "EXAMPLE_SCOPE_BODY": "「発話の理解」では、対象の全体と例示を分けて示してください。`agent-toolkit:interpret-user-input/SK"
+    "EXAMPLE_SCOPE_BODY": "「発話の理解」では、対象の全体と例示を分けて示してください。`agent-toolkit:resolve-user-input/SK"
     "ILL.md`「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。明示された限定は保ち、例示以外の候補を"
     "探してから範囲を確定してください。",
     "EXAMPLE_SCOPE_PART": "調査へ着手する前に、読み取り専用の`explore`へ分担する案と自分で分割取得しながら続ける案を、起動・"

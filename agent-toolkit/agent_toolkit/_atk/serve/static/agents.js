@@ -6,10 +6,9 @@ const hosts = document.getElementById("agents-hosts");
 const overview = document.getElementById("agents-overview");
 const attention = document.getElementById("agents-attention");
 const hostStates = [];
-const statusLabels = {
-  running: "稼働中", terminated: "終了", completed: "完了",
-  failed: "失敗", interrupted: "中断", expired: "期限切れ", unknown: "不明",
-};
+const rootStatuses = {"稼働中": "running", "終了": "terminated", "不明": "unknown"};
+const waitingLabel = "利用上限の解除待ち";
+const retryLabel = "API再試行";
 
 async function fetchJson(url) {
   const response = await recoverRead("agents", BASE_PATH + url);
@@ -32,20 +31,51 @@ function agentProgress(label) {
 }
 
 function statusOf(agent) {
-  const state = {"稼働中": "running", "終了": "terminated", "不明": "unknown"}[agent.status] ?? agent.status;
-  return Object.hasOwn(statusLabels, state) ? state : "unknown";
+  return Object.hasOwn(rootStatuses, agent.status) ? rootStatuses[agent.status] : (agent.status ?? "");
 }
 
-function attentionReasons(agent, state) {
-  const action = agent.action ?? "";
-  const waiting = action.startsWith("利用上限の解除待ち");
-  const retry = !waiting && (action.startsWith("API再試行") || agent.retry_detail || agent.retry_count);
+function displayKind(agent, state) {
+  if (state !== "running" || agent.retry_detail == null) return "normal";
+  return agent.action?.startsWith(waitingLabel) ? "waiting" : "retry";
+}
+
+function attentionReasons(agent, state, kind = displayKind(agent, state)) {
   return [
-    ...(state === "unknown" ? ["状態不明"] : []),
-    ...(["failed", "interrupted", "expired"].includes(state) ? [statusLabels[state]] : []),
-    ...(waiting ? ["利用上限の解除待ち"] : retry ? ["再試行"] : []),
+    ...(!state || state === "unknown" ? ["unknown"] : []),
+    ...(["failed", "interrupted", "expired"].includes(state) ? [state] : []),
+    ...(kind === "waiting" ? [waitingLabel] : kind === "retry" ? [retryLabel] : []),
     ...(agent.record_error && !agent.record_unsupported ? ["記録を開けない"] : []),
   ];
+}
+
+function agentMetrics(agent, state, kind) {
+  const usage = ["usage", "コンテキスト使用量", agent.usage];
+  const elapsed = ["elapsed", kind === "normal" ? "経過時間" : "待ち経過", kind === "normal" ? agent.elapsed : (agent.elapsed || "?")];
+  let fields;
+  if (kind === "waiting") {
+    fields = [["reset", "解除予定", agent.retry_detail || "解除時刻確認中"], elapsed, usage];
+  } else if (kind === "retry") {
+    fields = [
+      ["http", "HTTP状態", agent.retry_detail || "HTTP ?"], elapsed,
+      ["count", "再試行回数", agent.retry_count], usage,
+    ];
+  } else {
+    fields = [elapsed, usage, ["status", "状態", state]];
+  }
+  const metrics = document.createElement("div");
+  metrics.className = "agent-metrics";
+  for (const [field, label, value] of fields) {
+    const cell = document.createElement("span");
+    cell.className = `agent-${field}`;
+    if (value) {
+      cell.title = value;
+      const valueNode = agentText(field === "status" ? "agent-value status-chip" : "agent-value", value);
+      if (field === "status") valueNode.dataset.state = state === "completed" ? "terminated" : state;
+      cell.append(agentText("visually-hidden", `${label}: `), valueNode);
+    }
+    metrics.append(cell);
+  }
+  return metrics;
 }
 
 function issueCounts(roots) {
@@ -91,7 +121,7 @@ function agentRow(agent, depth) {
   const action = agent.action?.startsWith("commandExecution:")
     ? agent.action.match(/(?:^|\s)command=([\s\S]*)$/)?.[1] || "コマンドを実行中"
     : agent.action;
-  const subline = [action, agent.retry_detail, agent.retry_count, agent.record_error].filter(Boolean).join(" · ");
+  const subline = [action, agent.record_error].filter(Boolean).join(" · ");
   identity.append(caption);
   if (subline) {
     const details = document.createElement("details");
@@ -107,33 +137,10 @@ function agentRow(agent, depth) {
     details.append(summary, fullText);
     identity.append(details);
   }
-  row.append(identity);
   const state = statusOf(agent);
-  const issues = attentionReasons(agent, state);
-  if (issues.length) row.dataset.attention = "";
-  const statusDetail = issues.filter(issue =>
-    issue !== "状態不明" && issue !== statusLabels[state] &&
-    !(issue === "利用上限の解除待ち" && action?.startsWith("利用上限の解除待ち")) &&
-    !(issue === "再試行" && action?.startsWith("API再試行")) &&
-    !(issue === "記録を開けない" && agent.record_error)
-  );
-  for (const [field, label, value] of [
-    ["status", "状態", statusLabels[state]],
-    ["elapsed", "経過時間", agent.elapsed], ["usage", "コンテキスト使用量", agent.usage],
-  ]) {
-    const cell = document.createElement("span");
-    cell.className = `agent-${field} text-clip`;
-    if (value) {
-      cell.title = value;
-      const valueNode = agentText(field === "status" ? "agent-value status-chip" : "agent-value", value);
-      if (field === "status") valueNode.dataset.state = state === "completed" ? "terminated" : state;
-      cell.append(agentText("visually-hidden", `${label}: `), valueNode);
-    }
-    if (field === "status" && statusDetail.length) {
-      cell.append(agentText("agent-status-detail", statusDetail.join(" · ")));
-    }
-    row.append(cell);
-  }
+  const kind = displayKind(agent, state);
+  if (attentionReasons(agent, state, kind).length) row.dataset.attention = "";
+  row.append(identity, agentMetrics(agent, state, kind));
   item.append(row);
   return item;
 }

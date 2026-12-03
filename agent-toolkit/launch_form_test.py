@@ -7,6 +7,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import signal
 import subprocess
@@ -18,6 +19,7 @@ from collections.abc import Callable, Generator
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
+import platformdirs
 import psutil
 import pytest
 from agent_toolkit._agents_server import logging_config
@@ -70,6 +72,68 @@ def _plugin_root(root: pathlib.Path) -> pathlib.Path:
     script.write_text('# /// script\n# requires-python = ">=3.15"\n# dependencies = []\n# ///\n', encoding="utf-8")
     plugin_environment.dependency_lock(root).write_text("lock", encoding="utf-8")
     return root
+
+
+def test_session_start_persists_claude_environment_without_site_packages(
+    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
+) -> None:
+    root = _plugin_root(tmp_path / "plugin")
+    commit_hook = root / "agent_toolkit/_hooks/git_commit_msg.py"
+    commit_hook.parent.mkdir(parents=True)
+    commit_hook.touch()
+    hook = root / "agent_toolkit/hook.py"
+    hook.write_text("import sys; print(sys.prefix)", encoding="utf-8")
+    env_file = tmp_path / "sessionstart-hook-0.sh"
+    environment = host_environ()
+    environment["CLAUDE_ENV_FILE"] = str(env_file)
+    environment[plugin_environment.RUNTIME_DATA_ENV] = str(tmp_path / "runtime")
+    cache_home = tmp_path / "cache home"
+    environment.update(WIN_PD_OVERRIDE_LOCAL_APPDATA=str(cache_home), XDG_CACHE_HOME=str(cache_home))
+    cache = cache_home / "agent-toolkit"
+    if os.name == "nt":
+        cache /= "Cache"
+    cache /= "launch-uv-cache"
+    selected = plugin_environment.project_environment(root, environment)
+    venv.EnvBuilder(with_pip=False).create(selected)
+    plugin_environment.publish_prepared_environment(root, environment)
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            str(_PROJECT_ROOT / "scripts/launch.py"),
+            "--project",
+            str(root),
+            "--persist-claude-env",
+            str(hook.relative_to(root)),
+            "rules_context",
+        ],
+        cwd=tmp_path,
+        env=environment,
+        input=json.dumps({"hook_event_name": "SessionStart", "source": "startup", "cwd": str(tmp_path)}),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=15,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert pathlib.Path(result.stdout.strip()) == selected
+    assert (
+        f"export AGENT_TOOLKIT_COMMIT_CLAUDE_LAUNCH_CACHE={shlex.quote(cache.as_posix())}"
+        in env_file.read_text(encoding="utf-8").splitlines()
+    )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windowsの既知フォルダーと環境変数の差を検証する")
+def test_launch_cache_uses_local_appdata_known_folder(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("WIN_PD_OVERRIDE_LOCAL_APPDATA", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "not-the-known-folder"))
+    expected = platformdirs.user_cache_path("agent-toolkit", appauthor=False) / "launch-uv-cache"
+    assert not expected.is_relative_to(tmp_path)
+    assert plugin_environment.launch_uv_cache() == expected
 
 
 def test_launcher_uses_same_environment_in_directory_with_virtualenv(

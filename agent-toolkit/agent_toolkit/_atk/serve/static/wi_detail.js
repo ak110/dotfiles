@@ -1,4 +1,4 @@
-import {readFailure} from "./common.js";
+import {formatDisplayTime, readFailure} from "./common.js";
 // WI詳細の表示・選択と外部更新時の入力保護。
 import {
   DELETABLE_STATES, EDITABLE_STATES, FRONTMATTER_EXCLUDED_KEYS, MUTABLE_STATES, PROCESSABLE_STATES,
@@ -108,10 +108,15 @@ function renderMetadata(entry, metadata) {
   if (entry.answered === true || entry.answered === false) {
     appendMetadataItem(metadata, 'answered', entry.answered);
   }
-  for (const item of metadataEntries(entry)) {
+  const items = metadataEntries(entry);
+  for (const item of items) {
     const key = item.key;
     if (key?.type === 'str' && (key.value === 'state' || FRONTMATTER_EXCLUDED_KEYS.has(key.value))) continue;
     appendMetadataItem(metadata, formatMetadataKey(key), item.value, entry);
+  }
+  const updated = formatDisplayTime(entry.updated_at, {unknown: ''});
+  if (updated && !items.some(({key}) => key?.type === 'str' && key.value === 'updated_at')) {
+    appendMetadataItem(metadata, 'updated_at', updated);
   }
 }
 

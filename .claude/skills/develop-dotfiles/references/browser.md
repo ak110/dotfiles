@@ -15,7 +15,8 @@
 | 計画の選択・本文・図・変更反映 | 一時計画を一覧から選択し、本文更新後の描画を確認する | `browser_plans_test.py` |
 | 保存済み会話の一覧・検索・選択・発話とツール入力 | 両engineのfixtureを使い、会話を検索・選択して内容を確認する | `browser_sessions_test.py` |
 
-- `atk serve`のブラウザーUI、ブラウザー経由でアクセスされるサーバー側の処理、静的ファイル、実ブラウザーテストを変えたら、`make test-browser`で動作を確かめる。
+- `atk serve`のブラウザーUI、ブラウザー経由でアクセスされるサーバー側の処理、静的ファイル、実ブラウザーテストを変えたら、`make test-browser`と同じ条件で変更が及ぶ操作を確かめる。
+  レーンの実行と証拠の渡し方は`.claude/skills/develop-dotfiles/references/verification-execution.md`「レーンのブラウザー受入」に従う。
   代表操作は選んだテストの入力とassertionへ対応付け、表示だけでなくテストが観測する最終の成果を確かめる。
 - `make setup-browser`（Chromiumとシステム依存パッケージ）と`make setup-pwsh`（Ubuntu/Debian向けPowerShell）は、ユーザーが自分の端末で実行する初期セットアップである。
   エージェントは`make test-browser`の前提の不足を検知したら、システム依存パッケージの導入をユーザーに任せ、不足する前提と未実施の検証項目を報告する。

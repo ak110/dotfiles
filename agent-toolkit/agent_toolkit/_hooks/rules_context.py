@@ -89,11 +89,16 @@ def delegated_compact_notice(
 ) -> NoticeText:
     whole = launch.whole_contract if launch is not None else None
     handoff = launch.handoff if launch is not None else None
+    warning = ""
+    if own_contract is not None:
+        with contextlib.suppress(OSError, UnicodeError):
+            warning = work_contract.length_notice(own_contract, own_contract.read_text(encoding="utf-8"))
     return notice_render.delegated_compaction(
         playbook=str(SUBAGENT_PLAYBOOK_PATH),
         contract=str(own_contract) if own_contract is not None else None,
         whole_contract=str(whole) if whole is not None else None,
         handoff=str(handoff) if handoff is not None and pathlib.Path(handoff).is_file() else None,
+        warning=warning,
     )
 
 

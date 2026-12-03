@@ -169,13 +169,24 @@ def _own_references() -> frozenset[str]:
     )
 
 
+def _uncertain_reference(unresolved: list[int], own: frozenset[str]) -> str | None:
+    for pid in unresolved:
+        if f"外部プロセスが資源を参照中: pid={pid}" not in own:
+            return (
+                f"外部プロセスの引数が試行worktreeを参照しているか確認できないため、回収を保留した（pid={pid}）。"
+                "対象を参照していないこと、またはそのプロセスの終了を確認してから、同じ回収操作を再実行してください。"
+            )
+    return None
+
+
 def _external_references(path: pathlib.Path) -> str | None:
     resolved = path.resolve()
     own = _own_references()
-    for observed, reason in lane_activity._external_process_paths():  # pylint: disable=protected-access
-        if reason not in own and observed.resolve().is_relative_to(resolved):
+    unresolved: list[int] = []
+    for observed, reason in lane_activity._external_process_paths(unresolved=unresolved):  # pylint: disable=protected-access
+        if reason not in own and observed.is_relative_to(resolved):
             return reason
-    return None
+    return _uncertain_reference(unresolved, own)
 
 
 def _ensure_unused(record: registry.Record) -> None:
@@ -189,13 +200,18 @@ def _ensure_unused(record: registry.Record) -> None:
     protected.update(item["record"]["worktree"] for item in resources["records"])
     if any(pathlib.Path(other).resolve().is_relative_to(path.resolve()) for other in protected):
         raise ValueError("レーン・統合先のworktreeは回収しない")
-    inspection = lane_activity.observe_read_only_activity(worktrees.list_worktrees(path))
+    own = _own_references()
+    unresolved: list[int] = []
+    inspection = lane_activity.observe_read_only_activity(worktrees.list_worktrees(path), unresolved=unresolved)
     target = worktrees.owning_resolved_worktree(path, inspection.owners)
-    if target is not None and inspection.processes.get(target) in _own_references():
+    if target is not None and inspection.processes.get(target) in own:
         inspection.processes.pop(target)
+        unresolved.clear()
         if reason := _external_references(path):
             inspection.processes[target] = reason
     if reason := lane_activity.worktree_activity(path, wait_release=False, read_only=True, inspection=inspection):
+        raise ValueError(reason)
+    if reason := _uncertain_reference(unresolved, own):
         raise ValueError(reason)
 
 

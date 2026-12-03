@@ -5,7 +5,9 @@ import pathlib
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from agent_toolkit import atk
@@ -26,7 +28,7 @@ class _Interrupted(Exception):
 @pytest.fixture(autouse=True, name="scan_processes")
 def _scan_processes(monkeypatch: pytest.MonkeyPatch):
     original = lane_activity._external_process_paths  # pylint: disable=protected-access
-    monkeypatch.setattr(lane_activity, "_external_process_paths", lambda: iter(()))
+    monkeypatch.setattr(lane_activity, "_external_process_paths", lambda **_kwargs: iter(()))
     return original
 
 
@@ -129,7 +131,8 @@ def test_retry_does_not_remove_replacement_worktree_without_registration_proof(r
     assert _target() in trial_registry.protected_paths(paths.state_root())
 
 
-def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(repo, monkeypatch):
+@pytest.mark.parametrize("unknown", [False, True])
+def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(repo, monkeypatch, unknown):
     target = _target()
     invoke = trial_worktree._git  # pylint: disable=protected-access
 
@@ -151,10 +154,19 @@ def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(rep
     _wait_gone(identity)
     refs = git_repository.git_output(repo, "for-each-ref", "--format=%(refname)", "refs/heads/atk-trial/")
     assert refs and not target.exists()
+
+    def observe(*, unresolved=None):
+        if unknown:
+            if unresolved is not None:
+                unresolved.append(-1)
+            return iter(())
+        return iter([(target, "作成中のGit子プロセス")])
+
     with monkeypatch.context() as patch:
-        patch.setattr(lane_activity, "_external_process_paths", lambda: iter([(target, "作成中のGit子プロセス")]))
+        patch.setattr(lane_activity, "_external_process_paths", observe)
         result = _one_retry()
-        assert not result.removed and "Git子プロセス" in result.reason
+        assert not result.removed
+        assert ("参照しているか確認できない" if unknown else "Git子プロセス") in result.reason
         assert git_repository.git_output(repo, "rev-parse", refs) == git_repository.git_output(repo, "rev-parse", "main")
     assert _retry() == [trial_worktree.Result(target, True)]
     assert not git_repository.git_output(repo, "for-each-ref", "--format=%(refname)", "refs/heads/atk-trial/")
@@ -326,12 +338,165 @@ def test_owner_consumer_hold_and_external_use_each_protect(repo, scan_processes,
     _wait_gone(identity)
     with monkeypatch.context() as patch:
         patch.setattr(lane_activity, "_external_process_paths", scan_processes)
-        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=trial.path) as reader:
+        argv = [sys.executable, "-c", "import time; print('ready', flush=True); time.sleep(60)", str(trial.path)]
+        with subprocess.Popen(argv, cwd=trial.path, stdout=subprocess.PIPE, text=True, encoding="utf-8") as reader:
             try:
-                assert "使用中" in _retry()[0].reason
+                assert reader.stdout is not None and reader.stdout.readline().strip() == "ready"
+                process = psutil.Process(reader.pid)
+                observed = SimpleNamespace(
+                    pid=reader.pid, info=process.as_dict(attrs=["username"]), cwd=process.cwd, cmdline=process.cmdline
+                )
+                patch.setattr(psutil, "process_iter", lambda _attrs: iter((observed,)))
+                reason = _retry()[0].reason
+                assert reason in {
+                    f"外部プロセスが使用中: pid={reader.pid}",
+                    f"外部プロセスが資源を参照中: pid={reader.pid}",
+                }
             finally:
                 reader.terminate()
     assert _retry() == [trial_worktree.Result(trial.path, True)]
+
+
+def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_processes, monkeypatch):
+    trial = trial_worktree.create(repo, _target())
+
+    def unreadable():
+        raise psutil.AccessDenied(42)
+
+    info = {"username": psutil.Process().username()}
+    unrelated = SimpleNamespace(pid=41, info=info, cwd=lambda: str(repo), cmdline=list)
+    unknown = SimpleNamespace(pid=42, info=info, cwd=unreadable, cmdline=unreadable)
+    monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((unrelated, unknown)))
+    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+    assert trial_worktree.finish(trial.id) == trial_worktree.Result(trial.path, True)
+
+
+@pytest.mark.parametrize("source", ["cwd", "argv"])
+def test_recovery_uses_process_paths_without_resolving_them_again(repo, scan_processes, monkeypatch, source):
+    trial = trial_worktree.create(repo, _target())
+    unrelated = repo.parent.resolve()
+    external_argument = unrelated / "external-argument"
+    external_target = unrelated / "observed-path"
+    tracked_file = trial.path / "tracked.txt"
+    if os.name == "nt":
+        pipes = [
+            pathlib.Path(r"\\.\PIPE\gecko-crash"),
+            pathlib.Path(r"\\?\pipe\gecko-crash"),
+            pathlib.Path(r"\\server\PiPe\remote"),
+            pathlib.Path(r"\\?\UNC\server\pipe\remote"),
+        ]
+        file_argument = pathlib.Path(r"\\server\share\pipe\tracked.txt")
+    else:
+        pipes = []
+        file_argument = tracked_file
+    realpath = os.path.realpath
+
+    def resolve_path(value, *args, **kwargs):
+        path = pathlib.Path(value)
+        if path in pipes:
+            pytest.fail("名前付きパイプをファイルとして開かない")
+        if path == external_target:
+            raise OSError(231, "All pipe instances are busy", str(path))
+        if path == external_argument:
+            return str(external_target)
+        if file_argument != tracked_file and path == file_argument:
+            return str(tracked_file)
+        return realpath(value, *args, **kwargs)
+
+    username = lane_activity.psutil.Process().username()
+
+    class Process:
+        info = {"username": username}
+
+        def __init__(self, pid, cwd, argv):
+            self.pid = pid
+            self._cwd = cwd
+            self._argv = argv
+
+        def cwd(self):
+            return str(self._cwd)
+
+        def cmdline(self):
+            return self._argv
+
+    own = Process(os.getpid(), unrelated, [*map(str, pipes), str(external_argument), str(trial.path)])
+    holder = Process(-1, trial.path if source == "cwd" else unrelated, [str(file_argument)] if source == "argv" else [])
+    processes = [own, holder]
+    with monkeypatch.context() as patch:
+        patch.setattr(os.path, "realpath", resolve_path)
+        patch.setattr(lane_activity.psutil, "process_iter", lambda *_args, **_kwargs: processes)
+        patch.setattr(lane_activity, "_external_process_paths", scan_processes)
+        held = trial_worktree.finish(trial.id)
+        assert not held.removed and held.reason.endswith("pid=-1")
+        assert trial.path.is_dir()
+    assert _one_retry() == trial_worktree.Result(trial.path, True)
+
+
+@pytest.mark.parametrize("observation", ["initial", "unresolved", "gone", "outside", "inside"])
+def test_trial_recovery_uses_latest_external_reference(repo, scan_processes, monkeypatch, observation):
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    assert trial.ref is not None
+    alias = repo / "uncertain"
+    module, attribute = (os.path, "_getfinalpathname") if os.name == "nt" else (os, "lstat")
+    original = getattr(module, attribute)
+
+    def resolve_component(value, *args, **kwargs):
+        if pathlib.Path(os.fsdecode(value).removeprefix("\\\\?\\")) in {alias, alias / "tracked.txt"}:
+            if os.name == "nt":
+                raise PermissionError(13, "参照先を読み取れない", value, 5)
+            raise PermissionError(13, "参照先を読み取れない", value)
+        return original(value, *args, **kwargs)
+
+    username = lane_activity.psutil.Process().username()
+
+    class Process:
+        info = {"username": username}
+
+        def __init__(self, pid, argument):
+            self.pid = pid
+            self.argument = argument
+
+        def cwd(self):
+            return str(repo)
+
+        def cmdline(self):
+            return [str(self.argument)]
+
+    own = Process(os.getpid(), trial.path)
+    uncertain = Process(-1, alias / "tracked.txt")
+    outside = Process(-1, repo / "missing.txt")
+    inside = Process(-1, trial.path / "tracked.txt")
+    iterations = 0
+
+    def processes(*_args, **_kwargs):
+        nonlocal iterations
+        iterations += 1
+        if observation == "initial":
+            return [uncertain]
+        if iterations == 1:
+            return [own, uncertain]
+        return {"unresolved": [uncertain], "gone": [], "outside": [outside], "inside": [inside]}[observation]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module, attribute, resolve_component)
+        patch.setattr(lane_activity.psutil, "process_iter", processes)
+        patch.setattr(lane_activity, "_external_process_paths", scan_processes)
+        outcome = trial_worktree.finish(trial.id)
+        if observation in {"gone", "outside"}:
+            assert iterations == 3
+            assert outcome.removed
+            _assert_removed(repo, trial)
+            return
+        assert iterations == (1 if observation == "initial" else 2)
+        assert not outcome.removed
+        if observation == "inside":
+            assert "参照中: pid=-1" in outcome.reason
+        else:
+            assert "確認できないため、回収を保留した（pid=-1）" in outcome.reason
+            assert "同じ回収操作を再実行" in outcome.reason
+        assert trial.path.is_dir()
+        assert git_repository.git_output(repo, "rev-parse", trial.ref)
+    assert _one_retry() == trial_worktree.Result(trial.path, True)
 
 
 def test_explicit_hold_survives_owner_exit(repo):

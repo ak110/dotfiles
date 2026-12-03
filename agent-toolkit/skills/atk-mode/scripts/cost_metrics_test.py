@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import errno
 import json
 import os
 import weakref
@@ -429,8 +430,9 @@ def test_history_invalid_wi_identifies_path_and_commit(
 
 
 @pytest.mark.parametrize("child_time", ["2026-10-06T12:00:00Z", "2026-09-01T12:00:00Z"])
+@pytest.mark.parametrize("reuse_metadata", [False, True])
 def test_old_mtime_parent_reference_excludes_independent_child(
-    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], child_time: str
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], child_time: str, reuse_metadata: bool
 ) -> None:
     claude, codex, _ = dataset
     parent = claude / "project-a/parent.jsonl"
@@ -439,7 +441,7 @@ def test_old_mtime_parent_reference_excludes_independent_child(
     write_jsonl(codex / f"2026/10/06/rollout-child-{_CHILD}.jsonl", _codex(child_time, _CHILD))
     since = datetime.datetime(2026, 10, 5, tzinfo=datetime.UTC)
 
-    sessions, candidates, coverage = _scan_sessions({"claude": claude, "codex": codex}, since)
+    sessions, candidates, coverage = _scan_sessions({"claude": claude, "codex": codex}, since, reuse_metadata=reuse_metadata)
     assert {session.item.record_id for session in sessions} == {"codex:other"}
     assert "parent" in candidates and _CHILD in candidates
     assert all(not session.item.records for session in sessions)
@@ -456,6 +458,42 @@ def test_old_mtime_parent_reference_excludes_independent_child(
     }
     assert [event["session_id"] for event in events if event["kind"] == "cost-metrics-session"] == ["other"]
     assert events[-1]["unresolved_delegate_count"] == 0
+
+
+def test_cached_ci_scan_recovers_records_without_stat_changes(dataset, monkeypatch) -> None:
+    claude, codex, _ = dataset
+    parent = claude / "project-a/parent.jsonl"
+    current = codex / "2026/10/06/rollout-other.jsonl"
+    write_jsonl(parent, _claude("2026-09-01T12:00:00Z", child=_CHILD))
+    os.utime(parent, (0, 0))
+    settled = datetime.datetime(2026, 10, 6, tzinfo=datetime.UTC).timestamp()
+    for path in [*claude.rglob("*.jsonl"), *codex.rglob("*.jsonl")]:
+        if path != parent:
+            os.utime(path, (settled, settled))
+    broken = {parent, current}
+    reads: list[Path] = []
+    original_open = Path.open
+
+    def open_record(path: Path, *args, **kwargs):
+        if path.suffix == ".jsonl":
+            reads.append(path)
+        if path in broken:
+            raise OSError(errno.EIO, "一時的な読取失敗")
+        return original_open(path, *args, **kwargs)
+
+    since = datetime.datetime(2026, 10, 5, tzinfo=datetime.UTC)
+    roots = {"claude": claude, "codex": codex}
+    monkeypatch.setattr(Path, "open", open_record)
+    sessions, _, coverage = _scan_sessions(roots, since, reuse_metadata=True)
+    assert [session.item.record_id for session in sessions] == [f"codex:{_CHILD}"]
+    assert coverage["by_runtime"]["codex"]["unreadable_record_count"] == 1
+    reads.clear()
+    broken.clear()
+
+    recovered = _scan_sessions(roots, since, reuse_metadata=True)
+    assert set(reads) == {parent, current}
+    assert [session.item.record_id for session in recovered[0]] == ["codex:other"]
+    assert recovered == _scan_sessions(roots, since)
 
 
 class _TrackedEntry(dict[str, Any]):

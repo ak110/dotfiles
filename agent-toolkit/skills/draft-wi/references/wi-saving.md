@@ -123,7 +123,7 @@
 - 完成条件: `agent-toolkit:draft-wi/references/awi-body-completion.md`「完成条件」に従い、権限・起動条件・待機の手順を調べて同じセッションで確実に観測できる方法を選ぶ。
   人手・後日・配布後の確認を置く場合は、同節の例外に当たる根拠が本文にあるかを確かめる。
 - 具体化の記録: 対象、適用範囲、外部から観測できる結果、除外を新たに具体化した本文は、判定軸と結果を記録の形式で書いている。
-  判定軸はconfirm-with-userの「原文からの具体化を要する軸」、記録の形式はinterpret-user-inputの「原文の保持と取り込み」に従う。
+  判定軸はconfirm-with-userの「原文からの具体化を要する軸」、記録の形式はresolve-user-inputの「原文の保持と取り込み」に従う。
 - 複数リポジトリ: `agent-toolkit:draft-wi/references/cross-repository-submission.md`「独立したAWIへの分割と依存」に従う。
 - UWIの情報: 各情報が`agent-toolkit:draft-wi/references/uwi-format.md`「載せる情報」の基準で必要十分であり、重複しない。
 

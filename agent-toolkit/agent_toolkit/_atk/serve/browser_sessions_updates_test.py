@@ -51,8 +51,8 @@ async def test_session_list_updates_when_records_are_added(screen_harness: _Scre
 
     await playwright.async_api.expect(items).to_have_count(4, timeout=5000)
     listing = page.locator("#sessions")
-    await playwright.async_api.expect(listing).to_contain_text("/home/aki/added-claude")
-    await playwright.async_api.expect(listing).to_contain_text("/home/aki/added-codex")
+    await playwright.async_api.expect(listing.locator(".session-cwd", has_text="aki/added-claude")).to_have_count(1)
+    await playwright.async_api.expect(listing.locator(".session-cwd", has_text="aki/added-codex")).to_have_count(1)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -214,7 +214,7 @@ async def test_session_detail_follows_appended_events_and_keeps_view_state(
 
     await _wait_record_notification(screen_harness, queue, path)
     await page.goto(screen_harness.base_url + "/sessions")
-    await page.locator("#sessions .session-item", has_text="/home/aki/long").click()
+    await page.locator(f"#sessions .session-item[data-path={json.dumps(str(parent), ensure_ascii=False)}]").click()
     if opened_from == "subagent":
         await page.locator("#detail .subagents > summary").click()
         await page.locator(".subagent-item", has_text="長い調査").click()
@@ -283,7 +283,7 @@ async def test_session_detail_follows_the_tail_while_reading_the_latest_events(
     _append_jsonl(path, records)
     await _wait_record_notification(screen_harness, queue, path)
     await page.goto(screen_harness.base_url + "/sessions")
-    await page.locator("#sessions .session-item", has_text="/home/aki/tail").click()
+    await page.locator(f"#sessions .session-item[data-path={json.dumps(str(path), ensure_ascii=False)}]").click()
     events = page.locator("#detail details.event")
     await playwright.async_api.expect(events).to_have_count(41)
     await page.evaluate(
@@ -328,14 +328,14 @@ async def test_session_without_user_message_appears_after_first_message(
     items = page.locator("#sessions .session-item")
     await playwright.async_api.expect(items).to_have_count(2)
     listing = page.locator("#sessions")
-    await playwright.async_api.expect(listing).not_to_contain_text("/home/aki/silent")
+    await playwright.async_api.expect(listing.locator(".session-cwd", has_text="aki/silent")).to_have_count(0)
 
     _append_jsonl(silent_claude, [{"type": "user", "timestamp": "2026-09-05T00:00:00Z", "message": {"content": "今から"}}])
     _append_jsonl(silent_codex, [{"type": "response_item", "payload": {"type": "message", "role": "user", "content": []}}])
 
     await playwright.async_api.expect(items).to_have_count(4, timeout=5000)
-    await playwright.async_api.expect(listing).to_contain_text("/home/aki/silent-claude")
-    await playwright.async_api.expect(listing).to_contain_text("/home/aki/silent-codex")
+    await playwright.async_api.expect(listing.locator(".session-cwd", has_text="aki/silent-claude")).to_have_count(1)
+    await playwright.async_api.expect(listing.locator(".session-cwd", has_text="aki/silent-codex")).to_have_count(1)
 
 
 @pytest.mark.cpu_limit(
@@ -428,7 +428,7 @@ async def test_focused_session_control_survives_append(screen_harness: _ScreenHa
     await _wait_record_notification(screen_harness, queue, path)
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
-    await page.locator("#sessions .session-item", has_text="/home/aki/long").click()
+    await page.locator(f"#sessions .session-item[data-path={json.dumps(str(parent), ensure_ascii=False)}]").click()
     await page.locator("#detail .subagents > summary").click()
     if control == "subagent-item":
         button = page.locator(".subagent-item", has_text="長い調査")

@@ -72,6 +72,59 @@
     {"tokens": true, "window": 1000000, "formatted": null},
     {"tokens": "53500", "window": 1000000, "formatted": null}
   ],
+  "row_now": "2026-01-01T00:00:00+00:00",
+  "row_cases": [
+    {
+      "id": "running",
+      "session": {"status": "running", "started_at": "2025-12-31T23:58:55+00:00", "context_tokens": 53500, "context_window": 1000000},
+      "values": ["1m5s", "53.5k/5%", "running"]
+    },
+    {
+      "id": "completed",
+      "session": {"status": "completed", "started_at": "2025-12-31T22:59:00+00:00", "api_error": {"type": "overloaded", "http_status": 529, "first_at": "2025-12-31T23:59:00+00:00", "count": 3}},
+      "values": ["1h1m", "completed"]
+    },
+    {
+      "id": "failed",
+      "session": {"status": "failed", "started_at": "2025-12-31T23:59:58+00:00"},
+      "values": ["2s", "failed"]
+    },
+    {
+      "id": "missing-status",
+      "session": {"status": "", "started_at": "2025-12-31T23:59:55+00:00"},
+      "values": ["5s"]
+    },
+    {
+      "id": "waiting",
+      "session": {"status": "running", "started_at": "2025-12-31T23:00:00+00:00", "context_tokens": 53500, "context_window": 1000000,
+        "api_error": {"type": "usage_limit", "http_status": null, "first_at": "2025-12-31T23:59:25+00:00", "count": 1, "resets_at": "2026-01-01T00:05:02+00:00"}},
+      "values": ["解除まで5m2s", "35s", "53.5k/5%"]
+    },
+    {
+      "id": "waiting-unknown",
+      "session": {"status": "running", "started_at": "2025-12-31T23:00:00+00:00",
+        "api_error": {"type": "usage_limit", "http_status": null, "first_at": "2026-01-01T00:00:01+00:00", "count": 1}},
+      "values": ["解除時刻確認中", "?"]
+    },
+    {
+      "id": "retry",
+      "session": {"status": "running", "started_at": "2025-12-31T23:00:00+00:00", "context_tokens": 0, "context_window": 1000000,
+        "api_error": {"type": "overloaded", "http_status": 529, "first_at": "2025-12-31T23:59:00+00:00", "count": 3}},
+      "values": ["HTTP 529", "1m0s", "3回", "0.0k/0%"]
+    },
+    {
+      "id": "retry-unknown",
+      "session": {"status": "running", "started_at": "2025-12-31T23:00:00+00:00",
+        "api_error": {"type": "overloaded", "http_status": null, "first_at": "2026-01-01T00:00:01+00:00", "count": 1}},
+      "values": ["HTTP ?", "?", "1回"]
+    },
+    {
+      "id": "waiting-weekly",
+      "session": {"status": "running", "started_at": "2025-12-31T23:00:00+00:00", "context_tokens": 950000, "context_window": 1000000,
+        "api_error": {"type": "usage_limit", "http_status": null, "first_at": "2025-12-31T23:59:25+00:00", "count": 1, "resets_at": "2026-01-05T17:12:00+00:00"}},
+      "values": ["解除まで113h12m", "35s", "950.0k/95%"]
+    }
+  ],
   "tree_files": [
     {"file_name": "root.json", "host_session_id": null, "session_ids": ["parent"]},
     {"file_name": "writer-child.json", "host_session_id": "parent", "session_ids": ["child"]},

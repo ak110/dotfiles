@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 from agent_toolkit._atk.managed_temp import auto_sweep, creation, paths, sweep
 from agent_toolkit._common import plugin_environment, plugin_environment_cleanup
+from agent_toolkit._testing import isolation
 
 from pytools import post_apply
 from pytools._internal import (
@@ -85,6 +86,7 @@ def test_warmup_pressure_keeps_weekend_contract(monkeypatch):
     starts = []
     monkeypatch.setattr(auto_sweep, "_start_worker", lambda: starts.append("auto-sweep"))
     monkeypatch.setattr(sweep, "sweep_managed_temp", lambda **_kwargs: pytest.fail("更新は掃引本体を待たない"))
+    isolation.allow_automatic_sweep(monkeypatch)
 
     plugin_warmup.cleanup_prepared(plugin_warmup.PreparedTargets([]), approved_commands=[])
 

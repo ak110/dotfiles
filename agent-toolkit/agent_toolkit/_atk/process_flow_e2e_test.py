@@ -3,6 +3,7 @@
 前の段のコマンドが作った出力（候補原本、選定YAML、所有登録、レビュー表、WIの状態）をそのまま次の段へ渡し、
 段どうしの受け渡しの食い違いを統合の前に検出する。段ごとの分岐の網羅は各モジュールの試験が持つ。
 2026-12-01に巡回を止めた事例を回帰の入力にし、未修正の事例は担当のAWIが直すまで`xfail(strict=True)`で置く。
+WIの背景同期は個別の試験で扱い、この通し試験では公開CLIの明示同期で送り先を更新する。
 実Gitとシェルスクリプトの起動を含むため、CIのLinuxのpytestジョブで実行する（Windowsの試験ジョブは`windows`マーカーだけを選ぶ）。
 pyfltr: allow-comment
 """
@@ -16,16 +17,14 @@ import pathlib
 import re
 import sys
 import threading
-import time
 from typing import Any
 
-import filelock
 import pytest
 import yaml
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_integration, lane_integration_input, lane_records
-from agent_toolkit._atk.wi import background_sync, sync
+from agent_toolkit._atk import lane_integration, lane_integration_input, lane_records, output_file
+from agent_toolkit._atk.wi import sync
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository
@@ -59,6 +58,10 @@ class _Flow:
         code, out, err = self.atk(*argv)
         assert code == 0, f"{argv}: {out}{err}"
         return out
+
+    def assert_notes_synced(self) -> None:
+        local = git_repository.git_output(self.notes, "rev-parse", "HEAD")
+        assert local == git_repository.git_output(self.tmp / "notes-remote.git", "rev-parse", "main")
 
 
 @pytest.fixture(name="flow")
@@ -233,8 +236,18 @@ def _review(flow: _Flow, record: dict[str, Any], wi: str) -> pathlib.Path:
     return table
 
 
-def _adopt(flow: _Flow, wi: str, commit: str, atk_argv: list[str] | None = None) -> list[str]:
-    arguments = ["wi", "adopt", wi, "--target-repo", str(flow.repo), "--note=通しの試験で統合を検収した", "--commit", commit]
+def _adopt(flow: _Flow, wi: str, commit: str, atk_argv: list[str] | None = None, *, revision: str | None = None) -> list[str]:
+    arguments = [
+        "wi",
+        "adopt",
+        wi,
+        "--target-repo",
+        str(flow.repo),
+        "--note=通しの試験で統合を検収した",
+        "--commit",
+        commit,
+    ]
+    arguments.extend(["--skip-push"] if revision is None else ["--expect-revision", revision])
     return [*atk_argv, *arguments] if atk_argv is not None else lane_integration_input.atk_script(*arguments)
 
 
@@ -246,31 +259,11 @@ def _manifest(flow: _Flow, wis: list[dict[str, Any]], **extra: Any) -> pathlib.P
     return path
 
 
-def _settle_background_sync(flow: _Flow) -> None:
-    """WIの保存操作が起動した裏の同期の送信が終わるまで待つ。
-
-    裏の同期はロックの外でpushするため、統合の最終化の`wi adopt`のpushと同時に実行されると、
-    送り先の参照の更新が競合して`adopt`が失敗する（試験の作成時に観測した。直す担当は返却で委譲元へ伝えた）。
-    この試験は段の受け渡しを確かめるため、競合の再現は持たず、送信の完了を待ってから次の段へ進む。
-    pyfltr: allow-comment
-    """
-    lock, _status = background_sync._files(flow.notes)  # pylint: disable=protected-access
-    remote = flow.tmp / "notes-remote.git"
-    deadline = time.monotonic() + 60
-    while True:
-        with filelock.FileLock(lock, timeout=60):
-            local = git_repository.git_output(flow.notes, "rev-parse", "HEAD")
-            if local == git_repository.git_output(remote, "rev-parse", "main"):
-                return
-        assert time.monotonic() < deadline, "裏の同期が送信を終えない"
-        time.sleep(0.05)
-
-
 def _integrate(
     flow: _Flow, record: dict[str, Any], head: str, manifest: pathlib.Path, *extra: str, settle: bool = True
 ) -> tuple[int, dict[str, Any], str]:
     if settle:
-        _settle_background_sync(flow)
+        flow.assert_notes_synced()
     code, out, err = flow.atk(
         "lane",
         "integrate",
@@ -284,6 +277,9 @@ def _integrate(
         record["session_id"],
         *extra,
     )
+    if code == 0:
+        flow.ok("wi", "commit")
+        flow.assert_notes_synced()
     return code, json.loads(out) if out.strip() else {}, err
 
 
@@ -417,7 +413,6 @@ def test_integration_waits_for_transient_packed_refs_lock(flow: _Flow) -> None:
     manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
     common = pathlib.Path(git_repository.git_output(flow.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     lock = common / "packed-refs.lock"
-    _settle_background_sync(flow)
     lock.touch()
     # 他のworktreeの`git pack-refs`などが短い間だけ持つロックを模し、統合の開始後に消す。  pyfltr: allow-comment
     release = threading.Timer(1.5, lock.unlink)
@@ -602,7 +597,8 @@ def test_assignment_does_not_start_work_and_adoption_uses_current_revision(
         yaml.safe_load(next(flow.notes.glob(f"20??/??/{name}")).read_text().split("---", 2)[1])["state"] == "inbox"
         for name in (first, second, third)
     )
-    _settle_background_sync(flow)
+    flow.ok("wi", "commit")
+    flow.assert_notes_synced()
     first_path = next(flow.notes.glob(f"20??/??/{first}"))
     first_path.write_text(first_path.read_text() + "\n着手前の追記。\n", encoding="utf-8")
     git_repository.run_git(flow.notes, "add", ".")
@@ -656,7 +652,7 @@ def test_assignment_does_not_start_work_and_adoption_uses_current_revision(
     assert code != 0 and "着手後に更新された" in err
     updated = json.loads(flow.ok("wi", "show", first, "--with-revision"))
     assert updated["revision"] != revision and "別の環境からの追記。" in updated["body"]
-    wis[0]["commands"] = [[*_adopt(flow, first, head), "--expect-revision", updated["revision"]]]
+    wis[0]["commands"] = [_adopt(flow, first, head, revision=updated["revision"])]
     manifest = _manifest(flow, wis, processed_wis=[first], wi_revisions={first: updated["revision"]})
     code, state, err = _integrate(flow, record, head, manifest, "--restart-review")
     assert code == 0 and state["phase"] == "finalized", err
@@ -666,6 +662,48 @@ def test_assignment_does_not_start_work_and_adoption_uses_current_revision(
         assert "[inbox]" in flow.ok("wi", "show", name)
 
 
+def test_agent_wi_revision_output_is_json_and_normal_show_still_saves(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("long", "short"))
+    flow.ok("wi", "commit")
+    path = next(flow.notes.glob(f"20??/??/{first}"))
+    path.write_text(
+        path.read_text(encoding="utf-8") + "\n" + "長い本文を検証する。\n" * 2400 + "\n## ユーザーコメント\n",
+        encoding="utf-8",
+    )
+    git_repository.run_git(flow.notes, "add", str(path))
+    git_repository.run_git(flow.notes, "commit", "-m", "fixture")
+    git_repository.run_git(flow.notes, "push")
+
+    ordinary = flow.ok("wi", "show", first, "--with-revision")
+    assert len(ordinary.encode("utf-8")) > output_file.AUTO_SAVE_THRESHOLD_BYTES
+    expected = json.loads(ordinary)
+    monkeypatch.setenv("AI_AGENT", "1")
+    code, machine_output, err = flow.atk("wi", "show", first, "--with-revision", "--type=all")
+    assert code == 0 and not err, err
+    assert json.loads(machine_output) == expected
+    revision = expected["revision"]
+    assert json.loads(flow.ok("wi", "show", first, "--revision-only", "--expect-revision", revision)) == {
+        "wi": first,
+        "revision": revision,
+    }
+    for flags in (("--type=awi",), ("--skip-pull",)):
+        code, out, err = flow.atk("wi", "show", first, "--with-revision", *flags)
+        assert code != 0 and not out and "併用しない" in err
+    code, out, err = flow.atk("wi", "show", first, "--revision-only", "--expect-revision", "0" * len(revision))
+    assert code != 0 and not out and "着手後にWIが更新された" in err
+
+    assert "# short" in flow.ok("wi", "show", second)
+    saved = flow.ok("wi", "show", first)
+    assert "保存先:" in saved and "ユーザーコメント" in saved
+    assert "長い本文を検証する。" not in saved
+    second_revision = json.loads(flow.ok("wi", "show", second, "--revision-only"))["revision"]
+    revisions = {first: revision, second: second_revision}
+    batch_expected = {"revisions": revisions}
+    monkeypatch.setattr(output_file, "AUTO_SAVE_THRESHOLD_BYTES", 128)
+    assert len(json.dumps(batch_expected).encode("utf-8")) > output_file.AUTO_SAVE_THRESHOLD_BYTES
+    assert json.loads(flow.ok("wi", "show", "--expect-revisions", json.dumps(revisions))) == batch_expected
+
+
 @pytest.mark.parametrize("new_update", [True, False])
 def test_integration_checks_all_wis_against_the_same_sync(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, new_update: bool
@@ -673,14 +711,15 @@ def test_integration_checks_all_wis_against_the_same_sync(
     first, second = (_add_awi(flow, title) for title in ("first", "second"))
     selection, _ = _generate(flow, {first: "lane-01", second: "lane-01"})
     revisions = {wi: json.loads(flow.ok("wi", "show", wi, "--revision-only"))["revision"] for wi in (first, second)}
-    _settle_background_sync(flow)
+    flow.ok("wi", "commit")
+    flow.assert_notes_synced()
     other = _other_notes(flow)
     record = _create_lane(flow, selection, "lane-01")
     base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     first_commit = _implement(flow, record, first)
     head = _implement(flow, record, second)
     wis = [
-        {"name": wi, "commands": [[*_adopt(flow, wi, commit), "--expect-revision", revisions[wi]]]}
+        {"name": wi, "commands": [_adopt(flow, wi, commit, revision=revisions[wi])]}
         for wi, commit in ((first, first_commit), (second, head))
     ]
     manifest = _manifest(flow, wis, wi_revisions=revisions)
@@ -711,7 +750,8 @@ def test_integration_checks_all_wis_against_the_same_sync(
 def test_direct_merge_checks_revision_before_taking_only_the_started_wi(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     first, second = (_add_awi(flow, title) for title in ("first", "second"))
     _generate(flow, {first: "lane-01", second: "lane-01"}, start=False)
-    _settle_background_sync(flow)
+    flow.ok("wi", "commit")
+    flow.assert_notes_synced()
     other = _other_notes(flow)
     _push_wi_update(other, first)
     flow.ok("wi", "start-processing", first, "--target-repo", str(flow.repo))

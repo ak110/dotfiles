@@ -37,7 +37,14 @@ def _record(root: pathlib.Path, name: str, *, child: str | None = None) -> pathl
 def _expected(path: pathlib.Path) -> record_metadata_index.RecordSummary:
     meta = session_family._scan_record_metadata(path)  # pylint: disable=protected-access
     return record_metadata_index.RecordSummary(
-        meta.runtime, meta.record_id, meta.thread_id, meta.start_value, meta.end_value, meta.child_references, meta.failure
+        meta.runtime,
+        meta.record_id,
+        meta.thread_id,
+        meta.start_value,
+        meta.end_value,
+        meta.child_references,
+        meta.failure,
+        meta.is_subagent,
     )
 
 

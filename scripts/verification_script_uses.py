@@ -528,6 +528,14 @@ def required_script_tests(
     return [{"test": test, "reason": reason} for test, reason in sorted(found)]
 
 
+def changed_definitions(root: pathlib.Path, base: str, changed: set[str], definitions: Iterable[tuple[str, str]]) -> bool:
+    sources = _Sources(root, base, changed)
+    return any(
+        path in changed and sources.module(path).fingerprint(name) != sources.module(path, old=True).fingerprint(name)
+        for path, name in definitions
+    )
+
+
 def required_behavior_tests(
     root: pathlib.Path,
     test_paths: Iterable[pathlib.Path],
@@ -537,14 +545,7 @@ def required_behavior_tests(
     behaviors: tuple[SharedBehavior, ...],
 ) -> list[dict[str, str]]:
     sources = _Sources(root, base, changed)
-    affected = tuple(
-        behavior
-        for behavior in behaviors
-        if any(
-            path in changed and sources.module(path).fingerprint(symbol) != sources.module(path, old=True).fingerprint(symbol)
-            for path, symbol in behavior.implementations
-        )
-    )
+    affected = tuple(behavior for behavior in behaviors if changed_definitions(root, base, changed, behavior.implementations))
     if not affected:
         return []
     hints = {part for behavior in affected for part in behavior.entry.split(".")[-2:]}

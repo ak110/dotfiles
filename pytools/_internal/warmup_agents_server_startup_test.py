@@ -19,6 +19,7 @@ from agent_toolkit._agents_server.service_publication_test import _OWNED, _PAREN
 from agent_toolkit._agents_server.service_publication_test_child import PREVIOUS_GENERATION
 from agent_toolkit._common import delegated_session, plugin_environment, process_tree, service_distribution, windows_job
 from agent_toolkit._common.runtime_environment import CallerContext
+from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.codex_plugin_support import _REAL_MCP_PREPARE_TIMEOUT
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
@@ -375,6 +376,69 @@ def test_published_service_outlives_startup_check(
         while service_transport.process_alive(previous["process"]):
             assert time.monotonic() < deadline, "旧世代が退出しない"
             time.sleep(0.1)
+    finally:
+        _stop_services(registry.directory)
+
+
+@pytest.mark.windows
+@pytest.mark.timeout(240)
+@pytest.mark.cpu_limit(5.0, reason="登録CLIの実プロセス、依存確認と実管理サービスの公開を隔離環境で通す。")
+def test_corrected_checkout_can_publish_shared_service(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str], caplog
+) -> None:
+    repo = "github.com/ak110/dotfiles"
+    checkout = git.init_repository(tmp_path / "main", origin=f"https://{repo}.git")
+    wrong_checkout = git.init_repository(tmp_path / "old", origin=f"https://{repo}.git")
+    plugin = checkout / "agent-toolkit"
+    shutil.copytree(_PLUGIN_ROOT, plugin, ignore=shutil.ignore_patterns(".venv", "__pycache__", "node_modules", "*_test.py"))
+    notes = pathlib.Path(service_environment["AGENT_TOOLKIT_PRIVATE_NOTES"])
+    remote = git.init_bare_repository(tmp_path / "notes.git")
+    shared_name = _warmup.config_settings.SHARED_SETTINGS_FILENAME
+    shared = json.dumps({"repositories": json.dumps({repo: {"edit": "allow"}})})
+    git.init_repository(notes, initial_branch="main", origin=str(remote), files={shared_name: shared}, commit_message="seed")
+    git.run_git(notes, "push", "-u", "origin", "main")
+    local = _warmup.config_settings.config_file_path()
+    local.parent.mkdir(parents=True, exist_ok=True)
+    registered = {"path": str(wrong_checkout), "overrides": {"edit": "deny"}}
+    local.write_text(json.dumps({"repositories": json.dumps({repo: registered})}), encoding="utf-8")
+    monkeypatch.setattr(_common, "find_dotfiles_root", lambda: checkout)
+    monkeypatch.setattr(_warmup, "_targets", lambda: [plugin / "agent_toolkit" / "agents_server_mcp.py"])
+    monkeypatch.setattr(_warmup, "_STARTUP_TIMEOUT", 120.0)
+    monkeypatch.setattr(_warmup.windows_security, "is_elevated_above_user_processes", lambda: False)
+    monkeypatch.setattr(_warmup.plugin_warmup, "_find_python", lambda _uv: pathlib.Path(sys.executable))
+    monkeypatch.setattr(_warmup.plugin_warmup, "cleanup_prepared", lambda *_args, **_kwargs: None)
+    caller = CallerContext(service_environment, checkout)
+    registry = GenerationRegistry(service_distribution.normal_namespace(caller))
+    assert registry.directory == service_transport.namespace(caller)
+    assert registry.directory.resolve().is_relative_to(tmp_path.resolve())
+    try:
+        before, _ = post_apply.run([("agents_server", _warmup.run)])
+        assert before[0].ok and registry.current() is None
+        assert "更新元が登録先と一致しません" in caplog.text
+        cli = subprocess.run(
+            [sys.executable, "-m", "agent_toolkit.atk", "config", "repos", "set", repo, "--path", str(checkout)],
+            cwd=checkout,
+            env={**service_environment, "PYTHONPATH": str(plugin), "PYTHONIOENCODING": "utf-8"},
+            capture_output=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        assert cli.returncode == 0, cli.stdout + cli.stderr
+        value = json.loads(json.loads(local.read_bytes())["repositories"])
+        assert value == {repo: {**registered, "path": str(checkout.resolve())}}
+        assert (notes / shared_name).read_text(encoding="utf-8") == shared
+        assert registry.current() is None
+
+        after, _ = post_apply.run([("agents_server", _warmup.run)])
+        assert after[0].ok, after[0].reason
+        current = registry.current()
+        assert current is not None
+        assert current["generation"] == service_forward.code_identity(plugin, registry.directory)[0]
+        assert service_distribution.source_root(pathlib.Path(current["root"])) == plugin.resolve()
+        metadata = json.loads((plugin / ".claude-plugin" / "plugin.json").read_bytes())
+        assert current["version"] == metadata["version"]
+        assert service_transport.process_alive(current["process"])
     finally:
         _stop_services(registry.directory)
 

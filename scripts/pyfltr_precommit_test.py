@@ -69,6 +69,8 @@ def test_reuses_only_the_archived_dedicated_pytest_execution(
     tests = ["src/consumer_test.py", "src/other_test.py"]
     (repository / tests[0]).write_text("import a\n", encoding="utf-8")
     (repository / tests[1]).touch()
+    base = run_git(repository, "rev-parse", "HEAD").stdout.strip()
+    (repository / "src/a.py").write_text("x = 2\n", encoding="utf-8")
     commit_all(repository, "consumer")
     basetemp = verification_fixtures
     basetemp.mkdir()
@@ -94,7 +96,7 @@ def test_reuses_only_the_archived_dedicated_pytest_execution(
         exit_code=int(case == "failed-run"),
         effective={"pytest": tests[1:] if case == "missing-tests" else tests},
     )
-    assert pyfltr_precommit.main(["--verify-run", "01RUN"]) == int(case != "valid")
+    assert pyfltr_precommit.main(["--verify-run", "01RUN", "--against", base]) == int(case != "valid")
     assert sum(command[-1] == "--commands=pytest" for command in calls) == int(case != "failed-run")
 
 
@@ -398,16 +400,17 @@ def test_main_verify_run_returns_result_without_commit(
 ) -> None:
     launched: list[list[str]] = []
 
-    def _find(directory: pathlib.Path, pyfltr: str, *, run_id: str | None = None) -> pyfltr_precommit.Reuse:
+    def _find(directory: pathlib.Path, pyfltr: str, *, run_id: str, base: str) -> pyfltr_precommit.Reuse:
         del directory, pyfltr
-        assert run_id == "01RUN"
+        assert run_id == "01RUN" and base == "1" * 40
         return reuse
 
     monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(pyfltr_precommit, "find_reusable_run", _find)
+    monkeypatch.setattr(pyfltr_precommit, "browser_scope", lambda *args: set())
     monkeypatch.setattr(pyfltr_precommit.subprocess, "run", lambda cmd, **kwargs: launched.append(cmd))
 
-    assert pyfltr_precommit.main(["--verify-run", "01RUN"]) == expected
+    assert pyfltr_precommit.main(["--verify-run", "01RUN", "--against", "1" * 40]) == expected
     assert not launched
     if expected == 1:
         captured = capsys.readouterr()
