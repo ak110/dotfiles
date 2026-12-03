@@ -48,6 +48,9 @@ from collections.abc import Callable, Generator, Mapping
 import platformdirs
 import pytest
 
+lazy from agent_toolkit._atk.managed_temp import auto_sweep
+lazy from agent_toolkit._atk.wi import background_sync
+
 AGENT_CLI_NAMES = ("codex", "claude", "agy", "opencode")
 
 TEST_GIT_ENVIRONMENT_NAME = "AGENT_TOOLKIT_TEST_GIT"
@@ -294,10 +297,26 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
             monkeypatch.delenv(name)
     # CIにはエージェントCLIが無い。開発機でも同じ条件にし、偽の実装へ差し替えていないテストを開発機で失敗させる。
     monkeypatch.setenv("PATH", path_value)
-    # 共有設定の読込は裏の取得を予約し、gitとworkerを起動する。設定を読む全ての試験が通るため、  # pyfltr: allow-comment
-    # `subprocess.run`の偽物へgitの呼び出しが届き、workerは隔離を引き継がず試験の送信と衝突する。  # pyfltr: allow-comment
-    # 予約そのものを試す試験は、試験モジュールのimport時に取った実装へ戻す。  # pyfltr: allow-comment
-    monkeypatch.setattr("agent_toolkit._atk.wi.background_sync.schedule_if_stale", lambda _notes: None)
+    # 明示操作を残し、試験から起動する別のCLIにも自動処理を止める環境を渡す。  # pyfltr: allow-comment
+    monkeypatch.setenv(auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV, "1")
+    monkeypatch.setenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV, "1")
+
+
+def allow_owned_background_sync(monkeypatch: pytest.MonkeyPatch, owned_root: pathlib.Path) -> None:
+    root = owned_root.resolve()
+    start = background_sync.schedule
+
+    def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
+        assert notes.resolve().is_relative_to(root), notes
+        start(notes, wait_for_worker=wait_for_worker)
+
+    monkeypatch.delenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV)
+    monkeypatch.setattr(background_sync, "schedule_if_stale", lambda _notes: None)
+    monkeypatch.setattr(background_sync, "schedule", schedule)
+
+
+def allow_automatic_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV)
 
 
 @contextlib.contextmanager

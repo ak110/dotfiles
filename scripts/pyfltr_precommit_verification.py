@@ -12,6 +12,7 @@ import tomllib
 import typing
 from collections.abc import Iterable
 
+import check_file_lines
 import pyfltr_precommit_archive_input as archive_input
 from agent_toolkit._atk import run_command, verification_pyfltr
 from agent_toolkit._common.json_lines import split_lines
@@ -50,7 +51,7 @@ def verify_integration_cross_contracts(pyfltr: str, base: str, evidence: typing.
             return status
         if status := _run_duplicate_check(root, changed):
             return status
-        if status := _run_integration_static(pyfltr, root, changed):
+        if status := _run_integration_static(pyfltr, root, base, changed):
             return status
         required = scope.by_command(_OVERRIDE_CHECK)
         if not required:
@@ -183,11 +184,13 @@ def _run_recorded_check(root: pathlib.Path, argv: list[str], label: str) -> int:
     return status
 
 
-def _run_integration_static(pyfltr: str, root: pathlib.Path, changed: list[str]) -> int:
+def _run_integration_static(pyfltr: str, root: pathlib.Path, base: str, changed: list[str]) -> int:
     if errors := verification_sync.check(root, staged=False):
         for error in errors:
             print(f"verification-sync: {error}", file=sys.stderr)
         return 1
+    if status := check_file_lines.check_repository(root, integration_base=base):
+        return status
     if not changed:
         return 0
     result = subprocess.run(
@@ -196,11 +199,10 @@ def _run_integration_static(pyfltr: str, root: pathlib.Path, changed: list[str])
             "run",
             "--no-fix",
             "--no-always-targets",
-            "--commands=file-lines,textlint",
+            "--commands=textlint",
             *[str(root / path) if path.startswith("-") else path for path in changed],
         ],
         cwd=root,
-        env={**os.environ, "DOTFILES_FILE_LINES_ALL": "1"},
         check=False,
     )
     return result.returncode

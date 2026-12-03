@@ -303,7 +303,7 @@ body[data-screen="agents"] {
 }
 #agents-app .agent-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content minmax(0, 6rem) minmax(0, 7rem);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
   align-items: center;
   gap: var(--space-1) var(--space-2);
   padding-block: var(--space-row);
@@ -316,37 +316,28 @@ body[data-screen="agents"] {
 }
 
 #agents-app .agent-identity:has(> .agent-name) { align-content: center; }
-#agents-app .agent-status { grid-column: 2; }
-#agents-app .agent-elapsed { grid-column: 3; }
-#agents-app .agent-usage { grid-column: 4; }
-#agents-app .agent-elapsed,
-#agents-app .agent-usage {
+#agents-app .agent-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: var(--space-2);
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
+#agents-app .agent-metrics > :empty { display: none; }
+#agents-app .agent-metrics .agent-value { white-space: nowrap; }
+
+@container agents (inline-size >= 42rem) {
+  #agents-app .agent-metrics:not(:has(> .agent-reset, > .agent-http)) {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(max-content, 1fr);
+  }
+  #agents-app .agent-metrics:not(:has(> .agent-reset, > .agent-http)) > :empty { display: block; }
+}
 
 @container agents (inline-size < 42rem) {
-  #agents-app .agent-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 4.5rem) minmax(0, 6.5rem);
-  }
-  #agents-app .agent-identity {
-    grid-column: 1 / -1;
-  }
-  #agents-app .agent-status {
-    grid-column: 1;
-  }
-  #agents-app .agent-status > .status-chip {
-    box-sizing: border-box;
-    padding-inline: var(--space-1);
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  #agents-app .agent-elapsed {
-    grid-column: 2;
-  }
-  #agents-app .agent-usage {
-    grid-column: 3;
-  }
+  #agents-app .agent-row { grid-template-columns: minmax(0, 1fr); }
 }
 
 .settings-section-heading {

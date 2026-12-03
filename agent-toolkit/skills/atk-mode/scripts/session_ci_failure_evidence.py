@@ -167,6 +167,8 @@ def _junit_nodes(data: bytes) -> tuple[list[str], int]:
 
 def _artifact_prefix(repo: str, job: str) -> str | None:
     if repo == "ak110/dotfiles":
+        if root_shard := re.fullmatch(r"pytest \(\d+\.\d+, (\d+)/(\d+)\)", job):
+            return f"pytest-root-junit-{root_shard[1]}-of-{root_shard[2]}"
         shard = re.fullmatch(r"pytest-toolkit \(\d+\.\d+, (\d+)/(\d+)\)", job)
         if shard:
             return f"pytest-toolkit-junit-{shard[1]}-of-{shard[2]}"

@@ -5,7 +5,7 @@ from typing import Any
 
 import check_file_lines
 import pytest
-from agent_toolkit._testing.git_repository import init_repository, run_git
+from agent_toolkit._testing.git_repository import git_output, init_repository, run_git
 
 
 @pytest.mark.parametrize(
@@ -159,3 +159,40 @@ def test_main_outside_git(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     assert not output.out
     assert "Gitの照会に失敗" in output.err
     assert "次の操作:" in output.err
+
+
+@pytest.mark.parametrize("case", ["unrelated", "introduced", "worsened", "attribute-removed", "unknown-base"])
+def test_integration_only_exempts_unchanged_over_limit_files(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    repository = init_repository(
+        tmp_path,
+        files={".gitattributes": "generated.md linguist-generated\n", "known.md": "x\n" * 251, "generated.md": "x\n" * 251},
+        commit_message="統合前",
+    )
+    base = git_output(repository, "rev-parse", "HEAD")
+    if case == "attribute-removed":
+        (repository / ".gitattributes").unlink()
+    elif case in {"introduced", "worsened"}:
+        target = "known.md" if case == "worsened" else "new.md"
+        (repository / target).write_bytes(b"x\n" * 252)
+    else:
+        (repository / "unrelated.md").write_bytes(b"x\n")
+    run_git(repository, "add", "-A")
+    assert check_file_lines.check_repository(repository) == 1
+    capsys.readouterr()
+    if case == "unknown-base":
+        base = "a" * len(base)
+    expected = {"unrelated": 0, "unknown-base": 2}.get(case, 1)
+    assert check_file_lines.check_repository(repository, integration_base=base) == expected
+    output = capsys.readouterr()
+    if case == "unknown-base":
+        assert "Gitの照会に失敗" in output.err
+        assert not output.out
+    elif case == "attribute-removed":
+        assert "generated.md:1: error:" in output.out
+    elif case == "worsened":
+        assert "known.md:1: error: 252行" in output.out
+    else:
+        assert "known.md: 統合前から変わらない行数上限超過" in output.out
+        assert ("new.md:1: error:" in output.out) == (case == "introduced")

@@ -16,6 +16,7 @@ from agent_toolkit._atk.managed_temp import auto_sweep, sweep
 from agent_toolkit._common import periodic_recheck
 from agent_toolkit._common import wait_schedule as _wait_schedule
 from agent_toolkit._hooks import user_prompt_submit
+from agent_toolkit._testing import isolation
 from agent_toolkit._testing.atk_support import _FIXED_DT, _isolate_agent_and_managed_temp_environment
 
 __all__ = ["_isolate_agent_and_managed_temp_environment"]
@@ -197,6 +198,7 @@ class TestWaitScheduleParser:
 
         monkeypatch.setattr(sweep, "automatic_sweep_status", lambda _now: (True, False))
         monkeypatch.setattr(auto_sweep, "_start_worker", fail)
+        isolation.allow_automatic_sweep(monkeypatch)
         monkeypatch.setattr(_wait_schedule, "get_schedule", lambda _request_bucket: "*/3 * * * *")
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wait-schedule"], home=tmp_path, now=_FIXED_DT)
