@@ -123,18 +123,6 @@ def evaluate(now: float, context: Context) -> list[Item]:
     start = context.segment_started_at
     elapsed = now - start
     segment = int(start)
-    # 統合だけで成果が届くため、割当の停止中も先頭に置き、点検の周期ごとに配送し直す。  pyfltr: allow-comment
-    merge_bucket = max(0, int(elapsed // INSPECTION_INTERVAL_SECONDS))
-    items.extend(
-        Item(
-            f"merge:{name}:{segment}:{merge_bucket}",
-            "merge",
-            target,
-            f"取り込み前のマージ用AWI {name}（{target}）: 統合だけで成果が届く。"
-            "他の候補より先に取り込みを指示する（レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象外）",
-        )
-        for name, target in context.merges
-    )
     if context.supports_rotation:
         tail = "担当への指示の送信やWIの状態変更を終えたら、process-wi all-repos の『統括の交代』で交代する"
         if elapsed >= ROTATE_SECONDS:
@@ -156,10 +144,14 @@ def evaluate(now: float, context: Context) -> list[Item]:
         elif repo.unpublished_wis >= 1 and repo.oldest_unpublished_at is not None:
             due = repo.unpublished_wis >= PUBLISH_COUNT or now - repo.oldest_unpublished_at >= PUBLISH_SECONDS
             urgent = "、".join(repo.unpublished_urgent)
-            urgency = f" 優先WI {urgent} を含むため、汎用の期限を待たずに公開担当を起動する。" if urgent else ""
+            priority_check = (
+                f" 優先区分が残るWI: {urgent}。期限前の公開の判断には、WI本文で現在の支障と解除条件を確認する。"
+                if urgent
+                else ""
+            )
             identity = f":urgent:{hashlib.sha256(urgent.encode()).hexdigest()[:16]}" if urgent else ""
             source = ""
-            action = urgency or "期限に達したか、対象のプロジェクト規範が即時の公開を定める場合は公開担当を起動する"
+            action = " 期限に達したか、対象のプロジェクト規範が即時の公開を定める場合は公開担当を起動する。"
             if candidate := repo.publication:
                 source = (
                     f" 統合先 {candidate.checkout.worktree} の {candidate.checkout.branch} ({candidate.head})、"
@@ -167,10 +159,7 @@ def evaluate(now: float, context: Context) -> list[Item]:
                 )
                 if candidate.diverged:
                     identity += ":diverged"
-                    priority = f" 優先WI {urgent} を含む。" if urgent else ""
-                    action = priority + (
-                        " 履歴が分岐している。公開条件を満たす時は先にレーン担当へ公開先の取り込みと検証を割り当てる。"
-                    )
+                    action = " 履歴が分岐している。公開条件を満たす時は先にレーン担当へ公開先の取り込みと検証を割り当てる。"
             items.append(
                 Item(
                     f"publish:{repo.target}:{repo.oldest_unpublished}:{int(due)}{identity}",
@@ -179,7 +168,10 @@ def evaluate(now: float, context: Context) -> list[Item]:
                     f"公開（{repo.target}）: 未公開の統合{repo.unpublished_wis}件、最古の未公開commit "
                     f"{display_time.format_display_time(repo.oldest_unpublished_at)}"
                     f"（{_elapsed(now - repo.oldest_unpublished_at)}経過）。"
-                    f"汎用の期限（10件か最初の未公開commitから2時間30分）に{'達した' if due else '未達'}。" + action + source,
+                    f"汎用の期限（10件か最初の未公開commitから2時間30分）に{'達した' if due else '未達'}。"
+                    + action
+                    + priority_check
+                    + source,
                 )
             )
         if repo.unreleased_at is not None:
@@ -202,6 +194,18 @@ def evaluate(now: float, context: Context) -> list[Item]:
         Item(f"new_work:{key}", "new_work", "", f"{line}。選定へ加えるかを判断する")
         for key, line in context.new_work
         if key.partition(":")[2] not in merge_names
+    )
+    merge_bucket = max(0, int(elapsed // INSPECTION_INTERVAL_SECONDS))
+    items.extend(
+        Item(
+            f"merge:{name}:{segment}:{merge_bucket}",
+            "merge",
+            target,
+            f"取り込み前のマージ用AWI {name}（{target}）: 統合だけで成果が届く。"
+            "レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象外。"
+            "同じ作業資源を使う候補とは通常の着手順を適用する。",
+        )
+        for name, target in context.merges
     )
     return items
 

@@ -32,7 +32,8 @@
 7. 開始後は、点検担当の通知、new_workの項目、公開単位の検収のたびにレーンの過不足を見直す。
    `agent-toolkit:process-wi/references/progress-evidence.md`「処理の妨げを解消するWI」の担当と偏りを確認し、既存の配分と統合・公開へ判断を渡す。
    追加の対象は`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で決め、手動の単回実行では同節の単回の扱い（ユーザーの明示と目標に必要な作業だけを加える）に従う。
-   初回・追加・再開とも、process-loopで「後続に使う改善の先行」を選んだ時は、同節で着手できる項目だけを起動・追送する。
+   初回・追加・再開とも、process-loopの「後続に使う改善の先行」は、同節のとおり依存するWIか書込資源が空いていないWIに限って着手を待つ。
+   独立して進められるWIの起動・追送は続ける。
    対象ごとの処理可能な件数と稼働レーン数を `atk status` で比べ、追加配分の候補を得る。
    未確認の割当・書込範囲は選定原本と照合する。
    `agent-toolkit:process-wi/references/progress-evidence.md`の点検の証拠で候補を確かめ、空き枠への新規レーン起動と、稼働中のレーンへの未着手・引き継ぎWIの重複しない配送（delegateの「停滞の検知と巻き取り」）に使う。
