@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from agent_toolkit import atk
+from agent_toolkit import atk, wait_ci
 from agent_toolkit._atk import outcome, output_file
 from agent_toolkit._common import next_action
 
@@ -223,6 +223,34 @@ def test_run_script_long_diagnostics_keep_reason_and_full_stderr(
     assert pathlib.Path(saved.removeprefix("標準エラー保存先: ")).read_bytes() == ordinary.encode("utf-8")
     assert preview[-2:] == [summary, ordinary.splitlines()[-1]]
     assert target.read_bytes() == before
+
+
+@pytest.mark.parametrize("option", ["--reop", "--ref-name"])
+def test_wait_ci_usage_error_keeps_action_after_saving_stderr(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], option: str
+) -> None:
+    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    unknown = f"{option}=" + "x" * output_file.AUTO_SAVE_THRESHOLD_BYTES
+    args = ["run-script", "wait-ci", "--", "--baseline", str(tmp_path / "never-read.json")]
+    code, stdout, short_ordinary = run_atk([*args, f"{option}=x"], capsys)
+    assert (code, stdout) == (wait_ci.EXIT_USAGE, "")
+    code, stdout, ordinary = run_atk([*args, unknown], capsys)
+    assert (code, stdout) == (wait_ci.EXIT_USAGE, "")
+    assert ordinary.startswith("usage:") and unknown in ordinary
+
+    monkeypatch.setenv("AI_AGENT", "1")
+    assert run_atk([*args, f"{option}=x"], capsys) == (wait_ci.EXIT_USAGE, "", short_ordinary)
+    code, stdout, preview = run_atk([*args, unknown], capsys)
+    assert (code, stdout) == (wait_ci.EXIT_USAGE, "")
+    saved, *summary = preview.splitlines()
+    assert saved.startswith("標準エラー保存先: ")
+    assert pathlib.Path(saved.removeprefix("標準エラー保存先: ")).read_bytes() == ordinary.encode("utf-8")
+    assert summary[-2].startswith(f"失敗: CI待機の引数を受理できない: unrecognized arguments: {option}=")
+    assert summary[-2].endswith("…")
+    assert summary[-1] == ordinary.splitlines()[-1]
+    assert unknown not in preview
 
 
 def test_common_notice_does_not_replace_saved_failure(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
