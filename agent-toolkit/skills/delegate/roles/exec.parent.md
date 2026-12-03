@@ -95,7 +95,8 @@
 返却の受領では、次の時に該当する資料を全文読む。
 受領ごとの検収の手順と差し戻しの条件はこれらにしか無く、読まずに受理すると不足した返却を通すためである。
 
-- 計画の準備、実装の完了、質問の下書き、続行不能、統合の準備と完了の返却を受領する前は、`agent-toolkit:process-wi/references/lane-receipt.md`を読む。
+- 計画の準備、実装の完了、質問の下書き、続行不能、統合準備の返却を受領する前は、`agent-toolkit:process-wi/references/lane-receipt.md`を読む。
+- 統合を指示する時と統合完了を受領する時は、`agent-toolkit:process-wi/references/lane-integration-receipt.md`を読む。
 - 統合の返却で競合の判断か、統合先との組合せで必要になった是正commitを受け取る時は、`agent-toolkit:process-wi/references/process-wi-lane-integration.md`「mergeの競合」「統合後の変更範囲の検証の失敗」を読む。
 - 統合の返却で検証結果の警告の判定を受領する時は、`agent-toolkit:process-wi/references/lane-integration-format.md`を読む。
 - 再レビュー不要の局所修正を受ける時は、`agent-toolkit:exec-review/references/review-record-acceptance.md`で、修正後の証拠を該当する条件に対応付ける。
@@ -136,7 +137,8 @@ UWI保存状況: <原稿の絶対パスと保存済みUWI名を対にしたJSON�
 
 ## 条件と行動
 
-返却を受けたら、取得済みの`agent-toolkit:process-wi/references/lane-receipt.md`の下表が示す節を使う。
+返却を受けたら、下表が示す節を使う。
+参照先を明記しない行は`agent-toolkit:process-wi/references/lane-receipt.md`を使う。
 同じ版の本文は読み直さず、参照先はその判断に必要な資料を選ぶ。
 
 | 返却か場面 | 進む節 | 送る継続の指示 |
@@ -149,7 +151,7 @@ UWI保存状況: <原稿の絶対パスと保存済みUWI名を対にしたJSON�
 | WIへ直接書かれた質問への回答の下書き | 「レーン担当が確定した質問への回答」 | なし（保存したUWIのファイル名を返す） |
 | `続行できない理由`、確認事項、完成条件の変更の判断要請 | 「エスカレーションの受領」 | 必要な回答だけ |
 | `統合準備完了` | 「統合の許可」 | `統合許可` |
-| 統合を指示する時と`統合完了` | 「統合の指示と受領」（統合の入力`統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`の値と、`統合完了`の形式を含む） | `統合開始` |
+| 統合を指示する時と`統合完了` | `agent-toolkit:process-wi/references/lane-integration-receipt.md`「統合の指示と受領」（統合の入力`統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`の値と、`統合完了`の形式を含む） | `統合開始` |
 
 レビュー指摘への対応を同じthreadへ指示する`レビュー指摘の対応をせよ`は、`agent-toolkit:exec-review/SKILL.md`「レビュー修正」に従う。
 レーン担当自身の`実装完了`は、レーン担当が自分で実行レビューを起動するための区切りである（メインが受ける`実装完了`は修正担当の返却に限る）。

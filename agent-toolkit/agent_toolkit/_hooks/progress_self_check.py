@@ -29,7 +29,7 @@ from agent_toolkit._common.delegated_session import is_delegated
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.session_state import PROCESS_WI_STATE_KEY, read_state, update_state
 from agent_toolkit._hooks import notice as _notice
-from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
+from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
 from agent_toolkit._hooks.message_format import llm_notice
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import lane_cleanup, lane_records, status_resources
@@ -37,7 +37,11 @@ lazy from agent_toolkit._common import markdown_headings
 lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
 lazy from agent_toolkit._hooks import work_contract
 lazy from agent_toolkit._hooks.notice_render import progress_self_check
-lazy from agent_toolkit._hooks.notice_text import PROGRESS_SELF_CHECK_DELEGATED, PROGRESS_SELF_CHECK_MAIN
+lazy from agent_toolkit._hooks.notice_text import (
+    PROGRESS_SELF_CHECK_DELEGATED,
+    PROGRESS_SELF_CHECK_MAIN,
+    PROGRESS_SELF_CHECK_RECORDS,
+)
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server import progress_evidence
@@ -490,14 +494,20 @@ def report_notice(payload: dict) -> str:
     return llm_notice(body, "progress-report", tag="notice") if body else ""
 
 
-def _corrections_notice(session_id: str) -> str:
+def _contract_notice(session_id: str, *, include_corrections: bool) -> str:
     path = work_contract.record_path(session_id)
     if path is None:
         return ""
     try:
         body = path.read_text(encoding="utf-8")
     except OSError, UnicodeError:
-        return f"\n未処理の是正は未確認。作業契約を読み直す: {path}"
+        return f"\n未処理の是正は未確認。作業契約を読み直す: {path}" if include_corrections else ""
+    warning = work_contract.length_notice(path, body)
+    text = f"\n{warning}" if warning else ""
+    return text + (_corrections_notice(body) if include_corrections else "")
+
+
+def _corrections_notice(body: str) -> str:
     section = markdown_headings.last_h2_section_lines(body, "完遂事項") or ()
     lines = markdown_headings.without_literal_blocks("\n".join(section)).splitlines()
     prefix = "- 未処理の是正: "
@@ -560,8 +570,8 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
         answered = answered_wi_notice(session_id, process_loop=False)
     orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
     load = claim_service_load_notice(session_id, now=current_time) if parent_notice and is_process_loop else ""
-    corrections = _corrections_notice(session_id) if is_process_loop else ""
-    substance = corrections + new_wis + instruction + orphans + load
+    contract = _contract_notice(session_id, include_corrections=is_process_loop) if agent_id == MAIN_AGENT_ID else ""
+    substance = contract + new_wis + instruction + PROGRESS_SELF_CHECK_RECORDS + orphans + load
     with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
         text = _llm_notice(
             progress_self_check(

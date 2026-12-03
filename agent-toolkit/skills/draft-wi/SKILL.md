@@ -36,6 +36,7 @@ description: >
   起草者から独立して原要求の充足を判定する順序と差戻しの基準がそこにあるため。
 - WI投入担当（`add-wi`）へ要求を渡す委譲元は、起動の前に`agent-toolkit:draft-wi/references/add-wi-inputs.md`を読む。
   起動前の前提と入力欄の定義がそこにあり、担当もその定義で受領するため。
+  起草を頼む前の原要求・現物の確認と、方式を限定するかの判断は`agent-toolkit:delegate/roles/add-wi.parent.md`「渡す入力」に従う。
 - `atk wi submit`で投入を移管する時と、独立した投入セッションを務める時は`agent-toolkit:draft-wi/references/wi-submission.md`を読む。
   受付と取り込み完了の区別、失敗時の再開がそこにあるため。
 
