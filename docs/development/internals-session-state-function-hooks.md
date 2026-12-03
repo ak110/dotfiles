@@ -57,7 +57,7 @@ modの会話状態には描画本文・処理済みID・バックグラウンド
 通知が未送出または`drop`なら、反映コマンドは繰り返さず結果だけを再送できる。
 受理不明の結果は記録から案内し、自動では再送しない。
 これらのmodの記録に子の通知や終了結果は含めない。
-正式後任による子の回収は`delegation-waiting.md`の`collect_handoff`の手順に従う。
+正式後任による子の回収は`agent-toolkit:delegate/references/delegation-waiting.md`「待機手段の選択」の`collect_handoff`に従う。
 会話状態と`$.ui.place`で置いた行は、会話の終了・`/clear`・`/resume`・`/branch`で初期化される。
 切替後にも読み返す本文は、transcriptに残るツール入力から描く。
 
