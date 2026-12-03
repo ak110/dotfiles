@@ -4,6 +4,7 @@
 
 import json
 import pathlib
+import re
 
 import pytest
 
@@ -154,9 +155,28 @@ class TestBashUnquotedHeredocSubstitution:
         context = _additional_context(result)
         assert result.returncode == 0
         assert "sample-00-" in context
-        assert "sample-15-" not in context
-        assert "残りは省略" in context
+        assert "sample-15-" in context
         assert "区切り語を引用してください" in context
+        assert "deny" not in result.stdout
+
+    def test_oversized_substitution_list_keeps_recovery_action_in_full_output(self, tmp_path: pathlib.Path) -> None:
+        substitutions = "\n".join(f"$(printf 'record-{index:02}-{('x' * 220)}')" for index in range(16))
+        result = _run(
+            {
+                "tool_name": "Bash",
+                "tool_input": {"command": f"cat <<EOF\n{substitutions}\nEOF"},
+                "session_id": "oversized-heredoc",
+            },
+            _plan_file_state_env(tmp_path),
+        )
+        assert result.returncode == 0
+        context = _additional_context(result)
+        assert "record-15-" not in context
+        reference = re.search(r"`([^`]+hook-context-[0-9a-f]+\.md)`", context)
+        assert reference is not None
+        saved = pathlib.Path(reference[1]).read_text(encoding="utf-8")
+        assert "record-00-" in saved and "record-15-" in saved
+        assert "区切り語を引用してください" in saved
         assert "deny" not in result.stdout
 
     def test_here_string_substitution_is_not_blocked(self, tmp_path: pathlib.Path) -> None:
