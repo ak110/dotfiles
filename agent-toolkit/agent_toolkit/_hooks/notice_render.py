@@ -50,6 +50,14 @@ def progress_self_check(*, elapsed: str | None, previous: str | None, substance:
     return NoticeText(elapsed_text + previous_text + substance + answered)
 
 
+def new_wi_progress(*, count: int, confirmed: bool, example: str | None, detail_command: str | None) -> str:
+    text = (templates.NEW_WI_TOTAL if confirmed else templates.NEW_WI_PARTIAL).format(count=count)
+    if detail_command is None:
+        return text + "。"
+    sample = templates.NEW_WI_EXAMPLE.format(filename=example) if example is not None else ""
+    return f"{text}（{sample}{templates.NEW_WI_DETAIL.format(command=detail_command)}）。"
+
+
 def awaiting_result_summary(awaiting: dict[str, int]) -> str:
     return ", ".join(
         templates.ASSEMBLY["AWAITING_RESULT_SUMMARY_BODY"].format(identifier=identifier, seconds=seconds)
@@ -636,7 +644,9 @@ def subagent_entry(*, playbook: str) -> NoticeText:
     return NoticeText(templates.ASSEMBLY["SUBAGENT_ENTRY_BODY"].format(playbook=playbook))
 
 
-def delegated_compaction(*, playbook: str, contract: str | None, whole_contract: str | None, handoff: str | None) -> NoticeText:
+def delegated_compaction(
+    *, playbook: str, contract: str | None, whole_contract: str | None, handoff: str | None, warning: str = ""
+) -> NoticeText:
     # すべてのパスを示し、通知が長い時は共通の出力制限で全文を保存する。  pyfltr: allow-comment
     targets = [
         templates.ASSEMBLY["DELEGATED_COMPACTION_TARGETS"].format(playbook=playbook),
@@ -648,7 +658,8 @@ def delegated_compaction(*, playbook: str, contract: str | None, whole_contract:
         targets.append(templates.ASSEMBLY["DELEGATED_COMPACTION_PART_2"].format(whole_contract=whole_contract))
     if handoff is not None:
         targets.append(templates.ASSEMBLY["DELEGATED_COMPACTION_PART_3"].format(handoff=handoff))
-    return NoticeText(templates.DELEGATED_COMPACT_NOTICE + "、".join(targets) + "。")
+    body = templates.DELEGATED_COMPACT_NOTICE + "、".join(targets) + "。"
+    return NoticeText(f"{body}\n{warning}" if warning else body)
 
 
 def claude_conversation_source(*, command: str | None) -> NoticeText:

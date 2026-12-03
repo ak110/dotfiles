@@ -60,12 +60,7 @@ def _handoff_observations(selection: dict[str, object], names: set[str]) -> set[
     for name in sorted(names):
         item = found[name]
         lane = item.get(_selection.LANE_KEY, item.get("lane"))
-        if (
-            not isinstance(lane, str)
-            or not lane_records.LANE.fullmatch(lane)
-            or lane in integrated
-            or item.get(_selection.INTEGRATION_STATE_KEY) == _selection.INTEGRATED
-        ):
+        if not isinstance(lane, str) or not lane_records.LANE.fullmatch(lane) or _selection.wi_is_integrated(item, integrated):
             raise InputError(f"{name}: レーン所属の未統合WIを指定する", next_action=_FIX_CONTENT)
         item[_selection.OBSERVATION_OWNER_KEY] = _selection.OBSERVATION_OWNER_MAIN
         lanes.add(lane)

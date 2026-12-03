@@ -227,6 +227,15 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
                     "page_count": page_count,
                     "total_count": total_count,
                 },
+                **(
+                    {}
+                    if filters.get("view") == "waiting"
+                    else {
+                        "state_counts": {
+                            state: sum(item["state"] == state for item in result) for state in ("inbox", "processing")
+                        }
+                    }
+                ),
             )
         return quart.jsonify(entries=result, warnings=warnings)
 

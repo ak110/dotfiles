@@ -34,24 +34,28 @@ class Window(BaseModel):
     active_agents_peak: Counter
     events: Counter
 
-    def status(self) -> Status:
+    def exceeded_metrics(self) -> tuple[str, ...]:
         # 担当と入力に比例する仕事を許し、周期だけで消費が目立つ区間も判定対象にする。pyfltr: allow-comment
         seconds = self.elapsed_seconds
         events, agents = self.events, self.active_agents_peak
         cpu_limit = seconds * (0.10 + 0.005 * agents) + 0.01 * events
         count_limit = seconds * (150 + 25 * agents) + 16 * events
         bytes_limit = seconds * (4 * 1024**2 + 512 * 1024 * agents) + 256 * 1024 * events
-        counts = self.read_count, self.write_count
-        sizes = self.read_bytes, self.write_bytes
-        if (
-            (self.cpu_seconds is not None and self.cpu_seconds > cpu_limit)
-            or sum(value for value in counts if value is not None) > count_limit
-            or sum(value for value in sizes if value is not None) > bytes_limit
-        ):
-            return "excessive" if events else "quiet_excessive"
-        if self.cpu_seconds is None or None in (*counts, *sizes, self.io_source):
+        metrics = []
+        if self.cpu_seconds is not None and self.cpu_seconds > cpu_limit:
+            metrics.append("CPU")
+        if sum(value for value in (self.read_count, self.write_count) if value is not None) > count_limit:
+            metrics.append("I/O回数")
+        if sum(value for value in (self.read_bytes, self.write_bytes) if value is not None) > bytes_limit:
+            metrics.append("I/O量")
+        return tuple(metrics)
+
+    def status(self) -> Status:
+        if self.exceeded_metrics():
+            return "excessive" if self.events else "quiet_excessive"
+        if None in (self.cpu_seconds, self.read_count, self.write_count, self.read_bytes, self.write_bytes, self.io_source):
             return "unmeasured"
-        return "normal" if events else "quiet"
+        return "normal" if self.events else "quiet"
 
 
 class Snapshot(BaseModel):

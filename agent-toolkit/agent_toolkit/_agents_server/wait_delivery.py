@@ -396,7 +396,7 @@ def _write_notices(text: str) -> pathlib.Path:
 def public_wait_response(payload: Mapping[str, Any]) -> dict[str, Any]:
     """保存済みの待機行も同じ公開項目へ射影する。  pyfltr: allow-comment"""
     response = result_projection.public_result(payload)
-    for key in ("seconds_since_activity", "agent_message_path"):
+    for key in ("seconds_since_activity", "agent_message_path", "handoff_history_path"):
         if key in payload:
             response[key] = payload[key]
     if isinstance(payload.get("api_error"), Mapping):

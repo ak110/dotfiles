@@ -127,6 +127,7 @@ export function applyPagination(payload) {
 }
 
 let listScope;
+let countScope;
 let repoScope;
 
 function listViewportShift(control, scrollArea, margin = 0) {
@@ -153,6 +154,11 @@ export async function loadEntries({announce = false, showLoading = true, timing 
   wiState.pendingListAnnouncement = wiState.pendingListAnnouncement || announce;
   const query = buildQuery(wiState.currentPage);
   updateCopyAllScope(query);
+  const countQuery = new URLSearchParams(query);
+  countQuery.delete('page');
+  const counts = byId('wi-state-counts');
+  if (countScope !== countQuery.toString()) counts.hidden = true;
+  countScope = countQuery.toString();
   if (listScope !== query.toString()) setUpdateError("wi", "list");
   listScope = query.toString();
   const generation = ++wiState.listRequestGeneration;
@@ -165,6 +171,12 @@ export async function loadEntries({announce = false, showLoading = true, timing 
       recordUpdateSuccess("wi", "list");
       wiState.entries = Array.isArray(payload.entries) ? payload.entries : [];
       applyPagination(payload);
+      const stats = payload.state_counts;
+      counts.hidden = !(Number.isInteger(stats?.inbox) && Number.isInteger(stats?.processing));
+      if (!counts.hidden) {
+        const scope = query.get('view') === 'normal' ? '通常表示' : '検索結果';
+        counts.textContent = `${scope}の全ページ: inbox ${stats.inbox}件、processing ${stats.processing}件`;
+      }
       const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
       if (selected) wiState.currentEntry = {...wiState.currentEntry, ...selected};
       const shouldAnnounce = wiState.pendingListAnnouncement;

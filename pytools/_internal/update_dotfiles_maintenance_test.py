@@ -21,6 +21,7 @@ from pytools._internal import (
     post_apply_cache,
     setup_mise,
     setup_mise_common,
+    setup_mise_gcloud,
     warmup_agents_server,
 )
 
@@ -39,9 +40,11 @@ def _mise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[st
     monkeypatch.setattr(setup_mise_common, "is_windows", lambda: False)
     calls: list[list[str]] = []
     responses: dict[str, Any] = {}
+    responses["environment"] = []
 
     def run(command: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
         calls.append(command)
+        responses["environment"].append(dict(_kwargs.get("env_overrides", {})))
         args = command[1:]
         output = ""
         if args[:2] == ["config", "ls"]:
@@ -105,6 +108,63 @@ def test_install_privilege_failure_preserves_error_and_guides_developer_mode(mis
     assert "ネットワーク到達" not in caplog.text
     # 失敗を成功として記録すると、次回の再試行が省かれる。
     assert not post_apply_cache.record_path("mise-tools").exists()
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize("existing", [False, True])
+def test_windows_update_keeps_other_tools_and_retries_gcloud_only_after_privilege_returns(
+    mise, monkeypatch: pytest.MonkeyPatch, caplog, existing: bool
+) -> None:
+    calls, responses, config = mise
+    monkeypatch.setattr(setup_mise_common, "is_windows", lambda: True)
+    monkeypatch.setattr(setup_mise.setup_mise_tools, "ensure_windows_user_path_has_shims", lambda: False)
+    monkeypatch.setattr(setup_mise_gcloud.platform, "machine", lambda: "AMD64")
+    monkeypatch.setenv("MISE_ENABLE_TOOLS", "node,gcloud")
+    data = Path(os.environ["MISE_DATA_DIR"])
+    node = {"installed": True, "version": "24", "install_path": str(data / "installs/node/24"), "source": {"path": str(config)}}
+    old = {"installed": True, "version": "590", "install_path": str(data / "installs/gcloud/590"), "source": None}
+    request = {"installed": False, "version": "594", "source": {"path": str(config)}}
+    inventory = {"node": [node], "gcloud": [old, request] if existing else [request]}
+    responses["ls --json"] = subprocess.CompletedProcess([], 0, json.dumps(inventory), "")
+    blocked = True
+    attempts = []
+
+    class PrivilegeNotHeld(OSError):
+        winerror = 1314
+
+    def link(path: Path, target: str, **_kwargs: Any) -> None:
+        assert path.is_relative_to(data)
+        assert (path.parent / target).exists()
+        attempts.append(path)
+        if blocked:
+            raise PrivilegeNotHeld("privilege not held")
+
+    monkeypatch.setattr(Path, "symlink_to", link)
+    for _ in range(2):
+        calls.clear()
+        responses["environment"].clear()
+        assert setup_mise.run().failure is None
+        commands = [(command[1:], env) for command, env in zip(calls, responses["environment"], strict=True)]
+        assert [(argv, env["MISE_ENABLE_TOOLS"], env["MISE_LOCKED"]) for argv, env in commands if argv[:1] == ["install"]] == [
+            (["install"], "node", "1"),
+        ]
+        assert any(argv == ["prune", "-y", "--tools", "node"] and "MISE_ENABLE_TOOLS" not in env for argv, env in commands)
+        assert not post_apply_cache.record_path("mise-tools").exists()
+
+    assert len(attempts) == 2 and all(not attempt.parent.exists() for attempt in attempts)
+    assert ("miseの導入済みの版を保持" if existing else "miseでは未導入のまま") in caplog.text
+    assert ("mise ls --installed gcloud" in caplog.text) is existing
+    assert ("mise exec gcloud@導入済みの版 -- gcloud --version" in caplog.text) is existing
+    assert "組織管理端末" in caplog.text
+    blocked = False
+    calls.clear()
+    responses["environment"].clear()
+    assert setup_mise.run().failure is None
+    assert any(
+        command[1:] == ["install"] and "MISE_ENABLE_TOOLS" not in env and env["MISE_LOCKED"] == "1"
+        for command, env in zip(calls, responses["environment"], strict=True)
+    )
+    assert post_apply_cache.record_path("mise-tools").exists()
 
 
 @pytest.mark.parametrize("change", ["config", "lock", "installed", "shim"])

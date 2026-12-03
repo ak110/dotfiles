@@ -16,7 +16,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import layout, submit
 from agent_toolkit._common import recorded_process, session_registry, state_paths
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, isolation
 from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
 
 _REQUEST: dict[str, Any] = {
@@ -143,6 +143,7 @@ def test_parent_exit_resend_ticket_and_synced_finish(notes, tmp_path, monkeypatc
     sync_ready = tmp_path / "sync-ready"
     sync_release = tmp_path / "sync-release"
     if remote:
+        isolation.allow_owned_background_sync(monkeypatch, tmp_path)
         git_repository.commit_all(notes, "同期の起点")
         branch = git_repository.git_output(notes, "branch", "--show-current")
         git_repository.init_bare_repository(upstream, initial_branch=branch)

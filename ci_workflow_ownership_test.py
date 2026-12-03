@@ -54,6 +54,7 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
         "update-dotfiles-upgrade-windows",
         "python-lint",
         "pytest-root",
+        "pytest-root-result",
         "pytest-toolkit",
         "pytest-toolkit-result",
         "python-lint-result",
@@ -98,10 +99,7 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                     expected = f"${{{{ failure() && steps.{checked['id']}.outcome == 'failure'{junit} }}}}"
                 elif job_name == "pytest-root":
                     if step.get("id") == "impact-history":
-                        expected += (
-                            " && github.event_name == 'push'"
-                            " && github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master'"
-                        )
+                        expected += " && github.event_name == 'push' && matrix.shard == '1/1'"
                     elif action.startswith("actions/cache/save@"):
                         expected += " && steps.pytest.outputs.impact_baseline == 'true'"
                 assert step.get("if") == expected, step

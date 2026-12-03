@@ -401,6 +401,30 @@ def test_install_failure_is_skipped_warning_with_separate_next_action(
         assert progress not in record.getMessage()
 
 
+@pytest.mark.parametrize("prune_tools", [None, (), ("node",)])
+@pytest.mark.parametrize("response", [None, _completed(returncode=1, stderr="prune failed")])
+def test_prune_failure_preserves_scope_in_recovery_advice(
+    mise_stub: _MiseSubprocessStub,
+    caplog: pytest.LogCaptureFixture,
+    prune_tools: tuple[str, ...] | None,
+    response: subprocess.CompletedProcess[str] | None,
+) -> None:
+    suffix = () if prune_tools is None else ("--tools", *prune_tools) if prune_tools else ("--configs",)
+    command = ("prune", "-y", *suffix)
+    mise_stub.handlers[command] = response
+
+    assert not setup_mise_tools.ensure_orphan_shims_removed(Path("mise"), prune_tools=prune_tools)
+    assert mise_stub.calls_for(*command)
+    assert not mise_stub.calls_for("reshim", "--force")
+    if prune_tools is None:
+        assert "`mise prune -y`を手動実行" in caplog.text
+    else:
+        assert "対象を限定しない整理を行わず" in caplog.text
+        assert "`mise prune -y`" not in caplog.text
+    if response is not None:
+        assert "prune failed" in caplog.text
+
+
 def _link_identity(link: Path) -> tuple[int, int, int, Path]:
     # 作り直していないことだけを比べ、読み取りで進むst_atimeは比べない。  # pyfltr: allow-comment
     stat = link.lstat()

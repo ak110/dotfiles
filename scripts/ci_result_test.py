@@ -95,6 +95,7 @@ def _workflow_job_names() -> set[str]:
         "skipped-atk-launcher-build",
         "missing-python-lint",
         "failed-python-lint",
+        "root-shard-step-cancelled",
     ],
 )
 def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, evidence: str) -> None:
@@ -116,6 +117,8 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
     selected = {
         "browser-e2e (1/2)": "ブラウザーE2Eの実行",
         "browser-e2e (2/2)": "ブラウザーE2Eの実行",
+        "pytest (3.15, 1/2)": "Python 3.15 pytest 直下",
+        "pytest (3.15, 2/2)": "Python 3.15 pytest 直下",
         "rust-lint": "Rust検証の実行",
     }
     for job in jobs:
@@ -146,7 +149,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
                 },
             ]
         )
-        assert len(jobs) == 23
+        assert len(jobs) == 25
     elif evidence in {"plugin-failed", "plugin-running"}:
         plugin = next(job for job in jobs if job["name"] == "plugin-version")
         if evidence == "plugin-running":
@@ -155,6 +158,8 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
             plugin["conclusion"] = "failure"
     elif evidence == "rust-step-missing":
         next(job for job in jobs if job["name"] == "rust-lint")["steps"].clear()
+    elif evidence == "root-shard-step-cancelled":
+        next(job for job in jobs if job["name"] == "pytest (3.15, 2/2)")["steps"][0]["conclusion"] = "cancelled"
     elif evidence == "unknown-skipped":
         jobs.append({"name": "other-build (${{ matrix.os }})", "status": "completed", "conclusion": "skipped"})
     elif evidence == "missing":

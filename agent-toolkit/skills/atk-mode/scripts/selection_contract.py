@@ -517,6 +517,8 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
             errors.append(f"{label}: `{_selection.START_DEPENDENCIES_KEY}`が重複のない文字列の列ではない: {start!r}")
         elif _selection.PRIOR_LANES_KEY in row and isinstance(prior, list) and any(item not in prior for item in start):
             errors.append(f"{label}: `{_selection.START_DEPENDENCIES_KEY}`は`{_selection.PRIOR_LANES_KEY}`の部分集合にする")
+        if _selection.lane_has_self_dependency(row):
+            errors.append(f"{label}: 自身を先行レーンには指定できない")
         for key in () if compact else (_IMPLEMENTATION_SECONDS_KEY, _INTEGRATION_SECONDS_KEY):
             legacy = next(name for name, current in _LEGACY_SECONDS_KEYS.items() if current == key)
             value = row.get(key, row.get(legacy))
@@ -592,9 +594,7 @@ def unfinished_assignment(selection: dict[str, object]) -> dict[str, str]:
     return {
         item[_selection.WI_KEY]: item[_selection.LANE_KEY]
         for item in typing.cast(list[dict[str, typing.Any]], _selection.decisions(selection))
-        if _selection.lane_owns(item, item[_selection.LANE_KEY])
-        and item.get(_selection.INTEGRATION_STATE_KEY) != _selection.INTEGRATED
-        and item[_selection.LANE_KEY] not in integrated
+        if _selection.lane_owns(item, item[_selection.LANE_KEY]) and not _selection.wi_is_integrated(item, integrated)
     }
 
 

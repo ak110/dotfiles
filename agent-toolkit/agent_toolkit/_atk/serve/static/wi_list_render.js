@@ -3,7 +3,7 @@ import {
   KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, repositoryCollisionNames, repositoryName, wiState
 } from "./wi_state.js";
 import {
-  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, formatDisplayTime, renderList, renderWarnings
+  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, renderList, renderWarnings
 } from "./common.js";
 import {
   entryButtonForKey, selectEntry
@@ -38,34 +38,26 @@ function blockedLabel(entry) {
   return entry.blocked_reason;
 }
 
-function updateEntryStateDisplay(entry, button, badge, cooldown) {
+function updateEntryStateDisplay(entry, button, badge, title) {
   const state = displayState(entry);
   const label = entryStateText(entry);
   badge.textContent = label;
   badge.dataset.cooldown = String(state === 'cooldown');
-  const deadline = state === 'cooldown' ? formatDisplayTime(entry.cooldown_until) : '';
-  if (deadline) {
-    badge.title = deadline;
-    cooldown.setAttribute('datetime', entry.cooldown_until);
-  } else {
-    badge.removeAttribute('title');
-    cooldown.removeAttribute('datetime');
-  }
-  cooldown.textContent = deadline;
-  cooldown.hidden = !deadline;
   button.setAttribute(
     'aria-label',
     [entry.filename, entry.target_repo || '対象なし', KIND_LABELS[entry.kind] || KIND_LABELS.unknown,
-      label, badge.title, blockedLabel(entry), entry.plan ? 'plan' : '', entry.target_branch ? `系統 ${entry.target_branch}` : '',
+      label, blockedLabel(entry), entry.plan ? 'plan' : '', entry.target_branch ? `系統 ${entry.target_branch}` : '',
       entry.important === true ? 'important' : '',
-      unansweredQuestion(entry) ? 'unanswered' : '', entry.summary || '要約なし']
+      unansweredQuestion(entry) ? 'unanswered' : '', title]
       .filter(Boolean).join('、')
   );
 }
 
 export function refreshCooldownDisplays() {
   clearTimeout(wiState.cooldownTimer);
-  for (const {entry, button, badge, cooldown} of wiState.entryStateDisplays.values()) updateEntryStateDisplay(entry, button, badge, cooldown);
+  for (const {entry, button, badge, title} of wiState.entryStateDisplays.values()) {
+    updateEntryStateDisplay(entry, button, badge, title);
+  }
   if (wiState.currentEntry) {
     byId('detail-state').textContent = entryStateText(wiState.currentEntry);
     if (byId('delete-dialog').open) byId('delete-state').textContent = entryStateText(wiState.currentEntry);
@@ -145,7 +137,8 @@ function renderEntry(entry, collisions) {
   button.dataset.unansweredUwi = String(unanswered);
   button.setAttribute('aria-current', String(entryKey(wiState.currentEntry) === entryKey(entry)));
 
-  const summary = entryTitle(entry);
+  const title = entryTitle(entry);
+  const summary = title === entry.filename ? '' : title;
   const filename = appendCell(item, 'filename-cell');
   button.textContent = entry.filename;
   filename.append(button);
@@ -158,8 +151,9 @@ function renderEntry(entry, collisions) {
     button.title = entry.target_repo;
     targetRepo.setAttribute('aria-label', `対象リポジトリ: ${entry.target_repo}`);
   }
-  const summaryCell = appendTextCell(item, 'summary-cell text-clip', summary);
-  summaryCell.title = summary;
+  const summaryCell = appendCell(item, 'summary-cell text-clip');
+  summaryCell.textContent = summary;
+  if (summary) summaryCell.title = summary;
   for (const cell of [filename, kind, status, targetRepo, summaryCell]) cell.setAttribute('role', 'cell');
   const badge = document.createElement('span');
   badge.className = 'status-chip state-badge';
@@ -199,11 +193,8 @@ function renderEntry(entry, collisions) {
     attention.textContent = 'unanswered';
     status.append(attention);
   }
-  const cooldown = document.createElement('time');
-  cooldown.className = 'row-cooldown-time secondary-text';
-  status.append(cooldown);
-  updateEntryStateDisplay(entry, button, badge, cooldown);
-  wiState.entryStateDisplays.set(entryKey(entry), {entry, button, badge, cooldown});
+  updateEntryStateDisplay(entry, button, badge, summary);
+  wiState.entryStateDisplays.set(entryKey(entry), {entry, button, badge, title: summary});
   button.addEventListener('click', event => {
     if (!isPlainPrimaryClick(event) || button.target) return;
     event.preventDefault();
@@ -250,7 +241,7 @@ function renderEntry(entry, collisions) {
   const copyCell = appendCell(item, 'row-copy-cell');
   copyCell.setAttribute('role', 'cell');
   copyCell.append(copy);
-  if (summary !== entry.filename) decorateWiReferences(summaryCell, {filename: entry.filename});
+  if (summary) decorateWiReferences(summaryCell, {filename: entry.filename});
   return item;
 }
 
@@ -450,6 +441,7 @@ function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
 }
 
 export function setDisplayMode(mode) {
+  if (wiState.displayMode !== mode) byId('wi-state-counts').hidden = true;
   wiState.displayMode = mode;
   byId('wi-mode-normal').checked = mode === 'normal';
   byId('wi-mode-search').checked = mode === 'search';

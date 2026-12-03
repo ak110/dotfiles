@@ -42,7 +42,6 @@ class Acceptance(TypedDict):
 
 class OutputPolicy(TypedDict):
     suppress_repeats: bool
-    show_total_with_delta: bool
     omit_defaults: bool
     full_guidance_once: bool
     search_guidance: str
