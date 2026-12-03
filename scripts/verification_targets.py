@@ -17,14 +17,16 @@ from pytools._internal.common import format_cli_error
 from scripts.verification_browser import ui_tests
 from scripts.verification_fixture_inputs import required_fixture_tests
 from scripts.verification_scan_rules import required_scan_tests
-from scripts.verification_script_uses import (
-    SharedBehavior,
-    registered_module_names,
+from scripts.verification_script_consumers import (
     removed_import_users,
-    required_behavior_tests,
     required_ci_input_tests,
     required_override_checks,
     required_read_tests,
+)
+from scripts.verification_script_uses import (
+    SharedBehavior,
+    registered_module_names,
+    required_behavior_tests,
     required_script_tests,
 )
 
