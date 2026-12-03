@@ -44,7 +44,7 @@ from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import delegated_session, session_registry, status_reader
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
-from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report
+from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report_failure
 from agent_toolkit._common.wait_schedule import get_cli_wait_timeout
 lazy from agent_toolkit._agents_server import agents_wait_changes
 
@@ -95,7 +95,7 @@ def _preceding_wait_next_action(journal: pathlib.Path) -> str:
 
 def fail(message: str, code: WaitExit, *, next_action: str, session_id: str | None = None) -> int:
     _LOG.info("wait_return reason=abnormal code=%d session_id=%s", code, session_id or "none")
-    report(message, next_action=next_action)
+    report_failure(message, next_action=next_action)
     return code
 
 

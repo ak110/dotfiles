@@ -284,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
                 candidate_file=args.candidate_file,
             )
         except (InputError, OSError, ValueError, subprocess.SubprocessError, _next_action.ActionableError) as error:
-            _next_action.report(
+            _next_action.report_failure(
                 str(error),
                 next_action=(
                     error.next_action
@@ -368,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
             pending = _selection.pending_lanes(selection)
             pending = _publication_pending(selection, pending, set(args.publication_lane or []), set(args.publication_wi or []))
         except (InputError, ValueError) as error:
-            _next_action.report(str(error), next_action=_FIX_CONTENT)
+            _next_action.report_failure(str(error), next_action=_FIX_CONTENT)
             return 2
         if pending:
             for row in pending:
@@ -423,7 +423,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         original_output = _output_contents(args.output) if args.output is not None else None
     except OSError as error:
-        _next_action.report(str(error), next_action="保存先を確認して同じ操作を再実行する")
+        _next_action.report_failure(str(error), next_action="保存先を確認して同じ操作を再実行する")
         return 2
     try:
         work_dir = _resolve_work_dir(args.work_dir)
@@ -596,7 +596,7 @@ def main(argv: list[str] | None = None) -> int:
             initial_assignment=args.generate,
         )
     except InputError as error:
-        _next_action.report(error.reason, next_action=error.next_action)
+        _next_action.report_failure(error.reason, next_action=error.next_action)
         return 2
     for error in errors:
         print(error.reason, file=sys.stderr)
@@ -620,7 +620,7 @@ def main(argv: list[str] | None = None) -> int:
                     lane_session_id=args.lane_session_id,
                 )
         except (OSError, ValueError) as error:
-            _next_action.report(str(error), next_action="保存先を確認して同じ統合操作を再実行する")
+            _next_action.report_failure(str(error), next_action="保存先を確認して同じ統合操作を再実行する")
             return 2
         print(f"統合結果: {args.output.resolve()}")
     # 目標の設定は先行する`check`の呼出しで検証済みのため、ここでは読込の失敗が起きない。

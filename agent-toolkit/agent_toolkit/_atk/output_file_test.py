@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import outcome, output_file
+from agent_toolkit._common import next_action
 
 
 def test_saved_streams_report_path_and_line_count(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -158,6 +159,42 @@ def test_large_saved_warning_does_not_gain_failure_preview(tmp_path: pathlib.Pat
     captured = capsys.readouterr()
     assert len(captured.err.splitlines()) == 3
     assert captured.err.startswith("標準エラー保存先: ")
+
+
+@pytest.mark.parametrize("agent", [False, True])
+def test_long_agents_logs_failure_keeps_full_body_and_action(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], agent: bool
+) -> None:
+    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    if agent:
+        monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    session_id = "invalid:" + "z" * (output_file.AUTO_SAVE_THRESHOLD_BYTES + 1)
+    code, stdout, stderr = run_atk(["agents", "logs", session_id, "--format", "markdown"], capsys)
+    assert code == 2
+    assert stdout == ""
+    reason = f"sessionの記録が見つかりません: {session_id}"
+    action = "`atk agents list --include-terminated`でsession_idを確かめてから再実行してください"
+    body = next_action.with_next_action(reason, action) + "\n"
+    if not agent:
+        assert stderr == body
+        return
+    saved, *summary = stderr.splitlines()
+    assert pathlib.Path(saved.removeprefix("標準エラー保存先: ")).read_bytes() == body.encode("utf-8")
+    assert len(stderr.encode("utf-8")) <= output_file.AUTO_SAVE_THRESHOLD_BYTES
+    assert summary[-2].startswith("失敗: sessionの記録が見つかりません: invalid:")
+    assert summary[-1] == next_action.next_action_line(action)
+
+
+def test_common_notice_does_not_replace_saved_failure(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    warning = "警告" * output_file.AUTO_SAVE_THRESHOLD_BYTES
+    with pytest.raises(SystemExit, match="2"), output_file.auto_save(lambda: tmp_path):
+        next_action.report_failure("処理が失敗した", next_action="再照会する")
+        next_action.report(warning, next_action="結果を確認する")
+        raise SystemExit(2)
+    captured = capsys.readouterr()
+    assert captured.err.splitlines()[-2:] == ["失敗: 処理が失敗した", "次の操作: 再照会する"]
 
 
 def test_multibyte_output_uses_utf8_size_and_preserves_callback(

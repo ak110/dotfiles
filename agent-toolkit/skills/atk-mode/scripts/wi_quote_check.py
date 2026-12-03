@@ -405,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.import_spec is not None and not errors:
             atomic_file.atomic_write(args.body, body)
     except (InputError, OSError, UnicodeError, json.JSONDecodeError, pydantic.ValidationError) as error:
-        _next_action.report(
+        _next_action.report_failure(
             f"失敗: {error}",
             next_action="WI本文と出所の絶対パス・内容を確かめ、取り込みでは--import-specのsource・record・line・"
             "sequence・mode・範囲を保存済みuser-eventsに合わせてから同じコマンドを再実行する",

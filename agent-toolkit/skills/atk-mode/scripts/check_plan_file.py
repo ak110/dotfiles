@@ -456,7 +456,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             errors, warnings = check_plan_set(tuple(args.plan_file), args.work_dir, **common)
     except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError) as error:
-        _next_action.report(
+        _next_action.report_failure(
             f"計画を確認するための入力を読み込めない: {error}",
             next_action=(
                 "位置引数と`--prior-plan`へ実在するUTF-8の一覧の絶対パスを、"
