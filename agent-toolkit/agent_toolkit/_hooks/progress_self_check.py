@@ -24,17 +24,18 @@ from agent_toolkit._agents_server.progress_findings import (
     transfer_status,
     transfers,
 )
-from agent_toolkit._common import display_time, markdown_headings, process_loop_session
+from agent_toolkit._common import display_time, process_loop_session
 from agent_toolkit._common.delegated_session import is_delegated
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.session_state import PROCESS_WI_STATE_KEY, read_state, update_state
 from agent_toolkit._hooks import notice as _notice
-from agent_toolkit._hooks import work_contract
 from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 from agent_toolkit._hooks.message_format import llm_notice
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import lane_cleanup, lane_records, status_resources
+lazy from agent_toolkit._common import markdown_headings
 lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
+lazy from agent_toolkit._hooks import work_contract
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server import progress_evidence
