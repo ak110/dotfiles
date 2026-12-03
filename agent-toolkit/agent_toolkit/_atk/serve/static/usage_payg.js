@@ -11,7 +11,9 @@ const currencies = {
   jpy: new Intl.NumberFormat("ja-JP", {style: "currency", currency: "JPY", maximumFractionDigits: 0}),
 };
 const view = document.getElementById("usage-payg");
+const changeBudget = document.getElementById("usage-payg-change");
 const dialog = document.getElementById("usage-payg-dialog");
+const engineChoice = document.getElementById("usage-payg-engine");
 const title = document.getElementById("usage-payg-dialog-heading");
 const target = document.getElementById("usage-payg-target");
 const input = document.getElementById("usage-payg-value");
@@ -23,36 +25,53 @@ const cancel = document.getElementById("usage-payg-cancel");
 const message = document.getElementById("usage-payg-message");
 const retry = document.getElementById("usage-payg-retry");
 const budgetStatus = document.getElementById("usage-payg-budget-status");
+const saveStatus = document.getElementById("usage-payg-save-status");
 const week = document.getElementById("usage-payg-week");
 let budgetGeneration = 0;
 let settingsGeneration = 0;
-let ratePending = false;
+let rateRequest;
 let rate;
-let budgets;
-let budgetObservedAt;
-let budgetLoading = true;
+let rateExpiry;
+const budgets = {};
+const observations = {};
+let budgetFailures = new Set();
+let budgetLoading = false;
 let editing;
 let saved;
 let saving = false;
 
-async function read(path) {
+async function read(path, decode = response => response.json()) {
   const response = await fetch(BASE_PATH + path, {signal: AbortSignal.timeout(10_000)});
   if (!response.ok) throw new Error(response.statusText);
-  return response.json();
+  return decode(response);
 }
 
-function amount(value) {
+function currentRate() {
+  return rate?.expiresAt > Date.now() ? rate : null;
+}
+
+function rateWithExpiry(value, ttl, requestedAt) {
+  return value && Number.isFinite(ttl) && ttl > 0 ? {...value, expiresAt: requestedAt + ttl * 1000} : null;
+}
+
+function setRate(value) {
+  clearTimeout(rateExpiry);
+  rate = value;
+  if (value) rateExpiry = setTimeout(renderPayg, Math.max(0, value.expiresAt - Date.now()));
+}
+
+function amount(value, includeReference = true) {
   if (!Number.isFinite(value)) return "不明";
   const usd = value > 0 && value < 0.0001 ? "USD 0.0001未満" :
     (value > 0 && value < 0.01 ? currencies.usdSmall : currencies.usd).format(value);
-  const yen = value * rate?.jpy_per_usd;
+  const yen = includeReference ? value * currentRate()?.jpy_per_usd : NaN;
   return Number.isFinite(yen) ? `${usd}（約${currencies.jpy.format(yen)}）` : usd;
 }
 
 function budgetText(value) {
   if (value === "unlimited") return "無制限";
   if (typeof value !== "string" || !value.trim() || !Number.isFinite(Number(value))) return "不明";
-  return Number(value) === 0 ? "無効（USD 0）" : amount(Number(value));
+  return Number(value) === 0 ? "無効（USD 0）" : amount(Number(value), false);
 }
 
 function row(list, label, value) {
@@ -65,68 +84,101 @@ function row(list, label, value) {
   list.append(group);
 }
 
-function render() {
+export function renderPayg() {
+  const now = Date.now();
+  let reset;
+  const notices = [];
   for (const engine of Object.keys(engines)) {
     const values = view.querySelector(`[data-payg-engine="${engine}"] dl`);
-    const budget = budgets?.[engine];
+    const budget = budgets[engine];
+    const expired = budget?.resets_at && Date.parse(budget.resets_at) <= now;
+    if (budget?.resets_at && !expired) reset = budget.resets_at;
+    const failed = budgetFailures.has(engine);
+    const observed = observations[engine];
+    if (failed || observed?.cached) {
+      const previous = budget && observed ? `前回（${formatDisplayTime(observed.at)}）の値を表示しています。` : "";
+      const failure = failed ? (previous ? "従量課金の最新額を取得できません。" : "従量課金の計上額を取得できません。") : "";
+      notices.push(`${engines[engine]}: ${failure}${previous}`);
+    }
+    const unknown = budgetLoading ? "取得中" : failed ? "不明" : "未取得";
     const budgetUsd = budget?.budget_usd;
     values.replaceChildren();
-    const known = budgetLoading && !budgets ? "取得中" : amount(budget?.used_usd);
-    row(values, "今週の推定使用額", known);
-    row(values, "実効予算", budgetLoading && !budgets ? "取得中" : budget?.unlimited === true ? "無制限" :
+    const known = budget ? amount(budget.used_usd) : unknown;
+    row(values, expired ? "前週の推定使用額" : "今週の推定使用額", known);
+    row(values, expired ? "前回の実効予算" : "実効予算", !budget ? unknown : budget.unlimited === true ? "無制限" :
       budgetUsd === 0 ? `無効（${amount(0)}）` : amount(budgetUsd));
-    if (Number.isFinite(budget?.remaining_usd)) row(values, "残額", amount(budget.remaining_usd));
+    if (!expired && Number.isFinite(budget?.remaining_usd)) row(values, "残額", amount(budget.remaining_usd));
   }
-  const reset = budgets?.claude?.resets_at || budgets?.codex?.resets_at;
+  budgetStatus.textContent = notices.join(" ");
   week.textContent = reset ? `次の区切り: ${reset.slice(0, 10)} 0:00（日本時間）` : "";
   const reference = document.getElementById("usage-payg-reference");
   reference.replaceChildren();
-  if (rate) {
+  const validRate = currentRate();
+  if (validRate) {
     const source = document.createElement("a");
     source.textContent = "欧州中央銀行";
     source.href = sourceUrl;
-    reference.append("円額は参考値（", source, `、${rate.reference_date}基準）。`);
+    reference.append("円額は参考値（", source, `、${validRate.reference_date}基準）。`);
   } else {
-    reference.textContent = rate === undefined ? "円換算の参考値を取得中。" : "円換算の参考値を取得できません。";
+    reference.textContent = rateRequest ? "円換算の参考値を取得中。" :
+      rate ? "円換算の参考値の有効期限が過ぎたため、USDで表示しています。" :
+        rate === undefined ? "円換算の参考値は未取得です。" : "円換算の参考値を取得できません。";
   }
+}
+
+export function usePaygSnapshot(snapshot, requestedAt) {
+  if (!snapshot) return;
+  for (const engine of Object.keys(engines)) {
+    if (!budgets[engine] && snapshot.budgets?.[engine] && Number.isFinite(snapshot.budget_observed_at?.[engine])) {
+      budgets[engine] = snapshot.budgets[engine];
+      observations[engine] = {at: snapshot.budget_observed_at[engine] * 1000, cached: true};
+    }
+  }
+  if (!budgetGeneration) budgetFailures = new Set(snapshot.budget_failures ?? []);
+  if (!rateRequest && rate === undefined && snapshot.rate) setRate(rateWithExpiry(snapshot.rate, snapshot.rate_ttl, requestedAt));
+  renderPayg();
 }
 
 async function updateBudget() {
   const generation = ++budgetGeneration;
   budgetLoading = true;
-  render();
+  renderPayg();
   try {
     const result = await read("/api/usage/payg-budget");
     if (generation !== budgetGeneration) return;
-    budgets = result;
-    budgetObservedAt = formatDisplayTime(Date.now());
-    budgetStatus.textContent = "";
+    budgetFailures = new Set();
+    for (const engine of Object.keys(engines)) {
+      if (result[engine] && Object.keys(result[engine]).length) {
+        budgets[engine] = result[engine];
+        observations[engine] = {at: Date.now(), cached: false};
+      } else {
+        budgetFailures.add(engine);
+      }
+    }
   } catch {
     if (generation !== budgetGeneration) return;
-    budgetStatus.textContent = budgetObservedAt ?
-      `従量課金の最新額を取得できません。前回（${budgetObservedAt}）の値を表示しています。` :
-      "従量課金の計上額を取得できません。";
+    budgetFailures = new Set(Object.keys(engines));
   }
   budgetLoading = false;
-  render();
+  renderPayg();
 }
 
-async function updateRate() {
-  if (ratePending) return;
-  ratePending = true;
-  try {
-    rate = (await read("/api/usage/exchange-rate")).rate ?? null;
-  } catch {
-    rate = null;
-  } finally {
-    ratePending = false;
-  }
-  render();
+function updateRate() {
+  if (rateRequest) return rateRequest;
+  const requestedAt = Date.now();
+  rateRequest = read("/api/usage/exchange-rate", async response => {
+    const result = await response.json();
+    return rateWithExpiry(result.rate, Number(response.headers.get("X-Atk-Rate-Ttl")), requestedAt);
+  }).then(setRate, () => setRate(null)).finally(() => {
+    rateRequest = undefined;
+    renderPayg();
+  });
+  renderPayg();
+  return rateRequest;
 }
 
 export function updatePayg() {
-  void updateBudget();
-  void updateRate();
+  return Promise.all([updateBudget(), updateRate()]);
 }
 
 function status(text, failed = false) {
@@ -182,7 +234,8 @@ async function loadSettings({preserveInput = false, retryHost = false} = {}) {
 function openEditor(engine) {
   editing = engine;
   title.textContent = `${engines[engine]}の週予算を変更`;
-  view.querySelector(`[data-payg-engine="${engine}"] .payg-notice`).textContent = "";
+  saveStatus.textContent = "";
+  saveStatus.hidden = true;
   target.replaceChildren(new Option(`起動元（${SERVE_HOST}）`, ""));
   dialog.showModal();
   void loadSettings();
@@ -195,16 +248,15 @@ async function submit(event) {
   const key = `${editing}_payg_weekly_budget_usd`;
   const raw = input.value;
   saving = true;
-  input.disabled = save.disabled = cancel.disabled = target.disabled = true;
+  input.disabled = save.disabled = cancel.disabled = target.disabled = engineChoice.disabled = true;
   save.textContent = "保存中";
   status("");
   try {
     await saveBudgetSetting(host, key, raw, saved);
     const readBack = await loadSettings();
-    const notice = view.querySelector(`[data-payg-engine="${editing}"] .payg-notice`);
     dialog.close();
-    notice.textContent = `${host || SERVE_HOST}に保存しました。${readBack ? "" : " 最新の設定を取得できませんでした。"}`;
-    notice.scrollIntoView({block: "nearest"});
+    saveStatus.hidden = false;
+    saveStatus.textContent = `${engines[editing]}の週予算を${host || SERVE_HOST}に保存しました。${readBack ? "" : " 最新の設定を取得できませんでした。"}`;
     if (!host) void updateBudget();
   } catch (error) {
     if (error.status === 409) await loadSettings({preserveInput: true});
@@ -212,16 +264,19 @@ async function submit(event) {
   } finally {
     saving = false;
     save.textContent = "保存";
-    target.disabled = cancel.disabled = false;
+    target.disabled = cancel.disabled = engineChoice.disabled = false;
     input.disabled = save.disabled = saved === undefined;
   }
 }
 
 export function initializePayg() {
-  view.querySelectorAll("[data-payg-engine] button").forEach(button => {
-    button.addEventListener("click", () => openEditor(button.closest("[data-payg-engine]").dataset.paygEngine));
+  changeBudget.addEventListener("click", () => openEditor(engineChoice.value));
+  engineChoice.addEventListener("change", () => {
+    editing = engineChoice.value;
+    title.textContent = `${engines[editing]}の週予算を変更`;
+    void loadSettings();
   });
-  render();
+  renderPayg();
   form.addEventListener("submit", submit);
   target.addEventListener("change", () => { void loadSettings(); });
   retry.addEventListener("click", () => {
