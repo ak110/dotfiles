@@ -21,6 +21,7 @@ import contextlib
 import importlib
 import io
 import json
+import logging
 import os
 import pathlib
 import sys
@@ -358,7 +359,7 @@ def _invoke_module(
             sys.stdout.flush()
         except OSError as exc:
             # 一部が出力済みか分からないため、同じ出力先へ診断用のJSONを追加しない。  pyfltr: allow-comment
-            print(f"フックの応答を標準出力へ書き出せません: {exc}", file=sys.stderr)
+            logging.getLogger(__name__).error("フックの応答を標準出力へ書き出せません: %s", exc)
             return 1
         if response is not None:
             system_message = response.get("systemMessage")

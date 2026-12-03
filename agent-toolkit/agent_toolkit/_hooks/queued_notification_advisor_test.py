@@ -245,7 +245,7 @@ def _run_stop_entry(entry: str, payload: str) -> int:
 
 
 @pytest.mark.parametrize("entry", ("module", "launcher"))
-def test_failed_flush_leaves_notice_pending_for_the_next_stop(tmp_path, monkeypatch, capsys, entry: str) -> None:
+def test_failed_flush_leaves_notice_pending_for_the_next_stop(tmp_path, monkeypatch, capsys, caplog, entry: str) -> None:
     session = "1cd5480a-92b1-4c1f-8ac5-db1d9d8fa934"
     transcript = _write_transcript(tmp_path, [_queue("enqueue", _notification("retry-flush"))])
     payload = json.dumps({"session_id": session, "hook_event_name": "Stop", "transcript_path": str(transcript)})
@@ -263,7 +263,8 @@ def test_failed_flush_leaves_notice_pending_for_the_next_stop(tmp_path, monkeypa
     assert "queued_notification_notified_ids" not in read_state(session)
     observed = capsys.readouterr()
     assert not observed.out
-    assert ("出力先が閉じた" in observed.err) is (entry == "launcher")
+    assert not observed.err
+    assert ("出力先が閉じた" in caplog.text) is (entry == "launcher")
 
     assert _run_stop_entry(entry, payload) == 0
     assert "retry-flush" in notice.output_text(json.loads(capsys.readouterr().out))
