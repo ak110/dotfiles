@@ -6,6 +6,7 @@ import logging
 import logging.handlers
 import re
 import subprocess
+import sys
 import threading
 import types
 from pathlib import Path
@@ -279,14 +280,14 @@ class TestRun:
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         """HTTP Request行、claude CLIの実行記録、対象外OSのステップ、開始行を画面から外し、永続ログへ残す。"""
-        monkeypatch.setattr(post_apply.sys, "platform", "linux")
         monkeypatch.setattr(common, "resolve_executable", lambda name, **_kwargs: Path(name))
         monkeypatch.setattr(
             common,
             "run_subprocess",
             lambda cmd, **_kwargs: subprocess.CompletedProcess(cmd, 0, "", ""),
         )
-        windows_calls: list[str] = []
+        skipped_calls: list[str] = []
+        other_platform = "linux" if sys.platform == "win32" else "win32"
 
         def http_step() -> post_apply_outcome.PostApplyOutcome:
             logging.getLogger("httpx").info('HTTP Request: GET https://example.invalid "HTTP/1.1 200 OK"')
@@ -301,7 +302,7 @@ class TestRun:
             post_apply._StepSpec("HTTPを使う工程", http_step),  # noqa: SLF001
             post_apply._StepSpec("claudeを使う工程", claude_step),  # noqa: SLF001
             post_apply._StepSpec(  # noqa: SLF001
-                "Windows専用工程", _make_step("windows", windows_calls), platforms=("win32",)
+                "別のOS専用工程", _make_step("別のOS専用工程", skipped_calls), platforms=(other_platform,)
             ),
         ]
 
@@ -309,12 +310,12 @@ class TestRun:
             post_apply.main(runner=lambda: post_apply.run(steps))
 
         assert exc_info.value.code == 0
-        assert not windows_calls
+        assert not skipped_calls
         out = capsys.readouterr().out
         assert "HTTP Request:" not in out
         assert "claude: exec:" not in out
         assert "claude: exit" not in out
-        assert "Windows専用工程" not in out
+        assert "別のOS専用工程" not in out
         lines = out.splitlines()
         assert "  [1/3] HTTPを使う工程" not in lines
         assert "  [2/3] claudeを使う工程" not in lines
@@ -328,7 +329,7 @@ class TestRun:
         assert "claude: exec: plugin list" in log_text
         assert "claude: exit 0: plugin list" in log_text
         assert "[1/3] HTTPを使う工程\n" in log_text
-        assert "[3/3] Windows専用工程: 実行中のOSは対象外のため実行しない" in log_text
+        assert "[3/3] 別のOS専用工程: 実行中のOSは対象外のため実行しない" in log_text
 
     def test_main_exits_1_on_failure(self):
         """失敗があれば main() は SystemExit(1) で終了する。"""
