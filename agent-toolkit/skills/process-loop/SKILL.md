@@ -12,7 +12,8 @@ description: >
 統括は配分と検収だけを行い、製品の編集・検証・統合（merge）・公開（push、リリース）は規模によらずレーン担当と公開担当へ出す（2026-12-01のユーザー回答）。
 登録リポジトリとそのworktreeへのファイル編集とgitの書き込みはhookが遮断する。
 `inspect`で起動された点検担当は、この本文を使わず`agent-toolkit:process-loop/references/periodic-inspection.md`だけを読んで従う。
-統括の起動形、turn終了、再開、外部制御を説明・提案・変更する時は、engineと起動形ごとの違いを取り違えないよう`agent-toolkit:process-loop/references/orchestrator-runtime.md`を全文読む。
+統括の起動形・turn終了・再開を説明、提案、変更する時は`agent-toolkit:process-loop/references/orchestrator-runtime.md`を読む。
+引き継ぎ・中断・外部制御は`agent-toolkit:process-loop/references/orchestrator-recovery.md`の該当節を使う。
 
 ## 固定の手順
 
@@ -29,13 +30,15 @@ description: >
    再配分でもその前に未処理の是正を原本で照合する。
    process-wiで対象ごとの設定・認可と候補を確かめ、配分はprocess-wiのall-reposの「開始と振り分け」で行う。
    新着と未着手の取り込みは`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で判定する。
-   交代・再開直後や、枠が空いた時は、`agent-toolkit:process-loop/references/orchestrator-runtime.md`「着手可能な未割当の照合」で現行の選定原本とキューを確かめる。
+   交代・再開直後や、枠が空いた時は、`agent-toolkit:process-loop/references/orchestrator-recovery.md`「着手可能な未割当の照合」で現行の選定原本とキューを確かめる。
    同じファイルを編集する候補は既存レーンへの合流から比べ、既存レーンに加えられる候補は上限を理由に延期しない。
    通常の担当を起動する前に、下の「後続に使う改善の先行」の要否を判断する。
 3. 計画と統合の返却を`agent-toolkit:process-wi/references/lane-receipt.md`で検収し、結論を左右する原本の所在を既存の返答に添える。
    処理中に見つけた不良と配下の報告は`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」で扱い、致命的な不良は区切りを待たせない。
+   点検が届けたレーンの未完了候補と、中間・統合返却の直後に残るWIは、lane-receiptの「レーンの残作業を再開する」で確かめる。
    WIの起草を任せる時は`agent-toolkit:delegate/roles/add-wi.parent.md`「渡す入力」に従う。
-4. 統合済みで公開できる変更があるか、publish・release_checkの項目を受けたら、process-wiの公開工程の「独立した公開単位」で対象ごとに公開担当を起動し、返却を検収する。
+4. 統合済みの変更やpublish・release_checkの項目は`agent-toolkit:process-loop/references/orchestrator-publication.md`「継続中の公開と更新」で確かめる。
+   未処置で通常pushの前提を満たす公開候補は、process-wiの公開工程の「独立した公開単位」へ渡す。
    公開を待つ間もレーンの処理と統合を続ける。
    利用環境のcheckoutが追う系統への公開（その系統へのpushとCIの成功、リリースを追う環境ではリリース）を検収したら、利用環境へ反映する。
    process-wiの公開工程の「公開状態の検収と再起動」で反映（dotfilesでは`update-dotfiles`）の成功を確かめ、公開担当が同じホストで成功済みでなければ統括が実行する。
@@ -63,14 +66,14 @@ description: >
 2. 反映を確かめる前に新たに渡すのは、先行群と、進行を止める不良として「処理中に見つけた不良の扱い」でその場で直すと決めたWIだけである。
    既に着手した作業は止めず、稼働中の担当への追送にも変更後の着手可能な集合を示す。
 3. 先行群の公開とCIの成功、後続が使う配布物の版と接続の反映を確かめてから、後続担当をその版で起動する。
-   先行群の公開単位と検収の原本を記録する方法は、`agent-toolkit:process-loop/references/orchestrator-runtime.md`「先行公開の照合」に従う。
+   先行群の公開単位と検収の原本を記録する方法は、`agent-toolkit:process-loop/references/orchestrator-publication.md`「先行公開の照合」に従う。
    稼働中の担当に後続を渡すのは、その担当も新しい版を読み直したと確認できる時に限り、確認できなければ後任を起動する。
 4. CIの失敗や未反映は既存の公開・更新の復旧手順で是正する。
    見通しが立たず先行を続ける不利益が大きければ、取りやめの理由と未完了分を記録し、先行成果が必須のWI以外を通常の起動順へ戻す。
 
 ## 中断と再開
 
-- `abort`の通知かユーザーの中断を受けた時と、`--once`の単回実行を終える時は、`agent-toolkit:process-loop/references/orchestrator-runtime.md`「中断と終了」に従って完了報告し、終了する。
+- `abort`の通知かユーザーの中断を受けた時と、`--once`の単回実行を終える時は、`agent-toolkit:process-loop/references/orchestrator-recovery.md`「中断と終了」に従って完了報告し、終了する。
 - 交代では完了報告を作らず、配下を止めない。
   後任の起動は起動コマンドが担う。
 - 中断で退避するレーンの一時commit、手動の再開（`atk wi process-loop resume`）と再開時の読み戻しも同じ「中断と終了」に従う。
