@@ -88,6 +88,36 @@ def test_document_consumers_are_required_by_both_verification_operations(
     assert (result.run_id is not None) is include
 
 
+def test_integration_and_consumer_argv_cover_the_implicit_fixture(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = "conftest.py"
+    consumer = "pytools/post_apply_logging_test.py"
+    root = init_repository(tmp_path / "repo", files={source: "", consumer: ""}, commit_message="基点")
+    base = run_git(root, "rev-parse", "HEAD").stdout.strip()
+    (root / source).write_text("isolate_development_state = isolation.isolate_development_state\n", encoding="utf-8")
+    commit_all(root, "隔離を登録")
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    assert pyfltr_precommit.main(["--consumer-tests", "--against", base]) == 0
+    assert json.loads(capsys.readouterr().out)["cross_contracts"] == [
+        {"test": consumer, "reason": "pytest-isolation:automatic-sweep"}
+    ]
+    argv = ["run", "--no-always-targets", source]
+    assert pyfltr_precommit.main(["--check-argv", json.dumps(argv), "--against", base]) == 1
+    assert consumer in capsys.readouterr().err
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_import_check", lambda root: 0)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_duplicate_check", lambda root, paths: 0)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_integration_static", lambda *args: 0)
+
+    def cross_checks(tool: str, root: pathlib.Path, scope: dict[str, set[str]]) -> int:
+        assert scope == {"pytest": {consumer}}
+        return 1
+
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", cross_checks)
+    assert pyfltr_precommit.main(["--integration-cross-contracts", base]) == 1
+
+
 @pytest.mark.parametrize("base_given", [False, True], ids=["individual", "composed"])
 def test_scan_contract_required_in_scoped_argv_and_run(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], base_given: bool

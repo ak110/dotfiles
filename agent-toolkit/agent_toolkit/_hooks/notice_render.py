@@ -50,6 +50,14 @@ def progress_self_check(*, elapsed: str | None, previous: str | None, substance:
     return NoticeText(elapsed_text + previous_text + substance + answered)
 
 
+def new_wi_progress(*, count: int, confirmed: bool, example: str | None, detail_command: str | None) -> str:
+    text = (templates.NEW_WI_TOTAL if confirmed else templates.NEW_WI_PARTIAL).format(count=count)
+    if detail_command is None:
+        return text + "。"
+    sample = templates.NEW_WI_EXAMPLE.format(filename=example) if example is not None else ""
+    return f"{text}（{sample}{templates.NEW_WI_DETAIL.format(command=detail_command)}）。"
+
+
 def awaiting_result_summary(awaiting: dict[str, int]) -> str:
     return ", ".join(
         templates.ASSEMBLY["AWAITING_RESULT_SUMMARY_BODY"].format(identifier=identifier, seconds=seconds)
