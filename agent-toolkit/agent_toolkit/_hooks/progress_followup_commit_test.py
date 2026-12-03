@@ -177,7 +177,7 @@ def test_progress_cli_and_hook_read_committed_state_while_separate_process_holds
             point, answered, _ = progress_self_check._new_wi_text(  # pylint: disable=protected-access
                 _SESSION, _SESSION, time.time(), {}
             )
-            assert revision in point and "同期先の最新版かは未確認" in point
+            assert revision in point and "同期先の先端と一致するかは未確認" in point
             assert all(label in point for label in ("adopted ", "統合済み（観測待ち）", "新規", "処理可能の残り", "律速の観測"))
             assert _QUESTION in answered
             assert _QUESTION in {row.filename for row in listing.progress_new_wis(_SESSION) or () if row.answered_inbox}

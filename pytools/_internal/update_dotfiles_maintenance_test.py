@@ -154,7 +154,7 @@ def test_windows_update_keeps_other_tools_and_retries_gcloud_only_after_privileg
     assert len(attempts) == 2 and all(not attempt.parent.exists() for attempt in attempts)
     assert ("miseで導入済みのgcloudを保持" if existing else "miseでは未導入のまま") in caplog.text
     assert ("mise ls --installed gcloud" in caplog.text) is existing
-    assert ("mise exec gcloud@導入済みの版 -- gcloud --version" in caplog.text) is existing
+    assert ("mise exec gcloud@導入済みのバージョン -- gcloud --version" in caplog.text) is existing
     assert "組織管理端末" in caplog.text
     blocked = False
     calls.clear()

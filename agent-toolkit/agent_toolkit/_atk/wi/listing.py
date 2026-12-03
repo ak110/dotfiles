@@ -757,7 +757,7 @@ def _progress_rows(
                     or not _progress_source.matches_processing_claim(scope.private_notes, path, body, scope.revision, claim)
                 ):
                     category = "pending_merge" if source == "implement" and has_branch else "new_wi"
-                    why = f"{scope.repository.key} / {path.name}: コミット済みWIとセッションの着手記録を照合できない"
+                    why = f"{scope.repository.key} / {path.name}: 着手記録を照合できない（コミット済みWIとの比較）"
                     uncertain[category].append(why)
                     if merge:
                         uncertain["tracked_merge"].append(why)
