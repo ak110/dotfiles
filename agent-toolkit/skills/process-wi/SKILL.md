@@ -45,7 +45,7 @@ description: >
 - 対象がGitHub上にある時は、選定の前に`agent-toolkit:process-wi/references/process-wi-review-audit.md`で自動コードレビュー監査の要否を決める。
 - レーンの専用worktreeを作成・再利用・回収する時と、後段レーンの先行調査をする時は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`に従う。
 - レーンの起動・実装と採否は`agent-toolkit:process-wi/references/process-wi-lanes.md`、統合・回復・完了は`agent-toolkit:process-wi/references/process-wi-lane-integration.md`に従う。
-  統合の許可と受領は`agent-toolkit:process-wi/references/lane-receipt.md`に従う。
+  統合の許可は`agent-toolkit:process-wi/references/lane-receipt.md`、指示と完了の検収は`agent-toolkit:process-wi/references/lane-integration-receipt.md`に従う。
   担当からの返却の受領と検収の条件は`agent-toolkit:process-wi/references/lane-receipt.md`にある。
 - レーン担当として計画・実装・実行レビュー・統合準備を進める時は`agent-toolkit:process-wi/references/process-wi-execution.md`に従う。
   統合の引数、manifest、計画の最終化、AWIの終了は`agent-toolkit:process-wi/references/lane-integration-format.md`にある。
@@ -148,7 +148,7 @@ GitHub CopilotのレビューとDependabotアラートの監査はリポジト�
 
 1. メインは選定の時にAWIとUWIの原文を読み、選定の後は構造化した出力、計画が列挙したWIの本文、工程境界の出力、レビュー指摘管理表の状態、統合結果を主に読む。
    他の節や実装差分は、エスカレーション、ユーザーへの対応、レビューの収束、メイン自身の調査・修正に必要な時に読み、レーン担当と実行レビューの担当の判断を同じ本文から組み立て直すことは避ける（努力目標。判断の重複を防ぐ）。
-   統合時の文書変更のうち今回分の照合と累積からの再取得は、`agent-toolkit:process-wi/references/lane-receipt.md`に従う。
+   統合時の文書変更のうち今回分の照合と累積からの再取得は、`agent-toolkit:process-wi/references/lane-integration-receipt.md`に従う。
 2. 処理対象WIに含めた理由、除外した理由、選定の構成を尋ねられた時は、`agent-toolkit:process-wi/references/process-wi-selection-explanation.md`に従い、保存済みの選定結果と判断の内容から根拠と適用の限界を説明する。
 
 ## 一時停止

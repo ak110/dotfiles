@@ -161,6 +161,17 @@ def test_session_start_delegated_requests_reread_only_after_compaction(
     assert rules_context.SUBAGENT_PLAYBOOK_PATH.is_file()
 
 
+def test_delegated_compaction_reuses_owned_contract_length_notice(tmp_path):
+    path = tmp_path / "own.md"
+    body = "長" * 4001
+    path.write_text(body, encoding="utf-8")
+    expected = rules_context.work_contract.length_notice(path, body)
+    assert expected and expected in rules_context.delegated_compact_notice(None, path)
+    assert body not in rules_context.delegated_compact_notice(None, path)
+    path.write_bytes(b"\xff")
+    assert "作業契約が4000文字を超えています" not in rules_context.delegated_compact_notice(None, path)
+
+
 def test_builtin_child_compaction_keeps_main_records_and_points_to_its_own_temp(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
