@@ -32,7 +32,7 @@ from agent_toolkit._agents_server.responses import excluded_candidate_payload
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import codex_models, startup_features, task_documents, usage_settings
+from agent_toolkit._common import codex_models, connection_limit, startup_features, task_documents, usage_settings
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
@@ -234,6 +234,13 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             )
         except ValueError as error:
             raise ActionableError(str(error), next_action=MODEL_TYPE_NEXT_ACTION) from error
+        if limit := connection_limit.current():
+            candidates = [candidate for candidate in candidates if candidate[0] == limit.engine]
+            if not candidates:
+                raise ActionableError(
+                    f"起点で指定した {limit.to_environment()} に一致する起動候補がありません。",
+                    next_action=f"{limit.engine} のモデル候補を指定する",
+                )
         preferred = candidates[0] if candidates else None
         unsupported = dict(excluded_candidates or {})
         candidates = [candidate for candidate in candidates if candidate not in unsupported]
@@ -288,6 +295,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
         record_only: bool = False,
         cwd: str | None = None,
     ) -> dict[str, Any]:
+        await run_file_operation(connection_limit.require_session_scope, session_id, self._state_root())
         current = await self.resolve_handoff_predecessor(session_id)
         predecessor = SessionResumeState.from_session(current) if isinstance(current, SessionState) else current
         assert predecessor.model_type is not None

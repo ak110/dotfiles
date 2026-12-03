@@ -38,6 +38,20 @@ def build_session_argv(
     codex_provider: str | None = None,
     claude_connection: _connection.Connection | None = None,
 ) -> tuple[list[str], pathlib.Path | None, Callable[[_registry.PublicationState], None] | None]:
+    subscription_only = getattr(args, "cli_subscription", False)
+    if subscription_only:
+        if orchestrator == "claude":
+            confirmed = claude_connection is not None and claude_connection.kind == "subscription"
+        else:
+            confirmed = orchestrator == "codex" and codex_provider == _codex_connection.SUBSCRIPTION_PROVIDER
+        if not confirmed:
+            raise ValueError("--cli-subscriptionではサブスクリプション接続だけを起動できます。")
+        if orchestrator == "codex":
+            prepared_codex = _codex_connection.subscription_environment(env)
+            if not _codex_connection.chatgpt_login(prepared_codex):
+                raise ValueError("--cli-subscriptionで使うには、codex loginでChatGPTにログインしてください。")
+            env.clear()
+            env.update(prepared_codex)
     env.pop(_pl_env.PROCESS_LOOP_SESSION_ID_ENV, None)
     env[_coordinator_identity.ONCE_ENV] = "1" if getattr(args, "once", False) else "0"
 
@@ -62,7 +76,8 @@ def build_session_argv(
             for diagnostic in choices.warnings:
                 print(diagnostic, file=sys.stderr)
             connection = choices.require_first()
-        connection = _connection.apply_current_settings(connection, role="cli", env=env, cli=True)
+        if not subscription_only:
+            connection = _connection.apply_current_settings(connection, role="cli", env=env, cli=True)
         prepared = _connection.connection_environment(env, connection)
         # 対話起動は未承認の環境APIキーで確認画面を表示するため、helperから取得する。
         if connection.kind != "inherit":

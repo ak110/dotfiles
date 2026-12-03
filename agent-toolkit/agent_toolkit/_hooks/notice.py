@@ -179,7 +179,7 @@ def output_text(response: dict) -> str:
 
 
 def emit_response(response: dict) -> None:
-    print(json.dumps(response, ensure_ascii=False))
+    print(json.dumps(response, ensure_ascii=False), flush=True)
     # 出力後の記録障害を再送すると単一JSONの契約を破る。未記録の通知は次回再通知できる。
     with contextlib.suppress(Exception):
         record_delivery(output_text(response))

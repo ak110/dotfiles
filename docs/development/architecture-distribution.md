@@ -18,7 +18,11 @@ OpenCodeの対話ホストには、同じ原本からスキルと入口の起動
 dotfilesはClaude Code・Agent Plugins向けの`agent-toolkit/`を元にし、Codex向けには`agent-toolkit-codex/`を生成する。
 `agent-toolkit-codex/`はAgent Plugins用の直下`plugin.json`と`mcp.json`を除き、`.codex-plugin/plugin.json`、hook、skill、Python実装、lockfileその他の実行資源を通常ファイルとして含む。
 Codex 0.154.0はプラグイン導入時にsourceをsnapshotするため、`agent-toolkit-codex/`は相対シンボリックリンクを含めない。
-`.agents/plugins/marketplace.json`だけが`./agent-toolkit-codex`を参照し、Claude CodeとAgent Pluginsは引き続き`agent-toolkit/`を参照する。
+作業ツリーの`.agents/plugins/marketplace.json`は開発用の`ak110-dotfiles-development`を公開する。
+通常更新が明示登録する`.local-plugin-marketplace/`内の同名ファイルは正規の`ak110-dotfiles`を公開する。
+両方が`./agent-toolkit-codex`を参照してもプラグインIDは異なり、作業ツリーを開くだけでは正規IDのcacheを置き換えない。
+単体インストーラーのGitHub登録は`.claude-plugin/marketplace.json`と公開されているプラグイン実体だけを取得する。
+Claude CodeとAgent Pluginsは引き続き`agent-toolkit/`を参照する。
 
 `atk-hook`はlive sessionが保持する`PLUGIN_ROOT`を優先し、その変数が指す版付きCodex cacheが欠落した場合は、Claude Code側に残る同版cacheを同じCodex絶対パスへ原子的に復旧する。
 同版が無い場合はClaude Codeの現行導入版からhookを起動し、編集途中のdotfiles作業ツリーは自動fallbackに使わない。

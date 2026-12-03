@@ -93,6 +93,7 @@ class ProbeContext:
     validate_environment: Callable[[Mapping[str, str], Mapping[str, str]], None] | None = None
 
     role: str = "orchestrate"
+    subscription_only: bool = False
 
 
 def _notify(context: ProbeContext, message: str, next_action: str | None = None) -> None:
@@ -195,6 +196,10 @@ def select_available_with_provider(
     Codexの上限は次候補を先に試し、全候補失敗時に最も早い解除まで待って先頭から判定する。
     待機の回数と総時間に上限を置かない。上限を含まない全候補の失敗は`NoAvailableCandidateError`を送出する。
     """
+    if context.subscription_only:
+        candidates = [item for item in candidates if item[0] in {"claude", "codex"}]
+        if not candidates:
+            raise NoAvailableCandidateError("process-loop", 1, "--cli-subscriptionではClaudeかCodexの候補が必要です。")
     probe_models: dict[str, str] = {}
     role = context.role
     two_pass = role == "orchestrate"
@@ -204,6 +209,12 @@ def select_available_with_provider(
         nonlocal missing_claude
         if not any(engine == "claude" for engine, _, _ in candidates):
             return ()
+        if context.subscription_only:
+            try:
+                return (_connection.configured_connection("subscription", env=env, interactive=True),)
+            except ValueError as error:
+                missing_claude = error
+                return ()
         choices = _connection.candidates(role, env=env, cli=True, payg_mode=payg_mode)
         for diagnostic in choices.warnings:
             _notify(context, diagnostic, "Claude接続設定を確認する")
@@ -222,6 +233,17 @@ def select_available_with_provider(
         return conns
 
     def _codex_provs(payg_mode: str) -> tuple[str | None, ...]:
+        if context.subscription_only:
+            if not any(engine == "codex" for engine, _, _ in candidates):
+                return ()
+            if _codex_connection.chatgpt_login(_codex_connection.subscription_environment(env)):
+                return (_codex_connection.SUBSCRIPTION_PROVIDER,)
+            _notify(
+                context,
+                "--cli-subscriptionで使えるCodexのサブスクリプション接続がありません。",
+                "codex loginでChatGPTにログインする",
+            )
+            return ()
         if payg_mode == "only":
             if not _codex_connection.managed():
                 return ()
@@ -490,12 +512,14 @@ def _probe_candidate_owned(
     settings: str | None = None
     try:
         probe_env = _probe_env(env, orchestrator)
+        if context.subscription_only and orchestrator == "codex":
+            probe_env = _codex_connection.subscription_environment(probe_env)
         if orchestrator not in probe_models:
             probe_models[orchestrator] = _probe_model(orchestrator)
         provider_arguments = (
             (
                 *_codex_connection.provider_arguments(codex_provider),
-                *_codex_connection.probe_definition_arguments(codex_provider, env),
+                *(() if context.subscription_only else _codex_connection.probe_definition_arguments(codex_provider, env)),
             )
             if codex_provider
             else ()
@@ -510,7 +534,8 @@ def _probe_candidate_owned(
                 for diagnostic in choices.warnings:
                     _notify(context, diagnostic, "Claude接続設定を確認する")
                 connection = choices.require_first()
-            connection = _connection.apply_current_settings(connection, role=context.role, env=env, cli=True)
+            if not context.subscription_only:
+                connection = _connection.apply_current_settings(connection, role=context.role, env=env, cli=True)
             probe_env = _connection.connection_environment(probe_env, connection)
             if context.validate_environment is not None:
                 context.validate_environment(env, probe_env)

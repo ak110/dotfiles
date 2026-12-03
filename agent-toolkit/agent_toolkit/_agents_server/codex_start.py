@@ -30,7 +30,7 @@ from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, Resum
 from agent_toolkit._atk import codex_connection
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk.usage_limit_policy import should_wait
-from agent_toolkit._common import display_time, startup_features, usage_observation, usage_settings
+from agent_toolkit._common import connection_limit, display_time, startup_features, usage_observation, usage_settings
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -322,9 +322,7 @@ class CodexStartMixin:
                                 auth=selection.auth,
                                 quota_workspace=selection.quota_workspace,
                                 auth_observed_at=selection.auth_observed_at,
-                                subscription=(
-                                    await run_file_operation(codex_connection.subscription_provider_for, candidate) is not None
-                                ),
+                                subscription=(selection.subscription if candidate == selection.primary else False),
                             )
                             thread_response = await _send_with_service_tier(
                                 client,
@@ -391,6 +389,9 @@ class CodexStartMixin:
     ) -> SessionState:
         validate_cwd(cwd)
         validate_model_effort(model, effort)
+        if limit := connection_limit.current():
+            kind = codex_connection.recorded_explicit_kind(model_provider, subscription_provider)
+            limit.require_match("codex", kind)
         client = await self._acquire_owned_client(session_id, launch_kind, handoff_prompt)
         session = SessionState(
             session_id=session_id,

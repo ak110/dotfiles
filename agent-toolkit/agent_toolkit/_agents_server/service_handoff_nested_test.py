@@ -12,6 +12,10 @@ from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
     agents_wait,
+    backends,
+    child_environment,
+    codex_weekly_reserve,
+    launch_requests,
     mcp_tools,
     service_transport,
     shared_layout,
@@ -22,8 +26,8 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_context import Conversation
 from agent_toolkit._agents_server.service_publication_test import _coordinator
-from agent_toolkit._common import delegated_session, runtime_environment, session_registry
-from agent_toolkit._testing.agents_server_support import _complete
+from agent_toolkit._common import connection_limit, delegated_session, runtime_environment, session_registry
+from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -168,3 +172,102 @@ async def test_an_outer_handoff_does_not_change_the_lane_that_collects_two_child
         for item in service.managers.conversations.values():
             item.manager.sessions.clear()
             await item.manager.close()
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_public_service_preserves_scoped_launches_across_nested_conversations(tmp_path, monkeypatch):
+    async def no_probe(*_args):
+        return None
+
+    monkeypatch.setattr(codex_weekly_reserve, "current", no_probe)
+    monkeypatch.setattr(launch_requests, "check_plugin_commands", no_probe)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
+    target = {
+        "generation": "current",
+        "epoch": 1,
+        "server_instance": "isolated",
+        "process": service_transport.process_identity(os.getpid()),
+    }
+    service = _coordinator(tmp_path / "services" / "agents-server", target)
+    monkeypatch.setattr(service, "_current", lambda: target)
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    monkeypatch.setattr(session_registry, "owner_server_instance", lambda: target["server_instance"])
+    original_create = service.managers._create_conversation
+    observed = {}
+    unavailable = []
+    continued = []
+
+    class IsolatedBackend(FakeBackend):
+        async def start(self, *args, **kwargs):
+            limit = connection_limit.current()
+            if args[2] == "unavailable":
+                unavailable.append((self.engine, limit))
+                raise backends.StartCandidateUnavailable("隔離した利用不能")
+            session = await super().start(*args, **kwargs)
+            self.sessions.pop(session.session_id)
+            session.session_id = uuid.uuid4().hex
+            self.sessions[session.session_id] = session
+            session.model_output_observed = True
+            if limit == ("codex", "subscription"):
+                session.codex_model_provider = session.codex_subscription_provider = "openai"
+            elif limit == ("claude", "subscription"):
+                session.claude_connection = "subscription"
+            observed[session.session_id] = (self.engine, limit, child_environment.inherited())
+            return session
+
+        async def send_message(self, session, prompt):
+            continued.append((session.session_id, connection_limit.current()))
+            return await super().send_message(session, prompt)
+
+    async def create(*args, **kwargs):
+        conversation = await original_create(*args, **kwargs)
+        for engine in ("claude", "codex"):
+            install_backend(conversation.manager, engine, IsolatedBackend(conversation.manager.sessions, engine))
+        return conversation
+
+    monkeypatch.setattr(service.managers, "_create_conversation", create)
+    configured = "codex:test/medium,claude:test/medium"
+    env = {
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+        "XDG_STATE_HOME": str(tmp_path),
+        "LOCALAPPDATA": str(tmp_path),
+        "AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL": configured,
+    }
+
+    async def call(environment, identifier, name, **arguments):
+        caller = runtime_environment.CallerContext({**environment, "CODEX_THREAD_ID": identifier}, tmp_path)
+        with runtime_environment.bind(caller):
+            result = await service.call_tool(None, CallToolRequestParams(name=name, arguments=arguments))
+        assert not result.is_error and result.structured_content is not None, result
+        return result.structured_content
+
+    async def start(environment, identifier):
+        return await call(environment, identifier, "start", mode="explore", cwd=str(tmp_path), prompt="隔離した作業")
+
+    async with service.managers:
+        codex_result, claude_result, ordinary_result = await asyncio.gather(
+            start({**env, connection_limit.ENV: "codex:subscription"}, "test-codex-root"),
+            start({**env, connection_limit.ENV: "claude:subscription"}, "test-claude-root"),
+            start(env, "test-ordinary-root"),
+        )
+        for response, engine in ((codex_result, "codex"), (claude_result, "claude")):
+            child = response["session_id"]
+            expected = (engine, "subscription")
+            started_engine, pin, child_env = observed[child]
+            assert (started_engine, pin) == (engine, expected)
+            grandchild = await start(child_env, child)
+            assert observed[grandchild["session_id"]][:2] == (engine, expected)
+            without_marker = {k: v for k, v in child_env.items() if k != connection_limit.ENV}
+            fallback_env = {
+                **without_marker,
+                "AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL": "codex:unavailable/medium,claude:unavailable/medium," + configured,
+            }
+            reconnected = await start(fallback_env, child)
+            assert observed[reconnected["session_id"]][:2] == (engine, expected)
+            assert unavailable[-1] == (engine, expected)
+            followup = await call(without_marker, child, "send_message", session_id=grandchild["session_id"], prompt="続き")
+            assert followup["delivery"] in {"steered", "reply_started"}
+            assert continued[-1] == (grandchild["session_id"], expected)
+        assert observed[ordinary_result["session_id"]][:2] == ("codex", None)
