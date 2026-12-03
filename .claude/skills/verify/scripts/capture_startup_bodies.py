@@ -295,7 +295,33 @@ def _task_inputs(role: str, tmp_path: pathlib.Path) -> dict[str, str]:
         head = subprocess.run(
             ["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
         ).stdout.strip()
-        values.update({"レビュー基準": "WI", "WI記録": str(dummy), "開始時のHEAD": head})
+        wi = tmp_path / "20260101-000000-001.md"
+        condition = "実行レビューへの起動本文を採取できる。"
+        wi.write_text(
+            "---\ntype: awi\nsource: fix\nstate: processing\ntarget_repo: github.com/example/verify\n---\n\n"
+            "# 起動本文の採取\n\n## 反映内容と反映先\n- 起動前の入力照合を通す。\n\n"
+            f"## 完成条件\n- {condition}\n",
+            encoding="utf-8",
+        )
+        originals = tmp_path / "wi-originals.json"
+        originals.write_text(json.dumps({wi.name: str(wi)}), encoding="utf-8")
+        contract = tmp_path / "review-contract.md"
+        contract.write_text(
+            "| WI | 条件番号 | 区分 | 内容 | 出典 |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            f"| {wi.name} | 2 | 主要完成状態 | 起動前の入力照合を通す。 | 反映内容1 |\n"
+            f"| {wi.name} | 1 | 補足条件 | {condition} | 完成条件1 |\n",
+            encoding="utf-8",
+        )
+        values.update(
+            {
+                "レビュー基準": "WI",
+                "WI記録": f"対象WI: {wi.name}",
+                "開始時のHEAD": head,
+                "評価用WI原本": str(originals),
+                "review_contract": str(contract),
+            }
+        )
     if role == "reader-fit-review":
         values.update(
             {
