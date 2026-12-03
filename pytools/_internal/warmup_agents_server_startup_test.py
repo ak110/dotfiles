@@ -34,17 +34,29 @@ from pytools._internal.warmup_agents_server import _check_startup as _CHECK_STAR
 _PLUGIN_ROOT = pathlib.Path(plugin_environment.__file__).resolve().parents[2]
 
 
-@pytest.fixture(name="service_environment", scope="module")
-def _service_environment(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
-    environment = {
-        key: value
-        for key, value in isolation.build_host_environ().items()
-        if key not in {"AGENT_TOOLKIT_OWNER_SESSION", "CLAUDE_CODE_SESSION_ID", "VIRTUAL_ENV", "CLAUDECODE", "UV_FROZEN"}
-    }
+@pytest.fixture(name="prepared_service_environment", scope="module")
+def _prepared_service_environment(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
     # WindowsのDLL読み込みが260文字のパス上限を超えないよう、短い領域へ準備する。  # pyfltr: allow-comment
-    environment["AGENT_TOOLKIT_RUNTIME_DATA"] = str(tmp_path_factory.mktemp("rt"))
-    prepare_plugin_environment(_PLUGIN_ROOT, environment, timeout=_REAL_MCP_PREPARE_TIMEOUT)
-    return environment
+    runtime = tmp_path_factory.mktemp("rt")
+    with isolation.isolated_development_state(runtime):
+        environment = dict(os.environ, AGENT_TOOLKIT_RUNTIME_DATA=str(runtime))
+        prepare_plugin_environment(_PLUGIN_ROOT, environment, timeout=_REAL_MCP_PREPARE_TIMEOUT)
+    return {key: environment[key] for key in ("AGENT_TOOLKIT_RUNTIME_DATA", "PATH", "UV_PYTHON", "UV_PYTHON_DOWNLOADS")}
+
+
+@pytest.fixture(name="service_environment")
+def _service_environment(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prepared_service_environment: dict[str, str]
+) -> dict[str, str]:
+    # HOMEやWindowsのKnownFolderの隔離は、テストごとの自動fixtureの値を保つ。  # pyfltr: allow-comment
+    for key, value in prepared_service_environment.items():
+        monkeypatch.setenv(key, value)
+    root = tmp_path.resolve()
+    config = _warmup.config_settings.config_file_path().resolve()
+    namespace = service_transport.namespace(CallerContext(os.environ, tmp_path)).resolve()
+    assert config.is_relative_to(root), config
+    assert namespace.is_relative_to(root), namespace
+    return dict(os.environ)
 
 
 def _registered_service_running(service: psutil.Process, identity: str) -> bool:
@@ -156,16 +168,7 @@ async def test_process_loop_tools_cross_real_deferred_publication(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str]
 ) -> None:
     old_source = pathlib.Path(os.environ.get("TEST_AGENTS_PREVIOUS_DISTRIBUTION", str(_PLUGIN_ROOT)))
-    environment = dict(
-        service_environment,
-        HOME=str(tmp_path),
-        USERPROFILE=str(tmp_path),
-        XDG_CONFIG_HOME=str(tmp_path / "config"),
-        XDG_STATE_HOME=str(tmp_path / "state"),
-        LOCALAPPDATA=str(tmp_path / "state"),
-        AGENT_TOOLKIT_PRIVATE_NOTES=str(tmp_path / "notes"),
-    )
-    monkeypatch.setattr(os, "environ", environment)
+    environment = service_environment
     monkeypatch.setattr(_warmup, "_STARTUP_TIMEOUT", 45.0)
     old_root = tmp_path / "old" / "agent-toolkit"
     new_root = tmp_path / "new" / "agent-toolkit"
@@ -307,17 +310,7 @@ def test_published_service_outlives_startup_check(
     WindowsのMCP SDKは確認用の子プロセスを離脱不可のKILL_ON_JOB_CLOSEのJobへ入れ、接続を閉じるとJobの全プロセスを止める。
     2026-11-18、確認用の転送側が起動した新世代が確認の終了とともに終了し、受付先が終了した世代を指し続けた。
     """
-    environment = dict(
-        service_environment,
-        HOME=str(tmp_path),
-        USERPROFILE=str(tmp_path),
-        XDG_CONFIG_HOME=str(tmp_path / "config"),
-        XDG_STATE_HOME=str(tmp_path / "state"),
-        LOCALAPPDATA=str(tmp_path / "state"),
-        AGENT_TOOLKIT_PRIVATE_NOTES=str(tmp_path / "notes"),
-    )
-    environment.pop(delegated_session.CALLER_PLUGIN_ROOT_ENV, None)
-    monkeypatch.setattr(os, "environ", environment)
+    environment = service_environment
     monkeypatch.setattr(_warmup, "_STARTUP_TIMEOUT", 120.0)
 
     previous_root = tmp_path / "previous" / "agent-toolkit"
@@ -332,7 +325,7 @@ def test_published_service_outlives_startup_check(
     config.parent.mkdir(parents=True, exist_ok=True)
     config_text = json.dumps({"repositories": json.dumps({repo_id: {"path": str(updated.parent)}})})
     config.write_text(config_text, encoding="utf-8")
-    notes = tmp_path / "notes"
+    notes = pathlib.Path(environment["AGENT_TOOLKIT_PRIVATE_NOTES"])
     notes.mkdir()
     shared = notes / _warmup.config_settings.SHARED_SETTINGS_FILENAME
     shared_text = json.dumps({"repositories": json.dumps({repo_id: {"edit": "allow"}})})
@@ -394,7 +387,7 @@ def test_service_outlives_killing_job_of_its_launcher(tmp_path: pathlib.Path, se
     SSHのセッションは所属プロセスをこの種類のJobへ入れ、venvのpython.exeは子を自動で離脱させるJobをその内側に作る。
     2026-11-19、SSHのセッションから起動した管理サービスが外側のJobに残り、セッションの終了とともに終了した。
     """
-    environment = dict(service_environment, XDG_STATE_HOME=str(tmp_path), LOCALAPPDATA=str(tmp_path))
+    environment = service_environment
     caller = service_transport.plugin_caller(CallerContext(environment, tmp_path), _PLUGIN_ROOT)
     registry = GenerationRegistry(service_transport.namespace(caller))
     try:
