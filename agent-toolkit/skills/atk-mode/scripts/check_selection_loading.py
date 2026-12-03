@@ -7,6 +7,7 @@ import pathlib
 import subprocess
 import sys
 import typing
+from collections.abc import Sequence
 
 import selection_compact
 import selection_contract
@@ -343,19 +344,19 @@ def repair_compact_lane_bound(selection_file: pathlib.Path, work_dir: pathlib.Pa
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         raise InputError(str(error), next_action=_FIX_PRIVATE_NOTES) from error
     saved_waits = document.get("公開待ち", {})
-    dependencies: dict[str, list[str]] = {}
+    prerequisites = dict(snapshot.readiness.internal_prerequisites)
+    dependencies: dict[str, tuple[object, Sequence[str]]] = {}
     if isinstance(saved_waits, dict) and saved_waits:
         for path, _repo, text, _state, kind in snapshot.entries:
             if kind is None or path.name not in saved_waits:
                 continue
             parsed = _wi_frontmatter.parse_frontmatter(text)
-            if parsed is not None and isinstance(priors := parsed[0].get("depends_on", []), list):
-                dependencies[path.name] = priors
+            if parsed is not None:
+                dependencies[path.name] = (parsed[0].get("depends_on", []), prerequisites.get(path.name, ()))
     try:
         waiting = selection_compact.publication_waits(saved_waits, dependencies)
     except ValueError as error:
         raise InputError(str(error), next_action=_FIX_CONTENT) from error
-    prerequisites = dict(snapshot.readiness.internal_prerequisites)
     scope, placed, _satisfied = selection_compact.candidate_scope(
         {row[0].name: prerequisites.get(row[0].name, ()) for row in snapshot.candidates}, waiting, document
     )

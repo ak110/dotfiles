@@ -73,7 +73,7 @@ def compact_selection(
         raise ValueError("対象系統の候補に同じWIが複数ある")
     waiting = publication_waits(
         judgments.get("公開待ち", {}),
-        {name: row.get("depends_on") or row.get("prerequisites", ()) for name, row in facts.items()},
+        {name: (row.get("depends_on", []), row.get("prerequisites", ())) for name, row in facts.items()},
     )
     scope, placed, satisfied = candidate_scope(
         {name: row.get("prerequisites", ()) for name, row in facts.items()}, waiting, existing, names
@@ -147,17 +147,24 @@ def compact_selection(
     return generated, count
 
 
-def publication_waits(waiting: object, dependencies: Mapping[str, Collection[str]]) -> dict[str, list[str]]:
+def publication_waits(waiting: object, dependencies: Mapping[str, tuple[object, Sequence[str]]]) -> dict[str, list[str]]:
     if not isinstance(waiting, dict):
         raise ValueError("公開待ちは後続WIから未成立の先行WI一覧への写像で指定する")
     for name, prerequisites in waiting.items():
         actual = dependencies.get(name)
+        if actual is not None:
+            declared, internal = actual
+            if not isinstance(declared, list) or not all(isinstance(prior, str) for prior in declared):
+                raise ValueError(f"{name}: 元WIのdepends_onをファイル名のリストへ直す")
+            known = set(declared or internal)
+        else:
+            known = set()
         if (
             actual is None
             or not isinstance(prerequisites, list)
             or not prerequisites
             or not all(isinstance(prior, str) for prior in prerequisites)
-            or not set(prerequisites) <= set(actual)
+            or not set(prerequisites) <= known
         ):
             raise ValueError(f"{name}: 公開待ちには元WIの未成立の依存先だけを指定する")
     return waiting

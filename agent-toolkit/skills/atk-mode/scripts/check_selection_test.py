@@ -600,8 +600,9 @@ def test_candidate_bound_repair_preserves_existing_rows(
     assert yaml.safe_load(repaired.read_bytes()) == {**document, "レーン上限の候補数": 2}
 
 
+@pytest.mark.parametrize("dependency_format", ["current", "legacy"])
 def test_candidate_bound_repair_keeps_publication_waits(
-    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+    dependency_format: str, tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, notes = env
     names = [f"20261129-041000-{index:03d}.md" for index in range(1, 13)]
@@ -609,6 +610,15 @@ def test_candidate_bound_repair_keeps_publication_waits(
     for name in selected:
         _awi(notes, name, "対象")
     _awi(notes, waiting, "公開を待つ", state="inbox", dependencies=[selected[0]])
+    owner = notes / "inbox" / waiting
+    if dependency_format == "legacy":
+        owner.write_text(
+            owner.read_text(encoding="utf-8").replace(
+                f"depends_on:\n- {selected[0]}\n",
+                f"queue_schedule:\n  dependency:\n    kind: entries\n    filenames: [{selected[0]}]\n",
+            ),
+            encoding="utf-8",
+        )
     _awi(notes, follower, "後続", state="inbox", dependencies=[waiting])
     judgment, saved, repaired = (tmp_path / name for name in ("initial.yaml", "saved.yaml", "repaired.yaml"))
     judgment.write_text(
@@ -629,6 +639,17 @@ def test_candidate_bound_repair_keeps_publication_waits(
     assert saved.read_bytes() == before
     assert yaml.safe_load(repaired.read_bytes()) == generated
     assert _dispatch(str(repaired), *work_dir) == 0
+
+    if dependency_format == "current":
+        owner.write_text(
+            owner.read_text(encoding="utf-8").replace(f"- {selected[0]}\n", f"- [{selected[0]}]\n"),
+            encoding="utf-8",
+        )
+        previous_output = repaired.read_bytes()
+        assert _dispatch(str(saved), "--repair-lane-bound", "--output", str(repaired), *work_dir) == 2
+        diagnostic = capsys.readouterr().err
+        assert "元WIのdepends_onをファイル名のリストへ直す" in diagnostic and "次の操作:" in diagnostic
+        assert saved.read_bytes() == before and repaired.read_bytes() == previous_output
 
 
 @pytest.mark.parametrize("problem", ["unrelated-dependency", "unknown-wi"])
