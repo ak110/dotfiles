@@ -33,7 +33,9 @@ from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_ag
 from agent_toolkit._hooks.message_format import llm_notice
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import lane_cleanup, lane_records, status_resources
+lazy from agent_toolkit._common import markdown_headings
 lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
+lazy from agent_toolkit._hooks import work_contract
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server import progress_evidence
@@ -492,6 +494,23 @@ def report_notice(payload: dict) -> str:
     return llm_notice(body, "progress-report", tag="notice") if body else ""
 
 
+def _corrections_notice(session_id: str) -> str:
+    path = work_contract.record_path(session_id)
+    if path is None:
+        return ""
+    try:
+        body = path.read_text(encoding="utf-8")
+    except OSError, UnicodeError:
+        return f"\n未処理の是正は未確認。作業契約を読み直す: {path}"
+    section = markdown_headings.last_h2_section_lines(body, "完遂事項") or ()
+    lines = markdown_headings.without_literal_blocks("\n".join(section)).splitlines()
+    prefix = "- 未処理の是正: "
+    pending = [line for line in lines if line.startswith(prefix) and line.removeprefix(prefix).strip()]
+    if not pending:
+        return ""
+    return "\n応急処置とは別に、次の是正の残工程を作業記録で確かめる:\n" + "\n".join(pending)
+
+
 def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: bool = False) -> str | None:
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not session_id:
@@ -551,7 +570,8 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
         answered = answered_wi_notice(session_id, process_loop=False)
     orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
     load = claim_service_load_notice(session_id, now=current_time) if parent_notice and is_process_loop else ""
-    substance = new_wis + instruction + orphans + load
+    corrections = _corrections_notice(session_id) if is_process_loop else ""
+    substance = corrections + new_wis + instruction + orphans + load
     with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
         text = _llm_notice(
             elapsed_text + previous_text + substance + answered,

@@ -109,8 +109,7 @@ Claude Codeのdirectory型marketplaceは、これを版ディレクトリへ複�
 - `launch.py.lock`が宣言と一致すること
 
 開発用とpytools専用の依存をagent_toolkitの本番コードがimportする誤りは、統合した環境ではテストで検出できないため`scripts/check_script_imports.py`が検出する。
-直下から検査するため、mypyは`agent-toolkit/`を`mypy_path`に加えて`agent_toolkit`を解決する。
-共有キャッシュ（`MYPY_CACHE_DIR`）に残る旧構成の保存済み情報は誤ったattr-definedを再生するため、キャッシュの互換性に含まれる設定値を旧構成と変えて使わせない（直下の`pyproject.toml`の注記）。
+直下から型を検査するtyは、`pyproject.toml`の`ty-args`で`agent-toolkit/`を探索先へ加えて`agent_toolkit`を解決する。
 
 pyfltrにサブプロジェクトのuv環境の置き場所を設定する項目を足す案は、未公開の外部ツールの改修に頼り、配布rootにプロジェクトが残るため採らない。
 

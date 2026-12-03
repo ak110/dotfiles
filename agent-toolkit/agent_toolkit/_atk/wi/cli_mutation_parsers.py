@@ -396,7 +396,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     edit.add_argument(
         "--append",
         action="store_true",
-        help="FILENAMEの元のraw bytesを保ち、--body-fileの本文をUTF-8で末尾へ追記する。UWIは対象外。",
+        help="FILENAMEの元のraw bytesを保ち、--body-fileの本文を追記する。UWIの質問は回答欄の前の経過節へ追記する。",
     )
     edit.add_argument(
         "--cooldown-until",
