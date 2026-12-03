@@ -352,6 +352,8 @@ async def _browser_fixture(
                 request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
             finally:
                 await close(**options)
+            if context in browser.contexts:
+                raise RuntimeError("終了したはずのブラウザーコンテキストが残っています。")
 
         monkeypatch.setattr(context, "close", close_with_evidence)
         return context

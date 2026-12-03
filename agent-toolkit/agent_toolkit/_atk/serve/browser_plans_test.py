@@ -390,6 +390,7 @@ class TestPlanOperationTimings:
         await wait_for_operation("open-file", "click", {"/api/plans/file"}, opened_request_ids)
 
 
+@pytest.mark.timeout(20)
 @pytest.mark.cpu_limit(1.5, reason="複数の長いパスの識別と開閉を2画面幅で確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
