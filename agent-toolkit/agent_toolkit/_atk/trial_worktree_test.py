@@ -292,6 +292,19 @@ def test_finish_removes_clean_trial_but_not_main_or_unregistered_worktree(repo, 
     assert sorted(entry.path for entry in worktrees.list_worktrees(repo)) == sorted([repo, unrelated])
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windowsのパスには改行を含められない")
+def test_finish_trial_when_git_directory_contains_newline(tmp_path):
+    repo = git_repository.init_repository(
+        tmp_path / "repo\nwith newline",
+        initial_branch="main",
+        files={"tracked.txt": "initial\n"},
+        commit_message="initial",
+    )
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    assert trial_worktree.finish(trial.id).removed
+    _assert_removed(repo, trial)
+
+
 @pytest.mark.parametrize("later_change", [False, True])
 def test_discard_records_exact_synthetic_and_tracked_state(repo, monkeypatch, later_change):
     trial = trial_worktree.create(repo, _target(), branch=True)

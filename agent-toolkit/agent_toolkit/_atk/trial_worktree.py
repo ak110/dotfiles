@@ -104,8 +104,14 @@ def _admin(record: registry.Record) -> pathlib.Path:
     marker = path / ".git"
     if not registry.regular(marker):
         raise ValueError("試行のGit参照が通常ファイルではない")
-    admin = pathlib.Path(_line(path, "rev-parse", "--absolute-git-dir")).resolve(strict=True)
-    if _common(path) != record.common or admin.parent != record.common / "worktrees":
+    locations = _line(path, "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir").split("\n")
+    if len(locations) == 2:
+        admin, common = (pathlib.Path(location).resolve(strict=True) for location in locations)
+    else:
+        # Gitはパスに含まれる改行もそのまま出力する。  # pyfltr: allow-comment
+        admin = pathlib.Path(_line(path, "rev-parse", "--absolute-git-dir")).resolve(strict=True)
+        common = _common(path)
+    if common != record.common or admin.parent != record.common / "worktrees":
         raise ValueError("試行のGit共通ディレクトリまたは登録が一致しない")
     reference = admin / "gitdir"
     if not registry.regular(reference):
@@ -405,7 +411,9 @@ def _operates_on(admin: pathlib.Path, ref: str) -> bool:
     return False
 
 
-def _require_private_ref(repo: pathlib.Path, ref: str, *, own_admin: pathlib.Path | None = None) -> None:
+def _require_private_ref(
+    repo: pathlib.Path, ref: str, *, own_admin: pathlib.Path | None = None, expected_oid: str | None = None
+) -> None:
     # Git 2.34のworktreepathはrebase等で一時的にdetachedになったブランチを示さない。  # pyfltr: allow-comment
     administration = repo / "worktrees"
     admins = [repo, *administration.iterdir()] if registry.exists(administration) else [repo]
@@ -416,9 +424,19 @@ def _require_private_ref(repo: pathlib.Path, ref: str, *, own_admin: pathlib.Pat
                 raise ValueError("別のworktreeのGit登録が不明なため専用refを回収しない")
     if any(_operates_on(admin, ref) for admin in admins if admin != own_admin):
         raise ValueError("別のworktreeで専用refを対象とするGit操作中のため専用refを回収しない")
-    references = _git(repo, "for-each-ref", "--format=%(symref)%00%(upstream)").stdout
-    if any(ref.encode("ascii") in line.split(b"\0") for line in references.splitlines()):
-        raise ValueError("別のrefまたはupstreamが専用refを参照している")
+    references = _git(repo, "for-each-ref", "--format=%(refname)%00%(symref)%00%(upstream)%00%(objectname)").stdout
+    target = ref.encode("ascii")
+    actual = None
+    for line in references.splitlines():
+        name, symref, upstream, oid = line.split(b"\0")
+        if target in (symref, upstream):
+            raise ValueError("別のrefまたはupstreamが専用refを参照している")
+        if expected_oid is not None and name == target:
+            if symref:
+                raise ValueError("専用refがシンボリックrefになっている")
+            actual = registry.oid(oid.decode("ascii"))
+    if expected_oid is not None and actual != expected_oid:
+        raise ValueError("専用refが試行のHEADと一致しない")
     branch = ref.removeprefix("refs/heads/")
     if _git(repo, "config", "--get-regexp", rf"^branch\.{re.escape(branch)}\.", allowed=(0, 1)).returncode == 0:
         raise ValueError("専用refにbranch設定があるため回収しない")
@@ -463,9 +481,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         if record.snapshot is not None and record.snapshot != snapshot:
             raise ValueError("試行が記録した処分状態から変化した")
         if trial.ref is not None:
-            if _ref_oid(repo, trial.ref) != snapshot[0]:
-                raise ValueError("専用refが試行のHEADと一致しない")
-            _require_private_ref(repo, trial.ref, own_admin=admin)
+            _require_private_ref(repo, trial.ref, own_admin=admin, expected_oid=snapshot[0])
         if record.snapshot is None:
             record = dataclasses.replace(record, phase="removing", owner=None, snapshot=snapshot)
             registry.save(file, record)
