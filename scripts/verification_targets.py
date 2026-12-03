@@ -15,6 +15,7 @@ from agent_toolkit._git import command as git_command
 from pytools._internal import repository_references
 from pytools._internal.common import format_cli_error
 from scripts.verification_browser import ui_tests
+from scripts.verification_fixture_inputs import required_fixture_tests
 from scripts.verification_scan_rules import required_scan_tests
 from scripts.verification_script_uses import (
     SharedBehavior,
@@ -134,6 +135,7 @@ def _scoped_contracts(root: pathlib.Path, base: str, changes: Mapping[str, str],
     rows = required_read_tests(root, tests, changes) + required_scan_tests(changes)
     rows += required_script_tests(root, tests, sources, base=base)
     rows += required_behavior_tests(root, tests, set(changes), base=base, behaviors=_SHARED_BEHAVIORS)
+    rows += required_fixture_tests(root, base, set(changes))
     covered_tests = {row["test"] for row in rows}
     rows += [row for row in required_ci_input_tests(root, tests, set(changes), base=base) if row["test"] not in covered_tests]
     ordinary, browser = ui_tests(list(changes))
