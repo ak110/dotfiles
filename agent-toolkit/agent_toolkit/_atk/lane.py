@@ -51,8 +51,12 @@ __all__ = [
 def build_parser(parser: argparse.ArgumentParser) -> None:
     children = help_text.add_subcommands(parser, dest="lane_subcommand", required=True)
     create_parser = help_text.add_command(children, "create", **help_text.HELP["atk lane create"])
-    create_parser.add_argument("--repo", type=pathlib.Path, required=True, help="対象repoの絶対パス。")
-    create_parser.add_argument("--base-branch", required=True, help="統合先branch。")
+    target = create_parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--repo", type=pathlib.Path, help="対象repoの絶対パス。--base-branchと一緒に指定する。")
+    target.add_argument(
+        "--integration-worktree", type=pathlib.Path, help="チェックアウト中のbranchを使う統合先worktreeの絶対パス。"
+    )
+    create_parser.add_argument("--base-branch", help="--repoを指定した時の統合先branch。")
     create_parser.add_argument(
         "--lane", required=True, help="選定の割当識別子。lane-NNは同じ番号、lane-<先頭WIのID>は最小の空き番号に作成する。"
     )

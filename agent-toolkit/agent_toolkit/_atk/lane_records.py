@@ -272,6 +272,17 @@ def read_selection(record: dict[str, typing.Any]) -> dict[str, typing.Any] | Non
     return current
 
 
+def selection_lane_bound(path: pathlib.Path) -> int:
+    try:
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, yaml.YAMLError) as exc:
+        raise ValueError("選定原本からレーン上限を取得できない。現行の契約で選定を作り直す") from exc
+    limit = selection.active_lane_bound(document)
+    if limit is None:
+        raise ValueError("選定原本からレーン上限を取得できない。現行の契約で選定を作り直す")
+    return limit
+
+
 def selection_snapshot(document: object, lane: str) -> dict[str, typing.Any]:
     decisions = selection.decisions(document)
     costs = selection.lane_costs(document)

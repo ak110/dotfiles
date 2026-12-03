@@ -48,9 +48,12 @@
 3. レーンごとの専用branch・専用worktree・所有登録を次のコマンドで作る。
 
    ```text
-   atk lane create --repo <対象リポジトリの絶対パス> --base-branch <統合先branch> --lane <レーン識別子> --selection-file <選定YAMLの絶対パス>
+   atk lane create --integration-worktree <統合先worktreeの絶対パス> --lane <レーン識別子> --selection-file <選定YAMLの絶対パス>
    ```
 
+   巡回の新規・再開・追加では同じ入口を使い、返された `integration_worktree` と `base_branch` を担当の起動へ渡す。
+   作成側が統合先のチェックアウト中のbranchを解決するため、`--repo` と `--base-branch` は併用しない。
+   現在のチェックアウトとは別のbranchを基点にする巡回外の操作では、従来の `--repo` と `--base-branch` を使う。
    作成先は主作業ツリー配下の`.claude/worktrees/process-wi-<レーン識別子>`に固定される。
    `process-wi`は対象リポジトリごとに1つだけ起動する前提のため、別セッションや`process-loop`のworktreeから呼んでも同じパスになる。
    系統を登録したリポジトリでは、この前提を系統ごとに適用し、常駐も系統ごとに作業ツリーと所有を分ける。
