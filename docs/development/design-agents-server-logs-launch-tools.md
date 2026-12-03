@@ -8,7 +8,7 @@
 ルートsessionの状態ディレクトリ内にある`logs/<session-id>.jsonl`へ順に追記する。
 `atk agents logs`はClaude Code・Codexの既存記録と同じ表示処理で読み、`--follow`では追記分を表示する。
 text表示は`--verbose`を付けない場合に会話の流れを要約し、振り返りの通常表示と同じ基準でツール呼び出し・成功したツール結果・思考を除き、各本文を同じ上限で切り詰める。
-上限と省略の標識は`session_record_format`の定義を両者が参照する（2026年10月18日、ユーザー指示）。
+上限と省略の標識は`session_record_format`の定義を両者が参照する（2026年10月18日、ユーザーの発話）。
 Antigravity CLI内部の会話DBは未公開protobufのため、記録の入力には使わない。
 
 ## agents_serverの起動ツールの統合

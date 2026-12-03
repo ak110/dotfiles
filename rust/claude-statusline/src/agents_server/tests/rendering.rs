@@ -118,6 +118,37 @@ fn shared_context_usage_examples_reach_all_rendered_statuses() {
 }
 
 #[test]
+fn shared_agent_row_values_match_statusline_order() {
+    let contract = serde_json::from_str::<Value>(STATE_CONTRACT).unwrap();
+    let now = DateTime::parse_from_rfc3339(contract["row_now"].as_str().unwrap())
+        .unwrap()
+        .with_timezone(&Utc);
+    for case in contract["row_cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let mut row = status_session(id, "running", "2025-12-31T23:59:00+00:00");
+        for (key, value) in case["session"].as_object().unwrap() {
+            row[key] = value.clone();
+        }
+        let file = state_file("root.json", Value::Null, serde_json::json!([row]));
+        assert_eq!(
+            file.sessions[0].api_error.is_some(),
+            case["session"]["api_error"].is_object(),
+            "{id}: api_error"
+        );
+        let lines = render_state_files(&[file], 160, now);
+        let expected = case["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join(crate::render::SEP);
+        let (_, values) = lines[0].rsplit_once("  ").unwrap();
+        assert_eq!(values, expected, "{id}: {lines:?}");
+    }
+}
+
+#[test]
 fn statusline_rendering_fits_available_columns() {
     let mut row = status_session("session-id", "running", "2025-12-31T23:59:00+00:00");
     row["label"] = serde_json::json!(format!("session-id {}", "long-label".repeat(20)));

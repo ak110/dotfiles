@@ -50,9 +50,9 @@ def error_info_reason(error: Mapping[str, Any]) -> str | None:
 
 
 def waits_for_usage_limit(error: Mapping[str, Any]) -> bool:
-    """Weekly limitと5時間の利用上限による失敗かを返す。
+    """利用上限による失敗かを返す。解除まで待ち、候補を変えない。  pyfltr: allow-comment
 
-    これらは解除まで待つ対象であり、別の候補へ切り替える理由にしない（ユーザー指示）。
+    Weekly limitと5時間の利用上限を区別せず、どちらも待機の対象にする。
     """
     return isinstance(error.get("usageLimit"), dict)
 

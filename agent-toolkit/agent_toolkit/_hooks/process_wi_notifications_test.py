@@ -10,7 +10,7 @@ from agent_toolkit._atk.wi import background_sync, entries, snapshot
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import session_state, uwi_watch
 from agent_toolkit._hooks import posttooluse, process_wi_notifications, uwi_completion
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, isolation
 
 _SESSION = "circuit-session"
 _SENDER = "originating-session"
@@ -149,6 +149,7 @@ def test_other_clone_is_notified_after_detached_fetch(tmp_path: pathlib.Path, mo
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", _SESSION)
+    isolation.allow_owned_background_sync(monkeypatch, tmp_path)
     initial = tuple(entries.iter_entries(notes, WI_STATES, None))
     assert snapshot.record_list_start(
         notes,

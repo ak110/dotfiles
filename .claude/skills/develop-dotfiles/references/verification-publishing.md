@@ -64,7 +64,7 @@
      実行の前後に`git status --porcelain`で作業ツリーとindexがcleanであることを確かめ、HEADと基点の組が同じことを照合する。
      同じ組を成功したrun ID、`--verify-run`の結果、公開記録に対応付ける。
    - indexと作業ツリーを最終の統合入力のHEADへ一致させる。
-     fast-forwardの直前に`uv run --frozen python scripts/pyfltr_precommit.py --verify-run <run_id> --consumer-review <判定JSON>`の終了0を確かめる。
+     fast-forwardの直前に`uv run --frozen python scripts/pyfltr_precommit.py --verify-run <run_id> --against <統合先の完全OID> --consumer-review <判定JSON>`の終了0を確かめる。
      `--check-argv`の終了0は実際の実行の成功、実行環境のバージョン、cwd、HEADとindex、実行後の不変を確かめないため、verify-runは省かない。
    - 統合後・公開前に足した是正（統合時の検証失敗、CI失敗、案内文や構成の追随など）では、変えた文言・ジョブ名・設定キーの旧値を固定文字列で探し、それを期待するテスト（`ci_workflow*_test.py`、`<hook名>_test.py`など）を是正後のHEADで実行してから公開する。
    - 最終の検証が失敗したらfast-forwardせず、是正、必要な再レビュー、統合の再開へ戻る。
@@ -118,7 +118,7 @@
    pytestは`.claude/skills/develop-dotfiles/references/verification.md`「ローカル全量のpytestの分割実行」で実行する。
    pytest以外は手順1の形のrunへ`--disable=pytest`を加えて1回で実行し、`--pytest-args`は渡さない。
    手順1の単一の実行の規定は、この場合に限り、同じ最終入力でのこのrunと分割実行の組で満たす。
-   受理は`uv run --frozen python scripts/pyfltr_precommit.py --verify-run <run_id> --pytest-shards <分割実行の保存先>`の終了0で確かめる。
+   受理は`uv run --frozen python scripts/pyfltr_precommit.py --verify-run <run_id> --against <統合先の完全OID> --pytest-shards <分割実行の保存先>`の終了0で確かめる。
    判定JSONと合成版の基点は、手順1と同じ`--consumer-review`と`--against`で渡す。
    この受理は、保存先の判定（`--no-run`と同じ）の成功と、分割実行の記録のHEAD・未commitの差分・未追跡ファイル・追加引数・`PYTEST_ADDOPTS`が受理する時点の入力とrunに一致することを確かめる。
    分割実行と受理は同じ`PYTEST_ADDOPTS`で起動し、HEADが変わったら分割実行を同じ保存先で再実行してから受理を取り直す。

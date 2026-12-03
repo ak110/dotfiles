@@ -210,6 +210,8 @@ def _auto_saves_output(args: argparse.Namespace) -> bool:
     """
     if not is_agent_environment() or _is_wi_draft_preview(args):
         return False
+    if args.command == "wi" and args.wi_subcommand == "show":
+        return not (args.with_revision or args.revision_only or args.expect_revisions is not None)
     if args.command == "serve":
         return False
     if (

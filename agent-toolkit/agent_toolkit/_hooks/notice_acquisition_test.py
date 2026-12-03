@@ -30,7 +30,7 @@ def test_content_notice_references_only_the_required_documents(prompt: str) -> N
     bodies = posttooluse.content_notices(prompt, "notice-acquisition")
     assert len(bodies) == 1
     body = bodies[0]
-    assert "`agent-toolkit:interpret-user-input/SKILL.md`" in body
+    assert "`agent-toolkit:resolve-user-input/SKILL.md`" in body
     routing = "`explore`へ分担する案"
     if "調査" in prompt:
         assert routing in body

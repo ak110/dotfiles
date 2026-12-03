@@ -43,11 +43,13 @@ def test_verify_run_discovers_consumers_from_public_argv(
 ) -> None:
     repository = _repository(tmp_path)
     (repository / "src" / "consumer_test.py").write_text("import a as alias\n", encoding="utf-8")
+    base = run_git(repository, "rev-parse", "HEAD").stdout.strip()
+    (repository / "src/a.py").write_text("x = 2\n", encoding="utf-8")
     commit_all(repository, "consumer")
     monkeypatch.chdir(repository)
     monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
     _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=["run", *options, *targets])
-    assert pyfltr_precommit.main(["--verify-run", "01RUN"]) == expected
+    assert pyfltr_precommit.main(["--verify-run", "01RUN", "--against", base]) == expected
 
 
 def test_consumer_and_verify_modes_are_exclusive() -> None:
@@ -82,7 +84,8 @@ def test_document_consumers_are_required_by_both_verification_operations(
     options = ["--consumer-review", str(review)]
     _install_pyfltr(monkeypatch, root, pytest_started_at=_iso(60), argv=argv)
     assert pyfltr_precommit.main(["--check-argv", json.dumps(argv), *options]) == int(not include)
-    assert pyfltr_precommit.main(["--verify-run", "01RUN", *options]) == int(not include)
+    result = pyfltr_precommit.find_reusable_run(root, "pyfltr", run_id="01RUN", review=json.loads(review.read_text()))
+    assert (result.run_id is not None) is include
 
 
 @pytest.mark.parametrize("base_given", [False, True], ids=["individual", "composed"])
