@@ -30,9 +30,9 @@ from agent_toolkit._agents_server.codex_protocol import AppServerError, JsonRpcR
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
 from agent_toolkit._agents_server.state import LaunchKind, utc_now
-from agent_toolkit._atk import config_resolution
+from agent_toolkit._atk import codex_connection, config_resolution
+from agent_toolkit._common import connection_limit, plugin_environment, process_tree, runtime_environment, windows_job
 from agent_toolkit._common import delegated_session as _delegated_session
-from agent_toolkit._common import plugin_environment, process_tree, runtime_environment, windows_job
 from agent_toolkit._common.diagnostic_redaction import DiagnosticTail
 
 if typing.TYPE_CHECKING:
@@ -131,6 +131,8 @@ class JsonRpcProcess:
         self._initialization_stage = "starting_process"
         try:
             environment = plugin_environment.cli_environment(plugin_roots.SERVER_PLUGIN_ROOT, child_environment.inherited())
+            if connection_limit.current() == ("codex", "subscription"):
+                environment = codex_connection.subscription_environment(environment)
             environment.pop(_delegated_session.DELEGATED_SESSION_ENV, None)
 
             environment.pop(_delegated_session.LAUNCH_KIND_ENV, None)

@@ -39,6 +39,23 @@ from pytools._internal.install_codex_plugins_test_helpers import plugin_env_fixt
 from ._test_helpers import ResidentProcesses, _FakeResult
 
 
+def test_development_catalog_is_not_registered_as_an_install_source(
+    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    manifest = plugin_env / ".agents/plugins/marketplace.json"
+    catalog = json.loads(manifest.read_text(encoding="utf-8"))
+    catalog["name"] = "ak110-dotfiles-development"
+    manifest.write_text(json.dumps(catalog), encoding="utf-8")
+    calls: list[list[str]] = []
+    monkeypatch.setattr(install_codex_plugins, "_command", lambda args: calls.append(args) or True)
+
+    outcome = install_codex_plugins.run()
+
+    assert not outcome.changed
+    assert calls == []
+    assert "開発用marketplaceからの導入を中止" in caplog.text
+
+
 def test_registers_and_installs_with_official_cli(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """未導入pluginは公式CLIへ導入を委譲し、legacy linkを除去する。"""
     monkeypatch.setattr(host_roles, "is_linux_server", lambda: True)

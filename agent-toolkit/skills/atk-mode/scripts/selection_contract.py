@@ -140,25 +140,30 @@ def check_urgent_candidates(facts: Mapping[str, Mapping[str, typing.Any]]) -> No
             if not isinstance(reason, str) or not reason.strip():
                 raise ValueError(
                     f"{name}: urgentに優先の根拠が無い。"
-                    "`atk wi set-priority`で根拠を補うか、損失を示せなければnormalへ戻してから候補を取り直す"
+                    "`atk wi set-priority`で根拠を補うか、現在の支障など優先の根拠を示せなければnormalへ戻して候補を取り直す"
                 )
 
 
 def check_urgent_order(
     decisions: typing.Iterable[Mapping[str, typing.Any]], facts: Mapping[str, Mapping[str, typing.Any]]
 ) -> None:
-    lanes_with_normal_work: set[str] = set()
+    last_regular_by_lane: dict[str, str] = {}
     for row in decisions:
         name = row[_selection.WI_KEY]
         lane = row.get(_selection.LANE_KEY, _LANE_NONE)
         candidate = facts[name]
-        if lane == _LANE_NONE or candidate.get("type") == "uwi":
+        if lane == _LANE_NONE or candidate.get("type") == "uwi" or candidate.get("state") == "processing":
             continue
-        if candidate.get("priority") == _wi_priority.URGENT:
-            if lane in lanes_with_normal_work and not _has_text(row.get(_URGENT_DELAY_KEY)):
+        if candidate.get("ready") is not True or candidate.get("prerequisites"):
+            continue
+        urgent = candidate.get("priority") == _wi_priority.URGENT
+        if urgent and not _has_text(row.get(_URGENT_DELAY_KEY)):
+            if lane in last_regular_by_lane:
                 raise ValueError(f"{name}: urgentを{lane}の通常WIより先に置くか、`{_URGENT_DELAY_KEY}`を記す")
-        else:
-            lanes_with_normal_work.add(lane)
+            continue
+        if lane in last_regular_by_lane and name < last_regular_by_lane[lane]:
+            raise ValueError(f"{name}: {lane}で着手可能な通常順のWIは古い順に置く（直前: {last_regular_by_lane[lane]}）")
+        last_regular_by_lane[lane] = name
 
 
 def _remaining_candidates(facts: Mapping[str, Mapping[str, typing.Any]], assigned: set[str]) -> list[str]:
@@ -517,6 +522,8 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
             errors.append(f"{label}: `{_selection.START_DEPENDENCIES_KEY}`が重複のない文字列の列ではない: {start!r}")
         elif _selection.PRIOR_LANES_KEY in row and isinstance(prior, list) and any(item not in prior for item in start):
             errors.append(f"{label}: `{_selection.START_DEPENDENCIES_KEY}`は`{_selection.PRIOR_LANES_KEY}`の部分集合にする")
+        if _selection.lane_has_self_dependency(row):
+            errors.append(f"{label}: 自身を先行レーンには指定できない")
         for key in () if compact else (_IMPLEMENTATION_SECONDS_KEY, _INTEGRATION_SECONDS_KEY):
             legacy = next(name for name, current in _LEGACY_SECONDS_KEYS.items() if current == key)
             value = row.get(key, row.get(legacy))
@@ -592,9 +599,7 @@ def unfinished_assignment(selection: dict[str, object]) -> dict[str, str]:
     return {
         item[_selection.WI_KEY]: item[_selection.LANE_KEY]
         for item in typing.cast(list[dict[str, typing.Any]], _selection.decisions(selection))
-        if _selection.lane_owns(item, item[_selection.LANE_KEY])
-        and item.get(_selection.INTEGRATION_STATE_KEY) != _selection.INTEGRATED
-        and item[_selection.LANE_KEY] not in integrated
+        if _selection.lane_owns(item, item[_selection.LANE_KEY]) and not _selection.wi_is_integrated(item, integrated)
     }
 
 

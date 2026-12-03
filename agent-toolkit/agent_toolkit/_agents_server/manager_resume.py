@@ -48,7 +48,8 @@ from agent_toolkit._agents_server.resume_waits import (
 from agent_toolkit._agents_server.session_errors import AdmissionWaitCancelled
 from agent_toolkit._agents_server.state import PreviousResult, ResumePrompt, SessionResumeState, SessionState
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_wait_background_outputs_async
-from agent_toolkit._common import session_registry, startup_features, task_documents
+from agent_toolkit._atk import codex_connection
+from agent_toolkit._common import connection_limit, session_registry, startup_features, task_documents
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.next_action import ActionableError
 
@@ -94,6 +95,14 @@ class ManagerResume(manager_registry.ManagerRegistry):
         result_recovery: bool = False,
         child_delivery: ChildCompletionDelivery | None = None,
     ) -> dict[str, Any]:
+        await run_file_operation(connection_limit.require_session_scope, session.session_id, self._state_root())
+        if limit := connection_limit.current():
+            kind = (
+                session.claude_connection
+                if session.engine == "claude"
+                else codex_connection.recorded_explicit_kind(session.codex_model_provider, session.codex_subscription_provider)
+            )
+            limit.require_match(session.engine, kind)
         backend = self._backend(session.engine)
         if result_recovery and isinstance(backend, CliTurnManager):
             cli_recovery = True
@@ -556,6 +565,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
     ) -> SessionState:
         """backendの再開を完了し、失敗時だけ再試行用状態を復元する。"""
         session_id = resume_state.session_id
+        await run_file_operation(connection_limit.require_session_scope, session_id, self._state_root())
         claimed = False
         try:
             claimed = await run_file_operation(

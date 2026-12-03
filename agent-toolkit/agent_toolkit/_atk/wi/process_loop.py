@@ -32,7 +32,7 @@ def _stop(signum: int, _frame: FrameType | None) -> None:
     raise _StopRequested(signum)
 
 
-def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int) -> int:
+def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int, cli_subscription: bool = False) -> int:
     cwd = pathlib.Path.cwd()
     failures = 0
     previous: str | None = None
@@ -50,7 +50,11 @@ def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int) -> int:
         child_env[env.ALERT_INTERVAL_ENV] = str(alert_interval)
         try:
             engine, model, effort, provider, connection = session.select_available_orchestrator(
-                session.resolve_orchestrator_specs(), child_env, cwd, resume_session_id=resume_id
+                session.resolve_orchestrator_specs(),
+                child_env,
+                cwd,
+                resume_session_id=resume_id,
+                subscription_only=cli_subscription,
             )
             supports_rotation = engine == "claude" or (
                 engine in {"codex", "agy"} and sys.platform.startswith("linux") and sys.stdin.isatty()
@@ -58,13 +62,19 @@ def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int) -> int:
             rotation_predecessor = previous if supports_rotation and request is None and not once else None
             launch = argparse.Namespace(
                 once=once,
+                cli_subscription=cli_subscription,
                 resume=resume_id,
                 resume_request_id=request.request_id if request is not None else None,
                 rotation_predecessor=rotation_predecessor,
             )
             if not once:
                 try:
-                    schedule.begin_segment(time.time(), supports_rotation=supports_rotation, engine=engine)
+                    schedule.begin_segment(
+                        time.time(),
+                        supports_rotation=supports_rotation,
+                        engine=engine,
+                        preserve_integrations=resume_id is not None or rotation_predecessor is not None,
+                    )
                 except Exception as error:  # noqa: BLE001  # 時機の判定の失敗で巡回を止めない
                     log.append("schedule_begin_failed", error=type(error).__name__, detail=str(error))
             prompt = (
@@ -126,6 +136,7 @@ def cmd_process_loop(args: argparse.Namespace) -> int:
             try:
                 return _run_loop(
                     once=args.once,
+                    cli_subscription=args.cli_subscription,
                     no_alerts=getattr(args, "no_alerts", False),
                     alert_interval=getattr(args, "alert_interval", env.DEFAULT_ALERT_INTERVAL),
                 )

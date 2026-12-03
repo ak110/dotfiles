@@ -18,6 +18,20 @@ from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoin
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 
 
+def test_worktree_and_install_catalogs_have_distinct_names(manifest_root: Path) -> None:
+    assert subject.sync(manifest_root, for_install=True)
+    installed = subject.local_marketplace(manifest_root) / subject.MARKETPLACE_TARGET
+    installed_before = installed.read_bytes()
+    subject.sync(manifest_root)
+    development = json.loads((manifest_root / subject.MARKETPLACE_TARGET).read_text(encoding="utf-8"))
+    official = json.loads(installed_before)
+    assert development["name"] == "ak110-dotfiles-development"
+    assert official["name"] == "ak110-dotfiles"
+    assert development["plugins"] == official["plugins"]
+    assert installed.read_bytes() == installed_before
+    assert not subject.check_diagnostics(manifest_root)
+
+
 def test_local_marketplace_uses_native_launcher(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     launcher = manifest_root / "user bin" / "atk-launcher"
     monkeypatch.setattr(plugin_environment, "native_launcher", lambda: launcher)

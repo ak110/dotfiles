@@ -220,5 +220,5 @@ def test_circuit_distinguishes_merge_awi_in_immediate_notice(tmp_path: pathlib.P
     _commit(notes)
     notice = process_wi_notifications.build_notice(_SESSION)
     assert notice is not None
-    assert f"取り込み前のマージ用AWI（統合だけで完了・最優先・割当停止対象外） {merge_name}" in notice.body
+    assert f"取り込み前のマージ用AWI（統合だけで完了・割当停止対象外） {merge_name}" in notice.body
     assert f"処理可能な新着AWI {normal_name}" in notice.body

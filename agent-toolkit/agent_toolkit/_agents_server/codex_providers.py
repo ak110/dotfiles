@@ -18,7 +18,7 @@ from agent_toolkit._agents_server import codex_quota, engine_availability
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
-from agent_toolkit._common import codex_fast_mode, codex_usage_limit, codex_weekly, runtime_environment
+from agent_toolkit._common import codex_fast_mode, codex_usage_limit, codex_weekly, connection_limit, runtime_environment
 
 CONTINUE_PROMPT = "以前の会話と実行結果を確認し、完了済みの操作を繰り返さず、未完了の作業を続けて所定の返却形式を返せ。"
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
@@ -78,7 +78,7 @@ class ProviderSelection:
 
 
 def has_provider_configuration() -> bool:
-    return codex_connection.managed()
+    return connection_limit.current() is not None or codex_connection.managed()
 
 
 def independent_api_auth(provider: dict[str, Any]) -> bool:
@@ -86,21 +86,7 @@ def independent_api_auth(provider: dict[str, Any]) -> bool:
 
     認証の内容は呼び出し元へ返さず、環境変数をCodexの子プロセスが解決する既存方式を保つ。
     """
-    if provider.get("requires_openai_auth", False):
-        return False
-    env_key = provider.get("env_key")
-    if isinstance(env_key, str) and runtime_environment.environment().get(env_key):
-        return True
-    if provider.get("experimental_bearer_token"):
-        return True
-    headers = provider.get("http_headers")
-    if isinstance(headers, dict) and any(key.lower() == "authorization" and value for key, value in headers.items()):
-        return True
-    env_headers = provider.get("env_http_headers")
-    return isinstance(env_headers, dict) and any(
-        key.lower() == "authorization" and isinstance(value, str) and runtime_environment.environment().get(value)
-        for key, value in env_headers.items()
-    )
+    return codex_connection.independent_api_auth(provider, runtime_environment.environment())
 
 
 async def select(
@@ -148,7 +134,15 @@ async def select(
     auth_observed_at = datetime.datetime.now(datetime.UTC)
     account = auth.get("account")
     account_type = "chatgpt" if quota_workspace is not None else account.get("type") if isinstance(account, dict) else None
-    entries = codex_connection.provider_entries(role)
+    limit = connection_limit.current()
+    if limit is None:
+        entries = codex_connection.provider_entries(role)
+    else:
+        limit.require_match("codex", limit.kind)
+        provider = codex_connection.configured_provider(limit.kind)
+        if primary is not None and provider != primary:
+            raise ValueError("保存済みのCodex接続先が起点の接続指定と一致しません。")
+        entries = ((limit.kind, provider),)
     diagnostics: list[str] = []
 
     def requires_subscription(candidate: str) -> bool:
@@ -181,6 +175,9 @@ async def select(
             return None if auth_error is not None and quota_workspace is None else account_type == "apiKey"
         _LOG.info("Codex接続先を除外しました: provider=%s reason=undefined_or_no_independent_api_auth", candidate)
         return False
+
+    if limit is not None and usable(*entries[0]) is not True:
+        raise ValueError(f"指定されたCodex接続 {limit.kind} の認証を確認できません。")
 
     available: list[str] = []
     for kind, candidate in entries:

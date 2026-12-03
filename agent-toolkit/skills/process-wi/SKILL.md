@@ -11,6 +11,7 @@ description: >
 このスキルは、対象リポジトリのAWIを自律モードで選定・実装・実行レビュー・統合・公開まで進め、ユーザーにしか決められない事項だけをユーザーへ渡す。
 ユーザーの入力か`atk run-skill`・`atk wi process-loop`の起動入力が名指しした時に使う。
 手動の入口は`/atk-mode process-wi [single-lane|all-repos] [追加指示]`で、継続して処理し続ける時はprocess-loopが統括する。
+メインの責任と担当の境界は`agent-toolkit:atk-mode/SKILL.md`「入口ごとの役割」に従う。
 メインはモードを選び、「不変条件」と「メインが読む対象の境界」を守りながら、工程ごとに下の「工程と手順書」が示すreferencesを読んで進める。
 メインが定期報告の通知を受けたら、`agent-toolkit:report-to-user/references/progress-reporting.md`「端末別の定期報告」に従う。
 
