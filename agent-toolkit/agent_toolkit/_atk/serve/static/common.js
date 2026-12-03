@@ -58,17 +58,37 @@ export function readFailure(status) {
   return "restricted";
 }
 
+const updateRetriesInProgress = new Set();
+
+export async function runUpdateRetry(screen, retrieve) {
+  if (updateRetriesInProgress.has(screen)) return;
+  updateRetriesInProgress.add(screen);
+  renderUpdateStatus();
+  try {
+    await retrieve();
+  } finally {
+    updateRetriesInProgress.delete(screen);
+    renderUpdateStatus();
+  }
+}
+
 function renderUpdateStatus() {
   if (!updateStatus) return;
   const screen = document.body.dataset.screen;
+  const retrying = updateRetriesInProgress.has(screen);
   const failures = [...(updateErrors.get(screen)?.values() ?? [])];
   const button = updateStatus.querySelector("button");
-  const dialog = [...document.querySelectorAll("dialog[open]")].at(-1);
-  const header = document.querySelector(`#screen-${CSS.escape(screen)} .app-header`);
+  const panel = document.getElementById(`screen-${screen}`);
+  const fixedAnchor = panel?.querySelector("[data-update-status-anchor]");
+  const dialog = fixedAnchor ? null : [...document.querySelectorAll("dialog[open]")].at(-1);
+  const anchor = fixedAnchor ?? panel?.querySelector(".app-header");
   const retryFocused = document.activeElement === button;
   if (dialog && updateStatus.parentElement !== dialog) dialog.prepend(updateStatus);
-  if (!dialog && header && header.nextElementSibling !== updateStatus) header.after(updateStatus);
-  if (!failures.length && retryFocused) {
+  if (!dialog && anchor && anchor.nextElementSibling !== updateStatus) anchor.after(updateStatus);
+  if (retrying) button.setAttribute("aria-disabled", "true");
+  else button.removeAttribute("aria-disabled");
+  button.textContent = retrying ? "再取得中" : "再取得";
+  if (!failures.length && !retrying && retryFocused) {
     const origin = retryFocus;
     const editor = origin?.slot && [...document.querySelectorAll("[data-editor]")]
       .find(node => node.dataset.editor === origin.slot);
@@ -78,12 +98,16 @@ function renderUpdateStatus() {
     if (target && !target.closest("[hidden]") && !target.disabled) target.focus();
     else focusScreenContent(screen);
   }
-  updateStatus.hidden = failures.length === 0;
+  updateStatus.hidden = failures.length === 0 && !retrying;
+  updateStatus.classList.toggle("notice-warning", !retrying);
   const status = updateStatus.querySelector("[role=status]");
-  const message = failures.length > 1 && !failures.some(item => item.stale) ? "一部の情報を更新できません。" :
+  status.classList.toggle("visually-hidden", retrying);
+  const message = retrying ? "再取得しています。" :
+    failures.length > 1 && !failures.some(item => item.stale) ? "一部の情報を更新できません。" :
     failures.map(error => error.message).join(" ");
   if (status.textContent !== message) status.textContent = message;
   button.onclick = () => {
+    if (retrying) return;
     rememberRetryFocus();
     for (const history of readFailures.values()) {
       if (history.screen === screen) history.next = Date.now();
