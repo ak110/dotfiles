@@ -5,6 +5,7 @@ import importlib
 import pathlib
 import sys
 import threading
+import time
 import types
 import xml.etree.ElementTree as ET
 from typing import Any, Literal, cast
@@ -17,9 +18,15 @@ from agent_toolkit._testing.pytest_plugin_support import _run_child_pytest
 # pylint: disable=protected-access
 
 
-@pytest.mark.parametrize("workers", [0, 2])
-def test_cpu_warning_summary_and_gross_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, workers: int) -> None:
-    monkeypatch.setenv("CI", "1")
+@pytest.mark.windows
+@pytest.mark.parametrize(("ci", "workers"), [(False, 0), (True, 0), (True, 2)])
+def test_cpu_warning_summary_and_gross_failure(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ci: bool, workers: int
+) -> None:
+    if ci:
+        monkeypatch.setenv("CI", "1")
+    else:
+        monkeypatch.delenv("CI", raising=False)
     (tmp_path / "conftest.py").write_text(
         "import pathlib, pytest\n"
         "from agent_toolkit._testing import pytest_cpu_budget as p\n"
@@ -223,6 +230,7 @@ def test_cpu_budget_keeps_worker_ownership_across_phases(monkeypatch, mode) -> N
                 patch.setattr(cpu_accounting, "_thread_cpu", lambda: clocks[threading.get_ident()])
                 patch.setattr(pytest_cpu_budget.time, "thread_time", lambda: clocks[threading.get_ident()])
                 patch.setattr(pytest_cpu_budget.time, "process_time", lambda: sum(clocks.values()))
+                patch.setattr(cpu_accounting, "_active_thread_clock_id", lambda: None)
                 patch.setattr(cpu_accounting, "_process_threads", thread_clocks)
                 hook = pytest_plugin.pytest_runtest_setup(item)
                 next(hook)
@@ -280,6 +288,74 @@ def test_cpu_budget_keeps_worker_ownership_across_phases(monkeypatch, mode) -> N
             proceed.set()
             if automatic:
                 gc.enable()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="LinuxのスレッドCPU時計を使う")
+def test_active_worker_uses_the_same_clock_as_the_worker(monkeypatch) -> None:
+    budget = cpu_accounting.CpuBudget()
+    ready, proceed = threading.Event(), threading.Event()
+    used_cpu = 0.0
+
+    def work() -> None:
+        nonlocal used_cpu
+        started = time.thread_time()
+        while time.thread_time() - started < 0.025:
+            pass
+        used_cpu = time.thread_time() - started
+        ready.set()
+        assert proceed.wait(10)
+
+    thread = threading.Thread(name="worker (probe)", target=work)
+    monkeypatch.setattr(
+        cpu_accounting,
+        "_process_threads",
+        lambda: [types.SimpleNamespace(id=thread.native_id, user_time=0.53, system_time=0.0)],
+    )
+    with cpu_accounting.activate(budget):
+        thread.start()
+    try:
+        assert ready.wait(10)
+        observed = cpu_accounting.snapshot(budget)["worker"]
+        assert observed == pytest.approx(used_cpu, abs=0.01)
+    finally:
+        proceed.set()
+        thread.join(10)
+    assert not thread.is_alive()
+    assert cpu_accounting.snapshot(budget)["worker"] >= observed
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux固有の取得失敗を注入する")
+@pytest.mark.parametrize("method", ["pthread_getcpuclockid", "clock_gettime"])
+def test_unavailable_worker_clock_uses_the_existing_accounting(monkeypatch, method) -> None:
+    budget = cpu_accounting.CpuBudget()
+    ready, proceed = threading.Event(), threading.Event()
+    finished = threading.Event()
+
+    def unavailable(*_args):
+        raise OSError("測定できないスレッドCPU時計")
+
+    def work() -> None:
+        ready.set()
+        assert proceed.wait(10)
+        finished.set()
+
+    thread = threading.Thread(target=work)
+    monkeypatch.setattr(time, method, unavailable)
+    monkeypatch.setattr(cpu_accounting, "_thread_cpu", lambda: 0.25)
+    monkeypatch.setattr(
+        cpu_accounting,
+        "_process_threads",
+        lambda: [types.SimpleNamespace(id=thread.native_id, user_time=0.75, system_time=0.0)],
+    )
+    with cpu_accounting.activate(budget):
+        thread.start()
+    try:
+        assert ready.wait(10)
+        assert cpu_accounting.snapshot(budget)["worker"] == 0.5
+    finally:
+        proceed.set()
+        thread.join(10)
+    assert finished.is_set() and not thread.is_alive()
 
 
 @pytest.mark.parametrize("outcome", ["passed", "failed", "skipped"])

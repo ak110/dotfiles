@@ -123,7 +123,7 @@ def test_backup_cleanup_does_not_treat_all_access_denials_as_readonly(monkeypatc
 
 @pytest.mark.parametrize("failure", ["command", "verification", "state-read"])
 def test_partial_claude_update_restores_registered_old_version(monkeypatch, tmp_path, failure):
-    """部分更新後も次回の登録先が検証済み旧版となる。
+    """部分更新後も次回の登録先が更新前に検証済みのプラグインとなる。
 
     別pluginの新しい値は保つ。
     """

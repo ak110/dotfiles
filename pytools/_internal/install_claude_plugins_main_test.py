@@ -668,7 +668,7 @@ class TestManagedPluginFailures:
         with caplog.at_level("WARNING"):
             outcome = _install_claude_plugins.run()
         assert outcome.failure is None
-        assert "版不一致: agent-toolkit" in caplog.text
+        assert "バージョン不一致: agent-toolkit" in caplog.text
 
     def test_auto_disable_failure_is_reported_as_failure(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

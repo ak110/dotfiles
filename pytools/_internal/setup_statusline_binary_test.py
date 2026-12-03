@@ -213,7 +213,7 @@ def test_develop_without_mise_uses_release_download(
         assert mod.run(client=client).changed is True
 
     assert install_path.read_bytes() == b"RELEASE"
-    assert "開発版のビルドに必要なmiseが見つからないため、リリース版を取得します" in caplog.text
+    assert "miseが見つからないため、GitHub Releaseのバイナリを取得します" in caplog.text
 
 
 def test_ignored_untracked_file_uses_release_download(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

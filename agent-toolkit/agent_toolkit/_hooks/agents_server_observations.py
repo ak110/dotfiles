@@ -41,7 +41,7 @@ lazy from agent_toolkit._hooks.tracked_model_types import TRACKED_MODEL_TYPES as
 _AGENTS_SERVER_NAMESPACES = _agents_server_tool_names.MCP_NAMESPACES
 
 
-# 統合前の起動ツール名を公開する旧版のサーバーが稼働中でも、同じ観測義務とcwdを記録する。
+# 統合前の起動ツール名を公開する従来のサーバーが稼働中でも、同じ観測義務とcwdを記録する。
 _AGENTS_SERVER_START_OPERATIONS = _agents_server_tool_names.RECORDED_START_OPERATIONS
 
 

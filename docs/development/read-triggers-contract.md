@@ -23,7 +23,7 @@ hookと`agents_server`は読込表を解析せず、条件の判定と資料の�
 
 ## 起動時の配送
 
-`agents_server`は委譲先を起動する時、固定した版の指示・規範を起動本文に入れる。
+`agents_server`は委譲先を起動する時、起動時点で内容を固定した指示・規範を起動本文に入れる。
 役割に固有の資料は、軽量の起動も含めて役割文書のfrontmatterの`startup_documents`で宣言する。
 共通の初動は委譲先の入口に置く。
 品質原則の索引と事実・返却の資料は、入口が示す制約や返却時の基準と重なるため一律には入れない。
@@ -42,27 +42,27 @@ hookと`agents_server`は読込表を解析せず、条件の判定と資料の�
 ### 本文の形式
 
 資料ごとに`kind="startup-document"`の自動挿入要素へ包み、最初の要素の前に受け取った担当への説明を1回だけ置く。
-この説明は要素を読んだものとして扱い、同じ版を取り直さないよう求める。
+この説明は要素を読んだものとして扱い、同じ内容を取り直さないよう求める。
 要素の本文は、`資料:`（絶対パス）、`本文識別子:`（本文のSHA-256）、`相対参照の基点:`の各行と、資料の全文から成る。
 資料の中の`${CLAUDE_PLUGIN_ROOT}`を、資料を持つ配布物のrootへ置き換える。
 `agent-toolkit/agent_toolkit/_agents_server/launch_requests_inputs.py`の`with_startup_documents`が、役割の作業指示と入力の後ろ、参照資料の冒頭へ挿入する。
 役割文書の無い依頼文では末尾へ加える。
 
-起動の本文から資料ごとの所在と版を読み取る関数は`startup_documents.delivered_versions`である。
-委譲先の全体作業契約の案内（`agent-toolkit/agent_toolkit/_hooks/work_contract.py`の`delegated_notice`）は、`kind="work-contract-reference"`にある版を使う。
-起動時の版から原本が更新された時に、更新後の版ごと主体ごとに1回だけ案内し、本文の配送と遮断はしない。
+起動の本文から資料ごとの所在と配送した本文の識別情報を読み取る関数は`startup_documents.delivered_versions`である。
+委譲先の全体作業契約の案内（`agent-toolkit/agent_toolkit/_hooks/work_contract.py`の`delegated_notice`）は、`kind="work-contract-reference"`にある本文識別子を使う。
+起動時から原本の本文が変わった時に、更新後の本文ごとに各主体へ1回だけ案内し、本文の配送と遮断はしない。
 
 ### 資料の解決
 
 `agent-toolkit/agent_toolkit/_agents_server/manager_start.py`の`_startup_documents`が、起動候補ごとのhostとcwdで資料を解決する。
 役割の資料は役割文書と同じ配布物（作業ツリーの写しを含む）から解決する。
-作業ツリーで役割文書を改訂する担当が、稼働版に無い新設の資料を同じ作業ツリーから受け取れるようにするためである。
-全rootを作業ツリーへ切り替える案と、欠けた資料を別版から順に探す案は、通常の導入版の選択を壊し版の混在を隠すため採らない。
+作業ツリーで役割文書を改訂する担当が、稼働中の配布物に無い新設の資料を同じ作業ツリーから受け取れるようにするためである。
+全rootを作業ツリーへ切り替える案と、欠けた資料を異なるバージョンの配布物から順に探す案は、通常の配布物の選択を壊し、異なる由来の資料の混在を隠すため採らない。
 
 - 別のプラグイン（agent-basics）の資料は、隣に置かれた配布物があればそこから解決し、無ければ起動候補のhostの導入一覧（Claude Codeは`claude plugin list --json`）から選んだ導入先から解決する。
   導入一覧は1回の起動の中で共有する。
 - Claude Codeの導入一覧から選んだ導入先に資料が欠けていれば、`agent-toolkit/agent_toolkit/_common/plugin_roots.py`の`raise_for_incomplete_installation`がその導入を修復する操作を示して起動前に失敗する。
   導入先の外の欠落は文書の誤りとして診断する。
-- 役割の資料を解決できない失敗は、役割の版と対応付けて起動前に返す。
+- 役割の資料を解決できない失敗は、役割文書の取得元や本文の識別情報と対応付けて起動前に返す。
 - `agent-toolkit/startup_documents_invariant_test.py`が全ての役割の資料の実在を確かめる。
   起動の本文への挿入と解決の振る舞いは`agent-toolkit/agent_toolkit/_agents_server/startup_documents_test.py`が確かめる。

@@ -90,7 +90,7 @@ def test_restore_keeps_newer_candidate_ahead_of_exited_generation(
     monkeypatch.setattr(service_transport, "process_alive", lambda identity: identity != "new")
     registry.restore()
     assert registry.publish("next", endpoint="next", process="next")["generation"] == "next"
-    # 終了した旧版の配布物から接続しても、公開済みの新しい版を受付先から外さない。
+    # 終了した世代の配布物から接続しても、公開済みの後継世代を受付先から外さない。
     assert registry.reserve("new", tmp_path / "new", "1.0.1")["generation"] == "next"
     assert registry.publish("new", endpoint="new", process="relaunched")["generation"] == "next"
 

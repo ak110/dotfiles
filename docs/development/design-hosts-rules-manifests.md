@@ -29,10 +29,10 @@ Codex事情を共有ルールへ直接改訂する案は、Claude Codeへホス�
 
 ## plugin manifestと生成物
 
-公開動作を追加または変更するpluginは、各pluginの`.claude-plugin/plugin.json`（`agent-toolkit/`と`agent-basics/`のそれぞれ）を版数の基準とする。
-版数は`agent_toolkit_bump.py --plugin <plugin名> minor`などの正式な手順で更新する。
-`.claude-plugin/marketplace.json`の各plugin記述は、同名pluginの基準の版数と一致させる。
-対象にできるpluginは`marketplace.json`の`plugins[]`から導き、pluginを追加しても版数更新の手段を別に用意しない。
+公開動作を追加または変更するpluginは、各pluginの`.claude-plugin/plugin.json`（`agent-toolkit/`と`agent-basics/`のそれぞれ）をバージョンの基準とする。
+バージョンは`agent_toolkit_bump.py --plugin <plugin名> minor`などの正式な手順で更新する。
+`.claude-plugin/marketplace.json`の各plugin記述は、同名pluginの基準のバージョンと一致させる。
+対象にできるpluginは`marketplace.json`の`plugins[]`から導き、pluginを追加してもバージョン更新の手段を別に用意しない。
 同ディレクトリは`agent-toolkit/`を原本とする自己完結型の通常ディレクトリであり、Agent Plugins用の直下`plugin.json`と`mcp.json`を除外する。
 `.agents/plugins/marketplace.json`のCodex local sourceだけを`./agent-toolkit-codex`へ向け、Claude CodeとAgent Pluginsのsourceは`agent-toolkit/`のまま維持する。
 作業ツリーの生成物は`ak110-dotfiles-development`を、明示登録用の`.local-plugin-marketplace/`は`ak110-dotfiles`を名乗る。

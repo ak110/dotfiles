@@ -14,6 +14,8 @@ _CLAUDE_ROOT_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT"
 _CLAUDE_UV_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_UV"
 _CLAUDE_CACHE_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_LAUNCH_CACHE"
 _CLAUDE_NATIVE_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_NATIVE"
+_CLAUDE_PYTHON_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_PYTHON"
+_CLAUDE_PREPARED_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_PREPARED_PYTHON"
 
 _LAUNCHER = "scripts/launch.py"
 _TARGET = "agent_toolkit/_hooks/git_commit_msg.py"
@@ -90,7 +92,15 @@ def original_environment(directory: pathlib.Path, environment: Mapping[str, str]
         original[key] = restored
     else:
         original.pop(key, None)
-    for name in (HOOKS_ENV, _CLAUDE_ROOT_ENV, _CLAUDE_UV_ENV, _CLAUDE_CACHE_ENV, _CLAUDE_NATIVE_ENV):
+    for name in (
+        HOOKS_ENV,
+        _CLAUDE_ROOT_ENV,
+        _CLAUDE_UV_ENV,
+        _CLAUDE_CACHE_ENV,
+        _CLAUDE_NATIVE_ENV,
+        _CLAUDE_PYTHON_ENV,
+        _CLAUDE_PREPARED_ENV,
+    ):
         original.pop(name, None)
     return original
 
@@ -107,10 +117,17 @@ def atk_environment(arguments: Sequence[str], environment: dict[str, str]) -> di
     return environment
 
 
-def install_claude(directory: pathlib.Path, root: pathlib.Path) -> str:
+def install_claude(
+    directory: pathlib.Path,
+    root: pathlib.Path,
+    *,
+    base_python: pathlib.Path | None = None,
+    prepared: pathlib.Path | None = None,
+) -> str:
     _validate_installation(directory, root)
     launcher = native_launch.native_launcher()
     uv = _uv_path()
+    python = base_python.as_posix() if base_python is not None else ""
     _install(directory, _claude_runner(directory), claude=True)
     setting = shlex.quote(config_parameter(directory))
     return (
@@ -119,6 +136,8 @@ def install_claude(directory: pathlib.Path, root: pathlib.Path) -> str:
         f"export {_CLAUDE_UV_ENV}={shlex.quote(uv.as_posix())}\n"
         f"export {_CLAUDE_CACHE_ENV}={shlex.quote(native_launch.launch_uv_cache().as_posix())}\n"
         f"export {_CLAUDE_NATIVE_ENV}={shlex.quote(launcher.as_posix() if launcher else '')}\n"
+        f"export {_CLAUDE_PREPARED_ENV}={shlex.quote(prepared.as_posix() if prepared else '')}\n"
+        f"export {_CLAUDE_PYTHON_ENV}={shlex.quote(python)}\n"
         f'case " ${{GIT_CONFIG_PARAMETERS-}}" in\n'
         f'  *" "{setting}) ;;\n'
         f'  *) export GIT_CONFIG_PARAMETERS="${{GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }}"{setting} ;;\n'
@@ -167,7 +186,7 @@ def _uv_path() -> pathlib.Path:
     raise FileNotFoundError("Git hookの起動に必要なuvが見つからない")
 
 
-def _hook_source(name: str, runner: str, *, session_directory: pathlib.Path | None = None) -> str:
+def _hook_source(name: str, runner: str, *, session_directory: pathlib.Path | None = None, direct_python: bool = True) -> str:
     arguments = f'{name} "$original_cwd" "$@"'
     native = ""
     if session_directory is not None:
@@ -175,12 +194,24 @@ def _hook_source(name: str, runner: str, *, session_directory: pathlib.Path | No
         root = f"${{{_CLAUDE_ROOT_ENV}:?}}"
         paths = shlex.join([_TARGET, session_directory.as_posix()])
         native = f'if [ -x "{launcher}" ]; then\n    exec "{launcher}" "{root}" {paths} {arguments}\nfi\n'
+        if direct_python:
+            python = f"${{{_CLAUDE_PYTHON_ENV}:-}}"
+            uv = f"${{{_CLAUDE_UV_ENV}:-}}"
+            prepared_path = f"${{{_CLAUDE_PREPARED_ENV}:-}}"
+            native += (
+                f'if [ -n "{uv}" ] && [ -x "{prepared_path}" ]; then\n'
+                f'    exec "{prepared_path}" -S "{root}/{_LAUNCHER}" "{root}/{_TARGET}" '
+                f"{shlex.quote(session_directory.as_posix())} {arguments}\nfi\n"
+                f'if [ -n "{uv}" ] && [ -x "{python}" ]; then\n'
+                f'    exec "{python}" -S "{root}/{_LAUNCHER}" "{root}/{_TARGET}" '
+                f"{shlex.quote(session_directory.as_posix())} {arguments}\nfi\n"
+            )
     return f"#!/bin/sh\noriginal_cwd=$PWD\ncd / || exit 1\n{native}exec {runner} {arguments}\n"
 
 
 def is_forwarder(name: str, directory: pathlib.Path, source: str) -> bool:
     claude = _claude_runner(directory)
-    if source == _hook_source(name, claude, session_directory=directory):
+    if any(source == _hook_source(name, claude, session_directory=directory, direct_python=direct) for direct in (True, False)):
         return True
     if any(
         source == _hook_source(name, claude.replace(_CLAUDE_CACHE_REFERENCE, old_cache, 1))

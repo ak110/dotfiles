@@ -44,7 +44,7 @@ MCP・設定hookとmodは、`ui-request-{session_id}-{リクエストID}.txt`と
 分割先は固定64ディレクトリに限り、リクエスト・応答ファイルには既存の保持期限による回収も適用する。
 Python側がリクエストをatomicに保存し、modが同じリクエストIDの描画・予約・観測結果を書く。
 同期リクエストは呼び出し元がfinallyで両ファイルを回収し、非同期観測は応答後、未処理のリクエストは期限後に`_common/function_hook_requests.py`が回収する。
-許可判定用の対話APIは`$.session.surfaces()`が返す対話画面の種別・実行中の版・実効autoModeを取得し、承認要求と実入力の一致を確認する側へ結果を渡す。
+許可判定用の対話APIは`$.session.surfaces()`が返す対話画面の種別・稼働中のソフトウェアのバージョン・実効autoModeを取得し、承認要求と実入力の一致を確認する側へ結果を渡す。
 
 `restart-{session_id}.txt`はmodが所有する1回限りの再開印である。
 背景waitの停止後、またはprocess-loopの再起動時に、`phase: pending`、操作の識別子、停止したwaitのID・commandをJSONで保存する。
@@ -54,10 +54,10 @@ SessionStartは送信に入る直前に`submitting`へ進め、ホストが本�
 通常終了では保持し、clearと期限切れ回収は既存の`sweep_function_hook_files`へ統合する。
 modの会話状態には描画本文・処理済みID・バックグラウンド待機・反映予約を置き、稼働中の会話の再読み込みを越える寿命をホストへ委ねる。
 反映はコマンドの実行結果と通知の状態を分けて記録する。
-通知が未送出または`drop`なら、反映コマンドは繰り返さず結果だけを再送できる。
+通知が未送出か、ホストが`drop`を返した場合は、反映コマンドを繰り返さず結果だけを再送できる。
 受理不明の結果は記録から案内し、自動では再送しない。
 これらのmodの記録に子の通知や終了結果は含めない。
-正式後任による子の回収は`delegation-waiting.md`の`collect_handoff`の手順に従う。
+正式後任による子の回収は`agent-toolkit:delegate/references/delegation-waiting.md`「待機手段の選択」の`collect_handoff`に従う。
 会話状態と`$.ui.place`で置いた行は、会話の終了・`/clear`・`/resume`・`/branch`で初期化される。
 切替後にも読み返す本文は、transcriptに残るツール入力から描く。
 

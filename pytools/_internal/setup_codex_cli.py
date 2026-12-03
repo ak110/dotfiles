@@ -1,4 +1,4 @@
-"""Codex CLI公式スタンドアローン版を導入または更新する。"""
+"""Codex CLIの公式パッケージを導入または更新する。"""
 
 import contextlib
 import json
@@ -34,14 +34,16 @@ _COMMAND_TIMEOUT = 300.0
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """公式スタンドアローン版を導入または更新し、確認後に旧npm版を案内し、mise版を移行する。
+    """公式のCodexを導入または更新する。
 
-    取得・導入・更新と確認の失敗は警告を出力してスキップと数え、旧版の撤去と中継の再生成の失敗は失敗と数える。
+    動作確認後にnpmで導入したCLIを案内し、miseから移行する。
+    取得・導入・更新と動作確認の失敗は警告を出力してスキップと数える。
+    miseで導入したCodexの撤去、公式パッケージの整理、中継の再生成の失敗は失敗と数える。
     """
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
-    # 公式インストーラーは、導入する版の配置が不完全な場合にその版を削除して入れ直すため、
-    # スタンドアローン版の全体を置き換える配置とする。旧版の削除先は移行の中で照会して判定する。
+    # 公式インストーラーは、導入先の配置が不完全な場合に導入先のパッケージを削除して入れ直すため、
+    # 公式パッケージ全体を置き換える。移行元の削除先は移行の中で照会して判定する。
     if running := setup_cli_common.find_windows_cli_processes("codex", native=(codex_runtime.standalone_root(),)):
         logger.info(
             log_format.format_status(
@@ -64,7 +66,7 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
     launcher = codex_runtime.find_standalone_launcher()
     if launcher is None:
         current = codex_runtime.standalone_root() / "current"
-        message = f"管理対象のCodexが見つからないため旧版を保持: {current}。`update-dotfiles`を再実行する"
+        message = f"管理対象のCodexが見つからないため移行元を保持: {current}。`update-dotfiles`を再実行する"
         logger.warning(log_format.format_status("codex", message))
         return post_apply_outcome.PostApplyOutcome()
     verification = common.run_subprocess([str(launcher), "--version"], timeout=30, tag="codex")
@@ -72,7 +74,8 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
         logger.warning(
             log_format.format_status(
                 "codex",
-                f"正規版を確認できないため旧版を保持: {common.format_cli_error(verification)}。`update-dotfiles`を再実行する",
+                f"公式のCodexを実行できることを確認できないため移行元を保持: {common.format_cli_error(verification)}。"
+                "`update-dotfiles`を再実行する",
             ),
         )
         return post_apply_outcome.PostApplyOutcome()
@@ -184,7 +187,7 @@ def _installer_path() -> str:
     """公式インストーラーへ渡すPATHを返す。"""
     visible_bin = str(codex_runtime.visible_bin_dir())
     inherited_entries = os.environ.get("PATH", "").split(os.pathsep)
-    # 旧版を競合として検出すると、可視binがPATHにあってもシェル設定を追記するため除外する。
+    # 移行元を競合として検出すると、可視binがPATHにあってもシェル設定を追記するため除外する。
     retained_entries = [
         entry for entry in inherited_entries if entry and entry != visible_bin and shutil.which("codex", path=entry) is None
     ]
@@ -260,9 +263,9 @@ def _find_mise() -> Path | None:
 
 
 def _remove_mise_versions(canonical: Path) -> tuple[list[str], bool]:
-    """mise管理版が実在する場合だけ全版を除去し、失敗の説明と除去有無を返す。
+    """miseで既に導入しているCodexがある場合だけ全バージョンを除去し、失敗の説明と除去有無を返す。
 
-    一覧を取得できない場合と、Windowsで除去する版から起動したプロセスがある場合は、その回は除去しない。
+    一覧を取得できない場合と、Windowsで除去するmiseの導入先から起動したプロセスがある場合は、その回は除去しない。
     `canonical`は除去を延期した場合に案内する更新済みの起動先である。
     """
     mise = _find_mise()
@@ -270,7 +273,7 @@ def _remove_mise_versions(canonical: Path) -> tuple[list[str], bool]:
         return [], False
     target = f"npm:{_PACKAGE}"
     listing = common.run_subprocess([str(mise), "ls", "--json", target], timeout=common.COMMAND_TIMEOUT, tag="mise")
-    skipped = f'mise版の一覧を取得できないため移行を見送り（`"{mise}" ls --json {target}`'
+    skipped = f'miseのCodex導入一覧を取得できないため移行を見送り（`"{mise}" ls --json {target}`'
     if listing is None or listing.returncode != 0:
         return [f"{skipped}: {common.format_cli_error(listing)}）"], False
     try:
@@ -288,17 +291,18 @@ def _remove_mise_versions(canonical: Path) -> tuple[list[str], bool]:
         logger.warning(
             log_format.format_status(
                 "codex",
-                f"mise版の移行を次回へ延期: {', '.join(map(str, paths))}。"
-                f"{setup_cli_common.describe_processes(running, 'mise版')}。"
-                "表示したプロセスがmise版なら終了してから、"
-                f"{setup_cli_common.format_user_command(mise, f'uninstall --all --yes {target}')}を実行してmise版を削除する。"
-                f"削除するまでは`{canonical}`で更新済みの版を起動する",
+                f"miseで導入したCodexの移行を次回へ延期: {', '.join(map(str, paths))}。"
+                f"{setup_cli_common.describe_processes(running, 'miseで導入したCodex')}。"
+                "表示したプロセスがmiseで導入したCodexなら終了してから、"
+                f"{setup_cli_common.format_user_command(mise, f'uninstall --all --yes {target}')}を実行して"
+                "miseで導入したCodexを削除する。"
+                f"削除するまでは`{canonical}`で導入先のCodexを起動する",
             )
         )
         return [], False
     removal = common.run_subprocess([str(mise), "uninstall", "--all", "--yes", target], timeout=_COMMAND_TIMEOUT, tag="mise")
     if removal is None or removal.returncode != 0:
-        return [f"mise版の削除に失敗: {common.format_cli_error(removal)}"], False
+        return [f"miseで導入したCodexの削除に失敗: {common.format_cli_error(removal)}"], False
     return [], True
 
 

@@ -28,6 +28,10 @@ _SETTING_USES = {
         "仕事環境等でClaude CodeのCode Modeを無効化する",
     ),
     "codex_payg_provider": ("codex_connectionのprovider解決", "従量課金を許したproviderを指定する"),
+    "codex_explicit_credits_provider": (
+        "codex_connection.configured_providerとrecorded_explicit_kind",
+        "Codexでクレジット利用を明示した起動に使う専用APIプロバイダーを指定する",
+    ),
     "claude_usage_limit_wait": ("config_usageのClaude使用量上限待機", "Claudeの上限待ちの時間枠を選ぶ"),
     "codex_usage_limit_wait": ("config_usageのCodex使用量上限待機", "Codexの上限待ちの時間枠を選ぶ"),
     "repositories": ("config_settings.resolve_configured_repositories", "巡回と選定の対象を構成する"),

@@ -44,12 +44,12 @@ Python側の公開`wait-compaction-context`も、所有・mode・待機登録・
 modの全136件は成功した。
 外部モデルによる実際の要約生成はこの試験へ含まない。
 2026年11月23日にバックグラウンド待機からの自動予約を撤去した。
-現行版では公開testコマンドで手動予約を、`wait_compaction_context_test.py`で再起動に使う所有確認を再検証する。
+再検証では公開testコマンドで手動予約を、`wait_compaction_context_test.py`で再起動に使う所有確認を再検証する。
 
 ## agent-toolkit/hooks/compact_conversation.ts：原本参照圧縮：2026年11月2日
 
 - 観測日: 2026年11月2日。
-- 確認版: Claude Code 2.1.316、Claude Agent SDK 0.2.174。
+- 確認した環境: Claude Code 2.1.316、Claude Agent SDK 0.2.174。
   直接の`/compact`入力は`session.compact`の返却messagesで原本所在へ置換し、復元turnがReadで元の目的・訂正・認可・未完了を確認した。
   同pluginの`$.session.compact()`予約では、debugの`session.compact skipped: re-entry (the plugin's own code raised it; origin ...)`と`source=compact`のAPI要求を観測した。
   公開`SessionCompactArgs`はinstructionsのみを受け付ける。
@@ -63,13 +63,13 @@ modの全136件は成功した。
 ## agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年11月4日
 
 - 観測日: 2026年11月4日。
-- 確認版: Claude Code 2.1.318。
+- 確認した環境: Claude Code 2.1.318。
   背景Bashの結果は`result.backgroundTaskId`で識別できた。
   同一turnのバックグラウンド待機中は`turn_running`の予約抑止が成立し、完了通知の後にturnが終了しても予約されなかった。
   headlessの直接`session.compact`は未対応のHooksErrorを返した。
   slash commandsが有効な同じ隔離会話で`command.run({command:"compact"})`を使うと、compact_boundaryと背景タスクの結果回収を観測した。
   試行では使用量の閾値を縮小し、所有照会と原本所在だけをfixtureへ差し替えたため、製品の400,000トークン・40%閾値と所有判定の実データでの成立はこの観測の対象外である。
-- 現行版の再検証: 2026年11月23日にバックグラウンド待機からの自動予約を撤去した。
+- 自動予約撤去後の再検証: 2026年11月23日にバックグラウンド待機からの自動予約を撤去した。
   隔離したheadless会話で手動予約し、turn完了後の`command.run`、compact_boundary、同一会話の背景結果回収を確認する。
   対話画面を持つ会話では直接APIとskip判定を比較する。
   `claude plugin test agent-toolkit`で手動予約の成功、自動再開の明示指定、skipと例外を確認する。
@@ -77,7 +77,7 @@ modの全136件は成功した。
 
 ## agent-toolkit/skills/process-loop/SKILL.md：中断と再開：2026年11月25日
 
-- 確認版: Claude Code 2.1.332。
+- 確認した環境: Claude Code 2.1.332。
   合成した隔離会話で `atk wi process-loop resume <ID>` と `atk wi process-loop --once` を実行した。
   原本参照の経路は同じIDの記録に圧縮境界を加え、`process-wi.log` は `mode=original-record` を記録した。
   この圧縮で要約生成のモデル要求は観測されなかった。

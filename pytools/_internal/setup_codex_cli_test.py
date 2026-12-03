@@ -177,7 +177,7 @@ def _make_fake_run(
 
 
 def _forbid_migration(monkeypatch) -> None:
-    """旧版整理が呼ばれた時点で失敗させる。"""
+    """移行元の整理が呼ばれた時点で失敗させる。"""
     monkeypatch.setattr(
         setup_codex_cli.setup_cli_common,
         "warn_about_npm_launchers",
@@ -328,7 +328,7 @@ def _uninstalled(calls: list[_Call]) -> set[str]:
 def test_windows_defers_install_and_migration_separately(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, scenario: str, installed: bool, uninstalled: set[str]
 ) -> None:
-    """Windowsでは、スタンドアローン版から動くCodexがある間だけ導入を延期し、mise版から動く可能性がある間はmise版の移行だけを延期する。"""
+    """Windowsでは、公式パッケージから起動したCodexがある間だけ導入を延期し、miseで導入したCodexが動く可能性がある間はmiseで導入したCodexの移行だけを延期する。"""
     calls, run = _prepare_windows_run(monkeypatch, tmp_path, scenario)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", run)
     requests: list[httpx.Request] = []
@@ -339,16 +339,16 @@ def test_windows_defers_install_and_migration_separately(
     assert bool(requests) is installed
     assert ("導入と移行を次回へ延期" in caplog.text) is not installed
     assert _uninstalled(calls) == uninstalled
-    assert ("旧npm版を保持" in caplog.text) is installed
-    assert ("mise版の移行を次回へ延期" in caplog.text) is (installed and "mise" not in uninstalled)
+    assert ("npm経由で導入したCLIを保持" in caplog.text) is installed
+    assert ("miseで導入したCodexの移行を次回へ延期" in caplog.text) is (installed and "mise" not in uninstalled)
 
 
 @pytest.mark.parametrize(
     ("scenario", "deferred", "confirmed"),
     [
         # 検証4の再現。無関係なnodeが常駐し、権限が無く起動引数を読めない。
-        ("node-cmdline-denied", {"mise版": _NODE}, False),
-        ("mise-session", {"mise版": rf"{_MISE_CODEX}\node_modules\@openai\codex\bin\codex.js"}, True),
+        ("node-cmdline-denied", {"miseで導入したCodex": _NODE}, False),
+        ("mise-session", {"miseで導入したCodex": rf"{_MISE_CODEX}\node_modules\@openai\codex\bin\codex.js"}, True),
     ],
 )
 def test_windows_migration_deferral_shows_evidence_and_how_to_finish(
@@ -359,10 +359,10 @@ def test_windows_migration_deferral_shows_evidence_and_how_to_finish(
     deferred: dict[str, str],
     confirmed: bool,
 ) -> None:
-    """旧版の移行を延期したら、判定に使ったPIDとパスと、旧版の実行を確かめたのか否定できないだけなのかを示す。
+    """移行を延期したら、判定に使ったPIDとパスと、移行元の実行を確かめたのか否定できないだけなのかを示す。
 
-    旧版がPATHで先に見つかっても更新済みの版を使えるよう、その起動先のフルパスと、
-    推奨するPowerShell 7でそのまま実行できる、旧版を削除するコマンドも示す。
+    移行元がPATHで先に見つかっても導入先のCodexを使えるよう、その起動先のフルパスと、
+    推奨するPowerShell 7でそのまま実行できる、移行元を削除するコマンドも示す。
     """
     _, run = _prepare_windows_run(monkeypatch, tmp_path, scenario)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", run)
@@ -371,7 +371,7 @@ def test_windows_migration_deferral_shows_evidence_and_how_to_finish(
         setup_codex_cli.run(client)
 
     removal = {
-        "mise版": (Path("/usr/bin/mise").absolute(), "uninstall --all --yes npm:@openai/codex"),
+        "miseで導入したCodex": (Path("/usr/bin/mise").absolute(), "uninstall --all --yes npm:@openai/codex"),
     }
     deferrals = {
         target: [message for message in caplog.messages if f"{target}の移行を次回へ延期" in message] for target in removal
@@ -386,7 +386,7 @@ def test_windows_migration_deferral_shows_evidence_and_how_to_finish(
         executable, arguments = removal[target]
         assert f"PowerShellで`& '{executable}' {arguments}`を実行して{target}を削除する" in message
         official = tmp_path / ".codex/packages/standalone/releases/test-version/bin/codex.exe"
-        assert f"`{official}`で更新済みの版を起動する" in message
+        assert f"`{official}`で導入先のCodexを起動する" in message
 
 
 def test_windows_install_deferral_shows_running_process(monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -406,7 +406,7 @@ def test_windows_install_deferral_shows_running_process(monkeypatch, tmp_path: P
 def test_windows_installs_and_skips_migration_when_files_to_remove_cannot_be_listed(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, failing_query: str, scenario: str
 ) -> None:
-    """旧版の削除先を照会できない場合も導入は進め、その旧版の移行だけを見送り、失敗した照会のコマンドと診断を示す。
+    """移行元の削除先を照会できなくても導入は進め、その移行だけを見送り、失敗した照会のコマンドと診断を示す。
 
     無関係なnodeの起動したスクリプトを読めなくても、毎回の導入は延期しない。
     """
@@ -435,7 +435,7 @@ def test_windows_installs_and_skips_migration_when_files_to_remove_cannot_be_lis
     assert failing_query not in _uninstalled(calls)
     failed = next(command for command, _ in calls if command[1:] == query)
     reported = caplog.text if failing_query == "npm" else outcomes[-1].failure or ""
-    assert ("旧npm版を確認できない" if failing_query == "npm" else "移行を見送り") in reported
+    assert ("npm経由で導入したCLIか確認できない" if failing_query == "npm" else "移行を見送り") in reported
     if failing_query == "npm":
         assert setup_cli_common.format_command([failed[0], *query]) in reported
     else:

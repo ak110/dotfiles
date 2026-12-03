@@ -34,7 +34,7 @@ stemは次の形にする（`dd`は作成日、`HHmm`は作成時刻）。
    - 保存済みの計画をcheckoutして履歴の書き換えに追従させた主体は、その工程の最後に、更新した全ての計画バンドルを`atk wi-processing-lists commit`で保存し直す。
      未完了のWIと延期（adopt）を含む計画も対象にし、終了コード0と、未適用・未完了の警告が無いことを確かめる。
 
-現行の版は、`plans/`と`wi-processing-lists/`の両方を読む読取互換の版であり、新規作成・保存に `plans/` を使う。
+現在のCLIは `plans/` と `wi-processing-lists/` の両方から読み取れるが、新規作成・保存には `plans/` を使う。
 常用ホストへの読取互換の反映を確かめた後のリリースで、新規の作業先と保存先を `wi-processing-lists/` へ切り替える。
 取得済みの記録はどちらの根にあっても取得元へ保存し直す。
 private-notesの場所は `atk config get private_notes` で確認できる。

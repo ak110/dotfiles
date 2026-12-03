@@ -16,7 +16,7 @@ MAX_AGE_DAYS = 7
 """一時root直下の対象を自動削除するまでの日数。配下を含む最終更新からの経過で判定する。"""
 
 LEGACY_MARKER_NAME = ".agent-toolkit-managed-temp.json"
-"""旧版が領域の内側へ書いた管理情報のファイル名。旧版プロセスとの混在期間の判定にだけ読む。"""
+"""領域の内側へ書かれていた管理情報のファイル名。旧形式を使うプロセスとの混在期間の判定にだけ読む。"""
 
 _PREFIX_RULES = (
     ("空にできない", lambda value: value != ""),
@@ -43,7 +43,7 @@ def _temp_root_path() -> pathlib.Path:
 
 
 def _state_root_path() -> pathlib.Path:
-    """旧版の登録簿・参照・ロックと、前回の掃引時刻の記録を置く状態ディレクトリ配下の`managed-temp`を返す。"""
+    """旧形式の登録簿・参照・ロックと、前回の掃引時刻の記録を置く状態ディレクトリ配下の`managed-temp`を返す。"""
     return _state_paths.state_dir() / "managed-temp"
 
 

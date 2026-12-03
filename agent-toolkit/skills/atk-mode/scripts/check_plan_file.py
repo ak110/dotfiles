@@ -209,7 +209,17 @@ def check(
         if plan_path in prior_plans or len(prior_plans) != len(set(prior_plans)):
             raise ValueError("追加計画と先行計画に同じファイルを重複指定できない")
         errors.extend(
-            _check_lane_selection(((None, text),), selection_file, lane, prior_plans, work_dir, added_wi, starting_wi)
+            _check_lane_selection(
+                ((None, text),),
+                selection_file,
+                lane,
+                prior_plans,
+                work_dir,
+                added_wi,
+                starting_wi,
+                plan_paths=(plan_path,),
+                private_notes=private_notes,
+            )
         )
     if expected_wi:
         errors.extend(_check_wi_selection(((None, text),), expected_wi, "期待WI集合", prior_plans, work_dir))
@@ -290,7 +300,19 @@ def check_plan_set(
     if selection_file is not None and lane is not None:
         if not selection_file.is_absolute() or _selection.LANE_ID.fullmatch(lane) is None:
             raise ValueError("選定結果の出力先ファイルは絶対パス、レーン識別子はlane-NNかlane-<先頭WIのID>で指定する")
-        errors.extend(_check_lane_selection(tuple(texts), selection_file, lane, prior_plans, work_dir, added_wi, starting_wi))
+        errors.extend(
+            _check_lane_selection(
+                tuple(texts),
+                selection_file,
+                lane,
+                prior_plans,
+                work_dir,
+                added_wi,
+                starting_wi,
+                plan_paths=plan_paths,
+                private_notes=private_notes,
+            )
+        )
     if expected_wi:
         errors.extend(_check_wi_selection(tuple(texts), expected_wi, "期待WI集合", prior_plans, work_dir))
     return errors, warnings

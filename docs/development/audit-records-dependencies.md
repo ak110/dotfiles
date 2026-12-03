@@ -21,17 +21,17 @@
 ## agent-basics/skills/coding-standards/references/dependency-management.md：pnpm：2026年11月6日
 
 - 観測日: 2026年11月6日。
-- 観測した版数: pnpm 12.16.1、切替先12.15.0・12.18.0、Node.js 24.22.2、Linux x64。
+- 観測したバージョン: pnpm 12.16.1、切替先12.15.0・12.18.0、Node.js 24.22.2、Linux x64。
   HOME・XDG設定とキャッシュ・npm prefix・PNPM_HOMEを隔離し、Corepackを経由せずnpmで初回導入した。
-- 再検証手段: [導入](https://pnpm.io/installation)、[lockfile](https://pnpm.io/lockfile)、[self-update](https://pnpm.io/cli/self-update)の公式仕様を対象版と照合する。
-  隔離環境で`npm install -g pnpm@12.16.1`を実行し、`packageManager`を固定したプロジェクトでinstallと`pnpm self-update <版>`によるpin・boot文書の同時更新を確認する。
+- 再検証手段: [導入](https://pnpm.io/installation)、[lockfile](https://pnpm.io/lockfile)、[self-update](https://pnpm.io/cli/self-update)の公式仕様を対象バージョンと照合する。
+  隔離環境で`npm install -g pnpm@12.16.1`を実行し、`packageManager`を固定したプロジェクトでinstallと`pnpm self-update <バージョン>`によるpin・boot文書の同時更新を確認する。
   取得済みの切替先キャッシュを除き、boot文書の対象pnpmパッケージの`integrity`を改ざんして`pnpm install --frozen-lockfile`を実行すると、`ERR_PNPM_PNPM_ENGINE_IDENTITY_MISMATCH`で終了コード1になる。
-  通常の`pnpm --version`は検証できない版を実行せず導入済みの版へ戻るため、改ざんの拒否はfrozen installで確認する。
+  通常の`pnpm --version`は検証できないバージョンを実行せず導入済みのバージョンへ戻るため、改ざんの拒否はfrozen installで確認する。
   正しいlockfileを戻して同じ初期状態で成功する対照も確認する。
-  公開から4000分未満の版に`pnpm --config.minimum-release-age=4000 self-update <版>`を非対話で実行すると、`ERR_PNPM_NO_MATURE_MATCHING_VERSION`で終了コード1になる。
-  再検証時は待機条件内の公開版を選ぶ。
+  公開から4000分未満のバージョンに`pnpm --config.minimum-release-age=4000 self-update <バージョン>`を非対話で実行すると、`ERR_PNPM_NO_MATURE_MATCHING_VERSION`で終了コード1になる。
+  再検証時は待機条件内の公開済みのバージョンを選ぶ。
   `packageManager`の`+sha512.<hash>`を除去する挙動は[pnpm 12.18.0のパーサー](https://github.com/pnpm/pnpm/blob/v12.18.0/pnpm/crates/cli/src/cli_args/package_manager.rs)と[pin処理](https://github.com/pnpm/pnpm/blob/v12.18.0/pnpm/crates/cli/src/engine_pm/pin.rs)を照合する。
-  pnpmの版管理・署名検証・公開待機の仕様が変わったときに再検証する。
+  pnpmのバージョン管理・署名検証・公開待機の仕様が変わったときに再検証する。
 
 ## agent-basics/skills/coding-standards/references/dependency-management.md：対応するPythonのバージョンの追加：2026年10月10日
 
@@ -50,6 +50,6 @@ PyYAML 6.0.3のビルドは成功しており、ビルド発生だけを失敗�
 [CIキャッシュの説明](https://docs.astral.sh/uv/concepts/cache/#caching-in-continuous-integration)では、ソースからビルドしたwheelもキャッシュする。
 ローカルでの成功は、別のCI環境のビルド用ツールとキャッシュの成立を保証しない。
 
-再検証では該当jobの全ログとcommitのlockfileを取得し、Python版、OS・アーキテクチャ、イメージdigest、ビルド開始と終了状態を対応付ける。
-同じイメージとPython版の隔離環境で、既存wheelキャッシュを使わずにプロジェクトの同期コマンドを実行し、ビルド要件を確認する。
-互換wheelを持つ版への更新とCIで必要なビルド用ツールを用意する案を比較し、純Pythonのビルドと環境マーカーにより導入されない依存を区別する。
+再検証では該当jobの全ログとcommitのlockfileを取得し、Pythonのバージョン、OS・アーキテクチャ、イメージdigest、ビルド開始と終了状態を対応付ける。
+同じイメージとPythonのバージョンの隔離環境で、既存wheelキャッシュを使わずにプロジェクトの同期コマンドを実行し、ビルド要件を確認する。
+互換wheelを持つバージョンへの更新とCIで必要なビルド用ツールを用意する案を比較し、純Pythonのビルドと環境マーカーにより導入されない依存を区別する。

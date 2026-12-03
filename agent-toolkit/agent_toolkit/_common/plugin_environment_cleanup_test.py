@@ -80,7 +80,7 @@ def test_cleanup_preserves_preparation_and_legacy_process_references(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """新しい使用ロックを持たない旧版と、準備途中の環境も保持する。"""
+    """使用ロックを実装していない配布物が使う環境と、準備途中の環境も保持する。"""
     environment = {plugin_environment.RUNTIME_DATA_ENV: str(tmp_path)}
     preparing, legacy = [tmp_path / "environments" / name for name in ("preparing", "legacy")]
     for path in (preparing, legacy):

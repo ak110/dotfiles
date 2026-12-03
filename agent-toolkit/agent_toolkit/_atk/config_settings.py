@@ -163,7 +163,7 @@ WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS
 
 
 AUTO_RESET_KEYS = ("claude_auto_reset",)
-# 旧版のSSH先ホストはまだこれらのキーでリセット権を自動で使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
+# 廃止したキーを実装しているSSH先ホストはリセット権を自動で使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
 RETIRED_RESET_KEYS = ("codex_auto_reset", "usage_reset_permissions")
 
 MUTABLE_KEY_DEFAULTS = {

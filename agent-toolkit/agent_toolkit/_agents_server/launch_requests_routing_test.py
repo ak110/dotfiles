@@ -402,7 +402,7 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
 async def test_publication_start_migrates_only_toolkit_roles(
     reference: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """公開担当の旧役割名と旧版の配布物のパスだけを新しい役割へ解決し、外部の同名文書は拒否する。  pyfltr: allow-comment"""
+    """公開担当の旧役割名と改名前の配布パスだけを現行の役割へ解決する。外部の同名文書は拒否する。  pyfltr: allow-comment"""
     publication = launch_requests.resolve_task_document_path("publication")
     legacy = "session-termination"
     if reference == "更新済みのパス":

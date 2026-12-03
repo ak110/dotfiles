@@ -14,11 +14,11 @@ Codexの委譲先は、結果を公開し、実行中か未観測の子が残っ
 新しい追送は、アーカイブへの移動が終わった後に、アーカイブを解除してから再開する。
 手で開くときも`codex unarchive <thread ID>`を先に実行する。
 記録の参照は通常のセッションとアーカイブの双方を対象にする。
-MCPサーバー自身の作業ディレクトリはホストの起動条件で決まり、Codexホストではpluginの版数付きcacheディレクトリになる。
+MCPサーバー自身の作業ディレクトリはホストの起動条件で決まり、Codexホストではプラグインのバージョンごとのキャッシュディレクトリになる。
 plugin更新で作業ディレクトリが消えると、子App Serverは生存したまま`thread/start`へ`failed to load configuration: No such file or directory`のJSON-RPC errorを返し続ける。
 子プロセスを再生成する案は、新しい子も同じ親の作業ディレクトリを継承するため採用しない。
 
-委譲先はagent-toolkit skillとplugin内部資源をそのrootから読み、`<役割名>.subagent.md`や別hostのcache版数から別rootを組み立てない。
+委譲先はagent-toolkit skillとplugin内部資源をそのrootから読み、`<役割名>.subagent.md`や別ホストのキャッシュに記されたバージョンから別rootを組み立てない。
 直接起動したCodexメインはこの受け渡しの対象外であり、そのplugin root解決は`agent-toolkit/skills/host-codex/SKILL.md`「Codexのplugin root解決」が所有する。
 
 知識境界として、`<役割名>.subagent.md`内の`${CLAUDE_PLUGIN_ROOT}`を文書自身のrootへ展開する処理は`_agents_server/launch_requests.py::task_document_request`が所有する。

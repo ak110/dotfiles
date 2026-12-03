@@ -867,5 +867,8 @@ def test_progress_notice_keeps_thirty_minute_cycles_during_user_prompts(monkeypa
             observations.append({"経過分": minute, "入力": payload, "出力": output, "通知": notified, "終了": rc})
         entry = session_state.read_state(sid)[progress_self_check.STATE_KEY]["main"]
         assert entry["started_at"] == started_at
-        assert entry["last_notified_at"] == started_at + (minute // 30) * 30 * 60
+        assert entry["last_notified_at"] == started_at + (1800 if minute >= 30 else 0)
+        last_check = started_at + (minute // 30) * 30 * 60 if minute >= 60 else None
+        assert entry.get("last_checked_at") == last_check
+        assert "reservation" not in entry
     record_property("hook_observations", json.dumps(observations, ensure_ascii=False))

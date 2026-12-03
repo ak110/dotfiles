@@ -78,7 +78,7 @@ How many characters of a successful Bash or PowerShell command's output Claude r
 - `context7`は認証が必要なため推奨を廃止し、インストール済みなら自動で無効化する。
 - `pyright-lsp`はClaude Codeがインストールを推奨するが、誤動作が発生するため無効にする。
 - `claude-md-management`は`CLAUDE.local.md`を`.claude.local.md`と誤認し、`AGENTS.md`を走査しないため、インストール済みなら自動で無効化する。
-- TypeScriptのコンパイラーは最新版を使い、`typescript-lsp`には言語サーバーが必要とする6系列を自動で併設・接続する。
+- TypeScriptのコンパイラーは最新のリリースを使い、`typescript-lsp`には言語サーバーが必要とする6系列を自動で併設・接続する。
 
 ## 完了報告の後の自動終了の対象
 

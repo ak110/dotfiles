@@ -109,7 +109,7 @@ def test_windows_reinstall_defers_without_stopping_unrestorable_processes() -> N
     assert "$env:DOTFILES_PYTOOLS_INSTALL_DETAIL" in text[guard:stop_loop]
     assert "Stop-Process" not in text[guard:stop_loop]
     assert "再インストールを次回へ延期" in text[guard:stop_loop]
-    assert "既存版で後続処理を継続" in text[deferred:]
+    assert "導入済みのパッケージで後続処理を継続" in text[deferred:]
     assert "locking_process.ps1" in text
     assert text.count("Get-PytoolsEnvLockingProcess") == 1
 
@@ -614,7 +614,9 @@ public class Program {
         assert recovered_state == "-"
     elif inventory_error:
         assert not log.exists()
-        expected = "管理Python 3.15の導入版を特定できない" if inventory_error == "catalog" else "inventory unavailable"
+        expected = (
+            "導入する管理Python 3.15のバージョンを特定できない" if inventory_error == "catalog" else "inventory unavailable"
+        )
         assert expected in result.stderr
     elif not missing:
         assert log.read_text(encoding="utf-8").splitlines() == ["install:cpython-3.15.3", "restart"]

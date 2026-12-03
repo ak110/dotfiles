@@ -342,6 +342,10 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
     assert result.value.code == 0
     rows = json.loads(capsys.readouterr().out)["repositories"]
     observed = {item["service"]: item for item in rows[0]["versions"]}
+    assert all(
+        set(item) == {"service", "running", "published", "running_label", "published_label", "status"}
+        for item in observed.values()
+    )
     assert observed["atk serve"]["status"] == "match"
     assert observed["agents_server"]["status"] == "mismatch"
     assert observed["agents_server"]["published"].partition("/")[0] == version

@@ -641,7 +641,7 @@ def _sync_codex_root(
     if not stale:
         return False
     if publish_last is not None:
-        # 途中で失敗した版をホストへ導入しないよう、公開するmarketplaceを最後に戻す。  pyfltr: allow-comment
+        # 生成途中で失敗した配布物をホストへ導入しないよう、公開するmarketplaceを最後に戻す。  pyfltr: allow-comment
         (target_root / publish_last).unlink(missing_ok=True)
         stale.add(publish_last)
     for relative in sorted(stale - set(expected), key=str, reverse=True):
@@ -702,10 +702,11 @@ def check(root: Path) -> bool:
     return not check_diagnostics(root)
 
 
-def check_diagnostics(root: Path) -> tuple[str, ...]:
+def check_diagnostics(root: Path, *, include_codex_root: bool = True) -> tuple[str, ...]:
     expected = _outputs(root)
     normal = _output_difference_details(expected, _existing_outputs(root, expected))
+    diagnostics = tuple(f"{path}: {kind}" for path, kind in normal)
+    if not include_codex_root:
+        return diagnostics
     codex = _codex_root_difference_details(root, _codex_root_outputs(root, expected))
-    return tuple(f"{path}: {kind}" for path, kind in normal) + tuple(
-        f"{CODEX_PLUGIN_ROOT_TARGET / path}: {kind}" for path, kind in codex
-    )
+    return diagnostics + tuple(f"{CODEX_PLUGIN_ROOT_TARGET / path}: {kind}" for path, kind in codex)

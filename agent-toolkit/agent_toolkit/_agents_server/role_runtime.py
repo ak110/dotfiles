@@ -1,4 +1,4 @@
-"""起動時のコード版と後から読む役割資源の版を、起動前の失敗診断へ対応付ける。"""
+"""起動時の実装と後から読む役割資源のバージョンを、起動前の失敗診断へ対応付ける。"""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ class RuntimeCode:
         return cls(root, manifest_version(root))
 
     def check_role[T](self, stage: str, document: pathlib.Path, operation: Callable[[], T]) -> T:
-        """役割検査の失敗に版を対応付け、異なる場合は新プロセスからの回復を案内する。"""
+        """役割検査の失敗に稼働実装と役割資源のバージョンを添え、両方を取得できて一致しない場合は再接続か新プロセスからの回復を案内する。"""
         try:
             return operation()
         except (ActionableError, OSError, UnicodeError, ValueError) as error:
@@ -48,7 +48,7 @@ class RuntimeCode:
             )
             action = error.next_action if isinstance(error, ActionableError) else "元の文書診断を直して同じstartを再実行する"
             if self.version is not None and version is not None and self.version != version:
-                context += "版相違: 稼働実装と役割資源のバージョンが一致しない。"
+                context += "バージョン不一致: 稼働実装と役割資源のバージョンが一致しない。"
                 if all(re.fullmatch(r"\d+\.\d+\.\d+", value) for value in (self.version, version)) and tuple(
                     map(int, self.version.split("."))
                 ) < tuple(map(int, version.split("."))):

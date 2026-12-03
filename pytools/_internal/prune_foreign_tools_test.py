@@ -102,7 +102,7 @@ def test_classify_excludes_legacy_cli_packages_and_launchers(
 
 
 def test_windows_duplicate_prune_leaves_legacy_npm_guidance_to_setup(tmp_path, monkeypatch, caplog):
-    """旧npm版にWindowsの「設定」からの削除を案内しない。"""
+    """npmで導入したCLIにWindowsの「設定」からの削除を案内しない。"""
     _package(tmp_path / "node_modules", "@openai/codex", {"codex": "bin/codex.js"})
     launcher = _executable(tmp_path / "codex.cmd")
     monkeypatch.setattr(prune_foreign_tools.sys, "platform", "win32")
@@ -198,7 +198,7 @@ def test_run_keeps_standalone_pnpm_when_mise_version_is_unavailable(host: _Host)
 def test_duplicate_prune_uninstalls_alias_install_by_its_key(tmp_path, monkeypatch):
     """別名導入でインストールキーとnameが違っても、照合した導入物だけをnpm uninstallへ渡す。
 
-    nameが同じ別の導入物（旧npm版のcodexを含む）は削除対象にしない。
+    nameが同じ別の導入物（npmで導入したCodexを含む）は削除対象にしない。
     """
     windows = sys.platform == "win32"
     prefix = tmp_path / "npm"
@@ -236,9 +236,9 @@ def test_duplicate_prune_uninstalls_alias_install_by_its_key(tmp_path, monkeypat
 def test_run_keeps_standalone_pnpm_home_holding_legacy_npm_launcher(
     host: _Host, caplog: pytest.LogCaptureFixture, launcher: str
 ) -> None:
-    """PNPM_HOMEに旧npm版の起動ファイルが同居する場合は、ディレクトリごとの削除をしない。
+    """PNPM_HOMEにnpmで導入したCLIの起動ファイルがあればディレクトリを残す。
 
-    旧版と同名の起動ファイルに加え、旧npm版のパッケージが持つ別名のbin（`opencode`）も対象にする。
+    パッケージと同名の起動ファイルに加え、別名のbin（`opencode`）も対象にする。
     """
     _package(host.pnpm_home / "node_modules", "@openai/codex", {"codex": "bin/codex.js", "opencode": "bin/codex.js"})
     held = _executable(host.pnpm_home / f"{launcher}{'.cmd' if sys.platform == 'win32' else ''}")
@@ -254,8 +254,8 @@ def test_run_keeps_standalone_pnpm_home_holding_legacy_npm_launcher(
 def test_duplicate_prune_checks_root_that_npm_uninstall_uses(tmp_path, monkeypatch):
     """`npm uninstall --prefix`が操作するrootと、削除の可否を確かめるrootを一致させる。
 
-    POSIXの`<prefix>/bin/node_modules`を確かめて`--prefix <prefix>/bin`を渡すと、npmは
-    `<prefix>/bin/lib/node_modules`の同じキー（旧npm版のbinを持つ）を削除する。
+    POSIXで`--prefix <prefix>/bin`を渡すと、npmは`<prefix>/bin/lib/node_modules`のパッケージを操作する。
+    そのパッケージが`bin`に`codex`を持つ場合は、`<prefix>/bin/node_modules`に同名の別パッケージがあっても削除しない。
     """
     prefix = tmp_path / "prefix"
     bin_dir = prefix / "bin"
@@ -286,7 +286,7 @@ def test_duplicate_prune_checks_root_that_npm_uninstall_uses(tmp_path, monkeypat
 def test_run_keeps_standalone_pnpm_home_with_unconfirmed_entries(host: _Host, caplog: pytest.LogCaptureFixture) -> None:
     """PNPM_HOMEは、pnpm本体と付属物と確認できた項目だけを含む場合に限って削除する。
 
-    配列形式のbinを持つ旧npm版のパッケージの起動ファイルのように、旧版の判定から漏れる項目があっても残す。
+    binが配列のnpmパッケージなど、通常の判定で特定できない起動ファイルも残す。
     """
     package = host.pnpm_home / "node_modules" / "@openai" / "codex"
     package.mkdir(parents=True)

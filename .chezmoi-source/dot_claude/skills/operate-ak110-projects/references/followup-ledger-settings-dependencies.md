@@ -55,7 +55,7 @@
 - 参照先: `github.com/ak110/pyfltr`の`docs/guide/recommended.md`「依存の脆弱性監査の有効化（任意）」と、`github.com/ak110/gv`・`github.com/ak110/lc`の`.github/workflows/audit.yaml`
 - 適用済みの見分け方: scheduleと手動起動があり、実行時・開発用の監査対象と結果の確認先が開発文書に記され、未実行や取得失敗を成功にしない
 
-## miseロックを版管理する
+## miseロックをGitで管理する
 
 - 項目ID: version-control-mise-lock
 - 実施日: 2026年10月

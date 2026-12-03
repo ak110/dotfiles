@@ -59,7 +59,7 @@ def test_agents_wait_passes_explicit_root_to_waiter(
 def test_recover_published_wait_drops_legacy_review_receipt(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """旧版が公開して未配送だった待機表明も、通常のレビュー完了として案内し直さない。"""
+    """公開済みでも未配送のまま保存されていた待機表明は、通常のレビュー完了として案内し直さない。"""
     monkeypatch.setenv("CLAUDECODE", "1")
     old = {
         "session_id": "session-1",

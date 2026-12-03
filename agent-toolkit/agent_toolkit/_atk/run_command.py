@@ -33,8 +33,8 @@ _GIT_STATE_TIMEOUT_SECONDS = 30.0
 # 成功記録の再利用判定で値を比べない環境変数。エージェントの会話・ツール呼び出し・委譲・巡回の識別子と引き継ぎ記録の場所、
 # ホストとのメッセージング、端末・SSH・D-Busのセッション、シェルの作業ディレクトリと階層、
 # miseのセッション差分とshimの起動経路（プロセス番号を含む）は、
-# 実行や再開のたびに値が変わり、同じ版・argv・cwdの検証結果を変えない。値まで比較すると再開ごとに同じ全体検証を
-# 繰り返すため、有無だけを比較する。有無は通知先の解決など動作を切り替えうるので比較に残す。
+# 実行や再開のたびに値が変わるが、同じバージョン・argv・cwdでの検証結果は変わらない。
+# 値の比較で再開ごとに同じ検証を繰り返さないよう、有無だけを比較する。有無は通知先の解決などで動作を切り替えうる。
 # 委譲の種別や`1`で有効化するフラグ（`AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND`、`AGENT_TOOLKIT_DELEGATED_SESSION`、
 # `AGENT_TOOLKIT_PROCESS_LOOP_SESSION`など）は値が動作を変えるため、ここへ入れず値を比較する。
 # cwdは記録の`cwd`で別に比較する。名前で扱うのはここに挙げた既知の変数だけとし、未知の変数は値を比較する。
@@ -313,7 +313,7 @@ def execution_conditions(environment: dict[str, str] | None = None) -> dict[str,
     environment = dict(os.environ if environment is None else environment)
     strip_inherited_venv(environment)
     # 起動層の復元情報とvenvは子にも渡らない。値を比べないのは`_VOLATILE_ENVIRONMENT_NAMES`だけとする。
-    # 比較方法を変えた版では旧版の記録と項目の意味が異なるため、versionを上げて旧記録を形式違いとして扱う。
+    # 比較方法の変更で記録の項目の意味が変わったため、versionを上げて旧記録を形式違いとして扱う。
     for name in _VOLATILE_ENVIRONMENT_NAMES & environment.keys():
         environment[name] = ""
     return {

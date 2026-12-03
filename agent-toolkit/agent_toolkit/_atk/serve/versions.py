@@ -34,7 +34,7 @@ class VersionCheck:
     service: Service
     running: str | None
     published: str | None
-    # 比較はGitの版で行い、読み手にはOIDの代わりに配布バージョンを示す。 pyfltr: allow-comment
+    # 比較はGitコミットで行い、読み手にはOIDの代わりに配布バージョンを示す。 pyfltr: allow-comment
     running_label: str | None = None
     published_label: str | None = None
 
@@ -44,10 +44,17 @@ class VersionCheck:
             return "unavailable"
         return "match" if self.running == self.published else "mismatch"
 
-    def message(self) -> str:
+    def message(self, *, explain_serve_oid: bool = False, other_publication: str | None = None) -> str:
         status = {"match": "一致", "mismatch": "公開バージョンと不一致（未反映）", "unavailable": "バージョンを取得できません"}[
             self.status
         ]
+        if explain_serve_oid and self.service == "atk serve":
+            if self.status == "match":
+                status = "Git OIDが一致"
+            elif self.status == "mismatch":
+                status = "Git OIDが不一致（未反映）"
+        if other_publication is not None:
+            status = f"公開バージョンと不一致（同じOIDの{other_publication}系統と一致）"
         running = self.running_label or _label(self.running)
         published = self.published_label or _label(self.published)
         return f"{self.service}: {status}（稼働バージョン: {running}、公開バージョン: {published}）"
@@ -106,16 +113,27 @@ def startup_revision(repo: pathlib.Path) -> str | None:
     return None
 
 
-def latest_publication(repo: pathlib.Path, *, local_only: bool = False) -> tuple[str | None, str | None]:
+def _origin_tracking_ref(repo: pathlib.Path) -> str | None:
     try:
         branch = _git(repo, "symbolic-ref", "HEAD")
         remote, ref = _git(repo, "for-each-ref", "--format=%(upstream:remotename) %(upstream:remoteref)", branch).split()
-        if remote != "origin" or not ref.startswith("refs/heads/"):
-            return None, None
-        tracking_branch = ref.removeprefix("refs/heads/")
-        route = tracking_branch if tracking_branch in ("develop", "master") else None
+        return ref if remote == "origin" and ref.startswith("refs/heads/") else None
+    except _GIT_ERRORS:
+        return None
+
+
+def _publication_branch(ref: str | None) -> str | None:
+    return {"refs/heads/develop": "develop", "refs/heads/master": "master"}.get(ref) if ref is not None else None
+
+
+def latest_publication(repo: pathlib.Path, *, local_only: bool = False) -> tuple[str | None, str | None]:
+    ref = _origin_tracking_ref(repo)
+    if ref is None:
+        return None, None
+    route = _publication_branch(ref)
+    try:
         if local_only:
-            tracking = f"refs/remotes/origin/{tracking_branch}"
+            tracking = "refs/remotes/origin/" + ref.removeprefix("refs/heads/")
             return full_oid(_git(repo, "rev-parse", "--verify", tracking)), route
     except _GIT_ERRORS:
         return None, None
@@ -126,7 +144,7 @@ def latest_publication(repo: pathlib.Path, *, local_only: bool = False) -> tuple
         if isinstance(stderr, bytes):
             stderr = stderr.decode("utf-8", errors="replace")
         reason = diagnostic_excerpt(stderr or type(error).__name__, collapse_whitespace=True, tail_chars=320)
-        _LOGGER.warning("公開版のGit照会に失敗しました: %s", reason)
+        _LOGGER.warning("公開先ブランチのコミット取得に失敗しました: %s", reason)
         return None, None
     return (full_oid(oid), route) if returned_ref == ref else (None, None)
 
@@ -143,12 +161,11 @@ def _revision_version(repo: pathlib.Path, revision: str, development: bool) -> s
     return version
 
 
-def revision_version(repo: pathlib.Path, revision: str | None) -> str | None:
-    """Gitの版に対応する配布バージョン（developでは開発版の番号）を返す。取得できなければNone。  pyfltr: allow-comment"""
-    if revision is None or full_oid(revision) is None:
+def revision_version(repo: pathlib.Path, revision: str | None, branch: str | None) -> str | None:
+    if revision is None or full_oid(revision) is None or branch not in ("develop", "master"):
         return None
     try:
-        return _revision_version(repo, revision, _git(repo, "branch", "--show-current") == "develop")
+        return _revision_version(repo, revision, branch == "develop")
     except _GIT_ERRORS:
         return None
 
@@ -227,14 +244,20 @@ def check_versions(
                 "atk serve",
                 serve_revision,
                 published,
-                running_label=revision_version(repo, serve_revision),
-                published_label=revision_version(repo, published),
+                published_label=revision_version(repo, published, published_branch),
             )
         )
     include_agents, agents_version = agents
     if include_agents:
         checks.append(VersionCheck("agents_server", agents_version, published_plugin(repo, published, published_branch)))
     return checks
+
+
+def _matching_other_publication(repo: pathlib.Path, target: str, branch: str | None, check: VersionCheck) -> str | None:
+    if check.service != "agents_server" or check.status != "mismatch" or branch not in ("develop", "master"):
+        return None
+    other = "develop" if branch == "master" else "master"
+    return other if check.running == published_plugin(repo, target, other) else None
 
 
 def show_versions(
@@ -259,16 +282,26 @@ def show_versions(
         include_serve=serve_address is not None,
         agents=agents,
     )
-    print(f"公開バージョン: {revision_version(repo, target) or '取得不能'}")
+    print(f"公開バージョン: {revision_version(repo, target, branch) or '取得不能'}")
+    unresolved = False
     for check in checks:
-        print(check.message())
+        other = _matching_other_publication(repo, published, branch, check) if published is not None else None
+        print(check.message(explain_serve_oid=True, other_publication=other))
+        unresolved |= check.status != "match" and other is None
+    if published is not None and branch is not None:
+        tracking = _publication_branch(_origin_tracking_ref(repo))
+        if tracking != branch:
+            print(f"照合系統: {branch}、追跡系統: {tracking or '確認不能'}")
     if isolated_agents is not None:
         directory, identity = isolated_agents
         print(f"CLIが選ぶ隔離領域: {directory}（agents_serverの稼働バージョン: {_label(identity)}）")
-        print("隔離領域の版は共有側の更新では置き換わりません。実際のMCP接続先は別に確認してください。")
+        print("共有の更新では隔離領域のagents_serverは置き換わりません。実際のMCP接続先は別に確認してください。")
     if agents[0] and target is not None and branch is None:
         print("公開の配布経路を特定できません。--published と --published-branch（develop または master）を指定してください。")
     if not checks or any(check.status != "match" for check in checks):
-        print("接続と稼働状態を確認し、必要な更新・再起動の後に同じコマンドで再確認してください。")
+        if checks and not unresolved:
+            print("検収対象の配布系統を確認してください。")
+        else:
+            print("接続と稼働状態を確認し、必要な更新・再起動の後に同じコマンドで再確認してください。")
         return 1
     return 0

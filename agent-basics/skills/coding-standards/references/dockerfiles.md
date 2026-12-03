@@ -7,7 +7,7 @@ Dockerfileを書く時とレビューする時の、BuildKitとAPTのキャッ�
 ## 基本
 
 - 先頭の`# syntax`ディレクティブで、BuildKitの安定したバージョンのフロントエンドを指定する。
-  値はメジャーバージョンのタグ（`# syntax=docker/dockerfile:1`）とし、1系の最新の安定版を使う。
+  値はメジャーバージョンのタグ（`# syntax=docker/dockerfile:1`）とし、1系の最新の安定リリースを使う。
 
 ## ベースイメージと依存更新
 

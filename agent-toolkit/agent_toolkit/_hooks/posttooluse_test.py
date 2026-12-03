@@ -100,7 +100,7 @@ def test_list_response_writes_conversation_root_alias(monkeypatch: pytest.Monkey
     ("operation", "structured"),
     [
         ("start", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}),
-        # 統合前の起動ツール名を公開する旧版のサーバーの応答も同じく扱う。
+        # 統合前の起動ツール名を公開する従来のサーバーの応答も同じく扱う。
         ("start_custom", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}),
         ("start_explore", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}),
         ("start_write", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}),

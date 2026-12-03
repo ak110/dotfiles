@@ -42,7 +42,7 @@ def _restore_claude_registration(path: Path, previous: dict) -> None:
 
 
 def _preserve_cache(host: str, operation: Callable[[], bool]) -> bool:
-    """公式CLIが版ディレクトリを置換しても、既存セッションの参照先を保持する。"""
+    """公式CLIがプラグインのバージョンディレクトリを置換しても、既存セッションの参照先を保持する。"""
     home_variable = "CODEX_HOME" if host == "codex" else "CLAUDE_CONFIG_DIR"
     home = Path(os.environ.get(home_variable, str(Path.home() / (".codex" if host == "codex" else ".claude"))))
     registry = home / "plugins/installed_plugins.json"
@@ -113,7 +113,7 @@ def _run_agy(executable: Path) -> bool:
     """公式skills CLIの上書きを隔離し、検証できた単一skillだけを配置する。"""
     destination = Path.home() / ".gemini/config/skills/modern-web-guidance"
     destination.parent.mkdir(parents=True, exist_ok=True)
-    # 配置先と同じfilesystem上でrenameし、失敗中も既存版には触れない。
+    # 配置先と同じfilesystem上でrenameし、失敗中も導入済みのプラグインには触れない。
     with private_directory.temporary(destination.parent, ".web-guidance-") as staging:
         result = common.run_subprocess(
             [
@@ -183,7 +183,7 @@ def _verify_plugin(host: str, execute: Callable[[list[str]], subprocess.Complete
         if verified:
             break
     if not verified:
-        raise ValueError("導入後の有効状態・版・2スキルの実体を確認できません")
+        raise ValueError("導入後の有効状態・バージョン・2スキルの実体を確認できません")
     return True
 
 

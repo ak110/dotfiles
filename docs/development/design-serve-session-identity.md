@@ -38,5 +38,5 @@
 
 Claude Codeは記録の最後の`custom-title`の`customTitle`（`/rename`などで付けた名前）を使い、無ければ最後の`ai-title`の`aiTitle`（Claude Codeが生成した題名）を使う。
 Codexのthread名はロールアウトの記録に無く、`<CODEX_HOME>/session_index.jsonl`のthread IDが一致する最後の行の`thread_name`だけが持つ。
-欄を返さない旧版のヘルパーでは名前なしとして扱う。
+欄を返さないリモートヘルパーでは名前なしとして扱う。
 これらは製品の内部形式であり、形式が変われば名前を取得できずエンジン名だけの表示に戻る。

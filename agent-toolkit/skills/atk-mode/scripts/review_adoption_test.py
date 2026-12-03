@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import review_registrations
 from agent_toolkit import atk
 from agent_toolkit._atk import run_script
 from agent_toolkit._testing import git_repository, review_bodies
@@ -575,6 +576,44 @@ atk review-table add "$P" --round 1 --track exec-review --items-file "$M/items.j
         "wrong-origin.exec-review.tsv": [f"区分: 前回から残存\n元の指摘: 行1\n{carried}"],
     }
     assert _table_models(list(rows), [tmp_path], rows)[0] == {"official.exec-review.tsv": "codex:gpt-6.2-sol/high"}
+
+
+@pytest.mark.parametrize("escaped_kind", [False, True])
+def test_registration_ignores_the_tail_but_preserves_escaped_receipts(
+    monkeypatch: pytest.MonkeyPatch, escaped_kind: bool
+) -> None:
+    path = "/scratch/issue.md"
+    table = "/scratch/draft.exec-review.tsv"
+    receipt = f"成功: 指摘行を1件追加した: {table}（1件）"
+    add = f"atk review-table add {table} --round 1 --track exec-review --issue-file {path}"
+    receipt_line = json.dumps(_shell_event(add, receipt), ensure_ascii=True)
+    if escaped_kind:
+        # 既存の事前選別は FileChange の文字列があれば、エスケープされた種別も読む。  # pyfltr: allow-comment
+        receipt_line = receipt_line.replace('"CommandExecution"', r'"\u0043ommandExecution", "other": "FileChange"')
+    tail = json.dumps(_shell_event(f"rm {path}", ""), ensure_ascii=True)
+    lines = "\n".join((json.dumps(_written_file(path, "今回の指摘")), receipt_line, tail))
+    attempted: list[str] = []
+    original = review_registrations._registered_command_issues
+
+    def record(command: str, cwd: str, output: str, files: dict[str, str]) -> set[str]:
+        attempted.append(command)
+        return original(command, cwd, output, files)
+
+    monkeypatch.setattr(review_registrations, "_registered_command_issues", record)
+    assert review_registrations.registered_issues(lines) == {"今回の指摘"}
+    assert attempted == [add]
+
+
+def test_registration_skips_replay_when_the_record_has_no_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = "/scratch/issue.md"
+    command = "atk review-table show /scratch/draft.exec-review.tsv --round 1 --format summary"
+    lines = "\n".join(json.dumps(event) for event in (_written_file(path, "未登録の本文"), _shell_event(command, "{}")))
+
+    def unexpected(*_args: object) -> set[str]:
+        pytest.fail("登録候補のない記録でコマンドを解析しない")
+
+    monkeypatch.setattr(review_registrations, "_registered_command_issues", unexpected)
+    assert review_registrations.registered_issues(lines) == set()
 
 
 def test_registration_does_not_reuse_content_at_another_path_or_after_overwrite(tmp_path: Path) -> None:

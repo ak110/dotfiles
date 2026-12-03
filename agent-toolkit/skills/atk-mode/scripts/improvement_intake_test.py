@@ -69,4 +69,4 @@ def test_invalid_draft_and_saved_state_have_distinct_recovery(tmp_path, monkeypa
     (tmp_path / "improvement-intake.json").write_bytes(body.read_bytes())
     assert improvement_intake.main(["list", "--target-repo", "repo"]) == 2
     error = capsys.readouterr().err
-    assert "原本を保全し、正常な版から復元" in error and invalid not in error
+    assert "原本を保全し、破損前の正常な受付記録から復元" in error and invalid not in error

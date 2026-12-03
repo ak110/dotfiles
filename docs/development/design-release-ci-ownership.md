@@ -8,9 +8,10 @@
 step-level条件で共通jobの所有を切り替え、所有・非所有の両方でjob表示名を評価する。
 結果集約と領域選択のjobには`!cancelled()`を置き、先行jobの失敗・出力欠落を必須checkの失敗として残す。
 
-旧版からの更新検証（`test-linux`と`update-dotfiles-upgrade (windows)`）で旧版の初期適用が失敗した場合は、同じ検証homeで同じ旧版を1回だけ再適用する。
-旧版の後処理には並行起動の競合で不定期に失敗し、再実行で回復する版があり、旧版のcommitは固定のため現行版の変更では直らないからである。
-再適用でも失敗した場合は、旧版の状態が無いまま更新が通っても旧版からの更新を確かめたことにならないため、更新を実行せずに失敗とする。
+固定コミットからの更新検証（`test-linux`と`update-dotfiles-upgrade (windows)`）で更新前の状態の初期適用が失敗した場合は、同じ検証homeでその固定コミットの状態を1回だけ再適用する。
+更新元によっては後処理で並行起動の競合により不定期に失敗し、再実行で回復することがある。
+更新元のコミットは固定のため、この失敗は更新先を変更しても直らない。
+再適用でも失敗した場合は、更新前の状態が無いと更新経路を検証できないため、更新を実行せずに失敗とする。
 実行中のOSアカウントのHOMEと外部remoteは変更対象にしない。
 
 | イベント | head repository | head branch | base branch | 共通8 jobの実処理所有者 | 表示名 |
@@ -47,7 +48,7 @@ pull requestの`GITHUB_SHA`はrunnerがcheckoutするtest merge commitを示す�
 必須checkの`browser-e2e`は両方の結果を集約し、片方でも失敗・取消なら成功としない。
 非所有runでは`browser-e2e (non-owner)`を表示し、所有runの必須checkを代替しない。
 
-Windowsの旧版更新検証は`update-dotfiles-upgrade (windows)`が所有する。
+Windowsの旧コミットからの更新検証は`update-dotfiles-upgrade (windows)`が所有する。
 Windows固有pytest、Codex統合、公開ランチャーは`test-windows (tests)`、通常profileへの初回導入（chezmoi適用とpost-apply）の確認は`test-windows (install)`が所有する。
 3つのjobの間に依存関係を置かず、各jobが自身のrunnerで準備し、更新検証の通常profile監視に必要なMozilla予約タスク停止は更新検証jobが実行する。
 境界テストと初回導入は互いの実行順序や同じユーザープロファイルへの書き込みを必要としないため、別jobにして待ち時間を加算しない。
@@ -70,22 +71,22 @@ agent_toolkitの起動時の循環importは、pytestの`agent-toolkit/import_cyc
 statuslineのCargo versionとbase・head versionおよびtagの確認は、共通`rust-lint`から分離した`statusline-version` jobが所有する。
 `statusline-version`は`pull_request`かつbaseが`master`の全pull requestと、`develop`へのpushで実行し、head repository、head branchおよびrelease条件を追加の限定に使わない。
 比較基点はpull request起点では`github.event.pull_request.base.sha`、push起点では`git fetch --no-tags origin master`の後の`git merge-base`が返す`master`との共通祖先とする。
-push起点を加えるのは、版数更新の抜けをrelease pull requestの必須check一式が実行される前に検出するためである。
-レーン担当は版数更新の根拠を渡し、公開担当が自分の準備用worktree（公開担当だけが所有する採番・生成物の同期用のworktree）で版数と生成物の更新を1つのcommitとして検証し、`atk lane integrate`で統合する。
+push起点を加えるのは、バージョン更新の抜けをrelease pull requestの必須check一式が実行される前に検出するためである。
+レーン担当はバージョン更新の根拠を渡し、公開担当が自分の準備用worktree（公開担当だけが所有する採番・生成物の同期用のworktree）でバージョンと生成物の更新を1つのcommitとして検証し、`atk lane integrate`で統合する。
 pyfltr側は`pyproject.toml`で無効にしておき、公開担当が公開前のローカル検証で明示的に有効化する。
-比較先は作業ツリーとしてcommit前の変更も判定し、push前に版数の更新忘れを見つける。
-pre-commitの`pyfltr fast`で版数更新前の途中commitを遮断しないよう非fastとし、浅いcheckoutの`python-lint` jobでは無効化する。
+比較先は作業ツリーとしてcommit前の変更も判定し、push前にバージョンの更新忘れを見つける。
+pre-commitの`pyfltr fast`でバージョン更新前の途中commitを遮断しないよう非fastとし、浅いcheckoutの`python-lint` jobでは無効化する。
 同一repositoryのreleaseおよびnon-release pull requestとfork pull requestが同じ検証対象となり、`rust-lint`というrequired名の重複を生成しない。
 
-agent-toolkitとagent-basicsの版数据置きは`plugin-version` jobが検出し、判定は`scripts/check_plugin_version.py`へ集約してpyfltrのcustom-command`plugin-version`からも呼ぶ。
+agent-toolkitとagent-basicsのバージョン据置きは`plugin-version` jobが検出し、判定は`scripts/check_plugin_version.py`へ集約してpyfltrのcustom-command`plugin-version`からも呼ぶ。
 CIの比較基点は、`master`向けPRではPRのbase、`master`へのpushでは直前の公開済みcommitとする。
 比較先はPRのマージ候補またはpush後のcommitとする。
-通常の`develop`へのpushでは公開版数を据え置き、`update-dotfiles`で生成する開発版として導入する。
-版数は[リリースPRの準備](../../.claude/skills/release-dotfiles/SKILL.md#developとmasterのリリース運用)でのみ上げる。
-`*_test.py`だけの差分を除き、コメント・文書を含むプラグインroot配下の差分を版数更新の対象とする。
+通常の`develop`へのpushでは公開するバージョンを据え置き、`update-dotfiles`で生成する開発バージョンの配布物として導入する。
+バージョンは[リリースPRの準備](../../.claude/skills/release-dotfiles/SKILL.md#developとmasterのリリース運用)でのみ上げる。
+`*_test.py`だけの差分を除き、コメント・文書を含むプラグインroot配下の差分をバージョン更新の対象とする。
 差分の意味（挙動の変化の有無）で対象を絞る案は、文書だけの変更も配布物として稼働環境へ届ける必要があり、機械判定で区別できないため採らない。
 全0のOID、解決できないOID、比較対象のmasterの不在は成功扱いにせず終了2とする。
-2026年10月31日にhookの不具合修正が版数を据え置いたまま公開され、稼働中のCodexへ届かなかったため加えた。
+2026年10月31日にhookの不具合修正がバージョンを据え置いたまま公開され、稼働中のCodexへ届かなかったため加えた。
 pyfltr側は`statusline-version`と同じく通常の実行とfastの対象から外し、浅いcheckoutの`python-lint` jobでは無効にする。
 master向けのPRでは必須チェックの`statusline-version`が先に`plugin-version`の合格を確かめる。
 masterへのpushでも`plugin-version`が結果を記録する。

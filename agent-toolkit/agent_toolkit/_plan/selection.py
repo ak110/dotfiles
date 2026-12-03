@@ -1,11 +1,12 @@
 """メインの選定結果（`agent-toolkit:process-wi/references/process-wi-selection-format.md`が定めるYAML）の欄名を新旧の両形式で読む。
 
-選定結果の欄名は日本語名へ改めたが、委譲先が読む`<役割名>.subagent.md`と、選定結果を読むスクリプトの版は一致しない場合がある。
+選定結果の欄名は日本語名へ改めたが、委譲先が読む`<役割名>.subagent.md`と、選定結果を読むスクリプトの配布バージョンは一致しない場合がある。
 旧形式の英字の欄名で書かれた選定結果も同じ意味で読めるよう、読む側は本モジュールで新しい欄名へそろえてから扱う。
 """
 
 from __future__ import annotations
 
+import pathlib
 import re
 import typing
 
@@ -65,6 +66,18 @@ def resume_plan_path(value: object) -> str | None:
         return None if candidate == "計画なし" else candidate
     matched = _ABSOLUTE_PLAN_RE.search(value)
     return matched.group(1) if matched is not None else None
+
+
+def replace_working_resume_path(value: object, source: pathlib.Path, saved: pathlib.Path) -> object:
+    if not isinstance(value, str) or value.startswith("反映後の観測だけが残る"):
+        return value
+    match = _ABSOLUTE_PLAN_RE.search(value)
+    if match is None:
+        return value
+    working = pathlib.Path(match.group(1))
+    if not working.is_absolute() or working.resolve() != source:
+        return value
+    return value[: match.start(1)] + str(saved) + value[match.end(1) :]
 
 
 DEPRECATED_DECISION_KEYS: typing.Final[frozenset[str]] = frozenset(
@@ -244,6 +257,13 @@ _LEGACY_DECISION_KEYS: typing.Final[dict[str, str]] = {
 }
 
 
+def raw_decisions(selection: object) -> list[object] | None:
+    if not isinstance(selection, dict):
+        return None
+    items = selection.get(DECISIONS_KEY, selection.get(_LEGACY_DECISIONS_KEY))
+    return items if isinstance(items, list) else None
+
+
 def decisions(selection: object) -> list[object] | None:
     """選定結果の項目の列を新しい欄名へそろえて返す。
 
@@ -251,10 +271,8 @@ def decisions(selection: object) -> list[object] | None:
     写像である項目は旧欄名を新しい欄名へ置き換えた複製を返し、写像でない項目はそのまま返す。
     同じ項目に新旧の欄名が並ぶ場合は新しい欄名の値を採用する。
     """
-    if not isinstance(selection, dict):
-        return None
-    items = selection.get(DECISIONS_KEY, selection.get(_LEGACY_DECISIONS_KEY))
-    if not isinstance(items, list):
+    items = raw_decisions(selection)
+    if items is None:
         return None
     normalized = [_normalize(item, _LEGACY_DECISION_KEYS) for item in items]
     for item in normalized:

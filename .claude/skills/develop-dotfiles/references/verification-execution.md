@@ -1,7 +1,7 @@
 # 検証の実行と所要の基準
 
-検証した版と統合する版の食い違いや結果の読み違いで、壊れた変更を通さないようにする。
-実装を検証する担当が、選定した対象と同じ版で、結果を使える状態にする。
+検証対象と統合対象のリビジョンの食い違いや結果の読み違いで、壊れた変更を通さないようにする。
+実装を検証する担当が、選定したリビジョンで、結果を使える状態にする。
 変更対象から実行するテストを決める時は`.claude/skills/develop-dotfiles/references/verification.md`を使う。
 
 ## 検証コマンドの実行
@@ -23,10 +23,10 @@ pytestと統合の検証は開始からworker・子孫の回収まで枠を持�
 ### 開発環境で短い検証を先に進める
 
 総枠2の同じ受付を使い、開始済みの検証は止めない。
-短い検証枠に対応するpyfltrを使う時は、同じ枠へ参加する検証を同じ版と `PYFLTR_RESERVE_SHORT_SLOT=1` にそろえる。
+短い検証枠に対応するpyfltrを使う時は、同じ枠へ参加する検証を同じpyfltrのバージョンと `PYFLTR_RESERVE_SHORT_SLOT=1` にそろえる。
 通常の検証は同時に1件までとなり、もう一方の枠で短い検証を進める。
 短い結果を先に得られる代わりに、通常の検証が続く時は全件の完走が延びることがある。
-旧版や予約を無効にした検証が同じ枠に加わると、空き枠は保証されない。
+短い枠の予約に未対応のpyfltrや、予約を無効にした検証が同じ枠に加わると、空き枠は保証されない。
 
 - 短時間と実測した少数ファイルの静的検査は、実効設定が全体を読まないことを確かめて `pyfltr run --slot-short` を使う。
   成功記録を他の工程へ渡す時は、専用環境の `bin/pyfltr` の絶対パスと下の引数を `verify-command` に渡す。
@@ -39,10 +39,10 @@ pytestと統合の検証は開始からworker・子孫の回収まで枠を持�
   子が枠を管理する場合は統合側で先に取得しない。
   既存の再利用条件、収集だけのpytest、少数ファイルのcommit前静的検査は変えない。
 
-配布版が未対応の間だけ、検収済みpyfltrのwheelを専用の開発環境に入れて試せる。
+配布済みのpyfltrが短い枠の予約に未対応の間だけ、検収済みpyfltrのwheelを専用の開発環境に入れて試せる。
 先に作業ツリーごとの専用パスを `UV_PROJECT_ENVIRONMENT` に指定し、`uv sync --frozen` で現行の環境を作る。
 そこへ `uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" --no-deps <wheel>` でpyfltrだけを入れる。
-対象の開発セッションで `UV_NO_SYNC=true` と予約の設定を継承させ、`uv run --frozen pyfltr --version` で版を照合する。
+対象の開発セッションで `UV_NO_SYNC=true` と予約の設定を継承させ、`uv run --frozen pyfltr --version` でpyfltrのバージョンを照合する。
 統合のCLIも同じ開発環境の `uv run --frozen python -m agent_toolkit.atk lane integrate` から起動する。
 配布CLIや常駐プロセスを差し替えず、対象のセッションを閉じれば通常の環境に戻る。
 共有キャッシュを分けて実行上限を増やさない。
@@ -142,7 +142,7 @@ exit "$rc"
    prekの独立したフックは実行する。
    commitのフックはステージ済みファイルの軽量な静的検査だけを行う。
    ブランチやdetached HEADの別にかかわらずpytestは実行せず、手順4の変更範囲の検証とCIが担う。
-   commit後、初回の実行レビューへ結果を渡す前に、同じ版と対象で必要な型・lintが成功した記録を確かめる。
+   commit後、初回の実行レビューへ結果を渡す前に、commitと内容・検査対象が一致する型・lintの成功記録を確かめる。
    その記録があれば渡す。
    `pyfltr fast`やpytestだけの成功では代用できない。
    必要な記録がなければ、追跡ファイルに未commitの差分がない状態で次を実行し、成功記録を渡す。
@@ -174,17 +174,27 @@ Node検証など通常pytestの対象は`cross_contracts`に出るので、通�
 新しい画面資産の利用側は、`scripts/verification_browser.py`の既存の対応へ実際に通る操作を結び付ける。
 名称の言及だけでは結び付けない。
 
-Chromiumの合格は候補をcommitした後、`UV_PYTHON`を解除した同じclean worktreeで次の公開入口から記録する。
-この入口は通常pytestから独立し、開発モード、`browser`マーカー、ブラウザー検証プラグインを指定する。
-通知された必須ノードの一覧は省略せず、複数に分ける場合も各実行に含めるノードを指定する。
+レーンを統合する時は、候補をcommitし、作業ツリー外の未作成の索引の絶対パスを `DOTFILES_INTEGRATION_EVIDENCE` に指定する。
+`UV_PYTHON` は設定せず、次の2コマンドを同じ起動部分・環境から実行する。
+
+```text
+atk lane verify-project --record <所有登録> --target-worktree <統合先の絶対パス> --base <統合先の完全OID> --candidate-head <候補の完全OID> --mode prepare
+atk lane verify-project --record <所有登録> --target-worktree <統合先の絶対パス> --base <統合先の完全OID> --candidate-head <候補の完全OID> --mode check
+```
+
+前者は必須Chromium試験を実行して全合格の証拠索引を作り、後者は同じ子uvで索引の受理可否を返す。
+どちらも統合・最終化を行わない。
+実統合にも同じ起動条件と索引パスを渡す。
+依存・基点・候補が変わったら、追随後に新しい索引パスで取り直す。
+レーンを使わない検証で個別の記録が必要な時は、同じclean worktree・実行環境で次の入口を使う。
 
 ```text
 uv run --frozen --no-sync python -m agent_toolkit._atk.run_command -- uv run --frozen --no-sync python -X dev scripts/verification_browser.py <統合先の完全OID> -- <node ID...>
 ```
 
 出力の`record_path`を`--verify-run`か`--integration-cross-contracts`の`--integration-evidence`へ絶対パスで渡す。
-合成候補で環境変数`DOTFILES_INTEGRATION_EVIDENCE`を使う場合は、実行前に参照先を固定し、実行と検収で同じ設定を渡す。
-必須ノードが不足した時は診断の再実行コマンドで不足分を取り、同じ基点・候補HEAD・条件で取った記録を追加する。
+この入口は通常pytestから独立し、開発モード、`browser`マーカー、ブラウザー検証プラグインを指定する。
+個別記録では必須ノードの一覧を省略せず、分割する時は各実行に含めるノードを指定する。
 合格した記録でも入力を同定できなかった場合は、依存の差し替えがないことを確認し、診断が示す小さいグループに分けて再実行する。
 通常pytestの成功、収集だけの結果、skip、別候補のChromium結果は不足を補わない。
 
@@ -211,11 +221,16 @@ pytestは試験が所有するCPUと、待機も含む実時間を別に判定�
   他のテストやセッション基盤のthread、子プロセスのCPU、待機の実時間は数えない。
 - 初回importと共有heapの旧世代の自動GCを控除したnet CPUが0.5秒以上なら、試験を失敗させず終了時サマリーに警告を出す。
   `pytest.mark.cpu_limit(seconds, reason=...)`で個別の警告ラインを、`call_limit`で試験本体だけの警告ラインを指定できる。
-- 警告はCIの合否に含めず、その場で直さずにマージまで進めてよい。
+- 手元とCIで同じ判定を使う。
+  Windowsでもnetの超過だけで失敗にせず、サマリーとJUnitに結果を残す。
+  警告は合否に含めず、その場で直さずにマージまで進めてよい。
   改善が要る試験はAWIを登録し、並行して対応を進める。
 - 控除前のgross CPUが`max(10秒, secondsの10倍)`以上なら失敗する。
   `seconds`の既定は0.5秒で、`call_limit`はgrossの判定に使わない。
 - ハングはpytest-timeoutで10秒を既定に打ち切る（CIは共有ランナーの遅さを見込み、環境変数`PYTEST_TIMEOUT`で90秒にする）。
+  並行するレーンの検証では、起動時に`PYTEST_TIMEOUT=60`を渡し、既定と下限を60秒にする。
+  並行負荷による誤った打ち切りを抑えつつ、既定を使う試験のハングを約1分で検出するためである。
+  60秒より長い個別指定は維持する。
   正常時にも既定を超える試験は、先に短縮を検討し、実境界の検証に時間が必要なら`pytest.mark.timeout`で個別に指定する。
   個別の値は手元の所要から決める。
   `PYTEST_TIMEOUT`か`--timeout`の指定がある環境では、試験の共通プラグインがそれより短い個別の値をその値まで引き上げるため、CIの遅さに合わせて個別の値を足したり上げたりしない。

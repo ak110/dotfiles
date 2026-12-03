@@ -165,10 +165,10 @@ def list_working_plans(home: pathlib.Path | str | None = None) -> tuple[dict[str
 
 
 def _remove_legacy_sidecar_locks(root: pathlib.Path) -> None:
-    """`~/.claude/plans`配下に残る旧版のsidecarロックを削除する。
+    """`~/.claude/plans`配下に残る、レビュー指摘管理表の兄弟ロックを削除する。
 
-    レビュー指摘管理表のロックを兄弟ファイルとして置いていた旧版の生成物が対象であり、現行版はロックを
-    `~/.claude/plans`の外へ置くため、いずれも読み書きしない。本体の表が実在するかで残置を分けると、表を
+    レビュー指摘管理表はロックを`~/.claude/plans`の外へ置き、以前の兄弟ファイルを読み書きしない。
+    本体の表が実在するかで残置を分けると、表を
     `~/.claude/plans`へ置いたままの計画で回収の契機が永久に訪れないため、本体の有無によらず削除する。
     計画作成の排他に使う共有ロックは残す。削除できないファイルがあっても一覧の出力は続ける。
     """
@@ -193,7 +193,8 @@ def dispatch(args, private_notes: pathlib.Path, home: pathlib.Path) -> int:
         directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY
         if isinstance(paths, tuple) and paths and str(paths[0]).startswith(f"{_plan_file.WI_PROCESSING_LISTS_DIRECTORY}/"):
             directory = _plan_file.WI_PROCESSING_LISTS_DIRECTORY
-        _outcome.report_success(f"{subject}を`private-notes/{directory}/`へ移動して{action}: {result['plan_file']}")
+        operation = "保存して" if result.get("cleanup_deferred") else "移動して"
+        _outcome.report_success(f"{subject}を`private-notes/{directory}/`へ{operation}{action}: {result['plan_file']}")
         sync_code = result.get("sync_code")
         return sync_code if isinstance(sync_code, int) else 0
     if args.plans_subcommand == "list":

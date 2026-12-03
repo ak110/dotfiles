@@ -1,4 +1,4 @@
-"""配布物へ書き込まず、CLI・hook・MCPが同じ版の依存環境を使う起動条件を解決する。
+"""配布物へ書き込まず、CLI・hook・MCPが同じ配布バージョンの依存環境を使う起動条件を解決する。
 
 依存導入前にscripts/launch.pyが使うため、標準ライブラリだけに依存する。
 環境の指定はuv子プロセスに限り、Bashや対象リポジトリのuvへ永続化しない。
@@ -42,7 +42,7 @@ _SESSION_START_ENV_FILE = re.compile(r"sessionstart-hook-[0-9]+\.sh")
 def runtime_data(environment: Mapping[str, str]) -> Path:
     """明示指定を優先し、次にOSのユーザーデータ領域、書き込めない場合はホストのplugin dataを使う。
 
-    端末・Claude Code・Codexと導入後のウォームアップが同じ版の環境を共用できるよう、
+    端末・Claude Code・Codexと導入後のウォームアップが同じ配布バージョンの環境を共用できるよう、
     ホストごとに異なるplugin dataはユーザーデータ領域へ書き込めない場合だけ使う。
     """
     if value := environment.get(RUNTIME_DATA_ENV):
@@ -76,7 +76,7 @@ def base_python(python_executable: Path | None = None) -> Path:
 
     シンボリックリンクで作られた仮想環境は、リンクの解決だけで本体へ届く。
     解決後も仮想環境の中に残る実行ファイル（複製で作られた環境）だけ、`pyvenv.cfg`から本体を探す。
-    `home`には別の版を指す`python`が置かれることがあるため、版を含む名前を同名より先に探す。
+    `home`には別のPythonバージョンを指す`python`が置かれることがあるため、バージョン番号を含む名前を同名より先に探す。
     """
     executable = python_executable or Path(sys.executable)
     seen: set[Path] = set()
@@ -314,7 +314,7 @@ def publish_prepared_environment(root: Path, environment: Mapping[str, str], *, 
 
 
 def record_source(root: Path, target: Path) -> None:
-    """prepareの排他下で、同じ実体を共有する配布rootと版の対応を残す。"""
+    """prepareの排他下で、同じ実体を共有する配布rootとバージョンの対応を残す。"""
     try:
         _record_source(root, target)
     except (OSError, ValueError, TypeError) as error:
@@ -381,7 +381,12 @@ def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> No
 
         hooks = commit_hook_environment.claude_directory(Path.home())
         with prepare_lock(hooks):
-            exports += commit_hook_environment.install_claude(hooks, root)
+            exports += commit_hook_environment.install_claude(
+                hooks,
+                root,
+                base_python=base_python() if os.name == "nt" else None,
+                prepared=prepared_python(root, environment) if os.name == "nt" else None,
+            )
 
     path = Path(value)
     with path.open("a", encoding="utf-8", newline="\n") as output:

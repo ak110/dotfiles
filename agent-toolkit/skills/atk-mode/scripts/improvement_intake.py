@@ -48,7 +48,7 @@ def _load(path: Path) -> dict[str, dict[str, Any]]:
     except FileNotFoundError:
         return {}
     except ValueError, RecursionError:
-        raise _IntakeError("保存済みの受付記録の形式が不正。原本を保全し、正常な版から復元する。") from None
+        raise _IntakeError("保存済みの受付記録の形式が不正。原本を保全し、破損前の正常な受付記録から復元する。") from None
     if not isinstance(value, dict) or any(not isinstance(row, dict) for row in value.values()):
         raise _IntakeError("受付記録の書式を確認できない。原本を保護して復元する。")
     return value

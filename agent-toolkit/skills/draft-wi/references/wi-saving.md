@@ -24,7 +24,7 @@
      検収者は原稿のH1から最初のH2までを直接読んで原要求の判定を始め、合格後、同じ原稿をdry-runして抽出と出力を本文の検収へ使う。
    - 新規は`atk wi add --dry-run --body-file <原稿の絶対パス> --source <source>`を使う。
      別の担当が検収または保存する新規原稿では、起草側が起票経路を確かめて原稿のfrontmatterに`source`を入れて渡すか、既存の引き継ぎに指定値を添える。
-     調査基点がある新規AWIは`--target-repo <宛先worktree> --draft-base <宛先ブランチ> <完全OID>`も指定する。
+     調査で宛先ブランチのコミットを固定した新規AWIは`--target-repo <宛先worktree> --draft-base <宛先ブランチ> <完全OID>`も指定する。
      宛先ブランチは`refs/heads/<ブランチ>`か、宛先に実在し、`/`を含まないブランチ名で指定する。
      系統を登録した宛先では、初回・再検収のどちらも本保存と同じ`--target-branch <系統>`を渡す。
    - 更新は`atk wi edit <ファイル名> --dry-run --body-file <原稿の絶対パス>`を使う。
@@ -36,7 +36,8 @@
      同じ宛先を更新する場合は`--target-repo <宛先worktree>`でも宛先worktreeを指定できる。
      宛先リポジトリを変える場合は、原稿のfrontmatterの`target_repo`を新しい宛先の識別子（例: `github.com/org/new-repo`）にする。
      新しい宛先worktreeで`atk wi edit <ファイル名> --dry-run --body-file <原稿の絶対パス> --draft-base <宛先ブランチ> <完全OID>`を実行する（`--target-repo`は付けない）。
-     本保存は同じ入力から`--dry-run`だけを外し、新しい宛先と版を読み戻す。
+     本保存は同じ入力から`--dry-run`だけを外す。
+     保存後のWIを読み戻し、宛先と`target_commit`が調査基点の指定と一致することを確かめる。
    - `source`は`agent-toolkit:draft-wi/references/origin-and-approval.md`「由来と`source`」で決め、原稿のfrontmatterに指定済みなら`--source`を省く。
    - UWIの新規では`--type=uwi`と、その問いに必要な回答形式の指定を加える。
    - 作業用の抽出先を固定する場合は`--opening-output <抽出先の絶対パス>`を付け、複数原稿では`--body-file`と同じ順に反復する。
@@ -151,7 +152,7 @@
 ### 投入
 
 1. 保存してよい状態かを確かめる。
-   調べ直した版は、dry-runと同じ`--draft-base`を本保存にも渡す。
+   調べ直した宛先ブランチとコミットは、dry-runと同じ`--draft-base`の引数として本保存にも渡す。
    原要求の検収対象では、保存を認可されている検収者が、合格した原稿そのものを変更せずに保存する。
    検収の合格は保存の認可ではない。
    検収者に保存の認可が無い場合は、認可された保存担当が判定と原稿の所在を受け取り、その原稿を変更せずに保存する。
@@ -167,12 +168,12 @@
 2. 保存する。
    - 新規は`atk wi add --body-file <原稿の絶対パス>`で保存する。
      原稿のfrontmatterに`source`がある場合はそれを使い、無ければdry-runと同じ`--source`を渡す。
-     dry-runに調査基点を指定した新規AWIは、同じ宛先と`--draft-base <宛先ブランチ> <完全OID>`を使う。
+     dry-runに調査で固定したコミットを指定した新規AWIは、同じ宛先と`--draft-base <宛先ブランチ> <完全OID>`を使う。
      基点が取得済みの宛先refの祖先でない時、その間の変更が原稿の挙げるパスと重なる時、本文にリポジトリ相対パスが無い時は拒否される。
      拒否されたら同じ宛先で基点を選び直し、影響する前提（重なりなら診断が示すファイル）の調査・原稿の修正・検収をやり直す。
    - `ファイル名`を受け取った要求は新規に保存せず、`atk wi show --pull`で取得した現行本文を改訂して`atk wi edit <ファイル名> --body-file <原稿の絶対パス>`で保存する。
    - 投入は要求ごとに1回だけ行う。
-   - 同じリポジトリ・宛先系統・調査基点で同時に確定した複数のAWIは、`--body-file`を反復して1回の`atk wi add`にまとめる（努力目標。commitとpushを1回にするため）。
+   - リポジトリ、宛先系統、調査で固定したコミットが同じで、同時に確定した複数のAWIは、`--body-file`を反復して1回の`atk wi add`にまとめる（努力目標。commitとpushを1回にするため）。
    - 新規原稿の一括保存で`key`と`needs`を組にして依存を指定するのは、同じリポジトリでdraft-wiの本文の「AWIの粒度と統合」に従い別件とした組に限る。
      先行原稿のfrontmatterに`key: prevention`、後続原稿に`needs: [prevention]`、本文の参照に`{{key:prevention}}`の形を使う。
      原稿を手で書き換えず、検収した組を1回の`atk wi add`へ渡す。

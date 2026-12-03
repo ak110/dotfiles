@@ -107,7 +107,7 @@ def namespaces(caller: runtime_environment.CallerContext) -> tuple[pathlib.Path,
     scope = caller.environment.get(service_distribution.SCOPE_ENV)
     if not scope or not scope.startswith(service_distribution.DISTRIBUTION_SCOPE_PREFIX):
         return (pinned,)
-    # pyfltr: allow-comment 旧版の呼出元は古い照合の規則で隔離と判定した値を渡すため、受け取った側の規則でも判定する。
+    # pyfltr: allow-comment 旧来の照合規則を使う呼出元は隔離と判定した値を渡すため、受け取った側の規則でも判定する。
     environment = dict(caller.environment)
     del environment[service_distribution.SCOPE_ENV]
     rejudged = namespace(dataclasses.replace(caller, environment=environment))

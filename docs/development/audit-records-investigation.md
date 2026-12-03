@@ -9,7 +9,7 @@
 診断レコードはseverity=warningのメッセージを1件持ち、コマンド結果はsucceeded・diagnostics=1、要約の`commands_summary.needs_action.warning`は0、`diagnostics`は1だった。
 導入済みパッケージの`pyfltr.output.jsonl._build_summary_record`も、各コマンドのstatusを数える処理と診断を集計する処理を分けていた。
 
-再検証では導入版を取得し、warningの診断を持つMarkdownへ同じtextlintの起動形を適用する。
+再検証では導入済みのtextlintのバージョンを確認し、warningの診断を持つMarkdownへ同じ起動形を適用する。
 JSONLのdiagnosticのmessages、commandのstatus・diagnosticsとsummaryの`commands_summary.needs_action.warning`を比較する。
 出力の集計は同じ保存ファイルを使い、件数0だけから診断の不在を判断しない。
 導入済みパッケージの同関数も読み、要約が数える値と診断の生成を確かめる。
@@ -29,7 +29,7 @@ JSONLのdiagnosticのmessages、commandのstatus・diagnosticsとsummaryの`comm
 
 ## agent-basics/skills/writing-standards/references/investigation.md：実行結果の検証：2026年10月18日（1）
 
-観測した日付は2026年10月18日、版数はClaude Code 2.1.302である。
+観測した日付は2026年10月18日、バージョンはClaude Code 2.1.302である。
 再検証では再開・分岐を伴わない新規の`claude -p`を空のmanaged-tempで起動する。
 まず`--allowedTools Read`だけを指定して実行する。
 次に`--tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}'`も指定して実行する。
@@ -37,7 +37,7 @@ JSONLのdiagnosticのmessages、commandのstatus・diagnosticsとsummaryの`comm
 
 ## agent-basics/skills/writing-standards/references/investigation.md：実行結果の検証：2026年10月18日（2）
 
-観測した日付は2026年10月18日、版数はClaude Code 2.1.302とcodex-cli 0.163.0である。
+観測した日付は2026年10月18日、バージョンはClaude Code 2.1.302とcodex-cli 0.163.0である。
 `atk wi process-loop`と`atk run-skill`の可用性確認の固定プロンプトで、変更前の起動形（本作業の候補のモデルとeffortの通常起動）と変更後の軽量起動を1回ずつ比べた。
 Claudeの変更前は`opus[1m]`・`medium`で、入力・キャッシュ作成・キャッシュ読取の合計が41,574トークン、`~/.claude/projects`の記録が1件増えた。
 変更後は`haiku`・`low`に`--no-session-persistence --setting-sources "" --tools ""`を付けた。

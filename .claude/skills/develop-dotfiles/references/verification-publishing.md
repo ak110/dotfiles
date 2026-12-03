@@ -1,6 +1,6 @@
 # 統合と公開の検証
 
-統合の最終検証をする担当と公開担当が、変更範囲の検証で届かない壊れ方を公開の前に見つけ、壊れた版をユーザーへ届けないようにする。
+統合の最終検証をする担当と公開担当が、変更範囲の検証で扱わない不具合を公開前に検出する。
 統合の最終検証をする担当と公開担当が使う。
 変更範囲の検証だけをする担当は読まない。
 その担当は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」を使う。
@@ -20,12 +20,13 @@
      検証対象は`agent-basics:check-execution/references/verification-scope.md`「直接影響範囲の類型」「ローカルとCIの分担」に従い、競合解消に関わるテストとdevelop CIが実行しないチェックを含める。
    - 起動の前に`uv run --frozen python scripts/pyfltr_precommit.py --check-argv '<予定argvのJSON配列>' --consumer-review <判定JSONの絶対パス>`で引数と必須の範囲を確かめる。
      argvは`["run", "--no-fix", "--no-always-targets", "--commands=...", "<対象パス>"]`の形とし、曖昧な候補が無ければ`--consumer-review`を省く。
+   - 並行するレーンでは、一時領域を分けるかにかかわらず、直接検証と`atk lane integrate`の両方を`PYTEST_TIMEOUT=60`で起動する。
    - pytestの一時領域を分ける時は、現在のセッションのmanaged-temp直下に`mktemp -d "$session_temp/pytest-verification-XXXXXXXX"`で空の親を作る。
      その親の直下の`fixtures`を`--pytest-args "--basetemp '$area/fixtures'"`で予定argvと実行の両方へ渡す（`area`は作成した親の絶対パス）。
      起動時の`PYTEST_ADDOPTS`は空にする。
      実行ごとに新しい親を使い、`--verify-run`が成功するまで親とその中身を残す。
      `--verify-run`は予定と実行記録が同じ専用領域を指し、その実行で使われたことも確かめる。
-   - 合成版の検証では、最新の統合先をmergeした後、同じ統合先の完全OIDを候補列挙、`--check-argv`、`--verify-run`の`--against`へ渡す。
+   - 合成候補の検証では、最新の統合先をmergeした後、同じ統合先の完全OIDを候補列挙、`--check-argv`、`--verify-run`の`--against`へ渡す。
      同じ比較先と候補で実行引数に変更ファイルや必須試験を追加しても、意味判定は取り直さない。
      追加対象に由来する参照契約も含め、必要な試験と型検査の対象を実行引数へ渡す。
      合成後のファイルに対して、`cross_contracts`の必須試験と`type_checks`の派生実装に対する`ty`を実行する。
@@ -35,6 +36,7 @@
      旧名の参照だけでは分からない、存在するモジュールに対する層違反も検出する。
      変更Pythonと直接参照や責務を共有する比較相手をaridの位置引数に渡し、変更ファイルに触れる重複を判定する。
      移動・削除したimport名を参照するPythonはtyと既存の利用側試験に加え、起動時の循環は既存の専用試験で調べる。
+     変更したPythonモジュールを直接importする試験と、変更したStopの通知判定・配送を使う試験は、候補照会と統合で同じ必須選定を使う。
      自動検証は網羅検査の更新記録と、差分がある時はリポジトリ直下および`agent-toolkit/`直下の横断の不変条件を確かめる。
      統合時の`file-lines`は全追跡ファイルを検査し、統合先の完全OIDから変わっていない既知の上限超過だけを記録して続行する。
      候補で変更したファイルの超過、検査の設定や属性を変更した時の超過、比較不能は失敗とする。
@@ -47,6 +49,8 @@
      同じ候補でコマンドを分けて検証した場合は、`uv run --frozen python -m agent_toolkit._atk.run_command -- pyfltr run --no-fix --output-format=jsonl <検証の引数>`の成功記録を引き継ぐ。
      候補全体を直接検証する場合は、同じ実行記録の入口の `--` の後に `uv run --frozen python scripts/pyfltr_precommit.py --verification-manages-slot --integration-cross-contracts <統合先の完全OID>` を渡す。
      この記録で横断検証の実行自体を省く場合は、基点と候補HEAD、作業ツリーの絶対パス、コマンド、実行条件、検証入力が同じ時だけ全体の成功を再利用する。
+     現在の必須試験が記録の成功対象に含まれることも確かめる。
+     試験の実績を持たない全体の成功記録は使わない。
      コマンドは`argv_digest`を比べる。
      個別のpyfltr実行も`--integration-evidence`か`DOTFILES_INTEGRATION_EVIDENCE`へ渡す。
      横断検証は個別記録の`pyfltr_run`で実行形式の適合と実行ファイルの一致を確かめる。
@@ -54,12 +58,14 @@
      引数全文を持つ旧形式の記録は再利用しない。
      検証手順を直接実行する場合は、その`record_path`を`--integration-evidence`へ渡す。
      `atk lane integrate`から同じ記録を使う場合は、検証の開始前に作業ツリー外の固定の参照パスを決め、両方に`DOTFILES_INTEGRATION_EVIDENCE`を渡す（記録が複数ならOSのパス区切りを使う）。
+     必須Chromiumの証拠は、同じ環境で `atk lane verify-project --mode prepare` と `--mode check` を使う。
+     作成・照合は `.claude/skills/develop-dotfiles/references/verification-execution.md`「レーンのブラウザー受入」に従う。
      `PYFLTR_GLOBAL_CONFIG`は両方で同じ絶対パスの設定ファイルを指定し、実行後に変更しない。
      記録を渡さない場合は横断検証を実行し、過去のrunを自動で採らない。
      追随前後で異なるのが `docs/` 配下の通常のMarkdownファイルの本文だけなら、実際の対象がそろった組み込みの `ty` の成功を再利用できる。
      追随後のpytestや、入力の一致を立証できない他の検証は実行する。
      この自動検証はmanifestの変更範囲検証と最終runの受理を置き換えない。
-     担当数にかかわらず、同じ公開候補に複数の群を合わせた場合は合成版として扱う。
+     担当数にかかわらず、同じ公開候補に複数の群を合わせた場合は合成候補として扱う。
      初めの群を取り込む前の統合先の完全OIDを`--against`へ渡し、最終候補の完全HEAD OIDと組にする。
      実行の前後に`git status --porcelain`で作業ツリーとindexがcleanであることを確かめ、HEADと基点の組が同じことを照合する。
      同じ組を成功したrun ID、`--verify-run`の結果、公開記録に対応付ける。
@@ -119,7 +125,7 @@
    pytest以外は手順1の形のrunへ`--disable=pytest`を加えて1回で実行し、`--pytest-args`は渡さない。
    手順1の単一の実行の規定は、この場合に限り、同じ最終入力でのこのrunと分割実行の組で満たす。
    受理は`uv run --frozen python scripts/pyfltr_precommit.py --verify-run <run_id> --against <統合先の完全OID> --pytest-shards <分割実行の保存先>`の終了0で確かめる。
-   判定JSONと合成版の基点は、手順1と同じ`--consumer-review`と`--against`で渡す。
+   判定JSONと合成候補の基点は、手順1と同じ`--consumer-review`と`--against`で渡す。
    この受理は、保存先の判定（`--no-run`と同じ）の成功と、分割実行の記録のHEAD・未commitの差分・未追跡ファイル・追加引数・`PYTEST_ADDOPTS`が受理する時点の入力とrunに一致することを確かめる。
    分割実行と受理は同じ`PYTEST_ADDOPTS`で起動し、HEADが変わったら分割実行を同じ保存先で再実行してから受理を取り直す。
    打ち切りの件数は`--maxfail=10`とし、計画からmanifestまで同じ値を保つ（分割実行の既定の追加引数が同じ値である）。
@@ -141,7 +147,7 @@
    同チェックは通常は無効のまま保ち、他の全体検証の成功と同チェックの成功を分けて扱う。
 2. 必要な生成物の更新を終えてpushするHEADを確定してから、そのHEADで実行する検証を`agent-toolkit:publish-changes/SKILL.md`「検証とCI」で選び直す。
    以降の手順の成功だけを受理の根拠とし、HEADが変わったら影響を受けた検証を選び直す。
-   複数群を合わせた候補は、単一レーンでも本書「統合の最終検証」の合成版の手順を使う。
+   複数群を合わせた候補は、単一レーンでも本書「統合の最終検証」の合成候補の手順を使う。
    単一の変更でも、公開する候補と比較元の差分から直接読む試験と`ty`の対象となる派生実装を選ぶ。
    候補push前に、記録にあるHEADと基点の完全OIDが送る候補の組と一致し、必須の試験と`ty`が成功したことを検収する。
    予定argvだけ、旧HEAD（内容が同じ場合を含む）、異なる基点、必要な試験の一部だけの結果は受理しない。
@@ -176,7 +182,7 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
    uv run --frozen pyfltr run --commands=claude-plugin-validate,statusline-version --enable=statusline-version
    ```
 
-   `master`への反映時は公開済み`master`を`base`、反映する候補を`candidate`に置き、プラグインの版数を確かめる。
+   `master`への反映時は公開済み`master`を`base`、反映する候補を`candidate`に置き、プラグインのバージョンを確かめる。
    固定OIDで検証する時は、検証用worktreeのHEADが候補に一致し、変更が残っていないことを確認する。
 
    ```bash
@@ -202,7 +208,7 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 - `update-dotfiles-upgrade (windows)`: Windowsでの以前のバージョンからのupdate-dotfilesによる更新の検証。
 - `test-linux`: `install.sh`とchezmoiの実際の適用の確認。
 - `rust-lint`: `rust/claude-statusline/`のcargoによる検証。
-- `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインの版数が上がっていることを確かめる。
+- `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインのバージョンが上がっていることを確かめる。
 - `browser-e2e`: 実ブラウザーE2Eの2分割の結果を集約する必須check（ローカルでは`make test-browser`）。
 
 通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が選ぶ。

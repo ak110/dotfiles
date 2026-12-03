@@ -154,7 +154,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     "atk wi answer": {
         "summary": "UWIへ回答する",
         "description": "UWIへ回答する。\n\n目的: UWIへ回答を記録し、回答待ちの依存を解除できる状態にする。ユーザーの判断を待っていた作業が回答を受けて再開できるようにする。\n利用場面: ユーザーが確認事項へ回答するとき。\n対象と出力: private-notesの対象UWIの回答節へ本文を書き込み、commitとpushを行う。引数を省略すると、未回答のUWIを1件ずつ表示して$EDITORで開く。\n前提: 回答欄はユーザーだけが書き込む。エージェント環境から起動した場合は書き込みを拒否する。\n復元・後始末: 記録した回答はprivate-notesのGit履歴に残る。",
-        "epilog": '実行例:\n\n  atk wi answer <WIのファイル名> "案1を採用する"\n\n実値の取得:\n\n  atk wi list --state=all --summary-only',
+        "epilog": '実行例:\n\n  atk wi answer <WIのファイル名> "承認済みの計画で進める"\n\n実値の取得:\n\n  atk wi list --state=all --summary-only',
     },
     "atk wi commit": {
         "summary": "外部編集後の未コミット変更を確定してpushする",
@@ -178,7 +178,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop": {
         "summary": "巡回を担う対話セッションを起動・再起動する",
-        "description": "巡回を担う対話セッションを起動・再起動する。\n\n目的: 現在の作業ディレクトリで巡回スキルを起動し、終了後に次のセッションを開く。\n利用場面: 巡回を続けたいとき。1セッションで終える場合は--onceを使う。\n対象と出力: 対話CLIを前景で起動する。正常終了後は再開予約または新規会話で起動し、異常終了が3回続けば診断ログを案内して非0で終了する。常駐中（--onceを除く）は60秒ごとに次にやること（区切り、公開、リリース判定、版の不一致、新着のWI）を判定して起動入力・ツール実行後の通知・待機コマンドで会話へ届け、会話の開始から30分ごとに点検（`atk run-skill --args inspect agent-toolkit:process-loop`）を、交代の時点で前の会話の振り返り（`atk run-skill --args batch agent-toolkit:review-session`）を背景で起動する。\n前提: 利用可能な統括向けのCLIとモデル設定があること。WIの選定、公開、更新は起動したセッションが担う。\n復元・後始末: --once、シグナル、中断要求では再起動しない。追加指示は稼働中の巡回会話への配送時か次の実起動時、再開予約は実起動時に消費する。",
+        "description": "巡回を担う対話セッションを起動・再起動する。\n\n目的: 現在の作業ディレクトリで巡回スキルを起動し、終了後に次のセッションを開く。\n利用場面: 巡回を続けたいとき。1セッションで終える場合は--onceを使う。\n対象と出力: 対話CLIを前景で起動する。正常終了後は再開予約または新規会話で起動し、異常終了が3回続けば診断ログを案内して非0で終了する。常駐中（--onceを除く）は60秒ごとに次にやること（区切り、公開、リリース判定、公開中と稼働中のバージョンの不一致、新着のWI）を判定して起動入力・ツール実行後の通知・待機コマンドで会話へ届け、会話の開始から30分ごとに点検（`atk run-skill --args inspect agent-toolkit:process-loop`）を、交代の時点で前の会話の振り返り（`atk run-skill --args batch agent-toolkit:review-session`）を背景で起動する。\n前提: 利用可能な統括向けのCLIとモデル設定があること。WIの選定、公開、更新は起動したセッションが担う。\n復元・後始末: --once、シグナル、中断要求では再起動しない。追加指示は稼働中の巡回会話への配送時か次の実起動時、再開予約は実起動時に消費する。",
         "epilog": "実行例:\n\n  atk wi process-loop\n  atk wi process-loop --once",
     },
     "atk wi process-loop rotate": {
@@ -218,7 +218,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop wait": {
         "summary": "統括が次にやることか追加指示が現れるまで待つ",
-        "description": "統括が次にやることか追加指示が現れるまで待つ。\n\n目的: 配下の委譲先が無い間の巡回の統括が、起動コマンドが判定した次にやること（区切り、公開、リリース判定、版の不一致、新着のWI）と未消費の追加指示を1つの待機で受け取る。\n利用場面: 巡回の統括が、待つ子の結果が無い時に次の契機を待つとき。子の結果を待つ時は`atk agents wait`を使う（同じ契機で戻る）。\n対象と出力: 起動コマンドの判定の状態ファイルと追加指示の状態ファイルを読む。未配送の項目か追加指示が現れたら、見出し`起動コマンドが判定した次にやること:`の本文と追加指示を標準出力へ書いて終了コード0で終わり、届けた項目を配送済み、追加指示を消費済みにする。上限秒数まで現れなければ標準エラーへ再実行の案内を書いて終了コード3で終わる。\n前提: `atk wi process-loop`が起動した常駐の統括の会話から実行する。委譲先と--onceの会話では非0で終了する。上限は既定・最大とも1800秒。\n復元・後始末: 配送済みの項目は同じ会話へ再配送しない。",
+        "description": "統括が次にやることか追加指示が現れるまで待つ。\n\n目的: 配下の委譲先が無い間の巡回の統括が、起動コマンドが判定した次にやること（区切り、公開、リリース判定、公開中と稼働中のバージョンの不一致、新着のWI）と未消費の追加指示を1つの待機で受け取る。\n利用場面: 巡回の統括が、待つ子の結果が無い時に次の契機を待つとき。子の結果を待つ時は`atk agents wait`を使う（同じ契機で戻る）。\n対象と出力: 起動コマンドの判定の状態ファイルと追加指示の状態ファイルを読む。未配送の項目か追加指示が現れたら、見出し`起動コマンドが判定した次にやること:`の本文と追加指示を標準出力へ書いて終了コード0で終わり、届けた項目を配送済み、追加指示を消費済みにする。上限秒数まで現れなければ標準エラーへ再実行の案内を書いて終了コード3で終わる。\n前提: `atk wi process-loop`が起動した常駐の統括の会話から実行する。委譲先と--onceの会話では非0で終了する。上限は既定・最大とも1800秒。\n復元・後始末: 配送済みの項目は同じ会話へ再配送しない。",
         "epilog": "実行例:\n\n  atk wi process-loop wait\n  atk wi process-loop wait --timeout 600",
     },
     "atk wi process-loop instruct-cancel": {
@@ -280,6 +280,19 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "summary": "レーン専用資源を準備して所有と回収入力を登録する",
         "description": "レーン専用資源を準備して所有と回収入力を登録する。\n\n目的: レーンの専用worktreeとbranchを作成し、終了時回収の入力を登録する。レーンの作業を他の作業ツリーから隔離し、終了後に資源が残らないようにする。\n利用場面: 初期レーンを起動する前、統合済みレーンを同じ資源で再開するとき。\n対象と出力: --integration-worktree、または--repoと--base-branchの組に、lane・selection-fileを加えて指定する。専用branch・worktreeと所有session、record_pathをJSONで返す。--integration-worktreeでは、そのworktreeとチェックアウト中のbranchをintegration_worktree・base_branchとして返す。同じ登録の準備済み資源は再利用する。\n前提: --worktreeを省略すると、同じGitリポジトリの主作業ツリーの.claude/worktrees/process-wi-<lane>（系統を登録したrepositoryではprocess-wi-<統合先ブランチ>-<lane>）を作成先とし、linked worktreeから呼んでも同じパスへ解決する。WorktreeCreate hookへ渡す名前も作成先と同じ名前とする。固定作成先を別sessionの登録が保持する場合は、回収条件を満たせば回収してから同じパスへ再作成し、未統合・dirty・稼働中の資源と所有登録の無い資源は変更せず理由と回復操作を返して終了2とする。--commands-fileはcreate・prepare・deleteをキーとするJSON objectで、値はshellを使わないargv配列。各引数の{repo}・{worktree}・{branch}・{lane}を資源の値へ展開し、repoをcwdとして実行する。create手順は指定worktreeをGitへ登録し、prepareは必要な前提ファイルと環境を準備する。--timeoutの正の有限上限（省略600秒）は、固有手順（create・prepare・delete）、hook定義にtimeoutが無いWorktreeCreate・WorktreeRemove hook、atk lane integrateの最終化操作へ適用し、実行記録と両出力を保存する。hook定義のtimeoutとintegrateの検証argvは自身の上限で終わる。--reuse-recordは終了を確認した別sessionの登録を新所有sessionへ移して成果を再利用する。再利用元のworktreeが無い場合は移管せず、`atk lane delete --session-id <再利用元の所有session>`で登録を回収してから作成し直す。旧配置（個別managed-temp）の登録も同じ作成先のまま引き継ぐ。\n復元・後始末: 失敗時は資源と登録を保持して回復へ使う。統合後に選定の統合状態を保存し、session終了時に回収する。",
         "epilog": "実行例:\n\n  atk lane create --repo <リポジトリの絶対パス> --base-branch develop --lane lane-01 --selection-file <選定YAMLの絶対パス>",
+    },
+    "atk lane verify-project": {
+        "summary": "統合と同じ入口でプロジェクトの証拠を作成・照合する",
+        "description": (
+            "統合先の基点を含むレーン候補で、プロジェクトの必須検証と同じ起動条件を使う。"
+            "\n\n目的: 統合する前に証拠の作成と受理可否の確認を行う。"
+            "\n利用場面: 統合先・候補・証拠参照を固定した後。"
+            "\n対象と出力: 検証の記録パスを返す。Git統合、WI・選定・所有登録の更新はしない。"
+            "\n前提: プロジェクトが lane-project-verification を宣言し、候補と統合先が指定したHEADにあること。"
+            "\n復元・後始末: 統合先や候補が変わったら追随して取り直す。"
+        ),
+        "epilog": "実行例:\n\n  atk lane verify-project --record <所有登録> --target-worktree <絶対パス> "
+        "--base <完全OID> --candidate-head <完全OID> --mode check",
     },
     "atk lane integrate-publication": {
         "summary": "採番・生成物だけの公開準備候補を統合する",

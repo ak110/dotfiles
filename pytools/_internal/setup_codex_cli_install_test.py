@@ -508,7 +508,7 @@ def test_run_uses_explicit_codex_home_and_install_dir(monkeypatch, tmp_path: Pat
 
 @pytest.mark.parametrize("configured_home", [False, True])
 def test_install_success_prunes_completed_old_packages(monkeypatch, tmp_path: Path, configured_home: bool) -> None:
-    """導入・起動確認後に同じCODEX_HOMEのdaemonとstandaloneの旧版を回収する。"""
+    """導入・起動確認後に同じCODEX_HOMEのdaemonと更新前の公式パッケージを回収する。"""
     _isolate(monkeypatch, tmp_path, "linux")
     home = tmp_path / "custom" if configured_home else tmp_path / ".codex"
     if configured_home:

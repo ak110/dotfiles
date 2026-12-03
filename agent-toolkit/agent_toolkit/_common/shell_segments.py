@@ -26,7 +26,7 @@ ENV_ASSIGN_PATTERN = re.compile(r"^[A-Za-z_]\w*=")
 _EXEC_PREFIX_WITH_ENV_ASSIGNMENTS: frozenset[str] = frozenset({"sudo", "env"})
 """続く`KEY=VALUE`形式の代入を走査対象から除く実行前置語。
 
-`-`始まりトークンが続く場合は、引数を取るか否かが実装・版により異なり値の境界を確定できないため、
+`-`始まりトークンが続く場合は、引数を取るか否かがコマンドの実装やバージョンにより異なり値の境界を確定できないため、
 その区間を実行位置未確定として扱う。
 """
 

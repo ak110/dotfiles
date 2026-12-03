@@ -79,7 +79,7 @@ function Invoke-UpdateStage {
     if ($Classification -eq 'return') { return $code }
     if ($code -ne 0) {
         $script:bootstrapFailures += @{title=$Name; detail="exit=$code"; saved=($record.SavedLog -and $Classification -eq 'continue' -and $Name -ne 'uvの自己更新')}
-        Write-UpdateError ("${Name}に失敗しました（exit=$code）。既存版で更新を続け、次回起動時に再試行します。")
+        Write-UpdateError ("${Name}に失敗しました（exit=$code）。導入済みのツールで更新を続け、次回起動時に再試行します。")
     }
     if ($Classification -eq 'abort' -and $code -ne 0 -and -not $Probe) { throw "${Name}を完了できません。通信の問題を解消してupdate-dotfilesを再実行してください。" }
     return $code

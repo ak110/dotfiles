@@ -1,7 +1,7 @@
 """外部情報の調査で、前回読んだ位置より後の変更履歴とX投稿を取得し、1つのJSONで標準出力へ書く。  pyfltr: allow-comment
 
 読めた位置は回の保留として保存し、回の結果のUWIを保存した後に起動元が確定する。
-`--mark-read`は、全版を評価した固定の変更履歴と、読了したその他の`model_sources`を回の保留へ加える。
+`--mark-read`は、収録バージョンを全て評価した固定の変更履歴と、読了したその他の`model_sources`を回の保留へ加える。
 X APIは利用開始の設定・キー・同じホストで使える週次専用の承認枠が揃うまで呼ばない。
 """
 
@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
         "--mark-read",
         nargs="+",
         metavar="SOURCE",
-        help="全版を評価した変更履歴と読了したmodel_sourcesを回の保留へ加える（結果のUWIを保存する前に実行する）。",
+        help="収録バージョンを全て評価した変更履歴と読了したmodel_sourcesを回の保留へ加える（結果のUWIを保存する前に実行する）。",
     )
     group = parser.add_mutually_exclusive_group()
     group.add_argument(

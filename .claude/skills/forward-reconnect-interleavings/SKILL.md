@@ -1,5 +1,5 @@
 ---
-verified-digest: 89edfb347570601aa4d35b3c64e426a38dd44c918359fe43d7c159f4ee0f3fb7
+verified-digest: 9c01a05cd47ce31f89a6b82d37ec55c183d8e7fddc9b1dc3ab657c7432da76f0
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -56,7 +56,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
   - `new-style-switch-shutdown`: `switch-shutdown`と同じ順序で、切替後にホスト要求への応答が無い。
 - 前提:
   - 配布ルートRから計算するコード識別子はAである（`code_identity`を固定する）。
-    Bの登録簿のrootはRで、Bの実際のコードは別の場所にある（同じ版でコードが異なる開発中の配布物と、WIの順序固定の再現と同じ形）。
+    Bの登録簿のrootはRで、Bの実際のコードは別の場所にある（同じバージョン番号でコードが異なる開発中の配布物と、WIの順序固定の再現と同じ形）。
     `GenerationRegistry.publish`はrootを書き換えない。
   - プロセス、接続口、`_launch_service`は代用する。
     起動は同期的にreadyを書き、直後のpingに応答する。
@@ -83,7 +83,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 ## 結果
 
-同期した版では、全シナリオで違反は無い。
+実装に検査を同期した後は、全シナリオで違反は無い。
 
 | シナリオ | 順序の数 | 結果の分布 |
 | --- | --- | --- |
@@ -115,7 +115,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 ## 追従
 
-- 版の記録と対象変更後の追従は、`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」「追従の手順」に従う。
+- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」「追従の手順」に従う。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/forward-reconnect-interleavings/SKILL.md`で記録を進める。
 - `forward`か`ensure_service`へ新しい待ち・接続・ロックを足した時は、代用の関数を区切りとして手順へ加える。
   区切りにしない処理の中の順序は列挙されない。

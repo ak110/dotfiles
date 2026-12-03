@@ -1,6 +1,6 @@
 import {formatDisplayTime} from "./common.js";
 
-// 旧版のSSH先ホストが返す撤去済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
+// SSH先ホストに残っている廃止済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
 const resetSettings = new Set(["claude_auto_reset", "codex_auto_reset", "usage_reset_permissions"]);
 const usageBudgetSettings = new Set(["claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd"]);
 const FAST_MODE_LABELS = {auto: "自動判定", true: "高速", false: "通常"};

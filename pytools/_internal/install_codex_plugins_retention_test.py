@@ -106,10 +106,10 @@ def test_keeps_installed_version_while_updating_to_target(plugin_env: Path, monk
 def test_removes_version_that_codex_selects_by_name_over_target(
     plugin_env: Path, monkeypatch: pytest.MonkeyPatch, running: bool
 ) -> None:
-    """版の第4成分の桁が繰り上がると、旧版が名前の順で後ろに並び、Codexは導入した版より旧版を選ぶ。 pyfltr: allow-comment
+    """第4成分の桁が増えても、Codexは名前順で後ろのキャッシュを選ぶ。 pyfltr: allow-comment
 
     Codex 0.172.0は版ディレクトリの名前を文字列の順で比べて最大のものを使う（`2.326.0.9995`を`2.326.0.10035`より優先する）。
-    使用中でない旧版は削除して導入した版を選ばせ、使用中なら残して延期を伝える。
+    使用中でない以前のキャッシュは削除して新しい導入先を選ばせ、使用中なら残して延期を伝える。
     """
     target = "2.326.0.10035"
     (plugin_env / "agent-toolkit-codex/.codex-plugin/plugin.json").write_text(

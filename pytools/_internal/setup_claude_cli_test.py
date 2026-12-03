@@ -168,7 +168,7 @@ def test_run_skips_all_work_when_windows_process_is_running(monkeypatch, tmp_pat
 def test_windows_defers_only_while_files_to_replace_are_in_use(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, running: str, updated: bool
 ) -> None:
-    """Windowsでは正規版の実行中だけ更新を延期し、旧npm版は実行状況にかかわらず保持する。"""
+    """Windowsでは公式インストーラーのCLIの実行中だけ更新を延期し、npmで導入したCLIは残す。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     launcher = tmp_path / ".local" / "bin" / "claude.exe"
     launcher.parent.mkdir(parents=True)
@@ -217,7 +217,7 @@ def test_windows_defers_only_while_files_to_replace_are_in_use(
     assert [command for command in calls if command[1] == "update"] == ([[str(launcher), "update"]] if updated else [])
     assert not any("uninstall" in command for command in calls)
     assert package.is_dir()
-    assert ("旧npm版を保持" in caplog.text and str(launcher) in caplog.text) is updated
+    assert ("npm経由で導入したCLIを保持" in caplog.text and str(launcher) in caplog.text) is updated
 
 
 def test_run_handles_http_failure(monkeypatch, tmp_path: Path) -> None:

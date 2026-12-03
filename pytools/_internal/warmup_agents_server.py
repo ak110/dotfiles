@@ -4,9 +4,9 @@ Claude Code・Codexのhookと`agents_server_mcp.py`のMCPサーバーは、scrip
 書き込み可能なデータ領域のuvプロジェクト環境で起動する。プロジェクト環境が未構築の初回実行では、
 Python本体の解決・依存パッケージの取得・venv構築がhookの制限時間やMCPの起動上限に収まらず、
 hook出力が破棄されるかMCPサーバーを利用できない状態でセッションが始まる。
-`chezmoi apply`後処理で実際の参照先の版ディレクトリごとに1回、`agents_server_mcp.py`を依存検査付きで起動する。
+`chezmoi apply`後処理で実際の参照先の配布ディレクトリごとに1回、`agents_server_mcp.py`を依存検査付きで起動する。
 scripts/launch.pyは起動時に提供されたデータ領域か、ユーザーの既定データ領域へ環境を構築する。
-hookとMCPに同じデータ領域が提供される場合は同じ版の環境を共用する。
+hookとMCPに同じデータ領域が提供される場合は同じ配布物の環境を共用する。
 """
 
 import asyncio

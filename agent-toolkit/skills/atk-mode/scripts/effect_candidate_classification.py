@@ -47,9 +47,9 @@ class Result:
 
 
 def _first_on_linear_history(recorded: tuple[Release, ...], contains: Callable[[Release], bool]) -> int:
-    """first-parentの公開版の列で、対応commitを含む最初の位置を二分探索で求める。
+    """first-parent上の公開タグの列で、対応commitを含む最初の位置を二分探索で求める。
 
-    first-parentの各公開版は先行する版のcommitを含むため、含むかどうかは列の途中で一度だけ切り替わる。
+    first-parent上の各公開タグは先行する公開タグのコミットを含むため、含むかどうかは列の途中で一度だけ切り替わる。
     任意のタグの列ではこの前提が成り立たないため、タグには使わない。pyfltr: allow-comment
     """
     low, high = 0, len(recorded)
@@ -74,9 +74,9 @@ def classify(
     first_parent_packages: frozenset[str] = frozenset(),
     development: Mapping[str, str] | None = None,
 ) -> Result:
-    """`development`は開発版の版文字列から、その版を作ったcommitへの対応である。
+    """`development`は開発バージョンの文字列から、そのバージョンの生成元のコミットへの対応である。
 
-    開発版は公開版の列に無いため、対応commitを祖先に持つかで稼働を判定する。pyfltr: allow-comment
+    開発バージョンは公開タグの列に無いため、対応commitを祖先に持つかで稼働を判定する。pyfltr: allow-comment
     """
     built = development or {}
     if adopted is None:
@@ -85,7 +85,7 @@ def classify(
     if not affected:
         return Result(name, "記録不明", "対応commit不明")
     if any(not change.package for change in affected):
-        return Result(name, "記録不明", "実行時の版を判定できない変更")
+        return Result(name, "記録不明", "実行時のバージョンを判定できない変更")
     published: list[Release] = []
     running: list[Observation] = []
     candidates: list[Observation] = []
@@ -114,8 +114,14 @@ def classify(
             if not retains_period:
                 return Result(name, "記録不明", "期間外の記録", tuple(published))
             if not seen:
-                return Result(name, "記録不明", f"実行時の版不明: {change.package}", tuple(published))
-            return Result(name, "配布未確認", f"旧版稼働: {change.package}", tuple(published), seen[:1])
+                return Result(name, "記録不明", f"実行時のバージョンが不明: {change.package}", tuple(published))
+            return Result(
+                name,
+                "配布未確認",
+                f"対応commitを含む公開バージョンまたは開発commitでの稼働を確認できない: {change.package}",
+                tuple(published),
+                seen[:1],
+            )
         running.append(min(current, key=lambda row: row.time))
         matches = (row for row in current if row.path in change.paths)
         if (candidate := min(matches, key=lambda row: row.time, default=None)) is not None:

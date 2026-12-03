@@ -5,8 +5,8 @@
 ## pyfltrのsubproject分割とチェック設定の置き場所
 
 dotfilesとagent-toolkitのmcp依存はSDK 2系を要求し、`uv.lock`と`agent-toolkit/scripts/launch.py.lock`は上書きなしの通常解決で生成する。
-以前のmcp上書きはsemgrepによる脆弱版の固定を避けるために導入したが、pyfltrの2系要求まで1系へ置き換え、lock成功後にMCP起動のimportを失敗させた。
-SDK移行後は通常解決で脆弱版の固定を避けられるため、直下の宣言と`launch.py`の宣言と配布先導入の上書きを撤去する。
+以前のmcp上書きはsemgrepによる脆弱なバージョンへの固定を避けるために導入したが、pyfltrの2系要求まで1系へ置き換え、lock成功後にMCP起動のimportを失敗させた。
+SDK移行後は通常解決で脆弱なバージョンへの固定を避けられるため、直下の宣言と`launch.py`の宣言と配布先導入の上書きを撤去する。
 宣言依存の両立判定をuvへ戻し、将来の要求の衝突を解決時に検出する。
 別環境のuvx起動の成功を、プロジェクト環境や配布先導入の依存充足の代わりにはしない。
 

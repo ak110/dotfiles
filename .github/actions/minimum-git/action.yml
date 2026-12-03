@@ -9,7 +9,7 @@ runs:
         path: ${{ runner.temp }}/minimum-git-deb
         key: minimum-git-deb-0a0bd5c85eafb688025d68e69f49919591b22abf8b7d608d7e64307714d361ca
     - name: Git 2.34.1の導入
-      # READMEの最低対応版を別パスへ展開し、runnerのGitを置き換えず実Git試験へ渡す。
+      # READMEで示すGitの最低対応バージョンを別パスへ展開し、runnerのGitを置き換えず実Git試験へ渡す。
       id: minimum-git
       env:
         GIT_DEB: git_2.34.1-1ubuntu1_amd64.deb

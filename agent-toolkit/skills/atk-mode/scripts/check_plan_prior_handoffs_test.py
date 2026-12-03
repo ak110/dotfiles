@@ -1,0 +1,114 @@
+import json
+import pathlib
+
+import pytest
+from agent_toolkit._testing import git_repository, plan_fixture
+from agent_toolkit._testing.plan_file_check_support import _run_plan_cli
+from agent_toolkit._testing.plan_file_check_support import fixture_repo as fixture_repo  # noqa: F401
+
+_NEW_WI = plan_fixture.WI_FILES[0][0]
+_OBSERVED = "20260831-000000-011.md"
+_ADOPTED = "20260831-000000-012.md"
+_RECORDING_WI = "20260831-000000-013.md"
+
+
+@pytest.mark.parametrize(
+    ("case", "diagnostic"),
+    [
+        ("approved", ""),
+        ("archived-approval", ""),
+        ("missing", _ADOPTED),
+        ("missing-review", "独立検収の原本がない"),
+        ("not-approved", "独立検収"),
+        ("only-plan-approved", "独立検収"),
+        ("review-other-wi", "独立検収"),
+        ("review-other-pair", "独立検収"),
+        ("wrong-wi", "引継ぎの先後関係"),
+        ("wrong-version", "保存版"),
+        ("wrong-location", "保存版"),
+        ("reversed", "引継ぎの先後関係"),
+        ("later-snapshot", "作成した保存版"),
+        ("foreign-lane", "レーンが一致しない"),
+        ("foreign-tree", "対象リポジトリが異なる"),
+        ("new-overlap", "計画間で関連WIが重複"),
+        ("new-missing", "欠落="),
+    ],
+)
+def test_cli_checks_frozen_prior_handoffs(
+    repo: tuple[pathlib.Path, str], monkeypatch: pytest.MonkeyPatch, case: str, diagnostic: str
+) -> None:
+    worktree, _base = repo
+    notes = git_repository.init_repository(worktree / "private-notes")
+    saved = notes / "plans" / "2026" / "08"
+    saved.mkdir(parents=True)
+    priors = [saved / f"31-{hour}_process-wi_レーン01.md" for hour in ("0100", "0200")]
+    refs = []
+    for index, path in enumerate(priors):
+        tree = worktree / "other" if index == 0 and case == "foreign-tree" else worktree
+        path.write_text(
+            plan_fixture.eight_section_plan(repo=tree, related_wi=((_OBSERVED, "観測"), (_ADOPTED, "実装"))),
+            encoding="utf-8",
+        )
+        refs.append({"plan": path.relative_to(notes).as_posix(), "revision": git_repository.commit_all(notes, path.name)})
+    current = worktree / "31-0300_process-wi_レーン01.md"
+    related = ((_NEW_WI, "追加"), (_OBSERVED, "重複")) if case == "new-overlap" else ((_NEW_WI, "追加"),)
+    current.write_text(plan_fixture.eight_section_plan(repo=worktree, related_wi=related), encoding="utf-8")
+    rows = [{"wi": name, "before": refs[0], "after": refs[1]} for name in (_OBSERVED, _ADOPTED)]
+    if case == "missing":
+        rows.pop()
+    if case == "wrong-wi":
+        rows[1]["wi"] = "20260831-000000-099.md"
+    if case == "wrong-version":
+        rows[1]["after"] = {**refs[1], "revision": refs[0]["revision"]}
+    if case == "wrong-location":
+        copy = worktree / priors[1].name
+        copy.write_bytes(priors[1].read_bytes())
+        priors[1] = copy
+    if case == "reversed":
+        rows[1]["before"], rows[1]["after"] = rows[1]["after"], rows[1]["before"]
+    if case == "later-snapshot":
+        git_repository.run_git(notes, "commit", "--allow-empty", "-m", "計画を変更しない後続commit")
+        late = git_repository.git_output(notes, "rev-parse", "HEAD")
+        for row in rows:
+            row["before"], row["after"] = refs[1], {**refs[0], "revision": late}
+        priors.reverse()
+    attachment = current
+    if case == "archived-approval":
+        attachment = saved / "31-0259_process-wi_レーン01.md"
+        attachment.write_text(
+            plan_fixture.eight_section_plan(repo=worktree, related_wi=((_RECORDING_WI, "引継ぎの確認"),)),
+            encoding="utf-8",
+        )
+        priors.append(attachment)
+    attachment.with_suffix(".prior-handoffs.json").write_text(
+        json.dumps({"lane": "lane-02" if case == "foreign-lane" else "lane-01", "handoffs": rows}), encoding="utf-8"
+    )
+    review = [{**row, "scope": "plan-handoff", "decision": "approved"} for row in rows]
+    if case == "not-approved":
+        review[1]["decision"] = "unconfirmed"
+    if case == "only-plan-approved":
+        review[1]["scope"] = "plan"
+    if case == "review-other-wi":
+        review[1]["wi"] = "20260831-000000-099.md"
+    if case == "review-other-pair":
+        review[1]["after"] = refs[0]
+    if case != "missing-review":
+        attachment.with_suffix(".prior-handoff-review.json").write_text(
+            json.dumps({"lane": "lane-01", "reviewer": "独立担当", "handoffs": review}), encoding="utf-8"
+        )
+    extra = [value for prior in priors for value in ("--prior-plan", str(prior))]
+    decisions = [
+        {"WI": _OBSERVED, "レーン": "lane-01", "再開位置": str(priors[1])},
+        {"WI": _ADOPTED, "レーン": "lane-01", "統合状態": "統合済み"},
+        {"WI": _NEW_WI, "レーン": "lane-01"},
+    ]
+    if case == "archived-approval":
+        git_repository.commit_all(notes, "承認記録付きの計画")
+        decisions.append({"WI": _RECORDING_WI, "レーン": "lane-01", "統合状態": "統合済み"})
+    if case == "new-missing":
+        decisions.append({"WI": "20260831-000000-098.md", "レーン": "lane-01"})
+
+    code, stderr = _run_plan_cli(worktree, monkeypatch, [current], decisions, (_NEW_WI,), *extra)
+
+    assert code == bool(diagnostic), stderr
+    assert diagnostic in stderr

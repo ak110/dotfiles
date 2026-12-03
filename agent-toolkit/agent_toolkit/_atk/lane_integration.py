@@ -332,7 +332,8 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
             for group in ("plans", "wis"):
                 for row in manifest[group]:
                     for index, argv in enumerate(row["commands"]):
-                        expanded = _lane_integration_input.expand(record, state.get("finalization_values"), argv)
+                        key = f"{group}:{row['name']}:{index}"
+                        expanded = _lane_integration_input.expand(record, state.get("finalization_values"), argv, key=key)
                         cwd = target
                         if group == "plans":
                             expanded, cwd = _lane_integration_input.plan_check_location(
@@ -341,7 +342,7 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                         _lane_integration_input.integration_command(
                             record,
                             state,
-                            f"{group}:{row['name']}:{index}",
+                            key,
                             expanded,
                             cwd,
                             timeout=record["procedure_timeout"],

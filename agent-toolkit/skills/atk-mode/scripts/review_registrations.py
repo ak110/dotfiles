@@ -31,18 +31,21 @@ from agent_toolkit._common.shell_tokens import is_atk_command
 CODEX_TOOL_TYPES = frozenset({"function_call", "custom_tool_call", "local_shell_call", "web_search_call"})
 # 照合値の欄は、照合値を出す前のCLIが残した記録も読めるよう省略を許す。  # pyfltr: allow-comment
 _DIGEST = rf"[0-9a-f]{{{review_table_format.ISSUE_DIGEST_LENGTH}}}"
+_ADD_RECEIPT_PREFIX = "成功: 指摘行を"
+_RECHECK_RECEIPT_PREFIX = "成功: 再確認を記録した:"
 ADD_RECEIPT = re.compile(
-    rf"^成功: 指摘行を([1-9][0-9]*)件追加した: (.+\.exec-review\.tsv)（[0-9]+件(?:、照合値: ({_DIGEST}(?:,{_DIGEST})*))?）$",
+    rf"^{_ADD_RECEIPT_PREFIX}([1-9][0-9]*)件追加した: (.+\.exec-review\.tsv)"
+    rf"（[0-9]+件(?:、照合値: ({_DIGEST}(?:,{_DIGEST})*))?）$",
     re.MULTILINE,
 )
 _CARRIED_RECEIPT = re.compile(
-    r"^成功: 再確認を記録した: (.+\.exec-review\.tsv)（row-id ([1-9][0-9]{0,17})、"
+    rf"^{_RECHECK_RECEIPT_PREFIX} (.+\.exec-review\.tsv)（row-id ([1-9][0-9]{{0,17}})、"
     rf"再確認: ラウンド([1-9][0-9]*) (対応不十分|未対応) 行[1-9][0-9]*(?:、照合値: ({_DIGEST}))?）$",
     re.MULTILINE,
 )
 _RECEIPT_COMMAND = re.compile(r"\breview-table\s+(?:add|recheck)\b")
 _RECHECK_DONE_RECEIPT = re.compile(
-    r"成功: 再確認を記録した: (.+\.exec-review\.tsv)（row-id ([1-9][0-9]*)、再確認: ラウンド([1-9][0-9]*) 完了）"
+    rf"{_RECHECK_RECEIPT_PREFIX} (.+\.exec-review\.tsv)（row-id ([1-9][0-9]*)、再確認: ラウンド([1-9][0-9]*) 完了）"
 )
 _VALIDATE_RECEIPT = re.compile(r"成功: (?:構造|応答欄を含めて)を?検証した: (.+\.exec-review\.tsv)（[0-9]+件）")
 
@@ -422,21 +425,41 @@ def _command_input(value: object) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _completed_item(line: str) -> dict[str, Any] | None:
+    if '"item_completed"' not in line or not any(kind in line for kind in ('"CommandExecution"', '"FileChange"')):
+        return None
+    try:
+        entry = json.loads(line)
+    except ValueError, RecursionError:
+        return None
+    event = entry.get("payload") if isinstance(entry, dict) and entry.get("type") == "event_msg" else None
+    item = event.get("item") if isinstance(event, dict) and event.get("type") == "item_completed" else None
+    return item if isinstance(item, dict) else None
+
+
+def _last_possible_issue_receipt(lines: list[str]) -> int:
+    for index in range(len(lines) - 1, -1, -1):
+        item = _completed_item(lines[index])
+        if not item or item.get("type") != "CommandExecution" or item.get("status") != "completed":
+            continue
+        output = item.get("aggregated_output")
+        if isinstance(output, str) and (_ADD_RECEIPT_PREFIX in output or _RECHECK_RECEIPT_PREFIX in output):
+            return index
+    return -1
+
+
 def registered_issues(text: str) -> set[str]:
     if "review-table" not in text:
         return set()
+    lines = split_lines(text)
+    # 最後の登録候補より後の操作は、収集済みの本文を変えず、次の登録にも使われない。  # pyfltr: allow-comment
+    last = _last_possible_issue_receipt(lines)
+    if last < 0:
+        return set()
     files: dict[str, str] = {}
     issues: set[str] = set()
-    for line in split_lines(text):
-        if '"item_completed"' not in line or not any(kind in line for kind in ('"CommandExecution"', '"FileChange"')):
-            continue
-        try:
-            entry = json.loads(line)
-        except ValueError, RecursionError:
-            continue
-        event = entry.get("payload") if isinstance(entry, dict) and entry.get("type") == "event_msg" else None
-        item = event.get("item") if isinstance(event, dict) and event.get("type") == "item_completed" else None
-        if not isinstance(item, dict):
+    for line in lines[: last + 1]:
+        if (item := _completed_item(line)) is None:
             continue
         if item.get("status") != "completed":
             files.clear()

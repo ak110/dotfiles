@@ -61,7 +61,10 @@ def _copy_update_sources(checkout: pathlib.Path) -> None:
 
 
 @pytest.mark.windows
-@pytest.mark.cpu_limit(0.69, reason="旧親と新版の子が読む実ファイルをケースごとに隔離し、起動と更新時の置換を試す。")
+@pytest.mark.cpu_limit(
+    0.69,
+    reason="置換前に起動した親プロセスと置換後に起動する子プロセスが読む実ファイルをケースごとに隔離し、起動と更新時の置換を試す。",
+)
 @pytest.mark.parametrize(
     ("entry", "child_exit", "expected"),
     [

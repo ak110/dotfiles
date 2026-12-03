@@ -26,7 +26,7 @@ from verification_targets import browser_scope, consumer_tests
 lazy from pyfltr.config.config import load_config
 
 from pytools._internal import pytest_verification_area
-from scripts.verification_browser import check_browser_evidence
+from scripts.verification_browser import check_browser_evidence, prepare_browser_evidence
 
 _QUERY_TIMEOUT_SECONDS = 60
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
@@ -121,6 +121,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--integration-cross-contracts", metavar="OID", help="統合先の完全OIDから必要な横断試験を選び、合成候補で検証する。"
     )
+    browser_operation = parser.add_mutually_exclusive_group()
+    browser_operation.add_argument("--prepare-browser-evidence", action="store_true", help="必須Chromium試験の証拠索引を作る。")
+    browser_operation.add_argument(
+        "--check-browser-evidence", action="store_true", help="必須Chromium試験の証拠だけを照合する。"
+    )
     parser.add_argument(
         "--integration-evidence",
         action="append",
@@ -136,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--review-static",
         metavar="BASE",
-        help="着手時の版からHEADまでに変わったファイルへ初回実行レビュー前の型・lintを実行する。",
+        help="着手時のコミットからHEADまでに変わったファイルへ初回実行レビュー前の型・lintを実行する。",
     )
     parser.add_argument(
         "--verify-run",
@@ -168,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.files and not any(mode is not None and mode is not False for mode in modes):
         parser.error("検査する変更パスを指定する")
     if args.review_static is not None and (args.files or args.consumer_review is not None):
-        parser.error("--review-staticには着手時の版だけを指定する")
+        parser.error("--review-staticには着手時のコミットだけを指定する")
     if args.against is not None and not (args.consumer_tests or args.verify_run is not None or args.check_argv is not None):
         parser.error("--againstには--consumer-tests、--verify-run、--check-argvのいずれかを指定する")
     if args.verify_run is not None and args.against is None:
@@ -177,6 +182,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--pytest-shardsは--verify-runと組で指定する")
     if args.verification_manages_slot and args.integration_cross_contracts is None:
         parser.error("--verification-manages-slotは--integration-cross-contractsと組で指定する")
+    browser_operation_requested = args.prepare_browser_evidence or args.check_browser_evidence
+    if browser_operation_requested and (args.integration_cross_contracts is None or args.integration_evidence):
+        parser.error("Chromium証拠の事前操作には統合基点とDOTFILES_INTEGRATION_EVIDENCEを使う")
     if args.integration_evidence and args.integration_cross_contracts is None and args.verify_run is None:
         parser.error("--integration-evidenceは--integration-cross-contractsか--verify-runと組で指定する")
     try:
@@ -210,6 +218,17 @@ def main(argv: list[str] | None = None) -> int:
     evidence = args.integration_evidence or [
         pathlib.Path(path) for path in os.environ.get(_INTEGRATION_EVIDENCE_ENV, "").split(os.pathsep) if path
     ]
+    if browser_operation_requested:
+        root = pathlib.Path.cwd()
+        base = args.integration_cross_contracts
+        try:
+            targets = browser_scope(root, base)
+            if args.prepare_browser_evidence:
+                return prepare_browser_evidence(root, base, targets, evidence)
+            return 0 if check_browser_evidence(root, base, targets, evidence) else 1
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"Chromium証拠の入力を確認できない: {error}", file=sys.stderr)
+            return 2
     if args.integration_cross_contracts is not None:
         return verify_integration_cross_contracts(pyfltr, args.integration_cross_contracts, evidence)
     if args.review_static is not None:
@@ -379,7 +398,7 @@ def _run_review_static(root: pathlib.Path, executable: str, base: str) -> int:
     for comparison in ([], ["--cached", "HEAD"]):
         result = git_command.run(["diff", "--quiet", *comparison, "--"], root, timeout=_QUERY_TIMEOUT_SECONDS)
         if result.returncode == 1:
-            raise ValueError("追跡ファイルに未commitの差分がある。初回実行レビューへ渡す版を確定してから再実行する")
+            raise ValueError("追跡ファイルに未commitの差分がある。初回実行レビューへ渡す対象コミットを確定してから再実行する")
         result.check_returncode()
     commit = (
         git_command.run(
@@ -465,7 +484,9 @@ def _check_planned_argv(value: str, review: object, *, base: str | None = None) 
             action = "表示した必要試験と対象パスを予定argvへ加え、run/ciを使って--check-argvを再実行する。"
         print(f"次の操作: {action}", file=sys.stderr)
         return 1
-    print("予定argvと必須試験範囲は適合。実runの成功・版・cwd・HEAD/index・実行後不変は未確認。verify-runで確認する。")
+    print(
+        "予定argvと必須試験範囲は適合。実runの成功・pyfltrのバージョン・cwd・HEAD/index・実行後不変は未確認。verify-runで確認する。"
+    )
     return 0
 
 

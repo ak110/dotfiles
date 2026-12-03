@@ -56,8 +56,8 @@ def _create_statusline_repository(tmp_path: Path, *, statusline_changed: bool) -
 @pytest.mark.parametrize(
     ("statusline_changed", "expected_returncode", "expected_output"),
     [
-        (False, 0, "statuslineの変更がないため、版数検査を省略する。"),
-        (True, 1, "statuslineの変更にはCargo.tomlの版数更新が必要である。"),
+        (False, 0, "statuslineの変更がないため、バージョン検査を省略する。"),
+        (True, 1, "statuslineの変更にはCargo.tomlのバージョン更新が必要である。"),
     ],
 )
 def test_statusline_version_develop_push_reaches_version_check(
@@ -76,7 +76,7 @@ def test_statusline_version_develop_push_reaches_version_check(
     step = next(
         step
         for step in expanded_workflow_steps(_statusline_job(workflow_data))
-        if step.get("name") == "statuslineの版数とタグを検査"
+        if step.get("name") == "statuslineのバージョンとタグを検査"
     )
     script = step["run"]
     assert isinstance(script, str)
@@ -113,7 +113,7 @@ def test_plugin_version_job_compares_previous_published_commit(workflow_data: di
     )
     checkout = next(step for step in expanded_workflow_steps(job) if str(step.get("uses", "")).startswith("actions/checkout@"))
     assert str(workflow_mapping(checkout["with"])["fetch-depth"]) == "0"
-    step = next(step for step in expanded_workflow_steps(job) if step.get("name") == "配布プラグインの版数据置きを検査")
+    step = next(step for step in expanded_workflow_steps(job) if step.get("name") == "配布プラグインのバージョン据置きを検査")
     assert workflow_mapping(step["env"]) == {
         "BASE_SHA": "${{ github.event.pull_request.base.sha || github.event.before }}",
         "CURRENT_SHA": "${{ github.sha }}",

@@ -27,7 +27,7 @@
 開発とCIの工程からしか動かないなら`scripts/`、
 エンドユーザー環境で他のプログラムから起動されるなら`libexec/`、PATHから直接起動するなら`bin/`が適切。
 
-### Gitの最低対応版
+### Gitの対応バージョンの下限
 
 agent-toolkitのGit呼び出しはGit 2.34.1以上に対応し、Git 2.34.1が受理しない引数（`git worktree list -z`など）を使わない。
 worktree登録の列挙は共通実装`agent-toolkit/agent_toolkit/_git/worktrees.py`がGitの保存形式から読む。

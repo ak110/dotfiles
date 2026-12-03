@@ -41,6 +41,7 @@ _SHARDS_SCRIPT = (
     / "full_pytest_shards.py"
 )
 _OVERRIDE_CHECK = "ty"
+_INTEGRATION_RESULT = "DOTFILES_INTEGRATION_RESULT "
 
 
 class Reuse(typing.NamedTuple):
@@ -53,18 +54,20 @@ def verify_integration_cross_contracts(pyfltr: str, base: str, evidence: typing.
     try:
         if not check_browser_evidence(root, base, browser_scope(root, base), evidence):
             return 1
-        if reused := _complete_integration_evidence(root, base, evidence):
-            print(f"同じ合成候補と基点の横断検証を再利用する: {reused}")
-            return 0
         scope, changed = integration_scope(root, base)
+        required = scope.by_command(_OVERRIDE_CHECK)
+        if reused := _complete_integration_evidence(root, base, evidence, required):
+            print(f"同じ合成候補と基点の横断検証を再利用する: {reused}")
+            _report_integration_result(required)
+            return 0
         if status := _run_import_check(root):
             return status
         if status := _run_duplicate_check(root, changed):
             return status
         if status := _run_integration_static(pyfltr, root, base, changed):
             return status
-        required = scope.by_command(_OVERRIDE_CHECK)
         if not required:
+            _report_integration_result(required)
             return 0
         remaining = required.copy()
         for path in evidence:
@@ -99,11 +102,18 @@ def verify_integration_cross_contracts(pyfltr: str, base: str, evidence: typing.
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"横断試験の範囲または実行情報を取得できない: {exc}", file=sys.stderr)
         return 1
-    return _run_cross_checks(pyfltr, root, remaining) if remaining else 0
+    status = _run_cross_checks(pyfltr, root, remaining) if remaining else 0
+    if status == 0:
+        _report_integration_result(required)
+    return status
+
+
+def _report_integration_result(checked: dict[str, set[str]]) -> None:
+    print(_INTEGRATION_RESULT + json.dumps({name: sorted(paths) for name, paths in checked.items()}, ensure_ascii=False))
 
 
 def _complete_integration_evidence(
-    root: pathlib.Path, base: str, evidence: typing.Sequence[pathlib.Path]
+    root: pathlib.Path, base: str, evidence: typing.Sequence[pathlib.Path], required: dict[str, set[str]]
 ) -> pathlib.Path | None:
     if not evidence or not base or any(char not in "0123456789abcdefABCDEF" for char in base) or len(base) not in (40, 64):
         return None
@@ -126,9 +136,34 @@ def _complete_integration_evidence(
             continue
         if isinstance(value, dict) and value.get("argv_digest") == run_command.argv_digest(command):
             report = run_command.reusable_success(path, command, root)
-            if report is not None and _integration_config_unchanged(report):
+            if report is not None and _integration_config_unchanged(report) and _covers_integration_result(report, required):
                 return path
     return None
+
+
+def _covers_integration_result(report: dict[str, typing.Any], required: dict[str, set[str]]) -> bool:
+    try:
+        output = pathlib.Path(report["stdout_path"])
+        if not output.is_absolute():
+            return False
+        last = ""
+        with output.open(encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                if line.strip():
+                    last = line
+        if not last.startswith(_INTEGRATION_RESULT):
+            return False
+        covered = json.loads(last.removeprefix(_INTEGRATION_RESULT))
+        if not isinstance(covered, dict):
+            return False
+        return all(
+            isinstance(items := covered.get(command), list)
+            and all(isinstance(item, str) for item in items)
+            and paths.issubset(items)
+            for command, paths in required.items()
+        )
+    except KeyError, OSError, TypeError, ValueError:
+        return False
 
 
 def _integration_config_unchanged(report: dict[str, typing.Any]) -> bool:
@@ -543,7 +578,7 @@ def find_reusable_run(
 
     version = run_subprocess([pyfltr, "--version"], timeout=_QUERY_TIMEOUT_SECONDS, cwd=root, tag="pyfltr")
     if version is None or version.returncode:
-        return Reuse(None, f"pyfltrの版を取得できない: {format_cli_error(version)}")
+        return Reuse(None, f"pyfltrのバージョンを取得できない: {format_cli_error(version)}")
     shown = _query_json(pyfltr, root, ["show-run", run_id, "--output-format", "json"])
     if isinstance(shown, str):
         return Reuse(None, shown)
@@ -555,7 +590,7 @@ def find_reusable_run(
     if not isinstance(cwd, str) or not cwd or pathlib.Path(cwd).resolve() != root:
         return Reuse(None, "cwdが現在の作業ツリーと一致しない")
     if f"pyfltr {meta.get('version')}" != version.stdout.strip():
-        return Reuse(None, "pyfltrの版が現在と一致しない")
+        return Reuse(None, "pyfltrのバージョンが現在と一致しない")
     if "verification_input" in meta:
         return _reusable_structured_run(root, pyfltr, run_id, meta, latest=latest, review=review, base=base, shards=shards)
     try:

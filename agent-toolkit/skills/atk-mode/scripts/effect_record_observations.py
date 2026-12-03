@@ -8,7 +8,7 @@ from collections.abc import Iterable, Iterator
 
 from effect_candidate_classification import Observation
 
-# 4要素目は開発版の起動部分が付けるcommitの祖先数（例: 2.326.0.9995）。pyfltr: allow-comment
+# 4要素目は開発バージョンの起動部分が付けるcommitの祖先数（例: 2.326.0.9995）。pyfltr: allow-comment
 _VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][0-9A-Za-z.-]+)?"
 DEVELOPMENT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\.(?P<count>[0-9]+)\Z")
 _PLUGIN_ROOT = re.compile(

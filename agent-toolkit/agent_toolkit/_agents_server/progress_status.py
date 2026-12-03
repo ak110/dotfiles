@@ -253,7 +253,9 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
                     published=check.published,
                 )
             elif check.status == "unavailable":
-                report.unknown("published_version", "公開版または稼働版を確認できない", repository.key, service=check.service)
+                report.unknown(
+                    "published_version", "公開中または稼働中のバージョンを確認できない", repository.key, service=check.service
+                )
         for row in report.repositories:
             if row["target"] == repository.key:
                 row["versions"] = [{**dataclasses.asdict(check), "status": check.status} for check in observed]
@@ -354,7 +356,7 @@ _LABELS = {
     "handoff_pending": "完了返却・引き継ぎ待ち",
     "lane_stalled": "レーン停滞",
     "publication_pending": "公開・反映待ち",
-    "published_version_mismatch": "公開版と稼働版が不一致",
+    "published_version_mismatch": "公開中と稼働中のバージョンが不一致",
     "cpu_saturated": "CPUの負荷が高い",
     "verification_saturated": "検証枠が飽和",
 }

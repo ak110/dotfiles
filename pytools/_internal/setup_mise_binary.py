@@ -23,7 +23,7 @@ def ensure_mise_installed(client: httpx.Client | None = None) -> bool:
 
     mise不在を正常終了として扱うと管理ツールが全て未導入のまま残るため、不在時は
     Windowsではwinget、その他では公式インストーラーを使う。既存のself-update方針と
-    矛盾させないため`MISE_VERSION`は渡さず、導入版を固定しない。
+    矛盾させないため`MISE_VERSION`は渡さず、導入するmiseのバージョンを固定しない。
     """
     if setup_mise_common.is_windows():
         try:
@@ -147,7 +147,7 @@ def _is_winget_managed(mise_bin: Path) -> bool:
 
 
 def ensure_mise_up_to_date(mise_bin: Path) -> bool:
-    """Mise本体を、導入した手段に合う操作で最新版へ更新する。
+    """Mise本体を、導入した手段に合う操作で取得元が公開する最新のバージョンへ更新する。
 
     WinGetで導入したmiseは`mise self-update`を拒否するため`winget upgrade`で更新し、
     それ以外は`mise self-update -y`で更新する。
@@ -189,7 +189,7 @@ def ensure_mise_up_to_date(mise_bin: Path) -> bool:
                     json.dumps({"version": match[1], "checked": time.time()}),
                     tag="mise",
                 )
-                setup_mise_common.logger.info(log_format.format_status("mise", "本体がWinGet候補版以上のため更新を省略"))
+                setup_mise_common.logger.info(log_format.format_status("mise", "本体がWinGetの更新候補以上のため更新を省略"))
                 return False
         return _upgrade_mise_with_winget()
     result = setup_mise_common.run_mise(mise_bin, ["self-update", "-y"], timeout=setup_mise_common.MISE_INSTALL_TIMEOUT)
@@ -252,7 +252,7 @@ def _upgrade_mise_with_winget() -> bool:
         )
         return False
     if result.returncode in _WINGET_UPDATE_NOT_APPLICABLE:
-        setup_mise_common.logger.info(log_format.format_status("mise", "WinGetに適用できる更新が無いため本体は現在の版のまま"))
+        setup_mise_common.logger.info(log_format.format_status("mise", "WinGetで適用できる更新が無いため導入済みの本体を使う"))
         return False
     if result.returncode != 0:
         output = common.format_cli_error(result)
@@ -272,18 +272,18 @@ def _upgrade_mise_with_winget() -> bool:
     return True
 
 
-# 同梱のgcloudプラグインが`require("python")`を解決できず、gcloudの導入と実行が失敗するmiseの版（jdx/mise#15034）。
+# 同梱プラグインが`require("python")`を解決できず、gcloudの導入と実行が失敗するmiseのバージョン。  pyfltr: allow-comment
+# 経緯はjdx/mise#15034にある。  pyfltr: allow-comment
 _GCLOUD_PLUGIN_BROKEN_VERSIONS = frozenset({"2026.10.20", "2026.10.21"})
 
-# 同梱版の代わりに使うGit配布のgcloudプラグイン。ファイルシステムから読み込むプラグインは`hooks/`配下の
-# モジュールを解決できるため、上流のissueが回避策として示している。
+# Gitから導入したプラグインは`hooks/`配下のモジュールを解決できる。  pyfltr: allow-comment
 _GCLOUD_PLUGIN_URL = "https://github.com/jdx/vfox-gcloud"
 
 
 def ensure_gcloud_plugin_usable(mise_bin: Path) -> bool:
-    """同梱gcloudプラグインが壊れた版のmiseでは、Git配布のプラグインを導入して置き換える。
+    """gcloudの導入に失敗するmiseでは、同梱プラグインをGitから導入するプラグインに置き換える。
 
-    WinGetなど管理元の配布が修正版より遅れると本体を更新しても壊れた版が残るため、版で判定する。
+    WinGetなどの更新経路によっては修正を含まないmiseが残るため、実際に動く本体のバージョンで判定する。
     導入済みなら再導入しない。導入の失敗は警告し、後続の`mise install`へ進む。
 
     Returns:
@@ -295,7 +295,6 @@ def ensure_gcloud_plugin_usable(mise_bin: Path) -> bool:
     match = re.search(r"\b(\d{4}\.\d+\.\d+)\b", version_result.stdout)
     if match is None:
         return False
-    # 更新後に実際に使う本体の版と実体を記録し、更新経路と回避処置の要否をログで確かめられるようにする。
     setup_mise_common.logger.info(log_format.format_status("mise", f"本体 {match[1]} を使う: {mise_bin}"))
     if match[1] not in _GCLOUD_PLUGIN_BROKEN_VERSIONS:
         return False

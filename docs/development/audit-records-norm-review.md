@@ -45,9 +45,9 @@ Pythonは `_agents_server/` と明記したファイルを除き `agent-toolkit/
 | Codex 0.172.0 | 親中断とメールボックス → `agent-toolkit:delegate/references/delegation-recovery.md` 87–104、`work-contract.md` 163–189、`rules_context_codex.py` 8–10 | 維持。公式 #62348 は中断された親が子から受け取る待ちメッセージを親の次turnに残す修正（親から送った追送が次の子turnに届く保証という意味ではない）。#62292のホスト側メール配送も認可と受領の証明にしない。中断後の親の次turn、メールボックス注入と初期文脈の多重化は未観測。 |
 | Claude Code 2.1.327付記 | PowerShell承認／相対 `--add-dir`／RC停止時のgitignored保護 → `permission-denial.md` 7–35、`confirmation.md`「認可を要する操作」、`host-claude-code.md` 70–74、`agent-toolkit:delegate/references/subagent.md` 151–161；plugin agent再開と起動待ち、ListAgentsページ、子出力回復 → `host-claude-code.md` 22–26, 131–172、`operations.md` 65–69 | **ListAgentsだけ変更**。現行156–157, 165, 171–172は子孫全体の停止・不在を要し、ページ取得を明示しない。長い結果がページ化される公式変更を踏まえ「続きがあれば公開手段で全ページを回収。全量が確認できない時は未知の子孫の不在を確定しない」と補った。固定の未確認引数を定めない。他は承認・Git管理外も保護・再読込／出力退避の確認を維持。全機能未観測。 |
 | Claude Code 2.1.328付記 | PermissionRequest書換え後sandbox → `agent-basics:agent-document-standards/references/claude-hooks.md` 101–110 と `permission-denial.md` 7–35；headless未実行／`/goal` とStop → `agent-basics:agent-document-standards/references/claude-hooks.md` 136–149；MCP更新・質問/承認待ち → `host-claude-code.md` 22–43, 76–90；auto-compact、保留・破棄とremote再開 → `work-contract.md` 163–189、`host-claude-code.md` 101–106, 146–153 | 維持。書換えはsandboxを免除しない。延期したツールの再実行・Stopと作業完了・ダイアログの時間切れとユーザー回答・queuedと受信を別扱いしている。auto-compactのプロンプト再構築で既読や承認を仮定しない。これらの組合せは未観測。 |
-| Claude Code 2.1.329付記 | managed hookの読込失敗・出所 → `agent-basics:agent-document-standards/references/claude-hooks.md` 9–13, 118–134；引数なし・探索上限・MCP終了 → `host-claude-code.md` 76–89、`operations.md` 48–69；plugin削除後headless／再接続とRC圧縮 → `host-claude-code.md` 22–26, 57–62、`work-contract.md` 163–189 | 維持。管理環境で定義や出所を確認し、ツールの公開スキーマ、診断、一部／全量、終了結果の根拠を個別に確かめる。再接続時は診断と版、圧縮後は再通知と記録を根拠とする。表示・接続・RCでの復元は未観測。 |
+| Claude Code 2.1.329付記 | managed hookの読込失敗・出所 → `agent-basics:agent-document-standards/references/claude-hooks.md` 9–13, 118–134；引数なし・探索上限・MCP終了 → `host-claude-code.md` 76–89、`operations.md` 48–69；plugin削除後headless／再接続とRC圧縮 → `host-claude-code.md` 22–26, 57–62、`work-contract.md` 163–189 | 維持。管理環境で定義や出所を確認し、ツールの公開スキーマ、診断、一部／全量、終了結果の根拠を個別に確かめる。再接続時は診断とホストのバージョン、圧縮後は再通知と記録を根拠とする。表示・接続・RCでの復元は未観測。 |
 | Claude Code 2.1.330付記 | 中断/圧縮の読取状態・CLAUDE.mdリンク → `full_reads.py` 34–49、`work-contract.md` 168–174、`host-claude-code.md` 70–74；同名agent／prompt-hookモデルalias → 同116–126、`agent-toolkit:delegate/references/model-settings.md`「modelとreasoning effort」；背景停止／完了競合、承認済み計画の起床、headless出力障害 → `background_tasks_entries.py` 95–103、`_agents_server/claude_turns.py` 81–86, 112–125, 245以降、`confirmation.md`「承認源と適用範囲」、`operations.md` 55–68 | 維持。読了は現在の本文、選択は具体名と実効モデル、完了は停止通知やプロセスに依存する独立の証拠で決める。計画承認を実行の権限拡張としない。headless出力エラーは終了値・診断で区別。再開、リンク、alias、競合、障害時終了値は未観測。 |
-| Claude Code 2.1.331付記 | Desktopの最終応答記録待ち → `agent-basics:agent-document-standards/references/claude-hooks.md`「Stop/SubagentStopフック」の「入力」に反映。Skill permissionの保存 → `agent-basics:agent-document-standards/references/claude-hooks.md` 101–110 と `confirmation.md`「承認源と適用範囲」；resume時Code Mode上限 → `host-claude-code.md` 42–43, 76–90；plugin部分更新・XMLを含む圧縮要約 → 同22–26、`work-contract.md` 163–189 | 維持。保存値を認可原本やワイルドカード一般の許可とせず、制限/打ち切りの診断・再接続・取得版を確認。XMLを含む要約は要求・認可の原文に代えない。正式な保存先・個別再開制限・部分更新・XML要約は未観測。 |
+| Claude Code 2.1.331付記 | Desktopの最終応答記録待ち → `agent-basics:agent-document-standards/references/claude-hooks.md`「Stop/SubagentStopフック」の「入力」に反映。Skill permissionの保存 → `agent-basics:agent-document-standards/references/claude-hooks.md` 101–110 と `confirmation.md`「承認源と適用範囲」；resume時Code Mode上限 → `host-claude-code.md` 42–43, 76–90；plugin部分更新・XMLを含む圧縮要約 → 同22–26、`work-contract.md` 163–189 | 維持。保存値を認可原本やワイルドカード一般の許可とせず、制限/打ち切りの診断・再接続・取得したバージョンを確認。XMLを含む要約は要求・認可の原文に代えない。正式な保存先・個別再開制限・部分更新・XML要約は未観測。 |
 | Claude Code 2.1.332付記 | 長大なhook遮断・障害ログ → `agent-basics:agent-document-standards/references/claude-hooks.md`「出力上限」に反映。保留メッセージと前景fork終了 → `host-claude-code.md` 131–157、`background_tasks_entries.py` 60–67；Code Modeの背景/期限/長いスクリプト/MCP配列/変数復元 → 同76–90、`operations.md` 48–83、`background_tasks.py` 91–119；Artifact公開／外部資料とDesktop/VS Code plan拒否・確認 → `confirmation.md`「認可を要する操作」「事前承認と事後承認」、`host-claude-code.md` 31–55 | 維持。通知は実行完了と検収に分ける。前景forkは背景タスクとみなさず公開結果を待つ。Code Modeは現在のスキーマと回収を使い、再開時の変数保全を仮定しない。Artifact原文読み取りと公開承認、ダイアログの有無と承認の成立を別に保つ。held/foreground、Code Mode各条件、Artifact、Desktop/VS Codeの各承認は未観測。 |
 | Codex 0.170.0付記 | Windows sandbox構成の再実行でACL保持 #60943 → `host-codex.md` 109–115 と `permission-denial.md` 29–35 | 維持。既存のACLの保持は拒否を設定変更で迂回する根拠にはならない。Windows実機の構成再実行は未観測。 |
 | Codex 0.171.0付記 | 子のinterruptで圧縮要約を保持 #61916、Code Modeで子ツールを公開する条件 #61854 → `host-codex.md` 109–125、`agent-toolkit:delegate/references/delegation-recovery.md` 95–104、`work-contract.md` 163–189 | 維持。中断可能条件は変わらず、要約の保持は証拠回復を不要にしない。公開はモデル/環境ごとに確認しツール名だけを前提にしない。remote子の中断・圧縮・モデル別カタログは未観測。 |
@@ -59,13 +59,13 @@ Pythonは `_agents_server/` と明記したファイルを除き `agent-toolkit/
 - Codexでの試行と独立通読の実効モデルはGPT-6.2 Sol / medium。
   Linuxで確認したCLIは `codex-cli 0.172.0`。
   一次検索の一部にCodex・GPT-6 Luna / mediumを使った。
-  Astra固有の観測をSolの結果へ読み替えず、Claude Codeの確認済み版は前項の記録を使う。
-- 固定版の430ファイルを、起動時の規範、条件付きのスキル・手順・役割、hookと配送の生成元に分けた。
+  Astra固有の観測をSolの結果へ読み替えず、Claude Codeの確認済みバージョンは前項の記録を使う。
+- 固定したコミットの430ファイルを、起動時の規範、条件付きのスキル・手順・役割、hookと配送の生成元に分けた。
   4人が65ファイルを独立に通読し、別の270ファイルは検索一致箇所から判定した。
   85ファイルは7観点の検索で一致しなかった。
   初回の目録に含まれなかった10ファイルは、hook・mod、MCP、起動・再開の呼び出しから、モデルへ指示を送る定義元をたどって点検した。
   検索に一致したテスト、本文を転送するだけの処理、機械的な疎通確認は配送元に数えていない。
-- [対象別の判定](audit-sol-2026-11-29.json) に固定版、検索語、配送先と判定結果を記録した。
+- [対象別の判定](audit-sol-2026-11-29.json) に固定したコミット、検索語、配送先と判定結果を記録した。
   [見直しの判定](audit-sol-2026-11-29-proposals.json) には、改訂候補52件と現行を維持する判定1件を記録した。
   改訂候補には、対象、影響、保持する条件を記録した。
   同じ原因の指摘も含む。

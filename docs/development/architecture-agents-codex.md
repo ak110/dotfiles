@@ -5,22 +5,22 @@
 共有MCP設定の大元が`agents_server`を定義し、`${CLAUDE_PLUGIN_ROOT}/scripts/launch.py`から`agent_toolkit/agents_server_mcp.py`を起動する。
 launch.pyは準備済みの共有依存環境を配布root外のデータ領域から選び、その起動が指定したplugin rootのコードを実行する。
 
-版付き配布物から起動したサーバーは、同じ配布元・版に対応するmanaged-tempの保持実体を複数プロセスで共有する。
+バージョン付き配布物から起動したサーバーは、同じ配布元・バージョンに対応するmanaged-tempの保持実体を複数プロセスで共有する。
 起動側と回収側は`_common/plugin_root_leases.py`の共通契約で使用中の実体を保護する。
-文書解決と内側MCPの起動も同じ保持実体を使い、配布元の更新・削除後も起動時の版へ到達できる。
+文書解決と内側MCPの起動も同じ保持実体を使い、配布元の更新・削除後も起動時の配布物へ到達できる。
 
 公開ツール（`start`、`send_message`、`kill`、`list`、`show`、`stop`）と`atk agents wait`の入力、応答、待機上限および保持期限の契約は[design-agents-server-start.md](design-agents-server-start.md)などの公開ツール別の設計記録にある。
 
 MCP moduleの初期化時にCodex backendとClaude backendのローカルmoduleを読み込む。
 プラグイン配置の存続を前提とするローカルmoduleの遅延importは行わず、共有状態型はbackendとMCP層の共通moduleへ分離する。
 Claude Agent SDKはCodex実行時の依存と起動コストを増やさないため、Claude engineでoptionsを構築する時点まで遅延する。
-プラグイン導入後のウォームアップは、導入済み版のlaunch.pyへ`--check-dependencies`を渡し、PEP 723の依存importとClaudeAgentOptionsの構築だけを確認する。
+プラグイン導入後のウォームアップは、導入済みプラグインのlaunch.pyへ`--check-dependencies`を渡し、PEP 723の依存importとClaudeAgentOptionsの構築だけを確認する。
 外部Claude/Codex sessionは開始しない。
 
 ## `atk`の解決とセッションへの受け渡し
 
 `atk`の実体は`agent-toolkit/scripts/atk`であり、マーケットプレイス経由の導入では`~/.claude/plugins/cache/<marketplace>/agent-toolkit/<version>/scripts/atk`に置かれる。
-版ディレクトリは更新ごとに変わるため、インストーラーは`~/.local/bin/atk`（Windowsでは`atk.cmd`）へ最新版を動的に解決するラッパーを置く。
+バージョンごとのディレクトリは更新ごとに変わるため、インストーラーは`~/.local/bin/atk`（Windowsでは`atk.cmd`）へ最新のバージョンを動的に解決するラッパーを置く。
 dotfiles導入では`chezmoi apply`が`~/dotfiles/agent-toolkit/scripts`をPATHへ加える。
 
 ## Codex向けの配布構成

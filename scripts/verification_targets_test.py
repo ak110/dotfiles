@@ -187,13 +187,14 @@ def test_workflow_inputs_require_actual_consumers_in_both_entrypoints(tmp_path, 
     assert amended != original
     (root / source).write_text(amended, encoding="utf-8")
     snapshot = consumer_tests(root, [source], base=base)
-    mandatory = {row["test"] for row in snapshot["cross_contracts"]}
+    mandatory = {row["test"] for row in snapshot["cross_contracts"] if not row["reason"].startswith("direct-import:")}
     assert mandatory & _WORKFLOW_TEST_INPUTS == expected
     scope, _changed = verification_targets.integration_scope(root, base)
     tests = scope.by_command("ty").get("pytest", set())
     if expected == _OWNER_TESTS:
         assert expected <= tests
-    assert (tests & _WORKFLOW_TEST_INPUTS) - {"ci_workflow_invariant_test.py", "claude_statusline_invariant_test.py"} == (
+    selected = {row["test"] for row in scope.tests if not row["reason"].startswith("direct-import:")}
+    assert (selected & _WORKFLOW_TEST_INPUTS) - {"ci_workflow_invariant_test.py", "claude_statusline_invariant_test.py"} == (
         expected - {"ci_workflow_invariant_test.py", "claude_statusline_invariant_test.py"}
     )
 

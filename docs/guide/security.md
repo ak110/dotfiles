@@ -12,7 +12,7 @@
 | pnpm（pnpx含む） | `minimum-release-age=1440`（分。1日） | pnpmのグローバル設定（pnpmが導入済みの場合だけ設定） |
 | mise | `minimum_release_age = "168h"`（7日） | `~/.config/mise/config.toml` |
 
-公開直後の版が必要な場合は、次のように一時的に無効化して実行する。
+公開直後のバージョンが必要な場合は、次のように一時的に無効化して実行する。
 
 ```bash
 # uv

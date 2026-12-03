@@ -209,7 +209,7 @@ def main(payload_text: str) -> int:
     self_check_notice = _progress_self_check.claim_notice(payload, periodic_recheck=periodic_recheck)
     report_notice = _progress_self_check.report_notice(payload) if self_check_notice else ""
 
-    # 公式契約では`prompt`はユーザーの送信本文である。実装版2.1.221で観測した
+    # 公式契約では`prompt`はユーザーの送信本文である。Claude Code 2.1.221で観測した
     # `<task-notification>`通知がユーザー発話として届く場合だけを防御的に除外し、一般的な入力契約とは扱わない。
     if _is_harness_message(prompt):
         harness_notices: list[str] = list(initial_notices)

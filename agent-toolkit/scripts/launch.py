@@ -16,7 +16,7 @@
 #     "pytilpack[quart]>=1.54.1",
 #     "pywebpush>=2.5.0",
 #     "pyyaml",
-#     # 再帰inotify監視がKeyErrorで停止する版を除外する（PYTHONDEVMODE=1のbrowser-e2eで再現）。
+#     # 再帰inotify監視がKeyErrorで停止するバージョンを除外する（PYTHONDEVMODE=1のbrowser-e2eで再現）。
 #     "requests>=2.32.5",
 #     "watchdog>=6.0.0,!=7.0.0",
 # ]
@@ -194,8 +194,8 @@ def main() -> int:
         if target == root / "agent_toolkit/hook.py":
             _report_unprepared_hook(f"{reason}。共有環境の指定と準備状態、直近の環境変更を確認してください。{action}")
         return 1
-    # 共有の管理サービスを持たない旧版のroot（update-dotfilesの起動確認が新しいlauncherで確かめる、
-    # ホストがまだ参照している旧版のplugin cacheなど）は、旧版のlauncherが`--agents-service`を受け付けないため、
+    # 共有の管理サービスを持たない配布root（update-dotfilesの起動確認が新しいlauncherで確かめる、
+    # ホストがまだ参照している移行前のplugin cacheなど）は、その配布rootのlauncherが`--agents-service`を受け付けないため、
     # 管理サービスへ転送せずにMCPサーバーを直接起動する。
     if target == root / _AGENTS_SERVER_TARGET and not options.arguments and (root / _AGENTS_SERVICE_TARGET).is_file():
         # 転送側はstdlibだけで動き、接続の寿命では依存環境の使用ロックを保持しない。
@@ -214,6 +214,8 @@ def main() -> int:
             environment = plugin_environment.direct_environment(root, caller_environment, selected=selected)
             if target == root / "agent_toolkit/_hooks/git_commit_msg.py":
                 inherited_venv.record_launch_changes(environment, caller_environment)
+                if os.name == "nt" and sys.flags.no_site and Path(sys.executable) == python and Path(sys.prefix) == selected:
+                    return _run_prepared_git_hook(target, options.arguments, environment)
             if target == root / "agent_toolkit/hook.py":
                 # 親の強制終了時も、POSIXの子が依存環境を使う間は回収を防ぐ。
                 pass_fds = () if os.name == "nt" else (usage_lock.fileno(),)
@@ -244,6 +246,22 @@ def main() -> int:
     except OSError as exc:
         next_action.report(str(exc), next_action="`update-dotfiles`を再実行して依存環境を準備してください。")
         return 1
+
+
+def _run_prepared_git_hook(target: Path, arguments: list[str], environment: dict[str, str]) -> int:
+    import runpy
+    import site
+
+    # -Sで起動したPythonを使用中ロックの取得後にだけ依存環境へ接続する。  # pyfltr: allow-comment
+    os.environ.clear()
+    os.environ.update(environment)
+    if not sys.flags.safe_path:
+        sys.path.pop(1)
+        sys.path.insert(0, str(target.parent))
+    site.main()
+    sys.argv[:] = [str(target), *arguments]
+    runpy.run_path(str(target), run_name="__main__")
+    return 0
 
 
 def _report_unprepared_hook(message: str) -> None:

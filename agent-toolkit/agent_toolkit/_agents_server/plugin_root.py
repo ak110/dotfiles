@@ -38,10 +38,10 @@ def plugin_source_root(root: Path) -> Path:
 
 
 def _plugin_root_is_versioned(plugin_root: Path) -> bool:
-    """配布物rootが更新で消える版別ディレクトリ配下にあるかを返す。
+    """配布物rootが更新で消えるバージョン別ディレクトリ配下にあるかを返す。
 
-    Codexホストの配布物rootは`<cache>/agent-toolkit/<版>/`であり、プラグインの更新で
-    その版のディレクトリが除去される。版数は配布物の内側の`plugin.json`から取得する。
+    Codexホストの配布物rootは`<cache>/agent-toolkit/<バージョン>/`であり、プラグインの更新で
+    そのバージョンのディレクトリが除去される。バージョンは配布物の内側の`plugin.json`から取得する。
     """
     manifest = plugin_root / ".claude-plugin" / "plugin.json"
     try:
@@ -57,8 +57,8 @@ def resolve_stable_plugin_root(plugin_root: Path | None = None, *, independent: 
     """役割文書・開始指示・内側MCPが共通で参照する保持済み配布物rootを返す。
 
     起動コマンドは委譲先のturnごとに実行されるため、解決結果は本プロセスの生存期間を通じて
-    ディスク上の実体を必要とする。版別ディレクトリ配下の配布物は更新で除去されるため、
-    managed-tempへ複製した実体を返す。同じ配布元・版の完成済み実体をプロセス間で共有し、
+    ディスク上の実体を必要とする。バージョン別ディレクトリ配下の配布物は更新で除去されるため、
+    managed-tempへ複製した実体を返す。同じ配布元とバージョンから作った実体をプロセス間で共有し、
     使用する全プロセスの生存期間を回収側へ伝える。
     複製に失敗した場合は解決したrootをそのまま返し、複製の失敗を委譲の不成立へ変えない。
     `plugin_root`には解決済みrootを渡し、省略時は自身の位置から解決する。

@@ -63,7 +63,7 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
         logger.warning(
             log_format.format_status(
                 "statusline",
-                f"開発版の導入に失敗（既存のバイナリを使う）: {error}。"
+                f"作業ツリーからの導入に失敗（既存のバイナリを使う）: {error}。"
                 "chezmoiの作業ツリーで`mise exec -- cargo build --release "
                 "--locked --manifest-path rust/claude-statusline/Cargo.toml`を実行した後、"
                 "`update-dotfiles`を再実行する",
@@ -111,7 +111,7 @@ def _find_development_tree() -> tuple[pathlib.Path, pathlib.Path] | None:
         logger.info(
             log_format.format_status(
                 "statusline",
-                "開発版のビルドに必要なmiseが見つからないため、リリース版を取得します。対応不要（処理は継続した）",
+                "作業ツリーからのビルドに必要なmiseが見つからないため、GitHub Releaseのバイナリを取得します（対応不要）。",
             ),
         )
         return None
@@ -148,15 +148,15 @@ def _install_development_binary(working_tree: pathlib.Path, mise_bin: pathlib.Pa
         tag="statusline",
     )
     if build is None or build.returncode != 0:
-        raise RuntimeError(f"statusline開発版のビルドに失敗: {common.format_cli_error(build)}")
+        raise RuntimeError(f"作業ツリーでのstatuslineのビルドに失敗: {common.format_cli_error(build)}")
 
     artifact = working_tree / _BUILD_DIR / ("claude-statusline.exe" if sys.platform == "win32" else "claude-statusline")
     content = artifact.read_bytes()
     _ETAG_PATH.unlink(missing_ok=True)
     mode = None if sys.platform == "win32" else 0o755
     if not common.atomic_write_bytes(_INSTALL_PATH, content, mode=mode, tag="statusline"):
-        raise RuntimeError(f"statusline開発版の配置に失敗: {_INSTALL_PATH}")
-    logger.info(log_format.format_status("statusline", f"開発版をインストールしました: {_INSTALL_PATH}"))
+        raise RuntimeError(f"作業ツリーでビルドしたstatuslineの配置に失敗: {_INSTALL_PATH}")
+    logger.info(log_format.format_status("statusline", f"作業ツリーでビルドしたバイナリを導入しました: {_INSTALL_PATH}"))
     return True
 
 
@@ -188,7 +188,7 @@ def _download_release(client: httpx.Client | None = None) -> bool:
             download_url = os.environ.get(_DOWNLOAD_URL_ENV) or _DOWNLOAD_URL
             response = active_client.get(download_url, headers=headers)
             if response.status_code == 304:
-                logger.info(log_format.format_status("statusline", f"最新版を利用中 ({_INSTALL_PATH})"))
+                logger.info(log_format.format_status("statusline", f"最新リリースを利用中 ({_INSTALL_PATH})"))
                 return False
             response.raise_for_status()
             mode = None if sys.platform == "win32" else 0o755

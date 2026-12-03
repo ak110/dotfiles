@@ -11,7 +11,7 @@
   未回答・保留中のUWIと読めないファイルは一覧へ残し、一覧が空の会話はWIの保存先を読まない。
   一覧から外す書き込みに失敗した場合は通知しない。
   セッション終了まで保持する。
-- `uwi_answered_by_repo`・`uwi_fingerprint_by_repo`と、改名前の`tbd_answered_by_repo`・`tbd_fingerprint_by_repo`: 全WIを走査して回答を検出していた版が記録したキー。
+- `uwi_answered_by_repo`・`uwi_fingerprint_by_repo`と、改名前の`tbd_answered_by_repo`・`tbd_fingerprint_by_repo`: 全WIを走査して回答を検出していた実装が記録したキー。
   PostToolUseは回答済みの基準値（`{エージェント識別子: {対象リポジトリID: ファイル名一覧}}`）を見つけた時に、基準値にある対象リポジトリを1回だけ走査する。
   その会話が投入した未回答のUWIと、回答済みで基準値に無いUWIを`uwi_awaiting_answer`へ引き継ぎ、4つのキーを削除する。
   PostToolUseはこの4つのキーを読み取りと削除だけに使う。
@@ -24,7 +24,7 @@
 
 `_atk/wi/operation_permissions.py`は既存の`update_state`の排他で次の状態を更新する。
 
-- `operation_permission_denials`: PermissionDeniedが記録する要求ID、実入力、cwd・repo、拒否理由と実効設定の版・指紋。
+- `operation_permission_denials`: PermissionDeniedが記録する要求ID、実入力、cwd・repo、拒否理由と実効設定のバージョンと指紋。
   直近64要求を保持し、許可は拒否時と同じ入力・範囲に限って適用する。
 - `direct_operation_approvals`: AskUserQuestionの実回答と、表示した要求全体の対応。
   承認元にはモデルの入力に含まれるanswersを除く実回答を使い、同じ回答の再保存でも消費済み・撤回済みの状態を保持する。

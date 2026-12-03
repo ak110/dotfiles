@@ -266,7 +266,7 @@ async def _remote_sessions(context: SessionsContext, host: str) -> tuple[list[Se
 def _remote_subagents(engine: str, payload: dict[str, typing.Any]) -> tuple[list[dict[str, typing.Any]] | None, bool]:
     """リモートの読み取り応答から、サブエージェント一覧と判定不能かどうかを返す。
 
-    リモートホストのdotfilesが古く、サブエージェント一覧を返さない版のヘルパーが動いている場合は、
+    リモートホストのdotfilesが古く、サブエージェント一覧を返さないリモートヘルパーが動いている場合は、
     読み取り自体が成功したままその欄だけが欠ける。サブエージェントが無い場合と区別するため、
     欄が無い応答は判定不能として扱う。Codexの記録はサブエージェントを持たないため判定不能としない。
     """

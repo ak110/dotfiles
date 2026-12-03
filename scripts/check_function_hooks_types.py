@@ -48,11 +48,12 @@ def _report_explicit_types(path: pathlib.Path) -> None:
     match = re.fullmatch(r"// Written by Claude Code (\d+\.\d+\.\d+)\.", header)
     types_version = match[1] if match else None
     current = _claude_version()
-    print(f"明示した型: {types_version or '版不明'}、PATH上のClaude Code: {current or '版不明'}")
+    print(f"明示した型: {types_version or 'バージョン不明'}、PATH上のClaude Code: {current or 'バージョン不明'}")
     if types_version and current and types_version != current:
         print(
-            f"警告: 明示した型 {types_version} と PATH上のClaude Code {current} の版が異なる。"
-            "指定された型で検査を続ける。版を揃える場合は実行版の型を生成し、--typesまたはFUNCTION_HOOKS_TYPESで指定する。",
+            f"警告: 明示した型 {types_version} と PATH上のClaude Code {current} のバージョンが異なる。"
+            "指定された型で検査を続ける。バージョンを揃える場合は実行中のClaude Codeで型を生成し、"
+            "--typesまたはFUNCTION_HOOKS_TYPESで指定する。",
             file=sys.stderr,
         )
 
@@ -86,9 +87,9 @@ def main() -> int:
     definitions = list(dict.fromkeys(path.resolve() for path in definitions))
     if not definitions or any(not path.is_file() for path in definitions):
         print(
-            f"Claude Code生成型が見つからない（対象版: {version}）。plugin-authoringで生成し、"
+            f"Claude Code生成型が見つからない（対象バージョン: {version}）。plugin-authoringで生成し、"
             "FUNCTION_HOOKS_TYPESへclaude-code.d.tsの絶対パスを指定して再実行する。"
-            "明示した型とPATH上のClaude Codeの版が異なる場合は警告する。"
+            "明示した型とPATH上のClaude Codeのバージョンが異なる場合は警告する。"
             "生成または指定ができない場合は、この出力を添えて開発担当へ報告する。",
             file=sys.stderr,
         )

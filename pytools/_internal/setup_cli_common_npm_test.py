@@ -39,11 +39,11 @@ def test_migrate_preserves_npm_failure_diagnostic(monkeypatch, tmp_path, caplog,
     )
     assert launcher.is_file()
     output = "\n".join(caplog.messages)
-    assert "旧npm版を確認できない" in output
+    assert "npm経由で導入したCLIか確認できない" in output
     npm = old / ("npm.cmd" if sys.platform == "win32" else "npm")
     assert f"{setup_cli_common.format_command([str(npm), 'root', '--global'])}: 終了コード1" in output
     assert (stderr or "exit 1") in output
-    assert "`update-dotfiles`を再実行すると旧npm版かを再確認" in output
+    assert "`update-dotfiles`を再実行するとnpm経由で導入したCLIかを確認" in output
 
 
 @pytest.mark.parametrize("scenario", ["posix", "windows", "windows-user-cmd"])
@@ -234,9 +234,10 @@ def test_windows_keeps_link_placed_where_npm_writes_launcher(
 def test_posix_keeps_npm_link_repointed_to_other_script(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, target: str
 ) -> None:
-    """POSIXのnpmの`bin/codex`を、参照先をpackage.jsonのbinとは別のスクリプトに変えたものは、npmの生成物とみなさない。
+    """リンク先がpackage.jsonのbinと異なれば、npmの生成物とみなさない。
 
-    旧npm版を自動では削除せず、パッケージと一緒に消えるリンク先のスクリプトも、退避するファイルとして警告に示す。
+    npmで導入したCLIを自動では削除しない。
+    パッケージと一緒に消えるリンク先のスクリプトも、退避の対象として警告に示す。
     """
     npm = _install_global_npm(monkeypatch, tmp_path, windows=False)
     script = npm.package / "bin" / "work.js" if target == "inside-package" else tmp_path / "work.js"
@@ -281,7 +282,7 @@ def test_posix_keeps_npm_link_routed_through_users_selection_link(
 
 
 def test_posix_reports_npm_link_through_linked_prefix(monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    """npmのprefixがディレクトリのリンクの先にあっても、npmが作った`bin/codex`は生成物として認識し、旧npm版を案内する。"""
+    """npmのprefixがディレクトリのリンク先でも、npmが作った`bin/codex`を認識して案内する。"""
     npm = _install_global_npm(monkeypatch, tmp_path, windows=False)
     (tmp_path / "npm-link").symlink_to(npm.prefix)
     npm.npm = tmp_path / "npm-link" / "bin" / "npm"
@@ -422,7 +423,7 @@ def test_migrate_windows_cmd_uses_package_json_bin(
     setup_cli_common.warn_about_npm_launchers(
         "codex", "@openai/codex", tmp_path / "canonical/codex.cmd", tmp_path / "canonical"
     )
-    assert ("npmの生成物と確認できない" not in caplog.text and "旧npm版を保持" in caplog.text) is expected
+    assert ("npmの生成物と確認できない" not in caplog.text and "npm経由で導入したCLIを保持" in caplog.text) is expected
 
 
 @pytest.mark.parametrize("mise_target", ["other_package", "outside"])

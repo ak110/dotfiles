@@ -146,7 +146,7 @@ def test_windows_warns_once_with_ps1_about_launchers_without_adjacent_npm(
 ) -> None:
     """npmだけが無くなった配置では、PowerShellが先に使う`.ps1`も含めた起動先を、毎回1つの警告と正規の起動先で示す。
 
-    `codex`と`codex.cmd`を退避して`.ps1`だけが残った配置でも、旧版を起動する`.ps1`を示す。
+    `codex`と`codex.cmd`を退避して`.ps1`だけが残った配置でも、移行元のnpmパッケージを起動する`.ps1`を示す。
     """
     npm = _install_global_npm(monkeypatch, tmp_path, windows=True)
     npm.npm.unlink()
@@ -296,7 +296,7 @@ def test_migrate_reports_unreadable_package_json_once_per_package(
             _migrate(tmp_path, windows=windows)
         assert len(caplog.messages) == 1, caplog.messages
         assert str(package_json.resolve()) in caplog.messages[0]
-        assert "同じ版のpackage.jsonを復元するか読取権限を直す" in caplog.messages[0]
+        assert "同じバージョンのpackage.jsonを復元するか読取権限を直す" in caplog.messages[0]
     assert not npm.uninstalls
     assert npm.package.is_dir()
     assert all(launcher.exists() or launcher.is_symlink() for launcher in npm.launchers)

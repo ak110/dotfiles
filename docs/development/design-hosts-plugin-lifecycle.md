@@ -6,55 +6,55 @@
 
 dotfilesの`post_apply`によるローカルagent-toolkit導入は、Codex CLIを準備した後に`.local-plugin-marketplace/`内へ`agent-toolkit-codex/`を生成し、マーケットプレイス登録とplugin導入をCodex公式CLIへ委譲する。
 `agent-toolkit-codex/`の生成に失敗した場合は、post-applyのstep失敗として永続logへ記録し、全体を非0で終了する。
-明示的に無効なpluginは導入状態とcacheを保持し、版更新も保留する。
+明示的に無効なpluginは導入状態とcacheを保持し、バージョンの更新も保留する。
 明示的な再有効化後に通常の更新を再開する（[Codexガイド](../guide/codex-guide.md#プラグイン更新の反映)）。
 実際の追加・更新後に共有daemonが稼働中なら、手動の再起動を案内する。
 通常の公式CLIにはdotfilesの復旧処理が介在しないため、Linuxの適用前を含め、自動停止・再起動はしない。
 
-Codex 0.173.0の`plugin/list`は、作業場所から同名の配布元も発見し、別の版へcacheを入れ替えることがある。
+Codex 0.173.0の`plugin/list`は、作業場所から同名の配布元も発見し、別のバージョンのキャッシュに入れ替えることがある。
 作業ツリーの開発用IDを分離し、旧投影に正規IDのcacheを更新させない。
 単体インストーラーはGitHubの正規配布で開発用marketplaceを取得しない。
 移行するのは、既定のユーザー設定に `https://github.com/ak110/dotfiles.git` を取得範囲・参照の指定なしで登録した正規のGitマーケットプレイスだけである。
-Codex APIでユーザー設定層の版を照合し、`marketplaces.ak110-dotfiles.sparse_paths` だけを書き換える。
+Codex APIでユーザー設定層のリビジョンを照合し、`marketplaces.ak110-dotfiles.sparse_paths` だけを書き換える。
 通常更新のローカル登録、別のGit配布元、独自の参照や取得範囲は変更しない。
 単体インストーラーは明示的に無効にしたプラグインを再有効化しない。
-Codex 0.173.0のマーケットプレイス更新は無効なプラグインのcacheも入れ替えるため、既存の版を複製し、同じパスへ不足分を戻す。
+Codex 0.173.0のマーケットプレイス更新は無効なプラグインのcacheも入れ替えるため、既存のキャッシュを複製し、同じパスへ不足分を戻す。
 
-### Codexの版を更新する順序
+### Codexプラグインの更新順序
 
-1. 通常整理で、削除できる旧版を回収する。
-2. 残った版を`CODEX_HOME`直下の`.dotfiles-plugin-cache-saved/<marketplace>/<plugin>/`へ退避し、Codex CLIの`plugin add`を実行する。
-3. 導入先の実体を確かめ、目標版以外の退避した版を同じ絶対パスへ戻す。
-4. 名前順で目標版より優先される旧版を回収する。
-   通常整理で残った版も対象になり、使用中などで回収できない版が残れば次の確認へ進まず延期する。
-5. `codex plugin list --json`で目標版が導入されて有効になったことを確かめる。
+1. 通常整理で、削除できる過去のバージョンのキャッシュを回収する。
+2. 残ったキャッシュを`CODEX_HOME`直下の`.dotfiles-plugin-cache-saved/<marketplace>/<plugin>/`へ退避し、Codex CLIの`plugin add`を実行する。
+3. 導入先の実体を確かめ、目標バージョン以外の退避したキャッシュを同じ絶対パスへ戻す。
+4. 名前順で目標バージョンより優先される更新前のキャッシュを回収する。
+   通常整理で残ったキャッシュも対象になり、使用中などで回収できないキャッシュが残れば次の確認へ進まず延期する。
+5. `codex plugin list --json`で目標バージョンが導入されて有効になったことを確かめる。
 
-### Codexの版の退避と復元
+### Codexプラグインの退避と復元
 
-退避と復元は、`plugin add`が旧版を削除しても元のパスへ戻すための処理であり、更新終了時まで全旧版を残す保証ではない。
+退避と復元は、`plugin add`が古いバージョンを削除しても元のパスへ戻すための処理であり、更新終了時まで古いバージョンをすべて残す保証ではない。
 退避先とcacheが同じボリュームにある通常の構成では、退避と復元はversionごとの名前の変更で済み、旧versionの数とファイル数に比例する複製・削除を伴わない。
 `plugins`や`plugins/cache`が別ボリュームへのリンク・マウント・junctionの配下にある構成も許容し、名前の変更が失敗したversionは複製で退避・復元する。
-複製で戻す場合は元のパスの隣（`<version>~restoring`）で複製を仕上げてから名前の変更で元のパスへ置き、その後に退避を削除するため、途中で失敗しても欠けた版を元のパスに残さない。
+複製で戻す場合は元のパスの隣（`<version>~restoring`）で複製を仕上げてから名前の変更で元のパスへ置き、その後に退避を削除するため、途中で失敗しても不完全なキャッシュを元のパスに残さない。
 目標versionと、Windowsで使用中のファイルを含むなどの理由で移動できないversionは元の場所に残して複製し、元の実体はCLIの処理に任せる。
 使用中で移動できないversionには退避先へ`<version>~copied`の印を置く。
 Windowsでは使用中のファイルとそれを含むディレクトリを削除できないため、CLIの削除は元のパスにそれらを残して途中で止まる。
 印のあるversionの復元は元のパスを置き換えず、元のパスに無いファイルとディレクトリだけを退避した内容から補う。
 各ファイルは隣（`<name>~restoring`）で複製を仕上げてから名前の変更で置くため、途中で止まっても欠けたファイルを元の名前で残さない。
 2026年11月19日のsthenoでは、agent-toolkit 2.272.0がファイル0件のディレクトリとして元のパスに残っていた。
-ディレクトリの更新時刻が2.272.2の導入と同じ07:13であり、補完の無い復元が残した版と推定する。
+ディレクトリの更新時刻が2.272.2の導入と同じ07:13であり、補完の無い復元が残したキャッシュと推定する。
 移動先と同じversionが元のパスに再作成されていた場合（`atk-hook`の復旧など）は、再作成された実体を残して退避した側を削除する。
 `plugin add`の失敗後の巻き戻しは元のパスの内容を退避した内容で置き換える（`~copied`の印のあるversionは置き換えずに補う）。
 元のパスの削除が途中で失敗した場合に備えて、削除の前に退避先へ`<version>~replace`の印を置き、置き換えを終えてから消す。
 印の残るversionは、次回の実行も途中まで消えた元のパスより退避した内容を優先して置き換える。
-版を元のパスへ戻した直後の中断で退避の無い印だけが残った場合や、`~restoring`の複製が残った場合は、次回の実行がそれらを消す。
-`~`を含む名前は版として退避しない。
+キャッシュを元のパスへ戻した直後の中断で退避の無い印だけが残った場合や、`~restoring`の複製が残った場合は、次回の実行がそれらを消す。
+`~`を含む名前はキャッシュとして退避しない。
 強制終了などで復元前に中断した場合は退避先が残り、次回の更新処理が`plugin add`の判定より前に同じ規則で戻す。
 Codex 0.163.0では、App Serverの`plugin/list` RPCもlocal marketplaceの新versionを自動導入し、更新関数の外で全旧cacheを削除する。
 隔離対照では、新versionに対するCLIの`plugin add`も旧cacheを削除し、同versionのRPC、CLIの`plugin list --json`、daemon照会と`codex exec`は旧cacheを保持した。
-この上流のcache寿命不整合は[openai/codex#31383](https://github.com/openai/codex/issues/31383)で0.142.5から0.162.0までの複数版・複数OSから報告され、live hookの再読み込みも[openai/codex#36605](https://github.com/openai/codex/issues/36605)などで未解決である。
-dotfiles向けの生成済みhook定義は、版付きcacheの外へ先に配置する`atk-hook`を使う。
-`PLUGIN_ROOT`が指す版付きCodex cacheが欠落した場合、同版のClaude Code plugin cacheを検証して元のCodex pathへ原子的に復旧する。
-同版が無い場合はClaude Codeの現行導入版からhookだけを起動し、編集途中の作業ツリーは使わない。
+この上流のcache寿命不整合は[openai/codex#31383](https://github.com/openai/codex/issues/31383)で0.142.5から0.162.0までの複数のバージョンとOSから報告され、live hookの再読み込みも[openai/codex#36605](https://github.com/openai/codex/issues/36605)などで未解決である。
+dotfiles向けの生成済みhook定義は、バージョン別のキャッシュの外へ先に配置する`atk-hook`を使う。
+`PLUGIN_ROOT`が指すバージョン別のCodexキャッシュが欠落した場合、同じバージョンのClaude Codeプラグインキャッシュを検証して元のCodex pathへ原子的に復旧する。
+同じバージョンが無い場合はClaude Codeに導入済みのプラグインからhookだけを起動し、編集途中の作業ツリーは使わない。
 共有配布物のhook定義は、dotfilesとClaude Code cacheを前提にできないため`${PLUGIN_ROOT}`から起動する可搬契約を維持する。
 `plugin add`が失敗した場合は退避した全versionを更新前の状態へ戻す。
 目標versionはCLIが作成した内容を維持し、復元対象から外す。
@@ -70,43 +70,43 @@ cache version台帳、POSIXの原本接続、Windowsの原本接続とファイ�
 
 ### Codexの通常整理
 
-導入時刻が新しい3件と、現在の導入版・更新目標の版はそれぞれ削除候補から外す。
-導入時刻は各版の`.codex-plugin/plugin.json`のmtimeで比べ、取得できないときは版ディレクトリのmtimeを使う。
-候補選定は[Claude Codeの旧版整理](operations-plugin-cache.md)と同じ`plugin_cache_versions.py`を使うが、経過日数では判定しない。
+導入時刻が新しい3件、現在導入されているバージョン、目標バージョンは削除候補から外す。
+導入時刻は各バージョンの`.codex-plugin/plugin.json`のmtimeで比べ、取得できないときはバージョンのディレクトリのmtimeを使う。
+候補選定は[Claude Codeの古いバージョン整理](operations-plugin-cache.md)と同じ`plugin_cache_versions.py`を使うが、経過日数では判定しない。
 
-- 稼働中のCodexが起動時の版を使い続けるため、候補の後継版が、更新ループを除く最も早いCodexの起動と同時かそれ以降に導入された場合は残す。
-  稼働中のCodexの起動時刻を取得できない場合や、その版を直接参照するプロセスがある場合も削除しない。
+- 稼働中のCodexが起動時のバージョンを使い続けるため、候補の後継バージョンが、更新ループを除く最も早いCodexの起動と同時かそれ以降に導入された場合は残す。
+  稼働中のCodexの起動時刻を取得できない場合や、そのキャッシュを直接参照するプロセスがある場合も削除しない。
 - 削除はversionを`<version>~removing`へ名前の変更で切り離してから行う。
-  Windowsで使用中のファイルを含むため移動できないversionは残し、欠けた版を元のパスに作らない。
+  Windowsで使用中のファイルを含むため移動できないversionは残し、不完全なキャッシュを元のパスに作らない。
   切り離した後の削除が途中で止まった場合は、次回の実行が`~removing`を削除する。
 - 明示的に無効なpluginは削除しない。
 
-保存済みセッションが指す旧版のパスは、通常整理で削除される場合がある。
-旧版の会話を再開したときのhookは`atk-hook`の復旧が扱うが、会話の履歴が指す旧版のskillなどの絶対パスまで保持する保証はない。
+保存済みセッションが指す古いバージョンのパスは、通常整理で削除される場合がある。
+古いバージョンの会話を再開したときのhookは`atk-hook`の復旧が扱うが、会話の履歴が指す古いバージョンのskillなどの絶対パスまで保持する保証はない。
 
 シンボリックリンク方式は代替案として却下する。
 Codexはroot直下のAgent Plugins用`plugin.json`を優先し、同形式のplugin hookは読み込まない。
 また、相対シンボリックリンクを含むCodex専用wrapperを公式CLIで導入すると、snapshotには`.codex-plugin`だけが残り、リンク先のhook・skill・実行資源が含まれない。
-そのため、`agent-toolkit-codex/`は全資源を通常ファイルとして生成し、公式CLIへsnapshotと版数別cacheの管理を委ねる。
+そのため、`agent-toolkit-codex/`は全資源を通常ファイルとして生成し、公式CLIへスナップショットとバージョン別のキャッシュの管理を委ねる。
 再検証はCodex CLI 0.154.0で`pytools/_internal/codex_plugin_manifests_proxy_test.py`の`test_codex_0154_registers_all_hooks_independent_of_project_trust`を実行する。
 このテストは、隔離した2つの`CODEX_HOME`での登録集合を確かめる。
 
 ## plugin実体の回収と稼働中の参照
 
 更新・回収・修復でplugin実体を削除または置換する処理は、利用側が保持する絶対パスを有効なまま保つ。
-稼働中のhook・skill・MCPは起動時に解決したplugin rootの絶対パスを使い続けるため、参照中に旧版を削除すると実行中の処理が`[Errno 2]`などで失敗する。
+稼働中のhook・skill・MCPは起動時に解決したplugin rootの絶対パスを使い続けるため、参照中に古いバージョンを削除すると実行中の処理が`[Errno 2]`などで失敗する。
 保存済みセッションはプロセスとして存在しない期間も後から再開できるため、プロセス一覧は参照の終了を表さない。
 agent-toolkitの更新では旧versionを自動復旧し、Codexの稼働状態を更新可否の判定に使わない。
 実体そのものを除去する処理は、参照の終了を判定できない間、既存の実体を保持して延期する。
 
 | 処理 | 参照の判定 | 延期後の再開 |
 | --- | --- | --- |
-| Codexのpost-apply更新（`install_codex_plugins.py`） | [更新順序](#codexの版を更新する順序)に従い、[退避した版](#codexの版の退避と復元)を元のパスへ戻す | 復元に失敗した場合は導入成功と区別して報告し、退避先を残して次回の実行で戻す |
-| Codexの旧版の通常整理（`codex_plugin_cache.py`の`prune_retired_versions`） | [通常整理の候補選定と参照判定](#codexの通常整理)。Windowsで移動できない版も残す | 使用の終了後の`update-dotfiles`で再判定する |
-| Codexの名前の順で優先される旧versionの回収（`codex_plugin_cache.py`の`retire_shadowing_versions`） | Codex 0.172.0は版ディレクトリの名前を文字列の順で比べて最大の版を使うため、目標より後ろに並ぶ版は経過日数によらず回収する（`2.326.0.9995`は`2.326.0.10035`より後ろに並ぶ）。`codex_processes.py`の`session`と`claude_plugin_references.py`の直接参照があれば使用中とみなし、導入した版の信頼を登録しない | post-applyの`deferred`と延期の案内。Codexの終了後に`update-dotfiles`を再実行する |
+| Codexのpost-apply更新（`install_codex_plugins.py`） | [更新順序](#codexプラグインの更新順序)に従い、[退避したキャッシュ](#codexプラグインの退避と復元)を元のパスへ戻す | 復元に失敗した場合は導入成功と区別して報告し、退避先を残して次回の実行で戻す |
+| Codexの古いバージョンの通常整理（`codex_plugin_cache.py`の`prune_retired_versions`） | [通常整理の候補選定と参照判定](#codexの通常整理)。Windowsで移動できないキャッシュも残す | 使用の終了後の`update-dotfiles`で再判定する |
+| Codexの名前の順で優先される旧versionの回収（`codex_plugin_cache.py`の`retire_shadowing_versions`） | Codex 0.172.0はバージョンのディレクトリの名前を文字列の順で比べて最後に並ぶバージョンを使うため、目標より後ろに並ぶバージョンは経過日数によらず回収する（`2.326.0.9995`は`2.326.0.10035`より後ろに並ぶ）。`codex_processes.py`の`session`と`claude_plugin_references.py`の直接参照があれば使用中とみなし、導入したバージョンの信頼を登録しない | post-applyの`deferred`と延期の案内。Codexの終了後に`update-dotfiles`を再実行する |
 | 単体インストーラー（`install-claude.sh`・`install-claude.ps1`） | post-apply更新と同じ退避先へ、更新前の全通常versionディレクトリを移動する。旧versionの回収は持たない | 同じ実行で更新と旧versionの復旧を完了する。復旧失敗時は退避先と報告先を表示して非0で終わり、次回の実行で戻す |
-| Claude Codeの旧版cache整理（`prune_claude_plugin_cache.py`） | [通常整理の候補選定と保持者記録](operations-plugin-cache.md#claude-code-plugin-cacheの旧版削除)。直接参照と初回に記録した保持者の稼働を判定し、参照先や保持者記録を確認できない版も残す | 参照の終了後の`update-dotfiles`で再判定する |
-| Claude Codeの現行版cache欠落修復（`install_claude_plugins.py`） | `claude_plugin_references.py`。導入先を指すプロセスと、起動時刻を問わない稼働中のClaude Codeセッション | post-applyの`deferred`と延期記録による自動更新タイマーの再試行。タイマーを持たないホストではClaude Codeのセッションを全て終了してから`update-dotfiles`を再実行する |
+| Claude Codeの古いバージョンcache整理（`prune_claude_plugin_cache.py`） | [通常整理の候補選定と保持者記録](operations-plugin-cache.md#claude-code-plugin-cacheの旧版削除)。直接参照と初回に記録した保持者の稼働を判定し、参照先や保持者記録を確認できないキャッシュも残す | 参照の終了後の`update-dotfiles`で再判定する |
+| Claude Codeの有効なバージョンのキャッシュ欠落の修復（`install_claude_plugins.py`） | `claude_plugin_references.py`。導入先を指すプロセスと、起動時刻を問わない稼働中のClaude Codeセッション | post-applyの`deferred`と延期記録による自動更新タイマーの再試行。タイマーを持たないホストではClaude Codeのセッションを全て終了してから`update-dotfiles`を再実行する |
 | Codexの不要pluginの除去（`install_codex_plugins.py`の`_remove_unused_plugins`） | `codex_processes.py`の役割分類。`session`だけを数え、管理daemonとその補助実行体・更新ループは数えない | post-applyの`deferred`と延期記録による自動更新タイマーの再試行。タイマーを持たないホストではCodexの終了後に`update-dotfiles`を再実行する |
 
 Claude Code 2.1.303の`claude plugin uninstall`とmarketplaceの削除は、plugin cacheの実体を孤立の標識（`.orphaned_at`）付きで残す。
@@ -116,11 +116,11 @@ Claude Code 2.1.303の`claude plugin uninstall`とmarketplaceの削除は、plug
 このため通常の環境では稼働中のセッションのhook・MCPはデータ領域を参照せず、削除しても動作は変わらないので、この修復は参照の終了を待つ延期の対象にしない。
 旧versionの保持は、ユーザーがdaemonを再起動する時期と独立している。
 旧versionは原則として移動して退避する。
-使用中で移動できない版には複製を使う。
+使用中で移動できないキャッシュには複製を使う。
 複製する方式でも、CLIが`plugin add`で旧versionを削除してから復元の複製を終えるまで元のパスから実体へ到達できない。
 その区間は旧versionの総量に比例して伸びる。
-移動で復元できる版では、ファイルの複製に要する時間がこの区間に加わらない。
-最新版へhookを付け替える案は、旧版のskill・MCP・遅延importを守れないため採らない。
+移動で復元できるキャッシュでは、ファイルの複製に要する時間がこの区間に加わらない。
+新しいバージョンへhookを付け替える案は、既存バージョンのskill・MCP・遅延importを守れないため採らない。
 プロセス終了まで更新を延期する案は、後から再開できる保存済みセッションを判定できず、Codexを常用する環境で更新が完了しないため採らない。
-`codex resume`で再開したプロセスの起動時刻は、元の会話が使っていた版を示さない。
-通常整理では起動時刻だけで判断せず、直近の導入版と直接参照も保護する。
+`codex resume`で再開したプロセスの起動時刻は、元の会話が使っていたバージョンを示さない。
+通常整理では起動時刻だけで判断せず、直近に導入したバージョンと直接参照も保護する。

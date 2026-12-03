@@ -3,10 +3,19 @@
 import pathlib
 import tomllib
 
+from pytools._internal import codex_plugin_manifests
 from scripts.verification_scan_rules import scan_files
 
 # Codex plugin manifest生成器が入力にするのは、skills直下とスキルの2階層目までのファイルである。
 _SKILLS_DEPTHS = frozenset({3, 4, 5})
+
+
+def test_tracked_plugin_manifests_match_generator() -> None:
+    root = pathlib.Path(__file__).resolve().parent
+    diagnostics = codex_plugin_manifests.check_diagnostics(root, include_codex_root=False)
+    assert not diagnostics, (
+        "\n".join(diagnostics) + "\nuv run --frozen python scripts/sync_codex_plugin_manifests.py で同期してください。"
+    )
 
 
 def test_sync_targets_cover_agent_toolkit_skills() -> None:

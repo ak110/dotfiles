@@ -2,7 +2,7 @@ import { pluginLaunchCommand } from "./plugin_launch.ts";
 import type { EngineInterface, On } from "claude-code";
 import { compactionNotices, startNextTurn } from "./automated_message.ts";
 
-// 実ホストの版・入力・結果と再検証はdocs/development/audit-records-compaction.mdの
+// 実ホストのバージョン・入力・結果と再検証はdocs/development/audit-records-compaction.mdの
 // 「agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年10月9日」に記録する。
 // 圧縮の要約を原本の所在へ置き換える方式の観測と再検証は同資料の
 // 「agent-toolkit/hooks/compact_conversation.ts：原本参照圧縮：2026年11月2日」にある。
