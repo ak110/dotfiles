@@ -544,7 +544,7 @@ def test_new_wi_details_depend_on_delivered_confirmed_candidates(monkeypatch):
     first, second = (NewWorkItem(f"20261203-000000-00{i}.md", "process-loop", False) for i in (1, 2))
 
     def sample(rows, *, partial=False):
-        view["snapshot"] = ProgressWiSnapshot(rows, (), (), unconfirmed={"new_wi": ("隔離検体",)} if partial else {})
+        view["snapshot"] = ProgressWiSnapshot(rows, (), (), unconfirmed={"new_wi": ("一部の取得に失敗",)} if partial else {})
         body = _in_process("posttooluse", {**_POSTTOOLUSE_PAYLOAD, "session_id": sid})
         clock["now"] += _INTERVAL
         return body
