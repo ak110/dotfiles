@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import pathlib
@@ -15,6 +16,7 @@ from agent_toolkit._agents_server.progress_findings import (
     ProgressCategory,
     assignment_status,
     classify_new_wis,
+    clip_text,
     collect_progress_findings,
     current_restart,
     format_elapsed,
@@ -36,7 +38,7 @@ lazy from agent_toolkit._atk import lane_cleanup, lane_records, status_resources
 lazy from agent_toolkit._common import markdown_headings
 lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
 lazy from agent_toolkit._hooks import work_contract
-lazy from agent_toolkit._hooks.notice_render import progress_self_check
+lazy from agent_toolkit._hooks.notice_render import new_wi_progress, progress_self_check
 lazy from agent_toolkit._hooks.notice_text import (
     PROGRESS_SELF_CHECK_DELEGATED,
     PROGRESS_SELF_CHECK_MAIN,
@@ -325,6 +327,12 @@ def _verification_capacity() -> str:
     return "共有検証枠の空き・個別の待機は未確認。枠を使わない作業と分けて確かめる"
 
 
+def _progress_diagnostic(reason: str, session_id: str) -> str:
+    if len(reason) <= 180:
+        return reason
+    return f"{clip_text(reason, 180)}。全文は `{_DETAIL_COMMAND} -- --session-id {session_id}` で確認する。"
+
+
 def _new_wi_text(
     session_id: str,
     recipient: str,
@@ -333,7 +341,7 @@ def _new_wi_text(
     *,
     include_current: bool = True,
     transcript_path: object = None,
-) -> tuple[str, str]:
+) -> tuple[str, str, str | None]:
     from agent_toolkit._atk.wi.listing import progress_wi_snapshot  # pylint: disable=import-outside-toplevel
     from agent_toolkit._hooks.delivered_repost_gate import (  # pylint: disable=import-outside-toplevel
         throughput_records,
@@ -358,14 +366,16 @@ def _new_wi_text(
                 unavailable = unavailable_throughput(now, initial_target_pending=True)
         progress = progress_wi_snapshot(session_id, track_merges=True, include_current=include_current)
     except ActionableError as error:
-        return f"新着WIは未確認。対象別の進行も未確認。{error.message}" + unavailable, ""
+        reason = _progress_diagnostic(error.message, session_id)
+        return f"新着WIは未確認。対象別の進行も未確認。{reason}" + unavailable, "", None
     except (Exception, SystemExit) as error:  # pylint: disable=broad-exception-caught
         return (
             f"新着WIは未確認（{type(error).__name__}）。対象別の進行も未確認。`atk wi list`で確かめてください。" + unavailable,
             "",
+            None,
         )
     if progress is None:
-        return "新着WIは未確認（候補取得なし）。対象別の進行も未確認。" + unavailable, ""
+        return "新着WIは未確認（候補取得なし）。対象別の進行も未確認。" + unavailable, "", None
     try:
         point_text = (
             _point_text(session_id, progress, now, context, previous=previous, transcript_records=records)
@@ -373,13 +383,14 @@ def _new_wi_text(
             else ""
         )
     except ActionableError as error:
-        point_text = f"対象別の進行は未確認。{error.message}" + unavailable
+        point_text = f"対象別の進行は未確認。{_progress_diagnostic(error.message, session_id)}" + unavailable
     except (Exception, SystemExit) as error:  # pylint: disable=broad-exception-caught
         point_text = f"対象別の進行は未確認（{type(error).__name__}）。" + unavailable
     freshness = "\n" + progress.freshness if progress.revision or progress.unconfirmed else ""
     if (rows := progress.new_wis) is None:
-        text = f"新着WIは未確認（{progress.baseline_error or '開始時集合なし'}）。"
-        return text + freshness + point_text, ""
+        reason = _progress_diagnostic(progress.baseline_error or "開始時集合なし", session_id)
+        text = f"新着WIは未確認（{reason}）。"
+        return text + freshness + point_text, "", None
     pending_merges, regular, tracked = classify_new_wis(rows)
     parts: list[str] = []
     if pending_merges:
@@ -388,14 +399,18 @@ def _new_wi_text(
             f"取り込み前のマージ用AWI {len(pending_merges)}件: {names}"
             "（統合だけで成果が届くため最初に取り込む。レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象外）。"
         )
-    if regular:
-        counted = f"確認分{len(regular)}件" if "new_wi" in progress.unconfirmed else f"計{len(regular)}件"
+    confirmed = "new_wi" not in progress.unconfirmed
+    delta = _notice.new_wi_delta(context, recipient, [row.filename for row in regular], confirmed=confirmed)
+    if regular or confirmed:
+        detail = f"{_DETAIL_COMMAND} -- --session-id {session_id} --category new_wi" if delta.show_details else None
         parts.append(
-            f"処理可能な新着WI: {counted}（例 {regular[0].filename}。"
-            f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category new_wi`）。"
+            new_wi_progress(
+                count=len(regular),
+                confirmed=confirmed,
+                example=delta.example,
+                detail_command=detail,
+            )
         )
-    elif "new_wi" not in progress.unconfirmed:
-        parts.append("処理可能な新着WI: 計0件。")
     if tracked:
         if len(tracked) == 1:
             parts.append(f"取り込み結果待ち（再割当不要）: {tracked[0].filename}。")
@@ -407,8 +422,10 @@ def _new_wi_text(
     from agent_toolkit._agents_server.progress_findings import CATEGORY_LABELS  # pylint: disable=import-outside-toplevel
 
     for key, reasons in progress.unconfirmed.items():
-        parts.append(f"{CATEGORY_LABELS[key]}は未確認（例 {reasons[0]}）。")
-    return " ".join(parts) + freshness + point_text, _answered_wi_text(session_id, rows, process_loop=True)
+        parts.append(f"{CATEGORY_LABELS[key]}は未確認（例 {clip_text(reasons[0])}）。")
+    if progress.unconfirmed and _DETAIL_COMMAND not in point_text:
+        parts.append(f"詳しくは `{_DETAIL_COMMAND} -- --session-id {session_id}` で確認する。")
+    return " ".join(parts) + freshness + point_text, _answered_wi_text(session_id, rows, process_loop=True), delta.snapshot
 
 
 def _answered_wi_text(session_id: str, rows: tuple[NewWorkItem, ...], *, process_loop: bool) -> str:
@@ -456,31 +473,29 @@ def _orphan_worktree_notice(cwd: object, now: float) -> str:
             raise ValueError(resources["errors"][0]["reason"])
         rows = lane_cleanup.classify_orphans(repo, resources["records"], caller=pathlib.Path(cwd), now=now)
     except lane_records.record_errors() as error:
-        detail = " ".join(str(error).split())[:180]
+        detail = clip_text(str(error))
         return (
             f"\n登録外worktreeの一覧を取得できない（{type(error).__name__}: {detail}）。"
             "`atk lane delete --list --repo <統合先worktree>`で診断を確認する。"
         )
-    removable = [row["worktree"] for row in rows if row["worktree"] and row["removable"]]
-    retained = [
-        f"{row['worktree']}（{' '.join(row['reason'].split())}）"
+    removable = sum(bool(row["worktree"] and row["removable"]) for row in rows)
+    retained = sum(
+        1
         for row in rows
         if row["worktree"]
+        and not row["removable"]
         and row["reason"]
         and row["age_seconds"] is not None
         and row["age_seconds"] > _ORPHAN_KEEP_NOTICE_SECONDS
-    ]
+    )
     lines = []
     if removable:
-        lines.append(
-            f"回収可能な登録外worktree {len(removable)}件: {'、'.join(removable)}。"
-            "`atk lane delete --repo <統合先worktree>`で回収する。"
-        )
+        lines.append(f"回収可能な登録外worktree {removable}件。")
     if retained:
-        lines.append(
-            f"24時間を過ぎた保持候補 {len(retained)}件: {'、'.join(retained)}。"
-            "`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」手順2で理由と内容を調べ、回収か保持かを決める。"
-        )
+        lines.append(f"24時間を過ぎた保持候補 {retained}件。")
+    if not lines:
+        return ""
+    lines.append("`atk lane delete --list --repo <統合先worktree>`でパスと理由を確認する。")
     return "".join(f"\n{line}" for line in lines)
 
 
@@ -501,20 +516,20 @@ def _contract_notice(session_id: str, *, include_corrections: bool) -> str:
     try:
         body = path.read_text(encoding="utf-8")
     except OSError, UnicodeError:
-        return f"\n未処理の是正は未確認。作業契約を読み直す: {path}" if include_corrections else ""
+        return f"\n未処理の是正は未確認。作業契約を読み直す: {path}\n" if include_corrections else ""
     warning = work_contract.length_notice(path, body)
     text = f"\n{warning}" if warning else ""
-    return text + (_corrections_notice(body) if include_corrections else "")
+    return text + (_corrections_notice(body, path) if include_corrections else "")
 
 
-def _corrections_notice(body: str) -> str:
+def _corrections_notice(body: str, path: pathlib.Path) -> str:
     section = markdown_headings.last_h2_section_lines(body, "完遂事項") or ()
     lines = markdown_headings.without_literal_blocks("\n".join(section)).splitlines()
     prefix = "- 未処理の是正: "
-    pending = [line for line in lines if line.startswith(prefix) and line.removeprefix(prefix).strip()]
+    pending = sum(bool(line.startswith(prefix) and line.removeprefix(prefix).strip()) for line in lines)
     if not pending:
         return ""
-    return "\n応急処置とは別に、次の是正の残工程を作業記録で確かめる:\n" + "\n".join(pending)
+    return f"\n未処理の是正 {pending}件。作業契約の「完遂事項」で確かめる: {path}\n"
 
 
 def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: bool = False) -> str | None:
@@ -556,9 +571,9 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
     parent_notice = main_agent and not is_delegated(os.environ)
     instruction = PROGRESS_SELF_CHECK_MAIN if parent_notice else PROGRESS_SELF_CHECK_DELEGATED
     is_process_loop = parent_notice and process_loop_session.is_identified_process_loop_session(session_id, os.environ)
-    new_wis, answered = "", ""
+    new_wis, answered, snapshot = "", "", None
     if is_process_loop:
-        new_wis, answered = _new_wi_text(
+        new_wis, answered, snapshot = _new_wi_text(
             session_id,
             agent_id,
             current_time,
@@ -572,6 +587,9 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
     load = claim_service_load_notice(session_id, now=current_time) if parent_notice and is_process_loop else ""
     contract = _contract_notice(session_id, include_corrections=is_process_loop) if agent_id == MAIN_AGENT_ID else ""
     substance = contract + new_wis + instruction + PROGRESS_SELF_CHECK_RECORDS + orphans + load
+    identity = f"{current_time}\n{substance}{answered}" if answered else substance
+    if snapshot is not None:
+        identity = json.dumps((identity, snapshot), ensure_ascii=False)
     with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
         text = _llm_notice(
             progress_self_check(
@@ -581,6 +599,8 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
                 answered=answered,
             ),
             tag="notice",
-            repeat_identity=substance if not answered else f"{current_time}\n{substance}{answered}",
+            repeat_identity=identity,
         )
+    if snapshot is not None:
+        _notice.stage_new_wi_snapshot(text, session_id, agent_id, snapshot)
     return text or None

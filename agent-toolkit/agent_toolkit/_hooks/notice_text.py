@@ -29,6 +29,10 @@ PROGRESS_SELF_CHECK_RECORDS = (
     "`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」で、"
     "繰り返し読む作業記録の重複を確かめてください。"
 )
+NEW_WI_TOTAL = "処理可能な新着WI: 計{count}件"
+NEW_WI_PARTIAL = "処理可能な新着WI: 確認分{count}件"
+NEW_WI_DETAIL = "全件: `{command}`"
+NEW_WI_EXAMPLE = "例 {filename}。"
 TRUNCATED_OUTPUT_GUIDANCE = (
     "この出力は省略された。判断に必要な未取得部分を補ってください。"
     "対象や条件を限定するか、収まる範囲に分けて再実行するか、"

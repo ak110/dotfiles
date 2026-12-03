@@ -147,7 +147,14 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     if (event.name && event.kind !== "user_report") {
       const name = document.createElement("span");
       name.className = "event-name";
-      name.textContent = event.name;
+      if (event.kind === "tool_call") {
+        const label = document.createElement("bdi");
+        label.dir = "ltr";
+        label.textContent = event.name;
+        name.append(label);
+      } else {
+        name.textContent = event.name;
+      }
       name.title = event.name;
       summary.append(name);
       decorateWiReferences(name, {wrapText: wrapEventReferenceText});

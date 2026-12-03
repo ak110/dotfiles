@@ -69,6 +69,13 @@ async def test_waiting_candidates_use_latest_short_names(
     await expect(page.locator(f'.entry-row:has([data-key="{filename}"]) .target-repo-cell')).to_have_text(text)
     await expect(page.locator("#wi-effective-conditions")).to_contain_text(f"対象リポジトリ: {text}")
     await expect(target).to_have_value(repo)
+    await expect(page.locator("#wi-state-counts")).to_be_hidden()
+    copy = page.get_by_role("button", name="絞り込み結果の全ページをコピー")
+    await expect(copy).to_have_text("全ページをコピー")
+    await browser_harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=browser_harness.base_url)
+    await copy.click()
+    await expect(page.locator("#copy-all-announcement")).to_have_text("1件をコピーしました。")
+    assert (await page.evaluate("navigator.clipboard.readText()")).split()[0] == filename
 
 
 @pytest.mark.cpu_limit(

@@ -6,7 +6,6 @@ import typing
 
 import selection_contract
 from agent_toolkit._common import next_action as _next_action
-from agent_toolkit._plan import selection as _selection
 
 _LANE_NONE = "なし"
 
@@ -43,13 +42,6 @@ class InputError(_next_action.ActionableError):
 
 
 Violation = _next_action.ActionableError
-
-
-def _is_integrated(decision: dict[str, object], integrated_lanes: set[str]) -> bool:
-    return (
-        decision.get(_selection.INTEGRATION_STATE_KEY) == _selection.INTEGRATED
-        or decision[_selection.LANE_KEY] in integrated_lanes
-    )
 
 
 def _string_list(decision: dict[str, object], key: str) -> list[str]:

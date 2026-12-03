@@ -214,7 +214,9 @@ async def test_copy_all_is_above_individual_copy(browser_harness: _BrowserHarnes
     await playwright.async_api.expect(button).to_be_visible()
     await playwright.async_api.expect(individual).to_be_visible()
     await playwright.async_api.expect(button.locator("span")).to_have_count(0)
+    await playwright.async_api.expect(button).to_have_text("全ページをコピー")
     await playwright.async_api.expect(button).to_have_attribute("title", "絞り込み結果の全ページをコピー")
+    await playwright.async_api.expect(button).to_have_accessible_description(re.compile(r"^通常表示:"))
     await individual.scroll_into_view_if_needed()
     await playwright.async_api.expect(individual).to_be_in_viewport()
     button_box = await button.bounding_box()
@@ -244,8 +246,9 @@ async def test_copy_all_work_items_preserves_filters_across_pages(browser_harnes
         expected.add(f"{filename} {summary}")
         path = _entry_path(harness.root, filename)
         path.parent.mkdir(parents=True, exist_ok=True)
+        state = "processing" if index == 0 else "inbox"
         path.write_text(
-            f"---\ntype: awi\nstate: inbox\ntarget_repo: copy/repo\nimportant: true\n---\n\n{summary}\n", encoding="utf-8"
+            f"---\ntype: awi\nstate: {state}\ntarget_repo: copy/repo\nimportant: true\n---\n\n{summary}\n", encoding="utf-8"
         )
     _entry_path(harness.root, "copy-excluded.md").write_text(
         "---\ntype: awi\nstate: inbox\ntarget_repo: copy/repo\n---\n\nコピー対象の非重要項目\n", encoding="utf-8"
@@ -254,13 +257,22 @@ async def test_copy_all_work_items_preserves_filters_across_pages(browser_harnes
     await page.set_viewport_size({"width": 320, "height": 800})
     await page.goto(harness.base_url + "/")
     await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    counts = page.locator("#wi-state-counts")
+    expect = playwright.async_api.expect
+    await expect(counts).to_have_text("通常表示の全ページ: inbox 305件、processing 1件")
+    await expect(page.locator("#copy-all-button")).to_have_text("全ページをコピー")
+    await page.get_by_role("button", name=re.compile("^次のページ")).click()
+    await expect(page.locator("#pagination-status")).to_contain_text("ページ 2 / 2")
+    await expect(counts).to_have_text("通常表示の全ページ: inbox 305件、processing 1件")
     await _open_filters(page)
     await page.get_by_label("重要", exact=True).select_option("yes")
     await page.get_by_label("対象リポジトリ", exact=True).select_option("copy/repo")
     await page.get_by_label("ワークアイテムを検索", exact=True).fill("コピー対象")
     await playwright.async_api.expect(page.locator("#pagination-status")).to_have_text("ページ 1 / 2（全301件）")
+    await expect(counts).to_have_text("検索結果の全ページ: inbox 300件、processing 1件")
     await page.get_by_role("button", name=re.compile("^次のページ")).click()
     await playwright.async_api.expect(page.locator("#pagination-status")).to_have_text("ページ 2 / 2（全301件）")
+    await expect(counts).to_have_text("検索結果の全ページ: inbox 300件、processing 1件")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(1)
     started = asyncio.Event()
     release = asyncio.Event()

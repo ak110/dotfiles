@@ -373,6 +373,16 @@ def main_candidate_path(path: pathlib.Path) -> pathlib.Path | None:
     return None
 
 
+def relative_resume_plan_path(reference: str) -> pathlib.PurePosixPath:
+    portable = reference.removeprefix(PORTABLE_PLAN_PREFIX).removeprefix("private-notes/")
+    relative = pathlib.PurePosixPath(portable)
+    if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+        raise ValueError(f"再開位置の保存パスが不正です: {reference}")
+    if relative.parts[0] not in PLAN_DIRECTORIES:
+        relative = pathlib.PurePosixPath(NEW_PLANS_DIRECTORY) / relative
+    return relative
+
+
 def resolve_plan_file(
     value: pathlib.Path | str,
     *,

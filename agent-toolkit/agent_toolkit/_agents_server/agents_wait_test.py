@@ -17,7 +17,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import session_registry, task_documents
+from agent_toolkit._common import progress_service_load, service_load, session_registry, task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_wait_support import _running_body, _wait_for_session_1_result, _write_own_status
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
@@ -659,21 +659,41 @@ def test_orchestrator_wait_returns_on_process_loop_signal_only_for_the_orchestra
     assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"
 
 
-def test_orchestrator_wait_reports_service_load_at_deadline(monkeypatch, wait_environment, capsys):
+@pytest.mark.parametrize("count", [0, 1, 6, 9])
+def test_orchestrator_wait_reports_service_load_at_deadline(monkeypatch, wait_environment, capsys, count):
     _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0.0)
-    notices = iter(("agents_serverの負荷が注意線を超えた", ""))
-    monkeypatch.setattr(
-        agents_wait.process_loop_schedule, "claim_service_load_notice", lambda session_id, *, environ: next(notices)
-    )
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["agents", "wait"])
-    result = json.loads(capsys.readouterr().out)
-    assert result["status"] == "process_loop_signal"
-    assert result["agent_message"] == "agents_serverの負荷が注意線を超えた"
+    windows = [
+        service_load.Window(
+            sequence=i,
+            started_at=i * 300,
+            ended_at=(i + 1) * 300,
+            elapsed_seconds=300,
+            events=0,
+            active_agents_peak=0,
+            cpu_seconds=100,
+            io_source=None,
+            read_count=None,
+            write_count=None,
+            read_bytes=None,
+            write_bytes=None,
+        )
+        for i in range(1, count + 1)
+    ]
+    sample = service_load.Snapshot(schema_version=1, generation="test-gen", process="1:2", windows=windows)
+    monkeypatch.setattr(progress_service_load, "current_directory", lambda *_args: wait_environment)
+    monkeypatch.setattr(service_load, "read_current", lambda *_args, **_kwargs: ("quiet_excessive", sample))
+    if count:
+        with pytest.raises(SystemExit, match="0"):
+            atk.main(["agents", "wait"])
+        result = json.loads(capsys.readouterr().out)
+        assert result["status"] == "process_loop_signal"
+        text = result["agent_message"]
+        assert f"注意線を超えた: {count}件" in text
+        assert text.count("代表: 区間") == 1 and "0イベントで過大" in text
     with pytest.raises(SystemExit, match="3"):
         atk.main(["agents", "wait"])
     assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"

@@ -38,6 +38,82 @@ _WORKFLOW_TEST_INPUTS = _WORKFLOW_FIXTURE_TESTS | {
     "pytools/releaser_workflow_test.py",
 }
 
+_FIXTURE_SWEEP_TESTS = {
+    "pytools/post_apply_logging_test.py",
+    f"{_PLUGIN}/agent_toolkit/atk_agent_parser_test.py",
+    f"{_PLUGIN}/agent_toolkit/_testing/isolation_test.py",
+}
+_FIXTURE_SYNC_TESTS = {
+    f"{_PLUGIN}/agent_toolkit/{name}"
+    for name in (
+        "_testing/isolation_test.py",
+        "_hooks/process_wi_notifications_test.py",
+        "_atk/wi/mutations/content_dry_run_test.py",
+        "_atk/wi/submit_test.py",
+        "_atk/wi/attachments_test.py",
+    )
+}
+_FIXTURE_TESTS = _FIXTURE_SWEEP_TESTS | _FIXTURE_SYNC_TESTS
+_ROOT_ISOLATION_TESTS = {"pytools/isolation_test.py", "scripts/isolation_test.py"}
+_TOOLKIT_ISOLATION_TESTS = {
+    f"{_PLUGIN}/agent_toolkit/_testing/isolation_probe_test.py",
+    f"{_PLUGIN}/agent_toolkit/_testing/isolation_test.py",
+    f"{_PLUGIN}/skills/conftest_test.py",
+}
+_ISOLATION_MODULE = f"{_PLUGIN}/agent_toolkit/_testing/isolation.py"
+_SWEEP_MODULE = f"{_PLUGIN}/agent_toolkit/_atk/managed_temp/auto_sweep.py"
+_SYNC_MODULE = f"{_PLUGIN}/agent_toolkit/_atk/wi/background_sync.py"
+
+
+@pytest.mark.parametrize(
+    ("source", "binding", "expected"),
+    [
+        (
+            _ISOLATION_MODULE,
+            "def isolate_development_state():\n    apply_development_state_isolation()\n",
+            _FIXTURE_TESTS | _ROOT_ISOLATION_TESTS | _TOOLKIT_ISOLATION_TESTS,
+        ),
+        (
+            "conftest.py",
+            "isolate_development_state = isolation.isolate_development_state\n",
+            {"pytools/post_apply_logging_test.py"} | _ROOT_ISOLATION_TESTS,
+        ),
+        (
+            f"{_PLUGIN}/conftest.py",
+            "isolate_development_state = isolation.isolate_development_state\n",
+            (_FIXTURE_TESTS - {"pytools/post_apply_logging_test.py"}) | _TOOLKIT_ISOLATION_TESTS,
+        ),
+        (_SWEEP_MODULE, "def schedule(now):\n    if os.environ.get(DISABLED) == '1':\n        return\n", _FIXTURE_SWEEP_TESTS),
+        (_SYNC_MODULE, "def schedule(notes):\n    if os.environ.get(DISABLED) == '1':\n        return\n", _FIXTURE_SYNC_TESTS),
+        (
+            _SYNC_MODULE,
+            "def schedule_if_stale(notes):\n    if os.environ.get(DISABLED) == '1':\n        return\n",
+            _FIXTURE_SYNC_TESTS,
+        ),
+        (_SYNC_MODULE, "def run(notes):\n    return True\n", set()),
+        ("conftest.py", "quiet_dependency_loggers = dependency_logging.quiet_dependency_loggers\n", set()),
+        (_ISOLATION_MODULE, "# 設定は変えない\n", set()),
+        ("unrelated.py", "unrelated = True\n", set()),
+    ],
+)
+def test_fixture_changes_select_only_affected_scope(tmp_path, source, binding, expected):
+    tests = _FIXTURE_TESTS | _ROOT_ISOLATION_TESTS | _TOOLKIT_ISOLATION_TESTS | {"pytools/unrelated_test.py"}
+    registration = source in {"conftest.py", f"{_PLUGIN}/conftest.py"} and "isolate_development_state =" in binding
+    root = init_repository(
+        tmp_path / "repo",
+        files={source: binding if registration else "", **dict.fromkeys(tests, "")},
+        commit_message="基点",
+    )
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    (root / source).write_text("" if registration else binding, encoding="utf-8")
+    for comparison in (None, base):
+        snapshot = consumer_tests(root, [source], base=comparison)
+        assert {
+            row["test"] for row in snapshot.get("cross_contracts", ()) if row["reason"].startswith("pytest-isolation:")
+        } == expected
+    scope, _ = verification_targets.integration_scope(root, base)
+    assert {row["test"] for row in scope.tests if row["reason"].startswith("pytest-isolation:")} == expected
+
 
 @pytest.mark.parametrize(
     ("source", "old", "new", "expected", "workflow_command"),

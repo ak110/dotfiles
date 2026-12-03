@@ -1,6 +1,6 @@
 import {recordUpdateSuccess, setDisplayedReadError, BASE_PATH} from "./common.js";
 import {registerScreen} from "./shell.js";
-import {DAY, claudeResetScopeName, displayTimeFromSeconds, forecast, quotaName, quotaScope} from "./usage_display.js";
+import {DAY, claudeResetScopeName, displayTimeFromSeconds, forecast, quotaName, quotaRowTitle, quotaScope} from "./usage_display.js";
 import {initializePayg, updatePayg} from "./usage_payg.js";
 
 const view = document.getElementById("usage-content");
@@ -142,12 +142,12 @@ function windowTrack(row, title, fraction, duration, resetAt, now, stale, reache
   row.append(bar);
 }
 
-function quota(window, now, id, prediction, refreshFailed) {
+function quota(window, now, id, prediction, refreshFailed, sharedPeriod) {
   const row = element("article", "", "list-row metric-row");
   const title = quotaName(window);
-  const period = window.duration_seconds === 7 * DAY ? "週" : window.duration_seconds === 5 * 3600 ? "5時間" : "";
-  const heading = element("h5", window.window_id === "seven_day_overage_included" ? title : period || title);
-  heading.setAttribute('aria-label', title);
+  const rowTitle = quotaRowTitle(window, sharedPeriod);
+  const heading = element("h5", rowTitle);
+  heading.setAttribute('aria-label', sharedPeriod ? rowTitle : title);
   heading.id = id;
   heading.tabIndex = -1;
   row.append(heading);
@@ -171,7 +171,7 @@ function quota(window, now, id, prediction, refreshFailed) {
     reading.append(element("span", unavailableUsageReason(expired) + observationTime(observed), "metric-unavailable"));
   }
   row.append(reading);
-  windowTrack(row, title, measured ? fraction : null, window.duration_seconds, window.resets_at, now, stale,
+  windowTrack(row, sharedPeriod ? rowTitle : title, measured ? fraction : null, window.duration_seconds, window.resets_at, now, stale,
     ["reached", "exhausted"].includes(prediction.kind));
   values(row, [
     [expired ? "前回のリセット予定" : "次回リセット", resetTime(window.resets_at, now)],
@@ -299,6 +299,13 @@ function render(payload, reportFailure = false) {
     if (rows.length === 0 && settled) section.append(element("p", "利用枠の観測はありません。"));
     if (rows.length === 0 && refreshUnavailable) section.append(element("p", "利用枠は未取得です。", "secondary-text"));
     const groups = new Map();
+    const periods = new Map();
+    const periodKey = window => JSON.stringify([quotaScope(window), window.duration_seconds]);
+    for (const window of rows) {
+      if (window.window_id === "seven_day_overage_included") continue;
+      const key = periodKey(window);
+      periods.set(key, (periods.get(key) ?? 0) + 1);
+    }
     for (const window of rows) {
       const scope = quotaScope(window);
       if (!groups.has(scope)) {
@@ -309,7 +316,7 @@ function render(payload, reportFailure = false) {
       }
       const id = `usage-${engine}-quota-${encodeURIComponent(JSON.stringify([window.window_id, window.scope]))}`;
       const prediction = predictionFor(window, now);
-      groups.get(scope).append(quota(window, now, id, prediction, refreshUnavailable));
+      groups.get(scope).append(quota(window, now, id, prediction, refreshUnavailable, periods.get(periodKey(window)) > 1));
     }
     const recovery = element("div", "", "metric-recovery");
     const recoveryHeading = element("h4", "リセット権", "section-heading");

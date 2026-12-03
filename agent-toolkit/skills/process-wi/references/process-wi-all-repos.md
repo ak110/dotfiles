@@ -146,7 +146,7 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    型の対策の起草中の束と正式名待ちの状態は、候補の控え・全体作業契約・引き継ぎ記録から戻す。
    引き継ぎ・全体作業契約から対象・系統と選定原本の絶対パスを復元し、「開始と振り分け」の全対象共通の `atk wi pull` を行う。
    成功後、追加配分や待機に進む前に
-   `agent-toolkit:process-loop/references/orchestrator-runtime.md`「着手可能な未割当の照合」を行う。
+   `agent-toolkit:process-loop/references/orchestrator-recovery.md`「着手可能な未割当の照合」を行う。
    引き継ぎにWI名が無いことは候補から外す理由にしない。
    MCPの `transfer_ownership` の `predecessor_session_id` に前任を指定して子を全件引き取る。
    途中で後任が交代した場合は、起動入力の系列をたどり、引き継ぎ記録の全件と現在の所有者を突き合わせる。
@@ -173,7 +173,7 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    リポジトリ担当・レーン担当の交代と同じ管理サービス内の世代移行は、delegateの「継続と新規起動」の手順9に従う。
 3. 統括の交代では配下を保ち、通常終了の回収は単回実行とabort・ユーザーの中断に適用する。
    通常終了では、配下のwriterと公開の結果を回収する。
-   中断時に続ける範囲は`agent-toolkit:process-loop/references/orchestrator-runtime.md`「中断と終了」に従う。
+   中断時に続ける範囲は`agent-toolkit:process-loop/references/orchestrator-recovery.md`「中断と終了」に従う。
    通常終了では、統括自身も対象への書き込みを終えたことを確かめてから、セッション終了前に所有を解放する。
    対象ごとに `atk lane delete --session-id <レーン所有session> --repo <統合先worktree>` で回収する。
    異常終了で残った資源は、次の統括が「worktreeと資源」に従って判定する。

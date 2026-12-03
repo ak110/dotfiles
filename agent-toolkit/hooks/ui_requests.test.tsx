@@ -65,7 +65,7 @@ for (const placed of [true, false]) {
     expect(response.ok).toBe(placed);
     expect(response.notDelivered).toBe(placed ? undefined : true);
     if (placed) {
-      expect(response.reason.split("\n")[0]).toBe("送信済み。作業を続けるか、最後の回答を通常のテキストで書く。送った本文は繰り返さない。");
+      expect(response.reason.split("\n")[0]).toBe("送信済み。作業が残っていれば続けてください。最後は通常のテキストで回答し、送った本文は繰り返さないでください。");
       const rendered = JSON.stringify(await $.ui.render({ surface: "terminal", component: "Placed", requestId: "placed-row", props: { plugin: "agent-toolkit", id } }));
       expect(rendered).toContain('"text":"表示する本文"');
       expect(rendered).not.toContain("送達時刻");
@@ -162,8 +162,8 @@ test("MCP送信済みの詳しい案内は初回だけ返し、新しい警告�
   id = "e".repeat(32);
   await clock.advance(100);
   expect(responses.length).toBe(2);
-  expect(responses[0]).toContain("最後の回答を通常のテキスト");
-  expect(responses[1]).toContain("通常のテキストで終了");
+  expect(responses[0]).toContain("最後は通常のテキストで回答");
+  expect(responses[1]).not.toContain("通常のテキスト");
   assertOutputPolicy("send_repeat", responses[1]?.split("\n")[0] ?? "");
   expect(responses[1]).toContain("時刻の一部が伏せ字");
   expect((responses[1] ?? "").length).toBeLessThan((responses[0] ?? "").length);
@@ -183,7 +183,7 @@ test("呼出しを識別できる報告の警告は送信結果の本文でな�
   await $.turn.start({ text: "操作", turnId: "warn-turn" });
   await clock.advance(100);
   expect(responses.length).toBe(1);
-  expect(responses[0]?.reason).toContain("最後の回答を通常のテキスト");
+  assertOutputPolicy("send_first", responses[0]?.reason ?? "");
   expect(responses[0]?.reason).not.toContain("時刻の一部が伏せ字");
   expect((responses[0]?.warnings ?? []).join("\n")).toContain("時刻の一部が伏せ字");
 });

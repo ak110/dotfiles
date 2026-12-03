@@ -28,10 +28,12 @@ from typing import Any
 
 from filelock import FileLock
 
+from agent_toolkit._atk import config_repositories
 from agent_toolkit._atk.wi import process_loop_log
 from agent_toolkit._common import display_time, process_loop_session, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.delegated_session import current_conversation_session_id, is_delegated
+from agent_toolkit._common.runtime_environment import environment
 lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
 
 ROTATE_SECONDS = 10800
@@ -70,6 +72,22 @@ class Item:
 
 
 @dataclasses.dataclass(frozen=True)
+class IntegrationCheckout:
+    worktree: pathlib.Path
+    branch: str
+    selection: pathlib.Path
+
+
+@dataclasses.dataclass(frozen=True)
+class PublicationCandidate:
+    checkout: IntegrationCheckout
+    head: str
+    upstream: str
+    upstream_head: str
+    diverged: bool
+
+
+@dataclasses.dataclass(frozen=True)
 class RepositoryObservation:
     target: str
     unpublished_wis: int = 0
@@ -78,6 +96,8 @@ class RepositoryObservation:
     unreleased_at: float | None = None
     """系統ブランチが既定ブランチと異なり、既定ブランチへ未反映のcommitがある時の最古のcommitの時刻。  pyfltr: allow-comment"""
     unpublished_urgent: tuple[str, ...] = ()
+    publication: PublicationCandidate | None = None
+    publication_problem: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -124,11 +144,33 @@ def evaluate(now: float, context: Context) -> list[Item]:
                 Item(f"rotate:{segment}:20h", "rotate", "", f"区切りの時機（統括の会話の稼働が20時間に達した）。{tail}")
             )
     for repo in context.repositories:
-        if repo.unpublished_wis >= 1 and repo.oldest_unpublished_at is not None:
+        if problem := repo.publication_problem:
+            items.append(
+                Item(
+                    f"publication_check:{repo.target}",
+                    "publication_check",
+                    repo.target,
+                    f"公開状況は未確認（{repo.target}）: {problem}。巡回の選定原本と公開先の設定を確認し、公開観測を取り直す。",
+                )
+            )
+        elif repo.unpublished_wis >= 1 and repo.oldest_unpublished_at is not None:
             due = repo.unpublished_wis >= PUBLISH_COUNT or now - repo.oldest_unpublished_at >= PUBLISH_SECONDS
             urgent = "、".join(repo.unpublished_urgent)
             urgency = f" 優先WI {urgent} を含むため、汎用の期限を待たずに公開担当を起動する。" if urgent else ""
             identity = f":urgent:{hashlib.sha256(urgent.encode()).hexdigest()[:16]}" if urgent else ""
+            source = ""
+            action = urgency or "期限に達したか、対象のプロジェクト規範が即時の公開を定める場合は公開担当を起動する"
+            if candidate := repo.publication:
+                source = (
+                    f" 統合先 {candidate.checkout.worktree} の {candidate.checkout.branch} ({candidate.head})、"
+                    f"公開先 {candidate.upstream} ({candidate.upstream_head})。"
+                )
+                if candidate.diverged:
+                    identity += ":diverged"
+                    priority = f" 優先WI {urgent} を含む。" if urgent else ""
+                    action = priority + (
+                        " 履歴が分岐している。公開条件を満たす時は先にレーン担当へ公開先の取り込みと検証を割り当てる。"
+                    )
             items.append(
                 Item(
                     f"publish:{repo.target}:{repo.oldest_unpublished}:{int(due)}{identity}",
@@ -137,8 +179,7 @@ def evaluate(now: float, context: Context) -> list[Item]:
                     f"公開（{repo.target}）: 未公開の統合{repo.unpublished_wis}件、最古の未公開commit "
                     f"{display_time.format_display_time(repo.oldest_unpublished_at)}"
                     f"（{_elapsed(now - repo.oldest_unpublished_at)}経過）。"
-                    f"汎用の期限（10件か最初の未公開commitから2時間30分）に{'達した' if due else '未達'}。"
-                    + (urgency or "期限に達したか、対象のプロジェクト規範が即時の公開を定める場合は公開担当を起動する"),
+                    f"汎用の期限（10件か最初の未公開commitから2時間30分）に{'達した' if due else '未達'}。" + action + source,
                 )
             )
         if repo.unreleased_at is not None:
@@ -196,6 +237,52 @@ def _locked(timeout: float = 10) -> Generator[dict[str, Any]]:
 
 def _dict(value: object) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
+
+
+def _integration_checkout(value: object) -> IntegrationCheckout | None:
+    data = _dict(value)
+    worktree, branch, selection = (data.get(key) for key in ("worktree", "branch", "selection"))
+    if not isinstance(worktree, str) or not isinstance(branch, str) or not isinstance(selection, str):
+        return None
+    path, selection_path = pathlib.Path(worktree), pathlib.Path(selection)
+    if path.is_absolute() and branch and selection_path.is_absolute():
+        return IntegrationCheckout(path, branch, selection_path)
+    return None
+
+
+def inspection_evidence() -> tuple[dict[str, pathlib.Path], list[Item]]:
+    state = _read()
+    selections = {
+        key: checkout.selection
+        for key, entry in _dict(state.get("integration_checkouts")).items()
+        if (checkout := _integration_checkout(entry)) is not None
+    }
+    return selections, [item for item in _items(state) if item.kind in {"publish", "publication_check"}]
+
+
+def record_integration_checkout(worktree: pathlib.Path, branch: str, selection: pathlib.Path) -> None:
+    environ = environment()
+    session = current_conversation_session_id(environ)
+    if session is None or orchestrator_session_id(environ) != session:
+        return
+    location = config_repositories.git_storage(worktree)
+    if location is None:
+        return
+    matches = [repo for repo in _configured_repositories() if repo.common_dir == location.common_dir]
+    if len(matches) > 1:
+        # 追跡refを解決できない間も、branchの設定に識別情報が残る。  pyfltr: allow-comment
+        remote = _git(worktree, "config", "--get", f"branch.{branch}.remote")
+        merge = _git(worktree, "config", "--get", f"branch.{branch}.merge")
+        matches = [
+            repo for repo in matches if remote == "origin" and (public := _branch(repo)) and merge == f"refs/heads/{public}"
+        ]
+    if len(matches) != 1:
+        return
+    with _locked() as state:
+        if isinstance(_dict(state.get("segment")).get("started_at"), (int, float)):
+            checkouts = _dict(state.get("integration_checkouts"))
+            checkouts[matches[0].key] = {"worktree": str(worktree), "branch": branch, "selection": str(selection.resolve())}
+            state["integration_checkouts"] = checkouts
 
 
 def _items(state: Mapping[str, Any]) -> list[Item]:
@@ -358,18 +445,57 @@ def _unpublished_urgent(names: set[str], target: str) -> tuple[str, ...]:
     return tuple(result)
 
 
-def observe_repository(repo: Any) -> RepositoryObservation | None:
+def _publication_candidate(
+    checkout: IntegrationCheckout, common_dir: pathlib.Path, upstream: str, upstream_head: str
+) -> tuple[PublicationCandidate | None, str | None]:
+    storage = config_repositories.git_storage(checkout.worktree)
+    if storage is None or storage.common_dir != common_dir:
+        return None, "登録したworktreeを対象リポジトリのworktreeとして確認できない"
+    ref = f"refs/heads/{checkout.branch}"
+    if _git(checkout.worktree, "symbolic-ref", "--quiet", "HEAD") != ref:
+        return None, "登録したブランチをcheckoutしていないか、checkoutを照会できない"
+    if _git(checkout.worktree, "rev-parse", "--symbolic-full-name", "@{upstream}") != upstream:
+        return None, f"追跡先が{upstream}と一致しないか、追跡先を照会できない"
+    head = _git(checkout.worktree, "rev-parse", "--verify", ref)
+    if head is None:
+        return None, "登録したブランチのHEADを取得できない"
+    comparison = _git(checkout.worktree, "rev-list", "--left-right", "--count", f"{upstream_head}...{head}")
+    if comparison is None:
+        return None, "公開元と公開先の履歴を比較できない"
+    behind, ahead = map(int, comparison.split())
+    if not ahead:
+        return None, None
+    return PublicationCandidate(checkout, head, upstream, upstream_head, bool(behind)), None
+
+
+def observe_repository(repo: Any, checkout: IntegrationCheckout | None = None) -> RepositoryObservation:
     """登録対象の系統ブランチの未公開の統合と、既定ブランチへの未反映を観測する。  pyfltr: allow-comment"""
     branch = _branch(repo)
     if branch is None:
-        return None
+        return RepositoryObservation(repo.key, publication_problem=f"{repo.worktree} の公開系統を特定できない")
     upstream = f"origin/{branch}"
-    if _git(repo.worktree, "rev-parse", "--verify", "--quiet", f"refs/remotes/{upstream}") is None:
-        return None
-    unpublished = _git(repo.worktree, "log", "--reverse", "--format=%H%x00%ct%x00%B%x1e", f"{upstream}..refs/heads/{branch}")
+    upstream_ref = f"refs/remotes/{upstream}"
+    upstream_head = _git(repo.worktree, "rev-parse", "--verify", "--quiet", upstream_ref)
+    if upstream_head is None:
+        return RepositoryObservation(repo.key, publication_problem=f"{repo.worktree} の {upstream_ref} を取得できない")
+    candidate, problem = None, None
+    if checkout is not None:
+        candidate, problem = _publication_candidate(checkout, repo.common_dir, upstream_ref, upstream_head)
+        if problem:
+            problem = f"{checkout.worktree} の {checkout.branch}: {problem}"
+    head = candidate.head if candidate else f"refs/heads/{branch}" if checkout is None else None
+    unpublished = ""
+    if head:
+        history = _git(repo.worktree, "log", "--reverse", "--format=%H%x00%ct%x00%B%x1e", f"{upstream_head}..{head}")
+        if history is None:
+            source = checkout.worktree if checkout is not None else repo.worktree
+            problem = f"{source} の公開元 {head} から公開先 {upstream_ref} までの履歴を取得できない"
+            candidate = None
+        else:
+            unpublished = history
     names: set[str] = set()
     oldest: tuple[str, float] | None = None
-    for record in (unpublished or "").split("\x1e"):
+    for record in unpublished.split("\x1e"):
         fields = record.strip("\n").split("\x00", 2)
         if len(fields) != 3:
             continue
@@ -381,7 +507,7 @@ def observe_repository(repo: Any) -> RepositoryObservation | None:
     unreleased_at = None
     default = _git(repo.worktree, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
     if default and default != upstream:
-        stamps = _git(repo.worktree, "log", "--reverse", "--format=%ct", f"{default}..{upstream}")
+        stamps = _git(repo.worktree, "log", "--reverse", "--format=%ct", f"{default}..{upstream_head}")
         if stamps:
             unreleased_at = float(stamps.splitlines()[0])
     return RepositoryObservation(
@@ -391,6 +517,8 @@ def observe_repository(repo: Any) -> RepositoryObservation | None:
         oldest[1] if oldest else None,
         unreleased_at,
         _unpublished_urgent(names, repo.key.partition("@")[0]),
+        candidate,
+        problem,
     )
 
 
@@ -533,7 +661,7 @@ def _configured_repositories() -> tuple[Any, ...]:
     return config.resolve_configured_repositories()
 
 
-def begin_segment(now: float, *, supports_rotation: bool, engine: str) -> None:
+def begin_segment(now: float, *, supports_rotation: bool, engine: str, preserve_integrations: bool = False) -> None:
     """統括を起動・交代・再開する時に区間を新しくし、開始時のWI集合を記録して最初の判定を行う。  pyfltr: allow-comment"""
     try:
         baseline = _record_baseline()
@@ -541,6 +669,8 @@ def begin_segment(now: float, *, supports_rotation: bool, engine: str) -> None:
         process_loop_log.append("schedule_baseline_failed", error=type(error).__name__, detail=str(error))
         baseline = {}
     with _locked() as state:
+        if not preserve_integrations:
+            state.pop("integration_checkouts", None)
         state["segment"] = {
             "started_at": now,
             "supports_rotation": supports_rotation,
@@ -560,13 +690,16 @@ def refresh(now: float, *, observe_versions: Callable[[], tuple[str, ...]] | Non
     if not isinstance(segment.get("started_at"), (int, float)):
         return []
     repositories: list[RepositoryObservation] = []
+    checkouts = _dict(state.get("integration_checkouts"))
     try:
         for repo in _configured_repositories():
             try:
-                if (observed := observe_repository(repo)) is not None:
-                    repositories.append(observed)
+                checkout = _integration_checkout(checkouts.get(repo.key))
+                repositories.append(observe_repository(repo, checkout) if checkout is not None else observe_repository(repo))
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 process_loop_log.append("schedule_repository_failed", target=repo.key, error=type(error).__name__)
+                problem = f"{repo.worktree} の公開観測に失敗した（{type(error).__name__}）"
+                repositories.append(RepositoryObservation(repo.key, publication_problem=problem))
     except (OSError, ValueError) as error:
         process_loop_log.append("schedule_repository_failed", error=type(error).__name__, detail=str(error))
     versions = _dict(state.get("versions"))

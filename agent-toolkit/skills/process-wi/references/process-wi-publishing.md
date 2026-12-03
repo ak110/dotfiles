@@ -15,7 +15,7 @@
 - 手動の単回実行の最終完了は、単位ごとの公開の成功とは別に、選定全体の処置と最終SHAのCI成功で判定する。
   常駐には最終完了が無く、公開単位ごとに検収して取り込みへ戻る。
   優先WIの部分統合が完了した場合は、残りのレーン・WIと起動コマンドの次の通知を待たず、同じ手順で公開へ進める。
-  常駐の公開時機は`agent-toolkit:process-loop/references/orchestrator-runtime.md`「継続中の公開と更新」に従う。
+  常駐の公開時機は`agent-toolkit:process-loop/references/orchestrator-publication.md`「継続中の公開と更新」に従う。
 - 選定メインは新着WIを`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で判定する。
   処理対象への追加は`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」で行う。
   常駐では追加分の実装と公開を並行し、新着の存在だけでpushを止めない。
