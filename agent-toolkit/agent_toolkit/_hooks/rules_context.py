@@ -112,7 +112,12 @@ def delegated_compact_notice(launch: work_contract.DelegatedLaunch | None, own_c
         targets.append(f"上位の目的と現行の制約を見失わないための全体作業契約`{launch.whole_contract}`")
     if launch is not None and launch.handoff is not None and pathlib.Path(launch.handoff).is_file():
         targets.append(f"自身の引き継ぎ記録`{launch.handoff}`")
-    return DELEGATED_COMPACT_NOTICE + "、".join(targets) + "。"
+    notice = DELEGATED_COMPACT_NOTICE + "、".join(targets) + "。"
+    if own_contract is not None:
+        with contextlib.suppress(OSError, UnicodeError):
+            if warning := work_contract.length_notice(own_contract, own_contract.read_text(encoding="utf-8")):
+                notice += f"\n{warning}"
+    return notice
 
 
 CLAUDE_CODE_OUTPUT_LIMIT = 10_000

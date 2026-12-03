@@ -187,12 +187,21 @@ def delegated_notice(session_id: str, *, agent: str = "main") -> tuple[str, str]
     return text, "原本を全文読み、現行要求と「暫定規範」を確かめて続行へ適用してください。"
 
 
+def length_notice(path: pathlib.Path, body: str) -> str:
+    if len(body.rstrip("\n")) <= _LONG_CONTRACT_CHARACTERS:
+        return ""
+    return (
+        f"作業契約が{_LONG_CONTRACT_CHARACTERS}文字を超えています: `{path}`。"
+        "`agent-toolkit:work-contract/SKILL.md`「記録する内容」に従い、現行の要求・制約を保ち、原本から戻せる履歴を除いてください。"
+    )
+
+
 def notice(session_id: str) -> str | None:
     path = record_path(session_id)
     if path is None or not path.is_file():
         return None
     try:
-        body = path.read_bytes().decode("utf-8").rstrip("\n")
+        body = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         return (
             f"現行の作業契約を読めない（{type(error).__name__}: {error}）。\n"
@@ -201,12 +210,4 @@ def notice(session_id: str) -> str | None:
             "所在と診断を委譲元（委譲元が無ければユーザー）へ報告してください。"
             f"{RETURN_CRITERION}"
         )
-    if len(body) > _LONG_CONTRACT_CHARACTERS:
-        return (
-            f"{short_notice(path)}\n"
-            f"作業契約が{_LONG_CONTRACT_CHARACTERS}文字を超えています。"
-            "発話の転記、時刻、経緯、完了した要求、保存済みのAWIへ移した要求が残っていれば、"
-            "`agent-toolkit:work-contract/SKILL.md`「更新する時点」に従って現在の目的・要件だけに書き直してください。"
-            f"{RETURN_CRITERION}"
-        )
-    return f"{short_notice(path)}\n{RETURN_CRITERION}"
+    return "\n".join(part for part in (short_notice(path), length_notice(path, body), RETURN_CRITERION) if part)
