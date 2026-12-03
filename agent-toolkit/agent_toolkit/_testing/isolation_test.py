@@ -8,10 +8,13 @@ import sys
 import textwrap
 import typing
 import venv
+from datetime import UTC, datetime
 
 import pytest
 from platformdirs import windows
 
+from agent_toolkit._atk.managed_temp import auto_sweep
+from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._common import runtime_environment, state_paths
 from agent_toolkit._hooks import plugin_resources
 from agent_toolkit._testing import isolation
@@ -58,6 +61,42 @@ def _assert_sentinel_preserved(python: pathlib.Path, marker: pathlib.Path) -> No
 
 def test_development_state_isolated_by_default(tmp_path: pathlib.Path) -> None:
     isolation.assert_development_state_isolated(tmp_path)
+
+
+def test_background_work_is_not_started_by_default(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def unexpected(*_args: object, **_kwargs: object) -> typing.Never:
+        pytest.fail("通常試験が裏の同期や掃引を開始した")
+
+    monkeypatch.setattr(background_sync.sync, "has_remote", unexpected)
+    monkeypatch.setattr(auto_sweep, "_start_worker", unexpected)
+    background_sync.schedule_if_stale(tmp_path)
+    background_sync.schedule(tmp_path, wait_for_worker=True)
+    auto_sweep.schedule(datetime(2026, 12, 3, tzinfo=UTC))
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize("request_sweep", [False, True])
+def test_cli_child_schedules_sweep_only_on_explicit_opt_in(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request_sweep: bool
+) -> None:
+    if request_sweep:
+        isolation.allow_automatic_sweep_status(monkeypatch)
+    package_root = pathlib.Path(isolation.__file__).resolve().parents[2]
+    monkeypatch.setenv("PYTHONPATH", str(package_root))
+    code = textwrap.dedent("""
+        from agent_toolkit import atk
+        from agent_toolkit._atk.managed_temp import auto_sweep, paths, sweep
+
+        paths.temp_root_path().mkdir(parents=True, exist_ok=True)
+        sweep.automatic_sweep_status = lambda now: (True, False)
+        auto_sweep._start_worker = lambda: print("worker requested", flush=True)
+        atk.main(["config", "set", "claude_payg_env", "ANTHROPIC_DEFAULT_OPUS_MODEL=synthetic-model"])
+        """)
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=tmp_path, check=False, timeout=15, capture_output=True, text=True, encoding="utf-8"
+    )
+    assert result.returncode == 0, result.stderr
+    assert ("worker requested" in result.stdout.splitlines()) is request_sweep
 
 
 @pytest.mark.parametrize(

@@ -13,7 +13,7 @@ from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import targets as mutation_targets
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
 from agent_toolkit._common import process_tree
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, isolation
 from agent_toolkit._testing.wi_mutations_support import (
     _disable_convert_git,
     _disable_transition_git,
@@ -228,6 +228,7 @@ class _RealSyncEnvironment:
                     owner.workers.append(self)
 
         monkeypatch.setattr(subprocess, "Popen", RecordingPopen)
+        isolation.allow_owned_background_sync(monkeypatch, tmp_path)
 
     def clone_second(self) -> pathlib.Path:
         second_home = self.tmp_path / "second"

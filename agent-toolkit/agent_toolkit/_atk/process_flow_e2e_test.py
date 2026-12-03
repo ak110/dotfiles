@@ -16,16 +16,14 @@ import pathlib
 import re
 import sys
 import threading
-import time
 from typing import Any
 
-import filelock
 import pytest
 import yaml
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_integration, lane_integration_input, lane_records
-from agent_toolkit._atk.wi import background_sync, sync
+from agent_toolkit._atk.wi import sync
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository
@@ -246,31 +244,11 @@ def _manifest(flow: _Flow, wis: list[dict[str, Any]], **extra: Any) -> pathlib.P
     return path
 
 
-def _settle_background_sync(flow: _Flow) -> None:
-    """WIの保存操作が起動した裏の同期の送信が終わるまで待つ。
-
-    裏の同期はロックの外でpushするため、統合の最終化の`wi adopt`のpushと同時に実行されると、
-    送り先の参照の更新が競合して`adopt`が失敗する（試験の作成時に観測した。直す担当は返却で委譲元へ伝えた）。
-    この試験は段の受け渡しを確かめるため、競合の再現は持たず、送信の完了を待ってから次の段へ進む。
-    pyfltr: allow-comment
-    """
-    lock, _status = background_sync._files(flow.notes)  # pylint: disable=protected-access
-    remote = flow.tmp / "notes-remote.git"
-    deadline = time.monotonic() + 60
-    while True:
-        with filelock.FileLock(lock, timeout=60):
-            local = git_repository.git_output(flow.notes, "rev-parse", "HEAD")
-            if local == git_repository.git_output(remote, "rev-parse", "main"):
-                return
-        assert time.monotonic() < deadline, "裏の同期が送信を終えない"
-        time.sleep(0.05)
-
-
 def _integrate(
     flow: _Flow, record: dict[str, Any], head: str, manifest: pathlib.Path, *extra: str, settle: bool = True
 ) -> tuple[int, dict[str, Any], str]:
     if settle:
-        _settle_background_sync(flow)
+        flow.ok("wi", "commit")
     code, out, err = flow.atk(
         "lane",
         "integrate",
@@ -417,7 +395,7 @@ def test_integration_waits_for_transient_packed_refs_lock(flow: _Flow) -> None:
     manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
     common = pathlib.Path(git_repository.git_output(flow.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     lock = common / "packed-refs.lock"
-    _settle_background_sync(flow)
+    flow.ok("wi", "commit")
     lock.touch()
     # 他のworktreeの`git pack-refs`などが短い間だけ持つロックを模し、統合の開始後に消す。  pyfltr: allow-comment
     release = threading.Timer(1.5, lock.unlink)
@@ -602,7 +580,7 @@ def test_assignment_does_not_start_work_and_adoption_uses_current_revision(
         yaml.safe_load(next(flow.notes.glob(f"20??/??/{name}")).read_text().split("---", 2)[1])["state"] == "inbox"
         for name in (first, second, third)
     )
-    _settle_background_sync(flow)
+    flow.ok("wi", "commit")
     first_path = next(flow.notes.glob(f"20??/??/{first}"))
     first_path.write_text(first_path.read_text() + "\n着手前の追記。\n", encoding="utf-8")
     git_repository.run_git(flow.notes, "add", ".")
@@ -673,7 +651,7 @@ def test_integration_checks_all_wis_against_the_same_sync(
     first, second = (_add_awi(flow, title) for title in ("first", "second"))
     selection, _ = _generate(flow, {first: "lane-01", second: "lane-01"})
     revisions = {wi: json.loads(flow.ok("wi", "show", wi, "--revision-only"))["revision"] for wi in (first, second)}
-    _settle_background_sync(flow)
+    flow.ok("wi", "commit")
     other = _other_notes(flow)
     record = _create_lane(flow, selection, "lane-01")
     base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
@@ -711,7 +689,7 @@ def test_integration_checks_all_wis_against_the_same_sync(
 def test_direct_merge_checks_revision_before_taking_only_the_started_wi(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     first, second = (_add_awi(flow, title) for title in ("first", "second"))
     _generate(flow, {first: "lane-01", second: "lane-01"}, start=False)
-    _settle_background_sync(flow)
+    flow.ok("wi", "commit")
     other = _other_notes(flow)
     _push_wi_update(other, first)
     flow.ok("wi", "start-processing", first, "--target-repo", str(flow.repo))

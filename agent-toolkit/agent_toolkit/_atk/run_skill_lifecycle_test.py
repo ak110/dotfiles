@@ -244,7 +244,7 @@ def test_public_runner_stops_limited_cli_and_switches_same_conversation(
 
 
 @pytest.mark.parametrize("batch", [False, True])
-@pytest.mark.parametrize("engine", ["claude", "codex"])
+@pytest.mark.parametrize("engine", ["claude", pytest.param("codex", marks=pytest.mark.windows)])
 def test_public_resume_restores_execution_after_launcher_process_exit(
     engine_env: _Env,
     tmp_path: pathlib.Path,
@@ -308,9 +308,7 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
     environment.update(
         FAKE_SESSION_EXIT="0", FAKE_REPORT_MODE="saved", FAKE_PROBE_REJECT_COUNT="2" if engine == "claude" else "0"
     )
-    ready = tmp_path / "resumed-ready"
-    release = tmp_path / "resume-release"
-    environment.update(FAKE_SESSION_STARTED_FILE=str(ready), FAKE_SESSION_HOLD_FILE=str(release))
+    environment["FAKE_CAPTURE_RUN_RECORD"] = str(record_path)
     with process_tree.process_scope(
         [*launcher, "--resume", run_id],
         env=environment,
@@ -320,22 +318,13 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
         text=True,
         encoding="utf-8",
     ) as resumed:
-        try:
-            deadline = time.monotonic() + 15
-            while not ready.exists():
-                assert resumed.poll() is None, resumed.communicate()
-                assert time.monotonic() < deadline, "再開したCLIが実行状態へ到達しない"
-                time.sleep(0.01)
-            active = json.loads(record_path.read_text(encoding="utf-8"))
-            assert active["status"] == "running" and active["remaining"] == before["remaining"]
-            assert active["input"] == before["input"]
-            release.touch()
-            _out, error = resumed.communicate(timeout=20)
-            assert resumed.returncode == 0, error
-        finally:
-            release.touch()
+        _out, error = resumed.communicate(timeout=20)
+        assert resumed.returncode == 0, error
     sessions = _records(engine_env, "session")
     assert len(sessions) == 2
+    active = sessions[1]["active_run"]
+    assert active["status"] == "running" and active["remaining"] == before["remaining"]
+    assert active["input"] == before["input"]
     assert json.loads(sessions[1]["env"]["AGENT_TOOLKIT_SESSION_START_INPUT"]) == json.loads(
         original["env"]["AGENT_TOOLKIT_SESSION_START_INPUT"]
     )

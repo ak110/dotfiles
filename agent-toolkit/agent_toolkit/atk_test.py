@@ -27,7 +27,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import targets as _mutation_targets
 from agent_toolkit._common import codex_models, inherited_venv
-from agent_toolkit._testing import git_repository, review_bodies, review_table_support, wi_entry_files
+from agent_toolkit._testing import git_repository, isolation, review_bodies, review_table_support, wi_entry_files
 from agent_toolkit._testing import wi_bodies as _wi_bodies
 from agent_toolkit._testing.atk_support import (
     _ATK_PATH,
@@ -411,6 +411,7 @@ def test_wi_preview_keeps_pressure_cleanup_for_the_next_write(
 
     scheduled: list[bool] = []
     monkeypatch.setattr(_auto_sweep, "_start_worker", lambda: scheduled.append(True))
+    isolation.allow_automatic_sweep_status(monkeypatch)
     monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)
     write = _prepare_sync_mutation("wi start-processing", monkeypatch)
     with pytest.raises(SystemExit) as write_result:
