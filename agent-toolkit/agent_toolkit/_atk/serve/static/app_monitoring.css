@@ -79,13 +79,6 @@
   margin-block: var(--space-2);
 }
 
-.agent-status-detail {
-  display: block;
-  font-size: var(--font-size-secondary);
-  color: var(--color-warning);
-  white-space: normal;
-}
-
 #agents-app .agent-row[data-attention] { background: var(--color-warning-quiet); }
 
 .metric-reading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

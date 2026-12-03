@@ -16,6 +16,7 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing import wi_entry_files
 
 pytestmark = [pytest.mark.browser]
@@ -614,6 +615,47 @@ async def test_repository_separates_shared_and_per_host_attributes(
     assert remotes.updates == [
         ("alpha", {"action": "repo", "operation": "set", "repo": repo, "path": "/srv/alpha-new", "process_loop": True})
     ]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_repository_corrects_local_path_without_a_compatible_acceptor(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = "github.com/example/project"
+    correct = git.init_repository(tmp_path / "correct", origin=f"https://{repo}.git")
+    wrong = git.init_repository(tmp_path / "wrong", origin="https://github.com/example/other.git")
+    remote = git.init_bare_repository(tmp_path / "notes.git")
+    shared = json.dumps({"repositories": json.dumps({repo: {"edit": "allow"}})})
+    notes = git.init_repository(
+        tmp_path / "notes",
+        initial_branch="main",
+        origin=str(remote),
+        files={config_settings.SHARED_SETTINGS_FILENAME: shared},
+        commit_message="seed",
+    )
+    git.run_git(notes, "push", "-u", "origin", "main")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    _remotes(tmp_path, monkeypatch, ())
+    registered = {"path": str(tmp_path / "deleted"), "overrides": {"edit": "deny"}}
+    config_settings.save_config({"repositories": json.dumps({repo: registered})})
+    page = screen_harness.page
+    await page.set_viewport_size({"width": 1280, "height": 900})
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
+    item = page.locator(f'[data-repository="{repo}"]')
+    await _open_setting(item)
+    path = item.get_by_label("ローカルのワークツリー")
+    result = item.get_by_role("table", name="ホストごと").locator('[data-host=""] [data-row-result]')
+    save = item.get_by_role("button", name="保存", exact=True)
+    await path.fill(str(wrong))
+    await save.click()
+    await playwright.async_api.expect(result).to_contain_text("同じorigin")
+    assert json.loads(config_settings.load_config()["repositories"]) == {repo: registered}
+    await path.fill(str(correct))
+    await save.click()
+    await playwright.async_api.expect(result).to_have_text("保存しました。")
+    assert json.loads(config_settings.load_config()["repositories"]) == {repo: {**registered, "path": str(correct.resolve())}}
+    assert (notes / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8") == shared
 
 
 @pytest.mark.parametrize("width", [1280, 390])
