@@ -15,7 +15,7 @@ from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common import progress_service_load, service_load
 from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
-from agent_toolkit._hooks import progress_self_check
+from agent_toolkit._hooks import notice, progress_self_check
 from agent_toolkit._plan import locations, owner_records
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
@@ -569,9 +569,16 @@ def test_notice_uses_the_interval_before_reserving_the_next_notice(monkeypatch):
     monkeypatch.setattr(progress_self_check, "is_delegated", lambda *_args: False)
     monkeypatch.setattr(progress_self_check.process_loop_session, "is_identified_process_loop_session", lambda *_args: True)
     monkeypatch.setattr(progress_self_check, "_new_wi_text", see_previous)
+    notice.begin_delivery()
     result = progress_self_check.claim_notice({"session_id": "fixture"}, now=4700.0)
     assert result
-    assert state[progress_self_check.STATE_KEY]["main"]["last_notified_at"] == 4700.0
+    entry = state[progress_self_check.STATE_KEY]["main"]
+    assert entry["reserved_at"] == 4700.0
+    assert entry["last_notified_at"] == previous
+    notice.record_delivery(result)
+    assert entry["last_notified_at"] == 4700.0
+    assert "reservation" not in entry
+    assert "reserved_at" not in entry
 
 
 def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_path, monkeypatch):
