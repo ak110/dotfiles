@@ -14,6 +14,7 @@ import pytest
 from agent_toolkit._agents_server import claude, service_io, service_rpc, service_state
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
 from agent_toolkit._agents_server.service_resources import ResourceBroker
+from agent_toolkit._common import task_documents
 
 SID = "held-move"
 
@@ -48,7 +49,11 @@ async def test_generation_move_keeps_background_wait(
             await messages.put(
                 claude_agent_sdk.TaskStartedMessage("task_started", {}, "bg-1", "背景", "u1", SID, task_type=task_type)
             )
-            await messages.put(claude_agent_sdk.ResultMessage("success", 1, 1, False, 1, SID, result="待機中: bg-1"))
+            await messages.put(
+                claude_agent_sdk.ResultMessage(
+                    "success", 1, 1, False, 1, SID, result="作業状況: 背景処理の完了で再開する。\n\n待機中: bg-1"
+                )
+            )
             await messages.put(_state("idle"))
 
         async def receive_messages(self):
@@ -79,7 +84,8 @@ async def test_generation_move_keeps_background_wait(
     async with claude.ClaudeServerManager(client_factory=Raw) as source, claude.ClaudeServerManager() as target:
         async with asyncio.timeout(60):
             with service_io.bind(first):
-                session = await source.start("first", str(tmp_path))
+                role = task_documents.require_role_document(SERVER_PLUGIN_ROOT, "add-wi")
+                session = await source.start(task_documents.task_prompt_header(role), str(tmp_path))
                 while not (session.awaiting_auto_resume and session.cli_turn_state == "idle"):
                     await asyncio.sleep(0)
                 assert set(session.live_tasks) == {"bg-1"}

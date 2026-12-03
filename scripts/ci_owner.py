@@ -21,7 +21,6 @@ _DEVELOP_CHECKS = frozenset(
         "atk-launcher-build (ubuntu-latest)",
         "atk-launcher-build (windows-latest)",
         "statusline-version",
-        "plugin-version",
         "python-lint-other (3.15)",
         "python-lint (3.15)",
         "pytest (3.15)",
@@ -29,6 +28,16 @@ _DEVELOP_CHECKS = frozenset(
         *(f"pytest-toolkit (3.15, {shard}/3)" for shard in range(1, 4)),
     }
 )
+
+_MASTER_ONLY_SKIPPED = frozenset(
+    {
+        "plugin-version",
+        "statusline-build (ubuntu-latest)",
+        "statusline-build (windows-latest)",
+        "statusline-build (${{ matrix.os }})",
+    }
+)
+_RETIRED_DEVELOP_CHECKS = frozenset({"pylint (3.15) (cross-module)"})
 
 
 def _paginated(path: str, key: str) -> typing.Iterator[dict[str, typing.Any]]:
@@ -67,28 +76,29 @@ def _second_parent_for_reuse(sha: str) -> str | None:
 
 def _has_develop_checks(jobs: typing.Iterable[dict[str, typing.Any]]) -> bool:
     seen = set()
+    checks = set()
     selected_steps = {
         **dict.fromkeys(_BROWSER_SHARDS, "ブラウザーE2Eの実行"),
         "rust-lint": "Rust検証の実行",
     }
     for job in jobs:
         name = job["name"]
-        if name in {
-            "statusline-build (ubuntu-latest)",
-            "statusline-build (windows-latest)",
-            "statusline-build (${{ matrix.os }})",
-        }:
-            if job["status"] == "completed" and job["conclusion"] == "skipped":
-                continue
+        if name in seen or job["status"] != "completed":
             return False
-        if name in seen or name not in _DEVELOP_CHECKS or job["status"] != "completed" or job["conclusion"] != "success":
+        seen.add(name)
+        if name in _MASTER_ONLY_SKIPPED:
+            if job["conclusion"] != "skipped":
+                return False
+            continue
+        if name not in (_DEVELOP_CHECKS | _RETIRED_DEVELOP_CHECKS) or job["conclusion"] != "success":
             return False
         if (step := selected_steps.get(name)) is not None and not any(
             item["name"] == step and item["conclusion"] == "success" for item in job["steps"]
         ):
             return False
-        seen.add(name)
-    return seen == _DEVELOP_CHECKS
+        if name in _DEVELOP_CHECKS:
+            checks.add(name)
+    return checks == _DEVELOP_CHECKS
 
 
 def _matching_push_runs(repository: str, branch: str, sha: str) -> typing.Iterator[dict[str, typing.Any]]:

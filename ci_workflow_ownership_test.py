@@ -444,3 +444,44 @@ def test_ci_scope_failure_is_not_an_intentional_skip(
     assert result.returncode == expected_exit, result.stdout + result.stderr
     if owns == "true" and expected_exit == 0:
         assert f"実行={selected}" in result.stdout and "文書だけの変更" in result.stdout
+
+
+def test_master_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_data: dict[str, object]) -> None:
+    launcher = workflow_mapping(workflow_jobs(workflow_data)["atk-launcher-build"])
+    master_push = "github.event_name == 'push' && github.ref == 'refs/heads/master'"
+    assert launcher["if"] == f"needs.common-ci-owner.outputs.rust == 'true' || ({master_push})"
+    matrix = workflow_mapping(workflow_mapping(launcher["strategy"])["matrix"])
+    assert matrix["include"] == [
+        {"os": "ubuntu-latest", "target": "x86_64-unknown-linux-musl", "binary": "atk-launcher"},
+        {"os": "windows-latest", "target": "x86_64-pc-windows-msvc", "binary": "atk-launcher.exe"},
+    ]
+    assert workflow_mapping(launcher["env"])["ASSET"] == (
+        "atk-launcher-${{ matrix.target }}${{ matrix.os == 'windows-latest' && '.exe' || '' }}"
+    )
+    upload = next(step for step in workflow_steps(launcher) if "upload-artifact@" in str(step.get("uses", "")))
+    assert upload["if"] == master_push
+    assert workflow_mapping(upload["with"])["name"] == "atk-launcher-release-${{ env.ASSET }}"
+    assert workflow_mapping(upload["with"])["path"] == "${{ env.ASSET }}"
+    release = workflow_mapping(
+        yaml.load(
+            (REPO_ROOT / ".github/workflows/release-atk-launcher.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader
+        )
+    )
+    trigger = workflow_mapping(workflow_mapping(release["on"])["workflow_run"])
+    assert trigger == {"workflows": ["CI"], "branches": ["master"], "types": ["completed"]}
+    jobs = workflow_jobs(release)
+    source = workflow_mapping(jobs["source"])
+    assert str(source["if"]).split(" && ") == [
+        "github.event.workflow_run.event == 'push'",
+        "github.event.workflow_run.conclusion == 'success'",
+        "github.event.workflow_run.head_branch == 'master'",
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+    ]
+    publish = workflow_mapping(jobs["release"])
+    assert publish["needs"] == "source"
+    steps = workflow_steps(publish)
+    download = next(step for step in steps if "download-artifact@" in str(step.get("uses", "")))
+    assert workflow_mapping(download["with"])["run-id"] == "${{ github.event.workflow_run.id }}"
+    assert workflow_mapping(download["with"])["pattern"] == "atk-launcher-release-*"
+    assert "assets/atk-launcher-x86_64-unknown-linux-musl" in str(steps[-1]["run"])
+    assert "assets/atk-launcher-x86_64-pc-windows-msvc.exe" in str(steps[-1]["run"])

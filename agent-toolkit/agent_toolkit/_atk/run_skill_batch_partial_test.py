@@ -63,6 +63,61 @@ def _assert_sweeps_keep(monkeypatch, work_dirs: set[pathlib.Path], now: datetime
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
+def test_batch_finishes_after_codex_child_rollout_moves(tmp_path, monkeypatch):
+    monkeypatch.setattr(session_activity, "host_processes", lambda: ())
+    monkeypatch.delenv(session_review.LAUNCH_ENV, raising=False)
+    notes = git_repository.init_repository(pathlib.Path(os.environ["AGENT_TOOLKIT_PRIVATE_NOTES"]))
+    codex = tmp_path / "codex"
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+    child = "11111111-1111-4111-8111-000000000001"
+    name = f"rollout-2026-11-11T18-00-00-{child}.jsonl"
+    archived = codex / "archived_sessions" / name
+    archived.parent.mkdir(parents=True)
+    session_evidence_support.write_jsonl(
+        archived,
+        [
+            {"type": "session_meta", "payload": {"id": child}},
+            {"type": "event_msg", "payload": {"type": "user_message", "message": "子の記録"}},
+        ],
+    )
+    parent = tmp_path / "parent.jsonl"
+    session_evidence_support.write_jsonl(
+        parent,
+        [
+            session_evidence_support.timestamped_entry("2026-11-11T18:00:00Z", "主担当の要求"),
+            session_evidence_support.codex_tool_use_entry("2026-11-11T18:00:01Z", "call-1", child),
+            session_evidence_support.codex_tool_result_entry("2026-11-11T18:00:02Z", "call-1", child),
+        ],
+    )
+    _register(parent)
+    live = codex / "sessions/2026/11/11" / name
+    live.parent.mkdir(parents=True)
+    manifests = []
+
+    def execute(args):
+        manifests.append(pathlib.Path(args.batch_manifest))
+        manifest = session_review.read(manifests[-1])
+        scope = session_review.read(pathlib.Path(manifest["prepared"][0]["scope_path"]))
+        assert scope["records"][f"codex:{child}"]["path"] == str(archived)
+        assert not manifest["prepared"][0].get("unconfirmed_scope")
+        run_skill_batch.record_executor(args, os.getpid())
+        archived.rename(live)
+        _save_report_and_finish(notes, monkeypatch, args, "移動した子の記録を含む振り返り")
+        return 0
+
+    args = argparse.Namespace(skill="agent-toolkit:review-session", args="batch", timeout=60, target_repo=None, work_dir=None)
+    assert run_skill_batch.dispatch(args, execute) == 0
+    finished = session_review.read(manifests[0])
+    assert finished["status"] == "completed" and finished["analysis_succeeded"] and finished["report_committed"]
+    (report,) = layout.iter_entry_paths(notes)
+    assert "移動した子の記録を含む振り返り" in report.read_text(encoding="utf-8")
+    assert not session_review.pending()
+    reviewed = session_review.previous_scope({"host": "claude", "session_id": parent.stem})
+    assert reviewed is not None
+    assert session_review.read(reviewed)["records"][f"codex:{child}"]["path"] == str(live)
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
 @pytest.mark.cpu_limit(
     1.0,
     reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.505秒。"),
