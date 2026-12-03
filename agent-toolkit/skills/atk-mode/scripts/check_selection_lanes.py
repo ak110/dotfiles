@@ -242,14 +242,22 @@ def _check_resume_plan_lanes(items: list[dict[str, object]]) -> list[Violation]:
     return errors
 
 
-def _check_lane_stages(items: collections.abc.Sequence[object], costs: collections.abc.Sequence[object]) -> list[Violation]:
+def _check_lane_stages(
+    selection: dict[str, object], items: collections.abc.Sequence[object], costs: collections.abc.Sequence[object]
+) -> list[Violation]:
     lanes = {
         item[_selection.LANE_KEY]
         for item in items
         if isinstance(item, dict) and isinstance(item.get(_selection.LANE_KEY), str) and item[_selection.LANE_KEY] != _LANE_NONE
     }
     rows: dict[str, tuple[int, list[str]]] = {}
-    integrated = _selection.integrated_lanes({_selection.LANE_COSTS_KEY: list(costs)})
+    integrated = _selection.integrated_lanes(selection)
+    decisions = [item for item in items if isinstance(item, dict)]
+    sources = _selection.transfer_source_lanes(decisions)
+    work = {
+        str(lane): {str(item[_selection.WI_KEY]) for item in _selection.lane_remaining_wis(decisions, lane, integrated)}
+        for lane in lanes
+    }
     errors: list[Violation] = []
     for row in costs:
         if not isinstance(row, dict) or not isinstance(row.get(_selection.LANE_KEY), str):
@@ -259,7 +267,7 @@ def _check_lane_stages(items: collections.abc.Sequence[object], costs: collectio
             typing.cast(int, row.get(_selection.STAGE_KEY, 1)),
             typing.cast(list[str], row.get(_selection.PRIOR_LANES_KEY, [])),
         )
-    last_pending_stage = max((stage for lane, (stage, _) in rows.items() if lane not in integrated), default=0)
+    last_pending_stage = max((stage for lane, (stage, _) in rows.items() if work.get(lane)), default=0)
     # 元配分の完了した前段は残し、完了済みの後段だけを新たな待機条件から外す。
     ordered_stages = sorted({stage for stage, _ in rows.values() if stage <= last_pending_stage})
     for expected, stage in enumerate(ordered_stages, start=1):
@@ -267,20 +275,29 @@ def _check_lane_stages(items: collections.abc.Sequence[object], costs: collectio
             errors.append(Violation(f"段階が1から連続しない: 段階{expected}がない", next_action=_NEXT_STAGE_SEQUENCE))
             break
     for lane, (stage, prior) in rows.items():
-        if lane not in integrated and stage > 1 and not prior:
+        if work.get(lane) and stage > 1 and not prior:
             errors.append(Violation(f"{lane}: 段階{stage}の後段に先行レーンがない", next_action=_NEXT_PRIOR_MISSING))
         for predecessor in prior:
-            if (
-                predecessor not in lanes
-                or predecessor not in rows
-                or (lane not in integrated and predecessor not in integrated and rows[predecessor][0] >= stage)
-            ):
+            if (predecessor not in lanes or predecessor not in rows) and predecessor not in sources:
                 errors.append(
                     Violation(
                         f"{lane}: 先行レーン{predecessor}が選定に無いか、前の段階のレーンではない",
                         next_action=_NEXT_PRIOR_INVALID,
                     )
                 )
+        if work.get(lane):
+            try:
+                dependencies = _selection.start_dependency_lanes(selection, lane, work[lane], prior)
+            except ValueError as error:
+                errors.append(Violation(str(error), next_action=_NEXT_PRIOR_INVALID))
+            else:
+                for predecessor in dependencies:
+                    if work.get(predecessor) and rows.get(predecessor, (0, []))[0] >= stage:
+                        errors.append(
+                            Violation(
+                                f"{lane}: 先行レーン{predecessor}が前の段階のレーンではない", next_action=_NEXT_PRIOR_INVALID
+                            )
+                        )
     return errors
 
 
@@ -296,13 +313,23 @@ def derive_lane_order(selection: dict[str, object]) -> None:
     rows = {str(row[_selection.LANE_KEY]): row for row in costs}
     order = {lane: index for index, lane in enumerate(rows)}
     integrated = _selection.integrated_lanes(selection)
-    dependencies = {
-        lane: set(_string_list(row, _selection.START_DEPENDENCIES_KEY)) for lane, row in rows.items() if lane not in integrated
+    items = typing.cast(list[dict[str, object]], _selection.decisions(selection) or [])
+    work = {
+        lane: {str(item[_selection.WI_KEY]) for item in _selection.lane_remaining_wis(items, lane, integrated)} for lane in rows
     }
+    known = rows.keys() | _selection.transfer_source_lanes(items)
+    dependencies = {lane: set(_string_list(row, _selection.START_DEPENDENCIES_KEY)) for lane, row in rows.items() if work[lane]}
     for lane, prior in dependencies.items():
-        if unknown := prior - rows.keys():
+        if unknown := prior - known:
             raise ValueError(f"{lane}: 開始依存が選定にない: {sorted(unknown)}")
-    active = {lane: prior - integrated for lane, prior in dependencies.items()}
+    active = {
+        lane: {
+            blocker
+            for blocker in _selection.start_dependency_lanes(selection, lane, work[lane], sorted(prior))
+            if work.get(blocker)
+        }
+        for lane, prior in dependencies.items()
+    }
     try:
         sorted_lanes = list(graphlib.TopologicalSorter(active).static_order())
     except graphlib.CycleError as error:
@@ -311,6 +338,8 @@ def derive_lane_order(selection: dict[str, object]) -> None:
     for lane in sorted_lanes:
         stages[lane] = 1 + max((stages[prior] for prior in active[lane]), default=0)
         rows[lane][_selection.STAGE_KEY] = stages[lane]
-        rows[lane][_selection.PRIOR_LANES_KEY] = sorted(dependencies[lane], key=order.__getitem__)
+        rows[lane][_selection.PRIOR_LANES_KEY] = sorted(
+            dependencies[lane], key=lambda prior: (order.get(prior, len(order)), prior)
+        )
     selection.pop("lane_costs", None)
     selection[_selection.lane_rows_key(selection)] = costs

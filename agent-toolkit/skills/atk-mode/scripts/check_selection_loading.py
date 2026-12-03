@@ -204,12 +204,24 @@ def validate_compact_transfer(work_dir: pathlib.Path, selection: dict[str, objec
         raise ValueError(f"{moved}: 現在の対象系統の候補にないWIは移管できない")
     placed, integrated, _handed_off = selection_compact.partition_existing(selection)
     positions = {name: index for index, name in enumerate(placed)}
+    costs = {
+        str(row[_selection.LANE_KEY]): row
+        for row in typing.cast(list[dict[str, object]], _selection.lane_costs(selection) or [])
+    }
     for follower, prerequisites in snapshot.readiness.internal_prerequisites:
         if follower not in placed or (follower != moved and moved not in prerequisites):
             continue
         unfinished = tuple(prior for prior in prerequisites if prior not in integrated)
+        lane = placed[follower]
+        predecessors = typing.cast(list[str], costs[lane].get(_selection.START_DEPENDENCIES_KEY, []))
+        external = {
+            str(item[_selection.WI_KEY])
+            for predecessor in predecessors
+            for item in _selection.unfinished_lane_requirements(selection, predecessor, {follower})
+            if item[_selection.LANE_KEY] != lane
+        }
         if any(
-            prior not in placed or placed[prior] != placed[follower] or positions[prior] >= positions[follower]
+            prior not in external and (prior not in placed or placed[prior] != lane or positions[prior] >= positions[follower])
             for prior in unfinished
         ):
             raise ValueError(f"{follower}: 未完の先行WI {unfinished} と同じレーンの後ろへ置く")
@@ -339,6 +351,9 @@ def load_selection(
         if costs is not None:
             integrated = _selection.integrated_lanes(selection)
             for row in costs:
+                if isinstance(row, dict) and _selection.lane_has_self_dependency(row):
+                    lane = row.get(_selection.LANE_KEY)
+                    raise InputError(f"{lane}: 自身を先行レーンには指定できない", next_action=_FIX_CONTENT)
                 if isinstance(row, dict) and row.get(_selection.LANE_KEY) not in integrated:
                     row.pop(_selection.STAGE_KEY, None)
                     row.pop(_selection.PRIOR_LANES_KEY, None)

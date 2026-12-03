@@ -68,7 +68,7 @@ async def _window(recorder: Recorder, *, start: int = 0, active: int = 0, events
 async def test_interval_from_service_to_both_checks(tmp_path, monkeypatch, capsys, final, events, expected):
     _process_loop(monkeypatch, tmp_path)
     directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
-    monkeypatch.setattr(progress_self_check, "_new_wi_text", lambda *_args, **_kwargs: ("既存のWI経路", ""))
+    monkeypatch.setattr(progress_self_check, "_new_wi_text", lambda *_args, **_kwargs: ("既存のWI経路", "", None))
     monkeypatch.setattr(progress_self_check, "_orphan_worktree_notice", lambda *_args: "既存のworktree経路")
     monkeypatch.setattr(progress_service_load.service_distribution, "normal_namespace", lambda _caller: directory)
     _publish(directory, "generated", "100:123")
@@ -250,7 +250,7 @@ def test_notice_groups_new_windows_and_readonly_details_match_claim(tmp_path, mo
     ]
     sample = projection.Snapshot(schema_version=1, generation="example-generation", process="100:123", windows=windows)
     (directory / ("example-generation" + projection.FILE_SUFFIX)).write_text(sample.model_dump_json(), encoding="utf-8")
-    monkeypatch.setattr(progress_self_check, "_new_wi_text", lambda *_args, **_kwargs: ("新着の内容", ""))
+    monkeypatch.setattr(progress_self_check, "_new_wi_text", lambda *_args, **_kwargs: ("新着の内容", "", None))
     monkeypatch.setattr(progress_self_check, "_orphan_worktree_notice", lambda *_args: "")
     payload = {"session_id": _SESSION}
     assert progress_self_check.claim_notice(payload, now=_EPOCH - progress_self_check.SELF_CHECK_INTERVAL_SECONDS) is None

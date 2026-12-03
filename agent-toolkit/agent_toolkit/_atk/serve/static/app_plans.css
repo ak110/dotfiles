@@ -254,6 +254,10 @@
 #screen-plans .review-location { inline-size: 14%; }
 #screen-plans .review-level { inline-size: 8%; }
 #screen-plans .review-no-response-reason { inline-size: 14%; }
+@media (max-width: 48rem) {
+  #screen-plans .review-location { inline-size: 18%; }
+  #screen-plans .review-no-response-reason { inline-size: 10%; }
+}
 #screen-plans .review-table :is(th, td) {
   padding: var(--space-2);
   vertical-align: top;
@@ -273,7 +277,27 @@
   line-height: var(--line-height-body);
 }
 #screen-plans .review-table td:nth-child(-n+2) { font-size: var(--font-size-body); }
-#screen-plans .review-table th { white-space: normal; overflow-wrap: anywhere; }
+#screen-plans .review-table th {
+  padding-inline: var(--space-1);
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+#screen-plans .review-path > summary {
+  cursor: pointer;
+  display: flex;
+  white-space: nowrap;
+}
+#screen-plans .review-path > summary::before {
+  content: "▸";
+  margin-inline-end: var(--space-1);
+}
+#screen-plans .review-path[open] > summary::before { content: "▾"; }
+#screen-plans .review-path-name {
+  min-inline-size: 0;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+}
 #screen-plans .diagram {
   margin: 1.5rem 0;
   padding: var(--space-4);

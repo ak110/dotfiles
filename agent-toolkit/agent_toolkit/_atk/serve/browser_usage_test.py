@@ -482,6 +482,54 @@ def _quota_observation_cases() -> tuple[datetime.datetime, dict[str, object]]:
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize(("period", "label"), [(7 * 86400, "週"), (86400, "24時間"), (None, "期間不明")])
+async def test_same_period_quota_rows_show_their_own_name_values_and_deadline(
+    screen_harness: _ScreenHarness, period: int | None, label: str
+) -> None:
+    page = screen_harness.page
+    now = datetime.datetime(2026, 11, 27, tzinfo=datetime.UTC)
+    reset = now.replace(day=28) + datetime.timedelta(seconds=period or 86400)
+    sample = {
+        "engine": "codex",
+        "scope": "all",
+        "observed_at": now.timestamp(),
+        "duration_seconds": period,
+    }
+    payload = {
+        "windows": [
+            dict(sample, window_id="codex:primary", limit_name="共有枠", used_percent=20, resets_at=reset.timestamp()),
+            dict(
+                sample,
+                window_id="codex:secondary",
+                limit_name="共有枠",
+                used_percent=75,
+                resets_at=reset.timestamp() + 86400,
+            ),
+            dict(sample, window_id="codex:other", limit_name="別枠", used_percent=30, resets_at=reset.timestamp()),
+        ],
+        "metadata": {"codex": {"reset_available_count": 2}},
+        "permissions": [],
+        "claude_inventory": [],
+        "last_refresh_at": now.timestamp(),
+    }
+    await page.clock.set_fixed_time(now)
+    await page.route("**/api/usage", lambda route: route.fulfill(json=payload))
+    await page.route("**/api/usage/refresh", lambda route: route.fulfill(json=payload))
+    await page.goto(screen_harness.base_url + "/usage")
+    expect = playwright.async_api.expect
+    for slot, value, deadline in [("第1枠", "20%", reset), ("第2枠", "75%", reset + datetime.timedelta(days=1))]:
+        row = page.locator(".metric-row").filter(has=page.get_by_text(f"{label} · {slot}", exact=True))
+        await expect(row.get_by_text(f"使用率 {value}", exact=True)).to_be_visible()
+        await expect(row.get_by_text(deadline.date().isoformat(), exact=False)).to_be_visible()
+    other = page.locator(".metric-quota-group").filter(has=page.get_by_role("heading", name="別枠", exact=True))
+    await expect(other.locator("h5")).to_have_text(label)
+    await expect(other.locator("h5")).not_to_contain_text("別枠")
+    shared = page.locator(".metric-quota-group").filter(has=page.get_by_role("heading", name="共有枠", exact=True))
+    await expect(shared.locator("h5")).to_have_text([f"{label} · 第1枠", f"{label} · 第2枠"])
+    await expect(page.locator("#usage-codex-recovery + dl")).to_contain_text("2回")
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     fixed_time, payload = _quota_observation_cases()
