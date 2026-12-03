@@ -152,6 +152,7 @@ def check(
     lane: str | None = None,
     expected_wi: tuple[str, ...] = (),
     added_wi: tuple[str, ...] = (),
+    starting_wi: tuple[str, ...] = (),
     prior_plans: tuple[pathlib.Path, ...] = (),
     agent_rule_paths: tuple[str, ...] = (),
     warning_details: list[_ClassifiedWarning] | None = None,
@@ -196,6 +197,8 @@ def check(
     )
     _validate_expected_wi(expected_wi, selection_file, lane)
     _validate_added_wi(added_wi, selection_file)
+    if starting_wi and selection_file is None:
+        raise ValueError("--starting-wiは--selection-file・--laneと組で指定する")
     if (selection_file is None) != (lane is None):
         raise ValueError("選定結果の出力先ファイルとレーン識別子は組で指定する")
     if prior_plans and selection_file is None and not expected_wi:
@@ -205,7 +208,9 @@ def check(
             raise ValueError("選定結果の出力先ファイルは絶対パス、レーン識別子はlane-NNかlane-<先頭WIのID>で指定する")
         if plan_path in prior_plans or len(prior_plans) != len(set(prior_plans)):
             raise ValueError("追加計画と先行計画に同じファイルを重複指定できない")
-        errors.extend(_check_lane_selection(((None, text),), selection_file, lane, prior_plans, work_dir, added_wi))
+        errors.extend(
+            _check_lane_selection(((None, text),), selection_file, lane, prior_plans, work_dir, added_wi, starting_wi)
+        )
     if expected_wi:
         errors.extend(_check_wi_selection(((None, text),), expected_wi, "期待WI集合", prior_plans, work_dir))
     if reject_progress_log_rows and structure.has_progress_log_rows(text):
@@ -231,6 +236,7 @@ def check_plan_set(
     lane: str | None = None,
     expected_wi: tuple[str, ...] = (),
     added_wi: tuple[str, ...] = (),
+    starting_wi: tuple[str, ...] = (),
     prior_plans: tuple[pathlib.Path, ...] = (),
     agent_rule_paths: tuple[str, ...] = (),
     warning_details: list[_ClassifiedWarning] | None = None,
@@ -242,6 +248,8 @@ def check_plan_set(
         raise ValueError("確かめる計画と先行計画に同じファイルを重複指定できない")
     _validate_expected_wi(expected_wi, selection_file, lane)
     _validate_added_wi(added_wi, selection_file)
+    if starting_wi and selection_file is None:
+        raise ValueError("--starting-wiは--selection-file・--laneと組で指定する")
     if (selection_file is None) != (lane is None):
         raise ValueError("選定結果の出力先ファイルとレーン識別子は組で指定する")
     if prior_plans and selection_file is None and not expected_wi:
@@ -282,7 +290,7 @@ def check_plan_set(
     if selection_file is not None and lane is not None:
         if not selection_file.is_absolute() or _selection.LANE_ID.fullmatch(lane) is None:
             raise ValueError("選定結果の出力先ファイルは絶対パス、レーン識別子はlane-NNかlane-<先頭WIのID>で指定する")
-        errors.extend(_check_lane_selection(tuple(texts), selection_file, lane, prior_plans, work_dir, added_wi))
+        errors.extend(_check_lane_selection(tuple(texts), selection_file, lane, prior_plans, work_dir, added_wi, starting_wi))
     if expected_wi:
         errors.extend(_check_wi_selection(tuple(texts), expected_wi, "期待WI集合", prior_plans, work_dir))
     return errors, warnings
@@ -373,6 +381,13 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--starting-wi",
+        action="append",
+        default=None,
+        metavar="WI",
+        help="選定済みのWIのうち、今回の計画で着手する項目だけを反復指定する。先行計画は別に指定する。",
+    )
+    parser.add_argument(
         "--agent-rule-path",
         action="append",
         default=None,
@@ -408,6 +423,7 @@ def main(argv: list[str] | None = None) -> int:
             "lane": args.lane,
             "expected_wi": tuple(args.expected_wi or ()),
             "added_wi": tuple(args.added_wi or ()),
+            "starting_wi": tuple(args.starting_wi or ()),
             "handoff_texts": tuple(path.read_text(encoding="utf-8") for path in args.handoff_file or ()),
             "prior_plans": prior_plans,
             "agent_rule_paths": agent_rule_paths,

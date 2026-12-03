@@ -194,7 +194,7 @@ def test_public_merge_correction_and_staged_comparison(
 
 
 @pytest.mark.parametrize("limit_body", [False, True])
-def test_public_merge_requires_processing_for_new_assignment(inputs, tmp_path, capsys, limit_body):
+def test_public_merge_keeps_unstarted_assignment_editable(inputs, tmp_path, capsys, limit_body):
     repo, existing, added = inputs
     notes = tmp_path / "notes"
     inbox = notes / "inbox"
@@ -204,7 +204,6 @@ def test_public_merge_requires_processing_for_new_assignment(inputs, tmp_path, c
     processing.rename(pending)
     mapping = tmp_path / "map.json"
     mapping.write_text(json.dumps({"lane-03": "lane-01", "lane-04": "lane-02"}), encoding="utf-8")
-    before = existing.read_bytes()
     args = (
         str(existing),
         "--merge",
@@ -219,14 +218,10 @@ def test_public_merge_requires_processing_for_new_assignment(inputs, tmp_path, c
 
     if limit_body:
         args += ("--body-wi", "d.md")
-    assert _dispatch(*args) == 1
-    diagnostic = capsys.readouterr().err
-    assert "c.md: 追加割当の処理開始が未完了" in diagnostic
-    assert "atk wi start-processing c.md" in diagnostic
-    assert existing.read_bytes() == before and pending.is_file()
-    pending.rename(processing)
-    assert _dispatch(*args) == 0
+    assert _dispatch(*args) == 0, capsys.readouterr().err
     assert "c.md" in existing.read_text(encoding="utf-8")
+    assert pending.is_file()
+    assert not processing.exists()
 
 
 @pytest.mark.parametrize("target", ["lane-01", "lane-03"])

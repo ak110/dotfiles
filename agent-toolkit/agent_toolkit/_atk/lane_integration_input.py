@@ -14,7 +14,7 @@ import typing
 
 from agent_toolkit._atk import lane_plan_save, outcome, run_command
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._common import atomic_file
+from agent_toolkit._common import atomic_file, wi_layout
 from agent_toolkit._plan import structure as _plan_structure
 
 
@@ -39,13 +39,22 @@ def integration_input(
         "verification",
         "verification_records",
         "verification_timeout",
+        "wi_revisions",
         "lane_started_at",
         "processed_wis",
     }:
         raise ValueError(
             "manifestはplans・wis・verification・verification_records・verification_timeout・"
-            "lane_started_at・processed_wisを持つobjectで指定する"
+            "wi_revisions・lane_started_at・processed_wisを持つobjectで指定する"
         )
+    revisions = manifest.get("wi_revisions", {})
+    if not isinstance(revisions, dict) or any(
+        not wi_layout.DATED_NAME.fullmatch(name)
+        or not isinstance(revision, str)
+        or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
+        for name, revision in revisions.items()
+    ):
+        raise ValueError("wi_revisionsにはWIファイル名と同期済みGitの完全な更新版の対応を指定する")
     verification_timeout = manifest.get("verification_timeout")
     if verification_timeout is not None and (
         isinstance(verification_timeout, bool)
@@ -395,6 +404,27 @@ def atk_script(*arguments: str) -> list[str]:
     return [sys.executable, "-c", source, *arguments]
 
 
+def verify_wi_revisions(
+    record: dict[str, typing.Any],
+    state: dict[str, typing.Any],
+    revisions: dict[str, str],
+    cwd: pathlib.Path,
+) -> None:
+    if not revisions:
+        return
+    key = "wi-revisions"
+    if key in state["completed"]:
+        state["completed"].remove(key)
+    integration_command(
+        record,
+        state,
+        key,
+        atk_script("wi", "show", "--expect-revisions", json.dumps(revisions, ensure_ascii=False)),
+        cwd,
+        timeout=record["procedure_timeout"],
+    )
+
+
 def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.Any], digest: str) -> None:
     previous = state["input"]
     if state["phase"] not in {"verified", "git-integrated"}:
@@ -414,7 +444,7 @@ def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.
         raise ValueError("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
     if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):
         raise ValueError("Git統合後は処置済みWIを変更できない。processed_wisを前回と同じ値へ戻して再実行する")
-    if any(old.get(key) != new.get(key) for key in ("verification", "verification_timeout", "lane_started_at")):
+    if any(old.get(key) != new.get(key) for key in ("verification", "verification_timeout", "wi_revisions", "lane_started_at")):
         raise ValueError(
             "最終化入力の補完では検証・レーン開始時刻を変更しない。"
             "Git統合前なら--amend-finalizationを外して--restart-reviewで是正して再開し、"

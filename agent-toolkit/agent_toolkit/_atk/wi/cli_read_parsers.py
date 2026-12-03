@@ -147,6 +147,16 @@ def _add_mq_read_parsers(sub: Any) -> None:
         help_extra="FILENAME指定時は明示的照会として扱い、省略時の限定を適用しない。",
     )
     show_output = show.add_mutually_exclusive_group()
+    show_output.add_argument("--revision-only", action="store_true", help="同期後のWI1件の更新版だけをJSONで表示する。")
+    show_output.add_argument(
+        "--expect-revisions", metavar="JSON", help="WI名と更新版の対応を渡し、1回の同期で全項目を照合する。"
+    )
+    show_output.add_argument(
+        "--with-revision", action="store_true", help="同期後のWI1件の本文と更新版を同じ版からJSONで表示する。"
+    )
+    show.add_argument(
+        "--expect-revision", metavar="OID", help="--revision-onlyと組で指定し、同期したWIの更新版が異なると失敗する。"
+    )
     show_output.add_argument(
         "--summary-only",
         action="store_true",

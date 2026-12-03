@@ -333,6 +333,60 @@ def test_cli_keeps_handed_off_observations_out_of_new_plan(repo, capsys, case, d
         assert diagnostic in result and offender in result
 
 
+@pytest.mark.parametrize(
+    ("case", "diagnostic"),
+    [("valid", ""), ("missing", "欠落="), ("unstarted", "余剰="), ("foreign", "--starting-wi")],
+)
+def test_cli_checks_only_starting_wis_and_prior_plans(repo, capsys, case, diagnostic):
+    work_dir, _base = repo
+    current = _plan_fixture.WI_FILES[0][0]
+    awaiting = "20261201-120000-901.md"
+    prior_wi = "20261201-120000-902.md"
+    foreign = "20261201-120000-903.md"
+    selection = work_dir / "selection.yaml"
+    selection.write_text(
+        yaml.safe_dump(
+            {
+                "選定": [
+                    *({"WI": name, "レーン": "lane-01"} for name in (current, awaiting, prior_wi)),
+                    {"WI": foreign, "レーン": "lane-02"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    prior_plan = work_dir / "prior.md"
+    prior_plan.write_text(
+        _plan_fixture.eight_section_plan(repo=work_dir, related_wi=((prior_wi, "完了前の作業"),)),
+        encoding="utf-8",
+    )
+    names = [current]
+    if case == "missing":
+        names = [awaiting]
+    elif case == "unstarted":
+        names.append(awaiting)
+    plan = work_dir / "current.md"
+    plan.write_text(
+        _plan_fixture.eight_section_plan(repo=work_dir, related_wi=tuple((name, "要求") for name in names)),
+        encoding="utf-8",
+    )
+    args = [
+        "--selection-file",
+        str(selection),
+        "--lane",
+        "lane-01",
+        "--prior-plan",
+        str(prior_plan),
+        "--starting-wi",
+        foreign if case == "foreign" else current,
+        "--work-dir",
+        str(work_dir),
+        str(plan),
+    ]
+    assert check_plan_file.main(args) == bool(diagnostic)
+    assert diagnostic in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("root", ("", "-"))
 def test_lane_selection_rejects_missing_human_reason(repo: tuple[pathlib.Path, str], root: str) -> None:
     """人間由来の実施行に根拠がない計画は、選定レーンを指定すると基準を満たさず失敗する。"""

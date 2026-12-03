@@ -24,6 +24,9 @@ WIの要求内で編集先を決める判断と、要求を超える場合の通
 
 ## 継続する工程
 
+選定された通常AWIは、計画へ入れる直前（計画なしなら実行直前）に、対象を絞って `agent-toolkit:process-wi/references/process-wi-planning.md`「着手と更新版の記録」を行う。
+既着手や観測のみの再開では、状態を変えない。
+
 計画と実装の品質基準はwriting-standards、検証単位の選定はtesting-standardsが扱う。
 同じ担当の中でも、実装の成果に依存する工程と独立した準備の順を分け、`agent-toolkit:process-wi/references/process-wi-planning.md`「計画の起草」の準備の判断を適用する。
 全ての残工程と後続の未確定事項を点検し、独立した準備は、元の担当、検証・レビュー待ちの活用、読み取り専用の分担をdelegateの「要否判定」で比べて進める。
