@@ -11,7 +11,6 @@ lazy from agent_toolkit._common import message_format as _common_message_format
 lazy from agent_toolkit._common.output_policy import rules
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._hooks import message_format as _message_format
-lazy from agent_toolkit._hooks import process_wi_notifications, progress_self_check
 
 _WARN_TAG = "warn"
 _warning_context: dict[str, object] = {"session_id": "", "blocks": []}
@@ -108,14 +107,19 @@ def defer_delivery() -> Generator[None]:
 
 
 def record_delivery(text: str) -> None:
+    # pyfltr: allow-comment 通知元はNoticeTextとformatterを参照するため、受渡し時まで読み込まない。
     if _output_context["deferred"]:
         return
     for receipt in sorted(delivery_receipts(text), key=lambda item: not item.get("effect")):
         if receipt.get("effect") == "progress":
+            from agent_toolkit._hooks import progress_self_check
+
             progress_self_check.finish_notice(receipt["session_id"], receipt["key"], receipt["value"], delivered=True)
             _delivery_candidates.remove(receipt)
             continue
         if receipt.get("effect") == "wi_queue":
+            from agent_toolkit._hooks import process_wi_notifications
+
             process_wi_notifications.finish_notice(receipt["session_id"], receipt["value"])
             _delivery_candidates.remove(receipt)
             continue
@@ -149,6 +153,8 @@ def release_delivery_reservations(response: dict) -> None:
     for receipt in delivery_receipts(text):
         if receipt.get("effect") == "progress":
             with contextlib.suppress(Exception):
+                from agent_toolkit._hooks import progress_self_check
+
                 progress_self_check.finish_notice(receipt["session_id"], receipt["key"], receipt["value"], delivered=False)
             _delivery_candidates.remove(receipt)
 
