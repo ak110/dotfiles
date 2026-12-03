@@ -56,20 +56,6 @@ def _text_blocks(content: Any) -> list[str]:
     ]
 
 
-def _codex_text_blocks(content: Any) -> list[str]:
-    if isinstance(content, str):
-        return [content]
-    if not isinstance(content, list):
-        return []
-    result: list[str] = []
-    for block in content:
-        if not isinstance(block, dict):
-            continue
-        if block.get("type") in {"input_text", "output_text", "text"} and isinstance(block.get("text"), str):
-            result.append(block["text"])
-    return result
-
-
 def _json_object(raw: Any) -> dict[str, Any] | None:
     if not isinstance(raw, str):
         return None

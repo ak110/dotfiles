@@ -13,7 +13,6 @@ from agent_toolkit._common import session_record_paths as _record_paths
 from agent_toolkit._common.agy_records import is_agy_entry, normalize_entries
 from agent_toolkit._common.session_record_data import (
     _analysis_entry,
-    _codex_text_blocks,
     _detect_runtime,
     _iter_record_lines,
     _json_object,
@@ -189,6 +188,20 @@ def _scan_record_metadata(path: Path) -> _RecordMetadata:
         tuple(recoveries),
         child_references=child_references,
     )
+
+
+def _codex_text_blocks(content: Any) -> list[str]:
+    if isinstance(content, str):
+        return [content]
+    if not isinstance(content, list):
+        return []
+    result: list[str] = []
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") in {"input_text", "output_text", "text"} and isinstance(block.get("text"), str):
+            result.append(block["text"])
+    return result
 
 
 def _started_after_boundary(records: list[_Record], boundary: datetime.datetime) -> bool:
