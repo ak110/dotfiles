@@ -545,7 +545,7 @@ export function createSettingsView({content, navigation, actions}) {
     const group = sections.get("repos");
     if (!local) return;
     for (const [repo, record] of repositories) {
-      if (repo && !Object.hasOwn(local, repo) && !record.sharedRow.pending.size) {
+      if (repo && !Object.hasOwn(local, repo) && !record.sharedRow.pending) {
         record.block.remove();
         repositories.delete(repo);
       }
