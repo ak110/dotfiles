@@ -21,7 +21,7 @@
   所要時間の超過はC・Dの問題であり、`agent-basics:bugfix/references/prevention.md`「害と費用の比べ方」で扱う。
   超過の区間に品質を下げた手戻りなどQに影響する問題が含まれる場合も、その問題を同節で扱う。
 - 適切に並列化されていれば全体の処理件数が所要時間へ与える影響は小さいという前提で、並列化の成立条件と律速区間を調べ、件数の増加自体を超過の原因や許容の理由にしない。
-  過去の対策との比較は`agent-toolkit:review-session/references/review-session-analysis.md`「原因と対策」に従う。
+  過去の対策との比較は`agent-toolkit:review-session/references/review-session-analysis-judgment.md`「原因と対策」に従う。
 
 選定の完了条件は、`.claude/skills/develop-dotfiles/references/process-wi-duration.md`「所要時間と完了条件」に従う。
 

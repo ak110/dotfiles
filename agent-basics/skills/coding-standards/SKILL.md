@@ -16,7 +16,8 @@ description: >
 
 ## 書き始める
 
-コードを初めて編集する前に `agent-basics:coding-standards/references/implementation-time.md` を読み、実装の基準を選ぶ。
+コードを初めて編集する前に `agent-basics:coding-standards/references/implementation-time.md` の「編集前の読解」「記述順序と命名」「コードの簡潔さ」を読む。
+データの扱い、並行処理、エラーの処理、生成物、検査などは、判断する主題の節を読む。
 理由や制約をコードに残す時は、同書の「コメントの記述粒度」に従って、名前・型・コード・検査で表せるかを先に比べる。
 コードを言い換えるだけのコメントは書かない。
 Pythonを初めて編集する時は、例外の有無にかかわらず `agent-basics:coding-standards/references/python.md` の「import・型・docstring」も使う。
@@ -28,7 +29,7 @@ Pythonを初めて編集する時は、例外の有無にかかわらず `agent-
 
 次の条件が成り立ったら、判断や操作の前にその資料の全文を読む。
 
-- 入力の大きさ・件数・長さ・同時実行数などの処理量の上限を決める・見直す時は、コードを書かない設計・計画・レビューでも `agent-basics:coding-standards/references/implementation-time.md` を読む。
+- 入力の大きさ・件数・長さ・同時実行数などの処理量の上限を決める・見直す時は、コードを書かない設計・計画・レビューでも `agent-basics:coding-standards/references/implementation-time.md` の「処理量の上限の根拠」を読む。
 - 文字コード・改行・BOMを扱う時（入出力、ZIPのファイル名、Unicodeの正規化と比較など）と、識別子やアカウントを大文字小文字を区別せずに比べる処理を実装・レビューする時は、`agent-basics:coding-standards/references/encoding.md` を読む。
   書込ツールが改行やBOMを変える場面と、比較の正規化の決まりがそこにあるため。
 - 依存パッケージ、コンテナーイメージ、言語処理系、CI・自動ビルドのツールやactionのバージョン指定を選ぶ・変える作業を起草・計画・実装・レビューする時は、`agent-basics:coding-standards/references/dependency-management.md` を読む。

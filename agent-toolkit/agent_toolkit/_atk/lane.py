@@ -140,6 +140,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=(
             "JSONのplans/wisは{name,commands:[argv,...]}の順序付き配列、verificationはargv配列。"
             "任意のverification_recordsは同じHEAD・argv・cwd・実行条件で成功した実行記録JSONの絶対パス配列。"
+            "任意のverification_input_filesは範囲検証が候補外から読む入力と内側で呼ぶ実行ファイルの絶対パス配列。"
+            "入力が変化したか同定できない場合は範囲検証を再実行する。"
             "計画なしはplans:[]。保存済みplansはcommands:[]とsaved:ABS、延期wisはcommands:[]。"
             "lane_started_atは最初のレーン開始時刻（時差付きISO 8601）。plans/wisのargvの"
             "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}と{{expand-file:ABS}}を確定値で展開する。"

@@ -498,6 +498,11 @@ def _append(path: Path, text: str) -> None:
         "agent_toolkit/_agents_server/tool_descriptions.py",
         "agent_toolkit/_agents_server/state.py",
         "scripts/review_second_round.py",
+        "scripts/session_evidence_extract.py",
+        "scripts/session_evidence_tool_calls_records.py",
+        "scripts/session_evidence_stats.py",
+        "agent_toolkit/_common/session_family.py",
+        "agent_toolkit/_common/record_metadata_index.py",
     ],
 )
 def test_index_reuses_values_after_unrelated_code_changes(tmp_path, capsys, copied_sources, unrelated):
@@ -519,11 +524,10 @@ def test_index_reuses_values_after_unrelated_code_changes(tmp_path, capsys, copi
     "related",
     [
         "scripts/draft_review_rounds.py",
-        "scripts/session_evidence_extract.py",
-        "scripts/session_evidence_tool_calls_records.py",
-        "scripts/session_evidence_extract_common.py",
+        "scripts/session_evidence_calls.py",
+        "scripts/session_evidence_execution.py",
+        "agent_toolkit/_common/session_record_data.py",
         "agent_toolkit/_common/agy_records.py",
-        "agent_toolkit/_common/runtime_inserted.py",
     ],
 )
 def test_index_reparses_records_after_extraction_code_changes(tmp_path, capsys, copied_sources, related):
@@ -544,7 +548,7 @@ def test_index_reparses_records_after_extraction_code_changes(tmp_path, capsys, 
 def test_index_version_tracks_every_import_used_for_extraction():
     """本モジュールのimportを加えたら、抽出に使うかを判定してこの一覧と`_index_version`を直す。
 
-    抽出に使うスクリプトは`_EXTRACTION_SCRIPTS`へ、値だけを使う定数は`_index_version`の定数へ加える。
+    抽出に使うモジュールは`_EXTRACTION_MODULES`へ、値だけを使う定数は`_index_version`の定数へ加える。
     抽出に使わないものだけを`unused`へ加える。pyfltr: allow-comment
     """
     tree = ast.parse(Path(draft_review_rounds.__file__).read_text(encoding="utf-8"))
@@ -561,8 +565,9 @@ def test_index_version_tracks_every_import_used_for_extraction():
     }
     constants = {"agent_toolkit._agents_server.wait_summary", "agent_toolkit._common.agents_server_tools.MCP_NAMESPACES"}
     unused = {"agent_toolkit._common.derived_index", "agent_toolkit._common.state_paths"}
-    scripts = {name for name in local if name.split(".")[0] in draft_review_rounds._EXTRACTION_SCRIPTS}  # pylint: disable=protected-access
-    assert local - scripts == constants | unused
+    roots = draft_review_rounds._EXTRACTION_MODULES  # pylint: disable=protected-access
+    extraction = {name for name in local if any(name == root or name.startswith(root + ".") for root in roots)}
+    assert local - extraction == constants | unused
 
 
 def test_index_retries_only_unreadable_records(tmp_path, monkeypatch, capsys):

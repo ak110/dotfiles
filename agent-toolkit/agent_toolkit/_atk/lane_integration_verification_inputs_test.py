@@ -95,3 +95,74 @@ def test_integration_reuses_only_identified_unchanged_ignored_tree(
         assert reason in stderr and "必須検査を一度実行します" in stderr
         if change == "content":
             assert "after" in pathlib.Path(result["stdout_path"]).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("external", ["same", "changed", "missing", "mutated-during-run"])
+def test_resumed_integration_reuses_range_but_retries_project_verification(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], external: str
+) -> None:
+    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selection, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    target = git_repository.git_output(repo, "rev-parse", "HEAD")
+    range_calls = tmp_path / "range-calls"
+    project_calls = tmp_path / "project-calls"
+    external_targets = tmp_path / "targets"
+    if external != "missing":
+        external_targets.write_text("before", encoding="utf-8")
+    project = [
+        sys.executable,
+        "-c",
+        "from pathlib import Path; import sys; counter = Path(sys.argv[1]); "
+        "counter.write_text((counter.read_text() if counter.exists() else '') + 'x'); "
+        "raise SystemExit(counter.read_text() == 'x')",
+        str(project_calls),
+    ]
+    (worktree / "pyproject.toml").write_text(
+        "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(project) + "\n", encoding="utf-8"
+    )
+    head = git_repository.commit_all(worktree, "合成候補の必須検証")
+    checker = [
+        sys.executable,
+        "-c",
+        "from pathlib import Path; import sys; targets, counter = map(Path, sys.argv[1:3]); "
+        "print(targets.read_text() if targets.exists() else '入力なし'); "
+        "if_first = sys.argv[3] == 'mutated-during-run' and not counter.exists(); "
+        "targets.write_text('after') if if_first else None; "
+        "counter.write_text((counter.read_text() if counter.exists() else '') + 'x')",
+        str(external_targets),
+        str(range_calls),
+        external,
+    ]
+    manifest = _write_empty_finalization_manifest(tmp_path)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    manifest.write_text(
+        json.dumps({**data, "verification": [checker], "verification_input_files": [str(external_targets)]}),
+        encoding="utf-8",
+    )
+    args = _integration_args(record, repo, manifest, head)
+    clock = time.time_ns
+    monkeypatch.setattr(verification_inputs.time, "time_ns", lambda: clock() + 2_000_000_000)
+    code, state, stderr = _invoke(capsys, *args)
+    assert code != 0 and state["failed_step"] == "verification-project-0", stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == target
+    assert range_calls.read_text() == project_calls.read_text() == "x"
+    saved = state["results"]["verification-0"]["record_path"]
+    inputs = json.loads(pathlib.Path(saved).read_text(encoding="utf-8"))["verification_inputs"]
+    if external in {"missing", "mutated-during-run"}:
+        assert inputs is None
+    else:
+        assert str(external_targets) in inputs
+    if external == "changed":
+        external_targets.write_text("after", encoding="utf-8")
+    code, resumed, stderr = _invoke(capsys, *args)
+    assert code == 0 and resumed["phase"] == "finalized", stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
+    assert project_calls.read_text() == "xx"
+    result = resumed["results"]["verification-0"]
+    if external == "same":
+        assert result["reused_from"] == saved and range_calls.read_text() == "x"
+    else:
+        assert "reused_from" not in result and range_calls.read_text() == "xx"
+        if external == "changed":
+            assert "after" in pathlib.Path(result["stdout_path"]).read_text(encoding="utf-8")

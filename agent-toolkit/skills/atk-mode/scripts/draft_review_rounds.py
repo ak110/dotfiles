@@ -15,8 +15,8 @@ import filelock
 from agent_toolkit._agents_server import wait_summary
 from agent_toolkit._common import derived_index, state_paths
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
-from session_evidence_extract import _load_records, _record_timestamp
-from session_evidence_tool_calls_records import _record_tool_calls, _recorded_input, _recorded_result
+from agent_toolkit._common.session_record_data import _load_records, _record_timestamp
+from session_evidence_calls import _record_tool_calls, _recorded_input, _recorded_result
 
 _FIELD = re.compile(r"^\s*(?:-\s+)?(要求識別子|判定|確認段階|対象資料):[ \t]*(.*?)\s*$")
 _WRAPPED_CALL = re.compile(r"\btools\.mcp__agents_server__(start|send_message|wait)\s*\(")
@@ -405,7 +405,7 @@ def _extract(path: Path) -> _Record | None:
 _INDEX_MAX_BYTES = 64 * 1024 * 1024
 _CHECKPOINT_RECORDS = 256
 _SCRIPT_ROOT = Path(__file__).resolve().parent
-_EXTRACTION_SCRIPTS = ("session_evidence_extract", "session_evidence_tool_calls_records")
+_EXTRACTION_MODULES = ("agent_toolkit._common.session_record_data", "session_evidence_calls")
 
 
 def _index_version() -> str:
@@ -413,7 +413,7 @@ def _index_version() -> str:
 
     本モジュールの推移的なimportを全て辿ると、`wait_summary`などを経て抽出に使わない約200モジュールが入り、
     関係の無い変更のたびに全記録を解析し直すことになる。そこで、本モジュール、記録の読み取りと呼出しの復元に使う
-    `_EXTRACTION_SCRIPTS`の推移的なimport、抽出が値だけを使う定数を指紋に含める。
+    `_EXTRACTION_MODULES`の推移的なimport、抽出が値だけを使う定数を指紋に含める。
     importを加える時の判定は`draft_review_rounds_test`の一覧で強制する。pyfltr: allow-comment
     """
     constants = [
@@ -423,7 +423,7 @@ def _index_version() -> str:
         list(MCP_NAMESPACES),
     ]
     own = hashlib.sha256((_SCRIPT_ROOT / Path(__file__).name).read_bytes()).hexdigest()
-    scripts = [derived_index.code_version(name, script_root=_SCRIPT_ROOT) for name in _EXTRACTION_SCRIPTS]
+    scripts = [derived_index.code_version(name, script_root=_SCRIPT_ROOT) for name in _EXTRACTION_MODULES]
     return _hash_text(json.dumps([own, constants, scripts], ensure_ascii=False))
 
 

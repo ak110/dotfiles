@@ -12,8 +12,9 @@ Drizzleで実装する担当が移行とクエリの境界を定め、ユーザ�
 ## マイグレーション運用
 
 - 本番のマイグレーションは、`drizzle-kit generate`によるSQLの生成と`drizzle-kit migrate`による適用の2段階に分け、生成物（`drizzle/`の`*.sql`と`snapshot.json`）をGitへcommitする。
-- `drizzle-kit push`は履歴が残らないため、ローカルの試作だけで使う。
-- 本番へ適用する専用の設定ファイル（例: `drizzle-prod.config.ts`）を用意し、`migrate`の`--config`で切り替える。
+- `drizzle-kit push`は履歴が残らないため、データを再生成でき、移行履歴を必要としない隔離環境に限る。
+- 本番への適用では、検証環境と接続先を取り違えない構成にする。
+  必要なら、専用の設定ファイルを`migrate`の`--config`で指定する。
 
 ## クエリとトランザクション
 

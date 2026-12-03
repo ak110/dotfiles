@@ -2,7 +2,7 @@
 
 この資料は振り返りの担当が候補と通読で見つけた事象を、欠陥、費用の改善、正常な操作に分ける基準を示す。
 同じスキルの`agent-toolkit:review-session/references/review-session-analysis.md`の工程3で使う。
-本書の送り先の「原因と対策」「規範の未適用と目的逸脱」は、`agent-toolkit:review-session/references/review-session-analysis.md`の節を指す。
+本書の送り先の「原因と対策」「規範の未適用と目的逸脱」は、`agent-toolkit:review-session/references/review-session-analysis-judgment.md`の節を指す。
 
 ## 一次選別
 
@@ -25,7 +25,10 @@
   反復は実際のログで確かめ、発生したセッションの数と条件を残す。
   正常な入力検査や意図した試行の失敗は誤りとせず、根拠を残す。
   同じ検査コマンドが別々の呼び出しで同じ違反（パス・WI名・数値を除いた診断の1行）を2回以上示した場合は、
-  失敗を誤りに数えず、記載要求を見直す候補として「規範の未適用と目的逸脱」へ渡す。
+  記載要求を見直す候補として「規範の未適用と目的逸脱」へ渡す。
+  診断と実入力を照合し、検査が正しく止めた別々の不備は誤りとして記録する。
+  同じ不備への診断の反復は別の誤りに数えない。
+  前の期間と件数を比べる時は、両方を同じ基準で数える。
   候補、`bundle/review-index.jsonl`の`single-failure`、通読で取得した証拠を使い、反復の手掛かりがあるが件数を判断できない場合だけ、
   `atk run-script session-review-evidence -- <対象の指定> --tool-calls --failure-fixed-string <違反の行の固定部分>`で照会する。
   対象の記録と検査コマンドを照合し、同じ呼び出し内の重複は1回に数える。

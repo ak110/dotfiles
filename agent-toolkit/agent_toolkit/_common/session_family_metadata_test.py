@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._common import session_family as family
+from agent_toolkit._common import session_record_data
 from agent_toolkit._common.session_family import (
     _agents_server_call_ids,
     _collect_records,
@@ -104,7 +105,7 @@ def test_metadata_extracts_references_without_body_loader(
     def forbidden(*_args: Any, **_kwargs: Any) -> Any:
         pytest.fail("メタ索引が全量本文の読込を使用した")
 
-    monkeypatch.setattr(family, "_load_records_checked", forbidden)
+    monkeypatch.setattr(session_record_data, "_load_records_checked", forbidden)
     monkeypatch.setattr(Path, "read_bytes", forbidden)
     meta = _scan_record_metadata(path)
     assert meta.failure is None

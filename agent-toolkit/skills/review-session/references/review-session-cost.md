@@ -27,7 +27,7 @@ CIを扱った時は`agent-toolkit:review-session/references/review-session-ci.m
   不足する証拠の取得では、手作業、既存記録の一時抽出、継続費を含む常設収集を比べる。
 
 費用の比較の採否は、正常完了、エラーからの回復、工程が必須であることとは別に、成果と作業量の比較で決める。
-改善が必要な利用側があり実質的な効果が見込める案は、`agent-toolkit:review-session/references/review-session-analysis.md`の「原因と対策」へ送る。
+改善が必要な利用側があり実質的な効果が見込める案は、`agent-toolkit:review-session/references/review-session-analysis-judgment.md`の「原因と対策」へ送る。
 現状維持なら、代替案より妥当とした根拠を振り返り結果報告の`### 対策を見送った問題`に残し、確認の結論は同じ報告の`費用確認`の行に1行で書く。
 
 大出力の点検では、準備が書く「大出力の点検上位」と「退避された大出力」を見直し、上位の外の結果も全量の集計から照会する。
@@ -37,7 +37,7 @@ CIを扱った時は`agent-toolkit:review-session/references/review-session-ci.m
 
 ### 通読で使う比較
 
-記録全体を通読する時の比較の観点は、`agent-toolkit:review-session/references/review-session-analysis.md`の「通読で使う比較」が持つ。
+記録全体を通読する時の比較の観点は、`agent-toolkit:review-session/references/review-session-analysis-judgment.md`の「通読で使う比較」が持つ。
 通読で費用の判断材料を得た作業は、本書「コストの無駄の確認」の比較と採否を再利用する。
 例えば次の作業は、品質を保ったまま作業量を減らす余地を比べる。
 
@@ -50,7 +50,7 @@ CIを扱った時は`agent-toolkit:review-session/references/review-session-ci.m
 ## 規範適用による目的逸脱
 
 規範に従った結果、処理の停止、差し戻し、空転、不要な反復、過大な読み込みや準備が生じた事象を扱う。
-規範が適用されなかった事象との切り分けと、記録の照会による判定は、`agent-toolkit:review-session/references/review-session-analysis.md`の「規範の未適用と目的逸脱」で行う。
+規範が適用されなかった事象との切り分けと、記録の照会による判定は、`agent-toolkit:review-session/references/review-session-analysis-judgment.md`の「規範の未適用と目的逸脱」で行う。
 前提の評価にはbugfixの「規範に従った結果の失敗」を適用し、条文の緩和・削除・一般化と追加を同じ軸で比べる。
 正常に完了した作業でも、読み込み、準備、検収、後始末の作業量を成果と比べ、規範が求める工程を簡略化できないかを検討する。
 
@@ -205,8 +205,9 @@ atk run-script session-review-evidence -- --stats --saved-plan "$plan" --saved-r
 - 超過しなかった時は、証拠から改善提案の要否を判断し、照会と候補の比較の経過を証拠に残す。
   不具合が確認済みで対策を特定できなければ、振り返りの分析の工程4で調査の要求にする。
   欠陥ではない費用・所要時間だけの改善で見送る場合は、理由の結論と根拠の再取得先を`### 対策を見送った問題`に書く。
-- 超過した時は再発防止の対象とし、律速区間へ直接作用する対策を確定する。
-  原因か方式を確定できなければ、観測した超過と次に確かめる問いを調査の要求にする。
+- 超過した時も律速区間の原因と介入できる範囲を確かめ、効果と負担を比べて対処を決める。
+  追加の調査や対策が必要なら、観測した超過と原因か次に確かめる問いを示す。
+  改善できる原因がなければ、その根拠を残す。
 - 今回の律速区間への処置は、AWI化の基準など別の対象への先行の回答と分けて確定し、先行の回答はその質問が対象とした要求にだけ当てはめる（confirm-with-userの「原文からの具体化を要する軸」）。
 - 新しい律速の原因は、過去の不採用の判断や既存AWIの有無によらず、原因を解消する効果で採否を決める。
   既知の原因を既存の作業項目が扱う場合も、それを理由に所要時間の分析を終える前に、その項目の状態を確かめる。
