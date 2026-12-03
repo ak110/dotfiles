@@ -244,10 +244,11 @@ def finalization_values(state: dict[str, typing.Any], started: datetime.datetime
     }
 
 
-def expand(record: dict[str, typing.Any], values: dict[str, str] | None, argv: list[str]) -> list[str]:
+def expand(record: dict[str, typing.Any], values: dict[str, str] | None, argv: list[str], *, key: str = "") -> list[str]:
     if values:
         argv = _expand_finalization_values(record, values, argv)
-    if argv:
+    # 計画保存は証拠と照合するargvを保持し、実行時に現行CLIへ切り替える。  # pyfltr: allow-comment
+    if argv and lane_plan_save.arguments(key, argv) is None:
         program = pathlib.Path(argv[0])
         if program.is_absolute() and program.parts[-2:] == ("scripts", "atk") and not program.exists():
             return atk_script(*argv[1:])
@@ -299,17 +300,18 @@ def integration_command(
     timeout: float | None,
     shared_slot: bool | None = None,
 ) -> None:
-    if key in state["completed"]:
+    plan_args = lane_plan_save.arguments(key, argv)
+    if key in state["completed"] and plan_args is None:
         return
     recovered, environment, error = lane_plan_save.prepare(record, state, key, argv)
     if error is not None:
         raise IntegrationStepError(error, state, record["record_path"], key)
-    if recovered:
+    if recovered or key in state["completed"]:
         return
     is_verification = key.startswith("verification-")
     require_slot = is_verification if shared_slot is None else shared_slot
     observed, code, failure = run_command.execute(
-        argv,
+        atk_script(*plan_args) if plan_args is not None else argv,
         cwd,
         timeout,
         verification=require_slot,
@@ -318,12 +320,16 @@ def integration_command(
     )
     observed = _lane_records.persist_observed(record, key, observed)
     state.setdefault("results", {})[key] = observed
-    if code == 0:
+    if code == 0 and plan_args is None:
         state["completed"].append(key)
     _lane_records.save(pathlib.Path(record["record_path"]), record)
     if code:
         message = f"統合の{key}が終了{code}: {failure or observed['record_path']}。同じlane integrateで再開する"
         raise IntegrationStepError(message, state, record["record_path"], key)
+    if plan_args is not None:
+        evidence = pathlib.Path(state["plan_saves"][key]["evidence"])
+        if error := lane_plan_save.finish(record, state, key, plan_args, evidence, saved_state="local"):
+            raise IntegrationStepError(error, state, record["record_path"], key)
 
 
 def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[tuple[list[str], bool]]:
@@ -568,7 +574,14 @@ def plan_check_location(argv: list[str], cwd: pathlib.Path, common_dir: str) -> 
     if "wi-processing-list-check" not in argv:
         return argv, cwd
     declared: set[str] = set()
-    for value in argv:
+    after_prior_option = False
+    for value in argv[argv.index("wi-processing-list-check") + 1 :]:
+        if after_prior_option:
+            after_prior_option = False
+            continue
+        if value == "--prior-plan":
+            after_prior_option = True
+            continue
         path = pathlib.Path(value)
         if path.suffix != ".md" or not path.is_absolute() or not path.is_file():
             continue

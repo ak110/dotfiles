@@ -39,8 +39,19 @@ def test_plan_check_runs_in_plan_target_repo(
     unrelated = git_repository.init_repository(tmp_path / "unrelated", initial_branch="main", commit_message="別")
     expected = inner if declared == "inner" else worktree
     plan = _plan(tmp_path / "plan.md", inner if declared == "inner" else unrelated)
+    prior = _plan(tmp_path / "prior.md", repo)
     head = git_repository.commit_all(worktree, "成果")
-    check = [sys.executable, "-c", _PROBE, "wi-processing-list-check", "--", "--work-dir", str(worktree)]
+    check = [
+        sys.executable,
+        "-c",
+        _PROBE,
+        "wi-processing-list-check",
+        "--",
+        "--prior-plan",
+        str(prior),
+        "--work-dir",
+        str(worktree),
+    ]
     manifest = tmp_path / "integration.json"
     manifest.write_text(
         json.dumps(
