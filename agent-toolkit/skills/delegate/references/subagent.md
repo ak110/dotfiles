@@ -178,7 +178,7 @@ turnの予算・時間・ツールの回数枠の自己推定は根拠になら�
 
 - 結果は同スキルの「結果の記録と報告」に従って返し、即時通知には本書「確認事項の即時通知」の手段を使う。
 - 内部の残量・速度・待ちと構成の変更は、求められた時か見込みが変わった時に書く。
-  所要時間の受け渡しは`agent-toolkit:delegate/references/delegation-waiting.md`「成果物側の観測」に従う。
+  所要時間の受け渡しは`agent-toolkit:delegate/references/delegation-wait-monitoring.md`「成果物側の観測」に従う。
 
 ## 返却と終了
 
