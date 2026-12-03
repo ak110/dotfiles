@@ -74,6 +74,11 @@ def _workflow_job_names() -> set[str]:
     "evidence",
     [
         "complete",
+        "observed-attempt",
+        "plugin-failed",
+        "plugin-running",
+        "retired-lint-failed",
+        "rust-step-missing",
         "unexpanded-skipped",
         "unexpanded-in-progress",
         "unexpanded-failure",
@@ -114,7 +119,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
         "rust-lint": "Rust検証の実行",
     }
     for job in jobs:
-        if job["name"].startswith("statusline-build ("):
+        if job["name"] == "plugin-version" or job["name"].startswith("statusline-build ("):
             job["conclusion"] = "skipped"
         if step := selected.get(job["name"]):
             job["steps"] = [{"name": step, "conclusion": "success"}]
@@ -129,6 +134,27 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
                 "conclusion": None if conclusion == "in-progress" else conclusion,
             }
         )
+    elif evidence in {"observed-attempt", "retired-lint-failed"}:
+        jobs[:] = [job for job in jobs if not job["name"].startswith("statusline-build (")]
+        jobs.extend(
+            [
+                {"name": "statusline-build (${{ matrix.os }})", "status": "completed", "conclusion": "skipped"},
+                {
+                    "name": "pylint (3.15) (cross-module)",
+                    "status": "completed",
+                    "conclusion": "success" if evidence == "observed-attempt" else "failure",
+                },
+            ]
+        )
+        assert len(jobs) == 23
+    elif evidence in {"plugin-failed", "plugin-running"}:
+        plugin = next(job for job in jobs if job["name"] == "plugin-version")
+        if evidence == "plugin-running":
+            plugin.update(status="in_progress", conclusion=None)
+        else:
+            plugin["conclusion"] = "failure"
+    elif evidence == "rust-step-missing":
+        next(job for job in jobs if job["name"] == "rust-lint")["steps"].clear()
     elif evidence == "unknown-skipped":
         jobs.append({"name": "other-build (${{ matrix.os }})", "status": "completed", "conclusion": "skipped"})
     elif evidence == "missing":
@@ -163,7 +189,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
     monkeypatch.setattr(ci_owner, "_second_parent_for_reuse", lambda _sha: second)
     output = _owner_input(tmp_path, monkeypatch, "master-sha")
     ci_owner.main()
-    reuses = evidence in {"complete", "unexpanded-skipped"}
+    reuses = evidence in {"complete", "observed-attempt", "unexpanded-skipped"}
     assert output.read_text(encoding="utf-8").splitlines()[0] == f"owns={str(not reuses).lower()}"
 
 
