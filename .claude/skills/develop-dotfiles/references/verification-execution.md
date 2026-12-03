@@ -175,7 +175,7 @@ Node検証など通常pytestの対象は`cross_contracts`に出るので、通�
 名称の言及だけでは結び付けない。
 
 レーンを統合する時は、候補をcommitし、作業ツリー外の未作成の索引の絶対パスを `DOTFILES_INTEGRATION_EVIDENCE` に指定する。
-`UV_PYTHON` は設定せず、同じ起動部分・環境で次の2操作を行う。
+`UV_PYTHON` は設定せず、次の2コマンドを同じ起動部分・環境から実行する。
 
 ```text
 atk lane verify-project --record <所有登録> --target-worktree <統合先の絶対パス> --base <統合先の完全OID> --candidate-head <候補の完全OID> --mode prepare
