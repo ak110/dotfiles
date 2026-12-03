@@ -77,8 +77,8 @@ CIを扱った時は`agent-toolkit:review-session/references/review-session-ci.m
 | batch | 分析記録の「開始時刻」。準備の時間も区間に入る |
 | batchで準備区間と分析区間の内訳が律速の判定に必要な場合 | `atk run-script session-review-evidence -- --claude-session-id <自身のセッションID> --elapsed-until <終点の時刻>`が返す`start`（Codexでは`--claude-session-id`の代わりに`--codex-thread-id <自身のthread ID>`） |
 | batchの再開 | 分析記録の「開始時刻」。中断の時間も経過に含まれるため、そのことを報告に注記する |
-| 通常（Claude Code） | `atk run-script session-review-evidence -- --claude-session-id <自身のセッションID> --tool-calls --tool Skill --input-regex 'review-session'`が返す`tool-call`の`timestamp`。該当が無ければ`--user-events --user-match-fixed review-session`が返す発話の時刻、それも無ければ`--elapsed-until`の`start`を使い、そのことを報告に注記する |
-| 通常（Codex） | `atk run-script session-review-evidence -- --codex-thread-id <自身のthread ID> --user-events --user-match-fixed review-session`が返す発話の時刻。該当が無ければ`--elapsed-until`の`start`を使い、そのことを報告に注記する |
+| 通常（Claude Code） | `atk run-script session-review-evidence -- --claude-session-id <自身のセッションID> --tool-calls --tool Skill --input-regex 'review-session'`が返す`tool-call`の`timestamp`。該当が無ければ`--user-events --user-match-fixed review-session`の保存先のJSONLで確認した発話の時刻、それも無ければ`--elapsed-until`の`start`を使い、そのことを報告に注記する |
+| 通常（Codex） | `atk run-script session-review-evidence -- --codex-thread-id <自身のthread ID> --user-events --user-match-fixed review-session`の保存先のJSONLで確認した発話の時刻。該当が無ければ`--elapsed-until`の`start`を使い、そのことを報告に注記する |
 
 目標の用途は、超えた時に所要時間の改善案を必須とする判断に限り、必要な調査の範囲、順序、省略、先送り、停止は目標と切り離して決める。
 この基準は、メインの実行区間、レーンの内部、公開と検証の区間、振り返り自体のいずれにも当てはめる。

@@ -6,14 +6,10 @@ _HEAD_LENGTH = 60
 """本文の冒頭として表示する文字数。発話を選ぶ手掛かりに足り、1件1行に収まる長さとする。"""
 
 
-def summarize_saved_user_events(path: pathlib.Path) -> None:
-    """保存ファイルの`kind`が`user`の行ごとに、記録位置と本文の冒頭を保存ファイルと同じ順で1行ずつ表示する。
-
-    記録位置は`record=<record> line=<line>`で示す。`--claude-session-id`で照会した`record`は
-    `claude:<セッションID>`のようにコロンを含み、`<record>:<line>`では区切りと区別できないためである。
-    `user`の行が無い場合は`発話: 0件`を表示し、保存ファイルを開かずに件数を判別できるようにする。
-    """
-    lines: list[str] = []
+def summarize_saved_user_events(path: pathlib.Path, remaining: int) -> None:
+    count = 0
+    size = 0
+    shown: list[tuple[str, int]] = []
     with path.open(encoding="utf-8", newline="") as stream:
         for raw in stream:
             try:
@@ -22,15 +18,36 @@ def summarize_saved_user_events(path: pathlib.Path) -> None:
                 continue
             if not isinstance(event, dict) or event.get("kind") != "user":
                 continue
+            count += 1
+            if count != len(shown) + 1:
+                continue
             text = event.get("text")
-            lines.append(
-                f"発話: record={event.get('record')} line={event.get('line')} {_head(text if isinstance(text, str) else '')}"
+            line = (
+                f"発話: record={event.get('record')} line={event.get('line')} {_head(text if isinstance(text, str) else '')}\n"
             )
-    if not lines:
+            line_size = len(line.encode("utf-8"))
+            if size + line_size <= remaining:
+                shown.append((line, line_size))
+                size += line_size
+    if count == 0:
         print("発話: 0件")
         return
-    for line in lines:
-        print(line)
+    if count == len(shown):
+        print("".join(line for line, _ in shown), end="")
+        return
+    heading = f"発話: 全{count}件\n"
+    guide = (
+        """次の操作: `jq -c 'select(.kind == "user")' -- "<保存先の絶対パス>" | sed -n '1,20p'` のように、"""
+        "保存先から必要な範囲を読む\n"
+    )
+    remaining -= len((heading + guide).encode("utf-8"))
+    print(heading, end="")
+    for line, line_size in shown[:_MATCH_LIST_LIMIT]:
+        if line_size > remaining:
+            break
+        print(line, end="")
+        remaining -= line_size
+    print(guide, end="")
 
 
 _MATCH_LIST_LIMIT = 20
@@ -45,7 +62,7 @@ _RECORD_COUNT_LIMIT = 10
 """記録ごとの件数を件数順に示す記録数の上限。残りの記録は件数の合計だけを示す。"""
 
 
-def summarize_saved_matches(path: pathlib.Path) -> None:
+def summarize_saved_matches(path: pathlib.Path, _remaining: int) -> None:
     count = 0
     empty = False
     shown: list[str] = []

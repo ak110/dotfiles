@@ -4,6 +4,7 @@ import pathlib
 import sys
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.output_file import save_text
 from agent_toolkit._atk.wi import attachments, background_sync
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
@@ -68,6 +69,38 @@ class _ShowOutput:
     def finish(self) -> None:
         if self.user_fields is not None and self.without_field:
             self.user_fields.append(f"記入欄なし: {self.without_field}件")
+
+
+def report_saved_user_fields(path: pathlib.Path, remaining: int, fields: list[str]) -> None:
+    if not fields:
+        return
+    listing = "\n".join(fields) + "\n"
+    if len(listing.encode("utf-8")) <= remaining:
+        print(listing, end="")
+        return
+    try:
+        index = save_text(listing, lambda: path.parent, filename="user-fields.txt")
+    except OSError as error:
+        _outcome.report_failure(
+            f"記入欄の索引を保存できなかった: {error}",
+            next_action="保存先の権限と空き容量を確かめ、対象を絞って再実行してください",
+        )
+        raise SystemExit(1) from error
+    without_field = fields[-1] if fields[-1].startswith("記入欄なし:") else ""
+    count = len(fields) - bool(without_field)
+    heading = f"記入欄あり: 全{count}件\n"
+    if without_field:
+        heading += without_field + "\n"
+    guide = f"記入欄の索引: {index}\n次の操作: 索引でファイル名を探し、保存先の本文を索引の開始行から読む\n"
+    remaining -= len((heading + guide).encode("utf-8"))
+    print(heading, end="")
+    for field in fields[: min(count, 20)]:
+        size = len(field.encode("utf-8")) + 1
+        if size > remaining:
+            break
+        print(field)
+        remaining -= size
+    print(guide, end="")
 
 
 def _summary_line(text: str, kind: str | None) -> str:
