@@ -21,7 +21,8 @@ description: >
 
 1. 起動入力か通知にある「起動コマンドが判定した次にやること」と、コマンド側の記録（`atk config repos list`の登録、`atk agents list`の配下、WIキュー、選定原本、公開担当の返却）を読む。
    起動入力が引き継ぎ記録を示せば、process-wiのall-reposの「統括の交代」の手順3で配下を引き取ってから進む。
-   作業契約と進捗点検にある未処理の是正は、応急処置の結果と区別して、作業記録から次の操作を確かめる。
+   作業契約と進捗点検にある未処理の是正は、応急処置の結果と区別する。
+   新規配分、交代、待機の前に、残った行の作業記録で次の操作を確かめる。
    項目（rotate、publish、release_check、version_mismatch、new_work）と`abort`・追加指示の通知を受けたら、処置を項目ごとの表で選ぶ。
    表は`agent-toolkit:process-loop/references/orchestrator-runtime.md`「次にやることの項目」にあり、読む資料も示す。
 2. 処理可能なWIを選定し、レーンへ配分する。

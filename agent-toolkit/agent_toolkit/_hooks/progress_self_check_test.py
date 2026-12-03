@@ -481,11 +481,11 @@ def test_process_loop_periodic_recheck_reports_each_open_correction(monkeypatch,
     prefix = "## 完遂事項\n\n"
     first = "- 未処理の是正: 配分（作業記録A）\n"
     second = "- 未処理の是正: 報告（作業記録B）\n"
-    ignored = "\n## 守る制約\n\n- 未処理の是正: 対象外（作業記録C）\n"
+    ignored = "\n```md\n- 未処理の是正: 例（作業記録D）\n```\n\n## 守る制約\n\n- 未処理の是正: 対象外（作業記録C）\n"
     path.write_text(prefix + first + second + ignored, encoding="utf-8")
     initial = _due_notice(sid)
     assert first.strip() in initial and second.strip() in initial
-    assert "作業記録C" not in initial
+    assert "作業記録C" not in initial and "作業記録D" not in initial
     path.write_text(prefix + second + ignored, encoding="utf-8")
     later = _due_notice(sid)
     assert second.strip() in later

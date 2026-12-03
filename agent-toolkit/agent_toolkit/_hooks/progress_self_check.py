@@ -501,7 +501,8 @@ def _corrections_notice(session_id: str) -> str:
         body = path.read_text(encoding="utf-8")
     except OSError, UnicodeError:
         return f"\n未処理の是正は未確認。作業契約を読み直す: {path}"
-    lines = markdown_headings.last_h2_section_lines(body, "完遂事項") or ()
+    section = markdown_headings.last_h2_section_lines(body, "完遂事項") or ()
+    lines = markdown_headings.without_literal_blocks("\n".join(section)).splitlines()
     prefix = "- 未処理の是正: "
     pending = [line for line in lines if line.startswith(prefix) and line.removeprefix(prefix).strip()]
     if not pending:
