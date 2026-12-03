@@ -76,6 +76,13 @@ def _publish_test_distribution(environment: dict[str, str], cwd: pathlib.Path, r
 
 @contextlib.asynccontextmanager
 async def _stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]) -> AsyncGenerator[ClientSession]:
+    with service_lifetime.guard(tmp_path) if os.name == "nt" else contextlib.nullcontext():
+        async with _owned_stdio_client(tmp_path, host_environment) as client:
+            yield client
+
+
+@contextlib.asynccontextmanager
+async def _owned_stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]) -> AsyncGenerator[ClientSession]:
     plugin_root = pathlib.Path(__file__).resolve().parents[2]
     env = {
         key: value
@@ -99,6 +106,9 @@ async def _stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]
     registry_dir = _publish_test_distribution(env, tmp_path, plugin_root)
     try:
         with anyio.fail_after(20):
+            if os.name == "nt":
+                caller = runtime_environment.CallerContext(env, tmp_path)
+                existing = await anyio.to_thread.run_sync(service_forward.ensure_service, caller, plugin_root)
             async with stdio_client(params) as streams:
                 read, write = streams
                 async with ClientSession(read, write) as client:
@@ -108,9 +118,17 @@ async def _stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]
                     path = registry_dir / "generations.json"
                     registry = json.loads(path.read_text(encoding="utf-8"))
                     target = registry["generations"][registry["current"]]
+                    if os.name == "nt":
+                        assert target["process"] == existing["process"]
                     service = psutil.Process(int(target["process"].split(":", 1)[0]))
                     supervisor = service.parent()
                     assert supervisor is not None and str(path.parent) in supervisor.cmdline()
+                    if os.name == "nt":
+                        while (parent := supervisor.parent()) is not None:
+                            args = parent.cmdline()
+                            if "--agents-service" not in args or str(path.parent) not in args:
+                                break
+                            supervisor = parent
                     assert str(path.parent) in service.cmdline()
                     identity = process_identity.ProcessIdentity.capture(service)
                     yield client
@@ -193,6 +211,50 @@ async def test_stdio_tool_results(tmp_path: pathlib.Path, launcher_environment: 
     assert instance_path.is_file()
     [start_rejected] = [row for row in rows if row["tool"] == "start" and row["phase"] == "end"]
     assert start_rejected["result"] == "invalid_input"
+
+
+@pytest.mark.asyncio
+async def test_stdio_cancellation_waits_for_owned_startup_before_recovery(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = sys.modules[__name__]
+    async_runtime = anyio
+    scope = async_runtime.CancelScope()
+    started, release, published = (threading.Event() for _ in range(3))
+    recovered: list[bool] = []
+
+    def ensure_service(*_args: object) -> dict[str, str]:
+        started.set()
+        assert release.wait(3)
+        published.set()
+        return {"process": "1:1"}
+
+    async def cancel_startup() -> None:
+        assert await async_runtime.to_thread.run_sync(started.wait, 3)
+        scope.cancel()
+        await async_runtime.sleep(0)
+        release.set()
+
+    @contextlib.contextmanager
+    def deadline(_seconds: float) -> Generator[None]:
+        with scope:
+            yield
+        if scope.cancel_called:
+            raise TimeoutError
+
+    monkeypatch.setattr(module, "os", SimpleNamespace(**(vars(os) | {"name": "nt"})))
+    monkeypatch.setattr(module, "anyio", SimpleNamespace(fail_after=deadline, to_thread=async_runtime.to_thread))
+    monkeypatch.setattr(module, "_publish_test_distribution", lambda *_args: tmp_path)
+    monkeypatch.setattr(module, "_stop_mcp_services", lambda _: recovered.append(published.is_set()))
+    monkeypatch.setattr(service_lifetime, "guard", lambda _: contextlib.nullcontext())
+    monkeypatch.setattr(service_forward, "ensure_service", ensure_service)
+    async with async_runtime.create_task_group() as tasks:
+        tasks.start_soon(cancel_startup)
+        with pytest.raises(TimeoutError):
+            async with _stdio_client(tmp_path, {}):
+                pytest.fail("取り消された起動からstdioクライアントを作成した")
+    assert scope.cancel_called
+    assert recovered == [True]
 
 
 @pytest.mark.asyncio
@@ -747,6 +809,33 @@ def test_launcher_check_dependencies_exits_silently(tmp_path: pathlib.Path, laun
             assert not list((server.state_dir / logging_config.INSTANCE_DIRECTORY_NAME).glob("*.jsonl"))
 
 
+def test_recovery_checks_status_only_for_processes_owned_by_the_test(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    namespace = tmp_path / "agent-toolkit" / "services" / "agents-server"
+    checked: list[int] = []
+
+    def status(pid: int) -> str:
+        checked.append(pid)
+        return psutil.STATUS_RUNNING
+
+    processes = {
+        1: SimpleNamespace(pid=1, cmdline=lambda: ["python", "unrelated.py"], status=lambda: status(1)),
+        2: SimpleNamespace(
+            pid=2,
+            cmdline=lambda: ["python", "agent_toolkit/_agents_server/service.py", str(namespace), "socket"],
+            status=lambda: status(2),
+        ),
+    }
+    monkeypatch.setattr(service_lifetime.psutil, "process_iter", lambda: iter(processes.values()))
+    monkeypatch.setattr(service_lifetime.psutil, "Process", processes.__getitem__)
+    identity = object()
+    monkeypatch.setattr(service_lifetime.process_identity.ProcessIdentity, "capture", lambda _: identity)
+
+    assert service_lifetime._targets(tmp_path) == [(2, processes[2], identity)]
+    assert checked == [2]
+
+
 @pytest.mark.parametrize("capture", [False, True], ids=["before-capture", "after-capture"])
 @pytest.mark.cpu_limit(2.0, reason="実MCPの管理サービスを起動し、試験例外後に独立した起動元と本体の終了を待つ。")
 @pytest.mark.timeout(40)
@@ -754,16 +843,24 @@ def test_launcher_reclaims_service_after_test_failure(
     tmp_path: pathlib.Path, launcher_environment: dict[str, str], capture: bool
 ) -> None:
     observed: list[psutil.Process] = []
+    roles: dict[int, dict[int, int]] = {}
     with pytest.raises(RuntimeError, match="試験本体の失敗"), _LaunchedServer(tmp_path, launcher_environment) as server:
         server.initialize(capture_services=capture)
         # pyfltr: allow-comment 回収の検査側が起動引数を観測し、通信試験の世代情報には触れない。
         targets = service_lifetime._targets(tmp_path)
-        observed.extend(process for priority, process, identity in targets if priority > 0 and identity.matches(process))
+        for priority, process, identity in targets:
+            assert identity.matches(process)
+            observed.append(process)
+            if priority > 0:
+                roles.setdefault(priority, {})[process.pid] = process.ppid()
         assert bool(server._services) == capture
         raise RuntimeError("試験本体の失敗")
 
-    assert len(observed) == 2
+    assert roles.keys() == {1, 2}
+    for role in roles.values():
+        assert len([parent for parent in role.values() if parent not in role]) == 1
     assert not process_tree.wait_until_released(observed, timeout=1)
+    assert not service_lifetime._targets(tmp_path)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのシグナル転送と終了状態を検証する")
