@@ -255,6 +255,50 @@ def test_selection_values_with_yaml_syntax_characters_round_trip(
 __all__ = ["fixture_env"]
 
 
+@pytest.mark.parametrize(
+    ("record", "position", "valid"),
+    [
+        ("needs-verify", None, False),
+        ("needs-verify", "なし", False),
+        ("needs-verify", "反映後の観測だけが残る", False),
+        ("needs-verify", "反映後の観測だけが残る（再開記録: AWI本文、計画: plans/2026/12/02-1200_other.md）", False),
+        ("needs-verify", "反映後の観測だけが残る（再開記録: AWI本文の最後の節、計画: 計画なし）", True),
+        ("reimplement", None, True),
+        ("missing", "反映後の観測だけが残る（再開記録: AWI本文、計画: 計画なし）", False),
+        ("plan", "反映後の観測だけが残る（再開記録: AWI本文、計画: plans/2026/12/02-1200_right.md）", True),
+    ],
+)
+def test_generate_checks_latest_observation_record_before_saving(env, tmp_path, capsys, record, position, valid):
+    repo, notes = env
+    name = "20261202-120000-001.md"
+    _awi(notes, name, "`README.md`を変更する。")
+    body = notes / "processing" / name
+    history = "\n## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 計画: "
+    if record != "missing":
+        text = body.read_text(encoding="utf-8")
+        plan = "plans/2026/12/02-1200_right.md" if record == "plan" else "計画なし"
+        text += history + plan + "\n"
+        if record == "reimplement":
+            text += "\n## 反映後の観測の再開記録\n\n- 再開区分: 再実装へ戻す\n- 計画: 計画なし\n"
+        if record == "plan":
+            saved_plan = notes / plan
+            saved_plan.parent.mkdir(parents=True)
+            saved_plan.write_text(plan_fixture.awi_plan(repo=repo, related_wi=((name, "観測"),)), encoding="utf-8")
+        body.write_text(text, encoding="utf-8")
+    row = {"WI": name, "レーン": "lane-01"}
+    if position is not None:
+        row["再開位置"] = position
+    judgment, saved = tmp_path / "judgment.yaml", tmp_path / "result.yaml"
+    judgment.write_text(yaml.safe_dump({"選定": [row]}), encoding="utf-8")
+
+    code = _dispatch(str(judgment), "--generate", "--output", str(saved), "--work-dir", str(repo))
+    report = capsys.readouterr()
+    assert code == (0 if valid else 1), report.err
+    assert saved.exists() == valid
+    if not valid:
+        assert name in report.err and "再開位置" in report.err and "次の操作" in report.err
+
+
 def test_compact_selection_keeps_candidate_scope_and_dependency_order(
     tmp_path: pathlib.Path,
     env: tuple[pathlib.Path, pathlib.Path],

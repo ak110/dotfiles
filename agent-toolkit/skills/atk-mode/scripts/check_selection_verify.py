@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import typing
 
 import selection_contract
 from agent_toolkit._agents_server import admission as _admission
 from agent_toolkit._atk.wi import frontmatter as _wi_frontmatter
+from agent_toolkit._atk.wi import observation_record as _wi_observation
+from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
 from agent_toolkit._git import remote as _git_remote
 from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import selection as _selection
@@ -27,6 +30,7 @@ from check_selection_lanes import (
     _check_lane_stages,
     _check_resume_plan_lanes,
     _completion_estimate,
+    _resume_plan_id,
 )
 from check_selection_loading import (
     _check_allocation_sources,
@@ -34,6 +38,45 @@ from check_selection_loading import (
 )
 
 _NEXT_MISSING_BODY = "`atk wi list`の出力で対象のWIファイル名を確かめ、選定の`WI`をprivate-notesにあるファイル名へ直す"
+_OBSERVATION_RESUME = OBSERVATION_ONLY_RESUME_LINE.removeprefix("- 再開区分: ")
+_OBSERVATION_POSITION = re.compile(rf"{_OBSERVATION_RESUME}（再開記録: .+?、計画: (.+)）")
+
+
+def _observation_assignment_error(name: str, body: str, position: object) -> Violation | None:
+    record = _wi_observation.latest_lines(body)
+    mode = next((line.rstrip() for line in record or () if line.strip()), "")
+    value = position.strip() if isinstance(position, str) else ""
+    if mode != OBSERVATION_ONLY_RESUME_LINE:
+        if value.startswith(_OBSERVATION_RESUME):
+            return Violation(
+                f"{name}: 再開位置は観測のみだが、本文の最後の再開記録は観測のみではない",
+                next_action="本文の最後の再開記録を確かめ、再開位置から観測のみの指定を外す",
+            )
+        return None
+    recorded_plan = next(
+        (line.strip().removeprefix("- 計画:").strip() for line in record or () if line.strip().startswith("- 計画:")),
+        "",
+    )
+    target_plan = recorded_plan.strip("`")
+    form = f"{_OBSERVATION_RESUME}（再開記録: AWI本文の最後の再開記録、計画: {target_plan}）"
+    if target_plan and (match := _OBSERVATION_POSITION.fullmatch(value)):
+        entered_plan = match[1].strip().strip("`")
+        if entered_plan == target_plan:
+            return None
+        if "計画なし" not in {entered_plan, target_plan}:
+            try:
+                if (expected := _resume_plan_id(form)) is not None and _resume_plan_id(value) == expected:
+                    return None
+            except ValueError:
+                pass
+    return Violation(
+        f"{name}: 再開位置が本文の最後の観測再開記録と一致しない: {value or 'なし'}",
+        next_action=(
+            f"再開位置を「{form}」の形にし、本文に保存した計画を同じ値で指定する"
+            if target_plan
+            else "本文の最後の観測再開記録に保存元の計画または「計画なし」を記録してから再開位置を指定する"
+        ),
+    )
 
 
 def check(
@@ -45,6 +88,7 @@ def check(
     selection: dict[str, object] | None = None,
     validate_execution: bool = True,
     merged_wis: frozenset[str] = frozenset(),
+    initial_assignment: bool = False,
 ) -> list[Violation]:
     if selection is None:
         selection = load_selection(selection_file)
@@ -68,7 +112,12 @@ def check(
         checks_new_assignment = (
             awi in merged_wis and decision[_selection.LANE_KEY] != _LANE_NONE and not _is_integrated(decision, integrated_lanes)
         )
-        if not (needs_body_check or checks_new_assignment):
+        checks_observation = checks_new_assignment or (
+            initial_assignment
+            and decision[_selection.LANE_KEY] != _LANE_NONE
+            and not _is_integrated(decision, integrated_lanes)
+        )
+        if not (needs_body_check or checks_observation):
             continue
         try:
             source = _plan_file.find_wi_source(awi, private_notes)
@@ -98,6 +147,8 @@ def check(
                 )
             )
             continue
+        if checks_observation and (error := _observation_assignment_error(awi, body, decision.get("再開位置"))):
+            errors.append(error)
         if not needs_body_check:
             continue
         saved_repo = parsed[0].get("target_repo") if parsed else None

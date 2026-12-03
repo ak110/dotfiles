@@ -229,6 +229,32 @@ def test_public_merge_requires_processing_for_new_assignment(inputs, tmp_path, c
     assert "c.md" in existing.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("target", ["lane-01", "lane-03"])
+def test_public_merge_checks_only_new_observation_assignments(inputs, tmp_path, capsys, target):
+    repo, existing, added = inputs
+    recorded = "\n## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 計画: 計画なし\n"
+    for name in ("a.md", "c.md"):
+        body = tmp_path / "notes" / "processing" / name
+        body.write_text(body.read_text(encoding="utf-8") + recorded, encoding="utf-8")
+    addition = yaml.safe_load(added.read_text(encoding="utf-8"))
+    if target == "lane-03":
+        addition["選定"].extend(additional_active_items(repo, repo.parent / "notes", "lane-04", 8))
+    added.write_text(yaml.safe_dump(addition, allow_unicode=True), encoding="utf-8")
+    mapping = tmp_path / "map.json"
+    mapping.write_text(json.dumps({"lane-03": target, "lane-04": "lane-02"}), encoding="utf-8")
+    before = existing.read_bytes()
+
+    assert _merge_into_existing(repo, existing, added, mapping) == 1
+    report = capsys.readouterr()
+    assert "c.md: 再開位置" in report.err and "a.md: 再開位置" not in report.err
+    assert existing.read_bytes() == before
+
+    addition["選定"][0]["再開位置"] = "反映後の観測だけが残る（再開記録: AWI本文、計画: 計画なし）"
+    added.write_text(yaml.safe_dump(addition, allow_unicode=True), encoding="utf-8")
+    assert _merge_into_existing(repo, existing, added, mapping) == 0, capsys.readouterr().err
+    assert next(row for row in yaml.safe_load(existing.read_bytes())["選定"] if row["WI"] == "c.md")["レーン"] == target
+
+
 def _allocation(assignments: dict[str, str], candidate_count: int = 1) -> dict[str, object]:
     return {
         "候補WI": [*assignments, *(f"unselected-{index}.md" for index in range(candidate_count - len(assignments)))],
