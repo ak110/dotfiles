@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import glob
 import os
 import pathlib
 import re
@@ -255,6 +256,20 @@ def has_archived_codex_record(session_id: str) -> bool:
         return False
     _, archive = codex_record_roots(host_homes.codex_home())
     return bool(_codex_matches(session_id, (archive,), _codex_rollout_name(session_id)))
+
+
+def find_codex_rollout_copies(session_id: str, name: str, *, codex_home: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    """移動先が一意か判定するため、優先順で打ち切らず両方の保存先を探す。 pyfltr: allow-comment"""
+    if (
+        _SESSION_ID_PATTERN.fullmatch(session_id) is None
+        or pathlib.Path(name).name != name
+        or not name.startswith(CODEX_ROLLOUT_PREFIX)
+        or not name.endswith(f"-{session_id}{RECORD_SUFFIX}")
+    ):
+        return ()
+    sessions, archive = codex_record_roots(codex_home)
+    literal = glob.escape(name)
+    return (*_codex_matches(session_id, (sessions,), f"*/*/*/{literal}"), *_codex_matches(session_id, (archive,), literal))
 
 
 def _codex_rollout_name(session_id: str) -> str:

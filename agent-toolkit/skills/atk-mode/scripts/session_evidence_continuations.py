@@ -123,7 +123,7 @@ def _role(info: session_registry.ResumeInfo) -> Role:
 def return_state(text: str | None, role: Role) -> str:
     if not text or not text.strip():
         return "missing"
-    if is_wait_statement(text):
+    if is_wait_statement(text, role.result_heads):
         return "wait"
     visible = _visible_result_lines(text)
     lines = [line.strip() for line in visible if line.strip()]
