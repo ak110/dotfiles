@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import service_forward, service_transport
+from agent_toolkit._agents_server import service_forward, service_forward_link, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import runtime_environment
 
@@ -194,7 +194,7 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
 
         world.gate("forwarder.process-exit", exited_or_replaced)
 
-    bridge = service_forward._Forwarder(runtime_environment.CallerContext({}, tmp_path))
+    bridge = service_forward_link.Forwarder(runtime_environment.CallerContext({}, tmp_path))
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(bridge, "output", lambda _message: None)
         for thread in (bridge.reader, bridge.watchdog):
@@ -220,7 +220,7 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
         patch.setattr(bridge, "attach", attach)
         patch.setattr(bridge, "detach", lambda _peer: None)
         patch.setattr(bridge, "receive", receive)
-        patch.setattr(service_forward, "_Forwarder", lambda _caller: bridge)
+        patch.setattr(service_forward_link, "Forwarder", lambda _caller: bridge)
         patch.setattr(service_forward, "code_identity", lambda _root, _directory: ("A", _VERSION))
         patch.setattr(service_forward.plugin_environment, "prepared_python", lambda *_args: None)
         patch.setattr(service_forward, "_launch_service", launch)

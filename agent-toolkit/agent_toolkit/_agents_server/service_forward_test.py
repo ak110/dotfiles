@@ -23,7 +23,7 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp_types import PROTOCOL_VERSION_META_KEY
 
-from agent_toolkit._agents_server import service_forward, service_rpc, service_transport
+from agent_toolkit._agents_server import service_forward, service_forward_link, service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import plugin_environment, runtime_environment, windows_job
 from agent_toolkit._testing.codex_plugin_support import (
@@ -46,7 +46,7 @@ def test_plugin_from_any_checkout_reaches_forwarding_with_shared_state(tmp_path,
     def enter(_caller):
         raise EnteredForwarding
 
-    monkeypatch.setattr(service_forward, "_Forwarder", enter)
+    monkeypatch.setattr(service_forward_link, "Forwarder", enter)
     monkeypatch.setattr(service_forward, "_parent_settings", lambda: None)
     with pytest.raises(EnteredForwarding):
         service_forward.forward(root=root, environment=environment)
@@ -57,7 +57,7 @@ def test_plugin_from_any_checkout_reaches_forwarding_with_shared_state(tmp_path,
 
 
 def test_close_reaps_discovery_while_local_stdout_is_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
-    bridge = service_forward._Forwarder(runtime_environment.CallerContext({}, pathlib.Path.cwd()))
+    bridge = service_forward_link.Forwarder(runtime_environment.CallerContext({}, pathlib.Path.cwd()))
     bridge.startup_messages = []
     writing, release, stopped = threading.Event(), threading.Event(), threading.Event()
     reply = {"jsonrpc": "2.0", "id": 1, "result": {"tools": []}}
@@ -69,7 +69,7 @@ def test_close_reaps_discovery_while_local_stdout_is_blocked(monkeypatch: pytest
         release.wait()
         return len(data)
 
-    monkeypatch.setattr(service_forward, "os", SimpleNamespace(close=os.close, write=blocked_write))
+    monkeypatch.setattr(service_forward_link, "os", SimpleNamespace(close=os.close, write=blocked_write))
     request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
     dispatch = threading.Thread(target=bridge._dispatch, args=(request,), daemon=True)
     dispatch.start()
@@ -87,7 +87,7 @@ def test_close_reaps_discovery_while_local_stdout_is_blocked(monkeypatch: pytest
 
 
 def test_discover_during_startup_is_rejected_locally_to_keep_the_legacy_era(monkeypatch: pytest.MonkeyPatch) -> None:
-    bridge = service_forward._Forwarder(runtime_environment.CallerContext({}, pathlib.Path.cwd()))
+    bridge = service_forward_link.Forwarder(runtime_environment.CallerContext({}, pathlib.Path.cwd()))
     bridge.startup_messages = []
     outputs: list[dict] = []
     monkeypatch.setattr(bridge, "output", outputs.append)
@@ -120,7 +120,7 @@ import subprocess
 import sys
 import threading
 
-from agent_toolkit._agents_server import service_forward
+from agent_toolkit._agents_server import service_forward, service_forward_link
 
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 workdir, mode = pathlib.Path(sys.argv[1]), sys.argv[2]
@@ -128,9 +128,9 @@ dispatched = threading.Event()
 children = []
 spawn = subprocess.Popen
 write_fd = os.write
-dispatch = service_forward._Forwarder._dispatch
-write_output = service_forward._Forwarder._write_output
-close = service_forward._Forwarder.close
+dispatch = service_forward_link.Forwarder._dispatch
+write_output = service_forward_link.Forwarder._write_output
+close = service_forward_link.Forwarder.close
 
 def spawn_discovery(command, **kwargs):
     assert command[-1] == "agent_toolkit._agents_server.mcp_discovery"
@@ -172,9 +172,9 @@ def prepare(*args, **kwargs):
     raise RuntimeError("準備失敗")
 
 subprocess.Popen = spawn_discovery
-service_forward._Forwarder._dispatch = dispatch_request
-service_forward._Forwarder._write_output = staticmethod(observe_output)
-service_forward._Forwarder.close = observe_close
+service_forward_link.Forwarder._dispatch = dispatch_request
+service_forward_link.Forwarder._write_output = staticmethod(observe_output)
+service_forward_link.Forwarder.close = observe_close
 service_forward.ensure_service = prepare
 if mode == "short-write":
     os.write = short_write
@@ -247,10 +247,10 @@ def test_sigterm_exits_when_stdout_pipe_is_full(tmp_path: pathlib.Path, mode: st
         os.close(read_fd)
 
 
-def _bridge(monkeypatch: pytest.MonkeyPatch, probe: str | None) -> tuple[service_forward._Forwarder, list[dict]]:
-    monkeypatch.setattr(service_forward, "_STALL_SECONDS", 0.05)
-    monkeypatch.setattr(service_forward, "_probe", lambda _target: probe)
-    bridge = service_forward._Forwarder(runtime_environment.CallerContext({}, pathlib.Path.cwd()))
+def _bridge(monkeypatch: pytest.MonkeyPatch, probe: str | None) -> tuple[service_forward_link.Forwarder, list[dict]]:
+    monkeypatch.setattr(service_forward_link, "_STALL_SECONDS", 0.05)
+    monkeypatch.setattr(service_forward_link, "_probe", lambda _target: probe)
+    bridge = service_forward_link.Forwarder(runtime_environment.CallerContext({}, pathlib.Path.cwd()))
     outputs: list[dict] = []
     monkeypatch.setattr(bridge, "output", outputs.append)
     bridge.target = {"generation": "G1", "process": "123:owner", "endpoint": "unused"}
@@ -260,7 +260,7 @@ def _bridge(monkeypatch: pytest.MonkeyPatch, probe: str | None) -> tuple[service
     return bridge, outputs
 
 
-def _stop(bridge: service_forward._Forwarder) -> None:
+def _stop(bridge: service_forward_link.Forwarder) -> None:
     with bridge.condition:
         bridge.closed = True
         bridge.condition.notify_all()
@@ -297,7 +297,7 @@ def test_stalled_request_returns_one_actionable_error_and_drops_late_reply(monke
 def test_request_to_live_generation_is_not_abandoned(monkeypatch: pytest.MonkeyPatch) -> None:
     bridge, outputs = _bridge(monkeypatch, None)
     probed = threading.Event()
-    monkeypatch.setattr(service_forward, "_probe", lambda _target: probed.set())
+    monkeypatch.setattr(service_forward_link, "_probe", lambda _target: probed.set())
     bridge.watchdog.start()
     assert probed.wait(5)
     _stop(bridge)
@@ -926,7 +926,7 @@ def test_reconnect_attempts_published_generation_before_launching(
     monkeypatch.setattr(bridge.watchdog, "join", lambda timeout=None: None)
     monkeypatch.setattr(bridge, "attach", lambda _peer: True)
     monkeypatch.setattr(bridge, "detach", lambda _peer: None)
-    monkeypatch.setattr(service_forward, "_Forwarder", lambda _caller: bridge)
+    monkeypatch.setattr(service_forward_link, "Forwarder", lambda _caller: bridge)
     monkeypatch.setattr(service_transport, "plugin_caller", lambda caller, _root: caller)
     monkeypatch.setattr(service_transport, "namespace", lambda _caller: tmp_path)
     monkeypatch.setattr(

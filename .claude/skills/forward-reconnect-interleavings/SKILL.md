@@ -1,15 +1,17 @@
 ---
-verified-digest: 0e9a4b3de083d6af968076b2581032c7a74216b9d1f17ea831ba99bdbaeda61a
+verified-digest: 25daa559bc79e6cb60ff72a273b265286306ff371f7340073c4b3c5767150c92
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
   agents_serverのMCP転送プロセスの再接続（`agent-toolkit/agent_toolkit/_agents_server/service_forward.py`の
-  `forward`の再接続と接続前の再試行、`ensure_service`の予約・起動ロック・起動）と、
+  `forward`の再接続と接続前の再試行、`ensure_service`の予約・起動ロック・起動、
+  `service_forward_link.py`の接続確立・終了）と、
   `service_generations.py`の`GenerationRegistry`の`reserve`・`publish`・`retire`の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、受付世代の公開・退役・接続口の閉鎖・終了・起動ロックの全ての順序で、
   退役した旧コードの再予約と、接続口を閉じた公開先からの復旧の失敗が起きないかを確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_agents_server/service_forward.py
+  - agent-toolkit/agent_toolkit/_agents_server/service_forward_link.py
   - agent-toolkit/agent_toolkit/_agents_server/service_generations.py
   - agent-toolkit/agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py
 ---
