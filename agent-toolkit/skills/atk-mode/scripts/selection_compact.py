@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import typing
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from agent_toolkit._plan import selection as _selection
 from selection_contract import (
@@ -71,7 +71,10 @@ def compact_selection(
     facts = {row["filename"]: row for row in candidates}
     if len(facts) != len(candidates):
         raise ValueError("対象系統の候補に同じWIが複数ある")
-    waiting = _publication_waits(judgments, facts)
+    waiting = publication_waits(
+        judgments.get("公開待ち", {}),
+        {name: row.get("depends_on") or row.get("prerequisites", ()) for name, row in facts.items()},
+    )
     scope, placed, satisfied = candidate_scope(
         {name: row.get("prerequisites", ()) for name, row in facts.items()}, waiting, existing, names
     )
@@ -144,18 +147,17 @@ def compact_selection(
     return generated, count
 
 
-def _publication_waits(judgments: dict[str, typing.Any], candidates: dict[str, dict[str, typing.Any]]) -> dict[str, list[str]]:
-    waiting = judgments.get("公開待ち", {})
+def publication_waits(waiting: object, dependencies: Mapping[str, Collection[str]]) -> dict[str, list[str]]:
     if not isinstance(waiting, dict):
         raise ValueError("公開待ちは後続WIから未成立の先行WI一覧への写像で指定する")
     for name, prerequisites in waiting.items():
-        candidate = candidates.get(name)
+        actual = dependencies.get(name)
         if (
-            candidate is None
+            actual is None
             or not isinstance(prerequisites, list)
             or not prerequisites
             or not all(isinstance(prior, str) for prior in prerequisites)
-            or not set(prerequisites) <= set(candidate.get("depends_on") or candidate.get("prerequisites", ()))
+            or not set(prerequisites) <= set(actual)
         ):
             raise ValueError(f"{name}: 公開待ちには元WIの未成立の依存先だけを指定する")
     return waiting
