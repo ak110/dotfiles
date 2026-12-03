@@ -75,13 +75,14 @@ Herdrの監視だけが止まるため、通知が来ないことを承認や質
 起動コマンド（前景の`atk wi process-loop`。交代をまたいで動き続ける）は、60秒ごとに観測して次にやることを判定する。
 届ける経路は起動入力、PostToolUseの通知、`atk agents wait`の`status: process_loop_signal`の行、`atk wi process-loop wait`の本文で、同じ項目を会話ごとに1回だけ届ける。
 統括は経過時間を測らず、届いた項目を下表で処置する。
-閾値は起動コマンドが持ち、統括は項目の事実とプロジェクト規範の対応だけを行う。
+閾値は起動コマンドが持つ。
+統括は項目の事実とプロジェクト規範を照合し、`agent-toolkit:process-wi/references/progress-evidence.md`「処理の妨げを解消するWI」の着手・統合・公開の順へ反映する。
 
 | 項目 | 届く条件 | 処置と読む資料 |
 | --- | --- | --- |
-| merge | 巡回の対象のinboxに、取り込み前のマージ用AWI（`source: implement`で`merge_branch`を持つ）がある。項目の先頭に置き、30分ごとと区切りごとに届け直す | 他の候補より先に、統合を行うレーン担当へ取り込みを指示する。統合だけで成果が届くため、レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象にしない。手順は`agent-toolkit:implement/SKILL.md`「マージ用AWIの処理」 |
+| merge | 巡回の対象のinboxに、取り込み前のマージ用AWI（`source: implement`で`merge_branch`を持つ）がある。30分ごとと区切りごとに届け直す | 統合を行うレーン担当へ取り込みを指示する。同じ資源を使う作業と競合する時は通常の着手順に従う。統合だけで成果が届くため、レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象にしない。手順は`agent-toolkit:implement/SKILL.md`「マージ用AWIの処理」 |
 | rotate | 前の区切りから3時間、統括の会話の稼働が20時間 | 原子的な操作を終えた区切りで、process-wiのall-reposの「統括の交代」で交代する |
-| publish | 対象に未公開の統合がある。優先WIの統合か、汎用の期限（10件か、最初の未公開commitから2時間30分）への到達を本文に示す | `agent-toolkit:process-loop/references/orchestrator-publication.md`「継続中の公開と更新」で統合先、公開先、担当の有無を確かめ、必要なら調整の後に公開担当へ渡す |
+| publish | 対象に未公開の統合がある。優先区分の残るWIと、汎用の期限（10件か、最初の未公開commitから2時間30分）への到達の有無を本文に示す | `agent-toolkit:process-loop/references/orchestrator-publication.md`「継続中の公開と更新」で統合先、公開先、担当の有無を確かめる。期限前はWI本文から先行公開を判断し、追送や定期点検から新たな根拠を受け取ったら再判定する |
 | publication_check | 公開元・追跡先・履歴の照会に失敗し、未公開の有無が未確認 | 選定原本と公開先の設定を確かめて観測し直す。それまでは公開・分岐調整を起動しない |
 | release_check | 系統がリモートの既定ブランチと異なる対象に未リリースのcommitがある間、30分ごと | 対象プロジェクトのリリース手順で要否を判定させる。process-wiの公開工程の「公開状態の検収と再起動」の手順3で公開担当へ渡す |
 | version_mismatch | `atk serve versions`の不一致か、ホスト本体の版が区間の開始時と異なる | 更新・再起動の要否を判定し、取り込みが要れば交代する。後任が`atk serve versions --published <公開OID> --published-branch <developまたはmaster>`で稼働版を検収する。dotfilesの運用対象と確認操作は`docs/development/operations-services.md` |
