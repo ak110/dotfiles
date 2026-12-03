@@ -27,7 +27,7 @@ from agent_toolkit._atk import lane_integration, lane_integration_input, lane_re
 from agent_toolkit._atk.wi import sync
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, wi_entry_files
 
 # 実Gitとprivate-notesの送信、統合の子プロセスを段ごとに動かすため、既定の10秒では-n 2の並列で足りない。  pyfltr: allow-comment
 pytestmark = pytest.mark.timeout(120)
@@ -93,7 +93,7 @@ def _add_awi(flow: _Flow, title: str) -> str:
     return match[1]
 
 
-def _candidates(flow: _Flow, name: str) -> pathlib.Path:
+def _candidates(flow: _Flow, name: str, *, initial: bool = True) -> pathlib.Path:
     path = flow.tmp / f"{name}.jsonl"
     out = flow.ok(
         "wi",
@@ -102,9 +102,9 @@ def _candidates(flow: _Flow, name: str) -> pathlib.Path:
         "--state=processable",
         "--selection-candidates",
         f"--target-repo={flow.repo}",
-        "--skip-pull",
-        "--snapshot-output",
-        str(flow.tmp / f"{name}-start-set.json"),
+        "--target-branch=auto",
+        "--pull",
+        *(("--snapshot-output", str(flow.tmp / f"{name}-start-set.json")) if initial else ()),
     )
     path.write_text(out, encoding="utf-8")
     return path
@@ -155,7 +155,7 @@ def _merge(
     `limit`では、巡回の統括が明示したWIだけを足す起動と同じく、追加するWIを`--wi`で限定する。
     pyfltr: allow-comment
     """
-    candidates = _candidates(flow, name)
+    candidates = _candidates(flow, name, initial=False)
     judgment = _judgment(flow, name, assignments)
     if start:
         flow.ok("wi", "start-processing", *assignments, "--target-repo", str(flow.repo))
@@ -331,6 +331,89 @@ def test_selection_lane_integration_and_next_selection(flow: _Flow) -> None:
     assert code == 0, out + err
     assert _rows(selection)[third]["レーン"] == "lane-01"
     assert set(others) <= set(_rows(selection))
+
+
+@pytest.mark.cpu_limit(1.0, reason="選定の公開入口とUWI・元AWIの終了を通す。Linuxの所有CPUの観測は0.59秒。")
+@pytest.mark.parametrize("finalization", ["lane", "manual"])
+def test_answered_uwi_allocation_gap_is_visible_until_closed(flow: _Flow, finalization: str) -> None:
+    first, selection, record, head = _one_lane(flow)
+    follow = _add_awi(flow, "follow")
+    uwi = "20261201-012345-001.md"
+    unanswered = "20261201-012345-002.md"
+    for name, answer in ((uwi, "反映する。"), (unanswered, "")):
+        wi_entry_files.entry_path(flow.notes, name, state="inbox").write_text(
+            "---\ntype: uwi\nstate: inbox\ntarget_repo: github.com/test/repo\n---\n"
+            f"\n## 質問\n\n確認事項\n\n## 回答\n\n{answer}\n",
+            encoding="utf-8",
+        )
+    git_repository.commit_all(flow.notes, "確認項目")
+    git_repository.run_git(flow.notes, "push", "origin", "main")
+    preflight = ("run-script", "pick-wi-check", "--", str(selection), "--work-dir", str(flow.repo))
+    baseline = selection.read_bytes()
+    notes_head = git_repository.git_output(flow.notes, "rev-parse", "HEAD")
+    out = flow.ok(*preflight, "--unassigned-ready")
+    records = {row["wi"]: row for row in json.loads(out)["unassigned"]}
+    assert records[uwi]["type"] == "uwi" and "回答済みUWI" in records[uwi]["next_action"]
+    assert unanswered not in records
+    candidates = _candidates(flow, "answer-gap", initial=False)
+    judgment = _judgment(flow, "answer-gap", {follow: "lane-01"}).read_text(encoding="utf-8")
+    addition = (*preflight, "--merge", "-", "--candidate-file", str(candidates))
+    for malformed in ("選定: [", "選定: @不正"):
+        for mode in (("--unassigned-ready",), ("--output", str(selection))):
+            code, out, err = flow.atk_with_stdin(malformed, *addition, *mode)
+            assert code == 2 and not out and "判断YAMLの構文が不正:" in err, out + err
+            assert "次の操作: コマンドへ渡した判断YAMLの構文を直し、同じコマンドを再実行する" in err
+            assert "Traceback" not in err
+    malformed_file, generation_output = (flow.tmp / name for name in ("malformed.yaml", "generated.yaml"))
+    malformed_file.write_text("選定: [", encoding="utf-8")
+    code, out, err = flow.atk(
+        "run-script",
+        "pick-wi-check",
+        "--",
+        str(malformed_file),
+        "--generate",
+        "--work-dir",
+        str(flow.repo),
+        "--candidate-file",
+        str(candidates),
+        "--output",
+        str(generation_output),
+    )
+    assert code == 2 and not out and not generation_output.exists(), out + err
+    assert "判断YAMLの構文が不正:" in err and "line 1" in err
+    assert "次の操作: コマンドへ渡した判断YAMLの構文を直し、同じコマンドを再実行する" in err
+    code, out, err = flow.atk_with_stdin(judgment, *addition, "--unassigned-ready")
+    assert code == 0, err
+    assert [row["wi"] for row in json.loads(out)["unassigned"]] == [uwi]
+    code, out, err = flow.atk_with_stdin(judgment, *addition, "--unassigned-ready", "--wi", follow)
+    assert code == 0 and json.loads(out)["unassigned"] == [], err
+    code, _, err = flow.atk_with_stdin(judgment, *addition, "--output", str(selection))
+    assert code == 2 and f"{uwi}: 着手できる候補に割当がない" in err
+    assert selection.read_bytes() == baseline and _state(flow, uwi) == "inbox"
+    assert _state(flow, unanswered) == "inbox"
+    assert git_repository.git_output(flow.notes, "rev-parse", "HEAD") == notes_head
+
+    flow.ok("wi", "start-processing", uwi, "--target-repo", str(flow.repo))
+    ending = ("wi", "adopt", uwi, "--target-repo", str(flow.repo), "--note", "確認の回答を元の作業に反映した。")
+    code, _, err = flow.atk(*ending, "--expect-revision", "1" * 40)
+    assert code != 0 and "更新版" in err
+    assert _state(flow, uwi) == _state(flow, first) == "processing"
+    assert _rows(selection)[first].get("統合状態") != "統合済み"
+    flow.ok(*ending)
+    assert _state(flow, uwi) == "adopted"
+    assert flow.ok("wi", "show", uwi, "--skip-pull").count("確認の回答を元の作業に反映した。") == 1
+    if finalization == "lane":
+        flow.ok("wi", "commit")
+        manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
+        code, result, err = _integrate(flow, record, head, manifest)
+        assert code == 0 and result["phase"] == "finalized", err
+    else:
+        git_repository.run_git(flow.repo, "merge", "--ff-only", head)
+        flow.ok("wi", "adopt", first, "--target-repo", str(flow.repo), "--commit", head, "--note", "統合済み")
+    assert _state(flow, first) == "adopted"
+    code, _, err = _merge(flow, selection, {follow: "lane-01"}, "answer-closed", limit=False, start=False)
+    assert code == 0, err
+    assert _rows(selection)[follow]["レーン"] == "lane-01"
 
 
 def _one_lane(flow: _Flow) -> tuple[str, pathlib.Path, dict[str, Any], str]:
