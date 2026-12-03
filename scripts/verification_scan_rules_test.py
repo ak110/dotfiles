@@ -28,7 +28,7 @@ _LEGACY_SCANS: dict[str, tuple[str, ...]] = {
         "subprocess.run(['git', '-C', str(plugin), 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], "
         "capture_output=True, check=True)",
     ),
-    "agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py": ("registry_dir.glob('*.stderr.log')",),
+    "agent-toolkit/agent_toolkit/_agents_server/mcp_stdio_test.py": ("registry_dir.glob('*.stderr.log')",),
     "agent-toolkit/agent_toolkit/_agents_server/service_forward_test.py": (
         "root.rglob('*')",
         "(root / 'agent_toolkit').rglob('*.py')",
