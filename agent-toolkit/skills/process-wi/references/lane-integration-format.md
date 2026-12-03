@@ -45,6 +45,10 @@ pushは委譲元が担う。
 
 ## 公開統合操作
 
+合成の範囲検証は実効の引数を `verification` に渡す。
+候補外から読むファイルは `verification_input_files` に絶対パスで指定する。
+`verification_records` の成功も、同じファイルの実行前後と再開時の同定がそろった時だけ再利用できる。
+
 `agent-toolkit:process-wi/references/lane-integration-operation.md`「公開統合操作」を全文読み、CLIの引数とmanifestの欄を確かめる。
 
 ### マージありの統合

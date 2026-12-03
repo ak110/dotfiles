@@ -208,6 +208,7 @@ def execute(
     *,
     verification: bool = False,
     capture_inputs: bool = True,
+    input_files: tuple[pathlib.Path, ...] = (),
     extra_env: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], int, str | None]:
     started = time.monotonic()
@@ -266,7 +267,7 @@ def execute(
                 command_started = time.monotonic()
                 timing["command_started_at"] = datetime.datetime.now(datetime.UTC).isoformat()
                 observed, code, failure = _execute(
-                    argv, cwd, timeout, directory, capture_inputs=capture_inputs, extra_env=extra_env
+                    argv, cwd, timeout, directory, capture_inputs=capture_inputs, input_files=input_files, extra_env=extra_env
                 )
                 timing["command_finished_at"] = datetime.datetime.now(datetime.UTC).isoformat()
                 timing["command_elapsed"] = time.monotonic() - command_started
@@ -330,14 +331,16 @@ def execution_conditions(environment: dict[str, str] | None = None) -> dict[str,
     }
 
 
-def _different_verification_inputs(observed: dict[str, Any], argv: list[str], cwd: pathlib.Path) -> str | None:
+def _different_verification_inputs(
+    observed: dict[str, Any], argv: list[str], cwd: pathlib.Path, input_files: tuple[pathlib.Path, ...]
+) -> str | None:
     version = observed.get("verification_inputs_version")
     if type(version) is not int or version != verification_inputs.VERSION:
         return "保存済み検証の入力の同定方式が異なる"
     previous = observed.get("verification_inputs")
     if previous is None:
         return "保存済み検証の入力を同定できていない"
-    current = verification_input_attributes(argv, cwd)
+    current = verification_input_attributes(argv, cwd, input_files=input_files)
     if current is None:
         return "現在の検証入力を同定できない"
     if previous != current:
@@ -351,11 +354,18 @@ def reusable_success(
     cwd: pathlib.Path,
     *,
     equivalent_head: str | None = None,
+    input_files: tuple[pathlib.Path, ...] = (),
     next_action: str = "適合する成功記録が無ければ、必要な検証を実行してください",
 ) -> dict[str, Any] | None:
     """照合先のHEADを変える場合、入力同一性は呼び出し側で確かめる。pyfltr: allow-comment"""
     return _reusable_success(
-        path, argv, cwd, identity={"argv_digest": argv_digest(argv)}, equivalent_head=equivalent_head, next_action=next_action
+        path,
+        argv,
+        cwd,
+        identity={"argv_digest": argv_digest(argv)},
+        equivalent_head=equivalent_head,
+        input_files=input_files,
+        next_action=next_action,
     )
 
 
@@ -382,6 +392,7 @@ def _reusable_success(
     identity: dict[str, Any],
     equivalent_head: str | None,
     next_action: str,
+    input_files: tuple[pathlib.Path, ...] = (),
 ) -> dict[str, Any] | None:
     try:
         observed = json.loads(path.read_text(encoding="utf-8"))
@@ -445,7 +456,7 @@ def _reusable_success(
             for key in ("child_exit_code", "wrapper_exit_code")
         ):
             return None
-        if reason := _different_verification_inputs(observed, argv, cwd):
+        if reason := _different_verification_inputs(observed, argv, cwd, input_files):
             outcome.report_warning(
                 f"保存済み検証を再利用しない: {path}: {reason}",
                 next_action=next_action,
@@ -469,6 +480,7 @@ def _execute(
     directory: pathlib.Path,
     *,
     capture_inputs: bool,
+    input_files: tuple[pathlib.Path, ...],
     extra_env: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], int, str | None]:
     """終了する子プロセスを実行して記録を保存し、表示とは別に結果・終了コード・保存の失敗を返す。"""
@@ -478,7 +490,11 @@ def _execute(
     conditions = execution_conditions(child_env)
     pyfltr_evidence = _pyfltr_run_evidence(argv, cwd, child_env) if capture_inputs else None
     git_head, git_status = _git_state(cwd)
-    inputs = verification_input_attributes(argv, cwd) if capture_inputs and git_head is not None and git_status == [] else None
+    inputs = (
+        verification_input_attributes(argv, cwd, input_files=input_files)
+        if capture_inputs and git_head is not None and git_status == []
+        else None
+    )
     stdout_path: pathlib.Path | None = None
     stderr_path: pathlib.Path | None = None
     child_exit_code: int | None = None
@@ -561,7 +577,11 @@ def _execute(
     )
     metadata["verification_inputs_version"] = verification_inputs.VERSION if capture_inputs else None
     metadata["verification_inputs"] = (
-        inputs if child_exit_code == 0 and inputs is not None and inputs == verification_input_attributes(argv, cwd) else None
+        inputs
+        if child_exit_code == 0
+        and inputs is not None
+        and inputs == verification_input_attributes(argv, cwd, input_files=input_files)
+        else None
     )
     metadata["wrapper_exit_code"] = wrapper_exit_code
     metadata["failure"] = failure

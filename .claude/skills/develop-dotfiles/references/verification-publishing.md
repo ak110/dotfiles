@@ -84,18 +84,26 @@
      導入済みなら再導入せず、候補の選んだ実行ファイルを同じPATHから `--version` で起動してから検証する。
      用意や起動に失敗した場合はcwd・ツール・診断を返し、検証や記録の受理へ進まない。
      `make sync` はPython環境の同期だけを行い、仮想環境の `prek` を使う試験にmiseの `prek` を追加しない。
-   - manifestへ渡す場合は、追随後のレーンworktreeでの `make sync`、実行の成功、run_idの取得、同じ入力のverify-runの成功を、失敗が伝わる1操作にまとめる。
-     次のスクリプトを自分のmanaged-tempへ保存し、manifestのverificationに次の配列を1項目として渡す。
+   - manifestへ渡す場合は、追随後の候補で先に `make sync` とツールの準備を済ませる。
+     実効のargvと統合先の完全OIDを固定し、実行・run_idの取得・verify-runを失敗が伝わる1操作にまとめる。
+     スクリプトは自分のmanaged-tempへ保存し、manifestには次の形で渡す。
 
      ```json
-     ["bash", "<スクリプト>", "<ログprefix>", "<判定JSON>", "refs/heads/<統合先branch>", "--tool", "shellcheck", "shellcheck", "--", "--no-fix", "--no-always-targets", "--commands=<全チェック>", "<対象パス>"]
+     {
+       "verification": [["bash", "<スクリプト>", "<ログprefix>", "<判定JSON>", "<統合先の完全OID>", "--no-fix", "--no-always-targets", "--commands=<全チェック>", "<対象パス>"]],
+       "verification_input_files": ["<スクリプト>", "<判定JSON>", "<候補外の設定ファイル>", "<検証内で呼ぶjqの実体>"]
+     }
      ```
 
      山括弧は実在の絶対パスと値へ置き換え、複数の対象パスは別々の要素にする。
      判定JSONが不要な場合は、その入力と`--consumer-review`を省いたスクリプトを使う。
-     `--` の前に実際に選んだツールを渡す。
-     例の `shellcheck` は選定した場合だけ指定し、mise管理ツールがなければ `--tool` の指定を省く。
-     追随後のlockとPATHで検証し、manifestを渡す前の照会では代用しない。
+     miseのツールが必要なら、統合の起動側で `uv run --frozen python scripts/prepare_verification_tools.py --tool <設定名> <実行名> -- atk lane integrate ...` を使う。
+     外側のBashは `verification` のargvの先頭で照合される。
+     `verification_input_files` には、スクリプト、判定JSON、`PYFLTR_GLOBAL_CONFIG` が指す外部設定と、内側で呼ぶ候補外の実行ファイルを絶対パスで列挙する。
+     例えば `jq` は、統合の起動に使うPATH上で `command -v jq` が解決する実体を指定する。
+     miseを使う場合は準備後のPATHで確かめる。
+     出力は列挙せず、対象一覧から展開した実引数を最初からargvへ渡す。
+     統合先や候補が変わったら実引数・準備・受理を取り直す。
      合成候補のmanifestでは、例の行数検査の直後に上記の参照試験を入れる（CLIが統合先へ追随する再開時も同じ）。
 
      ```bash
@@ -103,19 +111,11 @@
      set -euo pipefail
      log_prefix=$1
      consumer_review=$2
-     integration_base=$(git rev-parse --verify "$3^{commit}")
+     integration_base=$3
      shift 3
-     mise_tools=()
-     while [[ $# -ge 3 && $1 == --tool ]]; do
-         mise_tools+=("$1" "$2" "$3")
-         shift 3
-     done
-     [[ ${1-} == -- ]] || { echo "検証引数の前に -- が必要" >&2; exit 2; }
-     shift
-     make sync
      uv run --frozen python scripts/check_file_lines.py --integration-base "$integration_base"
-     uv run --frozen python scripts/prepare_verification_tools.py "${mise_tools[@]}" -- \
-         pyfltr run --output-format=jsonl "$@" > "$log_prefix.out" 2> "$log_prefix.err" || {
+     uv run --frozen pytest skill_reference_form_invariant_test.py agent_toolkit_reference_{invariant,headings_invariant}_test.py
+     uv run --frozen pyfltr run --output-format=jsonl "$@" > "$log_prefix.out" 2> "$log_prefix.err" || {
          code=$?
          cat "$log_prefix.err" >&2
          exit "$code"

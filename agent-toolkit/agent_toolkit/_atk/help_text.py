@@ -311,6 +311,8 @@ HELP["atk agents"]["description"] += (
 HELP["atk lane integrate"]["description"] += (
     "\n検証の再利用: manifestの任意のverification_recordsへ保存済み実行記録JSONの絶対パス配列を渡す。"
     "同じcleanなHEAD・argv・cwd・Pythonと環境の実行条件で終了0となり、両出力が保存されている成功だけ再利用する。"
+    "範囲検証が候補外から読むファイルや内側で呼ぶ実行ファイルは、任意のverification_input_filesへ絶対パスの配列で渡す。"
+    "入力の変化と同定不能時は範囲検証を再実行する。"
     "条件差・欠損・未完了・失敗した検証は実行する。--restart-reviewは最新統合先へ追随し検証して統合する。"
     "\n並行する統合: merge・検証・最終化は同じレーンの操作だけを排他し、統合先HEADの一致の確認とfast-forwardだけを"
     "同じ統合先への全レーンで直列にする。統合先が準備の時点から進んでいた場合は統合先を変えず、"
