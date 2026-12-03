@@ -12,8 +12,8 @@ from typing import Any
 import pytest
 import session_review_evidence
 from agent_toolkit._atk import run_script
-from agent_toolkit._common import session_family
-from agent_toolkit._common.session_family import _load_records_checked, _RecordLoad
+from agent_toolkit._common import session_record_data
+from agent_toolkit._common.session_record_data import _load_records_checked, _RecordLoad
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.session_evidence_support import agy_step, write_agy_log, write_jsonl
 from cost_metrics import _scan_sessions
@@ -519,7 +519,7 @@ def test_cost_metrics_releases_family_before_next_root(
             records.append(record._replace(entry=entry))
         return loaded._replace(records=records)
 
-    monkeypatch.setattr(session_family, "_load_records_checked", tracked)
+    monkeypatch.setattr(session_record_data, "_load_records_checked", tracked)
     events = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")
     assert events[0]["root_session_count"]["all"] == 2
     assert set(references) == {"parent", "other"}

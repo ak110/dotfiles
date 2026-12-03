@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 import session_evidence_catalog as catalog
 import session_review_evidence as evidence
-from agent_toolkit._common import session_family, skill_modes
-from agent_toolkit._common.session_family import _load_records_checked, _RecordLoad
+from agent_toolkit._common import session_record_data, skill_modes
+from agent_toolkit._common.session_record_data import _load_records_checked, _RecordLoad
 from agent_toolkit._testing.session_evidence_support import (
     TOOL_CALL_THREAD,
     agy_step,
@@ -635,7 +635,7 @@ def test_catalog_releases_previous_family_before_next_load(
         loaded_paths.append(str(path))
         return loaded._replace(records=records)
 
-    monkeypatch.setattr(session_family, "_load_records_checked", tracked)
+    monkeypatch.setattr(session_record_data, "_load_records_checked", tracked)
     assert evidence.main([*argv, *query]) == 0
     events = read_jsonl(capsys, raw=True)
     assert events[-1]["parent_record_count"] == 3
