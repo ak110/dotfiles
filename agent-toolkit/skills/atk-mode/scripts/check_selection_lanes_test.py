@@ -254,6 +254,24 @@ def test_start_summary_distinguishes_start_dependencies_from_integration_order(d
     assert not any(line.startswith("着手") for line in history)
 
 
+@pytest.mark.parametrize("destination, wait", [("lane-02", "{}"), ("lane-03", '{"lane-02": ["lane-03"]}')])
+def test_start_summary_follows_transferred_prerequisite(destination, wait):
+    items = [
+        {"WI": "done.md", "レーン": "lane-01", "統合状態": "統合済み"},
+        {"WI": "moved.md", "レーン": destination, "移管元レーン": ["lane-01"]},
+        {"WI": "dependent.md", "レーン": "lane-02"},
+        {"WI": "peer.md", "レーン": "lane-03"},
+    ]
+    costs = [
+        {"レーン": "lane-01"},
+        {"レーン": "lane-02", "着手前に必要なレーン": ["lane-01"]},
+        {"レーン": "lane-03"},
+    ]
+    lines = check_selection.summary_lines({"選定": items, "レーンの所要時間": costs})
+    assert f"着手に必要な成果を待つレーン: {wait}" in lines
+    assert not any(line.startswith("着手条件") and "lane-01" in line for line in lines)
+
+
 @pytest.mark.parametrize("failure", ["content", "input"])
 def test_public_command_prints_no_summary_on_failure(
     tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str], failure: str
@@ -338,3 +356,19 @@ def test_public_command_rejects_order_conflicting_with_required_output(
     assert _dispatch(str(source), "--work-dir", str(repo), "--output", str(output)) == 2
     assert "循環" in capsys.readouterr().err
     assert output.read_text(encoding="utf-8") == "以前の選定"
+
+
+@pytest.mark.parametrize("key", ["着手前に必要なレーン", "先行レーン"])
+def test_public_command_rejects_an_explicit_self_dependency(
+    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], key: str
+) -> None:
+    repo, notes = env
+    _awi(notes, "a.md", "`README.md`を変える。")
+    source = _write_selection(
+        tmp_path / "selection.yaml", [{"WI": "a.md", "レーン": "lane-01"}], [{"レーン": "lane-01", key: ["lane-01"]}]
+    )
+    saved = source.read_bytes()
+    for options in ((), ("--output", str(source)), ("--require-integrated",)):
+        assert _dispatch(str(source), "--work-dir", str(repo), *options) != 0
+        assert "自身を先行レーン" in capsys.readouterr().err
+        assert source.read_bytes() == saved

@@ -116,6 +116,33 @@ def test_transfer_drops_emptied_source_lane(env: tuple[pathlib.Path, pathlib.Pat
     assert [row["レーン"] for row in after["レーンの所要時間"]] == ["lane-01", "lane-02"]
 
 
+@pytest.mark.parametrize("prerequisite_first", [True, False])
+def test_transfer_to_dependent_lane_requires_internal_order(
+    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], prerequisite_first: bool
+) -> None:
+    repo, notes = env
+
+    def edit(data: dict[str, typing.Any]) -> None:
+        items = data["選定"]
+        items[1]["統合状態"] = "統合済み"
+        if not prerequisite_first:
+            items[2], items[3] = items[3], items[2]
+        follower = next(row for row in data["レーンの所要時間"] if row["レーン"] == "lane-03")
+        follower.update({"段階": 2, "先行レーン": ["lane-02"], "着手前に必要なレーン": ["lane-02"]})
+
+    path = _selection(tmp_path, repo, notes, edit=edit)
+    before = path.read_bytes()
+    rc = _transfer(path, repo, tmp_path, "c.md", "lane-03", {"lane-02": _COST, "lane-03": _COST})
+    output = capsys.readouterr()
+    if prerequisite_first:
+        assert rc == 0, output.err
+        assert '着手条件を満たすレーン: ["lane-01", "lane-03"]' in output.out
+        assert _dispatch(str(path), "--require-integrated", "--publication-lane", "lane-03") == 1
+    else:
+        assert rc == 2 and "先に処置できない" in output.err
+        assert path.read_bytes() == before
+
+
 @pytest.mark.parametrize(("final_lane", "code"), [("lane-04", 1), ("lane-02", 0)])
 def test_new_addition_counts_only_unfinished_lanes_after_transfer(
     env: tuple[pathlib.Path, pathlib.Path],

@@ -4,7 +4,6 @@ import copy
 import typing
 from collections import Counter
 
-import selection_compact
 import selection_contract
 from agent_toolkit._plan import selection as _selection
 from check_selection_lanes import _resume_plan_id, derive_lane_order, derives_lane_order
@@ -87,10 +86,8 @@ def transfer_wi(existing: dict[str, object], name: str, destination: str, cost_u
         raise ValueError("移管先は空でない既存レーン名とする")
     if destination == source:
         raise ValueError(f"{name}: 移管先が現在のレーン{source}と同じ")
-    if item.get(_selection.INTEGRATION_STATE_KEY) == _selection.INTEGRATED or source in _selection.integrated_lanes(result):
-        placed, _integrated, _handed_off = selection_compact.partition_existing(result)
-        if _selection.LANE_ORDER_KEY not in result or name not in placed:
-            raise ValueError(f"{name}: 統合済みのWIは移管できない")
+    if _selection.wi_is_integrated(item, _selection.integrated_lanes(result)):
+        raise ValueError(f"{name}: 統合済みのWIは移管できない")
     if _resume_plan_id(item.get("再開位置")) is not None:
         raise ValueError(f"{name}: 凍結した再開計画を持つWIは移管できない。元レーンで再開する")
     costs = _costs(result)
@@ -116,13 +113,27 @@ def transfer_wi(existing: dict[str, object], name: str, destination: str, cost_u
         rows[lane].update(update)
     rows[destination][_selection.INTEGRATION_STATE_KEY] = _selection.NOT_INTEGRATED
     if not remains:
-        if any(source in typing.cast(list[str], row.get(_selection.PRIOR_LANES_KEY, [])) for row in costs):
-            raise ValueError(f"{source}: 移管で空になるレーンを先行レーンとして参照するレーンがある")
         costs = [row for row in costs if row[_selection.LANE_KEY] != source]
+        stages = sorted({typing.cast(int, row.get(_selection.STAGE_KEY, 1)) for row in costs})
+        for row in costs:
+            if _selection.STAGE_KEY in row:
+                row[_selection.STAGE_KEY] = stages.index(typing.cast(int, row[_selection.STAGE_KEY])) + 1
     result.pop("decisions", None)
     result.pop("lane_costs", None)
     result[_selection.DECISIONS_KEY] = items
     result[_selection.lane_rows_key(result)] = costs
+    integrated = _selection.integrated_lanes(result)
+    for row in costs:
+        lane = str(row[_selection.LANE_KEY])
+        followers = {str(other[_selection.WI_KEY]) for other in _selection.lane_remaining_wis(items, lane, integrated)}
+        if not followers:
+            continue
+        predecessors = [
+            prior
+            for key in (_selection.START_DEPENDENCIES_KEY, _selection.PRIOR_LANES_KEY)
+            for prior in typing.cast(list[str], row.get(key, []))
+        ]
+        _selection.start_dependency_lanes(result, lane, followers, predecessors)
     errors, models = selection_contract.structure_errors(result)
     if errors or models:
         raise ValueError("\n".join([*models, *errors]))
