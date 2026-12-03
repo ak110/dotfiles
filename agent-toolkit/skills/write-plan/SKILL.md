@@ -184,9 +184,11 @@ WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、
    画面レビューの合格を受理する前に、`類例の比較:`に製品内の同種画面か探索の範囲と外見の判定があることも確かめる。
    レビュー返却の`気付いた改善点:`にある差分外の既存不良も、exec-reviewの既存不良の受領の手順で処置へ渡す。
    全体検証やCIの成功を条件とする完成条件は、ここでは判定せず公開工程で判定する。
-4. `atk wi-processing-lists commit <一覧の絶対パス>`で一覧と付属記録を保存する。
-   統合済みWIを別計画で補う場合は、保存後の完全OIDを使い、`agent-toolkit:process-wi/references/process-wi-planning.md`「統合済みWIを補う計画の確定」に従って引き継ぎを確かめる。
-   `atk wi-processing-lists checkout`で補う計画を取得して本文は変えず、独立検収の原本と引き継ぎ記録を付属させて保存し、同じ取得経路で読み戻す。
+4. 統合済みWIを別計画で補う場合は、`agent-toolkit:process-wi/references/process-wi-planning.md`「統合済みWIを補う計画の確定」に従う。
+   初回保存前に旧計画の保存版と新計画の本文・保存予定先を独立検収し、その原本と引き継ぎ記録を付属させて検査する。
+   根拠がそろわない場合や検査に失敗した場合は保存しない。
+   `atk wi-processing-lists commit <一覧の絶対パス>`で一覧と付属記録を一緒に保存する。
+   補う計画は保存後に`atk wi-processing-lists checkout`で取得し、計画本文と付属記録を照合する。
    WIの無い依頼で保存したAWIは`atk wi adopt`で終える。
 5. 合意した公開範囲でpublish-changesに従って公開する。
    report-to-userで成果、検証、公開の結果をまとめた作業完了報告を届け、同スキルの終了処理まで行う。
