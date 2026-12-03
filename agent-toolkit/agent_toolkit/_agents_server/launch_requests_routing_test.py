@@ -4,6 +4,7 @@ from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
 # pylint: disable=protected-access
+import json
 import pathlib
 import re
 from unittest.mock import AsyncMock
@@ -14,6 +15,7 @@ from agent_toolkit._agents_server import cli_turn, launch_requests, mcp_tools
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     _manager_with_fake,
@@ -214,6 +216,98 @@ def test_lane_owner_launch_with_wrong_value_is_rejected(
 
     with pytest.raises(ActionableError, match=rf"レーン担当の入力が不成立です: {rejected}: .*{re.escape(reason)}"):
         launch_requests._validate_required_prompt_inputs(task_document, extra_params)
+
+
+def test_lane_launch_delivers_registered_timestamp_without_manual_input(tmp_path: pathlib.Path) -> None:
+    inputs = _observed_input_params("exec.subagent.md", tmp_path)
+    original = inputs.pop("レーン開始時刻")
+    path = pathlib.Path(inputs["所有登録"])
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    with pytest.raises(ActionableError, match="過去の初回起動入力を確かめ"):
+        launch_requests.builtin_task_prompt("exec", inputs)
+    explicit = {**inputs, "レーン開始時刻": original}
+    assert f"レーン開始時刻: {original}" in launch_requests.builtin_task_prompt("exec", explicit)
+    saved["lane_started_at"] = original
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    before = path.read_bytes()
+    assert f"レーン開始時刻: {original}" in launch_requests.builtin_task_prompt("exec", inputs)
+    explicit["レーン開始時刻"] = "2000-01-01T00:00:00+00:00"
+    with pytest.raises(ActionableError, match="明示した時刻が所有登録"):
+        launch_requests.builtin_task_prompt("exec", explicit)
+    assert path.read_bytes() == before and "レーン開始時刻" not in inputs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("include_lane", [False, True])
+async def test_lane_start_checks_worktree_before_launch(
+    include_lane: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = tmp_path / "lane-01", tmp_path / "lane-02"
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="develop", commit_message="初期状態")
+    git_repository.run_git(repo, "worktree", "add", "-b", "lane-01", str(first))
+    git_repository.run_git(repo, "worktree", "add", "-b", "lane-02", str(second))
+    target_head = git_repository.git_output(repo, "rev-parse", "HEAD")
+    params = _observed_input_params("exec.subagent.md", tmp_path)
+    original = params.pop("レーン開始時刻")
+    record = pathlib.Path(params["所有登録"])
+    params["統合先worktree"] = str(repo)
+    owner = {
+        "lane": "lane-02",
+        "branch": "lane-02",
+        "base_branch": "develop",
+        "common_dir": git_repository.git_output(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+        "worktree": str(second.resolve()),
+        "ready": True,
+        "lane_started_at": original,
+    }
+    record.write_text(json.dumps(owner), encoding="utf-8")
+    if include_lane:
+        params["レーン識別子"] = "lane-02"
+    else:
+        params.pop("レーン識別子")
+    before = record.read_bytes()
+    manager = TaskManager(start=AsyncMock(return_value={"session_id": "lane-02", "status": "running", "label": "lane-02"}))
+    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    with pytest.raises(ActionableError, match="起動先が所有登録のレーンworktreeと一致しない"):
+        await mcp_tools.start(str(first), subagent_md_path="exec", extra_params=params)
+    manager.start.assert_not_awaited()
+    with pytest.raises(ActionableError, match="起動先が所有登録のレーンworktreeと一致しない"):
+        launch_requests.builtin_task_prompt("exec", params, cwd=str(first))
+    assert record.read_bytes() == before
+    await mcp_tools.start(str(second), subagent_md_path="exec", extra_params=params)
+    assert f"レーン開始時刻: {original}" in manager.start.await_args.args[1]
+    assert manager.start.await_args.kwargs["startup_inputs"]["レーン開始時刻"] == original
+    manager.start.reset_mock()
+
+    git_repository.run_git(repo, "worktree", "remove", str(second))
+    git_repository.run_git(repo, "worktree", "add", "-b", "replacement", str(second))
+    new_record = tmp_path / "replacement.json"
+    new_time = "2021-04-05T00:00:00+09:00"
+    new_record.write_text(
+        json.dumps({**owner, "lane": "replacement", "branch": "replacement", "lane_started_at": new_time}),
+        encoding="utf-8",
+    )
+    new_before = new_record.read_bytes()
+    with pytest.raises(ActionableError, match="専用branch"):
+        await mcp_tools.start(str(second), subagent_md_path="exec", extra_params=params)
+    manager.start.assert_not_awaited()
+    with pytest.raises(ActionableError, match="専用branch"):
+        launch_requests.builtin_task_prompt("exec", params, cwd=str(second))
+    assert record.read_bytes() == before and new_record.read_bytes() == new_before
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_head
+
+    new_params = {**params, "所有登録": str(new_record), "レーン識別子": "replacement"}
+    await mcp_tools.start(str(second), subagent_md_path="exec", extra_params=new_params)
+    assert manager.start.await_args.kwargs["startup_inputs"]["レーン開始時刻"] == new_time
+    assert f"レーン開始時刻: {new_time}" in launch_requests.builtin_task_prompt("exec", new_params, cwd=str(second))
+
+    git_repository.run_git(repo, "worktree", "remove", str(second))
+    git_repository.run_git(repo, "worktree", "add", str(second), "lane-02")
+    await mcp_tools.start(str(second), subagent_md_path="exec", extra_params=params)
+    assert manager.start.await_args.kwargs["startup_inputs"]["レーン開始時刻"] == original
+    assert f"レーン開始時刻: {original}" in launch_requests.builtin_task_prompt("exec", params, cwd=str(second))
+    assert record.read_bytes() == before and new_record.read_bytes() == new_before
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_head
 
 
 @pytest.mark.parametrize("kind", ["CI修正担当", "レビュー修正担当"])
