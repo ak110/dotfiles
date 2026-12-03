@@ -106,6 +106,7 @@ function runtimeChangeBody(results: RuntimeResults): string {
 export const runtimeNotices = {
   changeUncertain: (results: RuntimeResults) => "反映結果を次のターンが受理したか確認できない。反映操作を繰り返す前に、次の記録で対象の状態を確認してください。" + handoffRecovery + "\n" + runtimeChangeBody(results),
   restartUncertain: (recordPath: string) => "再起動後の続行要求を受理したか確認できない。再実行する前に、会話と再開記録で続行済みか確認してください。" + handoffRecovery + "\n再開記録: " + JSON.stringify(recordPath),
+  restartRecordNotUpdated: (recordPath: string) => "\n再開記録を更新できなかった。再実行する前に現在の記録を確認してください: " + JSON.stringify(recordPath),
   rotationDeferred: ({ error }: { error: string }) => automatedMessage("rotation-exit", "warn",
     "巡回の自動交代を保留した。許可された方法で残ったcronの状態か回収権限を確認し、" +
     "解消後に同じ会話で `atk agents-exit-session` を再実行してください。" +

@@ -102,3 +102,44 @@ for (const status of ["completed", "failed", "killed"] as const) {
     expect(stopped).toEqual(["remaining-wait"]);
   });
 }
+
+for (const outcome of ["failed-write", "new-record", "unknown-command"] as const) {
+  test(`再起動コマンドの診断と別の再開記録を保つ: ${outcome}`, async ($, on) => {
+    mock.env(on, { HOME: "/home/tester", AGENT_TOOLKIT_PROCESS_LOOP_SESSION: "1" });
+    let record = "初回";
+    const newer = JSON.stringify({ phase: "pending", operationId: "another-restart", waits: [] });
+    const isRestartRecord = (path: string) => path.endsWith("/restart-controller.txt");
+    on("session.id", () => ({ value: "controller" }));
+    on("session.start", (_$, e) => ({ cwd: e.cwd }));
+    on("command.register", (_$, e) => ({ value: { command: e.name } }));
+    on("fs.read", (_$, e) => ({ value: isRestartRecord(e.path) ? record : "consumed" }));
+    on("fs.write", (_$, e) => {
+      if (isRestartRecord(e.path)) {
+        if (outcome === "failed-write" && JSON.parse(e.text).phase === "resumed") {
+          throw new Error("試験用: 記録の後処理だけに失敗");
+        }
+        record = e.text;
+      }
+      return { value: undefined };
+    });
+    on("command.run", () => {
+      if (outcome === "new-record") record = newer;
+      if (outcome === "unknown-command") throw new Error("試験用: 再起動の結果を受信できない");
+      return { exitCode: 17, text: "再起動コマンドの実行をホストが拒否" };
+    });
+    await $.session.start({ cwd: "/work", surface: null, isInteractive: true });
+    const result = await $.command.run({
+      command: "restart", args: "", origin: { kind: "composer" },
+      presentation: { isFullscreen: false, columns: 80 },
+    });
+    if (outcome === "unknown-command") {
+      expect(result.text).toContain("再起動コマンドの成否を確認できない");
+      expect(JSON.parse(record).phase).toBe("submitting");
+    } else {
+      expect(result.exitCode).toBe(17);
+      expect(result.text).toContain("再起動コマンドの実行をホストが拒否");
+      expect(result.text).toContain("再開記録を更新できなかった");
+      if (outcome === "new-record") expect(record).toBe(newer);
+    }
+  });
+}

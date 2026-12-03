@@ -101,16 +101,24 @@ export function register(on: On, session: { delegated: boolean; processLoop?: bo
       const pending: RestartRecord = { phase: "pending", waits: stopped, operationId: recorded ? crypto.randomUUID() : undefined };
       const expected = JSON.stringify(pending);
       if (recorded) await updateRecord(path, () => $.fs.write(path, expected));
+      const settleRestart = async (phase: "resumed" | "submitting"): Promise<string> => {
+        if (!recorded) return "";
+        const settled = await replaceRecord($, path, expected, { ...pending, phase }).catch(() => false);
+        return settled ? "" : runtimeNotices.restartRecordNotUpdated(path);
+      };
+      let result;
       try {
-        const result = await next(e);
-        if (recorded && ((result.exitCode !== undefined && result.exitCode !== 0) || /can't (?:restart|update)/i.test(result.text ?? ""))) {
-          await replaceRecord($, path, expected, { ...pending, phase: "resumed", waits: [] });
-        }
-        return result;
+        result = await next(e);
       } catch (error) {
-        if (recorded) await replaceRecord($, path, expected, { ...pending, phase: "resumed", waits: [] });
-        throw error;
+        const existing = recorded ? `\n再開記録: ${JSON.stringify(path)}` : "";
+        const diagnostic = await settleRestart("submitting");
+        return { text: `再起動コマンドの成否を確認できない。会話の状態を確認してから次の操作を選んでください。\n診断: ${String(error)}${existing}${diagnostic}` };
       }
+      if ((result.exitCode !== undefined && result.exitCode !== 0) || /can't (?:restart|update)/i.test(result.text ?? "")) {
+        const diagnostic = await settleRestart("resumed");
+        if (diagnostic) return { ...result, text: (result.text ?? "") + diagnostic };
+      }
+      return result;
     } catch (error) {
       return { text: `再起動の準備を完了できないため再起動していない。${String(error)}。この診断と/tasksのバックグラウンドタスク一覧をプラグイン管理者へ報告せよ。` };
     }
