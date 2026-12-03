@@ -515,7 +515,7 @@ function renderAntigravity(result, stale) {
 function updateProviders(force) {
   void update(force);
   void updateAntigravity(force);
-  updatePayg();
+  if (document.body.dataset.screen === "usage") updatePayg();
 }
 
 function visibility() {
@@ -529,5 +529,8 @@ registerScreen("usage", {init: () => {
   initializePayg();
   refreshButton.addEventListener("click", () => updateProviders(true));
   document.addEventListener("visibilitychange", visibility);
+  document.addEventListener("atk-screen-change", event => {
+    if (event.detail === "usage" && !document.hidden) updatePayg();
+  });
   visibility();
 }});

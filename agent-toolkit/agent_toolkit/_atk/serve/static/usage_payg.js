@@ -5,6 +5,9 @@ const engines = {claude: "Claude", codex: "Codex"};
 const sourceUrl = "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html";
 const currencies = {
   usd: new Intl.NumberFormat("ja-JP", {style: "currency", currency: "USD", currencyDisplay: "code"}),
+  usdSmall: new Intl.NumberFormat("ja-JP", {
+    style: "currency", currency: "USD", currencyDisplay: "code", maximumFractionDigits: 4,
+  }),
   jpy: new Intl.NumberFormat("ja-JP", {style: "currency", currency: "JPY", maximumFractionDigits: 0}),
 };
 const view = document.getElementById("usage-payg");
@@ -18,12 +21,15 @@ const form = document.getElementById("usage-payg-form");
 const save = document.getElementById("usage-payg-save");
 const cancel = document.getElementById("usage-payg-cancel");
 const message = document.getElementById("usage-payg-message");
-const notice = document.getElementById("usage-payg-notice");
+const retry = document.getElementById("usage-payg-retry");
+const budgetStatus = document.getElementById("usage-payg-budget-status");
+const week = document.getElementById("usage-payg-week");
 let budgetGeneration = 0;
 let settingsGeneration = 0;
 let ratePending = false;
 let rate;
 let budgets;
+let budgetObservedAt;
 let editing;
 let saved;
 let saving = false;
@@ -36,7 +42,8 @@ async function read(path) {
 
 function amount(value) {
   if (!Number.isFinite(value)) return "不明";
-  const usd = currencies.usd.format(value);
+  const usd = value > 0 && value < 0.0001 ? "USD 0.0001未満" :
+    (value > 0 && value < 0.01 ? currencies.usdSmall : currencies.usd).format(value);
   const yen = value * rate?.jpy_per_usd;
   return Number.isFinite(yen) ? `${usd}（約${currencies.jpy.format(yen)}）` : usd;
 }
@@ -67,8 +74,9 @@ function render() {
     row(values, "実効予算", budget?.unlimited === true ? "無制限" :
       budgetUsd === 0 ? `無効（${amount(0)}）` : amount(budgetUsd));
     if (Number.isFinite(budget?.remaining_usd)) row(values, "残額", amount(budget.remaining_usd));
-    row(values, "次の区切り", budget?.resets_at ? `${budget.resets_at.slice(0, 10)} 0:00（日本時間）` : "不明");
   }
+  const reset = budgets?.claude?.resets_at || budgets?.codex?.resets_at;
+  week.textContent = reset ? `次の区切り: ${reset.slice(0, 10)} 0:00（日本時間）` : "";
   const reference = document.getElementById("usage-payg-reference");
   reference.replaceChildren();
   if (rate) {
@@ -83,13 +91,18 @@ function render() {
 
 async function updateBudget() {
   const generation = ++budgetGeneration;
+  if (!budgets) budgetStatus.textContent = "従量課金の計上額を取得中。";
   try {
     const result = await read("/api/usage/payg-budget");
     if (generation !== budgetGeneration) return;
     budgets = result;
+    budgetObservedAt = new Intl.DateTimeFormat("ja-JP", {timeStyle: "short"}).format(new Date());
+    budgetStatus.textContent = "";
   } catch {
     if (generation !== budgetGeneration) return;
-    budgets = null;
+    budgetStatus.textContent = budgetObservedAt ?
+      `従量課金の最新額を取得できません。前回（${budgetObservedAt}）の値を表示しています。` :
+      "従量課金の計上額を取得できません。";
   }
   render();
 }
@@ -117,7 +130,7 @@ function status(text, failed = false) {
   message.textContent = text;
 }
 
-async function loadSettings({preserveInput = false} = {}) {
+async function loadSettings({preserveInput = false, retryHost = false} = {}) {
   const generation = ++settingsGeneration;
   const host = target.value;
   const key = `${editing}_payg_weekly_budget_usd`;
@@ -125,9 +138,11 @@ async function loadSettings({preserveInput = false} = {}) {
   save.disabled = input.disabled = true;
   if (!preserveInput) input.value = "";
   savedValue.textContent = effective.textContent = "取得中";
-  status("設定を取得中。");
+  retry.disabled = true;
+  if (!retryHost) retry.hidden = true;
+  status("");
   try {
-    const data = await readBudgetSettings(host);
+    const data = await readBudgetSettings(host, {retry: retryHost});
     if (!dialog.open || generation !== settingsGeneration) return false;
     if (!host) {
       const hosts = Array.isArray(data.hosts) ? data.hosts : [];
@@ -144,6 +159,8 @@ async function loadSettings({preserveInput = false} = {}) {
       return false;
     }
     if (!preserveInput) input.value = setting.saved;
+    if (retryHost && document.activeElement === retry) input.focus();
+    retry.hidden = true;
     save.disabled = input.disabled = false;
     status("");
     return true;
@@ -151,6 +168,7 @@ async function loadSettings({preserveInput = false} = {}) {
     if (dialog.open && generation === settingsGeneration) {
       savedValue.textContent = effective.textContent = "不明";
       status(error.message || "設定を取得できません。", true);
+      retry.hidden = retry.disabled = false;
     }
     return false;
   }
@@ -159,6 +177,7 @@ async function loadSettings({preserveInput = false} = {}) {
 function openEditor(engine) {
   editing = engine;
   title.textContent = `${engines[engine]}の週予算を変更`;
+  view.querySelector(`[data-payg-engine="${engine}"] .payg-notice`).textContent = "";
   target.replaceChildren(new Option(`起動元（${SERVE_HOST}）`, ""));
   dialog.showModal();
   void loadSettings();
@@ -172,18 +191,22 @@ async function submit(event) {
   const raw = input.value;
   saving = true;
   input.disabled = save.disabled = cancel.disabled = target.disabled = true;
-  status("保存中。");
+  save.textContent = "保存中";
+  status("");
   try {
     await saveBudgetSetting(host, key, raw, saved);
     const readBack = await loadSettings();
-    notice.textContent = `${host || SERVE_HOST}に保存しました。${readBack ? "" : " 最新の設定を取得できませんでした。"}`;
+    const notice = view.querySelector(`[data-payg-engine="${editing}"] .payg-notice`);
     dialog.close();
+    notice.textContent = `${host || SERVE_HOST}に保存しました。${readBack ? "" : " 最新の設定を取得できませんでした。"}`;
+    notice.scrollIntoView({block: "nearest"});
     if (!host) void updateBudget();
   } catch (error) {
     if (error.status === 409) await loadSettings({preserveInput: true});
     status(error.message || "保存できませんでした。", true);
   } finally {
     saving = false;
+    save.textContent = "保存";
     target.disabled = cancel.disabled = false;
     input.disabled = save.disabled = saved === undefined;
   }
@@ -196,6 +219,7 @@ export function initializePayg() {
   render();
   form.addEventListener("submit", submit);
   target.addEventListener("change", () => { void loadSettings(); });
+  retry.addEventListener("click", () => { void loadSettings({retryHost: true}); });
   cancel.addEventListener("click", () => dialog.close());
   dialog.addEventListener("cancel", event => {
     if (saving) event.preventDefault();

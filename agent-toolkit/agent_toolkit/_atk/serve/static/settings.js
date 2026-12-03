@@ -51,8 +51,8 @@ async function readRemote(host, retry) {
   return data;
 }
 
-export function readBudgetSettings(host) {
-  return host ? readRemote(host, false) : request("");
+export function readBudgetSettings(host, {retry = false} = {}) {
+  return host ? readRemote(host, retry) : request("");
 }
 
 export function saveBudgetSetting(host, key, value, expected) {

@@ -130,12 +130,30 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await change.click()
     await expect(value).to_have_value("0")
     await expect(dialog.locator("#usage-payg-effective")).to_have_text("無制限（一時指定）")
+    failed_once = False
+
+    async def settings_request(route: playwright.async_api.Route) -> None:
+        nonlocal failed_once
+        if route.request.method == "GET" and f"host={host}" in route.request.url and not failed_once:
+            failed_once = True
+            await route.fulfill(status=503, json={"error": "端末に接続できません。"})
+        else:
+            await route.continue_()
+
+    await page.route("**/api/settings?*", settings_request)
     await dialog.get_by_label("変更する端末").select_option(host)
+    await expect(dialog.get_by_role("alert")).to_have_text("端末に接続できません。")
+    await expect(value).to_be_disabled()
+    async with page.expect_request(lambda request: f"host={host}" in request.url and "retry=1" in request.url):
+        await dialog.get_by_role("button", name="再取得", exact=True).click()
     await expect(value).to_have_value("40")
     await value.fill("60")
     await dialog.get_by_role("button", name="保存", exact=True).click()
     await expect(dialog).to_be_hidden()
     await expect(card).to_contain_text("無制限")
+    await expect(change).to_be_focused()
+    await expect(card.get_by_role("status")).to_have_text(f"{host}に保存しました。")
+    await expect(card.get_by_role("status")).to_be_in_viewport()
     assert remote_value == "60"
     assert config.saved_setting_value(key) == "0"
     await page.locator(".app-nav:visible").get_by_role("link", name="設定", exact=True).click()
@@ -144,6 +162,54 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await temporary.locator(":scope > summary").click()
     for provider in ("claude", "codex"):
         await expect(temporary.locator(f'option[value="{provider}_payg_weekly_budget_usd"]')).to_have_count(1)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_keeps_small_values_and_retries_only_on_the_usage_screen(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    healthy = False
+    calls = []
+
+    async def budget(route: playwright.async_api.Route) -> None:
+        calls.append(healthy)
+        if not healthy:
+            await route.fulfill(status=503)
+            return
+        await route.fulfill(
+            json={
+                "claude": {
+                    "budget_usd": 0.008,
+                    "remaining_usd": 0.0068,
+                    "used_usd": 0.0012,
+                    "resets_at": "2026-12-07T00:00:00+09:00",
+                },
+                "codex": {"unlimited": True, "used_usd": 0, "resets_at": "2026-12-07T00:00:00+09:00"},
+            }
+        )
+
+    await page.clock.install()
+    await page.route("**/api/usage/payg-budget", budget)
+    await page.route("**/api/usage/exchange-rate", lambda route: route.fulfill(json={"rate": None}))
+    await page.goto(screen_harness.base_url + "/")
+    await page.clock.fast_forward(300_000)
+    assert calls == []
+    assert not any(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests)
+
+    await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
+    section = page.get_by_role("region", name="従量課金", exact=True)
+    await expect(section).to_contain_text("従量課金の計上額を取得できません。")
+    refresh = page.locator("#usage-refresh")
+    healthy = True
+    await refresh.click()
+    await expect(section).to_contain_text(re.compile(r"USD\s+0\.0012"))
+    await expect(section).to_contain_text(re.compile(r"USD\s+0\.0068"))
+    await expect(section.get_by_text("次の区切り", exact=False)).to_have_count(1)
+    healthy = False
+    await refresh.click()
+    await expect(section).to_contain_text("前回（")
+    await expect(section).to_contain_text(re.compile(r"USD\s+0\.0012"))
+    assert calls == [False, True, False]
 
 
 @pytest.mark.cpu_limit(
