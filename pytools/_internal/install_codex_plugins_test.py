@@ -249,7 +249,6 @@ def test_plugin_update_does_not_query_running_codex(
 def test_post_apply_update_continues_with_new_warmup_version(
     plugin_env: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool
 ) -> None:
-    monkeypatch.setattr(post_apply.sys, "platform", "linux")
     current: dict[str, Any] = {"version": "1.2.2", "enabled": enabled}
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: (_SESSION,))
     target_script = (
@@ -318,7 +317,7 @@ def test_post_apply_update_continues_with_new_warmup_version(
     assert "Codex plugin snapshot の生成" in reached
     assert "Claude Code plugin のインストール" in reached
     assert "旧Codex User scope MCP登録の移行" in reached
-    assert "atk serve 自動起動セットアップ (Linux)" in reached
+    assert ("atk serve 自動起動セットアップ (Linux)" in reached) is (sys.platform == "linux")
 
 
 @pytest.mark.parametrize(
