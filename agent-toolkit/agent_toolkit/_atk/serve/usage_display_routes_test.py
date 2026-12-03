@@ -92,6 +92,84 @@ async def test_rate_read_is_cached_and_does_not_hold_usage_read(usage_client, mo
     assert calls == 1
 
 
+@pytest.mark.asyncio
+async def test_usage_view_returns_only_observations_already_obtained(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    next_week = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=7)
+    rate = {"jpy_per_usd": 150.0, "reference_date": "2026-12-02"}
+
+    def budgets():
+        calls.append("budget")
+        return {"claude": {"budget_usd": 20, "used_usd": 7.5}, "codex": {"used_usd": 0}}
+
+    def exchange():
+        calls.append("rate")
+        return rate
+
+    monkeypatch.setattr(usage_routes, "_payg_budgets", budgets)
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", exchange)
+
+    async def read(path):
+        response = await usage_client.get("/api/usage" + path)
+        assert response.status_code == 200
+        return await response.get_json()
+
+    assert "payg_snapshot" not in await read("")
+    assert calls == []
+    active_budget = await read("/payg-budget")
+    active_rate = await read("/exchange-rate")
+    snapshot = (await read(""))["payg_snapshot"]
+    assert snapshot["budgets"] == active_budget
+    assert snapshot["rate"] == active_rate["rate"]
+    assert all(isinstance(value, float) for value in snapshot["budget_observed_at"].values())
+    assert 0 < snapshot["rate_ttl"] <= 1800
+
+    week_start = payg_budget.week_start_jst(next_week)
+    monkeypatch.setattr(payg_budget, "week_start_jst", lambda: week_start)
+    next_snapshot = (await read(""))["payg_snapshot"]
+    assert next_snapshot["rate"] == rate
+    assert "budgets" not in next_snapshot
+    assert calls == ["budget", "rate"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failures", [("claude",), ("codex",), ("claude", "codex")])
+async def test_usage_passive_observations_keep_independent_previous_values(
+    usage_client, monkeypatch: pytest.MonkeyPatch, failures
+) -> None:
+    failing = ()
+    amount = 7.5
+
+    def budgets():
+        return {engine: {} if engine in failing else {"used_usd": amount} for engine in payg_budget.ENGINES}
+
+    monkeypatch.setattr(usage_routes, "_payg_budgets", budgets)
+
+    async def read(path):
+        return await (await usage_client.get("/api/usage" + path)).get_json()
+
+    first = await read("/payg-budget")
+    previous = (await read(""))["payg_snapshot"]
+    assert previous["budgets"] == first
+    failing = failures
+    amount = 9
+    active = await read("/payg-budget")
+    after = (await read(""))["payg_snapshot"]
+    assert set(after["budget_failures"]) == set(failures)
+    for engine in payg_budget.ENGINES:
+        if engine in failures:
+            assert active[engine] == {}
+            assert after["budgets"][engine] == first[engine]
+            assert after["budget_observed_at"][engine] == previous["budget_observed_at"][engine]
+        else:
+            assert after["budgets"][engine] == active[engine] == {"used_usd": 9}
+    failing = ()
+    await read("/payg-budget")
+    recovered = (await read(""))["payg_snapshot"]
+    assert "budget_failures" not in recovered
+    assert all(item["used_usd"] == 9 for item in recovered["budgets"].values())
+
+
 def test_reference_rate_requires_two_prices_for_one_reference_date() -> None:
     xml = (
         b'<Envelope xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">'

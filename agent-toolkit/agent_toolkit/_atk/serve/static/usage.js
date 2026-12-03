@@ -1,7 +1,7 @@
-import {recordUpdateSuccess, setDisplayedReadError, BASE_PATH} from "./common.js";
+import {recordUpdateSuccess, runUpdateRetry, setDisplayedReadError, BASE_PATH} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {DAY, claudeResetScopeName, displayTimeFromSeconds, forecast, quotaName, quotaRowTitle, quotaScope} from "./usage_display.js";
-import {initializePayg, updatePayg} from "./usage_payg.js";
+import {initializePayg, renderPayg, usePaygSnapshot, updatePayg} from "./usage_payg.js";
 
 const view = document.getElementById("usage-content");
 const refreshButton = document.getElementById("usage-refresh");
@@ -17,6 +17,7 @@ let antigravityData;
 const providerNames = {claude: "Claude", codex: "Codex"};
 const providers = Object.keys(providerNames);
 let pending = false;
+let manualPaygPending = false;
 let timer;
 let data;
 let refreshed = false;
@@ -249,7 +250,7 @@ function renderResetSetting(parent, engine, setting) {
       resetDrafts.delete(engine);
       data = {...(data ?? updated), reset_settings: {...data?.reset_settings, [engine]: updated.reset_settings[engine]}};
       if (updated.observation_error) {
-        setDisplayedReadError("usage", "refresh", updated.observation_error, () => update(false), () => updateProviders(true));
+        setDisplayedReadError("usage", "refresh", updated.observation_error, () => update(false), retryFromNotice);
       }
     } catch (error) {
       failed = true;
@@ -381,8 +382,7 @@ async function update(force) {
   if (pending) return;
   pending = true;
 
-  refreshButton.disabled = true;
-  refreshButton.setAttribute("aria-busy", "true");
+  renderRefreshButton();
   const loading = document.getElementById("usage-loading");
   loading.hidden = Boolean(data);
   if (overview && !data) overview.hidden = true;
@@ -392,7 +392,9 @@ async function update(force) {
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
       try {
         if (!data) {
+          const requestedAt = Date.now();
           data = await request("/api/usage");
+          usePaygSnapshot(data.payg_snapshot, requestedAt);
           render(data);
           loading.hidden = data.windows.length > 0 || Boolean(data.last_refresh_at);
           if (!force && data.refresh_due === false) {
@@ -408,7 +410,6 @@ async function update(force) {
         render(data, displayedFailure);
         if (!failed) {
           refreshButton.hidden = false;
-          refreshButton.disabled = false;
           recordUpdateSuccess("usage", "refresh");
           return;
         }
@@ -423,11 +424,10 @@ async function update(force) {
       overview.hidden = false;
     }
     refreshButton.hidden = true;
-    setDisplayedReadError("usage", "refresh", "利用枠を取得できません。", () => update(false), () => updateProviders(true));
+    setDisplayedReadError("usage", "refresh", "利用枠を取得できません。", () => update(false), retryFromNotice);
   } finally {
     pending = false;
-    refreshButton.disabled = false;
-    refreshButton.removeAttribute("aria-busy");
+    renderRefreshButton();
     loading.hidden = true;
   }
 }
@@ -520,24 +520,62 @@ function renderAntigravity(result, stale) {
 }
 
 function updateProviders(force) {
-  void update(force);
   void updateAntigravity(force);
-  if (document.body.dataset.screen === "usage") updatePayg();
+  return update(force);
+}
+
+function retryFromNotice() {
+  return runUpdateRetry("usage", refreshProviders);
+}
+
+function updateVisiblePayg() {
+  if (document.body.dataset.screen === "usage") return updatePayg();
+}
+
+function renderRefreshButton() {
+  const busy = pending || manualPaygPending;
+  refreshButton.disabled = busy;
+  refreshButton.setAttribute("aria-busy", String(busy));
+  refreshButton.textContent = busy ? "再取得中" : "再取得";
+}
+
+async function refreshProviders() {
+  if (manualPaygPending) return;
+  manualPaygPending = true;
+  renderRefreshButton();
+  try {
+    await Promise.all([updateProviders(true), updateVisiblePayg()]);
+  } finally {
+    manualPaygPending = false;
+    renderRefreshButton();
+  }
 }
 
 function visibility() {
   clearInterval(timer);
   if (document.hidden) return;
   updateProviders(false);
-  timer = setInterval(() => updateProviders(false), 300000);
+  timer = setInterval(() => {
+    updateProviders(false);
+    updateVisiblePayg();
+  }, 300000);
 }
 
 registerScreen("usage", {init: () => {
   initializePayg();
-  refreshButton.addEventListener("click", () => updateProviders(true));
-  document.addEventListener("visibilitychange", visibility);
+  let pendingDirectPaygRead = document.body.dataset.screen === "usage";
+  const onVisibility = () => {
+    if (pendingDirectPaygRead && !document.hidden) {
+      pendingDirectPaygRead = false;
+      updateVisiblePayg();
+    }
+    visibility();
+  };
+  refreshButton.addEventListener("click", refreshProviders);
+  document.addEventListener("visibilitychange", onVisibility);
   document.addEventListener("atk-screen-change", event => {
-    if (event.detail === "usage" && !document.hidden) updatePayg();
+    if (event.detail === "usage") renderPayg();
+    else pendingDirectPaygRead = false;
   });
-  visibility();
+  onVisibility();
 }});
