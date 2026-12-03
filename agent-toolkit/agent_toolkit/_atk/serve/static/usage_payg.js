@@ -30,6 +30,7 @@ let ratePending = false;
 let rate;
 let budgets;
 let budgetObservedAt;
+let budgetLoading = true;
 let editing;
 let saved;
 let saving = false;
@@ -70,8 +71,9 @@ function render() {
     const budget = budgets?.[engine];
     const budgetUsd = budget?.budget_usd;
     values.replaceChildren();
-    row(values, "今週の推定使用額", amount(budget?.used_usd));
-    row(values, "実効予算", budget?.unlimited === true ? "無制限" :
+    const known = budgetLoading && !budgets ? "取得中" : amount(budget?.used_usd);
+    row(values, "今週の推定使用額", known);
+    row(values, "実効予算", budgetLoading && !budgets ? "取得中" : budget?.unlimited === true ? "無制限" :
       budgetUsd === 0 ? `無効（${amount(0)}）` : amount(budgetUsd));
     if (Number.isFinite(budget?.remaining_usd)) row(values, "残額", amount(budget.remaining_usd));
   }
@@ -91,7 +93,8 @@ function render() {
 
 async function updateBudget() {
   const generation = ++budgetGeneration;
-  if (!budgets) budgetStatus.textContent = "従量課金の計上額を取得中。";
+  budgetLoading = true;
+  render();
   try {
     const result = await read("/api/usage/payg-budget");
     if (generation !== budgetGeneration) return;
@@ -104,6 +107,7 @@ async function updateBudget() {
       `従量課金の最新額を取得できません。前回（${budgetObservedAt}）の値を表示しています。` :
       "従量課金の計上額を取得できません。";
   }
+  budgetLoading = false;
   render();
 }
 
@@ -138,7 +142,7 @@ async function loadSettings({preserveInput = false, retryHost = false} = {}) {
   save.disabled = input.disabled = true;
   if (!preserveInput) input.value = "";
   savedValue.textContent = effective.textContent = "取得中";
-  retry.disabled = true;
+  retry.setAttribute("aria-disabled", "true");
   if (!retryHost) retry.hidden = true;
   status("");
   try {
@@ -159,16 +163,17 @@ async function loadSettings({preserveInput = false, retryHost = false} = {}) {
       return false;
     }
     if (!preserveInput) input.value = setting.saved;
+    save.disabled = input.disabled = false;
     if (retryHost && document.activeElement === retry) input.focus();
     retry.hidden = true;
-    save.disabled = input.disabled = false;
     status("");
     return true;
   } catch (error) {
     if (dialog.open && generation === settingsGeneration) {
       savedValue.textContent = effective.textContent = "不明";
       status(error.message || "設定を取得できません。", true);
-      retry.hidden = retry.disabled = false;
+      retry.hidden = false;
+      retry.removeAttribute("aria-disabled");
     }
     return false;
   }
@@ -219,7 +224,9 @@ export function initializePayg() {
   render();
   form.addEventListener("submit", submit);
   target.addEventListener("change", () => { void loadSettings(); });
-  retry.addEventListener("click", () => { void loadSettings({retryHost: true}); });
+  retry.addEventListener("click", () => {
+    if (retry.getAttribute("aria-disabled") !== "true") void loadSettings({retryHost: true});
+  });
   cancel.addEventListener("click", () => dialog.close());
   dialog.addEventListener("cancel", event => {
     if (saving) event.preventDefault();

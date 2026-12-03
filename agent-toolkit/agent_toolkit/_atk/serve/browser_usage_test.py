@@ -145,8 +145,9 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await expect(dialog.get_by_role("alert")).to_have_text("端末に接続できません。")
     await expect(value).to_be_disabled()
     async with page.expect_request(lambda request: f"host={host}" in request.url and "retry=1" in request.url):
-        await dialog.get_by_role("button", name="再取得", exact=True).click()
+        await dialog.get_by_role("button", name="再取得", exact=True).press("Enter")
     await expect(value).to_have_value("40")
+    await expect(value).to_be_focused()
     await value.fill("60")
     await dialog.get_by_role("button", name="保存", exact=True).click()
     await expect(dialog).to_be_hidden()
@@ -210,6 +211,23 @@ async def test_weekly_payg_keeps_small_values_and_retries_only_on_the_usage_scre
     await expect(section).to_contain_text("前回（")
     await expect(section).to_contain_text(re.compile(r"USD\s+0\.0012"))
     assert calls == [False, True, False]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_editor_keeps_focused_input_visible_in_a_short_viewport(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": 360, "height": 225})
+    await page.goto(screen_harness.base_url + "/usage")
+    await page.get_by_role("button", name="Claudeの週予算を変更").click()
+    dialog = page.get_by_role("dialog", name="Claudeの週予算を変更")
+    value = dialog.get_by_label("新しい週予算（USD）")
+    await expect(value).to_be_enabled()
+    await page.keyboard.press("Tab")
+    await expect(value).to_be_focused()
+    await expect(value).to_be_in_viewport(ratio=1)
+    await page.keyboard.press("Escape")
+    await expect(dialog).to_be_hidden()
 
 
 @pytest.mark.cpu_limit(

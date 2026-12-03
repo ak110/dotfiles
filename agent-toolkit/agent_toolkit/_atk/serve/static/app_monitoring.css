@@ -144,6 +144,11 @@
 #usage-payg :is(.payg-notice, #usage-payg-budget-status, #usage-payg-week):empty,
 #usage-payg-message:empty { margin: 0; }
 #usage-payg-save { min-inline-size: 6rem; }
+@media (max-height: 30rem) {
+  #screen-usage #usage-payg-dialog { overflow: auto; }
+  #usage-payg-dialog .dialog-frame { display: block; max-height: none; }
+  #usage-payg-dialog .dialog-body { overflow: visible; }
+}
 
 @media (max-width: 480px) {
   .metric-row > .metric-details {
