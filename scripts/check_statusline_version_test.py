@@ -85,7 +85,7 @@ def test_existing_tag_for_new_version_fails(repo: pathlib.Path) -> None:
 
     assert _check(repo) == (
         "statuslineのバージョンに対応する既存タグがある: statusline-v0.1.1。"
-        "rust/claude-statusline/Cargo.tomlのversionを未公開の版へ上げ、"
+        "rust/claude-statusline/Cargo.tomlのversionを未公開のバージョンへ上げ、"
         "同ディレクトリでcargo checkを実行してCargo.lockを更新してから再検査してください。"
     )
 

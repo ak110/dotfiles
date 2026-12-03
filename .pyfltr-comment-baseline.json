@@ -5659,7 +5659,7 @@
     "一覧に無いAntigravityの委譲先は、Claude CodeとCodexの保存先を走査し直さずに同じ結果を返す。": 1
   },
   "agent-toolkit/agent_toolkit/_common/session_registry.py": {
-    "`api`は起動種別を区別する前の保存値で、Claudeバックエンドが再開時に`credits`か`payg`へ読み替える。": 1,
+    "`api`は課金方式を区別する前の保存値で、Claudeバックエンドが再開時に`credits`か`payg`へ読み替える。": 1,
     "`running`の記録で、解決の時点で実在した委譲先CLI。終了の記録では照会しないため空とする。": 1,
     "公開・比較更新・掃引をsession単位で直列化する。ロック実体は削除せず同じinodeを共有する。": 1,
     "再起動後に残存記録の終了を委譲先CLIの記録と照らすために使う。項目を持たない記録とCodex以外では`None`とする。": 1,
