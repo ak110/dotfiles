@@ -34,7 +34,15 @@ AWIの保存後は、選定の更新・意味検収、状態の変更と追送�
 4. 初期選定中に受け取った場合は、開始時の候補との集合和（同じ名前は1回）を同じ出力先へ保存し、選定、競合の確認、未遷移分だけの処理開始、最新の保存後チェックをやり直す。
    初回の集合の情報も合流先で保つ。
 5. 選定完了後の候補差分は、`agent-toolkit:process-wi/references/process-wi-selection.md`「処理対象の決定」と同じ一覧取得・候補判定で作る。
-   現在の候補は初回のコマンドから`--snapshot-output`を外して同期・取得し、JSONLの原本を保存する。
+   現在の候補は初回のコマンドから`--snapshot-output`だけを外し、次のコマンドで同期・取得する。
+
+   ```text
+   atk wi list --jsonl --state=processable --selection-candidates --target-repo=<対象worktree> --target-branch=auto --pull
+   ```
+
+   標準出力だけを候補JSONLの原本として保存し、手順6の`--candidate-file`へ加工せずに渡す。
+   警告は標準エラーで別に確認する。
+   警告を混ぜたファイルが拒否された時は、元の選定を変えずJSONL原本を指定し直す。
    既存項目の変化も調べるために`--new-since`も使わない。
    正規化した対象リポジトリとWIファイル名の組で現在の担当・選定記録と比べ、担当中の項目は重複させない。
    未完のままinboxへ戻った選定済み項目は「既存WIの再開」へ渡し、新規の割り当てには入れない。
@@ -79,6 +87,8 @@ AWIの保存後は、選定の更新・意味検収、状態の変更と追送�
    ```
 
    旧形式を引き継いで追加する場合だけ、`agent-toolkit:process-wi/references/process-wi-selection-fields.md`「選定の生成入力」の旧形式を使う。
+
+   割当不足を追加前に点検する時は`agent-toolkit:process-loop/references/orchestrator-recovery.md`「着手可能な未割当の照合」を使う。
 
 7. この統合操作は、全体チェックが成功した時だけ元の選定YAMLを更新し、項目の書き換えはこの操作を通じて行う。
    終了コードが0以外なら分類か割り当てを直して再実行し、保存の成功、意味検収、集合と依存順の検収を終えた追加分だけをレーン担当へ渡す。

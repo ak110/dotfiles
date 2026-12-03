@@ -503,6 +503,37 @@ def test_generation_keeps_the_existing_repository_snapshot_until_addition(
     assert yaml.safe_load(saved.read_text(encoding="utf-8")) == data
 
 
+@pytest.mark.parametrize("invalid", ["repo", "branch", "prerequisites", "mixed_warning"])
+def test_compact_candidate_input_recommends_clean_selection_jsonl(
+    invalid: str, tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes = env
+    name = "20261129-041000-001.md"
+    _awi(notes, name, "対象")
+    row = selection_snapshot(notes, repo).candidate_records()[0]
+    if invalid == "repo":
+        row["target_repo"] = "github.com/other/repo"
+    elif invalid == "branch":
+        row["target_branch"] = "other"
+    elif invalid == "prerequisites":
+        del row["prerequisites"]
+    candidates = tmp_path / "candidate.jsonl"
+    candidates.write_text(
+        json.dumps(row, ensure_ascii=False) + ("\n警告: 入力混在\n" if invalid == "mixed_warning" else "\n"),
+        encoding="utf-8",
+    )
+    judgment, saved = tmp_path / "judgment.yaml", tmp_path / "result.yaml"
+    judgment.write_text(yaml.safe_dump({"選定": [{"WI": name, "レーン": "lane-01"}]}), encoding="utf-8")
+    saved.write_text("既存の出力\n", encoding="utf-8")
+    code = _dispatch(
+        str(judgment), "--generate", "--candidate-file", str(candidates), "--output", str(saved), "--work-dir", str(repo)
+    )
+    assert code == 2
+    errors = capsys.readouterr().err
+    assert "--selection-candidates" in errors and "標準エラー" in errors
+    assert saved.read_text(encoding="utf-8") == "既存の出力\n"
+
+
 @pytest.mark.parametrize("prior_state", ["adopted", "deferred", "observation", "explicit-pending"])
 def test_transfer_keeps_unfinished_prerequisite_with_its_follower(
     tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str], prior_state: str
