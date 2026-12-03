@@ -502,8 +502,16 @@ def update_settings(payload: dict[str, Any]) -> None:
     if key is None or value is None or key not in _config_settings.MUTABLE_KEY_DEFAULTS:
         raise ValueError("変更可能な設定を選んでください")
     if action == "set":
+        confirm_saved = payload.get("confirm_saved", False)
+        if not isinstance(confirm_saved, bool) or (confirm_saved and key not in _config_settings.PAYG_BUDGET_KEYS):
+            raise ValueError("保存値だけを確認できる設定は従量課金の週予算です")
+        normalized = _config_settings.normalize_setting(key, value)
         save_mutable_settings({key: value})
-        _verify_saved_setting(key, _config_settings.normalize_setting(key, value))
+        if confirm_saved:
+            if saved_setting_value(key) != normalized:
+                raise ValueError(f"{key}の保存値を確認できません")
+        else:
+            _verify_saved_setting(key, normalized)
     elif action == "temporary":
         config_usage.update_temporary(key, value, operation_text(payload, "until", optional=True))
     elif action in ("array-add", "array-remove") and key in _config_settings.ARRAY_KEYS:

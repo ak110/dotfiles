@@ -1,6 +1,7 @@
 import {recordUpdateSuccess, setDisplayedReadError, BASE_PATH} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {DAY, claudeResetScopeName, displayTimeFromSeconds, forecast, quotaName, quotaScope} from "./usage_display.js";
+import {initializePayg, updatePayg} from "./usage_payg.js";
 
 const view = document.getElementById("usage-content");
 const refreshButton = document.getElementById("usage-refresh");
@@ -514,6 +515,7 @@ function renderAntigravity(result, stale) {
 function updateProviders(force) {
   void update(force);
   void updateAntigravity(force);
+  updatePayg();
 }
 
 function visibility() {
@@ -524,6 +526,7 @@ function visibility() {
 }
 
 registerScreen("usage", {init: () => {
+  initializePayg();
   refreshButton.addEventListener("click", () => updateProviders(true));
   document.addEventListener("visibilitychange", visibility);
   visibility();

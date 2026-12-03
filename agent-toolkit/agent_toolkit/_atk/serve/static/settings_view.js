@@ -2,6 +2,7 @@ import {formatDisplayTime} from "./common.js";
 
 // 旧版のSSH先ホストが返す撤去済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
 const resetSettings = new Set(["claude_auto_reset", "codex_auto_reset", "usage_reset_permissions"]);
+const usageBudgetSettings = new Set(["claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd"]);
 const FAST_MODE_LABELS = {auto: "自動判定", true: "高速", false: "通常"};
 const BOOLEAN_LABELS = {true: "有効", false: "無効"};
 const REPOSITORY_SHARED = [
@@ -54,7 +55,7 @@ function groupId(key) {
     key.endsWith("_model") || key === "codex_fast_mode" || key === "agents_concurrency" ? "models" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
     /usage|reset|quota_guard/.test(key) ? "usage" :
-    /payg_weekly_budget|provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
+    /provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
 }
 
 function element(tag, text = "", className = "") {
@@ -869,7 +870,8 @@ export function createSettingsView({content, navigation, actions}) {
     const local = data("");
     if (!local?.settings) return;
     for (const key of Object.keys(local.settings)) {
-      if (resetSettings.has(key) || key === "repositories" || ["progress_report_argv", "progress_report_minutes"].includes(key)) continue;
+      if (resetSettings.has(key) || usageBudgetSettings.has(key) || key === "repositories" ||
+          ["progress_report_argv", "progress_report_minutes"].includes(key)) continue;
       reconcileSetting(key);
     }
     renderEngineOrders();

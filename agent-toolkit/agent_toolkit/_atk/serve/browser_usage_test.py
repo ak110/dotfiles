@@ -13,16 +13,137 @@ from typing import Literal
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import usage_refresh
+from agent_toolkit._atk import config, usage_refresh
+from agent_toolkit._atk.serve import settings_routes, usage_exchange
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._common import usage_observation, usage_settings
+from agent_toolkit._common import payg_budget, usage_observation, usage_settings
 from agent_toolkit._testing.config_support import _main
 
 pytestmark = [pytest.mark.browser]
+
+
+@pytest.mark.parametrize("has_rate", [True, False])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_budget_display_and_local_save(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, has_rate: bool
+) -> None:
+    claude = "claude_payg_weekly_budget_usd"
+    codex = "codex_payg_weekly_budget_usd"
+    config.update_settings({"action": "set", "key": claude, "value": "20"})
+    config.update_settings({"action": "set", "key": codex, "value": "unlimited"})
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda engine, **_: {"claude": 7.5, "codex": 3.25}[engine])
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
+    rate = {"jpy_per_usd": 150, "reference_date": "2026-12-02"} if has_rate else None
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: rate)
+
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": 1440 if has_rate else 390, "height": 900})
+    await page.goto(screen_harness.base_url + "/usage")
+    section = page.get_by_role("region", name="従量課金", exact=True)
+    claude_card = section.get_by_role("region", name="Claude", exact=True)
+    codex_card = section.get_by_role("region", name="Codex", exact=True)
+    await expect(claude_card).to_contain_text(re.compile(r"USD\s+7\.50"))
+    await expect(claude_card).to_contain_text(re.compile(r"USD\s+12\.50"))
+    await expect(codex_card).to_contain_text("無制限")
+    await expect(codex_card.get_by_text("残額", exact=True)).to_have_count(0)
+    if has_rate:
+        await expect(claude_card).to_contain_text("1,125")
+        await expect(section.get_by_role("link", name="欧州中央銀行")).to_be_visible()
+        await expect(section).to_contain_text("2026-12-02基準")
+    else:
+        await expect(section).to_contain_text("円換算の参考値を取得できません。")
+    change = claude_card.get_by_role("button", name="Claudeの週予算を変更")
+    await change.click()
+    editor = page.get_by_role("dialog", name="Claudeの週予算を変更")
+    value = editor.get_by_label("新しい週予算（USD）")
+    await expect(value).to_have_value("20")
+    await value.fill("-1")
+    await editor.get_by_role("button", name="保存", exact=True).click()
+    await expect(editor.get_by_role("alert")).to_contain_text("0以上")
+    assert config.saved_setting_value(claude) == "20"
+    await editor.get_by_role("button", name="キャンセル").click()
+    await expect(change).to_be_focused()
+    assert config.saved_setting_value(claude) == "20"
+
+    await change.click()
+    await expect(value).to_have_value("20")
+    await value.fill("0")
+    await editor.get_by_role("button", name="保存", exact=True).click()
+    await expect(editor).to_be_hidden()
+    await expect(claude_card).to_contain_text("無効")
+    await expect(claude_card).to_contain_text(re.compile(r"USD\s+7\.50"))
+    assert config.saved_setting_value(codex) == "unlimited"
+    await page.reload()
+    await expect(claude_card).to_contain_text("無効")
+    await expect(change).to_be_visible()
+    assert await section.evaluate("(node) => node.scrollWidth <= node.clientWidth")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = "claude_payg_weekly_budget_usd"
+    host = "fixture-remote"
+    config.update_settings({"action": "set", "key": key, "value": "20"})
+    config.update_settings({"action": "temporary", "key": key, "value": "unlimited"})
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
+    remote_value = "40"
+
+    def snapshot(target, **_):
+        assert target == host
+        return {"settings": {key: {"saved": remote_value, "effective": remote_value, "source": "保存値"}}}, None
+
+    def update(target, payload, expected):
+        nonlocal remote_value
+        assert target == host
+        assert (
+            payload["action"] == "set"
+            and payload["key"] == key
+            and expected == remote_value
+            and payload["confirm_saved"] is True
+        )
+        remote_value = payload["value"]
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(settings_routes, "_remote_update", update)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/usage")
+    card = page.locator('[data-payg-engine="claude"]')
+    await expect(card).to_contain_text("無制限")
+    change = card.get_by_role("button", name="Claudeの週予算を変更")
+    await change.click()
+    dialog = page.get_by_role("dialog", name="Claudeの週予算を変更")
+    value = dialog.get_by_label("新しい週予算（USD）")
+    await expect(value).to_have_value("20")
+    await expect(dialog.locator("#usage-payg-effective")).to_have_text("無制限（一時指定）")
+    await value.fill("0")
+    await dialog.get_by_role("button", name="保存", exact=True).click()
+    await expect(dialog).to_be_hidden()
+    await change.click()
+    await expect(value).to_have_value("0")
+    await expect(dialog.locator("#usage-payg-effective")).to_have_text("無制限（一時指定）")
+    await dialog.get_by_label("変更する端末").select_option(host)
+    await expect(value).to_have_value("40")
+    await value.fill("60")
+    await dialog.get_by_role("button", name="保存", exact=True).click()
+    await expect(dialog).to_be_hidden()
+    await expect(card).to_contain_text("無制限")
+    assert remote_value == "60"
+    assert config.saved_setting_value(key) == "0"
+    await page.locator(".app-nav:visible").get_by_role("link", name="設定", exact=True).click()
+    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="一時指定", exact=True).click()
+    temporary = page.locator('[data-temporary-host=""]')
+    await temporary.locator(":scope > summary").click()
+    for provider in ("claude", "codex"):
+        await expect(temporary.locator(f'option[value="{provider}_payg_weekly_budget_usd"]')).to_have_count(1)
 
 
 @pytest.mark.cpu_limit(
@@ -453,8 +574,9 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     card = main.get_by_role("region", name="Antigravity")
     refresh = main.get_by_role("button", name="再取得")
     scope = main.locator("#usage-antigravity-refresh-scope")
-    headings = main.locator("#usage-content h3")
-    await expect(main.get_by_role("heading", name="Codex", exact=True)).to_be_visible()
+    subscriptions = main.locator("#usage-content")
+    headings = subscriptions.locator("h3")
+    await expect(subscriptions.get_by_role("heading", name="Codex", exact=True)).to_be_visible()
     await expect(card).to_have_count(0)
 
     mode = "available"
@@ -481,7 +603,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
         await expect(scope).to_be_visible()
         await expect(scope).to_be_in_viewport()
         await expect(refresh).to_have_accessible_description("再取得の対象: Claude、Codex")
-        await expect(main.get_by_role("heading", name="Codex", exact=True)).to_be_visible()
+        await expect(subscriptions.get_by_role("heading", name="Codex", exact=True)).to_be_visible()
         await expect(card.get_by_text("使用率 60%", exact=True)).to_be_visible()
     finally:
         release.set()

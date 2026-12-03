@@ -51,6 +51,14 @@ async function readRemote(host, retry) {
   return data;
 }
 
+export function readBudgetSettings(host) {
+  return host ? readRemote(host, false) : request("");
+}
+
+export function saveBudgetSetting(host, key, value, expected) {
+  return enqueue(host, () => request(host, {payload: {action: "set", key, value, expected, confirm_saved: true}}));
+}
+
 function setHosts(hosts) {
   const next = ["", ...(hosts ?? [])];
   if (next.join("\n") === names.join("\n")) return false;
@@ -112,9 +120,10 @@ function enqueue(host, job) {
   const previous = queues.get(host) ?? Promise.resolve();
   const next = previous.then(job, job);
   queues.set(host, next);
-  void next.finally(() => {
+  const clear = () => {
     if (queues.get(host) === next) queues.delete(host);
-  });
+  };
+  void next.then(clear, clear);
   return next;
 }
 
