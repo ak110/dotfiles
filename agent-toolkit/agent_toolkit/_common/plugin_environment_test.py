@@ -386,6 +386,57 @@ def test_session_start_persists_before_uv_and_keeps_other_hooks_and_user_path(
     assert other_hook == "kept"
 
 
+@pytest.mark.parametrize("previous_name", ["sessionstart-hook-2.sh", "sessionstart-hook-10.sh"])
+def test_claude_session_start_uses_latest_exports_in_filename_order(
+    tmp_path: Path, host_environ: Callable[[], dict[str, str]], previous_name: str
+) -> None:
+    environment = host_environ()
+    bash = shutil.which("bash", path=environment["PATH"])
+    assert bash is not None
+    session = tmp_path / "session"
+    session.mkdir()
+    previous_env = session / previous_name
+    current_env = session / ("sessionstart-hook-10.sh" if previous_name.endswith("-2.sh") else "sessionstart-hook-2.sh")
+    other = session / "precompact-hook-9.sh"
+    other.write_text("export OTHER_EVENT=kept\n", encoding="utf-8")
+    previous_env.write_text("export OTHER_HOOK=kept\n", encoding="utf-8")
+    roots = [_root(tmp_path / name) for name in ("previous", "current 'root'")]
+    for root in roots:
+        hook = root / "agent_toolkit/_hooks/git_commit_msg.py"
+        hook.parent.mkdir(parents=True)
+        hook.touch()
+    old, current = roots
+    subject.persist_claude_environment(
+        old, {"CLAUDE_ENV_FILE": str(previous_env), subject.RUNTIME_DATA_ENV: str(tmp_path / "old-data")}
+    )
+    previous_body = previous_env.read_bytes()
+    new_data = tmp_path / "new-data"
+    subject.persist_claude_environment(current, {"CLAUDE_ENV_FILE": str(current_env), subject.RUNTIME_DATA_ENV: str(new_data)})
+    assert previous_env.read_bytes().startswith(previous_body)
+    if previous_env.name < current_env.name:
+        assert previous_env.read_bytes() == previous_body
+    assert other.read_text(encoding="utf-8") == "export OTHER_EVENT=kept\n"
+
+    combined = tmp_path / "combined.sh"
+    combined.write_bytes(b"".join(path.read_bytes() for path in sorted(session.glob("sessionstart-hook-*.sh"))))
+    command = 'source "$1"; printf "%s\\n" "$AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT" "$AGENT_TOOLKIT_RUNTIME_DATA" "$OTHER_HOOK"; '
+    command += 'cygpath -aw "${PATH%%:*}"' if os.name == "nt" else 'printf "%s\\n" "${PATH%%:*}"'
+    observed = subprocess.run(
+        [bash, "--noprofile", "--norc", "-c", command, "bash", str(combined)],
+        env=environment,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=10,
+    )
+    observed_root, observed_data, other_hook, native_scripts = observed.stdout.splitlines()
+    assert Path(observed_root) == current
+    assert Path(observed_data) == new_data
+    assert Path(native_scripts) == current / "scripts"
+    assert other_hook == "kept"
+
+
 def test_bootstrap_executes_from_readonly_root_and_preserves_process_contract(
     tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, host_environ: Callable[[], dict[str, str]]
 ) -> None:
