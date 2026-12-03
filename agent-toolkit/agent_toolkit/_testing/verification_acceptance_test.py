@@ -20,7 +20,7 @@ from pyfltr.command import execution_slot
 
 from agent_toolkit._atk.lane_test import prepare_lane_verification
 from agent_toolkit._common import atomic_file, process_tree
-from agent_toolkit._testing import late_descendant, verification_acceptance_support
+from agent_toolkit._testing import git_repository, late_descendant, verification_acceptance_support
 
 _DRIVER = pathlib.Path(verification_acceptance_support.__file__)
 _PLUGIN = _DRIVER.parents[2]
@@ -185,40 +185,95 @@ def test_two_independent_verifications_run_together_and_third_waits(tmp_path: pa
 
 @pytest.mark.skipif(not hasattr(execution_slot, "RESERVE_SHORT_SLOT_ENV"), reason="短い枠を持つpyfltrが必要")
 @pytest.mark.timeout(45)
-def test_focused_pytest_finishes_while_another_normal_request_waits(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("entry", ["pytest", "verify-command"])
+def test_focused_verification_finishes_while_another_normal_request_waits(tmp_path: pathlib.Path, entry: str) -> None:
     environment = {**_environment(tmp_path), "PYFLTR_EXECUTION_SLOTS": "2", "PYFLTR_RESERVE_SHORT_SLOT": "1"}
     environment.pop("PYTEST_ADDOPTS", None)
-    (tmp_path / "sample_test.py").write_text("def test_sample():\n    pass\n", encoding="utf-8")
-    (tmp_path / "pyproject.toml").write_text(
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "sample_test.py").write_text("def test_sample():\n    pass\n", encoding="utf-8")
+    (project / "pyproject.toml").write_text(
         "[tool.pytest.ini_options]\n"
-        "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not live_agents']\n",
+        "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not live_agents']\n"
+        "[tool.pyfltr]\nruff-check-subproject-aware=false\n"
+        "[tool.pyfltr.custom-commands.full-probe]\ntype='linter'\n"
+        f"path={json.dumps(sys.executable)}\nargs=['-c','pass']\ntargets=['sample_test.py']\npass-filenames=false\n",
         encoding="utf-8",
     )
+    if entry == "pytest":
+        command = ["-m", "pytest", "-q", "--slot-short", "sample_test.py::test_sample"]
+        broad_project = project
+        broad_command = ["-m", "pytest", "-q", "--slot-short", "sample_test.py"]
+    else:
+        git_repository.init_repository(project, commit_message="検証対象")
+        broad_project = tmp_path / "broad-project"
+        broad_project.mkdir()
+        for name in ("pyproject.toml", "sample_test.py"):
+            (broad_project / name).write_bytes((project / name).read_bytes())
+        with (broad_project / "pyproject.toml").open("a", encoding="utf-8") as stream:
+            stream.write("\n[tool.pyfltr.aliases]\nruff-check=['full-probe']\n")
+        executable = pathlib.Path(sys.executable).with_name("pyfltr.exe" if os.name == "nt" else "pyfltr")
+        command = [
+            str(_PLUGIN / "agent_toolkit" / "atk.py"),
+            "run-script",
+            "verify-command",
+            "--",
+            "--",
+            str(executable),
+            "run",
+            "--no-fix",
+            "--no-clear",
+            "--output-format=jsonl",
+            "--commands=ruff-check",
+            "--no-cache",
+            "--no-always-targets",
+            "--slot-short",
+            "sample_test.py",
+        ]
+        broad_command = ["-m", "agent_toolkit._atk.run_command", "--", *command[5:]]
     with contextlib.ExitStack() as stack:
-        first = stack.enter_context(_process(_driver("hold", tmp_path, "first"), environment, tmp_path))
+        first = stack.enter_context(_process(_driver("hold", tmp_path, "first"), environment, project))
         _wait(tmp_path / "first.ready", first)
         broad = stack.enter_context(
             _process(
-                _driver("entry", tmp_path, "broad", "-m", "pytest", "-q", "--slot-short", "sample_test.py"),
+                _driver("entry", tmp_path, "broad", *broad_command),
                 environment,
-                tmp_path,
+                broad_project,
             )
         )
         _wait(tmp_path / "broad.waiting", broad)
-        focused = stack.enter_context(
-            _process(
-                _driver("entry", tmp_path, "focused", "-m", "pytest", "-q", "--slot-short", "sample_test.py::test_sample"),
-                environment,
-                tmp_path,
-            )
-        )
+        focused = stack.enter_context(_process(_driver("entry", tmp_path, "focused", *command), environment, project))
         stdout, stderr = focused.communicate(timeout=20)
-        assert focused.returncode == 0 and "1 passed" in stdout, f"{stdout}\n{stderr}"
+        assert focused.returncode == 0, f"{stdout}\n{stderr}"
+        if entry == "pytest":
+            assert "1 passed" in stdout
+        else:
+            record_path = pathlib.Path(json.loads(stdout)["record_path"])
+            record = json.loads(record_path.read_text(encoding="utf-8"))
+            assert record["child_exit_code"] == 0 and record["pyfltr_run"]["schema"] == "pyfltr-run-v1"
+            reuse = [*command[:4], "--reuse", str(record_path), *command[4:]]
+            for dirty in (False, True):
+                if dirty:
+                    (project / "sample_test.py").write_text("def test_changed():\n    pass\n", encoding="utf-8")
+                repeated = stack.enter_context(_process(_driver("entry", tmp_path, "repeat", *reuse), environment, project))
+                out, err = repeated.communicate(timeout=10)
+                assert repeated.returncode == 0, f"{out}\n{err}"
+                if dirty:
+                    assert json.loads(out)["record_path"] != str(record_path)
+                    assert "reused_from" not in json.loads(out)
+                else:
+                    assert json.loads(out)["reused_from"] == str(record_path)
         assert broad.poll() is None and first.poll() is None
         (tmp_path / "first.release").touch()
         assert first.wait(timeout=10) == 0
         stdout, stderr = broad.communicate(timeout=20)
-        assert broad.returncode == 0 and "1 passed" in stdout, f"{stdout}\n{stderr}"
+        assert broad.returncode == 0, f"{stdout}\n{stderr}"
+        if entry == "pytest":
+            assert "1 passed" in stdout
+        else:
+            with pathlib.Path(json.loads(stdout)["stdout_path"]).open(encoding="utf-8") as stream:
+                assert "full-probe" in json.loads(stream.readline())["commands"]
 
 
 def _driver(mode: str, root: pathlib.Path, label: str, *argv: str) -> list[str]:

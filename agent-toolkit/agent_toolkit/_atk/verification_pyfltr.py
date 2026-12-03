@@ -1,3 +1,4 @@
+import pathlib
 import shlex
 from collections.abc import Iterable
 from typing import NamedTuple
@@ -15,7 +16,9 @@ NON_NARROWING_FLAGS = frozenset(
         "--verbose",
         "--exit-zero-even-if-formatted",
         "--fail-fast",
+        "--slot-short",
         "--no-cache",
+        "--no-clear",
         "--no-exclude",
         "--no-always-targets",
     }
@@ -66,6 +69,60 @@ class RunOptions(NamedTuple):
     basetemp: str | None
     no_fix: bool
     jsonl: bool
+    short_slot: bool
+    commands: tuple[str, ...]
+    targets: tuple[str, ...]
+    excludes_always_targets: bool
+
+
+def scoped_static_commands(cwd: pathlib.Path, options: RunOptions) -> bool:
+    from pyfltr.config.config import load_config  # noqa: PLC0415
+    from pyfltr.config.selection import resolve_aliases  # noqa: PLC0415
+
+    if not options.excludes_always_targets or not options.commands or not options.targets:
+        return False
+    known = {"file-lines", "ruff-check", "textlint"}
+    requested = {command.strip() for command in options.commands}
+    if not requested <= known:
+        return False
+    config = load_config(cwd)
+    commands = set(resolve_aliases(list(options.commands), config))
+    if commands != requested:
+        return False
+    targets = [(cwd / name).resolve().relative_to(cwd) for name in options.targets]
+    if not all((cwd / name).is_file() for name in targets):
+        return False
+    if "file-lines" in commands and any(
+        path.name == ".gitattributes" or path.as_posix() in {"pyproject.toml", "scripts/check_file_lines.py"}
+        for path in targets
+    ):
+        return False
+    values = config.values
+    for command in commands:
+        if values.get(f"{command}-pass-filenames", True) is not True or values.get(f"{command}-extend-args"):
+            return False
+        if values.get(f"{command}-subproject-aware") is not False:
+            return False
+        if command == "file-lines":
+            if values.get("file-lines-path") != "uv" or values.get("file-lines-args") != [
+                "run",
+                "--frozen",
+                "python",
+                "scripts/check_file_lines.py",
+                "--",
+            ]:
+                return False
+        elif values.get(f"{command}-path") != "" or values.get(f"{command}-args") != (
+            ["check"] if command == "ruff-check" else []
+        ):
+            return False
+        if command in {"ruff-check", "textlint"} and values.get(f"{command}-runner") != (
+            "python-runner" if command == "ruff-check" else "js-runner"
+        ):
+            return False
+        if command == "textlint" and values.get("textlint-lint-args") != ["--format", "compact"]:
+            return False
+    return True
 
 
 def run_options(argv: object, *, disable_pytest: bool = False) -> RunOptions:
@@ -74,11 +131,19 @@ def run_options(argv: object, *, disable_pytest: bool = False) -> RunOptions:
     if not argv or argv[0] not in _REUSABLE_SUBCOMMANDS:
         raise ValueError("argvの先頭はrun、ci、fastのいずれかにする")
     pytest_args = None
+    commands = []
+    targets = []
+    short_slot = False
+    excludes_always_targets = False
     no_fix = jsonl = False
     tokens = iter(argv[1:])
     for token in tokens:
         if token == "--no-fix":
             no_fix = True
+        if token == "--slot-short":
+            short_slot = True
+        if token == "--no-always-targets":
+            excludes_always_targets = True
         if token in NON_NARROWING_FLAGS:
             continue
         if token in NEUTRAL_VALUE_OPTIONS:
@@ -87,9 +152,13 @@ def run_options(argv: object, *, disable_pytest: bool = False) -> RunOptions:
                 jsonl = option_value == "jsonl"
             if option_value is None:
                 raise ValueError(f"argv不適合: {token}の値が無い")
+            if token == "--commands":
+                commands.extend(option_value.split(","))
             continue
         if token.startswith("--output-format="):
             jsonl = token == "--output-format=jsonl"
+        if token.startswith("--commands="):
+            commands.extend(token.partition("=")[2].split(","))
         if token.split("=", 1)[0] in NEUTRAL_VALUE_OPTIONS and "=" in token:
             continue
         if disable_pytest and token == "--disable=pytest":
@@ -104,8 +173,9 @@ def run_options(argv: object, *, disable_pytest: bool = False) -> RunOptions:
             continue
         if token.startswith("-"):
             raise ValueError(f"argv不適合: {token}は試験範囲を変えない引数と確認できない")
+        targets.append(token)
     try:
         value = pytest_basetemp(shlex.split(pytest_args or ""))
     except ValueError as error:
         raise ValueError(f"argv不適合: --pytest-args={pytest_args}: {error}") from error
-    return RunOptions(value, no_fix, jsonl)
+    return RunOptions(value, no_fix, jsonl, short_slot, tuple(commands), tuple(targets), excludes_always_targets)

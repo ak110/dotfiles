@@ -14,7 +14,8 @@
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
 | `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わない |
 | `--collect-only`のpytest | 使わない |
-| `atk run-script verify-command`（`agent-toolkit:verify-changes/SKILL.md`「pyfltrの起動形」）と統合の検証の`git diff --check`（引数がHEADか完全OIDだけの形） | 使わない |
+| `atk run-script verify-command` | 検証を実行する時は使う。成功記録の再利用時は取らない |
+| `git diff --check`（ラッパー・統合で引数がHEADか完全OIDだけの形） | 使わない |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
@@ -28,6 +29,10 @@ pytestと統合の検証は開始からworker・子孫の回収まで枠を持�
 旧版や予約を無効にした検証が同じ枠に加わると、空き枠は保証されない。
 
 - 短時間と実測した少数ファイルの静的検査は、実効設定が全体を読まないことを確かめて `pyfltr run --slot-short` を使う。
+  成功記録を他の工程へ渡す時は、専用環境の `bin/pyfltr` の絶対パスと下の引数を `verify-command` に渡す。
+  子コマンドを `uv run` で包むと通常扱いになる。
+  記録付きで短い枠を使えるのは、ファイルに閉じる実効設定の `file-lines`、`ruff-check`、`textlint` だけ。
+  全体走査になる設定や対象、別名で実行する検査が変わる指定は通常扱いのまま実行する。
 - 短時間と実測したpytestのnode IDは、通常マーカーの選択を保った `uv run --frozen pytest -n 0 --slot-short <node ID>` で1つだけ指定する。
   ファイル全体、並列、ブラウザー、ライブ、未分類は通常の枠を使う。
 - 統合の横断検証は今までどおり通常の検証として扱う。
@@ -41,6 +46,12 @@ pytestと統合の検証は開始からworker・子孫の回収まで枠を持�
 統合のCLIも同じ開発環境の `uv run --frozen python -m agent_toolkit.atk lane integrate` から起動する。
 配布CLIや常駐プロセスを差し替えず、対象のセッションを閉じれば通常の環境に戻る。
 共有キャッシュを分けて実行上限を増やさない。
+
+```bash
+uv run --frozen python -m agent_toolkit.atk run-script verify-command -- -- \
+  "$UV_PROJECT_ENVIRONMENT/bin/pyfltr" run --slot-short --no-fix --no-always-targets \
+  --commands=file-lines --output-format=jsonl docs/development/index.md
+```
 
 ### 実行の記録と検証範囲
 

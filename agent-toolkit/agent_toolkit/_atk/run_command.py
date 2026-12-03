@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
+import functools
 import hashlib
 import json
 import os
@@ -12,7 +13,8 @@ import shutil
 import subprocess
 import sys
 import time
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
 from pyfltr.command import execution_slot
 
@@ -120,6 +122,15 @@ def argv_digest(argv: list[str]) -> str:
     return f"sha256-json-v1:{hashlib.sha256(encoded).hexdigest()}"
 
 
+def _pyfltr_executable(argv0: str, cwd: pathlib.Path, env: dict[str, str]) -> pathlib.Path | None:
+    search = os.pathsep.join(str(cwd / parent) for parent in env.get("PATH", os.defpath).split(os.pathsep))
+    command = str(cwd / argv0) if os.path.dirname(argv0) else argv0
+    executable = shutil.which(command, path=search)
+    if executable is None or pathlib.Path(executable).stem.casefold() != "pyfltr":
+        return None
+    return pathlib.Path(executable)
+
+
 def _pyfltr_run_evidence(argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> dict[str, str] | None:
     if argv[1:2] != ["run"]:
         return None
@@ -129,12 +140,28 @@ def _pyfltr_run_evidence(argv: list[str], cwd: pathlib.Path, env: dict[str, str]
         return None
     if not options.no_fix or not options.jsonl or options.basetemp is not None:
         return None
-    search = os.pathsep.join(str(cwd / parent) for parent in env.get("PATH", os.defpath).split(os.pathsep))
-    command = str(cwd / argv[0]) if os.path.dirname(argv[0]) else argv[0]
-    executable = shutil.which(command, path=search)
-    if executable is None or pathlib.Path(executable).stem.casefold() != "pyfltr":
+    if (executable := _pyfltr_executable(argv[0], cwd, env)) is None:
         return None
-    return {"schema": "pyfltr-run-v1", "executable": argv_digest([str(pathlib.Path(executable).resolve())])}
+    return {"schema": "pyfltr-run-v1", "executable": argv_digest([str(executable.resolve())])}
+
+
+def _short_pyfltr_verification(argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> bool:
+    executable = pathlib.Path(sys.executable).with_name("pyfltr.exe" if os.name == "nt" else "pyfltr")
+    if (
+        argv[1:2] != ["run"]
+        or "--slot-short" not in argv[2:]
+        or env.get("PYFLTR_RESERVE_SHORT_SLOT") != "1"
+        or not hasattr(execution_slot, "RESERVE_SHORT_SLOT_ENV")
+        or env.get("DOTFILES_FILE_LINES_ALL") == "1"
+        or env.get("PYFLTR_GLOBAL_CONFIG") != os.environ.get("PYFLTR_GLOBAL_CONFIG")
+        or _pyfltr_executable(argv[0], cwd, env) != executable
+    ):
+        return False
+    try:
+        options = verification_pyfltr.run_options(argv[1:])
+        return options.short_slot and options.no_fix and verification_pyfltr.scoped_static_commands(cwd.resolve(), options)
+    except OSError, ValueError:
+        return False
 
 
 def _metadata(
@@ -222,9 +249,15 @@ def execute(
         atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")
 
     # 検証は開始から子孫の回収まで実行枠を保持する。子のpyfltrとpytestは祖先の所有を継承する。
-    ownership = (
-        execution_slot.hold(label="atk run-command", on_wait_interval=record_wait) if verification else contextlib.nullcontext()
-    )
+    ownership = contextlib.nullcontext()
+    if verification:
+        child_env = {**os.environ, **(extra_env or {})}
+        strip_inherited_venv(child_env)
+        hold = execution_slot.hold
+        if _short_pyfltr_verification(argv, cwd, child_env):
+            supported_hold = cast("Callable[..., contextlib.AbstractContextManager[None]]", hold)
+            hold = functools.partial(supported_hold, short=True)
+        ownership = hold(label="atk run-command", on_wait_interval=record_wait)
     observed: dict[str, Any] | None = None
     try:
         atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")

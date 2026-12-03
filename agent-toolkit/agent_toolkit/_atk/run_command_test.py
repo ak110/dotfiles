@@ -54,6 +54,7 @@ def test_wrapper_record_and_progress_do_not_copy_child_arguments(
     ("program", "args", "accepted"),
     [
         ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--pytest-args=-n 2", "sample_test.py"], True),
+        ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--slot-short", "sample_test.py"], True),
         ("pyfltr", ["run", "--no-fix", "--output-format", "jsonl"], True),
         ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--output-format=text"], False),
         ("pyfltr", ["run", "--output-format=jsonl"], False),
@@ -71,6 +72,59 @@ def test_individual_verification_evidence_uses_actual_launch_options(
     assert evidence == (
         {"schema": "pyfltr-run-v1", "executable": run_command.argv_digest([str(executable.resolve())])} if accepted else None
     )
+
+
+@pytest.mark.parametrize(
+    ("suffix", "accepted"),
+    [
+        (["--commands=ruff-check", "--slot-short", "sample.py"], True),
+        (["--commands=ruff-check", "--slot-short", "."], False),
+        (["--slot-short", "sample.py"], False),
+        (["--commands=pytest", "--commands=ruff-check", "--slot-short", "sample.py"], False),
+        (["--commands=ruff-check", "--pytest-args", "--slot-short", "sample.py"], False),
+        (["--commands=ruff-check", "sample.py"], False),
+        (["--commands=check-script-imports", "--slot-short", "sample.py"], False),
+    ],
+)
+def test_short_admission_requires_an_explicit_static_file_request(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, suffix: list[str], accepted: bool
+) -> None:
+    (tmp_path / "sample.py").touch()
+    (tmp_path / "pyproject.toml").write_text("[tool.pyfltr]\nruff-check-subproject-aware = false\n", encoding="utf-8")
+    monkeypatch.setattr(run_command.execution_slot, "RESERVE_SHORT_SLOT_ENV", "PYFLTR_RESERVE_SHORT_SLOT", raising=False)
+    monkeypatch.setattr(
+        run_command.shutil, "which", lambda program, **_kwargs: str(pathlib.Path(sys.executable).with_name(program))
+    )
+    environment = {"PYFLTR_RESERVE_SHORT_SLOT": "1"}
+    tool = "pyfltr.exe" if os.name == "nt" else "pyfltr"
+    argv = [tool, "run", "--no-fix", "--no-always-targets", *suffix]
+    assert run_command._short_pyfltr_verification(argv, tmp_path, environment) is accepted
+    assert not run_command._short_pyfltr_verification(["other", "run", "--no-fix", *suffix], tmp_path, environment)
+    assert not run_command._short_pyfltr_verification(argv, tmp_path, {**environment, "DOTFILES_FILE_LINES_ALL": "1"})
+
+
+def test_effective_file_lines_scope_keeps_whole_repository_requests_normal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "sample.py").touch()
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.pyfltr]\n"
+        "file-lines-subproject-aware=false\n"
+        'overrides=[{when="FULL_SCOPE", file-lines-pass-filenames=false}]\n'
+        "[tool.pyfltr.custom-commands.file-lines]\n"
+        'type="linter"\npath="uv"\nargs=["run", "--frozen", "python", "scripts/check_file_lines.py", "--"]\n'
+        'targets=["*"]\n',
+        encoding="utf-8",
+    )
+    cwd = tmp_path.resolve()
+    command = ["run", "--no-always-targets", "--commands=file-lines"]
+    narrow = run_command.verification_pyfltr.run_options([*command, "sample.py"])
+    configuration = run_command.verification_pyfltr.run_options([*command, "pyproject.toml"])
+    monkeypatch.setenv("FULL_SCOPE", "0")
+    assert run_command.verification_pyfltr.scoped_static_commands(cwd, narrow)
+    assert not run_command.verification_pyfltr.scoped_static_commands(cwd, configuration)
+    monkeypatch.setenv("FULL_SCOPE", "1")
+    assert not run_command.verification_pyfltr.scoped_static_commands(cwd, narrow)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="ホストからのプロセスグループSIGINTを再現する")
