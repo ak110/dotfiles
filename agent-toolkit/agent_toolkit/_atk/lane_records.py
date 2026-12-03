@@ -289,15 +289,12 @@ def selection_snapshot(document: object, lane: str) -> dict[str, typing.Any]:
     items = [
         row for row in decisions or [] if isinstance(row, dict) and selection.lane_owns(row, lane) and selection.WI_KEY in row
     ]
-    integrated = lane in selection.integrated_lanes(document)
+    completed_lanes = selection.integrated_lanes(document)
+    processed = sorted(str(row[selection.WI_KEY]) for row in items if selection.wi_is_integrated(row, completed_lanes))
     snapshot: dict[str, typing.Any] = {
         "lane_wis": sorted(str(row[selection.WI_KEY]) for row in items),
-        "processed_wis": sorted(
-            str(row[selection.WI_KEY])
-            for row in items
-            if integrated or row.get(selection.INTEGRATION_STATE_KEY) == selection.INTEGRATED
-        ),
-        "integrated": integrated,
+        "processed_wis": processed,
+        "integrated": len(processed) == len(items) and (bool(items) or lane in completed_lanes),
     }
     if (
         decisions is not None

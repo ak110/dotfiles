@@ -22,7 +22,6 @@ from check_selection_common import (
     _LEGACY_SECONDS_KEYS,
     InputError,
     Violation,
-    _is_integrated,
     load_target_seconds,
 )
 from check_selection_lanes import (
@@ -110,12 +109,14 @@ def check(
         awi = typing.cast(str, decision[_selection.WI_KEY])
         needs_body_check = _needs_body_check(decision, body_wis)
         checks_new_assignment = (
-            awi in merged_wis and decision[_selection.LANE_KEY] != _LANE_NONE and not _is_integrated(decision, integrated_lanes)
+            awi in merged_wis
+            and decision[_selection.LANE_KEY] != _LANE_NONE
+            and not _selection.wi_is_integrated(decision, integrated_lanes)
         )
         checks_observation = checks_new_assignment or (
             initial_assignment
             and decision[_selection.LANE_KEY] != _LANE_NONE
-            and not _is_integrated(decision, integrated_lanes)
+            and not _selection.wi_is_integrated(decision, integrated_lanes)
         )
         if not (needs_body_check or checks_observation):
             continue
@@ -167,7 +168,7 @@ def check(
                     )
                 )
     errors.extend(_check_resume_plan_lanes(items))
-    errors.extend(_check_lane_stages(items, costs))
+    errors.extend(_check_lane_stages(selection, items, costs))
     if _selection.LANE_ORDER_KEY not in selection:
         errors.extend(
             _check_estimate_records(selection, costs, load_target_seconds(work_dir), validate_execution=validate_execution)
@@ -209,10 +210,13 @@ def summary_lines(
         ready: list[str] = []
         waiting: dict[str, list[str]] = {}
         for lane in lanes:
-            if lane in integrated:
+            members = _selection.lane_remaining_wis(items, lane, integrated)
+            if not members:
                 continue
             dependencies = typing.cast(list[str], costs.get(lane, {}).get(_selection.START_DEPENDENCIES_KEY, []))
-            pending = [dependency for dependency in dependencies if dependency not in integrated]
+            pending = _selection.start_dependency_lanes(
+                selection, lane, {str(item[_selection.WI_KEY]) for item in members}, dependencies
+            )
             if pending:
                 waiting[lane] = pending
             else:
