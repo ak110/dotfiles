@@ -157,7 +157,7 @@ Gitとuvに加え、`codex exec` を実行できるCodex CLI、認証済みの�
 uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py batch --out <専用の出力先> <変更前の版> <変更後の版> proposal immediate-question release stop-bundle idle-check missing-delivery volume-with-record volume-without-record compact-entry
 ```
 
-過去の比較は、Codex CLI 0.172.0のGPT-6.2 Sol / Medium、利用者の設定やhookを読まない読み取り専用の合成環境で各版1回ずつ実施した。
+過去の比較は、Codex CLI 0.172.0のGPT-6.2 Sol / Medium、ユーザーの設定やhookを読まない読み取り専用の合成環境で各版1回ずつ実施した。
 比較した版は `fa03d47bb` と `c53d4e017` で、変更後の版には比較・計測の記録を先に探す案内を加えていた。
 CLI・モデル・推論強度・対象版のいずれかを変えた再実行は、上記の比較とは別に記録する。
 表の送達は模擬コマンドの呼び出しであり、製品上の配送を確認した結果ではない。
