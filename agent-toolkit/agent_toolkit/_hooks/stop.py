@@ -9,6 +9,7 @@
 import importlib
 import json
 import os
+import pathlib
 import sys
 import time
 from typing import Any
@@ -127,16 +128,29 @@ def _write_recheck_verdict(session_id: str, payload: dict, stages: timing.Stages
             _collect_recheck_before_idle(session_id)
 
 
-def _rotation_exit_verdict(session_id: str, payload: dict) -> None:
+def _rotation_exit_snapshot(session_id: str, payload: dict) -> tuple[pathlib.Path, str] | None:
     if not session_id or not is_main_agent_context(payload) or is_antigravity_payload(payload):
-        return
+        return None
     paths = function_hook_paths(session_id)
     if paths is None:
-        return
+        return None
     _, request = paths
     try:
         raw = request.read_text(encoding="utf-8")
-        if not is_rotation_exit_request(raw):
+        return (request, raw) if is_rotation_exit_request(raw) else None
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeError) as error:
+        append_stop_log(session_id, "rotation_exit_error", {"error": str(error)})
+        return None
+
+
+def _rotation_exit_verdict(session_id: str, payload: dict, snapshot: tuple[pathlib.Path, str] | None) -> None:
+    if snapshot is None:
+        return
+    request, raw = snapshot
+    try:
+        if request.read_text(encoding="utf-8") != raw:
             return
         tasks = payload.get("background_tasks")
         verdict = request.with_name(f"rotation-verdict-{session_id}.txt")
@@ -285,6 +299,8 @@ def evaluate(payload_text: str) -> dict[str, object]:
 
 def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.Stages) -> dict[str, object]:
     codex = is_codex_payload(payload)
+    # 点検中に新ターンが始まっても、受け取った一覧を新しい要求には使わない。  # pyfltr: allow-comment
+    rotation_snapshot = None if codex else _rotation_exit_snapshot(session_id, payload)
     with stages.measure("recheck_reset"):
         _write_recheck_verdict(session_id, payload, stages, "recheck_reset", may_collect=False)
 
@@ -360,7 +376,7 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
             result["systemMessage"] = "\n\n".join(user_messages)
     if not codex:
         with stages.measure("rotation_exit_verdict"):
-            _rotation_exit_verdict(session_id, payload)
+            _rotation_exit_verdict(session_id, payload, rotation_snapshot)
         with stages.measure("completion_verdict"):
             _completion_verdict(session_id, payload)
         with stages.measure("recheck_verdict"):

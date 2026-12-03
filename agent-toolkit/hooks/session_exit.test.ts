@@ -511,6 +511,11 @@ test("交代中の別ターンの証拠を無効にし、現行の空状態が�
   expect(calls).not.toContain("command:exit");
   writes.set(ROTATION_VERDICT_PATH, ROTATING);
   await $.turn.complete({ ...MAIN_TURN, turnId: "t2" });
+  expect(calls).not.toContain("command:exit");
+  const current = writes.get(REQUEST_PATH);
+  expect(current).toBe(`${ROTATING}:1`);
+  writes.set(ROTATION_VERDICT_PATH, current!);
+  await $.turn.complete({ ...MAIN_TURN, turnId: "t2" });
   await $.turn.complete({ ...MAIN_TURN, turnId: "t2" });
   expect(calls.filter((value) => value === "command:exit")).toEqual(["command:exit"]);
 });
@@ -526,7 +531,7 @@ test("予約後の新しい入力で交代を取り消し、遅れて届くStop�
 
 test("中断した交代とcron回収が拒否された交代は終了しない", async ($, on) => {
   const { calls, writes } = engine(on, {
-    request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING, jobs: [{ id: "session-cron" }], decisions: { CronDelete: "deny" },
+    request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING, jobs: [{ id: "session-cron", prompt: COMMON_PROMPT }], decisions: { CronDelete: "deny" },
   });
   await $.turn.complete(MAIN_TURN);
   expect(calls).not.toContain("command:exit");
@@ -535,3 +540,27 @@ test("中断した交代とcron回収が拒否された交代は終了しない"
   expect(writes.get(REQUEST_PATH)).toBe("consumed");
   expect(calls).not.toContain("command:exit");
 });
+
+
+for (const denied of ["CronList", "CronDelete"]) {
+  test(`交代を保留した${denied}の拒否と次の操作を一度だけ知らせる`, async ($, on) => {
+    const clock = mock.clock(on);
+    const prompts: string[] = [];
+    on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
+    const { calls, checks, writes } = engine(on, {
+      request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING,
+      jobs: [{ id: "common", prompt: COMMON_PROMPT }], decisions: { [denied]: "deny" },
+    });
+    for (let repeat = 0; repeat < 2; repeat++) {
+      await $.turn.complete(MAIN_TURN);
+      await clock.advance(1);
+    }
+    expect(checks).toContain(denied);
+    expect(calls).not.toContain("command:exit");
+    expect(calls).not.toContain(denied === "CronList" ? denied : "CronDelete:common");
+    expect(writes.has(REQUEST_PATH)).toBe(false);
+    expect(prompts.length).toBe(1);
+    expect(prompts[0]).toContain(denied === "CronList" ? "CronList: deny" : "common: deny");
+    expect(prompts[0]).toContain("atk agents-exit-session");
+  });
+}

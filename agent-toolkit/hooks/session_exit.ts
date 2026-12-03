@@ -4,7 +4,7 @@ import { automatedMessage, changedWarning, startNextTurn } from "./automated_mes
 import { isMarked, mountPeriodicRecheck, parseCronJobs } from "./periodic_recheck.ts";
 
 const SESSION_ID = /^[A-Za-z0-9_-]+$/;
-const ROTATION_REQUEST = /^rotation:[0-9a-f]{32}:waiting$/;
+const ROTATION_REQUEST = /^(rotation:[0-9a-f]{32}:waiting)(?::[0-9]+)?$/;
 
 function isAbsolute(path: string): boolean {
   return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path);
@@ -124,22 +124,24 @@ async function deleteSessionCrons($: EngineInterface): Promise<void> {
 async function requestRotationExit(
   $: EngineInterface, request: string, content: string, sessionId: string,
   aborted: boolean, unchanged: () => boolean,
-): Promise<void> {
-  if (!unchanged()) return;
+): Promise<string | null | undefined> {
+  if (!unchanged()) return undefined;
   if (aborted) {
     if (await $.fs.read(request) === content && unchanged()) await $.fs.write(request, "consumed");
-    return;
+    return undefined;
   }
   const verdict = await statePath($, sessionId, "rotation-verdict");
-  if (!verdict) return;
+  if (!verdict) return undefined;
   try {
-    if (await $.fs.read(verdict) !== content || !unchanged()) return;
-    if (await hasOtherCrons($) || await collectCommonTasks($) !== null || await $.fs.read(verdict) !== content ||
-        await $.fs.read(request) !== content || !unchanged()) return;
+    if (await $.fs.read(verdict) !== content || !unchanged()) return undefined;
+    const failure = await otherCronFailure($) ?? await collectCommonTasks($);
+    if (await $.fs.read(verdict) !== content || await $.fs.read(request) !== content || !unchanged()) return undefined;
+    if (failure !== null) return failure;
     await $.fs.write(request, "consumed");
     if (unchanged()) await $.command.run({ command: "exit" });
+    return null;
   } catch (error) {
-    if (!isMissing(error)) throw error;
+    return isMissing(error) || !unchanged() ? undefined : String(error);
   }
 }
 
@@ -154,14 +156,17 @@ async function cancelCompletion($: EngineInterface, path: string | undefined): P
   if (path && await $.fs.exists(path)) await $.fs.write(path, "{}");
 }
 
-async function hasOtherCrons($: EngineInterface): Promise<boolean> {
-  if ((await $.tool.check({ tool: "CronList", input: {} })).decision !== "allow") return true;
+async function otherCronFailure($: EngineInterface): Promise<string | null> {
+  const decision = (await $.tool.check({ tool: "CronList", input: {} })).decision;
+  if (decision !== "allow") return `CronList: ${decision}`;
   const listed = await $.tool.call({ tool: "CronList" });
-  if (listed.deny !== undefined || listed.isError === true) return true;
+  if (listed.deny !== undefined) return `CronList: ${listed.deny}`;
+  if (listed.isError === true) return `CronList: ${listed.text ?? "一覧取得エラー"}`;
   const jobs = parseCronJobs(listed.result).filter((job) => job.durable !== true);
-  if (!jobs.length) return false;
-  const { prompt } = await readCommonPrompt($);
-  return prompt === undefined || jobs.some((job) => job.prompt !== prompt);
+  if (!jobs.length) return null;
+  const common = await readCommonPrompt($);
+  if (common.prompt === undefined) return common.error;
+  return jobs.some((job) => job.prompt !== common.prompt) ? "結果監視用と特定できないcronが残っている" : null;
 }
 
 async function readCommonPrompt($: EngineInterface): Promise<{ prompt: string } | { prompt?: undefined; error: string }> {
@@ -190,7 +195,7 @@ async function completeAndExit(
     if (state?.session !== sessionId || !["requested", "approved"].includes(state.status)) return;
     const surfaces = await $.session.surfaces();
     const terminalOnly = surfaces.includes("terminal") && surfaces.every((surface) => surface === "terminal");
-    if (aborted || state.status !== "approved" || !terminalOnly || await hasOtherCrons($) ||
+    if (aborted || state.status !== "approved" || !terminalOnly || await otherCronFailure($) !== null ||
         Object.keys((await $.state.get({ plugin: "agent-toolkit", key: "backgroundWaits" })).value ?? {}).length > 0 ||
         await collectCommonTasks($) !== null || await $.fs.read(path) !== raw || !unchanged()) {
       await cancelCompletion($, path);
@@ -213,6 +218,7 @@ export function register(on: On): void {
   let inputSequence = 0;
   let mainTurn: string | undefined;
   let rotationExitActive = false;
+  const rotationWarnings = new Map<string, string>();
   on("prompt.submit", { text: /^/ }, async ($, e, next) => {
     inputSequence++;
     if (e.origin.kind === "composer" && !e.text.trimStart().startsWith("<atk-auto") &&
@@ -231,16 +237,18 @@ export function register(on: On): void {
   });
   on("turn.start", { turnId: /^/ }, async ($, e, next) => {
     if (e.agentId === undefined) {
-      inputSequence++;
+      const sequence = ++inputSequence;
       mainTurn = e.turnId;
       if (await $.env.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") === "1") {
         const sessionId = await $.session.id();
         const request = await statePath($, sessionId, "request");
         if (request) {
           try {
-            if (ROTATION_REQUEST.test(await $.fs.read(request))) {
-              const verdict = await statePath($, sessionId, "rotation-verdict");
-              if (verdict) await $.fs.write(verdict, "unknown");
+            const current = await $.fs.read(request);
+            const rotation = ROTATION_REQUEST.exec(current);
+            if (rotation && await $.fs.read(request) === current && inputSequence === sequence) {
+              // Stopの遅着と新しいターンを区別するため、同じ交代要求でも承認に使う値を更新する。 pyfltr: allow-comment
+              await $.fs.write(request, `${rotation[1]}:${sequence}`);
             }
           } catch (error) {
             if (!isMissing(error)) throw error;
@@ -270,7 +278,14 @@ export function register(on: On): void {
       if (rotationExitActive || (mainTurn !== undefined && mainTurn !== e.turnId)) return result;
       rotationExitActive = true;
       try {
-        await requestRotationExit($, request, content, sessionId, e.isAborted, () => inputSequence === sequence);
+        const error = await requestRotationExit($, request, content, sessionId, e.isAborted, () => inputSequence === sequence);
+        if (error !== undefined) {
+          const note = changedWarning(rotationWarnings, sessionId, error === null ? undefined : automatedMessage(
+            "rotation-exit", "warn", `巡回の自動交代を保留した（理由: ${error}）。` +
+            "許可された方法で残ったcronの状態か回収権限を確認し、解消後に同じ会話で atk agents-exit-session を再実行せよ。",
+          ));
+          if (note) $.clock.after(0, async () => { await startNextTurn($, note); });
+        }
       } finally {
         rotationExitActive = false;
       }

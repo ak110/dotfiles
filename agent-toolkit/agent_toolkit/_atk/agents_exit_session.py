@@ -305,7 +305,7 @@ def rotation_exit_waiting(session_id: str) -> bool:
 
 
 def is_rotation_exit_request(value: str) -> bool:
-    return re.fullmatch(r"rotation:[0-9a-f]{32}:waiting", value) is not None
+    return re.fullmatch(r"rotation:[0-9a-f]{32}:waiting(?::[0-9]+)?", value) is not None
 
 
 def _request_hook_exit(target: Target, session_id: str | None, *, rotating: bool = False) -> bool:
