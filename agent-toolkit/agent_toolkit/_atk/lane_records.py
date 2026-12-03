@@ -275,8 +275,8 @@ def read_selection(record: dict[str, typing.Any]) -> dict[str, typing.Any] | Non
 def selection_lane_bound(path: pathlib.Path) -> int:
     restore = (
         "選定原本からレーン上限を取得できない。元の原本は残し、"
-        "現行のpick-wi-check --generateで候補原本と割当判断から別ファイルへ選定を生成する。"
-        "既存の割当と処理状態の引継ぎを確認してから、検査済みの選定を指定する"
+        "現形式で候補数だけが欠落・不正なら、pick-wi-check --repair-lane-boundで別ファイルへ修復する。"
+        "他の欄や旧形式は選定原本を復元して、検査済みの選定を指定する"
     )
     try:
         document = yaml.safe_load(path.read_text(encoding="utf-8"))

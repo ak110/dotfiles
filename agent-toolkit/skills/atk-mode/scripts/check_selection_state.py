@@ -5,17 +5,22 @@ import json
 import pathlib
 import typing
 
+import selection_contract
 import yaml
 from agent_toolkit._atk import lane_records
+from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._git import command as _git_command
+from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import selection as _selection
 from check_selection_common import (
     _FIX_CONTENT,
     _FIX_PATHS,
     InputError,
 )
+from check_selection_loading import repair_compact_lane_bound
+from check_selection_verify import check
 
 
 def _resolve_work_dir(value: pathlib.Path | None) -> pathlib.Path:
@@ -138,3 +143,18 @@ def _save_selection(
             atomic_write(path, yaml.safe_dump(selection, allow_unicode=True, sort_keys=False))
         finally:
             release_lock(lock)
+
+
+def _repair_lane_bound(selection_file: pathlib.Path, work_dir: pathlib.Path, output: pathlib.Path) -> int:
+    try:
+        original = _output_contents(output)
+        document, count = repair_compact_lane_bound(selection_file, work_dir)
+        errors = check(selection_file, work_dir, _plan_file.private_notes_root(), selection=document)
+        if errors:
+            raise InputError("\n".join(error.reason for error in errors), next_action=_FIX_CONTENT)
+        _save_selection(output, original, document, observation_lanes=set(), lane_session_id=None)
+    except (OSError, ValueError) as error:
+        _next_action.report(str(error), next_action=error.next_action if isinstance(error, InputError) else _FIX_CONTENT)
+        return 2
+    print(f"保存先: {output.resolve()}\n対象候補: N={count}、上限B={selection_contract.lane_bound(count)}")
+    return 0

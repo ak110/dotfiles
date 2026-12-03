@@ -546,3 +546,55 @@ def test_transfer_keeps_unfinished_prerequisite_with_its_follower(
         assert code == 0, error
     else:
         assert code != 0 and "同じレーンの後ろ" in error
+
+
+@pytest.mark.parametrize("problem", ["missing", "negative", "boolean", "string", "other", "valid"])
+def test_candidate_bound_repair_preserves_existing_rows(
+    problem: str, tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes = env
+    prior, current, candidate = (f"20261129-041000-{index:03d}.md" for index in range(1, 4))
+    for name in (prior, current):
+        _awi(notes, name, "対象")
+    judgment, saved, repaired = (tmp_path / filename for filename in ("initial.yaml", "saved.yaml", "repaired.yaml"))
+    judgment.write_text(
+        yaml.safe_dump({"選定": [{"WI": name, "レーン": "lane-01"} for name in (prior, current)]}),
+        encoding="utf-8",
+    )
+    work_dir = ("--work-dir", str(repo))
+    assert _dispatch(str(judgment), "--generate", "--output", str(saved), *work_dir) == 0
+    assert (
+        _dispatch(
+            str(saved),
+            "--mark-integrated",
+            "lane-01",
+            "--mark-integrated-wis",
+            json.dumps([prior]),
+            "--output",
+            str(saved),
+            *work_dir,
+        )
+        == 0
+    )
+    document = yaml.safe_load(saved.read_bytes())
+    assert document["選定"][0]["統合状態"] == "統合済み"
+    _awi(notes, candidate, "新着")
+    if problem == "missing":
+        del document["レーン上限の候補数"]
+    if problem in {"negative", "boolean", "string"}:
+        document["レーン上限の候補数"] = {"negative": -1, "boolean": False, "string": "2"}[problem]
+    if problem == "other":
+        document["レーン上限の候補数"] = -1
+        document["選定"][1]["レーン"] = []
+    before = yaml.safe_dump(document, allow_unicode=True).encode()
+    saved.write_bytes(before)
+    repaired.write_text("元の保存先\n", encoding="utf-8")
+    capsys.readouterr()
+    code = _dispatch(str(saved), "--repair-lane-bound", "--output", str(repaired), *work_dir)
+    report = capsys.readouterr()
+    assert saved.read_bytes() == before
+    if problem in {"other", "valid"}:
+        assert code == 2 and repaired.read_text(encoding="utf-8") == "元の保存先\n", report
+        return
+    assert code == 0 and "N=2、上限B=1" in report.out, report
+    assert yaml.safe_load(repaired.read_bytes()) == {**document, "レーン上限の候補数": 2}

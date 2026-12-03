@@ -110,7 +110,7 @@ def test_compact_selection_without_a_valid_bound_creates_nothing(tmp_path, monke
         capsys, "create", "--integration-worktree", str(repo), "--selection-file", str(selected), "--lane", "lane-01"
     )
     assert code == 2 and "選定原本からレーン上限を取得できない" in stderr
-    assert "元の原本は残し" in stderr and "pick-wi-check --generate" in stderr and "--merge" not in stderr
+    assert "元の原本は残し" in stderr and "pick-wi-check --repair-lane-bound" in stderr and "--merge" not in stderr
     assert len(git_repository.git_output(repo, "worktree", "list").splitlines()) == 1
     assert git_repository.git_output(repo, "branch", "--list").splitlines() == ["* main"]
     code, listed, stderr = _invoke(capsys, "delete", "--list")

@@ -309,6 +309,46 @@ def _selected_wis(selection: dict[str, object]) -> frozenset[str]:
     return frozenset(str(item[_selection.WI_KEY]) for item in items)
 
 
+def _read_yaml(selection_file: pathlib.Path) -> object:
+    try:
+        text = selection_file.read_text(encoding="utf-8")
+    except OSError as error:
+        raise InputError(f"選定結果を読み込めない: {selection_file}: {error}", next_action=_FIX_PATHS) from error
+    except UnicodeDecodeError as error:
+        raise InputError(
+            f"選定結果がUTF-8ではない: {selection_file}: {error}",
+            next_action="選定結果をUTF-8で保存し直してから、同じコマンドを再実行する",
+        ) from error
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise InputError(f"選定結果のYAML構文が不正: {selection_file}: {error}", next_action=_FIX_YAML) from error
+
+
+def repair_compact_lane_bound(selection_file: pathlib.Path, work_dir: pathlib.Path) -> tuple[dict[str, object], int]:
+    document = _read_yaml(selection_file)
+    if not isinstance(document, dict) or not isinstance(document.get(_selection.LANE_ORDER_KEY), list):
+        raise InputError("候補数の修復は現形式の選定原本を指定する", next_action=_FIX_CONTENT)
+    if _selection.compact_lane_candidate_count(document) is not None:
+        raise InputError("レーン上限の候補数は有効で、修復は不要", next_action="元の選定原本を使う")
+    document.pop(_selection.LANE_CANDIDATE_COUNT_KEY, None)
+    errors, models = selection_contract.structure_errors(document)
+    if errors or models:
+        raise InputError("\n".join([*models, *errors]), next_action=_FIX_CONTENT)
+    try:
+        snapshot = selection_snapshot(_plan_file.private_notes_root(), work_dir)
+        scoped = {path.name for path, _repo, _text, _state, kind in snapshot.entries if kind is not None}
+        if outside := _selected_wis(document) - scoped:
+            raise ValueError(f"選定原本の対象・系統を照合できない: {', '.join(sorted(outside))}")
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise InputError(str(error), next_action=_FIX_PRIVATE_NOTES) from error
+    placed, integrated, handed_off = selection_compact.partition_existing(document)
+    candidates = {row[0].name for row in snapshot.candidates}
+    count = len(placed.keys() | (candidates - integrated - handed_off))
+    document[_selection.LANE_CANDIDATE_COUNT_KEY] = count
+    return document, count
+
+
 def load_selection(
     selection_file: pathlib.Path,
     *,
@@ -322,19 +362,7 @@ def load_selection(
 
     ファイルを開けない失敗はパスの誤りとして、読めた内容の誤りは選定結果の修正として、別の次の操作を付けて送出する。
     """
-    try:
-        text = selection_file.read_text(encoding="utf-8")
-    except OSError as error:
-        raise InputError(f"選定結果を読み込めない: {selection_file}: {error}", next_action=_FIX_PATHS) from error
-    except UnicodeDecodeError as error:
-        raise InputError(
-            f"選定結果がUTF-8ではない: {selection_file}: {error}",
-            next_action="選定結果をUTF-8で保存し直してから、同じコマンドを再実行する",
-        ) from error
-    try:
-        selection = yaml.safe_load(text)
-    except yaml.YAMLError as error:
-        raise InputError(f"選定結果のYAML構文が不正: {selection_file}: {error}", next_action=_FIX_YAML) from error
+    selection = _read_yaml(selection_file)
     if candidate_file is not None:
         selection = _generate_selection(
             selection,
@@ -360,7 +388,13 @@ def load_selection(
             selection.pop("lane_costs", None)
             selection[_selection.lane_rows_key(selection)] = costs
     errors, model_errors = selection_contract.structure_errors(selection)
-    if candidate_file is not None and not additional and not (errors or model_errors) and derives_lane_order(selection):
+    if (
+        candidate_file is not None
+        and not additional
+        and not (errors or model_errors)
+        and isinstance(selection, dict)
+        and derives_lane_order(selection)
+    ):
         try:
             derive_lane_order(selection)
         except (KeyError, ValueError) as error:
