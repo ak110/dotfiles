@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import itertools
 import json
 import pathlib
 import time
@@ -310,3 +311,37 @@ def test_reconnect_reaches_published_generation_and_recovers_from_closed_one(sce
     print(scenario, json.dumps(result, ensure_ascii=False))
     assert not result["counterexamples"], result
     assert result["runs"] > 1
+
+
+@pytest.mark.parametrize(
+    "events",
+    [
+        events
+        for events in itertools.permutations(("master", "reserve", "publish", "connect"))
+        if events.index("master") < events.index("reserve") < events.index("publish")
+    ],
+)
+def test_pending_update_and_ordinary_reconnect_keep_one_current_generation(events, tmp_path: pathlib.Path) -> None:
+    registry = GenerationRegistry(tmp_path)
+    release = "2.340.0"
+    develop = "2.340.0.11109"
+    registry.reserve("old", tmp_path, release)
+    registry.publish("old", endpoint="old", process="old")
+    pending = registry.reserve("develop", tmp_path, develop)
+    registry.reserve("master", tmp_path, release)
+    expected = "old"
+    for event in events:
+        if event == "master":
+            expected = "master"
+            assert registry.publish("master", endpoint="master", process="master")["generation"] == expected
+        elif event == "reserve":
+            retried = registry.reserve("develop", tmp_path, develop, for_update=True)
+            assert retried["epoch"] > pending["epoch"]
+            assert not retried["ready"]
+        elif event == "publish":
+            expected = "develop"
+            assert registry.publish("develop", endpoint="develop", process="develop")["generation"] == expected
+        else:
+            assert registry.reserve(expected, tmp_path, develop if expected == "develop" else release)["generation"] == expected
+        current = registry.current()
+        assert current is not None and current["generation"] == expected

@@ -1,5 +1,5 @@
 ---
-verified-digest: 9c01a05cd47ce31f89a6b82d37ec55c183d8e7fddc9b1dc3ab657c7432da76f0
+verified-digest: c6518cb95771f41ddf1e66814d264ff91c51e686c975f96897894e857f47832e
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -27,6 +27,8 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 ```
 
 - 6シナリオで合計200通りを列挙する。
+  このほか、別系統が先に公開された後の更新候補の再予約・公開の前後に、通常接続を入れた4通りを検査する。
+  再予約だけでは共有受付が変わらず、公開後の通常接続も受付を戻さないことを確かめる。
   通常の試験（`make test`、CI）にも全件で入る。
 - 出力はシナリオごとに、順序の数、所要、終了コードと起動の回数の分布、違反した性質と最初の反例（手順の列）である。
 

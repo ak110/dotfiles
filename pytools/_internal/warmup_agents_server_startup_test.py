@@ -305,8 +305,9 @@ async def test_process_loop_tools_cross_real_deferred_publication(
         ),
     ],
 )
+@pytest.mark.parametrize("overtaken", [False, True])
 def test_published_service_outlives_startup_check(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str], defer: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str], defer: bool, overtaken: bool
 ) -> None:
     """公開した世代は確認用の接続と子の終了後も生存し、次の版が受付を引き継ぐ。  pyfltr: allow-comment
 
@@ -343,6 +344,14 @@ def test_published_service_outlives_startup_check(
     monkeypatch.setattr(_warmup.windows_security, "is_elevated_above_user_processes", lambda: False)
     monkeypatch.setattr(_warmup.plugin_warmup, "cleanup_prepared", lambda *_args, **_kwargs: None)
     registry = GenerationRegistry(service_transport.namespace(CallerContext(environment, tmp_path)))
+    if overtaken:
+        for root, version in ((previous_root, "2.340.0"), (updated, "2.340.0.11109")):
+            manifest = root / ".claude-plugin" / "plugin.json"
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            data["version"] = version
+            manifest.write_text(json.dumps(data), encoding="utf-8")
+        pending_generation, pending_version = service_forward.code_identity(updated, registry.directory)
+        registry.reserve(pending_generation, updated, pending_version)
 
     def published(target: pathlib.Path) -> dict:
         outcome = asyncio.run(_CHECK_STARTUP(_launch_command(target)))
@@ -365,6 +374,7 @@ def test_published_service_outlives_startup_check(
             assert not failed[0].ok
             assert "段階=publish" in (failed[0].reason or "") and "現行の受付先" in (failed[0].reason or "")
             assert registry.current() == previous and service_transport.process_alive(previous["process"])
+            assert _warmup.service_distribution.isolated_scope(registry.directory, updated) is not None
         results, _ = post_apply.run([("agents_server", _warmup.run)])
         assert results[0].ok, results[0].reason
         current = registry.current()

@@ -699,6 +699,33 @@ def test_startup_reports_only_persistent_job_warning_and_preserves_failed_child_
     assert deferred == ["1"]
 
 
+def test_multiple_distributions_only_publish_the_newest_for_shared_use(tmp_path, monkeypatch):
+    commands = []
+    for name, version in (("develop", "2.340.0.11109"), ("old-checkout", "2.328.0"), ("master", "2.340.0")):
+        root = tmp_path / name
+        service = root / "agent_toolkit" / "_agents_server" / "service.py"
+        _write_script(service)
+        manifest = root / ".claude-plugin" / "plugin.json"
+        manifest.parent.mkdir()
+        manifest.write_text(json.dumps({"version": version}), encoding="utf-8")
+        commands.append([sys.executable, "--project", str(root), str(service)])
+    calls = []
+
+    async def dependency(command):
+        return _warmup.plugin_warmup.CommandOutcome(command, subprocess.CompletedProcess(command, 0, "", ""), 0)
+
+    async def startup(command, *, publish_shared=True):
+        calls.append((pathlib.Path(command[2]).name, publish_shared))
+        return _STARTUP_OUTCOME(True, "起動確認済み")
+
+    monkeypatch.setattr(_warmup.plugin_warmup, "check_command", dependency)
+    monkeypatch.setattr(_warmup, "_check_startup", startup)
+    checked = asyncio.run(_warmup._check_targets(commands))
+    for outcome in checked:
+        assert isinstance(outcome, tuple) and outcome[1] is not None and outcome[1].ok
+    assert calls == [("develop", True), ("old-checkout", False), ("master", False)]
+
+
 def test_unreclaimed_startup_process_is_reported_apart_from_startup_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     """起動確認が回収できなかった子プロセスを、起動の失敗へ混ぜず回収不能として返し、残る対象の確認を続ける。"""
     commands = [["python", "first"], ["python", "second"]]
@@ -845,6 +872,9 @@ def test_warmup_starts_shared_service_only_from_registered_locations(
         roots_with_service.append(agy)
     for root in roots_with_service:
         _write_script(root / "agent_toolkit" / "_agents_server" / "service.py")
+        manifest = root / ".claude-plugin" / "plugin.json"
+        manifest.parent.mkdir(exist_ok=True)
+        manifest.write_text('{"version":"1.0.0"}', encoding="utf-8")
     monkeypatch.chdir(primary if cwd_is_primary else linked)
     monkeypatch.setattr(_common, "find_dotfiles_root", lambda: None if origin == "unknown" else repository)
     monkeypatch.setattr(_warmup, "_check_startup", _CHECK_STARTUP)
@@ -916,7 +946,7 @@ def test_warmup_starts_shared_service_only_from_registered_locations(
         roots = [installed, agy, project] if origin == "primary" else [installed, project]
     assert startups == [root / "agent_toolkit" / "agents_server_mcp.py" for root in roots]
     assert connections == startups
-    assert published == roots
+    assert published == roots[:1]
     if origin == "primary":
         assert service_distribution.isolated_scope(publication_directory, agy) is None
     assert bool(saves) is not blocked
@@ -932,12 +962,15 @@ def test_warmup_starts_shared_service_only_from_registered_locations(
         assert "起動元のcheckoutを確認できません" in caplog.text
     if origin == "unapproved-install":
         _write_script(installed / "agent_toolkit" / "_agents_server" / "service.py")
+        manifest = installed / ".claude-plugin" / "plugin.json"
+        manifest.parent.mkdir()
+        manifest.write_text('{"version":"1.0.0"}', encoding="utf-8")
         (tmp_path / "installed_plugins.json").write_text(
             json.dumps({"version": 2, "plugins": {_PLUGIN_ID: [{"installPath": str(installed)}]}}),
             encoding="utf-8",
         )
         assert _warmup.run().failure is None
-        assert published == [project, installed, project]
+        assert published == [project, installed]
 
 
 def test_primary_detection_does_not_require_upstream_service_url(tmp_path):

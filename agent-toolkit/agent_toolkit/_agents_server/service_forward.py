@@ -78,8 +78,12 @@ _RECENT_NS = 2_000_000_000
 """これより新しい更新時刻のモジュールがある間は、世代を索引へ保存しない（ナノ秒）。"""
 
 
+def plugin_version(root: pathlib.Path) -> str:
+    return json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+
+
 def code_identity(root: pathlib.Path, directory: pathlib.Path) -> tuple[str, str]:
-    version = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+    version = plugin_version(root)
     modules = sorted(_modules(str(root / "agent_toolkit")))
     fingerprint = hashlib.sha256(json.dumps([str(root), version, modules]).encode("utf-8")).hexdigest()
     index = directory / _IDENTITY_INDEX
@@ -169,13 +173,25 @@ def ensure_service(
     """
     publish = caller.environment.get(DEFER_PUBLISH_ENV) != "1"
     caller = service_transport.plugin_caller(caller, root)
+    for_update = (
+        not publish
+        and caller.environment.get(service_distribution.UPDATE_ENV) == "1"
+        and not caller.environment.get(service_distribution.SCOPE_ENV)
+    )
     directory = service_transport.namespace(caller)
     source = root
     requested, version = code_identity(source, directory)
     registry = GenerationRegistry(directory)
     # pyfltr: allow-comment 接続口の閉鎖で起動をやり直す時は、取得済みのrootから退役したコードを再予約しない。
-    target = (registry.current() if unavailable_process is not None else None) or registry.reserve(requested, source, version)
+    if for_update:
+        target = registry.reserve(requested, source, version, for_update=True)
+    else:
+        target = (registry.current() if unavailable_process is not None else None) or registry.reserve(
+            requested, source, version
+        )
     generation = target["generation"]
+    if for_update and generation != requested:
+        raise ValueError(f"指定版とは別の世代が受付中のため起動確認できません: requested={requested} current={generation}")
     with (directory / "startup.lock").open("a+", encoding="utf-8") as handle:
         file_lock.acquire_lock(handle)
         try:
@@ -183,6 +199,10 @@ def ensure_service(
             while True:
                 current = registry.current()
                 if current is not None and current["epoch"] >= target["epoch"]:
+                    if for_update and current["generation"] != requested:
+                        raise ValueError(
+                            f"起動確認中に受付が切り替わりました: requested={requested} current={current['generation']}"
+                        )
                     target = current
                     generation = current["generation"]
                 root = pathlib.Path(target["root"])
@@ -359,7 +379,8 @@ def publish_service(
     directory = service_transport.namespace(service_transport.plugin_caller(caller, root))
     generation, version = code_identity(root, directory)
     registry = GenerationRegistry(directory)
-    generation = registry.reserve(generation, root, version)["generation"]
+    if approved is None:
+        generation = registry.reserve(generation, root, version)["generation"]
     try:
         try:
             record = service_rpc.discovery(directory, generation)
@@ -382,6 +403,20 @@ def publish_service(
                 f"現在の受付先={None if restored is None else restored['generation']}"
             )
         if approved is not None:
+            current = registry.current()
+            if (
+                accepted["generation"] != generation
+                or accepted["process"] != record["process"]
+                or current is None
+                or current["generation"] != generation
+                or current["process"] != record["process"]
+                or current["version"] != version
+                or service_distribution.identity(pathlib.Path(current["root"]))[1] != approved[1]
+            ):
+                raise ValueError(
+                    f"指定版の受付を確認できません: requested={generation} accepted={accepted['generation']} "
+                    f"current={None if current is None else current['generation']}"
+                )
             service_distribution.publish(directory, approved)
         return accepted
     except Exception as error:
