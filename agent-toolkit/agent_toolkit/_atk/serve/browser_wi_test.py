@@ -105,8 +105,8 @@ async def test_post_approval_fixed_choices_show_saved_state(
     assert choice + addition in saved
     if saved_state == "inbox":
         await page.locator(f'.entry-select[data-key="{filename}"]').click()
-        await playwright.async_api.expect(detail.locator("#detail-metadata")).to_contain_text("回答")
-        await playwright.async_api.expect(detail.locator("#detail-metadata")).to_contain_text("回答済み")
+        answered = detail.locator('.metadata-item:has(dt:text-is("answered")) > dd')
+        await playwright.async_api.expect(answered).to_have_text("true")
         await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text(choice + addition)
         await playwright.async_api.expect(detail.locator("#detail-content")).not_to_contain_text(
             "ユーザーはこの行以降に回答を追記する"
@@ -133,8 +133,8 @@ async def test_one_choice_uwi_can_be_answered_then_adopted(browser_harness: _Bro
     await playwright.async_api.expect(detail).to_be_hidden()
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
-    await playwright.async_api.expect(detail.locator("#detail-metadata")).to_contain_text("回答")
-    await playwright.async_api.expect(detail.locator("#detail-metadata")).to_contain_text("回答済み")
+    answered = detail.locator('.metadata-item:has(dt:text-is("answered")) > dd')
+    await playwright.async_api.expect(answered).to_have_text("true")
     await playwright.async_api.expect(detail.locator("#decision-panel")).to_be_hidden()
     await detail.locator("#detail-more summary").click()
     await detail.get_by_role("button", name="採用", exact=True).click()
@@ -161,7 +161,7 @@ async def test_answer_change_terminal_edit_and_identifier_surfaces(browser_harne
     await question_row.click()
     detail = page.locator("#detail-dialog")
 
-    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("回答済み")
+    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("answered")
     await playwright.async_api.expect(detail.locator("#answer-input")).to_have_value("既存回答")
     await page.keyboard.press("Escape")
 

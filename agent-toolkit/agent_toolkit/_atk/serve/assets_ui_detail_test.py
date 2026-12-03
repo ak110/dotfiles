@@ -8,7 +8,7 @@ def test_assets_render_all_frontmatter_without_repeating_detail_badges() -> None
         """
 displayEntry({
   kind: 'awi', state: 'inbox', filename: 'entry.md', answered: null,
-  target_repo: 'legacy/repo', source: 'legacy',
+  target_repo: 'legacy/repo', source: 'legacy', updated_at: '2026-11-30T00:00:00+09:00',
   frontmatter_entries: [
     {key: {type: 'str', value: 'type'}, value: 'awi'},
     {key: {type: 'str', value: 'target_repo'}, value: 'example/repo'},
@@ -30,16 +30,15 @@ process.stdout.write(JSON.stringify({items, heading: elements['detail-state'].te
     )
     assert result["heading"] == "inbox"
     assert [item["label"] for item in result["items"]] == [
-        "対象リポジトリ",
-        "出所",
+        "target_repo",
+        "source",
         "priority",
         "int: 1",
         "1",
         "nested",
         "values",
-        "最終更新",
     ]
-    assert [item["className"] for item in result["items"]] == ["metadata-item"] * 8
+    assert [item["className"] for item in result["items"]] == ["metadata-item"] * 7
     assert result["items"][0]["value"] == "example/repo"
     assert result["items"][1]["value"] == "web"
     assert result["items"][2]["value"] == "high"

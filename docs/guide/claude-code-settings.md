@@ -8,6 +8,13 @@ agent-toolkitの実効設定は`atk config list`で一覧表示し、`atk config
 `atk config show`も同じ一覧を表示する。
 リポジトリごとの編集可否・処理対象・検証OSは`atk config repos list`で確認する（[登録例](claude-code-workflows.md#自律型)）。
 
+ワークアイテム画面だけで使うリポジトリの短縮名は、`atk config repos set REPO --short-name 名前`で設定する。
+`--short-name ''`で解除すると、元のリポジトリ識別子の末尾を表示する。
+設定画面の「リポジトリ」からも、同じ値を設定・解除できる。
+正規化したリモート識別子の短縮名は、同じprivate-notesを使う端末で共有する。
+ローカルにだけ登録したリポジトリの短縮名は、登録した端末にだけ保存する。
+短縮名に未対応の端末では従来の識別子の表示と登録操作を続けられる。
+
 ### `~/.claude/settings.json`
 
 - `autoMemoryEnabled`: `false`（自動メモリー機能を無効化）
@@ -137,6 +144,8 @@ Windowsでは`%LOCALAPPDATA%\agent-toolkit`を使い、`%APPDATA%`（Roaming）�
 
 Claudeの接続先は`claude_credits_env`と`claude_payg_env`、Xの接続先は`weekly_research_x_env`を端末に保存する。
 `codex_payg_provider`と、両者の従量課金上限（`claude_payg_weekly_budget_usd`、`codex_payg_weekly_budget_usd`）も端末に保存する。
+ブラウザーから週予算を変更するときは、`atk serve`の「利用枠」→「従量課金」で製品別の「変更」を押し、変更する端末を選ぶ。
+通常の予算を保存しても、「設定」→「一時指定」の値が有効な間は一時指定が優先される。
 アカウントや契約が異なっても、端末の資格情報と課金設定は共有先へ複製しない。
 リポジトリでは編集可否、検証OS、系統、GitHubの取り込み設定を共有する。
 cloneの場所と巡回の有無は端末ごとに保存する。

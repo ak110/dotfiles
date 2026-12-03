@@ -322,3 +322,54 @@ def test_mixed_wi_formats_bind_only_explicit_conditions_and_keep_legacy_quotes(
     args = [str(report), str(raw), str(modern), str(legacy), "--review-head", head, "--review-contract", str(contract)]
     assert run_script.dispatch(argparse.Namespace(script_name="check-exec-review-origin", script_args=args)) == bool(diagnosis)
     assert diagnosis in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("omit", ["", "outer", "inside"])
+@pytest.mark.parametrize("log_separator", ["\n", "\f", "\u2028"])
+def test_cli_accepts_one_background_row_per_fence_without_skipping_actual_requests(
+    tmp_path, capsys, omit, log_separator
+) -> None:
+    original = tmp_path / "20261203-113555-001.md"
+    name = original.name
+    original.write_text(
+        "---\ntype: awi\nsource: fix\n---\n\n"
+        "## 反映内容と反映先\n\n- 既存操作と保存先を検査する。\n\n"
+        "## ユーザー指摘の逐語引用\n\n"
+        "> 最初の操作を保つ。\n\n"
+        "```\nログ一行目。次の詳細。\n\nStack trace. With details!\n```\n\n"
+        f"~~~~text\n保存先を示す。\n\n```console\nINFO. Detail!{log_separator}再取得。\n```\n\n"
+        "戻る操作を確認する。\n~~~~\n",
+        encoding="utf-8",
+    )
+    contract = tmp_path / "contract.md"
+    contract.write_text(
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |\n| --- | --- | --- | --- | --- |\n"
+        + f"| {name} | R1 | 主要完成状態 | 既存操作と保存先を検査する。 | 反映内容1 |\n"
+        + "".join(f"| {name} | Q{i} | 原文照合 | 既存の記録・操作 | 引用{i} |\n" for i in (1, 2, 3)),
+        encoding="utf-8",
+    )
+    report = tmp_path / "review.md"
+    head = "a" * 40
+    rows = [
+        f"レビューHEAD: {head}",
+        f"{name} 完成条件R1: 達成 — 根拠: 試験",
+        f"{name} 引用照合1: 達成 — 根拠: 原文要求1",
+        f"{name} 引用照合2: 除外 — 根拠: 添付ログ",
+        f"{name} 引用除外2.1: 背景 — 根拠: 添付ログ",
+        f"{name} 引用照合3: 達成 — 根拠: 原文要求2・3",
+        f"{name} 引用除外3.2: 背景 — 根拠: 添付ログ",
+        f"{name} 原文要求2「保存先を示す。」: 達成 — 根拠: 試験",
+    ]
+    if omit != "outer":
+        rows.append(f"{name} 原文要求1「最初の操作を保つ。」: 達成 — 根拠: 試験")
+    if omit != "inside":
+        rows.append(f"{name} 原文要求3「戻る操作を確認する。」: 達成 — 根拠: 試験")
+    report.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    args = [str(report), str(original), "--review-head", head, "--review-contract", str(contract)]
+    assert run_script.dispatch(argparse.Namespace(script_name="check-exec-review-origin", script_args=args)) == bool(omit)
+    diagnostic = capsys.readouterr().err
+    if omit:
+        number = 1 if omit == "outer" else 3
+        assert f"原文要求{number}" in diagnostic
+    else:
+        assert diagnostic == ""

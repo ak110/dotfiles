@@ -18,6 +18,7 @@ import typing
 import markdown_it
 import mdit_py_plugins.footnote
 
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.wi import add as awi_add
 from agent_toolkit._atk.wi import background_sync as wi_background_sync
@@ -393,7 +394,7 @@ class Operations:
         waiting = filters.get("view") == "waiting"
         if waiting:
             filters = {key: value for key, value in filters.items() if key in {"view", "page", "target_repo"}}
-            filters.update(type="uwi", status="active", answered="no", period="all")
+            filters.update(type="uwi", status="active", period="all")
         kind_filter = filters.get("type", "all")
         status_filter = filters.get("status", "all")
         answered_filter = filters.get("answered", "all")
@@ -410,6 +411,7 @@ class Operations:
         needs_readiness = not waiting and not selected_states.isdisjoint(wi_constants.WI_PROCESSABLE_STATES)
         scanned, warnings = self._entry_index.scan(wi_constants.WI_STATES if needs_readiness else selected_states)
         branch_registry = wi_branches.registry()
+        repo_names = self.repository_short_names()
         readiness = (
             wi_readiness.calculate_readiness(
                 self.private_notes,
@@ -487,14 +489,22 @@ class Operations:
                 indexed.derived[_LIST_ENTRY_KEY] = cached_entry
             if filters.get("view") == "normal" and cached_entry[1]["awaiting_observation"] is True:
                 continue
+            if waiting and cached_entry[1]["answered"] is None:
+                continue
 
             processable = indexed.state in wi_constants.WI_PROCESSABLE_STATES
             answered = indexed.kind != wi_constants.WI_TYPE_UWI or wi_uwi_scan.is_uwi_answered(indexed.text)
             filename = indexed.path.name
             reason = readiness.blocked_reasons.get(filename) if processable and answered else None
+            repo_id = short_name = None
+            if repo_names and isinstance(item_target_repo, str) and item_target_repo:
+                repo_id = _git_remote.canonical_repo(item_target_repo, resolver_cache)
+                short_name = repo_names.get(repo_id or item_target_repo)
             result.append(
                 {
                     **cached_entry[1],
+                    **({"target_repo_name": short_name} if short_name else {}),
+                    **({"target_repo_id": repo_id} if repo_id and repo_id != item_target_repo else {}),
                     "ready": processable and filename in ready,
                     "blocked": reason is not None,
                     "blocked_reason": reason,
@@ -619,6 +629,20 @@ class Operations:
         return {
             repo_id: {"branches": list(settings.branches), "default_branch": settings.default_branch}
             for repo_id, settings in wi_branches.registry().items()
+        }
+
+    def repository_short_names(self) -> dict[str, str]:
+        return self.repository_choices()[1]
+
+    def repository_choices(self) -> tuple[list[str], dict[str, str]]:
+        try:
+            repositories = config_settings.repository_settings(check_paths=False, read_only=True)
+        except OSError, UnicodeError, ValueError, ActionableError:
+            return [], {}
+        return sorted(repositories), {
+            repo_id: short_name
+            for repo_id, item in repositories.items()
+            if isinstance(short_name := item.get("short_name"), str) and short_name
         }
 
     def target_repos(self, status: str = "active", *, now: datetime.datetime | None = None) -> list[str]:

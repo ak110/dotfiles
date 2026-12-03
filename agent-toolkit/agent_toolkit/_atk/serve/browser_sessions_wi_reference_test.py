@@ -1,3 +1,5 @@
+import datetime
+import re
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import playwright.async_api
@@ -18,7 +20,7 @@ _LABEL = f"検索用 <b>記録</b> {_FILENAME}"
 _PREVIEW = f"<b>抜粋</b> {_FILENAME} / 20260102-030405-00…"
 
 
-async def _add_session_references(page: playwright.async_api.Page) -> None:
+async def _add_session_references(page: playwright.async_api.Page, *, metadata: bool = False) -> None:
     async def listing(route: playwright.async_api.Route) -> None:
         response = await route.fetch()
         payload = await response.json()
@@ -37,6 +39,19 @@ async def _add_session_references(page: playwright.async_api.Page) -> None:
                 {"kind": "injected", "text": _PREVIEW},
                 {"kind": "injected", "initial_work": True, "text": f'<atk-auto file="{_FILENAME}">\n配送本文\n</atk-auto>'},
             ]
+            if metadata:
+                payload["events"][0].update({"line": 1, "ordinal": 0, "timestamp": 1785823210000})
+                payload["events"][1].update({"line": 2, "ordinal": 0, "name": "Read"})
+                payload["events"].insert(
+                    2,
+                    {
+                        "kind": "user_report",
+                        "delivery_status": "delivered",
+                        "timestamp": 1785823211000,
+                        "line": 3,
+                        "ordinal": 0,
+                    },
+                )
             payload["subagents"][0]["description"] = f"{_PREVIEW} question.md"
             payload["subagents"][1]["description"] = f"記録がない委譲 {_FILENAME}"
         await route.fulfill(response=response, json=payload)
@@ -148,23 +163,119 @@ async def test_session_reference_links_keep_their_own_actions(screen_harness: _S
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_compact_rows_show_hosts_and_dates_beside_the_same_wi(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await page.clock.set_fixed_time(datetime.datetime(2026, 12, 3, tzinfo=datetime.UTC))
+    entries = [
+        {
+            "engine": "claude",
+            "host": host,
+            "cwd": "/work/same",
+            "label": _FILENAME,
+            "started_at": 1785823210000,
+            "path": f"/work/same/{host}.jsonl",
+        }
+        for host in ("dev-win-laptop-01", "dev-win-laptop-02")
+    ]
+    entries.append(
+        {**entries[0], "host": "host-C", "cwd": "/work/other", "label": "長い作業名" * 30, "path": "/work/other/record.jsonl"}
+    )
+    entries.extend(
+        {**entries[0], "host": host, "started_at": 1754287210000, "path": host + ".jsonl"} for host in ("desk-001", "desk-002")
+    )
+    entries.extend(
+        {**entries[0], "host": "host-C", "label": "", "cwd": f"/home/aki/work/dotfiles-branch-{part}", "path": part + ".jsonl"}
+        for part in ("a", "b")
+    )
+
+    async def listing(route: playwright.async_api.Route) -> None:
+        await route.fulfill(json={"sessions": entries, "warnings": []})
+
+    await page.route("**/api/sessions/list", listing)
+    await page.set_viewport_size({"width": 390, "height": 900})
+    await page.goto(screen_harness.base_url + "/sessions")
+    rows = page.locator("#sessions .session-tree-row")
+    await playwright.async_api.expect(rows).to_have_count(7)
+    for width in (320, 390, 1440):
+        await page.set_viewport_size({"width": width, "height": 900})
+        heights = await rows.evaluate_all("rows => rows.map(row => row.getBoundingClientRect().height)")
+        assert len(set(heights)) == 1
+        for suffix, date in (("p-01", "08-04 15:00"), ("p-02", "08-04 15:00"), ("-001", "2025-"), ("-002", "2025-")):
+            tail = page.locator(".session-host > :last-child").get_by_text(suffix, exact=True)
+            row = rows.filter(has=tail)
+            await playwright.async_api.expect(row.locator(".session-meta")).to_be_visible()
+            await playwright.async_api.expect(row.locator(".session-meta")).to_contain_text(date)
+            bounds = await row.locator(".session-host > :last-child").evaluate("""node => {
+                const tail = node.getBoundingClientRect();
+                const host = node.closest('.session-meta').getBoundingClientRect();
+                return {tail: tail.toJSON(), host: host.toJSON()};
+            }""")
+            assert bounds["tail"]["width"] > 20 and bounds["tail"]["left"] >= bounds["host"]["left"], (width, suffix, bounds)
+            assert bounds["tail"]["right"] <= bounds["host"]["right"], (width, suffix, bounds)
+            await playwright.async_api.expect(row.get_by_role("link", name=_FILENAME, exact=True)).to_be_in_viewport()
+        for suffix in ("branch-a", "branch-b"):
+            directory = rows.locator(".session-directory").filter(has_text=suffix)
+            assert await directory.evaluate(
+                """(node, suffix) => {
+                const text = node.firstElementChild.firstChild;
+                const range = document.createRange();
+                range.setStart(text, text.length - suffix.length);
+                range.setEnd(text, text.length);
+                const tail = range.getBoundingClientRect();
+                const box = node.getBoundingClientRect();
+                return tail.left >= box.left && tail.right <= box.right;
+            }""",
+                suffix,
+            )
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_session_reference_links_are_independent_on_touch(screen_harness: _ScreenHarness) -> None:
     _write_reference(screen_harness)
     browser = screen_harness.page.context.browser
     assert browser is not None
-    touch = await browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 412, "height": 915})
+    touch = await browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 320, "height": 915})
     try:
         page = await touch.new_page()
-        await _add_session_references(page)
+        await _add_session_references(page, metadata=True)
         await page.goto(screen_harness.base_url + "/sessions")
         summary = page.locator("#sessions .session-tree-row", has_text=_LABEL)
         await _open_reference(page, summary.get_by_role("link", name=_FILENAME, exact=True), touch=True)
         await summary.get_by_role("button", name=f"セッションを開く: {_LABEL}").tap()
         block = page.locator("#detail .kind-tool_call")
         heading = block.locator(":scope > summary")
+        await heading.wait_for(state="visible")
+        headings = page.locator("#detail .event:not([open]) > summary")
+        heights = await headings.evaluate_all("nodes => nodes.map(node => node.getBoundingClientRect().height)")
+        assert len(heights) > 1
+        assert len(set(heights)) == 1
+        kind = heading.locator(".event-kind")
+        assert await kind.evaluate("node => node.scrollWidth <= node.clientWidth")
+        permalink = heading.get_by_role("link", name="この発話を開く")
+        assert await permalink.evaluate("""node => {
+            const link = node.getBoundingClientRect();
+            const heading = node.closest('summary').getBoundingClientRect();
+            return link.width > 0 && link.left >= heading.left && link.right <= heading.right;
+        }""")
         await _open_reference(page, heading.get_by_role("link", name=_FILENAME, exact=True), touch=True)
         assert not await block.evaluate("element => element.open")
-        await heading.get_by_text("時刻なし").tap()
+        result_heading = page.locator("#detail .kind-tool_result > summary")
+        await _open_reference(page, result_heading.get_by_role("link", name=_FILENAME, exact=True), touch=True)
+        await heading.locator(".event-time").tap()
         await playwright.async_api.expect(block).to_have_attribute("open", "")
+        await permalink.tap()
+        await playwright.async_api.expect(page).to_have_url(re.compile(r"[?&]line=1(?:&|$)"))
+        report = page.locator("#detail .kind-user_report > summary")
+        await report.locator(".event-kind").tap()
+        await playwright.async_api.expect(report.locator(".event-kind")).to_have_text("ユーザーへの報告（成功）")
+        await playwright.async_api.expect(report.locator(".report-recipient")).to_be_hidden()
+        report_link = report.get_by_role("link", name="この発話を開く")
+        assert await report_link.evaluate("""node => {
+            const link = node.getBoundingClientRect();
+            const heading = node.closest('summary').getBoundingClientRect();
+            return link.width > 0 && link.left >= heading.left && link.right <= heading.right;
+        }""")
+        await report_link.tap()
+        await playwright.async_api.expect(page).to_have_url(re.compile(r"[?&]line=3(?:&|$)"))
     finally:
         await touch.close()

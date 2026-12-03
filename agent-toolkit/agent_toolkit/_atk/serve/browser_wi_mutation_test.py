@@ -31,6 +31,26 @@ pytestmark = [
 ]
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_cancel_reject_keeps_the_work_item_and_restores_focus(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    entry = _entry_path(browser_harness.root, "cancel-reject.md")
+    content = "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n# 取消対象\n"
+    entry.write_text(content, encoding="utf-8")
+    await page.goto(browser_harness.base_url + "/")
+    await page.locator('.entry-select[data-key="cancel-reject.md"]').click()
+    detail = page.locator("#detail-dialog")
+    await detail.locator("#detail-more").evaluate("node => node.open = true")
+    reject = detail.get_by_role("button", name="却下", exact=True)
+    await reject.click()
+    await detail.locator("#decision-note").fill("この内容を保存しない")
+    await detail.get_by_role("button", name="キャンセル", exact=True).press("Enter")
+    expect = playwright.async_api.expect
+    await expect(detail.locator("#decision-panel")).to_be_hidden()
+    await expect(reject).to_be_focused()
+    assert entry.read_text(encoding="utf-8") == content
+
+
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
