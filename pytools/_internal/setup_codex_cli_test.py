@@ -347,8 +347,8 @@ def test_windows_defers_install_and_migration_separately(
     ("scenario", "deferred", "confirmed"),
     [
         # 検証4の再現。無関係なnodeが常駐し、権限が無く起動引数を読めない。
-        ("node-cmdline-denied", {"mise版": _NODE}, False),
-        ("mise-session", {"mise版": rf"{_MISE_CODEX}\node_modules\@openai\codex\bin\codex.js"}, True),
+        ("node-cmdline-denied", {"miseで導入したCodex": _NODE}, False),
+        ("mise-session", {"miseで導入したCodex": rf"{_MISE_CODEX}\node_modules\@openai\codex\bin\codex.js"}, True),
     ],
 )
 def test_windows_migration_deferral_shows_evidence_and_how_to_finish(
@@ -371,7 +371,7 @@ def test_windows_migration_deferral_shows_evidence_and_how_to_finish(
         setup_codex_cli.run(client)
 
     removal = {
-        "mise版": (Path("/usr/bin/mise").absolute(), "uninstall --all --yes npm:@openai/codex"),
+        "miseで導入したCodex": (Path("/usr/bin/mise").absolute(), "uninstall --all --yes npm:@openai/codex"),
     }
     deferrals = {
         target: [message for message in caplog.messages if f"{target}の移行を次回へ延期" in message] for target in removal
