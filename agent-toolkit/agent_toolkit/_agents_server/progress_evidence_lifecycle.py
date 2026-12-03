@@ -222,11 +222,14 @@ def record_publication(assigned: Assignments, info: ResumeInfo, terminal: bool, 
     stamp = checked(partial(read_timestamp, info.session_updated_at, now), None)
     if not cwd.is_absolute() or stamp is None:
         return
+    responses = info.launch_info.final_responses
+    lines = responses[-1][1].splitlines() if responses and responses[-1][0] == info.turn_seq else []
+    head = evidence_field(lines, "ベースbranchのHEAD", bullet=False)
+    if terminal and head and OID.fullmatch(head):
+        _record_priority_publication(assigned, cwd, lines, stamp, head)
     previous = assigned.publication_results.get(cwd)
     if previous is not None and previous[0] >= stamp:
         return
-    responses = info.launch_info.final_responses
-    lines = responses[-1][1].splitlines() if responses and responses[-1][0] == info.turn_seq else []
     issue = None
     if terminal and (evidence_field(lines, "CIの結果", bullet=False) == "CI修正待ち" or lines[:1] == ["状態: incomplete"]):
         issue = "公開CIの修正待ち"
@@ -234,8 +237,36 @@ def record_publication(assigned: Assignments, info: ResumeInfo, terminal: bool, 
         issue = "公開工程が中断。CI・反映の完了と再開位置を確認する"
     elif not terminal and now - stamp >= 1800:
         issue = "公開担当は稼働中。CI・反映の進行や待機は担当の記録を確認する"
-    head = evidence_field(lines, "ベースbranchのHEAD", bullet=False)
     assigned.publication_results[cwd] = stamp, issue, head if head and OID.fullmatch(head) else None
+
+
+def _record_priority_publication(assigned: Assignments, cwd: pathlib.Path, lines: list[str], stamp: float, head: str) -> None:
+    raw = evidence_field(lines, "先行公開の証拠", bullet=False)
+    if raw is None:
+        return
+    try:
+        evidence = json.loads(raw)
+    except ValueError:
+        return
+    if not isinstance(evidence, dict):
+        return
+    repo, branch = evidence.get("repository"), evidence.get("branch")
+    if not isinstance(repo, str) or not repo or not isinstance(branch, str) or not branch:
+        return
+    ci_result = evidence_field(lines, "CIの結果", bullet=False)
+    ci_commit = evidence_field(lines, "CIで検証したcommit", bullet=False)
+    if not ci_commit or not re.fullmatch(r"[0-9a-f]{7,40}", ci_commit) or not head.startswith(ci_commit):
+        return
+    if ci_result == "CI修正待ち":
+        stage = "ci_failed"
+    elif ci_result == "CI成功":
+        stage = "awaiting_reflection"
+    else:
+        return
+    key = repo, branch, head
+    previous = assigned.priority_publication.get(key)
+    if previous is None or previous[0] < stamp:
+        assigned.priority_publication[key] = stamp, stage, str(cwd)
 
 
 def publication_problems(snapshot: ProgressWiSnapshot, assigned: Assignments) -> tuple[tuple[str, str], ...]:
@@ -266,6 +297,116 @@ def publication_problems(snapshot: ProgressWiSnapshot, assigned: Assignments) ->
         if key not in latest or latest[key][0] < stamp:
             latest[key] = stamp, issue
     return tuple((key, issue) for key, (_, issue) in sorted(latest.items()) if issue is not None)
+
+
+def priority_reflection_verified(root: pathlib.Path, source: str, repo: str, branch: str, head: str) -> bool:
+    body = checked(partial(read_owned_evidence, root, source), "")
+    raw = evidence_field(body.splitlines(), "先行公開の反映検収", bullet=False)
+    evidence = checked(partial(json.loads, raw), None) if raw is not None else None
+    if not isinstance(evidence, dict) or (evidence.get("repository"), evidence.get("branch"), evidence.get("head")) != (
+        repo,
+        branch,
+        head,
+    ):
+        return False
+    required, publications = evidence.get("required_hosts"), evidence.get("publications")
+    hosts, runtime = evidence.get("hosts"), evidence.get("runtime")
+    if (
+        not isinstance(required, dict)
+        or not required
+        or not all(host and isinstance(target, str) and target for host, target in required.items())
+        or not isinstance(publications, dict)
+        or publications.keys() != {branch, *required.values()}
+        or not isinstance(hosts, dict)
+        or required.keys() != hosts.keys()
+        or not isinstance(runtime, dict)
+    ):
+        return False
+    for expected in publications.values():
+        if not isinstance(expected, dict):
+            return False
+        oid, version = expected.get("head"), expected.get("version")
+        if not isinstance(oid, str) or not OID.fullmatch(oid) or not isinstance(version, str) or not version.strip():
+            return False
+    if publications[branch]["head"] != head:
+        return False
+
+    def matches(host: str, observed: object) -> bool:
+        if not isinstance(observed, dict) or host not in required:
+            return False
+        target = required[host]
+        expected = publications[target]
+        if (observed.get("branch"), observed.get("head"), observed.get("version")) != (
+            target,
+            expected["head"],
+            expected["version"],
+        ):
+            return False
+        record = observed.get("record")
+        if not isinstance(record, str):
+            return False
+        path = pathlib.Path(record)
+        return path.is_absolute() and not path.is_symlink() and checked(path.is_file, False)
+
+    runtime_host = runtime.get("host")
+    return (
+        isinstance(runtime_host, str)
+        and matches(runtime_host, runtime)
+        and all(matches(host, result) for host, result in hosts.items())
+    )
+
+
+def priority_publication(
+    scope: RepositorySnapshot,
+    assigned: Assignments,
+    name: str,
+    lane: str,
+    branch: str,
+    *,
+    expected_head: str | None = None,
+    reflection_record: tuple[pathlib.Path, str] | None = None,
+) -> tuple[str, str]:
+    repo = scope.repository
+    identity = repo.key, name
+    known = assigned.integrations.get(identity)
+    retired = assigned.retired_priority_integrations.get((repo.key, branch, name))
+    if known is None and retired is None:
+        if identity in assigned.integrated_marks:
+            return "unknown", "レーンの統合レシートから公開単位を照合する"
+        if name in scope.readiness.blocked_reasons:
+            return "blocked", f"起動せず解除条件を確認する（{scope.readiness.blocked_reasons[name]}）"
+        if identity in assigned.wis:
+            return "running", f"{lane} の進捗を確認する"
+        if name in scope.readiness.ready:
+            return "ready", f"{lane} の起動可否を確認する"
+        return "unknown", "選定原本とレーンの受領・統合記録を照合する"
+    if known is None and retired is not None:
+        integrated, integrated_at = retired
+    else:
+        assert known is not None
+        integrated = known[0]
+        integrated_at = assigned.integration_times.get(identity)
+    if expected_head is not None and (result := assigned.priority_publication.get((repo.repo_id, branch, expected_head))):
+        stamp, stage, cwd = result
+        if (
+            integrated_at is not None
+            and stamp >= integrated_at
+            and checked(partial(publication_common, pathlib.Path(cwd)), None) == repo.common_dir
+            and checked(partial(_published, repo.worktree, integrated, expected_head), "unknown") == "published"
+        ):
+            if (
+                stage == "awaiting_reflection"
+                and reflection_record
+                and priority_reflection_verified(*reflection_record, repo.repo_id, branch, expected_head)
+            ):
+                stage = "reflected"
+            next_action = {
+                "ci_failed": "公開担当の同じOIDのCI記録を確認し、修正から公開を再開する",
+                "awaiting_reflection": "同じOIDのホスト別反映と後任の稼働版の証拠を回収する",
+                "reflected": "後続担当が使う版と接続を確認する",
+            }[stage]
+            return stage, f"{expected_head}: {next_action}"
+    return "unknown", "公開担当から同じ公開単位・系統のCIと反映の証拠を回収する"
 
 
 def _matches_branch_head(cwd: pathlib.Path, branch: str, head: str) -> bool:
@@ -336,6 +477,40 @@ def publication_common(cwd: pathlib.Path) -> pathlib.Path | None:
         return common.resolve() if output.returncode == 0 and common.is_absolute() else None
     except OSError, ValueError, subprocess.SubprocessError:
         return None
+
+
+def integrated_receipt(lines: list[str], cwd: pathlib.Path) -> tuple[str, frozenset[str]] | None:
+    if lines[:1] != ["統合完了"]:
+        return None
+    short = evidence_field(lines, "統合後のHEAD", bullet=False)
+    adopted = evidence_field(lines, "adoptしたWI", bullet=False)
+    deferred = evidence_field(lines, "adoptを延期したAWIとcommit", bullet=False)
+    if not short or not re.fullmatch(r"[0-9a-f]{7,64}", short) or adopted is None or deferred is None:
+        return None
+    pending = json.loads(deferred)
+    if not isinstance(pending, list):
+        return None
+    names = {name.strip() for name in adopted.split(",") if DATED_NAME.fullmatch(name.strip())}
+    names.update(
+        row["awi"]
+        for row in pending
+        if isinstance(row, dict) and isinstance(row.get("awi"), str) and DATED_NAME.fullmatch(row["awi"])
+    )
+    if not names:
+        return None
+    result = git.run(
+        ["rev-parse", "--verify", f"{short}^{{commit}}"],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=2.0,
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        recover_stale_lock=False,
+    )
+    head = result.stdout.strip()
+    if result.returncode != 0 or not OID.fullmatch(head):
+        return None
+    return head, frozenset(names)
 
 
 def read_receipt(

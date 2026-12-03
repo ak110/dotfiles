@@ -40,6 +40,7 @@ class Report:
     sessions: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     freshness: dict[str, Any] = dataclasses.field(default_factory=dict)
     unconfirmed: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    priority_publications: list[dict[str, str]] = dataclasses.field(default_factory=list)
 
     def issue(self, kind: str, target: str | None = None, **facts: Any) -> None:
         self.attention.append({"kind": kind, **({"target": target} if target else {}), **facts})
@@ -276,7 +277,15 @@ def _coordinator() -> tuple[str | None, Mapping[str, str]]:
     return session, {"AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": session}
 
 
-def collect(private_notes: pathlib.Path, target: str | None, *, pull: bool, home: pathlib.Path, now: float) -> Report:
+def collect(
+    private_notes: pathlib.Path,
+    target: str | None,
+    *,
+    pull: bool,
+    home: pathlib.Path,
+    now: float,
+    selection_files: tuple[pathlib.Path, ...] = (),
+) -> Report:
     report = Report()
     report.freshness.update(checked_at=datetime.datetime.fromtimestamp(now, datetime.UTC).isoformat(), wi_queue="unavailable")
     try:
@@ -304,6 +313,9 @@ def collect(private_notes: pathlib.Path, target: str | None, *, pull: bool, home
     report.freshness["sessions"] = "live_projection" if assigned.complete else "partial"
     if not assigned.complete:
         report.unknown("sessions", "現在の統括・稼働・受領記録を照合できない")
+    report.priority_publications, unreadable = progress_findings.priority_publications(progress, assigned, selection_files)
+    for path in unreadable:
+        report.unknown("priority_publication", f"先行群の選定原本を確認する: {path}")
     processing_times = cache(progress_history.processing_times)
     for scope in progress.repositories:
         if scope.problem:
@@ -349,7 +361,13 @@ _LABELS = {
 
 
 def format_text(report: Report) -> str:
-    lines = [f"要対応: {len(report.attention)}件"]
+    lines = []
+    if report.priority_publications:
+        lines.append("先行公開:")
+        for row in report.priority_publications:
+            stage = progress_findings.PRIORITY_PUBLICATION_STAGES[row["stage"]]
+            lines.append(f"- {row['target']} ({row['branch']}) {row['lane']} {row['wi']}: {stage}。{row['next_action']}")
+    lines.append(f"要対応: {len(report.attention)}件")
     for item in report.attention:
         detail = " ".join(str(item[key]) for key in ("target", "wi", "session_id", "service", "description") if key in item)
         if item["kind"] == "time_overrun":
@@ -372,13 +390,23 @@ def format_text(report: Report) -> str:
 def build_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--target-repo", help="照会するリポジトリのローカルパスまたはremote URL。既定は全登録対象")
     parser.add_argument("--pull", action="store_true", help="候補の取得前にprivate-notesを同期する")
+    parser.add_argument(
+        "--selection-file",
+        action="append",
+        type=pathlib.Path,
+        default=[],
+        metavar="PATH",
+        help="先行公開を確認する選定原本のパス。複数の対象では繰り返し指定できる。",
+    )
 
 
 def run(args: argparse.Namespace, *, home: pathlib.Path, now: float) -> int:
     from agent_toolkit._common.private_notes import default_private_notes  # pylint: disable=import-outside-toplevel
 
     target = resolve_repo_id(args.target_repo) if args.target_repo else None
-    report = collect(default_private_notes(home), target, pull=args.pull, home=home, now=now)
+    report = collect(
+        default_private_notes(home), target, pull=args.pull, home=home, now=now, selection_files=tuple(args.selection_file)
+    )
     print(
         json.dumps(dataclasses.asdict(report), ensure_ascii=False, separators=(",", ":"))
         if is_agent_environment()

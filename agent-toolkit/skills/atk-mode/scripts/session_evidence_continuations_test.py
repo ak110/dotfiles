@@ -225,6 +225,7 @@ def test_only_the_final_wait_statement_counts() -> None:
     role = continuations.Role("delegate")
     assert continuations.return_state("待機中: task-1", role) == "wait"
     assert continuations.return_state("途中経過\n待機中: task-1", role) == "wait"
+    assert continuations.return_state("状態: completed\n待機中: task-1", role) == "completed"
     assert continuations.return_state("待機中: task-1\n途中経過", role) == "no_success_line"
 
 

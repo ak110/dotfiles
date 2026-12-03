@@ -472,6 +472,26 @@ def test_process_loop_new_wis_reports_unconfirmed(monkeypatch, failed):
     assert "処理可能な新着WI: 計0件" not in notice
 
 
+def test_process_loop_periodic_recheck_reports_each_open_correction(monkeypatch, tmp_path):
+    sid = _session_id()
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
+    path = tmp_path / "work-contract.md"
+    monkeypatch.setattr(progress_self_check.work_contract, "record_path", lambda _: path)
+    prefix = "## 完遂事項\n\n"
+    first = "- 未処理の是正: 配分（作業記録A）\n"
+    second = "- 未処理の是正: 報告（作業記録B）\n"
+    ignored = "\n```md\n- 未処理の是正: 例（作業記録D）\n```\n\n## 守る制約\n\n- 未処理の是正: 対象外（作業記録C）\n"
+    path.write_text(prefix + first + second + ignored, encoding="utf-8")
+    initial = _due_notice(sid)
+    assert first.strip() in initial and second.strip() in initial
+    assert "作業記録C" not in initial and "作業記録D" not in initial
+    path.write_text(prefix + second + ignored, encoding="utf-8")
+    later = _due_notice(sid)
+    assert second.strip() in later
+    assert "作業記録A" not in later
+
+
 def test_manually_selected_main_repeats_answered_uwi_until_processing(monkeypatch):
     sid = _session_id()
     monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)

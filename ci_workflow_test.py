@@ -146,7 +146,7 @@ def test_python_jobs_separate_responsibilities(workflow_data: dict[str, object])
     assert "--test-shard=$TEST_SHARD" in str(test["run"])
     assert workflow_mapping(test["env"])["TEST_SHARD"] == "${{ matrix.shard }}"
     cached = []
-    for name in ("python-lint", "pylint", "pytest-root", "pytest-toolkit"):
+    for name in ("python-lint", "pytest-root", "pytest-toolkit"):
         prepare = next(
             step
             for step in workflow_steps(workflow_mapping(jobs[name]))
@@ -173,30 +173,24 @@ def test_pyfltr_failures_are_annotated(workflow_data: dict[str, object]) -> None
             assert annotate["run"] == 'uv run --frozen python scripts/ci_annotations.py pyfltr "$RUNNER_TEMP/pyfltr.jsonl"'
             assert annotate["if"] == f"${{{{ failure() && steps.{step['id']}.outcome == 'failure' }}}}"
             checked += 1
-    assert checked == 3
+    assert checked == 2
 
 
-def test_pylint_checks_cycles_in_one_unpartitioned_job(workflow_data: dict[str, object]) -> None:
-    job = workflow_mapping(workflow_jobs(workflow_data)["pylint"])
-    assert "strategy" not in job
-    (step,) = (step for step in workflow_steps(job) if "pyfltr ci" in str(step.get("run", "")))
-    assert step["run"] == 'pyfltr ci --commands=pylint --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"'
-    assert step["if"] == _OWNS
-
+def test_dotfiles_checks_types_without_mypy_or_full_pylint(workflow_data: dict[str, object]) -> None:
+    assert "pylint" not in workflow_jobs(workflow_data)
     tools = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
-    messages = tools["pylint"]["messages control"]
-    assert messages == {"disable": ["all"], "enable": ["cyclic-import"]}
+    assert "pylint" not in tools
     pyfltr = tools["pyfltr"]
-    assert pyfltr["pylint"] is True
-    assert pyfltr["pylint-fast"] is False
-    assert pyfltr["pylint-pydantic"] is False
+    assert pyfltr["pylint"] is False
+    assert pyfltr["mypy"] is False
+    assert pyfltr.get("ty", True) is True
 
 
 @pytest.mark.parametrize(
     "job_name,dependencies",
     [
         ("pytest-toolkit-result", ["pytest-toolkit"]),
-        ("python-lint-result", ["python-lint", "pylint"]),
+        ("python-lint-result", ["python-lint"]),
         ("browser-e2e-result", ["browser-e2e-shards"]),
     ],
 )
@@ -302,7 +296,7 @@ def test_ci_deps_check_matches_ci_container(workflow_data: dict[str, object]) ->
     versions = {
         str(workflow_mapping(workflow_mapping(value)["env"])["UV_PYTHON"])
         for name, value in workflow_jobs(workflow_data).items()
-        if name in {"python-lint", "pylint", "pytest-root", "pytest-toolkit"}
+        if name in {"python-lint", "pytest-root", "pytest-toolkit"}
     }
     assert set(_makefile_variable("CI_PYTHON_VERSIONS").split()) == versions
 

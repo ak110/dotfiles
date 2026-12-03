@@ -7,8 +7,143 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_status
+from agent_toolkit._atk.config_settings import ConfiguredRepository
+from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
+from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
+
+
+def test_priority_publication_matches_current_unit_branch_and_receipt(tmp_path, monkeypatch, capsys):
+    repo_id = "github.com/example/dotfiles"
+    branch = "develop"
+    name = "20261203-000000-001.md"
+    lane = "lane-01"
+    integrated, first, second, other = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
+    repo = ConfiguredRepository(repo_id, tmp_path, tmp_path / ".git", branch)
+    selection = tmp_path / "pick-wi.yaml"
+    selection.write_text(
+        f"選定:\n- WI: {name}\n  レーン: {lane}\n  先行公開: {{対象: {repo_id}, 系統: {branch}}}\n",
+        encoding="utf-8",
+    )
+    assert progress_evidence.priority_selections(selection) == [(repo_id, branch, name, lane, None, None)]
+    monkeypatch.setattr(progress_evidence_lifecycle, "publication_common", lambda _: repo.common_dir)
+    monkeypatch.setattr(
+        progress_evidence_lifecycle,
+        "_published",
+        lambda _, before, after: "published" if before == integrated and after in {first, second, other} else "not_covered",
+    )
+    scope = RepositorySnapshot(repo, (), ReadinessResult(ready=(name,)), tmp_path)
+    assigned = progress_evidence.Assignments()
+    stage = progress_evidence_lifecycle.priority_publication
+    assert stage(scope, assigned, name, lane, branch)[0] == "ready"
+    blocked = RepositorySnapshot(repo, (), ReadinessResult(blocked=(name,)), tmp_path)
+    assert stage(blocked, assigned, name, lane, branch)[0] == "blocked"
+    assigned.integrations[repo.key, name] = integrated, "shared-integration"
+    assigned.integration_times[repo.key, name] = 20
+    assigned.priority_publication[repo_id, branch, first] = 10, "reflected", str(tmp_path)
+    assigned.priority_publication[repo_id, "master", second] = 30, "reflected", str(tmp_path)
+    assigned.priority_publication[repo_id, branch, other] = 70, "ci_failed", str(tmp_path)
+    assert stage(scope, assigned, name, lane, branch)[0] == "unknown"
+    assert stage(scope, assigned, name, lane, branch, expected_head=first)[0] == "unknown"
+    assert stage(scope, assigned, name, lane, branch, expected_head=second)[0] == "unknown"
+
+    record = progress_evidence_lifecycle._record_priority_publication
+    evidence = f'先行公開の証拠: {{"repository":"{repo_id}","branch":"{branch}","reflection":"verified"}}'
+    fields = [f"CIで検証したcommit: {second}", evidence]
+    record(assigned, tmp_path, [*fields, "CIの結果: CI修正待ち"], 50, second)
+    assert stage(scope, assigned, name, lane, branch, expected_head=second)[0] == "ci_failed"
+    record(assigned, tmp_path, [*fields, "CIの結果: CI成功"], 55, second)
+    assert stage(scope, assigned, name, lane, branch, expected_head=second)[0] == "awaiting_reflection"
+    record(assigned, tmp_path, ["公開完了", *fields, "CIの結果: CI成功"], 60, second)
+    assert stage(scope, assigned, name, lane, branch, expected_head=second)[0] == "awaiting_reflection"
+    observation = tmp_path / "inspection.md"
+    runtime = tmp_path / "runtime.out"
+    runtime.write_text(f"稼働版: 2.331.0.42、公開OID: {second}\n", encoding="utf-8")
+    host = tmp_path / "host.out"
+    host.write_text(f"配布版: 2.331.0.42、公開OID: {second}\n", encoding="utf-8")
+    proof = {
+        "repository": repo_id,
+        "branch": branch,
+        "head": second,
+        "publications": {branch: {"head": second, "version": "2.331.0.42"}},
+        "required_hosts": {"fixture-host": branch},
+        "hosts": {"fixture-host": {"branch": branch, "head": second, "record": str(host), "version": "2.331.0.42"}},
+        "runtime": {"host": "fixture-host", "branch": branch, "head": second, "record": str(runtime), "version": "2.331.0.42"},
+    }
+    observation.write_text("先行公開の反映検収: " + json.dumps({**proof, "head": first}), encoding="utf-8")
+    assert (
+        stage(scope, assigned, name, lane, branch, expected_head=second, reflection_record=(tmp_path, str(observation)))[0]
+        == "awaiting_reflection"
+    )
+    observation.write_text("先行公開の反映検収: " + json.dumps(proof), encoding="utf-8")
+    selection.write_text(
+        f"選定:\n- WI: {name}\n  レーン: {lane}\n  先行公開: "
+        + json.dumps({"対象": repo_id, "系統": branch, "公開OID": second, "反映検収": str(observation)}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    del assigned.integrations[repo.key, name]
+    del assigned.integration_times[repo.key, name]
+    assigned.retired_priority_integrations[repo.key, branch, name] = integrated, 20
+    monkeypatch.setattr(progress_status, "_coordinator", lambda: ("fixture-coordinator", {}))
+    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args, **_kwargs: assigned)
+    monkeypatch.setattr(
+        progress_status.listing,
+        "status_snapshot",
+        lambda *_args, **_kwargs: ProgressWiSnapshot(None, (scope,), (repo,)),
+    )
+    monkeypatch.setattr(progress_status, "_versions", lambda *_args: None)
+    monkeypatch.setenv("AI_AGENT", "1")
+    with pytest.raises(SystemExit) as result:
+        atk.main(["status", "--selection-file", str(selection)], home=tmp_path)
+    assert result.value.code == 0
+    (row,) = json.loads(capsys.readouterr().out)["priority_publications"]
+    assert (row["wi"], row["branch"], row["stage"]) == (name, branch, "reflected")
+    release = {"branch": "master", "head": other, "version": "2.331.0"}
+    proof["publications"]["master"] = {"head": other, "version": "2.331.0"}
+    proof["required_hosts"]["release-host"] = "master"
+    release_record = tmp_path / "release-host.out"
+    release_record.write_text(f"配布版: 2.331.0、公開OID: {other}\n", encoding="utf-8")
+    proof["hosts"]["release-host"] = {**release, "record": str(release_record)}
+    runtime.write_text(f"稼働版: 2.331.0、公開OID: {other}\n", encoding="utf-8")
+    proof["runtime"] = {**release, "host": "release-host", "record": str(runtime)}
+    cases = [
+        (proof, "reflected"),
+        ({**proof, "head": first}, "awaiting_reflection"),
+        (
+            {**proof, "publications": {**proof["publications"], branch: {"head": first, "version": "2.331.0.42"}}},
+            "awaiting_reflection",
+        ),
+        ({**proof, "hosts": {"fixture-host": proof["hosts"]["fixture-host"]}}, "awaiting_reflection"),
+        ({**proof, "runtime": None}, "awaiting_reflection"),
+        ({**proof, "runtime": {**proof["runtime"], "host": "fixture-host"}}, "awaiting_reflection"),
+        ({**proof, "runtime": {**proof["runtime"], "version": "2.330.0"}}, "awaiting_reflection"),
+    ]
+    for key, value in (("branch", branch), ("head", first), ("version", "2.330.0"), ("record", str(tmp_path / "missing"))):
+        hosts = {**proof["hosts"], "release-host": {**proof["hosts"]["release-host"], key: value}}
+        cases.append(({**proof, "hosts": hosts}, "awaiting_reflection"))
+    for result_proof, expected in cases:
+        observation.write_text("先行公開の反映検収: " + json.dumps(result_proof), encoding="utf-8")
+        with pytest.raises(SystemExit) as result:
+            atk.main(["status", "--selection-file", str(selection)], home=tmp_path)
+        assert result.value.code == 0
+        (row,) = json.loads(capsys.readouterr().out)["priority_publications"]
+        assert row["stage"] == expected, result_proof
+
+
+def test_priority_integration_receipt_recovers_oid_after_lane_worktree_cleanup(tmp_path):
+    shared = git_repository.init_repository(tmp_path / "integration")
+    head = git_repository.commit_all(shared, "integrated")
+    names = ("20261203-085921-001.md", "20261203-090107-001.md")
+    lines = [
+        "統合完了",
+        f"統合後のHEAD: {head[:9]}",
+        f"adoptしたWI: {names[0]}",
+        f'adoptを延期したAWIとcommit: [{{"awi":"{names[1]}","commit":"{head[:9]}"}}]',
+    ]
+    assert progress_evidence_lifecycle.integrated_receipt(lines, shared) == (head, frozenset(names))
+    assert progress_evidence_lifecycle.integrated_receipt(["統合準備完了", *lines[1:]], shared) is None
+    assert progress_evidence_lifecycle.integrated_receipt(lines, tmp_path) is None
 
 
 def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monkeypatch):

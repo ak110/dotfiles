@@ -910,9 +910,9 @@ async def test_child_set_updated_during_resolution_does_not_abort_wait(
         manager.sessions[parent.session_id] = parent
         original_resolve = session_registry.resolve
 
-        def resolve_and_track_new_child(session_id: str) -> Any:
+        def resolve_and_track_new_child(session_id: str, **kwargs: Any) -> Any:
             parent.live_child_session_ids.add("child-b")
-            return original_resolve(session_id)
+            return original_resolve(session_id, **kwargs)
 
         monkeypatch.setattr(session_registry, "resolve", resolve_and_track_new_child)
 

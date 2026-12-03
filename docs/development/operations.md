@@ -3,7 +3,6 @@
 本リポジトリが配布・設定する運用機能のホスト固有事項と詳細仕様を扱う。
 リポジトリ構成とディレクトリの役割は[architecture.md](architecture.md)を参照する。
 
-- [mypyの共有キャッシュ](operations-mypy.md)
 - [Linuxの一時領域](operations-temp.md)
 - [生成物の一括同期](operations-generated-files.md)
 - [tmuxと通知ベル](operations-terminal.md)

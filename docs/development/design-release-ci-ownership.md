@@ -25,9 +25,10 @@ step-level条件で共通jobの所有を切り替え、所有・非所有の両�
 
 先行job`common-ci-owner`が所有判定を1回だけ行い、全共通jobの表示名、非所有marker、後続stepの条件へ同じ出力を渡す。
 masterのpushでは2親のmergeで、第一親が第二親の祖先、mergeと第二親のtreeが同一の場合だけ、第二親のdevelop pushを照会する。
-同じリポジトリの正規CIが成功し、Rust・ブラウザーのstepと分割を含む全jobが同じattemptで実行され、成功した時だけ再利用する。
-配布専用の `statusline-build` が完了・スキップの場合は共通検証の成功に数えない。
-GitHubがmatrix展開前の名前を返した場合も、この配布専用jobだけを同じように扱う。
+同じリポジトリの正規CIが成功し、Rust・ブラウザーのstepと分割を含む必須jobが同じattemptで実行され、成功した時だけ再利用する。
+master固有の `plugin-version` と配布専用の `statusline-build` は、完了・スキップの場合に限り共通検証の成功に数えない。
+`statusline-build` は、GitHubがmatrix展開前の名前を返した場合も同じように扱う。
+廃止した横断Pylintのjobが実行記録にある場合は成功を要求するが、現行の必須jobには数えない。
 欠落や結果の不一致、APIから取得できない時はmasterで実行する。
 `develop`へのpushでは、`actions: read`を持つ先行jobが同一repository・同一workflowのmaster push runを完全SHAで照会する。
 実行待ち・実行中または成功済みのrunがあれば、そのmaster runを所有者とする。
@@ -59,8 +60,8 @@ toolkitの各分割jobは同じ集合を収集し、`agent_toolkit._testing.pyte
 新しい外部plugin、CI中の前run取得、分割数増加は採らない。
 1runnerのtoolkit pytestが約16分を要したため3分割し、通常pytestは最低Git 2.34.1、4worker、workstealと環境隔離を維持する。
 
-Pylintは所有時だけ、全対象を1ジョブに渡して循環importを調べる。
-`python-lint-result`はこのジョブと、Pylint以外のlintを実行するジョブの結果を待つ。
+`python-lint-result`はtyを含むlintジョブの結果を待つ。
+agent_toolkitの起動時の循環importは、pytestの`agent-toolkit/import_cycle_invariant_test.py`で調べる。
 
 集約jobは`pytest-toolkit-result`と`python-lint-result`を分け、必須checkの`pytest-toolkit (3.15)`と`python-lint (3.15)`を所有する。
 必要な依存jobがすべて成功した場合だけ成功とし、失敗・取消・skip・所有出力欠落を失敗として残す。

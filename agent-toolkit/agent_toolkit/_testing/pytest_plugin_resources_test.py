@@ -567,6 +567,7 @@ def test_parallel_worktrees_keep_and_release_their_pytest_fixtures(tmp_path: pat
             PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
             PYTHONDONTWRITEBYTECODE="1",
             PYFLTR_CACHE_DIR=str(tmp_path / "pyfltr"),
+            PYFLTR_RESERVE_SHORT_SLOT="0",
             FIXTURE_SIGNAL=str(ready),
         )
         env[execution_slot.SLOTS_ENV] = str(execution_slot.DEFAULT_SLOTS)

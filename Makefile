@@ -112,12 +112,10 @@ ci-deps-check:
 # `UV_PYTHON`を継承するとpyfltr本体と、pyfltrがPython系ツールを起動する`uv run`がその版で仮想環境を再作成するため。
 
 # フォーマット + 軽量lint（開発時の手動実行用。自動修正あり）
-# ファイル間の依存を調べるPylintは含めない。
 format: sync
 	env --unset=UV_PYTHON UV_NO_SYNC=true uv run --frozen pyfltr fast
 
 # 全チェック実行（これを通過すればコミット可能）
-# Pylintは全対象をまとめて循環importだけを検査する。
 # `--no-fix`はlinterの自動修正段を抑止する。コミット可否を判定するゲートが判定対象の作業ツリーを
 # 書き換えないようにし、担当範囲外のファイルへ差分が出ないようにする。
 # 自動修正が必要な場合は`make format`を使う。
