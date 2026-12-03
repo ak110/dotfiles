@@ -362,8 +362,26 @@ def test_answered_uwi_allocation_gap_is_visible_until_closed(flow: _Flow, finali
         for mode in (("--unassigned-ready",), ("--output", str(selection))):
             code, out, err = flow.atk_with_stdin(malformed, *addition, *mode)
             assert code == 2 and not out and "判断YAMLの構文が不正:" in err, out + err
-            assert "次の操作: 標準入力の判断YAMLを直し、同じコマンドを再実行する" in err
+            assert "次の操作: コマンドへ渡した判断YAMLの構文を直し、同じコマンドを再実行する" in err
             assert "Traceback" not in err
+    malformed_file, generation_output = (flow.tmp / name for name in ("malformed.yaml", "generated.yaml"))
+    malformed_file.write_text("選定: [", encoding="utf-8")
+    code, out, err = flow.atk(
+        "run-script",
+        "pick-wi-check",
+        "--",
+        str(malformed_file),
+        "--generate",
+        "--work-dir",
+        str(flow.repo),
+        "--candidate-file",
+        str(candidates),
+        "--output",
+        str(generation_output),
+    )
+    assert code == 2 and not out and not generation_output.exists(), out + err
+    assert "判断YAMLの構文が不正:" in err and "line 1" in err
+    assert "次の操作: コマンドへ渡した判断YAMLの構文を直し、同じコマンドを再実行する" in err
     code, out, err = flow.atk_with_stdin(judgment, *addition, "--unassigned-ready")
     assert code == 0, err
     assert [row["wi"] for row in json.loads(out)["unassigned"]] == [uwi]

@@ -212,7 +212,7 @@ def compact_input(
     except yaml.YAMLError as error:
         raise InputError(
             f"判断YAMLの構文が不正: {error}",
-            next_action="標準入力の判断YAMLを直し、同じコマンドを再実行する",
+            next_action="コマンドへ渡した判断YAMLの構文を直し、同じコマンドを再実行する",
         ) from error
     return selection_compact.compact_selection(judgments, candidates, existing=existing, names=names)
 
