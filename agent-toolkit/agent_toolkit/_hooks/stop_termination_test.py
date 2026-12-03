@@ -355,3 +355,19 @@ def test_process_loop_report_stop(monkeypatch: pytest.MonkeyPatch, tmp_path: pat
         assert "completion_report_gate" not in str(result.get("systemMessage"))
     else:
         assert "process_loop_exit_gate" not in str(result.get("systemMessage"))
+
+
+@pytest.mark.parametrize("tasks,expected", [([], True), (None, False), ([{"type": "bash"}], False), ([{}], False)])
+def test_rotation_exit_verdict_requires_explicit_empty_snapshot(monkeypatch, tmp_path, tasks, expected):
+    request = tmp_path / "request-session.txt"
+    verdict = tmp_path / "rotation-verdict-session.txt"
+    value = "rotation:" + "a" * 32 + ":waiting"
+    request.write_text(value, encoding="utf-8")
+    verdict.write_text(value, encoding="utf-8")
+    monkeypatch.setattr(stop, "function_hook_paths", lambda _session: (tmp_path / "marker-session.txt", request))
+    monkeypatch.setattr(stop, "is_main_agent_context", lambda payload: not payload.get("agent_id"))
+    stop._rotation_exit_verdict("session", {"background_tasks": tasks})
+    assert request.read_text(encoding="utf-8") == value
+    assert verdict.read_text(encoding="utf-8") == (value if expected else "unknown")
+    stop._rotation_exit_verdict("session", {"background_tasks": [], "agent_id": "child"})
+    assert verdict.read_text(encoding="utf-8") == (value if expected else "unknown")

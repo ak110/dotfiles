@@ -11,6 +11,7 @@ type Options = {
   completion?: string;
   completionSurfaces?: ("terminal" | "desktop")[];
   request?: string;
+  rotationVerdict?: string;
   jobs?: Job[];
   decisions?: Record<string, "allow" | "ask" | "deny">;
   env?: Record<string, string>;
@@ -23,6 +24,7 @@ type Options = {
 };
 
 const REQUEST_PATH = "/home/tester/.claude/agent-toolkit-function-hooks/request-sess-1.txt";
+const ROTATION_VERDICT_PATH = "/home/tester/.claude/agent-toolkit-function-hooks/rotation-verdict-sess-1.txt";
 const RECHECK_PATH = "/home/tester/.claude/agent-toolkit-function-hooks/recheck-sess-1.txt";
 const LAUNCH = "a".repeat(32);
 const COMPLETION_PATH = `/home/tester/.claude/agent-toolkit-function-hooks/completion-exit-${LAUNCH}.txt`;
@@ -48,11 +50,14 @@ function engine(on: On, options: Options): { calls: string[]; writes: Map<string
       return { value: writes.get(e.path) ?? JSON.stringify({ session: "sess-1", call: "tool-1", status: options.completion }) };
     }
 
+    if (e.path === ROTATION_VERDICT_PATH && (writes.has(e.path) || options.rotationVerdict !== undefined)) {
+      return { value: writes.get(e.path) ?? options.rotationVerdict! };
+    }
     if (e.path === RECHECK_PATH && options.recheck !== undefined) return { value: writes.get(e.path) ?? options.recheck };
     if (e.path !== REQUEST_PATH) {
       throw Object.assign(new Error(`ENOENT: ${e.path}`), { code: "ENOENT" });
     }
-    return { value: options.request ?? "consumed" };
+    return { value: writes.get(e.path) ?? options.request ?? "consumed" };
   });
   on("fs.write", (_$, e) => {
     writes.set(e.path, e.text);
@@ -483,3 +488,49 @@ for (const surfaces of [[], ["desktop"], ["terminal", "desktop"]] satisfies Opti
     expect(writes.get(COMPLETION_PATH)).toBe("{}");
   });
 }
+
+
+const ROTATING = `rotation:${"e".repeat(32)}:waiting`;
+
+for (const verdict of [undefined, "unknown", `rotation:${"a".repeat(32)}:waiting`]) {
+  test(`交代には現行のStop証拠が必要: ${verdict}`, async ($, on) => {
+    const { calls, writes } = engine(on, { request: ROTATING, rotationVerdict: verdict });
+    await $.turn.complete(MAIN_TURN);
+    expect(calls).not.toContain("command:exit");
+    expect(writes.has(REQUEST_PATH)).toBe(false);
+  });
+}
+
+test("交代中の別ターンの証拠を無効にし、現行の空状態が届いてから一度だけ終了する", async ($, on) => {
+  const { calls, writes } = engine(on, { request: ROTATING, rotationVerdict: ROTATING });
+  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
+  await $.turn.start({ text: "背景処理の完了", turnId: "t2" });
+  await $.turn.complete(MAIN_TURN);
+  await $.turn.complete({ ...MAIN_TURN, turnId: "t2" });
+  expect(calls).not.toContain("command:exit");
+  writes.set(ROTATION_VERDICT_PATH, ROTATING);
+  await $.turn.complete({ ...MAIN_TURN, turnId: "t2" });
+  await $.turn.complete({ ...MAIN_TURN, turnId: "t2" });
+  expect(calls.filter((value) => value === "command:exit")).toEqual(["command:exit"]);
+});
+
+test("予約後の新しい入力で交代を取り消し、遅れて届くStop証拠を使わない", async ($, on) => {
+  const { calls, writes } = engine(on, { request: ROTATING, rotationVerdict: ROTATING });
+  on("prompt.submit", (_$, e) => ({ text: e.text }));
+  await $.prompt.submit({ text: "続けて", wait: false, origin: { kind: "composer" } });
+  await $.turn.complete(MAIN_TURN);
+  expect(writes.get(REQUEST_PATH)).toBe("consumed");
+  expect(calls).not.toContain("command:exit");
+});
+
+test("中断した交代とcron回収が拒否された交代は終了しない", async ($, on) => {
+  const { calls, writes } = engine(on, {
+    request: ROTATING, rotationVerdict: ROTATING, jobs: [{ id: "session-cron" }], decisions: { CronDelete: "deny" },
+  });
+  await $.turn.complete(MAIN_TURN);
+  expect(calls).not.toContain("command:exit");
+  expect(writes.has(REQUEST_PATH)).toBe(false);
+  await $.turn.complete({ ...MAIN_TURN, isAborted: true });
+  expect(writes.get(REQUEST_PATH)).toBe("consumed");
+  expect(calls).not.toContain("command:exit");
+});

@@ -4,6 +4,7 @@ import { automatedMessage, changedWarning, startNextTurn } from "./automated_mes
 import { isMarked, mountPeriodicRecheck, parseCronJobs } from "./periodic_recheck.ts";
 
 const SESSION_ID = /^[A-Za-z0-9_-]+$/;
+const ROTATION_REQUEST = /^rotation:[0-9a-f]{32}:waiting$/;
 
 function isAbsolute(path: string): boolean {
   return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path);
@@ -15,7 +16,7 @@ export function exitStatePath(
   sessionId: string,
   configured: string | undefined,
   home: string | undefined,
-  kind: "marker" | "request" | "recheck" | "rate-limit" | "server-error" | "compaction" | "ui-request" | "ui-response" | "restart",
+  kind: "marker" | "request" | "rotation-verdict" | "recheck" | "rate-limit" | "server-error" | "compaction" | "ui-request" | "ui-response" | "restart",
   promptId?: string,
 ): string | undefined {
   if (!SESSION_ID.test(sessionId) || (promptId !== undefined && !SESSION_ID.test(promptId))) return undefined;
@@ -28,7 +29,7 @@ export function exitStatePath(
   return `${root}/agent-toolkit-function-hooks/${directory}${kind}-${sessionId}${promptId === undefined ? "" : `.${promptId}`}.txt`;
 }
 
-async function statePath($: EngineInterface, sessionId: string, kind: "marker" | "request" | "recheck"): Promise<string | undefined> {
+async function statePath($: EngineInterface, sessionId: string, kind: "marker" | "request" | "rotation-verdict" | "recheck"): Promise<string | undefined> {
   const configured = await $.env.get("CLAUDE_CONFIG_DIR");
   const home = (await $.env.get("HOME")) || (await $.env.get("USERPROFILE"));
   return exitStatePath(sessionId, configured, home, kind);
@@ -120,6 +121,28 @@ async function deleteSessionCrons($: EngineInterface): Promise<void> {
   }
 }
 
+async function requestRotationExit(
+  $: EngineInterface, request: string, content: string, sessionId: string,
+  aborted: boolean, unchanged: () => boolean,
+): Promise<void> {
+  if (!unchanged()) return;
+  if (aborted) {
+    if (await $.fs.read(request) === content && unchanged()) await $.fs.write(request, "consumed");
+    return;
+  }
+  const verdict = await statePath($, sessionId, "rotation-verdict");
+  if (!verdict) return;
+  try {
+    if (await $.fs.read(verdict) !== content || !unchanged()) return;
+    if (await hasOtherCrons($) || await collectCommonTasks($) !== null || await $.fs.read(verdict) !== content ||
+        await $.fs.read(request) !== content || !unchanged()) return;
+    await $.fs.write(request, "consumed");
+    if (unchanged()) await $.command.run({ command: "exit" });
+  } catch (error) {
+    if (!isMissing(error)) throw error;
+  }
+}
+
 async function completionPath($: EngineInterface): Promise<string | undefined> {
   const launch = await $.env.get("AGENT_TOOLKIT_COMPLETION_LAUNCH_ID");
   if (!launch || !/^[0-9a-f]{32}$/.test(launch)) return undefined;
@@ -188,14 +211,39 @@ async function completeAndExit(
 
 export function register(on: On): void {
   let inputSequence = 0;
+  let mainTurn: string | undefined;
+  let rotationExitActive = false;
   on("prompt.submit", { text: /^/ }, async ($, e, next) => {
     inputSequence++;
+    if (e.origin.kind === "composer" && !e.text.trimStart().startsWith("<atk-auto")) {
+      const request = await statePath($, await $.session.id(), "request");
+      if (request) {
+        try {
+          if (ROTATION_REQUEST.test(await $.fs.read(request))) await $.fs.write(request, "consumed");
+        } catch (error) {
+          if (!isMissing(error)) throw error;
+        }
+      }
+    }
     await cancelCompletion($, await completionPath($));
     return next(e);
   });
   on("turn.start", { turnId: /^/ }, async ($, e, next) => {
     if (e.agentId === undefined) {
       inputSequence++;
+      mainTurn = e.turnId;
+      const sessionId = await $.session.id();
+      const request = await statePath($, sessionId, "request");
+      if (request) {
+        try {
+          if (ROTATION_REQUEST.test(await $.fs.read(request))) {
+            const verdict = await statePath($, sessionId, "rotation-verdict");
+            if (verdict) await $.fs.write(verdict, "unknown");
+          }
+        } catch (error) {
+          if (!isMissing(error)) throw error;
+        }
+      }
       await cancelCompletion($, await completionPath($));
     }
     return next(e);
@@ -214,6 +262,16 @@ export function register(on: On): void {
     } catch (error) {
       if (isMissing(error)) content = "consumed";
       else throw error;
+    }
+    if (ROTATION_REQUEST.test(content)) {
+      if (rotationExitActive || (mainTurn !== undefined && mainTurn !== e.turnId)) return result;
+      rotationExitActive = true;
+      try {
+        await requestRotationExit($, request, content, sessionId, e.isAborted, () => inputSequence === sequence);
+      } finally {
+        rotationExitActive = false;
+      }
+      return result;
     }
     if (content !== "requested") {
       await completeAndExit($, sessionId, e.isAborted, () => inputSequence === sequence);

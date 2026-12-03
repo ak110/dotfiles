@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 from agent_toolkit._hooks.notice import formatter
+lazy from agent_toolkit._atk.agents_exit_session import rotation_exit_waiting
 lazy from agent_toolkit._atk.session_records import codex_shell_command, codex_shell_output, exit_session_in_entries
 lazy from agent_toolkit._atk.wi import process_loop_control, process_loop_log
 lazy from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
@@ -195,6 +196,19 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         entries, boundary = _current_turn(records), None
     engine = "codex" if codex else "claude"
     if process_loop_log.pending_rotation(session_id, os.environ) is not None:
+        if not codex and rotation_exit_waiting(session_id):
+            tasks = payload.get("background_tasks")
+            if isinstance(tasks, list) and all(
+                isinstance(task, dict) and all(isinstance(task.get(key), str) for key in ("id", "type", "status"))
+                for task in tasks
+            ):
+                return "approve", ""
+            return "notify_user", _notice(
+                "交代は予約済みだが、Claude Codeのローカル背景作業を確認できないため自動終了を保留した。",
+                tag="warn",
+                removable_cause=True,
+                fix="背景作業の完了通知かホストの状態を確認してから、同じ会話で `atk agents-exit-session` を実行してください。",
+            )
         if exit_session_in_entries(entries, engine) is True:
             return "approve", ""
         return "notify_user", _notice(
