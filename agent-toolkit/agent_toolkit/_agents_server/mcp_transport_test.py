@@ -99,6 +99,9 @@ async def _stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]
     registry_dir = _publish_test_distribution(env, tmp_path, plugin_root)
     try:
         with anyio.fail_after(20):
+            if os.name == "nt":
+                caller = runtime_environment.CallerContext(env, tmp_path)
+                existing = await asyncio.to_thread(service_forward.ensure_service, caller, plugin_root)
             async with stdio_client(params) as streams:
                 read, write = streams
                 async with ClientSession(read, write) as client:
@@ -108,9 +111,17 @@ async def _stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]
                     path = registry_dir / "generations.json"
                     registry = json.loads(path.read_text(encoding="utf-8"))
                     target = registry["generations"][registry["current"]]
+                    if os.name == "nt":
+                        assert target["process"] == existing["process"]
                     service = psutil.Process(int(target["process"].split(":", 1)[0]))
                     supervisor = service.parent()
                     assert supervisor is not None and str(path.parent) in supervisor.cmdline()
+                    if os.name == "nt":
+                        while (parent := supervisor.parent()) is not None:
+                            args = parent.cmdline()
+                            if "--agents-service" not in args or str(path.parent) not in args:
+                                break
+                            supervisor = parent
                     assert str(path.parent) in service.cmdline()
                     identity = process_identity.ProcessIdentity.capture(service)
                     yield client
@@ -754,16 +765,24 @@ def test_launcher_reclaims_service_after_test_failure(
     tmp_path: pathlib.Path, launcher_environment: dict[str, str], capture: bool
 ) -> None:
     observed: list[psutil.Process] = []
+    roles: dict[int, dict[int, int]] = {}
     with pytest.raises(RuntimeError, match="試験本体の失敗"), _LaunchedServer(tmp_path, launcher_environment) as server:
         server.initialize(capture_services=capture)
         # pyfltr: allow-comment 回収の検査側が起動引数を観測し、通信試験の世代情報には触れない。
         targets = service_lifetime._targets(tmp_path)
-        observed.extend(process for priority, process, identity in targets if priority > 0 and identity.matches(process))
+        for priority, process, identity in targets:
+            assert identity.matches(process)
+            observed.append(process)
+            if priority > 0:
+                roles.setdefault(priority, {})[process.pid] = process.ppid()
         assert bool(server._services) == capture
         raise RuntimeError("試験本体の失敗")
 
-    assert len(observed) == 2
+    assert roles.keys() == {1, 2}
+    for role in roles.values():
+        assert len([parent for parent in role.values() if parent not in role]) == 1
     assert not process_tree.wait_until_released(observed, timeout=1)
+    assert not service_lifetime._targets(tmp_path)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのシグナル転送と終了状態を検証する")
