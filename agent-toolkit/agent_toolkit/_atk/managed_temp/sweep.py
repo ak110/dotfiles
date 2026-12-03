@@ -26,7 +26,7 @@ import psutil
 from agent_toolkit._atk.managed_temp import creation, git_cleanup, legacy_state, paths, permissions, resources, trial_registry
 from agent_toolkit._atk.managed_temp.cleanup_times import CleanupTimes, update_time
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError, ManagedTempPermissionError
-from agent_toolkit._atk.managed_temp.removal import plugin_root_in_use, remove_tree
+from agent_toolkit._atk.managed_temp.removal import plugin_root_in_use, remove_finished_plugin_copy, remove_tree
 from agent_toolkit._atk.managed_temp.sweep_lock import persistent_lock_path, sweep_access
 from agent_toolkit._common import (
     plugin_root_leases,
@@ -64,8 +64,8 @@ WORK_OWNER_FILE = ".work-dir-owner"
 PYTEST_WORK_PREFIX = "pytest-verification-"
 _RESERVED_PREFIXES = ("atk-output", "quality-experiment", "work-contract", "handoff")
 _TOP_RECLAIMED = 5
-_PRESSURE_GRACE_NS = 3600 * _NANOSECONDS_PER_SECOND
-"""空きの不足で回収する際に残す、配下を含む最終更新からの猶予。
+_EARLY_RECLAIM_GRACE_NS = 3600 * _NANOSECONDS_PER_SECOND
+"""有効期限より前に回収する際に残す、配下を含む最終更新からの猶予。  pyfltr: allow-comment
 
 作成直後の領域は、実行中のコマンドが書き込む途中でもセッション登録や使用記録をまだ持たず、使用中と区別できない。
 これを回収すると、空きが不足した起動と同時に動く別のコマンドの記録を消して失敗させる。
@@ -604,7 +604,7 @@ def _reclaim_space(
             if session and after_daily_sweep:
                 return None
             latest, has_git, size = _inspect_entry(child, metadata, now_ns, times)
-            if latest >= now_ns - _PRESSURE_GRACE_NS:
+            if latest >= now_ns - _EARLY_RECLAIM_GRACE_NS:
                 retained[child] = (size, "直前の更新からの猶予")
                 return None
             if has_git:
@@ -881,6 +881,18 @@ def _daily_sweep(
 ) -> None:
     references = functools.cache(resources.process_references)
     recorded_sessions = functools.cache(_recorded_sessions)
+
+    @functools.cache
+    def legacy_targets() -> tuple[pathlib.Path, ...] | None:
+        try:
+            return tuple(
+                pathlib.Path(target) for _, target in legacy_state.legacy_session_references(state_root, skip_unreadable=False)
+            )
+        except OSError as error:
+            target = pathlib.Path(error.filename or state_root / ".sessions")
+            failed.append((target, _failure_reason(error, target)))
+            return None
+
     for child in _sweep_entries(temp_root, state_root):
         try:
             metadata = child.lstat()
@@ -895,7 +907,7 @@ def _daily_sweep(
             if (
                 child.name.startswith(f"{creation.SESSION_TEMP_PREFIX}-")
                 and stat.S_ISDIR(metadata.st_mode)
-                and latest < now_ns - _PRESSURE_GRACE_NS
+                and latest < now_ns - _EARLY_RECLAIM_GRACE_NS
                 and not _protected(child, metadata, protected_sessions)
             ):
                 deleted.extend(
@@ -910,6 +922,19 @@ def _daily_sweep(
                         times=times,
                     )
                 )
+            if (
+                cutoff_ns <= latest < now_ns - _EARLY_RECLAIM_GRACE_NS
+                and not has_git
+                and stat.S_ISDIR(metadata.st_mode)
+                and child.name.startswith(f"{plugin_root_leases.SHARED_PLUGIN_ROOT_PREFIX}-")
+                and (not hasattr(os, "getuid") or metadata.st_uid == os.getuid())
+                and (targets := legacy_targets()) is not None
+                and not any(target.is_relative_to(child) for target in targets)
+                and not has_live_owner(child)
+                and remove_finished_plugin_copy(child, metadata)
+            ):
+                deleted.append(child)
+                continue
             if _examine(
                 state_root,
                 child,
