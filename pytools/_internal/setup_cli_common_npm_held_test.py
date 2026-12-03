@@ -296,7 +296,7 @@ def test_migrate_reports_unreadable_package_json_once_per_package(
             _migrate(tmp_path, windows=windows)
         assert len(caplog.messages) == 1, caplog.messages
         assert str(package_json.resolve()) in caplog.messages[0]
-        assert "同じ版のpackage.jsonを復元するか読取権限を直す" in caplog.messages[0]
+        assert "同じバージョンのpackage.jsonを復元するか読取権限を直す" in caplog.messages[0]
     assert not npm.uninstalls
     assert npm.package.is_dir()
     assert all(launcher.exists() or launcher.is_symlink() for launcher in npm.launchers)

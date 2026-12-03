@@ -34,9 +34,11 @@ _COMMAND_TIMEOUT = 300.0
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """公式スタンドアローン版を導入または更新し、確認後に旧npm版を案内し、mise版を移行する。
+    """公式のCodexを導入または更新する。  pyfltr: allow-comment
 
-    取得・導入・更新と確認の失敗は警告を出力してスキップと数え、旧版の撤去と中継の再生成の失敗は失敗と数える。
+    動作確認後にnpmで導入したCLIを案内し、miseから移行する。
+    取得・導入・更新と動作確認の失敗は警告を出力してスキップと数える。
+    miseで導入したCodexの撤去と中継の再生成の失敗は失敗と数える。
     """
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()

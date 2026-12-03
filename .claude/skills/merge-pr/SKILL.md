@@ -64,8 +64,8 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       満たさなければローカルの同期だけを省き、理由、対象worktreeの絶対パス、ローカルの`develop`と`origin/master`の短縮OIDを完了報告へ書く。
    4. マージコミットの完全OIDと一致する`master` pushのCIを特定して結果を確認する。
       同じツリーの`develop` pushの同一試行で、共通CIの所有判定が必須ジョブと必要なステップの成功を確認した場合は、その再利用を含むCI成功を受理する。
-      `develop`で実行しないプラグイン版数検査とstatusLine配布ジョブの完了・スキップは、再利用の失敗に数えない。
-      `master`で必要な版数検査と配布は別に確かめる。
+      `develop`で実行しないプラグインバージョン検査とstatusLine配布ジョブの完了・スキップは、再利用の失敗に数えない。
+      `master`で必要なバージョン検査と配布は別に確かめる。
       所有判定は、共通jobをどのrunで実行するかを決める先行job`common-ci-owner`である（`docs/development/design-release-ci-ownership.md`）。
       それ以外は`master`側で全体を実行するため、結果を待つ。
       statusLineを含む場合は手順6で配布を検収する。

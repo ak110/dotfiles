@@ -102,7 +102,7 @@ Codex 0.151.0はスキルのfrontmatterの`context: fork`を分離コンテキ�
   定義は`agent-toolkit/skills/delegate/SKILL.md`「委譲単位の確定」と`agent-toolkit/skills/delegate/roles/defect-investigation.subagent.md`にある
 - 保存済み結果の受け渡し: `atk agents wait`の`agent_message_path`、CLIの保存先、MCPの結果の保存ファイルは、パスのまま次の消費者へ渡す。
   定義は`agent-toolkit:delegate/references/delegation-receiving.md`「受領後の扱い」にある
-- 公開とCI: 計画と版数判断を保持するメインの直接公開を通常とする。
+- 公開とCI: 計画とバージョン判断を保持するメインの直接公開を通常とする。
   既決判断をそのまま使い、単一writer、CI修正担当、実行レビュー、公開後操作を保持する。
   独立並行やモデルの使い分けの利益が総費用を上回る場合だけ公開担当へ委譲する（`agent-toolkit/skills/delegate/roles/publication.parent.md`「直接実行」）。
   公開担当の独立性自体はレビューではないため、常時分離する案は採らない

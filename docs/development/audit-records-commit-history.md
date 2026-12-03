@@ -52,5 +52,5 @@ autosquashは基点への切替を確実にするため`--force-rebase`を併用
 局所falseを指定した後も、永続設定の`submodule.recurse=true`を保持した。
 同じ実Gitのテストで、private-notes同期のrebaseとkeep reset、laneの準備時のdetached worktreeからbranchへの接続も、子の作業状態を保持した。
 
-再検証ではGit 2.34.1を展開した`usr/bin`をPATHの先頭、`usr/lib/git-core`を`GIT_EXEC_PATH`へ設定し、`git --version`で版数を確認して上記のpytestを実行する。
+再検証ではGit 2.34.1を展開した`usr/bin`をPATHの先頭、`usr/lib/git-core`を`GIT_EXEC_PATH`へ設定し、`git --version`でバージョンを確認して上記のpytestを実行する。
 再帰設定だけを変えた対照の結果と、子の5種類の観測値を確認する。

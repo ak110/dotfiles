@@ -37,7 +37,7 @@ agy -p 'reply with OK only' --model gemini-3.8-flash --effort medium --output-fo
 イベントは`init`が1行、`step_update`が3行、`result`が1行で、最後の`result.response`は`検証完了`だった。
 `step_update`の2行には`text_delta`があり、公開ストリームに表示用の本文が含まれることを確認した。
 標準エラーには、slash command expansionを無効にすると`--mode plan`が適用されないという説明が1行出た。
-再検証は`agy --version`で版数を記録し、同じ指示で`--print-timeout`を`3600`と`3600s`へ変えて終了コード、標準エラーおよびイベント種別を確認する。
+再検証は`agy --version`でバージョン番号を記録し、同じ指示で`--print-timeout`を`3600`と`3600s`へ変えて終了コード、標準エラーおよびイベント種別を確認する。
 
 ## 委譲先のACP切替
 

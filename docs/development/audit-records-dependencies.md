@@ -21,7 +21,7 @@
 ## agent-basics/skills/coding-standards/references/dependency-management.md：pnpm：2026年11月6日
 
 - 観測日: 2026年11月6日。
-- 観測した版数: pnpm 12.16.1、切替先12.15.0・12.18.0、Node.js 24.22.2、Linux x64。
+- 観測したバージョン: pnpm 12.16.1、切替先12.15.0・12.18.0、Node.js 24.22.2、Linux x64。
   HOME・XDG設定とキャッシュ・npm prefix・PNPM_HOMEを隔離し、Corepackを経由せずnpmで初回導入した。
 - 再検証手段: [導入](https://pnpm.io/installation)、[lockfile](https://pnpm.io/lockfile)、[self-update](https://pnpm.io/cli/self-update)の公式仕様を対象版と照合する。
   隔離環境で`npm install -g pnpm@12.16.1`を実行し、`packageManager`を固定したプロジェクトでinstallと`pnpm self-update <版>`によるpin・boot文書の同時更新を確認する。

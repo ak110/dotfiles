@@ -69,7 +69,7 @@ jobs:
           fetch-depth: 0
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - name: statusline差分と版数を検査
+      - name: statusline差分とバージョンを検査
         id: inspect
         env:
           CURRENT_SHA: ${{ needs.gate.outputs.head_sha }}

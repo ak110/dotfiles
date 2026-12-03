@@ -178,7 +178,7 @@ overrides = [{ when = "DOTFILES_FILE_LINES_ALL", file-lines-pass-filenames = fal
 # サブプロジェクト基準で解決できなくなる。判定はリポジトリ全体の履歴を使うため分割を無効にする。
 statusline-version-subproject-aware = false
 statusline-version = false
-# 配布プラグインの版数検査は公開担当がmasterへの反映前のローカル検証で`--enable=plugin-version`を指定して起動する。
+# 配布プラグインのバージョン検査は公開担当がmasterへの反映前のローカル検証で`--enable=plugin-version`を指定して起動する。
 # 判定はリポジトリ全体の履歴を使うため、サブプロジェクトへの分割を無効にする。
 plugin-version-subproject-aware = false
 plugin-version = false
@@ -384,6 +384,15 @@ args = [
     "--term-root", "scripts/check_agent_doc_tone_config_test.py",
     "--term-root", "scripts/check_agent_doc_tone_terms_test.py",
     "--term-root", "scripts/_scripts_test_helpers.py",
+    "--version-only-root", "docs",
+    "--version-only-root", "pytools",
+    "--version-only-root", "scripts",
+    "--version-only-root", "libexec",
+    "--version-only-root", "install-claude.sh",
+    "--version-only-root", "install-claude-cloud.sh",
+    "--version-only-root", "install-claude.ps1",
+    "--version-warning-root", ".claude/skills",
+    "--version-warning-root", ".chezmoi-source/dot_claude",
 ]
 # 終了コードに影響しない語の警告も位置付きの診断として取り込み、終了コード1の原因になる診断と
 # 重大度（error・warning）で区別する。JSONLなどの消費側は本文の文言を解析せずに両者を分けられる。
@@ -391,6 +400,8 @@ error-pattern = '^(?P<file>.+?):(?P<line>\d+): (?P<severity>error|warning): (?P<
 targets = [
     # pyfltrのPath.matchは`**`を任意階層として扱わないため、実在する深さを明示する。
     "AGENTS.md",
+    "docs/*.md",
+    "docs/*/*.md",
     "agent-toolkit/skills/*/*.md",
     "agent-toolkit/skills/*/*/*.md",
     "agent-basics/skills/*/*.md",
@@ -420,6 +431,15 @@ targets = [
     "scripts/check_agent_doc_tone_config_test.py",
     "scripts/check_agent_doc_tone_terms_test.py",
     "scripts/_scripts_test_helpers.py",
+    "scripts/*.py",
+    "pytools/*.py",
+    "pytools/*/*.py",
+    "libexec/*.py",
+    "libexec/*.ps1",
+    "libexec/*.sh",
+    "install-claude.sh",
+    "install-claude-cloud.sh",
+    "install-claude.ps1",
     ".chezmoi-source/dot_claude/*/*.md",
     ".chezmoi-source/dot_claude/*/*/*.md",
     ".chezmoi-source/dot_claude/*/*/*/*.md",
@@ -452,7 +472,7 @@ fast = true
 type = "linter"
 path = "scripts/check_statusline_version.py"
 pass-filenames = false
-# prekのpre-commitが実行する`pyfltr fast`で版数更新前の途中commitを遮断しないよう、fastにしない。
+# prekのpre-commitが実行する`pyfltr fast`でバージョン更新前の途中commitを遮断しないよう、fastにしない。
 # 公開担当が公開前のローカル検証で`--enable=statusline-version`を指定して起動する。
 # pyfltrのPath.matchは`**`を任意階層として扱わないため、Git管理下にある深さを明示する。
 targets = ["rust/claude-statusline/*", "rust/claude-statusline/src/*"]
@@ -462,7 +482,7 @@ fast = false
 type = "linter"
 path = "scripts/check_plugin_version.py"
 pass-filenames = false
-# prekのpre-commitが実行する`pyfltr fast`で版数更新前の途中commitを遮断しないよう、fastにしない。
+# prekのpre-commitが実行する`pyfltr fast`でバージョン更新前の途中commitを遮断しないよう、fastにしない。
 # 判定対象はプラグインroot配下の全ファイルで、対象ファイルの限定はスクリプトがGitの差分で行う。
 fast = false
 

@@ -30,7 +30,7 @@ Claude Codeで動く担当が共通の手順をこのホストのツールと通
 
 - プラグインの再読み込みと`agents_server`のMCP再接続は、メインが`apply_runtime_changes`で予約し、ターンを終えて反映の結果を確認する。
   巡回の統括の反映は、process-loopの巡回の手順に従う。
-  MCPの切断でツールを使えない時や旧版で反映を予約できない時は、modの`mcp__agent-toolkit__reconnect_mcp`で対象を再接続する。
+  MCPの切断でツールを使えない時や、使用中のプラグインに反映の予約機能が無い時は、modの`mcp__agent-toolkit__reconnect_mcp`を使う。
   modのない対話会話では`/mcp`を案内する。
 - Windowsで動くBashツールは引用符付きのheredocや単一引用符の中でも`\\`を`\`へ縮めるため、エスケープを含むコードはWriteでmanaged-tempへ保存して実行する。
 - 後にツールを呼ぶ本文は、使える場合は`send_to_user`で送る（送り方と再送はconfirm-with-userが扱う）。

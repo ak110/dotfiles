@@ -27,4 +27,4 @@
 
 ## 検証と判定の記録
 
-- [docs/development/audit-records.md](audit-records.md): 規範の条文とそれを実装するコードが根拠とする、実際に検証した日付・版数・再検証手段
+- [docs/development/audit-records.md](audit-records.md): 規範の条文とそれを実装するコードが根拠とする、実際に検証した日付・バージョン・再検証手段

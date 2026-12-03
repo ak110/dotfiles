@@ -73,6 +73,7 @@ _CAUTION_PATTERNS = {
     "版の定型": (
         r"版数と生成物|導入版(?!の)|(?:公開|現行)版と同じバージョン"
         rf"|{_VERSION_SUBJECT}の(?:版数|{_VERSION_NOUN})(?!の)"
+        rf"|{_VERSION_SUBJECT}の(?:版|[新旧]版)(?=$|[はがをにでもと、。・:：])"
         rf"|{_VERSION_SUBJECT}を{_VERSION_OPERATION}"
         r"(?:し(?:て|た(?:後(?:に|は)|ら))?|す(?:る)?(?:前に|と))[、,]? *"
         r"(?:版数|対象版)を(?:確認|記録)(?:し|す|で)"
@@ -99,6 +100,7 @@ _CAUTION_MESSAGES = {
 }
 _TERM_PATTERNS = tuple((name, re.compile(pattern)) for name, pattern in _DENIED_PATTERNS.items())
 _CAUTION_TERM_PATTERNS = tuple((name, re.compile(pattern)) for name, (pattern, _category) in _CAUTION_PATTERNS.items())
+_VERSION_TERM_PATTERNS = tuple(pattern for pattern in _CAUTION_TERM_PATTERNS if _CAUTION_PATTERNS[pattern[0]][1] == _VERSION)
 
 # 計画の列・メタ情報と担当の返却値として保存する名称。周辺の説明も判定する。
 # 「前提を疑う観点」はユーザーが確認で選んだ定義済みの名前
@@ -417,11 +419,6 @@ def _term_fragments(path: pathlib.Path, text: str) -> list[tuple[int, str]]:
 def _term_matches(fragments: list[tuple[int, str]], patterns: tuple[tuple[str, re.Pattern[str]], ...]) -> list[tuple[int, str]]:
     """断片から指定した語に一致する箇所を行番号とともに返す。"""
     return sorted({(line, name) for line, fragment in fragments for name, pattern in patterns if pattern.search(fragment)})
-
-
-def _term_target(path: pathlib.Path, roots: list[pathlib.Path]) -> bool:
-    """指定された説明文の範囲へ属するファイルかを返す。"""
-    return not roots or any(path.resolve().is_relative_to(root.resolve()) for root in roots)
 
 
 def _frontmatter_end(lines: list[str]) -> int:
@@ -749,6 +746,20 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="語の判定を適用するディレクトリまたはファイル。省略時は全入力へ適用する。",
     )
+    parser.add_argument(
+        "--version-only-root",
+        action="append",
+        type=pathlib.Path,
+        default=[],
+        help="バージョンの表記だけを警告するディレクトリまたはファイル（語の判定対象と重なる時は従来の検査を行う）。",
+    )
+    parser.add_argument(
+        "--version-warning-root",
+        action="append",
+        type=pathlib.Path,
+        default=[],
+        help="従来の文体指標に、バージョンの表記の警告だけを加えるディレクトリまたはファイル。",
+    )
     args = parser.parse_args(argv)
 
     diagnostics = _Diagnostics()
@@ -765,20 +776,42 @@ def main(argv: list[str] | None = None) -> int:
                 "文字コードの問題ならUTF-8で保存し直して同じコマンドを再実行する。",
             )
             return 2
-    metrics = [Metrics(path, text) for path, text in contents if path.suffix == ".md"]
+    term_roots = [root.resolve() for root in args.term_root or []]
+    version_roots = [root.resolve() for root in args.version_only_root]
+    version_warning_roots = [root.resolve() for root in args.version_warning_root]
+    full_terms: set[pathlib.Path] = set()
+    version_only: set[pathlib.Path] = set()
+    version_warnings: set[pathlib.Path] = set()
+    for path, _ in contents:
+        resolved = path.resolve()
+        if term_roots and any(resolved.is_relative_to(root) for root in term_roots):
+            full_terms.add(path)
+        elif any(resolved.is_relative_to(root) for root in version_roots):
+            if not path.name.endswith("_test.py"):
+                version_only.add(path)
+        elif any(resolved.is_relative_to(root) for root in version_warning_roots):
+            if not path.name.endswith("_test.py"):
+                version_warnings.add(path)
+        elif not term_roots:
+            full_terms.add(path)
+    metrics = [
+        Metrics(path, text) for path, text in contents if path.suffix == ".md" and (args.report or path not in version_only)
+    ]
     if args.report:
         _print_report(metrics)
         return 0
 
     for path, text in contents:
         try:
-            if _term_target(path, args.term_root or []):
+            if path in version_only or path in version_warnings or path in full_terms:
                 fragments = _term_fragments(path, text)
-                for line, term in _term_matches(fragments, _TERM_PATTERNS):
-                    diagnostics.emit(
-                        path, line, Severity.ERROR, f"「{term}」を説明に使用している。対象と動作が分かる文へ書き直す。"
-                    )
-                for line, term in _term_matches(fragments, _CAUTION_TERM_PATTERNS):
+                if path in full_terms:
+                    for line, term in _term_matches(fragments, _TERM_PATTERNS):
+                        diagnostics.emit(
+                            path, line, Severity.ERROR, f"「{term}」を説明に使用している。対象と動作が分かる文へ書き直す。"
+                        )
+                cautions = _CAUTION_TERM_PATTERNS if path in full_terms else _VERSION_TERM_PATTERNS
+                for line, term in _term_matches(fragments, cautions):
                     diagnostics.emit(
                         path,
                         line,

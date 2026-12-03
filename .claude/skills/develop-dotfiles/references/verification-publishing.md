@@ -1,6 +1,6 @@
 # 統合と公開の検証
 
-統合の最終検証をする担当と公開担当が、変更範囲の検証で届かない壊れ方を公開の前に見つけ、壊れた版をユーザーへ届けないようにする。
+統合の最終検証をする担当と公開担当が、変更範囲の検証で扱わない不具合を公開前に検出する。
 統合の最終検証をする担当と公開担当が使う。
 変更範囲の検証だけをする担当は読まない。
 その担当は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」を使う。
@@ -176,7 +176,7 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
    uv run --frozen pyfltr run --commands=claude-plugin-validate,statusline-version --enable=statusline-version
    ```
 
-   `master`への反映時は公開済み`master`を`base`、反映する候補を`candidate`に置き、プラグインの版数を確かめる。
+   `master`への反映時は公開済み`master`を`base`、反映する候補を`candidate`に置き、プラグインのバージョンを確かめる。
    固定OIDで検証する時は、検証用worktreeのHEADが候補に一致し、変更が残っていないことを確認する。
 
    ```bash
@@ -202,7 +202,7 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 - `update-dotfiles-upgrade (windows)`: Windowsでの以前のバージョンからのupdate-dotfilesによる更新の検証。
 - `test-linux`: `install.sh`とchezmoiの実際の適用の確認。
 - `rust-lint`: `rust/claude-statusline/`のcargoによる検証。
-- `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインの版数が上がっていることを確かめる。
+- `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインのバージョンが上がっていることを確かめる。
 - `browser-e2e`: 実ブラウザーE2Eの2分割の結果を集約する必須check（ローカルでは`make test-browser`）。
 
 通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が選ぶ。

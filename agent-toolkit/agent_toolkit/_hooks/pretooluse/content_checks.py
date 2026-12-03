@@ -146,11 +146,11 @@ _MANIFEST_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 
 _DEPENDENCY_SECTION_RE = re.compile(r"dependenc", re.IGNORECASE)
-"""manifestの依存の節へ触れる編集断片を判別する語。
+"""manifestの依存の節へ触れる編集断片を判別する語。  pyfltr: allow-comment
 
 `pyproject.toml`の`[project.dependencies]`・`[project.optional-dependencies]`・`dependencies = [`と、
 `package.json`の`dependencies`・`devDependencies`などをまとめて捉える。
-`[tool.*]`と版数だけを変える編集はこの語を含まないため、警告の対象から外れる。
+`[tool.*]`とバージョンだけを変える編集はこの語を含まないため、警告の対象から外れる。
 """
 
 

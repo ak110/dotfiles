@@ -43,7 +43,7 @@ TERMINATE_GRACE_TIMEOUT_SEC = 2.0
 _PYTHON_MINOR = "3.15"
 
 _PREPARE_TIMEOUT_SEC = 60.0
-# 版の照会の上限秒数。`uv python list`はPATHの全てのPythonを調べ、応答しない1つで止まるが、
+# `uv python list`はPATH上の応答しないPythonで止まる。  pyfltr: allow-comment
 # `uv run`は最初に見つけたPythonで起動できる。照会だけで操作全体の期限を費やさず、単発の`read`の30秒でも起動を試す時間を残す。
 _RESOLVE_TIMEOUT_SEC = 10.0
 
@@ -198,14 +198,16 @@ def _time_left(deadline: float, command: list[str]) -> float:
 
 
 async def _resolved_pythons(host: str, *, ssh_options: tuple[str, ...], deadline: float) -> typing.AsyncGenerator[str]:
-    """リモートに導入済みのCPython 3.15の正式版のうち、最新のパッチ版（例: `3.15.2`）を選んで返す。
+    """リモートに導入済みのCPython 3.15の正式リリースから最新を返す。  pyfltr: allow-comment
 
-    uvは`3.15`の指定を、管理Pythonのマイナー版のjunction（`cpython-3.15-windows-x86_64-none`）を経由して解決する。
+    選ぶ単位はパッチバージョン（例: `3.15.2`）である。
+
+    uvは`3.15`の指定を、管理Pythonのマイナーバージョンを指すjunction（`cpython-3.15-windows-x86_64-none`）を経由して解決する。
     junctionは非昇格のuvが作り、WindowsのSSHのセッションは昇格したtokenで動くため、RedirectionGuardがjunctionを
-    たどらせず、`os error 448`で起動できない。パッチ版を指定すると、uvは実体のディレクトリのPythonを使う。
-    一覧を得られない場合と正式版が無い場合は`3.15`を返し、起動時のuv自身の探索と診断に任せる。
+    たどらせず、`os error 448`で起動できない。パッチバージョンまで指定すると、uvは実体のディレクトリのPythonを使う。
+    一覧を得られない場合と正式リリースのバージョンが無い場合は`3.15`を返し、起動時のuv自身の探索と診断に任せる。
     照会が`_RESOLVE_TIMEOUT_SEC`に達し、`deadline`まで時間が残る場合は、先に`3.15`を返す。
-    その版で起動できずに次を取り出された場合は、`deadline`までを上限に照会し直して選んだ版を返す。
+    `3.15`で起動できずに次の候補を求められた場合は、`deadline`を上限に再照会してバージョンを返す。
     接続先へ接続できない場合は、起動しても同じく失敗するため`RemoteHelperError`を送出する。
     `deadline`までに一覧が届かなければ`subprocess.TimeoutExpired`を送出する。
     """
@@ -237,7 +239,7 @@ async def _resolved_pythons(host: str, *, ssh_options: tuple[str, ...], deadline
 
 
 def _uv_run_python(python: str, *, offline: bool) -> list[str]:
-    """リモートヘルパーの依存を伴うPythonを`uv run`で起動するargv要素列（`python -B`まで）を返す。
+    """リモートヘルパーの依存を伴うPythonを`uv run`で起動するargv要素列を返す。  pyfltr: allow-comment
 
     `uv run`は子の終了まで、使ったuvキャッシュの共有ロックを持つ。
     リモートが普段使うuvキャッシュを使うと、ヘルパーが動く間リモートの`uv cache prune`がロック待ちで保留され続けるため、
@@ -245,8 +247,8 @@ def _uv_run_python(python: str, *, offline: bool) -> list[str]:
     uvは`--with`の依存を起動のたびに解決し、索引の応答のキャッシュの期限（PyPIは600秒）を過ぎると索引へ問い合わせ、
     索引へ到達できなければ依存が専用キャッシュにあっても起動に失敗する。`offline`はキャッシュだけで解決させる。
     WindowsのSSHのセッションは昇格したtokenで動くため、`-B`でcheckoutへ`.pyc`を書かない。
-    `--no-python-downloads`は、指定の版が無いときに管理Pythonを昇格したtokenで導入せず、起動を失敗させて
-    `_attempts`の次の試行で版を選び直させる。
+    `--no-python-downloads`は、指定のバージョンが無いときに管理Pythonを昇格したtokenで導入せず、起動を失敗させて
+    `_attempts`の次の試行でバージョンを選び直させる。
     `watchdog`は常駐モードの変更監視に、`platformdirs`は状態ディレクトリの解決
     （計画ファイル画面の作成日時の索引と、セッション画面が読むagents_serverの登録簿）に使う。
     """
@@ -308,12 +310,13 @@ async def _attempts(host: str, ssh_options: tuple[str, ...], deadline: float) ->
 async def _launch(
     host: str, ssh_options: tuple[str, ...], program: list[str], *, timeout: float, request: str | None = None
 ) -> tuple[str, bytes]:
-    """`uv run`で起動したPythonへ`python -B`以降の`program`を渡して単発SSHで実行し、起動できた版と標準出力を返す。
+    """単発SSHで起動したPythonのバージョンと標準出力を返す。  pyfltr: allow-comment
 
+    `uv run`で起動したPythonへ`python -B`以降の`program`を渡す。
     単発のリクエストでは、同じリクエストの開始・結果の通知を標準エラー出力の独立した行から読む。
     開始後の操作の失敗や結果不明では起動し直さず、起動前の失敗だけを次の試行へ渡す。
     接続先へ接続できない失敗は、選び直しても変わらないためそのまま送出する。
-    版の照会と全ての試行は`timeout`秒の1つの期限を共有し、期限に達すると上限を`timeout`秒とする`subprocess.TimeoutExpired`を送出する。
+    Pythonのバージョンの照会と全ての起動試行は`timeout`秒の1つの期限を共有し、期限に達すると上限を`timeout`秒とする`subprocess.TimeoutExpired`を送出する。
     期限を過ぎた後は、照会も試行も新しいSSHを始めない。
     呼び出し元がキャンセルされた場合は子プロセスを終了させてから`CancelledError`を送出する。
     """
@@ -364,9 +367,9 @@ async def run_remote_helper(
     timeout: float,
     reuse_connection: bool = True,
 ) -> str:
-    """リモートヘルパーを単発SSHで起動し、標準出力をUTF-8文字列で返す。
+    """リモートヘルパーを単発SSHで起動し、標準出力をUTF-8文字列で返す。  pyfltr: allow-comment
 
-    Pythonの版、依存の取得、失敗、期限と停止の扱いは`_launch`に従う。
+    Pythonのバージョン、依存の取得、失敗、期限と停止の扱いは`_launch`に従う。
     ヘルパーを読み込んだ後、操作の開始と結果をリクエスト識別子付きで通知する。
     """
     request = secrets.token_hex(16)
@@ -461,7 +464,7 @@ async def start_resident_helper(
     logger: logging.Logger,
     label: str,
 ) -> tuple[asyncio.subprocess.Process, asyncio.Task[None]]:
-    """リモートヘルパーを常駐モード（`serve`）でSSH越しに起動し、子プロセスと標準エラー出力の転写タスクを返す。
+    """SSH越しの常駐ヘルパーの子プロセスと標準エラー出力の転写タスクを返す。  pyfltr: allow-comment
 
     標準入力でRPCリクエストを送り、標準出力から行区切りJSONを読むため、3つの標準ストリームをパイプにする。
     ヘルパーは初回の一覧を1行のJSONで出力し、`asyncio`が標準で使う64KiBの上限を超えると`readline()`が例外を
@@ -469,7 +472,7 @@ async def start_resident_helper(
     ヘルパーの起動失敗（依存解決の失敗など）は標準出力が空のまま終わり原因が残らないため、
     標準エラー出力を常時読み取り、`label`を付けて`logger`の警告へ転写する。
     常駐の起動は成否が後から分かるため、起動の前に同じ依存のPythonを単発SSHで起動して、索引へ出ずに起動できる
-    Pythonの版を`_launch`で確かめる。
+    Pythonのバージョンを`_launch`で確かめる。
     """
     from agent_toolkit._atk.serve import ssh_transport  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 

@@ -174,7 +174,7 @@ def test_held_version_with_distributed_change_fails_in_ci(tmp_path: Path, path: 
     current = _commit(checkout)
     result = _run(checkout, BASE_SHA=published, CURRENT_SHA=current)
     assert result.returncode == 1, result.stderr
-    assert f"{plugin}の配布物に差分があるが版数が公開済みの1.0.0を上回っていない" in result.stderr
+    assert f"{plugin}の配布物に差分があるがバージョンが公開済みの1.0.0を上回っていない" in result.stderr
     assert f"scripts/agent_toolkit_bump.py --plugin {plugin}" in result.stderr
 
 
@@ -187,7 +187,7 @@ def test_version_rollback_fails(tmp_path: Path) -> None:
 
 
 def test_bumped_version_and_test_only_change_pass(tmp_path: Path) -> None:
-    """版数を更新した配布変更と、`*_test.py`だけの差分と、配布root外の差分は終了0にする。"""
+    """バージョンを更新した配布変更と、`*_test.py`だけの差分と、配布root外の差分は終了0にする。  pyfltr: allow-comment"""
     checkout, published = _repository(tmp_path)
     _write(checkout / "agent-toolkit/agent_toolkit/hook.py", "VALUE = 2\n")
     _set_version(checkout, "agent-toolkit", "1.0.1")

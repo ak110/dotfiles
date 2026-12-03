@@ -43,7 +43,7 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
 
 APP_SERVER_COMMAND = ("codex", "app-server", "--stdio", "-c", "thread_unload_delay_secs=0")
-# Codexホストでは親の作業ディレクトリが版数付きplugin cacheとなり、
+# Codexホストでは親の作業ディレクトリがバージョンごとのプラグインキャッシュとなり、  pyfltr: allow-comment
 # plugin更新で消失すると生存中のApp Serverが設定を読み込めないため継承しない。
 APP_SERVER_WORKING_DIRECTORY = str(Path.home())
 

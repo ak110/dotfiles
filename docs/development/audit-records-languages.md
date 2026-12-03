@@ -34,7 +34,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
   元の観測日は未確認。
   同記録はLinuxで`sys.platform`による`msvcrt`と`fcntl`の分岐importを抑止なしで解析し、`msvcrt`だけに診断1件が出たと報告している。
   今回の文書追随では同じ解析を再実行していない
-- 観測した版数: pylint 4.1.3、astroid 4.3.4
+- 観測したバージョン: pylint 4.1.3、astroid 4.3.4
 - 再検証手段: 同じ分岐importを一時Pythonファイルへ保存し、`uv run --frozen pylint --disable=all --enable=import-error <絶対パス>`で解析する。
   Windowsでは`fcntl`側の診断を対照取得する。
   pylintの`checkers/imports.py`にある`_ignore_import_failure`がOS分岐を除外しないことも確認する
@@ -46,7 +46,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
   同記録はpyfltrのWindows CI実行39222530624で`Popen.pid`と子の自己申告PIDの不一致を観測したと報告している。
   修正commit `60161d7`後の実行39227766095は成功とされる。
   今回の文書追随ではWindows上で再現していない
-- 観測した版数: uvが作成したWindows runnerの仮想環境。
+- 観測したバージョン: uvが作成したWindows runnerの仮想環境。
   観測したPythonの正確な版は未確認。
   Python公式`Doc/library/venv.rst`の3.7.2の変更記録はredirectorの仕様の根拠であり、観測版とは区別する
 - 再検証手段: Windows仮想環境の`sys.executable`で子を起動し、`Popen.pid`と子の`os.getpid()`の標準出力を比べる。
@@ -70,7 +70,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
 ## agent-basics/skills/agent-document-standards/references/sub-agents.md：コンテキスト境界：2026年9月13日
 
 2026年9月13日時点で、`main`と名前付きエージェントを列挙した名簿はClaude Code v2.1.206以降の版で付くことを確認した。
-再検証は`tools`に`SendMessage`を含む定義を、ほかの名前付きエージェントが稼働するセッションから起動し、サブエージェントの記録に名簿が現れるかと`claude --version`の版数を確認する。
+再検証は`tools`に`SendMessage`を含む定義を、ほかの名前付きエージェントが稼働するセッションから起動し、サブエージェントの記録に名簿が現れるかと`claude --version`のバージョンを確認する。
 
 ## agent-basics/skills/writing-standards/references/textlint-violations.md：チェッカーが扱う規則：2026年9月10日
 

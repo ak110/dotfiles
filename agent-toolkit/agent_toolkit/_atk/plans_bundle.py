@@ -62,13 +62,13 @@ def excluded_path(path: pathlib.Path) -> bool:
 
 
 def remove_working_residue(working_main: pathlib.Path) -> None:
-    """指定計画のstemに対応する作業側の付随ファイルを削除する。
+    """指定計画のstemに対応する作業側の付随ファイルを削除する。  pyfltr: allow-comment
 
     これらは計画バンドルから除外されて`private-notes/plans/`へ移らないため、作業バンドルの回収と
     同じ時点で取り除く。stemに前方一致する名前だけを対象とするため、計画作成の排他に
     使う`~/.claude/plans`直下の共有ロックは削除しない。
-    `.bak`と`.tmp`は現行の書き込み処理が生成する。`.lock`はレビュー指摘管理表の
-    ロックを兄弟ファイルとして置いていた旧版の生成物であり、現行版は`~/.claude/plans`の外へ置く。
+    `.bak`と`.tmp`はバンドルの書き込み処理が生成する。兄弟ファイルの`.lock`は
+    レビュー指摘管理表が以前使っていた付随ファイルであり、管理表のロックの置き場所は`~/.claude/plans`の外である。
     """
     prefix = f"{working_main.stem}."
     for path in working_main.parent.iterdir():

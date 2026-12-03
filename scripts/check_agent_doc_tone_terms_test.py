@@ -7,7 +7,7 @@ import pathlib
 
 import check_agent_doc_tone
 import pytest
-from _scripts_test_helpers import _write
+from _scripts_test_helpers import _DENSITY_BODY, _write
 
 
 @pytest.mark.parametrize(
@@ -105,6 +105,10 @@ def test_cli_contrast_distinguishes_prose_from_preserved_data(
         ("doc.md", "このプラグインを更新する前に、版数を確認する。\n", True),
         ("doc.md", "CLIを動かし、基準版と対象版が同じ引数を受け取ることを確かめる。\n", True),
         ("doc.md", "CLIを起動して対象版を確認する。\n", True),
+        ("doc.md", "ソフトウェアの版を確認する。\n", True),
+        ("doc.md", "プラグインの旧版を使って失敗を再現する。\n", True),
+        ("doc.md", "CLIの版は起動時に表示する。\n", True),
+        ("doc.md", "Windows版のCLIと日本語版の手引きを揃える。\n", False),
         ("doc.md", "CLIの操作手順書の修正版を読み、手順を確かめる。\n", False),
         ("doc.md", "SDKの利用ガイドの公開版を読む。\n", False),
         ("doc.md", "CLIの説明文の承認済みの修正版に差し替える。\n", False),
@@ -128,6 +132,8 @@ def test_cli_contrast_distinguishes_prose_from_preserved_data(
         ("doc.md", "レビューで直した説明文の修正版を読んで、誤記の修正を確認する。\n", False),
         ("doc.md", "提案書の確認版を読んだあと、同じ版にコメントを加える。\n", False),
         ("output.py", 'print("導入版を確認してください。")\n', True),
+        ("output.py", 'print("配布物の版を確認してください。")\n', True),
+        ("output.py", 'labels = {"CLIの版": 1}\n', False),
         ("doc.md", "改訂版の方針を日本語版に反映する。\n", False),
         ("doc.md", "同じ版の本文を使い、修正版の数を数える。\n", False),
         ("doc.md", "ソフトウェアの修正版をインストールする。\n", True),
@@ -140,6 +146,27 @@ def test_cli_warns_version_wording_only_in_prose(
 ) -> None:
     assert check_agent_doc_tone.main([str(_write(tmp_path, body, name=name))]) == 0
     assert ("警告: 「版の定型」" in capsys.readouterr().err) is warns
+
+
+@pytest.mark.parametrize(("flag", "expected_rc"), [("--version-only-root", 0), ("--version-warning-root", 1)])
+def test_cli_expands_only_version_warnings(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], flag: str, expected_rc: int
+) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    body = "CLIの版を確認する。\n正本は次の節を読む。\n" + _DENSITY_BODY
+    doc = _write(docs, body)
+    fixture = _write(docs, 'print("CLIの版を確認する。")\n', name="fixture_test.py")
+    preferred = _write(docs, "CLIのバージョンを確認する。\n> CLIの版を検査する。\n", name="preferred.md")
+    result = check_agent_doc_tone.main(
+        ["--term-root", str(tmp_path / "existing"), flag, str(docs), str(doc), str(fixture), str(preferred)]
+    )
+    assert result == expected_rc
+    diagnostics = capsys.readouterr().err.splitlines()
+    versions = [line for line in diagnostics if "「版の定型」" in line]
+    assert len(versions) == 1 and versions[0].startswith(f"{doc}:1: warning: ")
+    assert not any("「正本」" in line for line in diagnostics)
+    assert any(": error: " in line for line in diagnostics) is bool(expected_rc)
 
 
 @pytest.mark.parametrize(

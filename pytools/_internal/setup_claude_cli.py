@@ -18,7 +18,7 @@ _COMMAND_TIMEOUT = 300.0
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """公式ネイティブ版を導入または更新し、確認後に旧npm版を案内する。
+    """公式のClaude Codeを導入または更新し、確認後にnpmで導入したCLIを案内する。  pyfltr: allow-comment
 
     取得・導入・更新と確認の失敗は警告を出力してスキップと数える。
     """

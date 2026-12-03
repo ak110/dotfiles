@@ -72,7 +72,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 ## agent-basics/skills/agent-document-standards/references/claude-hooks.md：組織向け設定：2026年11月15日
 
 - 観測日: 2026年11月12日までの既存調査と、2026年11月15日の公式資料の確認。
-- 観測した版数: 既存調査はClaude Code 2.1.322。
+- 観測したバージョン: 既存調査はClaude Code 2.1.322。
   doorをdelivery/queueへ限定した後もsession.appendの省略通知が続いた記録である。
   今回の公開資料確認は2.1.324以降のremote marketplaceの組織mod認識条件も含む。
 - 2.1.325の実機比較: 同じ一時modへ無条件の`session.receive`と`session.append`（`queue|delivery`）を登録した。
@@ -93,7 +93,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 - 観測日: 2026年10月20日に[公式Hooksリファレンス](https://code.claude.com/docs/en/hooks#json-output)を再取得した。
   10,000文字の制限は各JSON文字列と通常の標準出力へ個別に適用され、超過時はセッション内の保存ファイルと最大2,000文字のプレビューへ置き換わる。
   標準エラー44,224文字が接頭辞込み44,346文字で全文届いた結果は、2026年10月19日05:33 UTCの既存調査記録に由来し、今回は再現していない
-- 観測した版数: 標準エラー配送の既存観測はClaude Code 2.1.303。
+- 観測したバージョン: 標準エラー配送の既存観測はClaude Code 2.1.303。
   公式ページの再取得は2026年10月20日時点の公開内容
 - 再検証手段: 固定したBash操作のPreToolUseへ、連番本文と末尾の`END-MARK-QZX`を標準エラーへ出力して終了2を返すhookを装着する。
   stream-jsonのツール結果との全文一致とモデルが回答した末尾を比べる。
@@ -104,7 +104,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 
 - 観測日: 2026年10月20日の起草時調査記録にある、本体の読解と組織設定のユーザー表示の観測による。
   今回の文書追随では本体の読解を再実行していない
-- 観測した版数: Claude Code 2.1.304。
+- 観測したバージョン: Claude Code 2.1.304。
   既存記録は2.1.302と2.1.303で該当通知が0件だった比較を含む
 - 再検証手段: 対象版の`PASSED_OVER_EVENTS`・`PASSED_OVER_DOORS`・`passedOverPatterns`を公開仕様と比べ、全Function hooks登録へ同じ判定を適用する不変条件テストを実行する。
   組織設定下でセッション名の自動設定、手動名の保持と`rate_limit`後の再開予約を確認する

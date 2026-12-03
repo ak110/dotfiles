@@ -131,7 +131,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 | `search` | 母集団と検索手段を決める | 不在・件数は完全性の基準を使う | 目的を追加、検索手段と完全性の条件は同じ |
 | `secret-files` | 作業ツリー内外と秘匿対象を区別する | 作業ツリー外の読取は値を出力しない | 本文は同一 |
 | `verify-skill` | 既存の検証手順を確かめる | 実行できる手順がないか、既存手順に不備がある時に生成・保守する | WebとネイティブGUIの証拠を区別、既存手段を先に探す条件は同じ |
-| `writing-standards` | 作業をコードと文章に分ける | 初回のコード編集は `agent-basics:coding-standards/references/implementation-time.md`、個別の言語と操作は索引 | `agent-basics:coding-standards/references/implementation-time.md` と `agent-basics:writing-standards/references/writing.md` を索引から初動へ移設、UIと版数判断の参照を追加 |
+| `writing-standards` | 作業をコードと文章に分ける | 初回のコード編集は `agent-basics:coding-standards/references/implementation-time.md`、個別の言語と操作は索引 | `agent-basics:coding-standards/references/implementation-time.md` と `agent-basics:writing-standards/references/writing.md` を索引から初動へ移設、UIとバージョン判断の参照を追加 |
 | `atk-mode` | 公開の作業名から `playbooks/`、委譲の役割から `roles/` へ進む | 共通操作は次の索引、実行レビューとWI起草は役割文書 | 作業名・起動方法・親子の役割を維持、使用案内を `usage-guidance.md` に分離、実ホストの配送は未確認 |
 
 同じ入力を版ごとに別セッションへ渡し、Codex CLI 0.172.0とGPT-6.2 Sol / Mediumで各条件を1回ずつ比較した。

@@ -87,7 +87,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 )
             continue
         if removal.manual_only:
-            # 旧npm版（reasonが空）の配置と正規の起動先は各CLIの専用工程が案内する。
+            # reasonが空でも、npmの起動ファイルは各CLIの導入工程で案内する。  pyfltr: allow-comment
             if removal.reason and (removal.kind, removal.target, str(removal.location)) not in warned:
                 warned.add((removal.kind, removal.target, str(removal.location)))
                 _warn_unconfirmed(removal, name, found)
@@ -155,7 +155,7 @@ def _warn_unconfirmed(removal: Removal, name: str, found: Path) -> None:
             f"standalone版pnpmの{removal.location}に、pnpm本体と付属物と確認できない項目（{removal.reason}）があるため、"
             "このディレクトリを削除せず保持。PATHでmise管理のpnpmより先に解決される間はこちらのpnpmが起動する。"
             "列挙した項目が不要と確認できたら別の場所へ移してから`update-dotfiles`を再実行すると、このディレクトリを削除する。"
-            "旧npm版のcodex・claudeの起動ファイルは、codex・claudeの警告に従って扱う"
+            "npm経由で導入したCodex・Claude Codeの起動ファイルは、各CLIの警告に従って扱う"
         )
     else:
         message = (

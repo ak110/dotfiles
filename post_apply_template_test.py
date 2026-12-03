@@ -614,7 +614,9 @@ public class Program {
         assert recovered_state == "-"
     elif inventory_error:
         assert not log.exists()
-        expected = "管理Python 3.15の導入版を特定できない" if inventory_error == "catalog" else "inventory unavailable"
+        expected = (
+            "導入する管理Python 3.15のバージョンを特定できない" if inventory_error == "catalog" else "inventory unavailable"
+        )
         assert expected in result.stderr
     elif not missing:
         assert log.read_text(encoding="utf-8").splitlines() == ["install:cpython-3.15.3", "restart"]

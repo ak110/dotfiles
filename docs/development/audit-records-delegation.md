@@ -18,7 +18,7 @@ Claude Code 2.1.251で検証した。
 ## agent-toolkit/skills/host-claude-code/references/delegation.md：完了通知と中継の実行順：2026年8月（同一セッション内の再開）
 
 Claude Code 2.1.241で、同一セッション内の起動元が保持した機械可読識別子を再開対象へ用いた構成では、再開後の完了報告を起動元が受け取れることを実際に動かして確かめた。
-再確認では`claude --version`で前提版数を記録し、完了通知に含まれる識別子と`SendMessage`の終了状態を比べる。
+再確認では`claude --version`で前提バージョンを記録し、完了通知に含まれる識別子と`SendMessage`の終了状態を比べる。
 Claude Code 2.1.241で検証した設定は、対象キーを含まない一時JSONを`--settings`へ指定した。
 `--setting-sources project,local`でユーザー設定を読み込まず、プロセス側で`env -u CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`を前置した。
 初期化イベントで`SendMessage`と`ListAgents`の公開を確認し、両toolの実呼び出しが成功した。

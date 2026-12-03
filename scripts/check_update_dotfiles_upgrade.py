@@ -799,7 +799,7 @@ def _is_expected_log_warning(message: str, home: pathlib.Path, platform_name: st
 
     許容しない警告は全て検証失敗とし、警告一般の検出は保つ。
     """
-    # 旧版から現行版への更新では配布物の版が必ず変わるため、dotfilesユーザー向けの更新案内が毎回出る。
+    # 比較用の更新では配布物のバージョンが変わるため、dotfilesユーザー向けの更新案内が毎回出る。  pyfltr: allow-comment
     if message == _LEGACY_ANTIGRAVITY_UPDATE_WARNING:
         return True
     if message == _CODEX_HOOK_TRUST_NOTICE:

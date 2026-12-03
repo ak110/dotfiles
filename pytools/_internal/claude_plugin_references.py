@@ -1,8 +1,8 @@
-"""Claude Codeのplugin実体を参照する自ユーザーの稼働中プロセスを走査し、実体を回収してよいかを判定する。
+"""Claude Codeのplugin実体を参照する自ユーザーの稼働中プロセスを走査し、実体を回収してよいかを判定する。  pyfltr: allow-comment
 
-plugin cacheの版ディレクトリは、起動中のClaude Codeセッションと、そのセッションが起動したhook・MCPが参照し続ける。
-回収（旧版の削除、欠落した版の削除と再導入）は、この参照が終わったと判定できた実体に限る。
-後継版の導入時刻や現行版一覧は参照の終了を表さないため、回収可能の根拠にしない。
+plugin cacheのバージョンディレクトリは、起動中のClaude Codeセッションと、そのセッションが起動したhook・MCPが参照し続ける。
+キャッシュの削除や、ファイルが欠けたキャッシュの削除と再導入は、この参照が終わったと判定できた実体に限る。
+後継のバージョンの導入時刻や導入済みキャッシュの一覧は、参照の終了を判断する根拠にしない。
 """
 
 import contextlib
@@ -31,7 +31,7 @@ def cache_lock(plugin_directory: pathlib.Path) -> filelock.FileLock:
     # Windowsの表記の大小差でも、入れ子が同じ再入可能なインスタンスを取得する。
     directory = pathlib.Path(os.path.normcase(str(plugin_directory.resolve())))
     directory.parent.mkdir(parents=True, exist_ok=True)
-    # 版の削除でロック実体を消さない。入れ子の判定も同じ再入可能なロックを使う。
+    # キャッシュを削除してもロック実体を消さない。入れ子の判定も同じ再入可能なロックを使う。  pyfltr: allow-comment
     return filelock.FileLock(
         directory.parent / f".{directory.name}.dotfiles-cache.lock",
         timeout=10,
@@ -108,14 +108,14 @@ def holding_reasons(
     sessions_may_reference: bool = True,
     retired: bool = False,
 ) -> list[str]:
-    """`directory`を回収してはいけない理由を返す。空なら参照の終了を判定できている。
+    """`directory`を回収してはいけない理由を返す。空なら参照の終了を判定できている。  pyfltr: allow-comment
 
     次のいずれかに当たる間は保持する。
 
     - 自ユーザーのプロセスの`ReferencingProcess.values`のいずれかが`directory`の配下を指す
     - `sessions_may_reference`が真で、Claude Codeセッションが稼働中。
-      非現行版（`retired=True`）は、初回の回収判定で保存した世代が残る間だけ保持する。
-      以後に起動したセッションは現行版を解決し、旧版の明示参照は上の直接参照で保護する
+      回収候補（`retired=True`）は、初回の回収判定で保存した世代が残る間だけ保持する。
+      以後に起動したセッションは登録済みの導入先を解決し、他のキャッシュの明示参照は上の直接参照で保護する
     - Claude Codeのプロセス（Claude Codeか判定できないプロセスを含む）の参照先を取得できない
     """
     with cache_lock(directory.parent):
@@ -124,13 +124,14 @@ def holding_reasons(
         if sessions_may_reference and retired:
             try:
                 reasons.extend(
-                    f"旧版の保持候補 pid {identity.pid}が稼働中"
+                    f"回収対象のキャッシュを参照する可能性のあるPID {identity.pid}が稼働中"
                     for identity in _retired_holders(directory, processes)
                     if identity.exists()
                 )
             except (OSError, ValueError, TypeError, psutil.Error) as error:
                 reasons.append(
-                    f"旧版の保持者記録を確認できない: {error}。アクセス権と記録を確認してupdate-dotfilesを再実行する"
+                    f"回収対象のキャッシュの保持者記録を確認できない: {error}。"
+                    "アクセス権と記録を確認してupdate-dotfilesを再実行する"
                 )
         for process in processes:
             if any(_refers(value, target) for value in process.values for target in targets):
@@ -175,10 +176,9 @@ def _retired_holders(
                 holders.append(process_identity.ProcessIdentity.capture(psutil.Process(process.pid)))
             except psutil.NoSuchProcess:
                 continue
-        # 起動時の版は後から変わらない。退役後の初回観測にいた全Claudeを含めることで、
-        # 既存cacheにも導入履歴や壁時計に依存せず安全側の保持者集合を作る。
-        # 初回から長期稼働するセッションがあれば、無関係な旧版もその終了まで回収が遅れる。
-        # 後から起動した世代は集合へ加えず、常時稼働による保持の延長を避ける。
+        # 起動時に解決したキャッシュは後から変わらない。  pyfltr: allow-comment
+        # 初回観測の全Claudeを候補とし、導入履歴や壁時計に依存せず参照中の実体を守る。  pyfltr: allow-comment
+        # 後から起動した世代は加えず、長期稼働中の保持が新規起動で延びるのを防ぐ。  pyfltr: allow-comment
         atomic_file.atomic_write(
             path, json.dumps({"version": 1, "processes": [item.payload() for item in holders]}), fsync=True
         )
@@ -190,7 +190,7 @@ def _retired_holders(
         or value["version"] != 1
         or not isinstance(value.get("processes"), list)
     ):
-        raise ValueError(f"旧版の保持者記録が不正: {path}")
+        raise ValueError(f"回収対象のキャッシュの保持者記録が不正: {path}")
     return tuple(
         process_identity.ProcessIdentity.parse(
             item, require_start_id=sys.platform.startswith("linux") or sys.platform == "darwin"
@@ -217,10 +217,7 @@ def _refers(value: str, target: str) -> bool:
 
 
 def _is_claude(name: str, exe: str, cmdline: list[str]) -> bool:
-    """実行名・実行ファイル・command line第1要素がClaude Codeを示すか、node系起動のentry pointがClaude Codeかを返す。
-
-    ネイティブ版の実行ファイルは版番号のファイル名になるため、起動に使った`claude`の名前（実行名と第1要素）でも判定する。
-    """
+    # ネイティブ版はバージョン番号がファイル名になるため、起動に使った名前でも判定する。  pyfltr: allow-comment
     if any(_executable_name(value).lower() == "claude" for value in (name, exe, cmdline[0] if cmdline else "")):
         return True
     is_node = any(_executable_name(value).lower() in _NODE_EXECUTABLE_NAMES for value in (name, exe))

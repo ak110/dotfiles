@@ -1,4 +1,4 @@
-"""Codexのplugin cacheの版ディレクトリを退避・復元・回収する。 pyfltr: allow-comment"""
+"""Codexのプラグインキャッシュを退避・復元・回収する。 pyfltr: allow-comment"""
 
 import contextlib
 import logging
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 DEFERRED_RETRY = "更新担当は利用中のセッションを終了させず、対象を利用するCodexが終了した後に`update-dotfiles`を再実行する。"
 
-# `atk-hook`の復旧が中断して残す`.<version>-restore-*`などの`.`で始まる名前は版として扱わない。  # pyfltr: allow-comment
+# `atk-hook`の復旧が中断して残す`.<version>-restore-*`などの`.`で始まる名前はバージョンとして扱わない。  # pyfltr: allow-comment
 VERSION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\Z")
 
 
@@ -48,11 +48,11 @@ def unlink(path: Path) -> None:
 
 
 def prune_retired_versions(cache_root: Path, keep: set[str]) -> bool:
-    """現行版・直近の導入版を除き、稼働中のプロセスが使わない旧版を削除する。 pyfltr: allow-comment
+    """有効なバージョンと直近に導入したバージョンを除き、稼働中のプロセスが使わないキャッシュを削除する。 pyfltr: allow-comment
 
-    稼働中のCodexは起動時に現行だったversionを使い続けるため、最も早く起動したCodexより後に後継が導入されたversionも残す。
-    削除は旧versionを`~removing`の名前へ移してから行う。Windowsでは使用中のファイルを含む版の移動が失敗するため、
-    その版は残し、移した後に削除が途中で止まっても欠けた版を元のパスに残さない。
+    稼働中のCodexは起動時に選んだキャッシュを使い続ける。最も早く起動したCodexより後に後継が導入されたキャッシュも残す。
+    回収対象は`~removing`へ移してから削除する。Windowsで使用中のファイルを含むキャッシュは移せないため残す。
+    移動後の削除が途中で止まっても、一部が欠けたキャッシュは元のパスに残らない。
     """
     if is_link(cache_root) or is_link(cache_root.parent):
         return False
@@ -73,7 +73,7 @@ def prune_retired_versions(cache_root: Path, keep: set[str]) -> bool:
             logger.info(
                 log_format.format_status(
                     log_format.home_short(version_dir),
-                    "稼働中のプロセスが使う可能性があるため旧versionを保持。"
+                    "稼働中のプロセスが使う可能性があるため回収候補を保持。"
                     "参照の終了後に実行するupdate-dotfilesで削除するため、対応不要です（処理は継続した）。",
                 ),
                 extra=log_format.LOG_ONLY,
@@ -84,7 +84,7 @@ def prune_retired_versions(cache_root: Path, keep: set[str]) -> bool:
 
 
 def detach_version(version_dir: Path) -> bool:
-    """旧versionを`~removing`の名前へ移して削除し、元のパスから外せたかを返す。 pyfltr: allow-comment"""
+    """回収対象を`~removing`へ移して削除し、元のパスから外せたかを返す。 pyfltr: allow-comment"""
     detached = version_dir.with_name(version_dir.name + REMOVING_SUFFIX)
     try:
         version_dir.rename(detached)
@@ -92,23 +92,23 @@ def detach_version(version_dir: Path) -> bool:
         logger.info(
             log_format.format_status(
                 log_format.home_short(version_dir),
-                f"名前を変更できないため旧versionを保持: {error}。"
+                f"名前を変更できないため回収候補を保持: {error}。"
                 "使用中の場合は使用の終了後に実行するupdate-dotfilesで削除するため、対応不要です（処理は継続した）。",
             ),
             extra=log_format.LOG_ONLY,
         )
         return False
     if remove_detached(detached):
-        logger.info(log_format.format_status(log_format.home_short(version_dir), "旧versionを削除"))
+        logger.info(log_format.format_status(log_format.home_short(version_dir), "回収対象のキャッシュを削除"))
     return True
 
 
 def retire_shadowing_versions(cache_root: Path, version: str) -> tuple[str, ...]:
-    """目標versionより文字列の順で後ろに並ぶ旧versionを削除し、使用中で残した版の名前を返す。 pyfltr: allow-comment
+    """目標のバージョンより名前の比較順で後ろにあるキャッシュを回収し、使用中で残した名前を返す。 pyfltr: allow-comment
 
-    Codex 0.172.0は版ディレクトリの名前を文字列の順で比べて最大のものを使い、版の数値の大小、manifest、更新時刻を見ない。
-    そのため桁の繰り上がり（`2.326.0.9995`→`2.326.0.10035`）の前の版が残ると、導入した版より旧版を選び続ける。
-    稼働中のCodexとプロセスが参照する版は消すと動作中のセッションのhookが失われるため残し、参照の終了後の実行へ回す。
+    Codex 0.172.0はディレクトリ名を文字列の順で比べて最大のものを使い、バージョンの数値の大小、manifest、更新時刻を見ない。
+    例えば`2.326.0.9995`から`2.326.0.10035`に更新しても、両方が残ると`2.326.0.9995`を選び続ける。
+    稼働中のセッションのhookを保つため、参照されているキャッシュは残し、参照の終了後に回収する。
     """
     if is_link(cache_root) or not cache_root.is_dir():
         return ()
@@ -144,7 +144,7 @@ def earliest_codex_start() -> float:
 
 
 def remove_detached(path: Path) -> bool:
-    """元のパスから切り離した旧versionを削除し、成否を返す。 pyfltr: allow-comment
+    """元のパスから切り離したキャッシュを削除し、成否を返す。 pyfltr: allow-comment
 
     失敗しても次回の実行が削除するため、警告して続行する。
     """
@@ -154,7 +154,7 @@ def remove_detached(path: Path) -> bool:
         logger.warning(
             log_format.format_status(
                 log_format.home_short(path),
-                f"旧versionの削除に失敗: {error}。利用中の版には影響しません。"
+                f"退避済みキャッシュの削除に失敗: {error}。使用中のキャッシュには影響しません。"
                 "次回のupdate-dotfilesが再び削除します（処理は継続した）。",
             )
         )
@@ -163,10 +163,10 @@ def remove_detached(path: Path) -> bool:
 
 
 def snapshot_plugin_caches(cache_root: Path, saved_root: Path, target_version: str) -> None:
-    """CLI更新前の通常versionディレクトリを退避する。 pyfltr: allow-comment
+    """CLI更新前にバージョン名のディレクトリを退避する。 pyfltr: allow-comment
 
-    目標versionはCLIが置き換えるため元の場所に残して複製し、`plugin add`の失敗時に戻せるようにする。
-    使用中で移動できない版も元の場所に残して複製し、復元で補えるよう`~copied`の印を付ける。
+    導入先のバージョンはCLIが置き換えるため元の場所に残して複製し、`plugin add`の失敗時に戻せるようにする。
+    使用中で移動できないキャッシュは元の場所に残して複製し、復元で補えるよう`~copied`の印を付ける。
     """
     if not cache_root.is_dir():
         return
@@ -175,7 +175,7 @@ def snapshot_plugin_caches(cache_root: Path, saved_root: Path, target_version: s
         if not path.is_dir() or is_link(path) or not valid_version_name(path.name):
             continue
         if path.name != target_version:
-            # Windowsは使用中のファイルを含むディレクトリを移動できないため、移動できない版は複製する。  # pyfltr: allow-comment
+            # Windowsでは使用中のファイルを含むディレクトリを移動できない。  # pyfltr: allow-comment
             with contextlib.suppress(OSError):
                 path.rename(saved_root / path.name)
             if path.exists():
@@ -185,11 +185,11 @@ def snapshot_plugin_caches(cache_root: Path, saved_root: Path, target_version: s
 
 
 def restore_plugin_caches(cache_root: Path, saved_root: Path, *, installed_version: str | None, rollback: bool) -> None:
-    """退避したversionを元のパスへ戻し、退避先を削除する。 pyfltr: allow-comment
+    """退避したキャッシュを元のパスへ戻し、退避先を削除する。 pyfltr: allow-comment
 
     `rollback`では元のパスに現れた内容を退避した内容で置き換え、それ以外では既存の内容を残す。
-    置き換えの途中で失敗した版は印を残し、次回の実行も途中まで消えた元のパスより退避した内容を優先する。
-    複製で退避した使用中の版（`~copied`の印）は、CLIが元のパスを途中まで消しても使用中のファイルが残って置き換えられないため、
+    置き換えに失敗したキャッシュは印を残し、次回も途中まで消えた元のパスより退避した内容を優先する。
+    複製で退避した使用中のキャッシュ（`~copied`の印）は、CLIが元のパスを途中まで消しても使用中のファイルが残って置き換えられないため、
     元のパスに無いファイルだけを退避した内容から補う。
     `installed_version`の退避はCLIが作成した内容を残すため戻さない。
     """
@@ -274,13 +274,14 @@ def shadowing_notice(plugin_id: str, version: str, kept: tuple[str, ...]) -> pos
     logger.warning(
         log_format.format_status(
             plugin_id,
-            f"導入した{version}より名前の順で後ろに並ぶ旧version（{names}）が使用中のため残した。"
-            f"Codexは新しいセッションでも旧versionを使い続ける。{DEFERRED_RETRY}",
+            f"導入した{version}より名前の比較順で後ろにあるキャッシュ（{names}）は、使用中のため残した。"
+            f"Codexは次に起動するセッションでも残したキャッシュを優先する。{DEFERRED_RETRY}",
         )
     )
     return post_apply_outcome.PostApplyNotice(
         message=(
-            f"{plugin_id}の{version}を導入したが、Codexは名前の順で後ろに並ぶ使用中の旧version（{names}）を選ぶため、"
-            "新しいセッションも旧versionを使います。利用中のセッションを守るため旧versionを保持しました。" + DEFERRED_RETRY
+            f"{plugin_id}の{version}を導入しました。使用中のセッションを守るため、"
+            f"名前の比較順で後ろにあるキャッシュ（{names}）は保持しました。"
+            "Codexは次に起動するセッションでも残したキャッシュを優先します。" + DEFERRED_RETRY
         ),
     )

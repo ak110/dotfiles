@@ -31,4 +31,4 @@ Writeのツール説明は「Overwriting an existing file you haven't Read will 
 再検証では管理対象一時領域に1行のファイルを準備し、主セッション、`Agent`ツールのサブエージェントおよび`agents_server`のClaudeの委譲先のそれぞれで発行する。
 Readを経ない取得手段（Bashのリダイレクトでの作成、`cp`での複製、変数を含むパスと複数コマンドの連結での表示、単独の`cat <絶対パス>`での表示、同じ内容の別パスのRead）ごとにEditを発行し、未読の既存ファイルへWriteを発行する。
 条件ごとに拒否の有無と文面、Readで読んだ後の同じ操作の成否を保存して比べる。
-版数は`claude --version`で取得する。
+バージョンは`claude --version`で取得する。

@@ -339,7 +339,7 @@ def test_windows_defers_install_and_migration_separately(
     assert bool(requests) is installed
     assert ("導入と移行を次回へ延期" in caplog.text) is not installed
     assert _uninstalled(calls) == uninstalled
-    assert ("旧npm版を保持" in caplog.text) is installed
+    assert ("npm経由で導入したCLIを保持" in caplog.text) is installed
     assert ("mise版の移行を次回へ延期" in caplog.text) is (installed and "mise" not in uninstalled)
 
 
@@ -435,7 +435,7 @@ def test_windows_installs_and_skips_migration_when_files_to_remove_cannot_be_lis
     assert failing_query not in _uninstalled(calls)
     failed = next(command for command, _ in calls if command[1:] == query)
     reported = caplog.text if failing_query == "npm" else outcomes[-1].failure or ""
-    assert ("旧npm版を確認できない" if failing_query == "npm" else "移行を見送り") in reported
+    assert ("npm経由で導入したCLIか確認できない" if failing_query == "npm" else "移行を見送り") in reported
     if failing_query == "npm":
         assert setup_cli_common.format_command([failed[0], *query]) in reported
     else:

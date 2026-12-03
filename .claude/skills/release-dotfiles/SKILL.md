@@ -61,10 +61,10 @@ description: >
    通常の`develop`へのpushでは公開版を据え置く。
    手順2の両OIDの差分から、`.claude/skills/agent-toolkit-edit/references/distribution.md`「判定基準」に従って対象と種別を決める。
    対象のプラグインごとに、`develop`のリリース候補で`uv run --frozen python scripts/agent_toolkit_bump.py --plugin <プラグイン名> <patch|minor|major>`を実行する。
-   公開済み`master`に対して必要な種別以上の更新が候補にあれば、スクリプトは版数を変えない。
+   公開済み`master`に対して必要な種別以上の更新が候補にあれば、スクリプトはバージョンを変えない。
    採番したら`.claude/skills/agent-toolkit-edit/references/distribution.md`「生成物の同期」し、検証してcommitする。
    その候補を`develop`へpushし、CI成功を確認して手順2の両OIDを取り直す。
-   PRの`plugin-version`が版数の据え置きを検出したら、同じ手順で対象を採番し、候補を更新する。
+   PRの`plugin-version`がバージョンの据え置きを検出したら、同じ手順で対象を採番し、候補を更新する。
 
    同じheadとbaseを持つopenなPRを確かめる。
    照会・作成の直前に手順2の両OIDを確かめ直し、変わっていれば判定し直す。

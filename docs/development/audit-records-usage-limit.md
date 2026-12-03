@@ -5,7 +5,7 @@
 ## agent-toolkit/skills/report-to-user/references/usage-limit.md：利用上限の予告・猶予通知への対応：2026年10月14日
 
 - 観測日: 2026年10月14日（起草時の観測報告に基づく記録）
-- 観測した版数: Claude Code 2.1.299
+- 観測したバージョン: Claude Code 2.1.299
 - 再検証手段: [Interactive mode](https://code.claude.com/docs/en/interactive-mode#wait-for-a-usage-limit-to-reset)でRemote Controlと`-p`の対象範囲を確認する。
   手元に保存したRemote Control接続のメイン記録を、下記の公開操作で照会する。
   通知冒頭、解除予定時刻と解除後の新turnの有無を対応付ける。
@@ -35,7 +35,7 @@ atk run-script session-review-evidence -- --claude-session-id '<対象session ID
 ## agent-toolkit/skills/process-wi/references/process-wi-all-repos.md：登録集合：2026年11月12日
 
 - 観測日: 2026年11月12日
-- 観測した版数: agent-toolkit 2.257.0、実装commit 784f3126c
+- 観測したバージョン: agent-toolkit 2.257.0、実装commit 784f3126c
 - 当時の再検証手段: `_atk/wi/process_loop.py`の`_run_coordinator`・`cmd_process_loop`と`process_loop_session.py`の`_run_cli_session`・`_stop_orchestrator`を読む。
   更新が統括起動前に1回行われる条件、通常終了後の結果・writer検収、明示resumeの初回消費、利用上限と例外時の子孫停止を比較する。
   `process_loop_session_lifecycle_test.py`の停止・再開の合成プロセス試験も参照する。

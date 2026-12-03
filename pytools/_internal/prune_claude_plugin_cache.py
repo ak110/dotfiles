@@ -1,13 +1,13 @@
-"""Claude Codeのplugin cacheから旧版を削除する。 pyfltr: allow-comment
+"""Claude Codeの登録済み導入先以外から、参照が終わったキャッシュを削除する。 pyfltr: allow-comment
 
 Claude Codeは`plugin install`と`plugin update`で`<cache>/<marketplace>/<name>/<version>/`を新設するだけで、
-旧版を削除しない。一方、起動中のClaude Codeセッションは起動時に解決した版ディレクトリを
-`hooks.json`と`.mcp.json`の`${CLAUDE_PLUGIN_ROOT}`から参照し続けるため、旧版を即時に削除すると
-そのセッションのhookとMCPが失敗する。`claude_plugin_references`が稼働中の参照の終了を判定できた版だけを削除する。
+更新前のキャッシュを削除しない。一方、起動中のClaude Codeセッションは、起動時に解決したキャッシュを
+`hooks.json`と`.mcp.json`の`${CLAUDE_PLUGIN_ROOT}`から参照し続ける。その実体をすぐ削除すると
+そのセッションのhookとMCPが失敗する。`claude_plugin_references`が参照の終了を判定できたキャッシュだけを削除する。
 
-導入時刻には各版の`.claude-plugin/plugin.json`のmtimeを用いる。版ディレクトリ自体のmtimeは
+導入時刻には各キャッシュの`.claude-plugin/plugin.json`のmtimeを用いる。ディレクトリ自体のmtimeは
 `uv run`が`.venv`などを作成するたびに更新され、導入時刻を表さないためである。
-`plugin.json`を欠く版だけは版ディレクトリのmtimeで代替する。
+`plugin.json`を欠くキャッシュだけはディレクトリのmtimeで代替する。
 """
 
 import json
@@ -35,7 +35,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             log_format.format_status(
                 _TAG,
                 f"cacheディレクトリを解決できないためスキップ: {error}。"
-                f"旧版を保持して処理は継続します。{cache_root}のアクセス権を確認してupdate-dotfilesを再実行してください。",
+                f"キャッシュの整理を見送り、処理は継続します。{cache_root}のアクセス権を確認してupdate-dotfilesを再実行してください。",
             )
         )
         return post_apply_outcome.PostApplyOutcome()
@@ -69,7 +69,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                     entry for entry in _retired_versions(plugin_dir, installed) if entry[0] not in registered_under_any_name
                 ]
             except OSError as error:
-                failures.append(f"現行版の保持者記録を失効できないため {marketplace}/{name} を保持: {error}")
+                failures.append(f"登録済み導入先の保持者記録を失効できないため {marketplace}/{name} を保持: {error}")
                 continue
             processes = claude_plugin_references.scan() if retired else ()
             for version_dir, _successor_at in retired:
@@ -79,7 +79,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                     logger.info(
                         log_format.format_status(
                             log_format.home_short(version_dir),
-                            f"稼働中の参照があるため旧版を保持: {'、'.join(reasons)}。"
+                            f"稼働中の参照があるため回収候補を保持: {'、'.join(reasons)}。"
                             "参照の終了後に実行するupdate-dotfilesで削除するため、対応不要です（処理は継続した）。",
                         ),
                         extra=log_format.LOG_ONLY,
@@ -91,13 +91,13 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 except OSError as error:
                     failures.append(f"{log_format.home_short(version_dir)} の削除に失敗: {error}")
     if held:
-        logger.info("plugin cache: 稼働中の旧版 %d 件を保持。参照終了後の通常更新で自動整理します。", held)
+        logger.info("plugin cache: 参照中のキャッシュ %d 件を保持。参照終了後の通常更新で自動整理します。", held)
     return post_apply_outcome.PostApplyOutcome(
         changed=removed > 0,
         deferred=held > 0,
         failure=" / ".join(failures) or None,
         next_action=(
-            "表示された旧版ディレクトリを使うClaude Codeセッションを終了し、"
+            "表示されたキャッシュを参照するClaude Codeセッションを終了し、"
             "書込権限を確認してupdate-dotfilesを再実行してください。"
             if failures
             else None
@@ -115,8 +115,8 @@ def _current_install_paths() -> dict[tuple[str, str], set[Path]] | None:
         logger.warning(
             log_format.format_status(
                 _TAG,
-                f"plugin一覧の読み込みに失敗したため旧版削除をスキップ: {error}。"
-                f"旧版を保持して処理は継続します。{_INSTALLED_PLUGINS_PATH}のJSONと読取権限を確認し、"
+                f"plugin一覧を読み込めないためキャッシュの整理を見送り、処理は継続します: {error}。"
+                f"{_INSTALLED_PLUGINS_PATH}のJSONと読取権限を確認し、"
                 "Claude Codeでplugin一覧を正常に読み込める状態にしてからupdate-dotfilesを再実行してください。",
             )
         )
@@ -126,8 +126,8 @@ def _current_install_paths() -> dict[tuple[str, str], set[Path]] | None:
         logger.warning(
             log_format.format_status(
                 _TAG,
-                "plugin一覧の構造が想定と異なるため旧版削除をスキップ。旧版を保持して処理は継続します。"
-                f"{_INSTALLED_PLUGINS_PATH}の内容とClaude Codeの版を添えてdotfilesの作者へ報告してください。",
+                "plugin一覧の構造が想定と異なるためキャッシュの整理を見送り、処理は継続します。"
+                f"{_INSTALLED_PLUGINS_PATH}の内容とClaude Codeのバージョンを添えてdotfilesの作者へ報告してください。",
             )
         )
         return None
@@ -170,7 +170,7 @@ def _remove_version_dir(version_dir: Path, cache_resolved: Path) -> bool:
         )
         return False
     shutil.rmtree(version_dir)
-    logger.info(log_format.format_status(log_format.home_short(version_dir), "旧版を削除"))
+    logger.info(log_format.format_status(log_format.home_short(version_dir), "回収対象のキャッシュを削除"))
     return True
 
 

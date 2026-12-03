@@ -38,10 +38,10 @@ def plugin_source_root(root: Path) -> Path:
 
 
 def _plugin_root_is_versioned(plugin_root: Path) -> bool:
-    """配布物rootが更新で消える版別ディレクトリ配下にあるかを返す。
+    """配布物rootが更新で消える版別ディレクトリ配下にあるかを返す。  pyfltr: allow-comment
 
     Codexホストの配布物rootは`<cache>/agent-toolkit/<版>/`であり、プラグインの更新で
-    その版のディレクトリが除去される。版数は配布物の内側の`plugin.json`から取得する。
+    その版のディレクトリが除去される。バージョンは配布物の内側の`plugin.json`から取得する。
     """
     manifest = plugin_root / ".claude-plugin" / "plugin.json"
     try:

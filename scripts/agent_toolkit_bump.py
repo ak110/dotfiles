@@ -26,7 +26,7 @@ BUMP_RANKS: dict[BumpKind, int] = {"patch": 1, "minor": 2, "major": 3}
 
 @dataclasses.dataclass(frozen=True)
 class PluginTarget:
-    """版数を更新するプラグインの名前と、Claude Code向けplugin manifestのパス。"""
+    """バージョンを更新するプラグインの名前と、Claude Code向けplugin manifestのパス。  pyfltr: allow-comment"""
 
     name: str
     manifest: Path
@@ -48,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
         "--plugin",
         default=DEFAULT_PLUGIN,
         choices=sorted(targets),
-        help=f"版数を上げるプラグイン（marketplace.jsonのplugins[].name）。省略時は{DEFAULT_PLUGIN}。",
+        help=f"バージョンを上げるプラグイン（marketplace.jsonのplugins[].name）。省略時は{DEFAULT_PLUGIN}。",
     )
     parser.add_argument(
         "kind",
@@ -65,8 +65,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{target.name} current version: {current}")
         print(
             "基準版を確定できなかったため増分しない。"
-            "`git fetch origin`で公開済みmasterの追跡refを更新し、対象のplugin.jsonの版数を確認して再実行する。"
-            "追跡refが無い構成では、上流ブランチまたはorigin/HEADの版数を確認する。",
+            "`git fetch origin`で公開済みmasterの追跡refを更新し、対象のplugin.jsonのバージョンを確認して再実行する。"
+            "追跡refが無い構成では、上流ブランチまたはorigin/HEADのバージョンを確認する。",
             file=sys.stderr,
         )
         return 1
@@ -161,7 +161,7 @@ def resolve_base_version(target: PluginTarget) -> tuple[str, str] | None:
     """公開済み時点のplugin.jsonから`version`と、取得に使った参照名を返す。  pyfltr: allow-comment
 
     masterへのpush前の検査はリモート先端を基点とする。採番は通信せず、その追跡refを優先する。
-    追跡refが無い場合だけ上流、origin/HEADの順に試す。追跡refの版数が壊れていれば取得不能とする。
+    追跡refが無い場合だけ上流、origin/HEADの順に試す。追跡refのバージョン表記を解釈できなければ取得不能とする。
     """
     published = _read_version_at(_PUBLISHED_MASTER_REF, target)
     if published is not None:

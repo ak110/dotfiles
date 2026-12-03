@@ -11,15 +11,21 @@
 ## 前提条件
 
 単体導入に必要なCLIは[READMEの前提条件](../../agent-toolkit/README.md#前提条件)を参照。
-dotfilesユーザーでは、`chezmoi apply`後の処理がClaude Code（Anthropic公式ネイティブ版）とCodex CLIを導入・更新する。
-Windowsでは、Anthropic公式ネイティブ版のClaude Codeが実行中の場合、その更新を次回へ延期する。
+dotfilesユーザーでは、`chezmoi apply`後の処理がAnthropicの公式インストーラーでClaude Codeを導入・更新する。
+Codex CLIの導入・更新も同じ処理で行う。
+Windowsでは、公式インストーラーで導入したClaude Codeが実行中の場合、その更新を次回へ延期する。
 自分で更新し直す場合は、実行中の作業を終えて該当するClaude Codeを終了してから`update-dotfiles`を実行する。
 Codexの更新・除去を延期する条件は[Codex利用ガイド](codex-guide.md#codex-cli本体)を参照。
 除去を延期した場合は、表示されたプロセスが除去する版なら終了してから、表示された削除コマンドをPowerShellで実行して除去する。
-除去するまで旧版がPATHで先に見つかる環境では、表示された更新済みの起動先をフルパスで起動する。
-旧npm版とその起動ファイルは自動では削除しない。
-旧npm版などがPATHで先に見つかる間は、警告に表示された正規の起動先をフルパスで指定する。
-旧npm版が不要なら、起動中の旧版を終了し、パッケージ内や同名の起動ファイルから自分で配置・編集したファイルを退避してから、警告の削除コマンドを手動で実行する。
+除去を延期した起動ファイルがPATHで先に見つかる間は、表示された更新済みの起動先をフルパスで指定する。
+npmやpnpmで導入したClaude Codeとその起動ファイルは自動では削除しない。
+公式とは別の起動ファイルがPATHで先に見つかる間は、警告に表示された公式の起動先をフルパスで指定する。
+npmやpnpmで導入したClaude Codeが不要と確認できた場合だけ、次の順に手動で削除する。
+
+1. npmやpnpmで導入したClaude Codeが実行中なら終了する。
+2. パッケージ内や同名の起動ファイルから、自分で配置・編集したファイルを退避する。
+3. 警告に表示された削除コマンドを実行する。
+
 削除コマンドが表示されない警告では、警告が示すnpmや`package.json`を直してから`update-dotfiles`を再実行し、削除コマンドが表示された場合だけ実行する。
 本体が見つからない起動ファイルは、不要と確認できたものだけ別の場所へ移す。
 
@@ -144,17 +150,17 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する。
 Xだけが未設定・残額不足の場合も、他の情報源の調査は続く。
 
 1. 残額を調べる前に、週次調査を起動できる端末で `atk config set weekly_research_x_api false` を実行し、環境変数で上書きしている場合も無効にする。
-   `atk config set weekly_research_auto_start false`で旧版のOSスケジューラ・`atk serve`・セッション開始時と終了時の週次起動を止める。
+   `atk config set weekly_research_auto_start false`で、OSスケジューラ・`atk serve`・セッション開始時と終了時からの週次調査の自動起動を止める。
    環境変数での上書きも取り除き、手動でも起動しない。
-   旧版は設定を取得の開始時に読むため、個々のHTTPリクエストが終わっても、取得の実行全体が終了するまで残額の確認に進まない。
+   更新前の週次調査は取得の開始時に設定を読むため、個々のHTTPリクエストが終わっても、取得の実行全体が終了するまで残額の確認に進まない。
    端末ごとに `atk config get state_dir` 配下の `session-review/launches/` で週次調査の起動記録を確認する。
    開始済みの実行は、記録のプロセスIDと起動時刻、または手動・常駐・OSスケジューラの起動元から、週次調査の子プロセスまで終了したことをOSのプロセス一覧で確かめる。
    Linuxでは `ps -eo pid,ppid,lstart,comm`、Windowsでは `Get-CimInstance Win32_Process` のプロセスID・親ID・起動時刻で対応をたどれる。
    Linuxの `atk serve` が起動する `atk-serve-weekly.service` は常駐の子ではなく、定時用の `atk-weekly.service` とも別である。
    `systemctl --user show atk-serve-weekly.service -p LoadState -p ActiveState -p MainPID -p ControlGroup` でunitの終了を調べる。
    制御グループが残っている場合は `systemd-cgls --user-unit atk-serve-weekly.service` で配下のプロセスも確認し、残っていれば待つ。
-   起動記録の受付や有料のHTTP応答の終了だけでは、旧版の終了とみなさない。
-   旧版を起動できる端末と起動元をたどれない場合や、開始済みの実行全体の終了を確認できない場合は、有料送信を停止したままにする。
+   起動記録の受付や有料のHTTP応答の終了だけでは、週次調査の終了とみなさない。
+   更新前の週次調査を起動できる端末と起動元をたどれない場合や、開始済みの実行全体の終了を確認できない場合は、有料送信を停止したままにする。
 2. 有料送信を止めた状態で、必要な値を確かめる。
    認可された読み取り手段で、[X Developer Consoleの課金](https://docs.x.com/x-api/getting-started/pricing#spending-limits)から設定中のアプリの現行請求周期・上限・確定消費、ユーザーと投稿の読取単価を確かめる。
    承認のうち週次に配分された額と、そのうちすでに使った額を確かめる。
@@ -181,9 +187,9 @@ Xだけが未設定・残額不足の場合も、他の情報源の調査は続�
    同じ値にならなければ書き換えずに止まる。
    登録時の `x_approval.remaining_microusd` が事前照合と一致することを確かめる。
 5. 有料送信を止めたまま、端末ごとの起動元が指す配布先を確認する。
-   セッション開始・終了のフックは旧版を保持したセッションを終了し、新しいセッションで配布先を確認する。
-   常駐の稼働版は [公開単位ごとの稼働版の確認](../development/operations-services.md#公開単位ごとの反映と稼働中のバージョンの確認) の `atk serve versions` で公開OIDとの一致を確かめる。
-   配布先のファイルだけが更新され、旧版のプロセスが稼働している場合は有料送信を再開しない。
+   セッション開始・終了のフックは、更新前のフックを使っているセッションを終了し、新しいセッションで配布先を確認する。
+   常駐プロセスは [公開単位ごとの反映の確認](../development/operations-services.md#公開単位ごとの反映と稼働中のバージョンの確認) の `atk serve versions` で公開OIDとの一致を確かめる。
+   配布先のファイルだけが更新され、更新前の配布物で起動したプロセスが稼働している場合は有料送信を再開しない。
    OSスケジューラはLinuxなら `systemctl --user cat atk-weekly.service` の `ExecStart`、Windowsなら `(Get-ScheduledTask -TaskName agent-toolkit-weekly).Actions` の実行ファイルを調べる。
    常駐以外は手動を含む各入口と同じ起動先の `atk info` で `plugin root` を照合し、残額の事前照合に対応する更新済みの版だけを使う。
    更新されていない入口が残るか版を照合できなければ、有料送信を停止したままにする。
@@ -214,10 +220,10 @@ AWIの登録は`/agent-toolkit:atk-mode add-awi-by-user`で起動する（Codex�
 スキルのディレクトリを手作業で複製した環境では、古いスキルのディレクトリを削除する。
 削除の対象は`wi-standards`と`user-confirmation-and-report`で、`add-awi-by-user`など再び独立した5つのスキルは新しい版を複製し直す。
 
-接続ごとに管理する旧版から共有管理サービスへ初めて更新する場合、起動中のClaude Code・Codexの会話は終了まで旧接続を使う。
-会話を強制終了せず、次の通常起動から新版へ移る（理由は[寿命と初回移行の境界](../development/design-agents-server-service.md#寿命と初回移行の境界)を参照）。
+接続単位の管理から共有管理サービスへ初めて移行する場合、起動中のClaude Code・Codexの会話は終了まで既存の接続を使う。
+会話を強制終了せず、次の通常起動から共有管理サービスを使う（理由は[寿命と初回移行の境界](../development/design-agents-server-service.md#寿命と初回移行の境界)を参照）。
 この制約は初回の移行に限られる。
-共有管理サービス導入後の更新では、進行中のターンが終了した後、その会話の次の入力を新版が処理する。
+共有管理サービス導入後の更新では、進行中のターンが終了した後、その会話の次の入力を更新したサービスが処理する。
 切替のための入力や追加のモデル呼び出しは行わない。
 
 `agents_server`のClaude委譲先は、プラグインと設定ファイルの更新を、進行中のturnが終わった後の次の入力から反映する（仕組みは[プラグイン再読込の設計](../development/design-agents-server-plugin-reload.md)を参照）。

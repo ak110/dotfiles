@@ -218,7 +218,7 @@ def _target(process: psutil.Process) -> Target | None:
         executable = pathlib.Path(process.exe()).resolve()
         stat = executable.stat()
         # 実体の名前は導入形態により対話CLIの名前と一致しない。
-        # Claude Codeのネイティブ導入では実体が版数名のファイルであり、
+        # Claude Codeのネイティブ導入では実体がバージョンを名前に持つファイルであり、  pyfltr: allow-comment
         # npm導入ではNode.jsの実体となるため、argv[0]の名前も判定材料へ含める。
         names = {executable.name.lower()}
         if argv:

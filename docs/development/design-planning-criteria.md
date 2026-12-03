@@ -41,7 +41,7 @@ add-awi-by-userで作っていないWIは、計画を作る時点で詳細化し
 前回これらの欄を残した理由は`atk lane integrate`が検証コマンドと採否を読むためと、中断後の再開のためだった。
 統合はmanifestを使い、再開は引き継ぎ記録とcommit履歴で行える。
 保存済みのAWI書式、表付き形式と更に古い形式は、読み取り、`plan-check`、進捗ログの追記、対応commitの記録で受け付ける（`agent-toolkit:write-plan/references/plan-legacy-formats.md`）。
-例外なく作成する案は版数などの機械的な差し替えに検討を強いる。
+例外なく作成する案はバージョンなどの機械的な差し替えに検討を強いる。
 従来の複数基準を併存させる案は判断の所有者を分散させるため採用しない。
 レーン担当は初版の起草前に`agent-toolkit:write-plan/references/plan-format.md`を全文読む。
 

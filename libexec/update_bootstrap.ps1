@@ -80,7 +80,7 @@ try {
         $state = Join-Path $env:LOCALAPPDATA 'agent-toolkit\python-upgrade-deferred.txt'
         $downloads = @(Get-ManagedPythonEntries '--only-downloads' | ForEach-Object { $_.key })
         if ($downloads.Count -ne 1 -or $downloads[0] -notmatch '^cpython-(3\.15\.[0-9]+(?:(?:a|b|rc)[0-9]+)?)-') {
-            throw '管理Python 3.15の導入版を特定できないため更新を見送ります。'
+            throw '導入する管理Python 3.15のバージョンを特定できないため更新を見送ります。'
         }
         $requirement = "cpython-$($Matches[1])"
         $expectedPython = Join-Path (Join-Path $pythonRoot $downloads[0]) 'python.exe'
