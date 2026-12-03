@@ -485,3 +485,70 @@ def test_complete_checks_full_record_even_when_analysis_excludes_fork_context(tm
     transcript.write_text(("\n".join(lines) + "\n").replace("継承", "置換"), encoding="utf-8")
     with pytest.raises(ValueError, match="接頭辞"):
         session_review.complete(prepared)
+
+
+@pytest.mark.parametrize(
+    ("change", "error"), [("missing", "再確認できない"), ("changed-prefix", "接頭辞"), ("ambiguous", "再確認できない")]
+)
+def test_complete_does_not_accept_unverified_codex_relocation(tmp_path, monkeypatch, change, error):
+    codex = tmp_path / "codex"
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+    thread = "11111111-1111-4111-8111-000000000001"
+    name = f"rollout-2026-11-11T18-00-00-{thread}.jsonl"
+    original = codex / "archived_sessions" / name
+    original.parent.mkdir(parents=True)
+    _transcript(original, "承認済みの範囲")
+    loaded = session_family._load_records_checked(str(original))  # pylint: disable=protected-access
+    collected = types.SimpleNamespace(records=loaded.records, fork_context=(), record_id=f"codex:{thread}", path=original)
+    scope = tmp_path / "scope.json"
+    session_review.write(scope, session_review.scope_records([collected]))
+    assert session_review.record({"hook_event_name": "SessionStart", "session_id": thread}, host="codex")
+    prepared = {**session_review.prepare_identity("codex", thread), "scope_path": str(scope)}
+    original.unlink()
+    if change != "missing":
+        live = codex / "sessions/2026/11/11" / name
+        live.parent.mkdir(parents=True)
+        _transcript(live, "内容が変わった範囲" if change == "changed-prefix" else "承認済みの範囲")
+    if change == "ambiguous":
+        duplicate = codex / "sessions/2026/11/12" / name
+        duplicate.parent.mkdir(parents=True)
+        _transcript(duplicate, "承認済みの範囲")
+    with pytest.raises(ValueError, match=error):
+        session_review.complete(prepared)
+    assert session_review.previous_scope({"host": "codex", "session_id": thread}) is None
+    assert [item["session_id"] for item in session_review.pending()] == [thread]
+
+
+@pytest.mark.parametrize("same_name", [True, False])
+def test_complete_checks_same_name_in_both_codex_roots(tmp_path, monkeypatch, same_name):
+    codex = tmp_path / "codex"
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+    thread = "01a1cbc4-4500-7000-8000-000000000001"
+    name = f"rollout-2026-11-11T18-00-00-{thread}.jsonl"
+    original = codex / "sessions/2026/11/11" / name
+    original.parent.mkdir(parents=True)
+    _transcript(original, "準備済みの範囲")
+    loaded = session_family._load_records_checked(str(original))  # pylint: disable=protected-access
+    record_id = f"codex:{thread}"
+    collected = types.SimpleNamespace(records=loaded.records, fork_context=(), record_id=record_id, path=original)
+    scope = tmp_path / "scope.json"
+    session_review.write(scope, session_review.scope_records([collected]))
+    assert session_review.record({"hook_event_name": "SessionStart", "session_id": thread}, host="codex")
+    prepared = {**session_review.prepare_identity("codex", thread), "scope_path": str(scope)}
+    archive = codex / "archived_sessions" / name
+    archive.parent.mkdir()
+    original.rename(archive)
+    other_name = name if same_name else name.replace("18-00-00", "18-01-00")
+    other = codex / "sessions/2026/11/12" / other_name
+    other.parent.mkdir()
+    _transcript(other, "準備済みの範囲")
+    target = {"host": "codex", "session_id": thread}
+    if same_name:
+        with pytest.raises(ValueError, match="再確認できない"):
+            session_review.complete(prepared)
+        assert session_review.previous_scope(target) is None
+    else:
+        assert session_review.complete(prepared)["pending_count"] == 0
+        reviewed = session_review.previous_scope(target)
+        assert reviewed is not None
+        assert session_review.read(reviewed)["records"][record_id]["path"] == str(archive)

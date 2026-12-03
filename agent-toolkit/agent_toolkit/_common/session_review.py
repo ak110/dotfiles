@@ -24,12 +24,14 @@ import pydantic
 from agent_toolkit._common import (
     atomic_file,
     delegated_session,
+    host_homes,
     mcp_environment,
     next_action,
     private_notes,
     session_activity,
     session_family,
     session_launchers,
+    session_record_paths,
     session_registry,
     session_state,
     skill_modes,
@@ -712,6 +714,26 @@ def scope_records(
     return {"version": 1, "records": records, **({"transferred": transferred} if transferred else {})}
 
 
+def _relocated_codex_record(record_id: str, original: pathlib.Path) -> pathlib.Path | None:
+    if not record_id.startswith("codex:"):
+        return None
+    codex_home = host_homes.codex_home()
+    if not any(original.is_relative_to(root) for root in session_record_paths.codex_record_roots(codex_home)):
+        return None
+    try:
+        original.stat()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return None
+    else:
+        return None
+    matches = session_record_paths.find_codex_rollout_copies(
+        record_id.removeprefix("codex:"), original.name, codex_home=codex_home
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
 def complete(prepared: Mapping[str, Any], *, allow_partial_analysis: bool = False) -> dict[str, Any]:
     partial = allow_partial_analysis and prepared.get("partial_analysis") is True
     if prepared.get("unconfirmed_scope") and not partial:
@@ -719,7 +741,7 @@ def complete(prepared: Mapping[str, Any], *, allow_partial_analysis: bool = Fals
     scope = read(pathlib.Path(str(prepared["scope_path"])))
     if scope.get("version") != 1 or not isinstance(scope.get("records"), dict):
         raise ValueError("準備済みscopeの形式が不正")
-    for entry in scope["records"].values():
+    for record_id, entry in scope["records"].items():
         if (
             not isinstance(entry, dict)
             or not isinstance(entry.get("through_line"), int)
@@ -731,14 +753,17 @@ def complete(prepared: Mapping[str, Any], *, allow_partial_analysis: bool = Fals
         boundary = entry.get("observed_through_line", entry["through_line"]) if partial else entry["through_line"]
         if not isinstance(boundary, int) or isinstance(boundary, bool) or boundary < entry["through_line"]:
             raise ValueError("準備済みscopeの観測行境界が不正")
-        loaded = session_family._load_records_checked(  # pylint: disable=protected-access
-            entry["path"], allow_partial_records=partial
-        )
+        path = pathlib.Path(entry["path"])
+        loaded = session_family._load_records_checked(str(path), allow_partial_records=partial)  # pylint: disable=protected-access
+        if loaded.records is None and (relocated := _relocated_codex_record(record_id, path)) is not None:
+            path = relocated
+            loaded = session_family._load_records_checked(str(path), allow_partial_records=partial)  # pylint: disable=protected-access
         if loaded.records is None:
             raise ValueError(f"準備した元記録を再確認できない: {entry['path']}")
         prefix = [row for row in loaded.records if row.line <= boundary]
         if hashlib.sha256("\n".join(row.text for row in prefix).encode()).hexdigest() != entry["digest"]:
-            raise ValueError(f"準備後に元記録の接頭辞が変化した: {entry['path']}")
+            raise ValueError(f"準備後に元記録の接頭辞が変化した: {path}")
+        entry["path"] = str(path)
     host, session_id = str(prepared["host"]), str(prepared["session_id"])
     with locked():
         state = TargetGeneration(host, session_id)
