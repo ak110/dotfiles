@@ -309,7 +309,8 @@ def _review_cell(column: str, value: str) -> str:
     path, line = match.groups() if match else (tail, "")
     return (
         '<td><details class="review-path">'
-        f'<summary><span class="review-path-name">…/{html_lib.escape(path)}</span>{html_lib.escape(line)}</summary>'
+        f'<summary><span class="review-path-name"><bdi dir="ltr">…/{html_lib.escape(path)}</bdi></span>'
+        f"{html_lib.escape(line)}</summary>"
         f"<div>{escaped}</div></details></td>"
     )
 

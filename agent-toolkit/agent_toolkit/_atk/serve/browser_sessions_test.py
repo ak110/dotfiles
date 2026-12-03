@@ -66,6 +66,43 @@ async def test_mobile_session_keeps_list_visible_after_return_during_fetch(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [320, 1280])
+async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness: _ScreenHarness, width: int) -> None:
+    (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
+    prefix = "mcp__agents_server__get_pending_user_"
+    names = [prefix + suffix for suffix in ("messages", "requests")]
+    messages = [
+        {"type": "user", "message": {"content": "次の作業を確認"}},
+        {
+            "type": "assistant",
+            "message": {"content": [{"type": "tool_use", "name": name, "input": {"filter": "pending"}} for name in names]},
+        },
+    ]
+    for message in messages:
+        message.update(cwd="/home/aki/proj", timestamp="2026-09-01T00:00:01Z")
+    record.write_text("".join(json.dumps(message) + "\n" for message in messages), encoding="utf-8")
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/sessions")
+    await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    labels = page.locator("#detail > details.kind-tool_call:not([open]) .event-name")
+    await playwright.async_api.expect(labels).to_have_text(names)
+    for label in await labels.all():
+        assert await label.evaluate(
+            """(label, index) => {
+            const text = label.querySelector("bdi").firstChild;
+            const suffixStart = new Range();
+            suffixStart.setStart(text, index);
+            suffixStart.setEnd(text, index + 1);
+            const bounds = label.getBoundingClientRect();
+            const firstLetter = suffixStart.getBoundingClientRect();
+            return firstLetter.left >= bounds.left && firstLetter.right <= bounds.right + 1;
+        }""",
+            len(prefix),
+        )
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_session_list_omits_message_preview(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")

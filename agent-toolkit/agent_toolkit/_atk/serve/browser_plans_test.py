@@ -396,7 +396,11 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     harness = screen_harness
     review_row = '"1"\t"implementation-review"\t"a.py:1"\t"指摘"\t"要"\t"対応済み"\t""\n'
     (harness.root / "plan.exec-review.tsv").write_text(
-        "".join(review_row.replace("a.py:1", f"src/long-component/review/actions.py:{n}") for n in range(1, 24)),
+        "".join(review_row.replace("a.py:1", f"src/long-component/review/actions.py:{n}") for n in range(1, 24))
+        + "".join(
+            review_row.replace("a.py:1", f"src/long-component/review/{'prefix_' * 16}{suffix}.py:55")
+            for suffix in ("left", "right")
+        ),
         encoding="utf-8",
     )
     await harness.page.set_viewport_size({"width": 1280, "height": 900})
@@ -463,6 +467,25 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     )
     await harness.page.get_by_role("button", name="先頭へ").click()
     await harness.page.wait_for_function("document.querySelector('.review-scroll').scrollTop === 0")
+    for width in (1280, 320):
+        await harness.page.set_viewport_size({"width": width, "height": 900})
+        for suffix in ("left", "right"):
+            summary = review.locator(".review-path > summary").filter(has_text=f"{suffix}.py:55")
+            await expect(summary).to_have_count(1)
+            geometry = await summary.evaluate(
+                """(summary, suffixLength) => {
+                const name = summary.querySelector(".review-path-name");
+                const text = name.querySelector("bdi").firstChild;
+                const suffix = new Range();
+                suffix.setStart(text, text.length - suffixLength);
+                suffix.setEnd(text, text.length);
+                const bounds = name.getBoundingClientRect();
+                const tail = suffix.getBoundingClientRect();
+                return {left: tail.left - bounds.left, right: bounds.right - tail.right, width: bounds.width};
+            }""",
+                len(suffix + ".py"),
+            )
+            assert geometry["left"] >= 0 and geometry["right"] >= -1, (width, suffix, geometry)
 
 
 @pytest.mark.asyncio(loop_scope="session")

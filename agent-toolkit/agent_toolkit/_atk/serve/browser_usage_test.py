@@ -482,27 +482,30 @@ def _quota_observation_cases() -> tuple[datetime.datetime, dict[str, object]]:
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_same_period_quota_rows_show_their_own_name_values_and_deadline(screen_harness: _ScreenHarness) -> None:
+@pytest.mark.parametrize(("period", "label"), [(7 * 86400, "週"), (86400, "共有枠")])
+async def test_same_period_quota_rows_show_their_own_name_values_and_deadline(
+    screen_harness: _ScreenHarness, period: int, label: str
+) -> None:
     page = screen_harness.page
     now = datetime.datetime(2026, 11, 27, tzinfo=datetime.UTC)
-    week = 7 * 86400
+    reset = now.replace(day=28) + datetime.timedelta(seconds=period)
     sample = {
         "engine": "codex",
         "scope": "all",
         "observed_at": now.timestamp(),
-        "duration_seconds": week,
+        "duration_seconds": period,
     }
     payload = {
         "windows": [
-            dict(sample, window_id="codex:primary", limit_name="共有枠", used_percent=20, resets_at=now.timestamp() + week),
+            dict(sample, window_id="codex:primary", limit_name="共有枠", used_percent=20, resets_at=reset.timestamp()),
             dict(
                 sample,
                 window_id="codex:secondary",
                 limit_name="共有枠",
                 used_percent=75,
-                resets_at=now.timestamp() + week + 86400,
+                resets_at=reset.timestamp() + 86400,
             ),
-            dict(sample, window_id="codex:other", limit_name="別枠", used_percent=30, resets_at=now.timestamp() + week),
+            dict(sample, window_id="codex:other", limit_name="別枠", used_percent=30, resets_at=reset.timestamp()),
         ],
         "metadata": {"codex": {"reset_available_count": 2}},
         "permissions": [],
@@ -514,12 +517,12 @@ async def test_same_period_quota_rows_show_their_own_name_values_and_deadline(sc
     await page.route("**/api/usage/refresh", lambda route: route.fulfill(json=payload))
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
-    for label, value, deadline in [("第1枠", "20%", "2026-12-04"), ("第2枠", "75%", "2026-12-05")]:
-        row = page.locator(".metric-row").filter(has=page.get_by_text(f"週 · {label}", exact=True))
+    for slot, value, deadline in [("第1枠", "20%", reset), ("第2枠", "75%", reset + datetime.timedelta(days=1))]:
+        row = page.locator(".metric-row").filter(has=page.get_by_text(f"{label} · {slot}", exact=True))
         await expect(row.get_by_text(f"使用率 {value}", exact=True)).to_be_visible()
-        await expect(row.get_by_text(deadline, exact=False)).to_be_visible()
+        await expect(row.get_by_text(deadline.date().isoformat(), exact=False)).to_be_visible()
     other = page.locator(".metric-quota-group").filter(has=page.get_by_role("heading", name="別枠", exact=True))
-    await expect(other.locator("h5")).to_have_text("週")
+    await expect(other.locator("h5")).to_have_text("週" if label == "週" else "別枠")
     await expect(page.locator("#usage-codex-recovery + dl")).to_contain_text("2回")
 
 

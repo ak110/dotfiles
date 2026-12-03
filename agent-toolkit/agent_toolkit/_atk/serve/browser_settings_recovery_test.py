@@ -22,11 +22,18 @@ pytestmark = [pytest.mark.browser]
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_pending_save_blocks_only_the_same_value(screen_harness: _ScreenHarness) -> None:
+@pytest.mark.parametrize(
+    "expected",
+    [("first-host", "second-host"), ("first-host", "before-host"), ("first-host", "second-host", "first-host")],
+)
+async def test_pending_save_blocks_only_the_latest_requested_value(
+    screen_harness: _ScreenHarness, expected: tuple[str, ...]
+) -> None:
+    config_settings.save_config({"serve_host": "before-host"})
     page = screen_harness.page
     sent: list[str] = []
-    started = {value: asyncio.Event() for value in ("first-host", "second-host")}
-    release = {value: asyncio.Event() for value in started}
+    first_started = asyncio.Event()
+    release_first = asyncio.Event()
 
     async def delay_save(route: playwright.async_api.Route) -> None:
         if route.request.method == "POST":
@@ -34,8 +41,9 @@ async def test_pending_save_blocks_only_the_same_value(screen_harness: _ScreenHa
             assert isinstance(payload, dict)
             value = payload["value"]
             sent.append(value)
-            started[value].set()
-            await release[value].wait()
+            if len(sent) == 1:
+                first_started.set()
+                await release_first.wait()
         await route.continue_()
 
     await page.route("**/api/settings", delay_save)
@@ -46,26 +54,28 @@ async def test_pending_save_blocks_only_the_same_value(screen_harness: _ScreenHa
     field = editor.get_by_label("ローカル")
     save = editor.get_by_role("button", name="保存", exact=True)
     expect = playwright.async_api.expect
+    result = editor.locator("[data-row-result]")
     try:
-        await field.fill("first-host")
+        await field.fill(expected[0])
         await save.click()
-        await asyncio.wait_for(started["first-host"].wait(), timeout=4)
+        await asyncio.wait_for(first_started.wait(), timeout=4)
         await expect(save).to_be_disabled()
-        await field.press("Enter")
-        await field.fill("second-host")
-        await expect(save).to_be_enabled()
-        await save.click()
-        await expect(save).to_be_disabled()
+        await expect(save).to_be_focused()
+        await save.press("Enter")
+        for value in expected[1:]:
+            await field.fill(value)
+            await expect(result).to_have_text("前の値を保存中")
+            await expect(save).to_be_enabled()
+            await save.click()
+            await expect(save).to_be_disabled()
+            await expect(save).to_be_focused()
+            await expect(result).to_have_text("保存中")
         assert sent == ["first-host"]
-        release["first-host"].set()
-        await asyncio.wait_for(started["second-host"].wait(), timeout=4)
-        await expect(field).to_have_value("second-host")
-        await expect(editor.locator("[data-row-result]")).to_have_text("保存中")
-        assert sent == ["first-host", "second-host"]
     finally:
-        for event in release.values():
-            event.set()
-    await expect(editor.locator("[data-row-result]")).to_contain_text("保存しました: second-host")
+        release_first.set()
+    await expect(result).to_contain_text(f"保存しました: {expected[-1]}")
+    assert sent == list(expected)
+    assert config_settings.load_config()["serve_host"] == expected[-1]
     await expect(page.locator("#settings-unsaved")).to_be_empty()
 
 

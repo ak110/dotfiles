@@ -44,10 +44,10 @@ export function quotaPeriod(seconds) {
 
 export function quotaRowTitle(window, sharedPeriod) {
   const period = quotaPeriod(window.duration_seconds);
-  if (window.window_id === "seven_day_overage_included" || !period) return quotaName(window);
-  if (!sharedPeriod) return period;
+  if (window.window_id === "seven_day_overage_included") return quotaName(window);
+  if (!sharedPeriod) return period || quotaName(window);
   const label = window.engine === "codex" ? codexSlot(window.window_id) : "";
-  return [period, label || window.window_id].filter(Boolean).join(" · ");
+  return [period || quotaName(window), label || window.window_id].join(" · ");
 }
 
 export function quotaName(window) {

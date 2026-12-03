@@ -254,6 +254,10 @@
 #screen-plans .review-location { inline-size: 14%; }
 #screen-plans .review-level { inline-size: 8%; }
 #screen-plans .review-no-response-reason { inline-size: 14%; }
+@media (max-width: 48rem) {
+  #screen-plans .review-location { inline-size: 18%; }
+  #screen-plans .review-no-response-reason { inline-size: 10%; }
+}
 #screen-plans .review-table :is(th, td) {
   padding: var(--space-2);
   vertical-align: top;
@@ -293,6 +297,8 @@
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
 }
 #screen-plans .diagram {
   margin: 1.5rem 0;

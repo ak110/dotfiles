@@ -105,7 +105,7 @@ function joinList(text) {
 
 function createRow(item, host, className = "settings-host-row") {
   const row = {
-    item, host, inputs: [], generation: 0, pending: new Set(), saved: undefined,
+    item, host, inputs: [], pending: null, saved: undefined,
     element: element("div", "", className),
     result: element("p", "", "settings-row-result"),
     note: element("p", "", "settings-row-note secondary-text"),
@@ -118,15 +118,20 @@ function createRow(item, host, className = "settings-host-row") {
 }
 
 export function rowDirty(row) {
-  return row.inputs.some(input => input.value !== input.dataset.initialValue);
-}
-
-export function saveKey(payload) {
-  return JSON.stringify(payload, (key, value) => key === "expected" ? undefined : value);
+  return Boolean(row.pending) || row.inputs.some(input => input.value !== input.dataset.initialValue);
 }
 
 export function rowSavable(row) {
-  return rowDirty(row) && !row.pending.has(saveKey(row.payload()));
+  if (!row.inputs.length) return false;
+  if (!row.pending) return rowDirty(row);
+  if (row.pending.payload.action === "set") return row.payload().value !== row.pending.payload.value;
+  return row.inputs.some((input, index) => input.value !== row.pending.values[index]);
+}
+
+function changesRepositoryField(row, index) {
+  const input = row.inputs[index];
+  return input.value !== input.dataset.initialValue ||
+    Boolean(row.pending && input.value !== row.pending.values[index]);
 }
 
 export function createSettingsView({content, navigation, actions}) {
@@ -216,14 +221,14 @@ export function createSettingsView({content, navigation, actions}) {
 
   // 保存中・編集中の入力欄は書き換えず、保存済みの値だけを最新にする。  pyfltr: allow-comment
   function reconcileInputs(row, values) {
-    const editing = row.saved !== undefined && (row.pending.size > 0 || rowDirty(row));
+    const editing = row.saved !== undefined && rowDirty(row);
     const changed = row.saved !== undefined && values.raw !== row.saved;
     row.saved = values.raw;
     row.inputs.forEach((input, index) => {
       if (!editing) setValue(input, values.fields[index]);
       else input.dataset.initialValue = values.fields[index];
     });
-    if (editing && changed && !row.pending.size) {
+    if (editing && changed && !row.pending) {
       row.result.setAttribute("role", "status");
       const latest = values.label ? `（最新: ${values.label}）` : "";
       row.result.textContent = `保存値が変わりました${latest}。保存すると入力した値で上書きします。`;
@@ -361,9 +366,9 @@ export function createSettingsView({content, navigation, actions}) {
     record.collect = () => [...record.hostRows.values()];
     form.addEventListener("submit", event => {
       event.preventDefault();
-      const dirty = record.collect().filter(rowDirty);
-      outcome.textContent = dirty.length ? "" : "変更はありません。";
-      const savable = dirty.filter(rowSavable);
+      const rows = record.collect();
+      outcome.textContent = rows.some(rowDirty) ? "" : "変更はありません。";
+      const savable = rows.filter(rowSavable);
       if (savable.length) actions.save(savable);
     });
     return record;
@@ -461,8 +466,8 @@ export function createSettingsView({content, navigation, actions}) {
     common.append(shared.element);
     shared.payload = () => {
       const payload = {action: "repo", operation: "set", repo};
-      shared.inputs.forEach(input => {
-        if (input.value === input.dataset.initialValue) return;
+      shared.inputs.forEach((input, index) => {
+        if (!changesRepositoryField(shared, index)) return;
         const name = input.dataset.attribute;
         payload[name] = ["platforms", "branches", "merge_from"].includes(name) ? joinList(input.value) : input.value;
       });
@@ -501,8 +506,8 @@ export function createSettingsView({content, navigation, actions}) {
     row.payload = () => {
       const [path, loop] = row.inputs;
       const payload = {action: "repo", operation: "set", repo};
-      if (path.value !== path.dataset.initialValue) payload.path = path.value;
-      if (loop.value !== loop.dataset.initialValue) payload.process_loop = loop.value === "true";
+      if (changesRepositoryField(row, 0)) payload.path = path.value;
+      if (changesRepositoryField(row, 1)) payload.process_loop = loop.value === "true";
       return payload;
     };
     row.describe = () => "保存しました。";

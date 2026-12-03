@@ -213,6 +213,8 @@
 #screen-sessions .kind-tool_call:not([open]) > summary .event-name {
   flex: 0 0 auto;
   max-inline-size: 45%;
+  direction: rtl;
+  text-align: left;
 }
 #screen-sessions .event:not([open]) > summary :is(.event-name, .event-input-summary):has(a) {
   flex-shrink: 0;
