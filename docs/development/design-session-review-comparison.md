@@ -46,9 +46,9 @@ JSONLの読み込み境界はI/O・UTF-8・JSONの失敗を読み取り不能へ
 ## 指示欄とキャッシュの比較で使った観測
 
 この差から指示欄別の原因、実請求、契約枠の消費は確定できないため、[報告 #62312](https://github.com/openai/codex/issues/62312) の診断表示とusageの差も区別する。
-Responses APIを直接送る場合は、同じ指示を先頭の `developer` メッセージへ置く対照を試せるが、OpenCodeでは版と接続先を先に確かめる（[v2.3.2の変更と圧縮時の例外](https://github.com/anomalyco/opencode/pull/64542)）。
+Responses APIを直接送る場合は、同じ指示を先頭の `developer` メッセージへ置く対照を試せるが、OpenCodeではバージョンと接続先を先に確かめる（[v2.3.2の変更と圧縮時の例外](https://github.com/anomalyco/opencode/pull/64542)）。
 OpenCode 1.19.5のOpenAI OAuthで疑わしい時は、設定を自動移行する代わりに同じモデルのCodexでも比べる。
 Codex 0.171.0の通常要求は既にbase指示を `input` に含めるため、`baseInstructions` や `AGENTS.md` は維持する。
 
-これらは当時の版・接続先での観測である。
+これらは当時のバージョンと接続先での観測である。
 要求構成、OAuth接続、診断欄やusageの定義が変わったら、比較に再利用する前に同じ条件で取り直す。

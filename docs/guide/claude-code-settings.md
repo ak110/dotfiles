@@ -35,7 +35,7 @@ agent-toolkitの実効設定は`atk config list`で一覧表示し、`atk config
 
 ### Code Mode
 
-Code ModeはClaude Code 2.1.323以降のネイティブ版と対応アカウント・モデルを必要とする。
+Code ModeはClaude Code 2.1.323以降のネイティブ実行ファイルと、対応アカウント・モデルを必要とする。
 初回起動では確認に回答し、画面の`Code Mode (experimental) is on`を確認する。
 Agent SDK、`-p`、VSCodeパネルは対象外である。
 Remote Control、Chrome連携、computer useは併用できず、Code Modeの会話をDesktopやcloudへ移動できない。
@@ -106,7 +106,8 @@ agent-toolkitのIDは`agent-toolkit@ak110-dotfiles`である。
 
 `prependPlugins`を指定する場合は、組み込みガードを保持するため`sec-default@builtin`も列挙する。
 `strictKnownMarketplaces`はインストールできるmarketplaceを制限する設定であり、Modを組織のModとして区分する設定ではない。
-旧版2.1.322時点のdigestを使う設定例とは版を区別し、導入版に対応する[公式の組織Mod配布手順](https://code.claude.com/docs/en/plugins/mods/admin#install-your-organizations-mods-and-set-the-order)を参照。
+digestを使う設定例はClaude Code 2.1.322で確認した。
+設定する際は導入済みのClaude Codeのバージョンに対応する[公式の組織Mod配布手順](https://code.claude.com/docs/en/plugins/mods/admin#install-your-organizations-mods-and-set-the-order)を参照する。
 
 組み込みガードを使わない組織では、管理設定へ`{"prependPlugins": []}`を指定する方法もある。
 この指定は組み込みガード全体を外し、すべてのModのhookが省略されずに動く。

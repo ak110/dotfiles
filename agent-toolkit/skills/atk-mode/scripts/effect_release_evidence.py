@@ -106,7 +106,7 @@ class History:
             return None
 
     def development_commits(self, counts: Iterable[int], ref: str = "refs/remotes/origin/develop") -> dict[int, str]:
-        """開発版の4要素目（`git rev-list --count`の祖先数）を、refの履歴で一意に定まるcommitへ解決する。
+        """開発バージョンの第4成分（`git rev-list --count`の祖先数）を、refの履歴で一意に定まるcommitへ解決する。
 
         マージを含む履歴では同じ祖先数のcommitが複数ありうるため、一意でない数は解決しない。
         祖先の集合を親から子へ一度だけ積み上げ、子を全て処理した親の集合は手放してメモリを抑える。pyfltr: allow-comment

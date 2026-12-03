@@ -54,7 +54,7 @@ def test_passes_without_statusline_changes(repo: pathlib.Path) -> None:
 def test_test_input_only_change_requires_version_bump_until_bumped(repo: pathlib.Path) -> None:
     _write(repo, "rust/claude-statusline/src/subagent.rs", 'const INPUT: &str = "after";\n')
 
-    assert _check(repo) == "statuslineの変更にはCargo.tomlの版数更新が必要である。"
+    assert _check(repo) == "statuslineの変更にはCargo.tomlのバージョン更新が必要である。"
 
     _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.1"))
     assert _check(repo) is None
@@ -63,7 +63,7 @@ def test_test_input_only_change_requires_version_bump_until_bumped(repo: pathlib
 def test_untracked_file_counts_as_change(repo: pathlib.Path) -> None:
     _write(repo, "rust/claude-statusline/src/new.rs", "// new\n")
 
-    assert _check(repo) == "statuslineの変更にはCargo.tomlの版数更新が必要である。"
+    assert _check(repo) == "statuslineの変更にはCargo.tomlのバージョン更新が必要である。"
 
 
 def test_committed_change_is_judged_against_current_sha(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -74,18 +74,18 @@ def test_committed_change_is_judged_against_current_sha(repo: pathlib.Path, monk
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
     monkeypatch.setenv("CURRENT_SHA", head)
 
-    assert _check(repo) == "statuslineの変更にはCargo.tomlの版数更新が必要である。"
+    assert _check(repo) == "statuslineの変更にはCargo.tomlのバージョン更新が必要である。"
 
 
 def test_existing_tag_for_new_version_fails(repo: pathlib.Path) -> None:
-    """更新後の版数のタグがoriginに既にあれば失敗とする。"""
+    """更新後のバージョンのタグがoriginに既にあれば失敗とする。"""
     _git(repo, "tag", "statusline-v0.1.1")
     _git(repo, "push", "origin", "statusline-v0.1.1")
     _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.1"))
 
     assert _check(repo) == (
-        "statuslineの版数に対応する既存タグがある: statusline-v0.1.1。"
-        "rust/claude-statusline/Cargo.tomlのversionを未公開の版へ上げ、"
+        "statuslineのバージョンに対応する既存タグがある: statusline-v0.1.1。"
+        "rust/claude-statusline/Cargo.tomlのversionを未公開のバージョンへ上げ、"
         "同ディレクトリでcargo checkを実行してCargo.lockを更新してから再検査してください。"
     )
 

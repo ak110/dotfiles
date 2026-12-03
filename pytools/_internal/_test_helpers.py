@@ -46,7 +46,7 @@ def make_fresh_install_fake(calls: list[list[str]], *, version: str = "") -> typ
 
     `plugin list`は成功した`plugin install`を後続呼び出しへ反映し、`marketplace list`は空リスト、
     `marketplace add`/`plugin install`は成功する。それ以外のコマンドは失敗を返す。
-    `version`は導入後の`plugin list`が示す版で、導入後の版の検証まで通すテストでは目標の版を渡す。
+    `version`は導入後の`plugin list`が示すバージョンで、導入後の確認まで行うテストでは目標のバージョンを渡す。
     install_claude_plugins 系テストの新規導入シナリオで共用する。
     """
     installed_plugin_ids: set[str] = set()
@@ -255,8 +255,8 @@ def npm_windows_shims(target: str, *, version: str = "8.0.0", program: str = "no
 
     `target`はprefixから見たbinの実体の相対パス（`/`区切り）、`program`は実体の先頭行の種類である
     （`node`は`#!/usr/bin/env node`、`direct`はshebangなし）。
-    本文は、`scripts/gen_npm_cmd_shim_forms.py`が各版の配布物に生成させたデータ（`npm_cmd_shim_forms.json`）から作る。
-    既定の版はnpm 11.20.0が同梱する8.0.0である。
+    本文は、`scripts/gen_npm_cmd_shim_forms.py`が各バージョンの配布物に生成させたデータ（`npm_cmd_shim_forms.json`）から作る。
+    入力の既定はnpm 11.20.0が同梱する8.0.0である。
     """
     data = json.loads(_NPM_CMD_SHIM_FORMS.read_text(encoding="utf-8"))
     shims = {

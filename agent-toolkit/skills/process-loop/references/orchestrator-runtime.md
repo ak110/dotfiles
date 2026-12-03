@@ -39,7 +39,7 @@ CLIは対話セッションを起動し、そのセッションが複数リポ�
 証拠が未確認なら、その段階に応じて先行群の公開先に対応する記録を回収する。
 公開後は系統ごとに公開OIDが一致することを確かめる。
 起動候補の表示は起動の許可ではない。
-依存、既存のレーン上限、後続が使う版と接続の検収は変えない。
+依存、既存のレーン上限、後続が使う配布物のバージョンと接続の検収は変えない。
 外部の返事を待つのか、ユーザーの回答を待つのかは、引き継ぎだけで判断せず対象の質問UWIと依存するAWIを読む。
 待ちの事情を新たに知った時点でUWIへ経過を追記し、AWIには参照と作業固有の再開条件を置く。
 `--once`は対話CLIが終了した後に再起動しない指定である。
@@ -87,7 +87,7 @@ Herdrの監視だけが止まるため、通知が来ないことを承認や質
 | publish | 対象に未公開の統合がある。優先区分の残るWIと、汎用の期限（10件か、最初の未公開commitから2時間30分）への到達の有無を本文に示す | `agent-toolkit:process-loop/references/orchestrator-publication.md`「継続中の公開と更新」で統合先、公開先、担当の有無を確かめる。期限前はWI本文から先行公開を判断し、追送や定期点検から新たな根拠を受け取ったら再判定する |
 | publication_check | 公開元・追跡先・履歴の照会に失敗し、未公開の有無が未確認 | 選定原本と公開先の設定を確かめて観測し直す。それまでは公開・分岐調整を起動しない |
 | release_check | 系統がリモートの既定ブランチと異なる対象に未リリースのcommitがある間、30分ごと | 対象プロジェクトのリリース手順で要否を判定させる。process-wiの公開工程の「公開状態の検収と再起動」の手順3で公開担当へ渡す |
-| version_mismatch | `atk serve versions`の不一致か、ホスト本体の版が区間の開始時と異なる | 更新・再起動の要否を判定し、取り込みが要れば交代する。後任が`atk serve versions --published <公開OID> --published-branch <対象ホストの追跡系統>`で稼働版を検収する。dotfilesの運用対象と確認操作は`docs/development/operations-services.md` |
+| version_mismatch | `atk serve versions`の不一致か、ホスト本体のバージョンが区間の開始時と異なる | 更新・再起動の要否を判定し、取り込みが要れば交代する。後任が`atk serve versions --published <公開OID> --published-branch <対象ホストの追跡系統>`で稼働中のバージョンを検収する。dotfilesの運用対象と確認操作は`docs/development/operations-services.md` |
 | new_work | 新着AWI、新たに回答されたUWI（CI失敗とIssue・PRの定期確認で保存されたAWIを含む） | 固定の手順2で`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」により判定する |
 | `abort`の通知 | `atk wi process-loop abort` | `agent-toolkit:process-loop/references/orchestrator-recovery.md`「中断と終了」 |
 | 追加指示の通知 | `atk wi process-loop instruct` | 本書「追加指示を受け取った時」に従う |

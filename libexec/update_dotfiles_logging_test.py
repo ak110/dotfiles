@@ -68,7 +68,7 @@ def test_main_closes_persistent_log_when_start_record_is_interrupted(
 
     def handler(*args: Any, **kwargs: Any):
         instance = real_handler(*args, **kwargs)
-        # 被検証側の終了後を観測し、旧版の失敗対照でもfixtureが残存資源を回収する。
+        # 被検証側の終了後を観測し、実装に不具合があって試験が失敗してもfixtureが残存資源を回収する。
         request.addfinalizer(instance.close)
         request.addfinalizer(lambda: update_dotfiles_runtime.logger.removeHandler(instance))
         created.append(instance)

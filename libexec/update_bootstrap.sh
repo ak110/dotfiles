@@ -87,7 +87,7 @@ run_stage() {
         if [[ "$name" == 'uvの自己更新' ]]; then
             printf '%s\n' 'uvの自己更新に失敗しました。既存のuvでdotfiles更新を実行し、次回のupdate-dotfiles起動時に自己更新を再試行します。対応不要（dotfilesの更新処理は継続しました）。' >&2
         else
-            printf '%s\n' "$name に失敗しました（exit=$code）。既存版で更新を続け、次回起動時に再試行します。" >&2
+            printf '%s\n' "$name に失敗しました（exit=$code）。導入済みのツールで更新を続け、次回起動時に再試行します。" >&2
         fi
         [[ "$classification" != abort ]] || return "$code"
     fi

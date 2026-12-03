@@ -59,7 +59,7 @@
 
 ほかに次を守る。
 
-- 初回の起動前に、実装担当はプロジェクトが変更範囲に求める型・lintを済ませ、対象版の検証結果を渡す。
+- 初回の起動前に、実装担当はプロジェクトが変更範囲に求める型・lintを済ませ、対象HEADでの検証結果を渡す。
 - レビューの後にHEADが変わった時は`agent-toolkit:exec-review/references/exec-review-head-update.md`を読む。
 - `review_contract`を生成する時は`agent-toolkit:exec-review/references/review-contract.md`を読む。
 - レビュー指摘管理表のパス・保存・操作は`agent-toolkit:exec-review/references/review-record-table.md`にある。

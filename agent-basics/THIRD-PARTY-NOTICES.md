@@ -272,8 +272,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-- 原典: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude/tree/f1209c06a3fdebd7856dda467f8871dfb2ddc1ed/plugins/pstack)の`plugins/pstack/`（確認commit `f1209c06a3fdebd7856dda467f8871dfb2ddc1ed`、版0.9.139）。
-  pstackをClaude Codeへ移植した版である。
+- 原典: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude/tree/f1209c06a3fdebd7856dda467f8871dfb2ddc1ed/plugins/pstack)の`plugins/pstack/`（確認commit `f1209c06a3fdebd7856dda467f8871dfb2ddc1ed`、バージョン0.9.139）。
+  pstackをClaude Code向けに移植したものである。
 - 取り込んだ資料と取り込み先:
   - `skills/interrogate/SKILL.md`。
     取り込み先は`skills/adversarial-review/SKILL.md`と`skills/review-standards/references/reviewer.md`「指摘内容」。

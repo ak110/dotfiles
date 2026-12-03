@@ -1,6 +1,6 @@
 r"""Windowsのtokenの昇格の判定と、同じユーザーの通常のプロセスが読めないACLから継承するACLへの復元。
 
-旧版はWindowsでも`mkdir(mode=0o700)`と`tempfile.mkdtemp`で状態ディレクトリを作成し、
+従来の状態ディレクトリ作成処理はWindowsでも`mkdir(mode=0o700)`と`tempfile.mkdtemp`で状態ディレクトリを作成し、
 `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)`の保護付きDACLを付けた（`private_directory`の説明を参照）。
 配下へ昇格したプロセスが書いたファイルは所有者が`BUILTIN\Administrators`になり、同じユーザーの非昇格のプロセスが読めない。
 手作業の復旧などで、SYSTEMとAdministratorsだけを許す保護付きのACLになった項目も同じく読めない。
@@ -27,7 +27,7 @@ from typing import Any, NamedTuple
 _windows: Any = ctypes
 
 _LEGACY_OWNER_RIGHTS_ACE = "(A;OICI;FA;;;OW)"
-"""旧版が保護付きDACLへ明示したOWNER RIGHTS（S-1-3-4）のACE。
+"""従来のディレクトリ作成処理が保護付きDACLへ明示したOWNER RIGHTS（S-1-3-4）のACE。
 
 このACEを持つディレクトリは、配下の項目の読取を所有者に依存させ、昇格したプロセスが書いた配下を非昇格のプロセスから閉ざす。
 対象は保護付きDACL（`_PROTECTED_DACL`）のディレクトリに限り、このACEを継承した配下は対象にしない。
@@ -632,7 +632,7 @@ def _inspect_directory(native: str, access: _UserAccess) -> list[_Entry] | OSErr
 def restore_inheritance(root: pathlib.Path | str) -> InheritanceRepair:
     """root配下（root自身を含む）の、同じユーザーの通常のプロセスが読めない項目を継承するACLへ戻す。
 
-    旧版のOWNER RIGHTSのACEを明示したディレクトリも、配下の読取を所有者に依存させるため戻す。
+    保護付きDACLへOWNER RIGHTSのACEを明示したディレクトリも、配下の読取を所有者に依存させるため戻す。
     通常のプロセスは、非昇格の実行では実行中のtokenで、UACで通常のプロセスが非昇格で動く環境の昇格した実行では
     Administratorsを拒否専用にしたtokenで表す。
     所有者は暗黙にDACLを読み書きできるため、所有者がユーザーの項目は非昇格の実行でも戻せる。

@@ -444,7 +444,7 @@ def discard_pending(target: Mapping[str, Any]) -> bool:
 
 
 def failure_version(target: Mapping[str, Any], current: str) -> str:
-    """版の無い旧失敗は最初に照会した版で固定し、後続の登録世代は変更しない。"""
+    """失敗時のプラグインバージョンを保存していない旧記録は最初の照会時のバージョンで固定し、後続の登録世代は変更しない。"""
     with locked():
         state = TargetGeneration(target["host"], target["session_id"])
         if state.pending is not None and state.pending.generation == target["generation"]:

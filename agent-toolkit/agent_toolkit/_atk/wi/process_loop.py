@@ -41,7 +41,9 @@ def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int, cli_subscript
     while not control.consume_process_loop_abort():
         request = control.read_resume_request()
         if request is not None and request.mode == "auto":
-            raise ValueError("旧方式のauto再開予約が残っている。resume-cancelで取り消し、必要なら会話IDを指定する")
+            raise ValueError(
+                "再開予約に廃止済みのモードautoが指定されている。resume-cancelで取り消し、必要なら会話IDを指定する"
+            )
         resume_id = request.session_id if request is not None else None
         child_env = env.child_env()
         if migrated_home is not None:

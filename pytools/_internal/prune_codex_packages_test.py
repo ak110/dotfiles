@@ -17,7 +17,7 @@ pytestmark = pytest.mark.windows
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのflock競合を実物で検証する")
 def test_official_flock_blocks_pruning(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """別fdが保持する公式flockとの競合中は旧版を保持する。"""
+    """別fdが保持する公式flockとの競合中は古いCodexパッケージを保持する。"""
     import fcntl  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error  # POSIX専用でありWindowsには存在しない。
 
     current = _release(tmp_path, "standalone", "0.162.1")
@@ -87,7 +87,7 @@ def test_windows_lock_uses_exclusive_open(
     tmp_path: pathlib.Path,
     error_code: int | None,
 ) -> None:
-    """共有違反は正常延期し、アクセス拒否は旧版を保持して失敗として返す。"""
+    """共有違反は正常延期し、アクセス拒否は古いCodexパッケージを保持して失敗として返す。"""
     current = _release(tmp_path, "standalone", "0.162.1")
     old = _release(tmp_path, "standalone", "0.150.0")
     (current.parent.parent / "current").symlink_to(current, target_is_directory=True)

@@ -143,7 +143,7 @@ def test_advanced_basis_with_overlap_is_rejected(tmp_path, capsys, destination, 
         err = capsys.readouterr().err
         assert "原稿の参照するパスを変えた" in err
         assert "1件目の原稿: " + "、".join(overlapped) in err
-        assert "重なったファイルを先端の版で読み直して原稿を直し" in err
+        assert "重なったファイルを同期先の先端から読み直して原稿を直し" in err
     assert not _saved(tmp_path)
 
 

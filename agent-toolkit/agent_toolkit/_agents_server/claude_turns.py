@@ -59,7 +59,7 @@ class ClaudeTurns(ClaudeRuntime):
         body: str,
         child_delivery: ChildCompletionDelivery | None = None,
     ) -> None:
-        # serverの保持版とreloadする子の入力版は寿命が異なるため、最新の参照先を次の入力へ添える。
+        # サーバーが保持する配布物と子が再読込する役割資源は寿命が異なるため、最新の参照先を次の入力へ添える。
         root = reloader.resource_root or pathlib.Path(options.plugins[0]["path"])
         if root != plugin_roots.SERVER_PLUGIN_ROOT or reloader.updated:
             resources = await run_file_operation(plugin_resource_instructions, root, "claude", cwd)
@@ -143,7 +143,7 @@ class ClaudeTurns(ClaudeRuntime):
         # その通知で追跡集合は空になるが、CLIは`ResultMessage`の後に通知の再開turnを開始する。
         # 次のturnの有無はCLIの`idle`の報告だけが確定できるため、報告が`idle`になるまで保留し、
         # `session_state_changed`の分岐で確定する。この判定はMCP層の再開済みsessionにも適用する。
-        # 根拠とした版と順序は`docs/development/audit-records.md`の次の節にある。
+        # 根拠としたSDKのバージョンと順序は`docs/development/audit-records.md`の次の節にある。
         # 「agent-toolkit/agent_toolkit/_agents_server/claude.py：結果の保留とturn状態の報告：2026年10月4日」
         if resume_waits.has_pending_auto_resume_targets(session):
             self._log_turn_state_fallback(session)

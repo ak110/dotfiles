@@ -1,4 +1,4 @@
-"""一時root自体と旧版のロックで、日次・強制・空き不足時の掃引を直列化する。"""
+"""一時root自体と旧形式のロックで、日次・強制・空き不足時の掃引を直列化する。"""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def _directory_lock(root: pathlib.Path) -> typing.Generator[bool]:
 
 @contextlib.contextmanager
 def sweep_access(temp_root: pathlib.Path, state_root: pathlib.Path) -> typing.Generator[bool]:
-    """旧版のロックがあれば取得する。初回作成が満杯で失敗しても、一時rootの施錠は掃引終了まで保つ。"""
+    """旧形式のロックがあれば取得する。初回作成が満杯で失敗しても、一時rootの施錠は掃引終了まで保つ。"""
     path = persistent_lock_path(state_root)
     with contextlib.ExitStack() as stack:
         try:
@@ -90,5 +90,5 @@ def sweep_access(temp_root: pathlib.Path, state_root: pathlib.Path) -> typing.Ge
 
 
 def persistent_lock_path(state_root: pathlib.Path) -> pathlib.Path:
-    # 旧版と同じロックで排他するため、保存場所を変えない。  # pyfltr: allow-comment
+    # 旧形式のプロセスと同じロックで排他するため、保存場所を変えない。  # pyfltr: allow-comment
     return state_root / ".sweep/pressure.lock"

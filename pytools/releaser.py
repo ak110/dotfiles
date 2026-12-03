@@ -249,11 +249,11 @@ def _show_unreleased(parser: argparse.ArgumentParser) -> None:
         if not tags:
             print("初回公開: 対象履歴の安定版タグと既存の公開成果物はありません。")
         else:
-            print("直近に確認できた公開済み版: なし（対象履歴の安定版には不足があります）")
+            print("直近に確認できた公開済みタグ: なし（対象履歴の安定版には不足があります）")
         scope = "全履歴"
     else:
         tag, _ = base
-        print(f"直近に確認できた公開済み版: {tag}")
+        print(f"直近に確認できた公開済みタグ: {tag}")
         scope = f"{tag}..HEAD"
     print(f"未リリースコミット ({scope}):")
     print(output or "（未リリースコミット無し）")

@@ -1,5 +1,5 @@
 ---
-verified-digest: 5e8b74bf28038e6e6e3556b509024928634110513d07392f11c5d1568ef22258
+verified-digest: f0ce03ee76bfea45785258204f96a8bf68f4a4230434a02710baf38f6a933638
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -160,7 +160,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 
 ## 追従
 
-- 版の記録と対象変更後の追従は、`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」「追従の手順」に従う。
+- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」「追従の手順」に従う。
   本リポジトリではpyfltrの`ci`とcommit時の`fast`で記録を検査する。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/git-sync-interleavings/SKILL.md`で記録を進める。
 - 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
@@ -183,7 +183,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   一時複製の`config_shared_merge.continue_rebase`を、共有設定に限らず全ての競合を載せ直すcommit側で解決するよう変異させると、`conflict`の10通り目で性質2（内容の衝突で止まる）が破れた。
 - 2026年12月1日に、人向けの時刻の表示だけを変えた`git_sync_lock.py`・`background_sync.py`（2daeac0d8）で全シナリオを実行し、性質は全て成立した（`separate-clones`の既知の反例は同じ98通り）。
 - 2026年12月1日のef3a2f197は対象のうち`background_sync_test.py`の単体試験（予約の入口の判定）だけを変え、検査が実行するコードと網羅検査の枠組みは前回の全シナリオの実行時と同じだったため、全シナリオを再実行せずに記録を進めた。
-- 2026年12月2日に、WIの一括指定を復元した版で全6シナリオの1,639通りをLinuxで実行した。
+- 2026年12月2日に、WIの一括指定を復元した実装で全6シナリオの1,639通りをLinuxで実行した。
   `separate-clones`の既知の98通りを除き、性質の違反は無かった。
   裏の同期の補助試験も18件成功した。
   網羅検査は共有の同期処理の性質を確かめる。
@@ -198,5 +198,5 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   `worker-conflict`の最初の順序で、worker側の送信によって競合を保つ性質が破れた。
   worktreeには変異を適用していない。
 - 変更後も、守る性質の向きにコードを一時的に変えて失敗することを確かめてから戻す。
-- 2026年12月3日に着手識別子を進捗点検の記録にも渡す版で、Linuxの全6シナリオの1,639通りを検証した。
+- 2026年12月3日に着手識別子を進捗点検の記録にも渡す実装で、Linuxの全6シナリオの1,639通りを検証した。
   既知の98通り以外の違反は無かった。

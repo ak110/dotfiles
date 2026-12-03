@@ -33,7 +33,7 @@ TASK_MODEL_TYPES = {
     "usability-review.subagent.md": "review",
     "wi-draft-review.subagent.md": "review",
 }
-"""frontmatterを持たない旧版の役割文書だけに使う工程の読取互換。新しい役割は追加しない。"""
+"""frontmatterを持たない形式の役割文書だけに使う工程の読取互換。新しい役割は追加しない。"""
 
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -261,11 +261,11 @@ def plugin_resource_instructions(toolkit_root: pathlib.Path, host: str, project:
 
 
 def caller_runtime_instructions(toolkit_root: pathlib.Path) -> str | None:
-    """委譲元の`atk`が委譲先と異なる版の時、委譲元の起動部分を伝える本文を返す。
+    """委譲元の`atk`が委譲先のCLIと異なるバージョンの時、委譲元の起動部分を伝える本文を返す。
 
-    受付中の管理サービスの世代は委譲元のCLIと版が異なる場合がある。委譲元が自分のCLIでやり直す検査を
-    委譲先が別の版で行うと結果が一致しないため、その検査に使う起動部分を伝える。
-    接続元の版を確認できない時も、委譲先のCLIの結果だけでは委譲元の合否を決めさせない。
+    受付中の管理サービスの世代は委譲元のCLIとバージョンが異なる場合がある。委譲元が自分のCLIでやり直す検査を
+    委譲先が別のバージョンのCLIで行うと結果が一致しないため、その検査に使う起動部分を伝える。
+    接続元CLIのバージョンを確認できない時も、委譲先のCLIの結果だけでは委譲元の合否を決めさせない。
     委譲先から起動された接続は管理サービスと同じ配布物を案内されるため対象外とし、転送を介さない直接起動は
     接続元と同じ配布物で動くため対象外とする。
     pyfltr: allow-comment

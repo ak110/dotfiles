@@ -92,7 +92,7 @@ def test_unavailable_release_never_runs_cargo(
     [notice] = outcome.notices
     assert ("既設のランチャーを維持" if existing else "既存のuv経路") in notice.message
     assert {
-        "missing": "対象版のCIと公開",
+        "missing": "対象タグのCIと公開",
         "dirty": "Gitの状態とクレートの未公開変更",
         "connect": "certificate verification failed",
     }[failure] in notice.message

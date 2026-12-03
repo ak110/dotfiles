@@ -42,6 +42,25 @@ def test_project_checks_include_extensionless_shell_targets(tmp_path: pathlib.Pa
         assert set(selected) == {*bash_paths, pathlib.Path("bin/new-cli")}
 
 
+def test_version_lint_selects_nested_scripts_and_installers() -> None:
+    repository = pathlib.Path(__file__).resolve().parents[1]
+    with (repository / "pyproject.toml").open("rb") as stream:
+        config = tomllib.load(stream)
+    tone = config["tool"]["pyfltr"]["custom-commands"]["agent-doc-tone"]
+    paths = [
+        pathlib.Path("scripts/review_eval_materials/session-behavior/harness/trial.py"),
+        pathlib.Path("install.sh"),
+        pathlib.Path("install.ps1"),
+    ]
+    assert pyfltr.command.targets.filter_by_globs(paths, tone["targets"]) == paths
+    roots = [
+        pathlib.Path(value)
+        for flag, value in zip(tone["args"], tone["args"][1:], strict=False)
+        if flag == "--version-only-root"
+    ]
+    assert all(any(path.is_relative_to(root) for root in roots) for path in paths)
+
+
 def test_project_textlint_runs_current_rules(tmp_path: pathlib.Path) -> None:
     repository = pathlib.Path(__file__).resolve().parents[1]
     config = pyfltr.config.config.load_config(repository, global_config_path=tmp_path / "absent.toml")

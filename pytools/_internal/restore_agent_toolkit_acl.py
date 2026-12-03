@@ -1,9 +1,9 @@
 r"""agent-toolkitの状態ディレクトリを、継承するACLへ戻す（Windowsのみ）。
 
-旧版のagent-toolkitはWindowsでも状態ディレクトリを0o700で作成し、OWNER RIGHTSだけに依存する保護付きDACLを付けた。
+従来のagent-toolkitはWindowsでも状態ディレクトリを0o700で作成し、OWNER RIGHTSだけに依存する保護付きDACLを付けた。
 そのディレクトリへ昇格したプロセスが書いたファイルは、同じユーザーの非昇格のプロセスが読めない
 （`agent_toolkit._common.private_directory`の説明を参照）。
-本工程は`%LOCALAPPDATA%\agent-toolkit`配下で同じユーザーの通常のプロセスが読めない項目と、旧版のディレクトリを、
+本工程は`%LOCALAPPDATA%\agent-toolkit`配下で同じユーザーの通常のプロセスが読めない項目と、従来の保護付きDACLを付けたディレクトリを、
 親から継承するACLへ戻す。
 所有者がユーザーでない項目（昇格したプロセスが作成した項目）は、非昇格の実行では変更せず、昇格した`update-dotfiles`の実行を案内する。
 昇格した実行で管理サービスの準備物を保護付きの一時rootの配下へ作らないよう、`post_apply.py`はwarmupを本工程の後に実行する。

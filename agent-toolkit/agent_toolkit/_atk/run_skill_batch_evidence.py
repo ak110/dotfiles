@@ -58,7 +58,7 @@ def plugin_version(root: pathlib.Path) -> str:
 
 
 def plugin_source(root: pathlib.Path, version: str) -> dict[str, Any]:
-    """実行したagent-toolkitの配布元commitを、別環境で同じ版を取り出せる形で返す。  pyfltr: allow-comment
+    """実行したagent-toolkitの配布元commitを、別環境で同じコードを取り出せる形で返す。  pyfltr: allow-comment
 
     Claude Codeの導入記録で導入先が一致する項目、Gitで管理された作業ツリー、導入記録でバージョンが一致する項目の順に探す。
     """

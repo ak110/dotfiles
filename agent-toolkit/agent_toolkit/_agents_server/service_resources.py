@@ -222,7 +222,7 @@ class DataclassCodec:
             fields = value["fields"]
             allowed = set(self._field_names(cls))
             declared = (field for field in dataclasses.fields(cast(Any, cls)) if field.name in allowed)
-            # SDKの更新で省略できるフィールドが増えても、旧版が保存したイベントを読めるようにする。
+            # SDKの更新で省略できるフィールドが増えても、SDKの更新前に保存したイベントを読めるようにする。
             required = {
                 field.name
                 for field in declared

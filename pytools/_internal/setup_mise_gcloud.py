@@ -56,10 +56,10 @@ def skip_install(mise_bin: Path, *, cwd: Path | None) -> InstallWithoutGcloud | 
     if "gcloud" not in active:
         return None
     installed = [tool for tool, versions in tools.items() if any(v.get("installed") is True for v in versions)]
-    status = "miseの導入済みの版を保持" if "gcloud" in installed else "miseでは未導入のまま"
+    status = "miseで導入済みのgcloudを保持" if "gcloud" in installed else "miseでは未導入のまま"
     installed_version_help = (
-        "通常の名前で見つからない場合は`mise ls --installed gcloud`で導入済みの版を調べ、"
-        "`mise exec gcloud@導入済みの版 -- gcloud --version`で既存版を確認してください。"
+        "通常の名前で見つからない場合は`mise ls --installed gcloud`で導入済みのバージョンを調べ、"
+        "`mise exec gcloud@導入済みのバージョン -- gcloud --version`で導入済みのgcloudを確認してください。"
         if "gcloud" in installed
         else ""
     )

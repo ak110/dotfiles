@@ -20,7 +20,7 @@ from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing import isolation, wi_entry_files
 
-# UI検証で起動する`node`は、CIの実行環境ではmiseのshimとして提供され、版と信頼設定の解決に
+# UI検証で起動する`node`は、CIの実行環境ではmiseのshimとして提供され、バージョンと信頼設定の解決に
 # 実行環境のホーム・設定ディレクトリを参照する。conftestが適用する隔離（`agent_toolkit._testing.isolation`）が差し替えた環境を
 # そのまま渡すとこの解決が失敗するため、Nodeを起動する時点で隔離前の値を組み立てて渡す。
 _MODULE_IMPORT_RE = re.compile(r"^import\s*\{[^}]*\}\s*from\s*\"[^\"]+\";\n", re.MULTILINE)

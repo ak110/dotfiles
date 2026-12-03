@@ -80,7 +80,7 @@ jobs:
               state=$(gh release view "atk-launcher-${TAG#atk-launcher-develop-}" --json isDraft,isPrerelease,assets --jq \
                 '[.isDraft,.isPrerelease,([.assets[].name]|sort|join(" "))]|@tsv') &&
               [[ "$state" == "false"$'\t'"false"$'\t'"$windows_asset $linux_asset" ]]; then
-            echo "同じソースの正式版を使う: $TAG"
+            echo "同じソースの公開リリースを使う: $TAG"
             exit 0
           fi
           if git show-ref --verify --quiet "refs/tags/$TAG"; then

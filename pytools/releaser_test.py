@@ -225,7 +225,7 @@ class TestMainSmoke:
         assert exc_info.value.code == 0
         output = capsys.readouterr().out
         assert f"部分公開 {partial}:" in output
-        assert f"公開済み版: {base}" in output
+        assert f"公開済みタグ: {base}" in output
         assert "not yet distributed" in output and "new change" in output and "shipped" not in output
         assert git_repository.run_git(tmp_path, "show-ref").stdout == before.stdout
         if repository == "pyfltr":
@@ -270,7 +270,7 @@ class TestMainSmoke:
         assert exc_info.value.code == 0
         output = capsys.readouterr().out
         if published:
-            assert "公開済み版: v2.0.0" in output and "未リリースコミット無し" in output
+            assert "公開済みタグ: v2.0.0" in output and "未リリースコミット無し" in output
             assert "部分公開" not in output
         else:
             assert f"部分公開 v2.0.0: 不足 {artifact}" in output
@@ -358,7 +358,7 @@ class TestMainSmoke:
         captured = capsys.readouterr()
         assert "確認済み GitHub Release" in captured.out and "未確認 PyPI（HTTP 503）" in captured.out
         assert "要否は未判定" in caplog.text
-        assert "公開済み版:" not in captured.out and "未リリースコミット (" not in captured.out
+        assert "公開済みタグ:" not in captured.out and "未リリースコミット (" not in captured.out
 
     @pytest.mark.parametrize("tag_state", ["remote-only", "synced", "unreachable"])
     def test_unreleased_uses_reachable_remote_tag(self, tmp_path, monkeypatch, capsys, tag_state) -> None:
@@ -395,7 +395,7 @@ class TestMainSmoke:
             main()
         assert exc_info.value.code == 0
         output = capsys.readouterr().out
-        assert "公開済み版: v1.1.0" in output and "未リリースコミット無し" in output
+        assert "公開済みタグ: v1.1.0" in output and "未リリースコミット無し" in output
         assert "second distributed" not in output
         assert git_repository.run_git(local, "show-ref", "--tags").stdout == refs
         assert len(requests) == 2
@@ -411,7 +411,7 @@ class TestMainSmoke:
         assert exc_info.value.code == 1 and not requests
         assert "履歴を確認できません" in caplog.text
         output = capsys.readouterr().out
-        assert "公開済み版:" not in output and "未リリースコミット (" not in output
+        assert "公開済みタグ:" not in output and "未リリースコミット (" not in output
 
     @pytest.mark.parametrize("movement", ["unchanged", "fast-forward", "checkout"])
     def test_unreleased_refuses_head_movement_during_publication_lookup(
@@ -453,11 +453,11 @@ class TestMainSmoke:
         output = capsys.readouterr().out
         if movement == "unchanged":
             assert exc_info.value.code == 0
-            assert "公開済み版: v1.1.0" in output and "未リリースコミット無し" in output
+            assert "公開済みタグ: v1.1.0" in output and "未リリースコミット無し" in output
         else:
             assert exc_info.value.code == 1
             assert "照会中にHEADが移動しました" in caplog.text and "要否は未判定" in caplog.text
-            assert "公開済み版:" not in output and "未リリースコミット (" not in output
+            assert "公開済みタグ:" not in output and "未リリースコミット (" not in output
         assert git_repository.run_git(tmp_path, "show-ref", "--tags").stdout == refs
 
     def test_expected_error_has_no_traceback(

@@ -48,9 +48,27 @@ _METAPHORICAL = "metaphorical"
 _ABSTRACT = "abstract"
 _CONTRAST = "contrast"
 _VERSION = "version"
-_VERSION_SUBJECT = r"(?:ソフトウェア|プラグイン|パッケージ|配布物|実行ファイル|CLI|SDK|API|ファイルの内容)"
+_VERSION_SUBJECT = (
+    r"(?:ソフトウェア|プラグイン|パッケージ|配布物|実行ファイル|CLI|SDK|API|ツール|ファイルの内容"
+    r"|Claude Code|Codex|agent-toolkit|agent-basics|pyfltr|pytilpack|pnpm|Python|Node\.js|mise)"
+)
 _VERSION_NOUN = r"(?:同じ版|(?:対象|基準|確認|現行|公開|取得|修正)版)"
 _VERSION_OPERATION = r"(?:起動|実行|動か|更新|導入|インストール|ビルド|デプロイ)"
+_VERSION_TERM = "版の定型"
+_SOFTWARE_VERSION_REFERENCE = re.compile(rf"{_VERSION_SUBJECT}`? *の *(?:版|[新旧]版)(?=$|[ はがをにでもと、。・:：])")
+_PLATFORM_VARIANT_SELECTION = re.compile(
+    r" *[はを] *(?:(?:実行する|対応する|対象の) *)?(?:OS|プラットフォーム) *"
+    r"(?:で|に合わせて|ごとに) *(?:選|切り替え)"
+)
+_SELECTION_CLAUSE_END = re.compile(r"[一-龯]*[ぁ-ゖー]*\s*[。．、,；;:：]")
+_PLATFORM_VERSION_ASSIGNMENT = re.compile(
+    r"\s*[A-Za-z][A-Za-z0-9 ._-]*?(?:では|なら|は)\s*(?:バージョン *)?"
+    r"(?P<code>`*)v?[0-9]+(?:\.[0-9]+)+(?P=code)(?=$|[ をに、。・;；])"
+)
+_PREVIOUS_SOFTWARE_FALLBACK = re.compile(
+    rf"{_VERSION_SUBJECT}`? *(?:を|の) *{_VERSION_OPERATION}[^。！？\n]*(?:できな|できず|失敗|見送)"
+    r"[^。！？\n]*[、,] *既存版で(?:続行|起動|実行)"
+)
 _CAUTION_PATTERNS = {
     "受け口": (r"受け口", _METAPHORICAL),
     "トークンを出す口": (r"トークンを出す口", _METAPHORICAL),
@@ -70,9 +88,12 @@ _CAUTION_PATTERNS = {
     "ゲート": (r"ゲート", _METAPHORICAL),
     "単なる": (r"単なる", _CONTRAST),
     "というより": (r"というより", _CONTRAST),
-    "版の定型": (
+    _VERSION_TERM: (
         r"版数と生成物|導入版(?!の)|(?:公開|現行)版と同じバージョン"
+        r"|(?:スタンドアローン|standalone)版"
         rf"|{_VERSION_SUBJECT}の(?:版数|{_VERSION_NOUN})(?!の)"
+        rf"|旧(?:npm|pip|uv|ネイティブ)版(?:の{_VERSION_SUBJECT}|を(?:{_VERSION_OPERATION}|終了|削除))"
+        rf"|{_VERSION_SUBJECT}`? *のバージョン[^。！？\n]*、 *この版(?:を|で){_VERSION_OPERATION}"
         rf"|{_VERSION_SUBJECT}を{_VERSION_OPERATION}"
         r"(?:し(?:て|た(?:後(?:に|は)|ら))?|す(?:る)?(?:前に|と))[、,]? *"
         r"(?:版数|対象版)を(?:確認|記録)(?:し|す|で)"
@@ -99,6 +120,7 @@ _CAUTION_MESSAGES = {
 }
 _TERM_PATTERNS = tuple((name, re.compile(pattern)) for name, pattern in _DENIED_PATTERNS.items())
 _CAUTION_TERM_PATTERNS = tuple((name, re.compile(pattern)) for name, (pattern, _category) in _CAUTION_PATTERNS.items())
+_VERSION_TERM_PATTERNS = tuple(pattern for pattern in _CAUTION_TERM_PATTERNS if _CAUTION_PATTERNS[pattern[0]][1] == _VERSION)
 
 # 計画の列・メタ情報と担当の返却値として保存する名称。周辺の説明も判定する。
 # 「前提を疑う観点」はユーザーが確認で選んだ定義済みの名前
@@ -146,7 +168,19 @@ def _markdown_parser() -> markdown_it.MarkdownIt:
     return markdown_it.MarkdownIt("commonmark").enable("table")
 
 
-def _markdown_fragments(text: str) -> Iterator[tuple[int, str]]:
+def _paragraph_fragments(text: str, start: int) -> Iterator[tuple[int, str, str]]:
+    lines = list(_example_lines(text, start))
+    for index, (line, fragment) in enumerate(lines):
+        following: list[str] = []
+        if "版" in fragment:
+            for expected, (number, content) in enumerate(lines[index + 1 :], start=line + 1):
+                if number != expected:
+                    break
+                following.append(content)
+        yield line, fragment, " ".join(following)
+
+
+def _markdown_fragments(text: str) -> Iterator[tuple[int, str, str]]:
     """Markdownの構造から本文・見出し・表・自作の文を行番号付きで返す。"""
     quote_depth = 0
     for token in _markdown_parser().parse(text):
@@ -156,8 +190,10 @@ def _markdown_fragments(text: str) -> Iterator[tuple[int, str]]:
             quote_depth -= 1
         if quote_depth or token.map is None:
             continue
-        if token.type in {"inline", "html_block"}:
-            yield from _example_lines(token.content, token.map[0] + 1)
+        if token.type == "inline":
+            yield from _paragraph_fragments(token.content, token.map[0] + 1)
+        elif token.type == "html_block":
+            yield from ((line, fragment, "") for line, fragment in _example_lines(token.content, token.map[0] + 1))
         elif token.type in {"fence", "code_block"}:
             start = token.map[0] + (2 if token.type == "fence" else 1)
             if token.info.strip() == "python":
@@ -165,9 +201,9 @@ def _markdown_fragments(text: str) -> Iterator[tuple[int, str]]:
                     fragments = list(_python_fragments(token.content))
                 except SyntaxError, tokenize.TokenError:
                     fragments = list(_example_lines(token.content, 1))
-                yield from ((start + line - 1, fragment) for line, fragment in fragments)
+                yield from ((start + line - 1, fragment, "") for line, fragment in fragments)
             else:
-                yield from _example_lines(token.content, start)
+                yield from ((line, fragment, "") for line, fragment in _example_lines(token.content, start))
 
 
 def _literal_text(node: ast.AST) -> str | None:
@@ -392,15 +428,18 @@ def _mask_term_examples(text: str) -> str:
     return "".join(masked)
 
 
-def _term_fragments(path: pathlib.Path, text: str) -> list[tuple[int, str]]:
+def _term_fragments(path: pathlib.Path, text: str) -> list[tuple[int, str, str]]:
     """語の判定に使う説明文の断片を、保存形式の名称を除いた形で行番号とともに返す。
 
     構文解析と名称の除去は入力ごとに1回だけ行い、失敗対象と警告対象の語の表で同じ断片を共有する。
     """
     text = _mask_term_examples(text)
     if path.suffix == ".md":
-        fragments = _markdown_fragments(text)
-    elif path.suffix == ".py":
+        return [
+            (line, _without_structural_labels(fragment), _without_structural_labels(following) if following else "")
+            for line, fragment, following in _markdown_fragments(text)
+        ]
+    if path.suffix == ".py":
         fragments = _python_fragments(
             text,
             detector_data=path.resolve() == pathlib.Path(__file__).resolve(),
@@ -411,17 +450,37 @@ def _term_fragments(path: pathlib.Path, text: str) -> list[tuple[int, str]]:
         fragments = _toml_fragments(text)
     else:
         fragments = ((index, line) for index, line in enumerate(text.splitlines(), start=1))
-    return [(line, _without_structural_labels(fragment)) for line, fragment in fragments]
+    return [(line, _without_structural_labels(fragment), "") for line, fragment in fragments]
 
 
-def _term_matches(fragments: list[tuple[int, str]], patterns: tuple[tuple[str, re.Pattern[str]], ...]) -> list[tuple[int, str]]:
+def _version_wording_in_context(text: str, following: str) -> bool:
+    if "版" not in text:
+        return False
+    if _PREVIOUS_SOFTWARE_FALLBACK.search(text):
+        return True
+    for match in _SOFTWARE_VERSION_REFERENCE.finditer(text):
+        context = f"{text[match.end() :]} {following}"
+        selection = _PLATFORM_VARIANT_SELECTION.match(context)
+        if selection is None:
+            return True
+        clause_end = _SELECTION_CLAUSE_END.match(context, selection.end())
+        if clause_end and _PLATFORM_VERSION_ASSIGNMENT.match(context, clause_end.end()):
+            return True
+    return False
+
+
+def _term_matches(
+    fragments: list[tuple[int, str, str]], patterns: tuple[tuple[str, re.Pattern[str]], ...]
+) -> list[tuple[int, str]]:
     """断片から指定した語に一致する箇所を行番号とともに返す。"""
-    return sorted({(line, name) for line, fragment in fragments for name, pattern in patterns if pattern.search(fragment)})
-
-
-def _term_target(path: pathlib.Path, roots: list[pathlib.Path]) -> bool:
-    """指定された説明文の範囲へ属するファイルかを返す。"""
-    return not roots or any(path.resolve().is_relative_to(root.resolve()) for root in roots)
+    return sorted(
+        {
+            (line, name)
+            for line, fragment, following in fragments
+            for name, pattern in patterns
+            if pattern.search(fragment) or (name == _VERSION_TERM and _version_wording_in_context(fragment, following))
+        }
+    )
 
 
 def _frontmatter_end(lines: list[str]) -> int:
@@ -749,6 +808,20 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="語の判定を適用するディレクトリまたはファイル。省略時は全入力へ適用する。",
     )
+    parser.add_argument(
+        "--version-only-root",
+        action="append",
+        type=pathlib.Path,
+        default=[],
+        help="バージョンの表記だけを警告するディレクトリまたはファイル（語の判定対象と重なる時は従来の検査を行う）。",
+    )
+    parser.add_argument(
+        "--version-warning-root",
+        action="append",
+        type=pathlib.Path,
+        default=[],
+        help="従来の文体指標に、バージョンの表記の警告だけを加えるディレクトリまたはファイル。",
+    )
     args = parser.parse_args(argv)
 
     diagnostics = _Diagnostics()
@@ -765,20 +838,42 @@ def main(argv: list[str] | None = None) -> int:
                 "文字コードの問題ならUTF-8で保存し直して同じコマンドを再実行する。",
             )
             return 2
-    metrics = [Metrics(path, text) for path, text in contents if path.suffix == ".md"]
+    term_roots = [root.resolve() for root in args.term_root or []]
+    version_roots = [root.resolve() for root in args.version_only_root]
+    version_warning_roots = [root.resolve() for root in args.version_warning_root]
+    full_terms: set[pathlib.Path] = set()
+    version_only: set[pathlib.Path] = set()
+    version_warnings: set[pathlib.Path] = set()
+    for path, _ in contents:
+        resolved = path.resolve()
+        if term_roots and any(resolved.is_relative_to(root) for root in term_roots):
+            full_terms.add(path)
+        elif any(resolved.is_relative_to(root) for root in version_roots):
+            if not path.name.endswith("_test.py"):
+                version_only.add(path)
+        elif any(resolved.is_relative_to(root) for root in version_warning_roots):
+            if not path.name.endswith("_test.py"):
+                version_warnings.add(path)
+        elif not term_roots:
+            full_terms.add(path)
+    metrics = [
+        Metrics(path, text) for path, text in contents if path.suffix == ".md" and (args.report or path not in version_only)
+    ]
     if args.report:
         _print_report(metrics)
         return 0
 
     for path, text in contents:
         try:
-            if _term_target(path, args.term_root or []):
+            if path in version_only or path in version_warnings or path in full_terms:
                 fragments = _term_fragments(path, text)
-                for line, term in _term_matches(fragments, _TERM_PATTERNS):
-                    diagnostics.emit(
-                        path, line, Severity.ERROR, f"「{term}」を説明に使用している。対象と動作が分かる文へ書き直す。"
-                    )
-                for line, term in _term_matches(fragments, _CAUTION_TERM_PATTERNS):
+                if path in full_terms:
+                    for line, term in _term_matches(fragments, _TERM_PATTERNS):
+                        diagnostics.emit(
+                            path, line, Severity.ERROR, f"「{term}」を説明に使用している。対象と動作が分かる文へ書き直す。"
+                        )
+                cautions = _CAUTION_TERM_PATTERNS if path in full_terms else _VERSION_TERM_PATTERNS
+                for line, term in _term_matches(fragments, cautions):
                     diagnostics.emit(
                         path,
                         line,

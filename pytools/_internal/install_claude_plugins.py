@@ -37,15 +37,13 @@ _PLUGIN_CACHE_REQUIRED_FILES: tuple[str, ...] = (".claude-plugin/plugin.json",)
 _PYTHON_RUNTIME_PLUGIN_NAMES: frozenset[str] = frozenset({"agent-toolkit", "agent-toolkit-agy", "agent-toolkit-codex"})
 _PYTHON_RUNTIME_PLUGIN_CACHE_REQUIRED_FILES: tuple[str, ...] = ("scripts/launch.py", "scripts/launch.py.lock")
 
-# directory型marketplaceからの導入で、主作業ツリーのgitignore対象ごと版ディレクトリへ複製される開発用の生成物。
-# `.venv`は主作業ツリーの開発環境の実バイトの複製（版ごとに約0.9G）で、pluginの実行は`scripts/launch.py`が
-# 共有の依存環境を使うため参照しない。`agent-toolkit/scripts/atk-hook`の`_COPY_IGNORE`から、
-# 実行時にも生成される`__pycache__`を除いた集合。
+# directory型marketplaceはgitignore対象も導入先へ複製する。導入先ごとに約0.9Gの開発用.venvが増える。  pyfltr: allow-comment
+# 実行側の`scripts/launch.py`は共有の依存環境を使い、開発用.venvを参照しない。  pyfltr: allow-comment
+# `atk-hook`の`_COPY_IGNORE`から、実行中にも作られる`__pycache__`を除く。  pyfltr: allow-comment
 _PLUGIN_CACHE_DEVELOPMENT_ARTIFACTS: tuple[str, ...] = (".venv", ".mypy_cache", ".hypothesis", ".pytest_cache", ".ruff_cache")
 
-# 配布rootにuvのプロジェクトを置いた旧版の`make sync`とpyfltrの検査が、配布元の作業ツリーへ作った仮想環境（約1GB）。
-# 現行版はどの経路でも作らず参照もしないが、directory型marketplaceからの導入は配布元をgitignore対象ごと
-# 版ディレクトリへ複製するため、残っている間は導入のたびに複製と`_remove_development_artifacts`の削除が続く。
+# 配布ルートにuvプロジェクトを置く構成で、`make sync`とpyfltrの検証が作成した仮想環境（約1GB）。  pyfltr: allow-comment
+# 共有の依存環境を使う構成では参照しないが、配布元に残っていると導入のたびに複製される。  pyfltr: allow-comment
 _STALE_SOURCE_ENVIRONMENT = Path("agent-toolkit/.venv")
 
 # インストール済みかつ`enabledPlugins`で`false`にされておらず有効なものを `run()` 中に `claude plugin disable` で無効化する。
@@ -76,7 +74,7 @@ _AUTO_ENABLED_PLUGIN_IDS: frozenset[str] = frozenset(
 def run() -> post_apply_outcome.PostApplyOutcome:
     """Claude Code pluginをインストール・更新し、ユーザーへ案内する推奨コマンドを結果へ含める。
 
-    管理対象pluginを目標の版へ導入できない場合は警告してスキップし、導入済みpluginの有効・無効の設定不一致は失敗と数える。
+    管理対象pluginを目標のバージョンへ導入できない場合は警告してスキップする。有効・無効の設定不一致は失敗と数える。
     外部marketplaceのpluginの自動無効化（設定の書き換え）の失敗は失敗と数える。
     稼働中の参照を守るためにplugin cacheの修復を延期した場合は延期と数える。
     """
@@ -202,14 +200,13 @@ def _sync_plugins(
     # user scope のバージョン辞書を取得
     installed = _extract_plugin_version_map(raw_data)
 
-    # 同版の編集はplugin updateが反映しないため、内容差がある場合にinstallで同期する。
+    # plugin updateは同じバージョン内の変更を反映しないため、内容差があればinstallで同期する。
     is_directory_type = claude_marketplace.is_directory_type_registered()
     if is_directory_type and _remove_stale_source_environment(dotfiles_root):
         any_change = True
 
-    # 旧 GitHub 型が残存する環境では、インストール済みプラグインにバージョン不一致があるときだけ
-    # marketplace メタデータを refresh する (CLI 起動コスト節約)。
-    # directory 型では refresh は validation のみでキャッシュ同期しないため呼ばない。
+    # GitHub型marketplaceでは、不一致がある時だけメタデータを更新してCLIの起動を減らす。  pyfltr: allow-comment
+    # directory型ではrefreshでキャッシュが同期されない。  pyfltr: allow-comment
     if not is_directory_type and any(
         name in installed and installed[name] != target for name, target in target_versions.items() if target
     ):
@@ -786,7 +783,7 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
             logger.warning(
                 log_format.format_status(
                     name,
-                    f"現行版の保持者記録を失効できず修復を延期: {error}。"
+                    f"導入済みキャッシュの保持者記録を失効できず修復を延期: {error}。"
                     "導入先の書込権限を確認してupdate-dotfilesを再実行してください。",
                 )
             )
@@ -841,10 +838,10 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
 
 
 def _remove_development_artifacts(name: str) -> tuple[bool, int, bool]:
-    """導入先の版ディレクトリから、主作業ツリー由来の開発用生成物を削除する。 pyfltr: allow-comment
+    """導入先のキャッシュから、主作業ツリー由来の開発用生成物を削除する。 pyfltr: allow-comment
 
     戻り値は（1件以上削除したか、削除に失敗した件数、参照中のため保持したか）。
-    削除は対象pluginのcacheに属する版の直下で、symlinkでないディレクトリに限る。
+    削除は対象pluginのキャッシュ直下で、symlinkでないディレクトリに限る。
     導入先を確認できない場合は`_ensure_plugin_cache_complete`が報告するため、ここでは何もしない。
     """
     cache_dir = _plugin_cache_directory(name)
@@ -858,9 +855,7 @@ def _remove_development_artifacts(name: str) -> tuple[bool, int, bool]:
     if not targets:
         return False, 0, False
     processes = claude_plugin_references.scan()
-    # セッションは版ディレクトリのhook・skillを使うが開発用生成物は使わないため、
-    # 稼働中のセッションを保持の理由にしない。生成物のパスを参照するプロセスと、
-    # 参照先を取得できないClaude Codeのプロセスがある間は保持する。
+    # セッションは開発用生成物を使わないため、稼働中というだけでは保持しない。  pyfltr: allow-comment
     removed = False
     failed = 0
     held = False
@@ -895,7 +890,7 @@ def _remove_development_artifacts(name: str) -> tuple[bool, int, bool]:
 
 
 def _remove_stale_source_environment(dotfiles_root: Path) -> bool:
-    """配布元の作業ツリーに旧版が残した仮想環境を、参照するプロセスが無ければ導入の前に削除する。
+    """配布元に残った仮想環境を、参照するプロセスが無ければ導入の前に削除する。
 
     削除できない場合も導入は続け、複製後の`_remove_development_artifacts`が導入先から回収する。
     """
@@ -908,7 +903,7 @@ def _remove_stale_source_environment(dotfiles_root: Path) -> bool:
         logger.warning(
             log_format.format_status(
                 "plugins",
-                f"旧版が作った配布元の仮想環境 {short} を参照中のため削除を延期しました（{'、'.join(references)}）。"
+                f"配布元の仮想環境 {short} を参照中のため削除を延期しました（{'、'.join(references)}）。"
                 "更新担当は参照の終了を待って`update-dotfiles`を再実行する。",
             ),
         )
@@ -919,22 +914,22 @@ def _remove_stale_source_environment(dotfiles_root: Path) -> bool:
         logger.warning(
             log_format.format_status(
                 "plugins",
-                f"旧版が作った配布元の仮想環境 {short} を削除できません: {error}。"
+                f"配布元に残った仮想環境 {short} を削除できません: {error}。"
                 "権限と使用中のプロセスを確認して`update-dotfiles`を再実行する",
             ),
         )
         return False
-    logger.info(log_format.format_status("plugins", f"旧版が作った配布元の仮想環境を削除しました: {short}"))
+    logger.info(log_format.format_status("plugins", f"配布元に残った仮想環境を削除しました: {short}"))
     return True
 
 
 def _verify_target_plugins(
     target_versions: dict[str, str], failed_operations: dict[str, str], expected_enabled: dict[str, bool]
 ) -> None:
-    """管理対象pluginのuser scopeの版と、明示的な無効化を含む有効設定を検証する。
+    """管理対象pluginのuser scopeでのバージョンと、明示的な無効化を含む有効設定を検証する。
 
     `failed_operations`は同じ回に失敗した`claude plugin install`・`update`（plugin名から操作への対応）で、
-    実体の検証結果と併せて1つの例外へまとめる。CLIが成功終了しても版が変わらない場合は版の不一致で検出する。
+    実体の検証結果と併せて1つの例外へまとめる。CLIが成功しても導入済みバージョンが目標と異なる場合は報告する。
     """
     raw_data: object = _read_installed_plugins_from_file()
     if raw_data is None:
@@ -966,7 +961,7 @@ def _verify_target_plugins(
     if missing:
         failures.append(f"未インストール: {', '.join(missing)}")
     if mismatched:
-        failures.append(f"版不一致: {', '.join(mismatched)}")
+        failures.append(f"バージョン不一致: {', '.join(mismatched)}")
     if setting_mismatches:
         failures.append(f"enabledPlugins の設定不一致: {', '.join(setting_mismatches)}")
         raise claude_plugin_settings.PluginSettingsError(

@@ -94,7 +94,7 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
         # ~/.local/bin/atk-serve へ改名した際に旧名の削除が漏れて残存していた。
         # dotfiles ホストでは ~/dotfiles/agent-toolkit/scripts（Linux は .chezmoi-source/dot_bashrc、
         # Windows は pytools/_internal/setup_bin_path.py）が PATH へ登録されるため、PATH の先頭側にある
-        # ~/.local/bin 配下の atk は作業ツリー版を覆い隠す。atk.cmd は install-claude.ps1 が同じ位置へ
+        # ~/.local/bin 配下の atk は作業ツリーの起動部分を覆い隠す。atk.cmd は install-claude.ps1 が同じ位置へ
         # 生成する Windows 版ラッパーであり、同じ理由で除去する。atk-serve と atk-hook は対象外とする。
         cleanup_paths.RemovedPath(Path("atk"), datetime.date(2026, 9, 26)),
         cleanup_paths.RemovedPath(Path("atk.cmd"), datetime.date(2026, 9, 26)),

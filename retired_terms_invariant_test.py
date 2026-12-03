@@ -88,7 +88,7 @@ _NAMING_EXTRA_ALLOWED: dict[str, tuple[_AllowedLocation, ...]] = {
     ),
     "鮮度情報": (_AllowedLocation("agent-toolkit/agent_toolkit/_atk/wi/cli_read_parsers.py"),),
     "自律実行": (
-        # ユーザーの設定から取り除く旧版の文面と一致させる文字列
+        # ユーザーの設定から取り除く以前の規範の文面と一致させる文字列
         _AllowedLocation("pytools/_internal/update_claude_settings.py"),
     ),
     "振り返り担当": (_AllowedLocation("docs/development/design-session-review*.md", "振り返り担当"),),

@@ -211,8 +211,8 @@ async def test_single_shot_ssh_launches_plans_helper_and_reports_failure(monkeyp
     """計画ファイル画面の単発SSHは、計画ファイル画面のヘルパーを要求全体で30秒の上限の内で起動し、失敗を標準エラー付きで示す。
 
     計画ファイル画面のbootstrap・op・argsと要求全体の上限を共通の起動へ渡すことを確かめる。
-    共通の起動は版の照会と全ての試行で要求の期限を共有し、最初の起動の試行が上限のほぼ全てを受け取る。
-    共通の起動のPythonの版、依存、起動し直しと期限は、serve/remote_test.pyが独立した期待値で検証する。
+    共通の起動はPythonのバージョン照会と全ての試行で要求の期限を共有し、最初の起動の試行が上限のほぼ全てを受け取る。
+    共通の起動のPythonのバージョン、依存、起動し直しと期限は、serve/remote_test.pyが独立した期待値で検証する。
     """
     sent: list[tuple[list[str], float]] = []
 

@@ -54,7 +54,7 @@ def integration_input(
         or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
         for name, revision in revisions.items()
     ):
-        raise ValueError("wi_revisionsにはWIファイル名と同期済みGitの完全な更新版の対応を指定する")
+        raise ValueError("wi_revisionsにはWIファイル名と本文のリビジョン（同期済みGitの完全OID）の対応を指定する")
     verification_timeout = manifest.get("verification_timeout")
     if verification_timeout is not None and (
         isinstance(verification_timeout, bool)
@@ -415,7 +415,7 @@ def verify(
 
 
 def atk_script(*arguments: str) -> list[str]:
-    # 統合先cwdやPATH上の旧プラグインへ版を切り替えず、現在のCLIと同じ実体・依存環境を使う。
+    # 統合先cwdやPATH上のプラグインへ切り替えず、現在のCLIと同じ実体・依存環境を使う。
     root = pathlib.Path(__file__).resolve().parents[2]
     source = (
         f"import sys; sys.path.insert(0, {str(root)!r}); from agent_toolkit import atk; "

@@ -639,7 +639,7 @@ def test_removes_installed_unused_plugin_and_returns_notice(plugin_env: Path, mo
 def test_running_codex_session_defers_unused_plugin_removal(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """不要pluginも稼働中のCodexセッションが参照し得る間は除去せず、延期として案内する。
 
-    除去は旧版の回収と同じくplugin実体を消すため、更新と同じ参照の判定（`session`の役割）に従う。
+    除去は古いキャッシュの回収と同じくplugin実体を消すため、更新と同じ参照の判定（`session`の役割）に従う。
     """
     unused_state = {
         "installed": [

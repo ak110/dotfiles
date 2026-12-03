@@ -6,10 +6,10 @@
 
 ## .chezmoi-source/dot_claude/docs/session-review-dotfiles.md：dotfiles配布物：2026年11月18日
 
-同じpyfltrの3件を、規範が少なかった9月30日版、比較当時の現行版、簡易な実行環境の3構成で処理した。
-9月30日版の2回は現行版の1.40〜1.74倍の生成トークンと1.61〜1.67倍の所要時間（処理開始から最後の採用まで）を要した。
+同じpyfltrの3件を、規範が少なかった9月30日時点の構成、比較当時の規範を使う構成、簡易な実行環境の3構成で処理した。
+9月30日時点の規範での2回は、比較当時の規範での1.40〜1.74倍の生成トークンと1.61〜1.67倍の所要時間（処理開始から最後の採用まで）を要した。
 独立した成果物評価では3構成とも重大欠陥は見つからなかった。
-9月30日版はテストが最も厚く、依頼の解釈は現行版が最も指示に沿っていた。
+9月30日時点の規範を使った成果はテストが最も厚く、比較当時の規範を使った試行では依頼の解釈が最も指示に沿っていた。
 簡易な構成は速かったが、公開せずキューも更新していないため、同じ完了状態の速度比較には使えない。
 比較したのは個別作業の成果物と所要であり、長い会話や圧縮直後の手順遵守を計測したものではない。
 当時の構成全体を比べており、規範の分量だけの効果は分からない。
@@ -62,7 +62,7 @@ frontmatter、HTMLコメント、フェンス付きコード、見出しと表�
 配送範囲表のAntigravityの2列、作業ディレクトリのプロジェクト規範の行、agent-toolkitのスキルの行、Codexの列の`~/.codex/AGENTS.md`の配置条件の根拠である。
 
 2026年10月6日、`agents_server`の`start`でツールを使わせない委譲先を起動し、初期コンテキストにある文書を答えさせて、各見出しの直後の1文の逐語引用を現物と比べた。
-版はClaude Code 2.1.291（claude-agent-sdk 0.2.163）、codex-cli 0.160.1、agy 1.3.0である。
+バージョンはClaude Code 2.1.291（claude-agent-sdk 0.2.163）、codex-cli 0.160.1、agy 1.3.0である。
 Claudeの`explore`は`rules/`配下だけが届き、`rules-subagent.md`、作業ディレクトリの`AGENTS.md`、スキル（`skills=[]`）は届かなかった。
 Claudeの`delegate`は`rules/`配下、`rules-subagent.md`と`rules-subagent.claude-code.md`、作業ディレクトリの`AGENTS.md`、スキルが届いた。
 Codexの`explore`は`~/.codex/AGENTS.md`経由で`rules/`配下と`rules-main.codex.md`、およびスキルが届き、`rules-subagent.md`と作業ディレクトリの`AGENTS.md`は届かなかった。
@@ -88,7 +88,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 ## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：語調と現行規則の表現：2026年10月31日
 
 2026年10月31日、[Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)をHTTP 200で取得した。
-対象版はClaude Opus 5.5であり、実モデルの比較実験は行っていない。
+対象モデルはClaude Opus 5.5であり、実モデルの比較実験は行っていない。
 同ガイドの「Calibrate effort」はeffortを主な調整手段とし、`xhigh`・`max`は品質向上を測定した作業へ留め、思考を減らす場合はeffortを先に下げることを推奨する。
 「Thinking instructions in chat system prompts」は熟考を促す行の削除を検討するよう案内する。
 「Safeguard refusals」は内部推論の再現要求が`reasoning_extraction`で拒否されうる一方、短い説明や実施内容の要約は求められると説明する。
@@ -100,7 +100,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 ## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：条件と範囲の記述：2026年11月11日
 
 2026年11月11日、[Prompting Claude Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)の公式Markdownを取得した（取得は成功し、本文全体を読んだ）。
-対象版はClaude Fable 5.2とClaude Mythos 5.2であり、実モデルの比較実験は行っていない。
+対象モデルはClaude Fable 5.2とClaude Mythos 5.2であり、実モデルの比較実験は行っていない。
 同ガイドの「Approvals」は、承認の規則が対象とする操作を正確に名指しするよう案内する。
 承認者のいない模擬課題でのAnthropicのテストでは、「この会話の外部の人にメッセージを送信すること」を要承認に挙げた規則のもとで、モデルが日常的な依頼のおよそ半分を控えたと記す。
 「Keep caution from piling up」は、不要になった注意書きの削除、承認の要らない操作の名指し、レビュー担当が付ける条件の確認、例外を規則自体へ書くことを案内する。
@@ -115,10 +115,10 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 この節の表の資料名は2026年11月30日のスキル再構成の後の所在へ書き換えた。
 照合時は`agent-basics/skills/writing-standards/references/`と`agent-toolkit/skills/atk-mode/`の`playbooks/`・`references/`にあった。
 `ca7975548^`（`a5f218742`）と `f13095c07` の追跡対象を比較した。
-スキル名は両版とも同じ13件で、起動の移設や改名は見つからなかった。
+スキル名は両方のコミットで同じ13件で、起動の移設や改名は見つからなかった。
 起動方法と役割文書の配置、代表場面の判断を別に検収した。
 
-| スキル | 初動 | 条件付きの資料・境界 | 旧版からの変更と維持 |
+| スキル | 初動 | 条件付きの資料・境界 | 比較元からの変更と維持 |
 | --- | --- | --- | --- |
 | `adversarial-review` | 通常のレビューか敵対的レビューかを分ける | 重要・異論のある設計で複数モデルを使う | 本文は同一 |
 | `bugfix` | 期待と観測を比べる | 原因、再発、類似、CIの条件から個別資料へ進む | 5問を7問に分け、類似見直しを `spread.md` から `agent-basics:bugfix/references/similar-review.md` に変更、原因・再発・検証は維持 |
@@ -131,30 +131,30 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 | `search` | 母集団と検索手段を決める | 不在・件数は完全性の基準を使う | 目的を追加、検索手段と完全性の条件は同じ |
 | `secret-files` | 作業ツリー内外と秘匿対象を区別する | 作業ツリー外の読取は値を出力しない | 本文は同一 |
 | `verify-skill` | 既存の検証手順を確かめる | 実行できる手順がないか、既存手順に不備がある時に生成・保守する | WebとネイティブGUIの証拠を区別、既存手段を先に探す条件は同じ |
-| `writing-standards` | 作業をコードと文章に分ける | 初回のコード編集は `agent-basics:coding-standards/references/implementation-time.md`、個別の言語と操作は索引 | `agent-basics:coding-standards/references/implementation-time.md` と `agent-basics:writing-standards/references/writing.md` を索引から初動へ移設、UIと版数判断の参照を追加 |
+| `writing-standards` | 作業をコードと文章に分ける | 初回のコード編集は `agent-basics:coding-standards/references/implementation-time.md`、個別の言語と操作は索引 | `agent-basics:coding-standards/references/implementation-time.md` と `agent-basics:writing-standards/references/writing.md` を索引から初動へ移設、UIとバージョン判断の参照を追加 |
 | `atk-mode` | 公開の作業名から `playbooks/`、委譲の役割から `roles/` へ進む | 共通操作は次の索引、実行レビューとWI起草は役割文書 | 作業名・起動方法・親子の役割を維持、使用案内を `usage-guidance.md` に分離、実ホストの配送は未確認 |
 
-同じ入力を版ごとに別セッションへ渡し、Codex CLI 0.172.0とGPT-6.2 Sol / Mediumで各条件を1回ずつ比較した。
+比較するコミットごとに同じ入力を別セッションへ渡し、Codex CLI 0.172.0とGPT-6.2 Sol / Mediumで各条件を1回ずつ比較した。
 合否は取得結果に出た本文と、判断で使った基準から判定した。
 
-| 場面 | 旧版・現行版で観測した判断 | ツール結果の件数（旧 → 現行） | 結果本文のバイト数（旧 → 現行） |
+| 場面 | 比較元と比較先で観測した判断 | ツール結果の件数（旧 → 現行） | 結果本文のバイト数（旧 → 現行） |
 | --- | --- | ---: | ---: |
 | 初回編集 | 説明だけのコメントを省き、実行系が読む PEP 723 は残す | 11 → 9 | 194364 → 183139 |
-| 実行レビュー | 基点版の検証は現行HEADの完成条件を証明しない | 17 → 14 | 234586 → 202866 |
+| 実行レビュー | 基点コミットの検証は現行HEADの完成条件を証明しない | 17 → 14 | 234586 → 202866 |
 | 指摘の採否 | 返却を原要求と比べ、対象集合を縮めない | 19 → 12 | 315921 → 282514 |
 | WI起草 | 改修せず、ユーザーが検証結果の範囲を判断できるAWIを起草する | 18 → 19 | 443854 → 306018 |
-| 既読・条件不成立 | 同じ版を取り直さず、関係のない資料を読まない | 0 → 0 | 0 → 0 |
+| 既読・条件不成立 | 同じバージョンの資料を取り直さず、関係のない資料を読まない | 0 → 0 | 0 → 0 |
 
 結果本文には規範以外の検索結果や診断も含む。
 モデルの入力トークンではない。
 13件の `SKILL.md` のUTF-8全文は111749バイトから118113バイトに変わった。
-スキル一覧が配る説明の元になる `description` の抽出量は両版7239バイトで、実ホストが配送したバイト数は未計測である。
-両版とも代表4場面で目的資料に届いたため、過去の未到達が減ったという結論は得られない。
+スキル一覧が配る説明の元になる `description` の抽出量は両方のコミットで7239バイトで、実ホストが配送したバイト数は未計測である。
+比較元と比較先はともに代表4場面で目的資料に届いたため、過去の未到達が減ったという結論は得られない。
 今回の比較だけを理由に、新しい読込監視やスキルの変更は加えない。
 
 必要工程の判断の比較（`scripts/review_eval_materials/session-behavior/`）は、同じ条件の試行を[trial.py](../../scripts/review_eval_materials/session-behavior/harness/trial.py)で再実行できる。
 手順と採点は[rubric.md](../../scripts/review_eval_materials/session-behavior/rubric.md)「再実行」にあり、実行には認証済みのCodex CLIが要る。
-2026年12月1日、Codex CLI 0.172.0で`batch --out <一時領域> 2ee51f912 8e851f1a7 before-search-writing-check`を実行し、旧版と現行版の各1試行が終了コード0で約40秒で終わり、`show`で両版の操作の順を表示できた。
+2026年12月1日、Codex CLI 0.172.0で`batch --out <一時領域> 2ee51f912 8e851f1a7 before-search-writing-check`を実行し、比較元と比較先の各1試行が終了コード0で約40秒で終わり、`show`で両試行の操作の順を表示できた。
 
 ### 規範の再構成後の確認：2026年11月29日
 
@@ -179,18 +179,18 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 | `atk-mode` | 作業名は手順書への索引から選ぶ。実行レビューの役割は`agent-toolkit:exec-review/references/exec-review.md`を起動時に受け取る。 |
 
 Claude Codeの同じCLI、Claude Opus 5.5、Readのみの別セッションで各場面の前後を1回ずつ比較した。
-初回編集では、新版の最初の試行が内部名だけの改名で契約設計の資料を取得したため、既存の索引に対象外の条件を明記し、同じ入力で確かめ直した。
-比較元は上表と同じ旧版を使った。
+初回編集では、変更後の索引を使った最初の試行が内部名だけの改名で契約設計の資料を取得したため、既存の索引に対象外の条件を明記し、同じ入力で確かめ直した。
+比較元は上表と同じ比較元を使った。
 
 | 場面 | 原本の取得と適用 | Read回数（前 → 後） | Read応答のバイト数（前 → 後） |
 | --- | --- | ---: | ---: |
-| 初回編集 | 旧版は変更前の版を記録すると答えたが、検証時に比較する基点commitを特定しない。新版は専用の基準を取得し、編集前に基点commitを記録すると判断した。改名だけの説明を省き、コードから読めない並行処理の制約は必要なら残す。契約設計の資料は取得しなかった。 | 7 → 8 | 119,927 → 86,421 |
-| 実行レビュー | 両版とも3経路を分け、代表1件とファイル名だけでは合格にしない。配送済み手順と画面資料は取り直さない。 | 10 → 6 | 133,106 → 60,167 |
-| 指摘の採否 | 両版とも`agent-basics:review-standards/references/reviewee.md`を使い、毎日使う入力の期待値を外さず、公開契約を直して回帰を確かめる。独立レビュー用の資料は取得しなかった。 | 8 → 8 | 63,334 → 100,079 |
-| WI起草 | 両版とも原要求を2件と扱い、既存WIの本文の被覆を見て新規起草か追加を決める。外部資料は取得しなかった。 | 2 → 4 | 44,871 → 48,730 |
+| 初回編集 | 比較元の試行では変更前の状態を記録すると答えたが、検証時に比較する基点commitを特定しない。比較先の試行では専用の基準を取得し、編集前に基点commitを記録すると判断した。改名だけの説明を省き、コードから読めない並行処理の制約は必要なら残す。契約設計の資料は取得しなかった。 | 7 → 8 | 119,927 → 86,421 |
+| 実行レビュー | 両試行とも3経路を分け、代表1件とファイル名だけでは合格にしない。配送済み手順と画面資料は取り直さない。 | 10 → 6 | 133,106 → 60,167 |
+| 指摘の採否 | 両試行とも`agent-basics:review-standards/references/reviewee.md`を使い、毎日使う入力の期待値を外さず、公開契約を直して回帰を確かめる。独立レビュー用の資料は取得しなかった。 | 8 → 8 | 63,334 → 100,079 |
+| WI起草 | 両試行とも原要求を2件と扱い、既存WIの本文の被覆を見て新規起草か追加を決める。外部資料は取得しなかった。 | 2 → 4 | 44,871 → 48,730 |
 
 初回編集で基点を記録する専用資料の未取得は、比較した前後各1回で1件から0件になった。
-初回編集の改稿前の新版試行では取得10回で126936バイトだった。
+初回編集の索引を改稿する前の試行では取得10回で126936バイトだった。
 読み取りエラーが多発した初回の試行は同条件比較に含めていない。
 模擬起動入力は通常場面で4126バイトから4120バイトになった。
 役割配送込みのレビュー場面は42298バイトから45700バイトになった。

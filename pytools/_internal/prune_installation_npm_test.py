@@ -189,7 +189,7 @@ def test_minimal_retains_old_npm_launchers(tmp_path, monkeypatch, caplog, provid
         assert ["/fixture/mise", "uninstall", "--all", "node"] not in calls
         assert ["/fixture/mise", "prune", "-y"] not in calls
     assert "PATHで先に解決される間" in caplog.text
-    assert "正規版はfullモードで導入する" in caplog.text
+    assert "公式配布のCLIはfullモードで導入する" in caplog.text
     assert "uninstall --global @openai/codex" in caplog.text
 
 

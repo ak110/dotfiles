@@ -141,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--review-static",
         metavar="BASE",
-        help="着手時の版からHEADまでに変わったファイルへ初回実行レビュー前の型・lintを実行する。",
+        help="着手時のコミットからHEADまでに変わったファイルへ初回実行レビュー前の型・lintを実行する。",
     )
     parser.add_argument(
         "--verify-run",
@@ -173,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.files and not any(mode is not None and mode is not False for mode in modes):
         parser.error("検査する変更パスを指定する")
     if args.review_static is not None and (args.files or args.consumer_review is not None):
-        parser.error("--review-staticには着手時の版だけを指定する")
+        parser.error("--review-staticには着手時のコミットだけを指定する")
     if args.against is not None and not (args.consumer_tests or args.verify_run is not None or args.check_argv is not None):
         parser.error("--againstには--consumer-tests、--verify-run、--check-argvのいずれかを指定する")
     if args.verify_run is not None and args.against is None:
@@ -398,7 +398,7 @@ def _run_review_static(root: pathlib.Path, executable: str, base: str) -> int:
     for comparison in ([], ["--cached", "HEAD"]):
         result = git_command.run(["diff", "--quiet", *comparison, "--"], root, timeout=_QUERY_TIMEOUT_SECONDS)
         if result.returncode == 1:
-            raise ValueError("追跡ファイルに未commitの差分がある。初回実行レビューへ渡す版を確定してから再実行する")
+            raise ValueError("追跡ファイルに未commitの差分がある。初回実行レビューへ渡す対象コミットを確定してから再実行する")
         result.check_returncode()
     commit = (
         git_command.run(
@@ -484,7 +484,9 @@ def _check_planned_argv(value: str, review: object, *, base: str | None = None) 
             action = "表示した必要試験と対象パスを予定argvへ加え、run/ciを使って--check-argvを再実行する。"
         print(f"次の操作: {action}", file=sys.stderr)
         return 1
-    print("予定argvと必須試験範囲は適合。実runの成功・版・cwd・HEAD/index・実行後不変は未確認。verify-runで確認する。")
+    print(
+        "予定argvと必須試験範囲は適合。実runの成功・pyfltrのバージョン・cwd・HEAD/index・実行後不変は未確認。verify-runで確認する。"
+    )
     return 0
 
 

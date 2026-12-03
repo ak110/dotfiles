@@ -402,7 +402,7 @@ jobs:
     timeout-minutes: 2
     steps:
       # masterの必須チェックを通じて、先にplugin-versionの合格を要求する。
-      - name: master向けのプラグイン版数検査の成功を確認
+      - name: master向けのプラグインバージョン検査の成功を確認
         if: github.event_name == 'pull_request'
         env:
           PLUGIN_VERSION_RESULT: ${{ needs.plugin-version.result }}
@@ -411,7 +411,7 @@ jobs:
         with:
           fetch-depth: '0'
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-      - name: statuslineの版数とタグを検査
+      - name: statuslineのバージョンとタグを検査
         working-directory: ${{ github.workspace }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -426,7 +426,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: '0'
-      - name: 配布プラグインの版数据置きを検査
+      - name: 配布プラグインのバージョン据置きを検査
         working-directory: ${{ github.workspace }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}

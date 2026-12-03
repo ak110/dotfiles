@@ -53,7 +53,7 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 
 1. `atk run-script research-sources`で未読の変更履歴とX投稿を取得する。
    各`model_sources`は`since`より後を無料で調べる（`agent-basics:fetch-sources`）。
-   週次Xの有料送信は[週次専用の承認残額を登録した1ホスト](https://github.com/ak110/dotfiles/blob/develop/docs/guide/claude-code-guide.md#週次xの承認残額を登録する)に限り、取得できなければ理由と再開条件を報告する。
+   週次Xの有料送信は[週次専用の承認残額を登録した1ホスト](https://github.com/ak110/dotfiles/blob/develop/docs/guide/claude-code-features.md#週次xの承認残額を登録する)に限り、取得できなければ理由と再開条件を報告する。
 2. 固定の変更履歴（`changelog:*`と`web:antigravity`）は全未読バージョンを読み、`truncated`なら`url`の原本を確認し、公式の詳細履歴へのリンクがあればたどる。
    読めないバージョンは理由を記録する。
 3. `research-sources` の取得結果で `comparison_required: false` のバージョン番号の更新だけを事前に除く（本文が空かバージョン番号だけ）。
@@ -87,7 +87,8 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
    `agent-basics:harden-from-history`「手順」の範囲と材料の決め方を使い、重複、肥大化、使われなくなった機構の根拠を整理する。
    結合の観測例: WIの実装commitで同時に変わるファイルの組（co-change）を`git log`で集計し、同じ要求の変更が繰り返し波及する組の理由を確かめる。
    読み手の判断に影響する不一致が疑われる時は、`docs/development/`やエージェント向け文書を現行のコード・設定と比べる方法もある。
-   今の要件と制約で最初から設計するなら存在しない層・抽象・互換ラッパー・旧実装を洗い出し、外部の呼び出し元が不明な旧機能は調査した範囲を添え、削除可否をユーザーが判断する候補として報告用UWIへ挙げる。
+   今の要件と制約で最初から設計するなら存在しない層・抽象・互換ラッパー・置き換え前の実装を洗い出す。
+   外部の呼び出し元が不明な置き換え前の機能は調査した範囲を添え、削除可否をユーザーが判断する候補として報告用UWIへ挙げる。
    型・lint・テストで設計規約を守る案も含め、是正案はQCDの改善が見込める時だけ出す。
    点検したリポジトリごとに完全なcommit OIDを報告に残す。
 
@@ -117,7 +118,7 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 範囲は `agent-toolkit:` に `review-session architecture` または `review-session ui-sweep` を連結した1引数とする。
 報告先は起動入力の値を使う。
 原稿のfrontmatterには `run_skill_report: true` を指定する。
-対象なし・指摘なしでもその結果と範囲、点検または比較した版を記す。
+対象なし・指摘なしでもその結果と範囲、点検または比較したコミットや製品のバージョンを記す。
 途中の失敗は対象なし・指摘なしとして報告しない。
 提案があれば識別子（例: `P1`）、観測した劣化・崩れ、是正案を記す。
 境界に原因がある設計の提案例（`github.com/ak110/dotfiles`の`agent-toolkit/agent_toolkit/_atk/`配下）: UWI本文のどの行を問いとするかを、`atk wi`と`atk serve`が別々の規則で選んでいる。

@@ -139,7 +139,7 @@ def return_state(text: str | None, role: Role) -> str:
         return "cannot_continue:" + (classes[0] if classes[0] in _VALID_CLASSIFICATIONS else "invalid")
     if _SUCCESS_LINE in (lines[0], lines[-1]) or any(lines[0].startswith(head) for head in role.result_heads):
         return "completed"
-    # 役割の結果の固定行は版ごとに変わるため、照合できなくても未完了と断定しない。  # pyfltr: allow-comment
+    # 役割の結果の固定行は役割文書の改訂で変わるため、照合できなくても未完了と断定しない。  # pyfltr: allow-comment
     return "unknown" if role.task or role.name == "shell" else "no_success_line"
 
 

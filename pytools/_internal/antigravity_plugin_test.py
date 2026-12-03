@@ -83,7 +83,7 @@ def _source(tmp_path: Path) -> Path:
 def test_sync_delivers_native_plugin_and_repairs_drift(source: Path) -> None:
     """root配置、全6イベント、MCP、常時ロードの規則を生成しないこと、および再同期を同時に確認する。"""
     target = source / "agent-toolkit-agy"
-    # 旧版が生成した常時ロードの規則は、同期が配布物の集合から外れたファイルとして消す。
+    # 従来のプラグイン同期処理が生成した常時ロードの規則は、同期が配布物の集合から外れたファイルとして消す。
     legacy_rules = target / "rules"
     legacy_rules.mkdir(parents=True)
     (legacy_rules / "AGENTS.md").write_text("旧い常時規範\n", encoding="utf-8")

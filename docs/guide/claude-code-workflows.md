@@ -74,7 +74,7 @@ Claude Codeで常駐実行を起動するとIDなしの予約では会話を起�
 `atk wi process-loop status`で直近の会話IDを確認し、IDを指定して予約し直す。
 Claude Codeでは起動元の`atk wi process-loop`が同じ会話を圧縮してから再開するため、手動で圧縮する必要はない。
 `resume-cancel`で未消費の予約を取り消せる。
-旧方式の再開予約の確認と取消、検証OSの意味は[WIの登録と回答](claude-code-wi.md)を参照する。
+廃止済みのモード`auto`が指定された再開予約の確認と取消、検証OSの意味は[WIの登録と回答](claude-code-wi.md)を参照する。
 
 登録全体を1回だけ処理する場合は、会話で `/agent-toolkit:atk-mode process-wi all-repos` を実行する。
 `atk wi process-loop --cli-subscription` を指定すると統括CLIの準備確認・起動・再試行はサブスクリプション接続に限る。

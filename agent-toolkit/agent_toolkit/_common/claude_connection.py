@@ -51,7 +51,7 @@ API_KINDS = frozenset({"credits", "payg"})
 """API環境ファイルで接続する種別（有限のAPIクレジットと従量課金API）。"""
 
 LEGACY_API_KIND = "api"
-"""種別を区別する前の版が登録簿へ保存したAPI接続の種別。再開時に`credits`か`payg`へ読み替える。"""
+"""接続種別を区別する前に登録簿へ保存したAPI接続の種別。再開時に`credits`か`payg`へ読み替える。"""
 
 
 @dataclasses.dataclass(frozen=True)

@@ -234,7 +234,7 @@ def test_keeps_old_version_while_a_process_refers_to_it(
 def test_keeps_old_versions_while_claude_runs_despite_clock_correction(
     plugins_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """時計補正で起動日時が導入期間外に動いても、稼働中Claudeが使い得る旧版を保持する。
+    """時計補正で起動日時が導入期間外に動いても、稼働中のClaude Codeが参照し得る古いプラグインキャッシュを保持する。
 
     セッションは起動時に解決した版のhook・skillを使い続けるため、参照先のパスはプロセス情報に現れない。
     """

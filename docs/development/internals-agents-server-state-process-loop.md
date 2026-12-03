@@ -30,7 +30,7 @@ MCPサーバーの`SessionState`やセッション登録簿自体の更新は、
 | picker等で選択した実ID/cwdと所有確定のACK | managed-tempの`startup-identity-*`配下 | 起動側がnonce・所有PID世代と応答先を既存SessionStart入力へ載せ、hookが実ID/cwdを返す。起動側が選択対象の所有・manifestを確定してACKする。hookは所有側の生存と120秒期限を確認し、実行の保護と7日保持に従う |
 | 非対話Codex/Antigravityの実IDを含むJSON出力 | managed-tempの`process-loop-stream-*`配下 | `process_loop_cli_monitor.py`が通常ファイルへstdoutを保存し、既存のinit/thread.started解析で実IDを取得する。読み取り用FDは別に開き、パイプのEOF待ちや読取スレッドを追加しない。出力の保存先をworkerログへ渡し、7日保持に従う |
 
-追加指示の取り出しは、共通ロックの内側で旧・新版の保管を`process-wi-instructions.pending`へ移す。
+追加指示の取り出しは、共通ロックの内側で従来と現行の保管ファイルを`process-wi-instructions.pending`へ移す。
 途中のエラーや実起動前のプロセス終了後には、`status`と次の取り出しが通常の保管と未確定の分を合わせて読む。
 消費の確定は未確定のディレクトリを1回の名前変更で対象から外す。
 名前変更に失敗した時、通知・待機では本文を返さず保持し、Popen成功を観測済みなら配送済みの印を置いて再配送から外す。

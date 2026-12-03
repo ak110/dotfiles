@@ -385,7 +385,7 @@ async def test_idle_previous_generation_retires_even_if_commit_is_lost_or_late(
 async def test_publication_without_commit_requires_handover_record(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ending: str
 ) -> None:
-    """旧版の退役記録だけでは成功とせず、受付先に残った移転記録で判定する。"""
+    """移転元の世代の退役記録だけでは成功とせず、受付先に残った移転記録で判定する。"""
     directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
     registry = GenerationRegistry(directory)
 

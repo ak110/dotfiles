@@ -174,4 +174,4 @@ python3 scripts/update_test_durations.py pytest-toolkit-junit-*/*.xml browser-e2
 実行したコマンド、run_idと終了コード、対象と利用側のテストを対応付け、`agent-basics:check-execution/references/diagnostics.md`「合否の判定」で確かめる。
 結果にはverify-runと公開前チェックの判定、未実施・未確認の範囲と理由、基準を超えた所要時間とその判断を含める。
 他の担当が後で読む時は、`agent-toolkit:report-to-user/references/report-formats.md`「検証結果と実行記録」に従い、読者が開ける要約か既存の保存出力（`.out`）の所在を添える。
-`.out`に実行の引数や対象版が無ければ、同じ実行について保存したそれらの所在も添える。
+`.out`に実行の引数や対象のコミットまたは実行時の作業ツリーの内容が無ければ、同じ実行について保存したそれらの所在も添える。

@@ -158,7 +158,7 @@ def test_existing_pythonw_lnk_is_overwritten(
     vbs_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """旧仕様（TargetPathが`pythonw.exe`）の`.lnk`は新仕様で上書きされる。"""
+    """TargetPathが`pythonw.exe`の`.lnk`を新しいショートカット設定で上書きする。"""
     del exe_path
     lnk = startup_dir / setup_media_remote.LNK_NAME
     lnk.touch()

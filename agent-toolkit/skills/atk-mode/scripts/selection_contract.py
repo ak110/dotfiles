@@ -46,7 +46,7 @@ _DECISION_KEYS = frozenset(
 )
 _DECISION_REQUIRED_KEYS = (_selection.WI_KEY, _selection.LANE_KEY, _STALENESS_KEY)
 # 旧形式の選定結果は秒数と先行レーンを英字の欄名で持つ。`_selection.lane_costs`が新しい欄名へそろえない欄名も、
-# 版の異なるpickerが書いた選定結果を未知の欄として拒否しないよう既知の欄に含める。
+# 別のバージョンのpickerが書いた選定結果を未知の欄として拒否しないよう既知の欄に含める。
 _LEGACY_SECONDS_KEYS = {"implementation_seconds": _IMPLEMENTATION_SECONDS_KEY, "integration_seconds": _INTEGRATION_SECONDS_KEY}
 _LANE_COST_KEYS = frozenset(
     {

@@ -1,4 +1,4 @@
-"""Codexのplugin hookの内容ハッシュを計算し、配布した版のhookの信頼を照会・登録する。 pyfltr: allow-comment"""
+"""Codexのplugin hookの内容ハッシュを計算し、配布したプラグインのhookの信頼を照会・登録する。 pyfltr: allow-comment"""
 
 import contextlib
 import hashlib

@@ -13,7 +13,7 @@ def observe_host(peer_pid: int) -> tuple[dict | None, str | None]:
     """uv等の中間親を越え、接続元（MCPの転送かatkのCLI）の祖先のホストCLIを所有主体として観測する。  pyfltr: allow-comment"""
     try:
         for process in process_identity.parents(psutil.Process(peer_pid)):
-            # pyfltr: allow-comment ネイティブ版Claude Codeは実行ファイル名が版番号のため、プロセス名でも判定する。
+            # pyfltr: allow-comment ネイティブ版Claude Codeは実行ファイル名がバージョン番号のため、プロセス名でも判定する。
             names = {pathlib.Path(process.exe()).name, process.name()}
             if not any(name.lower().removesuffix(".exe") in _HOST_EXECUTABLES for name in names):
                 continue

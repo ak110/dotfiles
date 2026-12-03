@@ -402,8 +402,8 @@ def priority_publication(
                 stage = "reflected"
             next_action = {
                 "ci_failed": "公開担当の同じOIDのCI記録を確認し、修正から公開を再開する",
-                "awaiting_reflection": "同じOIDのホスト別反映と後任の稼働版の証拠を回収する",
-                "reflected": "後続担当が使う版と接続を確認する",
+                "awaiting_reflection": "同じOIDのホスト別反映と後任が使う配布バージョンの証拠を回収する",
+                "reflected": "後続担当が使うバージョンと接続を確認する",
             }[stage]
             return stage, f"{expected_head}: {next_action}"
     return "unknown", "公開担当から同じ公開単位・系統のCIと反映の証拠を回収する"

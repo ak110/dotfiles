@@ -28,7 +28,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `pretooluse/task_document_launch.py` | 起動支援、warn | 必須入力の不足、宣言外の説明、自由本文の起動形式を知らせる |
 | `pretooluse/content_checks.py` | 回復可能な支援、warn | 文字化け、ツール境界タグ、PowerShellの改行、lockfile・manifestを対象とし、再編集・再生成を案内する |
 | `pretooluse/dispatch.py` 背景出力 | 関連操作の支援 | 途中出力の取扱いを案内する |
-| `work_contract.py` 委譲先の全体作業契約 | 関連操作の支援、warn | 起動時に入れた版から原本が更新された時に、更新後の版ごと主体ごとに1回案内する。本文の配送と遮断はしない |
+| `work_contract.py` 委譲先の全体作業契約 | 関連操作の支援、warn | 起動時から原本の本文が変わった時に、更新後の本文ごとに各主体へ1回案内する。本文の配送と遮断はしない |
 | `posttooluse.py` | 観測・配送・出力の変換 | 所有と成果作業の対象を記録し、計画構造、回答UWI、Codexが省略した出力の回収（`codex_truncation.py`）の案内を共通noticeへ集約する。退避出力の置換は結果取得先を保つ。`send_to_user`で送達した報告への警告は、MCPが呼出しごとに預けた分を同じ呼出しの添付として届ける（`_common/sent_warnings.py`） |
 | `bugfix_gate.py` | 実失敗の観測支援、warn | 検証・CIの実失敗を主体ごとに一度案内する。起動・分類・報告書式を送達とStopの資格にしない |
 | `user_prompt_submit.py` | 状態観測・関連規範の配送 | 実ユーザー入力と機械生成を区別する。意味の判定は受領側が文書に従って行う |

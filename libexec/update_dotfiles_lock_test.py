@@ -110,13 +110,13 @@ def test_update_waits_for_lock_released_by_live_owner(monkeypatch: pytest.Monkey
 @pytest.mark.cpu_limit(
     2.5,
     reason=(
-        "旧版の残存ロック（所有記録なし）をGit・更新主体の不在を確認して回収"
+        "所有記録の無い残存ロックをGit・更新主体の不在を確認して回収"
         + "し、更新を進める。 実Gitの標準indexと未保存成果、または実排他"
         + "の所有者寿命を確認する最小構成。Linux同群CPU最大0.593秒。"
     ),
 )
 def test_update_reclaims_lock_without_owner_record(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """旧版の残存ロック（所有記録なし）をGit・更新主体の不在を確認して回収し、更新を進める。"""
+    """従来のupdate-dotfilesが残したロック（所有記録なし）をGit・更新主体の不在を確認して回収し、更新を進める。"""
     local, lock = _repository(monkeypatch, tmp_path)
     before = _dirty_snapshot(local)
     lock.write_bytes(b"")

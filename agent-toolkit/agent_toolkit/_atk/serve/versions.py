@@ -34,7 +34,7 @@ class VersionCheck:
     service: Service
     running: str | None
     published: str | None
-    # 比較はGitの版で行い、読み手にはOIDの代わりに配布バージョンを示す。 pyfltr: allow-comment
+    # 比較はGitコミットで行い、読み手にはOIDの代わりに配布バージョンを示す。 pyfltr: allow-comment
     running_label: str | None = None
     published_label: str | None = None
 
@@ -144,7 +144,7 @@ def latest_publication(repo: pathlib.Path, *, local_only: bool = False) -> tuple
         if isinstance(stderr, bytes):
             stderr = stderr.decode("utf-8", errors="replace")
         reason = diagnostic_excerpt(stderr or type(error).__name__, collapse_whitespace=True, tail_chars=320)
-        _LOGGER.warning("公開版のGit照会に失敗しました: %s", reason)
+        _LOGGER.warning("公開先ブランチのコミット取得に失敗しました: %s", reason)
         return None, None
     return (full_oid(oid), route) if returned_ref == ref else (None, None)
 
@@ -295,7 +295,7 @@ def show_versions(
     if isolated_agents is not None:
         directory, identity = isolated_agents
         print(f"CLIが選ぶ隔離領域: {directory}（agents_serverの稼働バージョン: {_label(identity)}）")
-        print("隔離領域の版は共有側の更新では置き換わりません。実際のMCP接続先は別に確認してください。")
+        print("共有の更新では隔離領域のagents_serverは置き換わりません。実際のMCP接続先は別に確認してください。")
     if agents[0] and target is not None and branch is None:
         print("公開の配布経路を特定できません。--published と --published-branch（develop または master）を指定してください。")
     if not checks or any(check.status != "match" for check in checks):

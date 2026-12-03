@@ -71,9 +71,9 @@ def _install_global_npm(
     windows: bool,
     cmd_shim: tuple[str, str] = ("8.0.0", "node"),
 ) -> _GlobalNpm:
-    """npmでグローバルに導入した旧版のCodexを、PATHで見つかる状態にする。
+    """npmでグローバルに導入した移行元のCodexを、PATHで見つかる状態にする。
 
-    Windowsの起動スクリプトは`cmd_shim`（cmd-shimの版と、binの実体の先頭行の種類）が生成した形である。
+    Windowsの起動スクリプトは`cmd_shim`（cmd-shimのバージョンと、binの実体の先頭行の種類）が生成した形である。
     """
     if windows:
         patch_windows_processes(monkeypatch, [])

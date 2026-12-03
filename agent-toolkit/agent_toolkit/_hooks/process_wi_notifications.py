@@ -198,7 +198,7 @@ def build_notice(session_id: str) -> QueueNotice | None:
                 }
             )
     except ActionableError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, filelock.Timeout, SystemExit:
-        # 走査できなかった版は確定せず、次の操作か既存の30分点検で確認する。  # pyfltr: allow-comment
+        # 走査に失敗したWIキューの状態は確定せず、次の操作か既存の30分点検で確認する。  # pyfltr: allow-comment
         return None
 
     return QueueNotice(wi_queue_changes(changes=list(result.values())), receipt)

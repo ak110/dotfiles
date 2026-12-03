@@ -409,11 +409,11 @@ _EXTRACTION_SCRIPTS = ("session_evidence_extract", "session_evidence_tool_calls_
 
 
 def _index_version() -> str:
-    """派生索引の版を、記録ごとの抽出の結果を左右するソースと定数だけから求める。
+    """派生索引の指紋を、記録ごとの抽出の結果を左右するソースと定数だけから求める。
 
     本モジュールの推移的なimportを全て辿ると、`wait_summary`などを経て抽出に使わない約200モジュールが入り、
     関係の無い変更のたびに全記録を解析し直すことになる。そこで、本モジュール、記録の読み取りと呼出しの復元に使う
-    `_EXTRACTION_SCRIPTS`の推移的なimport、抽出が値だけを使う定数を版に入れる。
+    `_EXTRACTION_SCRIPTS`の推移的なimport、抽出が値だけを使う定数を指紋に含める。
     importを加える時の判定は`draft_review_rounds_test`の一覧で強制する。pyfltr: allow-comment
     """
     constants = [

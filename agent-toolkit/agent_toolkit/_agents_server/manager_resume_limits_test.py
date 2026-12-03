@@ -281,7 +281,7 @@ async def test_legacy_claude_rate_limit_record_does_not_skip_candidate(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """旧版がClaudeの429へ記録した除外理由`429`では候補を除外せず、その候補で起動し直す。"""
+    """Claudeの429に利用枠の種類を付ける前の除外理由`429`では候補を除外せず、その候補で起動し直す。"""
     unavailable_candidates.record_unavailable_candidate(
         "execute", "delegate", ("claude", "opus", "high"), "429", now=datetime.datetime.now(datetime.UTC)
     )

@@ -193,7 +193,7 @@ def _remote_snapshot(
     platform = _ssh(host, "uname -s")
     if platform.returncode == 255:
         raise WebInputError("SSH先に接続できません", next_action="接続先とSSHの接続を確認する")
-    # pyfltr: allow-comment 接続先が旧版ならsnapshot・showが旧設定を移行して書き込むため、OSを判別してから実行する。
+    # pyfltr: allow-comment 接続先のsnapshot・showが旧設定を移行して書き込む実装の場合があるため、OSを判別してから実行する。
     runner: _ConfigRunner = (
         _ssh
         if platform.returncode == 0 and platform.stdout.strip() in {b"Linux", b"Darwin", b"FreeBSD", b"OpenBSD", b"NetBSD"}
@@ -264,7 +264,7 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         operation = "atk config update"
     else:
         key, value = config.operation_text(payload, "key"), config.operation_text(payload, "value")
-        # pyfltr: allow-comment 旧版は標準入力に非対応のため、cmd.exe・POSIXシェルの両方で引用が不要な1引数に限る。
+        # pyfltr: allow-comment 接続先のCLIが標準入力に対応しないため、cmd.exe・POSIXシェルの両方で引用が不要な1引数に限る。
         if action != "set" or key is None or value is None or not _LEGACY_TOKEN.fullmatch(value):
             raise ValueError("この値を設定画面から保存するにはSSH先のatkを更新してください")
         config_settings.validate_mutable_setting(key, value)

@@ -1,4 +1,4 @@
-"""公式Codexパッケージの選択中・使用中の版を保ち、完成済み旧版を整理する。"""
+"""選択中・使用中の公式Codexパッケージを保ち、導入済みの古いパッケージを整理する。"""
 
 import collections.abc
 import contextlib
@@ -91,13 +91,13 @@ def _prune_package(root: pathlib.Path, result: PruneResult, *, windows: bool, dr
     retained = _selected_releases(root)
     processes = codex_processes.codex_processes()
     identified = [process for process in processes if process.identified]
-    # 常駐する管理daemonと更新ループで延期するとWindowsでは整理が実行されないため、これらの版は使用中として保持する。
+    # 常駐する管理daemonと更新ループで延期するとWindowsでは整理が実行されないため、これらのパッケージは使用中として保持する。
     if windows and any(process.role == "session" for process in identified):
         raise _DeferredError("Codex実行中。Codexを終了して次回に整理する")
     for process in identified:
         if not process.executable:
             raise ValueError(f"Codexの実行パスを取得できない (pid {process.pid})")
-        # Linuxの/procは削除済み実行体に接尾辞を付ける。実際に動く旧版へ対応付ける。
+        # Linuxの/procは削除済み実行体に接尾辞を付ける。実行中のパッケージへ対応付ける。
         executable = pathlib.Path(process.executable.removesuffix(" (deleted)"))
         try:
             relative = executable.resolve().relative_to(releases.resolve())
@@ -164,8 +164,8 @@ def _selected_releases(root: pathlib.Path) -> dict[pathlib.Path, list[str]]:
             raise ValueError(f"{name}の選択先が不完全。update-dotfilesで公式導入を修復する")
         retained.setdefault(target, []).append(name)
     # 公式の整理（app-server-daemonのrelease_pruning.rsとinstall.shのprune_standalone_releases）は、
-    # 実行中のプロセスの有無に関係なく、selection-historyの2行目の直前の版を残す。
-    # 1行目が選択中の版ではない古い記録では直前の版を特定できないため、公式と同じくそのパッケージを整理しない。
+    # 稼働中のプロセスの有無によらず、selection-historyの2行目に記録した直前のパッケージを残す。
+    # 1行目が選択中のパッケージを指さない古い記録では直前の選択が不明なので、公式と同じく整理しない。
     try:
         recorded = (root / "selection-history").read_text(encoding="utf-8").splitlines()[:2]
     except FileNotFoundError:
@@ -177,7 +177,7 @@ def _selected_releases(root: pathlib.Path) -> dict[pathlib.Path, list[str]]:
             raise ValueError("selection-historyの記録がリンク")
     if recorded and recorded[0] != (root / "current").resolve(strict=True).name:
         for release in releases.iterdir():
-            retained.setdefault(release, []).append("selection-historyが選択中の版の記録ではないため整理しない")
+            retained.setdefault(release, []).append("selection-historyが選択中のパッケージの記録ではないため整理しない")
     elif len(recorded) == 2 and recorded[1] and (releases / recorded[1]).is_dir():
         retained.setdefault(releases / recorded[1], []).append("selection-history")
     marker = root / "auto-update-version"
