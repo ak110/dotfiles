@@ -36,6 +36,7 @@ _DECISION_KEYS = frozenset(
         _selection.DETAIL_REQUIREMENT_KEY,
         _selection.INTEGRATION_STATE_KEY,
         _selection.OBSERVATION_OWNER_KEY,
+        _selection.PRIORITY_PUBLICATION_KEY,
         _selection.TRANSFERRED_FROM_KEY,
         _UPSTREAM_TARGETS_KEY,
         _URGENT_DELAY_KEY,
@@ -469,6 +470,11 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
             or state == _selection.INTEGRATED
         ):
             errors.append(f"{label}: 公開後の観測担当は、統合済みでないレーン所属項目に統括を指定する")
+        if _selection.PRIORITY_PUBLICATION_KEY in item and (
+            _selection.priority_target(item[_selection.PRIORITY_PUBLICATION_KEY]) is None
+            or item.get(_selection.LANE_KEY) == _LANE_NONE
+        ):
+            errors.append(f"{label}: 先行公開はレーン所属のWIに対象リポジトリと公開先系統を指定する")
         if _STALENESS_KEY in item and not isinstance(item[_STALENESS_KEY], dict):
             errors.append(f"{label}: `{_STALENESS_KEY}`が写像ではない: {item[_STALENESS_KEY]!r}")
         if _selection.TRANSFERRED_FROM_KEY in item and not is_string_list(item[_selection.TRANSFERRED_FROM_KEY]):

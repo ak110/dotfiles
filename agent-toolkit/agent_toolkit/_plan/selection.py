@@ -46,6 +46,7 @@ NOT_INTEGRATED = "未統合"
 INTEGRATED = "統合済み"
 OBSERVATION_OWNER_KEY = "公開後の観測担当"
 OBSERVATION_OWNER_MAIN = "統括"
+PRIORITY_PUBLICATION_KEY = "先行公開"
 INITIAL_ALLOCATION_KEY = "初回配分"
 ADDED_WIS_KEY = "追加WI"
 ADDITION_ALLOCATIONS_KEY = "追加時の配分"
@@ -152,6 +153,15 @@ def decisions(selection: object) -> list[object] | None:
         if isinstance(item, dict):
             item.pop(_LEGACY_PLAN_REQUIREMENT_KEY, None)
     return normalized
+
+
+def priority_target(value: object) -> tuple[str, str] | None:
+    if not isinstance(value, dict) or value.keys() != {"対象", "系統"}:
+        return None
+    repo, branch = value["対象"], value["系統"]
+    if not all(isinstance(item, str) and item.strip() and item == item.strip() for item in (repo, branch)):
+        return None
+    return repo, branch
 
 
 def lane_costs(selection: object) -> list[object] | None:

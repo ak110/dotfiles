@@ -236,6 +236,37 @@ def record_publication(assigned: Assignments, info: ResumeInfo, terminal: bool, 
         issue = "公開担当は稼働中。CI・反映の進行や待機は担当の記録を確認する"
     head = evidence_field(lines, "ベースbranchのHEAD", bullet=False)
     assigned.publication_results[cwd] = stamp, issue, head if head and OID.fullmatch(head) else None
+    if terminal and head and OID.fullmatch(head):
+        _record_priority_publication(assigned, cwd, lines, stamp, head)
+
+
+def _record_priority_publication(assigned: Assignments, cwd: pathlib.Path, lines: list[str], stamp: float, head: str) -> None:
+    raw = evidence_field(lines, "先行公開の証拠", bullet=False)
+    if raw is None:
+        return
+    try:
+        evidence = json.loads(raw)
+    except ValueError:
+        return
+    if not isinstance(evidence, dict):
+        return
+    repo, branch = evidence.get("repository"), evidence.get("branch")
+    if not isinstance(repo, str) or not repo or not isinstance(branch, str) or not branch:
+        return
+    ci_result = evidence_field(lines, "CIの結果", bullet=False)
+    ci_commit = evidence_field(lines, "CIで検証したcommit", bullet=False)
+    if not ci_commit or not re.fullmatch(r"[0-9a-f]{7,40}", ci_commit) or not head.startswith(ci_commit):
+        return
+    if ci_result == "CI修正待ち":
+        stage = "ci_failed"
+    elif ci_result == "CI成功":
+        stage = "reflected" if lines[:1] == ["公開完了"] and evidence.get("reflection") == "verified" else "awaiting_reflection"
+    else:
+        return
+    key = repo, branch, head
+    previous = assigned.priority_publication.get(key)
+    if previous is None or previous[0] < stamp:
+        assigned.priority_publication[key] = stamp, stage, str(cwd)
 
 
 def publication_problems(snapshot: ProgressWiSnapshot, assigned: Assignments) -> tuple[tuple[str, str], ...]:
@@ -266,6 +297,43 @@ def publication_problems(snapshot: ProgressWiSnapshot, assigned: Assignments) ->
         if key not in latest or latest[key][0] < stamp:
             latest[key] = stamp, issue
     return tuple((key, issue) for key, (_, issue) in sorted(latest.items()) if issue is not None)
+
+
+def priority_publication(scope: RepositorySnapshot, assigned: Assignments, name: str, lane: str) -> tuple[str, str]:
+    repo = scope.repository
+    identity = repo.key, name
+    if identity not in assigned.integrations:
+        if identity in assigned.integrated_marks:
+            return "unknown", "レーンの統合レシートから公開単位を照合する"
+        if name in scope.readiness.blocked_reasons:
+            return "blocked", f"起動せず解除条件を確認する（{scope.readiness.blocked_reasons[name]}）"
+        if identity in assigned.wis:
+            return "running", f"{lane} の進捗を確認する"
+        if name in scope.readiness.ready:
+            return "ready", f"{lane} の起動可否を確認する"
+        return "unknown", "選定原本とレーンの受領・統合記録を照合する"
+    integrated, _ = assigned.integrations[identity]
+    integrated_at = assigned.integration_times.get(identity)
+    candidates = sorted(
+        (
+            (stamp, published, stage, cwd)
+            for (target, branch, published), (stamp, stage, cwd) in assigned.priority_publication.items()
+            if target == repo.repo_id and branch == repo.branch and integrated_at is not None and stamp >= integrated_at
+        ),
+        reverse=True,
+    )
+    for _, published, stage, cwd in candidates:
+        if checked(partial(publication_common, pathlib.Path(cwd)), None) != repo.common_dir:
+            continue
+        if checked(partial(_published, repo.worktree, integrated, published), "unknown") != "published":
+            continue
+        next_action = {
+            "ci_failed": "公開担当の同じOIDのCI記録を確認し、修正から公開を再開する",
+            "awaiting_reflection": "公開担当から同じOIDのホスト別反映と稼働版の証拠を回収する",
+            "reflected": "後続担当が使う版と接続を確認する",
+        }[stage]
+        return stage, f"{published}: {next_action}"
+    return "unknown", "公開担当から同じ公開単位・系統のCIと反映の証拠を回収する"
 
 
 def _matches_branch_head(cwd: pathlib.Path, branch: str, head: str) -> bool:

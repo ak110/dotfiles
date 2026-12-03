@@ -7,8 +7,54 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_status
+from agent_toolkit._atk.config_settings import ConfiguredRepository
+from agent_toolkit._atk.wi.listing import RepositorySnapshot
+from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
+
+
+def test_priority_publication_matches_current_unit_branch_and_receipt(tmp_path, monkeypatch):
+    repo_id = "github.com/example/dotfiles"
+    branch = "develop"
+    name = "20261203-000000-001.md"
+    lane = "lane-01"
+    integrated, first, second, other = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
+    repo = ConfiguredRepository(repo_id, tmp_path, tmp_path / ".git", branch)
+    selection = tmp_path / "pick-wi.yaml"
+    selection.write_text(
+        f"選定:\n- WI: {name}\n  レーン: {lane}\n  先行公開: {{対象: {repo_id}, 系統: {branch}}}\n",
+        encoding="utf-8",
+    )
+    assert progress_evidence.priority_selections(selection) == {(repo_id, branch, name, lane)}
+    monkeypatch.setattr(progress_evidence_lifecycle, "publication_common", lambda _: repo.common_dir)
+    monkeypatch.setattr(
+        progress_evidence_lifecycle,
+        "_published",
+        lambda _, before, after: "published" if before == integrated and after in {first, second} else "not_covered",
+    )
+    scope = RepositorySnapshot(repo, (), ReadinessResult(ready=(name,)), tmp_path)
+    assigned = progress_evidence.Assignments()
+    stage = progress_evidence_lifecycle.priority_publication
+    assert stage(scope, assigned, name, lane)[0] == "ready"
+    blocked = RepositorySnapshot(repo, (), ReadinessResult(blocked=(name,)), tmp_path)
+    assert stage(blocked, assigned, name, lane)[0] == "blocked"
+    assigned.integrations[repo.key, name] = integrated, "shared-integration"
+    assigned.integration_times[repo.key, name] = 20
+    assigned.priority_publication[repo_id, branch, first] = 10, "reflected", str(tmp_path)
+    assigned.priority_publication[repo_id, "master", second] = 30, "reflected", str(tmp_path)
+    assigned.priority_publication[repo_id, branch, other] = 40, "ci_failed", str(tmp_path)
+    assert stage(scope, assigned, name, lane)[0] == "unknown"
+
+    record = progress_evidence_lifecycle._record_priority_publication
+    evidence = f'先行公開の証拠: {{"repository":"{repo_id}","branch":"{branch}","reflection":"verified"}}'
+    fields = [f"CIで検証したcommit: {second}", evidence]
+    record(assigned, tmp_path, [*fields, "CIの結果: CI修正待ち"], 50, second)
+    assert stage(scope, assigned, name, lane)[0] == "ci_failed"
+    record(assigned, tmp_path, [*fields, "CIの結果: CI成功"], 55, second)
+    assert stage(scope, assigned, name, lane)[0] == "awaiting_reflection"
+    record(assigned, tmp_path, ["公開完了", *fields, "CIの結果: CI成功"], 60, second)
+    assert stage(scope, assigned, name, lane)[0] == "reflected"
 
 
 def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monkeypatch):

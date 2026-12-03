@@ -83,6 +83,8 @@ class Assignments:
     lane_verification: dict[tuple[str, str], tuple[pathlib.Path, str, str]] = dataclasses.field(default_factory=dict)
     pending_handoffs: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
     publication_results: dict[pathlib.Path, tuple[float, str | None, str | None]] = dataclasses.field(default_factory=dict)
+    priority_publication: dict[tuple[str, str, str], tuple[float, str, str]] = dataclasses.field(default_factory=dict)
+    selections: set[pathlib.Path] = dataclasses.field(default_factory=set)
 
     def for_wi(self, target: str, name: str) -> bool | None:
         if (target, name) in self.wis:
@@ -99,6 +101,32 @@ def _selection_document(root: pathlib.Path, path: str) -> object:
         return yaml.safe_load(read_owned_evidence(root, path))
     except OSError, ValueError, yaml.YAMLError:
         return None
+
+
+def priority_selections(path: pathlib.Path) -> set[tuple[str, str, str, str]] | None:
+    from agent_toolkit._plan import selection as wi_selection  # pylint: disable=import-outside-toplevel
+
+    rows = wi_selection.decisions(_selection_document(path.parent, str(path)))
+    if rows is None:
+        return None
+    selected = set()
+    for row in rows:
+        if not isinstance(row, dict) or wi_selection.PRIORITY_PUBLICATION_KEY not in row:
+            continue
+        priority = wi_selection.priority_target(row[wi_selection.PRIORITY_PUBLICATION_KEY])
+        if priority is None:
+            return None
+        repo, branch = priority
+        name, lane = row.get(wi_selection.WI_KEY), row.get(wi_selection.LANE_KEY)
+        if (
+            not isinstance(name, str)
+            or not DATED_NAME.fullmatch(name)
+            or not isinstance(lane, str)
+            or not wi_selection.LANE_ID.fullmatch(lane)
+        ):
+            return None
+        selected.add((repo, branch, name, lane))
+    return selected
 
 
 @dataclasses.dataclass(frozen=True)
@@ -467,6 +495,10 @@ def _assigned_session(scan: _AssignmentScan, session: str, record: object, root:
         if active:
             uncertain()
         return
+    if selection_path := inputs.get("選定結果の出力先ファイル"):
+        selection = pathlib.Path(selection_path)
+        if selection.is_absolute() and selection.resolve().is_relative_to(root.resolve()):
+            result.selections.add(selection)
     observations, integrated = lane.observations, lane.integrated
     planned = scan.plans.get(pathlib.Path(info.cwd).resolve(), set()) if active else set()
     pending = lane.pending | (planned - integrated)
