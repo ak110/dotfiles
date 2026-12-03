@@ -269,20 +269,24 @@ def _queue_metrics(
 
 
 def _scan_sessions(
-    roots: dict[str, Path], since: datetime.datetime, codex_archive: Path | None = None
+    roots: dict[str, Path],
+    since: datetime.datetime,
+    codex_archive: Path | None = None,
+    *,
+    extra_coverage: tuple[datetime.datetime, dict[str, Any]] | None = None,
 ) -> tuple[list[_Session], dict[str, tuple[Path, _Runtime]], dict[str, Any]]:
     sessions: list[_Session] = []
     paths: dict[str, list[tuple[Path, _Runtime]]] = collections.defaultdict(list)
     referenced: set[str] = set()
-    runtime_coverage: dict[str, dict[str, Any]] = {
-        runtime: {"oldest_record_at": None, "unreadable_record_count": 0} for runtime in roots
-    }
-    coverage: dict[str, Any] = {
-        "by_runtime": runtime_coverage,
-        "unknown_start_count": 0,
-    }
+    coverage: dict[str, Any] = {}
+    periods = ((since, coverage),) if extra_coverage is None else ((since, coverage), extra_coverage)
+    for _, counters in periods:
+        counters.update(
+            by_runtime={runtime: {"oldest_record_at": None, "unreadable_record_count": 0} for runtime in roots},
+            unknown_start_count=0,
+        )
     for runtime, root in roots.items():
-        oldest: datetime.datetime | None = None
+        oldest: dict[datetime.datetime, datetime.datetime] = {}
         records = list(root.rglob("*.jsonl"))
         if runtime == "codex" and codex_archive is not None:
             records.extend(codex_archive.glob("rollout-*.jsonl"))
@@ -295,8 +299,10 @@ def _scan_sessions(
                 continue
             if runtime == "codex" and not path.name.startswith("rollout-"):
                 continue
+            included = [counters for _, counters in periods]
             try:
                 mtime = path.stat().st_mtime
+                included = [counters for start, counters in periods if mtime >= start.timestamp()]
                 if mtime < since.timestamp():
                     identity = (
                         session_record_format.codex_session_id(path)
@@ -313,17 +319,22 @@ def _scan_sessions(
                     continue
                 meta = _scan_record_metadata(path)
             except OSError:
-                runtime_coverage[runtime]["unreadable_record_count"] += 1
+                for counters in included:
+                    counters["by_runtime"][runtime]["unreadable_record_count"] += 1
                 continue
             if meta.failure is not None or not meta.record_count or meta.runtime is None:
-                runtime_coverage[runtime]["unreadable_record_count"] += 1
+                for counters in included:
+                    counters["by_runtime"][runtime]["unreadable_record_count"] += 1
                 continue
             item = _CollectedRecord(meta.record_id, path, [], meta.runtime, None, None, None, "main", ("main",))
             start = meta.start
             if start is not None:
-                oldest = min(oldest, start) if oldest is not None else start
+                for boundary, _ in periods:
+                    if mtime >= boundary.timestamp():
+                        oldest[boundary] = min(oldest.get(boundary, start), start)
             else:
-                coverage["unknown_start_count"] += 1
+                for counters in included:
+                    counters["unknown_start_count"] += 1
             session_id = item.record_id.partition(":")[2]
             paths[session_id].append((path, meta.runtime))
             referenced.update(meta.child_ids)
@@ -331,7 +342,9 @@ def _scan_sessions(
                 referenced.add(session_id)
 
             sessions.append(_Session(item, start, meta.end, mtime))
-        runtime_coverage[runtime]["oldest_record_at"] = oldest.isoformat() if oldest else None
+        for boundary, counters in periods:
+            earliest = oldest.get(boundary)
+            counters["by_runtime"][runtime]["oldest_record_at"] = earliest.isoformat() if earliest else None
     candidates = {identity: items[0] for identity, items in paths.items() if len(items) == 1}
     return [session for session in sessions if session.item.record_id.partition(":")[2] not in referenced], candidates, coverage
 
@@ -346,11 +359,22 @@ def _session_metrics(
     include_ci_success_urls: bool = False,
     ci_only: bool = False,
     previous_ci: _CiPeriod | None = None,
+    previous_coverage: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     periods = (_CiPeriod(weeks, since, until),) if previous_ci is None else (previous_ci, _CiPeriod(weeks, since, until))
-    sessions, candidates, coverage = _scan_sessions(roots, periods[0].since, codex_archive)
+    current_coverage: dict[str, Any] = {}
+    sessions, candidates, scanned = _scan_sessions(
+        roots, periods[0].since, codex_archive, extra_coverage=(since, current_coverage) if previous_ci is not None else None
+    )
+    coverage = scanned if previous_ci is None else current_coverage
+    coverages = {since: coverage}
+    if previous_ci is not None and previous_coverage is not None:
+        previous_coverage.update(scanned)
+        coverages[previous_ci.since] = previous_coverage
     cli_resolved: dict[str, _Runtime] = {}
-    cli_unreadable: dict[_Runtime, set[str]] = collections.defaultdict(set)
+    cli_unreadable: dict[datetime.datetime, dict[_Runtime, set[str]]] = collections.defaultdict(
+        lambda: collections.defaultdict(set)
+    )
 
     def resolve(session_id: str) -> tuple[Path, _Runtime] | None:
         if session_id in candidates:
@@ -363,8 +387,8 @@ def _session_metrics(
         return None
 
     seen: set[Path] = set()
-    unresolved: set[tuple[str, int, str]] = set()
-    unreadable: set[Path] = set()
+    unresolved: dict[datetime.datetime, set[tuple[str, int, str]]] = collections.defaultdict(set)
+    unreadable: dict[datetime.datetime, set[Path]] = collections.defaultdict(set)
     session_rows: list[dict[str, Any]] = []
     for session in sorted(sessions, key=lambda value: (value.start or until, str(value.item.path))):
         if session.start is None:
@@ -381,13 +405,15 @@ def _session_metrics(
         observations_only = session.start < since
         records = _load_records(str(session.item.path))
         if records is None:
-            unreadable.add(session.item.path)
+            for period in eligible:
+                unreadable[period.since].add(session.item.path)
             continue
         family, missing = _collect_records(str(session.item.path), records, session_resolver=resolve)
-        unresolved.update((item.record_id, item.line, item.kind) for item in missing)
-        for item in missing:
-            if item.record_id in cli_resolved:
-                cli_unreadable[cli_resolved[item.record_id]].add(item.record_id)
+        for period in eligible:
+            unresolved[period.since].update((item.record_id, item.line, item.kind) for item in missing)
+            for item in missing:
+                if item.record_id in cli_resolved:
+                    cli_unreadable[period.since][cli_resolved[item.record_id]].add(item.record_id)
         item = family[0]
         workflow, _ = _workflow_evidence(item)
         events = collect_quality_events(family, workflow)
@@ -461,10 +487,13 @@ def _session_metrics(
                 _add_tokens(target["total"], tokens)
                 _add_tokens(target["by_runtime"].setdefault(item.runtime, _empty_tokens()), tokens)
         del records, family, item
-    coverage["unresolved_delegate_count"] = len(unresolved)
-    coverage["records_lost_during_collection_count"] = len(unreadable)
-    for runtime, unreadable_ids in cli_unreadable.items():
-        coverage["by_runtime"].setdefault(runtime, {"oldest_record_at": None})["unreadable_record_count"] = len(unreadable_ids)
+    for boundary, counters in coverages.items():
+        counters["unresolved_delegate_count"] = len(unresolved[boundary])
+        counters["records_lost_during_collection_count"] = len(unreadable[boundary])
+        for runtime, unreadable_ids in cli_unreadable[boundary].items():
+            counters["by_runtime"].setdefault(runtime, {"oldest_record_at": None})["unreadable_record_count"] = len(
+                unreadable_ids
+            )
     if not ci_only:
         coverage["pricing"] = model_pricing.pricing_metadata()
     return coverage, session_rows
@@ -669,6 +698,7 @@ def main(argv: list[str] | None = None) -> int:
         if archive_root is not None:
             scan_roots["codex_archive"] = str(archive_root)
         ci_only = args.only == "ci"
+        previous_coverage: dict[str, Any] = {}
         coverage, session_rows = _session_metrics(
             roots,
             weeks,
@@ -678,6 +708,7 @@ def main(argv: list[str] | None = None) -> int:
             include_ci_success_urls=ci_only or args.ci_failure_evidence,
             ci_only=ci_only,
             previous_ci=previous_ci,
+            previous_coverage=previous_coverage,
         )
         mcp_rows = []
         if not ci_only:
@@ -700,24 +731,27 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if previous_ci is not None:
         evidence_cache: dict[tuple[str, bool], dict[str, Any]] = {}
-        for period_name, period in (("previous", previous_ci), ("current", _CiPeriod(weeks, since, until))):
+        for period_name, period, counters in (
+            ("previous", previous_ci, previous_coverage),
+            ("current", _CiPeriod(weeks, since, until), coverage),
+        ):
             _add_ci_failure_evidence(period.weeks, evidence_cache)
             for week in period.weeks.values():
                 row = {key: week[key] for key in ("kind", "week", "first_pass")}
                 print(json.dumps({**row, "period": period_name}, ensure_ascii=False))
-        print(
-            json.dumps(
-                {
-                    "kind": "cost-metrics-coverage",
-                    "period": "shared-scan",
-                    "since": previous_ci.since.isoformat(),
-                    "until": until.isoformat(),
-                    "scan_roots": scan_roots,
-                    **coverage,
-                },
-                ensure_ascii=False,
+            print(
+                json.dumps(
+                    {
+                        "kind": "cost-metrics-coverage",
+                        "period": period_name,
+                        "since": period.since.isoformat(),
+                        "until": period.until.isoformat(),
+                        "scan_roots": scan_roots,
+                        **counters,
+                    },
+                    ensure_ascii=False,
+                )
             )
-        )
         return 0
     if ci_only or args.ci_failure_evidence:
         _add_ci_failure_evidence(weeks)

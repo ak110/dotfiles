@@ -91,7 +91,7 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
      前期の終了は当期の開始の1マイクロ秒前になる。
      上下限は同じ時差を付けた日時で渡す（両端を含む）。
      暦週別の行を `period` の `previous` と `current` で分け、暦週を比較期間と混同しない。
-     `shared-scan` は共通走査の範囲と欠測を示す。
+     `cost-metrics-coverage` も同じ `period` で分け、前期と当期それぞれの欠測を確認する。
      各期間の分母や自動照合はその期間に限られ、成功だけの期間の出力には照会に使える実行URLが残らない。
      自動で除外されていない各失敗について、`ci_failure_evidence`のリポジトリ・workflow ID・commitから、期間を限定せず先行実行を確認する。
      GitHub Actionsでは [workflowの実行一覧](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow) を使う。

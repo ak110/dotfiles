@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -555,6 +556,10 @@ def test_unattributed_ci_in_continued_session_is_visible_in_each_period(
         ("2026-10-05T00:00:00+09:00", "2026-10-11T23:59:59.999999+09:00", 1),
         (later, "2026-10-19T00:00:00+09:00", 2),
     )
+    damaged = claude / "one-broken-record.jsonl"
+    damaged.write_text("not JSON\n", encoding="utf-8")
+    before_later = datetime.datetime.fromisoformat(periods[0][1]).timestamp()
+    os.utime(damaged, (before_later, before_later))
     baseline = []
     for since, until, run in periods:
         found = []
@@ -567,7 +572,7 @@ def test_unattributed_ci_in_continued_session_is_visible_in_each_period(
             assert observed[0]["outcome"] == "failure" and observed[0]["source"].startswith("claude:parent:")
             found.append(observed)
         assert found[0] == found[1]
-        baseline.append([row for row in rows if row["kind"] == "cost-metrics-week"])
+        baseline.append(rows)
 
     scan = cost_metrics._scan_sessions
     read = cost_metrics._load_records
@@ -590,6 +595,11 @@ def test_unattributed_ci_in_continued_session_is_visible_in_each_period(
     assert seen == {"scan": 1, "parent": 1}
     for index, period in enumerate(("previous", "current")):
         assert [{k: v for k, v in row.items() if k != "period"} for row in rows if row["period"] == period] == baseline[index]
-    assert rows[-1]["period"] == "shared-scan"
-    assert rows[-1]["since"] == periods[0][0]
+    coverage = {
+        row["period"]: row["by_runtime"]["claude"]["unreadable_record_count"]
+        for row in rows
+        if row["kind"] == "cost-metrics-coverage"
+    }
+    assert coverage == {"previous": 1, "current": 0}
+    assert rows[-1]["since"] == later
     assert rows[-1]["until"] == periods[1][1]
