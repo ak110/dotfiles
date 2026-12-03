@@ -357,6 +357,27 @@ def test_owner_consumer_hold_and_external_use_each_protect(repo, scan_processes,
     assert _retry() == [trial_worktree.Result(trial.path, True)]
 
 
+def test_invocation_references_only_walks_ancestors_for_another_process(monkeypatch):
+    caller = os.getpid()
+    ancestor = caller + 1
+    external = caller + 2
+    calls = []
+
+    def parents(process):
+        calls.append(process.pid)
+        return [SimpleNamespace(pid=ancestor)]
+
+    monkeypatch.setattr(process_identity, "parents", parents)
+    refs = trial_worktree._InvocationReferences()
+    assert f"外部プロセスが資源を参照中: pid={caller}" in refs
+    assert f"外部プロセスが使用中: pid={caller}" not in refs
+    assert "外部プロセスが資源を参照中: pid=-1" not in refs
+    assert calls == []
+    assert f"外部プロセスが資源を参照中: pid={ancestor}" in refs
+    assert f"外部プロセスが資源を参照中: pid={external}" not in refs
+    assert calls == [caller]
+
+
 def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_processes, monkeypatch):
     trial = trial_worktree.create(repo, _target())
 

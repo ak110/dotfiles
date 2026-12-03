@@ -161,15 +161,26 @@ def _ensure_available(record: registry.Record) -> None:
         raise ValueError("試行の消費完了が明示されていない")
 
 
-def _own_references() -> frozenset[str]:
-    # 起動元（atkの起動部分、シェル）の引数に現れる試行のパスは除く。  # pyfltr: allow-comment
-    caller = psutil.Process()
-    return frozenset(
-        f"外部プロセスが資源を参照中: pid={process.pid}" for process in (caller, *process_identity.parents(caller))
-    )
+class _InvocationReferences:
+    def __init__(self) -> None:
+        self._caller = os.getpid()
+        self._ancestors: set[str] | None = None
+
+    def __contains__(self, reason: object) -> bool:
+        prefix = "外部プロセスが資源を参照中: pid="
+        if reason == f"{prefix}{self._caller}":
+            return True
+        if not isinstance(reason, str) or not reason.startswith(prefix):
+            return False
+        pid = reason.removeprefix(prefix)
+        if not pid.isascii() or not pid.isdecimal() or pid.startswith("0"):
+            return False
+        if self._ancestors is None:
+            self._ancestors = {f"{prefix}{process.pid}" for process in process_identity.parents(psutil.Process())}
+        return reason in self._ancestors
 
 
-def _uncertain_reference(unresolved: list[int], own: frozenset[str]) -> str | None:
+def _uncertain_reference(unresolved: list[int], own: _InvocationReferences) -> str | None:
     for pid in unresolved:
         if f"外部プロセスが資源を参照中: pid={pid}" not in own:
             return (
@@ -181,19 +192,11 @@ def _uncertain_reference(unresolved: list[int], own: frozenset[str]) -> str | No
 
 def _external_references(path: pathlib.Path) -> str | None:
     resolved = path.resolve()
-    own = None
+    own = _InvocationReferences()
     unresolved: list[int] = []
     for observed, reason in lane_activity._external_process_paths(unresolved=unresolved):  # pylint: disable=protected-access
-        if not observed.is_relative_to(resolved):
-            continue
-        if own is None:
-            own = _own_references()
-        if reason not in own:
+        if observed.is_relative_to(resolved) and reason not in own:
             return reason
-    if not unresolved:
-        return None
-    if own is None:
-        own = _own_references()
     return _uncertain_reference(unresolved, own)
 
 
@@ -212,7 +215,7 @@ def _ensure_unused(record: registry.Record) -> None:
     inspection = lane_activity.observe_read_only_activity(worktrees.list_worktrees(path), unresolved=unresolved)
     target = worktrees.owning_resolved_worktree(path, inspection.owners)
     reference = inspection.processes.get(target) if target is not None else None
-    own = _own_references() if reference is not None or unresolved else frozenset()
+    own = _InvocationReferences()
     if target is not None and reference in own:
         inspection.processes.pop(target)
         unresolved.clear()
