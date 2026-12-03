@@ -5,6 +5,7 @@
 
 import hashlib
 import json
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +21,29 @@ from pytools._internal.codex_plugin_manifests_test_helpers import (
 )
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
+
+
+@pytest.mark.windows
+def test_local_projection_does_not_rewrite_equivalent_modes_and_repairs_missing_or_modified_files(manifest_root: Path) -> None:
+    assert subject.sync(manifest_root, for_install=True)
+    assert not subject.sync(manifest_root, for_install=True)
+    target = manifest_root / subject.LOCAL_MARKETPLACE / subject.MARKETPLACE_SOURCE
+    original = target.read_bytes()
+    actual_mode = stat.S_IMODE(target.stat().st_mode)
+    target.chmod(stat.S_IREAD)
+    try:
+        expected = subject._local_marketplace_outputs(manifest_root, subject._outputs(manifest_root))
+        differences = subject._codex_root_difference_details(manifest_root, expected, target=Path(subject.LOCAL_MARKETPLACE))
+        assert (subject.MARKETPLACE_SOURCE, "mode差") in differences
+    finally:
+        target.chmod(actual_mode)
+    target.write_bytes(b"!" + original[1:])
+    assert subject.sync(manifest_root, for_install=True)
+    assert target.read_bytes() == original
+    target.unlink()
+    assert subject.sync(manifest_root, for_install=True)
+    assert target.read_bytes() == original
+    assert not subject.sync(manifest_root, for_install=True)
 
 
 def test_codex_interface_descriptions_and_prompts(manifest_root: Path) -> None:

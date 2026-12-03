@@ -7301,7 +7301,7 @@
     "`ベースコミット`と旧別名から抽出した16進値の全候補。": 1,
     "`関連WI`の(WIファイル名, 1行要約)。記載順を保持する。": 1,
     "chezmoi配布元のテンプレート（`<name>.md.tmpl`）も配布先ではエージェント向け文書として読み込まれるため、": 1,
-    "パス文字列がエージェント向け文書の判定対象かを判定する。 実行時の呼び出し元は`agent-toolkit/skills/atk-mode/scripts/list_agent_doc_changes.py` （`atk run-script agent-doc-changes`）であり、 レーン統合の`変更したエージェント向け文書`の対象集合を定める。 対象集合は`agent-basics:writing-standards`の成果物種別表が定めるエージェント向け文書 （`AGENTS.md`・`CLAUDE.md`・ルール・`SKILL.md`・サブエージェント定義・`references/`）と スキルの`roles/`にある役割文書とし、 chezmoiの配布元にあるルールとスキルも含む。 種類ごとに`agent-toolkit/`直下とプロジェクトの`.claude/`直下の両方の層を判定する。 `AGENT_DOC_TARGET_PATTERNS`のいずれかへ一致するか、 basenameが`AGENT_DOC_TARGET_BASENAMES`に含まれる場合に真を返す。": 1,
+    "パス文字列がエージェント向け文書の判定対象かを判定する。 実行時の呼び出し元は`agent-toolkit/skills/atk-mode/scripts/list_agent_doc_changes.py` （`atk run-script agent-doc-changes`）であり、 レーン統合の`今回変更したエージェント向け文書`の対象集合を定める。 対象集合は`agent-basics:writing-standards`の成果物種別表が定めるエージェント向け文書 （`AGENTS.md`・`CLAUDE.md`・ルール・`SKILL.md`・サブエージェント定義・`references/`）と スキルの`roles/`にある役割文書とし、 chezmoiの配布元にあるルールとスキルも含む。 種類ごとに`agent-toolkit/`直下とプロジェクトの`.claude/`直下の両方の層を判定する。 `AGENT_DOC_TARGET_PATTERNS`のいずれかへ一致するか、 basenameが`AGENT_DOC_TARGET_BASENAMES`に含まれる場合に真を返す。": 1,
     "プラグインとして配布された先のプロジェクトで改訂を判定できなくなる。": 1,
     "ベースコミットを記載した箇条書きからOIDを読み取る互換パターン。 正規形の記法に従うかは`entries`側で判定するため、値抽出は既存計画の記法差を受け入れる。 行頭の字下げ、コロン前後の空白、閉じバッククォート以降の注記を許容し、 旧別名も対象とする。": 1,
     "メタ情報を収めていた親H2の見出し文。現行の計画ではH1直下を表す空文字列、8節形式までの計画では`概要`となる。": 1,

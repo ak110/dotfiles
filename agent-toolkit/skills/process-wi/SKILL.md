@@ -148,7 +148,7 @@ GitHub CopilotのレビューとDependabotアラートの監査はリポジト�
 
 1. メインは選定の時にAWIとUWIの原文を読み、選定の後は構造化した出力、計画が列挙したWIの本文、工程境界の出力、レビュー指摘管理表の状態、統合結果を主に読む。
    他の節や実装差分は、エスカレーション、ユーザーへの対応、レビューの収束、メイン自身の調査・修正に必要な時に読み、レーン担当と実行レビューの担当の判断を同じ本文から組み立て直すことは避ける（努力目標。判断の重複を防ぐ）。
-   `変更したエージェント向け文書`の取得し直しは、`exec`の役割文書（委譲元向け）と`agent-toolkit:process-wi/references/lane-receipt.md`に従う。
+   統合時の文書変更のうち今回分の照合と累積からの再取得は、`agent-toolkit:process-wi/references/lane-receipt.md`に従う。
 2. 処理対象WIに含めた理由、除外した理由、選定の構成を尋ねられた時は、`agent-toolkit:process-wi/references/process-wi-selection-explanation.md`に従い、保存済みの選定結果と判断の内容から根拠と適用の限界を説明する。
 
 ## 一時停止

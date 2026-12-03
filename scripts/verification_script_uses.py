@@ -2,6 +2,7 @@ import ast
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import symtable
 from collections import Counter
@@ -10,6 +11,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from importlib.util import resolve_name
 
+import yaml
 from agent_toolkit._git import command as git_command
 
 from pytools._internal.common import format_cli_error
@@ -646,6 +648,7 @@ def _paths_read(
     *,
     cwd: pathlib.Path | None,
     class_scope: bool = False,
+    workflow_scope_readers: set[str] | None = None,
 ) -> Iterator[pathlib.Path]:
     nodes = list(_scope_nodes(body))
     counts = _binding_counts(nodes)
@@ -674,14 +677,32 @@ def _paths_read(
     for node in nodes:
         if isinstance(node, _FUNCTIONS):
             args = {arg.arg for arg in ast.iter_child_nodes(node.args) if isinstance(arg, ast.arg)}
-            yield from _paths_read(node.body, file, outer_paths, outer_imports, args, cwd=cwd)
+            yield from _paths_read(
+                node.body,
+                file,
+                outer_paths,
+                outer_imports,
+                args,
+                cwd=cwd,
+                workflow_scope_readers=(workflow_scope_readers or set())
+                - args
+                - _binding_counts(_scope_nodes(node.body)).keys(),
+            )
         elif isinstance(node, ast.ClassDef):
             yield from _paths_read(node.body, file, outer_paths, outer_imports, set(), cwd=cwd, class_scope=True)
         if not isinstance(node, ast.Call):
             continue
-        if (path := _read_path(node, file, local, qualified, cwd)) is not None and (
-            resolved := _resolved_path(path, cwd)
-        ) is not None:
+        path = _read_path(node, file, local, qualified, cwd)
+        if (
+            workflow_scope_readers
+            and node.args
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "load_scope"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in workflow_scope_readers
+        ):
+            path = _static_path(node.args[0], file, local, qualified, cwd)
+        if path is not None and (resolved := _resolved_path(path, cwd)) is not None:
             yield resolved
 
 
@@ -726,6 +747,116 @@ def required_read_tests(root: pathlib.Path, test_paths: Iterable[pathlib.Path], 
             for source in sorted(reads & wanted)
         )
     return tests
+
+
+_CI_WORKFLOW = ".github/workflows/ci.yaml"
+_CI_OWNER = "scripts/ci_owner.py"
+_CI_HELPERS = "_test_helpers.py"
+_CI_FIXTURE = "_test_helpers._workflow_fixture"
+_CI_LOADER = "_test_helpers.load_workflow"
+_CI_STEP = "_test_helpers.workflow_step_source"
+
+
+def _runs_ci_owner(source: str) -> bool:
+    workflow = yaml.load(source, Loader=yaml.BaseLoader)
+    job = (workflow or {}).get("jobs", {}).get("common-ci-owner", {})
+    for step in job.get("steps", ()):
+        words = shlex.shlex(step.get("run", ""), posix=True)
+        words.whitespace_split = True
+        words.commenters = ""
+        command = words.get_token()
+        if command and pathlib.PurePosixPath(command).name in {"python", "python3"} and words.get_token() == _CI_OWNER:
+            return True
+    return False
+
+
+def _loads_workflow_scope(body: list[ast.stmt], file: pathlib.Path, root: pathlib.Path) -> bool:
+    imports = dict(_imports(body, ""))
+    specs = {
+        name
+        for name, _, node in _assignments(body)
+        if isinstance(node, ast.Call)
+        and _qualified(node.func, imports) == "importlib.util.spec_from_file_location"
+        and len(node.args) >= 2
+        and _static_path(node.args[1], file, {}, imports, root) == file.with_name("ci_pytest_scope.py")
+    }
+    readers = {
+        name
+        for name, _, node in _assignments(body)
+        if isinstance(node, ast.Call)
+        and _qualified(node.func, imports) == "importlib.util.module_from_spec"
+        and len(node.args) == 1
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id in specs
+    }
+    return (root / _CI_WORKFLOW) in set(_paths_read(body, file, {}, {}, set(), cwd=root, workflow_scope_readers=readers))
+
+
+def _reads_owner_step(module: _Module) -> bool:
+    for node in module.body:
+        if not isinstance(node, _FUNCTIONS):
+            continue
+        uses = {reference for _, reference in _uses([node], module.package, module.imports)}
+        for child in ast.walk(node):
+            if (
+                isinstance(child, ast.Subscript)
+                and isinstance(child.slice, ast.Constant)
+                and child.slice.value == "common-ci-owner"
+                and _CI_STEP in uses
+                and "_test_helpers.workflow_jobs" in uses
+            ):
+                return True
+            if (
+                isinstance(child, ast.Call)
+                and child.args
+                and isinstance(child.args[0], ast.Name)
+                and child.args[0].id == "workflow_data"
+                and _qualified(child.func, module.imports) == "_test_helpers.direct_pytest_targets"
+            ):
+                return True
+    return False
+
+
+def required_ci_input_tests(
+    root: pathlib.Path, test_paths: Iterable[pathlib.Path], changed: set[str], *, base: str
+) -> list[dict[str, str]]:
+    if not changed.intersection({_CI_WORKFLOW, _CI_OWNER, _CI_HELPERS}):
+        return []
+    sources = _Sources(root, base, changed)
+    helpers, previous = sources.module(_CI_HELPERS), sources.module(_CI_HELPERS, old=True)
+    loader = helpers.fingerprint("load_workflow") != previous.fingerprint("load_workflow")
+    fixture = helpers.fingerprint("_workflow_fixture") != previous.fingerprint("_workflow_fixture")
+    workflow = _CI_WORKFLOW in changed
+    owner = _CI_OWNER in changed
+    owner_job = owner and (_runs_ci_owner(sources.read(_CI_WORKFLOW)) or _runs_ci_owner(sources.read(_CI_WORKFLOW, old=True)))
+    selected = []
+    for path in sorted(test_paths):
+        name = path.relative_to(root).as_posix()
+        text = sources.read(name)
+        if not any(hint in text for hint in ("_test_helpers", "ci_owner", "ci_pytest_scope")):
+            continue
+        module = sources.module(name)
+        references = {reference for kind, reference in _uses(module.body, module.package, {}) if kind == "import"}
+        uses_fixture = _CI_FIXTURE in module.imports.values() and any(
+            isinstance(node, ast.arg) and node.arg == "workflow_data"
+            for node in ast.walk(ast.Module(body=module.body, type_ignores=[]))
+        )
+        uses_loader = _CI_LOADER in references
+        uses_owner = any(
+            reference.partition(".")[0] == "ci_owner"
+            or reference == "scripts.ci_owner"
+            or reference.startswith("scripts.ci_owner.")
+            for reference in references
+        )
+        if owner and (uses_owner or (owner_job and _reads_owner_step(module))):
+            selected.append({"test": name, "reason": "ci-owner-use"})
+        elif (
+            ((workflow or fixture or loader) and uses_fixture)
+            or ((workflow or loader) and uses_loader)
+            or (workflow and "ci_pytest_scope" in text and _loads_workflow_scope(module.body, path, root))
+        ):
+            selected.append({"test": name, "reason": "ci-workflow-use"})
+    return selected
 
 
 def _methods(node: ast.ClassDef) -> dict[str, tuple[tuple[str, ...], ...]]:

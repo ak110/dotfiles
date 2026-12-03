@@ -424,7 +424,7 @@ def main(
             len(failed),
             extra=log_format.SHOW if failed else log_format.LOG_ONLY,
         )
-        _print_plugin_recommendations(recommendations)
+        _print_plugin_recommendations(recommendations, windows=sys.platform == "win32")
         if failed:
             logger.error("失敗したステップ: %s", ", ".join(r.name for r in failed))
         if failed and _UPDATE_RUN_ID_ENV not in os.environ:
@@ -458,8 +458,7 @@ def _record_sync_report(
     )
 
 
-def _print_plugin_recommendations(recommendations: list[str]) -> None:
-
+def _print_plugin_recommendations(recommendations: list[str], *, windows: bool) -> None:
     if not recommendations:
         return
     print(flush=True)
@@ -471,7 +470,7 @@ def _print_plugin_recommendations(recommendations: list[str]) -> None:
         print(recommendations[0], flush=True)
         return
 
-    continuation = "^" if sys.platform == "win32" else "\\"
+    continuation = "^" if windows else "\\"
     last_index = len(recommendations) - 1
     for index, cmd in enumerate(recommendations):
         if index == last_index:

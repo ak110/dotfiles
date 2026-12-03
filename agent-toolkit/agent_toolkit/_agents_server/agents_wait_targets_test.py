@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import agents_wait, shared_layout, wait_targets
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import session_registry, status_reader
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_support import exited_process_identity
 from agent_toolkit._testing.agents_wait_support import (
@@ -68,6 +68,29 @@ def test_agents_wait_keeps_waiting_once_a_target_is_registered(
     captured = capsys.readouterr()
     assert _running_body(json.loads(captured.out)) == {"session_id": "session-1", "status": "running"}
     assert not captured.err
+
+
+def test_wait_does_not_reread_ownership_projection_for_each_registered_target(
+    monkeypatch: pytest.MonkeyPatch,
+    wait_environment: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sessions = [f"session-{index:02}" for index in range(32)]
+    _write_own_status(wait_environment, [{"session_id": session} for session in sessions])
+    loaded = 0
+    load_root = status_reader.load_root
+
+    def count_load(*args, **kwargs):
+        nonlocal loaded
+        loaded += 1
+        return load_root(*args, **kwargs)
+
+    monkeypatch.setattr(status_reader, "load_root", count_load)
+    assert _wait_for_session_1_result(wait_environment) == 3
+    assert _running_body(json.loads(capsys.readouterr().out)) == {"session_id": sessions[0], "status": "running"}
+    registered, error = wait_targets.read_wait_targets("root-session", "root.json", wait_environment.parents[2])
+    assert error is None and set(registered) == set(sessions)
+    assert loaded <= 4
 
 
 def test_agents_wait_keeps_waiting_for_starting_session(

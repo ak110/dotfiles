@@ -2,6 +2,7 @@
 
 import argparse
 import contextlib
+import itertools
 import json
 import os
 import pathlib
@@ -554,6 +555,37 @@ def test_orchestrator_activity_resolves_known_record_once(tmp_path: pathlib.Path
     assert calls == ["original"]
     assert update("next", {}, 90, activity) == 110
     assert calls == ["original", "next"]
+
+
+def test_orchestrator_stream_framing_matches_complete_input_over_all_short_partitions() -> None:
+    receive = process_loop_cli_monitor._receive_stream_lines  # pylint: disable=protected-access
+    for size in range(5):
+        for chars in itertools.product((10, 13, 226), repeat=size):
+            source = bytes(chars)
+            expected = source.split(b"\n")
+            if not expected[-1]:
+                expected.pop()
+            for split in itertools.product((False, True), repeat=max(0, size - 1)):
+                cuts = [0, *(index for index, boundary in enumerate(split, 1) if boundary), size]
+                pending = bytearray()
+                observed: list[bytes] = []
+                for begin, end in itertools.pairwise(cuts):
+                    observed.extend(receive(pending, source[begin:end]))
+                    assert receive(pending, b"") == []
+                observed.extend(receive(pending, b"", exited=True))
+                assert receive(pending, b"", exited=True) == []
+                assert observed == expected
+
+
+def test_orchestrator_waits_for_a_large_partial_stream_line() -> None:
+    receive = process_loop_cli_monitor._receive_stream_lines  # pylint: disable=protected-access
+    pending = bytearray()
+    chunk = b"x" * (64 * 1024)
+    for _ in range(32):
+        assert receive(pending, chunk) == []
+        assert receive(pending, b"") == []
+    assert receive(pending, b"\nnext\nlast") == [chunk * 32, b"next"]
+    assert receive(pending, b"", exited=True) == [b"last"]
 
 
 def test_prune_drops_dead_generations_but_keeps_unseen_live_and_unknown_processes() -> None:
