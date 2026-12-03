@@ -226,10 +226,10 @@ export async function enableNotifications() {
   syncNotificationButton();
 }
 
-function repositoryOptionNames(values) {
+function repositoryOptionNames(values, shortNames = wiState.repoNames) {
   const counts = new Map();
   const names = values.map(value => {
-    const name = repositoryName(value);
+    const name = repositoryName(value, value, shortNames);
     counts.set(name, (counts.get(name) ?? 0) + 1);
     return name;
   });
@@ -278,6 +278,12 @@ export async function loadBranchRegistry({timing = {}} = {}) {
   }
 }
 
+function renderCreateRepoOptions({registered_repos = [], repo_names = {}}) {
+  replaceOptions(byId('create-target'), registered_repos, '選択してください',
+    values => repositoryOptionNames(values, repo_names), {keepMissing: false});
+  updateCreateBranchChoices();
+}
+
 export async function loadTargetRepos({timing = {}} = {}) {
   const generation = ++wiState.targetRepoRequestGeneration;
   const requestedState = byId('state-filter').value;
@@ -288,12 +294,15 @@ export async function loadTargetRepos({timing = {}} = {}) {
   try {
     const status = encodeURIComponent(requestedState);
     const payload = await (api(`/api/repos?status=${status}`, {timing}));
-    if (generation !== wiState.targetRepoRequestGeneration ||
-        byId('state-filter').value !== requestedState) return false;
+    if (generation !== wiState.targetRepoRequestGeneration) return false;
+    renderCreateRepoOptions(payload);
+    if (byId('state-filter').value !== requestedState) return false;
     const repos = Array.isArray(payload.repos) ? payload.repos : [];
     // 判断待ちは検索条件のstateに依存せず、activeのrepo候補を別途取得する。
     const waiting = waitingView && requestedState !== 'active' ? await api('/api/repos?status=active', {timing}) : payload;
-    if (generation !== wiState.targetRepoRequestGeneration || (wiState.displayMode === 'waiting') !== waitingView) return false;
+    if (generation !== wiState.targetRepoRequestGeneration) return false;
+    if (waiting !== payload) renderCreateRepoOptions(waiting);
+    if ((wiState.displayMode === 'waiting') !== waitingView) return false;
     wiState.repoNames = waiting.repo_names ?? {};
     wiState.repoCandidates = repos;
     wiState.waitingRepoCandidates = waitingView && Array.isArray(waiting.repos) ? waiting.repos : [];
@@ -302,9 +311,6 @@ export async function loadTargetRepos({timing = {}} = {}) {
       replaceOptions(byId('waiting-target-filter'), wiState.waitingRepoCandidates, '全リポジトリ', repositoryOptionNames);
     }
     setUpdateError("wi", "repos");
-    replaceOptions(byId('create-target'), waiting.registered_repos ?? [], '選択してください', repositoryOptionNames,
-      {keepMissing: false});
-    updateCreateBranchChoices();
     refreshRepositoryDisplays();
     return true;
   } catch (error) {

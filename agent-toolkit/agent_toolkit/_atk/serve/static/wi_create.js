@@ -34,11 +34,16 @@ export function updateCreateFields() {
   byId('choice-fields').hidden = !isChoice;
   // 一括登録は各エントリのfrontmatterの値だけを用いるため、対象リポジトリ欄を隠す。
   byId('create-repo-fields').hidden = isBatch || showFormatHint;
+  if (isBatch || showFormatHint) clearCreateTargetError();
   byId('create-content-label').textContent = isBatch || showFormatHint ? 'show形式テキスト（必須）' : '本文（必須）';
   if (!isChoice || choiceValues().length >= 2) {
     setFieldError(byId('create-choices'), byId('create-choices-error'), '');
   }
   updateCreateBranchChoices();
+}
+
+export function clearCreateTargetError() {
+  setFieldError(byId('create-target'), byId('create-target-error'), '');
 }
 
 // 入力した対象repositoryが系統を登録している場合だけ系統を選ぶ欄を出し、初期選択を`default_branch`の系統にする。
@@ -121,6 +126,7 @@ export async function createEntry(event) {
   const rawContent = byId('create-content').value;
   const message = rawContent.trim();
   const targetRepo = byId('create-target').value.trim();
+  clearCreateTargetError();
   const choices = choiceValues();
   // show形式の候補は単件用の選択肢検証を保留し、保存形式の確定と本文検証をサーバーへ渡す。
   const showFormatHint = isShowFormatCandidate(rawContent);
@@ -168,6 +174,16 @@ export async function createEntry(event) {
       return;
     }
     outcome = 'error';
+    if (error.payload?.code === 'missing_target_repo' && byId('create-dialog').open) {
+      const select = byId('create-target');
+      const hasTargets = select.options.length > 1;
+      const hint = hasTargets ? '登録済みの対象リポジトリを選んでください。' :
+        '選べるリポジトリがありません。本文先頭のfrontmatterにtarget_repoを指定してください。';
+      setFieldError(select, byId('create-target-error'), hint);
+      if (hasTargets) firstInvalid([select]);
+      else byId('create-content').focus();
+      return;
+    }
     deliverOperationMessage(`項目を追加できませんでした。 ${error.message}`, true);
     if (byId('create-dialog').open) byId('create-content').focus();
   } finally {

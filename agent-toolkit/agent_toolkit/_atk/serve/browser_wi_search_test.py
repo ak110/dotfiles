@@ -103,6 +103,38 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_create_choices_survive_switching_modes_during_the_initial_load(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = browser_harness.page
+    registered = "github.com/fixture/repo-without-wi"
+    monkeypatch.setenv(config_settings.config_env_name("repositories"), json.dumps({registered: {"edit": "awi"}}))
+    requests: asyncio.Queue[dict[str, object]] = asyncio.Queue()
+    release = asyncio.Event()
+
+    async def delay(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        await requests.put(await response.json())
+        await release.wait()
+        await route.fulfill(response=response)
+
+    await _observe_screen_requests(page)
+    await page.route("**/api/repos?status=*", delay)
+    await page.goto(browser_harness.base_url + "/")
+    try:
+        payload = await asyncio.wait_for(requests.get(), timeout=5)
+        assert payload["registered_repos"] == [registered]
+        async with page.expect_request(lambda request: "/api/entries?" in request.url and "view=waiting" in request.url):
+            await page.get_by_role("radio", name="判断待ち", exact=True).check()
+        await page.get_by_role("radio", name="通常表示", exact=True).check()
+    finally:
+        release.set()
+    await _wait_screen_requests_consumed(page, ("/api/events",))
+    await page.get_by_role("button", name="新規追加", exact=True).click()
+    await playwright.async_api.expect(page.locator(f'#create-target option[value="{registered}"]')).to_have_count(1)
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
@@ -259,9 +291,11 @@ async def test_search_input_opens_filters_only_for_search_mode(browser_harness: 
         await page.get_by_role("radio", name="判断待ち").check()
         await expect(filters).to_be_hidden()
         await expect(search).to_have_value(preserved)
+        await expect(page.locator("#wi-search-inactive")).to_be_visible()
         await search.press("End")
         await search.press("b")
         await expect(filters).to_be_visible()
+        await expect(page.locator("#wi-search-inactive")).to_be_hidden()
         await expect(search).to_have_value(preserved + "b")
         await expect(page.locator("#state-filter")).to_have_value("inbox")
         await page.get_by_role("radio", name="通常表示").check()
@@ -278,16 +312,20 @@ async def test_terminal_rows_are_muted_but_keep_their_status_and_action(
     for state in ("inbox", "adopted", "rejected"):
         path = _entry_path(browser_harness.root, f"muted-{state}.md")
         path.write_text(
-            f"---\ntype: awi\nstate: {state}\ntarget_repo: fixture/repo\n---\n\n# 対照\n",
+            f"---\ntype: uwi\nstate: {state}\ntarget_repo: fixture/repo\n---\n\n## 質問\n\n対照\n",
             encoding="utf-8",
         )
     await page.emulate_media(color_scheme=theme)
     await page.goto(browser_harness.base_url + "/")
     await _open_filters(page)
-    muted = page.locator('[data-terminal="true"] .entry-select')
+    muted = page.locator('[data-terminal="true"] .entry-select[data-key^="muted-"]')
+    await playwright.async_api.expect(muted).to_have_count(2)
+    awaiting = await page.locator(".unanswered-badge").count()
+    await playwright.async_api.expect(page.locator("#entry-count")).to_contain_text(f"未回答の質問 {awaiting}件")
     for state in ("adopted", "rejected"):
         row = muted.filter(has_text=f"muted-{state}.md")
         await playwright.async_api.expect(row).to_be_visible()
+        await playwright.async_api.expect(row).not_to_have_attribute("aria-label", re.compile("unanswered"))
         assert await row.evaluate("(node) => getComputedStyle(node).color") != await page.locator(
             '.entry-select[data-key="muted-inbox.md"]'
         ).evaluate("(node) => getComputedStyle(node).color")

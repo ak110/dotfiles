@@ -372,6 +372,30 @@ async def test_invalid_input_focus_keeps_whole_error_in_dialog_body(
 
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.usefixtures("registered_create_targets")
+async def test_missing_target_repo_moves_focus_to_the_registered_choices(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    await page.set_viewport_size({"width": 390, "height": 650})
+    await page.goto(browser_harness.base_url + "/")
+    await page.get_by_role("button", name="新規追加").click()
+    dialog = page.get_by_role("dialog", name="新規追加")
+    content = dialog.locator("#create-content")
+    target = dialog.locator("#create-target")
+    hint = dialog.locator("#create-target-error")
+    await content.fill("対象の選び直し")
+    await dialog.get_by_role("button", name="追加", exact=True).click()
+    expect = playwright.async_api.expect
+    await expect(hint).to_have_text("登録済みの対象リポジトリを選んでください。")
+    await expect(hint).to_be_in_viewport()
+    await expect(target).to_be_focused()
+    await expect(content).to_have_value("対象の選び直し")
+    await target.select_option("github.com/example/repo")
+    await expect(hint).to_be_hidden()
+    await dialog.get_by_role("button", name="追加", exact=True).click()
+    await expect(dialog).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.usefixtures("registered_create_targets")
 async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _BrowserHarness) -> None:
     """新規追加の失敗は開いたダイアログ内へ表示し、ページ通知を表示しない。"""
     page = browser_harness.page

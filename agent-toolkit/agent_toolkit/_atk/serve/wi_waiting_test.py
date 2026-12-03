@@ -131,7 +131,7 @@ process.stdout.write(JSON.stringify({query, selected, failed, advanced,
     assert result["query"] == "view=waiting&page=1&target_repo=example%2Fwaiting"
     assert result["selected"] == {"value": "はい", "calls": 0}
     assert result["failed"] == {"filename": "a.md", "input": "はい", "posts": 1}
-    assert result["advanced"] == {"filename": "z.md", "input": "", "progress": "現在 1 / 1件"}
+    assert result["advanced"] == {"filename": "z.md", "input": "", "progress": "判断待ち一覧 1 / 1件（次へは未回答のみ）"}
     assert result["closed"] is True
     assert "q=%E6%A4%9C%E7%B4%A2%E5%85%A5%E5%8A%9B" in result["search"]
     assert "status=hold" in result["search"]

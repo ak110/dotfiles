@@ -68,9 +68,9 @@ export const wiState = {
 };
 
 export const byId = id => document.getElementById(id);
-export function repositoryName(value, original = value) {
+export function repositoryName(value, original = value, names = wiState.repoNames) {
   if (typeof value !== "string" || !value) return "—";
-  return (wiState.repoNames && Object.hasOwn(wiState.repoNames, value) && wiState.repoNames[value]) ||
+  return (names && Object.hasOwn(names, value) && names[value]) ||
     original.split("/").at(-1) || "—";
 }
 

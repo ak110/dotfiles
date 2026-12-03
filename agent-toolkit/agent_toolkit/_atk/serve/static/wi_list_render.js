@@ -17,6 +17,9 @@ import {
 } from "./wi_list.js";
 
 function kindLabel(kind) { return KIND_LABELS[kind] || '種別不明'; }
+function unansweredQuestion(entry) {
+  return entry.kind === 'uwi' && entry.answered === false && !TERMINAL_STATES.has(entry.state);
+}
 export function stateLabel(state) { return STATE_LABELS[state] || state || '不明'; }
 // inboxの回答済みuwiは表示だけをansweredにし、色は保存状態inboxのバッジと同じにする。
 // 状態フィルター・件数・操作の可否は保存状態で判定する。
@@ -55,7 +58,7 @@ function updateEntryStateDisplay(entry, button, badge, cooldown) {
     [entry.filename, entry.target_repo || '対象なし', KIND_LABELS[entry.kind] || KIND_LABELS.unknown,
       label, badge.title, blockedLabel(entry), entry.plan ? 'plan' : '', entry.target_branch ? `系統 ${entry.target_branch}` : '',
       entry.important === true ? 'important' : '',
-      entry.kind === 'uwi' && entry.answered === false ? 'unanswered' : '', entry.summary || '要約なし']
+      unansweredQuestion(entry) ? 'unanswered' : '', entry.summary || '要約なし']
       .filter(Boolean).join('、')
   );
 }
@@ -138,7 +141,7 @@ function renderEntry(entry, collisions) {
   button.className = 'entry-select';
   button.dataset.key = entryKey(entry);
   button.dataset.kind = entry.kind || 'unknown';
-  const unanswered = entry.kind === 'uwi' && entry.answered === false && !TERMINAL_STATES.has(entry.state);
+  const unanswered = unansweredQuestion(entry);
   button.dataset.unansweredUwi = String(unanswered);
   button.setAttribute('aria-current', String(entryKey(wiState.currentEntry) === entryKey(entry)));
 
@@ -317,7 +320,7 @@ export function renderEntries(warnings = [], announce = false) {
   if (focusedKey) {
     (entryButtonForKey(focusedKey) || list.querySelector('.entry-select') || byId('empty-clear-button')).focus();
   }
-  const unanswered = wiState.entries.filter(entry => entry.kind === 'uwi' && entry.answered === false).length;
+  const unanswered = wiState.entries.filter(unansweredQuestion).length;
   byId('entry-count').textContent = `表示中: ${wiState.entries.length}件（未回答の質問 ${unanswered}件）`;
   renderPagination();
   renderEffectiveConditions(collisions);
@@ -453,6 +456,11 @@ export function setDisplayMode(mode) {
   byId('wi-mode-waiting').checked = mode === 'waiting';
   byId('waiting-filters').hidden = mode !== 'waiting';
   byId('wi-filter-options').hidden = mode !== 'search';
+  const search = byId('search-input');
+  const hint = byId('wi-search-inactive');
+  hint.hidden = mode === 'search' || !search.value.trim();
+  if (hint.hidden) search.removeAttribute('aria-describedby');
+  else search.setAttribute('aria-describedby', hint.id);
   byId('clear-filters-button').hidden = mode !== 'search';
   updateCopyAllScope();
   renderEffectiveConditions();

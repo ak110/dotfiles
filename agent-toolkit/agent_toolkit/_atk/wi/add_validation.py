@@ -13,7 +13,7 @@ from agent_toolkit._atk.wi import priority as _priority
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
-from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
 from agent_toolkit._common import markdown_headings, skill_modes
 from agent_toolkit._common.prevention_kinds import starts_with_kind
 from agent_toolkit._plan import structure as _plan_structure
@@ -306,7 +306,7 @@ def _verify_frontmatter_target_repos(parsed_messages: list[tuple[dict[str, objec
     for frontmatter, _body in parsed_messages:
         raw_target_repo = frontmatter.get("target_repo")
         if raw_target_repo is None:
-            raise WebInputError(
+            raise MissingTargetRepoError(
                 "target_repoが指定されていない",
                 next_action="`--target-repo`を指定するか、各メッセージのfrontmatterへtarget_repoを記載して再投入する",
             )

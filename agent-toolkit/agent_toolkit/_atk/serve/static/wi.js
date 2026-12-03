@@ -20,7 +20,7 @@ import {
   reloadOpenDetailFromExternalChange, restoreEntryFromUrl
 } from "./wi_detail.js";
 import {
-  createEntry, openCreateDialog, updateCreateBranchChoices, updateCreateChoices, updateCreateFields
+  clearCreateTargetError, createEntry, openCreateDialog, updateCreateBranchChoices, updateCreateChoices, updateCreateFields
 } from "./wi_create.js";
 import {
   deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, toggleImportant, transitionDetail
@@ -185,7 +185,10 @@ function bindEvents() {
   byId('next-page-button').addEventListener('click', () => { void movePage(1); });
   byId('refresh-button').addEventListener('click', synchronizeAndLoad);
   byId('notification-button').addEventListener('click', () => { void enableNotifications(); });
-  byId('create-target').addEventListener('change', updateCreateBranchChoices);
+  byId('create-target').addEventListener('change', () => {
+    clearCreateTargetError();
+    updateCreateBranchChoices();
+  });
   byId('create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('empty-create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('clear-filters-button').addEventListener('click', handleClearFilters);

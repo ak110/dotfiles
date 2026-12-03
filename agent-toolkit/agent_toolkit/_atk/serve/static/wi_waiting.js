@@ -23,7 +23,7 @@ export function renderWaitingProgress() {
   const position = index < 0 ? null : (wiState.currentPage - 1) * wiState.pagination.page_size + index + 1;
   progress.textContent = position === null
     ? `判断待ち ${wiState.pagination.total_count}件（現在の項目は一覧の対象外）`
-    : `現在 ${position} / ${wiState.pagination.total_count}件`;
+    : `判断待ち一覧 ${position} / ${wiState.pagination.total_count}件（次へは未回答のみ）`;
 }
 
 export async function advanceWaiting(after, sessionGeneration, savedMessage = '') {
