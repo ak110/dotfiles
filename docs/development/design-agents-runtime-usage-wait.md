@@ -71,7 +71,7 @@ SDKで起動する委譲先は`credits`を使える。
 CLIが自ら次のturnを始め得る待機（バックグラウンドタスクなど）の間は所有タスクを止めると作業を失うため、その待機の後にCLIが始めるturnは現在の接続で続き、次に`send_message`が始めるturnで戻す。
 
 Claude Code 2.1.302の対話起動は、環境変数の未承認APIキーで「Detected a custom API key in your environment」の確認画面を表示する。
-Claude Code 2.1.302 本体は`customApiKeyResponses`による承認判定を持つ。
+Claude Code 2.1.302の本体は`customApiKeyResponses`による承認判定を持つ。
 無人起動するAPIオーケストレーターはキーを環境変数へ直接置かず、所有者限定のsettingsファイルに`apiKeyHelper`を指定して選択したenvファイルから取得する。
 キーの値をargvや登録簿へ保存せず、settingsファイルは子プロセス終了時に回収する。
 親のAPI認証は環境変数と合成settingsの両方で隔離する。

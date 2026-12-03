@@ -84,7 +84,7 @@ winget install twpayne.chezmoi && chezmoi init ak110 --source=%USERPROFILE%\dotf
 | dotnet・node・pnpm・rust・gcloud・aws-cdk、開発用linter・formatter | 導入 | 導入を省く |
 
 Windows x64のfullモードでシンボリックリンクを作る特権がない場合、通常の更新はgcloudの導入・更新だけを見送り、導入済みのgcloudは削除しない。
-更新先のgcloudが未導入で`gcloud`が見つからない場合は、`mise ls --installed gcloud`で導入済みのgcloudのバージョンを調べ、
+更新先のgcloudが未導入で`gcloud`が見つからない場合は、`mise ls --installed gcloud`で導入済みのgcloudのバージョンを調べる。
 `mise exec gcloud@590.0.0 -- gcloud --version`のようにバージョンを指定して導入済みのgcloudを使える（`590.0.0`は導入済みのgcloudのバージョンに置き換える）。
 私用端末では許可されている場合に[Google公式のユーザー単位の導入](https://docs.cloud.google.com/sdk/docs/downloads-interactive)を検討する。
 組織管理端末では承認済みの導入経路を利用するか、管理者に相談する。
