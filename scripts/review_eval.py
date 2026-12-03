@@ -701,7 +701,7 @@ def _cleanup_scored(case: _Case, table: pathlib.Path, *, retain: bool) -> dict[s
             "status": "retained",
             "reason": (
                 f"{worktree}: 現行の事例ディレクトリ名と異なり、準備時の対象と確認できないため保持。"
-                "git worktree listで登録元を調べ、準備時の版と事例IDを照合する"
+                "git worktree listで登録元を調べ、準備時の対象コミットと事例IDを照合する"
             ),
         }
     if not (worktree / ".git").is_file():
