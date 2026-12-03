@@ -40,6 +40,37 @@ def test_repository_cli_round_trip(tmp_path: pathlib.Path, capsys: pytest.Captur
     assert _main(tmp_path, "config", "repos", "remove", repo_id) == 2
 
 
+def test_repository_short_name_cli_and_settings_share_the_same_value(tmp_path: pathlib.Path) -> None:
+    repo = "github.com/example/long-repo"
+    assert _main(tmp_path, "config", "repos", "add", repo, "--edit", "awi", "--short-name", "  作業  ") == 0
+    assert config_settings.repository_settings()[repo]["short_name"] == "作業"
+    config.update_settings({"action": "repo", "operation": "set", "repo": repo, "short_name": "運用"})
+    assert config_settings.repository_settings()[repo]["short_name"] == "運用"
+    assert _main(tmp_path, "config", "repos", "set", repo, "--short-name", "") == 0
+    assert config_settings.repository_settings()[repo] == {
+        "edit": "awi",
+        "process_loop": False,
+        "platforms": ["linux", "windows"],
+    }
+
+
+def test_repository_short_name_is_shared_only_for_remote_identity(tmp_path: pathlib.Path) -> None:
+    repo = "github.com/example/long-repo"
+    local_repo = str(tmp_path / "local")
+    shared, local = config_repositories.split(
+        {
+            repo: {"edit": "awi", "short_name": "共有", "path": str(tmp_path / "clone"), "process_loop": True},
+            local_repo: {"edit": "allow", "short_name": "端末", "path": local_repo, "process_loop": False},
+        }
+    )
+    assert shared == {repo: {"edit": "awi"}}
+    assert "short_name" not in local[repo]
+    assert local[local_repo]["short_name"] == "端末"
+    parsed = config_repositories.parse_shared(json.dumps(shared))
+    assert config_repositories.merge(parsed, {}, {repo: "共有"})[repo]["short_name"] == "共有"
+    assert config_repositories.merge({}, {}, {repo: "共有"}) == {}
+
+
 def test_local_and_worktree_identity(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repository = git.init_repository(tmp_path / "repo", commit_message="初期履歴")
     linked = tmp_path / "linked"
@@ -120,6 +151,7 @@ def test_repair_missing_process_loop_path(tmp_path: pathlib.Path, capsys: pytest
         {"edit": "allow", "platforms": ["macos"]},
         {"edit": "allow", "platforms": ["linux", "linux"]},
         {"edit": "allow", "path": 1},
+        {"edit": "allow", "short_name": 1},
         {"edit": "allow", "extra": True},
     ],
 )

@@ -8,6 +8,13 @@ agent-toolkitの実効設定は`atk config list`で一覧表示し、`atk config
 `atk config show`も同じ一覧を表示する。
 リポジトリごとの編集可否・処理対象・検証OSは`atk config repos list`で確認する（[登録例](claude-code-workflows.md#自律型)）。
 
+ワークアイテム画面だけで使うリポジトリの短縮名は、`atk config repos set REPO --short-name 名前`で設定する。
+`--short-name ''`で解除すると、元のリポジトリ識別子の末尾を表示する。
+設定画面の「リポジトリ」からも、同じ値を設定・解除できる。
+正規化したリモート識別子の短縮名は、同じprivate-notesを使う端末で共有する。
+ローカルにだけ登録したリポジトリの短縮名は、登録した端末にだけ保存する。
+短縮名に未対応の端末では従来の識別子の表示と登録操作を続けられる。
+
 ### `~/.claude/settings.json`
 
 - `autoMemoryEnabled`: `false`（自動メモリー機能を無効化）

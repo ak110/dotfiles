@@ -152,6 +152,7 @@ function saveRows(rows) {
       let failed = false;
       try {
         await request(row.host, {payload: {...payload, ...(payload.action === "set" ? {expected: row.saved} : {})}});
+        if (!row.host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       } catch (error) {
         failed = true;
         message = error.message;
@@ -190,6 +191,7 @@ async function runAction(host, payload, output, successMessage = "保存しま�
   return enqueue(host, async () => {
     try {
       await request(host, {payload});
+      if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       output.textContent = successMessage;
       return true;
     } catch (error) {

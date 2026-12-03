@@ -175,6 +175,9 @@ function handleClearFilters(event) {
 
 function bindEvents() {
   document.addEventListener('focusin', handleFocusIn);
+  document.addEventListener('atk-repository-settings-change', () => {
+    void initialization.then(() => Promise.all([loadBranchRegistry(), reloadFromExternalChange()]));
+  });
   globalThis.addEventListener?.('popstate', () => { void restoreEntryFromUrl(); });
   byId('operation-notice-close-button').addEventListener('click', closeOperationNotice);
   byId('previous-page-button').addEventListener('click', () => { void movePage(-1); });

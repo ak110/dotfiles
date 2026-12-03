@@ -27,6 +27,8 @@ export const wiState = {
   // 系統を登録したrepositoryの識別子から`{branches, default_branch}`への対応。系統を登録しなければ空。
   branchRegistry: {},
   repoCandidates: [],
+  repoNames: null,
+  waitingRepoCandidates: [],
   knownEntryRequestGeneration: 0,
   listLoadingVisible: false,
   listRequestPending: false,
@@ -66,6 +68,25 @@ export const wiState = {
 };
 
 export const byId = id => document.getElementById(id);
+export function repositoryName(value, original = value) {
+  if (typeof value !== "string" || !value) return "—";
+  return (wiState.repoNames && Object.hasOwn(wiState.repoNames, value) && wiState.repoNames[value]) ||
+    original.split("/").at(-1) || "—";
+}
+
+export function repositoryCollisionNames() {
+  const repos = new Set([...wiState.repoCandidates, ...wiState.waitingRepoCandidates,
+    ...Object.keys(wiState.repoNames ?? {}), ...wiState.entries.map(entry => entry.target_repo_id || entry.target_repo)]);
+  const seen = new Set();
+  const repeated = new Set();
+  for (const repo of repos) {
+    if (typeof repo !== "string" || !repo) continue;
+    const name = repositoryName(repo);
+    if (seen.has(name)) repeated.add(name);
+    else seen.add(name);
+  }
+  return repeated;
+}
 export const entryKey = entry => entry ? entry.filename : '';
 export const isPlainPrimaryClick = event =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;

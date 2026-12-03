@@ -1,10 +1,13 @@
 import asyncio
+import json
 import pathlib
+from urllib.parse import parse_qs, urlsplit
 
 import playwright.async_api
 import pytest
 
 # pytestの引数で参照する共有fixtureを登録する。
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _browser_harness_fixture,
@@ -27,6 +30,45 @@ def _question(root: pathlib.Path, filename: str, *, important: bool = False, rep
         encoding="utf-8",
     )
     return path
+
+
+@pytest.mark.parametrize("clear", [True, False])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_waiting_candidates_use_latest_short_names(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, clear: bool
+) -> None:
+    page = browser_harness.page
+    filename = "20200101-010000-001.md"
+    tail = "unique-long-repo"
+    repo = f"github.com/example/{tail}"
+    _question(browser_harness.root, filename, repo=tail)
+    key = config_settings.config_env_name("repositories")
+    named = json.dumps({repo: {"edit": "awi", "short_name": "明示名"}})
+    unnamed = json.dumps({repo: {"edit": "awi"}})
+    monkeypatch.setenv(key, named if clear else unnamed)
+    await page.goto(browser_harness.base_url + "/")
+    expect = playwright.async_api.expect
+    await expect(page.locator(f'#target-filter option[value="{repo}"]')).to_have_text("明示名" if clear else tail)
+    snapshots = []
+
+    async def change_during_read(route: playwright.async_api.Route) -> None:
+        status = parse_qs(urlsplit(route.request.url).query)["status"][0]
+        response = await route.fetch()
+        snapshots.append((status, (await response.json()).get("repo_names", {}).get(repo)))
+        if status == "all":
+            monkeypatch.setenv(key, unnamed if clear else named)
+        await route.fulfill(response=response)
+
+    await page.route("**/api/repos?status=*", change_during_read)
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    text = tail if clear else "明示名"
+    target = page.locator("#waiting-target-filter")
+    await expect(target.locator(f'option[value="{repo}"]')).to_have_text(text)
+    assert snapshots[:2] == [("all", "明示名" if clear else None), ("active", None if clear else "明示名")]
+    await target.select_option(repo)
+    await expect(page.locator(f'.entry-row:has([data-key="{filename}"]) .target-repo-cell')).to_have_text(text)
+    await expect(page.locator("#wi-effective-conditions")).to_contain_text(f"対象リポジトリ: {text}")
+    await expect(target).to_have_value(repo)
 
 
 @pytest.mark.cpu_limit(

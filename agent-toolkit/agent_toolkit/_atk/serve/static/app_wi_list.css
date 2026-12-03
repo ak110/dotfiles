@@ -258,6 +258,12 @@
   font-size: var(--font-size-small);
   white-space: nowrap;
 }
+#screen-wi .target-repo-identifier {
+  display: block;
+  max-inline-size: 19ch;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 #screen-wi .wi-display-mode label:has(:focus-visible) {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;

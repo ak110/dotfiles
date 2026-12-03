@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import json
 import re
 from typing import Literal
 from urllib.parse import parse_qs, urlsplit
@@ -7,6 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _browser_harness_fixture,
@@ -23,6 +25,80 @@ from agent_toolkit._testing.serve_support import _disable_wi_git
 pytestmark = [
     pytest.mark.browser,
 ]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_repository_short_names_keep_filter_and_create_identifiers(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = browser_harness.page
+    ending = "a-very-long-repository-name"
+    first = f"github.com/team-one/{ending}"
+    second = f"github.com/team-two/{ending}"
+    branch_only = "github.com/team-three/branch-only"
+    legacy = f"https://{first}.git"
+    repositories = {
+        first: {"edit": "awi", "short_name": "運用"},
+        second: {"edit": "awi"},
+        branch_only: {"edit": "awi", "short_name": "新規", "branches": ["main"], "default_branch": "main"},
+    }
+    environment_key = config_settings.config_env_name("repositories")
+    monkeypatch.setenv(environment_key, json.dumps(repositories))
+    for name, repo in (("first.md", legacy), ("second.md", second)):
+        _entry_path(browser_harness.root, name).write_text(
+            f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# {name}\n", encoding="utf-8"
+        )
+    await page.goto(browser_harness.base_url + "/")
+    expect = playwright.async_api.expect
+    displayed = page.locator(".entry-row:has(.entry-select[data-key='first.md']) .target-repo-cell")
+    await expect(displayed).to_have_text("運用")
+    await expect(displayed).to_have_attribute("title", legacy)
+    await expect(page.locator(".entry-row:has(.entry-select[data-key='second.md']) .target-repo-cell")).to_have_text(ending)
+    await _open_filters(page)
+    repo_filter = page.locator("#target-filter")
+    await expect(repo_filter.locator(f'option[value="{first}"]')).to_have_text("運用")
+    await repo_filter.select_option(first)
+    await expect(page.locator("#wi-effective-conditions")).to_contain_text("対象リポジトリ: 運用")
+    await expect(page.locator("#entry-list .entry-select")).to_have_text(["first.md"])
+    assert legacy in _entry_path(browser_harness.root, "first.md").read_text(encoding="utf-8")
+
+    repositories[second]["short_name"] = "運用"
+    monkeypatch.setenv(environment_key, json.dumps(repositories))
+    await repo_filter.select_option(second)
+    repo_arrived = asyncio.Event()
+    release_repo = asyncio.Event()
+
+    async def delay_repos(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        repo_arrived.set()
+        await release_repo.wait()
+        await route.fulfill(response=response)
+
+    path = "**/api/repos?status=*"
+    await page.route(path, delay_repos)
+    try:
+        async with page.expect_response(lambda response: "/api/entries?" in response.url and "status=all" in response.url):
+            await page.locator("#state-filter").select_option("all")
+        await repo_arrived.wait()
+    finally:
+        release_repo.set()
+    for repo in (first, second):
+        await expect(repo_filter.locator(f'option[value="{repo}"]')).to_have_text(f"運用（{repo}）")
+    await page.unroute(path, delay_repos)
+    await expect(page.locator("#wi-effective-conditions")).to_contain_text(f"運用（{second}）")
+    await expect(page.locator("#entry-list .entry-select")).to_have_text(["second.md"])
+    await expect(page.locator(".target-repo-identifier")).to_have_text(second)
+    await expect(page.locator(".entry-select")).to_have_attribute("title", second)
+    await page.locator("#create-button").click()
+    dialog = page.locator("#create-dialog")
+    await expect(dialog.locator(f'#repo-options option[value="{branch_only}"]')).to_have_attribute("label", "新規")
+    await dialog.locator("#create-target").fill(branch_only)
+    await dialog.locator("#create-content").fill("# 短縮名の保存先を確認する")
+    async with page.expect_request(lambda request: request.url.endswith("/api/entries") and request.method == "POST") as sent:
+        await dialog.locator("#create-submit-button").click()
+    payload = (await sent.value).post_data_json
+    assert payload is not None
+    assert payload["target_repo"] == branch_only
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -48,8 +124,8 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     assert await page.locator('#entry-list .entry-select[data-kind="unknown"]').count() == 1
 
     awi_row = page.locator('#entry-list .entry-row:has(.entry-select[data-key="awi.md"])')
-    assert await awi_row.locator(".entry-kind").text_content() == "AWI"
-    assert await awi_row.locator(".plan-badge").text_content() == "計画あり"
+    assert await awi_row.locator(".entry-kind").text_content() == "awi"
+    assert await awi_row.locator(".plan-badge").text_content() == "plan"
     assert await awi_row.locator(".state-badge").text_content() == "inbox"
     assert await awi_row.locator(".entry-select").text_content() == "awi.md"
     assert await awi_row.locator(".summary-cell").text_content() == "編集対象の本文"
@@ -123,7 +199,7 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     await page.locator("#state-filter").select_option("adopted")
     await playwright.async_api.expect(page.locator("#target-filter")).to_have_value("example/repo")
     await playwright.async_api.expect(page.locator("#target-filter option")).to_have_text(
-        ["すべて", "adopted/repo", "example/repo"]
+        ["すべて", "repo（adopted/repo）", "repo（example/repo）"]
     )
     await playwright.async_api.expect(page.locator("#empty-state")).to_be_visible()
 
@@ -623,8 +699,8 @@ async def test_work_item_important_toggle_badge_and_filter(
     await page.get_by_label("状態", exact=True).select_option("all")
     await page.get_by_label("重要", exact=True).select_option("yes")
     row = page.locator(f'.entry-select[data-key="{filename}"]')
-    await playwright.async_api.expect(row.locator("..").locator("..").locator(".important-badge")).to_have_text("重要")
-    await playwright.async_api.expect(row).to_have_attribute("aria-label", re.compile("、重要、"))
+    await playwright.async_api.expect(row.locator("..").locator("..").locator(".important-badge")).to_have_text("important")
+    await playwright.async_api.expect(row).to_have_attribute("aria-label", re.compile("、important、"))
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     await row.focus()
     await page.keyboard.press("Enter")

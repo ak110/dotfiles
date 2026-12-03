@@ -7,7 +7,15 @@ import time
 
 import pytest
 
-from agent_toolkit._atk import claude_connection, config_settings, config_shared_merge, config_shared_migration, git_sync
+from agent_toolkit._atk import (
+    claude_connection,
+    config_repositories,
+    config_repository_readers,
+    config_settings,
+    config_shared_merge,
+    config_shared_migration,
+    git_sync,
+)
 from agent_toolkit._atk import config as config_module
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as wi_sync
@@ -105,6 +113,59 @@ def _recover(notes: pathlib.Path, via: str, monkeypatch: pytest.MonkeyPatch) -> 
 
 def _shared(remote: pathlib.Path) -> dict[str, str]:
     return json.loads(git_repository.git_output(remote, "show", "main:atk-config.json"))
+
+
+def test_short_names_share_without_changing_the_existing_registry(clones, monkeypatch: pytest.MonkeyPatch) -> None:
+    remote, notes, other = clones
+    repo = "github.com/team/long-repo"
+    monkeypatch.setattr(config_repository_readers, "require_compatible_readers", lambda: None)
+    config_module.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+    base = _shared(remote)
+    config_module.update_settings({"action": "repo", "operation": "set", "repo": repo, "short_name": "共有"})
+    assert _shared(remote) == base
+    name = config_repositories.shared_short_name_path(notes / "atk-config.json", repo)
+    assert config_repositories.read_short_name(name) == {"name": "共有"}
+    git_repository.run_git(other, "pull", "--ff-only")
+    with monkeypatch.context() as second_host:
+        second_host.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
+        registered = config_settings.repository_settings(check_paths=False, read_only=True)
+        assert registered[repo]["short_name"] == "共有"
+        assert registered[repo]["edit"] == "awi"
+    config_module.update_settings({"action": "repo", "operation": "set", "repo": repo, "short_name": ""})
+    assert config_repositories.read_short_name(name) == {}
+    assert _shared(remote) == base
+
+
+def test_first_short_name_writes_on_separate_hosts_do_not_conflict(clones, monkeypatch: pytest.MonkeyPatch) -> None:
+    remote, notes, other = clones
+    first, second = ("github.com/team/one", "github.com/team/two")
+    monkeypatch.setattr(config_repository_readers, "require_compatible_readers", lambda: None)
+    for repo in (first, second):
+        config_module.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+    registry = _shared(remote)
+    git_repository.run_git(other, "pull", "--ff-only")
+    push = config_shared_migration._push_pending
+    interleaved = False
+
+    def push_with_another_host(root: pathlib.Path, *, allow_offline: bool) -> bool:
+        nonlocal interleaved
+        if root == notes and not interleaved:
+            interleaved = True
+            with monkeypatch.context() as second_host:
+                second_host.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
+                config_module.update_settings({"action": "repo", "operation": "set", "repo": second, "short_name": "別"})
+        return push(root, allow_offline=allow_offline)
+
+    monkeypatch.setattr(config_shared_migration, "_push_pending", push_with_another_host)
+    config_module.update_settings({"action": "repo", "operation": "set", "repo": first, "short_name": "共通"})
+    assert interleaved and not git_sync.is_rebase_in_progress(notes)
+    git_repository.run_git(other, "pull", "--ff-only")
+    for clone in (notes, other):
+        with monkeypatch.context() as host:
+            host.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(clone))
+            names = config_settings.repository_settings(check_paths=False, read_only=True)
+            assert {repo: names[repo]["short_name"] for repo in (first, second)} == {first: "共通", second: "別"}
+    assert _shared(remote) == registry
 
 
 @pytest.mark.parametrize("via", ["push", "background", "config_set"])

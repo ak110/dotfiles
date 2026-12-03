@@ -481,7 +481,7 @@ def update_settings(payload: dict[str, Any]) -> None:
         repo = operation_text(payload, "repo")
         if operation not in ("add", "set", "remove") or not repo:
             raise ValueError("登録操作とリポジトリを指定してください")
-        fields = ("edit", "path", "platforms", "branches", "default_branch", "merge_from")
+        fields = ("edit", "path", "platforms", "branches", "default_branch", "merge_from", "short_name")
         values = {name: operation_text(payload, name, optional=True) for name in fields}
         values["github_issue_trusted_authors"] = operation_text(payload, "github_issue_trusted_authors", optional=True)
         github_issues = payload.get("github_issues")

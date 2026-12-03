@@ -1,6 +1,6 @@
 // WI一覧の行・状態・条件の描画と検索パラメーター。
 import {
-  KIND_LABELS, STATE_LABELS, byId, entryKey, isPlainPrimaryClick, wiState
+  KIND_LABELS, STATE_LABELS, byId, entryKey, isPlainPrimaryClick, repositoryCollisionNames, repositoryName, wiState
 } from "./wi_state.js";
 import {
   BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, formatDisplayTime, renderList, renderWarnings
@@ -93,10 +93,6 @@ function appendTextCell(row, className, value) {
   return cell;
 }
 
-function targetRepoDisplay(value) {
-  return value?.split('/').at(-1) || '—';
-}
-
 export function entryTitle(entry) {
   return entry.summary?.replace(/^#{1,6}\s+/, '') || entry.filename;
 }
@@ -113,7 +109,26 @@ export function entrySelectionFromUrl() {
 const COPIED_LABEL_MS = 2000;
 const copiedLabelDeadlines = new Map();
 
-function renderEntry(entry) {
+function renderRepositoryCell(cell, entry, collisions) {
+  const identifier = entry.target_repo_id || entry.target_repo;
+  const name = (wiState.repoNames === null && entry.target_repo_name) || repositoryName(identifier, entry.target_repo);
+  cell.textContent = name;
+  if (typeof identifier === 'string' && collisions.has(name)) {
+    appendTextCell(cell, 'target-repo-identifier secondary-text', identifier);
+  }
+}
+
+export function refreshRepositoryDisplays() {
+  const collisions = repositoryCollisionNames();
+  const entries = new Map(wiState.entries.map(entry => [entryKey(entry), entry]));
+  for (const row of byId('entry-list').querySelectorAll('.entry-row')) {
+    const entry = entries.get(row.querySelector('.entry-select')?.dataset.key);
+    if (entry) renderRepositoryCell(row.querySelector('.target-repo-cell'), entry, collisions);
+  }
+  renderEffectiveConditions(collisions);
+}
+
+function renderEntry(entry, collisions) {
   const item = document.createElement('li');
   item.className = 'entry-row list-row';
   item.setAttribute('role', 'row');
@@ -132,9 +147,11 @@ function renderEntry(entry) {
   filename.append(button);
   const status = appendCell(item, 'status-cell');
   const kind = appendTextCell(item, 'entry-kind', KIND_LABELS[entry.kind] || KIND_LABELS.unknown);
-  const targetRepo = appendTextCell(item, 'target-repo-cell', targetRepoDisplay(entry.target_repo));
+  const targetRepo = appendCell(item, 'target-repo-cell');
+  renderRepositoryCell(targetRepo, entry, collisions);
   if (entry.target_repo) {
     targetRepo.title = entry.target_repo;
+    button.title = entry.target_repo;
     targetRepo.setAttribute('aria-label', `対象リポジトリ: ${entry.target_repo}`);
   }
   const summaryCell = appendTextCell(item, 'summary-cell text-clip', summary);
@@ -293,7 +310,8 @@ export function renderEntries(warnings = [], announce = false) {
   const focusedKey = document.activeElement?.classList?.contains('entry-select')
     ? document.activeElement.dataset.key : null;
   wiState.entryStateDisplays.clear();
-  renderList(list, wiState.entries, entryKey, entry => renderEntry(entry));
+  const collisions = repositoryCollisionNames();
+  renderList(list, wiState.entries, entryKey, entry => renderEntry(entry, collisions));
   refreshCooldownDisplays();
   if (focusedKey) {
     (entryButtonForKey(focusedKey) || list.querySelector('.entry-select') || byId('empty-clear-button')).focus();
@@ -301,7 +319,7 @@ export function renderEntries(warnings = [], announce = false) {
   const unanswered = wiState.entries.filter(entry => entry.kind === 'uwi' && entry.answered === false).length;
   byId('entry-count').textContent = `表示中: ${wiState.entries.length}件（未回答の質問 ${unanswered}件）`;
   renderPagination();
-  renderEffectiveConditions();
+  renderEffectiveConditions(collisions);
   // 除外したファイルは状態を読めず、状態とファイル名では年月の保存先を特定できないため、応答が持つ実際のパスを対象に示す。
   renderListWarnings(warnings.map(item => diagnostic(
     'WI', SERVE_HOST, item.path || `${WI_ROOT} / ${item.state}/${item.filename}`,
@@ -402,11 +420,15 @@ export async function copyAllEntries() {
   }
 }
 
-function renderEffectiveConditions() {
+function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
   const query = buildQuery();
+  const selectedRepository = identifier => {
+    const name = repositoryName(identifier);
+    return collisions.has(name) ? `${name}（${identifier}）` : name;
+  };
   if (wiState.displayMode === 'waiting') {
     byId('wi-effective-conditions').textContent = '判断待ち: 未回答、active、全期間、重要順・作成日時の古い順' +
-      (query.has('target_repo') ? `、対象リポジトリ: ${query.get('target_repo')}` : '、全リポジトリ');
+      (query.has('target_repo') ? `、対象リポジトリ: ${selectedRepository(query.get('target_repo'))}` : '、全リポジトリ');
     return;
   }
   const labels = [stateLabel(query.get('status'))];
@@ -417,7 +439,7 @@ function renderEffectiveConditions() {
     if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {
       const option = {type: KIND_LABELS, answered: {yes: '回答済み', no: '未回答'},
         important: {yes: '重要', no: '非重要'}, source_kind: {set: '設定あり', unset: '未設定'}}[key]?.[value];
-      labels.push(`${label}: ${option ?? value}`);
+      labels.push(`${label}: ${key === 'target_repo' ? selectedRepository(value) : option ?? value}`);
     }
   }
   byId('wi-effective-conditions').textContent = `${wiState.displayMode === 'normal' ? '通常表示' : '条件検索'}: ${labels.join('、')}`;

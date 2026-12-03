@@ -170,7 +170,9 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
         status_filter = quart.request.args.get("status", "active")
         if status_filter not in _STATUS_FILTERS:
             raise _wi_operations.WebApiInputError("statusが不正です")
-        return quart.jsonify(repos=await workers.run(ops.target_repos, status_filter))
+        repos = await workers.run(ops.target_repos, status_filter)
+        names = await workers.run(ops.repository_short_names)
+        return quart.jsonify(repos=repos, **({"repo_names": names} if names else {}))
 
     @app.get("/api/branches")
     async def branches() -> quart.Response:

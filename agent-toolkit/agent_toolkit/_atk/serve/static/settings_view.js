@@ -10,6 +10,7 @@ const REPOSITORY_SHARED = [
   ["branches", "系統（カンマ区切り）"],
   ["default_branch", "省略時の系統"],
   ["merge_from", "リリース前に取り込む系統（対象=取込元、カンマ区切り）"],
+  ["short_name", "ワークアイテム画面の短縮名"],
 ];
 const GROUPS = [
   ["models", "工程別モデル", "claude-code-models.md#工程別モデル設定"],
@@ -418,6 +419,7 @@ export function createSettingsView({content, navigation, actions}) {
       (attributes.branches ?? []).join(","),
       attributes.default_branch ?? "",
       Object.entries(attributes.merge_from ?? {}).map(([target, source]) => `${target}=${source}`).join(","),
+      attributes.short_name ?? "",
     ];
   }
 
@@ -595,7 +597,9 @@ export function createSettingsView({content, navigation, actions}) {
     form.addEventListener("submit", event => {
       event.preventDefault();
       const payload = {action: "repo", operation: "add", repo: fields.repo.value, edit: fields.edit.value, platforms: joinList(fields.platforms.value)};
-      for (const name of ["branches", "default_branch", "path"]) if (fields[name].value) payload[name] = fields[name].value;
+      for (const name of ["branches", "default_branch", "path", "short_name"]) {
+        if (fields[name].value) payload[name] = fields[name].value;
+      }
       if (fields.merge_from.value) payload.merge_from = joinList(fields.merge_from.value);
       void actions.run("", payload, output).then(saved => {
         if (!saved) return;
