@@ -3,7 +3,7 @@
 選定中に要求を同じリポジトリの別AWIへ統合する時は、元の項目の状態と参照を`agent-toolkit:manage-wi/SKILL.md`「別のAWIへ統合した場合」に従って扱う。
 
 選定メインが処理可能なWIを全件、依存順に進めるための手順である。
-複数レーンのメイン、single-laneのメイン、all-reposの統括が、処理対象、依存順、レーン割当、未完了の再開位置を選定原本に記録する。
+複数レーンのメイン、single-laneのメイン、all-reposの統括が、処理対象、依存順、レーン割当、未完了の再開位置を選定YAMLに記録する。
 ユーザーが候補を指定した場合も、選定はメイン自身が行う。
 規模や分類で本文から決まらないことだけを調べる。
 根本原因、計画と実装方式、既存実装での充足、採否は実行側の担当が決める。
@@ -53,7 +53,7 @@
    未終了と実行未登録は、失敗を示す証拠を得てから既存不具合かを判断する。
    認証、ネットワーク、CLIの不備、対象解決の失敗は技術的に回復できるものを回復し、資格情報の準備などユーザーだけが対応できる事項はconfirm-with-userに従って確認し、待たずに進められる作業を続ける。
 2. 通常起動では、次のコマンドで初回の一覧を取得し、全状態・全種別の識別子集合（開始時集合JSON）を新着確認と再開へ引き継ぐ。
-   常駐の新着不良・マージ用AWIは`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で選定原本と進捗へ対応付け、担当済みの成果を回収する。
+   常駐の新着不良・マージ用AWIは`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で現行の選定YAMLと進捗へ対応付け、担当済みの成果を回収する。
    常駐では随時点検し、`agent-toolkit:process-wi/references/progress-evidence.md`「処理の妨げを解消するWI」で先行すべき候補を識別する。
    新着の存在だけで公開を止めない。
    all-reposの統括は、取得した`candidate_file`の保存原本と`readiness`を初回の取得結果として扱う（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「取得済み候補の受領」）。
@@ -138,7 +138,7 @@
 ## 集合確定直後の処理開始
 
 `agent-toolkit:process-wi/references/process-wi-selection-finalization.md`「レーン分け」と「集合確定直後の処理開始」に従う。
-未着手の通常AWIは割当時には処理を始めず、選定原本で担当を確定する。
+未着手の通常AWIは割当時には処理を始めず、選定YAMLに担当を記録して確定する。
 公開工程の承認スコープも同じ資料で確かめる。
 
 ## 保存後のチェック
