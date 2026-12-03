@@ -639,7 +639,7 @@ def test_assignment_does_not_start_work_and_adoption_uses_current_revision(
     with monkeypatch.context() as interrupted:
         interrupted.setattr(lane_integration, "_update_target", lambda *_: {"expected": base, "actual": base})
         code, state, err = _integrate(flow, record, head, manifest)
-    key = f"wi-revision:{first}"
+    key = "wi-revisions"
     assert code == 1 and state["results"][key]["child_exit_code"] == 0, err
 
     other = _other_notes(flow)
@@ -664,6 +664,97 @@ def test_assignment_does_not_start_work_and_adoption_uses_current_revision(
     assert "[adopted]" in flow.ok("wi", "show", first)
     for name in (second, third):
         assert "[inbox]" in flow.ok("wi", "show", name)
+
+
+@pytest.mark.parametrize("new_update", [True, False])
+def test_integration_checks_all_wis_against_the_same_sync(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, new_update: bool
+) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    selection, _ = _generate(flow, {first: "lane-01", second: "lane-01"})
+    revisions = {wi: json.loads(flow.ok("wi", "show", wi, "--revision-only"))["revision"] for wi in (first, second)}
+    _settle_background_sync(flow)
+    other = _other_notes(flow)
+    record = _create_lane(flow, selection, "lane-01")
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    first_commit = _implement(flow, record, first)
+    head = _implement(flow, record, second)
+    wis = [
+        {"name": wi, "commands": [[*_adopt(flow, wi, commit), "--expect-revision", revisions[wi]]]}
+        for wi, commit in ((first, first_commit), (second, head))
+    ]
+    manifest = _manifest(flow, wis, wi_revisions=revisions)
+    execute = lane_integration_input.integration_command
+
+    def update_before_last_fetch(record, state, key, *args, **kwargs):
+        if new_update and key in {"wi-revisions", f"wi-revision:{second}"}:
+            _push_wi_update(other, first)
+        return execute(record, state, key, *args, **kwargs)
+
+    monkeypatch.setattr(lane_integration_input, "integration_command", update_before_last_fetch)
+    code, state, err = _integrate(flow, record, head, manifest, settle=False)
+    if new_update:
+        assert code == 2 and state["failed_step"] == "wi-revisions", err
+        assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == base
+        assert git_repository.git_output(flow.notes, "rev-parse", "HEAD") == git_repository.git_output(
+            other, "rev-parse", "HEAD"
+        )
+        observed = pathlib.Path(state["results"]["wi-revisions"]["stderr_path"]).read_text(encoding="utf-8")
+        assert first in observed and second not in observed
+    else:
+        assert code == 0 and state["phase"] == "finalized", err
+        assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == head
+        checked = pathlib.Path(state["results"]["wi-revisions"]["stdout_path"]).read_text(encoding="utf-8")
+        assert json.loads(checked) == {"revisions": revisions}
+
+
+def test_direct_merge_checks_revision_before_taking_only_the_started_wi(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    _generate(flow, {first: "lane-01", second: "lane-01"}, start=False)
+    _settle_background_sync(flow)
+    other = _other_notes(flow)
+    _push_wi_update(other, first)
+    flow.ok("wi", "start-processing", first, "--target-repo", str(flow.repo))
+    captured = json.loads(flow.ok("wi", "show", first, "--with-revision"))
+    assert "別の環境からの追記。" in captured["body"]
+    detail = flow.tmp / "detail.md"
+    detail.write_text(captured["body"].split("---", 2)[2].lstrip() + "\n詳細化した経路。\n", encoding="utf-8")
+    flow.ok("wi", "edit", first, "--target-repo", str(flow.repo), "--body-file", str(detail), "--detail")
+    saved = json.loads(flow.ok("wi", "show", first, "--with-revision"))
+    assert saved["revision"] != captured["revision"]
+    assert "詳細化した経路。" in saved["body"] and "別の環境からの追記。" in saved["body"]
+    _settle_background_sync(flow)
+    assert _state(flow, second) == "inbox"
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "switch", "-c", "work")
+    head = _implement(flow, {"worktree": str(flow.repo)}, first)
+    git_repository.run_git(flow.repo, "switch", "main")
+    other_revision = json.loads(flow.ok("wi", "show", second, "--revision-only"))["revision"]
+    git_repository.run_git(other, "pull", "--ff-only")
+    _push_wi_update(other, first)
+
+    code, out, err = flow.atk("wi", "show", "--expect-revisions", json.dumps({first: saved["revision"]}))
+    assert code != 0 and not out and first in err and "着手後にWIが更新された" in err
+    assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == base
+    updated = json.loads(flow.ok("wi", "show", first, "--with-revision"))
+    assert updated["body"].count("別の環境からの追記。") == 2
+    revisions = {first: updated["revision"]}
+    run = git_command.run
+
+    def only_metadata(args, cwd=None, **kwargs):
+        assert cwd != flow.notes or args[0] != "show", args
+        return run(args, cwd, **kwargs)
+
+    with monkeypatch.context() as unchanged:
+        unchanged.setattr(git_command, "run", only_metadata)
+        assert json.loads(flow.ok("wi", "show", "--expect-revisions", json.dumps(revisions))) == {"revisions": revisions}
+    git_repository.run_git(flow.repo, "merge", "--ff-only", head)
+    flow.ok("wi", "adopt", first, "--expect-revision", updated["revision"], "--target-repo", str(flow.repo), "--commit", head)
+    assert _state(flow, first) == "adopted" and _state(flow, second) == "inbox"
+    assert json.loads(flow.ok("wi", "show", second, "--revision-only"))["revision"] == other_revision
+    flow.ok("wi", "start-processing", second, "--target-repo", str(flow.repo))
+    assert "[processing]" in flow.ok("wi", "show", second)
+    assert "[adopted]" in flow.ok("wi", "show", first)
 
 
 @pytest.mark.parametrize("same_wi", [True, False])

@@ -6,6 +6,7 @@ import re
 
 from agent_toolkit._atk.wi import entries, layout, sync
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import wi_layout
 from agent_toolkit._git import command
 
 _NEXT_READ = "WIの更新を同期し、現行本文と計画・成果を照合してから保存済みの更新版を更新する"
@@ -33,11 +34,15 @@ def _version(private_notes: pathlib.Path, path: pathlib.Path, ref: str) -> str:
     return revision
 
 
-def _head(private_notes: pathlib.Path, path: pathlib.Path) -> str:
+def _ensure_saved(private_notes: pathlib.Path, path: pathlib.Path) -> None:
     relative = path.relative_to(private_notes).as_posix()
-    head = command.output(["rev-parse", "HEAD"], private_notes).strip()
     if command.output(["status", "--porcelain", "--untracked-files=all", "--", relative], private_notes):
         raise _error(path.name, "未保存の更新があるため本文と更新版を対応付けられない")
+
+
+def _head(private_notes: pathlib.Path, path: pathlib.Path) -> str:
+    head = command.output(["rev-parse", "HEAD"], private_notes).strip()
+    _ensure_saved(private_notes, path)
     if command.output(["rev-parse", "HEAD"], private_notes).strip() != head:
         raise _error(path.name, "更新版の取得中に同期結果が変わった")
     return head
@@ -52,7 +57,7 @@ def verify(private_notes: pathlib.Path, path: pathlib.Path, expected: str, *, up
 def show(private_notes: pathlib.Path, filenames: list[str], *, include_body: bool, expected: str | None) -> None:
     [(_requested, name)] = entries.validate_named_filenames(private_notes, filenames)
     with sync.repo_lock(private_notes):
-        sync.pull(private_notes)
+        sync.pull_remote(private_notes)
         path = _path(private_notes, name)
         head = _head(private_notes, path)
         current = _version(private_notes, path, head)
@@ -65,3 +70,32 @@ def show(private_notes: pathlib.Path, filenames: list[str], *, include_body: boo
                 ["show", f"{head}:{relative}"], private_notes, check=True, capture_output=True, text=True
             ).stdout
         print(json.dumps(result, ensure_ascii=False))
+
+
+def check_many(private_notes: pathlib.Path, expected_json: str) -> None:
+    expected = json.loads(expected_json)
+    if (
+        not isinstance(expected, dict)
+        or not expected
+        or any(
+            not wi_layout.DATED_NAME.fullmatch(name)
+            or not isinstance(revision, str)
+            or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
+            for name, revision in expected.items()
+        )
+    ):
+        raise ValueError("--expect-revisionsにはWIファイル名と完全な更新版の対応をJSONで指定する")
+    with sync.repo_lock(private_notes):
+        sync.pull_remote(private_notes)
+        head = command.output(["rev-parse", "HEAD"], private_notes).strip()
+        changed = []
+        for name, revision in expected.items():
+            path = _path(private_notes, name)
+            _ensure_saved(private_notes, path)
+            if _version(private_notes, path, head) != revision:
+                changed.append(name)
+        if command.output(["rev-parse", "HEAD"], private_notes).strip() != head:
+            raise _error("・".join(expected), "更新版の取得中に同期結果が変わった")
+        if changed:
+            raise _error("・".join(changed), "着手後にWIが更新された")
+    print(json.dumps({"revisions": expected}, ensure_ascii=False))

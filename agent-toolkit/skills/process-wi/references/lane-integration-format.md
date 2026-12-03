@@ -92,6 +92,7 @@ manifestは次の欄を持つJSONオブジェクトである。
 - `wi_revisions`: 今回処置する通常AWIのファイル名と、着手時の本文に対応する更新版（private-notesの完全なcommit OID）の対応。
   合成候補では今回取り込む全レーンの分を渡す。
   候補の検証後、fast-forwardの直前に同期して照合し、再開でも前回の成功を再利用しない。
+  全項目を同じ同期結果で比べ、項目ごとの同期は行わない。
   採否を実行するargvには別途 `--expect-revision` を渡す。
   Git統合後にWIが更新された時は、本文を検収した新しい更新版で未完了の採否argvだけを補完する。
 - `verification`: 統合前とmerge後の検証のargvの順序付き配列。

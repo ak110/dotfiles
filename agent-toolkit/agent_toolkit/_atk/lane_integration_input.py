@@ -14,7 +14,7 @@ import typing
 
 from agent_toolkit._atk import lane_plan_save, outcome, run_command
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._common import atomic_file
+from agent_toolkit._common import atomic_file, wi_layout
 from agent_toolkit._plan import structure as _plan_structure
 
 
@@ -49,7 +49,7 @@ def integration_input(
         )
     revisions = manifest.get("wi_revisions", {})
     if not isinstance(revisions, dict) or any(
-        not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md", name)
+        not wi_layout.DATED_NAME.fullmatch(name)
         or not isinstance(revision, str)
         or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
         for name, revision in revisions.items()
@@ -410,18 +410,19 @@ def verify_wi_revisions(
     revisions: dict[str, str],
     cwd: pathlib.Path,
 ) -> None:
-    for name, revision in revisions.items():
-        key = f"wi-revision:{name}"
-        if key in state["completed"]:
-            state["completed"].remove(key)
-        integration_command(
-            record,
-            state,
-            key,
-            atk_script("wi", "show", name, "--revision-only", "--expect-revision", revision),
-            cwd,
-            timeout=record["procedure_timeout"],
-        )
+    if not revisions:
+        return
+    key = "wi-revisions"
+    if key in state["completed"]:
+        state["completed"].remove(key)
+    integration_command(
+        record,
+        state,
+        key,
+        atk_script("wi", "show", "--expect-revisions", json.dumps(revisions, ensure_ascii=False)),
+        cwd,
+        timeout=record["procedure_timeout"],
+    )
 
 
 def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.Any], digest: str) -> None:

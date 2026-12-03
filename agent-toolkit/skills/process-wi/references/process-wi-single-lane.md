@@ -23,7 +23,7 @@
 「実行順」手順1の対応表へ、各項目の`詳細化要否`（選定と同じく`source`と詳細化済みの印で決まる）を書く。
 write-planの「詳細化」に従い、印の無い `source: user` のAWIも、本文が十分ならそのまま計画に載せる。
 同じファイル・節・主題を共有する項目は、`agent-toolkit:process-wi/references/process-wi-execution.md`「継続する工程」の手順2のとおり、まとめて実装・検証する。
-保存済みの対応表をもとに、対象worktreeごとに全ての項目（マージ用AWIを除く）を列挙した処理対象WI一覧を1つ作る。
+保存済みの対応表をもとに、対象worktreeごとに今回着手する項目（マージ用AWIを除く）を列挙した処理対象WI一覧を1つ作る。
 計画段階のレビューは省き、実装後の実行レビューで確かめる。
 対応表のworktreeで実装し、専用worktreeは作らない。
 
@@ -32,10 +32,10 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
 - メインが作業ツリーの書き込みを所有し、一部の書き込みを委譲先へ分担させる場合はdelegateの「作業ツリーの保護」に従う。
 - 実行レビューは、実装を担当していない独立した担当が行う。
 - 人間由来の変更で不採用とする範囲がある場合は、ユーザーの確認を得てから終える。
-- 処理対象のWIは手順1で固定する。
+- 割当の集合は手順1で固定し、後続の未着手WIも対応表から外さない。
   単回実行であり、途中で加えるのはユーザーが明示した追加と、回答済みUWIからwrite-planの「詳細化」で作ったAWIに限る。
   他の新着と処理中に保存したWIはキューに残す。
-- 同じ対象worktreeに属する全ての項目を1件の実行レビューにまとめ、異なる対象worktreeの項目を同じ計画や実行レビューに混ぜない。
+- 対象worktreeごとに今回着手した項目を1件の実行レビューにまとめ、異なる対象worktreeの項目を同じ計画や実行レビューに混ぜない。
 
 ## 見つけた既存不良の扱い
 
@@ -74,15 +74,17 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
    - `agent-toolkit:process-wi/references/process-wi-selection.md`「集合確定直後の処理開始」に従い、`atk wi show`で保存された`target_repo`と対応worktreeのoriginの一致を確かめる。
      不一致は同書「処理対象の決定」の移転の判定と編集の規則に従い、移転の根拠が得られなければ両方の識別子と足りない根拠を報告し、移転が確定したら処理開始前に保存値と本文中の操作先をそろえる。
    - 対応表に記録するだけの通常AWIは `inbox` に保つ。
-     実際に計画へ入れる項目（計画なしなら実行する項目）だけを `agent-toolkit:process-wi/references/process-wi-planning.md`「着手と更新版の記録」に従って開始する。
-     再開時も未着手の後続を開始せず、既に `processing` の項目を重ねて遷移させない。
+     対応表で今回着手する項目と後続を区別し、計画に入れる項目（計画なしなら実行する項目）だけを開始する。
+     開始後の現行本文の取得と詳細化は `agent-toolkit:process-wi/references/process-wi-planning.md`「着手と更新版の記録」の順で行う。
+     再開時も未着手の後続を開始せず、処置済みの項目は再び採否しない。
    - ユーザーの明示の追加、回答済みUWIから作ったAWIは対応表へ反映して比較の基準を更新する。
      集合の固定後の追加は`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」の基準で扱う。
 2. `atk wi`の`adopt`や`reject`に`--commit`を渡す場合は`--target-repo`に対象worktreeの絶対パスを、それ以外の操作では保存された`target_repo`を使う。
    Gitの起点の比較、実装、検証、commit、レビューには対応表のworktreeと開始時のHEADを使い、別のworktreeや複製元のHEADで代用しない。
 3. frontmatterに`merge_branch`を持つマージ用AWIは計画・実装・実行レビューを省き、implementの「マージ用AWIの処理」に従って直接取り込んで終了する。
-   残る項目があれば、対象worktreeごとに`agent-toolkit:process-wi/references/process-wi-planning.md`「詳細化と計画の対象」「計画の起草」で必要な本文だけを詳細化し、計画を作る。
-   計画のfrontmatterの`target_repo`と計画構造の自動チェックの`--work-dir`にはそのworktreeを指定し、対応表のそのworktreeの全ての項目を`--expected-wi <WIファイル名>`で繰り返し指定して、実装前に過不足なく一致することを確かめる。
+   対象worktreeごとに今回着手する通常AWIがあれば、`agent-toolkit:process-wi/references/process-wi-planning.md`「詳細化と計画の対象」「計画の起草」で必要な本文を詳細化し、計画を作る。
+   計画のfrontmatterの`target_repo`と計画構造の自動チェックの`--work-dir`にはそのworktreeを指定する。
+   対応表の今回着手する項目のうち計画に含めるものだけを `--expected-wi <WIファイル名>` で繰り返し指定し、一覧と一致することを実装前に確かめる。
 4. 対応表のworktreeで、計画が列挙したWIの本文の`## 反映内容と反映先`と`## 完成条件`に従って実装する。
    - 本文の節を持つ保存済みの計画では、`agent-toolkit:write-plan/references/plan-legacy-formats.md`の対応表で節を読み替える（旧形式の節名はwrite-planの起動条件では届かないため）。
    - 完成条件の具体化、検証単位の選定、検証結果の保存、独立コンテキストレビューへの受け渡しは`agent-toolkit:process-wi/references/process-wi-execution.md`「継続する工程」に従う。
@@ -90,7 +92,7 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
    - commit履歴の整理で取得時の版が変わった記録の再利用は、exec-reviewの「根拠の書き方」に従う。
    - 互いの成果に依存しないworktreeの間では作業を並行して進めてよい。
    - commitはcommit-changesで作り、末尾に`WI: <WIファイル名>`の行を付ける（レビュー指摘の修正とCI修正のcommitも同じ）。
-5. 保存済みの対応表から、対象worktreeに属する全ての項目を導き、1件の実行レビューを起動する。
+5. 保存済みの対応表から、対象worktreeで今回着手した項目を導き、1件の実行レビューを起動する。
    対応表の所在と`詳細化要否`は選定・計画と保存済みの返却で確かめる。
    処理対象WI一覧の絶対パスとそのworktreeの開始時のHEADを委譲プロンプトへ渡す。
    `cwd`、`開始時のHEAD`、レビュー指摘管理表、レビュー基準には同じworktreeの値だけを使う。
@@ -98,7 +100,7 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
    修正はメイン自身が行い、同じ開始時のHEADとレビュー指摘管理表を使い続ける。
 7. 各計画の構造検査の成功を確かめてから計画バンドルを保存する。
 8. 採否と公開:
-   - 各WIを`adopt`か`reject`し、`adopt`ではmanage-wiの「終了」のcommitの対応付けを使う。
+   - 今回処置するWIだけを`adopt`か`reject`し、`adopt`ではmanage-wiの「終了」のcommitの対応付けを使う。
      通常AWIの採否には着手時の更新版を `--expect-revision` で指定する。
      更新されていた項目だけ現行本文を読み直し、判断を確かめる。
      採否は公開前に確定し、CIの待機の後へ延ばさない。
