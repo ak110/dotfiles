@@ -50,6 +50,23 @@ def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, 
     code, alternate, stderr = _invoke(capsys, *explicit, "--selection-file", str(selected))
     assert code == 0 and alternate["base_branch"] == "process-loop" and "integration_worktree" not in alternate, stderr
 
+    git_repository.run_git(target, "switch", "process-loop")
+    moved = tmp_path / "moved"
+    git_repository.run_git(repo, "worktree", "move", str(target), str(moved))
+    saved = record_path.read_bytes()
+    for owner_args, reason in (
+        ((), "既存レーンのrepoまたは統合先が入力と異なる"),
+        (("--session-id", "replacement", "--reuse-record", str(record_path)), "再利用するrepoまたは統合先が異なる"),
+    ):
+        code, _, stderr = _invoke(capsys, "create", "--integration-worktree", str(moved), *fixed, *owner_args)
+        assert code == 2 and reason in stderr
+        assert record_path.read_bytes() == saved
+        assert git_repository.git_output(record["worktree"], "rev-parse", "HEAD") == target_head
+    git_repository.run_git(repo, "worktree", "move", str(moved), str(target))
+    code, reused, stderr = _invoke(capsys, *create, "--session-id", "replacement", "--reuse-record", str(record_path))
+    assert code == 0 and reused["integration_worktree"] == str(target), stderr
+    assert not record_path.exists() and pathlib.Path(reused["record_path"]).is_file()
+
 
 def test_circulation_bounds_new_slots_but_keeps_existing_worktree(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv(lane.SESSION_ENV, "lane-target-worktree")
@@ -77,6 +94,44 @@ def test_circulation_bounds_new_slots_but_keeps_existing_worktree(tmp_path, monk
     write()
     code, reused, stderr = _invoke(capsys, *create, "lane-20261203-101126-001")
     assert code == 0 and reused["reused"] and reused["worktree"] == second["worktree"], stderr
+
+
+@pytest.mark.parametrize("prior", ("absent", "owned_branch", "existing", "transfer_branch"))
+def test_old_selected_allocation_keeps_its_id_when_recreated(tmp_path, monkeypatch, capsys, prior):
+    monkeypatch.setenv(lane.SESSION_ENV, "owner")
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    selected = tmp_path / "selection.yaml"
+    lane_id = "lane-15"
+    data = {
+        "初回配分": {"候補WI": ["20261203-100634-001.md"]},
+        "選定": [{"WI": "20261203-100634-001.md", "レーン": lane_id, "統合状態": "未統合"}],
+        "レーンの所要時間": [{"レーン": lane_id, "統合状態": "未統合"}],
+    }
+    selected.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    before = selected.read_bytes()
+    fixed = ("--lane", lane_id, "--selection-file", str(selected))
+    expected = git_repository.git_output(repo, "rev-parse", "HEAD")
+    extra = ()
+    source_path = None
+    if prior != "absent":
+        code, old, stderr = _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", *fixed)
+        assert code == 0 and old["display_lane"] == "lane-15", stderr
+        area = pathlib.Path(old["worktree"])
+        (area / "pending").write_text("未統合の成果\n", encoding="utf-8")
+        expected = git_repository.commit_all(area, "保全される成果")
+        if prior in {"owned_branch", "transfer_branch"}:
+            git_repository.run_git(repo, "worktree", "remove", str(area))
+        if prior == "transfer_branch":
+            source_path = pathlib.Path(old["record_path"])
+            extra = ("--session-id", "replacement", "--reuse-record", str(source_path))
+
+    code, result, stderr = _invoke(capsys, "create", "--integration-worktree", str(repo), *fixed, *extra)
+    assert code == 0 and result["lane"] == lane_id, stderr
+    assert result["display_lane"] == ("lane-15" if prior == "existing" else "lane-01")
+    assert git_repository.git_output(result["worktree"], "rev-parse", "HEAD") == expected
+    if source_path is not None:
+        assert not source_path.exists()
+    assert selected.read_bytes() == before
 
 
 @pytest.mark.cpu_limit(2.0, reason="実Gitで中断・別割当の統合・元成果の回復までを通す。LinuxのテストCPU実測は0.638秒。")
@@ -133,5 +188,8 @@ def test_partial_lane_can_lend_one_slot_to_ci_then_resume(tmp_path, monkeypatch,
     assert code == 0 and deleted["removed"] == [ci], stderr
     code, resumed, stderr = _invoke(capsys, *create, original)
     assert code == 0 and resumed["branch"] == first["branch"] and resumed["worktree"] == str(area), stderr
+    assert git_repository.git_output(area, "rev-parse", "HEAD") == pending
+    code, retried, stderr = _invoke(capsys, *create, original)
+    assert code == 0 and retried["record_path"] == resumed["record_path"] and retried["worktree"] == str(area), stderr
     assert git_repository.git_output(area, "rev-parse", "HEAD") == pending
     assert selected.read_bytes() == before_selection

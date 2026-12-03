@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import agents_exit_session, lane, lane_activity, lane_records, managed_temp
+from agent_toolkit._atk import agents_exit_session, lane, lane_activity, lane_records, managed_temp, trial_worktree
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup, _legacy
@@ -36,6 +36,20 @@ def _published_main(repo: pathlib.Path) -> None:
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+
+
+@pytest.mark.parametrize("branch", (False, True))
+def test_lane_orphan_cleanup_keeps_registered_trials(tmp_path, monkeypatch, capsys, branch):
+    repo, _selected, _registered = _create(tmp_path, monkeypatch, capsys)
+    _published_main(repo)
+    path = managed_temp.create_managed_temp("protected-trial") / "worktree"
+    trial = trial_worktree.create(repo, path, branch=branch, hold=True)
+    code, listed, stderr = _invoke(capsys, "delete", "--list", "--repo", str(repo))
+    assert code == 0, stderr
+    assert str(path) not in {entry["worktree"] for entry in listed["orphan_candidates"]}
+    code, _deleted, stderr = _invoke(capsys, "delete", "--repo", str(repo))
+    assert code == 0 and path.exists(), stderr
+    assert trial_worktree.finish(trial.id, expected_path=path, consumed=True, discard=True).removed
 
 
 @pytest.mark.usefixtures("leaf_git_commands")

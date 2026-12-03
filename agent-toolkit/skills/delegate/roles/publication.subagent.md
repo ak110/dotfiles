@@ -53,13 +53,13 @@ pushやリリースが対象の配備を始める場合は、その操作より�
    統合済みの検証証拠と公開先を確かめ、その時点のベースブランチを通常どおりpushし、pushしたcommitのCIをバックグラウンドで確認する。
    採番か生成物の同期が要る時は、次の準備を終えてからpushする。
    - 統合先の確定OIDを `--base` へ渡し、`atk trial-worktree create <専用作成先> --repo <統合先worktree> --base <完全OID> --branch --hold` で公開準備候補を1つ作る。
+     プロジェクトのworktree準備手順に従って、候補だけに必要な環境を用意する。
      その候補だけで採番・生成物の同期・検証・commitを行う。
      他のレーン担当へは依頼しない。
    - `atk lane integrate-publication --trial-id <ID> --target-worktree <統合先worktree> --reviewed-head <完全OID>` で候補を統合する。
      主作業ツリーを更新するのはこの統合だけとし、統合先の排他はこの操作が取る。
      選定原本やレーンの空きは不要であり、一般の実装・CI修正には使わない。
-   - 統合先が準備の基点から進んでいたら、新しい統合先を取り込んだ候補で採番・同期・検証をやり直す必要を判定してから統合へ戻る。
-     準備済みの同じ候補から再開する時は採番し直さず、中断時のcommitとpushの進み具合は`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」で判断する。
+   - 候補の保持・再開・差し替えは`agent-toolkit:publish-changes/SKILL.md`「公開準備候補の再開と差し替え」に従う。
    - 公開の検収後に候補の全commitが統合済みで作業ツリーがcleanと確かめ、`atk trial-worktree finish <ID> --expected-path <専用作成先> --consumed --discard` で候補を回収する。
    公開中に統合した変更は次のpushに入れる。
    受け取った`bump種別`を使い、全体検証にはpublish-changesの「検証とCI」の分岐を適用する。

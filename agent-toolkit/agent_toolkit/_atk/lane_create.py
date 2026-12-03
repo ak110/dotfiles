@@ -110,6 +110,7 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
         }
     record["ready"] = True
     if resuming:
+        record["resumed_head"] = recovery["head"]
         record.pop("recovery")
     _lane_records.save(path, record)
 
@@ -127,26 +128,54 @@ def reuse_source(args: argparse.Namespace, session_id: str) -> tuple[pathlib.Pat
     return source, owner
 
 
-def transfer(source: pathlib.Path, destination: pathlib.Path, args: argparse.Namespace, session_id: str) -> None:
+def _same_target(record: dict[str, typing.Any], repo: pathlib.Path, common: str, branch: str, bounded: bool) -> bool:
+    return (
+        record["common_dir"] == common
+        and record["base_branch"] == branch
+        and (not bounded or pathlib.Path(record["repo"]) == repo)
+    )
+
+
+def _only_owned_branch(record: dict[str, typing.Any], state: _lane_records.ResourceState) -> bool:
+    return (
+        bool(record.get("ready"))
+        and state.branch
+        and not state.worktree_path
+        and not state.worktree_registered
+        and record["branch"] not in _lane_records.worktrees(pathlib.Path(record["repo"])).values()
+    )
+
+
+def _has_pending(selection: dict[str, typing.Any]) -> bool:
+    return bool(set(selection["lane_wis"]) - set(selection["processed_wis"]))
+
+
+def transfer(
+    source: pathlib.Path, destination: pathlib.Path, args: argparse.Namespace, session_id: str, *, bounded: bool = False
+) -> None:
     record = json.loads(source.read_text(encoding="utf-8"))
     if record["session_id"] not in {source.parent.name, session_id}:
         raise ValueError("再利用する登録の所有を確認できない。record_pathを確認する")
     repo = args.repo.resolve()
     worktree = pathlib.Path(record["worktree"])
-    if record["common_dir"] != _lane_records.common(repo) or record["base_branch"] != args.base_branch:
+    if not _same_target(record, repo, _lane_records.common(repo), args.base_branch, bounded):
         raise ValueError("再利用するrepoまたは統合先が異なる。元の入力で再実行する")
     state = _lane_records.resource_state(record)
-    if not state.worktree_path:
+    branch_only = bounded and _only_owned_branch(record, state)
+    if not state.worktree_path and not branch_only:
         raise ValueError(
             f"再利用元のworktreeが無い。`atk lane delete --session-id {record['session_id']}`で登録を回収してから作成し直す"
         )
-    if not state.worktree_registered or _lane_records.worktrees(repo).get(str(worktree)) != record["branch"]:
-        raise ValueError("再利用するworktreeの登録が異なる。資源を確認する")
-    activity = _lane_activity.worktree_activity(worktree)
-    if activity:
-        raise ValueError(f"再利用元はまだ使用中: {activity}。担当と外部プロセスの終了を待つ")
+    if not branch_only:
+        if not state.worktree_registered or _lane_records.worktrees(repo).get(str(worktree)) != record["branch"]:
+            raise ValueError("再利用するworktreeの登録が異なる。資源を確認する")
+        activity = _lane_activity.worktree_activity(worktree)
+        if activity:
+            raise ValueError(f"再利用元はまだ使用中: {activity}。担当と外部プロセスの終了を待つ")
     record.update(session_id=session_id, record_path=str(destination), selection_file=str(args.selection_file.resolve()))
     _lane_records.require_selection(record)
+    if branch_only and not _has_pending(record["selection"]):
+        raise ValueError("再利用する選定に未統合の割当がない。所有登録は移さない")
     _lane_records.save(source, record)
     # 本文を新所有者へ更新してからrenameする。中断しても同じreuse-recordで再開でき、二重登録を生じさせない。
     os.replace(source, destination)
@@ -291,10 +320,10 @@ def _create(args: argparse.Namespace, session_id: str, *, bounded: bool = False)
         directory = directories[session_id]
         path = directory / f"{args.lane}.json"
         if not path.exists() and source is not None:
-            transfer(source, path, args, session_id)
+            transfer(source, path, args, session_id, bounded=bounded)
         if path.exists():
             existing = json.loads(path.read_text(encoding="utf-8"))
-            if existing["common_dir"] != common or existing["base_branch"] != args.base_branch:
+            if not _same_target(existing, repo, common, args.base_branch, bounded):
                 raise ValueError("既存レーンのrepoまたは統合先が入力と異なる。登録の入力で再実行する")
             selection_file = str(args.selection_file.resolve())
             new_run = args.reuse_record is None and selection_file != existing.get("selection_file")
@@ -305,6 +334,18 @@ def _create(args: argparse.Namespace, session_id: str, *, bounded: bool = False)
             recovery = existing.get("recovery", {})
             if recovery.get("suspended") and recovery.get("phase") == "started":
                 raise ValueError("中断でworktreeの解放が未完了。同じlane recover --suspendを再実行する")
+            registered = _lane_records.worktrees(repo).get(existing["worktree"])
+            if (
+                bounded
+                and registered is None
+                and not recovery
+                and existing.get("ready")
+                and _has_pending(existing["selection"])
+            ):
+                state = _lane_records.resource_state(existing)
+                if _only_owned_branch(existing, state):
+                    head = _lane_records.git(repo, "rev-parse", f"refs/heads/{existing['branch']}")
+                    existing["recovery"] = {"phase": "done", "head": head}
             if _lane_records.recovered(existing):
                 if bounded:
                     _resume_suspended(repo, scope, existing, path)
@@ -313,7 +354,7 @@ def _create(args: argparse.Namespace, session_id: str, *, bounded: bool = False)
             if not existing.get("ready"):
                 prepare(existing, path)
                 return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
-            if _lane_records.worktrees(repo).get(existing["worktree"]) == existing["branch"]:
+            if registered == existing["branch"]:
                 refresh_finalized_lane(existing)
                 if (
                     new_run
@@ -336,7 +377,10 @@ def _create(args: argparse.Namespace, session_id: str, *, bounded: bool = False)
             display = args.lane
             limit = _lane_records.selection_lane_bound(args.selection_file) if bounded else 99
             if bounded and _lane_records.LANE_SLOT.fullmatch(display) and not 1 <= int(display[5:]) <= limit:
-                raise ValueError(f"指定番号{display}は選定上限{limit}の範囲外。上限内の番号を指定する")
+                allocation = _lane_records.read_selection({"lane": args.lane, "selection_file": str(args.selection_file)})
+                if not allocation or not _has_pending(allocation) or args.worktree is not None:
+                    raise ValueError(f"指定番号{display}は選定上限{limit}の範囲外。上限内の番号を指定する")
+                automatic = True
             occupied = _occupied(common, path)
             if automatic:
                 display, worktree = _free_slot(repo, scope, occupied, limit) if bounded else _free_slot(repo, scope, occupied)
@@ -404,6 +448,8 @@ def refresh_finalized_lane(record: dict[str, typing.Any]) -> None:
         )
     result = git_command.run(["merge-base", "--is-ancestor", current, base], worktree, check=False)
     if result.returncode:
+        if result.returncode == 1 and current == record.get("resumed_head") and _has_pending(record["selection"]):
+            return
         raise ValueError(
             "統合先と再開レーンをfast-forwardで対応付けられない。保存済み成果と履歴を検収し、元レーンの資源を再準備する"
         )
