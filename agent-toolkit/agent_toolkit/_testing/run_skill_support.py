@@ -111,14 +111,22 @@ if probe:
     sys.exit(0)
 if os.environ.get("FAKE_RECORD_THREAD") and name == "codex":
     print(json.dumps({{"type": "thread.started", "thread_id": "01234567-89ab-cdef-0123-456789abcdef"}}), flush=True)
-if os.environ.get("FAKE_CONNECTION_LIMIT") and record["connection"] == "subscription":
+def stop_for_connection_limit():
     (record_dir / "limited").write_text("limited", encoding="utf-8")
     print(json.dumps({{"type": "rate_limit_event", "rate_limit_info": {{
         "status": "rejected", "rateLimitType": "five_hour", "resetsAt": int(time.time()) + 3600
     }}}}), flush=True)
     hold(record_dir / "limit.release")
     sys.exit(1)
-if os.environ.get("FAKE_REPORT_MODE", "saved") != "missing":
+batch_reply = os.environ.get("FAKE_BATCH_RESUME_REPLY")
+limited = os.environ.get("FAKE_CONNECTION_LIMIT") and record["connection"] == "subscription"
+if limited and batch_reply != "reuse-saved":
+    stop_for_connection_limit()
+if batch_reply and not limited:
+    if batch_reply == "exit-zero" or "session-review-state -- finish" not in args[-1]:
+        sys.exit(0)
+reuse_saved = batch_reply == "reuse-saved" and not limited and "再利用" in args[-1]
+if not reuse_saved and os.environ.get("FAKE_REPORT_MODE", "saved") != "missing":
     notes = pathlib.Path(os.environ["AGENT_TOOLKIT_PRIVATE_NOTES"])
     mode = os.environ.get("FAKE_REPORT_MODE", "saved")
     run_id = os.environ["AGENT_TOOLKIT_RUN_SKILL_ID"]
@@ -140,6 +148,9 @@ if os.environ.get("FAKE_REPORT_MODE", "saved") != "missing":
     old.write_text("---\\nstate: inbox\\ntype: uwi\\nsource: run-skill\\nscope: " + json.dumps(scope) +
         "\\nrun_skill_report: " + ("false" if mode == "question" else "true") +
         "\\nrun_skill_run_id: " + saved_id + weekly + "\\n---\\n" + body)
+    if batch_reply == "reuse-saved":
+        awi = old.with_name("20261016-100000-001.md")
+        awi.write_text("---\\nstate: inbox\\ntype: awi\\n---\\n# 準備済み対象から登録したAWI\\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(notes), "add", "."], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["git", "-C", str(notes), "commit", "-qm", "report"], check=True)
     if os.environ.get("FAKE_REPORT_REMOTE"):
@@ -159,7 +170,17 @@ if os.environ.get("AGENT_TOOLKIT_SESSION_REVIEW_BATCH") and os.environ.get("FAKE
     from argparse import Namespace
     from agent_toolkit._atk import run_script
     from agent_toolkit._testing.run_skill_support import record_completed_batch_analysis
-    record_completed_batch_analysis(os.environ["AGENT_TOOLKIT_SESSION_REVIEW_BATCH"])
+    manifest = pathlib.Path(os.environ["AGENT_TOOLKIT_SESSION_REVIEW_BATCH"])
+    if not reuse_saved:
+        record_completed_batch_analysis(manifest)
+    if limited:
+        from agent_toolkit._common import session_review
+        (record_dir / "before-resume.snapshot").write_text(json.dumps({{
+            "analysis": session_review.batch_analysis_path(manifest).read_text(encoding="utf-8"),
+            "status": json.loads(manifest.read_text(encoding="utf-8"))["status"],
+            "report_commit": subprocess.check_output(["git", "-C", str(notes), "rev-parse", "HEAD"], text=True).strip(),
+        }}), encoding="utf-8")
+        stop_for_connection_limit()
     finish = run_script.dispatch(Namespace(script_name="session-review-state", script_args=["finish"]))
     if finish:
         sys.exit(finish)

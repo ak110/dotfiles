@@ -18,10 +18,18 @@ from agent_toolkit._atk import run_command, verification_pyfltr
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._git import command as git_command
 from pyfltr import verification_sync
-from verification_targets import consumer_tests, duplicate_scope, integration_scope, required_tests, uncovered_tests
+from verification_targets import (
+    browser_scope,
+    consumer_tests,
+    duplicate_scope,
+    integration_scope,
+    required_tests,
+    uncovered_tests,
+)
 
 from pytools._internal import pytest_verification_area
 from pytools._internal.common import format_cli_error, run_subprocess
+from scripts.verification_browser import check_browser_evidence
 
 _QUERY_TIMEOUT_SECONDS = 60
 _SHARDS_SCRIPT = (
@@ -43,6 +51,8 @@ class Reuse(typing.NamedTuple):
 def verify_integration_cross_contracts(pyfltr: str, base: str, evidence: typing.Sequence[pathlib.Path] = ()) -> int:
     root = pathlib.Path.cwd()
     try:
+        if not check_browser_evidence(root, base, browser_scope(root, base), evidence):
+            return 1
         if reused := _complete_integration_evidence(root, base, evidence):
             print(f"同じ合成候補と基点の横断検証を再利用する: {reused}")
             return 0

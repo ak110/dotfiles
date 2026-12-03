@@ -15,7 +15,7 @@ agents_serverは認証を上書きする引数を渡さず、資格情報も読�
 実行時に規約の適否を自動判定しない。
 公式条件が変わった場合は、起動方式・利用ガイド・対応する試験への影響を確認する。
 
-2026年12月2日のユーザー指示で、`write_model`に加えて`execute`・`review`・`review_fast`・`chores`・`chores_fast`の5工程の既定値と全エンジン順へ`agy`を加えた。
+2026年12月2日のユーザーの発話で、`write_model`に加えて`execute`・`review`・`review_fast`・`chores`・`chores_fast`の5工程の既定値と全エンジン順へ`agy`を加えた。
 `agy`は5時間枠で週次枠を持たないため、まず`agy`の5時間枠を使い切る配置（`codex-balanced`）を新しい初期値とする。
 `cli_model`と`orchestrate_model`は引き続きClaudeとCodexの2エンジン順のまま扱い、`agy`は加えない。
 委譲先が失敗で終了した場合は、共通の`cli_turn.py`から継承する`unavailable_reason`が標準エラー出力か失敗の本文を除外理由として返し、記録した除外理由は全てそのengineを除外する根拠になる。
@@ -26,7 +26,7 @@ Antigravityのexploreも通常の候補選択と開始・再開処理を使う�
 委譲先には`--dangerously-skip-permissions`を付ける。
 ファイルの読み書きや検証コマンドの実行までを任せる用途であり、Antigravity CLIの非対話モードは対話確認を持たず、
 agent-toolkitのhookによる遮断もAntigravity CLIへ及ばないためである。
-この判断はユーザーが確定した（当初の執筆用途に加え、2026年12月2日のユーザー指示で上記5工程の常用委譲先へ広げた）。
+この判断はユーザーが確定した（当初の執筆用途に加え、2026年12月2日のユーザーの発話で上記5工程の常用委譲先へ広げた）。
 Antigravity CLIの権限を見直す作業は、この記録を根拠として扱う。
 
 ## ACPでの会話とturnの管理
