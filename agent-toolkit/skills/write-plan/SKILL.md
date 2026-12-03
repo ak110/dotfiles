@@ -184,6 +184,8 @@ WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、
    レビュー返却の`気付いた改善点:`にある差分外の既存不良も、exec-reviewの既存不良の受領の手順で処置へ渡す。
    全体検証やCIの成功を条件とする完成条件は、ここでは判定せず公開工程で判定する。
 4. `atk wi-processing-lists commit <一覧の絶対パス>`で一覧と付属記録を保存する。
+   統合済みWIを別計画で補う場合は、保存後の完全OIDを使い、`agent-toolkit:process-wi/references/process-wi-planning.md`「統合済みWIを補う計画の確定」に従って引き継ぎを確かめる。
+   `atk wi-processing-lists checkout`で補う計画を取得して本文は変えず、独立検収の原本と引き継ぎ記録を付属させて保存し、同じ取得経路で読み戻す。
    WIの無い依頼で保存したAWIは`atk wi adopt`で終える。
 5. 合意した公開範囲でpublish-changesに従って公開する。
    report-to-userで成果、検証、公開の結果をまとめた作業完了報告を届け、同スキルの終了処理まで行う。

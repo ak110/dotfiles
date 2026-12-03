@@ -2,16 +2,18 @@ import json
 import pathlib
 
 import pytest
+from agent_toolkit._atk import plans
 from agent_toolkit._testing import git_repository, plan_fixture
 from agent_toolkit._testing.plan_file_check_support import _run_plan_cli
 from agent_toolkit._testing.plan_file_check_support import fixture_repo as fixture_repo  # noqa: F401
+from agent_toolkit._testing.plans_support import _isolate_state_directory  # noqa: F401
 
 _NEW_WI = plan_fixture.WI_FILES[0][0]
 _OBSERVED = "20260831-000000-011.md"
 _ADOPTED = "20260831-000000-012.md"
-_RECORDING_WI = "20260831-000000-013.md"
 
 
+@pytest.mark.usefixtures("_isolate_state_directory")
 @pytest.mark.parametrize(
     ("case", "diagnostic"),
     [
@@ -73,13 +75,9 @@ def test_cli_checks_frozen_prior_handoffs(
             row["before"], row["after"] = refs[1], {**refs[0], "revision": late}
         priors.reverse()
     attachment = current
+    home = worktree / "plan-fixture-home"
     if case == "archived-approval":
-        attachment = saved / "31-0259_process-wi_レーン01.md"
-        attachment.write_text(
-            plan_fixture.eight_section_plan(repo=worktree, related_wi=((_RECORDING_WI, "引継ぎの確認"),)),
-            encoding="utf-8",
-        )
-        priors.append(attachment)
+        attachment = plans.checkout_plan(notes, str(priors[1]), home=home)[0]
     attachment.with_suffix(".prior-handoffs.json").write_text(
         json.dumps({"lane": "lane-02" if case == "foreign-lane" else "lane-01", "handoffs": rows}), encoding="utf-8"
     )
@@ -103,8 +101,12 @@ def test_cli_checks_frozen_prior_handoffs(
         {"WI": _NEW_WI, "レーン": "lane-01"},
     ]
     if case == "archived-approval":
-        git_repository.commit_all(notes, "承認記録付きの計画")
-        decisions.append({"WI": _RECORDING_WI, "レーン": "lane-01", "統合状態": "統合済み"})
+        plans.commit_plan(notes, str(attachment), home=home, skip_push=True)
+        recovered = plans.checkout_plan(notes, str(priors[1]), home=home)
+        assert len(recovered) == 3
+        assert recovered[0].read_bytes() == priors[1].read_bytes()
+        created = git_repository.git_output(notes, "log", "--diff-filter=A", "--format=%H", "--", refs[1]["plan"])
+        assert created == refs[1]["revision"]
     if case == "new-missing":
         decisions.append({"WI": "20260831-000000-098.md", "レーン": "lane-01"})
 
