@@ -13,6 +13,7 @@ import pytest
 from agent_toolkit._common.completion_exit import LAUNCH_ENV
 
 from pytools import agent_launcher
+from pytools._internal import agent_launcher_arguments
 
 # 計画で指定された分岐条件を、外部プロセスを起動せず直接検証する。
 # pylint: disable=protected-access
@@ -237,7 +238,7 @@ def test_codex_entrypoint_uses_latest_visible_model_and_same_startup_context(
         commands.append(command)
         return 23
 
-    monkeypatch.setattr(agent_launcher.codex_models, "list_models_at", list_models)
+    monkeypatch.setattr(agent_launcher_arguments.codex_models, "list_models_at", list_models)
     with pytest.raises(SystemExit, match="23"):
         entrypoint(
             ["--full", *arguments],
@@ -277,7 +278,7 @@ def test_codex_launch_without_catalog(
     monkeypatch.setattr(os, "isatty", lambda _fd: False)
     commands: list[list[str]] = []
     runtime = tmp_path / "codex.exe"
-    monkeypatch.setattr(agent_launcher.codex_models, "list_models_at", lambda *_, **__: pytest.fail("一覧は不要"))
+    monkeypatch.setattr(agent_launcher_arguments.codex_models, "list_models_at", lambda *_, **__: pytest.fail("一覧は不要"))
     with pytest.raises(SystemExit, match="0"):
         agent_launcher.main_sol(
             ["--full", *arguments], os_name="nt", home=tmp_path, resolve=lambda *_: runtime, run=_capture_command(commands)
@@ -319,7 +320,7 @@ def test_claude_model_literal_does_not_remove_default(arguments: list[str], tmp_
 def test_codex_explicit_help_prompt_and_openai_override_still_use_catalog(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    monkeypatch.setattr(agent_launcher.codex_models, "list_models_at", lambda *_a, **_kw: [{"model": "gpt-7-sol"}])
+    monkeypatch.setattr(agent_launcher_arguments.codex_models, "list_models_at", lambda *_a, **_kw: [{"model": "gpt-7-sol"}])
     arguments = ["-cmodel_provider=custom", "-c", "model_provider=openai", "exec", "--color", "always", "--", "help"]
     monkeypatch.setattr(os, "isatty", lambda _fd: False)
     commands: list[list[str]] = []
@@ -340,7 +341,7 @@ def test_codex_selection_failure_is_distinguished_and_safe(
             return [{"model": "gpt-7-astra"}]
         raise ValueError("private catalog error")
 
-    monkeypatch.setattr(agent_launcher.codex_models, "list_models_at", list_models)
+    monkeypatch.setattr(agent_launcher_arguments.codex_models, "list_models_at", list_models)
     with pytest.raises(SystemExit, match="1"):
         agent_launcher.main_sol(
             [], os_name="nt", home=tmp_path, resolve=lambda *_: pathlib.Path("codex"), run=lambda _: pytest.fail("起動しない")
@@ -747,10 +748,10 @@ def _claude_launch_help_contract() -> tuple[set[str], set[str], set[str], set[st
 
 def test_claude_launch_option_and_command_lists_match_published_help() -> None:
     single, variadic, hidden, management = _claude_launch_help_contract()
-    assert single == agent_launcher._CLAUDE_LAUNCH_VALUE_OPTIONS
-    assert variadic == agent_launcher._CLAUDE_LAUNCH_VARIADIC_OPTIONS
-    assert hidden == agent_launcher._CLAUDE_LAUNCH_HIDDEN_VALUE_OPTIONS
-    assert management == agent_launcher._CLAUDE_MANAGEMENT_COMMANDS
+    assert single == agent_launcher_arguments._CLAUDE_LAUNCH_VALUE_OPTIONS
+    assert variadic == agent_launcher_arguments._CLAUDE_LAUNCH_VARIADIC_OPTIONS
+    assert hidden == agent_launcher_arguments._CLAUDE_LAUNCH_HIDDEN_VALUE_OPTIONS
+    assert management == agent_launcher_arguments._CLAUDE_MANAGEMENT_COMMANDS
 
 
 def _claude_value_prefixes() -> list[list[str]]:
@@ -764,8 +765,8 @@ def _claude_value_prefixes() -> list[list[str]]:
 
 @pytest.mark.parametrize("prefix", _claude_value_prefixes())
 def test_each_value_option_before_a_claude_management_command_excludes_launch(prefix: list[str]) -> None:
-    assert not agent_launcher._can_retain_claude_output([*prefix, "mcp", "list"], lambda _: True)
-    assert agent_launcher._can_retain_claude_output([*prefix, "hello"], lambda _: True) == (
+    assert not agent_launcher_arguments.can_retain_claude_output([*prefix, "mcp", "list"], lambda _: True)
+    assert agent_launcher_arguments.can_retain_claude_output([*prefix, "hello"], lambda _: True) == (
         prefix[0] not in {"--cloud", "--environment"}
     )
 
@@ -980,4 +981,4 @@ def test_selected_codex_accepts_model_and_effort_config(monkeypatch, tmp_path, e
 )
 def test_selected_codex_still_refuses_connection_overrides(options):
     with pytest.raises(ValueError, match="接続指定"):
-        agent_launcher._require_codex_connection_arguments(options)
+        agent_launcher_arguments.require_codex_connection_arguments(options)
