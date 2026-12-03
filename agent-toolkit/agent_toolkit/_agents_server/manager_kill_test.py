@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from _pytest._io import TerminalWriter
 
 from agent_toolkit._agents_server import agents_wait, shared_layout, shared_roots, state, status_file
 from agent_toolkit._agents_server import claude as claude_backend
@@ -32,13 +33,6 @@ from agent_toolkit._testing.agents_server_support import (
 )
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
-
-
-def _host_io_pressure() -> str:
-    try:
-        return pathlib.Path("/proc/pressure/io").read_text(encoding="ascii").strip().replace("\n", "; ")
-    except OSError:
-        return "未確認"
 
 
 @pytest.mark.asyncio
@@ -346,14 +340,17 @@ async def test_kill_stop_retains_result_for_agents_wait(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> None:
     started_at = time.monotonic()
+    # pyfltr: allow-comment 強制終了したワーカーの通常の端末出力は親へ回収されない。
+    with capsys.disabled():
+        diagnostic_writer = TerminalWriter(file=sys.stderr)
+    monkeypatch.setattr(request.config, "get_terminal_writer", lambda: diagnostic_writer)
 
     def phase(label: str) -> None:
-        # pyfltr: allow-comment ワーカーを強制終了するとpytestの捕捉ログは親へ返らない。
-        with capsys.disabled():
-            sys.stderr.write(f"中断後の結果回収: {label} 経過={time.monotonic() - started_at:.3f}秒\n")
-            sys.stderr.flush()
+        diagnostic_writer.line(f"中断後の結果回収: {label} 経過={time.monotonic() - started_at:.3f}秒")
+        diagnostic_writer.flush()
 
     atomic_write = agents_wait.atomic_write
     fsync = os.fsync
@@ -363,12 +360,8 @@ async def test_kill_stop_retains_result_for_agents_wait(
         if threading.get_ident() != test_thread:
             fsync(fd)
             return
-        phase(f"同期前のホスト全体のI/O圧力: {_host_io_pressure()}")
-        phase("回収記録の同期開始")
-        try:
-            fsync(fd)
-        finally:
-            phase(f"同期呼出しの終了時のホスト全体のI/O圧力: {_host_io_pressure()}")
+        phase("回収記録の同期開始（ホストI/O待ちの寄与は未確認）")
+        fsync(fd)
         phase("回収記録の同期完了")
 
     def observed_write(path: pathlib.Path, content: str | bytes, *, fsync: bool = False) -> None:
