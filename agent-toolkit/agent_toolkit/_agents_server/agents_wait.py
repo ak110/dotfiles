@@ -653,6 +653,7 @@ def _wait_for_result(
                         ",".join(sorted(current_origins[session_id])),
                     )
                 status_paths = shared_layout.list_status_files(root_session_id, state_root)
+                retry_status = _WaitRetryStatus(status_paths)
                 owners = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions
                 stranded_roots: list[str] | None = None
                 collected: list[dict[str, Any]] = []
@@ -759,7 +760,9 @@ def _wait_for_result(
                         response["notices"] = notices
                         response["next_action"] = _notice_next_action(response.get("label"))
                         collected.append(response)
-                    elif (retry_seconds := _unnotified_api_retry(status_paths, run_directory, session_id)) is not None:
+                    elif (
+                        retry_seconds := _unnotified_api_retry(retry_status.find(session_id), run_directory, session_id)
+                    ) is not None:
                         response = _running_response(session_id, _session_output_activity(status_paths, session_id))
                         _add_session_label(response, status_paths, session_id)
                         response["next_action"] = _api_retry_next_action(retry_seconds)
@@ -908,29 +911,38 @@ def _session_output_activity(paths: list[pathlib.Path], session_id: str) -> dict
     return {}
 
 
-def _unnotified_api_retry(paths: list[pathlib.Path], run_directory: pathlib.Path, session_id: str) -> int | None:
-    for path in paths:
-        for session in _read_sessions(path) or ():
-            if session["session_id"] != session_id:
-                continue
-            api_error = session.get("api_error")
-            if session.get("engine") != "codex" or not isinstance(api_error, dict):
-                return None
-            first_at = api_error.get("first_at")
-            if api_error.get("type") == resume_waits.USAGE_LIMIT_ERROR_TYPE or not isinstance(first_at, str):
-                return None
-            seconds = result_projection.elapsed_seconds(first_at)
-            if seconds is None or seconds < state.API_RETRY_NOTICE_SECONDS:
-                return None
-            marker = run_directory / "api-retry-notices" / f"{session_id}.json"
-            try:
-                if json.loads(marker.read_text(encoding="utf-8")).get("first_at") == first_at:
-                    return None
-            except FileNotFoundError, OSError, UnicodeError, json.JSONDecodeError, AttributeError:
-                pass
-            _write_json(marker, {"first_at": first_at})
-            return seconds
-    return None
+class _WaitRetryStatus:
+    def __init__(self, paths: list[pathlib.Path]) -> None:
+        self._paths = iter(paths)
+        self._sessions: dict[str, dict[str, Any]] = {}
+
+    def find(self, session_id: str) -> dict[str, Any] | None:
+        while session_id not in self._sessions and (path := next(self._paths, None)) is not None:
+            for session in _read_sessions(path) or ():
+                self._sessions.setdefault(session["session_id"], session)
+        return self._sessions.get(session_id)
+
+
+def _unnotified_api_retry(session: dict[str, Any] | None, run_directory: pathlib.Path, session_id: str) -> int | None:
+    if session is None:
+        return None
+    api_error = session.get("api_error")
+    if session.get("engine") != "codex" or not isinstance(api_error, dict):
+        return None
+    first_at = api_error.get("first_at")
+    if api_error.get("type") == resume_waits.USAGE_LIMIT_ERROR_TYPE or not isinstance(first_at, str):
+        return None
+    seconds = result_projection.elapsed_seconds(first_at)
+    if seconds is None or seconds < state.API_RETRY_NOTICE_SECONDS:
+        return None
+    marker = run_directory / "api-retry-notices" / f"{session_id}.json"
+    try:
+        if json.loads(marker.read_text(encoding="utf-8")).get("first_at") == first_at:
+            return None
+    except FileNotFoundError, OSError, UnicodeError, json.JSONDecodeError, AttributeError:
+        pass
+    _write_json(marker, {"first_at": first_at})
+    return seconds
 
 
 def _add_session_label(response: dict[str, Any], paths: list[pathlib.Path], session_id: str) -> None:
