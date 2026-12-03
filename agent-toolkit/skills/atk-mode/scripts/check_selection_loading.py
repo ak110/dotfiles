@@ -34,6 +34,13 @@ _FIX_MODEL = (
 )
 
 
+_COMPACT_CANDIDATE_ACTION = (
+    "atk wi list --jsonl --state=processable --selection-candidates "
+    "--target-repo=<対象worktree> --target-branch=auto --pull の標準出力だけを候補JSONLとして保存し、"
+    "--candidate-fileへ指定する。警告は標準エラーで確認する"
+)
+
+
 _NEXT_SOURCE_MISMATCH = "一致しない欄を、元のWIのfrontmatterの`depends_on`・`target_repo`の値へ直す"
 
 
@@ -91,7 +98,9 @@ def _check_allocation_sources(selection: dict[str, object], private_notes: pathl
     return errors
 
 
-def _candidate_records(path: pathlib.Path) -> list[dict[str, typing.Any]]:
+def _candidate_records(
+    path: pathlib.Path, *, next_action: str = "--with-stalenessで取得済みのwi listの保存先を--candidate-fileへ指定する"
+) -> list[dict[str, typing.Any]]:
     try:
         text = path.read_text(encoding="utf-8")
         if not text.strip():
@@ -108,7 +117,7 @@ def _candidate_records(path: pathlib.Path) -> list[dict[str, typing.Any]]:
     except (OSError, UnicodeError, ValueError) as error:
         raise InputError(
             f"取得済み候補情報を読めない: {path}: {error}",
-            next_action="--with-stalenessで取得済みのwi listの保存先を--candidate-fileへ指定する",
+            next_action=next_action,
         ) from error
 
 
@@ -182,7 +191,7 @@ def compact_input(
     else:
         target = selection_target(work_dir)
         matcher = TargetRepoMatcher(target.repo_id)
-        candidates = _candidate_records(candidate_file)
+        candidates = _candidate_records(candidate_file, next_action=_COMPACT_CANDIDATE_ACTION)
         for row in candidates:
             prerequisites = row.get("prerequisites")
             if (
@@ -194,8 +203,18 @@ def compact_input(
                 or not isinstance(prerequisites, list)
                 or not all(isinstance(prior, str) for prior in prerequisites)
             ):
-                raise ValueError(f"対象リポジトリ・系統か候補の書式が異なる: {candidate_file} / {row.get('filename')}")
-    return selection_compact.compact_selection(yaml.safe_load(text), candidates, existing=existing, names=names)
+                raise InputError(
+                    f"対象リポジトリ・系統か候補の書式が異なる: {candidate_file} / {row.get('filename')}",
+                    next_action=_COMPACT_CANDIDATE_ACTION,
+                )
+    try:
+        judgments = yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise InputError(
+            f"判断YAMLの構文が不正: {error}",
+            next_action="コマンドへ渡した判断YAMLの構文を直し、同じコマンドを再実行する",
+        ) from error
+    return selection_compact.compact_selection(judgments, candidates, existing=existing, names=names)
 
 
 def validate_compact_transfer(work_dir: pathlib.Path, selection: dict[str, object], moved: str) -> None:
