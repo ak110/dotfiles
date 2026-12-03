@@ -1,5 +1,5 @@
 import type { EngineInterface, On } from "claude-code";
-import { runtimeNotices, startNextTurn } from "./automated_message.ts";
+import { deliverRecordedTurn, runtimeNotices, WarningDelivery } from "./automated_message.ts";
 import type { RuntimeChange } from "./state.d.ts";
 
 const key = { plugin: "agent-toolkit", key: "runtimeChange" } as const;
@@ -7,6 +7,8 @@ const recoveryTool = "reconnect_mcp";
 const deadlineMs = 60_000;
 const updating = new Set<string>();
 const activeTurns = new Map<string, string>();
+const resultDeliveries = new WarningDelivery();
+const uncertaintyNotices = new WarningDelivery();
 
 export async function reserveRuntimeChange(
   $: EngineInterface, id: string, targets: string[], ackFile?: string,
@@ -58,13 +60,44 @@ async function retainReceipt($: EngineInterface, session: string, id: string, ap
 }
 
 async function finish($: EngineInterface, change: RuntimeChange): Promise<void> {
-  await $.state.set(key, { ...change, phase: "done" });
-  await notify($, change);
+  const complete: RuntimeChange = { ...change, phase: "done", notification: "ready" };
+  await $.state.set(key, complete);
+  await notify($, complete);
 }
 
 async function notify($: EngineInterface, change: RuntimeChange): Promise<void> {
+  const session = await $.session.id();
+  const reservation = resultDeliveries.reserve(session, change.id);
+  await reservation?.deliver(async () => {
+    await deliverRecordedTurn($, runtimeNotices.changed({ results: changeResults(change) }),
+      () => advanceNotification($, session, change.id, "ready", "submitting"),
+      async () => { await advanceNotification($, session, change.id, "submitting", "ready"); },
+      async () => { await advanceNotification($, session, change.id, "submitting", undefined); },
+      () => showUncertainChange($, change, session));
+  });
+}
+
+async function showUncertainChange($: EngineInterface, change: RuntimeChange, session: string): Promise<void> {
+  const reservation = uncertaintyNotices.reserve(session, change.id);
+  await reservation?.deliver(() => $.ui.log(runtimeNotices.changeUncertain(changeResults(change))));
+}
+
+function changeResults(change: RuntimeChange) {
   const unanswered = change.targets.filter((target) => !change.results.some((result) => result.target === target));
-  await startNextTurn($, runtimeNotices.changed({ results: { results: change.results, unanswered } }));
+  return { results: change.results, unanswered };
+}
+
+async function advanceNotification(
+  $: EngineInterface, session: string, id: string, from: RuntimeChange["notification"], to: RuntimeChange["notification"],
+): Promise<boolean> {
+  if (updating.has(session)) throw new Error("反映記録を更新中");
+  updating.add(session);
+  try {
+    const held = (await $.state.get(key)).value;
+    if (held?.id !== id || held.phase !== "done" || held.notification !== from) return false;
+    await $.state.set(key, { ...held, notification: to });
+    return true;
+  } finally { updating.delete(session); }
 }
 
 async function apply(
@@ -92,8 +125,9 @@ async function apply(
       return;
     }
     if (turnId === undefined && !(held.applyBy > Date.now())) {
-      await $.state.set(key, { ...held, phase: "done" });
-      $.clock.after(0, () => notify($, held));
+      const complete: RuntimeChange = { ...held, phase: "done", notification: "ready" };
+      await $.state.set(key, complete);
+      $.clock.after(0, () => notify($, complete));
       return;
     }
     change = { ...held, phase: "running", applyBy: turnId === undefined ? held.applyBy : Date.now() + deadlineMs };
@@ -123,8 +157,13 @@ export async function restoreRuntimeChange($: EngineInterface): Promise<void> {
   const held = (await $.state.get(key)).value;
   if (held?.phase === "running") {
     // 以前のモジュールが着手した操作の成否は、未応答なら判定しない。 pyfltr: allow-comment
-    await $.state.set(key, { ...held, phase: "done" });
+    const complete: RuntimeChange = { ...held, phase: "done", notification: "ready" };
+    await $.state.set(key, complete);
+    $.clock.after(0, () => notify($, complete));
+  } else if (held?.phase === "done" && held.notification === "ready") {
     $.clock.after(0, () => notify($, held));
+  } else if (held?.phase === "done" && held.notification === "submitting") {
+    await showUncertainChange($, held, await $.session.id());
   }
 }
 

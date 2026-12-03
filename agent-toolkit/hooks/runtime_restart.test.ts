@@ -48,7 +48,7 @@ for (const scenario of ["restart", "update", "process", "none", "other", "repl",
       expect(stopped).toEqual([]);
     } else if (scenario === "failure") expect(saved).toEqual([]);
     else {
-      expect(JSON.parse(saved.at(-1) ?? "{}")).toEqual({ phase: "pending", waits: scenario === "process" ? [] : [{ id: "owned-wait", command: "atk agents wait" }] });
+      expect(JSON.parse(saved.at(-1) ?? "{}")).toEqual({ phase: "pending", operationId: expect.any(String), waits: scenario === "process" ? [] : [{ id: "owned-wait", command: "atk agents wait" }] });
     }
   });
 }
