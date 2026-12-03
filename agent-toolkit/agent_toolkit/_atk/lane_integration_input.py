@@ -568,7 +568,14 @@ def plan_check_location(argv: list[str], cwd: pathlib.Path, common_dir: str) -> 
     if "wi-processing-list-check" not in argv:
         return argv, cwd
     declared: set[str] = set()
-    for value in argv:
+    after_prior_option = False
+    for value in argv[argv.index("wi-processing-list-check") + 1 :]:
+        if after_prior_option:
+            after_prior_option = False
+            continue
+        if value == "--prior-plan":
+            after_prior_option = True
+            continue
         path = pathlib.Path(value)
         if path.suffix != ".md" or not path.is_absolute() or not path.is_file():
             continue

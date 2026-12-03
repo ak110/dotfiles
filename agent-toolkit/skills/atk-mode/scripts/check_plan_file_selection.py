@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections
 import pathlib
 import re
 
@@ -9,6 +10,7 @@ from agent_toolkit._atk.wi.constants import WI_TYPE_AWI, is_detailed, normalized
 from agent_toolkit._plan import locations as _plan_locations
 from agent_toolkit._plan import selection as _selection
 from agent_toolkit._plan import structure
+from check_plan_prior_handoffs import resolved_wis
 
 # 選定結果のdecisionが既存計画での再開を示すキーと、行を省略した場合に使う値
 # （`agent-toolkit:process-wi/references/process-wi-selection-format.md`「選定結果の書式」）。
@@ -40,6 +42,9 @@ def _check_lane_selection(
     work_dir: pathlib.Path,
     added_wi: tuple[str, ...] = (),
     starting_wi: tuple[str, ...] = (),
+    *,
+    plan_paths: tuple[pathlib.Path, ...] = (),
+    private_notes: pathlib.Path | str | None = None,
 ) -> list[str]:
     """選定済みWI集合と人間由来行の根拠が計画の集合に対応するか確かめる。  pyfltr: allow-comment
 
@@ -121,6 +126,9 @@ def _check_lane_selection(
         work_dir,
         prior_only,
         require_in_current=bool(starting_wi),
+        lane=lane,
+        plan_paths=plan_paths,
+        private_notes=private_notes,
     )
 
 
@@ -199,6 +207,9 @@ def _check_wi_selection(
     prior_only: set[str] | None = None,
     *,
     require_in_current: bool = False,
+    lane: str | None = None,
+    plan_paths: tuple[pathlib.Path, ...] = (),
+    private_notes: pathlib.Path | str | None = None,
 ) -> list[str]:
     errors: list[str] = []
     duplicate_expected = sorted({name for name in expected if expected.count(name) > 1})
@@ -215,7 +226,8 @@ def _check_wi_selection(
     if errors and len(plans) == 1:
         return errors
     current_names = {name for name, _summary in related}
-    for prior_plan in prior_plans:
+    prior_indices: dict[str, list[int]] = collections.defaultdict(list)
+    for index, prior_plan in enumerate(prior_plans):
         if not prior_plan.is_absolute():
             raise ValueError(f"先行計画は絶対パスで指定する: {prior_plan}")
         prior_text = prior_plan.read_text(encoding="utf-8")
@@ -233,12 +245,18 @@ def _check_wi_selection(
                 "実行場所が違う場合は--work-dirへ対象worktreeを指定する。"
                 "宣言自体が誤っている場合は先行計画の対象リポジトリを修正して再実行する"
             )
+        for name, _summary in prior_metadata.related_wi:
+            prior_indices[name].append(index)
         related.extend(prior_metadata.related_wi)
-    filenames = [filename for filename, _summary in related]
-    duplicates = sorted({filename for filename in filenames if filenames.count(filename) > 1})
+    counts = collections.Counter(filename for filename, _summary in related)
+    resolved: set[str] = set()
+    if lane is not None and not errors:
+        resolved, handoff_errors = resolved_wis(plan_paths, prior_plans, prior_indices, current_names, lane, private_notes)
+        errors.extend(handoff_errors)
+    duplicates = sorted(name for name, count in counts.items() if count > 1 and name not in resolved)
     if duplicates:
         errors.append(f"計画間で関連WIが重複する: {duplicates}")
-    actual = set(filenames)
+    actual = set(counts)
     missing = sorted(set(expected) - (current_names if require_in_current else actual))
     allowed_in_prior = (prior_only or set()) - current_names
     extra = sorted(actual - set(expected) - allowed_in_prior)
