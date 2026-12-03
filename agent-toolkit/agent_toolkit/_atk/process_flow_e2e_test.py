@@ -602,6 +602,7 @@ def test_assignment_does_not_start_work_and_adoption_uses_current_revision(
         yaml.safe_load(next(flow.notes.glob(f"20??/??/{name}")).read_text().split("---", 2)[1])["state"] == "inbox"
         for name in (first, second, third)
     )
+    _settle_background_sync(flow)
     first_path = next(flow.notes.glob(f"20??/??/{first}"))
     first_path.write_text(first_path.read_text() + "\n着手前の追記。\n", encoding="utf-8")
     git_repository.run_git(flow.notes, "add", ".")
