@@ -263,23 +263,25 @@ def inspection_evidence() -> tuple[dict[str, pathlib.Path], list[Item]]:
 def record_integration_checkout(worktree: pathlib.Path, branch: str, selection: pathlib.Path) -> None:
     environ = environment()
     session = current_conversation_session_id(environ)
-    if is_delegated(environ) or not process_loop_session.is_identified_process_loop_session(session, environ):
+    if session is None or orchestrator_session_id(environ) != session:
         return
     location = config_repositories.git_storage(worktree)
     if location is None:
         return
-    upstream = _git(worktree, "rev-parse", "--symbolic-full-name", "@{upstream}")
-    matches = [
-        repo.key
-        for repo in _configured_repositories()
-        if repo.common_dir == location.common_dir and (public := _branch(repo)) and upstream == f"refs/remotes/origin/{public}"
-    ]
+    matches = [repo for repo in _configured_repositories() if repo.common_dir == location.common_dir]
+    if len(matches) > 1:
+        # 追跡refを解決できない間も、branchの設定に識別情報が残る。  pyfltr: allow-comment
+        remote = _git(worktree, "config", "--get", f"branch.{branch}.remote")
+        merge = _git(worktree, "config", "--get", f"branch.{branch}.merge")
+        matches = [
+            repo for repo in matches if remote == "origin" and (public := _branch(repo)) and merge == f"refs/heads/{public}"
+        ]
     if len(matches) != 1:
         return
     with _locked() as state:
         if isinstance(_dict(state.get("segment")).get("started_at"), (int, float)):
             checkouts = _dict(state.get("integration_checkouts"))
-            checkouts[matches[0]] = {"worktree": str(worktree), "branch": branch, "selection": str(selection.resolve())}
+            checkouts[matches[0].key] = {"worktree": str(worktree), "branch": branch, "selection": str(selection.resolve())}
             state["integration_checkouts"] = checkouts
 
 

@@ -287,7 +287,7 @@ def test_inspection_and_publication_keep_the_integrated_branch_after_lane_cleanu
     git_repository.run_git(work, "remote", "set-head", "origin", "develop")
     upstream_head = git_repository.git_output(work, "rev-parse", "origin/develop")
     integration = tmp_path / "integration"
-    git_repository.run_git(work, "worktree", "add", "--track", "-b", "integration", str(integration), "origin/develop")
+    git_repository.run_git(work, "worktree", "add", "--no-track", "-b", "integration", str(integration), "origin/develop")
     integrated_head = git_repository.commit_all(integration, "fix: ready\n\nWI: 20261203-100634-001.md")
     repo = ConfiguredRepository("demo", work, work / ".git", "develop")
     observed["repos"] = (repo,)
@@ -307,6 +307,36 @@ def test_inspection_and_publication_keep_the_integrated_branch_after_lane_cleanu
     code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
     assert not pathlib.Path(record["record_path"]).exists()
+    process_loop_schedule.refresh(_START + 30)
+    selections, [unconfirmed] = process_loop_schedule.inspection_evidence()
+    assert selections == {"demo@develop": selection}
+    assert unconfirmed.kind == "publication_check" and "追跡先" in unconfirmed.text
+    assert str(integration) in unconfirmed.text
+    git_repository.run_git(integration, "branch", "--set-upstream-to", "origin/develop")
+    process_loop_schedule.refresh(_START + 45)
+    _, [recovered] = process_loop_schedule.inspection_evidence()
+    assert recovered.kind == "publish" and integrated_head in recovered.text
+
+    other_selection = tmp_path / "one-shot-selection.yaml"
+    other_selection.write_text(selection.read_text(encoding="utf-8"), encoding="utf-8")
+    other_checkout = tmp_path / "one-shot-checkout"
+    git_repository.run_git(work, "worktree", "add", "--track", "-b", "one-shot", str(other_checkout), "origin/develop")
+    with monkeypatch.context() as once:
+        once.setenv(process_loop_session.ONCE_ENV, "1")
+        code, _, stderr = _invoke(
+            capsys,
+            "create",
+            "--integration-worktree",
+            str(other_checkout),
+            "--selection-file",
+            str(other_selection),
+            "--lane",
+            "lane-01",
+        )
+        assert code == 0, stderr
+        code, _, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+        assert code == 0, stderr
+    assert process_loop_schedule.inspection_evidence()[0] == selections
     process_loop_schedule.begin_segment(_START + 60, supports_rotation=True, engine="claude", preserve_integrations=True)
     selections, [publish] = process_loop_schedule.inspection_evidence()
     assert selections == {"demo@develop": selection}
