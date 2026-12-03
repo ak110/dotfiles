@@ -4,6 +4,7 @@ from __future__ import annotations
 # pylint: disable=protected-access
 import asyncio
 import contextlib
+import copy
 import dataclasses
 import logging
 import pathlib
@@ -27,7 +28,7 @@ from agent_toolkit._agents_server import (
     state,
     status_file,
 )
-from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.mcp_tools import _manager_lifespan
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
@@ -92,12 +93,28 @@ class Conversation:
     last_start_rejection: bytes | None = None
 
 
+@dataclasses.dataclass
+class _HandoffGrant:
+    predecessor: str
+    owner: Conversation
+    children: frozenset[str]
+    lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
+    sequence: int = 0
+    expires_at: float | None = None
+    response: dict[str, Any] | None = None
+
+    def replay(self, now: float) -> dict[str, Any] | None:
+        if self.expires_at is not None and now >= self.expires_at:
+            self.response = None
+        return self.response
+
+
 class ServiceManagers:
     def __init__(self, *, state_root: pathlib.Path | None = None, projections: ProjectionHub | None = None) -> None:
         self.conversations: dict[str, Conversation] = {}
         self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._state_root = state_root
-        self._handoff_children: dict[str, tuple[str, Conversation, frozenset[str]]] = {}
+        self._handoff_children: dict[str, _HandoffGrant] = {}
         self._monitor_task: asyncio.Task[None] | None = None
         self._projections = projections
         self.before_controls: Callable[[], Awaitable[bool]] | None = None
@@ -214,10 +231,15 @@ class ServiceManagers:
                 await item.stack.aclose()
             self.conversations.pop(key, None)
             self._handoff_children = {
-                successor: grant for successor, grant in self._handoff_children.items() if grant[1] is not item
+                successor: grant
+                for successor, grant in self._handoff_children.items()
+                if successor != key and grant.owner is not item
             }
 
     async def _collect_disconnected_conversations(self) -> None:
+        now = asyncio.get_running_loop().time()
+        for grant in self._handoff_children.values():
+            grant.replay(now)
         for key, conversation in tuple(self.conversations.items()):
             if self._retirable(conversation):
                 await self.close_conversation(key, disconnected_only=True)
@@ -260,7 +282,7 @@ class ServiceManagers:
                 identifier for identifier in direct if self._uncollected_handoff_child(owner.manager, identifier) is not None
             )
             if direct:
-                self._handoff_children[successor] = predecessor, owner, direct
+                self._handoff_children[successor] = _HandoffGrant(predecessor, owner, direct)
 
     @staticmethod
     def _handoff_child_state(
@@ -311,33 +333,77 @@ class ServiceManagers:
                 return child
         raise ActionableError(
             f"引き継いだ子 {identifier} の未回収状態を確認できず、操作は未実行です",
-            next_action="未回収の子の通知・結果は `collect_handoff` で確認する",
+            next_action="未回収の子は `collect_handoff` で回収する。応答欠落時は同じ collection_seq で取り直す",
         )
 
     def handoff_child_owner(self, successor: str, identifier: str) -> Conversation | None:
         grant = self._handoff_children.get(successor)
         if grant is None:
             return None
-        predecessor, owner, children = grant
         if (
-            identifier in children
-            and self.conversations.get(predecessor) is owner
-            and self._handoff_child_state(owner.manager, identifier) is not None
+            identifier in grant.children
+            and self.conversations.get(grant.predecessor) is grant.owner
+            and self._handoff_child_state(grant.owner.manager, identifier) is not None
         ):
-            return owner
+            return grant.owner
         return None
 
-    async def poll_handoff_children(self, successor: AgentsServerManager, deadline: float) -> dict:
+    async def poll_handoff_children(
+        self, successor: AgentsServerManager, deadline: float, collection_seq: int | None = None
+    ) -> dict:
         identifier = next((key for key, item in self.conversations.items() if item.manager is successor), None)
         grant = None if identifier is None else self._handoff_children.get(identifier)
         if grant is None or identifier is None:
             return {"status": "expired"}
-        _, owner, children = grant
-        targets = [child for child in children if self.handoff_child_owner(identifier, child) is owner]
+        if collection_seq is None:
+            return await self._poll_handoff(identifier, grant, deadline)
+        try:
+            async with asyncio.timeout_at(deadline):
+                await grant.lock.acquire()
+        except TimeoutError:
+            return {"status": "running", "progress": ""}
+        try:
+            if (
+                self._handoff_children.get(identifier) is not grant
+                or self.conversations.get(grant.predecessor) is not grant.owner
+            ):
+                return {"status": "expired"}
+            if collection_seq < grant.sequence:
+                return {"status": "expired"}
+            if collection_seq == grant.sequence and grant.expires_at is not None:
+                response = grant.replay(asyncio.get_running_loop().time())
+                return copy.deepcopy(response) if response is not None else {"status": "expired"}
+            if collection_seq > grant.sequence + 1 or (
+                collection_seq > grant.sequence and grant.sequence > 0 and grant.expires_at is None
+            ):
+                raise ActionableError(
+                    "回収番号が順番に続いていません",
+                    next_action=f"初回は1、未受領なら同じ番号を使う。この会話の回収番号は{grant.sequence}です",
+                )
+            grant.sequence = collection_seq
+            grant.expires_at = None
+            grant.response = None
+            # 応答側の取消で、排他回収だけ確定して再取得用の記録を失わせない。 pyfltr: allow-comment
+            return await finish_task(asyncio.create_task(self._poll_handoff(identifier, grant, deadline, capture=True)))
+        finally:
+            grant.lock.release()
+
+    async def _poll_handoff(self, identifier: str, grant: _HandoffGrant, deadline: float, *, capture: bool = False) -> dict:
+        owner = grant.owner
+        targets = [child for child in grant.children if self.handoff_child_owner(identifier, child) is owner]
         if not targets:
             return {"status": "expired"}
         async with self.handoff_scope(owner):
-            return await owner.manager.wait(inherited_targets=targets, inherited_deadline=deadline)
+            response = await owner.manager.wait(inherited_targets=targets, inherited_deadline=deadline)
+            if capture and ("notices" in response or "agent_message" in response):
+                expires = asyncio.get_running_loop().time() + state.RESULT_RETENTION_SECONDS
+                # 退避済み結果は資源解放後も初回回収でき、その資源期限は応答の保持期限ではない。 pyfltr: allow-comment
+                child = owner.manager.sessions.get(response["session_id"])
+                if child is not None and child.retention_deadline is not None:
+                    expires = min(expires, child.retention_deadline)
+                grant.response = copy.deepcopy(response)
+                grant.expires_at = expires
+            return response
 
     @contextlib.asynccontextmanager
     async def handoff_scope(self, owner: Conversation) -> AsyncGenerator[None]:
@@ -351,6 +417,13 @@ class ServiceManagers:
     def _retirable(self, conversation: Conversation) -> bool:
         if conversation.active or conversation.connections:
             return False
+        launcher = conversation.manager.launcher_session_id()
+        now = asyncio.get_running_loop().time()
+        if any(
+            (grant.owner is conversation or successor == launcher) and grant.replay(now) is not None
+            for successor, grant in self._handoff_children.items()
+        ):
+            return False
         manager = conversation.manager
         if (
             manager._pending_resumes
@@ -359,12 +432,12 @@ class ServiceManagers:
         ):
             # 祖先として観測したCLIの終了だけでは、再接続先や進行中の子の終了を確認できない。
             return False
-        launcher = manager.launcher_session_id() if conversation.started_children else None
         if (
-            launcher is not None
+            conversation.started_children
+            and launcher is not None
             and self.conversations.get(launcher) is conversation
             and (
-                any(owner is conversation for _, owner, _ in self._handoff_children.values())
+                any(grant.owner is conversation for grant in self._handoff_children.values())
                 or any(
                     launcher in parent.started_children and self._handoff_child_state(parent.manager, launcher) is not None
                     for parent in self.conversations.values()

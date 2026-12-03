@@ -22,7 +22,7 @@ host-codexスキルの「agents_serverの起動」で`started`の`session_id`を
 | 待機対象 | 待機手段 | 終了の受領 |
 | --- | --- | --- |
 | 自分が`agents_server`で起動した子と、`transfer_ownership`で所有を引き取った子 | `atk agents wait` | 終了行の`session_id`と`agent_message_path`の本文 |
-| `handoff_from`で一時操作を引き継いだ子 | MCPの`collect_handoff`（`running`なら再発行） | 終了結果。全件回収で`expired` |
+| `handoff_from`で一時操作を引き継いだ子 | MCPの`collect_handoff`。初回は `collection_seq=1`、応答欠落・通知も結果もない `running` は同じ番号 | 通知・終了結果の受領後は次の番号。`expired` は対象なしまたは保持期限切れ |
 | ホストの`Agent`ツールのサブエージェント | ホストの完了通知と委譲一覧 | 完了通知か戻り値と、依頼文で指定した成果物 |
 | Codexの組み込み委譲のthread | `wait_agent`と`list_agents` | `wait_agent`の終了通知と照会した状態 |
 | ホストのバックグラウンドタスク | ホストのバックグラウンド実行と完了通知 | 実行識別子の終了状態と、出力ファイルの終了状態行 |
