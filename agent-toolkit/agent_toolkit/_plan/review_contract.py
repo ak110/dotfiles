@@ -130,6 +130,23 @@ def condition_rows(text: str) -> list[list[str]]:
     return rows
 
 
+def _condition_number_details(rows: list[list[str]]) -> str:
+    sections: dict[str, list[str]] = {}
+    for _name, number, section, _content, _source in rows:
+        sections.setdefault(number, []).append(section)
+    return "、".join(
+        f"{number or '空欄'}（{'、'.join(kinds)}）" for number, kinds in sections.items() if not number or len(kinds) > 1
+    )
+
+
+def _supplement_numbers(numbered: Mapping[str, str]) -> str:
+    numbers = "、".join(numbered) or "なし"
+    return (
+        f"使用する補足条件の番号: {numbers}。"
+        "## 完成条件の番号付きリストの表示番号を保ち、無番号の項目には残る番号を上から順に割り当てる"
+    )
+
+
 def validate(
     text: str,
     required: Mapping[str, tuple[int, int | None]],
@@ -145,10 +162,12 @@ def validate(
         supplements = sum(row[2] == "補足条件" for row in own)
         major_minimum = int(reflection_count is not None)
         if major < major_minimum or supplements < count:
-            errors.append(f"{name}: 主要完成状態 {major}/{major_minimum}件、補足条件 {supplements}/{count}件")
-        numbers = [row[1] for row in own]
-        if any(not number for number in numbers) or len(set(numbers)) != len(numbers):
-            errors.append(f"{name}: 条件番号が不正または重複")
+            guidance = f"。## 完成条件の各項目から補足条件を1行ずつ、計{count}行作る" if count else ""
+            errors.append(f"{name}: 主要完成状態 {major}/{major_minimum}件、補足条件 {supplements}/{count}件{guidance}")
+        if details := _condition_number_details(own):
+            errors.append(
+                f"{name}: 条件番号が不正または重複: {details}。原文照合・主要完成状態・補足条件の間でも条件番号を重ねない"
+            )
         original = (originals or {}).get(name, "")
         for index, _ in enumerate(quoted_passages(original), 1):
             reference = f"引用{index}"
@@ -156,6 +175,7 @@ def validate(
             if sum(row[2] == "原文照合" and bool(row[3]) and row[4] in sources for row in own) != 1:
                 errors.append(f"{name}: {reference} に対応する原文照合行が無いか重複している")
         numbered = {str(number): item for number, item in completion_conditions(original)}
+        original_path = (original_paths or {}).get(name)
         excluded = excluded_reflections(original)
         for row in own:
             reflections = {int(number) for number in re.findall(r"反映内容([1-9][0-9]*)", row[4])}
@@ -175,7 +195,7 @@ def validate(
                 continue
             number = row[1]
             if number not in numbered:
-                errors.append(f"{name}: 原本にない補足条件 {number}")
+                errors.append(f"{name}: 原本にない補足条件 {number}。{_supplement_numbers(numbered)}")
                 continue
             content = _normalized_condition(row[3])
             original_item = " ".join(numbered[number].split())
@@ -189,11 +209,18 @@ def validate(
             if (
                 content not in accepted
                 and " ".join(row[3].split()) not in accepted
-                and not _condition_reference(content, (original_paths or {}).get(name), number)
+                and not _condition_reference(content, original_path, number)
             ):
-                errors.append(f"{name}: 補足条件 {number} が原本の全文と一致しない")
-        for number in numbered.keys() - {row[1] for row in own if row[2] == "補足条件"}:
-            errors.append(f"{name}: 原本の補足条件 {number} が表にない")
+                reference = f"参照: {original_path}「完成条件」項目{number}"
+                hint = "内容欄に原本の項目の全文を書く。折返しには空白1個か <br> を残し、縦棒は \\| とする"
+                if _condition_reference(_normalized_condition(reference), original_path, number):
+                    escaped_reference = reference.replace("|", r"\|")
+                    hint += f"。参照で書く場合は「{escaped_reference}」を内容欄へ貼る"
+                errors.append(f"{name}: 補足条件 {number} が原本の全文と一致しない。{hint}")
+        present = {row[1] for row in own if row[2] == "補足条件"}
+        for number in numbered:
+            if number not in present:
+                errors.append(f"{name}: 原本の補足条件 {number} が表にない。{_supplement_numbers(numbered)}")
         covered = {int(number) for row in own for number in re.findall(r"反映内容([1-9][0-9]*)(?![0-9])", row[4])}
         uncovered = [f"反映内容{number}" for number in range(1, (reflection_count or 0) + 1) if number not in covered]
         if uncovered:

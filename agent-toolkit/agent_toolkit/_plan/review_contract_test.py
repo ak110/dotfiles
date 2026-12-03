@@ -25,6 +25,78 @@ _ORIGINALS = {
 }
 
 
+def test_documented_bullet_condition_table_is_accepted() -> None:
+    name = "20261203-000000-001.md"
+    guide = pathlib.Path(__file__).parents[2] / "skills/exec-review/references/review-contract.md"
+    example = guide.read_text(encoding="utf-8").split("例えば、原本に逐語引用1件", 1)[1]
+    _intro, conditions, table = example.split("```", 2)
+    original = (
+        "---\ntype: awi\nsource: fix\n---\n\n"
+        "## 反映内容と反映先\n\n- 入力を検査する。\n\n"
+        "## ユーザー指摘の逐語引用\n\n> 入力を検査して。\n\n" + conditions.removeprefix("markdown\n")
+    )
+    originals = {name: original}
+    review_contract.validate(table, review_contract.condition_requirements(originals), originals=originals)
+
+
+@pytest.mark.parametrize("case", ["category", "numbers", "summary", "summary-spaced-path", "summary-pipe-path", "overlap"])
+def test_supplement_diagnostic_explains_the_accepted_form(tmp_path: pathlib.Path, case: str) -> None:
+    first = f"| {_FIRST} | 1 | 補足条件 | 先頭の文。<br>末尾も保つ。 | 完成条件 1 |"
+    second = f"| {_FIRST} | 2 | 補足条件 | 別の条件。 | 完成条件 2 |"
+    original = {**_ORIGINALS, _FIRST: "## 完成条件\n\n- 先頭の文。\n  末尾も保つ。\n- 別の条件。\n"}
+    required = {**_REQUIRED, _FIRST: (2, 1)}
+    directory = {"summary-spaced-path": "Review  Work", "summary-pipe-path": "Review|Work"}.get(case, "fixture")
+    path = tmp_path / directory / _FIRST
+    paths = {_FIRST: path}
+    table = _TABLE.replace(first, f"{first}\n{second}").replace(
+        f"| {_FIRST} | 2 | 主要完成状態", f"| {_FIRST} | R1 | 主要完成状態"
+    )
+    match case:
+        case "category":
+            bad = table.replace(first, first.replace("補足条件", "主要完成状態")).replace(
+                second, second.replace("補足条件", "主要完成状態")
+            )
+            expected = "補足条件 0/2件。## 完成条件の各項目から補足条件を1行ずつ、計2行作る"
+        case "numbers":
+            bad = table.replace(first, first.replace("| 1 |", "| 3 |")).replace(second, second.replace("| 2 |", "| 4 |"))
+            expected = "原本にない補足条件 3。使用する補足条件の番号: 1、2"
+        case "summary" | "summary-spaced-path" | "summary-pipe-path":
+            bad = table.replace("先頭の文。<br>末尾も保つ。", "先頭の文。")
+            if case == "summary-spaced-path":
+                expected = "折返しには空白1個か <br> を残し、縦棒は \\| とする"
+            else:
+                escaped_path = str(path).replace("|", r"\|")
+                expected = f"参照: {escaped_path}「完成条件」項目1"
+        case _:
+            bad = table.replace(f"| {_FIRST} | R1 | 主要完成状態", f"| {_FIRST} | 1 | 主要完成状態")
+            expected = "条件番号が不正または重複: 1（補足条件、主要完成状態）"
+    with pytest.raises(ValueError) as rejected:
+        review_contract.validate(bad, required, originals=original, original_paths=paths)
+    assert expected in str(rejected.value)
+    if case == "numbers":
+        assert "原本の補足条件 1 が表にない。使用する補足条件の番号: 1、2" in str(rejected.value)
+    if case == "summary-spaced-path":
+        assert "参照:" not in str(rejected.value)
+    if case in {"summary", "summary-pipe-path"}:
+        table = table.replace("先頭の文。<br>末尾も保つ。", expected)
+    review_contract.validate(table, required, originals=original, original_paths=paths)
+
+
+def test_mixed_condition_references_and_table_escaping() -> None:
+    name = _FIRST
+    original = {name: "## 完成条件\n\n- 先頭の項目の\n  続き。\n\n1. 番号付きの項目。\n\n- `left | right` の両方を保つ。\n"}
+    path = pathlib.Path("/fixture/original.md")
+    table = (
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |\n| --- | --- | --- | --- | --- |\n"
+        f"| {name} | 2 | 補足条件 | 参照: {path}「完成条件」項目2 | 完成条件2 |\n"
+        f"| {name} | 1 | 補足条件 | 番号付きの項目。 | 完成条件1 |\n"
+        f"| {name} | 3 | 補足条件 | `left \\| right` の両方を保つ。 | 完成条件3 |\n"
+    )
+    required = review_contract.condition_requirements(original)
+    for first in (table, table.replace(f"参照: {path}「完成条件」項目2", "先頭の項目の<br>続き。")):
+        review_contract.validate(first, required, originals=original, original_paths={name: path})
+
+
 @pytest.mark.parametrize("label", ["本人の発話", "ユーザーの発話"])
 def test_legacy_quote_list_keeps_only_the_quoted_speech(label: str) -> None:
     original = (
@@ -253,7 +325,7 @@ def test_inline_code_punctuation_is_not_a_requirement_boundary(unit: str, headin
     [
         (
             "```text\n{first} {second}\n```",
-            "方針は大体いい気がするけど、見直し自体はこのセッションで全部やるんだよ？",
+            "方針に賛成だけど、見直しはこのセッションで最後まで済ませるんだよ？",
             "(add-awi-by-userってそういうものだよね？)",
             2,
         ),
