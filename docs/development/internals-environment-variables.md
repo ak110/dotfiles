@@ -71,6 +71,7 @@
   固定Git hookの起動では仮想環境の除去前の値を記録し、既存hookへの転送時だけ呼び出し元の探索環境を復元する。
 
 - `AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT`・`AGENT_TOOLKIT_COMMIT_CLAUDE_UV`: ClaudeのSessionStartが、その会話で使う配布ルートと`uv`をBash環境へ渡す。
+  会話の再開や圧縮でSessionStartが繰り返された場合も、環境ファイルの名前の順序にかかわらず、最後のSessionStartが書いた値を使う。
   共用のGit hookラッパーはこれらを読み、会話に対応する配布物を起動する。
   既存Git hookへの転送時はこれらを除去する。
 
