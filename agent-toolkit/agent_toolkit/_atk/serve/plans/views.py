@@ -300,18 +300,50 @@ async def resolve_source_id(context: PlansContext, host: str, source_id: str, re
     return ""
 
 
-def _review_cell(column: str, value: str) -> str:
+def _review_location(value: str) -> tuple[str, str] | None:
+    path = value.replace("\\", "/")
+    directory, separator, name = path.rpartition("/")
+    if not separator or not name:
+        return None
+    match = re.fullmatch(r"(.+?)(:\d+(?::\d+)?(?:[-–]\d+)?)", name)
+    if match is None:
+        return path, ""
+    return directory + "/" + match[1], match[2]
+
+
+def _review_location_labels(values: typing.Iterable[str]) -> dict[str, tuple[str, str, str]]:
+    paths = {value: parts for value in values if (parts := _review_location(value)) is not None}
+    reversed_paths = sorted({path[::-1] for path, _ in paths.values()})
+    shared_lengths = dict.fromkeys(reversed_paths, 0)
+    # 逆順に並べると、最も長く語尾が一致する候補は前後だけで足りる。  pyfltr: allow-comment
+    for left, right in zip(reversed_paths, reversed_paths[1:], strict=False):
+        shared = next((i for i, (a, b) in enumerate(zip(left, right, strict=False)) if a != b), min(len(left), len(right)))
+        shared_lengths[left] = max(shared_lengths[left], shared)
+        shared_lengths[right] = max(shared_lengths[right], shared)
+
+    labels = {}
+    for value, (path, line) in paths.items():
+        name = path.rsplit("/", 1)[-1]
+        split = len(path) - shared_lengths[path[::-1]]
+        split += len(re.split(r"[\W_]", path[split:], maxsplit=1)[0])
+        fragment = path[:split].rstrip("/").rsplit("/", 1)[-1]
+        if split <= len(path) - len(name):
+            labels[value] = (fragment or name, "…/" + name if fragment else "", line)
+        else:
+            labels[value] = (fragment, path[split:], line)
+    return labels
+
+
+def _review_cell(value: str, location: tuple[str, str, str] | None) -> str:
     escaped = html_lib.escape(value)
-    if column != "location" or not any(sep in value for sep in ("/", "\\")):
+    if location is None:
         return f"<td>{escaped}</td>"
-    tail = value.replace("\\", "/").rsplit("/", 1)[-1]
-    match = re.fullmatch(r"(.+?)(:\d+(?::\d+)?(?:[-–]\d+)?)", tail)
-    path, line = match.groups() if match else (tail, "")
+    fragment, tail, line = map(html_lib.escape, location)
+    suffix = f'<span class="review-path-tail"><bdi dir="ltr">{tail}</bdi></span>' if tail else ""
     return (
-        '<td><details class="review-path">'
-        f'<summary><span class="review-path-name"><bdi dir="ltr">…/{html_lib.escape(path)}</bdi></span>'
-        f"{html_lib.escape(line)}</summary>"
-        f"<div>{escaped}</div></details></td>"
+        '<td><details class="review-path"><summary><span class="review-path-name">'
+        f'<span class="review-path-fragment"><bdi dir="ltr">…/{fragment}</bdi></span>{suffix}</span>'
+        f"{line}</summary><div>{escaped}</div></details></td>"
     )
 
 
@@ -325,8 +357,12 @@ def review_table_html(text: str) -> str:
     indices = [_review_table_format.COLUMNS.index(name) for name in order]
     columns = "".join(f'<col class="review-{name}">' for name in order)
     head = "".join(f'<th scope="col">{html_lib.escape(_review_table_format.COLUMN_LABELS[i])}</th>' for i in indices)
+    location_index = _review_table_format.COLUMNS.index("location")
+    labels = _review_location_labels(row[location_index] for row in rows)
     body = "".join(
-        "<tr>" + "".join(_review_cell(column, row[index]) for column, index in zip(order, indices, strict=True)) + "</tr>"
+        "<tr>"
+        + "".join(_review_cell(row[index], labels.get(row[index]) if index == location_index else None) for index in indices)
+        + "</tr>"
         for row in rows
     )
     return (

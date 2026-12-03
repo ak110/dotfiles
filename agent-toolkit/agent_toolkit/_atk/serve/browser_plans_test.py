@@ -4,6 +4,7 @@ import asyncio
 import functools
 import json
 import os
+import re
 import urllib.parse
 from pathlib import Path
 
@@ -389,17 +390,21 @@ class TestPlanOperationTimings:
         await wait_for_operation("open-file", "click", {"/api/plans/file"}, opened_request_ids)
 
 
+@pytest.mark.cpu_limit(1.5, reason="長いパスの対照6行を2画面幅で実描画し、開閉まで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     screen_harness: _ScreenHarness,
 ) -> None:
     harness = screen_harness
     review_row = '"1"\t"implementation-review"\t"a.py:1"\t"指摘"\t"要"\t"対応済み"\t""\n'
+    long_prefix = "prefix_" * 16
+    locations = {f"src/review/{long_prefix}{name}.py:55": name for name in ("left", "right")}
+    locations.update({f"src/{long_prefix}{name}/shared/actions.py:55": name for name in ("west", "east")})
+    locations.update({f"src/review/{long_prefix}{name}-tests.py:55": name for name in ("alpha", "omega")})
     (harness.root / "plan.exec-review.tsv").write_text(
-        "".join(review_row.replace("a.py:1", f"src/long-component/review/actions.py:{n}") for n in range(1, 24))
-        + "".join(
-            review_row.replace("a.py:1", f"src/long-component/review/{'prefix_' * 16}{suffix}.py:55")
-            for suffix in ("left", "right")
+        "".join(
+            review_row.replace("a.py:1", location)
+            for location in (*[f"src/long-component/review/actions.py:{n}" for n in range(1, 24)], *locations)
         ),
         encoding="utf-8",
     )
@@ -445,9 +450,9 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     assert widths["full"] == widths["visible"]
     assert min(widths["columns"][:2]) > max(widths["columns"][2:])
     path = review.locator(".review-path").first
-    await expect(path.locator("summary")).to_have_text("…/actions.py:1")
+    await expect(path.locator("summary")).to_have_text(re.compile(r"actions\.py:1$"))
     await expect(path.locator("div")).to_be_hidden()
-    assert await review.locator(".review-path summary").nth(1).text_content() == "…/actions.py:2"
+    await expect(review.locator(".review-path summary").nth(1)).to_have_text(re.compile(r"actions\.py:2$"))
     await expect(review.get_by_role("cell", name="implementation-review").first).to_be_visible()
     await path.locator("summary").press("Enter")
     await expect(path.locator("div")).to_have_text("src/long-component/review/actions.py:1")
@@ -469,23 +474,30 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     await harness.page.wait_for_function("document.querySelector('.review-scroll').scrollTop === 0")
     for width in (1280, 320):
         await harness.page.set_viewport_size({"width": width, "height": 900})
-        for suffix in ("left", "right"):
-            summary = review.locator(".review-path > summary").filter(has_text=f"{suffix}.py:55")
+        for location, distinct in locations.items():
+            detail = review.locator(".review-path").filter(has=harness.page.get_by_text(location, exact=True))
+            summary = detail.locator("summary")
             await expect(summary).to_have_count(1)
             geometry = await summary.evaluate(
-                """(summary, suffixLength) => {
-                const name = summary.querySelector(".review-path-name");
+                """(summary, different) => {
+                const name = summary.querySelector(".review-path-fragment") ?? summary.querySelector(".review-path-name");
                 const text = name.querySelector("bdi").firstChild;
-                const suffix = new Range();
-                suffix.setStart(text, text.length - suffixLength);
-                suffix.setEnd(text, text.length);
+                const start = text.textContent.lastIndexOf(different);
+                if (start < 0) return null;
+                const difference = new Range();
+                difference.setStart(text, start);
+                difference.setEnd(text, start + different.length);
                 const bounds = name.getBoundingClientRect();
-                const tail = suffix.getBoundingClientRect();
-                return {left: tail.left - bounds.left, right: bounds.right - tail.right, width: bounds.width};
+                const visible = difference.getBoundingClientRect();
+                return {left: visible.left - bounds.left, right: bounds.right - visible.right};
             }""",
-                len(suffix + ".py"),
+                distinct,
             )
-            assert geometry["left"] >= 0 and geometry["right"] >= -1, (width, suffix, geometry)
+            assert geometry is not None and geometry["left"] >= 0 and geometry["right"] >= -1, (width, distinct, geometry)
+            await summary.press("Enter")
+            await expect(detail.locator("div")).to_have_text(location)
+            await expect(detail.locator("div")).to_be_visible()
+            await summary.press("Enter")
 
 
 @pytest.mark.asyncio(loop_scope="session")
