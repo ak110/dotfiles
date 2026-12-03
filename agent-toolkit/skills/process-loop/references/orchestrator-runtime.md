@@ -75,7 +75,8 @@ Herdrの監視だけが止まるため、通知が来ないことを承認や質
 起動コマンド（前景の`atk wi process-loop`。交代をまたいで動き続ける）は、60秒ごとに観測して次にやることを判定する。
 届ける経路は起動入力、PostToolUseの通知、`atk agents wait`の`status: process_loop_signal`の行、`atk wi process-loop wait`の本文で、同じ項目を会話ごとに1回だけ届ける。
 統括は経過時間を測らず、届いた項目を下表で処置する。
-閾値は起動コマンドが持ち、統括は項目の事実とプロジェクト規範の対応だけを行う。
+閾値は起動コマンドが持つ。
+統括は項目の事実とプロジェクト規範を照合し、`agent-toolkit:process-wi/references/progress-evidence.md`「処理の妨げを解消するWI」の着手・統合・公開の順へ反映する。
 
 | 項目 | 届く条件 | 処置と読む資料 |
 | --- | --- | --- |
