@@ -1,4 +1,4 @@
-import {BASE_PATH, SERVE_HOST} from "./common.js";
+import {BASE_PATH, formatDisplayTime, SERVE_HOST} from "./common.js";
 import {readBudgetSettings, saveBudgetSetting} from "./settings.js";
 
 const engines = {claude: "Claude", codex: "Codex"};
@@ -99,7 +99,7 @@ async function updateBudget() {
     const result = await read("/api/usage/payg-budget");
     if (generation !== budgetGeneration) return;
     budgets = result;
-    budgetObservedAt = new Intl.DateTimeFormat("ja-JP", {timeStyle: "short"}).format(new Date());
+    budgetObservedAt = formatDisplayTime(Date.now());
     budgetStatus.textContent = "";
   } catch {
     if (generation !== budgetGeneration) return;
