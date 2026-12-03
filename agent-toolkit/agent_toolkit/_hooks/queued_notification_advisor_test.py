@@ -152,6 +152,8 @@ def test_second_stop_for_same_notification_is_silent(tmp_path: pathlib.Path) -> 
     [
         ("resumed", True, False, False),
         ("resumed", True, True, True),
+        ("submitting", True, False, False),
+        ("submitting", True, True, True),
         ("pending", True, False, True),
         ("resumed", False, False, True),
     ],

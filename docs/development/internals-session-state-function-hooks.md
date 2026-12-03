@@ -47,10 +47,17 @@ Python側がリクエストをatomicに保存し、modが同じリクエストID
 許可判定用の対話APIは`$.session.surfaces()`が返す対話画面の種別・実行中の版・実効autoModeを取得し、承認要求と実入力の一致を確認する側へ結果を渡す。
 
 `restart-{session_id}.txt`はmodが所有する1回限りの再開印である。
-背景waitの停止後、またはprocess-loopの再起動時に、`phase: pending`と停止したwaitのID・commandをJSONで保存する。
-SessionStartが自動続行の送信前に`phase: resumed`へ変更する。
+背景waitの停止後、またはprocess-loopの再起動時に、`phase: pending`、操作の識別子、停止したwaitのID・commandをJSONで保存する。
+SessionStartは送信に入る直前に`submitting`へ進め、ホストが本文を受理した時だけ`resumed`にする。
+ホストが`drop`を返した時は同じ予約を`pending`へ戻す。
+送信が例外で終わるなど受理が不明な時は自動続行を再送せず、modが同じ記録の所在を案内する。
 通常終了では保持し、clearと期限切れ回収は既存の`sweep_function_hook_files`へ統合する。
 modの会話状態には描画本文・処理済みID・バックグラウンド待機・反映予約を置き、稼働中の会話の再読み込みを越える寿命をホストへ委ねる。
+反映はコマンドの実行結果と通知の状態を分けて記録する。
+通知が未送出または`drop`なら、反映コマンドは繰り返さず結果だけを再送できる。
+受理不明の結果は記録から案内し、自動では再送しない。
+これらのmodの記録に子の通知や終了結果は含めない。
+正式後任による子の回収は`delegation-waiting.md`の`collect_handoff`の手順に従う。
 会話状態と`$.ui.place`で置いた行は、会話の終了・`/clear`・`/resume`・`/branch`で初期化される。
 切替後にも読み返す本文は、transcriptに残るツール入力から描く。
 
