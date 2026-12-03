@@ -135,7 +135,7 @@ def test_process_closes_both_streams_after_close_failure(
 
 
 def _environment(root: pathlib.Path) -> dict[str, str]:
-    return {**os.environ, "PYFLTR_CACHE_DIR": str(root / "pyfltr-cache")}
+    return {**os.environ, "PYFLTR_CACHE_DIR": str(root / "pyfltr-cache"), "PYFLTR_RESERVE_SHORT_SLOT": "0"}
 
 
 def test_pytest_collect_only_does_not_wait_for_execution_slot(tmp_path: pathlib.Path) -> None:
