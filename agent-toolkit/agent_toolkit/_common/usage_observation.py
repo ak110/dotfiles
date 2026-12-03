@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from agent_toolkit._common import file_lock
+from agent_toolkit._common import claude_usage_limit, file_lock
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.state_paths import state_dir
 
@@ -332,9 +332,16 @@ def latest_windows(engine: str, account: str) -> list[dict[str, Any]]:
 
 
 def claude_weekly_history(account: str, *, observed_since: float) -> list[dict[str, Any]]:
+    return _claude_history(account, ("weekly_all", "seven_day"), observed_since)
+
+
+def claude_five_hour_history(account: str, *, observed_since: float) -> list[dict[str, Any]]:
+    return _claude_history(account, claude_usage_limit.FIVE_HOUR_WINDOW_IDS, observed_since)
+
+
+def _claude_history(account: str, kinds: tuple[str, str], observed_since: float) -> list[dict[str, Any]]:
     root = state_dir()
     legacy = _load_legacy(root)
-    kinds = ("weekly_all", "seven_day")
     if legacy != _FORMAT:
         windows = [
             window

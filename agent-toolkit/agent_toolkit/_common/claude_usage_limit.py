@@ -24,6 +24,8 @@ REPORT_WINDOWS = {
     "seven_day_opus": ("weekly_scoped", "model:opus"),
     "seven_day_sonnet": ("weekly_scoped", "model:sonnet"),
 }
+FIVE_HOUR_WINDOW_IDS = ("five_hour", REPORT_WINDOWS["five_hour"][0])
+FIVE_HOUR_SECONDS = 5 * 3600
 WAIT_LIMIT_TYPES = frozenset(REPORT_WINDOWS)
 # 解除予定時刻が無いか過ぎた場合に、同じClaudeの可用性を確かめ直す間隔。
 # 解除まで待ち続けるため回数と総時間の上限は置かない。間隔は確認の起動費用と解除後の再開の遅れの釣り合いで選ぶ。

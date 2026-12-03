@@ -498,6 +498,7 @@ def main(argv: list[str] | None = None) -> int:
             selection=selection,
             validate_execution=not args.history and args.mark_integrated is None and args.handoff_observation is None,
             merged_wis=merged_wis,
+            initial_assignment=args.generate,
         )
     except InputError as error:
         _next_action.report(error.reason, next_action=error.next_action)

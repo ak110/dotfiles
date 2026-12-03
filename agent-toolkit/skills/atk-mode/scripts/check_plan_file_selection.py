@@ -28,7 +28,7 @@ def _check_lane_selection(
 ) -> list[str]:
     """選定済みWI集合と人間由来行の根拠が計画の集合に対応するか確かめる。  pyfltr: allow-comment
 
-    計画と比べる集合は、指定レーンのうち`再開位置`を持たない（キーが無いか値が`なし`の）未統合の選定結果の全項目とする。
+    計画と比べる集合は、指定レーンが担当する未統合の選定結果のうち、`再開位置`を持たない項目とする。
     計画は詳細化の要否によらずレーンの全WIを列挙するため、`詳細化要否`はこの照合に使わない。
     `added_wi`は、作業を伴う回答済みUWIの詳細化で新しく作り、計画の一覧へ加えたAWIで、比べる集合へ加える。
     旧欄名で書かれた選定結果も`agent_toolkit._plan.selection`で新しい欄名へそろえて読む。
@@ -44,6 +44,8 @@ def _check_lane_selection(
     lane_awis: list[str] = []
     expected: list[str] = []
     integrated: set[str] = set()
+    handed_off_here: set[str] = set()
+    handed_off: set[str] = set()
     for decision in items:
         if (
             not isinstance(decision, dict)
@@ -51,26 +53,40 @@ def _check_lane_selection(
             or not isinstance(decision.get(_selection.WI_KEY), str)
         ):
             raise ValueError(f"選定結果の項目に`{_selection.WI_KEY}`または`{_selection.LANE_KEY}`がない")
-        if decision[_selection.LANE_KEY] != lane:
+        member_lane, name = decision[_selection.LANE_KEY], decision[_selection.WI_KEY]
+        owns = _selection.lane_owns(decision, member_lane)
+        if not owns:
+            handed_off.add(name)
+        if member_lane != lane:
             continue
-        lane_awis.append(decision[_selection.WI_KEY])
+        lane_awis.append(name)
         if decision.get(_selection.INTEGRATION_STATE_KEY) == _selection.INTEGRATED:
-            integrated.add(decision[_selection.WI_KEY])
+            integrated.add(name)
+            continue
+        if not owns:
+            handed_off_here.add(name)
             continue
         if decision.get(_RESUME_POSITION_KEY, _RESUME_POSITION_NONE) != _RESUME_POSITION_NONE:
             continue
-        expected.append(decision[_selection.WI_KEY])
+        expected.append(name)
     if not lane_awis:
         raise ValueError(f"選定結果にレーンがない: {lane}")
     if len(lane_awis) != len(set(lane_awis)):
         raise ValueError(f"選定結果のレーンにWIが重複する: {lane}")
     if invalid_added := sorted(integrated.intersection(added_wi)):
         return [f"--added-wiへこのレーンの統合済みWIを指定できない: {invalid_added}"]
+    if invalid_added := sorted(handed_off.intersection(added_wi)):
+        return [f"--added-wiへ統括に観測を移管したWIを指定できない: {invalid_added}"]
     expected.extend(name for name in added_wi if name not in expected)
     if not expected:
-        return [f"レーン{lane}の全WIが再開位置を持ち、新しい計画の対象となるWIが無い。再開位置が指す既存計画で続ける"]
+        return [
+            f"レーン{lane}に新しい計画の対象となるWIが無い。再開位置が指す既存計画で続けるか、"
+            "統合状態と公開後の観測担当を確かめる"
+        ]
 
-    return _check_wi_selection(plans, tuple(expected), f"レーン{lane}の選定結果", prior_plans, work_dir, integrated)
+    return _check_wi_selection(
+        plans, tuple(expected), f"レーン{lane}の選定結果", prior_plans, work_dir, integrated | handed_off_here
+    )
 
 
 def related_wi_bodies(text: str, private_notes: pathlib.Path | str | None) -> list[str]:
@@ -145,7 +161,7 @@ def _check_wi_selection(
     selection_label: str,
     prior_plans: tuple[pathlib.Path, ...],
     work_dir: pathlib.Path,
-    integrated: set[str] | None = None,
+    prior_only: set[str] | None = None,
 ) -> list[str]:
     errors: list[str] = []
     duplicate_expected = sorted({name for name in expected if expected.count(name) > 1})
@@ -187,8 +203,8 @@ def _check_wi_selection(
         errors.append(f"計画間で関連WIが重複する: {duplicates}")
     actual = set(filenames)
     missing = sorted(set(expected) - actual)
-    prior_only_integrated = (integrated or set()) - current_names
-    extra = sorted(actual - set(expected) - prior_only_integrated)
+    allowed_in_prior = (prior_only or set()) - current_names
+    extra = sorted(actual - set(expected) - allowed_in_prior)
     if missing or extra:
         errors.append(
             f"関連WIと{selection_label}が一致しない: 欠落={missing}, 余剰={extra}。"
