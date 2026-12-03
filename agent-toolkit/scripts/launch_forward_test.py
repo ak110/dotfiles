@@ -30,10 +30,10 @@ def _load_launch() -> typing.Any:
 def test_agents_server_forwards_only_when_root_has_shared_service(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, has_service: bool
 ) -> None:
-    """管理サービスを持つrootだけを転送し、持たない旧版のrootは旧版のlauncherを呼ばずに直接起動する。
+    """管理サービスを持つrootだけを転送し、持たない配布rootはそのlauncherを呼ばずに直接起動する。
 
-    旧版のrootへ転送すると、そのrootのlauncherが`--agents-service`を受け付けず管理サービスの起動が失敗する
-    （2026-11-18のupdate-dotfilesの旧版更新検証で観測）。
+    共有の管理サービスを持たない配布rootへ転送すると、そのrootのlauncherが`--agents-service`を受け付けず管理サービスの起動が失敗する
+    （2026-11-18のupdate-dotfilesの更新元からの更新検証で観測）。
     """
     launch = _load_launch()
     root = tmp_path / "root"

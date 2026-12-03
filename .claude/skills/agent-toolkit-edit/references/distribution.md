@@ -1,7 +1,7 @@
 # 配布への反映
 
-`agent-toolkit/`と`agent-basics/`の配布物を変えた時に、生成物をそろえ、配布先に反映した版を確かめる手順書である。
-原本と生成物の食い違いや反映漏れのまま、dotfilesユーザーへ古い版や壊れた版が届くのを防ぐ。
+`agent-toolkit/`と`agent-basics/`の配布物を変えた時に、生成物をそろえ、配布先に反映したプラグインのバージョンを確かめる手順書である。
+原本と生成物の食い違いや反映漏れのまま、dotfilesユーザーへ更新前のプラグインや不具合のあるプラグインが届くのを防ぐ。
 対象は`.claude-plugin/marketplace.json`の`plugins[]`に載る各プラグインで、判定と更新はプラグインごとに行う。
 本書の「定義元の2ファイル」は、`<プラグインのディレクトリ>/.claude-plugin/plugin.json`と、`.claude-plugin/marketplace.json`の同名のエントリを指す。
 
@@ -9,18 +9,18 @@
 | --- | --- |
 | リリース担当が採番の要否と種別を決める | 「判定基準」 |
 | 公開するCLIを増やす | 「新規CLI公開時の疎通確認」 |
-| 編集した配布物と実行中の版が違うかを調べる | 「worktreeでの編集時の注意」 |
+| 編集した配布物と稼働中の配布物の内容が一致するかを調べる | 「worktreeでの編集時の注意」 |
 | 配布物を編集して生成物をそろえる | 「生成物の同期」 |
-| 反映後に使う版を確かめる | 「marketplace管理」。Codexは「Codex導入後のrootの再確認」も使う |
+| 導入したプラグインのバージョンを確かめる | 「marketplace管理」。Codexは「Codex導入後のrootの再確認」も使う |
 
 ## 判定基準
 
-公開版のバージョンは、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」でのみ更新する。
+プラグインの公開用バージョン番号は、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」でのみ更新する。
 常駐の公開（process-loopの統括が続けて行う公開）では公開担当が対象と種別を決め、自分が所有する準備用worktreeで採番・生成物の同期・検証・commitを行ってから統合する。
 手順は`agent-toolkit:delegate/roles/publication.subagent.md`「生成物とpush」にある。
 準備用worktreeの所有と排他は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「書き込み所有権とレーンの境界」にある。
-`develop`では、`update-dotfiles`がコミット数を付けた開発版（例: `2.322.3.123`）をローカル導入用に生成する。
-Claude CodeとCodexはそこから導入し、新しく起動したagents_serverも開発版に対応する保持先を使う。
+`develop`では、`update-dotfiles`がコミット数を付けたバージョン（例: `2.322.3.123`）でローカル導入用のプラグインを生成する。
+Claude CodeとCodexはそこから導入し、新しく起動したagents_serverもローカル導入用のプラグインのバージョンに対応する保持先を使う。
 
 dotfilesの配布プラグインは、リリースworkflowの有無にかかわらず、バージョンを提案する時も確認する時も `operate-ak110-projects` の個人プロジェクト共通方針に従う。
 `operate-ak110-projects/references/release-operations.md`「実施」2を読む。
@@ -84,7 +84,7 @@ hookが新たに操作を止めた時と、修正の後も同じ事象が出る�
    - `setup_codex_links`で、Codex向けのdotfiles固有のスキルと`docs`へのシンボリックリンクを作る。
    - Codexのmarketplaceを登録し、プラグインの導入と更新を終える。
 2. Claude Codeを再起動するか、`/reload-plugins`を実行する。
-   巡回の統括は自分で再起動せず、公開単位の検収後の交代（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」）で新しい会話が反映済みの版を読み込む。
+   巡回の統括は自分で再起動せず、公開単位の検収後の交代（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」）で新しい会話が反映済みのプラグインを読み込む。
    対話のメインは、`mcp__plugin_agent-toolkit_agents_server__apply_runtime_changes`の`targets`へ`plugins`と`agents_server`から必要な対象を指定して反映を予約できる。
    予約した後は今のターンを終え、プラグインの再読み込みとMCPの再接続の結果を確かめる。
    再起動と反映の受付を完了と扱わず、確かめていない操作を自動で繰り返さない。

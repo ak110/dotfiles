@@ -41,7 +41,7 @@ def test_restart_keeps_delegation_state(
     )
     capsys.readouterr()
     if legacy:
-        # 旧版が同じJSONをtempdirへ保存した状態から、hook自身の移行と所有確認を通す。
+        # 移行前の保存先であるtempdirに同じJSONがある状態から、hook自身の移行と所有確認を通す。
         current = session_state.state_path("restart-test")
         old = before / current.name
         old.write_text(current.read_text(encoding="utf-8"), encoding="utf-8")

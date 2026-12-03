@@ -44,7 +44,7 @@ def _resolve(mise: str, tool: str, binary: str, cwd: pathlib.Path, environment: 
     rows = json.loads(listing.stdout)
     if not isinstance(rows, list):
         raise ValueError(f"{tool}のmise lsが配列を返さなかった")
-    # --currentには未導入の版も含まれる。その版はactive=falseでも候補に残す。  # pyfltr: allow-comment
+    # --currentには未導入のバージョンも含まれる。その項目はactive=falseでも候補に残す。  # pyfltr: allow-comment
     candidates = [
         row
         for row in rows
@@ -54,7 +54,7 @@ def _resolve(mise: str, tool: str, binary: str, cwd: pathlib.Path, environment: 
         and pathlib.Path(source_path) == cwd / "mise.toml"
     ]
     if len(candidates) != 1:
-        raise ValueError(f"{tool}の現在の版を1件に確定できない: mise which: {format_cli_error(resolved)}")
+        raise ValueError(f"{tool}の現行のバージョンを1件に確定できない: mise which: {format_cli_error(resolved)}")
     candidate = candidates[0]
     install_path = candidate.get("install_path")
     if not isinstance(install_path, str) or not pathlib.Path(install_path).is_absolute():

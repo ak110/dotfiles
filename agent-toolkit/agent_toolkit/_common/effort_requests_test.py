@@ -74,7 +74,7 @@ def test_response_remains_only_while_request_is_held(tmp_path, monkeypatch, with
 
     def write_after_requester_cleanup(path, content, **kwargs):
         if withdrawn:
-            # 要求側（旧版を含む）は期限切れで待機を終え、要求、応答の順に消す。
+            # 要求側（従来の実装を含む）は期限切れで待機を終え、要求、応答の順に消す。
             request.unlink()
             response.unlink(missing_ok=True)
         original_write(path, content, **kwargs)

@@ -75,7 +75,7 @@ CLIと`pytools/`の各コマンドも、ヘルプや補完など一部の処理�
 以前はモジュール冒頭の`__lazy_modules__`へ対象モジュールを列挙し、`lazy import`構文への一括置換は行わない判断としていた。
 構文を解釈できない旧Pythonでも同じファイルを通常のimportとして実行できることが、列挙方式を採用した理由である。
 Python 3.15以降だけを前提にするユーザーの要求を受けて、この判断を改めた。
-下限が3.15になったため旧版向けの互換は不要となり、列挙とimport文が離れた書き方は、importの追加・削除・改名の際に列挙だけが古いまま残る原因になる。
+Pythonの下限が3.15になり、それ以前のPythonとの互換は不要となったため、列挙とimport文が離れた書き方は、importの追加・削除・改名の際に列挙だけが古いまま残る原因になる。
 各import文へ`lazy`を付ける書き方は、遅延の対象を文そのものが示すため、この不一致が生じない。
 例えば`from <パッケージ> import <サブモジュール>`の形で読むサブモジュールを列挙しても遅延されない。
 列挙と比べる名前は文のモジュール名だからである。
@@ -96,7 +96,7 @@ PEP 810は無効化の指定として`-X lazy_imports=none`を記すが、Python
 `agent_toolkit`は共有環境へ導入せず、起動時に配布rootを`PYTHONPATH`で読み込む点は従来と同じである。
 
 配布rootにuvのプロジェクトがあると、`make sync`とpyfltrのサブプロジェクト検査が`agent-toolkit/.venv`（約1GB）を作る。
-Claude Codeのdirectory型marketplaceは、これを版ディレクトリへ複製し、update-dotfilesのたびにコピーと削除が往復していた。
+Claude Codeのdirectory型marketplaceは、これをバージョンごとのディレクトリへ複製し、update-dotfilesのたびにコピーと削除が往復していた。
 依存の宣言を起動部分（入口）のPEP 723へ移すと、配布rootに仮想環境を作る起点が無くなる。
 
 直下と`launch.py`の宣言は二重管理になるため、`agent_toolkit_dependencies_invariant_test.py`が整合を保証する。
@@ -105,7 +105,7 @@ Claude Codeのdirectory型marketplaceは、これを版ディレクトリへ複�
 - `agent-toolkit/`に`pyproject.toml`と`uv.lock`が無いこと
 - スクリプトの依存が直下の`[project] dependencies`に同じ表記で含まれること
 - `requires-python`と`[tool.uv]`が一致すること
-- 両lockfileの版が一致すること
+- launch.py.lockにバージョンがある各パッケージのバージョンが、直下のuv.lockの対応するバージョンと一致すること
 - `launch.py.lock`が宣言と一致すること
 
 開発用とpytools専用の依存をagent_toolkitの本番コードがimportする誤りは、統合した環境ではテストで検出できないため`scripts/check_script_imports.py`が検出する。
@@ -124,4 +124,4 @@ pyfltrにサブプロジェクトのuv環境の置き場所を設定する項目
 環境を渡せる呼び出し元は同じ`direct_environment`を使い、子の環境を整えるCLIとAPIキー補助コマンドは同じPythonのプロセス内でrootを読込先へ明示する。
 内部CLIへ共有環境の準備を要求するbootstrapを重ねる案は、現在のPythonと依存を使える状況でも隔離HOMEのready markerを要求して失敗するため採らない。
 起動元の`PYTHONPATH`を全子孫へ残す案は別worktreeのテストを配布物で動かし、単純に除く案は内部再起動を壊すため、外側への復元と内部root明示を同じ変更単位で扱う。
-pytestは対象側のパッケージ構造と取得した`agent_toolkit`の実体を比べ、別版を読み込んだ検証を開始時に拒否する。
+pytestは対象側のパッケージ構造と取得した`agent_toolkit`の実体を比べ、検証対象とは別の配置元から読み込んだ検証を開始時に拒否する。

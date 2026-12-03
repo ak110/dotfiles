@@ -124,7 +124,7 @@ def _cleanup() -> None:
             owned = _job_path(path.name)
             result = json.loads((owned / "result.json").read_text(encoding="utf-8"))
             finished = datetime.datetime.fromisoformat(result["finished_at"]).timestamp()
-        # 旧版が昇格したプロセスで作成したjobは、非昇格のプロセスが読めないため回収を見送る。
+        # 従来のupdate-dotfilesが昇格したプロセスで作成したjobは、非昇格のプロセスが読めないため回収を見送る。
         except ValueError, KeyError, TypeError, OSError:
             continue
         if time.time() - finished > _RETENTION:

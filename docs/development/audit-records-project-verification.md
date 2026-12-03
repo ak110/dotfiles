@@ -34,11 +34,11 @@ Python 3.15、CIと同じimageのdigest `sha256:b13645f08610527422a741872c2457ee
 基準commit `a151f22a2a3447cfc4925e2a708d279138de46f4`のarchiveへ、`uv.lock`のzstandard依存2行から`python_full_version < '3.14'`のmarkerだけを除いた入力を作成した。
 両入力を同じcontainerの`poppler-utils libarchive13 zstd`導入後に`UV_FROZEN=1 UV_PYTHON=3.15 uv sync --all-groups --all-extras`へ渡した。
 marker保持側は終了0、除去側はzstandard 0.25.0のビルドに到達して`FileNotFoundError: No such file or directory: 'cc'`で終了1となった。
-現行commit `3c7276065cc081b9759f2702b7d149d3aaa06c7c`のlockにはzstandardが含まれないため、故障対照は基準版の入力として保持する。
+現行commit `3c7276065cc081b9759f2702b7d149d3aaa06c7c`のlockにはzstandardが含まれないため、故障対照は基点コミットの入力として保持する。
 同じ現行commitのarchiveも上記と同じ操作へ渡し、135パッケージの依存導入と終了0を確認した。
 
-再検証では同じ基準版のarchiveから上記2入力を作成し、同じimage・ネイティブパッケージ・Python版・uvの同期引数を使う。
-実行結果は基準版の正常導入とlock変更によるビルド失敗を区別して読む。
+再検証では同じ基点コミットのarchiveから上記2入力を作成し、同じimage・ネイティブパッケージ・Pythonのバージョン・uvの同期引数を使う。
+実行結果は基点コミットの正常導入とlock変更によるビルド失敗を区別して読む。
 `ci_workflow_test.py::test_update_checks_container_dependencies_after_lock_updates`で依存更新の手順を確かめる。
 `update`から`$(MAKE) ci-deps-check`を除いたMakefileでは、同じテストが失敗することを確かめる。
 `make -n update`では両lockの更新後に`ci-deps-check`の`docker run`が出力された。

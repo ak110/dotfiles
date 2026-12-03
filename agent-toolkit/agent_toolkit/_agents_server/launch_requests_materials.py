@@ -269,7 +269,7 @@ def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = 
             ["--literal-pathspecs", *args], cwd=repository, capture_output=True, timeout=PREFLIGHT_TIMEOUT, check=False
         )
         if result.returncode != 0 and not missing_ok:
-            raise _material_error("比較資料", f"指定版のGit資料を取得できない: {args[-1]}")
+            raise _material_error("比較資料", f"指定コミットのGit資料を取得できない: {args[-1]}")
         return result.stdout if result.returncode == 0 else b""
 
     try:
@@ -310,12 +310,12 @@ def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = 
                 files["判定範囲差分"] = scope
             saved.append(files)
     except (OSError, managed_temp.ManagedTempError) as error:
-        raise _material_error("比較資料", f"指定版の資料を保存できない: {error}") from error
+        raise _material_error("比較資料", f"指定コミットの資料を保存できない: {error}") from error
     prepared = {
         **params,
         "成果物": json.dumps([row["現行本文"] for row in saved], ensure_ascii=False),
         "比較資料": json.dumps(saved, ensure_ascii=False),
-        "修正範囲": f"{params.get('修正範囲', '')}（比較元: {base}、対象版: {head}）",
+        "修正範囲": f"{params.get('修正範囲', '')}（比較元: {base}、対象コミット: {head}）",
     }
     _check_reader_materials(prepared, continuation=continuation)
     return prepared

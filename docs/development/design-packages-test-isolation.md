@@ -13,7 +13,7 @@ pytestのbasetempは実行単位で分離し、controllerとworkerの終了後�
 xdist 3.8の失敗上限では、controllerの停止理由を`_testing/xdist_stop.py`がworkerの`session.shouldstop`へ渡す。
 通常完了のキュー排出と早期停止を区別し、lookahead待機中の停止でも未開始のテストを実行しない。
 上流[pytest-xdist #1395](https://github.com/pytest-dev/pytest-xdist/pull/1395)と同じ境界へ限定し、強制終了や実行中のテストの中断は行わない。
-修正を含む安定版へ更新し、`xdist_stop_test.py`の早期停止・正常完了と実行枠の回収を確認した時点で局所適応を撤去する。
+修正を含む安定リリースへ更新し、`xdist_stop_test.py`の早期停止・正常完了と実行枠の回収を確認した時点で局所適応を撤去する。
 2026年11月に、テストの区切りで譲る処理と参加券・完了印・譲渡予算を撤去した。
 先に終了したworkerやidle fork-serverの扱い、同じプロセスのMCP呼び出しで、譲渡の状態と実処理の到達が一致せず停止した記録がある。
 全寿命の排他へ戻すことで、別の検証との重なりを防ぐ目的を保ち、区切りの停止と再開だけの状態を減らす。
@@ -47,7 +47,7 @@ conftest.pyを置けるのはリポジトリ直下と`agent-toolkit/`直下だ�
 pytest 9.1.1では、パッケージ内・親ディレクトリ・パッケージ内の順にファイルを指定するとcollectorが再生成され、conftestに結び付いたfixtureが後半で失われる（[pytest #14997](https://github.com/pytest-dev/pytest/issues/14997)、[修正 #14645](https://github.com/pytest-dev/pytest/pull/14645)）。
 fixtureの種別によらず配置で結果が変わるため、明示要求型も起動時に登録する。
 起動時登録はcollectorの同一性から切り離し、自動fixture本体はテストのファイル位置で従来の適用範囲を守る。
-修正を含むpytest安定版を採用し、自動・明示要求型ともプラグインの回避を外して同じ収集順と適用範囲・個別差し替えの契約が成立すれば、この登録方式と配置制約の回避を撤去できる。
+修正を含むpytestの安定リリースを採用し、自動・明示要求型ともプラグインの回避を外して同じ収集順と適用範囲・個別差し替えの契約が成立すれば、この登録方式と配置制約の回避を撤去できる。
 
 PATHの隔離は、エージェントCLIを含むディレクトリを、CLI以外の項目へのシンボリックリンクだけを持つ一時ディレクトリへ置き換える。
 ディレクトリごと外すと同じ場所の`uv`などテストが使うツールまで失われる。
@@ -58,11 +58,11 @@ pytestの外の単発スクリプト（hook入力を再生する受入probeな�
 保存先を持つモジュールを個別に差し替える方法では差し替えていないモジュールが実運用の状態へ書き込むため、テストと同じ環境変数の隔離を区間の間だけ適用する。
 製品側へテスト用セッションIDの除外条件を加える案は、テストの都合を製品の分岐へ持ち込むため採用しない。
 
-pnpm 12以降の導入・版管理は`agent-basics/skills/coding-standards/references/dependency-management.md`「pnpm」に従う。
-初回導入はnpmまたはstandaloneで行い、版固定と検証にはlockfile先頭のboot文書のintegrityとレジストリ署名、公開待機には`minimumReleaseAge`を使う。
-更新には`pnpm self-update <版>`を使い、pnpm自身が検証しない`packageManager`のCorepack用ハッシュへ依存しない。
+pnpm 12以降の導入とバージョン管理は`agent-basics/skills/coding-standards/references/dependency-management.md`「pnpm」に従う。
+初回導入はnpmまたはstandaloneで行い、バージョン固定と検証にはlockfile先頭のboot文書のintegrityとレジストリ署名、公開待機には`minimumReleaseAge`を使う。
+更新には`pnpm self-update <バージョン>`を使い、pnpm自身が検証しない`packageManager`のCorepack用ハッシュへ依存しない。
 Node.js TSCの[投票](https://github.com/nodejs/TSC/pull/1697)は25系以降のCorepack同梱終了を決めたもので、非推奨化の決定ではない。
-Corepackを別途導入して残す案は、pnpm 12自身で版固定・検証・公開待機を満たせるため採らない。
+Corepackを別途導入して残す案は、pnpm 12自身でバージョン固定・検証・公開待機を満たせるため採らない。
 pnpm 10以前のCorepack手順と、Corepackを実行し得るテストの環境変数・キャッシュの隔離は維持する。
 
 実際のuv、pnpm、corepackを使い、取得物の冷えた状態自体はチェックしないテストは、`share_package_caches`を明示して取得物だけを再利用する。

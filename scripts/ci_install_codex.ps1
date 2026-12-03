@@ -13,5 +13,5 @@ if ($binaries.Count -ne 1) { throw "codex.exeを一意に解決できません: 
 $version = & $binaries[0].FullName --version
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Output $version
-if ($version -ne 'codex-cli 0.163.0') { throw "検証対象のCodex版が一致しません: $version。解決した実行ファイル$($binaries[0].FullName)と上記npm導入ログを確認し、固定版0.163.0の導入を修正後にRe-run failed jobsで再実行してください。" }
+if ($version -ne 'codex-cli 0.163.0') { throw "検証対象のCodexのバージョンが一致しません: $version。解決した実行ファイル$($binaries[0].FullName)と上記npm導入ログを確認し、固定バージョン0.163.0の導入を修正後にRe-run failed jobsで再実行してください。" }
 $binaries[0].DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8

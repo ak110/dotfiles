@@ -5,7 +5,7 @@
 ## agent-toolkit/skills/commit-changes/SKILL.md：hookの打ち切りと退避の復元：2026年11月10日
 
 - 観測日: 2026年11月10日。
-- 確認版: Linux、Python 3.15.2、pytest 9.2.0、prek 0.5.9、agent-toolkitの作業ツリー版。
+- 確認した環境: Linux、Python 3.15.2、pytest 9.2.0、prek 0.5.9、agent-toolkitの作業ツリー。
 - 再検証: `agent-toolkit/skills/atk-mode/scripts/run_commit_test.py`の公開commit入口テストで、時間切れとプロセスグループSIGINT、別セッションの検証子、未ステージ差分の復元と無関係な実行の保持を確認する。
   実pyfltrとの境界は、隔離Git・独立したpyfltrキャッシュ・ローカルprek hookを用意し、`*_test.py`の検証子から別セッションの子を起動して同じ2終了経路を観測する。
   親終了時の所有子孫の状態、退避復元と次の検証の完了を別々に確認し、観測側の後始末による回収を製品の回収成功へ数えない。
@@ -13,7 +13,7 @@
 ## agent-toolkit/skills/commit-changes/SKILL.md：hookの打ち切りと退避の復元：2026年11月11日
 
 - 観測日: 2026年11月11日。
-- 確認版: Linux、Claude Code（モデルclaude-fable-5-2のセッション）、prek 0.5.9、agent-toolkitの作業ツリー版。
+- 確認した環境: Linux、Claude Code（モデルclaude-fable-5-2のセッション）、prek 0.5.9、agent-toolkitの作業ツリー。
 - ホストの時間上限: Claude Codeの`Bash`の入力仕様は、フォアグラウンドの`timeout`を最大600,000ミリ秒と定める。
   `run_in_background`を指定した場合は省略時1,800,000ミリ秒、最大7,200,000ミリ秒である（同セッションのツール定義で確認した）。
   Claude Code以外のホストの値は確かめていない。

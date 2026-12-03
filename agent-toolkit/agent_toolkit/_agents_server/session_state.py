@@ -31,7 +31,7 @@ class SessionState:
     # Codex接続先は内部の再開条件だけへ写し、公開状態へ射影しない。
     codex_model_provider: str | None = None
     codex_subscription_provider: str | None = None
-    # 新規開始または状態互換性を確認して確定した生成先。旧版の選択先とは区別する。
+    # 新規開始または状態互換性を確認して確定した生成先。状態互換性の照合前に保存した接続先とは区別する。
     codex_state_provider: str | None = None
     codex_attempted_provider_ids: set[str] = dataclasses.field(default_factory=set, repr=False)
     claude_api_env_file: str | None = None

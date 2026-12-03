@@ -66,7 +66,7 @@ FULL_TOOLS = frozenset(
     }
 )
 
-# minimalで整理するnpmのglobal導入物。旧npm版CLIは整理せず、配置を案内する。
+# minimalで整理するnpmのglobal導入物。CodexとClaude Codeのパッケージは残す。
 _NPM_PACKAGES = ("opencode-ai", "@google/gemini-cli", "aws-cdk")
 
 
@@ -244,8 +244,8 @@ def _prune_global_npm(command: list[str], root: Path, *, path: str | None = None
     modules = Path((result.stdout or "").strip()) if result is not None and result.returncode == 0 else None
     if modules is None or not modules.is_absolute():
         logger.warning(
-            "npmの導入先を確認できないため、旧npm版の有無を確かめずにそのnpmのパッケージとmise管理のNodeを保持: %s（%s）。"
-            "%sが導入先の絶対パスを表示するようnpmを%s",
+            "npmの導入先を確認できないため、そのnpmのパッケージとmise管理のNodeを保持: %s（%s）。"
+            "%sが導入先の絶対パスを表示するようnpmを修復する。%s",
             setup_cli_common.format_command(command),
             common.format_cli_error(result),
             setup_cli_common.format_command([*command, "root", "--global"]),
@@ -262,7 +262,7 @@ def _prune_global_npm(command: list[str], root: Path, *, path: str | None = None
             metadata = json.loads(manifest.read_text(encoding="utf-8-sig"))
         except FileNotFoundError:
             if package_name in setup_cli_common.LEGACY_NPM_CLIS and (package.exists() or package.is_symlink()):
-                # package.jsonの無い旧版は、npmが一緒に削除する起動ファイルを特定できない。
+                # package.jsonの無い古いnpmパッケージは、npmが一緒に削除する起動ファイルを特定できない。
                 _warn_unconfirmed_package(manifest, "package.jsonが無い")
                 kept = True
             continue
@@ -296,8 +296,8 @@ def _prune_global_npm(command: list[str], root: Path, *, path: str | None = None
 
 def _warn_unconfirmed_package(manifest: Path, reason: str) -> None:
     logger.warning(
-        "npmのパッケージ情報を確認できないため、旧npm版かを確かめずにパッケージと同じprefixの起動ファイルを保持: %s（%s）。"
-        "このパッケージ配下の内容とpackage.jsonを確認し、同じ版のpackage.jsonを復元するか読取権限を%s",
+        "npmのパッケージ情報を確認できないため、パッケージと同じ導入先（prefix）の起動ファイルを両方保持: %s（%s）。"
+        "このパッケージ配下の内容とpackage.jsonを確認し、同じバージョンのpackage.jsonを復元するか読取権限を修正する。%s",
         manifest,
         reason,
         setup_cli_common.RERUN_AFTER_REPAIR,
@@ -331,8 +331,8 @@ _MAX_LAUNCHER_BYTES = 64 * 1024
 def _node_unconfirmed_entries(install_path: Path) -> list[str]:
     """mise管理のNodeの配下のうち、削除してよいと確認できない項目を返す。空ならNodeを削除してよい。
 
-    削除してよいのは、Node.jsの配布物と、旧npm版でないと確認できたnpmのglobalパッケージと、
-    そのパッケージを指す起動ファイルだけである。旧版らしいものを探すのではなく、確認できたもの以外を全て残す。
+    削除できるのは、Node.jsの配布物、保持対象外と確認できたnpmのglobalパッケージ、その起動ファイルである。
+    確認できない項目は全て残す。
     POSIX（`lib/node_modules`と`bin`）とWindows（`node_modules`と導入先直下）の両方の配置を調べる。
     """
     if not install_path.exists():
@@ -366,7 +366,7 @@ def _node_unconfirmed_entries(install_path: Path) -> list[str]:
             if not isinstance(metadata, dict):
                 reasons.append(f"npmのパッケージと確認できない{package}")
             elif setup_cli_common.protected_npm_package(package.relative_to(modules).as_posix(), metadata):
-                reasons.append(f"旧npm版に関係するパッケージ{package}")
+                reasons.append(f"npm経由で導入したCLIに関係するパッケージ{package}")
             else:
                 confirmed.append(common.safe_resolve(package))
                 bins |= {Path(name.lower()).stem for name in setup_cli_common.normalize_npm_package_bins(metadata)}
@@ -462,7 +462,7 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
         if not isinstance(installed, dict):
             raise ValueError("mise ls --installed --jsonの出力がobjectではありません")
         # Node本体を削除する前に、npmの外部global prefixも対象にする。
-        # minimalの設定はNodeの版を持たずnpmとnodeのshimが失敗するため、mise管理のNodeは導入済みの版を指定し、
+        # minimalの設定はNodeのバージョンを持たずnpmとnodeのshimが失敗するため、mise管理のNodeは導入済みのバージョンを指定し、
         # mise以外のnpm（nvm、OSのパッケージなど）はshimを除いたPATHで実行する。
         keep_node = False
         if minimal:
@@ -497,7 +497,7 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
                     continue
                 node_reasons.extend(_node_unconfirmed_entries(Path(install_path)))
                 node_reasons.extend(
-                    f"旧npm版を保持したnpm root {modules}"
+                    f"npm経由で導入したCLIを保持したnpm root {modules}"
                     for modules in retained
                     if common.safe_resolve(modules).is_relative_to(common.safe_resolve(Path(install_path)))
                 )
@@ -506,7 +506,7 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
                 logger.warning(
                     "削除してよいと確認できない項目があるため、mise管理のNodeを保持: %s。"
                     "保持したままでも動作に支障はない。Nodeを削除する場合は、列挙した項目を確認する。"
-                    "旧npm版などの不要な導入物は自分で整理し、使う項目は別の場所へ移してから"
+                    "不要なnpmパッケージなどは自分で整理し、使う項目は別の場所へ移してから"
                     "`update-dotfiles`を再実行すると、確認できたNodeを削除する",
                     "、".join(dict.fromkeys(node_reasons)),
                 )

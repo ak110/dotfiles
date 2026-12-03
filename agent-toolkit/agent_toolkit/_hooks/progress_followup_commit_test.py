@@ -229,7 +229,7 @@ def test_progress_distinguishes_zero_and_unavailable_snapshots(progress_notes):
     assert missing["new_wi"]["count"] is None and "開始時集合を読めない" in str(missing["new_wi"]["unconfirmed"])
     outside_branch = git_repository.git_output(notes, "rev-parse", "HEAD")
     git_repository.run_git(notes, "checkout", "--detach", outside_branch)
-    assert "確定版を読めない" in _detail("--category", "new_wi")
+    assert "コミット済み記録を読めない" in _detail("--category", "new_wi")
     unavailable = json.loads(_detail("--json"))
     assert unavailable["snapshot"]["revision"] is None and unavailable["new_wi"]["count"] is None
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == outside_branch

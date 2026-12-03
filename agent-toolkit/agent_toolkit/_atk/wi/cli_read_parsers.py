@@ -152,7 +152,7 @@ def _add_mq_read_parsers(sub: Any) -> None:
         "--expect-revisions", metavar="JSON", help="WI名と更新版の対応を渡し、1回の同期で全項目を照合する。"
     )
     show_output.add_argument(
-        "--with-revision", action="store_true", help="同期後のWI1件の本文と更新版を同じ版からJSONで表示する。"
+        "--with-revision", action="store_true", help="同期後のWIの本文と、その本文に対応するリビジョンをJSONで表示する。"
     )
     show.add_argument(
         "--expect-revision", metavar="OID", help="--revision-onlyと組で指定し、同期したWIの更新版が異なると失敗する。"

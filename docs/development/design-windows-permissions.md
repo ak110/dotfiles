@@ -13,17 +13,17 @@ OWNER RIGHTSは対象の所有者を指し、昇格したプロセスが作成�
 
 ## 読めない状態ファイルの修復
 
-同じユーザーの通常のプロセスが読めない状態ファイルと旧版の保護付きDACLは、更新後処理の工程（`pytools/_internal/restore_agent_toolkit_acl.py`）が継承へ戻す。
+同じユーザーの通常のプロセスが読めない状態ファイルと従来の実装が設定した保護付きDACLは、更新後処理の工程（`pytools/_internal/restore_agent_toolkit_acl.py`）が継承へ戻す。
 同工程は`%LOCALAPPDATA%\agent-toolkit`配下の全項目を`windows_security.restore_inheritance`で判定し、次の2種類を戻す。
 
 - 同じユーザーの通常のプロセスが読めない項目。
   `AccessCheck`で判定し、UACで通常のプロセスが非昇格で動く環境の昇格した実行では、Administratorsを拒否専用にしたtokenで通常のプロセスを表す。
-- 保護付きDACLへ旧版のOWNER RIGHTSのACEを明示したディレクトリ。
+- 保護付きDACLへ従来の実装が設定したOWNER RIGHTSのACEを明示したディレクトリ。
   配下の読み取りを所有者に依存させ、昇格したプロセスが書いた配下を非昇格のプロセスから閉ざすためである。
 2026年11月19日、sthenoには、所有者がユーザーでSYSTEMとAdministratorsだけを許す保護付きのACL（`O:<ユーザー>D:P(A;;FA;;;SY)(A;;FA;;;BA)`）の項目と、その形のディレクトリから継承した子が4,985件残った。
 非昇格の管理サービスは世代索引を読めずに起動できなかった。
 
-旧版のACEを明示したディレクトリだけを対象にした判定は、この形を直さなかった。
+従来の実装が設定したACEを明示したディレクトリだけを対象にした判定は、この形を直さなかった。
 OWNER RIGHTSのACEが無ければ、所有者は暗黙にREAD_CONTROLとWRITE_DACを持つ（Microsoftの資料「Owner of a New Object」と、MS-DTYPのOWNER_RIGHTSの定義）。
 所有者がユーザーの項目を非昇格の実行で戻せることは、Administratorsを拒否専用にしたtokenを使うWindowsのCIのテストで確かめた。
 ただし`CreateFileW`は要求にSYNCHRONIZEを加え（`FILE_FLAG_OVERLAPPED`を付けても同じ）、所有者の暗黙の権限だけでは開けなかった。
@@ -33,10 +33,10 @@ FILE_READ_ATTRIBUTESは、項目のACLが許可しなくても親ディレクト
 非昇格のtokenで親の保護を外すと、OSは書けない配下を更新しないまま成功を返すが、全項目を判定するため、残った配下も同じ走査で読めない項目として見つかる。
 戻しても親から継承するACEがユーザーに許可しない項目は、戻したうえで失敗として報告する。
 `icacls /reset /T`はjunctionの先までたどりうるため案内しない。
-旧版のACEは保護付きDACLのディレクトリだけを対象にし、継承したOWNER RIGHTSのACEは対象にしない。
+従来の実装が設定したACEは保護付きDACLのディレクトリだけを対象にし、継承したOWNER RIGHTSのACEは対象にしない。
 
-WindowsのCIでは更新検証のhomeが`tempfile.mkdtemp`の配下にあり、継承したACEも対象にした版は戻した後も全配下を対象と誤認し、2823件の配下ごとに走査と再計算を繰り返して93.7秒を要した。
-明示したACEだけを対象にした版は、同じ更新検証で5件を戻して5.7秒で終え、明示したOWNER RIGHTSのACEは残らなかった。
+WindowsのCIでは更新検証のhomeが`tempfile.mkdtemp`の配下にあり、継承したACEも対象にした実装は戻した後も全配下を対象と誤認し、2823件の配下ごとに走査と再計算を繰り返して93.7秒を要した。
+明示したACEだけを対象にした実装は、同じ更新検証で5件を戻して5.7秒で終え、明示したOWNER RIGHTSのACEは残らなかった。
 ACLは`GetFileSecurityW`でOSの記録のまま読む。
 親が自動継承の印を持たないと、記録では継承したACEにも`ID`が付かず、明示したACEと区別できない（2026年11月19日、sthenoで観測）。
 `GetNamedSecurityInfoW`は親と比べて`ID`を補うが、1項目あたりの所要時間が約2倍のため使わず、記録のままでも区別できる保護の有無で判定する。
@@ -61,7 +61,7 @@ UACが無効な環境と、承認モードを適用しない組み込みAdminist
 昇格したtokenで起動した会話（SSH経由の`claude`など）の転送側が管理サービスを起動して公開する場合は対象外で、同じ問題が残る。
 
 `update-dotfiles`自体は昇格した実行を拒否しない。
-GitHub ActionsのWindows runnerは昇格したtokenで初回導入と旧版からの更新を検証し、SSHからの更新も昇格したtokenで動くためである。
+GitHub ActionsのWindows runnerは昇格したtokenで初回導入と旧コミットからの更新を検証し、SSHからの更新も昇格したtokenで動くためである。
 状態ディレクトリは継承するACLで作成するため、昇格した実行が書いたファイルも同じユーザーの非昇格のプロセスが読める。
 別の作業の調査では、SSHの昇格したtoken（High Mandatory Level）でRedirectionGuardが有効になり、非昇格のユーザーが作成したjunctionをたどれず`WinError 448`になった。
 修復の工程はjunctionをたどらないため影響を受けないが、ほかの工程は昇格した実行で同じ形の失敗を起こしうる。

@@ -65,7 +65,7 @@ def test_legacy_mutation_never_resends_after_an_unknown_outcome(tmp_path, monkey
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-@pytest.mark.cpu_limit(5.0, reason="旧領域の実リスナと新版の公開MCPを起動して2会話を対照する")
+@pytest.mark.cpu_limit(5.0, reason="移転元の実リスナと共有領域の公開MCPを起動して2会話を対照する")
 @pytest.mark.timeout(40)
 async def test_migrated_forwarder_controls_only_the_legacy_lane(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host_environ: Callable[[], dict[str, str]]

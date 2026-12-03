@@ -51,9 +51,9 @@ def _comparison_path(path: Path) -> PureWindowsPath:
 
 
 def find_standalone_launcher() -> Path | None:
-    """管理対象のスタンドアローン版ランチャーを返す。
+    """管理対象の公式パッケージのランチャーを返す。
 
-    公式インストーラーが導入済み版の判定に使う`current/bin/codex`と`current/codex`を同じ順で確認する。
+    公式インストーラーが導入済みのCodexの判定に使う`current/bin/codex`と`current/codex`を同じ順で確認する。
     """
     if sys.platform == "win32":
         return _find_windows_standalone_launcher(standalone_root())

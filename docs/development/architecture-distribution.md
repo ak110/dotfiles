@@ -24,10 +24,10 @@ Codex 0.154.0はプラグイン導入時にsourceをsnapshotするため、`agen
 単体インストーラーのGitHub登録は`.claude-plugin/marketplace.json`と公開されているプラグイン実体だけを取得する。
 Claude CodeとAgent Pluginsは引き続き`agent-toolkit/`を参照する。
 
-`atk-hook`はlive sessionが保持する`PLUGIN_ROOT`を優先し、その変数が指す版付きCodex cacheが欠落した場合は、Claude Code側に残る同版cacheを同じCodex絶対パスへ原子的に復旧する。
-同版が無い場合はClaude Codeの現行導入版からhookを起動し、編集途中のdotfiles作業ツリーは自動fallbackに使わない。
-現行versionの導入と有効状態の管理はCodex公式CLIへ委ね、旧版保存台帳は設けない。
-共有するCodex hook定義は、ホストが渡す`${PLUGIN_ROOT}/scripts/launch.py`からその版のhookを起動する。
+`atk-hook`はlive sessionが保持する`PLUGIN_ROOT`を優先し、その変数が指すバージョンごとのCodexキャッシュが欠落した場合は、Claude Code側に残る同じバージョンのキャッシュを同じCodex絶対パスへ原子的に復旧する。
+同じバージョンが無い場合はClaude Codeに導入済みのプラグインからhookを起動し、編集途中のdotfiles作業ツリーは自動fallbackに使わない。
+現行バージョンの導入と有効状態の管理はCodex公式CLIへ委ね、古いバージョンの保存台帳は設けない。
+共有するCodex hook定義は、ホストが渡す`${PLUGIN_ROOT}/scripts/launch.py`から当該プラグインのhookを起動する。
 dotfilesが生成する`agent-toolkit-codex/`のhook定義は、個人binの`atk-hook`を安定した起動コマンドにし、インストーラーは`codex plugin add`より先にこのコマンドを配置する。
 
 Codexは`.codex-plugin/plugin.json`が指すMCP設定の`${PLUGIN_ROOT}`を展開せず、相対の`cwd`だけをplugin rootから解決する。
@@ -38,7 +38,7 @@ Codex向け`agents_server`は`cwd`をplugin rootに固定し、Claude Code向け
 
 | 導入方法 | マーケットプレイス | 設定対象 |
 | --- | --- | --- |
-| 単体インストーラー | Gitマーケットプレイス`ak110/dotfiles` | 双方のプラグイン、共有`agents_server` MCP、`atk`、旧版が配置した規範の削除 |
+| 単体インストーラー | Gitマーケットプレイス`ak110/dotfiles` | 双方のプラグイン、共有`agents_server` MCP、`atk`、古いバージョンのインストーラーが配置した規範の削除 |
 | dotfiles `post_apply` | ローカル生成物 | 単体導入の対象に加え、Codex向け`AGENTS.md`（個人用の規範の埋め込み）と共有リンク、OpenCode向けスキルと入口の案内 |
 
 ## スキルの廃止と移設

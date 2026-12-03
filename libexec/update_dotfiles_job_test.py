@@ -758,7 +758,7 @@ def test_only_expired_completed_jobs_are_collected(
 def test_unreadable_jobs_are_skipped_during_collection(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """結果を読めないjobは回収を見送り、ほかの期限切れのjobを回収して更新へ進む。
 
-    旧版が昇格したプロセスで作成したjobは、Windowsで非昇格のプロセスが読めない。読取の失敗はOSErrorとして同じ扱いになる。
+    従来のupdate-dotfilesが昇格したプロセスで作成したjobは、Windowsで非昇格のプロセスが読めない。読取の失敗はOSErrorとして同じ扱いになる。
     """
     monkeypatch.setattr(update_dotfiles_job, "state_root", lambda: tmp_path)
     unreadable, expired = (tmp_path / str(uuid.uuid4()) for _ in range(2))

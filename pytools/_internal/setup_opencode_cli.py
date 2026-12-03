@@ -17,7 +17,7 @@ def find_launcher() -> Path | None:
 
     OpenCodeはmise管理のnodeに付属するnpmで導入するため、nodeの導入先がPATHに無いホスト
     （Windowsの既定、`mise activate`を使わないLinux）ではmise shimからだけ起動できる。
-    公式導入版を探す`common.resolve_executable`はshimを除外するため、ここでは使わない。
+    公式の導入手順で配置した実行ファイルを探す`common.resolve_executable`はshimを除外するため、ここでは使わない。
     """
     found = shutil.which("opencode")
     return Path(found) if found else None

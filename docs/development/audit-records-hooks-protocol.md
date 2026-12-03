@@ -44,7 +44,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 明示指定で失敗するBashを起動し、そのhookの入力の`prompt`から`<tool-use-id>`・`<status>`・`<output-file>`付きの`<task-notification>`を確認した。
 同じ2.1.332で、明示指定と時間上限の2件が近接して終了する試行も行った。
 `UserPromptSubmit`に`source`は無く、後続のセッション記録の`origin.kind: task-notification`でホストの配送を識別できた。
-同じ版で、明示指定のBashを前景の短いBashと重ねると、通知は新規のユーザー入力ではなく、実行中のターンの`queued_command`添付として記録された。
+同じバージョンで、明示指定のBashを前景の短いBashと重ねると、通知は新規のユーザー入力ではなく、実行中のターンの`queued_command`添付として記録された。
 5秒待って終了1を返す背景Bashの直後に12秒待つ前景Bashを起動する。
 `UserPromptSubmit`の`prompt_id`が、セッション記録で直前のユーザー行に付く`promptId`と一致するか確かめる。
 添付の`origin.kind`は`task-notification`で、背景Bashの検証失敗を後続の`Stop`で記録できた。
@@ -72,7 +72,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 ## agent-basics/skills/agent-document-standards/references/claude-hooks.md：組織向け設定：2026年11月15日
 
 - 観測日: 2026年11月12日までの既存調査と、2026年11月15日の公式資料の確認。
-- 観測した版数: 既存調査はClaude Code 2.1.322。
+- 観測したバージョン: 既存調査はClaude Code 2.1.322。
   doorをdelivery/queueへ限定した後もsession.appendの省略通知が続いた記録である。
   今回の公開資料確認は2.1.324以降のremote marketplaceの組織mod認識条件も含む。
 - 2.1.325の実機比較: 同じ一時modへ無条件の`session.receive`と`session.append`（`queue|delivery`）を登録した。
@@ -93,7 +93,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 - 観測日: 2026年10月20日に[公式Hooksリファレンス](https://code.claude.com/docs/en/hooks#json-output)を再取得した。
   10,000文字の制限は各JSON文字列と通常の標準出力へ個別に適用され、超過時はセッション内の保存ファイルと最大2,000文字のプレビューへ置き換わる。
   標準エラー44,224文字が接頭辞込み44,346文字で全文届いた結果は、2026年10月19日05:33 UTCの既存調査記録に由来し、今回は再現していない
-- 観測した版数: 標準エラー配送の既存観測はClaude Code 2.1.303。
+- 観測したバージョン: 標準エラー配送の既存観測はClaude Code 2.1.303。
   公式ページの再取得は2026年10月20日時点の公開内容
 - 再検証手段: 固定したBash操作のPreToolUseへ、連番本文と末尾の`END-MARK-QZX`を標準エラーへ出力して終了2を返すhookを装着する。
   stream-jsonのツール結果との全文一致とモデルが回答した末尾を比べる。
@@ -104,9 +104,9 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 
 - 観測日: 2026年10月20日の起草時調査記録にある、本体の読解と組織設定のユーザー表示の観測による。
   今回の文書追随では本体の読解を再実行していない
-- 観測した版数: Claude Code 2.1.304。
+- 観測したバージョン: Claude Code 2.1.304。
   既存記録は2.1.302と2.1.303で該当通知が0件だった比較を含む
-- 再検証手段: 対象版の`PASSED_OVER_EVENTS`・`PASSED_OVER_DOORS`・`passedOverPatterns`を公開仕様と比べ、全Function hooks登録へ同じ判定を適用する不変条件テストを実行する。
+- 再検証手段: 対象バージョンの`PASSED_OVER_EVENTS`・`PASSED_OVER_DOORS`・`passedOverPatterns`を公開仕様と比べ、全Function hooks登録へ同じ判定を適用する不変条件テストを実行する。
   組織設定下でセッション名の自動設定、手動名の保持と`rate_limit`後の再開予約を確認する
 
 ## agent-basics/skills/agent-document-standards/references/claude-hooks.md：入力：2026年9月4日
@@ -157,7 +157,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 ## agent-basics/skills/agent-document-standards/references/claude-hooks.md：出力フィールドの使い分け：2026年11月11日
 
 - 観測日: 2026年11月10日と11月11日。
-- 確認版: Claude Code 2.1.322、公式Hooksリファレンス（<https://code.claude.com/docs/en/hooks>、2026年11月11日取得）。
+- 確認した環境: Claude Code 2.1.322、公式Hooksリファレンス（<https://code.claude.com/docs/en/hooks>、2026年11月11日取得）。
 - 再検証: 公式Hooksリファレンスの「PreToolUse decision control」と「Add context for Claude」を再取得する。
   `additionalContext`が「alongside the tool result」としてエージェントへ届き、「on the next model request」で読まれる記述が残るかを確かめる。
   実機では、PreToolUseで`additionalContext`だけを返すhookを置いて`Agent`ツールを呼び、呼び出しが実行されたうえで通知がツール結果と同時に表示されることを確かめる。
@@ -166,7 +166,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 ## agent-toolkit/skills/host-claude-code/SKILL.md：ツールの入出力：2026年11月15日
 
 - 観測日: 2026年11月15日。
-- 観測版: Claude Code 2.1.325、Opus 5.5、Linuxのtmux対話会話。
+- 観測したバージョン: Claude Code 2.1.325、Opus 5.5、Linuxのtmux対話会話。
 - 観測結果: 初回確認後にCode Modeの有効表示、REPLによる2ファイルの読み取り、指定した本文の実描画と`send_to_user`の`ok:true`を確認した。
   初回は`<synthetic>`を持つ実ツール呼び出しをStopが応答へ数えず誤警告したため、API失敗の代替本文との区別を修正した。
   修正後は模擬transcriptのStopテストで、実ツール呼び出しを応答へ数え、API失敗の本文を応答へ数えない結果を確認した。
@@ -186,4 +186,4 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 
 再検証ではCode Modeを有効にした新規セッションで、REPL内で無害な読み取りを行い、待機後に同セッションの記録の行数とツール名を取得する。
 REPL終了後に同じ記録を取り直し、呼び出しと結果の有無・時刻印を比べる。
-版とREPL内外の取得時点を記録する。
+Claude CodeのバージョンとREPL内外の取得時点を記録する。

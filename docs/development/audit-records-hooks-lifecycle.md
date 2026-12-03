@@ -5,7 +5,7 @@
 ## agent-toolkit/agent_toolkit/_hooks/stop.py：未配送通知を次ターンへ返す：2026年10月10日
 
 Claude Code 2.1.296の非対話CLIで、goalなし・ありの専用sessionを1件ずつ起動した。
-対象版は基準commit `fb5cbb72380af87aa26c302816b0c87efdb17004`へ本変更の未commit差分を加えた作業ツリーである。
+対象は基準commit `fb5cbb72380af87aa26c302816b0c87efdb17004`へ本変更の未commit差分を加えた作業ツリーである。
 配布するStopの起動コマンドを一時settingsへ登録し、実際のstdin・応答・終了コードを保存した。
 各sessionはBashで固定文字列を1回だけ背景出力し、Read前に待機を表明した。
 両方でStopは終了0の`continue: false`を返した後、同じsessionがtask-notificationによる次ターンで再開した。
@@ -60,10 +60,10 @@ Claude Code 2.1.274の実行ファイルは、UserPromptSubmitの入力スキー
 この部分では代入が畳み込まれている。
 同じ実行ファイルのSessionStartの入力組み立てには`source:n`があるため、UserPromptSubmitの`prompt`直後にある`...!1`は出所欄の欠落を示すと判定した。
 2.1.272と2.1.273も同じ形である。
-確認の範囲は、この3版が出所欄を配送しないこととする。
-配送を開始する版と時期は確認していない。
-この観測により、出所欄だけを判定入力とする案は現行版で成立しないため、機械注入ターンの判定を4系統で構成した。
-再検証は対象版の実行ファイルから`hook_event_name:"UserPromptSubmit"`の前後の文字列を取得する。
+確認の範囲は、観測した3つのバージョンが出所欄を配送しないこととする。
+配送を開始するバージョンと時期は確認していない。
+この観測により、出所欄だけを判定入力とする案は観測したバージョンでは成立しないため、機械注入ターンの判定を4系統で構成した。
+再検証は対象バージョンの実行ファイルから`hook_event_name:"UserPromptSubmit"`の前後の文字列を取得する。
 `prompt`直後に`source`の代入が現れるか、`hook_event_name:"SessionStart"`の同じ箇所と対にして確認する。
 
 ## agent-toolkit/hooks/hooks.json：SessionEndの非同期化：2026年9月24日

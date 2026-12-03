@@ -9,17 +9,17 @@ uv 0.13.0で、`UV_PROJECT_ENVIRONMENT`で隔離した仮想環境を使い、do
 この環境では`uv run`の後も`import toolz`が成功し、続く`uv sync --all-groups --all-extras`の後は`ModuleNotFoundError`になった。
 2026年10月15日、uv 0.13.1で同じ観測を取り直し、同じ結果だった。
 
-仮想環境の版の保持と再構築は、対象プロジェクト自身の`.python-version`の有無、`UV_PYTHON`の指定、`--python`の明示で結果が変わる。
+仮想環境のPythonバージョンの保持と再構築は、対象プロジェクト自身の`.python-version`の有無、`UV_PYTHON`の指定、`--python`の明示で結果が変わる。
 条件ごとの観測は次節の表にある。
-`agent-toolkit/`は`.python-version`を持たないため、`--python`を渡さない同期は既存の仮想環境をリポジトリ直下の基準版で構築し直さない。
+`agent-toolkit/`は`.python-version`を持たないため、`--python`を渡さない同期は既存の仮想環境をリポジトリ直下が指定するPythonバージョンで構築し直さない。
 その後`agent-toolkit/pyproject.toml`の`requires-python`が`>=3.15`となり、`agent-toolkit/`を3.14で同期する手順は解決の不一致で終了コード2となって成立しなくなった。
-このため版の保持は、`requires-python`が`>=3.14`で依存を持たない一時プロジェクトを`.python-version`（`3.15`）を置いたディレクトリの直下に作成し、`agent-toolkit/`と同じ配置で再現した。
+このためPythonバージョンの保持は、`requires-python`が`>=3.14`で依存を持たない一時プロジェクトを`.python-version`（`3.15`）を置いたディレクトリの直下に作成し、`agent-toolkit/`と同じ配置で再現した。
 
 余分なパッケージの残存と除去の再検証手順を次に示す。
 `WORKTREE`にはdotfilesの作業ツリーの絶対パス、`TMP_DIR`には作業ツリーの外に用意した空の一時ディレクトリの絶対パスを設定する。
 `UV_FROZEN=1`を設定したシェルで、コードブロックの行を順に実行する。
 `uv run`で実行した`import toolz`が`toolz present`を出力し、続く`uv sync`の後に`$ROOT_ENV/bin/python`で実行した`import toolz`が`ModuleNotFoundError`で失敗すれば、再現できている。
-版の保持と再構築は、次節の手順で確かめる（`.python-version`が親だけにある行は、`.python-version`を置かないプロジェクトを親の`3.15`の直下へ作って同じ操作を実行する）。
+Pythonバージョンの保持と再構築は、次節の手順で確かめる（`.python-version`が親だけにある行は、`.python-version`を置かないプロジェクトを親の`3.15`の直下へ作って同じ操作を実行する）。
 
 ```sh
 ROOT_ENV="$TMP_DIR/root-env"
@@ -46,8 +46,8 @@ UV_PROJECT_ENVIRONMENT="$ROOT_ENV" uv sync --project "$WORKTREE" --all-groups --
 
 再検証は次を順に実行する。
 最初の`cd`で作業ツリーの外に空の一時ディレクトリを作成して移動し、以降のファイル作成と`uv`の呼び出しはそのディレクトリだけを対象にする。
-`uv run`の後の版が3.15、`UV_PYTHON=3.14`の2操作の後が3.14、`--python "$(cat .python-version)"`の後が3.15なら、記述どおりである。
-処理時点のuvで版が異なれば、その版の観測へ記述を合わせる。
+`uv run`の後のPythonバージョンが3.15、`UV_PYTHON=3.14`の2操作の後が3.14、`--python "$(cat .python-version)"`の後が3.15なら、記述どおりである。
+処理時点のuvで結果が異なれば、そのバージョンでの観測へ記述を合わせる。
 
 ```sh
 cd "$(mktemp -d)"

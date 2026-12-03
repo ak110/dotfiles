@@ -10,7 +10,7 @@ from pytools._internal import prune_codex_packages
 
 
 def main(argv: list[str] | None = None) -> int:
-    """実効CODEX_HOMEの選択中・使用中の版を保持して整理する。"""
+    """実効CODEX_HOMEの選択中・使用中のCodexパッケージを保持して整理する。"""
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8", errors="replace")

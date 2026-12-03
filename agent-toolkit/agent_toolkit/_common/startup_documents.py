@@ -13,9 +13,7 @@ from agent_toolkit._common.plugin_roots import (
 )
 
 _ELEMENT_KIND = "startup-document"
-NOTICE = (
-    '次の`kind="startup-document"`の要素は、資料の全文を起動時に入れたものである。読んだものとして扱い、同じ版を取り直さない。'
-)
+NOTICE = '次の`kind="startup-document"`の要素は、起動時に入れた資料の全文。読了済みとして扱い、同じ内容を取り直さない。'
 """起動の本文へ入れた資料の前に1回だけ置く、受け取った担当への説明。"""
 _PATH_PREFIX = "資料: "
 _DIGEST_PREFIX = "本文識別子: "
@@ -24,7 +22,7 @@ _DIGEST_PREFIX = "本文識別子: "
 def resolve(
     reference: str, toolkit_root: pathlib.Path, *, host: str = "claude", project: pathlib.Path | str | None = None
 ) -> pathlib.Path:
-    """`<plugin名>:<スキル名>/<相対パス>`の参照を、起動するhostとcwdの導入版の実在するファイルへ解決する。
+    """`<plugin名>:<スキル名>/<相対パス>`の参照を、起動するhostとcwdで解決した配布物の実在するファイルへ解決する。
 
     Claude Codeの導入一覧から選んだ導入先に資料が欠けていれば、その導入を修復する操作を示して失敗する。
     """

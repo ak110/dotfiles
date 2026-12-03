@@ -343,7 +343,7 @@ class DraftBasis:
             self._reject(
                 f"起草の基点から取得済みの宛先refの先端までの{advance.commits}件のコミットが、"
                 f"原稿の参照するパスを変えた: {ref}\n" + "\n".join(overlaps),
-                "重なったファイルを先端の版で読み直して原稿を直し、取得済みの宛先refの先端を新しい基点として検収し直す",
+                "重なったファイルを同期先の先端から読み直して原稿を直し、取得済みの宛先refの先端を新しい基点として検収し直す",
             )
         if missing:
             self._reject(

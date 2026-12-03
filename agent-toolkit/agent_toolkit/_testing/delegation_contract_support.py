@@ -439,7 +439,7 @@ def _format_contract_error(error: str) -> str:
 
 
 def _assert_role_models_registered(plugin_root: pathlib.Path) -> None:
-    """現行の宣言と旧版の読取互換から、役割のモデル種別へ到達できることを確かめる。"""
+    """現行の宣言と役割文書の旧形式との読取互換から、役割のモデル種別へ到達できることを確かめる。"""
     missing = []
     for path in task_documents.role_documents(plugin_root):
         text = path.read_text(encoding="utf-8")

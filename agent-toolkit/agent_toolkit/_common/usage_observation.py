@@ -195,7 +195,7 @@ def _insert(
 
 
 def _migrate(root: Path, data: dict[str, Any]) -> None:
-    # 旧版は観測lockを離してから付随情報lockを取る。切替中だけ同じ順序で両方を保持する。 pyfltr: allow-comment
+    # 従来の観測処理は観測lockを離してから付随情報lockを取る。切替中だけ同じ順序で両方を保持する。 pyfltr: allow-comment
     with (root / "usage-settings.lock").open("a+", encoding="utf-8") as settings_lock:
         file_lock.acquire_lock(settings_lock)
         try:
@@ -236,7 +236,7 @@ def _migrate(root: Path, data: dict[str, Any]) -> None:
                     "INSERT INTO metadata VALUES (?, ?)",
                     ((key, _encode(value)) for key, value in settings.get("metadata", {}).items() if key.endswith(":codex")),
                 )
-            # マーカーから旧版が履歴を書けないことは版混在時にも必要。 pyfltr: allow-comment
+            # 観測処理が移行の前後で混在しても従来の書き手はマーカーを通して履歴を書けない必要がある。 pyfltr: allow-comment
             atomic_write(root / "usage-observations.json", _encode(_FORMAT), fsync=True)
         finally:
             file_lock.release_lock(settings_lock)

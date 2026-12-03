@@ -218,7 +218,7 @@ def _target(process: psutil.Process) -> Target | None:
         executable = pathlib.Path(process.exe()).resolve()
         stat = executable.stat()
         # 実体の名前は導入形態により対話CLIの名前と一致しない。
-        # Claude Codeのネイティブ導入では実体が版数名のファイルであり、
+        # Claude Codeのネイティブ導入では実体がバージョンを名前に持つファイルであり、
         # npm導入ではNode.jsの実体となるため、argv[0]の名前も判定材料へ含める。
         names = {executable.name.lower()}
         if argv:
@@ -326,7 +326,7 @@ def _request_hook_exit(target: Target, session_id: str | None, *, rotating: bool
 
 
 def sweep_function_hook_files(*, keep_session_id: str | None = None, clear: bool = False) -> None:
-    """期限切れの読込目印・終了要求・定期再確認・利用上限・旧版が残した圧縮の判定記録を回収する。clearでは現行IDも削除する。"""
+    """期限切れの読込目印・終了要求・定期再確認・利用上限・従来の保存先に残る圧縮の判定記録を回収する。clearでは現行IDも削除する。"""
     directory = _function_hook_dir()
     if directory is None or not directory.is_dir():
         return

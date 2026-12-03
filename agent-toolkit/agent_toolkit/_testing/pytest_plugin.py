@@ -405,7 +405,7 @@ def reclaim_stale_pytest_fixtures() -> list[pathlib.Path]:
 
     異常終了したpytestの領域は正常終了時の後始末が働かず、7日の期限まで残る。実行中のpytestの領域を
     消すと試験が壊れるため、作成プロセスの終了を確認できた領域に限る。識別の記録が無い領域は、
-    作成途中か旧版の領域かを区別できないので期限の掃引へ任せる。
+    作成途中か従来形式の領域かを区別できないので期限の掃引へ任せる。
     """
     try:
         root = managed_temp.temp_root_path()

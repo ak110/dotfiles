@@ -1,7 +1,7 @@
 """外部情報の調査で読む情報源を、前回読んだ位置より後の分だけ取得する。  pyfltr: allow-comment
 
 取得した投稿・記事・変更履歴の本文は標準出力でモデルへ渡すだけにし、本モジュールが書く状態ファイルには
-情報源ごとの読んだ位置（投稿ID、版数、日時）とアカウントIDの対応を残す。
+情報源ごとの読んだ位置（投稿ID、バージョン番号、日時）とアカウントIDの対応を残す。
 読んだ位置は回の結果のUWIを保存した後に確定し（`commit_positions`）、実際に読めた情報源だけを進める。
 件数の上限で読み残した区間は、X APIでは情報源ごとの未読区間として残し、次回は新しい分より先に読む。
 変更履歴とモデルが調べる情報源は、モデルが`mark_read`で読めたと記録した分だけ進める。
@@ -303,7 +303,7 @@ def _changelog_sections(body: bytes) -> list[tuple[str, str]]:
 
 
 def _claude_code_baseline(fetch: Fetch, now: datetime.datetime) -> str | None:
-    """日付を持たない変更履歴の、収集の7日前の時点で先頭だった版を返す。  pyfltr: allow-comment"""
+    """日付を持たない変更履歴の、収集の7日前の時点で先頭に記載されていたバージョンを返す。  pyfltr: allow-comment"""
     until = (now - datetime.timedelta(days=INITIAL_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     query = urllib.parse.urlencode({"path": "CHANGELOG.md", "until": until, "per_page": "1"})
     commits = _get_json(
@@ -334,7 +334,7 @@ def read_claude_code(fetch: Fetch, position: str | None, *, now: datetime.dateti
     reason = ""
     stop = position
     if position is None or position not in versions:
-        # 前回の版が無い初回と、前回の版が変更履歴から消えた回は、7日前の時点の先頭の版より後を読む。  # pyfltr: allow-comment
+        # 前回のバージョンが無いか履歴に残っていなければ、7日前の先頭より後の変更を読む。  # pyfltr: allow-comment
         stop = _claude_code_baseline(fetch, now)
         if position is not None:
             reason = f"前回のバージョン {position} が変更履歴にないため、7日前のバージョンより新しい項目を読んだ"

@@ -9,7 +9,7 @@ description: >
 
 # agent-toolkit（Agent Plugins・Claude Code・Codex・Antigravity）
 
-配布するプラグインを編集する担当が、生成物・配布・hook・役割の規約を外さずに変更し、配布先のユーザー環境へ壊れていない版を届けられるようにする。
+配布するプラグインを編集する担当が、生成物・配布・hook・役割の規約を外さずに変更し、配布先のユーザー環境へ検証済みのプラグインを届けられるようにする。
 `agent-toolkit/`と`agent-basics/`の配布物、`.claude-plugin/marketplace.json`を編集する時の入口である。
 作業の対象は「作業と資料」、状態とログの所在は「内部仕様の索引」から調べる。
 配布物の生成と反映は`.claude/skills/agent-toolkit-edit/references/distribution.md`に従う。
@@ -20,7 +20,7 @@ description: >
 | 作業・条件 | 読む資料 |
 | --- | --- |
 | 配布物のコード、文書、コメントを編集・改訂する | スキル`agent-basics:writing-standards`と`agent-basics:review-standards`を起動する |
-| 配布物を編集して生成物を同期し、導入した版を確かめる | `.claude/skills/agent-toolkit-edit/references/distribution.md` |
+| 配布物を編集して生成物を同期し、導入したプラグインのバージョンを確かめる | `.claude/skills/agent-toolkit-edit/references/distribution.md` |
 | 作業ツリーで改訂した配布物の挙動を確かめる、hookが新たに操作を止めた | `.claude/skills/agent-toolkit-edit/references/distribution.md`「worktreeでの編集時の注意」 |
 | 新しいCLI、コマンド、ラッパースクリプトを公開する計画を起草する | `.claude/skills/agent-toolkit-edit/references/distribution.md`「新規CLI公開時の疎通確認」 |
 | hookの実装、登録、判定、通知、出力と、`atk`のサブコマンドと出力を新設・変更する | `.claude/skills/agent-toolkit-edit/references/hooks.md`、`.claude/skills/agent-toolkit-edit/references/operational-invariants.md` |

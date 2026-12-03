@@ -10,5 +10,5 @@
 - pytestの回収失敗時は、標準エラーの`resource-diagnostics:`にある失敗パス・Windowsエラー番号・`before`・`after`を読む。
   `ownership.state`の`success`だけが保持PID照会の成功を示し、`unavailable`は採取不能、`unsupported`は対象外OSを表す。
   診断handleの自己PIDは外部保持者と分けて記録され、同じPIDの別handleの有無は判別できない。
-  CIの開始・終了行と試験開始記録から、Python完全版・実行ファイル、runner image、Codex・pytest・xdistの版、並列度と最終終了コードも突き合わせる。
+  CIの開始・終了行と試験開始記録から、パッチまで含むPythonのバージョン・実行ファイル、runner image、Codex・pytest・xdistのバージョン、並列度と最終終了コードも突き合わせる。
 - 診断を採取できなかった場合も`next_action`に従い、元の回収例外のtracebackから失敗パス・winerrorを保存し、同じ実行の終了前後PID記録・CI環境・最終コードを原因分析担当へ渡す。

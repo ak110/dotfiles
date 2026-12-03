@@ -136,8 +136,9 @@ LEGACY_NPM_CLIS = {"@openai/codex": "codex", "@anthropic-ai/claude-code": "claud
 LEGACY_NPM_LAUNCHERS = frozenset(
     f"{name}{suffix}" for name in LEGACY_NPM_CLIS.values() for suffix in ("", ".cmd", ".ps1", ".exe")
 )
-"""旧npm版の起動ファイルの名前（小文字）。npmが生成する形と、ユーザーが同名で置くラッパーの拡張子を含む。"""
-RERUN_AFTER_REPAIR = "直した後に`update-dotfiles`を再実行すると旧npm版かを再確認し、旧npm版なら削除コマンドを表示する"
+RERUN_AFTER_REPAIR = (
+    "直した後に`update-dotfiles`を再実行するとnpm経由で導入したCLIかを確認し、該当する場合は削除コマンドを表示する"
+)
 """削除対象を確定できず削除コマンドを示せない警告の末尾に置く、再確認の条件。"""
 
 
@@ -164,10 +165,10 @@ def warn_about_retained_npm_package(
     package: Path, command: list[str], canonical: Path, *, minimal: bool = False, unconfirmed: str = ""
 ) -> None:
     removal = format_command(command)
-    availability = "正規版はfullモードで導入する。" if minimal else ""
+    availability = "公式配布のCLIはfullモードで導入する。" if minimal else ""
     logger.warning(
-        "旧npm版に関係するパッケージを保持: %s。%s%s。%s"
-        "不要なら、旧版を終了し、パッケージ内や同名の起動先から自分で配置・編集したファイルを退避してから、%sを実行する",
+        "npm経由で導入したCLIに関係するパッケージを保持: %s。%s%s。%s"
+        "不要なら、使用中のプロセスを終了し、パッケージ内や同名の起動先から自分で配置・編集したファイルを退避してから、%sを実行する",
         package,
         unconfirmed,
         _held_launcher_guidance(canonical),
@@ -219,7 +220,7 @@ def warn_about_npm_launchers(
             logger.warning(
                 log_format.format_status(
                     cli_name,
-                    f"npmの導入先を照会できないため旧npm版を確認できない: {launcher}（{error}）。"
+                    f"npmの導入先を照会できないためnpm経由で導入したCLIか確認できない: {launcher}（{error}）。"
                     f"{_held_launcher_guidance(canonical_launcher)}。"
                     f"括弧内の失敗した照会が成功するようnpmを{RERUN_AFTER_REPAIR}",
                 )
@@ -254,9 +255,10 @@ def warn_about_npm_launchers(
             logger.warning(
                 log_format.format_status(
                     cli_name,
-                    f"旧npm版を保持: {package.directory}。"
+                    f"npm経由で導入したCLIを保持: {package.directory}。"
                     f"`uninstall`が一緒に削除する起動ファイルを確認できない: {package.manifest}（{package.reason}）。"
-                    f"削除しない。同じ版のpackage.jsonを復元するか読取権限を直す。{RERUN_AFTER_REPAIR}。{guidance}",
+                    "削除しない。同じバージョンのpackage.jsonを復元するか読取権限を直す。"
+                    f"{RERUN_AFTER_REPAIR}。{guidance}",
                 )
             )
             continue
@@ -270,8 +272,8 @@ def warn_about_npm_launchers(
         logger.warning(
             log_format.format_status(
                 cli_name,
-                f"旧npm版を保持: {package.directory}。{unconfirmed}{guidance}。"
-                "旧npm版が不要なら、使用中のプロセスを終了し、パッケージ内と同名の起動先にある"
+                f"npm経由で導入したCLIを保持: {package.directory}。{unconfirmed}{guidance}。"
+                "このCLIが不要なら、使用中のプロセスを終了し、パッケージ内と同名の起動先にある"
                 f"自分で置いた・編集したファイルを別の場所へ移してから、{removal}を実行する",
             )
         )
@@ -301,9 +303,9 @@ def find_windows_cli_processes(
 ) -> list[CliProcess]:
     """Windowsで、書き換える配置から起動したプロセスを安全側で列挙する。
 
-    `native`は導入・更新が置き換える実行ファイルの配置、`packages`は移行が削除するnpm版・mise版のパッケージである。
+    `native`は導入・更新で置き換える実行ファイルの配置、`packages`は移行で削除するnpmまたはmiseのパッケージである。
     実行ファイルの所在と、パッケージについてはnode・miseが起動したスクリプトの所在でも判定する。
-    ほかの場所から起動した同名の実行体（管理daemon、デスクトップアプリの同梱版、npxのキャッシュなど）は数えない。
+    ほかの場所から起動した同名の実行体（管理daemon、デスクトップアプリに同梱されたCLI、npxのキャッシュなど）は数えない。
     権限が無く所在を読めず、書き換える配置からの起動を否定できないプロセスは数える。
     """
     if sys.platform != "win32":
@@ -424,11 +426,12 @@ def _existing_launchers(directory: Path, name: str) -> list[Path]:
 
 
 def _npm_bin_unconfirmed(path: Path, package_dir: Path, target: str | None) -> str | None:
-    """`path`を、npmがパッケージのbin（実体はパッケージから見た`target`）として生成したと確かめられない場合に、その理由を返す。
+    """`path`がnpmの生成物だと確かめられない理由を返す。
 
+    `target`はパッケージを基準にしたbinの実体への相対パスである。
     POSIXのnpmはbinの実体を直接指すシンボリックリンクを作る。
     リンク自身の参照先（途中のディレクトリは実体へ解決する）がbinの実体であるものだけを生成物とし、
-    版の切替用のリンクなど、別のリンクを経由してbinの実体へ着くものは生成物とみなさない。
+    バージョンの切替用のリンクなど、別のリンクを経由してbinの実体へ着くものは生成物とみなさない。
     Windowsのnpmはリンクを作らず起動スクリプトを書くため、リンクとjunctionなどの再解析点は生成物とみなさない。
     起動スクリプトは、ファイル全体がnpmの既知の生成形式と一致し、その形が`target`を参照するものだけを生成物とする。
     """
@@ -485,7 +488,7 @@ def _unconfirmed_launcher_message(launcher: Path, reason: str, canonical_launche
 
 def _held_launcher_guidance(canonical_launcher: Path) -> str:
     return (
-        "PATHで先に解決される間は、正規の起動先ではなく保持した起動先（旧npm版など）が起動する。"
+        "PATHで先に解決される間は、正規の起動先ではなく保持した起動先（npm経由で導入したCLIなど）が起動する。"
         f"不要と確認できた場合だけ別の場所へ退避し、正規の起動先`{canonical_launcher}`で起動する"
     )
 
@@ -512,7 +515,7 @@ def _iter_noncanonical_launchers(
     `canonical_prefix`の配下と`excluded_launchers`は除く。
     miseのshimディレクトリにある実行ファイルは除外する。shimはnpmのグローバル導入物では
     ないため帰属判定が成立せず、対象へ含めると保持の警告だけが毎回出力される。
-    mise管理版の移行は`setup_codex_cli.py`の`_remove_mise_versions`と`_reshim_mise`が担う。
+    miseで管理するCLIの移行は`setup_codex_cli.py`の`_remove_mise_versions`と`_reshim_mise`が担う。
     """
     seen: set[str] = set()
     # PowerShellは`.ps1`を`.cmd`より先に使うため、`.ps1`だけが残った配置も見つける。
@@ -704,7 +707,7 @@ def _process_conflicts(
     if PureWindowsPath(entry).anchor:
         located = _located_in(entry, packages) or _located_in(str(common.safe_resolve(Path(entry))), packages)
         return (Evidence.STARTED, entry) if located else None
-    # 名前や相対パスで指定したCLIは、所在で判定できず、削除するnpm版・mise版から起動した可能性を除けない。
+    # 相対パスでは削除対象の配置からの起動を否定できない。
     launcher_names = {cli_name, *(f"{cli_name}{suffix}" for suffix in (".exe", ".cmd", ".ps1", ".js"))}
     return (Evidence.NAMED_ONLY, entry) if PureWindowsPath(entry).name.lower() in launcher_names else None
 

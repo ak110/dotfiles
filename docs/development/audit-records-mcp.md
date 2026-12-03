@@ -61,7 +61,7 @@ pyfltrの公開ツールは`build_server`が登録する11件である。
 ## agent-basics/skills/design-standards/references/mcp-server-design.md：ホスト固有の条件：2026年10月13日
 
 2026年10月13日、Claude Codeの公式リリースノートを`gh release view <タグ> -R anthropics/claude-code`で取得した。
-2つの版の変更項目は次のとおりである。
+2つのバージョンの変更項目は次のとおりである。
 
 ```text
 v2.1.295: Changed MCP tool descriptions the model loads through tool search to be cut at 16,384 characters instead of 2,048
@@ -69,9 +69,9 @@ v2.1.296: Changed the default limit on MCP tool descriptions sent up front and o
 ```
 
 取得元は[v2.1.295](https://github.com/anthropics/claude-code/releases/tag/v2.1.295)と[v2.1.296](https://github.com/anthropics/claude-code/releases/tag/v2.1.296)である。
-前掲の2026年10月2日の記録にある2,048文字は、Claude Code 2.1.286の時点の公式資料の観測であり、本記録はその値を置き換えずに新版の仕様を記録する。
-2026年10月11日の時点の公式MCPガイドには2,048文字の記述が残っていたため、版を特定したリリースノートを根拠とする。
-上限を変える`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`は2026年10月2日の公式資料の記述であり、新版での名称は再確認していない。
+前掲の2026年10月2日の記録にある2,048文字は、Claude Code 2.1.286の時点の公式資料の観測であり、本記録はその値を置き換えずに後のバージョンの仕様を記録する。
+2026年10月11日の時点の公式MCPガイドには2,048文字の記述が残っていたため、バージョンを特定したリリースノートを根拠とする。
+上限を変える`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`は2026年10月2日の公式資料の記述であり、後のバージョンでの名称は再確認していない。
 引数の説明への適用は両リリースノートとも記していない。
 
 agents_serverは全説明とinstructionsを初期送信の4,096文字以内に保つ。
@@ -82,13 +82,13 @@ agents_serverは全説明とinstructionsを初期送信の4,096文字以内に�
 現行のテストが確かめるのは長さだけである。
 配送内容の再検証は、公開schemaの`start`の説明と`mode`引数を取得し、組立箇所（`tool_descriptions.py`と起動プロンプトの組立）と照合して行う。
 
-再検証は同じコマンドで後続版のリリースノートからMCPの説明とinstructionsの上限の変更項目を探し、公式MCPガイドの「For MCP server authors」と比べる。
+再検証は同じコマンドで後続のバージョンのリリースノートからMCPの説明とinstructionsの上限の変更項目を探し、公式MCPガイドの「For MCP server authors」と比べる。
 値が変わった場合は同書の「ホスト固有の条件」、`tool_descriptions.py`の`START_DESCRIPTION`直前のコメントと前記のテストを改める。
 
 ## agent-basics/skills/design-standards/references/mcp-server-design.md：典拠：2026年10月29日
 
 2026年10月29日、公式マーケットプレイス`anthropics/claude-plugins-official`の複製`~/.claude/plugins/marketplaces/claude-plugins-official/`から`mcp-server-dev`の資料を読んだ。
-複製の版は、同ディレクトリの`.gcs-sha`が`f8c5e7a1dcb71b10cb74586224b5401f3de5db28`、`~/.claude/plugins/known_marketplaces.json`の`lastUpdated`が`2026-10-29T07:27:00.345Z`である。
+複製のコミットは、同ディレクトリの`.gcs-sha`が`f8c5e7a1dcb71b10cb74586224b5401f3de5db28`、`~/.claude/plugins/known_marketplaces.json`の`lastUpdated`が`2026-10-29T07:27:00.345Z`である。
 `build-mcp-server/references/tool-design.md`の「Tool annotations」は、`readOnlyHint`・`destructiveHint`・`idempotentHint`・`openWorldHint`の意味とホストの扱いを表で示す。
 同節は、全読取ツールへ`readOnlyHint: true`を付けるよう勧める。
 同書冒頭の「Anthropic Directory hard requirements」は、Directoryへ提出するサーバーの合否条件として、全ツールの`readOnlyHint`・`destructiveHint`・`title`、読み書きのツール分割、説明文での行動指示の禁止などを挙げる。
@@ -105,5 +105,5 @@ MCPツールの呼び出しで`mayHaveRun`を持つ接続断の例外が起き�
 MCPツールの`isConcurrencySafe`は`annotations?.readOnlyHint??!1`を返すため、`readOnlyHint: true`のツールは並行呼び出しの対象にもなる。
 権限の自動許可への注釈の作用は確認していない。
 
-再検証は後続版の本体を`develop-dotfiles`「ホスト本体のバイナリの検索」の手順で`mayHaveRun`と`isConcurrencySafe(){return`を検索し、再試行と並行実行の条件を比べる。
+再検証は後続のバージョンの本体を`develop-dotfiles`「ホスト本体のバイナリの検索」の手順で`mayHaveRun`と`isConcurrencySafe(){return`を検索し、再試行と並行実行の条件を比べる。
 条件が変わった場合は同書の「ホスト固有の条件」を改める。

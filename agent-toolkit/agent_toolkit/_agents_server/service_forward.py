@@ -817,7 +817,7 @@ def forward(
     environment: Mapping[str, str] | None = None,
 ) -> int:
     root = root or pathlib.Path(__file__).resolve().parents[2]
-    # 委譲先との版の差を管理サービスが判定できるよう、接続元のCLIの配布物を渡す。継承した値は上書きする。pyfltr: allow-comment
+    # 管理サービスでバージョンの差を判定するため、接続元CLIの配布物で継承値を上書きする。  # pyfltr: allow-comment
     caller = runtime_environment.CallerContext(
         {
             **(os.environ if environment is None else environment),

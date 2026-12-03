@@ -273,8 +273,8 @@ def _extract_bundle(
 def _recovered_line(event: dict[str, Any]) -> str:
     method = event.get("method")
     if method in ("joined-fragment-superseded", "joined-fragment-lost"):
-        complete = f"{event['superseded_by']}行目" if event.get("superseded_by") is not None else "完全な版なし"
-        return f"- {event['record']}: {event['line']}行目の断片{event['length']}バイトを除外（完全な版: {complete}）"
+        complete = f"{event['superseded_by']}行目" if event.get("superseded_by") is not None else "同じ記録に完全な本文なし"
+        return f"- {event['record']}: {event['line']}行目の断片{event['length']}バイトを除外（完全な本文: {complete}）"
     return (
         f"- {event['record']}: {event['line']}行目 → {event['superseded_by']}行目"
         f"（ordinal={event['ordinal']}、type={event['entry_type']}"
@@ -300,7 +300,7 @@ def _unconfirmed_lines(events: list[dict[str, Any]], recovered: list[dict[str, A
                 f"回復した記録行{len(recovered)}件。JSONとして成立しない行を、直後にある同じordinalとtypeの完全な行で置き換えた。"
                 "NULで始まる断片の行は、前後の完全な行のordinalが連続する場合だけ解析対象から除いた（除外と表示する）。"
                 "途切れた断片と完全な記録が連結された行は、断片だけを除いて後半の記録を同じ行番号で読んだ"
-                "（断片の完全な版が同じ記録にあればその行番号、無ければ「完全な版なし」と表示する）。"
+                "（断片に対応する完全な本文が同じ記録にあればその行番号、無ければ「同じ記録に完全な本文なし」と表示する）。"
                 "原本は変更していない。全件はbundle/recovered.jsonlへ保持する。",
                 *(_recovered_line(event) for event in recovered[:10]),
             ]

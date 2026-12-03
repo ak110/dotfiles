@@ -3,10 +3,10 @@
 # requires-python = ">=3.12"
 # dependencies = []
 # ///
-"""masterへの反映で配布プラグインの版数が上がっていることを確かめる。  pyfltr: allow-comment
+"""masterへの反映で配布プラグインのバージョンが上がっていることを確かめる。  pyfltr: allow-comment
 
 対象は`.claude-plugin/marketplace.json`の`plugins[]`が`source`で指すプラグイン（agent-toolkit、agent-basics）である。
-master向けのPRとmasterへのpushで、配布物に差分があれば公開用の版数が上がっていることを確かめる。
+master向けのPRとmasterへのpushで、配布物に差分があれば配布するバージョンが上がっていることを確かめる。
 差分の判定は `.claude/skills/agent-toolkit-edit/references/distribution.md`「判定基準」と一致させる。
 
 CIでは比較基点を`BASE_SHA`、マージ候補またはpushしたcommitを`CURRENT_SHA`で指定する。
@@ -129,7 +129,7 @@ def _version_numbers(version: str) -> tuple[int, ...]:
 
 
 def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | None = None) -> list[str]:
-    """検査を実行し、版数を据え置いたプラグインごとの失敗理由を返す。
+    """検査を実行し、バージョンを据え置いたプラグインごとの失敗理由を返す。
 
     前提となる操作の失敗は`CheckError`を送出する。
     """
@@ -166,7 +166,7 @@ def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | No
         if _version_numbers(current_version) <= _version_numbers(base_version):
             listed = "、".join(changed[:5]) + (f"ほか{len(changed) - 5}件" if len(changed) > 5 else "")
             failures.append(
-                f"{name}の配布物に差分があるが版数が公開済みの{base_version}を上回っていない"
+                f"{name}の配布物に差分があるがバージョンが公開済みの{base_version}を上回っていない"
                 f"（現在: {current_version}、{listed}）。"
                 f"`uv run --frozen python scripts/agent_toolkit_bump.py --plugin {name} <patch|minor|major>` の "
                 "`<patch|minor|major>` を変更に合う種別（修正はpatch、機能追加はminor、明示指定があるときだけmajor）に"

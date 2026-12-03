@@ -745,7 +745,7 @@ def test_modern_forwarder_lists_after_second_generation_change(tmp_path: pathlib
                             assert not reply["result"].get("isError"), reply
                             assert "sessions" in reply["result"]["structuredContent"], reply
                             return
-                    pytest.fail(f"新版の一覧の前に転送が終了した: {forwarder.poll()}")
+                    pytest.fail(f"公開先のMCPのツール一覧を受け取る前に転送が終了した: {forwarder.poll()}")
 
                 list_lanes(1)
                 monkeypatch.setattr(service_forward, "code_identity", lambda *_args: ("G2", "1.0.0"))

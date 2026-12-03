@@ -26,7 +26,7 @@ _LEGACY_SERVICE_UNIT = "claude-plans-viewer.service"
 _LAUNCHER_RELATIVE = pathlib.PurePath(".local") / "bin" / "atk-serve"
 _UNIT_PATH_RELATIVE = pathlib.PurePath(".config") / "systemd" / "user" / _SERVICE_UNIT
 _LEGACY_UNIT_PATH_RELATIVE = pathlib.PurePath(".config") / "systemd" / "user" / _LEGACY_SERVICE_UNIT
-# 再起動後に新しいコードの版を返すまでの待ち上限。uvの環境確認を含む起動に十分な値とする。  # pyfltr: allow-comment
+# 再起動後に更新先のコミットOIDを返すまでの待ち上限。uvの環境確認を含む起動に十分な値とする。  # pyfltr: allow-comment
 _IDENTITY_WAIT_SECONDS = 60.0
 _IDENTITY_POLL_SECONDS = 1.0
 _STALE_NEXT_ACTION = (
@@ -140,7 +140,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     plugin_version = json.loads(plugin_manifest.read_text(encoding="utf-8"))["version"]
 
     unit_content = f"{_UNIT_CONTENT}# agent-toolkit version: {plugin_version}\n"
-    # コードだけが変わる更新はunitにもランチャーにも差分が出ないため、稼働中の版とHEADを比べる。  # pyfltr: allow-comment
+    # unitやランチャーに出ない差分があるため、稼働中のコミットOIDとHEADを比べる。  # pyfltr: allow-comment
     checkout_revision = serve_versions.startup_revision(dotfiles)
     address = _serve_address() if checkout_revision is not None else None
     running_revision = serve_versions.serve_running(*address) if address is not None else None

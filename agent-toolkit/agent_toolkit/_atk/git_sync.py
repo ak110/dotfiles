@@ -174,7 +174,7 @@ def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
 
 
 def continue_shared_settings_rebase(private_notes: pathlib.Path) -> bool:
-    """旧版が共有設定の競合で止めたrebaseを、ロックの保持中に限り合成して終える。  pyfltr: allow-comment"""
+    """以前の同期処理が共有設定の競合で止めたrebaseを、ロックの保持中に限り合成して終える。  pyfltr: allow-comment"""
     try:
         assert_repo_lock_held(private_notes)
     except RuntimeError:

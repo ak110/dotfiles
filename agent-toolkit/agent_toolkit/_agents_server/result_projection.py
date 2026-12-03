@@ -117,7 +117,7 @@ def concise_review_receipt(result: dict[str, Any], recipient: str | None) -> dic
 
 
 def _without_review_receipt(result: dict[str, Any]) -> dict[str, Any]:
-    """旧版で待機表明に付いたレビュー受領案内だけを、回復して出力するときにも除く。"""
+    """保存済みの待機表明に付いたレビュー受領案内だけを、回復して出力するときにも除く。"""
     result = dict(result)
     action = result.get("next_action")
     if isinstance(action, str):

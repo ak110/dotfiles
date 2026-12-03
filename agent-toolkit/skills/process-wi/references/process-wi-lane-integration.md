@@ -18,7 +18,7 @@
    Git統合、全計画の保存、WIの採否の確定、選定の統合状態の更新は、各所有登録から`atk lane integrate`で行う。
    巡回の統括はレーンの大小によらず統合をレーン担当へ指示し、自分でmergeや`atk wi adopt`をしない。
    手動の単回実行で、小さな単独のレーンの統合の委譲とmanifestの作成が作業より重い時は、メインが直接mergeして`atk wi adopt`してよい。
-   直接mergeでも「採否に使うWIの更新版」に従い、検証後のmerge直前に今回分の更新版を照合する。
+   直接mergeでも「採否に使うWIの更新版」に従い、検証後のmerge直前に今回処置するWI本文のリビジョンを照合する。
    独立コンテキストレビューとCIの検収は省かない。
    引数とmanifestの作り方は`agent-toolkit:process-wi/references/lane-integration-format.md`「公開統合操作」に従い、メイン自身が呼ぶ場合も独立コンテキストレビューと完成条件の判定を通った同じ入力を使う。
    直列になる更新と先行レーンの待機は`agent-toolkit:process-wi/references/lane-receipt.md`「統合の許可」に従う。
@@ -61,10 +61,10 @@
 
 ## 採否に使うWIの更新版
 
-今回処置する通常AWIの更新版は、`agent-toolkit:process-wi/references/lane-integration-format.md`「公開統合操作」の `wi_revisions` へ渡す。
-合成候補を代表が取り込む場合は、構成する全レーンから今回分の更新版を受け取り、代表のmanifestへまとめる。
-直接mergeでは、同じファイル名と更新版の対応をJSONで `atk wi show --expect-revisions <JSON>` に渡す。
-この照合は対象の全WIを1回の同期で得た同じGitの版に固定して比較し、本文を表示しない。
+今回処置する通常AWI本文のリビジョンは、`agent-toolkit:process-wi/references/lane-integration-format.md`「公開統合操作」の `wi_revisions` へ渡す。
+合成候補を代表が取り込む場合は、構成する全レーンから今回処置するWI本文のリビジョンを受け取り、代表のmanifestへまとめる。
+直接mergeでは、同じファイル名とWI本文のリビジョンの対応をJSONで `atk wi show --expect-revisions <JSON>` に渡す。
+この照合は対象の全WIを1回の同期で得た同じprivate-notesのコミットに固定して比較し、本文を表示しない。
 取得不能や不一致の場合に同じ判断のまま統合せず、差があったWIだけ `--with-revision` で現行本文を取り直し、要求・完成条件と成果の整合から再計画や再レビューの要否を決める。
 採否のargvにも `--expect-revision <確認した更新版>` を渡す。
 Git統合の後に更新された場合は、すでに成功したGit操作を繰り返さず、現行本文を検収して未完了の採否だけを再開する。

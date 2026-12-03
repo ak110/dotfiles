@@ -109,7 +109,7 @@ class ClaudeServerManager(ClaudeStream):
     def unavailable_reason(session: SessionState) -> str | None:
         """終了したsessionがengineの可用性を理由に失敗した場合、その除外理由を返す。
 
-        429は利用枠の種類を付けて記録し、旧版が記録した`429`と区別する。
+        429は利用枠の種類を付けて記録し、利用枠の種類を記録する前の実装が残した`429`と区別する。
         """
 
         def api_status_reason(status: Any) -> str:

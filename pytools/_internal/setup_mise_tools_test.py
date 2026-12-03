@@ -517,7 +517,7 @@ class TestTypeScriptLspConnection:
             except OSError as error:
                 if getattr(error, "winerror", None) != 1314:
                     raise
-                pytest.skip("旧版を指すシンボリックリンクを用意する特権が無い")
+                pytest.skip("以前のバージョンの導入先を指すシンボリックリンクを用意する特権が無い")
 
         def deny_symlink(*_args: object, **_kwargs: object) -> None:
 

@@ -7,7 +7,7 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
 ## pstack
 
 - 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認commit `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
-  `skills/reframe/SKILL.md`は同commitに無いため、確認commit `9e278fe4d4ecd8bfe98b1b79bf4be662efb338cc`の版を使った。
+  `skills/reframe/SKILL.md`は同commitに無いため、確認commit `9e278fe4d4ecd8bfe98b1b79bf4be662efb338cc`の内容を使った。
 - 取り込んだ資料:
   - `skills/principle-never-block-on-the-human/SKILL.md`、`skills/bro/SKILL.md`、`skills/sharpen/SKILL.md`、`skills/reframe/SKILL.md`。
   - `skills/poteto-mode/playbooks/investigation.md`。
@@ -71,8 +71,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-- 原典: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude/tree/f1209c06a3fdebd7856dda467f8871dfb2ddc1ed/plugins/pstack)の`plugins/pstack/`（確認commit `f1209c06a3fdebd7856dda467f8871dfb2ddc1ed`、版0.9.139）。
-  pstackをClaude Codeへ移植した版である。
+- 原典: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude/tree/f1209c06a3fdebd7856dda467f8871dfb2ddc1ed/plugins/pstack)の`plugins/pstack/`（確認commit `f1209c06a3fdebd7856dda467f8871dfb2ddc1ed`、バージョン0.9.139）。
+  pstackをClaude Code向けに移植したものである。
 - 取り込んだ資料と取り込み先:
   - `skills/arena/SKILL.md`、`skills/swarm/SKILL.md`、`skills/architect/SKILL.md`。
     取り込み先は`skills/delegate/SKILL.md`である（候補には課題だけを渡す、起動の前に比べ方を決める、構造の違う案を2つ以上作ってから統合する）。

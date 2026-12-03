@@ -296,15 +296,15 @@ def _connect_typescript_lsp(installs: dict[Path, tuple[str, str]]) -> bool:
 
 
 def ensure_tool_bin_paths_present(mise_bin: Path, *, keep_gcloud: bool = False) -> bool:
-    """導入済みツールの実行ファイルの配置先が欠落していれば、同じ版を強制再インストールする。
+    """導入済みツールの実行ファイルの配置先が欠落していれば、同じバージョンを強制再インストールする。
 
-    `symlink_bins`など配置先を変えるツールオプションは導入時にだけ配置を生成し、導入済みの版へ遡及しない。
-    `mise install`は導入済みの版を再導入せず、`mise install --dry-run-code`と`mise doctor`も欠落を示さないため、
+    `symlink_bins`など配置先を変えるツールオプションは導入時にだけ配置を生成し、導入済みのバージョンへ遡及しない。
+    `mise install`は導入済みのバージョンを再導入せず、`mise install --dry-run-code`と`mise doctor`も欠落を示さないため、
     配布設定の変更後も導入済みのホストではコマンドを解決できないまま残る。
     欠落の原因となるオプションを列挙せず、mise自身が現在の設定から導く配置先（`mise bin-paths`）の実在で判定する。
     `mise bin-paths --json`は実在しない配置先を含まないため、引数なしの出力を使う。
     実行位置は`_ensure_tools_installed`と同じとし、working treeの`mise.toml`にだけあるツールも対象にする。
-    版を明示して再導入するため、版の解決とlockfileは変わらない。
+    バージョンを明示して再導入するため、バージョンの解決とlockfileは変わらない。
     検出・再導入の失敗は警告して後続のステップを止めない。
 
     Returns:
@@ -343,8 +343,8 @@ def ensure_tool_bin_paths_present(mise_bin: Path, *, keep_gcloud: bool = False) 
     changed = False
     for tool, version in targets:
         spec = f"{tool}@{version}"
-        # lockedモードを与えない。mise 2026.9.17では、lockにURLがあってもlockedモードの`install --force <ツール>@<版>`は
-        # 「No lockfile URL found」で失敗する。版を明示した再導入はlockfileを書き戻さないことを同じ版で確かめた。
+        # lockedモードを与えない。mise 2026.9.17では、lockにURLがあってもlockedモードの`install --force <ツール>@<バージョン>`は
+        # 「No lockfile URL found」で失敗する。同じmiseでバージョンを明示した再導入はlockfileを書き戻さないと確かめた。
         result = setup_mise_common.run_mise(
             mise_bin, ["install", "--force", spec], timeout=setup_mise_common.MISE_INSTALL_TIMEOUT, cwd=cwd
         )
@@ -422,7 +422,7 @@ def _missing_bin_paths(mise_bin: Path, cwd: Path | None) -> list[Path] | None:
 
 
 def _installed_tool_paths(mise_bin: Path, cwd: Path | None) -> dict[Path, tuple[str, str]] | None:
-    """導入済みの現行版について、導入先ディレクトリからツール名と版への対応を返す。
+    """導入済みで現在の設定から選ばれるバージョンについて、導入先ディレクトリからツール名とバージョンへの対応を返す。
 
     取得または解析に失敗した場合は警告して`None`を返す。
     """
@@ -490,7 +490,7 @@ def ensure_orphan_shims_removed(mise_bin: Path, *, prune_tools: tuple[str, ...] 
     if prune_tools is not None:
         arguments.extend(("--tools", *prune_tools) if prune_tools else ("--configs",))
         operation = "gcloudを除いた整理"
-        next_action = "既存版を残すには対象を限定しない整理を行わず、次回の通常更新で再試行する。"
+        next_action = "導入済みのgcloudを残すには対象を限定しない整理を行わず、次回の通常更新で再試行する。"
     prune = setup_mise_common.run_mise(mise_bin, arguments, timeout=setup_mise_common.MISE_INSTALL_TIMEOUT)
     if prune is None:
         setup_mise_common.logger.warning(

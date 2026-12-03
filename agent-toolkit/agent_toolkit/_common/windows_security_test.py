@@ -14,7 +14,7 @@ from agent_toolkit._common import windows_security
 pytestmark = pytest.mark.windows
 
 _LEGACY_DACL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)"
-"""旧版がWindowsの`mkdir(mode=0o700)`と`tempfile.mkdtemp`で付けたDACL。"""
+"""従来の作成処理がWindowsの`mkdir(mode=0o700)`と`tempfile.mkdtemp`で付けたDACL。"""
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows以外の挙動を確かめる")
@@ -149,7 +149,7 @@ def test_restore_inheritance_leaves_items_owned_by_administrators_for_elevated_r
     from agent_toolkit._testing import windows_tokens  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     legacy = profile / "services"
-    # 非昇格のプロセスが旧版で作成したディレクトリ（所有者がユーザー）を再現する。
+    # 非昇格のプロセスが従来の作成処理で作成したディレクトリ（所有者がユーザー）を再現する。
     windows_tokens.create_directory(legacy, f"O:{windows_security.user_sid()}{_LEGACY_DACL}")
     written = legacy / "generations.json"
     written.write_text("{}", encoding="utf-8")

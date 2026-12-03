@@ -3,13 +3,13 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""statusline（`rust/claude-statusline/`配下）の版数とタグの判定を1か所で持つ。
+"""statusline（`rust/claude-statusline/`配下）のバージョンとタグの判定を1か所で持つ。
 
 `release-statusline.yaml`は`rust/claude-statusline/`配下に差分がある`master`のマージに対して
-タグ`statusline-v<version>`とGitHub Releaseを作成する。版数を据え置くと既存タグと衝突するため、
-テストコードとテスト入力だけの変更、`Cargo.lock`だけの変更も版数更新の対象とする。
+タグ`statusline-v<version>`とGitHub Releaseを作成する。バージョンを据え置くと既存タグと衝突するため、
+テストコードとテスト入力だけの変更、`Cargo.lock`だけの変更もバージョン更新の対象とする。
 
-指定なしの起動（版数更新の検査）は、CIの`statusline-version` jobと、公開前のローカル検証で
+指定なしの起動（バージョン更新の検査）は、CIの`statusline-version` jobと、公開前のローカル検証で
 明示的に有効化するpyfltrの`statusline-version`の双方が呼ぶ。
 
 - 比較基点: 環境変数`BASE_SHA`があればその値、無ければ`git fetch --no-tags origin master`の後の
@@ -20,7 +20,7 @@
 - `cargo metadata --locked`で`Cargo.lock`との整合を確かめ、`statusline-v<version>`タグがoriginに既にあれば失敗とする
 
 `release-statusline.yaml`は次の2つの指定で同じ判定を使い、結果を`--github-output`のファイルへ`key=value`行で追記する。
-いずれも環境変数`CURRENT_SHA`のcommitを対象にし、マージ済みのcommitを公開するため版数の据え置きは検査しない。
+いずれも環境変数`CURRENT_SHA`のcommitを対象にし、マージ済みのcommitを公開するためバージョンの据え置きは検査しない。
 
 - `--release-prepare`: 比較基点を`CURRENT_SHA`の第一親とし、差分が無ければ`changed=false`を書く。
   差分があれば`cargo metadata --locked`を確かめ、`changed=true`、`version`、`tag`を書く
@@ -111,13 +111,13 @@ def check(
     current = os.environ.get("CURRENT_SHA") or None
     base = _base_revision(repo_root, current)
     if not _has_changes(repo_root, base, current):
-        print("statuslineの変更がないため、版数検査を省略する。対応不要。")
+        print("statuslineの変更がないため、バージョン検査を省略する。対応不要。")
         return None
 
     base_version = _read_version(_require(_git(repo_root, "show", f"{base}:{_MANIFEST}"), "基点のCargo.tomlの取得"))
     current_version = _read_version((repo_root / _MANIFEST).read_text(encoding="utf-8"))
     if base_version == current_version:
-        return "statuslineの変更にはCargo.tomlの版数更新が必要である。"
+        return "statuslineの変更にはCargo.tomlのバージョン更新が必要である。"
 
     metadata = subprocess.run(list(metadata_command), cwd=repo_root, capture_output=True, text=True, check=False)
     _require(metadata, "cargo metadata --locked")
@@ -126,8 +126,8 @@ def check(
     tag_result = _git(repo_root, "ls-remote", "--exit-code", "--refs", "origin", f"refs/tags/{tag}")
     if tag_result.returncode == 0:
         return (
-            f"statuslineの版数に対応する既存タグがある: {tag}。"
-            "rust/claude-statusline/Cargo.tomlのversionを未公開の版へ上げ、"
+            f"statuslineのバージョンに対応する既存タグがある: {tag}。"
+            "rust/claude-statusline/Cargo.tomlのversionを未公開のバージョンへ上げ、"
             "同ディレクトリでcargo checkを実行してCargo.lockを更新してから再検査してください。"
         )
     if tag_result.returncode != 2:
@@ -164,7 +164,7 @@ def release_prepare(
     *,
     metadata_command: collections.abc.Sequence[str] = _DEFAULT_METADATA_COMMAND,
 ) -> tuple[str | None, dict[str, str]]:
-    """`current`を第一親と比べてリリースの要否と版数を判定し、失敗理由と出力値を返す。"""
+    """`current`を第一親と比べてリリースの要否とバージョンを判定し、失敗理由と出力値を返す。"""
     base = _require(_git(repo_root, "rev-parse", "--verify", f"{current}^1"), "比較基点（第一親）の解決")
     if not _has_changes(repo_root, base, current):
         print("statuslineの変更がないため、リリースを省略する。対応不要。")
@@ -178,7 +178,7 @@ def release_prepare(
 
 
 def release_tag_state(repo_root: pathlib.Path, current: str) -> tuple[str | None, dict[str, str]]:
-    """`current`の版数のタグがoriginにあるかを判定し、失敗理由と出力値を返す。"""
+    """`current`のバージョンのタグがoriginにあるかを判定し、失敗理由と出力値を返す。"""
     tag = f"statusline-v{_manifest_version_at(repo_root, current)}"
     failure, exists = _release_tag_failure(repo_root, tag, current)
     return failure, {"tag_exists": "true" if exists else "false"}
@@ -189,13 +189,13 @@ def main(argv: collections.abc.Sequence[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if isinstance(sys.stderr, io.TextIOWrapper):
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    parser = argparse.ArgumentParser(description="statuslineの版数とタグを判定する。")
+    parser = argparse.ArgumentParser(description="statuslineのバージョンとタグを判定する。")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
-        "--release-prepare", action="store_true", help="リリースの要否と版数を判定する（release-statusline.yaml用）"
+        "--release-prepare", action="store_true", help="リリースの要否とバージョンを判定する（release-statusline.yaml用）"
     )
     mode.add_argument(
-        "--release-tag-state", action="store_true", help="版数のタグの有無を判定する（release-statusline.yaml用）"
+        "--release-tag-state", action="store_true", help="バージョンのタグの有無を判定する（release-statusline.yaml用）"
     )
     parser.add_argument("--github-output", type=pathlib.Path, help="release用の判定結果を`key=value`行で追記するファイル")
     args = parser.parse_args(argv)

@@ -24,19 +24,19 @@ Stop hookの短縮は競合の窓を狭めるだけである。
 完了通知で次のturnが始まった後は、Claude backendが前のturnの保留した結果と期限を解除し（`resume_waits.release_auto_resume_hold`）、次のturnの`ResultMessage`で改めて保留か確定へ進む。
 次のturnの開始は、CLIの`running`の報告か、保留後のモデルの出力（応答開始か完成したassistantメッセージ）で観測する。
 Stopの処理中に完了通知が先に届いた場合は、`running`が保留の前に報告済みで、次のturnの開始を出力でしか観測できないためである。
-解除しない版では、再開したturnが利用上限の解除を待つ間に前のturnの期限が到来し、backendの待機ループとMCP層の常駐監視が古い待機表明を`completed`として公開した（2026年10月6日）。
+前のturnの期限を解除しない実装では、再開したturnが利用上限の解除を待つ間に前のturnの期限が到来し、backendの待機ループとMCP層の常駐監視が古い待機表明を`completed`として公開した（2026年10月6日）。
 バックグラウンドタスクと孫sessionの追跡、自動再開の消費の記録は解除せず、それぞれの寿命に従う。
 バックグラウンドタスクの寿命は、それを起動したClaude Code CLIのプロセスまでである。
 同じ会話のCLIプロセスを起動し直す再開（利用上限の解除後の継続、接続の切替、effortの変更など、`ClaudeServerManager.resume`へ既存の状態を渡す再開）は、旧プロセスを止めた時点でバックグラウンドタスクの追跡を終える。
 CLIは終了時にバックグラウンドタスクを止め、セッション記録へ`<status>killed</status>`の`<task-notification>`を残すが、受信列へは終了を通知しない。
 新しいプロセスは同じタスクの`task_notification`（`stopped`）を初期化メッセージより前に送り、Claude backendはsessionの対応付けより前のこの通知を適用しない。
-追跡を終えない版では、止まったタスクを理由に再開後のturnの結果を保留し続けた（2026年11月16日に、利用上限の中断後の最終返却が約45分届かず、`kill`で`unfinishedBackgroundTasks`付きの結果を回収した）。
+追跡を終えない実装では、止まったタスクを理由に再開後のturnの結果を保留し続けた（2026年11月16日に、利用上限の中断後の最終返却が約45分届かず、`kill`で`unfinishedBackgroundTasks`付きの結果を回収した）。
 同じプロセスの中で止まったタスクは`task_updated`（`killed`）と`task_notification`（`stopped`）が届くため、出力ファイルから終了を推定する処理は加えない。
-観測した版と順序、再取得の手順は[audit-records-agents-server.md](audit-records-agents-server.md)「agent-toolkit/agent_toolkit/_agents_server/claude.py：CLIプロセスの終了とバックグラウンドタスクの通知：2026年11月19日」にある。
+観測に用いたソフトウェアのバージョンと順序、再取得の手順は[audit-records-agents-server.md](audit-records-agents-server.md)「agent-toolkit/agent_toolkit/_agents_server/claude.py：CLIプロセスの終了とバックグラウンドタスクの通知：2026年11月19日」にある。
 利用上限の解除待ちと過負荷の継続待ちは期限を持たず、MCP層が送る継続で解除するため対象から外す。
 却下した代替案は、期限をさらに延ばす案と、委譲元が`send_message`で続行を送る案である。
 前者は再開後の待機が期限より長い場合に同じ公開を残し、後者は追加の継続要求なしに結果を届ける自動再開の目的を満たさない。
-観測した版と順序、再取得の手順は[audit-records.md](audit-records.md)「agent-toolkit/agent_toolkit/_agents_server/claude.py：結果の保留とturn状態の報告：2026年10月4日」にある。
+観測に用いたソフトウェアのバージョンと順序、再取得の手順は[audit-records.md](audit-records.md)「agent-toolkit/agent_toolkit/_agents_server/claude.py：結果の保留とturn状態の報告：2026年10月4日」にある。
 両backendは、委譲先が`agents_server`の`start`（全`mode`）で起動した孫sessionと、`send_message`で稼働させた孫sessionを追跡する。
 `reply_failed`は追加せず、`reply_ambiguous`は終了を観測するまで追跡する。
 委譲先が`atk agents wait`で回収した孫sessionは追跡から外し、回収の根拠は、待機の結果本文、保存先の行、ホストが待機をバックグラウンド実行へ移した場合の出力ファイルの3つとする。

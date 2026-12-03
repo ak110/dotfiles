@@ -41,7 +41,7 @@ Antigravity CLIの権限を見直す作業は、この記録を根拠として�
 `run-skill`や`process-loop`の統括起動と、以前のセッション記録の読み方は変えない。
 実機で確かめたACPの条件と再実行手順は、[委譲先のACP切替](audit-records-antigravity.md#委譲先のacp切替)に記録する。
 
-## 旧方式の5工程の起動試行（2026年12月2日、`euryale`）
+## 5工程で構成した当初の起動試行（2026年12月2日、`euryale`）
 
 ACPへの移行前に、`AntigravityManager.start`から旧`agy -p`を5工程すべてで起動し、全件が最初の応答で`状態: completed`かつ`status=completed`・`error=None`で完了することを確かめた。
 事前の`agy models`で`gemini-4-neon-medium`・`gemini-4-hydrogen-medium`の利用可を確認済みである。

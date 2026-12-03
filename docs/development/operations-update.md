@@ -2,7 +2,7 @@
 
 ## `update-dotfiles`のuv自己更新と実行環境
 
-手動起動した`update-dotfiles`は公式インストーラー版uvの自己更新を起動時に試行する。
+手動起動した`update-dotfiles`は公式インストーラーで導入したuvの自己更新を起動時に試行する。
 uvの自己更新・管理Python・pytools再導入の明細は、工程別のログに残す。
 Linuxでは`$XDG_STATE_HOME/agent-toolkit`（既定は`~/.local/state/agent-toolkit`）、Windowsでは`%LOCALAPPDATA%\agent-toolkit`に置く。
 `uv-<工程>.log`に直近の成功時の明細を残し、非ゼロ終了の明細は`uv-<工程>-failed.log`に分ける。
@@ -74,7 +74,7 @@ pullの失敗と時間切れでは、プラグイン名と出力を更新ログ�
 `atk config get dotfiles_mode`と`atk config set dotfiles_mode <mode>`は共有依存環境の準備前にも使える。
 
 配布用mise設定は`config.toml.tmpl`がモードに応じて生成する。
-`make update-mise-locks`は`update_global_mise.py`でfullの設定を一時展開し、配布用lockとテンプレート内のdotnet版を更新する。
+`make update-mise-locks`は`update_global_mise.py`でfullの設定を一時展開し、配布用lockとテンプレート内のdotnetのバージョンを更新する。
 実行ホストの保存済みモードは変更しない。
 
 `post_apply._StepSpec.full_only`の工程はminimalで実行しない。
@@ -91,7 +91,7 @@ Windowsでは常駐が使う管理Pythonの更新を見送る回が続くため�
 本体は中断しなかった場合だけランチャーが渡したパスへ印を作成し、整理したpost-applyが印を回収する。
 Claude CodeとCodexの設定・会話履歴は削除対象に含めない。
 対象は現行のmise定義とモードから求める。
-fullでは他プロジェクトの設定と稼働プロセスが使う版を`mise prune`の判定で保持し、固定一覧による全版削除は行わない。
+fullでは他プロジェクトの設定と稼働プロセスが使うバージョンを`mise prune`の判定で保持し、固定一覧による全バージョンの削除は行わない。
 minimalでは従来の対象外ランタイム・SDK・AI関連と作業ツリーのツールを、使用中保護を確認して除去する。
 取得キャッシュは毎回`uv cache prune`で参照されない項目だけを消し、使っている項目を残す。
 全消去（`uv cache clean`）は、整理の間ずっと他のuvの操作をロックで待たせるため行わない。
@@ -142,9 +142,9 @@ fullモードの`pytools/post_apply.py`は、Claude CodeとCodexのプラグイ�
 ランチャーはuvを起動し、配布rootの`scripts/launch.py`へ引数を渡す。
 Pythonの共有依存環境とホストごとのhook判定は、従来どおりPython側が扱う。
 `update-dotfiles`はプラグインのローカル配布物を生成する前に、更新先の`rust/atk-launcher`のGitツリーに対応するCI成果物を導入する。
-developを追う場合は、同じツリーの正式版がなければdevelop用のプレリリースを取得する。
+developを追う場合は、同じツリーのリリース済み配布物がなければdevelop用のプレリリースを取得する。
 このプレリリースはmasterの正式配布やリポジトリ全体の最新リリースを置き換えない。
-未公開、通信失敗、クレートの未確定な変更などで導入できない場合、通常更新はCargoを起動せず、既設版か従来のuv経路で後続工程を続ける。
+未公開、通信失敗、クレートの未確定な変更などで導入できない場合、通常更新はCargoを起動せず、導入済みの実行ファイルか従来のuv経路で後続工程を続ける。
 開発中のビルドはクレートのディレクトリから明示的に`cargo build --locked`を使う。
 バイナリを利用できない直接導入やClaude Codeクラウドでは、uvから起動できる設定を残す。
 
@@ -168,9 +168,9 @@ Codexは共有対象を写した`.mcp.codex.json`、Agent Pluginsは同じ原本
 Codexは配布内容を照合するため、起動で増えるキャッシュを配布rootに置くとフックが変更済みになる。
 `agent-toolkit/hooks/hooks.codex.json`のコマンドをPOSIXで直接起動する場合も、ユーザーキャッシュの`agent-toolkit/launch-uv-cache`を使う。
 専用キャッシュにはPythonの探索結果程度しか入らず、整理の対象にしない。
-agents_serverが配布rootを複製する時は、旧版が配布root内に作った`.launch-uv-cache`を引き続き除外する。
+agents_serverが配布rootを複製する時は、従来の起動部分が配布root内に作った`.launch-uv-cache`を引き続き除外する。
 共有依存環境の内側syncは通常キャッシュを使う。
-起動中のプロセスは起動時の設定を使うため、活動中セッションを停止せず、再接続後の通常更新で旧版の配布物を回収する。
+起動中のプロセスは起動時の設定を使うため、活動中セッションを停止せず、再接続後の通常更新で古いバージョンの配布物を回収する。
 
 更新中のpost-applyは、失敗と手動操作が必要な案内を端末に表示し、工程名・所要時間・成功時の集計は永続ログに残す。
 次の更新では、完了と自動再試行の明細は永続ログに残し、uvキャッシュのロック待ちは1行で案内する。

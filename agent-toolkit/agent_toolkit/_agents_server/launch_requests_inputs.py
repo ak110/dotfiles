@@ -114,7 +114,7 @@ def _input_contract_guidance(task_document: pathlib.Path) -> str:
 
 
 def resolve_input_contracts(task_document: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
-    """役割と同じ版の、入力説明を所有する契約と節を返す。 pyfltr: allow-comment
+    """役割文書と同じ配布物の入力説明を所有する契約と節を返す。 pyfltr: allow-comment
 
     契約は役割文書と同じplugin rootで役割を`起動対象:`に挙げる文書とする。`<役割名>.parent.md`は入力の節、
     手順書は`起動対象:`の直前の見出しの節を示す。

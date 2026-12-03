@@ -14,7 +14,7 @@
 - `termination_evidence`: `agent-toolkit/agent_toolkit/_hooks/termination_evidence.py`が、作業の対象と判断の根拠を作業単位で保持する。
   PreToolUse、PostToolUse、UserPromptSubmitが、成果作業、未完了の呼び出し、人間の原入力を更新する。
   完了手順書の全文取得・digest・圧縮後の読込資格・省略資格は保持しない。
-  解決済みの呼び出しや入力は更新のたびに除外し、版や形式が合わない値は診断を残す。
+  解決済みの呼び出しや入力は更新のたびに除外し、バージョンや形式が合わない値は診断を残す。
   別の会話から継承した値は`session_id`の一致を確認してから使う。
   - 作業の名指し: `named_work`はユーザーの明示の起動（`/atk-mode <作業>`か`/<作業>`）だけで上書きし、エージェントによる対象スキルの起動（`implement`の手順が使う`add-awi-by-user`など）では変えない。
     `implement`の保留解除の後の完了報告の案内（`implement_completion.py`）、WI受付の編集境界の通知（`intake_edit.py`）、完了報告の後の自動終了の要求（`completion_exit_gate.py`）が使う。
@@ -31,4 +31,4 @@
     同じターンIDを持つ別の通知で本文と由来を上書きしない。
     ターン途中の`queued_command`は`transcript_path`の`queued_offset`から取り込み、`origin.kind=human`だけを人間入力にする。
     `--context`は現在の`session_id`と`work_id`を返し、人間入力を観測した場合だけ`input_id`と`quote`へ値を入れる。
-    状態が無い、別会話や旧版である、現在のメインでない、作業も原入力も無い場合は取得を拒否する。
+    状態が無い、別会話の状態か従来形式である、現在のメインでない、作業も原入力も無い場合は取得を拒否する。

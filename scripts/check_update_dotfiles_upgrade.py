@@ -415,7 +415,7 @@ def run_upgrade_check(
     keep_verification_root: bool = False,
     old_ref: str | None = None,
 ) -> None:
-    r"""ローカルremoteを用いて旧版から現行版への更新を終了まで検証する。
+    r"""ローカルremoteから更新元コミットを導入し、検証対象コミットへの更新を最後まで試す。
 
     検証はユーザーの永続状態を前後で変えないことも成功条件とする。
     `keep_verification_root`は、job終了時に破棄される使い捨てのCI runnerで検証rootの削除を省く。
@@ -429,7 +429,7 @@ def run_upgrade_check(
         and os.environ.get("RUNNER_OS") == "Windows"
     ):
         raise UnsafeWindowsUpgradeEnvironment(
-            "Windowsの旧版更新検証は、HOMEを分けてもWinGetなどのユーザー単位の登録を共有し、実環境を変更し得るため開始しない。"
+            "Windowsの更新経路の検証は、HOMEを分けてもWinGetなどのユーザー単位の登録を共有し、実環境を変更し得るため開始しない。"
             "使い捨てのGitHub-hosted Windows CIの update-dotfiles-upgrade (windows) ジョブで実行してください。"
         )
     # 名前解決は親のmiseのshimを返し得るため、このスクリプトを起動したuv本体を環境変数`UV`から取る。
@@ -446,7 +446,9 @@ def run_upgrade_check(
         else _git_value(source_repo, "rev-parse", "--verify", "--end-of-options", f"{old_ref}^{{commit}}", runner=runner)
     )
     if old_oid == current_oid:
-        raise UpgradeCheckError("更新元と更新先が同じcommitのため更新を検証できない。更新先より前の版を指定してください。")
+        raise UpgradeCheckError(
+            "更新元と更新先が同じcommitのため更新を検証できない。更新先より前のコミットを指定してください。"
+        )
     print(f"更新検証を開始する: old={old_oid} current={current_oid}")
 
     if platform_name == "windows" and registry is None:
@@ -695,9 +697,7 @@ def _perform_isolated_upgrade(
     run_command(("git", "clone", "--branch", _BRANCH, bare_repo, checkout), runner=runner)
     env = isolated_environment(home, pathlib.Path(uv_path), platform_name, temp_root)
     _verify_upgrade_environment(temp_root.resolve(), env, platform_name)
-    # 検証を起動したuvが導入したPython（現行の`.python-version`の版）は検証homeからも選択できる。
-    # 版を固定しない旧版のuv環境構築はその中で最新の版を選ぶため、旧版のlockがwheelを持たない新しい版で
-    # 旧版を構築してしまう。旧版を使っていた時点の状態を再現するため、初期適用だけ旧版の基準版へ固定する。
+    # 更新元のlockに対応するwheelが無いPythonをuvが選ばないよう、初期適用だけ固定する。  pyfltr: allow-comment
     initial_env = dict(env)
     if (pin := old_python_pin(source_repo, old_oid, runner=runner)) is not None:
         initial_env["UV_PYTHON"] = pin
@@ -705,11 +705,11 @@ def _perform_isolated_upgrade(
     try:
         run_command(initial_apply, cwd=checkout, env=initial_env, runner=runner)
     except UpgradeCheckError as first_error:
-        # 旧版の後処理には、並行起動の競合で不定期に失敗し、同じ検証homeでの再実行で回復する版がある。
-        # 旧版のcommitは固定で現行版の変更では直らないため、同じ旧版で1回だけ再試行する。
-        # 再試行でも失敗した場合は旧版の状態があることを確かめられないため、更新を検証せずに失敗とする。
+        # 更新元の並行起動の競合は検証対象で直せないため、同じ検証homeで1回だけ再試行する。  pyfltr: allow-comment
         print(
-            redact_secrets(f"旧版{old_oid}の初期適用に失敗したため、同じ旧版で1回だけ再試行する。元の診断: {first_error}"),
+            redact_secrets(
+                f"更新元コミット{old_oid}の初期適用に失敗したため、同じコミットで1回だけ再試行する。元の診断: {first_error}"
+            ),
             file=sys.stderr,
         )
         try:
@@ -717,19 +717,19 @@ def _perform_isolated_upgrade(
         except UpgradeCheckError as error:
             old_time = _git_value(source_repo, "show", "-s", "--format=%cI", old_oid, runner=runner)
             raise UpgradeCheckError(
-                "旧版の初期適用が1回の再試行でも失敗し、現行版への更新は未実行である。"
-                f"旧版commit={old_oid}、旧版commit時刻={old_time}、現行commit={current_oid}、"
-                "旧版自身に後で修正された不具合がある場合、同じ現行commitで再実行しても同じ旧版が選ばれるため解消しない。"
-                "旧版から現行commitまでのgit logで失敗した工程の修正commitを探し、"
-                "更新元として修正を含む公開版を指定して検証すると、旧版の初期適用を再確認できる。"
-                "修正が見つからず旧版自身の問題でない場合は、子の出力にある問題を解消して再実行する。"
+                "更新元の初期適用が1回の再試行でも失敗し、検証対象への更新は未実行である。"
+                f"更新元コミット={old_oid}、更新元コミット時刻={old_time}、検証対象コミット={current_oid}。"
+                "更新元の不具合が後で修正されている場合、同じ検証対象で再実行しても同じ更新元が選ばれるため解消しない。"
+                "更新元から検証対象までのgit logで該当工程の修正コミットを探す。"
+                "修正を含む公開コミットを更新元に指定すると、初期適用を再確認できる。"
+                "更新元自体の不具合でなければ、子プロセスの出力にある問題を解消して再実行する。"
                 f"元の診断: {error}"
             ) from error
     run_command(("git", "--git-dir", bare_repo, "update-ref", f"refs/heads/{_BRANCH}", current_oid), runner=runner)
     _verify_upgrade_environment(temp_root.resolve(), env, platform_name)
     register_upgrade_checkout(checkout, env, platform_name)
     verify_upgrade_inputs(temp_root.resolve(), checkout, bare_repo, env, platform_name, runner=runner)
-    # 初期適用した旧版の警告は、現行版の更新の判定から分離する。
+    # 初期適用の警告は、検証対象への更新の判定から分離する。
     for log in home.rglob("update-dotfiles.log*"):
         if log.is_file():
             log.unlink()
@@ -737,7 +737,7 @@ def _perform_isolated_upgrade(
     verify_update_logs(home, stdout=updated.stdout, stderr=updated.stderr, platform_name=platform_name)
     actual_oid = _git_value(checkout, "rev-parse", "HEAD", runner=runner)
     verify_updated_oid(actual_oid, current_oid)
-    print(f"旧版更新経路を確認した: {old_oid} -> {actual_oid}")
+    print(f"更新経路を確認した: {old_oid} -> {actual_oid}")
 
 
 _LEGACY_ANTIGRAVITY_UPDATE_WARNING = "Antigravityのプラグインを更新しました。新しいagyセッションで反映を確認してください。"
@@ -799,14 +799,14 @@ def _is_expected_log_warning(message: str, home: pathlib.Path, platform_name: st
 
     許容しない警告は全て検証失敗とし、警告一般の検出は保つ。
     """
-    # 旧版から現行版への更新では配布物の版が必ず変わるため、dotfilesユーザー向けの更新案内が毎回出る。
+    # 比較用の更新では配布物のバージョンが変わるため、dotfilesユーザー向けの更新案内が毎回出る。
     if message == _LEGACY_ANTIGRAVITY_UPDATE_WARNING:
         return True
     if message == _CODEX_HOOK_TRUST_NOTICE:
         return platform_name != "linux"
     # 隔離homeへUSERPROFILE等を差し替えると、ランナー本来のユーザーPATHの`%USERPROFILE%`などを含む項目が
     # 隔離home配下へ展開され、実在しない項目として報告される。展開先が隔離home配下の項目だけを許容する。
-    # 検証はmiseを有効化しないPATHで動くため、ランナーに導入済みの同名コマンドがmise管理版より先に見つかる。
+    # 検証はmiseを有効化しないPATHで動くため、ランナーに導入済みの同名コマンドがmiseで管理するコマンドより先に見つかる。
     # 隔離home外の導入物への削除案内だけを許容し、隔離home内の導入物（dotfilesが作ったもの）の警告は失敗とする。
     if (match := _SHADOWING_INSTALL.match(message)) is not None:
         found = os.path.normcase(os.path.normpath(match["found"]))
@@ -890,7 +890,7 @@ def main() -> int:
     except (OSError, ValueError, UpgradeCheckError) as error:
         old_argument = f' --old-ref "{args.old_ref}"' if args.old_ref is not None else ""
         print(
-            f"update-dotfiles旧版更新検証に失敗した: {redact_secrets(str(error))}。上記の対処を行い、"
+            f"update-dotfilesの更新経路の検証に失敗した: {redact_secrets(str(error))}。上記の対処を行い、"
             "uv run --no-cache --script scripts/check_update_dotfiles_upgrade.py "
             f'--platform {args.platform} --repo "{args.repo}"{old_argument}'
             "を再実行してください。解消しない場合はこの失敗ログをdotfilesの作者へ報告してください。",

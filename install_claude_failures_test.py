@@ -144,7 +144,7 @@ def test_failed_toolkit_update_keeps_retired_rules(
     tmp_path: pathlib.Path,
     raw_base_url: str,
 ) -> None:
-    """新しいagent-toolkitを導入できずに止まった時は、旧版で使っていた常時規範を削除しない。"""
+    """新しいagent-toolkitを導入できずに止まった時は、従来の常時読み込む規範を削除しない。"""
     home = tmp_path / "home"
     home.mkdir()
     stub_bin, stub_log = make_command_stubs(tmp_path)
@@ -171,7 +171,7 @@ def test_failed_toolkit_update_keeps_retired_rules(
 
 @pytest.mark.parametrize("kind", installer_runners())
 def test_failed_codex_toolkit_update_keeps_retired_rules(kind: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
-    """Claude Code側の更新が通ってもCodex側のagent-toolkitを導入できずに止まった時は、旧版の常時規範を削除しない。"""
+    """Claude Code側の更新が通ってもCodex側のagent-toolkitを導入できずに止まった時は、従来の常時読み込む規範を削除しない。"""
     home = tmp_path / "home"
     home.mkdir()
     stub_bin, stub_log = make_command_stubs(tmp_path)
@@ -251,7 +251,7 @@ def test_successful_install_removes_retired_rules_and_keeps_user_rules(
         claude / "rules-stage" / "agent-toolkit.old.123" / "01-agent.md",
     ]
     kept_files = [claude / "rules" / "myprojects.md", claude / "CLAUDE.md"]
-    # 旧版の配置先がリンクの場合は、リンク先を辿らずリンク自体を削除する。
+    # 従来の常時規範の配置先がリンクの場合は、リンク先を辿らずリンク自体を削除する。
     link_target = tmp_path / "outside" / "01-agent.md"
     for path in (*retired_files, *kept_files, link_target):
         path.parent.mkdir(parents=True, exist_ok=True)

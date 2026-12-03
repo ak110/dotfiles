@@ -36,7 +36,8 @@
      同じ宛先を更新する場合は`--target-repo <宛先worktree>`でも宛先worktreeを指定できる。
      宛先リポジトリを変える場合は、原稿のfrontmatterの`target_repo`を新しい宛先の識別子（例: `github.com/org/new-repo`）にする。
      新しい宛先worktreeで`atk wi edit <ファイル名> --dry-run --body-file <原稿の絶対パス> --draft-base <宛先ブランチ> <完全OID>`を実行する（`--target-repo`は付けない）。
-     本保存は同じ入力から`--dry-run`だけを外し、新しい宛先と版を読み戻す。
+     本保存は同じ入力から`--dry-run`だけを外す。
+     保存後のWIを読み戻し、宛先と`target_commit`が調査基点の指定と一致することを確かめる。
    - `source`は`agent-toolkit:draft-wi/references/origin-and-approval.md`「由来と`source`」で決め、原稿のfrontmatterに指定済みなら`--source`を省く。
    - UWIの新規では`--type=uwi`と、その問いに必要な回答形式の指定を加える。
    - 作業用の抽出先を固定する場合は`--opening-output <抽出先の絶対パス>`を付け、複数原稿では`--body-file`と同じ順に反復する。
@@ -151,7 +152,7 @@
 ### 投入
 
 1. 保存してよい状態かを確かめる。
-   調べ直した版は、dry-runと同じ`--draft-base`を本保存にも渡す。
+   調べ直した宛先ブランチとコミットは、dry-runと同じ`--draft-base`の引数として本保存にも渡す。
    原要求の検収対象では、保存を認可されている検収者が、合格した原稿そのものを変更せずに保存する。
    検収の合格は保存の認可ではない。
    検収者に保存の認可が無い場合は、認可された保存担当が判定と原稿の所在を受け取り、その原稿を変更せずに保存する。

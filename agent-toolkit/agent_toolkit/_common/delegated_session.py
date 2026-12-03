@@ -29,8 +29,8 @@ PLUGIN_ROOT_ENV = "AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT"
 CALLER_PLUGIN_ROOT_ENV = "AGENT_TOOLKIT_CALLER_PLUGIN_ROOT"
 """`agents_server`の転送側が管理サービスへ渡す、接続元の配布物の絶対パス。
 
-共有の管理サービスは最も新しい世代が受け付けるため、委譲元のCLIより新しい版で委譲先が動く場合がある。
-管理サービスはこの値で版の差を検出し、委譲先へ委譲元の起動部分を伝える。pyfltr: allow-comment
+共有の管理サービスは最も新しい世代が受け付けるため、委譲先のCLIのバージョンが委譲元より新しい場合がある。
+管理サービスはこの値でバージョンの差を検出し、委譲先へ委譲元の起動部分を伝える。pyfltr: allow-comment
 """
 
 FINAL_RESPONSE_NOTICE = (

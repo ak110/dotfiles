@@ -18,7 +18,7 @@ Claude Code 2.1.251で検証した。
 ## agent-toolkit/skills/host-claude-code/references/delegation.md：完了通知と中継の実行順：2026年8月（同一セッション内の再開）
 
 Claude Code 2.1.241で、同一セッション内の起動元が保持した機械可読識別子を再開対象へ用いた構成では、再開後の完了報告を起動元が受け取れることを実際に動かして確かめた。
-再確認では`claude --version`で前提版数を記録し、完了通知に含まれる識別子と`SendMessage`の終了状態を比べる。
+再確認では`claude --version`で前提バージョンを記録し、完了通知に含まれる識別子と`SendMessage`の終了状態を比べる。
 Claude Code 2.1.241で検証した設定は、対象キーを含まない一時JSONを`--settings`へ指定した。
 `--setting-sources project,local`でユーザー設定を読み込まず、プロセス側で`env -u CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`を前置した。
 初期化イベントで`SendMessage`と`ListAgents`の公開を確認し、両toolの実呼び出しが成功した。
@@ -31,7 +31,7 @@ Claude Code 2.1.241で検証した設定は、対象キーを含まない一時J
 ## agent-toolkit/skills/host-claude-code/references/delegation.md：起動パラメーター：2026年9月27日
 
 2026-09-27、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>で、forkのバックグラウンド実行、完了通知、forkからの再委譲制限とfork modeを設定しない場合の値を確認した。
-同版の対話セッションで`Agent`を`subagent_type: "fork"`として起動した観測では、`SubagentStart`が委譲先規範を追加した。
+同じバージョンの対話セッションで`Agent`を`subagent_type: "fork"`として起動した観測では、`SubagentStart`が委譲先規範を追加した。
 再検証は対話と`-p`のそれぞれでfork modeを確認し、forkの起動結果、規範の配送および完了通知を比べる。
 
 ## agent-toolkit/skills/host-codex/SKILL.md：ツール名の読み替え：2026年9月21日
@@ -42,7 +42,7 @@ Claude Code 2.1.241で検証した設定は、対象キーを含まない一時J
 `send_message`は稼働中の主体への追加配送、`followup_task`は同じ主体の継続、`wait_agent`は終了待機、`interrupt_agent`は中断を担う。
 agent-toolkitのCodex hookを実起動したテストでは共通の`rules-subagent.md`が追加され、Claude Code固有の`rules-subagent.claude-code.md`は追加されない。
 agents_serverの通常委譲も共通規範を持つ一方、軽量な探索・書き込み・shell promptは持たない。
-再検証では`codex --version`で対象版を記録する。
+再検証では`codex --version`で対象バージョンを記録する。
 `rules_context_codex.main`へ`SubagentStart`を入力するテストと、`_agents_server/launch_prompts.py`の通常・軽量promptのテストを実行する。
 生成したCodex hook manifestの`SubagentStart`起動コマンドも実行し、共通規範、ホスト固有規範および軽量委譲の境界を確認する。
 

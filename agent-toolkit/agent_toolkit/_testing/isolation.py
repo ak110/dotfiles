@@ -22,7 +22,7 @@
 （pyfltrのユーザーキャッシュ配下）も変わり、worker同士が互いの解放を待つため、収集区間に限る。
 
 環境変数`AGENT_TOOLKIT_TEST_GIT`へGitの実行ファイルの絶対パスを指定すると、テストへ渡すPATHの先頭へ
-そのGitを`git`の名前で置く。実Gitを起動するテストを、開発用Gitと異なる版（agent-toolkitが対応する最低版など）で
+そのGitを`git`の名前で置く。実Gitを起動するテストを、開発用Gitとは異なるバージョン（agent-toolkitが対応する最低バージョンなど）で
 実行するために使う。
 
 パッケージを取得して起動するツール（uv、pnpmの`dlx`、corepackなど）を実際に動かすテストは、
@@ -221,7 +221,7 @@ def build_isolated_path(path_value: str, link_root: pathlib.Path) -> str:
 def build_test_git_directory(git: str, link_root: pathlib.Path) -> pathlib.Path:
     """`git`が指す実行ファイルを`git`の名前で解決できるディレクトリを作成し、そのパスを返す。
 
-    指定先が実行できない場合は、開発用Gitで実行した結果を指定版の結果と取り違えないよう、テストを始めずに失敗させる。
+    指定先が実行できない場合は、開発用Gitで実行した結果を指定したGitでの結果と取り違えないよう、テストを始めずに失敗させる。
     """
     executable = pathlib.Path(git)
     if not executable.is_absolute() or not executable.is_file() or not os.access(executable, os.X_OK):

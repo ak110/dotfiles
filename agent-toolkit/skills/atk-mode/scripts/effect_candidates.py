@@ -157,9 +157,9 @@ def _development_versions(
     catalogs: Mapping[str, Mapping[str, tuple[Release, ...]]],
     plugins: frozenset[str],
 ) -> dict[str, str]:
-    """記録に現れた開発版を、配布元のリポジトリの履歴で一意に定まるcommitへ解決する。
+    """記録に現れた開発バージョンを、配布元のリポジトリの履歴で一意に定まるcommitへ解決する。
 
-    解決できない開発版は対応に含めず、呼出し側で稼働の根拠から外す。pyfltr: allow-comment
+    解決できない開発バージョンは対応に含めず、呼出し側で稼働の根拠から外す。pyfltr: allow-comment
     """
     resolved: dict[str, str] = {}
     for repo in plugins:

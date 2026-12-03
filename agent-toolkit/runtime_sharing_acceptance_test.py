@@ -186,7 +186,7 @@ def test_real_shared_environment_offline_public_entries_and_current_code(tmp_pat
     assert "config" in prepared_cli.stdout
     assert "共有依存環境を準備してから起動します" in prepared_cli.stderr
     assert plugin_environment.prepared_python(second, environment) is not None
-    # 更新版のキーが変わっても、旧版の環境とコードは残る。
+    # 更新先の依存キーが変わっても、更新元の環境とコードは残る。
     assert plugin_environment.prepared_python(first, environment) is not None
     assert (
         json.loads(_run([sys.executable, str(first / "scripts/launch.py"), "probe.py"], environment, tmp_path).stdout)["label"]

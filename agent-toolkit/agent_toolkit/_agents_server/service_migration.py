@@ -96,7 +96,7 @@ def _initialize(peer: Any) -> None:
 def request(caller: runtime_environment.CallerContext, message: dict) -> dict:
     params = message.get("params")
     meta = params.get("_meta") if isinstance(params, dict) else None
-    # pyfltr: allow-comment 新方式の要求より先にinitializeを送ると、その接続がハンドシェイク方式に固定される。
+    # pyfltr: allow-comment 移転用の制御要求より先にinitializeを送ると、その接続がハンドシェイク方式に固定される。
     handshake = not (isinstance(meta, dict) and PROTOCOL_VERSION_META_KEY in meta)
     sending = False
     try:

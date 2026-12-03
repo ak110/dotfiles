@@ -593,7 +593,7 @@ def _parent_pids(pids: set[int]) -> dict[int, int]:
         except psutil.AccessDenied:
             # 他ユーザーの/proc/<pid>を読めない環境（hidepid=1）では一括取得が失敗するため、読めるプロセスだけで作る。
             pass
-    # psutilの版が変わって非公開関数が無い場合も、公開APIだけで作る。
+    # psutilのバージョンが変わって非公開関数が無い場合も、公開APIだけで作る。
     result: dict[int, int] = {}
     for pid in psutil.pids():
         with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):

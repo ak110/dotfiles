@@ -77,4 +77,4 @@ Codex CLI 0.164.0の実機観測では、共有daemonへ接続したidleのTUI�
 TUIを閉じる前後で`codex queue`を実行し、rolloutの`task_started`・`task_complete`を比べる。
 購読者の判別手段の有無は`codex app-server generate-json-schema --out <ディレクトリ>`のClientRequestで確かめる。
 実上限からの解除時刻での再開は観測していない。
-Codexがthreadの購読者を判別できる公開手段、またはMCPプロセスへ起動元のthreadを渡す手段を提供した版では、同じ方式を再評価できる。
+Codexがthreadの購読者を判別できる公開手段、またはMCPプロセスへ起動元のthreadを渡す手段を提供したら、同じ方式を再評価できる。

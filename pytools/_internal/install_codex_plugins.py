@@ -297,7 +297,7 @@ def _install_hook_wrapper(root: Path) -> bool:
 def _saved_cache_root(marketplace_name: str, plugin_name: str) -> Path:
     """CLI更新中に旧versionを退避する場所を返す。
 
-    cacheと同じ`CODEX_HOME`の配下に置き、通常は版ディレクトリの名前の変更だけで退避・復元する。
+    cacheと同じ`CODEX_HOME`の配下に置き、通常はプラグインのバージョンディレクトリの名前の変更だけで退避・復元する。
     場所を固定し、中断した実行が残した退避は次回の実行が戻す。
     """
     return _codex_home() / ".dotfiles-plugin-cache-saved" / marketplace_name / plugin_name
@@ -311,7 +311,7 @@ def _sync_local_plugin(
     current: dict[str, Any] | None,
     notices: list[post_apply_outcome.PostApplyNotice],
 ) -> tuple[bool, bool]:
-    """Local marketplaceのpluginを目標版へ同期し、変更の有無を返す。"""
+    """Local marketplaceのpluginを指定のバージョンへ同期し、変更の有無を返す。"""
     cache_root = _codex_home() / "plugins" / "cache" / marketplace_name / plugin_name
     saved_root = _saved_cache_root(marketplace_name, plugin_name)
     try:
@@ -361,15 +361,15 @@ def _sync_local_plugin(
                     f"Codex plugin更新後の旧cache復旧に失敗。退避先を保持: {saved_root}: {error}。{_SAVED_CACHE_RETRY}"
                 ) from error
         if kept := codex_plugin_cache.retire_shadowing_versions(cache_root, version):
-            # 旧版を選ぶ間は導入した版のhookを信頼できないため、信頼の更新と`/hooks`の案内を行わない。  # pyfltr: allow-comment
+            # 更新前のキャッシュを選ぶ間は信頼の更新も`/hooks`の案内も行わない。  # pyfltr: allow-comment
             notices.append(codex_plugin_cache.shadowing_notice(plugin_id, version, kept))
             if toolkit_plugin:
                 _remove_legacy_links(root)
             return True, True
-        # 戻す前に照合すると、Codexが戻した旧版を選ぶ状態を見逃す。  # pyfltr: allow-comment
+        # 戻す前に照合すると、復元したキャッシュをCodexが選ぶ状態を見逃す。  # pyfltr: allow-comment
         _verify_expected_state(plugin_id, version)
     if toolkit_plugin:
-        # 版が変わらない実行でも、導入済みの実体が配布元と同じ内容なら信頼を更新する。  # pyfltr: allow-comment
+        # 同じバージョンでも、導入済みの実体が配布元と同じ内容なら信頼を更新する。  # pyfltr: allow-comment
         expected_bundle = codex_hook_trust.installed_bundle(
             _plugin_source(root, marketplace_name, plugin_name), cache_root / version
         )
@@ -406,13 +406,13 @@ def _remove_unused_plugins() -> post_apply_outcome.PostApplyOutcome:
                 log_format.format_status(
                     plugin_id,
                     "plugin一覧の構造が不正なためスキップ。導入済みpluginを保持して処理は継続します。"
-                    "codex plugin list --jsonの出力とCodexの版を添えてdotfilesの作者へ報告してください。",
+                    "codex plugin list --jsonの出力とCodexのバージョンを添えてdotfilesの作者へ報告してください。",
                 )
             )
             continue
         if installed is None:
             continue
-        # removeも旧版と同じくplugin実体を回収するため、参照し得るCodexが稼働中なら更新と同じく延期する。
+        # removeもキャッシュ整理と同様に実体を回収するため、参照し得るCodexが稼働中なら延期する。
         if running := codex_plugin_cache.codex_sessions_using_plugin():
             running_text = codex_processes.format_running_processes(running)
             logger.warning(

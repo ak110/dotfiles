@@ -47,7 +47,7 @@ def enabled_version(installed: list[object], plugin_id: str) -> str | None:
 
 
 def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path, tag: str) -> Path | None:
-    """Codexが参照する有効版pluginキャッシュ内の起動スクリプトのパスを返す。"""
+    """Codexで有効なプラグインのキャッシュ内の起動スクリプトのパスを返す。"""
     codex = common.resolve_executable("codex")
     if codex is None:
         logger.info(
@@ -95,7 +95,7 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
     version = enabled_version(installed, plugin_id)
     if version is None:
         logger.info(
-            log_format.format_status(tag, "Codex plugin の有効版が無いためCodex分を除外。未導入のため対応不要"),
+            log_format.format_status(tag, "有効なCodex pluginが無いためCodex分を除外。未導入のため対応不要"),
         )
         return None
     codex_home = Path(os.environ.get("CODEX_HOME", install_codex_plugins.CODEX_HOME))
@@ -103,8 +103,8 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
         logger.warning(
             log_format.format_status(
                 tag,
-                f"Codex pluginの版がキャッシュの単一ディレクトリ名ではありません: plugin={plugin_id}。"
-                "plugin一覧の版と導入状態を修復してから`update-dotfiles`を再実行する",
+                f"Codex pluginのバージョンがキャッシュの単一ディレクトリ名ではありません: plugin={plugin_id}。"
+                "plugin一覧のバージョンと導入状態を修復してから`update-dotfiles`を再実行する",
             )
         )
         return None
@@ -114,7 +114,7 @@ def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path
         logger.warning(
             log_format.format_status(
                 tag,
-                f"Codex配布物が欠損: plugin={plugin_id}、有効版={version}、期待相対パス={relative_path}、"
+                f"Codex配布物が欠損: plugin={plugin_id}、有効なバージョン={version}、期待相対パス={relative_path}、"
                 f"解決先={candidate}。既存のplugin導入・更新経路で配布物を回復してから`update-dotfiles`を再実行する",
             )
         )
@@ -230,7 +230,7 @@ def cleanup_prepared(prepared: PreparedTargets, *, approved_commands: Sequence[S
     """実際に準備した全有効rootの依存環境を保持し、full更新後の旧資源を回収する。
 
     準備に成功しても承認されなかったrootの環境は保持し、更新器の登録は行わない。
-    旧形式の対象が登録されている間は、その版のhookとMCPが使う共有環境を特定できないため、共有環境を回収しない。
+    旧形式の対象が登録されている間は、その配布物のhookとMCPが使う共有環境を特定できないため、共有環境を回収しない。
     """
     started = time.monotonic()
     commands = prepared.commands
@@ -251,7 +251,8 @@ def cleanup_prepared(prepared: PreparedTargets, *, approved_commands: Sequence[S
                         plugin_environment.register_source(root, target, os.environ, python_executable=Path(command[0]))
         if prepared.legacy:
             logger.info(
-                "旧形式の版が登録されているため共有環境の回収を延期: %s。登録が新しい版へ移った後のupdate-dotfilesで回収します",
+                "旧形式の配布物が登録されているため共有環境の回収を延期: %s。"
+                "登録が現行形式の配布物へ移った後のupdate-dotfilesで回収します",
                 ", ".join(log_format.home_short(target) for target in prepared.legacy),
             )
         elif commands:
@@ -316,7 +317,7 @@ def agent_toolkit_targets(
     codex_relative: Path,
     tag: str,
 ) -> list[Path]:
-    """Claude CodeとCodexが実際に参照するagent-toolkitの版の中のファイルを重複なく列挙する。"""
+    """Claude CodeとCodexが実際に参照するagent-toolkitの配布物内のファイルを重複なく列挙する。"""
     claude = claude_plugin_scripts(
         installed_plugins_path,
         plugin_id=_AGENT_TOOLKIT_ID,
@@ -369,7 +370,7 @@ def claude_plugin_scripts(
             logger.warning(
                 log_format.format_status(
                     tag,
-                    f"Claude Code配布物が欠損: plugin={plugin_id}、版={entry.get('version', '不明')}、"
+                    f"Claude Code配布物が欠損: plugin={plugin_id}、バージョン={entry.get('version', '不明')}、"
                     f"期待相対パス={relative_path}、解決先={candidate}。"
                     "既存のplugin導入・更新経路で配布物を回復してから`update-dotfiles`を再実行する",
                 ),
@@ -411,8 +412,8 @@ def warmup(
 def _environment_key(root: Path, python: Path, *, target: Path, tag: str) -> Path | None:
     """配布rootの共有依存環境を返す。旧形式の依存定義と固定内容が残る配布rootはNone。  pyfltr: allow-comment
 
-    旧形式（配布rootにuvのプロジェクトを置いた版）は、その版自身の起動部分だけが準備できる。
-    更新に失敗して有効版が旧形式のまま残った場合に、更新後の起動部分で準備せず再更新を案内する。
+    旧形式（配布rootにuvのプロジェクトを置く形式）は、その配布物自身の起動部分だけが準備できる。
+    更新に失敗して有効な配布物が旧形式のまま残った場合に、更新後の起動部分で準備せず再更新を案内する。
     """
     try:
         return plugin_environment.project_environment(root, os.environ, python_executable=python)

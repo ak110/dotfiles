@@ -29,7 +29,7 @@ dotfiles固有の運用（配布先の構成、個人の命名規則など）を
   新しいツール名を対象にする時は、`share/claude_settings_json_managed.posix.json`と`share/claude_settings_json_managed.win32.json`の`matcher`を確かめる。
 - `hooks.json`と`share/claude_settings_json_managed.*.json`が指すスクリプトの改名・移動・削除は、起動パスの互換性維持に従う。
   定義は`agent-basics:agent-document-standards/references/claude-hooks.md`「hookスクリプトの基本プロトコル」にある。
-  配布先で導入エラーになる配置は新しい配布物に残さず、以前のバージョンの実体の保持か更新時の移行処理で、旧方式の呼び出しを保つ。
+  配布先で導入エラーになる配置は新しい配布物に残さず、以前のバージョンの実体の保持か更新時の移行処理で、更新前の配置を参照する呼び出しを保つ。
 - 同じイベントへhookを足す時のエントリーポイントの集約（同節）は、matcherの条件が互いに重ならない登録なら満たすものとして扱う。
   入力契約の違いなどで統合が難しい時は、理由を書いてエントリを分ける。
 
