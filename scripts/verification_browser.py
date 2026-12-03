@@ -43,6 +43,12 @@ _SESSIONS_DETAIL = (
         "test_focused_session_control_survives_append[body-link]",
     )
     + _SESSIONS_NAVIGATION
+    + _nodes("sessions_wi_reference", "test_session_reference_links_are_independent_on_touch")
+    + _nodes(
+        "sessions",
+        "test_closed_tool_summaries_show_distinct_name_suffixes[320]",
+        "test_closed_tool_summaries_show_distinct_name_suffixes[1280]",
+    )
 )
 _WI_CREATE = _nodes(
     "wi_mutation",

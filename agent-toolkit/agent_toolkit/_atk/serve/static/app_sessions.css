@@ -226,6 +226,9 @@
 @media (max-width: 480px) {
   #screen-sessions .event:not([open]) > summary .event-time:has(.event-time-short) > :first-child { display: none; }
   #screen-sessions .event:not([open]) > summary .event-time-short { display: inline; }
+  #screen-sessions .kind-tool_call:not([open]) > summary:has(.event-input-summary a) > .event-name:not(:has(a)) {
+    flex-shrink: 1;
+  }
   #screen-sessions .event:not([open]) > summary :is(.event-name, .event-input-summary):has(a) {
     flex: 1 1 auto;
     min-inline-size: 2rem;
@@ -246,6 +249,9 @@
   }
 }
 @media (max-width: 360px) {
+  #screen-sessions .kind-tool_call:not([open]) > summary:has(.event-input-summary a) {
+    column-gap: var(--space-1);
+  }
   #screen-sessions .kind-user_report:not([open]) > summary .event-kind {
     flex: 0 1 auto;
     min-inline-size: 0;
