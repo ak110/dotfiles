@@ -62,7 +62,7 @@ def excluded_path(path: pathlib.Path) -> bool:
 
 
 def remove_working_residue(working_main: pathlib.Path) -> None:
-    """指定計画のstemに対応する作業側の付随ファイルを削除する。  pyfltr: allow-comment
+    """指定計画のstemに対応する作業側の付随ファイルを削除する。
 
     これらは計画バンドルから除外されて`private-notes/plans/`へ移らないため、作業バンドルの回収と
     同じ時点で取り除く。stemに前方一致する名前だけを対象とするため、計画作成の排他に

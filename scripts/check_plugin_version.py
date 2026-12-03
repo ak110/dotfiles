@@ -129,7 +129,7 @@ def _version_numbers(version: str) -> tuple[int, ...]:
 
 
 def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | None = None) -> list[str]:
-    """検査を実行し、バージョンを据え置いたプラグインごとの失敗理由を返す。  pyfltr: allow-comment
+    """検査を実行し、バージョンを据え置いたプラグインごとの失敗理由を返す。
 
     前提となる操作の失敗は`CheckError`を送出する。
     """

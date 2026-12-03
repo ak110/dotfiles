@@ -1,4 +1,4 @@
-"""Claude Codeのplugin実体を参照する自ユーザーの稼働中プロセスを走査し、実体を回収してよいかを判定する。  pyfltr: allow-comment
+"""Claude Codeのplugin実体を参照する自ユーザーの稼働中プロセスを走査し、実体を回収してよいかを判定する。
 
 plugin cacheのバージョンディレクトリは、起動中のClaude Codeセッションと、そのセッションが起動したhook・MCPが参照し続ける。
 キャッシュの削除や、ファイルが欠けたキャッシュの削除と再導入は、この参照が終わったと判定できた実体に限る。
@@ -31,7 +31,7 @@ def cache_lock(plugin_directory: pathlib.Path) -> filelock.FileLock:
     # Windowsの表記の大小差でも、入れ子が同じ再入可能なインスタンスを取得する。
     directory = pathlib.Path(os.path.normcase(str(plugin_directory.resolve())))
     directory.parent.mkdir(parents=True, exist_ok=True)
-    # キャッシュを削除してもロック実体を消さない。入れ子の判定も同じ再入可能なロックを使う。  pyfltr: allow-comment
+    # キャッシュを削除してもロック実体を消さない。入れ子の判定も同じ再入可能なロックを使う。
     return filelock.FileLock(
         directory.parent / f".{directory.name}.dotfiles-cache.lock",
         timeout=10,
@@ -108,7 +108,7 @@ def holding_reasons(
     sessions_may_reference: bool = True,
     retired: bool = False,
 ) -> list[str]:
-    """`directory`を回収してはいけない理由を返す。空なら参照の終了を判定できている。  pyfltr: allow-comment
+    """`directory`を回収してはいけない理由を返す。空なら参照の終了を判定できている。
 
     次のいずれかに当たる間は保持する。
 

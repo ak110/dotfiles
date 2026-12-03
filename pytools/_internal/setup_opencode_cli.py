@@ -13,7 +13,7 @@ _SHIM_DIRECTORY_HINT = r"miseのshimディレクトリ（Linuxは`~/.local/share
 
 
 def find_launcher() -> Path | None:
-    """Mise shimを含むPATH上の`opencode`を返す。  pyfltr: allow-comment
+    """Mise shimを含むPATH上の`opencode`を返す。
 
     OpenCodeはmise管理のnodeに付属するnpmで導入するため、nodeの導入先がPATHに無いホスト
     （Windowsの既定、`mise activate`を使わないLinux）ではmise shimからだけ起動できる。

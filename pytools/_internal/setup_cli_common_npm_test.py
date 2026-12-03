@@ -234,7 +234,7 @@ def test_windows_keeps_link_placed_where_npm_writes_launcher(
 def test_posix_keeps_npm_link_repointed_to_other_script(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, target: str
 ) -> None:
-    """リンク先がpackage.jsonのbinと異なれば、npmの生成物とみなさない。  pyfltr: allow-comment
+    """リンク先がpackage.jsonのbinと異なれば、npmの生成物とみなさない。
 
     npmで導入したCLIを自動では削除しない。
     パッケージと一緒に消えるリンク先のスクリプトも、退避の対象として警告に示す。
@@ -282,7 +282,7 @@ def test_posix_keeps_npm_link_routed_through_users_selection_link(
 
 
 def test_posix_reports_npm_link_through_linked_prefix(monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    """npmのprefixがディレクトリのリンク先でも、npmが作った`bin/codex`を認識して案内する。  pyfltr: allow-comment"""
+    """npmのprefixがディレクトリのリンク先でも、npmが作った`bin/codex`を認識して案内する。"""
     npm = _install_global_npm(monkeypatch, tmp_path, windows=False)
     (tmp_path / "npm-link").symlink_to(npm.prefix)
     npm.npm = tmp_path / "npm-link" / "bin" / "npm"

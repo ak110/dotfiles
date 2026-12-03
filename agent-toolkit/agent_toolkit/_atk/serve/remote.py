@@ -43,7 +43,7 @@ TERMINATE_GRACE_TIMEOUT_SEC = 2.0
 _PYTHON_MINOR = "3.15"
 
 _PREPARE_TIMEOUT_SEC = 60.0
-# `uv python list`はPATH上の応答しないPythonで止まる。  pyfltr: allow-comment
+# `uv python list`はPATH上の応答しないPythonで止まる。
 # `uv run`は最初に見つけたPythonで起動できる。照会だけで操作全体の期限を費やさず、単発の`read`の30秒でも起動を試す時間を残す。
 _RESOLVE_TIMEOUT_SEC = 10.0
 
@@ -198,7 +198,7 @@ def _time_left(deadline: float, command: list[str]) -> float:
 
 
 async def _resolved_pythons(host: str, *, ssh_options: tuple[str, ...], deadline: float) -> typing.AsyncGenerator[str]:
-    """リモートに導入済みのCPython 3.15の正式リリースから最新を返す。  pyfltr: allow-comment
+    """リモートに導入済みのCPython 3.15の正式リリースから最新を返す。
 
     選ぶ単位はパッチバージョン（例: `3.15.2`）である。
 
@@ -239,7 +239,7 @@ async def _resolved_pythons(host: str, *, ssh_options: tuple[str, ...], deadline
 
 
 def _uv_run_python(python: str, *, offline: bool) -> list[str]:
-    """リモートヘルパーの依存を伴うPythonを`uv run`で起動するargv要素列を返す。  pyfltr: allow-comment
+    """リモートヘルパーの依存を伴うPythonを`uv run`で起動するargv要素列を返す。
 
     `uv run`は子の終了まで、使ったuvキャッシュの共有ロックを持つ。
     リモートが普段使うuvキャッシュを使うと、ヘルパーが動く間リモートの`uv cache prune`がロック待ちで保留され続けるため、
@@ -310,7 +310,7 @@ async def _attempts(host: str, ssh_options: tuple[str, ...], deadline: float) ->
 async def _launch(
     host: str, ssh_options: tuple[str, ...], program: list[str], *, timeout: float, request: str | None = None
 ) -> tuple[str, bytes]:
-    """単発SSHで起動したPythonのバージョンと標準出力を返す。  pyfltr: allow-comment
+    """単発SSHで起動したPythonのバージョンと標準出力を返す。
 
     `uv run`で起動したPythonへ`python -B`以降の`program`を渡す。
     単発のリクエストでは、同じリクエストの開始・結果の通知を標準エラー出力の独立した行から読む。
@@ -367,7 +367,7 @@ async def run_remote_helper(
     timeout: float,
     reuse_connection: bool = True,
 ) -> str:
-    """リモートヘルパーを単発SSHで起動し、標準出力をUTF-8文字列で返す。  pyfltr: allow-comment
+    """リモートヘルパーを単発SSHで起動し、標準出力をUTF-8文字列で返す。
 
     Pythonのバージョン、依存の取得、失敗、期限と停止の扱いは`_launch`に従う。
     ヘルパーを読み込んだ後、操作の開始と結果をリクエスト識別子付きで通知する。
@@ -464,7 +464,7 @@ async def start_resident_helper(
     logger: logging.Logger,
     label: str,
 ) -> tuple[asyncio.subprocess.Process, asyncio.Task[None]]:
-    """SSH越しの常駐ヘルパーの子プロセスと標準エラー出力の転写タスクを返す。  pyfltr: allow-comment
+    """SSH越しの常駐ヘルパーの子プロセスと標準エラー出力の転写タスクを返す。
 
     標準入力でRPCリクエストを送り、標準出力から行区切りJSONを読むため、3つの標準ストリームをパイプにする。
     ヘルパーは初回の一覧を1行のJSONで出力し、`asyncio`が標準で使う64KiBの上限を超えると`readline()`が例外を

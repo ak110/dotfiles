@@ -72,7 +72,7 @@ _AUTO_ENABLED_PLUGIN_IDS: frozenset[str] = frozenset(
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """Claude Code pluginをインストール・更新し、ユーザーへ案内する推奨コマンドを結果へ含める。  pyfltr: allow-comment
+    """Claude Code pluginをインストール・更新し、ユーザーへ案内する推奨コマンドを結果へ含める。
 
     管理対象pluginを目標のバージョンへ導入できない場合は警告してスキップする。有効・無効の設定不一致は失敗と数える。
     外部marketplaceのpluginの自動無効化（設定の書き換え）の失敗は失敗と数える。
@@ -200,7 +200,7 @@ def _sync_plugins(
     # user scope のバージョン辞書を取得
     installed = _extract_plugin_version_map(raw_data)
 
-    # plugin updateは同じバージョン内の変更を反映しないため、内容差があればinstallで同期する。  pyfltr: allow-comment
+    # plugin updateは同じバージョン内の変更を反映しないため、内容差があればinstallで同期する。
     is_directory_type = claude_marketplace.is_directory_type_registered()
     if is_directory_type and _remove_stale_source_environment(dotfiles_root):
         any_change = True
@@ -890,7 +890,7 @@ def _remove_development_artifacts(name: str) -> tuple[bool, int, bool]:
 
 
 def _remove_stale_source_environment(dotfiles_root: Path) -> bool:
-    """配布元に残った仮想環境を、参照するプロセスが無ければ導入の前に削除する。  pyfltr: allow-comment
+    """配布元に残った仮想環境を、参照するプロセスが無ければ導入の前に削除する。
 
     削除できない場合も導入は続け、複製後の`_remove_development_artifacts`が導入先から回収する。
     """
@@ -926,7 +926,7 @@ def _remove_stale_source_environment(dotfiles_root: Path) -> bool:
 def _verify_target_plugins(
     target_versions: dict[str, str], failed_operations: dict[str, str], expected_enabled: dict[str, bool]
 ) -> None:
-    """管理対象pluginのuser scopeでのバージョンと、明示的な無効化を含む有効設定を検証する。  pyfltr: allow-comment
+    """管理対象pluginのuser scopeでのバージョンと、明示的な無効化を含む有効設定を検証する。
 
     `failed_operations`は同じ回に失敗した`claude plugin install`・`update`（plugin名から操作への対応）で、
     実体の検証結果と併せて1つの例外へまとめる。CLIが成功しても導入済みバージョンが目標と異なる場合は報告する。

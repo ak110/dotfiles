@@ -165,7 +165,7 @@ def list_working_plans(home: pathlib.Path | str | None = None) -> tuple[dict[str
 
 
 def _remove_legacy_sidecar_locks(root: pathlib.Path) -> None:
-    """`~/.claude/plans`配下に残る、レビュー指摘管理表の兄弟ロックを削除する。  pyfltr: allow-comment
+    """`~/.claude/plans`配下に残る、レビュー指摘管理表の兄弟ロックを削除する。
 
     レビュー指摘管理表はロックを`~/.claude/plans`の外へ置き、以前の兄弟ファイルを読み書きしない。
     本体の表が実在するかで残置を分けると、表を

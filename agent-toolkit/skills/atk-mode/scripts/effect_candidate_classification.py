@@ -115,7 +115,13 @@ def classify(
                 return Result(name, "記録不明", "期間外の記録", tuple(published))
             if not seen:
                 return Result(name, "記録不明", f"実行時のバージョンが不明: {change.package}", tuple(published))
-            return Result(name, "配布未確認", f"旧版稼働: {change.package}", tuple(published), seen[:1])
+            return Result(
+                name,
+                "配布未確認",
+                f"対応commitを含む公開バージョンまたは開発commitでの稼働を確認できない: {change.package}",
+                tuple(published),
+                seen[:1],
+            )
         running.append(min(current, key=lambda row: row.time))
         matches = (row for row in current if row.path in change.paths)
         if (candidate := min(matches, key=lambda row: row.time, default=None)) is not None:

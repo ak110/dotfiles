@@ -60,7 +60,7 @@ pytestの外の単発スクリプト（hook入力を再生する受入probeな�
 
 pnpm 12以降の導入とバージョン管理は`agent-basics/skills/coding-standards/references/dependency-management.md`「pnpm」に従う。
 初回導入はnpmまたはstandaloneで行い、バージョン固定と検証にはlockfile先頭のboot文書のintegrityとレジストリ署名、公開待機には`minimumReleaseAge`を使う。
-更新には`pnpm self-update <版>`を使い、pnpm自身が検証しない`packageManager`のCorepack用ハッシュへ依存しない。
+更新には`pnpm self-update <バージョン>`を使い、pnpm自身が検証しない`packageManager`のCorepack用ハッシュへ依存しない。
 Node.js TSCの[投票](https://github.com/nodejs/TSC/pull/1697)は25系以降のCorepack同梱終了を決めたもので、非推奨化の決定ではない。
 Corepackを別途導入して残す案は、pnpm 12自身でバージョン固定・検証・公開待機を満たせるため採らない。
 pnpm 10以前のCorepack手順と、Corepackを実行し得るテストの環境変数・キャッシュの隔離は維持する。

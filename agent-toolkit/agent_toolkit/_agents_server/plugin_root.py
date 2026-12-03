@@ -38,7 +38,7 @@ def plugin_source_root(root: Path) -> Path:
 
 
 def _plugin_root_is_versioned(plugin_root: Path) -> bool:
-    """配布物rootが更新で消えるバージョン別ディレクトリ配下にあるかを返す。  pyfltr: allow-comment
+    """配布物rootが更新で消えるバージョン別ディレクトリ配下にあるかを返す。
 
     Codexホストの配布物rootは`<cache>/agent-toolkit/<バージョン>/`であり、プラグインの更新で
     そのバージョンのディレクトリが除去される。バージョンは配布物の内側の`plugin.json`から取得する。

@@ -3,7 +3,7 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""statusline（`rust/claude-statusline/`配下）のバージョンとタグの判定を1か所で持つ。  pyfltr: allow-comment
+"""statusline（`rust/claude-statusline/`配下）のバージョンとタグの判定を1か所で持つ。
 
 `release-statusline.yaml`は`rust/claude-statusline/`配下に差分がある`master`のマージに対して
 タグ`statusline-v<version>`とGitHub Releaseを作成する。バージョンを据え置くと既存タグと衝突するため、
@@ -164,7 +164,7 @@ def release_prepare(
     *,
     metadata_command: collections.abc.Sequence[str] = _DEFAULT_METADATA_COMMAND,
 ) -> tuple[str | None, dict[str, str]]:
-    """`current`を第一親と比べてリリースの要否とバージョンを判定し、失敗理由と出力値を返す。  pyfltr: allow-comment"""
+    """`current`を第一親と比べてリリースの要否とバージョンを判定し、失敗理由と出力値を返す。"""
     base = _require(_git(repo_root, "rev-parse", "--verify", f"{current}^1"), "比較基点（第一親）の解決")
     if not _has_changes(repo_root, base, current):
         print("statuslineの変更がないため、リリースを省略する。対応不要。")
@@ -178,7 +178,7 @@ def release_prepare(
 
 
 def release_tag_state(repo_root: pathlib.Path, current: str) -> tuple[str | None, dict[str, str]]:
-    """`current`のバージョンのタグがoriginにあるかを判定し、失敗理由と出力値を返す。  pyfltr: allow-comment"""
+    """`current`のバージョンのタグがoriginにあるかを判定し、失敗理由と出力値を返す。"""
     tag = f"statusline-v{_manifest_version_at(repo_root, current)}"
     failure, exists = _release_tag_failure(repo_root, tag, current)
     return failure, {"tag_exists": "true" if exists else "false"}

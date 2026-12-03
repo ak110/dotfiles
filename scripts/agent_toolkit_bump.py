@@ -26,7 +26,7 @@ BUMP_RANKS: dict[BumpKind, int] = {"patch": 1, "minor": 2, "major": 3}
 
 @dataclasses.dataclass(frozen=True)
 class PluginTarget:
-    """バージョンを更新するプラグインの名前と、Claude Code向けplugin manifestのパス。  pyfltr: allow-comment"""
+    """バージョンを更新するプラグインの名前と、Claude Code向けplugin manifestのパス。"""
 
     name: str
     manifest: Path

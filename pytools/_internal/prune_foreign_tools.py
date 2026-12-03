@@ -87,7 +87,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 )
             continue
         if removal.manual_only:
-            # reasonが空でも、npmの起動ファイルは各CLIの導入工程で案内する。  pyfltr: allow-comment
+            # reasonが空でも、npmの起動ファイルは各CLIの導入工程で案内する。
             if removal.reason and (removal.kind, removal.target, str(removal.location)) not in warned:
                 warned.add((removal.kind, removal.target, str(removal.location)))
                 _warn_unconfirmed(removal, name, found)

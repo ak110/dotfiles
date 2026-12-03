@@ -415,7 +415,7 @@ def run_upgrade_check(
     keep_verification_root: bool = False,
     old_ref: str | None = None,
 ) -> None:
-    r"""ローカルremoteから更新元コミットを導入し、検証対象コミットへの更新を最後まで試す。  pyfltr: allow-comment
+    r"""ローカルremoteから更新元コミットを導入し、検証対象コミットへの更新を最後まで試す。
 
     検証はユーザーの永続状態を前後で変えないことも成功条件とする。
     `keep_verification_root`は、job終了時に破棄される使い捨てのCI runnerで検証rootの削除を省く。
@@ -729,7 +729,7 @@ def _perform_isolated_upgrade(
     _verify_upgrade_environment(temp_root.resolve(), env, platform_name)
     register_upgrade_checkout(checkout, env, platform_name)
     verify_upgrade_inputs(temp_root.resolve(), checkout, bare_repo, env, platform_name, runner=runner)
-    # 初期適用の警告は、検証対象への更新の判定から分離する。  pyfltr: allow-comment
+    # 初期適用の警告は、検証対象への更新の判定から分離する。
     for log in home.rglob("update-dotfiles.log*"):
         if log.is_file():
             log.unlink()
@@ -799,7 +799,7 @@ def _is_expected_log_warning(message: str, home: pathlib.Path, platform_name: st
 
     許容しない警告は全て検証失敗とし、警告一般の検出は保つ。
     """
-    # 比較用の更新では配布物のバージョンが変わるため、dotfilesユーザー向けの更新案内が毎回出る。  pyfltr: allow-comment
+    # 比較用の更新では配布物のバージョンが変わるため、dotfilesユーザー向けの更新案内が毎回出る。
     if message == _LEGACY_ANTIGRAVITY_UPDATE_WARNING:
         return True
     if message == _CODEX_HOOK_TRUST_NOTICE:

@@ -19,7 +19,7 @@ from pytools._internal import (
 
 
 def ensure_mise_installed(client: httpx.Client | None = None) -> bool:
-    """mise本体を導入し、後続のmise管理ツール導入を同じ実行で可能にする。  pyfltr: allow-comment
+    """mise本体を導入し、後続のmise管理ツール導入を同じ実行で可能にする。
 
     mise不在を正常終了として扱うと管理ツールが全て未導入のまま残るため、不在時は
     Windowsではwinget、その他では公式インストーラーを使う。既存のself-update方針と
@@ -281,7 +281,7 @@ _GCLOUD_PLUGIN_URL = "https://github.com/jdx/vfox-gcloud"
 
 
 def ensure_gcloud_plugin_usable(mise_bin: Path) -> bool:
-    """gcloudの導入に失敗するmiseでは、同梱プラグインをGitから導入するプラグインに置き換える。  pyfltr: allow-comment
+    """gcloudの導入に失敗するmiseでは、同梱プラグインをGitから導入するプラグインに置き換える。
 
     WinGetなどの更新経路によっては修正を含まないmiseが残るため、実際に動く本体のバージョンで判定する。
     導入済みなら再導入しない。導入の失敗は警告し、後続の`mise install`へ進む。

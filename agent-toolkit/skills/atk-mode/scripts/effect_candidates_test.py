@@ -219,7 +219,10 @@ def test_development_versions_resolve_to_the_commit_with_that_ancestor_count(
     # 祖先数2は修正commit、1は修正前のbaseを指す。公開版の番号（9.9.9）は照合に使わない。pyfltr: allow-comment
     assert classify_version("9.9.9.2") == ("観測可能", "稼働中の適用候補あり")
     assert classify_version("1.0.0.3") == ("観測可能", "稼働中の適用候補あり")
-    assert classify_version("1.1.0.1") == ("配布未確認", "旧版稼働: agent-toolkit")
+    assert classify_version("1.1.0.1") == (
+        "配布未確認",
+        "対応commitを含む公開バージョンまたは開発commitでの稼働を確認できない: agent-toolkit",
+    )
     assert classify_version("1.1.0.99") == ("記録不明", "実行時のバージョンが不明: agent-toolkit")
 
 
@@ -274,7 +277,11 @@ def test_newer_version_without_the_change_is_not_treated_as_running_it() -> None
         )
         return result.state, result.reason, result.releases
 
-    assert run("2.0.0") == ("配布未確認", "旧版稼働: repo:utility", (published,))
+    assert run("2.0.0") == (
+        "配布未確認",
+        "対応commitを含む公開バージョンまたは開発commitでの稼働を確認できない: repo:utility",
+        (published,),
+    )
     assert run("1.1.0") == ("観測可能", "稼働中の適用候補あり", (published,))
 
 
@@ -356,7 +363,10 @@ def test_reads_effect_candidates_without_changing_the_queue_or_history(
             },
         }
         classified = collect(retention, operation, result)[1][files[3].name]
-        assert (classified["state"], classified["reason"]) == ("配布未確認", f"旧版稼働: repo:{_TAGGED}")
+        assert (classified["state"], classified["reason"]) == (
+            "配布未確認",
+            f"対応commitを含む公開バージョンまたは開発commitでの稼働を確認できない: repo:{_TAGGED}",
+        )
 
     assert {path: path.read_bytes() for path in files} == before
     assert (

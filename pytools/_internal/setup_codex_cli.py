@@ -34,7 +34,7 @@ _COMMAND_TIMEOUT = 300.0
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """公式のCodexを導入または更新する。  pyfltr: allow-comment
+    """公式のCodexを導入または更新する。
 
     動作確認後にnpmで導入したCLIを案内し、miseから移行する。
     取得・導入・更新と動作確認の失敗は警告を出力してスキップと数える。
@@ -294,7 +294,7 @@ def _remove_mise_versions(canonical: Path) -> tuple[list[str], bool]:
                 f"miseで導入したCodexの移行を次回へ延期: {', '.join(map(str, paths))}。"
                 f"{setup_cli_common.describe_processes(running, 'miseで導入したCodex')}。"
                 "表示したプロセスがmiseで導入したCodexなら終了してから、"
-                f"{setup_cli_common.format_user_command(mise, f'uninstall --all --yes {target}')}を実行し、"
+                f"{setup_cli_common.format_user_command(mise, f'uninstall --all --yes {target}')}を実行して"
                 "miseで導入したCodexを削除する。"
                 f"削除するまでは`{canonical}`で導入先のCodexを起動する",
             )

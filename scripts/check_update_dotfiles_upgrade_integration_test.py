@@ -27,7 +27,7 @@ __all__ = ["_chezmoi_bin", "fake_preflight_probes", "mock_hosted_runner"]
 def test_initial_apply_retried_once_and_update_verified_only_after_old_version_applied(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], retry_status: int
 ) -> None:
-    """更新元の初期適用を同じコミットで1回だけ再試行する。  pyfltr: allow-comment
+    """更新元の初期適用を同じコミットで1回だけ再試行する。
 
     更新元を適用できなければ、更新元が無いままでは成功する操作でも更新の検証を始めない。
     """
@@ -80,7 +80,7 @@ def test_initial_apply_retried_once_and_update_verified_only_after_old_version_a
 def test_other_upgrade_failures_keep_general_diagnostic(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, phase: str
 ) -> None:
-    """cloneと検証対象への更新の失敗では、初期適用の再試行を案内しない。  pyfltr: allow-comment"""
+    """cloneと検証対象への更新の失敗では、初期適用の再試行を案内しない。"""
     uv = tmp_path / "uv"
     uv.write_bytes(b"test-uv")
     monkeypatch.setenv("UV", str(uv))

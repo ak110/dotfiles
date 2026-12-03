@@ -66,7 +66,7 @@ FULL_TOOLS = frozenset(
     }
 )
 
-# minimalで整理するnpmのglobal導入物。CodexとClaude Codeのパッケージは残す。  pyfltr: allow-comment
+# minimalで整理するnpmのglobal導入物。CodexとClaude Codeのパッケージは残す。
 _NPM_PACKAGES = ("opencode-ai", "@google/gemini-cli", "aws-cdk")
 
 
@@ -329,7 +329,7 @@ _MAX_LAUNCHER_BYTES = 64 * 1024
 
 
 def _node_unconfirmed_entries(install_path: Path) -> list[str]:
-    """mise管理のNodeの配下のうち、削除してよいと確認できない項目を返す。空ならNodeを削除してよい。  pyfltr: allow-comment
+    """mise管理のNodeの配下のうち、削除してよいと確認できない項目を返す。空ならNodeを削除してよい。
 
     削除できるのは、Node.jsの配布物、保持対象外と確認できたnpmのglobalパッケージ、その起動ファイルである。
     確認できない項目は全て残す。

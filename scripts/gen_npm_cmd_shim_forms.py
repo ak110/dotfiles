@@ -1,4 +1,4 @@
-"""cmd-shimの各公開バージョンがWindowsで生成するnpm起動スクリプトの形を保存する。  pyfltr: allow-comment
+"""cmd-shimの各公開バージョンがWindowsで生成するnpm起動スクリプトの形を保存する。
 
 npmはWindowsのグローバル導入で、binごとに拡張子なし（sh）・`.cmd`・`.ps1`の起動スクリプトを同梱のcmd-shimで生成する。
 `pytools/_internal/setup_cli_common.py`は、npmで導入したCLIを手動で削除する前に退避を案内するため、

@@ -110,6 +110,24 @@ def test_cli_contrast_distinguishes_prose_from_preserved_data(
         ("doc.md", "standalone版のpnpmをインストールする。\n", True),
         ("doc.md", "プラグインの旧版を使って失敗を再現する。\n", True),
         ("doc.md", "CLIの版は起動時に表示する。\n", True),
+        ("doc.md", "Codexの版を切り替える。\n", True),
+        ("doc.md", "新しいCodexをインストールできなかったため、既存版で続行する。\n", True),
+        ("doc.md", "旧npm版のCodexを終了してから入れ直す。\n", True),
+        ("doc.md", "旧pip版を終了してから切り替える。\n", True),
+        ("doc.md", "macOS用とWindows用を配布する。プラグインの版は対応するOSに合わせて選ぶ。\n", False),
+        ("doc.md", "CLIの版は対象のプラットフォームごとに切り替える。\n", False),
+        ("doc.md", "契約の既存版で続行できるか確かめる。\n", False),
+        ("doc.md", "利用ガイドを改訂中だが、確認が済むまでは既存版で続行する。\n", False),
+        ("doc.md", "手順書の既存版で続行できるか確かめる。\n", False),
+        ("doc.md", "Pythonの版は対象のOSごとに切り替える。Linuxでは3.14、Windowsでは3.15を使う。\n", True),
+        ("doc.md", "CLIの版は対象のプラットフォームごとに切り替える。Windows用とLinux用のバイナリを提供する。\n", False),
+        ("doc.md", "CLIの版はOSで選ぶ。macOS 15.3とWindows 11で起動できる。\n", False),
+        ("doc.md", "CLIの版はOSで選ぶ。依存するPythonのバージョン3.14を導入する。\n", False),
+        ("doc.md", "CLIの手順書を更新できず、既存版で続行する。\n", False),
+        ("doc.md", "`pnpm` の版を更新する。\n", True),
+        ("doc.md", "配布したCLIのバージョンは1.4で、この版をインストールする。\n", True),
+        ("doc.md", "macOS 用と Windows 用を配布する。プラグインの版は実行するOSで選ぶ。\n", False),
+        ("doc.md", "SDKのガイドのバージョンを確認し、この版を説明する。\n", False),
         ("doc.md", "Windows版のCLIと日本語版の手引きを揃える。\n", False),
         ("doc.md", "CLIの操作手順書の修正版を読み、手順を確かめる。\n", False),
         ("doc.md", "SDKの利用ガイドの公開版を読む。\n", False),
@@ -148,6 +166,25 @@ def test_cli_warns_version_wording_only_in_prose(
 ) -> None:
     assert check_agent_doc_tone.main([str(_write(tmp_path, body, name=name))]) == 0
     assert ("警告: 「版の定型」" in capsys.readouterr().err) is warns
+
+
+@pytest.mark.parametrize(
+    ("layout", "number", "selector", "same_target", "warns"),
+    [
+        (separator, label, selector, same, same and separator != "\n\n")
+        for separator in (" ", "\n", "\n\n")
+        for label in ("3.14", "`3.14`")
+        for selector in ("切り替える", "選ぶ", "選択する", "選択します", "選べる", "選べます", "選定する")
+        for same in (True, False)
+    ],
+)
+def test_version_wording_binds_os_assignment_to_the_current_subject(
+    layout: str, number: str, selector: str, same_target: bool, warns: bool
+) -> None:
+    product = "Python" if same_target else "CLI"
+    dependency = "" if same_target else "依存するPythonは"
+    body = f"{product}の版はOSごとに{selector}。{layout}{dependency}Linuxでは{number}を使う。\n"
+    assert check_agent_doc_tone.term_cautions(pathlib.Path("guide.md"), body) == ([(1, "版の定型")] if warns else [])
 
 
 @pytest.mark.parametrize(("flag", "expected_rc"), [("--version-only-root", 0), ("--version-warning-root", 1)])

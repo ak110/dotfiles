@@ -301,7 +301,7 @@ def describe_processes(processes: Iterable[CliProcess], target: str) -> str:
 def find_windows_cli_processes(
     cli_name: str, *, native: Iterable[Path] = (), packages: Iterable[Path] = ()
 ) -> list[CliProcess]:
-    """Windowsで、書き換える配置から起動したプロセスを安全側で列挙する。  pyfltr: allow-comment
+    """Windowsで、書き換える配置から起動したプロセスを安全側で列挙する。
 
     `native`は導入・更新で置き換える実行ファイルの配置、`packages`は移行で削除するnpmまたはmiseのパッケージである。
     実行ファイルの所在と、パッケージについてはnode・miseが起動したスクリプトの所在でも判定する。
@@ -426,7 +426,7 @@ def _existing_launchers(directory: Path, name: str) -> list[Path]:
 
 
 def _npm_bin_unconfirmed(path: Path, package_dir: Path, target: str | None) -> str | None:
-    """`path`がnpmの生成物だと確かめられない理由を返す。  pyfltr: allow-comment
+    """`path`がnpmの生成物だと確かめられない理由を返す。
 
     `target`はパッケージを基準にしたbinの実体への相対パスである。
     POSIXのnpmはbinの実体を直接指すシンボリックリンクを作る。
@@ -510,7 +510,7 @@ def _iter_noncanonical_launchers(
     extra_search_directories: Iterable[Path] = (),
     excluded_launchers: Iterable[Path] = (),
 ) -> Iterable[Path]:
-    """PATHと追加の配置先にある、npmが導入しうる非正規ランチャーを列挙する。  pyfltr: allow-comment
+    """PATHと追加の配置先にある、npmが導入しうる非正規ランチャーを列挙する。
 
     `canonical_prefix`の配下と`excluded_launchers`は除く。
     miseのshimディレクトリにある実行ファイルは除外する。shimはnpmのグローバル導入物では
@@ -707,7 +707,7 @@ def _process_conflicts(
     if PureWindowsPath(entry).anchor:
         located = _located_in(entry, packages) or _located_in(str(common.safe_resolve(Path(entry))), packages)
         return (Evidence.STARTED, entry) if located else None
-    # 相対パスでは削除対象の配置からの起動を否定できない。  pyfltr: allow-comment
+    # 相対パスでは削除対象の配置からの起動を否定できない。
     launcher_names = {cli_name, *(f"{cli_name}{suffix}" for suffix in (".exe", ".cmd", ".ps1", ".js"))}
     return (Evidence.NAMED_ONLY, entry) if PureWindowsPath(entry).name.lower() in launcher_names else None
 

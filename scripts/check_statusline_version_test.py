@@ -78,7 +78,7 @@ def test_committed_change_is_judged_against_current_sha(repo: pathlib.Path, monk
 
 
 def test_existing_tag_for_new_version_fails(repo: pathlib.Path) -> None:
-    """更新後のバージョンのタグがoriginに既にあれば失敗とする。  pyfltr: allow-comment"""
+    """更新後のバージョンのタグがoriginに既にあれば失敗とする。"""
     _git(repo, "tag", "statusline-v0.1.1")
     _git(repo, "push", "origin", "statusline-v0.1.1")
     _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.1"))

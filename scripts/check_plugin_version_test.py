@@ -187,7 +187,7 @@ def test_version_rollback_fails(tmp_path: Path) -> None:
 
 
 def test_bumped_version_and_test_only_change_pass(tmp_path: Path) -> None:
-    """バージョンを更新した配布変更と、`*_test.py`だけの差分と、配布root外の差分は終了0にする。  pyfltr: allow-comment"""
+    """バージョンを更新した配布変更と、`*_test.py`だけの差分と、配布root外の差分は終了0にする。"""
     checkout, published = _repository(tmp_path)
     _write(checkout / "agent-toolkit/agent_toolkit/hook.py", "VALUE = 2\n")
     _set_version(checkout, "agent-toolkit", "1.0.1")
