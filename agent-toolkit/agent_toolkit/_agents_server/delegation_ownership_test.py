@@ -329,6 +329,134 @@ def test_successor_distinguishes_a_replayed_notice_from_a_new_notice_with_the_sa
     assert not capsys.readouterr().out
 
 
+@pytest.mark.parametrize("interruption", ["none", "body", "foreground", "next-owner", "next-owner-received", "no-notices"])
+@pytest.mark.parametrize("latest_received", [False, True])
+def test_successor_waits_for_latest_once_and_keeps_earlier_results(
+    tmp_path, monkeypatch, capsys, latest_received, interruption
+):
+    identifier = "child"
+    inbox = shared_layout.results_directory("former", tmp_path) / "child.json"
+    inbox.parent.mkdir(parents=True)
+    _write_own_status(inbox.parent, [{"session_id": identifier}])
+
+    def payload(turn, seconds, body):
+        return {
+            "status": "completed",
+            "turn_seq": turn,
+            "finalized_at": f"2026-12-03T00:00:{seconds:02}+00:00",
+            "agent_message": body,
+        }
+
+    def archive(parent, run_id, result):
+        folder = shared_layout.status_directory(parent, tmp_path) / "wait-results" / "root.json"
+        stash = folder / run_id / "results"
+        stash.mkdir(parents=True)
+        (stash / "child.json").write_text(json.dumps(result), encoding="utf-8")
+        run = (
+            wait_run.RunningRun(run_id=run_id, targets=[identifier])
+            .publish(json.dumps({"session_id": identifier, "status": "completed"}), 0, "stdout", retain_for_handoff=True)
+            .deliver(continuable=False)
+        )
+        path = folder / f"{run_id}.json"
+        path.write_text(run.model_dump_json(), encoding="utf-8")
+        return path
+
+    oldest = payload(1, 3, "oldest")
+    older_same_turn = payload(4, 12, "older-same-turn")
+    latest = payload(4, 16, "latest-result")
+    archive("former", "z-last-name", oldest)
+    archive("middle", "a-first-name", oldest)
+    archive("middle", "same-turn", older_same_turn)
+    if latest_received:
+        received_path = archive("middle", "already-read", latest)
+        log = tmp_path / "middle-transcript.jsonl"
+        receipt = {
+            "type": "user",
+            "message": {"content": [{"type": "tool_result", "content": wait_run.handoff_receipt_line(received_path) + "\n"}]},
+        }
+        log.write_text(json.dumps(receipt) + "\n", encoding="utf-8")
+        monkeypatch.setattr(
+            session_record_paths,
+            "find_session_record",
+            lambda owner, **_: session_record_paths.SessionRecord("claude", (log,)) if owner == "middle" else None,
+        )
+    else:
+        retained_results.publish_result(inbox, latest)
+    unrelated = inbox.with_name("unrelated.json")
+    retained_results.publish_result(unrelated, payload(9, 1, "unrelated"))
+    writer = shared_roots.StatusFileIdentity("former", "child.json", identifier)
+    if interruption != "no-notices":
+        notify.save_notification("同文の通知", writer, state_root=tmp_path)
+        notify.save_notification("同文の通知", writer, state_root=tmp_path)
+    receipts = handoff_wait.HandoffReceipts(tmp_path)
+    source = ("former", "root.json")
+    for previous, successor in (("former", "middle"), ("middle", "next")):
+        options = {"include_received_results": True} if latest_received else {}
+        pins = handoff_wait.pending_stashes(
+            (previous, "root.json"), identifier, tmp_path, owner=previous, receipts=receipts, **options
+        )
+        assert ownership.move(
+            identifier, previous=previous, successor=successor, source=source, wait_stashes=pins, root=tmp_path
+        )
+    environment = {"CLAUDE_CODE_SESSION_ID": "next"}
+    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
+    if interruption in {"next-owner", "next-owner-received"}:
+        monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: True)
+        assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 0
+        capsys.readouterr()
+        route = ("next", "root.json")
+        pins = handoff_wait.pending_stashes(route, identifier, tmp_path)
+        if interruption == "next-owner-received":
+            ((_root, _writer, run_id),) = pins
+            run_path = shared_layout.status_directory("next", tmp_path) / "wait-results" / "root.json" / f"{run_id}.json"
+            log = tmp_path / "next-transcript.jsonl"
+            receipt = {
+                "type": "user",
+                "message": {"content": [{"type": "tool_result", "content": wait_run.handoff_receipt_line(run_path) + "\n"}]},
+            }
+            log.write_text(json.dumps(receipt) + "\n", encoding="utf-8")
+            monkeypatch.setattr(
+                session_record_paths,
+                "find_session_record",
+                lambda *_a, **_kw: session_record_paths.SessionRecord("claude", (log,)),
+            )
+            pins = handoff_wait.pending_stashes(
+                route,
+                identifier,
+                tmp_path,
+                owner="next",
+                receipts=handoff_wait.HandoffReceipts(tmp_path),
+                include_received_results=True,
+            )
+        assert ownership.move(identifier, previous="next", successor="last", source=source, wait_stashes=pins, root=tmp_path)
+        environment = {"CLAUDE_CODE_SESSION_ID": "last"}
+        monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
+    elif interruption in {"body", "foreground"}:
+        with monkeypatch.context() as patcher, pytest.raises(KeyboardInterrupt):
+            if interruption == "foreground":
+                patcher.setattr(agents_wait, "_print_public", Mock(side_effect=KeyboardInterrupt))
+            else:
+                patcher.setattr(agents_wait._BodyFileWriter, "write", Mock(side_effect=KeyboardInterrupt))
+            agents_wait.wait_for_result(environment=environment, state_root=tmp_path)
+    assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 0
+    raw = capsys.readouterr().out
+    (row,) = [json.loads(line) for line in raw.splitlines()]
+    assert row["session_id"] == identifier
+    assert row.get("agent_message") == (None if latest_received or interruption == "next-owner-received" else "latest-result")
+    assert "oldest" not in raw and "older-same-turn" not in raw
+    notices = row.get("notices", [])
+    assert len({notice["notice_id"] for notice in notices}) == (
+        0 if interruption in {"next-owner-received", "no-notices"} else 2
+    )
+    if row["status"] == "running":
+        assert "handoff_history_path" in row["next_action"]
+    history = json.loads(Path(row["handoff_history_path"]).read_text(encoding="utf-8"))
+    assert sorted((item["turn_seq"], item["agent_message"]) for item in history) == [(1, "oldest"), (4, "older-same-turn")]
+    assert unrelated.is_file()
+    assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) != 0
+    assert not capsys.readouterr().out
+
+
 def test_successor_excludes_other_callers_and_reclaims_children_from_both_predecessors(tmp_path, monkeypatch):
     registry = session_registry.registry_directory(tmp_path)
     registry.mkdir(parents=True)

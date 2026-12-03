@@ -161,7 +161,13 @@ class ServiceHandoff:
                     previous_waiter = await run_file_operation(self._wait_source, previous) if existing is not None else source
                     async with ownership.lock_wait_route(root, previous_waiter):
                         wait_stashes = await run_file_operation(
-                            handoff_wait.pending_stashes, previous_waiter, target, root, owner=previous, receipts=receipts
+                            handoff_wait.pending_stashes,
+                            previous_waiter,
+                            target,
+                            root,
+                            owner=previous,
+                            receipts=receipts,
+                            include_received_results=True,
                         )
                         refresh_statusline = True
                         result = await run_file_operation(
