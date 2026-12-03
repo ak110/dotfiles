@@ -335,7 +335,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
             and not session.terminal_child_session_ids
             and not session.codex_terminal_subagent_thread_ids
             and not session.codex_self_message_observed
-            and not result_contract.is_wait_statement(own_pending.get("agent_message"))
+            and not result_contract.is_session_wait_statement(session, own_pending.get("agent_message"))
         ):
             self._publish_pending_result(session)
             return
