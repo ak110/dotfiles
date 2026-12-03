@@ -49,7 +49,7 @@ def test_required_check_result(
 
 
 def _workflow_job_names() -> set[str]:
-    root = Path(ci_owner.__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[1]
     workflow = yaml.load((root / ".github/workflows/ci.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     names = set()
     for job_id, job in workflow["jobs"].items():

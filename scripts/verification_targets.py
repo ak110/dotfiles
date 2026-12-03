@@ -19,6 +19,7 @@ from scripts.verification_script_uses import (
     SharedBehavior,
     removed_import_users,
     required_behavior_tests,
+    required_ci_input_tests,
     required_override_checks,
     required_read_tests,
     required_script_tests,
@@ -131,6 +132,8 @@ def _scoped_contracts(root: pathlib.Path, base: str, changes: Mapping[str, str],
     rows = required_read_tests(root, tests, changes) + required_scan_tests(changes)
     rows += required_script_tests(root, tests, sources, base=base)
     rows += required_behavior_tests(root, tests, set(changes), base=base, behaviors=_SHARED_BEHAVIORS)
+    covered_tests = {row["test"] for row in rows}
+    rows += [row for row in required_ci_input_tests(root, tests, set(changes), base=base) if row["test"] not in covered_tests]
     return CrossScope(
         [row for row in rows if (root / row["test"]).is_file()],
         required_override_checks(root, python, changes, base=base),
