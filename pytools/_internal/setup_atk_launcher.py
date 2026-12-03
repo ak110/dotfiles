@@ -39,7 +39,7 @@ def setup_atk_launcher(repo_root: pathlib.Path, *, client: httpx.Client | None =
         releases = _release_tags(repo_root)
         if not releases:
             return _not_installed(
-                "Gitからランチャーの配布版を特定できない。Gitの状態とクレートの未公開変更を確認する。",
+                "Gitからランチャーの配布タグを特定できない。Gitの状態とクレートの未公開変更を確認する。",
                 existing=current is not None,
             )
         saved = None
@@ -55,7 +55,7 @@ def setup_atk_launcher(repo_root: pathlib.Path, *, client: httpx.Client | None =
                 break
         else:
             return _not_installed(
-                f"対応するCI成果物が見つからない（{', '.join(releases)}）。対象版のCIと公開の状態を確認する。",
+                f"対応するCI成果物が見つからない（{', '.join(releases)}）。対象タグのCIと公開の状態を確認する。",
                 existing=current is not None,
             )
     except (RuntimeError, OSError, httpx.HTTPError) as error:

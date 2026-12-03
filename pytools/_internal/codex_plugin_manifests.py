@@ -637,7 +637,7 @@ def _sync_codex_root(
     if not stale:
         return False
     if publish_last is not None:
-        # 途中で失敗した版をホストへ導入しないよう、公開するmarketplaceを最後に戻す。  pyfltr: allow-comment
+        # 生成途中で失敗した配布物をホストへ導入しないよう、公開するmarketplaceを最後に戻す。  pyfltr: allow-comment
         (target_root / publish_last).unlink(missing_ok=True)
         stale.add(publish_last)
     for relative in sorted(stale - set(expected), key=str, reverse=True):

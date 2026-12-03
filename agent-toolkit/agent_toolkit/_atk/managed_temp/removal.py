@@ -15,7 +15,7 @@ from agent_toolkit._common import file_lock, plugin_root_leases, state_paths
 
 _LOG = logging.getLogger(__name__)
 PLUGIN_ROOT_PREFIX = "agents-server-plugin-root"
-"""稼働中のagents_serverが版固定の配布物を複製する領域の接頭辞。旧形式と共有形式の両方がこの名前で始まる。"""
+"""稼働中のagents_serverが特定のバージョンの配布物を複製する領域の接頭辞。旧形式と共有形式の両方がこの名前で始まる。"""
 
 
 def validate_managed_temp(path_arg: pathlib.Path | str) -> pathlib.Path:

@@ -26,9 +26,9 @@
 "npm:typescript" = ["latest", "6"]
 {{ end }}
 chezmoi = "latest"
-# dotnetは共有ランタイムのルートへのsymlinkとして導入される。symlinkで導入済みの版は
-# `latest`のような曖昧な版指定の解決でmise.lockの確定バージョンより優先されるため、
-# 版を明示してこの解決経路を通さない。版の更新は`make update`が`mise upgrade --bump`で行う。
+# dotnetは共有ランタイムのルートへのsymlinkとして導入される。symlinkで導入済みのバージョンは
+# `latest`のような曖昧なバージョン指定の解決でmise.lockの確定バージョンより優先されるため、
+# バージョンを明示してこの解決経路を通さない。バージョンの更新は`make update`が`mise upgrade --bump`で行う。
 {{ if eq $mode "full" }}
 dotnet = "11.0.100"
 {{ end }}

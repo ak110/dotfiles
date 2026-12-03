@@ -59,7 +59,7 @@ async def _owned_async_child(*args: Any, **kwargs: Any) -> AsyncGenerator[asynci
 
 
 def _make_plugin_root(base: pathlib.Path, version: str, *, versioned: bool, root_is_version: bool = False) -> pathlib.Path:
-    """`plugin.json`を持つ配布物rootを、版別ディレクトリの有無を変えて作成する。"""
+    """`plugin.json`を持つ配布物rootを、バージョン別ディレクトリの有無を変えて作成する。"""
     root = base / version / "agent-toolkit" if versioned else base / "checkout" / "agent-toolkit"
     if root_is_version:
         root = base / version
@@ -216,7 +216,7 @@ def _stop_mcp_service_generation(state_base: pathlib.Path, path: pathlib.Path) -
                 continue
 
 
-# 90cad03ac601a24107d34758748f1d022ed5342cのplugin_root.pyにある、版別rootの
+# 90cad03ac601a24107d34758748f1d022ed5342cのplugin_root.pyにある、バージョン別rootの
 # 正常系の保持生成を固定するfixture。旧版と同じprefix/copytree/除外/cacheを使い、
 # leaseと共有markerを生成しない。版判定と失敗時fallbackはこの試験の対象外。
 # MCP本体・公開launcher・managed-temp・診断ログは現行のpluginコピーを使う。

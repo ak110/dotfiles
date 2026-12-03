@@ -188,7 +188,7 @@ def _download_release(client: httpx.Client | None = None) -> bool:
             download_url = os.environ.get(_DOWNLOAD_URL_ENV) or _DOWNLOAD_URL
             response = active_client.get(download_url, headers=headers)
             if response.status_code == 304:
-                logger.info(log_format.format_status("statusline", f"最新版を利用中 ({_INSTALL_PATH})"))
+                logger.info(log_format.format_status("statusline", f"最新リリースを利用中 ({_INSTALL_PATH})"))
                 return False
             response.raise_for_status()
             mode = None if sys.platform == "win32" else 0o755

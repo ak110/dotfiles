@@ -1,8 +1,8 @@
 """xdist 3.8の停止理由と収集時の使用法エラーを、workerとcontrollerの間で補う。
 
 上流PR https://github.com/pytest-dev/pytest-xdist/pull/1395 の局所適応。
-停止理由の修正を含む安定版へ更新したら早期停止の適応を撤去する。
-収集時のUsageErrorが元の文面と終了コードで中継される安定版へ更新したら、対応する結合試験を通して診断の適応も撤去する。
+停止理由の修正を含むpytest-xdistの正式リリースへ更新したら早期停止の適応を撤去する。
+収集時のUsageErrorが元の文面と終了コードで中継されるpytest-xdistの正式リリースへ更新したら、対応する結合試験を通して診断の適応も撤去する。
 """
 
 # MIT License

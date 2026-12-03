@@ -1,16 +1,16 @@
 r"""dotfilesのmiseが管理するツールと重複する、dotfiles外の導入物を導入元の手順で削除する。
 
-同じ名前の実行ファイルがPATH上に複数あると、PATHの順序や起動経路によって別の版が動き、
-dotfilesの更新や設定が反映されない。miseの管理版を実行できる名前に限り、次の導入元を削除する。
+同じ名前の実行ファイルがPATH上に複数あると、PATHの順序や起動経路によって別の導入元の実行ファイルが動き、
+dotfilesの更新や設定が反映されない。miseで管理するツールを実行できる名前に限り、次の導入元を削除する。
 
 - WinGetのportable導入（`%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages`配下とそのLinks）: `winget uninstall --id <ID> --exact`
 - npmのグローバル導入（miseのNodeとは別のprefix）: `npm uninstall --global --prefix <prefix> <パッケージ>`
 - pnpmのstandalone導入（`PNPM_HOME`直下の`pnpm`）: pnpm公式の削除手順どおり`PNPM_HOME`を削除し、
   Windowsではユーザー環境変数`PNPM_HOME`とユーザーPATHの該当エントリーも除く
 
-管理者権限が必要な導入（Program Filesなど）は自動では削除せず、Windowsでmiseの管理版より先にPATHへ現れる場合だけ削除を案内する。
+管理者権限が必要な導入（Program Filesなど）は自動で削除せず、Windowsでmiseのツールより先にPATHへ現れる場合だけ削除を案内する。
 WindowsはシステムのPATHがユーザーのPATHより前に並ぶため、この順序は対話シェルでも同じである。
-Linuxは対話シェルでmiseを有効化してmiseの管理版を先頭に置くため、更新処理のPATHの順序では判定しない。
+Linuxは対話シェルでmiseを有効化してmiseで管理するツールを先頭に置くため、更新処理のPATHの順序では判定しない。
 削除できなかった導入物は警告して次回の`update-dotfiles`で再試行する。
 """
 
@@ -81,7 +81,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 logger.warning(
                     log_format.format_status(
                         _TAG,
-                        f"{found}がmise管理の{name}より先にPATHへあるため、mise管理版が使われない。"
+                        f"{found}がmise管理の{name}より先にPATHへあるため、miseで管理するツールが使われない。"
                         "導入元のアンインストーラー（Windowsは「設定」の「アプリ」、Linuxはパッケージマネージャー）で削除する",
                     )
                 )
@@ -146,13 +146,13 @@ def classify(found: Path, name: str, layout: Layout) -> Removal | None:
 def _warn_unconfirmed(removal: Removal, name: str, found: Path) -> None:
     if removal.unreadable:
         message = (
-            f"standalone版pnpmの{removal.location}の内容を読めないため、このディレクトリを削除せず保持（{removal.reason}）。"
+            f"単体で導入したpnpmの{removal.location}の内容を読めないため、このディレクトリを削除せず保持（{removal.reason}）。"
             "PATHでmise管理のpnpmより先に解決される間はこちらのpnpmが起動する。"
             "読取権限と、pnpmを使うプロセスが残っていないことを確認してから`update-dotfiles`を再実行する"
         )
     elif removal.kind == "pnpm-standalone":
         message = (
-            f"standalone版pnpmの{removal.location}に、pnpm本体と付属物と確認できない項目（{removal.reason}）があるため、"
+            f"単体で導入したpnpmの{removal.location}に、pnpm本体と付属物と確認できない項目（{removal.reason}）があるため、"
             "このディレクトリを削除せず保持。PATHでmise管理のpnpmより先に解決される間はこちらのpnpmが起動する。"
             "列挙した項目が不要と確認できたら別の場所へ移してから`update-dotfiles`を再実行すると、このディレクトリを削除する。"
             "npm経由で導入したCodex・Claude Codeの起動ファイルは、各CLIの警告に従って扱う"
@@ -276,7 +276,7 @@ def _has_pnpm_binary(home: Path) -> bool:
     return any((home / name).is_file() for name in ("pnpm.exe", "pnpm"))
 
 
-# standalone版pnpmの`PNPM_HOME`に置かれる、pnpm本体と付属物の名前（小文字）。
+# 単体で導入したpnpmの`PNPM_HOME`に置かれる、pnpm本体と付属物の名前（小文字）。
 # `pnpm add --global`の起動ファイルや`pnpm env`のNodeなど、これ以外の項目がある場合はディレクトリを削除しない。
 _PNPM_HOME_ENTRIES = frozenset(
     {

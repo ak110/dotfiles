@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 # install-claude.ps1 - dotfiles 全体を導入できない環境へ agent-toolkit を導入・更新する。
 #
 # 会社マシンなど dotfiles 全体を導入できない環境向け。次を順に行う。
-# - 旧版が配置した常時規範（~/.claude/rules/agent-toolkit/ など）を削除する
+# - 従来のインストーラーが配置した常時規範（~/.claude/rules/agent-toolkit/ など）を削除する
 # - Claude Code と Codex へ agent-toolkit プラグインを導入・更新する
 # - agents_server の依存をウォームアップする
 # - 旧 Codex MCP 定義（User scope）を移行する
@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 # テスト時は DOTFILES_RAW_BASE_URL 環境変数でリポジトリのファイルの取得元を差し替え可能。
 
 $rawBaseUrl = if ($env:DOTFILES_RAW_BASE_URL) { $env:DOTFILES_RAW_BASE_URL } else { 'https://raw.githubusercontent.com/ak110/dotfiles/master' }
-# 旧版が配置した常時規範の配置先。規範は入口のスキル`atk-mode`と手順書へ移したため、残すと廃止した
+# 従来のインストーラーが配置した常時規範の配置先。規範は入口のスキル`atk-mode`と手順書へ移したため、残すと廃止した
 # スキルの起動を求める旧い規範が読まれ続ける。いずれもインストーラーだけが書き込んでいた。
 $retiredPaths = @(
     (Join-Path $HOME '.claude/rules/agent-toolkit')
@@ -132,8 +132,8 @@ function Get-CodexPluginState {
     }
 }
 
-# 期待する版はGitHubのmarketplace（ak110/dotfiles）を登録したCodexが取得したmanifestから読む。
-# dotfilesのpost-applyはローカルの作業ツリーをmarketplaceとして登録し、その版を期待値にする。
+# 期待するバージョンはGitHubのmarketplace（ak110/dotfiles）を登録したCodexが取得したmanifestから読む。
+# dotfilesのpost-applyはローカルの作業ツリーをmarketplaceとして登録し、そのバージョンを期待値にする。
 # 単体インストーラーは作業ツリーを前提にできないため、配布元の違いをそのまま残す。
 function Get-CodexExpectedPluginVersion {
     param([string]$pluginName = 'agent-toolkit')
@@ -178,7 +178,7 @@ function Test-CodexPluginStateChanged {
         $beforeState.Enabled -ne $afterState.Enabled
 }
 
-# 旧versionはCODEX_HOME直下の固定の退避先へ移動し、使用中や別ボリュームで移動できない版だけ複製する。
+# 旧versionはCODEX_HOME直下の固定の退避先へ移動し、使用中や別ボリュームで移動できないキャッシュだけ複製する。
 # 中断した実行が残した退避は、次回の実行がRestore-CodexPluginCacheSnapshotで戻す。
 # 目標versionはCLIが置き換えるため元の場所に残して複製し、plugin addの失敗時に戻せるようにする。
 # 移動できない旧versionも元の場所に残して複製し、CLIが途中まで消した場合に復元で補えるよう~copiedの印を付ける。
@@ -188,7 +188,7 @@ function Move-CodexPluginCacheSnapshot {
     New-Item -ItemType Directory -Path $destination -Force | Out-Null
     foreach ($cache in @(Get-ChildItem -LiteralPath $codexPluginCacheRoot -Directory)) {
         if ($cache.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-        # 復元途中の複製（~restoring）など、版でない名前は退避しない。
+        # 復元途中の複製（~restoring）など、バージョン番号でない名前は退避しない。
         if ($cache.Name.Contains('~')) { continue }
         $saved = Join-Path $destination $cache.Name
         if ($cache.Name -ne $targetVersion) {
@@ -203,7 +203,7 @@ function Move-CodexPluginCacheSnapshot {
     }
 }
 
-# 退避した版にあって元のパスに無いファイルとディレクトリを補う。
+# 退避したキャッシュにあって元のパスに無いファイルとディレクトリを補う。
 # 元のパスに残るファイルはCLIが消せなかった使用中のファイルであり、置き換えずに残す。
 # 各ファイルは隣で複製を仕上げてから名前の変更で置き、途中で止まっても欠けたファイルを元の名前で残さない。
 function Complete-CodexPluginCacheFromSnapshot {
@@ -228,9 +228,9 @@ function Restore-CodexPluginCacheSnapshot {
     if (-not (Test-Path -LiteralPath $savedRoot -PathType Container)) { return }
     foreach ($saved in @(Get-ChildItem -LiteralPath $savedRoot -Directory)) {
         $destination = Join-Path $codexPluginCacheRoot $saved.Name
-        # 置き換えの途中で失敗した版は印を残し、次回の実行も途中まで消えた元のパスより退避した内容を優先する。
+        # キャッシュの置き換えに失敗した場合は印を残し、次回の実行も途中まで消えた元のパスより退避した内容を優先する。
         $replaceMarker = Join-Path $savedRoot "$($saved.Name)~replace"
-        # 複製で退避した使用中の版は使用中のファイルが残って置き換えられないため、元のパスに無いファイルだけを補う。
+        # 複製で退避した使用中のプラグインキャッシュは使用中のファイルが残って置き換えられないため、元のパスに無いファイルだけを補う。
         $copiedMarker = Join-Path $savedRoot "$($saved.Name)~copied"
         $copied = Test-Path -LiteralPath $copiedMarker
         $staging = "$destination~restoring"
@@ -260,7 +260,7 @@ function Restore-CodexPluginCacheSnapshot {
             Remove-Item -LiteralPath $saved.FullName -Recurse -Force
         }
     }
-    # 版を元のパスへ戻した直後に中断すると、対応する退避の無い印だけが残る。
+    # プラグインキャッシュを元のパスへ戻した直後に中断すると、対応する退避の無い印だけが残る。
     Get-ChildItem -LiteralPath $savedRoot -File -Force | Where-Object { $_.Name -like '*~replace' -or $_.Name -like '*~copied' } | Remove-Item -Force
     # 退避先は名前が.で始まり、Linux・macOSのPowerShellでは隠し項目になるため-Forceで削除する。
     Remove-Item -LiteralPath $savedRoot -Force
@@ -551,7 +551,7 @@ function Main {
     Install-CodexBasicsPlugin
     Install-AgentToolkitPlugin
     Install-CodexPlugin
-    # Claude Code・Codexの両方へ新しい入口を導入できてから回収する。どちらかの更新に失敗した環境では旧版の規範を使い続けられる。
+    # Claude Code・Codexの両方へ新しい入口を導入できてから回収する。どちらかの更新に失敗した環境では従来の常時読み込む規範を使い続けられる。
     Uninstall-RetiredRule
     Initialize-AgentsServer
     Move-LegacyCodexMcp

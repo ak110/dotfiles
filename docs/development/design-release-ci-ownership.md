@@ -8,9 +8,10 @@
 step-level条件で共通jobの所有を切り替え、所有・非所有の両方でjob表示名を評価する。
 結果集約と領域選択のjobには`!cancelled()`を置き、先行jobの失敗・出力欠落を必須checkの失敗として残す。
 
-旧版からの更新検証（`test-linux`と`update-dotfiles-upgrade (windows)`）で旧版の初期適用が失敗した場合は、同じ検証homeで同じ旧版を1回だけ再適用する。
-旧版の後処理には並行起動の競合で不定期に失敗し、再実行で回復する版があり、旧版のcommitは固定のため現行版の変更では直らないからである。
-再適用でも失敗した場合は、旧版の状態が無いまま更新が通っても旧版からの更新を確かめたことにならないため、更新を実行せずに失敗とする。
+固定コミットからの更新検証（`test-linux`と`update-dotfiles-upgrade (windows)`）で更新前の状態の初期適用が失敗した場合は、同じ検証homeでその固定コミットの状態を1回だけ再適用する。
+更新元によっては後処理で並行起動の競合により不定期に失敗し、再実行で回復することがある。
+更新元のコミットは固定のため、この失敗は更新先を変更しても直らない。
+再適用でも失敗した場合は、更新前の状態が無いと更新経路を検証できないため、更新を実行せずに失敗とする。
 実行中のOSアカウントのHOMEと外部remoteは変更対象にしない。
 
 | イベント | head repository | head branch | base branch | 共通8 jobの実処理所有者 | 表示名 |
@@ -47,7 +48,7 @@ pull requestの`GITHUB_SHA`はrunnerがcheckoutするtest merge commitを示す�
 必須checkの`browser-e2e`は両方の結果を集約し、片方でも失敗・取消なら成功としない。
 非所有runでは`browser-e2e (non-owner)`を表示し、所有runの必須checkを代替しない。
 
-Windowsの旧版更新検証は`update-dotfiles-upgrade (windows)`が所有する。
+Windowsの旧コミットからの更新検証は`update-dotfiles-upgrade (windows)`が所有する。
 Windows固有pytest、Codex統合、公開ランチャーは`test-windows (tests)`、通常profileへの初回導入（chezmoi適用とpost-apply）の確認は`test-windows (install)`が所有する。
 3つのjobの間に依存関係を置かず、各jobが自身のrunnerで準備し、更新検証の通常profile監視に必要なMozilla予約タスク停止は更新検証jobが実行する。
 境界テストと初回導入は互いの実行順序や同じユーザープロファイルへの書き込みを必要としないため、別jobにして待ち時間を加算しない。

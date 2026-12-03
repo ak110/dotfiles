@@ -176,7 +176,7 @@ def build_notice(session_id: str) -> NoticeText | None:
             if process_loop_session.is_identified_process_loop_session(session_id, os.environ):
                 process_loop_schedule.mark_delivered(session_id, [f"new_work:{key}" for key in result])
     except ActionableError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, filelock.Timeout, SystemExit:
-        # 走査できなかった版は確定せず、次の操作か既存の30分点検で確認する。  # pyfltr: allow-comment
+        # 走査に失敗したWIキューの状態は確定せず、次の操作か既存の30分点検で確認する。  # pyfltr: allow-comment
         return None
 
     return wi_queue_changes(changes=list(result.values()))

@@ -71,8 +71,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-- 原典: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude/tree/f1209c06a3fdebd7856dda467f8871dfb2ddc1ed/plugins/pstack)の`plugins/pstack/`（確認commit `f1209c06a3fdebd7856dda467f8871dfb2ddc1ed`、版0.9.139）。
-  pstackをClaude Codeへ移植した版である。
+- 原典: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude/tree/f1209c06a3fdebd7856dda467f8871dfb2ddc1ed/plugins/pstack)の`plugins/pstack/`（確認commit `f1209c06a3fdebd7856dda467f8871dfb2ddc1ed`、バージョン0.9.139）。
+  pstackをClaude Code向けに移植したものである。
 - 取り込んだ資料と取り込み先:
   - `skills/arena/SKILL.md`、`skills/swarm/SKILL.md`、`skills/architect/SKILL.md`。
     取り込み先は`skills/delegate/SKILL.md`である（候補には課題だけを渡す、起動の前に比べ方を決める、構造の違う案を2つ以上作ってから統合する）。

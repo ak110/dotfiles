@@ -193,7 +193,7 @@ Codexの週次枠を使い果たすと、ユーザーがChatGPTでチャット�
 dotfilesユーザーでは、`chezmoi apply`後の処理がCodexの公式インストーラーを非対話で実行し、Codex本体を導入・更新する。
 公式インストーラーで導入したCodexに置き換えた後は、miseで導入したCodexを自動で除去する。
 認証情報、設定、セッションは除去しない。
-Windowsでは、公式インストーラーが導入したCodexが実行中の場合は停止せず、導入、更新、古いパッケージの整理を次回へ延期する（延期の判定は[Codex CLI本体の整理](../development/operations-codex.md#codex-cli本体の旧版整理)を参照）。
+Windowsでは、公式インストーラーが導入したCodexが実行中の場合は停止せず、導入、更新、古いパッケージの整理を次回へ延期する（延期の判定は[Codex CLI本体の整理](../development/operations-codex.md#codex-cli本体の古いバージョンの整理)を参照）。
 miseで導入した除去対象のCodexを実行中なら、その除去だけを次回へ延期する。
 デスクトップアプリ、app-server daemonとその更新処理、npxで起動したCodexは延期の理由にしない。
 除去を延期した場合は、除去対象の配置から起動したと確認できたプロセスを終了する。

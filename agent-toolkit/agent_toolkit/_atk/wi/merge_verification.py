@@ -275,7 +275,7 @@ def _no_run_verification(
 
 
 def _gitlab_push_confirmed(location: str, sha: str, branch: str) -> bool:
-    # dry runのlocal includeは取り込み先の版を読み得る。候補OIDの静的展開と照合する。 pyfltr: allow-comment
+    # dry runのlocal includeは取り込み先の内容を読み得る。候補OIDの静的展開と照合する。 pyfltr: allow-comment
     lint = wait_ci_forge._gitlab_ci_lint(location, sha, branch, _TIMEOUT)  # pylint: disable=protected-access
     if not (
         lint

@@ -72,6 +72,7 @@ _CAUTION_PATTERNS = {
     "というより": (r"というより", _CONTRAST),
     "版の定型": (
         r"版数と生成物|導入版(?!の)|(?:公開|現行)版と同じバージョン"
+        r"|(?:スタンドアローン|standalone)版"
         rf"|{_VERSION_SUBJECT}の(?:版数|{_VERSION_NOUN})(?!の)"
         rf"|{_VERSION_SUBJECT}の(?:版|[新旧]版)(?=$|[はがをにでもと、。・:：])"
         rf"|{_VERSION_SUBJECT}を{_VERSION_OPERATION}"

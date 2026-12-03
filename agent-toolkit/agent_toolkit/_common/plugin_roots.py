@@ -103,7 +103,7 @@ def _remember_claude_selection(data: list, plugin_id: str, project: pathlib.Path
         and isinstance(path := item.get("readFromFolder") or item.get("installPath"), str)
         and pathlib.Path(path).resolve() == root
     ]
-    # 同じrootを複数scopeが指す場合（同じ版のcacheや`readFromFolder`）は、select_claude_pluginと同じく
+    # 同じrootを複数scopeが指す場合（同じバージョンのcacheや`readFromFolder`）は、select_claude_pluginと同じく
     # local、project、userの順に優先し、選別が採らなかったscopeの修復を案内しない。
     if precedence := [scope for scope in ("local", "project", "user") if scope in scopes]:
         selected[root] = SelectedInstallation(plugin_id, precedence[0], project, root)

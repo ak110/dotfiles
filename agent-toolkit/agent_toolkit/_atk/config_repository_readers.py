@@ -91,7 +91,7 @@ def _fence(data: dict[str, Any], anchor: dict[str, Any]) -> None:
     legacy = _legacy_entries(data)
     current = _compatible_current(data)
     if current is None:
-        # 旧版も参照する復旧候補だけを確保し、別の名前空間の生存・接続先は流用しない。pyfltr: allow-comment
+        # 切替前の受付でも参照する復旧候補だけを確保し、別の名前空間の生存・接続先は流用しない。pyfltr: allow-comment
         generation = anchor["generation"]
         current = {
             "generation": generation,
@@ -105,7 +105,7 @@ def _fence(data: dict[str, Any], anchor: dict[str, Any]) -> None:
         data["current"] = generation
         data["next_epoch"] += 1
     else:
-        # 旧版が切替のロック前に取得した予約も、現行受付より前に置く。pyfltr: allow-comment
+        # 切替のロック取得前に従来の受付が取得した予約も、現行受付より前に置く。pyfltr: allow-comment
         old_epoch = current["epoch"]
         required_epoch = max((entry["epoch"] + 1 for entry in legacy), default=old_epoch)
         if (shift := required_epoch - old_epoch) > 0:

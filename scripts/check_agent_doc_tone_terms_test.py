@@ -106,6 +106,8 @@ def test_cli_contrast_distinguishes_prose_from_preserved_data(
         ("doc.md", "CLIを動かし、基準版と対象版が同じ引数を受け取ることを確かめる。\n", True),
         ("doc.md", "CLIを起動して対象版を確認する。\n", True),
         ("doc.md", "ソフトウェアの版を確認する。\n", True),
+        ("doc.md", "スタンドアローン版のCLIを起動する。\n", True),
+        ("doc.md", "standalone版のpnpmをインストールする。\n", True),
         ("doc.md", "プラグインの旧版を使って失敗を再現する。\n", True),
         ("doc.md", "CLIの版は起動時に表示する。\n", True),
         ("doc.md", "Windows版のCLIと日本語版の手引きを揃える。\n", False),

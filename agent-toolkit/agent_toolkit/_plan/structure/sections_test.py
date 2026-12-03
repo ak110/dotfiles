@@ -90,7 +90,7 @@ def test_structure_line_is_required_only_for_new_records() -> None:
         f"`構造:`の行が無い（書く内容: {_plan_format.CAUSE_RECORD_REQUIRED_LABELS['構造']}）"
     ]
     assert not plan_sections.cause_record_errors(record, saved_record=True)
-    # 旧版の行頭語（処置・広がり）を読み替える保存済みの記録でも、構造の行は任意である。  pyfltr: allow-comment
+    # 従来の行頭語（処置・広がり）を読み替える保存済みの記録でも、構造の行は任意である。  pyfltr: allow-comment
     previous = record.replace("対策:", "処置:").replace("類似見直し:", "広がり:")
     previous = previous.replace(f"{_plan_fixture.cause_record_line('回帰防止')}\n", "")
     assert not plan_sections.cause_record_errors(previous, saved_record=True)

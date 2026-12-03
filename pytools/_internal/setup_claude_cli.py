@@ -52,7 +52,8 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
         logger.warning(
             log_format.format_status(
                 "claude",
-                f"正規版を確認できない: {common.format_cli_error(verification)}。`update-dotfiles`を再実行する",
+                f"公式のClaude Codeを実行できることを確認できない: {common.format_cli_error(verification)}。"
+                "`update-dotfiles`を再実行する",
             ),
         )
         return post_apply_outcome.PostApplyOutcome()

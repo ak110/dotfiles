@@ -10,7 +10,7 @@
 - [dotfilesの更新と導入モード](operations-update.md)
 - [miseの導入と再評価](operations-mise.md)
 - [補完キャッシュとstatusline](operations-shell-statusline.md)
-- [Codexの旧版・診断ログ・文脈](operations-codex.md)
+- [Codexの古いバージョン・診断ログ・文脈](operations-codex.md)
 - [常駐サービス](operations-services.md)
 - [Windowsの電源設定](operations-power.md)
 - [post-applyテンプレートのキャッシュ](operations-post-apply.md)

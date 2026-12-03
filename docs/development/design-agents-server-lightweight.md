@@ -18,8 +18,8 @@
 
 コマンドの閉じた許可集合は置かず、調査内容と候補engineの選択を分離する。
 
-保存資料は同じ版や観測時点を比較する目的で使い、取得可能な対象は担当自身がCLI・MCPで調査する。
-読者別探索は保存資料とGitの対象版指定の双方を受理し、同じ版の本文・差分・未解決事項を比較する契約を保つ。
+保存資料は同じ取得資料の内容や観測時点を比較する目的で使い、取得可能な対象は担当自身がCLI・MCPで調査する。
+読者別探索は保存資料とGitのコミット指定の双方を受理し、同じ比較対象の本文・差分・未解決事項を比較する契約を保つ。
 権限・到達不能・入力不足は担当内で補える省略と区別して返す。
 全体の対象集合は委譲元が保持し、公開操作・共通定義・呼び出し元から独立処理群を欠落なく割り当てる。
 文書群の単一応答上限と全体読取量は別に評価する。
@@ -54,7 +54,8 @@ Claudeの軽量起動explore・write・shellは全て`disallowed_tools=["Skill"]
 これは`agent-basics:bugfix/references/prevention.md`「害と費用の比べ方」が許すQを満たす手段どうしの費用比較に当たる。
 その後、軽量起動の設定読込元は`0d7ffbbe6`（2026-09-23）でユーザー設定（`setting_sources=["user"]`）へ変えたため、この確認の空の設定読込元は現行の起動条件と異なる。
 この起動方式はClaude Code組込Exploreとの完全一致を要件にせず、同一認証・設定ディレクトリを維持した軽量化として扱う。
-再検証ではCodexの`thread/start`応答の`instructionSources`と、SDKの`ClaudeAgentOptions`の公開フィールドを同じ版条件で確認する。
+再検証ではCodexとClaude Agent SDKそれぞれのバージョンをそろえる。
+Codexの`thread/start`応答の`instructionSources`とSDKの`ClaudeAgentOptions`の公開フィールドを確認する。
 `CODEX_HOME`側のグローバル指示だけを読み込ませない設定は無い。
 `project_doc_max_bytes`は`AGENTS.md`から読む上限バイト数、`model_instructions_file`は組込指示の置換であり、いずれもグローバル指示だけを外す用途を持たない。
 再検証は同じ2つの一覧から`instruction`、`doc`、`agents`を含むキーを抽出して確認する。

@@ -16,7 +16,7 @@
 ### Windowsと`update-dotfiles`の運用
 
 - Windows環境では、mise shimがPATH上で同名の実行ファイルを覆う。
-  mise管理版またはnpm版から自前の導入先へ移行したCLIと、自身の導入器で導入するツールは、mise shimを除いた実体を解決してから起動する。
+  miseまたはnpmで導入した実行ファイルから自前の導入先へ移行したCLIと、自身の導入器で導入するツールは、mise shimを除いた実体を解決してから起動する。
   miseが唯一の提供元であるツールは、shimが意図する実体そのものであるため対象としない。
   対象の判定には、リポジトリの`mise.toml`と配布するglobal設定の双方が管理するツールの一覧を入力にする
 - `update-dotfiles`のgit pull工程には待ち時間の上限を設け、`chezmoi apply`（後処理を含む）には1回につき740秒の上限を設ける。

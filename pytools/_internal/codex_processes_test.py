@@ -225,7 +225,7 @@ def test_stale_enumeration_cache_does_not_change_classification(
     """列挙キャッシュに以前の世代の実行名と実行ファイルが残っていても、現在の属性で分類し、現在の実行パスを返す。
 
     現在の起動形がCodexの実プロセスは現在の実行ファイルとともに検出し、
-    以前の世代だけがCodexだった実プロセスは検出しない。旧版の整理は返した実行パスで使用中の版を保持する。
+    以前の世代だけがCodexだった実プロセスは検出しない。古いCodexパッケージの整理は返した実行パスで使用中のパッケージを保持する。
     """
     monkeypatch.setattr(codex_processes, "os", SimpleNamespace(name="posix", getuid=os.getuid))
     launcher = tmp_path / "releases" / "new" / "bin" / "codex"

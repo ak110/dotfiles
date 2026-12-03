@@ -165,7 +165,7 @@ def warn_about_retained_npm_package(
     package: Path, command: list[str], canonical: Path, *, minimal: bool = False, unconfirmed: str = ""
 ) -> None:
     removal = format_command(command)
-    availability = "正規版はfullモードで導入する。" if minimal else ""
+    availability = "公式配布のCLIはfullモードで導入する。" if minimal else ""
     logger.warning(
         "npm経由で導入したCLIに関係するパッケージを保持: %s。%s%s。%s"
         "不要なら、使用中のプロセスを終了し、パッケージ内や同名の起動先から自分で配置・編集したファイルを退避してから、%sを実行する",

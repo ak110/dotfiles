@@ -246,7 +246,7 @@ def _extract_sendmessage_bg_resume_id(message: dict, tool_use_result: object, se
 
     判定は`toolUseResult.resumedAgentId`が文字列として存在するかを第一とし、
     このフィールドを欠く結果に限り本文の`_SENDMESSAGE_BG_RESUME_MARKER`との一致判定へフォールバックする。
-    ハーネスが返す応答文面は版更新で変わり字面一致では追随できないため、
+    ハーネスが返す応答文面は更新で変わり字面一致では追随できないため、
     同じ結果が持つ構造化フィールドから検出し、文面との一致判定は旧形式の後方互換に限る。
     """
     has_resumed_agent_id = isinstance(tool_use_result, dict) and isinstance(tool_use_result.get("resumedAgentId"), str)

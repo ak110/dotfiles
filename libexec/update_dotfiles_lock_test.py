@@ -116,7 +116,7 @@ def test_update_waits_for_lock_released_by_live_owner(monkeypatch: pytest.Monkey
     ),
 )
 def test_update_reclaims_lock_without_owner_record(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """旧版の残存ロック（所有記録なし）をGit・更新主体の不在を確認して回収し、更新を進める。"""
+    """従来のupdate-dotfilesが残したロック（所有記録なし）をGit・更新主体の不在を確認して回収し、更新を進める。"""
     local, lock = _repository(monkeypatch, tmp_path)
     before = _dirty_snapshot(local)
     lock.write_bytes(b"")

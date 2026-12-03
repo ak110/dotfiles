@@ -73,7 +73,7 @@ $uvToolDir = Join-Path $uvToolBaseDir 'pytools'
 # アクセス拒否で失敗する。更新対象を保持するプロセスを停止前に分類し、
 # 再起動できる既知プロセスだけなら停止・再導入する。再起動は post-apply が行う。
 # post-apply は再導入の後に動くため、再導入の前の停止だけは本スクリプトで行う。
-# 再起動できないプロセスが含まれる場合は一切停止せず、既存版とハッシュを温存して次回へ延期する。
+# 再起動できないプロセスが含まれる場合は一切停止せず、導入済みのパッケージとハッシュを温存して次回へ延期する。
 $mediaRemoteWasRunning = $false
 $reinstallDeferred = $false
 $env:DOTFILES_PYTOOLS_INSTALL_STATE = ''
@@ -86,7 +86,7 @@ if ($needsReinstall) {
         $reinstallDeferred = $true
         $env:DOTFILES_PYTOOLS_INSTALL_STATE = 'deferred'
         $env:DOTFILES_PYTOOLS_INSTALL_DETAIL = "使用中プロセスの判定に失敗: $_"
-        Write-Host "  [pytools] 使用中を判定できないため再インストールを延期し、既存版で続行します: $_"
+        Write-Host "  [pytools] 使用中を判定できないため再インストールを延期し、導入済みのパッケージで続行します: $_"
     }
     $restorableProcs = @()
     $unrestorableProcs = @()
@@ -114,7 +114,7 @@ if ($needsReinstall) {
             $reinstallDeferred = $true
             $env:DOTFILES_PYTOOLS_INSTALL_STATE = 'deferred'
             $env:DOTFILES_PYTOOLS_INSTALL_DETAIL = "停止を確認できないため延期: $_"
-            Write-Host "  [pytools] 停止を確認できないため既存版で続行します: $_"
+            Write-Host "  [pytools] 停止を確認できないため導入済みのパッケージで続行します: $_"
         }
     }
 }
@@ -129,7 +129,7 @@ if ($needsReinstall -and -not $reinstallDeferred) {
     try {
         # ハッシュ書き込みは uv tool install と期待シム実在再確認の両方が成功した場合のみ実行する。
         # ユーザーPATHへの`~\.local\bin`の登録は post-apply の「bin PATH 登録 (Windows)」工程が行う。
-        # 自作のpyfltr・pytilpackは公開直後の版を使うため公開待機から除く。uv tool installはpyproject.tomlの[tool.uv]を読まないため引数で渡す。
+        # 自作のpyfltr・pytilpackは公開直後のリリースを使うため公開待機から除く。uv tool installはpyproject.tomlの[tool.uv]を読まないため引数で渡す。
         . "{{ joinPath .chezmoi.workingTree "libexec/update_stage.ps1" }}"
         $uvProgram = (Get-Command uv -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
         $uvArguments = @('tool', 'install', '--exclude-newer-package', 'pyfltr=false', '--exclude-newer-package', 'pytilpack=false', '--editable', '{{ .chezmoi.workingTree }}')
@@ -153,7 +153,7 @@ if ($needsReinstall -and -not $reinstallDeferred) {
         $env:DOTFILES_PYTOOLS_INSTALL_DETAIL = $_.Exception.Message
     }
 } elseif ($reinstallDeferred) {
-    Write-Host '  [pytools] 既存版で後続処理を継続。次の操作: 使用中プロセスの終了後にupdate-dotfilesを再実行してください。'
+    Write-Host '  [pytools] 導入済みのパッケージで後続処理を継続。次の操作: 使用中プロセスの終了後にupdate-dotfilesを再実行してください。'
 } else {
     Write-UvOutput pytools-check 0 '  [pytools] 変更なし (ハッシュキャッシュヒット)'
 }

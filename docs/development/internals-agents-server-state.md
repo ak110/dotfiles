@@ -50,8 +50,8 @@ process-loop、レーン操作、配布物保持が共有する状態も、同�
 Windowsの管理領域は、通常権限では`services/agents-server-standard`、昇格時は`services/agents-server-elevated`に分ける。
 公開済みの配布物（`published-distributions.json`）と内容が一致しない配布物から接続する呼出元は、配布物別の隔離領域（`agents-server-isolated-<sha256>`）を使う。
 内容の一致は配布元のパスによらず判定し、同じ内容を別の場所に置いた配布物（開発用のmarketplaceなど）も通常の管理領域を使う。
-旧版の呼出元が古い判定の規則で隔離として渡した領域は、受け取った管理サービスが自分の規則でも判定し直し、どちらかが自分の管理領域と一致すれば受け付ける。
-`service_generations.py`が`generations.json`へ受付先、コード実体・版、準備順、OSプロセス世代を保存する。
+旧実装の呼出元が古い判定の規則で隔離として渡した領域は、受け取った管理サービスが自分の規則でも判定し直し、どちらかが自分の管理領域と一致すれば受け付ける。
+`service_generations.py`が`generations.json`へ受付先、コード実体・バージョン、準備順、OSプロセス世代を保存する。
 これはジョブ台帳ではなく、実行の復旧には既存セッション登録簿とbackendの物理記録を使う。
 `startup.lock`・`publish.lock`・`generations.lock`は固定名で保持し、世代ごとの`<generation>.json`にreadyの接続先、`<generation>.stderr.log`に起動診断を置く。
 転送側は世代の識別（`service_forward.code_identity`）の結果を`code-identity/index.json`へ保存し、rootの全モジュールの識別（inode・更新時刻・大きさ）が同じ間はその結果を使う。

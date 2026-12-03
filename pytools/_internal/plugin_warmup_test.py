@@ -296,7 +296,7 @@ def test_codex_candidate_diagnostic_preserves_recovery_context(
         assert "修復してから" in caplog.text
     elif expected == "missing":
         assert target is not None
-        assert "有効版=1.2.3" in caplog.text
+        assert "有効なバージョン=1.2.3" in caplog.text
         assert f"期待相対パス={pathlib.Path('agent_toolkit/entry.py')}" in caplog.text
         assert "配布物を回復してから" in caplog.text
     elif expected in {"schema", "version"}:

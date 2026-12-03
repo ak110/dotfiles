@@ -59,7 +59,7 @@ class ClaudeTurns(ClaudeRuntime):
         body: str,
         child_delivery: ChildCompletionDelivery | None = None,
     ) -> None:
-        # serverの保持版とreloadする子の入力版は寿命が異なるため、最新の参照先を次の入力へ添える。
+        # サーバーが保持する配布物と子が再読込する役割資源は寿命が異なるため、最新の参照先を次の入力へ添える。
         root = reloader.resource_root or pathlib.Path(options.plugins[0]["path"])
         if root != plugin_roots.SERVER_PLUGIN_ROOT or reloader.updated:
             resources = await run_file_operation(plugin_resource_instructions, root, "claude", cwd)

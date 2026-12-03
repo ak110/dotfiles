@@ -2,7 +2,7 @@
 # install-claude.sh - dotfiles 全体を導入できない環境へ agent-toolkit を導入・更新する。
 #
 # 会社マシンなど dotfiles 全体を導入できない環境向け。次を順に行う。
-# - 旧版が配置した常時規範（~/.claude/rules/agent-toolkit/ など）を削除する
+# - 従来のインストーラーが配置した常時規範（~/.claude/rules/agent-toolkit/ など）を削除する
 # - Claude Code と Codex へ agent-toolkit プラグインを導入・更新する
 # - agents_server の依存をウォームアップする
 # - 旧 Codex MCP 定義（User scope）を移行する
@@ -16,7 +16,7 @@
 set -euo pipefail
 
 RAW_BASE_URL="${DOTFILES_RAW_BASE_URL:-https://raw.githubusercontent.com/ak110/dotfiles/master}"
-# 旧版が配置した常時規範の配置先。規範は入口のスキル`atk-mode`と手順書へ移したため、残すと廃止した
+# 従来のインストーラーが配置した常時規範の配置先。規範は入口のスキル`atk-mode`と手順書へ移したため、残すと廃止した
 # スキルの起動を求める旧い規範が読まれ続ける。いずれもインストーラーだけが書き込んでいた。
 RETIRED_PATHS=(
     "$HOME/.claude/rules/agent-toolkit"
@@ -207,7 +207,7 @@ _snapshot_codex_plugin_caches() {
     mkdir -p "$destination" || return 1
     for cache in "$CODEX_PLUGIN_CACHE_ROOT"/*; do
         [ -d "$cache" ] && [ ! -L "$cache" ] || continue
-        # 復元途中の複製（~restoring）など、版でない名前は退避しない。
+        # 復元途中の複製（~restoring）など、バージョン番号でない名前は退避しない。
         case "${cache##*/}" in *'~'*) continue ;; esac
         if [ "${cache##*/}" != "$target_version" ]; then
             mv "$cache" "$destination/" 2>/dev/null || true
@@ -221,7 +221,7 @@ _snapshot_codex_plugin_caches() {
     done
 }
 
-# 退避した版にあって元のパスに無いファイルとディレクトリを補う。
+# 退避したキャッシュにあって元のパスに無いファイルとディレクトリを補う。
 # 元のパスに残るファイルはCLIが消せなかった使用中のファイルであり、置き換えずに残す。
 # 各ファイルは隣で複製を仕上げてから名前の変更で置き、途中で止まっても欠けたファイルを元の名前で残さない。
 _complete_codex_plugin_cache() {
@@ -264,9 +264,9 @@ _restore_codex_plugin_caches() {
         [ -d "$saved" ] || continue
         version=${saved##*/}
         destination="$CODEX_PLUGIN_CACHE_ROOT/$version"
-        # 置き換えの途中で失敗した版は印を残し、次回の実行も途中まで消えた元のパスより退避した内容を優先する。
+        # キャッシュの置き換えに失敗した場合は印を残し、次回の実行も途中まで消えた元のパスより退避した内容を優先する。
         replace_marker="$saved_root/$version~replace"
-        # 複製で退避した使用中の版は使用中のファイルが残って置き換えられないため、元のパスに無いファイルだけを補う。
+        # 複製で退避した使用中のプラグインキャッシュは使用中のファイルが残って置き換えられないため、元のパスに無いファイルだけを補う。
         copied_marker="$saved_root/$version~copied"
         staging="$destination~restoring"
         rm -rf "$staging" || return 1
@@ -286,7 +286,7 @@ _restore_codex_plugin_caches() {
             mv "$saved" "$destination" || return 1
             rm -f "$replace_marker" "$copied_marker" || return 1
         else
-            # 別ボリュームのmvは複製と削除を兼ね、途中の失敗で元のパスに欠けた版を残し得るため、
+            # 別ボリュームのmvは複製と削除を兼ね、途中の失敗で元のパスに不完全なキャッシュが残り得るため、
             # 複製を仕上げてから元のパスへ置き、その後に退避を削除する。
             cp -a "$saved" "$staging" || return 1
             mv "$staging" "$destination" || return 1
@@ -294,14 +294,14 @@ _restore_codex_plugin_caches() {
             rm -rf "$saved" || return 1
         fi
     done
-    # 版を元のパスへ戻した直後に中断すると、対応する退避の無い印だけが残る。
+    # プラグインキャッシュを元のパスへ戻した直後に中断すると、対応する退避の無い印だけが残る。
     rm -f "$saved_root"/*~replace "$saved_root"/*~copied || return 1
     rmdir "$saved_root" || return 1
     rmdir "${saved_root%/*}" "${saved_root%/*/*}" 2>/dev/null || true
 }
 
-# 期待する版はGitHubのmarketplace（ak110/dotfiles）を登録したCodexが取得したmanifestから読む。
-# dotfilesのpost-applyはローカルの作業ツリーをmarketplaceとして登録し、その版を期待値にする。
+# 期待するバージョンはGitHubのmarketplace（ak110/dotfiles）を登録したCodexが取得したmanifestから読む。
+# dotfilesのpost-applyはローカルの作業ツリーをmarketplaceとして登録し、そのバージョンを期待値にする。
 # 単体インストーラーは作業ツリーを前提にできないため、配布元の違いをそのまま残す。
 _install_codex_plugin() {
     local plugin_name="${1:-agent-toolkit}"
@@ -567,7 +567,7 @@ _install_atk_wrapper() {
 # バージョン名の自然順で最新実体を選択する。
 set -euo pipefail
 plugin_cli_dir=$(
-    # プラグイン外のランチャーだけは、導入済み旧版の配置も起動対象に含める。
+    # プラグイン外のランチャーだけは、従来のプラグインの導入先も起動対象に含める。
     for candidate in "$HOME"/.claude/plugins/cache/*/agent-toolkit/*/scripts "$HOME"/.claude/plugins/cache/*/agent-toolkit/*/bin; do
         [ -x "$candidate/atk" ] || continue
         version_dir=${candidate%/*}
@@ -615,7 +615,7 @@ main() {
     if [ "$INSTALL_TOOLKIT" -eq 1 ]; then
         _install_agent_toolkit
         _install_codex_plugin
-        # Claude Code・Codexの両方へ新しい入口を導入できてから回収する。どちらかの更新に失敗した環境では旧版の規範を使い続けられる。
+        # Claude Code・Codexの両方へ新しい入口を導入できてから回収する。どちらかの更新に失敗した環境では従来の常時読み込む規範を使い続けられる。
         _remove_retired_rules
         _warm_agents_server
         _migrate_legacy_codex_mcp

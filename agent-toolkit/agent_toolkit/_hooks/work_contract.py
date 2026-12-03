@@ -16,7 +16,7 @@ lazy from agent_toolkit._hooks.notice_render import delegated_work_contract_noti
 
 RECORD_NAME = "work-contract.md"
 DELEGATED_NOTICE_KEY = "whole_contract_notified"
-"""委譲先の主体ごとに、更新を案内した全体作業契約の版（SHA-256）を持つセッション状態の項目。"""
+"""委譲先の主体ごとに、更新を案内した全体作業契約の本文ハッシュ（SHA-256）を持つセッション状態の項目。"""
 DELEGATED_LAUNCH_KEY = "whole_contract_launch"
 """委譲先が起動時に受け取った全体作業契約の所在と版。登録簿の起動本文から1回だけ求めて保持する。"""
 

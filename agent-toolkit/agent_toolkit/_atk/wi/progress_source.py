@@ -81,7 +81,7 @@ def _saved_branch(notes: pathlib.Path) -> str:
     except subprocess.CalledProcessError as error:
         if error.returncode != 1:
             raise
-    # rebaseの途中のHEADは使わない。完了まで元のブランチが直前の確定版を指す。  # pyfltr: allow-comment
+    # rebaseの途中のHEADは使わない。完了まで元のブランチがrebase直前のコミットを指す。  # pyfltr: allow-comment
     paths = _run(
         notes,
         ["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge/head-name", "--git-path", "rebase-apply/head-name"],
@@ -101,7 +101,7 @@ def committed_entries(notes: pathlib.Path) -> tuple[str, tuple[EntryRecord, ...]
         root = pathlib.Path(os.fsdecode(_run(notes, ["rev-parse", "--show-toplevel"]).rstrip(b"\r\n")))
         if root.resolve() != notes.resolve():
             raise ValueError("private-notes自体がGit作業ツリーではない")
-        # 同期で作業ツリーのHEADが動いても、一度解決したブランチの確定版を読む。  # pyfltr: allow-comment
+        # 同期で作業ツリーのHEADが動いても、先に特定したコミットを読む。  # pyfltr: allow-comment
         branch = _saved_branch(notes)
         revision = _run(notes, ["rev-parse", "--verify", f"{branch}^{{commit}}"]).decode("ascii").strip()
         return revision, tuple(_read_entries(notes, revision))
@@ -116,7 +116,7 @@ def matches_processing_claim(notes: pathlib.Path, path: pathlib.Path, text: str,
         return False
     number = lines[0]
     try:
-        # 本文だけの編集を除き、現在のprocessingを成立させたcommitを固定版からたどる。  # pyfltr: allow-comment
+        # 本文だけの編集を除き、現在のprocessingを成立させたcommitを解決済みのコミットからたどる。  # pyfltr: allow-comment
         blamed = _run(
             notes,
             [

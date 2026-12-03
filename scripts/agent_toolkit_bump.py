@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     if resolved is None:
         print(f"{target.name} current version: {current}")
         print(
-            "基準版を確定できなかったため増分しない。"
+            "採番の基準バージョンを確定できなかったため増分しない。"
             "`git fetch origin`で公開済みmasterの追跡refを更新し、対象のplugin.jsonのバージョンを確認して再実行する。"
             "追跡refが無い構成では、上流ブランチまたはorigin/HEADのバージョンを確認する。",
             file=sys.stderr,

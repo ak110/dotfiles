@@ -43,7 +43,7 @@ from agent_toolkit._common import delegated_session, runtime_environment, servic
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("isolated", "pinned"), [(False, False), (True, False), (False, True)])
 async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, isolated: bool, pinned: bool) -> None:
-    """pinnedは、旧版の呼出元が公開済みの配布物を古い規則で隔離と判定して渡した場合を表す。  pyfltr: allow-comment"""
+    """pinnedは、旧来の照合規則を使う呼出元が公開済みの配布物を隔離と判定して渡した場合を表す。  pyfltr: allow-comment"""
     home = tmp_path / "home"
     env = {"HOME": str(home), "USERPROFILE": str(home), "XDG_STATE_HOME": str(home), "LOCALAPPDATA": str(home)}
     distribution = tmp_path / "distribution"

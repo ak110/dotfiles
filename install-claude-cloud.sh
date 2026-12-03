@@ -43,7 +43,7 @@ main() {
         git -C "$SRC_DIR" fetch --quiet --depth 1 origin "$BRANCH" ||
             _fail "$REPO_URL のbranch $BRANCH を取得できませんでした。ネットワーク設定（GitHubへの接続）を確認してください。"
         git -C "$SRC_DIR" reset --quiet --hard FETCH_HEAD ||
-            _fail "$SRC_DIR を取得した版へ更新できませんでした。$SRC_DIR を削除してから再実行してください。"
+            _fail "$SRC_DIR を取得したコミットへ更新できませんでした。$SRC_DIR を削除してから再実行してください。"
     else
         echo "取得: $REPO_URL ($BRANCH) -> $SRC_DIR"
         git clone --quiet --depth 1 --branch "$BRANCH" "$REPO_URL" "$SRC_DIR" ||

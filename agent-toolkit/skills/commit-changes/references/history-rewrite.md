@@ -145,7 +145,7 @@ atk run-script history-compare -- --operation rebase --work-dir <worktreeの絶�
 ## 書換え後の再検証
 
 再レビューを頼む時は、新しいHEADで完了の条件を判定し直させる。
-OIDの対応だけで、前の検証の結果を新しい版へ流用しない。
+OIDの対応だけで、履歴を書き換える前の検証結果を、書き換え後のコミットへ流用しない。
 変更の内容や条件が結果に影響する検証だけをやり直し、影響しない項目には取得時のHEADと省いた理由を書く。
 WIとcommitの対応は、commitメッセージ末尾の`WI:`行がrebaseやamendでも保つため、付け替えない。
 amendで`WI:`行を消さないよう、書き換えの後に`git log -1 --format=%B`で確かめる。

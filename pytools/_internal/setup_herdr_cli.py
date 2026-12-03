@@ -1,4 +1,4 @@
-"""Herdr公式直接インストール版を導入または更新する。"""
+"""公式配布のHerdrを導入または更新する。"""
 
 import collections.abc
 import contextlib
@@ -28,7 +28,7 @@ _NOT_UPDATED_MARKER = "Herdr was not updated."
 
 
 def _launcher_path() -> Path:
-    """公式直接インストール版Herdrの安定したランチャー位置を返す。"""
+    """公式配布のHerdrの安定したランチャー位置を返す。"""
     if value := os.environ.get("HERDR_INSTALL_DIR"):
         return Path(value) / ("herdr.exe" if sys.platform == "win32" else "herdr")
     if sys.platform == "win32":
@@ -82,7 +82,7 @@ def _find_launcher() -> Path | None:
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """公式直接インストール版Herdrを導入または更新し、実行可能な状態を確認する。
+    """公式配布のHerdrを導入または更新し、実行可能な状態を確認する。
 
     取得・導入・更新の失敗は警告を出力してスキップと数える。
     セッション内の自己更新拒否と、稼働中のサーバーの再起動を要するため導入しなかった更新は延期として返し、

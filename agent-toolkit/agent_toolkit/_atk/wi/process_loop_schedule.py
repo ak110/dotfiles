@@ -45,7 +45,7 @@ RELEASE_INTERVAL_SECONDS = 1800
 INSPECTION_INTERVAL_SECONDS = 1800
 EVALUATE_INTERVAL_SECONDS = 60
 VERSION_INTERVAL_SECONDS = 600
-"""版の照合は子プロセスと接続を伴うため、判定の周期より長い間隔で行う。  pyfltr: allow-comment"""
+"""公開バージョンと稼働バージョンの照合は子プロセスと接続を伴うため、判定の周期より長い間隔で行う。  pyfltr: allow-comment"""
 RENDER_LIMIT = 3000
 HEADING = "起動コマンドが判定した次にやること:"
 WAIT_TIMEOUT_SECONDS = 1800
@@ -408,7 +408,7 @@ def _child_environment() -> dict[str, str]:
 
 
 def observe_service_versions() -> tuple[str, ...]:
-    """`atk serve versions`の照合結果から、稼働版と公開版の不一致の行だけを返す。  pyfltr: allow-comment"""
+    """`atk serve versions`の照合結果から、稼働バージョンと公開バージョンの不一致の行だけを返す。  pyfltr: allow-comment"""
     try:
         result = process_tree.run_with_timeout(
             _atk_command("serve", "versions"),

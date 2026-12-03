@@ -127,7 +127,7 @@ def check(
     if tag_result.returncode == 0:
         return (
             f"statuslineのバージョンに対応する既存タグがある: {tag}。"
-            "rust/claude-statusline/Cargo.tomlのversionを未公開の版へ上げ、"
+            "rust/claude-statusline/Cargo.tomlのversionを未公開のバージョンへ上げ、"
             "同ディレクトリでcargo checkを実行してCargo.lockを更新してから再検査してください。"
         )
     if tag_result.returncode != 2:

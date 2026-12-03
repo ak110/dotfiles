@@ -89,7 +89,7 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
    - 本文の節を持つ保存済みの計画では、`agent-toolkit:write-plan/references/plan-legacy-formats.md`の対応表で節を読み替える（旧形式の節名はwrite-planの起動条件では届かないため）。
    - 完成条件の具体化、検証単位の選定、検証結果の保存、独立コンテキストレビューへの受け渡しは`agent-toolkit:process-wi/references/process-wi-execution.md`「継続する工程」に従う。
    - Git管理外のファイルを変える場合は、最初の変更の前に変更前の複製を作り、対応を引き継ぎ記録に残す。
-   - commit履歴の整理で取得時の版が変わった記録の再利用は、exec-reviewの「根拠の書き方」に従う。
+   - commit履歴の整理で取得時のコミットが書き換わった記録の再利用は、exec-reviewの「根拠の書き方」に従う。
    - 互いの成果に依存しないworktreeの間では作業を並行して進めてよい。
    - commitはcommit-changesで作り、末尾に`WI: <WIファイル名>`の行を付ける（レビュー指摘の修正とCI修正のcommitも同じ）。
 5. 保存済みの対応表から、対象worktreeで今回着手した項目を導き、1件の実行レビューを起動する。
@@ -101,7 +101,7 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
 7. 各計画の構造検査の成功を確かめてから計画バンドルを保存する。
 8. 採否と公開:
    - 今回処置するWIだけを`adopt`か`reject`し、`adopt`ではmanage-wiの「終了」のcommitの対応付けを使う。
-     通常AWIの採否には着手時の更新版を `--expect-revision` で指定する。
+     通常AWIの採否には着手時のWI本文のリビジョンを `--expect-revision` で指定する。
      更新されていた項目だけ現行本文を読み直し、判断を確かめる。
      採否は公開前に確定し、CIの待機の後へ延ばさない。
    - worktreeごとにcommit-changesを読み、publish-changesに従って公開する。

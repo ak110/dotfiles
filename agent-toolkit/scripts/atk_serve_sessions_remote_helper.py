@@ -231,7 +231,7 @@ def _read_payload(path_b64: str) -> dict[str, typing.Any]:
         "omitted_bytes": omitted,
         "mtime_epoch": path.stat().st_mtime,
         # サブエージェント記録が無い場合も空のリストを返す。応答が本欄を持つこと自体を、
-        # 本欄を返さない旧版のヘルパーとサーバー側が区別する根拠とするためである。
+        # 本欄を返さないヘルパーとサーバー側が区別する根拠とするためである。
         "subagents": session_record_format.claude_subagents(path) or [],
         "cost": session_cost_records.estimate_detail_cost(
             engine,

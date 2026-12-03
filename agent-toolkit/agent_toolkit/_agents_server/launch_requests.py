@@ -88,7 +88,7 @@ _TASK_MODEL_TYPES = launch_prompts.TASK_MODEL_TYPES
 
 _TASK_DOCUMENT_SUFFIX = task_documents.TASK_DOCUMENT_SUFFIX
 LEGACY_PUBLICATION_ROLE = "session-termination"
-"""公開担当の旧役割名。旧版の統括・依頼文が渡す旧名と旧パスを`publication`へ解決する移行期間に使う。  pyfltr: allow-comment"""
+"""移行前の公開担当の役割名。統括や保存済みの依頼文が渡す名前とパスを`publication`へ解決する。  pyfltr: allow-comment"""
 PUBLICATION_ROLE = "publication"
 _LEGACY_PUBLICATION_DOCUMENT = f"{LEGACY_PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"
 _PUBLICATION_DOCUMENT = f"{PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"
@@ -130,7 +130,7 @@ def _accepted_role_names() -> list[str]:
 def _publication_for_legacy_document(document: pathlib.Path) -> pathlib.Path | None:
     """役割文書の置き場所にある旧名の公開担当を、サーバー自身の版の`publication`へ解決する。  pyfltr: allow-comment
 
-    旧版の配布物に実在する旧文書と、改名後の版で消えたサーバー自身の旧パスだけを移行の対象にする。
+    役割名の変更前の配布物に実在する旧文書と、役割名の変更後の配布物から消えたサーバー自身の旧パスだけを移行の対象にする。
     外部の文書や任意の同名のパスは対象にしない。
     """
     if document.name != _LEGACY_PUBLICATION_DOCUMENT:
@@ -787,7 +787,7 @@ def task_document_request(
         "役割宣言の検査", task_document, lambda: _task_document_declaration(task_document, document_text)
     )
     model_type = declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
-    # 旧版の文書と保存済みsessionだけは、移行前の役割設定で継続できるようにする。
+    # 移行前の文書と保存済みsessionだけは、移行前の役割設定で継続できるようにする。
     if model_type is None:
         model_type = _TASK_MODEL_TYPES.get(task_document.name)
     if model_type is None:

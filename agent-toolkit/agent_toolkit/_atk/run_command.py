@@ -313,7 +313,7 @@ def execution_conditions(environment: dict[str, str] | None = None) -> dict[str,
     environment = dict(os.environ if environment is None else environment)
     strip_inherited_venv(environment)
     # 起動層の復元情報とvenvは子にも渡らない。値を比べないのは`_VOLATILE_ENVIRONMENT_NAMES`だけとする。
-    # 比較方法を変えた版では旧版の記録と項目の意味が異なるため、versionを上げて旧記録を形式違いとして扱う。
+    # 比較方法の変更で記録の項目の意味が変わったため、versionを上げて旧記録を形式違いとして扱う。
     for name in _VOLATILE_ENVIRONMENT_NAMES & environment.keys():
         environment[name] = ""
     return {

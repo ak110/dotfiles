@@ -19,7 +19,7 @@ def checkout_record_root(
     relative_main: pathlib.Path, *, directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY
 ) -> pathlib.Path:
     root = _state_paths.state_dir() / "plan-checkouts"
-    # 旧版は従来の取得記録の位置を使う。 pyfltr: allow-comment
+    # 従来の取得記録の場所も読み取る。 pyfltr: allow-comment
     if directory == _plan_file.WI_PROCESSING_LISTS_DIRECTORY:
         root /= directory
     return root / relative_main.stem

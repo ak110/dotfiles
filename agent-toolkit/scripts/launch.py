@@ -194,8 +194,8 @@ def main() -> int:
         if target == root / "agent_toolkit/hook.py":
             _report_unprepared_hook(f"{reason}。共有環境の指定と準備状態、直近の環境変更を確認してください。{action}")
         return 1
-    # 共有の管理サービスを持たない旧版のroot（update-dotfilesの起動確認が新しいlauncherで確かめる、
-    # ホストがまだ参照している旧版のplugin cacheなど）は、旧版のlauncherが`--agents-service`を受け付けないため、
+    # 共有の管理サービスを持たない配布root（update-dotfilesの起動確認が新しいlauncherで確かめる、
+    # ホストがまだ参照している移行前のplugin cacheなど）は、その配布rootのlauncherが`--agents-service`を受け付けないため、
     # 管理サービスへ転送せずにMCPサーバーを直接起動する。
     if target == root / _AGENTS_SERVER_TARGET and not options.arguments and (root / _AGENTS_SERVICE_TARGET).is_file():
         # 転送側はstdlibだけで動き、接続の寿命では依存環境の使用ロックを保持しない。

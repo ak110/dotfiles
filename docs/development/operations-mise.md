@@ -24,18 +24,18 @@ miseは実行位置から設定ファイルを探索するため、後処理は`
 working treeにだけ定義したツールが更新を繰り返しても未導入のまま残る。
 成功した導入・整理の後は、miseが列挙した設定ファイル・lock・導入状態とshimの内容を記録する。
 
-Windows x64のfullモードでシンボリックリンクの作成が特権不足になる場合、gcloudだけを導入・再導入の対象から外し、既存版を整理しない。
-ログはmiseに未導入の場合と既存版を保持した場合を区別し、私用端末の公式導入と組織管理端末の承認済み導入を案内する。
-既存版の配置を保持しても、lockが未導入の新版を選ぶと、通常のshimでは旧版を解決できない。
-通常の名前で見つからない場合は、`mise ls --installed gcloud`で導入済みの版を調べて`mise exec`で版を指定する。
+Windows x64のfullモードでシンボリックリンクの作成が特権不足になる場合、gcloudだけを導入・再導入の対象から外し、導入済みのgcloudを整理しない。
+ログはmiseに未導入の場合と導入済みのgcloudを保持した場合を区別し、私用端末の公式導入と組織管理端末の承認済み導入を案内する。
+導入済みのgcloudの配置を保持しても、lockが未導入のバージョンを選ぶと、通常のshimでは以前から導入していたgcloudを解決できない。
+通常の名前で見つからない場合は、`mise ls --installed gcloud`で導入済みのバージョンを調べて`mise exec`でバージョンを指定する。
 見送った回は導入完了として記録せず、条件が解消した次回の通常更新で導入・更新できる。
 
 後処理は`mise install`の後、`mise prune`の前に、設定済みツールの実行ファイルの配置先（引数なしの`mise bin-paths`が返すディレクトリ）の実在を確かめる。
-実在しない配置先は、`mise ls --current --installed --json`の`install_path`を親に持つツールと版へ対応付け、同じ実行位置で`mise install --force <ツール>@<版>`により再導入する。
-`symlink_bins`など配置先を変えるツールオプションはmiseが導入時にだけ配置を生成し、`mise install`は導入済みの版を再導入せず、`mise install --dry-run-code`と`mise doctor`も欠落を示さないためである。
+実在しない配置先は、`mise ls --current --installed --json`の`install_path`を親に持つツールとバージョンへ対応付け、同じ実行位置で`mise install --force <ツール>@<バージョン>`により再導入する。
+`symlink_bins`など配置先を変えるツールオプションはmiseが導入時にだけ配置を生成し、`mise install`は導入済みのバージョンを再導入せず、`mise install --dry-run-code`と`mise doctor`も欠落を示さないためである。
 どの`install_path`の配下にも無い配置先（共有ランタイムへのリンクで導入されるツール）は再導入しない。
 再導入にはlockedモードの環境変数を与えない。
-mise 2026.9.17では、lockにURLがあってもlockedモードの`mise install --force <ツール>@<版>`は失敗し、版を明示した再導入はlockfileを書き戻さないためである。
+mise 2026.9.17では、lockにURLがあってもlockedモードの`mise install --force <ツール>@<バージョン>`は失敗し、バージョンを明示した再導入はlockfileを書き戻さないためである。
 検出と再導入の失敗、および再導入後も残る欠落は警告を出力して後処理を続け、残る欠落の警告には手動の復旧コマンドを含める。
 
 ### lockedモードの環境変数

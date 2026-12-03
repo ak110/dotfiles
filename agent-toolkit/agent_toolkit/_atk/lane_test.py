@@ -388,7 +388,7 @@ def test_legacy_managed_temp_lane_is_resumed_and_cleaned_with_its_area(
     area = managed_temp.create_managed_temp("lane-01")
     code, legacy, stderr = _create_in(capsys, monkeypatch, "old-session", repo, selected, "--worktree", str(area / "wt"))
     assert code == 0, stderr
-    # 旧版のcreateが保存した個別managed-tempの値を再現する。
+    # 移行前のcreateが保存した個別managed-tempの値を再現する。
     record_path = pathlib.Path(legacy["record_path"])
     stored = json.loads(record_path.read_text(encoding="utf-8"))
     record_path.write_text(json.dumps(dict(stored, managed_temp=str(area)), ensure_ascii=False) + "\n", encoding="utf-8")

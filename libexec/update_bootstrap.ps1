@@ -36,7 +36,7 @@ if ($ReportOnly) {
 }
 function Get-ManagedPythonEntries([string] $Source) {
     $code = Invoke-UpdateStage '管理Pythonの更新' continue 60 $UvPath @('python', 'list', 'cpython-3.15', $Source, '--managed-python', '--output-format', 'json') -Probe
-    if ($code -ne 0) { throw '管理Pythonの版を取得できないため更新を見送ります。' }
+    if ($code -ne 0) { throw '管理Pythonのバージョンを取得できないため更新を見送ります。' }
     $script:lastStageOutput | ConvertFrom-Json | ForEach-Object { $_ }
 }
 
@@ -100,7 +100,7 @@ try {
             Set-Content -Path $state -Value $count -Encoding UTF8
             $detail = ($unrestorable | ForEach-Object { "$($_.Name) (PID=$($_.ProcessId))" }) -join ', '
             $script:bootstrapFailures += @{title='管理Pythonの更新'; detail="使用中のため見送り: $detail"}
-            Write-UpdateError ("管理Pythonの更新を見送りました（連続${count}回）: $detail。既存版で続行し次回再試行します。")
+            Write-UpdateError ("管理Pythonの更新を見送りました（連続${count}回）: $detail。導入済みの管理Pythonで続行し次回再試行します。")
         } else {
             $stopped = @()
             try {
@@ -126,7 +126,7 @@ try {
     } catch [System.TimeoutException] { throw }
     catch {
         $script:bootstrapFailures += @{title='管理Pythonの更新'; detail="$_"}
-        Write-UpdateError ("管理Pythonの更新を完了できませんでした: $_。既存版で続行し、次回起動時に再試行します。")
+        Write-UpdateError ("管理Pythonの更新を完了できませんでした: $_。導入済みの管理Pythonで続行し、次回起動時に再試行します。")
     }
     # 前回の更新が始めたuvの整理がキャッシュを排他している間も待たないよう、キャッシュを使わずに解決する。
     Write-UpdateError '管理Pythonの検索: Ctrl+Cで中断できます。'

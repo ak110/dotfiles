@@ -51,4 +51,4 @@ dotfilesのcheckoutで、`tag` に検証するReleaseのタグを指定して実
 
 両方の検証が成功したことを出力で確かめる。
 [リポジトリの証明一覧](https://github.com/ak110/dotfiles/attestations)も参照できる。
-来歴証明を導入する前の版は対象外であり、`update-dotfiles` の取得処理は変更しない。
+来歴証明の導入前に公開したリリースは対象外であり、`update-dotfiles` の取得処理は変更しない。

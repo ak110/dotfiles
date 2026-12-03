@@ -26,7 +26,7 @@ lazy from agent_toolkit._hooks import notice_render
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID
 
 _SCAN_ANSWERED_KEYS = ("uwi_answered_by_repo", "tbd_answered_by_repo")
-"""全WIを走査して回答を検出していた版が残した、通知済みの基準値の状態キー。後ろは改名前のキー。  pyfltr: allow-comment
+"""全WIを走査して回答を検出していた実装が残した、通知済みの基準値の状態キー。後ろは改名前のキー。  pyfltr: allow-comment
 
 値は`{エージェント識別子: {対象リポジトリID: 回答済みのファイル名一覧}}`の2段辞書である。
 配布をまたいで稼働し続ける会話は、投入時の記録を持たずにこのキーだけを持つ。
@@ -35,7 +35,7 @@ _SCAN_ANSWERED_KEYS = ("uwi_answered_by_repo", "tbd_answered_by_repo")
 """
 
 _SCAN_FINGERPRINT_KEYS = ("uwi_fingerprint_by_repo", "tbd_fingerprint_by_repo")
-"""同じ版が残した、変化検出用の指紋の状態キー。引き継ぎの時に基準値と併せて消す。"""
+"""同じ実装が残した、変化検出用の指紋の状態キー。引き継ぎの時に基準値と併せて消す。"""
 
 _ADOPT_RETRY_KEY = "uwi_adopt_retry_at"
 """引き継ぎをやり直してよい時刻（エポック秒）の状態キー。

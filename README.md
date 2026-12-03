@@ -83,9 +83,9 @@ winget install twpayne.chezmoi && chezmoi init ak110 --source=%USERPROFILE%\dotf
 | Claude Code・Codex・Antigravity・OpenCode・Gemini CLI・Herdr、プラグイン・MCP・statusline | 導入 | 導入を省く |
 | dotnet・node・pnpm・rust・gcloud・aws-cdk、開発用linter・formatter | 導入 | 導入を省く |
 
-Windows x64のfullモードでシンボリックリンクを作る特権がない場合、通常の更新はgcloudの導入・更新だけを見送り、導入済みの版は削除しない。
-新しい版が未導入で`gcloud`が見つからない場合は、`mise ls --installed gcloud`で導入済みの版を調べ、
-`mise exec gcloud@590.0.0 -- gcloud --version`のように版を指定して既存版を使える（`590.0.0`は導入済みの版に置き換える）。
+Windows x64のfullモードでシンボリックリンクを作る特権がない場合、通常の更新はgcloudの導入・更新だけを見送り、導入済みのgcloudは削除しない。
+更新先のgcloudが未導入で`gcloud`が見つからない場合は、`mise ls --installed gcloud`で導入済みのgcloudのバージョンを調べ、
+`mise exec gcloud@590.0.0 -- gcloud --version`のようにバージョンを指定して導入済みのgcloudを使える（`590.0.0`は導入済みのgcloudのバージョンに置き換える）。
 私用端末では許可されている場合に[Google公式のユーザー単位の導入](https://docs.cloud.google.com/sdk/docs/downloads-interactive)を検討する。
 組織管理端末では承認済みの導入経路を利用するか、管理者に相談する。
 更新は端末の権限やOS設定を変更しない。
@@ -110,7 +110,7 @@ fullの通常更新では共有Python依存環境を保持し、どちらのモ�
 
 miseが導入するコマンドと同じ名前のコマンドをdotfiles外で導入している場合、`update-dotfiles`はmiseが同じ名前のコマンドを解決できる場合に、導入元の手順で削除する。
 対象はWinGetのportable導入、npmのグローバル導入、pnpmのstandalone導入（`PNPM_HOME`とその環境変数・PATHの登録）である。
-管理者権限が要る導入（Program Filesなど）は削除せず、Windowsでmise管理版より先にPATHにある場合に削除を案内する。
+管理者権限が要る導入（Program Filesなど）は削除せず、Windowsでmiseで管理する同名のコマンドより先にPATHにある場合に削除を案内する。
 
 ## 使い方
 

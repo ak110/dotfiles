@@ -446,7 +446,9 @@ def run_upgrade_check(
         else _git_value(source_repo, "rev-parse", "--verify", "--end-of-options", f"{old_ref}^{{commit}}", runner=runner)
     )
     if old_oid == current_oid:
-        raise UpgradeCheckError("更新元と更新先が同じcommitのため更新を検証できない。更新先より前の版を指定してください。")
+        raise UpgradeCheckError(
+            "更新元と更新先が同じcommitのため更新を検証できない。更新先より前のコミットを指定してください。"
+        )
     print(f"更新検証を開始する: old={old_oid} current={current_oid}")
 
     if platform_name == "windows" and registry is None:
@@ -804,7 +806,7 @@ def _is_expected_log_warning(message: str, home: pathlib.Path, platform_name: st
         return platform_name != "linux"
     # 隔離homeへUSERPROFILE等を差し替えると、ランナー本来のユーザーPATHの`%USERPROFILE%`などを含む項目が
     # 隔離home配下へ展開され、実在しない項目として報告される。展開先が隔離home配下の項目だけを許容する。
-    # 検証はmiseを有効化しないPATHで動くため、ランナーに導入済みの同名コマンドがmise管理版より先に見つかる。
+    # 検証はmiseを有効化しないPATHで動くため、ランナーに導入済みの同名コマンドがmiseで管理するコマンドより先に見つかる。
     # 隔離home外の導入物への削除案内だけを許容し、隔離home内の導入物（dotfilesが作ったもの）の警告は失敗とする。
     if (match := _SHADOWING_INSTALL.match(message)) is not None:
         found = os.path.normcase(os.path.normpath(match["found"]))

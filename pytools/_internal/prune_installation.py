@@ -262,7 +262,7 @@ def _prune_global_npm(command: list[str], root: Path, *, path: str | None = None
             metadata = json.loads(manifest.read_text(encoding="utf-8-sig"))
         except FileNotFoundError:
             if package_name in setup_cli_common.LEGACY_NPM_CLIS and (package.exists() or package.is_symlink()):
-                # package.jsonの無い旧版は、npmが一緒に削除する起動ファイルを特定できない。
+                # package.jsonの無い古いnpmパッケージは、npmが一緒に削除する起動ファイルを特定できない。
                 _warn_unconfirmed_package(manifest, "package.jsonが無い")
                 kept = True
             continue
@@ -462,7 +462,7 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
         if not isinstance(installed, dict):
             raise ValueError("mise ls --installed --jsonの出力がobjectではありません")
         # Node本体を削除する前に、npmの外部global prefixも対象にする。
-        # minimalの設定はNodeの版を持たずnpmとnodeのshimが失敗するため、mise管理のNodeは導入済みの版を指定し、
+        # minimalの設定はNodeのバージョンを持たずnpmとnodeのshimが失敗するため、mise管理のNodeは導入済みのバージョンを指定し、
         # mise以外のnpm（nvm、OSのパッケージなど）はshimを除いたPATHで実行する。
         keep_node = False
         if minimal:

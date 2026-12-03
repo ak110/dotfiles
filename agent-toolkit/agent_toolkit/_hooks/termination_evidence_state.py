@@ -227,7 +227,7 @@ def named_work(state: dict[str, Any], session_id: str) -> str | None:
     """ユーザーが明示の起動（`/atk-mode <作業>`か`/<作業>`）で最後に名指しした作業を返す。
 
     別の作業を明示の起動で名指しするたびに上書きされるため、起動なしの発話や回答が続いても同じ作業の続きとして扱う。
-    記録が無い会話、別の会話や旧版の記録では`None`を返す。  pyfltr: allow-comment
+    記録が無い会話、別の会話の記録や従来形式の記録では`None`を返す。  pyfltr: allow-comment
     """
     data = state.get(STATE_KEY)
     if not isinstance(data, dict) or data.get("session_id") != session_id or data.get("version") != 1:
@@ -244,7 +244,7 @@ def named_work_origin(state: dict[str, Any], session_id: str) -> tuple[str, int]
     """`named_work`を記録した時点の記録のパスと長さを返す。
 
     名指しの値は起動なしで別の作業へ移っても残るため、その後に同じ作業が終わったかを記録から確かめる起点に使う。
-    記録が無い会話、別の会話や旧版の記録では`None`を返す。  pyfltr: allow-comment
+    記録が無い会話、別の会話の記録や従来形式の記録では`None`を返す。  pyfltr: allow-comment
     """
     data = state.get(STATE_KEY)
     if not isinstance(data, dict) or data.get("session_id") != session_id or data.get("version") != 1:

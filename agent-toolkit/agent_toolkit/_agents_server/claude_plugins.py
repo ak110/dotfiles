@@ -333,7 +333,7 @@ class ClaudePluginReloader:
         try:
             installed = self._inventory()
         except _InventoryUnavailable as error:
-            # 一覧が無いと導入先の版を選べない。明示入力を確定済みの入力としてそのまま使い、監視だけを無効にする。
+            # 一覧が無いと導入先のバージョンを選べない。明示入力を確定済みの入力としてそのまま使い、監視だけを無効にする。
             # 保持複製の元の版（`self._source`）は既に消えている場合があり、複製元にできない。
             self._versioned = False
             self._disable_watch(error)
@@ -536,7 +536,7 @@ class ClaudePluginReloader:
                 configuration = _expand_generation_root(json.loads(mcp_path.read_text(encoding="utf-8")), generation)
                 runtime = plugin_root.SERVER_PLUGIN_ROOT
                 server = json.loads((runtime / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["agents_server"]
-                # CLIのskill/modsだけを更新し、接続中のMCPが使う実行基盤は起動版へ固定する。
+                # CLIのskill/modsだけを更新し、接続中のMCPが使う実行基盤はMCP起動時の配布物に固定する。
                 configuration["mcpServers"]["agents_server"] = _expand_generation_root(server, runtime)
                 mcp_path.write_text(json.dumps(configuration, ensure_ascii=False), encoding="utf-8")
             _bind_hook_generation(generation)

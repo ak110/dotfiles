@@ -147,7 +147,7 @@ def _is_winget_managed(mise_bin: Path) -> bool:
 
 
 def ensure_mise_up_to_date(mise_bin: Path) -> bool:
-    """Mise本体を、導入した手段に合う操作で最新版へ更新する。
+    """Mise本体を、導入した手段に合う操作で取得元が公開する最新のバージョンへ更新する。
 
     WinGetで導入したmiseは`mise self-update`を拒否するため`winget upgrade`で更新し、
     それ以外は`mise self-update -y`で更新する。

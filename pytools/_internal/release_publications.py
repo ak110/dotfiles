@@ -131,7 +131,7 @@ class PublicationReader:
         if response is None:
             return False
         if not _IMAGE_DIGEST.fullmatch(response.headers.get("Docker-Content-Digest", "")):
-            raise PublicationLookupError("版付きマニフェストのdigestを確認できません")
+            raise PublicationLookupError("バージョンの入ったマニフェストのdigestを確認できません")
         return True
 
     def _get_release(self, tag: str) -> dict[str, Any] | None:
@@ -213,4 +213,4 @@ class PublicationReader:
                 except ValueError as error:
                     raise PublicationLookupError("GHCRのタグ一覧を読めません") from error
                 if not isinstance(data, dict) or data.get("tags") != []:
-                    raise PublicationLookupError("対象履歴に安定版タグがありませんが、GHCRの版一覧が空と確認できません")
+                    raise PublicationLookupError("対象履歴に安定版タグがありませんが、GHCRのバージョン一覧が空と確認できません")

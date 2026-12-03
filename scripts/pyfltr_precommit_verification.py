@@ -543,7 +543,7 @@ def find_reusable_run(
 
     version = run_subprocess([pyfltr, "--version"], timeout=_QUERY_TIMEOUT_SECONDS, cwd=root, tag="pyfltr")
     if version is None or version.returncode:
-        return Reuse(None, f"pyfltrの版を取得できない: {format_cli_error(version)}")
+        return Reuse(None, f"pyfltrのバージョンを取得できない: {format_cli_error(version)}")
     shown = _query_json(pyfltr, root, ["show-run", run_id, "--output-format", "json"])
     if isinstance(shown, str):
         return Reuse(None, shown)
@@ -555,7 +555,7 @@ def find_reusable_run(
     if not isinstance(cwd, str) or not cwd or pathlib.Path(cwd).resolve() != root:
         return Reuse(None, "cwdが現在の作業ツリーと一致しない")
     if f"pyfltr {meta.get('version')}" != version.stdout.strip():
-        return Reuse(None, "pyfltrの版が現在と一致しない")
+        return Reuse(None, "pyfltrのバージョンが現在と一致しない")
     if "verification_input" in meta:
         return _reusable_structured_run(root, pyfltr, run_id, meta, latest=latest, review=review, base=base, shards=shards)
     try:

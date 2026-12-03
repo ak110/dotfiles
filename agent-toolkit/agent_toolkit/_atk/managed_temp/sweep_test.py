@@ -164,7 +164,7 @@ def test_sweep_handles_tree_longer_than_path_max(has_git: bool) -> None:
 
 
 def test_sweep_keeps_legacy_area_while_old_cleanup_lock_is_held() -> None:
-    """旧marker付きの領域は、旧版のcleanupロックを取れない間は残し、取れれば旧登録とロックも回収する。"""
+    """旧marker付きの領域は、旧形式のcleanupロックを取れない間は残し、取れれば旧登録とロックも回収する。"""
     area = _area("legacy-abc", days=8, files={paths.LEGACY_MARKER_NAME: json.dumps({"path": "unused"}), "data": "x"})
     (area / paths.LEGACY_MARKER_NAME).write_text(json.dumps({"path": str(area)}), encoding="utf-8")
     _age(area, 8)
