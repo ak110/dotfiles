@@ -214,7 +214,7 @@ def test_worker_retries_network_failure_without_blocking_local_save(tmp_path, mo
     (notes / "local").write_text("未送信", encoding="utf-8")
     git_repository.commit_all(notes, "未送信")
     monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
-    attempts = []
+    attempts: list[list[str]] = []
     waits = []
     git_run = background_sync.git.run
 

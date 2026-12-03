@@ -1,4 +1,5 @@
 import argparse
+import contextlib
 import datetime
 import os
 from unittest import mock
@@ -6,7 +7,13 @@ from unittest import mock
 import pytest
 
 from agent_toolkit._atk import config
-from agent_toolkit._atk.wi import cli, process_loop, process_loop_cli_monitor, process_loop_session
+from agent_toolkit._atk.wi import (
+    cli,
+    process_loop,
+    process_loop_cli_monitor,
+    process_loop_linux_supervisor,
+    process_loop_session,
+)
 from agent_toolkit._common import next_action, session_registry
 from agent_toolkit._testing.process_loop_support import isolate_process_loop_commands
 
@@ -26,6 +33,9 @@ def test_session_failure_diagnostics_reach_cli(tmp_path, monkeypatch, capsys, fa
     process.wait.return_value = 0
     popen = mock.MagicMock()
     popen.return_value.__enter__.return_value = process
+    monkeypatch.setattr(
+        process_loop_linux_supervisor.LinuxSupervisor, "launch", lambda *_args, **_kwargs: contextlib.nullcontext()
+    )
     monkeypatch.setattr(process_loop_cli_monitor.subprocess, "Popen", popen)
     # 診断専用の偽CLIはOS資源を所有しない。workerの子を実回収へ流さない。
     monkeypatch.setattr(process_loop_session.process_tree, "collect_descendants", lambda *_args, **_kwargs: [])

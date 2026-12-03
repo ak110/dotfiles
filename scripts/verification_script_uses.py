@@ -546,7 +546,7 @@ def required_behavior_tests(
     if not affected:
         return []
     hints = {part for behavior in affected for part in behavior.entry.split(".")[-2:]}
-    selected = set()
+    selected: set[tuple[str, str]] = set()
     for path in test_paths:
         name = path.relative_to(root).as_posix()
         body = sources.read(name)

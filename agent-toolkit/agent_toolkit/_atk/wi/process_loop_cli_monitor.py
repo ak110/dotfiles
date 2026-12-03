@@ -32,6 +32,7 @@ from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.process_loop_migration import ACTIVE_HOME_ENV
 lazy from agent_toolkit._atk.wi import process_loop_herdr as _herdr
+lazy from agent_toolkit._atk.wi import process_loop_linux_supervisor as _supervision
 lazy from agent_toolkit._atk.wi import process_loop_state_migration as _migration
 
 _PRUNE_CHILDREN_INTERVAL_SECONDS = 30.0
@@ -66,25 +67,48 @@ def _attach_orchestrator_child(identifier: str, child: _registry.ProcessIdentity
     )
 
 
+def _unconfirmed_supervisor(
+    error: _supervision.SupervisorLost, *, context: str, known: Collection[psutil.Process] = ()
+) -> process_tree.ReclaimError:
+    return process_tree.ReclaimError(
+        [f"生成の停止を確認できない: {error}"], list(known), context=context, unresolved=[str(error)]
+    )
+
+
+def _report_reclaim_failure(
+    failure: process_tree.ReclaimError,
+    on_residual: Callable[[process_tree.ReclaimError], None] | None,
+) -> None:
+    process_tree.log_residual(failure.residual, context=failure.context)
+    if on_residual is not None:
+        on_residual(failure)
+
+
 def _stop_orchestrator(
-    process: subprocess.Popen[bytes],
+    process: subprocess.Popen[bytes] | _supervision.LinuxSupervisor,
     *,
     context: str,
     on_residual: Callable[[process_tree.ReclaimError], None] | None,
     known: Collection[psutil.Process] | None = None,
     pins: process_tree.ProcessIdentityPins | None = None,
 ) -> None:
-    failure = process_tree.stop_owned_process(process, context=context, known=known or (), pins=pins)
+    if isinstance(process, _supervision.LinuxSupervisor):
+        try:
+            process.stop()
+        except _supervision.SupervisorLost as error:
+            failure = _unconfirmed_supervisor(error, context=context, known=known or ())
+        else:
+            failure = None
+    else:
+        failure = process_tree.stop_owned_process(process, context=context, known=known or (), pins=pins)
     if failure is None:
         return
-    process_tree.log_residual(failure.residual, context=context)
-    if on_residual is not None:
-        on_residual(failure)
+    _report_reclaim_failure(failure, on_residual)
     raise failure
 
 
 def _raise_claude_usage_limit(
-    process: subprocess.Popen[bytes],
+    process: subprocess.Popen[bytes] | _supervision.LinuxSupervisor,
     env: dict[str, str],
     identifier: str | None,
     on_residual: Callable[[process_tree.ReclaimError], None] | None = None,
@@ -302,7 +326,7 @@ def run_cli_session(
                     env[_pl_env.PROCESS_LOOP_SESSION_ID_ENV] = identifier
             return bool(chunk)
 
-        process: subprocess.Popen[bytes] | None = None
+        process: subprocess.Popen[bytes] | _supervision.LinuxSupervisor | None = None
         known: set[psutil.Process] = set()
         try:
             with _control.resume_launch(resume_request_id) as request:
@@ -324,23 +348,36 @@ def run_cli_session(
                         publish_resume(_registry.PublicationState.PENDING_RUNNING)
                     try:
                         process = resources.enter_context(
-                            subprocess.Popen(
-                                argv,
-                                env=child_env,
-                                cwd=cwd,
-                                stdout=stdout,
-                                creationflags=_pl_env.session_creation_flags(orchestrator),
-                            )
+                            _supervision.LinuxSupervisor.launch(argv, env=child_env, cwd=cwd, stdout=stdout)
                         )
+                        if process is None:
+                            process = resources.enter_context(
+                                subprocess.Popen(
+                                    argv,
+                                    env=child_env,
+                                    cwd=cwd,
+                                    stdout=stdout,
+                                    creationflags=_pl_env.session_creation_flags(orchestrator),
+                                )
+                            )
+                    except _supervision.SupervisorLost as error:
+                        failure = _unconfirmed_supervisor(error, context="process-loop launch")
+                        _report_reclaim_failure(failure, on_residual)
+                        raise failure from error
                     except OSError:
                         if publish_resume is not None:
                             publish_resume(_registry.PublicationState.RESULT_INTERRUPTED)
                         raise
                     if migrated_home is not None:
                         env[ACTIVE_HOME_ENV] = migrated_home
-            known.update(process_tree.collect_descendants(process.pid, pins=pins, include_root=True))
-            identity = _registry.ProcessIdentity.of(process.pid)
-            if identity is None:
+            supervised = isinstance(process, _supervision.LinuxSupervisor)
+            if supervised:
+                with contextlib.suppress(psutil.Error):
+                    known.add(psutil.Process(process.pid))
+            else:
+                known.update(process_tree.collect_descendants(process.pid, pins=pins, include_root=True))
+            engine_identity = _registry.ProcessIdentity.of(process.pid)
+            if engine_identity is None:
                 raise _next_action.ActionableError(
                     "統括CLIのPIDと起動時刻を取得できない",
                     next_action=recover_from_failure(
@@ -351,14 +388,17 @@ def run_cli_session(
                     ),
                 )
             if on_process_started is not None:
-                on_process_started(identity)
+                on_process_started(engine_identity)
+            if isinstance(process, _supervision.LinuxSupervisor):
+                process.acknowledge_identity()
             while True:
-                observed = process_tree.collect_descendants(process.pid, pins=pins)
-                # Windowsでは終了した親からも保持中のハンドルとPPIDで子を辿る。  # pyfltr: allow-comment
-                if sys.platform != "win32" and (now := time.monotonic()) >= next_prune:
-                    _prune_exited_descendants(known, observed, process.pid)
-                    next_prune = now + _PRUNE_CHILDREN_INTERVAL_SECONDS
-                known.update(observed)
+                if not supervised:
+                    observed = process_tree.collect_descendants(process.pid, pins=pins)
+                    # Windowsでは終了した親からも保持中のハンドルとPPIDで子を辿る。  # pyfltr: allow-comment
+                    if sys.platform != "win32" and (now := time.monotonic()) >= next_prune:
+                        _prune_exited_descendants(known, observed, process.pid)
+                        next_prune = now + _PRUNE_CHILDREN_INTERVAL_SECONDS
+                    known.update(observed)
                 receive_identity()
                 if identity_pending:
                     captured = startup_identity.read(env)
@@ -388,7 +428,7 @@ def run_cli_session(
                     captured.get("session_id") if captured is not None else env.get(_pl_env.PROCESS_LOOP_SESSION_ID_ENV)
                 )
                 if identifier is not None and identifier != published:
-                    identity = _registry.ProcessIdentity.of(process.pid)
+                    identity = engine_identity if supervised else _registry.ProcessIdentity.of(process.pid)
                     if orchestrator == "claude" and identity is not None and captured is None:
                         _attach_orchestrator_child(identifier, identity)
                     else:
@@ -422,6 +462,8 @@ def run_cli_session(
                         raise ValueError(f"CLIの実会話IDを取得できない。実行出力を確認する: {stream_path}")
                     if orchestrator == "claude":
                         _raise_claude_usage_limit(process, env, identifier, on_residual, known=known, pins=pins)
+                    if isinstance(process, _supervision.LinuxSupervisor):
+                        process.finish()
                     return subprocess.CompletedProcess(argv, returncode)
                 except subprocess.TimeoutExpired:
                     if orchestrator == "claude":
