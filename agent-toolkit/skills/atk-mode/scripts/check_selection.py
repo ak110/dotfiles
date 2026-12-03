@@ -188,7 +188,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--lane-cost-updates", type=pathlib.Path, metavar="PATH", help="最終レーンの確定した秒数と根拠のJSON（統合時だけ）"
     )
-    parser.add_argument("--unassigned-ready", action="store_true", help="現在の対象系統にある着手可能な未割当AWIを表示する")
+    parser.add_argument(
+        "--unassigned-ready",
+        action="store_true",
+        help="着手可能な未割当WIを表示する。--merge -との併用では同じ追加入力で未割当を照合する",
+    )
     parser.add_argument(
         "--deferral-record",
         action="append",
@@ -200,13 +204,28 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.unassigned_ready:
         allowed = {"selection_file", "work_dir", "unassigned_ready", "deferral_record"}
+        before_addition = args.merge == pathlib.Path("-")
+        if before_addition:
+            allowed.update(("merge", "wi", "candidate_file"))
         if args.work_dir is None or any(value for key, value in vars(args).items() if key not in allowed):
-            parser.error("--unassigned-readyには--work-dirを指定し、読み取り・更新の他の操作と併用しない")
+            parser.error("--unassigned-readyには--work-dirを指定する。追加前の照合には--merge -と追加の候補・対象WIを渡す")
         try:
-            check_selection_unassigned.show(args.selection_file, args.work_dir, args.deferral_record)
+            check_selection_unassigned.show(
+                args.selection_file,
+                args.work_dir,
+                args.deferral_record,
+                judgment=sys.stdin.read() if before_addition else None,
+                names=set(args.wi) if args.wi else None,
+                candidate_file=args.candidate_file,
+            )
         except (InputError, OSError, ValueError, subprocess.SubprocessError, _next_action.ActionableError) as error:
             _next_action.report(
-                str(error), next_action="対象と系統に対応する選定原本・worktree・WIキューを復元し、同じ照合を再実行する"
+                str(error),
+                next_action=(
+                    error.next_action
+                    if before_addition and isinstance(error, InputError)
+                    else "対象と系統に対応する選定原本・worktree・WIキューを復元し、同じ照合を再実行する"
+                ),
             )
             return 2
         return 0

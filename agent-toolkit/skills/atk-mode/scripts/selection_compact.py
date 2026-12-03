@@ -15,6 +15,12 @@ _LANE_NONE = "なし"
 _STALENESS_KEY = "鮮度"
 
 
+class MissingAllocations(ValueError):
+    def __init__(self, candidates: list[dict[str, typing.Any]]) -> None:
+        self.candidates = candidates
+        super().__init__("、".join(f"{row['filename']}: 着手できる候補に割当がない" for row in candidates))
+
+
 def partition_existing(existing: object) -> tuple[dict[str, str], set[str], set[str]]:
     integrated_lanes = _selection.integrated_lanes(existing)
     placed: dict[str, str] = {}
@@ -77,6 +83,7 @@ def compact_selection(
         }
     allocation = placed | {name: str(item[_selection.LANE_KEY]) for name, item in selected.items()}
     unassigned: dict[str, list[str]] = {}
+    missing_allocations: list[dict[str, typing.Any]] = []
     for name in sorted(scope):
         prerequisites = [prior for prior in facts[name].get("prerequisites", []) if prior not in satisfied]
         active_lanes = {placed[prior] for prior in prerequisites if prior in placed}
@@ -85,12 +92,15 @@ def compact_selection(
             if len(active_lanes) > 1 or missing:
                 unassigned[name] = prerequisites
                 continue
-            raise ValueError(f"{name}: 着手できる候補に割当がない")
+            missing_allocations.append(facts[name])
+            continue
         if name in placed:
             continue
         lane = allocation[name]
         if missing or any(allocation[prior] != lane for prior in prerequisites):
             raise ValueError(f"{name}: 未完の先行WI {prerequisites} と同じレーンの後ろへ置く")
+    if missing_allocations:
+        raise MissingAllocations(missing_allocations)
     indexes = {name: index for index, name in enumerate(selected)}
     for name, position in indexes.items():
         if any(indexes.get(prior, -1) >= position for prior in facts[name].get("prerequisites", [])):

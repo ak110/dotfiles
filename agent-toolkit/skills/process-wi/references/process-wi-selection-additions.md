@@ -88,6 +88,8 @@ AWIの保存後は、選定の更新・意味検収、状態の変更と追送�
 
    旧形式を引き継いで追加する場合だけ、`agent-toolkit:process-wi/references/process-wi-selection-fields.md`「選定の生成入力」の旧形式を使う。
 
+   割当不足を追加前に点検する時は`agent-toolkit:process-loop/references/orchestrator-recovery.md`「着手可能な未割当の照合」を使う。
+
 7. この統合操作は、全体チェックが成功した時だけ元の選定YAMLを更新し、項目の書き換えはこの操作を通じて行う。
    終了コードが0以外なら分類か割り当てを直して再実行し、保存の成功、意味検収、集合と依存順の検収を終えた追加分だけをレーン担当へ渡す。
    保存先、追加したWIと追加後のN・上限Bは成功時の出力で確かめる。
