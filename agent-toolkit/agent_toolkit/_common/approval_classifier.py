@@ -98,7 +98,7 @@ def native_settings_match(classified: Classification, context: dict) -> bool:
 
 
 def inspect(reason: str, *, cwd: str) -> Classification:
-    """公開CLIで現在の版と実効設定を取得し、取得失敗を許可へ変換しない。"""
+    """公開CLIで現行のバージョンと実効設定を取得し、取得失敗を許可へ変換しない。"""
     if _LABELS.fullmatch(reason) is None:
         return Classification(False, "拒否理由が観測済みのラベル列の書式ではない")
     executable = shutil.which("claude")

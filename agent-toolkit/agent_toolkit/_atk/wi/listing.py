@@ -646,8 +646,8 @@ class ProgressWiSnapshot:
     @property
     def freshness(self) -> str:
         if self.revision is None:
-            return "WIの確定版を取得できないため、鮮度は未確認。"
-        return f"WIの基点: ローカルの確定版 {self.revision}。同期先の最新版かは未確認。"
+            return "WIのコミット済み記録を取得できないため、鮮度は未確認。"
+        return f"WIの基点: ローカルのコミット {self.revision}。同期先の先端と一致するかは未確認。"
 
 
 def _sync_progress_notes(private_notes: pathlib.Path) -> None:
@@ -709,7 +709,7 @@ def _read_progress_scopes(
     try:
         revision, entries = _progress_source.committed_entries(notes)
     except (OSError, ValueError, ActionableError, subprocess.SubprocessError) as error:
-        reason = f"WIの確定版を読めない（{type(error).__name__}）"
+        reason = f"WIのコミット済み記録を読めない（{type(error).__name__}）"
         return None, tuple(RepositorySnapshot(repo, (), ReadinessResult(), notes, reason) for repo in repositories), reason
     scopes = configured_repo_snapshot(notes, repositories, entries=entries, branch_settings=branches, partial_results=True)
     return revision, tuple(dataclasses.replace(scope, revision=revision) for scope in scopes), None
@@ -757,7 +757,7 @@ def _progress_rows(
                     or not _progress_source.matches_processing_claim(scope.private_notes, path, body, scope.revision, claim)
                 ):
                     category = "pending_merge" if source == "implement" and has_branch else "new_wi"
-                    why = f"{scope.repository.key} / {path.name}: 確定版とセッションの着手記録を照合できない"
+                    why = f"{scope.repository.key} / {path.name}: コミット済みWIとセッションの着手記録を照合できない"
                     uncertain[category].append(why)
                     if merge:
                         uncertain["tracked_merge"].append(why)

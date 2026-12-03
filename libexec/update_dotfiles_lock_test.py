@@ -110,7 +110,7 @@ def test_update_waits_for_lock_released_by_live_owner(monkeypatch: pytest.Monkey
 @pytest.mark.cpu_limit(
     2.5,
     reason=(
-        "旧版の残存ロック（所有記録なし）をGit・更新主体の不在を確認して回収"
+        "所有記録の無い残存ロックをGit・更新主体の不在を確認して回収"
         + "し、更新を進める。 実Gitの標準indexと未保存成果、または実排他"
         + "の所有者寿命を確認する最小構成。Linux同群CPU最大0.593秒。"
     ),

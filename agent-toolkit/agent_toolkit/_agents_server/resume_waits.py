@@ -119,7 +119,7 @@ def has_pending_auto_resume_targets(session: SessionState) -> bool:
     `ResultMessage`までの間にバックグラウンドタスクが終わった場合を判別できない。その完了通知で集合は空になるが、
     CLIは`ResultMessage`の後に完了通知の再開turnを開始する。このためCLIのturn状態の報告も判定へ加える。
     一方、シェルのバックグラウンドタスクが動いている間もCLIは`idle`を報告するため、追跡集合も残す。
-    観測した版と順序は`docs/development/audit-records.md`
+    観測したホストのバージョンと順序は`docs/development/audit-records.md`
     「agent-toolkit/agent_toolkit/_agents_server/claude.py：結果の保留とturn状態の報告：2026年10月4日」にある。
     """
     return bool(

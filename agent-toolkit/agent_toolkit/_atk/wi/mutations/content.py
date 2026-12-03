@@ -74,7 +74,7 @@ _EDITABLE_STATE_NEXT_ACTION = (
 _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     "state": "状態はatk wiの状態遷移コマンドで変更する",
     "depends_on": "frontmatterからdepends_onを除き、依存は`atk wi set-dependencies`で更新する",
-    "target_commit": "frontmatterからtarget_commitを除き、調べ直した版は--draft-base BRANCH OIDで指定する",
+    "target_commit": "frontmatterからtarget_commitを除き、調べ直した基点は--draft-base BRANCH OIDで指定する",
     "cooldown_until": "frontmatterからcooldown_untilを除き、期限は`atk wi edit <FILE> --cooldown-until`で設定する",
     "effect_check": "frontmatterからeffect_checkを除き、効果は`atk wi effect-check`で記録する",
     "repair_target": "frontmatterからrepair_targetを除いて再実行する（repair_targetはatkが記録する）",
@@ -833,7 +833,7 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         if previous_commit is not None and details.get("target_commit") is None:
             _outcome.report_info(
                 f"宛先リポジトリか系統の変更で旧target_commit {previous_commit} を除いた。"
-                "調べ直した版を記録するには--draft-base BRANCH OIDを指定する"
+                "調べ直した基点を記録するには--draft-base BRANCH OIDを指定する"
             )
         _add.print_entry_details(details)
         if not is_uwi:

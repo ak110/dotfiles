@@ -7,7 +7,7 @@ runs:
     - name: Mozilla予約タスクの停止
       shell: pwsh
       run: '& "$env:DOTFILES_DIR\scripts\ci_stop_mozilla_tasks.ps1"'
-    - name: 直前の公開版からの update-dotfiles 更新検証
+    - name: 直前の公開コミットからの update-dotfiles 更新検証
       shell: pwsh
       working-directory: ${{ env.DOTFILES_DIR }}
       run: |

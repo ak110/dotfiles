@@ -2,7 +2,7 @@
 
 ## `update-dotfiles`のuv自己更新と実行環境
 
-手動起動した`update-dotfiles`は公式インストーラー版uvの自己更新を起動時に試行する。
+手動起動した`update-dotfiles`は公式インストーラーで導入したuvの自己更新を起動時に試行する。
 uvの自己更新・管理Python・pytools再導入の明細は、工程別のログに残す。
 Linuxでは`$XDG_STATE_HOME/agent-toolkit`（既定は`~/.local/state/agent-toolkit`）、Windowsでは`%LOCALAPPDATA%\agent-toolkit`に置く。
 `uv-<工程>.log`に直近の成功時の明細を残し、非ゼロ終了の明細は`uv-<工程>-failed.log`に分ける。
@@ -142,7 +142,7 @@ fullモードの`pytools/post_apply.py`は、Claude CodeとCodexのプラグイ�
 ランチャーはuvを起動し、配布rootの`scripts/launch.py`へ引数を渡す。
 Pythonの共有依存環境とホストごとのhook判定は、従来どおりPython側が扱う。
 `update-dotfiles`はプラグインのローカル配布物を生成する前に、更新先の`rust/atk-launcher`のGitツリーに対応するCI成果物を導入する。
-developを追う場合は、同じツリーの正式版がなければdevelop用のプレリリースを取得する。
+developを追う場合は、同じツリーのリリース済み配布物がなければdevelop用のプレリリースを取得する。
 このプレリリースはmasterの正式配布やリポジトリ全体の最新リリースを置き換えない。
 未公開、通信失敗、クレートの未確定な変更などで導入できない場合、通常更新はCargoを起動せず、導入済みの実行ファイルか従来のuv経路で後続工程を続ける。
 開発中のビルドはクレートのディレクトリから明示的に`cargo build --locked`を使う。

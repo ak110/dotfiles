@@ -251,7 +251,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
     ) -> str:
         """起動の本文へ入れる資料を、候補のhostとcwdで解決する。
 
-        役割の起動の失敗は、役割の版と対応付けて起動前に返す。役割文書の無い起動は資料を入れない。
+        役割の起動の失敗は、役割文書の配布元と対応付けて起動前に返す。役割文書の無い起動は資料を入れない。
         """
         if role_document is None:
             return ""

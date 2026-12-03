@@ -334,7 +334,7 @@ class ClaudePluginReloader:
             installed = self._inventory()
         except _InventoryUnavailable as error:
             # 一覧が無いと導入先のバージョンを選べない。明示入力を確定済みの入力としてそのまま使い、監視だけを無効にする。
-            # 保持複製の元の版（`self._source`）は既に消えている場合があり、複製元にできない。
+            # 保持複製の導入元（`self._source`）は既に消えている場合があり、複製元にできない。
             self._versioned = False
             self._disable_watch(error)
             return

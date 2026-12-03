@@ -83,7 +83,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 ## 結果
 
-同期した版では、全シナリオで違反は無い。
+実装に検査を同期した後は、全シナリオで違反は無い。
 
 | シナリオ | 順序の数 | 結果の分布 |
 | --- | --- | --- |

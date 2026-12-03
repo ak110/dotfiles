@@ -314,7 +314,7 @@ def publish_prepared_environment(root: Path, environment: Mapping[str, str], *, 
 
 
 def record_source(root: Path, target: Path) -> None:
-    """prepareの排他下で、同じ実体を共有する配布rootと版の対応を残す。"""
+    """prepareの排他下で、同じ実体を共有する配布rootとバージョンの対応を残す。"""
     try:
         _record_source(root, target)
     except (OSError, ValueError, TypeError) as error:

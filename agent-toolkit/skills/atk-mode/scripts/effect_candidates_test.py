@@ -133,7 +133,7 @@ def test_reads_runtime_versions_from_claude_code_records(
     shown_in_tool_result = [{"type": "tool_result", "tool_use_id": "grep", "content": notice}]
     assert classify_record(retention, _claude_user("2026-11-29T00:00:00Z", shown_in_tool_result), read) == (
         "記録不明",
-        "実行時の版不明: agent-toolkit",
+        "実行時のバージョンが不明: agent-toolkit",
     )
 
 
@@ -178,7 +178,7 @@ def test_unversioned_agent_basics_record_uses_version_only_in_same_notice(
     found = json.loads(capsys.readouterr().out.splitlines()[0])
     assert found["name"] == item.name
     assert (found["state"], found["reason"]) == (
-        ("観測可能", "稼働中の適用候補あり") if observable else ("記録不明", "実行時の版不明: agent-basics")
+        ("観測可能", "稼働中の適用候補あり") if observable else ("記録不明", "実行時のバージョンが不明: agent-basics")
     )
 
 
@@ -220,7 +220,7 @@ def test_development_versions_resolve_to_the_commit_with_that_ancestor_count(
     assert classify_version("9.9.9.2") == ("観測可能", "稼働中の適用候補あり")
     assert classify_version("1.0.0.3") == ("観測可能", "稼働中の適用候補あり")
     assert classify_version("1.1.0.1") == ("配布未確認", "旧版稼働: agent-toolkit")
-    assert classify_version("1.1.0.99") == ("記録不明", "実行時の版不明: agent-toolkit")
+    assert classify_version("1.1.0.99") == ("記録不明", "実行時のバージョンが不明: agent-toolkit")
 
 
 def test_development_commit_count_shared_by_merged_branches_is_not_resolved(tmp_path: Path) -> None:
@@ -335,7 +335,7 @@ def test_reads_effect_candidates_without_changing_the_queue_or_history(
         ("配布未確認", "未公開: agent-toolkit"),
         ("観測可能", "稼働中の適用候補あり"),
         ("記録不明", "対応commit不明"),
-        ("記録不明", f"実行時の版不明: repo:{_TAGGED}"),
+        ("記録不明", f"実行時のバージョンが不明: repo:{_TAGGED}"),
         ("記録不明", "対応commitを宛先の履歴で解決できない"),
         ("記録不明", "配布物を変えない変更（試験・開発記録のみ）"),
     ]

@@ -141,7 +141,7 @@ def _guard() -> filelock.FileLock:
 
 def _write(path: pathlib.Path, data: dict[str, Any]) -> None:
     saved = dict(data)
-    # 旧版はowner/executorをProcessIdentity(**value)で読むため、追加情報を同じobjectへ入れない。
+    # 従来の申請読取処理はowner/executorをProcessIdentity(**value)で読むため、追加情報を同じobjectへ入れない。
     for name in ("owner", "executor"):
         if isinstance(saved.get(name), dict):
             identity = session_registry.ProcessIdentity(**saved[name])

@@ -97,7 +97,7 @@ def test_bundled_types_match_version_and_deduplicate(
         assert captured.out == "compiler output"
     else:
         assert len(calls) == 1
-        assert "対象版: 2.1.312" in captured.err
+        assert "対象バージョン: 2.1.312" in captured.err
         assert "FUNCTION_HOOKS_TYPES" in captured.err
 
 
@@ -135,7 +135,8 @@ def test_checks_all_modules_and_propagates_status(
 
 
 @pytest.mark.parametrize(
-    ("version", "expected", "warning"), [("2.1.310", "2.1.310", True), ("2.1.312", "2.1.312", False), (None, "版不明", False)]
+    ("version", "expected", "warning"),
+    [("2.1.310", "2.1.310", True), ("2.1.312", "2.1.312", False), (None, "バージョン不明", False)],
 )
 def test_explicit_types_report_version_without_changing_compiler_status(
     tmp_path: pathlib.Path,

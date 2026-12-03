@@ -155,7 +155,9 @@ def evaluate(now: float, context: Context) -> list[Item]:
             )
     for message in context.version_mismatches:
         digest = hashlib.sha256(message.encode()).hexdigest()[:16]
-        items.append(Item(f"version:{digest}", "version_mismatch", "", f"版の不一致: {message}。更新・再起動の要否を判定する"))
+        items.append(
+            Item(f"version:{digest}", "version_mismatch", "", f"バージョンの不一致: {message}。更新・再起動の要否を判定する")
+        )
     merge_names = {name for name, _target in context.merges}
     items.extend(
         Item(f"new_work:{key}", "new_work", "", f"{line}。選定へ加えるかを判断する")
@@ -579,8 +581,8 @@ def refresh(now: float, *, observe_versions: Callable[[], tuple[str, ...]] | Non
         current = host_version(engine) if engine else None
         recorded = segment.get("host_version")
         host = (
-            f"ホスト本体（{engine}）の導入済みの版が統括の起動時と異なる（起動時: {recorded}、現在: {current}）。"
-            "次の区切りで新しい版の会話へ交代する"
+            f"ホスト本体（{engine}）の導入済みのバージョンが統括の起動時と異なる（起動時: {recorded}、現在: {current}）。"
+            "次の区切りで更新後の配布物を使う会話へ交代する"
             if current is not None and recorded is not None and current != recorded
             else None
         )

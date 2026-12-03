@@ -114,7 +114,7 @@ def _ensure_skills_link(target: Path) -> None:
             raise ValueError(f"期待しないリンク先: {link} -> {os.readlink(link)} （期待: {_SKILLS_LINK_TARGET}）")
         if link.exists():
             return
-        # 以前の版がWindowsで作ったリンクは、相対パスの区切り`/`を解決できず壊れているため作り直す。
+        # 以前の設定処理がWindowsで作ったリンクは、相対パスの区切り`/`を解決できず壊れているため作り直す。
         link.unlink()
     elif link.exists():
         raise ValueError(f"シンボリックリンクではない項目を検出: {link}")

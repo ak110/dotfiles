@@ -143,7 +143,7 @@ class ClaudeTurns(ClaudeRuntime):
         # その通知で追跡集合は空になるが、CLIは`ResultMessage`の後に通知の再開turnを開始する。
         # 次のturnの有無はCLIの`idle`の報告だけが確定できるため、報告が`idle`になるまで保留し、
         # `session_state_changed`の分岐で確定する。この判定はMCP層の再開済みsessionにも適用する。
-        # 根拠とした版と順序は`docs/development/audit-records.md`の次の節にある。
+        # 根拠としたSDKのバージョンと順序は`docs/development/audit-records.md`の次の節にある。
         # 「agent-toolkit/agent_toolkit/_agents_server/claude.py：結果の保留とturn状態の報告：2026年10月4日」
         if resume_waits.has_pending_auto_resume_targets(session):
             self._log_turn_state_fallback(session)

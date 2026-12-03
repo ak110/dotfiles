@@ -39,7 +39,7 @@ from agent_toolkit._common import (
 _RECORD_NAME = ".sweep/last-sweep"
 _PRESSURE_RECORD_NAME = ".sweep/last-pressure"
 _PRESSURE_INTERVAL_NS = 300 * 1_000_000_000
-"""対象ごとの予定表を持っていた版の記録。読まずに削除する。"""
+"""対象ごとの対象ごとの掃引予定を保存していた方式の記録。読まずに削除する。"""
 _NANOSECONDS_PER_SECOND = 1_000_000_000
 _SWEEP_INTERVAL_NS = 86_400 * _NANOSECONDS_PER_SECOND
 """掃引の間隔。使用中・ロック保持中・削除失敗の対象と旧形式の状態も、次の掃引で調べ直す。"""

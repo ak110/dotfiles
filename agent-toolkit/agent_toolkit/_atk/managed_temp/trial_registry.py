@@ -93,7 +93,7 @@ def load(file: pathlib.Path) -> Record:
         raise ValueError("試行登録がJSON objectではない")
     version = value.get("version")
     if not isinstance(version, int) or isinstance(version, bool) or version != 1:
-        raise ValueError("不明な試行登録の版")
+        raise ValueError("未知の試行登録形式")
     path = paths.contained_target(value["path"])
     common = pathlib.Path(value["common"])
     ref, hold, phase, snapshot = (value[key] for key in ("ref", "hold", "phase", "snapshot"))

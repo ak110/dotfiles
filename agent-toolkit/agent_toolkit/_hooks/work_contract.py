@@ -18,7 +18,7 @@ RECORD_NAME = "work-contract.md"
 DELEGATED_NOTICE_KEY = "whole_contract_notified"
 """委譲先の主体ごとに、更新を案内した全体作業契約の本文ハッシュ（SHA-256）を持つセッション状態の項目。"""
 DELEGATED_LAUNCH_KEY = "whole_contract_launch"
-"""委譲先が起動時に受け取った全体作業契約の所在と版。登録簿の起動本文から1回だけ求めて保持する。"""
+"""委譲先が起動時に受け取った全体作業契約の所在と本文識別子。登録簿の起動本文から1回だけ求めて保持する。"""
 
 _LONG_CONTRACT_CHARACTERS = 4_000
 
@@ -98,7 +98,7 @@ def observe_input(session_id: str) -> tuple[str, str] | None:
             content = hashlib.file_digest(file, "sha256").hexdigest()
     except OSError as error:
         cause = type(error).__name__
-        return location + f"（原本の版を確認できなかった: {cause}）。", f"{path}\n{cause}"
+        return location + f"（原本の本文識別子を確認できなかった: {cause}）。", f"{path}\n{cause}"
     version = f"{path}\n{content}"
     if not observed:
         return location, version

@@ -51,7 +51,7 @@ def _head(private_notes: pathlib.Path, path: pathlib.Path) -> str:
 def verify(private_notes: pathlib.Path, path: pathlib.Path, expected: str, *, upstream: bool = False) -> None:
     ref = "@{u}" if upstream else _head(private_notes, path)
     if _version(private_notes, path, ref) != expected:
-        raise _error(path.name, "着手後に更新されたため、この版の判断を採否に使えない")
+        raise _error(path.name, "着手後に更新されたため、更新前の本文に対する判断を採否に使えない")
 
 
 def show(private_notes: pathlib.Path, filenames: list[str], *, include_body: bool, expected: str | None) -> None:

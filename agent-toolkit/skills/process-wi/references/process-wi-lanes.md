@@ -133,7 +133,7 @@
 5. 誤ったhookで妨げられた作業は、修正から公開、対象環境の更新、稼働中のプラグインとMCPが修正を含むバージョンへ切り替わったことの確認まで`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「公開状態の検収と再起動」で進める。
    その後、元の認可の範囲で元の操作が進むことを確かめる。
    誤遮断の修正は止まったレーンと独立した公開単位として先に公開してよい（`agent-toolkit:process-wi/references/process-wi-publishing.md`「独立した公開単位」）。
-   dotfilesでは公開された版の`update-dotfiles`と`edit-dotfiles-norms`「変更した規範の自セッション適用」を、他のプロジェクトでは既存の同等手順を使う。
+   dotfilesでは公開後の`update-dotfiles`と`edit-dotfiles-norms`「変更した規範の自セッション適用」を、他のプロジェクトでは既存の同等手順を使う。
    公開・反映予約・別担当への移管だけでは復旧としない。
 6. 配布前から従う規範が確定したら、メインはwork-contractの「記録する内容」に暫定規範として残し、`agent-toolkit:delegate/references/delegation-launch.md`「送信」で影響する担当へ渡す。
    継続・緩和・解除はreport-to-userの進捗点検で判断し、別セッションにも影響する停止の回避策はreport-to-userの停止の回避策の共有に従う。

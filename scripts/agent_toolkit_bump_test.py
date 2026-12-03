@@ -600,7 +600,7 @@ class TestResolveBaseVersion:
         monkeypatch.setattr(bump, "_write_version", _fail)
 
         assert bump.main(["patch"]) == 1
-        assert "基準版を確定できなかった" in capsys.readouterr().err
+        assert "採番の基準バージョンを確定できなかった" in capsys.readouterr().err
 
 
 class TestBumpManifestPathsSsot:

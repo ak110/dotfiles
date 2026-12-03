@@ -273,7 +273,7 @@ def _remove_mise_versions(canonical: Path) -> tuple[list[str], bool]:
         return [], False
     target = f"npm:{_PACKAGE}"
     listing = common.run_subprocess([str(mise), "ls", "--json", target], timeout=common.COMMAND_TIMEOUT, tag="mise")
-    skipped = f'mise版の一覧を取得できないため移行を見送り（`"{mise}" ls --json {target}`'
+    skipped = f'miseのCodex導入一覧を取得できないため移行を見送り（`"{mise}" ls --json {target}`'
     if listing is None or listing.returncode != 0:
         return [f"{skipped}: {common.format_cli_error(listing)}）"], False
     try:
@@ -291,17 +291,18 @@ def _remove_mise_versions(canonical: Path) -> tuple[list[str], bool]:
         logger.warning(
             log_format.format_status(
                 "codex",
-                f"mise版の移行を次回へ延期: {', '.join(map(str, paths))}。"
-                f"{setup_cli_common.describe_processes(running, 'mise版')}。"
-                "表示したプロセスがmise版なら終了してから、"
-                f"{setup_cli_common.format_user_command(mise, f'uninstall --all --yes {target}')}を実行してmise版を削除する。"
+                f"miseで導入したCodexの移行を次回へ延期: {', '.join(map(str, paths))}。"
+                f"{setup_cli_common.describe_processes(running, 'miseで導入したCodex')}。"
+                "表示したプロセスがmiseで導入したCodexなら終了してから、"
+                f"{setup_cli_common.format_user_command(mise, f'uninstall --all --yes {target}')}を実行し、"
+                "miseで導入したCodexを削除する。"
                 f"削除するまでは`{canonical}`で導入先のCodexを起動する",
             )
         )
         return [], False
     removal = common.run_subprocess([str(mise), "uninstall", "--all", "--yes", target], timeout=_COMMAND_TIMEOUT, tag="mise")
     if removal is None or removal.returncode != 0:
-        return [f"mise版の削除に失敗: {common.format_cli_error(removal)}"], False
+        return [f"miseで導入したCodexの削除に失敗: {common.format_cli_error(removal)}"], False
     return [], True
 
 

@@ -25,7 +25,7 @@ Markdownの描画（`markdown_it`・`pygments`）など、リモートの実行�
 同期テストは比べる組の外の定義の不一致を検出できず、接尾辞の集合が箇所ごとに一致しなくなったためである。
 
 両ヘルパーは`agent-toolkit/agent_toolkit/_atk/serve/remote.py`の共通の起動形の`uv run`で起動し、`watchdog`と`platformdirs`を`--with`で伴う。
-uvへは`--cache-dir .cache/agent-toolkit/remote-helper-uv`、`--offline`、`--no-project`、`--no-python-downloads`、`--python <Pythonの版>`を渡し、Pythonは`-B`で起動する。
+uvへは`--cache-dir .cache/agent-toolkit/remote-helper-uv`、`--offline`、`--no-project`、`--no-python-downloads`、`--python <Pythonのバージョン>`を渡し、Pythonは`-B`で起動する。
 `uv run`は子の終了まで、使ったuvキャッシュの共有ロックを持つ。
 SSH先が普段使うuvキャッシュでヘルパーが動くと、SSH先の`uv cache prune`がロック待ちで保留され続けた（2026年11月19日、sthenoの`update-dotfiles`で観測）。
 このためSSH先のホームを基準とする専用キャッシュ`.cache/agent-toolkit/remote-helper-uv`で起動する。

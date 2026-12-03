@@ -128,7 +128,7 @@ def _accepted_role_names() -> list[str]:
 
 
 def _publication_for_legacy_document(document: pathlib.Path) -> pathlib.Path | None:
-    """役割文書の置き場所にある旧名の公開担当を、サーバー自身の版の`publication`へ解決する。  pyfltr: allow-comment
+    """役割文書の置き場所にある旧名の公開担当を、サーバー自身が保持する配布物の`publication`へ解決する。  pyfltr: allow-comment
 
     役割名の変更前の配布物に実在する旧文書と、役割名の変更後の配布物から消えたサーバー自身の旧パスだけを移行の対象にする。
     外部の文書や任意の同名のパスは対象にしない。
@@ -159,7 +159,7 @@ def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = Fals
     入力案内では起動時に使う配布物の保持・使用登録を行わない。 pyfltr: allow-comment
 
     委譲元は自身のシェルでplugin rootを解決できないことがあり、サーバーは自身のplugin rootを一意に持つため、
-    役割名を受理して委譲元と同じ版の文書へ解決する。区切り文字か接尾辞を含む相対の値は役割名として扱わずに拒否する。
+    役割名はサーバーの配布物にある文書へ解決する。区切り文字か接尾辞を含む相対パスは役割名には使えない。
     """
     task_document = pathlib.Path(subagent_md_path)
     if task_document.is_absolute():
@@ -719,7 +719,7 @@ def whole_contract_reference(
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError as error:
         raise ActionableError(
-            f"全体作業契約の版を確認できない: {path}: {error}。委譲先は起動していない。",
+            f"全体作業契約の本文を確認できない: {path}: {error}。委譲先は起動していない。",
             next_action=_WHOLE_CONTRACT_REISSUE,
         ) from error
     body = (

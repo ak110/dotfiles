@@ -48,7 +48,7 @@ class RuntimeCode:
             )
             action = error.next_action if isinstance(error, ActionableError) else "元の文書診断を直して同じstartを再実行する"
             if self.version is not None and version is not None and self.version != version:
-                context += "版相違: 稼働実装と役割資源のバージョンが一致しない。"
+                context += "バージョン不一致: 稼働実装と役割資源のバージョンが一致しない。"
                 if all(re.fullmatch(r"\d+\.\d+\.\d+", value) for value in (self.version, version)) and tuple(
                     map(int, self.version.split("."))
                 ) < tuple(map(int, version.split("."))):

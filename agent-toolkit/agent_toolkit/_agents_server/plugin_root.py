@@ -40,7 +40,7 @@ def plugin_source_root(root: Path) -> Path:
 def _plugin_root_is_versioned(plugin_root: Path) -> bool:
     """配布物rootが更新で消えるバージョン別ディレクトリ配下にあるかを返す。  pyfltr: allow-comment
 
-    Codexホストの配布物rootは`<cache>/agent-toolkit/<版>/`であり、プラグインの更新で
+    Codexホストの配布物rootは`<cache>/agent-toolkit/<バージョン>/`であり、プラグインの更新で
     そのバージョンのディレクトリが除去される。バージョンは配布物の内側の`plugin.json`から取得する。
     """
     manifest = plugin_root / ".claude-plugin" / "plugin.json"
@@ -58,7 +58,7 @@ def resolve_stable_plugin_root(plugin_root: Path | None = None, *, independent: 
 
     起動コマンドは委譲先のturnごとに実行されるため、解決結果は本プロセスの生存期間を通じて
     ディスク上の実体を必要とする。バージョン別ディレクトリ配下の配布物は更新で除去されるため、
-    managed-tempへ複製した実体を返す。同じ配布元・版の完成済み実体をプロセス間で共有し、
+    managed-tempへ複製した実体を返す。同じ配布元とバージョンから作った実体をプロセス間で共有し、
     使用する全プロセスの生存期間を回収側へ伝える。
     複製に失敗した場合は解決したrootをそのまま返し、複製の失敗を委譲の不成立へ変えない。
     `plugin_root`には解決済みrootを渡し、省略時は自身の位置から解決する。

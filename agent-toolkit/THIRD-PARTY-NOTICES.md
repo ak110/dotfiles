@@ -7,7 +7,7 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
 ## pstack
 
 - 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認commit `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
-  `skills/reframe/SKILL.md`は同commitに無いため、確認commit `9e278fe4d4ecd8bfe98b1b79bf4be662efb338cc`の版を使った。
+  `skills/reframe/SKILL.md`は同commitに無いため、確認commit `9e278fe4d4ecd8bfe98b1b79bf4be662efb338cc`の内容を使った。
 - 取り込んだ資料:
   - `skills/principle-never-block-on-the-human/SKILL.md`、`skills/bro/SKILL.md`、`skills/sharpen/SKILL.md`、`skills/reframe/SKILL.md`。
   - `skills/poteto-mode/playbooks/investigation.md`。

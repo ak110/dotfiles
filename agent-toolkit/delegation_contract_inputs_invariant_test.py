@@ -284,7 +284,7 @@ def test_parent_and_recipient_versions_cannot_be_mixed(tmp_path: pathlib.Path) -
 
 
 def test_incomplete_new_root_keeps_existing_pair_as_fallback(tmp_path: pathlib.Path) -> None:
-    """新版の`<役割名>.subagent.md`が欠ける場合は新版を不成立とし、旧版の有効な親子を維持する。"""
+    """更新先に`<役割名>.subagent.md`が欠ける場合は切替を失敗とし、稼働中の親子を維持する。"""
     old_root = tmp_path / "old"
     new_root = tmp_path / "new"
     old_roles = _write_pair(old_root, parent_body=_parent_body())

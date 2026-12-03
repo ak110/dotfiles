@@ -271,5 +271,5 @@ def test_prepare_reports_dropped_fragment_with_complete_version(
     ]
     for key in ("candidates_path", "stats_path"):
         document = pathlib.Path(record[key]).read_text(encoding="utf-8")
-        assert f"2行目の断片{len(fragment)}バイトを除外（完全な版: 4行目）" in document
-        assert f"3行目の断片{len(lost)}バイトを除外（完全な版: 完全な版なし）" in document
+        assert f"2行目の断片{len(fragment)}バイトを除外（完全な本文: 4行目）" in document
+        assert f"3行目の断片{len(lost)}バイトを除外（完全な本文: 同じ記録に完全な本文なし）" in document

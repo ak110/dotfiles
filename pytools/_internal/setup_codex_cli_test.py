@@ -328,7 +328,7 @@ def _uninstalled(calls: list[_Call]) -> set[str]:
 def test_windows_defers_install_and_migration_separately(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, scenario: str, installed: bool, uninstalled: set[str]
 ) -> None:
-    """Windowsでは、公式パッケージから起動したCodexがある間だけ導入を延期し、mise版から動く可能性がある間はmise版の移行だけを延期する。"""
+    """Windowsでは、公式パッケージから起動したCodexがある間だけ導入を延期し、miseで導入したCodexが動く可能性がある間はmiseで導入したCodexの移行だけを延期する。"""
     calls, run = _prepare_windows_run(monkeypatch, tmp_path, scenario)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", run)
     requests: list[httpx.Request] = []
@@ -340,7 +340,7 @@ def test_windows_defers_install_and_migration_separately(
     assert ("導入と移行を次回へ延期" in caplog.text) is not installed
     assert _uninstalled(calls) == uninstalled
     assert ("npm経由で導入したCLIを保持" in caplog.text) is installed
-    assert ("mise版の移行を次回へ延期" in caplog.text) is (installed and "mise" not in uninstalled)
+    assert ("miseで導入したCodexの移行を次回へ延期" in caplog.text) is (installed and "mise" not in uninstalled)
 
 
 @pytest.mark.parametrize(
@@ -386,7 +386,7 @@ def test_windows_migration_deferral_shows_evidence_and_how_to_finish(
         executable, arguments = removal[target]
         assert f"PowerShellで`& '{executable}' {arguments}`を実行して{target}を削除する" in message
         official = tmp_path / ".codex/packages/standalone/releases/test-version/bin/codex.exe"
-        assert f"`{official}`で更新済みの版を起動する" in message
+        assert f"`{official}`で導入先のCodexを起動する" in message
 
 
 def test_windows_install_deferral_shows_running_process(monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

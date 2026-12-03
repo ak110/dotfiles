@@ -217,8 +217,8 @@ def _stop_mcp_service_generation(state_base: pathlib.Path, path: pathlib.Path) -
 
 
 # 90cad03ac601a24107d34758748f1d022ed5342cのplugin_root.pyにある、バージョン別rootの
-# 正常系の保持生成を固定するfixture。旧版と同じprefix/copytree/除外/cacheを使い、
-# leaseと共有markerを生成しない。版判定と失敗時fallbackはこの試験の対象外。
+# 正常系の保持生成を固定するfixture。変更前に観測したprefix/copytree/除外/cacheを使い、
+# leaseと共有markerを生成しない。バージョン判定と失敗時fallbackはこの試験の対象外。
 # MCP本体・公開launcher・managed-temp・診断ログは現行のpluginコピーを使う。
 _LEGACY_PLUGIN_ROOT_SOURCE = '''"""旧形式の正常系保持生成を実MCPへ提供する試験fixture。"""
 from pathlib import Path

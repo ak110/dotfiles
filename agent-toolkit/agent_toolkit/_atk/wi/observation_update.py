@@ -15,7 +15,7 @@ _RESULTS = "## 処理結果"
 
 def _reject(path: pathlib.Path, version: str, region: str) -> WebInputError:
     return WebInputError(
-        f"再開記録の更新範囲を確定できない: {path}（版: {version}、範囲: {region}）",
+        f"再開記録の更新範囲を確定できない: {path}（バージョン: {version}、範囲: {region}）",
         next_action=(
             f"`atk wi show {path.name} --skip-pull`で現行本文を読み、"
             f"該当パスの`git log -p`と親子blobで独立結果の境界を確認する。未確定のまま再試行しない"

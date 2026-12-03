@@ -572,7 +572,7 @@ def first_pass_metrics(
     include_ci_success_urls: bool = False,
     observations_only: bool = False,
 ) -> list[dict[str, Any]]:
-    """段階別の分子・観測分母を返し、版変更でも初回失敗を保持する。"""
+    """段階別の分子・観測分母を返し、レビュー対象の変更後も初回失敗を保持する。"""
     units: dict[tuple[str, str], list[dict[str, Any]]] = collections.defaultdict(list)
     for event in events:
         units[event["work"], event["stage"]].append(event)

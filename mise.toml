@@ -25,10 +25,10 @@ version = "latest"
 [tools."github:lycheeverse/lychee".platforms]
 linux-x64 = { asset_pattern = "lychee-x86_64-unknown-linux-musl.tar.gz" }
 
-# rustはrustupのツールチェーンへのsymlinkとして導入される。symlinkで導入済みの版は
-# `latest`のような曖昧な版指定の解決でmise.lockの確定バージョンより優先されるため、
-# lockの版が導入されず、lock自体も導入済みの版へ書き換えられる。版を明示してこの解決経路を
-# 通さない。版の更新は`make update`が`mise upgrade --bump`で行う。
+# rustはrustupのツールチェーンへのsymlinkとして導入される。symlinkで導入済みのバージョンは
+# `latest`のような曖昧なバージョン指定の解決でmise.lockの確定バージョンより優先されるため、
+# lockのバージョンが導入されず、lock自体も導入済みのバージョンへ書き換えられる。バージョンを明示してこの解決経路を
+# 通さない。バージョンの更新は`make update`が`mise upgrade --bump`で行う。
 # componentsを保つため別テーブルで書く
 # （`mise upgrade --bump`はinline tableを単一の文字列へ平坦化してoptionsを失う）。
 [tools.rust]

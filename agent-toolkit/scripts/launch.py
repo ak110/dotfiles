@@ -16,7 +16,7 @@
 #     "pytilpack[quart]>=1.54.1",
 #     "pywebpush>=2.5.0",
 #     "pyyaml",
-#     # 再帰inotify監視がKeyErrorで停止する版を除外する（PYTHONDEVMODE=1のbrowser-e2eで再現）。
+#     # 再帰inotify監視がKeyErrorで停止するバージョンを除外する（PYTHONDEVMODE=1のbrowser-e2eで再現）。
 #     "requests>=2.32.5",
 #     "watchdog>=6.0.0,!=7.0.0",
 # ]

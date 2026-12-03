@@ -81,7 +81,7 @@ pre-commitの`pyfltr fast`でバージョン更新前の途中commitを遮断し
 agent-toolkitとagent-basicsのバージョン据置きは`plugin-version` jobが検出し、判定は`scripts/check_plugin_version.py`へ集約してpyfltrのcustom-command`plugin-version`からも呼ぶ。
 CIの比較基点は、`master`向けPRではPRのbase、`master`へのpushでは直前の公開済みcommitとする。
 比較先はPRのマージ候補またはpush後のcommitとする。
-通常の`develop`へのpushでは公開するバージョンを据え置き、`update-dotfiles`で生成する開発版として導入する。
+通常の`develop`へのpushでは公開するバージョンを据え置き、`update-dotfiles`で生成する開発バージョンの配布物として導入する。
 バージョンは[リリースPRの準備](../../.claude/skills/release-dotfiles/SKILL.md#developとmasterのリリース運用)でのみ上げる。
 `*_test.py`だけの差分を除き、コメント・文書を含むプラグインroot配下の差分をバージョン更新の対象とする。
 差分の意味（挙動の変化の有無）で対象を絞る案は、文書だけの変更も配布物として稼働環境へ届ける必要があり、機械判定で区別できないため採らない。
