@@ -17,6 +17,7 @@ import pytest
 
 from agent_toolkit._atk import run_skill
 from agent_toolkit._common import process_tree, reclaim_records, session_review
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _log_files, _records, _run
 
@@ -221,11 +222,14 @@ def test_logs_older_than_retention_are_removed(engine_env: _Env, capsys: pytest.
     assert recent.exists()
 
 
+@pytest.mark.parametrize("batch_reply", [None, "follow-instructions", "exit-zero", "reuse-saved"])
 def test_public_runner_stops_limited_cli_and_switches_same_conversation(
     engine_env: _Env,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    host_environ: typing.Callable[[], dict[str, str]],
+    batch_reply: str | None,
 ) -> None:
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "subscription-test")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=payg-test-key\n")
@@ -233,8 +237,47 @@ def test_public_runner_stops_limited_cli_and_switches_same_conversation(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
     monkeypatch.setenv("FAKE_CONNECTION_LIMIT", "1")
-    code, _out, error = _run(["--target-repo", str(engine_env.repo), "--timeout", "5", "switch-skill"], capsys)
-    assert code == 0, error
+    options = ["--target-repo", str(engine_env.repo), "--timeout", "5", "switch-skill"]
+    remote = None
+    if batch_reply:
+        transcript = tmp_path / "pending.jsonl"
+        transcript.write_text('{"type":"user","message":{"role":"user","content":"テスト"}}\n', encoding="utf-8")
+        session_review.record(
+            {
+                "hook_event_name": "SessionStart",
+                "session_id": "pending",
+                "transcript_path": str(transcript),
+                "cwd": str(engine_env.repo),
+            },
+            host="claude",
+            target_repo="https://example.com/team/repo",
+        )
+        notes = tmp_path / "notes"
+        branch = git_repository.git_output(notes, "branch", "--show-current")
+        remote = git_repository.init_bare_repository(tmp_path / "reports.git", initial_branch=branch)
+        git_repository.run_git(notes, "remote", "add", "origin", str(remote))
+        git_repository.run_git(notes, "commit", "--allow-empty", "-m", "base")
+        git_repository.run_git(notes, "push", "-u", "origin", "HEAD")
+        monkeypatch.setenv("FAKE_BATCH_RESUME_REPLY", batch_reply)
+        monkeypatch.setenv("FAKE_REPORT_REMOTE", "1")
+        options = ["--timeout", "10", "--args", "batch", "agent-toolkit:review-session"]
+        result = subprocess.run(
+            [sys.executable, "-c", "import sys; from agent_toolkit import atk; atk.main(sys.argv[1:])", "run-skill", *options],
+            env={**host_environ(), **os.environ},
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=20,
+            check=False,
+        )
+        code, error = result.returncode, result.stderr
+    else:
+        code, _out, error = _run(options, capsys)
+    if batch_reply == "exit-zero":
+        assert code == 1 and "finish: report-unsynced" in error
+    else:
+        assert code == 0, error
     sessions = _records(engine_env, "session")
     assert [record["connection"] for record in sessions] == ["subscription", "payg"]
     first, resumed = (record["argv"] for record in sessions)
@@ -242,6 +285,30 @@ def test_public_runner_stops_limited_cli_and_switches_same_conversation(
     assert len({record["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"] for record in sessions}) == 1
     assert not psutil.pid_exists(sessions[0]["pid"])
     assert [record["connection"] for record in _records(engine_env, "probe")] == ["subscription", "subscription", "payg"]
+    if batch_reply:
+        run_id = sessions[1]["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"]
+        startup = json.loads(sessions[1]["env"]["AGENT_TOOLKIT_SESSION_START_INPUT"])
+        manifest_path = pathlib.Path(startup["batch_manifest"])
+        manifest = session_review.read(manifest_path)
+        assert [item["session_id"] for item in manifest["prepared"]] == ["pending"]
+        if batch_reply == "exit-zero":
+            assert manifest["status"] == "failed" and session_review.pending()
+        else:
+            assert manifest["status"] == "completed" and manifest["analysis_succeeded"]
+            assert not session_review.pending()
+            assert remote is not None
+            report = git_repository.run_git(remote, "show", f"HEAD:2026/10/{run_id}.md").stdout
+            assert f"run_skill_run_id: {run_id}" in report and "pending" in report
+            if batch_reply == "reuse-saved":
+                before = json.loads((engine_env.records / "before-resume.snapshot").read_text(encoding="utf-8"))
+                assert before["status"] == "running"
+                assert session_review.batch_analysis_path(manifest_path).read_text(encoding="utf-8") == before["analysis"]
+                assert git_repository.git_output(remote, "rev-parse", "HEAD") == before["report_commit"]
+                assert git_repository.git_output(remote, "ls-tree", "--name-only", "HEAD:2026/10").splitlines() == sorted(
+                    ["20261016-100000-001.md", f"{run_id}.md"]
+                )
+            assert _run(["--resume", run_id], capsys)[0] == 0
+            assert len(_records(engine_env, "session")) == 2
 
 
 @pytest.mark.parametrize(
