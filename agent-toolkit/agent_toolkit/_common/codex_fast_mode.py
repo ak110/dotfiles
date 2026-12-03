@@ -39,6 +39,7 @@ class FastTier:
     observed_at: datetime.datetime | None = dataclasses.field(default=None, compare=False, repr=False)
     allowed_until: datetime.datetime | None = dataclasses.field(default=None, compare=False, repr=False)
     identity: str | None = dataclasses.field(default=None, compare=False, repr=False)
+    automatic: bool | None = dataclasses.field(default=None, compare=False)
 
 
 def record_start_decision(instant: datetime.datetime, decision: FastTier) -> None:
@@ -52,6 +53,7 @@ def record_start_decision(instant: datetime.datetime, decision: FastTier) -> Non
                     "tier": decision.tier,
                     "explanation": decision.explanation,
                     "source": decision.source,
+                    "automatic": decision.automatic,
                 }
             ),
         )
@@ -78,7 +80,8 @@ def latest_start_decision() -> tuple[str, FastTier] | None:
             decision = dataclasses.replace(decision, source="previous")
         elif source == "unavailable":
             decision = dataclasses.replace(decision, source="unavailable")
-        return instant, decision
+        automatic = record.get("automatic")
+        return instant, dataclasses.replace(decision, automatic=automatic if isinstance(automatic, bool) else None)
     except OSError, ValueError:
         return None
 
@@ -176,6 +179,7 @@ def outgoing_metadata(provider: str | None, decision: FastTier, *, record_start:
         "allowed_until": decision.allowed_until.isoformat() if decision.allowed_until is not None else None,
         "identity": decision.identity,
         "record_start": record_start,
+        "automatic": decision.automatic,
     }
 
 
@@ -194,7 +198,10 @@ def apply_outgoing_metadata(params: dict[str, Any], metadata: dict[str, Any]) ->
     with outgoing_decision(metadata["provider"], decision, instant) as resolved:
         params["serviceTier"] = resolved.tier
         if metadata["record_start"]:
-            record_start_decision(instant, resolved)
+            automatic = metadata.get("automatic")
+            record_start_decision(
+                instant, dataclasses.replace(resolved, automatic=automatic if isinstance(automatic, bool) else None)
+            )
         yield
 
 
