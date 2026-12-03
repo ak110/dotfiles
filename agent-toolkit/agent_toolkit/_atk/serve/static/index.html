@@ -563,13 +563,15 @@
     <main id="usage-workspace" tabindex="-1" class="metric-page" aria-labelledby="usage-heading">
       <div class="workspace">
         <h2 id="usage-heading" class="visually-hidden">利用枠</h2>
-        <section class="monitor-overview" aria-label="利用枠の再取得">
-          <div class="monitor-list-heading">
+        <section class="monitor-overview" aria-label="利用枠の操作">
+          <div class="monitor-list-heading" data-update-status-anchor>
             <div class="monitor-toolbar">
               <button id="usage-refresh" class="button-secondary" type="button" aria-describedby="usage-antigravity-refresh-scope">再取得</button>
+              <button id="usage-payg-change" class="button-secondary" type="button" aria-haspopup="dialog">週予算を変更</button>
             </div>
           </div>
           <p id="usage-antigravity-refresh-scope" class="secondary-text" hidden></p>
+          <p id="usage-payg-save-status" class="secondary-text" role="status" hidden></p>
           <progress id="usage-loading" class="monitor-progress" aria-label="利用枠を取得中" hidden></progress>
           <p id="usage-overview" class="secondary-text" role="status" hidden></p>
         </section>
@@ -592,17 +594,13 @@
             <section class="metric-section" data-payg-engine="claude" aria-labelledby="usage-payg-claude">
               <header class="metric-provider">
                 <h4 id="usage-payg-claude" class="section-heading">Claude</h4>
-                <button type="button" class="button-secondary" aria-label="Claudeの週予算を変更">変更</button>
               </header>
-              <p class="payg-notice" role="status"></p>
               <dl class="metric-details"></dl>
             </section>
             <section class="metric-section" data-payg-engine="codex" aria-labelledby="usage-payg-codex">
               <header class="metric-provider">
                 <h4 id="usage-payg-codex" class="section-heading">Codex</h4>
-                <button type="button" class="button-secondary" aria-label="Codexの週予算を変更">変更</button>
               </header>
-              <p class="payg-notice" role="status"></p>
               <dl class="metric-details"></dl>
             </section>
           </div>
@@ -615,8 +613,15 @@
             </header>
             <div class="dialog-body">
               <div class="form-field">
+                <label for="usage-payg-engine">変更するエンジン</label>
+                <select id="usage-payg-engine" autofocus>
+                  <option value="claude">Claude</option>
+                  <option value="codex">Codex</option>
+                </select>
+              </div>
+              <div class="form-field">
                 <label for="usage-payg-target">変更する端末</label>
-                <select id="usage-payg-target" autofocus></select>
+                <select id="usage-payg-target"></select>
               </div>
               <dl class="metric-details">
                 <div><dt>保存値</dt><dd id="usage-payg-saved"></dd></div>

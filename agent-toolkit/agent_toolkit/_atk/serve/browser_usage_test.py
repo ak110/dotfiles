@@ -57,7 +57,7 @@ async def test_weekly_payg_budget_display_and_local_save(
         await expect(section).to_contain_text("2026-12-02基準")
     else:
         await expect(section).to_contain_text("円換算の参考値を取得できません。")
-    change = claude_card.get_by_role("button", name="Claudeの週予算を変更")
+    change = page.get_by_role("button", name="週予算を変更", exact=True)
     await change.click()
     editor = page.get_by_role("dialog", name="Claudeの週予算を変更")
     value = editor.get_by_label("新しい週予算（USD）")
@@ -78,6 +78,11 @@ async def test_weekly_payg_budget_display_and_local_save(
     await expect(claude_card).to_contain_text("無効")
     await expect(claude_card).to_contain_text(re.compile(r"USD\s+7\.50"))
     assert config.saved_setting_value(codex) == "unlimited"
+    await change.click()
+    await editor.get_by_label("変更するエンジン").select_option("codex")
+    codex_editor = page.get_by_role("dialog", name="Codexの週予算を変更")
+    await expect(codex_editor.get_by_label("新しい週予算（USD）")).to_have_value("unlimited")
+    await codex_editor.get_by_role("button", name="キャンセル").click()
     await page.reload()
     await expect(claude_card).to_contain_text("無効")
     await expect(change).to_be_visible()
@@ -118,7 +123,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await page.goto(screen_harness.base_url + "/usage")
     card = page.locator('[data-payg-engine="claude"]')
     await expect(card).to_contain_text("無制限")
-    change = card.get_by_role("button", name="Claudeの週予算を変更")
+    change = page.get_by_role("button", name="週予算を変更", exact=True)
     await change.click()
     dialog = page.get_by_role("dialog", name="Claudeの週予算を変更")
     value = dialog.get_by_label("新しい週予算（USD）")
@@ -153,8 +158,8 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await expect(dialog).to_be_hidden()
     await expect(card).to_contain_text("無制限")
     await expect(change).to_be_focused()
-    await expect(card.get_by_role("status")).to_have_text(f"{host}に保存しました。")
-    await expect(card.get_by_role("status")).to_be_in_viewport()
+    await expect(page.locator("#usage-payg-save-status")).to_have_text(f"Claudeの週予算を{host}に保存しました。")
+    await expect(page.locator("#usage-payg-save-status")).to_be_in_viewport()
     assert remote_value == "60"
     assert config.saved_setting_value(key) == "0"
     await page.locator(".app-nav:visible").get_by_role("link", name="設定", exact=True).click()
@@ -189,7 +194,7 @@ async def test_weekly_payg_keeps_small_values_and_retries_only_on_the_usage_scre
             }
         )
 
-    await page.clock.install()
+    await page.clock.install(time=datetime.datetime(2026, 12, 4, tzinfo=datetime.UTC))
     await page.route("**/api/usage/payg-budget", budget)
     await page.route("**/api/usage/exchange-rate", lambda route: route.fulfill(json={"rate": None}))
     await page.goto(screen_harness.base_url + "/")
@@ -199,18 +204,75 @@ async def test_weekly_payg_keeps_small_values_and_retries_only_on_the_usage_scre
 
     await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
     section = page.get_by_role("region", name="従量課金", exact=True)
+    await expect(section).to_contain_text("未取得")
+    assert calls == []
+    assert not any(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests)
+    await page.go_back()
+    await page.go_forward()
+    await expect(section).to_contain_text("未取得")
+    assert calls == []
+    assert not any(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests)
+    async with page.expect_response("**/api/usage/exchange-rate"):
+        await page.clock.fast_forward(300_000)
     await expect(section).to_contain_text("従量課金の計上額を取得できません。")
     refresh = page.locator("#usage-refresh")
     healthy = True
-    await refresh.click()
+    async with page.expect_response("**/api/usage/exchange-rate"):
+        await refresh.click()
     await expect(section).to_contain_text(re.compile(r"USD\s+0\.0012"))
     await expect(section).to_contain_text(re.compile(r"USD\s+0\.0068"))
     await expect(section.get_by_text("次の区切り", exact=False)).to_have_count(1)
     healthy = False
-    await refresh.click()
+    async with page.expect_response("**/api/usage/exchange-rate"):
+        await refresh.click()
     await expect(section).to_contain_text("前回（")
     await expect(section).to_contain_text(re.compile(r"USD\s+0\.0012"))
     assert calls == [False, True, False]
+    assert sum(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests) == 3
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 7.5)
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: {"jpy_per_usd": 150, "reference_date": "2026-12-02"})
+    root = screen_harness.base_url
+    assert (await page.request.get(root + "/api/usage/payg-budget")).ok
+    assert (await page.request.get(root + "/api/usage/exchange-rate")).ok
+    release = asyncio.Event()
+
+    async def hold_usage(route: playwright.async_api.Route) -> None:
+        await release.wait()
+        await route.continue_()
+
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.route("**/api/usage", hold_usage)
+    try:
+        await page.goto(root + "/")
+        if width == 390:
+            await page.get_by_label("画面を切り替える").locator("visible=true").select_option("usage")
+        else:
+            await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
+        section = page.get_by_role("region", name="従量課金", exact=True)
+        await expect(section).to_contain_text("未取得")
+        change = page.get_by_role("button", name="週予算を変更", exact=True)
+        await expect(change).to_be_enabled()
+        before = await change.bounding_box()
+        assert before is not None
+        release.set()
+        await expect(section).to_contain_text(re.compile(r"USD\s+7\.50"))
+        await expect(section).to_contain_text("の値を表示しています。")
+        await expect(section).to_contain_text("欧州中央銀行")
+        assert await change.bounding_box() == before
+        await page.mouse.click(before["x"] + before["width"] / 2, before["y"] + before["height"] / 2)
+        await expect(page.get_by_role("dialog", name="Claudeの週予算を変更")).to_be_visible()
+        assert not any(url.endswith(("/api/usage/payg-budget", "/api/usage/exchange-rate")) for url in screen_harness.requests)
+    finally:
+        release.set()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -219,15 +281,125 @@ async def test_weekly_payg_editor_keeps_focused_input_visible_in_a_short_viewpor
     expect = playwright.async_api.expect
     await page.set_viewport_size({"width": 360, "height": 225})
     await page.goto(screen_harness.base_url + "/usage")
-    await page.get_by_role("button", name="Claudeの週予算を変更").click()
+    await page.get_by_role("button", name="週予算を変更", exact=True).click()
     dialog = page.get_by_role("dialog", name="Claudeの週予算を変更")
     value = dialog.get_by_label("新しい週予算（USD）")
     await expect(value).to_be_enabled()
+    await expect(dialog.get_by_label("変更するエンジン")).to_be_focused()
+    await page.keyboard.press("Tab")
+    await expect(dialog.get_by_label("変更する端末")).to_be_focused()
     await page.keyboard.press("Tab")
     await expect(value).to_be_focused()
     await expect(value).to_be_in_viewport(ratio=1)
     await page.keyboard.press("Escape")
     await expect(dialog).to_be_hidden()
+
+
+@pytest.mark.parametrize("passive", [True, False])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, passive: bool
+) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 7.5)
+    rate = {"jpy_per_usd": 150, "reference_date": "2026-12-02"}
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: rate)
+    root = screen_harness.base_url
+    await page.clock.install()
+    exchange_requests = 0
+    release = asyncio.Event()
+
+    async def exchange(route: playwright.async_api.Route) -> None:
+        nonlocal exchange_requests
+        exchange_requests += 1
+        if exchange_requests == (1 if passive else 2):
+            await release.wait()
+        await route.fulfill(headers={"X-Atk-Rate-Ttl": "8"}, json={"rate": rate})
+
+    async def usage(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        payload = await response.json()
+        payload["payg_snapshot"]["rate_ttl"] = 8
+        await route.fulfill(response=response, json=payload)
+
+    await page.route("**/api/usage/exchange-rate", exchange)
+    if passive:
+        assert (await page.request.get(root + "/api/usage/payg-budget")).ok
+        assert (await page.request.get(root + "/api/usage/exchange-rate")).ok
+        await page.route("**/api/usage", usage)
+    await page.goto(root + ("/" if passive else "/usage"))
+    if passive:
+        await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
+    section = page.get_by_role("region", name="従量課金", exact=True)
+    try:
+        await expect(section.get_by_role("link", name="欧州中央銀行")).to_be_visible()
+        before = exchange_requests
+        change = page.get_by_role("button", name="週予算を変更", exact=True)
+        await change.click()
+        editor = page.get_by_role("dialog", name="Claudeの週予算を変更")
+        value = editor.get_by_label("新しい週予算（USD）")
+        await expect(value).to_be_enabled()
+        await value.fill("21")
+        await expect(editor.locator("#usage-payg-saved")).not_to_contain_text("約")
+        await page.clock.fast_forward(8_001)
+        await expect(value).to_have_value("21")
+        await expect(value).to_be_focused()
+        await expect(editor.locator("#usage-payg-effective")).not_to_contain_text("約")
+        assert exchange_requests == before
+        await editor.get_by_role("button", name="キャンセル").click()
+        await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
+        await page.go_back()
+        await expect(section).to_contain_text("有効期限が過ぎたため、USDで表示しています。")
+        assert exchange_requests == before
+        await change.click()
+        await expect(editor.get_by_label("新しい週予算（USD）")).to_be_enabled()
+        await editor.get_by_role("button", name="キャンセル").click()
+        refresh = page.locator("#usage-refresh")
+        await refresh.click()
+        await expect(refresh).to_have_text("再取得中")
+        await expect(refresh).to_be_disabled()
+        release.set()
+        await expect(section.get_by_role("link", name="欧州中央銀行")).to_be_visible()
+        await expect(refresh).to_be_enabled()
+        assert exchange_requests == before + 1
+    finally:
+        release.set()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_keeps_the_failed_engines_last_value(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    stage = 0
+
+    async def budgets(route: playwright.async_api.Route) -> None:
+        amounts = [(7.5, 3.25), (None, 4.25), (8.5, 4.25)][stage]
+        await route.fulfill(
+            json={
+                engine: {"used_usd": amount} if amount is not None else {}
+                for engine, amount in zip(("claude", "codex"), amounts, strict=True)
+            }
+        )
+
+    await page.route("**/api/usage/payg-budget", budgets)
+    await page.route("**/api/usage/exchange-rate", lambda route: route.fulfill(json={"rate": None}))
+    await page.goto(screen_harness.base_url + "/usage")
+    claude = page.locator('[data-payg-engine="claude"]')
+    codex = page.locator('[data-payg-engine="codex"]')
+    status = page.locator("#usage-payg-budget-status")
+    refresh = page.locator("#usage-refresh")
+    await expect(claude).to_contain_text(re.compile(r"USD\s+7\.50"))
+    await expect(codex).to_contain_text(re.compile(r"USD\s+3\.25"))
+    stage = 1
+    await refresh.click()
+    await expect(codex).to_contain_text(re.compile(r"USD\s+4\.25"))
+    await expect(claude).to_contain_text(re.compile(r"USD\s+7\.50"))
+    await expect(status).to_have_text(re.compile(r"^Claude: .*前回"))
+    stage = 2
+    await refresh.click()
+    await expect(claude).to_contain_text(re.compile(r"USD\s+8\.50"))
+    await expect(status).to_be_empty()
 
 
 @pytest.mark.cpu_limit(
@@ -288,7 +460,8 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     await expect(screen.locator(".metric-row .metric-observation-detail")).to_contain_text("観測時刻:")
     try:
         await screen.get_by_role("button", name="再取得").click()
-        button = screen.get_by_role("button", name="再取得")
+        button = screen.locator("#usage-refresh")
+        await expect(button).to_have_text("再取得中")
         await expect(button).to_be_disabled()
         await expect(button).to_have_attribute("aria-busy", "true")
         assert await button.evaluate("node => getComputedStyle(node, '::before').content !== 'none'")
@@ -628,9 +801,10 @@ async def test_usage_recovers_without_showing_first_failure(
     assert attempts == 2
 
 
+@pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_repeated_usage_failure_has_only_one_recovery_action(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
     attempts = 0
 
@@ -645,6 +819,19 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
 
     monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
     page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    budget_calls = 0
+    release = asyncio.Event()
+
+    async def budget(route: playwright.async_api.Route) -> None:
+        nonlocal budget_calls
+        budget_calls += 1
+        if budget_calls == 2:
+            await release.wait()
+        await route.fulfill(json={})
+
+    await page.route("**/api/usage/payg-budget", budget)
+    await page.route("**/api/usage/exchange-rate", lambda route: route.fulfill(json={"rate": None}))
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     banner = page.locator("#update-status")
@@ -652,8 +839,33 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
     await expect(banner).to_contain_text("利用枠を取得できません。")
     assert attempts == 2
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
-    await banner.get_by_role("button", name="再取得").click()
+    week_budget = page.get_by_role("button", name="週予算を変更")
+    await week_budget.focus()
+    try:
+        async with (
+            page.expect_request("**/api/usage/payg-budget"),
+            page.expect_response("**/api/usage/exchange-rate"),
+        ):
+            await banner.get_by_role("button", name="再取得").press("Enter")
+        await expect(page.locator("#usage-refresh")).to_have_js_property("hidden", False)
+        retrying = banner.get_by_role("button", name="再取得中")
+        await expect(retrying).to_be_disabled()
+        await expect(retrying).to_be_focused()
+        await expect(page.get_by_role("button", name="再取得中", exact=True)).to_have_count(1)
+        await expect(banner.get_by_role("status")).to_have_class("visually-hidden")
+        await expect(banner.get_by_role("status")).to_have_text("再取得しています。")
+        await retrying.press("Enter")
+        assert budget_calls == 2
+        await week_budget.press("Enter")
+        dialog = page.get_by_role("dialog")
+        await expect(dialog.get_by_label("変更するエンジン")).to_be_focused()
+        await expect(dialog.locator("#update-status")).to_have_count(0)
+        await page.keyboard.press("Escape")
+    finally:
+        release.set()
     await expect(banner).to_be_hidden()
+    await expect(page.get_by_role("button", name="再取得", exact=True)).to_be_enabled()
+    await expect(week_budget).to_be_focused()
     assert attempts == 3
 
 
