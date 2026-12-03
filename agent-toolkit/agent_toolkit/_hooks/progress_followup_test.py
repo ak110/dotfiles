@@ -13,6 +13,7 @@ from agent_toolkit._agents_server import progress_evidence, progress_evidence_li
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
+from agent_toolkit._common import progress_service_load, service_load
 from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
 from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._plan import locations, owner_records
@@ -651,11 +652,56 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
     from agent_toolkit._atk.wi import listing  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi.formatters import NewWorkItem  # pylint: disable=import-outside-toplevel
     from agent_toolkit._common import session_state  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks import notice_text, output_budget  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._hooks import delivered_repost_gate, notice_text, output_budget  # pylint: disable=import-outside-toplevel
 
     sid = "compact-budget-session"
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid)
+    for key in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION"):
+        monkeypatch.delenv(key, raising=False)
+    contract = tmp_path / "work-contract.md"
+    contract.write_text(
+        "## 完遂事項\n" + "- 未処理の是正: " + ("長い是正の原文" * 150 + "\n- 未処理の是正: ") * 19 + "最後の是正\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(progress_self_check.work_contract, "record_path", lambda _sid: contract)
+    monkeypatch.setattr(progress_self_check.work_contract, "length_notice", lambda *_args: "")
+    monkeypatch.setattr(progress_self_check.lane_cleanup, "repository_at", lambda _path: tmp_path)
+    monkeypatch.setattr(progress_self_check.lane_records, "list_resources", lambda: {"records": [], "errors": []})
+    monkeypatch.setattr(
+        progress_self_check.lane_cleanup,
+        "classify_orphans",
+        lambda *_args, **_kwargs: [
+            {
+                "worktree": f"/{index}-" + "長すぎる作業ツリー" * 30,
+                "removable": bool(index % 2),
+                "reason": "長すぎる保持理由" * 40,
+                "age_seconds": 86_401,
+            }
+            for index in range(20)
+        ],
+    )
+    load_windows = [
+        service_load.Window(
+            sequence=i + 4,
+            started_at=100 + i * 300,
+            ended_at=400 + i * 300,
+            elapsed_seconds=300,
+            events=3200,
+            active_agents_peak=9,
+            cpu_seconds=30,
+            io_source="linux_syscalls",
+            read_count=1_400_000,
+            write_count=10_000,
+            read_bytes=5_300_000_000,
+            write_bytes=175_000_000,
+        )
+        for i in range(6)
+    ]
+    load = service_load.Snapshot(schema_version=1, generation="sample", process="100:123", windows=load_windows)
+    monkeypatch.setattr(progress_service_load, "current_directory", lambda *_args: tmp_path)
+    monkeypatch.setattr(service_load, "read_current", lambda *_args, **_kwargs: ("excessive", load))
     repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
     overrun_names = [f"20261201-010000-{index:03}.md" for index in range(1, 25)]
     unpushed_names = [f"20261201-020000-{index:03}.md" for index in range(1, 12)]
@@ -678,7 +724,7 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
     assigned.integrated_marks.update((repo.key, name) for name in old_names)
     monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
     overdue = tuple((name, 10000.0 + index * 60, 600.0, 3, False) for index, name in enumerate(overrun_names))
-    monkeypatch.setattr(progress_findings, "time_overruns", lambda *_args, **_kwargs: (overdue, ()))
+    monkeypatch.setattr(progress_findings, "time_overruns", lambda *_args, **_kwargs: (overdue, ("長い未確認理由" * 200,) * 42))
     monkeypatch.setattr(progress_evidence_lifecycle, "awaiting_push", lambda *_args: tuple(unpushed_names))
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(old_names)), tmp_path)
     snapshot = ProgressWiSnapshot(new_wis, (scope,), (repo,))
@@ -689,7 +735,14 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
     first = progress_self_check.claim_notice(payload, now=1801.0)
     second = progress_self_check.claim_notice(payload, now=3601.0)
     assert first is not None and second is not None
+    assert "注意線を超えた: 6件" in first and first.count("代表: 区間") == 1
+    assert "agents_serverの負荷" not in second
     for body in (first, second):
+        assert "未処理の是正 20件" in body and "長い是正の原文" not in body
+        assert f"{contract}\n取り込み前のマージ用AWI" in body
+        assert "回収可能な登録外worktree 10件" in body and "保持候補 10件" in body
+        assert "長すぎる作業ツリー" not in body and "長すぎる保持理由" not in body
+        assert "[unconfirmed] 未確認:" in body and "長い未確認理由" * 15 not in body
         assert "取り込み前のマージ用AWI 2件: 20261201-050000-001.md、20261201-050000-002.md" in body
         assert "処理可能な新着WI: 計15件（例 20261201-060000-001.md" in body
         assert "20261201-060000-002.md" not in body
@@ -704,6 +757,15 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
         response = {"hookSpecificOutput": {"additionalContext": combined}}
         assert not output_budget.bound_response(response, sid)
         assert notice_text.HOOK_OUTPUT_OVER_LIMIT_BODY not in response["hookSpecificOutput"]["additionalContext"]
+
+    transcript = tmp_path / "progress.jsonl"
+    transcript.write_text(
+        json.dumps({"attachment": {"type": "hook_additional_context", "content": [first]}}) + "\n", encoding="utf-8"
+    )
+    (record,) = delivered_repost_gate.throughput_records(str(transcript))
+    assert "adopted " in record["figures"] and "統合済み（観測待ち）" in record["figures"]
+    assert "新規" in record["figures"] and "処理可能の残り" in record["figures"]
+    assert "CPUの1分load" in record["bottlenecks"] and "見込み超過" in record["conditions"]
 
     before_state = session_state.read_state(sid)
     with pytest.raises(SystemExit) as exited:
@@ -736,3 +798,57 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
     assert unknown_exit.value.code == 2
     stderr = capsys.readouterr().err
     assert "未知の種類" in stderr and "overrun" in stderr and "new_wi" in stderr
+
+
+@pytest.mark.parametrize("failure", ["baseline", "snapshot", "findings"])
+@pytest.mark.parametrize("size", [1, 70])
+def test_unconfirmed_progress_keeps_full_reason_in_detail(tmp_path, monkeypatch, capsys, failure, size):
+    from agent_toolkit import atk  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import listing  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi.formatters import NewWorkItem  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common.next_action import ActionableError  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._hooks import output_budget  # pylint: disable=import-outside-toplevel
+
+    sid = "baseline-diagnostic"
+    path = tmp_path / "unreadable-work-contract.md"
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid)
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    monkeypatch.setattr(progress_self_check.work_contract, "record_path", lambda _sid: path)
+    reason = "登録の不一致: " + "、".join(f"github.com/example/target-{i}-maintenance" for i in range(size))
+    next_action = "登録を読み直してください。"
+
+    def fail(*_args, **_kwargs):
+        raise ActionableError(reason, next_action=next_action)
+
+    if failure == "baseline":
+        snapshot = ProgressWiSnapshot(None, (), (), baseline_error=reason, unconfirmed={"new_wi": (reason,)})
+    else:
+        snapshot = ProgressWiSnapshot((NewWorkItem("20261203-000000-001.md", "process-loop", False),), (), ())
+    monkeypatch.setattr(listing, "progress_wi_snapshot", fail if failure == "snapshot" else lambda *_a, **_kw: snapshot)
+    if failure == "findings":
+        monkeypatch.setattr(progress_self_check, "collect_progress_findings", fail)
+        monkeypatch.setattr(progress_findings, "collect_progress_findings", fail)
+    payload = {"session_id": sid, "cwd": str(tmp_path)}
+    assert progress_self_check.claim_notice(payload, now=1.0) is None
+    notice = progress_self_check.claim_notice(payload, now=1801.0)
+    assert notice is not None and "未確認" in notice
+    assert f"作業契約を読み直す: {path}\n" in notice
+    if size == 1:
+        assert reason in notice
+        if failure != "baseline":
+            assert next_action in notice
+    else:
+        assert reason not in notice
+        assert f"progress-check-detail -- --session-id {sid}" in notice
+    response = {"hookSpecificOutput": {"additionalContext": notice + "\n" + "別の通常通知。" * 20}}
+    assert not output_budget.bound_response(response, sid)
+    with pytest.raises(SystemExit, match="0" if failure == "baseline" else "2"):
+        atk.main(["run-script", "progress-check-detail", "--", "--session-id", sid, "--json"], home=tmp_path)
+    result = capsys.readouterr()
+    if failure == "baseline":
+        category = json.loads(result.out)["new_wi"]
+        assert category["count"] is None and category["unconfirmed"] == [reason]
+    else:
+        assert reason in result.err and next_action in result.err

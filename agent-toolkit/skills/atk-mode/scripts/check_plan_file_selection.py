@@ -18,6 +18,20 @@ _RESUME_POSITION_KEY = "再開位置"
 _RESUME_POSITION_NONE = "なし"
 
 
+def _resume_has_plan(value: object, name: str) -> bool:
+    candidate = _selection.resume_plan_path(value)
+    if candidate is None:
+        return False
+    try:
+        if not pathlib.Path(candidate).expanduser().is_absolute() and not pathlib.PureWindowsPath(candidate).is_absolute():
+            candidate = _plan_locations.PORTABLE_PLAN_PREFIX + _plan_locations.relative_resume_plan_path(candidate).as_posix()
+        path = _plan_locations.resolve_plan_file(candidate)
+        metadata, errors = structure.parse_plan_metadata(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return False
+    return not errors and metadata is not None and any(awi == name for awi, _ in metadata.related_wi)
+
+
 def _check_lane_selection(
     plans: tuple[tuple[pathlib.Path | None, str], ...],
     selection_file: pathlib.Path,
@@ -45,6 +59,8 @@ def _check_lane_selection(
     lane_awis: list[str] = []
     expected: list[str] = []
     integrated: set[str] = set()
+    resumed: set[str] = set()
+    resumed_with_plan: set[str] = set()
     handed_off_here: set[str] = set()
     handed_off: set[str] = set()
     for decision in items:
@@ -67,7 +83,11 @@ def _check_lane_selection(
         if not owns:
             handed_off_here.add(name)
             continue
-        if decision.get(_RESUME_POSITION_KEY, _RESUME_POSITION_NONE) != _RESUME_POSITION_NONE:
+        resume = decision.get(_RESUME_POSITION_KEY, _RESUME_POSITION_NONE)
+        if resume != _RESUME_POSITION_NONE:
+            resumed.add(name)
+            if prior_plans and _resume_has_plan(resume, name):
+                resumed_with_plan.add(name)
             continue
         expected.append(name)
     if not lane_awis:
@@ -78,7 +98,9 @@ def _check_lane_selection(
         return [f"--added-wiへこのレーンの統合済みWIを指定できない: {invalid_added}"]
     if invalid_added := sorted(handed_off.intersection(added_wi)):
         return [f"--added-wiへ統括に観測を移管したWIを指定できない: {invalid_added}"]
-    prior_only = integrated | handed_off_here
+    if invalid_added := sorted(resumed.intersection(added_wi)):
+        return [f"--added-wiへ既存の作業として再開するWIを指定できない: {invalid_added}"]
+    prior_only = integrated | handed_off_here | resumed_with_plan
     if starting_wi:
         if outside := sorted(set(starting_wi) - set(expected)):
             return [f"--starting-wiへこのレーンの新規計画の対象ではないWIを指定できない: {outside}"]

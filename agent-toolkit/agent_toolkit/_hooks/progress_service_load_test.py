@@ -6,11 +6,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from agent_toolkit import atk
 from agent_toolkit._agents_server import service_load
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_load import Counters, Recorder
 from agent_toolkit._atk.wi import process_loop_schedule
-from agent_toolkit._common import progress_service_load
+from agent_toolkit._common import progress_service_load, session_state
 from agent_toolkit._common import service_load as projection
 from agent_toolkit._hooks import progress_self_check
 
@@ -210,3 +211,111 @@ async def test_older_excessive_window_is_not_lost_when_latest_is_normal(tmp_path
     assert projection.read_current(tmp_path, now=now)[0] == "quiet"
     assert "0イベントで過大" in progress_self_check.claim_service_load_notice(_SESSION, now=now, directory=tmp_path)
     assert not progress_self_check.claim_service_load_notice(_SESSION, now=now, directory=tmp_path)
+
+
+@pytest.mark.parametrize("size", [0, 1, 6, 9])
+def test_notice_groups_new_windows_and_readonly_details_match_claim(tmp_path, monkeypatch, capsys, size):
+    _process_loop(monkeypatch, tmp_path)
+    directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
+    monkeypatch.setattr(progress_service_load.service_distribution, "normal_namespace", lambda _caller: directory)
+    monkeypatch.setattr(progress_service_load.time, "time", lambda: _EPOCH)
+    _publish(directory, "example-generation", "100:123")
+    # 18:42の実通知は区間4〜9。通知に必要な計測値だけを再現する。  # pyfltr: allow-comment
+    observed = (
+        (301, 10, 3215, 32.4, 1419185, 8694, 5324615428, 175721725),
+        (301, 10, 7516, 29.08, 675426, 8052, 2245170605, 227008777),
+        (300, 10, 8398, 29.39, 1057574, 9096, 3815526135, 212853374),
+        (301, 9, 7727, 30.74, 1854477, 24231, 6876152501, 185536885),
+        (300, 8, 3810, 18.93, 1445812, 77156, 5381673717, 132319672),
+        (300, 9, 3397, 20.52, 1690479, 240457, 5460236274, 317120572),
+    )
+    inputs = (*observed, *observed[:3])[:size]
+    windows = [
+        projection.Window(
+            sequence=sequence,
+            started_at=end - elapsed,
+            ended_at=end,
+            elapsed_seconds=elapsed,
+            active_agents_peak=active,
+            events=events,
+            cpu_seconds=cpu,
+            io_source="linux_syscalls",
+            read_count=reads,
+            write_count=writes,
+            read_bytes=read_bytes,
+            write_bytes=write_bytes,
+        )
+        for index, (elapsed, active, events, cpu, reads, writes, read_bytes, write_bytes) in enumerate(inputs)
+        for sequence, end in [(4 + index, _EPOCH - (size - index - 1) * _INTERVAL)]
+    ]
+    sample = projection.Snapshot(schema_version=1, generation="example-generation", process="100:123", windows=windows)
+    (directory / ("example-generation" + projection.FILE_SUFFIX)).write_text(sample.model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr(progress_self_check, "_new_wi_text", lambda *_args, **_kwargs: ("新着の内容", ""))
+    monkeypatch.setattr(progress_self_check, "_orphan_worktree_notice", lambda *_args: "")
+    payload = {"session_id": _SESSION}
+    assert progress_self_check.claim_notice(payload, now=_EPOCH - progress_self_check.SELF_CHECK_INTERVAL_SECONDS) is None
+    notice = progress_self_check.claim_notice(payload, now=_EPOCH, periodic_recheck=True)
+    assert notice is not None
+    if not size:
+        assert "agents_serverの負荷" not in notice
+        assert process_loop_schedule.wait_for_signal(0) == process_loop_schedule.WAIT_TIMEOUT_EXIT
+        return
+    load = notice.split("agents_serverの負荷が注意線を超えた: ", 1)[1]
+    assert len(load.split("点検の材料とし", 1)[0]) <= 420
+    assert "新着の内容" in notice
+    assert f"注意線を超えた: {size}件" in notice
+    assert notice.count("代表: 区間") == 1
+    assert f"代表: 区間{size + 3}" in notice
+    assert "注意線超過: I/O回数" in notice
+    assert process_loop_schedule.wait_for_signal(0) == process_loop_schedule.WAIT_TIMEOUT_EXIT
+    session_state.update_state(_SESSION, lambda state: {k: v for k, v in state.items() if k != "progress_service_load"})
+    assert process_loop_schedule.wait_for_signal(0) == 0
+    wake = capsys.readouterr().out
+    assert f"注意線を超えた: {size}件" in wake and wake.count("代表: 区間") == 1
+    assert process_loop_schedule.wait_for_signal(0) == process_loop_schedule.WAIT_TIMEOUT_EXIT
+
+    before = session_state.read_state(_SESSION)
+    args = [
+        "run-script",
+        "progress-check-detail",
+        "--",
+        "--category",
+        "service_load",
+        "--generation",
+        "example-generation",
+        "--process",
+        "100:123",
+        "--first",
+        "4",
+        "--last",
+        str(size + 3),
+        "--json",
+    ]
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(args, home=tmp_path)
+    result = json.loads(capsys.readouterr().out)["service_load"]
+    assert result["count"] == size
+    assert [row["sequence"] for row in result["windows"]] == list(range(4, 4 + size))
+
+    with pytest.raises(SystemExit, match="1"):
+        atk.main([*args, "--first", "3"], home=tmp_path)
+    result = json.loads(capsys.readouterr().out)["service_load"]
+    assert result["count"] is None and result["unconfirmed"]
+    normal = [
+        window.model_copy(update={"cpu_seconds": 0, "read_count": 0, "write_count": 0, "read_bytes": 0, "write_bytes": 0})
+        for window in windows
+    ]
+    (directory / ("example-generation" + projection.FILE_SUFFIX)).write_text(
+        sample.model_copy(update={"windows": normal}).model_dump_json(), encoding="utf-8"
+    )
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(args, home=tmp_path)
+    result = json.loads(capsys.readouterr().out)["service_load"]
+    assert result["count"] == 0 and result["unconfirmed"] is None
+
+    _publish(directory, "another-generation", "101:124")
+    with pytest.raises(SystemExit, match="1"):
+        atk.main(args, home=tmp_path)
+    result = json.loads(capsys.readouterr().out)["service_load"]
+    assert result["count"] is None and result["windows"] == []
+    assert session_state.read_state(_SESSION) == before
