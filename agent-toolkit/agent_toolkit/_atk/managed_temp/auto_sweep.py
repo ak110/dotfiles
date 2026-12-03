@@ -17,9 +17,12 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.windows_job import HIDDEN_DETACHED_CREATIONFLAGS
 
 _DIAGNOSTICS_NAME = ".sweep/last-auto-sweep.log"
+DISABLE_AUTOMATIC_SWEEP_ENV = "AGENT_TOOLKIT_DISABLE_AUTOMATIC_SWEEP"
 
 
 def schedule(now: datetime.datetime) -> None:
+    if os.environ.get(DISABLE_AUTOMATIC_SWEEP_ENV) == "1":
+        return
     try:
         due, low = sweep.automatic_sweep_status(now)
         if not due:
