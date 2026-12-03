@@ -224,9 +224,11 @@ Codexの中断と代替起動は継続と復旧の資料の「後続操作の共
 8. 単発・一括とも`send_message`の応答で宛先ごとの受付結果を確かめる。
    `steered`はキューへの受付、`reply_started`は返信turnの開始を示す。
    どちらも再送しない。
-   到達の確認が必要なら`show`の`seconds_since_activity`・`active_tool_uses`の変化や受信側の記録を確かめる。
+   `show`の活動の変化は稼働の観測に使い、追送の到着や既読とは区別する。
    配送前の拒否や`reply_failed`は確定未配送、`reply_ambiguous`や応答喪失は成否不明とする。
-   `kill`か`send_message`の成否が不明なら再送せず、`show`の`owner_server_instance`と`queried_server_instance`を比べ、必要なら受信側の記録を見る。
+   `send_message`が未確定なら再送せず、待機の異常の資料の「追送の配送が未確定の場合」に従って所有と追送の到着を確かめる。
+   `kill`の応答が不明なら、まず`atk agents wait`で対象turnの状態を確認し、追送の本文は探さない。
+   turnが続き中断がまだ必要なら再発行し、再発行でも確定しなければ同じ前提で繰り返さず、`show`で所有サーバーと活動を確かめる。
    一覧の`operation_unavailable`は現在の接続では操作できない理由と回復操作を示す。
    統括は確定未配送と成否不明の宛先を、診断と次の操作とともに既存の進捗点検に残す。
    確定未配送の宛先だけを、原因の解消後に再送できる。

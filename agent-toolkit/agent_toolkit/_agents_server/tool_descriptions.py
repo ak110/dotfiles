@@ -42,7 +42,13 @@ SEND_MESSAGE_DESCRIPTION = """実行中turnへ追加指示を送り、終了済�
 
 `timeout`の省略時は270秒を待機上限とする。待つのは継続要求の配送結果が確定するまでとする。委譲先の応答生成の完了は待たない。
 保持中の終了済み担当への追送が起動枠を待つ間に上限に達した場合は、未配送なので同じ指示を再送できる。
-それ以外の期限切れでは配送の成否が確定しないため、`atk agents wait`で状態を確認する。
+MCP接続が維持されていれば、管理サービスの生存確認に応答がなくても、同じ追送の応答が期限内に戻ればその結果を返す。
+未確定なら同じ指示を再送せず、`atk agents show <session_id>`で宛先・所有・稼働状態を確かめる。
+読取権限のある受信側の会話記録で、宛先、送信時刻、agents_serverの配送ブロック内の本文が一意に一致する場合だけ到着と判定する。
+Codexでは`input_text`の最初の `<atk-auto source="agents-server" kind="delivery">` から最後の `</atk-auto>` の内側を使う。
+定型指示の照合は`instruction`だけでなく`extra_params`や`supplement`も含める。
+組み立て方は`agent-toolkit:delegate/references/delegation-wait-anomalies.md`の「追送の配送が未確定の場合」を参照する。
+ブロック外の引用や部分一致、区別できない同文の複数送信、記録の未発見は不明のままとする。
 Claude・Codexの実行中turnには指示を加える。
 Antigravityでは実行中turnを型付きで中断し、直前の結果を保持して同じsessionの新しいturnを開始する。
 OpenCodeでは実行中turnへ配送しない。`atk agents wait`で終了を観測して同じsessionへ`send_message`を再送する。
@@ -59,7 +65,7 @@ OpenCodeでは実行中turnへ配送しない。`atk agents wait`で終了を観
 `delivery`の値は次のとおりである。
 `steered`は実行中turnの配送キューへ指示を投入したことだけを示し、委譲先が読んだことは示さない。
 委譲先が単一の長時間コマンドを実行している間はturnの区切りに達しないため、指示はキューに残る。
-到達は、`show`が返す`seconds_since_activity`と`active_tool_uses`の変化で判定する。
+`show`が返す活動の変化は稼働の観測であり、追送の到着や既読を示さない。
 `reply_started`は終了済みまたは完了待ちで保留中のsessionで新しいturnを開始したことを示す。
 `reply_handoff_required`は前任に未配送で、新規割当や優先候補への復帰のために`handoff_from`で後任を起動する必要があることを示す。
 指示を保持し、後任の起動結果と実候補を確かめてから継続可能な後任へ一度だけ送る。
@@ -81,7 +87,7 @@ SEND_MESSAGE_PROMPT_DESCRIPTION = parameter_description(
 
 SEND_MESSAGE_TIMEOUT_DESCRIPTION = parameter_description(
     "継続要求の配送結果が確定するまでの待機上限秒数。省略時は270秒。委譲先の応答生成の完了は待たない。0以下は受理しない。"
-    "時間超過で配送が不明な場合は、同じ本文を送る前にshowなどで状態を確かめる。"
+    "配送が未確定なら再送せず、応答の案内に従って確認する。"
 )
 
 SEND_MESSAGE_INSTRUCTION_DESCRIPTION = parameter_description(
