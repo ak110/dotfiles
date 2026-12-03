@@ -42,12 +42,21 @@ export function quotaPeriod(seconds) {
   return seconds === 5 * 3600 ? "5時間" : seconds === 7 * DAY ? "週" : "";
 }
 
+function quotaDurationLabel(seconds) {
+  const named = quotaPeriod(seconds);
+  if (named) return named;
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) return "期間不明";
+  if (seconds % 3600 === 0) return `${seconds / 3600}時間`;
+  if (seconds % 60 === 0) return `${seconds / 60}分`;
+  return `${seconds}秒`;
+}
+
 export function quotaRowTitle(window, sharedPeriod) {
-  const period = quotaPeriod(window.duration_seconds);
   if (window.window_id === "seven_day_overage_included") return quotaName(window);
-  if (!sharedPeriod) return period || quotaName(window);
-  const label = window.engine === "codex" ? codexSlot(window.window_id) : "";
-  return [period || quotaName(window), label || window.window_id].join(" · ");
+  const period = quotaDurationLabel(window.duration_seconds);
+  if (!sharedPeriod) return period;
+  const slot = window.engine === "codex" ? codexSlot(window.window_id) : "";
+  return `${period} · ${slot || window.window_id}`;
 }
 
 export function quotaName(window) {
