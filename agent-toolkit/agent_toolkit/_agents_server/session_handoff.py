@@ -217,6 +217,7 @@ def _prepare_record_prompt(session: SessionState | SessionResumeState, record: p
         "以前の交代があれば原本内にある参照をたどり、未反映の指示を確かめる。"
         "過去の手順を繰り返さず、現物と保存済み検証から最初の未完工程を選ぶ。",
         "同じ管理サービスの直属の子は、この起動が委譲元に返った後にMCPの`collect_handoff`で未回収の通知と結果を受け取る。"
+        "初回はcollection_seq=1を控え、応答が欠けたら同じ番号、通知・結果を受け取って次に進む時は次の番号を使う。"
         "回収結果のsession_idに限り`show`と`send_message`を使える。",
     ]
     if record is not None:
@@ -248,6 +249,7 @@ def compose_prompt(
     lines += [
         f"前任session: {session.session_id}",
         "同じ管理サービスで引き継いだ直属の子の通知と終了結果はMCPの`collect_handoff`で回収する。"
+        "初回はcollection_seq=1を控え、応答が欠けたら同じ番号、通知・結果を受け取って次に進む時は次の番号を使う。"
         "引き継ぎ起動が委譲元へ返った後に使う。回収結果のsession_idに限り`show`と`send_message`を使える。"
         "後任自身が起動した子には通常どおり`atk agents wait`を使う。",
         f"前任engine: {session.engine}",

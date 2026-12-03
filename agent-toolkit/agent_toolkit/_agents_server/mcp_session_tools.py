@@ -351,7 +351,9 @@ def register_session_tools(
         title="引き継いだ子sessionの通知・結果の回収",
         description=(
             "後任が子の作業を起動し直さずに続けられるよう、同じ管理サービスで正式に引き継いだ直属の子だけから通知または終了結果を1件回収する。"
-            "未回収の通知・結果がなければ待機し、上限に達するとrunningを返す。runningなら回収を再発行し、対象なしのexpiredで終える。"
+            "初回はcollection_seq=1を控えてから送る。応答欠落時と通知・結果を含まないrunningでは、同じ番号で再照会する。"
+            "通知・終了結果を受領して次へ進む時だけ番号に1を足す。expiredなら対象がないか保持期限切れのため、その照会を終える。"
+            "番号を省く旧形式では応答欠落後の再取得はできない。"
             "自分で起動した子の回収には従来どおり`atk agents wait`を使う。"
         ),
         structured_output=True,
@@ -362,15 +364,21 @@ def register_session_tools(
             Field(
                 ge=0,
                 le=30,
-                description="呼出し開始から次の照会を待つ期限（秒）。0は1回照会する。排他を伴う読取・回収処理は期限で中断しない。",
+                description=(
+                    "呼出し開始から次の照会を待つ期限（秒）。0は1回照会し、先行する番号付き回収の終了は待たない。"
+                    "照会を始めてからの排他を伴う読取・回収処理は期限で中断しない。"
+                ),
             ),
         ] = 30,
+        collection_seq: Annotated[
+            int | None, Field(ge=1, le=9_007_199_254_740_991, description="後任ごとの回収番号。初回は1、再照会は同じ番号。")
+        ] = None,
     ) -> dict[str, Any]:
         service = service_managers()
         if service is None:
             return {"status": "expired"}
         deadline = asyncio.get_running_loop().time() + timeout
-        return await service.poll_handoff_children(_manager(), deadline)
+        return await service.poll_handoff_children(_manager(), deadline, collection_seq)
 
     @mcp.tool(
         name="kill",

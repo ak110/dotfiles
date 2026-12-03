@@ -21,7 +21,7 @@ description: >
 - 原因、変更する定義の所有者、対象集合の採否、実現方式を決める時は`agent-toolkit:draft-wi/references/drafting-decisions.md`を読む。
   原因を推測のまま対策を選ぶ誤りと、既存の判断や方針と一致しない案の採用を防ぐ条件がそこにあるため。
 - 通常AWIの本文を書く時は`agent-toolkit:draft-wi/references/awi-body.md`を、完成条件を書く時は`agent-toolkit:draft-wi/references/awi-body-completion.md`を読む。
-  節の構成と分担、直接影響範囲の探し方、完成条件の必要性と観測の基準がそこにあるため。
+  節の構成と分担、変更に合わせて直す箇所の探し方、完成条件の必要性と観測の基準がそこにあるため。
 - 質問のUWIを書く時は`agent-toolkit:draft-wi/references/uwi-format.md`を読む。
   ユーザーが他のファイルを開かずに回答できる構成と、載せる情報の基準がそこにあるため。
 - 要求や完成条件の出所、承認、`source`、逐語転記、ユーザー専用の記入欄を扱う時は`agent-toolkit:draft-wi/references/origin-and-approval.md`を読む。

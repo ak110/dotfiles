@@ -603,7 +603,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                         ):
                             raise ActionableError(
                                 "引き継いだ子の所有会話を確認できず、操作は未実行です",
-                                next_action="未回収の子の通知・結果をcollect_handoffで確認する",
+                                next_action="未回収の子はcollect_handoffで回収する。応答欠落時は同じ collection_seq で取り直す",
                             )
                         send_owner = inherited_launcher
                     if params.name == "send_message" and isinstance(identifier, str):
