@@ -29,6 +29,8 @@ $codexPluginId = 'agent-toolkit@ak110-dotfiles'
 $basicsPluginId = 'agent-basics@ak110-dotfiles'
 $claudeInstalledPluginsPath = Join-Path $HOME '.claude/plugins/installed_plugins.json'
 $script:codexPluginUpdated = $false
+$script:codexToolkitDisabled = $false
+$script:codexMarketplaceReady = $false
 $script:utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $codexHomeDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
 $codexPluginCacheRoot = Join-Path $codexHomeDir 'plugins/cache/ak110-dotfiles/agent-toolkit'
@@ -135,6 +137,141 @@ function Get-CodexPluginState {
 # 期待する版はGitHubのmarketplace（ak110/dotfiles）を登録したCodexが取得したmanifestから読む。
 # dotfilesのpost-applyはローカルの作業ツリーをmarketplaceとして登録し、その版を期待値にする。
 # 単体インストーラーは作業ツリーを前提にできないため、配布元の違いをそのまま残す。
+function Invoke-CodexMarketplaceScopeMigration {
+    $application = (Get-Command codex -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = $application
+    $start.Arguments = 'app-server --listen stdio://'
+    if ([IO.Path]::GetExtension($application) -in @('.cmd', '.bat')) {
+        $start.FileName = $env:ComSpec
+        $start.Arguments = '/D /S /C ""' + $application + '" app-server --listen stdio://"'
+    }
+    $start.UseShellExecute = $false
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.StandardOutputEncoding = $script:utf8NoBom
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $process.StandardInput.WriteLine('{"id":0,"method":"initialize","params":{"clientInfo":{"name":"dotfiles-install","version":"1"}}}')
+        Read-CodexMarketplaceResponse $process 0 | Out-Null
+        $process.StandardInput.WriteLine('{"method":"initialized","params":{}}')
+        $process.StandardInput.WriteLine('{"id":1,"method":"config/read","params":{"includeLayers":true}}')
+        $settings = Read-CodexMarketplaceResponse $process 1
+        $users = @($settings.layers | Where-Object { $_.name.type -eq 'user' })
+        if ($users.Count -ne 1 -or $null -ne $users[0].name.profile) { throw 'marketplaceの設定元が一意な既定ユーザー設定ではない。' }
+        $user = $users[0]
+        $marketplaces = $user.config.PSObject.Properties['marketplaces']
+        $property = if ($marketplaces) { $marketplaces.Value.PSObject.Properties['ak110-dotfiles'] } else { $null }
+        if (-not $property) { throw '正規のGitHub登録が存在しない。' }
+        $source = $property.Value
+        if ($source.source_type -ne 'git' -or $source.source -cne 'https://github.com/ak110/dotfiles.git') {
+            throw '正規のGitHub登録と設定が一致しないため、既存の登録を保持した。'
+        }
+        $scope = @('.claude-plugin', 'agent-toolkit', 'agent-basics')
+        $previous = $source.PSObject.Properties['sparse_paths']
+        if ($previous -and ($previous.Value -join '|') -ceq ($scope -join '|')) { return }
+        if (@($source.PSObject.Properties | Where-Object { $_.Name -notin @('source_type', 'source') }).Count -gt 0) {
+            throw '独自の参照や取得範囲を指定したmarketplaceは変更しない。'
+        }
+        $request = @{
+            id = 2; method = 'config/value/write'; params = @{
+                keyPath = 'marketplaces.ak110-dotfiles.sparse_paths'; value = $scope
+                mergeStrategy = 'upsert'; expectedVersion = $user.version
+            }
+        } | ConvertTo-Json -Depth 5 -Compress
+        $process.StandardInput.WriteLine($request)
+        $outcome = Read-CodexMarketplaceResponse $process 2
+        if ($outcome.status -cne 'ok') { throw 'marketplaceの更新が他の設定に上書きされた。' }
+    } finally {
+        $process.StandardInput.Dispose()
+        if (-not $process.WaitForExit(5000)) { $process.Kill(); $process.WaitForExit() }
+        $process.Dispose()
+    }
+}
+
+function Read-CodexMarketplaceResponse {
+    param([Diagnostics.Process]$process, [int]$id)
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $remain = 20000 - [int]$watch.ElapsedMilliseconds
+        if ($remain -le 0) { break }
+        $line = $process.StandardOutput.ReadLineAsync()
+        if (-not $line.Wait($remain) -or $null -eq $line.Result) { break }
+        $reply = $line.Result | ConvertFrom-Json -ErrorAction Stop
+        $key = $reply.PSObject.Properties['id']
+        if (-not $key -or $key.Value -ne $id) { continue }
+        if ($reply.PSObject.Properties['error']) { throw "Codex の設定照合が失敗: $($reply.error.code)" }
+        return $reply.result
+    } while ($true)
+    throw 'Codexの設定照合の応答を20秒以内に取得できない。'
+}
+
+function Initialize-CodexMarketplace {
+    if ($script:codexMarketplaceReady) { return }
+    $count = 0
+    $priorCount = [Environment]::GetEnvironmentVariable('GIT_CONFIG_COUNT', 'Process')
+    if ($priorCount -and (-not [int]::TryParse($priorCount, [ref]$count) -or $count -lt 0 -or $count -eq [int]::MaxValue)) {
+        throw 'GIT_CONFIG_COUNTが不正なため、既存のGit設定を変更しない。'
+    }
+    $key = "GIT_CONFIG_KEY_$count"
+    $value = "GIT_CONFIG_VALUE_$count"
+    $priorKey = [Environment]::GetEnvironmentVariable($key, 'Process')
+    $priorValue = [Environment]::GetEnvironmentVariable($value, 'Process')
+    $useLongPaths = $env:OS -eq 'Windows_NT'
+    try {
+        if ($useLongPaths) {
+            # CodexのGit stagingに深いパスができる。Git for Windowsの判定だけを当該呼び出し中に変更する。 pyfltr: allow-comment
+            [Environment]::SetEnvironmentVariable('GIT_CONFIG_COUNT', [string]($count + 1), 'Process')
+            [Environment]::SetEnvironmentVariable($key, 'core.longpaths', 'Process')
+            [Environment]::SetEnvironmentVariable($value, 'true', 'Process')
+        }
+        $ErrorActionPreference = 'Continue'
+        $output = & codex plugin marketplace add ak110/dotfiles --sparse .claude-plugin --sparse agent-toolkit --sparse agent-basics --json 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            try {
+                Invoke-CodexMarketplaceScopeMigration
+            } catch {
+                throw (($output + @($_.Exception.Message, '診断を解消してinstall-claude.ps1を再実行してください。')) -join [Environment]::NewLine)
+            }
+        }
+        Invoke-CodexMarketplaceUpgrade
+        $script:codexMarketplaceReady = $true
+    } finally {
+        if ($useLongPaths) {
+            [Environment]::SetEnvironmentVariable('GIT_CONFIG_COUNT', $priorCount, 'Process')
+            [Environment]::SetEnvironmentVariable($key, $priorKey, 'Process')
+            [Environment]::SetEnvironmentVariable($value, $priorValue, 'Process')
+        }
+    }
+}
+
+function Invoke-CodexMarketplaceUpgrade {
+    $savedPlugins = @()
+    try {
+        # marketplace upgrade は無効なプラグインのcacheも入れ替える。 pyfltr: allow-comment
+        foreach ($pluginName in @('agent-basics', 'agent-toolkit')) {
+            $codexPluginCacheRoot = Join-Path $codexHomeDir "plugins/cache/ak110-dotfiles/$pluginName"
+            $savedRoot = Join-Path $codexHomeDir ".dotfiles-plugin-cache-saved/ak110-dotfiles/$pluginName"
+            Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedRoot '' $false
+            $savedPlugins += $pluginName
+            Move-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedRoot '' $true
+        }
+        Invoke-RequiredNativeCommand codex @('plugin', 'marketplace', 'upgrade', 'ak110-dotfiles', '--json')
+    } finally {
+        $restoreFailures = @()
+        foreach ($pluginName in $savedPlugins) {
+            $codexPluginCacheRoot = Join-Path $codexHomeDir "plugins/cache/ak110-dotfiles/$pluginName"
+            $savedRoot = Join-Path $codexHomeDir ".dotfiles-plugin-cache-saved/ak110-dotfiles/$pluginName"
+            try {
+                Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedRoot '' $false
+            } catch {
+                $restoreFailures += "退避先: $savedRoot。$($_.Exception.Message)"
+            }
+        }
+        if ($restoreFailures) { throw (($restoreFailures + $savedCacheRetry) -join [Environment]::NewLine) }
+    }
+}
+
 function Get-CodexExpectedPluginVersion {
     param([string]$pluginName = 'agent-toolkit')
     $jsonLines = & codex plugin marketplace list --json 2>$null
@@ -149,13 +286,14 @@ function Get-CodexExpectedPluginVersion {
         $manifestPath = '<未解決>'
         try {
             $rootPath = (Resolve-Path -LiteralPath $marketplace.root -ErrorAction Stop).Path
-            $marketplacePath = Join-Path $rootPath '.agents/plugins/marketplace.json'
+            $marketplacePath = Join-Path $rootPath '.claude-plugin/marketplace.json'
             $localMarketplace = Get-Content -LiteralPath $marketplacePath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
             $entry = @($localMarketplace.plugins) | Where-Object { $_.name -eq $pluginName } | Select-Object -First 1
-            if ($null -eq $entry -or $entry.source.source -ne 'local' -or $entry.source.path -isnot [string]) { throw 'invalid source' }
-            $pluginRoot = (Resolve-Path -LiteralPath (Join-Path $rootPath $entry.source.path) -ErrorAction Stop).Path
-            $relativePluginRoot = [IO.Path]::GetRelativePath($rootPath, $pluginRoot)
-            if ($relativePluginRoot -eq '..' -or $relativePluginRoot.StartsWith("..$([IO.Path]::DirectorySeparatorChar)")) {
+            if ($null -eq $entry -or $entry.source -isnot [string]) { throw 'invalid source' }
+            $pluginRoot = (Resolve-Path -LiteralPath (Join-Path $rootPath $entry.source) -ErrorAction Stop).Path
+            $separator = [IO.Path]::DirectorySeparatorChar
+            $comparison = if ($separator -eq '\') { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+            if (-not $pluginRoot.StartsWith($rootPath.TrimEnd($separator) + $separator, $comparison)) {
                 throw 'source outside marketplace root'
             }
             $manifestPath = Join-Path $pluginRoot '.codex-plugin/plugin.json'
@@ -183,7 +321,7 @@ function Test-CodexPluginStateChanged {
 # 目標versionはCLIが置き換えるため元の場所に残して複製し、plugin addの失敗時に戻せるようにする。
 # 移動できない旧versionも元の場所に残して複製し、CLIが途中まで消した場合に復元で補えるよう~copiedの印を付ける。
 function Move-CodexPluginCacheSnapshot {
-    param([string]$destination, [string]$targetVersion)
+    param([string]$codexPluginCacheRoot, [string]$destination, [string]$targetVersion, [bool]$copyOnly = $false)
     if (-not (Test-Path -LiteralPath $codexPluginCacheRoot -PathType Container)) { return }
     New-Item -ItemType Directory -Path $destination -Force | Out-Null
     foreach ($cache in @(Get-ChildItem -LiteralPath $codexPluginCacheRoot -Directory)) {
@@ -192,7 +330,9 @@ function Move-CodexPluginCacheSnapshot {
         if ($cache.Name.Contains('~')) { continue }
         $saved = Join-Path $destination $cache.Name
         if ($cache.Name -ne $targetVersion) {
-            try { [IO.Directory]::Move($cache.FullName, $saved) } catch { Write-Verbose "移動できないため複製する: $($cache.FullName)" }
+            if (-not $copyOnly) {
+                try { [IO.Directory]::Move($cache.FullName, $saved) } catch { Write-Verbose "移動できないため複製する: $($cache.FullName)" }
+            }
             if (Test-Path -LiteralPath $cache.FullName) {
                 New-Item -ItemType File -Path "$saved~copied" -Force | Out-Null
             }
@@ -224,7 +364,7 @@ function Complete-CodexPluginCacheFromSnapshot {
 }
 
 function Restore-CodexPluginCacheSnapshot {
-    param([string]$savedRoot, [string]$installedVersion, [bool]$replaceExisting)
+    param([string]$codexPluginCacheRoot, [string]$savedRoot, [string]$installedVersion, [bool]$replaceExisting)
     if (-not (Test-Path -LiteralPath $savedRoot -PathType Container)) { return }
     foreach ($saved in @(Get-ChildItem -LiteralPath $savedRoot -Directory)) {
         $destination = Join-Path $codexPluginCacheRoot $saved.Name
@@ -276,15 +416,19 @@ function Install-CodexPlugin {
     Write-Output "Codex側の$pluginName プラグインを設定します..."
     $savedCacheRoot = Join-Path $codexHomeDir ".dotfiles-plugin-cache-saved/ak110-dotfiles/$pluginName"
     try {
-        Restore-CodexPluginCacheSnapshot $savedCacheRoot '' $false
+        Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot '' $false
     } catch {
         throw "前回の実行が退避した旧cacheの復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
     }
-    & codex plugin marketplace add ak110/dotfiles --json 2>&1 | Out-Null
-    Invoke-RequiredNativeCommand codex @('plugin', 'marketplace', 'upgrade', 'ak110-dotfiles', '--json')
-    $expectedVersion = Get-CodexExpectedPluginVersion $pluginName
+    Initialize-CodexMarketplace
     $beforeState = Get-CodexPluginState $codexPluginId
     if ($null -eq $beforeState) { throw 'Codex plugin更新前の状態を確認できません。' }
+    if ($beforeState.Present -and -not $beforeState.Enabled) {
+        if ($pluginName -eq 'agent-toolkit') { $script:codexToolkitDisabled = $true }
+        Write-Output "Codex側の$pluginName は無効に設定されているため、更新しません。"
+        return
+    }
+    $expectedVersion = Get-CodexExpectedPluginVersion $pluginName
     if ($pluginName -eq 'agent-toolkit') {
     $binDir = Join-Path $HOME '.local/bin'
     New-Item -ItemType Directory -Path $binDir -Force | Out-Null
@@ -293,11 +437,11 @@ function Install-CodexPlugin {
     Invoke-Download "$rawBaseUrl/agent-toolkit/scripts/atk-hook.cmd" $hookWrapper
     }
     try {
-        Move-CodexPluginCacheSnapshot $savedCacheRoot $expectedVersion
+        Move-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot $expectedVersion
     } catch {
         $snapshotError = $_
         try {
-            Restore-CodexPluginCacheSnapshot $savedCacheRoot '' $false
+            Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot '' $false
         } catch {
             throw "Codex plugin更新前の旧cacheの退避と復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
         }
@@ -308,7 +452,7 @@ function Install-CodexPlugin {
     } catch {
         $addError = $_
         try {
-            Restore-CodexPluginCacheSnapshot $savedCacheRoot '' $true
+            Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot '' $true
         } catch {
             throw "Codex plugin addと旧cacheの復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
         }
@@ -333,7 +477,7 @@ function Install-CodexPlugin {
     } finally {
         try {
             # 既存セッションが参照する全旧パスを関数の終了時に成立させるため、復旧は保護区間の終端で行う。
-            Restore-CodexPluginCacheSnapshot $savedCacheRoot $expectedVersion $false
+            Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot $expectedVersion $false
         } catch {
             throw "Codex plugin更新後の旧cache復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
         }
@@ -385,11 +529,13 @@ function Initialize-AgentsServer {
     } catch {
         Write-Warning 'Claude Code plugin一覧からagents_serverのウォームアップ対象を解決できないためClaude Code分をスキップします。'
     }
-    try {
-        $expectedVersion = Get-CodexExpectedPluginVersion
-        $scriptPaths.Add((Join-Path $codexPluginCacheRoot "$expectedVersion/agent_toolkit/agents_server_mcp.py"))
-    } catch {
-        Write-Warning 'Codex pluginからagents_serverのウォームアップ対象バージョンを解決できないためCodex分をスキップします。'
+    if (-not $script:codexToolkitDisabled) {
+        try {
+            $expectedVersion = Get-CodexExpectedPluginVersion
+            $scriptPaths.Add((Join-Path $codexPluginCacheRoot "$expectedVersion/agent_toolkit/agents_server_mcp.py"))
+        } catch {
+            Write-Warning 'Codex pluginからagents_serverのウォームアップ対象バージョンを解決できないためCodex分をスキップします。'
+        }
     }
     foreach ($scriptPath in @($scriptPaths | Select-Object -Unique)) {
         if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {

@@ -110,7 +110,7 @@ def test_version_mismatch_and_new_work_items_are_stable():
     assert items[1].id == "new_work:awi:x.md"
 
 
-def test_merge_awis_come_first_and_repeat_every_inspection_interval():
+def test_merge_awis_repeat_without_ordering_other_work():
     context = process_loop_schedule.Context(
         _START,
         True,
@@ -119,13 +119,14 @@ def test_merge_awis_come_first_and_repeat_every_inspection_interval():
         merges=(("m.md", "github.com/o/r"),),
     )
     first = process_loop_schedule.evaluate(_START + 60, context)
-    assert _kinds(first) == ["merge", "version_mismatch", "new_work"]
-    assert "m.md" in first[0].text and "一時停止の対象外" in first[0].text
+    assert _kinds(first) == ["version_mismatch", "new_work", "merge"]
+    assert "m.md" in first[-1].text and "一時停止の対象外" in first[-1].text
+    assert "通常の着手順" in first[-1].text
     assert [item.id for item in first if item.kind == "new_work"] == ["new_work:awi:x.md"]
     same = process_loop_schedule.evaluate(_START + process_loop_schedule.INSPECTION_INTERVAL_SECONDS - 1, context)
     later = process_loop_schedule.evaluate(_START + process_loop_schedule.INSPECTION_INTERVAL_SECONDS, context)
-    assert same[0].id == first[0].id
-    assert later[0].id != first[0].id
+    assert same[-1].id == first[-1].id
+    assert later[-1].id != first[-1].id
 
 
 def test_observe_merges_selects_inbox_merge_awis_of_loop_targets(monkeypatch, tmp_path):
@@ -268,7 +269,17 @@ def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_pa
     current_notice = process_loop_schedule.evaluate(now, active)[0]
     repeat_notice = process_loop_schedule.evaluate(now + 60, active)[0]
     assert previous_notice.id != current_notice.id == repeat_notice.id
-    assert "期限を待たず" in current_notice.text and urgent in current_notice.text
+    assert urgent in current_notice.text and "未達" in current_notice.text
+    assert "現在の支障と解除条件を確認する" in current_notice.text
+    assert "期限を待たず" not in current_notice.text
+    urgent_path.write_text(
+        "---\ntype: awi\ntarget_repo: repo\npriority: urgent\n---\n## 優先の根拠\n\n公開が止まっている。復旧時に解除する。\n",
+        encoding="utf-8",
+    )
+    same_priority = process_loop_schedule.observe_repository(repo)
+    assert same_priority is not None
+    updated = process_loop_schedule.evaluate(now, process_loop_schedule.Context(now, False, (same_priority,)))[0]
+    assert updated == current_notice
     urgent_path.write_text("---\ntype: awi\ntarget_repo: other\npriority: urgent\n---\n", encoding="utf-8")
     different_target = process_loop_schedule.observe_repository(repo)
     assert different_target is not None and different_target.unpublished_urgent == ()

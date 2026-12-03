@@ -1,7 +1,7 @@
 {
-  "name": "ak110-dotfiles",
+  "name": "ak110-dotfiles-development",
   "interface": {
-    "displayName": "ak110 dotfiles"
+    "displayName": "ak110 dotfiles (開発用)"
   },
   "plugins": [
     {

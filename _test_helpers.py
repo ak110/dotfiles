@@ -60,6 +60,7 @@ if [ "$command_name $*" = "codex plugin list --json --marketplace ak110-dotfiles
     fi
     basics_version=1.0.0
     basics_enabled=true
+    [ "${CODEX_BASICS_DISABLED:-}" != 1 ] || basics_enabled=false
     if [ -f "$CODEX_BASICS_ADDED" ]; then
         [ "$CODEX_BASICS_FAULT" != version ] || basics_version=9.9.9
         [ "$CODEX_BASICS_FAULT" != enabled ] || basics_enabled=false
@@ -82,6 +83,11 @@ case "$command_name $*" in
 esac
 if [ "$command_name $*" = "codex plugin marketplace list --json" ]; then
     printf '{"marketplaces":[{"name":"ak110-dotfiles","root":"%s"}]}\n' "$STUB_MARKETPLACE_ROOT"
+    exit 0
+fi
+if [ "$command_name $*" = "codex plugin marketplace upgrade ak110-dotfiles --json" ] &&
+    [ -n "${CODEX_STUB_MARKETPLACE_REPLACED_PLUGIN:-}" ]; then
+    rm -rf "$CODEX_HOME/plugins/cache/ak110-dotfiles/$CODEX_STUB_MARKETPLACE_REPLACED_PLUGIN"
     exit 0
 fi
 if [ "$command_name $*" = "codex plugin add agent-toolkit@ak110-dotfiles --json" ]; then
@@ -246,23 +252,23 @@ def run_installer(
             before_data["installed"].append({"pluginId": "agent-basics@ak110-dotfiles", "version": "1.0.0", "enabled": True})
             codex_plugin_before_json = json.dumps(before_data)
     marketplace_root = home / "codex-marketplace"
-    marketplace_manifest = marketplace_root / ".agents" / "plugins" / "marketplace.json"
+    marketplace_manifest = marketplace_root / ".claude-plugin" / "marketplace.json"
     marketplace_manifest.parent.mkdir(parents=True, exist_ok=True)
     marketplace_manifest.write_text(
         json.dumps(
             {
                 "plugins": [
-                    {"name": "agent-basics", "source": {"source": "local", "path": "./agent-basics"}},
+                    {"name": "agent-basics", "source": "./agent-basics"},
                     {
                         "name": "agent-toolkit",
-                        "source": {"source": "local", "path": "./agent-toolkit-codex"},
+                        "source": "./agent-toolkit",
                     },
                 ]
             }
         ),
         encoding="utf-8",
     )
-    manifest = marketplace_root / "agent-toolkit-codex" / ".codex-plugin" / "plugin.json"
+    manifest = marketplace_root / "agent-toolkit" / ".codex-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True, exist_ok=True)
     manifest.write_text(json.dumps({"name": "agent-toolkit", "version": after_version}), encoding="utf-8")
     basics_manifest = marketplace_root / "agent-basics/.codex-plugin/plugin.json"
