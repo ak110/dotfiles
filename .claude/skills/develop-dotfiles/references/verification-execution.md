@@ -174,17 +174,27 @@ Node検証など通常pytestの対象は`cross_contracts`に出るので、通�
 新しい画面資産の利用側は、`scripts/verification_browser.py`の既存の対応へ実際に通る操作を結び付ける。
 名称の言及だけでは結び付けない。
 
-Chromiumの合格は候補をcommitした後、`UV_PYTHON`を解除した同じclean worktreeで次の公開入口から記録する。
-この入口は通常pytestから独立し、開発モード、`browser`マーカー、ブラウザー検証プラグインを指定する。
-通知された必須ノードの一覧は省略せず、複数に分ける場合も各実行に含めるノードを指定する。
+レーンを統合する時は、候補をcommitし、作業ツリー外の未作成の索引の絶対パスを `DOTFILES_INTEGRATION_EVIDENCE` に指定する。
+`UV_PYTHON` は設定せず、次の2コマンドを同じ起動部分・環境から実行する。
+
+```text
+atk lane verify-project --record <所有登録> --target-worktree <統合先の絶対パス> --base <統合先の完全OID> --candidate-head <候補の完全OID> --mode prepare
+atk lane verify-project --record <所有登録> --target-worktree <統合先の絶対パス> --base <統合先の完全OID> --candidate-head <候補の完全OID> --mode check
+```
+
+前者は必須Chromium試験を実行して全合格の証拠索引を作り、後者は同じ子uvで索引の受理可否を返す。
+どちらも統合・最終化を行わない。
+実統合にも同じ起動条件と索引パスを渡す。
+依存・基点・候補が変わったら、追随後に新しい索引パスで取り直す。
+レーンを使わない検証で個別の記録が必要な時は、同じclean worktree・実行環境で次の入口を使う。
 
 ```text
 uv run --frozen --no-sync python -m agent_toolkit._atk.run_command -- uv run --frozen --no-sync python -X dev scripts/verification_browser.py <統合先の完全OID> -- <node ID...>
 ```
 
 出力の`record_path`を`--verify-run`か`--integration-cross-contracts`の`--integration-evidence`へ絶対パスで渡す。
-合成候補で環境変数`DOTFILES_INTEGRATION_EVIDENCE`を使う場合は、実行前に参照先を固定し、実行と検収で同じ設定を渡す。
-必須ノードが不足した時は診断の再実行コマンドで不足分を取り、同じ基点・候補HEAD・条件で取った記録を追加する。
+この入口は通常pytestから独立し、開発モード、`browser`マーカー、ブラウザー検証プラグインを指定する。
+個別記録では必須ノードの一覧を省略せず、分割する時は各実行に含めるノードを指定する。
 合格した記録でも入力を同定できなかった場合は、依存の差し替えがないことを確認し、診断が示す小さいグループに分けて再実行する。
 通常pytestの成功、収集だけの結果、skip、別候補のChromium結果は不足を補わない。
 

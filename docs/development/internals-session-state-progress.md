@@ -35,15 +35,19 @@
 
 ## 進捗の点検系
 
-- `progress_self_check`: `_hooks/progress_self_check.py`が、呼出主体（`agent_id`、無ければ`main`）ごとに初回観測の`started_at`と最後の通知生成の`last_notified_at`をepoch秒で保持する。
-- `throughput_report_notified_at`: `_hooks/delivered_repost_gate.py`が、報告の不足を通知した最新の点検時刻をepoch秒で保持する。
-  送信前とStopで共有し、同じ点検で通知を重ねない。
+- `progress_self_check`: `_hooks/progress_self_check.py`が、呼出主体（`agent_id`、無ければ`main`）ごとに初回観測の`started_at`と最後に送達した観測の`last_notified_at`をepoch秒で保持する。
   PostToolUseとUserPromptSubmitが`update_state`で読み書きし、初回観測は記録だけにする。
-  実発話・機械注入・PostToolUseを区別せず、`last_notified_at`から1800秒以上たった最初の観測で`source="progress-self-check"`の通知を生成する。
+  実発話・機械注入・PostToolUseを区別せず、前回の通知か、同じ内容のため省いた最後の点検から1800秒以上たった最初の観測で`source="progress-self-check"`の通知を生成する。
   Claude Codeメインの定期再確認では、発火時刻の揺れを吸収するため期日を60秒早める。
-  同じ主体の並列な生成は、通知時刻の排他更新で抑止する。
+  同じ主体の並列生成は120秒の予約で抑止する。
+  フックの応答を書き出してから同じ予約を送達済みにし、書き出しに失敗した予約は解く。
   通知の時刻は点検を実施した証拠にしない。
   リセットは無く、生存期間はセッション状態ファイルと同一とする。
+- `process_wi_change_notifications`: 新着WIの即時通知で使う索引の版・回答待ち・通知済み識別子を保持する。
+  新着を通知する場合は応答の書き出し後に版と識別子を保存し、未送達なら同じ版を次の呼出しで再試行する。
+  古い受領は同じ処理範囲の通知済み識別子に加えても、より新しい索引の版を上書きしない。
+- `throughput_report_notified_at`: `_hooks/delivered_repost_gate.py`が、報告の不足を通知した最新の点検時刻をepoch秒で保持する。
+  送信前とStopで共有し、同じ点検で通知を重ねない。
 - `new_wi_notice_snapshot`: 各受信主体に最後に届けた、通常の新着WIの確定した識別子の集合を保持する。
   進捗点検（`_hooks/progress_self_check.py`）は集合が変わらなければ件数だけを示し、追加があれば代表1件と照会方法を示す。
   消失だけでも集合が変われば照会方法を示す（残り0件なら件数だけ）。

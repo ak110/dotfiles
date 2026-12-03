@@ -173,13 +173,34 @@ export async function startNextTurn($: EngineInterface, text: string): Promise<v
   await $.prompt.submit({ text: bounded });
 }
 
-// 同じ会話で続く同一通知だけを省き、解消・内容変更・別会話の最初の通知を届ける。
-export function changedWarning(history: Map<string, string>, sessionId: string, note: string | undefined): string | undefined {
-  if (note === undefined) {
-    history.delete(sessionId);
-    return undefined;
+export type WarningReservation = {
+  deliver(send: (text: string) => unknown): Promise<boolean>;
+};
+
+type WarningState = { text: string; phase: "reserved" | "sending" | "delivered" };
+
+export class WarningDelivery {
+  private history = new Map<string, WarningState>();
+
+  // pyfltr: allow-comment 未点検は引き続き未点検であり、解消を示すnullの時だけ既往を破棄する。
+  reserve(sessionId: string, text: string | null | undefined): WarningReservation | undefined {
+    if (text === null) this.history.delete(sessionId);
+    if (text == null || this.history.get(sessionId)?.text === text) return undefined;
+    const entry: WarningState = { text, phase: "reserved" };
+    this.history.set(sessionId, entry);
+    return {
+      deliver: async (send) => {
+        if (this.history.get(sessionId) !== entry || entry.phase !== "reserved") return false;
+        entry.phase = "sending";
+        try {
+          await send(text);
+        } catch (error) {
+          if (this.history.get(sessionId) === entry) this.history.delete(sessionId);
+          throw error;
+        }
+        entry.phase = "delivered";
+        return true;
+      },
+    };
   }
-  if (history.get(sessionId) === note) return undefined;
-  history.set(sessionId, note);
-  return note;
 }

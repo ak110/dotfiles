@@ -1,5 +1,5 @@
 import { expect, test } from "claude-code/testing";
-import { automatedMessage, changedWarning, HOOK_CONTEXT_CHARS, languageNotices, NOTICE_BODY_CHARS, runtimeNotices, startNextTurn, uiRequestCleanupNotice } from "./automated_message.ts";
+import { automatedMessage, HOOK_CONTEXT_CHARS, languageNotices, NOTICE_BODY_CHARS, runtimeNotices, startNextTurn, uiRequestCleanupNotice, WarningDelivery } from "./automated_message.ts";
 import type { EngineInterface } from "claude-code";
 
 test("別の生成元と本文でも、出所・用途と全体の終了境界を保持する", () => {
@@ -50,16 +50,47 @@ test("属性の特殊文字を引用し、本文の改行と境界らしい字�
   expect(text.endsWith(`\n${body}\n</atk-auto>`)).toBe(true);
 });
 
-test("同じ通知の継続を省き、内容変更・解消後の再発・別会話を区別する", () => {
-  const history = new Map<string, string>();
-  expect(changedWarning(history, "one", "原因A・対象1・対処1")).toBe("原因A・対象1・対処1");
-  expect(changedWarning(history, "one", "原因A・対象1・対処1")).toBe(undefined);
-  expect(changedWarning(history, "one", "原因B・対象1・対処1")).toBe("原因B・対象1・対処1");
-  expect(changedWarning(history, "one", "原因A・対象1・対処1")).toBe("原因A・対象1・対処1");
-  expect(changedWarning(history, "two", "原因A・対象1・対処1")).toBe("原因A・対象1・対処1");
-  expect(changedWarning(history, "one", undefined)).toBe(undefined);
-  expect(changedWarning(history, "one", "原因A・対象1・対処1")).toBe("原因A・対象1・対処1");
+test("同じ通知の継続を省き、内容変更・解消後の再発・別会話を区別する", async () => {
+  const history = new WarningDelivery();
+  const seen: string[] = [];
+  const send = (text: string) => seen.push(text);
+  const first = history.reserve("one", "原因A")!;
+  expect(history.reserve("one", "原因A")).toBe(undefined);
+  expect(await first.deliver(send)).toBe(true);
+  expect(await first.deliver(send)).toBe(false);
+  expect(history.reserve("one", undefined)).toBe(undefined);
+  expect(history.reserve("one", "原因A")).toBe(undefined);
+  const stale = history.reserve("one", "原因B")!;
+  expect(await history.reserve("one", "原因A")!.deliver(send)).toBe(true);
+  expect(await stale.deliver(send)).toBe(false);
+  expect(await history.reserve("two", "原因A")!.deliver(send)).toBe(true);
+  expect(history.reserve("one", null)).toBe(undefined);
+  expect(await history.reserve("one", "原因A")!.deliver(send)).toBe(true);
+  expect(seen).toEqual(["原因A", "原因A", "原因A", "原因A"]);
 });
+
+for (const failed of [false, true]) {
+  for (const completedNewer of [false, true]) {
+    test(`旧予約の遅着は新予約を変えない: 失敗=${failed}, 新予約の完了=${completedNewer}`, async () => {
+      const history = new WarningDelivery();
+      let settle!: () => void;
+      const gate = new Promise<void>((resolve, reject) => {
+        settle = () => { if (failed) reject(new Error("試験用の遅着")); else resolve(); };
+      });
+      const old = history.reserve("one", "原因A")!;
+      const oldResult = old.deliver(() => gate).catch(() => false);
+      const sent: string[] = [];
+      const newer = history.reserve("one", "原因B")!;
+      const send = (text: string) => sent.push(text);
+      if (completedNewer) expect(await newer.deliver(send)).toBe(true);
+      settle();
+      expect(await oldResult).toBe(!failed);
+      expect(history.reserve("one", "原因B")).toBe(undefined);
+      if (!completedNewer) expect(await newer.deliver(send)).toBe(true);
+      expect(sent).toEqual(["原因B"]);
+    });
+  }
+}
 
 test("通知本文はUnicode文字で数え、超過時にも終了タグと省略理由を返す", () => {
   const exact = "𠮷".repeat(NOTICE_BODY_CHARS);

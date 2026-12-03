@@ -2,18 +2,22 @@ import hashlib
 import json
 import os
 import pathlib
+import subprocess
 import sys
 
 import pytest
+import yaml
 
-from agent_toolkit._atk import plans_save_evidence
+from agent_toolkit._atk import lane_integration_input, lane_plan_selection, plans_save_evidence, plans_storage
 from agent_toolkit._common import state_paths
-from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
+from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection, _plan_operation
 from agent_toolkit._testing.lane_support import _create, _invoke
 
 _NAME = "23-1023_process-wi.md"
 _RELATIVE = pathlib.Path("2026/10") / _NAME
+_WI = "20261023-000000-001.md"
+_OTHER_WI = "20261023-000000-002.md"
 
 
 def _working_plan(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
@@ -56,10 +60,12 @@ def test_lane_integrate_recovers_plan_save_without_rewriting(
         (injection / "sitecustomize.py").write_text(
             "import os\n"
             "if os.environ.get('AGENT_TOOLKIT_PLAN_SAVE_EVIDENCE'):\n"
-            "    from agent_toolkit._atk import plans_storage\n"
+            "    from agent_toolkit._atk import plans_save_evidence\n"
+            "    record_commit = plans_save_evidence.record_commit\n"
             "    def interrupted(*args, **kwargs):\n"
+            "        record_commit(*args, **kwargs)\n"
             "        os._exit(71)\n"
-            "    plans_storage.remove_finalized_working_bundle = interrupted\n",
+            "    plans_save_evidence.record_commit = interrupted\n",
             encoding="utf-8",
         )
         python_path = os.environ.get("PYTHONPATH")
@@ -102,7 +108,7 @@ def test_lane_integrate_recovers_plan_save_without_rewriting(
         result["results"][save_key]["stderr_path"]
     ).read_bytes()
     assert checked.exists()
-    assert source.exists() == sidecar.exists() == interrupted
+    assert source.exists() and sidecar.exists()
     save_commit = git_repository.git_output(notes, "rev-parse", "HEAD")
     record_path = pathlib.Path(record["record_path"])
     marker = git_repository.git_output(repo, "rev-parse", "HEAD")
@@ -144,8 +150,10 @@ def test_lane_integrate_recovers_plan_save_without_rewriting(
     if remote_state == "edited":
         assert source.read_bytes() == original[0]
         assert sidecar.read_text(encoding="utf-8") == "中断後の別の作業\n"
-    else:
+    elif code == 0:
         assert not source.exists() and not sidecar.exists() and not source.with_suffix(".created.json").exists()
+    else:
+        assert (source.read_bytes(), sidecar.read_bytes()) == original
 
 
 def test_only_unchanged_working_bundle_can_retry_an_uncommitted_save(tmp_path: pathlib.Path) -> None:
@@ -164,3 +172,225 @@ def test_only_unchanged_working_bundle_can_retry_an_uncommitted_save(tmp_path: p
     assert plans_save_evidence.status(receipt, source)[0] == "different"
     source.unlink()
     assert plans_save_evidence.status(receipt, source)[0] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "ordinary",
+        "transferred",
+        "expired",
+        "expired_after_save",
+        "checked_out",
+        "before_update",
+        "before_cleanup",
+        "after_partial_cleanup",
+        "after_disposition",
+    ],
+)
+@pytest.mark.cpu_limit(3.0, reason="実Gitの隔離環境で計画保存・選定の更新・中断からの再開を確かめる。")
+def test_no_merge_retargets_saved_plan_before_working_cleanup(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], scenario: str
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    remote = git_repository.init_bare_repository(tmp_path / "remote", initial_branch="main")
+    notes = git_repository.init_repository(
+        tmp_path / "notes", initial_branch="main", origin=str(remote), commit_message="private-notes初期状態"
+    )
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    source, sidecar = _working_plan(config / "plans")
+    saved = notes / "plans" / _RELATIVE
+    source.write_text(
+        f"---\nlaunch_route: process-wi\ntarget_repo: {record['worktree']}\nrelated_wis:\n"
+        f"  - {_WI}\n  - {_OTHER_WI}\n---\n\n# 計画\n",
+        encoding="utf-8",
+    )
+    saved_inode = None
+    if scenario == "checked_out":
+        saved.parent.mkdir(parents=True)
+        saved.write_bytes(source.read_bytes())
+        saved.with_suffix(".exec-review.tsv").write_bytes(sidecar.read_bytes())
+        source.unlink()
+        sidecar.unlink()
+        source.with_suffix(".created.json").unlink()
+        git_repository.commit_all(notes, "取得する計画")
+        git_repository.run_git(notes, "push", "origin", "main")
+        saved_inode = saved.stat().st_ino
+        checkout = subprocess.run(
+            [sys.executable, "-m", "agent_toolkit.atk", "plans", "checkout", str(saved)],
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
+        assert checkout.returncode == 0, checkout.stderr.decode("utf-8", errors="replace")
+        assert os.fsencode(source) in checkout.stdout
+        source.write_bytes(source.read_bytes() + b"\nupdated\n")
+    os.utime(source, ns=(1_792_710_000_000_000_000, 1_792_710_000_000_000_000))
+    source_stat = source.stat()
+    original = source.read_bytes(), sidecar.read_bytes()
+    doc = yaml.safe_load(selected.read_text(encoding="utf-8"))
+    row = doc["選定"][0]
+    if scenario == "transferred":
+        row = {**row, "WI": _OTHER_WI, "レーン": "lane-02", "移管元レーン": ["lane-01"], "統合状態": "未統合"}
+        doc["レーンの所要時間"].append({**doc["レーンの所要時間"][0], "レーン": "lane-02"})
+        for item in [
+            *({**doc["選定"][0], "WI": f"20261023-000001-{index:03}.md", "レーン": "lane-02"} for index in range(1, 10)),
+            row,
+        ]:
+            wi = item["WI"]
+            assert isinstance(wi, str)
+            wi_entry_files.entry_path(notes, wi, state="processing").write_bytes(
+                wi_entry_files.entry_path(notes, _WI, state="processing").read_bytes()
+            )
+            doc["選定"].append(item)
+            doc["初回配分"]["候補WI"].append(wi)
+            doc["初回配分"]["レーン割当"][wi] = item.get("移管元レーン", ["lane-02"])[0]
+            doc["初回配分"]["不可分成分"].append({"WI": [wi], "結合条件": []})
+    row["再開位置"] = f"`{source}` レビューを再開する"
+    selected.write_text(yaml.safe_dump(doc, allow_unicode=True), encoding="utf-8")
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "change").touch()
+    head = git_repository.commit_all(worktree, f"検収済みの成果\n\nWI: {_WI}")
+    git_repository.run_git(repo, "merge", "--ff-only", head)
+    (worktree / "next").touch()
+    git_repository.commit_all(worktree, "次のWIの成果")
+    manifest = tmp_path / "integration.json"
+    disposition = tmp_path / "disposition"
+    dispose_once = [
+        sys.executable,
+        "-c",
+        "import pathlib,sys; pathlib.Path(sys.argv[1]).touch(exist_ok=False)",
+        str(disposition),
+    ]
+    launcher = [sys.executable, "-m", "agent_toolkit.atk"]
+    old_atk = tmp_path / "old" / "scripts" / "atk"
+    if scenario in {"expired", "expired_after_save"}:
+        launcher = [str(old_atk)]
+    if scenario == "expired_after_save":
+        old_atk.parent.mkdir(parents=True)
+        old_atk.touch()
+    manifest.write_text(
+        json.dumps(
+            {
+                "plans": [
+                    {
+                        "name": _NAME,
+                        "commands": [[*launcher, "plans", "commit", str(source), "--skip-push"]],
+                    }
+                ],
+                "wis": [{"name": _WI, "commands": [dispose_once]}],
+                "verification": [[sys.executable, "-c", "raise SystemExit(5)"]],
+            }
+        ),
+        encoding="utf-8",
+    )
+    args = (*_integration_args(record, repo, manifest, head), "--no-merge")
+    key = f"plans:{_NAME}:0"
+    uninterrupted = {"ordinary", "transferred", "expired", "checked_out"}
+    if scenario not in uninterrupted:
+
+        def interrupt(*args: object, **kwargs: object) -> None:
+            if scenario == "after_partial_cleanup":
+                plans_storage.finalize_plan_file(sidecar, saved.with_suffix(".exec-review.tsv"), original[1])
+            raise OSError("試験の中断")
+
+        original_command = lane_integration_input.integration_command
+
+        def interrupt_mark(record, state, key, *args, **kwargs):
+            if key == "selection-mark":
+                raise lane_integration_input.IntegrationStepError(
+                    "選定への統合状態反映前の中断", state, record["record_path"], key
+                )
+            original_command(record, state, key, *args, **kwargs)
+
+        with monkeypatch.context() as failed:
+            if scenario in {"before_update", "expired_after_save"}:
+                failed.setattr(lane_plan_selection, "atomic_write", interrupt)
+            elif scenario == "after_disposition":
+                failed.setattr(lane_integration_input, "integration_command", interrupt_mark)
+            else:
+                failed.setattr(plans_storage, "remove_checked_out_working_bundle", interrupt)
+                failed.setattr(plans_storage, "remove_finalized_working_bundle", interrupt)
+            code, result, stderr = _invoke(capsys, *args)
+        expected_step = "selection-mark" if scenario == "after_disposition" else key
+        assert (code, result["phase"], result["failed_step"]) == (2, "git-integrated", expected_step), stderr
+        assert saved.read_bytes() == original[0]
+        assert disposition.exists() == (scenario == "after_disposition")
+        if disposition.exists():
+            assert not source.exists()
+        else:
+            assert source.read_bytes() == original[0]
+        received = yaml.safe_load(selected.read_text(encoding="utf-8"))
+        reference = source if scenario in {"before_update", "expired_after_save"} else saved
+        assert received["選定"][0]["再開位置"] == f"`{reference}` レビューを再開する"
+        save_record = result["results"][key]["record_path"]
+        notes_commit = git_repository.git_output(notes, "rev-parse", "HEAD")
+        if scenario == "expired_after_save":
+            old_atk.unlink()
+    else:
+        save_record = notes_commit = None
+
+    if scenario in uninterrupted:
+        process = subprocess.run(
+            [sys.executable, "-m", "agent_toolkit.atk", "lane", *args],
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+        )
+        code, result, stderr = process.returncode, json.loads(process.stdout), process.stderr
+    else:
+        code, result, stderr = _invoke(capsys, *args)
+
+    assert (code, result["phase"]) == (0, "finalized"), (
+        stderr + pathlib.Path(result["results"]["selection-mark"]["stderr_path"]).read_text(encoding="utf-8")
+        if result.get("failed_step") == "selection-mark"
+        else stderr
+    )
+    assert disposition.exists()
+    assert "selection-mark" in result["completed"] and "verification-0" not in result["completed"]
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
+    assert not source.exists() and not sidecar.exists()
+    assert (saved.read_bytes(), saved.with_suffix(".exec-review.tsv").read_bytes()) == original
+    if saved_inode is not None:
+        assert saved.stat().st_ino == saved_inode
+    else:
+        assert (saved.stat().st_ino, saved.stat().st_mtime_ns) == (source_stat.st_ino, source_stat.st_mtime_ns)
+    if save_record is not None:
+        assert result["results"][key]["record_path"] == save_record
+        assert git_repository.git_output(notes, "rev-parse", "HEAD") == notes_commit
+    after = yaml.safe_load(selected.read_text(encoding="utf-8"))
+    assert after["選定"][-1]["再開位置"] == f"`{saved}` レビューを再開する"
+    if scenario == "transferred":
+        assert after["選定"][1:] == [*doc["選定"][1:-1], {**row, "再開位置": f"`{saved}` レビューを再開する"}]
+    _plan_operation(capsys, "pick-wi-check", str(selected), "--work-dir", str(repo))
+
+
+@pytest.mark.parametrize("condition", ["multiple_lanes", "missing_related_wi"])
+def test_retarget_rejects_invalid_references_without_changing_selection(tmp_path: pathlib.Path, condition: str) -> None:
+    source = tmp_path / _NAME
+    saved = tmp_path / _RELATIVE
+    saved.parent.mkdir(parents=True)
+    saved.write_text(
+        f"---\nlaunch_route: process-wi\ntarget_repo: {tmp_path}\nrelated_wis:\n  - {_WI}\n  - {_OTHER_WI}\n---\n\n# 計画\n",
+        encoding="utf-8",
+    )
+    selected = tmp_path / "selection.yaml"
+    rows = [
+        {"WI": _WI, "レーン": "lane-01", "再開位置": str(source)},
+        {
+            "WI": _OTHER_WI if condition == "multiple_lanes" else "20261023-000000-003.md",
+            "レーン": "lane-02" if condition == "multiple_lanes" else "lane-01",
+            "再開位置": str(saved),
+        },
+    ]
+    selected.write_text(yaml.safe_dump({"選定": rows}, allow_unicode=True), encoding="utf-8")
+    before = selected.read_bytes()
+    diagnostic = "同じ再開計画を別レーン" if condition == "multiple_lanes" else "関連WIにない"
+    with lane_plan_selection.locked_retarget(selected, source) as retarget, pytest.raises(ValueError, match=diagnostic):
+        retarget(saved)
+    assert selected.read_bytes() == before

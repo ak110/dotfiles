@@ -5,6 +5,7 @@ import json
 import pathlib
 import re
 import subprocess
+from collections.abc import Callable
 from typing import Any, Literal
 
 from agent_toolkit._atk import git_sync, plans_bundle, plans_checkout, plans_storage
@@ -15,6 +16,7 @@ from agent_toolkit._plan import bundle_kinds, locations, owner_records
 _OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
 ENV = "AGENT_TOOLKIT_PLAN_SAVE_EVIDENCE"
+DEFER_CLEANUP_ENV = "AGENT_TOOLKIT_PLAN_SAVE_DEFER_CLEANUP"
 SaveState = Literal["synced", "local", "absent", "different", "unknown"]
 
 
@@ -103,7 +105,12 @@ def _snapshots_match(
 
 
 def _finish_cleanup(
-    data: dict[str, Any], source: pathlib.Path, notes: pathlib.Path, directory: locations.PlanDirectory, relative: pathlib.Path
+    data: dict[str, Any],
+    source: pathlib.Path,
+    notes: pathlib.Path,
+    directory: locations.PlanDirectory,
+    relative: pathlib.Path,
+    before_cleanup: Callable[[pathlib.Path], None] | None,
 ) -> None:
     cleanup = data.get("cleanup")
     if cleanup is None:
@@ -117,6 +124,7 @@ def _finish_cleanup(
     if found_directory != directory or saved_source or requested not in (pathlib.Path(relative.name), relative):
         raise ValueError("保存証拠と作業先が対応しない")
     with git_sync.repo_lock(notes):
+        saved = pathlib.Path(directory) / relative
         paths = _working_paths(main)
         snapshots = _snapshots_match(paths, data["working_files"])
         metadata = tuple(path for path in _working_metadata(main) if path.exists() or path.is_symlink())
@@ -125,8 +133,18 @@ def _finish_cleanup(
             checkout = plans_checkout.read_checkout_record(requested, directory=directory)
             if checkout is not None and checkout[0] != relative:
                 raise ValueError("保存証拠と取得元が対応しない")
-        if paths:
+        if before_cleanup is not None:
+            if _bundle_at(notes, directory, relative, "HEAD") != data["files"]:
+                raise ValueError("参照更新の前に保存版が変わった")
+            paths_at_head = [saved.with_name(name).as_posix() for name in data["files"]]
+            if git.run(["diff", "--quiet", "HEAD", "--", *paths_at_head], notes, check=False).returncode != 0:
+                raise ValueError("保存先の作業ツリーが確認済みの保存版と異なる")
+            before_cleanup(notes / saved)
+        if paths and cleanup["checked_out"]:
             plans_storage.remove_checked_out_working_bundle(paths, snapshots, relative)
+        elif paths:
+            destinations = tuple(notes / saved.with_name(path.name) for path in paths)
+            plans_storage.remove_finalized_working_bundle(paths, snapshots, destinations, relative, working_root)
         if metadata:
             plans_storage.remove_working_files(metadata, metadata_snapshots, relative)
         if cleanup["checked_out"]:
@@ -141,7 +159,14 @@ def _bundle_at(notes: pathlib.Path, directory: locations.PlanDirectory, relative
     }
 
 
-def status(evidence: pathlib.Path, source: pathlib.Path, *, finish_cleanup: bool = False) -> tuple[SaveState, str]:
+def status(
+    evidence: pathlib.Path,
+    source: pathlib.Path,
+    *,
+    finish_cleanup: bool = False,
+    local_only: bool = False,
+    before_cleanup: Callable[[pathlib.Path], None] | None = None,
+) -> tuple[SaveState, str]:
     location = str(evidence)
     try:
         data = json.loads(evidence.read_text(encoding="utf-8"))
@@ -166,16 +191,16 @@ def status(evidence: pathlib.Path, source: pathlib.Path, *, finish_cleanup: bool
         if commit and _bundle_at(notes, directory, relative, commit) != expected:
             return "different", location
         local = _bundle_at(notes, directory, relative, "HEAD")
-        remote = _bundle_at(notes, directory, relative, _remote_tip(notes))
+        remote = {} if local_only else _bundle_at(notes, directory, relative, _remote_tip(notes))
         if (local and local != expected) or (remote and remote != expected):
             return "different", location
-        if remote == expected:
+        if remote == expected or (local_only and local == expected):
             if finish_cleanup:
                 try:
-                    _finish_cleanup(data, source, notes, directory, relative)
+                    _finish_cleanup(data, source, notes, directory, relative, before_cleanup)
                 except ValueError as error:
                     return "different", f"{location}（{error}）"
-            return "synced", location
+            return ("local" if local_only else "synced"), location
         if local == expected:
             return "local", location
         if not local and not remote and not commit:

@@ -359,6 +359,8 @@ def _invoke_module(
             sys.stdout.flush()
         except OSError as exc:
             # 一部が出力済みか分からないため、同じ出力先へ診断用のJSONを追加しない。  pyfltr: allow-comment
+            if response is not None:
+                _notice.release_delivery_reservations(response)
             logging.getLogger(__name__).error("フックの応答を標準出力へ書き出せません: %s", exc)
             return 1
         if response is not None:
