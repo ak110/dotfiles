@@ -7,7 +7,7 @@ import json
 import os
 import pathlib
 import re
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from typing import Any, Literal
 
 from agent_toolkit._common import file_lock, private_directory, reclaim_records, registry_forwarding
@@ -526,11 +526,16 @@ def release_resume_claim(session_id: str, turn_seq: int, *, state_root: pathlib.
             atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
 
 
-def resolve(session_id: str, *, state_root: pathlib.Path | None = None) -> SessionResolution:
+def resolve(
+    session_id: str,
+    *,
+    state_root: pathlib.Path | None = None,
+    load_payload: Callable[[pathlib.Path], object] | None = None,
+) -> SessionResolution:
     _validate_session_id(session_id)
     path = registry_directory(state_root) / f"{session_id}.json"
     try:
-        payload: Any = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8")) if load_payload is None else load_payload(path)
     except FileNotFoundError:
         return SessionResolution(Resolution.MISSING)
     except OSError, UnicodeError, json.JSONDecodeError:

@@ -7,6 +7,7 @@ package collectorが収集順で再生成されても、fixtureの登録を失�
 import asyncio
 import contextlib
 import datetime
+import functools
 import json
 import math
 import os
@@ -18,7 +19,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Generator, Iterator
 from multiprocessing import resource_tracker
-from typing import Any
+from typing import Any, cast
 
 import playwright.async_api
 import psutil
@@ -444,6 +445,24 @@ def _claim_verification_basetemp(config: pytest.Config) -> None:
         raise pytest.UsageError(f"pytestの専用領域を確保できない: {error}") from error
 
 
+def _short_slot_requested(config: pytest.Config) -> bool:
+    if (
+        not config.getoption("slot_short", False)
+        or "--slot-short" not in config.invocation_params.args
+        or os.environ.get("PYFLTR_RESERVE_SHORT_SLOT") != "1"
+        or not hasattr(execution_slot, "RESERVE_SHORT_SLOT_ENV")
+        or os.environ.get("PYTEST_PLUGINS")
+        or config.getoption("override_ini")
+        or config.getoption("numprocesses", None)
+        or config.getoption("markexpr") != "not browser and not live_agents"
+        or config.getoption("test_shard")
+        or len(config.args) != 1
+    ):
+        return False
+    path, separator, test = config.args[0].partition("::")
+    return bool(separator and path.endswith(".py") and test and pathlib.Path(path).is_file())
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
     """共有検証の所有と一時領域をpytestの寿命へ結び、配布CLIの依存環境の保存先を固定する。
@@ -472,8 +491,12 @@ def pytest_configure(config: pytest.Config) -> None:
     # workerと入れ子の実行は、共有APIが祖先の所有を検証して継承する。
     # 収集だけの実行（`--collect-only`）は試験を実行せず、枠が守る外部ツールも起動しないため、枠を取らない。
     if not config.option.collectonly:
+        hold = execution_slot.hold
+        if _short_slot_requested(config):
+            supported_hold = cast("Callable[..., contextlib.AbstractContextManager[None]]", hold)
+            hold = functools.partial(supported_hold, short=True)
         stack.enter_context(
-            execution_slot.hold(label="pytest", on_wait=_notify_slot_wait, should_abort=resource_diagnostics.slot_wait_probe())
+            hold(label="pytest", on_wait=_notify_slot_wait, should_abort=resource_diagnostics.slot_wait_probe())
         )
     previous_children = set(process_tree.collect_descendants(os.getpid()))
     resource_environment = {
@@ -544,6 +567,11 @@ def pytest_configure(config: pytest.Config) -> None:
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     pytest_cpu_budget.add_options(parser)
+    parser.addoption(
+        "--slot-short",
+        action="store_true",
+        help="短時間と実測した単一のテストを指定し、開発環境の短い検証枠を使う",
+    )
     parser.addoption(
         "--test-shard",
         metavar="INDEX/COUNT",

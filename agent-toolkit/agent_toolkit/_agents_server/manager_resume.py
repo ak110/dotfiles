@@ -9,6 +9,7 @@ from typing import Any, cast
 from agent_toolkit._agents_server import (
     admission,
     backends,
+    child_registry_reads,
     claude,
     codex,
     codex_providers,
@@ -287,7 +288,10 @@ class ManagerResume(manager_registry.ManagerRegistry):
             )
 
         resolutions = {
-            session_id: (await run_file_operation(session_registry.resolve, session_id)) for session_id in live_children
+            session_id: (
+                await run_file_operation(session_registry.resolve, session_id, load_payload=child_registry_reads.load_payload)
+            )
+            for session_id in live_children
         }
         writer = self._status_writer
         tracked_turns = {

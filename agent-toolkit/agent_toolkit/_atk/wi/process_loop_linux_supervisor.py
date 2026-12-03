@@ -214,13 +214,14 @@ def _supervise(channel: socket.socket, argv: list[str]) -> None:
     try:
         channel.sendall(f"started {engine.pid}".encode())
         identified = False
+        control_fd = channel.fileno()
         while not stopping:
-            readable, _, _ = select.select([wake_r, channel], [], [])
+            readable, _, _ = select.select([wake_r, control_fd], [], [])
             if wake_r in readable:
                 os.read(wake_r, 4096)
             if stopping:
                 break
-            if channel in readable:
+            if control_fd in readable:
                 request = channel.recv(64)
                 if request == b"release" and engine.returncode is not None:
                     _reap(engine)
