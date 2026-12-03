@@ -85,6 +85,33 @@ for (const [surface, delegated, owner, registered, shouldDeliver] of [
   });
 }
 
+test("送り先の案内を渡す前に発話が失敗したら、次の発話で一度だけ案内する", async ($, on) => {
+  mock.env(on, { AGENT_TOOLKIT_DELEGATED_SESSION: "", AGENT_TOOLKIT_OWNER_SESSION: "" });
+  on("session.surfaces", () => ({ value: ["terminal"] }));
+  const tool = "mcp__plugin_agent-toolkit_agents_server__send_to_user";
+  on("tool.list", () => ({ value: [{ name: tool, description: "表示", mcp: true }] }));
+  const received: (readonly string[])[] = [];
+  const attempted: string[] = [];
+  on("prompt.submit", (_$, e) => {
+    if (e.text === "送出失敗") {
+      attempted.push(...(e.context ?? []));
+      throw new Error("試験用の発話の送出失敗");
+    }
+    received.push(e.context ?? []);
+    return { text: e.text };
+  });
+
+  const submit = (text: string) => $.prompt.submit({ text, wait: false, origin: { kind: "composer" } });
+  await expect(submit("送出失敗")).rejects.toThrow();
+  expect(attempted.join("\n")).toContain('<atk-auto source="send-to-user-contract"');
+  await submit("再試行");
+  await submit("続き");
+
+  expect(received).toHaveLength(2);
+  expect(received[0]?.join("\n")).toContain('source="send-to-user-contract"');
+  expect(received[1]).toEqual([]);
+});
+
 test("送り先の案内は会話の圧縮の後に再び1回届く", async ($, on) => {
   mock.env(on, { AGENT_TOOLKIT_DELEGATED_SESSION: "", AGENT_TOOLKIT_OWNER_SESSION: "" });
   on("session.surfaces", () => ({ value: ["terminal"] }));

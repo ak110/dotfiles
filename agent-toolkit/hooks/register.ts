@@ -42,9 +42,10 @@ export const register: Register = (on) => {
     const key = { plugin: "agent-toolkit", key: "sendContractNotified" } as const;
     const route = listed ? "contract" : "search";
     if ((await $.state.get(key)).value === route) return next(e);
-    await $.state.set(key, route);
     const notice = sendRouteNotice({ tool: SEND_TO_USER, listed });
-    return next({ ...e, context: [...(e.context ?? []), notice] });
+    const result = await next({ ...e, context: [...(e.context ?? []), notice] });
+    await $.state.set(key, route).catch(() => undefined);
+    return result;
   });
   on("session.start", async ($, e, next) => {
     usageLimitSession.delegated = await isDelegated($);
