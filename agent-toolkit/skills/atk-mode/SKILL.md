@@ -173,8 +173,6 @@ agent-toolkitの文書は次の語をこの意味で使う。
 - **変更範囲の検証・全体検証**: 変更が及ぶ範囲だけの検証と、リポジトリ全体の検査・テスト。
   全体は通常CIに任せる（verify-changes）。
 - **受入シナリオ**: 要求が求める入口からの操作と期待結果の組（verify-changes）。
-- **レーン**: process-wiで処理対象を割り当てる単位。
-  専用のbranchとworktreeを持ち、レーン担当が計画から統合までを担う（process-wi）。
 - **選定工程・レーン工程・公開工程**: process-wiの3つの工程（process-wi、publish-changes）。
 - **画面差分**: エンドユーザーが操作する画面の追加・変更。
   ユーザビリティレビューの対象になる（exec-review）。
@@ -193,8 +191,8 @@ agent-toolkitの文書は次の語をこの意味で使う。
 - add-awi-by-user: 要求をAWIとして起草・保存する。
 - implement: 保留したAWIを基準に、隔離worktreeで実装してマージ用AWIにする。
 - process-user-comments: AWIのユーザーコメントを本文へ反映する。
-- process-wi: 対象リポジトリのAWIを選定から公開まで自律で進める。
-- process-loop: 登録リポジトリのWIを処理し続ける統括をする。
+- process-wi: 対象リポジトリの作業項目を選定から公開まで自律で進め、複数の担当に分ける時は同じ専用ブランチで扱う作業ごとに割り当てる。
+- process-loop: 登録リポジトリを巡回し、作業の配分と進行、成果の検収に責任を持つ。
 - review-session: セッションを振り返り、原因と対策を決める。
 - export-session: 会話をMarkdownとして保存する。
 
