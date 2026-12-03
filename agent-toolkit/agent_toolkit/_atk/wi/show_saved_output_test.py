@@ -4,6 +4,8 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk.output_file import AUTO_SAVE_THRESHOLD_BYTES
+from agent_toolkit._atk.wi import show
 from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_awi_file, _write_uwi_file
 
 
@@ -49,20 +51,59 @@ def test_wi_show_saved_output_reports_user_fields(
     assert report[-1] == expected[-1]
 
 
-def test_wi_show_saved_output_reports_all_user_fields(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("count", [80, 1000])
+def test_wi_show_saved_output_bounds_user_field_delivery(
+    count: int, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes = _setup_notes(tmp_path)
-    names = [f"comment-{index:03}.md" for index in range(80)]
+    names = [f"comment-{index:04}.md" for index in range(count)]
     for name in names:
         _write_awi_file(notes, name, body="# 表題\n\n## ユーザーコメント\n\nコメント")
+    _write_awi_file(notes, "plain.md", body="# 表題\n\n本文")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     monkeypatch.setenv("CLAUDECODE", "1")
     with pytest.raises(SystemExit, match="0"):
-        atk.main(["wi", "show", *names, "--target-repo=all", "--skip-pull"], home=tmp_path)
-    report = capsys.readouterr().out.splitlines()
-    assert len(report[2:]) == len(names)
-    assert [line.split()[1] for line in report[2:]] == names
+        atk.main(["wi", "show", *names, "plain.md", "--target-repo=all", "--skip-pull"], home=tmp_path)
+    captured = capsys.readouterr()
+    assert not captured.err
+    assert len(captured.out.encode("utf-8")) <= AUTO_SAVE_THRESHOLD_BYTES
+    report = captured.out.splitlines()
+    field_lines = [line for line in report if line.startswith("記入欄: ")]
+    without_field = "記入欄なし: 1件"
+    assert without_field in report
+    saved = pathlib.Path(report[0].removeprefix("保存先: "))
+    if count == 80:
+        indexed = field_lines
+        assert not (saved.parent / "user-fields.txt").exists()
+    else:
+        assert f"記入欄あり: 全{count}件" in report
+        index_prefix = "記入欄の索引: "
+        index = pathlib.Path(next(line.removeprefix(index_prefix) for line in report if line.startswith(index_prefix)))
+        assert index.parent == saved.parent
+        *indexed, summary = index.read_text(encoding="utf-8").splitlines()
+        assert summary == without_field
+        assert len(field_lines) == 20 and field_lines == indexed[:20]
+        assert report[-1].startswith("次の操作:")
+    assert [line.split()[1] for line in indexed] == names
+    body = saved.read_text(encoding="utf-8").splitlines()
+    assert all(body[int(line.rsplit(maxsplit=1)[-1]) - 1] == "## ユーザーコメント" for line in indexed)
+
+
+def test_index_save_failure_does_not_emit_unbounded_listing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "output.txt"
+    path.write_text("本文", encoding="utf-8")
+
+    def fail_save(*_args: object, **_kwargs: object) -> pathlib.Path:
+        raise OSError("試験用の書き込み失敗")
+
+    monkeypatch.setattr(show, "save_text", fail_save)
+    with pytest.raises(SystemExit, match="1"):
+        show.report_saved_user_fields(path, 0, ["記入欄: comment.md ## ユーザーコメント あり 開始行: 1"])
+    captured = capsys.readouterr()
+    assert not captured.out and "記入欄の索引を保存できなかった" in captured.err
+    assert path.read_text(encoding="utf-8") == "本文"
 
 
 @pytest.mark.parametrize("selection", ["multiple", "all"])

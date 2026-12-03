@@ -108,6 +108,7 @@
    atk wi show --all --type=uwi --answered=yes --status=processable --target-repo=<対象リポジトリの絶対パス> --target-branch=auto --skip-pull
    ```
 
+   - 「記入欄の索引」が返った場合は、回答の位置を索引から探し、保存先の本文で回答を読む。
    - 回答に処理手順があるUWIは、選択が見送りであっても`選定`に含める。
      処理手順も作業もない回答のUWIは「集合確定直後の処理開始」で終了処理し、それ以外は`選定`に含める。
    - `source: run-skill`のUWIも候補に含める。

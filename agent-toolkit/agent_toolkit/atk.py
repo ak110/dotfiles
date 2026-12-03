@@ -46,6 +46,7 @@ lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 lazy from agent_toolkit._atk.wi import process_loop_state_migration as _process_loop_state_migration
+lazy from agent_toolkit._atk.wi import show as _wi_show
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
 lazy from agent_toolkit._common import private_notes as _private_notes  # noqa: E402
 lazy from agent_toolkit._git import command as _git_command
@@ -400,10 +401,9 @@ def main(
         if args.command == "wi" and args.wi_subcommand == "show" and not args.summary_only and args.section is None:
             show_fields = []
 
-            def report_show_fields(_path: pathlib.Path, _remaining: int) -> None:
+            def report_show_fields(path: pathlib.Path, remaining: int) -> None:
                 assert show_fields is not None
-                for field in show_fields:
-                    print(field)
+                _wi_show.report_saved_user_fields(path, remaining, show_fields)
 
             after_save = report_show_fields
         with _output_file.auto_save(
