@@ -460,7 +460,7 @@ def dispatch(
         for engine in payg_budget.ENGINES
     ]
     reserve = _codex_reserve(metadata["codex"])
-    claude_guard = claude_quota_guard.status(enabled=resolve("claude_worker_quota_guard") == "true")
+    claude_guard, claude_short_guard = claude_quota_guard.pacing_status(enabled=resolve("claude_worker_quota_guard") == "true")
     if not args.json:
         print(MODEL_ORDER_POLICY)
         for engine in ("claude", "codex"):
@@ -491,12 +491,13 @@ def dispatch(
             f"使用率={'未取得' if used is None else f'{used:g}%'}"
             f"（閾値以上ではCodexの委譲を止める{'。現在停止中' if reserve['reached'] else ''}）"
         )
-        print(
-            f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、"
-            f"閾値={claude_guard['threshold']}%、見込み={claude_guard['forecast']}"
-            f"（見込み{claude_guard['threshold']}%超ではClaudeのサブスク委譲を止める"
-            f"{'。現在停止中' if claude_guard['blocked'] else ''}）"
-        )
+        for label, guard in (("週次", claude_guard), ("5時間枠", claude_short_guard)):
+            print(
+                f"Claude {label}のペース保護: 設定={'有効' if guard['enabled'] else '無効'}、"
+                f"閾値={guard['threshold']}%、見込み={guard['forecast']}"
+                f"（見込み{guard['threshold']}%超ではClaudeのサブスク委譲を止める"
+                f"{'。現在停止中' if guard['blocked'] else ''}）"
+            )
         registered = sum(right["count"] for right in claude_rights)
         print(f"Claude リセット権 登録在庫: {registered}回（対象・期限はconfig usage --json）")
         for advice in reset_advice:
@@ -548,6 +549,7 @@ def dispatch(
                 "payg_budget": {budget.engine: budget.to_json() for budget in budgets},
                 "codex_weekly_reserve": reserve,
                 "claude_weekly_quota_guard": claude_guard,
+                "claude_five_hour_quota_guard": claude_short_guard,
                 "claude_reset_inventory": claude_rights,
                 "claude_reset_advice": reset_advice,
             },

@@ -819,7 +819,7 @@ async def _no_codex_usage_refresh() -> None:
     return None
 
 
-def _no_claude_usage_refresh() -> None:
+def _no_claude_usage_refresh(_role: str) -> None:
     return None
 
 
@@ -859,7 +859,7 @@ def _forbid_backend_process(monkeypatch: pytest.MonkeyPatch) -> None:
     # Codexの週次枠の確認は利用枠を読むため`codex app-server`を起動する。  # pyfltr: allow-comment
     # 起動前の確認で実CLIへ触れないよう読まない。  # pyfltr: allow-comment
     monkeypatch.setattr("agent_toolkit._agents_server.codex_weekly_reserve.refresh", _no_codex_usage_refresh)
-    monkeypatch.setattr("agent_toolkit._agents_server.manager_start._refresh_claude_weekly_quota", _no_claude_usage_refresh)
+    monkeypatch.setattr("agent_toolkit._agents_server.manager_start._refresh_claude_quota", _no_claude_usage_refresh)
 
 
 @pytest.fixture
