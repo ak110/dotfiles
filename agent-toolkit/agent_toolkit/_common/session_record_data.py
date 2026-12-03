@@ -359,9 +359,3 @@ def _timestamp_value(value: object) -> datetime.datetime | None:
         return _parse_timestamp(value)
     except ValueError:
         return None
-
-
-def _started_after_boundary(records: list[_Record], boundary: datetime.datetime) -> bool:
-    timestamps = [_record_timestamp(record) for record in records]
-    known = [timestamp for timestamp in timestamps if timestamp is not None]
-    return bool(known) and min(known) > boundary

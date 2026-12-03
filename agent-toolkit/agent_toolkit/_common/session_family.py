@@ -27,7 +27,6 @@ from agent_toolkit._common.session_record_data import (
     _RecordReadError,
     _RecordRecovery,
     _Runtime,
-    _started_after_boundary,
     _text_blocks,
     _timestamp_value,
 )
@@ -46,7 +45,6 @@ __all__ = [
     "_RecordRecovery",
     "_record_timestamp",
     "_Runtime",
-    "_started_after_boundary",
     "_text_blocks",
     "_timestamp_value",
 ]
@@ -191,6 +189,12 @@ def _scan_record_metadata(path: Path) -> _RecordMetadata:
         tuple(recoveries),
         child_references=child_references,
     )
+
+
+def _started_after_boundary(records: list[_Record], boundary: datetime.datetime) -> bool:
+    timestamps = [_record_timestamp(record) for record in records]
+    known = [timestamp for timestamp in timestamps if timestamp is not None]
+    return bool(known) and min(known) > boundary
 
 
 _THREAD_ID_KEYS = ("session_id", "sessionId", "threadId", "conversationId")
