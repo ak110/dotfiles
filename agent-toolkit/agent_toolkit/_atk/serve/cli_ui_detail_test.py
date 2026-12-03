@@ -57,7 +57,8 @@ def test_assets_allow_terminal_entry_editing_and_keep_decision_closed() -> None:
         """
 displayEntry({
   kind: 'uwi', state: 'adopted', filename: 'done.md', answered: true, answer: '回答',
-  summary: '完了', target_repo: 'example/repo', content: 'raw', body_html: '<p>本文</p>',
+  summary: '完了', target_repo: 'example/repo', updated_at: '2026-09-04T10:11:00',
+  content: 'raw', body_html: '<p>本文</p>',
   question_type: 'free-form', choices: [], frontmatter_entries: []
 });
 enterDecision('adopt');
@@ -75,9 +76,9 @@ process.stdout.write(JSON.stringify({
     assert result == {
         "heading": "adopted",
         "metadata": [
-            "回答:回答済み",
-            "対象リポジトリ:example/repo",
-            "最終更新:—",
+            "answered:true",
+            "target_repo:example/repo",
+            "updated_at:2026-09-04 10:11",
         ],
         "readonly": False,
         "editHidden": False,
