@@ -12,6 +12,7 @@ import session_evidence_unit_costs
 from agent_toolkit._common.agy_records import normalize_entries, usage_tokens
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.runtime_identity import distinct_identities as _distinct_identities
+from session_evidence_calls import _claude_call_hint, _codex_call_hint
 from session_evidence_extract import (
     _clip,
     _CollectedRecord,
@@ -44,9 +45,6 @@ _CODEX_TOKEN_KEYS = (
     "reasoning_output_tokens",
     "total_tokens",
 )
-
-
-_CLAUDE_HINT_KEYS = ("command", "CommandLine", "file_path", "path", "Path", "pattern", "url", "query")
 
 
 def _parse_cli_timestamp(value: str) -> datetime.datetime:
@@ -295,40 +293,6 @@ def _stats_summary_data(records: list[_Record], runtime: _Runtime) -> dict[str, 
         api_messages=len(usages),
     )
     return summary
-
-
-def _claude_call_hint(block_input: Any) -> str | None:
-    if not isinstance(block_input, dict):
-        return None
-    for key in _CLAUDE_HINT_KEYS:
-        value = block_input.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return None
-
-
-def _codex_call_hint(payload: dict[str, Any]) -> str | None:
-    """Codexのツール呼び出しpayloadから反復照会の識別に用いる対象値を取得する。
-
-    実行内容の格納先は呼び出しの種類で異なり、`arguments`のJSONへ`command`または`cmd`を持つ
-    呼び出しと、`arguments`を持たず自由形式の`input`へ実行内容を埋め込む呼び出し（`exec`など）が
-    実在する。前者から取得できない場合は`input`の文字列をそのままヒントとする。
-    値は`_claude_call_hint`と同じ理由で先頭行へも文字数へも切り詰めず全体を返す。
-    """
-    arguments = _json_object(payload.get("arguments"))
-    if arguments is not None:
-        for key in ("command", "cmd"):
-            command = arguments.get(key)
-            if isinstance(command, list):
-                joined = " ".join(part for part in command if isinstance(part, str))
-                if joined.strip():
-                    return joined.strip()
-            elif isinstance(command, str) and command.strip():
-                return command.strip()
-    value = payload.get("input")
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    return None
 
 
 def _stats_call_entries(records: list[_Record], runtime: _Runtime) -> list[dict[str, Any]]:
