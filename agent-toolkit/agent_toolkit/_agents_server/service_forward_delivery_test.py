@@ -127,9 +127,13 @@ def test_send_message_deadline_does_not_wait_for_a_probe_of_another_operation(mo
     assert [item["id"] for item in sent] == [2, 1]
 
 
-def test_send_message_deadline_does_not_wait_for_a_stuck_delivery_ping(monkeypatch, delivery) -> None:
-    _, send, _, sent, observed, _, _, delivery_reply = delivery
+@pytest.mark.parametrize("prior_ping_succeeded", [False, True], ids=["no-prior-ping", "earlier-ping-succeeded"])
+def test_send_message_deadline_does_not_wait_for_a_stuck_delivery_ping(
+    monkeypatch, delivery, prior_ping_succeeded: bool
+) -> None:
+    bridge, send, _, sent, observed, _, _, delivery_reply = delivery
     probed, release = threading.Event(), threading.Event()
+    monkeypatch.setattr(service_forward, "_STALL_SECONDS", 30.0)
 
     def blocked_ping(_target: dict, operation: str, _arguments: dict, *, timeout: float) -> None:
         assert operation == "ping" and 0 < timeout <= 0.25
@@ -139,6 +143,8 @@ def test_send_message_deadline_does_not_wait_for_a_stuck_delivery_ping(monkeypat
     monkeypatch.setattr(service_forward.service_rpc, "request_sync", blocked_ping)
     try:
         send("send_message", 1, timeout=0.5)
+        if prior_ping_succeeded:
+            bridge._peer_health.observe(service_forward.time.monotonic(), True)
         assert probed.wait(2)
         assert delivery_reply.wait(2)
         assert not release.is_set()

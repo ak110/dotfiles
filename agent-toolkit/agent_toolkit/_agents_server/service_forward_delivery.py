@@ -122,7 +122,8 @@ class DeliveryDeadline:
         self._sent_at = time.monotonic()
         self.at = self._sent_at + timeout
         self._health = health
-        self._probe_started = threading.Event()
+        self._probe_lock = threading.Lock()
+        self._probe_started_at: float | None = None
         budget = min(timeout / 2, probe_seconds)
         self.probe_at = self.at - budget
         self._probe = threading.Timer(timeout - budget, self._check_service, (target,))
@@ -139,15 +140,21 @@ class DeliveryDeadline:
         self.timer.cancel()
 
     def requires_fallback(self) -> bool:
-        answered = self._health.latest_since(self._sent_at)
-        return self._probe_started.is_set() if answered is None else not answered
+        # pyfltr: allow-comment 専用pingが未応答でも、前のping成功を現在の生存証拠に戻さない。
+        with self._probe_lock:
+            started_at = self._probe_started_at
+            answered = self._health.latest_since(self._sent_at if started_at is None else started_at)
+        if answered is None:
+            return started_at is not None
+        return not answered
 
     def _check_service(self, target: dict[str, Any]) -> None:
-        started_at = time.monotonic()
-        remaining = self.at - started_at
-        if remaining <= 0:
-            return
-        self._probe_started.set()
+        with self._probe_lock:
+            started_at = time.monotonic()
+            remaining = self.at - started_at
+            if remaining <= 0:
+                return
+            self._probe_started_at = started_at
         try:
             service_rpc.request_sync(target, "ping", {}, timeout=remaining)
         except RuntimeError, ValueError:
