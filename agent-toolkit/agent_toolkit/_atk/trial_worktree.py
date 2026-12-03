@@ -173,7 +173,7 @@ def _external_references(path: pathlib.Path) -> str | None:
     resolved = path.resolve()
     own = _own_references()
     for observed, reason in lane_activity._external_process_paths():  # pylint: disable=protected-access
-        if reason not in own and observed.resolve().is_relative_to(resolved):
+        if reason not in own and observed.is_relative_to(resolved):
             return reason
     return None
 
