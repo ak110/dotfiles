@@ -245,6 +245,22 @@ def _prune_exited_descendants(known: set[psutil.Process], observed: list[psutil.
                     known.discard(target)
 
 
+def _receive_stream_lines(pending: bytearray, chunk: bytes, *, exited: bool = False) -> list[bytes]:
+    if not chunk:
+        if not exited or not pending:
+            return []
+        last = bytes(pending)
+        pending.clear()
+        return [last]
+    lines = chunk.split(b"\n")
+    pending.extend(lines[0])
+    if len(lines) == 1:
+        return []
+    lines[0] = bytes(pending)
+    pending[:] = lines.pop()
+    return lines
+
+
 def run_cli_session(
     argv: list[str],
     env: dict[str, str],
@@ -289,7 +305,7 @@ def run_cli_session(
     # 時間上限なし: 長時間の子セッションの実行そのものであり、無出力の監視と中断は呼び出し側の待機ループが扱う。
     with contextlib.ExitStack() as resources, process_tree.ProcessIdentityPins() as pins:
         stream_reader = None
-        stream_buffer = b""
+        stream_buffer = bytearray()
         stdout = None
         stream_path: pathlib.Path | None = None
         streamed = (orchestrator == "codex" and "--json" in argv) or (orchestrator == "agy" and "-p" in argv)
@@ -300,17 +316,11 @@ def run_cli_session(
             print(f"{orchestrator}の実行出力: {stream_path}", flush=True)
 
         def receive_identity() -> bool:
-            nonlocal stream_buffer
             if stream_reader is None:
                 return False
             chunk = stream_reader.read(64 * 1024)
-            stream_buffer += chunk
-            lines = stream_buffer.split(b"\n")
-            stream_buffer = lines.pop()
-            if not chunk and stream_buffer and process is not None and process.poll() is not None:
-                lines.append(stream_buffer)
-                stream_buffer = b""
-            for raw in lines:
+            exited = not chunk and bool(stream_buffer) and process is not None and process.poll() is not None
+            for raw in _receive_stream_lines(stream_buffer, chunk, exited=exited):
                 line = raw.decode("utf-8", errors="replace")
                 identifier = _codex_usage_limit.thread_id_from_stream_lines((line,)) if orchestrator == "codex" else None
                 if orchestrator == "agy":
