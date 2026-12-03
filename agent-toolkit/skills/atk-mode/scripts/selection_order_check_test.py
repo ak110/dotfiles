@@ -124,3 +124,19 @@ def test_regenerated_scope_uses_current_priority_without_new_arrival() -> None:
     assert [row["WI"] for row in cast(list[dict[str, str]], scoped["選定"])] == [second, first]
     with pytest.raises(ValueError, match="urgentをlane-01の通常WIより先"):
         selection_compact.compact_selection({"選定": rows[::-1]}, facts, names={first, second})
+
+
+def test_stale_priority_keeps_oldest_order_in_initial_and_partial_selection() -> None:
+    first, later = "01-old.md", "08-urgent.md"
+    original = _facts()
+    facts = [dict(original[name], staleness={"status": "current"}) for name in (first, later)]
+    facts[1]["priority_reason"] = "以前の公開停止は復旧済み"
+    rows = [
+        {"WI": first, "レーン": "lane-01"},
+        {"WI": later, "レーン": "lane-01", "優先着手できない理由": "公開ログで復旧を確認済み"},
+    ]
+    for names in (None, {first, later}):
+        chosen, _ = selection_compact.compact_selection({"選定": rows}, facts, names=names)
+        assert [row["WI"] for row in cast(list[dict[str, str]], chosen["選定"])] == [first, later]
+        with pytest.raises(ValueError, match="通常順のWIは古い順"):
+            selection_compact.compact_selection({"選定": rows[::-1]}, facts, names=names)

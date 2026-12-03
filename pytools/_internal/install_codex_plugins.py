@@ -513,6 +513,15 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             return _outcome(changed, notices, deferred=unused_deferred)
         resolved_targets = tuple(target for target in targets if target is not None)
         marketplace_name = resolved_targets[0][0]
+        if marketplace_name.endswith(codex_plugin_manifests.DEVELOPMENT_MARKETPLACE_SUFFIX):
+            logger.warning(
+                log_format.format_status(
+                    "codex plugins",
+                    "正規のローカル配布物がないため、開発用marketplaceからの導入を中止。"
+                    "update-dotfilesを再実行して正規の配布物を生成してください。",
+                )
+            )
+            return _outcome(changed, notices, deferred=unused_deferred)
         if any(_plugin_source(root, name, plugin) is None for name, plugin, _version in resolved_targets):
             logger.warning(
                 log_format.format_status(

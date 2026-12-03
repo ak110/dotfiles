@@ -22,8 +22,6 @@ from pytools._internal import common
         pytest.param(("1.2.3", True), ("1.2.3", True), False, False, id="unchanged-stopped"),
         pytest.param(("1.2.2", True), ("1.2.3", True), True, True, id="version-updated-running"),
         pytest.param(("1.2.2", True), ("1.2.3", True), False, False, id="version-updated-stopped"),
-        pytest.param(("1.2.3", False), ("1.2.3", True), True, True, id="enabled-running"),
-        pytest.param(("1.2.3", False), ("1.2.3", True), False, False, id="enabled-stopped"),
     ],
 )
 def test_restart_notice_requires_codex_plugin_state_change(
@@ -62,6 +60,44 @@ def test_restart_notice_requires_codex_plugin_state_change(
     assert ("実行直前に対象daemonが稼働中であることを確認" in result.stderr) is expect_notice
     assert ("停止中または稼働が不明なら実行しない" in result.stderr) is expect_notice
     assert ("終了コードが0で、JSON応答のstatusがrestarted" in result.stderr) is expect_notice
+
+
+@pytest.mark.parametrize("kind", installer_runners())
+@pytest.mark.parametrize("disabled", ["agent-basics", "agent-toolkit"])
+def test_preserves_disabled_codex_plugin(kind: str, disabled: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    cache_root = home / ".codex/plugins/cache/ak110-dotfiles"
+    old = cache_root / disabled / "0.9.0" / "marker"
+    old.parent.mkdir(parents=True)
+    old.write_text("disabled cache", encoding="utf-8")
+    stub_bin, stub_log = make_command_stubs(tmp_path)
+
+    result = run_installer(
+        kind,
+        home,
+        raw_base_url,
+        stub_bin=stub_bin,
+        stub_log=stub_log,
+        codex_plugin_before=("1.2.2", disabled != "agent-toolkit"),
+        codex_plugin_after=("1.2.3", True),
+        extra_env={
+            "CODEX_BASICS_DISABLED": str(int(disabled == "agent-basics")),
+            "CODEX_STUB_MARKETPLACE_REPLACED_PLUGIN": disabled,
+        },
+    )
+
+    lines = read_log_lines(stub_log)
+    other = "agent-toolkit" if disabled == "agent-basics" else "agent-basics"
+    assert lines.count("codex plugin marketplace upgrade ak110-dotfiles --json") == 1
+    assert f"codex plugin add {disabled}@ak110-dotfiles --json" not in lines
+    assert f"codex plugin add {other}@ak110-dotfiles --json" in lines
+    assert old.read_text(encoding="utf-8") == "disabled cache"
+    assert f"Codex側の{disabled} は無効に設定されているため、更新しません。" in result.stdout
+    if disabled == "agent-toolkit":
+        assert not any("codex app-server daemon" in line for line in lines)
+        assert not any(str(cache_root) in line for line in lines if line.startswith("uv "))
+        assert "codex app-server daemon restart" not in result.stderr
 
 
 @pytest.mark.parametrize("kind", installer_runners())

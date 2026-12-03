@@ -54,7 +54,8 @@
    認証、ネットワーク、CLIの不備、対象解決の失敗は技術的に回復できるものを回復し、資格情報の準備などユーザーだけが対応できる事項はconfirm-with-userに従って確認し、待たずに進められる作業を続ける。
 2. 通常起動では、次のコマンドで初回の一覧を取得し、全状態・全種別の識別子集合（開始時集合JSON）を新着確認と再開へ引き継ぐ。
    常駐の新着不良・マージ用AWIは`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で選定原本と進捗へ対応付け、担当済みの成果を回収する。
-   常駐では随時点検し、新着の存在だけで公開を止めない。
+   常駐では随時点検し、`agent-toolkit:process-wi/references/progress-evidence.md`「処理の妨げを解消するWI」で先行すべき候補を識別する。
+   新着の存在だけで公開を止めない。
    all-reposの統括は、取得した`candidate_file`の保存原本と`readiness`を初回の取得結果として扱う（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「取得済み候補の受領」）。
 
    ```text

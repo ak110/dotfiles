@@ -7,7 +7,29 @@ from typing import Any, cast
 
 from agent_toolkit._common import session_cost
 from agent_toolkit._common import session_record_paths as record_paths
-from agent_toolkit._common.session_family import _collect_records, _load_records_checked, _Record, _RecordLoad, _Runtime
+from agent_toolkit._common.session_family import (
+    _collect_records,
+    _CollectedRecord,
+    _load_records_checked,
+    _Record,
+    _RecordLoad,
+    _Runtime,
+)
+
+
+def _cost_record(item: _CollectedRecord, fallback_engine: str) -> session_cost.CostRecord:
+    return session_cost.CostRecord(
+        item.record_id,
+        item.runtime or fallback_engine,
+        [record.entry for record in item.records],
+        item.role,
+        item.source_record,
+    )
+
+
+def legacy_payg_ledger(engine: str, path: Path, entries: list[dict[str, Any]]) -> session_cost.ChargeLedger:
+    family, _ = _collect_records(str(path), [_Record(line, "", entry) for line, entry in enumerate(entries, 1)], main_only=True)
+    return session_cost.legacy_record_ledger(_cost_record(family[0], engine))
 
 
 def estimate_detail_cost(
@@ -69,16 +91,7 @@ def estimate_detail_family(
         session_resolver=resolve,
         record_loader=record_loader,
     )
-    records = [
-        session_cost.CostRecord(
-            item.record_id,
-            item.runtime or (engine if index == 0 else "unknown"),
-            [record.entry for record in item.records],
-            item.role,
-            item.source_record,
-        )
-        for index, item in enumerate(family)
-    ]
+    records = [_cost_record(item, engine if index == 0 else "unknown") for index, item in enumerate(family)]
     complete = not unresolved and broken_lines == 0
     return DetailCost(
         session_cost.estimate_family(records, incomplete=not complete),
