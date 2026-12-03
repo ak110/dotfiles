@@ -23,6 +23,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import claude_connection, config
+from agent_toolkit._common import connection_limit
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -109,6 +110,29 @@ async def test_public_wi_owner_prefers_subscription_with_both_authentications(
     assert "claude_connection_selected session_id=wi-owner connection=subscription" in caplog.text
     assert secret not in caplog.text
     assert "test-oauth-value-not-for-logs" not in caplog.text
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reject_credits", [False, True])
+async def test_explicit_credits_pins_the_agent_sdk_connection(tmp_path, monkeypatch, reject_credits):
+    config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=synthetic-credits-key\n"})
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-subscription")
+    monkeypatch.setenv(connection_limit.ENV, "claude:credits")
+    session = state.SessionState("scoped-credits", str(tmp_path), engine="claude", claude_connection="credits")
+    start = AsyncMock(return_value=session, side_effect=RuntimeError("隔離した残高不足") if reject_credits else None)
+    async with claude.ClaudeServerManager() as backend:
+        monkeypatch.setattr(backend, "_start_owned_task", start)
+        if reject_credits:
+            with pytest.raises(RuntimeError, match="隔離した残高不足"):
+                await backend.start("確認", str(tmp_path))
+        else:
+            assert await backend.start("確認", str(tmp_path)) is session
+    start.assert_awaited_once()
+    call = start.await_args
+    assert call is not None
+    assert call.kwargs["connection_kind"] == "credits"
+    assert call.kwargs["api_env_file"]
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

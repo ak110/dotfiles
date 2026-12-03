@@ -906,6 +906,41 @@ def test_claude_refuses_conflicting_arguments_or_interactive_api_credits(monkeyp
         agent_launcher.main_opus(list(flags), os_name="nt", home=tmp_path, resolve=lambda *_args: tmp_path / "claude")
 
 
+@pytest.mark.parametrize("entrypoint", [agent_launcher.main_opus, agent_launcher.main_sonnet, agent_launcher.main_fable])
+@pytest.mark.parametrize("print_option", [None, "-p", "--print"])
+def test_claude_credits_are_only_available_for_print(monkeypatch, tmp_path, capsys, entrypoint, print_option):
+    credits_file = tmp_path / "credits.env"
+    credits_file.write_text("ANTHROPIC_API_KEY=synthetic-credits-key\n", encoding="utf-8")
+    monkeypatch.setattr(agent_launcher.claude_selection.config_env, "reference", lambda _key: str(credits_file))
+    monkeypatch.delenv(agent_launcher.connection_limit.ENV, raising=False)
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-subscription")
+    calls = []
+
+    def launch(argv, env):
+        settings_arg = next(arg.removeprefix("--settings=") for arg in argv if arg.startswith("--settings="))
+        settings = json.loads(pathlib.Path(settings_arg).read_text(encoding="utf-8"))
+        calls.append((argv, env, settings))
+        return 0
+
+    monkeypatch.setattr(agent_launcher, "_wait_for_claude", launch)
+    args = ["--credits"] if print_option is None else ["--credits", print_option, "確認"]
+    with pytest.raises(SystemExit) as caught:
+        entrypoint(args, os_name="nt", home=tmp_path, resolve=lambda *_: tmp_path / "claude", isatty=lambda _: False)
+
+    if print_option is None:
+        assert caught.value.code == 2
+        assert not calls
+        assert "対話起動に使えません" in capsys.readouterr().err
+    else:
+        assert caught.value.code == 0
+        [(argv, environment, settings)] = calls
+        assert argv[-2:] == [print_option, "確認"]
+        assert environment[agent_launcher.connection_limit.ENV] == "claude:credits"
+        assert "CLAUDE_CODE_OAUTH_TOKEN" not in environment
+        assert "ANTHROPIC_API_KEY" not in environment
+        assert settings["apiKeyHelper"]
+
+
 @pytest.mark.parametrize("entry", [agent_launcher.main_sol, agent_launcher.main_astra, agent_launcher.main_terra])
 @pytest.mark.parametrize("selection", [[], ["--subscription"]])
 @pytest.mark.parametrize(
