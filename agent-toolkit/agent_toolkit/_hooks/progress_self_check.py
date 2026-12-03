@@ -7,6 +7,7 @@ import math
 import os
 import pathlib
 import time
+import uuid
 from typing import TYPE_CHECKING
 
 from agent_toolkit._agents_server.progress_findings import (
@@ -69,6 +70,7 @@ __all__ = [
 
 STATE_KEY = "progress_self_check"
 SOURCE = "progress-self-check"
+_RESERVATION_SECONDS = 120
 _ORPHAN_KEEP_NOTICE_SECONDS = 24 * 60 * 60
 
 _llm_notice = _notice_formatter(SOURCE)
@@ -541,9 +543,10 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
     elapsed: float | None = None
     since_notice: float | None = None
     context: dict = {}
+    reservation = ""
 
     def update(state: dict) -> dict | None:
-        nonlocal elapsed, since_notice, context
+        nonlocal elapsed, since_notice, context, reservation
         entries = state.get(STATE_KEY)
         entries = dict(entries) if isinstance(entries, dict) else {}
         entry = entries.get(agent_id)
@@ -555,18 +558,68 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
             return state
         previous = _number(entry.get("last_notified_at"))
         previous = started_at if previous is None else previous
-        if current_time - previous < SELF_CHECK_INTERVAL_SECONDS - (60 if periodic_recheck else 0):
+        checked = _number(entry.get("last_checked_at"))
+        if current_time - max(previous, checked if checked is not None else previous) < (
+            SELF_CHECK_INTERVAL_SECONDS - (60 if periodic_recheck else 0)
+        ):
+            return None
+        held_at = _number(entry.get("reserved_at"))
+        if held_at is not None and held_at <= current_time < held_at + _RESERVATION_SECONDS:
             return None
         context = state.copy()
         elapsed = current_time - started_at
         if previous > started_at:
             since_notice = current_time - previous
-        entries[agent_id] = {"started_at": started_at, "last_notified_at": current_time}
+        reservation = uuid.uuid4().hex
+        entries[agent_id] = {**entry, "reservation": reservation, "reserved_at": current_time}
         state[STATE_KEY] = entries
         return state
 
     if not update_state(session_id, update) or elapsed is None:
         return None
+    try:
+        text = _render_notice(payload, session_id, agent_id, current_time, elapsed, since_notice, context)
+    except Exception:
+        finish_notice(session_id, agent_id, reservation, delivered=False)
+        raise
+    if not text:
+        finish_notice(session_id, agent_id, reservation, delivered=False, checked=True)
+        return None
+    _notice.stage_delivery(text, session_id, STATE_KEY, agent_id, reservation, effect="progress")
+    return text
+
+
+def finish_notice(session_id: str, agent_id: str, reservation: str, *, delivered: bool, checked: bool = False) -> None:
+    matched = False
+
+    def update(state: dict) -> dict | None:
+        nonlocal matched
+        entries = state.get(STATE_KEY)
+        entry = entries.get(agent_id) if isinstance(entries, dict) else None
+        if not isinstance(entry, dict) or entry.get("reservation") != reservation:
+            return None
+        matched = True
+        reserved_at = entry.pop("reserved_at", None)
+        entry.pop("reservation", None)
+        if reserved_at is not None and delivered:
+            entry["last_notified_at"] = reserved_at
+        elif reserved_at is not None and checked:
+            entry["last_checked_at"] = reserved_at
+        return state
+
+    if not update_state(session_id, update) and matched and delivered:
+        raise OSError("進捗点検の送達を記録できない")
+
+
+def _render_notice(
+    payload: dict,
+    session_id: str,
+    agent_id: str,
+    current_time: float,
+    elapsed: float,
+    since_notice: float | None,
+    context: dict,
+) -> str:
     main_agent = is_main_agent_context(payload)
     parent_notice = main_agent and not is_delegated(os.environ)
     instruction = PROGRESS_SELF_CHECK_MAIN if parent_notice else PROGRESS_SELF_CHECK_DELEGATED
@@ -603,4 +656,4 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
         )
     if snapshot is not None:
         _notice.stage_new_wi_snapshot(text, session_id, agent_id, snapshot)
-    return text or None
+    return text

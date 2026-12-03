@@ -41,7 +41,14 @@ lazy import asyncio
 
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 from agent_toolkit._hooks.bugfix_gate import QUOTED_MATERIAL_RE, observe_verification
-from agent_toolkit._hooks.notice import _WARN_TAG, begin_delivery, emit_response, new_notices, set_warning_session_id
+from agent_toolkit._hooks.notice import (
+    _WARN_TAG,
+    begin_delivery,
+    emit_response,
+    new_notices,
+    set_warning_session_id,
+    stage_delivery,
+)
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk.agents_exit_session import function_hook_paths
 lazy from agent_toolkit._atk.wi import operation_permissions
@@ -444,7 +451,11 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
         if uwi_notice is not None:
             notices.append(_llm_notice(uwi_notice, tag="notice"))
         if queue_notice := process_wi_notifications.build_notice(session_id):
-            notices.append(_llm_notice(queue_notice, tag="notice"))
+            text = _llm_notice(queue_notice.text, tag="notice")
+            stage_delivery(
+                text, session_id, "process_wi_change_notifications", "notified", queue_notice.receipt, effect="wi_queue"
+            )
+            notices.append(text)
 
     if tool_name == _ASK_USER_QUESTION_TOOL:
         if answers := _free_text_answers(payload.get("tool_response")):
