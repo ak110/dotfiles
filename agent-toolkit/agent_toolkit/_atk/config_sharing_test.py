@@ -108,8 +108,9 @@ def test_every_repository_attribute_has_one_storage() -> None:
     host = set(config_repositories.HOST_ATTRIBUTES)
     shared = set(config_repositories.SHARED_ATTRIBUTES)
     assert host == {"path", "process_loop"}
-    assert host.isdisjoint(shared)
-    assert host | shared == config_repositories.RepositoryAttributes.model_fields.keys()
+    sidecar = {"short_name"}
+    assert len(host | shared | sidecar) == len(host) + len(shared) + len(sidecar)
+    assert host | shared | sidecar == config_repositories.RepositoryAttributes.model_fields.keys()
     units = [field for unit in config_repositories.SHARED_UNITS for field in unit]
     assert set(units) == shared and len(units) == len(shared)
 
@@ -170,6 +171,22 @@ def test_repository_is_linked_with_one_command(hosts):
     hosts.use("b")
     item = config_settings.repository_settings(check_paths=False)[repo]
     assert item["edit"] == "awi" and item["path"] == str(clone_b.resolve())
+
+
+def test_remote_repository_short_name_has_its_own_shared_storage(hosts) -> None:
+    hosts.use("a")
+    repo = "example.test/team/short-name"
+    notes_config = hosts.notes["a"] / "atk-config.json"
+    assert _main(hosts.tmp_path, "config", "repos", "add", repo, "--edit", "allow") == 0
+    assert _main(hosts.tmp_path, "config", "repos", "set", repo, "--short-name", "運用") == 0
+    shared_repos = json.loads(config_settings.load_shared_settings(notes_config)["repositories"])
+    local_repos = json.loads(hosts.local("a").get("repositories", "{}"))
+    assert "short_name" not in shared_repos[repo]
+    assert "short_name" not in local_repos.get(repo, {})
+    sidecar = config_repositories.shared_short_name_path(notes_config, repo)
+    assert json.loads(sidecar.read_text(encoding="utf-8")) == {"name": "運用"}
+    hosts.use("b")
+    assert config_settings.repository_settings()[repo]["short_name"] == "運用"
 
 
 def test_local_only_repository_stays_on_host(hosts):
