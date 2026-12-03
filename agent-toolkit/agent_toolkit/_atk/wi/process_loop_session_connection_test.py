@@ -369,3 +369,55 @@ def test_timed_out_claude_probe_reports_weekly_limit(
     diagnostic = captured.out + captured.err
     assert "seven_day" in diagnostic
     assert f"解除予定: {display_time.format_display_time(2000000000.0)}" in diagnostic
+
+
+@pytest.mark.parametrize("chatgpt", [False, True])
+def test_cli_subscription_never_probes_payg_or_unclassified_cli(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, chatgpt: bool
+) -> None:
+    env = _configure_codex_orchestrator(monkeypatch, tmp_path, "subscription,payg")
+    env["OPENAI_API_KEY"] = "parent-api-key"
+    probes = _codex_probes(monkeypatch, chatgpt=chatgpt)
+    codex = ("codex", "gpt-5.6-sol", "medium")
+    candidates = [("agy", "test", "medium"), codex]
+    if not chatgpt:
+        with pytest.raises(SystemExit) as error:
+            _pl_session.select_available_orchestrator(candidates, env, tmp_path, subscription_only=True)
+        assert error.value.code == 1
+        assert probes == []
+        return
+
+    assert _pl_session.select_available_orchestrator(candidates, env, tmp_path, subscription_only=True) == (
+        *codex,
+        "openai",
+        None,
+    )
+    assert [_provider_option(argv) for argv in probes] == ["openai"]
+    argv, _, _ = process_loop_session_argv.build_session_argv(
+        argparse.Namespace(resume=None, cli_subscription=True),
+        "巡回",
+        env,
+        orchestrator=codex[0],
+        model=codex[1],
+        effort=codex[2],
+        resume_pending=False,
+        cwd=tmp_path,
+        codex_provider="openai",
+    )
+    assert _provider_option(argv) == "openai"
+    assert "OPENAI_API_KEY" not in env
+
+
+@pytest.mark.parametrize("resume", ["previous-payg", "unregistered"])
+def test_cli_subscription_rejects_resume_without_subscription_record(tmp_path: pathlib.Path, resume: str) -> None:
+    session_registry.publish(
+        "previous-payg",
+        state=session_registry.PublicationState.RESULT_COMPLETED,
+        engine="codex",
+        model="gpt-5.6-sol",
+        effort="medium",
+        cwd=str(tmp_path),
+        codex_model_provider="openai",
+    )
+    with pytest.raises(ValueError, match="--cli-subscription"):
+        _pl_session.select_available_orchestrator([], {}, tmp_path, resume_session_id=resume, subscription_only=True)

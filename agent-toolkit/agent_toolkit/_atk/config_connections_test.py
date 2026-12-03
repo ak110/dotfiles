@@ -154,3 +154,31 @@ def test_subscription_requires_oauth_without_api_env(tmp_path, monkeypatch):
         claude_connection.candidates(
             "orchestrator", env={"ANTHROPIC_API_KEY": "parent-api", "CLAUDE_CONFIG_DIR": str(tmp_path / "empty-auth")}
         ).require_first()
+
+
+def test_explicit_claude_payg_checks_budget_and_does_not_select_credits(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
+    assert _main(tmp_path, "config", "set", "claude_payg_env", "ANTHROPIC_API_KEY=payg-test") == 0
+    assert _main(tmp_path, "config", "set", "claude_credits_env", "ANTHROPIC_API_KEY=credits-test") == 0
+    with pytest.raises(ValueError, match="週予算"):
+        claude_connection.configured_connection("payg")
+
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    assert claude_connection.configured_connection("payg").kind == "payg"
+    assert claude_connection.configured_connection("credits").kind == "credits"
+    with pytest.raises(ValueError, match="対話起動"):
+        claude_connection.configured_connection("credits", interactive=True)
+
+
+def test_codex_explicit_credits_are_not_in_default_order(monkeypatch):
+    from agent_toolkit._atk import codex_connection
+
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_EXPLICIT_CREDITS_PROVIDER", "credits-only")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "paid")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    assert codex_connection.configured_provider("credits") == "credits-only"
+    assert codex_connection.recorded_explicit_kind("credits-only", None) == "credits"
+    assert "credits-only" not in dict(codex_connection.provider_entries("delegate")).values()
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "credits-only")
+    with pytest.raises(ValueError, match="別の専用provider"):
+        codex_connection.configured_provider("credits")

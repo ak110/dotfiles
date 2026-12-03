@@ -33,6 +33,7 @@ from agent_toolkit._agents_server.mcp_tools import _manager_lifespan
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_projection import ProjectionHub, ServiceStatusWriter
 from agent_toolkit._common import (
+    connection_limit,
     delegated_session,
     effort_requests,
     process_identity,
@@ -542,6 +543,7 @@ class ServiceManagers:
         if not shared_roots.valid_session_id(identifier):
             raise ActionableError("MCP接続の会話IDが不正", next_action="接続元の会話識別子を確認して再接続する")
         async with self._locks.setdefault(identifier, asyncio.Lock()):
+            env = await run_file_operation(connection_limit.bind_session, identifier, env, self._state_root)
             conversation = self.conversations.get(identifier)
             if conversation is None:
                 runtime = service_io.current()
@@ -552,7 +554,7 @@ class ServiceManagers:
                     self.conversations[identifier] = conversation
             if transfer is None:
                 bound = runtime_environment.CallerContext(
-                    env,
+                    connection_limit.preserve(conversation.caller.environment, env),
                     caller.cwd,
                     conversation.caller.credit_shortages,
                     caller.connection_id,

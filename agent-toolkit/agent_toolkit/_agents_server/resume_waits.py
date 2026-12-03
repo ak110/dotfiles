@@ -20,7 +20,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.result_projection import nonempty_error
 from agent_toolkit._agents_server.state import SessionState, utc_now
 from agent_toolkit._atk import claude_connection, usage_limit_policy
-from agent_toolkit._common import claude_usage_limit
+from agent_toolkit._common import claude_usage_limit, connection_limit
 
 # Claude CodeのBashツールが背景実行へ許す実行時間の上限（ミリ秒を秒へ換算）。Claude Code 2.1.291の
 # Bashツールの入力スキーマは背景実行の`timeout`を「default 1800000, max 7200000」と説明し、上限に達した
@@ -323,11 +323,12 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     )
     if current == "inherit" and auth_error:
         return False
-    choices = (
-        claude_connection.Candidates((claude_connection.Connection("inherit"),))
-        if current == "inherit"
-        else claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="all")
-    )
+    if connection_limit.current() is not None:
+        choices = claude_connection.Candidates(())
+    elif current == "inherit":
+        choices = claude_connection.Candidates((claude_connection.Connection("inherit"),))
+    else:
+        choices = claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="all")
     session.claude_connection_failures[current] = str(original_error or result.get("agent_message") or "利用不能")
     order = [connection.kind for connection in choices.connections]
     connections = choices.connections

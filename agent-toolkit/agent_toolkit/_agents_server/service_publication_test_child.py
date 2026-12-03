@@ -41,7 +41,7 @@ service_transport.listen = failing_listen
 async def hold_turn(coordinator):
     from agent_toolkit._agents_server import service_coordinator
 
-    service_coordinator._FREEZE_SECONDS = 1.0
+    service_coordinator._FREEZE_SECONDS = 0.2 if mode == "legacy_observation" else 1.0
     entered = asyncio.Event()
 
     async def observing():
@@ -137,6 +137,8 @@ async def main():
         with managers._bound(managers.conversations[parent]):
             session.touch()
             await manager.save_control_state()
+            # 偽のCodexも実際の完了通知と同じ境界を知らせ、次の監視周期まで移行を遅らせない。
+            coordinator.boundary(session, None)
     await serving
 
 
