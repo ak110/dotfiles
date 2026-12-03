@@ -306,6 +306,7 @@ def read_retained_result(
     session_id: str,
     state_root: pathlib.Path | None = None,
     *,
+    owner_status_file: str | None = None,
     expected_turn_seq: int | None = None,
     expected_finalized_at: str | None = None,
 ) -> dict[str, Any] | None:
@@ -318,6 +319,7 @@ def read_retained_result(
                 payload
                 for _, payload in _entries(path, expected_turn_seq=expected_turn_seq)
                 if payload.get("status") in TERMINAL_STATUSES
+                and (owner_status_file is None or _owned(payload, owner_status_file))
                 and (expected_finalized_at is None or expected_finalized_at == payload.get("finalized_at"))
             ),
             key=lambda payload: result_end(payload) or (-1, ""),

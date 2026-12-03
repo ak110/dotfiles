@@ -1,4 +1,6 @@
+import datetime
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -6,10 +8,18 @@ import sys
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_status
+from agent_toolkit._agents_server import (
+    delegation_ownership,
+    progress_evidence,
+    progress_evidence_lifecycle,
+    progress_history,
+    progress_status,
+    shared_layout,
+)
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
+from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
 
@@ -335,3 +345,33 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
     assert observed["atk serve"]["status"] == "match"
     assert observed["agents_server"]["status"] == "mismatch"
     assert observed["agents_server"]["published"].partition("/")[0] == version
+
+
+@pytest.mark.parametrize("source", ("normal", "alias", "unavailable"))
+def test_progress_coverage_checks_the_transferred_sources(monkeypatch, tmp_path, source):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    stamp = datetime.datetime.now(datetime.UTC).isoformat()
+    process = session_registry.ProcessIdentity.of(os.getpid())
+    assert process is not None
+
+    def write(owner, identifiers, filename="root.json"):
+        directory = shared_layout.status_directory(owner, tmp_path)
+        directory.mkdir(parents=True)
+        payload = {
+            "version": 1,
+            "heartbeat_at": stamp,
+            "writer_process": session_registry.process_payload(process),
+            "sessions": [{"session_id": name, "status": "running", "updated_at": stamp} for name in identifiers],
+        }
+        (directory / filename).write_text(json.dumps(payload), encoding="utf-8")
+
+    write("next", [])
+    write("old-a", ["transferred-a", "unrelated"])
+    if source != "unavailable":
+        write("old-b", ["transferred-b"], filename=f"root-p{os.getpid()}.json" if source == "alias" else "root.json")
+    for owner, identifier in (("old-a", "transferred-a"), ("old-b", "transferred-b")):
+        delegation_ownership.move(identifier, previous=owner, successor="next", source=(owner, "root.json"), root=tmp_path)
+    env = {"CLAUDE_CODE_SESSION_ID": "next", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1"}
+    owner, active = progress_history.progress_coverage("next", environment=env)
+    assert owner == "next"
+    assert active == ({"transferred-a": "next", "transferred-b": "next"} if source != "unavailable" else None)
