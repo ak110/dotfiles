@@ -1,6 +1,7 @@
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 import type { EngineInterface } from "claude-code";
-import { changedWarning, periodicRecheckNotices } from "./automated_message.ts";
+import { periodicRecheckNotices, WarningDelivery } from "./automated_message.ts";
+import type { WarningReservation } from "./automated_message.ts";
 
 // `agents_server`の`start`の処理の中で、メインの定期再確認のtaskを`CronCreate`で装着する。
 // モデルが起動前に`atk wait-schedule`と`CronCreate`を呼ぶ手順は装着漏れを残し、起動までの呼び出しも増やすため、
@@ -23,7 +24,7 @@ const WAIT_SCHEDULE_TIMEOUT_MS = 60_000;
 
 // 会話ごとに、最後に届けた装着失敗の本文を持つ。装着は`start`ごとに評価し直し、同じ失敗が続く間は警告だけを省く。
 // 既往はmodの読込ごとに初期化し、再読込後の最初の失敗は届ける。
-const deliveredFailures = new Map<string, string>();
+const mountWarnings = new WarningDelivery();
 
 // pyfltr: allow-comment Codex backendの委譲先は前者の印を持たないため、Python版と同様に所有元の印も使う。
 export async function isDelegated($: EngineInterface): Promise<boolean> {
@@ -131,15 +132,13 @@ async function mount($: EngineInterface): Promise<string | undefined> {
   return undefined;
 }
 
-// startの成功時とバックグラウンドタスクを残すターンの終了時に使い、届ける警告が無ければ空文字列を返す。
-// 同じ会話へ同じ失敗の警告を重ねず、作成の成功と既にtaskを持つ場合は既往を破棄する。
-export async function mountPeriodicRecheck($: EngineInterface): Promise<string> {
+export async function mountPeriodicRecheck($: EngineInterface): Promise<WarningReservation | undefined> {
   let warning: string | undefined;
   try {
     // pyfltr: allow-comment agents_serverのClaude委譲先は既存の完了通知で再開する。
-    if (await isDelegated($)) return "";
+    if (await isDelegated($)) return undefined;
     warning = await mount($);
   }
   catch (error) { warning = notMounted(`装着処理の例外: ${String(error)}`); }
-  return changedWarning(deliveredFailures, await $.session.id(), warning) ?? "";
+  return mountWarnings.reserve(await $.session.id(), warning ?? null);
 }

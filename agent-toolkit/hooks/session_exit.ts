@@ -1,6 +1,6 @@
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 import type { EngineInterface, On } from "claude-code";
-import { changedWarning, periodicRecheckNotices, runtimeNotices, startNextTurn } from "./automated_message.ts";
+import { periodicRecheckNotices, runtimeNotices, startNextTurn, WarningDelivery } from "./automated_message.ts";
 import { isMarked, mountPeriodicRecheck, parseCronJobs } from "./periodic_recheck.ts";
 
 const SESSION_ID = /^[A-Za-z0-9_-]+$/;
@@ -49,7 +49,11 @@ async function collectPeriodicRecheck($: EngineInterface, sessionId: string, abo
     const verdict = await $.fs.read(path);
     await $.fs.write(path, "consumed");
     if (aborted) return undefined;
-    if (verdict === "pending-background") return (await mountPeriodicRecheck($)) || undefined;
+    if (verdict === "pending-background") {
+      const warning = await mountPeriodicRecheck($);
+      if (warning) $.clock.after(0, async () => { await warning.deliver((text) => startNextTurn($, text)); });
+      return undefined;
+    }
     if (verdict !== "complete") return undefined;
   } catch (error) {
     return isMissing(error) ? undefined : cleanupWarning(String(error));
@@ -276,7 +280,8 @@ export function register(on: On): void {
   let inputSequence = 0;
   let mainTurn: string | undefined;
   let rotationExitActive = false;
-  const rotationWarnings = new Map<string, string>();
+  const rotationWarnings = new WarningDelivery();
+  const rotationToasts = new WarningDelivery();
   on("prompt.submit", { text: /^/ }, async ($, e, next) => {
     inputSequence++;
     if (e.origin.kind === "composer" && !e.text.trimStart().startsWith("<atk-auto") &&
@@ -317,7 +322,7 @@ export function register(on: On): void {
     }
     return next(e);
   });
-  const cleanupWarnings = new Map<string, { note: string }>();
+  const cleanupWarnings = new WarningDelivery();
   on("turn.complete", async ($, e, next) => {
     const sequence = inputSequence;
     const result = await next(e);
@@ -338,15 +343,10 @@ export function register(on: On): void {
       try {
         const error = await requestRotationExit($, request, content, sessionId, e.isAborted, () => inputSequence === sequence);
         if (error !== undefined) {
-          const note = changedWarning(
-            rotationWarnings, sessionId, error === null ? undefined : runtimeNotices.rotationDeferred({ error }),
-          );
-          if (note && error !== null) {
-            try {
-              $.ui.toast(`巡回の自動交代を保留: ${error.slice(0, 300)}。理由を解消し、同じ会話で atk agents-exit-session を再実行してください。`);
-            } catch {}
-            $.clock.after(0, async () => { await startNextTurn($, note).catch(() => undefined); });
-          }
+          const model = rotationWarnings.reserve(sessionId, error === null ? null : runtimeNotices.rotationDeferred({ error }));
+          const toast = rotationToasts.reserve(sessionId, error);
+          await toast?.deliver((text) => $.ui.toast(`巡回の自動交代を保留: ${text.slice(0, 300)}。理由を解消し、同じ会話で atk agents-exit-session を再実行してください。`)).catch(() => undefined);
+          if (model) $.clock.after(0, async () => { await model.deliver((text) => startNextTurn($, text)).catch(() => undefined); });
         }
       } finally {
         rotationExitActive = false;
@@ -357,20 +357,8 @@ export function register(on: On): void {
       await completeAndExit($, sessionId, e.isAborted, () => inputSequence === sequence);
       const outcome = await collectPeriodicRecheck($, sessionId, e.isAborted);
       // 未点検のturnは解消の観測に数えず、実際の成功・対象消滅で通知の既往を解く。
-      if (outcome === null) cleanupWarnings.delete(sessionId);
-      if (outcome && cleanupWarnings.get(sessionId)?.note !== outcome) {
-        const pending = { note: outcome };
-        cleanupWarnings.set(sessionId, pending);
-        $.clock.after(0, async () => {
-          if (cleanupWarnings.get(sessionId) !== pending) return;
-          try {
-            await startNextTurn($, pending.note);
-          } catch (error) {
-            if (cleanupWarnings.get(sessionId) === pending) cleanupWarnings.delete(sessionId);
-            throw error;
-          }
-        });
-      }
+      const warning = cleanupWarnings.reserve(sessionId, outcome);
+      if (warning) $.clock.after(0, async () => { await warning.deliver((text) => startNextTurn($, text)); });
       return result;
     }
     await $.fs.write(request, "consumed");

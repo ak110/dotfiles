@@ -539,6 +539,42 @@ for (const surfaces of [[], ["desktop"], ["terminal", "desktop"]] satisfies Opti
 const ROTATING = `rotation:${"e".repeat(32)}:waiting`;
 const ROTATION_ENV = { AGENT_TOOLKIT_PROCESS_LOOP_SESSION: "1" };
 
+for (const rotation of [false, true]) {
+  test(`次の点検で未送達だけを再掲する: ${rotation ? "交代保留" : "Stop後の装着失敗"}`, async ($, on) => {
+    const clock = mock.clock(on);
+    const prompts: string[] = [];
+    let attempts = 0;
+    let toasts = 0;
+    on("ui.toast", () => { toasts++; return { value: undefined }; });
+    on("prompt.submit", (_$, e) => {
+      if (++attempts === 1) throw new Error("試験: 通知の受け渡し失敗");
+      prompts.push(e.text);
+      return { text: "" };
+    });
+    const { calls, writes } = engine(on, {
+      request: rotation ? ROTATING : "consumed",
+      env: rotation ? ROTATION_ENV : undefined,
+      rotationVerdict: rotation ? ROTATING : undefined,
+      recheck: rotation ? undefined : "pending-background",
+      decisions: { CronList: "ask" },
+    });
+    await $.turn.complete(MAIN_TURN);
+    await clock.advance(1).catch(() => undefined);
+    expect(attempts).toBe(1);
+    expect(prompts).toEqual([]);
+    for (let repeat = 0; repeat < 2; repeat++) {
+      if (!rotation) writes.set(RECHECK_PATH, "pending-background");
+      await $.turn.complete(MAIN_TURN);
+      await clock.advance(1);
+    }
+    expect(calls).toEqual([]);
+    expect(toasts).toBe(rotation ? 1 : 0);
+    expect(attempts).toBe(2);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("CronList");
+  });
+}
+
 test("交代は許可された空のCronListを再確認せず終了する", async ($, on) => {
   const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING });
   await $.turn.complete(MAIN_TURN);
