@@ -335,6 +335,15 @@ def repair_compact_lane_bound(selection_file: pathlib.Path, work_dir: pathlib.Pa
     errors, models = selection_contract.structure_errors(document)
     if errors or models:
         raise InputError("\n".join([*models, *errors]), next_action=_FIX_CONTENT)
+    waiting = document.get("公開待ち", {})
+    if not isinstance(waiting, dict) or any(
+        not isinstance(name, str)
+        or not isinstance(priors, list)
+        or not priors
+        or not all(isinstance(prior, str) for prior in priors)
+        for name, priors in waiting.items()
+    ):
+        raise InputError("公開待ちは後続WIから未成立の先行WI一覧への写像で指定する", next_action=_FIX_CONTENT)
     try:
         snapshot = selection_snapshot(_plan_file.private_notes_root(), work_dir)
         scoped = {path.name for path, _repo, _text, _state, kind in snapshot.entries if kind is not None}
@@ -342,9 +351,11 @@ def repair_compact_lane_bound(selection_file: pathlib.Path, work_dir: pathlib.Pa
             raise ValueError(f"選定原本の対象・系統を照合できない: {', '.join(sorted(outside))}")
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         raise InputError(str(error), next_action=_FIX_PRIVATE_NOTES) from error
-    placed, integrated, handed_off = selection_compact.partition_existing(document)
-    candidates = {row[0].name for row in snapshot.candidates}
-    count = len(placed.keys() | (candidates - integrated - handed_off))
+    prerequisites = dict(snapshot.readiness.internal_prerequisites)
+    scope, placed, _satisfied = selection_compact.candidate_scope(
+        {row[0].name: prerequisites.get(row[0].name, ()) for row in snapshot.candidates}, waiting, document
+    )
+    count = len(placed.keys() | scope)
     document[_selection.LANE_CANDIDATE_COUNT_KEY] = count
     return document, count
 

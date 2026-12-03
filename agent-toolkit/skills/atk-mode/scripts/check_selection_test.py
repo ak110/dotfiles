@@ -598,3 +598,34 @@ def test_candidate_bound_repair_preserves_existing_rows(
         return
     assert code == 0 and "N=2、上限B=1" in report.out, report
     assert yaml.safe_load(repaired.read_bytes()) == {**document, "レーン上限の候補数": 2}
+
+
+def test_candidate_bound_repair_keeps_publication_waits(
+    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes = env
+    names = [f"20261129-041000-{index:03d}.md" for index in range(1, 13)]
+    selected, waiting, follower = names[:10], names[10], names[11]
+    for name in selected:
+        _awi(notes, name, "対象")
+    _awi(notes, waiting, "公開を待つ", state="inbox", dependencies=[selected[0]])
+    _awi(notes, follower, "後続", state="inbox", dependencies=[waiting])
+    judgment, saved, repaired = (tmp_path / name for name in ("initial.yaml", "saved.yaml", "repaired.yaml"))
+    judgment.write_text(
+        yaml.safe_dump(
+            {"選定": [{"WI": name, "レーン": "lane-01"} for name in selected], "公開待ち": {waiting: [selected[0]]}}
+        ),
+        encoding="utf-8",
+    )
+    work_dir = ("--work-dir", str(repo))
+    assert _dispatch(str(judgment), "--generate", "--output", str(saved), *work_dir) == 0
+    generated = yaml.safe_load(saved.read_bytes())
+    assert generated["レーン上限の候補数"] == 10
+    damaged = {**generated, "レーン上限の候補数": -1}
+    before = yaml.safe_dump(damaged, allow_unicode=True).encode()
+    saved.write_bytes(before)
+    assert _dispatch(str(saved), "--repair-lane-bound", "--output", str(repaired), *work_dir) == 0
+    assert "N=10、上限B=1" in capsys.readouterr().out
+    assert saved.read_bytes() == before
+    assert yaml.safe_load(repaired.read_bytes()) == generated
+    assert _dispatch(str(repaired), *work_dir) == 0
