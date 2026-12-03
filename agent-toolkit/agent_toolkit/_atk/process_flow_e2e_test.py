@@ -333,9 +333,10 @@ def test_selection_lane_integration_and_next_selection(flow: _Flow) -> None:
     assert set(others) <= set(_rows(selection))
 
 
-def test_answered_uwi_allocation_gap_is_visible_until_closed(flow: _Flow) -> None:
-    first = _add_awi(flow, "prior")
-    selection, _ = _generate(flow, {first: "lane-01"})
+@pytest.mark.cpu_limit(1.0, reason="選定の公開入口とUWI・元AWIの終了を通す。Linuxの所有CPUの観測は0.59秒。")
+@pytest.mark.parametrize("finalization", ["lane", "manual"])
+def test_answered_uwi_allocation_gap_is_visible_until_closed(flow: _Flow, finalization: str) -> None:
+    first, selection, record, head = _one_lane(flow)
     follow = _add_awi(flow, "follow")
     uwi = "20261201-012345-001.md"
     unanswered = "20261201-012345-002.md"
@@ -357,6 +358,12 @@ def test_answered_uwi_allocation_gap_is_visible_until_closed(flow: _Flow) -> Non
     candidates = _candidates(flow, "answer-gap", initial=False)
     judgment = _judgment(flow, "answer-gap", {follow: "lane-01"}).read_text(encoding="utf-8")
     addition = (*preflight, "--merge", "-", "--candidate-file", str(candidates))
+    for malformed in ("選定: [", "選定: @不正"):
+        for mode in (("--unassigned-ready",), ("--output", str(selection))):
+            code, out, err = flow.atk_with_stdin(malformed, *addition, *mode)
+            assert code == 2 and not out and "判断YAMLの構文が不正:" in err, out + err
+            assert "次の操作: 標準入力の判断YAMLを直し、同じコマンドを再実行する" in err
+            assert "Traceback" not in err
     code, out, err = flow.atk_with_stdin(judgment, *addition, "--unassigned-ready")
     assert code == 0, err
     assert [row["wi"] for row in json.loads(out)["unassigned"]] == [uwi]
@@ -372,10 +379,20 @@ def test_answered_uwi_allocation_gap_is_visible_until_closed(flow: _Flow) -> Non
     ending = ("wi", "adopt", uwi, "--target-repo", str(flow.repo), "--note", "確認の回答を元の作業に反映した。")
     code, _, err = flow.atk(*ending, "--expect-revision", "1" * 40)
     assert code != 0 and "更新版" in err
-    assert _state(flow, uwi) == "processing"
+    assert _state(flow, uwi) == _state(flow, first) == "processing"
+    assert _rows(selection)[first].get("統合状態") != "統合済み"
     flow.ok(*ending)
     assert _state(flow, uwi) == "adopted"
-    assert "確認の回答を元の作業に反映した。" in flow.ok("wi", "show", uwi, "--skip-pull")
+    assert flow.ok("wi", "show", uwi, "--skip-pull").count("確認の回答を元の作業に反映した。") == 1
+    if finalization == "lane":
+        flow.ok("wi", "commit")
+        manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
+        code, result, err = _integrate(flow, record, head, manifest)
+        assert code == 0 and result["phase"] == "finalized", err
+    else:
+        git_repository.run_git(flow.repo, "merge", "--ff-only", head)
+        flow.ok("wi", "adopt", first, "--target-repo", str(flow.repo), "--commit", head, "--note", "統合済み")
+    assert _state(flow, first) == "adopted"
     code, _, err = _merge(flow, selection, {follow: "lane-01"}, "answer-closed", limit=False, start=False)
     assert code == 0, err
     assert _rows(selection)[follow]["レーン"] == "lane-01"

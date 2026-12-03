@@ -207,7 +207,14 @@ def compact_input(
                     f"対象リポジトリ・系統か候補の書式が異なる: {candidate_file} / {row.get('filename')}",
                     next_action=_COMPACT_CANDIDATE_ACTION,
                 )
-    return selection_compact.compact_selection(yaml.safe_load(text), candidates, existing=existing, names=names)
+    try:
+        judgments = yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise InputError(
+            f"判断YAMLの構文が不正: {error}",
+            next_action="標準入力の判断YAMLを直し、同じコマンドを再実行する",
+        ) from error
+    return selection_compact.compact_selection(judgments, candidates, existing=existing, names=names)
 
 
 def validate_compact_transfer(work_dir: pathlib.Path, selection: dict[str, object], moved: str) -> None:
