@@ -368,6 +368,8 @@ def main(argv: list[str] | None = None) -> int:
                 if structural or models:
                     raise ValueError("\n".join([*models, *structural]))
                 derive_lane_order(selection)
+            except InputError:
+                raise
             except (OSError, ValueError, yaml.YAMLError, subprocess.TimeoutExpired) as error:
                 raise InputError(str(error), next_action=_FIX_CONTENT) from error
             reorder = False
@@ -478,6 +480,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise InputError(
                     str(error), next_action="仮名を既存レーン名と重ならない名前へ付け替えて同じコマンドを再実行する"
                 ) from error
+            except InputError:
+                raise
             except (OSError, ValueError, yaml.YAMLError, subprocess.TimeoutExpired) as error:
                 raise InputError(
                     str(error), next_action="追加入力の判断・レーン対応・費用を確かめ、同じ統合操作を再実行してください"

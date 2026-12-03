@@ -93,7 +93,7 @@ def _add_awi(flow: _Flow, title: str) -> str:
     return match[1]
 
 
-def _candidates(flow: _Flow, name: str) -> pathlib.Path:
+def _candidates(flow: _Flow, name: str, *, initial: bool = True) -> pathlib.Path:
     path = flow.tmp / f"{name}.jsonl"
     out = flow.ok(
         "wi",
@@ -102,9 +102,9 @@ def _candidates(flow: _Flow, name: str) -> pathlib.Path:
         "--state=processable",
         "--selection-candidates",
         f"--target-repo={flow.repo}",
-        "--skip-pull",
-        "--snapshot-output",
-        str(flow.tmp / f"{name}-start-set.json"),
+        "--target-branch=auto",
+        "--pull",
+        *(("--snapshot-output", str(flow.tmp / f"{name}-start-set.json")) if initial else ()),
     )
     path.write_text(out, encoding="utf-8")
     return path
@@ -155,7 +155,7 @@ def _merge(
     `limit`では、巡回の統括が明示したWIだけを足す起動と同じく、追加するWIを`--wi`で限定する。
     pyfltr: allow-comment
     """
-    candidates = _candidates(flow, name)
+    candidates = _candidates(flow, name, initial=False)
     judgment = _judgment(flow, name, assignments)
     if start:
         flow.ok("wi", "start-processing", *assignments, "--target-repo", str(flow.repo))

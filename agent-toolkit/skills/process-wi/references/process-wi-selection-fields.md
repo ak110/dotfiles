@@ -63,7 +63,11 @@
 初回と追加の意味判断には`段階`と`先行レーン`を書かず、生成結果から読む。
 保存済み選定の行を並べ替えた場合は、`pick-wi-check -- <選定YAML> --output <保存先>`で先行関係を生成し直す。
 
-候補入力には`atk wi list --jsonl --with-staleness`の出力本文を使い、各行の`filename`と`staleness`をそのまま読む（JSON配列も受理される）。
+現形式では初回の選定専用コマンドの標準出力を使う。
+追加では`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」のとおり、`--snapshot-output`を外す。
+現形式の候補には系統と内部依存の情報が必要なため、鮮度付きの通常一覧で代用しない。
+以下の除外確認と生成入力は旧形式に限る。
+旧形式の候補入力には`atk wi list --jsonl --with-staleness`の出力を使う。
 選定・既存割当を引いて処理可能な候補が残る時は、検査が示す集合を元の取得結果と照合する。
 選定漏れは修正し、残りをすべて今回扱わない場合だけ、示された照合値と理由を判断YAMLへ書く。
 
