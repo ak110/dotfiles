@@ -13,6 +13,13 @@ from agent_toolkit._common.session_state import update_state
 _SERVICE_LOAD_KEY = "progress_service_load"
 
 
+def current_directory(environment: Mapping[str, str]) -> pathlib.Path:
+    caller = runtime_environment.CallerContext(environment, pathlib.Path.cwd())
+    return service_distribution.scoped_namespace(
+        service_distribution.normal_namespace(caller), environment.get(service_distribution.SCOPE_ENV)
+    )
+
+
 def claim_service_load_notice(
     session_id: str,
     *,
@@ -25,10 +32,7 @@ def claim_service_load_notice(
         return ""
     if directory is None:
         try:
-            caller = runtime_environment.CallerContext(environment, pathlib.Path.cwd())
-            directory = service_distribution.scoped_namespace(
-                service_distribution.normal_namespace(caller), environment.get(service_distribution.SCOPE_ENV)
-            )
+            directory = current_directory(environment)
         except OSError, ValueError:
             return ""
     _, sample = service_load.read_current(directory, now=time.time() if now is None else now)
@@ -54,24 +58,36 @@ def claim_service_load_notice(
 
     if not update_state(session_id, claim):
         return ""
-    lines = []
-    for row in claimed:
-        ended = format_display_time(row.ended_at, seconds=True)
-        cpu = "未計測" if row.cpu_seconds is None else f"{row.cpu_seconds:.2f}秒"
-        counts = _service_io_pair(row.read_count, row.write_count, "回")
-        sizes = _service_io_pair(row.read_bytes, row.write_bytes, "B")
-        tag = "0イベントで過大" if row.events == 0 else "過大"
-        lines.append(
-            f"- 区間{row.sequence}（{ended}までの{row.elapsed_seconds:.0f}秒、{tag}）: "
-            f"稼働担当最大{row.active_agents_peak}、イベント{row.events}、CPU {cpu}、"
-            f"I/O 読み/書き {counts}・{sizes}（{row.io_source or '未計測'}）"
-        )
-    if not lines:
-        return ""
+    first, representative = claimed[0], claimed[-1]
     return (
-        f"\nagents_serverの負荷が注意線を超えた（世代 {sample.generation}、起動 {sample.process}）。\n"
-        + "\n".join(lines)
-        + "\n点検の材料とし、これだけで作業や公開を止めないでください。\n"
+        f"\nagents_serverの負荷が注意線を超えた: {len(claimed)}件"
+        f"（世代 {sample.generation}、起動 {sample.process}）。\n"
+        f"代表: {format_window(representative)}\n"
+        "詳しくは `atk run-script progress-check-detail -- --category service_load "
+        f"--generation {sample.generation} --process {sample.process} "
+        f"--first {first.sequence} --last {representative.sequence}` で確認してください。\n"
+        "点検の材料とし、これだけで作業や公開を止めないでください。\n"
+    )
+
+
+def format_window(row: service_load.Window) -> str:
+    ended = format_display_time(row.ended_at, seconds=True)
+    cpu = "未計測" if row.cpu_seconds is None else f"{row.cpu_seconds:.4g}秒"
+    counts = _service_io_pair(row.read_count, row.write_count, "回")
+    sizes = _service_io_pair(row.read_bytes, row.write_bytes, "B")
+    status = row.status()
+    tag = {
+        "unmeasured": "未計測",
+        "quiet": "0イベント",
+        "quiet_excessive": "0イベントで過大",
+        "normal": "正常",
+        "excessive": "過大",
+    }.get(status, "未確認")
+    metrics = "、".join(row.exceeded_metrics())
+    return (
+        f"区間{row.sequence}（{ended}までの{row.elapsed_seconds:.4g}秒、{tag}）: "
+        f"稼働担当最大{row.active_agents_peak}、イベント{row.events}、CPU {cpu}、"
+        f"I/O 読み/書き {counts}・{sizes}（{row.io_source or '未計測'}）" + (f"、注意線超過: {metrics}" if metrics else "")
     )
 
 

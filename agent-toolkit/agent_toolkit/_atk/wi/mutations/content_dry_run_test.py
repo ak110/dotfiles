@@ -7,6 +7,7 @@ from collections.abc import Callable
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._testing import isolation
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_mutations_content_support import (
@@ -64,6 +65,7 @@ def test_edit_dry_run_validates_without_changing_notes_or_remote(
     assert (_git_output(notes, "rev-parse", "HEAD"), _git_output(origin, "rev-parse", "main"), path.read_bytes()) == before
     assert _git_output(notes, "status", "--porcelain=v1") == ""
 
+    isolation.allow_owned_background_sync(monkeypatch, tmp_path)
     with pytest.raises(SystemExit) as saved:
         atk.main(args, home=tmp_path)
     assert saved.value.code == 0, capsys.readouterr().err

@@ -28,6 +28,7 @@ from agent_toolkit._git import command as git
 _INITIAL_RETRY_SECONDS = 5.0
 _MAX_RETRY_SECONDS = 300.0
 _RETRY_WARNING_AFTER_SECONDS = 1800.0
+DISABLE_BACKGROUND_SYNC_ENV = "AGENT_TOOLKIT_DISABLE_BACKGROUND_SYNC"
 
 
 def _files(notes: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
@@ -245,6 +246,8 @@ def schedule_if_stale(notes: pathlib.Path) -> None:
     hookと委譲先の起動のたびに通るので、同じプロセスでは間隔内の再判定を省き、
     upstreamの判定（gitの起動）を重ねない。
     """
+    if os.environ.get(DISABLE_BACKGROUND_SYNC_ENV) == "1":
+        return
     key = notes.resolve()
     now = time.monotonic()
     previous = _quiet_checks.get(key)
@@ -341,7 +344,7 @@ def explicit_sync_finished(notes: pathlib.Path) -> None:
 
 
 def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
-    if not sync.has_remote(notes):
+    if os.environ.get(DISABLE_BACKGROUND_SYNC_ENV) == "1" or not sync.has_remote(notes):
         return
     lock, _ = _files(notes)
     lock.parent.mkdir(parents=True, exist_ok=True)

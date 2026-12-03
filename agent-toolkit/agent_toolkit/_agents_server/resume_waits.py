@@ -48,7 +48,6 @@ UNOBSERVED_SESSIONS_KEY = "unobservedSessions"
 
 
 # 起動の可用性確認を過ぎた後にCodexのturnがモデルの過負荷で終了した場合に、同じsessionへ継続を送るまでの待機秒数。
-# 要素数が1回の失敗の連鎖で行う自動継続の上限回数となる。値はユーザー指示（15秒・30秒・60秒）による。
 # 直後の再送では過負荷が解けなかった観測があるため待機を置き、間隔を広げる。上限に達しても解けない場合は
 # 最後の失敗を公開し、その候補を次回の起動の除外対象として記録して、委譲元の起動し直しで別のモデルへ移す。
 OVERLOAD_RESUME_DELAYS_SECONDS = (15.0, 30.0, 60.0)
@@ -58,7 +57,7 @@ OVERLOAD_ERROR_INFO = "serverOverloaded"
 
 
 # Claude CodeのWeekly limitと5時間の利用上限の解除待ちを`api_error`の`type`で示す値。
-# 解除待ちは回数と総時間の上限を持たない（解除まで待ち、別の候補へ切り替えない。ユーザー指示）。
+# 解除まで待ち、別の候補には切り替えない。pyfltr: allow-comment
 USAGE_LIMIT_ERROR_TYPE = turn_state.USAGE_LIMIT_ERROR_TYPE
 
 

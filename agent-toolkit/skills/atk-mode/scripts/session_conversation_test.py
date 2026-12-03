@@ -266,7 +266,7 @@ def test_compaction_keeps_cross_label_reversal_and_partial_delivery() -> None:
     assert session_conversation.compact_assistant_reports(events)[0] == events
 
 
-@pytest.mark.parametrize("category", ["承認", "承認・依頼", "非是正"])
+@pytest.mark.parametrize("category", ["承認", "承認・要望", "承認・依頼", "非是正"])
 def test_compaction_compares_understanding_fields_not_their_layout(category: str) -> None:
     compact = _utterance("assistant", f"発話の理解: 確認する。補う前提: A\n別案: B\n分類: {category}")
     listed = {

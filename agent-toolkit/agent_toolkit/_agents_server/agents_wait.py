@@ -75,6 +75,7 @@ def _poll_seconds(elapsed: float) -> float:
 # 次の操作の文面。待機の結果を受け取った主体が、再待機・調査・巻き取りのどれへ進むかを応答だけで決められるようにする。
 _RERUN_WAIT_NEXT_ACTION = "`atk agents wait`を再実行して待機を続ける"
 _NOTICE_NEXT_ACTION = "`notices`の通知を読んで対処し、終了を待つ場合は`atk agents wait`を再実行する"
+_HISTORY_NEXT_ACTION = "`handoff_history_path`の履歴を読み、未回収の終了を待つ場合は`atk agents wait`を再実行する"
 
 
 def _api_retry_next_action(seconds: int) -> str:
@@ -219,6 +220,7 @@ def _matching_current_wait_run(run_directory: pathlib.Path, targets: list[str]) 
 def _stashed_wait_targets(run_path: pathlib.Path) -> set[str]:
     stash = run_path.with_suffix("")
     result_ids = {path.stem for path in (stash / "results").glob("*.json")}
+    result_ids.update(path.stem for path in (stash / "handoff-results").glob("*.json"))
     notice_ids = {path.name.split(".", 1)[0] for path in (stash / "notices").glob("*.json")}
     return {session_id for session_id in result_ids | notice_ids if shared_layout.valid_session_id(session_id)}
 
@@ -659,24 +661,31 @@ def _wait_for_result(
                 collected: list[dict[str, Any]] = []
                 result_turns: dict[str, int] = {}
                 read_failure: str | None = None
+                stash = run_path.with_suffix("")
+                staged_transfers = {path.stem for path in (stash / "handoff-results").glob("*.json")}
                 for session_id in ordered_ids:
                     if not _may_collect(session_id, recipient_session_id, state_root):
                         continue
                     grant = (
                         delegation_ownership.lookup(session_id, state_root)
-                        if "transferred" in current_origins.get(session_id, ())
+                        if "transferred" in current_origins.get(session_id, ()) or session_id in staged_transfers
                         else None
                     )
+                    history_path = None
                     if grant is not None:
-                        result, read_error, notices = handoff_wait.take_transfer(
+                        result, read_error, notices, history_path = handoff_wait.take_transfer(
                             grant,
                             state_root=state_root,
                             active_route=(root_session_id, identity.file_name),
-                            stash=run_path.with_suffix(""),
+                            stash=stash,
+                            write_history=body_writer.write,
                         )
                         if read_error is not None:
-                            read_failure = f"移譲したsession {session_id}の終了結果を読めません: {read_error}"
-                            break
+                            return _fail(
+                                f"移譲したsession {session_id}の終了結果を回収できません: {read_error}",
+                                6,
+                                next_action=_READ_FAILURE_NEXT_ACTION,
+                            )
                     else:
                         owner = owners.get(session_id, {}).get("owner_status_file")
                         if owner is not None and owner != identity.file_name:
@@ -743,9 +752,13 @@ def _wait_for_result(
                                 )
                         if notices:
                             result["notices"] = notices
+                        if history_path is not None:
+                            result["handoff_history_path"] = history_path
                         result = result_projection.concise_review_receipt(
                             _with_result_next_action(result, state_root), recipient_session_id
                         )
+                        if history_path is not None:
+                            result = result_projection.append_result_next_action(result, _HISTORY_NEXT_ACTION)
                         seconds = continuation_wait.continuation_wait_seconds(session_id, state_root=state_root)
                         if seconds is not None:
                             result = result_projection.append_result_next_action(
@@ -754,11 +767,15 @@ def _wait_for_result(
                         collected.append(result)
                         wait_targets.release_wait_target(root_session_id, identity.file_name, session_id, state_root)
                         continue
-                    if notices:
+                    if notices or history_path is not None:
                         response = _running_response(session_id, _session_output_activity(status_paths, session_id))
                         _add_session_label(response, status_paths, session_id)
-                        response["notices"] = notices
-                        response["next_action"] = _notice_next_action(response.get("label"))
+                        if notices:
+                            response["notices"] = notices
+                            response["next_action"] = _notice_next_action(response.get("label"))
+                        if history_path is not None:
+                            response["handoff_history_path"] = history_path
+                            response = result_projection.append_result_next_action(response, _HISTORY_NEXT_ACTION)
                         collected.append(response)
                     elif (
                         retry_seconds := _unnotified_api_retry(retry_status.find(session_id), run_directory, session_id)

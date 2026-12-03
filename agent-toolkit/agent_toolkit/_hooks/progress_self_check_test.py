@@ -148,9 +148,10 @@ def test_orphan_candidates_are_read_only_when_main_notice_is_due(
     assert notice and "完成条件の根拠と残工程" in notice
     assert scanned == ([] if mode == "delegated" else [mode])
     if mode == "mixed":
-        assert "回収可能な登録外worktree 1件: 統合済み" in notice
-        assert "保持候補 1件: 古い変更（未追跡あり）" in notice
-        assert "最近の変更" not in notice
+        assert "回収可能な登録外worktree 1件。" in notice
+        assert "保持候補 1件。" in notice
+        assert "古い変更" not in notice and "最近の変更" not in notice
+        assert "atk lane delete --list --repo <統合先worktree>" in notice
     elif mode == "failure":
         assert "登録外worktreeの一覧を取得できない" in notice and "Gitの一覧エラー" in notice
         assert "atk lane delete --list --repo <統合先worktree>" in notice
@@ -588,11 +589,12 @@ def test_process_loop_periodic_recheck_reports_each_open_correction(monkeypatch,
     ignored = "\n```md\n- 未処理の是正: 例（作業記録D）\n```\n\n## 守る制約\n\n- 未処理の是正: 対象外（作業記録C）\n"
     path.write_text(prefix + first + second + ignored, encoding="utf-8")
     initial = _due_notice(sid)
-    assert first.strip() in initial and second.strip() in initial
+    assert f"未処理の是正 2件。作業契約の「完遂事項」で確かめる: {path}" in initial
+    assert first.strip() not in initial and second.strip() not in initial
     assert "作業記録C" not in initial and "作業記録D" not in initial
     path.write_text(prefix + second + ignored, encoding="utf-8")
     later = _due_notice(sid)
-    assert second.strip() in later
+    assert "未処理の是正 1件。" in later and second.strip() not in later
     assert "作業記録A" not in later
 
 

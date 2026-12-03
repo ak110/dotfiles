@@ -184,11 +184,12 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
         await playwright.async_api.expect(badge).to_have_text("cooldown")
         assert await badge.count() == 1
         assert await badge.evaluate(style) == await normal.evaluate(style)
-        await playwright.async_api.expect(badge).to_have_attribute("title", "2099-01-02 09:00")
-        deadline_node = row.locator("..").locator("..").locator("time.row-cooldown-time")
-        await playwright.async_api.expect(deadline_node).to_have_text("2099-01-02 09:00")
+        assert await badge.get_attribute("title") is None
+        entry = page.locator(".entry-row").filter(has=row)
+        await playwright.async_api.expect(entry.locator("time")).to_have_count(0)
+        await playwright.async_api.expect(entry).not_to_contain_text("2099-01-02 09:00")
         assert "cooldown" in (await row.get_attribute("aria-label") or "").split("、")
-        await playwright.async_api.expect(row).to_have_attribute("aria-label", re.compile("2099-01-02 09:00"))
+        await playwright.async_api.expect(row).not_to_have_accessible_name(re.compile("2099-01-02 09:00"))
     question = page.locator('.entry-select[data-key="question.md"]')
     await playwright.async_api.expect(question.locator("..").locator("..").locator(".state-badge")).to_have_text("inbox")
     assert await question.locator("..").locator("..").locator(".state-badge").get_attribute("title") is None

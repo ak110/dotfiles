@@ -52,6 +52,21 @@ ADDED_WIS_KEY = "追加WI"
 ADDITION_ALLOCATIONS_KEY = "追加時の配分"
 TRANSFERRED_FROM_KEY = "移管元レーン"
 
+_OBSERVATION_PLAN_RE = re.compile(r"計画:\s*(.+?)）?\s*$")
+_ABSOLUTE_PLAN_RE = re.compile(r"(?:^|(?<=\s))`?((?:/|[A-Za-z]:[/\\]|\\\\)[^`\r\n]+?\.md)(?=$|[`\s、。）])")
+
+
+def resume_plan_path(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip() or value.strip() in {"なし", "計画なし"}:
+        return None
+    observation = _OBSERVATION_PLAN_RE.search(value) if value.startswith("反映後の観測だけが残る") else None
+    if observation is not None:
+        candidate = observation.group(1).strip().strip("`")
+        return None if candidate == "計画なし" else candidate
+    matched = _ABSOLUTE_PLAN_RE.search(value)
+    return matched.group(1) if matched is not None else None
+
+
 DEPRECATED_DECISION_KEYS: typing.Final[frozenset[str]] = frozenset(
     {
         "書込対象",

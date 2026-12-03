@@ -42,7 +42,7 @@ def _compact_status_lines(text: str) -> tuple[str, int]:
     return "".join(kept).strip(), removed
 
 
-_CATEGORY = r"(?:是正|依頼|質問|提案|承認|回答|補足)"
+_CATEGORY = r"(?:是正|要望|質問|提案|承認|回答|補足|依頼)"
 _LEGACY_CATEGORY = "非是正"
 _CATEGORIES = rf"({_CATEGORY}(?:・{_CATEGORY})*|{_LEGACY_CATEGORY})"
 _COMPACT_UNDERSTANDING = re.compile(rf"発話の理解: ([^\n]+。)補う前提: ([^\n]+)\n別案: ([^\n]+)\n分類: {_CATEGORIES}")

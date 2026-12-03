@@ -9,6 +9,7 @@ import argparse
 import io
 import os
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -25,6 +26,13 @@ OTHER_AFTER_CLEANUP = 600
 MARKDOWN_SUFFIXES = (".md", ".md.tmpl")
 
 
+def _affects_all_paths(path: str) -> bool:
+    return pathlib.PurePosixPath(path).name == ".gitattributes" or path in {
+        "pyproject.toml",
+        "scripts/check_file_lines.py",
+    }
+
+
 def _git(root: pathlib.Path, *arguments: str, data: bytes | None = None) -> bytes:
     result = git_command.run(["-C", str(root), *arguments], input=data, capture_output=True, check=False, timeout=60)
     if result.returncode:
@@ -36,18 +44,24 @@ def _git(root: pathlib.Path, *arguments: str, data: bytes | None = None) -> byte
 
 
 def _selected_paths(root: pathlib.Path, directory: pathlib.Path, files: list[pathlib.Path]) -> tuple[str, ...]:
-    relative = tuple(pathlib.Path(os.path.abspath(directory / path)).relative_to(root) for path in files)
-    if any(
-        path.name == ".gitattributes" or path.as_posix() in {"pyproject.toml", "scripts/check_file_lines.py"}
-        for path in relative
-    ):
-        return ()
-    return tuple(path.as_posix() for path in relative)
+    relative = tuple(pathlib.Path(os.path.abspath(directory / path)).relative_to(root).as_posix() for path in files)
+    return () if any(_affects_all_paths(path) for path in relative) else relative
 
 
-def check_repository(directory: pathlib.Path, files: list[pathlib.Path] | None = None) -> int:
+def _integration_changes(root: pathlib.Path, base: str) -> set[str] | None:
+    if not re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", base):
+        raise ValueError("統合先の基点に完全なcommit OIDを指定する")
+    diff = _git(root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", f"{base}^{{commit}}", "--")
+    changed = set(map(os.fsdecode, diff.split(b"\0")[:-1]))
+    return None if any(_affects_all_paths(path) for path in changed) else changed
+
+
+def check_repository(
+    directory: pathlib.Path, files: list[pathlib.Path] | None = None, *, integration_base: str | None = None
+) -> int:
     try:
         root = pathlib.Path(os.fsdecode(_git(directory, "rev-parse", "--show-toplevel").rstrip(b"\n")))
+        changed = _integration_changes(root, integration_base) if integration_base is not None else None
         selected = _selected_paths(root, directory, files) if files else ()
         tracked = _git(root, "--literal-pathspecs", "ls-files", "-z", "--", *selected)
         attributes = _git(root, "check-attr", "-z", "--stdin", "linguist-generated", "linguist-vendored", data=tracked)
@@ -75,6 +89,9 @@ def check_repository(directory: pathlib.Path, files: list[pathlib.Path] | None =
                 else (OTHER_LIMIT, OTHER_AFTER_CLEANUP)
             )
             if lines > limit:
+                if changed is not None and relative not in changed:
+                    print(f"{relative}: 統合前から変わらない行数上限超過（{lines}行、上限{limit}行）")
+                    continue
                 diagnostics.append(
                     f"{relative}:1: error: {lines}行が上限{limit}行を超えている。次の操作: "
                     f"分割・統合・削除で整理後の行数{after}行以下にする。数行の削除で上限以下へ戻さない。"
@@ -95,9 +112,10 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--integration-base", metavar="OID", help="統合先の完全OIDから変わらない超過だけを報告に分ける")
     parser.add_argument("files", nargs="*", type=pathlib.Path)
     args = parser.parse_args(argv)
-    return check_repository(pathlib.Path.cwd(), args.files)
+    return check_repository(pathlib.Path.cwd(), args.files, integration_base=args.integration_base)
 
 
 if __name__ == "__main__":

@@ -45,8 +45,8 @@ async def test_narrow_work_items_keep_unique_identifiers_visible(browser_harness
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [320, 390])
-async def test_narrow_work_item_shows_cooldown_next_to_the_filename(browser_harness: _BrowserHarness, width: int) -> None:
+@pytest.mark.parametrize("width", [320, 1280])
+async def test_work_item_shows_cooldown_but_opens_detail_for_deadline(browser_harness: _BrowserHarness, width: int) -> None:
     page = browser_harness.page
     filename = "20251201-235500-004.md"
     _entry_path(browser_harness.root, filename).write_text(
@@ -57,6 +57,11 @@ async def test_narrow_work_item_shows_cooldown_next_to_the_filename(browser_harn
     await page.goto(browser_harness.base_url + "/")
     row = page.locator(".entry-row").filter(has=page.get_by_text(filename, exact=True))
     await playwright.async_api.expect(row.locator(".state-badge")).to_have_text("cooldown")
+    expect = playwright.async_api.expect
+    await expect(row.locator("time")).to_have_count(0)
+    await expect(row).not_to_contain_text("2099-01-02 09:00")
+    assert await row.locator(".state-badge").get_attribute("title") is None
+    assert "2099-01-02 09:00" not in (await row.locator(".entry-select").get_attribute("aria-label") or "")
     geometry = await row.evaluate("""row => {
         const scroller = row.closest('.wi-table-scroll');
         const clip = scroller.getBoundingClientRect();
@@ -72,6 +77,8 @@ async def test_narrow_work_item_shows_cooldown_next_to_the_filename(browser_harn
         fragments and all(geometry["left"] <= left < right <= geometry["right"] for left, right in fragments)
         for fragments in geometry["bounds"]
     ), geometry
+    await row.locator(".entry-select").click()
+    await expect(page.locator("#detail-metadata")).to_contain_text("2099-01-02T00:00:10+00:00")
 
 
 @pytest.mark.cpu_limit(
