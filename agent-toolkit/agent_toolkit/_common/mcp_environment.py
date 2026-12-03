@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Mapping, MutableMapping
 
-from agent_toolkit._common import host_homes, plugin_environment, private_notes
+from agent_toolkit._common import connection_limit, host_homes, plugin_environment, private_notes
 
 SESSION_START_INPUT_ENV = "AGENT_TOOLKIT_SESSION_START_INPUT"
 """最上位の自動起動がSessionStartへ渡す実行データ。新しい会話には継承しない。"""
@@ -45,6 +45,7 @@ NAMESPACE_ENVIRONMENT_VARIABLES = (
 
 
 _PUBLIC_ENVIRONMENT_VARIABLES = (
+    connection_limit.ENV,
     "AGY_CLI_AUTO_COMPACT_OVERRIDE",
     "AGY_CLI_DISABLE_AUTO_UPDATE",
     "ALL_PROXY",

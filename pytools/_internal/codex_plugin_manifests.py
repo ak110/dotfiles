@@ -34,6 +34,7 @@ MARKETPLACE_TARGET = Path(".agents/plugins/marketplace.json")
 HOOKS_TARGET = Path("agent-toolkit/hooks/hooks.codex.json")
 CODEX_PLUGIN_ROOT_TARGET = Path("agent-toolkit-codex")
 LOCAL_MARKETPLACE = ".local-plugin-marketplace"
+DEVELOPMENT_MARKETPLACE_SUFFIX = "-development"
 OPTIONAL_TARGETS = frozenset((MCP_CODEX_TARGET, AGENT_MCP_TARGET, HOOKS_TARGET))
 CODEX_ROOT_EXCLUDED = frozenset((Path("plugin.json"), Path("mcp.json")))
 CODEX_ROOT_NOTICE = (
@@ -403,8 +404,8 @@ def _outputs(root: Path) -> dict[Path, str]:
         },
     }
     codex_marketplace = {
-        "name": marketplace["name"],
-        "interface": {"displayName": "ak110 dotfiles"},
+        "name": marketplace["name"] + DEVELOPMENT_MARKETPLACE_SUFFIX,
+        "interface": {"displayName": "ak110 dotfiles (開発用)"},
         "plugins": [
             {
                 "name": basics_plugin["name"],
@@ -558,9 +559,12 @@ def _local_marketplace_outputs(root: Path, generated: dict[Path, str]) -> dict[P
                 content = json.loads(generated[manifest]) if manifest in generated else _load(root, manifest)
                 content["version"] = version
                 generated[manifest] = json.dumps(content, ensure_ascii=False, indent=2) + "\n"
+    codex_marketplace = json.loads(generated[MARKETPLACE_TARGET])
+    codex_marketplace["name"] = marketplace["name"]
+    codex_marketplace["interface"]["displayName"] = "ak110 dotfiles"
     result = {
         MARKETPLACE_SOURCE: ((json.dumps(marketplace, ensure_ascii=False, indent=2) + "\n").encode(), 0o644),
-        MARKETPLACE_TARGET: (generated[MARKETPLACE_TARGET].encode(), 0o644),
+        MARKETPLACE_TARGET: ((json.dumps(codex_marketplace, ensure_ascii=False, indent=2) + "\n").encode(), 0o644),
     }
     toolkit_files = _plugin_files(root, Path("agent-toolkit"), generated)
     basics_files = _plugin_files(root, Path("agent-basics"), generated)
@@ -698,10 +702,11 @@ def check(root: Path) -> bool:
     return not check_diagnostics(root)
 
 
-def check_diagnostics(root: Path) -> tuple[str, ...]:
+def check_diagnostics(root: Path, *, include_codex_root: bool = True) -> tuple[str, ...]:
     expected = _outputs(root)
     normal = _output_difference_details(expected, _existing_outputs(root, expected))
+    diagnostics = tuple(f"{path}: {kind}" for path, kind in normal)
+    if not include_codex_root:
+        return diagnostics
     codex = _codex_root_difference_details(root, _codex_root_outputs(root, expected))
-    return tuple(f"{path}: {kind}" for path, kind in normal) + tuple(
-        f"{CODEX_PLUGIN_ROOT_TARGET / path}: {kind}" for path, kind in codex
-    )
+    return diagnostics + tuple(f"{CODEX_PLUGIN_ROOT_TARGET / path}: {kind}" for path, kind in codex)

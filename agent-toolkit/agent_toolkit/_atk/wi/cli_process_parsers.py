@@ -28,6 +28,7 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     loop = _atk_help.add_command(sub, "process-loop", **_atk_help.HELP["atk wi process-loop"])
     loop.set_defaults(_target_repo_multiple=False, _target_repo_allow_all=False, _target_repo_resolved_by_consumer=True)
     loop.add_argument("--once", action="store_true", help="1セッションを起動して、終了後に再起動せず終了する。")
+    loop.add_argument("--cli-subscription", action="store_true", help="統括CLIをサブスクリプション接続だけで起動する。")
     loop.add_argument("--no-alerts", action="store_true", help="巡回中のCIおよびIssue・PRの定期確認を停止する。")
     loop.add_argument(
         "--alert-interval",

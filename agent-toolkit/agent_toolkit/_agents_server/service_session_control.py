@@ -45,7 +45,7 @@ from agent_toolkit._agents_server.service_start_requests import (
     note_start_result,
 )
 from agent_toolkit._agents_server.shared_layout import valid_session_id
-from agent_toolkit._common import runtime_environment, session_launchers, session_registry
+from agent_toolkit._common import connection_limit, runtime_environment, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 
 if TYPE_CHECKING:
@@ -299,7 +299,11 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                     await self._check_handoff_send(parent, conversation.manager, identifier)
                 transfer = await run_file_operation(ownership.lookup, identifier, self.directory.parent.parent)
                 if transfer is None:
-                    conversation.caller = dataclasses.replace(caller, credit_shortages=conversation.caller.credit_shortages)
+                    conversation.caller = dataclasses.replace(
+                        caller,
+                        environment=connection_limit.preserve(conversation.caller.environment, caller.environment),
+                        credit_shortages=conversation.caller.credit_shortages,
+                    )
                     conversation.manager._caller_context = conversation.caller
                 else:
                     requesting, _environment, _codex = self.managers.caller_identity(caller, params)

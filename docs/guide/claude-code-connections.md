@@ -7,6 +7,22 @@ Claudeの認証とCodexの認証の所在は、`atk serve`の「設定」→「�
 接続の準備と切替条件を扱う。
 保存するコマンドは[接続の設定例](claude-code-connection-examples.md)を参照。
 
+## 起動ごとに接続を指定する
+
+`opus`・`sonnet`・`fable` と `sol`・`astra`・`terra` では `--subscription`、`--payg`、`--credits` のうち1つで接続を選ぶ。
+たとえば `opus --subscription` から `agents_server` で委譲すると、子・孫ともにClaudeのサブスクリプション接続だけを使う。
+指定した接続が使えない場合は、理由を表示して起動せず、別の製品や接続には切り替えない。
+`--payg` を指定しても、週次予算が0か上限に達していれば起動しない。
+
+- Claudeの月次APIクレジットは、`opus --credits -p '依頼'` のような非対話起動とAgent SDKの委譲で使う。
+  対話起動には適用しない。
+- Codexの `--credits` を使う前に、専用のAPI認証を定義した `model_providers` のIDを `atk config set codex_explicit_credits_provider <ID>` で設定する。
+  サブスクリプション・従量課金と同じproviderは指定できない。
+  自動選択ではこの専用接続を使わない。
+- Codexの `--subscription` はChatGPTログインを指定する。
+  ChatGPTアカウント内でのプラン枠と購入済み利用クレジットの優先順は、OpenAI側のアカウント設定と契約に従う。
+  Codexの `--credits` が指定する専用API接続とは別である。
+
 ## 接続の使い分け
 
 設定画面では、共有する設定を項目内の「共通」の入力欄で編集する。

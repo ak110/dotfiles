@@ -21,6 +21,7 @@ import contextlib
 import importlib
 import io
 import json
+import logging
 import os
 import pathlib
 import sys
@@ -353,7 +354,13 @@ def _invoke_module(
         if changed or bounded or codex_bounded:
             raw = (json.dumps(response, ensure_ascii=False) + ("\n" if raw.endswith("\n") else "")) if response else ""
     if raw:
-        sys.stdout.write(raw)
+        try:
+            sys.stdout.write(raw)
+            sys.stdout.flush()
+        except OSError as exc:
+            # 一部が出力済みか分からないため、同じ出力先へ診断用のJSONを追加しない。  pyfltr: allow-comment
+            logging.getLogger(__name__).error("フックの応答を標準出力へ書き出せません: %s", exc)
+            return 1
         if response is not None:
             system_message = response.get("systemMessage")
             stop_warnings = (
@@ -366,7 +373,6 @@ def _invoke_module(
                 else []
             )
             if result == 0 and stop_warnings and isinstance(payload, dict) and is_codex_payload(payload):
-                sys.stdout.flush()
                 with contextlib.suppress(Exception):
                     _record_codex_stop_warning(payload)
             # 配送後の状態記録失敗で、同じ応答へ別のJSONを追加しない。
