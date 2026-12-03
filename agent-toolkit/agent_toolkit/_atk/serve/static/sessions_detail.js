@@ -104,11 +104,30 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     kind.className = "event-kind status-chip";
     kind.dataset.state = ({user: "inbox", assistant: "success"})[event.kind] || "";
     const delivery = {delivered: "成功", unavailable: "非対応", rejected: "拒否", unknown: "不明"};
-    kind.textContent = event.kind === "user_report" ? `ユーザーへの報告（${delivery[event.delivery_status]}）` :
-      event.conversationLabel || KIND_LABELS[event.kind] || event.kind;
-    const time = document.createElement("span");
+    if (event.kind === "user_report") {
+      const recipient = document.createElement("span");
+      recipient.className = "report-recipient";
+      recipient.textContent = "ユーザーへの";
+      kind.append(recipient, `報告（${delivery[event.delivery_status]}）`);
+      kind.title = kind.textContent;
+    } else kind.textContent = event.conversationLabel || KIND_LABELS[event.kind] || event.kind;
+    const time = document.createElement("time");
     time.className = "event-time";
-    time.textContent = event.timestamp ? formatTime(event.timestamp) : "時刻なし";
+    if (event.timestamp) {
+      const full = formatTime(event.timestamp);
+      const clock = full.match(/\b\d{2}:\d{2}/)?.[0];
+      const label = document.createElement("span");
+      label.textContent = full;
+      time.append(label);
+      if (clock) {
+        const short = document.createElement("span");
+        short.className = "event-time-short";
+        short.textContent = clock;
+        time.append(short);
+        time.title = full;
+        time.setAttribute("aria-label", full);
+      }
+    } else time.textContent = "時刻なし";
     summary.append(kind, time);
     if (block.dataset.exclusiveEvent) {
       summary.addEventListener("click", event => {
@@ -120,7 +139,9 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     }
     if (event.name && event.kind !== "user_report") {
       const name = document.createElement("span");
+      name.className = "event-name";
       name.textContent = event.name;
+      name.title = event.name;
       summary.append(name);
       decorateWiReferences(name);
     }

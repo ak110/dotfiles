@@ -106,7 +106,12 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_PORT", "54001")
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
-    ordinary_keys = config_settings.MUTABLE_KEY_DEFAULTS.keys() - {"repositories", "claude_auto_reset"}
+    ordinary_keys = config_settings.MUTABLE_KEY_DEFAULTS.keys() - {
+        "repositories",
+        "claude_auto_reset",
+        "progress_report_argv",
+        "progress_report_minutes",
+    }
     rows = page.locator("[data-setting]")
     await playwright.async_api.expect(rows).to_have_count(len(ordinary_keys))
     assert set(await rows.evaluate_all("elements => elements.map(row => row.dataset.setting)")) == ordinary_keys
@@ -250,6 +255,7 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     nav = page.get_by_role("navigation", name="設定の分類")
     await nav.get_by_text("工程別モデル", exact=True).click()
     engine_order = page.locator("[data-engine-order]")
+    await engine_order.locator("summary").click()
     order = engine_order.get_by_label("engine-order")
     await order.select_option("claude-primary")
     execute_row = engine_order.locator('tr[data-engine-order-key="execute_model"]')

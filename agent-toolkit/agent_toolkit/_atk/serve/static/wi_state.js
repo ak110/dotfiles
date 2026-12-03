@@ -1,10 +1,10 @@
 // WI画面の状態・状態集合と要素の識別。
 // エラー表示は既存のError契約に合わせ、error.messageを直接参照する。
-export const KIND_LABELS = {awi: 'AWI', uwi: 'UWI', unknown: '種別不明'};
+export const KIND_LABELS = {awi: 'awi', uwi: 'uwi', unknown: 'unknown'};
 // 確認状態の値ごとの表示名。キーを持たない項目は表示しない。
 export const STATE_LABELS = {
   inbox: 'inbox', processing: 'processing', hold: 'hold', adopted: 'adopted', rejected: 'rejected',
-  cooldown: '再開待ち', answered: '回答済み', unknown: '不明',
+  cooldown: 'cooldown', answered: 'answered', unknown: 'unknown',
   active: 'active', processable: 'processable', all: 'all'
 };
 export const PROCESSABLE_STATES = new Set(['inbox', 'processing']);

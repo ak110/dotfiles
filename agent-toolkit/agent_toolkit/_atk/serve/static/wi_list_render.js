@@ -29,22 +29,10 @@ export function entryStateText(entry) {
   return STATE_LABELS[displayState(entry)] || STATE_LABELS.unknown;
 }
 
-const BLOCKED_LABELS = new Map([
-  ['frontmatter-broken', '項目の情報に不備'],
-  ['branch-unregistered', '系統が未登録'],
-  ['invalid-cooldown', '再開日時が不正'],
-  ['invalid-dependency', '依存先の指定が不正'],
-  ['missing-dependency', '依存先が見つからない'],
-  ['self-dependency', '自身への依存'],
-  ['cyclic-dependency', '依存先が循環'],
-  ['dependency-unmet-internal', '依存先の処理待ち'],
-  ['dependency-unmet-external', '着手条件待ち'],
-]);
-
 function blockedLabel(entry) {
-  if (entry.waiting_for_answer === true) return '回答待ち';
+  if (entry.waiting_for_answer === true) return 'waiting_for_answer';
   if (!entry.blocked_reason || entry.blocked_reason === 'cooldown-until') return '';
-  return BLOCKED_LABELS.get(entry.blocked_reason) || '着手不可';
+  return entry.blocked_reason;
 }
 
 function updateEntryStateDisplay(entry, button, badge, cooldown) {
@@ -52,7 +40,7 @@ function updateEntryStateDisplay(entry, button, badge, cooldown) {
   const label = entryStateText(entry);
   badge.textContent = label;
   badge.dataset.cooldown = String(state === 'cooldown');
-  const deadline = state === 'cooldown' ? `解除日時: ${formatDisplayTime(entry.cooldown_until)}` : '';
+  const deadline = state === 'cooldown' ? formatDisplayTime(entry.cooldown_until) : '';
   if (deadline) {
     badge.title = deadline;
     cooldown.setAttribute('datetime', entry.cooldown_until);
@@ -65,9 +53,9 @@ function updateEntryStateDisplay(entry, button, badge, cooldown) {
   button.setAttribute(
     'aria-label',
     [entry.filename, entry.target_repo || '対象なし', KIND_LABELS[entry.kind] || KIND_LABELS.unknown,
-      label, badge.title, blockedLabel(entry), entry.plan ? '計画あり' : '', entry.target_branch ? `系統 ${entry.target_branch}` : '',
-      entry.important === true ? '重要' : '',
-      entry.kind === 'uwi' && entry.answered === false ? '未回答' : '', entry.summary || '要約なし']
+      label, badge.title, blockedLabel(entry), entry.plan ? 'plan' : '', entry.target_branch ? `系統 ${entry.target_branch}` : '',
+      entry.important === true ? 'important' : '',
+      entry.kind === 'uwi' && entry.answered === false ? 'unanswered' : '', entry.summary || '要約なし']
       .filter(Boolean).join('、')
   );
 }
@@ -141,13 +129,9 @@ function renderEntry(entry) {
   const summary = entryTitle(entry);
   const filename = appendCell(item, 'filename-cell');
   button.textContent = entry.filename;
-  const modified = document.createElement('time');
-  modified.className = 'row-update-time secondary-text';
-  if (entry.updated_at) modified.setAttribute('datetime', entry.updated_at);
-  modified.textContent = `更新: ${formatDisplayTime(entry.updated_at, {unknown: '—'})}`;
-  filename.append(button, modified);
-  const kind = appendTextCell(item, 'entry-kind', KIND_LABELS[entry.kind] || KIND_LABELS.unknown);
+  filename.append(button);
   const status = appendCell(item, 'status-cell');
+  const kind = appendTextCell(item, 'entry-kind', KIND_LABELS[entry.kind] || KIND_LABELS.unknown);
   const targetRepo = appendTextCell(item, 'target-repo-cell', targetRepoDisplay(entry.target_repo));
   if (entry.target_repo) {
     targetRepo.title = entry.target_repo;
@@ -164,7 +148,7 @@ function renderEntry(entry) {
   if (entry.important === true) {
     const important = document.createElement('span');
     important.className = 'status-chip attention-badge important-badge';
-    important.textContent = '重要';
+    important.textContent = 'important';
     important.dataset.state = 'warning';
     status.append(important);
   }
@@ -184,14 +168,14 @@ function renderEntry(entry) {
   if (entry.plan) {
     const plan = document.createElement('span');
     plan.className = 'status-chip plan-badge';
-    plan.textContent = '計画あり';
+    plan.textContent = 'plan';
     status.append(plan);
   }
   if (unanswered) {
     const attention = document.createElement('span');
     attention.className = 'status-chip attention-badge unanswered-badge';
     attention.dataset.state = 'warning';
-    attention.textContent = '未回答';
+    attention.textContent = 'unanswered';
     status.append(attention);
   }
   const cooldown = document.createElement('time');

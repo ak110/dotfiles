@@ -339,7 +339,7 @@ async def test_agent_screen_always_excludes_terminated_without_result(screen_har
     expect = playwright.async_api.expect
     await expect(screen.get_by_role("checkbox")).to_have_count(0)
     await expect(screen.get_by_role("heading", name="確認が必要なホスト")).to_have_count(0)
-    await expect(screen.get_by_role("heading", name="ホスト別の稼働状況")).to_be_visible()
+    await expect(screen.get_by_role("heading", name="ホスト別の稼働状況")).to_have_count(0)
 
 
 @pytest.mark.asyncio(loop_scope="session")

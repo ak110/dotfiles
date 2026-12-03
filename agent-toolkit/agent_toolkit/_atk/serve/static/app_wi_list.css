@@ -87,7 +87,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-inline-size: min(var(--workspace-width), 72rem);
+  max-inline-size: var(--task-workspace-width);
 }
 #screen-wi .entry-heading-meta {
   margin-inline-end: auto;
@@ -209,12 +209,20 @@
 #screen-wi #loading-indicator { flex: 0 0 auto; }
 #screen-wi .wi-table-scroll { overflow-x: auto; }
 #screen-wi .wi-table-scroll-hint { display: none; padding-inline: var(--space-3); }
-@media (max-width: 38rem) {
-  #screen-wi .entry-pane:has(.entry-row) .wi-table-scroll-hint { display: block; }
-}
 #screen-wi .wi-entry-table {
   display: grid;
   grid-template-columns: max-content max-content max-content max-content minmax(8rem, 1fr) auto;
+}
+@media (max-width: 38rem) {
+  #screen-wi .entry-pane:has(.entry-row) .wi-table-scroll-hint { display: block; }
+  #screen-wi .wi-entry-table {
+    grid-template-columns: min(16rem, calc(100vw - 7rem)) max-content max-content
+      max-content minmax(8rem, 1fr) auto;
+  }
+  #screen-wi .entry-row > .filename-cell {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 #screen-wi :is(.wi-entry-head, .entry-list, .entry-row) {
   display: grid;
@@ -238,19 +246,18 @@
 #screen-wi .entry-row:has(.entry-select[data-unanswered-uwi="true"]) {
   box-shadow: inset var(--wi-row-rail) 0 var(--color-warning);
 }
-#screen-wi .entry-select { color: var(--color-text); text-decoration: none; }
+#screen-wi .entry-select { color: var(--color-text); font-size: var(--font-size-body); font-weight: var(--weight-label); text-decoration: none; }
 #screen-wi .entry-select::after { content: ""; position: absolute; inset: 0; }
 #screen-wi :is(.summary-cell a, .entry-copy) { position: relative; }
 #screen-wi .entry-row:hover { background: var(--color-normal-hover); }
 #screen-wi .entry-row:has([aria-current="true"]) { background: var(--color-primary-quiet); }
 #screen-wi :is(.wi-entry-head, .entry-row) > span:not(.row-copy-cell) { padding-inline-end: var(--space-2); }
-#screen-wi .summary-cell { min-inline-size: 0; font-weight: var(--weight-label); }
+#screen-wi .summary-cell { min-inline-size: 0; }
 #screen-wi .status-cell { display: flex; align-items: center; gap: var(--space-1); }
 #screen-wi :is(.filename-cell, .target-repo-cell, .status-cell) {
   font-size: var(--font-size-small);
   white-space: nowrap;
 }
-#screen-wi .row-update-time { display: block; }
 #screen-wi .wi-display-mode label:has(:focus-visible) {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;

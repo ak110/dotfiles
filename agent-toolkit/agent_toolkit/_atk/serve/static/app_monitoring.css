@@ -109,6 +109,9 @@
 }
 
 .metric-row[data-stale] .metric-track progress { --metric-fill: var(--color-secondary-text); }
+.metric-quota-group > h4 { margin-block: var(--space-3) var(--space-1); }
+.metric-quota-group > .metric-row { padding-block: var(--space-2); }
+.metric-quota-group > .metric-row > h5 { margin-block: 0 var(--space-1); }
 .metric-row .metric-unavailable { font-weight: var(--weight-label); }
 .metric-row .metric-track { margin-block-start: var(--space-2); }
 .metric-row .metric-track:has(.metric-marker) {
@@ -131,10 +134,11 @@
   inset-inline-start: var(--metric-marker-position);
   border-inline-start: 2px solid var(--color-text);
 }
-.metric-row .metric-scale {
-  text-align: end;
-  font-size: var(--font-size-small);
+#usage-workspace .monitor-overview {
+  margin-block-end: var(--space-3);
+  padding-block: 0 var(--space-2);
 }
+#usage-workspace .monitor-list-heading { justify-content: flex-end; margin-block-end: 0; }
 
 @media (max-width: 480px) {
   .metric-row > .metric-details {

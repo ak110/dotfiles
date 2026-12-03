@@ -151,8 +151,9 @@ export function createSettingsView({content, navigation, actions}) {
       const target = element("section");
       target.id = `settings-group-${id}`;
       const header = element("header", "", "settings-section-heading");
-      header.append(element("h3", title, "page-heading"));
-      const link = element("a", "?", "settings-guide");
+      target.setAttribute("aria-label", title);
+      const link = element("a", "", "settings-guide");
+      link.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-circle-help"></use></svg>';
       link.href = GUIDE + url;
       link.setAttribute("aria-label", `${title}のガイド`);
       link.title = `${title}のガイド`;
@@ -729,10 +730,13 @@ export function createSettingsView({content, navigation, actions}) {
     if (!engineOrderBlock) {
       engineOrderBlock = element("div", "", "settings-engine-orders");
       sections.get("models").append(engineOrderBlock);
-      const item = element("div", "", "settings-row settings-engine-order");
+      const item = element("details", "", "settings-row settings-engine-order");
       item.dataset.engineOrder = "";
+      const summary = element("summary");
+      summary.append(element("strong", "engine-order", "settings-row-label"));
+      const rowBody = element("div", "", "settings-row-body");
       const field = element("div", "", "settings-engine-order-field");
-      const label = element("label", "engine-order");
+      const label = element("label", "engine-order", "visually-hidden");
       engineOrderSelect = control([""], false, {"": "未選択"});
       label.htmlFor = engineOrderSelect.id;
       engineOrderSelect.addEventListener("change", () => {
@@ -747,7 +751,8 @@ export function createSettingsView({content, navigation, actions}) {
         return actions.run("", {action: "engine-order", engine_order: name}, output, `${name} を保存しました。`);
       });
       field.append(label, engineOrderSelect, engineOrderApply);
-      item.append(field, engineOrderChanges, output);
+      rowBody.append(field, engineOrderChanges, output);
+      item.append(summary, rowBody);
       engineOrderBlock.append(item);
     }
     const options = ["", ...orders.map(([name]) => name)];
@@ -860,7 +865,7 @@ export function createSettingsView({content, navigation, actions}) {
     const local = data("");
     if (!local?.settings) return;
     for (const key of Object.keys(local.settings)) {
-      if (resetSettings.has(key) || key === "repositories") continue;
+      if (resetSettings.has(key) || key === "repositories" || ["progress_report_argv", "progress_report_minutes"].includes(key)) continue;
       reconcileSetting(key);
     }
     renderEngineOrders();

@@ -78,7 +78,7 @@ async def test_session_list_omits_message_preview(screen_harness: _ScreenHarness
     await first_item.wait_for(state="visible")
 
     listing = await page.locator("#sessions").inner_text()
-    assert "browser-test" in listing
+    await playwright.async_api.expect(first_item.locator(".session-host")).to_have_text("browser-test")
     assert "Claudeの発話" not in listing
     assert "Codexの発話" not in listing
     await first_item.click()
@@ -189,14 +189,15 @@ async def test_session_details_open_run_skill_goal(screen_harness: _ScreenHarnes
 )
 async def test_session_screen_lists_and_renders_both_engines(screen_harness: _ScreenHarness) -> None:
     harness = screen_harness
+    harness.page.set_default_timeout(3_000)
     await harness.page.goto(harness.base_url + "/sessions")
 
     items = harness.page.locator("#sessions .session-item")
     await items.nth(1).wait_for(state="visible")
     assert await items.count() == 2
     listing = await harness.page.locator("#sessions").inner_text()
-    assert "browser-test" in listing
-    assert "/home/aki/proj" in listing
+    await playwright.async_api.expect(items.first.locator(".session-host")).to_have_text("browser-test")
+    assert "aki/proj" in listing
     assert "Claudeの発話" not in listing
     assert "11111111-2222-3333-4444-555555555555" not in listing
 
@@ -247,11 +248,11 @@ async def test_session_screen_lists_and_renders_both_engines(screen_harness: _Sc
           const lineCount = child => {
             const range = document.createRange();
             range.selectNodeContents(child);
-            return range.getClientRects().length;
+            return new Set(Array.from(range.getClientRects(), rect => rect.top)).size;
           };
           const kind = element.querySelector('.event-kind');
           const time = element.querySelector('.event-time');
-          const name = element.querySelector(':scope > span:not([class])');
+          const name = element.querySelector('.event-name');
           const input = element.querySelector('.event-input-summary');
           const inputStyle = getComputedStyle(input);
           return {

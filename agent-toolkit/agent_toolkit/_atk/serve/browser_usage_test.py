@@ -77,11 +77,10 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     await expect(screen.locator(".metric-warning")).to_contain_text("上限に達する見込み")
     await expect(screen).to_contain_text("0回")
     await expect(screen).not_to_contain_text("fixture-account")
-    risk = screen.locator("#usage-attention").get_by_role("button", name="Codex · 週 · 第1枠")
-    await risk.press("Enter")
-    await expect(screen.locator(".metric-warning")).to_be_focused()
-    await expect(screen.locator(".metric-warning")).to_be_in_viewport(ratio=1)
-    await expect(screen.get_by_text("計測の詳細", exact=True)).to_have_count(0)
+    await expect(screen.locator("#usage-attention")).to_have_count(0)
+    observation = screen.locator(".metric-row .metric-observation-toggle")
+    await observation.press("Enter")
+    await expect(screen.locator(".metric-row .metric-observation-detail")).to_contain_text("観測時刻:")
     try:
         await screen.get_by_role("button", name="再取得").click()
         button = screen.get_by_role("button", name="再取得")
@@ -314,7 +313,7 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
         await page.set_viewport_size({"width": width, "height": 960})
         await expect(fresh.get_by_role("progressbar", name="週 · 第1枠の使用率")).to_have_attribute("value", "80")
         await expect(fresh.get_by_text("期間の経過 50%", exact=True)).to_be_visible()
-        await expect(fresh.get_by_text("1目盛り＝1日", exact=True)).to_be_visible()
+        await expect(fresh.locator(".metric-tick")).to_have_count(6)
         await expect(fresh.locator(".metric-tick")).to_have_count(6)
         await expect(fresh.get_by_text("次回リセット", exact=True)).to_be_visible()
         await expect(screen.get_by_text("2026-11-28(土) 06:00", exact=False)).to_have_count(1)
@@ -340,13 +339,10 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
         await expect(explanation).to_be_hidden()
         await expect(stale.get_by_role("progressbar", name="週 · 全体の前回の使用率")).to_have_attribute("value", "32")
         await expect(expired.get_by_text("前回のリセット予定")).to_be_visible()
-        await expect(expired.get_by_text("使用率不明", exact=True)).to_be_visible()
-        await expired.locator("summary[data-warning]").press("Enter")
-        await expect(expired.locator(".metric-observation-detail")).to_have_text(
+        await expect(expired.locator(".metric-unavailable")).to_have_text(
             re.compile(r"リセット予定時刻を過ぎています。観測時刻: \d{4}-")
         )
-        await expired.locator("summary[data-warning]").press("Enter")
-        await expect(unknown.get_by_text("使用率不明", exact=True)).to_be_visible()
+        await expect(unknown.locator(".metric-unavailable")).to_contain_text("使用率の値を取得できません")
         for unavailable in (expired, unknown):
             await expect(unavailable.get_by_role("progressbar")).to_have_count(0)
 
