@@ -31,6 +31,7 @@
    - lc・gvのLinuxレーンは`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「lc・gvのLinuxレーンを準備する」で依存と既存フックを確かめ、準備の観測結果を`環境構築`へ載せる。
    - 境界や先行条件を更新した場合は、関係する担当へ既存の追送の経路で更新した選定結果の所在と差分を渡す（既存の追送で足り、専用の同期状態や常時のポーリングは不要である）。
    - `所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`は初回の起動の入力で渡し、起動の直後に追送しない。
+     巡回の統合先は `atk lane create --integration-worktree` が返した `integration_worktree` と `base_branch` の組を使う。
      `レーン開始時刻`は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」手順6に従って記録する。
    - 初回の起動時の各AWIの再開位置は選定結果から読ませ、担当全体の`再開位置`は中断した同じ担当を再開する場合だけ渡す。
    - WIごとの`担当モデル`は選定結果に保持し、WIの実装指定をレーン担当の`model_type`へ渡さない。
