@@ -17,6 +17,76 @@ from agent_toolkit._testing.plugin_environment_support import prepare_plugin_env
 _SET_AWIS = ("20260831-000000-101.md", "20260831-000000-102.md", "20260831-000000-103.md")
 
 
+@pytest.mark.parametrize(
+    ("case", "diagnostic"),
+    [
+        ("prior", ""),
+        ("legacy-month", ""),
+        ("saved-plans", ""),
+        ("saved-lists", ""),
+        ("new", "余剰="),
+        ("duplicate", "計画間で関連WIが重複"),
+        ("unplanned", "余剰="),
+        ("absent", "余剰="),
+        ("foreign-lane", "余剰="),
+        ("foreign-worktree", "先行計画の対象リポジトリが異なる"),
+        ("missing", "欠落="),
+        ("added", "--added-wi"),
+    ],
+)
+def test_cli_keeps_planned_resume_in_prior_only(repo, monkeypatch, case, diagnostic):
+    work_dir, _base = repo
+    new_wi = _SET_AWIS[0]
+    resume = _write_set_plan(work_dir, "resume.md", _RESUMED_AWI)
+    saved_reference = {
+        "legacy-month": "2026/10/01-0100_resume.md",
+        "saved-plans": "plans/2026/10/01-0100_resume.md",
+        "saved-lists": "wi-processing-lists/2026/10/01-0100_resume.md",
+    }.get(case)
+    if saved_reference is not None:
+        stored = work_dir / "private-notes" / (f"plans/{saved_reference}" if case == "legacy-month" else saved_reference)
+        stored.parent.mkdir(parents=True)
+        stored.write_bytes(resume.read_bytes())
+    prior = _write_set_plan(work_dir, "prior.md", _RESUMED_AWI)
+    if case == "foreign-worktree":
+        prior_body = prior.read_text(encoding="utf-8")
+        prior.write_text(prior_body.replace(str(work_dir), str(work_dir / "other")), encoding="utf-8")
+    new = work_dir / "new.md"
+    names = (new_wi, _RESUMED_AWI) if case in {"new", "added"} else (new_wi,)
+    new.write_text(
+        _plan_fixture.eight_section_plan(repo=work_dir, related_wi=tuple((name, "要求") for name in names)).replace(
+            _plan_fixture.WI_FILES[0][0], new_wi
+        ),
+        encoding="utf-8",
+    )
+    extra_wis = _SET_AWIS[1:2] if case == "missing" else ()
+    resume_value = (
+        "反映後の観測だけが残る（再開記録: AWI本文、計画: 計画なし）"
+        if case == "unplanned"
+        else str(work_dir / "absent.md")
+        if case == "absent"
+        else f"反映後の観測だけが残る（再開記録: AWI本文、計画: {saved_reference}）"
+        if saved_reference is not None
+        else str(resume)
+    )
+    decisions = _set_decisions(new_wi, *extra_wis)
+    decisions.append(
+        {"WI": _RESUMED_AWI, "レーン": "lane-02" if case == "foreign-lane" else "lane-01", "再開位置": resume_value}
+    )
+    args = ["--prior-plan", str(prior)]
+    if case == "duplicate":
+        args.extend(("--prior-plan", str(resume)))
+    if case == "added":
+        args.extend(("--added-wi", _RESUMED_AWI))
+    code, error = _run_set_cli(work_dir, monkeypatch, [new], decisions, *args)
+    assert code == bool(diagnostic), error
+    assert diagnostic in error
+    if diagnostic == "余剰=":
+        assert f"余剰=['{_RESUMED_AWI}']" in error
+    if case in {"prior", "duplicate", "foreign-worktree", "missing"}:
+        assert f"余剰=['{_RESUMED_AWI}']" not in error
+
+
 def _write_set_plan(work_dir: pathlib.Path, name: str, awi: str, *, padding: int = 0) -> pathlib.Path:
     content = _plan_fixture.eight_section_plan(repo=work_dir.resolve(), related_wi=((awi, "分割した要求"),)).replace(
         _plan_fixture.WI_FILES[0][0], awi

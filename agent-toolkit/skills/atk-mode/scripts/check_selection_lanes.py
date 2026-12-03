@@ -4,7 +4,6 @@ import collections.abc
 import graphlib
 import os
 import pathlib
-import re
 import typing
 
 import selection_contract
@@ -22,12 +21,6 @@ from check_selection_common import (
     Violation,
     _string_list,
 )
-
-_OBSERVATION_PLAN_RE = re.compile(r"計画:\s*(.+?)）?\s*$")
-
-
-_ABSOLUTE_PLAN_RE = re.compile(r"(?:^|(?<=\s))`?((?:/|[A-Za-z]:[/\\]|\\\\)[^`\r\n]+?\.md)(?=$|[`\s、。）])")
-
 
 _NEXT_CORRECTION = (
     "最上位の`見込みの補正`へ実装係数・統合係数・共有待ち秒数・参照した記録・除外した記録を、"
@@ -180,23 +173,8 @@ def _completion_estimate(costs: list[dict[str, object]], shared_wait: float) -> 
     return sum(longest + integration for longest, integration in stages.values()) + shared_wait
 
 
-def _resume_plan_path(value: object) -> str | None:
-    if not isinstance(value, str) or not value.strip() or value.strip() in {_LANE_NONE, "計画なし"}:
-        return None
-    observation = _OBSERVATION_PLAN_RE.search(value) if value.startswith("反映後の観測だけが残る") else None
-    candidate = observation.group(1).strip().strip("`") if observation is not None else None
-    if candidate == "計画なし":
-        return None
-    if candidate is None:
-        matched = _ABSOLUTE_PLAN_RE.search(value)
-        candidate = matched.group(1) if matched is not None else None
-    if candidate is None:
-        return None
-    return candidate
-
-
 def _resume_plan_reference(value: object) -> tuple[str, pathlib.Path | None] | None:
-    candidate = _resume_plan_path(value)
+    candidate = _selection.resume_plan_path(value)
     if candidate is None:
         return None
     notes = locations.private_notes_root().absolute()
@@ -204,13 +182,7 @@ def _resume_plan_reference(value: object) -> tuple[str, pathlib.Path | None] | N
     if not path.is_absolute():
         if pathlib.PureWindowsPath(candidate).is_absolute() or pathlib.PurePosixPath(candidate).is_absolute():
             return candidate, None
-        portable = candidate.removeprefix(locations.PORTABLE_PLAN_PREFIX)
-        relative = pathlib.PurePosixPath(portable.removeprefix("private-notes/"))
-        if relative.is_absolute() or ".." in relative.parts or not relative.parts:
-            raise ValueError(f"再開位置の保存パスが不正です: {candidate}")
-        if relative.parts[0] not in locations.PLAN_DIRECTORIES:
-            relative = pathlib.PurePosixPath(locations.NEW_PLANS_DIRECTORY) / relative
-        path = notes.joinpath(*relative.parts)
+        path = notes.joinpath(*locations.relative_resume_plan_path(candidate).parts)
 
     roots = tuple(
         root
