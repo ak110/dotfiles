@@ -46,7 +46,7 @@ description: >
    選んだ資料や手段が使えないだけなら、同じ検証水準に届く別の手段で進める。
    ユーザーが報告した過去のエージェントの動作で会話IDや文言が分からない時も、尋ねる前に報告の期間と意味から人間の発話と直前の応答を探す。
    手段は`atk run-script session-review-evidence`のカタログ照会で、`--catalog-claude-project`か`--catalog-codex-history`に`--since`と`--observation-boundary`を加える。
-   人間の発話と直前の応答は`--user-events`・`--user-match-regex`・`--with-preceding-assistant`で取り出す。
+   人間の発話と直前の応答は`--user-events`・`--user-match-regex`・`--with-preceding-assistant`で取り出し、保存先のJSONLで確認する。
 3. 案と有力な対案を原要求の目的・理由・程度と比べ、技術とQCDで採否を決める。
    ユーザーが確定した方式で現在の目的・硬い制約を保て、変更を要する実害が観測されていなければ、その方式を維持する。
    前提の説明だけが現物と違う時は、方式を変えずに説明を直す。

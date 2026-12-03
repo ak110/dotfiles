@@ -37,15 +37,24 @@ def saved_report_text(path: pathlib.Path, *, stderr: bool = False) -> str:
     return text
 
 
-def _report_saved(path: pathlib.Path, *, stderr: bool = False) -> None:
-    (sys.stderr if stderr else sys.stdout).write(saved_report_text(path, stderr=stderr))
+def _report_saved(path: pathlib.Path, *, stderr: bool = False) -> int:
+    report = saved_report_text(path, stderr=stderr)
+    (sys.stderr if stderr else sys.stdout).write(report)
+    return AUTO_SAVE_THRESHOLD_BYTES - _utf8_size(report)
 
 
-def _emit(text: str, create_directory: Callable[[], pathlib.Path], *, stderr: bool, save: bool) -> pathlib.Path | None:
+def _emit(
+    text: str,
+    create_directory: Callable[[], pathlib.Path],
+    *,
+    stderr: bool,
+    save: bool,
+    after_save: Callable[[pathlib.Path, int], None] | None = None,
+) -> None:
     stream = sys.stderr if stderr else sys.stdout
     if not save:
         stream.write(text)
-        return None
+        return
     try:
         saved = save_text(text, create_directory, filename="stderr.txt" if stderr else "output.txt")
     except Exception as error:  # noqa: BLE001  # 保存の失敗でも本来の全量と終了を保持する
@@ -55,9 +64,9 @@ def _emit(text: str, create_directory: Callable[[], pathlib.Path], *, stderr: bo
         )
         stream.write(text)
     else:
-        _report_saved(saved, stderr=stderr)
-        return saved
-    return None
+        remaining = _report_saved(saved, stderr=stderr)
+        if after_save is not None:
+            after_save(saved, remaining)
 
 
 def _utf8_size(text: str) -> int:
@@ -104,7 +113,7 @@ def _discard_unused(saved: pathlib.Path, discard_directory: Callable[[pathlib.Pa
 def auto_save(
     create_directory: Callable[[], pathlib.Path],
     *,
-    after_save: Callable[[pathlib.Path], None] | None = None,
+    after_save: Callable[[pathlib.Path, int], None] | None = None,
     force_stdout: bool = False,
     direct_stdout: bool = False,
     discard_directory: Callable[[pathlib.Path], None] | None = None,
@@ -139,13 +148,13 @@ def auto_save(
             if failed and empty:
                 _discard_unused(saved, discard_directory)
             else:
-                _report_saved(saved)
+                remaining = _report_saved(saved)
                 if failed:
                     # 成功時の要約は結果の件数を示す。失敗した本体の出力へ適用すると、
                     # 「0件」のように失敗を結果が無いことと読める表示になる。
                     _report_error_events(saved)
                 elif after_save is not None:
-                    after_save(saved)
+                    after_save(saved, remaining)
             stderr_text = stderr_buffer.getvalue()
             _emit(stderr_text, create_directory, stderr=True, save=_utf8_size(stderr_text) > AUTO_SAVE_THRESHOLD_BYTES)
         else:
@@ -153,7 +162,5 @@ def auto_save(
             if direct_stdout:
                 total = _utf8_size(stdout_buffer.getvalue()) + _utf8_size(stderr_buffer.getvalue())
                 save_stdout, save_stderr = False, bool(stderr_buffer.getvalue()) and total > AUTO_SAVE_THRESHOLD_BYTES
-            emitted = _emit(stdout_buffer.getvalue(), create_directory, stderr=False, save=save_stdout)
-            if emitted is not None and after_save is not None:
-                after_save(emitted)
+            _emit(stdout_buffer.getvalue(), create_directory, stderr=False, save=save_stdout, after_save=after_save)
             _emit(stderr_buffer.getvalue(), create_directory, stderr=True, save=save_stderr)

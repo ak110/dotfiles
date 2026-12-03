@@ -46,6 +46,7 @@ lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 lazy from agent_toolkit._atk.wi import process_loop_state_migration as _process_loop_state_migration
+lazy from agent_toolkit._atk.wi import show as _wi_show
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
 lazy from agent_toolkit._common import private_notes as _private_notes  # noqa: E402
 lazy from agent_toolkit._git import command as _git_command
@@ -226,7 +227,7 @@ def _auto_saves_output(args: argparse.Namespace) -> bool:
 @dataclasses.dataclass(frozen=True)
 class _OutputAsFile:
     applies: Callable[[argparse.Namespace], bool]
-    after_save: Callable[[pathlib.Path], None] | None
+    after_save: Callable[[pathlib.Path, int], None] | None
     reason: str
 
 
@@ -235,7 +236,7 @@ _OUTPUT_AS_FILE_CALLS = (
         applies=lambda args: args.command == "review-audit" and args.review_audit_subcommand == "pending",
         # pendingの保存を使う時に監査moduleを読み込む。
         # pylint: disable-next=unnecessary-lambda
-        after_save=lambda path: _review_audit.summarize_saved_pending(path),
+        after_save=lambda path, _remaining: _review_audit.summarize_saved_pending(path),
         reason="監査担当へ生成元のJSONファイルを渡す。保存後は起動判断に必要な件数と取得状態だけを表示する",
     ),
     _OutputAsFile(
@@ -254,8 +255,8 @@ _OUTPUT_AS_FILE_CALLS = (
             and args.script_name == "session-review-evidence"
             and "--user-events" in args.script_args
         ),
-        after_save=lambda path: _user_events_summary.summarize_saved_user_events(path),  # pylint: disable=unnecessary-lambda  # 保存対象だけ読み込む
-        reason="逐語引用の出所ファイルとしてWI投入担当へ渡す。保存後は発話ごとの記録位置と本文の冒頭を表示する",
+        after_save=lambda path, remaining: _user_events_summary.summarize_saved_user_events(path, remaining),  # pylint: disable=unnecessary-lambda  # 保存対象だけ読み込む
+        reason="逐語引用の出所ファイルとしてWI投入担当へ渡す。保存後は上限内で発話の記録位置と本文の冒頭を表示する",
     ),
 )
 """結果をファイルとして消費する呼び出しの一覧。単発の`wi show`と他の証拠照会はその場で読むため、通常の量の判定に従う。"""
@@ -400,10 +401,9 @@ def main(
         if args.command == "wi" and args.wi_subcommand == "show" and not args.summary_only and args.section is None:
             show_fields = []
 
-            def report_show_fields(_path: pathlib.Path) -> None:
+            def report_show_fields(path: pathlib.Path, remaining: int) -> None:
                 assert show_fields is not None
-                for field in show_fields:
-                    print(field)
+                _wi_show.report_saved_user_fields(path, remaining, show_fields)
 
             after_save = report_show_fields
         with _output_file.auto_save(
