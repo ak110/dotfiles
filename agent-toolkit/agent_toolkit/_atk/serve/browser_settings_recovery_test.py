@@ -1,3 +1,4 @@
+import asyncio
 import copy
 import pathlib
 import threading
@@ -18,6 +19,54 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
 )
 
 pytestmark = [pytest.mark.browser]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_pending_save_blocks_only_the_same_value(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    sent: list[str] = []
+    started = {value: asyncio.Event() for value in ("first-host", "second-host")}
+    release = {value: asyncio.Event() for value in started}
+
+    async def delay_save(route: playwright.async_api.Route) -> None:
+        if route.request.method == "POST":
+            payload = route.request.post_data_json
+            assert isinstance(payload, dict)
+            value = payload["value"]
+            sent.append(value)
+            started[value].set()
+            await release[value].wait()
+        await route.continue_()
+
+    await page.route("**/api/settings", delay_save)
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
+    editor = page.locator('[data-setting="serve_host"]')
+    await _open_setting(editor)
+    field = editor.get_by_label("ローカル")
+    save = editor.get_by_role("button", name="保存", exact=True)
+    expect = playwright.async_api.expect
+    try:
+        await field.fill("first-host")
+        await save.click()
+        await asyncio.wait_for(started["first-host"].wait(), timeout=4)
+        await expect(save).to_be_disabled()
+        await field.press("Enter")
+        await field.fill("second-host")
+        await expect(save).to_be_enabled()
+        await save.click()
+        await expect(save).to_be_disabled()
+        assert sent == ["first-host"]
+        release["first-host"].set()
+        await asyncio.wait_for(started["second-host"].wait(), timeout=4)
+        await expect(field).to_have_value("second-host")
+        await expect(editor.locator("[data-row-result]")).to_have_text("保存中")
+        assert sent == ["first-host", "second-host"]
+    finally:
+        for event in release.values():
+            event.set()
+    await expect(editor.locator("[data-row-result]")).to_contain_text("保存しました: second-host")
+    await expect(page.locator("#settings-unsaved")).to_be_empty()
 
 
 @pytest.mark.asyncio(loop_scope="session")

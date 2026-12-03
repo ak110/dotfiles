@@ -10,6 +10,7 @@ import dataclasses
 import hashlib
 import html as html_lib
 import pathlib
+import re
 import socket
 import threading
 import typing
@@ -299,6 +300,20 @@ async def resolve_source_id(context: PlansContext, host: str, source_id: str, re
     return ""
 
 
+def _review_cell(column: str, value: str) -> str:
+    escaped = html_lib.escape(value)
+    if column != "location" or not any(sep in value for sep in ("/", "\\")):
+        return f"<td>{escaped}</td>"
+    tail = value.replace("\\", "/").rsplit("/", 1)[-1]
+    match = re.fullmatch(r"(.+?)(:\d+(?::\d+)?(?:[-–]\d+)?)", tail)
+    path, line = match.groups() if match else (tail, "")
+    return (
+        '<td><details class="review-path">'
+        f'<summary><span class="review-path-name">…/{html_lib.escape(path)}</span>{html_lib.escape(line)}</summary>'
+        f"<div>{escaped}</div></details></td>"
+    )
+
+
 def review_table_html(text: str) -> str:
     try:
         rows = _review_table_format.display_rows(text)
@@ -309,7 +324,10 @@ def review_table_html(text: str) -> str:
     indices = [_review_table_format.COLUMNS.index(name) for name in order]
     columns = "".join(f'<col class="review-{name}">' for name in order)
     head = "".join(f'<th scope="col">{html_lib.escape(_review_table_format.COLUMN_LABELS[i])}</th>' for i in indices)
-    body = "".join("<tr>" + "".join(f"<td>{html_lib.escape(row[i])}</td>" for i in indices) + "</tr>" for row in rows)
+    body = "".join(
+        "<tr>" + "".join(_review_cell(column, row[index]) for column, index in zip(order, indices, strict=True)) + "</tr>"
+        for row in rows
+    )
     return (
         f'<table class="review-table">\n<colgroup>{columns}</colgroup>\n'
         f"<thead><tr>{head}</tr></thead>\n<tbody>{body}</tbody>\n</table>\n"

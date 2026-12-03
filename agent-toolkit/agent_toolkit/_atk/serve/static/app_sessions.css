@@ -210,6 +210,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+#screen-sessions .kind-tool_call:not([open]) > summary .event-name {
+  flex: 0 0 auto;
+  max-inline-size: 45%;
+}
 #screen-sessions .event:not([open]) > summary :is(.event-name, .event-input-summary):has(a) {
   flex-shrink: 0;
   max-inline-size: 45%;
@@ -484,6 +488,10 @@ body[data-screen="agents"] {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+#session-reading-tools > summary {
+  cursor: pointer;
+  padding-block: var(--space-2);
 }
 .reading-matches:has(output:empty) { display: none; }
 .reading-search, .reading-navigation, .session-detail-meta {

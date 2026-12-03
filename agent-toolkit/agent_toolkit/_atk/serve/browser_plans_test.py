@@ -440,6 +440,15 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     )
     assert widths["full"] == widths["visible"]
     assert min(widths["columns"][:2]) > max(widths["columns"][2:])
+    path = review.locator(".review-path").first
+    await expect(path.locator("summary")).to_have_text("…/actions.py:1")
+    await expect(path.locator("div")).to_be_hidden()
+    assert await review.locator(".review-path summary").nth(1).text_content() == "…/actions.py:2"
+    await expect(review.get_by_role("cell", name="implementation-review").first).to_be_visible()
+    await path.locator("summary").press("Enter")
+    await expect(path.locator("div")).to_have_text("src/long-component/review/actions.py:1")
+    await expect(path.locator("div")).to_be_visible()
+    await path.locator("summary").press("Enter")
     await expect(headers.last).to_have_text("対応不要理由")
     await expect(headers.last).to_be_in_viewport(ratio=0.99)
     await review.focus()

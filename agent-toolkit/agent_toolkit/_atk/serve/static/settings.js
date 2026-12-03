@@ -1,6 +1,6 @@
 import {BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
 import {registerScreen} from "./shell.js";
-import {button, createSettingsView, rowDirty} from "./settings_view.js";
+import {button, createSettingsView, rowDirty, rowSavable, saveKey} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
 const navigation = document.getElementById("settings-nav");
@@ -128,8 +128,8 @@ function enqueue(host, job) {
 }
 
 function showSaving(row) {
-  row.element.toggleAttribute("data-saving", row.pending > 0);
-  if (row.pending > 0) {
+  row.element.toggleAttribute("data-saving", row.pending.size > 0);
+  if (row.pending.size > 0) {
     row.result.setAttribute("role", "status");
     row.result.replaceChildren();
     const progress = document.createElement("span");
@@ -151,10 +151,12 @@ function showResult(row, message, failed) {
 // 保存要求ごとに世代番号を振り、最新の世代の結果だけを入力欄と結果の表示へ反映する。  pyfltr: allow-comment
 function saveRows(rows) {
   for (const row of rows) {
-    const generation = ++row.generation;
     const payload = row.payload();
+    const key = saveKey(payload);
+    if (row.pending.has(key)) continue;
+    const generation = ++row.generation;
     const submitted = row.inputs.map(input => input.value);
-    row.pending++;
+    row.pending.add(key);
     showSaving(row);
     void enqueue(row.host, async () => {
       let message;
@@ -167,7 +169,7 @@ function saveRows(rows) {
         message = error.message;
       }
       await loadHost(row.host, {fresh: true});
-      row.pending--;
+      row.pending.delete(key);
       if (generation !== row.generation) {
         showSaving(row);
         updateUnsaved();
@@ -227,7 +229,9 @@ function filterSettings() {
 
 function updateUnsaved() {
   const dirty = view.records().filter(record => {
-    const unsaved = record.collect().some(rowDirty);
+    const rows = record.collect();
+    const unsaved = rows.some(rowDirty);
+    record.submit.disabled = unsaved && !rows.some(rowSavable);
     record.unsaved.hidden = !unsaved;
     return unsaved;
   });

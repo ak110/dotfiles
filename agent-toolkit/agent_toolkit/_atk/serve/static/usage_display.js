@@ -34,13 +34,29 @@ export function quotaScope(window) {
     window.window_id === "seven_day_overage_included" ? "全体" : window.window_id;
 }
 
+function codexSlot(kind) {
+  return {primary: "第1枠", secondary: "第2枠"}[kind?.replace(/^codex:/, "")];
+}
+
+export function quotaPeriod(seconds) {
+  return seconds === 5 * 3600 ? "5時間" : seconds === 7 * DAY ? "週" : "";
+}
+
+export function quotaRowTitle(window, sharedPeriod) {
+  const period = quotaPeriod(window.duration_seconds);
+  if (window.window_id === "seven_day_overage_included" || !period) return quotaName(window);
+  if (!sharedPeriod) return period;
+  const label = window.engine === "codex" ? codexSlot(window.window_id) : "";
+  return [period, label || window.window_id].filter(Boolean).join(" · ");
+}
+
 export function quotaName(window) {
   const {window_id: kind, scope, duration_seconds: seconds, limit_name: name} = window;
   if (window.engine === "claude" && kind === "seven_day_overage_included") return "週の利用枠（追加利用分を含む）";
-  const period = seconds === 5 * 3600 ? "5時間" : seconds === 7 * DAY ? "週" : "";
+  const period = quotaPeriod(seconds);
   let target = kind;
   if (window.engine === "codex") {
-    const label = {primary: "第1枠", secondary: "第2枠"}[kind?.replace(/^codex:/, "")];
+    const label = codexSlot(kind);
     target = name && name !== kind ? name : label || kind;
   }
   else if (kind === "session" || kind === "weekly_all") target = "全体";
