@@ -15,7 +15,13 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "collect_handoff": {
         "annotations": None,
         "input_schema": {
-            "properties": {"timeout": {"default": 30, "minimum": 0, "maximum": 30, "type": "number"}},
+            "properties": {
+                "timeout": {"default": 30, "minimum": 0, "maximum": 30, "type": "number"},
+                "collection_seq": {
+                    "anyOf": [{"minimum": 1, "maximum": 9_007_199_254_740_991, "type": "integer"}, {"type": "null"}],
+                    "default": None,
+                },
+            },
             "type": "object",
         },
         "output_schema": {"additionalProperties": True, "title": "collect_handoffDictOutput", "type": "object"},
