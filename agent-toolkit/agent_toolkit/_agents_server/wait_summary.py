@@ -60,27 +60,13 @@ def render(rows: Iterable[Mapping[str, Any]], *, reserved_bytes: int = 0, notice
                 if isinstance(action, str) and action.strip():
                     operation = " ".join(action.splitlines())
                     next_actions.append(f"次の操作: session_id={result.get('session_id')} {operation}\n")
-            fields = [
-                f"session_id={result.get('session_id')}",
-                f"label={result.get('label') or 'なし'}",
-                f"status={result.get('status')}",
-                f"agent_message_path={result.get('agent_message_path') or 'なし'}",
-                *(
-                    f"{key}={_summary_value(value)}"
-                    for key, value in result.items()
-                    if key not in _SUMMARY_LEADING_KEYS and key not in _SUMMARY_EXCLUDED_KEYS
-                ),
-            ]
-            unfinished_waits = _unfinished_wait_count(result.get("error"))
-            if unfinished_waits is not None:
-                fields.append(f"unfinished_waits={unfinished_waits}")
-            terminal_lines.append((f"{TERMINAL_LINE_PREFIX}{' '.join(fields)}", _terminal_body(result)))
+            terminal_lines.append((terminal_line(result), _terminal_body(result)))
     overview = _terminal_overview([row for row in rows_seen if row.get("status") in state.TERMINAL_STATUSES])
     notice_line = f"通知: {notice_count}件（session_id: {', '.join(sorted(notice_session_ids))}）\n" if notice_count else ""
     terminal_header = f"終了: {len(terminal_lines)}件\n" if terminal_lines else ""
     notice_file_line = f"{notices_reference}\n" if notice_bodies and notices_reference is not None else ""
     # 全文のファイルが無い通知の本文は、他に読む手段が無いため必須として扱う。  # pyfltr: allow-comment
-    required_notices = "" if notice_file_line else "".join(_body_block(*entry) for entry in notice_bodies)
+    required_notices = "" if notice_file_line else "".join(body_block(*entry) for entry in notice_bodies)
     actions = "".join(next_actions) + overview
     remaining = (
         BODY_BUDGET_BYTES
@@ -174,7 +160,7 @@ def notice_text(rows: Iterable[Mapping[str, Any]]) -> str:
 def _notice_block(session_id: str, notice: Mapping[str, str]) -> str:
     identifier = notice.get("notice_id")
     header = f"通知ID: {identifier}\n" if identifier else ""
-    return header + _body_block(session_id, notice["body"])
+    return header + body_block(session_id, notice["body"])
 
 
 def _notice_bodies(session_id: str, notices: list[Any]) -> list[tuple[str, str]]:
@@ -195,6 +181,24 @@ def terminal_session_ids(text: str) -> set[str]:
     return collected
 
 
+def terminal_line(result: Mapping[str, Any]) -> str:
+    fields = [
+        f"session_id={result.get('session_id')}",
+        f"label={result.get('label') or 'なし'}",
+        f"status={result.get('status')}",
+        f"agent_message_path={result.get('agent_message_path') or 'なし'}",
+        *(
+            f"{key}={_summary_value(value)}"
+            for key, value in result.items()
+            if key not in _SUMMARY_LEADING_KEYS and key not in _SUMMARY_EXCLUDED_KEYS
+        ),
+    ]
+    unfinished_waits = _unfinished_wait_count(result.get("error"))
+    if unfinished_waits is not None:
+        fields.append(f"unfinished_waits={unfinished_waits}")
+    return f"{TERMINAL_LINE_PREFIX}{' '.join(fields)}"
+
+
 def _summary_value(value: object) -> str:
     if isinstance(value, str) and value and not value.startswith('"') and not any(char.isspace() for char in value):
         return value
@@ -213,7 +217,7 @@ def _terminal_body(result: Mapping[str, Any]) -> tuple[str, str] | None:
         return None
 
 
-def _body_block(session_id: str, body: str) -> str:
+def body_block(session_id: str, body: str) -> str:
     block = f"{WAIT_BODY_START_PREFIX}{session_id}\n{body}"
     if body and not body.endswith("\n"):
         block += "\n"
@@ -221,7 +225,7 @@ def _body_block(session_id: str, body: str) -> str:
 
 
 def _body_within(session_id: str, body: str, remaining: int) -> tuple[str, int]:
-    block = _body_block(session_id, body)
+    block = body_block(session_id, body)
     size = _utf8_size(block)
     if size > remaining:
         return "", remaining
