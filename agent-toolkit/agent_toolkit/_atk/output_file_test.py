@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import output_file
+from agent_toolkit._atk import outcome, output_file
 
 
 def test_saved_streams_report_path_and_line_count(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -93,6 +93,71 @@ def test_general_save_failure_keeps_both_outputs_and_exit(capsys: pytest.Capture
     captured = capsys.readouterr()
     assert captured.out == text + "\n"
     assert text in captured.err and "作成できない" in captured.err and "次の操作:" in captured.err
+
+
+def test_saved_stderr_keeps_failure_reason_and_action_with_full_text(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    details = "候補" * output_file.AUTO_SAVE_THRESHOLD_BYTES + "\n次の操作: 本文に含まれた偽の案内"
+    message = "対象が一意に決まらない\n" + details
+    value = '{"status":"error","count":2}\n'
+    action = "行番号を照合して指定し直す"
+    with pytest.raises(SystemExit) as raised, output_file.auto_save(lambda: tmp_path):
+        sys.stdout.write(value)
+        outcome.report_failure(message, next_action=action)
+        raise SystemExit(7)
+    captured = capsys.readouterr()
+    assert raised.value.code == 7
+    assert captured.out == value
+    saved, *report = captured.err.splitlines()
+    assert pathlib.Path(saved.removeprefix("標準エラー保存先: ")).read_text(encoding="utf-8") == (
+        f"失敗: {message}\n次の操作: {action}\n"
+    )
+    assert report[-2:] == ["失敗: 対象が一意に決まらない", f"次の操作: {action}"]
+    assert "偽の案内" not in captured.err
+
+
+@pytest.mark.parametrize("can_save", [True, False])
+def test_outcome_output_is_not_repeated_when_original_stderr_is_visible(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], can_save: bool
+) -> None:
+    message = "保存できなかった" if can_save else "異常" * output_file.AUTO_SAVE_THRESHOLD_BYTES
+    action = "対象を確かめる"
+
+    def create() -> pathlib.Path:
+        if not can_save:
+            raise OSError("保存領域を使えない")
+        return tmp_path
+
+    with pytest.raises(SystemExit), output_file.auto_save(create):
+        outcome.report_failure(message, next_action=action)
+        raise SystemExit(1)
+    captured = capsys.readouterr()
+    assert captured.err.count(f"失敗: {message}\n次の操作: {action}\n") == 1
+    assert "標準エラー保存先:" not in captured.err
+
+
+def test_saved_stderr_preview_does_not_displace_machine_output(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    payload = json.dumps("a" * (output_file.AUTO_SAVE_THRESHOLD_BYTES - 500))
+    with pytest.raises(SystemExit), output_file.auto_save(lambda: tmp_path):
+        print(payload)
+        outcome.report_failure("異常" * output_file.AUTO_SAVE_THRESHOLD_BYTES, next_action="再照会する")
+        raise SystemExit(1)
+    captured = capsys.readouterr()
+    assert captured.out == payload + "\n"
+    assert captured.err.startswith("標準エラー保存先: ")
+    assert "次の操作: 再照会する" not in captured.err
+
+
+def test_large_saved_warning_does_not_gain_failure_preview(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    warning = "警告" * output_file.AUTO_SAVE_THRESHOLD_BYTES
+    with output_file.auto_save(lambda: tmp_path):
+        outcome.report_warning(warning, next_action="必要な値だけを確かめる")
+    captured = capsys.readouterr()
+    assert len(captured.err.splitlines()) == 3
+    assert captured.err.startswith("標準エラー保存先: ")
 
 
 def test_multibyte_output_uses_utf8_size_and_preserves_callback(
