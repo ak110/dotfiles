@@ -94,7 +94,7 @@ MCPサーバー再起動後の継続は継続と復旧の資料（`agent-toolkit
   期限までに戻らなければ同じ指示は再送しない。
 - `atk agents show <session_id>`では宛先・稼働状態と`owner_server_instance`・`queried_server_instance`を確かめる。
   `running`や活動の変化だけでは、追送が届いたか判定しない。
-- 読取権限のある受信側の会話記録があれば、宛先、元の送信時刻、配送された本文を照合する。
+- 読取権限のある受信側のセッション記録があれば、宛先、元の送信時刻、配送された本文を照合する。
   Codexでは、該当する`input_text`の最初の `<atk-auto source="agents-server" kind="delivery">` と最後の `</atk-auto>` の間にある行を比べる。
   自由文なら元の`prompt`、定型指示なら`instruction`の行の後に元の`extra_params`を送った順で`項目名: 値`として並べた本文を使う。
   複数行の値は`項目名:`だけを書いた次の行から、値の各行の前に半角空白を2個付けて比べる。

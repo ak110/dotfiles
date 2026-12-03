@@ -44,7 +44,7 @@ SEND_MESSAGE_DESCRIPTION = """実行中turnへ追加指示を送り、終了済�
 保持中の終了済み担当への追送が起動枠を待つ間に上限に達した場合は、未配送なので同じ指示を再送できる。
 MCP接続が維持されていれば、管理サービスの生存確認に応答がなくても、同じ追送の応答が期限内に戻ればその結果を返す。
 未確定なら同じ指示を再送せず、`atk agents show <session_id>`で宛先・所有・稼働状態を確かめる。
-読取権限のある受信側の会話記録で、宛先、送信時刻、agents_serverの配送ブロック内の本文が一意に一致する場合だけ到着と判定する。
+読取権限のある受信側のセッション記録で、宛先、送信時刻、agents_serverの配送ブロック内の本文が一意に一致する場合だけ到着と判定する。
 Codexでは`input_text`の最初の `<atk-auto source="agents-server" kind="delivery">` から最後の `</atk-auto>` の内側を使う。
 定型指示の照合は`instruction`だけでなく`extra_params`や`supplement`も含める。
 組み立て方は`agent-toolkit:delegate/references/delegation-wait-anomalies.md`の「追送の配送が未確定の場合」を参照する。
