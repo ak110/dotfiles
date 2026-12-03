@@ -11,7 +11,7 @@ from agent_toolkit._common import completion_exit, session_state
 from agent_toolkit._common import transcript as _transcript
 from agent_toolkit._common.periodic_recheck import PERIODIC_RECHECK_PROMPT
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING
-from agent_toolkit._hooks import agents_server_session_advisor, clock_claims, stop, timing
+from agent_toolkit._hooks import agents_server_session_advisor, clock_claims, notice, stop, timing
 from agent_toolkit._hooks import background_tasks as _background_tasks
 from agent_toolkit._hooks import transcript_scan as _transcript_scan
 from agent_toolkit._testing.helpers import _write_transcript, repl_send_to_user_entries
@@ -370,21 +370,32 @@ def test_queued_notifications_warn_without_discarding_answer(
             {"type": "queue-operation", "operation": "enqueue", "content": notification},
         ],
     )
-    payload = json.dumps(
-        {
-            "session_id": "queued-stop",
-            "transcript_path": str(transcript),
-            "stop_hook_active": stop_hook_active,
-            "background_tasks": [],
-        }
-    )
+    session_id = "afc6416d-24b0-4d45-8601-c58982ee932b"
+    payload = {
+        "hook_event_name": "Stop",
+        "session_id": session_id,
+        "transcript_path": str(transcript),
+        "stop_hook_active": stop_hook_active,
+        "background_tasks": [],
+    }
 
-    result = stop.evaluate(payload)
+    unsent = stop.evaluate(json.dumps(payload))
+    assert output_file in notice.output_text(unsent)
+    assert not session_state.read_state(session_id).get("queued_notification_notified_ids")
 
-    assert result["systemMessage"] == "ユーザー宛て通知"
-    assert "decision" not in result and "continue" not in result
-    assert output_file in str(result["hookSpecificOutput"])
-    assert output_file not in str(stop.evaluate(payload))
+    delivered = _run_hook_in_process("stop", payload)
+    assert delivered.returncode == 0
+    response = json.loads(delivered.stdout)
+    assert response["systemMessage"] == "ユーザー宛て通知"
+    assert "decision" not in response and "continue" not in response
+    assert output_file in notice.output_text(response)
+
+    repeated = _run_hook_in_process("stop", payload)
+    assert repeated.returncode == 0
+    response = json.loads(repeated.stdout)
+    assert response["systemMessage"] == "ユーザー宛て通知"
+    assert "decision" not in response and "continue" not in response
+    assert output_file not in notice.output_text(response)
 
 
 def test_stop_checks_pending_delegation_before_plain_completion(monkeypatch):
