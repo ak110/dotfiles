@@ -5,7 +5,9 @@ import pathlib
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from agent_toolkit import atk
@@ -336,12 +338,37 @@ def test_owner_consumer_hold_and_external_use_each_protect(repo, scan_processes,
     _wait_gone(identity)
     with monkeypatch.context() as patch:
         patch.setattr(lane_activity, "_external_process_paths", scan_processes)
-        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=trial.path) as reader:
+        argv = [sys.executable, "-c", "import time; print('ready', flush=True); time.sleep(60)", str(trial.path)]
+        with subprocess.Popen(argv, cwd=trial.path, stdout=subprocess.PIPE, text=True, encoding="utf-8") as reader:
             try:
-                assert "使用中" in _retry()[0].reason
+                assert reader.stdout is not None and reader.stdout.readline().strip() == "ready"
+                process = psutil.Process(reader.pid)
+                observed = SimpleNamespace(
+                    pid=reader.pid, info=process.as_dict(attrs=["username"]), cwd=process.cwd, cmdline=process.cmdline
+                )
+                patch.setattr(psutil, "process_iter", lambda _attrs: iter((observed,)))
+                reason = _retry()[0].reason
+                assert reason in {
+                    f"外部プロセスが使用中: pid={reader.pid}",
+                    f"外部プロセスが資源を参照中: pid={reader.pid}",
+                }
             finally:
                 reader.terminate()
     assert _retry() == [trial_worktree.Result(trial.path, True)]
+
+
+def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_processes, monkeypatch):
+    trial = trial_worktree.create(repo, _target())
+
+    def unreadable():
+        raise psutil.AccessDenied(42)
+
+    info = {"username": psutil.Process().username()}
+    unrelated = SimpleNamespace(pid=41, info=info, cwd=lambda: str(repo), cmdline=list)
+    unknown = SimpleNamespace(pid=42, info=info, cwd=unreadable, cmdline=unreadable)
+    monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((unrelated, unknown)))
+    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+    assert trial_worktree.finish(trial.id) == trial_worktree.Result(trial.path, True)
 
 
 @pytest.mark.parametrize("source", ["cwd", "argv"])

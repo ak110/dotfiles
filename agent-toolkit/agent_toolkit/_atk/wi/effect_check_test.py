@@ -18,14 +18,14 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import background_sync, effect_check, frontmatter, readiness, sync
 from agent_toolkit._atk.wi.mutations import targets
 from agent_toolkit._common.windows_job import WindowsJob, start_owned_process
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, isolation
 from agent_toolkit._testing.wi_entry_files import entry_path, write_awi, write_uwi
 
 _SYNC_WORKER_TIMEOUT = 30
 
 
 @pytest.fixture(name="sync_workers")
-def _sync_workers(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[subprocess.Popen]]:
+def _sync_workers(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Iterator[list[subprocess.Popen]]:
     workers: list[subprocess.Popen] = []
 
     with contextlib.ExitStack() as stack:
@@ -41,6 +41,7 @@ def _sync_workers(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[subprocess.P
         worker_subprocess = types.SimpleNamespace(**vars(subprocess))
         worker_subprocess.Popen = start
         monkeypatch.setattr(background_sync, "subprocess", worker_subprocess)
+        isolation.allow_owned_background_sync(monkeypatch, tmp_path)
         try:
             yield workers
         finally:

@@ -19,11 +19,13 @@ def _step(job):
     return steps[0]
 
 
-def _command(body, prefix):
-    lines = [line.strip() for line in body.replace("\\\n", " ").splitlines() if line.strip().startswith(prefix)]
-    if len(lines) != 1:
+def _command(body, prefix, *, exclude_option=None):
+    commands = [shlex.split(line) for line in body.replace("\\\n", " ").splitlines() if line.strip().startswith(prefix)]
+    if exclude_option is not None:
+        commands = [command for command in commands if not any(arg.startswith(exclude_option) for arg in command)]
+    if len(commands) != 1:
         raise ValueError(f"実行行を一つに特定できない: {prefix}")
-    return shlex.split(lines[0])
+    return commands[0]
 
 
 def _root_scope(body):
@@ -33,7 +35,7 @@ def _root_scope(body):
     pathspecs = command[4:-2]
     if not pathspecs or not all(re.fullmatch(r"(?::!:)?:?[\w./*?-]+", item) for item in pathspecs):
         raise ValueError("直下のテスト対象の指定が未対応")
-    command = _command(body, "uv run --frozen pytest ")
+    command = _command(body, "uv run --frozen pytest ", exclude_option="--test-shard=")
     if command[-1] != "${targets[@]}" or command.count("--junitxml=$junit") != 1:
         raise ValueError("直下の全体 pytest の形式が未対応")
     options = [item for item in command[4:-1] if item != "--junitxml=$junit"]

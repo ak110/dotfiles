@@ -131,8 +131,7 @@ def test_plugin_version_job_compares_previous_published_commit(workflow_data: di
 
 def test_python_jobs_separate_responsibilities(workflow_data: dict[str, object]) -> None:
     jobs = workflow_jobs(workflow_data)
-    for name in ("python-lint", "pytest-root"):
-        assert "strategy" not in workflow_mapping(jobs[name])
+    assert "strategy" not in workflow_mapping(jobs["python-lint"])
     toolkit = workflow_mapping(jobs["pytest-toolkit"])
     assert workflow_mapping(toolkit["strategy"]) == {"fail-fast": "false", "matrix": {"shard": ["1/3", "2/3", "3/3"]}}
     root = next(
@@ -263,7 +262,7 @@ def test_required_check_display_names(workflow_data: dict[str, object]) -> None:
         "test-linux": "test-linux",
         "test-windows-result": "test-windows",
         "python-lint-result": "python-lint (3.15)",
-        "pytest-root": "pytest (3.15)",
+        "pytest-root-result": "pytest (3.15)",
         "pytest-toolkit-result": "pytest-toolkit (3.15)",
         "rust-lint": "rust-lint",
         "browser-e2e-result": "browser-e2e",
@@ -361,8 +360,9 @@ def test_minimum_git_is_passed_to_normal_pytest(workflow_data: dict[str, object]
     assert settings["path"] == "${{ steps.pytest.outputs.junit }}"
     assert settings["if-no-files-found"] == "error"
     if scope == "直下":
-        assert 'junit="$RUNNER_TEMP/pytest-root-junit.xml"' in command
-        assert settings["name"] == "pytest-root-junit"
+        assert 'junit="$RUNNER_TEMP/pytest-root-junit-$shard.xml"' in command
+        assert '--test-shard="$TEST_SHARD"' in command
+        assert settings["name"] == "${{ steps.pytest.outputs.artifact }}"
     else:
         assert "--maxfail=0" in command
 
@@ -370,6 +370,19 @@ def test_minimum_git_is_passed_to_normal_pytest(workflow_data: dict[str, object]
         assert 'junit="$RUNNER_TEMP/pytest-toolkit-junit-$shard.xml"' in command
         assert 'echo "artifact=pytest-toolkit-junit-$shard"' in command
         assert settings["name"] == "${{ steps.pytest.outputs.artifact }}"
+
+
+def test_root_pytest_result_depends_on_all_shards(workflow_data: dict[str, object]) -> None:
+    jobs = workflow_jobs(workflow_data)
+    root = workflow_mapping(jobs["pytest-root"])
+    result = workflow_mapping(jobs["pytest-root-result"])
+    strategy = workflow_mapping(root["strategy"])
+    assert strategy["fail-fast"] == "false"
+    expression = str(workflow_mapping(strategy["matrix"])["shard"])
+    assert '\'["1/2", "2/2"]\'' in expression and "'[\"1/1\"]'" in expression
+    assert result["needs"] == ["common-ci-owner", "pytest-root"]
+    assert result["if"] == "${{ !cancelled() }}"
+    assert workflow_steps(result)[-1]["run"] == "python3 scripts/ci_result.py"
 
 
 def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workflow_data: dict[str, object]) -> None:

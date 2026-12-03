@@ -24,7 +24,7 @@ import yaml
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_integration, lane_integration_input, lane_records, output_file
-from agent_toolkit._atk.wi import background_sync, sync
+from agent_toolkit._atk.wi import sync
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository
@@ -76,7 +76,6 @@ def _flow(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytes
     )
     git_repository.run_git(repo, "remote", "add", "origin", "https://github.com/test/repo.git")
     git_repository.run_git(repo, "config", "remote.origin.skipFetchAll", "true")
-    monkeypatch.setattr(background_sync, "schedule", lambda *_args, **_kwargs: None)
     return _Flow(tmp_path, repo, notes, capsys)
 
 
