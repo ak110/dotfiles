@@ -32,8 +32,9 @@ description: >
    交代・再開直後や、枠が空いた時は、`agent-toolkit:process-loop/references/orchestrator-runtime.md`「着手可能な未割当の照合」で現行の選定原本とキューを確かめる。
    同じファイルを編集する候補は既存レーンへの合流から比べ、既存レーンに加えられる候補は上限を理由に延期しない。
    通常の担当を起動する前に、下の「後続に使う改善の先行」の要否を判断する。
-3. 終わったレーンの返却を`agent-toolkit:process-wi/references/lane-receipt.md`で検収し、統合をレーン担当へ指示する。
+3. 計画と統合の返却を`agent-toolkit:process-wi/references/lane-receipt.md`で検収し、結論を左右する原本の所在を既存の返答に添える。
    処理中に見つけた不良と配下の報告は`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」で扱い、致命的な不良は区切りを待たせない。
+   WIの起草を任せる時は`agent-toolkit:delegate/roles/add-wi.parent.md`「渡す入力」に従う。
 4. 統合済みで公開できる変更があるか、publish・release_checkの項目を受けたら、process-wiの公開工程の「独立した公開単位」で対象ごとに公開担当を起動し、返却を検収する。
    公開を待つ間もレーンの処理と統合を続ける。
    利用環境のcheckoutが追う系統への公開（その系統へのpushとCIの成功、リリースを追う環境ではリリース）を検収したら、利用環境へ反映する。

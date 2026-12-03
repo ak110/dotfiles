@@ -8,7 +8,7 @@
 
 1. 統合前の確認は、exec-reviewの統合時の完成条件判定で行う。
    レーン担当が完遂できる未達は、delegateの受領の検収として同じ担当へ戻す。
-   レーン担当へ任せる統合の指示と、メイン自身がCLIを実行する場合の検収は`exec`の役割文書と`agent-toolkit:process-wi/references/lane-receipt.md`に従う。
+   レーン担当へ任せる統合の指示と、メイン自身がCLIを実行する場合の検収は`exec`の役割文書と`agent-toolkit:process-wi/references/lane-integration-receipt.md`に従う。
    内部の群の焦点の検証は`agent-toolkit:process-wi/references/implementation.md`「実装」に従う。
    内部の群の独立コンテキストレビューは、exec-reviewの内部の群の起動手順に従う。
    レーン担当は群の保存が終わった順にレビューを始め、全群の完了を待つ一斉の初回レビューは避ける。
@@ -87,7 +87,7 @@ Git統合の後に更新された場合は、すでに成功したGit操作を�
 1. 同じレーン担当のthreadへ競合の解消を指示する（別の修正担当を起こさずに同じ担当で解く）。
    同じthreadを続けられない場合は、delegateの継続と新規起動の判断に従い、新しいレーン担当へ`再開位置`として処理対象WI一覧の絶対パスを渡す。
 2. レーン担当はこの節の最初の手順1〜3を同じthreadで終える。
-3. 新しいHEADで受理した証拠とmanifestを保ち、`agent-toolkit:process-wi/references/lane-receipt.md`の統合前の検収に従って再開させる。
+3. 新しいHEADで受理した証拠とmanifestを保ち、`agent-toolkit:process-wi/references/lane-integration-receipt.md`の統合前の検収に従って再開させる。
    既存の実装OIDの書換えや旧新の対応表は求めない。
 
 ## 統合後の変更範囲の検証の失敗

@@ -244,5 +244,5 @@ def test_compaction_oversized_contract_delivers_location(tmp_path, monkeypatch, 
     )
     context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert work_contract.short_notice(path) in context
-    assert "保存済みのAWIへ移した要求が残っていれば、" in context
+    assert "原本から戻せる履歴を除いてください" in context
     assert "要件" * 10 not in context
