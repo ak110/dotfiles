@@ -1,11 +1,14 @@
 """未配送の完了通知の出力ファイルを案内するStop判定を検証する。"""
 
+import io
 import json
 import pathlib
+import sys
 
 import pytest
 
-from agent_toolkit._common.session_state import update_state
+from agent_toolkit import hook
+from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._hooks import background_tasks as _background_tasks
 from agent_toolkit._hooks import notice, stop
 from agent_toolkit._hooks import queued_notification_advisor as subject
@@ -223,6 +226,48 @@ def test_failed_stop_emission_keeps_new_notice_pending_and_old_notice_quiet(tmp_
     assert stop.main(payload) == 0
     response = json.loads(capsys.readouterr().out)
     assert "retry-task" not in notice.output_text(response) and "already-delivered" not in notice.output_text(response)
+
+
+class _ClosedOnFlush(io.StringIO):
+    def flush(self) -> None:
+        raise BrokenPipeError("応答を送り出す時点で出力先が閉じた")
+
+
+def _run_stop_entry(entry: str, payload: str) -> int:
+    if entry == "module":
+        return stop.main(payload)
+    with (
+        io.TextIOWrapper(io.BytesIO(payload.encode("utf-8")), encoding="utf-8") as stdin,
+        pytest.MonkeyPatch.context() as patch,
+    ):
+        patch.setattr(sys, "stdin", stdin)
+        return hook.main(["stop"])
+
+
+@pytest.mark.parametrize("entry", ("module", "launcher"))
+def test_failed_flush_leaves_notice_pending_for_the_next_stop(tmp_path, monkeypatch, capsys, entry: str) -> None:
+    session = "1cd5480a-92b1-4c1f-8ac5-db1d9d8fa934"
+    transcript = _write_transcript(tmp_path, [_queue("enqueue", _notification("retry-flush"))])
+    payload = json.dumps({"session_id": session, "hook_event_name": "Stop", "transcript_path": str(transcript)})
+    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("queued_notification_advisor",))
+
+    output = _ClosedOnFlush()
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", output)
+        if entry == "module":
+            with pytest.raises(BrokenPipeError, match="出力先が閉じた"):
+                _run_stop_entry(entry, payload)
+        else:
+            assert _run_stop_entry(entry, payload) == 1
+    assert "retry-flush" in notice.output_text(json.loads(output.getvalue()))
+    assert "queued_notification_notified_ids" not in read_state(session)
+    observed = capsys.readouterr()
+    assert not observed.out
+    assert ("出力先が閉じた" in observed.err) is (entry == "launcher")
+
+    assert _run_stop_entry(entry, payload) == 0
+    assert "retry-flush" in notice.output_text(json.loads(capsys.readouterr().out))
+    assert read_state(session)["queued_notification_notified_ids"]["delivered"]
 
 
 @pytest.mark.parametrize(
