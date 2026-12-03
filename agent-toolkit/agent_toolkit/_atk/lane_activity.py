@@ -88,7 +88,7 @@ def observe_read_only_activity(entries: list[git_worktrees.Worktree]) -> ReadOnl
     registry = registry_index.entries(state_paths.state_dir())
     processes: dict[git_worktrees.Worktree, str] = {}
     for path, reason in _external_process_paths():
-        if (owner := git_worktrees.owning_resolved_worktree(path, owners)) is not None:
+        if (owner := git_worktrees.owning_canonical_worktree(path, owners)) is not None:
             processes.setdefault(owner, reason)
     return ReadOnlyActivityInspection(owners, registry, _owners_by_cwd(registry, owners), processes)
 
@@ -205,7 +205,7 @@ def process_activity(worktree: pathlib.Path) -> str | None:
         (
             reason
             for path, reason in _external_process_paths()
-            if git_worktrees.owning_resolved_worktree(path, resolved) == target
+            if git_worktrees.owning_canonical_worktree(path, resolved) == target
         ),
         None,
     )
@@ -231,9 +231,10 @@ def _external_process_paths() -> Iterator[tuple[pathlib.Path, str]]:
             continue
         for argument in argv:
             candidate = pathlib.Path(argument.split("=", 1)[-1])
-            if not candidate.is_absolute():
+            # Windowsではパスの解決がパイプを開く。UNCで予約された共有名 pipe をファイル参照から外す。  # pyfltr: allow-comment
+            drive = candidate.drive.casefold()
+            if not candidate.is_absolute() or (drive.startswith("\\\\") and drive.endswith("\\pipe")):
                 continue
-            # 名前付きパイプ（\\.\pipe\...）など解決できない引数はworktreeを指さない。  # pyfltr: allow-comment
             try:
                 resolved = candidate.resolve()
             except OSError:

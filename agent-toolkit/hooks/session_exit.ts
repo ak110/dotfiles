@@ -5,6 +5,7 @@ import { isMarked, mountPeriodicRecheck, parseCronJobs } from "./periodic_rechec
 
 const SESSION_ID = /^[A-Za-z0-9_-]+$/;
 const ROTATION_REQUEST = /^(rotation:[0-9a-f]{32}:waiting)(?::[0-9]+)?$/;
+const ROTATION_EXIT_TIMEOUT_MS = 75_000;
 
 function isAbsolute(path: string): boolean {
   return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path);
@@ -72,25 +73,32 @@ export async function collectCommonTasks($: EngineInterface): Promise<string | n
     if (marked.length === 0) return null;
     const common = await readCommonPrompt($);
     if (common.prompt === undefined) return cleanupWarning(`共通promptの取得失敗: ${common.error}`);
-    const failures: string[] = [];
-    for (const job of marked) {
-      if (job.prompt !== common.prompt) continue;
-      try {
-        const decision = (await $.tool.check({ tool: "CronDelete", input: { id: job.id } })).decision;
-        if (decision !== "allow") {
-          failures.push(`${job.id}: ${decision}`);
-          continue;
-        }
-        const deleted = await $.tool.call({ tool: "CronDelete", id: job.id });
-        if (deleted.deny !== undefined || deleted.isError === true) failures.push(`${job.id}: ${deleted.deny ?? deleted.text ?? "削除エラー"}`);
-      } catch (error) {
-        failures.push(`${job.id}: CronDelete: ${String(error)}`);
-      }
-    }
-    return failures.length ? cleanupWarning(failures.join("、")) : null;
+    return deleteCommonCrons($, marked.filter((job) => job.prompt === common.prompt), () => true);
   } catch (error) {
     return cleanupWarning(String(error));
   }
+}
+
+async function deleteCommonCrons(
+  $: EngineInterface, jobs: ReturnType<typeof parseCronJobs>, current: () => boolean,
+): Promise<string | null> {
+  const failures: string[] = [];
+  for (const job of jobs) {
+    if (!current()) return null;
+    try {
+      const decision = (await $.tool.check({ tool: "CronDelete", input: { id: job.id } })).decision;
+      if (!current()) return null;
+      if (decision !== "allow") {
+        failures.push(`${job.id}: ${decision}`);
+        continue;
+      }
+      const deleted = await $.tool.call({ tool: "CronDelete", id: job.id });
+      if (deleted.deny !== undefined || deleted.isError === true) failures.push(`${job.id}: ${deleted.deny ?? deleted.text ?? "削除エラー"}`);
+    } catch (error) {
+      failures.push(`${job.id}: CronDelete: ${String(error)}`);
+    }
+  }
+  return failures.length ? cleanupWarning(failures.join("、")) : null;
 }
 
 function isMissing(error: unknown): boolean {
@@ -130,16 +138,68 @@ async function requestRotationExit(
   }
   const verdict = await statePath($, sessionId, "rotation-verdict");
   if (!verdict) return undefined;
+  let active = true;
+  let stage = "Stopの証拠";
+  const current = () => active && unchanged();
+  const approved = async () => current() &&
+    await $.fs.read(verdict) === content && await $.fs.read(request) === content && current();
+  let timer: ReturnType<EngineInterface["clock"]["after"]> | undefined;
+  const expired = new Promise<string>((resolve) => {
+    timer = $.clock.after(ROTATION_EXIT_TIMEOUT_MS, () => {
+      active = false;
+      resolve(`${stage}の応答を確認できなかった（時間切れ）`);
+    });
+  });
+  const checkAndExit = async (): Promise<string | null | undefined> => {
+    try {
+      const snapshot = await $.fs.read(verdict);
+      if (!current()) return undefined;
+      if (snapshot === `unknown:${content}`) {
+        if (await $.fs.read(request) !== content || !current()) return undefined;
+        return "Stopでローカル作業の一覧を確認できなかった。作業が残っていれば完了通知を待ち、残っていないことを確認する";
+      }
+      if (snapshot !== content) return undefined;
+      stage = "CronList";
+      const decision = (await $.tool.check({ tool: "CronList", input: {} })).decision;
+      if (!current()) return undefined;
+      if (decision !== "allow") return `CronList: ${decision}`;
+      const listed = await $.tool.call({ tool: "CronList" });
+      if (!current()) return undefined;
+      if (listed.deny !== undefined) return `CronList: ${listed.deny}`;
+      if (listed.isError === true) return `CronList: ${listed.text ?? "一覧取得エラー"}`;
+      const jobs = parseCronJobs(listed.result).filter((job) => job.durable !== true);
+      if (jobs.length > 0) {
+        stage = "共通cronの照合";
+        const common = await readCommonPrompt($);
+        if (!current()) return undefined;
+        if (common.prompt === undefined) return common.error;
+        if (jobs.some((job) => job.prompt !== common.prompt)) {
+          return "結果監視用と特定できないcronが残っている";
+        }
+        if (!await approved()) return undefined;
+        stage = "CronDelete";
+        const failure = await deleteCommonCrons($, jobs, current);
+        if (failure !== null) return failure;
+      }
+      if (!current()) return undefined;
+      stage = "Stopの証拠の再照合";
+      if (!await approved()) return undefined;
+      stage = "終了要求の記録";
+      await $.fs.write(request, "consumed");
+      if (!current()) return undefined;
+      stage = "/exit";
+      await $.command.run({ command: "exit" });
+      return null;
+    } catch (error) {
+      return isMissing(error) || !current() ? undefined : String(error);
+    }
+  };
   try {
-    if (await $.fs.read(verdict) !== content || !unchanged()) return undefined;
-    const failure = await otherCronFailure($) ?? await collectCommonTasks($);
-    if (await $.fs.read(verdict) !== content || await $.fs.read(request) !== content || !unchanged()) return undefined;
-    if (failure !== null) return failure;
-    await $.fs.write(request, "consumed");
-    if (unchanged()) await $.command.run({ command: "exit" });
-    return null;
-  } catch (error) {
-    return isMissing(error) || !unchanged() ? undefined : String(error);
+    const result = await Promise.race([checkAndExit(), expired]);
+    return unchanged() ? result : undefined;
+  } finally {
+    active = false;
+    timer?.cancel();
   }
 }
 
@@ -281,7 +341,12 @@ export function register(on: On): void {
           const note = changedWarning(
             rotationWarnings, sessionId, error === null ? undefined : runtimeNotices.rotationDeferred({ error }),
           );
-          if (note) $.clock.after(0, async () => { await startNextTurn($, note); });
+          if (note && error !== null) {
+            try {
+              $.ui.toast(`巡回の自動交代を保留: ${error.slice(0, 300)}。理由を解消し、同じ会話で atk agents-exit-session を再実行してください。`);
+            } catch {}
+            $.clock.after(0, async () => { await startNextTurn($, note).catch(() => undefined); });
+          }
         }
       } finally {
         rotationExitActive = false;
