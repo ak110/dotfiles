@@ -138,7 +138,7 @@ def test_rollout_uses_recent_outcome_without_reading_prefix(tmp_path: pathlib.Pa
     ]
     path.write_bytes(prefix + "\r\n".join(map(json.dumps, recent)).encode())
 
-    def unexpected_full_read(_path: pathlib.Path) -> None:
+    def unexpected_full_read(_path: pathlib.Path, *, events_only: bool = False) -> None:
         pytest.fail("直近の上限と終了の記録だけで判定できるのに先頭へ戻った")
 
     monkeypatch.setattr(codex_usage_limit, "_records", unexpected_full_read)
@@ -157,15 +157,41 @@ def test_rollout_recovers_limits_before_recent_part(tmp_path: pathlib.Path) -> N
     assert codex_usage_limit.from_rollout(path) == codex_usage_limit.UsageLimitState(1200, "seven_day")
 
 
+@pytest.mark.parametrize("ignored_lines", [4, 4000])
+def test_rollout_decodes_escaped_events_but_not_unrelated_records(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ignored_lines: int
+) -> None:
+    path = tmp_path / "rollout.jsonl"
+    token = (
+        rb'{"type":"event_\u006dsg","payload":{"type":"token_count","rate_limits":'
+        b'{"primary":{"used_percent":100,"window_minutes":300,"resets_at":1200}}}}'
+    )
+    limited = (
+        rb'{"type":"ignored","type":"\u0065vent_msg","payload":{"type":"task_complete","error":'
+        b'{"codex_error_info":"usage_limit_exceeded"}}}'
+    )
+    path.write_bytes(token + b'\n{"type":"response_item","payload":{}}\n' * ignored_lines + limited)
+    decoded: list[str] = []
+
+    def loads(line: str) -> Any:
+        decoded.append(line)
+        return json.loads(line)
+
+    monkeypatch.setattr(codex_usage_limit, "json", SimpleNamespace(loads=loads))
+    assert codex_usage_limit.from_rollout(path) == codex_usage_limit.UsageLimitState(1200, "five_hour")
+    assert 2 <= len(decoded) <= 3
+    assert all("response_item" not in line for line in decoded)
+
+
 def test_rollout_monitor_rereads_only_when_the_record_changes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "rollout.jsonl"
     path.write_bytes(b'{"type":"ignored"}\n' * 4000)
     read = codex_usage_limit._records  # pylint: disable=protected-access
     scanned: list[pathlib.Path] = []
 
-    def count_read(path: pathlib.Path) -> Iterator[dict[str, Any]]:
+    def count_read(path: pathlib.Path, *, events_only: bool = False) -> Iterator[dict[str, Any]]:
         scanned.append(path)
-        return read(path)
+        return read(path, events_only=events_only)
 
     def now_ns() -> int:
         return path.stat().st_ctime_ns + 3_000_000_000
