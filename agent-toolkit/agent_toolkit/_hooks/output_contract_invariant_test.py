@@ -39,6 +39,10 @@ def _has_direct_output_literal(value: ast.expr) -> bool:
         return isinstance(value.value, str) and bool(value.value.strip())
     if isinstance(value, ast.JoinedStr):
         return any(_has_direct_output_literal(part) for part in value.values)
+    if isinstance(value, ast.IfExp):
+        return _has_direct_output_literal(value.body) or _has_direct_output_literal(value.orelse)
+    if isinstance(value, ast.BoolOp):
+        return any(_has_direct_output_literal(part) for part in value.values)
     if isinstance(value, ast.BinOp):
         return _has_direct_output_literal(value.left) or _has_direct_output_literal(value.right)
     return False
@@ -111,6 +115,20 @@ def test_production_output_has_no_direct_diagnostics_or_unmarked_literals() -> N
 )
 def test_output_invariant_rejects_introduced_bad_output(source: str) -> None:
     assert _output_offenders(source, pathlib.Path("posttooluse.py"))
+
+
+@pytest.mark.parametrize("key", sorted(_MODEL_CONTEXT_KEYS))
+@pytest.mark.parametrize(
+    "expression",
+    [
+        '("未標識の本文" if ready else other) + suffix',
+        '(other if ready else "未標識の本文") + suffix',
+        '(other or "未標識の本文") + suffix',
+    ],
+)
+def test_direct_branch_output_requires_formatting(key: str, expression: str) -> None:
+    source = f'{{"{key}": {expression}}}'
+    assert _output_offenders(source, pathlib.Path("posttooluse.py")) == [1]
 
 
 def test_diagnostic_exception_does_not_allow_unmarked_context() -> None:
