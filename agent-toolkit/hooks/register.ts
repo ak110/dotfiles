@@ -1,12 +1,12 @@
 import type { EngineInterface, Register } from "claude-code";
 
-import { runtimeNotices, sendRouteNotice, startNextTurn } from "./automated_message.ts";
+import { sendRouteNotice } from "./automated_message.ts";
 import { register as registerCompactConversation } from "./compact_conversation.ts";
 import { exitStatePath, register as registerSessionExit } from "./session_exit.ts";
 import { register as registerUsageLimitResume } from "./usage_limit_resume.ts";
 import { questionRoute, recoveryRoute, toolDescription } from "./send_to_user.tsx";
 import { register as registerUIRequests } from "./ui_requests.tsx";
-import { register as registerRuntimeRestart } from "./runtime_restart.ts";
+import { register as registerRuntimeRestart, restoreRuntimeRestart } from "./runtime_restart.ts";
 import { register as registerAgentPanel } from "./agent_panel.ts";
 import { register as registerRuntimeChanges, registerRecoveryTool, restoreRuntimeChange } from "./runtime_changes.ts";
 import { isDelegated } from "./periodic_recheck.ts";
@@ -61,19 +61,7 @@ export const register: Register = (on) => {
     const configured = await $.env.get("CLAUDE_CONFIG_DIR");
     const home = (await $.env.get("HOME")) || (await $.env.get("USERPROFILE"));
     const restart = exitStatePath(sessionId, configured, home, "restart");
-    if (restart) {
-      let waits: { id: string; command: string }[] | undefined;
-      try {
-        const record: unknown = JSON.parse(await $.fs.read(restart));
-        if (record && typeof record === "object" && "phase" in record && record.phase === "pending" && "waits" in record && Array.isArray(record.waits) && record.waits.every((wait) => wait && typeof wait === "object" && typeof wait.id === "string" && typeof wait.command === "string")) waits = record.waits;
-      } catch { /* 初回起動と未完の書込みは再開の証拠にしない。 */ }
-      if (waits !== undefined && !usageLimitSession.delegated) {
-        await $.fs.write(restart, JSON.stringify({ phase: "resumed", waits }));
-        $.clock.after(0, async () => {
-          await startNextTurn($, runtimeNotices.restarted({ waits, recordPath: restart }));
-        });
-      }
-    }
+    if (restart && !usageLimitSession.delegated) await restoreRuntimeRestart($, restart);
     const marker = exitStatePath(sessionId, configured, home, "marker");
     const request = exitStatePath(sessionId, configured, home, "request");
     const recheck = exitStatePath(sessionId, configured, home, "recheck");

@@ -18,9 +18,15 @@ from agent_toolkit._testing.pytest_plugin_support import _run_child_pytest
 # pylint: disable=protected-access
 
 
-@pytest.mark.parametrize("workers", [0, 2])
-def test_cpu_warning_summary_and_gross_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, workers: int) -> None:
-    monkeypatch.setenv("CI", "1")
+@pytest.mark.windows
+@pytest.mark.parametrize(("ci", "workers"), [(False, 0), (True, 0), (True, 2)])
+def test_cpu_warning_summary_and_gross_failure(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ci: bool, workers: int
+) -> None:
+    if ci:
+        monkeypatch.setenv("CI", "1")
+    else:
+        monkeypatch.delenv("CI", raising=False)
     (tmp_path / "conftest.py").write_text(
         "import pathlib, pytest\n"
         "from agent_toolkit._testing import pytest_cpu_budget as p\n"

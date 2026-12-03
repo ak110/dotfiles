@@ -162,7 +162,7 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
 4. 検証・統合・公開の成功を再利用する。
    公開途中なら記録した公開OIDと稼働中のコミット識別子を照合し、未完の工程から続ける。
    dotfilesの公開反映からの再開では、同じ公開操作の記録にある対象ホストの公開OIDと配布経路を対で取得する。
-   `docs/development/operations-services.md`の公開検収手順に沿って、`atk serve versions --published <公開OID> --published-branch <developまたはmaster>`で稼働中のバージョンを検収してから次の公開へ進む。
+   `docs/development/operations-services.md`の公開検収手順に沿って、`atk serve versions --published <公開OID> --published-branch <対象ホストの追跡系統>`で稼働中のバージョンを検収してから次の公開へ進む。
    共有サービスのバージョンと統括のMCP接続は別に検収し、CLIが選ぶ隔離領域だけが更新前のバージョンでも共有側を未反映とは判定しない。
    復元が済むまで引き継ぎ記録を保つ。
    再開直後の追加候補の確認には「取得済み候補の受領」を使う。
