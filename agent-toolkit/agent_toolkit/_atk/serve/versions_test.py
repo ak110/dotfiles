@@ -274,14 +274,15 @@ def test_explicit_route_does_not_treat_an_unmatched_fingerprint_as_other_route(p
     assert "同じOIDのdevelop系統と一致" not in output
 
 
-@pytest.mark.parametrize("has_upstream", (True, False))
+@pytest.mark.parametrize(("has_upstream", "same_oid"), ((True, True), (False, True), (True, False)))
 def test_explicit_route_with_only_serve_reports_oid_without_guessing_its_distribution(
-    publication, capsys, monkeypatch, has_upstream
+    publication, capsys, monkeypatch, has_upstream, same_oid
 ):
     _origin, checkout, published = publication
     if not has_upstream:
         git(checkout, "branch", "--unset-upstream")
-    monkeypatch.setattr(versions, "serve_running", lambda *_: published)
+    other = "0" * 40 if published != "0" * 40 else "1" * 40
+    monkeypatch.setattr(versions, "serve_running", lambda *_: published if same_oid else other)
 
     def unexpected_plugin_check(*_):
         pytest.fail("照合対象外のagents_serverの配布版を取得した")
@@ -291,8 +292,8 @@ def test_explicit_route_with_only_serve_reports_oid_without_guessing_its_distrib
         checkout, published=published, published_branch="master", serve_address=("127.0.0.1", 1234), agents=(False, None)
     )
     output = capsys.readouterr().out
-    assert result == 0
-    assert "Git OIDが一致" in output
+    assert result == (0 if same_oid else 1)
+    assert ("Git OIDが一致" if same_oid else "Git OIDが不一致（未反映）") in output
     assert "稼働バージョン: 配布バージョン不明" in output
     assert f"追跡系統: {'develop' if has_upstream else '確認不能'}" in output
 

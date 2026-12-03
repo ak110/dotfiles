@@ -35,8 +35,8 @@ class VersionCheck:
     running: str | None
     published: str | None
     # 比較はGitの版で行い、読み手にはOIDの代わりに配布バージョンを示す。 pyfltr: allow-comment
+    running_label: str | None = None
     published_label: str | None = None
-    other_publication: str | None = None
 
     @property
     def status(self) -> Literal["unavailable", "match", "mismatch"]:
@@ -44,15 +44,18 @@ class VersionCheck:
             return "unavailable"
         return "match" if self.running == self.published else "mismatch"
 
-    def message(self) -> str:
+    def message(self, *, explain_serve_oid: bool = False, other_publication: str | None = None) -> str:
         status = {"match": "一致", "mismatch": "公開バージョンと不一致（未反映）", "unavailable": "バージョンを取得できません"}[
             self.status
         ]
-        if self.service == "atk serve" and self.status == "match":
-            status = "Git OIDが一致"
-        elif self.other_publication is not None:
-            status = f"公開バージョンと不一致（同じOIDの{self.other_publication}系統と一致）"
-        running = _label(self.running)
+        if explain_serve_oid and self.service == "atk serve":
+            if self.status == "match":
+                status = "Git OIDが一致"
+            elif self.status == "mismatch":
+                status = "Git OIDが不一致（未反映）"
+        if other_publication is not None:
+            status = f"公開バージョンと不一致（同じOIDの{other_publication}系統と一致）"
+        running = self.running_label or _label(self.running)
         published = self.published_label or _label(self.published)
         return f"{self.service}: {status}（稼働バージョン: {running}、公開バージョン: {published}）"
 
@@ -233,7 +236,6 @@ def check_versions(
     serve_revision: str | None,
     include_serve: bool,
     agents: tuple[bool, str | None],
-    explain_other_publication: bool = False,
 ) -> list[VersionCheck]:
     checks = []
     if include_serve:
@@ -247,14 +249,15 @@ def check_versions(
         )
     include_agents, agents_version = agents
     if include_agents:
-        expected = published_plugin(repo, published, published_branch)
-        other = None
-        if explain_other_publication and expected is not None and agents_version is not None and agents_version != expected:
-            branch = "develop" if published_branch == "master" else "master"
-            if agents_version == published_plugin(repo, published, branch):
-                other = branch
-        checks.append(VersionCheck("agents_server", agents_version, expected, other_publication=other))
+        checks.append(VersionCheck("agents_server", agents_version, published_plugin(repo, published, published_branch)))
     return checks
+
+
+def _matching_other_publication(repo: pathlib.Path, target: str, branch: str | None, check: VersionCheck) -> str | None:
+    if check.service != "agents_server" or check.status != "mismatch" or branch not in ("develop", "master"):
+        return None
+    other = "develop" if branch == "master" else "master"
+    return other if check.running == published_plugin(repo, target, other) else None
 
 
 def show_versions(
@@ -278,11 +281,13 @@ def show_versions(
         serve_revision=serve_running(*serve_address) if serve_address else None,
         include_serve=serve_address is not None,
         agents=agents,
-        explain_other_publication=published is not None,
     )
     print(f"公開バージョン: {revision_version(repo, target, branch) or '取得不能'}")
+    unresolved = False
     for check in checks:
-        print(check.message())
+        other = _matching_other_publication(repo, published, branch, check) if published is not None else None
+        print(check.message(explain_serve_oid=True, other_publication=other))
+        unresolved |= check.status != "match" and other is None
     if published is not None and branch is not None:
         tracking = _publication_branch(_origin_tracking_ref(repo))
         if tracking != branch:
@@ -294,7 +299,7 @@ def show_versions(
     if agents[0] and target is not None and branch is None:
         print("公開の配布経路を特定できません。--published と --published-branch（develop または master）を指定してください。")
     if not checks or any(check.status != "match" for check in checks):
-        if checks and all(check.status == "match" or check.other_publication is not None for check in checks):
+        if checks and not unresolved:
             print("検収対象の配布系統を確認してください。")
         else:
             print("接続と稼働状態を確認し、必要な更新・再起動の後に同じコマンドで再確認してください。")
