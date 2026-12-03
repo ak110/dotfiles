@@ -175,11 +175,37 @@ def test_notice_waits_for_interval_and_fires_once() -> None:
     assert "`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」" in notice
     assert "cat --" not in notice and "Get-Content" not in notice
 
+    assert _entries(sid)["main"]["last_notified_at"] == 1000.0
+    notice_module.record_delivery(notice)
     assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + _INTERVAL
 
     assert progress_self_check.claim_notice(payload, now=1000.0 + _INTERVAL + 60) is None
     assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + _INTERVAL
-    assert progress_self_check.claim_notice(payload, now=1000.0 + 2 * _INTERVAL) is not None
+    assert progress_self_check.claim_notice(payload, now=1000.0 + 2 * _INTERVAL) is None
+    assert _entries(sid)["main"]["last_checked_at"] == 1000.0 + 2 * _INTERVAL
+
+
+@pytest.mark.parametrize("old_delivered", [True, False])
+def test_expired_progress_reservation_cannot_change_new_reservation(monkeypatch, old_delivered: bool) -> None:
+    sid = _session_id()
+    payload = {"session_id": sid}
+    _seed(sid, "main", started_at=1.0, last_notified_at=1.0)
+    old_at = 1.0 + _INTERVAL
+    monkeypatch.setattr(progress_self_check, "_render_notice", lambda _payload, _sid, _agent, when, *_: str(when))
+    old_text = progress_self_check.claim_notice(payload, now=old_at)
+    assert old_text
+    old = _entries(sid)["main"]["reservation"]
+    assert progress_self_check.claim_notice(payload, now=old_at + 1) is None
+
+    new_at = old_at + progress_self_check._RESERVATION_SECONDS
+    new_text = progress_self_check.claim_notice(payload, now=new_at)
+    assert new_text
+    held = _entries(sid)["main"]
+    assert held["reservation"] != old
+    progress_self_check.finish_notice(sid, "main", old, delivered=old_delivered)
+    assert _entries(sid)["main"] == held
+    notice_module.record_delivery(new_text)
+    assert _entries(sid)["main"] == {"started_at": 1.0, "last_notified_at": new_at}
 
 
 def test_progress_recheck_distinguishes_transfer_receipt_wait_and_lost_evidence(tmp_path, monkeypatch) -> None:
@@ -509,7 +535,10 @@ def test_two_periodic_prompts_notify_just_before_the_normal_due_time(monkeypatch
         assert _OPENING not in _in_process("user_prompt_submit", {"session_id": sid, "prompt": "状況は？"})
         assert _OPENING not in _in_process("posttooluse", {**_POSTTOOLUSE_PAYLOAD, "session_id": sid})
         assert _in_process("user_prompt_submit", periodic).count(_OPENING) == int(index == 0)
-        assert _entries(sid)["main"]["last_notified_at"] == clock["now"]
+        entry = _entries(sid)["main"]
+        assert entry["last_notified_at"] == 10_000.0 + _INTERVAL - 1
+        if index == 1:
+            assert entry["last_checked_at"] == clock["now"]
 
 
 @pytest.mark.parametrize("failed", [None, OSError, SystemExit])
