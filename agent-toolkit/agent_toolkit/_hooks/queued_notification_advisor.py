@@ -119,7 +119,11 @@ def _restarted_wait_ids(session_id: str, payload: dict) -> set[str]:
         record = json.loads(paths[1].with_name(f"restart-{session_id}.txt").read_text(encoding="utf-8"))
     except OSError, ValueError:
         return set()
-    if not isinstance(record, dict) or record.get("phase") != "resumed" or not isinstance(record.get("waits"), list):
+    if (
+        not isinstance(record, dict)
+        or record.get("phase") not in ("submitting", "resumed")
+        or not isinstance(record.get("waits"), list)
+    ):
         return set()
     return {
         item["id"]

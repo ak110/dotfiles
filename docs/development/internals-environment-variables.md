@@ -74,6 +74,11 @@
   会話の再開や圧縮でSessionStartが繰り返された場合も、環境ファイルの名前の順序にかかわらず、最後のSessionStartが書いた値を使う。
   共用のGit hookラッパーはこれらを読み、会話に対応する配布物を起動する。
   既存Git hookへの転送時はこれらを除去する。
+- `AGENT_TOOLKIT_COMMIT_CLAUDE_PYTHON`・`AGENT_TOOLKIT_COMMIT_CLAUDE_PREPARED_PYTHON`: WindowsのClaudeが使うPythonのパス。
+  SessionStartは、ベースPythonと準備済みの依存環境のPythonをBash環境へ渡す。
+  共用のGit hookラッパーは、実行可能なネイティブランチャー、準備済みの依存環境のPython、ベースPython、従来のuv起動の順に選ぶ。
+  準備済み環境のPythonと現在の依存環境が一致する場合だけ、使用中ロックを取得して同じプロセスでGit hookを実行する。
+  既存Git hookへの転送時は両方の値を除去する。
 
 ホストが規定する以下の環境変数は、`agent_toolkit/_common/host_homes.py`の関数のみが参照する。
 

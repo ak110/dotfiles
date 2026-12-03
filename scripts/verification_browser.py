@@ -13,6 +13,8 @@ from agent_toolkit._atk import run_command
 _SERVE = "agent-toolkit/agent_toolkit/_atk/serve/"
 _ENTRY = "scripts/verification_browser.py"
 _MARKER = "DOTFILES_CHROMIUM_RESULT "
+_INDEX = "dotfiles-chromium-records-v1"
+_BATCH_SIZE = 6
 _OID = re.compile(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}")
 
 
@@ -156,12 +158,61 @@ def _proof_payload(path: pathlib.Path) -> tuple[dict[str, Any], dict[str, Any]] 
         return None
 
 
+def _browser_records(paths: Sequence[pathlib.Path]) -> list[pathlib.Path]:
+    records = []
+    for path in paths:
+        if not path.is_absolute():
+            continue
+        try:
+            index = json.loads(path.read_text(encoding="utf-8"))
+        except OSError, ValueError:
+            continue
+        if not isinstance(index, dict) or index.get("kind") != _INDEX:
+            records.append(path)
+        elif isinstance(items := index.get("records"), list) and all(isinstance(item, str) for item in items):
+            records.extend(pathlib.Path(item) for item in items if pathlib.Path(item).is_absolute())
+    return records
+
+
+def prepare_browser_evidence(root: pathlib.Path, base: str, required: set[str], evidence: Sequence[pathlib.Path]) -> int:
+    if not required:
+        print("この候補に必須のChromium試験はない。")
+        return 0
+    if len(evidence) != 1 or not evidence[0].is_absolute():
+        print("DOTFILES_INTEGRATION_EVIDENCEに、新しい索引の絶対パスを1つ指定する。", file=sys.stderr)
+        return 2
+    index = evidence[0]
+    if not index.parent.is_dir() or index.exists() or index.is_symlink() or index.resolve().is_relative_to(root):
+        print("証拠索引には作業ツリー外の既存ディレクトリにある未作成のパスを指定する。", file=sys.stderr)
+        return 2
+    nodes = sorted(required)
+    records: list[pathlib.Path] = []
+    for offset in range(0, len(nodes), _BATCH_SIZE):
+        argv = browser_argv(base, nodes[offset : offset + _BATCH_SIZE])
+        record, code, failure = run_command.execute(argv, root, None, verification=True)
+        if code or not record.get("record_path"):
+            print(f"Chromiumの記録を作成できない: {failure or record.get('record_path')}", file=sys.stderr)
+            return code or 1
+        records.append(pathlib.Path(record["record_path"]))
+    if not check_browser_evidence(root, base, required, records):
+        return 1
+    try:
+        with index.open("x", encoding="utf-8", newline="\n") as output:
+            json.dump({"kind": _INDEX, "records": [str(record) for record in records]}, output, ensure_ascii=False)
+            output.write("\n")
+    except OSError as error:
+        print(f"証拠索引を保存できない: {error}。別の未作成の絶対パスを指定する。", file=sys.stderr)
+        return 2
+    print(f"Chromiumの証拠索引: {index}")
+    return 0
+
+
 def check_browser_evidence(root: pathlib.Path, base: str, required: set[str], records: Sequence[pathlib.Path]) -> bool:
     missing = required.copy()
     if not missing:
         return True
     unclear: set[str] = set()
-    for path in records:
+    for path in _browser_records(records):
         if not path.is_absolute() or (read := _proof_payload(path)) is None:
             continue
         record, result = read
@@ -173,9 +224,12 @@ def check_browser_evidence(root: pathlib.Path, base: str, required: set[str], re
             continue
         if not all(isinstance(item, str) for item in [*targets, *passed]):
             continue
+        if not set(passed).issubset(targets):
+            continue
         argv = browser_argv(base, targets)
         if run_command.reusable_success(path, argv, root) is not None:
             missing.difference_update(passed)
+            print(f"Chromiumの合格記録を受理した: {path}")
         elif (
             record.get("argv_digest") == run_command.argv_digest(argv)
             and record.get("verification_inputs") is None
@@ -189,14 +243,19 @@ def check_browser_evidence(root: pathlib.Path, base: str, required: set[str], re
         print("Chromiumは合格したが、記録の検証入力を同定できない: " + ", ".join(sorted(unidentified)), file=sys.stderr)
     print("Chromiumの実行証拠が不足: " + ", ".join(sorted(missing)), file=sys.stderr)
     print(
-        "次の操作: UV_PYTHONを解除し、依存を変更しない同じ基点・候補HEADで、"
-        "不足を次のコマンドごとに分けて記録する。記録の絶対パスを --integration-evidence に渡す。",
+        "次の操作: レーンの統合なら作業ツリー外の未作成の索引の絶対パスを DOTFILES_INTEGRATION_EVIDENCE に設定し、"
+        "同じ基点・候補で atk lane verify-project --mode prepare を実行する。"
+        "作成から --mode check と実統合までは同じ起動条件と索引パスを使う。",
+        file=sys.stderr,
+    )
+    print(
+        "個別に記録する場合は依存を変えず、同じ起動条件で次のコマンドを使い、"
+        "記録の絶対パスを --integration-evidence または DOTFILES_INTEGRATION_EVIDENCE に渡す。",
         file=sys.stderr,
     )
     nodes = sorted(missing)
-    batch_size = 6
-    for offset in range(0, len(nodes), batch_size):
-        argv = browser_argv(base, nodes[offset : offset + batch_size])
+    for offset in range(0, len(nodes), _BATCH_SIZE):
+        argv = browser_argv(base, nodes[offset : offset + _BATCH_SIZE])
         command = ["uv", "run", "--frozen", "--no-sync", "python", "-m", "agent_toolkit._atk.run_command", "--", *argv]
         print("  " + shlex.join(command), file=sys.stderr)
     return False

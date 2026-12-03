@@ -55,10 +55,20 @@ def user_copy(response: dict, generated: Sequence[_common_message_format.Generat
 
 
 def stage_delivery(
-    text: str, session_id: str, field: str, key: str, value: str, *, replace: bool = False, merge_snapshot: bool = False
+    text: str,
+    session_id: str,
+    field: str,
+    key: str,
+    value: str,
+    *,
+    replace: bool = False,
+    merge_snapshot: bool = False,
+    effect: str = "",
 ) -> None:
     if text and session_id:
         receipt = {"text": text, "session_id": session_id, "field": field, "key": key, "value": value}
+        if effect:
+            receipt["effect"] = effect
         if merge_snapshot:
             receipt["merge_snapshot"] = "1"
         elif replace:
@@ -97,9 +107,22 @@ def defer_delivery() -> Generator[None]:
 
 
 def record_delivery(text: str) -> None:
+    # pyfltr: allow-comment 通知元はNoticeTextとformatterを参照するため、受渡し時まで読み込まない。
     if _output_context["deferred"]:
         return
-    for receipt in delivery_receipts(text):
+    for receipt in sorted(delivery_receipts(text), key=lambda item: not item.get("effect")):
+        if receipt.get("effect") == "progress":
+            from agent_toolkit._hooks import progress_self_check
+
+            progress_self_check.finish_notice(receipt["session_id"], receipt["key"], receipt["value"], delivered=True)
+            _delivery_candidates.remove(receipt)
+            continue
+        if receipt.get("effect") == "wi_queue":
+            from agent_toolkit._hooks import process_wi_notifications
+
+            process_wi_notifications.finish_notice(receipt["session_id"], receipt["value"])
+            _delivery_candidates.remove(receipt)
+            continue
 
         def record(state: dict, item: dict[str, str] = receipt) -> dict:
             mapping = state.get(item["field"], {})
@@ -119,6 +142,21 @@ def record_delivery(text: str) -> None:
 
         update_state(receipt["session_id"], record)
         _delivery_candidates.remove(receipt)
+
+
+def release_delivery_reservations(response: dict) -> None:
+    if _output_context["deferred"]:
+        return
+    text = output_text(response)
+    if isinstance(message := response.get("systemMessage"), str):
+        text += "\n" + message
+    for receipt in delivery_receipts(text):
+        if receipt.get("effect") == "progress":
+            with contextlib.suppress(Exception):
+                from agent_toolkit._hooks import progress_self_check
+
+                progress_self_check.finish_notice(receipt["session_id"], receipt["key"], receipt["value"], delivered=False)
+            _delivery_candidates.remove(receipt)
 
 
 _WI_SNAPSHOT_FIELD = "new_wi_notice_snapshot"
@@ -179,7 +217,11 @@ def output_text(response: dict) -> str:
 
 
 def emit_response(response: dict) -> None:
-    print(json.dumps(response, ensure_ascii=False), flush=True)
+    try:
+        print(json.dumps(response, ensure_ascii=False), flush=True)
+    except OSError:
+        release_delivery_reservations(response)
+        raise
     # 出力後の記録障害を再送すると単一JSONの契約を破る。未記録の通知は次回再通知できる。
     with contextlib.suppress(Exception):
         record_delivery(output_text(response))

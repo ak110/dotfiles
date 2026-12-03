@@ -16,7 +16,7 @@ def test_lists_user_rows_with_record_position_and_head(tmp_path: pathlib.Path, c
     saved = tmp_path / "output.txt"
     saved.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows) + "読めない行\n", encoding="utf-8")
 
-    user_events_summary.summarize_saved_user_events(saved)
+    user_events_summary.summarize_saved_user_events(saved, 4096)
 
     assert capsys.readouterr().out.splitlines() == [
         "発話: record=claude:aaa line=9 短い発話",
@@ -28,6 +28,24 @@ def test_reports_zero_when_no_user_rows(tmp_path: pathlib.Path, capsys: pytest.C
     saved = tmp_path / "output.txt"
     saved.write_text(json.dumps({"kind": "warning", "text": "一致なし"}, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    user_events_summary.summarize_saved_user_events(saved)
+    user_events_summary.summarize_saved_user_events(saved, 4096)
 
     assert capsys.readouterr().out == "発話: 0件\n"
+
+
+def test_full_listing_boundary_is_measured_in_utf8_bytes(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    saved = tmp_path / "output.txt"
+    text = "一" * 60
+    rows = [{"kind": "user", "text": text, "line": line, "record": "claude:aaa"} for line in range(30)]
+    saved.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+    expected = "".join(f"発話: record=claude:aaa line={row['line']} {text}\n" for row in rows)
+    boundary = len(expected.encode("utf-8"))
+
+    user_events_summary.summarize_saved_user_events(saved, boundary)
+    assert capsys.readouterr().out == expected
+
+    user_events_summary.summarize_saved_user_events(saved, boundary - 1)
+    shortened = capsys.readouterr().out
+    assert shortened.startswith("発話: 全30件\n")
+    assert shortened.count("発話: record=") == 20
+    assert len(shortened.encode("utf-8")) < boundary

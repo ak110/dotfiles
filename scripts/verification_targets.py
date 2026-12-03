@@ -17,13 +17,16 @@ from pytools._internal.common import format_cli_error
 from scripts.verification_browser import ui_tests
 from scripts.verification_fixture_inputs import required_fixture_tests
 from scripts.verification_scan_rules import required_scan_tests
-from scripts.verification_script_uses import (
-    SharedBehavior,
+from scripts.verification_script_consumers import (
     removed_import_users,
-    required_behavior_tests,
     required_ci_input_tests,
     required_override_checks,
     required_read_tests,
+)
+from scripts.verification_script_uses import (
+    SharedBehavior,
+    registered_module_names,
+    required_behavior_tests,
     required_script_tests,
 )
 
@@ -37,6 +40,8 @@ _ROLE_DOCUMENT_TEST = "agent-toolkit/task_documents_invariant_test.py"
 _TOOLKIT = "agent-toolkit/agent_toolkit/"
 _SERVER = _TOOLKIT + "_agents_server/"
 _SERVE = _TOOLKIT + "_atk/serve/"
+_HOOKS = _TOOLKIT + "_hooks/"
+_STOP_ENTRY = "agent_toolkit._hooks.stop.evaluate"
 _SHARED_BEHAVIORS = (
     SharedBehavior(
         "serve-remote-lifecycle",
@@ -134,18 +139,48 @@ def _scoped_contracts(root: pathlib.Path, base: str, changes: Mapping[str, str],
     sources = (name for name in changes if not _is_test(pathlib.PurePosixPath(name)))
     rows = required_read_tests(root, tests, changes) + required_scan_tests(changes)
     rows += required_script_tests(root, tests, sources, base=base)
-    rows += required_behavior_tests(root, tests, set(changes), base=base, behaviors=_SHARED_BEHAVIORS)
+    rows += required_behavior_tests(
+        root, tests, set(changes), base=base, behaviors=(*_SHARED_BEHAVIORS, *_stop_behaviors(root, base, set(changes)))
+    )
     rows += required_fixture_tests(root, base, set(changes))
     covered_tests = {row["test"] for row in rows}
     rows += [row for row in required_ci_input_tests(root, tests, set(changes), base=base) if row["test"] not in covered_tests]
     ordinary, browser = ui_tests(list(changes))
     known = {row["test"] for row in rows}
     rows += [{"test": name, "reason": "serve-ui-asset"} for name in sorted(ordinary - known)]
+    rows += _required_direct_import_tests(root, tests, changes)
     return CrossScope(
         [row for row in rows if (root / row["test"]).is_file()],
         required_override_checks(root, python, changes, base=base),
         tuple(sorted(browser)),
     )
+
+
+def _stop_behaviors(root: pathlib.Path, base: str, changed: set[str]) -> tuple[SharedBehavior, ...]:
+    hook = _TOOLKIT + "hook.py"
+    stop = _HOOKS + "stop.py"
+    notice = _HOOKS + "notice.py"
+    if not any(name.startswith(_HOOKS) or name == hook for name in changed):
+        return ()
+    registered = registered_module_names(root, base, changed, stop, ("CHECK_MODULE_NAMES", "CODEX_CHECK_MODULE_NAMES"))
+    notification = SharedBehavior(
+        "stop-notification-check",
+        _STOP_ENTRY,
+        (
+            (stop, "CHECK_MODULE_NAMES"),
+            (stop, "CODEX_CHECK_MODULE_NAMES"),
+            *((_HOOKS + name + ".py", "evaluate") for name in sorted(registered)),
+        ),
+    )
+    delivery = SharedBehavior(
+        "stop-notification-delivery",
+        _STOP_ENTRY,
+        ((notice, "record_delivery"), (notice, "stage_delivery")),
+        delivery_sites=(
+            (hook, "_invoke_module", ("sys.stdout.write", "sys.stdout.flush", "agent_toolkit._hooks.notice.record_delivery")),
+        ),
+    )
+    return notification, delivery
 
 
 def _role_generation_python(source: str, entries: set[str]) -> dict[str, str]:
@@ -324,8 +359,9 @@ def integration_scope(root: pathlib.Path, base: str) -> tuple[CrossScope, list[s
     for user in sorted(removed_import_users(root, paths, changes, base=base)):
         scope.type_checks.append({"path": user, "reason": "removed-import"})
         test = user if _is_test(pathlib.PurePosixPath(user)) else user.removesuffix(".py") + "_test.py"
-        if test not in needed and root / test in paths and (root / test).is_file():
-            scope.tests.append({"test": test, "reason": "removed-import"})
+        removed = {"test": test, "reason": "removed-import"}
+        if root / test in paths and (root / test).is_file() and removed not in scope.tests:
+            scope.tests.append(removed)
             needed.add(test)
     for path in sorted(paths):
         relative = path.relative_to(root)
@@ -405,11 +441,8 @@ def consumer_tests(root: pathlib.Path, files: list[str], *, base: str | None = N
         tree = ast.parse(body, filename=str(path))
         imports = _imported_modules(tree, path)
         for source in sorted(changed):
-            module = _module_name(source)
-            relative_parts = source.relative_to(root).with_suffix("").parts
-            namespace_module = ".".join(relative_parts) if all(part.isidentifier() for part in relative_parts) else module
             python = source.suffix == ".py"
-            direct = python and (module in imports or namespace_module in imports)
+            direct = python and bool(_module_aliases(root, source) & imports)
             named = python and path.parent == source.parent and path.stem.startswith(source.stem + "_")
             reasons = []
             if direct:
@@ -549,6 +582,44 @@ def _module_name(path: pathlib.Path) -> str:
         parts.insert(0, parent.name)
         parent = parent.parent
     return ".".join(parts)
+
+
+def _module_aliases(root: pathlib.Path, path: pathlib.Path) -> set[str]:
+    names = {_module_name(path)}
+    parts = path.relative_to(root).with_suffix("").parts
+    if all(part.isidentifier() for part in parts):
+        names.add(".".join(parts))
+    return names
+
+
+def _required_direct_import_tests(
+    root: pathlib.Path, tests: Iterable[pathlib.Path], changes: Mapping[str, str]
+) -> list[dict[str, str]]:
+    modules = {
+        name: _module_aliases(root, root / name)
+        for name, status in changes.items()
+        if status in {"A", "M", "T"}
+        and name.endswith(".py")
+        and not _is_test(pathlib.PurePosixPath(name))
+        and (root / name).is_file()
+    }
+    if not modules:
+        return []
+    identifiers = {alias.rsplit(".", 1)[-1] for aliases in modules.values() for alias in aliases}
+    package_changed = any(pathlib.PurePosixPath(name).stem == "__init__" for name in modules)
+    hints = re.compile(r"\b(?:" + "|".join(re.escape(name) for name in sorted(identifiers)) + r")\b")
+    rows = []
+    for path in sorted(tests):
+        source = path.read_bytes()
+        if not package_changed and not hints.search(os.fsdecode(source)):
+            continue
+        imports = _imported_modules(ast.parse(source, filename=str(path)), path)
+        rows.extend(
+            {"test": path.relative_to(root).as_posix(), "reason": f"direct-import:{name}"}
+            for name, aliases in sorted(modules.items())
+            if aliases & imports
+        )
+    return rows
 
 
 def _imported_modules(tree: ast.AST, path: pathlib.Path) -> set[str]:

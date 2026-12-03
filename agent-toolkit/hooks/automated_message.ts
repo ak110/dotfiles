@@ -1,4 +1,4 @@
-import type { EngineInterface } from "claude-code";
+import type { EngineInterface, PromptSubmitResult } from "claude-code";
 import type { RuntimeChange } from "./state.d.ts";
 
 export const NOTICE_BODY_CHARS = 3_000;
@@ -88,22 +88,30 @@ export const compactionNotices = {
     "同じ通知が求める入口と手順書の読み直しも、作業を再開する前に行ってください。"),
 };
 
+const handoffRecovery = "正式後任として引き継いだ子の通知・終了結果は、agent-toolkit:delegate/references/delegation-waiting.mdの回収手順に従ってください。";
+type RuntimeResults = { results: RuntimeChange["results"]; unanswered: string[] };
+
+function runtimeChangeBody(results: RuntimeResults): string {
+  const guidance = "反映操作の結果。応答本文から成功・失敗を区別し、未確認の対象は状態を確認してから再実行してください。保持した作業と子の結果回収を続けてください。";
+  const full = guidance + "\n" + JSON.stringify(results).replaceAll("<", "\\u003c");
+  if (fitsNotice(full)) return full;
+  const summary = {
+    failed: results.results.filter(({ error }) => error !== undefined).map(({ target }) => target),
+    unverified: [...results.unanswered, ...results.results.filter(({ error }) => error === undefined).map(({ target }) => target)],
+  };
+  return guidance + "\n長い診断を省略した。診断を表示していない対象を成功とみなさないでください。\n" +
+    JSON.stringify(summary).replaceAll("<", "\\u003c");
+}
+
 export const runtimeNotices = {
+  changeUncertain: (results: RuntimeResults) => "反映結果を次のターンが受理したか確認できない。反映操作を繰り返す前に、次の記録で対象の状態を確認してください。" + handoffRecovery + "\n" + runtimeChangeBody(results),
+  restartUncertain: (recordPath: string) => "再起動後の続行要求を受理したか確認できない。再実行する前に、会話と再開記録で続行済みか確認してください。" + handoffRecovery + "\n再開記録: " + JSON.stringify(recordPath),
+  restartRecordNotUpdated: (recordPath: string) => "\n再開記録を更新できなかった。再実行する前に現在の記録を確認してください: " + JSON.stringify(recordPath),
   rotationDeferred: ({ error }: { error: string }) => automatedMessage("rotation-exit", "warn",
     "巡回の自動交代を保留した。許可された方法で残ったcronの状態か回収権限を確認し、" +
     "解消後に同じ会話で `atk agents-exit-session` を再実行してください。" +
     `\n理由: ${error}`),
-  changed: ({ results }: { results: { results: RuntimeChange["results"]; unanswered: string[] } }) => {
-    const guidance = "反映操作の結果。応答本文から成功・失敗を区別し、未確認の対象は状態を確認してから再実行してください。保持した作業と子の結果回収を続けてください。";
-    const full = guidance + "\n" + JSON.stringify(results).replaceAll("<", "\\u003c");
-    const summary = {
-      failed: results.results.filter(({ error }) => error !== undefined).map(({ target }) => target),
-      unverified: [...results.unanswered, ...results.results.filter(({ error }) => error === undefined).map(({ target }) => target)],
-    };
-    return automatedMessage("runtime-changes", "notice", fitsNotice(full) ? full :
-      guidance + "\n長い診断を省略した。診断を表示していない対象を成功とみなさないでください。\n" +
-      JSON.stringify(summary).replaceAll("<", "\\u003c"));
-  },
+  changed: ({ results }: { results: RuntimeResults }) => automatedMessage("runtime-changes", "notice", runtimeChangeBody(results)),
   restarted: ({ waits, recordPath }: { waits: readonly { id: string; command: string }[]; recordPath: string }) => {
     const guidance = "再起動後の会話を再開した。保持した作業記録と委譲先の状態を確認し、引数なしのatk agents waitを背景で発行し直して結果を回収してください。" +
       "未完了の工程から続けてください。";
@@ -166,20 +174,73 @@ export function reportMisdetectionGuidance({ check, deliveryId }: { check: strin
 // 本文を次のターンの入力として会話へ投入する。Claude Codeはpluginのpromptを会話がidleになってから実行するため、
 // 実行中のターンには届かず、ターンの終了後にこの本文だけで新しいターンが始まる。
 // 実行中のターンへ届ける本文は、hookのリクエストへの応答（`ui_requests.tsx`の`reason`）に載せ、hookがツール結果へ添える。
-export async function startNextTurn($: EngineInterface, text: string): Promise<void> {
+function submitNextTurn($: EngineInterface, text: string): Promise<PromptSubmitResult> {
   const bounded = text.length <= HOOK_CONTEXT_CHARS || Array.from(text).length <= HOOK_CONTEXT_CHARS
     ? text
     : automatedMessage("hook", "notice", OVER_LIMIT + "次のターンへの入力が長すぎる。元の処理の記録を確認してください。");
-  await $.prompt.submit({ text: bounded });
+  return $.prompt.submit({ text: bounded });
 }
 
-// 同じ会話で続く同一通知だけを省き、解消・内容変更・別会話の最初の通知を届ける。
-export function changedWarning(history: Map<string, string>, sessionId: string, note: string | undefined): string | undefined {
-  if (note === undefined) {
-    history.delete(sessionId);
-    return undefined;
+export async function startNextTurn($: EngineInterface, text: string): Promise<void> {
+  await submitNextTurn($, text);
+}
+
+export async function deliverRecordedTurn(
+  $: EngineInterface,
+  text: string,
+  begin: () => Promise<boolean>,
+  release: () => Promise<void>,
+  acknowledge: () => Promise<void>,
+  reportUncertain: () => void | Promise<void>,
+): Promise<void> {
+  if (!(await begin())) return;
+  let result: PromptSubmitResult;
+  try {
+    result = await submitNextTurn($, text);
+  } catch {
+    // prompt.submitの例外は未受理の証拠にはならない。 pyfltr: allow-comment
+    await reportUncertain();
+    return;
   }
-  if (history.get(sessionId) === note) return undefined;
-  history.set(sessionId, note);
-  return note;
+  if (result.drop !== undefined) {
+    await release();
+    throw new Error(result.drop);
+  }
+  try {
+    await acknowledge();
+  } catch {
+    await reportUncertain();
+  }
+}
+
+export type WarningReservation = {
+  deliver(send: (text: string) => unknown): Promise<boolean>;
+};
+
+type WarningState = { text: string; phase: "reserved" | "sending" | "delivered" };
+
+export class WarningDelivery {
+  private history = new Map<string, WarningState>();
+
+  // pyfltr: allow-comment 未点検は引き続き未点検であり、解消を示すnullの時だけ既往を破棄する。
+  reserve(sessionId: string, text: string | null | undefined): WarningReservation | undefined {
+    if (text === null) this.history.delete(sessionId);
+    if (text == null || this.history.get(sessionId)?.text === text) return undefined;
+    const entry: WarningState = { text, phase: "reserved" };
+    this.history.set(sessionId, entry);
+    return {
+      deliver: async (send) => {
+        if (this.history.get(sessionId) !== entry || entry.phase !== "reserved") return false;
+        entry.phase = "sending";
+        try {
+          await send(text);
+        } catch (error) {
+          if (this.history.get(sessionId) === entry) this.history.delete(sessionId);
+          throw error;
+        }
+        entry.phase = "delivered";
+        return true;
+      },
+    };
+  }
 }

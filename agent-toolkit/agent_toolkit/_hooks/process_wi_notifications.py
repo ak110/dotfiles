@@ -7,6 +7,8 @@ import pathlib
 import subprocess
 import time
 import uuid
+from typing import NamedTuple
+lazy import json
 
 lazy import filelock
 
@@ -34,6 +36,13 @@ _PULL_INTERVAL_SECONDS = 60.0
 _ABORT_NOTICE_KEY = "process_loop_abort_notice"
 _SCHEDULE_STAMP_KEY = "process_loop_schedule_stamp"
 _control_notice = formatter("process-loop-control")
+_SCAN_KEYS = ("notes", "index_path", "stamp", "pending_answers")
+_SCOPE_KEYS = (session_state.PROCESS_WI_STATE_KEY, session_state.PROCESS_WI_STARTED_AT_KEY)
+
+
+class QueueNotice(NamedTuple):
+    text: NoticeText
+    receipt: str
 
 
 def clear(state: dict) -> None:
@@ -131,7 +140,7 @@ def build_control_notice(session_id: str) -> str | None:
     )
 
 
-def build_notice(session_id: str) -> NoticeText | None:
+def build_notice(session_id: str) -> QueueNotice | None:
     state = session_state.read_state(session_id)
     if not state.get(session_state.PROCESS_WI_STATE_KEY) and not process_loop_session.is_identified_process_loop_session(
         session_id, os.environ
@@ -149,7 +158,11 @@ def build_notice(session_id: str) -> NoticeText | None:
         if stamp is None or (location is not None and stamp == current.get("stamp") and not current.get("pending_answers")):
             return None
         with sync.repo_lock(notes, timeout=0):
-            current = session_state.read_state(session_id).get(_STATE_KEY, {})
+            live = session_state.read_state(session_id)
+            scope = [state.get(key) for key in _SCOPE_KEYS]
+            if any(live.get(key) != expected for key, expected in zip(_SCOPE_KEYS, scope, strict=True)):
+                return None
+            current = live.get(_STATE_KEY, {})
             same_index = current.get("notes") == str(notes) and stamp == current.get("stamp")
             if same_index:
                 # 投入元の終了・受領はindexを変更しないため、前回保留した回答の宛先だけ判定し直す。  # pyfltr: allow-comment
@@ -171,25 +184,50 @@ def build_notice(session_id: str) -> NoticeText | None:
             if same_index and not result and pending == answers:
                 return None
             updates = {"notes": str(notes), "index_path": str(index), "stamp": stamp, "pending_answers": pending}
-            if not _remember(session_id, updates, result) or not result:
+            before = {key: current.get(key) for key in _SCAN_KEYS}
+            if not result:
+                _remember(session_id, scope, before, updates, [])
                 return None
-            if process_loop_session.is_identified_process_loop_session(session_id, os.environ):
-                process_loop_schedule.mark_delivered(session_id, [f"new_work:{key}" for key in result])
+            receipt = json.dumps(
+                {
+                    "before": before,
+                    "scope": scope,
+                    "updates": updates,
+                    "ids": list(result),
+                    "circuit": process_loop_session.is_identified_process_loop_session(session_id, os.environ),
+                }
+            )
     except ActionableError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, filelock.Timeout, SystemExit:
         # 走査できなかった版は確定せず、次の操作か既存の30分点検で確認する。  # pyfltr: allow-comment
         return None
 
-    return wi_queue_changes(changes=list(result.values()))
+    return QueueNotice(wi_queue_changes(changes=list(result.values())), receipt)
 
 
-def _remember(session_id: str, updates: dict, result: dict[str, str]) -> bool:
-    def remember(value: dict) -> dict:
+def finish_notice(session_id: str, receipt: str) -> None:
+    state = json.loads(receipt)
+    identifiers = state["ids"]
+    if not _remember(session_id, state["scope"], state["before"], state["updates"], identifiers):
+        raise OSError("新着WIの送達を記録できない")
+    if state["circuit"]:
+        process_loop_schedule.mark_delivered(session_id, [f"new_work:{key}" for key in identifiers])
+
+
+def _remember(session_id: str, scope: list, before: dict, updates: dict, identifiers: list[str]) -> bool:
+    def remember(value: dict) -> dict | None:
+        if any(value.get(key) != expected for key, expected in zip(_SCOPE_KEYS, scope, strict=True)):
+            return None
         previous = value.get(_STATE_KEY, {})
+        if previous.get("notes") not in (None, before["notes"], updates["notes"]):
+            return None
+        applicable = all(previous.get(key) == before[key] for key in _SCAN_KEYS)
+        if not applicable and not identifiers:
+            return None
         notified = set(previous.get("notified", ()))
         value[_STATE_KEY] = {
             **previous,
-            **updates,
-            "notified": sorted(notified | result.keys()),
+            **(updates if applicable else {}),
+            "notified": sorted(notified.union(identifiers)),
         }
         return value
 

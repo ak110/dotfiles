@@ -291,6 +291,7 @@ def _claude_session(
         "#!/bin/sh\n"
         '[ "$(git config --get core.hooksPath)" = "local hooks" ] && [ "$(git config --get color.ui)" = never ] || exit 42\n'
         '[ -z "${AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT+x}${AGENT_TOOLKIT_COMMIT_CLAUDE_UV+x}" ] || exit 43\n'
+        '[ -z "${AGENT_TOOLKIT_COMMIT_CLAUDE_PYTHON+x}${AGENT_TOOLKIT_COMMIT_CLAUDE_PREPARED_PYTHON+x}" ] || exit 43\n'
         "if [ -f reject ]; then echo local-hook-rejected >&2; exit 41; fi\n"
         "echo local-hook >&2\n",
         encoding="utf-8",
@@ -425,7 +426,10 @@ def test_updated_claude_hook_keeps_session_started_before_cache_move(claude_sess
         session.env_file,
         session.environment,
         *session.commit,
-        command=('unset AGENT_TOOLKIT_COMMIT_CLAUDE_LAUNCH_CACHE AGENT_TOOLKIT_COMMIT_CLAUDE_NATIVE; exec git "$@"'),
+        command=(
+            "unset AGENT_TOOLKIT_COMMIT_CLAUDE_LAUNCH_CACHE AGENT_TOOLKIT_COMMIT_CLAUDE_NATIVE "
+            'AGENT_TOOLKIT_COMMIT_CLAUDE_PYTHON AGENT_TOOLKIT_COMMIT_CLAUDE_PREPARED_PYTHON; exec git "$@"'
+        ),
     )
     _assert_session_commit(result, session.distribution)
 

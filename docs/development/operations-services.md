@@ -35,8 +35,9 @@
 
 ### 公開単位ごとの反映と稼働中のバージョンの確認
 
-利用環境が古い版のままにならないよう、ホストが追跡する系統へ公開した単位ごとに次を行う。
-developを追跡するホスト（私用のstheno・euryale）はdevelopへのpushとCIの成功を検収した公開単位ごと、masterを追跡するホストは`master`へのリリースごとに反映する。
+利用環境が古い版のままにならないよう、各ホストが追跡するブランチに公開した変更を反映する。
+`develop`を追跡するホスト（私用のstheno・euryale）は、`develop`へのpushとそのCIの成功を確認するたびに反映する。
+`master`を追跡するホストには、`master`へのリリースごとに反映する。
 
 1. CIと必要なリリースの検収結果から、ホストが追跡する公開系統の完全OIDを渡す。
    developを追跡するホストには検収済みのdevelop、masterを追跡するホストには検収済みのmasterのOIDを使う。
@@ -47,6 +48,7 @@ developを追跡するホスト（私用のstheno・euryale）はdevelopへのpu
    `atk serve`のunitを使うホストでは、`update-dotfiles`が稼働中の版とcheckoutのHEADを比べ、一致しなければ再起動して一致を確かめる（一致しなければ`update-dotfiles`の失敗になる）。
    異常時は `systemctl --user status atk-serve.service` と `journalctl --user -u atk-serve.service` を確認する。
 3. `atk serve versions --published <そのホスト向け公開OID> --published-branch <developまたはmaster>` が、対象サービスの全てで一致を返すことを確かめる。
+   `--published-branch`には公開作業の行き先ではなく、検収するホストの追跡系統を渡す。
    巡回の統括自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の巡回が止まるため）。
    新しい版は、`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」で移った新しい会話で使う。
    サービスを導入していないホストではそのサービスだけを `--skip-serve` または `--skip-agents-server` で外す。
@@ -57,7 +59,10 @@ developを追跡するホスト（私用のstheno・euryale）はdevelopへのpu
 
 `atk serve` は実プロセスが起動時に確定したcheckoutのOIDを返す。
 起動対象に未コミットの変更がある時はOIDを確定しない。
+OIDが一致していても、稼働プロセスの配布系統はこの応答からは確認できない。
 `agents_server` はホストの共有領域にある現在の受付世代へ問い合わせ、実プロセスが返した世代と登録済みの配布物のバージョンを、公開OIDの配布物のバージョンとコードから求めた世代と比べる。
+明示した系統では不一致でも、同じOIDの別系統のバージョンとコード指紋の双方が一致した場合は、別系統との一致を表示して終了1を返す。
+その場合はコードを更新する前に、指定した系統と対象ホストの追跡系統を見直す。
 CLIが配布物別の隔離領域を選ぶ場合は、その領域と稼働版も表示する。
 隔離領域だけが旧版でも共有側の判定は変わらない。
 その領域の版は共有側の更新では置き換わらない。

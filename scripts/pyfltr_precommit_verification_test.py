@@ -792,20 +792,39 @@ def test_complete_integration_evidence_requires_the_same_base_and_record(
         base,
     ]
     proof.write_text(json.dumps({"argv_digest": pyfltr_precommit.run_command.argv_digest(command)}), encoding="utf-8")
+    output = tmp_path / "stdout"
+    output.write_text('DOTFILES_INTEGRATION_RESULT {"pytest":["selected_test.py"]}\n', encoding="utf-8")
     checked = []
 
     def check(path, argv, root):
         assert (path, argv, root) == (proof, command, tmp_path)
         checked.append(path)
-        return {"wrapper_exit_code": 0} if len(checked) == 1 else None
+        return {"wrapper_exit_code": 0, "stdout_path": str(output)} if len(checked) < 3 else None
 
     monkeypatch.setattr(pyfltr_precommit_verification.run_command, "reusable_success", check)
     monkeypatch.setattr(pyfltr_precommit_verification, "_integration_config_unchanged", lambda _: True)
     accept = pyfltr_precommit_verification._complete_integration_evidence
-    assert accept(tmp_path, other, [proof]) is None
+    assert accept(tmp_path, other, [proof], {"pytest": {"selected_test.py"}}) is None
     assert not checked
-    assert accept(tmp_path, base, [proof]) == proof
-    assert accept(tmp_path, base, [proof]) is None
+    assert accept(tmp_path, base, [proof], {"pytest": {"missing_test.py"}}) is None
+    assert accept(tmp_path, base, [proof], {"pytest": {"selected_test.py"}}) == proof
+    assert accept(tmp_path, base, [proof], {"pytest": {"selected_test.py"}}) is None
+
+
+@pytest.mark.parametrize("reported", [False, True])
+@pytest.mark.parametrize("pytest_covered", [False, True])
+@pytest.mark.parametrize("type_covered", [False, True])
+def test_complete_proof_requires_coverage_for_each_required_command(
+    tmp_path: pathlib.Path, reported: bool, pytest_covered: bool, type_covered: bool
+) -> None:
+    output = tmp_path / "stdout"
+    required = {"pytest": {"case_test.py"}, "ty": {"source.py"}}
+    checked = {"pytest": ["case_test.py" if pytest_covered else "other_test.py"], "ty": ["source.py"] if type_covered else []}
+    result = pyfltr_precommit_verification._INTEGRATION_RESULT + json.dumps(checked)
+    output.write_text((result if reported else "終了0") + "\n", encoding="utf-8")
+    assert pyfltr_precommit_verification._covers_integration_result({"stdout_path": str(output)}, required) == (
+        reported and pytest_covered and type_covered
+    )
 
 
 @pytest.mark.parametrize("configuration", ["same", "changed", "unknown"])

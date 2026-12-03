@@ -15,7 +15,7 @@ AWIは後続の`process-wi`の担当への作業依頼、UWIはユーザーへ�
 事象を改善要求にするかは、`agent-basics:quality-principles/references/facts.md`「報告の選別と判断記録」で決める。
 
 1. `元項目`を受け取った要求は、最初に`atk wi show <元項目> --target-repo=<起動時のcwdが属するGit worktreeのroot> --skip-pull`で本文を取得し、根拠に加える。
-2. `投入条件`が`無条件`以外の要求は、条件を観測できる判定基準へ具体化し、「対象の調査基点」を決めてから投入先を読み取り専用で調べる。
+2. `投入条件`が`無条件`以外の要求は、条件を観測できる判定基準へ具体化し、「対象の調査基点」に従って宛先ブランチのコミットを固定してから投入先を読み取り専用で調べる。
 3. 条件が成り立たなければ投入を止め、`condition_not_met`と、調べた対象と結果を`条件判定`に書いて返す。
    判定できない場合と、投入先の現状を確かめられない場合は、`続行できない理由`を返す。
 
@@ -44,6 +44,9 @@ atk run-script session-review-evidence -- --codex-thread-id <対象のthread ID>
 atk run-script session-review-evidence -- --transcript <対象の記録の絶対パス> --user-events
 atk run-script session-review-evidence -- --user-events-file <元の保存ファイルの絶対パス> --user-event-at <record>:<line>
 ```
+
+標準出力の発話一覧は多い場合に先頭だけを表示する。
+対象が一覧に無ければ、保存先のJSONLの`kind == "user"`の行から記録位置を探す。
 
 取得元は、取得済みの出所ファイルと`record`・`line`、要求が明示した識別子か記録のパス、委譲関係から解決した記録の順に選ぶ。
 メインはホストが公開している自分のセッション識別子を指定し、`agents_server`の担当は`--delegation-record root`でユーザー発話を持つ最上位の会話を解決する。

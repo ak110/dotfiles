@@ -193,7 +193,8 @@ def dispatch(args, private_notes: pathlib.Path, home: pathlib.Path) -> int:
         directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY
         if isinstance(paths, tuple) and paths and str(paths[0]).startswith(f"{_plan_file.WI_PROCESSING_LISTS_DIRECTORY}/"):
             directory = _plan_file.WI_PROCESSING_LISTS_DIRECTORY
-        _outcome.report_success(f"{subject}を`private-notes/{directory}/`へ移動して{action}: {result['plan_file']}")
+        operation = "保存して" if result.get("cleanup_deferred") else "移動して"
+        _outcome.report_success(f"{subject}を`private-notes/{directory}/`へ{operation}{action}: {result['plan_file']}")
         sync_code = result.get("sync_code")
         return sync_code if isinstance(sync_code, int) else 0
     if args.plans_subcommand == "list":

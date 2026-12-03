@@ -46,6 +46,8 @@ PLAN_REVIEW = BundleKind(
 EXEC_REVIEW = BundleKind(
     "exec-review", ".exec-review.tsv", Role.ATTACHMENT, current=True, display_name="実行レビュー指摘管理表", review_table=True
 )
+PRIOR_HANDOFFS = BundleKind("prior-handoffs", ".prior-handoffs.json", Role.ATTACHMENT, current=True)
+PRIOR_HANDOFF_REVIEW = BundleKind("prior-handoff-review", ".prior-handoff-review.json", Role.ATTACHMENT, current=True)
 OWNER_RECORD = BundleKind("owner", ".owner.json", Role.ATTACHMENT, current=True, stored=False)
 CREATED_RECORD = BundleKind("created", ".created.json", Role.ATTACHMENT, current=True, stored=False)
 HANDOFF = BundleKind("handoff", ".handoff.md", Role.STANDALONE, current=True)
@@ -59,6 +61,8 @@ ALL_KINDS: tuple[BundleKind, ...] = (
     BUGS,
     PLAN_REVIEW,
     EXEC_REVIEW,
+    PRIOR_HANDOFFS,
+    PRIOR_HANDOFF_REVIEW,
     OWNER_RECORD,
     CREATED_RECORD,
     HANDOFF,

@@ -381,7 +381,12 @@ def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> No
 
         hooks = commit_hook_environment.claude_directory(Path.home())
         with prepare_lock(hooks):
-            exports += commit_hook_environment.install_claude(hooks, root)
+            exports += commit_hook_environment.install_claude(
+                hooks,
+                root,
+                base_python=base_python() if os.name == "nt" else None,
+                prepared=prepared_python(root, environment) if os.name == "nt" else None,
+            )
 
     path = Path(value)
     with path.open("a", encoding="utf-8", newline="\n") as output:

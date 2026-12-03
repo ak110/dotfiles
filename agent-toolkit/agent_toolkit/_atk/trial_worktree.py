@@ -104,8 +104,14 @@ def _admin(record: registry.Record) -> pathlib.Path:
     marker = path / ".git"
     if not registry.regular(marker):
         raise ValueError("試行のGit参照が通常ファイルではない")
-    admin = pathlib.Path(_line(path, "rev-parse", "--absolute-git-dir")).resolve(strict=True)
-    if _common(path) != record.common or admin.parent != record.common / "worktrees":
+    locations = _line(path, "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir").split("\n")
+    if len(locations) == 2:
+        admin, common = (pathlib.Path(location).resolve(strict=True) for location in locations)
+    else:
+        # Gitはパスに含まれる改行もそのまま出力する。  # pyfltr: allow-comment
+        admin = pathlib.Path(_line(path, "rev-parse", "--absolute-git-dir")).resolve(strict=True)
+        common = _common(path)
+    if common != record.common or admin.parent != record.common / "worktrees":
         raise ValueError("試行のGit共通ディレクトリまたは登録が一致しない")
     reference = admin / "gitdir"
     if not registry.regular(reference):
@@ -161,15 +167,26 @@ def _ensure_available(record: registry.Record) -> None:
         raise ValueError("試行の消費完了が明示されていない")
 
 
-def _own_references() -> frozenset[str]:
-    # 起動元（atkの起動部分、シェル）の引数に現れる試行のパスは除く。  # pyfltr: allow-comment
-    caller = psutil.Process()
-    return frozenset(
-        f"外部プロセスが資源を参照中: pid={process.pid}" for process in (caller, *process_identity.parents(caller))
-    )
+class _InvocationReferences:
+    def __init__(self) -> None:
+        self._caller = os.getpid()
+        self._ancestors: set[str] | None = None
+
+    def __contains__(self, reason: object) -> bool:
+        prefix = "外部プロセスが資源を参照中: pid="
+        if reason == f"{prefix}{self._caller}":
+            return True
+        if not isinstance(reason, str) or not reason.startswith(prefix):
+            return False
+        pid = reason.removeprefix(prefix)
+        if not pid.isascii() or not pid.isdecimal() or pid.startswith("0"):
+            return False
+        if self._ancestors is None:
+            self._ancestors = {f"{prefix}{process.pid}" for process in process_identity.parents(psutil.Process())}
+        return reason in self._ancestors
 
 
-def _uncertain_reference(unresolved: list[int], own: frozenset[str]) -> str | None:
+def _uncertain_reference(unresolved: list[int], own: _InvocationReferences) -> str | None:
     for pid in unresolved:
         if f"外部プロセスが資源を参照中: pid={pid}" not in own:
             return (
@@ -181,10 +198,10 @@ def _uncertain_reference(unresolved: list[int], own: frozenset[str]) -> str | No
 
 def _external_references(path: pathlib.Path) -> str | None:
     resolved = path.resolve()
-    own = _own_references()
+    own = _InvocationReferences()
     unresolved: list[int] = []
     for observed, reason in lane_activity._external_process_paths(unresolved=unresolved):  # pylint: disable=protected-access
-        if reason not in own and observed.is_relative_to(resolved):
+        if observed.is_relative_to(resolved) and reason not in own:
             return reason
     return _uncertain_reference(unresolved, own)
 
@@ -200,11 +217,12 @@ def _ensure_unused(record: registry.Record) -> None:
     protected.update(item["record"]["worktree"] for item in resources["records"])
     if any(pathlib.Path(other).resolve().is_relative_to(path.resolve()) for other in protected):
         raise ValueError("レーン・統合先のworktreeは回収しない")
-    own = _own_references()
     unresolved: list[int] = []
     inspection = lane_activity.observe_read_only_activity(worktrees.list_worktrees(path), unresolved=unresolved)
     target = worktrees.owning_resolved_worktree(path, inspection.owners)
-    if target is not None and inspection.processes.get(target) in own:
+    reference = inspection.processes.get(target) if target is not None else None
+    own = _InvocationReferences()
+    if target is not None and reference in own:
         inspection.processes.pop(target)
         unresolved.clear()
         if reason := _external_references(path):
@@ -393,7 +411,9 @@ def _operates_on(admin: pathlib.Path, ref: str) -> bool:
     return False
 
 
-def _require_private_ref(repo: pathlib.Path, ref: str, *, own_admin: pathlib.Path | None = None) -> None:
+def _require_private_ref(
+    repo: pathlib.Path, ref: str, *, own_admin: pathlib.Path | None = None, expected_oid: str | None = None
+) -> None:
     # Git 2.34のworktreepathはrebase等で一時的にdetachedになったブランチを示さない。  # pyfltr: allow-comment
     administration = repo / "worktrees"
     admins = [repo, *administration.iterdir()] if registry.exists(administration) else [repo]
@@ -404,9 +424,19 @@ def _require_private_ref(repo: pathlib.Path, ref: str, *, own_admin: pathlib.Pat
                 raise ValueError("別のworktreeのGit登録が不明なため専用refを回収しない")
     if any(_operates_on(admin, ref) for admin in admins if admin != own_admin):
         raise ValueError("別のworktreeで専用refを対象とするGit操作中のため専用refを回収しない")
-    references = _git(repo, "for-each-ref", "--format=%(symref)%00%(upstream)").stdout
-    if any(ref.encode("ascii") in line.split(b"\0") for line in references.splitlines()):
-        raise ValueError("別のrefまたはupstreamが専用refを参照している")
+    references = _git(repo, "for-each-ref", "--format=%(refname)%00%(symref)%00%(upstream)%00%(objectname)").stdout
+    target = ref.encode("ascii")
+    actual = None
+    for line in references.splitlines():
+        name, symref, upstream, oid = line.split(b"\0")
+        if target in (symref, upstream):
+            raise ValueError("別のrefまたはupstreamが専用refを参照している")
+        if expected_oid is not None and name == target:
+            if symref:
+                raise ValueError("専用refがシンボリックrefになっている")
+            actual = registry.oid(oid.decode("ascii"))
+    if expected_oid is not None and actual != expected_oid:
+        raise ValueError("専用refが試行のHEADと一致しない")
     branch = ref.removeprefix("refs/heads/")
     if _git(repo, "config", "--get-regexp", rf"^branch\.{re.escape(branch)}\.", allowed=(0, 1)).returncode == 0:
         raise ValueError("専用refにbranch設定があるため回収しない")
@@ -451,9 +481,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         if record.snapshot is not None and record.snapshot != snapshot:
             raise ValueError("試行が記録した処分状態から変化した")
         if trial.ref is not None:
-            if _ref_oid(repo, trial.ref) != snapshot[0]:
-                raise ValueError("専用refが試行のHEADと一致しない")
-            _require_private_ref(repo, trial.ref, own_admin=admin)
+            _require_private_ref(repo, trial.ref, own_admin=admin, expected_oid=snapshot[0])
         if record.snapshot is None:
             record = dataclasses.replace(record, phase="removing", owner=None, snapshot=snapshot)
             registry.save(file, record)
@@ -515,7 +543,7 @@ def retry_for_sweep(state_root: pathlib.Path) -> list[pathlib.Path]:
 
 def _caller_is(owner: process_identity.ProcessIdentity) -> bool:
     caller = psutil.Process()
-    return any(owner.matches(process) for process in (caller, *process_identity.parents(caller)))
+    return owner.matches(caller) or any(owner.matches(process) for process in process_identity.parents(caller))
 
 
 def publication_trial(trial_id: str) -> registry.Record:

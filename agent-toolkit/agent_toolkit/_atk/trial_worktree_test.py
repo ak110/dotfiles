@@ -292,6 +292,19 @@ def test_finish_removes_clean_trial_but_not_main_or_unregistered_worktree(repo, 
     assert sorted(entry.path for entry in worktrees.list_worktrees(repo)) == sorted([repo, unrelated])
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windowsのパスには改行を含められない")
+def test_finish_trial_when_git_directory_contains_newline(tmp_path):
+    repo = git_repository.init_repository(
+        tmp_path / "repo\nwith newline",
+        initial_branch="main",
+        files={"tracked.txt": "initial\n"},
+        commit_message="initial",
+    )
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    assert trial_worktree.finish(trial.id).removed
+    _assert_removed(repo, trial)
+
+
 @pytest.mark.parametrize("later_change", [False, True])
 def test_discard_records_exact_synthetic_and_tracked_state(repo, monkeypatch, later_change):
     trial = trial_worktree.create(repo, _target(), branch=True)
@@ -355,6 +368,27 @@ def test_owner_consumer_hold_and_external_use_each_protect(repo, scan_processes,
             finally:
                 reader.terminate()
     assert _retry() == [trial_worktree.Result(trial.path, True)]
+
+
+def test_invocation_references_only_walks_ancestors_for_another_process(monkeypatch):
+    caller = os.getpid()
+    ancestor = caller + 1
+    external = caller + 2
+    calls = []
+
+    def parents(process):
+        calls.append(process.pid)
+        return [SimpleNamespace(pid=ancestor)]
+
+    monkeypatch.setattr(process_identity, "parents", parents)
+    refs = trial_worktree._InvocationReferences()
+    assert f"外部プロセスが資源を参照中: pid={caller}" in refs
+    assert f"外部プロセスが使用中: pid={caller}" not in refs
+    assert "外部プロセスが資源を参照中: pid=-1" not in refs
+    assert calls == []
+    assert f"外部プロセスが資源を参照中: pid={ancestor}" in refs
+    assert f"外部プロセスが資源を参照中: pid={external}" not in refs
+    assert calls == [caller]
 
 
 def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_processes, monkeypatch):
@@ -481,6 +515,8 @@ def test_trial_recovery_uses_latest_external_reference(repo, scan_processes, mon
         patch.setattr(module, attribute, resolve_component)
         patch.setattr(lane_activity.psutil, "process_iter", processes)
         patch.setattr(lane_activity, "_external_process_paths", scan_processes)
+        # 模擬プロセス表には祖先がなく、別の実機表から自己参照を補わない。  # pyfltr: allow-comment
+        patch.setattr(process_identity, "parents", lambda _process: [])
         outcome = trial_worktree.finish(trial.id)
         if observation in {"gone", "outside"}:
             assert iterations == 3

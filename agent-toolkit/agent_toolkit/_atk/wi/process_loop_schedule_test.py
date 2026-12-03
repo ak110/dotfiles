@@ -21,6 +21,21 @@ _START = 1_000_000.0
 _SESSION = "circuit-session"
 
 
+def test_service_observation_keeps_only_shared_service_problems(monkeypatch):
+    rows = (
+        "公開バージョン: 1.2.3",
+        "atk serve: 公開バージョンと不一致（未反映）",
+        "agents_server: バージョンを取得できません",
+        "CLIが選ぶ隔離領域: 公開バージョンと不一致",
+    )
+    monkeypatch.setattr(
+        process_loop_schedule.process_tree,
+        "run_with_timeout",
+        lambda *_args, **_kwargs: subprocess.CompletedProcess([], 1, stdout="\n".join(rows)),
+    )
+    assert process_loop_schedule.observe_service_versions() == rows[1:3]
+
+
 def test_background_check_is_reaped_without_waiting_for_next_check(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

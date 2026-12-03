@@ -54,7 +54,7 @@ def test_forced_save_is_open_before_result_and_keeps_exception(
     summarized: list[pathlib.Path] = []
     with (
         pytest.raises(SystemExit) as raised,
-        output_file.auto_save(lambda: tmp_path, force_stdout=True, after_save=summarized.append),
+        output_file.auto_save(lambda: tmp_path, force_stdout=True, after_save=lambda path, _: summarized.append(path)),
     ):
         assert (tmp_path / "output.txt").is_file()
         print('{"session_id":"child","status":"completed"}', flush=True)
@@ -101,7 +101,7 @@ def test_multibyte_output_uses_utf8_size_and_preserves_callback(
     """文字数が小さくてもUTF-8の長い本文を保存し、保存後の消費側へ同じ全量を渡す。"""
     text = "診断" * 9000
     observed = []
-    with output_file.auto_save(lambda: tmp_path, after_save=lambda path: observed.append(path.read_text(encoding="utf-8"))):
+    with output_file.auto_save(lambda: tmp_path, after_save=lambda path, _: observed.append(path.read_text(encoding="utf-8"))):
         sys.stdout.write(text)
     assert observed == [text]
     assert capsys.readouterr().out.startswith("保存先: ")
@@ -253,6 +253,31 @@ def test_evidence_saves_only_output_passed_as_file(
         users = [event for event in map(json.loads, output.splitlines()) if event["kind"] == "user"]
         assert summary[2:] == [f"発話: record={event['record']} line={event['line']} {event['text']}" for event in users]
     assert "検索語" in output
+
+
+def test_large_user_events_keep_full_file_and_bound_delivery(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    trace = tmp_path / "trace.jsonl"
+    texts = [f"{i}: " + "発" * 70 for i in range(500)]
+    entries = [
+        {"type": "user", "timestamp": "2026-10-01T00:00:00Z", "message": {"role": "user", "content": text}} for text in texts
+    ]
+    trace.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries), encoding="utf-8")
+    code, output, error = run_atk(["run-script", "session-review-evidence", "--", str(trace), "--user-events"], capsys)
+    assert code == 0, error
+    assert len(output.encode("utf-8")) <= output_file.AUTO_SAVE_THRESHOLD_BYTES
+    lines = output.splitlines()
+    path = pathlib.Path(lines[0].removeprefix("保存先: "))
+    saved = [event for event in map(json.loads, path.read_text(encoding="utf-8").splitlines()) if event["kind"] == "user"]
+    assert [event["text"] for event in saved] == texts
+    assert "発話: 全500件" in lines
+    shown = [line for line in lines if line.startswith("発話: record=")]
+    assert len(shown) == 20
+    assert shown[0].startswith(f"発話: record={saved[0]['record']} line={saved[0]['line']} 0: ")
+    assert 'select(.kind == "user")' in lines[-1]
 
 
 @pytest.mark.parametrize("mode", ["--grep", "--tool-calls"])

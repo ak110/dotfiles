@@ -20,6 +20,7 @@
      検証対象は`agent-basics:check-execution/references/verification-scope.md`「直接影響範囲の類型」「ローカルとCIの分担」に従い、競合解消に関わるテストとdevelop CIが実行しないチェックを含める。
    - 起動の前に`uv run --frozen python scripts/pyfltr_precommit.py --check-argv '<予定argvのJSON配列>' --consumer-review <判定JSONの絶対パス>`で引数と必須の範囲を確かめる。
      argvは`["run", "--no-fix", "--no-always-targets", "--commands=...", "<対象パス>"]`の形とし、曖昧な候補が無ければ`--consumer-review`を省く。
+   - 並行するレーンでは、一時領域を分けるかにかかわらず、直接検証と`atk lane integrate`の両方を`PYTEST_TIMEOUT=60`で起動する。
    - pytestの一時領域を分ける時は、現在のセッションのmanaged-temp直下に`mktemp -d "$session_temp/pytest-verification-XXXXXXXX"`で空の親を作る。
      その親の直下の`fixtures`を`--pytest-args "--basetemp '$area/fixtures'"`で予定argvと実行の両方へ渡す（`area`は作成した親の絶対パス）。
      起動時の`PYTEST_ADDOPTS`は空にする。
@@ -35,6 +36,7 @@
      旧名の参照だけでは分からない、存在するモジュールに対する層違反も検出する。
      変更Pythonと直接参照や責務を共有する比較相手をaridの位置引数に渡し、変更ファイルに触れる重複を判定する。
      移動・削除したimport名を参照するPythonはtyと既存の利用側試験に加え、起動時の循環は既存の専用試験で調べる。
+     変更したPythonモジュールを直接importする試験と、変更したStopの通知判定・配送を使う試験は、候補照会と統合で同じ必須選定を使う。
      自動検証は網羅検査の更新記録と、差分がある時はリポジトリ直下および`agent-toolkit/`直下の横断の不変条件を確かめる。
      統合時の`file-lines`は全追跡ファイルを検査し、統合先の完全OIDから変わっていない既知の上限超過だけを記録して続行する。
      候補で変更したファイルの超過、検査の設定や属性を変更した時の超過、比較不能は失敗とする。
@@ -47,6 +49,8 @@
      同じ候補でコマンドを分けて検証した場合は、`uv run --frozen python -m agent_toolkit._atk.run_command -- pyfltr run --no-fix --output-format=jsonl <検証の引数>`の成功記録を引き継ぐ。
      候補全体を直接検証する場合は、同じ実行記録の入口の `--` の後に `uv run --frozen python scripts/pyfltr_precommit.py --verification-manages-slot --integration-cross-contracts <統合先の完全OID>` を渡す。
      この記録で横断検証の実行自体を省く場合は、基点と候補HEAD、作業ツリーの絶対パス、コマンド、実行条件、検証入力が同じ時だけ全体の成功を再利用する。
+     現在の必須試験が記録の成功対象に含まれることも確かめる。
+     試験の実績を持たない全体の成功記録は使わない。
      コマンドは`argv_digest`を比べる。
      個別のpyfltr実行も`--integration-evidence`か`DOTFILES_INTEGRATION_EVIDENCE`へ渡す。
      横断検証は個別記録の`pyfltr_run`で実行形式の適合と実行ファイルの一致を確かめる。
@@ -54,6 +58,8 @@
      引数全文を持つ旧形式の記録は再利用しない。
      検証手順を直接実行する場合は、その`record_path`を`--integration-evidence`へ渡す。
      `atk lane integrate`から同じ記録を使う場合は、検証の開始前に作業ツリー外の固定の参照パスを決め、両方に`DOTFILES_INTEGRATION_EVIDENCE`を渡す（記録が複数ならOSのパス区切りを使う）。
+     必須Chromiumの証拠は、同じ環境で `atk lane verify-project --mode prepare` と `--mode check` を使う。
+     作成・照合は `.claude/skills/develop-dotfiles/references/verification-execution.md`「レーンのブラウザー受入」に従う。
      `PYFLTR_GLOBAL_CONFIG`は両方で同じ絶対パスの設定ファイルを指定し、実行後に変更しない。
      記録を渡さない場合は横断検証を実行し、過去のrunを自動で採らない。
      追随前後で異なるのが `docs/` 配下の通常のMarkdownファイルの本文だけなら、実際の対象がそろった組み込みの `ty` の成功を再利用できる。

@@ -133,10 +133,11 @@
    統合先に書き込む担当が未確定なら、メインが担当と認可範囲を確定してから書き込む。
 5. 誤ったhookで妨げられた作業は、修正から公開、対象環境の更新、稼働中のプラグインとMCPの版への反映確認まで`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「公開状態の検収と再起動」で進める。
    その後、元の認可の範囲で元の操作が進むことを確かめる。
-   誤遮断の修正は止まったレーンと独立した公開単位として先に公開してよい（`agent-toolkit:process-wi/references/process-wi-publishing.md`「独立した公開単位」）。
+   誤遮断の修正は、止まったレーンの変更とは分けて先に公開してよい（`agent-toolkit:process-wi/references/process-wi-publishing.md`「独立した公開単位」）。
    dotfilesでは公開された版の`update-dotfiles`と`edit-dotfiles-norms`「変更した規範の自セッション適用」を、他のプロジェクトでは既存の同等手順を使う。
    公開・反映予約・別担当への移管だけでは復旧としない。
-6. 配布前から従う規範が確定したら、メインはwork-contractの「記録する内容」に暫定規範として残し、`agent-toolkit:delegate/references/delegation-launch.md`「送信」で影響する担当へ渡す。
+6. 配布前から従うルールを決めたら、メインは全体の作業契約の「暫定規範」の下に記す。
+   記録する内容は`agent-toolkit:work-contract/SKILL.md`「記録する内容」に従い、影響する担当へは`agent-toolkit:delegate/references/delegation-launch.md`「送信」で渡す。
    継続・緩和・解除はreport-to-userの進捗点検で判断し、別セッションにも影響する停止の回避策はreport-to-userの停止の回避策の共有に従う。
    別セッションには自動で届かないため、公開に含める暫定修正のcommitを公開開始前に確かめる。
 7. 容量不足の警告は自動掃引の観測範囲に限られ、保護・猶予・削除失敗や対象外の領域は、回収できないことや残存が全て使用中であることの根拠から外す。
