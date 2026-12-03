@@ -222,8 +222,10 @@
   #screen-sessions .event:not([open]) > summary .event-time-short { display: inline; }
   #screen-sessions .event:not([open]) > summary :is(.event-name, .event-input-summary):has(a) {
     flex: 1 1 auto;
-    font-size: 0;
     min-inline-size: 2rem;
+  }
+  #screen-sessions .event:not([open]) > summary .event-reference-text {
+    display: none;
   }
   #screen-sessions .event:not([open]) > summary a[data-wi-reference-name] {
     display: inline-flex;

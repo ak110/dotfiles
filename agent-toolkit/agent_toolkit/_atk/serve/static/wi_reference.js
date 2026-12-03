@@ -20,7 +20,7 @@ export function configureWiReferences(render, open, read) {
   readEntry = read;
 }
 
-export function decorateWiReferences(container, {beforeLink, filename} = {}) {
+export function decorateWiReferences(container, {beforeLink, filename, wrapText} = {}) {
   for (const reference of container.querySelectorAll("[data-wi-reference]")) {
     if (reference.dataset.wiReference !== filename) reference.replaceWith(wiLink(reference.dataset.wiReference));
   }
@@ -31,7 +31,7 @@ export function decorateWiReferences(container, {beforeLink, filename} = {}) {
     beforeLink = undefined;
   });
   const decorate = names => linkWiReferences(container,
-    {filename, referenced_wi_names: names}, {beforeLink: prepare});
+    {filename, referenced_wi_names: names}, {beforeLink: prepare, wrapText});
   decorate(legacyNames);
   if (legacyNames || !text.replace(new RegExp(DATED, "g"), "").includes(".md")) return;
   legacyRequest ??= recoverRead(document.body.dataset.screen, BASE_PATH + "/api/wi-reference-names").then(async response => {
@@ -62,7 +62,7 @@ export function wiLink(filename) {
   return link;
 }
 
-export function linkWiReferences(container, entry, {beforeLink, allowUnlistedDated = true} = {}) {
+export function linkWiReferences(container, entry, {beforeLink, allowUnlistedDated = true, wrapText} = {}) {
   const knownNames = (entry.referenced_wi_names ?? []).slice().sort((a, b) => b.length - a.length);
   const alternatives = knownNames.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   if (allowUnlistedDated) alternatives.push(DATED);
@@ -87,11 +87,19 @@ export function linkWiReferences(container, entry, {beforeLink, allowUnlistedDat
     for (const match of node.data.matchAll(filenames)) {
       const filename = match[0];
       if (filename === entry.filename) continue;
-      fragment.append(node.data.slice(end, match.index), wiLink(filename));
+      const prefix = node.data.slice(end, match.index);
+      const link = wiLink(filename);
+      if (prefix) fragment.append(wrapText ? wrapText(prefix) : prefix);
+      if (wrapText) {
+        link.setAttribute('aria-label', filename);
+        link.replaceChildren(wrapText(filename));
+      }
+      fragment.append(link);
       end = match.index + filename.length;
     }
     if (!end) continue;
-    fragment.append(node.data.slice(end));
+    const suffix = node.data.slice(end);
+    if (suffix) fragment.append(wrapText ? wrapText(suffix) : suffix);
     beforeLink?.();
     beforeLink = undefined;
     node.replaceWith(fragment);

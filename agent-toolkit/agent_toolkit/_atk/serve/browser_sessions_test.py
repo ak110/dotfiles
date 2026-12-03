@@ -613,9 +613,22 @@ async def test_sessions_and_agents_share_wi_reference_dialog(screen_harness: _Sc
     record.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in records), encoding="utf-8")
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
-    await page.locator("#detail .kind-tool_result summary").click()
-    links = page.locator("#detail .event-markdown, #detail .event > pre").get_by_role("link", name=filename)
+    summary = page.locator("#detail .kind-tool_result summary")
     expect = playwright.async_api.expect
+    reference_text = summary.locator(".event-reference-text").first
+    await expect(reference_text).to_be_visible()
+    viewport = page.viewport_size
+    await page.set_viewport_size({"width": 390, "height": 844})
+    await expect(reference_text).to_be_hidden()
+    compact_link = summary.get_by_role("link", name=filename)
+    await expect(compact_link).to_be_visible()
+    await compact_link.click()
+    await expect(page.locator(".wi-reference-dialog").first).to_contain_text(filename)
+    await page.keyboard.press("Escape")
+    assert viewport is not None
+    await page.set_viewport_size(viewport)
+    await summary.click()
+    links = page.locator("#detail .event-markdown, #detail .event > pre").get_by_role("link", name=filename)
     await expect(links).to_have_count(2)
     for link in await links.all():
         await link.click()

@@ -12,6 +12,13 @@ const KIND_LABELS = {
   compact_boundary: "コンテキスト圧縮",
 };
 
+function wrapEventReferenceText(value) {
+  const text = document.createElement("span");
+  text.className = "event-reference-text";
+  text.textContent = value;
+  return text;
+}
+
 export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTime, getSessions, onSelect}) {
   // サブエージェントの記録は左ペインの一覧に現れないため、委譲元の記録を古い順に保持して戻れるようにする。  // pyfltr: allow-comment
   let parentTrail = [];
@@ -143,7 +150,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       name.textContent = event.name;
       name.title = event.name;
       summary.append(name);
-      decorateWiReferences(name);
+      decorateWiReferences(name, {wrapText: wrapEventReferenceText});
     }
     const preview = event.kind === "tool_call" ? toolInputSummary(event) :
       !block.open && !nested && (event.kind === "tool_result" || event.kind === "injected") ?
@@ -155,7 +162,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       excerpt.textContent = preview;
       excerpt.title = preview;
       summary.append(excerpt);
-      decorateWiReferences(excerpt);
+      decorateWiReferences(excerpt, {wrapText: wrapEventReferenceText});
     }
     if (event.line != null && selected) {
       const link = document.createElement("a");
