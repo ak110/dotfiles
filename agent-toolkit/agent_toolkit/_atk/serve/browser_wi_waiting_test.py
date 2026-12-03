@@ -100,15 +100,21 @@ async def test_waiting_keyboard_save_skip_page_boundary_and_last_item(browser_ha
     assert harness.operations.answer_calls == 1
     assert important.read_text(encoding="utf-8").endswith("はい\n")
     await page.keyboard.press("Escape")
+    await page.locator(f'.entry-select[data-key="{important.name}"]').click()
+    await playwright.async_api.expect(page.locator("#answer-input")).to_have_value("はい")
+    await playwright.async_api.expect(page.get_by_role("button", name="保存して次へ")).to_be_disabled()
+    await page.keyboard.press("Escape")
     await page.locator(".entry-select").last.click()
+    await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[298])
+    await page.get_by_role("button", name="保存せず次へ", exact=True).click()
     await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[299])
     await page.get_by_role("button", name="保存せず次へ", exact=True).click()
     await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[300])
-    await playwright.async_api.expect(page.locator("#waiting-progress")).to_contain_text("301 / 302")
+    await playwright.async_api.expect(page.locator("#waiting-progress")).to_contain_text("302 / 303")
 
     await page.keyboard.press("Escape")
     await page.get_by_label("判断待ちの対象リポジトリ", exact=True).select_option("github.com/example/b")
-    await playwright.async_api.expect(page.locator(".entry-select")).to_have_count(150)
+    await playwright.async_api.expect(page.locator(".entry-select")).to_have_count(151)
     await page.locator(".entry-select").last.click()
     await page.get_by_role("button", name="保存せず次へ", exact=True).focus()
     await page.keyboard.press("Enter")
@@ -378,8 +384,8 @@ async def test_waiting_save_response_lost_then_watch_advances(browser_harness: _
     if second is None:
         await expect(page.locator("#detail-dialog")).to_be_hidden()
         await expect(reference).to_have_count(0)
-        await expect(page.locator("#operation-notice-message")).to_contain_text("未回答は残り0件です")
-        await expect(page.locator("#waiting-target-filter")).to_be_focused()
+        await expect(page.locator("#operation-notice-message")).to_contain_text("判断待ちは1件です")
+        await expect(page.locator(f'.entry-select[data-key="{first.name}"]')).to_be_focused()
     else:
         await expect(page.locator("#detail-filename")).to_have_text(second.name)
         if observation in {"reference-next", "reference-linked-next"}:

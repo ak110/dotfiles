@@ -22,8 +22,8 @@ export function renderWaitingProgress() {
   const index = wiState.entries.findIndex(entry => entry.filename === wiState.currentEntry.filename);
   const position = index < 0 ? null : (wiState.currentPage - 1) * wiState.pagination.page_size + index + 1;
   progress.textContent = position === null
-    ? `未回答 残り${wiState.pagination.total_count}件（現在の項目は一覧の対象外）`
-    : `現在 ${position} / ${wiState.pagination.total_count}件・未回答 残り${wiState.pagination.total_count}件`;
+    ? `判断待ち ${wiState.pagination.total_count}件（現在の項目は一覧の対象外）`
+    : `現在 ${position} / ${wiState.pagination.total_count}件`;
 }
 
 export async function advanceWaiting(after, sessionGeneration, savedMessage = '') {
@@ -31,7 +31,6 @@ export async function advanceWaiting(after, sessionGeneration, savedMessage = ''
   const stillCurrent = () => wiState.displayMode === 'waiting' && byId('detail-dialog').open &&
     sessionGeneration === wiState.detailSessionGeneration && wiState.currentEntry?.filename === after.filename;
   try {
-    // 順番の基準だけを保持し、候補集合はページごとに再取得する。保存で前の行が消えても飛ばさない。
     for (let page = 1; ; page += 1) {
       const payload = await api(`/api/entries?${buildQuery(page).toString()}`);
       if (!stillCurrent()) return;
@@ -40,7 +39,7 @@ export async function advanceWaiting(after, sessionGeneration, savedMessage = ''
         const candidate = candidates[index];
         const follows = candidate.important === true && after.important !== true ? false :
           candidate.important !== true && after.important === true || candidate.filename > after.filename;
-        if (candidate.filename === after.filename || !follows) continue;
+        if (candidate.filename === after.filename || candidate.answered === true || !follows) continue;
         let detail;
         try {
           detail = (await api(`/api/entries/${encodeURIComponent(candidate.filename)}`)).entry;
@@ -71,7 +70,7 @@ export async function advanceWaiting(after, sessionGeneration, savedMessage = ''
         if (document.activeElement === document.body) {
           (document.querySelector('.entry-select') ?? byId('waiting-target-filter')).focus();
         }
-        deliverOperationMessage(`${savedMessage}この順番での連続確認は終了しました。未回答は残り${wiState.pagination.total_count}件です。`);
+        deliverOperationMessage(`${savedMessage}この順番での連続回答は終了しました。判断待ちは${wiState.pagination.total_count}件です。`);
         return;
       }
     }

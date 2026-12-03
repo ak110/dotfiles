@@ -1,6 +1,6 @@
 // WI一覧の行・状態・条件の描画と検索パラメーター。
 import {
-  KIND_LABELS, STATE_LABELS, byId, entryKey, isPlainPrimaryClick, repositoryCollisionNames, repositoryName, wiState
+  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, repositoryCollisionNames, repositoryName, wiState
 } from "./wi_state.js";
 import {
   BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, formatDisplayTime, renderList, renderWarnings
@@ -131,13 +131,14 @@ export function refreshRepositoryDisplays() {
 function renderEntry(entry, collisions) {
   const item = document.createElement('li');
   item.className = 'entry-row list-row';
+  item.dataset.terminal = String(TERMINAL_STATES.has(entry.state));
   item.setAttribute('role', 'row');
   const button = document.createElement('a');
   button.href = entryPageUrl(entry);
   button.className = 'entry-select';
   button.dataset.key = entryKey(entry);
   button.dataset.kind = entry.kind || 'unknown';
-  const unanswered = entry.kind === 'uwi' && entry.answered === false;
+  const unanswered = entry.kind === 'uwi' && entry.answered === false && !TERMINAL_STATES.has(entry.state);
   button.dataset.unansweredUwi = String(unanswered);
   button.setAttribute('aria-current', String(entryKey(wiState.currentEntry) === entryKey(entry)));
 
@@ -427,7 +428,7 @@ function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
     return collisions.has(name) ? `${name}（${identifier}）` : name;
   };
   if (wiState.displayMode === 'waiting') {
-    byId('wi-effective-conditions').textContent = '判断待ち: 未回答、active、全期間、重要順・作成日時の古い順' +
+    byId('wi-effective-conditions').textContent = '判断待ち: 採否未確定の質問、全期間、重要順・作成日時の古い順' +
       (query.has('target_repo') ? `、対象リポジトリ: ${selectedRepository(query.get('target_repo'))}` : '、全リポジトリ');
     return;
   }
@@ -451,6 +452,7 @@ export function setDisplayMode(mode) {
   byId('wi-mode-search').checked = mode === 'search';
   byId('wi-mode-waiting').checked = mode === 'waiting';
   byId('waiting-filters').hidden = mode !== 'waiting';
+  byId('wi-filter-options').hidden = mode !== 'search';
   byId('clear-filters-button').hidden = mode !== 'search';
   updateCopyAllScope();
   renderEffectiveConditions();

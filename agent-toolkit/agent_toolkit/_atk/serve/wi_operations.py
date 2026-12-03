@@ -394,7 +394,7 @@ class Operations:
         waiting = filters.get("view") == "waiting"
         if waiting:
             filters = {key: value for key, value in filters.items() if key in {"view", "page", "target_repo"}}
-            filters.update(type="uwi", status="active", answered="no", period="all")
+            filters.update(type="uwi", status="active", period="all")
         kind_filter = filters.get("type", "all")
         status_filter = filters.get("status", "all")
         answered_filter = filters.get("answered", "all")
@@ -488,6 +488,8 @@ class Operations:
                 )
                 indexed.derived[_LIST_ENTRY_KEY] = cached_entry
             if filters.get("view") == "normal" and cached_entry[1]["awaiting_observation"] is True:
+                continue
+            if waiting and cached_entry[1]["answered"] is None:
                 continue
 
             processable = indexed.state in wi_constants.WI_PROCESSABLE_STATES
@@ -630,11 +632,14 @@ class Operations:
         }
 
     def repository_short_names(self) -> dict[str, str]:
+        return self.repository_choices()[1]
+
+    def repository_choices(self) -> tuple[list[str], dict[str, str]]:
         try:
             repositories = config_settings.repository_settings(check_paths=False, read_only=True)
         except OSError, UnicodeError, ValueError, ActionableError:
-            return {}
-        return {
+            return [], {}
+        return sorted(repositories), {
             repo_id: short_name
             for repo_id, item in repositories.items()
             if isinstance(short_name := item.get("short_name"), str) and short_name

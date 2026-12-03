@@ -145,7 +145,7 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     await row.wait_for(state="visible")
     await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
 
-    assert await page.locator("#wi-filter-toggle").get_attribute("aria-expanded") == "false"
+    await playwright.async_api.expect(page.locator("#wi-filter-options")).to_be_hidden()
     table = page.get_by_role("table", name="ワークアイテム一覧", exact=True)
     expect = playwright.async_api.expect
     await expect(page.locator("#clear-filters-button")).to_be_hidden()

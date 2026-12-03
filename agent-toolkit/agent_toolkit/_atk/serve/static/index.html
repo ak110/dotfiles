@@ -48,7 +48,7 @@
         <fieldset class="wi-display-mode">
           <legend class="visually-hidden">表示モード</legend>
           <label><input id="wi-mode-normal" type="radio" name="wi-display-mode" value="normal" checked>通常表示</label>
-          <label><input id="wi-mode-search" type="radio" name="wi-display-mode" value="search">条件検索</label>
+          <label><input id="wi-mode-search" type="radio" name="wi-display-mode" value="search" aria-controls="wi-filter-options">条件検索</label>
           <label><input id="wi-mode-waiting" type="radio" name="wi-display-mode" value="waiting">判断待ち</label>
         </fieldset>
         <div class="wi-query-input">
@@ -62,7 +62,6 @@
             <input id="search-input" type="search" placeholder="ワークアイテムを検索" title="本文・ファイル名・リポジトリ・出所を検索">
           </search>
         </div>
-        <button id="wi-filter-toggle" class="button-secondary" type="button" aria-expanded="false" aria-controls="wi-filter-options">検索条件</button>
         <div id="wi-filter-options" hidden>
           <div class="filter-grid">
             <div class="filter-field">
@@ -277,8 +276,7 @@
           <p id="create-content-error" class="inline-error" hidden></p></div>
           <div id="create-repo-fields" class="dialog-field">
             <label for="create-target">対象リポジトリ（本文のメタデータに無い場合は必須）</label>
-            <input id="create-target" name="target_repo" list="repo-options" aria-describedby="create-target-error">
-            <datalist id="repo-options"></datalist>
+            <select id="create-target" name="target_repo" aria-describedby="create-target-error"><option value="">選択してください</option></select>
             <p id="create-target-error" class="inline-error" hidden></p>
           </div>
           <div id="create-branch-fields" class="dialog-field" hidden>

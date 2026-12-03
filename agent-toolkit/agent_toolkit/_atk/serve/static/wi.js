@@ -185,26 +185,15 @@ function bindEvents() {
   byId('next-page-button').addEventListener('click', () => { void movePage(1); });
   byId('refresh-button').addEventListener('click', synchronizeAndLoad);
   byId('notification-button').addEventListener('click', () => { void enableNotifications(); });
-  byId('create-target').addEventListener('input', updateCreateBranchChoices);
+  byId('create-target').addEventListener('change', updateCreateBranchChoices);
   byId('create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('empty-create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('clear-filters-button').addEventListener('click', handleClearFilters);
   byId('empty-clear-button').addEventListener('click', () => clearFilters({mode: 'search'}));
-  const filterToggle = byId('wi-filter-toggle');
-  const filterOptions = byId('wi-filter-options');
-  const setFilterOptions = open => {
-    filterOptions.hidden = !open;
-    filterToggle.setAttribute('aria-expanded', String(open));
-  };
-  const closeFilterOptions = () => setFilterOptions(false);
-  filterToggle.addEventListener('click', () => setFilterOptions(filterOptions.hidden));
-  byId('wi-mode-normal').addEventListener('click', closeFilterOptions);
   byId('wi-mode-normal').addEventListener('change', () => {
-    closeFilterOptions();
     void handleFilterChange({mode: 'normal'});
   });
   byId('wi-mode-search').addEventListener('change', () => {
-    setFilterOptions(true);
     void handleFilterChange();
   });
   byId('wi-mode-waiting').addEventListener('change', () => {

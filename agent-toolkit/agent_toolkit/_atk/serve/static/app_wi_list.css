@@ -103,11 +103,17 @@
 #screen-wi .wi-query-bar {
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: var(--space-2) var(--space-3);
 }
-#screen-wi .wi-query-input { min-inline-size: 0; }
+#screen-wi .wi-query-input {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+#screen-wi .wi-query-input > :not([hidden]) { flex: 1 1 13rem; min-inline-size: 0; }
 #screen-wi .wi-query-search { position: relative; }
 #screen-wi .wi-query-search .app-icon {
   position: absolute;
@@ -117,8 +123,6 @@
   color: var(--color-secondary-text);
 }
 #screen-wi .wi-query-search input { padding-inline-start: var(--space-6); }
-#screen-wi .wi-query-bar:has(#wi-mode-waiting:checked) .wi-query-search { display: none; }
-#screen-wi #wi-filter-toggle { white-space: nowrap; }
 #screen-wi #wi-filter-options { grid-column: 1 / -1; }
 #screen-wi #clear-filters-button { grid-column: 1 / -1; justify-self: end; white-space: nowrap; }
 #screen-wi .card {
@@ -247,6 +251,12 @@
   box-shadow: inset var(--wi-row-rail) 0 var(--color-warning);
 }
 #screen-wi .entry-select { color: var(--color-text); font-size: var(--font-size-body); font-weight: var(--weight-label); text-decoration: none; }
+#screen-wi .entry-row[data-terminal="true"],
+#screen-wi .entry-row[data-terminal="true"] .entry-select { color: var(--color-secondary-text); }
+#screen-wi .entry-row[data-terminal="true"] .state-badge {
+  color: var(--color-secondary-text);
+  background: var(--color-background);
+}
 #screen-wi .entry-select::after { content: ""; position: absolute; inset: 0; }
 #screen-wi :is(.summary-cell a, .entry-copy) { position: relative; }
 #screen-wi .entry-row:hover { background: var(--color-normal-hover); }
@@ -283,7 +293,7 @@
 @media (max-width: 48rem) {
   #screen-wi .app-layout { padding-block: var(--space-3); }
   #screen-wi .entry-heading-meta { flex-basis: 100%; }
-  #screen-wi .wi-query-bar { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
+  #screen-wi .wi-query-bar { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   #screen-wi .wi-display-mode { grid-column: 1 / -1; }
   #screen-wi .wi-display-mode { flex: 1 1 100%; }
   #screen-wi .wi-display-mode label { flex: 1 1 auto; padding-inline: var(--space-2); }

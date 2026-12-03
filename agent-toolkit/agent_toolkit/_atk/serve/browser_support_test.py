@@ -410,9 +410,7 @@ async def _open_question(page: playwright.async_api.Page) -> playwright.async_ap
 
 
 async def _open_filters(page: playwright.async_api.Page) -> None:
-    toggle = page.locator("#wi-filter-toggle")
-    if await toggle.get_attribute("aria-expanded") != "true":
-        await toggle.click()
+    await page.get_by_role("radio", name="条件検索", exact=True).check()
 
 
 async def _shift_click_default_prevented(link: playwright.async_api.Locator) -> bool:

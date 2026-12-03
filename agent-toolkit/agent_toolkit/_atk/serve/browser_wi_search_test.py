@@ -44,7 +44,7 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
     }
     environment_key = config_settings.config_env_name("repositories")
     monkeypatch.setenv(environment_key, json.dumps(repositories))
-    for name, repo in (("first.md", legacy), ("second.md", second)):
+    for name, repo in (("first.md", legacy), ("second.md", second), ("unregistered.md", "github.com/team-four/unregistered")):
         _entry_path(browser_harness.root, name).write_text(
             f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# {name}\n", encoding="utf-8"
         )
@@ -91,8 +91,9 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
     await expect(page.locator(".entry-select")).to_have_attribute("title", second)
     await page.locator("#create-button").click()
     dialog = page.locator("#create-dialog")
-    await expect(dialog.locator(f'#repo-options option[value="{branch_only}"]')).to_have_attribute("label", "新規")
-    await dialog.locator("#create-target").fill(branch_only)
+    await expect(dialog.locator(f'#create-target option[value="{branch_only}"]')).to_have_text("新規")
+    await expect(dialog.locator('#create-target option[value="github.com/team-four/unregistered"]')).to_have_count(0)
+    await dialog.locator("#create-target").select_option(label="新規")
     await dialog.locator("#create-content").fill("# 短縮名の保存先を確認する")
     async with page.expect_request(lambda request: request.url.endswith("/api/entries") and request.method == "POST") as sent:
         await dialog.locator("#create-submit-button").click()
@@ -107,7 +108,7 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     page = harness.page
     await page.goto(harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
-    assert await page.locator("#wi-filter-toggle").get_attribute("aria-expanded") == "false"
+    await playwright.async_api.expect(page.locator("#wi-filter-options")).to_be_hidden()
     await _open_filters(page)
 
     warning = page.get_by_role("alert").filter(has_text="一覧から除外したファイルの警告")
@@ -239,32 +240,60 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_filter_control_keeps_position_and_closes_when_returning_to_normal(browser_harness: _BrowserHarness) -> None:
+async def test_search_input_opens_filters_only_for_search_mode(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
-    summary = page.locator("#wi-filter-toggle")
+    filters = page.locator("#wi-filter-options")
+    search = page.get_by_role("searchbox", name="ワークアイテムを検索")
     expect = playwright.async_api.expect
+    await expect(page.get_by_role("button", name="検索条件", exact=True)).to_have_count(0)
     for width in (1366, 390, 320):
         await page.set_viewport_size({"width": width, "height": 700})
-        before = await summary.bounding_box()
-        assert before is not None
-        await summary.press("Enter")
-        await expect(summary).to_have_attribute("aria-expanded", "true")
-        after = await summary.bounding_box()
-        assert after is not None
-        assert (after["x"], after["y"]) == pytest.approx((before["x"], before["y"]))
-        await page.get_by_label("条件検索", exact=True).check()
-        await page.get_by_label("通常表示", exact=True).check()
-        await expect(summary).to_have_attribute("aria-expanded", "false")
-        await expect(page.get_by_label("通常表示", exact=True)).to_be_focused()
-        await summary.press("Enter")
-        await page.locator('label[for="wi-mode-normal"], label:has(#wi-mode-normal)').click()
-        await expect(summary).to_have_attribute("aria-expanded", "false")
-        await page.get_by_label("判断待ち", exact=True).check()
-        waiting = await summary.bounding_box()
-        assert waiting is not None
-        assert (waiting["x"], waiting["y"]) == pytest.approx((before["x"], before["y"]))
-        await page.get_by_label("通常表示", exact=True).check()
+        await expect(filters).to_be_hidden()
+        await search.press("a")
+        await expect(filters).to_be_visible()
+        await expect(search).to_be_focused()
+        await expect(page.get_by_role("radio", name="条件検索")).to_be_checked()
+        await page.locator("#state-filter").select_option("inbox")
+        preserved = await search.input_value()
+        await page.get_by_role("radio", name="判断待ち").check()
+        await expect(filters).to_be_hidden()
+        await expect(search).to_have_value(preserved)
+        await search.press("End")
+        await search.press("b")
+        await expect(filters).to_be_visible()
+        await expect(search).to_have_value(preserved + "b")
+        await expect(page.locator("#state-filter")).to_have_value("inbox")
+        await page.get_by_role("radio", name="通常表示").check()
+        await expect(filters).to_be_hidden()
+        assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_terminal_rows_are_muted_but_keep_their_status_and_action(
+    browser_harness: _BrowserHarness, theme: Literal["light", "dark"]
+) -> None:
+    page = browser_harness.page
+    for state in ("inbox", "adopted", "rejected"):
+        path = _entry_path(browser_harness.root, f"muted-{state}.md")
+        path.write_text(
+            f"---\ntype: awi\nstate: {state}\ntarget_repo: fixture/repo\n---\n\n# 対照\n",
+            encoding="utf-8",
+        )
+    await page.emulate_media(color_scheme=theme)
+    await page.goto(browser_harness.base_url + "/")
+    await _open_filters(page)
+    muted = page.locator('[data-terminal="true"] .entry-select')
+    for state in ("adopted", "rejected"):
+        row = muted.filter(has_text=f"muted-{state}.md")
+        await playwright.async_api.expect(row).to_be_visible()
+        assert await row.evaluate("(node) => getComputedStyle(node).color") != await page.locator(
+            '.entry-select[data-key="muted-inbox.md"]'
+        ).evaluate("(node) => getComputedStyle(node).color")
+        await row.press("Enter")
+        await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(f"muted-{state}.md")
+        await page.keyboard.press("Escape")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -325,7 +354,6 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await page.get_by_label("期間", exact=True).select_option("8w")
     await page.get_by_label("対象リポジトリ", exact=True).select_option("adopted/repo")
     await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{old_name}"]')).to_be_visible()
-    await page.locator("#wi-filter-toggle").click()
     await page.get_by_role("radio", name="通常表示", exact=True).check()
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_have_text("通常表示: active")
@@ -339,7 +367,6 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await page.get_by_label("ワークアイテムを検索", exact=True).fill("")
     await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
     await playwright.async_api.expect(page.locator("#pagination-status")).to_contain_text("全2件")
-    await page.locator("#wi-filter-toggle").click()
     await page.locator("#clear-filters-button").click()
     await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
     await playwright.async_api.expect(page.locator("#entry-list .entry-select").filter(has_text=old_name)).to_be_visible()
@@ -353,7 +380,7 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
 
 
 @pytest.mark.parametrize(("width", "height"), [(1366, 900), (390, 844), (320, 450)])
-@pytest.mark.parametrize("source", ["toolbar-closed", "toolbar-open", "empty"])
+@pytest.mark.parametrize("source", ["toolbar", "empty"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_clear_search_preserves_keyboard_position(
     browser_harness: _BrowserHarness, width: int, height: int, source: str
@@ -366,8 +393,6 @@ async def test_clear_search_preserves_keyboard_position(
     search = page.get_by_role("searchbox", name="ワークアイテムを検索", exact=True)
     await search.fill("検索結果にない語" if source == "empty" else "編集対象")
     await playwright.async_api.expect(rows).to_have_count(0 if source == "empty" else 1)
-    if source == "toolbar-open":
-        await _open_filters(page)
     button = page.locator("#empty-clear-button" if source == "empty" else "#clear-filters-button")
     await button.focus()
     await playwright.async_api.expect(button).to_be_focused()
@@ -381,7 +406,7 @@ async def test_clear_search_preserves_keyboard_position(
         await playwright.async_api.expect(button).to_be_hidden()
         await playwright.async_api.expect(search).to_be_focused()
         await page.keyboard.press("Tab")
-        await playwright.async_api.expect(page.locator("#wi-filter-toggle")).to_be_focused()
+        await playwright.async_api.expect(page.locator("#state-filter")).to_be_focused()
 
 
 @pytest.mark.parametrize(("width", "height", "filters_open"), [(1366, 900, False), (390, 844, True), (320, 450, False)])
@@ -431,7 +456,7 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
     await playwright.async_api.expect(button).to_be_hidden()
     await playwright.async_api.expect(search).to_be_focused()
     await page.keyboard.press("Tab")
-    await playwright.async_api.expect(page.locator("#wi-filter-toggle")).to_be_focused()
+    await playwright.async_api.expect(page.locator("#state-filter")).to_be_focused()
 
 
 @pytest.mark.parametrize("fail", [False, True])
@@ -461,7 +486,7 @@ async def test_empty_clear_does_not_steal_focus_after_moving_during_loading(
     await page.route("**/api/entries?*", pause_list)
     await button.focus()
     await page.keyboard.press("Enter")
-    next_focus = page.locator("#wi-filter-toggle")
+    next_focus = page.locator("#state-filter")
     try:
         await asyncio.wait_for(requested.wait(), timeout=5)
         await playwright.async_api.expect(button).to_be_focused()

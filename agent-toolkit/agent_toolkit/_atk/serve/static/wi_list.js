@@ -236,9 +236,9 @@ function repositoryOptionNames(values) {
   return names.map((name, index) => counts.get(name) > 1 ? `${name}（${values[index]}）` : name);
 }
 
-function replaceOptions(select, values, firstLabel, getNames = entries => entries) {
+function replaceOptions(select, values, firstLabel, getNames = entries => entries, {keepMissing = true} = {}) {
   const selected = select.value;
-  if (selected && !values.includes(selected)) values = [...values, selected];
+  if (keepMissing && selected && !values.includes(selected)) values = [...values, selected];
   select.replaceChildren();
   const first = document.createElement('option');
   first.value = '';
@@ -252,18 +252,6 @@ function replaceOptions(select, values, firstLabel, getNames = entries => entrie
     select.append(option);
   });
   select.value = values.includes(selected) ? selected : '';
-}
-
-// 系統を登録したrepositoryは、まだ項目が無くても新規登録の候補へ出す。
-function renderRepoOptions() {
-  const values = [...new Set([...wiState.repoCandidates, ...Object.keys(wiState.branchRegistry)])];
-  const labels = repositoryOptionNames(values);
-  byId('repo-options').replaceChildren(...values.map((value, index) => {
-    const option = document.createElement('option');
-    option.value = value;
-    option.label = labels[index];
-    return option;
-  }));
 }
 
 // 系統を登録したrepositoryがある場合だけ、系統で限定する欄を出す。選択肢は登録した系統の和集合とする。
@@ -282,7 +270,6 @@ export async function loadBranchRegistry({timing = {}} = {}) {
     setUpdateError("wi", "branches");
     wiState.branchRegistry = payload.repositories ?? {};
     renderBranchFilter();
-    renderRepoOptions();
     updateCreateBranchChoices();
     return true;
   } catch (error) {
@@ -315,7 +302,9 @@ export async function loadTargetRepos({timing = {}} = {}) {
       replaceOptions(byId('waiting-target-filter'), wiState.waitingRepoCandidates, '全リポジトリ', repositoryOptionNames);
     }
     setUpdateError("wi", "repos");
-    renderRepoOptions();
+    replaceOptions(byId('create-target'), waiting.registered_repos ?? [], '選択してください', repositoryOptionNames,
+      {keepMissing: false});
+    updateCreateBranchChoices();
     refreshRepositoryDisplays();
     return true;
   } catch (error) {
