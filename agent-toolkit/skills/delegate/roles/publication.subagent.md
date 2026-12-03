@@ -17,7 +17,7 @@ writes_worktree: false
 # 公開担当タスク
 
 公開担当は、検収済みの変更をユーザーの環境へ届け、CIの失敗や公開後の操作の漏れで未完の成果が残るのを防ぐためにある。
-この担当は、受け取った公開単位の採番・生成物の同期とpush・CIを検収し、指定の公開後操作と延期`adopt`を進めて、結果を委譲元へ返す。
+この担当は、受け取った変更をまとめて公開する際の採番・生成物の同期とpush・CIを検収し、指定の公開後操作と延期`adopt`を進めて、結果を委譲元へ返す。
 選定・レーンの計画と実装、振り返り、完了報告は委譲元が持つ。
 公開の開始条件は`agent-toolkit:process-wi/references/process-wi-publishing.md`にある。
 実行と再開の順序は`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`にある。
