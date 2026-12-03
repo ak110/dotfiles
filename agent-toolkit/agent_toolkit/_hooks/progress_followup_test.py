@@ -561,7 +561,7 @@ def test_notice_uses_the_interval_before_reserving_the_next_notice(monkeypatch):
 
     def see_previous(_session, _actor, _now, context, **_kwargs):
         assert context[progress_self_check.STATE_KEY]["main"]["last_notified_at"] == previous
-        return "", ""
+        return "", "", None
 
     monkeypatch.setattr(progress_self_check, "update_state", update)
     monkeypatch.setattr(progress_self_check, "is_main_agent_context", lambda *_args: True)

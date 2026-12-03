@@ -529,6 +529,53 @@ def test_process_loop_new_wis_reports_unconfirmed(monkeypatch, failed):
     assert "処理可能な新着WI: 計0件" not in notice
 
 
+def test_new_wi_details_depend_on_delivered_confirmed_candidates(monkeypatch):
+    sid = str(uuid.uuid4())
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
+    clock = {"now": 10_000.0}
+    view = {"snapshot": ProgressWiSnapshot((), (), ())}
+    monkeypatch.setattr(progress_self_check.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(progress_self_check, "_point_text", lambda *_args, **_kwargs: f"\n点検 {clock['now']}")
+    monkeypatch.setattr(listing, "progress_wi_snapshot", lambda *_args, **_kwargs: view["snapshot"])
+    first, second = (NewWorkItem(f"20261203-000000-00{i}.md", "process-loop", False) for i in (1, 2))
+
+    def sample(rows, *, partial=False):
+        view["snapshot"] = ProgressWiSnapshot(rows, (), (), unconfirmed={"new_wi": ("隔離検体",)} if partial else {})
+        body = _in_process("posttooluse", {**_POSTTOOLUSE_PAYLOAD, "session_id": sid})
+        clock["now"] += _INTERVAL
+        return body
+
+    def preview(body: str) -> str:
+        label = "処理可能な新着WI:"
+        line = next(line for line in body.splitlines() if label in line)
+        return line[line.index(label) :]
+
+    assert _OPENING not in sample(())
+    with monkeypatch.context() as pending:
+        pending.setattr(notice_module, "record_delivery", lambda _text: None)
+        assert first.filename in sample((first,))
+    sent = sample((first,))
+    assert first.filename in sent
+    assert_output_policy("wi_progress_first", preview(sent))
+    unchanged = sample((first,))
+    assert "処理可能な新着WI: 計1件。" in unchanged
+    assert first.filename not in unchanged and "--category new_wi" not in unchanged
+    assert_output_policy("wi_progress_repeat", preview(unchanged))
+    partial = sample((second,), partial=True)
+    assert "確認分1件" in partial and second.filename in partial
+    assert first.filename not in sample((first,))
+    replacement = sample((second,))
+    assert second.filename in replacement and first.filename not in replacement
+    assert "--category new_wi" in replacement
+    assert "新着WIは未確認" in sample(None)
+    assert second.filename not in sample((second,))
+    assert "処理可能な新着WI: 計0件。" in sample(())
+    assert second.filename in sample((second,))
+
+
 def test_process_loop_periodic_recheck_reports_each_open_correction(monkeypatch, tmp_path):
     sid = _session_id()
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
@@ -575,48 +622,28 @@ def test_manually_selected_main_repeats_answered_uwi_until_processing(monkeypatc
     assert not notice or name not in notice
 
 
-def test_new_wi_preview_counts_all_but_repeats_only_undelivered_ids() -> None:
-    sid = _session_id()
-    old = "20261123-145959-001.md"
-    new = "20261123-150000-001.md"
-    before = (NewWorkItem(old, "implement", False),)
-    text, snapshot = notice_module.new_wi_preview(sid, "main", before)
-    notice_module.stage_new_wi_preview(text, sid, "main", snapshot)
-    assert old in text and "merge_branch" not in text
-    assert old in notice_module.new_wi_preview(sid, "main", before)[0]
-    assert_output_policy("wi_progress_first", text)
-    notice_module.record_delivery(text)
-    assert_output_policy("wi_progress_repeat", notice_module.new_wi_preview(sid, "main", before)[0])
-
-    after = (*before, NewWorkItem(new, "implement", True))
-    text, _ = notice_module.new_wi_preview(sid, "main", after)
-    assert old not in text and new in text and "計2件" in text and "merge_branch: あり" in text
-    assert old in notice_module.new_wi_preview(sid, "other", after)[0]
-
-
 def test_scoped_notices_merge_at_delivery_even_if_built_before_either_was_sent() -> None:
     sid = _session_id()
-    left = NewWorkItem("20261123-152201-001.md", "implement", False)
-    right = NewWorkItem("20261123-152201-002.md", "implement", False)
-    extra = NewWorkItem("20261123-152201-003.md", "implement", False)
+    left, right, extra = (f"20261123-152201-00{i}.md" for i in (1, 2, 3))
 
-    def stage(row: NewWorkItem) -> str:
-        text, snapshot = notice_module.new_wi_preview(sid, "main", [row])
-        assert row.filename in text
-        notice_module.stage_new_wi_preview(text, sid, "main", snapshot, scoped=True)
-        return text
+    def delta(*names: str, recipient: str = "main") -> notice_module.NewWiDelta:
+        return notice_module.new_wi_delta(session_state.read_state(sid), recipient, names, confirmed=True)
 
-    left_text = stage(left)
-    right_text = stage(right)
+    def stage(name: str, *, scoped: bool = True) -> None:
+        snapshot = delta(name).snapshot
+        assert snapshot is not None
+        notice_module.stage_new_wi_snapshot(name, sid, "main", snapshot, scoped=scoped)
+
+    stage(left)
+    stage(right)
     stage(extra)
-    notice_module.record_delivery(left_text)
-    notice_module.record_delivery(right_text)
-    text, _ = notice_module.new_wi_preview(sid, "main", [left, right, extra])
-    assert left.filename not in text and right.filename not in text and extra.filename in text
-    text, snapshot = notice_module.new_wi_preview(sid, "main", [right])
-    notice_module.stage_new_wi_preview(text, sid, "main", snapshot)
-    notice_module.record_delivery(text)
-    assert left.filename in notice_module.new_wi_preview(sid, "main", [left])[0]
+    notice_module.record_delivery(left)
+    notice_module.record_delivery(right)
+    assert delta(left, right, extra).example == extra
+    assert delta(left, right, extra, recipient="other").example == left
+    stage(right, scoped=False)
+    notice_module.record_delivery(right)
+    assert delta(left).example == left
 
 
 def test_pending_merge_awi_repeats_every_check_including_initial_baseline(
@@ -686,8 +713,8 @@ def test_pending_merge_awi_repeats_every_check_including_initial_baseline(
     assert second is not None
     assert initial_merge.name in second and new_merge.name in second
     assert "最初に取り込む" in second and "一時停止の対象外" in second
-    assert f"新着WI: 計2件（例 {regular.name}" in second
-    assert regular_second.name not in second
+    assert "処理可能な新着WI: 計2件。" in second
+    assert regular.name not in second and regular_second.name not in second
     notice_module.record_delivery(second)
 
     with pytest.raises(SystemExit, match="0"):

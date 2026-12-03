@@ -67,7 +67,7 @@ async def _window(recorder: Recorder, *, start: int = 0, active: int = 0, events
 async def test_interval_from_service_to_both_checks(tmp_path, monkeypatch, capsys, final, events, expected):
     _process_loop(monkeypatch, tmp_path)
     directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
-    monkeypatch.setattr(progress_self_check, "_new_wi_text", lambda *_args, **_kwargs: ("既存のWI経路", ""))
+    monkeypatch.setattr(progress_self_check, "_new_wi_text", lambda *_args, **_kwargs: ("既存のWI経路", "", None))
     monkeypatch.setattr(progress_self_check, "_orphan_worktree_notice", lambda *_args: "既存のworktree経路")
     monkeypatch.setattr(progress_service_load.service_distribution, "normal_namespace", lambda _caller: directory)
     _publish(directory, "generated", "100:123")

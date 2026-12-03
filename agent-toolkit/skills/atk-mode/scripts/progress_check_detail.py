@@ -9,6 +9,7 @@ import time
 from agent_toolkit._agents_server import progress_findings
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, progress_wi_snapshot
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.output_policy import rules
 from agent_toolkit._common.session_state import read_state
 
 
@@ -35,8 +36,9 @@ def _collect_all(session_id: str, now: float) -> tuple[dict[str, progress_findin
         )
     categories: dict[str, progress_findings.ProgressCategory] = {}
     groups = progress_findings.classify_new_wis(progress.new_wis or ())
+    omit_defaults = rules()["omit_defaults"]
     for key, rows in zip(("pending_merge", "new_wi", "tracked_merge"), groups, strict=True):
-        items = tuple(row.label(omit_defaults=True) for row in rows)
+        items = tuple(row.label(omit_defaults=omit_defaults) for row in rows)
         categories[key] = progress_findings.ProgressCategory(
             key, progress_findings.CATEGORY_LABELS[key], items, items[0] if items else ""
         )

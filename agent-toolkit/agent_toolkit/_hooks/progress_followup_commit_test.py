@@ -174,7 +174,7 @@ def test_progress_cli_and_hook_read_committed_state_while_separate_process_holds
             assert data["snapshot"]["revision"] == revision
             assert data["new_wi"]["count"] == 1 and _FIRST in data["new_wi"]["items"][0]
             assert _SECOND not in str(data)
-            point, answered = progress_self_check._new_wi_text(  # pylint: disable=protected-access
+            point, answered, _ = progress_self_check._new_wi_text(  # pylint: disable=protected-access
                 _SESSION, _SESSION, time.time(), {}
             )
             assert revision in point and "同期先の最新版かは未確認" in point
@@ -275,7 +275,7 @@ def test_progress_preserves_claim_through_observation_but_not_a_different_claim(
     assert data["tracked_merge"]["count"] == 1 and _FIRST in data["tracked_merge"]["items"][0]
     detail = _detail("--category", "tracked_merge")
     assert "（1件）" in detail and _FIRST in detail
-    point, _ = progress_self_check._new_wi_text(_SESSION, _SESSION, time.time(), {})  # pylint: disable=protected-access
+    point, _, _ = progress_self_check._new_wi_text(_SESSION, _SESSION, time.time(), {})  # pylint: disable=protected-access
     assert f"取り込み結果待ち（再割当不要）: {_FIRST}" in point
 
     returned = _cli("wi", "return-to-inbox", _FIRST, "--target-repo", _REPO)
