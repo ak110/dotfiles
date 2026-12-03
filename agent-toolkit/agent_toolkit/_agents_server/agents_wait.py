@@ -296,7 +296,14 @@ def _target_origins(
         if (
             owner is not None
             and owner != owner_status_file
-            or notice_inbox.recipient_matches(root_session_id, session_id, recipient_session_id, owner_status_file, state_root)
+            or notice_inbox.recipient_matches(
+                root_session_id,
+                session_id,
+                recipient_session_id,
+                owner_status_file,
+                state_root,
+                observed_writer=owners,
+            )
             is False
         ):
             wait_targets.release_wait_target(root_session_id, owner_status_file, session_id, state_root)
