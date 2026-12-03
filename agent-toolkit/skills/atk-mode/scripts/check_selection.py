@@ -46,6 +46,7 @@ from check_selection_state import (
     _mark_integrated,
     _observation_record_paths,
     _output_contents,
+    _repair_lane_bound,
     _resolve_work_dir,
     _save_selection,
 )
@@ -201,7 +202,22 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PATH",
         help="既存の配分延期記録の絶対パス。対象WIを記した行を照合結果から参照する。反復指定可",
     )
+    parser.add_argument(
+        "--repair-lane-bound",
+        action="store_true",
+        help="現形式の欠落・不正なレーン上限の候補数だけを現在の候補から修復して別ファイルに保存する",
+    )
     args = parser.parse_args(argv)
+    if args.repair_lane_bound:
+        allowed = {"selection_file", "work_dir", "output", "repair_lane_bound"}
+        if (
+            args.work_dir is None
+            or args.output is None
+            or args.selection_file.resolve() == args.output.resolve()
+            or any(value for key, value in vars(args).items() if key not in allowed)
+        ):
+            parser.error("--repair-lane-boundには--work-dirと原本とは別の--outputだけを指定する")
+        return _repair_lane_bound(args.selection_file, args.work_dir, args.output)
     if args.unassigned_ready:
         allowed = {"selection_file", "work_dir", "unassigned_ready", "deferral_record"}
         before_addition = args.merge == pathlib.Path("-")
@@ -424,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 validate_compact_transfer(work_dir, selection, args.transfer_wi)
                 if _selection.LANE_ORDER_KEY in selection and args.to_lane in _selection.integrated_lanes(previous):
-                    compact_resumption_count(work_dir, previous, selection, [args.transfer_wi])
+                    candidate_count = compact_resumption_count(work_dir, previous, selection, [args.transfer_wi])
             except (OSError, UnicodeError, ValueError) as error:
                 raise InputError(
                     str(error),
@@ -510,6 +526,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise InputError("\n".join([*models, *structural]), next_action=_FIX_CONTENT)
         if args.mark_integrated is not None:
             _mark_integrated(selection, set(args.mark_integrated), processed_wis)
+        if candidate_count is not None and _selection.LANE_ORDER_KEY in selection:
+            selection[_selection.LANE_CANDIDATE_COUNT_KEY] = candidate_count
         if reorder:
             try:
                 derive_lane_order(selection)

@@ -419,7 +419,7 @@ async def test_real_deferred_update_retries_the_develop_publication_after_master
     base = json.loads(manifest.read_text(encoding="utf-8"))
     base["version"] = "2.340.0"
     manifest.write_text(json.dumps(base), encoding="utf-8")
-    oid = git.commit_all(checkout, "同一OIDの配布版の検体")
+    oid = git.commit_all(checkout, "同一OIDで配布版を比較する基点")
     shutil.copytree(master_root, develop_root, ignore=ignore)
     base["version"] = "2.340.0.1"
     (develop_root / ".claude-plugin" / "plugin.json").write_text(json.dumps(base), encoding="utf-8")
