@@ -48,6 +48,7 @@
    `agents_server` の公開が延期されたか、指定した版が共有受付にないため更新が失敗した場合は、旧受付で受理された処理の終了を確認してから通常の更新を再試行する。
    同じ公開OIDでも別系統が受付に残っていれば成功ではない。
    通常の配布先が複数ある場合、共有受付の対象は準備した中で最も新しい版とし、それ以外の配布先は隔離領域で起動を確認する。
+   隔離側の起動を確認した配布先も、版とコードの指紋が共有受付の世代と同じなら共有受付を利用できる。
    `atk serve`のunitを使うホストでは、`update-dotfiles`が稼働中のチェックアウトのOIDと更新先のHEADを比べ、一致しなければ再起動して一致を確かめる（一致しなければ`update-dotfiles`の失敗になる）。
    異常時は `systemctl --user status atk-serve.service` と `journalctl --user -u atk-serve.service` を確認する。
 3. `atk serve versions --published <そのホスト向け公開OID> --published-branch <developまたはmaster>` が、対象サービスの全てで一致を返すことを確かめる。

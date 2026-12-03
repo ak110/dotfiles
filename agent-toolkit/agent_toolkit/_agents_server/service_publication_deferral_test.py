@@ -107,7 +107,7 @@ async def test_new_public_receiver_shows_record_when_old_live_owner_cannot_move(
         registry.reserve("new", tmp_path / "new", "1.0.1")
         serving, new = await _start_generation(directory, "new", stop)
         assert (await service_rpc.request(new, "publish", {}))["generation"] == "new"
-        snapshot = session_registry.resolve(_SESSION, state_root=state_root)
+        snapshot = session_registry.resolve(_SESSION, state_root=state_root, include_recorded_at=True)
         assert snapshot.owner_root_session_id == _PARENT
         assert snapshot.server_instance == old["server_instance"]
         assert (
@@ -142,6 +142,7 @@ async def test_new_public_receiver_shows_record_when_old_live_owner_cannot_move(
             shown = await client.call_tool("show", {"session_id": _SESSION})
             assert not shown.is_error and shown.structured_content is not None
             assert shown.structured_content["status_source"] == "registry"
+            assert snapshot.recorded_at is not None and shown.structured_content["updated_at"] == snapshot.recorded_at
             assert shown.structured_content["owner_server_instance"] == old["server_instance"]
             assert shown.structured_content["queried_server_instance"] == new["server_instance"]
             rejected = await client.call_tool("send_message", {"session_id": _SESSION, "prompt": "未配送"})

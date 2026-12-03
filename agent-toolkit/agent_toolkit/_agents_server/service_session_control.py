@@ -63,7 +63,7 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 def _show_recorded_owner(
     state_root: pathlib.Path, transfer: ownership.Transfer, owner: dict, queried: dict
 ) -> CallToolResult | None:
-    resolution = session_registry.resolve(transfer.session_id, state_root=state_root)
+    resolution = session_registry.resolve(transfer.session_id, state_root=state_root, include_recorded_at=True)
     info = resolution.resume_info or resolution.handoff_info
     if (
         info is None
@@ -79,7 +79,7 @@ def _show_recorded_owner(
         "session_id": transfer.session_id,
         "status": status,
         "status_source": "registry",
-        "updated_at": info.session_updated_at,
+        "updated_at": resolution.recorded_at,
         "queried_server_instance": queried["server_instance"],
         "owner_server_instance": resolution.server_instance,
         "execution_ownership": "move_required",

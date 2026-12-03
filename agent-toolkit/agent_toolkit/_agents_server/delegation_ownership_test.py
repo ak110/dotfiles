@@ -755,7 +755,7 @@ async def test_public_show_uses_only_the_transferred_children_record_when_move_i
             assert result.structured_content["execution_ownership"] == "move_required"
             assert result.structured_content["session_id"] == "child"
             assert calls == ["owns", "owned_call"]
-        resolve.assert_called_once_with("child", state_root=tmp_path)
+        resolve.assert_called_once_with("child", state_root=tmp_path, include_recorded_at=True)
         assert ownership.lookup("child", tmp_path) == grant
     finally:
         for conversation in service.managers.conversations.values():

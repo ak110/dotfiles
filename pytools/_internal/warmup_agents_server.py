@@ -209,29 +209,34 @@ async def _check_targets(
         shared_root = _shared_target(commands) if skip_startup is None else None
     except (OSError, ValueError, TypeError, KeyError) as error:
         return [error] * len(commands)
-    outcomes: list[tuple[plugin_warmup.CommandOutcome, _StartupOutcome | None] | BaseException] = []
-    for command, dependency in zip(commands, dependencies, strict=True):
+    outcomes: dict[int, tuple[plugin_warmup.CommandOutcome, _StartupOutcome | None] | BaseException] = {}
+    order = sorted(range(len(commands)), key=lambda index: _service_root(commands[index]) != shared_root)
+    shared_ok = False
+    for index in order:
+        command, dependency = commands[index], dependencies[index]
         if isinstance(dependency, BaseException):
-            outcomes.append(dependency)
+            outcomes[index] = dependency
         elif not dependency.ok:
-            outcomes.append((dependency, None))
+            outcomes[index] = (dependency, None)
         elif skip_startup is not None:
-            outcomes.append((dependency, _StartupOutcome(True, skip_startup)))
+            outcomes[index] = (dependency, _StartupOutcome(True, skip_startup))
         else:
             try:
                 root = _service_root(command)
                 startup = (
                     await _check_startup(command)
                     if root is None or root == shared_root
-                    else await _check_startup(command, publish_shared=False)
+                    else await _check_startup(command, publish_shared=False, permit_alias=shared_ok)
                 )
-                outcomes.append((dependency, startup))
+                if shared_root is not None and root == shared_root:
+                    shared_ok = startup.ok
+                outcomes[index] = (dependency, startup)
             except process_tree.ReclaimError as error:
-                outcomes.append(error)
-    return outcomes
+                outcomes[index] = error
+    return [outcomes[index] for index in range(len(commands))]
 
 
-async def _check_startup(command: Sequence[str], *, publish_shared: bool = True) -> _StartupOutcome:
+async def _check_startup(command: Sequence[str], *, publish_shared: bool = True, permit_alias: bool = False) -> _StartupOutcome:
     """準備済みの公開stdioへ接続してホストの起動上限内にツール一覧を得てから、管理サービスの世代を公開する。
 
     常駐する管理サービスは、確認用の接続より先に、MCP SDKが所有しない子プロセスから公開を保留して起動する。
@@ -261,9 +266,9 @@ async def _check_startup(command: Sequence[str], *, publish_shared: bool = True)
             if root is not None:
                 if environment.get(service_distribution.SCOPE_ENV):
                     raise ValueError("隔離した管理サービスの起動から通常側へ公開できません")
-                if publish_shared:
+                if publish_shared or permit_alias:
                     approved = service_distribution.identity(root)
-                else:
+                if not publish_shared:
                     environment[service_distribution.SCOPE_ENV] = (
                         service_distribution.DISTRIBUTION_SCOPE_PREFIX + os.path.normcase(str(root))
                     )
@@ -301,6 +306,9 @@ async def _check_startup(command: Sequence[str], *, publish_shared: bool = True)
                 await asyncio.to_thread(
                     service_forward.publish_service, caller, root, timeout=_STARTUP_TIMEOUT, approved=approved
                 )
+            elif root is not None and approved is not None:
+                phase = "distribution-alias"
+                await asyncio.to_thread(_publish_distribution_alias, root, approved)
         except Exception as exc:  # noqa: BLE001  # 公開transportの例外群とstderrをpost-applyへ伝える。
             output = service_output
             if errors is not None:
@@ -344,6 +352,23 @@ def _shared_target(commands: Sequence[Sequence[str]]) -> Path | None:
     )
 
 
+def _publish_distribution_alias(root: Path, approved: tuple[str, str]) -> None:
+    caller = runtime_environment.CallerContext(os.environ, Path.cwd())
+    directory = service_distribution.normal_namespace(caller)
+    generation, version = service_forward.code_identity(root, directory)
+    current = GenerationRegistry(directory).current()
+    if (
+        current is None
+        or current["generation"] != generation
+        or current["version"] != version
+        or not service_transport.process_alive(current["process"])
+    ):
+        return
+    if service_distribution.identity(root) != approved:
+        raise ValueError("起動確認中に配布物が変化したため、共有受付を使う配布先として登録できません")
+    service_distribution.publish(directory, approved)
+
+
 def _published_targets(commands: Sequence[Sequence[str]]) -> bool:
     caller = runtime_environment.CallerContext(os.environ, Path.cwd())
     directory = service_transport.namespace(caller)
@@ -355,12 +380,22 @@ def _published_targets(commands: Sequence[Sequence[str]]) -> bool:
             return False
         generation, version = service_forward.code_identity(expected, directory)
         current = GenerationRegistry(directory).current()
-        return bool(
+        if not (
             current is not None
             and current["generation"] == generation
             and current["version"] == version
             and service_transport.process_alive(current["process"])
             and service_rpc.request_sync(current, "ping", {}, timeout=1.0) == {"generation": generation}
+        ):
+            return False
+        return all(
+            root is None
+            or root == expected
+            or service_forward.plugin_version(root) != version
+            or service_forward.code_identity(root, directory)[0] != generation
+            or service_distribution.isolated_scope(directory, root) is None
+            for command in commands
+            for root in [_service_root(command)]
         )
     except OSError, EOFError, ValueError, RuntimeError, TypeError, KeyError:
         return False

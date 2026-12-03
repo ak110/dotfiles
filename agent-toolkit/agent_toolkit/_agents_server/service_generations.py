@@ -53,7 +53,7 @@ class GenerationRegistry:
                 raise ValueError(f"退役した候補は更新で公開できません: generation={generation}")
             if current is not None and current["epoch"] > entry["epoch"]:
                 if for_update:
-                    if entry.get("ready"):
+                    if entry.get("process") or entry.get("ready"):
                         raise ValueError(f"公開済みの受付を旧候補へ戻せません: generation={generation}")
                     # pyfltr: allow-comment 公開延期後の再試行で、古い予約順だけを理由に指定版が選ばれないのを防ぐ。
                     entry["epoch"] = data["next_epoch"]

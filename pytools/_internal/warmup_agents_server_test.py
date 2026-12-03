@@ -17,7 +17,8 @@ import anyio
 import mcp
 import mcp.client.stdio
 import pytest
-from agent_toolkit._agents_server import service_forward
+from agent_toolkit._agents_server import service_forward, service_transport
+from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import (
     plugin_environment,
     plugin_environment_cleanup,
@@ -714,8 +715,8 @@ def test_multiple_distributions_only_publish_the_newest_for_shared_use(tmp_path,
     async def dependency(command):
         return _warmup.plugin_warmup.CommandOutcome(command, subprocess.CompletedProcess(command, 0, "", ""), 0)
 
-    async def startup(command, *, publish_shared=True):
-        calls.append((pathlib.Path(command[2]).name, publish_shared))
+    async def startup(command, *, publish_shared=True, permit_alias=False):
+        calls.append((pathlib.Path(command[2]).name, publish_shared, permit_alias))
         return _STARTUP_OUTCOME(True, "起動確認済み")
 
     monkeypatch.setattr(_warmup.plugin_warmup, "check_command", dependency)
@@ -723,7 +724,35 @@ def test_multiple_distributions_only_publish_the_newest_for_shared_use(tmp_path,
     checked = asyncio.run(_warmup._check_targets(commands))
     for outcome in checked:
         assert isinstance(outcome, tuple) and outcome[1] is not None and outcome[1].ok
-    assert calls == [("develop", True), ("old-checkout", False), ("master", False)]
+    assert calls == [("develop", True, False), ("old-checkout", False, True), ("master", False, True)]
+
+
+def test_only_a_verified_distribution_of_the_published_generation_joins_the_shared_receiver(tmp_path, monkeypatch):
+    directory = tmp_path / "services"
+    registry = GenerationRegistry(directory)
+    monkeypatch.setattr(service_distribution, "normal_namespace", lambda _caller: directory)
+    roots = []
+    for name, source in (("claude", ""), ("codex", ""), ("trial", "other_code = True\n")):
+        root = tmp_path / name
+        service = _write_script(root / "agent_toolkit" / "_agents_server" / "service.py")
+        service.write_text(source, encoding="utf-8")
+        manifest = root / ".claude-plugin" / "plugin.json"
+        manifest.parent.mkdir()
+        manifest.write_text('{"version":"2.340.0.11109"}', encoding="utf-8")
+        (root / "config.json").write_text(json.dumps({"distribution": name}), encoding="utf-8")
+        roots.append(root)
+    canonical, alias, trial = roots
+    generation, version = service_forward.code_identity(canonical, directory)
+    registry.reserve(generation, canonical, version)
+    pid = service_transport.process_identity(os.getpid())
+    current = registry.publish(generation, endpoint="shared", process=pid)
+    service_distribution.publish(directory, service_distribution.identity(canonical))
+    assert service_distribution.isolated_scope(directory, alias) is not None
+    _warmup._publish_distribution_alias(alias, service_distribution.identity(alias))
+    _warmup._publish_distribution_alias(trial, service_distribution.identity(trial))
+    assert service_distribution.isolated_scope(directory, alias) is None
+    assert service_distribution.isolated_scope(directory, trial) is not None
+    assert registry.current() == current
 
 
 def test_unreclaimed_startup_process_is_reported_apart_from_startup_failure(monkeypatch: pytest.MonkeyPatch) -> None:
