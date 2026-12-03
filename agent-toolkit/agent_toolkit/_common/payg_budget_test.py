@@ -154,3 +154,46 @@ def test_unseparated_claude_keeps_only_its_former_contribution(
         status = payg_budget.check_payg_budget("claude", cap, now=current)
         assert status.allowed == (cap == "unlimited" or (cap != "0" and expected < float(cap)))
         assert status.used_usd == (0 if cap == "0" else expected)
+
+
+@pytest.mark.parametrize("active_copy", ["prefix", "identical"])
+def test_codex_archived_copy_keeps_this_week_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, active_copy: str
+) -> None:
+    state = tmp_path / "state"
+    codex = tmp_path / "codex"
+    start = datetime.datetime(2026, 11, 30, tzinfo=payg_budget.JST)
+    before, now = (start + datetime.timedelta(seconds=offset) for offset in (-1, 1))
+    session_id = "01a227d1-ed98-7000-8000-000000000000"
+    logfile = f"rollout-2026-11-29T23-59-59-{session_id}.jsonl"
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+    session_registry.publish(
+        session_id,
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        engine="codex",
+        cwd=str(tmp_path),
+        state_root=state,
+        codex_model_provider="test",
+    )
+    registry_path = session_registry.registry_directory(state) / f"{session_id}.json"
+    os.utime(registry_path, (before.timestamp(), before.timestamp()))
+
+    def sample(moment: datetime.datetime, output: int) -> dict:
+        return {
+            "type": "event_msg",
+            "timestamp": moment.isoformat(),
+            "payload": {"type": "token_count", "info": {"last_token_usage": {"output_tokens": output}}},
+        }
+
+    prefix = [{"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}}, sample(before, 150_000)]
+    entries = [*prefix, sample(now, 50_000)]
+    active = codex / "sessions" / "2026" / "11" / "29" / logfile
+    archived = codex / "archived_sessions" / logfile
+    for path, content in ((active, prefix if active_copy == "prefix" else entries), (archived, entries)):
+        path.parent.mkdir(parents=True)
+        path.write_text("\n".join(map(json.dumps, content)), encoding="utf-8")
+        os.utime(path, (before.timestamp(), before.timestamp()))
+    status = payg_budget.check_payg_budget("codex", "1", now=now, codex_payg_provider="test")
+    assert status.used_usd == 1.0
+    assert not status.allowed

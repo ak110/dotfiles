@@ -116,18 +116,18 @@ def _payg_sessions(
     codex_payg_provider: str,
     start_ts: float,
     state_root: pathlib.Path | None,
-    recent_records: set[str],
+    recorded_ids: set[str],
 ) -> dict[str, bool]:
     directory = session_registry.registry_directory(state_root)
     sessions = {}
     for path in directory.glob("*.json"):
+        session_id = path.stem
+        if session_id not in recorded_ids:
+            continue
         try:
             previously_selected = path.stat().st_mtime >= start_ts
         except OSError:
             previously_selected = False
-        session_id = path.stem
-        if not previously_selected and session_id not in recent_records:
-            continue
         try:
             resolution = session_registry.resolve(session_id, state_root=state_root)
         except OSError, ValueError:
@@ -136,6 +136,28 @@ def _payg_sessions(
         if info is not None and _is_payg_record(info, engine=engine, codex_payg_provider=codex_payg_provider):
             sessions[session_id] = previously_selected
     return sessions
+
+
+def _contains_prefix(left: session_cost.CostRecord, right: session_cost.CostRecord) -> bool:
+    return len(left.entries) >= len(right.entries) and all(a == b for a, b in zip(left.entries, right.entries, strict=False))
+
+
+def _weekly_path_amounts(
+    records: dict[pathlib.Path, session_cost.CostRecord],
+    amounts: dict[pathlib.Path, float | None],
+    legacy: set[pathlib.Path],
+) -> list[float]:
+    unknown = [records[path] for path in legacy if amounts.get(path) is None and path in records]
+    distinct: list[pathlib.Path] = []
+    known = (path for path, amount in amounts.items() if amount is not None)
+    for path in sorted(known, key=lambda path: -len(records[path].entries)):
+        record = records[path]
+        if any(_contains_prefix(records[previous], record) for previous in distinct):
+            continue
+        if any(_contains_prefix(previous, record) or _contains_prefix(record, previous) for previous in unknown):
+            continue
+        distinct.append(path)
+    return [amount for path in distinct if (amount := amounts[path]) is not None]
 
 
 def weekly_payg_spend_usd(
@@ -154,49 +176,59 @@ def weekly_payg_spend_usd(
     start = week_start_jst(now)
     end = start + datetime.timedelta(days=7)
     start_ts = start.timestamp()
-    recent_records = session_record_paths.recently_updated_session_ids(
-        engine, start_ts, claude_home=claude_home, codex_home=codex_home
-    )
+    locations: dict[str, list[pathlib.Path]] = {}
+    for session_id, path in session_record_paths.payg_record_paths(engine, claude_home=claude_home, codex_home=codex_home):
+        locations.setdefault(session_id, []).append(path)
     session_ids = _payg_sessions(
         engine=engine,
         codex_payg_provider=codex_payg_provider,
         start_ts=start_ts,
         state_root=state_root,
-        recent_records=recent_records,
+        recorded_ids=set(locations),
     )
     locator = session_record_paths.RecordLocator(claude_home=claude_home, codex_home=codex_home, state_root=state_root)
-    records: dict[pathlib.Path, bool] = {}
+    amounts: list[float] = []
+    seen: set[pathlib.Path] = set()
     for session_id, previously_selected in session_ids.items():
-        found = locator.find(session_id)
-        if found is None or found.engine != engine:
-            continue
-        for path in found.paths:
+        records: dict[pathlib.Path, session_cost.CostRecord] = {}
+        for path in locations[session_id]:
             try:
                 resolved = path.resolve()
-                recently_updated = resolved.stat().st_mtime >= start_ts
             except OSError:
                 continue
-            if recently_updated or previously_selected:
-                records[resolved] = records.get(resolved, False) or (previously_selected and recently_updated)
-    total = 0.0
-    for path, previously_counted in records.items():
-        entries = _session_record_entries(path)
-        if not entries:
-            continue
-        amount = session_cost.weekly_record_cost_usd(session_cost.CostRecord(str(path), engine, entries), start, end)
-        if amount is None and previously_counted:
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            if entries := _session_record_entries(resolved):
+                records[resolved] = session_cost.CostRecord(str(resolved), engine, entries)
+        weekly = {path: session_cost.weekly_record_cost_usd(record, start, end) for path, record in records.items()}
+        legacy: set[pathlib.Path] = set()
+        if previously_selected and any(amount is None for amount in weekly.values()):
+            found = locator.find(session_id)
+            if found is not None and found.engine == engine:
+                for path in found.paths:
+                    try:
+                        resolved = path.resolve()
+                        if resolved in records and resolved.stat().st_mtime >= start_ts:
+                            legacy.add(resolved)
+                    except OSError:
+                        continue
+        amounts.extend(_weekly_path_amounts(records, weekly, legacy))
+        for path in legacy:
+            if weekly[path] is not None:
+                continue
             amount = session_cost_records.estimate_detail_cost(
                 engine,
                 path,
-                entries,
+                records[path].entries,
                 include_descendants=False,
                 claude_home=claude_home,
                 codex_home=codex_home,
                 state_root=state_root,
             ).get("known_usd")
-        if isinstance(amount, (int, float)) and math.isfinite(amount) and amount > 0:
-            total = math.fsum((total, float(amount)))
-    return total
+            if isinstance(amount, (int, float)) and math.isfinite(amount) and amount > 0:
+                amounts.append(float(amount))
+    return math.fsum(amounts)
 
 
 def _cached_weekly_spend(engine: str, codex_payg_provider: str, start: datetime.datetime) -> float:

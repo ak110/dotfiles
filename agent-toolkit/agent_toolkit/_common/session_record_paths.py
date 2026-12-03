@@ -35,27 +35,17 @@ def codex_rollouts(codex_home: pathlib.Path) -> Iterable[pathlib.Path]:
     return (path for paths in (sessions.glob(f"*/*/*/{name}"), archive.glob(name)) for path in paths if path.is_file())
 
 
-def recently_updated_session_ids(
-    engine: str,
-    since: float,
-    *,
-    claude_home: pathlib.Path | None = None,
-    codex_home: pathlib.Path | None = None,
-) -> set[str]:
+def payg_record_paths(
+    engine: str, *, claude_home: pathlib.Path | None = None, codex_home: pathlib.Path | None = None
+) -> Iterable[tuple[str, pathlib.Path]]:
     if engine == "claude":
-        home = claude_home if claude_home is not None else host_homes.claude_config_dir()
-        projects = home / "projects"
-        paths = (path for pattern in ("*/*.jsonl", "*/*/subagents/agent-*.jsonl") for path in projects.glob(pattern))
-    else:
+        projects = (claude_home if claude_home is not None else host_homes.claude_config_dir()) / "projects"
+        patterns = ("*/*.jsonl", "*/*/subagents/agent-*.jsonl")
+        return ((path.stem, path) for pattern in patterns for path in projects.glob(pattern))
+    if engine == "codex":
         paths = codex_rollouts(codex_home if codex_home is not None else host_homes.codex_home())
-    known = set()
-    for path in paths:
-        try:
-            if path.stat().st_mtime >= since:
-                known.add(path.stem if engine == "claude" else codex_session_id(path))
-        except OSError:
-            continue
-    return known
+        return ((codex_session_id(path), path) for path in paths)
+    return ()
 
 
 RECORD_ENGINES: frozenset[str] = frozenset({"claude", "codex", "agy", "opencode"})
