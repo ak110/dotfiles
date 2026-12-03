@@ -53,7 +53,7 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 
 1. `atk run-script research-sources`で未読の変更履歴とX投稿を取得する。
    各`model_sources`は`since`より後を無料で調べる（`agent-basics:fetch-sources`）。
-   週次Xの有料送信は[週次専用の承認残額を登録した1ホスト](https://github.com/ak110/dotfiles/blob/develop/docs/guide/claude-code-guide.md#週次xの承認残額を登録する)に限り、取得できなければ理由と再開条件を報告する。
+   週次Xの有料送信は[週次専用の承認残額を登録した1ホスト](https://github.com/ak110/dotfiles/blob/develop/docs/guide/claude-code-features.md#週次xの承認残額を登録する)に限り、取得できなければ理由と再開条件を報告する。
 2. 固定の変更履歴（`changelog:*`と`web:antigravity`）は全未読バージョンを読み、`truncated`なら`url`の原本を確認し、公式の詳細履歴へのリンクがあればたどる。
    読めないバージョンは理由を記録する。
 3. `research-sources` の取得結果で `comparison_required: false` のバージョン番号の更新だけを事前に除く（本文が空かバージョン番号だけ）。
