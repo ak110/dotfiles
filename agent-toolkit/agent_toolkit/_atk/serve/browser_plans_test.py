@@ -390,7 +390,7 @@ class TestPlanOperationTimings:
         await wait_for_operation("open-file", "click", {"/api/plans/file"}, opened_request_ids)
 
 
-@pytest.mark.cpu_limit(1.5, reason="長いパスの対照6行を2画面幅で実描画し、開閉まで確かめる。")
+@pytest.mark.cpu_limit(1.5, reason="複数の長いパスの識別と開閉を2画面幅で確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     screen_harness: _ScreenHarness,
@@ -401,6 +401,18 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     locations = {f"src/review/{long_prefix}{name}.py:55": name for name in ("left", "right")}
     locations.update({f"src/{long_prefix}{name}/shared/actions.py:55": name for name in ("west", "east")})
     locations.update({f"src/review/{long_prefix}{name}-tests.py:55": name for name in ("alpha", "omega")})
+    locations.update(
+        {
+            "src/actions.py:55": "src",
+            "mirror/src/actions.py:55": "mirror",
+            **{f"src/review/tests/{name}ConfigurationIntegrationTests.py:55": name for name in ("alpha", "omega")},
+            **{
+                f"src/review/{group}{'repeat' * 5}{tag}-{group}.py:55": f"-{group}"
+                for group in ("specs", "tests")
+                for tag in ("X", "Y")
+            },
+        }
+    )
     (harness.root / "plan.exec-review.tsv").write_text(
         "".join(
             review_row.replace("a.py:1", location)
@@ -474,26 +486,25 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     await harness.page.wait_for_function("document.querySelector('.review-scroll').scrollTop === 0")
     for width in (1280, 320):
         await harness.page.set_viewport_size({"width": width, "height": 900})
+        labels = await review.locator(".review-path").evaluate_all(
+            """details => details.map(detail => {
+                const label = detail.querySelector(".review-path-name");
+                return {
+                    path: detail.querySelector("div").textContent.replace(/:[0-9]+$/, ""),
+                    label: label.textContent,
+                    fits: label.scrollWidth <= label.clientWidth + 1 && label.scrollHeight <= label.clientHeight + 1,
+                };
+            })"""
+        )
+        by_path = {entry["path"]: entry["label"] for entry in labels}
+        assert len({(entry["path"], entry["label"]) for entry in labels}) == len(by_path)
+        assert len(set(by_path.values())) == len(by_path), (width, by_path)
+        assert all(entry["fits"] for entry in labels), (width, [entry for entry in labels if not entry["fits"]])
         for location, distinct in locations.items():
             detail = review.locator(".review-path").filter(has=harness.page.get_by_text(location, exact=True))
             summary = detail.locator("summary")
             await expect(summary).to_have_count(1)
-            geometry = await summary.evaluate(
-                """(summary, different) => {
-                const name = summary.querySelector(".review-path-fragment") ?? summary.querySelector(".review-path-name");
-                const text = name.querySelector("bdi").firstChild;
-                const start = text.textContent.lastIndexOf(different);
-                if (start < 0) return null;
-                const difference = new Range();
-                difference.setStart(text, start);
-                difference.setEnd(text, start + different.length);
-                const bounds = name.getBoundingClientRect();
-                const visible = difference.getBoundingClientRect();
-                return {left: visible.left - bounds.left, right: bounds.right - visible.right};
-            }""",
-                distinct,
-            )
-            assert geometry is not None and geometry["left"] >= 0 and geometry["right"] >= -1, (width, distinct, geometry)
+            assert distinct in by_path[location.removesuffix(":55")]
             await summary.press("Enter")
             await expect(detail.locator("div")).to_have_text(location)
             await expect(detail.locator("div")).to_be_visible()

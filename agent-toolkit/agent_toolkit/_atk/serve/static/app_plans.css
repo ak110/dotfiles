@@ -294,18 +294,9 @@
 }
 #screen-plans .review-path[open] > summary::before { content: "▾"; }
 #screen-plans .review-path-name {
-  display: flex;
   min-inline-size: 0;
-}
-#screen-plans :is(.review-path-fragment, .review-path-tail) {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  direction: rtl;
-  text-align: left;
-}
-#screen-plans .review-path-tail {
-  max-inline-size: 35%;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
 }
 #screen-plans .diagram {
   margin: 1.5rem 0;

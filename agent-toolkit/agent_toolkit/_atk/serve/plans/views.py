@@ -6,6 +6,7 @@ URLと処理の対応付けは`_atk/serve/app.py`が行い、本モジュール�
 from __future__ import annotations
 
 import asyncio
+import collections
 import dataclasses
 import hashlib
 import html as html_lib
@@ -300,20 +301,41 @@ async def resolve_source_id(context: PlansContext, host: str, source_id: str, re
     return ""
 
 
+_REVIEW_PATH_HINT_CHARS = 12
+
+
 def _review_location(value: str) -> tuple[str, str] | None:
-    path = value.replace("\\", "/")
-    directory, separator, name = path.rpartition("/")
+    _, separator, name = value.replace("\\", "/").rpartition("/")
     if not separator or not name:
         return None
     match = re.fullmatch(r"(.+?)(:\d+(?::\d+)?(?:[-–]\d+)?)", name)
-    if match is None:
-        return path, ""
-    return directory + "/" + match[1], match[2]
+    return (value.removesuffix(match[2]), match[2]) if match else (value, "")
 
 
-def _review_location_labels(values: typing.Iterable[str]) -> dict[str, tuple[str, str, str]]:
-    paths = {value: parts for value in values if (parts := _review_location(value)) is not None}
-    reversed_paths = sorted({path[::-1] for path, _ in paths.values()})
+def _compact_review_path(path: str, shared: int) -> str:
+    name = path.rsplit("/", 1)[-1]
+    if shared < len(name) <= _REVIEW_PATH_HINT_CHARS:
+        return "…/" + name
+    split = len(path) - shared
+    if not split:
+        return path
+    if path[split - 1].isalnum():
+        token_tail = re.split(r"[\W_]", path[split:], maxsplit=1)[0]
+        split += min(len(token_tail), _REVIEW_PATH_HINT_CHARS // 2)
+    fragment = path[:split].rstrip("/").rsplit("/", 1)[-1][-_REVIEW_PATH_HINT_CHARS:]
+    if split <= len(path) - len(name):
+        return f"…/{fragment}/…/{name[-_REVIEW_PATH_HINT_CHARS:]}"
+    extension = pathlib.PurePosixPath(name).suffix
+    if split == len(path):
+        return "…/" + fragment
+    marker = "" if path[split:] == extension else "…"
+    return f"…/{fragment}{marker}{extension}"
+
+
+def _review_location_labels(values: typing.Iterable[str]) -> dict[str, tuple[str, str]]:
+    locations = {value: parts for value in values if (parts := _review_location(value)) is not None}
+    paths = {path: path.replace("\\", "/")[::-1] for path, _ in locations.values()}
+    reversed_paths = sorted(set(paths.values()))
     shared_lengths = dict.fromkeys(reversed_paths, 0)
     # 逆順に並べると、最も長く語尾が一致する候補は前後だけで足りる。  pyfltr: allow-comment
     for left, right in zip(reversed_paths, reversed_paths[1:], strict=False):
@@ -321,29 +343,22 @@ def _review_location_labels(values: typing.Iterable[str]) -> dict[str, tuple[str
         shared_lengths[left] = max(shared_lengths[left], shared)
         shared_lengths[right] = max(shared_lengths[right], shared)
 
-    labels = {}
-    for value, (path, line) in paths.items():
-        name = path.rsplit("/", 1)[-1]
-        split = len(path) - shared_lengths[path[::-1]]
-        split += len(re.split(r"[\W_]", path[split:], maxsplit=1)[0])
-        fragment = path[:split].rstrip("/").rsplit("/", 1)[-1]
-        if split <= len(path) - len(name):
-            labels[value] = (fragment or name, "…/" + name if fragment else "", line)
-        else:
-            labels[value] = (fragment, path[split:], line)
-    return labels
+    hints = {path: _compact_review_path(reverse[::-1], shared_lengths[reverse]) for path, reverse in paths.items()}
+    counts = collections.Counter(hints.values())
+    # 元パスと衝突する候補も除く。省略を解除した行との間に新しい重複を作らないため。  pyfltr: allow-comment
+    labels = {path: hint if counts[hint] == 1 and (hint == path or hint not in paths) else path for path, hint in hints.items()}
+    return {value: (labels[path], line) for value, (path, line) in locations.items()}
 
 
-def _review_cell(value: str, location: tuple[str, str, str] | None) -> str:
+def _review_cell(value: str, location: tuple[str, str] | None) -> str:
     escaped = html_lib.escape(value)
     if location is None:
         return f"<td>{escaped}</td>"
-    fragment, tail, line = map(html_lib.escape, location)
-    suffix = f'<span class="review-path-tail"><bdi dir="ltr">{tail}</bdi></span>' if tail else ""
+    hint, line = map(html_lib.escape, location)
     return (
-        '<td><details class="review-path"><summary><span class="review-path-name">'
-        f'<span class="review-path-fragment"><bdi dir="ltr">…/{fragment}</bdi></span>{suffix}</span>'
-        f"{line}</summary><div>{escaped}</div></details></td>"
+        '<td><details class="review-path"><summary>'
+        f'<span class="review-path-name">{hint}</span>{line}</summary>'
+        f"<div>{escaped}</div></details></td>"
     )
 
 
