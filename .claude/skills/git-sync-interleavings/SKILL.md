@@ -1,5 +1,5 @@
 ---
-verified-digest: 6a38f7a50a255ec46ce0f6b77be78e1656fa498ebd11665b4a9cbcb4c324ad90
+verified-digest: aca77f047f0eced3ef461ebd0b8b4a42eb6663b3f7a1ec900d93ef441513b9ab
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -65,7 +65,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 - 1手順は、`agent_toolkit._git.command._launch`を通る1回のGitの起動、`git_sync_lock._RepoLock.acquire`の最初の取得、1つの項目の書き換えである。
 - 止める手順は、remoteへの操作（`fetch`、`push`）、複数の主体が使うcloneのロックの取得、そのcloneへのロックの外の操作である。
   共有しないcloneへの操作と、ロックの保持者のそのcloneへの操作は止めずに続けて実行する。
-  配置の照会（`rev-parse --git-common-dir`・`--git-path`）と、構成を変更しないシナリオでのupstreamの有無の照会も停止の対象外とする。
+  配置の照会（`rev-parse --git-common-dir`・`--git-path`）と、構成を変更しないシナリオでのupstreamの有無や`core.sshCommand`の照会も停止の対象外とする。
   ロックの外の操作は性質「共有cloneの操作はロックの内側」の違反として記録する。
 - sleep set（入れ替えても結果が変わらない操作の順序を、既に探索した分として省く仕組み）は、別の資源への操作やremoteの読み取り同士の重複探索を省く。
   参照を変えなかった`push`は実行後に読み取りとして報告し、分岐点に戻るときの判定には実行前の操作種別を使う。
@@ -126,6 +126,11 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 | `worker-external` | A@x項目1、W@x、C@z項目2 | AとCは更新各1回、Wは裏の同期を1回起動 |
 | `worker-conflict` | A@x項目1、W@x、B@y項目1 | AとBは更新各1回、Wは裏の同期を1回起動 |
 
+2026年12月2日は、裏の同期が通信失敗時に排他を解放して待ち、Gitの通信を再試行する変更を加えた。
+circe（Linux）で上の6シナリオを完走し、それぞれ403・17・395・199・38・587通りの順序を調べた。
+`separate-clones`の既知の反例だけが残り、他の性質は成立した。
+通信失敗そのものはこの列挙の範囲外で、排他を解放して待ち、次の操作なしに回復する経路は`background_sync_test.py`で確かめる。
+
 上限は3主体とする。
 従来のシナリオでは各更新主体が1回ずつ更新する。
 workerのシナリオでは2つの更新主体が各1回更新し、Wは受け取った更新を送受信する。
@@ -160,7 +165,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/git-sync-interleavings/SKILL.md`で記録を進める。
 - 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
   境界と実Gitの補助試験は`verifies`の対象に含める。
-  既に受け取った候補の絞り込みや表示だけを変えた時は、一括CLIの試験で確かめる。
+  既に受け取った候補を限定する処理や表示だけを変えた時は、一括CLIの試験で確かめる。
   `wi/bulk.py`で受信・確認・適用の順序を変える時や、`wi/mutations/transition_cli.py`で送信設定の渡し方を変える時は、同期境界の変更として検証する。
   一括の候補取得と適用直前の受信は`pull_remote`を使い、旧形式の移行も送信もしない。
 - Gitの起動、ロックの区間、remoteへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で拾う。
@@ -193,3 +198,5 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   `worker-conflict`の最初の順序で、worker側の送信によって競合を保つ性質が破れた。
   worktreeには変異を適用していない。
 - 変更後も、守る性質の向きにコードを一時的に変えて失敗することを確かめてから戻す。
+- 2026年12月3日に着手識別子を進捗点検の記録にも渡す版で、Linuxの全6シナリオの1,639通りを検証した。
+  既知の98通り以外の違反は無かった。

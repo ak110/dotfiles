@@ -29,7 +29,7 @@ from typing import Any
 from filelock import FileLock
 
 from agent_toolkit._atk.wi import process_loop_log
-from agent_toolkit._common import display_time, process_loop_session, process_tree, state_paths
+from agent_toolkit._common import display_time, process_loop_session, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.delegated_session import current_conversation_session_id, is_delegated
 lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
@@ -166,11 +166,11 @@ def evaluate(now: float, context: Context) -> list[Item]:
 
 
 def state_path() -> pathlib.Path:
-    return state_paths.state_dir() / "process-loop-schedule.json"
+    return process_loop_session.control_root() / "process-loop-schedule.json"
 
 
 def _baseline_path() -> pathlib.Path:
-    return state_paths.state_dir() / "process-loop-schedule-baseline.json"
+    return process_loop_session.control_root() / "process-loop-schedule-baseline.json"
 
 
 def _read() -> dict[str, Any]:
@@ -292,7 +292,7 @@ def take_signal(session_id: str, *, instructions: bool = True, lock_timeout: flo
         if shown:
             _record_delivered(state, session_id, [item.id for item in shown])
             parts.append(render(items))
-    if instructions and process_loop_log.instruction_path().exists():
+    if instructions and process_loop_log.has_instructions():
         with process_loop_log.launch_instructions(timeout=lock_timeout) as body:
             pass
         if body:
@@ -623,7 +623,7 @@ def refresh(now: float, *, observe_versions: Callable[[], tuple[str, ...]] | Non
 def _spawn(arguments: list[str], cwd: pathlib.Path, log_name: str) -> subprocess.Popen[bytes]:
     from agent_toolkit._common import file_lock, windows_job  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-    log_path = state_paths.state_dir() / log_name
+    log_path = process_loop_session.control_root() / log_name
     log_path.parent.mkdir(parents=True, exist_ok=True)
     file_lock.rotate_if_needed(log_path, _LOG_MAX_BYTES)
     with log_path.open("ab") as log:

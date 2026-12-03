@@ -57,7 +57,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
 from agent_toolkit._testing import late_descendant, service_lifetime
-from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend
+from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete, _install_backend
 from agent_toolkit._testing.agents_server_tool_contract import EXPECTED_TOOL_NAMES
 from agent_toolkit._testing.codex_plugin_support import _stop_mcp_services
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
@@ -423,6 +423,15 @@ async def test_process_loop_mcp_reconnects_to_existing_child_in_old_generation(
                 child.stdin.flush()
                 return await super().send_message(session, prompt)
 
+            async def interrupt(self, session: state.SessionState) -> None:
+                child = processes[session.session_id]
+                assert child.stdin is not None
+                child.stdin.close()
+                assert await asyncio.to_thread(child.wait, timeout=5) == 0
+                await super().interrupt(session)
+                _complete(session)
+                session.status = "interrupted"
+
         async def create(
             managers: ServiceManagers,
             owner: str,
@@ -493,6 +502,11 @@ async def test_process_loop_mcp_reconnects_to_existing_child_in_old_generation(
                         sent = await client.call_tool("send_message", {"session_id": identifier, "prompt": f"{label}へ追送"})
                         assert not sent.is_error and sent.structured_content is not None, sent.content
                         assert sent.structured_content["delivery"] == "steered"
+                    target_id, sibling_id = (identifiers[label] for label in labels)
+                    killed = await client.call_tool("kill", {"session_id": target_id, "timeout": 8})
+                    assert not killed.is_error and killed.structured_content is not None, killed.content
+                    assert killed.structured_content["status"] == "interrupted"
+                    assert processes[target_id].poll() == 0 and processes[sibling_id].poll() is None
                 for label, identifier in identifiers.items():
                     child = processes[identifier]
                     assert child.pid == pids[identifier] and child.stdin is not None and child.stdout is not None

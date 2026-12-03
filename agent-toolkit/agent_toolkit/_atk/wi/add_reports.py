@@ -48,6 +48,13 @@ _CANDIDATE_LIMIT = 5
 """報告用UWIが見つからない時に示す、近い候補の上限件数。  pyfltr: allow-comment"""
 
 
+def _report_communication_gap(error: OSError | subprocess.SubprocessError) -> RunReportGap:
+    stderr = getattr(error, "stderr", None)
+    if isinstance(stderr, bytes):
+        stderr = stderr.decode("utf-8", errors="replace")
+    return RunReportGap("リモートとの通信結果を確認できない", {"diagnostic": redact_secrets(stderr or str(error))})
+
+
 def has_synced_run_report(private_notes: pathlib.Path, *, run_id: str, scope: str) -> bool:
     """当該実行の起動単位`scope`の報告UWIが、保存本文と同じ内容でcommit・必要なpushへ到達したかを返す。
 
@@ -81,14 +88,20 @@ def check_run_report_sync(
                 return RunReportGap("追跡ブランチを解決できない", {"private_notes": str(private_notes)})
             remote = _git_command.output(["config", f"branch.{branch.branch}.remote"], private_notes).strip()
             merge_ref = _git_command.output(["config", f"branch.{branch.branch}.merge"], private_notes).strip()
-            remote_tip = _git_command.run(
-                ["ls-remote", "--exit-code", remote, merge_ref],
-                private_notes,
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            ).stdout.split()
+            try:
+                remote_query = _git_command.run(
+                    ["ls-remote", "--exit-code", remote, merge_ref],
+                    private_notes,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                if remote_query.returncode == 2:
+                    return RunReportGap("リモートの追跡先が無い", {"remote": remote, "merge_ref": merge_ref})
+                remote_query.check_returncode()
+            except (OSError, subprocess.SubprocessError) as error:
+                return _report_communication_gap(error)
+            remote_tip = remote_query.stdout.split()
             if not remote_tip:
                 return RunReportGap("リモートの追跡先が無い", {"remote": remote, "merge_ref": merge_ref})
             remote_revision = remote_tip[0]
@@ -100,14 +113,17 @@ def check_run_report_sync(
                 timeout=30,
             )
             if known.returncode != 0:
-                _git_command.run(
-                    ["fetch", "--no-tags", remote, merge_ref],
-                    private_notes,
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                )
+                try:
+                    _git_command.run(
+                        ["fetch", "--no-tags", remote, merge_ref],
+                        private_notes,
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                    )
+                except (OSError, subprocess.SubprocessError) as error:
+                    return _report_communication_gap(error)
         gap: RunReportGap | None = None
         candidates: list[dict[str, object]] = []
         matched = 0
@@ -345,7 +361,7 @@ def print_draft_openings(
 
 @contextlib.contextmanager
 def saving_dry_run_output() -> Generator[None]:
-    """dry-runの1回の実行が標準出力へ書く内容を1つのファイルへ保存し、標準出力の最後に保存先を示す。
+    """dry-runの標準出力と標準エラーの警告を発生順に保存し、標準出力の最後に保存先を示す。
 
     レビュー担当へ先送りの候補を含む出力をファイルで渡せるよう、呼び出し元にリダイレクトさせずに保存する。
     保存を終えてから標準出力へ書くため、保存に失敗した実行は表示を有効な結果として残さずに非0で終了する。
@@ -353,15 +369,26 @@ def saving_dry_run_output() -> Generator[None]:
     pyfltr: allow-comment
     """
     buffer = io.StringIO(newline="")
+    warnings: list[tuple[int, str]] = []
+
+    def record_warning(text: str) -> None:
+        warnings.append((buffer.tell(), text))
+
     try:
-        with contextlib.redirect_stdout(buffer):
+        with contextlib.redirect_stdout(buffer), _outcome.recording_stderr_warnings(record_warning):
             yield
     except BaseException:
         sys.stdout.write(buffer.getvalue())
         raise
     text = buffer.getvalue()
+    document: list[str] = []
+    start = 0
+    for position, warning in warnings:
+        document.extend((text[start:position], warning))
+        start = position
+    document.append(text[start:])
     try:
-        path = _output_file.save_text(text, lambda: create_output_temp("wi-draft"), filename="dry-run-output.txt")
+        path = _output_file.save_text("".join(document), lambda: create_output_temp("wi-draft"), filename="dry-run-output.txt")
     except (OSError, ManagedTempError) as error:
         _outcome.report_failure(
             f"dry-runの出力の一時保存に失敗したため、検証結果を表示しない: {error}",

@@ -1,4 +1,4 @@
-"""起動時と圧縮後の文脈へ、入口の起動の案内とその場で決まる値を追加するhandler。
+"""起動時と圧縮後のコンテキストへ、入口の起動の案内とその場で決まる値を追加するhandler。
 
 規範の本文は載せない。メインへは入口のスキルの起動を、委譲先へは起動の本文の原本の所在を案内する。
 委譲先かどうかは`_hooks.agent_id`が、`agents_server`の環境変数と組み込みの委譲機能の子が入力に持つ`agent_id`で判定する。
@@ -8,7 +8,7 @@
 判別できるようにするためであり、区分ごとに囲んだ本文を全体で重ねて囲まない。
 
 Claude CodeはJSONのadditionalContextを10,000文字で保存先とプレビューへ置き換える。
-通知をそのまま届けるため、最大構成の追加文脈を同じ上限へ収める契約テストを置く。
+通知をそのまま届けるため、最大構成の追加コンテキストを同じ上限へ収める契約テストを置く。
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from agent_toolkit._hooks import plugin_resources
 from agent_toolkit._hooks.notice import begin_delivery, emit_response, forget_subject_notices, new_notices
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import claude_code_mode
+lazy from agent_toolkit._atk.wi.process_loop_log import Instruction
 lazy from agent_toolkit._common import (
     host_homes,
     plugin_roots,
@@ -62,7 +63,6 @@ lazy from agent_toolkit._hooks import (
     work_contract,
 )
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
-lazy from agent_toolkit._hooks.message_format import xml_message
 lazy from agent_toolkit._hooks.review_receipt import forget_reads as forget_review_receipt_reads
 lazy from agent_toolkit._hooks.termination_evidence_state import completion_playbook_path
 
@@ -76,7 +76,7 @@ ENTRY_COMPACT_NOTICE = (
 )
 """入口のスキルの起動を求める案内。起動と読み直しを求める1行だけを持ち、規範の本文を載せない。
 
-文脈を引き継がずに始まる会話のメインへ届ける。委譲先へは起動の本文が入口を届けるため、案内しない。
+コンテキストを引き継がずに始まる会話のメインへ届ける。委譲先へは起動の本文が入口を届けるため、案内しない。
 """
 
 _CODEX_ENTRY_READ_NOTICE = (
@@ -118,7 +118,6 @@ def delegated_compact_notice(launch: work_contract.DelegatedLaunch | None, own_c
 CLAUDE_CODE_OUTPUT_LIMIT = 10_000
 
 PROCESS_LOOP_INSTRUCTION_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_INSTRUCTION"
-PROCESS_LOOP_INSTRUCTION_ELEMENT = message_format.FORWARDED_USER_INPUT_ELEMENT
 
 
 def _resumed_for_original_goal_only() -> bool:
@@ -212,18 +211,7 @@ def compose_session_start(
                 )
         instruction = os.environ.get(PROCESS_LOOP_INSTRUCTION_ENV, "").strip() or startup_instruction
         if instruction:
-            parts.append(
-                xml_message(
-                    PROCESS_LOOP_INSTRUCTION_ELEMENT,
-                    instruction,
-                    {
-                        "from": "agent-toolkit/process-loop",
-                        "origin": "user",
-                        "source": "atk wi process-loop instruct",
-                        "scope": "element body",
-                    },
-                )
-            )
+            parts.append(Instruction(instruction).render())
     if delegated:
         if source == "compact":
             parts.append(_llm_notice(delegated_compact_notice(launch, own_contract)))
@@ -254,7 +242,7 @@ def compose_session_start(
 
 
 _CONTEXT_LOSING_SOURCES = frozenset({"startup", "clear", "compact"})
-"""会話の文脈を引き継がずに始まるSessionStartの`source`。`resume`と`fork`は文脈を引き継ぐため含めない。"""
+"""会話のコンテキストを引き継がずに始まるSessionStartの`source`。`resume`と`fork`はコンテキストを引き継ぐため含めない。"""
 
 
 def _compact_recovery_context() -> str:

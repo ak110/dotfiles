@@ -11,6 +11,7 @@ import pytest
 
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, state, wi_operations
+from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing.serve_support import _write_detail_entry, _write_repo_entry
 
@@ -70,6 +71,26 @@ def test_detail_with_frontmatter_only_returns_empty_body_html(tmp_path: pathlib.
 
     assert detail["body_html"] == ""
     assert '<table class="frontmatter">' in typing.cast(str, detail["content_html"])
+
+
+def test_detail_hides_only_the_structural_observation_end(tmp_path: pathlib.Path) -> None:
+    end = observation_record.END
+    raw = (
+        "---\ntype: awi\ntarget_repo: example/repo\nstate: inbox\n---\n\n"
+        f"## 反映後の観測の再開記録\n\n- 再開区分: 再実装へ戻す\n\n{end}\n\n"
+        f"独立した追記\n\n- 再開区分: 反映後の観測だけが残る\n\n"
+        f"```text\n{end}\n```\n\n## 処理結果\n\n{end}\n\n<b>HTMLの例</b>\n"
+    )
+    _write_detail_entry(tmp_path, raw)
+    detail = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")
+
+    assert detail["content"] == raw
+    assert not detail["awaiting_observation"]
+    for field in ("body_html", "content_html"):
+        html = typing.cast(str, detail[field])
+        assert html.count("atk:observation-record:end") == 2
+        assert "独立した追記" in html
+        assert "&lt;b&gt;HTMLの例&lt;/b&gt;" in html
 
 
 @pytest.mark.parametrize(

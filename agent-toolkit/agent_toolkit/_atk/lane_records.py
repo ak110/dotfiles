@@ -343,6 +343,7 @@ def persist_observed(record: dict[str, typing.Any], key: str, observed: dict[str
     directory = integration_directory(record) / name
     directory.mkdir(parents=True, exist_ok=True)
     persisted = dict(observed)
+    persisted.pop("argv", None)
     for field in ("record_path", "stdout_path", "stderr_path"):
         source = observed.get(field)
         if isinstance(source, str) and pathlib.Path(source).is_file():

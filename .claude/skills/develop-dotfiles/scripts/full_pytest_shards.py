@@ -17,6 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from agent_toolkit._atk import run_command, verification_pyfltr
 from agent_toolkit._common.json_lines import split_lines
 
 _ROOT = Path(__file__).resolve().parents[4]
@@ -26,7 +27,26 @@ _COLLECTION = "collection"
 _CONDITIONS = "conditions.json"
 
 
-def fingerprint(root: Path, count: int, pytest_args: list[str], targets: list[str]) -> str:
+def record_conditions(head: str, count: int, pytest_args: list[str], targets: list[str]) -> dict[str, object]:
+    pytest_options = None
+    try:
+        options = verification_pyfltr.pytest_options(pytest_args)
+        if options.basetemp is None:
+            pytest_options = {"known": True, **options._asdict()}
+    except ValueError:
+        pass
+    return {
+        "schema": "pytest-shards-v2",
+        "head": head,
+        "shards": count,
+        "pytest_args_digest": run_command.argv_digest(pytest_args),
+        "targets_digest": run_command.argv_digest(targets),
+        "integration_compatible": pytest_options is not None,
+        "pytest_options": pytest_options,
+    }
+
+
+def fingerprint(root: Path, conditions: dict[str, object]) -> str:
     digest = hashlib.sha256()
 
     def add(value: bytes) -> None:
@@ -42,8 +62,8 @@ def fingerprint(root: Path, count: int, pytest_args: list[str], targets: list[st
         add(path)
         file = root / os.fsdecode(path)
         add(file.read_bytes() if file.is_file() else b"")
-    conditions = [sys.version, os.environ.get("PYTEST_ADDOPTS"), count, pytest_args, targets]
-    add(json.dumps(conditions, ensure_ascii=False).encode())
+    observed = [sys.version, os.environ.get("PYTEST_ADDOPTS"), conditions]
+    add(json.dumps(observed, ensure_ascii=False, sort_keys=True).encode())
     return digest.hexdigest()
 
 
@@ -66,7 +86,7 @@ def _read_json(path: Path):
 
 def load_unit(directory: Path, expected: str) -> dict | None:
     result = _read_json(directory / "result.json")
-    if not isinstance(result, dict) or result.get("fingerprint") != expected:
+    if not isinstance(result, dict) or "argv" in result or result.get("fingerprint") != expected:
         return None
     selected = _read_json(directory / "selected.json")
     if not isinstance(selected, list):
@@ -116,19 +136,22 @@ def recorded_report(root: Path, record: Path) -> dict:
     conditions = _read_json(record / _CONDITIONS)
     if not isinstance(conditions, dict):
         return {"status": "incomplete", "reason": f"{record / _CONDITIONS}を読めない"}
-    count, pytest_args, targets = conditions.get("shards"), conditions.get("pytest_args"), conditions.get("targets")
+    count = conditions.get("shards")
     if (
-        not isinstance(count, int)
+        type(count) is not int
         or count < 1
-        or not isinstance(pytest_args, list)
-        or not isinstance(targets, list)
-        or not all(isinstance(value, str) for value in (*pytest_args, *targets))
+        or conditions.get("schema") != "pytest-shards-v2"
+        or "pytest_args" in conditions
+        or "targets" in conditions
+        or not isinstance(conditions.get("pytest_args_digest"), str)
+        or not isinstance(conditions.get("targets_digest"), str)
+        or not isinstance(conditions.get("integration_compatible"), bool)
     ):
         return {"status": "incomplete", "reason": "記録した実行条件の形式が不正"}
     head = _head(root)
     if conditions.get("head") != head:
-        return {"status": "incomplete", "reason": f"記録のHEAD {conditions.get('head')}が現在のHEAD {head}と異なる"}
-    key = fingerprint(root, count, pytest_args, targets)
+        return {"status": "incomplete", "reason": "記録のHEADと現在のHEADが異なる"}
+    key = fingerprint(root, conditions)
     units = {name: load_unit(record / name, key) for name in unit_names(count)}
     report = judge(units)
     collection = units[_COLLECTION]
@@ -189,7 +212,6 @@ def run_unit(root: Path, directory: Path, name: str, count: int, pytest_args: li
         "exit_code": code,
         "run_id": _run_id(directory / "pyfltr.out"),
         "elapsed": round(time.monotonic() - started, 1),
-        "argv": command[1:],
     }
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=directory, delete=False, suffix=".tmp") as file:
         json.dump(result, file, ensure_ascii=False)
@@ -213,14 +235,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--record-dir は作業ツリーの外に置く（保存した結果が再利用の条件を変えるため）")
     pytest_args = shlex.split(args.pytest_args)
     try:
-        key = fingerprint(root, args.shards, pytest_args, args.targets)
         head = _head(root)
+        conditions = record_conditions(head, args.shards, pytest_args, args.targets)
+        key = fingerprint(root, conditions)
     except (OSError, subprocess.SubprocessError) as error:
         print(f"再利用の条件を確定できない: {error}", file=sys.stderr)
         return 2
     if not args.no_run:
         record.mkdir(parents=True, exist_ok=True)
-        conditions = {"head": head, "shards": args.shards, "pytest_args": pytest_args, "targets": args.targets}
         (record / _CONDITIONS).write_text(json.dumps(conditions, ensure_ascii=False), encoding="utf-8")
     units: dict[str, dict | None] = {}
     for name in unit_names(args.shards):

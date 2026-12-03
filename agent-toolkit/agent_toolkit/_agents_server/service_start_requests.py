@@ -14,17 +14,59 @@ from pydantic import Field
 
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_cwd
+from agent_toolkit._agents_server.launch_requests import REJECTED_START_VALUE
 from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
 from agent_toolkit._agents_server.service_transport import process_alive
 from agent_toolkit._agents_server.shared_roots import valid_session_id
-from agent_toolkit._common import file_lock
+from agent_toolkit._common import agents_server_tools, file_lock
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger(__name__)
 _USE_SAME_ID = "同じ要求IDで`start_status`を照会する。成否不明の要求を別のIDで起動し直さない"
 _HANDOFF_PREFIX = "handoff-"
 HANDOFF_FAILED = "後任を起動できませんでした"
+
+
+def handoff_failure_diagnostics(response: dict[str, Any]) -> list[str]:
+    return [
+        HANDOFF_FAILED,
+        *(
+            redact_secrets(f"{item['engine']}:{item['model']}/{item['effort']}: {item['reason']}")
+            for item in response.get("excluded_candidates", ())
+        ),
+    ]
+
+
+def note_start_result(
+    previous: bytes | None,
+    arguments: dict[str, Any],
+    result: CallToolResult,
+    *,
+    resolved_role: pathlib.Path | None = None,
+) -> tuple[bytes | None, CallToolResult]:
+    if not result.is_error or not result.content or not isinstance(detail := result.content[0], TextContent):
+        return None, result
+    role = arguments.get("subagent_md_path")
+    mode = arguments.get("mode") or agents_server_tools.default_start_mode(
+        subagent_md_path=role, prompt=arguments.get("prompt"), whole_contract_path=arguments.get("whole_contract_path")
+    )
+    group = "handoff" if arguments.get("handoff_from") is not None else mode
+    if group == "task":
+        group = str(resolved_role) if resolved_role is not None else role
+    reason = detail.text.partition("\n次の操作:")[0].partition(REJECTED_START_VALUE)[0]
+    fingerprint = hashlib.sha256(json.dumps([group, reason], ensure_ascii=False).encode()).digest()
+    if fingerprint == previous:
+        hint = (
+            "同じ理由で続けて拒否された。同じ入力での起動を繰り返さない。"
+            "公開説明で受理する形式を確かめて入力を直すか、目的に合う別の委譲手段を選ぶ。"
+            "先行要求の成否が不明なら、後任や別の担当を起動せず`show`や`start_status`で確認する"
+        )
+        result = result.model_copy(
+            update={"content": [detail.model_copy(update={"text": f"{detail.text}\n{hint}"}), *result.content[1:]]}
+        )
+    return fingerprint, result
 
 
 def handoff_completed_error(predecessor: str, successor: str) -> ActionableError:

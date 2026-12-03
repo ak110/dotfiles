@@ -5,9 +5,11 @@ from __future__ import annotations
 import functools
 import os
 import pathlib
+import re
 import subprocess
+import time
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wait_ci_records import (
@@ -15,9 +17,11 @@ from agent_toolkit._atk.wait_ci_records import (
     _INFERRED_GITLAB_HOST,
     JobRecord,
     RepositoryTarget,
+    RunDiscovery,
     RunListError,
     RunListFn,
     RunRecord,
+    WaitRunListFn,
 )
 from agent_toolkit._common import json_command as _json_command
 from agent_toolkit._git import command as _git_command
@@ -120,6 +124,194 @@ def _gh_run_list(repository: str, ref: str, sha: str, subprocess_timeout: float)
     if not isinstance(payload, list) or not all(isinstance(item, dict) for item in payload):
         raise RunListError(f"gh run list returned unexpected JSON shape: {payload!r}")
     return payload
+
+
+def _gh_wait_api(target: RepositoryTarget, endpoint: str, deadline: float, *, paginate: bool = False) -> Any:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise RunListError(f"{endpoint}: GitHubへの照会期限を超過")
+    path = "/".join(quote(part, safe="") for part in target.project_path.split("/"))
+    command = ["gh", "api", "-X", "GET", f"repos/{path}/{endpoint}"]
+    if target.hostname:
+        command.extend(("--hostname", target.hostname))
+    if paginate:
+        command.extend(("--paginate", "--slurp"))
+    return _run_forge_json_command(command, remaining, f"gh api {endpoint}")
+
+
+def _gh_wait_pages(
+    target: RepositoryTarget, endpoint: str, key: str, timeout: float, *, limit: int | None = None
+) -> tuple[list[dict[str, Any]], tuple[str, ...]]:
+    pages = _gh_wait_api(target, endpoint, timeout, paginate=True)
+    if not isinstance(pages, list) or not pages:
+        raise RunListError(f"{endpoint}: GitHub APIのページが取得できない")
+    rows: dict[int, dict[str, Any]] = {}
+    totals: set[int] = set()
+    issues: list[str] = []
+    for page in pages:
+        if not isinstance(page, dict) or type(page.get("total_count")) is not int or not isinstance(page.get(key), list):
+            issues.append(f"{endpoint}: ページの件数か項目を確認できない")
+            continue
+        totals.add(page["total_count"])
+        for item in page[key]:
+            if not isinstance(item, dict) or type(item.get("id")) is not int or item["id"] <= 0:
+                issues.append(f"{endpoint}: 項目のIDを確認できない")
+                continue
+            rows[item["id"]] = item
+    if limit is not None and (len(rows) >= limit or any(total >= limit for total in totals)):
+        issues.append(f"{endpoint}: 検索上限{limit}件に到達")
+    if totals != {len(rows)}:
+        issues.append(f"{endpoint}: ページ全体の件数を確認できない")
+    return list(rows.values()), tuple(dict.fromkeys(issues))
+
+
+def _gh_linked_run_id(target: RepositoryTarget, item: dict[str, Any]) -> int | None:
+    hostname = target.hostname or os.environ.get("GH_HOST") or "github.com"
+    for key in ("details_url", "html_url"):
+        if not isinstance(url := item.get(key), str):
+            continue
+        try:
+            location = urlsplit(url)
+            match = re.fullmatch(
+                rf"/{re.escape(target.project_path)}/actions/runs/([1-9][0-9]*)(?:/job/[0-9]+)?/?",
+                location.path,
+                flags=re.IGNORECASE,
+            )
+            if location.scheme == "https" and location.hostname == hostname.lower() and match:
+                return int(match[1])
+        except ValueError:
+            continue
+    return None
+
+
+def _gh_wait_record(item: dict[str, Any], target: RepositoryTarget, suite: int, ref: str, sha: str) -> RunRecord | None:
+    repository = item.get("repository")
+    if (
+        not isinstance(repository, dict)
+        or not isinstance(repository.get("full_name"), str)
+        or any(not isinstance(item.get(key), str) or not item[key] for key in ("head_sha", "head_branch", "event", "status"))
+        or type(item.get("id")) is not int
+        or type(item.get("check_suite_id")) is not int
+        or item["check_suite_id"] != suite
+    ):
+        raise RunListError(f"check suite {suite}: workflow runの所属か識別情報を確認できない")
+    if (
+        repository["full_name"].casefold() != target.project_path.casefold()
+        or item["head_sha"].lower() != sha.lower()
+        or item["head_branch"] != _short_ref(ref)
+        or item["event"] != "push"
+    ):
+        return None
+    return {
+        "databaseId": item["id"],
+        "name": item.get("display_title") or item.get("name") or "?",
+        "workflowName": item.get("name"),
+        "event": item["event"],
+        "headSha": item["head_sha"],
+        "status": item["status"],
+        "conclusion": item.get("conclusion"),
+        "url": item.get("html_url", ""),
+        "createdAt": item.get("created_at"),
+    }
+
+
+def _gh_wait_suite_runs(
+    target: RepositoryTarget,
+    suite: int,
+    ref: str,
+    sha: str,
+    timeout: float,
+) -> RunDiscovery:
+    endpoint = f"actions/runs?check_suite_id={suite}&per_page=100"
+    try:
+        rows, problems = _gh_wait_pages(target, endpoint, "workflow_runs", timeout, limit=1000)
+    except RunListError as error:
+        rows, problems = [], (str(error),)
+    issues = list(problems)
+    validated: dict[int, RunRecord] = {}
+    for item in rows:
+        try:
+            if (run := _gh_wait_record(item, target, suite, ref, sha)) is not None:
+                validated[run["databaseId"]] = run
+        except RunListError as error:
+            issues.append(str(error))
+    if not rows or issues:
+        if not rows:
+            issues.append(f"check suite {suite}: workflow run一覧から実行を確定できない")
+        try:
+            jobs, problems = _gh_wait_pages(
+                target, f"check-suites/{suite}/check-runs?filter=all&per_page=100", "check_runs", timeout
+            )
+            issues.extend(problems)
+            ids = {_gh_linked_run_id(target, job) for job in jobs}
+            for run_id in sorted(run for run in ids if run is not None and run not in validated):
+                try:
+                    item = _gh_wait_api(target, f"actions/runs/{run_id}", timeout)
+                    if not isinstance(item, dict) or item.get("id") != run_id:
+                        raise RunListError(f"workflow run {run_id}: 個別照会のIDが一致しない")
+                    if (run := _gh_wait_record(item, target, suite, ref, sha)) is not None:
+                        validated[run_id] = run
+                except RunListError as error:
+                    issues.append(str(error))
+        except RunListError as error:
+            issues.append(str(error))
+    return RunDiscovery(list(validated.values()), tuple(dict.fromkeys(issues)))
+
+
+def _gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_unpublished: bool) -> RunDiscovery:
+    target = _parse_repository(repository)
+    deadline = time.monotonic() + timeout
+    if target.project_path.count("/") != 1:
+        raise RunListError(f"GitHubのrepository指定が不正: {repository!r}")
+    issues: list[str] = []
+    try:
+        ordinary = _gh_run_list(repository, ref, sha, timeout)
+        if len(ordinary) >= 1000:
+            issues.append("gh run list: 検索上限1000件に到達")
+    except RunListError as error:
+        ordinary = []
+        issues.append(str(error))
+    candidates: dict[int, RunRecord] = {}
+    for item in ordinary:
+        run_id = item.get("databaseId")
+        if type(run_id) is not int or run_id <= 0:
+            issues.append("gh run list: workflow runのIDを確認できない")
+            continue
+        candidates.setdefault(run_id, item)
+    try:
+        suites, problems = _gh_wait_pages(target, f"commits/{sha}/check-suites?per_page=100", "check_suites", deadline)
+    except RunListError as error:
+        if allow_unpublished and not issues and not candidates and f"No commit found for SHA: {sha} (HTTP 422)" in str(error):
+            return RunDiscovery([])
+        return RunDiscovery(list(candidates.values()), (*issues, str(error)))
+    issues.extend(problems)
+    for suite in suites:
+        app = suite.get("app")
+        if not isinstance(app, dict) or not isinstance(app.get("slug"), str):
+            issues.append(f"check suite {suite['id']}: 発行元を確認できない")
+            continue
+        if app["slug"] != "github-actions":
+            continue
+        if not isinstance(suite.get("head_sha"), str) or not isinstance(suite.get("head_branch"), str):
+            issues.append(f"check suite {suite['id']}: SHAまたはブランチを確認できない")
+            continue
+        if suite["head_sha"].lower() != sha.lower() or suite["head_branch"] != _short_ref(ref):
+            continue
+        result = _gh_wait_suite_runs(target, suite["id"], ref, sha, deadline)
+        for run in result.runs:
+            candidates.setdefault(run["databaseId"], run)
+        issues.extend(result.issues)
+    return RunDiscovery(list(candidates.values()), tuple(dict.fromkeys(issues)))
+
+
+def _waiting_run_list_fn(
+    forge: str, repository: str, ref: str, subprocess_timeout: float, *, allow_unpublished: bool = False
+) -> WaitRunListFn:
+    if forge == "github":
+        return functools.partial(
+            _gh_wait_runs, repository, ref, timeout=subprocess_timeout, allow_unpublished=allow_unpublished
+        )
+    return _default_run_list_fn(forge, repository, ref, subprocess_timeout)
 
 
 def _gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> list[JobRecord]:
@@ -374,7 +566,7 @@ def _run_forge_json_command(
             return RunListError(f"{description} failed (exit={failure.returncode}): {failure.stderr.strip()}")
         return RunListError(f"{description} returned invalid JSON: {failure.detail}")
 
-    return _json_command.run(command, subprocess_timeout, error_factory=error_factory, env=env)
+    return _json_command.run(command, subprocess_timeout, error_factory=error_factory, env=env, retry_read=True)
 
 
 def _github_ci_configured(repository: str, sha: str, subprocess_timeout: float) -> bool | None:

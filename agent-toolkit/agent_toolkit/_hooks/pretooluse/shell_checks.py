@@ -149,7 +149,7 @@ def _check_bash_atk_output_loss(command: str) -> str | None:
 _HEREDOC_SUBSTITUTION_DISPLAY_LIMIT = 120
 
 
-"""通知へ載せる置換1件あたりの最大文字数。置換の範囲を特定できる長さに収め、文脈の占有を抑える。"""
+"""通知へ載せる置換1件あたりの最大文字数。置換の範囲を特定できる長さに収め、コンテキストの占有を抑える。"""
 
 
 def _check_bash_unquoted_heredoc_substitution(command: str) -> str | None:

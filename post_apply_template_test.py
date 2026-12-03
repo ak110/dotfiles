@@ -417,6 +417,14 @@ def test_windows_python_bootstrap_process_ownership(
     tool_python = tmp_path / "tools/pytools/Scripts/python.exe"
     tool_python.parent.mkdir(parents=True)
     powershell_stub = tmp_path / "powershell.exe"
+    python_root = tmp_path / "managed-python"
+    latest = "cpython-3.15.3-windows-x86_64-none"
+    older = "cpython-3.15.2-windows-x86_64-none"
+    if up_to_date:
+        installed_python = python_root / latest / "python.exe"
+        installed_python.parent.mkdir(parents=True)
+        installed_python.touch()
+    versions = (latest, older) if up_to_date else (older, "cpython-3.15.0-windows-x86_64-none")
     environment = os.environ.copy()
     environment.update(
         PATH=str(tmp_path) + os.pathsep + environment["PATH"],
@@ -436,13 +444,9 @@ def test_windows_python_bootstrap_process_ownership(
         BOOTSTRAP_UV=str(fake_uv),
         BOOTSTRAP_BINARY=str(fake_uv),
         UPDATE_DOTFILES_BOOTSTRAP_REPORT=str(tmp_path / "state/agent-toolkit/update-bootstrap-11-22.json"),
-        PYTHON_BASE="C:\\appdata\\uv\\python",
-        PYTHON_DOWNLOADS="[]" if inventory_error == "catalog" else '[{"key":"cpython-3.15.3-windows-x86_64-none"}]',
-        PYTHON_INSTALLED=(
-            '[{"key":"cpython-3.15.3-windows-x86_64-none"},{"key":"cpython-3.15.2-windows-x86_64-none"}]'
-            if up_to_date
-            else '[{"key":"cpython-3.15.2-windows-x86_64-none"},{"key":"cpython-3.15.0-windows-x86_64-none"}]'
-        ),
+        PYTHON_BASE=str(python_root),
+        PYTHON_DOWNLOADS=json.dumps([] if inventory_error == "catalog" else [{"key": latest}]),
+        PYTHON_INSTALLED=json.dumps([{"key": key, "path": str(python_root / key / "python.exe")} for key in versions]),
     )
     if report_failure:
         environment["UPDATE_DOTFILES_BOOTSTRAP_REPORT"] = str(tmp_path)
@@ -539,7 +543,7 @@ public class Program {
         "function global:Get-CimInstance { param([string]$ClassName, [int]$OperationTimeoutSec)\n"
         "if ($env:CIM_FAIL -eq '1') { throw 'inventory unavailable' }\n"
         "[pscustomobject]@{ ProcessId=101; ParentProcessId=0; Name='python.exe'; "
-        "ExecutablePath='C:\\appdata\\uv\\python\\cpython-3.15.2\\python.exe'; CommandLine=$global:BootstrapCommand }\n"
+        'ExecutablePath="$env:PYTHON_BASE\\cpython-3.15.2\\python.exe"; CommandLine=$global:BootstrapCommand }\n'
         "}\n"
         'function global:Stop-Process { param([int]$Id,[switch]$Force) Add-Content $env:BOOTSTRAP_LOG "stop:$Id" }\n'
         "Write-Output ('bootstrap powershell: ' + (Get-Command powershell.exe -CommandType Application).Source)\n"
@@ -575,7 +579,7 @@ public class Program {
     assert len(runs) == len(commands), result.stderr
     assert "Checking for updates" not in result.stdout + result.stderr
     assert "Checking for updates" in (deferred.parent / "uv-uvの自己更新.log").read_text(encoding="utf-8")
-    if not blocked and not inventory_error:
+    if not blocked and not inventory_error and not up_to_date:
         suffix = "-failed" if upgrade_exit else ""
         assert "latest supported patch" not in result.stdout + result.stderr
         assert "latest supported patch" in (deferred.parent / f"uv-管理Pythonの更新{suffix}.log").read_text(encoding="utf-8")
@@ -590,10 +594,11 @@ public class Program {
             assert any(item["title"] == "管理Pythonの更新" for item in failures)
         else:
             assert not payload.exists(), result.stdout + result.stderr + payload.read_text(encoding="utf-8-sig")
-    if blocked and up_to_date:
+    if up_to_date:
         assert not log.exists()
         assert "見送り" not in result.stderr, result.stderr
         assert not deferred.exists()
+        assert not (deferred.parent / "uv-管理Pythonの更新.log").exists()
     elif blocked:
         (
             (first, _, _, first_logged),

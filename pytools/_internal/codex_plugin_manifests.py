@@ -6,6 +6,7 @@ pyfltr: allow-comment
 
 import contextlib
 import json
+import shlex
 import stat
 import subprocess
 from pathlib import Path
@@ -42,9 +43,6 @@ CODEX_ROOT_NOTICE = (
 SHARED_MCP_SERVER_NAMES = frozenset({"agents_server"})
 
 
-LAUNCH_UV_CACHE = ".launch-uv-cache"
-
-
 def _codex_mcp_launch_args(cache: Path | None) -> list[str]:
     return [*plugin_environment.launch_uv_arguments(cache)[1:], "scripts/launch.py", "agent_toolkit/agents_server_mcp.py"]
 
@@ -54,14 +52,14 @@ def _codex_mcp_launch_args(cache: Path | None) -> list[str]:
 # 止まらないよう、非0を非遮断のhookエラー（終了コード1）へ変換する。hook.pyは判定をJSONで返し、
 # 終了コード2を使わないため判定結果は変わらない。
 HOOK_FAILURE_SUFFIX = " || exit 1"
+_CLAUDE_HOOK_PREFIX = (
+    'cd / && uv run --no-cache --no-config --no-project --python 3.15 python "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" '
+)
 
 
 def _hook_command(name: str, *, persist_environment: bool = False) -> str:
     persist = "--persist-claude-env " if persist_environment else ""
-    return (
-        f'cd / && uv run --cache-dir "${{CLAUDE_PLUGIN_ROOT}}/{LAUNCH_UV_CACHE}" --no-config --no-project --python 3.15 python '
-        f'"${{CLAUDE_PLUGIN_ROOT}}/scripts/launch.py" {persist}agent_toolkit/hook.py {name}{HOOK_FAILURE_SUFFIX}'
-    )
+    return f"{_CLAUDE_HOOK_PREFIX}{persist}agent_toolkit/hook.py {name}{HOOK_FAILURE_SUFFIX}"
 
 
 def _codex_hook_command(name: str) -> str:
@@ -72,7 +70,7 @@ def _codex_hook_command(name: str) -> str:
     )
 
 
-def _local_codex_hook_manifest(content: str) -> str:
+def _local_codex_hook_manifest(content: str, launcher: Path | None = None) -> str:
     value = json.loads(content)
     for groups in value["hooks"].values():
         for group in groups:
@@ -86,8 +84,34 @@ def _local_codex_hook_manifest(content: str) -> str:
                     )
                 # local用はWindowsのCodexが使うシェルを確かめられないため、末尾の変換を付けない。
                 subcommand = command.removesuffix(HOOK_FAILURE_SUFFIX).rsplit(" ", maxsplit=1)[-1]
-                hook["command"] = f"atk-hook {subcommand}"
+                if launcher is None:
+                    hook["command"] = f"atk-hook {subcommand}"
+                else:
+                    executable = launcher.stem if launcher.suffix == ".exe" else shlex.quote(str(launcher))
+                    hook["command"] = f"{executable} --codex-root --hook agent_toolkit/hook.py {subcommand}"
     return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+
+
+def _local_claude_native_mcp(content: bytes, launcher: Path) -> bytes:
+    value = json.loads(content)
+    server = value["mcpServers"].get("agents_server")
+    if server is not None:
+        server["command"] = str(launcher)
+        server["args"] = ["${CLAUDE_PLUGIN_ROOT}", "agent_toolkit/agents_server_mcp.py"]
+    return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def _local_claude_native_hooks(content: bytes, launcher: Path) -> bytes:
+    value = json.loads(content)
+    executable = shlex.quote(launcher.as_posix())
+    for groups in value["hooks"].values():
+        for group in groups:
+            for hook in group["hooks"]:
+                command = hook.get("command")
+                if isinstance(command, str) and command.startswith(_CLAUDE_HOOK_PREFIX):
+                    suffix = command.removeprefix(_CLAUDE_HOOK_PREFIX).removesuffix(HOOK_FAILURE_SUFFIX)
+                    hook["command"] = f'{executable} "${{CLAUDE_PLUGIN_ROOT}}" --hook {suffix}'
+    return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
 
 
 CODEX_USER_PROMPT_SUBMIT_COMMAND = _hook_command("user_prompt_submit")
@@ -447,6 +471,7 @@ def _codex_root_outputs(
     *,
     files: dict[Path, tuple[bytes, int]] | None = None,
     launch_cache: Path | None = None,
+    launcher: Path | None = None,
 ) -> dict[Path, tuple[bytes, int]]:
     """`agent-toolkit-codex/`へ通常ファイルとして投影する内容とmodeを返す。"""
     if files is None:
@@ -454,13 +479,18 @@ def _codex_root_outputs(
     outputs = {path: item for path, item in files.items() if path not in CODEX_ROOT_EXCLUDED}
     hooks = HOOKS_TARGET.relative_to("agent-toolkit")
     if hooks in outputs:
-        outputs[hooks] = (_local_codex_hook_manifest(generated[HOOKS_TARGET]).encode(), outputs[hooks][1])
+        outputs[hooks] = (_local_codex_hook_manifest(generated[HOOKS_TARGET], launcher).encode(), outputs[hooks][1])
     mcp_path = MCP_CODEX_TARGET.relative_to("agent-toolkit")
     if launch_cache is not None and mcp_path in outputs:
         content, mode = outputs[mcp_path]
         config = json.loads(content)
         if "agents_server" in config["mcpServers"]:
-            config["mcpServers"]["agents_server"]["args"] = _codex_mcp_launch_args(launch_cache)
+            server = config["mcpServers"]["agents_server"]
+            if launcher is None:
+                server["args"] = _codex_mcp_launch_args(launch_cache)
+            else:
+                server["command"] = str(launcher)
+                server["args"] = [".", "agent_toolkit/agents_server_mcp.py"]
         outputs[mcp_path] = ((json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode(), mode)
     outputs[Path("GENERATED.md")] = (CODEX_ROOT_NOTICE.encode(), 0o644)
     outputs[PROJECTION_MANIFEST] = projection_manifest(CODEX_PLUGIN_ROOT_TARGET.name, outputs)
@@ -533,11 +563,17 @@ def _local_marketplace_outputs(root: Path, generated: dict[Path, str]) -> dict[P
     basics_files = _plugin_files(root, Path("agent-basics"), generated)
     result.update({Path("agent-toolkit") / path: item for path, item in toolkit_files.items()})
     result.update({Path("agent-basics") / path: item for path, item in basics_files.items()})
+    launcher = plugin_environment.native_launcher()
+    if launcher is not None:
+        for path, project in ((MCP_SOURCE, _local_claude_native_mcp), (HOOKS_SOURCE, _local_claude_native_hooks)):
+            if path in result:
+                content, mode = result[path]
+                result[path] = (project(content, launcher), mode)
     result.update(
         {
             CODEX_PLUGIN_ROOT_TARGET / path: item
             for path, item in _codex_root_outputs(
-                root, generated, files=toolkit_files, launch_cache=plugin_environment.launch_uv_cache()
+                root, generated, files=toolkit_files, launch_cache=plugin_environment.launch_uv_cache(), launcher=launcher
             ).items()
         }
     )

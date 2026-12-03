@@ -469,7 +469,7 @@ def test_process_loop_new_wis_reports_unconfirmed(monkeypatch, failed):
         monkeypatch.setattr(listing, "progress_wi_snapshot", unable)
     notice = _due_notice(sid)
     assert "新着WIは未確認" in notice
-    assert "0件" not in notice
+    assert "処理可能な新着WI: 計0件" not in notice
 
 
 def test_manually_selected_main_repeats_answered_uwi_until_processing(monkeypatch):
@@ -547,14 +547,14 @@ def test_pending_merge_awi_repeats_every_check_including_initial_baseline(
 ) -> None:
     from agent_toolkit import atk  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk import config  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._testing import git_repository  # pylint: disable=import-outside-toplevel
     from agent_toolkit.atk_test import (  # pylint: disable=import-outside-toplevel
-        _make_subprocess_fake,
         _setup_notes,
         _write_awi_file,
     )
 
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    git_repository.init_repository(notes)
     repo = "github.com/example/foo"
     repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
@@ -571,6 +571,7 @@ def test_pending_merge_awi_repeats_every_check_including_initial_baseline(
         ),
         encoding="utf-8",
     )
+    git_repository.commit_all(notes, "取り込み候補を確定")
     with pytest.raises(SystemExit, match="0"):
         atk.main(
             [
@@ -592,6 +593,7 @@ def test_pending_merge_awi_repeats_every_check_including_initial_baseline(
     )
     regular = _write_awi_file(notes, "20261201-174000-001.md", source="process-loop")
     regular_second = _write_awi_file(notes, "20261201-174001-001.md", source="process-loop")
+    git_repository.commit_all(notes, "新着WIを確定")
 
     payload = {"session_id": sid, "cwd": str(tmp_path)}
     assert progress_self_check.claim_notice(payload, now=1.0) is None

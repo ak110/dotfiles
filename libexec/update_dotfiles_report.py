@@ -25,13 +25,33 @@ class BootstrapFailure:
     saved: bool = False
 
 
-def bootstrap_failures(directory: pathlib.Path) -> list[BootstrapFailure]:
+def parse_env_failures(text: str) -> list[BootstrapFailure]:
     failures = []
-    for line in os.environ.pop("UPDATE_DOTFILES_BOOTSTRAP_FAILURES", "").splitlines():
+    for line in text.splitlines():
         title, separator, detail = line.partition(": ")
         if separator and len(line) <= 4096:
             detail, _, saved = detail.partition("\t")
             failures.append(BootstrapFailure(title, detail, saved == "saved"))
+    return failures
+
+
+def parse_report_payload(body: str) -> list[BootstrapFailure]:
+    payload = json.loads(body)
+    if not isinstance(payload, list):
+        return []
+    return [
+        BootstrapFailure(
+            diagnostic_excerpt(item["title"], prefix_chars=128),
+            diagnostic_excerpt(item["detail"], prefix_chars=4096),
+            item.get("saved") is True,
+        )
+        for item in payload
+        if isinstance(item, dict) and all(isinstance(item.get(key), str) for key in ("title", "detail"))
+    ]
+
+
+def bootstrap_failures(directory: pathlib.Path) -> list[BootstrapFailure]:
+    failures = parse_env_failures(os.environ.pop("UPDATE_DOTFILES_BOOTSTRAP_FAILURES", ""))
     raw_path = os.environ.pop("UPDATE_DOTFILES_BOOTSTRAP_REPORT", "")
     if not raw_path:
         return failures
@@ -45,21 +65,37 @@ def bootstrap_failures(directory: pathlib.Path) -> list[BootstrapFailure]:
             body = source.read(65537)
         if len(body) > 65536:
             return failures
-        payload = json.loads(body)
-        if isinstance(payload, list):
-            for item in payload:
-                if isinstance(item, dict) and all(isinstance(item.get(key), str) for key in ("title", "detail")):
-                    failures.append(
-                        BootstrapFailure(
-                            diagnostic_excerpt(item["title"], prefix_chars=128),
-                            diagnostic_excerpt(item["detail"], prefix_chars=4096),
-                            item.get("saved") is True,
-                        )
-                    )
+        failures.extend(parse_report_payload(body))
         path.unlink()
     except OSError, ValueError:
         pass
     return failures
+
+
+def _advance_failure(previous: dict, title: str, detail: str) -> tuple[str, str, str, int, bool]:
+    title = diagnostic_excerpt(title, prefix_chars=160, collapse_whitespace=True)
+    normalized = re.sub(r"\b\d+\b", "<number>", redact_secrets(detail))
+    key = hashlib.sha256(f"{title}\n{normalized}".encode()).hexdigest()
+    old = previous.get(key, {})
+    count = old.get("count", 0) if isinstance(old, dict) else 0
+    count = count if isinstance(count, int) and not isinstance(count, bool) else 0
+    saved = bool(old.get("saved")) if isinstance(old, dict) else False
+    return key, title, normalized, count + 1, saved
+
+
+def advance_state(
+    previous: dict, failures: list[tuple[str, str]]
+) -> tuple[dict[str, dict[str, int | bool]], list[tuple[str, str, str]]]:
+    current: dict[str, dict[str, int | bool]] = {}
+    to_file: list[tuple[str, str, str]] = []
+    for title, detail in failures:
+        key, title, normalized, count, saved = _advance_failure(previous, title, detail)
+        if key in current:
+            continue
+        current[key] = {"count": count, "saved": saved}
+        if count >= 3:
+            to_file.append((key, title, normalized))
+    return current, to_file
 
 
 def report(failures: list[tuple[str, str]], state: pathlib.Path, root: pathlib.Path) -> None:
@@ -70,19 +106,11 @@ def report(failures: list[tuple[str, str]], state: pathlib.Path, root: pathlib.P
             previous = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {}
             if not isinstance(previous, dict):
                 previous = {}
-            current = {}
+            current, to_file = advance_state(previous, failures)
             atk = shutil.which("atk")
-            for title, detail in failures:
-                title = diagnostic_excerpt(title, prefix_chars=160, collapse_whitespace=True)
-                normalized = re.sub(r"\b\d+\b", "<number>", redact_secrets(detail))
-                key = hashlib.sha256(f"{title}\n{normalized}".encode()).hexdigest()
-                old = previous.get(key, {})
-                count = old.get("count", 0) if isinstance(old, dict) else 0
-                count = count if isinstance(count, int) and not isinstance(count, bool) else 0
-                saved = bool(old.get("saved")) if isinstance(old, dict) else False
-                current[key] = {"count": count + 1, "saved": saved}
-                if count < 2 or atk is None:
-                    continue
+            for key, title, normalized in to_file:
+                if atk is None:
+                    break
                 notes = private_notes.default_private_notes()
                 if not notes.is_dir():
                     continue

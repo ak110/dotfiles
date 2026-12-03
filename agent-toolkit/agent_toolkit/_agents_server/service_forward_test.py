@@ -933,7 +933,8 @@ def test_reconnect_attempts_published_generation_before_launching(
         service_forward, "GenerationRegistry", lambda directory: SimpleNamespace(directory=directory, current=lambda: published)
     )
 
-    def ensure(_caller, root, *, python=None):
+    def ensure(_caller, root, *, python=None, unavailable_process=None):
+        assert unavailable_process == (None if not launches else published["process"])
         launches.append(root)
         return original if len(launches) == 1 else recovered
 

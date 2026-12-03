@@ -105,11 +105,14 @@ def _read_notice(path: pathlib.Path, session_id: str, source: pathlib.Path) -> P
     return None
 
 
-def _taken_notice(notice: PendingNotice, *, action: str) -> dict[str, str]:
+def _taken_notice(notice: PendingNotice, *, action: str, retain_identity: bool = False) -> dict[str, str]:
     body = notice.body
     if notice.damaged:
         body = f"破損した上り通知を{action}しました: {body}。必要なら送信元に再送を依頼してください。"
-    return public_notice({"body": body})
+    payload = {"body": body}
+    if retain_identity and not notice.damaged:
+        payload["notice_id"] = notice.path.stem.partition(".")[2]
+    return public_notice(payload, include_identity=retain_identity)
 
 
 def read_notices(
@@ -194,7 +197,7 @@ def take_notices(
                 exc,
             )
             continue
-        taken.append(_taken_notice(notice, action="退避"))
+        taken.append(_taken_notice(notice, action="退避", retain_identity=True))
     return taken
 
 

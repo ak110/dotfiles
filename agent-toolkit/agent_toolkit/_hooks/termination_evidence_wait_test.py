@@ -37,7 +37,13 @@ def test_monthly_waiting_uwi_public_command(
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     body = tmp_path / "question.md"
-    body.write_text("今回の変更を公開してよいか。\n", encoding="utf-8")
+    body.write_text(
+        "今回の変更を公開してよいか。\n\n"
+        "## 判断材料\n\n"
+        "ユーザーにしか決められない点: 今回の変更を外部に公開するか。\n"
+        "エージェントが代われない理由: 公開の許可はユーザーから得る必要がある。\n",
+        encoding="utf-8",
+    )
     _run_wi(
         capsys,
         "add",

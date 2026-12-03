@@ -340,7 +340,10 @@ def test_full_explore_keeps_role_and_skips_feature_suppression(tmp_path: pathlib
     assert options.setting_sources == ["user", "project"]
     assert {"Read", "Glob", "Grep"}.issubset(options.allowed_tools)
     assert "no-chrome" not in options.extra_args
-    assert not startup_features.CLAUDE_SETTINGS.keys() & json.loads(options.settings).keys()
+    assert (
+        not startup_features.CLAUDE_SETTINGS.keys()
+        & json.loads(pathlib.Path(options.settings).read_text(encoding="utf-8")).keys()
+    )
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

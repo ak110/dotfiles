@@ -6,6 +6,7 @@ import yaml
 
 from agent_toolkit._agents_server import launch_requests
 from agent_toolkit._common import task_documents
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.task_document_contract import validate_frontmatter
 
 
@@ -50,6 +51,17 @@ def test_new_role_launches_without_role_name_mapping(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="必須欠落"):
         launch_requests.continuation_prompt(prompt, (), instruction="追加確認", extra_params={})
+
+
+def test_continuation_rejection_names_required_and_optional_inputs(tmp_path: Path) -> None:
+    settings = _settings()
+    settings["continuations"][0]["optional"] = ["任意の観点"]
+    path = _document(tmp_path, "followup-fields", settings)
+    _, prompt, _, _ = launch_requests.task_document_request(str(path), {"対象": "成果"})
+    with pytest.raises(ActionableError, match="宣言外の項目・行=.*未定義") as rejected:
+        launch_requests.continuation_prompt(prompt, (), instruction="追加確認", extra_params={"未定義": "説明"})
+    assert "追加の対象" in rejected.value.next_action
+    assert "任意で渡せる項目: 任意の観点" in rejected.value.next_action
 
 
 @pytest.mark.parametrize("inputs, expected", [({}, "必須入力が欠け"), ({"対象": "x", "説明": "y"}, "宣言していない")])

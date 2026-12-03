@@ -21,6 +21,7 @@ from agent_toolkit._common import (
     delegated_session,
     file_lock,
     plugin_environment,
+    process_loop_migration,
     runtime_environment,
     service_distribution,
     windows_job,
@@ -29,6 +30,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import read_diagnostic_tail
 from agent_toolkit._common.next_action import report, with_next_action
 from agent_toolkit._common.service_code_identity import code_digest
+lazy from agent_toolkit._agents_server import service_migration
 
 
 def _add_service_diagnostic(error: Exception, directory: pathlib.Path, generation: str) -> None:
@@ -155,7 +157,11 @@ def _launch_service(
 
 
 def ensure_service(
-    caller: runtime_environment.CallerContext, root: pathlib.Path, *, python: pathlib.Path | None = None
+    caller: runtime_environment.CallerContext,
+    root: pathlib.Path,
+    *,
+    python: pathlib.Path | None = None,
+    unavailable_process: str | None = None,
 ) -> dict[str, Any]:
     """起動を世代ごとに合流し、MCPの通常導入経路だけでreadyへ到達させる。
 
@@ -167,23 +173,33 @@ def ensure_service(
     source = root
     requested, version = code_identity(source, directory)
     registry = GenerationRegistry(directory)
-    target = registry.reserve(requested, source, version)
+    # pyfltr: allow-comment 接続口の閉鎖で起動をやり直す時は、取得済みのrootから退役したコードを再予約しない。
+    target = (registry.current() if unavailable_process is not None else None) or registry.reserve(requested, source, version)
     generation = target["generation"]
     with (directory / "startup.lock").open("a+", encoding="utf-8") as handle:
         file_lock.acquire_lock(handle)
         try:
-            current = registry.current()
-            if current is not None and current["epoch"] > target["epoch"]:
-                target = current
-                generation = current["generation"]
-            root = pathlib.Path(target["root"])
-            ready = directory / f"{generation}.json"
-            exited = None
-            if ready.exists():
-                record = json.loads(ready.read_text(encoding="utf-8"))
-                if service_transport.process_alive(record["process"]):
-                    return _publish_or_keep_current(registry, record) if publish else record
+            deadline = time.monotonic() + _PROBE_SECONDS
+            while True:
+                current = registry.current()
+                if current is not None and current["epoch"] >= target["epoch"]:
+                    target = current
+                    generation = current["generation"]
+                root = pathlib.Path(target["root"])
+                ready = directory / f"{generation}.json"
+                try:
+                    record = json.loads(ready.read_text(encoding="utf-8"))
+                except FileNotFoundError:
+                    exited = None
+                    break
                 exited = record["process"]
+                if not service_transport.process_alive(exited):
+                    break
+                if exited != unavailable_process:
+                    return _publish_or_keep_current(registry, record) if publish else record
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("接続を受け付けない管理サービスの終了を確認できません")
+                time.sleep(0.05)
             if generation == requested:
                 root = source
             python = plugin_environment.prepared_python(root, caller.environment) or python or pathlib.Path(sys.executable)
@@ -464,6 +480,8 @@ class _HandshakeInterrupted(ConnectionError):
 class _Forwarder:
     def __init__(self, caller: runtime_environment.CallerContext) -> None:
         self.caller = caller
+        self.migration = process_loop_migration.from_caller(caller)
+        self._migration_inflight: set[str | int] = set()
         self.condition = threading.Condition()
         self.peer: Any = None
         self.pending: dict[str | int, str] = {}
@@ -578,7 +596,8 @@ class _Forwarder:
                     return
             else:
                 self.condition.wait_for(lambda: self.closed or not self._flushing)
-                self._send(message)
+                if not self._start_legacy_request(message):
+                    self._send(message)
                 return
         if unsupported:
             # pyfltr: allow-comment 準備中のローカル応答は旧時代のinitializeだけなので、discoverも旧時代の接続として拒否する。
@@ -601,6 +620,42 @@ class _Forwarder:
                     if method == "tools/list":
                         self._discovery_listed = True
             self._write_output(response)
+
+    def _start_legacy_request(self, message: dict) -> bool:
+        identifier = message.get("id")
+        params = message.get("params")
+        if (
+            self.closed
+            or self.migration is None
+            or message.get("method") != "tools/call"
+            or not isinstance(identifier, (str, int))
+            or isinstance(identifier, bool)
+            or not isinstance(params, dict)
+            or not isinstance(arguments := params.get("arguments"), dict)
+        ):
+            return False
+        meta = params.get("_meta")
+        if meta is not None and not isinstance(meta, dict):
+            return False
+        conversation = meta.get("threadId") if meta is not None else None
+        if not self.migration.routes(params.get("name"), arguments.get("session_id"), conversation, self.caller.environment):
+            return False
+        if identifier not in self._migration_inflight:
+            self._migration_inflight.add(identifier)
+            legacy = self.migration.legacy_caller(self.caller)
+            threading.Thread(target=self._reply_from_legacy, args=(identifier, legacy, message), daemon=True).start()
+        return True
+
+    def _reply_from_legacy(self, identifier: str | int, caller: runtime_environment.CallerContext, message: dict) -> None:
+        try:
+            response = service_migration.reply(caller, message)
+            with self.condition:
+                if self.closed or self.input_closed:
+                    return
+            self.output(response)
+        finally:
+            with self.condition:
+                self._migration_inflight.discard(identifier)
 
     def _send(self, message: dict, *, already_replied: bool = False) -> None:
         self.condition.wait_for(lambda: self.peer is not None or self.closed)
@@ -628,7 +683,8 @@ class _Forwarder:
         try:
             for message, already_replied in messages:
                 with self.condition:
-                    self._send(message, already_replied=already_replied)
+                    if already_replied or not self._start_legacy_request(message):
+                        self._send(message, already_replied=already_replied)
         finally:
             with self.condition:
                 self._flushing = False
@@ -812,11 +868,16 @@ def forward(
                                 bridge.receive(peer)
                         finally:
                             bridge.detach(peer)
-                except FileNotFoundError, ConnectionRefusedError, _HandshakeInterrupted:
+                except (FileNotFoundError, ConnectionRefusedError, _HandshakeInterrupted) as error:
                     if retried_before_attach or bridge.input_closed:
                         raise
                     retried_before_attach = True
-                    target = ensure_service(caller, pathlib.Path(target.get("root", root)), python=python)
+                    target = ensure_service(
+                        caller,
+                        pathlib.Path(target.get("root", root)),
+                        python=python,
+                        unavailable_process=None if isinstance(error, _HandshakeInterrupted) else target["process"],
+                    )
                     continue
                 except (EOFError, ConnectionError) as error:
                     current = registry.current()
@@ -853,9 +914,11 @@ def forward(
                             }
                         )
                 current = registry.current()
-                if current is None or (previous_reconnect == current["process"] and previous_progress == bridge.progress):
+                if current is None or (
+                    previous_reconnect == target["process"] == current["process"] and previous_progress == bridge.progress
+                ):
                     raise RuntimeError("管理サービスの接続が応答の無いまま繰り返し終了しました")
-                previous_reconnect = current["process"]
+                previous_reconnect = target["process"]
                 previous_progress = bridge.progress
                 # pyfltr: allow-comment 公開先へ直接つなぐ。配布ルートから再計算すると退役済みの旧コードを再予約する。
                 target = current

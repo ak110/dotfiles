@@ -29,6 +29,8 @@ _SCENARIOS: dict[str, tuple[str, ...]] = {
     "switch": ("B.start", "B.publish", "A.close", "A.retire", "A.exit"),
     # pyfltr: allow-comment WI 20261130-021716-001の順序。別の処理が起動ロックを取り、公開先の終了後に解放する。
     "shutdown": ("holder.acquire", "A.close", "A.exit", "holder.release"),
+    "unlocked-shutdown": ("A.close", "A.exit"),
+    "late-publish": ("B.start", "A.close", "B.publish", "A.retire", "A.exit"),
     # pyfltr: allow-comment 世代交代の後に、公開先のBも起動ロックを保持された間に終了する。
     "switch-shutdown": (
         "B.start",
@@ -42,6 +44,7 @@ _SCENARIOS: dict[str, tuple[str, ...]] = {
         "holder.release",
     ),
 }
+_SCENARIOS["new-style-switch-shutdown"] = _SCENARIOS["switch-shutdown"]
 
 
 class _Deadlock(BaseException):
@@ -153,6 +156,7 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
     world.registry.reserve("A", root, _VERSION)
     world.original = world.spawn("A")
     world.registry.publish("A", endpoint=world.processes[world.original].endpoint, process=world.original)
+    last_probe = ""
 
     @contextlib.contextmanager
     def connect(endpoint: str, expected_process: str) -> Generator[Any]:
@@ -175,6 +179,20 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
         assert blocking
         world.gate("forwarder.startup-lock", lambda: not world.holder)
 
+    def process_alive(identity: str) -> bool:
+        nonlocal last_probe
+        last_probe = identity
+        return (process := world.processes.get(identity)) is not None and process.alive
+
+    def wait_for_exit(_seconds: float) -> None:
+        identity = last_probe
+
+        def exited_or_replaced() -> bool:
+            current = world.registry.current()
+            return not process_alive(identity) or current is not None and current["process"] != identity
+
+        world.gate("forwarder.process-exit", exited_or_replaced)
+
     bridge = service_forward._Forwarder(runtime_environment.CallerContext({}, tmp_path))
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(bridge, "output", lambda _message: None)
@@ -184,8 +202,9 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
 
         def attach(peer: Any) -> bool:
             world.attached.append(peer.process)
-            # pyfltr: allow-comment 旧方式の接続は成功したinitializeを送り直し、その応答で進捗が進む。
-            bridge.progress += 1
+            # pyfltr: allow-comment 初期化の再送そのものではなく、待機中にホスト要求へ応答する対照を模擬する。
+            if scenario != "new-style-switch-shutdown":
+                bridge.progress += 1
             world.started = True
             return True
 
@@ -209,11 +228,8 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
         )
         patch.setattr(service_transport, "plugin_caller", lambda caller, _root: caller)
         patch.setattr(service_transport, "namespace", lambda _caller: directory)
-        patch.setattr(
-            service_transport,
-            "process_alive",
-            lambda identity: world.processes.get(identity, _Process("", "", alive=False)).alive,
-        )
+        patch.setattr(service_transport, "process_alive", process_alive)
+        patch.setattr(service_forward.time, "sleep", wait_for_exit)
         patch.setattr(service_transport, "connect", connect)
         patch.setattr(service_transport, "send", lambda _peer, _payload: None)
         patch.setattr(
@@ -242,7 +258,7 @@ def _violations(scenario: str, outcome: _Outcome) -> list[str]:
     current = world.registry.current()
     if world.reachable_at_launch:
         found.append(f"性質1: 接続できる受付先 {world.reachable_at_launch} がある間に起動した")
-    if scenario == "switch":
+    if scenario in {"switch", "late-publish"}:
         if world.launches:
             found.append(f"性質1: 起動した {world.launches}")
         if "A" in generations and generations["A"]["epoch"] > generations["B"]["epoch"]:

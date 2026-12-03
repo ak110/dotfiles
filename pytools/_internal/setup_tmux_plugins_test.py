@@ -1,5 +1,6 @@
 import logging
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -227,3 +228,30 @@ def test_branch_divergence_preserves_local_commit(tmp_path: Path, monkeypatch: p
     assert git_output(dest, "rev-parse", "HEAD") == local_head
     assert (dest / "local").read_text(encoding="utf-8") == "keep"
     assert not (dest / "remote").exists()
+
+
+@pytest.mark.parametrize("operation", ["clone", "fetch", "pull"])
+def test_transfer_timeout_warns_and_continues(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, operation: str
+) -> None:
+    plugin = _make_plugin(tmp_path, pin_is_tag=operation == "fetch")
+    if operation != "clone":
+        (plugin.dest / ".git").mkdir(parents=True)
+    following = _make_plugin(tmp_path / "following", pin_is_tag=False)
+    monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (plugin, following))
+    original_run = common.run_subprocess
+
+    def run(cmd, **kwargs):
+        if operation in cmd and str(plugin.dest) in cmd:
+            assert kwargs["timeout"] == 60
+            return original_run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.05, tag=kwargs["tag"])
+        output = plugin.origin if "get-url" in cmd else ""
+        return subprocess.CompletedProcess(cmd, 0, output, "")
+
+    monkeypatch.setattr(common, "run_subprocess", run)
+    with caplog.at_level(logging.INFO):
+        result = setup_tmux_plugins.run()
+    assert result.failure is None and result.changed
+    assert f"{operation}失敗" in caplog.text
+    assert "秒以内に終わらず中断した" in caplog.text
+    assert str(following.dest) in caplog.text

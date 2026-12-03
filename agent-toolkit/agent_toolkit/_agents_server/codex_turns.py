@@ -41,7 +41,7 @@ class CodexTurnsMixin:
         session: SessionState,
         error: BaseException,
     ) -> None:
-        """要求開始の失敗を終了状態へ反映し、待機者を起こす。"""
+        """ターン開始の失敗を終了状態へ反映し、待機者を起こす。"""
         public_error = {"message": str(error) or error.__class__.__name__}
         writer_conflict = isinstance(error, codex_resume_state.ThreadWriterConflictError)
         if writer_conflict:

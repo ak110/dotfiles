@@ -31,7 +31,7 @@ def saved_report_text(path: pathlib.Path, *, stderr: bool = False) -> str:
     size = path.stat().st_size
     if size > AUTO_SAVE_THRESHOLD_BYTES:
         text += (
-            f"注意: 約{estimated_tokens(size)}トークン（{size}バイト）あり、全文の読取は文脈を大きく消費する。"
+            f"注意: 約{estimated_tokens(size)}トークン（{size}バイト）あり、全文の読取はコンテキストを大きく消費する。"
             "全文を一度に読まず、rgやjqで必要な箇所を探してから、範囲を指定して読め\n"
         )
     return text

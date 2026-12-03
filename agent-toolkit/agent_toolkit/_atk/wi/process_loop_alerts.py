@@ -19,7 +19,7 @@ from agent_toolkit._atk.wi import process_loop_env as _env
 from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
 from agent_toolkit._atk.wi import repo as _wi_repo
 from agent_toolkit._common import next_action as _next_action
-from agent_toolkit._common import runtime_environment, state_paths
+from agent_toolkit._common import process_loop_session, runtime_environment
 from agent_toolkit._common.atomic_file import atomic_write
 
 
@@ -44,8 +44,9 @@ def claim_periodic_check(repo_id: str, forge: str) -> bool:
     except ValueError:
         interval = _env.DEFAULT_ALERT_INTERVAL
     key = f"wi-periodic-alerts-{hashlib.sha256(repo_id.lower().encode()).hexdigest()}"
-    path = state_paths.state_dir() / f"{key}.time"
-    lock = state_paths.lock_dir() / f"{key}.lock"
+    control = process_loop_session.control_root()
+    path = control / f"{key}.time"
+    lock = control / "locks" / f"{key}.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
     try:
         with FileLock(lock, timeout=10):

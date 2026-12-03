@@ -8,7 +8,7 @@ import json
 import os
 import pathlib
 import re
-import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -16,7 +16,7 @@ from typing import Any
 
 from pyfltr.command import execution_slot
 
-from agent_toolkit._atk import managed_temp, outcome, verification_inputs
+from agent_toolkit._atk import managed_temp, outcome, verification_inputs, verification_pyfltr
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._atk.verification_inputs import verification_input_attributes
 from agent_toolkit._common import delegated_session, process_tree
@@ -115,6 +115,28 @@ def _git_state(cwd: pathlib.Path) -> tuple[str | None, list[str] | None]:
     return head, status_lines
 
 
+def argv_digest(argv: list[str]) -> str:
+    encoded = json.dumps(argv, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "surrogatepass")
+    return f"sha256-json-v1:{hashlib.sha256(encoded).hexdigest()}"
+
+
+def _pyfltr_run_evidence(argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> dict[str, str] | None:
+    if argv[1:2] != ["run"]:
+        return None
+    try:
+        options = verification_pyfltr.run_options(argv[1:])
+    except ValueError:
+        return None
+    if not options.no_fix or not options.jsonl or options.basetemp is not None:
+        return None
+    search = os.pathsep.join(str(cwd / parent) for parent in env.get("PATH", os.defpath).split(os.pathsep))
+    command = str(cwd / argv[0]) if os.path.dirname(argv[0]) else argv[0]
+    executable = shutil.which(command, path=search)
+    if executable is None or pathlib.Path(executable).stem.casefold() != "pyfltr":
+        return None
+    return {"schema": "pyfltr-run-v1", "executable": argv_digest([str(pathlib.Path(executable).resolve())])}
+
+
 def _metadata(
     *,
     argv: list[str],
@@ -128,7 +150,7 @@ def _metadata(
     stderr_path: pathlib.Path | None,
 ) -> dict[str, Any]:
     result: dict[str, Any] = {
-        "argv": argv,
+        "argv_digest": argv_digest(argv),
         "cwd": str(cwd),
         "git_head": git_head,
         "git_status": git_status,
@@ -201,7 +223,7 @@ def execute(
 
     # 検証は開始から子孫の回収まで実行枠を保持する。子のpyfltrとpytestは祖先の所有を継承する。
     ownership = (
-        execution_slot.hold(label=shlex.join(argv), on_wait_interval=record_wait) if verification else contextlib.nullcontext()
+        execution_slot.hold(label="atk run-command", on_wait_interval=record_wait) if verification else contextlib.nullcontext()
     )
     observed: dict[str, Any] | None = None
     try:
@@ -299,10 +321,46 @@ def reusable_success(
     next_action: str = "適合する成功記録が無ければ、必要な検証を実行してください",
 ) -> dict[str, Any] | None:
     """照合先のHEADを変える場合、入力同一性は呼び出し側で確かめる。pyfltr: allow-comment"""
+    return _reusable_success(
+        path, argv, cwd, identity={"argv_digest": argv_digest(argv)}, equivalent_head=equivalent_head, next_action=next_action
+    )
+
+
+def reusable_pyfltr_run(
+    path: pathlib.Path, executable: str, cwd: pathlib.Path, *, equivalent_head: str | None = None
+) -> dict[str, Any] | None:
+    return _reusable_success(
+        path,
+        [executable],
+        cwd,
+        identity={
+            "pyfltr_run": {"schema": "pyfltr-run-v1", "executable": argv_digest([str(pathlib.Path(executable).resolve())])}
+        },
+        equivalent_head=equivalent_head,
+        next_action="適合する成功記録が無ければ、必要な検証を実行してください",
+    )
+
+
+def _reusable_success(
+    path: pathlib.Path,
+    argv: list[str],
+    cwd: pathlib.Path,
+    *,
+    identity: dict[str, Any],
+    equivalent_head: str | None,
+    next_action: str,
+) -> dict[str, Any] | None:
     try:
         observed = json.loads(path.read_text(encoding="utf-8"))
         head, status = _git_state(cwd)
-        if not isinstance(observed, dict) or head is None or status is None or status:
+        if (
+            not isinstance(observed, dict)
+            or not isinstance(observed.get("argv_digest"), str)
+            or "argv" in observed
+            or head is None
+            or status is None
+            or status
+        ):
             return None
         conditions = execution_conditions()
         previous = observed.get("execution_conditions")
@@ -331,7 +389,7 @@ def reusable_success(
             )
             return None
         expected = {
-            "argv": argv,
+            **identity,
             "cwd": str(cwd),
             "git_head": head if equivalent_head is None else equivalent_head,
             "git_status": [],
@@ -385,6 +443,7 @@ def _execute(
     child_env.update(extra_env or {})
     strip_inherited_venv(child_env)
     conditions = execution_conditions(child_env)
+    pyfltr_evidence = _pyfltr_run_evidence(argv, cwd, child_env) if capture_inputs else None
     git_head, git_status = _git_state(cwd)
     inputs = verification_input_attributes(argv, cwd) if capture_inputs and git_head is not None and git_status == [] else None
     stdout_path: pathlib.Path | None = None
@@ -410,12 +469,20 @@ def _execute(
                 )
                 try:
                     if is_human_terminal():
-                        print(f"実行中（両出力を保存中）: {shlex.join(argv)}", file=sys.stderr, flush=True)
+                        print(
+                            f"実行中（両出力を保存中）: {pathlib.Path(argv[0]).name}、記録先: {directory}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
                     process.wait(timeout=timeout)
                 except subprocess.TimeoutExpired:
                     timed_out = True
                     if is_human_terminal():
-                        print(f"時間上限に到達し、子と子孫を停止中: {shlex.join(argv)}", file=sys.stderr, flush=True)
+                        print(
+                            f"時間上限に到達し、子と子孫を停止中: {pathlib.Path(argv[0]).name}、記録先: {directory}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
                     residual = process_tree.stop_process_tree(process)
                     if residual:
                         failure = "子孫プロセスを回収できない: " + "; ".join(residual)
@@ -426,7 +493,8 @@ def _execute(
                     raise
                 child_exit_code = process.returncode
             except (OSError, ValueError) as error:
-                failure = f"子の実行に失敗した: {error}"
+                number = getattr(error, "winerror", None) or getattr(error, "errno", None)
+                failure = f"子の実行に失敗した: {type(error).__name__}" + (f" ({number})" if number is not None else "")
         if timed_out:
             wrapper_exit_code = _EXIT_TIMEOUT
         elif child_exit_code is not None:
@@ -464,6 +532,8 @@ def _execute(
     )
     metadata["wrapper_exit_code"] = wrapper_exit_code
     metadata["failure"] = failure
+    if pyfltr_evidence is not None:
+        metadata["pyfltr_run"] = pyfltr_evidence
     if directory is not None:
         record_path = (directory / "record.json").resolve()
         metadata["record_path"] = str(record_path)

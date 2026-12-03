@@ -1,12 +1,12 @@
 """外部情報の調査で読む情報源を、前回読んだ位置より後の分だけ取得する。  pyfltr: allow-comment
 
 取得した投稿・記事・変更履歴の本文は標準出力でモデルへ渡すだけにし、本モジュールが書く状態ファイルには
-情報源ごとの読んだ位置（投稿ID、版数、日時）とアカウントIDの対応だけを残す。
+情報源ごとの読んだ位置（投稿ID、版数、日時）とアカウントIDの対応を残す。
 読んだ位置は回の結果のUWIを保存した後に確定し（`commit_positions`）、実際に読めた情報源だけを進める。
 件数の上限で読み残した区間は、X APIでは情報源ごとの未読区間として残し、次回は新しい分より先に読む。
 変更履歴とモデルが調べる情報源は、モデルが`mark_read`で読めたと記録した分だけ進める。
 
-X APIは従量課金であり、ユーザーが`weekly_research_x_api`を`true`にするまで呼ばない（疎通確認も含む）。
+X APIは従量課金であり、利用開始の設定に加え、週次専用の承認枠から送信前に最大費用を確保する。
 資格情報は読み取り専用のBearer Token（app-only認証）だけを使い、値は出力・状態・ログへ出さない。
 """
 
@@ -19,6 +19,7 @@ import itertools
 import json
 import pathlib
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -26,10 +27,10 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
-from agent_toolkit._atk import config, config_settings, research_subscriptions, weekly_schedule
+from agent_toolkit._atk import config, config_settings, research_subscriptions, research_x_budget, weekly_schedule
 from agent_toolkit._atk.wi import layout, sync
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
-from agent_toolkit._common import env_values, session_review
+from agent_toolkit._common import env_values, network_retry, session_review
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
 
@@ -137,6 +138,33 @@ def pending_path() -> pathlib.Path:
     return _directory() / "research-positions-pending.json"
 
 
+def x_approval_path() -> pathlib.Path:
+    return _directory() / "research-x-approval.sqlite3"
+
+
+def _approval_registration_token() -> str:
+    if config.resolve_mutable_setting("weekly_research_x_api") != "false":
+        raise SourceError("週次Xの承認を照合・登録する前に、実行ホストのweekly_research_x_apiをfalseに設定する")
+    token = x_token()
+    if token is None:
+        raise SourceError(f"週次Xの承認を照合・登録する前に{X_TOKEN_VARIABLE}を設定する")
+    return token
+
+
+def preview_x_approval(path: pathlib.Path) -> research_x_budget.Balance:
+    token = _approval_registration_token()
+    return research_x_budget.preview(
+        x_approval_path(), session_review.read(path), token, now=datetime.datetime.now(datetime.UTC)
+    )
+
+
+def install_x_approval(path: pathlib.Path, expected: int) -> int:
+    token = _approval_registration_token()
+    return research_x_budget.install(
+        x_approval_path(), session_review.read(path), token, now=datetime.datetime.now(datetime.UTC), expected=expected
+    )
+
+
 def _read(path: pathlib.Path) -> dict[str, Any]:
     try:
         return session_review.read(path)
@@ -189,11 +217,49 @@ def commit_positions(slot: str) -> bool:
 
 def default_fetch(url: str, headers: dict[str, str]) -> tuple[int, bytes]:
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT, **headers})
+
+    def read(remaining: float) -> tuple[int, bytes]:
+        with urllib.request.urlopen(request, timeout=remaining) as response:  # noqa: S310  # 取得先は固定のhttpsのURLに限る。
+            return response.status, response.read()
+
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310  # 取得先は固定のhttpsのURLに限る。
+        return network_retry.retry_call(read, deadline=time.monotonic() + TIMEOUT_SECONDS)
+    except urllib.error.HTTPError as error:
+        with error:
+            return error.code, error.read()
+
+
+class _XNoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args: Any, **_kwargs: Any) -> None:
+        return None
+
+
+def _paid_x_fetch(url: str, headers: dict[str, str]) -> tuple[int, bytes]:
+    request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT, **headers})
+    try:
+        with urllib.request.build_opener(_XNoRedirect()).open(request, timeout=TIMEOUT_SECONDS) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, error.read()
+
+
+def _approved_x_fetch(fetch: Fetch, approval: research_x_budget.Approval) -> Fetch:
+    def authorized(url: str, headers: dict[str, str]) -> tuple[int, bytes]:
+        try:
+            source = approval.reserve(url)
+        except research_x_budget.BudgetError as error:
+            raise SourceError(str(error)) from error
+        status, body = fetch(url, headers)
+        if status == 200:
+            try:
+                value = json.loads(body)
+            except ValueError:
+                return status, body
+            if isinstance(value, dict) and ("data" in value or "meta" in value) and not value.get("errors"):
+                approval.received(source)
+        return status, body
+
+    return authorized
 
 
 def _get_json(fetch: Fetch, url: str, headers: dict[str, str] | None = None) -> Any:
@@ -700,7 +766,9 @@ def select_x_sources(
 def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | None = None) -> dict[str, Any]:
     registered = repositories()
     subscriptions, candidates = subscription_evidence(registered)
+    x_fetch = fetch or _paid_x_fetch
     fetch = fetch or default_fetch
+    fixed_time = now
     now = now or datetime.datetime.now(datetime.UTC)
     state = load_state()
     positions = state["positions"]
@@ -722,10 +790,16 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
     accounts, queries = subscriptions.get("accounts", ()), subscriptions.get("queries", ())
     token = None
     x_failure = None
-    if enabled:
+    if enabled and (accounts or queries):
         try:
             token = x_token()
-        except SourceError as error:
+            if token is not None:
+                approval = research_x_budget.Approval(
+                    x_approval_path(), slot, token, lambda: fixed_time or datetime.datetime.now(datetime.UTC)
+                )
+                approval.require_current()
+                x_fetch = _approved_x_fetch(x_fetch, approval)
+        except (SourceError, research_x_budget.BudgetError) as error:
             x_failure = str(error)
     if x_failure is not None:
         sources = [f"x:account:{account}" for account in accounts] + [f"x:search:{query}" for query in queries]
@@ -736,7 +810,7 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
         if enabled and token is not None:
             selected_accounts, selected_queries = select_x_sources(slot, accounts, queries, budget)
         x_results, user_ids = read_x(
-            fetch,
+            x_fetch,
             state,
             accounts=selected_accounts,
             queries=selected_queries,

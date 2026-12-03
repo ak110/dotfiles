@@ -191,6 +191,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
         launch_kind: LaunchKind,
         label: str | None,
         excluded_candidates: Mapping[ModelCandidate, str] | None = None,
+        last_candidate: ModelCandidate | None = None,
         startup_document: pathlib.Path | None = None,
         startup_inputs: Mapping[str, str] | None = None,
         explicit_role_model: bool = False,
@@ -208,6 +209,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                 launch_kind=launch_kind,
                 label=label,
                 excluded_candidates=excluded_candidates,
+                last_candidate=last_candidate,
                 startup_document=startup_document,
                 startup_inputs=startup_inputs,
                 explicit_role_model=explicit_role_model,
@@ -264,6 +266,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
         launch_kind: LaunchKind = "delegate",
         label: str | None = None,
         excluded_candidates: Mapping[ModelCandidate, str] | None = None,
+        last_candidate: ModelCandidate | None = None,
         startup_document: pathlib.Path | None = None,
         startup_inputs: Mapping[str, str] | None = None,
         explicit_role_model: bool = False,
@@ -308,11 +311,17 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             passes = [("exclude", candidates)]
             if payg_candidates:
                 passes.append(("only", payg_candidates))
+        if last_candidate in candidates:
+            others = [(mode, [candidate for candidate in batch if candidate != last_candidate]) for mode, batch in passes]
+            fallback = [(mode, [candidate for candidate in batch if candidate == last_candidate]) for mode, batch in passes]
+            passes = [(mode, batch) for mode, batch in others + fallback if batch]
         permanent_excluded: set[ModelCandidate] = set()
         for pass_index, (payg_mode, pass_candidates) in enumerate(passes):
-            pass_excluded = set(excluded) if pass_index == 0 else set(permanent_excluded)
+            pass_excluded = set(permanent_excluded) if payg_mode == "only" else set(excluded)
             with _config_resolution.payg_mode_scope(payg_mode):
                 for candidate_index, candidate in enumerate(pass_candidates):
+                    if candidate == last_candidate and uncertain_start:
+                        continue
                     if candidate in pass_excluded:
                         continue
                     has_more = candidate_index + 1 < len(pass_candidates) or pass_index + 1 < len(passes)
@@ -552,7 +561,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             unavailable_response["label"] = unavailable_session.label
             return unavailable_response
         if not uncertain_start:
-            await _finish_unstarted_handoff()
+            await _finish_unstarted_handoff(excluded_candidate_payload(excluded, excluded_session_ids))
         raise ActionableRuntimeError(
             "no available model candidates: "
             f"{model_type}; excluded={excluded_candidate_payload(excluded, excluded_session_ids)}",

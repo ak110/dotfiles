@@ -190,6 +190,75 @@ def test_registered_local_dispatch_is_required_in_scoped_argv_and_run(
 
 
 @pytest.mark.parametrize("include_consumer", [False, True])
+@pytest.mark.parametrize(
+    ("provider", "entry"),
+    [
+        ("ssh_transport.py", "close"),
+        ("sessions.py", "stop_remote_clients"),
+        ("plans/views.py", "stop_remote_watchers"),
+        ("remote.py", "stop_resident_helper_until_confirmed"),
+    ],
+)
+def test_shared_lifecycle_run_must_include_its_indirect_test(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    include_consumer: bool,
+    provider: str,
+    entry: str,
+) -> None:
+    directory = "agent-toolkit/agent_toolkit/_atk/serve"
+    source = f"{directory}/{provider}"
+    lifecycle = f"{directory}/lifecycle_test.py"
+    hook_budget = "agent-toolkit/agent_toolkit/hook_budget_test.py"
+    entry_import = "from agent_toolkit._atk.serve import app as serve_app\n"
+    root = init_repository(
+        tmp_path / "repo",
+        files={
+            source: f"def {entry}(app):\n    app.close(1)\n\ndef unrelated():\n    return 1\n",
+            lifecycle: entry_import + "\nasync def test_lifecycle():\n"
+            "    app = serve_app.create_app(plans_context=plans())\n"
+            "    async with app.test_app():\n        assert app\n",
+            f"{directory}/construct_only_test.py": entry_import + "\ndef test_unused_context():\n"
+            "    assert serve_app.create_app(plans_context=plans(), sessions_context=session_context())\n",
+            f"{directory}/local_test.py": entry_import + "\nasync def test_local():\n"
+            "    app = serve_app.create_app(plans_context=None)\n"
+            "    async with app.test_app():\n        assert app\n",
+            hook_budget: "",
+        },
+        commit_message="基点",
+    )
+    base = run_git(root, "rev-parse", "HEAD").stdout.strip()
+    (root / source).write_text(f"def {entry}(app):\n    app.close(2)\n\ndef unrelated():\n    return 1\n", encoding="utf-8")
+    commit_all(root, "停止経路の輸送を変更")
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    options = ["--against", base]
+    assert pyfltr_precommit.main(["--consumer-tests", *options, source]) == 0
+    snapshot = json.loads(capsys.readouterr().out)
+    assert [row for row in snapshot["cross_contracts"] if row["reason"].startswith("shared-behavior:")] == [
+        {"test": lifecycle, "reason": "shared-behavior:serve-remote-lifecycle"}
+    ]
+    argv = ["run", "--no-always-targets", source, hook_budget, *([lifecycle] if include_consumer else [])]
+    assert pyfltr_precommit.main(["--check-argv", json.dumps(argv), *options]) == int(not include_consumer)
+    if not include_consumer:
+        assert lifecycle in capsys.readouterr().err
+    _install_pyfltr(monkeypatch, root, pytest_started_at=_iso(60), argv=argv)
+    assert pyfltr_precommit.main(["--verify-run", "01RUN", *options]) == int(not include_consumer)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_import_check", lambda root: 0)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_duplicate_check", lambda root, paths: 0)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_integration_static", lambda *args: 0)
+
+    def run(tool: str, root: pathlib.Path, scope: dict[str, set[str]]) -> int:
+        assert tool == "pyfltr"
+        assert scope == {"pytest": {hook_budget, lifecycle}}
+        return 0 if include_consumer else 1
+
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", run)
+    assert pyfltr_precommit.main(["--integration-cross-contracts", base]) == int(not include_consumer)
+
+
+@pytest.mark.parametrize("include_consumer", [False, True])
 def test_scoped_run_covers_required_consumers(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, include_consumer: bool
 ) -> None:
@@ -579,6 +648,7 @@ def test_integration_keeps_only_commands_without_coverage(
 
     monkeypatch.setattr(pyfltr_precommit_verification, "_integration_record_run", record_run)
     monkeypatch.setattr(pyfltr_precommit_verification, "_archived_coverage_problem", coverage)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_query_json", lambda *_args: {"meta": {}})
     monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", rerun)
     monkeypatch.setattr(pyfltr_precommit_verification, "_run_integration_static", lambda *_args: 0)
     assert pyfltr_precommit.main(["--integration-cross-contracts", base, "--integration-evidence", str(path)]) == 9
@@ -642,7 +712,7 @@ def test_complete_integration_evidence_requires_the_same_base_and_record(
         "--integration-cross-contracts",
         base,
     ]
-    proof.write_text(json.dumps({"argv": command}), encoding="utf-8")
+    proof.write_text(json.dumps({"argv_digest": pyfltr_precommit.run_command.argv_digest(command)}), encoding="utf-8")
     checked = []
 
     def check(path, argv, root):
@@ -674,17 +744,15 @@ def test_integration_evidence_requires_unchanged_explicit_configuration(
     result.write_text('{"kind":"header","run_id":"01VERIFIED"}\n', encoding="utf-8")
     record = tmp_path / "record.json"
     executable = str(tmp_path / "pyfltr")
-    argv = [executable, "run", "--no-fix", "--output-format=jsonl", "other_test.py"]
     repository = init_repository(tmp_path / "repo", commit_message="初期")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
-    record.write_text(json.dumps({"argv": argv, "git_head": head}), encoding="utf-8")
-    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda path: path)
+    record.write_text(json.dumps({"pyfltr_run": {}, "git_head": head}), encoding="utf-8")
     monkeypatch.setattr(
         pyfltr_precommit.run_command,
-        "reusable_success",
+        "reusable_pyfltr_run",
         lambda path, args, root, equivalent_head=None: (
             {"stdout_path": str(result), "timing": {"command_started_at": boundary}}
-            if (path, args, root, equivalent_head) == (record, argv, repository, None)
+            if (path, args, root, equivalent_head) == (record, executable, repository, None)
             else None
         ),
     )
@@ -738,6 +806,7 @@ def test_followup_keeps_new_cross_test_and_reuses_only_type_evidence(
         return 9
 
     monkeypatch.setattr(pyfltr_precommit_verification, "_archived_coverage_problem", archive)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_query_json", lambda *_args: {"meta": {}})
     monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", rerun)
     monkeypatch.setattr(pyfltr_precommit_verification, "_run_integration_static", lambda *_args: 0)
     proof = tmp_path / "record.json"

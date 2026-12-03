@@ -23,7 +23,7 @@
 
 CLIの`atk agents list`・`wait`が使う会話の識別は、現在会話・所有ルート・状態ファイルの書き込み主体を別の値として扱う。
 現在会話の識別子は`_common/delegated_session.py`の`current_conversation_session_id`（`CLAUDE_CODE_SESSION_ID`、`CODEX_THREAD_ID`の順）が定め、計画の所有記録とUWIの投入元も同じ関数を使う。
-CodexのMCP要求に`_meta.threadId`があれば、環境へ会話IDを推測注入せず、その会話を親とするManagerとrootの`root.json`を選ぶ。
+CodexのMCPリクエストに`_meta.threadId`があれば、環境へ会話IDを推測注入せず、その会話を親とするManagerとrootの`root.json`を選ぶ。
 同じ会話の複数接続は合流し、接続の終了だけではManagerを閉じない。
 所有ルートを環境だけから解決する`resolve_root_session_id`へCodexの識別子を加える案は、最上位の読み取り先を`<thread>.json`へ変え、MCPが書いた`root.json`へ届かなくなるため採らない。
 
@@ -36,7 +36,7 @@ CodexのMCP要求に`_meta.threadId`があれば、環境へ会話IDを推測注
 明示停止を復活させず、子孫一覧の台帳は追加しない。
 共有管理サービスの正常な世代移譲は、この所有者喪失時の復旧と区別する（[共有管理サービスの設計](design-agents-server-service.md)）。
 
-要求のmetadataから初めて親を識別した場合は、最初の要求を返す前に復旧するCLIへの接続・turn開始と状態の公開を確定する。
+リクエストのmetadataから初めて親を識別した場合は、最初のリクエストに応答する前に復旧するCLIへの接続・turn開始と状態の公開を確定する。
 仕事の完了は待たず、以後の生存確認と結果は既存の監視・CLI待機へ渡す。
 再開予約中の旧turnを終了済みと解釈して待機対象から外すと、この公開前の短い区間で結果を受領できなくなるため、CLIは予約中の対象を保持する。
 

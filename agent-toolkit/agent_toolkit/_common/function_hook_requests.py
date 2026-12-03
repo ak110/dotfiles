@@ -33,7 +33,7 @@ def state_path(session_id: str, kind: str) -> pathlib.Path:
 
 def request_path(session_id: str, kind: str, identifier: str) -> pathlib.Path:
     if re.fullmatch(r"[a-f0-9]{32}", identifier) is None:
-        raise ValueError("要求IDが不正")
+        raise ValueError("リクエストIDが不正")
     base = state_path(session_id, kind)
     return base.with_name(f"{base.stem}-{identifier}.txt")
 
@@ -100,9 +100,10 @@ def enqueue(
 
 
 class HookRequestRejected(ValueError):
-    def __init__(self, reason: str, *, resend: bool = False) -> None:
+    def __init__(self, reason: str, *, resend: bool = False, not_delivered: bool = False) -> None:
         super().__init__(reason)
         self.resend = resend
+        self.not_delivered = not_delivered or resend
 
 
 async def request(session_id: str, operation: str, inputs: dict[str, Any], *, timeout: float = 10) -> dict[str, Any]:
@@ -120,14 +121,18 @@ async def request(session_id: str, operation: str, inputs: dict[str, Any], *, ti
                 result = None
             if isinstance(result, dict) and result.get("id") == identifier:
                 if result.get("ok") is not True:
+                    rejected = result.get("ok") is False
                     raise HookRequestRejected(
-                        str(result.get("reason", "modがリクエストを拒否した")), resend=result.get("resend") is True
+                        str(result.get("reason", "modがリクエストを拒否した")),
+                        resend=rejected and result.get("resend") is True,
+                        not_delivered=rejected and result.get("notDelivered") is True,
                     )
                 apply_by = result.get("applyBy")
                 if operation == "apply_runtime_changes" and isinstance(apply_by, (int, float)):
                     now = time.time() * 1000
                     if now < apply_by <= now + 60_000:
-                        # Modは要求の消失を受付回収とみなさない。肯定応答を読んだ呼出元だけが確定する。 pyfltr: allow-comment
+                        # Modはリクエストの消失を受付回収とみなさない。 pyfltr: allow-comment
+                        # 肯定応答を読んだ呼出元だけが確定する。 pyfltr: allow-comment
                         atomic_write(response, json.dumps({"id": identifier, "collected": True, "expires": apply_by / 1000}))
                         collected = True
                 return result
@@ -172,7 +177,7 @@ def interactive_available(
 
 
 def main() -> int:
-    """modが処理済み・期限切れと確認した一時要求を単発で回収する。"""
+    """modが処理済み・期限切れと確認した一時リクエストを単発で回収する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cleanup-session", required=True)
     args = parser.parse_args()

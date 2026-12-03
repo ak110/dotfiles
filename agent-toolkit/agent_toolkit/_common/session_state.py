@@ -46,8 +46,9 @@ STALE_STATE_MAX_AGE_SECONDS = 14 * 24 * 60 * 60
 """
 
 
-def state_path(session_id: str) -> pathlib.Path:
-    return state_paths.state_dir() / "hook-sessions" / f"{_FILENAME_PREFIX}{session_id}{_FILENAME_SUFFIX}"
+def state_path(session_id: str, *, state_root: pathlib.Path | None = None) -> pathlib.Path:
+    root = state_paths.state_dir() if state_root is None else state_root
+    return root / "hook-sessions" / f"{_FILENAME_PREFIX}{session_id}{_FILENAME_SUFFIX}"
 
 
 def _lock_path(path: pathlib.Path) -> pathlib.Path:
@@ -135,12 +136,12 @@ def _unlink_quietly(path: pathlib.Path) -> bool:
     return True
 
 
-def read_state(session_id: str) -> dict:
+def read_state(session_id: str, *, state_root: pathlib.Path | None = None) -> dict:
     if not isinstance(session_id, str) or not session_id:
         return {}
-    path = state_path(session_id)
+    path = state_path(session_id, state_root=state_root)
     try:
-        if not path.exists() and (pathlib.Path(tempfile.gettempdir()) / path.name).exists():
+        if state_root is None and not path.exists() and (pathlib.Path(tempfile.gettempdir()) / path.name).exists():
             with _locked_state(path):
                 _migrate_legacy_state(path)
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -207,7 +208,7 @@ def inherit_state_from_transcript(session_id: str, transcript_path: str) -> bool
         return False
 
 
-def update_state(session_id: str, mutator: Callable[[dict], dict | None]) -> bool:
+def update_state(session_id: str, mutator: Callable[[dict], dict | None], *, state_root: pathlib.Path | None = None) -> bool:
     """セッション状態を排他ロック下で読み取り・変更・書き込みする。
 
     `mutator`は現在の状態辞書を受け取り、書き込むべき新しい辞書を返す。
@@ -223,7 +224,7 @@ def update_state(session_id: str, mutator: Callable[[dict], dict | None]) -> boo
     """
     if not isinstance(session_id, str) or not session_id:
         return False
-    path = state_path(session_id)
+    path = state_path(session_id, state_root=state_root)
     try:
         with _locked_state(path):
             current = _read_locked(path)

@@ -28,6 +28,7 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_cwd
 from agent_toolkit._agents_server.launch_requests import MODEL_TYPE_NEXT_ACTION
 from agent_toolkit._agents_server.launch_requests_preflight import require_working_directory
+from agent_toolkit._agents_server.responses import excluded_candidate_payload
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
 from agent_toolkit._atk import config as _atk_config
@@ -51,18 +52,25 @@ HANDOFF_CANDIDATE: contextvars.ContextVar[Callable[[SessionState | None], Awaita
 CLAUDE_QUOTA_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("CLAUDE_QUOTA_OVERRIDE", default=None)
 
 
-async def _finish_unstarted_handoff() -> None:
+class NoResolvedCandidates(ActionableError):
+    def __init__(self, excluded: Mapping[ModelCandidate, str]) -> None:
+        super().__init__("no model candidates remain: " + "; ".join(excluded.values()), next_action=MODEL_TYPE_NEXT_ACTION)
+        self.excluded = excluded
+
+
+async def _finish_unstarted_handoff(excluded: list[dict[str, Any]] | None = None) -> None:
     if finish := HANDOFF_FINISH.get():
-        await finish({"status": "failed"})
+        await finish({"status": "failed", "excluded_candidates": excluded or []})
 
 
 @contextlib.asynccontextmanager
 async def _confirm_prelaunch_failure(*, confirmed: bool = True) -> AsyncGenerator[None]:
     try:
         yield
-    except Exception:
+    except Exception as error:
         if confirmed:
-            await _finish_unstarted_handoff()
+            excluded = excluded_candidate_payload(error.excluded) if isinstance(error, NoResolvedCandidates) else None
+            await _finish_unstarted_handoff(excluded)
         raise
 
 
@@ -183,6 +191,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
         launch_kind: LaunchKind,
         label: str | None,
         excluded_candidates: Mapping[ModelCandidate, str] | None = None,
+        last_candidate: ModelCandidate | None = None,
         startup_document: pathlib.Path | None = None,
         startup_inputs: Mapping[str, str] | None = None,
         explicit_role_model: bool = False,
@@ -249,9 +258,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
                     unsupported[candidate] = str(error)
             candidates = [candidate for candidate in resolved if candidate not in unsupported]
         if not candidates:
-            raise ActionableError(
-                "no model candidates remain: " + "; ".join(unsupported.values()), next_action=MODEL_TYPE_NEXT_ACTION
-            )
+            raise NoResolvedCandidates(unsupported)
         assert preferred is not None
         recorded = await run_file_operation(
             unavailable_candidates.load_unavailable_candidates,
@@ -317,15 +324,22 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
                 **({"subagent_md_path": str(document)} if document is not None else {}),
             },
         )
+        predecessor_error = session_handoff.predecessor_error(predecessor)
+        last_candidate = (
+            state.selected_candidate(predecessor)
+            if isinstance(predecessor_error, dict) and predecessor_error.get("configuredModelChanged") is True
+            else None
+        )
         reason = session_handoff.availability_reason(
             predecessor.engine,
             predecessor.status,
-            session_handoff.predecessor_error(predecessor),
+            predecessor_error,
         )
         candidate = state.selected_candidate(predecessor)
         excluded = (
             {candidate: reason}
             if candidate is not None
+            and candidate != last_candidate
             and reason is not None
             and not (predecessor.engine == "codex" and engine_availability.codex_quota_exclusion(reason))
             else {}
@@ -355,6 +369,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
                 launch_kind=predecessor.launch_kind,
                 label=await run_file_operation(session_handoff.successor_label, cwd, predecessor.label or None),
                 excluded_candidates=excluded,
+                last_candidate=last_candidate,
                 explicit_role_model=model_type is not None or launch_requests.role_model_was_explicit(predecessor),
                 task_role=predecessor.task_role,
             )

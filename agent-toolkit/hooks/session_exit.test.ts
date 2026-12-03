@@ -13,6 +13,7 @@ type Options = {
   request?: string;
   jobs?: Job[];
   decisions?: Record<string, "allow" | "ask" | "deny">;
+  env?: Record<string, string>;
   listThrows?: boolean;
   listResponse?: "error" | "deny";
   recheck?: string;
@@ -38,7 +39,7 @@ function engine(on: On, options: Options): { calls: string[]; writes: Map<string
   }
   on("env.get", (_$, e) => ({
     value: e.name === "HOME" ? "/home/tester" :
-      e.name === "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID" && options.completion !== undefined ? LAUNCH : undefined,
+      e.name === "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID" && options.completion !== undefined ? LAUNCH : options.env?.[e.name],
   }));
   on("fs.exists", (_$, e) => ({ value: e.path === COMPLETION_PATH && options.completion !== undefined }));
 
@@ -155,12 +156,12 @@ test("全待機終了の判定は共通promptのtaskだけを一度回収する"
   await $.turn.complete(MAIN_TURN);
   expect(calls).toEqual(["CronList", "CronDelete:common"]);
   expect(writes.get(RECHECK_PATH)).toBe("consumed");
-  expect(argv[0]?.slice(0, 3)).toEqual(["uv", "run", "--cache-dir"]);
-  expect(argv[0]?.slice(4, 9)).toEqual(["--no-config", "--no-project", "--python", "3.15", "python"]);
-  expect(argv[0]?.[9]?.endsWith("/scripts/launch.py")).toBe(true);
-  expect(argv[0]?.[3]).toBe(argv[0]?.[9]?.replace(/\/scripts\/launch\.py$/, "/.launch-uv-cache"));
-  expect(argv[0]?.[10]).toBe(argv[0]?.[9]?.replace(/\/scripts\/launch\.py$/, "/agent_toolkit/atk.py"));
-  expect(argv[0]?.slice(11)).toEqual(["wait-schedule", "--prompt-only"]);
+  const invocation = argv[0] ?? [];
+  const [launcher, target, command, option] = invocation.slice(-4);
+  expect(invocation.slice(0, -4)).toEqual(["uv", "run", "--no-cache", "--no-config", "--no-project", "--python", "3.15", "python"]);
+  expect(launcher?.endsWith("/scripts/launch.py")).toBe(true);
+  expect(target).toBe(launcher?.replace(/\/scripts\/launch\.py$/, "/agent_toolkit/atk.py"));
+  expect([command, option]).toEqual(["wait-schedule", "--prompt-only"]);
   await $.turn.complete(MAIN_TURN);
   expect(calls).toEqual(["CronList", "CronDelete:common"]);
 });
@@ -179,6 +180,39 @@ test("背景だけの待機では定期確認を1回作る", async ($, on) => {
   await $.turn.complete(MAIN_TURN);
   expect(calls).toEqual(["CronList", "CronCreate"]);
 });
+
+for (const [name, value] of [
+  ["AGENT_TOOLKIT_DELEGATED_SESSION", "1"],
+  ["AGENT_TOOLKIT_OWNER_SESSION", "owner"],
+  ["AGENT_TOOLKIT_DELEGATED_SESSION", "0"],
+] as const) {
+  test(`背景だけの待機でCronCreateがaskのとき、メインだけに警告する: ${name}=${value}`, async ($, on) => {
+    const clock = mock.clock(on);
+    const prompts: string[] = [];
+    on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
+    const { calls, checks, writes, argv } = engine(on, {
+      recheck: "pending-background",
+      tools: ["CronList", "CronDelete", "CronCreate"],
+      decisions: { CronCreate: "ask" },
+      env: { [name]: value },
+    });
+    await $.turn.complete(MAIN_TURN);
+    await clock.advance(1);
+    expect(writes.get(RECHECK_PATH)).toBe("consumed");
+    if (value === "0") {
+      expect(checks).toContain("CronCreate");
+      expect(calls).toEqual(["CronList"]);
+      expect(prompts.length).toBe(1);
+      expect(prompts[0]).toContain("`CronCreate`の許可の判定が`ask`");
+      expect(prompts[0]).toContain(".claude/settings.local.json");
+    } else {
+      expect(checks).toEqual([]);
+      expect(calls).toEqual([]);
+      expect(argv).toEqual([]);
+      expect(prompts).toEqual([]);
+    }
+  });
+}
 
 test("既存の定期確認があれば背景待ちで増やさない", async ($, on) => {
   const { calls } = engine(on, { recheck: "pending-background", jobs: [{ id: "common", prompt: COMMON_PROMPT }] });
@@ -333,7 +367,7 @@ function collectRequest(on: On, options: { deleteDecision?: "allow" | "deny"; pr
   });
   on("tool.call", { tool: "CronDelete" }, (_$, e) => { calls.push(`CronDelete:${e.id}`); return { result: { id: e.id } }; });
   on("process.run", (_$, e) => {
-    expect(e.argv.slice(11)).toEqual(["wait-schedule", "--prompt-only"]);
+    expect(e.argv.slice(-2)).toEqual(["wait-schedule", "--prompt-only"]);
     return { value: { exitCode: 0, stdout: options.promptOutput ?? JSON.stringify(COMMON_PROMPT), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
   });
   on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });

@@ -69,9 +69,7 @@ def _git_operation_after_lock() -> str | bool:
         time.sleep(0.05)
 
 
-def _skip_git_update(reason: str, operation: str | bool = False, *, action: str | None = None) -> int:
-    """未完了の理由と再試行契機を全ての診断先へ残す。"""
-    update_dotfiles_runtime.current_stage_title = "Git更新の所有確認"
+def skip_message(reason: str, operation: str | bool, action: str | None) -> str:
     commands = {
         "MERGE_HEAD": "merge",
         "rebase-merge": "rebase",
@@ -92,7 +90,13 @@ def _skip_git_update(reason: str, operation: str | bool = False, *, action: str 
         )
     elif action is None:
         action = "進行中のGit操作が終了してからupdate-dotfilesを再実行してください。"
-    message = f"{reason}のためGit更新は未完了です。{action}"
+    return f"{reason}のためGit更新は未完了です。{action}"
+
+
+def _skip_git_update(reason: str, operation: str | bool = False, *, action: str | None = None) -> int:
+    """未完了の理由と再試行契機を全ての診断先へ残す。"""
+    update_dotfiles_runtime.current_stage_title = "Git更新の所有確認"
+    message = skip_message(reason, operation, action)
     update_dotfiles_runtime.last_stderr_tail = sync_report.truncate_tail(message)
     update_dotfiles_runtime.logger.warning(message)
     print(message, file=sys.stderr)
@@ -275,7 +279,9 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
     remote_url = (
         update_dotfiles_process.git_value("config", "--get", f"remote.{remote}.url") if remote and remote != "." else None
     )
-    pull_code = update_dotfiles_process.run_git_pull(step_no, total, timeout=timeout, remote_url=remote_url)
+    pull_code = update_dotfiles_process.run_git_pull(
+        step_no, total, timeout=timeout, remote_url=remote_url, original_head=original_head
+    )
     rebase_in_progress = any(_git_path_exists(name) for name in ("rebase-merge", "rebase-apply"))
     if pull_code != 0 and not rebase_in_progress:
         if stash_ref is not None and update_dotfiles_stashing.restore_worktree(stash_ref):

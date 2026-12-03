@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import datetime
 import json
 import os
@@ -10,13 +11,14 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import run_skill_batch, weekly_schedule
+from agent_toolkit._atk import run_skill, run_skill_batch, weekly_schedule
 from agent_toolkit._atk.wi import add as wi_add
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.wi import frontmatter, submit, submit_startup
 from agent_toolkit._common import session_review
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _log_files, _records, _run, _startup_input
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 __all__ = ["_engine_env", "_records", "_run", "_startup_input"]
 
@@ -102,6 +104,34 @@ def test_codex_session_receives_goal_without_slash_command(
     sessions = _records(engine_env, "session")
     assert sessions[0]["argv"][:6] == ["codex", "exec", "--model", "gpt-5.6-sol", "-c", "model_reasoning_effort=low"]
     assert sessions[0]["argv"][-1].startswith('<atk-auto source="run-skill" kind="goal">')
+
+
+def test_run_skill_launches_codex_in_receipt_checkout_without_git_override(
+    engine_env: _Env, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_orchestrate_environment(monkeypatch, "codex:test-model/low")
+    receipt = tmp_path / "receipt"
+    receipt.mkdir()
+    root = submit_startup.checkout(receipt / "run.json")
+    code = run_skill.dispatch(
+        argparse.Namespace(
+            skill=submit.SKILL,
+            args="隔離した独立WI受付",
+            target_repo="github.com/example/test",
+            work_dir=str(root),
+            launch=submit._LAUNCH,  # pylint: disable=protected-access
+            timeout=60,
+            run_id="a" * 32,
+            resume=None,
+            lock_timeout=0,
+            log_path=None,
+        )
+    )
+    assert code == 0
+    [session] = _records(engine_env, "session")
+    assert pathlib.Path(session["cwd"]).resolve() == root.resolve()
+    assert "--skip-git-repo-check" not in session["argv"]
+    assert pathlib.Path(git_repository.git_output(root, "rev-parse", "--show-toplevel")).resolve() == root.resolve()
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])
@@ -194,7 +224,7 @@ def test_wi_save_and_edit_bind_report_to_run(
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "run-1")
     names = wi_add.add_entries(
         notes,
-        messages=["---\nrun_skill_report: true\n---\n実行結果を確認してください。"],
+        messages=[f"---\nrun_skill_report: true\n---\n実行結果を承認しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"],
         target_repo="github.com/example/repo",
         source="run-skill",
         now=datetime.datetime(2026, 10, 18),
@@ -208,7 +238,7 @@ def test_wi_save_and_edit_bind_report_to_run(
     assert saved[0]["state"] == "inbox"
     assert wi_add.has_synced_run_report(notes, run_id="run-1", scope="my-skill")
     body_file = tmp_path / "report-update.md"
-    body_file.write_text("更新後の実行結果を確認してください。", encoding="utf-8")
+    body_file.write_text(f"更新後の実行結果を承認しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}", encoding="utf-8")
     with pytest.raises(SystemExit) as updated:
         atk.main(
             [

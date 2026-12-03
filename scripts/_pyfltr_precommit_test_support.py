@@ -26,6 +26,25 @@ def _iso(offset_seconds: float) -> str:
     return (datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=offset_seconds)).isoformat()
 
 
+def _structured_input(**overrides: Any) -> dict[str, Any]:
+    return {
+        "mode": "run",
+        "targets": [],
+        "commands": None,
+        "enable": None,
+        "disable": None,
+        "always_targets": True,
+        "changed_since": False,
+        "only_failed": False,
+        "from_run": False,
+        "additional_options_known": True,
+        "non_pytest_tool_options_supplied": False,
+        "no_fix": True,
+        "pytest_options": {"known": True, "basetemp": None, "workers": None, "maxfail": None},
+        **overrides,
+    }
+
+
 def _install_pyfltr(
     monkeypatch: pytest.MonkeyPatch,
     repository: pathlib.Path,

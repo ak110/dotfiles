@@ -12,12 +12,12 @@ from typing import Literal, cast
 
 from filelock import FileLock
 
-from agent_toolkit._atk import agents_exit_session, lane_records
+from agent_toolkit._atk import agents_exit_session, environment, lane_records, run_skill_state
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
-from agent_toolkit._common import process_loop_session
+from agent_toolkit._common import process_loop_migration, process_loop_session
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.delegated_session import is_delegated
+from agent_toolkit._common.delegated_session import current_conversation_session_id, is_delegated
 
 
 @dataclasses.dataclass(frozen=True)
@@ -25,6 +25,7 @@ class ResumeRequest:
     request_id: str
     mode: Literal["id", "auto", "picker"]
     session_id: str | None = None
+    migration_home: str | None = None
 
 
 class ResumeChanged(RuntimeError):
@@ -55,7 +56,8 @@ def read_resume_request() -> ResumeRequest | None:
         return None
     except (json.JSONDecodeError, UnicodeError) as error:
         raise ValueError(f"再開予約のJSONを読めない: {error}") from error
-    if not isinstance(raw, dict) or set(raw) != {"request_id", "mode", "session_id"}:
+    fields = {"request_id", "mode", "session_id"}
+    if not isinstance(raw, dict) or set(raw) not in (fields, fields | {"migration_home"}):
         raise ValueError("再開予約の形式が不正である")
     token, mode, session_id = raw["request_id"], raw["mode"], raw["session_id"]
     try:
@@ -65,11 +67,15 @@ def read_resume_request() -> ResumeRequest | None:
         raise ValueError("再開予約のトークンが不正である") from error
     if mode not in ("id", "auto", "picker") or (not _valid_session_id(session_id) if mode == "id" else session_id is not None):
         raise ValueError("再開予約の形式またはIDが不正である")
-    return ResumeRequest(token, cast(Literal["id", "auto", "picker"], mode), session_id)
+    raw_home = raw.get("migration_home")
+    if raw_home is not None and mode != "id":
+        raise ValueError("状態ホームの移行を予約するには会話IDを指定する")
+    migration_home = process_loop_migration.absolute_home(raw_home) if raw_home is not None else None
+    return ResumeRequest(token, cast(Literal["id", "auto", "picker"], mode), session_id, migration_home)
 
 
 @contextlib.contextmanager
-def resume_launch(request_id: str | None) -> Generator[None]:
+def resume_launch(request_id: str | None) -> Generator[ResumeRequest | None]:
     """事前圧縮から実Popenまでを排他し、中断と新しい予約を優先して成功した起動だけ消費する。  pyfltr: allow-comment"""
     with _resume_lock():
         if _process_loop_abort_path().exists():
@@ -77,23 +83,27 @@ def resume_launch(request_id: str | None) -> Generator[None]:
         request = read_resume_request()
         if (request.request_id if request is not None else None) != request_id:
             raise ResumeChanged("再開予約は取得後に変更された")
-        yield
+        yield request
         if request_id is not None:
             _resume_path().unlink()
 
 
-def cmd_process_loop_resume(value: str | None) -> None:
+def cmd_process_loop_resume(value: str | None, *, migration_home: str | None = None) -> None:
     if value == "auto":
         raise ValueError("auto再開は廃止した。会話IDを指定するか、省略して会話を選ぶ")
     mode: Literal["id", "picker"] = "picker" if value is None else "id"
     if mode == "id" and not _valid_session_id(value):
         raise ValueError("再開IDは英数字で始まる200文字以内の英数字・ハイフン・下線とする")
-    request = ResumeRequest(str(uuid.uuid4()), mode, value if mode == "id" else None)
+    if migration_home is not None and mode != "id":
+        raise ValueError("状態ホームの移行を予約するには会話IDを指定する")
+    destination = process_loop_migration.absolute_home(migration_home) if migration_home is not None else None
+    request = ResumeRequest(str(uuid.uuid4()), mode, value if mode == "id" else None, destination)
     with _resume_lock():
         path = _resume_path()
         temporary = path.with_name(f"{path.name}.{request.request_id}.tmp")
         try:
-            temporary.write_text(json.dumps(dataclasses.asdict(request)), encoding="utf-8")
+            payload = {key: item for key, item in dataclasses.asdict(request).items() if key != "migration_home" or item}
+            temporary.write_text(json.dumps(payload), encoding="utf-8")
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
@@ -177,12 +187,33 @@ def cmd_process_loop_status() -> None:
     print(recent_session_diagnostic())
     instructions = _process_loop_log.read_instructions()
     print(f"保持中の追加指示: {len(instructions)}件")
-    for index, body in enumerate(instructions, start=1):
-        print(f"[{index}] {body}")
+    for index, instruction in enumerate(instructions, start=1):
+        print(f"[{index}] 出所: {instruction.source_label()}\n{instruction.body}")
 
 
-def cmd_process_loop_instruct(body: str) -> None:
-    appended, summary = _process_loop_log.append_instruction(body)
+def cmd_process_loop_instruct(
+    body: str, *, from_user: bool = False, sender_action: str | None = None, sender_session: str | None = None
+) -> None:
+    session = current_conversation_session_id(os.environ)
+    run_id = os.environ.get(run_skill_state.RUN_ID_ENV)
+    agent = bool(
+        session or run_id or sender_action is not None or is_delegated(os.environ) or environment.is_agent_environment()
+    )
+    if from_user and (agent or sender_session is not None or not environment.is_human_terminal()):
+        raise ValueError("--from-userはエージェント環境でない対話端末でだけ指定する")
+    if sender_action is not None and not sender_action.strip():
+        raise ValueError("--from-agentにスキルまたは処理の名前を指定する")
+    if sender_session is not None and (sender_action is None or not _valid_session_id(sender_session)):
+        raise ValueError("--sender-sessionは--from-agentと送信元自身の会話IDを指定する")
+    if not session and run_id:
+        with contextlib.suppress(OSError, ValueError):
+            session = run_skill_state.load(run_id).session_id
+    if session and sender_session and sender_session != session:
+        raise ValueError("--sender-sessionが現在の会話IDと一致しない")
+    origin: _process_loop_log.InstructionOrigin = "user" if from_user else "agent" if agent else "unknown"
+    appended, summary = _process_loop_log.append_instruction(
+        body, origin=origin, session_id=session or sender_session, sender_action=sender_action
+    )
     if not appended:
         if summary.startswith("保持中の合計") or summary == "本文が空である":
             next_action = (

@@ -291,6 +291,74 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  atk-launcher-build:
+    name: atk-launcher-build (${{ matrix.os }})
+    needs: common-ci-owner
+    if: needs.common-ci-owner.outputs.rust == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            binary: atk-launcher
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            binary: atk-launcher.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    env:
+      TARGET: ${{ matrix.target }}
+      BINARY: ${{ matrix.binary }}
+      ASSET: atk-launcher-${{ matrix.target }}${{ matrix.os == 'windows-latest' && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust/atk-launcher
+      - name: 配布対象のRust標準ライブラリを準備
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rust_version=$(mise exec -- rustc --version)
+          read -r _ toolchain _ <<< "$rust_version"
+          rustup target add --toolchain "$toolchain" "$TARGET"
+      - name: ビルドと試験
+        shell: bash
+        working-directory: rust/atk-launcher
+        run: |
+          set -euo pipefail
+          mise exec -- cargo fmt --check
+          mise exec -- cargo clippy --locked --target "$TARGET" --all-targets --all-features -- -D warnings
+          mise exec -- cargo test --locked --target "$TARGET"
+          mise exec -- cargo build --release --locked --target "$TARGET"
+          "./target/$TARGET/release/$BINARY" --version
+      - name: 配布物を配置
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        shell: bash
+        run: cp "rust/atk-launcher/target/$TARGET/release/$BINARY" "$ASSET"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        with:
+          subject-path: ${{ env.ASSET }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        with:
+          name: atk-launcher-release-${{ env.ASSET }}
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+          overwrite: true
+
   statusline-version:
     name: statusline-version
     needs: plugin-version

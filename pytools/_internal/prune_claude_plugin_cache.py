@@ -43,22 +43,31 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     removed = 0
     held = 0
     failures: list[str] = []
-    for (marketplace, name), installed in sorted(current_paths.items()):
+    for marketplace, name in sorted(current_paths):
         plugin_dir = cache_root / marketplace / name
         if any(_is_link_like(directory) for directory in (plugin_dir, plugin_dir.parent)):
+            continue
+        plugin_dir = plugin_dir.resolve()
+        if cache_resolved not in plugin_dir.parents:
             continue
         with claude_plugin_references.cache_lock(plugin_dir):
             try:
                 refreshed = _current_install_paths()
                 if refreshed is None:
                     continue
-                installed = refreshed.get((marketplace, name), set())
+                installed = {
+                    current
+                    for path in refreshed.get((marketplace, name), ())
+                    if _resolve(path.parent) == plugin_dir and (current := _resolve(path)).parent == plugin_dir
+                }
                 if not installed:
                     continue
                 for current in installed:
-                    if current.is_relative_to(cache_resolved):
-                        claude_plugin_references.mark_current(current)
-                retired = _retired_versions(plugin_dir, installed)
+                    claude_plugin_references.mark_current(current)
+                registered_under_any_name = {_resolve(path) for paths in refreshed.values() for path in paths}
+                retired = [
+                    entry for entry in _retired_versions(plugin_dir, installed) if entry[0] not in registered_under_any_name
+                ]
             except OSError as error:
                 failures.append(f"現行版の保持者記録を失効できないため {marketplace}/{name} を保持: {error}")
                 continue
@@ -137,7 +146,7 @@ def _current_install_paths() -> dict[tuple[str, str], set[Path]] | None:
         for entry in entries:
             install_path = entry.get("installPath") if isinstance(entry, dict) else None
             if isinstance(install_path, str) and install_path:
-                paths.add(_resolve(Path(install_path).expanduser()))
+                paths.add(Path(install_path).expanduser())
     return result
 
 

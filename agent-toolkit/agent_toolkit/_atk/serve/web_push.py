@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import hashlib
 import json
 import logging
 import re
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -17,6 +19,7 @@ import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from agent_toolkit._common import network_failures, network_retry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.state_paths import state_dir
 
@@ -24,6 +27,7 @@ _LOGGER = logging.getLogger(__name__)
 _FIXED_HOSTS = frozenset({"fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"})
 _DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:notify\.windows\.com|push\.apple\.com)")
 _KEY = re.compile(r"[A-Za-z0-9_-]+")
+_SEND_TIMEOUT = 5.0
 
 
 def _endpoint(value: object) -> str:
@@ -59,7 +63,7 @@ def _subscription(data: dict) -> dict:
     return {"endpoint": endpoint, "keys": {key: keys[key] for key in ("p256dh", "auth")}}
 
 
-def _send(subscription: dict, payload: str, key_path: Path) -> int:
+def _send(subscription: dict, payload: str, key_path: Path, timeout: float = _SEND_TIMEOUT) -> int:
     endpoint = _endpoint(subscription["endpoint"])
     host = urlsplit(endpoint).netloc
 
@@ -79,7 +83,7 @@ def _send(subscription: dict, payload: str, key_path: Path) -> int:
                 vapid_claims={"sub": "mailto:ak110@users.noreply.github.com"},
                 requests_session=session,
                 headers={"X-WNS-Type": "wns/raw"} if host.endswith(".notify.windows.com") else None,
-                timeout=5,
+                timeout=timeout,
                 ttl=3600,
             )
             if isinstance(response, requests.Response):
@@ -107,12 +111,39 @@ def _payload(entry: dict) -> str:
     )
 
 
+class _DeliveryPending(Exception):
+    pass
+
+
+def _send_with_retry(subscription: dict, payload: str, key_path: Path) -> int:
+    def attempt(remaining: float) -> int:
+        try:
+            status = _send(subscription, payload, key_path, remaining)
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as error:
+            if isinstance(error, requests.exceptions.SSLError):
+                raise
+            # 宛先の認証付きURLと応答本文を再試行のログに渡さない。 pyfltr: allow-comment
+            raise _DeliveryPending("Web Pushの接続が切れたか時間切れになった") from None
+        if status in network_failures.TRANSIENT_HTTP_STATUS_CODES:
+            raise _DeliveryPending(f"Web Pushの一時失敗（HTTP {status}）")
+        return status
+
+    return network_retry.retry_call(
+        attempt,
+        deadline=time.monotonic() + _SEND_TIMEOUT,
+        max_retries=2,
+        retry_if=lambda error: isinstance(error, _DeliveryPending),
+        logger=_LOGGER,
+    )
+
+
 class WebPush:
     def __init__(self, directory: Path) -> None:
         self.key_path = directory / "vapid.pem"
         self.known_path = directory / "known.json"
         self.subscriptions_path = directory / "subscriptions.json"
         self.lock = threading.Lock()
+        self.scan_lock = threading.Lock()
 
     def public_key(self) -> str:
         with self.lock:
@@ -149,25 +180,40 @@ class WebPush:
             return endpoint in subscriptions
 
     def scan(self, entries: list[dict]) -> None:
+        with self.scan_lock:
+            self._scan(entries)
+
+    def _scan(self, entries: list[dict]) -> None:
         with self.lock:
             try:
-                known = set(json.loads(self.known_path.read_text(encoding="utf-8")))
+                stored = json.loads(self.known_path.read_text(encoding="utf-8"))
             except FileNotFoundError:
-                known = None
+                stored = None
             current = {entry["filename"]: entry for entry in entries}
-            added = [] if known is None else [entry for name, entry in current.items() if name not in known and _target(entry)]
-            seen = (known or set()) | current.keys()
-            if seen != known:
-                atomic_write(self.known_path, json.dumps(sorted(seen)), fsync=True)
+            pending: dict[str, set[str]]
+            if stored is None:
+                known, pending = set(current), {}
+            elif isinstance(stored, list):
+                known, pending = set(stored), {}
+            else:
+                known = set(stored["known"])
+                pending = {name: set(sent) for name, sent in stored["pending"].items()}
+            added = [entry for name, entry in current.items() if name not in known and _target(entry)]
+            known.update(name for name, entry in current.items() if not _target(entry))
             subscriptions = self._subscriptions() if added else {}
         for entry in added:
             payload = _payload(entry)
+            sent = pending.get(entry["filename"], set())
+            remaining = False
             for endpoint, subscription in subscriptions.items():
+                recipient = hashlib.sha256(endpoint.encode()).hexdigest()
+                if recipient in sent:
+                    continue
                 try:
                     with self.lock:
                         if self._subscriptions().get(endpoint) != subscription:
                             continue
-                    status = _send(subscription, payload, self.key_path)
+                    status = _send_with_retry(subscription, payload, self.key_path)
                     if status in (404, 410):
                         with self.lock:
                             latest = self._subscriptions()
@@ -176,9 +222,23 @@ class WebPush:
                                 atomic_write(self.subscriptions_path, json.dumps(latest))
                     elif not 200 <= status < 300:
                         _LOGGER.warning("Web Pushの送信に失敗しました (HTTP %d)", status)
+                    sent.add(recipient)
+                except _DeliveryPending:
+                    remaining = True
                 except Exception:
                     # ライブラリの例外文字列には宛先や応答本文が含まれ得る。 pyfltr: allow-comment
                     _LOGGER.warning("Web Pushの送信に失敗しました")
+            name = entry["filename"]
+            if remaining:
+                pending[name] = sent
+            else:
+                known.add(name)
+                pending.pop(name, None)
+        for name in pending.keys() & known:
+            del pending[name]
+        state = {"known": sorted(known), "pending": {name: sorted(sent) for name, sent in pending.items()}}
+        if state != stored:
+            atomic_write(self.known_path, json.dumps(state), fsync=True)
 
 
 def register(

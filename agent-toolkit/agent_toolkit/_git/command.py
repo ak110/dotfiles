@@ -1,4 +1,4 @@
-"""`git`の子プロセスを起動する共通関数。
+"""`git`の子プロセスを起動する共通関数。 pyfltr: allow-comment
 
 agent-toolkitの非テストのコードは`git`を直接起動せず、本モジュールの関数を通す。
 `scripts/check_script_imports.py`が`_git/`配下の外での`["git", ...]`の起動を失敗にする。
@@ -20,19 +20,23 @@ agent-toolkitの非テストのコードは`git`を直接起動せず、本モ�
 デフォルト値を超える転送を見込む場合である。
 時間上限の付く呼び出しは常に子孫まで止める起動を使う。gitが起動したsshなどがパイプを保持したまま残ると、
 親だけを止める起動は時間切れの後も戻らないためである。
+一時的な通信失敗の再試行では、新たな子プロセスの上限は最初に決めた期限の残りとし、待機も同じ期限に含める。
 """
 
 import contextlib
 import contextvars
 import math
+import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
 import typing
 from collections.abc import Generator, Mapping, Sequence
 
-lazy from agent_toolkit._common import process_tree
+lazy import agent_toolkit._git.ssh as ssh
+lazy from agent_toolkit._common import network_failures, network_retry, process_tree
 
 # stale_lockはcommandを使うため、遅延importで実行時の循環を避ける。
 lazy from agent_toolkit._git import stale_lock  # pylint: disable=cyclic-import
@@ -109,13 +113,9 @@ def command_line(args: Sequence[str]) -> list[str]:
 
 
 def default_timeout(args: Sequence[str]) -> float:
-    words = iter(args)
-    for word in words:
-        if word in _GLOBAL_OPTIONS_WITH_VALUE:
-            next(words, None)
-            continue
-        if word.startswith("-"):
-            continue
+    if (index := _command_index(args)) is not None:
+        word = args[index]
+        words = iter(args[index + 1 :])
         if word in _TRANSFER_SUBCOMMANDS:
             return TRANSFER_TIMEOUT_SECONDS
         if word == "remote" and next((rest for rest in words if not rest.startswith("-")), None) == "update":
@@ -124,8 +124,17 @@ def default_timeout(args: Sequence[str]) -> float:
             return REMOTE_QUERY_TIMEOUT_SECONDS
         if word in _LOCAL_QUERY_SUBCOMMANDS:
             return LOCAL_QUERY_TIMEOUT_SECONDS
-        break
     return MUTATION_TIMEOUT_SECONDS
+
+
+def _command_index(args: Sequence[str]) -> int | None:
+    words = iter(enumerate(args))
+    for index, word in words:
+        if word in _GLOBAL_OPTIONS_WITH_VALUE:
+            next(words, None)
+        elif not word.startswith("-"):
+            return index
+    return None
 
 
 def timeout_cwd(error: subprocess.TimeoutExpired) -> str | None:
@@ -202,13 +211,140 @@ def run(
     `text=True`の出力は、UTF-8として復号して改行を`\\n`へ正規化した文字列で返す。
     """
     raw_input = input.encode("utf-8") if isinstance(input, str) else input
-    result = _attempt(args, cwd, capture_output, timeout, raw_input, env, stdout, stderr, text)
-    if recover_stale_lock and result.returncode != 0 and isinstance(result.stderr, bytes) and b".lock" in result.stderr:
-        result = _recover_and_retry(result, args, cwd, capture_output, timeout, raw_input, env, stdout, stderr, text)
+    index = _command_index(args)
+    command = args[index] if index is not None else ""
+    if index is not None and command in {"fetch", "ls-remote", "clone", "pull", "push"} and raw_input is None:
+        limit = default_timeout(args) if timeout is None else timeout
+        if (outer := _DEADLINE.get()) is not None:
+            limit = min(limit, max(0, outer - time.monotonic()))
+        if limit <= 0:
+            raise _timeout_error(args, limit, cwd)
+        try:
+            with timeout_scope(limit):
+                result = _network_operation(
+                    args, index, cwd, capture_output, limit, env, stdout, stderr, text, recover_stale_lock
+                )
+                deadline = _DEADLINE.get()
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise _timeout_error(args, limit, cwd, stdout=result.stdout, stderr=result.stderr)
+        except subprocess.TimeoutExpired as error:
+            raise _timeout_error(args, limit, cwd, stdout=error.output, stderr=error.stderr) from None
+    else:
+        result = _attempt(args, cwd, capture_output, timeout, raw_input, env, stdout, stderr, text)
+        if recover_stale_lock and result.returncode and isinstance(result.stderr, bytes) and b".lock" in result.stderr:
+            result = _recover_and_retry(result, args, cwd, capture_output, timeout, raw_input, env, stdout, stderr, text)
     if text:
         result = subprocess.CompletedProcess(result.args, result.returncode, _decode(result.stdout), _decode(result.stderr))
     if check:
         result.check_returncode()
+    return result
+
+
+def _network_operation(
+    args: Sequence[str],
+    index: int,
+    cwd: _Cwd,
+    capture_output: bool,
+    timeout: float,
+    env: Mapping[str, str] | None,
+    stdout: _Stream,
+    stderr: _Stream,
+    text: bool,
+    recover_stale_lock: bool,
+) -> subprocess.CompletedProcess[bytes]:
+    command = args[index]
+    push_arguments = args[index + 1 :]
+    pinned_push = (
+        command == "push"
+        and len(push_arguments) == 3
+        and push_arguments[0] == "--"
+        and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64}):refs/heads/.+", push_arguments[-1]) is not None
+    )
+    deadline = time.monotonic() + timeout
+    if (outer := _DEADLINE.get()) is not None:
+        deadline = min(deadline, outer)
+
+    def probe(*words: str) -> subprocess.CompletedProcess[bytes]:
+        return _attempt([*args[:index], *words], cwd, True, deadline - time.monotonic(), None, env, None, None, False)
+
+    def snapshot() -> bytes | None:
+        if command == "pull":
+            head = probe("rev-parse", "--verify", "HEAD")
+            paths = probe(
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                "MERGE_HEAD",
+                "--git-path",
+                "rebase-merge",
+                "--git-path",
+                "rebase-apply",
+            )
+            if head.returncode or paths.returncode or len(paths.stdout.splitlines()) != 3:
+                return None
+            return None if any(os.path.lexists(os.fsdecode(path)) for path in paths.stdout.splitlines()) else head.stdout
+        if command != "push" or pinned_push:
+            return b""
+        if push_arguments:
+            return None
+        refs = probe("show-ref")
+        configuration = probe("config", "--null", "--list")
+        head = probe("symbolic-ref", "--quiet", "HEAD")
+        if refs.returncode or configuration.returncode or head.returncode:
+            return None
+        return b"\0".join((refs.stdout, configuration.stdout, head.stdout))
+
+    environment = os.environ if env is None else env
+    git_env: Mapping[str, str] | None = env
+    plain_env: Mapping[str, str] | None = env
+    if (
+        not any(name in environment for name in ("GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT"))
+        and probe("config", "--get", "core.sshCommand").returncode == 1
+    ):
+        git_env = {
+            **environment,
+            "GIT_SSH_COMMAND": ssh.command(environment),
+        }
+        plain_env = {**environment, "GIT_SSH_COMMAND": ssh.PLAIN_COMMAND}
+    before = snapshot()
+    forward_stderr = not capture_output and stderr is None
+    pipe = subprocess.PIPE if forward_stderr else stderr
+    last: subprocess.CompletedProcess[bytes] | None = None
+
+    def execute(remaining: float) -> subprocess.CompletedProcess[bytes]:
+        nonlocal last
+        if last is not None and snapshot() != before:
+            last.check_returncode()
+        attempt_env = plain_env if last is not None else git_env
+        result = _attempt(args, cwd, capture_output, remaining, None, attempt_env, stdout, pipe, text)
+        if recover_stale_lock and result.returncode and isinstance(result.stderr, bytes) and b".lock" in result.stderr:
+            result = _recover_and_retry(
+                result, args, cwd, capture_output, deadline - time.monotonic(), None, attempt_env, stdout, pipe, text
+            )
+        last = result
+        result.check_returncode()
+        return result
+
+    def retryable(error: Exception) -> bool:
+        if not isinstance(error, subprocess.CalledProcessError):
+            return False
+        if not network_failures.is_transient_process_failure(error.returncode, error.stderr) or before is None:
+            return False
+        try:
+            return snapshot() == before
+        except subprocess.TimeoutExpired:
+            return False
+
+    try:
+        result = network_retry.retry_call(execute, deadline=deadline, retry_if=retryable)
+    except subprocess.CalledProcessError:
+        if last is None:
+            raise
+        result = last
+    if forward_stderr and isinstance(result.stderr, bytes):
+        if result.stderr:
+            print(_decode(result.stderr), end="", file=sys.stderr)
+        return subprocess.CompletedProcess(result.args, result.returncode, result.stdout)
     return result
 
 
@@ -232,6 +368,8 @@ def _attempt(
         timeout = remaining if timeout is None else min(timeout, remaining)
     elif timeout is None:
         timeout = default_timeout(args)
+    if timeout <= 0:
+        raise _timeout_error(args, 0, cwd)
     try:
         return _launch(
             command_line(args),

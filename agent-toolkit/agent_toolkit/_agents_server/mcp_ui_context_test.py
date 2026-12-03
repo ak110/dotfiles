@@ -197,8 +197,12 @@ async def test_ui_timeout_returns_caller_host_recovery(
     request.assert_awaited_once_with(identifier, operation, inputs)
     message = str(raised.value)
     assert "成功として扱わない" in message
-    assert ("Codexには会話内modが無く" in message) == (host == "codex")
-    assert mcp_tools._UI_UNAVAILABLE_NEXT_ACTIONS[operation][host] in message  # pylint: disable=protected-access
+    if operation == "send_to_user" and host == "claude":
+        assert "配置結果を確認できないため再送せず" in message
+        assert "本文は表示されていない" not in message
+    else:
+        assert ("Codexには会話内modが無く" in message) == (host == "codex")
+        assert mcp_tools._UI_UNAVAILABLE_NEXT_ACTIONS[operation][host] in message  # pylint: disable=protected-access
 
 
 @pytest.mark.asyncio
@@ -220,13 +224,61 @@ async def test_conversation_mod_rejection_returns_operation_recovery(
     monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     monkeypatch.setattr(
-        function_hook_requests, "request", AsyncMock(side_effect=function_hook_requests.HookRequestRejected("modの拒否理由"))
+        function_hook_requests,
+        "request",
+        AsyncMock(side_effect=function_hook_requests.HookRequestRejected("modの拒否理由", not_delivered=True)),
     )
     with pytest.raises(ToolError) as raised:
         await mcp_tools.mcp.call_tool(operation, inputs)
     message = str(raised.value)
     assert "modの拒否理由" in message and expected in message
     assert "引数の受理形式" not in message
+
+
+@pytest.mark.parametrize(
+    ("response", "not_delivered"),
+    [
+        ({"ok": False, "reason": "配置不可", "notDelivered": True}, True),
+        ({"ok": False, "reason": "配置結果を確認できません"}, False),
+        ({"ok": False, "reason": "旧modの応答"}, False),
+        ({"ok": False, "notDelivered": "true"}, False),
+        ({"notDelivered": True}, False),
+        (None, False),
+    ],
+    ids=["explicit-negative", "placement-unknown", "legacy-reply", "invalid-negative", "missing-ok", "expired"],
+)
+@pytest.mark.asyncio
+async def test_send_delivery_outcome_controls_public_recovery(monkeypatch, response, *, not_delivered):
+    sid, body = "retry-delivery-outcome", "確認した結果を報告します。"
+    check = "response-language"
+    assert send_misdetection.remember_rejection(sid, check, body, "original-call")
+    monkeypatch.setattr(
+        mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: sid, launcher_is_codex=lambda _: False)
+    )
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
+    enqueue = function_hook_requests.enqueue
+
+    def enqueue_with_mod_reply(session_id, operation, inputs, *, timeout, detached):
+        assert operation == "send_to_user"
+        identifier, expires = enqueue(
+            session_id, operation, inputs, timeout=0 if response is None else timeout, detached=detached
+        )
+        if response is not None:
+            path = function_hook_requests.request_path(session_id, "ui-response", identifier)
+            path.write_text(json.dumps({"id": identifier, **response}), encoding="utf-8")
+        return identifier, expires
+
+    monkeypatch.setattr(function_hook_requests, "enqueue", enqueue_with_mod_reply)
+    with pytest.raises(ToolError) as raised:
+        await mcp_tools.mcp.call_tool("send_to_user", {"message": body})
+    message = str(raised.value)
+    sources = send_misdetection.rejection_sources(sid, {check}, body)
+    assert (sources, "本文は表示されていない" in message, "配置結果を確認できないため" in message) == (
+        {check: "original-call"} if not_delivered else {},
+        not_delivered,
+        not not_delivered,
+    )
 
 
 @pytest.mark.parametrize("case", ("format", "language", "unwritable", "unavailable", "delegated"))
@@ -254,7 +306,9 @@ async def test_send_rejection_preserves_body_only_when_resend_can_recover(
     monkeypatch.setattr(managed_temp, "resolve_session_temp", resolve)
     monkeypatch.setattr(managed_temp, "create_session_temp", create)
     reason = "本文の言語を確認できない"
-    mod = AsyncMock(side_effect=function_hook_requests.HookRequestRejected(reason, resend=case != "unavailable"))
+    mod = AsyncMock(
+        side_effect=function_hook_requests.HookRequestRejected(reason, resend=case != "unavailable", not_delivered=True)
+    )
     monkeypatch.setattr(function_hook_requests, "request", mod)
     body = "The description must be provided in Japanese." if case == "language" else "期待: 期待した結果\r\n末尾。"
     args = {"message": body, "kind": "completion"}

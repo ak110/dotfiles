@@ -49,7 +49,7 @@ _NON_MODEL_OUTPUT_ITEM_TYPES = frozenset({"userMessage", "hookPrompt", "contextC
 # item/permissions/requestApproval・item/tool/call・
 # account/chatgptAuthTokens/refresh・attestation/generate・
 # applyPatchApproval・execCommandApproval。
-# 承認用の公開MCP toolは設けず、readerで必ず応答して非対話要求をfailedへ記録する。
+# 承認用の公開MCP toolは設けず、readerで必ず応答して非対話で受けたリクエストをfailedへ記録する。
 
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
@@ -441,7 +441,7 @@ class CodexNotificationsMixin:
         task.add_done_callback(self._background_tasks.discard)
 
     async def _handle_server_request(self: CodexManager, message: dict[str, Any], client: Any) -> None:
-        """要求を受信した接続（`client`）へ応答し、その接続が所有するsessionだけへ失敗を反映する。"""
+        """リクエストを受信した接続（`client`）へ応答し、その接続が所有するsessionだけへ失敗を反映する。"""
         method = message.get("method")
         params = message.get("params")
         request_id = message.get("id")
@@ -681,7 +681,7 @@ class CodexNotificationsMixin:
             return
 
         async def archive() -> None:
-            # pyfltr: allow-comment 通知処理内で応答を待つとreaderも止まるため、追送側でこの要求の終了を待つ。
+            # pyfltr: allow-comment 通知処理内で応答を待つとreaderも止まるため、追送側でこのリクエストの終了を待つ。
             try:
                 await client.request("thread/archive", {"threadId": identifier})
             except (AppServerError, OSError, TimeoutError) as error:

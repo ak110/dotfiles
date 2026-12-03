@@ -163,11 +163,18 @@ def prepare_notices_reference(
 
 def notice_text(rows: Iterable[Mapping[str, Any]]) -> str:
     return "".join(
-        _body_block(sender, body)
+        _notice_block(session_id, notice)
         for row in rows
         if isinstance(session_id := row.get("session_id"), str) and isinstance(notices := row.get("notices"), list)
-        for sender, body in _notice_bodies(session_id, notices)
+        for notice in notices
+        if isinstance(notice, dict) and isinstance(notice.get("body"), str)
     )
+
+
+def _notice_block(session_id: str, notice: Mapping[str, str]) -> str:
+    identifier = notice.get("notice_id")
+    header = f"通知ID: {identifier}\n" if identifier else ""
+    return header + _body_block(session_id, notice["body"])
 
 
 def _notice_bodies(session_id: str, notices: list[Any]) -> list[tuple[str, str]]:

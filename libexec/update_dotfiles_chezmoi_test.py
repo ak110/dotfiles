@@ -103,7 +103,7 @@ def test_git_pull_reports_resolution_failure_without_launching(
 ) -> None:
     monkeypatch.setattr(update_dotfiles_runtime, "chezmoi_executable", _resolution_fails)
     monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: pytest.fail(f"Popen: {args}"))
-    assert update_dotfiles_process._run_git_pull_once(1, 7, timeout=None, plugin=None) == 1
+    assert update_dotfiles_process._run_git_pull_once(1, 7, timeout=None, plugin=None).code == 1
     err = capsys.readouterr().err
     assert "chezmoiの実体を解決できませんでした: 解決できない理由" in err
     assert "--version" not in err
@@ -118,7 +118,7 @@ def test_plugin_git_launch_failure_names_git(
         raise FileNotFoundError(2, "見つかりません")
 
     monkeypatch.setattr(subprocess, "Popen", popen)
-    assert update_dotfiles_process._run_git_pull_once(1, 7, timeout=None, plugin=tmp_path / "plugin") == 1
+    assert update_dotfiles_process._run_git_pull_once(1, 7, timeout=None, plugin=tmp_path / "plugin").code == 1
     err = capsys.readouterr().err
     assert "起動した実行ファイル: git" in err
     assert "chezmoi" not in err

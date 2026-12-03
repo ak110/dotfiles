@@ -1,0 +1,134 @@
+import asyncio
+import concurrent.futures
+import pathlib
+import subprocess
+import threading
+from types import SimpleNamespace
+
+import pytest
+import quart
+
+from agent_toolkit._atk.serve import ssh_transport
+
+
+class _Process:
+    exit_code: int | None = None
+
+    def poll(self) -> int | None:
+        return self.exit_code
+
+
+def test_transport_reuses_live_peer_and_separates_new_generation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launched: list[tuple[list[str], _Process]] = []
+    stopped: list[_Process] = []
+
+    def spawn(argv, **_kwargs):
+        process = _Process()
+        launched.append((argv, process))
+        return process
+
+    monkeypatch.setattr(ssh_transport, "_can_own_control", lambda *_args: True)
+    monkeypatch.setattr(subprocess, "Popen", spawn)
+    monkeypatch.setattr(pathlib.Path, "is_socket", lambda _path: True)
+    monkeypatch.setattr(ssh_transport, "stop_process_tree", stopped.append)
+    transport = ssh_transport._Transport(tmp_path)  # pylint: disable=protected-access
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        paths = list(pool.map(lambda _: transport.path("first", 10), range(4)))
+    assert len(set(paths)) == len(launched) == 1
+    first = paths[0]
+    second = transport.path("second", 10)
+    assert second != first
+    launched[0][1].exit_code = 255
+    new = transport.path("first", 10)
+    assert new not in (first, second)
+    assert launched[0][0][-1] == launched[2][0][-1] == "first"
+    assert launched[1][0][-1] == "second"
+    assert "ProxyCommand=false" not in launched[2][0]
+    assert "ProxyCommand=false" in ssh_transport.client_options(first)
+    transport.close()
+    assert stopped == [launched[2][1], launched[1][1]]
+    assert second is not None and not pathlib.Path(second).parent.exists()
+    with pytest.raises(OSError, match="受付を終了"):
+        transport.path("first", 10)
+
+
+def test_slow_peer_does_not_hold_up_a_different_peer(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    stalled = threading.Event()
+    release = threading.Event()
+    monkeypatch.setattr(ssh_transport, "_can_own_control", lambda *_args: True)
+    monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: _Process())
+    monkeypatch.setattr(ssh_transport, "stop_process_tree", lambda _process: None)
+
+    def wait_for_socket(_path, _process, command, _deadline):
+        if command[-1] == "slow":
+            stalled.set()
+            assert release.wait(5)
+
+    monkeypatch.setattr(ssh_transport, "_wait_for_socket", wait_for_socket)
+    transport = ssh_transport._Transport(tmp_path)  # pylint: disable=protected-access
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(transport.path, "slow", 10)
+            try:
+                assert stalled.wait(5)
+                fast = transport.path("fast", 0.5)
+                assert not pending.done()
+            finally:
+                release.set()
+            assert pending.result(timeout=5) != fast
+    finally:
+        transport.close()
+
+
+@pytest.mark.asyncio
+async def test_unsupported_client_preserves_standalone_ssh(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ssh_transport, "os", SimpleNamespace(name="nt"))
+    app = quart.Quart(__name__)
+    ssh_transport.install(app)
+
+    async with app.app_context():
+        assert ssh_transport.control_path("peer", 1) is None
+        assert ssh_transport.client_options(None) == ()
+    ssh_transport.close(app)
+
+
+def test_transport_uses_client_configuration_when_control_options_are_explicit(tmp_path, monkeypatch):
+    monkeypatch.setattr(ssh_transport, "_can_own_control", lambda *_args: False)
+    monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: pytest.fail("ユーザーの設定で接続を共有する"))
+    transport = ssh_transport._Transport(tmp_path)
+    try:
+        assert transport.path("peer", 1) is None
+    finally:
+        transport.close()
+
+
+@pytest.mark.asyncio
+async def test_transport_expires_idle_master_after_resident_process_exits(tmp_path, monkeypatch):
+    connected = asyncio.Event()
+    child = asyncio.create_task(connected.wait())
+    expired = threading.Event()
+
+    async def wait_for_exit() -> int:
+        await child
+        return 0
+
+    monkeypatch.setattr(ssh_transport, "_can_own_control", lambda *_args: True)
+    monkeypatch.setattr(ssh_transport, "_IDLE_TIMEOUT", 0.06)
+    monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: _Process())
+    monkeypatch.setattr(pathlib.Path, "is_socket", lambda _path: True)
+    monkeypatch.setattr(ssh_transport, "stop_process_tree", lambda _process: expired.set())
+    transport = ssh_transport._Transport(tmp_path)
+    try:
+        socket = transport.path("peer", 1)
+        assert socket is not None
+        transport.track_resident(socket, wait_for_exit)
+        assert not await asyncio.to_thread(expired.wait, 0.15)
+        connected.set()
+        await child
+        assert await asyncio.to_thread(expired.wait, 2)
+    finally:
+        connected.set()
+        await child
+        transport.close()

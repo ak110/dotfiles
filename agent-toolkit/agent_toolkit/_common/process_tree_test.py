@@ -9,6 +9,7 @@ import ctypes
 import ctypes.wintypes
 import os
 import pathlib
+import secrets
 import subprocess
 import sys
 import time
@@ -23,6 +24,24 @@ from agent_toolkit._common import process_tree
 from agent_toolkit._testing import late_descendant
 
 pytestmark = pytest.mark.windows
+
+
+def test_unreaped_direct_child_and_retry_do_not_report_argv(monkeypatch) -> None:
+    marker = secrets.token_hex()
+    child = mock.Mock(pid=1234, args=["tool", marker])
+    child.poll.return_value = None
+    result = mock.Mock(residual=[], targets=[], unresolved=[])
+    result.descriptions.return_value = []
+    monkeypatch.setattr(process_tree, "stop_tree_by_pid", lambda *_args, **_kwargs: result)
+    monkeypatch.setattr(process_tree, "stop_tree", lambda *_args, **_kwargs: result)
+    monkeypatch.setattr(process_tree, "_reap_owned_child", lambda _child: False)
+    monkeypatch.setattr(psutil, "Process", lambda _pid: mock.Mock(pid=1234))
+    failure = process_tree.stop_owned_process(child, context="検証")
+    assert failure is not None
+    for value in (str(failure), *failure.residual, *failure.retry()):
+        if marker in value:
+            pytest.fail("直接の子の引数が回収診断にある", pytrace=False)
+        assert "1234" in value and "回収未確認" in value
 
 
 @pytest.mark.cpu_limit(
@@ -940,9 +959,9 @@ def test_retry_keeps_unreaped_direct_child(monkeypatch):
 
     monkeypatch.setattr(process_tree, "stop_tree", lambda *_args, **_kwargs: process_tree.TreeStopResult([], [], []))
     error = process_tree.ReclaimError(
-        ["4321: ['fixture-child']"], [], context="fixture", child=typing.cast(subprocess.Popen[typing.Any], child)
+        ["4321: 回収未確認"], [], context="fixture", child=typing.cast(subprocess.Popen[typing.Any], child)
     )
-    assert error.retry() == ["4321: ['fixture-child']"]
+    assert error.retry() == ["4321: 回収未確認"]
     child.reaped = True
     assert not error.retry()
     assert error.child is None

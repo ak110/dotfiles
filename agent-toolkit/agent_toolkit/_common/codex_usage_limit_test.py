@@ -4,6 +4,8 @@ import datetime
 import json
 import os
 import pathlib
+from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -107,6 +109,97 @@ def test_rollout_skips_line_cut_inside_multibyte_character(tmp_path: pathlib.Pat
     path = tmp_path / "rollout.jsonl"
     path.write_bytes(cut[: cut.index("限".encode()) + 1] + b"\n" + "\n".join(json.dumps(event) for event in events).encode())
     assert codex_usage_limit.from_rollout(path) == codex_usage_limit.UsageLimitState(1200, "five_hour")
+
+
+@pytest.mark.parametrize("limit_before", [False, True])
+def test_rollout_observes_same_inode_rewrite_with_unchanged_end(tmp_path: pathlib.Path, limit_before: bool) -> None:
+    path = tmp_path / "rollout.jsonl"
+    suffix = b'{"type":"ignored"}\n' * 4000
+    limited = b'{"type":"event_msg","payload":{"type":"task_complete","error":{"codex_error_info":"usage_limit_exceeded"}}}\n'
+    resumed = b'{"type":"event_msg","payload":{"type":"task_started"}}\n'
+    initial, replacement = (limited, resumed) if limit_before else (resumed, limited)
+    path.write_bytes(initial + suffix)
+    inode = path.stat().st_ino
+    assert (codex_usage_limit.from_rollout(path) is not None) is limit_before
+    with path.open("r+b") as stream:
+        stream.truncate(0)
+        stream.write(replacement + suffix)
+    assert path.stat().st_ino == inode
+    assert (codex_usage_limit.from_rollout(path) is not None) is not limit_before
+
+
+def test_rollout_uses_recent_outcome_without_reading_prefix(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "rollout.jsonl"
+    prefix = ('{"type":"ignored","payload":"' + "時間" * 12_000 + '"}\n').encode()
+    limits = {"primary": {"used_percent": 100, "window_minutes": 300, "resets_at": 1200}}
+    recent = [
+        {"type": "event_msg", "payload": {"type": "token_count", "rate_limits": limits}},
+        {"type": "event_msg", "payload": {"type": "task_complete", "error": {"codex_error_info": "usage_limit_exceeded"}}},
+    ]
+    path.write_bytes(prefix + "\r\n".join(map(json.dumps, recent)).encode())
+
+    def unexpected_full_read(_path: pathlib.Path) -> None:
+        pytest.fail("直近の上限と終了の記録だけで判定できるのに先頭へ戻った")
+
+    monkeypatch.setattr(codex_usage_limit, "_records", unexpected_full_read)
+    assert codex_usage_limit.from_rollout(path) == codex_usage_limit.UsageLimitState(1200, "five_hour")
+
+
+def test_rollout_recovers_limits_before_recent_part(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "rollout.jsonl"
+    limits = {"secondary": {"used_percent": 100, "window_minutes": 10080, "resets_at": 1200}}
+    token = {"type": "event_msg", "payload": {"type": "token_count", "rate_limits": limits}}
+    path.write_bytes(
+        json.dumps(token).encode()
+        + b'\n{"type":"ignored"}\n' * 4000
+        + b'{"type":"event_msg","payload":{"type":"task_complete","error":{"codex_error_info":"usage_limit_exceeded"}}}\n'
+    )
+    assert codex_usage_limit.from_rollout(path) == codex_usage_limit.UsageLimitState(1200, "seven_day")
+
+
+def test_rollout_monitor_rereads_only_when_the_record_changes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "rollout.jsonl"
+    path.write_bytes(b'{"type":"ignored"}\n' * 4000)
+    read = codex_usage_limit._records  # pylint: disable=protected-access
+    scanned: list[pathlib.Path] = []
+
+    def count_read(path: pathlib.Path) -> Iterator[dict[str, Any]]:
+        scanned.append(path)
+        return read(path)
+
+    def now_ns() -> int:
+        return path.stat().st_ctime_ns + 3_000_000_000
+
+    monkeypatch.setattr(codex_usage_limit, "_records", count_read)
+    monkeypatch.setattr(codex_usage_limit, "time", SimpleNamespace(time_ns=now_ns))
+    monitor = codex_usage_limit.RolloutMonitor()
+    for _ in range(4):
+        assert monitor.check(path) is None
+    assert scanned == [path]
+    with path.open("ab") as stream:
+        stream.write(
+            b'{"type":"event_msg","payload":{"type":"task_complete","error":{"codex_error_info":"usage_limit_exceeded"}}}\n'
+        )
+    assert monitor.check(path) == codex_usage_limit.UsageLimitState(None)
+    assert scanned == [path, path]
+
+
+def test_rollout_monitor_does_not_reuse_recent_second_precision_stamp(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "rollout.jsonl"
+    limited = b'{"type":"event_msg","payload":{"type":"task_complete","error":{"codex_error_info":"usage_limit_exceeded"}}}\n'
+    path.write_bytes(b" " * (len(limited) - 1) + b"\n")
+    stat = path.stat()
+    second = 1_000_000_000
+    clock = stat.st_ctime_ns // second * second
+    stamp = (stat.st_dev, stat.st_ino, stat.st_size, clock, clock)
+    monkeypatch.setattr(codex_usage_limit, "_version", lambda _stat: stamp)
+    monkeypatch.setattr(codex_usage_limit, "time", SimpleNamespace(time_ns=lambda: clock))
+    monitor = codex_usage_limit.RolloutMonitor()
+    assert monitor.check(path) is None
+    path.write_bytes(limited)
+    assert monitor.check(path) == codex_usage_limit.UsageLimitState(None)
 
 
 def _write_rollout(path: pathlib.Path, events: list[dict[str, Any]], *, mtime: float | None = None) -> pathlib.Path:

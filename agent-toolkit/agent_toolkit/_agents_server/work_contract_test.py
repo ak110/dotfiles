@@ -141,10 +141,12 @@ async def test_delegate_preserves_original_and_returns_same_record(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["explore", "shell", "write"])
+@pytest.mark.parametrize("explicit_contract", [False, True])
 async def test_lightweight_start_does_not_allocate_record(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     mode: Literal["explore", "shell", "write"],
+    explicit_contract: bool,
 ) -> None:
     allocate = AsyncMock(side_effect=AssertionError("軽量起動で記録先を生成した"))
     monkeypatch.setattr(launch_requests, "delegate_request", allocate)
@@ -158,10 +160,18 @@ async def test_lightweight_start_does_not_allocate_record(
     inputs: dict[str, Any] = (
         {"command": "pwd", "summary_policy": "終了状態"} if mode == "shell" else {"prompt": "自己完結した作業"}
     )
+    if explicit_contract:
+        inputs["whole_contract_path"] = str(tmp_path / "absent-contract.md")
     if mode == "write":
         inputs.update(model_override="user_instruction")
     response = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
     assert "handoff_record_path" not in response
+    getattr(manager, f"start_{mode}").assert_awaited_once()
+    warnings = response.get("warnings", [])
+    if explicit_contract:
+        assert any(w["scope"] == "startup-input" and "無視しました" in w["message"] for w in warnings)
+    else:
+        assert not any(w["scope"] == "startup-input" for w in warnings)
     allocate.assert_not_called()
 
 
@@ -206,14 +216,11 @@ async def test_lightweight_task_does_not_deliver_contract_materials(
     assert _WORK_CONTRACT_PROCEDURE not in prompt
 
 
-@pytest.mark.parametrize("target", ["explore", "write", "shell", "handoff"])
 @pytest.mark.asyncio
-async def test_whole_contract_path_rejected_outside_normal_start(
+async def test_whole_contract_path_rejected_for_handoff(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    target: str,
 ) -> None:
-    """自由本文の軽量起動と引き継ぎ起動は全体作業契約の明示入力を起動前に拒否する。"""
     whole = tmp_path / "work-contract.md"
     whole.write_text("目的: A全体\n", encoding="utf-8")
     manager = SimpleNamespace(
@@ -225,15 +232,8 @@ async def test_whole_contract_path_rejected_outside_normal_start(
         start_handoff=AsyncMock(),
     )
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    inputs: dict[str, Any] = {"whole_contract_path": str(whole)}
-    if target == "handoff":
-        inputs["handoff_from"] = "prior"
-    elif target == "shell":
-        inputs |= {"cwd": str(tmp_path), "mode": "shell", "command": "pwd", "summary_policy": "終了状態"}
-    else:
-        inputs |= {"cwd": str(tmp_path), "mode": target, "prompt": "自己完結した作業"}
     with pytest.raises(ActionableError) as caught:
-        await mcp_tools.start(**inputs)
+        await mcp_tools.start(handoff_from="prior", whole_contract_path=str(whole))
     assert "whole_contract_path" in caught.value.reason
     assert "委譲先は起動していない" in caught.value.message or "handoff_from" in caught.value.reason
     for operation in (manager.start, manager.start_explore, manager.start_write, manager.start_shell, manager.start_handoff):

@@ -488,7 +488,7 @@ class ClaudeServerManager(ClaudeStream):
         channel = self._channels.get(session.session_id)
         if channel is None:
             raise SessionOwnerGoneError("the Claude session owner task has ended")
-        # 所有taskだけがSDKの制御要求を送る。進行中のturnは中断しない。
+        # 所有taskだけがSDKの制御リクエストを送る。進行中のturnは中断しない。
         delivery, _previous = await channel.send("effort", value)
         if delivery != "effort_applied":
             raise RuntimeError(f"Claude effort設定を確認できない: {delivery}")
@@ -574,7 +574,7 @@ class ClaudeServerManager(ClaudeStream):
             session.touch()
             await self._notify_waiters()
             raise session_errors.DelegateBackendError(f"unexpected Claude interrupt delivery: {delivery}")
-        # control要求の受理とCLIの終了は別の事象である。所有タスクの後始末でCLIと子孫を回収してから停止を公開する。
+        # 制御リクエストの受理とCLIの終了は別の事象である。所有タスクの後始末でCLIと子孫を回収してから停止を公開する。
         await self._stop_owned_task(session.session_id)
         if session.pending_result is not None:
             resume_waits.finalize_pending_result(session, touch=False)

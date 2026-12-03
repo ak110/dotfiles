@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane, lane_activity, lane_cleanup, lane_retirement
+from agent_toolkit._atk import lane, lane_activity, lane_retirement, lane_worktree_cleanup
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import paths as temp_paths
 from agent_toolkit._common import session_registry
@@ -541,7 +541,7 @@ def test_reuse_switches_held_selection_to_current_selection(
 @pytest.mark.parametrize("state", ["unchanged", "edited", "unrecorded", "legacy"])
 @pytest.mark.cpu_limit(3.0, reason="統合済みの原本と生成物を実Gitと公開の回収操作で比較する。")
 def test_retired_lane_compares_plugin_content(tmp_path, monkeypatch, capsys, state):
-    from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST, projection_manifest  # pylint: disable=import-outside-toplevel
 
     repo, selection, record = _create(tmp_path, monkeypatch, capsys)
     _selection(selection, integrated=False)
@@ -594,7 +594,9 @@ def test_retired_lane_compares_fixed_generated_output(tmp_path, monkeypatch, cap
     outputs = {output.relative_to(generated): (b"generated\n", 0o644)}
     output.write_bytes(b"generated\n")
     if state != "legacy":
-        (generated / lane_cleanup.PROJECTION_MANIFEST).write_bytes(lane_cleanup.projection_manifest(generated.name, outputs)[0])
+        (generated / lane_worktree_cleanup.PROJECTION_MANIFEST).write_bytes(
+            lane_worktree_cleanup.projection_manifest(generated.name, outputs)[0]
+        )
     if state == "edited":
         with output.open("ab") as handle:
             handle.write(b"manual\n")

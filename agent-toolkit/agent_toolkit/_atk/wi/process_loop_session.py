@@ -29,6 +29,7 @@ from agent_toolkit._common import display_time, process_tree, service_distributi
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import process_loop_session as _coordinator_identity
 from agent_toolkit._common import session_registry as _registry
+from agent_toolkit._common.process_loop_migration import ACTIVE_HOME_ENV
 
 _AVAILABILITY_PROBE_PROMPT = _automated_prompt.wrap(
     "応答できる場合はOKだけを返してください。",
@@ -388,6 +389,9 @@ def _run_started_process_session(
     except ClaudeUsageLimit as limited:
         _publish_session_result(limited.session_id, session_path, orchestrator, model, effort, completed=False)
         raise
+    finally:
+        if migrated_home := launch_env.get(ACTIVE_HOME_ENV):
+            env[ACTIVE_HOME_ENV] = migrated_home
     identifier = env.get(_pl_env.PROCESS_LOOP_SESSION_ID_ENV)
     if identifier:
         _publish_session_result(identifier, session_path, orchestrator, model, effort, completed=result.returncode == 0)

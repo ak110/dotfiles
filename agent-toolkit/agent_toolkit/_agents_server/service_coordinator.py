@@ -665,7 +665,7 @@ class ServiceCoordinator(ServiceSessionControl):
         """移譲で受け取ったsessionのraw資源を取り込み、状態を保存してから制御を受け付ける。
 
         保存の失敗などで残った取り込み待ちは、本体が保持期限や会話の回収で解放された後も残る。
-        取り込み済みのraw資源は本体の解放が回収し、再開情報は会話の文脈に残るため、失うものは無く待ちを終える。
+        取り込み済みのraw資源は本体の解放が回収し、再開情報は会話のコンテキストに残るため、失うものは無く待ちを終える。
         元のbrokerが終了していれば、実行と未受領結果が残っていない時だけ待ちを終える。  pyfltr: allow-comment
         """
         packet = self._pending_adoptions.get(identifier)

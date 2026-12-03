@@ -1,4 +1,4 @@
-"""相対effort要求をCLIから所有MCPへ渡す有限期限のプロトコル。"""
+"""相対effortリクエストをCLIから所有MCPへ渡す有限期限のプロトコル。"""
 
 from __future__ import annotations
 
@@ -59,11 +59,11 @@ def authorized(actor: str, target: str, payload: Mapping[str, Any]) -> bool:
 def request(
     direction: str, target: str | None, environment: Mapping[str, str], *, state_root: pathlib.Path | None = None
 ) -> dict[str, Any]:
-    """所有MCPへ要求し、応答か期限切れを返す。応答不明時に自動再送しない。"""
+    """所有MCPへリクエストを送り、応答か期限切れを返す。応答不明時に自動再送しない。"""
     deadline = time.monotonic() + 30
     actor = _actor_session(environment, state_root)
     root = delegated_session.owner_session_id(environment)
-    # モデルはstartの可用性確認中にもツールを呼ぶ。announcedになるまで同じ要求の期限内で待つ。
+    # モデルはstartの可用性確認中にもツールを呼ぶ。announcedになるまで同じリクエストの期限内で待つ。
     while (
         actor is None
         and root is not None
@@ -100,9 +100,9 @@ def request(
     if not supported:
         return {
             "session_id": target,
-            "error": "所有MCPの稼働プロセスはeffort要求に未対応、または対応する世代を確認できない",
+            "error": "所有MCPの稼働プロセスはeffortリクエストに未対応、または対応する世代を確認できない",
             "request_sent": False,
-            "next_action": "要求は未送信。他の委譲先の作業と会話を保護してから所有MCPを更新・再起動する",
+            "next_action": "リクエストは未送信。他の委譲先の作業と会話を保護してから所有MCPを更新・再起動する",
         }
     token = uuid.uuid4().hex
     request_path = path.parent / f"{token}.effort-request"

@@ -725,7 +725,7 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
         )
     assert filtered_exit.value.code == 0
     filtered = json.loads(capsys.readouterr().out)
-    assert list(filtered.keys()) == ["overrun"]
+    assert list(filtered.keys()) == ["overrun", "snapshot"]
     assert len(filtered["overrun"]["items"]) == 24
 
     with pytest.raises(SystemExit) as unknown_exit:

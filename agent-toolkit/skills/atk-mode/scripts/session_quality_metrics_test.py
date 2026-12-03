@@ -46,9 +46,54 @@ def _family(outputs: list[tuple[str, str]]) -> list[_CollectedRecord]:
     return [_CollectedRecord("claude:lane", Path("lane.jsonl"), records, "claude", None, None, None, "main")]
 
 
-def _metrics(outputs: list[tuple[str, str]]) -> list[dict[str, Any]]:
+_REVIEW_ONE = "11111111-1111-4111-8111-111111111111"
+_REVIEW_TWO = "22222222-2222-4222-8222-222222222222"
+
+
+def _with_checkout(family: list[_CollectedRecord], *reviews: tuple[str, str, str]) -> list[_CollectedRecord]:
+    for session, repository, branch in reviews:
+        checkout = _record(
+            1,
+            {
+                "type": "session_meta",
+                "payload": {"cwd": "/repo", "git": {"branch": branch, "repository_url": repository}},
+            },
+        )
+        family.append(
+            _CollectedRecord(
+                f"codex:{session}",
+                Path(f"rollout-{session}.jsonl"),
+                [checkout],
+                "codex",
+                family[0].record_id,
+                None,
+                None,
+                "session",
+            )
+        )
+    return family
+
+
+def _review_route(session: str, plan: str, sha: str) -> list[tuple[str, str]]:
+    command, body = _approved_review(sha)
+    return [
+        (
+            "agents_server start "
+            + json.dumps(
+                {"subagent_md_path": "exec-review", "extra_params": {"計画": f"/plans/{plan}.md"}}, ensure_ascii=False
+            ),
+            json.dumps({"session_id": session}),
+        ),
+        (command, f"本文開始: session_id={session}\n{body}本文終了: session_id={session}\n"),
+    ]
+
+
+def _metrics(outputs: list[tuple[str, str]], *, checkout: bool = False) -> list[dict[str, Any]]:
+    family = _family(outputs)
+    if checkout:
+        _with_checkout(family, (_REVIEW_ONE, "git@github.com:example/project.git", "main"))
     return first_pass_metrics(
-        collect_quality_events(_family(outputs), "process-wi"),
+        collect_quality_events(family, "process-wi"),
         datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC),
         datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC),
     )
@@ -89,14 +134,30 @@ def test_final_run_failure_is_not_replaced_by_later_success() -> None:
     assert row["units"][0]["environment"]["cwd"] == "/repo"
 
 
+def _approved_review(sha: str) -> tuple[str, str]:
+    return (
+        "atk agents wait",
+        f"状態: completed\nレビューHEAD: {sha}\n未解決の指摘数: 0\n読者別探索: {{}}\n"
+        f"レビュー開始時点: {'d' * 40}\n前回確認版の開始時点: なし\n前回確認版HEAD: なし\n"
+        "work.md 完成条件1: 達成 — 根拠: test PASSED\n",
+    )
+
+
 def test_ci_polling_and_rerun_do_not_erase_first_failure() -> None:
     rows = _metrics(
         [
             ("atk review-table show /plans/one.exec-review.tsv", ""),
-            ("atk wait-ci", "CI: completed/failure https://example.invalid/runs/1"),
-            ("atk wait-ci", "CI: completed/failure https://example.invalid/runs/1"),
-            ("atk wait-ci", "CI: completed/success https://example.invalid/runs/1"),
-        ]
+            *_review_route(_REVIEW_ONE, "one", "a" * 40),
+            (
+                "wait-ci --write-baseline /before --repo example/project --ref refs/heads/main --source-ref HEAD --sha "
+                + "a" * 40,
+                "[wait_ci] baseline保存: /before (0件)",
+            ),
+            ("wait-ci --baseline /before", "CI: completed/failure https://github.com/example/project/actions/runs/1"),
+            ("wait-ci --baseline /before", "CI: completed/failure https://github.com/example/project/actions/runs/1"),
+            ("wait-ci --baseline /before", "CI: completed/success https://github.com/example/project/actions/runs/1"),
+        ],
+        checkout=True,
     )
     row = next(row for row in rows if row["stage"] == "ci")
     assert row["first_success_count"] == 0
@@ -362,3 +423,241 @@ def test_wait_keeps_each_original_or_missing_review(tmp_path: Path, forms: tuple
     assert row["first_success_count"] == int(forms[0] != "missing")
     assert row["unknown_count"] == int("missing" in forms)
     assert row["unresolved_count"] == 1 + int(forms[0] == "missing")
+
+
+def test_codex_wait_output_preserves_observation_and_wait_start_context() -> None:
+    url = "https://github.com/example/project/actions/runs/"
+    result = json.dumps({"type": "CommandExecution", "aggregated_output": json.dumps(f"Log\nCI: completed/success {url}1\n")})
+    family = _family(
+        [
+            ("atk review-table show /plans/one.exec-review.tsv", ""),
+            *_review_route(_REVIEW_ONE, "one", "a" * 40),
+            (
+                "wait-ci --write-baseline /one --repo example/project --ref refs/heads/main --source-ref HEAD --sha "
+                + "a" * 40,
+                "[wait_ci] baseline保存: /one (0件)",
+            ),
+            ("wait-ci --baseline /one", '{"session_id": 408}'),
+            ("atk review-table show /plans/two.exec-review.tsv", ""),
+            *_review_route(_REVIEW_TWO, "two", "b" * 40),
+            ("write_stdin({session_id: 408})", result),
+            (
+                "wait-ci --write-baseline /two --repo example/project --ref refs/heads/main --source-ref HEAD --sha "
+                + "b" * 40,
+                "[wait_ci] baseline保存: /two (0件)",
+            ),
+            ("wait-ci --baseline /two", f"CI: completed/success {url}1"),
+            ("wait-ci --baseline /two", f"CI: completed/failure {url}2"),
+            ("wait-ci --baseline /two", f"CI: completed/success {url}3"),
+        ]
+    )
+    events = collect_quality_events(
+        _with_checkout(
+            family,
+            (_REVIEW_ONE, "git@github.com:example/project.git", "main"),
+            (_REVIEW_TWO, "https://github.com/example/project.git", "main"),
+        ),
+        "process-wi",
+    )
+    ci_events = [event for event in events if event["stage"] == "ci"]
+    assert [(e["work"], e["identity"], e["source"]) for e in ci_events] == [
+        ("table:one.exec-review.tsv:CI", f"{url}1", "claude:lane:18"),
+        ("table:two.exec-review.tsv:CI", f"{url}2", "claude:lane:24"),
+        ("table:two.exec-review.tsv:CI", f"{url}3", "claude:lane:26"),
+    ]
+    ci = next(
+        row
+        for row in first_pass_metrics(
+            events,
+            datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC),
+            datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC),
+            include_ci_success_urls=True,
+        )
+        if row["stage"] == "ci"
+    )
+    one, two = ci["units"]
+    assert (one["first_outcome"], one["ci_success_url"], one["attempts"]) == ("success", f"{url}1", 1)
+    assert (two["first_outcome"], two["run_url"], two["attempts"]) == ("failure", f"{url}2", 2)
+    assert "run_url" not in one and "ci_success_url" not in two
+
+    unlinked = next(
+        event for event in collect_quality_events(_family([("atk wait-ci", result)]), "process-wi") if event["stage"] == "ci"
+    )
+    assert (unlinked["identity"], unlinked["outcome"], unlinked["source"]) == (f"{url}1", "unknown", "claude:lane:2")
+    assert unlinked["observed_outcome"] == "success"
+
+
+def test_unattributed_ci_observations_do_not_change_other_stage_population() -> None:
+    base = "https://github.com/example/project/actions/runs/"
+    visible = "CI: completed/success "
+    raw = json.dumps({"type": "CommandExecution", "aggregated_output": f"{visible}{base}1\n{visible}{base}2"})
+    root = _family([("atk wait-ci", f"{visible}{base}1")])[0]
+    child = _family(
+        [
+            ("atk review-table show /plans/stale.exec-review.tsv", ""),
+            ("wait-ci --wait-sha " + "f" * 40 + " --repo example/project", raw),
+            ("atk wait-ci", raw),
+        ]
+    )[0]._replace(record_id="claude:child")
+    since = datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC)
+    until = datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC)
+    original = first_pass_metrics(collect_quality_events([root], "process-wi"), since, until)
+    updated = first_pass_metrics(collect_quality_events([root, child], "process-wi"), since, until)
+    assert [r for r in original if r["stage"] != "ci"] == [r for r in updated if r["stage"] != "ci"]
+    ci = next(r for r in updated if r["stage"] == "ci")
+    units = ci["units"]
+    assert ci["observed_count"] == 0
+    assert all("run_url" not in unit and "ci_success_url" not in unit for unit in units)
+    observations = sorted((item["url"], item["outcome"], item["source"]) for item in ci["ci_observations"])
+    assert observations == [(f"{base}1", "success", "claude:lane:2"), (f"{base}2", "success", "claude:child:4")]
+
+
+@pytest.mark.parametrize(
+    ("repo", "ref", "sha", "checkout", "expected"),
+    [
+        ("example/project", "main", "a", True, "success"),
+        ("example/project", "main", "a", False, "unknown"),
+        ("example/other", "main", "a", True, "unknown"),
+        ("example/project", "other", "a", True, "unknown"),
+        ("example/project", "main", "b", True, "unknown"),
+    ],
+)
+def test_ci_baseline_requires_recorded_checkout(repo: str, ref: str, sha: str, checkout: bool, expected: str) -> None:
+    url = f"https://github.com/{repo}/actions/runs/1"
+    family = _family(
+        [
+            ("atk review-table show /plans/reviewed.exec-review.tsv", ""),
+            *_review_route(_REVIEW_ONE, "reviewed", "a" * 40),
+            (
+                f"wait-ci --write-baseline /before --repo {repo} --ref refs/heads/{ref} --source-ref HEAD --sha " + sha * 40,
+                "[wait_ci] baseline保存: /before (0件)",
+            ),
+            ("wait-ci --baseline /before", f"CI: completed/success {url}"),
+        ]
+    )
+    if checkout:
+        _with_checkout(family, (_REVIEW_ONE, "git@github.com:example/project.git", "main"))
+    events = collect_quality_events(family, "process-wi")
+    observation = next(row for row in events if row["stage"] == "ci")
+    assert (observation["identity"], observation["outcome"], observation["observed_outcome"]) == (url, expected, "success")
+
+
+@pytest.mark.parametrize(
+    ("review_repo", "explicit_plan", "async_start", "expected"),
+    [
+        ("example/a", True, False, "success"),
+        ("example/a", True, True, "success"),
+        ("example/b", True, False, "unknown"),
+        ("example/a", False, False, "unknown"),
+    ],
+)
+def test_ci_scope_belongs_to_the_launched_reviewer_not_the_waiting_parent(
+    review_repo: str, explicit_plan: bool, async_start: bool, expected: str
+) -> None:
+    url = "https://github.com/example/a/actions/runs/1"
+    launch, result = _review_route(_REVIEW_ONE, "work", "a" * 40)
+    if not explicit_plan:
+        launch = (launch[0].replace(', "extra_params": {"計画": "/plans/work.md"}', ""), launch[1])
+    launches = [launch]
+    if async_start:
+        request = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        launches = [
+            (
+                "agents_server start_submit "
+                + json.dumps({"request_id": request, "arguments": json.loads(launch[0].removeprefix("agents_server start "))}),
+                json.dumps({"request_id": request, "request_status": "pending"}),
+            ),
+            ("agents_server start_status " + json.dumps({"request_id": request}), launch[1]),
+        ]
+    family = _family(
+        [
+            ("atk review-table show /plans/work.exec-review.tsv", ""),
+            *launches,
+            result,
+            (
+                "wait-ci --write-baseline /before --repo example/a --ref refs/heads/main --source-ref HEAD --sha " + "a" * 40,
+                "[wait_ci] baseline保存: /before (0件)",
+            ),
+            ("wait-ci --baseline /before", f"CI: completed/success {url}"),
+        ]
+    )
+    parent = family[0]
+    parent.records.insert(
+        0,
+        _record(
+            0,
+            {
+                "type": "session_meta",
+                "payload": {"cwd": "/repo", "git": {"branch": "main", "repository_url": "https://github.com/example/a.git"}},
+            },
+        ),
+    )
+    _with_checkout(family, (_REVIEW_ONE, f"https://github.com/{review_repo}.git", "main"))
+    result_event = next(row for row in collect_quality_events(family, "process-wi") if row["stage"] == "ci")
+    assert (result_event["identity"], result_event["outcome"], result_event["observed_outcome"]) == (url, expected, "success")
+
+
+@pytest.mark.parametrize(
+    ("compound", "two_results", "repo", "expected", "extraneous"),
+    [
+        (False, False, "a", "success", ""),
+        (False, False, "b", "unknown", ""),
+        (False, True, "a", "unknown", ""),
+        (True, True, "b", "unknown", ""),
+        (True, False, "b", "unknown", ""),
+        (False, False, "b", "unknown", "comment"),
+        (False, False, "b", "unknown", "unused"),
+    ],
+)
+def test_ci_wait_does_not_assign_one_plan_to_multiple_codex_launches(
+    compound: bool, two_results: bool, repo: str, expected: str, extraneous: str
+) -> None:
+    plan, result = _review_route(_REVIEW_ONE, "work", "a" * 40)
+    other = _approved_review("a" * 40)[1]
+    launch = f"tools.mcp__agents_server__start({plan[0].removeprefix('agents_server start ')})"
+    if compound:
+        launch = f"""Promise.all([{launch}, tools.mcp__agents_server__start({{subagent_md_path:"exec-review"}})])"""
+    preceding = ""
+    if extraneous:
+        embedded = plan[0].removeprefix("agents_server start ")
+        preceding = f"// {embedded}\n" if extraneous == "comment" else f"const unused = {embedded};\n"
+        launch = 'tools.mcp__agents_server__start({subagent_md_path:"exec-review",extra_params:{"レビュー基準":"WI"}})'
+    result_ids = [_REVIEW_ONE, _REVIEW_TWO] if two_results else [_REVIEW_TWO] if compound or extraneous else [_REVIEW_ONE]
+    start_output = json.dumps([{"session_id": session} for session in result_ids])
+    result_text = result[1]
+    if _REVIEW_TWO in result_ids:
+        result_text += f"本文開始: session_id={_REVIEW_TWO}\n{other}本文終了: session_id={_REVIEW_TWO}\n"
+    url = f"https://github.com/example/{repo}/actions/runs/1"
+    family = _family(
+        [
+            ("", ""),
+            (result[0], result_text),
+            (
+                f"wait-ci --write-baseline /before --repo example/{repo} --ref refs/heads/main --source-ref HEAD --sha "
+                + "a" * 40,
+                "[wait_ci] baseline保存: /before (0件)",
+            ),
+            ("wait-ci --baseline /before", f"CI: completed/success {url}"),
+        ]
+    )
+    parent = family[0]
+    stamp = "2026-11-01T00:00:00+00:00"
+    for index, payload in enumerate(
+        (
+            {
+                "type": "custom_tool_call",
+                "name": "functions.exec",
+                "call_id": "outer",
+                "input": f"{preceding}text(await {launch});",
+            },
+            {"type": "custom_tool_call_output", "call_id": "outer", "output": start_output},
+        )
+    ):
+        parent.records[index] = _record(index + 1, {"type": "response_item", "timestamp": stamp, "payload": payload})
+    _with_checkout(
+        family,
+        (_REVIEW_ONE, "https://github.com/example/a.git", "main"),
+        (_REVIEW_TWO, "https://github.com/example/b.git", "main"),
+    )
+    observed = next(row for row in collect_quality_events(family, "process-wi") if row["stage"] == "ci")
+    assert (observed["identity"], observed["outcome"], observed["observed_outcome"]) == (url, expected, "success")

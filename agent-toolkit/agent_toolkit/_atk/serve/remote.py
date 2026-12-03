@@ -14,14 +14,27 @@ import re
 import secrets
 import subprocess
 import threading
+import time
 import typing
 
+from agent_toolkit._atk.serve import ssh_transport
+from agent_toolkit._common import network_failures, network_retry
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 _LOG = logging.getLogger(__name__)
 
 
 STDERR_EXCERPT_MAX_CHARS = 500
+SSH_SESSION_OPTIONS = (
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=5",
+    "-o",
+    "ServerAliveInterval=10",
+    "-o",
+    "ServerAliveCountMax=3",
+)
 
 
 _SSH_TERMINATE_TIMEOUT_SEC = 1.0
@@ -32,7 +45,7 @@ _PYTHON_MINOR = "3.15"
 
 _PREPARE_TIMEOUT_SEC = 60.0
 # 版の照会の上限秒数。`uv python list`はPATHの全てのPythonを調べ、応答しない1つで止まるが、
-# `uv run`は最初に見つけたPythonで起動できる。照会だけで要求の期限を費やさず、単発の`read`の30秒でも起動を試す時間を残す。
+# `uv run`は最初に見つけたPythonで起動できる。照会だけで操作全体の期限を費やさず、単発の`read`の30秒でも起動を試す時間を残す。
 _RESOLVE_TIMEOUT_SEC = 10.0
 
 _HELPER_UV_CACHE = ".cache/agent-toolkit/remote-helper-uv"
@@ -56,6 +69,7 @@ class RemoteHelperError(Exception):
     def __init__(self, returncode: int, stderr: bytes) -> None:
         super().__init__(f"リモートヘルパーの実行が終了コード{returncode}で失敗しました: {stderr_excerpt(stderr)}")
         self.returncode = returncode
+        self.transient_ssh_failure = network_failures.is_transient_process_failure(returncode, stderr, ssh=True)
         diagnostic = stderr.lower()
         self.status = (
             503
@@ -297,7 +311,7 @@ async def _launch(
 ) -> tuple[str, bytes]:
     """`uv run`で起動したPythonへ`python -B`以降の`program`を渡して単発SSHで実行し、起動できた版と標準出力を返す。
 
-    単発の要求では、同じ要求の開始・結果の通知を標準エラー出力の独立した行から読む。
+    単発のリクエストでは、同じリクエストの開始・結果の通知を標準エラー出力の独立した行から読む。
     開始後の操作の失敗や結果不明では起動し直さず、起動前の失敗だけを次の試行へ渡す。
     接続先へ接続できない失敗は、選び直しても変わらないためそのまま送出する。
     版の照会と全ての試行は`timeout`秒の1つの期限を共有し、期限に達すると上限を`timeout`秒とする`subprocess.TimeoutExpired`を送出する。
@@ -335,19 +349,26 @@ async def _launch(
                 if returncode == _SSH_CONNECTION_FAILED:
                     raise failure
     except subprocess.TimeoutExpired as error:
-        # 期限に達した段階へ渡した残り時間ではなく、要求全体の上限を示す。
+        # 期限に達した段階へ渡した残り時間ではなく、操作全体の上限を示す。
         raise subprocess.TimeoutExpired(error.cmd, timeout) from None
     assert failure is not None
     raise failure
 
 
 async def run_remote_helper(
-    bootstrap: str, host: str, op: str, args: list[str], *, ssh_options: tuple[str, ...], timeout: float
+    bootstrap: str,
+    host: str,
+    op: str,
+    args: list[str],
+    *,
+    ssh_options: tuple[str, ...],
+    timeout: float,
+    reuse_connection: bool = True,
 ) -> str:
     """リモートヘルパーを単発SSHで起動し、標準出力をUTF-8文字列で返す。
 
     Pythonの版、依存の取得、失敗、期限と停止の扱いは`_launch`に従う。
-    ヘルパーを読み込んだ後、操作の開始と結果を要求識別子付きで通知する。
+    ヘルパーを読み込んだ後、操作の開始と結果をリクエスト識別子付きで通知する。
     """
     request = secrets.token_hex(16)
     code = (
@@ -357,8 +378,43 @@ async def run_remote_helper(
         f"print('{_HELPER_FINISHED} {request}', result, file=sys.stderr, flush=True); "
         "sys.exit(result)"
     )
-    _, stdout = await _launch(host, ssh_options, ["-c", f'"{code}"', op, *args], timeout=timeout, request=request)
+    try:
+        options, remaining, _ = (
+            await _shared_ssh_options(host, ssh_options, timeout) if reuse_connection else (ssh_options, timeout, None)
+        )
+        _, stdout = await _launch(host, options, ["-c", f'"{code}"', op, *args], timeout=remaining, request=request)
+    except subprocess.TimeoutExpired as error:
+        raise subprocess.TimeoutExpired(error.cmd, timeout) from None
     return stdout.decode("utf-8")
+
+
+async def run_remote_read(bootstrap: str, host: str, op: str, args: list[str], *, timeout: float) -> str:
+    first_attempt = True
+
+    async def read(remaining: float) -> str:
+        nonlocal first_attempt
+        options = {} if first_attempt else {"reuse_connection": False}
+        first_attempt = False
+        return await run_remote_helper(bootstrap, host, op, args, ssh_options=SSH_SESSION_OPTIONS, timeout=remaining, **options)
+
+    return await network_retry.retry_call_async(
+        read,
+        deadline=time.monotonic() + timeout,
+        max_retries=2,
+        retry_if=lambda error: isinstance(error, RemoteHelperError) and error.transient_ssh_failure,
+        logger=_LOG,
+    )
+
+
+async def _shared_ssh_options(host: str, options: tuple[str, ...], timeout: float) -> tuple[tuple[str, ...], float, str | None]:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    try:
+        socket = await asyncio.to_thread(ssh_transport.control_path, host, timeout)
+    except subprocess.CalledProcessError as error:
+        raise RemoteHelperError(error.returncode, error.stderr or b"") from error
+    shared_options = (*ssh_transport.client_options(socket), *options)
+    return shared_options, _time_left(deadline, ["ssh", *shared_options, host]), socket
 
 
 async def send_rpc_request[T](
@@ -403,7 +459,7 @@ async def start_resident_helper(
 ) -> tuple[asyncio.subprocess.Process, asyncio.Task[None]]:
     """リモートヘルパーを常駐モード（`serve`）でSSH越しに起動し、子プロセスと標準エラー出力の転写タスクを返す。
 
-    標準入力でRPC要求を送り、標準出力から行区切りJSONを読むため、3つの標準ストリームをパイプにする。
+    標準入力でRPCリクエストを送り、標準出力から行区切りJSONを読むため、3つの標準ストリームをパイプにする。
     ヘルパーは初回の一覧を1行のJSONで出力し、`asyncio`が標準で使う64KiBの上限を超えると`readline()`が例外を
     送出するため、行の上限を`stream_limit`で与える。
     ヘルパーの起動失敗（依存解決の失敗など）は標準出力が空のまま終わり原因が残らないため、
@@ -411,11 +467,12 @@ async def start_resident_helper(
     常駐の起動は成否が後から分かるため、起動の前に同じ依存のPythonを単発SSHで起動して、索引へ出ずに起動できる
     Pythonの版を`_launch`で確かめる。
     """
-    python, _ = await _launch(host, ssh_options, ["-c", "pass"], timeout=_PREPARE_TIMEOUT_SEC)
+    options, remaining, socket = await _shared_ssh_options(host, ssh_options, _PREPARE_TIMEOUT_SEC)
+    python, _ = await _launch(host, options, ["-c", "pass"], timeout=remaining)
 
     proc = await asyncio.create_subprocess_exec(
         "ssh",
-        *ssh_options,
+        *options,
         host,
         *remote_command_argv(bootstrap, "serve", [], python=python, offline=True),
         stdin=asyncio.subprocess.PIPE,
@@ -423,6 +480,7 @@ async def start_resident_helper(
         stderr=asyncio.subprocess.PIPE,
         limit=stream_limit,
     )
+    ssh_transport.track_resident(socket, proc)
     assert proc.stderr is not None
     return proc, asyncio.create_task(_drain_stderr(proc.stderr, logger=logger, label=label, host=host))
 

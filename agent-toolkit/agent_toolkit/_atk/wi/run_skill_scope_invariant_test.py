@@ -8,9 +8,16 @@ from agent_toolkit._atk.run_skill_test import _engine_env, _records, _run, _star
 from agent_toolkit._atk.wi import entries, frontmatter
 from agent_toolkit._atk.wi.uwi_test import _invoke_uwi_add, _make_uwi_add_fake, _setup_notes
 from agent_toolkit._common import session_activity, session_review, skill_modes
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 # pytestがモジュールの属性から取得する共有fixtureを公開する。
 __all__ = ["_engine_env"]
+
+
+def _save_question(tmp_path, repository, scope):
+    question = f"この操作の事前承認を求める。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+    response = _invoke_uwi_add(tmp_path, str(repository), "--source", "run-skill", "--scope", scope, body=question)
+    assert response.code == 0
 
 
 @pytest.fixture(name="skill_invocation")
@@ -84,12 +91,7 @@ def test_general_run_skill_uwi_uses_documented_scope_for_the_same_mode(
     repository = tmp_path / "myrepo"
     repository.mkdir()
     monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(repository))
-    assert (
-        _invoke_uwi_add(
-            tmp_path, str(repository), "--source", "run-skill", "--scope", scope, body="この操作の事前承認を求める。"
-        ).code
-        == 0
-    )
+    _save_question(tmp_path, repository, scope)
     selected = entries.select_entries(
         notes, status="active", target_repo="github.com/example/myrepo", entry_type="uwi", answered="all", source="run-skill"
     )
@@ -122,12 +124,7 @@ def test_renamed_review_imports_saved_scopes_without_rewriting(tmp_path, monkeyp
         "agent-toolkit:session-review-batch",
     )
     for scope in scopes:
-        assert (
-            _invoke_uwi_add(
-                tmp_path, str(repository), "--source", "run-skill", "--scope", scope, body="この操作の事前承認を求める。"
-            ).code
-            == 0
-        )
+        _save_question(tmp_path, repository, scope)
     selected = entries.select_entries(
         notes, status="active", target_repo="github.com/example/myrepo", entry_type="uwi", answered="all", source="run-skill"
     )
@@ -166,12 +163,7 @@ def test_new_run_imports_uwi_saved_with_unqualified_work_name_by_older_cli(
     repository = tmp_path / "myrepo"
     repository.mkdir()
     monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(repository))
-    assert (
-        _invoke_uwi_add(
-            tmp_path, str(repository), "--source", "run-skill", "--scope", legacy_scope, body="この操作の事前承認を求める。"
-        ).code
-        == 0
-    )
+    _save_question(tmp_path, repository, legacy_scope)
     selected = entries.select_entries(
         notes, status="active", target_repo="github.com/example/myrepo", entry_type="uwi", answered="all", source="run-skill"
     )

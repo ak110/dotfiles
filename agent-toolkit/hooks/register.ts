@@ -9,21 +9,13 @@ import { register as registerUIRequests } from "./ui_requests.tsx";
 import { register as registerRuntimeRestart } from "./runtime_restart.ts";
 import { register as registerAgentPanel } from "./agent_panel.ts";
 import { register as registerRuntimeChanges, registerRecoveryTool, restoreRuntimeChange } from "./runtime_changes.ts";
+import { isDelegated } from "./periodic_recheck.ts";
 
 const SEND_TO_USER = "mcp__plugin_agent-toolkit_agents_server__send_to_user";
 const GOAL_PROMPT = /^\s*<atk-auto\s(?:[^>]*\s)?kind="goal"/;
 
 // hooks.jsonの`modules`は1つのプラグインにつき1つのhooks moduleだけを受け付け、照合条件の無い同じイベントのhookは
 // 1回しか登録できないため、各機能の`session.start`の処理をここへまとめる。
-
-// 委譲先セッションの判定。`agent_toolkit/_common/delegated_session.py`の`is_delegated`と同じ条件を持つ。
-// hooks moduleはPythonの関数を呼べないため、同じ条件をここへ置く。
-// 2つの環境変数名を読むテスト以外のファイルは本ファイルだけとし、`delegated_session_env_invariant_test.py`が確かめる。
-// 条件を変える場合はPython側と両方を変える。
-// Codex backendの委譲先は`AGENT_TOOLKIT_DELEGATED_SESSION`を持たないため、`AGENT_TOOLKIT_OWNER_SESSION`も入力とする。
-async function isDelegated($: EngineInterface): Promise<boolean> {
-  return (await $.env.get("AGENT_TOOLKIT_DELEGATED_SESSION")) === "1" || Boolean(await $.env.get("AGENT_TOOLKIT_OWNER_SESSION"));
-}
 
 async function isTerminalMain($: EngineInterface): Promise<boolean> {
   return (await $.session.surfaces()).includes("terminal") && !(await isDelegated($));

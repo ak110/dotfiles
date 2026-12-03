@@ -49,6 +49,8 @@ class TestMainEntrypoint:
                 return mock.Mock(stdout="a" * 40, returncode=0, stderr="")
             if cmd[:3] == ["gh", "run", "list"]:
                 return mock.Mock(stdout=json.dumps([_run()]).encode(), returncode=0, stderr=b"")
+            if any("/check-suites?" in arg for arg in cmd):
+                return mock.Mock(stdout=b'[{"total_count":0,"check_suites":[]}]', returncode=0, stderr=b"")
             if cmd[:2] == ["gh", "api"]:
                 return mock.Mock(stdout=b"[]", returncode=0, stderr=b"")
             raise AssertionError(cmd)
@@ -91,6 +93,8 @@ class TestMainEntrypoint:
                 return mock.Mock(stdout=_FULL_SHA, returncode=0, stderr="")
             if cmd[:3] == ["gh", "run", "list"]:
                 return mock.Mock(stdout=json.dumps([_run(db_id=11), _run(db_id=12)]).encode(), returncode=0, stderr=b"")
+            if "--slurp" in cmd:
+                return mock.Mock(stdout=b'[{"total_count":0,"check_suites":[]}]', returncode=0, stderr=b"")
             raise AssertionError(cmd)
 
         args = [
@@ -128,7 +132,7 @@ class TestMainEntrypoint:
         repository, commit_sha = git_repository
         baseline = tmp_path / f"{source_ref}.json"
         monkeypatch.chdir(repository)
-        monkeypatch.setattr(wait_ci, "_default_run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
+        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
 
         result = wait_ci.main(
             [
@@ -163,7 +167,7 @@ class TestMainEntrypoint:
             calls.append(sha)
             return []
 
-        monkeypatch.setattr(wait_ci, "_default_run_list_fn", lambda *_args: list_runs)
+        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: list_runs)
         args = [
             "--write-baseline",
             str(baseline),
@@ -206,7 +210,7 @@ class TestMainEntrypoint:
         monkeypatch.chdir(repository)
         baseline = tmp_path / "baseline.json"
         _git_repository_support.run_git(repository, "remote", "set-url", "--push", "upstream", f"{push_url}/owner/repository")
-        monkeypatch.setattr(wait_ci, "_default_run_list_fn", lambda *_args: lambda _sha: [])
+        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
         assert (
             wait_ci.main(
                 [
@@ -239,7 +243,7 @@ class TestMainEntrypoint:
         for name in ("GITLAB_HOST", "GITLAB_URI", "GL_HOST", "GITLAB_API_HOST"):
             monkeypatch.delenv(name, raising=False)
         monkeypatch.setenv(host_variable, "gitlab.example")
-        monkeypatch.setattr(wait_ci, "_default_run_list_fn", lambda *_args: lambda _sha: [])
+        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
         result = wait_ci.main(
             [
                 "--write-baseline",
@@ -266,7 +270,7 @@ class TestMainEntrypoint:
             repository, "remote", "set-url", "--push", "upstream", "https://gitlab.example/owner/repository"
         )
         monkeypatch.setenv("GITLAB_API_HOST", "gitlab.example:9443")
-        monkeypatch.setattr(wait_ci, "_default_run_list_fn", lambda *_args: pytest.fail("接続先の比較前に照会した"))
+        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: pytest.fail("接続先の比較前に照会した"))
         result = wait_ci.main(
             [
                 "--write-baseline",
@@ -290,7 +294,7 @@ class TestMainEntrypoint:
         repository, _commit_sha = git_repository
         baseline = tmp_path / "baseline.json"
         monkeypatch.chdir(repository)
-        monkeypatch.setattr(wait_ci, "_default_run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
+        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
 
         result = wait_ci.main(
             [
@@ -316,7 +320,7 @@ class TestMainEntrypoint:
         repository, baseline_sha = git_repository
         baseline = tmp_path / "baseline.json"
         monkeypatch.chdir(repository)
-        monkeypatch.setattr(wait_ci, "_default_run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
+        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
         write_args = [
             "--write-baseline",
             str(baseline),
@@ -417,7 +421,7 @@ class TestBaselineOnlyAndUsageErrors:
                 return mock.Mock(stdout=b"[]", returncode=0, stderr=b"")
             raise AssertionError(cmd)
 
-        monkeypatch.setattr(wait_ci_polling, "_default_run_list_fn", fake_run_list_fn)
+        monkeypatch.setattr(wait_ci_polling, "_waiting_run_list_fn", fake_run_list_fn)
         with mock.patch("subprocess.run", side_effect=fake_run):
             result = wait_ci.main(["--baseline", str(baseline), "--registration-grace", "0", "--timeout", "5"])
         assert result == wait_ci.EXIT_SUCCESS
@@ -542,7 +546,7 @@ def test_cli_resolves_short_repository(
         assert _config_main(tmp_path, "config", "repos", "add", registered, "--edit", "awi") == 0
     monkeypatch.setattr(git_remote, "remote_urls", lambda *_args, **_kwargs: [remote])
     repository = "github.example.com/group/project" if expected == "github.example.com/group/project" else "group/project"
-    commands = mock.Mock(return_value=[])
+    commands = mock.Mock(side_effect=[[], [{"total_count": 0, "check_suites": []}]])
     monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", commands)
     args = ["--repo", repository, "--ref", "main", "--source-ref", "HEAD", *override]
     result = wait_ci.main([*args, "--write-baseline", str(tmp_path / "baseline.json"), "--sha", _FULL_SHA])
@@ -552,7 +556,7 @@ def test_cli_resolves_short_repository(
         commands.assert_not_called()
     else:
         assert result == wait_ci.EXIT_SUCCESS
-        command = commands.call_args.args[0]
+        command = commands.call_args_list[0].args[0]
         assert command[:5] == ["gh", "run", "list", "--repo", expected]
 
 

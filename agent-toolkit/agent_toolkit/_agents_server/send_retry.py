@@ -1,4 +1,4 @@
-"""未送達記録を予約し、表示の成否に応じて使い切る。 pyfltr: allow-comment"""
+"""再送資格を予約し、未送達を確認した場合だけ資格を戻す。 pyfltr: allow-comment"""
 
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -26,7 +26,8 @@ async def deliver(
     try:
         result = await request("send_to_user", inputs)
     except ActionableError as error:
-        if sources and session_id and isinstance(error.__cause__, function_hook_requests.HookRequestRejected):
+        cause = error.__cause__
+        if sources and session_id and isinstance(cause, function_hook_requests.HookRequestRejected) and cause.not_delivered:
             await run_file_operation(send_misdetection.finish_rejection, session_id, message, failed=True)
         raise
     if sources and session_id:

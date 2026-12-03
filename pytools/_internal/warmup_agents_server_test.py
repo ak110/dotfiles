@@ -497,6 +497,35 @@ class TestCodexResolution:
 
 
 class TestFailureHandling:
+    def test_dependency_download_recovers_without_repeating_warmup(self, monkeypatch, tmp_path, caplog):
+        calls = _setup(monkeypatch, tmp_path)
+        real_run = _common.run_subprocess
+        downloads: list[float] = []
+
+        def run(command, **kwargs):
+            if "--prepare" in command:
+                downloads.append(kwargs["timeout"])
+                if len(downloads) == 1:
+                    return subprocess.CompletedProcess(
+                        command,
+                        2,
+                        "",
+                        "Using CPython 3.15.2 interpreter\n"
+                        "error: Request failed after 3 retries\n"
+                        "  cause: Failed to fetch: http://127.0.0.1:1/simple/pkg/\n"
+                        "  cause: Connection refused (os error 111)\n",
+                    )
+            return real_run(command, **kwargs)
+
+        monkeypatch.setattr(_common, "run_subprocess", run)
+        monkeypatch.setattr("time.sleep", lambda _seconds: None)
+        assert _warmup.run().failure is None
+        assert len(downloads) == 2
+        assert 0 < downloads[1] < downloads[0] <= 660
+        assert len([command for command in calls if command_matches(command, ["uv", "python", "find"])]) == 1
+        assert len(_warmed(calls)) == 1
+        assert "通信を再試行する（1/2回" in caplog.text
+
     def test_continues_after_nonzero_exit(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
         calls = _setup(monkeypatch, tmp_path, warmup_returncode=1)
         _write_script(_codex_script(tmp_path / "codex", "1.0.0"))

@@ -276,7 +276,7 @@ async def test_agent_activity_records_drive_root_states(
         await playwright.async_api.expect(panel).to_contain_text("子の表示名")
         await playwright.async_api.expect(panel).not_to_contain_text(re.compile(r"[\u2500-\u257f]"))
         await playwright.async_api.expect(panel).not_to_contain_text("経過時間は不明")
-        await playwright.async_api.expect(panel).not_to_contain_text("行動・文脈使用量は不明")
+        await playwright.async_api.expect(panel).not_to_contain_text("行動・コンテキスト使用量は不明")
         for identifier, expected in (
             ("live", "稼働中"),
             ("alone", "稼働中"),
@@ -306,6 +306,9 @@ async def test_agent_activity_records_drive_root_states(
         )
         await playwright.async_api.expect(child.locator(":scope > .agent-row .agent-usage .agent-value")).to_have_text(
             "2.0k/25%"
+        )
+        await playwright.async_api.expect(child.locator(":scope > .agent-row .agent-usage .visually-hidden")).to_have_text(
+            "コンテキスト使用量:"
         )
         await playwright.async_api.expect(grandchild.locator(".agent-usage .agent-value")).to_have_text("92.5k/11%")
         for width in (1280, 360):

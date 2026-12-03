@@ -3,6 +3,7 @@ import asyncio.subprocess as _async_subprocess
 import json
 import logging
 import pathlib
+import time
 import typing
 
 from agent_toolkit._atk import session_record_format
@@ -15,14 +16,12 @@ from agent_toolkit._atk.serve.sessions_models import (
     OPERATION_TIMEOUT_SEC,
     REMOTE_BOOTSTRAP,
     REMOTE_STREAM_LIMIT_BYTES,
-    SSH_BASE_OPTIONS,
-    SSH_WATCH_OPTIONS,
     SessionsContext,
     SessionsState,
     SessionSummary,
     _isoformat,
 )
-from agent_toolkit._common import stream_lines
+from agent_toolkit._common import display_time, stream_lines
 
 logger = logging.getLogger("agent_toolkit._atk.serve.sessions")
 
@@ -40,10 +39,7 @@ async def default_ssh_runner(host: str, op: str, args: list[str]) -> str:
     `list`には常駐接続と同じ接続確立の打ち切りと生存確認を付け、上限が長くても
     到達できないホストの失敗を接続確立の段階で数秒のうちに返す。
     """
-    ssh_options = (*SSH_BASE_OPTIONS, *SSH_WATCH_OPTIONS) if op != "read" else SSH_BASE_OPTIONS
-    return await _atk_serve_remote.run_remote_helper(
-        REMOTE_BOOTSTRAP, host, op, args, ssh_options=ssh_options, timeout=OPERATION_TIMEOUT_SEC[op]
-    )
+    return await _atk_serve_remote.run_remote_read(REMOTE_BOOTSTRAP, host, op, args, timeout=OPERATION_TIMEOUT_SEC[op])
 
 
 class RemoteSessionClient:
@@ -118,7 +114,7 @@ class RemoteSessionClient:
         proc, self._stderr_task = await _atk_serve_remote.start_resident_helper(
             REMOTE_BOOTSTRAP,
             self.host,
-            ssh_options=(*SSH_BASE_OPTIONS, *SSH_WATCH_OPTIONS),
+            ssh_options=_atk_serve_remote.SSH_SESSION_OPTIONS,
             stream_limit=REMOTE_STREAM_LIMIT_BYTES,
             logger=logger,
             label="セッション記録の常駐接続",
@@ -180,15 +176,38 @@ def is_safe_remote_record_path(raw: str) -> bool:
 async def _remote_call(context: SessionsContext, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
     """常駐RPCを優先し、未接続・失敗と、`_NO_FALLBACK_ON_RPC_TIMEOUT`以外の期限超過では単発SSHへ切り替える。"""
     client = context.state.clients.get(host)
+    key = (host, op)
     if client is not None and client.is_connected():
         try:
             response = await client.request(op, args)
         except Exception as error:  # noqa: BLE001
-            if isinstance(error, TimeoutError) and op in _NO_FALLBACK_ON_RPC_TIMEOUT:
-                raise
-            logger.warning("セッション記録のRPCに失敗 host=%s op=%s: %s（単発SSHへ）", host, op, error)
+            if isinstance(error, TimeoutError):
+                first, previous = context.state.rpc_timeouts.get(key, (time.time(), 0))
+                count = previous + 1
+                context.state.rpc_timeouts[key] = (first, count)
+                if count in {1, 5} or count % 20 == 0:
+                    logger.warning(
+                        "セッション記録のRPCが時間切れ host=%s op=%s: %d回（初回: %s）",
+                        host,
+                        op,
+                        count,
+                        display_time.format_display_time(first),
+                    )
+                if op in _NO_FALLBACK_ON_RPC_TIMEOUT:
+                    raise
+            else:
+                logger.warning("セッション記録のRPCに失敗 host=%s op=%s: %s（単発SSHへ）", host, op, error)
         else:
             if response.get("ok"):
+                if previous_timeout := context.state.rpc_timeouts.pop(key, None):
+                    first, count = previous_timeout
+                    logger.info(
+                        "セッション記録のRPCが回復 host=%s op=%s: 時間切れ%d回（初回: %s）",
+                        host,
+                        op,
+                        count,
+                        display_time.format_display_time(first),
+                    )
                 return response
             if (status := response.get("read_failure")) in (403, 404, 503):
                 _atk_serve_remote.raise_read_failure(status)

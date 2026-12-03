@@ -6,21 +6,25 @@ import os
 import pathlib
 import subprocess
 import sys
+from collections.abc import Callable
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import add_validation as _add_validation
+from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import headings as _headings
+from agent_toolkit._atk.wi import observation_update as _observation_update
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi as _uwi
+from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi.constants import (
     DETAILED_KEY,
@@ -33,7 +37,11 @@ from agent_toolkit._atk.wi.constants import (
     is_detailed,
 )
 from agent_toolkit._atk.wi.formatters import parse_target_repo
-from agent_toolkit._atk.wi.mutations.targets import invalidate_repo_bound_metadata, resolve_editable_targets
+from agent_toolkit._atk.wi.mutations.targets import (
+    candidate_local_worktree,
+    invalidate_repo_bound_metadata,
+    resolve_editable_targets,
+)
 from agent_toolkit._atk.wi.repo import append_entry as _append_entry
 from agent_toolkit._atk.wi.repo import edit_entry as _edit_entry
 from agent_toolkit._atk.wi.repo import (
@@ -66,7 +74,7 @@ _EDITABLE_STATE_NEXT_ACTION = (
 _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     "state": "状態はatk wiの状態遷移コマンドで変更する",
     "depends_on": "frontmatterからdepends_onを除き、依存は`atk wi set-dependencies`で更新する",
-    "target_commit": "frontmatterからtarget_commitを除いて再実行する（target_commitはatkが記録する）",
+    "target_commit": "frontmatterからtarget_commitを除き、調べ直した版は--draft-base BRANCH OIDで指定する",
     "cooldown_until": "frontmatterからcooldown_untilを除き、期限は`atk wi edit <FILE> --cooldown-until`で設定する",
     "effect_check": "frontmatterからeffect_checkを除き、効果は`atk wi effect-check`で記録する",
     "repair_target": "frontmatterからrepair_targetを除いて再実行する（repair_targetはatkが記録する）",
@@ -283,6 +291,7 @@ def edit_entry_content(
     expected_content: str | None = None,
     finalized_content: dict[str, str] | None = None,
     allow_terminal: bool = False,
+    content_transformer: Callable[[str, str], str] = invalidate_repo_bound_metadata,
 ) -> bool:
     editable_states = (
         (*WI_EDITABLE_STATES, _constants.WI_STATE_ADOPTED, _constants.WI_STATE_REJECTED)
@@ -303,7 +312,7 @@ def edit_entry_content(
         expected_content=expected_content,
         commit_message="chore: edit wi item",
         content_validator=_require_unchanged_draft_retry_fingerprint,
-        content_transformer=invalidate_repo_bound_metadata,
+        content_transformer=content_transformer,
         finalized_content=finalized_content,
     )
 
@@ -561,12 +570,38 @@ def _print_cooldown_result(content: str) -> None:
     print(f"    cooldown_until: {parsed[0].get('cooldown_until', 'なし')}")
 
 
+def _apply_edit_draft_basis(content: str, args: argparse.Namespace) -> str:
+    parsed = _frontmatter.parse_frontmatter(content)
+    assert parsed is not None
+    metadata, body = parsed
+    repo = metadata.get("target_repo")
+    worktree = candidate_local_worktree(args.target_repo)
+    if not isinstance(repo, str) or worktree is None or resolve_repo_id(str(worktree)) != repo:
+        raise WebInputError(
+            "起草の基点を照合するworktreeが編集後のtarget_repoと一致しない",
+            next_action="宛先worktreeへ移動し、--target-repoを付けずに同じ原稿と基点で再実行する",
+        )
+    branch = _wi_branches.resolve_for_save(repo, _wi_branches.stored(content), _wi_branches.registry())
+    ref, oid = args.draft_base
+    basis = _add_drafts.DraftBasis(repo, worktree, ref, oid, force=args.force)
+    try:
+        basis.verify(branch, [body])
+    except _add_drafts.BasisMismatch as error:
+        if not args.dry_run:
+            raise
+        _outcome.report_warning(f"保存時は拒否される: {error.reason}", next_action=error.next_action)
+    metadata["target_commit"] = basis.oid
+    return _frontmatter.serialize_frontmatter(metadata, body)
+
+
 def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     with _add.saving_dry_run_output() if args.dry_run else contextlib.nullcontext():
         _cmd_edit(args, private_notes)
 
 
 def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
+    if args.draft_base is not None and getattr(args, "target_repo_defaulted", False):
+        args.target_repo = None
     if args.dry_run:
         if args.cooldown_until is not None:
             args.subparser.error("--dry-runは--cooldown-untilと併用できません。")
@@ -598,6 +633,10 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         assert message is not None
     elif message is not None and args.filename is None:
         args.subparser.error("--body-fileを指定する場合はFILENAMEも指定してください。")
+    if args.force and args.draft_base is None:
+        args.subparser.error("--forceには--draft-baseを指定してください。")
+    if args.draft_base is not None and (message is None or args.append or args.cooldown_until is not None):
+        args.subparser.error("--draft-baseは--body-fileによるAWIの本文置換に指定してください。")
     if args.append:
         assert message is not None
         cmd_append(args, private_notes, message, dry_run=args.dry_run)
@@ -681,6 +720,13 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
             sys.exit(1)
     is_uwi = _wi_entries.entry_type_of(path, original) == WI_TYPE_UWI
+    if is_uwi and args.draft_base is not None:
+        args.subparser.error("--draft-baseはAWIに指定してください。")
+
+    def prepare_content(previous: str, updated: str) -> str:
+        updated = invalidate_repo_bound_metadata(previous, updated)
+        return _apply_edit_draft_basis(updated, args) if args.draft_base is not None else updated
+
     from agent_toolkit._atk.wi import merge_verification  # pylint: disable=import-outside-toplevel
 
     if (merge := merge_verification.merge_input(edited)) is not None and merge != merge_verification.merge_input(original):
@@ -689,7 +735,7 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         except ActionableError as error:
             _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
             sys.exit(1)
-    if edited == original and not args.dry_run:
+    if edited == original and not args.dry_run and args.draft_base is None:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
         _outcome.report_success("差分なし（変更は無い）")
@@ -707,12 +753,20 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 _require_interactive_awi_metadata(original, edited)
             verify_target_repo_content(path, edited, normalized_target_repo, edited=True)
         edited = _normalize_agent_edit_source(original, edited)
-        invalidate_repo_bound_metadata(original, edited)
+        if args.dry_run:
+            edited = prepare_content(original, edited)
+        else:
+            invalidate_repo_bound_metadata(original, edited)
         if message is not None or tmp_path is not None:
             parsed_edited = _frontmatter.parse_frontmatter(edited)
             entry_type = parsed_edited[0].get("type") if parsed_edited is not None else None
             if parsed_edited is not None:
                 metadata, body = parsed_edited
+                if is_uwi and not _uwi_scan.is_uwi_answered(original):
+                    question = body.rpartition(f"\n{_uwi.ANSWER_HEADING}")[0] or body
+                    _uwi_body.require_question_grounds(
+                        question, source=metadata.get("source"), question_type=metadata.get("question_type")
+                    )
                 if entry_type == WI_TYPE_UWI and metadata.get("question_type") == _constants.QUESTION_TYPE_REPORT:
                     _add_validation.validate_retrospective_report(private_notes, body, metadata)
             _add_validation.warn_cause_analysis_format(
@@ -758,7 +812,11 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             expected_content=original,
             finalized_content=finalized_content,
             allow_terminal=_uwi_scan.is_report(original),
+            content_transformer=prepare_content,
         )
+    except WebInputError as error:
+        _outcome.report_failure(f"編集を拒否した: {error.reason}", next_action=error.next_action)
+        sys.exit(1)
     except RuntimeError:
         if tmp_path is None:
             _outcome.report_failure(
@@ -781,6 +839,13 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         expected_body=finalized_content["content"],
     )
     if editing_body:
+        before = _frontmatter.parse_frontmatter(original)
+        previous_commit = before[0].get("target_commit") if before is not None else None
+        if previous_commit is not None and details.get("target_commit") is None:
+            _outcome.report_info(
+                f"宛先リポジトリか系統の変更で旧target_commit {previous_commit} を除いた。"
+                "調べ直した版を記録するには--draft-base BRANCH OIDを指定する"
+            )
         _add.print_entry_details(details)
         if not is_uwi:
             _add.print_deferral_candidates(
@@ -803,7 +868,7 @@ def cmd_record_observation(args: argparse.Namespace, private_notes: pathlib.Path
             next_action="--body-fileには観測の詳細だけを記入する",
         )
     resume = _constants.OBSERVATION_ONLY_RESUME_LINE if args.resume == "needs-verify" else "- 再開区分: 再実装へ戻す"
-    message = f"## {_constants.OBSERVATION_RESUME_HEADING}\n\n{resume}\n{details}\n"
+    message = f"## {_constants.OBSERVATION_RESUME_HEADING}\n\n{resume}\n{details}"
     cmd_append(args, private_notes, message, observation=True)
 
 
@@ -830,9 +895,19 @@ def cmd_append(
         verify_target_repo_content(path, _frontmatter.decode_entry_text(snapshot), normalized_target_repo)
 
     original = snapshot.decode("utf-8")
-    append_to_results = observation or is_agent_environment()
     draft = message.encode("utf-8")
-    if append_to_results:
+    if observation:
+        if _wi_entries.entry_type_of(path, original) != WI_TYPE_AWI:
+            raise WebInputError("再開記録を更新できるのは未終了AWIだけです", next_action="未終了AWIを指定する")
+        try:
+            content = _observation_update.replacement(private_notes, path, snapshot, message)
+        except _user_comment.UserCommentError as error:
+            raise WebInputError(
+                f"再開記録を更新できない: {path.name}（{error}）",
+                next_action=_USER_COMMENT_BROKEN_NEXT_ACTION.format(name=path.name),
+            ) from error
+        insertion = draft
+    elif is_agent_environment():
         try:
             before_user_comment, saved_user_comment = _user_comment.split_before_user_comment(original)
         except _user_comment.UserCommentError:
@@ -869,11 +944,13 @@ def cmd_append(
             dry_run=dry_run,
         )
     except WebInputError as error:
-        _outcome.report_failure(f"追記を拒否した: {error.reason}", next_action=error.next_action)
+        operation = "再開記録の更新" if observation else "追記"
+        _outcome.report_failure(f"{operation}を拒否した: {error.reason}", next_action=error.next_action)
         sys.exit(1)
     except RuntimeError:
         _outcome.report_failure(
-            f"追記中に他プロセスが対象を変更した: {path.name}。指定した本文は反映していない",
+            f"{'再開記録の更新' if observation else '追記'}中に他プロセスが対象を変更した: "
+            f"{path.name}。指定した本文は反映していない",
             next_action="本文を確認し、同じコマンドで再実行する",
         )
         sys.exit(1)
@@ -885,7 +962,7 @@ def cmd_append(
         _outcome.report_success(f"追記前の検証が成立した（--dry-runのため保存していない）: {path.name}")
         _add.print_deferral_candidates([finalized_content["content"]], [path.name], previous=original)
         return
-    _outcome.report_success(f"追記を反映した: {path.name}")
+    _outcome.report_success(f"{'再開記録を更新した' if observation else '追記を反映した'}: {path.name}")
     _add.read_saved_entry_details(
         path,
         expected_body=finalized_content["content"],

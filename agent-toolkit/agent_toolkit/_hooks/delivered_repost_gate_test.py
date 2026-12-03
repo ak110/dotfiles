@@ -299,7 +299,7 @@ def _response(identifier: str, *entries: dict) -> list[dict]:
 def test_pretooluse_notifies_once_per_conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], body: str
 ) -> None:
-    monkeypatch.setattr(session_state, "state_path", lambda _: tmp_path / "state.json")
+    monkeypatch.setattr(session_state, "state_path", lambda _, *, state_root=None: (state_root or tmp_path) / "state.json")
     path = tmp_path / "transcript.jsonl"
     path.write_text(
         "\n".join(
@@ -353,7 +353,7 @@ def test_pretooluse_notifies_once_per_conversation(
 def test_pretooluse_delivery_state(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prefix: list[dict], response: dict, extra: dict, expected: bool
 ) -> None:
-    monkeypatch.setattr(session_state, "state_path", lambda _: tmp_path / "state.json")
+    monkeypatch.setattr(session_state, "state_path", lambda _, *, state_root=None: (state_root or tmp_path) / "state.json")
     path = tmp_path / "transcript.jsonl"
     mixed = _call("Read", "tool", {"file_path": "not visible"})
     mixed["message"]["content"][:0] = response["message"]["content"]
@@ -387,7 +387,7 @@ _EMPTY_WAKE = {"type": "user", "message": {"content": []}}
 def test_pretooluse_notifies_tool_call_after_text_only_response(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, between: list[dict], later: list[dict], expected: bool
 ) -> None:
-    monkeypatch.setattr(session_state, "state_path", lambda _: tmp_path / "state.json")
+    monkeypatch.setattr(session_state, "state_path", lambda _, *, state_root=None: (state_root or tmp_path) / "state.json")
     path = tmp_path / "transcript.jsonl"
     entries = [
         _SEND_NOTICE,
@@ -407,7 +407,7 @@ def test_pretooluse_notifies_tool_call_after_text_only_response(
 
 @pytest.mark.parametrize("required", [False, True])
 def test_pretooluse_reads_only_recent_records(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, required: bool) -> None:
-    monkeypatch.setattr(session_state, "state_path", lambda _: tmp_path / "state.json")
+    monkeypatch.setattr(session_state, "state_path", lambda _, *, state_root=None: (state_root or tmp_path) / "state.json")
     path = tmp_path / "transcript.jsonl"
     prefix = ([_SEND_NOTICE] if required else []) + [_HUMAN, _text("過去" * 500), *_COMPACT]
     path.write_text("".join(json.dumps(entry) + "\n" for entry in prefix), encoding="utf-8")
@@ -434,7 +434,7 @@ def test_pretooluse_reads_only_recent_records(tmp_path: pathlib.Path, monkeypatc
 def test_pretooluse_falls_back_when_new_delivery_contract_has_no_line_ending(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(session_state, "state_path", lambda _: tmp_path / "state.json")
+    monkeypatch.setattr(session_state, "state_path", lambda _, *, state_root=None: (state_root or tmp_path) / "state.json")
     path = tmp_path / "transcript.jsonl"
     prefix = [_HUMAN, *_response("m1", _text("途中の応答" * 50), _call("Read", "tool", {}))]
     path.write_text("".join(json.dumps(entry) + "\n" for entry in prefix), encoding="utf-8")

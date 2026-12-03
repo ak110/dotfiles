@@ -8,6 +8,7 @@ import pytest
 
 from agent_toolkit._atk.wi import add, frontmatter, layout, submit_recovery
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 
 @pytest.fixture(name="notes")
@@ -29,7 +30,7 @@ def test_failed_recovery_waits_for_existing_questions_and_survives_lost_save_res
 ) -> None:
     questions = add.add_entries(
         notes,
-        messages=["# ユーザー固有の判断\n\n対象の利用範囲を確定する。"],
+        messages=[f"# ユーザー固有の判断\n\n対象の利用範囲を確定する。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"],
         target_repo="github.com/example/product",
         source="agent",
         now=datetime.datetime.now(datetime.UTC),

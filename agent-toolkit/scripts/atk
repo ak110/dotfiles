@@ -4,6 +4,14 @@ SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(cd "$(dirname "${SELF}")/.." && pwd)"
 SCRIPT="${SCRIPT_DIR}/agent_toolkit/atk.py"
 
+LAUNCHER="$HOME/.local/bin/atk-launcher"
+case "$OSTYPE" in
+msys* | cygwin*) LAUNCHER="${USERPROFILE:-$HOME}/.local/bin/atk-launcher.exe" ;;
+esac
+if [ -x "$LAUNCHER" ]; then
+    exec "$LAUNCHER" "$SCRIPT_DIR" --prepare-if-missing "$SCRIPT" "$@"
+fi
+
 case "$OSTYPE" in
 msys* | cygwin*) CACHE="${LOCALAPPDATA:-${USERPROFILE}/AppData/Local}/agent-toolkit/Cache/launch-uv-cache" ;;
 *) CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/agent-toolkit/launch-uv-cache" ;;

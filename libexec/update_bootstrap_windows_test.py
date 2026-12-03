@@ -15,6 +15,28 @@ import pytest
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _PS = shutil.which("powershell.exe") or shutil.which("pwsh")
 
+
+@pytest.mark.skipif(_PS is None, reason="PowerShellが利用できない")
+def test_stage_command_line_quotes_empty_quotes_and_trailing_backslash() -> None:
+    assert _PS is not None
+    result = subprocess.run(
+        [
+            _PS,
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            r""". './libexec/update_stage_job.ps1'; ConvertTo-WindowsCommandLine @('', 'a"b', 'C:\space path\')""",
+        ],
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=30,
+    )
+    assert result.stdout.strip() == r'''"" "a\"b" "C:\space path\\"'''
+
+
 # 同じ代用品で、PowerShellの実Process起動・待機・子孫回収まで通す。
 _NATIVE_SOURCE = r"""
 using System;
@@ -309,6 +331,91 @@ def test_bootstrap_entry_prepares_python(
     else:
         assert result.returncode == 0, result.stdout + result.stderr
         assert result.stdout.strip() == "managed-python"
+
+
+@pytest.mark.skipif(_PS is None, reason="PowerShellがない")
+@pytest.mark.parametrize("probe", ["ready", "missing", "alias"])
+def test_bootstrap_does_not_reinstall_resolvable_exact_python(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, probe: str
+) -> None:
+    bootstrap = tmp_path / "update_bootstrap.ps1"
+    shutil.copyfile(_ROOT / "libexec/update_bootstrap.ps1", bootstrap)
+    (tmp_path / "locking_process.ps1").write_text(
+        "function Get-CimInstance {}\nfunction Get-PytoolsEnvLockingProcess {}\nfunction Invoke-PytoolsMediaRemoteStop {}\n",
+        encoding="utf-8-sig",
+    )
+    (tmp_path / "update_stage.ps1").write_text(
+        r"""
+$script:stageInterrupted = $false
+function Write-UpdateError { param($Message) [Console]::Error.WriteLine($Message) }
+function Invoke-UpdateStage {
+    param($Name,$Classification,$Seconds,$Program,$Arguments,[switch]$Probe,[scriptblock]$Run)
+    $call = $Arguments -join ' '
+    Add-Content -LiteralPath $env:CALLS -Value $call
+    switch -Wildcard ($call) {
+        'python dir' { $script:lastStageOutput = $env:PYTHON_ROOT }
+        'python list *--only-downloads*' { $script:lastStageOutput = '[{"key":"cpython-3.15.2-windows-x86_64-none"}]' }
+        'python list *--only-installed*' {
+            $script:lastStageOutput = if ($env:CASE -eq 'missing') { '[]' } else {
+                ConvertTo-Json -InputObject @(@{key='cpython-3.15.2-windows-x86_64-none';path=$env:PYTHON_PROBE_PATH}) -Compress
+            }
+        }
+        'python install cpython-3.15.2' {
+            $script:bootstrapFailures += @{title=$Name; detail='exit=1'; saved=$false}
+            [Console]::Error.WriteLine('failed to remove directory: Access denied (os error 5)')
+            return 1
+        }
+        'python find *3.15' { $script:lastStageOutput = $env:PYTHON_RUNTIME_PATH }
+    }
+    return 0
+}
+""",
+        encoding="utf-8-sig",
+    )
+    uv = tmp_path / "uv-stub"
+    uv.touch()
+    python_root = tmp_path / "managed"
+    installed = python_root / "cpython-3.15.2-windows-x86_64-none" / "python.exe"
+    installed.parent.mkdir(parents=True)
+    if probe != "missing":
+        installed.touch()
+    read_path = installed if probe != "alias" else tmp_path / "python.exe"
+    last_path = installed if probe == "ready" else tmp_path / "previous-python.exe"
+    report = tmp_path / "report.json"
+    calls = tmp_path / "calls"
+    for key, value in {
+        "CALLS": calls,
+        "CASE": probe,
+        "LOCALAPPDATA": tmp_path,
+        "PYTHON_ROOT": python_root,
+        "PYTHON_PROBE_PATH": read_path,
+        "PYTHON_RUNTIME_PATH": last_path,
+        "UPDATE_DOTFILES_BOOTSTRAP_REPORT": report,
+    }.items():
+        monkeypatch.setenv(key, str(value))
+    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
+    assert _PS is not None
+    result = subprocess.run(
+        [str(_PS), "-NoProfile", "-File", str(bootstrap), str(uv), "-PrintPython"],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=20,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == str(last_path)
+    operations = calls.read_text(encoding="utf-8-sig").splitlines()
+    assert operations[-1] == "python find --no-cache 3.15"
+    assert "python list cpython-3.15 --only-installed --managed-python --output-format json" in operations
+    assert not any(operation.startswith("python find") and "3.15.2" in operation for operation in operations)
+    assert ("python install cpython-3.15.2" in operations) == (probe != "ready")
+    if probe == "ready":
+        assert not report.exists()
+        assert "os error 5" not in result.stderr
+    else:
+        assert json.loads(report.read_text(encoding="utf-8-sig"))[0]["detail"] == "exit=1"
+        assert "os error 5" in result.stderr
 
 
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")

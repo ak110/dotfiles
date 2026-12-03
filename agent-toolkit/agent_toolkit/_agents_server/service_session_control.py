@@ -14,9 +14,10 @@ from typing import TYPE_CHECKING, Any
 from mcp.types import CallToolRequestParams, CallToolResult, InputRequiredResult, TextContent
 from pydantic import TypeAdapter
 
-from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import (
+    api_credits,
     lane_recovery,
+    launch_requests,
     manager_start,
     mcp_tools,
     plugin_root,
@@ -24,6 +25,7 @@ from agent_toolkit._agents_server import (
     service_transport,
     service_turns,
 )
+from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import public_start_response
 from agent_toolkit._agents_server.service_force import (
@@ -36,7 +38,12 @@ from agent_toolkit._agents_server.service_force import (
 )
 from agent_toolkit._agents_server.service_handoff import ServiceHandoff
 from agent_toolkit._agents_server.service_session_move import ServiceSessionMove, _caller_payload, _restore_caller
-from agent_toolkit._agents_server.service_start_requests import HANDOFF_FAILED, StartRequests, handoff_completed_error
+from agent_toolkit._agents_server.service_start_requests import (
+    StartRequests,
+    handoff_completed_error,
+    handoff_failure_diagnostics,
+    note_start_result,
+)
 from agent_toolkit._agents_server.shared_layout import valid_session_id
 from agent_toolkit._common import runtime_environment, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
@@ -51,6 +58,28 @@ if TYPE_CHECKING:
 _RESULT = TypeAdapter(CallToolResult | InputRequiredResult)
 _OWNER_PROBE_SECONDS = 10.0
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
+
+
+def _with_caller_root(result: Any, caller: AgentsServerManager) -> Any:
+    if not isinstance(result, CallToolResult) or result.is_error or result.structured_content is None:
+        return result
+    content = result.structured_content
+    if "root_session_id" not in content:
+        return result
+    root, _writer = caller.status_owner()
+    if content["root_session_id"] == root:
+        return result
+    public = dict(content)
+    if root is None:
+        public.pop("root_session_id")
+    else:
+        public["root_session_id"] = root
+    return result.model_copy(
+        update={
+            "structured_content": public,
+            "content": [TextContent(type="text", text=json.dumps(public, ensure_ascii=False))],
+        }
+    )
 
 
 def _show_handoff(
@@ -80,23 +109,25 @@ def _show_handoff(
 
 
 async def _forward_call(target: dict, operation: str, params: CallToolRequestParams, arguments: dict) -> Any:
+    mutation = params.name in {"send_message", "kill"}
     try:
         return await service_rpc.request(
             target,
             operation,
             {**arguments, "params": params.model_dump(by_alias=True, exclude_none=True)},
-            mark_unsent=params.name == "send_message",
+            mark_unsent=mutation,
         )
     except service_rpc.RequestNotSentError as error:
-        if params.name != "send_message" and error.next_action is None:
+        if not mutation and error.next_action is None:
             raise
         raise service_rpc.unsent_call(params.name, error) from error
     except (OSError, EOFError, RuntimeError) as error:
-        if params.name != "send_message":
+        if not mutation:
             raise
+        status = "追送の配送成否" if params.name == "send_message" else "停止の成否"
         raise ActionableError(
-            f"追送の配送成否は未確定です: {type(error).__name__}: {error}",
-            next_action="同じ指示を直ちに再送せず、showや受信側の記録で配送を確かめる",
+            f"{status}は未確定です: {type(error).__name__}: {error}",
+            next_action="同じ操作を再送せず、showや受信側の記録で成否を確かめる",
         ) from error
 
 
@@ -116,7 +147,8 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
         key = packet["source"] + ":" + packet["parent"]
         if key in self._contexts:
             return
-        with runtime_environment.bind(_restore_caller(packet["caller"])):
+        source = _restore_caller(packet["caller"])
+        with runtime_environment.bind(source):
             async with self.managers.scope(
                 CallToolRequestParams(name="list", arguments={}),
                 identifier_override=packet["parent"],
@@ -125,6 +157,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                     for identifier, value in self.projections._codec.decode(packet[field]).items():
                         getattr(manager, attribute).setdefault(identifier, value)
                 await manager.save_control_state()
+                api_credits.merge_caller_observations(source.credit_shortages)
                 self._contexts.add(key)
 
     async def disconnect(self, identifier: str) -> None:
@@ -390,7 +423,10 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                     next_action="MCP接続元の会話IDを確認する。会話IDを提供できないホストは同期のstartを使う",
                 )
             return await self.start_requests.call(owner, params, self._start_detached)
-        async with self.managers.scope(params, transfer=transfer) as manager, contextlib.AsyncExitStack() as scopes:
+        async with self.managers.scope(params) as caller_manager, contextlib.AsyncExitStack() as scopes:
+            manager = caller_manager
+            if transfer is not None:
+                manager = await scopes.enter_async_context(self.managers.scope(params, transfer=transfer))
             parent = next(key for key, item in self.managers.conversations.items() if item.manager is manager)
             arguments = params.arguments or {}
             identifier = arguments.get("session_id")
@@ -445,8 +481,9 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                             else await operation
                         )
                     if not value.get("move_required"):
-                        result = mcp_tools.relay_result(
-                            params.name, _RESULT.validate_python(value["result"]), owner, self.target
+                        result = _with_caller_root(
+                            mcp_tools.relay_result(params.name, _RESULT.validate_python(value["result"]), owner, self.target),
+                            caller_manager,
                         )
                         return (
                             _show_handoff(result, origin, identifier, attempt, registered) if params.name == "show" else result
@@ -500,7 +537,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
             if show_local and isinstance(identifier, str):
                 selected = mcp_tools._SELECTED_MANAGER.set(manager)
                 try:
-                    shown = await mcp_tools.mcp._call_registered_tool(context, params)
+                    shown = _with_caller_root(await mcp_tools.mcp._call_registered_tool(context, params), caller_manager)
                     return _show_handoff(shown, origin, identifier, attempt, registered)
                 finally:
                     mcp_tools._SELECTED_MANAGER.reset(selected)
@@ -688,14 +725,18 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                                 "model_type": response["model_type"],
                             }
                         elif response["status"] == "failed":
-                            handoff_record["diagnostics"] = [HANDOFF_FAILED]
+                            handoff_record["diagnostics"] = handoff_failure_diagnostics(response)
                         else:
                             return
                         handoff_record.pop("candidate", None)
                         handoff_record["state"] = "started" if published else "failed"
                         await self.start_requests.update_handoff(predecessor, handoff_record)
 
+                    resolved_documents: list[pathlib.Path] = []
                     with (
+                        launch_requests.ON_TASK_DOCUMENT_RESOLVED.set(
+                            resolved_documents.append if params.name == "start" else None
+                        ),
                         manager_start.START_RESOURCE_GUARD.set(guard if epoch is not None else None),
                         manager_start.HANDOFF_RESERVE.set(reserve_handoff if isinstance(predecessor, str) else None),
                         manager_start.HANDOFF_CANDIDATE.set(record_candidate if isinstance(predecessor, str) else None),
@@ -707,11 +748,23 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                             result = await self._force_dispatch(force_id, float(arguments.get("timeout", 270)), operation)
                         else:
                             result = await operation
+                    if params.name in {"show", "send_message"} and manager is not caller_manager:
+                        result = _with_caller_root(result, caller_manager)
                     if handoff_record and isinstance(predecessor, str) and handoff_record["state"] == "pending":
                         handoff_record["state"] = "unknown"
                         await self.start_requests.update_handoff(predecessor, handoff_record)
                     if params.name == "show" and isinstance(identifier, str):
                         return _show_handoff(result, origin, identifier, attempt, registered)
+                    if params.name == "start":
+                        if isinstance(result, CallToolResult):
+                            origin.last_start_rejection, result = note_start_result(
+                                origin.last_start_rejection,
+                                arguments,
+                                result,
+                                resolved_role=resolved_documents[-1] if resolved_documents else None,
+                            )
+                        else:
+                            origin.last_start_rejection = None
                     if params.name == "start" and isinstance(result, CallToolResult) and not result.is_error:
                         details = result.structured_content or {}
                         successor = details.get("session_id")

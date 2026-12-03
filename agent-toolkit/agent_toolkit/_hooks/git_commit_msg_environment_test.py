@@ -166,7 +166,7 @@ def _pre_commit(case: HookEnvironment) -> None:
     run_git(repository, "config", "core.hooksPath", "original hooks")
     directory = pathlib.Path(case.environment[commit_hook_environment.HOOKS_ENV])
     original_environment = commit_hook_environment.original_environment(directory, case.environment)
-    run_git(repository, "hook", "run", "pre-commit", env=original_environment)
+    run_git(repository, "commit", "--allow-empty", "-m", "比較用", env=original_environment)
     observed = json.loads((repository / "observed.json").read_text(encoding="utf-8"))
     assert {key: observed[key] for key in _SEARCH_KEYS[:-1]} == {key: case.expected[key] for key in _SEARCH_KEYS[:-1]}
     case.expected = observed
@@ -416,6 +416,56 @@ def test_claude_session_hooks_require_environment(claude_session: ClaudeSession)
         )
         assert broken.returncode != 0 and "local-hook" not in broken.stdout + broken.stderr
     assert git_output(session.repository, "rev-parse", "HEAD") == head
+
+
+def test_updated_claude_hook_keeps_session_started_before_cache_move(claude_session: ClaudeSession) -> None:
+    session = claude_session
+    result = _session_git(
+        session.repository,
+        session.env_file,
+        session.environment,
+        *session.commit,
+        command=('unset AGENT_TOOLKIT_COMMIT_CLAUDE_LAUNCH_CACHE AGENT_TOOLKIT_COMMIT_CLAUDE_NATIVE; exec git "$@"'),
+    )
+    _assert_session_commit(result, session.distribution)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="実行ファイルの代わりにPOSIXシェルを使い、Gitから受け取った引数を観測する")
+@pytest.mark.parametrize("host", ("claude", "codex"))
+def test_managed_git_hook_runs_native_launcher(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str) -> None:
+    root = tmp_path / "plugin root"
+    for name in ("scripts/launch.py", "agent_toolkit/_hooks/git_commit_msg.py"):
+        path = root / name
+        path.parent.mkdir(parents=True)
+        path.touch()
+    launcher = tmp_path / "atk-launcher"
+    launcher.write_text('#!/bin/sh\nif [ "$4" = commit-msg ]; then printf \'%s\\n\' "$@" >&2; fi\n', encoding="utf-8")
+    launcher.chmod(0o755)
+    monkeypatch.setattr(commit_hook_environment.native_launch, "native_launcher", lambda: launcher)
+    directory = tmp_path / "fixed hooks"
+    if host == "claude":
+        settings = commit_hook_environment.install_claude(directory, root)
+    else:
+        commit_hook_environment.install(directory, root)
+        settings = ""
+    for event in ("pre-commit", "commit-msg"):
+        source = (directory / event).read_text(encoding="utf-8")
+        assert commit_hook_environment.is_forwarder(event, directory, source)
+        assert not commit_hook_environment.is_forwarder("post-commit", directory, source)
+    repo = init_repository(tmp_path / "repo with space")
+    run_git(repo, "config", "core.hooksPath", directory.as_posix())
+    env_file = tmp_path / "session.env"
+    env_file.write_text(settings, encoding="utf-8")
+    result = _session_git(repo, env_file, dict(os.environ), "commit", "--allow-empty", "-m", "with space")
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.splitlines() == [
+        root.as_posix(),
+        "agent_toolkit/_hooks/git_commit_msg.py",
+        directory.as_posix(),
+        "commit-msg",
+        repo.as_posix(),
+        ".git/COMMIT_EDITMSG",
+    ]
 
 
 @pytest.mark.parametrize("workspace", ("pytest", fixture_commit_scope.REVIEW_HISTORY))

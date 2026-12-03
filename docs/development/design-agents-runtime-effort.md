@@ -1,6 +1,6 @@
 # 同じ委譲会話のeffort変更の設計記録
 
-通常委譲の文脈を保ちながら推論量を調整するため、`atk agents effort up|down [session_id]`を使う。
+通常委譲のコンテキストを保ちながら推論量を調整するため、`atk agents effort up|down [session_id]`を使う。
 実行時の判断基準は`agent-toolkit/skills/delegate/references/model-settings.md`「同じ会話のeffortの上げ下げ」が所有する。
 engine/modelの変更は[引き継ぎ起動](design-agents-runtime-handoff-resume.md)で別の会話へ移す。
 規範の受信量で変更を案内した仕組みは2026年11月20日に撤去した（削除前の撤去台帳`docs/development/removed-mechanisms-hooks.md`。読み方は[索引](index.md)）。
@@ -21,12 +21,12 @@ review系の開始値はmediumを保ち、通常委譲として相対操作を�
 
 ## 所有MCPと次のturn
 
-CLIは有限期限の要求を既存のsession登録領域へ書き、所有MCPの監視loopが処理する。
+CLIは期限付きのリクエストを既存のsession登録領域へ書き、所有MCPの監視loopが処理する。
 新しいdaemonや別の公開モデル変更APIは加えない。
 
-要求の保存前に、登録簿の`effort_receiver`宣言と`processes`先頭の所有者、現在のPID世代の一致を検証する。
+リクエストの保存前に、登録簿の`effort_receiver`宣言と`processes`先頭の所有者、現在のPID世代の一致を検証する。
 ディスク上のコード更新だけでは、旧Managerの稼働コードは変わらない。
-宣言の欠落、未対応の形式、所有者や世代の不一致では要求を保存せず、`request_sent: false`と安全な更新・再起動の案内を返す。
+宣言の欠落、未対応の形式、所有者や世代の不一致ではリクエストを保存せず、`request_sent: false`と安全な更新・再起動の案内を返す。
 fork後には親の宣言を引き継がない。
 送信後の応答喪失は従来の有限期限で扱い、現在値を照会して自動再送しない。
 

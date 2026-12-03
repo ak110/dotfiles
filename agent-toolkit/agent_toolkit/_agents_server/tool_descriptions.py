@@ -81,6 +81,7 @@ SEND_MESSAGE_PROMPT_DESCRIPTION = parameter_description(
 
 SEND_MESSAGE_TIMEOUT_DESCRIPTION = parameter_description(
     "継続要求の配送結果が確定するまでの待機上限秒数。省略時は270秒。委譲先の応答生成の完了は待たない。0以下は受理しない。"
+    "時間超過で配送が不明な場合は、同じ本文を送る前にshowなどで状態を確かめる。"
 )
 
 SEND_MESSAGE_INSTRUCTION_DESCRIPTION = parameter_description(
@@ -156,9 +157,10 @@ MODE_DESCRIPTION = parameter_description(
     "読取ツールが管理するキャッシュ・状態・保存出力はこの対象外。"
     "読取手段（Gitの読取照会、rg・find、ファイル読取、読取MCP）で調べ、環境作成・権限拡大・再委譲はしない。"
     "許可された代替手段を試しても外部の前提が足りない単位だけ、その手段・結果・再開条件を返す。"
-    "委譲元の文脈へは結果の要約だけが入る。\n"
+    "委譲元のコンテキストへは結果の要約だけが入る。\n"
     "write: 委譲先はファイルの読取・検索・作成・編集だけを行う。\n"
-    "shell: 読み取り専用の制約は課さないため、対象を変更するコマンドも実行する。委譲元の文脈へは終了状態と要約だけが入る。"
+    "shell: 読み取り専用の制約は課さないため、対象を変更するコマンドも実行する。"
+    "委譲元のコンテキストへは終了状態と要約だけが入る。"
 )
 
 
@@ -190,7 +192,7 @@ PROMPT_DESCRIPTION = parameter_description(
 
 
 WHOLE_CONTRACT_PATH_DESCRIPTION = parameter_description(
-    "task・delegateで受理し、自由本文のexplore・write・shellとhandoff_fromでは指定しない。"
+    "task・delegateで使う。自由本文のexplore・write・shellでは無視して警告し、handoff_fromとの併用は受理しない。"
     "担当へ参照を配送する全体作業契約の記録の絶対パス。"
     "役割指定taskでは内部の起動設定を判別せず渡せ、軽量役割のtaskは指定値を参照せず、契約本文・専用記録を追加しない。"
     "初回を含む通常起動では、呼出側が保持する現行の全体作業契約の絶対パスを指定する。"
@@ -319,6 +321,7 @@ START_DESCRIPTION = "\n".join(
         "| `write` | 確定した文章の起草と小規模な定型書込 | `prompt` | 軽量起動、冒頭の使用条件で `write` |",
         "| `shell` | コマンド実行と結果の要約 | `command`・`summary_policy` | 軽量起動、`chores_fast` |",
         "",
+        "軽量起動に`whole_contract_path`が含まれていた場合は、参照せず、その旨を`warnings`へ返す。",
         "modeを省き、役割文書なしでpromptとwhole_contract_pathを渡すと`delegate`、それ以外は`task`。",
         "",
         "通常起動の委譲先へは委譲先向けの共通の手順が届く。"

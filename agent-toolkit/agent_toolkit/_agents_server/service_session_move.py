@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from mcp.types import CallToolRequestParams
 
-from agent_toolkit._agents_server import service_rpc, service_state, service_turns
+from agent_toolkit._agents_server import api_credits, service_rpc, service_state, service_turns
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_move_source import MoveSource
 from agent_toolkit._common import runtime_environment, session_registry
@@ -269,6 +269,7 @@ class ServiceSessionMove:
                     )
                     if not transferred:
                         raise RuntimeError("登録簿の所有が移譲元と一致しません。旧結果を保持します")
+                    api_credits.merge_caller_observations(caller.credit_shortages)
                     manager.sessions[identifier] = session
                     manager._service_paused.add(identifier)
                     session.publish_registry = True

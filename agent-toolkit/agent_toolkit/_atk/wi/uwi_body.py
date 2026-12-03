@@ -85,6 +85,27 @@ def strip_unanswered_uwi_wrapper(body: str) -> str:
     return body
 
 
+def require_question_grounds(message: str, *, source: object, question_type: object) -> None:
+    """由来のある質問に、ユーザー固有の点と代われない理由があることを確かめる。  pyfltr: allow-comment"""
+    if not isinstance(source, str) or not source.strip() or question_type == "report":
+        return
+    prose = _markdown_headings.without_literal_blocks(message)
+    material = _markdown_headings.last_h2_section_lines(prose, "判断材料") or []
+    missing = []
+    for label in ("ユーザーにしか決められない点", "エージェントが代われない理由"):
+        prefix = f"{label}:"
+        if not any(
+            line.strip().removeprefix("- ").startswith(prefix) and line.strip().removeprefix("- ")[len(prefix) :].strip()
+            for line in material
+        ):
+            missing.append(prefix)
+    if missing:
+        raise WebInputError(
+            "判断材料に値がある行が必要です: " + "、".join(missing),
+            next_action="agent-toolkit:confirm-with-userの「確認要否の判定」で根拠を確かめて2行を書く。書けなければUWIにせず判断と結果を報告する",
+        )
+
+
 def question_opening(body: str) -> str:
     body = strip_unanswered_uwi_wrapper(body)
     end = next(

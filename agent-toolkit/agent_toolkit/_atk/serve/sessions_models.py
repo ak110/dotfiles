@@ -13,6 +13,7 @@ from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve import session_watch
 from agent_toolkit._common import message_format, session_conversation_rows, session_cost_slim
+from agent_toolkit._common.send_to_user import UNKNOWN_DELIVERY_ACTION
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._atk.serve.sessions_remote import RemoteSessionClient
@@ -49,20 +50,6 @@ def read_record_tail(path: pathlib.Path) -> tuple[bytes, int]:
 
 
 SUBSCRIBER_QUEUE_SIZE = 16
-
-
-# SSH接続時に共通付与するオプション。鍵認証失敗時にパスワードプロンプトでハングしないようにする。
-SSH_BASE_OPTIONS = ("-o", "BatchMode=yes")
-
-
-SSH_WATCH_OPTIONS = (
-    "-o",
-    "ConnectTimeout=5",
-    "-o",
-    "ServerAliveInterval=10",
-    "-o",
-    "ServerAliveCountMax=3",
-)
 
 
 STDERR_EXCERPT_MAX_CHARS = _atk_serve_remote.STDERR_EXCERPT_MAX_CHARS
@@ -178,6 +165,8 @@ def _report_status(event: session_record_format.SessionEvent | None) -> str:
     data = _json_object(text)
     if data is not None and data.get("ok") is True:
         return "delivered"
+    if UNKNOWN_DELIVERY_ACTION in text:
+        return "unknown"
     if any(message in text for message in _REPORT_UNAVAILABLE):
         return "unavailable"
     if data is not None or (event.detail or {}).get("is_error") is True or text.startswith("Permission denied"):
@@ -309,6 +298,7 @@ class SessionsState:
 
     host_status: dict[str, str] = dataclasses.field(default_factory=dict)
     clients: dict[str, RemoteSessionClient] = dataclasses.field(default_factory=dict)
+    rpc_timeouts: dict[tuple[str, str], tuple[float, int]] = dataclasses.field(default_factory=dict)
     tasks: list[asyncio.Task[None]] = dataclasses.field(default_factory=list)
 
     record_watch: session_watch.RecordWatch | None = None

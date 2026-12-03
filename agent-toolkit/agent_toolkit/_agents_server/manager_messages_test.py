@@ -453,6 +453,51 @@ async def test_send_message_timeout_reports_undetermined_delivery(
         with pytest.raises(TimeoutError, match="send_message timed out: claude-blocking; delivery is undetermined") as raised:
             await manager.send_message(session.session_id, "継続", timeout=0.01)
         assert "atk agents wait" in _actionable_message(raised.value)
+        assert "`show`" in _actionable_message(raised.value)
+        assert "未配送と確かめられた場合だけ" in _actionable_message(raised.value)
+
+
+@pytest.mark.asyncio
+async def test_send_message_timeout_after_delivery_returns_confirmed_outcome(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _manager_with_fake("codex") as (manager, backend):
+        predecessor = state.SessionState("thread-delivered", str(tmp_path), engine="codex", label="続き")
+        predecessor.turn_id = "turn-1"
+        manager.sessions[predecessor.session_id] = predecessor
+
+        async def persist_after_send() -> None:
+            if backend.send_calls:
+                await asyncio.Event().wait()
+
+        with monkeypatch.context() as delayed:
+            delayed.setattr(predecessor, "drain_registration", persist_after_send)
+            response = await manager.send_message(predecessor.session_id, "継続", timeout=0.05)
+        assert response["delivery"] == "steered" and backend.send_calls == 1
+        assert response["warnings"][0]["scope"] == "post-delivery"
+
+
+@pytest.mark.asyncio
+async def test_send_message_timeout_does_not_confirm_ambiguous_delivery(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _manager_with_fake("codex", "reply_ambiguous") as (manager, backend):
+        predecessor = state.SessionState("ambiguous-delivery", str(tmp_path), engine="codex")
+        _complete(predecessor)
+        manager.sessions[predecessor.session_id] = predecessor
+
+        async def persist_after_send() -> None:
+            if backend.send_calls:
+                await asyncio.Event().wait()
+
+        with monkeypatch.context() as delayed:
+            delayed.setattr(predecessor, "drain_registration", persist_after_send)
+            with pytest.raises(TimeoutError, match="delivery is undetermined") as raised:
+                await manager.send_message(predecessor.session_id, "継続", timeout=0.05)
+        assert backend.send_calls == 1
+        message = _actionable_message(raised.value)
+        assert "配送結果は確定" not in message
+        assert "`show`" in message and "未配送と確かめられた場合だけ" in message
 
 
 @pytest.mark.asyncio

@@ -218,10 +218,10 @@ def test_initial_list_scans_metadata_then_reads_displayed_messages(
 
 @pytest.mark.asyncio
 async def test_concurrent_list_requests_share_one_listing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """同時に届いた一覧の要求は、進行中の1回の取得（ローカルの走査とリモートの取得）の結果を共有する。
+    """同時に届いた一覧リクエストは、進行中のローカル・リモートの取得結果を共有する。  pyfltr: allow-comment
 
-    要求ごとに取得すると同じ重い走査がスレッドで重なり、GILを奪い合って他の画面の要求まで遅れる。
-    リモートホストへの要求も常駐接続の上で順に処理され、後の要求ほど待たされる。
+    リクエストごとに取得すると同じ重い走査がスレッドで重なり、GILを奪い合って他の画面のリクエストまで遅れる。
+    リモートホストからの取得は常駐接続を使い、順に処理する。
     """
     _claude_record(tmp_path)
     runner, remote_calls = _runner_returning(

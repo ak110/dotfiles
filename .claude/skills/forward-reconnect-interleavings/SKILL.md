@@ -1,5 +1,5 @@
 ---
-verified-digest: 91d871c69f780082f2ad90d707b44005578a51a12071cb0ed2a1450751edee4f
+verified-digest: 4cdcef00a7070f7009aa3ea5f416efa1b84b25ef7450bd42b9339318ebfc9c20
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -26,7 +26,7 @@ verifies:
 cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py
 ```
 
-- 3シナリオで合計90通りを列挙し、2026年12月1日のLinux（負荷平均11の共有環境）で合計1〜2秒かかる。
+- 6シナリオで合計200通りを列挙する。
   通常の試験（`make test`、CI）にも全件で入る。
 - 出力はシナリオごとに、順序の数、所要、終了コードと起動の回数の分布、違反した性質と最初の反例（手順の列）である。
 
@@ -36,6 +36,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 | --- | --- | --- |
 | 転送プロセス | `forwarder.connect` | `service_transport.connect`（`forward`の接続と、`ensure_service`のping） |
 | 転送プロセス | `forwarder.startup-lock` | `ensure_service`の`startup.lock`の取得（`file_lock.acquire_lock`） |
+| 転送プロセス | `forwarder.process-exit` | 接続拒否後に、閉じた公開先の終了または別の世代の公開を待つ |
 | 転送プロセス | `forwarder.receive-eof` | 接続先が接続を閉じたことによる`bridge.receive`の終了 |
 | 新世代B | `B.start`、`B.publish`、`B.close`、`B.exit` | 別の会話の起動による予約とready、`GenerationRegistry.publish`、`service.run`の受付終了とプロセス終了 |
 | 旧世代A | `A.close`、`A.retire`、`A.exit` | `service.run`の受付終了と接続の切断、`finally`の`GenerationRegistry.retire`、プロセス終了 |
@@ -48,7 +49,11 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
   - `switch`: `B.start`、`B.publish`、`A.close`、`A.retire`、`A.exit`。
     `service.run`は公開後のredirectとackの後に接続口を閉じ、`finally`で退役を記録してから終了する。
   - `shutdown`: `holder.acquire`、`A.close`、`A.exit`、`holder.release`（WI 20261130-021716-001の順序）。
+  - `unlocked-shutdown`: 起動ロックを別の処理が保持しない状態で、`A.close`の後に`A.exit`が生じる。
+  - `late-publish`: Bの準備後、`A.close`と`A.exit`の間にBが公開される。
+    旧コードを再予約せず、新しい公開先へ切り替える。
   - `switch-shutdown`: `switch`の後に`holder.acquire`、`B.close`、`B.exit`、`holder.release`。
+  - `new-style-switch-shutdown`: `switch-shutdown`と同じ順序で、切替後にホスト要求への応答が無い。
 - 前提:
   - 配布ルートRから計算するコード識別子はAである（`code_identity`を固定する）。
     Bの登録簿のrootはRで、Bの実際のコードは別の場所にある（同じ版でコードが異なる開発中の配布物と、WIの順序固定の再現と同じ形）。
@@ -56,8 +61,9 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
   - プロセス、接続口、`_launch_service`は代用する。
     起動は同期的にreadyを書き、直後のpingに応答する。
     公開を見送る経路（`DEFER_PUBLISH_ENV`）で動かすため、起動した代替サービスの公開は列挙しない。
-  - 接続のたびにホストの成功したinitializeを送り直し、その応答で進捗が進む（旧方式の接続）。
-    `attach`の送り直しと受信の本体は代用する。
+  - 通常の場面では、接続後のホスト要求への応答で進捗が進む場合を模擬する。
+    `new-style-switch-shutdown`では、成功したinitializeの再送もホスト要求への応答も無い場合を模擬し、進捗を加えない。
+    `attach`と受信の本体、終了を待つ間の実時間は代用する。
   - 接続先が接続を閉じず、残る出来事も無ければ、ホストの入力終了で転送プロセスを終える。
   - 範囲は、旧世代1つ、新世代1つ、別の処理による起動ロックの保持1回、転送プロセス1つである。
 
@@ -68,7 +74,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 | 性質 | 破れた時の害 |
 | --- | --- |
-| 性質1（退役したコードを予約しない）: 受付先が公開済みで接続できる間、転送プロセスは代替サービスを起動しない。`switch`では、Aを再予約せず（登録簿のAのepochがBを超えない）、再接続先と最後の受付先はBである | 退役した旧コードが稼働中の新世代から受付先を取り戻し、新旧の世代が並行して受け付ける |
+| 性質1（退役したコードを予約しない）: 受付先が公開済みで接続できる間、転送プロセスは代替サービスを起動しない。`switch`と`late-publish`では、Aを再予約せず（登録簿のAのepochがBを超えない）、再接続先と最後の受付先はBである | 退役した旧コードが稼働中の新世代から受付先を取り戻し、新旧の世代が並行して受け付ける |
 | 性質2（閉じた公開先からの復旧）: 受付先が接続口を閉じて終了した後は、転送プロセスは代替サービスを1回だけ起動し、その代替へ接続する | 公開先の終了で、その会話の`agents_server`のツールが全て使えなくなる |
 | 性質1・2共通: 転送プロセスは終了コード0で終わる | 同上 |
 | 性質3（停止しない）: 転送プロセスが待つ出来事も、環境の次の出来事も無い状態に至らない | 転送プロセスが応答を返さず止まる |
@@ -77,14 +83,16 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 ## 結果
 
-2026年12月1日（commit `01e31f5c1`の`service_forward.py`）の結果。
-全シナリオで違反は無い。
+同期した版では、全シナリオで違反は無い。
 
 | シナリオ | 順序の数 | 結果の分布 |
 | --- | --- | --- |
 | `switch` | 6 | 全て終了コード0、起動なし |
 | `shutdown` | 6 | 全て終了コード0、起動1回 |
+| `unlocked-shutdown` | 4 | 全て終了コード0、起動1回 |
+| `late-publish` | 28 | 全て終了コード0、起動なし |
 | `switch-shutdown` | 78 | 全て終了コード0、起動1回 |
+| `new-style-switch-shutdown` | 78 | 全て終了コード0、起動1回 |
 
 検査が働くことは、作業ツリーのコードへ次の変異を一時的に適用して確かめてから戻した。
 
@@ -94,11 +102,9 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 - 公開先が生存していればそこへ接続し、生存していなければ公開先のrootから`ensure_service`を呼ぶ変異は、接続前の再試行が補うため違反にならない（現在のコードと同じ結果になる変異）。
 - 変異を戻した後、全シナリオで違反なしの結果へ戻ったことを確かめた。
 
-範囲の外で観測した既存の挙動（修正前のコードでも終了コード1になる順序がある）:
-
-- 起動ロックを保持する処理が無いまま公開先が接続口を閉じ、終了までの間に転送プロセスが接続を試す順序（`A.close`、`A.exit`だけのシナリオ）では、5通り中2通りで終了コード1になる。
-  `ensure_service`が生存中の公開先を返し、接続前の再試行も同じ公開先を返すためである。
-- 接続のたびに進捗が進まない場合（新方式の接続でホストの要求が無いまま2回切り替わる）、`switch-shutdown`の2回目の切断で`forward`の「応答の無いまま繰り返し終了」の判定が働き、終了コード1になる順序がある。
+追加の3場面は、接続口の閉鎖後に起動ロックを保持する処理がいない場合、起動を試す間に公開先が進む場合、世代切替後にホスト要求への応答がない場合を扱う。
+修正前のコードでは、`unlocked-shutdown`で生存中の相手へ再び接続し、`new-style-switch-shutdown`で無進捗の判定が働いて終了コード1になる順序があった。
+接続口の閉鎖後に旧rootから再予約すると、`late-publish`では接続できるBがあっても退役したAが再び起動する。
 
 ## 欠陥と検証の誤りの区別
 

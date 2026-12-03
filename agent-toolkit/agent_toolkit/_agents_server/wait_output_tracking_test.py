@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import pathlib
+import time
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import responses, resume_waits, state, turn_state, wait_output_tracking
+from agent_toolkit._agents_server import responses, resume_waits, state, turn_state, wait_file, wait_output_tracking
 from agent_toolkit._common import session_registry
 
 
@@ -277,6 +279,75 @@ def test_child_session_collected_by_agents_wait_output_file(tmp_path: pathlib.Pa
 
     assert not session.live_child_session_ids
     assert not resume_waits.has_pending_auto_resume_targets(session)
+
+
+@pytest.mark.asyncio
+async def test_background_wait_reuses_unchanged_output_but_observes_saved_file_changes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = state.SessionState("parent", str(tmp_path), engine="codex")
+    for child_id in ("first-child", "second-child", "third-child"):
+        session.record_child_activity(child_id)
+    output = tmp_path / "wait.out"
+    saved = tmp_path / "saved.jsonl"
+    output.write_text(f"保存先: {saved}\n", encoding="utf-8")
+    reads: list[pathlib.Path] = []
+    read_text = pathlib.Path.read_text
+
+    def observed_read(path: pathlib.Path, *args: Any, **kwargs: Any) -> str:
+        if path in (output, saved):
+            reads.append(path)
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", observed_read)
+    monkeypatch.setattr(wait_output_tracking, "time", SimpleNamespace(time_ns=lambda: time.time_ns() + 3_000_000_000))
+    session.agents_wait_background_outputs.add(str(output))
+    await wait_output_tracking.consume_agents_wait_background_outputs_async(session)
+    await wait_output_tracking.consume_agents_wait_background_outputs_async(session)
+    assert reads == [output]
+    assert session.live_child_session_ids == {"first-child", "second-child", "third-child"}
+
+    saved.write_text('{"session_id":"first-child","status":"completed"}\n', encoding="utf-8")
+    await wait_output_tracking.consume_agents_wait_background_outputs_async(session)
+    assert session.live_child_session_ids == {"second-child", "third-child"}
+    await wait_output_tracking.consume_agents_wait_background_outputs_async(session)
+    assert reads == [output, saved]
+
+    with saved.open("a", encoding="utf-8") as stream:
+        stream.write('{"session_id":"second-child","status":')
+    await wait_output_tracking.consume_agents_wait_background_outputs_async(session)
+    assert session.live_child_session_ids == {"second-child", "third-child"}
+    with saved.open("a", encoding="utf-8") as stream:
+        stream.write('"completed"}\n')
+    await wait_output_tracking.consume_agents_wait_background_outputs_async(session)
+    assert session.live_child_session_ids == {"third-child"}
+
+    replacement = tmp_path / "replacement"
+    replacement.write_text('{"session_id":"third-child","status":"completed"}\n', encoding="utf-8")
+    replacement.replace(saved)
+    await wait_output_tracking.consume_agents_wait_background_outputs_async(session)
+    assert not session.live_child_session_ids
+    assert reads == [output, saved, saved, saved, saved]
+
+
+def test_background_wait_reads_same_size_rewrite_in_coarse_timestamp_window(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = state.SessionState("parent", str(tmp_path), engine="codex")
+    for child_id in ("first-child", "other-child"):
+        session.record_child_activity(child_id)
+    output = tmp_path / "wait.out"
+    session.agents_wait_background_outputs.add(str(output))
+    second = time.time_ns() // 1_000_000_000 * 1_000_000_000
+    monkeypatch.setattr(wait_file, "stamp", lambda _path: (1, 2, 50, second, second))
+    monkeypatch.setattr(wait_output_tracking, "time", SimpleNamespace(time_ns=lambda: second))
+
+    output.write_text('{"session_id":"first-child","status":"completed"}\n', encoding="utf-8")
+    wait_output_tracking.consume_agents_wait_background_outputs(session)
+    assert session.live_child_session_ids == {"other-child"}
+    output.write_text('{"session_id":"other-child","status":"completed"}\n', encoding="utf-8")
+    wait_output_tracking.consume_agents_wait_background_outputs(session)
+    assert not session.live_child_session_ids
 
 
 def test_agents_wait_body_lines_are_not_collection_evidence(tmp_path: pathlib.Path) -> None:

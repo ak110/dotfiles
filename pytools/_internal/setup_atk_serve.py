@@ -7,12 +7,14 @@
 import json
 import logging
 import pathlib
+import shlex
 import stat
 import time
 
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions as serve_versions
+from agent_toolkit._common import plugin_environment
 
 from pytools._internal import common, host_roles, log_format, post_apply_outcome, systemd_user_unit
 
@@ -40,7 +42,7 @@ _STALE_NEXT_ACTION = (
 # dotfiles ホストでは post_apply の旧配布物削除が ~/.local/bin/atk を除去する。
 _LAUNCHER_TEMPLATE = """#!/bin/sh
 set -eu
-exec "{uv}" run --cache-dir "{dotfiles}/agent-toolkit/.launch-uv-cache" --no-config --no-project --python 3.15 python \\
+exec "{uv}" run --no-cache --no-config --no-project --python 3.15 python \\
   "{dotfiles}/agent-toolkit/scripts/launch.py" agent_toolkit/atk.py serve "$@"
 """
 
@@ -122,7 +124,13 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         )
 
     launcher = _launcher_path()
-    content = _LAUNCHER_TEMPLATE.format(uv=uv, dotfiles=dotfiles)
+    native = plugin_environment.native_launcher()
+    if native is None:
+        content = _LAUNCHER_TEMPLATE.format(uv=uv, dotfiles=dotfiles)
+    else:
+        command = shlex.join([str(native), str(dotfiles / "agent-toolkit"), "agent_toolkit/atk.py", "serve"])
+        uv_directory = shlex.quote(str(pathlib.Path(uv).parent))
+        content = f'#!/bin/sh\nset -eu\nPATH={uv_directory}:"$PATH" exec {command} "$@"\n'
     launcher_changed = _read_text(launcher) != content
     if launcher_changed and not common.atomic_write_text(launcher, content, mode=0o755, tag="atk-serve"):
         raise OSError(f"{launcher} の書き込みに失敗")

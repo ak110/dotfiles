@@ -46,7 +46,12 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import inherited_venv as _inherited_venv
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._common.send_to_user import CLAUDE_TOOL_NAME, COMPLETION_KIND, normalize_completion_message
+from agent_toolkit._common.send_to_user import (
+    CLAUDE_TOOL_NAME,
+    COMPLETION_KIND,
+    UNKNOWN_DELIVERY_ACTION,
+    normalize_completion_message,
+)
 lazy from agent_toolkit._atk.send_to_user_recovery import resend_guidance
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import completion_exit, send_misdetection, sent_warnings
@@ -127,7 +132,7 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
                 check=send_misdetection.rejection_check(str(error)),
             )
         elif operation == "send_to_user":
-            next_action = _UI_UNAVAILABLE_NEXT_ACTIONS[operation]["claude"]
+            next_action = _UI_UNAVAILABLE_NEXT_ACTIONS[operation]["claude"] if error.not_delivered else UNKNOWN_DELIVERY_ACTION
         elif operation == "apply_runtime_changes":
             next_action = (
                 "先行の予約があればすぐにターンを終え、結果を待つ。通知を失った場合は、適用状況を確認してから再予約する"
@@ -143,7 +148,12 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
                 "CLAUDE_CODE_SESSION_ID"
             )
         host = "codex" if is_codex else "claude"
-        raise ActionableError(str(error), next_action=_UI_UNAVAILABLE_NEXT_ACTIONS[operation][host]) from error
+        next_action = (
+            UNKNOWN_DELIVERY_ACTION
+            if operation == "send_to_user" and not is_codex
+            else _UI_UNAVAILABLE_NEXT_ACTIONS[operation][host]
+        )
+        raise ActionableError(str(error), next_action=next_action) from error
 
 
 @contextlib.asynccontextmanager
@@ -203,7 +213,7 @@ class _RequestManagers:
 
         async with self._locks.setdefault(identifier, asyncio.Lock()):
             if identifier not in self._managers:
-                # Codexの通常MCP起動には会話IDの環境値が無い。要求のthreadIdを元に既存のrootを確定する。
+                # Codexの通常MCP起動には会話IDの環境値が無い。リクエストのthreadIdを元に既存のrootを確定する。
                 sessions: dict[str, state.SessionState] = {}
                 writer = status_file.StatusFileWriter(sessions, shared_roots.StatusFileIdentity(identifier, "root.json", None))
                 manager = AgentsServerManager(writer, launcher_environment={"CODEX_THREAD_ID": identifier})
@@ -216,7 +226,7 @@ _REQUEST_MANAGERS: contextvars.ContextVar[_RequestManagers | None] = contextvars
     "agents_server_request_managers", default=None
 )
 _TOOL_USE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("agents_server_tool_use_id", default=None)
-"""Claude CodeがMCP要求の`_meta`へ渡す呼出しのtool_use_id。送達表示を呼出し単位で区別するために使う。"""
+"""Claude CodeがMCPリクエストの`_meta`へ渡す呼出しのtool_use_id。送達表示を呼出し単位で区別するために使う。"""
 
 
 @contextlib.asynccontextmanager
@@ -263,7 +273,10 @@ async def _manager_scope(params: CallToolRequestParams) -> AsyncGenerator[None]:
         yield
         return
     if not isinstance(identifier, str) or not shared_roots.valid_session_id(identifier):
-        raise ActionableError("MCP要求のthreadIdが不正", next_action="CodexのバージョンとMCP要求の会話IDを確認して再接続する")
+        raise ActionableError(
+            "MCPリクエストのthreadIdが不正",
+            next_action="CodexのバージョンとMCPリクエストの会話IDを確認して再接続する",
+        )
     if identifier == _default_manager().launcher_session_id():
         yield
         return
@@ -561,7 +574,7 @@ async def permissions(
     name="compact_conversation",
     title="会話圧縮の予約",
     description=(
-        "メイン専用。会話圧縮を予約し、文脈の上限で作業が途切れる前に同じ会話を続けられるようにする。"
+        "メイン専用。会話圧縮を予約し、コンテキストの上限で作業が途切れる前に同じ会話を続けられるようにする。"
         "resumeを指定すると対話画面で圧縮成功後に次のターンを開始する。受付は完了ではない。"
     ),
     annotations=ToolAnnotations(destructive_hint=False),

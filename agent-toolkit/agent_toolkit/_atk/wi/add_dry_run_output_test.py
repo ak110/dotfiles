@@ -2,12 +2,15 @@
 
 import pathlib
 import subprocess
+from types import ModuleType
+from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import outcome
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._atk.wi import add_reports
+from agent_toolkit._atk.wi import add, add_cli, add_reports
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_add_support import _patch_cmd_add_operations
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY, AGENT_AWI_SECTIONS
@@ -97,6 +100,36 @@ def test_edit_single_draft_saves_whole_stdout(
     assert saved.read_bytes() == body.encode("utf-8")
     assert "情報: 先送りの候補 3行目: 対象は実装時に決める。" in body
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("operation", ["add", "edit"])
+def test_dry_run_saves_warning_at_its_position_without_moving_terminal_output(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], operation: str
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    argv = _add_argv(tmp_path, [_draft("警告を保存", None)])
+    target: ModuleType = add_cli
+    if operation == "edit":
+        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+        path = _write_awi_file(notes, "draft.md", body=AGENT_AWI_BODY)
+        argv = ["wi", "edit", path.name, "--dry-run", "--body-file", str(tmp_path / "draft-0.md")]
+        target = add
+
+    def print_with_warning(*args: Any, **kwargs: Any) -> None:
+        print("情報: 警告を発生させる前")
+        outcome.report_warning("参照先を確認できない", next_action="参照先を取得する")
+        add_reports.print_draft_openings(*args, **kwargs)
+
+    monkeypatch.setattr(target, "print_draft_openings", print_with_warning)
+    code, out, err = _run(argv, tmp_path, capsys)
+    assert code == 0, err
+    body, saved = _split_saved(out)
+    warning = "警告: 参照先を確認できない\n次の操作: 参照先を取得する\n"
+    assert err.count(warning) == 1
+    assert warning not in out
+    before, after = body.split("情報: 警告を発生させる前\n")
+    assert saved.read_text(encoding="utf-8") == before + "情報: 警告を発生させる前\n" + warning + after
 
 
 @pytest.mark.parametrize("operation", ["add", "edit"])

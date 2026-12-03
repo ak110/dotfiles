@@ -52,7 +52,7 @@ def _separate_git_recovery(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Pa
         update_dotfiles_git,
         "update_git_with_recovery",
         lambda step_no, total, timeout: update_dotfiles_process.run_git_pull(  # pylint: disable=protected-access
-            step_no, total, timeout=timeout
+            step_no, total, timeout=timeout, original_head="fixture-head"
         ),
     )
 

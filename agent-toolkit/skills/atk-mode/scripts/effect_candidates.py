@@ -40,7 +40,7 @@ def _version_report(
 
 
 def _claude_notices(entry: Mapping[str, object]) -> list[str]:
-    """Claude Codeは実行環境の通知を、user型の本文とhookの追加文脈として記録する。
+    """Claude Codeは実行環境の通知を、user型の本文とhookの追加コンテキストとして記録する。
 
     ツールの結果は記録の本文を表示しうるため、通知として読まない。pyfltr: allow-comment
     """

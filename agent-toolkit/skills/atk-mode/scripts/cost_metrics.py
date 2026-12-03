@@ -53,6 +53,7 @@ _JUDGMENT_RECORD = re.compile(r"(?:実装時|実装中)の(?:技術)?(?:判断|�
 class _Session:
     item: _CollectedRecord
     start: datetime.datetime | None
+    end: datetime.datetime | None = None
 
 
 def _week(moment: datetime.datetime) -> str:
@@ -320,7 +321,7 @@ def _scan_sessions(
             if meta.is_subagent:
                 referenced.add(session_id)
 
-            sessions.append(_Session(item, start))
+            sessions.append(_Session(item, start, meta.end))
         runtime_coverage[runtime]["oldest_record_at"] = oldest.isoformat() if oldest else None
     candidates = {identity: items[0] for identity, items in paths.items() if len(items) == 1}
     return [session for session in sessions if session.item.record_id.partition(":")[2] not in referenced], candidates, coverage
@@ -334,6 +335,7 @@ def _session_metrics(
     codex_archive: Path | None = None,
     *,
     include_ci_success_urls: bool = False,
+    ci_only: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     sessions, candidates, coverage = _scan_sessions(roots, since, codex_archive)
     cli_resolved: dict[str, _Runtime] = {}
@@ -354,7 +356,10 @@ def _session_metrics(
     unreadable: set[Path] = set()
     session_rows: list[dict[str, Any]] = []
     for session in sorted(sessions, key=lambda value: (value.start or until, str(value.item.path))):
-        if session.start is None or not since <= session.start <= until:
+        if session.start is None or session.start > until:
+            continue
+        observations_only = session.start < since
+        if observations_only and (session.end is None or session.end < since):
             continue
         records = _load_records(str(session.item.path))
         if records is None:
@@ -365,6 +370,21 @@ def _session_metrics(
         for item in missing:
             if item.record_id in cli_resolved:
                 cli_unreadable[cli_resolved[item.record_id]].add(item.record_id)
+        item = family[0]
+        workflow, _ = _workflow_evidence(item)
+        for quality in first_pass_metrics(
+            collect_quality_events(family, workflow),
+            since,
+            until,
+            include_ci_success_urls=include_ci_success_urls,
+            observations_only=observations_only,
+        ):
+            if ci_only and quality["stage"] != "ci":
+                continue
+            weeks[quality["week"]]["first_pass"].append(quality)
+        if ci_only or observations_only:
+            del records, family, item
+            continue
         week = weeks[_week(session.start)]
         amounts = session_cost.estimate_family(
             [
@@ -391,12 +411,6 @@ def _session_metrics(
                 **amounts,
             }
         )
-        item = family[0]
-        workflow, _ = _workflow_evidence(item)
-        for quality in first_pass_metrics(
-            collect_quality_events(family, workflow), since, until, include_ci_success_urls=include_ci_success_urls
-        ):
-            weeks[quality["week"]]["first_pass"].append(quality)
         scopes = ("all", "process-wi") if workflow == "process-wi" else ("all",)
         for scope in scopes:
             week["root_session_count"][scope] += 1
@@ -431,7 +445,8 @@ def _session_metrics(
     coverage["records_lost_during_collection_count"] = len(unreadable)
     for runtime, unreadable_ids in cli_unreadable.items():
         coverage["by_runtime"].setdefault(runtime, {"oldest_record_at": None})["unreadable_record_count"] = len(unreadable_ids)
-    coverage["pricing"] = model_pricing.pricing_metadata()
+    if not ci_only:
+        coverage["pricing"] = model_pricing.pricing_metadata()
     return coverage, session_rows
 
 
@@ -531,6 +546,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="初回CI失敗の分類材料をGitHub Actionsから取得する。通常の集計は記録だけを読む。",
     )
+    parser.add_argument("--only", choices=("mcp", "ci"), help="MCPの計測か、初回CIと失敗の証拠だけを集計する。")
     parser.add_argument(
         "--claude-projects-dir", type=Path, metavar="DIR", help="Claude記録ディレクトリのパス。省略時は~/.claude/projects。"
     )
@@ -550,6 +566,13 @@ def main(argv: list[str] | None = None) -> int:
         help="private-notesのGit作業ツリーのパス。省略時はatk config get private_notesと同じ解決。",
     )
     args = parser.parse_args(argv)
+    if args.only and (args.batch_observation or args.ci_failure_evidence):
+        parser.error(
+            "--only は --batch-observation や --ci-failure-evidence と併用できません。"
+            "次の操作: MCPだけなら --only mcp、CIと失敗の証拠だけなら --only ci、"
+            "全体集計にCIの証拠を付けるなら --ci-failure-evidence、工程観測だけなら --batch-observation "
+            "を残して再実行してください"
+        )
     try:
         since = _parse_cli_timestamp(args.since)
         until = _parse_cli_timestamp(args.until) if args.until else datetime.datetime.now().astimezone()
@@ -558,6 +581,25 @@ def main(argv: list[str] | None = None) -> int:
         if args.batch_observation:
             summary = review_batch_observation.summarize(state_paths.state_dir() / "run-skill", since, until)
             print(json.dumps({"kind": "batch-observation", **summary}, ensure_ascii=False))
+            return 0
+        if args.only == "mcp":
+            mcp_rows, mcp_coverage = measure_mcp_tool_calls(
+                state_paths.state_dir() / tool_call_metrics.FILE_NAME, since, until, _week
+            )
+            for row in mcp_rows:
+                print(json.dumps(row, ensure_ascii=False))
+            print(
+                json.dumps(
+                    {
+                        "kind": "cost-metrics-coverage",
+                        "since": since.isoformat(),
+                        "until": until.isoformat(),
+                        "scan_roots": {},
+                        "mcp_tool_calls": mcp_coverage,
+                    },
+                    ensure_ascii=False,
+                )
+            )
             return 0
         weeks: dict[str, dict[str, Any]] = {}
         day = datetime.date.fromisoformat(_week(since))
@@ -577,14 +619,23 @@ def main(argv: list[str] | None = None) -> int:
         scan_roots = {key: str(value) for key, value in roots.items()}
         if archive_root is not None:
             scan_roots["codex_archive"] = str(archive_root)
+        ci_only = args.only == "ci"
         coverage, session_rows = _session_metrics(
-            roots, weeks, since, until, codex_archive=archive_root, include_ci_success_urls=args.ci_failure_evidence
+            roots,
+            weeks,
+            since,
+            until,
+            codex_archive=archive_root,
+            include_ci_success_urls=ci_only or args.ci_failure_evidence,
+            ci_only=ci_only,
         )
-        notes = (args.private_notes or private_notes.default_private_notes()).expanduser().resolve()
-        coverage.update(_queue_metrics(notes, weeks, since, until))
-        mcp_rows, coverage["mcp_tool_calls"] = measure_mcp_tool_calls(
-            state_paths.state_dir() / tool_call_metrics.FILE_NAME, since, until, _week
-        )
+        mcp_rows = []
+        if not ci_only:
+            notes = (args.private_notes or private_notes.default_private_notes()).expanduser().resolve()
+            coverage.update(_queue_metrics(notes, weeks, since, until))
+            mcp_rows, coverage["mcp_tool_calls"] = measure_mcp_tool_calls(
+                state_paths.state_dir() / tool_call_metrics.FILE_NAME, since, until, _week
+            )
     except (ValueError, OSError, yaml.YAMLError, subprocess.CalledProcessError) as error:
         print(
             json.dumps(
@@ -597,9 +648,12 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         return 2
-    if args.ci_failure_evidence:
+    if ci_only or args.ci_failure_evidence:
         _add_ci_failure_evidence(weeks)
     for week in weeks.values():
+        if ci_only:
+            print(json.dumps({key: week[key] for key in ("kind", "week", "first_pass")}, ensure_ascii=False))
+            continue
         notices = week.pop("hook_notices")
         notice_counts: collections.Counter[tuple[Any, ...]] = collections.Counter()
         for notice in notices:

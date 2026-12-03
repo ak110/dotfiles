@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import hashlib
 import logging
 import os
@@ -10,13 +11,12 @@ import pathlib
 import re
 import unicodedata
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import (
     launch_prompts,
     model_override,
-    plugin_root,
     shared_roots,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
@@ -57,10 +57,14 @@ from agent_toolkit._common import (
     session_registry,
     task_documents,
 )
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.markdown_headings import parse_headings, without_literal_blocks
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message, opening_tag
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import remote
+
+# MCP discoveryはツールを列挙するだけで配布物を保持しない。  # pyfltr: allow-comment
+lazy from agent_toolkit._agents_server import plugin_root
 
 __all__ = [
     "PREFLIGHT_COMMANDS",
@@ -74,6 +78,9 @@ __all__ = [
 ]
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
+ON_TASK_DOCUMENT_RESOLVED: contextvars.ContextVar[Callable[[pathlib.Path], None] | None] = contextvars.ContextVar(
+    "ON_TASK_DOCUMENT_RESOLVED", default=None
+)
 
 _REQUIRED_INPUT_NAME_PATTERN = task_documents.INPUT_NAME_PATTERN
 
@@ -254,9 +261,13 @@ def validate_start_inputs(mode: str, **inputs: Any) -> None:
         details.append(f"mode={mode}に必要な入力が欠けています: {', '.join(missing)}")
     if unexpected:
         details.append(f"mode={mode}が受理しない入力が指定されています: {', '.join(unexpected)}")
+    next_action = f"入力を直して`start`を再発行する。最小の呼び出し例: {START_MODE_EXAMPLES[mode]}"
+    if mode == "delegate" and "model_type" in missing:
+        phases = "・".join(f"`{phase}`" for phase in _atk_config.MODEL_TYPES if phase != "cli")
+        next_action += f"工程名: {phases}。自由本文の実装・修正には`execute`を使う。"
     raise ActionableError(
         f"{'; '.join(details)}; mode={mode}の必須入力: {', '.join(required)}。委譲先は起動していない。",
-        next_action=f"入力を直して`start`を再発行する。最小の呼び出し例: {START_MODE_EXAMPLES[mode]}",
+        next_action=next_action,
     )
 
 
@@ -312,6 +323,7 @@ _ADD_WI_COMMON_INPUT = re.compile(
     re.MULTILINE,
 )
 _ADD_WI_REQUIREMENT = re.compile(r"^##[ \t]+要求(?:[ \t：:]|$)", re.MULTILINE)
+REJECTED_START_VALUE = "受け取った不正な値: "
 
 
 def _read_add_wi_input(path: pathlib.Path) -> str:
@@ -355,9 +367,14 @@ def _check_add_wi_destinations(task_document: pathlib.Path, extra_params: Mappin
         and all(_add_wi_destination_is_resolved(value) for fields in individual for value in fields)
     ):
         return
+    invalid = [value for fields in [common, *individual] for value in fields if not _add_wi_destination_is_resolved(value)]
+    received = ", ".join(redact_secrets(repr(value)) for value in invalid) or "指定なし"
     raise ActionableError(
-        "add-wiの投入先に絶対パスか正規化したリモートURLが必要です。委譲先は起動していない。",
-        next_action="委譲元が投入先を確定し、要求ファイルか直接本文を直して同じstartを再発行する",
+        f"add-wiの投入先に絶対パスか正規化したリモートURLが必要です。{REJECTED_START_VALUE}{received}。委譲先は起動していない。",
+        next_action=(
+            "`atk config repos list`の登録キー（例: github.com/OWNER/REPO）か、登録の絶対パス"
+            "（例: /home/user/dotfiles）を指定し、要求ファイルか直接本文を直して同じstartを再発行する"
+        ),
     )
 
 
@@ -742,6 +759,8 @@ def task_document_request(
     """
     task_document = resolve_task_document_path(subagent_md_path).resolve()
     _require_task_document(task_document, next_action=_TASK_DOCUMENT_PATH_NEXT_ACTION)
+    if on_resolved := ON_TASK_DOCUMENT_RESOLVED.get():
+        on_resolved(task_document)
     if any(not isinstance(name, str) or not _REQUIRED_INPUT_NAME_PATTERN.fullmatch(name) for name in extra_params):
         raise ActionableError(
             "extra_params contains an invalid input name",
