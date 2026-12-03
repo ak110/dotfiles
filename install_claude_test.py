@@ -132,13 +132,12 @@ def test_warms_claude_and_codex_plugin_scripts(kind: str, tmp_path: pathlib.Path
 
     run_installer(kind, home, raw_base_url, stub_bin=stub_bin, stub_log=stub_log)
 
-    warmups = [
-        line for line in read_log_lines(stub_log) if line.startswith("uv run --cache-dir ") and "scripts/launch.py" in line
-    ]
+    warmups = [line for line in read_log_lines(stub_log) if line.startswith("uv run ") and "scripts/launch.py" in line]
     installs = [line for line in warmups if line.endswith("--prepare-if-missing scripts/install_git_hooks.py")]
     assert len(installs) == 1
     assert str(home / ".codex" / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3/scripts/launch.py") in installs[0]
     assert len(warmups) == 5
+    assert warmups.index(installs[0]) < next(index for index, line in enumerate(warmups) if "--prepare " in line)
     assert sum("--prepare " in command for command in warmups) == 2
     assert sum("--check-dependencies" in command for command in warmups) == 2
     assert any(str(home / "claude-plugin" / "agent_toolkit" / "agents_server_mcp.py") in line for line in warmups)

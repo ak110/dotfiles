@@ -17,7 +17,6 @@ from typing import Any
 from agent_toolkit._agents_server import (
     launch_prompts,
     model_override,
-    plugin_root,
     shared_roots,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
@@ -63,6 +62,9 @@ from agent_toolkit._common.markdown_headings import parse_headings, without_lite
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message, opening_tag
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import remote
+
+# MCP discoveryはツールを列挙するだけで配布物を保持しない。  # pyfltr: allow-comment
+lazy from agent_toolkit._agents_server import plugin_root
 
 __all__ = [
     "PREFLIGHT_COMMANDS",

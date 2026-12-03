@@ -18,7 +18,13 @@ import psutil
 import pytest
 
 from agent_toolkit._atk import claude_connection
-from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_compaction, process_loop_control, process_loop_log
+from agent_toolkit._atk.wi import (
+    process_loop_cli_monitor,
+    process_loop_compaction,
+    process_loop_control,
+    process_loop_linux_supervisor,
+    process_loop_log,
+)
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._common import (
@@ -33,6 +39,12 @@ from agent_toolkit._common import (
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.process_loop_session_support import _ORIGINAL_CODEX_SESSION
 from agent_toolkit._testing.process_loop_session_support import _isolate_process_loop_commands as _isolate_process_loop_commands
+
+
+def _direct_process_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        process_loop_linux_supervisor.LinuxSupervisor, "launch", lambda *_args, **_kwargs: contextlib.nullcontext()
+    )
 
 
 @pytest.mark.parametrize("hold", [False, True])
@@ -312,6 +324,7 @@ def test_codex_usage_limit_child_continues_next_iteration(
             return super().wait(timeout=timeout)
 
     monkeypatch.setattr(rollout_monitor, "check", observed_rollout)
+    _direct_process_launch(monkeypatch)
     monkeypatch.setattr(subprocess, "Popen", ReadyPopen)
     finished: list[bool] = []
     started = time.monotonic()
@@ -369,6 +382,7 @@ def test_cli_exception_reclaims_known_descendants(tmp_path, monkeypatch, host_en
             process.wait(timeout=10)
         return process_tree.ReclaimError(["owned child"], cohort, context=kwargs["context"])
 
+    _direct_process_launch(monkeypatch)
     monkeypatch.setattr(subprocess, "Popen", ReadyPopen)
     if residual:
         monkeypatch.setattr(process_tree, "stop_owned_process", leave_owned)
@@ -417,6 +431,7 @@ def test_unreclaimed_descendants_reach_owner_from_every_stop_site(
         stopped.append(context)
         return process_tree.ReclaimError([f"{survivor.pid}: sleep"], [psutil.Process(survivor.pid)], context=context)
 
+    _direct_process_launch(monkeypatch)
     monkeypatch.setattr(_pl_session.process_tree, "stop_owned_process", stop_owned_process)
     env = {**os.environ, "CODEX_HOME": str(tmp_path / "codex"), "CLAUDE_CONFIG_DIR": str(tmp_path / "claude")}
     env.pop(_pl_env.PROCESS_LOOP_SESSION_ID_ENV, None)

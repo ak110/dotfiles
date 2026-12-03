@@ -2,18 +2,23 @@ import logging
 import subprocess
 import time
 from collections.abc import Awaitable, Callable
+from types import ModuleType
 
 from agent_toolkit._common import network_failures
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 # pyfltr: allow-comment update-dotfilesの依存導入前は同じGit起動部をローカルの退避操作だけに使う。
+_retry_functools: ModuleType | None
+_retry_http: ModuleType | None
 try:
-    from pytilpack import functools as _retry_functools
-    from pytilpack import http as _retry_http
+    from pytilpack import functools as _pytilpack_functools
+    from pytilpack import http as _pytilpack_http
 except ModuleNotFoundError as error:
     if error.name != "pytilpack":
         raise
     _retry_functools = _retry_http = None
+else:
+    _retry_functools, _retry_http = _pytilpack_functools, _pytilpack_http
 
 _LOG = logging.getLogger(__name__)
 _MAX_DELAY = 30.0
