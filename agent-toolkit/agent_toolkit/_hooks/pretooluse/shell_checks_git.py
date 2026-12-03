@@ -13,14 +13,13 @@ lazy from agent_toolkit._common.heredocs import mask_heredoc_bodies
 lazy from agent_toolkit._common.shell_tokens import is_atk_command, strip_redirections
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._hooks.notice import _WARN_TAG, NoticeText
-lazy from agent_toolkit._hooks.notice_text import (
-    GIT_COMMIT_SEPARATOR_MISSING,
-    GIT_STASH_SHARED,
+lazy from agent_toolkit._hooks.notice_render import (
     git_autosquash_ambiguous,
     git_commit_guidance,
     git_commit_work_item_filename,
     git_multiple_revisions,
 )
+lazy from agent_toolkit._hooks.notice_text import GIT_COMMIT_SEPARATOR_MISSING, GIT_STASH_SHARED
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 
 _GLOBAL_OPTIONS_WITH_VALUE = git_invocation.GLOBAL_OPTIONS_WITH_VALUE

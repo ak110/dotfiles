@@ -10,7 +10,7 @@ lazy from agent_toolkit._common.process_loop_session import is_identified_proces
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work
-lazy from agent_toolkit._hooks.notice_text import busy_turns
+lazy from agent_toolkit._hooks.notice_render import busy_turns
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session as _parse_stop_session
 lazy from agent_toolkit._hooks.transcript_scan import has_tool_use_block, read_transcript_entries_cached

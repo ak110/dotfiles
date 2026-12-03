@@ -22,7 +22,7 @@ lazy from agent_toolkit._atk.wi.layout import entry_path, entry_state_from_metad
 lazy from agent_toolkit._common import uwi_watch as _uwi_watch
 lazy from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._common.session_state import read_state, update_state
-lazy from agent_toolkit._hooks import notice_text
+lazy from agent_toolkit._hooks import notice_render
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID
 
 _SCAN_ANSWERED_KEYS = ("uwi_answered_by_repo", "tbd_answered_by_repo")
@@ -177,4 +177,4 @@ def build_notice(session_id: str) -> str | None:
     if not finished or not _discard(session_id, finished, answered) or not answered:
         return None
 
-    return notice_text.uwi_answered(answered=answered)
+    return notice_render.uwi_answered(answered=answered)

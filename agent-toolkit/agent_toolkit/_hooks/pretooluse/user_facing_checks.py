@@ -6,7 +6,7 @@ from agent_toolkit._hooks.pretooluse.decision import Decision
 from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 from agent_toolkit._hooks.pretooluse.warning_context import format_warning_context
 lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
-lazy from agent_toolkit._hooks.notice_text import confirmation_without_subject, user_facing_language
+lazy from agent_toolkit._hooks.notice_render import confirmation_without_subject, user_facing_language
 
 USER_FACING_TEXT_TOOL_NAMES: frozenset[str] = frozenset({"AskUserQuestion", "ExitPlanMode"})
 _CONFIRMATION_CATEGORIES = frozenset({"目的", "要件", "選好", "認可", "ユーザー固有の値"})

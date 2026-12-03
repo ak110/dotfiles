@@ -2,7 +2,7 @@
 
 from agent_toolkit._hooks import termination_evidence
 lazy from agent_toolkit._hooks.notice import formatter
-lazy from agent_toolkit._hooks.notice_text import tool_start_record_failed
+lazy from agent_toolkit._hooks.notice_render import tool_start_record_failed
 lazy from agent_toolkit._hooks.pretooluse import dispatch as _dispatch
 
 

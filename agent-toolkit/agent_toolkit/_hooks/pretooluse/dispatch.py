@@ -105,16 +105,18 @@ lazy from agent_toolkit._hooks.notice import (
     notice_cycle,
     set_warning_session_id,
 )
-lazy from agent_toolkit._hooks.notice_text import (
-    BACKGROUND_OUTPUT_INCOMPLETE,
-    SHELL_BLOCK_NOT_EXECUTED_NOTICE,
-    USER_OUTPUT_CONFLICTING_BODY,
-    USER_OUTPUT_MAIN_ONLY,
+lazy from agent_toolkit._hooks.notice_render import (
     bash_completion_record_failed,
     review_receipt_materials,
     unread_output_evidence,
     unread_review_materials,
     user_output_invalid_reference,
+)
+lazy from agent_toolkit._hooks.notice_text import (
+    BACKGROUND_OUTPUT_INCOMPLETE,
+    SHELL_BLOCK_NOT_EXECUTED_NOTICE,
+    USER_OUTPUT_CONFLICTING_BODY,
+    USER_OUTPUT_MAIN_ONLY,
 )
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
 lazy from agent_toolkit._hooks.pretooluse import intake_edit, user_facing_checks

@@ -15,12 +15,8 @@ lazy from agent_toolkit._common.session_state import (
 lazy from agent_toolkit._common.task_stop_state import has_recent_completion, target_ids
 lazy from agent_toolkit._hooks import agents_server_observations as _agents_server_observations
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
-lazy from agent_toolkit._hooks.notice_text import (
-    TASK_STOP_OWNER_MISMATCH,
-    TASK_STOP_OWNER_UNCONFIRMED,
-    generic_agent_launch,
-    task_stop_targets,
-)
+lazy from agent_toolkit._hooks.notice_render import generic_agent_launch, task_stop_targets
+lazy from agent_toolkit._hooks.notice_text import TASK_STOP_OWNER_MISMATCH, TASK_STOP_OWNER_UNCONFIRMED
 lazy from agent_toolkit._hooks.pretooluse.decision import Decision
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 

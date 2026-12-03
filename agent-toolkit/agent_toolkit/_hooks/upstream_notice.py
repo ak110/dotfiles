@@ -10,7 +10,7 @@ from agent_toolkit._common.session_state import read_state
 from agent_toolkit._hooks import host, message_format, notice
 from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, resolve_hook_agent_id
 lazy from agent_toolkit._agents_server import delegation_ownership, handoff_wait, notice_inbox, shared_roots
-lazy from agent_toolkit._hooks.notice_text import upstream_notice_summary
+lazy from agent_toolkit._hooks.notice_render import upstream_notice_summary
 
 _FIELD = "upstream_notice_delivery"
 _LOG = logging.getLogger("agent-toolkit.hooks.upstream-notice")

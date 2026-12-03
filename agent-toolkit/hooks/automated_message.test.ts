@@ -1,5 +1,5 @@
 import { expect, test } from "claude-code/testing";
-import { automatedMessage, changedWarning, HOOK_CONTEXT_CHARS, languageNotices, NOTICE_BODY_CHARS, startNextTurn, uiRequestCleanupNotice } from "./automated_message.ts";
+import { automatedMessage, changedWarning, HOOK_CONTEXT_CHARS, languageNotices, NOTICE_BODY_CHARS, runtimeNotices, startNextTurn, uiRequestCleanupNotice } from "./automated_message.ts";
 import type { EngineInterface } from "claude-code";
 
 test("別の生成元と本文でも、出所・用途と全体の終了境界を保持する", () => {
@@ -22,6 +22,25 @@ test("長い言語検査の診断は末尾を省略し、次の操作と警告�
   expect(text).toContain("長い通知の末尾を省略した");
   expect(text).not.toContain(diagnostic);
   expect(Array.from(text).length).toBeLessThan(HOOK_CONTEXT_CHARS);
+});
+
+test("長い反映診断を省略しても、未応答の対象と失敗した対象を区別できる", () => {
+  const error = "診".repeat(NOTICE_BODY_CHARS * 2);
+  const text = runtimeNotices.changed({ results: {
+    results: [{ target: "plugins", error }], unanswered: ["agents_server"],
+  } });
+  expect(text).toContain('"failed":["plugins"]');
+  expect(text).toContain('"unverified":["agents_server"]');
+  expect(text).not.toContain(error);
+});
+
+test("長い停止済み待機一覧の代わりに、全IDを保存した再開記録を返す", () => {
+  const waits = Array.from({ length: 100 }, (_, index) => ({ id: `wait-${index}`, command: "atk agents wait" }));
+  const recordPath = "/session/agents-restart.json";
+  const text = runtimeNotices.restarted({ waits, recordPath });
+  expect(text).toContain(`再開記録: ${JSON.stringify(recordPath)}`);
+  expect(text).not.toContain("wait-99");
+  expect(text.length).toBeLessThan(NOTICE_BODY_CHARS);
 });
 
 test("属性の特殊文字を引用し、本文の改行と境界らしい字面は加工しない", () => {

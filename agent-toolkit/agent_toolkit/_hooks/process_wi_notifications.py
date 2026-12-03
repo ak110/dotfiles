@@ -27,7 +27,7 @@ lazy from agent_toolkit._common.delegated_session import is_delegated
 lazy from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._hooks import uwi_completion
 lazy from agent_toolkit._hooks.notice import NoticeText, formatter
-lazy from agent_toolkit._hooks.notice_text import process_loop_control, wi_queue_changes
+lazy from agent_toolkit._hooks.notice_render import process_loop_control, wi_queue_changes
 
 _STATE_KEY = "process_wi_change_notifications"
 _PULL_INTERVAL_SECONDS = 60.0

@@ -1,6 +1,6 @@
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 import type { EngineInterface, On } from "claude-code";
-import { changedWarning, periodicRecheckNotices, startNextTurn } from "./automated_message.ts";
+import { changedWarning, periodicRecheckNotices, runtimeNotices, startNextTurn } from "./automated_message.ts";
 import { isMarked, mountPeriodicRecheck, parseCronJobs } from "./periodic_recheck.ts";
 
 const SESSION_ID = /^[A-Za-z0-9_-]+$/;
@@ -278,10 +278,9 @@ export function register(on: On): void {
       try {
         const error = await requestRotationExit($, request, content, sessionId, e.isAborted, () => inputSequence === sequence);
         if (error !== undefined) {
-          const note = changedWarning(rotationWarnings, sessionId, error === null ? undefined : automatedMessage(
-            "rotation-exit", "warn", `巡回の自動交代を保留した（理由: ${error}）。` +
-            "許可された方法で残ったcronの状態か回収権限を確認し、解消後に同じ会話で atk agents-exit-session を再実行せよ。",
-          ));
+          const note = changedWarning(
+            rotationWarnings, sessionId, error === null ? undefined : runtimeNotices.rotationDeferred({ error }),
+          );
           if (note) $.clock.after(0, async () => { await startNextTurn($, note); });
         }
       } finally {

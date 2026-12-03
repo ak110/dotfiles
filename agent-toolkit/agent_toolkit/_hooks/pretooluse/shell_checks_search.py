@@ -9,7 +9,7 @@ lazy from collections.abc import Iterable, Sequence
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations
 lazy from agent_toolkit._common.shell_tokens import strip_redirections
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
-lazy from agent_toolkit._hooks.notice_text import search_options_after_terminator
+lazy from agent_toolkit._hooks.notice_render import search_options_after_terminator
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
     _GIT_GREP_PATTERN_FILE_OPTIONS,

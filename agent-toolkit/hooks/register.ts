@@ -69,7 +69,7 @@ export const register: Register = (on) => {
       if (waits !== undefined && !usageLimitSession.delegated) {
         await $.fs.write(restart, JSON.stringify({ phase: "resumed", waits }));
         $.clock.after(0, async () => {
-          await startNextTurn($, runtimeNotices.restarted({ waits }));
+          await startNextTurn($, runtimeNotices.restarted({ waits, recordPath: restart }));
         });
       }
     }

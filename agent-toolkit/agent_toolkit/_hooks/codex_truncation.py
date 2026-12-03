@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 lazy from agent_toolkit._hooks.notice import NoticeText
-lazy from agent_toolkit._hooks.notice_text import truncated_output
+lazy from agent_toolkit._hooks.notice_render import truncated_output
 
 _ENVELOPE = re.compile(r"Warning: truncated output \(original token count: (\d+)\)")
 

@@ -50,7 +50,7 @@ lazy from agent_toolkit._hooks.background_tasks_launches import collect_backgrou
 lazy from agent_toolkit._hooks.background_tasks_notifications import queued_task_notification_contents
 lazy from agent_toolkit._hooks.delivered_repost_gate import turn_prompt
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
-lazy from agent_toolkit._hooks.notice_text import agents_server_pending_results, awaiting_result_summary
+lazy from agent_toolkit._hooks.notice_render import agents_server_pending_results, compact_wait, outstanding_delegates
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session
 lazy from agent_toolkit._hooks.transcript_scan import iter_assistant_blocks, tool_result_text_blocks
 
@@ -106,10 +106,7 @@ def outstanding_before_completion(session_id: str, owner_agent_id: str) -> str |
     pending, _, awaiting = _observation_status(read_state(session_id), owner_agent_id)
     if not pending and not awaiting:
         return None
-    lines = [f"未回収: {', '.join(pending)}"] if pending else []
-    if awaiting:
-        lines.append(f"応答待ち: {awaiting_result_summary(awaiting)}")
-    return "、".join(lines)
+    return outstanding_delegates(pending, awaiting)
 
 
 def compact_wait_notice(session_id: str, owner_agent_id: str) -> str:
@@ -120,20 +117,7 @@ def compact_wait_notice(session_id: str, owner_agent_id: str) -> str:
     wait_targets = [identifier for identifier in pending if identifier not in awaiting]
     own_wait = _observations.own_waited_session_ids(wait_targets)
     missing = [identifier for identifier in wait_targets if identifier not in own_wait]
-    lines = []
-    if pending:
-        lines.append(f"未回収: {', '.join(pending)}")
-        if own_wait:
-            lines.append(f"自セッションが待機中: {', '.join(sorted(own_wait))}。")
-        else:
-            lines.append("自セッションに有効な待機なし。別セッションの待機は自分の待機に数えない。")
-        if missing:
-            lines.append(f"待機の再開が必要: {', '.join(missing)}。自セッションから atk agents wait で回収してください。")
-    if not missing:
-        lines.append("待機の再開は不要。")
-    if awaiting:
-        lines.append(f"応答待ち: {awaiting_result_summary(awaiting)}。役割が求める指示を send_message で返してください。")
-    return "\n".join(lines)
+    return compact_wait(pending, sorted(own_wait), missing, awaiting)
 
 
 _OUTPUT_FILE_RE = re.compile(r"<output-file>([^<]+)</output-file>")

@@ -9,7 +9,7 @@ from agent_toolkit._hooks import notice
 from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._common.atomic_file import atomic_write
-lazy from agent_toolkit._hooks import notice_text
+lazy from agent_toolkit._hooks import notice_render, notice_text
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -91,7 +91,9 @@ class _Reference:
         try:
             save_if_missing(self.path, self.full, atomic_write)
         except (OSError, ValueError) as error:
-            return llm_notice(notice_text.hook_output_save_failed(error_type=type(error).__name__), self.source, tag=self.kind)
+            return llm_notice(
+                notice_render.hook_output_save_failed(error_type=type(error).__name__), self.source, tag=self.kind
+            )
         notice.transfer_delivery(self.full, self.preview)
         return self.preview
 
@@ -103,8 +105,8 @@ def _reference(full: str, session_id: str, *, source: str = "hook", kind: str = 
         directory = managed_temp.resolve_session_temp(session_id)
         path = directory / f"hook-context-{hashlib.sha256(full.encode()).hexdigest()}.md"
     except (OSError, ValueError, managed_temp.ManagedTempError) as error:
-        return llm_notice(notice_text.hook_output_save_failed(error_type=type(error).__name__), source, tag=kind)
-    preview = llm_notice(notice_text.hook_output_reference(path=str(path)), source, tag=kind)
+        return llm_notice(notice_render.hook_output_save_failed(error_type=type(error).__name__), source, tag=kind)
+    preview = llm_notice(notice_render.hook_output_reference(path=str(path)), source, tag=kind)
     if len(preview) > _REFERENCE_CHARS:
         return llm_notice(notice_text.HOOK_OUTPUT_PATH_TOO_LONG_NOTICE, "hook", tag="notice")
     return _Reference(preview, full, path, source, kind)

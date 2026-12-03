@@ -74,13 +74,13 @@ lazy from agent_toolkit._hooks.background_task_outputs import remember_bash_laun
 lazy from agent_toolkit._hooks.background_tasks_constants import _TASK_STOP_SUCCESS_PREFIX
 lazy from agent_toolkit._hooks.background_tasks_launches import is_background_bash_response
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
-lazy from agent_toolkit._hooks.notice_text import (
-    FREE_TEXT_ANSWER,
+lazy from agent_toolkit._hooks.notice_render import (
     example_scope,
     plan_file_check,
     review_receipt_materials,
     tool_result_record_failed,
 )
+lazy from agent_toolkit._hooks.notice_text import FREE_TEXT_ANSWER
 lazy from agent_toolkit._plan.path_kinds import is_plan_main_file
 
 _HOOK_ID = "posttooluse"

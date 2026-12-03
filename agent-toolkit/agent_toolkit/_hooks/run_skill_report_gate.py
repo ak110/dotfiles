@@ -35,7 +35,8 @@ lazy from agent_toolkit._common.runtime_inserted import report_lines
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work_from_payload
-lazy from agent_toolkit._hooks.notice_text import SKILL_TRIAL_SAVE_TARGET_MISSING, skill_report_unsaved
+lazy from agent_toolkit._hooks.notice_render import skill_report_unsaved
+lazy from agent_toolkit._hooks.notice_text import SKILL_TRIAL_SAVE_TARGET_MISSING
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session as _parse_stop_session
 lazy from agent_toolkit._hooks.termination_evidence_state import completion_playbook_path

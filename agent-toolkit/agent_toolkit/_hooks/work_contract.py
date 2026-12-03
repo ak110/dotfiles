@@ -12,7 +12,7 @@ from agent_toolkit._hooks import notice as notice_module
 from agent_toolkit._hooks.notice import NoticeText, resolve_notice
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._common import session_registry
-lazy from agent_toolkit._hooks.notice_text import delegated_work_contract_notice
+lazy from agent_toolkit._hooks.notice_render import delegated_work_contract_notice
 
 RECORD_NAME = "work-contract.md"
 DELEGATED_NOTICE_KEY = "whole_contract_notified"

@@ -37,7 +37,7 @@ from agent_toolkit._agents_server import tool_names as _tool_names
 from agent_toolkit._hooks.pretooluse.decision import Decision
 lazy from agent_toolkit._agents_server import launch_requests_inputs
 lazy from agent_toolkit._common import task_documents
-lazy from agent_toolkit._hooks import notice_text
+lazy from agent_toolkit._hooks import notice_render
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 
@@ -105,7 +105,7 @@ def _check_free_text_start(mode: str, prompt: str) -> Decision:
     return Decision(
         notices=(
             _llm_notice(
-                notice_text.free_text_task_launch(mode=mode, document=str(document), role_name=role_name),
+                notice_render.free_text_task_launch(mode=mode, document=str(document), role_name=role_name),
                 tag=_WARN_TAG,
                 subject=prompt,
                 removable_cause=True,
@@ -145,7 +145,7 @@ def _check_agent_prompt(prompt: str) -> Decision:
             return Decision(
                 notices=(
                     _llm_notice(
-                        notice_text.task_launch_missing_inputs(
+                        notice_render.task_launch_missing_inputs(
                             error=str(error), expected_first=expected_first, accepted=sorted(accepted)
                         ),
                         tag="warn",
@@ -157,7 +157,7 @@ def _check_agent_prompt(prompt: str) -> Decision:
     return Decision(
         notices=(
             _llm_notice(
-                notice_text.task_launch_extra_lines(
+                notice_render.task_launch_extra_lines(
                     document=str(document), expected_first=expected_first, accepted=sorted(accepted), violations=violations
                 ),
                 tag=_WARN_TAG,

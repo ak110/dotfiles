@@ -9,7 +9,7 @@ lazy import hashlib
 from agent_toolkit._common import message_format as _message_format
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._common.atomic_file import atomic_write
-lazy from agent_toolkit._hooks import notice, notice_text, output_budget
+lazy from agent_toolkit._hooks import notice, notice_render, output_budget
 lazy from agent_toolkit._hooks.message_format import llm_notice
 
 _COUNT_HEADER_RE = re.compile(r"\A警告: \d+件\n\n")
@@ -46,21 +46,21 @@ def bounded_codex_context(
             return format_notice(item, tag="warn", removable_cause=False)
 
         if not session_id:
-            return unavailable(notice_text.codex_notice_unavailable(problem="session", operation_denied=operation_denied))
+            return unavailable(notice_render.codex_notice_unavailable(problem="session", operation_denied=operation_denied))
 
         try:
             directory = managed_temp.resolve_session_temp(session_id)
             path = directory / f"codex-pretooluse-notices-{hashlib.sha256(encoded).hexdigest()}.md"
-            item = notice_text.codex_notice_reference(path=str(path))
+            item = notice_render.codex_notice_reference(path=str(path))
             if len(llm_notice(f"{item.body}\n{item.fix}", "pretooluse", tag="warn").encode("utf-8")) > limit:
-                return unavailable(notice_text.codex_notice_unavailable(problem="path", operation_denied=operation_denied))
+                return unavailable(notice_render.codex_notice_unavailable(problem="path", operation_denied=operation_denied))
             reference = format_notice(item, tag="warn", removable_cause=False)
             if not reference:
                 return ""
             output_budget.save_if_missing(path, context, atomic_write)
         except (OSError, ValueError, managed_temp.ManagedTempError) as error:
             return unavailable(
-                notice_text.codex_notice_unavailable(
+                notice_render.codex_notice_unavailable(
                     problem="storage", operation_denied=operation_denied, error_type=type(error).__name__
                 )
             )

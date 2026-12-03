@@ -13,7 +13,7 @@ import pytest
 
 from agent_toolkit._common import plugin_environment
 from agent_toolkit._common.session_state import read_state, update_state
-from agent_toolkit._hooks import notice_text, rules_context, rules_context_codex
+from agent_toolkit._hooks import notice_render, notice_text, rules_context, rules_context_codex
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
 from agent_toolkit._testing.rules_context_support import _output, _session_start_length_report
@@ -220,7 +220,7 @@ def test_subagent_start_points_to_subagent_entry_without_rule_bodies(
     handler = rules_context.main if host == "claude" else rules_context_codex.main
     handler(json.dumps({"hook_event_name": "SubagentStart", "agent_type": agent_type}))
     output = _output(capsys)
-    entry = notice_text.subagent_entry(playbook=str(rules_context.SUBAGENT_PLAYBOOK_PATH)).body
+    entry = notice_render.subagent_entry(playbook=str(rules_context.SUBAGENT_PLAYBOOK_PATH)).body
     assert _notice_lines(output, entry) == [entry]
     assert str(rules_context.SUBAGENT_PLAYBOOK_PATH) in entry
     assert rules_context.SUBAGENT_PLAYBOOK_PATH.is_file()

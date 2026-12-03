@@ -26,6 +26,10 @@ _ALLOWED_BARE_IDENTIFIERS = frozenset(
         "TaskStop",
         "agent-toolkit",
         "hook",
+        "session",
+        "task-id",
+        "CLI",
+        "fixup",
         "managed-temp",
         "Claude",
         "Codex",
@@ -93,10 +97,24 @@ def _collect_notice_texts() -> list[tuple[str, str]]:
         relative = path.relative_to(_HOOK_SOURCE_ROOT.parent)
         for node in tree.body:
             if (
+                path.name == "notice_text.py"
+                and isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and node.target.id == "ASSEMBLY"
+                and isinstance(node.value, ast.Dict)
+            ):
+                for key, value in zip(node.value.keys, node.value.values, strict=True):
+                    if (
+                        key is not None
+                        and (name := _literal_text(key, constants)) is not None
+                        and (text := _literal_text(value, constants)) is not None
+                    ):
+                        texts.append((f"{relative}:{name}", text))
+            if (
                 isinstance(node, ast.Assign)
                 and len(node.targets) == 1
                 and isinstance(node.targets[0], ast.Name)
-                and _NOTICE_CONSTANT_NAME_RE.search(node.targets[0].id) is not None
+                and (path.name == "notice_text.py" or _NOTICE_CONSTANT_NAME_RE.search(node.targets[0].id) is not None)
                 and node.targets[0].id in constants
             ):
                 texts.append((f"{relative}:{node.targets[0].id}", constants[node.targets[0].id]))
@@ -174,6 +192,7 @@ def test_hook_source_notice_texts_are_japanese(hook_notice_texts: list[tuple[str
     texts = hook_notice_texts
 
     assert len(texts) >= 40
+    assert any(source.startswith("_hooks/notice_text.py:") for source, _ in texts)
     failures = [source for source, text in texts if not _is_japanese_notice(text)]
     assert failures == []
 

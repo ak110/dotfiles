@@ -72,6 +72,7 @@ _llm_notice = formatter("myplugin/myhook")
 ```
 
 - Pythonでエージェントへ伝える定型の文言は`agent_toolkit._hooks.notice_text`の定義へ置き、呼び出し元から名前付きの値を渡す。
+  値の並べ方と表示範囲は`notice_render`に置き、定型文を実行側へ書き戻さない。
 - block通知は`block_formatter`、warn通知は`formatter`か`warning_formatter`で整形し、定義で解消手段の`fix`を本文と分ける。
   `fix`が空か空白だけなら`ValueError`を送出し、整形関数は本文の末尾へ`次の操作: <fix>`の行を足す。
 - `agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「通知本文の整形」は、次の本文にも適用する。

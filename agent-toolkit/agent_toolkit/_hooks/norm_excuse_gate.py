@@ -12,7 +12,7 @@ from agent_toolkit._hooks.agent_id import is_main_agent_context
 from agent_toolkit._hooks.bugfix_gate import QUOTED_MATERIAL_RE
 from agent_toolkit._hooks.notice import resolve_notice, warning_formatter
 from agent_toolkit._hooks.stop_session import parse_stop_session
-lazy from agent_toolkit._hooks.notice_text import norm_excuse
+lazy from agent_toolkit._hooks.notice_render import norm_excuse
 
 _SOURCE = "norm_excuse_gate"
 _CAUSE = "norm_excuse"

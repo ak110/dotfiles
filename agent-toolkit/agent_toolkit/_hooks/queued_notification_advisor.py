@@ -14,7 +14,7 @@ lazy from agent_toolkit._common import delegated_session
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._hooks import background_tasks as _background_tasks
 lazy from agent_toolkit._hooks import transcript_scan as _transcript_scan
-lazy from agent_toolkit._hooks.notice_text import queued_task_results
+lazy from agent_toolkit._hooks.notice_render import queued_task_results
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session
 
 _HOOK_ID = "queued_notification_advisor"

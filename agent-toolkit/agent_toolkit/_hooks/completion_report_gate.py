@@ -14,12 +14,8 @@ from agent_toolkit._hooks.host import is_antigravity_payload
 from agent_toolkit._hooks.notice import formatter
 from agent_toolkit._hooks.stop_session import append_stop_log, parse_stop_session
 lazy from agent_toolkit._hooks import agents_server_session_advisor, clock_claims
-lazy from agent_toolkit._hooks.notice_text import (
-    COMPLETION_DELEGATION_UNAVAILABLE,
-    COMPLETION_NO_SESSION,
-    completion_outstanding,
-    completion_retained,
-)
+lazy from agent_toolkit._hooks.notice_render import completion_outstanding, completion_retained
+lazy from agent_toolkit._hooks.notice_text import COMPLETION_DELEGATION_UNAVAILABLE, COMPLETION_NO_SESSION
 
 _notice = formatter("completion_report_gate")
 

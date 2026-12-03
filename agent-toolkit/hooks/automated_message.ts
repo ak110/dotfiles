@@ -1,4 +1,5 @@
 import type { EngineInterface } from "claude-code";
+import type { RuntimeChange } from "./state.d.ts";
 
 export const NOTICE_BODY_CHARS = 3_000;
 export const HOOK_CONTEXT_CHARS = 6_000;
@@ -88,12 +89,29 @@ export const compactionNotices = {
 };
 
 export const runtimeNotices = {
-  changed: ({ results }: { results: object }) => automatedMessage("runtime-changes", "notice",
-    "反映操作の結果。応答本文から成功・失敗を区別し、未確認の対象は状態を確認してから再実行してください。保持した作業と子の結果回収を続けてください。\n" +
-    JSON.stringify(results).replaceAll("<", "\\u003c")),
-  restarted: ({ waits }: { waits: readonly { id: string; command: string }[] }) => automatedMessage("runtime-restart", "notice",
-    "再起動後の会話を再開した。保持した作業記録と委譲先の状態を確認し、引数なしのatk agents waitを背景で発行し直して結果を回収してください。" +
-    "未完了の工程から続けてください。\n停止済み待機の識別: " + JSON.stringify(waits)),
+  rotationDeferred: ({ error }: { error: string }) => automatedMessage("rotation-exit", "warn",
+    "巡回の自動交代を保留した。許可された方法で残ったcronの状態か回収権限を確認し、" +
+    "解消後に同じ会話で `atk agents-exit-session` を再実行してください。" +
+    `\n理由: ${error}`),
+  changed: ({ results }: { results: { results: RuntimeChange["results"]; unanswered: string[] } }) => {
+    const guidance = "反映操作の結果。応答本文から成功・失敗を区別し、未確認の対象は状態を確認してから再実行してください。保持した作業と子の結果回収を続けてください。";
+    const full = guidance + "\n" + JSON.stringify(results).replaceAll("<", "\\u003c");
+    const summary = {
+      failed: results.results.filter(({ error }) => error !== undefined).map(({ target }) => target),
+      unverified: [...results.unanswered, ...results.results.filter(({ error }) => error === undefined).map(({ target }) => target)],
+    };
+    return automatedMessage("runtime-changes", "notice", fitsNotice(full) ? full :
+      guidance + "\n長い診断を省略した。診断を表示していない対象を成功とみなさないでください。\n" +
+      JSON.stringify(summary).replaceAll("<", "\\u003c"));
+  },
+  restarted: ({ waits, recordPath }: { waits: readonly { id: string; command: string }[]; recordPath: string }) => {
+    const guidance = "再起動後の会話を再開した。保持した作業記録と委譲先の状態を確認し、引数なしのatk agents waitを背景で発行し直して結果を回収してください。" +
+      "未完了の工程から続けてください。";
+    const full = guidance + "\n停止済み待機の識別: " + JSON.stringify(waits).replaceAll("<", "\\u003c");
+    return automatedMessage("runtime-restart", "notice", fitsNotice(full) ? full : guidance +
+      "\n停止済み待機の一覧は表示上限を超えた。再開記録を読み、waitsの全IDを確認してください。\n再開記録: " +
+      JSON.stringify(recordPath).replaceAll("<", "\\u003c"));
+  },
   resumed: ({ root, source, cause }: { root: string; source: string; cause: string }) => automatedMessage(source, "notice",
     `${cause}による中断後、このターンを自動的に開始した。` +
     `${JSON.stringify(`${root}/skills/report-to-user/references/usage-limit.md`)}を読み、その手順に沿って再開情報を取得し、` +

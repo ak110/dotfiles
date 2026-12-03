@@ -14,7 +14,8 @@ from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._common.shell_tokens import is_atk_command
 from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
 from agent_toolkit._hooks.pretooluse.notices import _llm_notice
-lazy from agent_toolkit._hooks.notice_text import CLOCK_MASKED_TIME, CLOCK_NOT_OBSERVED, CLOCK_TIME_MISMATCH, clock_notation
+lazy from agent_toolkit._hooks.notice_render import clock_notation
+lazy from agent_toolkit._hooks.notice_text import CLOCK_MASKED_TIME, CLOCK_NOT_OBSERVED, CLOCK_TIME_MISMATCH
 
 _STATE = "recent_clock_observation"
 _CLOCK = re.compile(r"date (?:-I(?:seconds|ns)|--iso-8601=(?:seconds|ns))")

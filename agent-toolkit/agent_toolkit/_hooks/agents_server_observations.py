@@ -30,7 +30,7 @@ lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_agents_wait_command
 lazy from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
 lazy from agent_toolkit._hooks.notice import NoticeText, resolve_notice_in_state
-lazy from agent_toolkit._hooks.notice_text import (
+lazy from agent_toolkit._hooks.notice_render import (
     agents_server_missing_response,
     agents_server_wait_registration_failed,
     repeated_tool_outcome,

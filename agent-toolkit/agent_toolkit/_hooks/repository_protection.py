@@ -19,14 +19,13 @@ from agent_toolkit._hooks import tool_input
 from agent_toolkit._hooks.notice import NoticeText, block_formatter
 from agent_toolkit._hooks.pretooluse.shell_checks_git import _GLOBAL_OPTIONS_WITH_VALUE, git_subcommand_tokens
 lazy from agent_toolkit._atk import config_repositories, config_settings, managed_temp
+lazy from agent_toolkit._hooks.notice_render import orchestrator_repository_denial, repository_edit_restriction
 lazy from agent_toolkit._hooks.notice_text import (
     COMMIT_REPOSITORY_UNRESOLVED,
     COMMIT_TARGET_FROM_ENV_UNRESOLVED,
     GIT_WORKTREE_UNCONFIRMED,
     ORCHESTRATOR_REPOSITORY_DENIAL_PREFIX,
     REPOSITORY_AUTHORIZATION_UNAVAILABLE,
-    orchestrator_repository_denial,
-    repository_edit_restriction,
 )
 
 _block = block_formatter("repository-protection")

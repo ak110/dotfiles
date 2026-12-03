@@ -56,7 +56,7 @@ lazy from agent_toolkit._common.process_loop_session import (
 lazy from agent_toolkit._common.session_state import update_state
 lazy from agent_toolkit._hooks import (
     agents_server_session_advisor,
-    notice_text,
+    notice_render,
     progress_self_check,
     repository_protection,
     session_title,
@@ -89,7 +89,7 @@ def delegated_compact_notice(
 ) -> NoticeText:
     whole = launch.whole_contract if launch is not None else None
     handoff = launch.handoff if launch is not None else None
-    return notice_text.delegated_compaction(
+    return notice_render.delegated_compaction(
         playbook=str(SUBAGENT_PLAYBOOK_PATH),
         contract=str(own_contract) if own_contract is not None else None,
         whole_contract=str(whole) if whole is not None else None,
@@ -235,11 +235,11 @@ def _subagent_temp_notice(session_temp: pathlib.Path | str, agent_id: object) ->
     テスト・ツールの一時領域は変えないことを同じ本文で示す。
     """
     if not isinstance(agent_id, str) or not agent_id:
-        return notice_text.session_temp(path=str(session_temp))
+        return notice_render.session_temp(path=str(session_temp))
 
     child = pathlib.Path(session_temp) / f"agent-{urllib.parse.quote(agent_id, safe='')}"
     child.mkdir(exist_ok=True)
-    return notice_text.subagent_temp(path=str(child), session_path=str(session_temp))
+    return notice_render.subagent_temp(path=str(child), session_path=str(session_temp))
 
 
 def _resolve_transcript(session_id: object, transcript_path: object) -> str | None:
@@ -273,8 +273,8 @@ def _conversation_identity_notice(session_id: object, transcript_path: object) -
     elif isinstance(session_id, str) and session_id:
         arguments.extend(["--claude-session-id", session_id])
     else:
-        return notice_text.claude_conversation_source(command=None)
-    return notice_text.claude_conversation_source(command=shlex.join([*arguments, "--user-events"]))
+        return notice_render.claude_conversation_source(command=None)
+    return notice_render.claude_conversation_source(command=shlex.join([*arguments, "--user-events"]))
 
 
 def _existing_session_temp(session_id: object) -> str | None:
@@ -296,7 +296,7 @@ def _batch_analysis_notice() -> NoticeText | None:
         missing = session_review_analysis.unfinished(path, session_review.BatchWriter(path).load())
     except OSError, ValueError:
         missing = None
-    return notice_text.batch_analysis_record(path=str(analysis), missing=missing)
+    return notice_render.batch_analysis_record(path=str(analysis), missing=missing)
 
 
 def _compaction_notice(session_id: str, transcript_path: object) -> str:
@@ -321,7 +321,7 @@ def _compaction_notice(session_id: str, transcript_path: object) -> str:
 
 
 def compose_subagent_start() -> str:
-    entry = _llm_notice(notice_text.subagent_entry(playbook=str(SUBAGENT_PLAYBOOK_PATH)))
+    entry = _llm_notice(notice_render.subagent_entry(playbook=str(SUBAGENT_PLAYBOOK_PATH)))
     return f"{entry}\n\n{_llm_notice(plugin_environment.cli_instructions(PLUGIN_ROOT))}"
 
 
@@ -352,7 +352,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             try:
                 startup_identity.capture(payload, host, os.environ)
             except (OSError, ValueError) as error:
-                startup_warning = notice_text.startup_reservation_failure(error=str(error))
+                startup_warning = notice_render.startup_reservation_failure(error=str(error))
         if not startup_warning and isinstance(session_id, str):
             claim_process_loop_session(session_id, os.environ)
         if not isinstance(source, str):
@@ -414,7 +414,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
         if not delegated and host == "claude" and (synced := claude_code_mode.sync_user_settings()) is not None:
             # pyfltr: allow-comment -- 共有設定は別のホストでも変わり、このホストのユーザー設定へ届かないため起動時にそろえる。
             code_mode_context = _llm_notice(
-                notice_text.claude_code_mode_synced(path=str(synced[0]), variable=claude_code_mode.ENV, value=synced[1])
+                notice_render.claude_code_mode_synced(path=str(synced[0]), variable=claude_code_mode.ENV, value=synced[1])
             )
             content = f"{content}\n\n{code_mode_context}" if content else code_mode_context
         if not delegated and host == "claude" and source != "compact":
@@ -467,7 +467,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
     try:
         repository_notice = repository_protection.start_notice(str(payload.get("cwd", "")))
     except (OSError, ValueError) as error:
-        repository_notice = notice_text.startup_repository_failure(error=str(error))
+        repository_notice = notice_render.startup_repository_failure(error=str(error))
     if repository_notice:
         content = f"{content}\n\n{_llm_notice(repository_notice)}" if content else _llm_notice(repository_notice)
     if startup_warning:
@@ -489,7 +489,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             encoded = html.escape(json.dumps(json.loads(raw), ensure_ascii=False))
             content = content.replace(
                 "起動入力: " + encoded,
-                notice_text.startup_input_reference(escaped_path=html.escape(str(path))),
+                notice_render.startup_input_reference(escaped_path=html.escape(str(path))),
                 1,
             )
 

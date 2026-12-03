@@ -25,7 +25,11 @@ lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_comm
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work_from_payload
 lazy from agent_toolkit._hooks.host import is_codex_payload
-lazy from agent_toolkit._hooks.notice_text import PROCESS_LOOP_FINISHED_EXIT_MISSING, PROCESS_LOOP_ROTATION_EXIT_MISSING
+lazy from agent_toolkit._hooks.notice_text import (
+    PROCESS_LOOP_FINISHED_EXIT_MISSING,
+    PROCESS_LOOP_ROTATION_EXIT_MISSING,
+    PROCESS_LOOP_ROTATION_TASKS_UNKNOWN,
+)
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
 
@@ -205,10 +209,9 @@ def evaluate(payload_text: str) -> tuple[str, str]:
             ):
                 return "approve", ""
             return "notify_user", _notice(
-                "交代は予約済みだが、この会話のバックグラウンドタスクを確認できないため自動終了を保留した。",
+                PROCESS_LOOP_ROTATION_TASKS_UNKNOWN,
                 tag="warn",
                 removable_cause=True,
-                fix="タスクの完了通知かホストの状態を確認し、同じ会話で `atk agents-exit-session` を実行してください。",
             )
         if exit_session_in_entries(entries, engine) is True:
             return "approve", ""

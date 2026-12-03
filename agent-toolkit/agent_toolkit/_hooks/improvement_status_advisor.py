@@ -19,7 +19,7 @@ from agent_toolkit._common import runtime_inserted
 from agent_toolkit._hooks.agent_id import is_main_agent_context
 from agent_toolkit._hooks.notice import _WARN_TAG, set_warning_session_id
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
-from agent_toolkit._hooks.notice_text import improvement_category, improvement_deferral, improvement_uninvestigated
+from agent_toolkit._hooks.notice_render import improvement_category, improvement_deferral, improvement_uninvestigated
 
 _HOOK_ID = "improvement_status_advisor"
 _notice = _notice_formatter(_HOOK_ID, default_tag=_WARN_TAG)

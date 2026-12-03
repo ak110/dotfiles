@@ -16,7 +16,8 @@ lazy from agent_toolkit._common.bash_invocations import (
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
-lazy from agent_toolkit._hooks.notice_text import SHELL_READ_DROPS_ERRORS, atk_output_loss, git_bash_path, unquoted_heredoc
+lazy from agent_toolkit._hooks.notice_render import atk_output_loss, git_bash_path, unquoted_heredoc
+lazy from agent_toolkit._hooks.notice_text import SHELL_READ_DROPS_ERRORS
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_container import (
     _warn_container_root_bind_mount,

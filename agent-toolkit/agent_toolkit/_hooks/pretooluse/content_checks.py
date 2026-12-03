@@ -5,12 +5,12 @@ from __future__ import annotations
 import pathlib
 import re
 
-lazy from agent_toolkit._hooks import notice_text
+lazy from agent_toolkit._hooks import notice_render
 lazy from agent_toolkit._hooks import (
     tool_input as _hook_tool_input,
 )
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
-lazy from agent_toolkit._hooks.notice_text import powershell_line_endings, trailing_tool_boundary
+lazy from agent_toolkit._hooks.notice_render import powershell_line_endings, trailing_tool_boundary
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 lazy from agent_toolkit._plan.path_kinds import is_plan_adjunct_file, is_plan_main_file
 
@@ -79,7 +79,7 @@ def _warn_mojibake(tool_name: str, fields: list[tuple[str, str]], *, subject: st
         if position == -1:
             continue
         return _llm_notice(
-            notice_text.replacement_character(tool_name=tool_name, field=field, value=value, position=position),
+            notice_render.replacement_character(tool_name=tool_name, field=field, value=value, position=position),
             tag=_WARN_TAG,
             removable_cause=True,
             subject=subject,
@@ -131,7 +131,7 @@ def _check_lockfiles(tool_name: str, file_paths: list[str]) -> list[str]:
                 break
     return [
         _llm_notice(
-            notice_text.lockfile_edit(tool_name=tool_name, label=label, paths=paths),
+            notice_render.lockfile_edit(tool_name=tool_name, label=label, paths=paths),
             tag=_WARN_TAG,
             removable_cause=True,
         )
@@ -168,7 +168,7 @@ def _check_manifest(tool_name: str, fields: list[tuple[str, str]], file_path: st
         if not any(_DEPENDENCY_SECTION_RE.search(value) for _, value in fields):
             return None
         return _llm_notice(
-            notice_text.manifest_edit(tool_name=tool_name, label=label),
+            notice_render.manifest_edit(tool_name=tool_name, label=label),
             tag=_WARN_TAG,
             removable_cause=True,
             subject=file_path,

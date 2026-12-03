@@ -36,7 +36,8 @@ lazy from agent_toolkit._atk import lane_cleanup, lane_records, status_resources
 lazy from agent_toolkit._common import markdown_headings
 lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
 lazy from agent_toolkit._hooks import work_contract
-lazy from agent_toolkit._hooks.notice_text import PROGRESS_SELF_CHECK_DELEGATED, PROGRESS_SELF_CHECK_MAIN, progress_self_check
+lazy from agent_toolkit._hooks.notice_render import progress_self_check
+lazy from agent_toolkit._hooks.notice_text import PROGRESS_SELF_CHECK_DELEGATED, PROGRESS_SELF_CHECK_MAIN
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server import progress_evidence

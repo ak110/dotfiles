@@ -6,7 +6,13 @@ import pathlib
 
 # pylint: disable=protected-access  # 終了工程と同じ作業・実ユーザー発話・Gitルートを使う。
 lazy from agent_toolkit._common import session_state
-lazy from agent_toolkit._hooks import agent_id, notice_text, termination_evidence_operations, termination_evidence_state
+lazy from agent_toolkit._hooks import (
+    agent_id,
+    notice_render,
+    notice_text,
+    termination_evidence_operations,
+    termination_evidence_state,
+)
 lazy from agent_toolkit._hooks import notice as hook_notice
 lazy from agent_toolkit._hooks import tool_input as tool_inputs
 lazy from agent_toolkit._hooks.pretooluse import operation_skills
@@ -84,6 +90,6 @@ def notice(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> 
     if not session_state.update_state(session_id, update) or not delivered:
         return None
     return _llm_notice(
-        notice_text.intake_edit_target(path=str(target)),
+        notice_render.intake_edit_target(path=str(target)),
         tag="notice",
     )

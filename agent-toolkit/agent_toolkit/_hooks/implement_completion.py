@@ -25,7 +25,7 @@ lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
 lazy from agent_toolkit._hooks.background_tasks_launches import is_background_bash_response
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice import NoticeText
-lazy from agent_toolkit._hooks.notice_text import implement_release_complete
+lazy from agent_toolkit._hooks.notice_render import implement_release_complete
 lazy from agent_toolkit._hooks.termination_evidence_state import named_work
 
 _WORK = "implement"

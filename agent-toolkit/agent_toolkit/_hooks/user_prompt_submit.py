@@ -74,7 +74,7 @@ lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: 
     set_process_wi_invoked,
     update_state,
 )
-lazy from agent_toolkit._hooks import notice_text, session_title, termination_evidence, work_contract
+lazy from agent_toolkit._hooks import notice_render, session_title, termination_evidence, work_contract
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
 lazy from agent_toolkit._hooks.background_task_outputs import remember_completion_prompt
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload  # noqa: E402  # pylint: disable=wrong-import-position,import-error
@@ -149,7 +149,7 @@ def _entry_work_notice(session_id: str, full_name: str, arguments: str | None) -
     resolve_notice(session_id, "user_prompt_submit", "_entry_work_notice")
     work = full_name.removeprefix("agent-toolkit:")
     mode, _ = skill_modes.split_mode(full_name, arguments)
-    return informational(_llm_notice(notice_text.entry_work(work=work, mode=mode)))
+    return informational(_llm_notice(notice_render.entry_work(work=work, mode=mode)))
 
 
 def main(payload_text: str) -> int:
@@ -195,7 +195,7 @@ def main(payload_text: str) -> int:
     except (OSError, ValueError, TypeError, KeyError) as error:
         initial_notices.append(
             _llm_notice(
-                notice_text.utterance_record_failed(error=str(error)),
+                notice_render.utterance_record_failed(error=str(error)),
                 tag="warn",
                 removable_cause=False,
             )
@@ -232,7 +232,7 @@ def main(payload_text: str) -> int:
         except (OSError, ValueError) as error:
             notices.append(
                 _llm_notice(
-                    notice_text.utterance_work_contract_record_failed(error=str(error)),
+                    notice_render.utterance_work_contract_record_failed(error=str(error)),
                     tag="warn",
                     removable_cause=False,
                 )

@@ -16,7 +16,8 @@ lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work
 lazy from agent_toolkit._hooks.delivered_repost_gate import current_turn_delivery
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
-lazy from agent_toolkit._hooks.notice_text import LANGUAGE_FINAL_REPLY, language_completion
+lazy from agent_toolkit._hooks.notice_render import language_completion
+lazy from agent_toolkit._hooks.notice_text import LANGUAGE_FINAL_REPLY
 
 _notice = formatter("response-language")
 

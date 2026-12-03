@@ -16,7 +16,7 @@ from agent_toolkit._hooks.notice import (
     set_warning_session_id,
     warning_formatter,
 )
-from agent_toolkit._hooks.notice_text import improvement_uninvestigated
+from agent_toolkit._hooks.notice_render import improvement_uninvestigated
 from agent_toolkit._testing.helpers import auto_message_opening_attributes
 
 

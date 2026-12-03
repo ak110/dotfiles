@@ -25,14 +25,16 @@ lazy from agent_toolkit._hooks import stop_session as _stop_session
 lazy from agent_toolkit._hooks.background_tasks_notifications import _delivered_user_body
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.message_format import llm_notice
-lazy from agent_toolkit._hooks.notice_text import (
-    REPORT_DELIVERY_CONTINUED_AFTER_TEXT,
-    REPORT_DELIVERY_SHARED_WITH_TOOL,
-    THROUGHPUT_ACTION_REPEATED_NOTICE,
+lazy from agent_toolkit._hooks.notice_render import (
     throughput_actions_needed,
     throughput_bottlenecks,
     throughput_figures,
     throughput_report_followup,
+)
+lazy from agent_toolkit._hooks.notice_text import (
+    REPORT_DELIVERY_CONTINUED_AFTER_TEXT,
+    REPORT_DELIVERY_SHARED_WITH_TOOL,
+    THROUGHPUT_ACTION_REPEATED_NOTICE,
 )
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
 lazy from agent_toolkit._hooks.user_response_advisor import _human_prompt, _input_text

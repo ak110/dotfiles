@@ -12,7 +12,7 @@ from agent_toolkit._hooks import notice
 from agent_toolkit._hooks.agent_id import is_main_agent_context
 from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks import stop_session
-lazy from agent_toolkit._hooks.notice_text import permission_denial
+lazy from agent_toolkit._hooks.notice_render import permission_denial
 
 _STATE_KEY = "pending_permission_denials"
 _SOURCE = "permission_denial_notice"
