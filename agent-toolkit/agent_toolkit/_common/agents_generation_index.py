@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import json
 import os
 import pathlib
+import sys
+from collections import OrderedDict
 from collections.abc import Generator
+from threading import Lock
+from time import time_ns
 from typing import Any
 
 lazy import psutil
@@ -15,6 +20,11 @@ lazy from agent_toolkit._common import process_identity
 
 REPOSITORY_READER_MINIMUM = (2, 311, 0)
 _WINDOWS_EPOCH = 116444736000000000
+_SECOND_NS = 1_000_000_000
+_INDEX_CACHE_LIMIT = 8
+type _IndexStamp = tuple[int, int, int, int, int]
+_index_cache: OrderedDict[pathlib.Path, tuple[int, _IndexStamp, dict[str, Any] | None]] = OrderedDict()
+_index_cache_lock = Lock()
 
 
 def version_tuple(value: str) -> tuple[int, ...]:
@@ -26,23 +36,33 @@ def reads_separated_repositories(version: str) -> bool:
 
 
 @contextlib.contextmanager
-def locked_index(directory: pathlib.Path, *, write: bool = True) -> Generator[dict[str, Any]]:
+def _index_lock(directory: pathlib.Path) -> Generator[pathlib.Path]:
     directory.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
     with (directory / "generations.lock").open("a+", encoding="utf-8") as handle:
         file_lock.acquire_lock(handle)
         try:
-            path = directory / "generations.json"
-            try:
-                data = json.loads(path.read_bytes())
-            except FileNotFoundError:
-                data = {"schema": 1, "next_epoch": 1, "current": None, "generations": {}}
-            if not isinstance(data, dict) or data.get("schema") != 1 or not isinstance(data.get("generations"), dict):
-                raise ValueError(f"管理サービスの世代索引が不正: {path}")
-            yield data
-            if write:
-                save_locked_index(directory, data)
+            yield directory / "generations.json"
         finally:
             file_lock.release_lock(handle)
+
+
+def _read_index(path: pathlib.Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        data = {"schema": 1, "next_epoch": 1, "current": None, "generations": {}}
+    if not isinstance(data, dict) or data.get("schema") != 1 or not isinstance(data.get("generations"), dict):
+        raise ValueError(f"管理サービスの世代索引が不正: {path}")
+    return data
+
+
+@contextlib.contextmanager
+def locked_index(directory: pathlib.Path, *, write: bool = True) -> Generator[dict[str, Any]]:
+    with _index_lock(directory) as path:
+        data = _read_index(path)
+        yield data
+        if write:
+            save_locked_index(directory, data)
 
 
 @contextlib.contextmanager
@@ -61,10 +81,68 @@ def save_locked_index(directory: pathlib.Path, data: dict[str, Any]) -> None:
     atomic_write(directory / "generations.json", json.dumps(data, ensure_ascii=False))
 
 
+def _current_entry(path: pathlib.Path) -> dict[str, Any] | None:
+    data = _read_index(path)
+    entry = data["generations"].get(data["current"])
+    return dict(entry) if entry is not None else None
+
+
+def _file_stamp(path: pathlib.Path) -> _IndexStamp | None:
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    return _stat_stamp(info) if info.st_ino else None
+
+
+def _stat_stamp(info: os.stat_result) -> _IndexStamp:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _cached_current(path: pathlib.Path, stamp: _IndexStamp) -> dict[str, Any] | None:
+    with _index_cache_lock:
+        cached = _index_cache.get(path)
+        if cached is not None and cached[1] == stamp:
+            _index_cache.move_to_end(path)
+            return copy.deepcopy(cached[2])
+        if cached is not None:
+            os.close(_index_cache.pop(path)[0])
+
+    # 時計が戻っても、保持中のinodeは別の索引に再利用されない。  # pyfltr: allow-comment
+    try:
+        fd = os.open(path, os.O_PATH)
+    except OSError:
+        return _current_entry(path)
+    keep = False
+    try:
+        if _stat_stamp(os.fstat(fd)) == stamp:
+            entry = _current_entry(path)
+            if _file_stamp(path) == stamp:
+                with _index_cache_lock:
+                    previous = _index_cache.pop(path, None)
+                    if previous is not None:
+                        os.close(previous[0])
+                    if len(_index_cache) == _INDEX_CACHE_LIMIT:
+                        os.close(_index_cache.popitem(last=False)[1][0])
+                    _index_cache[path] = fd, stamp, entry
+                    keep = True
+                return copy.deepcopy(entry)
+        return _current_entry(path)
+    finally:
+        if not keep:
+            os.close(fd)
+
+
 def current_generation(directory: pathlib.Path) -> dict[str, Any] | None:
-    with locked_index(directory, write=False) as data:
-        entry = data["generations"].get(data["current"])
-        return dict(entry) if entry is not None else None
+    with _index_lock(directory) as path:
+        # 原子的置換を行うLinuxの読み取りだけを再利用し、変更を決める側は毎回本文を読む。  # pyfltr: allow-comment
+        if sys.platform == "linux" and (stamp := _file_stamp(path)) is not None:
+            mtime, ctime = stamp[-2:]
+            # 秒精度のファイルシステムでは、同じ秒の置換や更新を見落とさないよう直近の本文は毎回読む。  # pyfltr: allow-comment
+            coarse = mtime % _SECOND_NS == 0 or ctime % _SECOND_NS == 0
+            if not coarse or max(mtime, ctime) // _SECOND_NS < time_ns() // _SECOND_NS:
+                return _cached_current(path, stamp)
+        return _current_entry(path)
 
 
 def generation_process_alive(value: object) -> bool:
