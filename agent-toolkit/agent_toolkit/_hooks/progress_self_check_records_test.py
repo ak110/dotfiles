@@ -416,7 +416,7 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     for scope in scopes[1:4]:
         assert any(f"{scope.key}（処理可能1件" in line for line in unassigned_targets)
     assert scopes[4].key not in notice
-    assert f"回収可能な登録外worktree 1件: {orphan}" in notice
+    assert "回収可能な登録外worktree 1件。" in notice and str(orphan) not in notice
     git_repository.run_git(repo, "worktree", "remove", str(orphan))
 
     observation_record(observation, earliest=future)
