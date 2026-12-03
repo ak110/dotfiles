@@ -328,7 +328,8 @@ def test_compact_selection_keeps_candidate_scope_and_dependency_order(
     assert _dispatch(*argv) == 0
     assert "N=3、上限B=1" in capsys.readouterr().out
     result = yaml.safe_load(saved.read_text(encoding="utf-8"))
-    assert set(result) == {"選定", "レーン順序"}
+    assert set(result) == {"選定", "レーン順序", "レーン上限の候補数"}
+    assert result["レーン上限の候補数"] == 3
     assert [item["WI"] for item in result["選定"]] == [prior, follower, ready]
     assert all("実装秒数" not in row and "統合秒数" not in row for row in result["レーン順序"])
     assert _dispatch(str(saved), "--require-integrated") != 0
@@ -337,6 +338,7 @@ def test_compact_selection_keeps_candidate_scope_and_dependency_order(
     capsys.readouterr()
     assert _dispatch(str(saved), "--reopen-wi", ready, "--output", str(saved), "--work-dir", str(repo)) == 0
     assert "N=1、上限B=1" in capsys.readouterr().out
+    assert yaml.safe_load(saved.read_bytes())["レーン上限の候補数"] == 1
     assert _dispatch(str(saved), "--require-integrated") != 0
 
 
@@ -575,3 +577,133 @@ def test_transfer_keeps_unfinished_prerequisite_with_its_follower(
         assert code == 0, error
     else:
         assert code != 0 and "同じレーンの後ろ" in error
+
+
+@pytest.mark.parametrize("problem", ["missing", "negative", "boolean", "string", "other", "valid"])
+def test_candidate_bound_repair_preserves_existing_rows(
+    problem: str, tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes = env
+    prior, current, candidate = (f"20261129-041000-{index:03d}.md" for index in range(1, 4))
+    for name in (prior, current):
+        _awi(notes, name, "対象")
+    judgment, saved, repaired = (tmp_path / filename for filename in ("initial.yaml", "saved.yaml", "repaired.yaml"))
+    judgment.write_text(
+        yaml.safe_dump({"選定": [{"WI": name, "レーン": "lane-01"} for name in (prior, current)]}),
+        encoding="utf-8",
+    )
+    work_dir = ("--work-dir", str(repo))
+    assert _dispatch(str(judgment), "--generate", "--output", str(saved), *work_dir) == 0
+    assert (
+        _dispatch(
+            str(saved),
+            "--mark-integrated",
+            "lane-01",
+            "--mark-integrated-wis",
+            json.dumps([prior]),
+            "--output",
+            str(saved),
+            *work_dir,
+        )
+        == 0
+    )
+    document = yaml.safe_load(saved.read_bytes())
+    assert document["選定"][0]["統合状態"] == "統合済み"
+    _awi(notes, candidate, "新着")
+    if problem == "missing":
+        del document["レーン上限の候補数"]
+    if problem in {"negative", "boolean", "string"}:
+        document["レーン上限の候補数"] = {"negative": -1, "boolean": False, "string": "2"}[problem]
+    if problem == "other":
+        document["レーン上限の候補数"] = -1
+        document["選定"][1]["レーン"] = []
+    before = yaml.safe_dump(document, allow_unicode=True).encode()
+    saved.write_bytes(before)
+    repaired.write_text("元の保存先\n", encoding="utf-8")
+    capsys.readouterr()
+    code = _dispatch(str(saved), "--repair-lane-bound", "--output", str(repaired), *work_dir)
+    report = capsys.readouterr()
+    assert saved.read_bytes() == before
+    if problem in {"other", "valid"}:
+        assert code == 2 and repaired.read_text(encoding="utf-8") == "元の保存先\n", report
+        return
+    assert code == 0 and "N=2、上限B=1" in report.out, report
+    assert yaml.safe_load(repaired.read_bytes()) == {**document, "レーン上限の候補数": 2}
+
+
+@pytest.mark.parametrize("dependency_format", ["current", "legacy"])
+def test_candidate_bound_repair_keeps_publication_waits(
+    dependency_format: str, tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes = env
+    names = [f"20261129-041000-{index:03d}.md" for index in range(1, 13)]
+    selected, waiting, follower = names[:10], names[10], names[11]
+    for name in selected:
+        _awi(notes, name, "対象")
+    _awi(notes, waiting, "公開を待つ", state="inbox", dependencies=[selected[0]])
+    owner = notes / "inbox" / waiting
+    if dependency_format == "legacy":
+        owner.write_text(
+            owner.read_text(encoding="utf-8").replace(
+                f"depends_on:\n- {selected[0]}\n",
+                f"queue_schedule:\n  dependency:\n    kind: entries\n    filenames: [{selected[0]}]\n",
+            ),
+            encoding="utf-8",
+        )
+    _awi(notes, follower, "後続", state="inbox", dependencies=[waiting])
+    judgment, saved, repaired = (tmp_path / name for name in ("initial.yaml", "saved.yaml", "repaired.yaml"))
+    judgment.write_text(
+        yaml.safe_dump(
+            {"選定": [{"WI": name, "レーン": "lane-01"} for name in selected], "公開待ち": {waiting: [selected[0]]}}
+        ),
+        encoding="utf-8",
+    )
+    work_dir = ("--work-dir", str(repo))
+    assert _dispatch(str(judgment), "--generate", "--output", str(saved), *work_dir) == 0
+    generated = yaml.safe_load(saved.read_bytes())
+    assert generated["レーン上限の候補数"] == 10
+    damaged = {**generated, "レーン上限の候補数": -1}
+    before = yaml.safe_dump(damaged, allow_unicode=True).encode()
+    saved.write_bytes(before)
+    assert _dispatch(str(saved), "--repair-lane-bound", "--output", str(repaired), *work_dir) == 0
+    assert "N=10、上限B=1" in capsys.readouterr().out
+    assert saved.read_bytes() == before
+    assert yaml.safe_load(repaired.read_bytes()) == generated
+    assert _dispatch(str(repaired), *work_dir) == 0
+
+    if dependency_format == "current":
+        owner.write_text(
+            owner.read_text(encoding="utf-8").replace(f"- {selected[0]}\n", f"- [{selected[0]}]\n"),
+            encoding="utf-8",
+        )
+        previous_output = repaired.read_bytes()
+        assert _dispatch(str(saved), "--repair-lane-bound", "--output", str(repaired), *work_dir) == 2
+        diagnostic = capsys.readouterr().err
+        assert "元WIのdepends_onをファイル名のリストへ直す" in diagnostic and "次の操作:" in diagnostic
+        assert saved.read_bytes() == before and repaired.read_bytes() == previous_output
+
+
+@pytest.mark.parametrize("problem", ["unrelated-dependency", "unknown-wi"])
+def test_candidate_bound_repair_rejects_unfounded_publication_wait(
+    problem: str, tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes = env
+    names = [f"20261204-050000-{index:03d}.md" for index in range(1, 12)]
+    for name in names:
+        _awi(notes, name, "独立した候補")
+    judgment, saved, repaired = (tmp_path / name for name in ("initial.yaml", "saved.yaml", "repaired.yaml"))
+    decision = {"選定": [{"WI": name, "レーン": "lane-01" if name != names[-1] else "なし"} for name in names]}
+    judgment.write_text(yaml.safe_dump(decision), encoding="utf-8")
+    work = ("--work-dir", str(repo))
+    assert _dispatch(str(judgment), "--generate", "--output", str(saved), *work) == 0
+    generated = yaml.safe_load(saved.read_bytes())
+    assert generated["レーン上限の候補数"] == 11
+    waiting = {names[-1] if problem == "unrelated-dependency" else "20261204-050000-012.md": [names[0]]}
+    judgment.write_text(yaml.safe_dump({**decision, "公開待ち": waiting}), encoding="utf-8")
+    before = yaml.safe_dump({**generated, "公開待ち": waiting, "レーン上限の候補数": -1}).encode()
+    saved.write_bytes(before)
+    repaired.write_bytes(b"existing\n")
+    for source, action in ((judgment, "--generate"), (saved, "--repair-lane-bound")):
+        assert _dispatch(str(source), action, "--output", str(repaired), *work) == 2
+        assert "公開待ちには元WIの未成立の依存先だけを指定する" in capsys.readouterr().err
+        assert saved.read_bytes() == before and repaired.read_bytes() == b"existing\n"
