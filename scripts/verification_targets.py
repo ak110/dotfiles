@@ -14,6 +14,7 @@ from agent_toolkit._git import command as git_command
 
 from pytools._internal import repository_references
 from pytools._internal.common import format_cli_error
+from scripts.verification_browser import ui_tests
 from scripts.verification_scan_rules import required_scan_tests
 from scripts.verification_script_uses import (
     SharedBehavior,
@@ -111,6 +112,7 @@ def _listed_paths(root: pathlib.Path, *args: str) -> set[pathlib.Path]:
 class CrossScope(NamedTuple):
     tests: list[dict[str, str]]
     type_checks: list[dict[str, str]]
+    browser_tests: tuple[str, ...] = ()
 
     def by_command(self, override_command: str) -> dict[str, set[str]]:
         return {
@@ -134,9 +136,13 @@ def _scoped_contracts(root: pathlib.Path, base: str, changes: Mapping[str, str],
     rows += required_behavior_tests(root, tests, set(changes), base=base, behaviors=_SHARED_BEHAVIORS)
     covered_tests = {row["test"] for row in rows}
     rows += [row for row in required_ci_input_tests(root, tests, set(changes), base=base) if row["test"] not in covered_tests]
+    ordinary, browser = ui_tests(list(changes))
+    known = {row["test"] for row in rows}
+    rows += [{"test": name, "reason": "serve-ui-asset"} for name in sorted(ordinary - known)]
     return CrossScope(
         [row for row in rows if (root / row["test"]).is_file()],
         required_override_checks(root, python, changes, base=base),
+        tuple(sorted(browser)),
     )
 
 
@@ -294,6 +300,10 @@ def _diff_contracts(root: pathlib.Path, base: str, names: Mapping[str, str]) -> 
     return [{"test": test, "reason": reason} for test, reason in sorted(found)]
 
 
+def browser_scope(root: pathlib.Path, base: str) -> set[str]:
+    return ui_tests(list(_changes(root, base)))[1]
+
+
 def cross_scope(root: pathlib.Path, base: str) -> CrossScope:
     changes = _changes(root, base)
     if not changes:
@@ -344,7 +354,7 @@ def duplicate_scope(root: pathlib.Path, changed: Iterable[str]) -> tuple[list[st
 
 def _cross_scope_with_paths(root: pathlib.Path, base: str, changes: Mapping[str, str], paths: set[pathlib.Path]) -> CrossScope:
     scoped = _scoped_contracts(root, base, changes, paths)
-    return CrossScope(_diff_contracts(root, base, changes) + scoped.tests, scoped.type_checks)
+    return CrossScope(_diff_contracts(root, base, changes) + scoped.tests, scoped.type_checks, scoped.browser_tests)
 
 
 def consumer_tests(root: pathlib.Path, files: list[str], *, base: str | None = None) -> dict[str, Any]:
@@ -433,6 +443,7 @@ def consumer_tests(root: pathlib.Path, files: list[str], *, base: str | None = N
         **({"base": base} if base is not None else {}),
         **({"cross_contracts": selected_cross} if base is not None or selected_cross else {}),
         **({"type_checks": scoped.type_checks} if scoped.type_checks else {}),
+        **({"browser_tests": list(scoped.browser_tests)} if scoped.browser_tests else {}),
         "sources": sorted(source.relative_to(root).as_posix() for source in changed),
         "reference_contracts": reference_contracts,
         "candidates": candidates,

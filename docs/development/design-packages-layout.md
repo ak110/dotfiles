@@ -26,7 +26,7 @@ Gitリポジトリの作成とGitコマンドの実行は`_testing/git_repositor
 直下に置く公開ファイルは接頭辞`_`を付けずに命名する。
 直下のスクリプトを含む全てのモジュールをサブパッケージへ移す案は、これらの外部契約を同時に変えるため採らない。
 
-旧`_managed_temp.py`は、標準コマンドで一時領域を扱う2026年10月25日のユーザー指示に従って撤去した。
+旧`_managed_temp.py`は、標準コマンドで一時領域を扱う2026年10月25日のユーザーの発話に従って撤去した。
 
 サブパッケージ内のimportには相対importを使わず絶対importを使う。
 `scripts/check_script_imports.py`は`sys.path.insert`の静的評価と絶対importの解決によりPEP 723スクリプトのimport到達性を確かめる。

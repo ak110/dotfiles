@@ -22,10 +22,11 @@ from pyfltr_precommit_verification import (
     run_basetemp,
     verify_integration_cross_contracts,
 )
-from verification_targets import consumer_tests
+from verification_targets import browser_scope, consumer_tests
 lazy from pyfltr.config.config import load_config
 
 from pytools._internal import pytest_verification_area
+from scripts.verification_browser import check_browser_evidence
 
 _QUERY_TIMEOUT_SECONDS = 60
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
@@ -127,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         type=pathlib.Path,
         metavar="RECORD",
         help=(
-            "同じ作業ツリー・環境でpyfltr run --no-fix --output-format=jsonlを実行した検証記録。"
+            "同じ作業ツリー・環境で実行したChromiumまたはpyfltr run --no-fix --output-format=jsonlの検証記録。"
             "実行時から同じ絶対パスの設定ファイルをPYFLTR_GLOBAL_CONFIGで指定した場合に限り、検証済みコマンドを再利用する。"
             "追随差分がdocs/配下のMarkdown本文だけの場合は組み込みのtyを再利用できる。"
         ),
@@ -170,12 +171,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--review-staticには着手時の版だけを指定する")
     if args.against is not None and not (args.consumer_tests or args.verify_run is not None or args.check_argv is not None):
         parser.error("--againstには--consumer-tests、--verify-run、--check-argvのいずれかを指定する")
+    if args.verify_run is not None and args.against is None:
+        parser.error("--verify-runには検証対象と比較する統合先の完全OIDを--againstに指定する")
     if args.pytest_shards is not None and args.verify_run is None:
         parser.error("--pytest-shardsは--verify-runと組で指定する")
     if args.verification_manages_slot and args.integration_cross_contracts is None:
         parser.error("--verification-manages-slotは--integration-cross-contractsと組で指定する")
-    if args.integration_evidence and args.integration_cross_contracts is None:
-        parser.error("--integration-evidenceは--integration-cross-contractsと組で指定する")
+    if args.integration_evidence and args.integration_cross_contracts is None and args.verify_run is None:
+        parser.error("--integration-evidenceは--integration-cross-contractsか--verify-runと組で指定する")
     try:
         review = json.loads(args.consumer_review.read_text(encoding="utf-8")) if args.consumer_review is not None else None
     except (OSError, ValueError) as exc:
@@ -204,10 +207,10 @@ def main(argv: list[str] | None = None) -> int:
     if pyfltr is None:
         print("pyfltr-precommit: pyfltrが見つからない。`uv sync --frozen`で開発環境を準備する。", file=sys.stderr)
         return 2
+    evidence = args.integration_evidence or [
+        pathlib.Path(path) for path in os.environ.get(_INTEGRATION_EVIDENCE_ENV, "").split(os.pathsep) if path
+    ]
     if args.integration_cross_contracts is not None:
-        evidence = args.integration_evidence or [
-            pathlib.Path(path) for path in os.environ.get(_INTEGRATION_EVIDENCE_ENV, "").split(os.pathsep) if path
-        ]
         return verify_integration_cross_contracts(pyfltr, args.integration_cross_contracts, evidence)
     if args.review_static is not None:
         try:
@@ -223,9 +226,12 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     if args.verify_run is not None:
         try:
-            options = {"review": review} if args.consumer_review is not None else {}
-            if args.against is not None:
-                options["base"] = args.against
+            root = pathlib.Path.cwd()
+            if not check_browser_evidence(root, args.against, browser_scope(root, args.against), evidence):
+                return 1
+            options = {"base": args.against}
+            if args.consumer_review is not None:
+                options["review"] = review
             if args.pytest_shards is not None:
                 options["shards"] = args.pytest_shards
             verified = find_reusable_run(pathlib.Path.cwd(), pyfltr, run_id=args.verify_run, **options)
