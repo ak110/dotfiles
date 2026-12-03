@@ -137,7 +137,7 @@ function Get-CodexPluginState {
 # 期待する版はGitHubのmarketplace（ak110/dotfiles）を登録したCodexが取得したmanifestから読む。
 # dotfilesのpost-applyはローカルの作業ツリーをmarketplaceとして登録し、その版を期待値にする。
 # 単体インストーラーは作業ツリーを前提にできないため、配布元の違いをそのまま残す。
-function Set-CodexMarketplaceSparsePaths {
+function Invoke-CodexMarketplaceScopeMigration {
     $application = (Get-Command codex -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     $start = New-Object System.Diagnostics.ProcessStartInfo
     $start.FileName = $application
@@ -229,12 +229,12 @@ function Initialize-CodexMarketplace {
         $output = & codex plugin marketplace add ak110/dotfiles --sparse .claude-plugin --sparse agent-toolkit --sparse agent-basics --json 2>&1
         if ($LASTEXITCODE -ne 0) {
             try {
-                Set-CodexMarketplaceSparsePaths
+                Invoke-CodexMarketplaceScopeMigration
             } catch {
                 throw (($output + @($_.Exception.Message, '診断を解消してinstall-claude.ps1を再実行してください。')) -join [Environment]::NewLine)
             }
         }
-        Update-CodexMarketplaceSnapshot
+        Invoke-CodexMarketplaceUpgrade
         $script:codexMarketplaceReady = $true
     } finally {
         if ($useLongPaths) {
@@ -245,16 +245,16 @@ function Initialize-CodexMarketplace {
     }
 }
 
-function Update-CodexMarketplaceSnapshot {
+function Invoke-CodexMarketplaceUpgrade {
     $savedPlugins = @()
     try {
         # marketplace upgrade は無効なプラグインのcacheも入れ替える。 pyfltr: allow-comment
         foreach ($pluginName in @('agent-basics', 'agent-toolkit')) {
             $codexPluginCacheRoot = Join-Path $codexHomeDir "plugins/cache/ak110-dotfiles/$pluginName"
             $savedRoot = Join-Path $codexHomeDir ".dotfiles-plugin-cache-saved/ak110-dotfiles/$pluginName"
-            Restore-CodexPluginCacheSnapshot $savedRoot '' $false
+            Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedRoot '' $false
             $savedPlugins += $pluginName
-            Move-CodexPluginCacheSnapshot $savedRoot '' $true
+            Move-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedRoot '' $true
         }
         Invoke-RequiredNativeCommand codex @('plugin', 'marketplace', 'upgrade', 'ak110-dotfiles', '--json')
     } finally {
@@ -263,7 +263,7 @@ function Update-CodexMarketplaceSnapshot {
             $codexPluginCacheRoot = Join-Path $codexHomeDir "plugins/cache/ak110-dotfiles/$pluginName"
             $savedRoot = Join-Path $codexHomeDir ".dotfiles-plugin-cache-saved/ak110-dotfiles/$pluginName"
             try {
-                Restore-CodexPluginCacheSnapshot $savedRoot '' $false
+                Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedRoot '' $false
             } catch {
                 $restoreFailures += "退避先: $savedRoot。$($_.Exception.Message)"
             }
@@ -321,7 +321,7 @@ function Test-CodexPluginStateChanged {
 # 目標versionはCLIが置き換えるため元の場所に残して複製し、plugin addの失敗時に戻せるようにする。
 # 移動できない旧versionも元の場所に残して複製し、CLIが途中まで消した場合に復元で補えるよう~copiedの印を付ける。
 function Move-CodexPluginCacheSnapshot {
-    param([string]$destination, [string]$targetVersion, [bool]$copyOnly = $false)
+    param([string]$codexPluginCacheRoot, [string]$destination, [string]$targetVersion, [bool]$copyOnly = $false)
     if (-not (Test-Path -LiteralPath $codexPluginCacheRoot -PathType Container)) { return }
     New-Item -ItemType Directory -Path $destination -Force | Out-Null
     foreach ($cache in @(Get-ChildItem -LiteralPath $codexPluginCacheRoot -Directory)) {
@@ -364,7 +364,7 @@ function Complete-CodexPluginCacheFromSnapshot {
 }
 
 function Restore-CodexPluginCacheSnapshot {
-    param([string]$savedRoot, [string]$installedVersion, [bool]$replaceExisting)
+    param([string]$codexPluginCacheRoot, [string]$savedRoot, [string]$installedVersion, [bool]$replaceExisting)
     if (-not (Test-Path -LiteralPath $savedRoot -PathType Container)) { return }
     foreach ($saved in @(Get-ChildItem -LiteralPath $savedRoot -Directory)) {
         $destination = Join-Path $codexPluginCacheRoot $saved.Name
@@ -416,7 +416,7 @@ function Install-CodexPlugin {
     Write-Output "Codex側の$pluginName プラグインを設定します..."
     $savedCacheRoot = Join-Path $codexHomeDir ".dotfiles-plugin-cache-saved/ak110-dotfiles/$pluginName"
     try {
-        Restore-CodexPluginCacheSnapshot $savedCacheRoot '' $false
+        Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot '' $false
     } catch {
         throw "前回の実行が退避した旧cacheの復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
     }
@@ -437,11 +437,11 @@ function Install-CodexPlugin {
     Invoke-Download "$rawBaseUrl/agent-toolkit/scripts/atk-hook.cmd" $hookWrapper
     }
     try {
-        Move-CodexPluginCacheSnapshot $savedCacheRoot $expectedVersion
+        Move-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot $expectedVersion
     } catch {
         $snapshotError = $_
         try {
-            Restore-CodexPluginCacheSnapshot $savedCacheRoot '' $false
+            Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot '' $false
         } catch {
             throw "Codex plugin更新前の旧cacheの退避と復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
         }
@@ -452,7 +452,7 @@ function Install-CodexPlugin {
     } catch {
         $addError = $_
         try {
-            Restore-CodexPluginCacheSnapshot $savedCacheRoot '' $true
+            Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot '' $true
         } catch {
             throw "Codex plugin addと旧cacheの復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
         }
@@ -477,7 +477,7 @@ function Install-CodexPlugin {
     } finally {
         try {
             # 既存セッションが参照する全旧パスを関数の終了時に成立させるため、復旧は保護区間の終端で行う。
-            Restore-CodexPluginCacheSnapshot $savedCacheRoot $expectedVersion $false
+            Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot $expectedVersion $false
         } catch {
             throw "Codex plugin更新後の旧cache復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
         }

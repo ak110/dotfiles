@@ -1,10 +1,17 @@
 import io
 import json
-from typing import Any, Self
+from typing import Any
+from unittest.mock import Mock, call
 
 import pytest
 
 from libexec import install_codex_marketplace as subject
+
+
+class _RequestBuffer(io.StringIO):
+    def close(self) -> None:
+        self.requests = self.getvalue()
+        super().close()
 
 
 class _AppServer:
@@ -21,15 +28,10 @@ class _AppServer:
             {"id": 2, "result": {"status": "ok"}},
         )
         self.stdout = io.StringIO("".join(json.dumps(message) + "\n" for message in messages))
-        self.stdin = io.StringIO()
+        self.stdin = _RequestBuffer()
 
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *_args: Any) -> None:
-        pass
-
-    def poll(self) -> int:
+    def wait(self, *, timeout: int) -> int:
+        assert timeout == 5
         return 0
 
 
@@ -49,11 +51,14 @@ def test_migration_changes_only_the_owned_git_catalog(
     if addition is not None:
         source[addition[0]] = addition[1]
     app = _AppServer(source)
-    monkeypatch.setattr(subject.subprocess, "Popen", lambda *_args, **_kwargs: app)
+    spawn = Mock(return_value=app)
+    monkeypatch.setattr(subject.subprocess, "Popen", spawn)
 
     assert subject.main() == exit_code
 
-    requests = [json.loads(line) for line in app.stdin.getvalue().splitlines()]
+    assert spawn.call_args.kwargs["start_new_session"] is True
+    assert app.stdin.closed and app.stdout.closed
+    requests = [json.loads(line) for line in app.stdin.requests.splitlines()]
     names = ["initialize", "initialized", "config/read"]
     assert [request["method"] for request in requests] == names + (["config/value/write"] if writes else [])
     if writes:
@@ -63,3 +68,21 @@ def test_migration_changes_only_the_owned_git_catalog(
             "mergeStrategy": "upsert",
             "expectedVersion": "sha256:user-layer",
         }
+
+
+@pytest.mark.parametrize("stdout_open", [True, False])
+def test_stalled_server_stops_only_the_owned_process_group(stdout_open: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    process = Mock(pid=42)
+    reader = Mock()
+    reader.is_alive.return_value = stdout_open
+    if not stdout_open:
+        process.wait.side_effect = [subject.subprocess.TimeoutExpired("codex", 5), 0]
+    stop = Mock()
+    monkeypatch.setattr(subject.os, "killpg", stop, raising=False)
+
+    subject._close_app_server(process, reader)
+
+    process.stdin.close.assert_called_once_with()
+    stop.assert_called_once_with(42, subject.signal.SIGKILL)
+    assert process.wait.call_count == (1 if stdout_open else 2)
+    assert reader.join.call_args_list == [call(timeout=5), call(timeout=1)]
