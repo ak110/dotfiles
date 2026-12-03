@@ -4,6 +4,7 @@ import dataclasses
 import datetime
 import json
 import pathlib
+import re
 from typing import Any
 
 from agent_toolkit._common import session_layout, session_registry
@@ -101,12 +102,26 @@ def read_payload(path: pathlib.Path) -> dict[str, Any]:
     return payload
 
 
+def is_projection_candidate(path: pathlib.Path, writer: str) -> bool:
+    base = re.escape(writer.removesuffix(".json"))
+    return path.name == writer or re.fullmatch(rf"{base}-p[0-9]+\.json", path.name) is not None
+
+
+def is_writer_projection(path: pathlib.Path, writer: str, payload: dict[str, Any]) -> bool:
+    if path.name == writer:
+        return True
+    process = payload.get("writer_process")
+    pid = process.get("pid") if isinstance(process, dict) else None
+    return type(pid) is int and pid > 0 and path.name == f"{writer.removesuffix('.json')}-p{pid}.json"
+
+
 def load_root(
     root_session_id: str,
     state_root: pathlib.Path | None = None,
     *,
     cutoff: datetime.datetime | None = None,
     reconcile_registry: bool = True,
+    owner_status_file: str | None = None,
 ) -> SessionSnapshot:
     """同じrootの状態を更新時刻で重複排除し、欠損のある観測には取得失敗を添える。 pyfltr: allow-comment
 
@@ -121,10 +136,14 @@ def load_root(
         snapshot.failures.append(f"{root_session_id}: {type(exc).__name__}")
         return snapshot
     for path in paths:
+        if owner_status_file is not None and not is_projection_candidate(path, owner_status_file):
+            continue
         try:
             payload = read_payload(path)
         except (OSError, UnicodeError, ValueError) as exc:
             snapshot.failures.append(f"{root_session_id}/{path.name}: {type(exc).__name__}")
+            continue
+        if owner_status_file is not None and not is_writer_projection(path, owner_status_file, payload):
             continue
         if "heartbeat_at" in payload and not isinstance(payload["heartbeat_at"], str):
             # 一覧の旧形式との互換性は保ち、壊れた生存情報を完全な資源集計とは扱わない。

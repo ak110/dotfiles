@@ -355,3 +355,58 @@ def test_process_loop_report_stop(monkeypatch: pytest.MonkeyPatch, tmp_path: pat
         assert "completion_report_gate" not in str(result.get("systemMessage"))
     else:
         assert "process_loop_exit_gate" not in str(result.get("systemMessage"))
+
+
+@pytest.mark.parametrize("tasks,expected", [([], True), (None, False), ([{"type": "bash"}], False), ([{}], False)])
+def test_rotation_exit_verdict_requires_explicit_empty_snapshot(monkeypatch, tmp_path, tasks, expected):
+    request = tmp_path / "request-session.txt"
+    verdict = tmp_path / "rotation-verdict-session.txt"
+    value = "rotation:" + "a" * 32 + ":waiting"
+    request.write_text(value, encoding="utf-8")
+    verdict.write_text(value, encoding="utf-8")
+    monkeypatch.setattr(stop, "function_hook_paths", lambda _session: (tmp_path / "marker-session.txt", request))
+    monkeypatch.setattr(stop, "is_main_agent_context", lambda payload: not payload.get("agent_id"))
+    payload = {"background_tasks": tasks}
+    stop._rotation_exit_verdict("session", payload, stop._rotation_exit_snapshot("session", payload))
+    assert request.read_text(encoding="utf-8") == value
+    assert verdict.read_text(encoding="utf-8") == (value if expected else "unknown")
+    nested = {"background_tasks": [], "agent_id": "child"}
+    stop._rotation_exit_verdict("session", nested, stop._rotation_exit_snapshot("session", nested))
+    assert verdict.read_text(encoding="utf-8") == (value if expected else "unknown")
+
+
+@pytest.mark.parametrize("change", ["next-turn", "next-stop-first", "new-request", "consumed", "missing"])
+def test_delayed_stop_cannot_approve_a_changed_rotation_request(monkeypatch, tmp_path, change):
+    request = tmp_path / "request-session.txt"
+    verdict = tmp_path / "rotation-verdict-session.txt"
+    old = f"rotation:{'a' * 32}:waiting:1"
+    next_turn = f"rotation:{'a' * 32}:waiting:2"
+    new = {"next-turn": next_turn, "next-stop-first": next_turn, "new-request": f"rotation:{'b' * 32}:waiting"}
+    request.write_text(old, encoding="utf-8")
+    monkeypatch.setattr(stop, "function_hook_paths", lambda _session: (tmp_path / "marker-session.txt", request))
+    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ())
+    monkeypatch.setattr(stop, "_waits_for_input", lambda *_: False)
+    monkeypatch.setattr(stop, "_completion_verdict", lambda *_: None)
+    payload = json.dumps({"session_id": "session", "background_tasks": []})
+
+    def change_during_stop(_session, _payload, _stages, stage, **_options):
+        if stage == "recheck_reset":
+            if change == "missing":
+                request.unlink()
+            else:
+                request.write_text(new.get(change, "consumed"), encoding="utf-8")
+                if change == "next-stop-first":
+                    with monkeypatch.context() as new_stop:
+                        new_stop.setattr(stop, "_write_recheck_verdict", lambda *_args, **_kwargs: None)
+                        stop.evaluate(payload)
+
+    monkeypatch.setattr(stop, "_write_recheck_verdict", change_during_stop)
+    stop.evaluate(payload)
+    if change == "next-stop-first":
+        assert verdict.read_text(encoding="utf-8") == next_turn
+        return
+    assert not verdict.exists()
+    if change in new:
+        monkeypatch.setattr(stop, "_write_recheck_verdict", lambda *_args, **_kwargs: None)
+        stop.evaluate(payload)
+        assert verdict.read_text(encoding="utf-8") == new[change]
