@@ -4,7 +4,6 @@ import pathlib
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
 from contextlib import ExitStack
 from typing import Never
 
@@ -473,9 +472,7 @@ class TestPluginSelection:
 
 
 @pytest.mark.parametrize("name", antigravity_plugin.PLUGIN_NAMES)
-def test_called_checkout_is_bound_before_writing(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], name: str
-) -> None:
+def test_called_checkout_is_bound_before_writing(tmp_path: pathlib.Path, name: str) -> None:
     parent = tmp_path / "other-checkout"
     child = tmp_path / "called-checkout"
     source = pathlib.Path(bump.__file__).resolve()
@@ -503,7 +500,7 @@ def test_called_checkout_is_bound_before_writing(
     untouched = child / antigravity_plugin.plugin_directory(other) / "plugin.json"
     untouched.write_bytes(untouched.read_bytes() + b"\n")
     original = untouched.read_bytes(), untouched.stat().st_mtime_ns
-    env = {**host_environ(), "PYTHONPATH": os.pathsep.join(map(str, (parent, dependencies))), "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(map(str, (parent, dependencies))), "PYTHONDONTWRITEBYTECODE": "1"}
     code = """
 import runpy
 import sys
