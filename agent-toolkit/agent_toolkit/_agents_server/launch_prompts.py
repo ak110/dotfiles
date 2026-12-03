@@ -212,7 +212,7 @@ PUBLIC_WAIT_NOTICE = _normative(
     "この実行環境では、委譲先の終了後に同じセッションが自動再開される保証は無い。\n"
     "`agents_server`で起動した委譲先の結果は、ターンを終える前に`atk agents wait`で回収する。"
     "`atk agents wait`は登録済みsessionの終了を待ち、終了したsessionの結果を返す。\n"
-    "`待機中: <実行識別子>`の1行でターンを終えない。結果が不要な委譲先は`kill`で破棄してから終える。",
+    "`待機中: <実行識別子>`でターンを終えない。結果が不要な委譲先は`kill`で破棄してから終える。",
     kind="public-wait",
 )
 

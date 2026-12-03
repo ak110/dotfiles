@@ -69,6 +69,28 @@ DEPRECATED_DECISION_KEYS: typing.Final[frozenset[str]] = frozenset(
 DEPRECATED_TOP_LEVEL_KEYS: typing.Final[frozenset[str]] = frozenset({"レーン間の重なり"})
 
 
+def lane_bound(count: int) -> int:
+    return (count + 9) // 10
+
+
+def active_lane_bound(document: object) -> int | None:
+    if not isinstance(document, dict):
+        return None
+    initial = document.get(INITIAL_ALLOCATION_KEY)
+    if not isinstance(initial, dict):
+        return None
+    candidates = initial.get("候補WI")
+    if not isinstance(candidates, list) or not all(isinstance(name, str) and name for name in candidates):
+        return None
+    additions = document.get(ADDITION_ALLOCATIONS_KEY, [])
+    if not isinstance(additions, list):
+        return None
+    if not additions:
+        return lane_bound(len(set(candidates)))
+    latest = additions[-1]
+    return lane_bound(len(latest)) if isinstance(latest, dict) else None
+
+
 def correction_coefficients(correction: dict[str, object]) -> tuple[float, float]:
     if "係数" in correction:
         coefficient = typing.cast(float, correction["係数"])

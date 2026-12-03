@@ -1,19 +1,15 @@
 import contextlib
 import hashlib
-import logging
 import os
 import pathlib
 import platform
 import re
-import shutil
 import subprocess
 import sys
 
 lazy import httpx
 
-from pytools._internal import common, log_format, post_apply_outcome, setup_mise_binary
-
-logger = logging.getLogger(__name__)
+from pytools._internal import common, post_apply_outcome
 
 _TAG = "atk-launcher"
 _SOURCE = pathlib.Path("rust/atk-launcher")
@@ -40,22 +36,30 @@ def setup_atk_launcher(repo_root: pathlib.Path, *, client: httpx.Client | None =
         if mode is None or os.access(destination, os.X_OK):
             current = destination.read_bytes()
     try:
-        release = _release_tag(repo_root)
+        releases = _release_tags(repo_root)
+        if not releases:
+            return _not_installed(
+                "Gitからランチャーの配布版を特定できない。Gitの状態とクレートの未公開変更を確認する。",
+                existing=current is not None,
+            )
+        saved = None
         with contextlib.suppress(OSError, UnicodeError):
-            if (
-                release is not None
-                and current is not None
-                and marker.read_text(encoding="utf-8") == _release_marker(release, current)
-            ):
+            saved = marker.read_text(encoding="utf-8")
+        for release in releases:
+            if current is not None and saved == _release_marker(release, current):
                 return post_apply_outcome.PostApplyOutcome()
 
-        content = _download(release, asset, client) if release is not None else None
-        if content is None:
-            release = None
-            content = _build(repo_root, binary_name)
+        for release in releases:
+            content = _download(release, asset, client)
+            if content is not None:
+                break
+        else:
+            return _not_installed(
+                f"対応するCI成果物が見つからない（{', '.join(releases)}）。対象版のCIと公開の状態を確認する。",
+                existing=current is not None,
+            )
     except (RuntimeError, OSError, httpx.HTTPError) as error:
-        logger.warning(log_format.format_status(_TAG, f"導入をスキップ: {error}。`update-dotfiles`を再実行する"))
-        return post_apply_outcome.PostApplyOutcome()
+        return _not_installed(f"CI成果物を取得できない: {error}。配布先と接続を確認する。", existing=current is not None)
 
     changed = current != content
     if changed and not common.atomic_write_bytes(destination, content, mode=mode, tag=_TAG):
@@ -75,20 +79,32 @@ def setup_atk_launcher(repo_root: pathlib.Path, *, client: httpx.Client | None =
             next_action=post_apply_outcome.CHECK_UPDATE_LOG,
         )
 
-    if release is not None:
-        common.atomic_write_text(marker, _release_marker(release, content), tag=_TAG)
+    common.atomic_write_text(marker, _release_marker(release, content), tag=_TAG)
     return post_apply_outcome.PostApplyOutcome(changed=changed)
 
 
-def _release_tag(repo_root: pathlib.Path) -> str | None:
+def _not_installed(reason: str, *, existing: bool) -> post_apply_outcome.PostApplyOutcome:
+    alternative = "既設のランチャーを維持した。" if existing else "ランチャーを導入せず、既存のuv経路を使う。"
+    return post_apply_outcome.PostApplyOutcome(
+        notices=(post_apply_outcome.PostApplyNotice(f"atk-launcher: {reason}{alternative}", command="update-dotfiles"),)
+    )
+
+
+def _release_tags(repo_root: pathlib.Path) -> tuple[str, ...]:
     status = _run(repo_root, ["git", "status", "--porcelain=v1", "--untracked-files=all", "--", _SOURCE.as_posix()], 30)
     if status is None or status.returncode != 0 or status.stdout.strip():
-        return None
+        return ()
     tree = _run(repo_root, ["git", "rev-parse", f"HEAD:{_SOURCE.as_posix()}"], 30)
-    if tree is None or tree.returncode != 0:
-        return None
-    oid = tree.stdout.strip()
-    return f"atk-launcher-{oid}" if re.fullmatch(r"[a-f0-9]{40}", oid) else None
+    if tree is None or tree.returncode != 0 or not re.fullmatch(r"[a-f0-9]{40}", oid := tree.stdout.strip()):
+        return ()
+    stable = f"atk-launcher-{oid}"
+    upstream = _run(repo_root, ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], 30)
+    if upstream is not None and upstream.returncode == 0:
+        develop = upstream.stdout.strip() == "origin/develop"
+    else:
+        branch = _run(repo_root, ["git", "symbolic-ref", "--quiet", "--short", "HEAD"], 30)
+        develop = branch is not None and branch.returncode == 0 and branch.stdout.strip() == "develop"
+    return (stable, f"atk-launcher-develop-{oid}") if develop else (stable,)
 
 
 def _release_marker(release: str, content: bytes) -> str:
@@ -107,37 +123,6 @@ def _download(release: str, asset: str, client: httpx.Client | None) -> bytes | 
         if not response.content.startswith(magic):
             raise RuntimeError(f"GitHub Releaseに実行ファイルがない: {release}/{asset}")
         return response.content
-
-
-def _build(repo_root: pathlib.Path, binary_name: str) -> bytes:
-    mise = setup_mise_binary.find_mise_binary()
-    if mise is not None:
-        command = [str(mise), "exec", "--", "cargo"]
-    elif (cargo := shutil.which("cargo")) is not None:
-        command = [cargo]
-    else:
-        raise RuntimeError("公開版がなく、開発版のビルドに必要なcargoも見つからない")
-    target = "x86_64-pc-windows-msvc" if sys.platform == "win32" else "x86_64-unknown-linux-gnu"
-    build_dir = _SOURCE / "target"
-    result = _run(
-        repo_root,
-        [
-            *command,
-            "build",
-            "--release",
-            "--locked",
-            "--manifest-path",
-            _MANIFEST.as_posix(),
-            "--target",
-            target,
-            "--target-dir",
-            build_dir.as_posix(),
-        ],
-        600,
-    )
-    if result is None or result.returncode != 0:
-        raise RuntimeError(f"開発版のビルドに失敗: {common.format_cli_error(result)}")
-    return (repo_root / build_dir / target / "release" / binary_name).read_bytes()
 
 
 def _run(repo_root: pathlib.Path, command: list[str], timeout: float) -> subprocess.CompletedProcess[str] | None:
