@@ -108,13 +108,27 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
         if args.branches is not None:
             _require_remote_branches(repo_id, validated)
         item = validated
-    shared_path = config_shared_migration.shared_write_path() if config_repositories.is_shared_id(repo_id) else None
+    shareable = config_repositories.is_shared_id(repo_id)
+    shared_path = config_shared_migration.shared_write_path() if shareable else None
     before = repositories.get(repo_id, {})
-    if shared_path is not None:
-        config_repository_readers.require_compatible_readers()
     shared_fields = {key for key in config_repositories.SHARED_ATTRIBUTES if getattr(args, key, None) is not None}
     fields = {key for unit in config_repositories.SHARED_UNITS if set(unit) & shared_fields for key in unit}
     changes_shared = args.repos_subcommand != "set" or bool(fields)
+    short_name_argument = getattr(args, "short_name", None)
+    corrected_path = (
+        item.get("path")
+        if (
+            shareable
+            and not changes_shared
+            and short_name_argument is None
+            and args.path
+            and args.process_loop is None
+            and item is not None
+        )
+        else None
+    )
+    if shared_path is not None and corrected_path is None:
+        config_repository_readers.require_compatible_readers()
     if shared_path is not None and changes_shared:
         attributes = None if item is None else config_repositories.shared_attributes(item)
         config_shared_migration.update_shared_settings(
@@ -123,7 +137,7 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
         )
     if shared_path is not None:
         alias = config_repositories.shared_short_name_path(shared_path, repo_id)
-        if getattr(args, "short_name", None) is not None or (item is None and alias.exists()):
+        if short_name_argument is not None or (item is None and alias.exists()):
             name = item.get("short_name") if item is not None else None
             _save_short_name(shared_path, alias, repo_id, name)
 
@@ -135,7 +149,11 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
         if len(matches) > 1:
             raise ValueError(f"同じリポジトリの端末登録が重複している: {repo_id}")
         old_key, current = matches[0] if matches else (repo_id, None)
-        if shared_path is None:
+        if corrected_path is not None and isinstance(current, dict):
+            # 旧形式を読む受付を妨げないよう、パス以外は正規化しない。  # pyfltr: allow-comment
+            config_repositories.parse_local_entry(old_key, current)
+            entries[old_key] = {**current, "path": corrected_path}
+        elif shared_path is None:
             if item is None:
                 entries.pop(old_key, None)
             else:
@@ -144,6 +162,8 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
         elif item is None:
             entries.pop(old_key, None)
         elif args.repos_subcommand == "add" or args.path is not None or args.process_loop is not None:
+            if corrected_path is not None:
+                config_repository_readers.require_compatible_readers()
             entry = config_repositories.parse_local_entry(old_key, current)[1] if matches else {}
             if args.path is not None or args.repos_subcommand == "add":
                 if item.get("path"):
