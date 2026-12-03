@@ -411,7 +411,7 @@ def test_wi_preview_keeps_pressure_cleanup_for_the_next_write(
 
     scheduled: list[bool] = []
     monkeypatch.setattr(_auto_sweep, "_start_worker", lambda: scheduled.append(True))
-    isolation.allow_automatic_sweep_status(monkeypatch)
+    isolation.allow_automatic_sweep(monkeypatch)
     monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)
     write = _prepare_sync_mutation("wi start-processing", monkeypatch)
     with pytest.raises(SystemExit) as write_result:
@@ -518,6 +518,7 @@ sweep._reclaim_space = slow_reclaim
     monkeypatch.setenv(_sweep.MIN_FREE_RATIO_ENV, "0.10")
     for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "AGENT_TOOLKIT_OWNER_SESSION"):
         monkeypatch.delenv(name, raising=False)
+    isolation.allow_automatic_sweep(monkeypatch)
     started = time.monotonic()
     completed = subprocess.run([sys.executable, "-m", "agent_toolkit.atk", *args], capture_output=True, check=False, timeout=25)
     elapsed = time.monotonic() - started

@@ -251,10 +251,7 @@ def _engine_env(
     for name in ("claude", "codex"):
         path = bin_dir / name
         path.write_text(_FAKE_ENGINE.format(python=sys.executable), encoding="utf-8")
-        if os.name == "nt":
-            path.with_suffix(".cmd").write_text(f'@echo off\n"{sys.executable}" "%~dp0{name}" %*\n', encoding="utf-8")
-        else:
-            path.chmod(path.stat().st_mode | stat.S_IXUSR)
+        path.chmod(path.stat().st_mode | stat.S_IXUSR)
     records = tmp_path / "records"
     records.mkdir()
     state = tmp_path / "state"
@@ -285,7 +282,7 @@ def _engine_env(
             if (
                 isinstance(self.args, (list, tuple))
                 and self.args
-                and pathlib.Path(os.fsdecode(self.args[0])).stem in {"claude", "codex"}
+                and pathlib.Path(os.fsdecode(self.args[0])).name in {"claude", "codex"}
             ):
                 owned.append(self)
 

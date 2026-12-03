@@ -17,6 +17,7 @@ type Options = {
   env?: Record<string, string>;
   listThrows?: boolean;
   listResponse?: "error" | "deny";
+  beforeList?: () => Promise<void>;
   recheck?: string;
   deleteResponse?: "error" | "deny";
   tools?: string[];
@@ -70,8 +71,9 @@ function engine(on: On, options: Options): { calls: string[]; writes: Map<string
     if (!tools.includes(e.tool)) throw new Error(`$.tool.check: no tool named "${e.tool}" in this session`);
     return { decision: options.decisions?.[e.tool] ?? "allow" };
   });
-  on("tool.call", { tool: "CronList" }, () => {
+  on("tool.call", { tool: "CronList" }, async () => {
     calls.push("CronList");
+    if (options.beforeList) await options.beforeList();
     if (options.listThrows) throw new Error("CronList failed");
     if (options.listResponse === "error") return { isError: true as const, result: "CronList failed", text: "CronList failed" };
     if (options.listResponse === "deny") return { deny: "CronList denied" };
@@ -493,12 +495,96 @@ for (const surfaces of [[], ["desktop"], ["terminal", "desktop"]] satisfies Opti
 const ROTATING = `rotation:${"e".repeat(32)}:waiting`;
 const ROTATION_ENV = { AGENT_TOOLKIT_PROCESS_LOOP_SESSION: "1" };
 
+test("交代は許可された空のCronListを再確認せず終了する", async ($, on) => {
+  const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING });
+  await $.turn.complete(MAIN_TURN);
+  expect(calls).toEqual(["CronList", "command:exit"]);
+  expect(writes.get(REQUEST_PATH)).toBe("consumed");
+});
+
+test("CronListの結果が遅着しても期限後に終了や回収をせず、保留を通知する", async ($, on) => {
+  const clock = mock.clock(on);
+  const prompts: string[] = [];
+  on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
+  let markEntered!: () => void;
+  let release!: () => void;
+  const entered = new Promise<void>((resolve) => { markEntered = resolve; });
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const { calls, writes } = engine(on, {
+    request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING,
+    jobs: [{ id: "common", prompt: COMMON_PROMPT }],
+    beforeList: async () => { markEntered(); await released; },
+  });
+  let finished = false;
+  const completing = $.turn.complete(MAIN_TURN).then(() => { finished = true; });
+  await entered;
+  await clock.advance(90_000);
+  const finishedBeforeResponse = finished;
+  release();
+  await completing;
+  await clock.advance(1);
+  expect(finishedBeforeResponse).toBe(true);
+  expect(calls).not.toContain("CronDelete:common");
+  expect(calls).not.toContain("command:exit");
+  expect(writes.has(REQUEST_PATH)).toBe(false);
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain("CronList");
+});
+
+test("一覧の取得中にStopの証拠が変わった交代は、共通cronも削除しない", async ($, on) => {
+  const { calls, writes } = engine(on, {
+    request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING,
+    jobs: [{ id: "common", prompt: COMMON_PROMPT }],
+    beforeList: async () => { writes.set(ROTATION_VERDICT_PATH, "unknown"); },
+  });
+  await $.turn.complete(MAIN_TURN);
+  expect(calls).toEqual(["CronList"]);
+  expect(writes.has(REQUEST_PATH)).toBe(false);
+});
+
+test("CronListが許可保留の交代ではツールを呼ばず理由を通知する", async ($, on) => {
+  const clock = mock.clock(on);
+  const prompts: string[] = [];
+  on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
+  const { calls, writes } = engine(on, {
+    request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING, decisions: { CronList: "ask" },
+  });
+  await $.turn.complete(MAIN_TURN);
+  await clock.advance(1);
+  expect(calls).toEqual([]);
+  expect(writes.has(REQUEST_PATH)).toBe(false);
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain("CronList: ask");
+});
+
 for (const verdict of [undefined, "unknown", `rotation:${"a".repeat(32)}:waiting`]) {
   test(`交代には現行のStop証拠が必要: ${verdict}`, async ($, on) => {
     const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: verdict });
     await $.turn.complete(MAIN_TURN);
     expect(calls).not.toContain("command:exit");
     expect(writes.has(REQUEST_PATH)).toBe(false);
+  });
+}
+
+for (const [verdict, shouldWarn] of [
+  [`unknown:${ROTATING}`, true],
+  [`unknown:${ROTATING}:99`, false],
+  ["unknown", false],
+] as const) {
+  test(`現行のStopで一覧を読めない場合だけ再試行を案内する: ${verdict}`, async ($, on) => {
+    const clock = mock.clock(on);
+    const prompts: string[] = [];
+    on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
+    const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: verdict });
+    await $.turn.complete(MAIN_TURN);
+    await clock.advance(1);
+    expect(calls).toEqual([]);
+    expect(writes.has(REQUEST_PATH)).toBe(false);
+    expect(prompts).toHaveLength(shouldWarn ? 1 : 0);
+    if (shouldWarn) {
+      expect(prompts[0]).toContain("ローカル作業の一覧");
+      expect(prompts[0]).toContain("atk agents-exit-session");
+    }
   });
 }
 

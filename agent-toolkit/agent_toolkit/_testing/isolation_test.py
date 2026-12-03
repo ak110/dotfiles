@@ -80,7 +80,7 @@ def test_cli_child_schedules_sweep_only_on_explicit_opt_in(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request_sweep: bool
 ) -> None:
     if request_sweep:
-        isolation.allow_automatic_sweep_status(monkeypatch)
+        isolation.allow_automatic_sweep(monkeypatch)
     package_root = pathlib.Path(isolation.__file__).resolve().parents[2]
     monkeypatch.setenv("PYTHONPATH", str(package_root))
     code = textwrap.dedent("""

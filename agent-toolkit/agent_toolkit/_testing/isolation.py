@@ -315,7 +315,7 @@ def allow_owned_background_sync(monkeypatch: pytest.MonkeyPatch, owned_root: pat
     monkeypatch.setattr(background_sync, "schedule", schedule)
 
 
-def allow_automatic_sweep_status(monkeypatch: pytest.MonkeyPatch) -> None:
+def allow_automatic_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV)
 
 

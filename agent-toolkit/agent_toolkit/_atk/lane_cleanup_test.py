@@ -21,6 +21,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session, lane, lane_activity, lane_records, managed_temp, trial_worktree
+from agent_toolkit._atk.managed_temp import auto_sweep
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup, _legacy
@@ -40,6 +41,8 @@ def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize("branch", (False, True))
 def test_lane_orphan_cleanup_keeps_registered_trials(tmp_path, monkeypatch, capsys, branch):
+    # 自動掃引と明示回収は同じ掃引ロックを使う。  # pyfltr: allow-comment
+    monkeypatch.setattr(auto_sweep, "schedule", lambda _now: None)
     repo, _selected, _registered = _create(tmp_path, monkeypatch, capsys)
     _published_main(repo)
     path = managed_temp.create_managed_temp("protected-trial") / "worktree"
