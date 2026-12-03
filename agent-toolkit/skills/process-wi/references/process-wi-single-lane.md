@@ -73,9 +73,9 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
      後続の比較は元のレビュー結果を使う。
    - `agent-toolkit:process-wi/references/process-wi-selection.md`「集合確定直後の処理開始」に従い、`atk wi show`で保存された`target_repo`と対応worktreeのoriginの一致を確かめる。
      不一致は同書「処理対象の決定」の移転の判定と編集の規則に従い、移転の根拠が得られなければ両方の識別子と足りない根拠を報告し、移転が確定したら処理開始前に保存値と本文中の操作先をそろえる。
-   - 初回の`atk wi start-processing <ファイル名>... --target-repo=<対応worktreeの絶対パス>`には、対応表のうち開始前に`inbox`だった全件をworktreeごとに渡し、処理開始済みの項目は重ねて遷移させない。
-     中断した実行を再開する場合と、回答済みUWIや依存の解消・`unhold`で`inbox`へ戻った元の項目を加える場合も、作業の再開前に`atk wi show --pull`で対応表の全件の状態を照会し、`inbox`の項目を同じ操作で`processing`へ移す。
-     途中で失敗した場合は、CLIの診断と残った状態を同じ対応表に記録し、未完了の工程から再開する。
+   - 対応表に記録するだけの通常AWIは `inbox` に保つ。
+     実際に計画へ入れる項目（計画なしなら実行する項目）だけを `agent-toolkit:process-wi/references/process-wi-planning.md`「着手と更新版の記録」に従って開始する。
+     再開時も未着手の後続を開始せず、既に `processing` の項目を重ねて遷移させない。
    - ユーザーの明示の追加、回答済みUWIから作ったAWIは対応表へ反映して比較の基準を更新する。
      集合の固定後の追加は`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」の基準で扱う。
 2. `atk wi`の`adopt`や`reject`に`--commit`を渡す場合は`--target-repo`に対象worktreeの絶対パスを、それ以外の操作では保存された`target_repo`を使う。
@@ -99,6 +99,8 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
 7. 各計画の構造検査の成功を確かめてから計画バンドルを保存する。
 8. 採否と公開:
    - 各WIを`adopt`か`reject`し、`adopt`ではmanage-wiの「終了」のcommitの対応付けを使う。
+     通常AWIの採否には着手時の更新版を `--expect-revision` で指定する。
+     更新されていた項目だけ現行本文を読み直し、判断を確かめる。
      採否は公開前に確定し、CIの待機の後へ延ばさない。
    - worktreeごとにcommit-changesを読み、publish-changesに従って公開する。
      複数群を合わせた場合は、初回の候補push前に対象リポジトリの公開前検証に従い、合わせた最終候補に対応する検証証拠をメインが受理する。

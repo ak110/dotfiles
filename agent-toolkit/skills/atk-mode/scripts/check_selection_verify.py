@@ -138,15 +138,6 @@ def check(
         except (OSError, UnicodeDecodeError) as error:
             raise InputError(f"WI本文を読み込めない: {source}: {error}", next_action=_FIX_PRIVATE_NOTES) from error
         parsed = _wi_frontmatter.parse_frontmatter(body)
-        state = parsed[0].get("state", source.parent.name) if parsed else source.parent.name
-        if checks_new_assignment and state == "inbox":
-            errors.append(
-                Violation(
-                    f"{awi}: 追加割当の処理開始が未完了（inbox）",
-                    next_action=f"`atk wi start-processing {awi}`で処理を開始して同じ追加選定を再実行する",
-                )
-            )
-            continue
         if checks_observation and (error := _observation_assignment_error(awi, body, decision.get("再開位置"))):
             errors.append(error)
         if not needs_body_check:

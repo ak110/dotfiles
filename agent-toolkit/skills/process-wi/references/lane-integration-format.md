@@ -89,6 +89,11 @@ manifestは次の欄を持つJSONオブジェクトである。
   Git統合後に同じレーンへWIが追加されても、開始時のmanifestで処置済み分だけを最終化する。
   追加したWIは新しい処理とレビューを経て別に最終化する。
   選定には今回の処置済み項目だけを追記し、レーンが担当する全項目が統合済みになった時だけレーンにも統合済みを記録する。
+- `wi_revisions`: 今回処置する通常AWIのファイル名と、着手時の本文に対応する更新版（private-notesの完全なcommit OID）の対応。
+  合成候補では今回取り込む全レーンの分を渡す。
+  候補の検証後、fast-forwardの直前に同期して照合し、再開でも前回の成功を再利用しない。
+  採否を実行するargvには別途 `--expect-revision` を渡す。
+  Git統合後にWIが更新された時は、本文を検収した新しい更新版で未完了の採否argvだけを補完する。
 - `verification`: 統合前とmerge後の検証のargvの順序付き配列。
   マージありでは、統合先と合成候補のcommitの`pyproject.toml`にある`[tool.agent-toolkit.lane-integration]`の`verification`も必須となる。
   この設定値はコマンド1個のargv配列であり、CLIが末尾へ統合先の完全OIDを渡し、合成候補のworktreeで実行する。

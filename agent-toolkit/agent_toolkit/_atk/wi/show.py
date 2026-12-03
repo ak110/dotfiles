@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi.formatters import (
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._git import remote as _git_remote
+lazy from agent_toolkit._atk.wi import revision as _wi_revision
 
 
 def user_field_location(text: str, kind: str | None) -> tuple[str, int] | None:
@@ -113,6 +114,24 @@ def _report_missing(
 
 
 def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
+    revision_only = getattr(args, "revision_only", False)
+    with_revision = getattr(args, "with_revision", False)
+    expected = getattr(args, "expect_revision", None)
+    if expected is not None and not revision_only:
+        raise ValueError("--expect-revisionは--revision-onlyと組で指定してください")
+    if revision_only or with_revision:
+        if (
+            len(args.filenames) != 1
+            or args.all
+            or args.skip_pull
+            or (args.type and set(args.type) != {"all"})
+            or args.source
+            or (args.target_repo and not getattr(args, "target_repo_defaulted", False))
+            or getattr(args, "_saved_show_fields", None) is not None
+        ):
+            raise ValueError("更新版の取得はファイル名1件を指定し、フィルターや同期省略と併用しないでください")
+        _wi_revision.show(private_notes, args.filenames, include_body=with_revision, expected=expected)
+        return
     output = _ShowOutput(getattr(args, "_saved_show_fields", None))
     if not args.filenames and not args.all:
         args.subparser.error("表示するファイル名または--allを指定してください。")

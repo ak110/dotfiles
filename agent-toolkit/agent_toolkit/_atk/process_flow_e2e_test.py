@@ -24,8 +24,9 @@ import pytest
 import yaml
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_integration_input, lane_records
-from agent_toolkit._atk.wi import background_sync
+from agent_toolkit._atk import lane_integration, lane_integration_input, lane_records
+from agent_toolkit._atk.wi import background_sync, sync
+from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository
 
@@ -121,7 +122,7 @@ def _stem(flow: _Flow, wi: str) -> str:
     return flow.titles[wi]
 
 
-def _generate(flow: _Flow, assignments: dict[str, str]) -> tuple[pathlib.Path, str]:
+def _generate(flow: _Flow, assignments: dict[str, str], *, start: bool = True) -> tuple[pathlib.Path, str]:
     candidates = _candidates(flow, "initial")
     selection = flow.tmp / "pick-wi.yaml"
     judgment = _judgment(flow, "judgment", assignments)
@@ -138,12 +139,13 @@ def _generate(flow: _Flow, assignments: dict[str, str]) -> tuple[pathlib.Path, s
         "--work-dir",
         str(flow.repo),
     )
-    flow.ok("wi", "start-processing", *assignments, "--target-repo", str(flow.repo))
+    if start:
+        flow.ok("wi", "start-processing", *assignments, "--target-repo", str(flow.repo))
     return selection, out
 
 
 def _merge(
-    flow: _Flow, selection: pathlib.Path, assignments: dict[str, str], name: str, *, limit: bool = True
+    flow: _Flow, selection: pathlib.Path, assignments: dict[str, str], name: str, *, limit: bool = True, start: bool = True
 ) -> tuple[int, str, str]:
     """process-wi-additions.md「処理対象WIの追加」手順6の形で、追加の意味判断を標準入力から渡す。
 
@@ -152,7 +154,8 @@ def _merge(
     """
     candidates = _candidates(flow, name)
     judgment = _judgment(flow, name, assignments)
-    flow.ok("wi", "start-processing", *assignments, "--target-repo", str(flow.repo))
+    if start:
+        flow.ok("wi", "start-processing", *assignments, "--target-repo", str(flow.repo))
     return flow.atk_with_stdin(
         judgment.read_text(encoding="utf-8"),
         "run-script",
@@ -264,9 +267,10 @@ def _settle_background_sync(flow: _Flow) -> None:
 
 
 def _integrate(
-    flow: _Flow, record: dict[str, Any], head: str, manifest: pathlib.Path, *extra: str
+    flow: _Flow, record: dict[str, Any], head: str, manifest: pathlib.Path, *extra: str, settle: bool = True
 ) -> tuple[int, dict[str, Any], str]:
-    _settle_background_sync(flow)
+    if settle:
+        _settle_background_sync(flow)
     code, out, err = flow.atk(
         "lane",
         "integrate",
@@ -563,3 +567,133 @@ def test_dry_run_reports_opening_when_draft_base_is_stale(flow: _Flow) -> None:
     # 基点の食い違いは警告と原因で示し、投入前レビューに要る冒頭の抽出は出す。  pyfltr: allow-comment
     assert "# 下書きの題" in out, out + err
     assert "src/model.py" in out + err
+
+
+def _other_notes(flow: _Flow) -> pathlib.Path:
+    other = flow.tmp / "second-host"
+    git_repository.run_git(flow.tmp, "clone", str(flow.tmp / "notes-remote.git"), str(other))
+    git_repository.run_git(other, "config", "user.email", "test@example.test")
+    git_repository.run_git(other, "config", "user.name", "Test")
+    return other
+
+
+def _push_wi_update(other: pathlib.Path, name: str) -> None:
+    changed = next(other.glob(f"20??/??/{name}"))
+    changed.write_text(changed.read_text() + "\n別の環境からの追記。\n", encoding="utf-8")
+    git_repository.run_git(other, "add", ".")
+    git_repository.run_git(other, "commit", "-m", "着手後の更新")
+    git_repository.run_git(other, "push")
+
+
+def test_assignment_does_not_start_work_and_adoption_uses_current_revision(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _add_awi(flow, "first")
+    second = _add_awi(flow, "second")
+    selection, _ = _generate(flow, {first: "lane-01", second: "lane-01"}, start=False)
+    third = _add_awi(flow, "third")
+    code, _, err = _merge(flow, selection, {third: "lane-01"}, "add", start=False)
+    assert code == 0, err
+    unassigned = flow.ok(
+        "run-script", "pick-wi-check", "--", str(selection), "--unassigned-ready", "--work-dir", str(flow.repo)
+    )
+    assert all(name not in unassigned for name in (first, second, third))
+    assert all(
+        yaml.safe_load(next(flow.notes.glob(f"20??/??/{name}")).read_text().split("---", 2)[1])["state"] == "inbox"
+        for name in (first, second, third)
+    )
+    first_path = next(flow.notes.glob(f"20??/??/{first}"))
+    first_path.write_text(first_path.read_text() + "\n着手前の追記。\n", encoding="utf-8")
+    git_repository.run_git(flow.notes, "add", ".")
+    git_repository.run_git(flow.notes, "commit", "-m", "着手前の更新")
+    git_repository.run_git(flow.notes, "push")
+    for key in ("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"):
+        monkeypatch.setenv(key, "2026-10-23T07:00:00Z")
+    flow.ok("wi", "start-processing", first, "--target-repo", str(flow.repo))
+    captured = json.loads(flow.ok("wi", "show", first, "--with-revision"))
+    assert "着手前の追記。" in captured["body"] and "state: processing" in captured["body"]
+    revision = captured["revision"]
+    run = git_command.run
+
+    def only_metadata(args, cwd=None, **kwargs):
+        assert cwd != flow.notes or args[0] != "show", args
+        return run(args, cwd, **kwargs)
+
+    with monkeypatch.context() as unchanged:
+        unchanged.setattr(git_command, "run", only_metadata)
+        assert json.loads(flow.ok("wi", "show", first, "--revision-only", "--expect-revision", revision)) == {
+            "wi": first,
+            "revision": revision,
+        }
+    first_path.write_text(captured["body"] + "\n未保存の追記。\n", encoding="utf-8")
+    code, out, err = flow.atk("wi", "show", first, "--revision-only", "--expect-revision", revision)
+    assert code != 0 and not out and "未保存の更新" in err
+    git_repository.run_git(flow.notes, "restore", "--", str(first_path))
+
+    record = _create_lane(flow, selection, "lane-01")
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    head = _implement(flow, record, first)
+    wis = [{"name": name, "commands": []} for name in (first, second, third)]
+    manifest = _manifest(flow, wis, processed_wis=[first], wi_revisions={first: revision})
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(lane_integration, "_update_target", lambda *_: {"expected": base, "actual": base})
+        code, state, err = _integrate(flow, record, head, manifest)
+    key = f"wi-revision:{first}"
+    assert code == 1 and state["results"][key]["child_exit_code"] == 0, err
+
+    other = _other_notes(flow)
+    _push_wi_update(other, first)
+    assert git_repository.git_output(other, "show", "-s", "--format=%ct", revision) == git_repository.git_output(
+        other, "show", "-s", "--format=%ct", "HEAD"
+    )
+    code, state, err = _integrate(flow, record, head, manifest, settle=False)
+    assert code == 2 and state["failed_step"] == key, err
+    assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == base
+    code, _, err = flow.atk("wi", "show", first, "--revision-only", "--expect-revision", revision)
+    assert code != 0 and "着手後にWIが更新された" in err
+    code, _, err = flow.atk("wi", "adopt", first, "--expect-revision", revision, "--target-repo", str(flow.repo))
+    assert code != 0 and "着手後に更新された" in err
+    updated = json.loads(flow.ok("wi", "show", first, "--with-revision"))
+    assert updated["revision"] != revision and "別の環境からの追記。" in updated["body"]
+    wis[0]["commands"] = [[*_adopt(flow, first, head), "--expect-revision", updated["revision"]]]
+    manifest = _manifest(flow, wis, processed_wis=[first], wi_revisions={first: updated["revision"]})
+    code, state, err = _integrate(flow, record, head, manifest, "--restart-review")
+    assert code == 0 and state["phase"] == "finalized", err
+    assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == head
+    assert "[adopted]" in flow.ok("wi", "show", first)
+    for name in (second, third):
+        assert "[inbox]" in flow.ok("wi", "show", name)
+
+
+@pytest.mark.parametrize("same_wi", [True, False])
+def test_versioned_adoption_checks_update_between_commit_and_push(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, same_wi: bool
+) -> None:
+    name = _add_awi(flow, "first")
+    update = name if same_wi else _add_awi(flow, "second")
+    flow.ok("wi", "start-processing", name, "--target-repo", str(flow.repo))
+    captured = json.loads(flow.ok("wi", "show", name, "--with-revision"))
+    other = _other_notes(flow)
+    run = sync.run_git
+    updated = False
+
+    def interleave(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
+        nonlocal updated
+        if args == ["push"] and cwd == flow.notes and not forward_error_output and not updated:
+            entry = next(flow.notes.glob(f"20??/??/{name}"))
+            if "state: adopted" in entry.read_text():
+                _push_wi_update(other, update)
+                updated = True
+        run(args, cwd, forward_error_output=forward_error_output)
+
+    with monkeypatch.context() as racing:
+        racing.setattr(sync, "run_git", interleave)
+        code, _, err = flow.atk("wi", "adopt", name, "--expect-revision", captured["revision"], "--target-repo", str(flow.repo))
+    assert updated
+    if same_wi:
+        assert code != 0 and "着手後に更新された" in err
+    else:
+        assert code == 0, err
+    current = json.loads(flow.ok("wi", "show", update, "--with-revision"))
+    assert "別の環境からの追記。" in current["body"]
+    assert _state(flow, name) == ("processing" if same_wi else "adopted")

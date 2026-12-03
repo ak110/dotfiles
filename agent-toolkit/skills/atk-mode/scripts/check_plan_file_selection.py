@@ -25,6 +25,7 @@ def _check_lane_selection(
     prior_plans: tuple[pathlib.Path, ...],
     work_dir: pathlib.Path,
     added_wi: tuple[str, ...] = (),
+    starting_wi: tuple[str, ...] = (),
 ) -> list[str]:
     """選定済みWI集合と人間由来行の根拠が計画の集合に対応するか確かめる。  pyfltr: allow-comment
 
@@ -77,6 +78,12 @@ def _check_lane_selection(
         return [f"--added-wiへこのレーンの統合済みWIを指定できない: {invalid_added}"]
     if invalid_added := sorted(handed_off.intersection(added_wi)):
         return [f"--added-wiへ統括に観測を移管したWIを指定できない: {invalid_added}"]
+    prior_only = integrated | handed_off_here
+    if starting_wi:
+        if outside := sorted(set(starting_wi) - set(expected)):
+            return [f"--starting-wiへこのレーンの新規計画の対象ではないWIを指定できない: {outside}"]
+        prior_only.update(set(expected) - set(starting_wi))
+        expected = list(starting_wi)
     expected.extend(name for name in added_wi if name not in expected)
     if not expected:
         return [
@@ -85,7 +92,13 @@ def _check_lane_selection(
         ]
 
     return _check_wi_selection(
-        plans, tuple(expected), f"レーン{lane}の選定結果", prior_plans, work_dir, integrated | handed_off_here
+        plans,
+        tuple(expected),
+        f"レーン{lane}の選定結果",
+        prior_plans,
+        work_dir,
+        prior_only,
+        require_in_current=bool(starting_wi),
     )
 
 
@@ -162,6 +175,8 @@ def _check_wi_selection(
     prior_plans: tuple[pathlib.Path, ...],
     work_dir: pathlib.Path,
     prior_only: set[str] | None = None,
+    *,
+    require_in_current: bool = False,
 ) -> list[str]:
     errors: list[str] = []
     duplicate_expected = sorted({name for name in expected if expected.count(name) > 1})
@@ -202,7 +217,7 @@ def _check_wi_selection(
     if duplicates:
         errors.append(f"計画間で関連WIが重複する: {duplicates}")
     actual = set(filenames)
-    missing = sorted(set(expected) - actual)
+    missing = sorted(set(expected) - (current_names if require_in_current else actual))
     allowed_in_prior = (prior_only or set()) - current_names
     extra = sorted(actual - set(expected) - allowed_in_prior)
     if missing or extra:

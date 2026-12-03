@@ -51,11 +51,19 @@
    - 選定とAWI集合の一致、専用worktreeの元の所有主体の終了を事前に確かめる。
    - 観測のみの再開位置をそのままレーン担当へ渡し、`agent-toolkit:process-wi/references/process-wi-execution.md`「再開」に従う。
    - 再開するレーンへ回答済みのUWIや、依存の解消・`unhold`で`inbox`へ戻った元の項目を渡す場合は、渡す前に`atk wi show --pull`で状態を照会する。
-     `inbox`の項目は`atk wi start-processing`で`processing`へ移す（manage-wiの状態遷移）。
+     未着手の通常AWIは渡すだけでは移さず、実際の着手時に `agent-toolkit:process-wi/references/process-wi-planning.md`「着手と更新版の記録」に従う。
 2. 残った専用worktreeとbranchを安全に再利用できる場合は、同じ絶対パス、branch、最新のHEAD、再開位置を新しいレーン担当へ渡す。
    安全に再利用できなければ、成果を損なわないよう最新のHEADから新しい専用worktreeを作って移す。
    未commitの差分は所有と実態を確かめ、権限の範囲で成果を損なわずに戻すか移す作業は自分で行う。
    他者やユーザーの差分の破棄と、所有を確定できない成果を失うおそれのある処置は、confirm-with-userで確認の要否を判定して事前に認可を求める。
+
+## 採否に使うWIの更新版
+
+今回処置する通常AWIの更新版は、`agent-toolkit:process-wi/references/lane-integration-format.md`「公開統合操作」の `wi_revisions` へ渡す。
+合成候補を代表が取り込む場合は、構成する全レーンから今回分の更新版を受け取り、代表のmanifestへまとめる。
+取得不能や不一致の場合に同じ判断のまま統合せず、差があったWIだけ `--with-revision` で現行本文を取り直し、要求・完成条件と成果の整合から再計画や再レビューの要否を決める。
+採否のargvにも `--expect-revision <確認した更新版>` を渡す。
+Git統合の後に更新された場合は、すでに成功したGit操作を繰り返さず、現行本文を検収して未完了の採否だけを再開する。
 
 ## mergeの競合
 
