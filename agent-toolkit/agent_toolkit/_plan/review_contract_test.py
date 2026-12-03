@@ -25,6 +25,36 @@ _ORIGINALS = {
 }
 
 
+@pytest.mark.parametrize("container", ["現行", "旧形式", "引用外"])
+def test_origin_fence_is_one_document_without_hiding_real_requirements(container: str) -> None:
+    log = "エラーが発生した。再試行を記録した。\n\nERROR. Check failed!"
+    attachment = f"```\n{log}\n```"
+    requirements = f"表示を保つ。\n\n{attachment}\n\n保存を確かめる。"
+    if container == "引用外":
+        body = f"> 表示を保つ。\n\n{attachment}\n\n> 保存を確かめる。"
+        accepted = f"{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1\n"
+        accepted += f"{_FIRST} 引用照合2: 除外 — 根拠: 添付ログ\n{_FIRST} 引用除外2.1: 背景 — 根拠: 添付ログ\n"
+        accepted += f"{_FIRST} 引用照合3: 達成 — 根拠: 原文要求2\n"
+        quoted = ["> 表示を保つ。", log, "> 保存を確かめる。"]
+    else:
+        prefix = "出所: claude:fixture:1（ユーザーの発話）\n\n" if container == "現行" else ""
+        body = f"{prefix}````text\n{requirements}\n````"
+        offset = 1 if prefix else 0
+        accepted = f"{_FIRST} 引用照合{1 + offset}: 達成 — 根拠: 原文要求1・2\n"
+        accepted += f"{_FIRST} 引用除外{1 + offset}.2: 背景 — 根拠: 添付ログ\n"
+        if prefix:
+            accepted += f"{_FIRST} 引用照合1: 除外 — 根拠: 出所\n{_FIRST} 引用除外1.1: 背景 — 根拠: 出所\n"
+        quoted = (["出所: claude:fixture:1（ユーザーの発話）"] if prefix else []) + [requirements]
+    original = f"## ユーザー指摘の逐語引用\n\n{body}\n"
+    for index, text in enumerate(("表示を保つ。", "保存を確かめる。"), 1):
+        accepted += f"{_FIRST} 原文要求{index}「{text}」: 達成 — 根拠: 受入試験\n"
+    assert review_contract.quoted_passages(original) == quoted
+    review_contract.validate_origin_verdicts(accepted, {_FIRST: original})
+    without_second = "\n".join(line for line in accepted.splitlines() if not line.startswith(f"{_FIRST} 原文要求2"))
+    with pytest.raises(ValueError, match="原文要求2"):
+        review_contract.validate_origin_verdicts(without_second, {_FIRST: original})
+
+
 def test_documented_bullet_condition_table_is_accepted() -> None:
     name = "20261203-000000-001.md"
     guide = pathlib.Path(__file__).parents[2] / "skills/exec-review/references/review-contract.md"

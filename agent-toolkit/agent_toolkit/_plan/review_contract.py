@@ -232,10 +232,15 @@ def validate(
         raise ValueError("\n".join(errors))
 
 
-def _origin_passages(original: str, heading: str) -> list[str]:
+_QUOTED_HEADING = "ユーザー指摘の逐語引用"
+
+
+def _origin_passages(original: str, heading: str) -> list[tuple[str, bool]]:
     lines = last_h2_section_lines(original, heading) or []
     return [
-        token.content.rstrip("\n") if token.type == "fence" else "\n".join(lines[token.map[0] : token.map[1]])
+        (token.content.rstrip("\n"), heading == _QUOTED_HEADING and token.info.strip() == "text")
+        if token.type == "fence"
+        else ("\n".join(lines[token.map[0] : token.map[1]]), True)
         for token in MarkdownIt().parse("\n".join(lines))
         if token.level == 0 and token.map is not None
     ]
@@ -280,7 +285,7 @@ def _legacy_quotes(original: str) -> list[str]:
 
 
 def quoted_passages(original: str) -> list[str]:
-    return _legacy_quotes(original) + _origin_passages(original, "ユーザー指摘の逐語引用")
+    return _legacy_quotes(original) + [text for text, _ in _origin_passages(original, _QUOTED_HEADING)]
 
 
 _SENTENCE_CLOSERS = r"[」』）】”’)\]}］｝]*"
@@ -304,6 +309,36 @@ def _requirement_units(passage: str) -> list[str]:
         if tail := text[start:].strip():
             units.append(tail)
     return units
+
+
+def _fence_unit(text: str) -> list[str]:
+    return [unit] if (unit := " ".join(text.split())) else []
+
+
+def _markdown_requirement_units(passage: str) -> list[str]:
+    lines = passage.splitlines()
+    end = 0
+    units: list[str] = []
+    for token in MarkdownIt().parse(passage):
+        if token.type != "fence" or token.map is None:
+            continue
+        start, stop = token.map
+        units.extend(_requirement_units("\n".join(lines[end:start])))
+        units.extend(_fence_unit(token.content))
+        end = stop
+    units.extend(_requirement_units("\n".join(lines[end:])))
+    return units
+
+
+def _origin_units(original: str) -> list[list[str]]:
+    passages = [
+        (text, parse_markdown)
+        for heading in (_QUOTED_HEADING, "ユーザーコメント", "回答")
+        for text, parse_markdown in _origin_passages(original, heading)
+    ]
+    return [_requirement_units(text) for text in _legacy_quotes(original)] + [
+        (_markdown_requirement_units(text) if parse_markdown else _fence_unit(text)) for text, parse_markdown in passages
+    ]
 
 
 def _raw_origin_units(original: str) -> set[str]:
@@ -342,7 +377,7 @@ def pending_observation_verdict(verdict: str, evidence: str) -> bool:
 
 def _validate_passage(
     label: str,
-    passage: str,
+    units: list[str],
     matching: list[tuple[str, str]],
     exclusions: dict[int, list[str]],
     requirements: Mapping[str, tuple[str, str, str]],
@@ -356,7 +391,6 @@ def _validate_passage(
     if not deferred and verdict in {"未達", "根拠不足"}:
         return [f"{label}: {verdict}"]
 
-    units = _requirement_units(passage)
     numbers = (
         dict.fromkeys(
             number for group in re.findall(r"原文要求([1-9][0-9]*(?:・[1-9][0-9]*)*)", evidence) for number in group.split("・")
@@ -415,9 +449,7 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
                 errors.append(f"{name} 原文要求{index}: 重複または{verdict}")
             rows[index] = (" ".join(quote.split()), verdict, evidence)
     for name, original in originals.items():
-        passages = (
-            quoted_passages(original) + _origin_passages(original, "ユーザーコメント") + _origin_passages(original, "回答")
-        )
+        passages = _origin_units(original)
         recorded = requirements.get(name, {})
         raw_units = _raw_origin_units(original)
         if raw_units:
@@ -428,7 +460,7 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
             ):
                 status_label = "受理可能な判定行" if pending_observation else "達成行"
                 errors.append(f"{name}: 原文形式の本文に一致する原文要求の{status_label}が無い")
-            allowed = raw_units | {unit for passage in passages for unit in _requirement_units(passage)}
+            allowed = raw_units | {unit for passage in passages for unit in passage}
             for number, (quote, _, _) in recorded.items():
                 if quote not in allowed:
                     errors.append(f"{name} 原文要求{number}: 原文形式の本文または引用と一致しない")
