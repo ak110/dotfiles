@@ -23,7 +23,7 @@
 `before` と `after` は `plan`（`private-notes` からの相対パス）、`revision`（その計画を追加した完全なcommit OID）を持つ。
 独立担当が返す `.prior-handoff-review.json` には担当を `reviewer` に記し、その担当が判定した行に限り `scope` を `plan-handoff`、承認なら `decision` を `approved` とする。
 対象を列挙する側は原本の判定を代筆しない。
-検査は両方を読み、WIと両保存版が一致する承認が一つあることを照合する。
+検査は両方を読み、WIと両保存版が一致する承認が1つあることを照合する。
 引継ぎの両端は、作業側へ取得した同名ファイルではなく保存版の絶対パスを `--prior-plan` に渡す。
 検査は一覧と保存commitの先後、対象WI、レーン、worktreeを照合する。
 新規計画の重複や、全ての先行記載を引継ぎでつなげられない重複は拒否する。
