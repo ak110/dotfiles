@@ -1,4 +1,6 @@
+import datetime
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -6,8 +8,10 @@ import time
 
 import pytest
 
+from agent_toolkit._agents_server import delegation_ownership, shared_layout, shared_roots, wait_run
+from agent_toolkit._atk import lane_records, managed_temp
 from agent_toolkit._atk.wi import listing, progress_source, snapshot
-from agent_toolkit._common import session_state
+from agent_toolkit._common import session_registry, session_state
 from agent_toolkit._hooks import progress_self_check, rules_context
 from agent_toolkit._testing import git_repository
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
@@ -58,6 +62,86 @@ def _detail(*args: str) -> str:
     result = _cli("run-script", "progress-check-detail", "--", "--session-id", _SESSION, *args)
     assert result.returncode == 0, result.stderr
     return result.stdout
+
+
+def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(progress_notes, tmp_path, monkeypatch):
+    notes, _ = progress_notes
+    _write_awi_file(notes, _FIRST)
+    git_repository.commit_all(notes, "担当するAWIを保存")
+    predecessor, worker, lane = "previous-progress", "transferred-lane", "lane-01"
+    repo = tmp_path / "code"
+    selection = managed_temp.resolve_session_temp(_SESSION) / "selection.yaml"
+    selection.write_text(f"選定:\n- WI: {_FIRST}\n  レーン: {lane}\n", encoding="utf-8")
+    lane_file = lane_records.session_directory(predecessor) / f"{lane}.json"
+    lane_file.parent.mkdir(parents=True)
+    lane_file.write_text(
+        json.dumps(
+            {
+                "session_id": predecessor,
+                "lane": lane,
+                "base_branch": "develop",
+                "selection_file": str(selection),
+                "worktree": str(repo),
+                "common_dir": str(repo / ".git"),
+                "selection": {"lane_wis": [_FIRST], "processed_wis": []},
+            }
+        ),
+        encoding="utf-8",
+    )
+    prompt = (
+        f"役割: レーン実行タスク\n入力:\n担当種別: レーン担当\nレーン識別子: {lane}\n"
+        f"所有登録: {lane_file}\n統合先branch: develop\n選定結果の出力先ファイル: {selection}\n\n## 手順・参照資料\n"
+    )
+    process = session_registry.ProcessIdentity.of(os.getpid())
+    assert process is not None
+    session_registry.publish(
+        worker,
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        cwd=str(repo),
+        owner_root_session_id=predecessor,
+        processes=(process, process),
+        turn_seq=1,
+        launch_info=session_registry.LaunchInfo(task_role="exec.subagent.md", prompt=prompt),
+    )
+    stamp = datetime.datetime.now(datetime.UTC).isoformat()
+    payload = {"version": 1, "heartbeat_at": stamp, "writer_process": session_registry.process_payload(process)}
+    for owner, suffix, rows in (
+        (_SESSION, "root.json", []),
+        (predecessor, f"root-p{process.pid}.json", [{"session_id": worker, "status": "running", "updated_at": stamp}]),
+    ):
+        directory = shared_layout.status_directory(owner)
+        directory.mkdir(parents=True)
+        (directory / suffix).write_text(json.dumps({**payload, "sessions": rows}), encoding="utf-8")
+        shared_roots.write_root_alias(owner, owner)
+    alias = shared_layout.status_directory(predecessor) / f"root-p{process.pid}.json"
+    assert delegation_ownership.move(worker, previous=predecessor, successor=_SESSION, source=(predecessor, "root.json"))
+    receipt = shared_layout.status_directory(predecessor) / "wait-results" / "root.json" / "delivered.json"
+    receipt.parent.mkdir(parents=True)
+    body = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{worker}">\n受領WI: {_FIRST}\n</atk-auto>'
+    receipt.write_text(
+        wait_run.ForegroundDeliveredRun(
+            run_id="delivered",
+            targets=[worker],
+            output=json.dumps({"session_id": worker, "notices": [{"body": body}]}),
+            exit_code=0,
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    assert session_state.update_state(
+        predecessor,
+        lambda state: {
+            **state,
+            "agents_server_sessions": {worker: {"owner_agent_id": "main", "progress_receipt": {"wis": {_FIRST: str(receipt)}}}},
+        },
+    )
+    monkeypatch.setenv("AI_AGENT", "1")
+    known = json.loads(_detail("--json"))
+    assert known["new_wi"]["count"] == 1
+    assert "unassigned_target" not in known
+    assert not any("対象の稼働担当未確認" in row for row in known.get("unconfirmed", {}).get("items", [])), known
+    alias.rename(alias.with_name(f"root-p{process.pid + 1}.json"))
+    unknown = json.loads(_detail("--json"))
+    assert any("対象の稼働担当未確認" in row for row in unknown["unconfirmed"]["items"])
 
 
 def test_progress_cli_and_hook_read_committed_state_while_separate_process_holds_lock(

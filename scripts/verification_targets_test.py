@@ -16,6 +16,110 @@ from scripts.verification_script_uses import SharedBehavior
 
 _PLUGIN = "agent-" + "toolkit"
 _MISSING_REFERENCE = f"{_PLUGIN}/agent_toolkit/_atk/wi.py"
+_WORKFLOW_FIXTURE_TESTS = {
+    "ci_workflow_test.py",
+    "ci_workflow_ownership_test.py",
+    "ci_workflow_windows_test.py",
+}
+_WORKFLOW = ".github/workflows/ci.yaml"
+_OWNER_COMMAND = "python3 scripts/ci_owner.py"
+_OWNER_TESTS = {"ci_workflow_invariant_test.py", "ci_workflow_ownership_test.py", "scripts/ci_result_test.py"}
+_SCOPE_TEST = ".claude/skills/develop-dotfiles/scripts/ci_pytest_scope_test.py"
+_WORKFLOW_TEST_INPUTS = _WORKFLOW_FIXTURE_TESTS | {
+    "_test_helpers.py",
+    _WORKFLOW,
+    _SCOPE_TEST,
+    "ci_workflow_invariant_test.py",
+    "scripts/ci_owner.py",
+    "scripts/ci_result_test.py",
+    "claude_statusline_invariant_test.py",
+    "scripts/check_statusline_version_test.py",
+    "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py",
+    "pytools/releaser_workflow_test.py",
+}
+
+
+@pytest.mark.parametrize(
+    ("source", "old", "new", "expected", "workflow_command"),
+    [
+        (
+            _WORKFLOW,
+            "common-ci-owner:",
+            "common-ci-owner: # 差分",
+            _WORKFLOW_FIXTURE_TESTS
+            | {
+                "ci_workflow_invariant_test.py",
+                "scripts/ci_result_test.py",
+                _SCOPE_TEST,
+                "claude_statusline_invariant_test.py",
+                "scripts/check_statusline_version_test.py",
+            },
+            "",
+        ),
+        (
+            "scripts/ci_owner.py",
+            "",
+            "\nVALUE = 3\n",
+            _OWNER_TESTS,
+            _OWNER_COMMAND,
+        ),
+        (
+            "scripts/ci_owner.py",
+            "",
+            "\nVALUE = 3\n",
+            _OWNER_TESTS,
+            _OWNER_COMMAND + " # owner's decision",
+        ),
+        (
+            "scripts/ci_owner.py",
+            "",
+            "\nVALUE = 3\n",
+            {"scripts/ci_result_test.py"},
+            _OWNER_COMMAND + "#unrelated",
+        ),
+        ("_test_helpers.py", "return load_workflow()", "return dict(load_workflow())", _WORKFLOW_FIXTURE_TESTS, ""),
+        (
+            "_test_helpers.py",
+            'WORKFLOW_PATH.open(encoding="utf-8")',
+            'WORKFLOW_PATH.open(encoding="utf8")',
+            _WORKFLOW_FIXTURE_TESTS | {"ci_workflow_invariant_test.py"},
+            "",
+        ),
+        (
+            "_test_helpers.py",
+            'WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "ci.yaml"',
+            'WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "alternate.yaml"',
+            _WORKFLOW_FIXTURE_TESTS | {"ci_workflow_invariant_test.py"},
+            "",
+        ),
+        ("_test_helpers.py", "_OWNS = ", "_OWNS = 0 or ", set(), ""),
+        ("unrelated.py", "other = 1", "other = 2", set(), ""),
+    ],
+)
+def test_workflow_inputs_require_actual_consumers_in_both_entrypoints(tmp_path, source, old, new, expected, workflow_command):
+    current = pathlib.Path(__file__).resolve().parents[1]
+    files = {name: (current / name).read_text(encoding="utf-8") for name in _WORKFLOW_TEST_INPUTS}
+    files["unrelated.py"] = "other = 1\n"
+    if workflow_command:
+        existing_run = f"run: {_OWNER_COMMAND}\n"
+        assert files[_WORKFLOW].count(existing_run) == 1
+        files[_WORKFLOW] = files[_WORKFLOW].replace(existing_run, f"run: |\n          {workflow_command}\n")
+    root = init_repository(tmp_path / "repo", files=files, commit_message="CI利用の基点")
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    original = files[source]
+    amended = original.replace(old, new, 1) if old else original + new
+    assert amended != original
+    (root / source).write_text(amended, encoding="utf-8")
+    snapshot = consumer_tests(root, [source], base=base)
+    mandatory = {row["test"] for row in snapshot["cross_contracts"]}
+    assert mandatory & _WORKFLOW_TEST_INPUTS == expected
+    scope, _changed = verification_targets.integration_scope(root, base)
+    tests = scope.by_command("ty").get("pytest", set())
+    if expected == _OWNER_TESTS:
+        assert expected <= tests
+    assert (tests & _WORKFLOW_TEST_INPUTS) - {"ci_workflow_invariant_test.py", "claude_statusline_invariant_test.py"} == (
+        expected - {"ci_workflow_invariant_test.py", "claude_statusline_invariant_test.py"}
+    )
 
 
 @pytest.mark.parametrize(

@@ -29,6 +29,7 @@ jobs:
       browser: ${{ steps.scope.outputs.browser }}
       scope_reason: ${{ steps.scope.outputs.scope_reason }}
       statusline_release: ${{ steps.statusline-release.outputs.changed }}
+      launcher_release: ${{ steps.launcher-release.outputs.needed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,6 +67,31 @@ jobs:
             1) echo "changed=true" >> "$GITHUB_OUTPUT" ;;
             *) exit "$rc" ;;
           esac
+      - name: developのランチャー配布物の要否を判定
+        id: launcher-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f rust/atk-launcher/Cargo.toml ]]; then
+            echo 'needed=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          oid=$(git rev-parse HEAD:rust/atk-launcher)
+          assets='atk-launcher-x86_64-pc-windows-msvc.exe atk-launcher-x86_64-unknown-linux-musl'
+          release_matches() {
+            local state
+            state=$(gh release view "$1" --json isDraft,isPrerelease,assets --jq \
+              '[.isDraft,.isPrerelease,([.assets[].name] | sort | join(" "))] | @tsv') &&
+              [[ "$state" == "false"$'\t'"$2"$'\t'"$assets" ]]
+          }
+          if release_matches "atk-launcher-$oid" false || release_matches "atk-launcher-develop-$oid" true; then
+            echo 'needed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'needed=true' >> "$GITHUB_OUTPUT"
+          fi
   test-linux:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (non-owner)' || 'test-linux' }}
@@ -294,7 +320,10 @@ jobs:
   atk-launcher-build:
     name: atk-launcher-build (${{ matrix.os }})
     needs: common-ci-owner
-    if: needs.common-ci-owner.outputs.rust == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    if: >-
+      needs.common-ci-owner.outputs.rust == 'true' ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/master' ||
+      (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true')))
     strategy:
       fail-fast: false
       matrix:
@@ -344,15 +373,21 @@ jobs:
           mise exec -- cargo build --release --locked --target "$TARGET"
           "./target/$TARGET/release/$BINARY" --version
       - name: 配布物を配置
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: >-
+          github.event_name == 'push' && (github.ref == 'refs/heads/master' ||
+          (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))
         shell: bash
         run: cp "rust/atk-launcher/target/$TARGET/release/$BINARY" "$ASSET"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: >-
+          github.event_name == 'push' && (github.ref == 'refs/heads/master' ||
+          (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))
         with:
           subject-path: ${{ env.ASSET }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: >-
+          github.event_name == 'push' && (github.ref == 'refs/heads/master' ||
+          (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))
         with:
           name: atk-launcher-release-${{ env.ASSET }}
           path: ${{ env.ASSET }}

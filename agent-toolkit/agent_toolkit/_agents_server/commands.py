@@ -16,10 +16,8 @@ from agent_toolkit._agents_server import (
     agents_wait,
     context_usage,
     logs_export,
-    owner_lost,
     record_paths,
     result_projection,
-    retained_results,
     session_listing,
     shared_layout,
     shared_roots,
@@ -222,34 +220,15 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             tool_details=not args.no_tool_details,
             verbose=args.verbose,
         )
-    if (
-        logical_owner is not None
-        and (transfer := delegation_ownership.lookup(args.session_id)) is not None
-        and transfer.owner != logical_owner
-    ):
+    transfer = delegation_ownership.lookup(args.session_id) if logical_owner is not None else None
+    if transfer is not None and transfer.owner != logical_owner:
         error = delegation_ownership.transferred_error(args.session_id, transfer.owner)
         report(str(error), next_action=error.next_action)
         return 2
-    if root_session_id is None:
-        root_session_id = shared_roots.find_root_session_id_for_session(args.session_id)
-    sessions = [] if root_session_id is None else session_listing.load_sessions(root_session_id)
-    selected = next((session for session in sessions if session.get("session_id") == args.session_id), None)
-    if selected is None:
-        resolved = shared_roots.find_root_session_id_for_session(args.session_id)
-        if resolved is not None and resolved != root_session_id:
-            selected = next(
-                (
-                    session
-                    for session in session_listing.load_sessions(resolved)
-                    if session.get("session_id") == args.session_id
-                ),
-                None,
-            )
-            root_session_id = resolved
-    if selected is None and root_session_id is not None:
-        selected = _retained_session(root_session_id, args.session_id)
-    if selected is None:
-        selected = _registry_session(args.session_id, root_session_id)
+    if transfer is not None:
+        selected = session_listing.transferred_session(transfer)
+    else:
+        selected = _show_session(args.session_id, root_session_id)
     if selected is None:
         report(
             f"unknown session: {args.session_id}",
@@ -440,56 +419,20 @@ def _show_logs(session_id: str, *, follow: bool, verbose: bool) -> int:
     return 0
 
 
-def _retained_session(root_session_id: str, session_id: str) -> dict[str, Any] | None:
-    """表示期限を過ぎた未回収結果を同じルートsessionから表示する。"""
-    result = retained_results.read_retained_result(root_session_id, session_id)
-    if result is None:
-        return None
-    stored = result.get("session")
-    session = dict(stored) if isinstance(stored, dict) and stored.get("session_id") == session_id else {}
-    session.update(
-        session_id=session_id,
-        status=result["status"],
-        owner_status_file=result.get("owner_status_file"),
-        result_available=True,
+def _show_session(session_id: str, root: str | None) -> dict[str, Any] | None:
+    selected = (
+        next((row for row in session_listing.load_sessions(root) if row["session_id"] == session_id), None)
+        if root is not None
+        else None
     )
-    if "agent_message" in result:
-        session["agent_message"] = result["agent_message"]
-    session_listing.add_output_activity(session)
-    return session
-
-
-def _registry_session(session_id: str, root_session_id: str | None) -> dict[str, Any] | None:
-    if not shared_layout.valid_session_id(session_id):
-        return None
-    resolution = session_registry.resolve(session_id)
-    info = resolution.resume_info or resolution.handoff_info
-    shown = {session_registry.Resolution.RUNNING, session_registry.Resolution.TERMINAL}
-    if info is None or not (
-        resolution.state in shown or resolution.state is session_registry.Resolution.RELEASED and resolution.interrupted_turns
-    ):
-        return None
-    session: dict[str, Any] = {
-        "session_id": session_id,
-        "status": "running" if resolution.state is session_registry.Resolution.RUNNING else info.status,
-        "result_available": False,
-        "cwd": info.cwd,
-        "engine": info.engine,
-        "model": info.model,
-        "effort": info.effort,
-        "model_type": info.model_type,
-        "launch_kind": info.launch_kind,
-        **{key: value for key, value in info.launch_info.as_kwargs().items() if value is not None},
-    }
-    if info.started_at is not None:
-        session["started_at"] = info.started_at
-    error = result_projection.resolution_interruption_error(resolution)
-    if error is not None:
-        session["error"] = error
-    diagnosis = owner_lost.diagnose(session_id, resolution, own_root_session_id=root_session_id)
-    if diagnosis is not None:
-        session.update(diagnosis.diagnostics(), next_action=owner_lost.OWNER_LOST_NEXT_ACTION)
-    return session
+    if selected is None:
+        resolved = shared_roots.find_root_session_id_for_session(session_id)
+        if resolved is not None and resolved != root:
+            root = resolved
+            selected = next((row for row in session_listing.load_sessions(root) if row["session_id"] == session_id), None)
+    if selected is None and root is not None:
+        selected = session_listing.retained_session(root, session_id)
+    return selected if selected is not None else session_listing.registry_session(session_id, root)
 
 
 def _status_payload_is_current(payload: Any) -> bool:

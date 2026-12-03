@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from functools import cache, partial
 from typing import TYPE_CHECKING
 
-from agent_toolkit._agents_server import progress_evidence_lifecycle
+from agent_toolkit._agents_server import delegation_ownership, progress_evidence_lifecycle
 from agent_toolkit._agents_server.progress_evidence_lifecycle import (
     OID,
     read_deferred_observations,
@@ -331,11 +331,21 @@ def assignments(
     result.complete = result.complete and not result.plan_missing
     target_keys = tuple((scope.repository.common_dir.resolve(), scope.repository.key) for scope in snapshot.repositories)
     assign = _AssignmentScan(result, owned, live, by_wi, now, cache(_selection_document), plans, target_keys)
-    for session, record in tracked.items():
-        _assigned_session(assign, session, record, root)
+    grants = {grant.session_id: grant for grant in delegation_ownership.children(session_id)}
+    outgoing = {grant.session_id for grant in delegation_ownership.physical_children(session_id) if grant.owner != session_id}
+    covered_records = tracked.keys() - outgoing - grants.keys()
+    for session in covered_records:
+        _assigned_session(assign, session, tracked[session], root)
+    old_records: dict[str, dict] = {}
+    for session, grant in grants.items():
+        if grant.physical_parent not in old_records:
+            old_records[grant.physical_parent] = _tracked_sessions(grant.physical_parent)
+        _assigned_session(
+            assign, session, old_records[grant.physical_parent].get(session), root, physical_root=grant.source_root
+        )
     if live is not None:
         covered = _lane_reviews(assign, {session for _, session in result.lane_worktrees})
-        if live.keys() - tracked.keys() - covered:
+        if live.keys() - covered_records - grants.keys() - covered:
             result.complete = False
     return result
 
@@ -452,7 +462,9 @@ def _retired_priority_lane(scan: _AssignmentScan, info: ResumeInfo, inputs: dict
             scan.result.retired_priority_integrations[identity] = head, stamp
 
 
-def _assigned_session(scan: _AssignmentScan, session: str, record: object, root: pathlib.Path) -> None:
+def _assigned_session(
+    scan: _AssignmentScan, session: str, record: object, root: pathlib.Path, *, physical_root: str | None = None
+) -> None:
     from agent_toolkit._common import session_registry  # pylint: disable=import-outside-toplevel
 
     result, live = scan.result, scan.live
@@ -461,11 +473,11 @@ def _assigned_session(scan: _AssignmentScan, session: str, record: object, root:
         result.complete = False
 
     if not isinstance(record, dict) or record.get("owner_agent_id") != "main":
-        if live is not None and session in live:
+        if physical_root is not None or (live is not None and session in live):
             uncertain()
         return
     current = checked(partial(session_registry.resolve, session), None)
-    if current is None or current.owner_root_session_id != scan.owner:
+    if current is None or current.owner_root_session_id != (physical_root or scan.owner):
         uncertain()
         return
     terminal = (

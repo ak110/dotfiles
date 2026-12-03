@@ -8,6 +8,7 @@ from typing import Any
 from agent_toolkit._agents_server import (
     context_usage,
     delegation_ownership,
+    owner_lost,
     result_projection,
     retained_results,
     shared_layout,
@@ -41,15 +42,33 @@ def list_groups(
 def _list_logical_children(
     owner: str, root: str | None, groups: list[tuple[str, list[dict[str, Any]]]]
 ) -> list[tuple[str, list[dict[str, Any]]]]:
+    transfers = delegation_ownership.children(owner)
+    transferred = {grant.session_id for grant in transfers}
     outgoing = {grant.session_id for grant in delegation_ownership.physical_children(owner) if grant.owner != owner}
-    sessions = {row["session_id"]: row for _, group in groups for row in group if row["session_id"] not in outgoing}
-    sources: dict[str, set[str]] = {}
-    for transfer in delegation_ownership.children(owner):
-        if transfer.source_root != root:
-            sources.setdefault(transfer.source_root, set()).add(transfer.session_id)
-    for source, targets in sources.items():
-        sessions.update((item["session_id"], item) for item in load_sessions(source) if item["session_id"] in targets)
+    sessions = {
+        row["session_id"]: row for _, group in groups for row in group if row["session_id"] not in outgoing | transferred
+    }
+    sources: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+    for transfer in transfers:
+        route = (transfer.source_root, transfer.source_writer)
+        if route not in sources:
+            sources[route] = {row["session_id"]: row for row in load_sessions(route[0], owner_status_file=route[1])}
+        if row := transferred_session(transfer, projected=sources[route]):
+            sessions[transfer.session_id] = row
     return [(root or owner, sorted(sessions.values(), key=lambda item: str(item.get("started_at", ""))))]
+
+
+def transferred_session(
+    transfer: delegation_ownership.Transfer, *, projected: Mapping[str, dict[str, Any]] | None = None
+) -> dict[str, Any] | None:
+    root, writer, identifier = transfer.source_root, transfer.source_writer, transfer.session_id
+    if projected is None:
+        projected = {row["session_id"]: row for row in load_sessions(root, owner_status_file=writer)}
+    return (
+        projected.get(identifier)
+        or retained_session(root, identifier, owner_status_file=writer)
+        or registry_session(identifier, root, physical_root=root)
+    )
 
 
 def tree_rows(
@@ -221,13 +240,14 @@ def _elapsed(start: object, end: object) -> str | None:
     return f"{seconds}s"
 
 
-def load_sessions(root_session_id: str) -> list[dict[str, Any]]:
-    by_id = status_reader.load_root(root_session_id).sessions
+def load_sessions(root_session_id: str, *, owner_status_file: str | None = None) -> list[dict[str, Any]]:
+    by_id = status_reader.load_root(root_session_id, owner_status_file=owner_status_file).sessions
     for session in by_id.values():
         session["result_available"] = (
             retained_results.read_retained_result(
                 root_session_id,
                 session["session_id"],
+                owner_status_file=owner_status_file,
                 expected_turn_seq=session.get("turn_seq"),
                 expected_finalized_at=session.get("finalized_at"),
             )
@@ -248,3 +268,58 @@ def add_output_activity(session: dict[str, Any]) -> None:
         api_error=session.get("api_error") if isinstance(session.get("api_error"), dict) else None,
     )
     session.update(activity)
+
+
+def retained_session(root_session_id: str, session_id: str, *, owner_status_file: str | None = None) -> dict[str, Any] | None:
+    result = retained_results.read_retained_result(root_session_id, session_id, owner_status_file=owner_status_file)
+    if result is None:
+        return None
+    stored = result.get("session")
+    session = dict(stored) if isinstance(stored, dict) and stored.get("session_id") == session_id else {}
+    session.update(
+        session_id=session_id,
+        status=result["status"],
+        owner_status_file=result.get("owner_status_file"),
+        result_available=True,
+    )
+    if "agent_message" in result:
+        session["agent_message"] = result["agent_message"]
+    add_output_activity(session)
+    return session
+
+
+def registry_session(
+    session_id: str, root_session_id: str | None, *, physical_root: str | None = None
+) -> dict[str, Any] | None:
+    if not shared_layout.valid_session_id(session_id):
+        return None
+    resolution = session_registry.resolve(session_id)
+    if physical_root is not None and resolution.owner_root_session_id != physical_root:
+        return None
+    info = resolution.resume_info or resolution.handoff_info
+    shown = {session_registry.Resolution.RUNNING, session_registry.Resolution.TERMINAL}
+    if info is None or not (
+        resolution.state in shown or resolution.state is session_registry.Resolution.RELEASED and resolution.interrupted_turns
+    ):
+        return None
+    session: dict[str, Any] = {
+        "session_id": session_id,
+        "status": "running" if resolution.state is session_registry.Resolution.RUNNING else info.status,
+        "result_available": False,
+        "cwd": info.cwd,
+        "engine": info.engine,
+        "model": info.model,
+        "effort": info.effort,
+        "model_type": info.model_type,
+        "launch_kind": info.launch_kind,
+        **{key: value for key, value in info.launch_info.as_kwargs().items() if value is not None},
+    }
+    if info.started_at is not None:
+        session["started_at"] = info.started_at
+    error = result_projection.resolution_interruption_error(resolution)
+    if error is not None:
+        session["error"] = error
+    diagnosis = owner_lost.diagnose(session_id, resolution, own_root_session_id=root_session_id)
+    if diagnosis is not None:
+        session.update(diagnosis.diagnostics(), next_action=owner_lost.OWNER_LOST_NEXT_ACTION)
+    return session

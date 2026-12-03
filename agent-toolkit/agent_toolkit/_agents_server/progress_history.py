@@ -146,6 +146,7 @@ def progress_coverage(
     import os  # pylint: disable=import-outside-toplevel
 
     from agent_toolkit._agents_server import (  # pylint: disable=import-outside-toplevel
+        delegation_ownership,
         shared_layout,
         shared_roots,
     )
@@ -169,10 +170,28 @@ def progress_coverage(
         writer = shared_roots.resolve_wait_identity(env, None)
         if writer is None or writer.root_session_id != root:
             return root, None
+        grants = delegation_ownership.children(session_id)
+        transferred = {grant.session_id for grant in grants}
+        outgoing = {
+            grant.session_id for grant in delegation_ownership.physical_children(session_id) if grant.owner != session_id
+        }
+        routes: dict[str, dict[str, set[str]]] = {}
+        for grant in grants:
+            routes.setdefault(grant.source_root, {}).setdefault(grant.source_writer, set()).add(grant.session_id)
+        sources: dict[pathlib.Path, dict[str, set[str]]] = {}
+        for source_root, authorized in routes.items():
+            source_paths = shared_layout.list_status_files(source_root, strict=True)
+            for source_writer, ids in authorized.items():
+                candidates = [path for path in source_paths if status_reader.is_projection_candidate(path, source_writer)]
+                if not candidates:
+                    return root, None
+                for path in candidates:
+                    sources.setdefault(path, {})[source_writer] = ids
         paths = shared_layout.list_status_files(root, strict=True)
-        if len(paths) > 32:
+        if len(set(paths) | sources.keys()) > 32:
             return root, None
-        for path in paths:
+        current_paths = set(paths)
+        for path in dict.fromkeys([*paths, *sources]):
             if path.is_symlink() or path.stat().st_size > 512 * 1024:
                 return root, None
             payload = status_reader.read_payload(path)
@@ -188,7 +207,18 @@ def progress_coverage(
             host = payload.get("host_session_id")
             if host is not None and not session_launchers.valid_launcher(host):
                 return root, None
-            owner_seen |= path.name == writer.file_name and (writer.host_session_id is None or host == writer.host_session_id)
+            moved_ids = {
+                identifier
+                for source_writer, ids in sources.get(path, {}).items()
+                if status_reader.is_writer_projection(path, source_writer, payload)
+                for identifier in ids
+            }
+            current_path = path in current_paths
+            owner_seen |= (
+                current_path
+                and path.name == writer.file_name
+                and (writer.host_session_id is None or host == writer.host_session_id)
+            )
             for row in rows:
                 if (
                     not isinstance(row, dict)
@@ -197,12 +227,16 @@ def progress_coverage(
                     or not isinstance(status := row.get("status"), str)
                 ):
                     return root, None
+                moved_here = identifier in moved_ids
+                if not moved_here and (not current_path or identifier in transferred or identifier in outgoing):
+                    continue
+                parent = session_id if moved_here else host
                 if sessions is not None:
-                    sessions[identifier] = {**row, "parent_session_id": host}
+                    sessions[identifier] = {**row, "parent_session_id": parent}
                 if status not in _agents_server_state.TERMINAL_STATUSES:
-                    if identifier in parents and parents[identifier] != host:
+                    if identifier in parents and parents[identifier] != parent:
                         return root, None
-                    parents[identifier] = host
+                    parents[identifier] = parent
                     if activity is not None and isinstance(stamp := row.get("updated_at"), str):
                         activity[identifier] = stamp
             if len(parents) > 128:
