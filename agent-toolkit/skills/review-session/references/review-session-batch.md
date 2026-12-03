@@ -86,11 +86,13 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
      実行レビューは、配布日以降に2回目の合否を判定できた表が初めて50件に達した回に累計の合格率を95%と比べて報告する。
      それまでは判定済み件数だけを示し、未達とは扱わない。
      この集計の配布日は `2026-11-26` とし、`--release-date` に渡す。
-   - 公開CIの初回失敗は `atk run-script cost-metrics -- --since <下限> --until <上限> --only ci` を2期間で1回ずつ実行して調べる。
-     前期間は開始の7日前から開始の1マイクロ秒前まで、当期間は開始から終了の1マイクロ秒前までとする。
+   - 公開CIの初回失敗は `atk run-script cost-metrics -- --previous-since <前期の開始> --since <当期の開始> --until <当期の上限> --only ci` を1回実行して調べる。
+     前期の開始には当期の開始の7日前、当期の上限には当期の終了の1マイクロ秒前を渡す。
+     前期の終了は当期の開始の1マイクロ秒前になる。
      上下限は同じ時差を付けた日時で渡す（両端を含む）。
-     暦週別の行は実行ごとにまとめ、暦週を比較期間と混同しない。
-     自動照合は各実行の範囲に限られ、成功だけの期間の出力には照会に使える実行URLが残らない。
+     暦週別の行を `period` の `previous` と `current` で分け、暦週を比較期間と混同しない。
+     `shared-scan` は共通走査の範囲と欠測を示す。
+     各期間の分母や自動照合はその期間に限られ、成功だけの期間の出力には照会に使える実行URLが残らない。
      自動で除外されていない各失敗について、`ci_failure_evidence`のリポジトリ・workflow ID・commitから、期間を限定せず先行実行を確認する。
      GitHub Actionsでは [workflowの実行一覧](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow) を使う。
 

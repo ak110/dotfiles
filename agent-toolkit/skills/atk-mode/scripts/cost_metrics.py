@@ -54,6 +54,14 @@ class _Session:
     item: _CollectedRecord
     start: datetime.datetime | None
     end: datetime.datetime | None = None
+    mtime: float | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class _CiPeriod:
+    weeks: dict[str, dict[str, Any]]
+    since: datetime.datetime
+    until: datetime.datetime
 
 
 def _week(moment: datetime.datetime) -> str:
@@ -288,7 +296,8 @@ def _scan_sessions(
             if runtime == "codex" and not path.name.startswith("rollout-"):
                 continue
             try:
-                if path.stat().st_mtime < since.timestamp():
+                mtime = path.stat().st_mtime
+                if mtime < since.timestamp():
                     identity = (
                         session_record_format.codex_session_id(path)
                         if runtime == "codex"
@@ -321,7 +330,7 @@ def _scan_sessions(
             if meta.is_subagent:
                 referenced.add(session_id)
 
-            sessions.append(_Session(item, start, meta.end))
+            sessions.append(_Session(item, start, meta.end, mtime))
         runtime_coverage[runtime]["oldest_record_at"] = oldest.isoformat() if oldest else None
     candidates = {identity: items[0] for identity, items in paths.items() if len(items) == 1}
     return [session for session in sessions if session.item.record_id.partition(":")[2] not in referenced], candidates, coverage
@@ -336,8 +345,10 @@ def _session_metrics(
     *,
     include_ci_success_urls: bool = False,
     ci_only: bool = False,
+    previous_ci: _CiPeriod | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    sessions, candidates, coverage = _scan_sessions(roots, since, codex_archive)
+    periods = (_CiPeriod(weeks, since, until),) if previous_ci is None else (previous_ci, _CiPeriod(weeks, since, until))
+    sessions, candidates, coverage = _scan_sessions(roots, periods[0].since, codex_archive)
     cli_resolved: dict[str, _Runtime] = {}
     cli_unreadable: dict[_Runtime, set[str]] = collections.defaultdict(set)
 
@@ -356,11 +367,18 @@ def _session_metrics(
     unreadable: set[Path] = set()
     session_rows: list[dict[str, Any]] = []
     for session in sorted(sessions, key=lambda value: (value.start or until, str(value.item.path))):
-        if session.start is None or session.start > until:
+        if session.start is None:
+            continue
+        eligible = [
+            period
+            for period in periods
+            if session.start <= period.until
+            and (session.mtime is None or session.mtime >= period.since.timestamp())
+            and (session.start >= period.since or (session.end is not None and session.end >= period.since))
+        ]
+        if not eligible:
             continue
         observations_only = session.start < since
-        if observations_only and (session.end is None or session.end < since):
-            continue
         records = _load_records(str(session.item.path))
         if records is None:
             unreadable.add(session.item.path)
@@ -372,16 +390,18 @@ def _session_metrics(
                 cli_unreadable[cli_resolved[item.record_id]].add(item.record_id)
         item = family[0]
         workflow, _ = _workflow_evidence(item)
-        for quality in first_pass_metrics(
-            collect_quality_events(family, workflow),
-            since,
-            until,
-            include_ci_success_urls=include_ci_success_urls,
-            observations_only=observations_only,
-        ):
-            if ci_only and quality["stage"] != "ci":
-                continue
-            weeks[quality["week"]]["first_pass"].append(quality)
+        events = collect_quality_events(family, workflow)
+        if ci_only:
+            events = [event for event in events if event["stage"] == "ci"]
+        for period in eligible:
+            for quality in first_pass_metrics(
+                events,
+                period.since,
+                period.until,
+                include_ci_success_urls=include_ci_success_urls,
+                observations_only=session.start < period.since,
+            ):
+                period.weeks[quality["week"]]["first_pass"].append(quality)
         if ci_only or observations_only:
             del records, family, item
             continue
@@ -486,7 +506,18 @@ def _possible_prior_identity(candidate: dict[str, Any], failure: dict[str, Any])
     )
 
 
-def _add_ci_failure_evidence(weeks: dict[str, dict[str, Any]]) -> None:
+def _add_ci_failure_evidence(
+    weeks: dict[str, dict[str, Any]], cache: dict[tuple[str, bool], dict[str, Any]] | None = None
+) -> None:
+    if cache is None:
+        cache = {}
+
+    def fetch(url: str, *, metadata_only: bool = False) -> dict[str, Any]:
+        key = (url, metadata_only)
+        if key not in cache:
+            cache[key] = collect_ci_failure(url, metadata_only=True) if metadata_only else collect_ci_failure(url)
+        return cache[key]
+
     by_url: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
     success_urls: set[str] = set()
     for week in weeks.values():
@@ -499,10 +530,10 @@ def _add_ci_failure_evidence(weeks: dict[str, dict[str, Any]]) -> None:
                         success_urls.add(success_url)
     if not by_url:
         return
-    evidence = {url: collect_ci_failure(url) for url in by_url}
+    evidence = {url: fetch(url) for url in by_url}
     failure_repos = {url.rpartition("/actions/runs/")[0] for url in by_url}
     success_evidence = {
-        url: collect_ci_failure(url, metadata_only=True)
+        url: fetch(url, metadata_only=True)
         for url in sorted(success_urls.difference(by_url))
         if url.rpartition("/actions/runs/")[0] in failure_repos
     }
@@ -532,12 +563,24 @@ def _add_ci_failure_evidence(weeks: dict[str, dict[str, Any]]) -> None:
             unit["ci_failure_evidence"] = {"excluded": "同じ初回実行の重複記録", "first_run_url": url}
 
 
+def _fill_weeks(weeks: dict[str, dict[str, Any]], since: datetime.datetime, until: datetime.datetime) -> None:
+    day = datetime.date.fromisoformat(_week(since))
+    while day.isoformat() <= _week(until):
+        weeks[day.isoformat()] = _new_week(day.isoformat())
+        day += datetime.timedelta(days=7)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--since", required=True, metavar="DATE", help="開始日時（必須）。日付・ISO 8601、時差なしはローカル時刻。"
     )
     parser.add_argument("--until", metavar="DATE", help="終了日時。省略時は実行時刻。日付はローカル0時。")
+    parser.add_argument(
+        "--previous-since",
+        metavar="DATE",
+        help="前期間の開始日時。--only ci専用。前期間の終了は--sinceの1マイクロ秒前。",
+    )
     parser.add_argument(
         "--batch-observation", action="store_true", help="振り返りbatchの起動区間ごとの工程観測だけを集計する。"
     )
@@ -566,6 +609,8 @@ def main(argv: list[str] | None = None) -> int:
         help="private-notesのGit作業ツリーのパス。省略時はatk config get private_notesと同じ解決。",
     )
     args = parser.parse_args(argv)
+    if args.previous_since is not None and args.only != "ci":
+        parser.error("--previous-sinceを使うには --only ci を指定してください")
     if args.only and (args.batch_observation or args.ci_failure_evidence):
         parser.error(
             "--only は --batch-observation や --ci-failure-evidence と併用できません。"
@@ -578,6 +623,13 @@ def main(argv: list[str] | None = None) -> int:
         until = _parse_cli_timestamp(args.until) if args.until else datetime.datetime.now().astimezone()
         if since > until:
             raise ValueError("開始が終了より後である")
+        previous_ci = None
+        if args.previous_since is not None:
+            previous_since = _parse_cli_timestamp(args.previous_since)
+            if previous_since >= since:
+                raise ValueError("前期間の開始は当期間の開始より前にする")
+            previous_ci = _CiPeriod({}, previous_since, since - datetime.timedelta(microseconds=1))
+            _fill_weeks(previous_ci.weeks, previous_ci.since, previous_ci.until)
         if args.batch_observation:
             summary = review_batch_observation.summarize(state_paths.state_dir() / "run-skill", since, until)
             print(json.dumps({"kind": "batch-observation", **summary}, ensure_ascii=False))
@@ -602,10 +654,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
         weeks: dict[str, dict[str, Any]] = {}
-        day = datetime.date.fromisoformat(_week(since))
-        while day.isoformat() <= _week(until):
-            weeks[day.isoformat()] = _new_week(day.isoformat())
-            day += datetime.timedelta(days=7)
+        _fill_weeks(weeks, since, until)
         codex_sessions, codex_archive = session_record_paths.codex_record_roots(host_homes.codex_home())
         roots = {
             "claude": args.claude_projects_dir or Path.home() / ".claude" / "projects",
@@ -628,6 +677,7 @@ def main(argv: list[str] | None = None) -> int:
             codex_archive=archive_root,
             include_ci_success_urls=ci_only or args.ci_failure_evidence,
             ci_only=ci_only,
+            previous_ci=previous_ci,
         )
         mcp_rows = []
         if not ci_only:
@@ -648,6 +698,27 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         return 2
+    if previous_ci is not None:
+        evidence_cache: dict[tuple[str, bool], dict[str, Any]] = {}
+        for period_name, period in (("previous", previous_ci), ("current", _CiPeriod(weeks, since, until))):
+            _add_ci_failure_evidence(period.weeks, evidence_cache)
+            for week in period.weeks.values():
+                row = {key: week[key] for key in ("kind", "week", "first_pass")}
+                print(json.dumps({**row, "period": period_name}, ensure_ascii=False))
+        print(
+            json.dumps(
+                {
+                    "kind": "cost-metrics-coverage",
+                    "period": "shared-scan",
+                    "since": previous_ci.since.isoformat(),
+                    "until": until.isoformat(),
+                    "scan_roots": scan_roots,
+                    **coverage,
+                },
+                ensure_ascii=False,
+            )
+        )
+        return 0
     if ci_only or args.ci_failure_evidence:
         _add_ci_failure_evidence(weeks)
     for week in weeks.values():

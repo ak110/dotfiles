@@ -519,7 +519,7 @@ def test_only_mode_conflict_explains_which_switch_to_keep(other: str, capsys: py
 
 
 def test_unattributed_ci_in_continued_session_is_visible_in_each_period(
-    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     claude, _, _ = dataset
     start = "2026-10-06T12:00:00+09:00"
@@ -551,10 +551,12 @@ def test_unattributed_ci_in_continued_session_is_visible_in_each_period(
             )
         )
     write_jsonl(claude / "project-a" / "parent.jsonl", entries)
-    for since, until, run in (
+    periods = (
         ("2026-10-05T00:00:00+09:00", "2026-10-11T23:59:59.999999+09:00", 1),
         (later, "2026-10-19T00:00:00+09:00", 2),
-    ):
+    )
+    baseline = []
+    for since, until, run in periods:
         found = []
         for mode in [(), ("--only", "ci")]:
             rows = _run(dataset, capsys, "--since", since, "--until", until, *mode)
@@ -565,3 +567,29 @@ def test_unattributed_ci_in_continued_session_is_visible_in_each_period(
             assert observed[0]["outcome"] == "failure" and observed[0]["source"].startswith("claude:parent:")
             found.append(observed)
         assert found[0] == found[1]
+        baseline.append([row for row in rows if row["kind"] == "cost-metrics-week"])
+
+    scan = cost_metrics._scan_sessions
+    read = cost_metrics._load_records
+    seen = {"scan": 0, "parent": 0}
+
+    def scan_once(*args, **kwargs):
+        seen["scan"] += 1
+        return scan(*args, **kwargs)
+
+    def read_once(path):
+        if Path(path).name == "parent.jsonl":
+            seen["parent"] += 1
+        return read(path)
+
+    monkeypatch.setattr(cost_metrics, "_scan_sessions", scan_once)
+    monkeypatch.setattr(cost_metrics, "_load_records", read_once)
+    rows = _run_in_process(
+        dataset, capsys, "--only", "ci", "--previous-since", periods[0][0], "--since", later, "--until", periods[1][1]
+    )
+    assert seen == {"scan": 1, "parent": 1}
+    for index, period in enumerate(("previous", "current")):
+        assert [{k: v for k, v in row.items() if k != "period"} for row in rows if row["period"] == period] == baseline[index]
+    assert rows[-1]["period"] == "shared-scan"
+    assert rows[-1]["since"] == periods[0][0]
+    assert rows[-1]["until"] == periods[1][1]
