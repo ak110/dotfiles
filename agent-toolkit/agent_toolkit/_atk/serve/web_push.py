@@ -190,6 +190,7 @@ class WebPush:
             except FileNotFoundError:
                 stored = None
             current = {entry["filename"]: entry for entry in entries}
+            pending: dict[str, set[str]]
             if stored is None:
                 known, pending = set(current), {}
             elif isinstance(stored, list):

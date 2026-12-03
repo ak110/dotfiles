@@ -7,7 +7,7 @@ import shlex
 import shutil
 from collections.abc import Mapping, Sequence
 
-from agent_toolkit._common import atomic_file, host_homes
+from agent_toolkit._common import atomic_file, host_homes, native_launch
 
 HOOKS_ENV = "AGENT_TOOLKIT_COMMIT_HOOKS"
 _CLAUDE_ROOT_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT"
@@ -108,10 +108,8 @@ def atk_environment(arguments: Sequence[str], environment: dict[str, str]) -> di
 
 
 def install_claude(directory: pathlib.Path, root: pathlib.Path) -> str:
-    from agent_toolkit._common import plugin_environment
-
     _validate_installation(directory, root)
-    launcher = plugin_environment.native_launcher()
+    launcher = native_launch.native_launcher()
     uv = _uv_path()
     _install(directory, _claude_runner(directory), claude=True)
     setting = shlex.quote(config_parameter(directory))
@@ -119,7 +117,7 @@ def install_claude(directory: pathlib.Path, root: pathlib.Path) -> str:
         f"export {HOOKS_ENV}={shlex.quote(directory.as_posix())}\n"
         f"export {_CLAUDE_ROOT_ENV}={shlex.quote(root.as_posix())}\n"
         f"export {_CLAUDE_UV_ENV}={shlex.quote(uv.as_posix())}\n"
-        f"export {_CLAUDE_CACHE_ENV}={shlex.quote(plugin_environment.launch_uv_cache().as_posix())}\n"
+        f"export {_CLAUDE_CACHE_ENV}={shlex.quote(native_launch.launch_uv_cache().as_posix())}\n"
         f"export {_CLAUDE_NATIVE_ENV}={shlex.quote(launcher.as_posix() if launcher else '')}\n"
         f'case " ${{GIT_CONFIG_PARAMETERS-}}" in\n'
         f'  *" "{setting}) ;;\n'
@@ -138,17 +136,15 @@ def _claude_runner(directory: pathlib.Path) -> str:
 
 
 def install(directory: pathlib.Path, root: pathlib.Path) -> bool:
-    from agent_toolkit._common import plugin_environment
-
     _validate_installation(directory, root)
-    if (launcher := plugin_environment.native_launcher()) is not None:
+    if (launcher := native_launch.native_launcher()) is not None:
         return _install(directory, shlex.join([launcher.as_posix(), root.as_posix(), _TARGET, directory.as_posix()]))
     runner = shlex.join(
         [
             _uv_path().as_posix(),
             "run",
             "--cache-dir",
-            plugin_environment.launch_uv_cache().as_posix(),
+            native_launch.launch_uv_cache().as_posix(),
             *_UV_ARGUMENTS,
             (root / _LAUNCHER).as_posix(),
             (root / _TARGET).as_posix(),

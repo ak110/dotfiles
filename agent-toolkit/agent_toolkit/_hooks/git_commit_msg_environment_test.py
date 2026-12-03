@@ -166,7 +166,7 @@ def _pre_commit(case: HookEnvironment) -> None:
     run_git(repository, "config", "core.hooksPath", "original hooks")
     directory = pathlib.Path(case.environment[commit_hook_environment.HOOKS_ENV])
     original_environment = commit_hook_environment.original_environment(directory, case.environment)
-    run_git(repository, "hook", "run", "pre-commit", env=original_environment)
+    run_git(repository, "commit", "--allow-empty", "-m", "比較用", env=original_environment)
     observed = json.loads((repository / "observed.json").read_text(encoding="utf-8"))
     assert {key: observed[key] for key in _SEARCH_KEYS[:-1]} == {key: case.expected[key] for key in _SEARCH_KEYS[:-1]}
     case.expected = observed
@@ -439,9 +439,9 @@ def test_managed_git_hook_runs_native_launcher(tmp_path: pathlib.Path, monkeypat
         path.parent.mkdir(parents=True)
         path.touch()
     launcher = tmp_path / "atk-launcher"
-    launcher.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n", encoding="utf-8")
+    launcher.write_text('#!/bin/sh\nif [ "$4" = commit-msg ]; then printf \'%s\\n\' "$@" >&2; fi\n', encoding="utf-8")
     launcher.chmod(0o755)
-    monkeypatch.setattr(plugin_environment, "native_launcher", lambda: launcher)
+    monkeypatch.setattr(commit_hook_environment.native_launch, "native_launcher", lambda: launcher)
     directory = tmp_path / "fixed hooks"
     if host == "claude":
         settings = commit_hook_environment.install_claude(directory, root)
@@ -452,19 +452,19 @@ def test_managed_git_hook_runs_native_launcher(tmp_path: pathlib.Path, monkeypat
         source = (directory / event).read_text(encoding="utf-8")
         assert commit_hook_environment.is_forwarder(event, directory, source)
         assert not commit_hook_environment.is_forwarder("post-commit", directory, source)
-    repo = init_repository(tmp_path / "repo")
+    repo = init_repository(tmp_path / "repo with space")
     run_git(repo, "config", "core.hooksPath", directory.as_posix())
     env_file = tmp_path / "session.env"
     env_file.write_text(settings, encoding="utf-8")
-    result = _session_git(repo, env_file, dict(os.environ), "hook", "run", "pre-commit", "--", "with space")
+    result = _session_git(repo, env_file, dict(os.environ), "commit", "--allow-empty", "-m", "with space")
     assert result.returncode == 0, result.stderr
     assert result.stderr.splitlines() == [
         root.as_posix(),
         "agent_toolkit/_hooks/git_commit_msg.py",
         directory.as_posix(),
-        "pre-commit",
+        "commit-msg",
         repo.as_posix(),
-        "with space",
+        ".git/COMMIT_EDITMSG",
     ]
 
 

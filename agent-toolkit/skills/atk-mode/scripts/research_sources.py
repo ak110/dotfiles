@@ -34,10 +34,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
-        "--preview-x-approval", type=Path, metavar="JSON", help="旧枠を含む週次Xの残額を照合する。登録・送信は行わない。"
+        "--preview-x-approval", type=Path, metavar="PATH", help="旧枠を含む週次Xの残額を照合する。登録・送信は行わない。"
     )
     group.add_argument(
-        "--install-x-approval", type=Path, metavar="JSON", help="照合済みの週次Xの承認枠を登録する。X APIは呼ばない。"
+        "--install-x-approval", type=Path, metavar="PATH", help="照合済みの週次Xの承認枠を登録する。X APIは呼ばない。"
     )
     parser.add_argument("--expected-x-remaining", type=int, metavar="MICROUSD", help="承認枠の事前照合で表示された残額。")
     group.add_argument(
