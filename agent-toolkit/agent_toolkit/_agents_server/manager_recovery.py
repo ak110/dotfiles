@@ -156,7 +156,12 @@ class ManagerRecovery(manager_resume.ManagerResume):
             return
         if resolution.state is session_registry.Resolution.RUNNING:
             self._clear_recovery_projection(identifier)
-            writer_alive = await run_file_operation(status_file.live_writer_holds_session, identifier, self._state_root())
+            writer_alive = await run_file_operation(
+                status_file.live_writer_holds_session,
+                identifier,
+                self._state_root(),
+                recorded_root=resolution.owner_root_session_id,
+            )
             if writer_alive:
                 return
             if resolution.live_executors:
@@ -173,7 +178,12 @@ class ManagerRecovery(manager_resume.ManagerResume):
                     or current.server_instance != resolution.server_instance
                 ):
                     return
-                if await run_file_operation(status_file.live_writer_holds_session, identifier, self._state_root()):
+                if await run_file_operation(
+                    status_file.live_writer_holds_session,
+                    identifier,
+                    self._state_root(),
+                    recorded_root=current.owner_root_session_id,
+                ):
                     return
                 if any(process.exists() for process in current.executor_processes):
                     return

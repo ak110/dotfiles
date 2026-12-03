@@ -218,7 +218,9 @@ class ManagerRegistryRestore(responses.ManagerResponses):
             return
         if info is None or not (resolution.state is session_registry.Resolution.RUNNING or resolution.inferred_terminal):
             return
-        writer_alive = await run_file_operation(status_file.live_writer_holds_session, session_id)
+        writer_alive = await run_file_operation(
+            status_file.live_writer_holds_session, session_id, recorded_root=resolution.owner_root_session_id
+        )
         if writer_alive:
             return
         status: Literal["completed", "failed", "interrupted"] | None
