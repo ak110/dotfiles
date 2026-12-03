@@ -5,6 +5,7 @@ from __future__ import annotations
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
 # pylint: disable=protected-access
 import argparse
+import datetime
 import json
 import os
 import pathlib
@@ -13,7 +14,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import commands, shared_layout, shared_roots
+from agent_toolkit._agents_server import commands, delegation_ownership, retained_results, shared_layout, shared_roots
 from agent_toolkit._atk import environment
 from agent_toolkit._common import session_activity, session_registry, state_paths
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
@@ -259,3 +260,66 @@ def test_agents_list_uses_explicit_alias_and_isolates_other_roots(
 
     payload = json.loads(capsys.readouterr().out)
     assert [session["session_id"] for session in payload["sessions"]] == ["session-a"]
+
+
+@pytest.mark.parametrize("use_alias", [False, True])
+def test_list_and_show_follow_only_the_transferred_writer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], *, use_alias: bool
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "successor")
+    for key in ("AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
+        monkeypatch.delenv(key, raising=False)
+    active = {"session_id": "live", "status": "running", "label": "actual"}
+    consumed = {"session_id": "collected", "status": "completed"}
+    unrelated = {"session_id": "other", "status": "running"}
+    _write_root_sessions(tmp_path, "successor", [{**active, "label": "unrelated-current"}])
+    _write_root_sessions(tmp_path, "old-a", [active, unrelated], host_session_id="origin-a")
+    _write_root_sessions(tmp_path, "old-a", [{**active, "label": "unrelated-writer"}], host_session_id="other-writer")
+    _write_root_sessions(tmp_path, "old-b", [consumed], host_session_id="origin-b")
+    if use_alias:
+        directory = shared_layout.status_directory("old-a", tmp_path)
+        normal = directory / "origin-a.json"
+        payload = json.loads(normal.read_text(encoding="utf-8"))
+        payload["writer_process"] = {"pid": os.getpid()}
+        (directory / f"origin-a-p{os.getpid()}.json").write_text(json.dumps(payload), encoding="utf-8")
+        payload["sessions"] = [{**active, "label": "wrong-pid"}]
+        (directory / f"origin-a-p{os.getpid() + 1}.json").write_text(json.dumps(payload), encoding="utf-8")
+        normal.unlink()
+    for name, root, owner in (
+        ("live", "old-a", "origin-a"),
+        ("pending", "old-b", "origin-b"),
+        ("collected", "old-b", "origin-b"),
+    ):
+        delegation_ownership.move(name, previous=owner, successor="successor", source=(root, f"{owner}.json"), root=tmp_path)
+    for root, writer, turn in (("old-b", "origin-b", 2), ("old-b", "other-writer", 1), ("another-root", "origin-b", 1)):
+        result = {
+            "status": "completed",
+            "owner_status_file": f"{writer}.json",
+            "turn_seq": turn,
+            "finalized_at": datetime.datetime.now(datetime.UTC).isoformat(),
+            "agent_message": f"{root}/{writer}",
+        }
+        retained_results.publish_result(shared_layout.results_directory(root, tmp_path) / "pending.json", result)
+
+    for flags, expected in [([], {"live", "pending"}), (["--include-terminated"], {"live", "pending", "collected"})]:
+        with pytest.raises(SystemExit, match="^0$"):
+            atk.main(["agents", "list", *flags])
+        result = {row["session_id"]: row for row in json.loads(capsys.readouterr().out)["sessions"]}
+        assert result.keys() == expected
+        assert result["live"]["label"] == "actual"
+        assert result["pending"]["result_available"] is True
+    with pytest.raises(SystemExit, match="^0$"):
+        atk.main(["agents", "show", "live"])
+    assert json.loads(capsys.readouterr().out)["label"] == "actual"
+    with pytest.raises(SystemExit, match="^0$"):
+        atk.main(["agents", "show", "pending"])
+    assert json.loads(capsys.readouterr().out)["agent_message"] == "old-b/origin-b"
+    with pytest.raises(SystemExit, match="^0$"):
+        atk.main(["agents", "show", "collected"])
+    assert json.loads(capsys.readouterr().out)["result_available"] is False
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "origin-b")
+    with pytest.raises(SystemExit, match="^2$"):
+        atk.main(["agents", "show", "pending"])
+    assert "移譲済み" in capsys.readouterr().err

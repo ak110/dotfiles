@@ -10,11 +10,14 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from mcp.types import CallToolRequestParams
 
+from agent_toolkit import atk
 from agent_toolkit._agents_server import (
     agents_wait,
+    commands,
     handoff_wait,
     mcp_tools,
     notify,
+    progress_history,
     retained_results,
     service_context,
     service_handoff,
@@ -34,6 +37,7 @@ from agent_toolkit._common import (
     session_activity,
     session_record_paths,
     session_registry,
+    state_paths,
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import _complete
@@ -467,6 +471,40 @@ async def _grandchild_scenario(tmp_path, monkeypatch, capsys):
             assert not response.is_error and response.structured_content is not None
             assert response.structured_content["root_session_id"] == "parent"
             shared_roots.write_root_alias("parent", response.structured_content["root_session_id"], tmp_path)
+        process = session_registry.ProcessIdentity.of(os.getpid())
+        assert process is not None
+        source_writer = middle.manager._status_writer
+        assert source_writer is not None
+        _, _, source = source_writer._projection()
+        source["writer_process"] = session_registry.process_payload(process)
+        other_writer = {**source, "sessions": [{"session_id": "unrelated", "status": "running"}]}
+        source_dir = shared_layout.status_directory("middle", tmp_path)
+        source_dir.mkdir(parents=True, exist_ok=True)
+        (source_dir / "root.json").write_text(json.dumps(other_writer), encoding="utf-8")
+        (source_dir / f"root-p{process.pid}.json").write_text(json.dumps(source), encoding="utf-8")
+        destination_dir = shared_layout.status_directory("parent", tmp_path)
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        (destination_dir / "root.json").write_text(json.dumps({**source, "sessions": []}), encoding="utf-8")
+        monkeypatch.setattr(service.managers, "_state_root", tmp_path)
+        monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+        listed = await call(parent, "list")
+        assert not listed.is_error and listed.structured_content is not None
+        mcp_rows = {item["session_id"]: item["status"] for item in listed.structured_content["sessions"]}
+        assert mcp_rows == {"grandchild": "running", "middle": "completed"}
+
+        env = {**parent.caller.environment, "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": "parent", "AI_AGENT": "1"}
+        parser = atk._build_parser("agents")
+        args = parser.parse_args(["agents", "list"])
+        assert commands.dispatch(args, environment=env) == 0
+        assert {item["session_id"]: item["status"] for item in json.loads(capsys.readouterr().out)["sessions"]} == {
+            "grandchild": "running"
+        }
+        assert commands.dispatch(parser.parse_args(["agents", "show", "grandchild"]), environment=env) == 0
+        assert json.loads(capsys.readouterr().out)["status"] == "running"
+        assert progress_history.progress_coverage("parent", environment=env) == ("parent", {"grandchild": "parent"})
+        (source_dir / "root.json").unlink()
+        (source_dir / f"root-p{process.pid}.json").unlink()
+        (destination_dir / "root.json").unlink()
         assert delivered == ["続行"]
         denied = await call(middle, "send_message", session_id="grandchild", prompt="拒否される")
         assert denied.is_error and "移譲済み" in str(denied.content) and "parent" in str(denied.content)

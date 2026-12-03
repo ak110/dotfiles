@@ -8,6 +8,7 @@ import re
 import signal
 import sys
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -16,6 +17,7 @@ lazy import psutil
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import process_identity
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.delegated_session import is_delegated
 lazy from agent_toolkit._atk import lane as _lane
 lazy from agent_toolkit._atk import lane_cleanup, lane_records
@@ -292,7 +294,21 @@ def function_hook_paths(session_id: str) -> tuple[pathlib.Path, pathlib.Path] | 
     return directory / f"marker-{session_id}.txt", directory / f"request-{session_id}.txt"
 
 
-def _request_hook_exit(target: Target, session_id: str | None) -> bool:
+def rotation_exit_waiting(session_id: str) -> bool:
+    paths = function_hook_paths(session_id)
+    if paths is None:
+        return False
+    try:
+        return is_rotation_exit_request(paths[1].read_text(encoding="utf-8"))
+    except OSError, UnicodeError:
+        return False
+
+
+def is_rotation_exit_request(value: str) -> bool:
+    return re.fullmatch(r"rotation:[0-9a-f]{32}:waiting(?::[0-9]+)?", value) is not None
+
+
+def _request_hook_exit(target: Target, session_id: str | None, *, rotating: bool = False) -> bool:
     if target.host != "claude" or not session_id:
         return False
     paths = function_hook_paths(session_id)
@@ -302,7 +318,8 @@ def _request_hook_exit(target: Target, session_id: str | None) -> bool:
     try:
         if marker.read_text(encoding="utf-8") != "ready" or marker.stat().st_mtime <= target.create_time:
             return False
-        request.write_text("requested", encoding="utf-8")
+        content = f"rotation:{uuid.uuid4().hex}:waiting" if rotating else "requested"
+        atomic_write(request, content)
     except OSError:
         return False
     return True
@@ -314,7 +331,7 @@ def sweep_function_hook_files(*, keep_session_id: str | None = None, clear: bool
     if directory is None or not directory.is_dir():
         return
     exit_paths = function_hook_paths(keep_session_id) if keep_session_id else None
-    own_kinds = ("recheck", "rate-limit", "server-error", "compaction", "restart")
+    own_kinds = ("rotation-verdict", "recheck", "rate-limit", "server-error", "compaction", "restart")
     own_paths = (
         {
             *exit_paths,
@@ -328,6 +345,7 @@ def sweep_function_hook_files(*, keep_session_id: str | None = None, clear: bool
         "completion-exit-*.txt",
         "marker-*.txt",
         "request-*.txt",
+        "rotation-verdict-*.txt",
         "recheck-*.txt",
         "rate-limit-*.txt",
         "server-error-*.txt",
@@ -361,16 +379,18 @@ def request_termination(
     session_id: str | None = None,
     before_signal: Callable[[Target], None] | None = None,
     defer_to_hook: bool = True,
+    rotating: bool = False,
 ) -> tuple[str, Target | None]:
-    """停止対象を停止直前に再識別し、一致した場合だけ単一PIDへ終了要求を送る。
+    """停止対象を停止直前に再識別し、一致した場合だけ単一PIDへ終了要求を送る。 pyfltr: allow-comment
 
     標準出力と標準エラーへは何も書かない。hookのように出力の形式が別に決まっている
     呼び出し元からの実行を可能にするためである。
-    戻り値の状態は次の4つとする。
+    戻り値の状態は次のとおりとする。
 
     - `unsupported`: 現在の対話CLI本体を一意に識別できない
     - `changed`: 識別後に対象が変化したため停止しない
     - `exit_requested`: Claude Codeのターン完了時に`/exit`を実行する
+    - `termination_deferred`: 交代用の安全な終了を予約できず、停止しなかった
     - `terminating`: 単一PIDへ終了要求を送った
     """
     target = identify_current_host()
@@ -378,8 +398,10 @@ def request_termination(
         return "unsupported", None
     if not _same_process(target):
         return "changed", target
-    if defer_to_hook and _request_hook_exit(target, session_id or os.environ.get("CLAUDE_CODE_SESSION_ID")):
+    if defer_to_hook and _request_hook_exit(target, session_id or os.environ.get("CLAUDE_CODE_SESSION_ID"), rotating=rotating):
         return "exit_requested", target
+    if rotating and target.host == "claude":
+        return "termination_deferred", target
     if before_signal is not None:
         before_signal(target)
     if os.name == "nt":
@@ -449,9 +471,16 @@ def main(repo: pathlib.Path | None = None) -> int:
             flush=True,
         )
 
-    status, target = request_termination(before_signal=_before_signal)
+    status, target = request_termination(before_signal=_before_signal, rotating=rotating)
     if status == "terminating":
         return 0
+    if status == "termination_deferred":
+        print(json.dumps({"exit_session_invoked": True, "status": status, "lane_cleanup": cleanup}, separators=(",", ":")))
+        _outcome.report_warning(
+            "交代用の安全な終了要求を保存できなかったため停止しない",
+            next_action="終了フックの起動を確認してから `atk agents-exit-session` を再実行してください",
+        )
+        return 1
     if status == "unsupported":
         print(
             json.dumps({"exit_session_invoked": True, "status": "unsupported", "lane_cleanup": cleanup}, separators=(",", ":"))
@@ -470,7 +499,10 @@ def main(repo: pathlib.Path | None = None) -> int:
         return 0
     assert target is not None
     if rotating:
-        next_action = "ターンを終えると/exitで交代する。これ以上ツールを呼ばず、送達済み本文を再掲せずターンを終える。"
+        next_action = (
+            "ローカルの背景処理が無ければ、ターン終了時に/exitで交代する。"
+            "これ以上ツールを呼ばず、送達済み本文を再掲せずターンを終える。"
+        )
     else:
         next_action = (
             "ターンを終えると/exitでセッションを終了する。これ以上ツールを呼ばず、"
