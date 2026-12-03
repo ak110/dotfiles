@@ -1,3 +1,4 @@
+import hashlib
 import json
 import pathlib
 
@@ -114,3 +115,80 @@ def test_cli_checks_frozen_prior_handoffs(
 
     assert code == bool(diagnostic), stderr
     assert diagnostic in stderr
+
+
+@pytest.mark.usefixtures("_isolate_state_directory")
+@pytest.mark.parametrize("case", ("approved", "unreopened", "missing-review", "changed-body", "wrong-destination"))
+def test_compensating_plan_is_checked_before_and_after_saving(
+    repo: tuple[pathlib.Path, str], monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    worktree, _base = repo
+    notes = git_repository.init_repository(worktree / "private-notes")
+    home = worktree / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    working = home / ".claude" / "plans"
+    working.mkdir(parents=True)
+    old = notes / "plans" / "2026" / "08" / "30-0100_process-wi_レーン01.md"
+    old.parent.mkdir(parents=True)
+    old.write_text(plan_fixture.eight_section_plan(repo=worktree, related_wi=((_ADOPTED, "実装"),)), encoding="utf-8")
+    old_ref = {"plan": old.relative_to(notes).as_posix(), "revision": git_repository.commit_all(notes, old.name)}
+    current = working / "31-0200_process-wi_レーン01.md"
+    current_text = plan_fixture.eight_section_plan(repo=worktree, related_wi=((_ADOPTED, "補足"),))
+    current.write_text(current_text.replace(_NEW_WI, _ADOPTED), encoding="utf-8")
+    current.with_suffix(".created.json").write_text('{"date":"2026-08-31"}', encoding="utf-8")
+    after = ("plans/2026/09/" if case == "wrong-destination" else "plans/2026/08/") + current.name
+    row = {
+        "wi": _ADOPTED,
+        "before": old_ref,
+        "after": {"plan": after, "sha256": hashlib.sha256(current.read_bytes().replace(b"\r\n", b"\n")).hexdigest()},
+    }
+    proofs = current.with_suffix(".prior-handoffs.json")
+    approval = current.with_suffix(".prior-handoff-review.json")
+    proofs.write_text(json.dumps({"lane": "lane-01", "handoffs": [row]}), encoding="utf-8")
+    if case != "missing-review":
+        reviewed = {**row, "scope": "plan-handoff", "decision": "approved"}
+        approval.write_text(json.dumps({"lane": "lane-01", "reviewer": "独立担当", "handoffs": [reviewed]}), encoding="utf-8")
+    if case == "changed-body":
+        current.write_text(current.read_text(encoding="utf-8").replace("補足", "変更"), encoding="utf-8")
+    decision = {"WI": _ADOPTED, "レーン": "lane-01", "再開位置": "なし"}
+    if case == "unreopened":
+        decision["統合状態"] = "統合済み"
+    args = ("--prior-plan", str(old), "--starting-wi", _ADOPTED)
+    code, stderr = _run_plan_cli(worktree, monkeypatch, [current], [decision], (_ADOPTED,), *args)
+    if case != "approved":
+        assert code == 1, stderr
+        expected = {
+            "unreopened": "新規計画の対象ではない",
+            "missing-review": "独立検収の原本がない",
+            "changed-body": "保存予定先または本文と一致しない",
+            "wrong-destination": "保存予定先または本文と一致しない",
+        }
+        assert expected[case] in stderr
+        assert not (notes / after).exists()
+        return
+    assert code == 0, stderr
+    saved_data = {path.name: path.read_bytes() for path in (current, proofs, approval)}
+    plans.commit_plan(notes, str(current), home=home, skip_push=True)
+    saved = notes / after
+    read_back = plans.checkout_plan(notes, str(saved), home=home)
+    assert {path.name: path.read_bytes() for path in read_back} == saved_data
+
+    fresh = worktree / "31-0300_process-wi_レーン01.md"
+    fresh.write_text(plan_fixture.eight_section_plan(repo=worktree, related_wi=((_NEW_WI, "別件"),)), encoding="utf-8")
+    decision["統合状態"] = "統合済み"
+    decisions = [decision, {"WI": _NEW_WI, "レーン": "lane-01"}]
+    code, stderr = _run_plan_cli(
+        worktree,
+        monkeypatch,
+        [fresh],
+        decisions,
+        (_ADOPTED, _NEW_WI),
+        "--prior-plan",
+        str(old),
+        "--prior-plan",
+        str(saved),
+        "--starting-wi",
+        _NEW_WI,
+    )
+    assert code == 0, stderr
