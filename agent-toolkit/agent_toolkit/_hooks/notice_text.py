@@ -521,7 +521,7 @@ ASSEMBLY: dict[str, str] = {
     "REPOSITORY_EDIT_RESTRICTION_FIX_3": "未登録のため、`agent-toolkit:confirm-with-user/SKILL.md`「未登録リポジトリの編集」"
     "に従って登録を確認してください。承認後に`atk config repos add {repo_id} --edit allow`を実行してください。",
     "REPOSITORY_EDIT_REGISTRATION_DEFAULT": "未登録（既定の`deny`）",
-    "REPOSITORY_EDIT_RESTRICTION_BODY": "リポジトリ`{repo_id}`は{value}のため直接編集できない。",
+    "REPOSITORY_EDIT_RESTRICTION_BODY": "リポジトリ {repo_id}は{value}のため直接編集できない。",
     # セッションの開始、圧縮と一時領域  # pyfltr: allow-comment
     "SUBAGENT_ENTRY_BODY": "委譲を受けた担当である。作業の前に、委譲先の入口`{playbook}`を全文読んでください。",
     "DELEGATED_COMPACTION_TARGETS": "委譲先の入口`{playbook}`",
