@@ -482,25 +482,28 @@ def digest_document(
             + "".join(f"- {_operation_summary(event)}\n" for event in shown_operations)
         )
     total = len((header + trailer).encode("utf-8")) + sum(len(text.encode("utf-8")) for text in lines.values())
-    droppable = sorted((*older, *arrivals))
+    older_set = frozenset(older)
     dropped: list[int] = []
-    for index in droppable:
-        note_now = _omission_note(sum(item in older for item in dropped), sum(item in arrivals for item in dropped))
+    dropped_older = 0
+    for index in sorted((*older, *arrivals)):
+        note_now = _omission_note(dropped_older, len(dropped) - dropped_older)
         if total + len(note_now.encode("utf-8")) <= max_bytes:
             break
         total -= len(lines.pop(index).encode("utf-8"))
         dropped.append(index)
+        dropped_older += index in older_set
 
-    if dropped and dropped[-1] in older and any(compacted.values()):
+    if dropped and dropped[-1] in older_set and any(compacted.values()):
         index = dropped[-1]
-        shorter_note = _omission_note(sum(item in older for item in dropped) - 1, sum(item in arrivals for item in dropped))
+        shorter_note = _omission_note(dropped_older - 1, len(dropped) - dropped_older)
         allowance = max_bytes - total - len(shorter_note.encode("utf-8")) - len(line(index, "").encode("utf-8"))
         if allowance >= _MIN_RECLAIMED_EXCERPT_BYTES:
             lines[index] = line(index, _clip(bodies[index], allowance))
             total += len(lines[index].encode("utf-8"))
             dropped.pop()
+            dropped_older -= 1
 
-    omitted = sum(item in older for item in dropped)
+    omitted = dropped_older
     omitted_arrivals = len(dropped) - omitted
     note = _omission_note(omitted, omitted_arrivals)
     budget = max_bytes - len(note.encode("utf-8"))
