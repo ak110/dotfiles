@@ -182,7 +182,7 @@ def _order_checks(
             Call(partial(_error_if, bool(missing), f"{label}: レーンと着手前に必要なレーンの写像で指定する"))
         )
         checks["order-unknown"].append(
-            Call(partial(_error_if, bool(unknown), f"{label}: 未知欄: {'、'.join(unknown)}"), missing, label)
+            Call(partial(_error_if, bool(unknown), f"{subject}: 未知欄: {'、'.join(unknown)}"), missing, label)
         )
         checks["order-lane"].append(Call(partial(_error_if, bool(no_lane) or lane in by_lane, lane_error), missing, label))
         checks["order-deps"].append(Call(partial(start_dependencies_error, start, subject), missing, subject))
@@ -198,7 +198,7 @@ def _order_checks(
                 partial(
                     _error_if,
                     known_lanes is not None and isinstance(lane, str) and lane not in known_lanes,
-                    f"{label}: 割当のレーンを指定する: {lane}",
+                    f"{subject}: 割当のレーンを指定する: {lane}",
                 ),
                 (*missing, *no_lane, *(("割当レーン",) if known_lanes is None else ())),
                 label,
@@ -384,21 +384,25 @@ def compact_selection(
     references = _reference_lanes(named_lanes, prior_lanes, prior_items + list(items or []))
     order_checks, by_lane, order_complete = _order_checks(orders if not no_document else None, named_lanes, references)
     checks, unassigned, uncovered, count = _scope_diagnostics(selected, scope, placed, satisfied, inputs, prior_items, complete)
-    graph_unavailable = []
-    if (
-        not complete
+    graph_members: Reading[list[dict[str, object]]] = (
+        Unresolved("割当行のWI名・レーン・状態または移管元を文字列として読めない")
+        if not complete
         or references is None
         or any(
             not isinstance(item.get(key, ""), str)
             for item in readable
             for key in (_selection.INTEGRATION_STATE_KEY, _selection.OBSERVATION_OWNER_KEY)
         )
-    ):
-        graph_unavailable.append("レーンの割当と状態・移管元")
-    if not order_complete:
-        graph_unavailable.append("開始依存の列と順序行のレーン")
+        else Resolved(readable)
+    )
+    graph_order = (
+        Resolved(typing.cast(list[dict[str, object]], orders))
+        if order_complete
+        else Unresolved("順序行のレーンまたは開始依存の列を読めない")
+    )
     graph = Call(
-        partial(_graph_errors, prior_items, prior_lanes, readable, list(by_lane.values()), existing), graph_unavailable
+        partial(_graph_errors, prior_items, prior_lanes, graph_members, graph_order, existing),
+        readings={"レーンの割当と状態・移管元": graph_members, "開始依存の列と順序行のレーン": graph_order},
     )
     errors.extend(run.evaluate({**wi_checks, **order_checks, **checks, "order-graph": [graph]}))
     run.assert_complete()
@@ -439,33 +443,32 @@ def _reference_lanes(
 def _graph_errors(
     prior_items: list[dict[str, object]],
     prior_lanes: Sequence[dict[str, object]],
-    readable: list[dict[str, object]],
-    order_rows: list[dict[str, object]],
+    readable: Reading[list[dict[str, object]]],
+    order_rows: Reading[list[dict[str, object]]],
     existing: dict[str, object] | None,
 ) -> list[str]:
+    assert isinstance(readable, Resolved) and isinstance(order_rows, Resolved)
     rows = {str(row[_selection.LANE_KEY]): dict(row) for row in prior_lanes}
-    for item in readable:
+    for item in readable.value:
         lane = str(item[_selection.LANE_KEY])
         if lane != _LANE_NONE:
             row = rows.setdefault(lane, {_selection.LANE_KEY: lane})
             row[_selection.INTEGRATION_STATE_KEY] = _selection.NOT_INTEGRATED
-    for row in order_rows:
+    for row in order_rows.value:
         lane = str(row[_selection.LANE_KEY])
         if lane not in rows:
             continue
         current = rows[lane]
-        current[_selection.START_DEPENDENCIES_KEY] = list(
-            dict.fromkeys(
-                [
-                    *typing.cast(list[str], current.get(_selection.START_DEPENDENCIES_KEY, [])),
-                    *typing.cast(list[str], row.get(_selection.START_DEPENDENCIES_KEY, [])),
-                ]
-            )
+        current[_selection.START_DEPENDENCIES_KEY] = sorted(
+            {
+                *typing.cast(list[str], current.get(_selection.START_DEPENDENCIES_KEY, [])),
+                *typing.cast(list[str], row.get(_selection.START_DEPENDENCIES_KEY, [])),
+            }
         )
     preview = {
         **(existing or {}),
-        _selection.DECISIONS_KEY: [*prior_items, *readable],
-        _selection.LANE_ORDER_KEY: list(rows.values()),
+        _selection.DECISIONS_KEY: [*prior_items, *readable.value],
+        _selection.LANE_ORDER_KEY: [row for _, row in sorted(rows.items())],
     }
     try:
         derive_lane_order(preview)

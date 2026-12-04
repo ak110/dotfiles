@@ -32,7 +32,7 @@ _FAULTS = {
     "waiting-first": (("公開待ち", "first.md"), ["missing.md"], "first.md: 公開待ちには元WIの未成立の依存先だけ"),
     "waiting-first:syntax": (("公開待ち", _FOURTH), {}, f"{_FOURTH}: 公開待ちには元WIの未成立の依存先だけ"),
     "waiting-second": (("公開待ち", _SECOND), ["missing.md"], f"{_SECOND}: 公開待ちには元WIの未成立の依存先だけ"),
-    "order-unknown": (("レーン順序", 0, "未知欄"), True, "レーン順序1件目: 未知欄"),
+    "order-unknown": (("レーン順序", 0, "未知欄"), True, "未知欄: 未知欄"),
     "order-deps": (("レーン順序", 0, _START), [_LANE, _LANE], "重複のない文字列の列ではない"),
     "order-deps:syntax": (("レーン順序", 0, _START), "lane-02", "重複のない文字列の列ではない"),
     "order-lane": (("レーン順序", "重複"), {"レーン": _LANE}, "レーン順序のレーンが重複している"),

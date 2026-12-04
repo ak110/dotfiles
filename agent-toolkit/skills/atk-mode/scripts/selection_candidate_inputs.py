@@ -9,18 +9,27 @@ from selection_readings import Reading, Resolved, Unresolved, agree, all_values
 
 
 def _dependency_names(value: object, reason: str) -> Reading[tuple[str, ...]]:
+    if isinstance(value, tuple):
+        value = list(value)
     return Resolved(tuple(sorted(set(value)))) if is_string_list(value) else Unresolved(reason)
 
 
-def source_dependencies(name: str, raw: object, internal: Sequence[str]) -> Reading[tuple[str, ...]]:
-    declared = _dependency_names(raw, f"{name}: 元WIのdepends_onをファイル名のリストへ直す")
-    if isinstance(declared, Unresolved) or declared.value:
-        return declared
-    return _dependency_names(list(internal), f"{name}: 候補の先行依存は文字列の列でない")
+def source_dependencies(name: str, raw: object, internal: object) -> Reading[tuple[str, ...]]:
+    if not is_string_list(raw):
+        return Unresolved(f"{name}: 元WIのdepends_onをファイル名のリストへ直す")
+    source = raw if raw else internal
+    return _dependency_names(source, f"{name}: 候補の先行依存は文字列の列でない")
+
+
+def _project_field(row: Mapping[str, typing.Any], key: str) -> str | bool | None:
+    value = row.get(key)
+    if key == "ready":
+        return value is True
+    return value if isinstance(value, str) else None
 
 
 def _read_field(rows: Sequence[Mapping[str, typing.Any]], name: str, fields: Sequence[str]) -> Reading[dict[str, typing.Any]]:
-    normalized = [Resolved({key: row.get(key) for key in fields}) for row in rows]
+    normalized = [Resolved({key: typing.cast(typing.Any, _project_field(row, key)) for key in fields}) for row in rows]
     return agree(normalized, f"{name}: 重複候補で{'・'.join(fields)}が一致しない")
 
 

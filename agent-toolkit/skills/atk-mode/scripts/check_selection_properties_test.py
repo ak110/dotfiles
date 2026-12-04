@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 import selection_compact
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from selection_check_inputs import CHECK_INPUTS, CheckRun, Result
 
@@ -22,6 +22,7 @@ _ORDERLESS_FAULTS = (
     "conflicting-candidates",
     "partial-wait",
     "malformed-wait",
+    "duplicate-order",
 )
 _INDEPENDENT_FAULTS = _ORDERLESS_FAULTS[:5] + ("partial-wait",)
 _UNRESOLVED_CASES = (
@@ -69,6 +70,9 @@ def _add_fault(document: dict, candidates: list[dict], fault: str) -> None:
             candidates.append({**first, "prerequisites": [_PRIOR]})
         case "conflicting-priority":
             candidates.append({**first, "priority": "urgent"})
+        case "duplicate-order":
+            document["レーン順序"][1]["着手前に必要なレーン"] = [_LANE]
+            document["レーン順序"].append({"レーン": _LANE, "着手前に必要なレーン": ["lane-02"], "未知欄": True})
         case "malformed-assignment":
             document["選定"][0]["レーン"] = []
         case "malformed-start":
@@ -111,6 +115,8 @@ def test_diagnostics_do_not_depend_on_orderless_input_rows(fault, size, data):
 
 @pytest.mark.parametrize("fault", _INDEPENDENT_FAULTS)
 @settings(max_examples=25)
+@example(size=2)
+@example(size=10)
 @given(size=_SIZES)
 def test_adding_an_unrelated_fault_preserves_an_established_lane_limit_diagnostic(fault, size):
     document, candidates = _case(size)
@@ -124,6 +130,8 @@ def test_adding_an_unrelated_fault_preserves_an_established_lane_limit_diagnosti
 
 @pytest.mark.parametrize(("fault", "projection", "affected", "unresolved"), _UNRESOLVED_CASES)
 @settings(max_examples=20)
+@example(size=2)
+@example(size=10)
 @given(size=_SIZES)
 def test_an_unresolved_projection_never_skips_checks_without_that_input(fault, projection, affected, unresolved, size):
     document, candidates = _case(size)
