@@ -10,7 +10,8 @@
 
 ## 前提条件
 
-単体導入に必要なCLIは[READMEの前提条件](../../agent-toolkit/README.md#前提条件)を参照。
+agent-toolkitを使うために必要なCLIは[READMEの前提条件](../../agent-toolkit/README.md#前提条件)を参照。
+ローカル端末へのagent-toolkitの導入はdotfiles全体（`update-dotfiles`）で行い、単体インストーラーはagent-basicsだけを導入する。
 dotfilesユーザーでは、`chezmoi apply`後の処理がAnthropicの公式インストーラーでClaude Codeを導入・更新する。
 Codex CLIの導入・更新も同じ処理で行う。
 Windowsでは、公式インストーラーで導入したClaude Codeが実行中の場合、その更新を次回へ延期する。

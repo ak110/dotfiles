@@ -16,7 +16,7 @@ def _write(path: pathlib.Path, value: object) -> None:
 
 
 def _legacy_codex_mcp_cases() -> list[object]:
-    """単体インストーラー2本と共有する旧Codex MCP定義の判定ケースを返す。"""
+    """旧Codex MCP定義の判定ケース表（legacy_codex_mcp_cases.json）をpytestのパラメータへ読み込む。"""
     data = json.loads((pathlib.Path(__file__).parent / "legacy_codex_mcp_cases.json").read_text(encoding="utf-8"))
     return [pytest.param(case["definition"], case["legacy"], id=case["name"]) for case in data["cases"]]
 
