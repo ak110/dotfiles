@@ -34,8 +34,8 @@ from agent_toolkit._common import (
     process_identity,
     registry_index,
     session_activity,
+    session_review_storage,
 )
-lazy from agent_toolkit._common import session_review
 
 _RECORD_NAME = ".sweep/last-sweep"
 _PRESSURE_RECORD_NAME = ".sweep/last-pressure"
@@ -848,9 +848,9 @@ def _sweep_locked(
 
 def _review_preparations(temp_root: pathlib.Path) -> set[pathlib.Path]:
     protected: set[pathlib.Path] = set()
-    for record in (session_review.directory() / "runs").glob("*.json"):
+    for record in (session_review_storage.directory() / "runs").glob("*.json"):
         try:
-            batch = session_review.read(record)
+            batch = session_review_storage.read(record)
         except OSError, ValueError:
             continue
         items = batch.get("prepared")

@@ -29,6 +29,7 @@ from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._atk import run_skill_batch
 lazy from agent_toolkit._atk import run_skill_batch_observation as _batch_observation
 lazy from agent_toolkit._atk import run_skill_state as _run_state
+lazy from agent_toolkit._common import session_review_analysis
 
 TIMEOUT_EXIT_CODE = 124
 USAGE_LIMIT_PAUSE_EXIT_CODE = 86
@@ -46,7 +47,7 @@ _PATH_ACTION = (
 )
 
 
-def _resume_prompt(*, batch: bool) -> str:
+def _resume_prompt(*, batch: bool, batch_run_id: str | None) -> str:
     task = _RESUME_TASK
     if batch:
         task += (
@@ -54,7 +55,12 @@ def _resume_prompt(*, batch: bool) -> str:
             "分析や報告が済んでいれば再利用し、不足している工程だけを続けてください。"
             "完了を報告する前に `atk run-script session-review-state -- finish` の成功を確認してください。"
         )
-    return _automated_prompt.wrap(task, source=_automated_prompt.SOURCE_RUN_SKILL, kind="usage-limit-resume")
+    return _automated_prompt.wrap(
+        task,
+        source=_automated_prompt.SOURCE_RUN_SKILL,
+        kind=_automated_prompt.KIND_USAGE_LIMIT_RESUME,
+        batch_run_id=batch_run_id,
+    )
 
 
 def build_goal(skill: str, skill_args: str | None, *, launch: str | None = None) -> str:
@@ -181,10 +187,12 @@ def run_locked(
             return error.returncode or 1
     candidate = f"{orchestrator}:{model}/{effort}"
     log_line(log, f"採用した候補: {candidate}")
+    batch_run_id = run_id if manifest else None
     goal = _automated_prompt.wrap(
         build_goal(args.skill, args.args, launch=getattr(args, "launch", None)),
         source=_automated_prompt.SOURCE_RUN_SKILL,
         kind=_automated_prompt.KIND_GOAL,
+        batch_run_id=batch_run_id,
     )
     mode, free_text = skill_modes.split_mode(args.skill, args.args)
     env[mcp_environment.SESSION_START_INPUT_ENV] = json.dumps(
@@ -211,10 +219,7 @@ def run_locked(
         env[mcp_environment.SESSION_START_INPUT_ENV] = startup_input.model_dump_json(
             exclude_unset=True, exclude=None if manifest else {"batch_analysis"}
         )
-    resume_prompt = _resume_prompt(batch=bool(manifest) and scope == session_review.BATCH_SCOPE)
-    if manifest:
-        goal += f"\nbatch manifest: {manifest}"
-        resume_prompt += f"\nbatch manifest: {manifest}"
+    resume_prompt = _resume_prompt(batch=bool(manifest) and scope == session_review.BATCH_SCOPE, batch_run_id=batch_run_id)
     launch_prompt = resume_prompt if resume_cli else goal
     session_id: str | None = record.session_id if record is not None else None
     if orchestrator == "claude":
@@ -325,11 +330,6 @@ def run_locked(
                 if isinstance(settings, _claude_settings.SettingsFile):
                     resources.enter_context(settings)
                 launch_argv = [*argv[:-1], "--settings", settings, argv[-1]]
-            observation = None
-            if (batch_path := getattr(args, "batch_manifest", None)) and scope == session_review.BATCH_SCOPE:
-                with contextlib.suppress(OSError, ValueError, RuntimeError):
-                    log.flush()
-                    observation = _batch_observation.start(pathlib.Path(batch_path), log_path)
             launch_guard = resources.enter_context(contextlib.ExitStack())
             if manifest and not launch_guard.enter_context(run_skill_batch.launch_access(pathlib.Path(manifest))):
                 writer.defer_launch(session_id=writer.record.session_id if resume_cli else None)
@@ -339,6 +339,17 @@ def run_locked(
                 log_line(log, f"{message}（次の操作: {action}）")
                 _outcome.report_warning(message, next_action=action)
                 return 1
+            observation = None
+            if manifest:
+                batch_path = pathlib.Path(manifest)
+                batch_writer = session_review.BatchWriter(batch_path)
+                if getattr(args, "resume_usage_limited", False):
+                    batch_writer.resume_usage_limited()
+                session_review_analysis.ensure(batch_writer)
+                if scope == session_review.BATCH_SCOPE:
+                    with contextlib.suppress(OSError, ValueError, RuntimeError):
+                        log.flush()
+                        observation = _batch_observation.start(batch_path, log_path)
             try:
                 process = resources.enter_context(
                     _process_tree.process_scope(

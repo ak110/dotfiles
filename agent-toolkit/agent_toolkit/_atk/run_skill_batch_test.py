@@ -19,7 +19,7 @@ from agent_toolkit._atk import config, run_script, run_skill_batch, weekly_sched
 from agent_toolkit._atk.wi import add, add_reports, frontmatter, layout, sync, uwi
 from agent_toolkit._common import display_time, session_activity, session_review
 from agent_toolkit._testing import git_repository, late_descendant
-from agent_toolkit._testing.run_skill_support import record_completed_batch_analysis
+from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 _REAL_REPORT_CPU = pytest.mark.cpu_limit(
@@ -324,7 +324,7 @@ def test_batch_prepares_all_and_commits_scope_after_one_report(tmp_path, monkeyp
             scope=session_review.BATCH_SCOPE,
             question_type="post-approval",
         )
-        record_completed_batch_analysis(args.batch_manifest)
+        prepare_and_record_batch_analysis(args.batch_manifest)
         assert run_script.dispatch(argparse.Namespace(script_name="session-review-state", script_args=["finish"])) == 0
         return 0
 
@@ -533,7 +533,7 @@ def test_activity_resumed_after_selection_is_deferred(tmp_path, monkeypatch, oth
             scope=session_review.BATCH_SCOPE,
             question_type="post-approval",
         )
-        record_completed_batch_analysis(args.batch_manifest)
+        prepare_and_record_batch_analysis(args.batch_manifest)
         assert run_script.dispatch(argparse.Namespace(script_name="session-review-state", script_args=["finish"])) == 0
         return 0
 
@@ -611,7 +611,8 @@ def test_orphan_executor_prevents_new_model_before_pid_publish(tmp_path: pathlib
     path = session_review.directory() / "runs" / "orphan.json"
     manifest = {"run_id": "orphan", "manifest_path": str(path), "status": "running", "targets": [], "prepared": []}
     session_review.write(path, manifest)
-    with late_descendant.held_process(tmp_path, f"batch manifest: {path}") as child:
+    old_prompt = f'<atk-auto source="run-skill" kind="goal">\n目的\n</atk-auto>\nbatch manifest: {path}'
+    with late_descendant.held_process(tmp_path, old_prompt) as child:
         try:
 
             def unexpected(args):
@@ -673,7 +674,7 @@ def test_prepare_failure_isolates_target_and_runs_model_for_rest(tmp_path, monke
             scope=session_review.BATCH_SCOPE,
             question_type="post-approval",
         )
-        record_completed_batch_analysis(args.batch_manifest)
+        prepare_and_record_batch_analysis(args.batch_manifest)
         assert run_script.dispatch(argparse.Namespace(script_name="session-review-state", script_args=["finish"])) == 0
         return 0
 
@@ -869,7 +870,7 @@ def _report_and_finish(notes, monkeypatch, calls):
             scope=session_review.BATCH_SCOPE,
             question_type="post-approval",
         )
-        record_completed_batch_analysis(args.batch_manifest)
+        prepare_and_record_batch_analysis(args.batch_manifest)
         assert run_script.dispatch(argparse.Namespace(script_name="session-review-state", script_args=["finish"])) == 0
         return 0
 

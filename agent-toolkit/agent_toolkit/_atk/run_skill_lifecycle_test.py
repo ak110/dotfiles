@@ -97,7 +97,10 @@ def test_sweep_lock_does_not_stop_batch_dispatch(
 
 
 @pytest.mark.parametrize("retry", ["normal", "explicit"])
-def test_batch_defers_before_spawn_and_retries_same_run(engine_env: _Env, tmp_path, monkeypatch, capsys, retry) -> None:
+@pytest.mark.parametrize("contention", ["before-analysis", "at-launch"])
+def test_batch_defers_before_spawn_and_retries_same_run(
+    engine_env: _Env, tmp_path, monkeypatch, capsys, retry, contention
+) -> None:
     if os.name == "nt":
         popen = subprocess.Popen
 
@@ -130,8 +133,29 @@ def test_batch_defers_before_spawn_and_retries_same_run(engine_env: _Env, tmp_pa
             assert not admitted
             yield admitted
 
-    monkeypatch.setattr(run_skill_batch, "launch_access", contested)
+    original_prepare = session_review.BatchWriter.prepare
+    original_live = run_skill_batch.execution_live
+
+    def prepare_then_contend(self, *args, **kwargs):
+        prepared = original_prepare(self, *args, **kwargs)
+        lock.acquire()
+        return prepared
+
+    def inspect_then_contend(manifest):
+        live = original_live(manifest)
+        if not lock.is_locked:
+            lock.acquire()
+        return live
+
+    if contention == "at-launch":
+        monkeypatch.setattr(run_skill_batch, "launch_access", contested)
+    else:
+        monkeypatch.setattr(session_review.BatchWriter, "prepare", prepare_then_contend)
     code, _out, error = _run(cli, capsys)
+    if contention == "before-analysis":
+        lock.release()
+        monkeypatch.setattr(session_review.BatchWriter, "prepare", original_prepare)
+        monkeypatch.setattr(run_skill_batch, "execution_live", inspect_then_contend)
     assert code == 1 and "起動を保留" in error
     assert _records(engine_env, "session") == []
     (path,) = (session_review.directory() / "runs").glob("*.json")
@@ -143,13 +167,17 @@ def test_batch_defers_before_spawn_and_retries_same_run(engine_env: _Env, tmp_pa
 
     retry_cli = ["--resume", path.stem] if retry == "explicit" else cli
     code, _out, error = _run(retry_cli, capsys)
+    if contention == "before-analysis":
+        lock.release()
+        monkeypatch.setattr(run_skill_batch, "execution_live", original_live)
     assert code == 1 and "起動を保留" in error
     assert run_skill_state.load(path.stem).launch_deferred
     assert not session_review.read(path).get("error")
     assert _records(engine_env, "session") == []
 
     monkeypatch.setattr(run_skill_batch, "launch_access", enter)
-    with late_descendant.held_process(tmp_path, f"batch manifest: {path}") as owner:
+    old_prompt = f'<atk-auto source="run-skill" kind="goal">\n目的\n</atk-auto>\nbatch manifest: {path}'
+    with late_descendant.held_process(tmp_path, old_prompt) as owner:
         assert _run(retry_cli, capsys)[0] == 1
         assert owner.poll() is None
         assert _records(engine_env, "session") == []
@@ -160,7 +188,10 @@ def test_batch_defers_before_spawn_and_retries_same_run(engine_env: _Env, tmp_pa
         record_executor(args, pid)
 
     monkeypatch.setattr(run_skill_batch, "record_executor", register_under_admission)
-    code, _out, error = _run(retry_cli, capsys)
+    shell_argument = f"cat <<'TEXT'\nbatch manifest: {path}\nTEXT"
+    with late_descendant.held_process(tmp_path, shell_argument) as unrelated:
+        code, _out, error = _run(retry_cli, capsys)
+        assert unrelated.poll() is None
     assert code == 0, error
     (session,) = _records(engine_env, "session")
     assert session["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"] == path.stem
@@ -210,19 +241,21 @@ def test_batch_parent_exit_preserves_live_child(
         import os, pathlib, subprocess, sys, time
         from agent_toolkit import atk
         from agent_toolkit._atk import run_skill_batch, run_skill_state
-        from agent_toolkit._common import process_tree, session_registry, session_review
+        from agent_toolkit._common import automated_prompt, process_tree, session_registry, session_review
 
         ready = pathlib.Path(os.environ["BATCH_FIXTURE_READY"])
         scope = process_tree.process_scope
         def launch(argv, **options):
-            if "batch manifest: " in argv[-1]:
+            launch_env = options.get("env") or {}
+            manifest = launch_env.get(session_review.BATCH_ENV)
+            run_id = launch_env.get(run_skill_state.RUN_ID_ENV)
+            if manifest is not None and automated_prompt.carries_batch_run(argv[-1], run_id):
                 if os.environ["BATCH_FIXTURE_PREVIOUS_CHILD"] == "1":
                     with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"]) as old:
                         identity = session_registry.ProcessIdentity.of(old.pid)
                         old.terminate()
                         old.wait()
-                    manifest = pathlib.Path(argv[-1].splitlines()[-1].removeprefix("batch manifest: "))
-                    session_review.BatchWriter(manifest).attach(identity)
+                    session_review.BatchWriter(pathlib.Path(manifest)).attach(identity)
                 argv = [sys.executable, "-c", child_code, argv[-1]]
                 options.update(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return scope(argv, **options)

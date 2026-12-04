@@ -55,6 +55,7 @@ lazy from agent_toolkit._atk.wi.constants import (
 )
 lazy from agent_toolkit._atk.wi.web_input import WebInputError
 lazy from agent_toolkit._common import (
+    automated_prompt,
     delegated_session,
     diagnostic_process,
     display_time,
@@ -64,7 +65,6 @@ lazy from agent_toolkit._common import (
     session_activity,
     session_registry,
     session_review,
-    session_review_analysis,
     skill_modes,
     weekly_work,
     windows_job,
@@ -632,13 +632,17 @@ def execution_live(manifest: dict[str, Any]) -> bool:
 
 
 def _unrecorded_executor_live(manifest: dict[str, Any]) -> bool:
-    marker = f"batch manifest: {manifest['manifest_path']}"
+    run_id = manifest.get("run_id", "")
+    path = manifest["manifest_path"]
     username = psutil.Process().username()
     for process in psutil.process_iter():
         try:
             if (
                 process.username() == username
-                and any(marker in part.splitlines() for part in process.cmdline())
+                and any(
+                    automated_prompt.carries_batch_run(part, run_id) or automated_prompt.carries_legacy_batch(part, path)
+                    for part in process.cmdline()
+                )
                 and process.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
             ):
                 return True
@@ -794,8 +798,6 @@ def _resume_batch(args: argparse.Namespace, execute: Callable[[argparse.Namespac
                 _pin_prepared(manifest)
         if manifest["status"] == session_review.BatchStatus.USAGE_LIMIT_PAUSED:
             args.resume_usage_limited = True
-            session_review.BatchWriter(path).resume_usage_limited()
-        session_review_analysis.ensure(session_review.BatchWriter(path))
         code = execute(args)
         if getattr(args, "batch_launch_deferred", False):
             return code
@@ -954,7 +956,6 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             run_args = argparse.Namespace(**vars(args))
             run_args.target_repo, run_args.work_dir = target_repo, str(cwd)
             run_args.batch_manifest, run_args.run_id = str(path), run_id
-            session_review_analysis.ensure(writer)
             code = execute(run_args)
             if getattr(run_args, "batch_launch_deferred", False):
                 return code

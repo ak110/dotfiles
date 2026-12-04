@@ -79,7 +79,7 @@ def test_batch_uses_existing_runner_and_report_receipt(
     value = session_review.read(manifests[0])
     assert value["status"] == "completed" and len(value["prepared"]) == 2
     assert records[0]["argv"][-1] == (
-        '<atk-auto source="run-skill" kind="goal">\n'
+        f'<atk-auto source="run-skill" kind="goal" batch-run="{manifests[0].stem}">\n'
         "このセッションが担当するスキル`agent-toolkit:review-session batch`の工程を完遂する"
         "（起動元が終了後に行う検収と確定は含まない）。"
         "スキル`agent-toolkit:atk-mode`を作業`review-session batch`で起動して始める"
