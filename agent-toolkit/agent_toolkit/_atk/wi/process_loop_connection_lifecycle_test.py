@@ -11,6 +11,7 @@ from filelock import FileLock
 
 from agent_toolkit._atk import claude_connection, config, orchestrator, usage_refresh
 from agent_toolkit._atk.wi import (
+    process_loop_cli_monitor,
     process_loop_linux_supervisor,
     process_loop_log,
     process_loop_schedule,
@@ -26,6 +27,7 @@ def test_only_unreclaimed_probe_stops_operating_coordinator(tmp_path, monkeypatc
     marker = tmp_path / "operation-finished"
     diagnostics = []
     retained = []
+    checks = []
     reclaim = process_tree.ReclaimError(["fixture child"], [], context="fixture probe")
     now = time.time()
     window = usage_observation.QuotaWindow("claude", "fixture", "five_hour", 100, now + 3600, now, contract="pro")
@@ -39,6 +41,14 @@ def test_only_unreclaimed_probe_stops_operating_coordinator(tmp_path, monkeypatc
     monkeypatch.setattr(process_loop_linux_supervisor.LinuxSupervisor, "launch", lambda *_a, **_kw: contextlib.nullcontext())
     monkeypatch.setattr(process_loop_log, "append", lambda event, **fields: diagnostics.append((event, fields)))
     monkeypatch.setattr(usage_refresh, "refresh_claude", lambda *_args: [window])
+    background_call = process_loop_cli_monitor._BackgroundCall
+
+    def track_check(*args):
+        check = background_call(*args)
+        checks.append(check)
+        return check
+
+    monkeypatch.setattr(process_loop_cli_monitor, "_BackgroundCall", track_check)
 
     @contextlib.contextmanager
     def locked() -> Generator[dict[str, object]]:
@@ -59,14 +69,18 @@ def test_only_unreclaimed_probe_stops_operating_coordinator(tmp_path, monkeypatc
     ]
 
     def run() -> subprocess.CompletedProcess[bytes]:
-        return _ORIGINAL_CODEX_SESSION(
-            argv,
-            dict(os.environ),
-            Path(tmp_path),
-            orchestrator="claude",
-            claude_connection=claude_connection.Connection(kind),
-            on_residual=retained.append,
-        )
+        try:
+            return _ORIGINAL_CODEX_SESSION(
+                argv,
+                dict(os.environ),
+                Path(tmp_path),
+                orchestrator="claude",
+                claude_connection=claude_connection.Connection(kind),
+                on_residual=retained.append,
+            )
+        finally:
+            pending = [check for check in checks if not check.wait(5)]
+            assert not pending
 
     if failure == "lock":
         with FileLock(lock_path):
