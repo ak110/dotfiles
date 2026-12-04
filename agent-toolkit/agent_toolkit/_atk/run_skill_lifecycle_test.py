@@ -307,7 +307,7 @@ def test_batch_parent_exit_preserves_live_child(
         assert prepared.is_dir()
         assert prepared in sweep._review_preparations(prepared.parent)
         release.touch()
-        owner.wait(timeout=10)
+        assert not process_tree.wait_until_released([owner], timeout=10), "解放後も子が実行中です"
         assert _run(cli, capsys)[0] == 0
         assert len(_records(engine_env, "session")) == 1
     finally:
