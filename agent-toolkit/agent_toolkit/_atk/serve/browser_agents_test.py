@@ -72,7 +72,7 @@ async def test_agent_record_link_and_independent_remote_failure(
         await page.goto(f"http://127.0.0.1:{port}/agents")
         panel = page.locator("#agents-hosts")
         expect = playwright.async_api.expect
-        remote = panel.locator("section").filter(has=panel.get_by_role("heading", name="old-host", exact=True))
+        remote = panel.locator("section").filter(has=page.get_by_role("heading", name="old-host", exact=True))
         await expect(remote.get_by_text("一覧を取得できません。", exact=True)).to_be_visible()
         await expect(panel.get_by_role("button", name="再取得")).to_have_count(1)
         await expect(page.locator("#update-status")).to_be_hidden()

@@ -602,24 +602,11 @@
         <dialog id="usage-payg-dialog" class="dialog-shell" aria-labelledby="usage-payg-dialog-heading">
           <form id="usage-payg-form" class="dialog-frame" aria-labelledby="usage-payg-dialog-heading">
             <header class="dialog-header">
-              <h3 id="usage-payg-dialog-heading" class="page-heading"></h3>
+              <h3 id="usage-payg-dialog-heading" class="page-heading" tabindex="-1" autofocus></h3>
             </header>
             <div class="dialog-body">
-              <div class="form-field">
-                <label for="usage-payg-target">変更する端末</label>
-                <select id="usage-payg-target" autofocus></select>
-              </div>
-              <dl class="metric-details">
-                <div><dt>保存値</dt><dd id="usage-payg-saved"></dd></div>
-                <div><dt>実効値</dt><dd id="usage-payg-effective"></dd></div>
-              </dl>
-              <div class="form-field">
-                <label for="usage-payg-value">新しい週予算（USD）</label>
-                <input id="usage-payg-value" aria-describedby="usage-payg-value-help" required disabled>
-                <p id="usage-payg-value-help" class="secondary-text">0で無効、unlimitedで無制限です。</p>
-              </div>
-              <p id="usage-payg-message" role="status"></p>
-              <button id="usage-payg-retry" type="button" class="button-secondary" hidden>再取得</button>
+              <p id="usage-payg-value-help" class="secondary-text">米ドルで入力します。0は無効、unlimitedは無制限です。</p>
+              <div id="usage-payg-rows" class="settings-host-rows"></div>
             </div>
             <footer class="dialog-footer form-actions">
               <button id="usage-payg-cancel" type="button" class="button-secondary">キャンセル</button>

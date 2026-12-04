@@ -145,8 +145,8 @@ Windowsでは`%LOCALAPPDATA%\agent-toolkit`を使い、`%APPDATA%`（Roaming）�
 
 Claudeの接続先は`claude_credits_env`と`claude_payg_env`、Xの接続先は`weekly_research_x_env`を端末に保存する。
 `codex_payg_provider`と、両者の従量課金上限（`claude_payg_weekly_budget_usd`、`codex_payg_weekly_budget_usd`）も端末に保存する。
-ブラウザーから週予算を変更するときは、`atk serve`の「利用枠」→「従量課金」で「Claudeの週予算を変更」か「Codexの週予算を変更」を押す。
-変更する端末を選び、米ドルで金額を入力して保存する。
+ブラウザーから週予算を変更するときは、`atk serve`の「利用枠」→「従量課金」で、ClaudeかCodexの欄にある「週予算を変更」を押す。
+変更する端末の行に米ドルで金額を入力し、「保存」を押す。
 通常の予算を保存しても、「設定」→「一時指定」の値が有効な間は一時指定が優先される。
 アカウントや契約が異なっても、端末の資格情報と課金設定は共有先へ複製しない。
 リポジトリでは編集可否、検証OS、系統、GitHubの取り込み設定を共有する。
