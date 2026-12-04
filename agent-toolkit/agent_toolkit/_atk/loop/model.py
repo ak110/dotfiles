@@ -514,6 +514,11 @@ class StartJudgment(_Effect):
     input: JudgmentInput
 
 
+class StopJudgment(_Effect):
+    kind: Literal["stop_judgment"] = "stop_judgment"
+    judgment_id: str
+
+
 class WriteResponse(_Effect):
     kind: Literal["write_response"] = "write_response"
     response: Response
@@ -541,6 +546,7 @@ Effect = Annotated[
     | StopWorker
     | FinishLane
     | StartJudgment
+    | StopJudgment
     | WriteResponse
     | PublishReport
     | Notify,
@@ -581,6 +587,7 @@ class LaneSessionEnded(_Strict):
     lane_id: str
     session_id: str
     terminal: bool
+    ended_at: float = 0
 
 
 class JudgmentFinished(_Strict):
@@ -651,7 +658,6 @@ class LoopState(_Strict):
     started_at: float = 0
     last_report_at: float = 0
     last_select_at: float = 0
-    next_lane: int = 1
 
     def free(self) -> int:
         return max(0, self.capacity.limit() - len(self.lanes))

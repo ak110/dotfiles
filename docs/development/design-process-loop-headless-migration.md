@@ -40,7 +40,7 @@ S4以降は旧統括と同時に動かさず、S7の切替と同じリリース�
 | S2 状態と報告 | `_atk/loop/`の`model`・`machine`・`store`・`observe`・`reports`・`runner`、`run`と`status`、選定の停止 | 実キューに対して報告が出る。`kill -9`後の再起動で`state.json`が同じになる。2つ目の起動が終了0で戻る |
 | S3 画面とコメント | serveの画面とルート、COMMENTの判断、`WebPush.notify`、hookによるHTTP書き込みの拒否 | 実ブラウザーでコメントを送り、処置が同じ画面に出る。急ぎのコメントは60秒を待たずに処置が出る |
 | S4 レーン | `atk lane report`、レーンの作用、SELECT・ACCEPT・ESCALATE、容量1固定 | 下の通し試験の1〜4 |
-| S5 公開 | w1の便による公開、公開の機械検収、版の変化による起動し直し | 隔離環境の公開先へのpushとCIの照会。版を上げた配布物で区切りに起動し直す |
+| S5 公開 | w1の便による公開、公開の機械検収、版の変化による起動し直し。公開後の反映（`update-dotfiles`）はコードで実行せず、反映の時機に作業を行う担当を起動し、担当が実行して所要時間・警告・失敗を観測し、異常をAWIにする | 隔離環境の公開先へのpushとCIの照会。版を上げた配布物で区切りに起動し直す。反映の担当が起動され、スケジューラー自身は`update-dotfiles`を実行しない |
 | S6 容量 | `capacity.next_capacity`とSELECTの大きさの基準 | 遷移表の単体試験と、通し試験での増減の記録 |
 | S7 切替と撤去 | 上の「消すもの」、process-loopスキルの書き換え、exec役割文書の`atk lane report`、設計記録の更新 | 削除後に`atk wi process-loop --help`が新しい操作だけを示し、関連試験が通る |
 
@@ -90,6 +90,44 @@ S2（2026年12月5日）で実装した形と、上の設計からの差分を�
   新しい側の記録を読めない時はその欄に理由を出し、旧統括の制御状態は出し続ける。
 - 判断の入出力の形式のバージョン（`version: 1`）は、developへ統合した後の形の変更で上げる。
   S1とS2はdevelopへ未統合で配布物に入っておらず、保存済みの判断の入力を持つ環境が無いので、S2で形を変えても`version: 1`のままにし、旧形の読み込みは持たない。
+
+## S4で決めたこと
+
+S4（2026年12月5日）で実装したレーンの作用と判断の起動の形と、上の設計からの差分を記す。
+
+- スケジューラーの会話ID（`scheduler_id`、UUID）を、子で呼ぶatkの呼出元の会話（`CLAUDE_CODE_SESSION_ID`）として渡す。
+  レーンの所有登録の所有session、担当のagents_serverのルート、WIのリースの所有者、待機記録の宛先がこの1つの値にそろう。
+  判断の子（`atk run-skill`）には渡さず、run-skillが自分の会話として起動する。
+- レーンの作用は既存の公開CLIを子プロセスで呼ぶ（`_atk/loop/lanes.py`）。
+  AcquireLeaseは`atk wi start-processing`、CreateLaneはレーンごとの選定YAMLを書いて`atk lane create`、StartWorkerは`atk agents start`（役割`exec`）、SendToLaneは`atk agents send-message`（`実装開始`と`統合許可`は定型の指示、他は本文）、StopWorkerは`atk agents kill`と`stop`である。
+  agents_serverが動いていなければ、StartWorkerの前に起動する。
+- FinishLaneは、adoptedでは`atk lane delete --lane`で資源を回収する（WIの採用は担当の`atk lane integrate`が済ませている）。
+  returnedとheldでは`atk wi return-to-inbox`でWIを戻し、成果を残すため作業ツリーとbranchを保持する。
+  保持した番号は、新しいレーンの番号（空いている最小の番号）に使わない。
+- 担当への`atk lane report`の指示は、S7で役割文書`exec`へ移すまで、起動の入力`固有指示`で渡す。
+  指示は、区切りごとの報告、plan_readyの後は`実装開始`、integration_readyの後は`統合許可`まで進まないこと、報告の後にturnを終えることである。
+- WIのリースの延長は作用にせず、観測（60秒ごと）が`lease.reconcile`をスケジューラーの会話IDで呼んで行う。
+  延長は取得から1時間を過ぎた時だけcommitするので、毎周期の作用とイベントを増やさない。
+  `QueueRow.owner`はリースの所有会話である。
+- 担当のturnの終了は、担当がいる間だけ子で動かす`atk agents wait`が書く待機記録（w2）を、読み位置`cursor.json`の後から読む（`_atk/loop/sessions.py`）。
+  終了の行の状態が`completed`ならterminalでない（続行を送る）、それ以外はterminal（引き継ぎで起動し直す）とする。
+  1周期では待機記録を報告より先に読み、報告を終了より先に畳み込む。turnを終える前に書かれた報告が、同じturnの終了より先に相を進めるためである。
+  相に入る前に終わったturnの終了（`ended_at < phase_since`）は、遅れて届いても無視する。
+- 報告の無い終了は1回目で起動し直し（または続行）、2回目でESCALATEDにする（通し試験4の合格条件に合わせ、設計の「attempts < 2」を「この終了を含めて2回未満」と読む）。
+  ESCALATEDへ移る時は、判断の結果を待たずにescalationの報告と通知を出す。
+- 統合の相で担当を起動し直したら、統合許可を送り直す。許可はレーンの相に属し、後任の担当は前任が受けた許可を受けていないためである。
+  相が変わった時は、前の相へ積んだまま実行していない送信を捨てる。
+- 判断は`atk run-skill`を独立したプロセス（新しいセッション）として起動し、識別を`judgments/<ID>/process.json`、出力を`run.log`へ書く（`_atk/loop/judgment_runs.py`）。
+  回収は、プロセスが終わった後に`result.json`を型で読み直して決め、上限（run-skillの900秒と猶予300秒）を過ぎた子は止めてtimeoutにする。
+  スケジューラーが強制終了されても判断の子は続き、再起動後に同じ規則で回収する。
+- 判断が失効した時（相が進んだ時）は、作用`StopJudgment`で子を止める。結果を取り込む時の世代の照合で失効した判断は、子が終わっているので止めない。
+- 再起動時の照会: StartJudgmentは`process.json`の有無、AcquireLeaseはキューのリースの所有者、StartWorkerは`atk agents list`のラベル、SendToLaneは担当のturnが動いているかで決める。
+  決まらない作用（CreateLane、StopWorker、FinishLaneと、照会できなかった送信）は実行し直す。
+  照会できなかった送信の実行し直しは、同じ指示を2回届けうる（未解決）。
+- ACCEPTの`diff_stat`は、起動の作用の実行時に所有登録の開始HEADから報告の`head`までの`git diff --stat`で埋める。
+- 選定の再開の経路（S3のコメントの操作）がこの段に無いため、`atk wi process-loop run --select`で選定を動かした状態から始められるようにした。
+- レーンの報告は所有登録のディレクトリの`reports/<lane_id>-<時刻ns>-<phase>.json`に置く。
+  同じ番号の前のレーンの報告は、ファイル名の時刻がレーンの作成より前なので読まない。報告は30日で消す。
 
 ## 検証の方法
 

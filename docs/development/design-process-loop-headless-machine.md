@@ -16,7 +16,7 @@ Effect = (
     | SendToLane        # {lane_id, verb: "実装開始"|"統合許可"|"レビュー指摘の対応をせよ"|"続行", text}
     | StopWorker        # {lane_id}
     | FinishLane        # {lane_id, outcome: "adopted"|"returned"|"held"}。WIの確定、リース解放、lane delete
-    | StartPublication  # {repo, slot}。w1の便
+    | StartPublication  # {repo, slot}。w1の便。公開とその後の反映は作業を行う担当を起動して任せる（下記）
     | StartJudgment     # {judgment_id, kind, subject, payload}
     | WriteResponse     # {response}
     | PublishReport     # {report}
@@ -24,6 +24,11 @@ Effect = (
     | RenewLeases       # {}
 )
 ```
+
+公開後の配布物の反映（`update-dotfiles`）は、スケジューラーのコードが実行しない（2026年12月5日のユーザー指定）。
+スケジューラーは反映の時機を決めて、作業を行う担当（判断のrun-skillではなく、`agents start`で起動する担当）を起動するだけにする。
+担当が`update-dotfiles`を実行し、所要時間・警告・失敗を観測して、異常があればAWIを起票する。
+CLIが反映を自動で実行していた時期に、反映の不具合と遅さにエージェントが気付けなかったためである。
 
 実行の前に`EffectStarted`、後に`EffectFinished`を追記する。
 再起動時に終了の記録が無い作用は、`reconcile`が実物（所有登録の有無、`label`が一致する担当、リースの所有者、run-skillの実行記録）を照会して結果を決める。

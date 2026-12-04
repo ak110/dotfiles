@@ -131,21 +131,32 @@ class _Work:
             }
         )
         self.put_lane(moved)
+        # 前の相へ積んだまま実行していない送信は、相が変わると宛先の工程が無くなる。  # pyfltr: allow-comment
+        stale = {
+            key
+            for key, effect in self.state.outbox.items()
+            if isinstance(effect, m.SendToLane) and effect.lane_id == lane.lane_id
+        }
+        if stale:
+            self.update(outbox={key: effect for key, effect in self.state.outbox.items() if key not in stale})
         for pending in [j for j in self.state.judgments.values() if j.subject == lane.lane_id]:
             if pending.lane_generation != generation:
                 self.expire(pending)
         return moved
 
-    def expire(self, pending: m.PendingJudgment) -> None:
+    def expire(self, pending: m.PendingJudgment, *, running: bool = True) -> None:
         self.update(judgments={key: value for key, value in self.state.judgments.items() if key != pending.judgment_id})
         self.decide(pending, "stale", "レーンの相が進んだため、前の相への判断を捨てた")
+        if running:
+            self.emit(lambda effect_id: m.StopJudgment(effect_id=effect_id, judgment_id=pending.judgment_id))
 
     def selectable(self) -> bool:
         return self.state.mode == "running" and not self.state.selection_paused
 
     def create_lane(self, repo: str, wis: Sequence[str]) -> None:
-        lane_id = f"lane-{self.state.next_lane:02d}"
-        self.update(next_lane=self.state.next_lane + 1)
+        # 返したレーンは成果を残すため所有登録が残る。その番号は使わない。  # pyfltr: allow-comment
+        used = set(self.state.lanes) | {lane.lane_id for lane in self.state.closed_lanes if lane.outcome != "adopted"}
+        lane_id = next(f"lane-{number:02d}" for number in range(1, 100) if f"lane-{number:02d}" not in used)
         lane = m.Lane(
             lane_id=lane_id,
             repo=repo,
@@ -209,6 +220,7 @@ class _Work:
         resume = lane.resume_phase if lane.phase is m.LanePhase.ESCALATED else lane.phase
         moved = self.move(lane, m.LanePhase.ESCALATED, resume_phase=resume, attempts=lane.attempts)
         self.escalate(moved, problem, detail)
+        self.publish("escalation", f"{report_id_at(self.now)}-{_slug(lane.lane_id)}-{self.event.seq}")
 
     def ask_user(self, lane: m.Lane | None, question: str) -> None:
         if lane is not None and lane.phase is not m.LanePhase.ESCALATED:
@@ -420,7 +432,10 @@ def _lane_session(work: _Work, body: m.LaneSessionEnded) -> None:
     lane = work.state.lanes.get(body.lane_id)
     if lane is None or lane.phase not in m.WORKING_PHASES or lane.session_id != body.session_id:
         return
-    if lane.attempts >= ATTEMPTS:
+    if body.ended_at and body.ended_at < lane.phase_since:
+        # 前の相のturnの終了が遅れて届いた。今の相の作業はまだ終わっていない。  # pyfltr: allow-comment
+        return
+    if lane.attempts + 1 >= ATTEMPTS:
         work.stall(lane, "session_ended", f"担当の会話が報告なしに{lane.attempts + 1}回終了した")
         return
     work.put_lane(lane.model_copy(update={"attempts": lane.attempts + 1}))
@@ -436,7 +451,7 @@ def _judgment(work: _Work, body: m.JudgmentFinished) -> None:
         return
     lane = work.state.lanes.get(pending.subject)
     if pending.lane_generation is not None and (lane is None or lane.generation != pending.lane_generation):
-        work.expire(pending)
+        work.expire(pending, running=False)
         return
     work.update(judgments={key: value for key, value in work.state.judgments.items() if key != body.judgment_id})
     result = None
@@ -572,6 +587,9 @@ def _lane_effect_ok(work: _Work, lane: m.Lane, effect: Any, detail: str) -> None
             work.move(updated, m.LanePhase.PLANNING)
         else:
             work.put_lane(updated)
+            if lane.phase is m.LanePhase.INTEGRATING:
+                # 起動し直した担当へ、レーンの相に属する統合許可を送り直す。  # pyfltr: allow-comment
+                work.send(updated, "統合許可", "前任が受けた統合許可を引き継ぐ")
     elif isinstance(effect, m.FinishLane) and lane.phase is m.LanePhase.CLOSING:
         closed = m.ClosedLane(lane_id=lane.lane_id, repo=lane.repo, wis=lane.wis, outcome=effect.outcome, at=work.now)
         work.update(

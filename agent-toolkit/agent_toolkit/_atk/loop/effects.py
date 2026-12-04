@@ -10,8 +10,8 @@ import subprocess
 
 from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 from agent_toolkit._atk.config_settings import parse_progress_report_argv
+from agent_toolkit._atk.loop import judgment_runs, lanes, observe, reports
 from agent_toolkit._atk.loop import model as m
-from agent_toolkit._atk.loop import reports
 from agent_toolkit._atk.loop.store import Store
 from agent_toolkit._common import process_tree
 
@@ -38,15 +38,25 @@ def execute(effect: m.Effect, store: Store) -> Outcome:
         return True, str(store.write_response(effect.response))
     if isinstance(effect, m.Notify):
         return _notify(effect, store)
-    return False, f"作用{effect.kind}はこの段では実行しない"
+    if isinstance(effect, m.StartJudgment):
+        return judgment_runs.start(effect, store.state)
+    if isinstance(effect, m.StopJudgment):
+        return judgment_runs.stop(effect)
+    return lanes.execute(effect, store.state)
 
 
-def reconcile(effect: m.Effect) -> Outcome | None:
-    if isinstance(effect, (m.PublishReport, m.WriteResponse)):
-        return None
+def reconcile(effect: m.Effect, store: Store) -> Outcome | None:
+    """再起動時に終了の記録が無い作用の結果を実物から決める。Noneは「実行し直す」を表す。  pyfltr: allow-comment"""
     if isinstance(effect, m.Notify):
         return False, "送信の途中で止まったため、重複を避けて再送しない"
-    return False, "実行の途中で止まり、結果を照会できない"
+    if isinstance(effect, m.StartJudgment):
+        return judgment_runs.reconcile_start(effect)
+    if isinstance(effect, m.AcquireLease):
+        held = {row.file for row in observe.read_queue().processing() if row.owner == store.state.scheduler_id}
+        return (True, "リースを取得済み") if set(effect.wis) <= held else None
+    if isinstance(effect, (m.StartWorker, m.SendToLane)):
+        return lanes.reconcile(effect, store.state)
+    return None
 
 
 def _notify(effect: m.Notify, store: Store) -> Outcome:

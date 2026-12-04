@@ -1,14 +1,18 @@
 """常駐スケジューラーの観測。外部（WIキュー、Git、稼働中のサービス）を読むのはこのモジュールだけである。  pyfltr: allow-comment
 
 公開・リリース・バージョンの不一致の判定は旧統括と同じ`process_loop_observe`の関数を使う（撤去の段S7でここへ移す）。
-WIの所有の読み取りは`read_queue`の1か所に閉じ込め、processingのリース（w3）の統合時にここだけを差し替える。
+WIの所有はprocessingのリース（w3）の所有会話で、`read_queue`の1か所で読む。スケジューラーは観測ごとに`renew_leases`で
+自分が着手したWIのリースを延ばし、止まれば延長が途絶えてリースの期限でWIが選定の対象へ戻る。
 """
 
 from __future__ import annotations
 
+import datetime
+
 from agent_toolkit._atk import config_settings
+from agent_toolkit._atk.loop import children
 from agent_toolkit._atk.loop import model as m
-from agent_toolkit._atk.wi import background_sync, listing, process_loop_observe, uwi_scan
+from agent_toolkit._atk.wi import background_sync, lease, listing, process_loop_observe, uwi_scan
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.formatters import body_summary, parse_source
@@ -18,7 +22,9 @@ from agent_toolkit._common.next_action import ActionableError
 _ERRORS = (OSError, ValueError, ActionableError)
 
 
-def observe(now: float, version_mismatches: tuple[str, ...]) -> m.Observed:
+def observe(now: float, version_mismatches: tuple[str, ...], *, scheduler_id: str = "") -> m.Observed:
+    if scheduler_id:
+        renew_leases(scheduler_id, now)
     queue = read_queue()
     notices, problems = _repository_items(now, version_mismatches)
     return m.Observed(queue=queue.model_copy(update={"problems": (*queue.problems, *problems)}), notices=notices)
@@ -55,11 +61,24 @@ def read_queue() -> m.QueueSnapshot:
                     source=parse_source(text),
                     merge_branch=str(merge_branch) if merge_branch and parse_source(text) == "implement" else None,
                     summary=body_summary(text, 300)[:300],
-                    owner=None,
+                    owner=_owner(metadata) if state == WI_STATE_PROCESSING else None,
                 )
             )
     unique = {(row.repo, row.file): row for row in rows}
     return m.QueueSnapshot(rows=tuple(sorted(unique.values(), key=lambda row: row.file)), problems=tuple(problems))
+
+
+def _owner(metadata: dict) -> str | None:
+    held = lease.Lease.parse(metadata.get(lease.KEY))
+    return held.session if held else None
+
+
+def renew_leases(scheduler_id: str, now: float) -> None:
+    notes = uwi_scan.private_notes_root()
+    if notes is None:
+        return
+    observer = lease.observer({children.SESSION_ENV: scheduler_id})
+    lease.reconcile(notes, now=datetime.datetime.fromtimestamp(now, datetime.UTC), observer=observer)
 
 
 def _repository_items(now: float, version_mismatches: tuple[str, ...]) -> tuple[tuple[m.Item, ...], tuple[str, ...]]:

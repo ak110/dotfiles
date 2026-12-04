@@ -13,6 +13,7 @@ from agent_toolkit._atk import lane_cleanup as _lane_cleanup
 from agent_toolkit._atk import lane_create as _lane_create
 from agent_toolkit._atk import lane_integration as _lane_integration
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk import lane_report as _lane_report
 from agent_toolkit._atk import trial_worktree as _trial_worktree
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.lane_activity import process_activity as _process_activity
@@ -118,6 +119,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="部分統合済みの1レーンの成果と割当を保持して番号を空ける。再開はatk lane create --integration-worktree。",
     )
+    _lane_report.build_parser(help_text.add_command(children, "report", **help_text.HELP["atk lane report"]))
     release_parser = help_text.add_command(children, "merge-release", **help_text.HELP["atk lane merge-release"])
     release_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
     release_parser.add_argument("--release-head", required=True, help="公開済みのリリースのcommitの完全OID。")
@@ -220,6 +222,8 @@ def dispatch(args: argparse.Namespace) -> int:
             return 2
     if args.lane_subcommand == "merge-release":
         return _lane_release.dispatch(args)
+    if args.lane_subcommand == "report":
+        return _lane_report.dispatch(args)
     session_id = args.session_id or _lane_records.current_session_id()
     if session_id is None:
         outcome.report_failure("所有sessionを解決できない", next_action="--session-idで作成したsessionを指定する")

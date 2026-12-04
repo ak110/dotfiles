@@ -151,7 +151,7 @@ LANE_TABLE = [
         with_effect(state(lane(P.LAUNCHING, attempts=2)), m.StartWorker(effect_id="e-1", lane_id="lane-01")),
         finished(ok=False),
         P.ESCALATED,
-        ["start_judgment"],
+        ["start_judgment", "publish_report", "notify"],
     ),
     ("計画の報告で計画の検収を起こす", state(lane(P.PLANNING)), reported("plan_ready"), P.PLAN_REVIEW, ["start_judgment"]),
     (
@@ -243,7 +243,7 @@ LANE_TABLE = [
         state(lane(P.IMPLEMENTING)),
         reported("blocked", blocker=m.Blocker(kind="environment", detail="認証切れ")),
         P.ESCALATED,
-        ["start_judgment"],
+        ["start_judgment", "publish_report", "notify"],
     ),
     (
         "報告の無い会話の終了は続行を送る",
@@ -260,11 +260,18 @@ LANE_TABLE = [
         ["start_worker"],
     ),
     (
-        "報告の無い終了が3回目ならエスカレーションの判断を起こす",
-        state(lane(P.IMPLEMENTING, attempts=2)),
+        "報告の無い終了が2回目ならエスカレーションの判断を起こし、問いの報告と通知を出す",
+        state(lane(P.IMPLEMENTING, attempts=1)),
         m.LaneSessionEnded(lane_id="lane-01", session_id="s-1", terminal=True),
         P.ESCALATED,
-        ["start_judgment"],
+        ["start_judgment", "publish_report", "notify"],
+    ),
+    (
+        "相に入る前に終わったturnの終了は、遅れて届いても無視する",
+        state(lane(P.IMPLEMENTING)),
+        m.LaneSessionEnded(lane_id="lane-01", session_id="s-1", terminal=False, ended_at=NOW - 120),
+        P.IMPLEMENTING,
+        [],
     ),
     (
         "前の担当の会話の終了は無視する",
@@ -272,6 +279,13 @@ LANE_TABLE = [
         m.LaneSessionEnded(lane_id="lane-01", session_id="s-0", terminal=True),
         P.PLANNING,
         [],
+    ),
+    (
+        "統合の相で起動し直した担当へは統合許可を送り直す",
+        with_effect(state(lane(P.INTEGRATING)), m.StartWorker(effect_id="e-1", lane_id="lane-01", handoff_from="s-1")),
+        finished(detail="s-2"),
+        P.INTEGRATING,
+        ["send_to_lane"],
     ),
     (
         "相の滞留はその相のままエスカレーションの判断を起こす",
@@ -422,9 +436,9 @@ GLOBAL_TABLE = [
     ),
     (
         "取り込み前のマージ用AWIは選定を経ず容量の外でレーンを作る",
-        state(lane(P.IMPLEMENTING), selection_paused=False, queue=m.QueueSnapshot(), next_lane=2),
+        state(lane(P.IMPLEMENTING), selection_paused=False, queue=m.QueueSnapshot()),
         m.Observed(queue=m.QueueSnapshot(rows=(row("m.md", ready=False, merge_branch="feature"),)), notices=()),
-        {"next_lane": 3, "launched_merges": ("m.md",)},
+        {"launched_merges": ("m.md",)},
         ["acquire_lease"],
     ),
     (
@@ -446,7 +460,7 @@ GLOBAL_TABLE = [
                 "summary": "1件",
             }
         ),
-        {"next_lane": 2},
+        {},
         ["acquire_lease"],
     ),
     (
@@ -493,6 +507,32 @@ def test_judgment_of_an_earlier_phase_expires_when_the_lane_moves_on() -> None:
     after = step(ready, late)
     assert after.state.lanes["lane-01"].phase is P.INTEGRATION_REVIEW
     assert after.effects == ()
+
+
+def test_moving_to_another_phase_drops_unsent_messages_of_the_previous_phase() -> None:
+    queued = m.SendToLane(effect_id="9-1", lane_id="lane-01", verb="統合許可", text="許可")
+    before = state(lane(P.INTEGRATING)).model_copy(update={"outbox": {"9-1": queued}})
+    after = step(before, reported("blocked", blocker=m.Blocker(kind="other", detail="止まった"))).state
+    assert after.lanes["lane-01"].phase is P.ESCALATED
+    assert not [effect for effect in after.outbox.values() if isinstance(effect, m.SendToLane)]
+
+
+def test_expiring_a_judgment_stops_its_process() -> None:
+    overdue = step(state(lane(P.IMPLEMENTING)), m.ClockTick(purpose="overdue", subject="lane-01")).state
+    [stale] = overdue.judgments
+    ready = step(overdue, reported("integration_ready", **PASSING))
+    stops = [effect for effect in ready.effects if isinstance(effect, m.StopJudgment)]
+    assert [effect.judgment_id for effect in stops] == [stale]
+
+
+def test_new_lanes_take_the_smallest_number_not_held_by_a_returned_lane() -> None:
+    returned = m.ClosedLane(lane_id="lane-01", repo="r", wis=("x.md",), outcome="returned", at=NOW)
+    adopted = m.ClosedLane(lane_id="lane-03", repo="r", wis=("y.md",), outcome="adopted", at=NOW)
+    before = with_judgment(state(lane(P.IMPLEMENTING, lane_id="lane-02"), closed_lanes=(returned, adopted)), "select", "all")
+    before = before.model_copy(update={"capacity": m.Capacity(lanes=2), "selection_paused": False})
+    result = {"allocations": [{"repo": "r", "wis": ["a.md"], "reason": "古い"}], "summary": "1件"}
+    after = step(before, judged(result)).state
+    assert sorted(after.lanes) == ["lane-02", "lane-03"]
 
 
 def test_result_of_an_earlier_generation_is_discarded_on_import() -> None:

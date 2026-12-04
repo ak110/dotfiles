@@ -31,6 +31,10 @@ MCPサーバーの`SessionState`やセッション登録簿自体の更新は、
 | 受付箱と処置 | `inbox/<request_id>.json`、`responses/<request_id>.json` | serveとCLI（S3）が受付箱へ排他作成し、スケジューラーが読み終えたら消す。処置はスケジューラーが書き、30日で消す。形の誤った要求は`.invalid`と`.error`へ移す |
 | 進捗報告 | `reports/<report_id>.json` | スケジューラーが状態から組んで書き、serve（S3）と`status`が読む。30日で消す |
 | 判断の入出力 | `judgments/<judgment_id>/` | スケジューラーが入力を書き、判断担当が`decision-submit`で結果を書く。判断中でないものは7日で消す |
+| レーンの入力 | `lanes/<lane_id>/`（`selection.yaml`、`work-contract.md`、`start-<作用ID>.json`） | レーンの作成でスケジューラーが作り直し、`atk lane create`・`lane delete`と担当が読む。番号ごとに1つで、同じ番号のレーンの作成で置き換わる |
+| 担当の終了の読み位置と待機の子 | `cursor.json`、`wait.log` | スケジューラーが待機記録（`agents-server/<scheduler_id>/wait-results/root.json/journal.jsonl`）を読んだ位置を書く。`wait.log`は直近の`atk agents wait`の出力で、起動のたびに置き換える |
+| 判断の子 | `judgments/<judgment_id>/process.json`、`run.log` | 判断の起動でスケジューラーが書き、回収と停止に使う。判断の入出力と同じ7日で消す |
+| レーンの報告 | state_dirの`lanes/<scheduler_id>/reports/` | 担当が`atk lane report`で書き、スケジューラーが読む。スケジューラーが30日で消す |
 | 稼働の記録 | `runner.json`、`run.lock` | スケジューラーが起動時と周期ごとにPID・プロセス識別・時刻・バージョンを書く。`status`とserveはプロセス識別の生存で稼働を判定し、`run.lock`は取らない |
 
 ## 再開予約と追加指示

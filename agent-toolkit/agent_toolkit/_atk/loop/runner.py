@@ -1,7 +1,8 @@
 """常駐スケジューラーの前景の実行。ロック、周期、作用の実行を担う。  pyfltr: allow-comment
 
-1周期は、受付箱の要求、観測（60秒ごと）、時計の契機をイベントにして畳み込み、積まれた作用を実行して写しを書く。
-受付箱は2秒ごとに見るので、要求は次の観測を待たずに畳み込まれる。
+1周期は、受付箱の要求、担当の会話の終了とレーンの報告、判断の子の終了、観測（60秒ごと）、時計の契機をイベントにして畳み込み、
+積まれた作用を実行して写しを書く。受付箱・報告・判断・待機の子は2秒ごとに見るので、次の観測を待たずに畳み込まれる。
+担当の会話の終了は報告より先に読み、報告より後に畳み込む。turnを終える前に書かれた報告が、同じturnの終了より先に相を進めるためである。
 `run.lock`をプロセスの寿命の間保持し、2つ目の起動は稼働中のPIDを示して終了0で戻る。
 稼働の照会（`is_running`）は`run.lock`を取らず、`runner.json`のプロセス識別が生きているかで答える。
 照会が一瞬でもロックを取ると、その間の起動が稼働中と誤認して何もせずに終わるためである。
@@ -9,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import signal
@@ -18,11 +20,12 @@ import uuid
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import outcome
-from agent_toolkit._atk.loop import effects, machine, observe
+from agent_toolkit._atk import lane_report, outcome
+from agent_toolkit._atk.loop import effects, judgment_runs, machine, observe, sessions
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity
 
 CYCLE_SECONDS = 60.0
@@ -74,6 +77,9 @@ class _Runner:
         self.pruned_at = 0.0
         identity = ProcessIdentity.of(os.getpid())
         self.process = identity.payload() if identity else None
+        self.waiter = sessions.Waiter(directory / "wait.log")
+        self.cursor_path = directory / "cursor.json"
+        self.seen_reports: set[str] = set()
 
     def heartbeat(self, cycle_at: float | None) -> None:
         loop_store.write_heartbeat(
@@ -92,17 +98,20 @@ class _Runner:
                 signal.signal(getattr(signal, name), lambda *_: self.stop.set())
         self.store.record(
             f"run:{self.started_at}:{os.getpid()}",
-            m.RunStarted(scheduler_id=uuid.uuid4().hex, pid=os.getpid(), version=self.version, selection=self.selection),
+            m.RunStarted(scheduler_id=str(uuid.uuid4()), pid=os.getpid(), version=self.version, selection=self.selection),
         )
         self.heartbeat(None)
         self._reconcile()
         print(f"常駐スケジューラーを開始した（PID {os.getpid()}、状態 {self.directory}）", flush=True)
-        while not self.stop.is_set():
-            self.cycle(time.time())
-            if self.store.state.mode == "stopped":
-                print("中断の要求により停止した", flush=True)
-                return 0
-            self._wait()
+        try:
+            while not self.stop.is_set():
+                self.cycle(time.time())
+                if self.store.state.mode == "stopped":
+                    print("中断の要求により停止した", flush=True)
+                    return 0
+                self._wait()
+        finally:
+            self.waiter.close()
         print("停止の信号を受けて終了した", flush=True)
         return 0
 
@@ -110,11 +119,14 @@ class _Runner:
         for path, request in self.store.take_requests():
             self.store.record(f"request:{request.request_id}", m.RequestReceived(request=request), at=now)
             path.unlink(missing_ok=True)
+        self._lanes(now)
+        for finished in judgment_runs.collect(self.store.state, now):
+            self.store.record(f"judgment:{finished.judgment_id}", finished, at=now)
         observed = None
         if now - self.observed_at >= CYCLE_SECONDS:
             if now - self.versions_at >= VERSION_SECONDS:
                 self.versions, self.versions_at = observe.service_versions(), now
-            observed = observe.observe(now, self.versions)
+            observed = observe.observe(now, self.versions, scheduler_id=self.store.state.scheduler_id)
             self.observed_at = now
         for key, body in machine.due(self.store.state, now, observed, report_interval=effects.report_interval()):
             self.store.record(key, body, at=now)
@@ -123,8 +135,63 @@ class _Runner:
         if now - self.pruned_at >= PRUNE_SECONDS:
             self.store.rotate(now)
             self.store.prune(now)
+            for lane in self.store.state.lanes.values():
+                if lane.record_path:
+                    lane_report.prune(lane_report.reports_directory(pathlib.Path(lane.record_path)), now)
             self.pruned_at = now
         self.heartbeat(now)
+
+    def _lanes(self, now: float) -> None:
+        state = self.store.state
+        cursor = sessions.read_cursor(self.cursor_path)
+        ends, latest = sessions.ended(state, cursor)
+        for lane in state.lanes.values():
+            for key, body in self._reports(lane):
+                self.store.record(key, body, at=now)
+        for key, body in ends:
+            self.store.record(key, body, at=now)
+        if latest != cursor:
+            atomic_write(self.cursor_path, json.dumps({"seq": latest}))
+
+    def _reports(self, lane: m.Lane) -> list[tuple[str, m.LaneReported]]:
+        if lane.record_path is None:
+            return []
+        directory = lane_report.reports_directory(pathlib.Path(lane.record_path))
+        found = []
+        for path in sorted(directory.glob(f"{lane.lane_id}-*.json")) if directory.is_dir() else ():
+            if str(path) in self.seen_reports:
+                continue
+            self.seen_reports.add(str(path))
+            stamp = path.name.split("-")[2] if path.name.count("-") >= 3 else ""
+            if not stamp.isdigit() or int(stamp) / 1e9 < lane.created_at:
+                # 同じ番号の前のレーンが残した報告は、このレーンの区切りではない。  # pyfltr: allow-comment
+                continue
+            try:
+                report = m.LaneReport.model_validate_json(path.read_bytes())
+                record = lane_report.read_record(pathlib.Path(lane.record_path))
+            except OSError, ValueError:
+                continue
+            body = m.LaneReported(lane_id=lane.lane_id, file=path.name, report=report, facts=lane_report.facts(record, report))
+            found.append((f"lane_report:{lane.lane_id}:{path.name}", body))
+        return found
+
+    def _active(self) -> bool:
+        """待つ間に、次の周期を早める出来事（報告、判断の子の終了、待機の子の終了）が起きたかを返す。  pyfltr: allow-comment"""
+        state = self.store.state
+        wanted = any(lane.session_id for lane in state.lanes.values())
+        if self.waiter.poll(state.scheduler_id, wanted):
+            return True
+        if judgment_runs.any_ended(state):
+            return True
+        return any(self._reports_waiting(lane) for lane in state.lanes.values())
+
+    def _reports_waiting(self, lane: m.Lane) -> bool:
+        if lane.record_path is None:
+            return False
+        directory = lane_report.reports_directory(pathlib.Path(lane.record_path))
+        return directory.is_dir() and any(
+            str(path) not in self.seen_reports for path in directory.glob(f"{lane.lane_id}-*.json")
+        )
 
     def _execute(self) -> None:
         for _ in range(_EFFECTS_PER_CYCLE):
@@ -137,13 +204,13 @@ class _Runner:
 
     def _reconcile(self) -> None:
         for effect in list(self.store.state.inflight.values()):
-            result = effects.reconcile(effect)
+            result = effects.reconcile(effect, self.store)
             ok, detail = result if result is not None else effects.execute(effect, self.store)
             self.store.record(f"finish:{effect.effect_id}", m.EffectFinished(effect_id=effect.effect_id, ok=ok, detail=detail))
 
     def _wait(self) -> None:
         deadline = self.observed_at + CYCLE_SECONDS
         while not self.stop.is_set() and time.time() < deadline:
-            if any(self.store.inbox.glob("*.json")):
+            if any(self.store.inbox.glob("*.json")) or self._active():
                 return
             self.stop.wait(POLL_SECONDS)

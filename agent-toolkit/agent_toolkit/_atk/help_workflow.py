@@ -224,8 +224,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop run": {
         "summary": "常駐スケジューラーを前景で起動する",
-        "description": "常駐スケジューラーを前景で起動する。\n\n目的: 会話を持たない決定的なスケジューラーが、WIキュー・登録リポジトリ・受付箱を観測して状態を記録し、定期の進捗報告を状態から組んで保存・送信する。\n利用場面: 対話CLIの統括（`atk wi process-loop`）と並べて、新しい統括の状態と報告を動かすとき。systemdのユーザーサービスやtmuxなど端末の無い起動でも同じに動く。\n対象と出力: 状態ディレクトリの`process-loop/`に、追記だけの記録`events.jsonl`、その写し`state.json`、報告`reports/<報告ID>.json`、稼働の記録`runner.json`を書く。報告の間隔は`progress_report_minutes`（0は60分）で、`progress_report_argv`が設定されていれば報告のMarkdownを最後の引数で渡して送る。起動時は選定を止めた状態で始め、レーンを作らない。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: SIGTERMかSIGINTで周期の区切りに終了コード0で止まる。強制終了しても次の起動で記録から同じ状態へ戻る。記録は8MBごとに退避し、退避した記録・報告・処置は30日、終わった判断の入出力は7日で消す。",
-        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop status",
+        "description": "常駐スケジューラーを前景で起動する。\n\n目的: 会話を持たない決定的なスケジューラーが、WIキュー・登録リポジトリ・受付箱・レーンの報告を観測して状態を記録し、選定・検収・行き詰まりの判断を`atk run-skill`の子で起こし、レーン（WIの着手、`atk lane create`、担当の起動・送信・停止、片付け）を動かし、定期の進捗報告を状態から組んで保存・送信する。\n利用場面: 対話CLIの統括（`atk wi process-loop`）と並べて、新しい統括の状態と報告を動かすとき。systemdのユーザーサービスやtmuxなど端末の無い起動でも同じに動く。\n対象と出力: 状態ディレクトリの`process-loop/`に、追記だけの記録`events.jsonl`、その写し`state.json`、報告`reports/<報告ID>.json`、稼働の記録`runner.json`を書く。報告の間隔は`progress_report_minutes`（0は60分）で、`progress_report_argv`が設定されていれば報告のMarkdownを最後の引数で渡して送る。起動時は選定を止めた状態で始め、レーンを作らない。--selectでは選定を動かした状態で始め、容量（1本）の範囲でレーンを作る。担当は`atk lane report`で相の区切りを報告し、相はその報告とGitの事実だけで進む。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: SIGTERMかSIGINTで周期の区切りに終了コード0で止まる。強制終了しても次の起動で記録から同じ状態へ戻る。記録は8MBごとに退避し、退避した記録・報告・処置は30日、終わった判断の入出力は7日で消す。",
+        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop run --select\n  atk wi process-loop status",
     },
     "atk wi process-loop resume": {
         "summary": "次回の会話再開を予約する",
@@ -341,6 +341,11 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "summary": "旧レーンの作業ツリーを解放し成果のbranchを残す",
         "description": "旧レーンの作業ツリーを解放し成果のbranchを残す。\n\n目的: 選定YAMLが失効し所有登録にも選定情報が無い旧登録が固定作成先を占有し続ける状態を、成果を失わずに解消する。--suspendでは、部分統合済みのレーンの番号を一時的に空ける。\n利用場面: `atk lane delete`や`atk lane create`が「選定原本が失効し、所有登録に選定情報が無い」と返したとき。--suspendは、レーン数が満枠でCI修正などのレーンを先に作る必要があるとき。\n中断（--suspend）: 自分が所有する現在のレーンを--laneで1件だけ指定する。一部のWIを`atk lane integrate`で統合・最終化済みで、未処置のWIが残るレーンだけを受け付ける。作業ツリーだけを解放し、branch・所有登録・選定の割当は残す。再開は同じ所有sessionで`atk lane create --integration-worktree <同じ統合先> --lane <同じ割当識別子> --selection-file <同じ選定YAML>`を実行し、空いている番号へ作業ツリーを作り直す（branchのHEADが中断時から変わっていれば拒否する）。中断前に、そのレーンで書き込む担当を止め、計画・再開位置とbranchのHEADを記録しておく。\n対象と出力: --session-idの所有sessionの登録（--laneで限定）ごとに、元branchとHEADを登録の`recovery`へ記録してから作業ツリーを解放し、recoveredとretainedの理由をJSONで返す。branchと所有登録は残し、回復済みの登録は固定作成先の所有判定と`atk lane delete`の回収対象から外れる。保持した登録がある場合は終了1、入力不正は2。\n前提: --suspendを除き、選定原本も所有登録の選定情報も無い登録に限る。所有一致、Git共通ディレクトリの一致、担当と外部プロセスの終了、未commit・未追跡の変更が無いことを確かめ、成立しない登録は保持する。組み込みの回復では、Gitで無視されていても回収可能と確認できないファイルがあれば、対象のパスを示して保持する。\n復元・後始末: 途中で失敗した登録は到達点を保持し、同じlane recoverで残る工程から続ける。残したbranchは`atk lane delete --list`の登録本文と本操作の結果から読める。",
         "epilog": "実行例:\n\n  atk lane recover --session-id <旧登録の所有session> --lane lane-01",
+    },
+    "atk lane report": {
+        "summary": "レーン担当が相の区切りの報告を検証して保存する",
+        "description": "レーン担当が相の区切りの報告を検証して保存する。\n\n目的: 常駐スケジューラー（`atk wi process-loop run`）がレーンの相を進める根拠を、担当の会話の終わり方に依らないファイルで受け取る。\n利用場面: スケジューラーが起動したレーン担当が、計画の準備（plan_ready）、統合準備（integration_ready）、統合の完了（integrated）、続行できない時（blocked）の区切りに来たとき。返却やturnの終了より先に保存する。\n対象と出力: --fileのJSONを報告の形（`--schema`）で検証し、Gitの事実（`head`がレーンのbranchの先端であること、integratedでは`integrated_head`を統合先branchが含むこと）と、相ごとの必須欄（integration_readyのreviewとverification、integratedのintegrated_head、blockedのblocker）を確かめてから、所有登録と同じディレクトリの`reports/`へ1件のファイルとして保存する。保存したパスをJSONで返す。形と事実の誤りは項目ごとの理由を示して終了1で、何も保存しない。所有登録と報告のファイルを読めない時は終了2。\n前提: --recordは`atk lane create`が返した所有登録の絶対パス。\n復元・後始末: 保存した報告はスケジューラーが読み、同じ区切りを出し直しても相は1回だけ進む。報告は所有登録とともに`atk lane delete`の回収に従う。",
+        "epilog": "実行例:\n\n  atk lane report --record <所有登録の絶対パス> --schema\n  atk lane report --record <所有登録の絶対パス> --file <報告のJSONの絶対パス>",
     },
     "atk review-table": {
         "summary": "レビュー指摘管理表（7列TSV）を操作する",
