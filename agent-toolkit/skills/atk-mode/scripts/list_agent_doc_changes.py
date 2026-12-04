@@ -5,13 +5,23 @@ import itertools
 import json
 import pathlib
 import sys
+from dataclasses import dataclass
 
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan.structure import is_agent_doc_target_file
 
-_READER_CHARACTER_LIMIT = 25000
+_READER_DIFF_CHARACTER_LIMIT = 25_000
+_READER_INPUT_CHARACTER_LIMIT = 125_000
 _READER_FILE_LIMIT = 60
+
+
+@dataclass(frozen=True)
+class _ReaderInput:
+    path: str
+    diff_chars: int
+    input_chars: int
+    material: dict[str, str]
 
 
 def _git_output(repository: pathlib.Path, *args: str) -> str:
@@ -66,32 +76,43 @@ def _reader_context(path: str) -> tuple[str, ...]:
     return parts[:-1]
 
 
-def _reader_groups(entries: list[tuple[str, int, dict[str, str]]]) -> list[dict[str, object]]:
-    groups: list[list[tuple[str, int, dict[str, str]]]] = []
-    size = 0
-    entries.sort(key=lambda entry: (_reader_context(entry[0]), entry[0]))
-    for _, context in itertools.groupby(entries, key=lambda entry: _reader_context(entry[0])):
+def _reader_fits(files: int, diff_chars: int, input_chars: int) -> bool:
+    return (
+        files <= _READER_FILE_LIMIT
+        and diff_chars <= _READER_DIFF_CHARACTER_LIMIT
+        and input_chars <= _READER_INPUT_CHARACTER_LIMIT
+    )
+
+
+def _reader_groups(entries: list[_ReaderInput]) -> list[dict[str, object]]:
+    groups: list[list[_ReaderInput]] = []
+    diffs = inputs = 0
+    entries.sort(key=lambda entry: (_reader_context(entry.path), entry.path))
+    for _, context in itertools.groupby(entries, key=lambda entry: _reader_context(entry.path)):
         batch = list(context)
-        batch_size = sum(entry[1] for entry in batch)
+        batch_diffs = sum(entry.diff_chars for entry in batch)
+        batch_inputs = sum(entry.input_chars for entry in batch)
         if (
             groups
-            and len(batch) <= _READER_FILE_LIMIT
-            and batch_size <= _READER_CHARACTER_LIMIT
-            and (size + batch_size > _READER_CHARACTER_LIMIT or len(groups[-1]) + len(batch) > _READER_FILE_LIMIT)
+            and _reader_fits(len(batch), batch_diffs, batch_inputs)
+            and not _reader_fits(len(groups[-1]) + len(batch), diffs + batch_diffs, inputs + batch_inputs)
         ):
             groups.append([])
-            size = 0
+            diffs = inputs = 0
         for entry in batch:
-            if not groups or size + entry[1] > _READER_CHARACTER_LIMIT or len(groups[-1]) >= _READER_FILE_LIMIT:
+            if not groups or (
+                groups[-1] and not _reader_fits(len(groups[-1]) + 1, diffs + entry.diff_chars, inputs + entry.input_chars)
+            ):
                 groups.append([])
-                size = 0
+                diffs = inputs = 0
             groups[-1].append(entry)
-            size += entry[1]
+            diffs += entry.diff_chars
+            inputs += entry.input_chars
     return [
         {
-            "paths": [path for path, _, _ in group],
-            "成果物": [material["現行本文"] for _, _, material in group],
-            "比較資料": [material for _, _, material in group],
+            "paths": [entry.path for entry in group],
+            "成果物": [entry.material["現行本文"] for entry in group],
+            "比較資料": [entry.material for entry in group],
         }
         for group in groups
     ]
@@ -106,7 +127,7 @@ def _reader_inputs(repository: pathlib.Path, base: str, target: str, directory: 
     directory.mkdir(exist_ok=True)
     if any(directory.iterdir()):
         raise ValueError(f"比較資料の保存先には空のディレクトリを指定する: {directory}")
-    entries: list[tuple[str, int, dict[str, str]]] = []
+    entries: list[_ReaderInput] = []
     for path, before in _reader_paths(repository, base_oid, target_oid):
         current = _git_output(repository, "show", f"{target_oid}:{path}")
         current_file = _save_material(directory / "head", path, current)
@@ -129,13 +150,19 @@ def _reader_inputs(repository: pathlib.Path, base: str, target: str, directory: 
             "--",
             *diff_paths,
         )
-        chars = len(diff)
+        input_chars = len(current)
         if before is None:
             before_file, diff_file = "新規", "全文"
         else:
-            before_file = _save_material(directory / "base", path, _git_output(repository, "show", f"{base_oid}:{before}"))
+            previous = _git_output(repository, "show", f"{base_oid}:{before}")
+            before_file = _save_material(directory / "base", path, previous)
             diff_file = _save_material(directory / "diff", path + ".patch", diff)
-        entries.append((path, chars, {"比較元本文": before_file, "今回差分": diff_file, "現行本文": current_file}))
+            input_chars += len(previous) + len(diff)
+        entries.append(
+            _ReaderInput(
+                path, len(diff), input_chars, {"比較元本文": before_file, "今回差分": diff_file, "現行本文": current_file}
+            )
+        )
     return {
         "repository": str(repository.resolve()),
         "base": base_oid,

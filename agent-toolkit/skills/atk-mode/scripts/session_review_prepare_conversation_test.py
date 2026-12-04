@@ -42,6 +42,26 @@ def test_delegate_improvements_reach_prepare(
     assert improvement in pathlib.Path(record["candidates_path"]).read_text(encoding="utf-8")
 
 
+def test_prepare_preserves_main_utterances_over_budget(tmp_path, capsys):
+    transcript = tmp_path / "77777777-1111-4222-8333-444444444444.jsonl"
+    user = "前の行\n  空白を含むユーザー発話。" * 2200
+    reply = "後の行\n  空白を含むメイン発話。" * 2200
+    entries = [
+        support.timestamped_entry("2026-10-19T00:00:00Z", user),
+        {
+            "type": "assistant",
+            "timestamp": "2026-10-19T00:00:01Z",
+            "message": {"role": "assistant", "content": [{"type": "text", "text": reply}]},
+        },
+    ]
+    support.write_jsonl(transcript, entries)
+    assert prepare.main(["--transcript", str(transcript), "--work-dir", str(_work_dir(tmp_path))], now=_FIXED_NOW) == 0
+    record = json.loads(capsys.readouterr().out)
+    conversation = pathlib.Path(record["conversation_path"]).read_text(encoding="utf-8")
+    assert user in conversation and reply in conversation
+    assert record["conversation_over_budget_bytes"] == len(conversation.encode("utf-8")) - 100_000 > 0
+
+
 def test_prepare_writes_conversation_candidates_and_stats_without_queue_changes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

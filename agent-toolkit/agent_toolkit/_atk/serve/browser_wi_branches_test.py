@@ -109,3 +109,26 @@ async def test_unregistered_repositories_show_no_branch_ui_and_send_no_branch(br
     assert body is not None
     assert "target_branch" not in body
     await create_dialog.wait_for(state="hidden")
+
+
+@pytest.mark.parametrize("width", [1280, 320])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_only_missing_registered_branch_has_reason_in_list(
+    browser_harness: _BrowserHarness, tmp_path: pathlib.Path, width: int
+) -> None:
+    harness = browser_harness
+    page = harness.page
+    await page.set_viewport_size({"width": width, "height": 800})
+    _write_config(
+        tmp_path,
+        {"repositories": json.dumps({_REGISTERED: {"edit": "allow", "branches": ["maint"], "default_branch": "maint"}})},
+    )
+    _write_entry(harness, "removed.md", _REGISTERED, branch="old")
+    _write_entry(harness, "explicit.md", _PLAIN, branch="old")
+    await page.goto(harness.base_url + "/")
+    rows = page.locator("#entry-list .entry-row")
+    removed = rows.filter(has_text="removed.md")
+    explicit = rows.filter(has_text="explicit.md")
+    await playwright.async_api.expect(removed).to_contain_text("branch-unregistered")
+    await playwright.async_api.expect(explicit.locator(".branch-badge")).to_have_text("old")
+    await playwright.async_api.expect(explicit).not_to_contain_text("branch-unregistered")

@@ -405,6 +405,124 @@ def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_process
     assert trial_worktree.finish(trial.id) == trial_worktree.Result(trial.path, True)
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIXの長すぎるパス要素を実際に解決する")
+@pytest.mark.parametrize(
+    ("reference", "recheck"),
+    [
+        ("outside", False),
+        ("inside", False),
+        ("other-argument", False),
+        ("normal-argument", False),
+        ("direct", False),
+        ("cwd", False),
+        ("later-statement", False),
+        ("redirection", False),
+        ("input", False),
+        ("overwritten-output", False),
+        ("auxiliary-output", False),
+        ("input", True),
+        ("overwritten-output", True),
+        ("auxiliary-output", True),
+        ("outside", True),
+        ("later-statement", True),
+        ("direct", True),
+        ("unknown", False),
+        ("nested-path", False),
+        ("nested-input", False),
+        ("nested-path", True),
+        ("nested-input", True),
+        ("nested-outside", True),
+        ("nested-unknown", True),
+        ("nested-after-redirect", True),
+        ("nested-in-if", True),
+    ],
+)
+def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
+    repo, scan_processes, monkeypatch, reference, recheck
+):
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    directory = trial.path if reference == "inside" else repo
+    body = str(directory / ("x" * 5410))
+    argv = ["bash", "-ec", f"fixture={body}\n:"]
+    if reference == "normal-argument":
+        argv = ["bash", str(repo / "job.sh"), body]
+    elif reference == "direct":
+        argv[2] = str(trial.path / "tracked.txt")
+    elif reference == "other-argument":
+        argv += ["shell", str(trial.path / "tracked.txt")]
+    elif reference == "later-statement":
+        argv[2] += f"\ncat '{trial.path / 'tracked.txt'}'"
+    elif reference in {"redirection", "input", "overwritten-output", "auxiliary-output"}:
+        path = trial.path / "tracked.txt"
+        argv[2] += {
+            "redirection": f"\n: > '{path}'",
+            "input": f"\n: < '{path}'",
+            "overwritten-output": f"\n: > '{path}' > '{repo / 'elsewhere'}'",
+            "auxiliary-output": f"\n: 3> '{path}'",
+        }[reference]
+    elif reference in {"nested-path", "nested-input", "nested-outside"}:
+        path = trial.path / "tracked.txt"
+        child = {
+            "nested-path": f"cat '{path}'",
+            "nested-input": f": < '{path}'",
+            "nested-outside": f"cat '{repo / 'tracked.txt'}'",
+        }[reference]
+        argv[2] += f'\nbash -c "{child}"'
+    elif reference in {"nested-after-redirect", "nested-in-if"}:
+        child = f"cat '{trial.path / 'tracked.txt'}'"
+        argv[2] += {
+            "nested-after-redirect": f'\n< "{repo / "tracked.txt"}" bash -c "{child}"',
+            "nested-in-if": f'\nif bash -c "{child}"; then :; fi',
+        }[reference]
+    elif reference == "unknown":
+        argv[2] += '\ncat "$TARGET"'
+    elif reference == "nested-unknown":
+        argv[2] += '\nbash -c "$COMMAND"'
+    observed = SimpleNamespace(
+        pid=-41,
+        info={"username": psutil.Process().username()},
+        cwd=lambda: str(trial.path if reference == "cwd" else repo),
+        cmdline=lambda: argv,
+    )
+    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+    iterations = 0
+
+    def processes(_attrs):
+        nonlocal iterations
+        iterations += 1
+        if recheck and iterations == 1:
+            owner = SimpleNamespace(
+                pid=os.getpid(),
+                info=observed.info,
+                cwd=lambda: str(repo),
+                cmdline=lambda: [str(trial.path)],
+            )
+            return iter((owner,))
+        return iter((observed,))
+
+    monkeypatch.setattr(psutil, "process_iter", processes)
+
+    result = trial_worktree.finish(trial.id)
+
+    if recheck:
+        assert iterations > 1
+    if reference in {"outside", "nested-outside"}:
+        assert result == trial_worktree.Result(trial.path, True)
+        _assert_removed(repo, trial)
+    else:
+        assert not result.removed
+        expected = {
+            "normal-argument": "確認できないため、回収を保留した（pid=-41）",
+            "unknown": "確認できないため、回収を保留した（pid=-41）",
+            "nested-unknown": "確認できないため、回収を保留した（pid=-41）",
+            "cwd": "使用中: pid=-41",
+        }.get(reference, "資源を参照中: pid=-41")
+        assert expected in result.reason
+        assert trial.path.is_dir()
+        assert trial.ref is not None
+        assert git_repository.git_output(repo, "rev-parse", trial.ref)
+
+
 @pytest.mark.parametrize("source", ["cwd", "argv"])
 def test_recovery_uses_process_paths_without_resolving_them_again(repo, scan_processes, monkeypatch, source):
     trial = trial_worktree.create(repo, _target())

@@ -335,7 +335,9 @@ def test_selection_lane_integration_and_next_selection(flow: _Flow) -> None:
 
 @pytest.mark.cpu_limit(1.0, reason="選定の公開入口とUWI・元AWIの終了を通す。Linuxの所有CPUの観測は0.59秒。")
 @pytest.mark.parametrize("finalization", ["lane", "manual"])
-def test_answered_uwi_allocation_gap_is_visible_until_closed(flow: _Flow, finalization: str) -> None:
+def test_answered_uwi_allocation_gap_is_visible_until_closed(
+    flow: _Flow, finalization: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     first, selection, record, head = _one_lane(flow)
     follow = _add_awi(flow, "follow")
     uwi = "20261201-012345-001.md"
@@ -399,9 +401,17 @@ def test_answered_uwi_allocation_gap_is_visible_until_closed(flow: _Flow, finali
     assert code != 0 and "更新版" in err
     assert _state(flow, uwi) == _state(flow, first) == "processing"
     assert _rows(selection)[first].get("統合状態") != "統合済み"
-    flow.ok(*ending)
+    with monkeypatch.context() as patch:
+        patch.setenv("AI_AGENT", "1")
+        code, _, err = flow.atk(*ending)
+        assert code == 1 and uwi in err and "--answer-dispositions" in err
+        assert _state(flow, uwi) == "processing"
+        disposition = json.dumps({uwi: {"reason": "今回の確認だけに適用する"}}, ensure_ascii=False)
+        flow.ok(*ending, "--answer-dispositions", disposition)
     assert _state(flow, uwi) == "adopted"
-    assert flow.ok("wi", "show", uwi, "--skip-pull").count("確認の回答を元の作業に反映した。") == 1
+    saved = flow.ok("wi", "show", uwi, "--skip-pull")
+    assert saved.count("確認の回答を元の作業に反映した。") == 1
+    assert "回答を保存対象外とした理由: 今回の確認だけに適用する" in saved
     if finalization == "lane":
         flow.ok("wi", "commit")
         manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
@@ -424,6 +434,26 @@ def _one_lane(flow: _Flow) -> tuple[str, pathlib.Path, dict[str, Any], str]:
     head = _implement(flow, record, first)
     _review(flow, record, first)
     return first, selection, record, head
+
+
+def test_lane_preflight_reports_independent_manifest_issues(flow: _Flow) -> None:
+    wi, _, record, head = _one_lane(flow)
+    _advance_target(flow)
+    manifest = _manifest(
+        flow,
+        [{"name": wi, "commands": [_adopt(flow, wi, head)]}],
+        plans=[{"name": "saved.md", "commands": []}],
+        verification=[],
+        verification_timeout=-1,
+    )
+    notes_head = git_repository.git_output(flow.notes, "rev-parse", "HEAD")
+    target_head = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    code, out, err = _integrate(flow, record, head, manifest)
+    assert code != 0 and not out
+    for field in ("verification_timeout", "保存済み計画の所在をsaved", "merge後の検証argvがmanifestに無い"):
+        assert field in err
+    assert git_repository.git_output(flow.notes, "rev-parse", "HEAD") == notes_head
+    assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target_head
 
 
 def _advance_target(flow: _Flow) -> None:
@@ -771,7 +801,11 @@ def test_agent_wi_revision_output_is_json_and_normal_show_still_saves(flow: _Flo
     }
     for flags in (("--type=awi",), ("--skip-pull",)):
         code, out, err = flow.atk("wi", "show", first, "--with-revision", *flags)
-        assert code != 0 and not out and "併用しない" in err
+        assert code != 0 and not out and flags[0].partition("=")[0] in err
+    code, out, err = flow.atk("wi", "show", first, "--with-revision", "--target-repo", str(flow.repo), "--skip-pull")
+    assert code != 0 and not out and "--target-repo" in err and "--skip-pull" in err
+    assert "atk wi show <ファイル名> --with-revision" in err
+    assert json.loads(flow.ok("wi", "show", first, "--with-revision")) == expected
     code, out, err = flow.atk("wi", "show", first, "--revision-only", "--expect-revision", "0" * len(revision))
     assert code != 0 and not out and "着手後にWIが更新された" in err
 

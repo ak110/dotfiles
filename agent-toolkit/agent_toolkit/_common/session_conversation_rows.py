@@ -171,6 +171,7 @@ class ConversationRow(NamedTuple):
     locator: str
     timestamp: str | None = None
     source_index: int | None = None
+    kind: str = "操作"
 
 
 _RANK_USER = 0
@@ -229,15 +230,24 @@ def main_turn_rows(events: list[dict[str, Any]], *, compact_calls: int = 0) -> l
                 continue
         if item["kind"] == "utterance":
             user = item.get("role") == "user"
-            label = "ユーザー" if user else "アシスタント"
-            prefix = f"- {label} {item.get('timestamp') or '時刻なし'} {locator}: "
+            kind = "ユーザー" if user else "アシスタント"
+            prefix = f"- {kind} {item.get('timestamp') or '時刻なし'} {locator}: "
             rank = _RANK_USER if user else _RANK_ASSISTANT
         else:
+            kind = "操作"
             failed = item.get("call_id") in failures or item.get("result_line") in failed_lines
             prefix = f"- 呼出 {item.get('tool') or 'unknown'} {locator}{'（失敗1件）' if failed else ''}: "
             rank = _RANK_ACTIVITY
         rows.append(
-            ConversationRow(prefix, str(item.get("text", "")), rank, locator, item.get("timestamp"), item.get("source_index"))
+            ConversationRow(
+                prefix,
+                str(item.get("text", "")),
+                rank,
+                locator,
+                item.get("timestamp"),
+                item.get("source_index"),
+                kind,
+            )
         )
         index += 1
     return rows
@@ -262,6 +272,7 @@ def delegate_rows(events: list[dict[str, Any]]) -> list[ConversationRow]:
                 locator,
                 first.get("timestamp") or events[0].get("timestamp"),
                 first.get("source_index"),
+                "委譲の依頼",
             )
         )
     if assistants:
@@ -283,6 +294,7 @@ def delegate_rows(events: list[dict[str, Any]]) -> list[ConversationRow]:
             locator,
             last.get("timestamp") or events[-1].get("timestamp"),
             last.get("source_index"),
+            "委譲先の発話" if assistants else "委譲先の経過",
         )
     )
     return rows

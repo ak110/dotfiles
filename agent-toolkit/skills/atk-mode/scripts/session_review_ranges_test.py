@@ -98,11 +98,14 @@ def test_prepare_lists_compactions_per_record(
 
 
 @pytest.mark.parametrize("conversation_only", [False, True])
-def test_prepare_conversation_stays_within_single_reader_limit(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], *, conversation_only: bool
+@pytest.mark.parametrize("over_budget", [False, True])
+def test_prepare_conversation_budgets_only_optional_rows(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], *, conversation_only: bool, over_budget: bool
 ) -> None:
-    entries = [support.timestamped_entry(f"2026-10-19T00:{index:02}:00Z", "本文" * 5000) for index in range(4)]
-    entries.insert(2, support.assistant_text("長い返却" * 10_000))
+    user = "本文" * (5000 if over_budget else 500)
+    main_reply = "長い返却" * (10_000 if over_budget else 1000)
+    entries = [support.timestamped_entry(f"2026-10-19T00:{index:02}:00Z", user) for index in range(4)]
+    entries.insert(2, support.assistant_text(main_reply))
     parent = tmp_path / "parent.jsonl"
     support.write_jsonl(parent, entries)
     for index in range(12):
@@ -121,8 +124,15 @@ def test_prepare_conversation_stays_within_single_reader_limit(
     assert prepare.main([*arguments, "--conversation-only"] if conversation_only else arguments) == 0
     result = json.loads(capsys.readouterr().out)
     document = pathlib.Path(result["conversation_path"]).read_text(encoding="utf-8")
-    assert len(document.encode("utf-8")) <= 100_000
-    assert result["conversation_utf8_bytes"] == len(document.encode("utf-8"))
+    actual_bytes = len(document.encode("utf-8"))
+    assert document.count(user) == 4 and main_reply in document
+    assert result["conversation_utf8_bytes"] == actual_bytes
     assert result["conversation_limit_bytes"] == 100_000
+    assert result["conversation_over_budget_bytes"] == max(0, actual_bytes - 100_000)
+    assert (actual_bytes > 100_000) is over_budget
     assert "reader_ranges" not in result and "conversation_ranges" not in result
-    assert "agent-000" in document and "agent-011" in document
+    if over_budget:
+        assert "委譲の依頼" in document and "省略:" in document
+        assert "返却0" + "結果" * 1000 not in document
+    else:
+        assert "agent-000" in document and "agent-011" in document

@@ -394,6 +394,27 @@ def _launched_service(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXの起動処理を代用する")
+def test_relaunch_appends_to_generation_stderr(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    directory = _service_directory(tmp_path, monkeypatch)
+    record, _pings = _launched_service(directory, monkeypatch, slow_first_ping=False)
+    log = directory / "G1.stderr.log"
+    log.write_bytes(b"first launch\n")
+    initial_launch = service_forward._launch_service  # pylint: disable=protected-access
+
+    def launch(*args: Any, **kwargs: Any) -> Any:
+        kwargs["stderr"].write(b"next launch\n")
+        return initial_launch(*args, **kwargs)
+
+    monkeypatch.setattr(service_forward, "_launch_service", launch)
+    caller = runtime_environment.CallerContext({service_forward.DEFER_PUBLISH_ENV: "1"}, tmp_path)
+    assert service_forward.ensure_service(caller, tmp_path) == record
+    first, second, event = log.read_text(encoding="utf-8").splitlines()
+    assert (first, second) == ("first launch", "next launch")
+    assert "reason=deferred_startup:missing_ready" in event
+    assert f"launcher={os.getpid()}:" in event and " child=" in event and " netns=" in event
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIXの起動処理を代用する")
 @pytest.mark.parametrize("running", [True, False], ids=["running", "launched"])
 @pytest.mark.parametrize("defer", [True, False], ids=["deferred", "published"])
 def test_ensure_service_publishes_only_without_deferral(
@@ -504,7 +525,7 @@ def test_restart_does_not_mistake_exited_generation_record_for_new_service(
                 (signals / "go").touch()
         time.sleep(seconds)
 
-    monkeypatch.setattr(service_forward, "time", SimpleNamespace(monotonic=time.monotonic, sleep=paced))
+    monkeypatch.setattr(service_forward, "time", SimpleNamespace(monotonic=time.monotonic, sleep=paced, time=time.time))
     caller = runtime_environment.CallerContext(dict(os.environ), tmp_path)
     published = service_forward.ensure_service(caller, root, python=pathlib.Path(sys.executable))
     assert published["process"] != exited

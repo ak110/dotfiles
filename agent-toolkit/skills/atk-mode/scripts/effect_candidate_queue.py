@@ -2,14 +2,13 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
-import subprocess
 from collections import defaultdict
 from collections.abc import Iterator
 from pathlib import Path
 
 from agent_toolkit._atk.wi import effect_check, entries, frontmatter
 from effect_candidate_classification import Change
-from effect_release_evidence import History
+from effect_release_evidence import HISTORY_ERRORS, History, history_diagnostic
 
 
 @dataclasses.dataclass(frozen=True)
@@ -69,30 +68,33 @@ def _changes(history: History, text: str, *, marketplace: bool, tagged_package: 
     return tuple(Change(package, frozenset(values), frozenset(paths[package])) for package, values in commits.items())
 
 
-def pending(
-    private_notes: Path,
-    histories: dict[str, History],
-    plugin_repositories: frozenset[str],
-    tag_repositories: frozenset[str],
-) -> Iterator[QueueItem]:
-    selected = []
-    revisions: dict[str, set[str]] = defaultdict(set)
+def pending_entries(private_notes: Path) -> Iterator[tuple[Path, str, str]]:
     for path, repo, text, _state, _kind in entries.iter_entries(private_notes, ("adopted",), None, "awi"):
         parsed = frontmatter.parse_frontmatter(text)
         if parsed is not None and parsed[0].get("effect_check") == "pending":
-            selected.append((path, repo, text))
-            revisions[repo].update(effect_check.result_values(text, "対応commit"))
-    missing = set()
+            yield path, repo, text
+
+
+def pending(
+    selected: tuple[tuple[Path, str, str], ...],
+    histories: dict[str, History],
+    plugin_repositories: frozenset[str],
+    tag_repositories: frozenset[str],
+    failures: dict[str, str],
+) -> Iterator[QueueItem]:
+    revisions: dict[str, set[str]] = defaultdict(set)
+    for _, repo, text in selected:
+        revisions[repo].update(effect_check.result_values(text, "対応commit"))
     for repo, values in revisions.items():
         if (history := histories.get(repo)) is not None:
             try:
                 history.prepare(values)
-            except OSError, ValueError, subprocess.CalledProcessError:
-                missing.add(repo)
+            except HISTORY_ERRORS as error:
+                failures[repo] = history_diagnostic(history.path, error)
     for path, repo, text in selected:
         time, reason = _time(text), effect_check.pending_reason(text) or "実利用での効果を未確認"
-        if (history := histories.get(repo)) is None or repo in missing:
-            yield QueueItem(path.name, repo, time, reason, (), "宛先のGit履歴を利用できない")
+        if (history := histories.get(repo)) is None or repo in failures:
+            yield QueueItem(path.name, repo, time, reason, (), failures.get(repo, "宛先の作業ツリーの場所が不明"))
             continue
         try:
             changes = _changes(
@@ -101,8 +103,8 @@ def pending(
                 marketplace=repo in plugin_repositories,
                 tagged_package=f"repo:{repo}" if repo in tag_repositories else "",
             )
-        except (subprocess.CalledProcessError, ValueError, OSError) as error:
-            yield QueueItem(path.name, repo, time, reason, (), type(error).__name__)
+        except HISTORY_ERRORS as error:
+            yield QueueItem(path.name, repo, time, reason, (), history_diagnostic(history.path, error))
             continue
         if isinstance(changes, str):
             yield QueueItem(path.name, repo, time, reason, (), changes)
