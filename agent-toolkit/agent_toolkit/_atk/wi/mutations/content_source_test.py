@@ -5,9 +5,12 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
+from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
 from agent_toolkit._testing.wi_mutations_content_support import _AGENT_ENVIRONMENT_VARIABLES, _edit_body_args
 from agent_toolkit._testing.wi_mutations_support import _write_uwi_entry
 from agent_toolkit.atk_test import _GitCall, _make_subprocess_fake, _setup_notes, _write_awi_file
+
+_EDITED_AWI_BODY = f"# 編集後\n\n{AGENT_AWI_SECTIONS}"
 
 
 class TestEditNoEditor:
@@ -67,7 +70,8 @@ class TestNoninteractiveEdit:
         if agent_environment:
             monkeypatch.setenv("AI_AGENT", "1")
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-        message = f"---\nsource: {replacement}\n---\n\n編集後"
+        body = _EDITED_AWI_BODY if entry_type == "awi" else "編集後"
+        message = f"---\nsource: {replacement}\n---\n\n{body}"
         with pytest.raises(SystemExit) as edited:
             atk.main(_edit_body_args(tmp_path, path.name, message), home=tmp_path)
         assert edited.value.code == 0
@@ -88,11 +92,12 @@ class TestNoninteractiveEdit:
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as exc_info:
-            atk.main(_edit_body_args(tmp_path, "fb-001.md", "編集後"), home=tmp_path)
+            atk.main(_edit_body_args(tmp_path, "fb-001.md", _EDITED_AWI_BODY), home=tmp_path)
 
         assert exc_info.value.code == 0
         assert path.read_text(encoding="utf-8") == (
-            "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: awi\nsource: session-review\n---\n\n編集後\n"
+            "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: awi\nsource: session-review\n---\n\n"
+            f"{_EDITED_AWI_BODY}\n"
         )
 
     @pytest.mark.parametrize("dry_run", [False, True])
@@ -131,7 +136,7 @@ class TestNoninteractiveEdit:
         path = _write_awi_file(notes, "fb-001.md", body="編集前", source=source)
         monkeypatch.setenv("AI_AGENT", "1")
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-        message = f"---\nsource: {replacement}\n---\n\n編集後"
+        message = f"---\nsource: {replacement}\n---\n\n{_EDITED_AWI_BODY}"
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(_edit_body_args(tmp_path, "fb-001.md", message), home=tmp_path)
@@ -204,7 +209,7 @@ class TestNoninteractiveEdit:
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         for filename, source in (("missing.md", "new"), ("existing.md", "changed")):
-            message = f"---\nsource: {source}\n---\n\n編集後"
+            message = f"---\nsource: {source}\n---\n\n{_EDITED_AWI_BODY}"
             with pytest.raises(SystemExit) as exc_info:
                 atk.main(_edit_body_args(tmp_path, filename, message), home=tmp_path)
             assert exc_info.value.code == 0

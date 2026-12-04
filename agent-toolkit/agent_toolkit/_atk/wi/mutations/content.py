@@ -818,6 +818,7 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             expected_content=original,
             finalized_content=finalized_content,
             allow_terminal=_uwi_scan.is_report(original),
+            check_request_body=editing_body,
             content_transformer=prepare_content,
         )
     except WebInputError as error:
