@@ -14,7 +14,7 @@ WIの採否・計画・実装・検証・修正・統合を同じthreadでつな
 
 呼び出し側が固定したWI集合、worktree、開始HEAD、認可を使う。
 複数レーンでメインが渡す値は`exec`の役割文書（委譲元向け）の「入力」で決まる。
-受け取った所有登録、統合先、書込担当と、検査済みの選定YAMLの取得は`agent-toolkit:delegate/references/exec-lane-contract.md`「入力」に従い、生成入力や定型欄は依頼文へ写さない。
+受け取った所有登録、統合先、書込担当と、照合済みの選定YAMLの取得は`agent-toolkit:delegate/references/exec-lane-contract.md`「入力」に従い、生成入力や定型欄は依頼文へ写さない。
 選定上の分類は要求の採否を決めない。
 鮮度・省略値・担当モデルの不一致はメインへ返す。
 作成・統合・回収はlane CLIの責務で、`atk lane create`の所有登録を使う。
