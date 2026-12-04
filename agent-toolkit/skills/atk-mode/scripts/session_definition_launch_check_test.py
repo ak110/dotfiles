@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from agent_toolkit._testing import session_definition_reads_support as reads_support
 from agent_toolkit._testing import session_evidence_support as support
-from session_evidence_tool_calls_definitions import _cell_operations
+from session_evidence_tool_calls_definitions import _cell_operations, _definition_read_operations
 
 
 def _launch_entry(route: str) -> dict:
@@ -120,9 +120,12 @@ def test_read_and_launch_in_the_same_codex_cell_remain_suspected(
         ("start-submit", True),
         ("exec-start-submit", True),
         ("same-cell-start", True),
+        ("dynamic-read-without-launch", False),
+        ("template-code-without-launch", False),
+        ("template-code-with-launch", True),
         ("python-match-start", False),
         ("comment-and-quote", False),
-        ("computed-call", True),
+        ("computed-call", False),
         ("mixed-real-start", True),
     ],
 )
@@ -136,7 +139,24 @@ def test_unresolved_read_is_mandatory_only_when_any_launch_follows_it(
     entries: list[dict] = [{"type": "user", "message": {"role": "user", "content": "作業依頼"}}]
     if context == "launch-before-read":
         entries.append(_launch_entry("start"))
-    if context == "same-cell-start":
+    if context in {"dynamic-read-without-launch", "template-code-without-launch", "template-code-with-launch"}:
+        script = (
+            "await tools.exec_command({cmd: `cat ${path}`});"
+            if context == "dynamic-read-without-launch"
+            else "await tools.exec_command({cmd: `python3 -c ${code}`});"
+        )
+        entries.append(
+            support.codex_item(
+                "2026-10-21T00:00:02Z",
+                {
+                    "type": "custom_tool_call",
+                    "name": "functions.exec",
+                    "call_id": "read",
+                    "input": script,
+                },
+            )
+        )
+    elif context == "same-cell-start":
         cell = (
             "await tools.exec_command({cmd: dynamicCommand});"
             'await tools.mcp__agents_server__start({cwd: "/repo", subagent_md_path: "add-wi"});'
@@ -148,7 +168,7 @@ def test_unresolved_read_is_mandatory_only_when_any_launch_follows_it(
         )
     else:
         entries.append(support.claude_call("2026-10-21T00:00:02Z", "read", "Bash", {"command": 'cat "$ROLE_PATH"'}))
-    if context == "start":
+    if context in {"start", "template-code-with-launch"}:
         entries.append(
             support.claude_call("2026-10-21T00:00:04Z", "launch", "mcp__agents_server__start", {"subagent_md_path": "add-wi"})
         )
@@ -180,6 +200,15 @@ def test_unresolved_read_is_mandatory_only_when_any_launch_follows_it(
     assert (unresolved["candidate_id"] in output["mandatory_candidates"]) is suspected
     index = [json.loads(line) for line in Path(output["review_index_path"]).read_text(encoding="utf-8").splitlines()]
     assert next(row for row in index if row["candidate_id"] == unresolved["candidate_id"])["mandatory"] is suspected
+
+
+def test_codex_template_filters_fixed_non_definition_suffix() -> None:
+    assert _definition_read_operations("functions.exec", {}, "await tools.exec_command({cmd: `cat ${base}/task.log`});") == (
+        [],
+        [],
+    )
+    reads, unresolved = _definition_read_operations("functions.exec", {}, "await tools.exec_command({cmd: `cat ${base}.md`});")
+    assert not reads and len(unresolved) == 1
 
 
 def test_cell_roles_belong_to_launch_arguments_not_other_calls() -> None:
