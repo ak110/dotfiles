@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import enum
 import functools
 import hashlib
 import json
@@ -49,6 +50,16 @@ def _published(path: pathlib.Path, end: ResultEnd) -> pathlib.Path:
 
 class Busy(OSError):
     """待機の期限までに結果のロックを取れなかった。原本は待ち行列に残る。  pyfltr: allow-comment"""
+
+
+class Requeue(enum.Enum):
+    """`requeue_result`の結果。移行元の原本を消してよいのは`SAVED`と`PRESENT`だけである。  pyfltr: allow-comment"""
+
+    SAVED = "saved"
+    PRESENT = "present"
+    """同じ終了（終了の鍵が無ければ同じ内容）の読めるコピーが待ち行列にある。  pyfltr: allow-comment"""
+    BLOCKED = "blocked"
+    """移行先が別の内容か読めないファイルで占有されていて保存できない。  pyfltr: allow-comment"""
 
 
 @contextlib.contextmanager
@@ -477,8 +488,8 @@ def requeue_result(
     state_root: pathlib.Path | None,
     *,
     deadline: float | None = None,
-) -> bool:
-    """取り出し済みの結果を待ち行列へ戻す。同じ終了が既に待ち行列にあれば戻さず偽を返す。  pyfltr: allow-comment
+) -> Requeue:
+    """取り出し済みの結果を待ち行列へ戻す。  pyfltr: allow-comment
 
     旧版の待機runの移行（`wait_legacy`）だけが使う。回収済みの印は旧版の取り出しで付いているため見ない。
     """
@@ -488,13 +499,14 @@ def requeue_result(
         _locked(path.parent / f".{session_id}.claim.lock", deadline=deadline),
         _locked(path.with_suffix(".publish.lock"), deadline=deadline),
     ):
-        if end is not None and next(_entries(path, end=end), None) is not None:
-            return False
+        # 終了の鍵が無い結果は、同じ内容の読めるコピーだけを既存とみなす。  # pyfltr: allow-comment
+        if any(end is not None or found == payload for _, found in _entries(path, end=end)):
+            return Requeue.PRESENT
         destination = path.with_suffix(f".{_suffix(end)}.json") if path.exists() and end is not None else path
         if destination.exists():
-            return False
+            return Requeue.BLOCKED
         atomic_write(destination, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
-    return True
+    return Requeue.SAVED
 
 
 def project_retained_result(payload: dict[str, Any], state_root: pathlib.Path | None) -> dict[str, Any]:

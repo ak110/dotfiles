@@ -146,7 +146,7 @@ def wait_for_result(
     started = time.monotonic()
     if deadline is None:
         deadline = started + get_cli_wait_timeout("main")
-    wait_legacy.migrate(state_root, deadline=deadline)
+    legacy_pending = wait_legacy.migrate(state_root, deadline=min(deadline, started + _LOCK_WAIT_SECONDS))
     route = _Route(
         root_session_id=identity.root_session_id,
         writer=identity.file_name,
@@ -156,12 +156,24 @@ def wait_for_result(
             or (identity.root_session_id if not identity.root_session_id.startswith(shared_roots.PROCESS_ROOT_PREFIX) else None)
         ),
         state_root=state_root,
+        legacy_pending=legacy_pending,
     )
     released_interruptions: list[dict[str, Any]] = []
     origins, _transferred, target_error = route.origins(released_interruptions)
+    # 旧形式の移行を保留した間は、移した結果が対象を足しうるため「対象なし」と確定しない。  # pyfltr: allow-comment
+    while target_error is None and not origins and route.legacy_pending and (remaining := deadline - time.monotonic()) > 0:
+        time.sleep(min(1.0, remaining))
+        route.migrate_legacy(deadline, held=False)
+        origins, _transferred, target_error = route.origins(released_interruptions)
     if target_error is not None:
         message, code, next_action = target_error
         return fail(message, code, next_action=next_action)
+    if not origins and route.legacy_pending:
+        return fail(
+            "旧形式の待機runの移行が、他の待機のロックの競合で待機期限まで保留されています。原本は残っています",
+            8,
+            next_action=_RERUN_WAIT_NEXT_ACTION,
+        )
     ordered_ids = sorted(origins)
     own_sessions = wait_status.read_sessions(route.own_status_path)
     if not ordered_ids and (not route.own_status_path.exists() or own_sessions is not None):
@@ -222,8 +234,17 @@ class _Collected:
 
 
 class _Route:
-    def __init__(self, *, root_session_id: str, writer: str, recipient: str | None, state_root: pathlib.Path | None) -> None:
+    def __init__(
+        self,
+        *,
+        root_session_id: str,
+        writer: str,
+        recipient: str | None,
+        state_root: pathlib.Path | None,
+        legacy_pending: bool = False,
+    ) -> None:
         self.root_session_id = root_session_id
+        self.legacy_pending = legacy_pending
         self.writer = writer
         self.recipient = recipient
         self.state_root = state_root
@@ -243,6 +264,14 @@ class _Route:
             self.state_root,
             interrupted,
             recipient_session_id=self.recipient,
+        )
+
+    def migrate_legacy(self, deadline: float, *, held: bool) -> None:
+        """保留した旧形式の移行を再試行する。`held`は自分の待機のロックを持っているか。  pyfltr: allow-comment"""
+        self.legacy_pending = wait_legacy.migrate(
+            self.state_root,
+            deadline=min(deadline, time.monotonic() + _LOCK_WAIT_SECONDS),
+            held=(self.root_session_id, self.writer) if held else None,
         )
 
     def absent(self, interrupted: list[dict[str, Any]]) -> int:
@@ -298,6 +327,8 @@ class _Route:
         while True:
             if wakeup is not None:
                 wakeup.clear()
+            if self.legacy_pending:
+                self.migrate_legacy(deadline, held=True)
             current_origins, transferred, target_error = self.origins(released_interruptions)
             if target_error is not None:
                 message, code, next_action = target_error
@@ -357,7 +388,8 @@ class _Route:
             if wakeup is None:
                 time.sleep(min(poll_delay, remaining))
             # 状態投影だけの変化、所有プロセスの終了、旧世代での変更は期限付きの再照合で回収する。  # pyfltr: allow-comment
-            elif wakeup.wait(min(_POLL_MAX_SECONDS, remaining)):
+            # 保留した旧形式の移行は変化の通知に表れないため、ロックの解放を1秒ごとに確かめる。  # pyfltr: allow-comment
+            elif wakeup.wait(min(1.0 if self.legacy_pending else _POLL_MAX_SECONDS, remaining)):
                 throttle = min(now + poll_delay, deadline) - time.monotonic()
                 if throttle > 0:
                     time.sleep(throttle)
