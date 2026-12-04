@@ -147,31 +147,12 @@
 既存の別のpre-pushフックは上書きしない。
 送信先の `master` に比較基点が無いときは検査を失敗にする。
 
-1. `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」の手順1に従ってpushの前に採番する。
-   最終の検証のpyfltrへ`--enable=statusline-version`を指定する。
-   同チェックは通常は無効のまま保ち、他の全体検証の成功と同チェックの成功を分けて扱う。
-2. 必要な生成物の更新を終えてpushするHEADを確定してから、そのHEADで実行する検証を`agent-toolkit:publish-changes/SKILL.md`「検証とCI」で選び直す。
-   以降の手順の成功だけを受理の根拠とし、HEADが変わったら影響を受けた検証を選び直す。
-   複数群を合わせた候補は、単一レーンでも本書「統合の最終検証」の合成候補の手順を使う。
-   単一の変更でも、公開する候補と比較元の差分から直接読む試験と`ty`の対象となる派生実装を選ぶ。
-   候補push前に、記録にあるHEADと基点の完全OIDが送る候補の組と一致し、必須の試験と`ty`が成功したことを検収する。
-   予定argvだけ、旧HEAD（内容が同じ場合を含む）、異なる基点、必要な試験の一部だけの結果は受理しない。
-   一致する`atk lane integrate`の証拠は再利用する。
-   全体の`check-script-imports`には、統合時の横断検証の記録（`verification-project-0`）の`stdout_path`にある「合成候補のcheck-script-imports（全体）」の記録を使う。
-   「横断検証を再利用する」と出力された時や記録に`reused_from`がある時は、参照元の記録の`stdout_path`をたどり、同チェックを実行した記録を得る。
-   レーン担当は、検査を実行したホストの`hostname`の観測と、実行元の個別記録の絶対パスを、公開への既存の引き継ぎに残す。
-   公開担当は、引き継ぎがその記録に対応し、実行ホストがeuryaleであることを確かめる。
-   個別記録では、`git_head`が送る完全OID、`git_status`が空の配列、`execution_conditions`がnullでないことを確かめる。
-   `execution_conditions`は実行前後のHEADが同じで作業ツリーが両方ともcleanだった場合だけ記録される。
-   CIの登録と同じ引数列から`agent_toolkit._atk.run_command.argv_digest`で求めた値が記録の`argv_digest`と一致することを確かめる。
-   `child_exit_code`と`wrapper_exit_code`がともに0で、時間切れ・シグナル・失敗が無ければ、同チェックを繰り返さない。
-   ホスト・実行前後の状態・成功のいずれかを立証できなければ、euryaleで公開する候補のcleanな作業ツリーに切り替え、次を実行する。
-   `uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --no-project --script scripts/check_script_imports.py`
-   証拠が無いか一致しなければ候補を送らず、同じ組で検証し、失敗は是正後の候補で確かめ直す。
-3. 本書「push前のチェックとCIだけが実行するチェック」の手順を実行する。
-4. ローカルの全体検証が必要と判定した場合は、`make sync`の後にpytest以外を`uv run --frozen pyfltr run --no-fix --disable=pytest`で実行する。
-   pytestは全量が1回の時間の上限内に終わらないため、`.claude/skills/develop-dotfiles/references/verification.md`「ローカル全量のpytestの分割実行」で実行する。
-   打ち切りの件数は本書「統合の最終検証」の手順2に従う（分割の既定の追加引数が同じ値である）。
+`develop`へpushする候補は、統合ごとに本書「統合の最終検証」を通っている。
+push前に手元で広域の検証を重ねず、pushしたcommitのCI（`develop`へのpushは全ジョブを実行する）を根拠にする。
+リリースの候補は`.claude/skills/release-dotfiles/SKILL.md`「手順」のとおり、push CIが成功した`develop`のcommitから選ぶ。
+
+1. `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「前提: statuslineのバージョン」に従う。
+2. 本書「push前のチェックとCIだけが実行するチェック」の手順を実行する。
 
 ## push前のチェックとCIだけが実行するチェック
 
@@ -180,20 +161,13 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
 2. 生成型を前提とする`function-hooks-types`を単独で先に実行する（`uv run --frozen pyfltr run --commands=function-hooks-types`）。
    型が未展開で終了2になったら、本書「変更範囲の検証の値」のFunction hooksモジュールの項のとおり型を用意して`FUNCTION_HOOKS_TYPES`で渡し、同じコマンドを再実行する。
-3. CIのpyfltrで無効にしている残りのチェックを実行する。
-   `develop`へのpushでは次のコマンドを使う。
+3. CIのpyfltrで無効にしている残りのチェックのうち、CIのジョブが実行しないものを実行する。
 
    ```bash
-   uv run --frozen pyfltr run --commands=claude-plugin-validate,statusline-version --enable=statusline-version
+   uv run --frozen pyfltr run --commands=claude-plugin-validate
    ```
 
-   `master`への反映時は公開済み`master`を`base`、反映する候補を`candidate`に置き、プラグインのバージョンを確かめる。
-   固定OIDで検証する時は、検証用worktreeのHEADが候補に一致し、変更が残っていないことを確認する。
-
-   ```bash
-   BASE_SHA="$base" CURRENT_SHA="$candidate" uv run --frozen pyfltr run --commands=plugin-version --enable=plugin-version
-   ```
-
+   `statusline-version`はCIのジョブが、`plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。
    検証結果を確かめてから公開へ進む。
 4. Windowsの分岐の実装、公開ランチャー、テストの入力・配置・共有fixtureを変え、同じ結果を手元で観測できない場合は、認可済みの候補branchの既存CIで、公開branchへ反映する前にWindows側を確かめる。
    Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:testing-standards/references/testing.md`「プラットフォーム分岐の検証」に従い、Linuxで完全に観測できる変更はローカルの検証と通常のCIで終える。
@@ -214,11 +188,12 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 - `test-linux`: `install.sh`とchezmoiの実際の適用の確認。
 - `rust-lint`: `rust/claude-statusline/`のcargoによる検証。
 - `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインのバージョンが上がっていることを確かめる。
+- `statusline-version`: `develop`とrelease branchへのpushと`master`向けPRで、statuslineのバージョンとタグを確かめる。
 - `browser-e2e`: 実ブラウザーE2Eの2分割の結果を集約する必須check（ローカルでは`make test-browser`）。
 
 通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が選ぶ。
 Rustとfixtureの変更は`rust-lint`、Pythonとserveの変更は`browser-e2e`を実行し、文書だけの変更では両方を省く。
-共有設定、未知の変更、比較不能、初回push、`master`・`develop`へのpushは両方を実行する。
+共有設定、未知の変更、比較不能、初回push、`master`・`develop`・release branchへのpushは両方を実行する。
 選ばずに成功とした結果と判定の失敗・出力の欠落を分け、必須check名と失敗の伝播を保つ。
 Pythonのpytest・lint、完全導入と更新の検証には領域の選択を当てない。
 

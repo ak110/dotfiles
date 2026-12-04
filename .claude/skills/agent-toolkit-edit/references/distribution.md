@@ -15,10 +15,8 @@
 
 ## 判定基準
 
-プラグインの公開用バージョン番号は、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」でのみ更新する。
-常駐の公開（process-loopの統括が続けて行う公開）では公開担当が対象と種別を決め、自分が所有する準備用worktreeで採番・生成物の同期・検証・commitを行ってから統合する。
-手順は`agent-toolkit:delegate/roles/publication.subagent.md`「生成物とpush」にある。
-準備用worktreeの所有と排他は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「書き込み所有権とレーンの境界」にある。
+プラグインの公開用バージョン番号は、`.claude/skills/release-dotfiles/SKILL.md`「手順」のrelease branchでのみ更新する。
+採番はrelease branchだけで行い、`develop`には積まない（採番のcommitはリリース後に`atk lane merge-release`で`develop`へ戻る）。
 `develop`では、`update-dotfiles`がコミット数を付けたバージョン（例: `2.322.3.123`）でローカル導入用のプラグインを生成する。
 Claude CodeとCodexはそこから導入し、新しく起動したagents_serverもローカル導入用のプラグインのバージョンに対応する保持先を使う。
 

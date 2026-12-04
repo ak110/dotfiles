@@ -108,13 +108,41 @@ def test_publish_id_changes_only_when_the_state_changes():
     assert not process_loop_schedule.evaluate(now, _context(repositories=(_repo(0, now),)))
 
 
-def test_release_check_repeats_every_thirty_minutes():
-    observation = process_loop_schedule.RepositoryObservation("repo", unreleased_at=_START - 100)
-    ids = [
-        process_loop_schedule.evaluate(_START + offset, _context(repositories=(observation,)))[0].id
-        for offset in (0, 1799, 1800, 3599, 3600)
-    ]
-    assert ids[0] == ids[1] != ids[2] == ids[3] != ids[4]
+@pytest.fixture
+def tokyo_time(monkeypatch):
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    time.tzset()
+    yield lambda day, hour, minute=0: time.mktime((2026, 12, day, hour, minute, 0, 0, 0, -1))
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_release_check_follows_wall_clock_slots(tokyo_time):
+    observation = process_loop_schedule.RepositoryObservation("repo", unreleased_at=tokyo_time(4, 9))
+
+    def release_ids(now: float) -> list[str]:
+        items = process_loop_schedule.evaluate(now, _context(repositories=(observation,)))
+        return [item.id for item in items if item.kind == "release_check"]
+
+    assert release_ids(tokyo_time(5, 6, 59)) == ["release:repo:20261204-17"]
+    assert release_ids(tokyo_time(5, 7)) == release_ids(tokyo_time(5, 10, 59)) == ["release:repo:20261205-08"]
+    assert release_ids(tokyo_time(5, 11)) == ["release:repo:20261205-12"]
+    assert release_ids(tokyo_time(5, 16)) == release_ids(tokyo_time(6, 6)) == ["release:repo:20261205-17"]
+
+
+def test_release_slot_waits_for_changes_after_cutoff_but_urgent_does_not(tokyo_time):
+    late = process_loop_schedule.RepositoryObservation("repo", unreleased_at=tokyo_time(5, 7, 30))
+    slot = process_loop_schedule.evaluate(tokyo_time(5, 8), _context(repositories=(late,)))
+    assert [item.kind for item in slot if item.kind == "release_check"] == []
+    urgent = process_loop_schedule.RepositoryObservation(
+        "repo", unreleased_at=tokyo_time(5, 7, 30), unreleased_urgent=("20261205-073000-001.md",)
+    )
+    items = process_loop_schedule.evaluate(tokyo_time(5, 8), _context(repositories=(urgent,)))
+    items = [item for item in items if item.kind == "release_check"]
+    assert len(items) == 1
+    assert items[0].id.startswith("release:repo:urgent:") and "20261205-073000-001.md" in items[0].text
+    later = process_loop_schedule.evaluate(tokyo_time(5, 9), _context(repositories=(urgent,)))
+    assert [item.id for item in items] == [item.id for item in later if item.kind == "release_check"]
 
 
 def test_version_mismatch_and_new_work_items_are_stable():
@@ -331,6 +359,27 @@ def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_pa
     urgent_path.write_text("---\ntype: awi\ntarget_repo: other\npriority: urgent\n---\n", encoding="utf-8")
     different_target = process_loop_schedule.observe_repository(repo)
     assert different_target is not None and different_target.unpublished_urgent == ()
+    assert current.unreleased_urgent == ()
+    urgent_path.write_text("---\ntype: awi\ntarget_repo: repo\npriority: urgent\n---\n", encoding="utf-8")
+    _push_branch(work, "develop")
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    pushed = process_loop_schedule.observe_repository(repo)
+    assert pushed is not None and pushed.unreleased_urgent == (urgent,)
+
+
+def test_observe_repository_ignores_release_merged_back_into_develop(tmp_path):
+    origin = git_repository.init_bare_repository(tmp_path / "origin.git")
+    work = git_repository.init_repository(tmp_path / "work", initial_branch="main", origin=str(origin), commit_message="init")
+    git_repository.run_git(work, "branch", "develop")
+    git_repository.commit_all(work, "chore(release): 採番")
+    _push_branch(work, "main")
+    git_repository.run_git(work, "checkout", "--quiet", "develop")
+    git_repository.run_git(work, "merge", "--quiet", "--no-ff", "--no-edit", "main")
+    _push_branch(work, "develop")
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    git_repository.run_git(work, "remote", "set-head", "origin", "main")
+    observed = process_loop_schedule.observe_repository(types.SimpleNamespace(worktree=work, branch="develop", key="repo"))
+    assert observed is not None and observed.unreleased_at is None
 
 
 def test_inspection_and_publication_keep_the_integrated_branch_after_lane_cleanup(

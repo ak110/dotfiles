@@ -51,16 +51,8 @@ pushやリリースが対象の配備を始める場合は、その操作より�
 
 1. 着手前にcommit-changesとpublish-changesを起動し、その手順で公開する。
    統合済みの検証証拠と公開先を確かめ、その時点のベースブランチを通常どおりpushし、pushしたcommitのCIをバックグラウンドで確認する。
-   採番か生成物の同期が要る時は、次の準備を終えてからpushする。
-   - 統合先の確定OIDを `--base` へ渡し、`atk trial-worktree create <専用作成先> --repo <統合先worktree> --base <完全OID> --branch --hold` で公開準備候補を1つ作る。
-     プロジェクトのworktree準備手順に従って、候補だけに必要な環境を用意する。
-     その候補だけで採番・生成物の同期・検証・commitを行う。
-     他のレーン担当へは依頼しない。
-   - `atk lane integrate-publication --trial-id <ID> --target-worktree <統合先worktree> --reviewed-head <完全OID>` で候補を統合する。
-     主作業ツリーを更新するのはこの統合だけとし、統合先の排他はこの操作が取る。
-     選定原本やレーンの空きは不要であり、一般の実装・CI修正には使わない。
-   - 候補の保持・再開・差し替えは`agent-toolkit:publish-changes/SKILL.md`「公開準備候補の再開と差し替え」に従う。
-   - 公開の検収後に候補の全commitが統合済みで作業ツリーがcleanと確かめ、`atk trial-worktree finish <ID> --expected-path <専用作成先> --consumed --discard` で候補を回収する。
+   主作業ツリーは更新しない。
+   採番と生成物の同期は、リリースを割り当てられた時にプロジェクトのリリース手順で行う（dotfilesは`release-dotfiles`のrelease branch）。
    公開中に統合した変更は次のpushに入れる。
    受け取った`bump種別`を使い、全体検証にはpublish-changesの「検証とCI」の分岐を適用する。
 2. 全体検証かCIが失敗したら、`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「検証またはCIの失敗」を読んで進む。

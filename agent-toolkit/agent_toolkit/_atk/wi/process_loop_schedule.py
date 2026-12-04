@@ -43,7 +43,10 @@ ROTATE_LIMIT_SECONDS = 72000
 PUBLISH_COUNT = 10
 PUBLISH_SECONDS = 9000
 """未公開の統合の汎用の期限（件数と、最古の未公開commitからの秒数）。  pyfltr: allow-comment"""
-RELEASE_INTERVAL_SECONDS = 1800
+RELEASE_SLOT_HOURS = (8, 12, 17)
+"""リリースの便（ローカル時刻の時）。深夜の便は置かない。  pyfltr: allow-comment"""
+RELEASE_CUTOFF_SECONDS = 3600
+"""便の締切は便の1時間前とする。締切までにCIが成功した候補だけを載せ、便の時刻までにmasterへ届ける。  pyfltr: allow-comment"""
 INSPECTION_INTERVAL_SECONDS = 1800
 EVALUATE_INTERVAL_SECONDS = 60
 VERSION_INTERVAL_SECONDS = 600
@@ -96,7 +99,9 @@ class RepositoryObservation:
     oldest_unpublished: str | None = None
     oldest_unpublished_at: float | None = None
     unreleased_at: float | None = None
-    """系統ブランチが既定ブランチと異なり、既定ブランチへ未反映のcommitがある時の最古のcommitの時刻。  pyfltr: allow-comment"""
+    """既定ブランチと異なる系統ブランチの、既定ブランチへ未反映のcommit（mergeを除く）の最古の時刻。  pyfltr: allow-comment"""
+    unreleased_urgent: tuple[str, ...] = ()
+    """既定ブランチへ未反映のcommitが記す、優先区分がurgentのWI。  pyfltr: allow-comment"""
     unpublished_urgent: tuple[str, ...] = ()
     publication: PublicationCandidate | None = None
     publication_problem: str | None = None
@@ -112,6 +117,18 @@ class Context:
     """未通知の新着の、通知の識別子（`<種類>:<ファイル名>`）と本文の1行。  pyfltr: allow-comment"""
     merges: tuple[tuple[str, str], ...] = ()
     """取り込み前のマージ用AWIの（ファイル名、対象）。開始時の集合に含まれていても毎回示す。  pyfltr: allow-comment"""
+
+
+def release_cutoff(now: float) -> tuple[float, float]:
+    """直近に締切を迎えた便の（締切、便の時刻）を返す。  pyfltr: allow-comment"""
+    day = time.localtime(now)
+    candidates = (
+        time.mktime((day.tm_year, day.tm_mon, day.tm_mday - offset, hour, 0, 0, 0, 0, -1))
+        for offset in (0, 1)
+        for hour in RELEASE_SLOT_HOURS
+    )
+    slot = max(slot for slot in candidates if slot - RELEASE_CUTOFF_SECONDS <= now)
+    return slot - RELEASE_CUTOFF_SECONDS, slot
 
 
 def _elapsed(seconds: float) -> str:
@@ -176,16 +193,33 @@ def evaluate(now: float, context: Context) -> list[Item]:
                     + source,
                 )
             )
-        if repo.unreleased_at is not None:
-            bucket = max(0, int(elapsed // RELEASE_INTERVAL_SECONDS))
+        if repo.unreleased_at is None:
+            continue
+        oldest = (
+            f"既定ブランチへ未反映の最古commit {display_time.format_display_time(repo.unreleased_at)}"
+            f"（{_elapsed(now - repo.unreleased_at)}経過）。"
+        )
+        if urgent := "、".join(repo.unreleased_urgent):
             items.append(
                 Item(
-                    f"release:{repo.target}:{segment}:{bucket}",
+                    f"release:{repo.target}:urgent:{hashlib.sha256(urgent.encode()).hexdigest()[:16]}",
                     "release_check",
                     repo.target,
-                    f"リリース判定（{repo.target}）: 既定ブランチへ未反映の最古commit "
-                    f"{display_time.format_display_time(repo.unreleased_at)}（{_elapsed(now - repo.unreleased_at)}経過）。"
-                    "対象のプロジェクトのリリース手順で要否を判定する（公開担当へ渡す）",
+                    f"緊急便（{repo.target}）: 優先区分urgentのWI {urgent} が既定ブランチへ未反映。{oldest}"
+                    "便を待たず、対象のプロジェクトのリリース手順で緊急便を判定する（公開担当へ渡す）",
+                )
+            )
+        cutoff, slot = release_cutoff(now)
+        if repo.unreleased_at <= cutoff:
+            label = time.strftime("%Y%m%d-%H", time.localtime(slot))
+            items.append(
+                Item(
+                    f"release:{repo.target}:{label}",
+                    "release_check",
+                    repo.target,
+                    f"リリースの便（{repo.target}）: {display_time.format_display_time(slot)}の便、締切"
+                    f"{display_time.format_display_time(cutoff)}。{oldest}"
+                    "締切までにCIが成功した最新の候補で、対象のプロジェクトのリリース手順を進める（公開担当へ渡す）",
                 )
             )
     for message in context.version_mismatches:
@@ -473,7 +507,7 @@ def _branch(repo: Any) -> str | None:
     return current or None
 
 
-def _unpublished_urgent(names: set[str], target: str) -> tuple[str, ...]:
+def _urgent_wis(names: set[str], target: str) -> tuple[str, ...]:
     from agent_toolkit._atk.wi import layout, priority, uwi_scan  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi.entry_text import parse_frontmatter  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
@@ -555,19 +589,26 @@ def observe_repository(repo: Any, checkout: IntegrationCheckout | None = None) -
         if found and oldest is None:
             oldest = oid, float(stamp)
         names |= found
-    unreleased_at = None
+    unreleased_at, unreleased_wis = None, set()
     default = _git(repo.worktree, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
     if default and default != upstream:
-        stamps = _git(repo.worktree, "log", "--reverse", "--format=%ct", f"{default}..{upstream_head}")
+        # リリースを開発branchへ戻すmergeは公開済みの内容だけを運ぶため、未反映に数えない。  pyfltr: allow-comment
+        unreleased = _git(
+            repo.worktree, "log", "--reverse", "--no-merges", "--format=%ct%x00%B%x1e", f"{default}..{upstream_head}"
+        )
+        records = [record.strip("\n").split("\x00", 1) for record in (unreleased or "").split("\x1e")]
+        stamps = [fields for fields in records if len(fields) == 2]
         if stamps:
-            unreleased_at = float(stamps.splitlines()[0])
+            unreleased_at = float(stamps[0][0])
+            unreleased_wis = {name for _, body in stamps for name in _WI_LINE.findall(body)}
     return RepositoryObservation(
         repo.key,
         len(names),
         oldest[0] if oldest else None,
         oldest[1] if oldest else None,
         unreleased_at,
-        _unpublished_urgent(names, repo.key.partition("@")[0]),
+        _urgent_wis(unreleased_wis, repo.key.partition("@")[0]),
+        _urgent_wis(names, repo.key.partition("@")[0]),
         candidate,
         problem,
     )

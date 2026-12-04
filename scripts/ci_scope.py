@@ -8,8 +8,9 @@ def main() -> None:
     rust = browser = True
     event = os.environ["EVENT_NAME"]
     reason = "判定できない入力のため全体を実行する。"
-    if event == "push" and os.environ["REF_NAME"] in {"refs/heads/master", "refs/heads/develop"}:
-        reason = "master・developへのpushは全体を実行する。"
+    ref = os.environ["REF_NAME"]
+    if event == "push" and (ref in {"refs/heads/master", "refs/heads/develop"} or ref.startswith("refs/heads/release/")):
+        reason = "master・develop・release branchへのpushは全体を実行する。"
     elif event == "push" and (not os.environ["BEFORE_SHA"] or set(os.environ["BEFORE_SHA"]) == {"0"}):
         reason = "初回pushは全体を実行する。"
     elif event in {"push", "pull_request"}:

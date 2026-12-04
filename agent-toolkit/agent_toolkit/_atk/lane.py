@@ -28,7 +28,7 @@ from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._atk import lane_project_verification as _lane_project_verification
-lazy from agent_toolkit._atk import lane_publication as _lane_publication
+lazy from agent_toolkit._atk import lane_release as _lane_release
 
 __all__ = [
     "SESSION_ENV",
@@ -108,12 +108,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help="対象の割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると全登録。複数指定可能。",
     )
     recover_parser.add_argument("--suspend", action="store_true", help="部分統合済みの1レーンの成果を保持して番号を空ける。")
-    publication_parser = help_text.add_command(
-        children, "integrate-publication", **help_text.HELP["atk lane integrate-publication"]
-    )
-    publication_parser.add_argument("--trial-id", required=True, help="公開準備に使った保持付き試行のID。")
-    publication_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
-    publication_parser.add_argument("--reviewed-head", required=True, help="検収済みの公開準備commitの完全OID。")
+    release_parser = help_text.add_command(children, "merge-release", **help_text.HELP["atk lane merge-release"])
+    release_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
+    release_parser.add_argument("--release-head", required=True, help="公開済みのリリースのcommitの完全OID。")
     project = help_text.add_command(children, "verify-project", **help_text.HELP["atk lane verify-project"])
     project.add_argument("--record", type=pathlib.Path, required=True, help="候補レーンの所有登録の絶対パス。")
     project.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
@@ -211,8 +208,8 @@ def dispatch(args: argparse.Namespace) -> int:
         except (OSError, ValueError) as error:
             outcome.report_failure(str(error), next_action="指定したリポジトリと所有登録の保存先・読取権限を確認する")
             return 2
-    if args.lane_subcommand == "integrate-publication":
-        return _lane_publication.dispatch(args)
+    if args.lane_subcommand == "merge-release":
+        return _lane_release.dispatch(args)
     session_id = args.session_id or _lane_records.current_session_id()
     if session_id is None:
         outcome.report_failure("所有sessionを解決できない", next_action="--session-idで作成したsessionを指定する")

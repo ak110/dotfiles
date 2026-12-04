@@ -1,0 +1,83 @@
+import datetime
+import pathlib
+import subprocess
+
+import pytest
+import release_dotfiles
+
+_JST = datetime.timezone(datetime.timedelta(hours=9))
+
+
+def _git(repo: pathlib.Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _commit(repo: pathlib.Path, name: str) -> str:
+    (repo / name).parent.mkdir(parents=True, exist_ok=True)
+    (repo / name).write_text(name + "\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", name)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture(name="repo")
+def _repo(tmp_path: pathlib.Path) -> pathlib.Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "--quiet", "--initial-branch=master")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "test")
+    (repo / ".claude-plugin").mkdir()
+    (repo / ".claude-plugin/marketplace.json").write_text(
+        '{"plugins": [{"name": "demo", "source": "./demo"}]}\n', encoding="utf-8"
+    )
+    (repo / "demo/.claude-plugin").mkdir(parents=True)
+    (repo / "demo/.claude-plugin/plugin.json").write_text('{"name": "demo", "version": "1.0.0"}\n', encoding="utf-8")
+    master = _commit(repo, "released")
+    _git(repo, "switch", "--quiet", "-c", "develop")
+    for name in ("first", "demo/skill.md", "third"):
+        _commit(repo, name)
+    _git(repo, "update-ref", "refs/remotes/origin/master", master)
+    _git(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    return repo
+
+
+def _run(repo: pathlib.Path, revision: str, finished: str) -> dict[str, str]:
+    return {"headSha": _git(repo, "rev-parse", revision), "updatedAt": finished, "url": f"https://example.org/{revision}"}
+
+
+def test_candidate_is_newest_commit_whose_ci_succeeded_by_cutoff(repo):
+    runs = [
+        _run(repo, "HEAD~2", "2026-12-04T21:40:00Z"),
+        _run(repo, "HEAD~1", "2026-12-04T21:55:00Z"),
+        _run(repo, "HEAD", "2026-12-04T22:10:00Z"),
+    ]
+    cutoff = datetime.datetime(2026, 12, 5, 7, 0, tzinfo=_JST)
+
+    result = release_dotfiles.select_candidate(repo, cutoff, runs)
+
+    assert result["candidate"] == _git(repo, "rev-parse", "HEAD~1")
+    assert result["ci_run"] == "https://example.org/HEAD~1"
+    assert result["unreleased_commits"] == 2
+    bumps = result["plugins_to_bump"]
+    assert isinstance(bumps, list) and len(bumps) == 1 and "demo" in bumps[0]
+    assert result["statusline_changed"] is False
+
+
+def test_candidate_ignores_runs_outside_develop_and_already_released(repo):
+    cutoff = datetime.datetime(2026, 12, 5, 7, 0, tzinfo=_JST)
+    _git(repo, "switch", "--quiet", "-c", "feature", "HEAD~3")
+    feature = [_run(repo, _commit(repo, "feature"), "2026-12-04T21:00:00Z")]
+    assert release_dotfiles.select_candidate(repo, cutoff, feature)["candidate"] is None
+    _git(repo, "update-ref", "refs/remotes/origin/master", "refs/remotes/origin/develop")
+    released = [_run(repo, "develop", "2026-12-04T21:00:00Z")]
+    result = release_dotfiles.select_candidate(repo, cutoff, released)
+    assert result["candidate"] is None and "未反映の変更が無い" in str(result["reason"])
+
+
+def test_prepare_refuses_worktree_other_than_candidate(repo):
+    head = _git(repo, "rev-parse", "HEAD~1")
+    with pytest.raises(ValueError, match="HEADが候補"):
+        release_dotfiles.prepare(repo, head, "release/2026-12-05-08", [])
+    with pytest.raises(ValueError, match="release/で始める"):
+        release_dotfiles.prepare(repo, _git(repo, "rev-parse", "HEAD"), "develop", [])

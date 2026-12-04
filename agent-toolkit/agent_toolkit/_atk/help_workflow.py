@@ -294,17 +294,17 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk lane verify-project --record <所有登録> --target-worktree <絶対パス> "
         "--base <完全OID> --candidate-head <完全OID> --mode check",
     },
-    "atk lane integrate-publication": {
-        "summary": "採番・生成物だけの公開準備候補を統合する",
+    "atk lane merge-release": {
+        "summary": "公開済みのリリースを統合先のbranchへ戻す",
         "description": (
-            "保持付き試行worktreeの公開準備commitを検証して統合する。"
-            "\n\n目的: 選定レーンを増やさず採番と生成物の同期を統合する。"
-            "\n利用場面: 公開担当が採番・生成物の同期を終えたとき。"
-            "\n対象と出力: 保持付き試行ID、統合先worktree、検収済みの完全OIDを受け取り、統合したOIDと検証原本を返す。"
-            "\n前提: atk trial-worktree create --branch --holdで統合先の確定OIDを基点に作った候補と、cleanな作業ツリーが必要。"
-            "\n復元・後始末: 統合先が進んだ場合は更新せず、最新の基点で準備と検証をやり直す。消費後はatk trial-worktree finishで回収する。"
+            "公開済みのリリースのcommitを、統合先の排他の中で統合先のbranchへmergeする。"
+            "\n\n目的: リリースbranchで行った採番を、統合を止めずに開発branchへ戻す。"
+            "\n利用場面: リリースのPRをマージした後。"
+            "\n対象と出力: 統合先worktreeとリリースのcommitの完全OIDを受け取り、merge後のHEADを返す。取り込み済みならalready_mergedを返す。"
+            "\n前提: リリースのcommitを取得済みで、統合先がcleanで中断状態が無いこと。"
+            "\n復元・後始末: 競合したらmergeを中止して終了2とし、統合先を変えない。pushは通常の公開で行う。"
         ),
-        "epilog": "実行例:\n\n  atk lane integrate-publication --trial-id <ID> --target-worktree <絶対パス> --reviewed-head <完全OID>",
+        "epilog": "実行例:\n\n  atk lane merge-release --target-worktree <絶対パス> --release-head <完全OID>",
     },
     "atk lane delete": {
         "summary": "所有sessionの安全なレーン資源をまとめて回収する",

@@ -26,30 +26,23 @@ GitHubのruleset API仕様は、2026年8月26日時点の[Rulesets REST API](htt
 
 workflowの`workflow_run`入力境界は同日時点の[workflow_runイベント仕様](https://docs.github.com/actions/using-workflows/events-that-trigger-workflows#workflow_run)を参照する。
 
-## マージ後の同期と検収
+## マージ後の取り込みと検収
 
-PRマージ後は、`origin/master`をマージコミットの基準として保持し、`git rev-parse --short=7 origin/master`で人間可読の識別子を取得する。
-その後に`origin/master:refs/heads/develop`を明示したrefspecで`origin/develop`をpushする。
-ローカルbranchを`origin/develop`更新の操作元にしない。
-マージ後のmaster pushと同期後のdevelop pushに対するCIは待機しない。
-`master`へは`develop`からのリリースPRだけをマージし、マージ後は`develop`を`master`へ同期するため、マージコミットのツリーはマージ前に必須checkの成功を確認したPR headのツリーと同じになり、developへ載るのも同じマージコミットである。
-両pushのCIは同じ中身の再実行であり、待機してもリリースの完了時刻が後ろへずれる以外の効果が無い。
-以前は「commitが同一」「ツリーが同一」などの省略条件を個別に判定していたが、マージコミットをdevelopへ同期した直後にdevelop側の条件が成立せず、同じ中身のCIを待つ事象が起きたため撤去した。
-必要なRelease statuslineのrun・タグ・GitHub Release・2成果物、origin/developとorigin/masterの最終commitが一致することの確認は省略しない。
+PRマージ後は、`origin/master`をマージコミットの基準として保持する。
+`master`へは`master`を祖先に含むrelease branchだけをマージするため、マージコミットのツリーはマージ前に必須checkの成功を確認したPR headのツリーと同じになる。
+マージ後のmaster pushのCIはrelease branchのpush runを再利用し、同じ中身の再実行を待たない。
+必要なRelease statuslineのrun・タグ・GitHub Release・2成果物の確認は省略しない。
 Release runはmaster CIの成功を契機に起動するため、statuslineの変更を含む場合のmaster CIの結論はRelease runの検収で確かめる。
 
-同期push後に`git fetch origin develop master`する。
-`git rev-parse --short=7 origin/develop`と`git rev-parse --short=7 origin/master`を個別に実行し、各出力の一意な短縮OIDを比較して、マージコミットとdevelopへ同期したコミットの一致を確認する。
-ローカル`develop`を同期した場合は、`git rev-parse --short=7 develop`も同じ一意な短縮OIDであることを確認する。
+採番のcommitは`atk lane merge-release`が統合先の排他の中で`develop`へmergeする。
+以前は`origin/master:refs/heads/develop`を直接pushして`develop`を`master`へ揃えていたが、リリース中も統合を続けると手元の統合先と`origin/develop`が分岐するため撤去した（2026年12月4日）。
+取り込みは統合先の作業ツリーがcleanで中断状態の無い時だけ行い、競合したらmergeを中止して統合先を変えない。
+取り込んだcommitは次の通常の公開でpushし、そのpush CIで確かめる。
+release branchは`origin/master`がその先端を含むと確かめてから削除する。
 
 `origin/master`の第一親との差分にstatuslineが含まれる場合は、同じcommitの`Release statusLine` run、タグ、GitHub ReleaseおよびLinux・Windows assetを検収する。
 `gh run list --commit`が完全なSHAを要求するため、この呼び出しの直前に限って`origin/master`を完全OIDへ解決し、永続化しない。
 statuslineの差分がない場合はRelease成果物を検収しない。
-成功時は`origin/develop`と`origin/master`がマージコミットと同じcommitであることを7文字以上の一意な短縮OIDで確認する。
-ローカル`develop`の同期は同期を実行する直前に作業ツリーのclean、現在branchが`develop`であること、マージコミットへのfast-forward可能性を再取得し、すべて成立した場合だけ実施して、リリースの成立条件から分離する。
-現在branchを更新するコマンドを事前判定の結果だけで実行しない。
-同期を実施した場合はローカル`develop`の参照を更新し、条件が成立せず同期を省略した場合は本手順がローカルの作業ツリーとローカルbranchへ書き込まない。
-いずれの場合も、待機中に生じた変更を含めてローカルの状態をリリースの成否判定に用いない。
-ローカルの同期状態をリリースの成立条件へ含める案は、公開対象がrefで固定された後も無関係な作業中の差分でリリースを停止させるため採用しない。
+ローカルの状態をリリースの成否判定に用いない。
 
-PRマージ、branch同期およびRelease検収の詳細は、プロジェクトスキル[merge-pr](../../.claude/skills/merge-pr/SKILL.md)を実行時の手順とする。
+PRマージ、取り込みおよびRelease検収の詳細は、プロジェクトスキル[merge-pr](../../.claude/skills/merge-pr/SKILL.md)を実行時の手順とする。
