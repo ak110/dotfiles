@@ -118,9 +118,9 @@ class _Runner:
     def cycle(self, now: float) -> None:
         for path, request in self.store.take_requests():
             self.store.record(f"request:{request.request_id}", m.RequestReceived(request=request), at=now)
-            path.unlink(missing_ok=True)
+            path.replace(self.store.accepted / path.name)
         self._lanes(now)
-        for finished in judgment_runs.collect(self.store.state, now):
+        for finished in judgment_runs.finished(self.store.state, now):
             self.store.record(f"judgment:{finished.judgment_id}", finished, at=now)
         observed = None
         if now - self.observed_at >= CYCLE_SECONDS:
@@ -181,7 +181,7 @@ class _Runner:
         wanted = any(lane.session_id for lane in state.lanes.values())
         if self.waiter.poll(state.scheduler_id, wanted):
             return True
-        if judgment_runs.any_ended(state):
+        if judgment_runs.any_finished(state):
             return True
         return any(self._reports_waiting(lane) for lane in state.lanes.values())
 

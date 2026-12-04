@@ -71,7 +71,10 @@ class SetCapacityCap(_Strict):
 
 class SubmitWi(_Strict):
     kind: Literal["submit_wi"]
-    text: Annotated[str, pydantic.Field(min_length=1, max_length=20000)]
+    repo: Text = pydantic.Field(description="対象リポジトリ（キューの行のrepoと同じ形）")
+    title: Annotated[str, pydantic.Field(min_length=1, max_length=120)]
+    text: Annotated[str, pydantic.Field(min_length=1, max_length=20000)] = pydantic.Field(description="反映内容と反映先")
+    done: Text = pydantic.Field(description="完成条件")
 
 
 class Abort(_Strict):
@@ -224,13 +227,16 @@ class Capacity(_Strict):
         return self.lanes if self.cap is None else min(self.lanes, self.cap)
 
 
-class Request(_Strict):
+class InboxRequest(_Strict):
     request_id: Annotated[str, pydantic.Field(pattern=r"^[0-9A-Za-z][0-9A-Za-z_-]{0,79}$")]
     at: float
     kind: Literal["comment", "abort", "abort_cancel"]
     report_id: str | None = None
     body: Annotated[str, pydantic.Field(max_length=2000)] = ""
     urgent: bool = False
+
+
+class Request(InboxRequest):
     origin: Literal["user", "agent"]
     channel: Literal["serve", "cli"]
     sender: str | None = None
@@ -349,6 +355,7 @@ class CommentInput(_Input):
     request: Request
     report: Report | None
     state: StateSummary
+    repos: list[str] = pydantic.Field(default=[], description="submit_wiのrepoに書ける登録リポジトリ")
     allowed_actions: Annotated[list[ActionKind], pydantic.Field(min_length=1)]
 
 
@@ -457,6 +464,11 @@ class JudgmentResult(_Strict):
     result: Json
 
 
+class JudgmentConfirmed(_Strict):
+    launch: str | None
+    envelope: JudgmentResult
+
+
 class PendingJudgment(_Strict):
     judgment_id: str
     kind: JudgmentKind
@@ -538,6 +550,19 @@ class Notify(_Effect):
     title: str
 
 
+class ApplyActions(_Effect):
+    kind: Literal["apply_actions"] = "apply_actions"
+    request_id: str
+    judgment_id: str
+    text: str
+    quote: str
+    applied: tuple[AppliedAction, ...]
+    actions: tuple[Action, ...]
+    expected_priorities: dict[str, Literal["urgent", "normal"]] = pydantic.Field(
+        default={}, description="判断の時点のキューにあった、set_priorityの対象の優先区分"
+    )
+
+
 Effect = Annotated[
     AcquireLease
     | CreateLane
@@ -549,9 +574,11 @@ Effect = Annotated[
     | StopJudgment
     | WriteResponse
     | PublishReport
-    | Notify,
+    | Notify
+    | ApplyActions,
     pydantic.Field(discriminator="kind"),
 ]
+QUEUE_ACTIONS = frozenset({"set_priority", "submit_wi"})
 LANE_EFFECTS = (AcquireLease, CreateLane, StartWorker, SendToLane, StopWorker, FinishLane)
 
 

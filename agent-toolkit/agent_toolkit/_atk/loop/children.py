@@ -1,8 +1,7 @@
-"""常駐スケジューラーが起動する子プロセス（atkの操作、判断のrun-skill、待機）の環境と生死。  pyfltr: allow-comment
+"""常駐スケジューラーが起動する子プロセス（atkの操作と待機）の環境。  pyfltr: allow-comment
 
 atkの操作はスケジューラーと同じ配布物のコードで動かす。担当の起動・送信・待機・WIの着手はスケジューラーの会話ID
 （`scheduler_id`）を呼出元の会話として渡し、agents_serverのルートとWIのリースの所有者を1つにそろえる。
-判断の子は会話IDを渡さず、run-skillが自分の会話として起動する。
 """
 
 from __future__ import annotations
@@ -16,7 +15,6 @@ from collections.abc import Sequence
 from typing import Any
 
 from agent_toolkit._common import process_tree
-from agent_toolkit._common.process_identity import ProcessIdentity
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
@@ -74,32 +72,3 @@ def json_output(result: subprocess.CompletedProcess[str]) -> Any:
 
 def tail(result: subprocess.CompletedProcess[str], limit: int = 600) -> str:
     return f"終了{result.returncode}: " + (result.stderr.strip() or result.stdout.strip())[-limit:]
-
-
-def spawn(args: Sequence[str], *, session_id: str | None, log: pathlib.Path, cwd: pathlib.Path | None = None) -> dict[str, Any]:
-    """スケジューラーの終了と無関係に動き続ける子を起動し、生死を確かめるためのプロセス識別を返す。  pyfltr: allow-comment"""
-    log.parent.mkdir(parents=True, exist_ok=True)
-    with log.open("ab") as stream:
-        process = subprocess.Popen(
-            argv(args),
-            env=environment(session_id),
-            cwd=cwd,
-            stdin=subprocess.DEVNULL,
-            stdout=stream,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-    identity = ProcessIdentity.of(process.pid)
-    return identity.payload() if identity else {"pid": process.pid}
-
-
-def alive(payload: object) -> bool:
-    try:
-        return ProcessIdentity.parse(payload).exists()
-    except ValueError:
-        return False
-
-
-def stop(payload: object) -> None:
-    if alive(payload) and isinstance(payload, dict) and isinstance(payload.get("pid"), int):
-        process_tree.stop_tree_by_pid(payload["pid"])

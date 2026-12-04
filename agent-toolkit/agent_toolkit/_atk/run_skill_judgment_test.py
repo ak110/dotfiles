@@ -47,6 +47,7 @@ def test_judgment_succeeds_only_with_result_written_by_this_run(engine_env, monk
     set_orchestrate_environment(monkeypatch, f"{engine}:test-model/low")
     monkeypatch.setenv("FAKE_REPORT_MODE", "missing")
     monkeypatch.setenv("FAKE_JUDGMENT_RESULT", _ACCEPT)
+    monkeypatch.setenv("AGENT_TOOLKIT_LOOP_LAUNCH", "launch-1")
     judgment_id = _accept_input()
 
     code, out, err = _judge(engine_env, capsys, judgment_id, "--result-file", str(judgments.result_path(judgment_id)))
@@ -55,6 +56,7 @@ def test_judgment_succeeds_only_with_result_written_by_this_run(engine_env, monk
     assert f"判断{judgment_id}の結果を検証した" in out
     session = _records(engine_env, "session")[0]
     assert session["env"]["AGENT_TOOLKIT_LOOP_JUDGMENT"] == judgment_id
+    assert "AGENT_TOOLKIT_LOOP_LAUNCH" not in session["env"]
     goal = session["argv"][-1]
     assert f"decision-submit --judgment {judgment_id}" in goal
     assert pathlib.Path(goal.split("`")[3]).is_file()
@@ -66,7 +68,7 @@ def test_judgment_succeeds_only_with_result_written_by_this_run(engine_env, monk
     assert json.loads(schema["stdout"])["kind"] == "accept"
     assert submitted["argv"] == ["--file", "-"] and submitted["returncode"] == 0, submitted
     assert json.loads(submitted["stdout"])["result"] == str(judgments.result_path(judgment_id))
-    saved = judgments.read_result(judgment_id, run_id=session["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"])
+    saved = judgments.read_confirmed(judgment_id, launch="launch-1")
     assert isinstance(saved, model.AcceptResult) and saved.verdict == "accept"
 
 
@@ -125,6 +127,7 @@ def test_judgment_fails_without_result_from_this_run(engine_env, monkeypatch, ca
     assert code == 1
     assert f"判断{judgment_id}の正しい結果をこの実行が書いていない" in err
     assert ("別の実行" in err) is stale
+    assert not judgments.confirmed_path(judgment_id).exists()
 
 
 @pytest.mark.parametrize(

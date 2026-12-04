@@ -25,7 +25,8 @@
 
 合計の削除は約9,000行（推測、上の実測と推定の和）である。
 足すものは`_atk/loop/`（製品約1,800行、試験約1,200行の見込み）、serveの画面（約400行）、run-skillの`--result-file`（約150行）、`atk lane report`（約200行）である（いずれも見込み）。
-process-wiの手順書のうち統括の工程（`agent-toolkit:process-wi/references/orchestration.md`の統括の交代と検収）は、選定・検収の判断基準をスキルへ移した後で削る。
+process-wiの手順書のうち統括の工程は、選定・検収の判断基準をスキルへ移した後で削る。
+対象は`agent-toolkit:process-wi/references/process-wi-all-repos.md`の統括の交代と、`agent-toolkit:process-wi/references/lane-receipt.md`の検収である。
 削る範囲は、手順書の文書予算を扱うユニットと突き合わせて決める。
 
 ## 実装の順
@@ -91,6 +92,43 @@ S2（2026年12月5日）で実装した形と、上の設計からの差分を�
 - 判断の入出力の形式のバージョン（`version: 1`）は、developへ統合した後の形の変更で上げる。
   S1とS2はdevelopへ未統合で配布物に入っておらず、保存済みの判断の入力を持つ環境が無いので、S2で形を変えても`version: 1`のままにし、旧形の読み込みは持たない。
 
+## S3で決めたこと
+
+S3（2026年12月5日）で実装した形と、上の設計からの差分を記す。
+
+- 画面の更新はSSEでなく取り直しにした。
+  前面にある間は2秒、裏にある間は30秒ごとに状態と報告を読む（`agents`の画面と同じ）。
+  serveに`process-loop/`の変化を見張る仕組みを足さずに済み、受付箱の取り込み（2秒）と同じ間隔で処置が見える。
+- 受付箱の要求は、スケジューラーが取り込んだら消さずに`requests/<request_id>.json`へ移す。
+  serveは`inbox/`（受付待ち）、`requests/`（処置待ち）、`responses/`を突き合わせて、コメントの本文と処置の組を画面に出す。
+  `requests/`は処置と同じ30日で消す。
+- 急ぎのコメントは判断の同時数（`COMMENT_SLOTS`の2）を待たずに判断を起こす。
+  受付箱は2秒ごとに取り込むので、急ぎかどうかに関わらず60秒の周期は待たない。
+- COMMENTの判断は`judgment_runs.py`が`atk run-skill`を独立プロセスで起動し、`judgments/<ID>/`に`launch.json`（PIDと起動時刻）と`run.log`を残す。
+  スケジューラーは周期ごとに終わった判断を`JudgmentFinished`として記録し、900秒と猶予120秒を超えたものはプロセスツリーを止めて`timeout`にする。
+  再起動時、起動済みの判断は`launch.json`から引き継ぎ、二重に起動しない。
+- 判断へ渡す操作（`allowed_actions`）は状態から決める（`machine.allowed_actions`）。
+  S3では`set_priority`・`submit_wi`・`set_capacity_cap`を常に、`pause_selection`（選定中）・`abort`（巡回中）を条件付きで渡す。
+  渡すのはこの段の実行器が最後まで実行できる操作だけで、レーンの作用（`StopWorker`・`FinishLane`など）を実行しないS3では、レーンの打ち切り・再開・送信・一時停止と`resume_selection`を渡さない。
+  これらはレーンの作用を実行するS4で、適用時にレーンの相を確かめ、作用の成功の後にだけ処置済みにする形で足す。
+- 状態の操作は判断の結果を畳み込む遷移でそのまま適用し、`set_priority`と`submit_wi`は作用`ApplyActions`で`atk wi set-priority`と`atk wi add`を実行する。
+  処置は`ApplyActions`の終了を待って、各操作の成否を添えて書く。
+  操作ごとに識別子`<判断ID>-<順番>`を付け、キュー側で消費と更新を1つの書き込みにする。
+  `submit_wi`は`proposal_id`、`set_priority`はfrontmatterの`priority_operation`で同じ識別子の再実行を適用済みにする。
+  `set_priority`は判断の時点のキューの区分を`--expect`で渡し、その後にユーザーなどが区分を変えていれば上書きせず失敗にする。
+  そのため、キューを更新した直後で完了の記録の前に止まり、再起動で`ApplyActions`をやり直しても、適用済みの操作も新しい変更も変えない。
+- `SubmitWi`は`{repo, title, text, done}`にした。
+  本文は`judgments/<ID>/wi-<n>.md`に、AWIの必須の節とユーザーの原文の逐語引用を付けて組み、`proposal_id`で同じ起票の二重投入を防ぐ。
+  `repo`の候補として判断の入力に`repos`（登録リポジトリ）を渡す。
+- ユーザーの入力かどうかは、判断の入力の`request.origin`で判断担当へ伝える（`agent-toolkit:process-loop/references/judgment.md`）。
+  `FORWARDED_USER_INPUT_ELEMENT`での包装は、判断の入力をファイルで渡す形では使わない。
+- 通知は`WebPush.notify(title, url)`で、escalationと停止の報告だけを送る。
+  題名は報告の種類だけで、URLは画面の`?report=<ID>`である。
+- エージェントの操作が受付（`/api/process-loop/requests`へのHTTP送信と受付箱`process-loop/inbox/`への書き込み）へ届くのは、PreToolUseのhookが拒否する。
+  受付箱のファイルは出所を持たず、スケジューラーが受付箱の経路から`origin`を決める。
+  認可の水準と根拠は[状態機械の設計記録](design-process-loop-headless-machine.md#コメントをユーザーの入力と認める扱い)にある。
+- 判断の回収は、run-skillが自分の実行の結果を検証した時だけ書く完了記録`confirmed.json`を、起動の識別（`AGENT_TOOLKIT_LOOP_LAUNCH`）で照合して行う。
+
 ## S4で決めたこと
 
 S4（2026年12月5日）で実装したレーンの作用と判断の起動の形と、上の設計からの差分を記す。
@@ -117,11 +155,10 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
   ESCALATEDへ移る時は、判断の結果を待たずにescalationの報告と通知を出す。
 - 統合の相で担当を起動し直したら、統合許可を送り直す。許可はレーンの相に属し、後任の担当は前任が受けた許可を受けていないためである。
   相が変わった時は、前の相へ積んだまま実行していない送信を捨てる。
-- 判断は`atk run-skill`を独立したプロセス（新しいセッション）として起動し、識別を`judgments/<ID>/process.json`、出力を`run.log`へ書く（`_atk/loop/judgment_runs.py`）。
-  回収は、プロセスが終わった後に`result.json`を型で読み直して決め、上限（run-skillの900秒と猶予300秒）を過ぎた子は止めてtimeoutにする。
-  スケジューラーが強制終了されても判断の子は続き、再起動後に同じ規則で回収する。
+- 判断の起動と回収はS3の`judgment_runs.py`をSELECT・ACCEPT・ESCALATEにも使う。ACCEPTは`--target-repo`にレーンの作業ツリーを渡す。
+  スケジューラーが強制終了されても判断の子は続き、再起動後に`launch.json`から引き継いで回収する。
 - 判断が失効した時（相が進んだ時）は、作用`StopJudgment`で子を止める。結果を取り込む時の世代の照合で失効した判断は、子が終わっているので止めない。
-- 再起動時の照会: StartJudgmentは`process.json`の有無、AcquireLeaseはキューのリースの所有者、StartWorkerは`atk agents list`のラベル、SendToLaneは担当のturnが動いているかで決める。
+- 再起動時の照会: StartJudgmentは`launch.json`の有無、AcquireLeaseはキューのリースの所有者、StartWorkerは`atk agents list`のラベル、SendToLaneは担当のturnが動いているかで決める。
   決まらない作用（CreateLane、StopWorker、FinishLaneと、照会できなかった送信）は実行し直す。
   照会できなかった送信の実行し直しは、同じ指示を2回届けうる（未解決）。
 - ACCEPTの`diff_stat`は、起動の作用の実行時に所有登録の開始HEADから報告の`head`までの`git diff --stat`で埋める。
@@ -137,7 +174,7 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
 通し試験は実プロセスで行う。
 
 - 隔離: managed-tempの下に専用の`XDG_STATE_HOME`、bareのリモートを持つ一時のprivate-notesと対象リポジトリを作り、その状態領域で`atk config repos`に登録する。
-  agents_serverは作業ツリーのコードから同じ`XDG_STATE_HOME`で起動する（`.claude/skills/develop-dotfiles/references/worktree.md`の手順4）。
+  agents_serverは作業ツリーのコードから同じ`XDG_STATE_HOME`で起動する（`.claude/skills/develop-dotfiles/references/worktree.md`の4）。
 - 判断は実エンジンで回す（Claudeの最安候補とCodexの最安候補を1回ずつ）。
 - 確かめるものは`events.jsonl`、`state.json`、`git log`、`atk wi list`、`atk agents list`の実物である。
 
