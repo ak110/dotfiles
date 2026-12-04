@@ -232,4 +232,19 @@ def test_independent_compact_judgment_diagnostics_are_accumulated(env, tmp_path,
         assert yaml.safe_load(output.read_bytes())["選定"][0]["WI"] == _WI
 
 
+def test_recognized_wait_dependency_remains_effective_when_the_same_row_also_has_an_unknown_one():
+    names = [f"20261204-045937-{index:03d}.md" for index in range(1, 12)]
+    *selected, waiting = names
+    blocker = "20261204-045938-001.md"
+    candidates = [{"filename": name, "staleness": {}, "depends_on": [blocker] if name == waiting else []} for name in names]
+    decisions = [{"WI": name, "レーン": "lane-01" if index == 0 else "lane-02"} for index, name in enumerate(selected)]
+    with pytest.raises(ValueError, match="N=10、上限B=1、実レーン数=2") as error:
+        selection_compact.compact_selection(
+            {"選定": decisions, "公開待ち": {waiting: [blocker, "missing.md"]}},
+            candidates,
+        )
+    assert f"{waiting}: 公開待ちには元WIの未成立の依存先だけ" in str(error.value)
+    assert "検査を省略" not in str(error.value)
+
+
 __all__ = ["fixture_env"]

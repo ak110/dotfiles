@@ -461,8 +461,8 @@ def _publication_input(
         if actual is not None:
             if missing:
                 complete = False
-            elif pending and not invalid:
-                effective[name] = pending
+            elif recognized := [prior for prior in pending or () if prior in allowed]:
+                effective[name] = recognized
     return checks, effective if complete else None
 
 
