@@ -31,6 +31,7 @@ from agent_toolkit._common import private_notes as private_notes_store
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing import git_repository, isolation, wi_entry_files
 from agent_toolkit._testing.pytest_plugin import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
+from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
 
 _SERVER_START_TIMEOUT_SEC = 10.0
 _LONG_UNKNOWN_FRONTMATTER_KEY = "unknown_" + "x" * (500 - len("unknown_"))
@@ -283,7 +284,7 @@ def _write_entries(root: Path) -> None:
     )
     (inbox / "awi.md").write_text(
         "---\nstate: inbox\ntype: awi\ntarget_repo: example/repo\nsource: alert-monitor\n"
-        "plan_file: /tmp/plan.md\n---\n\n編集対象の本文\n",
+        f"plan_file: /tmp/plan.md\n---\n\n# 編集対象の本文\n\n{AGENT_AWI_SECTIONS}\n",
         encoding="utf-8",
     )
     (inbox / "unknown.md").write_text("---\nstate: inbox\n---\n\n種別を判定できない本文\n", encoding="utf-8")
@@ -293,7 +294,8 @@ def _write_entries(root: Path) -> None:
     )
     (inbox / "invalid.md").write_bytes(b"\xff")
     (adopted / "adopted.md").write_text(
-        "---\nstate: adopted\ntype: awi\ntarget_repo: adopted/repo\nsource: browser\n---\n\n採用済みの本文\n",
+        f"---\nstate: adopted\ntype: awi\ntarget_repo: adopted/repo\nsource: browser\n---\n\n"
+        f"# 採用済みの本文\n\n{AGENT_AWI_SECTIONS}\n",
         encoding="utf-8",
     )
     (rejected / "rejected.md").write_text(
