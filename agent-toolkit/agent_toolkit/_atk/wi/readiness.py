@@ -55,6 +55,7 @@ class ReadinessResult:
     invalid_cooldowns: tuple[str, ...] = ()
     cooldown_values: tuple[tuple[str, str], ...] = ()
     unregistered_branches: tuple[str, ...] = ()
+    unconfirmed_branches: frozenset[str] = frozenset()
     unanswered_uwi_waits: frozenset[str] = frozenset()
     internal_prerequisites: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
@@ -65,6 +66,7 @@ class ReadinessResult:
         reasons = {
             filename: "dependency-unmet-internal" if filename in internal else "dependency-unmet-external"
             for filename in self.blocked
+            if filename not in self.unconfirmed_branches
         }
         for reason, filenames in (
             ("cooldown-until", self.cooldown_pending),
@@ -535,20 +537,27 @@ def calculate_readiness(
     )
     all_graph = {name: dependencies for name, dependencies in all_dependency_map.items() if dependencies is not None}
     cyclic = tuple(sorted((set(_cycle_members(all_graph)) & set(dependency_map)) - deferred))
-    unregistered_branches = (
-        ()
-        if branch_settings is None
-        else tuple(
-            sorted(
-                entry.filename
-                for entry in active
-                if not entry.frontmatter_broken and _wi_branches.unregistered(entry.text, entry.target_repo, branch_settings)
-            )
-        )
-    )
-    permanently_blocked = set(
-        (*broken, *invalid, *self_dependencies, *missing_dependencies, *cyclic, *invalid_cooldowns, *unregistered_branches)
-    )
+    unregistered_branches: set[str] = set()
+    unconfirmed_branches: set[str] = set()
+    if branch_settings is not None:
+        for entry in active:
+            if entry.frontmatter_broken:
+                continue
+            registration = _wi_branches.registration(entry.text, entry.target_repo, branch_settings)
+            if registration == "unregistered":
+                unregistered_branches.add(entry.filename)
+            elif registration in {"unconfigured", "unreadable"}:
+                unconfirmed_branches.add(entry.filename)
+    permanently_blocked = {
+        *broken,
+        *invalid,
+        *self_dependencies,
+        *missing_dependencies,
+        *cyclic,
+        *invalid_cooldowns,
+        *unregistered_branches,
+        *unconfirmed_branches,
+    }
     ready: set[tuple[str, str | None]] = set()
     blocked: list[str] = []
     unanswered_uwi_waits: set[str] = set()
@@ -608,7 +617,8 @@ def calculate_readiness(
         cooldown_pending=tuple(sorted(cooldown_pending)),
         invalid_cooldowns=tuple(sorted(invalid_cooldowns)),
         cooldown_values=tuple(sorted(cooldown_values.items())),
-        unregistered_branches=unregistered_branches,
+        unregistered_branches=tuple(sorted(unregistered_branches)),
+        unconfirmed_branches=frozenset(unconfirmed_branches),
         unanswered_uwi_waits=frozenset(unanswered_uwi_waits),
         internal_prerequisites=tuple(
             sorted(
