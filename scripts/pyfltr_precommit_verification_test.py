@@ -1,4 +1,5 @@
 import json
+import os
 import pathlib
 import subprocess
 from typing import Any
@@ -9,6 +10,27 @@ import pytest
 from _pyfltr_precommit_test_support import _install_pyfltr, _iso, _repository
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
 from check_file_lines import MARKDOWN_LIMIT, check_repository
+
+
+@pytest.mark.parametrize(
+    ("configured", "command", "expected"), [(None, "pytest", "60"), ("23", "pytest", "23"), (None, "ty", None)]
+)
+def test_integration_sets_timeout_only_for_unconfigured_pytest(tmp_path, monkeypatch, configured, command, expected):
+    key = "PYTEST_TIMEOUT"
+    if configured is None:
+        monkeypatch.delenv(key, raising=False)
+    else:
+        monkeypatch.setenv(key, configured)
+
+    def run(args, **kwargs):
+        environment = kwargs["env"]
+        assert (os.environ if environment is None else environment).get(key) == expected
+        row = {"kind": "command", "command": command, "status": "succeeded", "files": 1}
+        return subprocess.CompletedProcess(args, 0, json.dumps(row), "")
+
+    monkeypatch.setattr(pyfltr_precommit_verification.subprocess, "run", run)
+    assert pyfltr_precommit_verification._run_cross_checks("pyfltr", tmp_path, {command: {"scope_test.py"}}) == 0
+    assert os.environ.get(key) == configured
 
 
 @pytest.mark.parametrize("failure", ["missing-file", "git-listing"])

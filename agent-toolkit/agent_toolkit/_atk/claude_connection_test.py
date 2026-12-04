@@ -307,9 +307,8 @@ def test_orchestrator_passes_code_mode_in_settings_layer(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CODE_MODE", code_mode)
     selected = connection.Connection(conn_kind)
     if conn_kind == "payg":
-        api = tmp_path / "api.env"
-        api.write_text("ANTHROPIC_API_KEY=key\n", encoding="utf-8")
-        selected = connection.Connection(conn_kind, str(api))
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=fixture-key\n")
     monkeypatch.setattr(connection, "apply_current_settings", lambda value, **_kwargs: value)
     env: dict[str, str] = {}
     argv, _, _ = process_loop_session_argv.build_session_argv(  # pylint: disable=protected-access

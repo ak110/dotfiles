@@ -9,6 +9,7 @@ from agent_toolkit._atk.wi import uwi
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._testing import plan_fixture
+from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args, _next_action_lines
 from agent_toolkit._testing.wi_mutations_support import _write_uwi_entry
@@ -57,7 +58,7 @@ class TestEditBodyFile:
             encoding="utf-8",
         )
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-        message = "---\ntarget_repo: https://github.com/Example/Repo.git\n---\n\n編集後"
+        message = f"---\ntarget_repo: https://github.com/Example/Repo.git\n---\n\n{AGENT_AWI_BODY}\n編集後"
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(_edit_body_args(tmp_path, "fb-001.md", message), home=tmp_path)
@@ -71,7 +72,7 @@ class TestEditBodyFile:
             "type": "awi",
             "source": "manual",
         }
-        assert parsed[1] == "\n編集後\n"
+        assert parsed[1] == f"\n{AGENT_AWI_BODY}\n編集後\n"
 
     @pytest.mark.parametrize(
         ("message", "exit_code", "error_fragment"),

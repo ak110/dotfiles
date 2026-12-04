@@ -6,15 +6,9 @@
 
 .monitor-overview p { margin-block: var(--space-1); }
 
-.monitor-links {
-  list-style: none;
-  margin-block: var(--space-2) 0;
-  padding: 0;
-}
-
-.monitor-links > li:not([hidden]),
 .monitor-toolbar,
-.monitor-list-heading {
+.monitor-list-heading,
+.agent-host-failure:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -32,23 +26,8 @@
   accent-color: var(--color-primary);
 }
 
-.monitor-links span,
-.monitor-links button,
 .metric-row h4,
 .metric-recovery p { overflow-wrap: anywhere; }
-
-.monitor-links button {
-  max-inline-size: 100%;
-  text-align: start;
-}
-
-@media (min-width: 769px) {
-  .monitor-links > li:not([hidden]) {
-    display: grid;
-    grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
-  }
-  .monitor-links button { justify-self: start; }
-}
 
 .monitor-list-heading {
   justify-content: space-between;
@@ -138,14 +117,17 @@
 }
 #usage-workspace .monitor-list-heading { justify-content: flex-end; margin-block-end: 0; }
 #usage-payg { margin-block-start: var(--space-5); }
-#usage-payg-dialog .form-field { margin-block-end: var(--space-3); }
-#usage-payg :is(#usage-payg-budget-status, #usage-payg-week):empty,
-#usage-payg-message:empty { margin: 0; }
+#usage-payg-remote-hosts > article { margin-block-start: var(--space-4); }
+#usage-payg-remote-hosts > article > h4 { overflow-wrap: anywhere; }
+#usage-payg-remote-hosts > article > p:empty { margin: 0; }
+#usage-payg :is(#usage-payg-budget-status, #usage-payg-week, #usage-payg-remote-host-status):empty { margin: 0; }
 #usage-payg-save { min-inline-size: 6rem; }
 @media (max-height: 30rem) {
-  #screen-usage #usage-payg-dialog { overflow: auto; }
-  #usage-payg-dialog .dialog-frame { display: block; max-height: none; }
-  #usage-payg-dialog .dialog-body { overflow: visible; }
+  #usage-payg-dialog :is(.dialog-header, .dialog-body, .dialog-footer) { padding-block: var(--space-2); }
+  #usage-payg-dialog-heading {
+    margin: 0;
+    font-size: var(--font-size-body);
+  }
 }
 
 @media (max-width: 480px) {

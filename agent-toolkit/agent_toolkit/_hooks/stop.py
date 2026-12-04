@@ -280,7 +280,7 @@ def _intermission(payload: dict, session_id: str, delivery: tuple[list[dict], bo
         == "pending-background"
     ):
         return True
-    pending = agents_server_observations.pending_session_ids(state, "main")
+    pending = agents_server_observations.pending_session_ids(state, "main", conversation_id=session_id)
     retained = agents_server_observations.retained_running_session_ids(state, "main")
     return bool(agents_server_observations.own_waited_session_ids([*pending, *retained]))
 

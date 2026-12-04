@@ -16,11 +16,12 @@ import os
 import pathlib
 import subprocess
 import sys
+import threading
 import time
 import typing
 from collections.abc import Callable, Iterable, Mapping
 
-from agent_toolkit._atk import claude_code_mode, usage_limit_policy
+from agent_toolkit._atk import claude_code_mode, config_resolution, usage_limit_policy
 from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import codex_connection as _codex_connection
 from agent_toolkit._atk import config as _config
@@ -35,7 +36,9 @@ from agent_toolkit._common import inherited_venv as _inherited_venv
 from agent_toolkit._common import mcp_environment as _mcp_environment
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import process_tree as _process_tree
+from agent_toolkit._common import windows_job
 from agent_toolkit._common.json_lines import split_lines
+lazy from agent_toolkit._atk import usage_refresh
 
 PROCESS_LOOP_SESSION_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION"
 """process-loopが起動した会話を識別する環境印。"""
@@ -68,7 +71,7 @@ _PROBE_TIMEOUT_SECONDS = 180.0
 
 @dataclasses.dataclass(frozen=True)
 class ProbeContext:
-    title: str
+    title: str | None
     """判定のたびに戻す端末タイトル。子プロセスが書き換えたタイトルを起動元の表示へ戻す。"""
 
     prompt: str
@@ -85,7 +88,10 @@ class ProbeContext:
     """
 
     claude_connection: _connection.Connection | None = None
-    """process-loopの再開対象が既に選んだ接続。新規起動では役割別候補を解決する。"""
+    """可用性判定で使う接続。巡回では起動・再開とも現行の接続順から選ぶ。  pyfltr: allow-comment"""
+
+    claude_subscription_rejected: bool = False
+    record_connection: Callable[[str, str, tuple[str, ...]], None] | None = None
 
     codex_providers: tuple[str, ...] = ()
     """Codexの候補で順に可用性を判定するprovider ID。空の場合はproviderを指定せず`config.toml`の通常設定に従う。"""
@@ -94,6 +100,7 @@ class ProbeContext:
 
     role: str = "orchestrate"
     subscription_only: bool = False
+    cancelled: threading.Event | None = None
 
 
 def _notify(context: ProbeContext, message: str, next_action: str | None = None) -> None:
@@ -114,6 +121,22 @@ class NoAvailableCandidateError(Exception):
         self.orchestrator = orchestrator
         self.returncode = returncode
         self.detail = detail
+
+
+def _claude_cli_reason(env: Mapping[str, str], rejected: bool) -> str:
+    if rejected:
+        return "reached"
+    reason = config_resolution.claude_cli_subscription_reason()
+    if reason not in {"imminent", "reached"}:
+        return reason
+    try:
+        _connection.configured_connection("payg", env=env, interactive=True)
+        subscription = _connection.configured_connection("subscription", env=env, interactive=True)
+        if usage_refresh.claude_account_matches(subscription, env):
+            return reason
+    except OSError, ValueError, subprocess.TimeoutExpired:
+        pass
+    return "unknown"
 
 
 def child_env(*, drop: Iterable[str] = ()) -> dict[str, str]:
@@ -205,21 +228,44 @@ def select_available_with_provider(
     two_pass = role == "orchestrate"
     missing_claude: ValueError | None = None
 
+    rejected = context.claude_subscription_rejected
+
+    def _report_connection(event: str, reason: str, kinds: tuple[str, ...]) -> None:
+        if context.record_connection is not None:
+            context.record_connection(event, reason, kinds)
+
     def _claude_conns(payg_mode: str) -> tuple[_connection.Connection, ...]:
         nonlocal missing_claude
         if not any(engine == "claude" for engine, _, _ in candidates):
             return ()
         if context.subscription_only:
             try:
-                return (_connection.configured_connection("subscription", env=env, interactive=True),)
+                selected = _connection.configured_connection("subscription", env=env, interactive=True)
             except ValueError as error:
                 missing_claude = error
+                _report_connection("candidates", "subscription_only", ())
                 return ()
-        choices = _connection.candidates(role, env=env, cli=True, payg_mode=payg_mode)
+            _report_connection("candidates", "subscription_only", ("subscription",))
+            return (selected,)
+        if role == "cli":
+            reason = _claude_cli_reason(env, rejected)
+            choices = _connection.candidates(
+                role, env=env, cli=True, payg_mode=payg_mode, orchestrator_prefer_payg=reason in {"imminent", "reached"}
+            )
+            kinds = tuple(item.kind for item in choices.connections)
+            _report_connection("candidates", "unmanaged" if kinds == ("inherit",) else reason, kinds)
+            if "payg" not in kinds:
+                _report_connection(
+                    "excluded",
+                    "payg_unconfigured" if _connection.payg_budget_status("claude").allowed else "payg_budget",
+                    ("payg",),
+                )
+        else:
+            choices = _connection.candidates(role, env=env, cli=True, payg_mode=payg_mode)
         for diagnostic in choices.warnings:
             _notify(context, diagnostic, "Claude接続設定を確認する")
         conns = choices.connections
-        if context.claude_connection is not None and payg_mode != "only":
+        if role != "cli" and context.claude_connection is not None and payg_mode != "only":
             saved = _connection.apply_current_settings(context.claude_connection, role=role, env=env, cli=True)
             if payg_mode == "exclude" and saved.kind == "payg":
                 pass
@@ -296,6 +342,14 @@ def select_available_with_provider(
                     continue
                 candidate_claude_limits: list[tuple[str, UsageLimitState]] = []
                 for connection, provider in ((connection, provider) for connection in connections for provider in providers):
+                    if (
+                        role == "cli"
+                        and connection is not None
+                        and connection.kind == "payg"
+                        and not _connection.payg_budget_status("claude").allowed
+                    ):
+                        _report_connection("excluded", "payg_budget", ("payg",))
+                        continue
                     candidate = f"{orchestrator}:{model}/{effort}"
                     if connection is not None:
                         candidate += f" (connection: {connection.kind})"
@@ -306,8 +360,14 @@ def select_available_with_provider(
                         orchestrator, probe_models, env, cwd, candidate, selected_context, codex_provider=provider
                     )
                     if outcome is None:
+                        if connection is not None:
+                            _report_connection("selected", "available", (connection.kind,))
                         return orchestrator, model, effort, provider, connection
                     usage_limit, failure = outcome
+                    if connection is not None:
+                        _report_connection(
+                            "excluded", "usage_limit" if usage_limit is not None else "unavailable", (connection.kind,)
+                        )
                     if usage_limit is not None:
                         limits = candidate_claude_limits if orchestrator == "claude" else codex_limits
                         limits.append((candidate, usage_limit))
@@ -331,6 +391,9 @@ def select_available_with_provider(
             if retry_claude:
                 break
         if retry_claude:
+            if role == "cli":
+                rejected = False
+                pass_configs = [("all", candidates, _claude_conns("all"), _codex_provs("all"))]
             continue
         if claude_limits:
             now = time.time()
@@ -342,6 +405,9 @@ def select_available_with_provider(
         now = time.time()
         candidate, usage_limit = min(codex_limits, key=lambda item: item[1].delay_seconds(now))
         _wait_for_usage_limit(candidate, usage_limit, context)
+        if role == "cli":
+            rejected = False
+            pass_configs = [("all", candidates, _claude_conns("all"), _codex_provs("all"))]
 
 
 def is_normal_session_exit(orchestrator: str, returncode: int, *, platform: str = os.name) -> bool:
@@ -493,6 +559,21 @@ def _probe_candidate(
         )
 
 
+def claude_cli_payg_available(env: dict[str, str], cwd: pathlib.Path, prompt: str, *, cancelled: threading.Event) -> bool:
+    context = ProbeContext(
+        title=None,
+        prompt=prompt,
+        role="cli",
+        claude_connection=_connection.Connection("payg"),
+        notify=lambda _message, _next: None,
+        cancelled=cancelled,
+    )
+    try:
+        return _probe_candidate("claude", {}, env, cwd, "claude (connection: payg)", context) is None
+    except _process_tree.ProcessCancelled:
+        return False
+
+
 def _probe_candidate_owned(
     orchestrator: str,
     probe_models: dict[str, str],
@@ -534,7 +615,9 @@ def _probe_candidate_owned(
                 for diagnostic in choices.warnings:
                     _notify(context, diagnostic, "Claude接続設定を確認する")
                 connection = choices.require_first()
-            if not context.subscription_only:
+            if context.role == "cli" and connection.kind == "payg":
+                connection = _connection.configured_connection("payg", env=probe_env, interactive=True)
+            elif not context.subscription_only:
                 connection = _connection.apply_current_settings(connection, role=context.role, env=env, cli=True)
             probe_env = _connection.connection_environment(probe_env, connection)
             if context.validate_environment is not None:
@@ -565,9 +648,14 @@ def _probe_candidate_owned(
             encoding="utf-8",
             errors="replace",
             timeout=_PROBE_TIMEOUT_SECONDS,
+            # 起動元が巡回の中断を受信し、判定CLIとその子をまとめて回収する。  # pyfltr: allow-comment
+            start_new_session=context.role == "cli" and os.name != "nt",
+            creationflags=windows_job.CREATE_NEW_PROCESS_GROUP if context.role == "cli" and os.name == "nt" else 0,
+            **({"cancelled": context.cancelled} if context.cancelled is not None else {}),
         )
     except subprocess.TimeoutExpired as error:
-        _console_title.set_console_title(context.title)
+        if context.title is not None:
+            _console_title.set_console_title(context.title)
         if orchestrator == "claude":
             output = error.stdout or ""
             if isinstance(output, bytes):
@@ -587,7 +675,8 @@ def _probe_candidate_owned(
         )
         return None, (orchestrator, 1, f"可用性判定が{_PROBE_TIMEOUT_SECONDS:.0f}秒で終わらなかった")
     except (OSError, ValueError) as error:
-        _console_title.set_console_title(context.title)
+        if context.title is not None:
+            _console_title.set_console_title(context.title)
         _notify(
             context,
             f"モデル候補の可用性判定に失敗しました（engineを起動できません: {error}）: {candidate}",
@@ -595,7 +684,8 @@ def _probe_candidate_owned(
             "`atk config set <engine>_execute_model <モデル>`で候補を変える",
         )
         return None, (orchestrator, 1, f"engineを起動できません: {error}")
-    _console_title.set_console_title(context.title)
+    if context.title is not None:
+        _console_title.set_console_title(context.title)
     if result.returncode == 0:
         _notify(context, f"モデル候補の可用性判定に成功しました: {candidate}")
         _notify(context, f"本作業へ採用するモデル候補: {candidate}")

@@ -280,6 +280,20 @@ def _require_unchanged_draft_retry_fingerprint(previous: str, updated: str) -> N
         raise WebInputError(f"{key}は予約キーのため変更できない", next_action=_RESERVED_EDIT_KEY_NEXT_ACTIONS[key])
 
 
+def _check_edited_awi(content: str, filename: str) -> None:
+    if (parsed := _frontmatter.parse_frontmatter(content)) is None:
+        return
+    metadata, body = parsed
+    _add_validation.check_agent_awi_sections(
+        body,
+        metadata,
+        entry_type=_constants.normalized_wi_type(metadata.get("type")),
+        source=None,
+        intake_name=filename,
+        allow_legacy=True,
+    )
+
+
 def edit_entry_content(
     private_notes: pathlib.Path,
     *,
@@ -291,6 +305,7 @@ def edit_entry_content(
     expected_content: str | None = None,
     finalized_content: dict[str, str] | None = None,
     allow_terminal: bool = False,
+    check_request_body: bool = True,
     content_transformer: Callable[[str, str], str] = invalidate_repo_bound_metadata,
 ) -> bool:
     editable_states = (
@@ -302,6 +317,12 @@ def edit_entry_content(
         raise WebInputError("編集可能状態はinbox、processingまたはholdです", next_action=_EDITABLE_STATE_NEXT_ACTION)
 
     directory = private_notes / state
+
+    def validate(previous: str, updated: str) -> None:
+        _require_unchanged_draft_retry_fingerprint(previous, updated)
+        if check_request_body and previous != updated:
+            _check_edited_awi(updated, filename)
+
     return _edit_entry(
         private_notes,
         directory=directory,
@@ -311,7 +332,7 @@ def edit_entry_content(
         storage=storage,
         expected_content=expected_content,
         commit_message="chore: edit wi item",
-        content_validator=_require_unchanged_draft_retry_fingerprint,
+        content_validator=validate,
         content_transformer=content_transformer,
         finalized_content=finalized_content,
     )
@@ -747,6 +768,7 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         else:
             invalidate_repo_bound_metadata(original, edited)
         if message is not None or tmp_path is not None:
+            _check_edited_awi(edited, path.name)
             parsed_edited = _frontmatter.parse_frontmatter(edited)
             entry_type = parsed_edited[0].get("type") if parsed_edited is not None else None
             if parsed_edited is not None:
@@ -766,11 +788,6 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             tmp_path.unlink(missing_ok=True)
         _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
         sys.exit(1)
-    if message is not None and (parsed := _frontmatter.parse_frontmatter(edited)) is not None:
-        frontmatter, body = parsed
-        _add_validation.warn_agent_awi_sections(
-            body, frontmatter, entry_type=_constants.normalized_wi_type(frontmatter.get("type")), source=None
-        )
     if args.dry_run:
         assert message is not None
         assert args.body_file is not None
@@ -801,6 +818,7 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             expected_content=original,
             finalized_content=finalized_content,
             allow_terminal=_uwi_scan.is_report(original),
+            check_request_body=editing_body,
             content_transformer=prepare_content,
         )
     except WebInputError as error:

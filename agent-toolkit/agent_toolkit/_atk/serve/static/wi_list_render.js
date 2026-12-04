@@ -201,6 +201,11 @@ function renderEntry(entry, collisions) {
     history.pushState({atkEntry: true}, '', button.href);
     void selectEntry(entry, button);
   });
+  // 狭幅の固定列ではリンクの当たり判定がセル内に収まる。行の余白でも同じ項目を開く。  pyfltr: allow-comment
+  item.addEventListener('click', event => {
+    if (!isPlainPrimaryClick(event) || event.target.closest('a, button') || getSelection()?.toString()) return;
+    button.click();
+  });
   const copy = document.createElement('button');
   copy.type = 'button';
   copy.className = 'entry-copy button-icon button-text';
@@ -311,8 +316,6 @@ export function renderEntries(warnings = [], announce = false) {
   if (focusedKey) {
     (entryButtonForKey(focusedKey) || list.querySelector('.entry-select') || byId('empty-clear-button')).focus();
   }
-  const unanswered = wiState.entries.filter(unansweredQuestion).length;
-  byId('entry-count').textContent = `表示中: ${wiState.entries.length}件（未回答の質問 ${unanswered}件）`;
   renderPagination();
   renderEffectiveConditions(collisions);
   // 除外したファイルは状態を読めず、状態とファイル名では年月の保存先を特定できないため、応答が持つ実際のパスを対象に示す。
@@ -421,13 +424,13 @@ function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
     const name = repositoryName(identifier);
     return collisions.has(name) ? `${name}（${identifier}）` : name;
   };
-  if (wiState.displayMode === 'waiting') {
-    byId('wi-effective-conditions').textContent = '判断待ち: 採否未確定の質問、全期間、重要順・作成日時の古い順' +
-      (query.has('target_repo') ? `、対象リポジトリ: ${selectedRepository(query.get('target_repo'))}` : '、全リポジトリ');
-    return;
+  const labels = [];
+  if (wiState.displayMode === 'search') {
+    const state = query.get('status');
+    const period = PERIOD_LABELS[query.get('period')];
+    if (state !== 'all') labels.push(stateLabel(state));
+    if (period) labels.push(period);
   }
-  const labels = [stateLabel(query.get('status'))];
-  if (wiState.displayMode === 'search') labels.push(PERIOD_LABELS[query.get('period')] || '全期間');
   for (const [key, label] of [['q', '検索'], ['type', '種別'], ['answered', '回答'],
     ['important', '重要'], ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source_kind', '出所']]) {
     const value = query.get(key);
@@ -437,7 +440,12 @@ function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
       labels.push(`${label}: ${key === 'target_repo' ? selectedRepository(value) : option ?? value}`);
     }
   }
-  byId('wi-effective-conditions').textContent = `${wiState.displayMode === 'normal' ? '通常表示' : '条件検索'}: ${labels.join('、')}`;
+  const status = byId('wi-effective-conditions');
+  status.textContent = labels.join('、');
+  status.hidden = !labels.length;
+  const copy = byId('copy-all-button');
+  if (labels.length) copy.setAttribute('aria-describedby', 'wi-effective-conditions');
+  else copy.removeAttribute('aria-describedby');
 }
 
 export function setDisplayMode(mode) {

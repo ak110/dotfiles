@@ -179,7 +179,11 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
                 self._status_writer.schedule()
             raise ActionableError(
                 f"停止対象の所有者またはturnが現在の登録簿と一致しないため、現在の記録と結果を保持した: {session_id}",
-                next_action="同じ`session_id`を`show`で再確認し、実行中なら`atk agents wait`で終了を観測する",
+                next_action=(
+                    "同じ`session_id`を`show(verbose=true)`で再確認する。実行中か結果が未回収なら`atk agents wait`で観測する。"
+                    "終了している場合は、保存した待機記録の`result_turns`にある同じ`session_id`の番号を`turn_seq`と比べる。"
+                    "同じturnの保存本文を確認できた場合も、番号や本文を確認できない場合も、記録を残して停止を再試行しない"
+                ),
             )
         return {}
 

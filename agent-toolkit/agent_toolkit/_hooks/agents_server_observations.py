@@ -14,12 +14,13 @@ import os
 import pathlib
 import re
 import secrets
+from collections.abc import Iterator
 
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
 from agent_toolkit._common import agents_server_tools
 
 # 委譲の観測でだけ使う依存（設定・利用枠・pydanticまで読み込む）は、通常のBashのPostToolUseで毎回読み込まない。
-lazy from agent_toolkit._agents_server import launch_prompts, shared_layout, shared_roots, wait_targets
+lazy from agent_toolkit._agents_server import launch_prompts, shared_layout, shared_roots, wait_body_observation, wait_targets
 lazy from agent_toolkit._agents_server import state as _agents_server_state
 lazy from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
 lazy from agent_toolkit._common import delegated_session as _delegated_session
@@ -775,32 +776,36 @@ def session_cwd(state: dict, remote_session_id: str) -> str | None:
     return cwd if isinstance(cwd, str) and _is_nonempty_absolute_cwd(cwd) else None
 
 
-def has_pending_owned_observation(state: object, owner_agent_id: str) -> bool:
+def has_pending_owned_observation(state: object, owner_agent_id: str, *, conversation_id: str | None = None) -> bool:
     if not isinstance(state, dict):
         return False
-    sessions = state.get(_AGENTS_SERVER_SESSION_STATE_KEY)
-    if not isinstance(sessions, dict):
-        return False
-    return any(
-        isinstance(record, dict)
-        and record.get("pending_observation") is True
-        and record.get("owner_agent_id") == owner_agent_id
-        for record in sessions.values()
-    )
+    return next(_pending_owned_observations(state, owner_agent_id, conversation_id), None) is not None
 
 
-def pending_session_ids(state: dict, owner_agent_id: str) -> list[str]:
+def pending_session_ids(state: dict, owner_agent_id: str, *, conversation_id: str | None = None) -> list[str]:
+    return sorted(_pending_owned_observations(state, owner_agent_id, conversation_id))
+
+
+def _pending_owned_observations(state: dict, owner_agent_id: str, conversation_id: str | None) -> Iterator[str]:
     sessions = state.get(_AGENTS_SERVER_SESSION_STATE_KEY)
     if not isinstance(sessions, dict):
-        return []
-    return sorted(
-        session_id
-        for session_id, record in sessions.items()
-        if isinstance(session_id, str)
-        and isinstance(record, dict)
-        and record.get("pending_observation") is True
-        and record.get("owner_agent_id") == owner_agent_id
-    )
+        return
+    for session_id, record in sessions.items():
+        if (
+            not isinstance(session_id, str)
+            or not isinstance(record, dict)
+            or record.get("pending_observation") is not True
+            or record.get("owner_agent_id") != owner_agent_id
+        ):
+            continue
+        reference = record.get("wait_result_run")
+        if (
+            conversation_id
+            and isinstance(reference, dict)
+            and wait_body_observation.was_delivered(conversation_id, session_id, reference)
+        ):
+            continue
+        yield session_id
 
 
 def retained_running_session_ids(state: dict, owner_agent_id: str) -> list[str]:

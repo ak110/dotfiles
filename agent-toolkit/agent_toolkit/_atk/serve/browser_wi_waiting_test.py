@@ -128,7 +128,7 @@ async def test_waiting_keyboard_save_skip_page_boundary_and_last_item(browser_ha
     await playwright.async_api.expect(page.locator("#detail-dialog")).not_to_be_visible()
     assert harness.operations.answer_calls == 1
     await page.get_by_role("radio", name="通常表示", exact=True).check()
-    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_have_text("通常表示: active")
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_be_hidden()
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -29,6 +29,7 @@ from agent_toolkit._agents_server import (
     mcp_transport,
     service_io,
     service_load,
+    service_owner_lookup,
     service_rpc,
     service_transport,
 )
@@ -160,12 +161,16 @@ async def serve_peer(
     coordinator: ServiceCoordinator,
     peer_state: _PeerState,
     workload: service_load.Recorder,
+    *,
+    recovery_only: bool = False,
 ) -> None:
     owned = service_transport.AsyncPeer(peer)
     connection_id = None
     try:
         peer_pid = service_transport.authenticate(peer, server=True)
         payload = await owned.call(service_transport.receive)
+        if recovery_only and (payload.get("kind"), payload.get("operation")) != ("rpc", "recover_owner"):
+            return
         if payload.get("kind") == "rpc":
             workload.ingress_events += 1
             peer_state.pending.discard("handshake")
@@ -302,8 +307,8 @@ async def _rpc(
             result = {"generation": coordinator.generation}
         elif operation == "owns" and isinstance(arguments, dict):
             result = coordinator.owns(arguments["parent"], arguments["session_id"])
-        elif operation in {"public_call", "owned_call"} and isinstance(arguments, dict):
-            caller = _caller(arguments["caller"], allow_detached=operation == "public_call")
+        elif operation in {"public_call", "owned_call", "recover_owner"} and isinstance(arguments, dict):
+            caller = _caller(arguments["caller"], allow_detached=operation in {"public_call", "recover_owner"})
             caller_directories = [
                 directory.resolve() for directory in await run_file_operation(service_transport.namespaces, caller)
             ]
@@ -314,6 +319,8 @@ async def _rpc(
             with runtime_environment.bind(caller):
                 if operation == "owned_call":
                     result = await coordinator.owned_call(arguments["parent"], caller, params)
+                elif operation == "recover_owner":
+                    result = await coordinator.recover_owner(arguments["parent"], caller, params)
                 else:
                     result = (await coordinator.call_tool(None, params)).model_dump(by_alias=True, exclude_none=True)
         elif operation == "projection" and isinstance(arguments, dict):
@@ -395,7 +402,21 @@ async def run(
 
                     managers.observe_load = observe_load
                     runtime = coordinator.bind_runtime(service_io.Runtime(generation, target, resources))
-                    with service_transport.listen(address) as listener, service_io.bind(runtime):
+                    with (
+                        service_transport.listen(address) as listener,
+                        service_io.bind(runtime),
+                        contextlib.ExitStack() as owner_discovery,
+                    ):
+                        owner_socket = service_owner_lookup.socket_path(directory, instance.instance_id)
+                        alternate = None
+                        try:
+                            alternate = owner_discovery.enter_context(service_transport.owner_listener(listener, owner_socket))
+                        except OSError:
+                            _LOG.warning("所有元の補助接続口を作成できません: %s", owner_socket, exc_info=True)
+                        try:
+                            owner_discovery.enter_context(service_owner_lookup.advertise(directory, target, alternate))
+                        except OSError:
+                            _LOG.warning("起動別の所有元を記録できません: %s", instance.instance_id, exc_info=True)
                         coordinator.record_discovery()
                         while not stop.is_set():
                             if coordinator.can_retire():
@@ -446,7 +467,7 @@ async def run(
                                     idle_since = now
                             else:
                                 idle_since = None
-                            accepting = asyncio.create_task(asyncio.to_thread(listener.accept))
+                            accepting = asyncio.create_task(asyncio.to_thread(service_transport.accept_with_origin, listener))
                             stopping = asyncio.create_task(stop.wait())
                             try:
                                 done, _ = await asyncio.wait({accepting, stopping}, return_when=asyncio.FIRST_COMPLETED)
@@ -454,7 +475,7 @@ async def run(
                                     listener.close()
                                     await asyncio.gather(accepting, return_exceptions=True)
                                     break
-                                peer = accepting.result()
+                                peer, recovery_only = accepting.result()
                             except TimeoutError:
                                 continue
                             except BaseException:
@@ -469,7 +490,15 @@ async def run(
                             peer_states[peer] = _PeerState()
                             task = asyncio.create_task(
                                 serve_peer(
-                                    peer, directory, resources, registry, projections, coordinator, peer_states[peer], workload
+                                    peer,
+                                    directory,
+                                    resources,
+                                    registry,
+                                    projections,
+                                    coordinator,
+                                    peer_states[peer],
+                                    workload,
+                                    recovery_only=recovery_only,
                                 )
                             )
                             tasks.add(task)

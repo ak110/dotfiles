@@ -9,7 +9,8 @@
 
 接続の使用順は役割ごとに固定されている。
 委譲先と`orchestrate_model`は全モデル候補のサブスクリプション（Claude委譲先はAPIクレジット→サブスクリプション）を先に試し、どの候補も起動できない時だけ予算内の従量課金APIを使う。
-`cli_model`（`atk wi process-loop`の統括CLI）は、従量課金の週次予算が`unlimited`か残額が半分以上の間は最初から従量課金APIを使い、残額が半分を下回るとサブスクリプションを優先する（週次枠が90%以上にひっ迫した時は予算内の従量課金APIを先頭にする）。
+Claudeの巡回統括は、従量課金を許可しても、サブスクリプションに余裕があればサブスクリプションを先に使う。
+ClaudeとCodexそれぞれの接続順は[接続の使い分け](claude-code-connections.md)を参照する。
 
 従量課金APIは、製品ごとの週次上限（Claudeは`claude_payg_weekly_budget_usd`、Codexは`codex_payg_weekly_budget_usd`）が`0`（既定）の間は使わない。
 それぞれの上限は、その製品の今週の使用額だけと比べる。

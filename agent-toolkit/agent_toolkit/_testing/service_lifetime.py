@@ -71,16 +71,23 @@ def _targets(state_base: Path) -> list[tuple[int, psutil.Process, process_identi
 def _recover(state_base: Path) -> None:
     # pyfltr: allow-comment 転送側とランチャーを先に止め、後続の走査で直前に起動されたサービス本体も検出する。
     for priority in range(3):
-        for order, process, identity in _targets(state_base):
-            if order != priority:
-                continue
-            try:
-                if identity.matches(process):
-                    result = process_tree.stop_tree(process)
-                    if result.residual or result.unresolved:
-                        raise RuntimeError(result.descriptions())
-            except psutil.NoSuchProcess:
-                continue
+        with process_tree.ProcessIdentityPins() as pins:
+            owned = []
+            for order, process, identity in _targets(state_base):
+                if order != priority:
+                    continue
+                try:
+                    if not identity.matches(process):
+                        continue
+                except psutil.NoSuchProcess:
+                    continue
+                if not pins.retain(process):
+                    raise RuntimeError(f"試験用サービスの世代を保持できない: {identity}")
+                owned.append(process)
+            if owned:
+                result = process_tree.stop_tree(None, known=owned, pins=pins)
+                if result.residual or result.unresolved:
+                    raise RuntimeError(result.descriptions())
     remaining = _targets(state_base)
     assert not remaining, f"回収後も試験用サービスが残っている: {[identity for _, _, identity in remaining]}"
 

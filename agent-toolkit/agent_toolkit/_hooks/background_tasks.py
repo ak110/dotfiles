@@ -265,12 +265,16 @@ def pending_async_status(
     `session_state`は省略できない。省くとagents_serverの未回収の終了結果を根拠にした待機を判定できず、
     呼び出し元ごとの付け忘れが待機中のセッションの誤判定になるため、状態を持たない呼び出しは`None`を明示する。
     """
-    cache_key = _pending_cache_key(transcript_path, session_id, background_tasks, session_state)
+    pending_observation = _agents_server_observations.has_pending_owned_observation(
+        session_state, owner_agent_id, conversation_id=session_id
+    )
+    observation_key = owner_agent_id, pending_observation
+    cache_key = (*_pending_cache_key(transcript_path, session_id, background_tasks, session_state), observation_key)
     if cache_key in _PENDING_ASYNC_WORK_CACHE:
         return _PENDING_ASYNC_WORK_CACHE[cache_key]
 
     entries = read_transcript_entries_cached(transcript_path)
-    cache_key = _pending_cache_key(transcript_path, session_id, background_tasks, session_state)
+    cache_key = (*_pending_cache_key(transcript_path, session_id, background_tasks, session_state), observation_key)
     last_tool_use = last_tool_use_block(entries)
     last_async = _last_tool_use_is_async_wait(last_tool_use)
     launched, completed, host_reported_launched = describe_pending_background_entries(
@@ -283,7 +287,6 @@ def pending_async_status(
     unreported_remainder = remainder - host_reported_remainder
     payload_valid, payload_non_teammate, payload_authoritative = _describe_background_tasks(background_tasks)
     queued_notification = _has_queued_task_notification(entries)
-    pending_observation = _agents_server_observations.has_pending_owned_observation(session_state, owner_agent_id)
     pending_sources: list[str] = []
     if payload_non_teammate:
         pending_sources.append("background_tasks")

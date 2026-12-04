@@ -638,7 +638,7 @@ def resolve_item_branches(
     return resolved, commit_branch
 
 
-def read_body_files(paths: list[str]) -> list[str]:
+def read_body_files(paths: list[str], *, option: str = "--body-file") -> list[str]:
     """`--body-file`で指定された各パスの内容を本文として読む。
 
     引用符・改行を含む長文を、シェルの引用規則による解釈を介さずに渡すために使う。
@@ -652,12 +652,12 @@ def read_body_files(paths: list[str]) -> list[str]:
                 bodies.append(stream.read())
         except OSError as error:
             raise WebInputError(
-                f"--body-fileの読み込みに失敗しました: {raw}（{error}）",
-                next_action="--body-fileのパスと読み取り権限を確認して再実行する",
+                f"{option}の読み込みに失敗しました: {raw}（{error}）",
+                next_action=f"{option}のパスと読み取り権限を確認して再実行する",
             ) from error
         except UnicodeDecodeError as error:
             raise WebInputError(
-                f"--body-fileをUTF-8として読めません: {raw}",
+                f"{option}をUTF-8として読めません: {raw}",
                 next_action="本文ファイルをUTF-8で保存し直して再実行する",
             ) from error
     return bodies

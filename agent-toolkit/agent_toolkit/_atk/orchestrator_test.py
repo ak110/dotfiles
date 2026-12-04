@@ -207,7 +207,7 @@ def test_probe_uses_low_tier_model_and_lightweight_startup(
         assert argv[-1] == "可用性の確認"
 
 
-def test_select_available_with_provider_two_pass_payg_for_orchestrate_and_cli_half_budget(
+def test_select_available_with_provider_two_pass_for_orchestrate_and_single_pass_for_cli(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from agent_toolkit._atk import claude_connection, codex_connection  # pylint: disable=import-outside-toplevel
@@ -229,13 +229,13 @@ def test_select_available_with_provider_two_pass_payg_for_orchestrate_and_cli_ha
     sub = claude_connection.Connection(kind="subscription")
     payg = claude_connection.Connection(kind="payg")
 
-    def fake_claude_candidates(_role, env=None, *, cli=False, payg_mode="all"):
+    def fake_claude_candidates(_role, env=None, *, cli=False, payg_mode="all", orchestrator_prefer_payg=None):
         del env, cli
         if payg_mode == "exclude":
             return claude_connection.Candidates(connections=(sub,))
         if payg_mode == "only":
             return claude_connection.Candidates(connections=(payg,))
-        return claude_connection.Candidates(connections=(sub, payg))
+        return claude_connection.Candidates(connections=(payg, sub) if orchestrator_prefer_payg else (sub, payg))
 
     def fake_codex_providers(_env, *, role="orchestrate", payg_mode="all"):
         del role
@@ -247,6 +247,8 @@ def test_select_available_with_provider_two_pass_payg_for_orchestrate_and_cli_ha
 
     monkeypatch.setattr(orchestrator, "_probe_candidate", fake_probe)
     monkeypatch.setattr(claude_connection, "candidates", fake_claude_candidates)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setattr(orchestrator.config_resolution, "claude_cli_subscription_reason", lambda: "sufficient")
     monkeypatch.setattr(codex_connection, "managed", lambda: True)
     monkeypatch.setattr(codex_connection, "orchestrator_providers", fake_codex_providers)
 

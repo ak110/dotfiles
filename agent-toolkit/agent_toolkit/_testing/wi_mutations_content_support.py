@@ -64,7 +64,7 @@ def _prepare_user_comment(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) 
 def _prepare_missing_sections(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
     monkeypatch.setenv("AI_AGENT", "1")
     _write_awi_file(notes, "fb-001.md", body=AGENT_AWI_BODY, source="test")
-    return "fb-001.md", "必須節を持たない本文"
+    return "fb-001.md", "# 題名\n\n必須節を持たない本文"
 
 
 def _prepare_undetermined_cause(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
@@ -75,8 +75,8 @@ def _prepare_undetermined_cause(notes: pathlib.Path, monkeypatch: pytest.MonkeyP
 
 def _prepare_legacy_body(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
     monkeypatch.setenv("AI_AGENT", "1")
-    _write_awi_file(notes, "fb-001.md", body="必須節を持たない旧書式の本文", source="test")
-    return "fb-001.md", "旧書式のまま直した本文"
+    _write_awi_file(notes, "fb-001.md", body="旧書式の本文\n\n## 適用範囲\n\n要求の範囲", source="test")
+    return "fb-001.md", "旧書式のまま直した本文\n\n## 適用範囲\n\n要求の範囲"
 
 
 def _prepare_colloquial_body(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:

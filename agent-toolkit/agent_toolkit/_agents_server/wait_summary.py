@@ -14,7 +14,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import result_projection, resume_waits, state, turn_state
+from agent_toolkit._agents_server import result_projection, resume_waits, state, turn_state, wait_run
 from agent_toolkit._atk import output_file
 from agent_toolkit._common import session_registry
 
@@ -29,7 +29,7 @@ BODY_BUDGET_BYTES = output_file.AUTO_SAVE_THRESHOLD_BYTES
 
 
 _SUMMARY_LEADING_KEYS = ("session_id", "label", "status", "agent_message_path")
-_SUMMARY_EXCLUDED_KEYS = frozenset({"agent_message", "notices"})
+_SUMMARY_EXCLUDED_KEYS = frozenset({"agent_message", "notices", wait_run.SAVED_BODY_RECEIPT_KEY})
 _TERMINAL_STATUS_RE = re.compile(r"\sstatus=([a-z_]+)(?:\s|$)")
 _SUCCESSOR_RE = re.compile(r"前任 (\S+) は後任 (\S+) へ引き継ぎ済み")
 _OVERVIEW_LABEL_CHARS = 40

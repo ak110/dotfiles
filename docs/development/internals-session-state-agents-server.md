@@ -15,7 +15,7 @@
 - `agents_server_sessions`: `session_id`ごとの公開状態および内部状態を保持する。
   生存期間はセッション状態ファイルと同一とする
   - 記録する値: 公開状態として`session_id`、`status`、`kill_requested`、`pending_observation`、`owner_agent_id`、`model_type`、`error`、`agent_message`を保持する。
-    内部状態は`turn_id`と`launcher_agent_id`である。
+    内部状態は`turn_id`、`launcher_agent_id`と、保存が確認できる場合に参照する`wait_result_run`である。
     `pending_observation`は未観測タスクの有無、`owner_agent_id`はそのタスクを発生させた主体、`error`と`agent_message`は終了時のエラーと返却本文を表す。
     `launcher_agent_id`は成功したstartの呼び出し主体を保存し、send_messageでは既存値を保つ。
     旧レコードで欠けていれば所有不明としてcwd回復の対象から除く
@@ -36,6 +36,8 @@
     偽という値は「現時点で未観測のタスクが存在しない」ことを意味するため、新しいタスクを配送した場合は再び真に戻る。
     `owner_agent_id`は次のタスクが発生するまで保持される
   - 利用用途: Stop判定において、`pending_observation`が真であり、かつ`owner_agent_id`がStopを呼び出した主体と一致している記録を未観測警告の対象とする。
+    `atk agents wait`の配送確定後は、同じ会話・子・終了ターンを指す既存のrunと、そのrunに対応する本文が保存先に実在する場合も警告から除外する。
+    runの参照自体は回収の確定を表さず、runや本文が欠ける場合、違う会話へ配送された場合、または次のターンが始まっている場合は警告を残す。
     観測を試みた後の継続は後掲「待機の継続」で別に判定する。
     CLI待機中については、ルートセッションが所有する待機権限が有効であることをStop hookが確認し、警告から除外する。
     現在のセッションがagents_serverのClaude・Codex委譲先である場合に限り、返却の検査と同じ定義で認める最後の行の`待機中:`が指すセッションも、そのStopの判定だけで除外する。

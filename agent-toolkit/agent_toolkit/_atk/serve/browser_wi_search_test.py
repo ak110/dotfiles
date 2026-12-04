@@ -320,8 +320,10 @@ async def test_terminal_rows_are_muted_but_keep_their_status_and_action(
     await _open_filters(page)
     muted = page.locator('[data-terminal="true"] .entry-select[data-key^="muted-"]')
     await playwright.async_api.expect(muted).to_have_count(2)
-    awaiting = await page.locator(".unanswered-badge").count()
-    await playwright.async_api.expect(page.locator("#entry-count")).to_contain_text(f"未回答の質問 {awaiting}件")
+    await playwright.async_api.expect(page.get_by_text(re.compile(r"^表示中: \d+件"))).to_have_count(0)
+    await playwright.async_api.expect(
+        page.get_by_role("row", name=re.compile(r"^muted-inbox\.md.*unanswered")).get_by_text("unanswered", exact=True)
+    ).to_be_visible()
     for state in ("adopted", "rejected"):
         row = muted.filter(has_text=f"muted-{state}.md")
         await playwright.async_api.expect(row).to_be_visible()
@@ -394,7 +396,7 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{old_name}"]')).to_be_visible()
     await page.get_by_role("radio", name="通常表示", exact=True).check()
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
-    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_have_text("通常表示: active")
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_be_hidden()
     await page.get_by_role("radio", name="条件検索", exact=True).check()
     await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{old_name}"]')).to_be_visible()
     await page.get_by_role("button", name="今すぐ同期", exact=True).click()
@@ -625,7 +627,7 @@ async def test_period_filter_is_applied_only_in_search(browser_harness: _Browser
     await playwright.async_api.expect(period).to_have_value("all")
     await playwright.async_api.expect(rows.filter(has_text=names[20])).to_have_count(1)
     await playwright.async_api.expect(rows.filter(has_text=names[1])).to_have_count(1)
-    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("全期間")
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).not_to_contain_text("全期間")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -658,7 +660,7 @@ async def test_empty_list_limited_by_period_offers_all_periods(browser_harness: 
     await playwright.async_api.expect(page.locator("#entry-list .entry-select").filter(has_text=old_name)).to_have_count(1)
     await playwright.async_api.expect(page.locator("#period-filter")).to_have_value("all")
     await playwright.async_api.expect(page.locator("#state-filter")).to_have_value(state)
-    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("全期間")
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).not_to_contain_text("全期間")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -724,7 +726,7 @@ async def test_work_item_filter_fit_order_and_computed_contrast(
         const values = [luminance(first), luminance(second)].sort((a, b) => b - a);
         return (values[0] + 0.05) / (values[1] + 0.05);
       };
-      const secondary = document.querySelector('#entry-count');
+      const secondary = document.querySelector('#wi-state-counts');
       const search = document.querySelector('#search-input');
       const row = document.querySelector('#entry-list .entry-select');
       return {

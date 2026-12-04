@@ -57,6 +57,7 @@ class RunRecord(pydantic.BaseModel):
     weekly_slot: str | None = None
     isolated_private_notes: pathlib.Path | None = None
     executor: session_registry.ProcessIdentity | None = None
+    launch_deferred: bool = False
     status: Literal["running", "interrupted", "completed"] = "interrupted"
 
 
@@ -88,7 +89,11 @@ def load(run_id: str) -> RunRecord:
 def save(record: RunRecord) -> None:
     path = _path(record.input.run_id)
     path.parent.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
-    exclude = {"isolated_private_notes"} if record.isolated_private_notes is None else None
+    exclude = set()
+    if record.isolated_private_notes is None:
+        exclude.add("isolated_private_notes")
+    if not record.launch_deferred:
+        exclude.add("launch_deferred")
     atomic_write(path, record.model_dump_json(exclude=exclude) + "\n", fsync=True)
 
 
@@ -97,6 +102,15 @@ def mark_completed(run_id: str) -> None:
     if re.fullmatch(_RUN_ID_PATTERN, run_id) is not None and _path(run_id).is_file():
         record = load(run_id)
         RecordWriter(record).finish(record.remaining, completed=True)
+
+
+def load_if_present(run_id: str) -> RunRecord | None:
+    if re.fullmatch(_RUN_ID_PATTERN, run_id) is None:
+        return None
+    try:
+        return load(run_id)
+    except FileNotFoundError:
+        return None
 
 
 def sweep_records(*, cutoff: float) -> set[pathlib.Path]:
@@ -130,6 +144,11 @@ class RecordWriter:
     def __init__(self, record: RunRecord) -> None:
         self.record = record
         self._lock = threading.Lock()
+
+    def defer_launch(self, *, session_id: str | None) -> None:
+        with self._lock:
+            self.record = self.record.model_copy(update={"launch_deferred": True, "session_id": session_id})
+            save(self.record)
 
     @contextlib.contextmanager
     def running(

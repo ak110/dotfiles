@@ -88,8 +88,10 @@ def _continuation_owned(payload: dict) -> bool:
     return _delegated_session.is_delegated(os.environ) and not is_antigravity_payload(payload)
 
 
-def _observation_status(state: dict, owner_agent_id: str) -> tuple[list[str], list[str], dict[str, tuple[int, int]]]:
-    pending_session_ids = _observations.pending_session_ids(state, owner_agent_id)
+def _observation_status(
+    state: dict, owner_agent_id: str, session_id: str
+) -> tuple[list[str], list[str], dict[str, tuple[int, int]]]:
+    pending_session_ids = _observations.pending_session_ids(state, owner_agent_id, conversation_id=session_id)
     continued = _observations.retained_running_session_ids(state, owner_agent_id)
     pending_session_ids = sorted(set(pending_session_ids) | set(continued))
     sessions = state.get("agents_server_sessions")
@@ -106,7 +108,7 @@ def _observation_status(state: dict, owner_agent_id: str) -> tuple[list[str], li
 
 
 def outstanding_before_completion(session_id: str, owner_agent_id: str) -> str | None:
-    pending, _, awaiting = _observation_status(read_state(session_id), owner_agent_id)
+    pending, _, awaiting = _observation_status(read_state(session_id), owner_agent_id, session_id)
     if not pending and not awaiting:
         return None
     return outstanding_delegates(pending, {child: seconds for child, (_, seconds) in awaiting.items()})
@@ -114,7 +116,7 @@ def outstanding_before_completion(session_id: str, owner_agent_id: str) -> str |
 
 def compact_wait_notice(session_id: str, owner_agent_id: str) -> str:
     """圧縮後に、自分の待機と他の主体の待機を取り違えないようにする。"""
-    pending, _, awaiting = _observation_status(read_state(session_id), owner_agent_id)
+    pending, _, awaiting = _observation_status(read_state(session_id), owner_agent_id, session_id)
     if not pending and not awaiting:
         return ""
     wait_targets = [identifier for identifier in pending if identifier not in awaiting]
@@ -222,7 +224,7 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
 
     owner_agent_id = resolve_hook_agent_id(payload)
     state = read_state(session_id)
-    pending_session_ids, continued, awaiting = _observation_status(state, owner_agent_id)
+    pending_session_ids, continued, awaiting = _observation_status(state, owner_agent_id, session_id)
     sessions = state.get("agents_server_sessions")
     if not pending_session_ids and not awaiting:
         if isinstance(sessions, dict) and any(

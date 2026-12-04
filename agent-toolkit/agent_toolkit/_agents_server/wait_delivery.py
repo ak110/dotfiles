@@ -11,7 +11,7 @@ import sys
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Literal, Protocol
 
-from agent_toolkit._agents_server import result_projection, shared_layout, state, wait_run, wait_summary
+from agent_toolkit._agents_server import result_projection, shared_layout, state, wait_body_observation, wait_run, wait_summary
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import delegated_session, private_directory, process_loop_session, session_state
 from agent_toolkit._common.json_lines import split_lines
@@ -46,12 +46,6 @@ SAVED_RESULT_NEXT_ACTION = (
 )
 
 
-_BODY_DIRECTORY_NAME = "agents-wait"
-"""結果本文のファイルを置くディレクトリ名。  pyfltr: allow-comment
-
-会話が分かる場合はセッションのmanaged-tempの直下に固定し、後続の入力へパスで渡す。"""
-
-
 class BodyFileWriter:
     def __init__(self) -> None:
         self._directory: pathlib.Path | None = None
@@ -60,10 +54,10 @@ class BodyFileWriter:
         if self._directory is None:
             session_id = delegated_session.current_conversation_session_id(os.environ)
             if session_id:
-                directory = _managed_temp.resolve_session_temp(session_id) / _BODY_DIRECTORY_NAME
+                directory = _managed_temp.resolve_session_temp(session_id) / wait_body_observation.BODY_DIRECTORY
                 directory.mkdir(mode=private_directory.MODE, exist_ok=True)
             else:
-                directory = _managed_temp.create_managed_temp(_BODY_DIRECTORY_NAME)
+                directory = _managed_temp.create_managed_temp(wait_body_observation.BODY_DIRECTORY)
             self._directory = directory
         return self._directory
 
@@ -246,9 +240,15 @@ def publish(
     if not isinstance(value, wait_run.RunningRun):
         raise WaitStateReadError(f"公開する待機runがrunningではありません: {run_path}")
     published = value.publish(
-        _without_bodies(output, stream), code, stream, result_turns=result_turns, retain_for_handoff=retain_for_handoff
+        _without_bodies(output, stream, recipient_session_id, result_turns or {}),
+        code,
+        stream,
+        result_turns=result_turns,
+        retain_for_handoff=retain_for_handoff,
     )
     write_record(run_path, published.model_dump(exclude_unset=True))
+    if stream == "stdout" and code == 0:
+        wait_body_observation.remember_run(recipient_session_id, run_path, published.output, published.result_turns)
     rows = print_output(output, stream, run_path=run_path, offer_receipt=code == 0)
     write_record(run_path, published.deliver(continuable=continuable).model_dump(exclude_unset=True))
     _remember_progress_receipts(recipient_session_id, run_path, rows, code)
@@ -278,6 +278,8 @@ def consume(
     if value is None:
         return fail(f"先行する待機の結果記録を読めません: {run_path}", 8, next_action=PRECEDING_WAIT_NEXT_ACTION)
     if isinstance(value, (wait_run.ForegroundDeliveredRun, wait_run.ConsumedRun)):
+        if value.stream == "stdout" and value.exit_code == 0:
+            wait_body_observation.remember_run(recipient_session_id, run_path, value.output, value.result_turns)
         consumed: dict[str, Any] = {"status": "consumed", "run_id": value.run_id, "next_action": _CONSUMED_NEXT_ACTION}
         recovery = saved_wait_recovery(run_path)
         if recovery["status"] == "available":
@@ -292,22 +294,28 @@ def consume(
         return fail(f"先行する待機の終了時の結果が公開されていません: {run_path}", 8, next_action=PRECEDING_WAIT_NEXT_ACTION)
     output = value.output
     withheld = False
-    if value.stream == "stdout" and may_collect is not None:
+    if value.stream == "stdout":
         retained = []
         for line in split_lines(output):
             if not line.strip():
                 continue
             row = json.loads(line)
             identifier = row.get("session_id") if isinstance(row, dict) else None
-            if isinstance(identifier, str) and not may_collect(identifier):
+            if isinstance(identifier, str) and may_collect is not None and not may_collect(identifier):
                 withheld = True
             else:
+                if isinstance(row, dict) and isinstance(receipt := row.get(wait_run.SAVED_BODY_RECEIPT_KEY), dict):
+                    if receipt.get("recipient") != recipient_session_id:
+                        row.pop(wait_run.SAVED_BODY_RECEIPT_KEY)
+                    line = json.dumps(row, ensure_ascii=False, separators=(",", ":"))
                 retained.append(line)
         output = "\n".join(retained)
+    consumed_run = value.model_copy(update={"output": output}).consume()
+    if value.stream == "stdout" and value.exit_code == 0:
+        wait_body_observation.remember_run(recipient_session_id, run_path, consumed_run.output, value.result_turns)
     rows = print_output(
         _public_wait_output(output, value.stream), value.stream, run_path=run_path, offer_receipt=value.retain_for_handoff
     )
-    consumed_run = value.model_copy(update={"output": output}).consume()
     write_record(run_path, consumed_run.model_dump(exclude_unset=True))
     _remember_progress_receipts(recipient_session_id, run_path, rows, value.exit_code)
     if not withheld and not value.retain_for_handoff:
@@ -324,12 +332,13 @@ def _public_wait_output(output: str, stream: str | None) -> str:
     )
 
 
-def _without_bodies(output: str, stream: str) -> str:
+def _without_bodies(output: str, stream: str, recipient: str | None, turns: dict[str, int]) -> str:
     if stream == "stderr":
         return output
     rows = [json.loads(line) for line in split_lines(output) if line.strip()]
     for row in rows:
         if isinstance(row.get("agent_message_path"), str):
+            wait_body_observation.add_receipt(row, recipient, turns)
             row.pop("agent_message", None)
     return "\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in rows)
 

@@ -16,6 +16,7 @@ from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
 
 
 def _entry_path(root: pathlib.Path, filename: str) -> pathlib.Path:
@@ -55,7 +56,10 @@ _FREE_FORM_UWI = (
 )
 
 
-_AGENT_AWI = "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: session-review\n---\n\n変更操作の対象\n"
+_AGENT_AWI = (
+    "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: session-review\n---\n\n"
+    f"# 変更操作の対象\n\n{AGENT_AWI_SECTIONS}\n"
+)
 
 
 _SELF_WRITE_WARNINGS = ("外部で項目が更新されました", "削除されたため表示できません")
