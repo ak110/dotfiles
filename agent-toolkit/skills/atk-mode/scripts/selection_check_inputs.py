@@ -56,6 +56,7 @@ class Result(NamedTuple):
     key: str
     executed: bool
     diagnostics: tuple[str, ...]
+    missing: tuple[str, ...] = ()
 
 
 class CheckRun:
@@ -79,7 +80,7 @@ class CheckRun:
                 if missing:
                     prefix = f"{job.subject}: " if job.subject else ""
                     message = f"{prefix}検査を省略（{check.label}）: {'・'.join(missing)}を読めない"
-                    result = Result(check.key, False, (message,))
+                    result = Result(check.key, False, (message,), tuple(missing))
                 else:
                     try:
                         messages = job.validate()

@@ -288,7 +288,9 @@ def compact_selection(
     names: set[str] | None = None,
 ) -> tuple[dict[str, object], int]:
     run = CheckRun()
-    facts = {row["filename"]: row for row in candidates}
+    facts: dict[str, dict[str, typing.Any]] = {}
+    for row in candidates:
+        facts.setdefault(row["filename"], row)
     unique = len(facts) == len(candidates)
     document = judgments if isinstance(judgments, dict) else {}
     no_document = () if isinstance(judgments, dict) else ("判断入力の写像",)
@@ -311,12 +313,11 @@ def compact_selection(
         "candidate-uniqueness": [Call(partial(_error_if, not unique, "対象系統の候補に同じWIが複数ある"))],
     }
     deps = {name: (row.get("depends_on", []), row.get("prerequisites", ())) for name, row in facts.items()}
-    errors = run.evaluate(top)
-    wait_errors = run.evaluate(_publication_checks(waiting, deps, no_document))
-    errors.extend(wait_errors)
+    wait_checks, readable_waits = _publication_input(waiting, deps, no_document)
+    errors = run.evaluate({**top, **wait_checks})
     scope, placed, satisfied = (
-        candidate_scope({name: row.get("prerequisites", ()) for name, row in facts.items()}, waiting, existing, names)
-        if not wait_errors and unique
+        candidate_scope({name: row.get("prerequisites", ()) for name, row in facts.items()}, readable_waits, existing, names)
+        if readable_waits is not None
         else (None, {}, set())
     )
     wi_checks, readable, complete = _wi_checks(items, scope, placed)
@@ -424,9 +425,9 @@ def _graph_errors(
     return []
 
 
-def _publication_checks(
+def _publication_input(
     waiting: object, dependencies: Mapping[str, tuple[object, Sequence[str]]], unavailable: Collection[str] = ()
-) -> dict[str, list[Call]]:
+) -> tuple[dict[str, list[Call]], dict[str, list[str]] | None]:
     checks = _grouped_checks(("waiting-shape", "waiting-first", "waiting-second"))
     checks["waiting-shape"].append(
         Call(
@@ -434,36 +435,40 @@ def _publication_checks(
             unavailable,
         )
     )
-    if not isinstance(waiting, dict):
+    if not isinstance(waiting, dict) or unavailable:
         for key in ("waiting-first", "waiting-second"):
             checks[key].append(Call(lambda: None, ("公開待ちの写像",)))
-        return checks
-    if unavailable:
-        for key in ("waiting-first", "waiting-second"):
-            checks[key].append(Call(lambda: None, ("公開待ちの写像",)))
-        return checks
+        return checks, None
+    effective: dict[str, list[str]] = {}
+    complete = True
     for name, prerequisites in waiting.items():
-        actual = dependencies.get(name)
+        actual = dependencies.get(name) if isinstance(name, str) else None
         message = f"{name}: 公開待ちには元WIの未成立の依存先だけを指定する"
         declared, internal = actual if actual is not None else ([], ())
-        invalid_declared = not is_string_list(declared)
-        readable = is_string_list(prerequisites) and bool(prerequisites)
-        pending = [] if not readable else typing.cast(list[str], prerequisites)
-        allowed = (declared or internal) if not invalid_declared else ()
-        errors = [message] if actual is None or not readable else []
-        if invalid_declared:
+        source_readable = is_string_list(declared)
+        pending = prerequisites if is_string_list(prerequisites) else None
+        allowed = (declared or internal) if source_readable else ()
+        errors = [message] if actual is None or not pending else []
+        if not source_readable:
             errors.append(f"{name}: 元WIのdepends_onをファイル名のリストへ直す")
-        checks["waiting-first"].append(Call(lambda messages=errors: messages, (), name))
+        checks["waiting-first"].append(Call(lambda messages=errors: messages, (), str(name)))
         missing = (
-            *(("公開待ちの依存列",) if not readable else ()),
-            *(("候補原本の依存",) if invalid_declared else ()),
+            *(("公開待ちの依存列",) if pending is None else ()),
+            *(("候補原本の依存",) if not source_readable else ()),
         )
-        checks["waiting-second"].append(Call(partial(_error_if, not set(pending) <= set(allowed), message), missing, name))
-    return checks
+        invalid = pending is not None and not set(pending) <= set(allowed)
+        checks["waiting-second"].append(Call(partial(_error_if, invalid, message), missing, str(name)))
+        if actual is not None:
+            if missing:
+                complete = False
+            elif pending and not invalid:
+                effective[name] = pending
+    return checks, effective if complete else None
 
 
 def publication_waits(waiting: object, dependencies: Mapping[str, tuple[object, Sequence[str]]]) -> dict[str, list[str]]:
-    errors = CheckRun().evaluate(_publication_checks(waiting, dependencies))
+    checks, _ = _publication_input(waiting, dependencies)
+    errors = CheckRun().evaluate(checks)
     if errors:
         raise ValueError("\n".join(dict.fromkeys(errors)))
     return typing.cast(dict[str, list[str]], waiting)
