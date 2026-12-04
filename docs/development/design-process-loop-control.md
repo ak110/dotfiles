@@ -87,7 +87,8 @@ WIを調査した時点の後に交代と所有の引き取りが統合され、
 起動コマンド（前景の`atk wi process-loop`。交代をまたいで動き続ける）は、60秒ごとに観測して「次の処理」を求める。
 判定は`agent-toolkit/agent_toolkit/_atk/wi/process_loop_schedule.py`の時計を差し替えられる関数に置く。
 項目は区切り（rotate）、公開（publish）、リリース判定（release_check）、公開時と稼働時のバージョンの不一致（version_mismatch）、新着のWI（new_work）である。
-閾値（3時間、20時間、10件、2時間30分、30分）は従来の値を変えていない。
+閾値（3時間、20時間、10件、2時間30分）は従来の値を変えていない。
+release_checkは2026年12月4日に30分ごとの判定から、定時の便（8:00・12:00・17:00、締切は各1時間前）と、優先区分urgentのWIが未リリースの時の緊急便へ変えた（[release branchの設計](design-release-branches.md)）。
 配送は起動入力、PostToolUseの制御通知（`abort`・`instruct`と同じ経路）、統括が実行した`atk agents wait`の`status: process_loop_signal`の行、配下が無い時の待機`atk wi process-loop wait`の4経路である。
 同じ項目は会話ごとに1回だけ届ける。
 起動コマンドが統括の会話の外で行う仕事は次のとおりである。

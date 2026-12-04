@@ -38,7 +38,7 @@ jobs:
         id: owner
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_PULL_REQUEST: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'develop' && github.base_ref == 'master'
+          RELEASE_PULL_REQUEST: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/') && github.base_ref == 'master'
             }}
         shell: bash
         run: python3 scripts/ci_owner.py
@@ -397,7 +397,7 @@ jobs:
   statusline-version:
     name: statusline-version
     needs: plugin-version
-    if: always() && ((github.event_name == 'pull_request' && github.base_ref == 'master') || (github.event_name == 'push' && github.ref == 'refs/heads/develop'))
+    if: always() && ((github.event_name == 'pull_request' && github.base_ref == 'master') || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/release/'))))
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -502,7 +502,7 @@ jobs:
           ${{ fromJSON((github.event_name == 'pull_request' ||
           github.ref == 'refs/heads/develop' ||
           github.ref == 'refs/heads/master' ||
-          startsWith(github.ref, 'refs/heads/hotfix/')) &&
+          startsWith(github.ref, 'refs/heads/release/')) &&
           '["1/2", "2/2"]' || '["1/1"]') }}
     container:
       image: ghcr.io/ak110/pyfltr:latest

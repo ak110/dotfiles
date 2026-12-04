@@ -27,7 +27,7 @@ def test_required_check_result(
     environment = {
         **host_environ(),
         "OWNS": owns,
-        "OWNER_REASON": "同期pushの非所有run",
+        "OWNER_REASON": "release PRの非所有run",
         "NEEDS": json.dumps({"common-ci-owner": {"result": "success"}, job: {"result": result}}),
         "PYTHONIOENCODING": "utf-8",
     }
@@ -99,14 +99,14 @@ def _workflow_job_names() -> set[str]:
     ],
 )
 def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, evidence: str) -> None:
-    project, second = "example/dotfiles", "develop-sha"
+    project, second = "example/dotfiles", "release-sha"
     run = {
         "id": 21,
         "run_attempt": 2,
         "status": "completed",
         "conclusion": "success",
         "head_sha": second,
-        "head_branch": "develop",
+        "head_branch": "release/2026-12-05-08",
         "event": "push",
         "head_repository": {"full_name": project},
         "html_url": "https://example.org/actions/runs/21",
@@ -184,7 +184,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
 
     def pages(path: str, key: str) -> list[dict[str, Any]]:
         if key == "workflow_runs":
-            assert path.startswith(f"repos/{project}/actions/workflows/ci.yaml/runs?branch=develop&event=push&")
+            assert path.startswith(f"repos/{project}/actions/workflows/ci.yaml/runs?event=push&")
             assert f"head_sha={second}" in path
             return [run]
         assert path == f"repos/{project}/actions/runs/21/attempts/2/jobs?per_page=100"
@@ -219,8 +219,8 @@ def test_master_ci_reuse_requires_a_same_tree_two_parent_merge(
     commit_all(repository, "initial")
     base = run_git(repository, "branch", "--show-current").stdout.strip()
     run_git(repository, "switch", "-c", "for-ci")
-    (repository / "tracked").write_text("develop\n", encoding="utf-8")
-    commit_all(repository, "develop")
+    (repository / "tracked").write_text("release\n", encoding="utf-8")
+    commit_all(repository, "release")
     second = run_git(repository, "rev-parse", "HEAD").stdout.strip()
     if case != "single-parent":
         run_git(repository, "switch", base)
@@ -233,12 +233,12 @@ def test_master_ci_reuse_requires_a_same_tree_two_parent_merge(
         commit_all(repository, "merge")
     queried = []
 
-    def runs(_repository: str, _branch: str, sha: str) -> list[dict[str, Any]]:
+    def runs(_repository: str, sha: str) -> list[dict[str, Any]]:
         queried.append(sha)
         return []
 
     output = _owner_input(tmp_path, monkeypatch, run_git(repository, "rev-parse", "HEAD").stdout.strip())
-    monkeypatch.setattr(ci_owner, "_matching_push_runs", runs)
+    monkeypatch.setattr(ci_owner, "_release_push_runs", runs)
     ci_owner.main()
     assert output.read_text(encoding="utf-8").splitlines()[0] == "owns=true"
     assert queried == ([second] if case == "same-tree" else [])

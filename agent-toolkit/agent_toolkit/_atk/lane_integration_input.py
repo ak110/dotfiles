@@ -640,22 +640,26 @@ def assert_integration_tree(
             raise ValueError(f"worktreeとbranchの登録が所有記録と異なる: {tree}")
         if tree == target and not target_state:
             continue
-        if has_worktree_changes(tree):
-            raise ValueError(f"統合作業ツリーに未commitまたは未追跡の変更がある: {tree}")
-        for name in (
-            "rebase-merge",
-            "rebase-apply",
-            "MERGE_HEAD",
-            "CHERRY_PICK_HEAD",
-            "REVERT_HEAD",
-            "index.lock",
-            "HEAD.lock",
-            f"refs/heads/{expected}.lock",
-        ):
-            if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
-                raise ValueError(f"Gitの中断状態がある: {tree}: {name}")
+        assert_quiescent_tree(tree, expected)
     _wait_for_packed_refs(pathlib.Path(record["common_dir"]) / "packed-refs.lock")
     return worktree
+
+
+def assert_quiescent_tree(tree: pathlib.Path, branch: str) -> None:
+    if has_worktree_changes(tree):
+        raise ValueError(f"統合作業ツリーに未commitまたは未追跡の変更がある: {tree}")
+    for name in (
+        "rebase-merge",
+        "rebase-apply",
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "index.lock",
+        "HEAD.lock",
+        f"refs/heads/{branch}.lock",
+    ):
+        if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
+            raise ValueError(f"Gitの中断状態がある: {tree}: {name}")
 
 
 def plan_check_location(argv: list[str], cwd: pathlib.Path, common_dir: str) -> tuple[list[str], pathlib.Path]:

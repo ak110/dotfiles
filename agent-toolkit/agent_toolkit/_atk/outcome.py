@@ -107,7 +107,7 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk lane create",
         "atk lane delete",
         "atk lane integrate",
-        "atk lane integrate-publication",
+        "atk lane merge-release",
         "atk lane verify-project",
         "atk lane recover",
         "atk trial-worktree create",
