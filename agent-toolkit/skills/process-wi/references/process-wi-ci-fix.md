@@ -60,6 +60,7 @@ push、監視、証拠の保存はpublish-changesに従う。
    CI対応レビュー指摘管理表の作成・更新・保存は、`exec-review`を起動する場合だけ行う。
    - 起動は`exec-review`の役割文書（委譲元向け）に従う。
      処理対象WI一覧があれば`レビュー基準: 計画`でその実パスを、無ければ`レビュー基準: CI記録`で7項目、`修正系列の開始時のHEAD`、`原因commitOID`を渡す。
+     どちらの基準でも、同じ系列の表を参照して、exec-reviewの「ラウンド番号の保持先」で`round`を決める。
      CI記録を基準に含めるときは、exec-reviewの`review_contract`の生成に従い、CI記録の認可範囲と原因commitの親からの変更を条項にして`review_contract`へ渡す。
    - `修正系列の開始時のHEAD`は系列の開始時点のHEADの7文字以上の一意な短縮OIDで、系列の間は変えない。
      `原因commitOID`は今回の原因commitの7文字以上の一意な短縮OIDで、再帰的なCI失敗では7項目と同時に更新する。

@@ -54,8 +54,20 @@ def test_marked_exempt_unmarked_user_and_uwi_entries_pass(repo: tuple[pathlib.Pa
     assert not errors, errors
 
 
-def test_unmarked_detail_target_is_rejected(repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path) -> None:
-    errors, _warnings = _check(repo, tmp_path, (_MARKED, _UNMARKED))
+@pytest.mark.parametrize("retired_detail", [{}, {"詳細化要否": "詳細化なし", "計画要否": "計画なし"}])
+def test_unmarked_detail_target_is_rejected(
+    repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path, retired_detail: dict[str, str]
+) -> None:
+    names = (_MARKED, _UNMARKED)
+    selected = tmp_path / "selection.yaml"
+    selected.write_text(
+        yaml.safe_dump(
+            {"選定": [{"WI": name, "レーン": "lane-01", **retired_detail} for name in names]},
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+    errors, _warnings = _check(repo, tmp_path, names, selection_file=selected, lane="lane-01")
     assert any("詳細化済みの印が無い" in error and _UNMARKED in error for error in errors), errors
     assert not any(_MARKED in error for error in errors), errors
 
@@ -155,7 +167,7 @@ def test_cli_compares_added_wi_with_lane_selection(
     selection = work_dir / "selection.yaml"
     selection.write_text(
         yaml.safe_dump(
-            {"選定": [{"WI": wi, "レーン": "lane-01", "詳細化要否": "詳細化なし"} for wi in (_MARKED, _UWI)]},
+            {"選定": [{"WI": wi, "レーン": "lane-01"} for wi in (_MARKED, _UWI)]},
             allow_unicode=True,
         ),
         encoding="utf-8",

@@ -268,6 +268,30 @@ def test_recheck_and_add_reject_round_before_verdict_only_round(tmp_path: pathli
     assert table.summary(path, 3).get("unanswered_count") == 1
 
 
+def test_public_summary_uses_verdict_only_round_to_start_the_next_review(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "plan.exec-review.tsv"
+    table.add(path, "4", _TRACK, "module.py:10", review_bodies.issue_body("前回の指摘", "新しい変更"), "仕様")
+    table.record_decision(path, 1, repair_decision())
+    table.respond(path, "", "", "", "", review_bodies.response_body("直した"), "", row_id=1)
+    assert _cli_recheck(tmp_path, path, 1, "5", "完了") == 0
+    capsys.readouterr()
+    before = path.read_bytes()
+    with pytest.raises(SystemExit) as returned:
+        atk.main(["review-table", "show", str(path), "--format=summary"], home=tmp_path)
+    assert returned.value.code == 0
+    numbers = json.loads(capsys.readouterr().out)
+    assert numbers == {"current_round": 5, "next_round": 6}
+    assert path.read_bytes() == before
+    received_round = str(numbers["next_round"])
+    issue = review_bodies.issue_body("今回の指摘", "新しい変更")
+    assert _cli_add(tmp_path, path, received_round, "module.py:20", issue) == 0
+    assert _cli_add(tmp_path, path, received_round, "module.py:30", issue) == 0
+    assert table.summary(path, 6)["current_round"] == 6
+    assert table.summary(path, 6)["total_count"] == 2
+
+
 def test_respond_rejects_changes_after_recheck_verdict(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "plan.exec-review.tsv"
     _answered_round_one(path)

@@ -39,6 +39,7 @@ lazy from agent_toolkit._atk import lane_cleanup, lane_records, status_resources
 lazy from agent_toolkit._common import markdown_headings
 lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
 lazy from agent_toolkit._hooks import work_contract
+lazy from agent_toolkit._hooks.delivered_repost_gate import deferred_throughput_notice
 lazy from agent_toolkit._hooks.notice_render import new_wi_progress, progress_self_check
 lazy from agent_toolkit._hooks.notice_text import (
     PROGRESS_SELF_CHECK_DELEGATED,
@@ -513,15 +514,21 @@ def report_notice(payload: dict) -> str:
 
 def _contract_notice(session_id: str, *, include_corrections: bool) -> str:
     path = work_contract.record_path(session_id)
-    if path is None:
-        return ""
-    try:
-        body = path.read_text(encoding="utf-8")
-    except OSError, UnicodeError:
-        return f"\n未処理の是正は未確認。作業契約を読み直す: {path}\n" if include_corrections else ""
-    warning = work_contract.length_notice(path, body)
-    text = f"\n{warning}" if warning else ""
-    return text + (_corrections_notice(body, path) if include_corrections else "")
+    paths = work_contract.owned_contract_paths(session_id)
+    texts = []
+    for candidate in ([path] if path is not None else []) + sorted(paths - {path}):
+        check_corrections = include_corrections and candidate == path
+        try:
+            body = candidate.read_text(encoding="utf-8")
+        except OSError, UnicodeError:
+            if check_corrections:
+                texts.append(f"\n未処理の是正は未確認。作業契約を読み直す: {path}\n")
+            continue
+        if warning := work_contract.length_notice(candidate, body):
+            texts.append(f"\n{warning}")
+        if check_corrections:
+            texts.append(_corrections_notice(body, candidate))
+    return "".join(texts)
 
 
 def _corrections_notice(body: str, path: pathlib.Path) -> str:
@@ -586,7 +593,7 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
         finish_notice(session_id, agent_id, reservation, delivered=False, checked=True)
         return None
     _notice.stage_delivery(text, session_id, STATE_KEY, agent_id, reservation, effect="progress")
-    return text
+    return "\n".join(filter(None, (text, deferred_throughput_notice(payload))))
 
 
 def finish_notice(session_id: str, agent_id: str, reservation: str, *, delivered: bool, checked: bool = False) -> None:

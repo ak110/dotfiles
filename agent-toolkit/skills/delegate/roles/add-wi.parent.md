@@ -19,7 +19,7 @@ WIの起草と保存を独立した担当に任せ、委譲元が要求の確定
 ## 入力
 
 <!-- input-contract:add-wi:start -->
-<!-- 生成元: skills/delegate/roles/add-wi.subagent.mdのrequired_inputs・optional_inputs。手動編集しない。 -->
+<!-- 生成元: skills/delegate/roles/add-wi.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
 役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
 起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
@@ -30,6 +30,11 @@ WIの起草と保存を独立した担当に任せ、委譲元が要求の確定
 
 - 必須入力名: `投入する要求`、`引き継ぎ記録先`
 - 任意入力名: `投入経路`
+
+- 定型の継続指示（`send_message`）:
+  - `保存開始`
+    - 必須: `要求識別子`
+    - 任意: なし
 
 <!-- input-contract:add-wi:end -->
 

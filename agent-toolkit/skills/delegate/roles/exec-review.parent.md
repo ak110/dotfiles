@@ -13,7 +13,7 @@
 ## 入力
 
 <!-- input-contract:exec-review:start -->
-<!-- 生成元: skills/delegate/roles/exec-review.subagent.mdのrequired_inputs・optional_inputs。手動編集しない。 -->
+<!-- 生成元: skills/delegate/roles/exec-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
 役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
 起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
@@ -26,6 +26,11 @@
 - 任意入力名: `計画`、`CI記録`、`WI記録`、`review_contract`、`評価用WI原本`、`修正系列の開始時のHEAD`、`原因commitOID`、`開始時のHEAD`
 - 任意入力名: `対象HEAD`、`レーン識別子`、`レビュー種別`、`round`、`対象ファイル限定`、`Git管理外の変更`、`前回確認版`、`担当モデル`、`rewrite_map`
 - 任意入力名: `受理済みの完成条件証拠`、`検証結果の返却原本`
+
+- 定型の継続指示（`send_message`）:
+  - `再レビューせよ`
+    - 必須: `round`
+    - 任意: `対象HEAD`、`review_contract`、`rewrite_map`、`検証結果の返却原本`
 
 <!-- input-contract:exec-review:end -->
 
@@ -47,7 +52,7 @@
 レーンに属さない起動は指定した名前を使う。
 
 - 起動の入力を決める前は「起動」、返却を受領する前は「完成条件証拠の受領確認」、差分外の既存不良を受領する前は「返却に含まれる既存不良の受領」に従う。
-- 修正を指示する前は「レビュー修正」、再レビューに進む前は「ラウンドの遷移」、収束を判定する前は「収束と統合への引渡し」に従う。
+- 修正を指示する前は「レビュー修正」、再レビューに進む前は`agent-toolkit:exec-review/references/review-launcher-receipt.md`「ラウンドの遷移」、収束を判定する前は「収束と統合への引渡し」に従う。
 
 次の時は、該当する資料を読む。
 いずれも判定・受領の条件がその資料にしか無く、読まずに進めると返却を誤って受理するためである。

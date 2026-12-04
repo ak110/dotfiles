@@ -80,6 +80,7 @@ lazy from agent_toolkit._hooks.background_task_outputs import remember_completio
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 lazy from agent_toolkit._hooks.notice_text import TASK_COMPLETION_RESUMED, UNDERSTAND_UTTERANCE
 lazy from agent_toolkit._hooks.pretooluse import intake_edit
+lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
 
 _SKILL_COMMAND_PATTERN = re.compile(r"\A(?:agent-toolkit:)?([A-Za-z0-9][A-Za-z0-9_-]*)\b")
 _HARNESS_MESSAGE_RE = re.compile(r"^\s*(?:\[SYSTEM NOTIFICATION - NOT USER INPUT\]\s*)?<task-notification\b")
@@ -187,6 +188,8 @@ def main(payload_text: str) -> int:
 
     set_warning_session_id(session_id)
     initial_notices: list[str] = []
+    if is_normal_prompt and (language_notice := deferred_language_notice(payload)):
+        initial_notices.append(language_notice)
     try:
         if is_normal_prompt and named_work is not None and not payload.get("agent_id"):
             termination_evidence.observe_user(payload_text, named_work=named_work)

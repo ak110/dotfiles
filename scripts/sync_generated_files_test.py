@@ -105,6 +105,7 @@ def test_input_contract_tracks_declaration_changes(tmp_path: Path, embedded: boo
     assert task_documents.INPUT_CONTRACT_NOTICE in text
     assert "起動の準備で`<役割名>.subagent.md`の本文は読まず" in text
     assert "入力値の説明。" in text and "内部手順。" not in text
+    assert "この役割自身への定型の継続指示はない。" in text
     for label, names in (("必須入力名", required), ("任意入力名", optional)):
         if names:
             listed = [line for line in text.splitlines() if line.startswith(f"- {label}: ")]
@@ -114,6 +115,33 @@ def test_input_contract_tracks_declaration_changes(tmp_path: Path, embedded: boo
             assert "任意入力名:" not in text
     target.write_text(text.replace("必須入力名:", "任意入力名:"), encoding="utf-8")
     assert _generated_input_errors(plugin)
+
+
+def test_input_contract_detects_a_changed_continuation(tmp_path: Path) -> None:
+    plugin = tmp_path / "agent-toolkit"
+    roles = task_documents.role_document_directory(plugin)
+    roles.mkdir(parents=True)
+    source = roles / "test-role.subagent.md"
+    source.write_text(
+        "---\nmode: delegate\nmodel_type: review\nwrites_worktree: false\nrequired_inputs: []\n"
+        "continuations:\n- instruction: 証拠を確認せよ\n  required: [証拠]\n  optional: [備考]\n---\n# 担当\n",
+        encoding="utf-8",
+    )
+    target = roles / "test-role.parent.md"
+    target.write_text(
+        "# 呼出側\n\n```text\n起動対象: test-role.subagent.md\n```\n\n"
+        "<!-- input-contract:test-role:start -->\n<!-- input-contract:test-role:end -->\n",
+        encoding="utf-8",
+    )
+    subject.sync_input_contracts(tmp_path)
+    assert not _generated_input_errors(plugin)
+    generated = target.read_text(encoding="utf-8")
+    assert "  - `証拠を確認せよ`\n    - 必須: `証拠`\n    - 任意: `備考`" in generated
+    source.write_text(source.read_text(encoding="utf-8").replace("optional: [備考]", "optional: [条件]"), encoding="utf-8")
+    assert _generated_input_errors(plugin)
+    subject.sync_input_contracts(tmp_path)
+    assert not _generated_input_errors(plugin)
+    assert "    - 任意: `条件`" in target.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("mode", task_documents.LAUNCH_KINDS)

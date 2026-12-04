@@ -367,6 +367,35 @@ def test_start_state_record_without_shared_status_does_not_write_alias(
     assert not (tmp_path / "agents-server" / "aliases" / "current-session.json").exists()
 
 
+@pytest.mark.parametrize("has_root", [True, False])
+def test_predecessor_list_records_root_alias_or_warns(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, has_root: bool
+) -> None:
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    arguments = {"predecessor_session_id": "former"}
+    response: dict[str, Any] = {"sessions": [{"session_id": "child", "owner": "former"}]}
+    if has_root:
+        response["root_session_id"] = "next"
+
+    warnings = agents_server_observations.observe_tool(
+        {"tool_input": arguments, "tool_response": response},
+        "caller",
+        "mcp__agents_server__list",
+        arguments,
+        moved_to_background=False,
+    )
+
+    alias = tmp_path / "agents-server" / "aliases" / "caller.json"
+    if has_root:
+        assert not warnings
+        assert json.loads(alias.read_text(encoding="utf-8"))["root_session_id"] == "next"
+    else:
+        assert len(warnings) == 1
+        assert "root_session_id" in warnings[0].body
+        assert not alias.exists()
+
+
 def test_root_alias_uses_explicit_response_without_scanning_other_roots(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,

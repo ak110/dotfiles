@@ -46,8 +46,13 @@
 - `process_wi_change_notifications`: 新着WIの即時通知で使う索引の版・回答待ち・通知済み識別子を保持する。
   新着を通知する場合は応答の書き出し後に版と識別子を保存し、未送達なら同じ版を次の呼出しで再試行する。
   古い受領は同じ処理範囲の通知済み識別子に加えても、より新しい索引の版を上書きしない。
-- `throughput_report_notified_at`: `_hooks/delivered_repost_gate.py`が、報告の不足を通知した最新の点検時刻をepoch秒で保持する。
-  送信前とStopで共有し、同じ点検で通知を重ねない。
+- `throughput_report_notified_at`: `_hooks/delivered_repost_gate.py`が、報告の不足を案内する対象とした最新の点検時刻をepoch秒で保持する。
+  送信前とStopで共有し、案内をまだ出していない場合も同じ点検で新たに登録しない。
+- `deferred_stop_notices`: Claude CodeのメインのStopで見つけた助言を種類ごとに高々1件保持する。
+  `throughput`は報告の不足項目で、次の進捗点検通知か送信前に取り出す。
+  `language`は言語の助言が必要なことだけを表し、回答本文は保持しない。
+  次のツール呼び出し・実発話のhookでモデル向けに取り出す。
+  取り出した助言を排他更新で消し、空になれば欄も消す。
 - `new_wi_notice_snapshot`: 各受信主体に最後に届けた、通常の新着WIの確定した識別子の集合を保持する。
   進捗点検（`_hooks/progress_self_check.py`）は集合が変わらなければ件数だけを示し、追加があれば代表1件と照会方法を示す。
   消失だけでも集合が変われば照会方法を示す（残り0件なら件数だけ）。

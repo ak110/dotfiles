@@ -399,6 +399,10 @@ def public_wait_response(payload: Mapping[str, Any]) -> dict[str, Any]:
     for key in ("seconds_since_activity", "agent_message_path", "handoff_history_path"):
         if key in payload:
             response[key] = payload[key]
+    if payload.get("result_received") is True:
+        response["result_received"] = True
+        if isinstance(owner := payload.get("result_received_by"), str):
+            response["result_received_by"] = owner
     if isinstance(payload.get("api_error"), Mapping):
         response["api_error"] = {
             key: payload["api_error"][key] for key in result_projection.API_ERROR_PUBLIC_KEYS if key in payload["api_error"]

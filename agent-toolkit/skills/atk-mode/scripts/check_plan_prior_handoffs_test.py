@@ -22,6 +22,8 @@ _ADOPTED = "20260831-000000-012.md"
         ("archived-approval", ""),
         ("missing", _ADOPTED),
         ("missing-review", "独立検収の原本がない"),
+        ("reviewer-in-rows", "独立検収"),
+        ("blank-reviewer", "独立検収"),
         ("not-approved", "独立検収"),
         ("only-plan-approved", "独立検収"),
         ("review-other-wi", "独立検収"),
@@ -92,9 +94,14 @@ def test_cli_checks_frozen_prior_handoffs(
     if case == "review-other-pair":
         review[1]["after"] = refs[0]
     if case != "missing-review":
-        attachment.with_suffix(".prior-handoff-review.json").write_text(
-            json.dumps({"lane": "lane-01", "reviewer": "独立担当", "handoffs": review}), encoding="utf-8"
-        )
+        review_document: dict[str, object] = {"lane": "lane-01", "reviewer": "独立担当", "handoffs": review}
+        if case == "reviewer-in-rows":
+            review_document.pop("reviewer")
+            for row in review:
+                row["reviewer"] = "独立担当"
+        if case == "blank-reviewer":
+            review_document["reviewer"] = "  "
+        attachment.with_suffix(".prior-handoff-review.json").write_text(json.dumps(review_document), encoding="utf-8")
     extra = [value for prior in priors for value in ("--prior-plan", str(prior))]
     decisions = [
         {"WI": _OBSERVED, "レーン": "lane-01", "再開位置": str(priors[1])},

@@ -103,7 +103,12 @@ class _PreviousFindings(TypedDict):
     row_ids: list[int]
 
 
-class _Summary(TypedDict):
+class _RoundNumbers(TypedDict):
+    current_round: int
+    next_round: int
+
+
+class _Summary(_RoundNumbers):
     round: int
     track: str
     total_count: int
@@ -708,12 +713,23 @@ def _recheck_state(rows: list[list[str]], round_value: int, track: str) -> tuple
     return latest, pending, counts
 
 
+def _summary_rows(path: str | Path) -> list[list[str]]:
+    rows = _read(_path(str(path)))
+    _validate_rows(rows, require_responses=False)
+    return rows
+
+
+def _round_numbers(rows: list[list[str]], track: str) -> _RoundNumbers:
+    current_round = _current_round(rows, track)
+    return {"current_round": current_round, "next_round": current_round + 1}
+
+
 def summary(path: str | Path, round_value: int, *, track: str = "exec-review") -> _Summary:
     if round_value < 1:
         raise _ActionableError("roundは1以上の整数で指定する", next_action="現在のレビューの--roundを指定して再実行する")
-    rows = _read(_path(str(path)))
-    _validate_rows(rows, require_responses=False)
-    selected = [row for row in rows if _normalized(row[0]) == str(round_value) and row[1] == _normalize_track(track)]
+    rows = _summary_rows(path)
+    track = _normalize_track(track)
+    selected = [row for row in rows if _normalized(row[0]) == str(round_value) and row[1] == track]
     unanswered = sum(
         (not row[5].strip() and not row[6].strip())
         or (
@@ -724,13 +740,14 @@ def summary(path: str | Path, round_value: int, *, track: str = "exec-review") -
         for row in selected
     )
     result: _Summary = {
+        **_round_numbers(rows, track),
         "round": round_value,
-        "track": _normalize_track(track),
+        "track": track,
         "total_count": len(selected),
         "unanswered_count": unanswered,
         "answered_count": len(selected) - unanswered,
     }
-    recheck_state = _recheck_state(rows, round_value, _normalize_track(track))
+    recheck_state = _recheck_state(rows, round_value, track)
     if recheck_state is not None:
         result["recheck_round"], result["recheck_pending_row_ids"], result["recheck_counts"] = recheck_state
         result["recheck_pending_count"] = len(recheck_state[1])
@@ -738,14 +755,14 @@ def summary(path: str | Path, round_value: int, *, track: str = "exec-review") -
     if selected:
         for row_id, row in enumerate(rows, start=1):
             previous_round = int(_normalized(row[0]))
-            if row[1] == _normalize_track(track) and previous_round < round_value:
+            if row[1] == track and previous_round < round_value:
                 previous.setdefault(previous_round, []).append(row_id)
     if previous:
         result["previous_findings"] = [
             {"round": previous_round, "row_ids": row_ids} for previous_round, row_ids in sorted(previous.items())
         ]
         result["history_command"] = shlex.join(
-            ["atk", "review-table", "show", str(_path(str(path))), f"--track={_normalize_track(track)}", "--format=jsonl"]
+            ["atk", "review-table", "show", str(_path(str(path))), f"--track={track}", "--format=jsonl"]
         )
         result["repetition_guidance"] = (
             "過去の指摘・応答と今回の指摘を読み、"
@@ -778,11 +795,11 @@ def show(
     if output_format == "summary":
         if row_id is not None:
             raise _ActionableError("summaryとrow-idは同時に指定できない", next_action="件数の取得は--row-idを外して再実行する")
+        summary_track = track or "exec-review"
         if round_value is None:
-            raise _ActionableError(
-                "件数の生成にはroundが必要である", next_action="--format=summaryへ現在のレビューの--roundを加えて再実行する"
-            )
-        print(json.dumps(summary(path, round_value, track=track or "exec-review"), ensure_ascii=False))
+            print(json.dumps(_round_numbers(_summary_rows(path), _normalize_track(summary_track)), ensure_ascii=False))
+        else:
+            print(json.dumps(summary(path, round_value, track=summary_track), ensure_ascii=False))
         return 0
     target = _path(str(path))
     text = _read_table_text(target)

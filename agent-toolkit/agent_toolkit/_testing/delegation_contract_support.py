@@ -230,7 +230,7 @@ def _generated_input_errors(plugin_root: pathlib.Path) -> list[str]:
         source = task_documents.require_role_document(plugin_root, role)
         origin = source.relative_to(plugin_root).as_posix()
         expected = (
-            f"\n<!-- 生成元: {origin}のrequired_inputs・optional_inputs。手動編集しない。 -->\n"
+            f"\n<!-- 生成元: {origin}の入力と継続の宣言。手動編集しない。 -->\n"
             + task_documents.input_contract_body(source)
             + "\n\n"
         )

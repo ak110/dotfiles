@@ -1,4 +1,4 @@
-"""観測を試みていないagents_serverの作業をStop時に警告する。
+"""観測を試みていないagents_serverの作業をStop時に警告する。  pyfltr: allow-comment
 
 `start`（全mode）と新しいturnを起こす`send_message`は、委譲先に
 新しい作業を発生させる。実行中turnへの`steered`配送は新しい作業の発生に含めない。
@@ -6,6 +6,7 @@ PostToolUseがその応答と呼出主体を`agents_server_sessions`へ記録し
 本フックは`pending_observation`が真で、呼出主体が一致する記録を警告対象にする。
 観測を試みた後にも同じ主体の待機対象登録へ残る実行中sessionは、既存の登録簿から別に解決する。
 有効なCLI待機も同sessionの自動再開もなければ、現在の待機を継続する非遮断の案内を返す。
+応答待ちの警告は同じ返却について1回だけ届ける。
 
 観測の試みと現在の継続主体は別に判定する。
 `pending_observation`を解消するのは、実際に観測・破棄した証拠だけとする。
@@ -29,12 +30,13 @@ Antigravityの委譲先は子の起動結果を追跡へ接続しないため、
 委譲先での実行可否: 委譲先も`wait`と`kill`を実行できるため、除外せず警告できる。
 """
 
+import json
 import os
 import re
 
-from agent_toolkit._hooks.notice import _WARN_TAG, resolve_notice, set_warning_session_id
+from agent_toolkit._hooks.notice import _WARN_TAG, resolve_notice, set_warning_session_id, stage_delivery
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
-lazy from agent_toolkit._agents_server.continuation_wait import continuation_wait_seconds
+lazy from agent_toolkit._agents_server.continuation_wait import continuation_wait_snapshot
 lazy from agent_toolkit._agents_server.result_contract import declared_result_heads, wait_statement_target
 lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common import task_documents
@@ -55,6 +57,7 @@ lazy from agent_toolkit._hooks.stop_session import parse_stop_session
 lazy from agent_toolkit._hooks.transcript_scan import iter_assistant_blocks, tool_result_text_blocks
 
 _HOOK_ID = "agents_server_session_advisor"
+_REPLY_NOTICES = "agents_server_reply_notified"
 _notice = _notice_formatter(_HOOK_ID, default_tag=_WARN_TAG)
 
 # session識別子に現れない文字。待機対象の記述を識別子の語へ区切る。
@@ -85,19 +88,19 @@ def _continuation_owned(payload: dict) -> bool:
     return _delegated_session.is_delegated(os.environ) and not is_antigravity_payload(payload)
 
 
-def _observation_status(state: dict, owner_agent_id: str) -> tuple[list[str], list[str], dict[str, int]]:
+def _observation_status(state: dict, owner_agent_id: str) -> tuple[list[str], list[str], dict[str, tuple[int, int]]]:
     pending_session_ids = _observations.pending_session_ids(state, owner_agent_id)
     continued = _observations.retained_running_session_ids(state, owner_agent_id)
     pending_session_ids = sorted(set(pending_session_ids) | set(continued))
     sessions = state.get("agents_server_sessions")
     awaiting = {
-        identifier: seconds
+        identifier: snapshot
         for identifier, record in (sessions.items() if isinstance(sessions, dict) else ())
         if isinstance(identifier, str)
         and isinstance(record, dict)
         and record.get("owner_agent_id") == owner_agent_id
         and not record.get("kill_requested")
-        and (seconds := continuation_wait_seconds(identifier)) is not None
+        and (snapshot := continuation_wait_snapshot(identifier)) is not None
     }
     return pending_session_ids, continued, awaiting
 
@@ -106,7 +109,7 @@ def outstanding_before_completion(session_id: str, owner_agent_id: str) -> str |
     pending, _, awaiting = _observation_status(read_state(session_id), owner_agent_id)
     if not pending and not awaiting:
         return None
-    return outstanding_delegates(pending, awaiting)
+    return outstanding_delegates(pending, {child: seconds for child, (_, seconds) in awaiting.items()})
 
 
 def compact_wait_notice(session_id: str, owner_agent_id: str) -> str:
@@ -117,7 +120,7 @@ def compact_wait_notice(session_id: str, owner_agent_id: str) -> str:
     wait_targets = [identifier for identifier in pending if identifier not in awaiting]
     own_wait = _observations.own_waited_session_ids(wait_targets)
     missing = [identifier for identifier in wait_targets if identifier not in own_wait]
-    return compact_wait(pending, sorted(own_wait), missing, awaiting)
+    return compact_wait(pending, sorted(own_wait), missing, {child: seconds for child, (_, seconds) in awaiting.items()})
 
 
 _OUTPUT_FILE_RE = re.compile(r"<output-file>([^<]+)</output-file>")
@@ -236,6 +239,13 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
         observed |= _declared_waiting_target_ids(payload.get("last_assistant_message"), entries) & set(pending_session_ids)
     pending_session_ids = [item for item in pending_session_ids if item not in observed]
     wait_ids = _wait_ids(entries) if entries and pending_session_ids else set()
+    notified = state.get(_REPLY_NOTICES)
+    notified = notified if isinstance(notified, dict) else {}
+    awaiting = {
+        child: (turn_seq, seconds)
+        for child, (turn_seq, seconds) in awaiting.items()
+        if notified.get(f"{owner_agent_id}:{child}") != [str(turn_seq)]
+    }
     if not awaiting:
         queued = queued_task_notification_contents(entries) if entries and wait_ids else []
         if not pending_session_ids or any(_matching_wait_notices(text, wait_ids) for text in queued):
@@ -243,9 +253,13 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
 
     item = agents_server_pending_results(
         pending=pending_session_ids,
-        awaiting=awaiting,
+        awaiting={child: seconds for child, (_, seconds) in awaiting.items()},
         continued=bool(set(pending_session_ids) & set(continued)),
         background_wait=not (is_codex_payload(payload) or is_antigravity_payload(payload)),
         recover_wait=bool(entries and wait_ids and _wait_output_needs_recovery(entries, wait_ids)),
     )
-    return "notify", _notice(item, removable_cause=True, summary=item.body)
+    identity = json.dumps([item.body, item.fix, sorted((child, seq) for child, (seq, _) in awaiting.items())])
+    text = _notice(item, removable_cause=True, summary=item.body, repeat_identity=identity if awaiting else None)
+    for child, (turn_seq, _) in awaiting.items():
+        stage_delivery(text, session_id, _REPLY_NOTICES, f"{owner_agent_id}:{child}", str(turn_seq), replace=True)
+    return "notify", text

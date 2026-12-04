@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -220,6 +221,12 @@ class Forwarder:
 
     def _dispatch(self, message: dict) -> None:
         method = message.get("method")
+        params = message.get("params")
+        if method == "tools/call" and isinstance(params, dict) and params.get("name") == "send_message":
+            with contextlib.suppress(OSError, ValueError):
+                print(
+                    f"MCP send_messageを標準入力で受信: connection_id={self.caller.connection_id}", file=sys.stderr, flush=True
+                )
         send_now = False
         with self.condition:
             if self.closed:

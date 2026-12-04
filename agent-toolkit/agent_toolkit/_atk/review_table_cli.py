@@ -243,14 +243,14 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     show_parser.add_argument(
         "--round",
         type=int,
-        help="表示対象を指定したラウンドの行だけに限定する。省略すると全ラウンドを表示する。",
+        help="表示対象を指定したラウンドに限定する。省略時は全ラウンドを表示し、summaryでは現在と次のroundだけを返す。",
     )
     show_parser.add_argument(
         "--format",
         choices=("tsv", "jsonl", "summary"),
         default="tsv",
         help="出力形式。tsvは先頭にrow-idを付けたTSV、jsonlはrow-idとデコード済み各列のJSON Lines。"
-        "summaryは--roundで指定したラウンドの登録数・未応答数・応答済み数を1件のJSONで返す。"
+        "summaryは現在と次のroundを1件のJSONで返す。--roundを指定すると、そのラウンドの登録数・未応答数・応答済み数も返す。"
         "summaryのtrack省略時はexec-review。現在と過去の同じtrackに指摘がある場合は、"
         "previous_findings（過去roundとrow_ids）、history_command（全roundを読む操作）、"
         "repetition_guidance（反復原因の判定先）も返す。"

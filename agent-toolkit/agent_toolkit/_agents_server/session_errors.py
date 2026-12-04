@@ -32,6 +32,10 @@ class ActionableRuntimeError(ActionableError, RuntimeError):
     pass
 
 
+class LaunchInputError(ActionableError):
+    pass
+
+
 class ActionableTimeoutError(ActionableError, TimeoutError):
     pass
 

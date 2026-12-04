@@ -20,7 +20,7 @@ lazy from agent_toolkit._common import process_loop_session, session_state, tran
 lazy from agent_toolkit._common.completion_exit import ui_receipt
 lazy from agent_toolkit._common.json_lines import split_joined_line
 lazy from agent_toolkit._common.message_format import starts_with_auto_element
-lazy from agent_toolkit._hooks import agent_id
+lazy from agent_toolkit._hooks import agent_id, deferred_stop_notices
 lazy from agent_toolkit._hooks import stop_session as _stop_session
 lazy from agent_toolkit._hooks.background_tasks_notifications import _delivered_user_body
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
@@ -188,7 +188,7 @@ def throughput_records(path: object) -> list[dict]:
     return records
 
 
-def throughput_report_notice(payload: dict, message: str) -> str | None:
+def throughput_report_notice(payload: dict, message: str, *, defer: bool = False) -> str | None:
     session = payload.get("session_id")
     if not isinstance(session, str) or not process_loop_session.is_identified_process_loop_session(session, os.environ):
         return None
@@ -201,11 +201,21 @@ def throughput_report_notice(payload: dict, message: str) -> str | None:
         last = state.get("throughput_report_notified_at")
         if isinstance(last, int) and last >= checked_at:
             return None
-        return {**state, "throughput_report_notified_at": checked_at}
+        state = {**state, "throughput_report_notified_at": checked_at}
+        return deferred_stop_notices.remember(state, "throughput", gap) if defer else state
 
-    if session_state.update_state(session, claim):
-        return llm_notice(throughput_report_followup(gap=gap), "atk-throughput-report", tag="notice")
+    if session_state.update_state(session, claim) and not defer:
+        return _throughput_notice(gap)
     return None
+
+
+def deferred_throughput_notice(payload: dict) -> str | None:
+    gap = deferred_stop_notices.take(payload, "throughput")
+    return _throughput_notice(gap) if gap else None
+
+
+def _throughput_notice(gap: str) -> str:
+    return llm_notice(throughput_report_followup(gap=gap), "atk-throughput-report", tag="notice")
 
 
 def _missing_progress(checks: list[dict], message: str) -> str | None:
@@ -471,6 +481,5 @@ def evaluate(payload_text: str, *, quiet_intermission: bool = False) -> tuple[st
     ):
         return "approve", ""
     last_message = payload.get("last_assistant_message")
-    if reminder := throughput_report_notice(payload, last_message if isinstance(last_message, str) else ""):
-        return "notify", reminder
+    throughput_report_notice(payload, last_message if isinstance(last_message, str) else "", defer=True)
     return "approve", ""

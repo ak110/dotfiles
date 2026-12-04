@@ -88,6 +88,7 @@ lazy from agent_toolkit._hooks.notice_render import (
     tool_result_record_failed,
 )
 lazy from agent_toolkit._hooks.notice_text import FREE_TEXT_ANSWER
+lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
 lazy from agent_toolkit._plan.path_kinds import is_plan_main_file
 
 _HOOK_ID = "posttooluse"
@@ -574,6 +575,8 @@ def main(payload_text: str) -> int:
             review_receipt.observe(payload, session_id, tool_name, tool_input, cwd)
         if event_name == "PostToolUse" and (tool_name == "Read" or tool_name in ATK_SHELL_TOOLS):
             _persisted_output.observe(payload, session_id, tool_name, tool_input, cwd)
+        if language_notice := deferred_language_notice(payload):
+            notices.append(language_notice)
         if (self_check_notice := _progress_self_check.claim_notice(payload)) is not None:
             notices.append(self_check_notice)
         if self_check_notice or (

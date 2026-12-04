@@ -99,7 +99,7 @@ def test_prepare_lists_compactions_per_record(
 
 @pytest.mark.parametrize("conversation_only", [False, True])
 @pytest.mark.parametrize("over_budget", [False, True])
-def test_prepare_conversation_budgets_only_optional_rows(
+def test_prepare_conversation_preserves_full_utterances_with_bounded_overview(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], *, conversation_only: bool, over_budget: bool
 ) -> None:
     user = "本文" * (5000 if over_budget else 500)
@@ -125,14 +125,21 @@ def test_prepare_conversation_budgets_only_optional_rows(
     result = json.loads(capsys.readouterr().out)
     document = pathlib.Path(result["conversation_path"]).read_text(encoding="utf-8")
     actual_bytes = len(document.encode("utf-8"))
-    assert document.count(user) == 4 and main_reply in document
     assert result["conversation_utf8_bytes"] == actual_bytes
     assert result["conversation_limit_bytes"] == 100_000
-    assert result["conversation_over_budget_bytes"] == max(0, actual_bytes - 100_000)
-    assert (actual_bytes > 100_000) is over_budget
+    assert actual_bytes <= 100_000
+    assert result["conversation_over_budget_bytes"] == 0
+    assert (result["conversation_inline_over_budget_bytes"] > 0) is over_budget
     assert "reader_ranges" not in result and "conversation_ranges" not in result
+    full_path = result["conversation_utterances_path"]
     if over_budget:
-        assert "委譲の依頼" in document and "省略:" in document
+        assert full_path is not None
+        full = pathlib.Path(full_path).read_text(encoding="utf-8")
+        assert full.count(user) == 4 and main_reply in full
+        assert f"]({pathlib.Path(full_path).name})" in document and "委譲先への依頼" in document
+        assert "委譲先への依頼" not in full and "返却0" not in full
         assert "返却0" + "結果" * 1000 not in document
     else:
+        assert full_path is None
+        assert document.count(user) == 4 and main_reply in document
         assert "agent-000" in document and "agent-011" in document
