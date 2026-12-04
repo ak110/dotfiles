@@ -3,10 +3,12 @@
 
 import asyncio
 import json
+import logging
 import os
 import pathlib
 import subprocess
 import sys
+import time
 from typing import Any
 
 import pytest
@@ -28,6 +30,7 @@ from agent_toolkit._agents_server.service_publication_test import (
 from agent_toolkit._common import agents_generation_index, service_distribution, session_registry
 
 pytestmark = pytest.mark.windows
+_LOG = logging.getLogger(__name__)
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
@@ -165,7 +168,7 @@ async def test_new_public_receiver_shows_record_when_old_live_owner_cannot_move(
 async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, legacy: bool
 ) -> None:
-    await _check_delivered_turn(tmp_path, monkeypatch, legacy=legacy, displaced=False)
+    await _check_delivered_turn(tmp_path, monkeypatch, legacy=legacy, displaced=False, diagnose_timeout=True)
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
@@ -177,8 +180,26 @@ async def test_displaced_previous_owner_finishes_and_releases_delivered_turn(
 
 
 async def _check_delivered_turn(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, legacy: bool, displaced: bool
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    legacy: bool,
+    displaced: bool,
+    diagnose_timeout: bool = False,
 ) -> None:
+    started = time.monotonic()
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "main")
+
+    def phase(target: str) -> None:
+        if diagnose_timeout:
+            _LOG.info(
+                "旧世代の作業保持: worker=%s legacy=%s await=%s elapsed=%.3fs",
+                worker,
+                legacy,
+                target,
+                time.monotonic() - started,
+            )
+
     # pyfltr: allow-comment 配布物の照合ではなく、同じ隔離サービス内の世代交代を検証する。
     monkeypatch.setenv(service_distribution.SCOPE_ENV, "publication-deferral")
     directory = _isolated_directory(tmp_path, monkeypatch)
@@ -187,11 +208,14 @@ async def _check_delivered_turn(
     stop = asyncio.Event()
     serving = None
     try:
+        phase("旧サービス起動")
         old = await _launch_previous_generation(
             tmp_path, directory, "IN_PROGRESS", processes, mode="legacy_observation" if legacy else "observe_delivered"
         )
+        phase("旧側turn保留の印")
         await _wait_for_child_file(tmp_path / "turn-held", processes[0])
         registry.reserve("new", tmp_path / "new", "1.0.1")
+        phase("新サービス起動")
         serving, new = await _start_generation(directory, "new", stop)
         environment = {
             "CODEX_THREAD_ID": _PARENT,
@@ -209,12 +233,14 @@ async def _check_delivered_turn(
         }
 
         async def shared_operations(target: dict[str, Any]) -> None:
+            phase(f"{target['generation']}への状態照会")
             show = await service_rpc.request(
                 target,
                 "public_call",
                 {"caller": caller, "params": {"name": "show", "arguments": {"session_id": _SESSION}}},
             )
             assert not show.get("isError") and show["structuredContent"]["status"] == "running", show
+            phase(f"{target['generation']}受付時の追送CLI")
             cli = await asyncio.to_thread(
                 subprocess.run,
                 [
@@ -238,13 +264,16 @@ async def _check_delivered_turn(
         async with asyncio.timeout(30):
             await shared_operations(old)
             if legacy:
+                phase("旧側がturn保留中の公開")
                 with pytest.raises(service_rpc.HandoverDeferred, match="静止を待たせた操作: held"):
                     await service_rpc.request(new, "publish", {})
                 current = registry.current()
                 assert current is not None and current["generation"] == "old"
                 await shared_operations(old)
                 (tmp_path / "finish-hold").touch()
+            phase("新世代の公開")
             assert (await service_rpc.request(new, "publish", {}))["generation"] == "new"
+            phase("公開直後の所有照会")
             assert not (tmp_path / "finish-turn").exists() and service_transport.process_alive(old["process"])
             assert await service_rpc.request(old, "owns", _OWNED)
             assert not await service_rpc.request(new, "owns", _OWNED)
@@ -260,8 +289,10 @@ async def _check_delivered_turn(
                 assert not await service_rpc.request(new, "owns", _OWNED)
 
             (tmp_path / "finish-turn").touch()
+            phase("旧サービスのプロセス終了")
             assert await asyncio.to_thread(processes[0].wait, 20) == 0
             processes.pop()
+            phase("移管後の所有照会")
             assert await service_rpc.request(new, "owns", _OWNED)
             owner = session_registry.resolve(_SESSION, state_root=directory.parent.parent)
             assert owner.server_instance == new["server_instance"]
@@ -269,6 +300,7 @@ async def _check_delivered_turn(
                 assert registry.generations()["old"]["process"] == "ended-duplicate"
             else:
                 assert registry.retired("old", old["process"])
+            phase("終了結果の回収CLI")
             result = await asyncio.to_thread(
                 subprocess.run,
                 [sys.executable, "-m", "agent_toolkit.atk", "agents", "wait"],
@@ -284,9 +316,11 @@ async def _check_delivered_turn(
                 result.stderr,
             )
     finally:
+        phase("新サービスと残存子の片付け")
         stop.set()
         if serving is not None:
             await asyncio.gather(serving, return_exceptions=True)
         for process in processes:
             process.kill()
             process.wait()
+        phase("完了")
