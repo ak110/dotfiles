@@ -492,6 +492,7 @@ async def test_stop_of_record_owned_by_live_process_keeps_record_and_result(
                 await mcp_tools.stop_session(_SESSION_ID)
             guidance = refused.value.next_action
             assert guidance is not None
+            assert "他の書き手が生存中のため、この管理サービスでは資源を破棄できません" in guidance
             assert f"atk agents show {_SESSION_ID}" in guidance and "atk agents wait" in guidance
             assert "`kill`" not in guidance
             assert record.read_bytes() == original
@@ -502,6 +503,10 @@ async def test_stop_of_record_owned_by_live_process_keeps_record_and_result(
                 (_SESSION_ID, "completed", "残す結果")
             ]
             assert not result.exists()
+            with pytest.raises(ActionableError, match="still alive outside this agents_server") as after_collection:
+                await mcp_tools.stop_session(_SESSION_ID)
+            assert after_collection.value.next_action == guidance
+            assert record.read_bytes() == original
 
 
 @pytest.mark.asyncio

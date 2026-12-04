@@ -2,6 +2,7 @@
 # pylint: disable=protected-access
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -23,9 +24,11 @@ from agent_toolkit._agents_server.service_publication_test import (
     _PARENT,
     _SESSION,
     _isolated_directory,
+    _launch_generation_process,
     _launch_previous_generation,
     _start_generation,
     _wait_for_child_file,
+    _wait_for_discovery,
 )
 from agent_toolkit._common import agents_generation_index, service_distribution, session_registry
 
@@ -168,15 +171,34 @@ async def test_new_public_receiver_shows_record_when_old_live_owner_cannot_move(
 async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, legacy: bool
 ) -> None:
-    await _check_delivered_turn(tmp_path, monkeypatch, legacy=legacy, displaced=False, diagnose_timeout=True)
+    await _check_delivered_turn(tmp_path, monkeypatch, legacy=legacy, diagnose_timeout=True)
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
 @pytest.mark.asyncio
+@pytest.mark.parametrize("registration", ["replaced", "missing"])
 async def test_displaced_previous_owner_finishes_and_releases_delivered_turn(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, registration: str
 ) -> None:
-    await _check_delivered_turn(tmp_path, monkeypatch, legacy=False, displaced=True)
+    await _check_delivered_turn(tmp_path, monkeypatch, legacy=False, registration=registration)
+
+
+async def _hold_earlier_generation(
+    directory: pathlib.Path, tmp_path: pathlib.Path, registry: GenerationRegistry, children: list[subprocess.Popen]
+) -> dict[str, Any]:
+    script = tmp_path / "earlier.py"
+    script.write_text(
+        "import asyncio, pathlib, sys\n"
+        "from agent_toolkit._agents_server import service\n"
+        "pathlib.Path(__file__).with_suffix('.ready').touch()\n"
+        "asyncio.run(service.run(pathlib.Path(sys.argv[1]), 'earlier'))\n",
+        encoding="utf-8",
+    )
+    registry.reserve("earlier", tmp_path / "earlier", "0.9.0")
+    process = await _launch_generation_process(script, [str(directory)], tmp_path, children)
+    target = await _wait_for_discovery(directory, "earlier", process)
+    registry.publish("earlier", endpoint=target["endpoint"], process=target["process"])
+    return target
 
 
 async def _check_delivered_turn(
@@ -184,7 +206,7 @@ async def _check_delivered_turn(
     monkeypatch: pytest.MonkeyPatch,
     *,
     legacy: bool,
-    displaced: bool,
+    registration: str | None = None,
     diagnose_timeout: bool = False,
 ) -> None:
     started = time.monotonic()
@@ -207,7 +229,16 @@ async def _check_delivered_turn(
     processes: list[subprocess.Popen] = []
     stop = asyncio.Event()
     serving = None
+    earlier_children: list[subprocess.Popen] = []
+    earlier_connection = contextlib.ExitStack()
     try:
+        if registration == "missing":
+            earlier = await _hold_earlier_generation(directory, tmp_path, registry, earlier_children)
+            earlier_peer = earlier_connection.enter_context(service_transport.connect(earlier["endpoint"], earlier["process"]))
+            service_transport.send(
+                earlier_peer, {"environment": dict(os.environ), "cwd": str(tmp_path), "connection_id": "earlier-connection"}
+            )
+            assert earlier_peer.poll(5) and service_transport.receive(earlier_peer) == {"ready": True, "protocol": 1}
         phase("旧サービス起動")
         old = await _launch_previous_generation(
             tmp_path, directory, "IN_PROGRESS", processes, mode="legacy_observation" if legacy else "observe_delivered"
@@ -281,9 +312,14 @@ async def _check_delivered_turn(
             expected = 3 if legacy else 2
             assert (tmp_path / "delivered-steer").read_text(encoding="utf-8").splitlines() == ["steered"] * expected
 
-            if displaced:
+            if registration is not None:
+                if earlier_children:
+                    assert earlier_children[0].poll() is None and "earlier" in registry.generations()
                 with agents_generation_index.locked_index(directory) as data:
-                    data["generations"]["old"].update(process="ended-duplicate", ready=False, retired=True)
+                    if registration == "replaced":
+                        data["generations"]["old"].update(process="ended-duplicate", ready=False, retired=True)
+                    else:
+                        data["generations"].pop("old")
                     (directory / "old.json").unlink()
                 assert await service_rpc.request(old, "owns", _OWNED)
                 assert not await service_rpc.request(new, "owns", _OWNED)
@@ -296,8 +332,11 @@ async def _check_delivered_turn(
             assert await service_rpc.request(new, "owns", _OWNED)
             owner = session_registry.resolve(_SESSION, state_root=directory.parent.parent)
             assert owner.server_instance == new["server_instance"]
-            if displaced:
+            if registration == "replaced":
                 assert registry.generations()["old"]["process"] == "ended-duplicate"
+            elif registration == "missing":
+                assert "old" not in registry.generations()
+                assert earlier_children[0].poll() is None
             else:
                 assert registry.retired("old", old["process"])
             phase("終了結果の回収CLI")
@@ -317,10 +356,11 @@ async def _check_delivered_turn(
             )
     finally:
         phase("新サービスと残存子の片付け")
+        earlier_connection.close()
         stop.set()
         if serving is not None:
             await asyncio.gather(serving, return_exceptions=True)
-        for process in processes:
+        for process in (*processes, *earlier_children):
             process.kill()
             process.wait()
         phase("完了")

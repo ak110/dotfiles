@@ -68,6 +68,7 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             live = await run_file_operation(_foreign_live_processes, session_id)
             if live:
                 next_action = (
+                    "他の書き手が生存中のため、この管理サービスでは資源を破棄できません。"
                     f"`atk agents show {session_id}`で状態と所有を確認する。終了結果が未回収なら、"
                     "起動元または正規に所有を引き継いだ会話で`atk agents wait`を実行する。"
                     "記録に残るプロセスが終了したことを確認してから`stop`を再実行する"

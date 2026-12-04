@@ -1,5 +1,5 @@
 ---
-verified-digest: 5a641c8d5015f59d0ab47627a9218109e3669b3ac66107ccdc4aa2725dfdf089
+verified-digest: 1f20dd722e3e775af23ce1ff4b413ffc7813b250885f44886808284361e0e696
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -30,6 +30,11 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=all uv ru
 - 変数が無い時は、840通りと120通りの2シナリオと、配送確定・期限・公開を含む420通りのシナリオを`skip`にする。
   残る6シナリオ（合計144通り）を通常の試験（`make test`、CI）で実行する。
   全9シナリオは1,524通りである。
+- 同世代の公開境界は別の有限範囲で検査する。
+  先発の終了と退役の順序を保ち、同世代の後発の公開と別世代の公開を合流させる12通りを列挙する。
+  実際の索引に対して、生存する先発は上書きされず、先発の退役は後発の所有記録を消さず、新しい受付から旧版に戻らないことを確かめる。
+  プロセスの生死は代用する。
+  生存確認を無効にした対照では、生存中の上書きを拒否できず失敗した。
 - 出力はシナリオごとに、順序の数、所要、公開の有無と後続の起動の結果（`published/later`）の分布、違反した性質と最初の反例（手順の列）である。
 
 ## 対応と前提
