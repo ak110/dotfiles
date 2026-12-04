@@ -406,18 +406,24 @@ def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_process
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIXの長すぎるパス要素を実際に解決する")
-@pytest.mark.parametrize("reference", ["outside", "inside", "other-argument", "normal-argument", "direct", "cwd"])
+@pytest.mark.parametrize(
+    "reference", ["outside", "inside", "other-argument", "normal-argument", "direct", "cwd", "later-statement", "redirection"]
+)
 def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(repo, scan_processes, monkeypatch, reference):
     trial = trial_worktree.create(repo, _target(), branch=True)
     directory = trial.path if reference == "inside" else repo
     body = str(directory / ("x" * 5410))
-    argv = ["bash", "-lc", f"fixture={body}\n:"]
+    argv = ["bash", "-ec", f"fixture={body}\n:"]
     if reference == "normal-argument":
         argv = ["bash", str(repo / "job.sh"), body]
     elif reference == "direct":
         argv[2] = str(trial.path / "tracked.txt")
     elif reference == "other-argument":
         argv += ["shell", str(trial.path / "tracked.txt")]
+    elif reference == "later-statement":
+        argv[2] += f"\ncat '{trial.path / 'tracked.txt'}'"
+    elif reference == "redirection":
+        argv[2] += f"\n: > '{trial.path / 'tracked.txt'}'"
     observed = SimpleNamespace(
         pid=-41,
         info={"username": psutil.Process().username()},

@@ -558,7 +558,9 @@ def test_process_activity_skips_arguments_that_cannot_be_resolved(
         (("-ec",), True),
         (("-e", "-c"), True),
         (("--", "-c"), False),
-        (("-o", "errexit", "-c"), False),
+        (("-o", "errexit", "-c"), True),
+        (("-c", "-o", "pipefail"), True),
+        (("--unknown", "-c"), False),
         (("script.sh",), False),
     ],
 )
