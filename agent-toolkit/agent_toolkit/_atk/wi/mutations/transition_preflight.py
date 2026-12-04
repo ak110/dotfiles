@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import json
 import pathlib
+import re
 import sys
 import typing
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import entries as _wi_entries
+from agent_toolkit._atk.wi import uwi_scan
 from agent_toolkit._atk.wi.constants import (
     BULK_SOURCE_STATES,
     TRANSITION_EXPLICIT_STATES,
@@ -14,6 +17,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
     WI_TYPE_AWI,
+    WI_TYPE_UWI,
     WI_USER_REMOVABLE_STATES,
 )
 from agent_toolkit._atk.wi.mutations.targets import (
@@ -35,6 +39,57 @@ _AGENT_PROCESSING_HOLD_NEXT_ACTION = (
 )
 
 _IMPLICIT_TERMINAL_STATE_PRIORITY = (WI_STATE_PROCESSING, WI_STATE_INBOX, WI_STATE_HOLD)
+
+_ANSWER_DISPOSITIONS_NEXT = (
+    "回答の保存要否を確かめ、反映後に --answer-dispositions のJSONで各UWI名に "
+    '{"artifact":"次の判断で参照する成果物"} または {"reason":"保存対象外の理由"} を対応させて再実行する'
+)
+
+
+def answer_disposition_notes(
+    paths: list[pathlib.Path], *, action: str, actor_is_agent: bool, raw: str | None
+) -> dict[pathlib.Path, str]:
+    if action not in {"adopt", "reject"} or not (actor_is_agent or raw is not None):
+        return {}
+    required = {}
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        if _wi_entries.entry_type_of(path, text) == WI_TYPE_UWI and uwi_scan.answer_label(text) == "answered":
+            required[path.name] = path
+    try:
+        values = {} if raw is None else json.loads(raw)
+    except ValueError as exc:
+        raise WebInputError("--answer-dispositionsはJSONオブジェクトで指定する", next_action=_ANSWER_DISPOSITIONS_NEXT) from exc
+    if not isinstance(values, dict):
+        raise WebInputError("--answer-dispositionsはJSONオブジェクトで指定する", next_action=_ANSWER_DISPOSITIONS_NEXT)
+    invalid = []
+    notes = {}
+    for name, path in required.items():
+        value = values.get(name)
+        if isinstance(value, dict) and len(value) == 1:
+            key, text = next(iter(value.items()))
+            if (
+                key in {"artifact", "reason"}
+                and isinstance(text, str)
+                and text.strip()
+                and len(text.splitlines()) == 1
+                and (key == "reason" or not re.fullmatch(r"`?\d{8}-\d{6}-\d{3}(?:\.md)?`?", text.strip()))
+            ):
+                label = "回答の反映先" if key == "artifact" else "回答を保存対象外とした理由"
+                notes[path] = f"{label}: {text.strip()}"
+                continue
+        invalid.append(name)
+    extra = sorted(values.keys() - required.keys())
+    if invalid or extra:
+        problems = []
+        if invalid:
+            problems.append("未判定または不正: " + "、".join(invalid))
+        if extra:
+            problems.append("今回の判定対象外: " + "、".join(extra))
+        raise WebInputError(
+            "回答の保存判定を確認できない（" + "；".join(problems) + "）", next_action=_ANSWER_DISPOSITIONS_NEXT
+        )
+    return notes
 
 
 def _implicit_terminal_source_states(action: str) -> tuple[str, ...]:

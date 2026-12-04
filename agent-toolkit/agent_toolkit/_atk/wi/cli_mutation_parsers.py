@@ -287,6 +287,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         reject,
         help_text="不採用理由のメモ（本文末尾の`## 処理結果`節へ追記する）。--note=VALUE形式で渡すことを推奨。",
     )
+    _arguments.add_answer_dispositions_arg(reject)
     reject.add_argument(
         "--commit",
         metavar="SHA",

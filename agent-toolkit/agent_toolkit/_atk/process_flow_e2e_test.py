@@ -335,7 +335,9 @@ def test_selection_lane_integration_and_next_selection(flow: _Flow) -> None:
 
 @pytest.mark.cpu_limit(1.0, reason="選定の公開入口とUWI・元AWIの終了を通す。Linuxの所有CPUの観測は0.59秒。")
 @pytest.mark.parametrize("finalization", ["lane", "manual"])
-def test_answered_uwi_allocation_gap_is_visible_until_closed(flow: _Flow, finalization: str) -> None:
+def test_answered_uwi_allocation_gap_is_visible_until_closed(
+    flow: _Flow, finalization: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     first, selection, record, head = _one_lane(flow)
     follow = _add_awi(flow, "follow")
     uwi = "20261201-012345-001.md"
@@ -399,9 +401,17 @@ def test_answered_uwi_allocation_gap_is_visible_until_closed(flow: _Flow, finali
     assert code != 0 and "更新版" in err
     assert _state(flow, uwi) == _state(flow, first) == "processing"
     assert _rows(selection)[first].get("統合状態") != "統合済み"
-    flow.ok(*ending)
+    with monkeypatch.context() as patch:
+        patch.setenv("AI_AGENT", "1")
+        code, _, err = flow.atk(*ending)
+        assert code == 1 and uwi in err and "--answer-dispositions" in err
+        assert _state(flow, uwi) == "processing"
+        disposition = json.dumps({uwi: {"reason": "今回の確認だけに適用する"}}, ensure_ascii=False)
+        flow.ok(*ending, "--answer-dispositions", disposition)
     assert _state(flow, uwi) == "adopted"
-    assert flow.ok("wi", "show", uwi, "--skip-pull").count("確認の回答を元の作業に反映した。") == 1
+    saved = flow.ok("wi", "show", uwi, "--skip-pull")
+    assert saved.count("確認の回答を元の作業に反映した。") == 1
+    assert "回答を保存対象外とした理由: 今回の確認だけに適用する" in saved
     if finalization == "lane":
         flow.ok("wi", "commit")
         manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])

@@ -69,6 +69,8 @@ def _bulk_transition(
             inbox_with_commit=inbox_with_commit,
             effect_check=getattr(args, "effect_check", None),
             effect_check_reason=getattr(args, "effect_check_reason", None),
+            actor_is_agent=actor_is_agent,
+            answer_dispositions=getattr(args, "answer_dispositions", None),
         )
 
     filenames = _bulk.bulk_apply_entries(
@@ -135,6 +137,7 @@ def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: dateti
         inbox_with_commit=inbox_with_commit,
         effect_check=getattr(args, "effect_check", None),
         effect_check_reason=getattr(args, "effect_check_reason", None),
+        answer_dispositions=getattr(args, "answer_dispositions", None),
     )
     _warn_skipped_processing(inbox_with_commit)
     _outcome.report_success(f"{len(filenames)}件をadoptedへ移した")
@@ -170,6 +173,7 @@ def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
         local_worktree=local_worktree,
         skip_push=args.skip_push,
         expected_revision=expected_revision,
+        answer_dispositions=getattr(args, "answer_dispositions", None),
     )
     _outcome.report_success(f"{len(filenames)}件をrejectedへ移した")
     for filename in filenames:
