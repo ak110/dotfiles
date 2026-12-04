@@ -71,7 +71,10 @@ class SetCapacityCap(_Strict):
 
 class SubmitWi(_Strict):
     kind: Literal["submit_wi"]
-    text: Annotated[str, pydantic.Field(min_length=1, max_length=20000)]
+    repo: Text = pydantic.Field(description="対象リポジトリ（キューの行のrepoと同じ形）")
+    title: Annotated[str, pydantic.Field(min_length=1, max_length=120)]
+    text: Annotated[str, pydantic.Field(min_length=1, max_length=20000)] = pydantic.Field(description="反映内容と反映先")
+    done: Text = pydantic.Field(description="完成条件")
 
 
 class Abort(_Strict):
@@ -349,6 +352,7 @@ class CommentInput(_Input):
     request: Request
     report: Report | None
     state: StateSummary
+    repos: list[str] = pydantic.Field(default=[], description="submit_wiのrepoに書ける登録リポジトリ")
     allowed_actions: Annotated[list[ActionKind], pydantic.Field(min_length=1)]
 
 
@@ -533,6 +537,16 @@ class Notify(_Effect):
     title: str
 
 
+class ApplyActions(_Effect):
+    kind: Literal["apply_actions"] = "apply_actions"
+    request_id: str
+    judgment_id: str
+    text: str
+    quote: str
+    applied: tuple[AppliedAction, ...]
+    actions: tuple[Action, ...]
+
+
 Effect = Annotated[
     AcquireLease
     | CreateLane
@@ -543,9 +557,11 @@ Effect = Annotated[
     | StartJudgment
     | WriteResponse
     | PublishReport
-    | Notify,
+    | Notify
+    | ApplyActions,
     pydantic.Field(discriminator="kind"),
 ]
+QUEUE_ACTIONS = frozenset({"set_priority", "submit_wi"})
 LANE_EFFECTS = (AcquireLease, CreateLane, StartWorker, SendToLane, StopWorker, FinishLane)
 
 

@@ -19,7 +19,7 @@ import uuid
 from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.loop import effects, machine, observe
+from agent_toolkit._atk.loop import effects, judgment_runs, machine, observe
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
@@ -109,7 +109,9 @@ class _Runner:
     def cycle(self, now: float) -> None:
         for path, request in self.store.take_requests():
             self.store.record(f"request:{request.request_id}", m.RequestReceived(request=request), at=now)
-            path.unlink(missing_ok=True)
+            path.replace(self.store.accepted / path.name)
+        for finished in judgment_runs.finished(self.store.state, now):
+            self.store.record(f"judgment:{finished.judgment_id}", finished, at=now)
         observed = None
         if now - self.observed_at >= CYCLE_SECONDS:
             if now - self.versions_at >= VERSION_SECONDS:
@@ -144,6 +146,6 @@ class _Runner:
     def _wait(self) -> None:
         deadline = self.observed_at + CYCLE_SECONDS
         while not self.stop.is_set() and time.time() < deadline:
-            if any(self.store.inbox.glob("*.json")):
+            if any(self.store.inbox.glob("*.json")) or judgment_runs.any_finished(self.store.state):
                 return
             self.stop.wait(POLL_SECONDS)

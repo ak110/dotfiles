@@ -1,7 +1,8 @@
 """常駐スケジューラーの状態ディレクトリ（`process-loop/`）の読み書き。  pyfltr: allow-comment
 
 正は追記だけの`events.jsonl`で、`state.json`はそれを畳み込んだ写しである。書き手はスケジューラーの1プロセスだけで、
-serveとCLIは`inbox/`へ1件1ファイルで書き、スケジューラーが読み終えたら消す。
+serveとCLIは`inbox/`へ1件1ファイルで書き、スケジューラーが記録へ取り込んだら`requests/`へ移す。
+serveは`inbox/`（未受付）、`requests/`（受付済み）、`responses/`（処置）から要求ごとの状況を組む。
 
 保持: `events.jsonl`が8MBを超えたら、その時点の状態と冪等キーを`base.json`へ書いてから`events-<seq>.jsonl`へ退避する。
 冪等キーは退避をまたいで引き継ぎ、処置（`responses/`）と同じ30日を過ぎたものだけを退避の時に消す。
@@ -48,11 +49,12 @@ class Store:
         self.state_path = directory / "state.json"
         self.base_path = directory / "base.json"
         self.inbox = directory / "inbox"
+        self.accepted = directory / "requests"
         self.responses = directory / "responses"
         self.reports = directory / "reports"
         self.judgments = directory / "judgments"
         if writer:
-            for path in (self.inbox, self.responses, self.reports, self.judgments):
+            for path in (self.inbox, self.accepted, self.responses, self.reports, self.judgments):
                 path.mkdir(parents=True, exist_ok=True)
             self._drop_torn_tail()
         self.state, self.keys = self._load()
@@ -174,7 +176,12 @@ class Store:
     def prune(self, now: float) -> int:
         removed = 0
         stale = now - KEEP_SECONDS
-        for pattern, directory in (("events-*.jsonl", self.directory), ("*.json", self.reports), ("*.json", self.responses)):
+        for pattern, directory in (
+            ("events-*.jsonl", self.directory),
+            ("*.json", self.reports),
+            ("*.json", self.accepted),
+            ("*.json", self.responses),
+        ):
             for path in directory.glob(pattern):
                 with contextlib.suppress(OSError):
                     if path.stat().st_mtime < stale:
@@ -187,6 +194,17 @@ class Store:
                     shutil.rmtree(path)
                     removed += 1
         return removed
+
+
+def submit_request(directory: pathlib.Path, request: m.Request) -> pathlib.Path:
+    inbox = directory / "inbox"
+    inbox.mkdir(parents=True, exist_ok=True)
+    path = inbox / f"{request.request_id}.json"
+    staging = inbox / f".{request.request_id}.tmp"
+    with staging.open("x", encoding="utf-8") as stream:
+        stream.write(request.model_dump_json())
+    staging.replace(path)
+    return path
 
 
 def read_heartbeat(directory: pathlib.Path) -> dict[str, Any] | None:
