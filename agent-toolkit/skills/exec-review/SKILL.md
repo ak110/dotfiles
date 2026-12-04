@@ -39,7 +39,7 @@ description: >
    - 内部の群は`agent-toolkit:exec-review/references/exec-review-launch-groups.md`を読む。
    - 複数の計画は`agent-toolkit:exec-review/references/exec-review-launch-plans.md`を読む。
    - `CI記録`だけの基準は`agent-toolkit:exec-review/references/exec-review-launch-ci.md`を読む。
-   - 引き継ぎ再レビューは`agent-toolkit:exec-review/references/exec-review-launch-handover.md`を読む。
+   - 担当を交代して起動する時は、レビュー種別を決める前に`agent-toolkit:exec-review/references/exec-review-launch-handover.md`を読む。
      契約を作り直す時は、直前の契約か初回の計画を基準にし、方式見直しで確定した境界が未反映なら管理表の応答から要求と認可を確かめて加える。
 4. 入力を次の表で決める。
    入力名と説明の所在は、役割の本文を開かずに`atk run-script delegation-prompt`の`kind: inputs`で得る。
