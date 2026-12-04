@@ -128,7 +128,20 @@ def _lock_transfer(locks: contextlib.ExitStack, output: pathlib.Path, name: str,
 
 
 _S = _selection
-_JUDGMENT_INPUT = f"""判断入力（--generate --candidate-fileと--merge -へ渡すYAML）:
+_EXAMPLES = (
+    "  atk run-script pick-wi-check -- <判断入力YAMLの絶対パス> --generate --candidate-file <候補JSONLの絶対パス> "
+    "--output <選定原本の保存先の絶対パス> --work-dir <対象worktreeの絶対パス>\n"
+    "  atk run-script pick-wi-check -- <選定原本の絶対パス> --merge - --candidate-file <取り直した候補JSONLの絶対パス> "
+    "--output <選定原本の絶対パス> --work-dir <対象worktreeの絶対パス> < <追加の判断入力YAMLの絶対パス>"
+)
+_JUDGMENT_INPUT = f"""実行例（1行目は初回の生成、2行目は既存の選定原本への追加）:
+
+{_EXAMPLES}
+
+初回は判断入力YAMLを位置引数に、追加は既存の選定原本を位置引数に置き、追加の判断入力YAMLを標準入力へ渡す。
+候補JSONLはatk wi list --selection-candidatesの標準出力（atk wi list --helpの実行例）である。
+
+判断入力（--generate --candidate-fileと--merge -へ渡すYAML）:
 
   {_S.DECISIONS_KEY}:
   - {_S.WI_KEY}: '<WIファイル名>'
@@ -160,7 +173,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, epilog=_JUDGMENT_INPUT, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("selection_file", type=pathlib.Path, metavar="PATH", help="メインが保存した選定結果の絶対パス")
+    parser.add_argument(
+        "selection_file",
+        type=pathlib.Path,
+        metavar="PATH",
+        help="--generateでは判断入力YAMLの絶対パス、それ以外の操作では保存済みの選定原本の絶対パス",
+    )
     parser.add_argument("--generate", action="store_true", help="対象系統の候補原本から初回の選定を生成する")
     parser.add_argument("--wi", action="append", metavar="WI", help="生成対象のWIを限定する。反復指定可")
     parser.add_argument("--work-dir", type=pathlib.Path, metavar="DIR", default=None, help="対象リポジトリの絶対パス")
@@ -168,7 +186,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--history", action="store_true", help="保存済み選定の履歴を表示する。実行配分の成立判定や更新と併用しない"
     )
-    parser.add_argument("--merge", type=pathlib.Path, metavar="PATH", help="追加選定YAMLのパス。-は標準入力の意味判断")
+    parser.add_argument(
+        "--merge", type=pathlib.Path, metavar="PATH", help="追加選定YAMLのパス。-は追加の判断入力YAMLを標準入力から読む"
+    )
     parser.add_argument("--lane-map", type=pathlib.Path, metavar="PATH", help="追加レーンから最終レーンへの対応JSON")
     parser.add_argument("--output", type=pathlib.Path, metavar="PATH", help="全体チェックに成功した選定結果の保存先")
     parser.add_argument("--require-integrated", action="store_true", help="公開前に全レーンの統合完了を読み取り専用で確認する")

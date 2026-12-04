@@ -205,3 +205,70 @@ def test_integration_only_exempts_unchanged_overages(
         assert f"{_SKILL}/SKILL.md:1: error:" in output
     elif case == "code-worsened":
         assert "known.py:1: error: 1002行" in output
+
+
+def _commit_budget_change(repository: pathlib.Path, allowance: int | None, size: int) -> str:
+    _budgets(repository, allowances={_SKILL: allowance} if allowance is not None else {})
+    _skill(repository, size)
+    run_git(repository, "add", ".")
+    run_git(repository, "commit", "-m", "予算を変える")
+    return git_output(repository, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize(
+    ("base_allowance", "base_has_budgets", "expected", "message"),
+    [
+        (150, True, 1, "許容一覧のplugin/skills/sampleを150から160バイトへ増やしている"),
+        (170, True, 0, "目標100バイトを60バイト超過"),
+        (None, False, 0, "予算の初回導入"),
+    ],
+)
+def test_committed_allowance_increase_is_checked_against_ci_base(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    base_allowance: int | None,
+    base_has_budgets: bool,
+    expected: int,
+    message: str,
+) -> None:
+    repository = init_repository(tmp_path, files={"README.md": "x\n"})
+    if base_has_budgets:
+        _commit_budget_change(repository, base_allowance, 50)
+    else:
+        run_git(repository, "add", ".")
+        run_git(repository, "commit", "-m", "予算の導入前")
+    base = git_output(repository, "rev-parse", "HEAD")
+    _commit_budget_change(repository, 160, 160)
+    monkeypatch.setattr(pathlib.Path, "cwd", lambda: repository)
+
+    assert check_file_lines.main([]) == 0
+    capsys.readouterr()
+    monkeypatch.setenv(check_file_lines.BUDGET_BASE_ENV, base)
+    assert check_file_lines.main([]) == expected
+    assert message in capsys.readouterr().out
+
+
+def test_unknown_budget_base_fails(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    repository = init_repository(tmp_path, files={"README.md": "x\n"})
+    run_git(repository, "add", ".")
+    run_git(repository, "commit", "-m", "基点")
+    assert check_file_lines.check_repository(repository, budget_base="a" * 40) == 2
+    assert "次の操作:" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("allowance_left", [True, False])
+def test_allowance_for_removed_skill_is_reported(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], allowance_left: bool
+) -> None:
+    repository = init_repository(tmp_path)
+    _budgets(repository, allowances={_SKILL: 150})
+    _skill(repository, 150)
+    run_git(repository, "add", ".")
+    run_git(repository, "commit", "-m", "基点")
+    run_git(repository, "rm", "-r", "--quiet", "--", _SKILL)
+    if not allowance_left:
+        _budgets(repository, allowances={})
+        run_git(repository, "add", ".")
+    assert check_file_lines.check_repository(repository) == int(allowance_left)
+    assert (f"許容一覧の{_SKILL}に対応するスキル" in capsys.readouterr().out) is allowance_left

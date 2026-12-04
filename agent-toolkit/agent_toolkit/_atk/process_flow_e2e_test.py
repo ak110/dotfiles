@@ -15,6 +15,7 @@ import io
 import json
 import pathlib
 import re
+import shlex
 import sys
 import threading
 from typing import Any
@@ -93,20 +94,42 @@ def _add_awi(flow: _Flow, title: str) -> str:
     return match[1]
 
 
+def _help_lines(flow: _Flow, *command: str) -> list[str]:
+    code, out, err = flow.atk(*command, "--help")
+    assert code == 0, err
+    return [line.strip() for line in out.splitlines() if line.startswith("  ")]
+
+
+def _fill(text: str, values: dict[str, str]) -> str:
+    return re.sub(r"<[^<>]+>", lambda placeholder: values[placeholder[0]], text)
+
+
+def _help_example(
+    flow: _Flow, command: tuple[str, ...], values: dict[str, str], *, marker: str, without: str | None = None
+) -> tuple[list[str], str | None]:
+    """`--help`の実行例を実値で埋めたargvと標準入力を返し、例と実装のずれを実行で検出する。  pyfltr: allow-comment"""
+    lines = [
+        line
+        for line in _help_lines(flow, *command)
+        if line.startswith("atk ") and marker in line and (without is None or without not in line)
+    ]
+    assert len(lines) == 1, lines
+    tokens = [_fill(token, values) if token != "<" else token for token in shlex.split(lines[0])[1:]]
+    if "<" not in tokens:
+        return tokens, None
+    index = tokens.index("<")
+    return tokens[:index], pathlib.Path(tokens[index + 1]).read_text(encoding="utf-8")
+
+
 def _candidates(flow: _Flow, name: str, *, initial: bool = True) -> pathlib.Path:
     path = flow.tmp / f"{name}.jsonl"
-    out = flow.ok(
-        "wi",
-        "list",
-        "--jsonl",
-        "--state=processable",
-        "--selection-candidates",
-        f"--target-repo={flow.repo}",
-        "--target-branch=auto",
-        "--pull",
-        *(("--snapshot-output", str(flow.tmp / f"{name}-start-set.json")) if initial else ()),
-    )
-    path.write_text(out, encoding="utf-8")
+    values = {
+        "<対象worktreeの絶対パス>": str(flow.repo),
+        "<開始時集合JSONの絶対パス>": str(flow.tmp / f"{name}-start-set.json"),
+    }
+    marker, without = ("--snapshot-output", None) if initial else ("--selection-candidates", "--snapshot-output")
+    argv, _ = _help_example(flow, ("wi", "list"), values, marker=marker, without=without)
+    path.write_text(flow.ok(*argv), encoding="utf-8")
     return path
 
 
@@ -125,23 +148,21 @@ def _stem(flow: _Flow, wi: str) -> str:
     return flow.titles[wi]
 
 
+_PICK_WI_CHECK = ("run-script", "pick-wi-check", "--")
+
+
 def _generate(flow: _Flow, assignments: dict[str, str], *, start: bool = True) -> tuple[pathlib.Path, str]:
     candidates = _candidates(flow, "initial")
     selection = flow.tmp / "pick-wi.yaml"
     judgment = _judgment(flow, "judgment", assignments)
-    out = flow.ok(
-        "run-script",
-        "pick-wi-check",
-        "--",
-        str(judgment),
-        "--generate",
-        "--candidate-file",
-        str(candidates),
-        "--output",
-        str(selection),
-        "--work-dir",
-        str(flow.repo),
-    )
+    values = {
+        "<判断入力YAMLの絶対パス>": str(judgment),
+        "<候補JSONLの絶対パス>": str(candidates),
+        "<選定原本の保存先の絶対パス>": str(selection),
+        "<対象worktreeの絶対パス>": str(flow.repo),
+    }
+    argv, _ = _help_example(flow, _PICK_WI_CHECK, values, marker="--generate")
+    out = flow.ok(*argv)
     if start:
         flow.ok("wi", "start-processing", *assignments, "--target-repo", str(flow.repo))
     return selection, out
@@ -159,22 +180,15 @@ def _merge(
     judgment = _judgment(flow, name, assignments)
     if start:
         flow.ok("wi", "start-processing", *assignments, "--target-repo", str(flow.repo))
-    return flow.atk_with_stdin(
-        judgment.read_text(encoding="utf-8"),
-        "run-script",
-        "pick-wi-check",
-        "--",
-        str(selection),
-        "--merge",
-        "-",
-        "--candidate-file",
-        str(candidates),
-        "--output",
-        str(selection),
-        "--work-dir",
-        str(flow.repo),
-        *(argument for wi in assignments for argument in ("--wi", wi) if limit),
-    )
+    values = {
+        "<選定原本の絶対パス>": str(selection),
+        "<取り直した候補JSONLの絶対パス>": str(candidates),
+        "<対象worktreeの絶対パス>": str(flow.repo),
+        "<追加の判断入力YAMLの絶対パス>": str(judgment),
+    }
+    argv, stdin = _help_example(flow, _PICK_WI_CHECK, values, marker="--merge -")
+    assert stdin is not None
+    return flow.atk_with_stdin(stdin, *argv, *(argument for wi in assignments for argument in ("--wi", wi) if limit))
 
 
 def _create_lane(flow: _Flow, selection: pathlib.Path, lane: str) -> dict[str, Any]:
@@ -454,6 +468,44 @@ def test_lane_preflight_reports_independent_manifest_issues(flow: _Flow) -> None
         assert field in err
     assert git_repository.git_output(flow.notes, "rev-parse", "HEAD") == notes_head
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target_head
+
+
+@pytest.mark.parametrize("example", ["saved-plan-and-adopt", "deferred"])
+def test_integration_manifest_examples_from_help_are_accepted(flow: _Flow, example: str) -> None:
+    """`atk lane integrate --help`のmanifestの例を実値で埋め、そのまま統合と最終化を通す。  pyfltr: allow-comment"""
+    first, selection, record, head = _one_lane(flow)
+    examples = [line for line in _help_lines(flow, "lane", "integrate") if line.startswith('{"plans"')]
+    assert len(examples) == 2, examples
+    saved = flow.tmp / "plan.md"
+    saved.write_text("# 保存済み計画\n", encoding="utf-8")
+    values = {
+        "<計画ファイル名>": saved.name,
+        "<保存済み計画の絶対パス>": str(saved),
+        "<WIファイル名>": first,
+        "<対象リポジトリの絶対パス>": str(flow.repo),
+        "<レビュー済みHEAD>": head,
+        "<採用の根拠>": "ヘルプの例で統合を検収した",
+    }
+    commands = {("<検証コマンド>", "<引数>"): [sys.executable, "-c", "pass"]}
+
+    def concrete(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: concrete(item) for key, item in value.items()}
+        if isinstance(value, list) and all(isinstance(item, str) for item in value) and tuple(value) in commands:
+            return commands[tuple(value)]
+        if isinstance(value, list) and value[:1] == ["atk"]:
+            return lane_integration_input.atk_script(*concrete(value[1:]))
+        if isinstance(value, list):
+            return [concrete(item) for item in value]
+        return _fill(value, values) if isinstance(value, str) else value
+
+    manifest = flow.tmp / "integration.json"
+    document = concrete(json.loads(examples[["saved-plan-and-adopt", "deferred"].index(example)]))
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    code, result, err = _integrate(flow, record, head, manifest)
+    assert code == 0 and result["phase"] == "finalized", err
+    assert _rows(selection)[first]["統合状態"] == "統合済み"
+    assert _state(flow, first) == ("adopted" if example == "saved-plan-and-adopt" else "processing")
 
 
 def _advance_target(flow: _Flow) -> None:
