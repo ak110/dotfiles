@@ -10,6 +10,7 @@ import pathlib
 import subprocess
 import sys
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -547,6 +548,37 @@ def test_process_activity_skips_arguments_that_cannot_be_resolved(
     monkeypatch.setattr(pathlib.Path, "resolve", resolve)
     monkeypatch.setattr(lane.psutil, "process_iter", lambda *_args, **_kwargs: [Process()])
     assert lane._process_activity(worktree)  # pylint: disable=protected-access
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIXシェルのコマンド本文の走査を検証する")
+@pytest.mark.parametrize(
+    ("shell_arguments", "classified"),
+    [
+        (("-lc",), True),
+        (("-ec",), True),
+        (("-e", "-c"), True),
+        (("--", "-c"), False),
+        (("-o", "errexit", "-c"), False),
+        (("script.sh",), False),
+    ],
+)
+def test_overlong_shell_text_only_recovers_when_body_position_is_known(tmp_path, monkeypatch, shell_arguments, classified):
+    prefix = tmp_path.resolve()
+    body = f"fixture={prefix / ('x' * 5410)}\n:"
+    process = SimpleNamespace(
+        pid=12345,
+        info={"username": lane.psutil.Process().username()},
+        cwd=lambda: str(prefix),
+        cmdline=lambda: ["bash", *shell_arguments, body],
+    )
+    monkeypatch.setattr(lane.psutil, "process_iter", lambda _attrs: iter((process,)))
+    unresolved: list[int] = []
+    observations = list(_lane_activity._external_process_paths(unresolved=unresolved))  # pylint: disable=protected-access
+    expected = [(prefix, "外部プロセスが使用中: pid=12345")]
+    if classified:
+        expected.append((prefix, "外部プロセスが資源を参照中: pid=12345"))
+    assert observations == expected
+    assert unresolved == ([] if classified else [12345])
 
 
 def test_process_activity_resolves_registered_roots_once_per_scan(

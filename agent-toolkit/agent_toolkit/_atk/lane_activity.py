@@ -218,10 +218,13 @@ def _shell_body_index(argv: list[str]) -> int | None:
     if os.name != "posix" or not argv or pathlib.Path(argv[0]).name.lstrip("-") not in {"bash", "dash", "sh", "ksh", "zsh"}:
         return None
     for index, argument in enumerate(argv[1:-1], 1):
-        if argument in {"-c", "-lc", "-cl", "-ic", "-ci", "-lic", "-ilc"}:
-            return index + 1
-        if argument not in {"-l", "-i", "--login", "--norc", "--noprofile", "--posix"}:
+        if argument in {"--login", "--norc", "--noprofile", "--posix"}:
+            continue
+        flags = argument[1:]
+        if not argument.startswith("-") or not flags or not set(flags) <= set("cefilnuvx"):
             break
+        if "c" in flags:
+            return index + 1
     return None
 
 
