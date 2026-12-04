@@ -616,8 +616,10 @@ class Operations:
         """
         return wi_sync.synchronize(self.private_notes, lock_timeout=_WEB_LOCK_TIMEOUT)
 
-    def background_sync(self) -> bool | None:
+    def background_sync(self, begin: collections.abc.Callable[[], bool]) -> bool | None:
         """CLIと同じ裏の同期を実行し、既に稼働中の場合はその周期を見送る。  pyfltr: allow-comment"""
+        if not begin():
+            return None
         result = wi_background_sync.run(self.private_notes)
         if result is False:
             status = wi_background_sync.read_status(self.private_notes)

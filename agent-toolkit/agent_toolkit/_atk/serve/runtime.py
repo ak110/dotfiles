@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import threading
 import time
 import typing
 
@@ -49,6 +50,16 @@ def _log_worker_failure(operation: str, error: BaseException) -> None:
         logger.error("%sに失敗しました: %s", operation, error, exc_info=error)
 
 
+def _invoke_worker[R](function: typing.Callable[[], R]) -> R:
+    try:
+        return function()
+    except SystemExit as error:
+        raise _wi_operations.WebApiInputError(
+            "処理に失敗しました。失敗理由はサーバーの標準エラー出力で確認する。"
+            "user serviceで起動した場合は`atk serve logs`を実行する"
+        ) from error
+
+
 class BoundedWorkers:
     """要求がキャンセルされた後も、同期処理が完了するまで同時実行枠を保持する。"""
 
@@ -65,30 +76,9 @@ class BoundedWorkers:
         """同期関数を、同時実行数を制限したスレッドで実行する。"""
 
         def invoke() -> R:
-            # SystemExitがasyncioのタスクへ届く前に、同期関数を呼ぶスレッドで要求の失敗へ変える。
-            try:
-                return function(*args, **kwargs)
-            except SystemExit as error:
-                raise _wi_operations.WebApiInputError(
-                    "処理に失敗しました。失敗理由はサーバーの標準エラー出力で確認する。"
-                    "user serviceで起動した場合は`atk serve logs`を実行する"
-                ) from error
+            return _invoke_worker(lambda: function(*args, **kwargs))
 
-        timing = _timings.CURRENT.get()
-        queued_at = time.perf_counter()
-
-        async def managed() -> R:
-            async with self._semaphore:
-                started = time.perf_counter()
-                if timing is not None:
-                    timing.queue_ms += (started - queued_at) * 1000
-                try:
-                    return await asyncio.to_thread(invoke)
-                finally:
-                    if timing is not None:
-                        timing.work_ms += (time.perf_counter() - started) * 1000
-
-        task = asyncio.create_task(managed())
+        task = asyncio.create_task(self._run_in_slot(lambda: asyncio.to_thread(invoke), time.perf_counter()))
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -97,6 +87,51 @@ class BoundedWorkers:
             self._detached.add(task)
             task.add_done_callback(self._finish_detached)
             raise
+
+    async def run_periodic(
+        self, function: typing.Callable[[typing.Callable[[], bool]], bool | None], stop: threading.Event
+    ) -> bool | None:
+        """未着手なら取り消し、開始済みなら同期関数の完了まで待つ。  pyfltr: allow-comment"""
+
+        async def run_worker() -> bool | None:
+            lock = threading.Lock()
+            started = abandoned = False
+
+            def begin() -> bool:
+                nonlocal started
+                with lock:
+                    if abandoned or stop.is_set():
+                        return False
+                    started = True
+                    return True
+
+            task = asyncio.create_task(asyncio.to_thread(_invoke_worker, lambda: function(begin)))
+            try:
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                with lock:
+                    abandoned = True
+                    if not started:
+                        task.cancel()
+                try:
+                    await finish_task(task)
+                except Exception as error:  # pylint: disable=broad-exception-caught
+                    _log_worker_failure("停止時の定期Git同期", error)
+                raise
+
+        return await self._run_in_slot(run_worker, time.perf_counter())
+
+    async def _run_in_slot[R](self, run_worker: typing.Callable[[], typing.Awaitable[R]], queued_at: float) -> R:
+        timing = _timings.CURRENT.get()
+        async with self._semaphore:
+            started = time.perf_counter()
+            if timing is not None:
+                timing.queue_ms += (started - queued_at) * 1000
+            try:
+                return await run_worker()
+            finally:
+                if timing is not None:
+                    timing.work_ms += (time.perf_counter() - started) * 1000
 
 
 _SHUTDOWN_RESPONSE_BODY = json.dumps(
@@ -272,16 +307,19 @@ class ServeRuntime:
         """一定間隔でリポジトリを更新し、失敗時は次周期で再試行する。"""
         interval = _BACKGROUND_SYNC_INTERVAL_SECONDS
         retry_interval = _SYNC_RETRY_INTERVAL_SECONDS
-        while True:
+        stop = self.state.stop_requested
+        while not stop.is_set():
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self.sync_requested.wait(), timeout=interval)
+            if stop.is_set():
+                return
             self.sync_requested.clear()
             started = time.perf_counter()
             timing = _timings.RequestTiming("background-sync", started)
             token = _timings.CURRENT.set(timing)
             lock_token = _git_sync.LOCK_OBSERVER.set(timing)
             try:
-                pulled = await self.workers.run(self.operations.background_sync)
+                pulled = await self.workers.run_periodic(self.operations.background_sync, stop)
                 _timings.record_event(
                     self.timing_log,
                     "background-sync",
@@ -291,7 +329,7 @@ class ServeRuntime:
                     lock_wait_ms=round(timing.lock_wait_ms, 1),
                     lock_hold_ms=round(timing.lock_hold_ms, 1),
                 )
-                if pulled is not None:
+                if pulled is not None and not stop.is_set():
                     self.state.publish("sync-ok")
                 interval = _BACKGROUND_SYNC_INTERVAL_SECONDS
                 retry_interval = _SYNC_RETRY_INTERVAL_SECONDS
@@ -303,7 +341,8 @@ class ServeRuntime:
                     total_ms=round((time.perf_counter() - started) * 1000, 1),
                 )
                 logger.warning("WIの定期Git同期に失敗しました: %s", error)
-                self.state.publish("sync-error")
+                if not stop.is_set():
+                    self.state.publish("sync-error")
                 # 一時的な通信失敗から早く復旧し、継続する障害では通常周期まで間隔を戻す。
                 interval = retry_interval
                 retry_interval = min(retry_interval * 2, _BACKGROUND_SYNC_INTERVAL_SECONDS)
@@ -348,6 +387,7 @@ def register_lifecycle(
         await finish_task(asyncio.create_task(stop_all()))
 
     async def stop_all() -> None:
+        runtime.state.stop_requested.set()
         background: list[asyncio.Task[typing.Any]] = []
         if runtime.remote_stop_task is not None:
             if not runtime.remote_stop_task.done():
