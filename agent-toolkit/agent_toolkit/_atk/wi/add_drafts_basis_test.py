@@ -89,6 +89,29 @@ def test_equal_basis_is_accepted_without_note(tmp_path, capsys, destination):
     assert _NOTE not in saved
 
 
+@pytest.mark.parametrize(("changed", "wrong_oid"), [("README.md", False), ("src/app.py", False), ("README.md", True)])
+def test_pending_integration_as_basis(tmp_path, capsys, destination, changed, wrong_oid):
+    target_tip = destination.advance(_write(changed))
+    repo = destination.repo
+    git_repository.run_git(repo, "switch", "-c", "integration")
+    _write("src/app.py", "統合した変更")(repo)
+    integrated = git_repository.commit_all(repo, "unpublished integration")
+    git_repository.run_git(repo, "switch", "main")
+    basis = target_tip if wrong_oid else integrated
+    options = ("--draft-base", "integration", basis)
+
+    assert _add(tmp_path, destination, _body("`src/app.py`"), options=(*options, "--dry-run")) == 0
+    preview = capsys.readouterr()
+    if wrong_oid or changed == "src/app.py":
+        assert "integration" in preview.err and "警告: 保存時は拒否される" in preview.err
+        assert _add(tmp_path, destination, _body("`src/app.py`"), options=options) == 1
+        assert not _saved(tmp_path)
+    else:
+        assert "未統合" in preview.out and not preview.err
+        assert _add(tmp_path, destination, _body("`src/app.py`"), options=options) == 0
+        assert f"target_commit: {integrated}" in _saved(tmp_path)[0]
+
+
 @pytest.mark.parametrize(
     ("reference", "changes"),
     [
