@@ -697,7 +697,6 @@
   "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py::TestUserConfirmationSkillPrompt::test_compact_after_invocation_prompts_again": 1.875,
   "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py::TestUserConfirmationSkillPrompt::test_consumed_notice_is_delivered_once_again_after_compact[claude]": 2.003,
   "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py::TestUserConfirmationSkillPrompt::test_consumed_notice_is_delivered_once_again_after_compact[codex]": 2.502,
-  "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py::TestUserConfirmationSkillPrompt::test_machine_injected_turn_neither_receives_nor_consumes[<atk-auto source=\"periodic-recheck\" kind=\"periodic-recheck\">\\n\\u7a3c\\u50cd\\u72b6\\u6cc1\\u3092\\u78ba\\u8a8d\\u3059\\u308b\\u3002-codex]": 1.369,
   "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py::TestUserConfirmationSkillPrompt::test_machine_injected_turn_neither_receives_nor_consumes[<atk-auto source=\"process-loop\" kind=\"goal\">\\n\\u7d99\\u7d9a\\n</atk-auto>-claude]": 1.062,
   "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py::TestUserConfirmationSkillPrompt::test_machine_injected_turn_neither_receives_nor_consumes[<atk-auto source=\"process-loop\" kind=\"goal\">\\n\\u7d99\\u7d9a\\n</atk-auto>-codex]": 1.393,
   "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py::TestUserConfirmationSkillPrompt::test_machine_injected_turn_neither_receives_nor_consumes[<task-notification>\\u5b8c\\u4e86</task-notification>-codex]": 1.771,

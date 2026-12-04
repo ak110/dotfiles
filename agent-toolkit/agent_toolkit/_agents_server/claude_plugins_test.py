@@ -135,10 +135,10 @@ async def test_hooks_keep_their_generation_during_switch_and_restore(
         scripts.mkdir()
         module = root / "agent_toolkit" / "_common"
         module.mkdir(parents=True)
-        (module / "periodic_recheck.py").write_text(f"VERSION={version!r}\n", encoding="utf-8")
+        (module / "version_probe.py").write_text(f"VERSION={version!r}\n", encoding="utf-8")
         (scripts / "launch.py").write_text(
             "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parents[1]))\n"
-            "from agent_toolkit._common.periodic_recheck import VERSION\nassert VERSION == sys.argv[1]\nprint(VERSION)\n",
+            "from agent_toolkit._common.version_probe import VERSION\nassert VERSION == sys.argv[1]\nprint(VERSION)\n",
             encoding="utf-8",
         )
         return root

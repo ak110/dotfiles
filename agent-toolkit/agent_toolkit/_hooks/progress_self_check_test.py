@@ -22,7 +22,6 @@ from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot
 from agent_toolkit._common import session_state
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
-from agent_toolkit._common.periodic_recheck import PERIODIC_RECHECK_MARKER
 from agent_toolkit._hooks import notice as notice_module
 from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._testing import fork_runner as _fork_runner
@@ -109,13 +108,13 @@ def test_first_observation_records_start_without_notice() -> None:
     assert _entries(sid) == {"main": {"started_at": 1000.0, "last_notified_at": 1000.0}}
 
 
-def test_periodic_recheck_absorbs_one_minute_of_clock_jitter() -> None:
+def test_wait_return_absorbs_one_minute_before_the_interval() -> None:
     sid = _session_id()
     payload = {"session_id": sid}
     assert progress_self_check.claim_notice(payload, now=1000.0) is None
     early = 1000.0 + _INTERVAL - 1
     assert progress_self_check.claim_notice(payload, now=early) is None
-    assert progress_self_check.claim_notice(payload, now=early, periodic_recheck=True) is not None
+    assert progress_self_check.claim_notice(payload, now=early, wait_return=True) is not None
 
 
 @pytest.mark.parametrize("mode", ["mixed", "empty", "failure", "delegated"])
@@ -464,10 +463,13 @@ _POSTTOOLUSE_PAYLOAD = {
         ("posttooluse", _POSTTOOLUSE_PAYLOAD),
         (
             "user_prompt_submit",
-            {"hook_event_name": "UserPromptSubmit", "prompt": f"{PERIODIC_RECHECK_MARKER}\n確認する。\n</atk-auto>"},
+            {
+                "hook_event_name": "UserPromptSubmit",
+                "prompt": "<task-notification>\n<status>completed</status>\n</task-notification>",
+            },
         ),
     ],
-    ids=["posttooluse", "periodic-recheck"],
+    ids=["posttooluse", "task-notification"],
 )
 def test_hooks_attach_notice_only_after_interval(subcommand: str, payload: dict) -> None:
     sid = _session_id()
@@ -509,7 +511,10 @@ def test_mixed_event_sequence_keeps_the_period_across_cycles(monkeypatch: pytest
         ("posttooluse", _POSTTOOLUSE_PAYLOAD),
         (
             "user_prompt_submit",
-            {"hook_event_name": "UserPromptSubmit", "prompt": f"{PERIODIC_RECHECK_MARKER}\n確認する。\n</atk-auto>"},
+            {
+                "hook_event_name": "UserPromptSubmit",
+                "prompt": "<task-notification>\n<status>completed</status>\n</task-notification>",
+            },
         ),
     ]
     notified: list[float] = []
@@ -524,17 +529,17 @@ def test_mixed_event_sequence_keeps_the_period_across_cycles(monkeypatch: pytest
     assert notified == [10_000.0 + 1800.0]
 
 
-def test_two_periodic_prompts_notify_just_before_the_normal_due_time(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_two_wait_returns_notify_just_before_the_normal_due_time(monkeypatch: pytest.MonkeyPatch) -> None:
     sid = _session_id()
     clock = {"now": 10_000.0}
     monkeypatch.setattr(progress_self_check.time, "time", lambda: clock["now"])
     _seed(sid, "main", started_at=clock["now"], last_notified_at=clock["now"])
-    periodic = {"session_id": sid, "prompt": f"{PERIODIC_RECHECK_MARKER}\n確認する。\n</atk-auto>"}
+    wait_return = {"session_id": sid, "prompt": "<task-notification>\n<status>completed</status>\n</task-notification>"}
     for index in range(2):
         clock["now"] += _INTERVAL - 1
         assert _OPENING not in _in_process("user_prompt_submit", {"session_id": sid, "prompt": "状況は？"})
         assert _OPENING not in _in_process("posttooluse", {**_POSTTOOLUSE_PAYLOAD, "session_id": sid})
-        assert _in_process("user_prompt_submit", periodic).count(_OPENING) == int(index == 0)
+        assert _in_process("user_prompt_submit", wait_return).count(_OPENING) == int(index == 0)
         entry = _entries(sid)["main"]
         assert entry["last_notified_at"] == 10_000.0 + _INTERVAL - 1
         if index == 1:
@@ -606,7 +611,7 @@ def test_new_wi_details_depend_on_delivered_confirmed_candidates(monkeypatch):
     assert second.filename in sample((second,))
 
 
-def test_process_loop_periodic_recheck_reports_each_open_correction(monkeypatch, tmp_path):
+def test_process_loop_due_notice_reports_each_open_correction(monkeypatch, tmp_path):
     sid = _session_id()
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)

@@ -391,24 +391,23 @@ def test_delayed_stop_cannot_approve_a_changed_rotation_request(monkeypatch, tmp
     monkeypatch.setattr(stop, "_completion_verdict", lambda *_: None)
     payload = json.dumps({"session_id": "session", "background_tasks": []})
 
-    def change_during_stop(_session, _payload, _stages, stage, **_options):
-        if stage == "recheck_reset":
-            if change == "missing":
-                request.unlink()
-            else:
-                request.write_text(new.get(change, "consumed"), encoding="utf-8")
-                if change == "next-stop-first":
-                    with monkeypatch.context() as new_stop:
-                        new_stop.setattr(stop, "_write_recheck_verdict", lambda *_args, **_kwargs: None)
-                        stop.evaluate(payload)
+    def change_during_stop(_session, _payload, _stages):
+        if change == "missing":
+            request.unlink()
+        else:
+            request.write_text(new.get(change, "consumed"), encoding="utf-8")
+            if change == "next-stop-first":
+                with monkeypatch.context() as new_stop:
+                    new_stop.setattr(stop, "_sync_background_snapshot", lambda *_args: None)
+                    stop.evaluate(payload)
 
-    monkeypatch.setattr(stop, "_write_recheck_verdict", change_during_stop)
+    monkeypatch.setattr(stop, "_sync_background_snapshot", change_during_stop)
     stop.evaluate(payload)
     if change == "next-stop-first":
         assert verdict.read_text(encoding="utf-8") == next_turn
         return
     assert not verdict.exists()
     if change in new:
-        monkeypatch.setattr(stop, "_write_recheck_verdict", lambda *_args, **_kwargs: None)
+        monkeypatch.setattr(stop, "_sync_background_snapshot", lambda *_args: None)
         stop.evaluate(payload)
         assert verdict.read_text(encoding="utf-8") == new[change]

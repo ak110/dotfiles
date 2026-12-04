@@ -1,7 +1,6 @@
 # セッション状態ファイルとフラグ：Function hooksの終了要求
 
 各状態の共通の設計、生存期間、排他、継承は`docs/development/internals-session-state-common.md`にある。
-定期再確認の通常回収の判定は`docs/development/internals-session-state-function-hooks-recheck.md`にある。
 利用上限とサーバー側の一時的なAPIエラーによる中断の再開予約は`docs/development/internals-session-state-function-hooks-limits.md`にある。
 バックグラウンド待機の共有状態と再起動は`docs/development/internals-session-state-function-hooks-compaction.md`にある。
 
@@ -20,19 +19,14 @@ Python側は、目印が`ready`であり、かつファイルの更新時刻が�
 目印がない場合やCodexでは、対話CLIプロセスを従来どおり終了させる。
 予約の消費は次のCLIの実起動が担当し、終了コマンドは予約を保持する。
 
-`/exit`はセッション限りの未完了タスクが残ると確認画面を表示するため、`turn.complete`は`/exit`を投入する直前に、`durable`が真ではないcronタスクを削除する。
-タスク一覧の取得と削除は`$.tool.check`が`allow`の場合だけ行い、削除に失敗しても`/exit`は投入する。
 終了要求は、セッションが配下の作業と結果を回収してから送る。
-
-process-loopの統括と`atk run-skill`が起動したセッションでは、定期再確認の通常回収と同じ範囲のtaskを、メインエージェントが最終ターンを閉じる前にも削除する。
-手順は`agent-toolkit/skills/host-claude-code/SKILL.md`「ターンの終え方」、経緯は`docs/development/design-hooks-periodic-recheck.md`にある。
+agent-toolkitはcronのタスクを作らないため、`/exit`の前にcronのタスクを削除しない。
 
 無進捗のStop判定は警告にとどまり、終了要求は発行しない。
 終了要求が`requested`か特定PIDへの終了要求として成立した場合、そのStop hookの応答は停止の通知だけになる。
 Stop内部で発行した終了要求は終了要求ファイルで管理し、`turn.complete`で消費する。
 
-通常のSessionEndでは、現行セッションの読み込み目印、終了要求、定期再確認の判定結果、および再開要求の記録ファイルを保持したまま、保持期限を過ぎた他セッションの古いファイルを回収する。
-定期再確認の判定は`docs/development/internals-session-state-function-hooks-recheck.md`に従う。
+通常のSessionEndでは、現行セッションの読み込み目印、終了要求、および再開要求の記録ファイルを保持したまま、保持期限を過ぎた他セッションの古いファイルを回収する。
 終了理由が`clear`の場合はこれらの現行セッションのファイルも削除する。
 保持期限の管理とファイル回収処理は`agents_exit_session.sweep_function_hook_files`が担当する。
 各ファイルに保存する文字列は、用途ごとに定めた固定値に限る。

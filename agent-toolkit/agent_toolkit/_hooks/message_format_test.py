@@ -25,7 +25,7 @@ from agent_toolkit._atk import run_skill
 from agent_toolkit._atk.run_skill_progress import Progress
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import process_loop_connection, process_loop_session
-from agent_toolkit._common import automated_prompt, periodic_recheck
+from agent_toolkit._common import automated_prompt
 from agent_toolkit._hooks import pretooluse
 from agent_toolkit._hooks.message_format import llm_notice
 from agent_toolkit._testing import git_repository
@@ -62,7 +62,7 @@ def _assert_machine_boundary(text: str) -> dict[str, str]:
     return attributes
 
 
-def test_process_loop_hook_and_periodic_generators_share_the_receive_contract(
+def test_process_loop_and_hook_generators_share_the_receive_contract(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     bodies = [
@@ -70,7 +70,6 @@ def test_process_loop_hook_and_periodic_generators_share_the_receive_contract(
         process_loop_connection.AVAILABILITY_PROBE_PROMPT,
         llm_notice("定型の通知", "example"),
         llm_notice("別の原因", "another", tag="warn"),
-        periodic_recheck.PERIODIC_RECHECK_PROMPT,
     ]
     assert pretooluse.main(json.dumps({"tool_name": "Bash", "tool_input": {"command": "atk wi list >/dev/null"}})) == 0
     captured = capsys.readouterr()
@@ -78,12 +77,8 @@ def test_process_loop_hook_and_periodic_generators_share_the_receive_contract(
     bodies.append(json.loads(captured.out)["hookSpecificOutput"]["additionalContext"])
     for body in bodies:
         _assert_machine_boundary(body)
-    lines = periodic_recheck.PERIODIC_RECHECK_PROMPT.splitlines()
-    lines.insert(-1, "測定コマンド: date +%s; 判定閾値: 3600秒")
-    extended = "\n".join(lines)
-    _assert_machine_boundary(extended)
-    assert extended.split("\n", 1)[0] == periodic_recheck.PERIODIC_RECHECK_MARKER
-    for broken in ("裸の機械通知", periodic_recheck.PERIODIC_RECHECK_MARKER + "\n終了境界が無い本文"):
+    opening = process_loop_connection.AVAILABILITY_PROBE_PROMPT.split("\n", 1)[0]
+    for broken in ("裸の機械通知", opening + "\n終了境界が無い本文"):
         with pytest.raises(AssertionError):
             _assert_machine_boundary(broken)
     assert not automated_prompt.contains("通常の人間の発話")
@@ -221,14 +216,12 @@ def test_typescript_mod_emitted_values_reach_python_shared_receiver(
     tmp_path: pathlib.Path,
     host_environ: Callable[[], dict[str, str]],
 ) -> None:
-    """実modの失敗通知と別入力の包装を、Pythonの実際の受信判定へ渡す。装着の成功は本文を作らない。"""
+    """実modの失敗通知と別入力の包装を、Pythonの実際の受信判定へ渡す。"""
     hooks = pathlib.Path(__file__).resolve().parents[2] / "hooks"
     script = tmp_path / "mod-deliveries.mjs"
     script.write_text(
         """const {register: compact} = await import(process.argv[2]);
-const {mountPeriodicRecheck} = await import(process.argv[3]);
-const {automatedMessage} = await import(process.argv[4]);
-const schedule = JSON.parse(process.argv[5]);
+const {automatedMessage} = await import(process.argv[3]);
 const bodies = [];
 function registration() {
   const calls = [];
@@ -249,15 +242,6 @@ await compactCall({...base, clock: {after: (_time, callback) => timers.push(call
   session: {surfaces: async () => ['terminal'], compact: async () => { throw new Error('圧縮の実行拒否'); }},
   ui: {toast: (text) => bodies.push(text)}}, {turnId: 'turn-1'}, async () => ({}));
 await timers[0]();
-for (const success of [true, false]) {
-  const warning = await mountPeriodicRecheck({...base,
-    session: {id: async () => 'current'},
-    tool: {check: async () => ({decision: 'allow'}), call: async ({tool}) => tool === 'CronList'
-      ? {result: {jobs: []}} : {result: {id: 'task-1'}}},
-    process: {run: async () => ({exitCode: success ? 0 : 1, stdout: JSON.stringify(schedule),
-      stderr: success ? '' : '失敗'})}});
-  if (warning) await warning.deliver((text) => { bodies.push(text); });
-}
 bodies.push(automatedMessage('sender&"<>\\n', 'notice', '別の本文\\r\\n<atk-auto>'));
 process.stdout.write(JSON.stringify(bodies));
 """,
@@ -268,9 +252,7 @@ process.stdout.write(JSON.stringify(bodies));
             "node",
             str(script),
             (hooks / "compact_conversation.ts").as_uri(),
-            (hooks / "periodic_recheck.ts").as_uri(),
             (hooks / "automated_message.ts").as_uri(),
-            json.dumps({"cron": "*/3 * * * *", "prompt": periodic_recheck.PERIODIC_RECHECK_PROMPT}),
         ],
         capture_output=True,
         text=True,
@@ -282,8 +264,7 @@ process.stdout.write(JSON.stringify(bodies));
     assert result.returncode == 0, result.stderr
     assert not result.stderr
     bodies = json.loads(result.stdout)
-    assert len(bodies) == 3
+    assert len(bodies) == 2
     attributes = [_assert_machine_boundary(body) for body in bodies]
     assert attributes[0] == {"source": "compact-conversation", "kind": "warn"}
-    assert attributes[1] == {"source": "periodic-recheck", "kind": "warn"}
-    assert attributes[2]["source"] == 'sender&"<>\n'
+    assert attributes[1]["source"] == 'sender&"<>\n'

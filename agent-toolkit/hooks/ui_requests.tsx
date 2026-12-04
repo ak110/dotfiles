@@ -1,9 +1,8 @@
 import type { EngineInterface, On } from "claude-code";
-import { collectCommonTasks, exitStatePath } from "./session_exit.ts";
+import { exitStatePath } from "./session_exit.ts";
 import { deliveryGuidance, reportWarnings } from "./send_to_user.tsx";
 import { pluginLaunchCommand } from "./plugin_launch.ts";
-import { compactionRequestNotices, startNextTurn, uiRequestCleanupNotice } from "./automated_message.ts";
-import { mountPeriodicRecheck } from "./periodic_recheck.ts";
+import { compactionRequestNotices, uiRequestCleanupNotice } from "./automated_message.ts";
 import { reserveRuntimeChange } from "./runtime_changes.ts";
 
 type Request = { id: string; operation: string; input: { message?: string; body_ref?: unknown; tool_use_id?: unknown; misdetection_checks?: unknown; targets?: unknown; receiptProtocol?: unknown; resume?: unknown; id?: unknown; command?: unknown; ids?: unknown; expires?: unknown }; expires: number; created?: string; detached?: boolean };
@@ -78,7 +77,6 @@ export function register(on: On): void {
         let notDelivered: true | undefined;
         let warnings: string[] | undefined;
         let applyBy: number | undefined;
-        let mountWarning: Awaited<ReturnType<typeof mountPeriodicRecheck>>;
         const skipped = Array.isArray(request.input.misdetection_checks) ? request.input.misdetection_checks : [];
         if (request.operation === "send_to_user" &&
             (typeof request.input.message !== "string" || request.input.body_ref != null)) {
@@ -157,15 +155,6 @@ export function register(on: On): void {
             await $.state.set({ plugin: "agent-toolkit", key: "backgroundSeen" }, { ...seen, [request.input.id]: true });
           }
           ok = true;
-        } else if (request.operation === "periodic_recheck") {
-          mountWarning = await mountPeriodicRecheck($);
-          reason = "";
-          ok = true;
-        } else if (request.operation === "periodic_recheck_collect") {
-          // Stopが全待機の終了を判定した時点で回収し、ターンの終了直後のidleで実行中に発火時刻を迎えた発火分が届くのを防ぐ。
-          // 削除できなかった場合は`turn.complete`の回収が再評価して警告を届けるため、ここでは理由を応答へ返すだけにする。
-          reason = (await collectCommonTasks($)) ?? "";
-          ok = true;
         } else if (request.operation === "background_complete" && typeof request.input.id === "string") {
           const waits = (await $.state.get({ plugin: "agent-toolkit", key: "backgroundWaits" })).value ?? {};
           delete waits[request.input.id];
@@ -189,14 +178,9 @@ export function register(on: On): void {
           }
         }
         if (request.expires * 1000 > Date.now() && await $.fs.exists(source)) {
-          const writeResponse = (reasonText: string) =>
-            $.fs.write(response, JSON.stringify({ id: request.id, ok, reason: reasonText, notDelivered, warnings, interactive, version, auto_mode: autoMode, flag_auto_mode_present: flagAutoModePresent, applyBy, expires: request.expires }));
-          if (!(await mountWarning?.deliver(writeResponse))) await writeResponse(reason);
+          await $.fs.write(response, JSON.stringify({ id: request.id, ok, reason, notDelivered, warnings, interactive, version, auto_mode: autoMode, flag_auto_mode_present: flagAutoModePresent, applyBy, expires: request.expires }));
           if (request.operation === "send_to_user" && ok) sendGuidanceDelivered = true;
           if (request.detached) cleanupNeeded = true;
-        } else if (mountWarning) {
-          // hookが応答の待機を諦めた後の装着失敗は、失わないよう次のターンの入力として届ける。
-          await mountWarning.deliver((text) => startNextTurn($, text));
         }
         }
         if (cleanupNeeded && !cleanupFailed) {

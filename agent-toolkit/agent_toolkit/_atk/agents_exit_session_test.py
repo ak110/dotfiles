@@ -365,7 +365,7 @@ def test_sweep_function_hook_files_includes_recheck(
     expired = now - agents_exit_session._STATE_MAX_AGE_SECONDS - 1  # pylint: disable=protected-access  # noqa: SLF001
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(agents_exit_session.time, "time", lambda: now)
-    for prefix in ("marker", "request", "recheck"):
+    for prefix in ("marker", "request", "rate-limit"):
         for session_id, modified_at in (("own", expired), ("old", expired), ("fresh", now)):
             path = directory / f"{prefix}-{session_id}.txt"
             path.write_text("consumed", encoding="utf-8")
@@ -376,7 +376,7 @@ def test_sweep_function_hook_files_includes_recheck(
 
     agents_exit_session.sweep_function_hook_files(keep_session_id="own", clear=clear)
 
-    for prefix in ("marker", "request", "recheck"):
+    for prefix in ("marker", "request", "rate-limit"):
         assert (directory / f"{prefix}-own.txt").exists() is not clear
         assert not (directory / f"{prefix}-old.txt").exists()
         assert (directory / f"{prefix}-fresh.txt").is_file()

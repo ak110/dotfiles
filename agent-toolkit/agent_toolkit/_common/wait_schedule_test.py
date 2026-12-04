@@ -7,14 +7,11 @@ import pytest
 
 from agent_toolkit._common import wait_schedule as _wait_schedule
 
-_SCHEDULE_FOR_5M_TTL = "*/3 * * * *"
-_SCHEDULE_FOR_1H_TTL = "*/30 * * * *"
 _SETTING_NAME_FOR_BUCKET = {"main": "promptCacheTtl", "subagent": "subagentPromptCacheTtl"}
 
 
-def _assert_ttl_and_schedule(bucket: str, expected_ttl: str, expected_schedule: str) -> None:
+def _assert_ttl(bucket: str, expected_ttl: str) -> None:
     assert _wait_schedule.get_prompt_cache_ttl(bucket) == expected_ttl
-    assert _wait_schedule.get_schedule(bucket) == expected_schedule
 
 
 def _user_settings_path() -> pathlib.Path:
@@ -42,16 +39,16 @@ def test_force_five_minute_overrides_other_inputs(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule(bucket, "5m", _SCHEDULE_FOR_5M_TTL)
+    _assert_ttl(bucket, "5m")
 
 
 @pytest.mark.parametrize(
-    ("bucket", "environment_name", "value", "expected_ttl", "expected_schedule"),
+    ("bucket", "environment_name", "value", "expected_ttl"),
     [
-        ("main", "CLAUDE_CODE_PROMPT_CACHE_TTL", "5m", "5m", _SCHEDULE_FOR_5M_TTL),
-        ("main", "CLAUDE_CODE_PROMPT_CACHE_TTL", "1h", "1h", _SCHEDULE_FOR_1H_TTL),
-        ("subagent", "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "5m", "5m", _SCHEDULE_FOR_5M_TTL),
-        ("subagent", "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "1h", "1h", _SCHEDULE_FOR_1H_TTL),
+        ("main", "CLAUDE_CODE_PROMPT_CACHE_TTL", "5m", "5m"),
+        ("main", "CLAUDE_CODE_PROMPT_CACHE_TTL", "1h", "1h"),
+        ("subagent", "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "5m", "5m"),
+        ("subagent", "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "1h", "1h"),
     ],
 )
 def test_bucket_ttl_override_is_selected(
@@ -60,40 +57,38 @@ def test_bucket_ttl_override_is_selected(
     environment_name: str,
     value: str,
     expected_ttl: str,
-    expected_schedule: str,
 ) -> None:
     monkeypatch.setenv(environment_name, value)
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule(bucket, expected_ttl, expected_schedule)
+    _assert_ttl(bucket, expected_ttl)
 
 
 @pytest.mark.parametrize(
-    ("bucket", "value", "expected_schedule"),
+    ("bucket", "value"),
     [
-        ("main", "5m", _SCHEDULE_FOR_5M_TTL),
-        ("main", "1h", _SCHEDULE_FOR_1H_TTL),
-        ("subagent", "5m", _SCHEDULE_FOR_5M_TTL),
-        ("subagent", "1h", _SCHEDULE_FOR_1H_TTL),
+        ("main", "5m"),
+        ("main", "1h"),
+        ("subagent", "5m"),
+        ("subagent", "1h"),
     ],
 )
 def test_user_settings_ttl_is_selected(
     monkeypatch: pytest.MonkeyPatch,
     bucket: str,
     value: str,
-    expected_schedule: str,
 ) -> None:
     _write_user_settings(json.dumps({_SETTING_NAME_FOR_BUCKET[bucket]: value}))
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule(bucket, value, expected_schedule)
+    _assert_ttl(bucket, value)
 
 
 def test_user_settings_ttl_accepts_comments(monkeypatch: pytest.MonkeyPatch) -> None:
     _write_user_settings('{\n  // 保持期間\n  "promptCacheTtl": "1h"\n}\n')
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule("main", "1h", _SCHEDULE_FOR_1H_TTL)
+    _assert_ttl("main", "1h")
 
 
 @pytest.mark.parametrize(
@@ -112,7 +107,7 @@ def test_bucket_environment_variable_overrides_user_settings(
     monkeypatch.setenv(environment_name, "5m")
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule(bucket, "5m", _SCHEDULE_FOR_5M_TTL)
+    _assert_ttl(bucket, "5m")
 
 
 def test_force_five_minute_precedes_user_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -120,7 +115,7 @@ def test_force_five_minute_precedes_user_settings(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("FORCE_PROMPT_CACHING_5M", "1")
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule("main", "5m", _SCHEDULE_FOR_5M_TTL)
+    _assert_ttl("main", "5m")
 
 
 @pytest.mark.parametrize(
@@ -139,7 +134,7 @@ def test_unusable_user_settings_falls_through(monkeypatch: pytest.MonkeyPatch, t
     monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule("main", "1h", _SCHEDULE_FOR_1H_TTL)
+    _assert_ttl("main", "1h")
 
 
 def test_missing_user_settings_falls_through(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -147,7 +142,7 @@ def test_missing_user_settings_falls_through(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule("main", "1h", _SCHEDULE_FOR_1H_TTL)
+    _assert_ttl("main", "1h")
 
 
 def test_unreadable_user_settings_falls_through(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -155,7 +150,7 @@ def test_unreadable_user_settings_falls_through(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule("main", "1h", _SCHEDULE_FOR_1H_TTL)
+    _assert_ttl("main", "1h")
 
 
 def test_bucket_ttl_override_precedes_common_one_hour(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -163,7 +158,7 @@ def test_bucket_ttl_override_precedes_common_one_hour(monkeypatch: pytest.Monkey
     monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule("main", "5m", _SCHEDULE_FOR_5M_TTL)
+    _assert_ttl("main", "5m")
 
 
 @pytest.mark.parametrize(
@@ -178,7 +173,7 @@ def test_invalid_bucket_ttl_is_ignored(monkeypatch: pytest.MonkeyPatch, bucket: 
     monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule(bucket, "1h", _SCHEDULE_FOR_1H_TTL)
+    _assert_ttl(bucket, "1h")
 
 
 @pytest.mark.parametrize("bucket", ["main", "subagent"])
@@ -186,23 +181,23 @@ def test_common_one_hour_override_applies_to_both_buckets(monkeypatch: pytest.Mo
     monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule(bucket, "1h", _SCHEDULE_FOR_1H_TTL)
+    _assert_ttl(bucket, "1h")
 
 
 @pytest.mark.parametrize("bucket", ["main", "subagent"])
-def test_environment_scrub_uses_five_minute_schedule(monkeypatch: pytest.MonkeyPatch, bucket: str) -> None:
+def test_environment_scrub_uses_five_minute_ttl(monkeypatch: pytest.MonkeyPatch, bucket: str) -> None:
     """`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`の指定は5分系へ分類する。"""
     monkeypatch.setenv("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1")
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule(bucket, "5m", _SCHEDULE_FOR_5M_TTL)
+    _assert_ttl(bucket, "5m")
 
 
-def test_subagent_default_uses_five_minute_schedule(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_subagent_default_uses_five_minute_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
     """subagentのTTLを指定しない場合は、認証状態を参照せず5分系へ分類する。"""
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule("subagent", "5m", _SCHEDULE_FOR_5M_TTL)
+    _assert_ttl("subagent", "5m")
 
 
 @pytest.mark.parametrize(
@@ -226,10 +221,10 @@ def test_public_api_and_provider_inputs_use_five_minute_schedule(
     monkeypatch.setenv(environment_name, value)
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule("main", "5m", _SCHEDULE_FOR_5M_TTL)
+    _assert_ttl("main", "5m")
 
 
-def test_valid_subscription_status_uses_one_hour_schedule(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_valid_subscription_status_uses_one_hour_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
     """正常なClaude.aiサブスクリプション応答を1時間系へ分類する。"""
     calls: list[dict[str, Any]] = []
 
@@ -251,8 +246,8 @@ def test_valid_subscription_status_uses_one_hour_schedule(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(_wait_schedule.subprocess, "run", fake_run)
 
-    _assert_ttl_and_schedule("main", "1h", _SCHEDULE_FOR_1H_TTL)
-    assert calls == 2 * [
+    _assert_ttl("main", "1h")
+    assert calls == [
         {
             "cmd": ["claude", "auth", "status"],
             "kwargs": {
@@ -297,7 +292,7 @@ def test_valid_subscription_status_uses_one_hour_schedule(monkeypatch: pytest.Mo
         {"loggedIn": True, "authMethod": "claude.ai"},
     ],
 )
-def test_non_subscription_status_uses_five_minute_schedule(
+def test_non_subscription_status_uses_five_minute_ttl(
     monkeypatch: pytest.MonkeyPatch,
     status: dict[str, object],
 ) -> None:
@@ -309,11 +304,11 @@ def test_non_subscription_status_uses_five_minute_schedule(
 
     monkeypatch.setattr(_wait_schedule.subprocess, "run", fake_run)
 
-    _assert_ttl_and_schedule("main", "5m", _SCHEDULE_FOR_5M_TTL)
+    _assert_ttl("main", "5m")
 
 
 @pytest.mark.parametrize("stdout", ["not-json", "null", "[]"])
-def test_invalid_auth_json_uses_five_minute_schedule(monkeypatch: pytest.MonkeyPatch, stdout: str) -> None:
+def test_invalid_auth_json_uses_five_minute_ttl(monkeypatch: pytest.MonkeyPatch, stdout: str) -> None:
     """不正JSONまたはobject以外の認証応答を5分系へ分類する。"""
 
     def fake_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[Any]:
@@ -323,10 +318,10 @@ def test_invalid_auth_json_uses_five_minute_schedule(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(_wait_schedule.subprocess, "run", fake_run)
 
-    _assert_ttl_and_schedule("main", "5m", _SCHEDULE_FOR_5M_TTL)
+    _assert_ttl("main", "5m")
 
 
-def test_auth_command_failure_uses_five_minute_schedule(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_auth_command_failure_uses_five_minute_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
     """認証状態コマンドの非0終了を5分系へ分類する。"""
 
     def fake_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[Any]:
@@ -336,7 +331,7 @@ def test_auth_command_failure_uses_five_minute_schedule(monkeypatch: pytest.Monk
 
     monkeypatch.setattr(_wait_schedule.subprocess, "run", fake_run)
 
-    _assert_ttl_and_schedule("main", "5m", _SCHEDULE_FOR_5M_TTL)
+    _assert_ttl("main", "5m")
 
 
 @pytest.mark.parametrize(
@@ -347,7 +342,7 @@ def test_auth_command_failure_uses_five_minute_schedule(monkeypatch: pytest.Monk
         subprocess.TimeoutExpired(["claude", "auth", "status"], 5),
     ],
 )
-def test_auth_command_unavailable_or_timed_out_uses_five_minute_schedule(
+def test_auth_command_unavailable_or_timed_out_uses_five_minute_ttl(
     monkeypatch: pytest.MonkeyPatch,
     exception: BaseException,
 ) -> None:
@@ -361,7 +356,7 @@ def test_auth_command_unavailable_or_timed_out_uses_five_minute_schedule(
 
     monkeypatch.setattr(_wait_schedule.subprocess, "run", fake_run)
 
-    _assert_ttl_and_schedule("main", "5m", _SCHEDULE_FOR_5M_TTL)
+    _assert_ttl("main", "5m")
 
 
 @pytest.mark.parametrize(
@@ -447,8 +442,6 @@ def test_rejects_unknown_request_bucket() -> None:
     with pytest.raises(ValueError, match="未対応のrequest bucket"):
         _wait_schedule.get_prompt_cache_ttl("worker")
     with pytest.raises(ValueError, match="未対応のrequest bucket"):
-        _wait_schedule.get_schedule("worker")
-    with pytest.raises(ValueError, match="未対応のrequest bucket"):
         _wait_schedule.get_wait_timeout("worker")
 
 
@@ -473,4 +466,4 @@ def test_user_settings_ttl_reads_claude_config_dir(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(configured))
     monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
 
-    _assert_ttl_and_schedule("main", "1h", _SCHEDULE_FOR_1H_TTL)
+    _assert_ttl("main", "1h")

@@ -94,7 +94,7 @@ async def test_interval_from_service_to_both_checks(tmp_path, monkeypatch, capsy
         wake = capsys.readouterr().out
         assert "0イベントで過大" in wake
         assert "世代 generated、起動 100:123" in wake
-    notice = progress_self_check.claim_notice(payload, now=now, periodic_recheck=True)
+    notice = progress_self_check.claim_notice(payload, now=now)
     assert notice
     assert "既存のWI経路" in notice and "既存のworktree経路" in notice
     assert ("agents_serverの負荷が注意線を超えた" in notice) == (expected == "excessive")
@@ -254,7 +254,7 @@ def test_notice_groups_new_windows_and_readonly_details_match_claim(tmp_path, mo
     monkeypatch.setattr(progress_self_check, "_orphan_worktree_notice", lambda *_args: "")
     payload = {"session_id": _SESSION}
     assert progress_self_check.claim_notice(payload, now=_EPOCH - progress_self_check.SELF_CHECK_INTERVAL_SECONDS) is None
-    notice = progress_self_check.claim_notice(payload, now=_EPOCH, periodic_recheck=True)
+    notice = progress_self_check.claim_notice(payload, now=_EPOCH)
     assert notice is not None
     if not size:
         assert "agents_serverの負荷" not in notice
