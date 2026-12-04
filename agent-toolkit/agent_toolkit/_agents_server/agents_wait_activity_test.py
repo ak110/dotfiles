@@ -8,7 +8,7 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, state
+from agent_toolkit._agents_server import agents_wait, state, wait_status
 from agent_toolkit._testing.agents_wait_support import (
     _publish_result_on_sleep,
     _running_body,
@@ -277,7 +277,7 @@ def test_agents_wait_reuses_diagnostic_projection_for_many_targets(
         + [{**_codex_retrying(first_at), "session_id": "session-z", "label": "retrying"}],
     )
     reads = 0
-    original = agents_wait._read_sessions
+    original = wait_status.read_sessions
 
     def read(candidate: pathlib.Path) -> list[dict[str, object]] | None:
         nonlocal reads
@@ -285,7 +285,7 @@ def test_agents_wait_reuses_diagnostic_projection_for_many_targets(
             reads += 1
         return original(candidate)
 
-    monkeypatch.setattr(agents_wait, "_read_sessions", read)
+    monkeypatch.setattr(wait_status, "read_sessions", read)
     assert _wait_for_session_1_result(wait_environment) == 0
     response = json.loads(capsys.readouterr().out)
     assert response["session_id"] == "session-z"
@@ -303,9 +303,9 @@ def test_retry_diagnosis_prefers_first_valid_row_and_reads_again_next_pass(tmp_p
     later.write_text(json.dumps({"version": 1, "sessions": [retry]}), encoding="utf-8")
 
     paths = [invalid, first, later]
-    snapshot = agents_wait._WaitRetryStatus(paths)
+    snapshot = wait_status.WaitRetryStatus(paths)
     assert snapshot.find("session-1") == cleared
     assert snapshot.find("unknown") is None
     first.write_text(json.dumps({"version": 1, "sessions": []}), encoding="utf-8")
     assert snapshot.find("session-1") == cleared
-    assert agents_wait._WaitRetryStatus(paths).find("session-1") == retry
+    assert wait_status.WaitRetryStatus(paths).find("session-1") == retry

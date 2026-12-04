@@ -14,7 +14,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import result_projection, resume_waits, state, turn_state, wait_run
+from agent_toolkit._agents_server import result_projection, resume_waits, state, turn_state, wait_journal
 from agent_toolkit._atk import output_file
 from agent_toolkit._common import session_registry
 
@@ -24,12 +24,12 @@ WAIT_BODY_START_PREFIX = "本文開始: session_id="
 WAIT_BODY_END_PREFIX = "本文終了: session_id="
 """要約が委譲先の本文の後に置く行の先頭。"""
 NOTICE_FILE_PREFIX = "通知本文ファイル: "
-NOTICE_RUN_PREFIX = "通知本文のrun記録: "
+NOTICE_RECORD_PREFIX = "通知本文の記録: "
 BODY_BUDGET_BYTES = output_file.AUTO_SAVE_THRESHOLD_BYTES
 
 
 _SUMMARY_LEADING_KEYS = ("session_id", "label", "status", "agent_message_path")
-_SUMMARY_EXCLUDED_KEYS = frozenset({"agent_message", "notices", wait_run.SAVED_BODY_RECEIPT_KEY})
+_SUMMARY_EXCLUDED_KEYS = frozenset({"agent_message", "notices", wait_journal.SAVED_BODY_RECEIPT_KEY})
 _TERMINAL_STATUS_RE = re.compile(r"\sstatus=([a-z_]+)(?:\s|$)")
 _SUCCESSOR_RE = re.compile(r"前任 (\S+) は後任 (\S+) へ引き継ぎ済み")
 _OVERVIEW_LABEL_CHARS = 40
@@ -128,7 +128,7 @@ def _overview_name(row: Mapping[str, Any]) -> str:
 
 
 def prepare_notices_reference(
-    rows: Iterable[Mapping[str, Any]], write_file: Callable[[str], pathlib.Path], run_path: pathlib.Path | None
+    rows: Iterable[Mapping[str, Any]], write_file: Callable[[str], pathlib.Path], journal: pathlib.Path | None
 ) -> tuple[str | None, str | None]:
     text = notice_text(rows)
     if not text:
@@ -136,14 +136,14 @@ def prepare_notices_reference(
     try:
         return f"{NOTICE_FILE_PREFIX}{write_file(text)}", None
     except OSError as error:
-        if run_path is None:
+        if journal is None:
             return None, (
                 f"警告: 通知の本文をファイルへ書けない: {error}\n"
                 "次の操作: 通知の本文は標準出力に全文を表示した。managed-tempの権限・空き容量を確認する"
             )
-        return f"{NOTICE_RUN_PREFIX}{run_path}", (
+        return f"{NOTICE_RECORD_PREFIX}{journal}", (
             f"警告: 通知の本文をファイルへ書けない: {error}\n"
-            "次の操作: 通知の本文は、通知本文のrun記録の行が示すJSONファイルの`output`（JSON Lines）の各行の"
+            "次の操作: 通知の本文は、通知本文の記録の行が示すJSON Linesの末尾の行の`row`の"
             "`notices`から読む。managed-tempの権限・空き容量を確認する"
         )
 

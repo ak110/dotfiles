@@ -53,7 +53,7 @@ abortによる停止を予約より優先し、未消費の予約は保持する
 公開単位の検収だけでは交代しない。
 `rotate --handoff-file` で系列と引き継ぎを予約し、旧統括を終了する。
 配下の実行はagents_serverで続き、後任へ論理所有だけを移す。
-通知と結果は旧ルートと待機の退避から回収する。
+通知と結果は旧ルートの待ち行列から回収する。
 途中で後任が止まった場合も系列の各会話から引き取る。
 同じ会話の再開は、手動の予約と利用上限からの回復に使う。
 振り返りでは、Claude・Codexの統括が最終結果を検収し、再開しないと決めて `stop` したレーンを別の分析単位にする。
@@ -89,7 +89,8 @@ WIを調査した時点の後に交代と所有の引き取りが統合され、
 項目は区切り（rotate）、公開（publish）、リリース判定（release_check）、公開時と稼働時のバージョンの不一致（version_mismatch）、新着のWI（new_work）である。
 閾値（3時間、20時間、10件、2時間30分）は従来の値を変えていない。
 release_checkは2026年12月4日に30分ごとの判定から、定時の便（8:00・12:00・17:00、締切は各1時間前）と、優先区分urgentのWIが未リリースの時の緊急便へ変えた（[release branchの設計](design-release-branches.md)）。
-配送は起動入力、PostToolUseの制御通知（`abort`・`instruct`と同じ経路）、統括が実行した`atk agents wait`の`status: process_loop_signal`の行、配下が無い時の待機`atk wi process-loop wait`の4経路である。
+配送は起動入力、PostToolUseの制御通知（`abort`・`instruct`と同じ経路）、統括の待機`atk wi process-loop wait`（配下の待機と合成した時は`status: process_loop_signal`の行、配下が無い時は本文）の3経路である。
+`atk agents wait`は`process_loop_signal`を返さず、`agents_wait`が受け取る汎用の割り込み源へ`atk.py`が統括の信号源を渡して合成する。
 同じ項目は会話ごとに1回だけ届ける。
 起動コマンドが統括の会話の外で行う仕事は次のとおりである。
 
@@ -120,7 +121,7 @@ release_checkは2026年12月4日に30分ごとの判定から、定時の便（8
 
 撤去: 統括による待機の手動起動（対象ごとの`atk wi wait --new-since`、`atk wi check-alerts --periodic`、`atk agents wait`の並行起動）。
 理由は、待機を重ねて起動し後の待機が終了8で終わった事例（3件以上）と、実行中の待機の出力ファイルへのReadの反復（約5時間で396回）が記録にあったため。
-待機は配下が稼働中なら`atk agents wait`、配下が無ければ`atk wi process-loop wait`の1つにした。
+待機は`atk wi process-loop wait`の1つにした（配下の終了・通知と統括の信号を同時に待つ）。
 再導入の条件: 1つの待機では戻れない契機が見つかり、その契機を起動コマンドの項目にできない場合。
 
 撤去: 統括の30分点検（所要超過・停滞・未検収・取りこぼし・公開時と稼働時のバージョンの不一致の点検）と前区間の振り返りの起動。

@@ -16,26 +16,34 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import (
     commands,
-    result_projection,
     shared_layout,
     state,
+    wait_journal,
+    wait_output,
     wait_output_tracking,
-    wait_run,
     wait_summary,
 )
 from agent_toolkit._atk import managed_temp, output_file
 from agent_toolkit._common import session_activity, session_registry, session_state, state_paths
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
+from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
+from agent_toolkit._testing.agents_wait_support import _write_own_status
 
 
-def _summary_after_receipt(output: str) -> list[str]:
-    receipt, *summary = output.splitlines()
-    prefix = wait_run.HANDOFF_RECEIPT_PREFIX
-    assert receipt.startswith(prefix)
-    path = pathlib.Path(receipt.removeprefix(prefix))
-    assert path.is_absolute()
-    assert isinstance(wait_run.read_run(path), wait_run.ForegroundDeliveredRun)
-    return summary
+def _publish(results: pathlib.Path, session_id: str, **fields: Any) -> None:
+    results.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "status": "completed",
+        "turn_seq": 1,
+        "finalized_at": "2026-12-05T00:00:00+00:00",
+        "owner_status_file": "root.json",
+        **fields,
+    }
+    (results / f"{session_id}.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _summary(output: str) -> list[str]:
+    return output.splitlines()
 
 
 def test_agents_wait_passes_explicit_root_to_waiter(
@@ -56,42 +64,11 @@ def test_agents_wait_passes_explicit_root_to_waiter(
     assert received == ["mcp-root"]
 
 
-def test_recover_published_wait_drops_legacy_review_receipt(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """公開済みでも未配送のまま保存されていた待機表明は、通常のレビュー完了として案内し直さない。"""
-    monkeypatch.setenv("CLAUDECODE", "1")
-    old = {
-        "session_id": "session-1",
-        "label": "scope-review",
-        "status": "completed",
-        "agent_message": "待機中: child",
-        "error": {"heldResultFinalized": True},
-        "next_action": "既存の補足\n" + result_projection.REVIEW_RESULT_NEXT_ACTION,
-        "read_requirements": [
-            "agent-basics:review-standards/SKILL.md",
-            "agent-basics:review-standards/references/reviewee.md",
-            "agent-basics:bugfix/SKILL.md",
-        ],
-    }
-    run = wait_run.RunningRun(run_id="published-run", targets=["session-1"]).publish(json.dumps(old), 0, "stdout")
-    path = tmp_path / "published-run.json"
-    path.write_text(run.model_dump_json(exclude_unset=True), encoding="utf-8")
-
-    assert commands.agents_wait._consume_wait_result(path) == 0
-    output = capsys.readouterr().out
-    assert "unfinished_waits=0" in output
-    assert "既存の補足" in output
-    assert "`show`" in output
-    assert "agent-basics:bugfix/SKILL.md" in output
-    assert "レビュー結果を受領しました" not in output
-    assert "review-standards" not in output
-
-
-@pytest.mark.parametrize("recover", [False, True])
 @pytest.mark.parametrize("terminal", [False, True])
-def test_delivered_progress_receipt_keeps_only_the_relevant_reference(tmp_path, monkeypatch, capsys, recover, terminal):
-    sid = "main-process-loop"
+def test_delivered_progress_receipt_keeps_only_the_relevant_reference(
+    wait_environment, tmp_path, monkeypatch, capsys, terminal
+):
+    sid = "root-session"
     worker = "lane-worker"
     child = "non-main-child"
     wi = "20261129-040120-001.md"
@@ -105,54 +82,53 @@ def test_delivered_progress_receipt_keeps_only_the_relevant_reference(tmp_path, 
             "agents_server_sessions": {worker: {"owner_agent_id": "main"}, child: {"owner_agent_id": "child"}},
         },
     )
+    _write_own_status(
+        wait_environment, [{"session_id": worker, "status": "running"}, {"session_id": child, "status": "running"}]
+    )
+    notices = wait_environment.parent / "notices"
+    notices.mkdir(parents=True, exist_ok=True)
+    counter = iter(range(1, 100))
 
     def notice(session, text):
-        return {
-            "session_id": session,
-            "status": "running",
-            "notices": [
-                {"body": f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session}">\n{text}\n</atk-auto>'}
-            ],
-        }
+        (notices / f"{session}.{next(counter)}.json").write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "session_id": session,
+                    "sent_at": "2026-12-05T00:00:00Z",
+                    "body": f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session}">\n{text}\n</atk-auto>',
+                }
+            ),
+            encoding="utf-8",
+        )
 
-    def run_wait(run_id, rows, *, code=0, restore=False):
-        running = wait_run.RunningRun(run_id=run_id, targets=[worker, child])
-        path = tmp_path / f"{run_id}.json"
-        output = "\n".join(json.dumps(row) for row in rows)
-        turns = {row["session_id"]: 1 for row in rows if row.get("status") == "completed"}
-        if restore:
-            path.write_text(running.publish(output, code, "stdout", result_turns=turns).model_dump_json(), encoding="utf-8")
-            assert "progress_receipt" not in session_state.read_state(sid)["agents_server_sessions"][worker]
-            assert commands.agents_wait._consume_wait_result(path, recipient_session_id=sid) == code
-        else:
-            path.write_text(running.model_dump_json(), encoding="utf-8")
-            assert (
-                commands.agents_wait._publish_wait_result(path, output, code, result_turns=turns, recipient_session_id=sid)
-                == code
-            )
-        return path
+    def run_wait():
+        with pytest.raises(SystemExit) as exited:
+            atk.main(["agents", "wait"])
+        return int(str(exited.value.code))
 
     plan = f"計画検査完了  \n計画ファイル: {tmp_path / 'plan.md'}\n統合区分: マージあり\nAWI: {wi}"
-    body_path = tmp_path / "assignment.md"
     if terminal:
-        body_path.write_text(plan, encoding="utf-8")
-        accepted = {"session_id": worker, "status": "completed", "agent_message_path": str(body_path)}
+        _publish(wait_environment, worker, agent_message=plan)
     else:
-        accepted = notice(worker, plan)
-    receipt = run_wait("assignment", [accepted, notice(child, plan)], restore=recover)
-    output = capsys.readouterr().out
-    assert "通知本文ファイル:" in output
-    if terminal:
-        assert f"agent_message_path={body_path}" in output
-    delivered = wait_run.read_run(receipt)
-    assert isinstance(delivered, wait_run.ConsumedRun if recover else wait_run.ForegroundDeliveredRun)
+        notice(worker, plan)
+    notice(child, plan)
+    assert run_wait() == 0
+    assert "通知本文ファイル:" in capsys.readouterr().out
+    journal = wait_journal.journal_path(sid, "root.json", tmp_path)
+    entries = wait_journal.entries(journal)
+    seq = next(
+        entry["seq"]
+        for entry in entries
+        if entry["row"]["session_id"] == worker and (entry["row"].get("status") == "completed") == terminal
+    )
     retained = {
-        worker: {"owner_agent_id": "main", "progress_receipt": {"wis": {wi: str(receipt)}}},
+        worker: {"owner_agent_id": "main", "progress_receipt": {"wis": {wi: wait_journal.reference(journal, seq)}}},
         child: {"owner_agent_id": "child"},
     }
     assert session_state.read_state(sid)["agents_server_sessions"] == retained
-    run_wait("unrelated", [notice(worker, "別作業の進捗")])
-    run_wait("timeout", [notice(worker, plan)], code=3)
+    notice(worker, "別作業の進捗")
+    run_wait()
     assert session_state.read_state(sid)["agents_server_sessions"] == retained
 
 
@@ -193,7 +169,7 @@ def test_agents_wait_writes_summary_directly_with_one_body_file(
 ) -> None:
     """短い回収結果は要約を標準出力へ直接書き、本文はセッションのmanaged-tempの`agents-wait/<session_id>.md`だけが持つ。
 
-    出力の保存物とrun記録へ本文を重ねると、同じ本文の複製が待機のたびに増える。
+    出力の保存物と記録へ本文を重ねると、同じ本文の複製が待機のたびに増える。  pyfltr: allow-comment
     """
     results = shared_layout.results_directory("root-session", tmp_path)
     results.mkdir(parents=True, exist_ok=True)
@@ -210,7 +186,7 @@ def test_agents_wait_writes_summary_directly_with_one_body_file(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
 
-    output_lines = _summary_after_receipt(capsys.readouterr().out)
+    output_lines = _summary(capsys.readouterr().out)
     body_path = managed_temp.session_temp_path("root-session") / "agents-wait" / "session-1.md"
     assert output_lines == [
         "終了: 1件",
@@ -225,14 +201,9 @@ def test_agents_wait_writes_summary_directly_with_one_body_file(
     assert not managed_temp.list_managed_temp("atk-output")
     session_area = managed_temp.session_temp_path("root-session")
     assert sorted(path.name for path in session_area.iterdir()) == ["agents-wait"]
-    runs = [
-        path
-        for path in (shared_layout.status_directory("root-session", tmp_path) / "wait-results").rglob("*.json")
-        if path.is_file()
-    ]
-    assert runs
-    for run in runs:
-        assert payload["agent_message"] not in run.read_text(encoding="utf-8")
+    journal = wait_journal.journal_path("root-session", "root.json", tmp_path)
+    assert wait_journal.entries(journal)
+    assert payload["agent_message"] not in journal.read_text(encoding="utf-8")
 
 
 @pytest.mark.usefixtures("session_environment")
@@ -258,9 +229,9 @@ def test_agents_wait_omits_long_body_and_keeps_collection_readable(
         atk.main(["agents", "wait"])
 
     output = capsys.readouterr().out
-    terminal_line, terminal_row = _summary_after_receipt(output)
+    terminal_line, terminal_row = _summary(output)
     assert terminal_line == "終了: 1件"
-    assert terminal_row.startswith("終了行: session_id=session-1 label=なし status=completed agent_message_path=")
+    assert terminal_row.startswith("終了行: session_id=session-1 label=調査レーン status=completed agent_message_path=")
     body = pathlib.Path(terminal_row.split("agent_message_path=", 1)[1].split(" ", 1)[0])
     assert body.read_text(encoding="utf-8") == long_message
     assert not managed_temp.list_managed_temp("atk-output")
@@ -299,7 +270,7 @@ def test_agents_wait_writes_notice_summary_and_running_line(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
 
-    output_lines = _summary_after_receipt(capsys.readouterr().out)
+    output_lines = _summary(capsys.readouterr().out)
     notice_line = output_lines.pop(1)
     assert notice_line.startswith("通知本文ファイル: ")
     assert pathlib.Path(notice_line.removeprefix("通知本文ファイル: ")).read_text(encoding="utf-8") == (
@@ -342,7 +313,7 @@ def test_agents_wait_writes_notice_and_terminal_summary(
 
     body_directory = managed_temp.session_temp_path("root-session") / "agents-wait"
     body_path = body_directory / "session-1.md"
-    assert _summary_after_receipt(capsys.readouterr().out) == [
+    assert _summary(capsys.readouterr().out) == [
         "通知: 2件（session_id: session-1）",
         f"通知本文ファイル: {body_directory / 'notices.md'}",
         "本文開始: session_id=session-1",
@@ -352,7 +323,7 @@ def test_agents_wait_writes_notice_and_terminal_summary(
         "通知2",
         "本文終了: session_id=session-1",
         "終了: 1件",
-        f"終了行: session_id=session-1 label=なし status=completed agent_message_path={body_path}",
+        f"終了行: session_id=session-1 label=調査レーン status=completed agent_message_path={body_path}",
         "本文開始: session_id=session-1",
         "完了",
         "本文終了: session_id=session-1",
@@ -409,7 +380,7 @@ def test_agents_wait_terminal_line_marks_result_finalized_with_remaining_waits(
         atk.main(["agents", "wait"])
 
     body_path = managed_temp.session_temp_path("root-session") / "agents-wait" / "session-1.md"
-    line = _summary_after_receipt(capsys.readouterr().out)[1]
+    line = _summary(capsys.readouterr().out)[1]
     if (error or {}).get("heldResultFinalized"):
         expected = " next_action=これは再開したturnの結果ではなく待機表明。`show`で現在のturnと待機対象の状態を確かめる"
         assert expected in line
@@ -421,7 +392,7 @@ def test_agents_wait_terminal_line_marks_result_finalized_with_remaining_waits(
         )
         assert expected in line
         line = line.replace(expected, "")
-    assert line == (f"終了行: session_id=session-1 label=なし status=completed agent_message_path={body_path}{suffix}")
+    assert line == (f"終了行: session_id=session-1 label=調査レーン status=completed agent_message_path={body_path}{suffix}")
 
 
 @pytest.mark.parametrize(("excess", "shown"), [pytest.param(0, True, id="at-limit"), pytest.param(1, False, id="over-limit")])
@@ -456,7 +427,7 @@ def test_wait_public_output_reserves_running_rows_within_limit(
     body_path.write_text("x" * (wait_summary.BODY_BUDGET_BYTES - fixed_size), encoding="utf-8")
     assert len(wait_summary.render(rows).encode("utf-8")) == wait_summary.BODY_BUDGET_BYTES
 
-    commands.agents_wait._print_public("\n".join(json.dumps(row, ensure_ascii=False) for row in rows), "stdout")
+    wait_output.print_rows(rows, journal=None)
 
     output = capsys.readouterr().out
     assert terminal_line in output.splitlines()
@@ -533,9 +504,9 @@ def test_wait_summary_required_lines_do_not_grow_with_notices(tmp_path: pathlib.
 @pytest.mark.parametrize(
     ("with_run", "run_name"),
     [
-        pytest.param(True, "run.json", id="run-record"),
-        pytest.param(True, "空白 と ' を含む run.json", id="run-record-with-quotes"),
-        pytest.param(False, "", id="no-run-record"),
+        pytest.param(True, "journal.jsonl", id="journal"),
+        pytest.param(True, "空白 と ' を含む journal.jsonl", id="journal-with-quotes"),
+        pytest.param(False, "", id="no-journal"),
     ],
 )
 def test_wait_public_output_when_notice_file_cannot_be_written(
@@ -546,54 +517,26 @@ def test_wait_public_output_when_notice_file_cannot_be_written(
     def fail_write(*_args: Any, **_kwargs: Any) -> pathlib.Path:
         raise OSError("容量不足")
 
-    monkeypatch.setattr(commands.agents_wait._BodyFileWriter, "write", fail_write)
+    monkeypatch.setattr(wait_output.BodyFileWriter, "write", fail_write)
     long_body = "通" * wait_summary.BODY_BUDGET_BYTES
     rows = [
         {"session_id": "session-1", "status": "completed", "agent_message_path": str(tmp_path / "missing.md")},
         {"session_id": "session-2", "status": "running", "notices": [{"body": long_body}]},
     ]
-    run_path = tmp_path / run_name if with_run else None
+    journal = tmp_path / run_name if with_run else None
 
-    commands.agents_wait._print_public(
-        "\n".join(json.dumps(row, ensure_ascii=False) for row in rows), "stdout", run_path=run_path
-    )
+    wait_output.print_rows(rows, journal=journal)
 
     captured = capsys.readouterr()
     terminal_line = f"終了行: session_id=session-1 label=なし status=completed agent_message_path={tmp_path / 'missing.md'}"
     assert terminal_line in captured.out.splitlines()
     assert "次の操作:" in captured.err
     if with_run:
-        assert f"通知本文のrun記録: {run_path}" in captured.out.splitlines()
+        assert f"{wait_summary.NOTICE_RECORD_PREFIX}{journal}" in captured.out.splitlines()
         assert long_body not in captured.out
         assert len(captured.out.encode("utf-8")) <= wait_summary.BODY_BUDGET_BYTES
     else:
         assert long_body in captured.out
-
-
-def test_consumed_published_run_points_to_run_when_notice_file_cannot_be_written(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("CLAUDECODE", "1")
-
-    def fail_write(*_args: Any, **_kwargs: Any) -> pathlib.Path:
-        raise OSError("容量不足")
-
-    monkeypatch.setattr(commands.agents_wait._BodyFileWriter, "write", fail_write)
-    long_body = "通" * wait_summary.BODY_BUDGET_BYTES
-    row = {"session_id": "session-2", "status": "running", "notices": [{"body": long_body}]}
-    output = json.dumps(row, ensure_ascii=False)
-    run = wait_run.RunningRun(run_id="published-run", targets=["session-2"]).publish(output, 0, "stdout")
-    path = tmp_path / "published run.json"
-    path.write_text(run.model_dump_json(exclude_unset=True), encoding="utf-8")
-
-    commands.agents_wait._consume_wait_result(path)
-
-    captured = capsys.readouterr()
-    assert f"通知本文のrun記録: {path}" in captured.out.splitlines()
-    assert long_body not in captured.out
-    assert len(captured.out.encode("utf-8")) <= wait_summary.BODY_BUDGET_BYTES
-    saved_output = json.loads(path.read_text(encoding="utf-8"))["output"]
-    assert json.loads(saved_output)["notices"][0]["body"] == long_body
 
 
 def test_wait_summary_keeps_earlier_bodies_and_skips_oversized_or_unreadable(tmp_path: pathlib.Path) -> None:
@@ -683,9 +626,8 @@ def test_wait_frontloads_recovery_without_changing_saved_and_terminal_results(
         )
     ]
     rows[-1]["read_requirements"] = ["reviewee.md"]
-    serialized = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows)
-    monkeypatch.setattr(commands.agents_wait, "is_agent_environment", lambda: True)
-    commands.agents_wait._print_public(serialized, "stdout")
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: True)
+    wait_output.print_rows(rows, journal=None)
     text = capsys.readouterr().out
     lines = text.splitlines()
     assert lines[:2] == [f"次の操作: session_id={row['session_id']} {row['next_action']}" for row in rows[:2]]
@@ -696,8 +638,8 @@ def test_wait_frontloads_recovery_without_changing_saved_and_terminal_results(
     assert "長い本文" not in text
     assert wait_summary.terminal_session_ids(text) == {row["session_id"] for row in rows}
 
-    monkeypatch.setattr(commands.agents_wait, "is_agent_environment", lambda: False)
-    commands.agents_wait._print_public(serialized, "stdout")
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
+    wait_output.print_rows(rows, journal=None)
     human = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [row["next_action"] for row in human] == [row["next_action"] for row in rows]
 
@@ -807,10 +749,9 @@ def test_wait_frontloads_finished_and_handoff_sessions_among_many_long_results(
         elif index < 6:
             row["next_action"] = f"前任 {session_id} は後任 succ-{index} へ引き継ぎ済み。同じ前任から後任を起動し直さず確かめる"
         rows.append(row)
-    serialized = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows)
-    monkeypatch.setattr(commands.agents_wait, "is_agent_environment", lambda: True)
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: True)
 
-    commands.agents_wait._print_public(serialized, "stdout")
+    wait_output.print_rows(rows, journal=None)
 
     lines = capsys.readouterr().out.splitlines()
     actions = [line for line in lines if line.startswith("次の操作: ")]
@@ -827,8 +768,8 @@ def test_wait_frontloads_finished_and_handoff_sessions_among_many_long_results(
     assert len("\n".join(lines[:7]).encode("utf-8")) < 8000
     assert "長い本文" not in "\n".join(lines[:7]) and "長い属性" not in "\n".join(lines[:7])
 
-    monkeypatch.setattr(commands.agents_wait, "is_agent_environment", lambda: False)
-    commands.agents_wait._print_public(serialized, "stdout")
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
+    wait_output.print_rows(rows, journal=None)
     machine = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [(row["session_id"], row["status"], row.get("next_action")) for row in machine] == [
         (row["session_id"], row["status"], row.get("next_action")) for row in rows

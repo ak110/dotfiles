@@ -23,7 +23,6 @@ class Transfer:
     physical_parent: str
     source_root: str
     source_writer: str
-    wait_stashes: tuple[tuple[str, str, str], ...] = ()
 
 
 def transferred_error(identifier: str, recipient: str) -> ActionableError:
@@ -54,9 +53,11 @@ def _connect(root: pathlib.Path | None, *, write: bool = False) -> Generator[sql
         if write:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS ownership (session_id TEXT PRIMARY KEY, owner TEXT NOT NULL, "
-                "physical_parent TEXT NOT NULL, source_root TEXT NOT NULL, "
-                "source_writer TEXT NOT NULL, wait_stashes TEXT NOT NULL)"
+                "physical_parent TEXT NOT NULL, source_root TEXT NOT NULL, source_writer TEXT NOT NULL)"
             )
+            # 旧版が待機の退避物を引き継いだ列。未案内の分は移譲前の経路から取り出す。  # pyfltr: allow-comment
+            if "wait_stashes" in {row[1] for row in connection.execute("PRAGMA table_info(ownership)")}:
+                connection.execute("ALTER TABLE ownership DROP COLUMN wait_stashes")
             connection.execute("CREATE INDEX IF NOT EXISTS ownership_owner ON ownership(owner)")
             connection.execute("CREATE INDEX IF NOT EXISTS ownership_physical_parent ON ownership(physical_parent)")
         with connection:
@@ -64,9 +65,8 @@ def _connect(root: pathlib.Path | None, *, write: bool = False) -> Generator[sql
 
 
 def _transfer(row: tuple) -> Transfer:
-    session_id, owner, physical_parent, source_root, source_writer, stashes = row
-    wait_stashes = tuple((root, writer, run) for root, writer, run in json.loads(stashes))
-    return Transfer(session_id, owner, physical_parent, source_root, source_writer, wait_stashes)
+    session_id, owner, physical_parent, source_root, source_writer = row[:5]
+    return Transfer(session_id, owner, physical_parent, source_root, source_writer)
 
 
 def _select(connection: sqlite3.Connection, query: str, value: str) -> list[tuple]:
@@ -124,7 +124,6 @@ def move(
     previous: str,
     successor: str,
     source: tuple[str, str],
-    wait_stashes: tuple[tuple[str, str, str], ...] = (),
     root: pathlib.Path | None = None,
 ) -> Transfer | None:
     source_root, source_writer = source
@@ -132,24 +131,15 @@ def move(
         raise ValueError("所有を移す会話・sessionまたは配信ルートの識別子が不正")
     if not source_writer.endswith(".json") or not session_layout.valid_session_id(source_writer[:-5]):
         raise ValueError("配信元の書込主体の識別子が不正")
-    for wait_root, wait_writer, run_id in wait_stashes:
-        if (
-            not session_layout.valid_session_id(wait_root)
-            or not wait_writer.endswith(".json")
-            or not session_layout.valid_session_id(wait_writer[:-5])
-            or not session_layout.valid_session_id(run_id)
-        ):
-            raise ValueError("待機の退避元を特定できない")
     with _connect(root, write=True) as connection:
         assert connection is not None
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute("SELECT * FROM ownership WHERE session_id = ?", (session_id,)).fetchone()
         if row is None:
-            stashes = wait_stashes
-            transfer = Transfer(session_id, successor, previous, source_root, source_writer, stashes)
+            transfer = Transfer(session_id, successor, previous, source_root, source_writer)
             connection.execute(
-                "INSERT INTO ownership VALUES(?, ?, ?, ?, ?, ?)",
-                (session_id, successor, previous, source_root, source_writer, json.dumps(stashes)),
+                "INSERT INTO ownership VALUES(?, ?, ?, ?, ?)",
+                (session_id, successor, previous, source_root, source_writer),
             )
         else:
             transfer = _transfer(row)
@@ -157,12 +147,8 @@ def move(
                 return transfer
             if transfer.owner != previous:
                 return None
-            stashes = tuple(dict.fromkeys((*transfer.wait_stashes, *wait_stashes)))
-            transfer = dataclasses.replace(transfer, owner=successor, wait_stashes=stashes)
-            connection.execute(
-                "UPDATE ownership SET owner = ?, wait_stashes = ? WHERE session_id = ?",
-                (successor, json.dumps(stashes), session_id),
-            )
+            transfer = dataclasses.replace(transfer, owner=successor)
+            connection.execute("UPDATE ownership SET owner = ? WHERE session_id = ?", (successor, session_id))
         return transfer
 
 
@@ -181,14 +167,6 @@ async def operation_lock(
 @contextlib.asynccontextmanager
 async def transfer_lock(root: pathlib.Path, session_id: str) -> AsyncGenerator[None]:
     async with operation_lock(root, session_id), operation_lock(root, session_id, force=True):
-        yield
-
-
-@contextlib.asynccontextmanager
-async def lock_wait_route(root: pathlib.Path, wait_route: tuple[str, str]) -> AsyncGenerator[None]:
-    session_id, writer = wait_route
-    path = session_layout.status_directory(session_id, root) / "wait-locks" / f"{writer}.lock"
-    async with _locked_file(path):
         yield
 
 

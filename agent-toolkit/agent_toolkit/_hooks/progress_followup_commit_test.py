@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from agent_toolkit._agents_server import delegation_ownership, shared_layout, shared_roots, wait_run
+from agent_toolkit._agents_server import delegation_ownership, shared_layout, shared_roots, wait_journal
 from agent_toolkit._atk import lane_records, managed_temp
 from agent_toolkit._atk.wi import listing, progress_source, snapshot
 from agent_toolkit._common import session_registry, session_state
@@ -115,23 +115,19 @@ def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(pro
         shared_roots.write_root_alias(owner, owner)
     alias = shared_layout.status_directory(predecessor) / f"root-p{process.pid}.json"
     assert delegation_ownership.move(worker, previous=predecessor, successor=_SESSION, source=(predecessor, "root.json"))
-    receipt = shared_layout.status_directory(predecessor) / "wait-results" / "root.json" / "delivered.json"
-    receipt.parent.mkdir(parents=True)
+    journal = wait_journal.journal_path(predecessor, "root.json")
     body = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{worker}">\n受領WI: {_FIRST}\n</atk-auto>'
-    receipt.write_text(
-        wait_run.ForegroundDeliveredRun(
-            run_id="delivered",
-            targets=[worker],
-            output=json.dumps({"session_id": worker, "notices": [{"body": body}]}),
-            exit_code=0,
-        ).model_dump_json(),
-        encoding="utf-8",
+    (seq,) = wait_journal.append(
+        journal,
+        [([f"notice:{worker}:1"], {"session_id": worker, "status": "running", "notices": [{"body": body}]})],
+        recipient=_SESSION,
     )
+    receipt = wait_journal.reference(journal, seq)
     assert session_state.update_state(
         predecessor,
         lambda state: {
             **state,
-            "agents_server_sessions": {worker: {"owner_agent_id": "main", "progress_receipt": {"wis": {_FIRST: str(receipt)}}}},
+            "agents_server_sessions": {worker: {"owner_agent_id": "main", "progress_receipt": {"wis": {_FIRST: receipt}}}},
         },
     )
     monkeypatch.setenv("AI_AGENT", "1")

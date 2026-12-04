@@ -12,8 +12,9 @@ from typing import Any, cast
 
 import pytest
 
+from agent_toolkit._agents_server import claude as claude_backend
+from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import (
-    agents_wait,
     manager_base,
     responses,
     session_listing,
@@ -21,9 +22,8 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_file,
+    wait_status,
 )
-from agent_toolkit._agents_server import claude as claude_backend
-from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing.agents_server_support import (
@@ -458,7 +458,7 @@ async def test_four_observation_paths_share_the_same_activity_projection(
             _stalled(await manager.show_session(session.session_id)),
             _stalled((await manager.list_sessions())["sessions"][0]),
             _stalled(
-                agents_wait._session_output_activity(  # pylint: disable=protected-access  # noqa: SLF001
+                wait_status.session_output_activity(  # pylint: disable=protected-access  # noqa: SLF001
                     [status_path],
                     session.session_id,
                 )

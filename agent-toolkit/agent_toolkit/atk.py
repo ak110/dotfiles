@@ -14,6 +14,7 @@ from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
 
 # pylint: disable=wrong-import-position,protected-access
 # 使うサブコマンドだけを読み込む。
+lazy from agent_toolkit._agents_server import agents_wait as _agents_wait
 lazy from agent_toolkit._agents_server import commands as _agents
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime_version
@@ -45,6 +46,7 @@ lazy from agent_toolkit._atk.managed_temp import auto_sweep as _auto_sweep
 lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
+lazy from agent_toolkit._atk.wi import process_loop_schedule as _process_loop_schedule
 lazy from agent_toolkit._atk.wi import process_loop_state_migration as _process_loop_state_migration
 lazy from agent_toolkit._atk.wi import show as _wi_show
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
@@ -299,6 +301,11 @@ def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
 
 def _dispatch_wi(invocation: _Invocation) -> int:
     args = invocation.args
+    if args.wi_subcommand == "process-loop" and args.process_loop_subcommand == "wait":
+        # 配下の待機と統括の信号の合成は、両方の層をimportできる起動層で行う。  # pyfltr: allow-comment
+        return _process_loop_schedule.wait_for_signal(
+            args.timeout, children_wait=lambda source: _agents_wait.wait_for_result(interrupt=source)
+        )
     if args.wi_subcommand == "process-loop" and args.process_loop_subcommand is None:
         with _process_loop_state_migration.bind_lane_inspector(
             lambda caller, candidates: _service_migration.inspect_lanes(caller, candidates)
