@@ -6,7 +6,7 @@ import re
 import typing
 
 from agent_toolkit._agents_server import admission as _admission
-from agent_toolkit._atk import selection_validation
+from agent_toolkit._atk import selection_resume, selection_validation
 from agent_toolkit._atk.wi import frontmatter as _wi_frontmatter
 from agent_toolkit._atk.wi import observation_record as _wi_observation
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
@@ -26,9 +26,7 @@ from check_selection_common import (
 )
 from check_selection_lanes import (
     _check_estimate_records,
-    _check_resume_plan_lanes,
     _completion_estimate,
-    _resume_plan_id,
 )
 from check_selection_loading import (
     _check_allocation_sources,
@@ -63,7 +61,9 @@ def _observation_assignment_error(name: str, body: str, position: object) -> Vio
             return None
         if "計画なし" not in {entered_plan, target_plan}:
             try:
-                if (expected := _resume_plan_id(form)) is not None and _resume_plan_id(value) == expected:
+                if (expected := selection_resume.resume_plan_id(form)) is not None and selection_resume.resume_plan_id(
+                    value
+                ) == expected:
                     return None
             except ValueError:
                 pass
@@ -166,7 +166,7 @@ def check(
                         ),
                     )
                 )
-    errors.extend(_check_resume_plan_lanes(items))
+    errors.extend(selection_resume.resume_plan_errors(items, check_plan_body=True))
     errors.extend(selection_validation.lane_stage_errors(selection, items, costs))
     if _selection.LANE_ORDER_KEY not in selection:
         errors.extend(

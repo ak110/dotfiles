@@ -6,8 +6,9 @@ from collections import Counter
 
 import selection_contract
 from agent_toolkit._atk import selection_validation
+from agent_toolkit._atk.selection_resume import resume_plan_id
 from agent_toolkit._plan import selection as _selection
-from check_selection_lanes import _resume_plan_id, derive_lane_order, derives_lane_order
+from check_selection_lanes import derive_lane_order, derives_lane_order
 
 _Rows = list[dict[str, object]]
 _SECONDS = {"implementation_seconds": "実装秒数", "integration_seconds": "統合秒数"}
@@ -89,7 +90,7 @@ def transfer_wi(existing: dict[str, object], name: str, destination: str, cost_u
         raise ValueError(f"{name}: 移管先が現在のレーン{source}と同じ")
     if _selection.wi_is_integrated(item, _selection.integrated_lanes(result)):
         raise ValueError(f"{name}: 統合済みのWIは移管できない")
-    if _resume_plan_id(item.get("再開位置")) is not None:
+    if resume_plan_id(item.get("再開位置")) is not None:
         raise ValueError(f"{name}: 凍結した再開計画を持つWIは移管できない。元レーンで再開する")
     costs = _costs(result)
     rows = {str(row[_selection.LANE_KEY]): row for row in costs}

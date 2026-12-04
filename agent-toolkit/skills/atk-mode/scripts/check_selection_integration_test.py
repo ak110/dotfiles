@@ -63,6 +63,63 @@ def test_lane_creation_and_mark_use_same_saved_selection_contract(env, tmp_path,
     assert yaml.safe_load(marked.read_bytes())["選定"][0]["統合状態"] == "統合済み"
 
 
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize(
+    ("shared_plan", "split_lanes", "accepted"),
+    [(True, True, False), (False, True, True), (True, False, True)],
+)
+def test_lane_creation_and_mark_check_resume_plan_assignment(
+    env, tmp_path, monkeypatch, capsys, compact, shared_plan, split_lanes, accepted
+):
+    repo, notes = env
+    first, second = "20261204-045937-007.md", "20261204-045937-008.md"
+    for name in (first, second):
+        _awi(notes, name, "試験用WI")
+    git_repository.run_git(repo, "commit", "--allow-empty", "-m", "基点")
+    session = "selection-resume-plan-pair"
+    monkeypatch.setenv(lane_records.SESSION_ENV, session)
+    lane = "lane-02" if split_lanes else "lane-01"
+    costs = [{"レーン": value} for value in sorted({"lane-01", lane})]
+    reference = notes / "plans" / "2026" / "12" / "first.md"
+    other = reference if shared_plan else reference.with_name("second.md")
+    reference.parent.mkdir(parents=True)
+    names_by_plan = {reference: (first, second)} if shared_plan else {reference: (first,), other: (second,)}
+    for plan, names in names_by_plan.items():
+        plan.write_text(plan_fixture.wi_list_plan(repo=repo, related_wi=tuple((name, "") for name in names)), encoding="utf-8")
+    portable = other.relative_to(notes).as_posix()
+    observed_resume = f"反映後の観測だけが残る（再開記録: AWI本文、計画: {portable}）"
+    source = _write_selection(
+        tmp_path / "resume.yaml",
+        [
+            {"WI": first, "レーン": "lane-01", "再開位置": str(reference)},
+            {"WI": second, "レーン": lane, "再開位置": observed_resume},
+        ],
+        costs,
+    )
+    if compact:
+        data = {"選定": yaml.safe_load(source.read_bytes())["選定"], "レーン順序": costs, "レーン上限の候補数": 11}
+        source.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    before = source.read_bytes()
+    worktrees = lane_records.worktrees(repo)
+    branches = git_repository.run_git(repo, "for-each-ref", "refs/heads").stdout
+    code, record, error = _invoke(
+        capsys, "create", "--integration-worktree", str(repo), "--lane", "lane-01", "--selection-file", str(source)
+    )
+    output = tmp_path / "marked.yaml"
+    mark = _dispatch(str(source), "--work-dir", str(repo), "--mark-integrated", "lane-01", "--output", str(output))
+    assert source.read_bytes() == before
+    if accepted:
+        assert code == mark == 0 and record["ready"] and output.exists(), error
+    else:
+        assert code == 2 and mark == 1
+        expected = "同じ再開計画を別レーンへ割り当てている"
+        assert expected in error and expected in capsys.readouterr().err
+        assert not output.exists()
+        assert not (lane_records.session_directory(session) / "lane-01.json").exists()
+        assert lane_records.worktrees(repo) == worktrees
+        assert git_repository.run_git(repo, "for-each-ref", "refs/heads").stdout == branches
+
+
 def test_handoff_keeps_observation_out_of_lane_integration(
     env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path
 ) -> None:
@@ -882,6 +939,33 @@ def test_merge_keeps_integrated_and_handed_off_candidates_out_of_new_assignments
     errors = capsys.readouterr().err
     assert f"{waiting}: レーン割当を文字列で指定する" in errors
     assert f"{follower}: 鮮度は候補原本から得る" in errors
+    assert not merged.exists() and (selection.read_bytes(), candidate.read_bytes()) == before
+    for bad_freshness, bad_order in ((True, False), (False, True), (True, True)):
+        entry = {"WI": follower, "レーン": "lane-01"}
+        if bad_freshness:
+            entry["鮮度"] = {}
+        value = {"選定": [entry]}
+        if bad_order:
+            value["レーン順序"] = {"レーン": "lane-01"}
+        monkeypatch.setattr(sys, "stdin", io.StringIO(yaml.safe_dump(value, allow_unicode=True)))
+        assert (
+            _dispatch(str(selection), "--merge", "-", "--candidate-file", str(candidate), "--output", str(merged), *args) == 2
+        )
+        errors = capsys.readouterr().err
+        assert (f"{follower}: 鮮度は候補原本から得る" in errors) is bad_freshness
+        assert ("レーン順序は列で指定する" in errors) is bad_order
+        assert not merged.exists() and (selection.read_bytes(), candidate.read_bytes()) == before
+    malformed_order = {
+        "選定": [{"WI": follower, "レーン": "lane-01", "鮮度": {}}, {"WI": waiting, "レーン": []}],
+        "レーン順序": [{"レーン": "lane-01", "着手前に必要なレーン": "lane-02"}, {"レーン": "lane-01"}],
+    }
+    monkeypatch.setattr(sys, "stdin", io.StringIO(yaml.safe_dump(malformed_order, allow_unicode=True)))
+    assert _dispatch(str(selection), "--merge", "-", "--candidate-file", str(candidate), "--output", str(merged), *args) == 2
+    errors = capsys.readouterr().err
+    assert "鮮度は候補原本から得る" in errors
+    assert "レーン割当を文字列で指定する" in errors
+    assert "`着手前に必要なレーン`が重複のない文字列の列ではない" in errors
+    assert "レーン順序のレーンが重複している" in errors
     assert not merged.exists() and (selection.read_bytes(), candidate.read_bytes()) == before
     assert add(waiting, follower) != 0
     assert add(follower) == 0

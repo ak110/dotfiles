@@ -14,6 +14,7 @@ import check_selection_unassigned
 import selection_contract
 import yaml
 from agent_toolkit._atk import lane_integration_input, lane_records, selection_validation
+from agent_toolkit._atk.selection_resume import NEXT_RESUME_PLAN as _NEXT_RESUME_PLAN
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import selection as _selection
@@ -24,7 +25,6 @@ from check_selection_common import (
 )
 from check_selection_lanes import (
     _NEXT_CORRECTION,
-    _NEXT_RESUME_PLAN,
     _check_estimate_records,
     derive_lane_order,
     process_estimate_warnings,

@@ -139,6 +139,12 @@ def connected_members(links: dict[str, set[str]], start: str) -> set[str]:
     return visited
 
 
+def start_dependencies_error(start: object, label: str) -> str | None:
+    if not is_string_list(start) or len(set(start)) != len(start):
+        return f"{label}: `{_selection.START_DEPENDENCIES_KEY}`が重複のない文字列の列ではない: {start!r}"
+    return None
+
+
 def saved_structure_errors(selection: object, *, require_bound: bool) -> tuple[list[str], list[str]]:
     errors, model_errors = structure_errors(selection)
     if isinstance(selection, dict):
@@ -247,8 +253,8 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
         if not is_string_list(prior) or len(prior) != len(set(prior)):
             errors.append(f"{label}: `{_selection.PRIOR_LANES_KEY}`が重複のない文字列の列ではない: {prior!r}")
         start = row.get(_selection.START_DEPENDENCIES_KEY, [])
-        if not isinstance(start, list) or any(not isinstance(item, str) for item in start) or len(set(start)) != len(start):
-            errors.append(f"{label}: `{_selection.START_DEPENDENCIES_KEY}`が重複のない文字列の列ではない: {start!r}")
+        if error := start_dependencies_error(start, str(label)):
+            errors.append(error)
         elif _selection.PRIOR_LANES_KEY in row and isinstance(prior, list) and any(item not in prior for item in start):
             errors.append(f"{label}: `{_selection.START_DEPENDENCIES_KEY}`は`{_selection.PRIOR_LANES_KEY}`の部分集合にする")
         if _selection.lane_has_self_dependency(row):

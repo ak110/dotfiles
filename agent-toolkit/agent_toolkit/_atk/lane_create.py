@@ -10,7 +10,13 @@ import typing
 
 import yaml
 
-from agent_toolkit._atk import config_repositories, config_settings, lane_prepare_outputs, selection_validation
+from agent_toolkit._atk import (
+    config_repositories,
+    config_settings,
+    lane_prepare_outputs,
+    selection_resume,
+    selection_validation,
+)
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_cleanup as _lane_cleanup
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
@@ -302,8 +308,9 @@ def _validate_selection(args: argparse.Namespace, session_id: str, repo: pathlib
             else:
                 _lane_records.selection_lane_bound(path)
     if not (errors or model_errors) and isinstance(document, dict):
-        items = selection.decisions(document) or []
+        items = typing.cast(list[dict[str, object]], selection.decisions(document) or [])
         rows = selection.lane_costs(document) or []
+        errors.extend(error.reason for error in selection_resume.resume_plan_errors(items, check_plan_body=False))
         errors.extend(error.reason for error in selection_validation.lane_stage_errors(document, items, rows))
         if selection.INITIAL_ALLOCATION_KEY in document:
             errors.extend(error.reason for error in selection_validation.allocation_errors(document))
