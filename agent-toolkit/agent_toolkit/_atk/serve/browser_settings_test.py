@@ -65,7 +65,12 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 820})
     await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
+    categories = page.get_by_role("navigation", name="設定の分類")
+    picker = categories.get_by_label("分類", exact=True)
+    if await picker.is_visible():
+        await picker.select_option("repos")
+    else:
+        await categories.get_by_role("button", name="リポジトリ", exact=True).click()
     item = page.locator(f'[data-repository="{repo}"]')
     await _open_setting(item)
     name = item.get_by_label("ワークアイテム画面の短縮名")
