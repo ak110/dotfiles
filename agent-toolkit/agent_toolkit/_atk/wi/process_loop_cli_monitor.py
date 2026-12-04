@@ -195,10 +195,10 @@ class _BackgroundCall[T]:
         return self._result
 
 
-def _refresh_schedule(initial: bool, segment: float, notice: _startup.Notice) -> None:
+def _refresh_schedule(initial: bool, segment: float, notice: _startup.Notice, orchestrator: str | None) -> None:
     try:
         with _startup.waiting("起動後の版・公開状況の確認", notice=notice) if initial else contextlib.nullcontext():
-            _schedule.refresh(time.time(), expected_segment=segment)
+            _schedule.refresh(time.time(), expected_segment=segment, orchestrator=orchestrator)
     except Exception as error:  # noqa: BLE001  # 時機の判定の失敗で巡回を止めない
         _process_loop_log.append("schedule_refresh_failed", error=type(error).__name__, detail=str(error))
 
@@ -514,7 +514,9 @@ def run_cli_session(
                     if scheduled and (now_monotonic := time.monotonic()) >= next_refresh:
                         # 判定は外部の照会を伴うため別スレッドで行い、前回の終了前は重ねない。  # pyfltr: allow-comment
                         if segment is not None and (refresh_call is None or refresh_call.wait(0)):
-                            refresh_call = _BackgroundCall(_refresh_schedule, refresh_call is None, segment, version_notice)
+                            refresh_call = _BackgroundCall(
+                                _refresh_schedule, refresh_call is None, segment, version_notice, published
+                            )
                         if (
                             segment is not None
                             and not claude_subscription_only

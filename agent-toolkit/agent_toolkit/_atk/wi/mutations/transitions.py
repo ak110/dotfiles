@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import datetime
 import pathlib
 import typing
@@ -54,7 +55,6 @@ def _update_transition_metadata(
 
 
 def _apply_transition(
-    private_notes: pathlib.Path,
     paths: list[pathlib.Path],
     *,
     action: str,
@@ -65,8 +65,8 @@ def _apply_transition(
     effect_check: str | None,
     effect_check_reason: str | None,
     answer_notes: dict[pathlib.Path, str],
+    lease: _lease.Lease | None,
 ) -> None:
-    del private_notes
     destination_name = {
         "start-processing": WI_STATE_PROCESSING,
         "return-to-inbox": WI_STATE_INBOX,
@@ -106,8 +106,8 @@ def _apply_transition(
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             body = _wi_entries.without_last_result_section(body)
         data["state"] = destination_name
-        if action != "start-processing":
-            data.pop(_lease.KEY, None)
+        if lease is not None:
+            data[_lease.KEY] = lease.to_frontmatter()
         if path in tracked_awis:
             data["effect_check"] = effect_check
         atomic_write_text(path, _frontmatter.serialize_frontmatter(data, body))
@@ -171,7 +171,12 @@ def transition_entries(
         raise ValueError("更新版の照合は同期を省略しない1件の採否で使用してください")
     inbox_dir = private_notes / WI_STATE_INBOX
     _wi_filenames.validate_filenames_only(filenames, inbox_dir)
-    with storage.mutation(private_notes, push_pending=True, skip_push=skip_push) as mutation:
+    # ローカル保存は上流の着手し直しを確かめずに保存するため、リースのある項目は同期して変える。  # pyfltr: allow-comment
+    synchronous = actor_is_agent and action != "start-processing" and not skip_push and _lease.leased(private_notes, filenames)
+    with (
+        _wi_sync.local_save(False) if synchronous else contextlib.nullcontext(),
+        storage.mutation(private_notes, push_pending=True, skip_push=skip_push) as mutation,
+    ):
         missing_is_conflict = action == "remove" and expected_content is not None
         paths = _preflight.resolve_transition_paths(
             private_notes,
@@ -192,6 +197,7 @@ def transition_entries(
         if expected_revision is not None:
             _wi_sync.ensure_guarded_update_clean(private_notes)
             _revision.verify(private_notes, paths[0], expected_revision)
+        lease_check = _lease.guard(private_notes, paths) if actor_is_agent and action != "start-processing" else None
         answer_notes = _preflight.answer_disposition_notes(
             paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
         )
@@ -205,10 +211,7 @@ def transition_entries(
                 _inbox_names_with_commit({path: _wi_entries.entry_state_of(path) for path in paths}, commit_values)
             )
         attachment_paths = _attachments.paths_for_removal(private_notes, paths) if action == "remove" else []
-        if action == "start-processing":
-            _lease.attach(paths, lease or _lease.acquire(now))
         _apply_transition(
-            private_notes,
             paths,
             action=action,
             now=now,
@@ -218,6 +221,7 @@ def transition_entries(
             effect_check=effect_check,
             effect_check_reason=effect_check_reason,
             answer_notes=answer_notes,
+            lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
         )
         for path in attachment_paths:
             path.unlink()
@@ -225,10 +229,13 @@ def transition_entries(
         changed = [str(path.relative_to(private_notes)) for path in (*paths, *attachment_paths)]
         if action == "start-processing":
             mutation.commit(message, changed, exclusive_claim=True)
-        elif expected_revision is not None:
+        elif (expected_revision is not None or lease_check is not None) and not mutation.skip_push:
 
             def verify_upstream() -> None:
-                _revision.verify(private_notes, paths[0], expected_revision, upstream=True)
+                if expected_revision is not None:
+                    _revision.verify(private_notes, paths[0], expected_revision, upstream=True)
+                if lease_check is not None:
+                    lease_check()
 
             mutation.commit_guarded(message, changed, verify_upstream)
         else:
@@ -269,13 +276,12 @@ def apply_bulk_transition(
         paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
     )
     inbox_with_commit.extend(_inbox_names_with_commit({entry[0]: entry[3] for entry in candidates}, commit_values))
-    if action == "start-processing":
-        _lease.attach(paths, lease or _lease.acquire(now))
+    lease_check = _lease.guard(notes, paths) if actor_is_agent and action != "start-processing" else None
     _apply_transition(
-        notes,
         paths,
         action=action,
         now=now,
+        lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
         note=note,
         commit_values=commit_values,
         cooldown_days=cooldown_days,
@@ -285,5 +291,8 @@ def apply_bulk_transition(
     )
     message = _transition_commit_message(action, len(paths), note)
     changed = [str(path.relative_to(notes)) for path in paths]
-    _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push, exclusive_claim=action == "start-processing")
+    if lease_check is not None and not skip_push:
+        _wi_sync.commit_guarded(notes, message, changed, lease_check)
+    else:
+        _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push, exclusive_claim=action == "start-processing")
     return [path.name for path in paths]

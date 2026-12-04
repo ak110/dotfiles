@@ -657,14 +657,14 @@ def _record_baseline() -> dict[str, Any]:
     }
 
 
-def _reconcile_leases(now: float) -> None:
-    """巡回の稼働中、巡回内で着手したリースを延長し、所有者の消えたリースを解放する。  pyfltr: allow-comment"""
+def _reconcile_leases(now: float, orchestrator: str | None) -> None:
+    """監視中の統括（交代元を含む）と稼働中の委譲先のリースを延長し、所有者の消えたリースを解放する。  pyfltr: allow-comment"""
     from agent_toolkit._atk.wi import lease, uwi_scan  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     notes = uwi_scan.private_notes_root()
     if notes is not None:
         lease.reconcile(
-            notes, now=datetime.datetime.fromtimestamp(now, datetime.UTC), observer=lease.observer(process_loop=True)
+            notes, now=datetime.datetime.fromtimestamp(now, datetime.UTC), observer=lease.observer(orchestrator=orchestrator)
         )
 
 
@@ -754,6 +754,7 @@ def refresh(
     *,
     observe_versions: Callable[[], tuple[str, ...]] | None = None,
     expected_segment: float | None = None,
+    orchestrator: str | None = None,
 ) -> list[Item]:
     """観測して判定し、結果を状態ファイルへ保存する。観測ごとの失敗はログへ残して残りを続ける。  pyfltr: allow-comment"""
     state = _read()
@@ -794,7 +795,7 @@ def refresh(
             else None
         )
         versions = {"checked_at": now, "mismatches": list(mismatches), "host": host}
-    _reconcile_leases(now)
+    _reconcile_leases(now, orchestrator)
     try:
         new_work = _observe_new_work(state)
     except Exception as error:  # noqa: BLE001  # キューを走査できない回は前回の結果を使わず項目を出さない

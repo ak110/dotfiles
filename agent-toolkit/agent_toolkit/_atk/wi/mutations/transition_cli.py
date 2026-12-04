@@ -14,7 +14,6 @@ from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import show as _wi_show
-from agent_toolkit._atk.wi import snapshot as _wi_snapshot
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, normalized_wi_type
 from agent_toolkit._atk.wi.mutations.targets import candidate_local_worktree
 from agent_toolkit._atk.wi.mutations.transitions import apply_bulk_transition, transition_entries
@@ -186,7 +185,7 @@ def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, 
     if args.all:
         filenames = _bulk_transition(args, private_notes, now, action="start-processing", lease=lease)
         if filenames:
-            _wi_snapshot.remember_processing_started(private_notes, filenames, lease.id)
+            _lease.remember(private_notes, filenames, lease.id)
             _outcome.report_success(f"{len(filenames)}件をprocessingへ移した: {', '.join(filenames)}")
             _report_user_fields(private_notes, filenames)
         return
@@ -200,7 +199,7 @@ def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, 
         now=now,
         target_repo=args.target_repo,
     )
-    _wi_snapshot.remember_processing_started(private_notes, filenames, lease.id)
+    _lease.remember(private_notes, filenames, lease.id)
     _outcome.report_success(f"{len(filenames)}件をprocessingへ移した: {', '.join(filenames)}")
     _report_user_fields(private_notes, filenames)
 

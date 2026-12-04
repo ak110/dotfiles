@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit._agents_server import delegation_ownership, shared_layout, shared_roots, wait_run
 from agent_toolkit._atk import lane_records, managed_temp
-from agent_toolkit._atk.wi import listing, progress_source, snapshot
+from agent_toolkit._atk.wi import lease, listing, progress_source, snapshot
 from agent_toolkit._common import session_registry, session_state
 from agent_toolkit._hooks import progress_self_check, rules_context
 from agent_toolkit._testing import git_repository
@@ -257,7 +257,7 @@ def test_progress_preserves_independent_counts_until_claim_is_recorded(progress_
     assert gap["pending_merge"]["count"] is None and gap["tracked_merge"]["count"] is None
     assert gap["new_wi"]["count"] == 1 and _SECOND in gap["new_wi"]["items"][0]
     assert "着手記録を照合できない" in _detail("--category", "tracked_merge")
-    snapshot.remember_processing_started(notes, [_FIRST], claim)
+    lease.remember(notes, [_FIRST], claim)
     recorded = json.loads(_detail("--json"))
     assert recorded["tracked_merge"]["count"] == 1 and _FIRST in recorded["tracked_merge"]["items"][0]
     assert recorded["pending_merge"]["count"] == 0

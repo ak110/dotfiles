@@ -50,6 +50,8 @@ WI_STATE_INBOX = "inbox"
 WI_STATE_PROCESSING = "processing"
 """`start-processing`で処理中に移動された途中状態。"""
 
+WI_LEASE_KEY = "lease"
+
 WI_STATE_HOLD = "hold"
 """ユーザーまたはエージェントが編集中であり、自動処理の対象外。"""
 

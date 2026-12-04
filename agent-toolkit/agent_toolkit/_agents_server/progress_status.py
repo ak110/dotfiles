@@ -291,9 +291,15 @@ def collect(
     report = Report()
     checked_at = datetime.datetime.fromtimestamp(now, datetime.UTC)
     report.freshness.update(checked_at=checked_at.isoformat(), wi_queue="unavailable")
-    lease.reconcile(private_notes, now=checked_at, observer=lease.observer())
     try:
         progress = listing.status_snapshot(private_notes, target, pull=pull)
+        # 既定は読み取りだけ。同期した回だけリースを判定し、解放があれば読み直す。  # pyfltr: allow-comment
+        if (
+            pull
+            and (released := lease.reconcile(private_notes, now=checked_at, observer=lease.observer()))
+            and released.released
+        ):
+            progress = listing.status_snapshot(private_notes, target, pull=False)
     except (ActionableError, OSError, ValueError, subprocess.CalledProcessError) as error:
         report.unknown("wi_queue", f"候補を取得できない（{type(error).__name__}）", target)
         _resources(report, now)
