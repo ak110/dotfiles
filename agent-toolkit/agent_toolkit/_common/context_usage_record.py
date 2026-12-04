@@ -2,7 +2,7 @@ import json
 import pathlib
 from typing import NamedTuple
 
-from agent_toolkit._common import session_record_paths
+from agent_toolkit._common import json_lines, session_record_paths
 
 _TAIL_BYTES = 256 * 1024
 
@@ -55,15 +55,17 @@ def _latest(data: bytes, position: int, session_id: str, engine: str, turn_id: s
     sampled = False
     anchored = engine == "claude"
     compacted_at = 0
-    for line in reversed(data.splitlines(keepends=True)):
-        position -= len(line)
+    offset = position - len(data)
+    cursor = len(data)
+    for line in reversed(json_lines.split_lines(data)):
+        cursor = data.rfind(b"\n", 0, cursor - 1) + 1
         if sampled and anchored and _marker_word(engine) not in line:
             continue
         entry = _decode(line)
         if entry is None:
             continue
         if not compacted_at and _is_marker(entry, session_id, engine):
-            compacted_at = position + 1
+            compacted_at = offset + cursor + 1
             if anchored:
                 return tokens, compacted_at
             sampled = True

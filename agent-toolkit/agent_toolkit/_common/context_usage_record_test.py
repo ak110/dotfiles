@@ -120,3 +120,14 @@ def test_codex_wait_and_hook_do_not_use_a_previous_turns_usage(tmp_path: Path, t
     assert context_usage_record.context_usage(_SESSION, "codex", str(path), codex_turn_id=turn_id).tokens == 12_000
     _append(path, {"type": "compacted"})
     assert context_usage_record.context_usage(_SESSION, "codex", str(path), codex_turn_id=turn_id).tokens is None
+
+
+def test_compaction_position_uses_physical_crlf_offsets(tmp_path: Path) -> None:
+    path = tmp_path / f"{_SESSION}.jsonl"
+    previous = json.dumps({"type": "user", "content": "読取り\u2028結果"}, ensure_ascii=False).encode()
+    marker = json.dumps({"type": "system", "subtype": "compact_boundary", "sessionId": _SESSION}).encode()
+    current = json.dumps(_sample("claude", 385_001)).encode()
+    path.write_bytes(b"\r\n".join((previous, marker, current, b"")))
+    usage = context_usage_record.context_usage(_SESSION, "claude", str(path))
+    assert usage.tokens == 385_001
+    assert usage.compacted_at == len(previous) + len(b"\r\n") + 1
