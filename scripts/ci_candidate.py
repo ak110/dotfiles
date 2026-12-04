@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 from agent_toolkit import wait_ci
+from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
 
 _PREFIX = "ci-candidate/"
@@ -18,7 +19,7 @@ _DESCRIPTION = (
 
 
 def _run(*argv: str) -> str:
-    return subprocess.run(
+    return process_tree.run_with_timeout(
         argv, check=True, capture_output=True, text=True, encoding="utf-8", timeout=_COMMAND_TIMEOUT
     ).stdout.strip()
 
@@ -64,7 +65,12 @@ def _delete(branch: str, baseline: pathlib.Path) -> None:
 
 def verify(base: str | None, *, prefix: str, timeout: float) -> int:
     candidate = _run("git", "rev-parse", "HEAD")
-    if base is not None and subprocess.run(["git", "merge-base", "--is-ancestor", base, candidate], check=False).returncode:
+    if (
+        base is not None
+        and process_tree.run_with_timeout(
+            ["git", "merge-base", "--is-ancestor", base, candidate], check=False, timeout=_COMMAND_TIMEOUT
+        ).returncode
+    ):
         print(f"ci-candidate: 統合先 {base} が候補 {candidate} の祖先でない。統合先を候補へmergeしてから再実行する。")
         return wait_ci.EXIT_USAGE
     branch = f"{prefix}{candidate[:12]}"

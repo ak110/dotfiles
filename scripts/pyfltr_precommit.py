@@ -339,9 +339,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         print(f"{label}: 検査対象の変更ファイルなし")
         return 0
     config = load_config(config_dir=root)
-    excluded = [
-        name for name, tool in config.commands.items() if tool.type != "linter" and not (tests and name == "pytest")
-    ]
+    excluded = [name for name, tool in config.commands.items() if tool.type != "linter" and not (tests and name == "pytest")]
     return subprocess.run(
         [
             executable,
