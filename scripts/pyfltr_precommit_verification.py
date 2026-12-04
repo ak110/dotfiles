@@ -42,6 +42,7 @@ _SHARDS_SCRIPT = (
 )
 _OVERRIDE_CHECK = "ty"
 _INTEGRATION_RESULT = "DOTFILES_INTEGRATION_RESULT "
+_INTEGRATION_PYTEST_TIMEOUT = "60"
 
 
 class Reuse(typing.NamedTuple):
@@ -326,6 +327,10 @@ def _succeeded_commands(records: Iterable[dict[str, typing.Any]]) -> set[str]:
 
 def _run_cross_checks(pyfltr: str, root: pathlib.Path, required: dict[str, set[str]]) -> int:
     targets = sorted(set().union(*required.values()))
+    environment = None
+    if "pytest" in required:
+        environment = os.environ.copy()
+        environment.setdefault("PYTEST_TIMEOUT", _INTEGRATION_PYTEST_TIMEOUT)
     result = subprocess.run(
         [
             pyfltr,
@@ -339,6 +344,7 @@ def _run_cross_checks(pyfltr: str, root: pathlib.Path, required: dict[str, set[s
             *[str(root / path) if path.startswith("-") else path for path in targets],
         ],
         cwd=root,
+        env=environment,
         stdout=subprocess.PIPE,
         encoding="utf-8",
         errors="replace",
