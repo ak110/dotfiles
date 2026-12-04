@@ -74,6 +74,38 @@ def _dispatch(*args: str) -> int:
     return run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=["--", *args]))
 
 
+def test_public_merge_reports_distinct_input_problems_without_writing(inputs, tmp_path, capsys):
+    repo, existing, added = inputs
+    data = yaml.safe_load(added.read_bytes())
+    data["選定"][0]["WI"] = "a.md"
+    data["続行できない理由"] = ["調査待ち"]
+    added.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    lane_map = tmp_path / "mapping.json"
+    lane_map.write_text(json.dumps({"lane-03": "lane-01"}), encoding="utf-8")
+    out = tmp_path / "merged.yaml"
+    out.write_bytes(b"unchanged")
+    old = existing.read_bytes()
+    proposed = added.read_bytes()
+    assert (
+        _dispatch(
+            str(existing),
+            "--merge",
+            str(added),
+            "--lane-map",
+            str(lane_map),
+            "--output",
+            str(out),
+            "--work-dir",
+            str(repo),
+        )
+        == 2
+    )
+    stderr = capsys.readouterr().err
+    for diagnostic in ("同一WIを二重に追加できない", "続行できない理由を解消", "レーン対応は追加側の全対象レーン"):
+        assert diagnostic in stderr, stderr
+    assert (existing.read_bytes(), added.read_bytes(), out.read_bytes()) == (old, proposed, b"unchanged")
+
+
 def test_public_merge_reads_judgments_and_mapping_from_stdin(inputs, tmp_path, capsys, monkeypatch):
     repo, existing, added = inputs
     old = yaml.safe_load(existing.read_bytes())
@@ -117,12 +149,7 @@ def test_public_merge_reads_judgments_and_mapping_from_stdin(inputs, tmp_path, c
         "c.md": "lane-01",
         "d.md": "lane-02",
     }
-    assert {row["WI"]: row["詳細化要否"] for row in result["選定"] if not row["WI"].startswith("active-")} == {
-        "a.md": "詳細化なし",
-        "b.md": "詳細化なし",
-        "c.md": "詳細化あり",
-        "d.md": "詳細化あり",
-    }
+    assert all("詳細化要否" not in row and "計画要否" not in row for row in result["選定"])
     assert result["見込みの補正"] == yaml.safe_load(existing.read_bytes())["見込みの補正"]
     original = output.read_bytes()
     for record, diagnostic in (

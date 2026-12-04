@@ -24,8 +24,8 @@ def test_publication_is_independent_of_lane_selection(tmp_path, capsys, monkeypa
         monkeypatch.setenv(lane.SESSION_ENV, "publication-full")
         selected = tmp_path / "selection.yaml"
         selected.write_text(
-            "初回配分:\n  候補WI: [20261203-100634-001.md]\n"
-            "選定:\n  - WI: 20261203-100634-001.md\n    レーン: lane-01\n    統合状態: 未統合\n",
+            "レーン上限の候補数: 1\nレーン順序:\n  - レーン: lane-01\n"
+            "選定:\n  - WI: 20261203-100634-001.md\n    レーン: lane-01\n    統合状態: 未統合\n    鮮度: {}\n",
             encoding="utf-8",
         )
         create = ("create", "--integration-worktree", str(repo), "--selection-file", str(selected), "--lane")

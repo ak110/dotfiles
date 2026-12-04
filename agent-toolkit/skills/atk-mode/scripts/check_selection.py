@@ -13,7 +13,7 @@ import typing
 import check_selection_unassigned
 import selection_contract
 import yaml
-from agent_toolkit._atk import lane_integration_input, lane_records
+from agent_toolkit._atk import lane_integration_input, lane_records, selection_validation
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import selection as _selection
@@ -24,10 +24,7 @@ from check_selection_common import (
 )
 from check_selection_lanes import (
     _NEXT_CORRECTION,
-    _NEXT_PRIOR_INVALID,
-    _NEXT_PRIOR_MISSING,
     _NEXT_RESUME_PLAN,
-    _NEXT_STAGE_SEQUENCE,
     _check_estimate_records,
     derive_lane_order,
     process_estimate_warnings,
@@ -36,7 +33,6 @@ from check_selection_loading import (
     _NEXT_SOURCE_MISMATCH,
     compact_input,
     compact_resumption_count,
-    complete_detail_requirements,
     load_inline_addition,
     load_selection,
     validate_compact_transfer,
@@ -399,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
                     names=scoped_names,
                     candidate_file=args.candidate_file,
                 )
-                structural, models = selection_contract.structure_errors(selection)
+                structural, models = selection_validation.structure_errors(selection)
                 if structural or models:
                     raise ValueError("\n".join([*models, *structural]))
                 derive_lane_order(selection)
@@ -413,6 +409,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.selection_file,
                 candidate_file=args.candidate_file if args.merge is None else None,
                 reorder=reorder,
+                require_bound=args.merge is not None or args.mark_integrated is not None,
             )
         observation_lanes = (
             _handoff_observations(selection, set(args.handoff_observation)) if args.handoff_observation is not None else set()
@@ -488,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
                 if candidate_count is None:
                     if args.wi:
                         raise ValueError("旧形式の追加では--wiを使えない")
-                    prior_errors = selection_contract.allocation_errors(selection)
+                    prior_errors = selection_validation.allocation_errors(selection)
                     if prior_errors:
                         raise ValueError("\n".join(error.reason for error in prior_errors))
                     correction_key = _selection.ESTIMATE_CORRECTION_KEY
@@ -521,26 +518,20 @@ def main(argv: list[str] | None = None) -> int:
                 raise InputError(
                     str(error), next_action="追加入力の判断・レーン対応・費用を確かめ、同じ統合操作を再実行してください"
                 ) from error
-            structural, models = selection_contract.structure_errors(selection)
-            if structural or models:
-                raise InputError("\n".join([*models, *structural]), next_action=_FIX_CONTENT)
         if args.mark_integrated is not None:
             _mark_integrated(selection, set(args.mark_integrated), processed_wis)
         if candidate_count is not None and _selection.LANE_ORDER_KEY in selection:
             selection[_selection.LANE_CANDIDATE_COUNT_KEY] = candidate_count
+        if args.merge is not None:
+            structural, models = selection_validation.saved_structure_errors(selection, require_bound=True)
+            if structural or models:
+                raise InputError("\n".join([*models, *structural]), next_action=_FIX_CONTENT)
         if reorder:
             try:
                 derive_lane_order(selection)
             except (KeyError, ValueError) as error:
                 raise InputError(str(error), next_action=_FIX_CONTENT) from error
         private_notes = _plan_file.private_notes_root()
-        if (
-            args.output is not None
-            and args.mark_integrated is None
-            and args.transfer_wi is None
-            and args.handoff_observation is None
-        ):
-            complete_detail_requirements(selection, private_notes)
         errors = check(
             args.selection_file,
             work_dir,
@@ -595,10 +586,10 @@ def main(argv: list[str] | None = None) -> int:
         target_seconds = None if _selection.LANE_ORDER_KEY in selection else load_target_seconds(work_dir)
         print("\n".join(summary_lines(selection, body_wis, target_seconds, history=args.history)))
     if candidate_count is not None:
-        print(f"対象候補: N={candidate_count}、上限B={selection_contract.lane_bound(candidate_count)}")
+        print(f"対象候補: N={candidate_count}、上限B={_selection.lane_bound(candidate_count)}")
     elif args.merge is not None:
         added_count = len(selection_contract.unfinished_assignment(selection))
-        print(f"追加後の上限: N={added_count}、上限B={selection_contract.lane_bound(added_count)}")
+        print(f"追加後の上限: N={added_count}、上限B={_selection.lane_bound(added_count)}")
     return 0
 
 
@@ -608,10 +599,7 @@ if __name__ == "__main__":
 
 __all__ = [
     "_NEXT_CORRECTION",
-    "_NEXT_PRIOR_INVALID",
-    "_NEXT_PRIOR_MISSING",
     "_NEXT_RESUME_PLAN",
     "_NEXT_SOURCE_MISMATCH",
-    "_NEXT_STAGE_SEQUENCE",
     "load_selection",
 ]

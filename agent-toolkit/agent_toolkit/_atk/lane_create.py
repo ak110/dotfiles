@@ -8,13 +8,16 @@ import os
 import pathlib
 import typing
 
-from agent_toolkit._atk import config_repositories, config_settings, lane_prepare_outputs
+import yaml
+
+from agent_toolkit._atk import config_repositories, config_settings, lane_prepare_outputs, selection_validation
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_cleanup as _lane_cleanup
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._common import state_paths, worktree_hooks
 from agent_toolkit._git import command as git_command
+from agent_toolkit._plan import selection
 
 
 def _branch_scope(repo: pathlib.Path, base_branch: str) -> str | None:
@@ -281,6 +284,48 @@ def create(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
     return _create(args, session_id)
 
 
+def _validate_selection(args: argparse.Namespace, session_id: str, repo: pathlib.Path, common: str, *, bounded: bool) -> None:
+    path = args.selection_file
+    try:
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, yaml.YAMLError) as error:
+        raise ValueError(f"選定原本を読み込めない: {path}: {error}") from error
+    selection_validation.drop_deprecated_fields(document)
+    errors, model_errors = selection_validation.saved_structure_errors(document, require_bound=True)
+    if isinstance(document, dict) and selection.LANE_ORDER_KEY in document and selection.active_lane_bound(document) is None:
+        # 準備済みの資源の再利用では上限を再計算しない。  # pyfltr: allow-comment
+        without_bound = {**document, selection.LANE_CANDIDATE_COUNT_KEY: 0}
+        shape_errors, shape_models = selection_validation.saved_structure_errors(without_bound, require_bound=True)
+        if not (shape_errors or shape_models):
+            if _reuses_ready_lane(args, session_id, repo, common, bounded):
+                errors = shape_errors
+            else:
+                _lane_records.selection_lane_bound(path)
+    if not (errors or model_errors) and isinstance(document, dict):
+        items = selection.decisions(document) or []
+        rows = selection.lane_costs(document) or []
+        errors.extend(error.reason for error in selection_validation.lane_stage_errors(document, items, rows))
+        if selection.INITIAL_ALLOCATION_KEY in document:
+            errors.extend(error.reason for error in selection_validation.allocation_errors(document))
+    if errors or model_errors:
+        details = "\n".join([*model_errors, *errors])
+        raise ValueError(f"選定結果の内容が不正: {path}\n{details}\n原本を直して、pick-wi-checkで検査する")
+
+
+def _reuses_ready_lane(args: argparse.Namespace, session_id: str, repo: pathlib.Path, common: str, bounded: bool) -> bool:
+    target = _lane_records.session_directory(session_id) / f"{args.lane}.json"
+    if args.reuse_record is not None or not target.is_file():
+        return False
+    record = json.loads(target.read_text(encoding="utf-8"))
+    return (
+        record.get("ready") is True
+        and not record.get("recovery")
+        and record.get("selection_file") == str(args.selection_file.resolve())
+        and _same_target(record, repo, common, args.base_branch, bounded)
+        and _lane_records.worktrees(repo).get(record["worktree"]) == record["branch"]
+    )
+
+
 def _create(args: argparse.Namespace, session_id: str, *, bounded: bool = False) -> dict[str, typing.Any]:
     prepare_launch = getattr(args, "prepare_launch", False)
     if not _lane_records.LANE.fullmatch(args.lane):
@@ -293,6 +338,7 @@ def _create(args: argparse.Namespace, session_id: str, *, bounded: bool = False)
             raise ValueError("repo・選定・作成先・手順・再利用記録は絶対パスで指定する")
     repo = args.repo.resolve()
     common = _lane_records.common(repo)
+    _validate_selection(args, session_id, repo, common, bounded=bounded)
     commands = _lane_records.commands(args.commands_file)
     project_hook = worktree_hooks.configured(repo)
     if project_hook and commands.get("create"):

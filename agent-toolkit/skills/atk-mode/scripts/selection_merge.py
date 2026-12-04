@@ -5,6 +5,7 @@ import typing
 from collections import Counter
 
 import selection_contract
+from agent_toolkit._atk import selection_validation
 from agent_toolkit._plan import selection as _selection
 from check_selection_lanes import _resume_plan_id, derive_lane_order, derives_lane_order
 
@@ -134,7 +135,7 @@ def transfer_wi(existing: dict[str, object], name: str, destination: str, cost_u
             for prior in typing.cast(list[str], row.get(key, []))
         ]
         _selection.start_dependency_lanes(result, lane, followers, predecessors)
-    errors, models = selection_contract.structure_errors(result)
+    errors, models = selection_validation.structure_errors(result)
     if errors or models:
         raise ValueError("\n".join([*models, *errors]))
     return result
@@ -153,54 +154,63 @@ def merge_selection(
     compact = _selection.LANE_ORDER_KEY in existing
     if compact != (_selection.LANE_ORDER_KEY in added):
         raise ValueError("旧形式と現形式の選定を混ぜて追加できない")
+    input_errors: list[str] = []
     correction_key = _selection.ESTIMATE_CORRECTION_KEY
     correction: dict[str, object] = {}
     additional_correction: dict[str, object] = {}
     coefficients: tuple[float, ...] = ()
     if not compact:
         if correction_key not in existing:
-            raise ValueError("既存の選定YAMLに`見込みの補正`がない")
-        correction = typing.cast(dict[str, object], existing[correction_key])
+            input_errors.append("既存の選定YAMLに`見込みの補正`がない")
+        correction = typing.cast(dict[str, object], existing.get(correction_key, {}))
         additional_correction = typing.cast(dict[str, object], added.get(correction_key, correction))
-        coefficients = _selection.correction_coefficients(correction)
-        if ("係数" in correction) != ("係数" in additional_correction):
-            raise ValueError("既存と追加の`見込みの補正`の形式が異なる。既存と同じ形式で追加分を記録する")
-        if coefficients != _selection.correction_coefficients(additional_correction):
-            raise ValueError("追加YAMLの`見込みの補正`の係数が既存と異なる。同じ工程別係数で追加分を補正する")
+        if correction and ("係数" in correction) != ("係数" in additional_correction):
+            input_errors.append("既存と追加の`見込みの補正`の形式が異なる。既存と同じ形式で追加分を記録する")
+        elif correction:
+            coefficients = _selection.correction_coefficients(correction)
+            if coefficients != _selection.correction_coefficients(additional_correction):
+                input_errors.append("追加YAMLの`見込みの補正`の係数が既存と異なる。同じ工程別係数で追加分を補正する")
     first, second = _rows(existing), _rows(added)
     names = Counter(str(item[_selection.WI_KEY]) for item in [*first, *second])
     if duplicates := sorted(name for name, count in names.items() if count > 1):
-        raise ValueError(f"同一WIを二重に追加できない: {duplicates}。選定原本の既存割当を確認する")
+        input_errors.append(f"同一WIを二重に追加できない: {duplicates}。選定原本の既存割当を確認する")
     if any(
         reason != "なし" for data in (existing, added) for reason in typing.cast(list[str], data.get("続行できない理由", []))
     ):
-        raise ValueError("続行できない理由を解消してから統合する")
+        input_errors.append("続行できない理由を解消してから統合する")
     lanes = {str(item[_selection.LANE_KEY]) for item in second} - {"なし"}
     if (
         not isinstance(lane_map, dict)
         or set(lane_map) != lanes
         or any(not isinstance(value, str) or not value.strip() or value == "なし" for value in lane_map.values())
     ):
-        raise ValueError("レーン対応は追加側の全対象レーンだけをキー、最終レーンを空でない文字列の値とする")
-    mapping = typing.cast(dict[str, str], lane_map)
+        input_errors.append("レーン対応は追加側の全対象レーンだけをキー、最終レーンを空でない文字列の値とする")
+        if not isinstance(lane_map, dict):
+            raise ValueError("\n".join(input_errors))
+    mapping = {
+        lane: final
+        for lane, final in lane_map.items()
+        if lane in lanes and isinstance(final, str) and final.strip() and final != "なし"
+    }
     existing_lanes = {str(item[_selection.LANE_KEY]) for item in first}
     collided = sorted(lane for lane, final in mapping.items() if lane in existing_lanes and final != lane)
     if collided:
-        raise TemporaryLaneCollisionError(
+        input_errors.append(
             f"既存レーンと同じ名前の仮名を別の最終レーンへ写す対応は、合流前の配置で既存分との組を記録できない: {collided}"
         )
     for final in sorted(set(mapping.values()) - existing_lanes):
         members = {str(item[_selection.WI_KEY]) for item in second if mapping.get(str(item[_selection.LANE_KEY])) == final}
         identifier = final.removeprefix("lane-")
         if _selection.LANE_ID.fullmatch(final) is None or (len(identifier) > 2 and f"{identifier}.md" not in members):
-            raise ValueError(
+            input_errors.append(
                 f"{final}: 新設の最終レーンはlane-NNか、割り当てたWIの1件のIDを使うlane-<WIのID>で指定する。"
                 "回収済みの番号を新しい割当に使う場合もlane-<WIのID>とし、番号はatk lane createが決める"
             )
     if cost_updates is not None:
-        errors = selection_contract.cost_update_errors(cost_updates, set(mapping.values()))
-        if errors:
-            raise ValueError("\n".join(errors))
+        input_errors.extend(selection_contract.cost_update_errors(cost_updates, set(mapping.values())))
+    if input_errors:
+        error = TemporaryLaneCollisionError if collided and len(input_errors) == 1 else ValueError
+        raise error("\n".join(input_errors))
 
     def destination(lane: str) -> str:
         return mapping.get(lane, lane)
@@ -276,7 +286,7 @@ def merge_selection(
         for key in (_selection.SHARED_WAIT_SECONDS_KEY, _selection.SHARED_WAIT_BASIS_KEY):
             if key in additional_correction:
                 correction[key] = additional_correction[key]
-    record_key = selection_contract.EXCLUSION_RECORDS_KEY
+    record_key = selection_validation.EXCLUSION_RECORDS_KEY
     if record_key in existing or record_key in added:
         result[record_key] = [*typing.cast(_Rows, existing.get(record_key, [])), *typing.cast(_Rows, added.get(record_key, []))]
     if _selection.INITIAL_ALLOCATION_KEY in existing:

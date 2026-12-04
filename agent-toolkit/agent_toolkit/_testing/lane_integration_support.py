@@ -263,8 +263,9 @@ def _selection_with(path: pathlib.Path, wis: list[str], *, integrated: bool = Tr
     path.write_text(
         yaml.safe_dump(
             {
-                "選定": [{"WI": name, "レーン": "lane-01"} for name in wis],
-                "レーンの所要時間": [{"レーン": "lane-01", "統合状態": "統合済み" if integrated else "未統合"}],
+                "選定": [{"WI": name, "レーン": "lane-01", "鮮度": {}} for name in wis],
+                "レーン上限の候補数": len(wis),
+                "レーン順序": [{"レーン": "lane-01", "統合状態": "統合済み" if integrated else "未統合"}],
             },
             allow_unicode=True,
         ),

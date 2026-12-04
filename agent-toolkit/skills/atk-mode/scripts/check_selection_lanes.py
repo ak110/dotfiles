@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import collections.abc
 import graphlib
 import os
 import pathlib
 import typing
 
-import selection_contract
 from agent_toolkit._agents_server import admission as _admission
+from agent_toolkit._atk import selection_validation
 from agent_toolkit._plan import locations
 from agent_toolkit._plan import selection as _selection
 from agent_toolkit._plan import selection_estimate as _estimate
@@ -53,15 +52,6 @@ _NEXT_RESUME_PLAN = "同じ再開計画を指す項目を同じレーンへま�
 _NEXT_RESUME_PATH = "再開する処理対象WI一覧の絶対パスと対象WIを確かめる"
 
 
-_NEXT_STAGE_SEQUENCE = "`レーンの所要時間`の`段階`を1から欠番なく連続する値へ直す"
-
-
-_NEXT_PRIOR_MISSING = "段階2以上のレーンの`先行レーン`へ、先に統合する前段のレーンを挙げる"
-
-
-_NEXT_PRIOR_INVALID = "`先行レーン`を、選定に存在し自レーンより前の段階にあるレーンへ直す"
-
-
 def _check_estimate_records(
     selection: dict[str, object],
     costs: list[dict[str, object]],
@@ -101,7 +91,7 @@ def _check_estimate_records(
     if (
         _selection.PROCESS_ESTIMATE_KEY not in selection
         and _selection.SHARED_WAIT_SECONDS_KEY in correction
-        and not selection_contract.is_non_negative_number(
+        and not selection_validation.is_non_negative_number(
             _completion_estimate(costs, typing.cast(float, correction[_selection.SHARED_WAIT_SECONDS_KEY]))
         )
     ):
@@ -239,65 +229,6 @@ def _check_resume_plan_lanes(items: list[dict[str, object]]) -> list[Violation]:
                     next_action=_NEXT_RESUME_PLAN,
                 )
             )
-    return errors
-
-
-def _check_lane_stages(
-    selection: dict[str, object], items: collections.abc.Sequence[object], costs: collections.abc.Sequence[object]
-) -> list[Violation]:
-    lanes = {
-        item[_selection.LANE_KEY]
-        for item in items
-        if isinstance(item, dict) and isinstance(item.get(_selection.LANE_KEY), str) and item[_selection.LANE_KEY] != _LANE_NONE
-    }
-    rows: dict[str, tuple[int, list[str]]] = {}
-    integrated = _selection.integrated_lanes(selection)
-    decisions = [item for item in items if isinstance(item, dict)]
-    sources = _selection.transfer_source_lanes(decisions)
-    work = {
-        str(lane): {str(item[_selection.WI_KEY]) for item in _selection.lane_remaining_wis(decisions, lane, integrated)}
-        for lane in lanes
-    }
-    errors: list[Violation] = []
-    for row in costs:
-        if not isinstance(row, dict) or not isinstance(row.get(_selection.LANE_KEY), str):
-            continue
-        lane = row[_selection.LANE_KEY]
-        rows[lane] = (
-            typing.cast(int, row.get(_selection.STAGE_KEY, 1)),
-            typing.cast(list[str], row.get(_selection.PRIOR_LANES_KEY, [])),
-        )
-    last_pending_stage = max((stage for lane, (stage, _) in rows.items() if work.get(lane)), default=0)
-    # 元配分の完了した前段は残し、完了済みの後段だけを新たな待機条件から外す。
-    ordered_stages = sorted({stage for stage, _ in rows.values() if stage <= last_pending_stage})
-    for expected, stage in enumerate(ordered_stages, start=1):
-        if stage != expected:
-            errors.append(Violation(f"段階が1から連続しない: 段階{expected}がない", next_action=_NEXT_STAGE_SEQUENCE))
-            break
-    for lane, (stage, prior) in rows.items():
-        if work.get(lane) and stage > 1 and not prior:
-            errors.append(Violation(f"{lane}: 段階{stage}の後段に先行レーンがない", next_action=_NEXT_PRIOR_MISSING))
-        for predecessor in prior:
-            if (predecessor not in lanes or predecessor not in rows) and predecessor not in sources:
-                errors.append(
-                    Violation(
-                        f"{lane}: 先行レーン{predecessor}が選定に無いか、前の段階のレーンではない",
-                        next_action=_NEXT_PRIOR_INVALID,
-                    )
-                )
-        if work.get(lane):
-            try:
-                dependencies = _selection.start_dependency_lanes(selection, lane, work[lane], prior)
-            except ValueError as error:
-                errors.append(Violation(str(error), next_action=_NEXT_PRIOR_INVALID))
-            else:
-                for predecessor in dependencies:
-                    if work.get(predecessor) and rows.get(predecessor, (0, []))[0] >= stage:
-                        errors.append(
-                            Violation(
-                                f"{lane}: 先行レーン{predecessor}が前の段階のレーンではない", next_action=_NEXT_PRIOR_INVALID
-                            )
-                        )
     return errors
 
 
