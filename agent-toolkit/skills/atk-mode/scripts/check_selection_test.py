@@ -7,10 +7,10 @@ import typing
 import check_selection
 import pytest
 import selection_compact
-import selection_contract
 import yaml
 from agent_toolkit._atk.wi.listing import selection_snapshot
 from agent_toolkit._plan import locations
+from agent_toolkit._plan.selection import lane_bound
 from agent_toolkit._testing import plan_fixture
 from agent_toolkit._testing.selection_check_support import _awi, _dispatch, _run, _write_selection
 from agent_toolkit._testing.selection_check_support import fixture_env as fixture_env
@@ -354,7 +354,7 @@ def test_compact_counts_a_follower_with_prerequisites_on_two_active_lanes() -> N
     }
     judgments: dict[str, object] = {"選定": [{"WI": wi, "レーン": "lane-01"} for wi in names[3:]]}
     compact, count = selection_compact.compact_selection(judgments, facts, existing)
-    assert count == 12 and selection_contract.lane_bound(count) == 2
+    assert count == 12 and lane_bound(count) == 2
     assert compact["未割当"] == {follower: [prior_a, prior_b]}
     with pytest.raises(ValueError, match="同じレーンの後ろ"):
         selection_compact.compact_selection(
@@ -415,7 +415,7 @@ def test_addition_bound_counts_unfinished_and_added_wis(
     _, count = selection_compact.compact_selection(
         {"選定": [{"WI": name, "レーン": target} for name in names]}, facts, existing, set(names)
     )
-    assert count == expected_count and selection_contract.lane_bound(count) == (count + 9) // 10
+    assert count == expected_count and lane_bound(count) == (count + 9) // 10
 
 
 def test_addition_rejects_new_lane_beyond_bound_after_addition() -> None:
@@ -440,7 +440,7 @@ def test_addition_merges_into_integrated_lane_beyond_bound() -> None:
     _, count = selection_compact.compact_selection(
         {"選定": [{"WI": follower, "レーン": "lane-01"}]}, facts, existing, {integrated, follower}
     )
-    assert count == 2 and selection_contract.lane_bound(count) == 1
+    assert count == 2 and lane_bound(count) == 1
 
 
 @pytest.mark.parametrize(
@@ -546,7 +546,7 @@ def test_transfer_keeps_unfinished_prerequisite_with_its_follower(
     _awi(notes, follower, "後続", state="inbox", dependencies=[prior])
     _awi(notes, other, "独立", state="inbox")
     rows = [
-        {"WI": name, "レーン": lane, "鮮度": {"status": "current"}, "詳細化要否": "詳細化あり"}
+        {"WI": name, "レーン": lane, "鮮度": {"status": "current"}}
         for name, lane in [(prior, "lane-01"), (follower, "lane-01"), (other, "lane-02")]
     ]
     lane_order = [{"レーン": "lane-01"}, {"レーン": "lane-02"}]
@@ -629,6 +629,16 @@ def test_candidate_bound_repair_preserves_existing_rows(
         return
     assert code == 0 and "N=2、上限B=1" in report.out, report
     assert yaml.safe_load(repaired.read_bytes()) == {**document, "レーン上限の候補数": 2}
+    if problem == "missing":
+        expected = repaired.read_bytes()
+        for value in ("詳細化あり", "詳細化なし"):
+            document["選定"][0]["詳細化要否"] = value
+            document["選定"][1]["計画要否"] = "計画なし"
+            old = yaml.safe_dump(document, allow_unicode=True).encode()
+            saved.write_bytes(old)
+            assert _dispatch(str(saved), "--repair-lane-bound", "--output", str(repaired), *work_dir) == 0
+            assert repaired.read_bytes() == expected
+            assert saved.read_bytes() == old
 
 
 @pytest.mark.parametrize("dependency_format", ["current", "legacy"])

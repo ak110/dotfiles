@@ -52,7 +52,7 @@ review-standardsを起動し、起動本文に届いたユーザビリティレ�
    frontmatterの`writes_worktree: true`は、起動と描画が作業ツリーへ生成物を書く場合があるための宣言である。
    Webの待ち受けのアドレスは`127.0.0.1`に限る。
 2. 起動するコマンドとプロセスには実行時間の上限を付ける。
-3. 起動前の`git status --porcelain=v1`が空でなければ、`agent-toolkit:delegate/roles/exec-review.subagent.md`の「レビュー対象HEADと異なる作業ツリーでの検証」を読んで、対象HEADを配信する。
+3. 起動前の`git status --porcelain=v1`が空でなければ、`agent-toolkit:exec-review/references/reviewer-inputs.md`の「レビュー対象HEADと異なる作業ツリーでの検証」を読んで、対象HEADを配信する。
    未commitの変更を含む作業ツリーをそのまま描画すると対象HEADと異なる作業ツリーの内容を判定してしまい、配信の手段はその節にしか無いため。
    参照だけで起動できなければ許可された配信手段を試し、検証できる範囲を進める。
 4. プロジェクトの手順で起動し、配信コードが対象HEADと一致することを確かめて描画する。

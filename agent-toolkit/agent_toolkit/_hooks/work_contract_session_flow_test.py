@@ -7,9 +7,9 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests
-from agent_toolkit._common import session_activity, session_registry
-from agent_toolkit._hooks import pretooluse, rules_context, user_prompt_submit, work_contract
+from agent_toolkit._agents_server import delegation_ownership, launch_requests
+from agent_toolkit._common import session_activity, session_registry, state_paths
+from agent_toolkit._hooks import pretooluse, progress_self_check, rules_context, user_prompt_submit, work_contract
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process as run_hook
 
 
@@ -18,7 +18,9 @@ def _disable_live_review_host_for_contract_tests(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(session_activity, "host_process", lambda: None)
 
 
-def _publish_launch(session_id: str, whole: pathlib.Path, handoff: pathlib.Path | None = None) -> None:
+def _publish_launch(
+    session_id: str, whole: pathlib.Path, handoff: pathlib.Path | None = None, *, launcher: str | None = None
+) -> None:
     """`agents_server`が委譲先を起動した時と同じ起動入力（全体作業契約の全文と引き継ぎ記録先）を登録簿へ置く。"""
     prompt = launch_requests.whole_contract_reference(whole_contract_path=str(whole))
     if handoff is not None:
@@ -29,6 +31,7 @@ def _publish_launch(session_id: str, whole: pathlib.Path, handoff: pathlib.Path 
         engine="claude",
         cwd=str(whole.parent),
         launch_info=session_registry.LaunchInfo(prompt=prompt),
+        launcher_session_id=launcher,
     )
 
 
@@ -172,6 +175,76 @@ def test_delegated_contract_update_and_compact_guide_current_input(tmp_path, mon
     assert "全体作業契約が起動後に更新された" in reupdated.stdout
     assert "次の訂正を適用する" not in reupdated.stdout
     assert "全体作業契約が起動後に更新された" not in run_hook("pretooluse", operation).stdout
+
+
+@pytest.mark.parametrize("baseline_matches", [True, False])
+def test_contract_notice_limits_comparison_only_with_verified_start(tmp_path, monkeypatch, baseline_matches):
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    path = tmp_path / "whole.md"
+    baseline = "## 目的\n継続する\n\n## 守る制約\n### 暫定規範\npushしない\n\n## 進捗\n"
+    path.write_text(baseline + "未着手\n", encoding="utf-8")
+    sid = f"contract-sections-{baseline_matches}"
+    _publish_launch(sid, path)
+    if not baseline_matches:
+        path.write_text(baseline + "起動直後の進捗\n", encoding="utf-8")
+    operation = {"session_id": sid, "tool_name": "Judge", "tool_input": {}}
+    expected = "全体作業契約が起動後に更新された"
+    assert (expected in run_hook("pretooluse", operation).stdout) is not baseline_matches
+    path.write_text(baseline + "点検済み\n", encoding="utf-8")
+    assert (work_contract.delegated_notice(sid) is not None) is not baseline_matches
+    path.write_text(baseline.replace("pushしない", "承認を確認する"), encoding="utf-8")
+    assert work_contract.delegated_notice(sid) is not None
+
+
+@pytest.mark.parametrize("variant", ["unique", "missing", "duplicate"])
+def test_reverting_to_an_earlier_contract_notifies_again(tmp_path, monkeypatch, variant):
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    path = tmp_path / "whole.md"
+    rule = "## 守る制約\n公開しない。\n\n"
+    suffix = rule if variant == "unique" else rule * 2 if variant == "duplicate" else ""
+    original = "## 目的\n継続する。\n\n" + suffix + "## 進捗\n未着手。\n"
+    path.write_text(original, encoding="utf-8")
+    sid = f"reverted-contract-{variant}"
+    _publish_launch(sid, path)
+    operation = {"session_id": sid, "tool_name": "Judge", "tool_input": {}}
+    warning = "全体作業契約が起動後に更新された"
+    assert warning not in run_hook("pretooluse", operation).stdout
+    updated = original.replace("未着手", "調査済み")
+    path.write_text(updated, encoding="utf-8")
+    assert (warning in run_hook("pretooluse", operation).stdout) is (variant != "unique")
+    if variant == "unique":
+        updated = updated.replace("公開しない", "認可後に公開する")
+        path.write_text(updated, encoding="utf-8")
+        assert warning in run_hook("pretooluse", operation).stdout
+    for body in (original, updated):
+        path.write_text(body, encoding="utf-8")
+        assert warning in run_hook("pretooluse", operation).stdout
+        assert warning not in run_hook("pretooluse", operation).stdout
+
+
+def test_progress_contract_length_follows_registered_ownership(tmp_path, monkeypatch):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    short = tmp_path / "own.md"
+    short.write_text("全体作業契約は別に保管する\n", encoding="utf-8")
+    monkeypatch.setattr(work_contract, "record_path", lambda _: short)
+    current, outgoing = tmp_path / "current.md", tmp_path / "outgoing.md"
+    for path in (current, outgoing):
+        path.write_text("長" * 4001, encoding="utf-8")
+    _publish_launch("previous-child", current, launcher="previous")
+    _publish_launch("current-child", current, launcher="current")
+    _publish_launch("outgoing-child", outgoing, launcher="current")
+    assert delegation_ownership.move(
+        "previous-child", previous="previous", successor="current", source=("previous", "previous.json")
+    )
+    assert delegation_ownership.move(
+        "outgoing-child", previous="current", successor="other", source=("current", "current.json")
+    )
+    assert not progress_self_check._contract_notice("previous", include_corrections=True)
+    body = progress_self_check._contract_notice("current", include_corrections=True)
+    assert body.count("作業契約が4000文字を超えています") == 1
+    assert str(current) in body
+    assert str(outgoing) not in body
+    assert str(outgoing) in progress_self_check._contract_notice("other", include_corrections=True)
 
 
 def test_updated_contract_never_blocks_artifact_edit(tmp_path, monkeypatch):

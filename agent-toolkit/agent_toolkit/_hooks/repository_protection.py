@@ -19,6 +19,7 @@ from agent_toolkit._hooks import tool_input
 from agent_toolkit._hooks.notice import NoticeText, block_formatter
 from agent_toolkit._hooks.pretooluse.shell_checks_git import _GLOBAL_OPTIONS_WITH_VALUE, git_subcommand_tokens
 lazy from agent_toolkit._atk import config_repositories, config_settings, managed_temp
+lazy from agent_toolkit._common.diagnostic_redaction import redact_secrets
 lazy from agent_toolkit._hooks.notice_render import orchestrator_repository_denial, repository_edit_restriction
 lazy from agent_toolkit._hooks.notice_text import (
     COMMIT_REPOSITORY_UNRESOLVED,
@@ -55,8 +56,59 @@ _ORCHESTRATOR_GIT_WRITES = frozenset(
 )
 
 
-def _unresolved_commit() -> str:
-    return _block(COMMIT_REPOSITORY_UNRESOLVED)
+def _unresolved_commit(expression: str | None, *, initialized_in_command: bool) -> str:
+    details = []
+    if expression:
+        if "$(" in expression:
+            shown = "'$(…)'"
+        elif "`" in expression:
+            shown = "'`…`'"
+        else:
+            shown = repr(redact_secrets(expression)[:160])
+        if any(mark in expression for mark in ("$", "`", "~", "*", "?", "[", "{")) or is_unknown_word(expression):
+            details.append(f"解決できなかった語: {shown}。変数やチルダ、グロブ、コマンド置換は展開しません。")
+        elif not pathlib.Path(expression).is_absolute():
+            details.append(f"解決できなかった語: {shown}。相対指定を解決する実行位置が不明です。")
+    if initialized_in_command:
+        details.append("`git init`が完了した後、実在する作業ツリーを絶対パスで指定し、別の呼び出しでcommitしてください。")
+    return _block(COMMIT_REPOSITORY_UNRESOLVED, details="\n".join(details))
+
+
+def _commit_target_options(options: tuple[str, ...]) -> dict[str, str]:
+    paths = {}
+    arguments = iter(options)
+    for token in arguments:
+        option, separator, value = token.partition("=")
+        if token in _GLOBAL_OPTIONS_WITH_VALUE:
+            value = next(arguments, "")
+        elif not separator:
+            continue
+        if option in ("-C", "--git-dir", "--work-tree") and value:
+            paths[option] = value
+    return paths
+
+
+def _commit_target_option(options: tuple[str, ...]) -> str | None:
+    paths = _commit_target_options(options)
+    return paths.get("--work-tree") or paths.get("-C") or paths.get("--git-dir")
+
+
+def _unconfirmed_commit_details(options: tuple[str, ...], *, initialized_in_command: bool) -> str:
+    details = []
+    for option, value in _commit_target_options(options).items():
+        target = pathlib.Path(value)
+        if not target.is_absolute():
+            continue
+        if not target.exists():
+            reason = "対象のパスが実在しません。"
+        elif option in ("-C", "--work-tree") and target.is_dir() and config_repositories.git_storage(target) is None:
+            reason = "対象がGit作業ツリーの外にあります。"
+        else:
+            continue
+        details.append(f"指定した対象: {option} {redact_secrets(value)[:160]!r}。{reason}")
+    if details and initialized_in_command:
+        details.append("`git init`が完了した後、別の呼び出しでcommitしてください。")
+    return "\n".join(details)
 
 
 def is_orchestrator(session_id: str) -> bool:
@@ -148,18 +200,19 @@ def _fixed_git_base(options: tuple[str, ...]) -> pathlib.Path | None:
 
 def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = "") -> str | None:
     orchestrator = bool(session_id) and is_orchestrator(session_id)
-    paths: list[tuple[str, tuple[str, ...], bool]] = []
+    paths: list[tuple[str, tuple[str, ...], bool, bool]] = []
     orchestrator_paths: list[tuple[str, tuple[str, ...]]] = []
     if tool_name == "NotebookEdit":
         path = tool_input_value.get("notebook_path")
         if isinstance(path, str) and path:
-            paths.append((str(pathlib.Path(cwd) / path), (), False))
+            paths.append((str(pathlib.Path(cwd) / path), (), False, False))
     elif tool_name == "Bash":
         command = tool_input_value.get("command")
         if not isinstance(command, str):
             return None
         repository_variables = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"}
         modified_scopes: set[tuple[object, ...]] = set()
+        initialized_scopes: set[tuple[object, ...]] = set()
         for invocation, current in shell_cwd.bash_invocation_cwds(command, cwd, effects=True):
             tokens = invocation.segment.tokens
 
@@ -173,6 +226,8 @@ def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = ""
             parsed = git_subcommand_tokens(invocation.segment)
             if parsed is None:
                 continue
+            if parsed[0] == "init":
+                initialized_scopes.add(invocation.cwd_scope)
             commit = parsed[0] == "commit"
             orchestrator_write = orchestrator and parsed[0] in _ORCHESTRATOR_GIT_WRITES and not is_atk_command(tokens)
             if not commit and not orchestrator_write:
@@ -186,20 +241,26 @@ def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = ""
                 return _block(COMMIT_TARGET_FROM_ENV_UNRESOLVED)
             base = pathlib.Path(current.path)
             prefix = tokens[: len(tokens) - len(parsed[1]) - 1]
-            if any(is_unknown_word(token) or "$" in token or "`" in token for token in prefix):
+            initialized = any(invocation.cwd_scope[: len(scope)] == scope for scope in initialized_scopes)
+            unknown_index = next(
+                (index for index, token in enumerate(prefix) if is_unknown_word(token) or "$" in token or "`" in token), None
+            )
+            if unknown_index is not None:
                 if not commit:
                     continue
-                return _unresolved_commit()
+                expression = dict(invocation.unknown_word_sources).get(unknown_index, prefix[unknown_index])
+                return _unresolved_commit(expression, initialized_in_command=initialized)
             options = () if is_atk_command(tokens) else tuple(prefix[1:])
             if not current.resolved:
                 fixed_base = _fixed_git_base(options)
                 if fixed_base is None:
                     if not commit:
                         continue
-                    return _unresolved_commit()
+                    expression = _commit_target_option(options) or current.unresolved_expression
+                    return _unresolved_commit(expression, initialized_in_command=initialized)
                 base = fixed_base
             if commit:
-                paths.append((str(base), options, not current.resolved))
+                paths.append((str(base), options, not current.resolved, initialized))
             else:
                 orchestrator_paths.append((str(base), options))
     else:
@@ -207,9 +268,9 @@ def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = ""
         if operations is None:
             return None
         for operation in operations:
-            paths.extend((path, (), False) for path in (operation.path, operation.source_path) if path)
+            paths.extend((path, (), False, False) for path in (operation.path, operation.source_path) if path)
     try:
-        for path, options, require_repository in dict.fromkeys(paths):
+        for path, options, require_repository, initialized in dict.fromkeys(paths):
             restriction = path_restriction(
                 path,
                 git_options=options,
@@ -218,6 +279,8 @@ def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = ""
                 orchestrator=orchestrator,
             )
             if restriction:
+                if restriction is GIT_WORKTREE_UNCONFIRMED:
+                    return _block(restriction, details=_unconfirmed_commit_details(options, initialized_in_command=initialized))
                 return _block(restriction)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return _block(REPOSITORY_AUTHORIZATION_UNAVAILABLE, details=str(error))

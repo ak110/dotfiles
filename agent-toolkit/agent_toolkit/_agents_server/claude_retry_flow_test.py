@@ -163,6 +163,83 @@ async def _wait_reason(owner: manager.AgentsServerManager, session_id: str) -> d
             await asyncio.sleep(0)
 
 
+@pytest.mark.parametrize("countdown_sample", [False, True])
+@pytest.mark.asyncio
+async def test_long_five_hour_retry_waits_after_credit_shortage(tmp_path, monkeypatch, caplog, countdown_sample):
+    credit_file = tmp_path / "credits.env"
+    credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
+    caplog.set_level("INFO", logger="agent-toolkit.agents-server.claude")
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda *_args, **_kwargs: claude_connection.Candidates(
+            (claude_connection.Connection("credits", str(credit_file)), claude_connection.Connection("subscription"))
+        ),
+    )
+    monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
+    monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
+    initial, resumed = _RetryCLI("long-retry"), _RetryCLI("long-retry")
+    clients = iter((initial, resumed))
+    delay = 5_597_714
+    async with (
+        manager.AgentsServerManager(None) as owner,
+        claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
+    ):
+        install_backend(owner, "claude", backend)
+        started = await owner.start("claude:opus/medium", "作業を継続する", str(tmp_path))
+        await owner.activate_async()
+        session_id = started["session_id"]
+        assert owner.sessions[session_id].claude_connection == "credits"
+        initial.messages.put_nowait(ResultMessage("Credit balance is too low", is_error=True, api_error_status=400))
+        async with asyncio.timeout(5):
+            while not resumed.queries:
+                await asyncio.sleep(0)
+        session = owner.sessions[session_id]
+        assert session.claude_connection == "subscription"
+        now = datetime.datetime.now(datetime.UTC)
+        resets = int(now.timestamp()) + delay // 1000
+        record = host_homes.claude_config_dir() / "projects" / "fixture" / f"{session_id}.jsonl"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        event = {
+            "type": "system",
+            "subtype": "api_error",
+            "timestamp": now.isoformat(),
+            "retryAttempt": 1,
+            "maxRetries": 300,
+            "retryInMs": delay,
+            "error": {"status": 429, "rateLimits": {"rateLimitType": "five_hour", "resetsAt": resets}},
+        }
+        events = [event]
+        if countdown_sample:
+            events.append({**event, "retryInMs": delay - 30_000})
+        record.write_text("".join(f"{json.dumps(item)}\n" for item in events), encoding="utf-8")
+        resumed.messages.put_nowait(
+            parse_message(
+                {
+                    "type": "system",
+                    "subtype": "api_retry",
+                    "attempt": 1,
+                    "max_retries": 300,
+                    "retry_delay_ms": delay,
+                    "error_status": 429,
+                    "error": "rate_limit_error",
+                }
+            )
+        )
+        resumed.messages.put_nowait(ResultMessage("API Error: 429", is_error=True, api_error_status=429))
+        async with asyncio.timeout(5):
+            while session.usage_limit_resume_at is None and not session.terminal:
+                await asyncio.sleep(0)
+        assert session.status == "running" and session.usage_limit_resume_at is not None
+        assert session.api_error is not None and session.api_error["limit_type"] == "five_hour"
+        assert f"attempt=1 max_retries=300 retry_delay_ms={delay}" in caplog.text
+        assert "match=matched" in caplog.text
+        async with asyncio.timeout(5):
+            while "model_checked=True model_changed=False" not in caplog.text:
+                await asyncio.sleep(0)
+
+
 @pytest.mark.parametrize("launch_kind", ["delegate", "explore", "write", "shell"])
 @pytest.mark.parametrize("source", ["before-init", "after-init", "after-retry", "record"])
 @pytest.mark.asyncio

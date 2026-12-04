@@ -125,7 +125,7 @@ all-reposの統括が対象worktreeで処理する場合は、`agent-toolkit:pro
    各レーンは`atk lane integrate`で統合から計画の最終化、AWIの終了、選定結果への統合済みの記録までを終え、メインは返された`統合完了`を同書「統合の指示と受領」の受領条件で検収する。
 6. 処理中に加えた処理対象WIも、`agent-toolkit:process-wi/references/process-wi-additions.md`「処理中に確定した必須是正レーン」で既存のレーンへ割り当て、同じレーン担当のスレッドで収束させて統合する。
 7. 常駐の統括は統合済みの公開単位から、手動の単回実行は全てのレーンと監査の処置の確定後に、`agent-toolkit:process-wi/references/process-wi-publishing.md`に従って公開と報告を完遂する。
-   常駐ではprocess-loopの固定の手順で取り込みと公開を続け、公開単位の検収ごとに交代し、終了はprocess-loopの「中断と再開」の条件に限る。
+   常駐ではprocess-loopの固定の手順で取り込みと公開を続け、交代はall-reposの「統括の交代」で判定し、終了はprocess-loopの「中断と再開」の条件に限る。
 
 ## 検証環境
 

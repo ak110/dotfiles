@@ -30,7 +30,11 @@ from mcp.types import (
 from pydantic import ValidationError
 
 from agent_toolkit._agents_server import logging_config, tool_call_metrics
-from agent_toolkit._agents_server.session_errors import DelegateBackendError, SessionInitializationTimeoutError
+from agent_toolkit._agents_server.session_errors import (
+    DelegateBackendError,
+    LaunchInputError,
+    SessionInitializationTimeoutError,
+)
 from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, StartMode, schema_text
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
 lazy from agent_toolkit._agents_server import launch_requests
@@ -46,6 +50,8 @@ _WAITING_STATUS = {
 
 
 def _start_input_error(error: ActionableError) -> bool:
+    if isinstance(error, LaunchInputError):
+        return True
     origin = error.__traceback__
     if origin is None:
         return False

@@ -105,8 +105,8 @@ run-skill起動元による報告の同期検収は、子セッションの終�
    それ以外はセッションにつき1件とする。
    `completion_report: true`はprocess-loopの`--once`、`abort`、ユーザーの中断で終了する完了報告にだけ置く。
    継続中の成果の報告や公開後の案内には付けない。
-   常駐の成果報告を保存・送達したら、同じ報告を使ってprocess-wiのall-reposの「統括の交代」へ進み、交代のための別の報告は作らない。
-   公開後の案内だけでは交代しない。
+   常駐の成果報告は一度だけ送達する。
+   process-wiのall-reposの「統括の交代」に当たる時も交代のための別の報告は作らない。
    個別UWIのファイル名を報告の未達・持ち越しに書く。
    `atk run-skill`による実行では、`--source run-skill --scope "<スキル名とモードの組>"`を保つ。
    報告の印`run_skill_report: true`は`atk wi add`が補う。

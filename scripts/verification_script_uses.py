@@ -104,18 +104,178 @@ def _dispatch_argument(node: ast.Call, imports: dict[str, str]) -> ast.expr | No
     return None
 
 
-def _namespace_script(node: ast.expr, imports: dict[str, str]) -> str | None:
+def _namespace_name(node: ast.expr, imports: dict[str, str]) -> ast.expr | None:
     if not isinstance(node, ast.Call) or _qualified(node.func, imports) != "argparse.Namespace":
         return None
-    for keyword in node.keywords:
-        if keyword.arg == "script_name" and isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str):
-            return keyword.value.value
+    names = [keyword.value for keyword in node.keywords if keyword.arg == "script_name"]
+    return names[0] if len(names) == 1 and all(keyword.arg is not None for keyword in node.keywords) else None
+
+
+def _string(node: ast.expr | None) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _namespace_script(node: ast.expr, imports: dict[str, str]) -> str | None:
+    return _string(_namespace_name(node, imports))
+
+
+def _launches_atk(node: ast.expr, caller: str, imports: dict[str, str]) -> bool:
+    if not (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "str"
+        and len(node.args) == 1
+        and not node.keywords
+        and isinstance(path := node.args[0], ast.BinOp)
+        and isinstance(path.op, ast.Div)
+        and _string(path.right) == "atk.py"
+        and isinstance(parent := path.left, ast.Subscript)
+        and isinstance(index := parent.slice, ast.Constant)
+        and type(index.value) is int
+        and isinstance(parents := parent.value, ast.Attribute)
+        and parents.attr == "parents"
+        and isinstance(source := parents.value, ast.Call)
+        and _qualified(source.func, imports) == "pathlib.Path"
+        and len(source.args) == 1
+        and not source.keywords
+        and isinstance(file := source.args[0], ast.Name)
+        and file.id == "__file__"
+    ):
+        return False
+    locations = pathlib.PurePosixPath(caller).parents
+    return (
+        0 <= index.value < len(locations)
+        and (locations[index.value] / "atk.py").as_posix() == f"{_PLUGIN}/agent_toolkit/atk.py"
+    )
+
+
+def _command_slot(
+    call: ast.Call, caller: str, imports: dict[str, str], *, builtins_available: bool
+) -> tuple[ast.expr, bool] | None:
+    if (namespace := _dispatch_argument(call, imports)) is not None:
+        name = _namespace_name(namespace, imports)
+        return (name, False) if name is not None else None
+    if not call.args or not isinstance(argv := call.args[0], ast.List | ast.Tuple):
+        return None
+    function = _qualified(call.func, imports)
+    command_index = 0
+    if function == "subprocess.run":
+        if (
+            len(argv.elts) < 4
+            or not builtins_available
+            or _qualified(argv.elts[0], imports) != "sys.executable"
+            or not _launches_atk(argv.elts[1], caller, imports)
+            or any(keyword.arg in {None, "shell", "executable"} for keyword in call.keywords)
+        ):
+            return None
+        command_index = 2
+    elif function != "agent_toolkit.atk.main" or len(call.args) != 1 or call.keywords:
+        return None
+    if len(argv.elts) > command_index + 1 and _string(argv.elts[command_index]) == "run-script":
+        name = argv.elts[command_index + 1]
+        return (name.value, True) if isinstance(name, ast.Starred) else (name, False)
     return None
 
 
-def _local_dispatches(
+@dataclass(frozen=True)
+class _ScriptWrapper:
+    definition: ast.FunctionDef | ast.AsyncFunctionDef
+    slots: tuple[tuple[ast.expr, bool], ...]
+
+    def commands(self, call: ast.Call) -> Iterator[str]:
+        arguments = self.definition.args
+        if any(isinstance(arg, ast.Starred) for arg in call.args) or any(item.arg is None for item in call.keywords):
+            return
+        parameters = [*arguments.posonlyargs, *arguments.args]
+        if len(call.args) > len(parameters) and arguments.vararg is None:
+            return
+        values = dict(
+            zip((p.arg for p in parameters[len(parameters) - len(arguments.defaults) :]), arguments.defaults, strict=True)
+        )
+        values.update(
+            (p.arg, default)
+            for p, default in zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)
+            if default is not None
+        )
+        positional = dict(zip((p.arg for p in parameters), call.args, strict=False))
+        named = {p.arg for p in [*arguments.args, *arguments.kwonlyargs]}
+        if any(k.arg in positional or (k.arg not in named and arguments.kwarg is None) for k in call.keywords):
+            return
+        values.update(positional)
+        values.update((k.arg, k.value) for k in call.keywords if k.arg is not None and k.arg in named)
+        if any(p.arg not in values for p in [*parameters, *arguments.kwonlyargs]):
+            return
+        for expression, argv in self.slots:
+            value = values.get(expression.id) if isinstance(expression, ast.Name) else expression
+            if argv:
+                value = value.elts[0] if isinstance(value, ast.List | ast.Tuple) and value.elts else None
+            if (name := _string(value)) is not None:
+                yield name
+
+
+def _script_wrappers(
+    body: list[ast.stmt], package: str, imports: dict[str, str], bound: Counter[str], caller: str
+) -> Iterator[tuple[str, _ScriptWrapper]]:
+    for definition in body:
+        if not isinstance(definition, _FUNCTIONS) or bound[definition.name] != 1 or definition.decorator_list:
+            continue
+        nodes = list(_scope_nodes(definition.body))
+        local = _binding_counts(nodes)
+        parameters = {arg.arg for arg in ast.iter_child_nodes(definition.args) if isinstance(arg, ast.arg)}
+        bindings = {name: value for name, value in imports.items() if name not in local and name not in parameters}
+        bindings.update(
+            (name, value) for name, value in _imports(definition.body, package) if local[name] == 1 and name not in parameters
+        )
+        builtins_available = all(
+            name not in local and name not in parameters and name not in bound for name in ("str", "__file__")
+        )
+        slots = []
+        arguments = []
+        for node in nodes:
+            if not isinstance(node, ast.Call):
+                continue
+            if (namespace := _dispatch_argument(node, bindings)) is not None:
+                arguments.append(namespace)
+            if (slot := _command_slot(node, caller, bindings, builtins_available=builtins_available)) is not None:
+                slots.append(slot)
+        slots.extend(
+            (expression, False) for expression in _local_dispatch_names(definition.body, nodes, bindings, local, arguments)
+        )
+        nonlocal_names = (
+            {name for node in ast.walk(definition) if isinstance(node, ast.Nonlocal) for name in node.names} if slots else set()
+        )
+        slots = [
+            (expression, argv)
+            for expression, argv in slots
+            if _string(expression) is not None
+            or isinstance(expression, ast.Name)
+            and expression.id in parameters
+            and expression.id not in local
+            and expression.id not in nonlocal_names
+        ]
+        allowed = {expression for expression, argv in slots if argv}
+        escaped = (
+            {
+                node.id
+                for statement in definition.body
+                for node in ast.walk(statement)
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node not in allowed
+            }
+            if allowed
+            else set()
+        )
+        slots = [
+            (expression, argv)
+            for expression, argv in slots
+            if not argv or not isinstance(expression, ast.Name) or expression.id not in escaped
+        ]
+        if slots:
+            yield definition.name, _ScriptWrapper(definition, tuple(slots))
+
+
+def _local_dispatch_names(
     body: list[ast.stmt], nodes: list[ast.AST], imports: dict[str, str], bound: Counter[str], arguments: list[ast.expr]
-) -> Iterator[str]:
+) -> Iterator[ast.expr]:
     local_arguments = [arg for arg in arguments if isinstance(arg, ast.Name)]
     if not local_arguments:
         return
@@ -139,7 +299,7 @@ def _local_dispatches(
             and isinstance(target := targets[0], ast.Name)
             and target.id in local_names
             and bound[target.id] == 1
-            and (script := _namespace_script(statement.value, imports)) is not None
+            and (script := _namespace_name(statement.value, imports)) is not None
             and any(arg.id == target.id and arg.lineno > (statement.end_lineno or statement.lineno) for arg in local_arguments)
         ):
             yield script
@@ -154,6 +314,8 @@ def _uses(
     class_scope: bool = False,
     function_scope: bool = False,
     behaviors: tuple[SharedBehavior, ...] = (),
+    caller: str = "",
+    outer_wrappers: dict[str, _ScriptWrapper] | None = None,
 ) -> Iterator[tuple[str, str]]:
     nodes = list(_scope_nodes(body))
     bound = _binding_counts(nodes)
@@ -161,6 +323,17 @@ def _uses(
     imports = inherited | {
         name: value for name, value in _imports(body, package) if bound[name] == 1 and name not in parameters
     }
+    inherited_wrappers = {
+        name: wrap for name, wrap in (outer_wrappers or {}).items() if name not in bound and name not in parameters
+    }
+    local_wrappers = dict(_script_wrappers(body, package, imports, bound, caller)) if caller and not class_scope else {}
+    wrappers = inherited_wrappers | local_wrappers
+    if wrappers:
+        for statement in body:
+            for child in ast.walk(statement):
+                if isinstance(child, ast.Global | ast.Nonlocal):
+                    for name in child.names:
+                        wrappers.pop(name, None)
     if behaviors:
         yield from (("shared-behavior", name) for name in _behavior_calls(nodes, imports, bound, behaviors))
     arguments = []
@@ -172,6 +345,12 @@ def _uses(
                 arguments.append(arg)
                 if (script := _namespace_script(arg, imports)) is not None:
                     yield "dispatch", script
+            if (
+                isinstance(node.func, ast.Name)
+                and (wrapper := wrappers.get(node.func.id))
+                and (node.func.id not in local_wrappers or node.lineno > wrapper.definition.lineno)
+            ):
+                yield from (("dispatch", name) for name in wrapper.commands(node))
         elif isinstance(node, _FUNCTIONS):
             yield from _uses(
                 node.body,
@@ -180,11 +359,25 @@ def _uses(
                 parameters=frozenset(child.arg for child in ast.iter_child_nodes(node.args) if isinstance(child, ast.arg)),
                 function_scope=True,
                 behaviors=behaviors,
+                caller=caller,
+                outer_wrappers=outer_wrappers if class_scope else wrappers,
             )
         elif isinstance(node, ast.ClassDef):
-            yield from _uses(node.body, package, outer if class_scope else imports, class_scope=True, behaviors=behaviors)
+            yield from _uses(
+                node.body,
+                package,
+                outer if class_scope else imports,
+                class_scope=True,
+                behaviors=behaviors,
+                caller=caller,
+                outer_wrappers=outer_wrappers if class_scope else wrappers,
+            )
     if function_scope:
-        yield from (("dispatch", name) for name in _local_dispatches(body, nodes, imports, bound, arguments))
+        yield from (
+            ("dispatch", name)
+            for expression in _local_dispatch_names(body, nodes, imports, bound, arguments)
+            if (name := _string(expression)) is not None
+        )
 
 
 def _behavior_calls(
@@ -509,7 +702,7 @@ def required_script_tests(
     packages = {path.parent for path in facades if path.stem == "__init__"}
     module_names = {path.stem for path in facades if path.stem != "__init__"} | {path.name for path in packages}
     if affected:
-        module_names.add("script_name")
+        module_names.update(("script_name", "run-script"))
     if not module_names:
         return []
     hints = re.compile(r"\b(?:" + "|".join(re.escape(name) for name in sorted(module_names)) + r")\b")
@@ -519,7 +712,9 @@ def required_script_tests(
         # 相対importで使うパッケージの再公開名には、利用側にパッケージ名が現れない。 pyfltr: allow-comment
         if not hints.search(body := sources.read(name)) and not packages.intersection(pathlib.PurePosixPath(name).parents):
             continue
-        for kind, reference in set(_uses(ast.parse(body, filename=name).body, _package(name), {})):
+        for kind, reference in set(
+            _uses(ast.parse(body, filename=name).body, _package(name), {}, caller=name if affected else "")
+        ):
             if kind == "dispatch" and reference in affected:
                 found.add((name, f"registered-script:{reference}"))
             elif kind == "import" and sources.reexport_changed(reference, name):

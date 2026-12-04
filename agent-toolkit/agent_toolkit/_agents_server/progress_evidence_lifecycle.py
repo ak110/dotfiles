@@ -134,6 +134,10 @@ def read_review(result: Assignments, session: str, info: ResumeInfo, inputs: dic
     rounds, requests, (expected_head, round_number) = review_requests(
         inputs.get("対象HEAD", ""), inputs.get("round", "1"), info.launch_info.followup_prompts
     )
+    inherited_review = inputs.get("レビュー種別") in {"再レビュー", "引き継ぎ再レビュー"}
+    repeat_requests = {item for item in requests[0 if inherited_review else 1 :] if item is not None}
+    if not inherited_review and (initial := requests[0]) is not None:
+        repeat_requests.discard(initial)
     exact = len(requests) == info.turn_seq
     latest = max(turn for turn, request in enumerate(requests, 1) if request) if exact else info.turn_seq
     if latest == info.turn_seq and not active and info.status in {"failed", "interrupted"}:
@@ -147,16 +151,21 @@ def read_review(result: Assignments, session: str, info: ResumeInfo, inputs: dic
         reviewed_head, remaining = fields
         review_round = candidate[1] if candidate else round_number
         failure = f"実行レビュー第{review_round}回の未解決{remaining}件"
+        repeated = (turn > 1 or inherited_review) if candidate else (reviewed_head, review_round) in repeat_requests
         if turn == info.turn_seq and not active and info.status == "completed":
             expected_head = reviewed_head
-            if remaining and re.fullmatch(r"[0-9]{1,6}", review_round) and int(review_round) > 1:
+            if remaining and repeated and re.fullmatch(r"[0-9]{1,6}", review_round):
                 problem = failure
                 result.review_failures[(session, turn)] = when
         elif turn < info.turn_seq:
             candidates = (
                 ({review_round} if candidate[0] == reviewed_head else set()) if candidate else rounds.get(reviewed_head, set())
             )
-            later = {value for value in candidates if re.fullmatch(r"[0-9]{1,6}", value) and int(value) > 1}
+            later = {
+                value
+                for value in candidates
+                if re.fullmatch(r"[0-9]{1,6}", value) and (repeated if candidate else (reviewed_head, value) in repeat_requests)
+            }
             if remaining and later and candidates == later:
                 history.add(turn)
             elif remaining and (later or not candidates):

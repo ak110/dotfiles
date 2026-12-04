@@ -130,8 +130,9 @@ statusline（`rust/claude-statusline/`配下）を変更した場合は、レー
   出力の設計の理由は[design-cli-output.md](design-cli-output.md#atkの出力に含める情報)「atkの出力に含める情報」が記録する。
   呼び出す側の現行の規範は`agent-toolkit:run-commands/SKILL.md`「ツール・コマンド運用」にある
 - `atk`・MCP・hookがエージェントへ渡す情報は、受信主体がその情報で行う判断・操作があるものに限り、人間向けの表示と分ける。
-  文脈の長さ・使用量・上限・使用率はエージェントへ渡さず、`atk agents list`・`show`では人の端末だけに表示する（2026年11月6日、ユーザーの発話）。
-  自動圧縮を前提とするため、値を渡すと使用量を理由にした引き継ぎや停止の判断を誘う。
+  `atk agents list`・`show`の文脈の長さ・使用量・上限・使用率は、人の端末にだけ表示する（2026年11月6日、ユーザーの発話）。
+  自分の会話の区切りを選ぶための使用量は、2026年12月4日の方針でその判断に限って使う。
+  参照先は[Codexのコンテキスト長設定](concepts-codex-context.md#codexのコンテキスト長設定)。
   取得できることや内部で保持していることを公開の理由にしない。
   費用分析を担う振り返りの集計値や、取得操作の引数に使う出力予算のように、受信主体の作業そのものが使う値は残す。
   現行の項目定義は`agent-toolkit/agent_toolkit/_agents_server/commands.py`の`_public_session`にある

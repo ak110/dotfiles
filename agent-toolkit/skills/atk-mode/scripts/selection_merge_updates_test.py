@@ -64,7 +64,7 @@ def test_public_merge_applies_final_cost_updates_and_preserves_metadata(
     for path in (existing, added):
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         for item in data["選定"]:
-            item.update({**metadata, "詳細化要否": "詳細化あり"})
+            item.update(metadata)
         originals.extend(data["選定"])
         path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     mapping = tmp_path / "map.json"

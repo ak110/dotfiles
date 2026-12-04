@@ -34,13 +34,36 @@ def test_inputs_lists_role_inputs_and_parent_contract(
 ) -> None:
     result, guidance = _generate(tmp_path, capsys, {"kind": "inputs", "subagent_md_path": role})
     assert result == 0
-    assert set(guidance) == {"kind", "role", "required_inputs", "optional_inputs", "required_inputs_when", "input_contracts"}
+    assert set(guidance) == {
+        "kind",
+        "role",
+        "required_inputs",
+        "optional_inputs",
+        "required_inputs_when",
+        "continuations",
+        "input_contracts",
+    }
     assert guidance["kind"] == "inputs"
     assert guidance["role"] == role
     assert guidance["required_inputs"] == required
     assert optional in guidance["optional_inputs"]
     assert guidance["required_inputs_when"] == []
     assert guidance["input_contracts"] == [{"path": str(_ROLES_DIR / f"{role}.parent.md"), "section": "入力"}]
+
+
+def test_inputs_returns_declared_continuation_inputs(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    result, guidance = _generate(tmp_path, capsys, {"kind": "inputs", "subagent_md_path": "exec-review"})
+    assert result == 0
+    assert guidance["continuations"] == [
+        {
+            "instruction": "再レビューせよ",
+            "required_inputs": ["round"],
+            "optional_inputs": ["対象HEAD", "review_contract", "rewrite_map", "検証結果の返却原本"],
+        }
+    ]
+    result, guidance = _generate(tmp_path, capsys, {"kind": "inputs", "subagent_md_path": "usability-review"})
+    assert result == 0
+    assert guidance["continuations"] == []
 
 
 def test_inputs_uses_the_requested_version_and_returns_conditions(
@@ -70,6 +93,7 @@ def test_inputs_uses_the_requested_version_and_returns_conditions(
         "required_inputs": ["種別"],
         "optional_inputs": ["資料"],
         "required_inputs_when": [{"when": {"種別": "特別"}, "inputs": ["資料"]}],
+        "continuations": [],
         "input_contracts": [{"path": str(parent.resolve()), "section": "渡す入力"}],
     }
 
