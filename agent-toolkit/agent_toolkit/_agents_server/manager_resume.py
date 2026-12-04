@@ -22,7 +22,7 @@ from agent_toolkit._agents_server import (
     service_io,
     service_turns,
     shared_layout,
-    wait_run,
+    wait_journal,
 )
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery, child_delivery_error
 from agent_toolkit._agents_server.cli_turn import CliTurnManager
@@ -312,12 +312,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
         }
         delivered: set[str] = set()
         if writer is not None and tracked_turns and shared_layout.valid_session_id(session.session_id):
-            directory = (
-                shared_layout.status_directory(writer.root_session_id, self._state_root())
-                / "wait-results"
-                / f"{session.session_id}.json"
-            )
-            delivered = await run_file_operation(wait_run.delivered_children, directory, tracked_turns)
+            journal = wait_journal.journal_path(writer.root_session_id, f"{session.session_id}.json", self._state_root())
+            delivered = await run_file_operation(wait_journal.delivered_turns, journal, tracked_turns)
             for child_id in sorted(delivered):
                 current = await run_file_operation(session_registry.resolve, child_id)
                 if session.pending_result is not own_pending:

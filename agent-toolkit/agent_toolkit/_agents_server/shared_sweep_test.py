@@ -109,27 +109,23 @@ def test_instance_diagnostics_capacity_keeps_referenced(monkeypatch: pytest.Monk
     assert not oldest.exists() and not middle.exists()
 
 
-@pytest.mark.parametrize(
-    "record", ("running", "published", "foreground-delivered", "consumed", "broken", "incomplete", "current")
-)
-def test_sweep_wait_runs_uses_validated_state(tmp_path: pathlib.Path, record: str) -> None:
-    """未回収と不正記録は保持し、配送済みrunと正常な参照だけなら期限回収する。"""
+@pytest.mark.parametrize("record", ("taking-result", "taking-notice", "journal", "taking-other", "stray-run"))
+def test_sweep_keeps_only_taken_wait_material_that_was_not_journaled(tmp_path: pathlib.Path, record: str) -> None:
     now = time.time()
     root = shared_layout.status_directory("old-root", tmp_path)
     directory = root / "wait-results" / "root.json"
-    directory.mkdir(parents=True)
-    path = directory / ("current.json" if record == "current" else "run-1.json")
-    payload: dict[str, object] = {"run_id": "run-1"}
-    if record != "current":
-        payload.update(status=record, targets=["session-a"], started_at="2026-09-21T00:00:00+00:00")
-        if record != "running":
-            payload.update(output="", exit_code=0, stream="stdout", continuable=False)
-    if record == "incomplete":
-        payload["status"] = "published"
-        payload.pop("output")
-    path.write_text("{" if record == "broken" else json.dumps(payload), encoding="utf-8")
+    folder = {
+        "taking-result": directory / "taking" / "results",
+        "taking-notice": directory / "taking" / "notices",
+        "taking-other": directory / "taking" / "other",
+        "journal": directory,
+        "stray-run": directory / "run-1",
+    }[record]
+    folder.mkdir(parents=True)
+    path = folder / ("journal.jsonl" if record == "journal" else "session-a.json")
+    path.write_text("{}\n", encoding="utf-8")
     _age(path, days=8, now=now)
 
     shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
 
-    assert root.exists() == (record in {"running", "published", "broken", "incomplete"})
+    assert root.exists() == (record in {"taking-result", "taking-notice"})

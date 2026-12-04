@@ -42,7 +42,7 @@ Claude Codeにおける作業ディレクトリのスラッグは、絶対パス
 | 委譲先セッションのトランスクリプト | `~/.claude/projects/<作業ディレクトリのスラッグ>/<session識別子>.jsonl` | 委譲先が受信した指示と返した応答内容。初期化を完了しなかった委譲先はこのファイルを作成しないため、ファイルが存在しないこと自体が初期化未到達の証拠となる |
 | Antigravity・OpenCodeの公開イベントログ | 状態ディレクトリ配下の`agents-server/<ルートsession識別子>/logs/<session_id>.jsonl`（Antigravity用）および`logs/opencode/<session_id>.jsonl`（OpenCode用） | 開始、メッセージ本文、ツール呼び出し、トークン使用量、エラー発生などのイベント。OpenCodeの`agent_toolkit_input`は渡した入力と要求モデルの補助記録であり、実モデルの観測を保証するものではない。閲覧には`atk agents logs`を使用する |
 | Claude CodeのMCP接続失敗の記録 | 設定ディレクトリ直下の`mcp-needs-auth-cache.json` | プラグインのstdioサーバーへの接続失敗履歴と発生時刻。プロセスの新規起動や再開ごとに公開再接続APIを1回試行し、回復しなかった失敗のみがstart/showの警告として記録される |
-| `atk agents wait`の配信済みrun記録 | 状態ディレクトリ配下の`agents-server/<ルートsession識別子>/wait-results/<書込主体>/<run_id>.json`。待機対象が0件の場合（終了コード10）や処理済みの場合（`consumed`、終了コード8）の診断情報が`run_path`として指し示す | 先行するwaitが配信した終了行（`output`のJSON Lines。本文自体は除かれ、`agent_message_path`が本文ファイルを指す）および対象セッション。配信済みであってもエージェントが読み終えたとは限らない。`jq -r .output -- <run_path>`で終了行を読み、メッセージ本文は`agent_message_path`が指すファイルから読む |
+| `atk agents wait`の案内済みの行の記録 | 状態ディレクトリ配下の`agents-server/<ルートsession識別子>/wait-results/<書込主体>/journal.jsonl`。終了コード8の標準エラーが所在を示す | この書き込み主体が案内した行（1行1件の`seq`・`key`・`recipient`・`row`。直近512件）。案内済みであってもエージェントが読み終えたとは限らない。末尾の行の`row`の`agent_message_path`が指す本文ファイルからメッセージ本文を読む |
 | 実行ホスト上のセッション登録簿 | `~/.claude/sessions/<プロセス識別子>.json` | `sessionId`、`cwd`、`kind`、`entrypoint`、メッセージ送受信用の識別名（委譲先プロセスも登録される） |
 
 ## 切り分けの順序

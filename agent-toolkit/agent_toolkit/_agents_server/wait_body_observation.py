@@ -1,49 +1,20 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import pathlib
 import re
-from collections.abc import Iterator
 from typing import Any
 
-from agent_toolkit._agents_server import shared_layout, wait_file, wait_run
+from agent_toolkit._agents_server import shared_layout, wait_file, wait_journal
 from agent_toolkit._atk.managed_temp.creation import find_session_temp
 from agent_toolkit._common import session_registry, session_state
-from agent_toolkit._common.json_lines import split_lines
 
 BODY_DIRECTORY = "agents-wait"
 
 
-def add_receipt(row: dict[str, Any], recipient: str | None, turns: dict[str, int]) -> None:
-    identifier = row.get("session_id")
-    body = row.get("agent_message")
-    path = row.get("agent_message_path")
-    if recipient and isinstance(identifier, str) and identifier in turns and isinstance(path, str) and isinstance(body, str):
-        row[wait_run.SAVED_BODY_RECEIPT_KEY] = {
-            "recipient": recipient,
-            "sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
-        }
-
-
-def _saved_rows(output: str) -> Iterator[dict[str, Any]]:
-    for line in split_lines(output):
-        if line.strip() and isinstance(row := json.loads(line), dict):
-            yield row
-
-
-def remember_run(recipient: str | None, run_path: pathlib.Path, output: str, turns: dict[str, int]) -> None:
-    if not recipient or not turns:
-        return
-    children = {
-        identifier
-        for row in _saved_rows(output)
-        if isinstance(identifier := row.get("session_id"), str)
-        and identifier in turns
-        and isinstance(receipt := row.get(wait_run.SAVED_BODY_RECEIPT_KEY), dict)
-        and receipt.get("recipient") == recipient
-    }
-    if not children:
+def remember_delivery(recipient: str | None, journal: pathlib.Path, delivered: dict[str, tuple[int, int]]) -> None:
+    """本文を案内した子ごとに、案内の記録の行（`seq`）とturnを受け取った会話の状態へ残す。  pyfltr: allow-comment"""
+    if not recipient or not delivered:
         return
 
     def remember(state: dict) -> dict | None:
@@ -51,18 +22,13 @@ def remember_run(recipient: str | None, run_path: pathlib.Path, output: str, tur
         if not isinstance(records, dict):
             return None
         changed = False
-        for identifier in children:
+        for identifier, (seq, turn) in delivered.items():
             record = records.get(identifier)
             if not isinstance(record, dict) or record.get("pending_observation") is not True:
                 continue
-            reference = {"path": str(run_path), "turn": turns[identifier]}
+            reference = {"path": str(journal), "seq": seq, "turn": turn}
             previous = record.get("wait_result_run")
-            if (
-                isinstance(previous, dict)
-                and (seq := previous.get("turn")) is not None
-                and type(seq) is int
-                and seq > turns[identifier]
-            ):
+            if isinstance(previous, dict) and type(known := previous.get("turn")) is int and known > turn:
                 continue
             if previous != reference:
                 record["wait_result_run"] = reference
@@ -73,7 +39,7 @@ def remember_run(recipient: str | None, run_path: pathlib.Path, output: str, tur
 
 
 def _matching_body(row: dict[str, Any], recipient: str, session_id: str, directory: pathlib.Path) -> bool:
-    receipt = row.get(wait_run.SAVED_BODY_RECEIPT_KEY)
+    receipt = row.get(wait_journal.SAVED_BODY_RECEIPT_KEY)
     if not isinstance(receipt, dict) or receipt.get("recipient") != recipient:
         return False
     path_text = row.get("agent_message_path")
@@ -98,28 +64,21 @@ def _current_turn(session_id: str) -> int | None:
 
 
 def was_delivered(recipient: str, session_id: str, reference: dict) -> bool:
+    """会話の状態が指す案内の記録の行が、現在のturnの本文を受け取った会話へ案内したものかを返す。  pyfltr: allow-comment"""
     if not shared_layout.valid_session_id(session_id):
         return False
-    path_text, turn = reference.get("path"), reference.get("turn")
-    if not isinstance(path_text, str) or type(turn) is not int or not pathlib.Path(path_text).is_absolute():
+    path_text, seq, turn = reference.get("path"), reference.get("seq"), reference.get("turn")
+    if not isinstance(path_text, str) or type(seq) is not int or type(turn) is not int:
         return False
-    run_path = pathlib.Path(path_text)
+    journal = pathlib.Path(path_text)
+    if not journal.is_absolute():
+        return False
     try:
-        stamp = wait_file.stamp(run_path)
-        run = wait_run.read_run(run_path)
-        if not isinstance(run, (wait_run.ForegroundDeliveredRun, wait_run.ConsumedRun)):
-            return False
-        if run.stream != "stdout" or run.exit_code != 0 or run.result_turns.get(session_id) != turn:
+        entry = wait_journal.find(journal, seq)
+        if entry is None or entry["row"].get("session_id") != session_id or entry["row"].get("turn_seq") != turn:
             return False
         if _current_turn(session_id) != turn or (area := find_session_temp(recipient)) is None:
             return False
-        for row in _saved_rows(run.output):
-            if row.get("session_id") == session_id:
-                return (
-                    _matching_body(row, recipient, session_id, area / BODY_DIRECTORY)
-                    and wait_file.stamp(run_path) == stamp
-                    and _current_turn(session_id) == turn
-                )
+        return _matching_body(entry["row"], recipient, session_id, area / BODY_DIRECTORY) and _current_turn(session_id) == turn
     except OSError, UnicodeError, ValueError:
         return False
-    return False

@@ -17,12 +17,12 @@ class State:
     reservations: int = 0
     ended: bool = False
     notified: bool = False
-    stored: bool = False
-    cancelled: bool = False
-    commits: int = 0
-    pending_reply: str = ""
+    published: bool = False
+    queued: bool = False
+    taking: bool = False
+    journaled: bool = False
+    announcements: int = 0
     lost: bool = False
-    deliveries: int = 0
 
 
 def _step(state: State, operation: tuple[str, ...], defect: str) -> tuple[State, str]:
@@ -41,26 +41,30 @@ def _step(state: State, operation: tuple[str, ...], defect: str) -> tuple[State,
         return replace(state, reserved=(candidate,), reservations=state.reservations + 1), "reserved"
     if name == "complete" and not state.ended:
         return replace(state, ended=True), "ended"
-    if name == "publish" and state.ended and not state.stored:
-        return replace(state, stored=True), "saved"
+    if name == "publish" and state.ended and not state.published:
+        return replace(state, published=True, queued=True), "saved"
     if name == "notify" and not state.notified:
         return replace(state, notified=True), "notified"
     if name == "observe":
         return state, "ended" if state.ended else "running"
-    if name == "read-unavailable" and state.ended:
+    if name == "read-unavailable" and state.ended and not state.published:
         return state, "unavailable"
-    if name == "cancel" and state.commits == 0 and not state.cancelled:
-        return replace(state, cancelled=True), "cancelled"
-    if name in {"collect", "recover"} and state.stored:
-        repeat_commit = defect == "double-after-cancel" and state.cancelled and state.commits == 1 and name == "recover"
-        if state.commits == 0 or repeat_commit:
-            return replace(state, commits=state.commits + 1, pending_reply=name), "accepted"
-        duplicate = defect == "duplicate-delivery" and name == "recover" and state.cancelled
-        return replace(state, pending_reply=name if not state.deliveries or duplicate else ""), "replayed"
-    if name == "lose-reply" and state.pending_reply and not state.lost:
-        return replace(state, lost=True, pending_reply="", stored=defect != "lost-after-commit"), "lost"
-    if name == "deliver" and state.pending_reply == args[0]:
-        return replace(state, pending_reply="", deliveries=state.deliveries + 1), "delivered"
+    if name == "take" and state.queued:
+        return replace(state, queued=False, taking=defect != "take-without-stash"), "taken"
+    if name == "announce":
+        if state.taking and not state.journaled:
+            return replace(state, taking=False, journaled=True, announcements=state.announcements + 1), "announced"
+        if state.taking:
+            return replace(state, taking=False), "discarded"
+        if state.journaled and defect == "re-announce":
+            return replace(state, announcements=state.announcements + 1), "announced"
+        return state, "blocked"
+    if name == "lose-output" and state.announcements and not state.lost:
+        return replace(state, lost=True, journaled=state.journaled and defect != "drop-journal"), "lost"
+    if name == "read-journal" and state.lost:
+        return state, "recovered" if state.journaled else "missing"
+    if name == "crash-after-journal" and state.taking and not state.journaled:
+        return replace(state, journaled=True, announcements=state.announcements + 1), "journaled"
     return state, "not-applicable"
 
 
@@ -73,12 +77,11 @@ _OPERATIONS = (
     ("notify",),
     ("observe",),
     ("read-unavailable",),
-    ("cancel",),
-    ("collect",),
-    ("lose-reply",),
-    ("recover",),
-    ("deliver", "collect"),
-    ("deliver", "recover"),
+    ("take",),
+    ("crash-after-journal",),
+    ("announce",),
+    ("lose-output",),
+    ("read-journal",),
 )
 
 
@@ -94,14 +97,12 @@ def _contract(state: State, operation: tuple[str, ...], new: State, answer: str)
         return "terminal-status"
     if operation[0] in {"inspect", "observe"} and state != new:
         return "read-only"
-    if new.commits > 1:
+    if new.announcements > 1:
         return "once"
-    if new.commits and not new.stored:
+    if new.announcements and not new.journaled:
         return "recoverable"
-    if new.deliveries > 1:
-        return "one-delivery"
-    if new.deliveries and not new.commits:
-        return "receipt-before-acceptance"
+    if new.published and not (new.queued or new.taking or new.journaled):
+        return "lost-before-announce"
     return None
 
 
@@ -126,15 +127,9 @@ def _explore(defect: str) -> tuple[int, set[tuple[int, str, str]], tuple[str, tu
                 covered.add((state.transfers, "transfer-after-reserve", answer))
             if state.notified and operation == ("observe",):
                 covered.add((state.transfers, "observe-with-notice", answer))
-            if state.cancelled and operation == ("recover",) and answer == "replayed":
-                covered.add((state.transfers, "after-cancel", "replayed"))
-            if state.deliveries and operation == ("recover",) and answer == "replayed":
-                covered.add((state.transfers, "previously-received", "replayed"))
-            if state.lost and operation == ("recover",) and answer == "replayed":
-                covered.add((state.transfers, "after-loss", "replayed"))
-            if operation[0] == "deliver":
-                covered.add((state.transfers, operation[1] + "-route", answer))
-            if state.ended and not state.stored and answer == "unavailable":
+            if operation[0] in {"announce", "read-journal", "lose-output", "take", "crash-after-journal"}:
+                covered.add((state.transfers, operation[0], answer))
+            if state.ended and not state.published and answer == "unavailable":
                 covered.add((state.transfers, "unpublished", "unavailable"))
             if new not in visited:
                 visited.add(new)
@@ -142,7 +137,7 @@ def _explore(defect: str) -> tuple[int, set[tuple[int, str, str]], tuple[str, tu
     return len(visited), covered, None
 
 
-def test_ownership_and_receipt_model() -> None:
+def test_ownership_and_announcement_model() -> None:
     states, reached, counterexample = _explore("")
     print(f"共通モデルの到達状態: {states}")
     assert states > 1 and counterexample is None
@@ -161,15 +156,14 @@ def test_ownership_and_receipt_model() -> None:
         (1, "transfer-after-reserve", "transferred"),
         (2, "observe-with-notice", "ended"),
         (2, "observe-with-notice", "running"),
-        (2, "after-cancel", "replayed"),
-        (2, "previously-received", "replayed"),
         (2, "unpublished", "unavailable"),
-        (2, "cancel", "cancelled"),
-        (2, "lose-reply", "lost"),
-        (2, "after-loss", "replayed"),
-        (2, "deliver", "delivered"),
-        (2, "collect-route", "delivered"),
-        (2, "recover-route", "delivered"),
+        (2, "take", "taken"),
+        (2, "announce", "announced"),
+        (2, "announce", "discarded"),
+        (2, "announce", "blocked"),
+        (2, "crash-after-journal", "journaled"),
+        (2, "lose-output", "lost"),
+        (2, "read-journal", "recovered"),
     } <= reached
 
 
@@ -178,9 +172,9 @@ def test_ownership_and_receipt_model() -> None:
     [
         ("physical-owner-only", "owner"),
         ("replace-reservation", "one-successor"),
-        ("double-after-cancel", "once"),
-        ("duplicate-delivery", "one-delivery"),
-        ("lost-after-commit", "recoverable"),
+        ("re-announce", "once"),
+        ("drop-journal", "recoverable"),
+        ("take-without-stash", "lost-before-announce"),
     ],
 )
 def test_model_rejects_known_regression(defect: str, violation: str) -> None:

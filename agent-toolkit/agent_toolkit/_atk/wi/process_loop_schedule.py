@@ -900,14 +900,37 @@ def launch_review_batch(cwd: pathlib.Path) -> bool:
 # --- 統括の待機 ---  # pyfltr: allow-comment
 
 
+class _SignalSource:
+    """統括の次にやることと追加指示を、委譲先の待機を終わらせる新着として渡す。  pyfltr: allow-comment"""
+
+    def __init__(self, session_id: str, environ: Mapping[str, str]) -> None:
+        self._session_id = session_id
+        self._environ = environ
+
+    def paths(self) -> set[pathlib.Path]:
+        return {state_path(), process_loop_log.instruction_path()}
+
+    def take(self) -> str | None:
+        return take_signal(self._session_id) if has_signal(self._session_id) else None
+
+    def at_deadline(self) -> str | None:
+        return claim_service_load_notice(self._session_id, environ=self._environ) or None
+
+
 def wait_for_signal(
     timeout: float,
     *,
+    children_wait: Callable[[_SignalSource], int] | None = None,
     environ: Mapping[str, str] | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """指示を待ち、期限では負荷超過も確かめる。通知があれば0、時間切れは3。  pyfltr: allow-comment"""
+    """統括の待機。配下の終了・通知、次にやること、追加指示のどれかが届くまで待つ。
+
+    `children_wait`は配下の待機（`atk agents wait`）を、この信号でも終わる形で実行する。
+    配下が無い（終了コード10）時は信号だけを待つ。
+    通知があれば0、時間切れは3。  pyfltr: allow-comment
+    """
     from agent_toolkit._atk import outcome  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     environment = os.environ if environ is None else environ
@@ -918,6 +941,10 @@ def wait_for_signal(
             next_action="委譲先や--onceの会話では使わず、子の結果は`atk agents wait`で待つ",
         )
         return 1
+    if children_wait is not None:
+        code = children_wait(_SignalSource(session_id, environment))
+        if code != _NO_CHILDREN_EXIT:
+            return code
     if not math.isfinite(timeout) or timeout < 0:
         timeout = WAIT_TIMEOUT_SECONDS
     deadline = clock() + min(timeout, WAIT_TIMEOUT_SECONDS)
@@ -931,11 +958,15 @@ def wait_for_signal(
                 print(notice.strip(), flush=True)
                 return 0
             print(
-                "次にやることと追加指示は現れなかった。`atk wi process-loop wait`を再実行して待機を続ける。",
+                "配下の終了・通知、次にやること、追加指示は現れなかった。`atk wi process-loop wait`を再実行して待機を続ける。",
                 file=sys.stderr,
             )
             return WAIT_TIMEOUT_EXIT
         sleep(min(_POLL_SECONDS, remaining))
+
+
+_NO_CHILDREN_EXIT = 10
+"""`atk agents wait`が待機対象の不在を示す終了コード。  pyfltr: allow-comment"""
 
 
 def changed(previous: object) -> str | None:

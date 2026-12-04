@@ -1,13 +1,20 @@
 import json
 
-from agent_toolkit._agents_server import agents_wait, delegation_ownership, shared_layout, shared_roots, wait_run
+from agent_toolkit._agents_server import (
+    agents_wait,
+    delegation_ownership,
+    shared_layout,
+    shared_roots,
+    wait_output,
+    wait_targets,
+)
 from agent_toolkit._common import file_lock, state_paths
 from agent_toolkit._hooks import notice, upstream_notice
 from agent_toolkit._testing.agents_wait_support import _write_own_status
 from agent_toolkit._testing.posttooluse_support import _run
 
 
-def test_announces_names_once_without_consuming_after_transfer(tmp_path, monkeypatch):
+def test_announces_names_once_without_consuming_after_transfer(tmp_path, monkeypatch, request):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     monkeypatch.setattr(
@@ -26,9 +33,14 @@ def test_announces_names_once_without_consuming_after_transfer(tmp_path, monkeyp
         )
         if sender != "unrelated":
             assert delegation_ownership.move(sender, previous="former", successor="next", source=("former", "root.json"))
-    monkeypatch.setattr(upstream_notice.handoff_wait, "active_targets", lambda *_args: {"waiting"})
     payload = {"session_id": "next"}
     notice.begin_delivery()
+    wait_targets.retain_wait_targets("next", "root.json", ["waiting"], tmp_path)
+    lock = shared_layout.status_directory("next", tmp_path) / "wait-locks" / "root.json.lock"
+    lock.parent.mkdir(parents=True)
+    handle = lock.open("a+b")
+    request.addfinalizer(handle.close)
+    file_lock.acquire_lock(handle)
     first = upstream_notice.observe(payload, "next")
     assert "announced" in first and "atk agents wait" in first and "1件" in first
     assert all(text not in first for text in ("機密の本文", "waiting", "unrelated"))
@@ -89,7 +101,7 @@ def test_hook_announces_own_inbox_until_wait_collects(tmp_path, monkeypatch, cap
     assert notice_file.exists()
     second = _hook(tmp_path)
     assert "child" not in second
-    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
     assert agents_wait.wait_for_result(environment={"CLAUDE_CODE_SESSION_ID": "parent"}, state_root=state_root) == 0
     assert "機密の本文" in capsys.readouterr().out
     assert not notice_file.exists()
@@ -115,12 +127,7 @@ def test_hook_skips_senders_of_a_running_wait_and_announces_others(tmp_path, mon
     state_root = state_paths.state_dir()
     for sender in ("waited", "other"):
         _own_child(state_root, sender, "本文")
-    runs = shared_layout.status_directory("parent", state_root) / "wait-results" / "root.json"
-    runs.mkdir(parents=True)
-    (runs / "running.json").write_text(
-        wait_run.RunningRun(run_id="running", targets=["waited"]).model_dump_json(), encoding="utf-8"
-    )
-    (runs / "current.json").write_text(wait_run.CurrentRun(run_id="running").model_dump_json(), encoding="utf-8")
+    wait_targets.retain_wait_targets("parent", "root.json", ["waited"], state_root)
     lock = shared_layout.status_directory("parent", state_root) / "wait-locks" / "root.json.lock"
     lock.parent.mkdir(parents=True)
     lock.touch()

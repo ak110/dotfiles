@@ -27,6 +27,7 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_file,
+    wait_output,
     wait_targets,
 )
 from agent_toolkit._agents_server import manager as server_manager
@@ -846,7 +847,7 @@ async def test_same_conversation_wait_after_restart_delivers_pending_output_once
     )
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0)
     monkeypatch.setattr(agents_wait, "is_human_terminal", lambda: False)
-    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
 
     def wait() -> tuple[int, dict[str, dict[str, Any]]]:
         code = agents_wait.wait_for_result(environment={"CLAUDE_CODE_SESSION_ID": parent}, state_root=tmp_path)
@@ -900,7 +901,7 @@ def test_linux_interactive_orchestrator_resume_restores_wait_target(
     wait_targets.retain_wait_targets(identifier, "root.json", [child], state_root)
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0)
     monkeypatch.setattr(agents_wait, "is_human_terminal", lambda: False)
-    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
     process_loop_control.cmd_process_loop_resume(identifier)
     request = process_loop_control.read_resume_request()
     assert request is not None

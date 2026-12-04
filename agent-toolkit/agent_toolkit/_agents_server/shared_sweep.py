@@ -9,7 +9,7 @@ import pathlib
 import shutil
 from collections.abc import Callable
 
-from agent_toolkit._agents_server import compaction_metrics, logging_config, wait_run
+from agent_toolkit._agents_server import compaction_metrics, logging_config, wait_journal
 from agent_toolkit._agents_server.shared_layout import (
     RESERVED_DIRECTORY_NAMES,
     aliases_directory,
@@ -64,10 +64,7 @@ def sweep_stale_shared_state(
                     for identifier in pending
                 ):
                     continue
-                if any(
-                    path.suffix == ".json" and path.parent.parent == directory / "wait-results" and _uncollected_run(path)
-                    for path in files
-                ):
+                if any(_uncollected_run(path) for path in files):
                     continue
                 shutil.rmtree(directory)
         except OSError as exc:
@@ -129,21 +126,8 @@ def _sweep_dangling_aliases(state_root: pathlib.Path) -> None:
 
 
 def _uncollected_run(path: pathlib.Path) -> bool:
-    """CLIの回収途中・未配送runと、解釈不能な回復記録を期限掃引から保護する。"""
-    try:
-        if path.name == "current.json":
-            wait_run.read_current(path)
-            return False
-        run = wait_run.read_run(path)
-    except (OSError, UnicodeError, ValueError) as error:
-        _LOG.warning(
-            "待機の回復用記録を読めないため保持します: path=%s error=%s。"
-            "次の操作: 表示したpathとerrorを添えてagents_serverの開発担当へ調査を依頼する。既存runを削除しない。",
-            path,
-            error,
-        )
-        return True
-    return run is not None and wait_run.uncollected(run)
+    """取り出し中で案内を記録していない終了・通知の原本を、期限掃引から保護する。  pyfltr: allow-comment"""
+    return path.parent.name in {"results", "notices"} and path.parent.parent.name == wait_journal.TAKING_DIRECTORY
 
 
 def _result_server_instances(base: pathlib.Path) -> set[str]:

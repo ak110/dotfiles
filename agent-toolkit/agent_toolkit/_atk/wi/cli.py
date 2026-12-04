@@ -23,7 +23,6 @@ lazy from agent_toolkit._atk.wi import merge_verification as _merge_verification
 lazy from agent_toolkit._atk.wi import process_loop as _process_loop
 lazy from agent_toolkit._atk.wi import process_loop_alerts as _process_loop_alerts
 lazy from agent_toolkit._atk.wi import process_loop_control as _process_loop_control
-lazy from agent_toolkit._atk.wi import process_loop_schedule as _process_loop_schedule
 lazy from agent_toolkit._atk.wi import repo as _wi_repo
 lazy from agent_toolkit._atk.wi import show as _show
 lazy from agent_toolkit._atk.wi import submit as _submit
@@ -300,8 +299,6 @@ def dispatch(
             "resume-cancel": _process_loop_control.cmd_process_loop_resume_cancel,
             "rotate": lambda: _process_loop_control.cmd_process_loop_rotate(args.handoff_file),
         }
-        if process_loop_subcommand == "wait":
-            return _process_loop_schedule.wait_for_signal(args.timeout)
         try:
             process_loop_state_dispatch[process_loop_subcommand]()
         except (OSError, ValueError) as error:
