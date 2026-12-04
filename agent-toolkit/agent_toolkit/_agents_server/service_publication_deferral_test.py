@@ -25,7 +25,7 @@ from agent_toolkit._agents_server.service_publication_test import (
     _start_generation,
     _wait_for_child_file,
 )
-from agent_toolkit._common import service_distribution, session_registry
+from agent_toolkit._common import agents_generation_index, service_distribution, session_registry
 
 pytestmark = pytest.mark.windows
 
@@ -165,6 +165,20 @@ async def test_new_public_receiver_shows_record_when_old_live_owner_cannot_move(
 async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, legacy: bool
 ) -> None:
+    await _check_delivered_turn(tmp_path, monkeypatch, legacy=legacy, displaced=False)
+
+
+@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.asyncio
+async def test_displaced_previous_owner_finishes_and_releases_delivered_turn(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _check_delivered_turn(tmp_path, monkeypatch, legacy=False, displaced=True)
+
+
+async def _check_delivered_turn(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, legacy: bool, displaced: bool
+) -> None:
     # pyfltr: allow-comment 配布物の照合ではなく、同じ隔離サービス内の世代交代を検証する。
     monkeypatch.setenv(service_distribution.SCOPE_ENV, "publication-deferral")
     directory = _isolated_directory(tmp_path, monkeypatch)
@@ -238,13 +252,23 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
             expected = 3 if legacy else 2
             assert (tmp_path / "delivered-steer").read_text(encoding="utf-8").splitlines() == ["steered"] * expected
 
+            if displaced:
+                with agents_generation_index.locked_index(directory) as data:
+                    data["generations"]["old"].update(process="ended-duplicate", ready=False, retired=True)
+                    (directory / "old.json").unlink()
+                assert await service_rpc.request(old, "owns", _OWNED)
+                assert not await service_rpc.request(new, "owns", _OWNED)
+
             (tmp_path / "finish-turn").touch()
             assert await asyncio.to_thread(processes[0].wait, 20) == 0
             processes.pop()
             assert await service_rpc.request(new, "owns", _OWNED)
             owner = session_registry.resolve(_SESSION, state_root=directory.parent.parent)
             assert owner.server_instance == new["server_instance"]
-            assert registry.retired("old", old["process"])
+            if displaced:
+                assert registry.generations()["old"]["process"] == "ended-duplicate"
+            else:
+                assert registry.retired("old", old["process"])
             result = await asyncio.to_thread(
                 subprocess.run,
                 [sys.executable, "-m", "agent_toolkit.atk", "agents", "wait"],

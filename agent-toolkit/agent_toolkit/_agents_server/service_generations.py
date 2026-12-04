@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
+import os
 import pathlib
+import time
 from contextlib import AbstractContextManager
 from typing import Any
 
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._common import agents_generation_index
+from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._common import service_load
 
 
@@ -16,12 +21,59 @@ def _allowed_reader(data: dict[str, Any], version: str) -> bool:
     return minimum is None or agents_generation_index.version_tuple(version) >= tuple(minimum)
 
 
+def _require_generation_owner(generation: str, process: str, recorded: object) -> None:
+    if recorded != process and agents_generation_index.generation_process_alive(recorded):
+        raise ValueError(f"同じ世代の管理サービスが既に稼働しています: generation={generation}")
+
+
+def _ready_process(path: pathlib.Path) -> str | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))["process"]
+    except FileNotFoundError:
+        return None
+
+
 class GenerationRegistry:
     def __init__(self, directory: pathlib.Path) -> None:
         self.directory = directory
 
     def _locked(self, *, write: bool = True) -> AbstractContextManager[dict[str, Any]]:
         return agents_generation_index.locked_index(self.directory, write=write)
+
+    def _record_acceptance_change(self, cause: str, before: dict[str, Any] | None, after: dict[str, Any]) -> None:
+        if before is not None and before["process"] == after["process"] and before["generation"] == after["generation"]:
+            return
+        old = "-" if before is None else f"{before['generation']}/{before['process']}/{before['epoch']}"
+        new = f"{after['generation']}/{after['process']}/{after['epoch']}"
+        with contextlib.suppress(OSError), (self.directory / f"{after['generation']}.stderr.log").open("ab") as stream:
+            stream.write(
+                f"service_acceptance at={time.time():.3f} cause={cause} actor_pid={os.getpid()} old={old} new={new}\n".encode()
+            )
+
+    def write_ready(self, target: dict[str, Any]) -> None:
+        generation = target["generation"]
+        path = self.directory / f"{generation}.json"
+        with self._locked(write=False) as data:
+            entry = data["generations"].get(generation, {})
+            _require_generation_owner(generation, target["process"], entry.get("process"))
+            _require_generation_owner(generation, target["process"], _ready_process(path))
+            atomic_write(path, json.dumps(target))
+
+    def remove_ready(self, generation: str, process: str) -> None:
+        path = self.directory / f"{generation}.json"
+        with self._locked(write=False):
+            if _ready_process(path) == process:
+                path.unlink(missing_ok=True)
+
+    def displaced(self, generation: str, process: str) -> bool:
+        with self._locked(write=False) as data:
+            recorded = data["generations"].get(generation, {}).get("process")
+            if recorded == process:
+                return False
+            if agents_generation_index.generation_process_alive(recorded):
+                return True
+            # pyfltr: allow-comment 未公開の正当な起動は、自分の受付記録を持つが、世代の記録にまだ反映されていない。
+            return _ready_process(self.directory / f"{generation}.json") != process
 
     def reserve(self, generation: str, root: pathlib.Path, version: str, *, for_update: bool = False) -> dict[str, Any]:
         with self._locked() as data:
@@ -76,6 +128,10 @@ class GenerationRegistry:
             entry = entries[generation]
             if not _allowed_reader(data, entry["version"]):
                 raise ValueError("設定の移行後は旧バージョンを受付先として公開できません")
+            _require_generation_owner(generation, process, entry.get("process"))
+            _require_generation_owner(generation, process, _ready_process(self.directory / f"{generation}.json"))
+            previous = entries.get(data["current"])
+            before = None if previous is None else dict(previous)
             if entry.get("process") != process:
                 entry.pop("handover_source", None)
                 entry.pop("handover_confirmed", None)
@@ -91,7 +147,9 @@ class GenerationRegistry:
                     entry.pop("handover_confirmed", None)
                 data["current"] = generation
                 current = entry
-            return dict(current)
+            after = dict(current)
+        self._record_acceptance_change("publish", before, after)
+        return after
 
     def confirm_handover(self, generation: str, process: str) -> None:
         """旧世代が会話と資源を持たないと確認した結果を、今回の受付先に残す。"""
@@ -145,6 +203,7 @@ class GenerationRegistry:
             if not survivors:
                 return dict(exited)
             survivor = max(survivors, key=lambda entry: entry["epoch"])
+            before = dict(exited)
             released = exited["epoch"]
             for entry in entries.values():
                 if entry["epoch"] > released:
@@ -153,7 +212,9 @@ class GenerationRegistry:
             data["next_epoch"] += 1
             exited["ready"] = False
             data["current"] = survivor["generation"]
-            return dict(survivor)
+            after = dict(survivor)
+        self._record_acceptance_change("restore_after_exit", before, after)
+        return after
 
     def generations(self) -> dict[str, dict[str, Any]]:
         with self._locked(write=False) as data:
@@ -175,6 +236,8 @@ class GenerationRegistry:
             entry = entries.get(generation)
             if entry is None or entry.get("process") != process or data["current"] == generation:
                 return
+            if self._has_live_successor(generation, process):
+                return
             entry.update(ready=False, retired=True)
             for name, value in tuple(entries.items()):
                 if name == data["current"] or not value.get("retired"):
@@ -182,7 +245,7 @@ class GenerationRegistry:
                 obsolete = not pathlib.Path(value["root"]).exists() or any(
                     other["root"] == value["root"] and other["epoch"] > value["epoch"] for other in entries.values()
                 )
-                if obsolete:
+                if obsolete and not self._has_live_successor(name, value.get("process")):
                     for suffix in (".json", ".stderr.log", service_load.FILE_SUFFIX):
                         try:
                             (self.directory / (name + suffix)).unlink(missing_ok=True)
@@ -191,6 +254,10 @@ class GenerationRegistry:
                             break
                     else:
                         entries.pop(name, None)
+
+    def _has_live_successor(self, generation: str, process: str | None) -> bool:
+        ready_process = _ready_process(self.directory / f"{generation}.json")
+        return ready_process != process and agents_generation_index.generation_process_alive(ready_process)
 
     def retired(self, generation: str, process: str) -> bool:
         with self._locked(write=False) as data:

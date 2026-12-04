@@ -67,13 +67,20 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
         if session is None and isinstance(stopped_state, RegistryResumeState):
             live = await run_file_operation(_foreign_live_processes, session_id)
             if live:
+                next_action = (
+                    f"`atk agents show {session_id}`で状態と所有を確認する。終了結果が未回収なら、"
+                    "起動元または正規に所有を引き継いだ会話で`atk agents wait`を実行する。"
+                    "記録に残るプロセスが終了したことを確認してから`stop`を再実行する"
+                    if stopped_state.status in TERMINAL_STATUSES
+                    else (
+                        "そのsessionを起動したroot sessionのagents_serverで`stop`する。"
+                        "実行中なら`atk agents wait`で終了を待つか、`kill`で委譲先CLIを止めてから`stop`する"
+                    )
+                )
                 raise ActionableError(
                     f"session {session_id} is recorded by processes still alive outside this agents_server: "
                     + ",".join(str(process.pid) for process in live),
-                    next_action=(
-                        "そのsessionを起動したroot sessionのagents_serverで`stop`する。"
-                        "実行中なら`atk agents wait`で終了を待つか、`kill`で委譲先CLIを止めてから`stop`する"
-                    ),
+                    next_action=next_action,
                 )
         if (
             session is not None
