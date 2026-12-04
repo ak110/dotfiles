@@ -125,11 +125,14 @@ Action = (
 - 判断担当の起動環境には印`AGENT_TOOLKIT_LOOP_JUDGMENT=<judgment_id>`を渡す（値を識別子にし、`decision-submit`が別の判断の結果を拒否できるようにした）。
   PreToolUseのhookはこの印のある会話で、登録リポジトリとworktreeへの編集・Gitの書き込みと、`decision-submit`以外の状態を変えるatkの操作を拒否する。
   atkの操作は`outcome.READ_ONLY_COMMANDS`の照会、`decision-submit`、ヘルプの表示だけを通す。
+  agents_serverのMCPツールは照会（`list`・`show`・`start_status`）だけを通し、起動・送信・停止・ユーザーへの送信を拒否する。
+  シェルの判定は、hookの入口でホストごとの入力（Codexの`exec_command`の`cmd`・`workdir`など）を`Bash`・`PowerShell`の形へそろえてから行う。
   Stopのhookは報告用UWIの代わりに、この実行が書いた正しい結果の有無を確かめる。
 - `result.json`は判断担当の出力に`run_id`（書いた`atk run-skill`の実行識別子）と`submitted_at`を添えた形で保存する。
   `--result-file`は自分の`run_id`で書かれた結果だけを成功と認めるので、前の試行の結果が残っていても取り違えない。
   `--result-file`は`judgments/<judgment_id>/result.json`だけを受け付け、起動前に`input.json`の有無と種類の一致を確かめる。
-  ロックは判断ごとに取り、同じ種類の判断を並行して起動できる。
+  ロックは結果ファイルと同じ単位（状態ディレクトリと判断の識別子）で取る。
+  同じ判断は対象リポジトリが違っても同時に起動できず、別の判断は同じ種類でも並行して起動できる。
 - エンジンとモデルは工程別モデル設定の`orchestrate`の候補列から選ぶ。
 
 ## 容量（QCD）

@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import subprocess
+import sys
 import time
 
 import pytest
 
+from agent_toolkit._atk import run_skill
 from agent_toolkit._atk.loop import judgments, model
+from agent_toolkit._common import process_tree
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run
 
@@ -63,8 +69,58 @@ def test_judgment_succeeds_only_with_result_written_by_this_run(engine_env, monk
     goal = session["argv"][-1]
     assert f"decision-submit --judgment {judgment_id}" in goal
     assert pathlib.Path(goal.split("`")[3]).is_file()
+    schema, submitted = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted((engine_env.records.parent / "judgment-submits").glob("*.json"))
+    ]
+    assert schema["argv"] == ["--schema"] and schema["returncode"] == 0, schema
+    assert json.loads(schema["stdout"])["kind"] == "accept"
+    assert submitted["argv"] == ["--file", "-"] and submitted["returncode"] == 0, submitted
+    assert json.loads(submitted["stdout"])["result"] == str(judgments.result_path(judgment_id))
     saved = judgments.read_result(judgment_id, run_id=session["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"])
     assert isinstance(saved, model.AcceptResult) and saved.verdict == "accept"
+
+
+def test_same_judgment_is_locked_across_targets_and_other_judgment_runs(engine_env, monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("FAKE_REPORT_MODE", "missing")
+    monkeypatch.setenv("FAKE_JUDGMENT_RESULT", _ACCEPT)
+    held = _accept_input("accept-lane-01-1")
+    other = _accept_input("accept-lane-02-1")
+    other_target = git_repository.init_repository(tmp_path / "other-target")
+    started = tmp_path / "started"
+    release = tmp_path / "release"
+    env = {**os.environ, "FAKE_SESSION_STARTED_FILE": str(started), "FAKE_SESSION_HOLD_FILE": str(release)}
+    launch = [sys.executable, "-c", "import sys; from agent_toolkit import atk; atk.main(sys.argv[1:])", "run-skill"]
+    first_args = ["--target-repo", str(engine_env.repo), "--args", f"accept {held}"]
+    first_args += ["--result-file", str(judgments.result_path(held)), "agent-toolkit:process-loop"]
+    with process_tree.process_scope([*launch, *first_args], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as first:
+        try:
+            deadline = time.monotonic() + 60
+            while not started.exists():
+                assert first.poll() is None, first.communicate()
+                assert time.monotonic() < deadline, "1回目の判断が開始しなかった"
+                time.sleep(0.05)
+
+            code, _out, err = _run(
+                [
+                    "--target-repo",
+                    str(other_target),
+                    "--args",
+                    f"accept {held}",
+                    "--result-file",
+                    str(judgments.result_path(held)),
+                    "agent-toolkit:process-loop",
+                ],
+                capsys,
+            )
+            assert code == run_skill.CONCURRENT_EXIT_CODE, err
+
+            code, _out, err = _judge(engine_env, capsys, other, "--result-file", str(judgments.result_path(other)))
+            assert code == 0, err
+        finally:
+            release.write_text("release")
+            first.communicate(timeout=60)
+    assert first.returncode == 0
 
 
 @pytest.mark.parametrize("stale", [False, True])

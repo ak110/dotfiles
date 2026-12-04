@@ -404,11 +404,11 @@ def _dispatch_with_log(
         )
     lock = filelock.FileLock(
         str(
-            _lock_path(
+            _judgment_lock_path(judgment_id)
+            if (judgment_id := getattr(args, "judgment_id", None))
+            else _lock_path(
                 repo_root,
-                " ".join(
-                    filter(None, (skill_modes.invocation_scope(args.skill, args.args), getattr(args, "judgment_id", None)))
-                ),
+                skill_modes.invocation_scope(args.skill, args.args),
                 target_repo=args.target_repo if getattr(args, "work_dir", None) is not None else None,
             )
         )
@@ -752,6 +752,16 @@ def _lock_path(repo_root: pathlib.Path, skill: str, *, target_repo: str | None =
     lock_dir = _state_paths.lock_dir() / _LOG_DIRNAME
     lock_dir.mkdir(parents=True, exist_ok=True)
     return lock_dir / f"{digest}.lock"
+
+
+def _judgment_lock_path(judgment_id: str) -> pathlib.Path:
+    """判断のロックを結果ファイルと同じ単位（状態ディレクトリと判断の識別子）に置く。  pyfltr: allow-comment
+
+    対象リポジトリごとに分けると、別の対象から起動した同じ判断が同じ結果ファイルを上書きし合う。
+    """
+    from agent_toolkit._atk.loop import judgments  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    return judgments.directory(judgment_id) / "run.lock"
 
 
 def _new_log_path(log_dir: pathlib.Path, skill: str) -> pathlib.Path:

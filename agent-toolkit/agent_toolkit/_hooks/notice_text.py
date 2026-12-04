@@ -243,7 +243,7 @@ GIT_WORKTREE_UNCONFIRMED = NoticeText(
 )
 ORCHESTRATOR_REPOSITORY_DENIAL_PREFIX = "巡回の統括は登録リポジトリ"
 LOOP_JUDGMENT_WRITE_DENIAL = NoticeText(
-    "`process-loop`の判断担当は、登録リポジトリとその作業ツリー、`atk`が管理する状態を変更しない。",
+    "`process-loop`の判断担当は、登録リポジトリとその作業ツリー、`atk`が管理する状態を変更せず、担当やユーザーへ送信しない。",
     "変更は行わず、必要な処置を判断の結果に書いて`atk wi process-loop decision-submit`で返してください。照会の操作は使えます。",
 )
 

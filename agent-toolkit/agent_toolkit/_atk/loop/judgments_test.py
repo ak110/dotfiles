@@ -81,3 +81,19 @@ def test_input_is_written_once() -> None:
     _write("accept")
     with pytest.raises(FileExistsError):
         _write("accept")
+
+
+@pytest.mark.parametrize(("cap", "accepted"), [(1, True), (None, True), (True, False), ("1", False), (1.0, False)])
+def test_capacity_cap_accepts_only_integer_or_null(cap, accepted) -> None:
+    judgment_id = _write("comment", allowed_actions=["set_capacity_cap"])
+    text = json.dumps({"response": "上限を変えた。", "actions": [{"kind": "set_capacity_cap", "max": cap}]})
+    if accepted:
+        judgments.submit(judgment_id, text, run_id=None)
+        saved = judgments.read_result(judgment_id, run_id=None)
+        assert isinstance(saved, model.CommentResult) and saved.actions[0] == model.SetCapacityCap(
+            kind="set_capacity_cap", max=cap
+        )
+    else:
+        with pytest.raises(judgments.DecisionError, match="actions.0.set_capacity_cap.max"):
+            judgments.submit(judgment_id, text, run_id=None)
+        assert not judgments.result_path(judgment_id).exists()
