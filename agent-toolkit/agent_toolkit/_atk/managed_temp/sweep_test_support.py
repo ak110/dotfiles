@@ -10,6 +10,7 @@ import typing
 import pytest
 
 from agent_toolkit._atk.managed_temp import paths, sweep
+from agent_toolkit._common import private_directory
 
 _NOW = datetime.datetime(2026, 10, 25, 12, 0, tzinfo=datetime.UTC)
 
@@ -37,7 +38,7 @@ def _age(path: pathlib.Path, days: float) -> None:
 
 def _area(name: str, *, days: float, files: dict[str, str] | None = None) -> pathlib.Path:
     path = paths.temp_root() / name
-    path.mkdir(mode=0o700)
+    path.mkdir(mode=private_directory.MODE)
     for relative, content in (files or {"payload.txt": "x"}).items():
         (path / relative).parent.mkdir(parents=True, exist_ok=True)
         (path / relative).write_text(content, encoding="utf-8")
