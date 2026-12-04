@@ -16,7 +16,11 @@ lazy from agent_toolkit._common.bash_invocations import (
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments, split_bash_segments
 lazy from agent_toolkit._common.shell_tokens import split_words
 lazy from agent_toolkit._common.uv_arguments import is_python_token
-lazy from agent_toolkit._hooks.notice_text import PROCESS_OWNER_NOT_CONFIRMED, PROCESS_SEARCH_MATCHES_SELF
+lazy from agent_toolkit._hooks.notice_text import (
+    PROCESS_LOOP_REQUEST_FROM_AGENT,
+    PROCESS_OWNER_NOT_CONFIRMED,
+    PROCESS_SEARCH_MATCHES_SELF,
+)
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import git_subcommand_tokens
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import (
@@ -227,6 +231,26 @@ def _check_bash_process_kill_by_pattern(command: str) -> str | None:
     """
     if any(_has_process_kill_command(source) for source in (command, *heredoc_substitution_commands(command))):
         return _block_notice(PROCESS_OWNER_NOT_CONFIRMED)
+    return None
+
+
+_PROCESS_LOOP_REQUESTS = "/api/process-loop/requests"
+_HTTP_CLIENT = re.compile(
+    r"\b(?:curl|wget|https?|httpie|xh|python[0-9.]*|node|deno|bun|fetch|requests|urllib|aiohttp|httpx|"
+    r"Invoke-WebRequest|Invoke-RestMethod|iwr|irm|nc|ncat|socat)\b",
+    re.IGNORECASE,
+)
+
+
+def _check_bash_process_loop_request(command: str) -> str | None:
+    """統括の画面の受付（`origin: user`として扱う）へのエージェントのHTTP送信を遮断する。  pyfltr: allow-comment
+
+    受付はブラウザーの`Sec-Fetch-Site: same-origin`も求めるが、ヘッダーを付けたHTTP送信は通るため、送信の手段をここで止める。
+    パスを読むだけの検索（`rg`・`grep`）はHTTPの手段を含まないので通す。
+    """
+    for source in (command, *heredoc_substitution_commands(command)):
+        if _PROCESS_LOOP_REQUESTS in source and _HTTP_CLIENT.search(source.replace(_PROCESS_LOOP_REQUESTS, " ")):
+            return _block_notice(PROCESS_LOOP_REQUEST_FROM_AGENT)
     return None
 
 

@@ -162,6 +162,7 @@ def render_index(
         .replace("__AGENTS_HIDDEN__", "" if initial_screen == "agents" else "hidden")
         .replace("__SETTINGS_HIDDEN__", "" if initial_screen == "settings" else "hidden")
         .replace("__USAGE_HIDDEN__", "" if initial_screen == "usage" else "hidden")
+        .replace("__PROCESS_LOOP_HIDDEN__", "" if initial_screen == "process-loop" else "hidden")
         .replace("__SERVE_BOOTSTRAP_JSON__", json.dumps(serve_bootstrap, ensure_ascii=False).replace("</", "<\\/"))
         .replace("__PLANS_BOOTSTRAP_JSON__", json.dumps(plans_bootstrap, ensure_ascii=False).replace("</", "<\\/"))
     )

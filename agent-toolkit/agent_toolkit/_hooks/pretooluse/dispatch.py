@@ -139,6 +139,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
     _check_bash_atk_output_loss,
     _check_bash_option_after_terminator,
     _check_bash_process_kill_by_pattern,
+    _check_bash_process_loop_request,
     _check_bash_self_matching_pgrep,
     _check_bash_unquoted_heredoc_substitution,
     _check_read_predicate_stderr_discard,
@@ -509,7 +510,7 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
         return Decision()
     cwd_raw = payload.get("cwd", "")
     cwd = cwd_raw if isinstance(cwd_raw, str) else ""
-    if block := _check_bash_process_kill_by_pattern(command):
+    if block := _check_bash_process_kill_by_pattern(command) or _check_bash_process_loop_request(command):
         return Decision(block=block)
     warnings: list[str] = []
     if duplicate_subject := duplicate_autosquash_subject(command, cwd):

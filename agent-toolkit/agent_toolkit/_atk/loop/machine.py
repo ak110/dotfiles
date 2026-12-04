@@ -10,7 +10,6 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import re
-import typing
 from collections.abc import Callable, Sequence
 from typing import Any, cast
 
@@ -74,6 +73,20 @@ def lane_line(lane: m.Lane) -> m.LaneLine:
     return m.LaneLine(
         lane_id=lane.lane_id, repo=lane.repo, phase=lane.phase, since=lane.phase_since, wis=lane.wis, attempts=lane.attempts
     )
+
+
+def allowed_actions(state: m.LoopState) -> list[m.ActionKind]:
+    # 選定の再開と、レーンへの送信・一時停止は、選定とレーンの作用を実行する段（S4）で加える。 pyfltr: allow-comment
+    allowed: list[m.ActionKind] = ["set_priority", "submit_wi", "set_capacity_cap"]
+    if not state.selection_paused:
+        allowed.append("pause_selection")
+    if state.mode == "running":
+        allowed.append("abort")
+    if state.lanes:
+        allowed.append("abandon_lane")
+    if any(lane.phase is m.LanePhase.ESCALATED for lane in state.lanes.values()):
+        allowed.append("resume_lane")
+    return allowed
 
 
 def machine_checks(report: m.LaneReport, facts: m.ReportFacts) -> m.MachineChecks:
@@ -234,8 +247,22 @@ class _Work:
         if kind == "periodic":
             self.update(last_report_at=self.now)
 
-    def respond(self, request_id: str, status: str, text: str, judgment_id: str | None = None) -> None:
-        response = m.Response(request_id=request_id, at=self.now, status=cast(Any, status), text=text, judgment_id=judgment_id)
+    def respond(
+        self,
+        request_id: str,
+        status: str,
+        text: str,
+        judgment_id: str | None = None,
+        actions: Sequence[m.AppliedAction] = (),
+    ) -> None:
+        response = m.Response(
+            request_id=request_id,
+            at=self.now,
+            status=cast(Any, status),
+            text=text,
+            judgment_id=judgment_id,
+            actions=tuple(actions),
+        )
         self.emit(lambda effect_id: m.WriteResponse(effect_id=effect_id, response=response))
         self.update(requests={key: value for key, value in self.state.requests.items() if key != request_id})
 
@@ -300,7 +327,10 @@ class _Work:
             key=lambda r: (not r.urgent, r.at),
         )
         state = summary(self.state)
-        for request in waiting[: max(0, COMMENT_SLOTS - len(running))]:
+        allowed = allowed_actions(self.state)
+        free = max(0, COMMENT_SLOTS - len(running))
+        urgent = [r for r in waiting if r.urgent]
+        for request in [*urgent, *[r for r in waiting if not r.urgent][:free]]:
 
             def build(judgment_id: str, request: m.Request = request) -> m.CommentInput:
                 return m.CommentInput(
@@ -310,7 +340,7 @@ class _Work:
                     request=request,
                     report=None,
                     state=state,
-                    allowed_actions=list(typing.get_args(m.ActionKind)),
+                    allowed_actions=allowed,
                 )
 
             self.judge("comment", request.request_id, build)
@@ -519,8 +549,67 @@ def _resume(work: _Work, lane: m.Lane, phase: m.LanePhase) -> None:
 
 
 def _comment_result(work: _Work, pending: m.PendingJudgment, result: Any) -> None:
+    assert isinstance(pending.input, m.CommentInput)
+    quote = pending.input.request.body
     work.decide(pending, "ok", result.response)
-    work.respond(pending.subject, "handled", result.response, pending.judgment_id)
+    applied = [_apply_action(work, action) for action in result.actions if action.kind not in m.QUEUE_ACTIONS]
+    queue = tuple(action for action in result.actions if action.kind in m.QUEUE_ACTIONS)
+    if not queue:
+        work.respond(pending.subject, "handled", result.response, pending.judgment_id, applied)
+        return
+    work.emit(
+        lambda effect_id: m.ApplyActions(
+            effect_id=effect_id,
+            request_id=pending.subject,
+            judgment_id=pending.judgment_id,
+            text=result.response,
+            quote=quote,
+            applied=tuple(applied),
+            actions=queue,
+        )
+    )
+    work.update(requests={key: value for key, value in work.state.requests.items() if key != pending.subject})
+
+
+def _apply_action(work: _Work, action: Any) -> m.AppliedAction:
+    def done(detail: str, *, ok: bool = True) -> m.AppliedAction:
+        return m.AppliedAction(kind=action.kind, ok=ok, detail=detail)
+
+    if action.kind == "pause_selection":
+        work.update(selection_paused=True)
+        return done("新しい選定を止めた")
+    if action.kind == "set_capacity_cap":
+        work.update(capacity=work.state.capacity.model_copy(update={"cap": action.max, "changed_at": work.now}))
+        return done("並行レーン数の上限を外した" if action.max is None else f"並行レーン数の上限を{action.max}にした")
+    if action.kind == "abort":
+        if work.state.mode != "running":
+            return done("中断の要求中か停止済みのため、何もしない", ok=False)
+        work.update(mode="draining")
+        return done("新しい選定を止め、統合中のレーンと公開の終了を待って停止する")
+    lane = work.state.lanes.get(getattr(action, "lane_id", ""))
+    if lane is None:
+        return done(f"レーン{getattr(action, 'lane_id', '')}が無い", ok=False)
+    if action.kind == "abandon_lane":
+        work.close(lane, "returned")
+        return done(f"{lane.lane_id}を打ち切り、WIを返した")
+    if action.kind == "resume_lane" and lane.phase is m.LanePhase.ESCALATED and lane.resume_phase is not None:
+        _resume(work, lane, lane.resume_phase)
+        return done(f"{lane.lane_id}を{lane.resume_phase}から再開した")
+    return done(f"{action.kind}は{lane.lane_id}の今の相（{lane.phase}）では適用できない", ok=False)
+
+
+def _actions_finished(work: _Work, effect: m.ApplyActions, body: m.EffectFinished) -> None:
+    try:
+        results = _APPLIED.validate_json(body.detail) if body.ok else []
+    except pydantic.ValidationError:
+        results = []
+    if not results:
+        results = [
+            m.AppliedAction(kind=action.kind, ok=False, detail=body.detail[:300] or "結果不明") for action in effect.actions
+        ]
+    actions = [*effect.applied, *results]
+    status = "handled" if all(action.ok for action in actions) else "failed"
+    work.respond(effect.request_id, status, effect.text, effect.judgment_id, actions)
 
 
 def _effect_started(work: _Work, body: m.EffectStarted) -> None:
@@ -541,6 +630,9 @@ def _effect_finished(work: _Work, body: m.EffectFinished) -> None:
         outbox={key: value for key, value in work.state.outbox.items() if key != body.effect_id},
         inflight={key: value for key, value in work.state.inflight.items() if key != body.effect_id},
     )
+    if isinstance(effect, m.ApplyActions):
+        _actions_finished(work, effect, body)
+        return
     if isinstance(effect, m.StartJudgment):
         if not body.ok and (pending := work.state.judgments.get(effect.input.judgment_id)):
             work.update(judgments={k: v for k, v in work.state.judgments.items() if k != pending.judgment_id})
@@ -581,6 +673,7 @@ def _lane_effect_ok(work: _Work, lane: m.Lane, effect: Any, detail: str) -> None
         work.maybe_select()
 
 
+_APPLIED = pydantic.TypeAdapter(list[m.AppliedAction])
 _HANDLERS: dict[str, Callable[[_Work, Any], None]] = {
     "run_started": _run_started,
     "observed": _observed,

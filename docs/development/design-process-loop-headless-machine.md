@@ -120,7 +120,7 @@ Action = (
     | MessageLane      # {lane_id, text}
     | PauseSelection | ResumeSelection
     | SetCapacityCap   # {max: int | None}
-    | SubmitWi         # {text}。atk wi submitで起票し、本文にコメントの原文を引用する
+    | SubmitWi         # {repo, title, text, done}。atk wi addで起票し、本文にコメントの原文を引用する
     | Abort
 )
 ```
@@ -169,14 +169,14 @@ class Capacity:
 ## serveの画面とルート
 
 画面`process-loop`を既存の画面と同じ形（`static/index.html`の`section`、`static/process_loop.js`、`registerScreen`）で加える。
+画面は状態と報告を、前面にある間は2秒、裏にある間は30秒ごとに取り直す（`agents`の画面と同じ）。
 
 | ルート | 働き |
 | --- | --- |
 | `GET /process-loop` | 画面を初期画面にした`index.html` |
-| `GET /api/process-loop/state` | `state.json`の要約と稼働状態（ロック保持者のPID、最後の周期の時刻） |
+| `GET /api/process-loop/state` | `state.json`の要約と稼働状態（`runner.json`のプロセス識別の生存と、最後の周期の時刻） |
 | `GET /api/process-loop/reports?before=<report_id>&limit=20` | 報告と、その報告への要求と処置の組 |
 | `POST /api/process-loop/requests` | `{kind, report_id, body, urgent}`を受付箱へ排他作成し、`{request_id}`を201で返す |
-| SSE `/api/events`の話題`process-loop` | `reports/`・`responses/`・`state.json`の変化を画面へ送る |
 
 - 上部に稼働状態（最後の周期から5分を超えたら停止の表示）、容量と理由、中断の操作を置く。
 - 報告を新しい順に並べ、各報告にレーンの表、判断の要約、エスカレーションの問いを示す。
