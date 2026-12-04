@@ -187,6 +187,15 @@ def input_contract_body(task_document: pathlib.Path) -> str:
                 line = prefix
             line += ("、" if line != prefix else "") + token
         lines.append(line)
+    lines.extend(("", "- 定型の継続指示（`send_message`）:"))
+    for item in declaration.continuations:
+        required = "、".join(f"`{name}`" for name in item.required) or "なし"
+        optional = "、".join(f"`{name}`" for name in item.optional) or "なし"
+        lines.extend((f"  - `{item.instruction}`", f"    - 必須: {required}", f"    - 任意: {optional}"))
+    if not declaration.continuations:
+        lines.append("  - この役割自身への定型の継続指示はない。")
+        if continuation is None:
+            lines.append("  - 再依頼は`prompt`で送り、初回の入力を再掲しない。")
     start, end = "<!-- caller-input:start -->", "<!-- caller-input:end -->"
     counts = text.splitlines().count(start), text.splitlines().count(end)
     if counts == (0, 0):

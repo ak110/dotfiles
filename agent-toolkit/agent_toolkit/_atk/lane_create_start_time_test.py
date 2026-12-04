@@ -5,7 +5,7 @@ import pytest
 
 from agent_toolkit._atk import lane, lane_create
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_support import _invoke
+from agent_toolkit._testing.lane_support import _invoke, _selection
 
 
 def test_lane_create_records_time_and_fills_legacy_record_without_resetting_ready_lane(
@@ -14,7 +14,7 @@ def test_lane_create_records_time_and_fills_legacy_record_without_resetting_read
     monkeypatch.setenv(lane.SESSION_ENV, "lane-start-time")
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     selected = tmp_path / "selection.yaml"
-    selected.write_text("レーン順序: []\nレーン上限の候補数: 11\n", encoding="utf-8")
+    _selection(selected, integrated=False)
     first_time = "2026-12-03T09:00:00+09:00"
     second_time = "2026-12-03T09:10:00+09:00"
     legacy_time = "2026-12-03T09:20:00+09:00"

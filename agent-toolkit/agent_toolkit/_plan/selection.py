@@ -22,10 +22,7 @@ LANE_CANDIDATE_COUNT_KEY = "レーン上限の候補数"
 LANE_COSTS_KEY = "レーンの所要時間"
 RATIONALE_KEY = "根拠"
 MODEL_TYPES_KEY = "担当モデル"
-DETAIL_REQUIREMENT_KEY = "詳細化要否"
-DETAIL_REQUIRED = "詳細化あり"
-DETAIL_NOT_REQUIRED = "詳細化なし"
-_LEGACY_PLAN_REQUIREMENT_KEY = "計画要否"
+DEPRECATED_DETAIL_KEYS = frozenset({"詳細化要否", "計画要否"})
 STAGE_KEY = "段階"
 PRIOR_LANES_KEY = "先行レーン"
 START_DEPENDENCIES_KEY = "着手前に必要なレーン"
@@ -81,7 +78,7 @@ def replace_working_resume_path(value: object, source: pathlib.Path, saved: path
     return value[: match.start(1)] + str(saved) + value[match.end(1) :]
 
 
-DEPRECATED_DECISION_KEYS: typing.Final[frozenset[str]] = frozenset(
+DEPRECATED_DECISION_KEYS: typing.Final[frozenset[str]] = DEPRECATED_DETAIL_KEYS | frozenset(
     {
         "書込対象",
         "write_files",
@@ -288,7 +285,8 @@ def decisions(selection: object) -> list[object] | None:
     normalized = [_normalize(item, _LEGACY_DECISION_KEYS) for item in items]
     for item in normalized:
         if isinstance(item, dict):
-            item.pop(_LEGACY_PLAN_REQUIREMENT_KEY, None)
+            for key in DEPRECATED_DETAIL_KEYS:
+                item.pop(key, None)
     return normalized
 
 

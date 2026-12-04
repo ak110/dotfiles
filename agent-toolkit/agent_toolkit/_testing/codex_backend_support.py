@@ -12,7 +12,6 @@ from typing import Any
 
 import psutil
 import pytest
-import yaml
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import codex as subject
@@ -23,6 +22,7 @@ from agent_toolkit._atk import lane
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import codex_app_server_support, git_repository
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, install_backend
+from agent_toolkit._testing.lane_integration_support import _integration_selection
 
 # 試験が観測する内部境界を準備する。
 # pylint: disable=protected-access
@@ -257,10 +257,7 @@ def _create_integrated_lane(
     monkeypatch.setattr(lane, "get_wait_timeout", lambda _bucket: 5.0)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     selected = tmp_path / "selection.yaml"
-    selected.write_text(
-        yaml.safe_dump({"レーンの所要時間": [{"レーン": "lane-01", "統合状態": "統合済み"}]}, allow_unicode=True),
-        encoding="utf-8",
-    )
+    _integration_selection(selected, monkeypatch, repo, integrated=True)
     code, record, stderr = _invoke_lane(
         capsys,
         "create",

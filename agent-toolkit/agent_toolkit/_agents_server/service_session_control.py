@@ -469,6 +469,8 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
             if transfer is not None:
                 manager = await scopes.enter_async_context(self.managers.scope(params, transfer=transfer))
             parent = next(key for key, item in self.managers.conversations.items() if item.manager is manager)
+            if params.name == "send_message":
+                _LOG.info("MCP send_messageの親会話を確定: connection_id=%s parent=%s", caller.connection_id, parent)
             arguments = params.arguments or {}
             identifier = arguments.get("session_id")
             predecessor = arguments.get("handoff_from") if params.name == "start" else None

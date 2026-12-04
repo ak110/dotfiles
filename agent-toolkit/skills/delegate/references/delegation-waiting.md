@@ -83,6 +83,8 @@ host-codexスキルの「agents_serverの起動」で`started`の`session_id`を
 1. `atk agents wait --help`の行の形式と待機の成立条件に従い、先頭の`次の操作:`を同じ行の`session_id`と組にして読む。
    回収行は`label`で、保存runは`session_id`で依頼を識別し、該当する`error`と`next_action`を全文から読む。
    既回収の`awaiting_reply`行は`session_id`で依頼を識別し、結果の再回収をせず`next_action`に従う。
+   返信を意図して保留する時は、work-contractの「引き継ぎ記録」に従い、理由と再開条件を1回書く。
+   Stopの応答待ちの警告は同じ委譲先の同じターンの返却に1回だけ届き、新しい返却では再び届く。
 2. 本文は終了行の`agent_message_path`のファイルにある。
    要約に本文が無い時、後のターンで読み直す時、他の担当へ渡す時は、このファイルを直接読む。
 3. 終了コード3と`status: running`は未終了を示し、同じコマンドを再発行して待機を続ける。

@@ -26,7 +26,7 @@ GitHub Copilotの指摘とDependabotのアラートを、選定と並行して�
 ```
 
 <!-- input-contract:copilot-review-audit:start -->
-<!-- 生成元: skills/delegate/roles/copilot-review-audit.subagent.mdのrequired_inputs・optional_inputs。手動編集しない。 -->
+<!-- 生成元: skills/delegate/roles/copilot-review-audit.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
 役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
 起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
@@ -36,6 +36,10 @@ GitHub Copilotの指摘とDependabotのアラートを、選定と並行して�
 全体作業契約の絶対パスは`extra_params`の外の`whole_contract_path`に渡す。
 
 - 必須入力名: `pending取得結果`、`引き継ぎ記録先`
+
+- 定型の継続指示（`send_message`）:
+  - この役割自身への定型の継続指示はない。
+  - 再依頼は`prompt`で送り、初回の入力を再掲しない。
 
 <!-- input-contract:copilot-review-audit:end -->
 
