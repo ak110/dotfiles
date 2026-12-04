@@ -1,0 +1,93 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from agent_toolkit._common import context_policy, context_usage_record
+
+_SESSION = "1b143aeb-6e14-4cf0-b93e-344932d8a4a8"
+
+
+def _sample(engine: str, tokens: int) -> dict:
+    if engine == "claude":
+        return {
+            "type": "assistant",
+            "sessionId": _SESSION,
+            "message": {"usage": {"input_tokens": 1, "cache_read_input_tokens": tokens - 2, "output_tokens": 1}},
+        }
+    return {
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {"total_tokens": 2_000_000},
+                "last_token_usage": {"input_tokens": tokens - 1, "cached_input_tokens": tokens - 2, "output_tokens": 1},
+            },
+        },
+    }
+
+
+def _append(path: Path, *entries: dict) -> None:
+    with path.open("a", encoding="utf-8") as stream:
+        for entry in entries:
+            stream.write(json.dumps(entry) + "\n")
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+def test_uses_current_usage_not_cumulative_or_before_compaction(tmp_path: Path, engine: str) -> None:
+    path = tmp_path / (f"{_SESSION}.jsonl" if engine == "claude" else f"rollout-1-{_SESSION}.jsonl")
+    boundary = context_policy.BOUNDARY_TOKENS
+    for offset in (-1, 0, 1):
+        _append(path, _sample(engine, boundary + offset))
+        usage = context_usage_record.context_usage(_SESSION, engine, str(path))
+        assert usage.tokens == boundary + offset
+        assert context_policy.boundary_due(usage.tokens) == (offset > 0)
+    marker = {"type": "system", "subtype": "compact_boundary"} if engine == "claude" else {"type": "compacted"}
+    _append(path, marker)
+    result = context_usage_record.context_usage(_SESSION, engine, str(path))
+    assert result.tokens is None and result.compacted_at > 0
+    _append(path, _sample(engine, 18_000), {"type": "user"})
+    assert context_usage_record.context_usage(_SESSION, engine, str(path)) == (18_000, result.compacted_at)
+
+
+def test_requires_correct_transcript_and_does_not_use_other_claude_conversations(tmp_path: Path) -> None:
+    sample = _sample("claude", 99_000)
+    path = tmp_path / f"{_SESSION}.jsonl"
+    _append(
+        path, sample, {**_sample("claude", 400_000), "sessionId": "other"}, {**_sample("claude", 450_000), "isSidechain": True}
+    )
+    assert context_usage_record.context_usage(_SESSION, "claude", str(path)).tokens == 99_000
+    assert context_usage_record.context_usage("other", "claude", str(path)).tokens is None
+    assert context_usage_record.context_usage(_SESSION, "agy", str(path)).tokens is None
+    assert context_usage_record.context_usage(_SESSION, "claude", path.name).tokens is None
+
+
+def test_codex_response_usage_precedes_later_token_count(tmp_path: Path) -> None:
+    path = tmp_path / f"rollout-1-{_SESSION}.jsonl"
+    response = {
+        "type": "token_usage_record",
+        "payload": {
+            "session_id": _SESSION,
+            "usage": {"input_tokens": 390_000, "cached_input_tokens": 200_000, "output_tokens": 12},
+            "thread_token_usage": {"total_tokens": 2_000_000},
+        },
+    }
+    _append(path, _sample("codex", 18_000), response, {"type": "event_msg", "payload": {"type": "item_completed"}})
+    assert context_usage_record.context_usage(_SESSION, "codex", str(path)).tokens == 390_012
+    _append(path, {"type": "compacted"})
+    assert context_usage_record.context_usage(_SESSION, "codex", str(path)).tokens is None
+
+
+def test_returns_unmeasured_when_latest_record_is_incomplete(tmp_path: Path) -> None:
+    path = tmp_path / f"rollout-1-{_SESSION}.jsonl"
+    _append(path, _sample("codex", 440_000), {"type": "event_msg", "payload": {"type": "token_count", "info": {}}})
+    assert context_usage_record.context_usage(_SESSION, "codex", str(path)).tokens is None
+
+
+def test_codex_hook_requires_current_rollout_turn(tmp_path: Path) -> None:
+    path = tmp_path / f"rollout-1-{_SESSION}.jsonl"
+    _append(path, {"type": "turn_context", "payload": {"turn_id": "parent"}}, _sample("codex", 390_100))
+    assert context_usage_record.context_usage(_SESSION, "codex", str(path), codex_turn_id="parent").tokens == 390_100
+    assert context_usage_record.context_usage(_SESSION, "codex", str(path), codex_turn_id="child").tokens is None
+    _append(path, {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "new"}})
+    assert context_usage_record.context_usage(_SESSION, "codex", str(path), codex_turn_id="parent").tokens is None

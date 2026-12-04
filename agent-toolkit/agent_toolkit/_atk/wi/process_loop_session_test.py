@@ -14,8 +14,8 @@ from agent_toolkit._atk.wi import process_loop as _process_loop
 from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_log, process_loop_session_argv
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
+from agent_toolkit._common import context_policy, process_loop_session
 from agent_toolkit._common import inherited_venv as _inherited_venv
-from agent_toolkit._common import process_loop_session
 from agent_toolkit._testing.process_loop_session_support import _isolate_process_loop_commands as _isolate_process_loop_commands
 
 
@@ -70,12 +70,13 @@ class TestProcessLoopPromptAndEnv:
 
     @pytest.mark.parametrize("orchestrator", ["claude", "codex", "agy"])
     @pytest.mark.parametrize("resume", [None, "saved-session"])
+    @pytest.mark.parametrize("once", [False, True])
     def test_process_loop_prompt_uses_host_specific_argv(
-        self, tmp_path: pathlib.Path, orchestrator: str, resume: str | None
+        self, tmp_path: pathlib.Path, orchestrator: str, resume: str | None, once: bool
     ) -> None:
         prompt = _pl_session.build_process_loop_prompt()
         argv, _, _ = process_loop_session_argv.build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
-            argparse.Namespace(resume=resume),
+            argparse.Namespace(resume=resume, supports_rotation=True, once=once),
             prompt,
             dict(os.environ),
             orchestrator=orchestrator,
@@ -87,6 +88,14 @@ class TestProcessLoopPromptAndEnv:
         assert argv[-1].startswith('<atk-auto source="process-loop" kind="goal">')
         assert "作業`process-loop`" in argv[-1]
         assert "/goal" not in argv[-1]
+        limit = str(context_policy.HOST_FALLBACK_TOKENS)
+        claude_override = "--autocompact"
+        codex_override = f"model_auto_compact_token_limit={limit}"
+        if orchestrator == "claude" and not once:
+            assert argv[argv.index(claude_override) + 1] == limit
+        else:
+            assert claude_override not in argv
+        assert (codex_override in argv) == (orchestrator == "codex" and not once)
         assert ("--no-daemon" in argv) == (orchestrator == "codex")
 
     def test_prompt_does_not_inject_publish_destination(self) -> None:

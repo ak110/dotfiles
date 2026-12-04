@@ -36,6 +36,7 @@ SCRIPT_PATHS = {
     "termination-evidence": pathlib.Path("agent_toolkit/_hooks/termination_evidence.py"),
     "multi-turn-trials": pathlib.Path("skills/atk-mode/scripts/multi_turn_trials.py"),
     "record-stall-detection": pathlib.Path("skills/atk-mode/scripts/record_stall_detection.py"),
+    "context-boundary": pathlib.Path("skills/atk-mode/scripts/context_boundary_status.py"),
     "wait-compaction-context": pathlib.Path("skills/atk-mode/scripts/wait_compaction_context.py"),
     "session-review-evidence": pathlib.Path("skills/atk-mode/scripts/session_review_evidence.py"),
     "warning-count": pathlib.Path("skills/atk-mode/scripts/session_evidence_warn.py"),
