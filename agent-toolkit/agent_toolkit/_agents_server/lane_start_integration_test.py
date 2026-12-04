@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import pathlib
+
+import pytest
+import yaml
+
+from agent_toolkit._agents_server import mcp_tools, progress_evidence
+from agent_toolkit._agents_server.launch_requests_materials import prepare_lane_owner_inputs
+from agent_toolkit._atk import lane_create, run_script
+from agent_toolkit._common import session_registry, task_documents
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.agents_server_support import _manager_with_fake, _recording_candidates
+from agent_toolkit._testing.lane_integration_support import (
+    _cleanup_integration_manifest,
+    _integration_args,
+    _integration_selection,
+)
+from agent_toolkit._testing.lane_support import _create, _create_args, _invoke, _selection
+
+
+@pytest.mark.cpu_limit(
+    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.137秒。"
+)
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_reopen_existing_wi_refreshes_same_lane_and_finalizes_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first_time = "2000-01-01T00:00:00+00:00"
+    next_time = "2000-01-02T00:00:00+00:00"
+    monkeypatch.setattr(lane_create, "_initial_launch_time", lambda: first_time)
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys, "--prepare-launch")
+    assert record["lane_started_at"] == first_time
+
+    launch_input = {
+        "担当種別": "レーン担当",
+        "所有登録": record["record_path"],
+        "書込担当一覧": "[]",
+        "レーン識別子": record["lane"],
+        "統合先worktree": str(repo),
+        "統合先branch": record["base_branch"],
+    }
+    role = pathlib.Path("exec.subagent.md")
+    handoff = tmp_path / "handoff.md"
+    handoff.write_text("# 交代対照\n", encoding="utf-8")
+    launch_input["引き継ぎ記録先"] = str(handoff)
+    launch_input["選定結果の出力先ファイル"] = str(selected)
+    worktree = pathlib.Path(record["worktree"])
+    _recording_candidates(monkeypatch)
+
+    async with _manager_with_fake("codex") as (manager, _):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+
+        async def delivered_by_separate_start() -> tuple[str, dict[str, str]]:
+            started = await mcp_tools.start(str(worktree), subagent_md_path="exec", extra_params=launch_input)
+            session = manager.sessions[started["session_id"]]
+            assert session.start_request is not None
+            delivered = task_documents.task_prompt_inputs(session.start_request.prompt)
+            assert delivered["レーン開始時刻"] == first_time
+            return session.session_id, delivered
+
+        first_session, first_inputs = await delivered_by_separate_start()
+        foreign = git_repository.init_repository(tmp_path / "foreign", initial_branch="main", commit_message="別リポジトリ")
+        record_path = pathlib.Path(record["record_path"])
+        before_reject = record_path.read_bytes()
+        with pytest.raises(ActionableError, match="Git共通ディレクトリ・統合先branchと一致しない"):
+            prepare_lane_owner_inputs(role, {**launch_input, "統合先worktree": str(foreign)})
+        assert record_path.read_bytes() == before_reject
+        monkeypatch.setattr(lane_create, "_initial_launch_time", lambda: next_time)
+        code, restarted, stderr = _invoke(capsys, *_create_args(repo, selected), "--prepare-launch")
+        assert code == 0 and restarted["lane_started_at"] == first_time, stderr
+        assert prepare_lane_owner_inputs(role, launch_input)["レーン開始時刻"] == first_time
+        _integration_selection(selected, monkeypatch, repo)
+        manifest = _cleanup_integration_manifest(tmp_path, handoff_text="再開の証拠")
+        resumed_session, delivered = await delivered_by_separate_start()
+        assert resumed_session != first_session
+        info = session_registry.ResumeInfo(
+            engine="codex",
+            cwd=str(worktree),
+            model=None,
+            effort=None,
+            model_type=None,
+            launch_kind="delegate",
+            turn_seq=1,
+            status="running",
+        )
+
+        def check_progress(inputs: dict[str, str]) -> None:
+            evidence = progress_evidence._current_lane(
+                info, inputs, tmp_path, lambda _root, path: yaml.safe_load(pathlib.Path(path).read_bytes())
+            )
+            assert evidence is not None
+            assert evidence.selected_by == {"20261023-000000-001.md": datetime.datetime.fromisoformat(first_time).timestamp()}
+
+        check_progress(first_inputs)
+        check_progress(delivered)
+        manifest_value = json.loads(manifest.read_text(encoding="utf-8"))
+        manifest_value["lane_started_at"] = delivered["レーン開始時刻"]
+        manifest.write_text(json.dumps(manifest_value), encoding="utf-8")
+        (worktree / "first").write_text("最初の成果", encoding="utf-8")
+        first = git_repository.commit_all(worktree, "最初の成果")
+        code, initial, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, first))
+        assert code == 0 and initial["phase"] == "finalized", stderr
+        original = yaml.safe_load(selected.read_text(encoding="utf-8"))["初回配分"]
+        (repo / "other-lane").write_text("他レーンの成果", encoding="utf-8")
+        advanced = git_repository.commit_all(repo, "他レーンの成果")
+        args = [str(selected), "--reopen-wi", "20261023-000000-001.md", "--output", str(selected), "--work-dir", str(repo)]
+        assert run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=args)) == 0
+        capsys.readouterr()
+        code, reused, stderr = _invoke(capsys, *_create_args(repo, selected), "--prepare-launch")
+        assert reused["lane_started_at"] == first_time
+        assert prepare_lane_owner_inputs(role, launch_input)["レーン開始時刻"] == first_time
+        assert code == 0 and reused["worktree"] == record["worktree"] and reused["branch"] == record["branch"], stderr
+        assert git_repository.git_output(worktree, "rev-parse", "HEAD") == advanced
+        assert (worktree / "other-lane").read_text(encoding="utf-8") == "他レーンの成果"
+        integration_session, integrated_inputs = await delivered_by_separate_start()
+        assert integration_session not in {first_session, resumed_session}
+        check_progress(integrated_inputs)
+        manifest_value["lane_started_at"] = integrated_inputs["レーン開始時刻"]
+        manifest.write_text(json.dumps(manifest_value), encoding="utf-8")
+        (worktree / "second").write_text("再開後の成果", encoding="utf-8")
+        second = git_repository.commit_all(worktree, "再開後の成果")
+        code, final, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, second))
+        assert code == 0 and final["phase"] == "finalized" and final["integrated_head"] == second, stderr
+        values = final["finalization_values"]
+        elapsed = datetime.datetime.fromisoformat(values["completed_at"]) - datetime.datetime.fromisoformat(first_time)
+        assert int(values["lane_seconds"]) == int(elapsed.total_seconds())
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == second
+        document = yaml.safe_load(selected.read_text(encoding="utf-8"))
+        assert document["初回配分"] == original and document["レーンの所要時間"][0]["統合状態"] == "統合済み"
+
+        assert run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=args)) == 0
+        capsys.readouterr()
+        code, repeated, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, second))
+        assert code == 0 and repeated["phase"] == "finalized", stderr
+        assert yaml.safe_load(selected.read_text(encoding="utf-8"))["レーンの所要時間"][0]["統合状態"] == "統合済み"
+
+        another_selection = tmp_path / "another-selection.yaml"
+        _selection(another_selection, integrated=False)
+        code, next_run, stderr = _invoke(capsys, *_create_args(repo, another_selection), "--prepare-launch")
+        assert code == 0 and next_run["lane_started_at"] == next_time, stderr
+        assert prepare_lane_owner_inputs(role, launch_input)["レーン開始時刻"] == next_time

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import collections
+import hashlib
 import itertools
 import json
 import pathlib
@@ -25,17 +26,12 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def _saved_plan(
-    notes: pathlib.Path,
-    lane: str,
-    reference: object,
-    priors: Sequence[pathlib.Path],
-) -> tuple[int, str]:
+def _plan_path(lane: str, reference: object) -> pathlib.PurePosixPath:
     if not isinstance(reference, dict):
         raise ValueError("先行計画の保存参照がない")
-    relative, revision = reference.get("plan"), reference.get("revision")
-    if not isinstance(relative, str) or not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
-        raise ValueError("先行計画の保存先と完全なcommit OIDを指定する")
+    relative = reference.get("plan")
+    if not isinstance(relative, str):
+        raise ValueError("引継ぎの計画の保存先を指定する")
     path = pathlib.PurePosixPath(relative)
     lane_suffix = re.escape(lane.removeprefix("lane-"))
     if (
@@ -46,17 +42,71 @@ def _saved_plan(
         or not re.fullmatch(rf"[0-9]{{2}}-[0-9]{{4}}_process-wi_レーン{lane_suffix}(?:-[0-9a-f]{{4}})?\.md", path.name)
     ):
         raise ValueError(f"選定レーンの先行計画の保存先ではない: {relative}")
+    return path
+
+
+def _saved_plan(
+    notes: pathlib.Path,
+    lane: str,
+    reference: object,
+    priors: Sequence[pathlib.Path],
+    *,
+    allow_digest: bool = False,
+) -> tuple[int, str]:
+    path = _plan_path(lane, reference)
+    assert isinstance(reference, dict)
+    relative = path.as_posix()
+    revision = reference.get("revision")
+    digest = _after_digest(reference) if allow_digest else None
     code, created = _git(notes, "log", "--full-history", "--diff-filter=A", "--format=%H", "HEAD", "--", relative)
-    if code or created.splitlines() != [revision.encode("ascii")]:
+    added = created.splitlines()
+    if digest is not None and not code and len(added) == 1:
+        revision = added[0].decode("ascii")
+    if (
+        not isinstance(revision, str)
+        or not re.fullmatch(r"[0-9a-f]{40}", revision)
+        or code
+        or added != [revision.encode("ascii")]
+    ):
         raise ValueError(f"先行計画を作成した保存版と一致しない: {revision}:{relative}")
     code, saved = _git(notes, "show", f"{revision}:{relative}")
     if code:
         raise ValueError(f"先行計画の保存版を確認できない: {revision}:{relative}")
+    if digest is not None and _digest(saved) != digest:
+        raise ValueError(f"独立検収時の本文と追加時の保存版が一致しない: {revision}:{relative}")
     source = notes.joinpath(*path.parts).resolve()
     matches = [index for index, prior in enumerate(priors) if prior.resolve() == source]
     if len(matches) != 1 or priors[matches[0]].read_bytes().replace(b"\r\n", b"\n") != saved.replace(b"\r\n", b"\n"):
         raise ValueError(f"先行計画の入力を保存版と一意に照合できない: {revision}:{relative}")
     return matches[0], revision
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def _after_digest(reference: object) -> str | None:
+    if not isinstance(reference, dict) or "sha256" not in reference:
+        return None
+    digest = reference["sha256"]
+    if "revision" in reference or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("補う計画には独立検収時の本文SHA-256だけを指定する")
+    return digest
+
+
+def _check_draft(notes: pathlib.Path, lane: str, main: pathlib.Path, after: object, digest: str) -> None:
+    path = _plan_path(lane, after)
+    directory, working, saved = locations.locate_plan_input(main, private_notes=notes)
+    when = locations.file_birth_date(main)
+    if (
+        saved
+        or directory != path.parts[0]
+        or working.parts != (path.name,)
+        or path.parts[1:3] != (when.strftime("%Y"), when.strftime("%m"))
+        or (notes / path).exists()
+        or _digest(main.read_bytes()) != digest
+    ):
+        raise ValueError(f"独立検収した補う計画の保存予定先または本文と一致しない: {main}")
 
 
 def _approval_rows(main: pathlib.Path, lane: str) -> list[dict[str, object]]:
@@ -96,10 +146,15 @@ def resolved_wis(
     current_names: set[str],
     lane: str,
     private_notes: pathlib.Path | str | None,
+    *,
+    current_counts: Mapping[str, int] | None = None,
+    current_members: Mapping[pathlib.Path, frozenset[str]] | None = None,
+    starting_wis: frozenset[str] = frozenset(),
 ) -> tuple[set[str], list[str]]:
     errors: list[str] = []
     notes = locations.private_notes_root(private_notes)
     edges: dict[str, set[tuple[int, int]]] = collections.defaultdict(set)
+    drafts: set[str] = set()
     for main in (*priors, *plan_paths):
         record = main.with_name(bundle_kinds.PRIOR_HANDOFFS.name_for(main.stem))
         if not record.exists():
@@ -117,8 +172,25 @@ def resolved_wis(
                     raise ValueError("引継ぎの行を読めない")
                 wi = _confirm_review(row, review)
                 before, before_rev = _saved_plan(notes, lane, row.get("before"), priors)
-                after, after_rev = _saved_plan(notes, lane, row.get("after"), priors)
                 indices = occurrences.get(wi, [])
+                after_ref = row.get("after")
+                digest = _after_digest(after_ref)
+                if digest is not None and main in plan_paths:
+                    if (
+                        wi not in starting_wis
+                        or (current_counts or {}).get(wi) != 1
+                        or wi not in (current_members or {}).get(main, ())
+                        or not indices
+                        or before != indices[-1]
+                        or wi in drafts
+                    ):
+                        raise ValueError(f"着手したWIの最終先行計画と、補う計画の対応が一意ではない: {wi}")
+                    _check_draft(notes, lane, main, after_ref, digest)
+                    drafts.add(wi)
+                    continue
+                after, after_rev = _saved_plan(notes, lane, after_ref, priors, allow_digest=True)
+                if digest is not None and main.resolve() != priors[after].resolve():
+                    raise ValueError(f"補う計画と同じ保存束に引き継ぎ記録がない: {wi}")
                 if (
                     (before, after) not in itertools.pairwise(indices)
                     or before >= after
@@ -134,6 +206,8 @@ def resolved_wis(
     if errors:
         return set(), errors
     resolved = {
-        wi for wi, pairs in edges.items() if wi not in current_names and pairs == set(itertools.pairwise(occurrences[wi]))
+        wi
+        for wi in (set(edges) | drafts)
+        if (wi not in current_names or wi in drafts) and edges.get(wi, set()) == set(itertools.pairwise(occurrences[wi]))
     }
     return resolved, []

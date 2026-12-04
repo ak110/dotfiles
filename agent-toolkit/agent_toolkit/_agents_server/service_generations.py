@@ -23,19 +23,21 @@ class GenerationRegistry:
     def _locked(self, *, write: bool = True) -> AbstractContextManager[dict[str, Any]]:
         return agents_generation_index.locked_index(self.directory, write=write)
 
-    def reserve(self, generation: str, root: pathlib.Path, version: str) -> dict[str, Any]:
+    def reserve(self, generation: str, root: pathlib.Path, version: str, *, for_update: bool = False) -> dict[str, Any]:
         with self._locked() as data:
             entries = data["generations"]
             current = entries.get(data["current"])
             if not _allowed_reader(data, version):
-                if current is not None and _allowed_reader(data, current["version"]):
+                if not for_update and current is not None and _allowed_reader(data, current["version"]):
                     return dict(current)
                 raise ValueError(
                     "設定の移行後は旧バージョンの管理サービスを起動できません。新しいバージョンから再接続してください"
                 )
+            requested = agents_generation_index.version_tuple(version)
+            accepted = agents_generation_index.version_tuple(current["version"]) if current else ()
+            if for_update and accepted > requested:
+                raise ValueError(f"現在の受付より古い版は公開できません: generation={generation}")
             if generation not in entries:
-                requested = agents_generation_index.version_tuple(version)
-                accepted = agents_generation_index.version_tuple(current["version"]) if current else ()
                 if accepted > requested:
                     return dict(current)
                 entries[generation] = {
@@ -47,7 +49,16 @@ class GenerationRegistry:
                 }
                 data["next_epoch"] += 1
             entry = entries[generation]
+            if for_update and entry.get("retired"):
+                raise ValueError(f"退役した候補は更新で公開できません: generation={generation}")
             if current is not None and current["epoch"] > entry["epoch"]:
+                if for_update:
+                    if entry.get("process") or entry.get("ready"):
+                        raise ValueError(f"公開済みの受付を旧候補へ戻せません: generation={generation}")
+                    # pyfltr: allow-comment 公開延期後の再試行で、古い予約順だけを理由に指定版が選ばれないのを防ぐ。
+                    entry["epoch"] = data["next_epoch"]
+                    data["next_epoch"] += 1
+                    return dict(entry)
                 return dict(current)
             return dict(entry)
 

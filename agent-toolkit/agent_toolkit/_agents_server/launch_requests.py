@@ -31,7 +31,7 @@ from agent_toolkit._agents_server.launch_requests_inputs import (
     with_startup_documents,
     wrap_delivery_body,
 )
-from agent_toolkit._agents_server.launch_requests_materials import prepare_reader_materials
+from agent_toolkit._agents_server.launch_requests_materials import prepare_lane_owner_inputs, prepare_reader_materials
 from agent_toolkit._agents_server.launch_requests_preflight import (
     PREFLIGHT_COMMANDS,
     _check_plugin_commands_sync,
@@ -545,8 +545,14 @@ def task_document_inputs(subagent_md_path: str) -> dict[str, Any]:
     }
 
 
-def builtin_task_prompt(subagent_md_path: str, extra_params: Mapping[str, str]) -> str:
+def task_start_inputs(subagent_md_path: str, params: Mapping[str, str], cwd: str) -> dict[str, str]:
+    document = resolve_task_document_path(subagent_md_path).resolve()
+    return dict(prepare_lane_owner_inputs(document, params, launch_cwd=cwd))
+
+
+def builtin_task_prompt(subagent_md_path: str, extra_params: Mapping[str, str], *, cwd: str | None = None) -> str:
     document = resolve_task_document_path(subagent_md_path)
+    extra_params = prepare_lane_owner_inputs(document, extra_params, launch_cwd=cwd)
     warning = _validate_required_prompt_inputs(document, extra_params)
     if warning is not None:
         _LOG.warning("%s", warning)
@@ -810,6 +816,7 @@ def task_document_request(
             handoff_path = _default_handoff_path(launcher_session_id)
             if handoff_path is not None:
                 extra_params = {**extra_params, _HANDOFF_INPUT_NAME: f"{handoff_path}（新規）"}
+        extra_params = prepare_lane_owner_inputs(task_document, extra_params)
         check_declared_inputs(task_document, declaration, extra_params)
         _check_add_wi_destinations(task_document, extra_params)
 

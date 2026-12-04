@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
     retained_results,
     service_context,
     service_handoff,
+    service_rpc,
     service_transport,
     shared_layout,
     shared_roots,
@@ -698,6 +699,67 @@ async def _grandchild_scenario(tmp_path, monkeypatch, capsys):
 @pytest.mark.usefixtures("agents_server_isolation")
 def test_public_transfer_and_follow_up_for_a_grandchild(tmp_path, monkeypatch, capsys):
     asyncio.run(_grandchild_scenario(tmp_path, monkeypatch, capsys))
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize("record_owner", ["old-instance", "other-instance"])
+async def test_public_show_uses_only_the_transferred_children_record_when_move_is_required(tmp_path, monkeypatch, record_owner):
+    target = {"generation": "current", "server_instance": "current-instance", "process": "1:current"}
+    owner = {"generation": "old", "server_instance": "old-instance", "process": "2:old"}
+    service = _coordinator(tmp_path / "services" / "agents-server", target)
+    monkeypatch.setattr(service, "_current", lambda: target)
+    grant = ownership.move("child", previous="parent", successor="successor", source=("parent", "root.json"), root=tmp_path)
+    assert grant is not None
+    for key in ("successor", "stranger"):
+        caller = runtime_environment.CallerContext({"CLAUDE_CODE_SESSION_ID": key, "HOME": str(tmp_path)}, tmp_path)
+        writer = status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity(key, "root.json", None), state_root=tmp_path)
+        service.managers.conversations[key] = service_context.Conversation(AgentsServerManager(writer), caller)
+    monkeypatch.setattr(service, "_owner", AsyncMock(return_value=owner))
+    resolve = Mock(
+        return_value=session_registry.SessionResolution(
+            session_registry.Resolution.RUNNING,
+            session_registry.ResumeInfo("codex", str(tmp_path), None, None, None, "delegate", 1, "running"),
+            server_instance=record_owner,
+            owner_root_session_id="parent",
+        )
+    )
+    monkeypatch.setattr(session_registry, "resolve", resolve)
+
+    async def rpc(target, operation, arguments, **kwargs):
+        assert target is owner
+        if operation == "owns":
+            return arguments["parent"] == "parent" and arguments["session_id"] == "child"
+        if operation == "owned_call":
+            return {"move_required": True}
+        assert operation == "move"
+        raise ConnectionRefusedError("移譲先の接続拒否")
+
+    request = AsyncMock(side_effect=rpc)
+    monkeypatch.setattr(service_rpc, "request", request)
+    params = CallToolRequestParams(name="show", arguments={"session_id": "child"})
+    try:
+        with runtime_environment.bind(service.managers.conversations["stranger"].caller):
+            assert (await service.call_tool(None, params)).is_error
+        resolve.assert_not_called()
+        with runtime_environment.bind(service.managers.conversations["successor"].caller):
+            result = await service.call_tool(None, params)
+        calls = [call.args[1] for call in request.await_args_list]
+        if record_owner != owner["server_instance"]:
+            assert result.is_error and calls == ["owns", "owned_call", "move"]
+            assert "未配送" in result.content[0].text
+        else:
+            assert not result.is_error and result.structured_content is not None
+            assert result.structured_content["status_source"] == "registry"
+            assert result.structured_content["owner_server_instance"] == "old-instance"
+            assert result.structured_content["execution_ownership"] == "move_required"
+            assert result.structured_content["session_id"] == "child"
+            assert calls == ["owns", "owned_call"]
+        resolve.assert_called_once_with("child", state_root=tmp_path, include_recorded_at=True)
+        assert ownership.lookup("child", tmp_path) == grant
+    finally:
+        for conversation in service.managers.conversations.values():
+            await conversation.manager.close()
 
 
 async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, replay, received):

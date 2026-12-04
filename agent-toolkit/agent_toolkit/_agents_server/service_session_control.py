@@ -60,6 +60,39 @@ _OWNER_PROBE_SECONDS = 10.0
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 
 
+def _show_recorded_owner(
+    state_root: pathlib.Path, transfer: ownership.Transfer, owner: dict, queried: dict
+) -> CallToolResult | None:
+    resolution = session_registry.resolve(transfer.session_id, state_root=state_root, include_recorded_at=True)
+    info = resolution.resume_info or resolution.handoff_info
+    if (
+        info is None
+        or resolution.state not in {session_registry.Resolution.RUNNING, session_registry.Resolution.TERMINAL}
+        or resolution.owner_root_session_id != transfer.source_root
+        or not resolution.server_instance
+        or resolution.server_instance != owner.get("server_instance")
+        or ownership.lookup(transfer.session_id, state_root) != transfer
+    ):
+        return None
+    status = "running" if resolution.state is session_registry.Resolution.RUNNING else info.status
+    public = {
+        "session_id": transfer.session_id,
+        "status": status,
+        "status_source": "registry",
+        "updated_at": resolution.recorded_at,
+        "queried_server_instance": queried["server_instance"],
+        "owner_server_instance": resolution.server_instance,
+        "execution_ownership": "move_required",
+        "next_action": (
+            "旧世代の記録のみ。実行の所有が移ったことを示さないため、状態を再確認するまで追送や後任起動を繰り返さない"
+        ),
+    }
+    return CallToolResult(
+        structured_content=public,
+        content=[TextContent(type="text", text=json.dumps(public, ensure_ascii=False))],
+    )
+
+
 def _with_caller_root(result: Any, caller: AgentsServerManager) -> Any:
     if not isinstance(result, CallToolResult) or result.is_error or result.structured_content is None:
         return result
@@ -492,6 +525,10 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                         return (
                             _show_handoff(result, origin, identifier, attempt, registered) if params.name == "show" else result
                         )
+                    if params.name == "show" and transfer is not None:
+                        snapshot = await run_file_operation(_show_recorded_owner, state_root, transfer, owner, self.target)
+                        if snapshot is not None:
+                            return _show_handoff(snapshot, origin, identifier, attempt, registered)
                     try:
                         moved = await service_rpc.request(owner, "move", {"session_id": identifier})
                     except (RuntimeError, OSError, EOFError, TimeoutError) as error:

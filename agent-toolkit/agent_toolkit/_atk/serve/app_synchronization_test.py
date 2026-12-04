@@ -76,5 +76,5 @@ def test_background_sync_uses_shared_worker(
         return result
 
     monkeypatch.setattr(background_sync, "run", run)
-    assert wi_operations.Operations(tmp_path).background_sync() is result
+    assert wi_operations.Operations(tmp_path).background_sync(lambda: True) is result
     assert calls == [tmp_path]

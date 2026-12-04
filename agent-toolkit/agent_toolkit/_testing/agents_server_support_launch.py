@@ -54,7 +54,10 @@ def _observed_input_lines(task_name: str, root: pathlib.Path, *, rereview: bool 
             handoff,
         ]
     if task_name == "exec.subagent.md":
-        (root / "lane-01.json").write_text('{"lane": "lane-01", "base_branch": "develop"}\n', encoding="utf-8")
+        (root / "lane-01.json").write_text(
+            json.dumps({"lane": "lane-01", "base_branch": "develop", "worktree": str(root)}),
+            encoding="utf-8",
+        )
         return [
             "担当種別: レーン担当",
             '書込担当一覧: ["root-session"]',

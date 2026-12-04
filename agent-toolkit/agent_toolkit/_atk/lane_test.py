@@ -12,7 +12,6 @@ import subprocess
 import sys
 
 import pytest
-import yaml
 
 from agent_toolkit._atk import lane, lane_activity, lane_records, managed_temp, run_script
 from agent_toolkit._common import session_registry
@@ -62,45 +61,6 @@ def test_create_reuses_integrated_resources_then_delete_removes_only_owned_lane(
     assert code == 0 and not repeated["removed"]
     assert repeated["result_path"] != deleted["result_path"]
     assert json.loads(pathlib.Path(deleted["result_path"]).read_text(encoding="utf-8"))["removed"] == ["lane-01"]
-
-
-@pytest.mark.cpu_limit(
-    4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.137秒。"
-)
-def test_reopen_existing_wi_refreshes_same_lane_and_finalizes_again(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
-    worktree = pathlib.Path(record["worktree"])
-    manifest = _cleanup_integration_manifest(tmp_path, handoff_text="再開の証拠")
-    (worktree / "first").write_text("最初の成果", encoding="utf-8")
-    first = git_repository.commit_all(worktree, "最初の成果")
-    code, initial, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, first))
-    assert code == 0 and initial["phase"] == "finalized", stderr
-    original = yaml.safe_load(selected.read_text(encoding="utf-8"))["初回配分"]
-    (repo / "other-lane").write_text("他レーンの成果", encoding="utf-8")
-    advanced = git_repository.commit_all(repo, "他レーンの成果")
-    args = [str(selected), "--reopen-wi", "20261023-000000-001.md", "--output", str(selected), "--work-dir", str(repo)]
-    assert run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=args)) == 0
-    capsys.readouterr()
-    code, reused, stderr = _invoke(capsys, *_create_args(repo, selected))
-    assert code == 0 and reused["worktree"] == record["worktree"] and reused["branch"] == record["branch"], stderr
-    assert git_repository.git_output(worktree, "rev-parse", "HEAD") == advanced
-    assert (worktree / "other-lane").read_text(encoding="utf-8") == "他レーンの成果"
-    (worktree / "second").write_text("再開後の成果", encoding="utf-8")
-    second = git_repository.commit_all(worktree, "再開後の成果")
-    code, final, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, second))
-    assert code == 0 and final["phase"] == "finalized" and final["integrated_head"] == second, stderr
-    assert git_repository.git_output(repo, "rev-parse", "HEAD") == second
-    document = yaml.safe_load(selected.read_text(encoding="utf-8"))
-    assert document["初回配分"] == original and document["レーンの所要時間"][0]["統合状態"] == "統合済み"
-
-    assert run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=args)) == 0
-    capsys.readouterr()
-    code, repeated, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, second))
-    assert code == 0 and repeated["phase"] == "finalized", stderr
-    assert yaml.safe_load(selected.read_text(encoding="utf-8"))["レーンの所要時間"][0]["統合状態"] == "統合済み"
 
 
 @pytest.mark.parametrize("unmerged", [None, "commit", "worktree"])

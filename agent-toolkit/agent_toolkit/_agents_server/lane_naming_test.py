@@ -8,6 +8,7 @@ import pytest
 
 from agent_toolkit._agents_server import lane_naming, mcp_tools, session_handoff
 from agent_toolkit._atk import lane_records
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.agents_server_support import _observed_input_params
 from agent_toolkit._testing.launch_requests_support import TaskManager
 
@@ -68,12 +69,19 @@ def test_handoff_label_keeps_role_and_takes_current_number(tmp_path: pathlib.Pat
 async def test_public_start_names_lane_role_from_owner_record_even_with_explicit_label(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    record = _register(tmp_path / "wt", "lane-20261201-100000-001", "lane-02")
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="develop", commit_message="初期状態")
+    worktree = tmp_path / "wt"
+    git_repository.run_git(repo, "worktree", "add", "-b", "lane-02", str(worktree))
+    record = _register(worktree, "lane-20261201-100000-001", "lane-02")
+    data = json.loads(record.read_bytes())
+    data.update(branch="lane-02", common_dir=lane_records.common(repo), ready=True)
+    lane_records.save(record, data)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "s", "status": "running", "label": "x"}))
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
     inputs = {**_observed_input_params("exec.subagent.md", tmp_path), "所有登録": str(record)}
     inputs["レーン識別子"] = "lane-20261201-100000-001"
-    await mcp_tools.start(str(tmp_path / "wt"), subagent_md_path="exec", extra_params=inputs, label="次の三件")
+    inputs["統合先worktree"] = str(repo)
+    await mcp_tools.start(str(worktree), subagent_md_path="exec", extra_params=inputs, label="次の三件")
     assert manager.start.await_args.kwargs["label"] == "lane-02-exec"
 
 
