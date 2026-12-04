@@ -139,6 +139,50 @@ def connected_members(links: dict[str, set[str]], start: str) -> set[str]:
     return visited
 
 
+def decision_metadata_errors(item: dict[str, object], label: str) -> tuple[list[str], list[str]]:
+    errors = [f"{label}: 未知の欄: {key}" for key in item if key not in _DECISION_KEYS]
+    model_errors: list[str] = []
+    errors.extend(
+        f"{label}: `{key}`が文字列ではない: {item[key]!r}"
+        for key in _DECISION_STRING_KEYS
+        if key in item and not isinstance(item[key], str)
+    )
+    if URGENT_DELAY_KEY in item and not has_text(item[URGENT_DELAY_KEY]):
+        errors.append(f"{label}: `{URGENT_DELAY_KEY}`には空でない理由を指定する")
+    state = item.get(_selection.INTEGRATION_STATE_KEY, _selection.NOT_INTEGRATED)
+    if state not in (_selection.NOT_INTEGRATED, _selection.INTEGRATED):
+        errors.append(f"{label}: 統合状態は未統合か統合済みを指定する: {state!r}")
+    if _selection.OBSERVATION_OWNER_KEY in item and (
+        item[_selection.OBSERVATION_OWNER_KEY] != _selection.OBSERVATION_OWNER_MAIN
+        or item.get(_selection.LANE_KEY) == LANE_NONE
+        or state == _selection.INTEGRATED
+    ):
+        errors.append(f"{label}: 公開後の観測担当は、統合済みでないレーン所属項目に統括を指定する")
+    if _selection.PRIORITY_PUBLICATION_KEY in item and (
+        _selection.priority_target(item[_selection.PRIORITY_PUBLICATION_KEY]) is None
+        or item.get(_selection.LANE_KEY) == LANE_NONE
+    ):
+        errors.append(f"{label}: 先行公開はレーン所属のWIに対象リポジトリと公開先系統を指定する")
+    if STALENESS_KEY in item and not isinstance(item[STALENESS_KEY], dict):
+        errors.append(f"{label}: `{STALENESS_KEY}`が写像ではない: {item[STALENESS_KEY]!r}")
+    if _selection.TRANSFERRED_FROM_KEY in item and not is_string_list(item[_selection.TRANSFERRED_FROM_KEY]):
+        errors.append(
+            f"{label}: `{_selection.TRANSFERRED_FROM_KEY}`が文字列の列ではない: {item[_selection.TRANSFERRED_FROM_KEY]!r}"
+        )
+    upstream_targets = item.get(UPSTREAM_TARGETS_KEY, LANE_NONE)
+    if upstream_targets != LANE_NONE and not is_string_list(upstream_targets):
+        errors.append(f"{label}: `{UPSTREAM_TARGETS_KEY}`が文字列の列ではない: {upstream_targets!r}")
+    model_types = item.get(_selection.MODEL_TYPES_KEY, {})
+    if not isinstance(model_types, dict) or any(
+        role not in MODEL_ROLES or not _explicit_model(value) for role, value in model_types.items()
+    ):
+        model_errors.append(
+            f"{label}: `{_selection.MODEL_TYPES_KEY}`が担当別のengine:model/effortではない"
+            f"（opencodeはprovider/model@effort）: {model_types!r}"
+        )
+    return errors, model_errors
+
+
 def start_dependencies_error(start: object, label: str) -> str | None:
     if not is_string_list(start) or len(set(start)) != len(start):
         return f"{label}: `{_selection.START_DEPENDENCIES_KEY}`が重複のない文字列の列ではない: {start!r}"
@@ -193,46 +237,15 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
             errors.append(f"`{_selection.DECISIONS_KEY}`の{index}件目が写像ではない")
             continue
         label = item.get(_selection.WI_KEY) if isinstance(item.get(_selection.WI_KEY), str) else f"{index}件目"
-        errors.extend(f"{label}: 未知の欄: {key}" for key in item if key not in _DECISION_KEYS)
         errors.extend(f"{label}: 必須の欄がない: {key}" for key in _DECISION_REQUIRED_KEYS if key not in item)
         errors.extend(
             f"{label}: `{key}`が文字列ではない: {item[key]!r}"
-            for key in (_selection.WI_KEY, _selection.LANE_KEY, *_DECISION_STRING_KEYS)
+            for key in (_selection.WI_KEY, _selection.LANE_KEY)
             if key in item and not isinstance(item[key], str)
         )
-        if URGENT_DELAY_KEY in item and not has_text(item[URGENT_DELAY_KEY]):
-            errors.append(f"{label}: `{URGENT_DELAY_KEY}`には空でない理由を指定する")
-        state = item.get(_selection.INTEGRATION_STATE_KEY, _selection.NOT_INTEGRATED)
-        if state not in (_selection.NOT_INTEGRATED, _selection.INTEGRATED):
-            errors.append(f"{label}: 統合状態は未統合か統合済みを指定する: {state!r}")
-        if _selection.OBSERVATION_OWNER_KEY in item and (
-            item[_selection.OBSERVATION_OWNER_KEY] != _selection.OBSERVATION_OWNER_MAIN
-            or item.get(_selection.LANE_KEY) == LANE_NONE
-            or state == _selection.INTEGRATED
-        ):
-            errors.append(f"{label}: 公開後の観測担当は、統合済みでないレーン所属項目に統括を指定する")
-        if _selection.PRIORITY_PUBLICATION_KEY in item and (
-            _selection.priority_target(item[_selection.PRIORITY_PUBLICATION_KEY]) is None
-            or item.get(_selection.LANE_KEY) == LANE_NONE
-        ):
-            errors.append(f"{label}: 先行公開はレーン所属のWIに対象リポジトリと公開先系統を指定する")
-        if STALENESS_KEY in item and not isinstance(item[STALENESS_KEY], dict):
-            errors.append(f"{label}: `{STALENESS_KEY}`が写像ではない: {item[STALENESS_KEY]!r}")
-        if _selection.TRANSFERRED_FROM_KEY in item and not is_string_list(item[_selection.TRANSFERRED_FROM_KEY]):
-            errors.append(
-                f"{label}: `{_selection.TRANSFERRED_FROM_KEY}`が文字列の列ではない: {item[_selection.TRANSFERRED_FROM_KEY]!r}"
-            )
-        upstream_targets = item.get(UPSTREAM_TARGETS_KEY, LANE_NONE)
-        if upstream_targets != LANE_NONE and not is_string_list(upstream_targets):
-            errors.append(f"{label}: `{UPSTREAM_TARGETS_KEY}`が文字列の列ではない: {upstream_targets!r}")
-        model_types = item.get(_selection.MODEL_TYPES_KEY, {})
-        if not isinstance(model_types, dict) or any(
-            role not in MODEL_ROLES or not _explicit_model(value) for role, value in model_types.items()
-        ):
-            model_errors.append(
-                f"{label}: `{_selection.MODEL_TYPES_KEY}`が担当別のengine:model/effortではない"
-                f"（opencodeはprovider/model@effort）: {model_types!r}"
-            )
+        row_errors, row_model_errors = decision_metadata_errors(item, str(label))
+        errors.extend(row_errors)
+        model_errors.extend(row_model_errors)
     compact = _selection.LANE_ORDER_KEY in selection
     costs = _selection.lane_costs(selection)
     if costs is None:

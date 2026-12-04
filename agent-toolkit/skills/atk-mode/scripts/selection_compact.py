@@ -3,7 +3,11 @@ from __future__ import annotations
 import typing
 from collections.abc import Collection, Mapping, Sequence
 
-from agent_toolkit._atk.selection_validation import addition_exceeds_lane_bound, start_dependencies_error
+from agent_toolkit._atk.selection_validation import (
+    addition_exceeds_lane_bound,
+    decision_metadata_errors,
+    start_dependencies_error,
+)
 from agent_toolkit._plan import selection as _selection
 from agent_toolkit._plan.selection import lane_bound
 from selection_contract import (
@@ -64,30 +68,41 @@ def compact_selection(
     existing: dict[str, object] | None = None,
     names: set[str] | None = None,
 ) -> tuple[dict[str, object], int]:
-    if not isinstance(judgments, dict) or set(judgments) - {
+    if not isinstance(judgments, dict):
+        raise ValueError("判断入力は選定・必要なレーン順序・公開待ちだけを指定する")
+    errors: list[str] = []
+    if set(judgments) - {
         _selection.DECISIONS_KEY,
         _selection.LANE_ORDER_KEY,
         "公開待ち",
     }:
-        raise ValueError("判断入力は選定・必要なレーン順序・公開待ちだけを指定する")
+        errors.append("判断入力は選定・必要なレーン順序・公開待ちだけを指定する")
     source_items = _selection.decisions(judgments)
     if source_items is None:
-        raise ValueError("判断入力の選定はWIごとの写像の列にする")
+        errors.append("判断入力の選定はWIごとの写像の列にする")
     facts = {row["filename"]: row for row in candidates}
-    if len(facts) != len(candidates):
-        raise ValueError("対象系統の候補に同じWIが複数ある")
-    waiting = publication_waits(
-        judgments.get("公開待ち", {}),
-        {name: (row.get("depends_on", []), row.get("prerequisites", ())) for name, row in facts.items()},
-    )
-    scope, placed, satisfied = candidate_scope(
-        {name: row.get("prerequisites", ()) for name, row in facts.items()}, waiting, existing, names
-    )
+    unique_candidates = len(facts) == len(candidates)
+    if not unique_candidates:
+        errors.append("対象系統の候補に同じWIが複数ある")
+    waiting = None
+    try:
+        waiting = publication_waits(
+            judgments.get("公開待ち", {}),
+            {name: (row.get("depends_on", []), row.get("prerequisites", ())) for name, row in facts.items()},
+        )
+    except ValueError as error:
+        errors.append(str(error))
+    scope = None
+    placed: dict[str, str] = {}
+    satisfied: set[str] = set()
+    if waiting is not None and unique_candidates:
+        scope, placed, satisfied = candidate_scope(
+            {name: row.get("prerequisites", ()) for name, row in facts.items()}, waiting, existing, names
+        )
     selected: dict[str, dict[str, typing.Any]] = {}
     seen: set[str] = set()
-    errors: list[str] = []
-    assignment_complete = True
-    for index, item in enumerate(source_items, start=1):
+    assignment_complete = source_items is not None and scope is not None
+    for index, item in enumerate(source_items or (), start=1):
         if not isinstance(item, dict):
             errors.append(f"選定{index}件目: 判断はWIごとの写像で指定する")
             assignment_complete = False
@@ -95,10 +110,10 @@ def compact_selection(
         name = item.get(_selection.WI_KEY)
         lane = item.get(_selection.LANE_KEY)
         label = name if isinstance(name, str) else f"{index}件目"
-        if not isinstance(name, str) or name not in scope or name in placed or name in seen:
+        if not isinstance(name, str) or name in seen or (scope is not None and (name not in scope or name in placed)):
             errors.append(f"{label}: 候補範囲・レーン割当・重複を確認する")
             assignment_complete = False
-        elif isinstance(lane, str):
+        elif scope is not None and isinstance(lane, str):
             selected[name] = {**item, _STALENESS_KEY: facts[name]["staleness"]}
         if isinstance(name, str):
             seen.add(name)
@@ -107,6 +122,11 @@ def compact_selection(
             assignment_complete = False
         if _STALENESS_KEY in item:
             errors.append(f"{label}: 鮮度は候補原本から得る")
+        metadata_errors, model_errors = decision_metadata_errors(
+            {key: value for key, value in item.items() if key != _STALENESS_KEY}, label
+        )
+        errors.extend(metadata_errors)
+        errors.extend(model_errors)
     new_lanes = dict.fromkeys(
         str(item[_selection.LANE_KEY]) for item in selected.values() if item[_selection.LANE_KEY] != _LANE_NONE
     )
@@ -114,11 +134,12 @@ def compact_selection(
         judgments.get(_selection.LANE_ORDER_KEY, []), new_lanes.keys() if assignment_complete else None
     )
     errors.extend(order_errors)
-    try:
-        check_urgent_candidates({name: facts[name] for name in scope})
-    except ValueError as error:
-        errors.append(str(error))
-    if not assignment_complete:
+    if scope is not None:
+        try:
+            check_urgent_candidates({name: facts[name] for name in scope})
+        except ValueError as error:
+            errors.append(str(error))
+    if not assignment_complete or scope is None:
         raise ValueError("\n".join(errors))
     allocation = placed | {name: str(item[_selection.LANE_KEY]) for name, item in selected.items()}
     unassigned: dict[str, list[str]] = {}
@@ -178,18 +199,24 @@ def _lane_order_rows(orders: object, known_lanes: Collection[str] | None) -> tup
     by_lane: dict[str, dict[str, object]] = {}
     errors: list[str] = []
     for index, row in enumerate(orders, start=1):
-        if (
-            not isinstance(row, dict)
-            or set(row) - {_selection.LANE_KEY, _selection.START_DEPENDENCIES_KEY}
-            or not isinstance(lane := row.get(_selection.LANE_KEY), str)
-        ):
-            errors.append(f"レーン順序{index}件目: 割当のレーンと着手前に必要なレーンだけを指定する")
+        label = f"レーン順序{index}件目"
+        if not isinstance(row, dict):
+            errors.append(f"{label}: レーンと着手前に必要なレーンの写像で指定する")
             continue
-        if error := start_dependencies_error(row.get(_selection.START_DEPENDENCIES_KEY, []), lane):
+        unknown = set(row) - {_selection.LANE_KEY, _selection.START_DEPENDENCIES_KEY}
+        if unknown:
+            errors.append(f"{label}: 未知欄: {'、'.join(sorted(map(str, unknown)))}")
+        lane = row.get(_selection.LANE_KEY)
+        if error := start_dependencies_error(
+            row.get(_selection.START_DEPENDENCIES_KEY, []), lane if isinstance(lane, str) else label
+        ):
             errors.append(error)
+        if not isinstance(lane, str):
+            errors.append(f"{label}: レーンを文字列で指定する")
+            continue
         if known_lanes is not None and lane not in known_lanes:
-            errors.append(f"レーン順序{index}件目: 割当のレーンと着手前に必要なレーンだけを指定する")
-        elif lane in by_lane:
+            errors.append(f"{label}: 割当のレーンを指定する: {lane}")
+        if lane in by_lane:
             errors.append(f"レーン順序のレーンが重複している: {lane}")
         else:
             by_lane[lane] = row
@@ -199,12 +226,14 @@ def _lane_order_rows(orders: object, known_lanes: Collection[str] | None) -> tup
 def publication_waits(waiting: object, dependencies: Mapping[str, tuple[object, Sequence[str]]]) -> dict[str, list[str]]:
     if not isinstance(waiting, dict):
         raise ValueError("公開待ちは後続WIから未成立の先行WI一覧への写像で指定する")
+    errors: list[str] = []
     for name, prerequisites in waiting.items():
         actual = dependencies.get(name)
         if actual is not None:
             declared, internal = actual
             if not isinstance(declared, list) or not all(isinstance(prior, str) for prior in declared):
-                raise ValueError(f"{name}: 元WIのdepends_onをファイル名のリストへ直す")
+                errors.append(f"{name}: 元WIのdepends_onをファイル名のリストへ直す")
+                continue
             known = set(declared or internal)
         else:
             known = set()
@@ -215,5 +244,7 @@ def publication_waits(waiting: object, dependencies: Mapping[str, tuple[object, 
             or not all(isinstance(prior, str) for prior in prerequisites)
             or not set(prerequisites) <= known
         ):
-            raise ValueError(f"{name}: 公開待ちには元WIの未成立の依存先だけを指定する")
+            errors.append(f"{name}: 公開待ちには元WIの未成立の依存先だけを指定する")
+    if errors:
+        raise ValueError("\n".join(errors))
     return waiting
