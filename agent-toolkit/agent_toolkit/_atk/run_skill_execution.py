@@ -156,6 +156,7 @@ def run_locked(
     if manifest := getattr(args, "batch_manifest", None):
         env[session_review.BATCH_ENV] = manifest
     env.pop(skill_modes.PROCESS_LOOP_JUDGMENT_ENV, None)
+    env.pop(skill_modes.PROCESS_LOOP_LAUNCH_ENV, None)
     if judgment_id := getattr(args, "judgment_id", None):
         env[skill_modes.PROCESS_LOOP_JUDGMENT_ENV] = judgment_id
     env.pop(session_review.WEEKLY_SLOT_ENV, None)

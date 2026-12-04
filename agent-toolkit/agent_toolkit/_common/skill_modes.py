@@ -5,6 +5,7 @@ from agent_toolkit._common import weekly_work
 PROCESS_LOOP_JUDGMENTS = ("select", "accept", "comment", "escalate")
 
 PROCESS_LOOP_JUDGMENT_ENV = "AGENT_TOOLKIT_LOOP_JUDGMENT"
+PROCESS_LOOP_LAUNCH_ENV = "AGENT_TOOLKIT_LOOP_LAUNCH"
 """判断担当の起動環境の印。値は担当する判断の識別子。hookはこの印のある会話の書き込みを拒否する。  pyfltr: allow-comment"""
 
 _MODES = {

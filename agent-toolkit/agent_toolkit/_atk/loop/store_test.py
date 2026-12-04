@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 
 from agent_toolkit._atk.loop import machine, reports
@@ -94,12 +95,23 @@ def test_new_work_observed_before_a_crash_is_judged_once_after_restart(tmp_path:
 
 def test_inbox_requests_are_taken_once_and_broken_files_are_set_aside(tmp_path: pathlib.Path) -> None:
     store = loop_store.Store(tmp_path)
-    request = m.Request(request_id="q1", at=NOW, kind="comment", body="止めて", origin="user", channel="serve")
-    (store.inbox / "q1.json").write_text(request.model_dump_json(), encoding="utf-8")
+    item = m.InboxRequest(request_id="q1", at=NOW, kind="comment", body="止めて")
+    assert loop_store.submit_request(tmp_path, item)
+    assert not loop_store.submit_request(tmp_path, item.model_copy(update={"body": "再送"}))
     (store.inbox / "q2.json").write_text("{", encoding="utf-8")
-    (store.inbox / "q3.json").write_text(request.model_dump_json(), encoding="utf-8")
-    assert [taken for _, taken in store.take_requests()] == [request]
-    assert sorted(path.name for path in store.inbox.iterdir()) == ["q1.json", "q2.error", "q2.invalid", "q3.invalid"]
+    (store.inbox / "q3.json").write_text(item.model_dump_json(), encoding="utf-8")
+    claimed = {**item.model_dump(), "request_id": "q4", "origin": "user", "channel": "cli"}
+    (store.inbox / "q4.json").write_text(json.dumps(claimed), encoding="utf-8")
+
+    taken = [request for _, request in store.take_requests()]
+
+    assert taken == [m.Request(**item.model_dump(), origin="user", channel="serve")]
+    assert sorted(path.name for path in store.inbox.iterdir() if not path.name.endswith(".error")) == [
+        "q1.json",
+        "q2.invalid",
+        "q3.invalid",
+        "q4.invalid",
+    ]
 
 
 def test_report_is_built_from_the_state_only() -> None:

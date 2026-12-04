@@ -1,8 +1,10 @@
 """判断（`atk run-skill`の子プロセス）の起動と回収。  pyfltr: allow-comment
 
-起動は待たずに戻り、`judgments/<ID>/launch.json`にPIDと起動時刻を残す。回収は周期ごとに終了を確かめ、
-結果ファイルを型で読み直して`JudgmentFinished`にする。スケジューラーが起動し直した後も、
-`launch.json`のPIDで実行中かを確かめ、終了していれば結果ファイルから同じように回収する。
+起動は待たずに戻り、`judgments/<ID>/launch.json`にPID・起動時刻・起動の識別を残し、起動の識別を
+環境変数`AGENT_TOOLKIT_LOOP_LAUNCH`で`atk run-skill`へ渡す。回収は周期ごとに終了を確かめ、
+run-skillが自分の実行の結果を検証した時だけ書く完了記録（`confirmed.json`）のうち、起動の識別が一致するものだけを
+`JudgmentFinished`の成功にする。完了記録が無い終了は、`result.json`があっても失敗とする。
+スケジューラーが起動し直した後も、`launch.json`のPIDで実行中かを確かめ、終了していれば同じように回収する。
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import json
 import pathlib
+import secrets
 import subprocess
 import sys
 import time
@@ -21,7 +24,7 @@ from agent_toolkit._atk import config_settings, orchestrator
 from agent_toolkit._atk.loop import judgments
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop.store import Store
-from agent_toolkit._common import plugin_environment, process_tree, windows_job
+from agent_toolkit._common import plugin_environment, process_tree, skill_modes, windows_job
 from agent_toolkit._plan.locations import private_notes_root
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -65,6 +68,8 @@ def launch(source: m.SelectInput | m.AcceptInput | m.CommentInput | m.EscalateIn
         "agent-toolkit:process-loop",
     ]
     env = plugin_environment.direct_environment(PLUGIN_ROOT, orchestrator.child_env())
+    token = secrets.token_hex(16)
+    env[skill_modes.PROCESS_LOOP_LAUNCH_ENV] = token
     with log_path(judgment_id).open("ab") as log:
         process = windows_job.start_independent_process(
             argv,
@@ -78,7 +83,7 @@ def launch(source: m.SelectInput | m.AcceptInput | m.CommentInput | m.EscalateIn
     _handles[judgment_id] = process
     started = psutil.Process(process.pid).create_time()
     launch_path(judgment_id).write_text(
-        json.dumps({"pid": process.pid, "create_time": started, "at": time.time()}), encoding="utf-8"
+        json.dumps({"pid": process.pid, "create_time": started, "at": time.time(), "launch": token}), encoding="utf-8"
     )
     return f"PID {process.pid}で起動した"
 
@@ -104,10 +109,9 @@ def _collect(judgment_id: str, now: float) -> m.JudgmentFinished | None:
         return m.JudgmentFinished(judgment_id=judgment_id, outcome="timeout", detail=f"{TIMEOUT_SECONDS}秒を超えた")
     _handles.pop(judgment_id, None)
     try:
-        result = judgments.read_result(judgment_id, run_id=None)
+        result = judgments.read_confirmed(judgment_id, launch=str(_launch(judgment_id).get("launch", "")))
     except judgments.DecisionError as error:
-        outcome = "invalid" if judgments.result_path(judgment_id).exists() else "failed"
-        return m.JudgmentFinished(judgment_id=judgment_id, outcome=outcome, detail=f"{error}\n{_log_tail(judgment_id)}"[:800])
+        return m.JudgmentFinished(judgment_id=judgment_id, outcome="failed", detail=f"{error}\n{_log_tail(judgment_id)}"[:800])
     return m.JudgmentFinished(judgment_id=judgment_id, outcome="ok", result=result.model_dump(mode="json"))
 
 
@@ -141,9 +145,6 @@ def _kill(judgment_id: str) -> None:
     except KeyError, TypeError, ValueError, psutil.Error:
         return
     process_tree.stop_tree(root)
-    if handle is not None:
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            handle.wait(timeout=10)
     if handle is not None:
         with contextlib.suppress(subprocess.TimeoutExpired):
             handle.wait(timeout=10)

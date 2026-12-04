@@ -135,6 +135,10 @@ Action = (
   シェルの判定は、hookの入口でホストごとの入力（Codexの`exec_command`の`cmd`・`workdir`など）を`Bash`・`PowerShell`の形へそろえてから行う。
   Stopのhookは報告用UWIの代わりに、この実行が書いた正しい結果の有無を確かめる。
 - `result.json`は判断担当の出力に`run_id`（書いた`atk run-skill`の実行識別子）と`submitted_at`を添えた形で保存する。
+- スケジューラーは起動ごとに起動の識別を作り、`launch.json`と環境変数`AGENT_TOOLKIT_LOOP_LAUNCH`で`atk run-skill`へ渡す。
+  run-skillは自分の`run_id`で書かれた正しい`result.json`を確かめた時だけ、起動の識別と`result.json`の中身を組にした完了記録`confirmed.json`を書く。
+  回収は起動の識別が一致する完了記録だけを成功にし、完了記録の無い終了は`result.json`があっても失敗にする。
+  `decision-submit`は環境変数の無い呼び出しでも書けるが、別の実行やrun-skillが失敗と判定した結果は完了記録にならないので適用されない。
   `--result-file`は自分の`run_id`で書かれた結果だけを成功と認めるので、前の試行の結果が残っていても取り違えない。
   `--result-file`は`judgments/<judgment_id>/result.json`だけを受け付け、起動前に`input.json`の有無と種類の一致を確かめる。
   ロックは結果ファイルと同じ単位（状態ディレクトリと判断の識別子）で取る。
@@ -172,14 +176,17 @@ class Capacity:
 ## serveの画面とルート
 
 画面`process-loop`を既存の画面と同じ形（`static/index.html`の`section`、`static/process_loop.js`、`registerScreen`）で加える。
-画面は状態と報告を、前面にある間は2秒、裏にある間は30秒ごとに取り直す（`agents`の画面と同じ）。
+画面は状態、報告の先頭ページ、コメントを、前面にある間は2秒、裏にある間は30秒ごとに取り直す（`agents`の画面と同じ）。
+報告の本文は書いた後に変わらないので、「前の報告を表示」で`next_before`から古い側のページを読み足し、読んだ報告は画面に保持する。
+送信は応答までフォームごとに止め、同じ内容の再送には同じ`client_key`（`request_id`は`u-<client_key>`）を使うので、連打と再試行は1件の要求に畳まれる。
 
 | ルート | 働き |
 | --- | --- |
 | `GET /process-loop` | 画面を初期画面にした`index.html` |
 | `GET /api/process-loop/state` | `state.json`の要約と稼働状態（`runner.json`のプロセス識別の生存と、最後の周期の時刻） |
-| `GET /api/process-loop/reports?before=<report_id>&limit=20` | 報告と、その報告への要求と処置の組 |
-| `POST /api/process-loop/requests` | `{kind, report_id, body, urgent}`を受付箱へ排他作成し、`{request_id}`を201で返す |
+| `GET /api/process-loop/reports?before=<report_id>&limit=20` | 報告の1ページと、次に古い側を読む`next_before` |
+| `GET /api/process-loop/comments` | 要求と処置の組の全件（報告ごとと全体） |
+| `POST /api/process-loop/requests` | `{kind, report_id, body, urgent, client_key}`を受付箱へ排他作成し、`{request_id, created}`を返す（新規は201、同じ`client_key`の再送は200） |
 
 - 上部に稼働状態（最後の周期から5分を超えたら停止の表示）、容量と理由、中断の操作を置く。
 - 報告を新しい順に並べ、各報告にレーンの表、判断の要約、エスカレーションの問いを示す。
@@ -193,12 +200,22 @@ class Capacity:
 防ぐ相手はエージェントの取り違えや注入による「ユーザーを名乗る」入力である。
 AGENTS.mdの脅威モデルは同じユーザーの悪意あるプロセスを含まない。
 
-- `origin: "user"`の要求を作れる経路は、serveの`POST /api/process-loop/requests`と、人間の端末判定を通ったCLIの`comment`の2つだけにする。
+- `origin: "user"`の要求を作れる経路は、serveの`POST /api/process-loop/requests`と、人間の端末判定を通ったCLIの`comment`（S4）の2つだけにする。
   CLIの判定は現行の関数を移して使う。
+- 出所はファイルの中身でなく、書いた経路で決める。
+  受付箱のファイル（`InboxRequest`）は`origin`と`channel`を持たず、`origin`を書いたファイルは形の誤りとして取り込まない。
+  スケジューラーが取り込む時に、`inbox/`（serveの受付箱）から`origin: user`・`channel: serve`を決める。
+  CLIの経路を足す段では、CLI用の受付箱を分け、その受付箱から出所を決める。
 - serveの書き込みは、ブラウザーが付ける`Sec-Fetch-Site: same-origin`を要求し、無いか異なれば403を返す。
   `web_push.py`の261行はcross-siteとsame-siteを拒否するだけでヘッダーの無い要求を通すが、本画面はヘッダーの無い要求も拒否する。
-- エージェントがHTTPでこのパスへ書き込むシェル操作は、PreToolUseのhookが拒否する。
-  既存のAWIのユーザーコメント（`serve/wi_routes.py`の394行）も、serveの入力をユーザーの入力として扱っている。
+- エージェントの操作で受付へ届く経路は、PreToolUseのhook（`_check_bash_process_loop_request`と`_decide_edit_tool`）が拒否する。
+  シェルでは、`/api/process-loop/requests`とHTTPのクライアントの語を共に含むコマンドと、`process-loop/inbox`と書き込みの手段（リダイレクト、`cp`・`mv`・`tee`、スクリプトの処理系など）を共に含むコマンドを拒否する。
+  編集ツール（Write・Edit・`apply_patch`）では、`process-loop/inbox/`の下への書き込みを拒否する。
+  検索と一覧（`rg`・`ls`・`cat`）は通す。
+- この水準は、既存のserveでユーザーの入力として保存するAWIのユーザーコメント（`serve/wi_routes.py`の`/api/entries/user-comment`）より強い。
+  既存のその経路は`Sec-Fetch-Site`もhookも持たず、serveへ届いたHTTPの入力をそのままユーザーの入力として保存する。
+  防ぐ相手はエージェントの誤操作でユーザーを装うことで、同じユーザーの悪意あるプロセス（hookを通らない直接の書き込みやヘッダーを偽るクライアント）は脅威モデルの外である（AGENTS.md）。
+  そのため、送信者の認証（鍵やトークン）は足さず、ブラウザーのヘッダーと、エージェントの操作の経路を塞ぐhookで十分とした（2026年12月5日、S3のレビュー指摘への判断）。
 - 判断担当へ渡す時、ユーザー由来の本文は既存の`FORWARDED_USER_INPUT_ELEMENT`で、エージェント由来の本文は`auto_message`で包む。
 - COMMENTの判断が出せる操作は上の閉じた集合で、公開の範囲や規範の変更を含まない。
   それらを求めるコメントは`SubmitWi`でAWIにし、ユーザーの原文を本文に引用する。

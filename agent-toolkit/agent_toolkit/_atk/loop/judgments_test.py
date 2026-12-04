@@ -53,6 +53,23 @@ def test_valid_result_is_saved_and_read_back_for_the_same_run(kind, result) -> N
         judgments.read_result(judgment_id, run_id="run-b")
 
 
+def test_only_the_confirmed_record_of_the_same_launch_is_collected() -> None:
+    judgment_id = _write("escalate")
+    result = {"action": "ask_user", "question": "認証を更新するか", "reason": "権限の欠け"}
+    judgments.submit(judgment_id, json.dumps(result), run_id="run-a")
+    with pytest.raises(judgments.DecisionError, match="完了記録が無い"):
+        judgments.read_confirmed(judgment_id, launch="L1")
+    with pytest.raises(judgments.DecisionError, match="別の実行"):
+        judgments.confirm(judgment_id, run_id="run-b", launch="L1")
+
+    judgments.confirm(judgment_id, run_id="run-a", launch="L1")
+    judgments.submit(judgment_id, json.dumps({**result, "question": "後から書いた問い"}), run_id=None)
+
+    assert judgments.read_confirmed(judgment_id, launch="L1").model_dump(exclude_defaults=True) == result
+    with pytest.raises(judgments.DecisionError, match="この起動のものではない"):
+        judgments.read_confirmed(judgment_id, launch="L2")
+
+
 @pytest.mark.parametrize(
     ("kind", "result", "problem"),
     [

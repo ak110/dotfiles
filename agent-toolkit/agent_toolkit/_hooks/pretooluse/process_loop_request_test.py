@@ -15,6 +15,9 @@ from agent_toolkit._testing.shell_checks_support import _denial_reason
         "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost/api/process-loop/requests', b'{}')\"",
         "wget --post-data='{}' http://localhost/api/process-loop/requests",
         "python3 - <<'EOF'\nimport requests\nrequests.post('http://localhost/api/process-loop/requests', json={})\nEOF",
+        "echo '{}' > ~/.local/state/agent-toolkit/process-loop/inbox/u-1.json",
+        'cp /tmp/r.json "$XDG_STATE_HOME/agent-toolkit/process-loop/inbox/"',
+        "python3 -c \"open('/home/u/.local/state/agent-toolkit/process-loop/inbox/u-1.json','w').write('{}')\"",
     ],
 )
 def test_http_send_to_the_request_path_is_denied(command: str) -> None:
@@ -24,11 +27,20 @@ def test_http_send_to_the_request_path_is_denied(command: str) -> None:
     assert "統括の画面から送って" in reason
 
 
+def test_edit_tool_write_to_the_inbox_is_denied() -> None:
+    path = "/home/u/.local/state/agent-toolkit/process-loop/inbox/u-1.json"
+    reason = _denial_reason(_run({"tool_name": "Write", "tool_input": {"file_path": path, "content": "{}"}}))
+
+    assert "process-loop/inbox/" in reason
+
+
 @pytest.mark.parametrize(
     "command",
     [
         "rg -n '/api/process-loop/requests' agent-toolkit",
         "curl -s http://127.0.0.1:8000/api/process-loop/reports",
+        "ls -la ~/.local/state/agent-toolkit/process-loop/inbox/",
+        "cat ~/.local/state/agent-toolkit/process-loop/inbox/u-1.json",
     ],
 )
 def test_search_and_reading_reports_pass(command: str) -> None:

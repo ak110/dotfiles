@@ -227,13 +227,16 @@ class Capacity(_Strict):
         return self.lanes if self.cap is None else min(self.lanes, self.cap)
 
 
-class Request(_Strict):
+class InboxRequest(_Strict):
     request_id: Annotated[str, pydantic.Field(pattern=r"^[0-9A-Za-z][0-9A-Za-z_-]{0,79}$")]
     at: float
     kind: Literal["comment", "abort", "abort_cancel"]
     report_id: str | None = None
     body: Annotated[str, pydantic.Field(max_length=2000)] = ""
     urgent: bool = False
+
+
+class Request(InboxRequest):
     origin: Literal["user", "agent"]
     channel: Literal["serve", "cli"]
     sender: str | None = None
@@ -461,6 +464,11 @@ class JudgmentResult(_Strict):
     result: Json
 
 
+class JudgmentConfirmed(_Strict):
+    launch: str | None
+    envelope: JudgmentResult
+
+
 class PendingJudgment(_Strict):
     judgment_id: str
     kind: JudgmentKind
@@ -545,6 +553,9 @@ class ApplyActions(_Effect):
     quote: str
     applied: tuple[AppliedAction, ...]
     actions: tuple[Action, ...]
+    expected_priorities: dict[str, Literal["urgent", "normal"]] = pydantic.Field(
+        default={}, description="判断の時点のキューにあった、set_priorityの対象の優先区分"
+    )
 
 
 Effect = Annotated[

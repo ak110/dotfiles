@@ -41,6 +41,7 @@ Write / Edit / MultiEdit / apply_patch:
 
 - 文字化け（U+FFFD）検出 (warn)
 - `.ps1` / `.ps1.tmpl`へのLF-only書き込み検出 (warn)
+- 統括の受付箱（`process-loop/inbox/`）への書き込みの遮断 (block)
 - lockfile / 生成物ディレクトリの直接編集 (warn)
 - Pythonと計画Markdownの末尾へ混入したツール境界タグ (warn)
 - manifestファイルの手編集 (warn)
@@ -117,6 +118,7 @@ lazy from agent_toolkit._hooks.notice_render import (
 )
 lazy from agent_toolkit._hooks.notice_text import (
     BACKGROUND_OUTPUT_INCOMPLETE,
+    PROCESS_LOOP_REQUEST_FROM_AGENT,
     SHELL_BLOCK_NOT_EXECUTED_NOTICE,
     USER_OUTPUT_CONFLICTING_BODY,
     USER_OUTPUT_MAIN_ONLY,
@@ -157,6 +159,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
     duplicate_autosquash_subject,
     static_commit_body_safe,
 )
+lazy from agent_toolkit._hooks.pretooluse.shell_checks_process import process_loop_inbox_path
 lazy from agent_toolkit._hooks.pretooluse.task_document_launch import AGENT_TOOL_NAMES, check_task_document_launch
 lazy from agent_toolkit._hooks.pretooluse.warning_context import (
     format_warning_context,
@@ -571,6 +574,8 @@ def _decide_edit_tool(tool_name: str, tool_input: dict, cwd: str, payload: dict 
     operations = _hook_tool_input.parse_operations(tool_name, tool_input, cwd)
     if operations is None:
         return Decision()
+    if any(process_loop_inbox_path(operation.path) for operation in operations):
+        return Decision(block=_block_notice(PROCESS_LOOP_REQUEST_FROM_AGENT))
     images: dict[int, _hook_tool_input.MaterializedEdit | None] = {}
     warnings = _check_lockfiles(tool_name, [path for operation in operations for path in operation.display_paths])
     for index, operation in enumerate(operations):
