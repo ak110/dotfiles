@@ -2,6 +2,7 @@ import pathlib
 from typing import Any
 
 lazy from agent_toolkit._atk import help_text as _atk_help
+lazy from agent_toolkit._atk.loop import cli as _loop_cli
 lazy from agent_toolkit._atk.wi import process_loop_env as _process_loop_env
 
 
@@ -51,6 +52,9 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     _atk_help.add_command(loop_sub, "abort", **_atk_help.HELP["atk wi process-loop abort"])
     _atk_help.add_command(loop_sub, "abort-cancel", **_atk_help.HELP["atk wi process-loop abort-cancel"])
     _atk_help.add_command(loop_sub, "status", **_atk_help.HELP["atk wi process-loop status"])
+    _loop_cli.build_decision_submit_parser(
+        _atk_help.add_command(loop_sub, "decision-submit", **_atk_help.HELP["atk wi process-loop decision-submit"])
+    )
     instruct = _atk_help.add_command(loop_sub, "instruct", **_atk_help.HELP["atk wi process-loop instruct"])
     instruct.add_argument(
         "body",

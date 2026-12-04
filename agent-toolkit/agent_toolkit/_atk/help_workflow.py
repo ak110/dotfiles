@@ -196,6 +196,11 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": "process-loopへの中断要求を解除する。\n\n目的: 設定済みの中断要求を取り消し、process-loopが反復を続ける状態へ戻す。\n利用場面: 中断を要求した後に、process-loopの継続へ判断を変えたとき。\n対象と出力: 中断要求の状態ファイルを削除し、中断要求を解除したことを標準出力へ書く。要求が無い場合も中断要求が設定されていないことを書いて正常終了する。\n前提: process-loopと同じOSアカウントの状態ディレクトリを使う。\n復元・後始末: 解除後に再び止める場合は`atk wi process-loop abort`を実行する。",
         "epilog": "実行例:\n\n  atk wi process-loop abort-cancel",
     },
+    "atk wi process-loop decision-submit": {
+        "summary": "process-loopの判断の結果を検証して保存する",
+        "description": "process-loopの判断の結果を検証して保存する。\n\n目的: 常駐スケジューラーが`atk run-skill`で起動した判断担当が、担当する判断（select・accept・comment・escalate）の結果を返す。\n利用場面: 判断担当が結果のJSONを書いた後。形が分からない時は先に--schemaで入力の所在と結果のJSON Schemaを確かめる。\n対象と出力: 判断の入力と照合して形を検証し、正しければ状態ディレクトリの`process-loop/judgments/<ID>/result.json`へ書き、判断の識別子と保存先をJSONで標準出力へ書く。誤りは保存せず、項目ごとの位置と理由を標準エラーへ書いて終了コード1を返す。\n前提: スケジューラーが同じ識別子の入力を書いている。判断担当の会話では担当する判断の識別子だけを受け付ける。\n復元・後始末: 出し直すと前の結果を置き換える。",
+        "epilog": "実行例:\n\n  atk wi process-loop decision-submit --judgment accept-lane-01-1 --schema\n  atk wi process-loop decision-submit --judgment accept-lane-01-1 --file /tmp/result.json",
+    },
     "atk wi process-loop status": {
         "summary": "中断要求・再開予約・保持中の追加指示を表示する",
         "description": "中断要求・再開予約・保持中の追加指示を表示する。\n\n目的: 次のprocess-loopの起動に使う制御状態を確かめる。\n利用場面: 中断、再開、追加指示が設定済みかを確認するとき。\n対象と出力: 同じOSアカウントの状態を読み、標準出力へ書く。ファイルは変更しない。\n前提: process-loopと同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。",
