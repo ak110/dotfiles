@@ -16,10 +16,7 @@
 4. `review_contract`は`agent-toolkit:exec-review/references/review-contract.md`「`review_contract`の生成」で作り直す。
    前の表が現行の`.exec-review.tsv`で実行レビューの行だけを持つ場合は、複製せず別セッションでも同じ絶対パスを`atk review-table add`・`respond`・`recheck`・`show`へ渡す。
    旧形式などで書き込めない表は`atk review-table show <前の表の絶対パス> --format=jsonl`で読む。
-   まだ有効な指摘だけを、新しい`.exec-review.tsv`へ次のコマンドでまとめて登録する。
-
-   ```text
-   atk review-table add <新しい表の絶対パス> --round <番号> --track exec-review --items-file <指摘原稿の絶対パス>
-   ```
+   まだ有効な指摘だけを新しい表にまとめて登録する。
+   登録には`atk review-table add <新しい表の絶対パス> --round <番号> --track exec-review --items-file <指摘原稿の絶対パス>`を使う。
 
 5. `引き継ぎ記録先`の`（継続）`の表記はdelegateの委譲文の作り方に従い、`rewrite_map`は`extra_params`で渡す。
