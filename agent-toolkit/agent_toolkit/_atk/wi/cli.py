@@ -11,6 +11,7 @@ lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk import git_sync as _atk_git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk import outcome as _outcome
+lazy from agent_toolkit._atk.loop import cli as _loop_cli
 lazy from agent_toolkit._atk.wi import add_cli
 lazy from agent_toolkit._atk.wi import attachments as _attachments
 lazy from agent_toolkit._atk.wi import background_sync as _background_sync
@@ -302,6 +303,8 @@ def dispatch(
         }
         if process_loop_subcommand == "wait":
             return _process_loop_schedule.wait_for_signal(args.timeout)
+        if process_loop_subcommand == "decision-submit":
+            return _loop_cli.cmd_decision_submit(args)
         try:
             process_loop_state_dispatch[process_loop_subcommand]()
         except (OSError, ValueError) as error:

@@ -225,7 +225,7 @@ class Report(BaseModel, extra="forbid"):
 | `store.py` | `Store.append(body: EventBody, key: str) -> Event \| None`、`Store.load() -> LoopState`、`Store.snapshot(state: LoopState) -> None`、`Store.take_requests() -> list[Request]`、`Store.write_response(r: Response) -> None`、`Store.write_report(r: Report) -> None` |
 | `observe.py` | `observe(now: float) -> Observation`。現行の`evaluate`・`observe_repository`・`observe_service_versions`を移す |
 | `effects.py` | `execute(effect: Effect, rt: Runtime) -> EffectOutcome`、`reconcile(effect: Effect, rt: Runtime) -> EffectOutcome \| None` |
-| `judgments.py` | `start(kind: JudgmentKind, subject: str, payload: BaseModel, rt: Runtime) -> PendingJudgment`、`collect(p: PendingJudgment) -> JudgmentFinished \| None` |
+| `judgments.py` | `start(kind: JudgmentKind, subject: str, payload: BaseModel, rt: Runtime) -> PendingJudgment`、`collect(p: PendingJudgment) -> JudgmentFinished \| None`。S1で入出力ファイルの`write_input`・`read_input`・`submit`・`read_result`を置いた |
 | `capacity.py` | `next_capacity(prev: Capacity, window: QcdWindow) -> Capacity` |
 | `reports.py` | `build_report(state: LoopState, events: Sequence[Event], now: float, kind: str) -> Report` |
 | `runner.py` | `run() -> int`。ロック、周期、作用の実行、自分の起動し直し |

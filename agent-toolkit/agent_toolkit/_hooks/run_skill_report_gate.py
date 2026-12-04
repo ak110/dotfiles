@@ -9,6 +9,7 @@
 
 1. run-skillが起動したセッションでない、または起動入力からskillを得られない、または巡回の点検（`process-loop inspect`）: approve
 2. hookの呼出主体が最上位でない（`Agent`ツールの委譲先、agents_serverの委譲先）: approve
+   最上位のprocess-loopの判断担当（環境の印`AGENT_TOOLKIT_LOOP_JUDGMENT`）は、この実行が判断の正しい結果を保存していればapprove、無ければ警告
 3. `is_pending_async_work`が真: 非同期処理または未回収の結果が残るためapprove
    （再開後のStopで改めて判定する。Codexでは判定せず偽とする）
 4. 報告用UWIの保存を確認できる: approve
@@ -35,7 +36,7 @@ lazy from agent_toolkit._common.runtime_inserted import report_lines
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work_from_payload
-lazy from agent_toolkit._hooks.notice_render import skill_report_unsaved
+lazy from agent_toolkit._hooks.notice_render import judgment_result_missing, skill_report_unsaved
 lazy from agent_toolkit._hooks.notice_text import SKILL_TRIAL_SAVE_TARGET_MISSING
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session as _parse_stop_session
@@ -70,6 +71,20 @@ def _run_target(environ: dict[str, str] | os._Environ[str]) -> tuple[str, str] |
     return run_id, _skill_modes.invocation_scope(skill, arguments if isinstance(arguments, str) else None)
 
 
+def _judgment_decision(session_id: str, judgment_id: str, run_id: str) -> tuple[str, str]:
+    from agent_toolkit._atk.loop import judgments  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    try:
+        judgments.read_result(judgment_id, run_id=run_id)
+    except judgments.DecisionError as error:
+        append_stop_log(session_id, "warn_run_skill_judgment_missing", {"judgment_id": judgment_id, "error": error.summary})
+        return "notify_user", _notice(
+            judgment_result_missing(judgment_id=judgment_id, detail=str(error)), tag="warn", removable_cause=True
+        )
+    append_stop_log(session_id, "approve_run_skill_judgment_submitted", {"judgment_id": judgment_id})
+    return "approve", ""
+
+
 def evaluate(payload_text: str) -> tuple[str, str]:
     resolved = _parse_stop_session(payload_text, lambda: None)
     if resolved is None:
@@ -87,6 +102,8 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     if not is_main_agent_context(payload) or _delegated_session.is_delegated(os.environ):
         append_stop_log(session_id, "approve_run_skill_delegated_session", {})
         return "approve", ""
+    if judgment_id := os.environ.get(_skill_modes.PROCESS_LOOP_JUDGMENT_ENV):
+        return _judgment_decision(session_id, judgment_id, run_id)
 
     if is_pending_async_work_from_payload(payload, session_id, session_state=read_state(session_id)):
         append_stop_log(session_id, "approve_run_skill_pending_async", {})

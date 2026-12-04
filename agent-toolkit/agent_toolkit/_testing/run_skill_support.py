@@ -77,6 +77,7 @@ record = {{
         "AGENT_TOOLKIT_DELEGATED_SESSION",
         "AGENT_TOOLKIT_RESTART_SPEC",
         "AGENT_TOOLKIT_RUN_SKILL_ID",
+        "AGENT_TOOLKIT_LOOP_JUDGMENT",
         "AGENT_TOOLKIT_SESSION_REVIEW_BATCH",
         "AGENT_TOOLKIT_SESSION_START_INPUT",
         "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
@@ -115,6 +116,13 @@ if probe:
         sys.exit(1)
     print(json.dumps({{"type": "result", "is_error": False}}))
     sys.exit(0)
+if os.environ.get("FAKE_JUDGMENT_RESULT") and os.environ.get("AGENT_TOOLKIT_LOOP_JUDGMENT"):
+    from agent_toolkit._atk.loop import judgments
+    judgments.submit(
+        os.environ["AGENT_TOOLKIT_LOOP_JUDGMENT"],
+        os.environ["FAKE_JUDGMENT_RESULT"],
+        run_id=os.environ["AGENT_TOOLKIT_RUN_SKILL_ID"],
+    )
 if os.environ.get("FAKE_RECORD_THREAD") and name == "codex":
     print(json.dumps({{"type": "thread.started", "thread_id": "01234567-89ab-cdef-0123-456789abcdef"}}), flush=True)
 def stop_for_connection_limit():

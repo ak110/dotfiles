@@ -13,6 +13,7 @@ description: >
 編集・検証・統合・公開は規模によらず、開発担当と公開担当に任せる。
 登録リポジトリとそのworktreeへのファイル編集とgitの書き込みはhookが遮断する。
 `inspect`で起動された点検担当は、この本文を使わず`agent-toolkit:process-loop/references/periodic-inspection.md`だけを読んで従う。
+`select`・`accept`・`comment`・`escalate`で起動された判断担当は、この本文を使わず`agent-toolkit:process-loop/references/judgment.md`だけを読んで従う。
 統括の起動形・turn終了・再開を説明、提案、変更する時は`agent-toolkit:process-loop/references/orchestrator-runtime.md`を読む。
 引き継ぎ・中断・外部制御は`agent-toolkit:process-loop/references/orchestrator-recovery.md`の該当節を使う。
 

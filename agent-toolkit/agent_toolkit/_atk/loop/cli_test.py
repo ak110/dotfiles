@@ -1,0 +1,67 @@
+"""`atk wi process-loop decision-submit`の公開の入出力を検証する。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import io
+import json
+import time
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._atk.loop import judgments, model
+
+
+def _submit(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, str, str]:
+    with pytest.raises(SystemExit) as raised:
+        atk.main(["wi", "process-loop", "decision-submit", *argv])
+    captured = capsys.readouterr()
+    assert isinstance(raised.value.code, int)
+    return raised.value.code, captured.out, captured.err
+
+
+@pytest.fixture(name="judgment_id")
+def _judgment_id() -> str:
+    judgments.write_input(
+        model.EscalateInput(
+            judgment_id="escalate-lane-02-1",
+            kind="escalate",
+            created_at=time.time(),
+            problem=model.EscalateProblem(kind="launch_failed", lane_id="lane-02", detail="起動に2回失敗", attempts=2),
+            state={},
+        )
+    )
+    return "escalate-lane-02-1"
+
+
+def test_schema_shows_input_and_result_shape(capsys, judgment_id) -> None:
+    code, out, _err = _submit(capsys, "--judgment", judgment_id, "--schema")
+    shown = json.loads(out)
+    assert code == 0
+    assert shown["kind"] == "escalate" and shown["input"] == str(judgments.input_path(judgment_id))
+    assert set(shown["result_schema"]["properties"]) == {"action", "question", "reason"}
+
+
+def test_wrong_shape_returns_each_problem_and_correction_is_saved(capsys, tmp_path, judgment_id, monkeypatch) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "f" * 32)
+    wrong = tmp_path / "wrong.json"
+    wrong.write_text(json.dumps({"action": "later", "reason": ""}), encoding="utf-8")
+    code, out, err = _submit(capsys, "--judgment", judgment_id, "--file", str(wrong))
+    assert code == 1 and not out
+    assert "失敗: escalateの結果の形が誤り" in err
+    assert "- action: Input should be 'retry', 'abandon_lane' or 'ask_user'" in err
+    assert "- reason: String should have at least 1 character" in err
+    assert "--schema" in err
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"action": "retry", "reason": "一時的な失敗"})))
+    code, out, err = _submit(capsys, "--judgment", judgment_id, "--file", "-")
+    assert code == 0, err
+    assert json.loads(out) == {"judgment_id": judgment_id, "result": str(judgments.result_path(judgment_id))}
+    saved = judgments.read_result(judgment_id, run_id="f" * 32)
+    assert isinstance(saved, model.EscalateResult) and saved.action == "retry"
+
+
+def test_judgment_session_cannot_submit_for_another_judgment(capsys, judgment_id, monkeypatch) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_LOOP_JUDGMENT", "accept-lane-01-1")
+    code, _out, err = _submit(capsys, "--judgment", judgment_id, "--schema")
+    assert code == 2 and "この会話が担当する判断はaccept-lane-01-1" in err
