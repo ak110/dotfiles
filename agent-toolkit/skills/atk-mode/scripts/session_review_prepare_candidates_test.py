@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import pathlib
+import random
 from typing import Any
 
 import pytest
 import session_review_prepare as prepare
+import session_review_prepare_candidates as candidates
 from agent_toolkit._atk.wi import layout
 from agent_toolkit._common import skill_modes
 from agent_toolkit._testing import session_evidence_support as support
@@ -333,6 +335,30 @@ def test_prepare_marks_candidate_locations_without_provenance(
     record = json.loads(capsys.readouterr().out)
     candidates = pathlib.Path(record["candidates_path"]).read_text(encoding="utf-8")
     assert f"由来: codex:{support.TOOL_CALL_THREAD}=由来を取得できなかった" in candidates
+
+
+def test_similar_index_matches_the_brute_force_comparison() -> None:
+    rng = random.Random(7)
+    alphabet = "あいうえおかきくけこさしすせそたちつてと"
+    texts = ["".join(rng.choice(alphabet) for _ in range(rng.randint(10, 60))) for _ in range(60)]
+    records = [
+        (f"{index}.md", "done", f"題{index}", [candidates._ngrams(candidates._normalize_for_similarity(text))])
+        for index, text in enumerate(texts)
+    ]
+    index = candidates._PastIndex(records)
+    for query in [*texts[:15], texts[3][5:40] + "。" + texts[9][2:50], "短い"]:
+        sentences = [sentence for sentence in candidates._sentences(query) if sentence]
+        expected = sorted(
+            (name, state, title)
+            for name, state, title, sections in records
+            if name != "4.md"
+            and any(
+                len(sentence & section) >= candidates._SIMILAR_RATIO * len(sentence)
+                for sentence in sentences
+                for section in sections
+            )
+        )
+        assert candidates._similar_records(query, index, exclude="4.md") == expected
 
 
 def test_escalation_candidate_requires_evaluation() -> None:

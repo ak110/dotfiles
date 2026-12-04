@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 import pytest
 import session_conversation
@@ -59,6 +60,18 @@ def test_digest_drops_oldest_assistant_text_within_budget() -> None:
     assert "- エージェント: 0番目の" not in document
     with pytest.raises(ValueError, match="--conversation-max-bytes"):
         session_conversation.digest_document(events, main_record=None, detail_command="atk detail", max_bytes=300)
+
+
+def test_digest_omits_thousands_of_old_assistant_texts_in_linear_time() -> None:
+    events = [_utterance("user", "依頼")]
+    events += [_utterance("assistant", f"{index}番目の" + "経過" * 40) for index in range(20000)]
+
+    started = time.perf_counter()
+    document, meta = session_conversation.digest_document(events, main_record=None, detail_command="atk detail", max_bytes=4000)
+
+    assert time.perf_counter() - started < 5
+    assert len(document.encode("utf-8")) <= 4000
+    assert meta["omitted_assistant_count"] > 19000
 
 
 def test_digest_keeps_long_user_text_while_document_fits() -> None:
