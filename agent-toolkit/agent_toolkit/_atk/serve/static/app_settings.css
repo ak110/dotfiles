@@ -168,6 +168,7 @@
 #usage-payg-dialog .payg-budget-field input:disabled { background: var(--color-background); }
 #usage-payg-dialog .payg-budget-field p { margin-block: var(--space-1); }
 #usage-payg-dialog .payg-budget-field p:empty { display: none; }
+#usage-payg-dialog .payg-budget-field [role="alert"] { scroll-margin-block-start: var(--space-1); }
 
 #settings-content .settings-host-failures { margin-block: var(--space-2); }
 #settings-content .settings-host-failures p { margin: 0; }
