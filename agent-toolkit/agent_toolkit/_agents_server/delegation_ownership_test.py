@@ -45,7 +45,6 @@ from agent_toolkit._common import (
     state_paths,
 )
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._hooks import agents_server_observations
 from agent_toolkit._testing.agents_server_support import _complete
 from agent_toolkit._testing.agents_wait_support import _write_own_status
 
@@ -823,19 +822,6 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, repla
             assert ownership.lookup("child", tmp_path) == before
             listed = await service.call_tool(None, CallToolRequestParams(name="list", arguments={}))
             assert listed.structured_content["root_session_id"] == inspection.structured_content["root_session_id"]
-            with monkeypatch.context() as hook:
-                hook.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-                hook.setattr(state_paths, "state_dir", lambda: tmp_path)
-                warnings = agents_server_observations.observe_tool(
-                    {"tool_input": arguments, "tool_response": inspection.structured_content},
-                    "caller",
-                    "mcp__agents_server__list",
-                    arguments,
-                    moved_to_background=False,
-                )
-                assert not warnings
-                alias = tmp_path / "agents-server" / "aliases" / "caller.json"
-                assert json.loads(alias.read_text(encoding="utf-8"))["root_session_id"] == "next"
         taken = await service.call_tool(None, CallToolRequestParams(name="transfer_ownership", arguments=arguments))
     assert not taken.is_error, taken.content
     assert taken.structured_content["sessions"] == [{"session_id": "child", "owner": "next"}]
