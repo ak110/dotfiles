@@ -19,10 +19,18 @@ class State:
     notified: bool = False
     published: bool = False
     queued: bool = False
-    taking: bool = False
-    journaled: bool = False
-    announcements: int = 0
+    stash: int | None = None
+    """取り出した原本を置く所有者別の退避先。旧設計（`private-stash`）だけが使う。  pyfltr: allow-comment"""
+    reading: tuple[int, bool] | None = None
+    """待ち行列を読んだ待機の所有者と、案内を記録済みか。停止すると消える。  pyfltr: allow-comment"""
+    journals: frozenset[int] = frozenset()
+    announcements: tuple[int, ...] = (0, 0, 0)
     lost: bool = False
+
+
+def _seen(state: State, owner: int) -> bool:
+    """待機が案内済みと見る記録。自分の記録と、移譲前の経路（最初の所有者）の記録。  pyfltr: allow-comment"""
+    return bool(state.journals & {owner, 0})
 
 
 def _step(state: State, operation: tuple[str, ...], defect: str) -> tuple[State, str]:
@@ -49,22 +57,34 @@ def _step(state: State, operation: tuple[str, ...], defect: str) -> tuple[State,
         return state, "ended" if state.ended else "running"
     if name == "read-unavailable" and state.ended and not state.published:
         return state, "unavailable"
-    if name == "take" and state.queued:
-        return replace(state, queued=False, taking=defect != "take-without-stash"), "taken"
-    if name == "announce":
-        if state.taking and not state.journaled:
-            return replace(state, taking=False, journaled=True, announcements=state.announcements + 1), "announced"
-        if state.taking:
-            return replace(state, taking=False), "discarded"
-        if state.journaled and defect == "re-announce":
-            return replace(state, announcements=state.announcements + 1), "announced"
-        return state, "blocked"
-    if name == "lose-output" and state.announcements and not state.lost:
-        return replace(state, lost=True, journaled=state.journaled and defect != "drop-journal"), "lost"
+    owner = state.transfers
+    if name == "read" and state.reading is None:
+        if defect == "private-stash":
+            if state.queued:
+                return replace(state, queued=False, stash=owner, reading=(owner, False)), "read"
+            if state.stash == owner:
+                return replace(state, reading=(owner, False)), "read"
+            return state, "not-applicable"
+        if not state.queued:
+            return state, "not-applicable"
+        if _seen(state, owner) and defect != "re-announce":
+            return replace(state, queued=False), "discarded"
+        return replace(state, reading=(owner, False)), "read"
+    if name == "record" and state.reading is not None and not state.reading[1]:
+        reader = state.reading[0]
+        announcements = tuple(count + (index == reader) for index, count in enumerate(state.announcements))
+        answer = "announced" if reader == owner else "announced-by-predecessor"
+        return replace(state, journals=state.journals | {reader}, announcements=announcements, reading=(reader, True)), answer
+    if name == "delete" and state.reading is not None:
+        if not state.reading[1] and defect != "delete-before-journal":
+            return state, "blocked"
+        return replace(state, queued=False, stash=None, reading=None), "deleted"
+    if name == "stop" and state.reading is not None:
+        return replace(state, reading=None), "stopped"
+    if name == "lose-output" and any(state.announcements) and not state.lost:
+        return replace(state, lost=True, journals=frozenset() if defect == "drop-journal" else state.journals), "lost"
     if name == "read-journal" and state.lost:
-        return state, "recovered" if state.journaled else "missing"
-    if name == "crash-after-journal" and state.taking and not state.journaled:
-        return replace(state, journaled=True, announcements=state.announcements + 1), "journaled"
+        return state, "recovered" if state.journals else "missing"
     return state, "not-applicable"
 
 
@@ -77,9 +97,10 @@ _OPERATIONS = (
     ("notify",),
     ("observe",),
     ("read-unavailable",),
-    ("take",),
-    ("crash-after-journal",),
-    ("announce",),
+    ("read",),
+    ("record",),
+    ("delete",),
+    ("stop",),
     ("lose-output",),
     ("read-journal",),
 )
@@ -97,12 +118,13 @@ def _contract(state: State, operation: tuple[str, ...], new: State, answer: str)
         return "terminal-status"
     if operation[0] in {"inspect", "observe"} and state != new:
         return "read-only"
-    if new.announcements > 1:
+    if any(count > 1 for count in new.announcements):
         return "once"
-    if new.announcements and not new.journaled:
+    if any(count and index not in new.journals for index, count in enumerate(new.announcements)):
         return "recoverable"
-    if new.published and not (new.queued or new.taking or new.journaled):
-        return "lost-before-announce"
+    reachable = new.queued or new.stash == new.transfers or new.reading is not None
+    if new.published and not new.journals and not reachable:
+        return "stranded"
     return None
 
 
@@ -127,7 +149,7 @@ def _explore(defect: str) -> tuple[int, set[tuple[int, str, str]], tuple[str, tu
                 covered.add((state.transfers, "transfer-after-reserve", answer))
             if state.notified and operation == ("observe",):
                 covered.add((state.transfers, "observe-with-notice", answer))
-            if operation[0] in {"announce", "read-journal", "lose-output", "take", "crash-after-journal"}:
+            if operation[0] in {"read", "record", "delete", "stop", "lose-output", "read-journal"}:
                 covered.add((state.transfers, operation[0], answer))
             if state.ended and not state.published and answer == "unavailable":
                 covered.add((state.transfers, "unpublished", "unavailable"))
@@ -157,11 +179,13 @@ def test_ownership_and_announcement_model() -> None:
         (2, "observe-with-notice", "ended"),
         (2, "observe-with-notice", "running"),
         (2, "unpublished", "unavailable"),
-        (2, "take", "taken"),
-        (2, "announce", "announced"),
-        (2, "announce", "discarded"),
-        (2, "announce", "blocked"),
-        (2, "crash-after-journal", "journaled"),
+        (2, "read", "read"),
+        (2, "read", "discarded"),
+        (2, "record", "announced"),
+        (1, "record", "announced-by-predecessor"),
+        (2, "delete", "deleted"),
+        (2, "delete", "blocked"),
+        (2, "stop", "stopped"),
         (2, "lose-output", "lost"),
         (2, "read-journal", "recovered"),
     } <= reached
@@ -174,7 +198,8 @@ def test_ownership_and_announcement_model() -> None:
         ("replace-reservation", "one-successor"),
         ("re-announce", "once"),
         ("drop-journal", "recoverable"),
-        ("take-without-stash", "lost-before-announce"),
+        ("delete-before-journal", "stranded"),
+        ("private-stash", "stranded"),
     ],
 )
 def test_model_rejects_known_regression(defect: str, violation: str) -> None:

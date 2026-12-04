@@ -1,7 +1,7 @@
 """`atk agents wait`が宛先ごとに案内した行の追記記録。  pyfltr: allow-comment
 
 未案内の終了と通知は、委譲元の経路の結果ファイルと通知ファイル（待ち行列）にある。
-待機はそれを取り出して本記録へ1行1件で追記してから出力し、取り出した原本を消す。
+待機は待ち行列にあって本記録に鍵の無いものを案内し、本記録へ1行1件で追記してから出力し、原本を待ち行列から消す。
 同じ識別（`keys`）は二度案内しないため、受領の確認が無くても案内済みの行が再び待機を終わらせることはない。
 `seq`は記録の読み位置で、本文の受領や進捗の受領の証拠は`<path>#<seq>`で参照する。
 """
@@ -22,7 +22,6 @@ from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.wi_layout import DATED_NAME
 
 FILE_NAME = "journal.jsonl"
-TAKING_DIRECTORY = "taking"
 SAVED_BODY_RECEIPT_KEY = "saved_body_receipt"
 KEEP_ENTRIES = 512
 """切り詰めた後に残す行数。案内済みの原本は案内と同時に消えるため、古い行は重複の判定に使わない。  pyfltr: allow-comment"""
@@ -35,11 +34,6 @@ def directory(root_session_id: str, writer: str, state_root: pathlib.Path | None
 
 def journal_path(root_session_id: str, writer: str, state_root: pathlib.Path | None = None) -> pathlib.Path:
     return directory(root_session_id, writer, state_root) / FILE_NAME
-
-
-def taking_directory(root_session_id: str, writer: str, state_root: pathlib.Path | None = None) -> pathlib.Path:
-    """取り出してから案内を記録するまでの原本の置き場。中断した待機の取り出しを次の待機が引き継ぐ。  pyfltr: allow-comment"""
-    return directory(root_session_id, writer, state_root) / TAKING_DIRECTORY
 
 
 def reference(path: pathlib.Path, seq: int) -> str:
@@ -56,13 +50,15 @@ def parse_reference(value: object) -> tuple[pathlib.Path, int] | None:
 
 
 def entries(path: pathlib.Path) -> list[dict[str, Any]]:
-    """記録の全行を返す。書込途中で切れた末尾の行と解釈できない行は読み飛ばす。  pyfltr: allow-comment"""
+    """記録の全行を返す。改行で終わらない末尾の行と解釈できない行は読み飛ばす。  pyfltr: allow-comment"""
     try:
         if path.stat().st_size > MAX_RECORD_BYTES:
             raise OSError(f"待機の記録が上限を超えています: {path}")
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return []
+    # 改行で終わらない末尾は追記の途中で止まった行で、案内の前に止まったため案内済みとして扱わない。  # pyfltr: allow-comment
+    text = text[: text.rfind("\n") + 1]
     rows = []
     for line in json_lines.split_lines(text):
         try:
@@ -90,12 +86,15 @@ def find(path: pathlib.Path, seq: int) -> dict[str, Any] | None:
 def append(path: pathlib.Path, items: Iterable[tuple[list[str], Mapping[str, Any]]], *, recipient: str | None) -> list[int]:
     """案内する行を追記し、各行の`seq`を返す。
 
-    全ての`keys`を記録済みの行は書かず、記録済みの`seq`を返す。  pyfltr: allow-comment
+    全ての`keys`を記録済みの行は書かず、記録済みの`seq`を返す。
+    追記の途中で止まった前回の書込が残した改行の無い末尾は、追記の前に切り詰める。その行は出力前に止まった案内であり、
+    原本が待ち行列に残るため次の待機が案内し直す。  pyfltr: allow-comment
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_name(f"{FILE_NAME}.lock").open("a+b") as lock:
         acquire_lock(lock, blocking=True)
         try:
+            _truncate_torn_tail(path)
             current = entries(path)
             known = {key: entry["seq"] for entry in current for key in entry["keys"]}
             last = max((entry["seq"] for entry in current), default=0)
@@ -124,6 +123,24 @@ def append(path: pathlib.Path, items: Iterable[tuple[list[str], Mapping[str, Any
             return seqs
         finally:
             release_lock(lock)
+
+
+def _truncate_torn_tail(path: pathlib.Path) -> None:
+    try:
+        with path.open("r+b") as stream:
+            size = stream.seek(0, os.SEEK_END)
+            if size == 0:
+                return
+            stream.seek(size - 1)
+            if stream.read(1) == b"\n":
+                return
+            stream.seek(0)
+            complete = stream.read().rfind(b"\n") + 1
+            stream.truncate(complete)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except FileNotFoundError:
+        return
 
 
 def _line(entry: Mapping[str, Any]) -> str:

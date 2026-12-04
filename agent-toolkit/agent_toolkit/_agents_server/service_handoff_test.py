@@ -587,7 +587,6 @@ async def test_formal_handoff_keeps_the_child_at_its_owner(
                     "predecessor.json",
                     collector="atk-agents-wait",
                     state_root=tmp_path,
-                    stash_path=tmp_path / "cli-run" / "results" / f"{identifier}.json",
                 )
                 assert error is None and claimed is not None
                 assert claimed["agent_message"] == "後任起動中に回収した結果"

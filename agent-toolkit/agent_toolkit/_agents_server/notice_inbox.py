@@ -122,16 +122,9 @@ def read_notices(
     *,
     recipient_session_id: str | None,
     owner_status_file: str | None,
-    stash_directory: pathlib.Path | None = None,
 ) -> list[PendingNotice]:
     directory = notices_directory(root_session_id, state_root)
     paths = {path.name: path for path in directory.glob("*.json") if path.is_file()}
-    if stash_directory is not None:
-        paths.update(
-            (path.name, path)
-            for path in stash_directory.glob("*.json")
-            if path.name.startswith(f"{session_id}.") and path.is_file()
-        )
     if (
         not paths
         or recipient_matches(root_session_id, session_id, recipient_session_id, owner_status_file, state_root) is not True
@@ -166,39 +159,21 @@ def take_notices(
     *,
     recipient_session_id: str | None,
     owner_status_file: str | None,
-    stash_directory: pathlib.Path | None = None,
 ) -> list[dict[str, str]]:
-    """CLIの同じ待機runでは退避済みの通知も再読する。"""
-    pending = read_notices(
-        root_session_id,
-        session_id,
-        state_root,
-        recipient_session_id=recipient_session_id,
-        owner_status_file=owner_status_file,
-        stash_directory=stash_directory,
+    return consume_notices(
+        read_notices(
+            root_session_id,
+            session_id,
+            state_root,
+            recipient_session_id=recipient_session_id,
+            owner_status_file=owner_status_file,
+        )
     )
-    if stash_directory is None:
-        return consume_notices(pending)
-    taken = []
-    for notice in pending:
-        try:
-            if notice.path.parent == stash_directory:
-                # 旧CLIが退避済みで、削除前に停止した原本。
-                (notices_directory(root_session_id, state_root) / notice.path.name).unlink(missing_ok=True)
-            else:
-                stash_directory.mkdir(parents=True, exist_ok=True)
-                notice.path.replace(stash_directory / notice.path.name)
-        except FileNotFoundError:
-            continue
-        except OSError as exc:
-            _LOG.warning(
-                "上り通知をこの待機で配送できなかった: %s: %s。権限を確認し、必要なら送信元に再送を依頼する",
-                notice.path,
-                exc,
-            )
-            continue
-        taken.append(_taken_notice(notice, action="退避", retain_identity=True))
-    return taken
+
+
+def wait_notice(notice: PendingNotice) -> dict[str, str]:
+    """`atk agents wait`が案内する通知。案内の記録の鍵に使う通知IDを持つ。  pyfltr: allow-comment"""
+    return _taken_notice(notice, action="削除", retain_identity=True)
 
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.status-file")

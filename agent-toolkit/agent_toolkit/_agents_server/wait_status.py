@@ -6,7 +6,7 @@ import pathlib
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import result_projection, resume_waits, retained_results, shared_layout, state, wait_output
+from agent_toolkit._agents_server import result_projection, resume_waits, shared_layout, state, wait_output
 
 
 def notice_key(session_id: str, notice: Mapping[str, str]) -> str:
@@ -14,14 +14,6 @@ def notice_key(session_id: str, notice: Mapping[str, str]) -> str:
     if not identifier:
         identifier = hashlib.sha256(notice.get("body", "").encode("utf-8")).hexdigest()[:32]
     return f"notice:{session_id}:{identifier}"
-
-
-def stashed_end(path: pathlib.Path) -> tuple[int, str] | None:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, UnicodeError, json.JSONDecodeError:
-        return None
-    return retained_results.result_end(payload) if isinstance(payload, dict) else None
 
 
 def retained_result_session_ids(result_directory: pathlib.Path, *, owner_status_file: str) -> set[str]:

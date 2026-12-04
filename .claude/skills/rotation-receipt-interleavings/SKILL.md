@@ -1,5 +1,5 @@
 ---
-verified-digest: 6d88a37c7cfa753eb30e87e59e5b47294e66dd71806fdb4c5ef8fc4f5b9e7a6d
+verified-digest: 9ea7fe88a97ef168ab7a60c65bdcc6e4c803a33cfb5a891f06065aa150717cd6
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -40,7 +40,8 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/agents_wa
 ```
 
 モデルの出力には到達状態数と各負の対照の最短反例を含む。
-旧判定による正当な所有者の拒否、受理済み予約の置換、案内済みの項目の再案内（`once`）、記録の欠落による出力消失後の回復不能（`recoverable`）、退避せずに取り出した項目の案内前の消失（`lost-before-announce`）を、それぞれ対応する性質違反として検出する。
+旧判定による正当な所有者の拒否、受理済み予約の置換、案内済みの項目の再案内（`once`）、記録の欠落による出力消失後の回復不能（`recoverable`）を、それぞれ対応する性質違反として検出する。
+記録の前に原本を消す変更と、原本を所有者別の退避先へ移してから記録する旧設計（退避の後に移譲して待機が止まる順序）は、現在の所有者が読めず記録も無い項目（`stranded`）として検出する。
 
 ## 実装との対応
 
@@ -48,13 +49,12 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/agents_wa
   移譲は`delegation_ownership.transfer_lock`内で確定する。
   `ServiceLocalSessionControl._call_local`では、予約時に`operation_lock`の下で現在の所有を確認し、同じ前任に1つの予約を確保する。
   物理起動元と、現在の所有か正当な後続系列を分ける。
-- 結果の取り出し、案内、記録: `agents_wait`は未案内の項目を`retained_results.take_result`・`take_notices`で`wait_journal.taking_directory`へ退避して取り出す。
-  取り出した項目は本文ファイルを書いてから`wait_journal.append`で宛先ごとの記録へ追記し、出力の後に退避を消す。
-  移譲で引き取った子の未案内の項目は移譲前の経路に残り、後任はその経路から取り出す。
-  記録にある鍵（終了回、通知、API再試行）は以後の待機を終わらせない。
-  退避が残った待機は、次の待機が記録に鍵があれば退避を消すだけにし、無ければ1回だけ案内する。
-- モデルの1手順では移譲確定、予約確定、照会、取り出し、記録、出力、出力の消失、記録からの再取得を別々に進める。
-  記録の後の停止と、出力の後の消失を一度ずつ入れる。
+- 結果の読み取り、案内、記録: `agents_wait`は未案内の項目を`retained_results.peek_result`・`notice_inbox.read_notices`で待ち行列に置いたまま読む。
+  本文ファイルを書いてから`wait_journal.append`で宛先ごとの記録へ追記し、出力の後に`retire_result`・`consume_notices`で原本を消す。
+  移譲で引き取った子の未案内の項目は移譲前の経路に残り、後任はその経路を読む。
+  自分の記録か移譲前の経路の記録に鍵（終了回、通知、API再試行）がある原本は、案内せずに消すだけにする。
+- モデルの1手順では移譲確定、予約確定、照会、読み取り、記録と出力、原本の削除、待機の停止、出力の消失、記録からの再取得を別々に進める。
+  モデルの`reading`は読み取った待機の所有者で、移譲の後も前任の待機が記録まで進む順序を含む。
 - モデル中の正当な後続系列は所属が確認済みであることを前提にする。
   実際の系列の確認と旧所有者の拒否は実操作試験で扱う。
 - モデルの成功は宣言した状態の内側の結果であり、実装の全順序・複数の担当・任意回数の移譲や必ず将来に回収できることは保証しない。

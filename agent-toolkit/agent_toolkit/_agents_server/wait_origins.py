@@ -24,12 +24,6 @@ _BROKEN_STATE_NEXT_ACTION = recover_from_failure(
 )
 
 
-def _taking_targets(taking: pathlib.Path) -> set[str]:
-    identifiers = {path.stem for path in (taking / "results").glob("*.json")}
-    identifiers.update(path.name.split(".", 1)[0] for path in (taking / "notices").glob("*.json"))
-    return {identifier for identifier in identifiers if shared_layout.valid_session_id(identifier)}
-
-
 def _transfer_targets(recipient: str | None, state_root: pathlib.Path | None) -> dict[str, delegation_ownership.Transfer]:
     """移譲で引き取った子のうち、稼働中か、移譲前の経路に未案内の結果か通知が残るものを返す。  pyfltr: allow-comment"""
     if recipient is None:
@@ -55,7 +49,6 @@ def target_origins(
     interrupted_sessions: list[dict[str, Any]] | None = None,
     *,
     recipient_session_id: str | None,
-    taking: pathlib.Path,
 ) -> tuple[dict[str, set[str]], dict[str, delegation_ownership.Transfer], tuple[str, int, str] | None]:
     """現行の待機対象と由来、移譲で引き取った対象を返し、解釈不能な入力は理由・終了コード・次の操作の診断へ変換する。
 
@@ -71,7 +64,6 @@ def target_origins(
     if registry_error is not None:
         return {}, {}, (f"待機対象登録簿を読めません: {registry_error}", 9, _BROKEN_STATE_NEXT_ACTION)
     transferred = _transfer_targets(recipient_session_id, state_root)
-    taken = _taking_targets(taking)
     # 古いhookが祖先の名前空間へ登録した対象は、本来の書込主体の通知を回収する権限を与えない。  # pyfltr: allow-comment
     owners = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions
     for session_id in registered_ids - transferred.keys():
@@ -97,7 +89,7 @@ def target_origins(
         session_registry.Resolution.RELEASED,
         session_registry.Resolution.TERMINAL,
     }
-    for session_id in set(registered_ids) - listed_ids - result_ids - transferred.keys() - taken:
+    for session_id in set(registered_ids) - listed_ids - result_ids - transferred.keys():
         resolution = session_registry.resolve(session_id, state_root=state_root)
         # 委譲元のサーバーが替わると、終了時の結果は旧ルートに残る。回収するまで待機対象を解放しない。  # pyfltr: allow-comment
         if (
@@ -116,7 +108,6 @@ def target_origins(
         ("status", listed_ids),
         ("result", result_ids),
         ("registered", registered_ids),
-        ("taking", taken),
         ("transferred", transferred.keys()),
     ):
         for session_id in identifiers:

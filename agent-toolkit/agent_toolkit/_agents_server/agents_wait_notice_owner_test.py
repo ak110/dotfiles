@@ -71,23 +71,23 @@ def test_ancestor_wait_preserves_notice_for_launcher(
     assert not any(shared_layout.notices_directory(notice_root, tmp_path).iterdir())
 
 
-def test_stashed_notice_keeps_launcher_ownership(tmp_path: pathlib.Path) -> None:
+def test_notice_keeps_launcher_ownership(tmp_path: pathlib.Path) -> None:
     session_registry.publish(
         "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
     )
-    stash = tmp_path / "stash"
-    stash.mkdir()
-    path = stash / "child.notice.json"
+    directory = shared_layout.notices_directory("root", tmp_path)
+    directory.mkdir(parents=True)
+    path = directory / "child.notice.json"
     path.write_text(
         json.dumps({"version": 1, "session_id": "child", "sent_at": "2026-11-02T00:00:00Z", "body": "親への連絡"}),
         encoding="utf-8",
     )
     assert not notice_inbox.take_notices(
-        "root", "child", tmp_path, recipient_session_id="ancestor", owner_status_file="root.json", stash_directory=stash
+        "root", "child", tmp_path, recipient_session_id="ancestor", owner_status_file="root.json"
     )
     assert path.is_file()
     assert notice_inbox.take_notices(
-        "root", "child", tmp_path, recipient_session_id="parent", owner_status_file="parent.json", stash_directory=stash
+        "root", "child", tmp_path, recipient_session_id="parent", owner_status_file="parent.json"
     ) == [{"body": "親への連絡"}]
 
 

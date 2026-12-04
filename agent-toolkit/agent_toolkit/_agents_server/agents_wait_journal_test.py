@@ -10,9 +10,9 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import (
+    agents_wait,
     continuation_wait,
     delegation_ownership,
-    retained_results,
     shared_layout,
     wait_journal,
 )
@@ -21,6 +21,15 @@ from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wai
 from agent_toolkit._testing.agents_wait_support import _write_own_status
 
 _ROW = {"status": "completed", "agent_message": "本文", "turn_seq": 1, "finalized_at": "2026-12-05T00:00:00+00:00"}
+_END_KEY = "end:session-1:1:2026-12-05T00:00:00+00:00"
+
+
+class _Stopped(Exception):
+    pass
+
+
+def _stop(*_args: object, **_kwargs: object) -> list[int]:
+    raise _Stopped
 
 
 def _publish(results: pathlib.Path, session_id: str, **fields: object) -> pathlib.Path:
@@ -49,7 +58,7 @@ def test_announced_result_does_not_end_a_later_wait(wait_environment, tmp_path, 
     assert code == 3
     assert [(row["session_id"], row["status"]) for row in rows] == [("session-1", "running")]
     entries = wait_journal.entries(wait_journal.journal_path("root-session", "root.json", tmp_path))
-    assert [entry["keys"] for entry in entries] == [["end:session-1:1:2026-12-05T00:00:00+00:00"]]
+    assert [entry["keys"] for entry in entries] == [[_END_KEY]]
     assert pathlib.Path(entries[0]["row"]["agent_message_path"]).read_text(encoding="utf-8") == "本文"
 
 
@@ -68,24 +77,48 @@ def test_notice_is_announced_once(wait_environment, capsys):
     assert _wait(capsys)[0] == 3
 
 
-@pytest.mark.parametrize("journaled", [False, True], ids=["before-journal", "after-journal"])
-def test_interrupted_wait_is_finished_by_the_next_wait(wait_environment, tmp_path, capsys, journaled):
+def test_wait_stopped_after_the_journal_only_removes_the_original(wait_environment, tmp_path, capsys):
     _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
-    _publish(wait_environment, "session-1")
-    taking = wait_journal.taking_directory("root-session", "root.json", tmp_path) / "results" / "session-1.json"
-    retained_results.take_result(
-        "root-session", "session-1", "root.json", collector="test", state_root=tmp_path, stash_path=taking
-    )
+    original = _publish(wait_environment, "session-1")
     journal = wait_journal.journal_path("root-session", "root.json", tmp_path)
-    if journaled:
-        end_key = "end:session-1:1:2026-12-05T00:00:00+00:00"
-        wait_journal.append(journal, [([end_key], {"session_id": "session-1"})], recipient=None)
+    wait_journal.append(journal, [([_END_KEY], {"session_id": "session-1"})], recipient=None)
 
     code, rows = _wait(capsys)
-    assert code == (3 if journaled else 0)
-    assert [row["status"] for row in rows] == (["running"] if journaled else ["completed"])
-    assert not taking.exists()
+    assert code == 3
+    assert [row["status"] for row in rows] == ["running"]
+    assert not original.exists()
     assert len(wait_journal.entries(journal)) == 1
+
+
+def test_wait_stopped_before_the_journal_announces_once(wait_environment, tmp_path, monkeypatch, capsys):
+    _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
+    original = _publish(wait_environment, "session-1")
+    with monkeypatch.context() as patch:
+        patch.setattr(wait_journal, "append", _stop)
+        with pytest.raises(_Stopped):
+            agents_wait.wait_for_result(environment={"CLAUDE_CODE_SESSION_ID": "root-session"}, state_root=tmp_path)
+    assert original.exists()
+
+    code, rows = _wait(capsys)
+    assert code == 0
+    assert [(row["session_id"], row["status"]) for row in rows] == [("session-1", "completed")]
+    assert not original.exists()
+    assert _wait(capsys)[0] == 3
+
+
+def test_torn_journal_tail_is_repaired_before_the_next_append(wait_environment, tmp_path, capsys):
+    _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
+    _publish(wait_environment, "session-1")
+    journal = wait_journal.journal_path("root-session", "root.json", tmp_path)
+    journal.parent.mkdir(parents=True)
+    # 前回の追記が鍵まで書いて止まった断片。改行が無いため案内済みとして扱わない。  # pyfltr: allow-comment
+    journal.write_bytes(f'{{"seq":1,"keys":["{_END_KEY}"],"row":{{"session_id":"sess'.encode())
+
+    code, rows = _wait(capsys)
+    assert code == 0
+    assert [row["session_id"] for row in rows] == ["session-1"]
+    assert [entry["keys"] for entry in wait_journal.entries(journal)] == [[_END_KEY]]
+    assert journal.read_bytes().endswith(b"\n")
     assert _wait(capsys)[0] == 3
 
 
@@ -104,6 +137,48 @@ def test_transferred_child_is_collected_from_the_source_route_once(wait_environm
     code, rows = _wait(capsys)
     assert code == 10
     assert not rows
+
+
+def test_successor_receives_a_result_the_stopped_predecessor_did_not_record(wait_environment, tmp_path, monkeypatch, capsys):
+    former = shared_layout.results_directory("former-root", tmp_path)
+    _write_own_status(former, [{"session_id": "child", "status": "running"}])
+    original = _publish(former, "child")
+    with monkeypatch.context() as patch:
+        patch.setattr(wait_journal, "append", _stop)
+        with pytest.raises(_Stopped):
+            agents_wait.wait_for_result(environment={"CLAUDE_CODE_SESSION_ID": "former-root"}, state_root=tmp_path)
+    _write_own_status(former, [])
+    delegation_ownership.move(
+        "child", previous="former-root", successor="root-session", source=("former-root", "root.json"), root=tmp_path
+    )
+    _write_own_status(wait_environment, [])
+
+    code, rows = _wait(capsys)
+    assert code == 0
+    assert [(row["session_id"], row["status"]) for row in rows] == [("child", "completed")]
+    assert pathlib.Path(rows[0]["agent_message_path"]).read_text(encoding="utf-8") == "本文"
+    assert not original.exists()
+    assert _wait(capsys)[0] == 10
+
+
+def test_successor_does_not_repeat_a_result_the_predecessor_recorded(wait_environment, tmp_path, capsys):
+    former = shared_layout.results_directory("former-root", tmp_path)
+    original = _publish(former, "child")
+    wait_journal.append(
+        wait_journal.journal_path("former-root", "root.json", tmp_path),
+        [([_END_KEY.replace("session-1", "child")], {"session_id": "child"})],
+        recipient="former-root",
+    )
+    delegation_ownership.move(
+        "child", previous="former-root", successor="root-session", source=("former-root", "root.json"), root=tmp_path
+    )
+    _write_own_status(wait_environment, [])
+
+    code, rows = _wait(capsys)
+    assert code == 3
+    assert [row["status"] for row in rows] == ["running"]
+    assert not original.exists()
+    assert _wait(capsys) == (10, [])
 
 
 def test_awaiting_reply_is_attached_but_never_ends_the_wait(wait_environment, monkeypatch, capsys):
@@ -192,3 +267,17 @@ def test_orchestrator_wait_returns_a_child_end_then_waits_for_signals(wait_envir
         atk.main(["wi", "process-loop", "wait"])
     assert "配下が無い間の指示" in capsys.readouterr().out
     assert not process_loop_log.read_instructions()
+
+
+def test_orchestrator_wait_with_a_quiet_child_returns_at_the_given_timeout(wait_environment, monkeypatch, capsys):
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 60)
+    _write_own_status(wait_environment, [{"session_id": "lane", "status": "running"}])
+
+    started = time.monotonic()
+    with pytest.raises(SystemExit, match="3"):
+        atk.main(["wi", "process-loop", "wait", "--timeout", "1"])
+    elapsed = time.monotonic() - started
+    assert 1 <= elapsed < 5
+    assert '"session_id":"lane","status":"running"' in capsys.readouterr().out

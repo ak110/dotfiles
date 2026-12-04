@@ -109,23 +109,29 @@ def test_instance_diagnostics_capacity_keeps_referenced(monkeypatch: pytest.Monk
     assert not oldest.exists() and not middle.exists()
 
 
-@pytest.mark.parametrize("record", ("taking-result", "taking-notice", "journal", "taking-other", "stray-run"))
-def test_sweep_keeps_only_taken_wait_material_that_was_not_journaled(tmp_path: pathlib.Path, record: str) -> None:
+@pytest.mark.parametrize("record", ("legacy-running", "legacy-consumed", "journal"))
+def test_sweep_keeps_a_root_until_legacy_undelivered_results_are_announced(tmp_path: pathlib.Path, record: str) -> None:
     now = time.time()
     root = shared_layout.status_directory("old-root", tmp_path)
     directory = root / "wait-results" / "root.json"
-    folder = {
-        "taking-result": directory / "taking" / "results",
-        "taking-notice": directory / "taking" / "notices",
-        "taking-other": directory / "taking" / "other",
-        "journal": directory,
-        "stray-run": directory / "run-1",
-    }[record]
-    folder.mkdir(parents=True)
-    path = folder / ("journal.jsonl" if record == "journal" else "session-a.json")
-    path.write_text("{}\n", encoding="utf-8")
-    _age(path, days=8, now=now)
+    directory.mkdir(parents=True)
+    if record == "journal":
+        paths = [directory / "journal.jsonl"]
+        paths[0].write_text("{}\n", encoding="utf-8")
+    else:
+        status = record.removeprefix("legacy-")
+        run = {"run_id": "run-1", "targets": ["session-a"], "status": status}
+        stashed = directory / "run-1" / "results" / "session-a.json"
+        stashed.parent.mkdir(parents=True)
+        stashed.write_text(json.dumps({"status": "completed", "turn_seq": 1, "finalized_at": "t"}), encoding="utf-8")
+        paths = [directory / "run-1.json", stashed]
+        paths[0].write_text(json.dumps(run), encoding="utf-8")
+    for path in paths:
+        _age(path, days=8, now=now)
 
     shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
 
-    assert root.exists() == (record in {"taking-result", "taking-notice"})
+    requeued = shared_layout.results_directory("old-root", tmp_path) / "session-a.json"
+    assert requeued.is_file() == (record == "legacy-running")
+    assert root.exists() == (record != "journal")
+    assert not (directory / "run-1.json").exists() or record == "journal"

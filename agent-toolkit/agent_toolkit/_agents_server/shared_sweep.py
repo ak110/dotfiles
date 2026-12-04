@@ -9,7 +9,7 @@ import pathlib
 import shutil
 from collections.abc import Callable
 
-from agent_toolkit._agents_server import compaction_metrics, logging_config, wait_journal
+from agent_toolkit._agents_server import compaction_metrics, logging_config, wait_legacy
 from agent_toolkit._agents_server.shared_layout import (
     RESERVED_DIRECTORY_NAMES,
     aliases_directory,
@@ -38,6 +38,7 @@ def sweep_stale_shared_state(
     cutoff = datetime.datetime.now(datetime.UTC).timestamp() if now is None else now
     cutoff -= STALE_SHARED_STATE_SECONDS
     base = root / "agents-server"
+    wait_legacy.migrate(root)
     pending: set[str] | None = None
     try:
         entries = tuple(base.iterdir())
@@ -64,7 +65,7 @@ def sweep_stale_shared_state(
                     for identifier in pending
                 ):
                     continue
-                if any(_uncollected_run(path) for path in files):
+                if any(wait_legacy.undelivered(path) for path in files):
                     continue
                 shutil.rmtree(directory)
         except OSError as exc:
@@ -123,11 +124,6 @@ def _sweep_dangling_aliases(state_root: pathlib.Path) -> None:
         target = payload.get("root_session_id") if isinstance(payload, dict) else None
         if isinstance(target, str) and valid_session_id(target) and not status_directory(target, state_root).is_dir():
             path.unlink(missing_ok=True)
-
-
-def _uncollected_run(path: pathlib.Path) -> bool:
-    """取り出し中で案内を記録していない終了・通知の原本を、期限掃引から保護する。  pyfltr: allow-comment"""
-    return path.parent.name in {"results", "notices"} and path.parent.parent.name == wait_journal.TAKING_DIRECTORY
 
 
 def _result_server_instances(base: pathlib.Path) -> set[str]:
