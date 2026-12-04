@@ -13,7 +13,6 @@ from agent_toolkit._common import session_registry, session_state
 from agent_toolkit._common.json_lines import split_lines
 
 BODY_DIRECTORY = "agents-wait"
-RECEIPT = "saved_body_receipt"
 
 
 def add_receipt(row: dict[str, Any], recipient: str | None, turns: dict[str, int]) -> None:
@@ -21,7 +20,10 @@ def add_receipt(row: dict[str, Any], recipient: str | None, turns: dict[str, int
     body = row.get("agent_message")
     path = row.get("agent_message_path")
     if recipient and isinstance(identifier, str) and identifier in turns and isinstance(path, str) and isinstance(body, str):
-        row[RECEIPT] = {"recipient": recipient, "sha256": hashlib.sha256(body.encode("utf-8")).hexdigest()}
+        row[wait_run.SAVED_BODY_RECEIPT_KEY] = {
+            "recipient": recipient,
+            "sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
+        }
 
 
 def _saved_rows(output: str) -> Iterator[dict[str, Any]]:
@@ -38,7 +40,7 @@ def remember_run(recipient: str | None, run_path: pathlib.Path, output: str, tur
         for row in _saved_rows(output)
         if isinstance(identifier := row.get("session_id"), str)
         and identifier in turns
-        and isinstance(receipt := row.get(RECEIPT), dict)
+        and isinstance(receipt := row.get(wait_run.SAVED_BODY_RECEIPT_KEY), dict)
         and receipt.get("recipient") == recipient
     }
     if not children:
@@ -71,7 +73,7 @@ def remember_run(recipient: str | None, run_path: pathlib.Path, output: str, tur
 
 
 def _matching_body(row: dict[str, Any], recipient: str, session_id: str, directory: pathlib.Path) -> bool:
-    receipt = row.get(RECEIPT)
+    receipt = row.get(wait_run.SAVED_BODY_RECEIPT_KEY)
     if not isinstance(receipt, dict) or receipt.get("recipient") != recipient:
         return False
     path_text = row.get("agent_message_path")

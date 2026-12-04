@@ -26,6 +26,7 @@ type _Identifier = Annotated[str, AfterValidator(_identifier)]
 
 
 HANDOFF_RECEIPT_PREFIX = "待機結果の保存先: "
+SAVED_BODY_RECEIPT_KEY = "saved_body_receipt"
 
 
 def handoff_receipt_line(path: pathlib.Path) -> str:

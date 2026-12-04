@@ -26,7 +26,7 @@ def _write_run(path: pathlib.Path, value: Mapping[str, Any]) -> None:
 
 def _rows(output: str, *_args, **_kwargs) -> list[dict]:
     rows = [json.loads(line) for line in output.splitlines()]
-    assert all(wait_body_observation.RECEIPT not in row for row in rows)
+    assert all(wait_run.SAVED_BODY_RECEIPT_KEY not in row for row in rows)
     return rows
 
 

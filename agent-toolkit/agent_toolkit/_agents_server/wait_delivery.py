@@ -304,9 +304,9 @@ def consume(
             if isinstance(identifier, str) and may_collect is not None and not may_collect(identifier):
                 withheld = True
             else:
-                if isinstance(row, dict) and isinstance(receipt := row.get(wait_body_observation.RECEIPT), dict):
+                if isinstance(row, dict) and isinstance(receipt := row.get(wait_run.SAVED_BODY_RECEIPT_KEY), dict):
                     if receipt.get("recipient") != recipient_session_id:
-                        row.pop(wait_body_observation.RECEIPT)
+                        row.pop(wait_run.SAVED_BODY_RECEIPT_KEY)
                     line = json.dumps(row, ensure_ascii=False, separators=(",", ":"))
                 retained.append(line)
         output = "\n".join(retained)
