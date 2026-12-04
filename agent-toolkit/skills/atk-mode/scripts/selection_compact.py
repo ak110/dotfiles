@@ -71,10 +71,15 @@ def compact_selection(
     existing: dict[str, object] | None = None,
     names: set[str] | None = None,
 ) -> tuple[dict[str, object], int]:
-    if not isinstance(judgments, dict):
-        skipped = skipped_checks({check.key for check in CHECK_INPUTS}, ("判断入力の写像",))
-        raise ValueError(f"判断入力は選定・必要なレーン順序・公開待ちだけを指定する\n{skipped}")
     errors: list[str] = []
+    facts = {row["filename"]: row for row in candidates}
+    unique_candidates = len(facts) == len(candidates)
+    if not unique_candidates:
+        errors.append("対象系統の候補に同じWIが複数ある")
+    if not isinstance(judgments, dict):
+        errors.append("判断入力は選定・必要なレーン順序・公開待ちだけを指定する")
+        errors.append(skipped_checks({check.key for check in CHECK_INPUTS} - {"candidate-uniqueness"}, ("判断入力の写像",)))
+        raise ValueError("\n".join(errors))
     if set(judgments) - {
         _selection.DECISIONS_KEY,
         _selection.LANE_ORDER_KEY,
@@ -85,12 +90,11 @@ def compact_selection(
     if source_items is None:
         errors.append("判断入力の選定はWIごとの写像の列にする")
         errors.append(
-            skipped_checks(("wi-row", "wi-name", "wi-assignment", "wi-freshness", "wi-unknown", "wi-metadata"), ("選定の列",))
+            skipped_checks(
+                ("wi-row", "wi-name", "wi-assignment", "wi-freshness", "wi-unknown", "wi-metadata", "wi-scope"),
+                ("選定の列",),
+            )
         )
-    facts = {row["filename"]: row for row in candidates}
-    unique_candidates = len(facts) == len(candidates)
-    if not unique_candidates:
-        errors.append("対象系統の候補に同じWIが複数ある")
     waiting = None
     try:
         waiting = publication_waits(
@@ -116,7 +120,7 @@ def compact_selection(
             errors.append(f"選定{index}件目: 判断はWIごとの写像で指定する")
             errors.append(
                 skipped_checks(
-                    ("wi-name", "wi-assignment", "wi-freshness", "wi-unknown", "wi-metadata"),
+                    ("wi-name", "wi-assignment", "wi-freshness", "wi-unknown", "wi-metadata", "wi-scope"),
                     ("選定の行",),
                     label=f"選定{index}件目",
                 )
@@ -134,6 +138,8 @@ def compact_selection(
             selected[name] = {**item, _STALENESS_KEY: facts[name]["staleness"]}
         if isinstance(name, str):
             seen.add(name)
+        else:
+            errors.append(skipped_checks(("wi-scope",), ("WI名",), label=label))
         if not isinstance(lane, str):
             errors.append(f"{label}: レーン割当を文字列で指定する")
             assignment_complete = False
@@ -250,7 +256,10 @@ def _lane_order_rows(
     if not isinstance(orders, list):
         return {}, [
             "レーン順序は列で指定する",
-            skipped_checks(("order-row", "order-lane", "order-deps", "order-unknown"), ("レーン順序の列",)),
+            skipped_checks(
+                ("order-row", "order-lane", "order-deps", "order-unknown", "order-self", "order-assignment", "order-missing"),
+                ("レーン順序の列",),
+            ),
         ]
     by_lane: dict[str, dict[str, object]] = {}
     errors: list[str] = []
@@ -258,7 +267,13 @@ def _lane_order_rows(
         label = f"レーン順序{index}件目"
         if not isinstance(row, dict):
             errors.append(f"{label}: レーンと着手前に必要なレーンの写像で指定する")
-            errors.append(skipped_checks(("order-lane", "order-deps", "order-unknown"), ("レーン順序の行",), label=label))
+            errors.append(
+                skipped_checks(
+                    ("order-lane", "order-deps", "order-unknown", "order-self", "order-assignment", "order-missing"),
+                    ("レーン順序の行",),
+                    label=label,
+                )
+            )
             continue
         unknown = set(row) - {_selection.LANE_KEY, _selection.START_DEPENDENCIES_KEY}
         if unknown:
