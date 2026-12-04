@@ -59,12 +59,12 @@ def _read_snapshot(path: pathlib.Path) -> dict[str, _Entry]:
     return cast(dict[str, _Entry], entries)
 
 
-def read_prior_snapshot(path: pathlib.Path, *, received_by: str | None) -> list[Candidate]:
+def read_prior_snapshot(path: pathlib.Path, *, received: bool, received_by: str | None = None) -> list[Candidate]:
     try:
         indexed = _read_snapshot(path)
     except FileNotFoundError:
         return []
-    latest_key = _latest_key(indexed) if received_by is not None else None
+    latest_key = _latest_key(indexed) if received else None
     return [
         Candidate(
             path,

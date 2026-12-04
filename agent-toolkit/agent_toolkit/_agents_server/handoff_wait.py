@@ -327,7 +327,9 @@ def _source_candidates(
         )
         received_by = prior_owner if receipt.result else None
         if snapshot.is_file():
-            candidates.extend(handoff_wait_results.read_prior_snapshot(snapshot, received_by=received_by))
+            candidates.extend(
+                handoff_wait_results.read_prior_snapshot(snapshot, received=receipt.result, received_by=received_by)
+            )
         if (payload := retained_results.read_handoff_stash(result, grant.source_writer)) is not None:
             candidates.append(handoff_wait_results.Candidate(result, payload, received=receipt.result, received_by=received_by))
         old_notices.extend((notice, receipt.contains_notice(notice)) for notice in notices)
