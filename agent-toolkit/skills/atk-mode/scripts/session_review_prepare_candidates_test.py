@@ -361,6 +361,19 @@ def test_similar_index_matches_the_brute_force_comparison() -> None:
         assert candidates._similar_records(query, index, exclude="4.md") == expected
 
 
+def test_similar_index_does_not_pool_matches_across_sections() -> None:
+    sentence = "あいうえおかきくけこさしすせそたちつてとな"
+    grams = candidates._ngrams(sentence)
+    assert len(sentence) == 21 and len(grams) == 17
+    first, second = candidates._ngrams(sentence[:12]), candidates._ngrams(sentence[9:])
+    assert len(first & grams) < candidates._SIMILAR_RATIO * len(grams)
+    assert len(second & grams) < candidates._SIMILAR_RATIO * len(grams)
+    assert len((first | second) & grams) >= candidates._SIMILAR_RATIO * len(grams)
+    records = [("split.md", "done", "分割", [first, second]), ("whole.md", "done", "全文", [grams])]
+
+    assert candidates._similar_records(sentence, candidates._PastIndex(records), exclude=None) == [("whole.md", "done", "全文")]
+
+
 def test_escalation_candidate_requires_evaluation() -> None:
     assert prepare.is_mandatory({"candidate_kind": "escalation"})
     assert not prepare.is_mandatory({"candidate_kind": "delegate-return"})
