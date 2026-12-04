@@ -1,4 +1,4 @@
-"""識別できる是正の処置に限り、本人へ記録の不足を一度案内する。  pyfltr: allow-comment"""
+"""識別できる是正の処置に限り、記録の不足を一度案内する。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from agent_toolkit._common import transcript
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES, START_OPERATIONS
 from agent_toolkit._common.bash_invocations import extract_bash_effects
 from agent_toolkit._common.git_invocation import git_subcommand_tokens
+from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY, interpretation_categories
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._common.shell_segments import ExecutionSegment
@@ -71,7 +72,7 @@ def _turn(path: str) -> tuple[str, list[dict], str | None] | None:
         # pyfltr: allow-comment -- 不完全な末尾を含む時点では、直前の書き込みの結果を否定できない。
         if not raw.endswith(b"\n"):
             return None
-        lines = raw.decode("utf-8").splitlines()
+        lines = split_lines(raw.decode("utf-8"))
         if any(not isinstance(json.loads(line), dict) for line in lines):
             return None
         return user_response_advisor.latest_human_turn_context(lines)
@@ -360,7 +361,7 @@ def _record_status(entries: list[dict], cwd: str, scope: _EvidenceScope) -> Reco
 
 
 def correction_notice(payload: dict, name: str, args: dict, session_id: str) -> str:
-    # pyfltr: allow-comment -- サブエージェントのpayloadもメインの記録を指す。本人に結び付かない観測は使わない。
+    # pyfltr: allow-comment -- サブエージェントのpayloadもメインの記録を指す。メインの処置と照合できない観測は使わない。
     if not session_id or payload.get("agent_id") is not None:
         return ""
     if name == "Bash":

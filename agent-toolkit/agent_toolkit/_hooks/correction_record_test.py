@@ -323,3 +323,11 @@ def test_record_subject_is_independent_of_cause_evidence(
         text = text.replace("既定値が変わった。", f"既定値が変わった。利用側の記録に {quote} がある。")
     case.record(text=text)
     case.pre(subject in {"old-source", "no-subject"})
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\u0085"])
+def test_json_lines_uses_physical_line_boundaries(tmp_path: pathlib.Path, separator: str) -> None:
+    case = HookCase(tmp_path)
+    case.turn()
+    case.append(_assistant({"type": "text", "text": f"発話中の区切り{separator}文字"}))
+    case.pre(True)
