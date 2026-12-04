@@ -553,7 +553,7 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "Antigravity plugin の生成と登録": [(_agy_plugin_write_fails, 1)],
     "libarchive (Windows)": [(_libarchive_download_fails, 0)],
     "claude-statusline バイナリの取得": [(_statusline_build_fails, 0)],
-    "atk serve 自動起動セットアップ (Linux)": [(_atk_serve_launcher_write_fails, 1)],
+    "atk serve の導入設定": [(_atk_serve_launcher_write_fails, 1)],
     "一時ファイルの経過削除タイマー セットアップ (Linux)": [(_autoupdate_removal_fails, 1)],
     "Windowsレジストリ設定": [(_registry_write_fails, 1)],
     "SendTo ショートカット (Windows)": [(_sendto_shortcut_fails, 1)],

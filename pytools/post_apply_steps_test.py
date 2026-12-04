@@ -52,8 +52,8 @@ class TestDefaultSteps:
         "Claude 設定": {"Claude Code plugin のインストール", "旧Codex User scope MCP登録の移行"},
         "claude-statusline バイナリの取得": {"Codex CLI の導入と更新"},
         "libarchive (Windows)": {"mise セットアップ"},
-        "atk serve 自動起動セットアップ (Linux)": {"Claude Code plugin のインストール", "agents_serverのuv環境ウォームアップ"},
-        "一時ファイルの経過削除タイマー セットアップ (Linux)": {"atk serve 自動起動セットアップ (Linux)"},
+        "atk serve の導入設定": {"Claude Code plugin のインストール", "agents_serverのuv環境ウォームアップ"},
+        "一時ファイルの経過削除タイマー セットアップ (Linux)": {"atk serve の導入設定"},
     }
     _WINDOWS_STEPS = {
         "bin PATH 登録 (Windows)",
@@ -69,7 +69,6 @@ class TestDefaultSteps:
     _LINUX_STEPS = {
         "Codex 診断ログの通常ストレージ復元 (Linux)",
         "tmux プラグインの導入 (Linux)",
-        "atk serve 自動起動セットアップ (Linux)",
         "一時ファイルの経過削除タイマー セットアップ (Linux)",
     }
 
