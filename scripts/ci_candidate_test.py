@@ -42,7 +42,7 @@ def test_success_pushes_candidate_waits_for_ci_and_removes_branch(
 ) -> None:
     _repository, origin, sha = _candidate(tmp_path, monkeypatch)
     calls = _fake_ci(monkeypatch, origin, [0])
-    assert ci_candidate.main([sha, "--verification-manages-slot"]) == 0
+    assert ci_candidate.main([sha]) == 0
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
     assert "refs/heads/ci-candidate/" + sha[:12] in calls[0]
     assert _branches(origin) == ""

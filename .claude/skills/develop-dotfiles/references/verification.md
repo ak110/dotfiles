@@ -15,7 +15,7 @@ dotfilesで検証する担当は、変更したファイルと、変更が壊し
 | プロジェクト差分 | dotfilesの値 |
 | --- | --- |
 | 検証コマンド | `.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」の変更パスと直接の利用側を指定したpyfltr |
-| 統合の検証 | `atk lane integrate`が統合候補のCI全体を待つ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」） |
+| 統合の検証 | `atk lane integrate`が変更ファイルのlintと、変更したモジュールを直接importする試験を実行する（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」） |
 | CIの所要時間 | `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」の10分の改善判断値 |
 | リリース方式 | 通常のdevelopへのpushと全体CI、`release-dotfiles`によるCI成功済みPRのmasterへのマージ |
 | まとめる上限 | 共通の既定値を使う |

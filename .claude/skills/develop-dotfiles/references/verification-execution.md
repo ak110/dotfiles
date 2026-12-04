@@ -35,7 +35,7 @@ pytestと統合の検証は開始からworker・子孫の回収まで枠を持�
   全体走査になる設定や対象、別名で実行する検査が変わる指定は通常扱いのまま実行する。
 - 短時間と実測したpytestのnode IDは、通常マーカーの選択を保った `uv run --frozen pytest -n 0 --slot-short <node ID>` で1つだけ指定する。
   ファイル全体、並列、ブラウザー、ライブ、未分類は通常の枠を使う。
-- 統合の検証はCIで実行し、手元の枠を取らない。
+- 統合の検証（`scripts/pyfltr_precommit.py --integration`）は通常の枠を使う。
   既存の再利用条件、収集だけのpytest、少数ファイルのcommit前静的検査は変えない。
 
 配布済みのpyfltrが短い枠の予約に未対応の間だけ、検収済みpyfltrのwheelを専用の開発環境に入れて試せる。
@@ -97,7 +97,7 @@ exit "$rc"
    失敗を確定したら直して同じ形で実行し直す。
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更が壊しうると分かっている試験（`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」）を実行する（pyfltr 3.31.0以降）。
    網羅は統合時と`develop`のCIが持つ。
-   統合前にCI全体の判定を早く得たい時は、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py`を実行してよい（統合と同じ仕組みで、同じcommitの成功は統合で再利用される）。
+   危険な変更を統合前にCI全体で確かめたい時は、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py`を実行してよい（同じcommitを`develop`へpushした時は、その成功runが再利用される）。
    検証がプロジェクトのmiseツールを使う場合は、`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足したツールだけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。
    - 失敗したテストだけは`--only-failed --from-run <初回のrun_id>`で実行する。

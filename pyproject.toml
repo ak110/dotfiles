@@ -111,9 +111,9 @@ dev = [
 pytest-impact = ["testscope==0.4.2"]
 
 [tool.agent-toolkit.lane-integration]
-# atk lane integrateがこのargvの末尾に統合先OIDを渡す。統合候補をCI全体で検証し、その結果を統合の判定にする。
+# atk lane integrateがこのargvの末尾に統合先OIDを渡す。変更ファイルのlintと、変更したモジュールを直接importする試験だけを実行する。
 verification = [
-    "uv", "run", "--frozen", "python", "scripts/ci_candidate.py", "--verification-manages-slot",
+    "uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--verification-manages-slot", "--integration",
 ]
 
 [tool.agent-toolkit.pick-wi-check]

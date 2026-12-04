@@ -13,20 +13,17 @@
 
 ## 統合の最終検証
 
-統合の正式な判定は、統合候補に対するGitHub ActionsのCI全体である。
-`atk lane integrate`は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`が指す`scripts/ci_candidate.py`を、末尾に統合先の完全OIDを付けて実行する。
-このスクリプトは候補HEADをoriginの`ci-candidate/<sha12桁>`へpushし、`develop`へのpushと同じ全ジョブ（pytest、toolkit、Windows、ブラウザーE2E、Rust）の成功で終了0を返す。
-手元の共有実行枠は取らず、同じcommitで成功済みならCIを再実行しない。
-`develop`へのpushのCIは、同じcommitで成功した`ci-candidate/*`のrunを再利用する（`scripts/ci_owner.py`）。
+`atk lane integrate`は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`が指す`scripts/pyfltr_precommit.py --integration`を、末尾に統合先の完全OIDを付けて実行する。
+統合先から候補HEADまでに変わったファイルのlintと、変わったPythonモジュールを直接importする`*_test.py`（変わった試験自身を含む）のpytestを、横断テストを加えない`pyfltr ci`で1回実行する。
+選ぶ規則はこれだけとし、取りこぼしの事象ごとに規則を足さない。
+漏れは`develop`へのpush後のCI全体が拾う。
+所要は2026年12月5日の実測で、変更17件のcommit（直接importする試験107件）が約36秒、変更60件の範囲（同33件）が約114秒だった。
+固定費は`check-script-imports`と`dotfiles-test-copies`の約45秒で、統合の検証の時間上限600秒に収まる。
 
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、`agent-toolkit:process-wi/references/integration.md`に従って`atk lane integrate`を実行する。
-   manifestの`verification`にはレーンの変更範囲の検証を渡し、網羅はCIに任せる。
-2. 1回の起動はCIを最大1800秒待つ。
-   終わらなければ一時ブランチを残して終了2を返すので、同じ`atk lane integrate`を再実行して同じrunの待機を再開する（結果はGitHub側に残る）。
-3. CIが失敗したら統合先は進まない。
-   失敗したjobのログから原因を直したcommitで統合をやり直す。
-   CIが終わった一時ブランチは成否にかかわらず消える。
-4. 一時ブランチのpushはoriginへのpushを伴うため、協調モードなどでpushが認可されていない場面では統合の検証ができない（`ci_candidate.py`は終了3）。
+   manifestの`verification`にはレーンの変更範囲の検証を渡す。
+2. 危険な変更を統合前にCI全体で確かめたい時に限り、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py`を実行してよい。
+   任意の道具であり、統合の既定の判定にはしない（使い方は`--help`）。
 
 ## 公開前の検証
 
@@ -36,9 +33,9 @@
 既存の別のpre-pushフックは上書きしない。
 送信先の `master` に比較基点が無いときは検査を失敗にする。
 
-`develop`へpushする候補は、統合ごとに本書「統合の最終検証」でCI全体に成功している。
-push前に手元で広域の検証を重ねず、pushしたcommitのCI（統合候補の成功runを再利用するか、全ジョブを実行する）を根拠にする。
-リリースの候補は`.claude/skills/release-dotfiles/SKILL.md`「手順」のとおり、push CIが成功した`develop`のcommitから選ぶ。
+`develop`へは統合後すぐにpushし、CI全体はpushの後に並行させる。
+push前に手元で広域の検証を重ねず、pushしたcommitのCIを根拠にする。
+リリースの候補は`.claude/skills/release-dotfiles/SKILL.md`「手順」のとおり、push CIが成功した`develop`のcommitから選ぶため、`develop`のCIの失敗はリリースを止めない。
 
 1. `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「前提: statuslineのバージョン」に従う。
 2. 本書「push前のチェックとCIだけが実行するチェック」の手順を実行する。

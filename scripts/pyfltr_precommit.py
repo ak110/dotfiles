@@ -1,6 +1,7 @@
 """commitの軽量な静的検査と、初回実行レビュー前の静的検査を扱う。pyfltr: allow-comment"""
 
 import argparse
+import ast
 import hashlib
 import io
 import json
@@ -100,27 +101,41 @@ def main(argv: list[str] | None = None) -> int:
         metavar="BASE",
         help="着手時のコミットからHEADまでに変わったファイルへ初回実行レビュー前の型・lintを実行する。",
     )
+    parser.add_argument(
+        "--integration",
+        metavar="BASE",
+        help="統合先のコミットからHEADまでに変わったファイルのlintと、変わったモジュールを直接importする試験を実行する。",
+    )
+    parser.add_argument(
+        "--verification-manages-slot",
+        action="store_true",
+        help="atk lane integrateへ、共有実行枠をpyfltrが取ることを示す。--integrationと組で指定する。",
+    )
     parser.add_argument("--hook", action="store_true", help="prekの入口。変更ファイルの軽量な静的検査を実行する。")
     args = parser.parse_args(argv)
-    if args.static_record is not None and args.review_static is not None:
+    base = args.review_static or args.integration
+    if sum(value is not None for value in (args.static_record, args.review_static, args.integration)) > 1:
         parser.error("検証方法を同時に指定できない")
-    if args.hook and (not args.files or args.static_record is not None or args.review_static is not None):
+    if args.verification_manages_slot and args.integration is None:
+        parser.error("--verification-manages-slotは--integrationと組で指定する")
+    if args.hook and (not args.files or args.static_record is not None or base is not None):
         parser.error("--hookにはprekの対象パスを指定する")
-    if args.review_static is not None and args.files:
-        parser.error("--review-staticには着手時のコミットだけを指定する")
-    if not args.files and args.review_static is None:
+    if base is not None and args.files:
+        parser.error("--review-static・--integrationには基点のコミットだけを指定する")
+    if not args.files and base is None:
         parser.error("検査する変更パスを指定する")
     pyfltr = shutil.which("pyfltr")
     if pyfltr is None:
         print("pyfltr-precommit: pyfltrが見つからない。`uv sync --frozen`で開発環境を準備する。", file=sys.stderr)
         return 2
-    if args.review_static is not None:
+    if base is not None:
+        label = "統合の検証" if args.integration is not None else "初回実行レビュー前の静的検査"
         try:
-            return _run_review_static(pathlib.Path.cwd(), pyfltr, args.review_static)
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            return _run_changed(pathlib.Path.cwd(), pyfltr, base, label=label, tests=args.integration is not None)
+        except (OSError, ValueError, SyntaxError, subprocess.SubprocessError) as exc:
             stderr = exc.stderr if isinstance(exc, subprocess.CalledProcessError) else None
             diagnostic = stderr.decode("utf-8", errors="replace").strip() if isinstance(stderr, bytes) else stderr
-            print(f"初回実行レビュー前の静的検査を実行できない: {diagnostic or exc}", file=sys.stderr)
+            print(f"{label}を実行できない: {diagnostic or exc}", file=sys.stderr)
             print(
                 "次の操作: 診断に従い、着手時の基点、作業ツリー、pyfltrの設定・実行環境を確認して再実行する。",
                 file=sys.stderr,
@@ -240,11 +255,64 @@ def _has_static_result(pyfltr: str, files: list[str], saved: str) -> bool:
     return matches
 
 
-def _run_review_static(root: pathlib.Path, executable: str, base: str) -> int:
+def _module_name(root: pathlib.Path, relative: str) -> str:
+    path = pathlib.PurePosixPath(relative)
+    parts = [] if path.name == "__init__.py" else [path.stem]
+    directory = root / path.parent
+    for name in reversed(path.parent.parts):
+        if not (directory / "__init__.py").is_file():
+            break
+        parts.insert(0, name)
+        directory = directory.parent
+    return ".".join(parts)
+
+
+def _imported_names(root: pathlib.Path, relative: str, tree: ast.Module) -> set[str]:
+    package = _module_name(root, relative).split(".")[:-1]
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            prefix = package[: len(package) - node.level + 1] if node.level else []
+            module = ".".join([*prefix, *(node.module.split(".") if node.module else [])])
+            names.add(module)
+            names.update(f"{module}.{alias.name}" if module else alias.name for alias in node.names)
+    return names
+
+
+def _importing_tests(root: pathlib.Path, base: str) -> list[str]:
+    changed = git_command.run(
+        ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--", "*.py"],
+        root,
+        capture_output=True,
+        check=True,
+        timeout=_QUERY_TIMEOUT_SECONDS,
+    ).stdout
+    modules = {_module_name(root, os.fsdecode(name)) for name in changed.split(b"\0") if name}
+    leaves = {module.rpartition(".")[2] for module in modules}
+    tests = git_command.run(
+        ["ls-files", "-z", "--", "*_test.py"], root, capture_output=True, check=True, timeout=_QUERY_TIMEOUT_SECONDS
+    ).stdout
+    selected = []
+    for name in tests.split(b"\0"):
+        relative = os.fsdecode(name)
+        path = root / relative
+        if not name or not path.is_file():
+            continue
+        source = path.read_text(encoding="utf-8")
+        if _module_name(root, relative) in modules or (
+            any(leaf in source for leaf in leaves) and _imported_names(root, relative, ast.parse(source)) & modules
+        ):
+            selected.append(str(path))
+    return selected
+
+
+def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, tests: bool) -> int:
     for comparison in ([], ["--cached", "HEAD"]):
         result = git_command.run(["diff", "--quiet", *comparison, "--"], root, timeout=_QUERY_TIMEOUT_SECONDS)
         if result.returncode == 1:
-            raise ValueError("追跡ファイルに未commitの差分がある。初回実行レビューへ渡す対象コミットを確定してから再実行する")
+            raise ValueError("追跡ファイルに未commitの差分がある。検証する対象コミットを確定してから再実行する")
         result.check_returncode()
     commit = (
         git_command.run(
@@ -265,11 +333,15 @@ def _run_review_static(root: pathlib.Path, executable: str, base: str) -> int:
         timeout=_QUERY_TIMEOUT_SECONDS,
     ).stdout
     paths = [str(path) for name in changes.split(b"\0") if name and (path := root / os.fsdecode(name)).is_file()]
+    if tests:
+        paths.extend(path for path in _importing_tests(root, commit) if path not in paths)
     if not paths:
-        print("初回実行レビュー前の静的検査: 検査対象の変更ファイルなし")
+        print(f"{label}: 検査対象の変更ファイルなし")
         return 0
     config = load_config(config_dir=root)
-    excluded = [name for name, tool in config.commands.items() if tool.type != "linter"]
+    excluded = [
+        name for name, tool in config.commands.items() if tool.type != "linter" and not (tests and name == "pytest")
+    ]
     return subprocess.run(
         [
             executable,

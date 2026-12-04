@@ -101,3 +101,50 @@ def test_review_static_uses_only_existing_committed_changes(
         assert not launched
         if failed:
             assert "次の操作:" in capsys.readouterr().err
+
+
+def test_integration_runs_lint_and_tests_that_directly_import_changed_modules(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _repository(tmp_path)
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/core.py": "x = 1\n",
+        "pkg/core_test.py": "from pkg import core\n",
+        "pkg/relative_test.py": "from . import core\n",
+        "pkg/mention_test.py": 'text = "core"\n',
+        "tools/helper.py": "y = 1\n",
+        "tools/helper_test.py": "def test():\n    import helper\n",
+        "unrelated_test.py": "import json\n",
+    }
+    for name, text in files.items():
+        (repo / name).parent.mkdir(exist_ok=True)
+        (repo / name).write_text(text, encoding="utf-8")
+    commit_all(repo, "init")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    for name in ("pkg/core.py", "tools/helper.py"):
+        (repo / name).write_text("z = 2\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    launched: list[list[str]] = []
+    actual_run = subprocess.run
+    actual_which = pyfltr_precommit.shutil.which
+
+    def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if args[0] == "test-pyfltr":
+            launched.append(args)
+            return subprocess.CompletedProcess(args, 0)
+        return actual_run(args, check=kwargs.pop("check", False), **kwargs)
+
+    monkeypatch.setattr(
+        pyfltr_precommit.shutil, "which", lambda name, **kw: "test-pyfltr" if name == "pyfltr" else actual_which(name, **kw)
+    )
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+
+    assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
+
+    [argv] = launched
+    excluded = set(argv[3].split(","))
+    assert "ruff-format" in excluded and "pytest" not in excluded
+    targets = {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
+    assert targets == {"pkg/core.py", "tools/helper.py", "pkg/core_test.py", "pkg/relative_test.py", "tools/helper_test.py"}

@@ -10,7 +10,8 @@ from agent_toolkit._common.state_paths import state_dir
 _PREFIX = "ci-candidate/"
 _COMMAND_TIMEOUT = 60
 _DESCRIPTION = (
-    "統合候補のcommitをoriginの一時ブランチへpushし、GitHub ActionsのCI全体の結果を統合の検証結果として返す。"
+    "HEADのcommitをoriginの一時ブランチへpushし、GitHub ActionsのCI全体の結果を返す。"
+    "危険な変更を統合前にCI全体で確かめる任意の道具。"
     "時間内に終わらなければ一時ブランチを残して終了2を返し、同じ引数の再実行で同じrunの待機を再開する。"
     "終了したrunは成否にかかわらず一時ブランチを消す。成功済みの同じcommitは再実行せず成功を返す。"
 )
@@ -89,7 +90,7 @@ def verify(base: str | None, *, prefix: str, timeout: float) -> int:
     common = ["--timeout", str(timeout), "--poll-interval", "30", "--registration-grace", "180"]
     code = wait_ci.main([*wait, *common])
     if code == wait_ci.EXIT_TIMEOUT:
-        print(f"ci-candidate: CIは実行中。{branch} を残したので、同じ統合を再実行すると同じrunの待機を再開する。")
+        print(f"ci-candidate: CIは実行中。{branch} を残したので、同じ引数で再実行すると同じrunの待機を再開する。")
         return code
     _delete(branch, baseline)
     if code == wait_ci.EXIT_SUCCESS:
@@ -101,12 +102,7 @@ def verify(base: str | None, *, prefix: str, timeout: float) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=_DESCRIPTION)
-    parser.add_argument("base", nargs="?", help="統合先の完全OID。候補がこれを含むことを確かめる。")
-    parser.add_argument(
-        "--verification-manages-slot",
-        action="store_true",
-        help="atk lane integrateへ、手元の共有実行枠を取らないことを示す（試験はCIで実行する）。",
-    )
+    parser.add_argument("base", nargs="?", help="統合先のcommit。指定するとHEADがこれを含むことを確かめる。")
     parser.add_argument("--branch-prefix", default=_PREFIX, help=f"一時ブランチ名の接頭辞。既定は{_PREFIX}。")
     parser.add_argument("--timeout", type=float, default=1800.0, help="1回の起動でCIを待つ秒数。既定は1800秒。")
     args = parser.parse_args(argv)
