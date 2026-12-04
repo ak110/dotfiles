@@ -1,5 +1,7 @@
 import contextlib
+import errno
 import json
+import os
 import pathlib
 import sqlite3
 
@@ -188,6 +190,80 @@ def test_progress_receipt_saved_before_the_update_stays_valid(tmp_path, monkeypa
     current = session_registry.resolve("worker", state_root=tmp_path)
     assert progress_evidence_lifecycle.read_receipt(record, "worker", current, tmp_path, frozenset({_WI})) == {_WI}
     assert wait_legacy.journal_reference(str(run_path), "other") is None
+
+
+@pytest.mark.parametrize("unreadable", ["run", "result", "handoff", "notice", "stash"])
+def test_unreadable_legacy_original_is_kept_and_announced_after_it_becomes_readable(
+    wait_environment, tmp_path, monkeypatch, capsys, unreadable
+):
+    """移行で読めない（権限・I/O）原本があれば、runと退避物を全て残し、
+
+    読めるようになった次回の移行で案内する。  pyfltr: allow-comment
+    """
+    _write_own_status(wait_environment, [{"session_id": "taken", "status": "running"}])
+    directory = _legacy_run(
+        "root-session",
+        "run-a",
+        "running",
+        tmp_path,
+        results=[("taken", "取り出し中の本文")],
+        notices=[("taken.20261204T000000000000.0123456789abcdef.json", "taken", "取り出し中の通知")],
+    )
+    stash = directory / "run-a"
+    handoff = stash / "handoff-results" / "handed.json"
+    handoff.parent.mkdir()
+    handoff.write_text(json.dumps({"x": {"received": False, "payload": _end("handed", "移譲中の本文")}}), encoding="utf-8")
+    failing = {
+        "run": directory / "run-a.json",
+        "result": stash / "results" / "taken.json",
+        "handoff": handoff,
+        "notice": stash / "notices" / "taken.20261204T000000000000.0123456789abcdef.json",
+        "stash": stash / "notices",
+    }[unreadable]
+    read_text, walk = pathlib.Path.read_text, os.walk
+
+    def denied_read(path, *args, **kwargs):
+        if path == failing:
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return read_text(path, *args, **kwargs)
+
+    def denied_walk(top, *args, onerror=None, **kwargs):
+        for directory_path, names, files in walk(top, *args, onerror=onerror, **kwargs):
+            if pathlib.Path(directory_path) == failing and onerror is not None:
+                onerror(PermissionError(errno.EACCES, "Permission denied", directory_path))
+                continue
+            yield directory_path, names, files
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pathlib.Path, "read_text", denied_read)
+        patch.setattr(os, "walk", denied_walk)
+        code, rows = _wait(capsys)
+    assert code == 3
+    assert [(row["session_id"], row["status"]) for row in rows] == [("taken", "running")]
+    assert (directory / "run-a.json").exists()
+    assert sorted(path.relative_to(stash).as_posix() for path in stash.rglob("*.json")) == [
+        "handoff-results/handed.json",
+        "notices/taken.20261204T000000000000.0123456789abcdef.json",
+        "results/taken.json",
+    ]
+
+    code, rows = _wait(capsys)
+    assert code == 0
+    bodies = {row["session_id"]: pathlib.Path(row["agent_message_path"]).read_text(encoding="utf-8") for row in rows}
+    assert bodies == {"handed": "移譲中の本文", "taken": "取り出し中の本文"}
+    assert [notice["body"] for row in rows if row["session_id"] == "taken" for notice in row["notices"]] == ["取り出し中の通知"]
+    assert not (directory / "run-a.json").exists()
+    assert not stash.exists()
+
+
+def test_migration_removes_the_legacy_handoff_receipts(tmp_path):
+    receipts = shared_layout.results_directory("root-session", tmp_path) / "handoff-receipts"
+    receipts.mkdir(parents=True)
+    (receipts / "child.json").write_text("{}", encoding="utf-8")
+
+    wait_legacy.migrate(tmp_path)
+
+    assert not receipts.exists()
 
 
 def test_sweep_keeps_a_root_whose_legacy_run_is_still_undelivered(tmp_path):

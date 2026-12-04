@@ -61,15 +61,14 @@ def _locked(path: pathlib.Path, *, blocking: bool = True, deadline: float | None
                 acquire_lock(stream, blocking=blocking)
             else:
                 acquire_until(stream, deadline, target=str(path))
-        except PermissionError as error:
-            if blocking and deadline is None:
+        except OSError as error:
+            # 期限付きの打ち切りはOSのエラー番号（WindowsのEACCES）によらず`Busy`にする。  # pyfltr: allow-comment
+            if deadline is not None:
+                raise Busy(str(error)) from error
+            if blocking or not isinstance(error, PermissionError):
                 raise
             # Windowsの非ブロック取得は他の所有者がいる場合にEACCESを返す。
             raise BlockingIOError(str(error)) from error
-        except OSError as error:
-            if deadline is None:
-                raise
-            raise Busy(str(error)) from error
         try:
             yield
         finally:
