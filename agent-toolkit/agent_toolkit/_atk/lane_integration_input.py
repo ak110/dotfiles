@@ -29,11 +29,85 @@ def manifest_snapshot(manifest: dict[str, typing.Any]) -> dict[str, typing.Any]:
     }
 
 
+def _input_argvs(raw: object, label: str, issues: list[str]) -> list[list[str]]:
+    if not isinstance(raw, list):
+        issues.append(f"{label}はargvの配列で指定する")
+        return []
+    commands = []
+    for index, argv in enumerate(raw, start=1):
+        if not isinstance(argv, list) or not argv or not all(isinstance(value, str) for value in argv):
+            issues.append(f"{label}[{index}]は空でない文字列のargv配列で指定する")
+        else:
+            commands.append(argv)
+    return commands
+
+
+def _input_rows(manifest: dict[str, typing.Any], name: str, issues: list[str]) -> tuple[set[str] | None, list[list[str]]]:
+    rows = manifest.get(name)
+    if not isinstance(rows, list):
+        issues.append(f"manifestの{name}は順序付き配列で指定する")
+        return None, []
+    names: set[str] = set()
+    names_complete = True
+    commands = []
+    for index, row in enumerate(rows, start=1):
+        label = f"{name}[{index}]"
+        if not isinstance(row, dict):
+            issues.append(f"{label}はnameとcommandsを持つobjectで指定する")
+            names_complete = False
+            continue
+        row_name = row.get("name")
+        if not isinstance(row_name, str):
+            issues.append(f"{label}.nameは文字列で指定する")
+            names_complete = False
+        elif row_name in names:
+            issues.append(f"{name}の名前が重複している: {row_name}")
+        else:
+            names.add(row_name)
+        if unknown := set(row) - {"name", "commands", "saved", "no_merge"}:
+            issues.append(f"{label}の未対応の欄: {', '.join(sorted(unknown))}")
+        if "no_merge" in row and not isinstance(row["no_merge"], bool):
+            issues.append(f"{label}.no_mergeは真偽値で指定する")
+        argvs = row.get("commands")
+        commands.extend(_input_argvs(argvs, f"{label}.commands", issues))
+        if name == "plans" and argvs == [] and isinstance(row_name, str):
+            saved = row.get("saved")
+            path = pathlib.Path(saved) if isinstance(saved, str) else None
+            if path is None or not path.is_absolute() or not path.is_file() or path.name != row_name:
+                issues.append(f"保存済み計画の所在をsavedへ絶対パスで指定する: {row_name}")
+    return (names if names_complete else None), commands
+
+
+def _check_finalization_references(commands: list[list[str]], manifest: dict[str, typing.Any], issues: list[str]) -> None:
+    references = dict.fromkeys(reference for argv in commands for value in argv for reference in REFERENCE.findall(value))
+    for reference in references:
+        name, separator, file = reference.partition(":")
+        if separator and name == "expand-file":
+            template = pathlib.Path(file)
+            if not template.is_absolute() or not template.is_file():
+                issues.append(f"展開するテンプレートは実在する絶対パスで指定する: {file}")
+        elif separator or reference not in VALUE_REFERENCES:
+            issues.append(
+                f"最終化argvの参照が不明: {{{{{reference}}}}}。受理する参照は"
+                "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}・{{expand-file:<絶対パス>}}"
+            )
+    if references and "lane_started_at" not in manifest:
+        issues.append("最終化argvが確定値を参照する場合はmanifestのlane_started_atを指定する")
+
+
 def integration_input(
-    args: argparse.Namespace, record: dict[str, typing.Any], *, reviewed: str, target: pathlib.Path
+    args: argparse.Namespace,
+    record: dict[str, typing.Any],
+    *,
+    reviewed: str,
+    target: pathlib.Path,
+    requires_verification: bool = False,
 ) -> dict[str, typing.Any]:
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-    if not isinstance(manifest, dict) or set(manifest) - {
+    if not isinstance(manifest, dict):
+        raise ValueError("manifestはplansとwisを持つobjectで指定する")
+    issues: list[str] = []
+    unknown = set(manifest) - {
         "plans",
         "wis",
         "verification",
@@ -43,11 +117,9 @@ def integration_input(
         "wi_revisions",
         "lane_started_at",
         "processed_wis",
-    }:
-        raise ValueError(
-            "manifestはplans・wis・verification・verification_records・verification_input_files・verification_timeout・"
-            "wi_revisions・lane_started_at・processed_wisを持つobjectで指定する"
-        )
+    }
+    if unknown:
+        issues.append(f"manifestの未対応の欄: {', '.join(sorted(unknown))}")
     revisions = manifest.get("wi_revisions", {})
     if not isinstance(revisions, dict) or any(
         not wi_layout.DATED_NAME.fullmatch(name)
@@ -55,7 +127,7 @@ def integration_input(
         or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
         for name, revision in revisions.items()
     ):
-        raise ValueError("wi_revisionsにはWIファイル名と本文のリビジョン（同期済みGitの完全OID）の対応を指定する")
+        issues.append("wi_revisionsにはWIファイル名と本文のリビジョン（同期済みGitの完全OID）の対応を指定する")
     verification_timeout = manifest.get("verification_timeout")
     if verification_timeout is not None and (
         isinstance(verification_timeout, bool)
@@ -64,75 +136,54 @@ def integration_input(
         or verification_timeout > sys.float_info.max
         or not math.isfinite(verification_timeout)
     ):
-        raise ValueError("verification_timeoutは正の有限秒数かnullで指定する")
-    reuse = manifest.get("verification_records", [])
-    if not isinstance(reuse, list) or any(not isinstance(path, str) or not pathlib.Path(path).is_absolute() for path in reuse):
-        raise ValueError("verification_recordsは保存済み実行記録JSONの絶対パスの配列で指定する")
-    files = manifest.get("verification_input_files", [])
-    if not isinstance(files, list) or any(not isinstance(path, str) or not pathlib.Path(path).is_absolute() for path in files):
-        raise ValueError("verification_input_filesは範囲検証が読むファイルの絶対パスの配列で指定する")
-    for name in ("plans", "wis"):
-        rows = manifest.get(name)
-        if not isinstance(rows, list):
-            raise ValueError(f"manifestの{name}は順序付き配列で指定する")
-        seen = set()
-        for row in rows:
-            if (
-                not isinstance(row, dict)
-                or not {"name", "commands"} <= set(row)
-                or set(row) - {"name", "commands", "saved", "no_merge"}
-                or not isinstance(row["name"], str)
-                or ("no_merge" in row and not isinstance(row["no_merge"], bool))
-            ):
-                raise ValueError(f"{name}の各項目はnameとcommandsを持つobjectで指定する")
-            if row["name"] in seen:
-                raise ValueError(f"{name}の名前が重複している: {row['name']}")
-            seen.add(row["name"])
-            if name == "plans" and not row["commands"]:
-                saved = pathlib.Path(row.get("saved", ""))
-                if not saved.is_absolute() or not saved.is_file() or saved.name != row["name"]:
-                    raise ValueError(f"保存済み計画の所在をsavedへ絶対パスで指定する: {row['name']}")
-    commands = [*manifest.get("verification", [])]
-    for name in ("plans", "wis"):
-        for row in manifest[name]:
-            commands.extend(row["commands"])
-    for argv in commands:
-        if not isinstance(argv, list) or not argv or not all(isinstance(value, str) for value in argv):
-            raise ValueError("各操作は空でない文字列のargv配列で指定する")
-    expected = set(_lane_records.selection_state(record)["lane_wis"])
-    names = {row["name"] for row in manifest["wis"]}
+        issues.append("verification_timeoutは正の有限秒数かnullで指定する")
+    for key, label in (
+        ("verification_records", "保存済み実行記録JSON"),
+        ("verification_input_files", "範囲検証が読むファイル"),
+    ):
+        values = manifest.get(key, [])
+        if not isinstance(values, list) or any(
+            not isinstance(path, str) or not pathlib.Path(path).is_absolute() for path in values
+        ):
+            issues.append(f"{key}は{label}の絶対パスの配列で指定する")
+    verification = manifest.get("verification", [])
+    _input_argvs(verification, "verification", issues)
+    if requires_verification and verification == []:
+        issues.append("merge後の検証argvがmanifestに無い: verificationへ指定する")
+
+    _, plans = _input_rows(manifest, "plans", issues)
+    names, wis = _input_rows(manifest, "wis", issues)
     if "processed_wis" in manifest:
         processed = manifest["processed_wis"]
         if (
             not isinstance(processed, list)
-            or not all(isinstance(wi, str) and wi in names for wi in processed)
+            or not all(isinstance(wi, str) and (names is None or wi in names) for wi in processed)
             or len(processed) != len(set(processed))
         ):
-            raise ValueError("processed_wisはmanifestのwisに含まれるWI名だけを重複なしの配列で指定する")
-    manifest = _restore_finalization_wis(args, record, manifest, names, expected, reviewed=reviewed, target=target)
-    names = {row["name"] for row in manifest["wis"]}
-    if expected != names and not _continues_frozen_wis(args, record, manifest, names, expected):
-        raise ValueError("manifestのWI集合が選定の今回のレーン集合と一致しない")
+            issues.append("processed_wisはmanifestのwisに含まれるWI名だけを重複なしの配列で指定する")
     if "lane_started_at" in manifest:
-        check_lane_started_before_now(lane_started_at(manifest["lane_started_at"]))
-    finalization = [value for name in ("plans", "wis") for row in manifest[name] for argv in row["commands"] for value in argv]
-    referenced = False
-    for value in finalization:
-        for reference in REFERENCE.findall(value):
-            referenced = True
-            name, separator, file = reference.partition(":")
-            if separator and name == "expand-file":
-                template = pathlib.Path(file)
-                if not template.is_absolute() or not template.is_file():
-                    raise ValueError(f"展開するテンプレートは実在する絶対パスで指定する: {file}")
-            elif separator or reference not in VALUE_REFERENCES:
-                raise ValueError(
-                    f"最終化argvの参照が不明: {{{{{reference}}}}}。受理する参照は"
-                    "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}・{{expand-file:<絶対パス>}}で、"
-                    "manifestのargvをこのいずれかへ直して同じlane integrateを再実行する"
+        try:
+            started = lane_started_at(manifest["lane_started_at"])
+            check_lane_started_before_now(started)
+            if "lane_started_at" in record and started != lane_started_at(record["lane_started_at"]):
+                issues.append(
+                    f"lane_started_atが所有登録の最初のレーン開始時刻と異なる: {record['lane_started_at']}。"
+                    "担当の置換や追加統合でも最初の起点を渡す"
                 )
-    if referenced and "lane_started_at" not in manifest:
-        raise ValueError("最終化argvが確定値を参照する場合はmanifestのlane_started_atを指定する")
+        except ValueError as exc:
+            issues.append(str(exc))
+    _check_finalization_references([*plans, *wis], manifest, issues)
+    if names is not None:
+        expected = set(_lane_records.selection_state(record)["lane_wis"])
+        if not issues:
+            manifest = _restore_finalization_wis(args, record, manifest, names, expected, reviewed=reviewed, target=target)
+            names = {row["name"] for row in manifest["wis"]}
+        if names != expected:
+            resuming = (record.get("integration") or {}).get("phase") in {"git-integrated", "finalized"}
+            if not resuming or (not issues and not _continues_frozen_wis(args, record, manifest, names, expected)):
+                issues.append("manifestのWI集合が選定の今回のレーン集合と一致しない")
+    if issues:
+        raise ValueError("manifestの入力が不正:\n- " + "\n- ".join(issues) + "\n全て直して同じatk lane integrateを再実行する")
     return manifest
 
 

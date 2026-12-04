@@ -436,6 +436,26 @@ def _one_lane(flow: _Flow) -> tuple[str, pathlib.Path, dict[str, Any], str]:
     return first, selection, record, head
 
 
+def test_lane_preflight_reports_independent_manifest_issues(flow: _Flow) -> None:
+    wi, _, record, head = _one_lane(flow)
+    _advance_target(flow)
+    manifest = _manifest(
+        flow,
+        [{"name": wi, "commands": [_adopt(flow, wi, head)]}],
+        plans=[{"name": "saved.md", "commands": []}],
+        verification=[],
+        verification_timeout=-1,
+    )
+    notes_head = git_repository.git_output(flow.notes, "rev-parse", "HEAD")
+    target_head = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    code, out, err = _integrate(flow, record, head, manifest)
+    assert code != 0 and not out
+    for field in ("verification_timeout", "保存済み計画の所在をsaved", "merge後の検証argvがmanifestに無い"):
+        assert field in err
+    assert git_repository.git_output(flow.notes, "rev-parse", "HEAD") == notes_head
+    assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target_head
+
+
 def _advance_target(flow: _Flow) -> None:
     (flow.repo / "README.md").write_text("先行統合\n", encoding="utf-8")
     git_repository.commit_all(flow.repo, "他レーンの先行統合")
