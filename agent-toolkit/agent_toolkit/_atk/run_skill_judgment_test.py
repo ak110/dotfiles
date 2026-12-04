@@ -5,23 +5,16 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-<<<<<<< HEAD
 import subprocess
 import sys
 import time
-=======
->>>>>>> overhaul/s2-state
 
 import pytest
 
 from agent_toolkit._atk import run_skill
 from agent_toolkit._atk.loop import judgments, model
-<<<<<<< HEAD
 from agent_toolkit._common import process_tree
-from agent_toolkit._testing import git_repository
-=======
-from agent_toolkit._testing import loop_support
->>>>>>> overhaul/s2-state
+from agent_toolkit._testing import git_repository, loop_support
 from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run
 
