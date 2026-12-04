@@ -40,7 +40,7 @@ def is_legacy_definition(value: object) -> bool:
     受理するフィールドの集合は移行元の実生成物を基準とする。旧installerが使う
     `claude mcp add`は`-e`を指定しない場合も`env`を空dictとして書き込むため、
     値を持たない`env`だけを受理し、値を持つ`env`はユーザーが加えた設定として保持する。
-    判定ケースは`legacy_codex_mcp_cases.json`にあり、単体インストーラー2本の判定も同じケースでテストする。
+    判定ケースは`legacy_codex_mcp_cases.json`にあり、同じケースでテストする。
     """
     if not isinstance(value, dict) or not set(value).issubset(_ALLOWED_FIELDS):
         return False

@@ -43,9 +43,9 @@ dotfilesの配布プラグインは、リリースworkflowの有無にかかわ�
 
 配布するプラグインで新しいCLI、コマンド、ラッパースクリプトを公開する時は、エンドユーザーの環境で起動できるまでの導入手順をWIの`## 反映内容と反映先`に書く。
 対象は、インストールスクリプト、post-applyの処理、PATHの通し方、bash補完の登録、Windows用のペアファイルの作成である。
-プラグイン単体のエンドユーザーが、PATHの追加と環境変数の設定のほかに特別な設定をせずにコマンドを実行できる状態を目標にする。
+dotfilesを入れないローカル端末へagent-toolkitだけを導入する経路は無いため、対象はdotfilesのエンドユーザーとクラウド（`install-claude-cloud.sh`）である。
 プラグインの`bin/`の実際の配置先はバージョン付きのキャッシュディレクトリになる。
-dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、プラグイン単体のエンドユーザーは`install-claude.sh`・`install-claude.ps1`が置く動的に解決するラッパーで、このパスの構造を意識せずに実行できるようにする。
+dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパスの構造を意識せずに実行できるようにする。
 
 ## worktreeでの編集時の注意
 
@@ -89,7 +89,7 @@ hookが新たに操作を止めた時と、修正の後も同じ事象が出る�
    予約した後は今のターンを終え、プラグインの再読み込みとMCPの再接続の結果を確かめる。
    再起動と反映の受付を完了と扱わず、確かめていない操作を自動で繰り返さない。
 
-marketplaceは、初回の導入（bootstrap）で`install-claude.sh`・`install-claude.ps1`がGitHub参照型として登録する。
+marketplaceは、agent-basicsだけを導入する`install-claude.sh --basics-only`・`install-claude.ps1 -BasicsOnly`がGitHub参照型として登録する。
 以後は`chezmoi apply`の事後処理がローカルディレクトリ参照型（絶対パス）に保ち、GitHub型が残っていても移行する。
 Codex向けの生成物`agent-toolkit/.codex-plugin/plugin.json`と`.agents/plugins/marketplace.json`は、prekから動くpyfltrの`sync-generated-files`が毎回再生成する。
 Codexのhook定義は、`pytools/_internal/codex_plugin_manifests.py`がイベント名、matcher、入力契約を検証した許可リストから生成する（手動では`scripts/sync_codex_plugin_manifests.py`を使う）。

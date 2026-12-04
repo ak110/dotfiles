@@ -34,7 +34,7 @@ command_name=$(basename "$0")
 printf '%s %s\\n' "$command_name" "$*" >> "$CLI_STUB_LOG"
 case "$command_name $*" in
     *"$STUB_FAIL_PATTERN"*)
-        if [ "$command_name $*" = "codex plugin add agent-toolkit@ak110-dotfiles --json" ] && \
+        if [ "$command_name $*" = "codex plugin add agent-basics@ak110-dotfiles --json" ] && \\
             [ "$CODEX_STUB_DELETE_CACHE_BEFORE_FAILURE" = "1" ]; then
             rm -rf "$CODEX_PLUGIN_CACHE_ROOT"
         fi
@@ -50,76 +50,42 @@ if [ "$command_name $*" = "codex plugin list --json --marketplace ak110-dotfiles
     if [ "$state_index" -eq 0 ]; then
         plugin_version="$CODEX_PLUGIN_BEFORE_VERSION"
         plugin_enabled="$CODEX_PLUGIN_BEFORE_ENABLED"
+        if [ -n "$CODEX_PLUGIN_BEFORE_JSON" ]; then
+            printf '%s\n' "$CODEX_PLUGIN_BEFORE_JSON"
+            exit 0
+        fi
     else
         plugin_version="$CODEX_PLUGIN_AFTER_VERSION"
         plugin_enabled="$CODEX_PLUGIN_AFTER_ENABLED"
+        [ "$CODEX_BASICS_FAULT" != version ] || plugin_version=9.9.9
+        [ "$CODEX_BASICS_FAULT" != enabled ] || plugin_enabled=false
     fi
-    if [ "$state_index" -eq 0 ] && [ -n "$CODEX_PLUGIN_BEFORE_JSON" ]; then
-        printf '%s\n' "$CODEX_PLUGIN_BEFORE_JSON"
-        exit 0
-    fi
-    basics_version=1.0.0
-    basics_enabled=true
-    [ "${CODEX_BASICS_DISABLED:-}" != 1 ] || basics_enabled=false
-    if [ -f "$CODEX_BASICS_ADDED" ]; then
-        [ "$CODEX_BASICS_FAULT" != version ] || basics_version=9.9.9
-        [ "$CODEX_BASICS_FAULT" != enabled ] || basics_enabled=false
-    fi
-    basics_state=$(printf '{"pluginId":"agent-basics@ak110-dotfiles","version":"%s","enabled":%s}' \\
-        "$basics_version" "$basics_enabled")
     if [ "$plugin_version" = "__missing__" ]; then
-        printf '{"installed":[%s]}\n' "$basics_state"
+        printf '{"installed":[]}\n'
     else
-        printf '{"installed":[{"pluginId":"agent-toolkit@ak110-dotfiles","version":"%s","enabled":%s},%s]}\n' \
-            "$plugin_version" "$plugin_enabled" "$basics_state"
+        printf '{"installed":[{"pluginId":"agent-basics@ak110-dotfiles","version":"%s","enabled":%s}]}\n' \\
+            "$plugin_version" "$plugin_enabled"
     fi
     exit 0
 fi
-case "$command_name $*" in
-    "codex plugin list --json --marketplace "*)
-        printf '{"installed":[]}\\n'
-        exit 0
-        ;;
-esac
 if [ "$command_name $*" = "codex plugin marketplace list --json" ]; then
     printf '{"marketplaces":[{"name":"ak110-dotfiles","root":"%s"}]}\n' "$STUB_MARKETPLACE_ROOT"
     exit 0
 fi
 if [ "$command_name $*" = "codex plugin marketplace upgrade ak110-dotfiles --json" ] &&
-    [ -n "${CODEX_STUB_MARKETPLACE_REPLACED_PLUGIN:-}" ]; then
-    rm -rf "$CODEX_HOME/plugins/cache/ak110-dotfiles/$CODEX_STUB_MARKETPLACE_REPLACED_PLUGIN"
-    exit 0
-fi
-if [ "$command_name $*" = "codex plugin add agent-toolkit@ak110-dotfiles --json" ]; then
-    printf 1 > "$CODEX_PLUGIN_STATE_FILE"
+    [ -n "${CODEX_STUB_MARKETPLACE_REPLACES_CACHE:-}" ]; then
     rm -rf "$CODEX_PLUGIN_CACHE_ROOT"
-    if [ "$CODEX_STUB_CREATE_CACHE" = "1" ]; then
-        mkdir -p "$CODEX_PLUGIN_CACHE_ROOT/$CODEX_PLUGIN_AFTER_VERSION/agent_toolkit" \
-            "$CODEX_PLUGIN_CACHE_ROOT/$CODEX_PLUGIN_AFTER_VERSION/scripts"
-        printf 'current hook\n' > "$CODEX_PLUGIN_CACHE_ROOT/$CODEX_PLUGIN_AFTER_VERSION/agent_toolkit/hook.py"
-        printf 'agents server\n' > "$CODEX_PLUGIN_CACHE_ROOT/$CODEX_PLUGIN_AFTER_VERSION/agent_toolkit/agents_server_mcp.py"
-        printf 'import sys\nassert sys.argv[1:] == ["--prepare-if-missing", "scripts/install_git_hooks.py"]\n' \
-            > "$CODEX_PLUGIN_CACHE_ROOT/$CODEX_PLUGIN_AFTER_VERSION/scripts/launch.py"
-    fi
-    if [ -n "$CODEX_STUB_CONFLICT_VERSION" ]; then
-        mkdir -p "$CODEX_PLUGIN_CACHE_ROOT/$CODEX_STUB_CONFLICT_VERSION"
-        printf 'keep\n' > "$CODEX_PLUGIN_CACHE_ROOT/$CODEX_STUB_CONFLICT_VERSION/keep"
-    fi
     exit 0
 fi
 if [ "$command_name $*" = "codex plugin add agent-basics@ak110-dotfiles --json" ]; then
-    rm -rf "$CODEX_HOME/plugins/cache/ak110-dotfiles/agent-basics"
+    printf 1 > "$CODEX_PLUGIN_STATE_FILE"
+    rm -rf "$CODEX_PLUGIN_CACHE_ROOT"
     [ "$CODEX_BASICS_FAULT" != add ] || exit 9
-    touch "$CODEX_BASICS_ADDED"
     if [ "$CODEX_BASICS_FAULT" != skills ]; then
-        mkdir -p "$CODEX_HOME/plugins/cache/ak110-dotfiles/agent-basics/1.0.0/skills/writing-standards"
-        printf '# 品質基準\n' > "$CODEX_HOME/plugins/cache/ak110-dotfiles/agent-basics/1.0.0/skills/writing-standards/SKILL.md"
+        mkdir -p "$CODEX_PLUGIN_CACHE_ROOT/$CODEX_PLUGIN_AFTER_VERSION/skills/writing-standards"
+        printf '# 品質基準\n' > "$CODEX_PLUGIN_CACHE_ROOT/$CODEX_PLUGIN_AFTER_VERSION/skills/writing-standards/SKILL.md"
     fi
     exit 0
-fi
-if [ "$command_name $*" = "codex app-server daemon version" ]; then
-    [ "$CODEX_DAEMON_RUNNING" = "1" ]
-    exit $?
 fi
 exit 0
 """
@@ -167,10 +133,11 @@ def make_command_stubs(
     log_path.touch()
     executable_mode = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
 
-    # 限定PATHでも、uv無しのbasics単独導入が使うPython 3をテスト実行環境から提供する。
-    python_stub = bin_dir / "python3"
-    python_stub.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n', encoding="utf-8")
-    python_stub.chmod(python_stub.stat().st_mode | executable_mode)
+    # 限定PATHでも、インストーラーが使うPython 3をテスト実行環境から提供する。
+    if omit != "python3":
+        python_stub = bin_dir / "python3"
+        python_stub.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n', encoding="utf-8")
+        python_stub.chmod(python_stub.stat().st_mode | executable_mode)
 
     for command_name in ("claude", "codex"):
         if command_name == omit:
@@ -178,25 +145,6 @@ def make_command_stubs(
         stub = bin_dir / command_name
         stub.write_text(_COMMAND_STUB, encoding="utf-8")
         stub.chmod(stub.stat().st_mode | executable_mode)
-
-    if omit != "uv":
-        uv_stub = bin_dir / "uv"
-        python_command = shlex.quote(sys.executable)
-        uv_stub.write_text(
-            "#!/bin/sh\n"
-            'printf \'uv %s\\n\' "$*" >> "$CLI_STUB_LOG"\n'
-            'if [ "$#" -lt 9 ] || [ "$1" != run ] || [ "$2" != --no-cache ] || [ "$3" != --no-config ] || '
-            '[ "$4" != --no-project ] || [ "$5" != --python ] || [ "$6" != 3.15 ] || '
-            '[ "$7" != python ]; then\n'
-            "    exit 8\n"
-            "fi\n"
-            'case "$8" in */scripts/launch.py) exit 0 ;; esac\n'
-            '[ "$8" = - ] || exit 8\n'
-            "shift 7\n"
-            f'exec {python_command} "$@"\n',
-            encoding="utf-8",
-        )
-        uv_stub.chmod(uv_stub.stat().st_mode | executable_mode)
 
     return bin_dir, log_path
 
@@ -212,20 +160,17 @@ def run_installer(
     fail_pattern: str = "__never_match__",
     codex_plugin_before: tuple[str, bool] | None = None,
     codex_plugin_before_json: str = "",
-    codex_plugin_after: tuple[str, bool] | None = ("1.2.3", True),
-    codex_daemon_running: bool = True,
+    codex_plugin_after: tuple[str, bool] = ("1.2.3", True),
     codex_home: pathlib.Path | None = None,
-    conflict_version: str = "",
-    create_cache: bool = True,
     delete_cache_before_failure: bool = False,
     check: bool = True,
     extra_env: dict[str, str] | None = None,
-    ps1_script: pathlib.Path | None = None,
-    basics_only: bool = False,
+    basics_only: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     """インストーラーを隔離したHOMEとstubのPATHで公開された起動コマンドから実行する。
 
-    `ps1_script`はPowerShell版の起動ファイルを差し替える（cmdletの失敗注入用の起動ラッパーなど）。
+    agent-basicsだけを導入する`--basics-only`が既定で、`basics_only=False`で付けない呼び出しを試す。
+    `codex_plugin_before`・`codex_plugin_after`はagent-basicsのversionと有効状態で、afterのversionはmarketplaceが持つ期待値になる。
     """
     path_parts = [str(stub_bin)] if stub_bin is not None else []
     path_parts.extend(["/usr/bin", "/bin"])
@@ -239,18 +184,8 @@ def run_installer(
         if codex_plugin_before is None
         else (codex_plugin_before[0], str(codex_plugin_before[1]).lower())
     )
-    after_version, after_enabled = (
-        ("__missing__", "false") if codex_plugin_after is None else (codex_plugin_after[0], str(codex_plugin_after[1]).lower())
-    )
+    after_version, after_enabled = codex_plugin_after[0], str(codex_plugin_after[1]).lower()
     effective_codex_home = codex_home or home / ".codex"
-    if codex_plugin_before_json:
-        try:
-            before_data = json.loads(codex_plugin_before_json)
-        except json.JSONDecodeError:
-            before_data = None
-        if isinstance(before_data, dict) and isinstance(before_data.get("installed"), list):
-            before_data["installed"].append({"pluginId": "agent-basics@ak110-dotfiles", "version": "1.0.0", "enabled": True})
-            codex_plugin_before_json = json.dumps(before_data)
     marketplace_root = home / "codex-marketplace"
     marketplace_manifest = marketplace_root / ".claude-plugin" / "marketplace.json"
     marketplace_manifest.parent.mkdir(parents=True, exist_ok=True)
@@ -259,43 +194,20 @@ def run_installer(
             {
                 "plugins": [
                     {"name": "agent-basics", "source": "./agent-basics"},
-                    {
-                        "name": "agent-toolkit",
-                        "source": "./agent-toolkit",
-                    },
+                    {"name": "agent-toolkit", "source": "./agent-toolkit"},
                 ]
             }
         ),
         encoding="utf-8",
     )
-    manifest = marketplace_root / "agent-toolkit" / ".codex-plugin" / "plugin.json"
+    manifest = marketplace_root / "agent-basics" / ".codex-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True, exist_ok=True)
-    manifest.write_text(json.dumps({"name": "agent-toolkit", "version": after_version}), encoding="utf-8")
-    basics_manifest = marketplace_root / "agent-basics/.codex-plugin/plugin.json"
-    basics_manifest.parent.mkdir(parents=True, exist_ok=True)
-    basics_manifest.write_text(json.dumps({"name": "agent-basics", "version": "1.0.0"}), encoding="utf-8")
-    claude_plugin_root = home / "claude-plugin"
-    claude_plugin_script = claude_plugin_root / "agent_toolkit" / "agents_server_mcp.py"
-    claude_plugin_script.parent.mkdir(parents=True, exist_ok=True)
-    claude_plugin_script.write_text("agents server\n", encoding="utf-8")
-    installed_plugins = home / ".claude" / "plugins" / "installed_plugins.json"
-    installed_plugins.parent.mkdir(parents=True, exist_ok=True)
-    installed_plugins.write_text(
-        json.dumps(
-            {
-                "plugins": {
-                    "agent-toolkit@ak110-dotfiles": [
-                        {"installPath": str(claude_plugin_root)},
-                    ]
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
+    manifest.write_text(json.dumps({"name": "agent-basics", "version": after_version}), encoding="utf-8")
+    cache_root = effective_codex_home / "plugins/cache/ak110-dotfiles/agent-basics"
     if before_version != "__missing__":
-        old_cache = effective_codex_home / "plugins/cache/ak110-dotfiles/agent-toolkit" / before_version / "scripts"
-        old_cache.mkdir(parents=True, exist_ok=True)
-        (old_cache / "hook.py").write_text("old hook\n", encoding="utf-8")
+        old_skill = cache_root / before_version / "skills/old"
+        old_skill.mkdir(parents=True, exist_ok=True)
+        (old_skill / "SKILL.md").write_text("old skill\n", encoding="utf-8")
     env = {
         "HOME": str(home),
         "TMPDIR": str(home.parent),
@@ -304,26 +216,20 @@ def run_installer(
         "CLI_STUB_LOG": str(stub_log),
         "STUB_FAIL_PATTERN": fail_pattern,
         "CODEX_BASICS_FAULT": "",
-        "CODEX_BASICS_ADDED": str(stub_log.with_suffix(".basics-added")),
         "CODEX_PLUGIN_STATE_FILE": str(stub_log.with_suffix(".codex-plugin-state")),
         "CODEX_PLUGIN_BEFORE_VERSION": before_version,
         "CODEX_PLUGIN_BEFORE_ENABLED": before_enabled,
         "CODEX_PLUGIN_BEFORE_JSON": codex_plugin_before_json,
         "CODEX_PLUGIN_AFTER_VERSION": after_version,
         "CODEX_PLUGIN_AFTER_ENABLED": after_enabled,
-        "CODEX_DAEMON_RUNNING": "1" if codex_daemon_running else "0",
         "CODEX_HOME": str(effective_codex_home),
-        "CODEX_PLUGIN_CACHE_ROOT": str(effective_codex_home / "plugins/cache/ak110-dotfiles/agent-toolkit"),
-        "CODEX_STUB_CONFLICT_VERSION": conflict_version,
-        "CODEX_STUB_CREATE_CACHE": "1" if create_cache else "0",
+        "CODEX_PLUGIN_CACHE_ROOT": str(cache_root),
         "CODEX_STUB_DELETE_CACHE_BEFORE_FAILURE": "1" if delete_cache_before_failure else "0",
         "STUB_MARKETPLACE_ROOT": str(marketplace_root),
         **(extra_env or {}),
     }
     command = (
-        ["bash", str(INSTALL_SH)]
-        if kind == "sh"
-        else ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(ps1_script or INSTALL_PS1)]
+        ["bash", str(INSTALL_SH)] if kind == "sh" else ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(INSTALL_PS1)]
     )
     if basics_only:
         command.append("--basics-only" if kind == "sh" else "-BasicsOnly")

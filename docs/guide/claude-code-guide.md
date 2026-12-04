@@ -34,8 +34,9 @@ npmやpnpmで導入したClaude Codeが不要と確認できた場合だけ、�
 
 ### ツールキットのインストール
 
-[READMEの導入](../../agent-toolkit/README.md#導入)にある統合インストーラーを実行し、[導入確認](../../agent-toolkit/README.md#導入確認)と[最初の操作](../../agent-toolkit/README.md#最初の操作)へ進む。
-dotfilesユーザーは`chezmoi apply`で同じプラグインを設定する。
+[READMEの導入](../../agent-toolkit/README.md#導入)に従ってdotfilesを導入し、[導入確認](../../agent-toolkit/README.md#導入確認)と[最初の操作](../../agent-toolkit/README.md#最初の操作)へ進む。
+dotfilesを導入済みなら`update-dotfiles`か`chezmoi apply`で同じプラグインを設定する。
+agent-toolkitだけをdotfilesなしで入れる単体のインストーラーは無い。
 
 ### Claude Codeのモデル別ランチャー
 

@@ -58,11 +58,9 @@ setupの制限時間とネットワーク設定は[クラウド環境の設定](
 
 - dotfilesユーザー: `update-dotfiles`の後処理が`~/.claude/rules/agent-toolkit/`と`~/.codex/agent-toolkit/rules/`を削除する。
   Codex向け`AGENTS.md`、Antigravityのプラグイン、OpenCodeの`agent-toolkit.md`も同じ実行で規範の本文を含まない内容へ置き換わる。
-- 単体インストーラー: `install-claude.sh`と`install-claude.ps1`を再実行すると、`~/.claude/rules/agent-toolkit/`、`~/.claude/rules/agent-basics/`、`~/.claude/rules-stage/`を削除する。
-  削除はClaude Code・Codexの両方でagent-toolkitプラグインの導入・更新が成功した後に行い、どちらかの更新に失敗して止まった時は旧い規範を残す。
-  agent-basicsだけを導入する`--basics-only`（`-BasicsOnly`）では削除しない。
-- プラグインだけの導入と`--basics-only`: 自動では回収しない。
-  以前に単体インストーラーで導入した環境では、次のコマンドで削除する。
+- プラグインだけの導入、agent-basicsだけを導入する`install-claude.sh --basics-only`（`install-claude.ps1 -BasicsOnly`）、dotfilesを入れずに以前のインストーラーでagent-toolkitを導入した環境: 自動では回収しない。
+  `install-claude.sh`と`install-claude.ps1`はagent-toolkitを導入・更新しなくなり、この削除も行わない。
+  次のコマンドで削除する。
 
 ```bash
 rm -rf ~/.claude/rules/agent-toolkit ~/.claude/rules/agent-basics ~/.claude/rules-stage

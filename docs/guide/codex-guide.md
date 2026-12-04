@@ -63,9 +63,8 @@ Windowsで公式CLIを導入した後は、新しい端末を開いて更新さ�
 Codex向けプラグインは`update-dotfiles`または`chezmoi apply`で更新する。
 通常利用では正規の`ak110-dotfiles`から導入する。
 作業ツリーに表示される`ak110-dotfiles-development`は開発用であり、通常利用のために有効化する必要はない。
-dotfiles全体を導入しない環境では、OSに合う単体インストーラー（`install-claude.sh`・`install-claude.ps1`）がGitHubから正規配布物を取得する。
-単体で取得した配布物のスキルは利用できるが、Codex 0.173.0はこの配布物のagent-toolkitのフックを読み込まない。
-フックを使う環境では、dotfilesの通常更新でCodex向けの配布物を導入する。
+dotfiles全体を導入しない環境では、OSに合う単体インストーラー（`install-claude.sh --basics-only`・`install-claude.ps1 -BasicsOnly`）がGitHubから正規配布物のagent-basicsを取得する。
+agent-toolkitは単体インストーラーで導入できず、Codexへはdotfilesの通常更新で導入する。
 どちらの方法でも明示的に無効にしたプラグインは再有効化しない。
 実行中のセッションは更新前のプラグインを使い続ける。
 更新したプラグインは新しいセッションで使う。
