@@ -42,7 +42,9 @@
 
 検証を実行するOSは `atk config repos` の `platforms` で確かめる。
 
-`~/dotfiles`が持つagent-toolkitとagent-basicsは、この一覧の外のエンドユーザーやプロジェクト（業務のプロジェクトなど）へも配布される。
+`~/dotfiles`が持つagent-basicsは、この一覧の外のエンドユーザーやプロジェクト（業務のプロジェクトなど）へも単体で配布される。
+agent-toolkitはローカルではdotfilesと一緒に使い、dotfilesを入れない端末への単体導入は対象外である。
+Claude Codeクラウド、claude.ai・Cowork、公開マーケットプレイスの経由では、この一覧の外のエンドユーザーへ配布される。
 その規範や機能の要否と適用範囲は、この一覧のプロジェクトに場面があるかだけで判断しない。
 
 {{- end }}
