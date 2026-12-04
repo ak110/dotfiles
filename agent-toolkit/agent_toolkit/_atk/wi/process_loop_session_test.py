@@ -353,7 +353,13 @@ def test_monitor_refreshes_schedule_and_launches_inspection_while_orchestrator_r
     inspections: list[pathlib.Path] = []
     monkeypatch.setattr(process_loop_schedule, "EVALUATE_INTERVAL_SECONDS", 0.2)
     monkeypatch.setattr(process_loop_schedule, "INSPECTION_INTERVAL_SECONDS", 1.5)
-    monkeypatch.setattr(process_loop_schedule, "refresh", refreshed.append)
+    monkeypatch.setattr(process_loop_schedule, "segment_started_at", lambda: 1.0)
+
+    def refresh(now: float, *, expected_segment: float) -> None:
+        assert expected_segment == 1.0
+        refreshed.append(now)
+
+    monkeypatch.setattr(process_loop_schedule, "refresh", refresh)
     monkeypatch.setattr(process_loop_schedule, "launch_inspection", inspections.append)
     alert_checks: list[float] = []
 

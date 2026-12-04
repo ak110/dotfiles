@@ -80,7 +80,10 @@ def build_session_argv(
                 print(diagnostic, file=sys.stderr)
             connection = choices.require_first()
         if not subscription_only:
-            connection = _connection.apply_current_settings(connection, role="cli", env=env, cli=True)
+            if claude_connection is not None and connection.kind == "payg":
+                connection = _connection.configured_connection("payg", env=env, interactive=True)
+            else:
+                connection = _connection.apply_current_settings(connection, role="cli", env=env, cli=True)
         prepared = _connection.connection_environment(env, connection)
         # 対話起動は未承認の環境APIキーで確認画面を表示するため、helperから取得する。
         if connection.kind != "inherit":

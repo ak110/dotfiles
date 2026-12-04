@@ -762,14 +762,38 @@ def _retained_root(pid: int, pins: ProcessIdentityPins) -> list[psutil.Process]:
         return []
 
 
+class ProcessCancelled(Exception):
+    pass
+
+
+def _communicate_until_cancelled(
+    process: subprocess.Popen[Any], data: Any, timeout: float | None, cancelled: threading.Event
+) -> tuple[Any, Any]:
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while not cancelled.is_set():
+        remaining = 0.2 if deadline is None else min(0.2, deadline - time.monotonic())
+        try:
+            return process.communicate(data, timeout=max(0, remaining))
+        except subprocess.TimeoutExpired as error:
+            if remaining <= 0:
+                assert timeout is not None
+                error.timeout = timeout
+                raise
+            data = None
+    raise ProcessCancelled
+
+
 def run_with_timeout(
     *popenargs: Any,
     input: Any = None,  # pylint: disable=redefined-builtin  # subprocess.runの公開引数とそろえる
     capture_output: bool = False,
     timeout: float | None = None,
     check: bool = False,
+    cancelled: threading.Event | None = None,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[Any]:
+    if cancelled is not None and cancelled.is_set():
+        raise ProcessCancelled
     if input is not None:
         if kwargs.get("stdin") is not None:
             raise ValueError("stdinとinputは同時に指定できない")
@@ -781,7 +805,11 @@ def run_with_timeout(
     known: list[psutil.Process] = []
     with ProcessIdentityPins() as pins, process_scope(*popenargs, known=known, pins=pins, **kwargs) as process:
         try:
-            stdout, stderr = process.communicate(input, timeout=timeout)
+            stdout, stderr = (
+                process.communicate(input, timeout=timeout)
+                if cancelled is None
+                else _communicate_until_cancelled(process, input, timeout, cancelled)
+            )
         except subprocess.TimeoutExpired as error:
             failure = stop_owned_process(process, context="run_with_timeout", known=known, pins=pins, output_open=True)
             if failure is not None:

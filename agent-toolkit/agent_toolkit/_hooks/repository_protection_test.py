@@ -386,9 +386,10 @@ def test_codex_commit_after_unknown_cwd(
         assert json.loads(result.stdout or "{}").get("hookSpecificOutput", {}).get("permissionDecision") != "deny"
 
 
-def test_unconfirmed_commit_does_not_incriminate_valid_worktree(tmp_path, monkeypatch):
+@pytest.mark.parametrize("parent", [".", "x" * 161], ids=["usual-path", "long-path"])
+def test_unconfirmed_commit_does_not_incriminate_valid_worktree(tmp_path, monkeypatch, parent):
     allowed = git.init_repository(tmp_path / "allowed", origin="https://example.test/team/allowed.git")
-    missing = tmp_path / "missing-git-dir"
+    missing = tmp_path / parent / "missing-git-dir"
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/allowed": {"edit": "allow"}}')
     payload = {
         "session_id": "repository-protection",
@@ -403,8 +404,8 @@ def test_unconfirmed_commit_does_not_incriminate_valid_worktree(tmp_path, monkey
     result = _run_hook_in_process("pretooluse", payload)
     assert result.returncode == 0 and not result.stderr
     reason = denial_reason(result)
-    assert str(missing) in reason and "対象のパスが実在しません" in reason
-    assert "作業ツリーの外" not in reason and f"--work-tree '{allowed}'" not in reason
+    assert f"--git-dir {str(missing)!r}。対象のパスが実在しません" in reason
+    assert "作業ツリーの外" not in reason and "--work-tree" not in reason.split("指定した対象:")[1]
 
 
 def _orchestrator(monkeypatch: pytest.MonkeyPatch, session_id: str = "orchestrator-session") -> None:
@@ -441,6 +442,21 @@ def test_commit_denial_explains_the_unresolved_target(tmp_path, command, name, g
     assert name in reason and guidance in reason
     if name != "new":
         assert "絶対パス" in reason
+
+
+def test_commit_denial_marks_an_abbreviated_unresolved_word(tmp_path):
+    expression = "$ROOT/" + "x" * 161 + "/project"
+    reason = _decision(
+        {
+            "cwd": str(tmp_path),
+            "tool_name": "Bash",
+            "tool_input": {"command": f"git -C {expression} commit"},
+        }
+    )
+    assert reason is not None
+    assert "解決できなかった語: '$ROOT/" in reason
+    assert "'…。変数やチルダ" in reason
+    assert "/project" not in reason
 
 
 @pytest.mark.parametrize("kind", ["Write", "Edit", "NotebookEdit", "patch", "commit"])

@@ -2,6 +2,7 @@ import contextlib
 import pathlib
 import subprocess
 import sys
+import threading
 import time
 
 import psutil
@@ -10,6 +11,46 @@ import pytest
 from agent_toolkit._common import process_tree
 
 pytestmark = pytest.mark.windows
+
+
+@pytest.mark.cpu_limit(3.0, reason="取消で実プロセスとその子を回収する代表例。")
+def test_cancelled_run_reclaims_owned_child_before_returning(tmp_path):
+    pids = tmp_path / "pids"
+    cancelled = threading.Event()
+    script = (
+        "import os, pathlib, subprocess, sys, time; "
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        f"pathlib.Path({str(pids)!r} + '.new').write_text(f'{{os.getpid()}} {{child.pid}}'); "
+        f"os.replace({str(pids)!r} + '.new', {str(pids)!r}); time.sleep(60)"
+    )
+    known = []
+
+    def cancel_after_child_starts():
+        deadline = time.monotonic() + 10
+        while not pids.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        try:
+            if pids.exists():
+                known.extend(psutil.Process(int(pid)) for pid in pids.read_text().split())
+        finally:
+            cancelled.set()
+
+    trigger = threading.Thread(target=cancel_after_child_starts, daemon=True)
+    trigger.start()
+    try:
+        with pytest.raises(process_tree.ProcessCancelled):
+            process_tree.run_with_timeout(
+                [_python_without_launcher(), "-c", script], capture_output=True, timeout=20, cancelled=cancelled
+            )
+        assert len(known) == 2
+        for process in known:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                assert not process.is_running() or process.status() == psutil.STATUS_ZOMBIE
+    finally:
+        trigger.join(11)
+        for process in known:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                process.kill()
 
 
 @pytest.mark.cpu_limit(

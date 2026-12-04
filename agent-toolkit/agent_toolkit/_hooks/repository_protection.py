@@ -64,7 +64,10 @@ def _unresolved_commit(expression: str | None, *, initialized_in_command: bool) 
         elif "`" in expression:
             shown = "'`…`'"
         else:
-            shown = repr(redact_secrets(expression)[:160])
+            redacted = redact_secrets(expression)
+            shown = repr(redacted[:160])
+            if len(redacted) > 160:
+                shown += "…"
         if any(mark in expression for mark in ("$", "`", "~", "*", "?", "[", "{")) or is_unknown_word(expression):
             details.append(f"解決できなかった語: {shown}。変数やチルダ、グロブ、コマンド置換は展開しません。")
         elif not pathlib.Path(expression).is_absolute():
@@ -105,7 +108,7 @@ def _unconfirmed_commit_details(options: tuple[str, ...], *, initialized_in_comm
             reason = "対象がGit作業ツリーの外にあります。"
         else:
             continue
-        details.append(f"指定した対象: {option} {redact_secrets(value)[:160]!r}。{reason}")
+        details.append(f"指定した対象: {option} {redact_secrets(value)!r}。{reason}")
     if details and initialized_in_command:
         details.append("`git init`が完了した後、別の呼び出しでcommitしてください。")
     return "\n".join(details)

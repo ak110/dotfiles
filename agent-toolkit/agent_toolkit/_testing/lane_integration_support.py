@@ -92,7 +92,9 @@ def _adopt_argv(repo: pathlib.Path, wi: str, commits: list[str], *, note_file: s
     )
 
 
-def _integration_selection(path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path) -> None:
+def _integration_selection(
+    path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path, *, integrated: bool = False
+) -> None:
     # WIの所属と統合先の識別子を揃え、模擬remoteへの外部fetchは行わない。
     git_repository.run_git(repo, "remote", "add", "origin", "https://github.com/test/repo.git")
     git_repository.run_git(repo, "config", "remote.origin.skipFetchAll", "true")
@@ -115,7 +117,7 @@ def _integration_selection(path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, 
         "レーンの所要時間": [
             {
                 "レーン": "lane-01",
-                "統合状態": "未統合",
+                "統合状態": "統合済み" if integrated else "未統合",
                 "実装秒数": 60,
                 "統合秒数": 60,
                 "補正前の実装秒数": 60,

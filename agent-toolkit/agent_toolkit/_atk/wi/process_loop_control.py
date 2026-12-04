@@ -10,11 +10,12 @@ import uuid
 from collections.abc import Generator
 from typing import Literal, cast
 
-from filelock import FileLock
+from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import agents_exit_session, environment, lane_records, run_skill_state
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
+from agent_toolkit._atk.wi import process_loop_startup as _startup
 from agent_toolkit._common import process_loop_migration, process_loop_session
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.delegated_session import current_conversation_session_id, is_delegated
@@ -37,11 +38,20 @@ def _resume_path() -> pathlib.Path:
 
 
 @contextlib.contextmanager
-def _resume_lock() -> Generator[None]:
+def _resume_lock(*, report_wait: bool = False) -> Generator[None]:
     path = _resume_path().with_suffix(".lock")
     path.parent.mkdir(parents=True, exist_ok=True)
     # 起動だけを保護し、停止した所有者を無期限に待たない。
-    with FileLock(path, timeout=90):
+    lock = FileLock(path, timeout=90)
+    with contextlib.ExitStack() as held:
+        if report_wait:
+            try:
+                held.enter_context(lock.acquire(blocking=False))
+            except Timeout:
+                with _startup.waiting("再開ロックの取得"):
+                    held.enter_context(lock.acquire())
+        else:
+            held.enter_context(lock)
         yield
 
 
@@ -77,7 +87,7 @@ def read_resume_request() -> ResumeRequest | None:
 @contextlib.contextmanager
 def resume_launch(request_id: str | None) -> Generator[ResumeRequest | None]:
     """事前圧縮から実Popenまでを排他し、中断と新しい予約を優先して成功した起動だけ消費する。  pyfltr: allow-comment"""
-    with _resume_lock():
+    with _resume_lock(report_wait=True):
         if _process_loop_abort_path().exists():
             raise ResumeChanged("中断要求があるため起動を見送った。再開予約と追加指示は保持する")
         request = read_resume_request()
@@ -244,7 +254,7 @@ def cmd_process_loop_instruct_cancel() -> None:
 
 
 def consume_process_loop_abort() -> bool:
-    with _resume_lock():
+    with _resume_lock(report_wait=True):
         abort_path = _process_loop_abort_path()
         if not abort_path.exists():
             return False
