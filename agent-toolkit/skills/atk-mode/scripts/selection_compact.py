@@ -13,11 +13,14 @@ from agent_toolkit._atk.selection_validation import (
 from agent_toolkit._plan import selection as _selection
 from agent_toolkit._plan.selection import lane_bound
 from check_selection_lanes import derive_lane_order, unknown_start_dependencies
+from selection_candidate_inputs import CandidateInputs, source_dependencies
 from selection_check_inputs import Call, CheckRun
 from selection_contract import (
     check_urgent_candidates,
     check_urgent_order,
 )
+from selection_publication_inputs import publication_input
+from selection_readings import Reading, Resolved, Unresolved, all_values
 
 _LANE_NONE = "なし"
 _STALENESS_KEY = "鮮度"
@@ -57,13 +60,24 @@ def candidate_scope(
     waiting_names = set(waiting)
     scope = (set(prerequisites) if names is None else prerequisites.keys() & names) - waiting_names - integrated - handed_off
     satisfied = integrated - waiting_names
-    while names is not None or waiting_names:
-        available = (scope | placed.keys() | satisfied) - waiting_names
+    if names is not None or waiting_names:
+        scope = _available_scope(scope, placed, satisfied, waiting_names, prerequisites)
+    return scope, placed, satisfied
+
+
+def _available_scope(
+    scope: set[str],
+    placed: Mapping[str, str],
+    satisfied: set[str],
+    waiting: Collection[str],
+    prerequisites: Mapping[str, Sequence[str]],
+) -> set[str]:
+    while True:
+        available = (scope | placed.keys() | satisfied) - set(waiting)
         remaining = {name for name in scope if set(prerequisites[name]) <= available}
         if remaining == scope:
-            break
+            return remaining
         scope = remaining
-    return scope, placed, satisfied
 
 
 def _error_if(condition: bool, message: str) -> str | None:
@@ -83,7 +97,7 @@ def _row_checks(source: list[object] | None, keys: Collection[str], field: str) 
 
 
 def _wi_checks(
-    source: list[object] | None, scope: set[str] | None, placed: Mapping[str, str]
+    source: list[object] | None, scope: Reading[set[str]], placed: Mapping[str, str]
 ) -> tuple[dict[str, list[Call]], list[dict[str, object]], bool]:
     keys = ("wi-row", "wi-name", "wi-assignment", "wi-freshness", "wi-unknown", "wi-metadata", "wi-scope")
     checks = _row_checks(source, keys, "選定の列")
@@ -110,7 +124,6 @@ def _wi_checks(
         unavailable = (
             *missing,
             *(("WI名",) if not isinstance(name, str) else ()),
-            *(("候補原本と公開待ち",) if scope is None else ()),
         )
         checks["wi-row"].append(Call(partial(_error_if, bool(missing), f"選定{index}件目: 判断はWIごとの写像で指定する")))
         checks["wi-name"].append(
@@ -128,11 +141,12 @@ def _wi_checks(
             Call(
                 partial(
                     _error_if,
-                    scope is not None and isinstance(name, str) and (name not in scope or name in placed),
+                    isinstance(scope, Resolved) and isinstance(name, str) and (name not in scope.value or name in placed),
                     identity_error,
                 ),
                 unavailable,
                 label,
+                readings={"候補原本と公開待ち": scope},
             )
         )
         if isinstance(name, str):
@@ -209,26 +223,26 @@ def _allocation_checks(
     placed: Mapping[str, str],
     satisfied: set[str],
     selected: Mapping[str, dict[str, typing.Any]],
-    facts: Mapping[str, dict[str, typing.Any]],
-) -> tuple[list[str], dict[str, list[str]], list[dict[str, typing.Any]]]:
+    dependencies: Mapping[str, Sequence[str]],
+) -> tuple[list[str], dict[str, list[str]], list[str]]:
     allocation = dict(placed) | {name: str(item[_selection.LANE_KEY]) for name, item in selected.items()}
     indexes = {name: index for index, name in enumerate(selected)}
     errors: list[str] = []
     unassigned: dict[str, list[str]] = {}
-    uncovered: list[dict[str, typing.Any]] = []
+    uncovered: list[str] = []
     for name in sorted(scope):
-        prerequisites = [prior for prior in facts[name].get("prerequisites", []) if prior not in satisfied]
+        prerequisites = [prior for prior in dependencies[name] if prior not in satisfied]
         active_lanes = {placed[prior] for prior in prerequisites if prior in placed}
         missing = [prior for prior in prerequisites if allocation.get(prior, _LANE_NONE) == _LANE_NONE]
         if name not in allocation:
             if len(active_lanes) > 1 or missing:
                 unassigned[name] = prerequisites
             else:
-                uncovered.append(facts[name])
+                uncovered.append(name)
         elif name not in placed:
             if missing or any(allocation[prior] != allocation[name] for prior in prerequisites):
                 errors.append(f"{name}: 未完の先行WI {prerequisites} と同じレーンの後ろへ置く")
-            if any(indexes.get(prior, -1) >= indexes[name] for prior in facts[name].get("prerequisites", [])):
+            if any(indexes.get(prior, -1) >= indexes[name] for prior in dependencies[name]):
                 errors.append(f"{name}: 先行WIより後ろへ置く")
     return errors, unassigned, uncovered
 
@@ -240,21 +254,42 @@ def _bound_error(lanes: set[str], merge_targets: set[str], count: int) -> str | 
     )
 
 
+def _candidate_scope(
+    inputs: CandidateInputs, waiting: Reading[dict[str, tuple[str, ...]]], existing: object, names: set[str] | None
+) -> tuple[Reading[set[str]], dict[str, str], set[str]]:
+    placed, integrated, handed_off = partition_existing(existing)
+    if isinstance(waiting, Unresolved):
+        return waiting, placed, integrated
+    relevant = (inputs.names if names is None else inputs.names & names) - waiting.value.keys() - integrated - handed_off
+    satisfied = integrated - waiting.value.keys()
+    if names is None and not waiting.value:
+        return Resolved(relevant), placed, satisfied
+    prerequisites = all_values({name: inputs.prerequisites[name] for name in relevant})
+    if isinstance(prerequisites, Unresolved):
+        return prerequisites, placed, satisfied
+    eligible = _available_scope(relevant, placed, satisfied, waiting.value, prerequisites.value)
+    return Resolved(eligible), placed, satisfied
+
+
 def _scope_diagnostics(
     selected: dict[str, dict[str, typing.Any]],
-    scope: set[str] | None,
+    scope: Reading[set[str]],
     placed: dict[str, str],
     satisfied: set[str],
-    facts: dict[str, dict[str, typing.Any]],
+    inputs: CandidateInputs,
     prior_items: list[dict[str, object]],
     complete: bool,
 ) -> tuple[dict[str, list[Call]], dict[str, list[str]], list[dict[str, typing.Any]], int]:
-    evaluation: tuple[list[str], dict[str, list[str]], list[dict[str, typing.Any]]] | None = None
+    scope_names = scope.value if isinstance(scope, Resolved) else set()
+    prerequisites = all_values({name: inputs.prerequisites[name] for name in scope_names})
+    urgent_order = inputs.order_facts(selected)
+    evaluation: tuple[list[str], dict[str, list[str]], list[str]] | None = None
 
-    def allocations() -> tuple[list[str], dict[str, list[str]], list[dict[str, typing.Any]]]:
+    def allocations() -> tuple[list[str], dict[str, list[str]], list[str]]:
         nonlocal evaluation
+        assert isinstance(prerequisites, Resolved)
         if evaluation is None:
-            evaluation = _allocation_checks(scope or set(), placed, satisfied, selected, facts)
+            evaluation = _allocation_checks(scope_names, placed, satisfied, selected, prerequisites.value)
         return evaluation
 
     uncovered: list[dict[str, typing.Any]] = []
@@ -262,21 +297,40 @@ def _scope_diagnostics(
 
     def coverage() -> str | None:
         _, waiting, missing = allocations()
-        uncovered.extend(missing)
+        uncovered.extend(inputs.output_rows.get(name, {"filename": name}) for name in missing)
         unassigned.update(waiting)
-        return str(MissingAllocations(missing)) if missing else None
+        return str(MissingAllocations(uncovered)) if uncovered else None
+
+    def urgent() -> None:
+        assert isinstance(urgent_order, Resolved)
+        check_urgent_order(selected.values(), urgent_order.value)
+
+    def urgent_basis(name: str, reading: Reading[dict[str, typing.Any]]) -> None:
+        assert isinstance(reading, Resolved)
+        check_urgent_candidates({name: reading.value})
 
     lanes = (set(placed.values()) | {str(item[_selection.LANE_KEY]) for item in selected.values()}) - {_LANE_NONE}
     merge_targets = {str(item[_selection.LANE_KEY]) for item in prior_items}
-    count = len(placed.keys() | (scope or set()))
-    no_scope = ("候補原本と公開待ち",) if scope is None else ()
-    no_assignment = (*no_scope, *(("WI名と割当",) if not complete else ()))
+    count = len(placed.keys() | scope_names)
+    membership = {"候補原本と公開待ち": scope}
+    assignment = () if complete else ("WI名と割当",)
+    prerequisites_reads = {**membership, "候補の先行依存": prerequisites}
+    priorities = [
+        Call(
+            partial(urgent_basis, name, inputs.priority_basis[name]),
+            subject=name,
+            readings={**membership, "候補の優先根拠": inputs.priority_basis[name]},
+        )
+        for name in sorted(scope_names)
+    ]
+    if isinstance(scope, Unresolved):
+        priorities.append(Call(lambda: None, readings=membership))
     calls = {
-        "urgent-facts": [Call(partial(check_urgent_candidates, {name: facts[name] for name in scope or ()}), no_scope)],
-        "wi-prerequisites": [Call(lambda: allocations()[0], no_assignment)],
-        "wi-urgent": [Call(partial(check_urgent_order, selected.values(), facts), no_assignment)],
-        "wi-bound": [Call(partial(_bound_error, lanes, merge_targets, count), no_assignment)],
-        "wi-coverage": [Call(coverage, no_assignment)],
+        "urgent-facts": priorities,
+        "wi-prerequisites": [Call(lambda: allocations()[0], assignment, readings=prerequisites_reads)],
+        "wi-urgent": [Call(urgent, assignment, readings={**membership, "候補の優先順": urgent_order})],
+        "wi-bound": [Call(partial(_bound_error, lanes, merge_targets, count), assignment, readings=membership)],
+        "wi-coverage": [Call(coverage, assignment, readings=prerequisites_reads)],
     }
     return calls, unassigned, uncovered, count
 
@@ -288,10 +342,7 @@ def compact_selection(
     names: set[str] | None = None,
 ) -> tuple[dict[str, object], int]:
     run = CheckRun()
-    facts: dict[str, dict[str, typing.Any]] = {}
-    for row in candidates:
-        facts.setdefault(row["filename"], row)
-    unique = len(facts) == len(candidates)
+    inputs = CandidateInputs(candidates)
     document = judgments if isinstance(judgments, dict) else {}
     no_document = () if isinstance(judgments, dict) else ("判断入力の写像",)
     items = _selection.decisions(judgments)
@@ -310,22 +361,18 @@ def compact_selection(
         ],
         "selection-shape": [Call(partial(_error_if, items is None, "判断入力の選定はWIごとの写像の列にする"), no_document)],
         "order-shape": [Call(partial(_error_if, not isinstance(orders, list), "レーン順序は列で指定する"), no_document)],
-        "candidate-uniqueness": [Call(partial(_error_if, not unique, "対象系統の候補に同じWIが複数ある"))],
+        "candidate-uniqueness": [Call(partial(_error_if, inputs.has_duplicates, "対象系統の候補に同じWIが複数ある"))],
     }
-    deps = {name: (row.get("depends_on", []), row.get("prerequisites", ())) for name, row in facts.items()}
-    wait_checks, readable_waits = _publication_input(waiting, deps, no_document)
+    wait_checks, readable_waits = publication_input(waiting, inputs.wait_sources, no_document)
+    scope, placed, satisfied = _candidate_scope(inputs, readable_waits, existing, names)
     errors = run.evaluate({**top, **wait_checks})
-    scope, placed, satisfied = (
-        candidate_scope({name: row.get("prerequisites", ()) for name, row in facts.items()}, readable_waits, existing, names)
-        if readable_waits is not None
-        else (None, {}, set())
-    )
     wi_checks, readable, complete = _wi_checks(items, scope, placed)
     selected: dict[str, dict[str, typing.Any]] = {}
-    for item in readable:
-        name = str(item[_selection.WI_KEY])
-        if scope is not None and name in scope and name not in placed:
-            selected.setdefault(name, {**item, _STALENESS_KEY: facts[name]["staleness"]})
+    if isinstance(scope, Resolved):
+        for item in readable:
+            name = str(item[_selection.WI_KEY])
+            if name in scope.value and name not in placed:
+                selected.setdefault(name, item)
     lane_values = [item.get(_selection.LANE_KEY) if isinstance(item, dict) else None for item in items or ()]
     named_lanes = (
         {str(lane) for lane in lane_values} - {_LANE_NONE}
@@ -336,7 +383,7 @@ def compact_selection(
     prior_lanes = typing.cast(list[dict[str, object]], _selection.lane_costs(existing) or [])
     references = _reference_lanes(named_lanes, prior_lanes, prior_items + list(items or []))
     order_checks, by_lane, order_complete = _order_checks(orders if not no_document else None, named_lanes, references)
-    checks, unassigned, uncovered, count = _scope_diagnostics(selected, scope, placed, satisfied, facts, prior_items, complete)
+    checks, unassigned, uncovered, count = _scope_diagnostics(selected, scope, placed, satisfied, inputs, prior_items, complete)
     graph_unavailable = []
     if (
         not complete
@@ -363,7 +410,9 @@ def compact_selection(
         str(item[_selection.LANE_KEY]) for item in selected.values() if item[_selection.LANE_KEY] != _LANE_NONE
     )
     generated: dict[str, object] = {
-        _selection.DECISIONS_KEY: list(selected.values()),
+        _selection.DECISIONS_KEY: [
+            {**item, _STALENESS_KEY: inputs.output_rows[name]["staleness"]} for name, item in selected.items()
+        ],
         _selection.LANE_ORDER_KEY: [by_lane.get(lane, {_selection.LANE_KEY: lane}) for lane in new_lanes],
     }
     if unassigned:
@@ -425,49 +474,9 @@ def _graph_errors(
     return []
 
 
-def _publication_input(
-    waiting: object, dependencies: Mapping[str, tuple[object, Sequence[str]]], unavailable: Collection[str] = ()
-) -> tuple[dict[str, list[Call]], dict[str, list[str]] | None]:
-    checks = _grouped_checks(("waiting-shape", "waiting-first", "waiting-second"))
-    checks["waiting-shape"].append(
-        Call(
-            partial(_error_if, not isinstance(waiting, dict), "公開待ちは後続WIから未成立の先行WI一覧への写像で指定する"),
-            unavailable,
-        )
-    )
-    if not isinstance(waiting, dict) or unavailable:
-        for key in ("waiting-first", "waiting-second"):
-            checks[key].append(Call(lambda: None, ("公開待ちの写像",)))
-        return checks, None
-    effective: dict[str, list[str]] = {}
-    complete = True
-    for name, prerequisites in waiting.items():
-        actual = dependencies.get(name) if isinstance(name, str) else None
-        message = f"{name}: 公開待ちには元WIの未成立の依存先だけを指定する"
-        declared, internal = actual if actual is not None else ([], ())
-        source_readable = is_string_list(declared)
-        pending = prerequisites if is_string_list(prerequisites) else None
-        allowed = (declared or internal) if source_readable else ()
-        errors = [message] if actual is None or not pending else []
-        if not source_readable:
-            errors.append(f"{name}: 元WIのdepends_onをファイル名のリストへ直す")
-        checks["waiting-first"].append(Call(lambda messages=errors: messages, (), str(name)))
-        missing = (
-            *(("公開待ちの依存列",) if pending is None else ()),
-            *(("候補原本の依存",) if not source_readable else ()),
-        )
-        invalid = pending is not None and not set(pending) <= set(allowed)
-        checks["waiting-second"].append(Call(partial(_error_if, invalid, message), missing, str(name)))
-        if actual is not None:
-            if missing:
-                complete = False
-            elif recognized := [prior for prior in pending or () if prior in allowed]:
-                effective[name] = recognized
-    return checks, effective if complete else None
-
-
 def publication_waits(waiting: object, dependencies: Mapping[str, tuple[object, Sequence[str]]]) -> dict[str, list[str]]:
-    checks, _ = _publication_input(waiting, dependencies)
+    sources = {name: source_dependencies(name, raw, internal) for name, (raw, internal) in dependencies.items()}
+    checks, _ = publication_input(waiting, sources)
     errors = CheckRun().evaluate(checks)
     if errors:
         raise ValueError("\n".join(dict.fromkeys(errors)))

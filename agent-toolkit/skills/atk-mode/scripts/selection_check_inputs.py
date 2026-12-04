@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from typing import NamedTuple
+from typing import Any, NamedTuple
+
+from selection_readings import Reading, Unresolved
 
 
 class Check(NamedTuple):
@@ -26,7 +28,7 @@ CHECK_INPUTS = (
     Check("wi-unknown", "選定行の許可欄", ("選定の列", "選定の行")),
     Check("wi-metadata", "選定行の任意欄", ("選定の列", "選定の行")),
     Check("wi-scope", "候補範囲と既存割当", ("選定の列", "選定の行", "WI名", "候補原本と公開待ち")),
-    Check("urgent-facts", "優先着手の根拠", ("候補原本と公開待ち",)),
+    Check("urgent-facts", "優先着手の根拠", ("候補原本と公開待ち", "候補の優先根拠")),
     Check("order-row", "順序行の型", ("レーン順序の列",)),
     Check("order-unknown", "順序行の許可欄", ("レーン順序の列", "レーン順序の行")),
     Check("order-lane", "順序行のレーンの型と重複", ("レーン順序の列", "レーン順序の行")),
@@ -38,10 +40,10 @@ CHECK_INPUTS = (
         "開始依存の存在",
         ("レーン順序の列", "レーン順序の行", "開始依存の文字列列", "既存・追加・移管元のレーン"),
     ),
-    Check("wi-prerequisites", "先行WIとの割当・順序", ("候補原本と公開待ち", "WI名と割当")),
-    Check("wi-urgent", "優先着手の順序", ("候補原本と公開待ち", "WI名と割当", "優先着手できない理由")),
+    Check("wi-prerequisites", "先行WIとの割当・順序", ("候補原本と公開待ち", "WI名と割当", "候補の先行依存")),
+    Check("wi-urgent", "優先着手の順序", ("候補原本と公開待ち", "WI名と割当", "候補の優先順", "優先着手できない理由")),
     Check("wi-bound", "レーン上限", ("候補原本と公開待ち", "WI名と割当")),
-    Check("wi-coverage", "割当の不足", ("候補原本と公開待ち", "WI名と割当")),
+    Check("wi-coverage", "割当の不足", ("候補原本と公開待ち", "WI名と割当", "候補の先行依存")),
     Check("order-graph", "開始依存の循環・移管順", ("レーンの割当と状態・移管元", "開始依存の列と順序行のレーン")),
 )
 
@@ -50,6 +52,7 @@ class Call(NamedTuple):
     validate: Callable[[], str | Sequence[str] | None]
     unavailable: Collection[str] = ()
     subject: str = ""
+    readings: Mapping[str, Reading[Any]] | None = None
 
 
 class Result(NamedTuple):
@@ -74,12 +77,20 @@ class CheckRun:
                 continue
             jobs = calls[check.key] or [Call(lambda: None)]
             for job in jobs:
-                if unknown := set(job.unavailable) - set(check.reads):
+                readings = job.readings or {}
+                if unknown := (set(job.unavailable) | readings.keys()) - set(check.reads):
                     raise RuntimeError(f"{check.key}: 検査表に未登録の入力: {', '.join(sorted(unknown))}")
-                missing = [field for field in check.reads if field in job.unavailable]
+                unavailable = {field: None for field in job.unavailable}
+                unavailable.update(
+                    {field: reading.reason for field, reading in readings.items() if isinstance(reading, Unresolved)}
+                )
+                missing = [field for field in check.reads if field in unavailable]
                 if missing:
                     prefix = f"{job.subject}: " if job.subject else ""
+                    reason = "、".join(dict.fromkeys(reason for field in missing if (reason := unavailable[field])))
                     message = f"{prefix}検査を省略（{check.label}）: {'・'.join(missing)}を読めない"
+                    if reason:
+                        message += f"（{reason}）"
                     result = Result(check.key, False, (message,), tuple(missing))
                 else:
                     try:
