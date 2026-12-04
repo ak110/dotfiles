@@ -20,6 +20,7 @@ class PromptRequest(pydantic.BaseModel):
     subagent_md_path: str | None = None
     session_id: str | None = None
     history_file: str | None = None
+    cwd: str | None = None
     instruction: str | None = None
     extra_params: dict[str, str] | None = None
     prompt: str | None = None
@@ -32,9 +33,11 @@ def generate(request: PromptRequest) -> dict[str, Any]:
         return {"kind": request.kind, **launch_requests.task_document_inputs(request.subagent_md_path)}
     if request.kind == "initial":
         if not request.subagent_md_path or any((request.session_id, request.history_file, request.instruction, request.prompt)):
-            raise ValueError("初回はsubagent_md_pathとextra_paramsだけを指定する")
-        prompt = launch_requests.builtin_task_prompt(request.subagent_md_path, request.extra_params or {})
+            raise ValueError("初回はsubagent_md_pathとextra_params、作業場所が確定していればcwdを指定する")
+        prompt = launch_requests.builtin_task_prompt(request.subagent_md_path, request.extra_params or {}, cwd=request.cwd)
     else:
+        if request.cwd is not None:
+            raise ValueError("cwdは初回の起動本文を作る時だけ指定する")
         if request.session_id and request.history_file:
             raise ValueError("session_idとhistory_fileは排他的に指定する")
         history = session_registry.LaunchInfo()
