@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 import pytest
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, isolation
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
@@ -152,9 +152,15 @@ def test_old_stash_timeout_continues_update_and_records_diagnostics(
         assert "partial stderr" in report["stderr_tail"]
 
 
-@pytest.mark.usefixtures("real_stash_runtime")
 class TestGitConflictRecovery:
     """一時Git上流でcommit競合と未コミット復元競合からの回復を検証する。"""
+
+    @pytest.fixture(autouse=True)
+    def _restore_selected_git(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, real_stash_runtime: None) -> None:
+        del real_stash_runtime
+        if executable := os.environ.get(isolation.TEST_GIT_ENVIRONMENT_NAME):
+            directory = isolation.build_test_git_directory(executable, tmp_path / "recovery-test-git")
+            monkeypatch.setenv("PATH", str(directory), prepend=os.pathsep)
 
     @pytest.mark.cpu_limit(
         1.0,
