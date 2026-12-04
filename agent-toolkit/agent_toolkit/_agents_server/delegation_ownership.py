@@ -11,6 +11,7 @@ from collections.abc import AsyncGenerator, Generator
 from agent_toolkit._common import file_lock, session_layout, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._agents_server import wait_legacy
 lazy from agent_toolkit._agents_server.file_operations import run_file_operation
 
 _LOG = logging.getLogger(__name__)
@@ -55,9 +56,7 @@ def _connect(root: pathlib.Path | None, *, write: bool = False) -> Generator[sql
                 "CREATE TABLE IF NOT EXISTS ownership (session_id TEXT PRIMARY KEY, owner TEXT NOT NULL, "
                 "physical_parent TEXT NOT NULL, source_root TEXT NOT NULL, source_writer TEXT NOT NULL)"
             )
-            # 旧版が待機の退避物を引き継いだ列。未案内の分は移譲前の経路から取り出す。  # pyfltr: allow-comment
-            if "wait_stashes" in {row[1] for row in connection.execute("PRAGMA table_info(ownership)")}:
-                connection.execute("ALTER TABLE ownership DROP COLUMN wait_stashes")
+            wait_legacy.drop_stash_column(connection)
             connection.execute("CREATE INDEX IF NOT EXISTS ownership_owner ON ownership(owner)")
             connection.execute("CREATE INDEX IF NOT EXISTS ownership_physical_parent ON ownership(physical_parent)")
         with connection:

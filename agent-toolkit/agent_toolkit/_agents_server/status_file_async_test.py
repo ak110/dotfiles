@@ -281,20 +281,17 @@ async def test_collecting_one_end_preserves_a_later_end_with_the_same_turn_numbe
     await writer.activate_async()
     entered, release = asyncio.Event(), threading.Event()
     loop = asyncio.get_running_loop()
-    stash = tmp_path / "run" / "results" / "child.json"
-    write = retained_results.atomic_write
+    choose = retained_results._oldest_owned
 
-    def save(path, *args, **kwargs):
-        write(path, *args, **kwargs)
-        if path == stash:
-            loop.call_soon_threadsafe(entered.set)
-            assert release.wait(5)
+    def chosen(*args, **kwargs):
+        found = choose(*args, **kwargs)
+        loop.call_soon_threadsafe(entered.set)
+        assert release.wait(5)
+        return found
 
-    monkeypatch.setattr(retained_results, "atomic_write", save)
+    monkeypatch.setattr(retained_results, "_oldest_owned", chosen)
     taking = asyncio.create_task(
-        asyncio.to_thread(
-            retained_results.take_result, "root", "child", "root.json", state_root=tmp_path, collector="cli", stash_path=stash
-        )
+        asyncio.to_thread(retained_results.take_result, "root", "child", "root.json", state_root=tmp_path, collector="cli")
     )
     try:
         await wait_for_checkpoint(entered)

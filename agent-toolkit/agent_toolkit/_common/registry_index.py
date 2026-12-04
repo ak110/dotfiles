@@ -88,11 +88,6 @@ def pending_session_ids(state_root: pathlib.Path | None = None) -> set[str]:
                 for item in listed
                 if (identifier := session_layout.result_session_id(pathlib.Path(item.name))) is not None
             )
-    # 待機が取り出して案内の記録へ残す前の結果は、次の待機が案内するまで保留として保護する。  # pyfltr: allow-comment
-    for root in session_layout.list_root_session_ids(state_root, strict=True):
-        for taking in (session_layout.status_directory(root, state_root) / "wait-results").glob("*/taking/results/*.json"):
-            if (identifier := session_layout.result_session_id(taking)) is not None:
-                pending.add(identifier)
     ancestors = list(pending)
     while ancestors:
         entry = records.get(ancestors.pop())

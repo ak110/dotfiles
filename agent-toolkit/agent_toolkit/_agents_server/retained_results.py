@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import functools
 import hashlib
 import json
@@ -329,32 +330,6 @@ def read_retained_result(
         return None
 
 
-@contextlib.contextmanager
-def handoff_inbox(
-    root: str, session_id: str, owner: str, state_root: pathlib.Path | None
-) -> Generator[list[tuple[pathlib.Path, dict[str, Any]]]]:
-    path = results_directory(root, state_root) / f"{session_id}.json"
-    with _locked(path.parent / f".{session_id}.claim.lock"), _locked(path.with_suffix(".publish.lock")):
-        unreadable: list[str] = []
-        candidates = [(source, result) for source, result in _entries(path, unreadable=unreadable) if _owned(result, owner)]
-        if unreadable:
-            raise _UnreadableResult("; ".join(unreadable))
-        yield candidates
-
-
-def retire_handoff_inbox_result(
-    root: str, session_id: str, state_root: pathlib.Path | None, source: pathlib.Path, payload: dict[str, Any]
-) -> None:
-    if (end := result_end(payload)) is not None:
-        mark_published(results_directory(root, state_root) / f"{session_id}.json", end)
-    source.unlink(missing_ok=True)
-
-
-def read_handoff_stash(path: pathlib.Path, owner: str) -> dict[str, Any] | None:
-    payload = _read(path)
-    return payload if payload is not None and _owned(payload, owner) else None
-
-
 def _expected_turn(session_id: str, turn_seq: int | None, state_root: pathlib.Path | None) -> int | None:
     if turn_seq is None:
         resolution = session_registry.resolve(session_id, state_root=state_root)
@@ -385,70 +360,109 @@ def take_result(
     *,
     collector: str,
     state_root: pathlib.Path | None = None,
-    stash_path: pathlib.Path | None = None,
     expected_turn_seq: int | None = None,
     expected_finalized_at: str | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
+    path = _queue_path(root_session_id, session_id, state_root)
+    with _locked(path.parent / f".{session_id}.claim.lock"):
+        queued, error = _peek(path, root_session_id, owner_status_file, state_root, expected_turn_seq, expected_finalized_at)
+        if queued is None:
+            return None, error
+        if (error := _retire(queued, collector)) is not None:
+            return None, error
+    return project_retained_result(queued.payload, state_root), None
+
+
+@dataclasses.dataclass(frozen=True)
+class Queued:
+    """待ち行列に置いたままの終了時の結果。案内を記録してから`retire_result`で消す。  pyfltr: allow-comment"""
+
+    root_session_id: str
+    session_id: str
+    owner: str
+    source: pathlib.Path
+    payload: dict[str, Any]
+
+    @property
+    def end(self) -> ResultEnd | None:
+        return result_end(self.payload)
+
+
+def peek_result(
+    root_session_id: str, session_id: str, owner_status_file: str, *, state_root: pathlib.Path | None = None
+) -> tuple[Queued | None, str | None]:
+    """所有する最古の結果を待ち行列から消さずに返す。読めない原本は理由を返す。  pyfltr: allow-comment"""
+    path = _queue_path(root_session_id, session_id, state_root)
+    with _locked(path.parent / f".{session_id}.claim.lock"):
+        return _peek(path, root_session_id, owner_status_file, state_root, None, None)
+
+
+def retire_result(queued: Queued, *, collector: str) -> str | None:
+    """案内を記録した結果に回収済みの印を付け、原本が変わっていなければ消す。  pyfltr: allow-comment"""
+    with _locked(queued.source.parent / f".{queued.session_id}.claim.lock"):
+        return _retire(queued, collector)
+
+
+def _queue_path(root_session_id: str, session_id: str, state_root: pathlib.Path | None) -> pathlib.Path:
     if not valid_session_id(session_id):
         raise ValueError(f"invalid session_id: {session_id}")
     directory = results_directory(root_session_id, state_root)
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{session_id}.json"
-    with _locked(directory / f".{session_id}.claim.lock"):
-        try:
-            end = (
-                (expected_turn_seq, expected_finalized_at)
-                if expected_turn_seq is not None and expected_finalized_at is not None
-                else None
-            )
-            expected_turn_seq = _expected_turn(session_id, expected_turn_seq, state_root)
-            stashed = _read(stash_path) if stash_path is not None else None
-            if stashed is None:
-                unreadable: list[str] = []
-                chosen = _oldest_owned(
-                    path, owner_status_file, expected_turn_seq, end[1] if end is not None else None, unreadable=unreadable
-                )
-                if chosen is None:
-                    return None, "; ".join(unreadable) if unreadable else None
-                for message in unreadable:
-                    _warn_unreadable(message)
-                source, payload = chosen
-            else:
-                payload = stashed
-                if expected_turn_seq is not None and payload.get("turn_seq") != expected_turn_seq:
-                    return None, None
-                if end is not None and result_end(payload) != end:
-                    return None, None
-                source = next(
-                    (candidate for candidate, original in _entries(path, end=result_end(payload)) if original == payload), None
-                )
-        except (OSError, UnicodeError, ValueError) as exc:
-            return None, str(exc)
-        if not _owned(payload, owner_status_file):
-            return None, None
-        if stashed is None and stash_path is not None:
-            atomic_write(stash_path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
-        if source is not None:
-            with _locked(path.with_suffix(".publish.lock")):
-                if (end := result_end(payload)) is not None:
-                    mark_published(path, end)
-                try:
-                    unchanged = _read(source) == payload
-                except _UnreadableResult as error:
-                    return None, str(error)
-                if unchanged:
-                    source.unlink()
-                    _LOG.info("result_deleted session_id=%s writer=%s collector=%s", session_id, owner_status_file, collector)
-        return project_retained_result(payload, state_root), None
+    return directory / f"{session_id}.json"
 
 
-def stashed_result_turn(path: pathlib.Path) -> int | None:
+def _peek(
+    path: pathlib.Path,
+    root_session_id: str,
+    owner: str,
+    state_root: pathlib.Path | None,
+    expected_turn_seq: int | None,
+    expected_finalized_at: str | None,
+) -> tuple[Queued | None, str | None]:
+    finalized = expected_finalized_at if expected_turn_seq is not None else None
+    unreadable: list[str] = []
     try:
-        payload = _read(path)
-    except OSError, UnicodeError, ValueError, _UnreadableResult:
-        return None
-    end = result_end(payload) if payload is not None else None
-    return end[0] if end is not None else None
+        turn_seq = _expected_turn(path.stem, expected_turn_seq, state_root)
+        chosen = _oldest_owned(path, owner, turn_seq, finalized, unreadable=unreadable)
+    except (OSError, UnicodeError, ValueError) as exc:
+        return None, str(exc)
+    if chosen is None:
+        return None, "; ".join(unreadable) if unreadable else None
+    for message in unreadable:
+        _warn_unreadable(message)
+    return Queued(root_session_id, path.stem, owner, *chosen), None
+
+
+def _retire(queued: Queued, collector: str) -> str | None:
+    path = queued.source.parent / f"{queued.session_id}.json"
+    with _locked(path.with_suffix(".publish.lock")):
+        if (end := queued.end) is not None:
+            mark_published(path, end)
+        try:
+            unchanged = _read(queued.source) == queued.payload
+        except _UnreadableResult as error:
+            return str(error)
+        if unchanged:
+            queued.source.unlink()
+            _LOG.info("result_deleted session_id=%s writer=%s collector=%s", queued.session_id, queued.owner, collector)
+    return None
+
+
+def requeue_result(root_session_id: str, session_id: str, payload: dict[str, Any], state_root: pathlib.Path | None) -> bool:
+    """取り出し済みの結果を待ち行列へ戻す。同じ終了が既に待ち行列にあれば戻さず偽を返す。  pyfltr: allow-comment
+
+    旧版の待機runの移行（`wait_legacy`）だけが使う。回収済みの印は旧版の取り出しで付いているため見ない。
+    """
+    end = result_end(payload)
+    path = results_directory(root_session_id, state_root) / f"{session_id}.json"
+    with _locked(path.parent / f".{session_id}.claim.lock"), _locked(path.with_suffix(".publish.lock")):
+        if end is not None and next(_entries(path, end=end), None) is not None:
+            return False
+        destination = path.with_suffix(f".{_suffix(end)}.json") if path.exists() and end is not None else path
+        if destination.exists():
+            return False
+        atomic_write(destination, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
+    return True
 
 
 def project_retained_result(payload: dict[str, Any], state_root: pathlib.Path | None) -> dict[str, Any]:

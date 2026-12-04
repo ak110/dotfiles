@@ -1,11 +1,12 @@
 """`atk agents wait`: 保持する委譲先の終了と通知を、未案内の新着が来るまで待って案内する。  pyfltr: allow-comment
 
-未案内の終了と通知は委譲元の経路の結果ファイルと通知ファイルにあり、案内済みの行は宛先ごとの記録（`wait_journal`）にある。
-待機は新着を取り出して記録へ追記してから出力し、取り出した原本を消す。案内済みの行は二度と待機を終わらせない。
+未案内の終了と通知は委譲元の経路の結果ファイルと通知ファイル（待ち行列）にあり、案内済みの行は宛先ごとの記録（`wait_journal`）にある。
+待機は待ち行列にあって記録に鍵の無いものを新着とし、記録へ追記してから出力し、原本を待ち行列から消す。案内済みの行は二度と待機を終わらせない。
 """
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import logging
@@ -30,6 +31,7 @@ from agent_toolkit._agents_server import (
     state,
     wait_body_observation,
     wait_journal,
+    wait_legacy,
     wait_origins,
     wait_output,
     wait_status,
@@ -113,15 +115,17 @@ def wait_for_result(
     state_root: pathlib.Path | None = None,
     root_session_id: str | None = None,
     interrupt: WaitInterrupt | None = None,
+    deadline: float | None = None,
 ) -> int:
     """保持する委譲先の未案内の終了と通知を、新着が来るまで待って全件案内する。  pyfltr: allow-comment
 
     回収できたものは1件1行で出力する。案内した行は宛先の記録へ追記してから出力し、同じ終了と通知は二度案内しない。
     対象は、自身の書込主体の状態ファイルへ載るsession、終了時の結果ファイルが残るsession、待機対象の登録簿にあるsession、
-    移譲で引き取ったsession、前回の待機が取り出し中に止まったsessionである。
+    移譲で引き取ったsessionである。
     対象が0件なら待機しても新着が生じないため、標準エラーへ理由を書いて終了コード10で終わる。
     待機上限までに新着が無ければ`status: running`の行を書いて終了コード3で終わる。
     `interrupt`を渡すと、その新着でも待機を終える。
+    `deadline`（`time.monotonic`の時刻）を渡すと、先行する待機のロックの取得と待機の両方をその時刻で打ち切る。
     """
     logging_config.configure_logging()
     env = os.environ if environment is None else environment
@@ -136,6 +140,7 @@ def wait_for_result(
         )
     if identity is None:
         return fail("agents_serverの状態ディレクトリを解決できません。", 4, next_action=_IDENTITY_NEXT_ACTION)
+    wait_legacy.migrate(state_root)
     route = _Route(
         root_session_id=identity.root_session_id,
         writer=identity.file_name,
@@ -173,7 +178,8 @@ def wait_for_result(
     lock_directory = shared_layout.status_directory(route.root_session_id, state_root) / "wait-locks"
     lock_directory.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
-    deadline = started + get_cli_wait_timeout("main")
+    if deadline is None:
+        deadline = started + get_cli_wait_timeout("main")
     with ExitStack() as resources, (lock_directory / f"{route.writer}.lock").open("a+b") as lock_file:
         while True:
             try:
@@ -198,6 +204,24 @@ def wait_for_result(
             release_lock(lock_file)
 
 
+def _route_keys(root_session_id: str, writer: str, state_root: pathlib.Path | None) -> set[str]:
+    return wait_journal.keys(wait_journal.journal_path(root_session_id, writer, state_root))
+
+
+def _end_key(session_id: str, end: tuple[int, str] | None) -> str:
+    return f"end:{session_id}:{end[0]}:{end[1]}" if end is not None else f"end:{session_id}:unknown"
+
+
+@dataclasses.dataclass(frozen=True)
+class _Collected:
+    """案内する1行と、記録の後に待ち行列から消す原本。  pyfltr: allow-comment"""
+
+    keys: list[str]
+    row: dict[str, Any]
+    result: retained_results.Queued | None
+    notices: list[notice_inbox.PendingNotice]
+
+
 class _Route:
     def __init__(self, *, root_session_id: str, writer: str, recipient: str | None, state_root: pathlib.Path | None) -> None:
         self.root_session_id = root_session_id
@@ -207,7 +231,6 @@ class _Route:
         self.own_status_path = shared_layout.status_directory(root_session_id, state_root) / writer
         self.result_directory = shared_layout.results_directory(root_session_id, state_root)
         self.journal = wait_journal.journal_path(root_session_id, writer, state_root)
-        self.taking = wait_journal.taking_directory(root_session_id, writer, state_root)
         self.watched_ids: set[str] = set()
         self.watched_files: set[pathlib.Path] = set()
 
@@ -222,7 +245,6 @@ class _Route:
             self.state_root,
             interrupted,
             recipient_session_id=self.recipient,
-            taking=self.taking,
         )
 
     def absent(self, interrupted: list[dict[str, Any]]) -> int:
@@ -369,88 +391,77 @@ class _Route:
         current_origins: dict[str, set[str]],
         transferred: dict[str, delegation_ownership.Transfer],
     ) -> int | None:
+        """未案内の終了と通知を待ち行列に置いたまま読み、記録の鍵に無いものを案内する。  pyfltr: allow-comment
+
+        記録に鍵がある原本は、前回の待機が記録の後・削除の前に止まった残りであり、案内せずに消す。
+        """
         announced = wait_journal.keys(self.journal)
         status_paths = shared_layout.list_status_files(self.root_session_id, self.state_root)
         retry_status = wait_status.WaitRetryStatus(status_paths)
         owners = status_reader.load_root(self.root_session_id, self.state_root, reconcile_registry=False).sessions
         stranded_roots: list[str] | None = None
         body_writer = wait_output.BodyFileWriter()
-        collected: list[tuple[list[str], dict[str, Any]]] = []
+        collected: list[_Collected] = []
         read_failure: str | None = None
         for session_id in ordered_ids:
             if not wait_origins.may_collect(session_id, self.recipient, self.state_root):
                 continue
-            grant = transferred.get(session_id) or (
-                delegation_ownership.lookup(session_id, self.state_root)
-                if "taking" in current_origins.get(session_id, ())
-                else None
-            )
-            if grant is not None and grant.owner != self.recipient:
-                grant = None
+            grant = transferred.get(session_id)
             queue_root, queue_writer = (
                 (grant.source_root, grant.source_writer) if grant is not None else (self.root_session_id, self.writer)
             )
             if grant is None and owners.get(session_id, {}).get("owner_status_file") not in {None, self.writer}:
                 continue
-            result_stash = self.taking / "results" / f"{session_id}.json"
-            result, read_error = retained_results.take_result(
-                queue_root,
-                session_id,
-                queue_writer,
-                collector="atk-agents-wait",
-                state_root=self.state_root,
-                stash_path=result_stash,
-            )
+            if grant is None and stranded_roots is None:
+                stranded_roots = status_reader.ownerless_root_session_ids(self.root_session_id, self.state_root)
             registry_resolved = "status" not in current_origins.get(session_id, set())
-            if grant is None and result is None and read_error is None and registry_resolved:
-                if stranded_roots is None:
-                    stranded_roots = status_reader.ownerless_root_session_ids(self.root_session_id, self.state_root)
-                result, read_error = owner_lost.take_stranded_result(
-                    session_id,
-                    self.root_session_id,
-                    collector="atk-agents-wait",
-                    state_root=self.state_root,
-                    stash_path=result_stash,
-                    roots=stranded_roots,
-                )
+            # 移譲前の経路の記録にある鍵は前任へ案内済みであり、後任へは案内しない。  # pyfltr: allow-comment
+            seen = announced if grant is None else announced | _route_keys(queue_root, queue_writer, self.state_root)
+            queued, read_error = self._oldest_unannounced_result(
+                session_id, queue_root, queue_writer, seen, stranded_roots if grant is None and registry_resolved else None
+            )
             if read_error is not None:
                 read_failure = f"終了時の結果ファイルを読めません（{session_id}）: {read_error}\n本文は未配送です。"
                 break
-            notices = notice_inbox.take_notices(
+            pending = notice_inbox.read_notices(
                 queue_root,
                 session_id,
                 self.state_root,
                 recipient_session_id=self.recipient,
                 owner_status_file=queue_writer,
-                stash_directory=self.taking / "notices",
             )
             if grant is None:
-                if stranded_roots is None:
-                    stranded_roots = status_reader.ownerless_root_session_ids(self.root_session_id, self.state_root)
-                notices.extend(
-                    owner_lost.take_stranded_notices(
+                pending.extend(
+                    owner_lost.read_stranded_notices(
                         session_id,
                         self.root_session_id,
                         self.state_root,
                         recipient_session_id=self.recipient,
-                        stash_directory=self.taking / "notices",
                         roots=stranded_roots,
                     )
                 )
-            notice_keys = [wait_status.notice_key(session_id, notice) for notice in notices]
-            fresh = [notice for notice, key in zip(notices, notice_keys, strict=True) if key not in announced]
-            fresh_keys = [key for key in notice_keys if key not in announced]
-            if result is not None:
-                end = wait_status.stashed_end(result_stash)
-                end_key = f"end:{session_id}:{end[0]}:{end[1]}" if end is not None else f"end:{session_id}:unknown"
-                if end_key in announced:
-                    result_stash.unlink(missing_ok=True)
+            fresh: list[notice_inbox.PendingNotice] = []
+            for notice in pending:
+                if wait_status.notice_key(session_id, notice_inbox.wait_notice(notice)) in seen:
+                    notice_inbox.consume_notices([notice])
                 else:
-                    row = self.result_row(session_id, result, fresh, end, body_writer, status_paths)
-                    if isinstance(row, int):
-                        return row
-                    collected.append(([end_key, *fresh_keys], row))
-                    continue
+                    fresh.append(notice)
+            notices = [notice_inbox.wait_notice(notice) for notice in fresh]
+            notice_keys = [wait_status.notice_key(session_id, notice) for notice in notices]
+            if queued is not None:
+                end = queued.end
+                row = self.result_row(
+                    session_id,
+                    retained_results.project_retained_result(dict(queued.payload), self.state_root),
+                    notices,
+                    end,
+                    body_writer,
+                    status_paths,
+                )
+                if isinstance(row, int):
+                    return row
+                collected.append(_Collected([_end_key(session_id, end), *notice_keys], row, queued, fresh))
+                continue
             if fresh:
                 response = wait_status.running_response(
                     session_id, wait_status.session_output_activity(status_paths, session_id)
@@ -460,9 +471,9 @@ class _Route:
                 if ended.state is session_registry.Resolution.TERMINAL and ended.resume_info is not None:
                     response: dict[str, Any] = {"session_id": session_id, "status": ended.resume_info.status}
                 wait_status.add_session_label(response, status_paths, session_id)
-                response["notices"] = fresh
+                response["notices"] = notices
                 response["next_action"] = wait_output.notice_next_action(response.get("label"))
-                collected.append((fresh_keys, response))
+                collected.append(_Collected(notice_keys, response, None, fresh))
             elif (seconds := wait_status.unnotified_api_retry(retry_status.find(session_id), announced)) is not None:
                 first_at, retry_seconds = seconds
                 response = wait_status.running_response(
@@ -470,13 +481,32 @@ class _Route:
                 )
                 wait_status.add_session_label(response, status_paths, session_id)
                 response["next_action"] = wait_output.api_retry_next_action(retry_seconds)
-                collected.append(([f"api-retry:{session_id}:{first_at}"], response))
+                collected.append(_Collected([f"api-retry:{session_id}:{first_at}"], response, None, []))
         if collected:
             return self.announce(collected, ordered_ids)
-        self._discard_announced_taking(announced)
         if read_failure is not None:
             return fail(read_failure, 6, next_action=_READ_FAILURE_NEXT_ACTION)
         return None
+
+    def _oldest_unannounced_result(
+        self,
+        session_id: str,
+        queue_root: str,
+        queue_writer: str,
+        announced: set[str],
+        stranded_roots: list[str] | None,
+    ) -> tuple[retained_results.Queued | None, str | None]:
+        """待ち行列で最古の未案内の結果を返す。記録済みの結果は消して次を読む。  pyfltr: allow-comment"""
+        while True:
+            queued, error = retained_results.peek_result(queue_root, session_id, queue_writer, state_root=self.state_root)
+            if queued is None and error is None and stranded_roots is not None:
+                queued, error = owner_lost.peek_stranded_result(
+                    session_id, self.root_session_id, state_root=self.state_root, roots=stranded_roots
+                )
+            if queued is None or _end_key(session_id, queued.end) not in announced:
+                return queued, error
+            if (error := retained_results.retire_result(queued, collector="atk-agents-wait")) is not None:
+                return None, error
 
     def result_row(
         self,
@@ -513,13 +543,13 @@ class _Route:
             wait_status.add_session_label(result, status_paths, session_id)
         return result
 
-    def announce(self, collected: list[tuple[list[str], dict[str, Any]]], ordered_ids: list[str]) -> int:
-        rows = [row for _keys, row in collected]
+    def announce(self, collected: list[_Collected], ordered_ids: list[str]) -> int:
+        rows = [item.row for item in collected]
         self._add_first_review_reply_actions(rows)
         reminders = continuation_wait.continuation_notices(self.recipient, set(ordered_ids), self.state_root)
         everything = [*rows, *reminders]
         continuation_wait.add_integration_queue_actions(everything, self.recipient, self.state_root)
-        records = [(keys, self._journal_row(row)) for (keys, _row), row in zip(collected, everything[: len(rows)], strict=True)]
+        records = [(item.keys, self._journal_row(row)) for item, row in zip(collected, everything[: len(rows)], strict=True)]
         seqs = wait_journal.append(self.journal, records, recipient=self.recipient)
         delivered = list(zip(everything[: len(rows)], seqs, strict=True))
         wait_body_observation.remember_delivery(
@@ -533,15 +563,14 @@ class _Route:
         )
         wait_output.print_rows(everything, journal=self.journal)
         wait_output.remember_progress_receipts(self.recipient, self.journal, delivered)
-        for row in rows:
-            session_id = row.get("session_id")
-            if not isinstance(session_id, str):
-                continue
-            if row.get("status") in state.TERMINAL_STATUSES:
-                (self.taking / "results" / f"{session_id}.json").unlink(missing_ok=True)
+        # 記録の後に原本を消す。ここで止まっても、次の待機は記録の鍵を見て削除だけを行う。  # pyfltr: allow-comment
+        for item in collected:
+            if item.result is not None:
+                retained_results.retire_result(item.result, collector="atk-agents-wait")
+            notice_inbox.consume_notices(item.notices)
+            session_id = item.row.get("session_id")
+            if isinstance(session_id, str) and item.row.get("status") in state.TERMINAL_STATUSES:
                 wait_targets.release_wait_target(self.root_session_id, self.writer, session_id, self.state_root)
-            for notice in (self.taking / "notices").glob(f"{session_id}.*.json"):
-                notice.unlink(missing_ok=True)
         _LOG.info(
             "wait_return reason=collected count=%d session_ids=%s",
             len(rows),
@@ -560,12 +589,6 @@ class _Route:
             }
         recorded.pop("agent_message", None)
         return recorded
-
-    def _discard_announced_taking(self, announced: set[str]) -> None:
-        for path in (self.taking / "results").glob("*.json"):
-            end = wait_status.stashed_end(path)
-            if end is not None and f"end:{path.stem}:{end[0]}:{end[1]}" in announced:
-                path.unlink(missing_ok=True)
 
     def _add_first_review_reply_actions(self, rows: list[dict[str, Any]]) -> None:
         for index, result in enumerate(rows):

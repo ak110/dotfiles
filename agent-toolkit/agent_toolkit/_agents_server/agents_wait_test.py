@@ -660,7 +660,7 @@ def test_orchestrator_wait_returns_on_process_loop_signal_only_for_the_orchestra
     assert "公開を急ぐ" in rows[0]["agent_message"] and "再実行" in rows[0]["next_action"]
     assert not process_loop_log.read_instructions()
     with pytest.raises(SystemExit, match="3"):
-        atk.main(["wi", "process-loop", "wait"])
+        atk.main(["wi", "process-loop", "wait", "--timeout", "0"])
     assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"
 
 
@@ -670,7 +670,6 @@ def test_orchestrator_wait_reports_service_load_at_deadline(monkeypatch, wait_en
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
-    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0.0)
     windows = [
         service_load.Window(
             sequence=i,
@@ -693,14 +692,14 @@ def test_orchestrator_wait_reports_service_load_at_deadline(monkeypatch, wait_en
     monkeypatch.setattr(service_load, "read_current", lambda *_args, **_kwargs: ("quiet_excessive", sample))
     if count:
         with pytest.raises(SystemExit, match="0"):
-            atk.main(["wi", "process-loop", "wait"])
+            atk.main(["wi", "process-loop", "wait", "--timeout", "0"])
         result = json.loads(capsys.readouterr().out)
         assert result["status"] == "process_loop_signal"
         text = result["agent_message"]
         assert f"注意線を超えた: {count}件" in text
         assert text.count("代表: 区間") == 1 and "0イベントで過大" in text
     with pytest.raises(SystemExit, match="3"):
-        atk.main(["wi", "process-loop", "wait"])
+        atk.main(["wi", "process-loop", "wait", "--timeout", "0"])
     assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"
 
 

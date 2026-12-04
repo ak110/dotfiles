@@ -304,7 +304,8 @@ def _dispatch_wi(invocation: _Invocation) -> int:
     if args.wi_subcommand == "process-loop" and args.process_loop_subcommand == "wait":
         # 配下の待機と統括の信号の合成は、両方の層をimportできる起動層で行う。  # pyfltr: allow-comment
         return _process_loop_schedule.wait_for_signal(
-            args.timeout, children_wait=lambda source: _agents_wait.wait_for_result(interrupt=source)
+            args.timeout,
+            children_wait=lambda source, deadline: _agents_wait.wait_for_result(interrupt=source, deadline=deadline),
         )
     if args.wi_subcommand == "process-loop" and args.process_loop_subcommand is None:
         with _process_loop_state_migration.bind_lane_inspector(

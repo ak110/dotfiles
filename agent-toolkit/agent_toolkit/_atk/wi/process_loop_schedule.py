@@ -920,15 +920,15 @@ class _SignalSource:
 def wait_for_signal(
     timeout: float,
     *,
-    children_wait: Callable[[_SignalSource], int] | None = None,
+    children_wait: Callable[[_SignalSource, float], int] | None = None,
     environ: Mapping[str, str] | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     """統括の待機。配下の終了・通知、次にやること、追加指示のどれかが届くまで待つ。
 
-    `children_wait`は配下の待機（`atk agents wait`）を、この信号でも終わる形で実行する。
-    配下が無い（終了コード10）時は信号だけを待つ。
+    `children_wait`は配下の待機（`atk agents wait`）を、この信号でも終わる形で、同じ期限（`clock`の時刻）まで実行する。
+    期限は開始時に1回だけ決め、配下が無い（終了コード10）時は残りの時間で信号だけを待つ。
     通知があれば0、時間切れは3。  pyfltr: allow-comment
     """
     from agent_toolkit._atk import outcome  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
@@ -941,13 +941,13 @@ def wait_for_signal(
             next_action="委譲先や--onceの会話では使わず、子の結果は`atk agents wait`で待つ",
         )
         return 1
-    if children_wait is not None:
-        code = children_wait(_SignalSource(session_id, environment))
-        if code != _NO_CHILDREN_EXIT:
-            return code
     if not math.isfinite(timeout) or timeout < 0:
         timeout = WAIT_TIMEOUT_SECONDS
     deadline = clock() + min(timeout, WAIT_TIMEOUT_SECONDS)
+    if children_wait is not None:
+        code = children_wait(_SignalSource(session_id, environment), deadline)
+        if code != _NO_CHILDREN_EXIT:
+            return code
     while True:
         if has_signal(session_id) and (body := take_signal(session_id)):
             print(body, flush=True)
