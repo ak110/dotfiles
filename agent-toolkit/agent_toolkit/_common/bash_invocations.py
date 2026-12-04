@@ -64,6 +64,7 @@ class BashInvocation:
     variable_outputs: tuple[_OutputTarget, _OutputTarget] = (1, 2)
     standalone_assignments: tuple[str, ...] = ()
     assignments_definite: bool = True
+    unknown_word_sources: tuple[tuple[int, str], ...] = ()
 
     @property
     def output_pipe(self) -> bool:
@@ -85,6 +86,7 @@ class _BashToken:
     reserved: bool = False
     unquoted: str = ""
     variable_value: str = ""
+    unknown_word_source: str = ""
 
 
 _BASH_REDIRECTION = re.compile(r"[0-9]*(?:&>>|&>|<<-|<<<|>>|<<|<>|<&|>&|>\||>|<)")
@@ -360,6 +362,7 @@ def _bash_word(command: str, start: int) -> tuple[_BashToken, int]:
         reserved="".join(pieces) == value,
         unquoted="".join(unquoted),
         variable_value=shlex.split("".join(variable_pieces), posix=True)[0],
+        unknown_word_source=command[start:index] if not known else "",
     ), index
 
 
@@ -659,6 +662,13 @@ def _bash_word_invocations(words: Sequence[_BashToken]) -> list[BashInvocation]:
                     static_tokens=tuple(word.static_value for word in words[-len(segment.tokens) :]),
                     variable_tokens=tuple(word.variable_value for word in words[-len(segment.tokens) :]),
                     environment_assignments=assignments,
+                    unknown_word_sources=tuple(
+                        (index, word.unknown_word_source)
+                        for index, word in enumerate(words[-len(segment.tokens) :])
+                        if word.unknown_word_source
+                    )
+                    if not known
+                    else (),
                 )
             )
     elif _INCLUDE_UNKNOWN_EXECUTIONS.get():
