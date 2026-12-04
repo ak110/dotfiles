@@ -1,5 +1,5 @@
 ---
-verified-digest: b658d76b142361bf280a72567904397593772536ebb2c95f356ac1f30fe00b63
+verified-digest: b881ea38745628eb0292ae43040fccc8ea57498feb911530f53d69fe120f0483
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -9,6 +9,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_agents_server/delegation_ownership.py
   - agent-toolkit/agent_toolkit/_agents_server/service_handoff.py
   - agent-toolkit/agent_toolkit/_agents_server/service_session_control.py
+  - agent-toolkit/agent_toolkit/_agents_server/service_session_local.py
   - agent-toolkit/agent_toolkit/_agents_server/service_start_requests.py
   - agent-toolkit/agent_toolkit/_agents_server/agents_wait.py
   - agent-toolkit/agent_toolkit/_agents_server/handoff_wait.py
@@ -46,7 +47,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/delegatio
 
 - 移譲、照会、予約: `ServiceHandoff._handoff_sessions`の照会は所有の読み取りだけを行う。
   移譲は`delegation_ownership.transfer_lock`内で確定する。
-  予約時は`operation_lock`の下で現在の所有を確認し、同じ前任に1つの予約を確保する。
+  `ServiceLocalSessionControl._call_local`では、予約時に`operation_lock`の下で現在の所有を確認し、同じ前任に1つの予約を確保する。
   物理起動元と、現在の所有か正当な後続系列を分ける。
 - 結果の公開、受領、送達: `agents_wait`と`handoff_wait.take_transfer`を通り、回収した候補は`handoff_wait_results.collect`で退避してから元の入口を退役させる。
   `wait_delivery`の保存・表示と`wait_receipt`の受領の確認を同じ操作とは扱わない。

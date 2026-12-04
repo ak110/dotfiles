@@ -166,6 +166,8 @@ def _validate_add_args(args: argparse.Namespace) -> None:
     """
     if args.batch and args.dry_run:
         args.subparser.error("--dry-runは--batchと併用できません。")
+    if getattr(args, "batch_source_file", None) and not args.batch:
+        args.subparser.error("--batch-source-fileは--batchと共に指定してください。")
     if args.batch and args.hold:
         args.subparser.error(
             "--holdは--batchと併用できません。--batchは保存状態をinboxへ揃えて取り込むため、--holdを外すとinboxに入ります。"

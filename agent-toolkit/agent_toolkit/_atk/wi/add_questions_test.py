@@ -346,7 +346,7 @@ def test_add_accepts_fenced_user_comment_heading_in_agent_environment(
     monkeypatch.setenv("AI_AGENT", "1")
     body_path = tmp_path / "body.md"
     body_path.write_text(
-        f"本文\n\n```markdown\n## ユーザーコメント\n```\n\n{_AGENT_AWI_SECTIONS}",
+        f"# 題名\n\n本文\n\n```markdown\n## ユーザーコメント\n```\n\n{_AGENT_AWI_SECTIONS}",
         encoding="utf-8",
     )
 

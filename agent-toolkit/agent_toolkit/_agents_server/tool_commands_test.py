@@ -91,7 +91,7 @@ async def test_unsent_request_diagnostic_matches_mcp_forwarding(
     monkeypatch.setattr(service_session_control.service_rpc, "request", request)
     params = CallToolRequestParams(name=tool, arguments={})
     with pytest.raises(service_session_control.ActionableError) as mcp_error:
-        await service_session_control._forward_call(_TARGET, "public_call", params, {})
+        await service_rpc.forward_tool_call(_TARGET, "public_call", params, {})
 
     def refuse(_arguments: dict[str, Any]) -> Any:
         raise error

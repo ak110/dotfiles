@@ -733,6 +733,7 @@ class Operations:
                 content=updated,
                 storage=self._storage,
                 expected_content=expected_content,
+                check_request_body=False,
             )
         except SystemExit as error:
             raise WebApiInputError("指定したエントリを操作できません") from error

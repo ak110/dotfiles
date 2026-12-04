@@ -183,6 +183,77 @@ async def test_displaced_previous_owner_finishes_and_releases_delivered_turn(
     await _check_delivered_turn(tmp_path, monkeypatch, legacy=False, registration=registration)
 
 
+@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.asyncio
+async def test_stop_reaches_unindexed_live_owner_only_after_collection(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(service_distribution.SCOPE_ENV, "stop-old-owner")
+    directory = _isolated_directory(tmp_path, monkeypatch)
+    registry = GenerationRegistry(directory)
+    processes: list[subprocess.Popen] = []
+    stop = asyncio.Event()
+    serving = None
+    caller = {"environment": {**os.environ, "CODEX_THREAD_ID": _PARENT}, "cwd": str(tmp_path), "connection_id": "stop"}
+
+    async def call(target: dict[str, Any], name: str) -> dict:
+        return await service_rpc.request(
+            target,
+            "public_call",
+            {"caller": caller, "params": {"name": name, "arguments": {"session_id": _SESSION}}},
+        )
+
+    try:
+        old = await _launch_previous_generation(tmp_path, directory, "IN_PROGRESS", processes, mode="stop_recovery")
+        registry.reserve("new", tmp_path / "new", "1.0.1")
+        serving, new = await _start_generation(directory, "new", stop)
+        assert (await service_rpc.request(new, "publish", {}))["generation"] == "new"
+        with agents_generation_index.locked_index(directory) as data:
+            data["generations"].pop("old")
+            (directory / "old.json").unlink()
+        assert await service_rpc.request(old, "owns", _OWNED)
+        released = tmp_path / "released-session"
+        running = await call(new, "stop")
+        assert running.get("isError") and "未回収" in str(running) and not released.exists(), running
+        (tmp_path / "finish-turn").touch()
+        await _wait_for_child_file(tmp_path / "terminal-result", processes[0])
+        uncollected = await call(new, "stop")
+        assert uncollected.get("isError") and "未回収" in str(uncollected) and not released.exists(), uncollected
+        consumed = await asyncio.to_thread(
+            subprocess.run,
+            [sys.executable, "-m", "agent_toolkit.atk", "agents", "wait"],
+            env={**caller["environment"], "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)},
+            cwd=tmp_path,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=15,
+            check=False,
+        )
+        assert consumed.returncode == 0 and isinstance(consumed.stdout, str) and "回収する終了結果" in consumed.stdout, (
+            consumed.stdout,
+            consumed.stderr,
+        )
+        assert await service_rpc.request(old, "owns", _OWNED) and not await service_rpc.request(new, "owns", _OWNED)
+        (tmp_path / "fail-stop-sync").touch()
+        incomplete = await call(new, "stop")
+        assert incomplete.get("isError") and "同期だけを再試行" in str(incomplete), incomplete
+        assert released.read_text(encoding="utf-8").splitlines() == [_SESSION]
+        stopped = await call(new, "stop")
+        assert not stopped.get("isError"), stopped
+        repeated = await call(new, "stop")
+        assert not repeated.get("isError"), repeated
+        assert released.read_text(encoding="utf-8").splitlines() == [_SESSION]
+        assert processes[0].poll() is None and "old" not in registry.generations()
+        assert await service_rpc.request(old, "owns", {**_OWNED, "session_id": "other-child"})
+    finally:
+        stop.set()
+        if serving is not None:
+            await asyncio.gather(serving, return_exceptions=True)
+        for process in processes:
+            process.kill()
+            process.wait()
+
+
 async def _hold_earlier_generation(
     directory: pathlib.Path, tmp_path: pathlib.Path, registry: GenerationRegistry, children: list[subprocess.Popen]
 ) -> dict[str, Any]:
@@ -280,6 +351,19 @@ async def _check_delivered_turn(
         )
         steer = {"session_id": _SESSION, "prompt": "確認中の指示"}
 
+        async def steer_cli() -> None:
+            cli = await asyncio.to_thread(
+                subprocess.run,
+                [sys.executable, "-m", "agent_toolkit.atk", "agents", "send-message", "--arguments", json.dumps(steer)],
+                env={**os.environ, **environment},
+                cwd=tmp_path,
+                capture_output=True,
+                encoding="utf-8",
+                timeout=15,
+                check=False,
+            )
+            assert cli.returncode == 0 and isinstance(cli.stdout, str) and "steered" in cli.stdout, (cli.stdout, cli.stderr)
+
         async def show_running(target: dict[str, Any]) -> None:
             phase(f"{target['generation']}への状態照会")
             show = await service_rpc.request(
@@ -317,20 +401,7 @@ async def _check_delivered_turn(
             await show_running(new)
             # pyfltr: allow-comment 公開直後の宛先解決と旧世代への配送は、直接RPCではなく実CLIで確かめる。
             phase("新側受付時の追送CLI")
-            cli = await asyncio.to_thread(
-                subprocess.run,
-                [sys.executable, "-m", "agent_toolkit.atk", "agents", "send-message", "--arguments", json.dumps(steer)],
-                env={**os.environ, **environment},
-                cwd=tmp_path,
-                capture_output=True,
-                encoding="utf-8",
-                timeout=15,
-                check=False,
-            )
-            assert cli.returncode == 0 and isinstance(cli.stdout, str) and "steered" in cli.stdout, (
-                cli.stdout,
-                cli.stderr,
-            )
+            await steer_cli()
             expected = 3 if legacy else 2
             assert (tmp_path / "delivered-steer").read_text(encoding="utf-8").splitlines() == ["steered"] * expected
 
@@ -345,6 +416,11 @@ async def _check_delivered_turn(
                     (directory / "old.json").unlink()
                 assert await service_rpc.request(old, "owns", _OWNED)
                 assert not await service_rpc.request(new, "owns", _OWNED)
+                if registration == "missing":
+                    await steer_cli()
+                    assert (tmp_path / "delivered-steer").read_text(encoding="utf-8").splitlines() == ["steered"] * (
+                        expected + 1
+                    )
 
             (tmp_path / "finish-turn").touch()
             phase("旧サービスのプロセス終了")

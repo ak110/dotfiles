@@ -5,10 +5,13 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
+from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
 from agent_toolkit._testing.wi_mutations_support import _write_uwi_entry
 from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_notes, _write_awi_file
+
+_EDITED_AWI_BODY = f"# 編集後\n\n{AGENT_AWI_SECTIONS}"
 
 
 class TestCooldownEdit:
@@ -33,6 +36,7 @@ class TestCooldownEdit:
         parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
         assert parsed[0]["cooldown_until"] == "2999-01-01T00:00:00+00:00"
+        assert parsed[1].strip() == "本文"
         if state == "inbox":
             capsys.readouterr()
             with pytest.raises(SystemExit) as listing_exit:
@@ -95,7 +99,7 @@ class TestCooldownEdit:
         assert set_exit.value.code == 0
         with pytest.raises(SystemExit) as update_exit:
             atk.main(
-                [*_edit_body_args(tmp_path, "entry.md", "編集後"), "--cooldown-until", "2999-01-01T00:00:00+00:00"],
+                [*_edit_body_args(tmp_path, "entry.md", _EDITED_AWI_BODY), "--cooldown-until", "2999-01-01T00:00:00+00:00"],
                 home=tmp_path,
             )
         assert update_exit.value.code == 0
@@ -103,7 +107,25 @@ class TestCooldownEdit:
         parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
         assert parsed[0]["cooldown_until"] == "2999-01-01T00:00:00+00:00"
-        assert parsed[1].strip() == "編集後"
+        assert parsed[1].strip() == _EDITED_AWI_BODY
+
+    def test_edit_rejects_invalid_awi_body_with_cooldown(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        path = _write_awi_file(notes, "entry.md", body="本文", source="test")
+        before = path.read_bytes()
+        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+        with pytest.raises(SystemExit) as edited:
+            atk.main(
+                [*_edit_body_args(tmp_path, "entry.md", "# 編集後\n"), "--cooldown-until", "2999-01-01T00:00:00+00:00"],
+                home=tmp_path,
+            )
+
+        assert edited.value.code == 1
+        assert "非空の必須節がありません: 反映内容と反映先" in capsys.readouterr().err
+        assert path.read_bytes() == before
 
     @pytest.mark.parametrize("state", ["inbox", "hold"])
     @pytest.mark.parametrize("value", ["2999-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00"])
@@ -199,10 +221,10 @@ class TestEditBodyFile:
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as exc_info:
-            atk.main(_edit_body_args(tmp_path, "fb-001.md", "編集後"), home=tmp_path)
+            atk.main(_edit_body_args(tmp_path, "fb-001.md", _EDITED_AWI_BODY), home=tmp_path)
 
         assert exc_info.value.code == 0
-        assert path.read_text(encoding="utf-8").endswith("\n編集後\n")
+        assert path.read_text(encoding="utf-8").endswith(f"\n{_EDITED_AWI_BODY}\n")
 
     def test_edit_accepts_undetermined_direct_cause_in_awi_even_for_legacy_body(
         self,
@@ -217,7 +239,10 @@ class TestEditBodyFile:
         original = path.read_text(encoding="utf-8")
         monkeypatch.setenv("AI_AGENT", "1")
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-        message = "編集後\n\n| 項目 | 内容 |\n| --- | --- |\n| 直接的原因 | 調査中 |\n"
+        message = (
+            "編集後\n\n## 原因分析\n\n| 項目 | 内容 |\n| --- | --- |\n| 直接的原因 | 調査中 |\n\n"
+            "## 適用範囲\n\n原因分析の更新。\n"
+        )
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(_edit_body_args(tmp_path, "fb-001.md", message), home=tmp_path)
@@ -249,7 +274,7 @@ class TestEditBodyFile:
             assert transition.value.code == 0
 
         with pytest.raises(SystemExit) as replaced:
-            atk.main(_edit_body_args(tmp_path, "fb-001.md", "変更後"), home=tmp_path)
+            atk.main(_edit_body_args(tmp_path, "fb-001.md", f"# 変更後\n\n{AGENT_AWI_SECTIONS}"), home=tmp_path)
         assert replaced.value.code == 0
         saved = (_fixed_path(notes, "fb-001.md")).read_text(encoding="utf-8")
         assert "変更後" in saved
