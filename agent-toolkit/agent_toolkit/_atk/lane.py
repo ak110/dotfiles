@@ -75,7 +75,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     create_parser.add_argument(
         "--prepare-launch",
         action="store_true",
-        help="初回起動の準備として、新規または別の実行のレーン開始時刻を所有登録へ保存する。",
+        help="旧手順との互換用。開始時刻はこの指定がなくても所有登録へ保存する。",
     )
     create_parser.add_argument("--reuse-record", type=pathlib.Path, help="終了済みの担当が使っていた資源のrecord_path。")
     create_parser.add_argument(
@@ -148,7 +148,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "任意のverification_input_filesは範囲検証が候補外から読む入力と内側で呼ぶ実行ファイルの絶対パス配列。"
             "入力が変化したか同定できない場合は範囲検証を再実行する。"
             "計画なしはplans:[]。保存済みplansはcommands:[]とsaved:ABS、延期wisはcommands:[]。"
-            "lane_started_atは最初のレーン開始時刻（時差付きISO 8601）。plans/wisのargvの"
+            "lane_started_atは省略可。省略すると所有登録の開始時刻を使う。plans/wisのargvの"
             "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}と{{expand-file:ABS}}を確定値で展開する。"
             "実装なしのplans/wisにはno_merge:trueを指定する。"
         ),

@@ -115,6 +115,8 @@ def integration_input(
         raise ValueError("manifestのWI集合が選定の今回のレーン集合と一致しない")
     if "lane_started_at" in manifest:
         check_lane_started_before_now(lane_started_at(manifest["lane_started_at"]))
+    if "lane_started_at" in record:
+        check_lane_started_before_now(lane_started_at(record["lane_started_at"]))
     finalization = [value for name in ("plans", "wis") for row in manifest[name] for argv in row["commands"] for value in argv]
     referenced = False
     for value in finalization:
@@ -131,8 +133,12 @@ def integration_input(
                     "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}・{{expand-file:<絶対パス>}}で、"
                     "manifestのargvをこのいずれかへ直して同じlane integrateを再実行する"
                 )
-    if referenced and "lane_started_at" not in manifest:
-        raise ValueError("最終化argvが確定値を参照する場合はmanifestのlane_started_atを指定する")
+    if referenced and "lane_started_at" not in record and "lane_started_at" not in manifest:
+        raise ValueError(
+            "最終化argvが確定値を参照する場合は所有登録にlane_started_atが必要。委譲元が所有登録と同じ"
+            "`--session-id`・`--lane`・`--selection-file`・統合先を指定して`atk lane create`を再実行し、"
+            "値が記録されたことを確かめてからmanifestに時刻を記さずに統合を再開する"
+        )
     return manifest
 
 
@@ -214,6 +220,13 @@ def check_finalization_ownership(record: dict[str, typing.Any], manifest: dict[s
 REFERENCE = re.compile(r"\{\{([^{}]*)\}\}")
 
 VALUE_REFERENCES = frozenset({"integrated_head_short", "completed_at", "lane_seconds"})
+
+
+def integration_started_at(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> datetime.datetime | None:
+    for data in (record, manifest):
+        if "lane_started_at" in data:
+            return lane_started_at(data["lane_started_at"])
+    return None
 
 
 def lane_started_at(value: object) -> datetime.datetime:
