@@ -8,7 +8,7 @@ from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_preflight import PREFLIGHT_TIMEOUT
 from agent_toolkit._agents_server.session_errors import LaunchInputError
-from agent_toolkit._atk import lane_integration_input, lane_records
+from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._common import private_notes, runtime_environment, task_documents
 from agent_toolkit._common.next_action import ActionableError
@@ -389,9 +389,7 @@ def _check_lane_launch_worktree(launch_cwd: str, record: Mapping[str, object]) -
             raise _lane_input_error("cwd", "起動先のGit共通ディレクトリ・専用branchが所有登録と一致しない")
 
 
-def check_lane_owner_inputs(
-    params: Mapping[str, str], *, prepare_launch: bool = False, launch_cwd: str | None = None
-) -> Mapping[str, str]:
+def check_lane_owner_inputs(params: Mapping[str, str], *, launch_cwd: str | None = None) -> Mapping[str, str]:
     record = None
     if "所有登録" in params:
         path = pathlib.Path(params["所有登録"])
@@ -418,24 +416,6 @@ def check_lane_owner_inputs(
                 raise _lane_input_error("統合先worktree", str(error)) from error
             if not matches:
                 raise _lane_input_error("統合先worktree", "所有登録のGit共通ディレクトリ・統合先branchと一致しない")
-    time_key = "レーン開始時刻"
-    if prepare_launch and record is not None and "lane_started_at" not in record and time_key not in params:
-        raise _lane_input_error(time_key, "所有登録に初回時刻がない。過去の初回起動入力を確かめ、時刻を明示する")
-    try:
-        recorded = record.get("lane_started_at") if record is not None else None
-        has_recorded = record is not None and "lane_started_at" in record
-        initial = lane_integration_input.lane_started_at(recorded) if has_recorded else None
-        if time_key in params:
-            started = lane_integration_input.lane_started_at(params[time_key])
-            lane_integration_input.check_lane_started_before_now(started)
-            if initial is not None and started != initial:
-                raise ValueError("明示した時刻が所有登録の初回時刻と異なる")
-        if prepare_launch and initial is not None:
-            if time_key not in params:
-                lane_integration_input.check_lane_started_before_now(initial)
-            params = {**params, time_key: str(recorded)}
-    except ValueError as error:
-        raise _lane_input_error(time_key, str(error)) from error
     return params
 
 
@@ -444,7 +424,7 @@ def prepare_lane_owner_inputs(
 ) -> Mapping[str, str]:
     role = params.get("担当種別")
     if document.name == "exec.subagent.md" and (role == "レーン担当" or (role == "レビュー修正担当" and "所有登録" in params)):
-        return check_lane_owner_inputs(params, prepare_launch=True, launch_cwd=launch_cwd)
+        return check_lane_owner_inputs(params, launch_cwd=launch_cwd)
     return params
 
 

@@ -334,7 +334,7 @@ def test_post_apply_update_continues_with_new_warmup_version(
     assert "Codex plugin snapshot の生成" in reached
     assert "Claude Code plugin のインストール" in reached
     assert "旧Codex User scope MCP登録の移行" in reached
-    assert ("atk serve 自動起動セットアップ (Linux)" in reached) is (sys.platform == "linux")
+    assert "atk serve の導入設定" in reached
 
 
 @pytest.mark.parametrize(

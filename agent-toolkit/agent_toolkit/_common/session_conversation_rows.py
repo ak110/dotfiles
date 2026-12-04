@@ -42,11 +42,20 @@ def _compact_status_lines(text: str) -> tuple[str, int]:
     return "".join(kept).strip(), removed
 
 
-_CATEGORY = r"(?:是正|要望|質問|提案|承認|回答|補足|依頼)"
-_LEGACY_CATEGORY = "非是正"
-_CATEGORIES = rf"({_CATEGORY}(?:・{_CATEGORY})*|{_LEGACY_CATEGORY})"
+CORRECTION_CATEGORY = "是正"
+_CATEGORY = rf"(?:{CORRECTION_CATEGORY}|要望|質問|提案|承認|回答|補足)"
+_CLASSIFICATION_LINE = re.compile(rf"分類[：:]\s*({_CATEGORY}(?:・{_CATEGORY})*)")
+# pyfltr: allow-comment -- 旧記録を畳む時だけ、現行の分類にない過去の値も受け付ける。
+_HISTORICAL_CATEGORY = rf"(?:{_CATEGORY}|依頼)"
+_CATEGORIES = rf"({_HISTORICAL_CATEGORY}(?:・{_HISTORICAL_CATEGORY})*|非是正)"
 _COMPACT_UNDERSTANDING = re.compile(rf"発話の理解: ([^\n]+。)補う前提: ([^\n]+)\n別案: ([^\n]+)\n分類: {_CATEGORIES}")
 _LISTED_UNDERSTANDING = re.compile(rf"発話の理解\n分類: {_CATEGORIES}\n- ([^\n]+)\n- 補う前提: ([^\n]+)\n- 別案: ([^\n]+)")
+
+
+def interpretation_categories(line: str) -> tuple[str, ...]:
+    """interpret-user-inputが定義する現行の分類行から値を取り出す。  pyfltr: allow-comment"""
+    match = _CLASSIFICATION_LINE.fullmatch(line.strip())
+    return tuple(match[1].split("・")) if match is not None else ()
 
 
 def _report_identity(text: str) -> str | tuple[str, ...]:
@@ -162,6 +171,7 @@ class ConversationRow(NamedTuple):
     locator: str
     timestamp: str | None = None
     source_index: int | None = None
+    kind: str = "操作"
 
 
 _RANK_USER = 0
@@ -220,15 +230,24 @@ def main_turn_rows(events: list[dict[str, Any]], *, compact_calls: int = 0) -> l
                 continue
         if item["kind"] == "utterance":
             user = item.get("role") == "user"
-            label = "ユーザー" if user else "アシスタント"
-            prefix = f"- {label} {item.get('timestamp') or '時刻なし'} {locator}: "
+            kind = "ユーザー" if user else "アシスタント"
+            prefix = f"- {kind} {item.get('timestamp') or '時刻なし'} {locator}: "
             rank = _RANK_USER if user else _RANK_ASSISTANT
         else:
+            kind = "操作"
             failed = item.get("call_id") in failures or item.get("result_line") in failed_lines
             prefix = f"- 呼出 {item.get('tool') or 'unknown'} {locator}{'（失敗1件）' if failed else ''}: "
             rank = _RANK_ACTIVITY
         rows.append(
-            ConversationRow(prefix, str(item.get("text", "")), rank, locator, item.get("timestamp"), item.get("source_index"))
+            ConversationRow(
+                prefix,
+                str(item.get("text", "")),
+                rank,
+                locator,
+                item.get("timestamp"),
+                item.get("source_index"),
+                kind,
+            )
         )
         index += 1
     return rows
@@ -253,6 +272,7 @@ def delegate_rows(events: list[dict[str, Any]]) -> list[ConversationRow]:
                 locator,
                 first.get("timestamp") or events[0].get("timestamp"),
                 first.get("source_index"),
+                "委譲の依頼",
             )
         )
     if assistants:
@@ -274,6 +294,7 @@ def delegate_rows(events: list[dict[str, Any]]) -> list[ConversationRow]:
             locator,
             last.get("timestamp") or events[-1].get("timestamp"),
             last.get("source_index"),
+            "委譲先の発話" if assistants else "委譲先の経過",
         )
     )
     return rows

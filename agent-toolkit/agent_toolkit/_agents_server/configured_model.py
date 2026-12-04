@@ -5,7 +5,7 @@ import logging
 import shutil
 from typing import Any
 
-from agent_toolkit._agents_server import engine_availability, unavailable_candidates
+from agent_toolkit._agents_server import codex_spawn_diagnostics, engine_availability, unavailable_candidates
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import claude_connection, codex_connection, config, config_settings
@@ -38,7 +38,9 @@ async def changed_model_error(session: SessionState) -> dict[str, Any] | None:
     try:
         candidates = await run_file_operation(config.parse_unresolved_model_candidates, model_type)
         if codex_models.needs_catalog(candidates):
-            catalog = await codex_models.list_models_from_app_server()
+            catalog = await codex_models.list_models_from_app_server(
+                on_spawn=codex_spawn_diagnostics.observe("limit_model_catalog")
+            )
             candidates = codex_models.resolve_candidates(candidates, catalog)
         recorded = await run_file_operation(
             unavailable_candidates.load_unavailable_candidates,

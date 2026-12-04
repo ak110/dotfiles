@@ -179,7 +179,7 @@ def test_observed_delegation_prompts_include_required_inputs(task_name: str, tmp
     assert launch_requests._validate_required_prompt_inputs(task_document, extra_params) is None
 
 
-_LANE_OWNER_INPUTS = ("所有登録", "統合先worktree", "統合先branch", "レーン開始時刻")
+_LANE_OWNER_INPUTS = ("所有登録", "統合先worktree", "統合先branch")
 
 
 @pytest.mark.parametrize("missing", _LANE_OWNER_INPUTS)
@@ -201,8 +201,6 @@ def test_lane_owner_launch_without_lane_input_is_rejected(missing: str, tmp_path
         ("所有登録", "{root}/other-lane.json", "レーン識別子", "`lane`（lane-02）と一致しない"),
         ("統合先branch", "main", "統合先branch", "`base_branch`（develop）と一致しない"),
         ("統合先worktree", "{root}/missing", "統合先worktree", "実在するディレクトリの絶対パスではない"),
-        ("レーン開始時刻", "2026-11-15T13:17:00", "レーン開始時刻", "時差付きISO 8601"),
-        ("レーン開始時刻", "2999-01-01T00:00:00+09:00", "レーン開始時刻", "現在時刻より後"),
     ],
 )
 def test_lane_owner_launch_with_wrong_value_is_rejected(
@@ -218,23 +216,20 @@ def test_lane_owner_launch_with_wrong_value_is_rejected(
         launch_requests._validate_required_prompt_inputs(task_document, extra_params)
 
 
-def test_lane_launch_delivers_registered_timestamp_without_manual_input(tmp_path: pathlib.Path) -> None:
+def test_lane_launch_does_not_accept_or_deliver_a_start_timestamp(tmp_path: pathlib.Path) -> None:
     inputs = _observed_input_params("exec.subagent.md", tmp_path)
-    original = inputs.pop("レーン開始時刻")
     path = pathlib.Path(inputs["所有登録"])
+    original = "2026-10-08T00:38:16Z"
+    assert "レーン開始時刻:" not in launch_requests.builtin_task_prompt("exec", inputs)
     saved = json.loads(path.read_text(encoding="utf-8"))
-    with pytest.raises(ActionableError, match="過去の初回起動入力を確かめ"):
-        launch_requests.builtin_task_prompt("exec", inputs)
-    explicit = {**inputs, "レーン開始時刻": original}
-    assert f"レーン開始時刻: {original}" in launch_requests.builtin_task_prompt("exec", explicit)
     saved["lane_started_at"] = original
     path.write_text(json.dumps(saved), encoding="utf-8")
     before = path.read_bytes()
-    assert f"レーン開始時刻: {original}" in launch_requests.builtin_task_prompt("exec", inputs)
-    explicit["レーン開始時刻"] = "2000-01-01T00:00:00+00:00"
-    with pytest.raises(ActionableError, match="明示した時刻が所有登録"):
+    assert "レーン開始時刻:" not in launch_requests.builtin_task_prompt("exec", inputs)
+    explicit = {**inputs, "レーン開始時刻": original}
+    with pytest.raises(ActionableError, match="宣言していない入力です: レーン開始時刻"):
         launch_requests.builtin_task_prompt("exec", explicit)
-    assert path.read_bytes() == before and "レーン開始時刻" not in inputs
+    assert path.read_bytes() == before
 
 
 @pytest.mark.asyncio
@@ -248,7 +243,7 @@ async def test_lane_start_checks_worktree_before_launch(
     git_repository.run_git(repo, "worktree", "add", "-b", "lane-02", str(second))
     target_head = git_repository.git_output(repo, "rev-parse", "HEAD")
     params = _observed_input_params("exec.subagent.md", tmp_path)
-    original = params.pop("レーン開始時刻")
+    original = "2026-10-08T00:38:16Z"
     record = pathlib.Path(params["所有登録"])
     params["統合先worktree"] = str(repo)
     owner = {
@@ -274,9 +269,12 @@ async def test_lane_start_checks_worktree_before_launch(
     with pytest.raises(ActionableError, match="起動先が所有登録のレーンworktreeと一致しない"):
         launch_requests.builtin_task_prompt("exec", params, cwd=str(first))
     assert record.read_bytes() == before
+    with pytest.raises(ActionableError, match="宣言していない入力です: レーン開始時刻"):
+        await mcp_tools.start(str(second), subagent_md_path="exec", extra_params={**params, "レーン開始時刻": original})
+    manager.start.assert_not_awaited()
     await mcp_tools.start(str(second), subagent_md_path="exec", extra_params=params)
-    assert f"レーン開始時刻: {original}" in manager.start.await_args.args[1]
-    assert manager.start.await_args.kwargs["startup_inputs"]["レーン開始時刻"] == original
+    assert "レーン開始時刻:" not in manager.start.await_args.args[1]
+    assert "レーン開始時刻" not in manager.start.await_args.kwargs["startup_inputs"]
     manager.start.reset_mock()
 
     git_repository.run_git(repo, "worktree", "remove", str(second))
@@ -298,14 +296,14 @@ async def test_lane_start_checks_worktree_before_launch(
 
     new_params = {**params, "所有登録": str(new_record), "レーン識別子": "replacement"}
     await mcp_tools.start(str(second), subagent_md_path="exec", extra_params=new_params)
-    assert manager.start.await_args.kwargs["startup_inputs"]["レーン開始時刻"] == new_time
-    assert f"レーン開始時刻: {new_time}" in launch_requests.builtin_task_prompt("exec", new_params, cwd=str(second))
+    assert "レーン開始時刻" not in manager.start.await_args.kwargs["startup_inputs"]
+    assert "レーン開始時刻:" not in launch_requests.builtin_task_prompt("exec", new_params, cwd=str(second))
 
     git_repository.run_git(repo, "worktree", "remove", str(second))
     git_repository.run_git(repo, "worktree", "add", str(second), "lane-02")
     await mcp_tools.start(str(second), subagent_md_path="exec", extra_params=params)
-    assert manager.start.await_args.kwargs["startup_inputs"]["レーン開始時刻"] == original
-    assert f"レーン開始時刻: {original}" in launch_requests.builtin_task_prompt("exec", params, cwd=str(second))
+    assert "レーン開始時刻" not in manager.start.await_args.kwargs["startup_inputs"]
+    assert "レーン開始時刻:" not in launch_requests.builtin_task_prompt("exec", params, cwd=str(second))
     assert record.read_bytes() == before and new_record.read_bytes() == new_before
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_head
 

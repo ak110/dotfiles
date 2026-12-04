@@ -5,6 +5,7 @@ import dataclasses
 import logging
 import pathlib
 
+from agent_toolkit._agents_server import codex_spawn_diagnostics
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
@@ -30,7 +31,9 @@ NEXT_ACTION = (
 
 async def refresh() -> None:
     try:
-        await codex_models.with_app_server(usage_refresh.read_codex_usage)
+        await codex_models.with_app_server(
+            usage_refresh.read_codex_usage, on_spawn=codex_spawn_diagnostics.observe("weekly_usage")
+        )
     except (OSError, RuntimeError, ValueError) as error:
         _LOG.warning("Codexの週次の使用率を取得し直せないため、直近の観測で判定する: %s", error)
 

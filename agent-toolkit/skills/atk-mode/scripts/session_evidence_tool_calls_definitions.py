@@ -7,7 +7,7 @@ from typing import Any
 
 import session_evidence_execution
 import session_evidence_static
-from agent_toolkit._common import shell_segments, shell_tokens, task_documents
+from agent_toolkit._common import codex_execution_inputs, shell_segments, shell_tokens, task_documents
 from session_evidence_extract import _CollectedRecord, _role_document
 from session_evidence_tool_calls_records import _record_tool_calls, _recorded_input, _ToolCall
 
@@ -38,6 +38,9 @@ def _definition_read_operations(
     unresolved: list[dict[str, Any]] = []
     for operation, observation in enumerate(session_evidence_execution.command_input_observations(tool, command), 1):
         value = observation["command"]
+        template = observation.get("command_template")
+        if value is None and template is not None:
+            value = template
         if value is None:
             unresolved.append({"operation": operation, **observation})
             continue
@@ -59,8 +62,13 @@ def _definition_read_operations(
                 unresolved.append({**original, "reason": "シェル区間の構文を静的に解析できない"})
                 continue
             for words in values[simple.source].variants(simple.words):
-                simple_reads, simple_unresolved = _simple_command_reads(list(words), value, original)
-                reads.extend(simple_reads)
+                simple_reads, simple_unresolved = _simple_command_reads(
+                    list(words), value, original, template=template is not None
+                )
+                if template is not None and simple_reads:
+                    unresolved.extend({**row, "reason": "読取を含む実行引数に動的展開がある"} for row in simple_reads)
+                else:
+                    reads.extend(simple_reads)
                 unresolved.extend(simple_unresolved)
     return reads, unresolved
 
@@ -158,7 +166,7 @@ def _strip_env_prefix(words: list[str]) -> list[str] | None:
 
 
 def _simple_command_reads(
-    words: list[str], value: str, original: dict[str, Any]
+    words: list[str], value: str, original: dict[str, Any], *, template: bool
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     index = 0
     while index < len(words) and shell_segments.ENV_ASSIGN_PATTERN.match(words[index]):
@@ -214,7 +222,9 @@ def _simple_command_reads(
             return [], [{**original, "reason": reason}]
     else:
         rendered = " ".join(tokens)
-        if _SUBAGENT_SUFFIX in rendered and re.search(r"read_text|readFile|open\s*\(|\.read\s*\(", rendered):
+        if template and codex_execution_inputs.DYNAMIC_COMMAND_FRAGMENT in rendered:
+            unresolved.append({**original, "reason": "補間されたコマンドの読取を静的に確定できない"})
+        elif _SUBAGENT_SUFFIX in rendered and re.search(r"read_text|readFile|open\s*\(|\.read\s*\(", rendered):
             unresolved.append({**original, "reason": "コード内の読取と対象の対応は静的抽出の対象外"})
         return [], unresolved
     static = []
@@ -302,10 +312,9 @@ def _cell_operations(source: str, definitions: set[str]) -> tuple[bool, set[str]
             edit |= tokens[idx + 3 : idx + 4] == ["("]
         if name not in _CELL_LAUNCH:
             continue
-        launch = True
         if tokens[idx + 3 : idx + 4] != ["("]:
-            uncertain = True
             continue
+        launch = True
         depth = 1
         for end in range(idx + 4, len(tokens)):
             depth += (tokens[end] == "(") - (tokens[end] == ")")
@@ -332,9 +341,9 @@ def _cell_operations(source: str, definitions: set[str]) -> tuple[bool, set[str]
                 roles.add(_role_name(values[0][1:-1]))
             elif values or not fields:
                 uncertain = True
-    if uncertain:
+    if launch and uncertain:
         roles.update(_role_name(definition) for definition in definitions)
-    return launch or uncertain, roles, edit
+    return launch, roles, edit
 
 
 def _role_name(value: str) -> str:
