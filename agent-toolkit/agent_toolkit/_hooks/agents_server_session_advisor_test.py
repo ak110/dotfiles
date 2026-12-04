@@ -135,7 +135,7 @@ def test_stop_wait_only_suppresses_ids_from_accepted_wait(message, expected, ver
 @pytest.mark.parametrize("host_fields", [{}, {"turn_id": "turn-1"}, {"runtime": "agy"}])
 def test_unobserved_stop_advice_matches_host(monkeypatch, host_fields):
     monkeypatch.setattr(advisor, "read_state", lambda _: {})
-    monkeypatch.setattr(agents_server_observations, "pending_session_ids", lambda *_: ["child"])
+    monkeypatch.setattr(agents_server_observations, "pending_session_ids", lambda *_, **_kwargs: ["child"])
     monkeypatch.setattr(agents_server_observations, "actively_waited_session_ids", lambda _: set())
     decision, warning = advisor.evaluate(json.dumps({"session_id": "local", **host_fields}))
     assert decision == "notify"
