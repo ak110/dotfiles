@@ -205,7 +205,7 @@
 2. 既存項目の更新で保留（`hold`）にした項目を解除（`unhold`）する。
    専念型では作成主体が保存本文の一致を確かめた後に、付随型では委譲元が保存結果を検収した後に解除する。
    誤って投入した項目の削除と保留からの終了はmanage-wiが扱う。
-3. `agent-toolkit:manage-wi/references/states-and-dependencies.md`「状態と依存」で新規・既存AWIの優先区分を判定し、繰り上げが必要な支障・根拠・解除条件を示す。
+3. `agent-toolkit:manage-wi/references/states-and-dependencies.md`「状態と依存」で新規・既存AWIの優先区分を判定し、繰り上げが必要な理由・根拠・解除条件を示す。
    優先に該当し、状態が`inbox`・`processing`・`hold`のAWIには、`atk wi set-priority <AWI名> urgent --reason <影響・根拠の所在・解除条件> --target-repo <保存先リポジトリ>`を実行する。
    採用済みで未配布のAWIを再利用する場合は優先区分を変更せず、既存の公開・反映の検収へ渡す。
    既存AWIが要求を満たす場合は新規登録せず、そのAWIを同じ基準で評価する。

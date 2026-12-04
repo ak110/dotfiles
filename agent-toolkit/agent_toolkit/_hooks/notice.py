@@ -383,6 +383,7 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
                 escalate_on_repeat=escalate_on_repeat,
                 summary=summary,
                 unabridged_body=unabridged_body,
+                repeat_identity=repeat_identity,
             )
         session_id = _warning_context.get("session_id")
         if tag != "block" and not _claim_notice(
@@ -429,6 +430,7 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
         summary: str | None = None,
         fingerprint_input: str | None = None,
         unabridged_body: str | None = None,
+        repeat_identity: str | None = None,
     ) -> str:
         if isinstance(body, NoticeText):
             body, fix, unabridged_body = body
@@ -445,6 +447,7 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
             fix,
             tag=_WARN_TAG,
             fingerprint_input=fingerprint_input,
+            repeat_identity=repeat_identity,
             unabridged_body=unabridged_body,
         ):
             return ""

@@ -118,7 +118,7 @@ SHELL_BLOCK_NOT_EXECUTED_NOTICE = (
     "リダイレクトや出力オプションによるファイルの作成も行われていない。\n"
     "分割して再実行する場合は、前段が作るはずだったファイルの有無を確認してから後段を実行してください。"
 )
-_THROUGHPUT_FOLLOWUP_BODY = "次の報告で補ってください。{gap}"
+_THROUGHPUT_FOLLOWUP_BODY = "次の報告に含め、補足だけの送信はしないでください。{gap}"
 _UPSTREAM_NOTICE_BODY = "上り通知: {visible}。 `atk agents wait` で受け取って対応してください。"
 _UPSTREAM_NOTICE_OMITTED_BODY = "、ほか{omitted}担当"
 _THROUGHPUT_FIGURES_BODY = "進捗点検の4件数: {figures}"
@@ -587,4 +587,7 @@ ASSEMBLY: dict[str, str] = {
     "PERMISSION_DENIAL_GUIDANCE_2": " 拒否の対象・操作・診断と必要な認可を委譲元へ報告してください。自分では質問や再試行をし"
     "ないでください。",
     "PERMISSION_DENIAL_BODY": "ホストがツール呼び出しを拒否した。",
+    "PERMISSION_DENIAL_CANCELLED_BODY": "同じ応答の別のツール入力が変わったため、ホストがツール呼び出しの判定を取り消した。",
+    "PERMISSION_DENIAL_CANCELLED_GUIDANCE": " ホストの案内に従い、取り消された呼び出しを単独の応答で1回だけ出し直してください。"
+    "この呼び出しが出し直しの場合と、既に出し直した場合は追加の操作は不要です。",
 }

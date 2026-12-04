@@ -189,6 +189,9 @@ class ServiceHandoff:
             if refresh_statusline and not inspect:
                 statusline_current = await run_file_operation(ownership.refresh_statusline, root)
         response: dict[str, Any] = {"sessions": received, "skipped": skipped}
+        caller_root, _writer = manager.status_owner()
+        if caller_root is not None:
+            response["root_session_id"] = caller_root
         if not statusline_current and received:
             response["warnings"] = [
                 "移譲は確定しましたがstatusLineの参照を更新できませんでした。"

@@ -16,6 +16,7 @@ lazy from agent_toolkit._hooks.notice_render import permission_denial
 
 _STATE_KEY = "pending_permission_denials"
 _SOURCE = "permission_denial_notice"
+_CANCELLED_REVIEW = "another call in this response was changed after auto mode reviewed it"
 _warn = notice.formatter(_SOURCE)
 
 
@@ -31,6 +32,8 @@ def record(payload: dict, session_id: str, tool_name: object) -> None:
     agent_id = payload.get("agent_id")
     actor = agent_id if isinstance(agent_id, str) else ""
     entry = {"session_id": session_id, "tool": tool_name, "time": time.time(), "tool_use_id": use_id, "agent_id": actor}
+    if isinstance(reason := payload.get("reason"), str) and _CANCELLED_REVIEW in reason:
+        entry["review_cancelled"] = True
 
     def append(state: dict) -> dict | None:
         existing = state.get(_STATE_KEY)
@@ -51,23 +54,30 @@ def next_notice(payload: dict, session_id: str) -> str:
         return ""
     agent_id = payload.get("agent_id")
     actor = agent_id if isinstance(agent_id, str) else ""
+    review_cancelled = False
 
     def applies(item: object) -> bool:
         return isinstance(item, dict) and item.get("session_id") == session_id and item.get("agent_id") == actor
 
     def claim(state: dict) -> dict | None:
+        nonlocal review_cancelled
         pending = state.get(_STATE_KEY)
         if not isinstance(pending, list):
             return None
         for index, item in enumerate(pending):
             if applies(item):
+                review_cancelled = item.get("review_cancelled") is True
                 return {**state, _STATE_KEY: pending[:index] + pending[index + 1 :]}
         return None
 
     pending = session_state.read_state(session_id).get(_STATE_KEY)
     if not isinstance(pending, list) or not any(map(applies, pending)) or not session_state.update_state(session_id, claim):
         return ""
-    return _warn(permission_denial(main_agent=is_main_agent_context(payload)), tag="warn", removable_cause=False)
+    return _warn(
+        permission_denial(main_agent=is_main_agent_context(payload), review_cancelled=review_cancelled),
+        tag="warn",
+        removable_cause=False,
+    )
 
 
 def evaluate(payload_text: str) -> tuple[Literal["approve", "notify_user"], str]:

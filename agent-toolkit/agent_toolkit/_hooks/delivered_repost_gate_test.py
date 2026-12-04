@@ -8,7 +8,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._common import session_state
-from agent_toolkit._hooks import delivered_repost_gate, stop
+from agent_toolkit._hooks import delivered_repost_gate, progress_self_check, stop
 from agent_toolkit._hooks.pretooluse import dispatch
 
 _SEND_TO_USER = "mcp__plugin_agent-toolkit_agents_server__send_to_user"
@@ -455,8 +455,8 @@ def test_pretooluse_falls_back_when_new_delivery_contract_has_no_line_ending(
     assert len(offsets) == 2 and offsets[0] > 0 and offsets[1] == 0
 
 
-@pytest.mark.parametrize("first_event", ["Stop", "PreToolUse"])
-def test_progress_report_reminds_once_without_blocking_or_editing(tmp_path, monkeypatch, first_event):
+@pytest.mark.parametrize(("first_event", "next_event"), [("Stop", "send"), ("Stop", "progress"), ("PreToolUse", "send")])
+def test_progress_report_reminds_once_without_blocking_or_editing(tmp_path, monkeypatch, capsys, first_event, next_event):
     monkeypatch.setattr(delivered_repost_gate.process_loop_session, "is_identified_process_loop_session", lambda *_args: True)
     path = tmp_path / "throughput.jsonl"
     payload = {"transcript_path": str(path), "session_id": "root"}
@@ -488,10 +488,13 @@ def test_progress_report_reminds_once_without_blocking_or_editing(tmp_path, monk
         return output.get("additionalContext", "") if isinstance(output, dict) else ""
 
     def send_context(body):
-        result = dispatch._decide(payload, _SEND_TO_USER, {"message": body}, "root", is_codex=False)
-        assert result.allow and result.block is None
-        assert result.updated_input is None
-        return "\n".join(result.notices)
+        call = {**payload, "cwd": str(tmp_path), "tool_name": _SEND_TO_USER, "tool_input": {"message": body}}
+        assert dispatch.main(json.dumps(call)) == 0
+        stdout = capsys.readouterr().out
+        result = json.loads(stdout).get("hookSpecificOutput", {}) if stdout else {}
+        assert result.get("permissionDecision") != "deny"
+        assert result.get("updatedInput") is None
+        return result.get("additionalContext", "")
 
     events = {"Stop": stop_context, "PreToolUse": send_context}
     first = events.pop(first_event)
@@ -499,17 +502,35 @@ def test_progress_report_reminds_once_without_blocking_or_editing(tmp_path, monk
     write(_HUMAN, notice(1800))
     assert "atk-throughput-report" not in first(action)
     reminder = first("作業を続けます。")
+    if first_event == "Stop":
+        assert "atk-throughput-report" not in reminder
+        if next_event == "progress":
+            monkeypatch.setattr(progress_self_check, "_render_notice", lambda *_: "次の進捗点検です。")
+            assert progress_self_check.claim_notice(payload, now=1800.0) is None
+            reminder = progress_self_check.claim_notice(payload, now=3600.0)
+        else:
+            reminder = send_context("次の報告です。")
+    assert reminder is not None
     assert 'source="atk-throughput-report" kind="notice"' in reminder
     assert "次の報告" in reminder and counts in reminder and load in reminder and "打ち手" in reminder
+    assert "補足だけの送信はしない" in reminder
+    assert "atk-throughput-report" not in send_context("続報です。")
     assert "atk-throughput-report" not in second("続報です。")
     assert "atk-throughput-report" not in first("同じ点検についての続報です。")
 
     sent = _call(_SEND_TO_USER, "s1", {"message": action})
     receipt = _result(content='{"ok":true}')
     write(_HUMAN, notice(1800), sent, receipt, notice(3600), sent, _result(error=True))
-    assert "別の打ち手" in second(action)
+    assert "atk-throughput-report" not in stop_context(action)
+    assert "別の打ち手" in send_context(action)
     write(_HUMAN, notice(1800), notice(3600), notice(5400), sent, receipt)
     assert "atk-throughput-report" not in first("送達済みの点検後の続報です。")
+    if first_event == "Stop" and next_event == "send":
+        for stamp in (7200, 9000):
+            write(_HUMAN, notice(stamp))
+            assert "atk-throughput-report" not in stop_context("作業を続けます。")
+            assert send_context("次の報告です。").count('source="atk-throughput-report"') == 1
+            assert "atk-throughput-report" not in send_context("同じ点検の続報です。")
 
 
 def test_progress_reuses_previous_hourly_goal_and_requires_pressure_values():

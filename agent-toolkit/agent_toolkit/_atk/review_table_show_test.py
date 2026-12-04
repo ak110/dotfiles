@@ -11,7 +11,6 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import review_table as table
 from agent_toolkit._atk import review_table_format
-from agent_toolkit._common import next_action
 from agent_toolkit._testing import review_bodies
 from agent_toolkit._testing.review_table_support import _COMPAT_TRACK, _TRACK, _isolated_home, repair_decision
 
@@ -105,6 +104,8 @@ def test_public_summary_returns_zero_counts_for_no_current_rows(
         atk.main(["review-table", "show", str(path), "--format=summary", "--round=3"], home=tmp_path)
     assert returned.value.code == 0
     assert json.loads(capsys.readouterr().out) == {
+        "current_round": 0,
+        "next_round": 1,
         "round": 3,
         "track": "exec-review",
         "total_count": 0,
@@ -113,9 +114,21 @@ def test_public_summary_returns_zero_counts_for_no_current_rows(
     }
 
 
-def test_summary_requires_current_round(tmp_path: pathlib.Path) -> None:
-    with pytest.raises(next_action.ActionableError, match="roundが必要"):
-        table.show(tmp_path / "plan.exec-review.tsv", output_format="summary")
+def test_public_summary_without_round_returns_only_round_numbers(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "plan.exec-review.tsv"
+    table.init(path)
+    table.add(path, "2", "independent", "module.py:10", "他のtrackの指摘")
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as returned:
+        atk.main(["review-table", "show", str(path), "--format=summary"], home=tmp_path)
+    assert returned.value.code == 0
+    assert json.loads(capsys.readouterr().out) == {"current_round": 0, "next_round": 1}
+    with pytest.raises(SystemExit) as returned:
+        atk.main(["review-table", "show", str(path), "--format=summary", "--track=independent"], home=tmp_path)
+    assert returned.value.code == 0
+    assert json.loads(capsys.readouterr().out) == {"current_round": 2, "next_round": 3}
 
 
 @pytest.mark.parametrize("track", (_TRACK, _COMPAT_TRACK))
@@ -392,7 +405,7 @@ def test_public_summary_omits_history_when_comparison_has_no_input(
         atk.main(["review-table", "show", str(path), f"--round={current_round}", "--format=summary"], home=tmp_path)
     assert result.value.code == 0
     summary = json.loads(capsys.readouterr().out)
-    counts = {"round", "track", "total_count", "unanswered_count", "answered_count"}
+    counts = {"current_round", "next_round", "round", "track", "total_count", "unanswered_count", "answered_count"}
     recheck = {"recheck_round", "recheck_pending_row_ids", "recheck_pending_count", "recheck_counts"}
     assert set(summary) == (counts | recheck if case == "no-current" else counts)
     assert summary["total_count"] == summary["unanswered_count"] == (0 if case == "no-current" else 1)
@@ -447,6 +460,8 @@ def test_summary_counts_only_new_adopted_rows_without_acceptance_result(
     )
     assert table.show(path, output_format="summary", round_value=1) == 0
     assert json.loads(capsys.readouterr().out) == {
+        "current_round": 1,
+        "next_round": 2,
         "round": 1,
         "track": _TRACK,
         "total_count": 5,

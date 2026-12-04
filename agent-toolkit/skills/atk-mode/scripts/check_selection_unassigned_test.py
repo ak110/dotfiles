@@ -31,7 +31,6 @@ def _selection(path: pathlib.Path, name: str = _ASSIGNED, *, include_urgent: boo
                         "WI": name,
                         "レーン": "lane-01",
                         "鮮度": {"status": "current", "later_commit_count": 0},
-                        "詳細化要否": "詳細化あり",
                     }
                     for name in names
                 ],

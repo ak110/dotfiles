@@ -314,7 +314,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     reason = "authentication" if auth_error else "api_credits" if credit_error else "usage_limit"
     if current == "credits" and credit_shortage:
         # 同じプロセスで後から起動する委譲先がクレジットで同じ失敗を繰り返さないよう、観測を一定時間共有する。
-        api_credits.record_shortage("claude")
+        api_credits.record_shortage("claude", source=session.claude_credit_source)
     _LOG.info(
         "claude_connection_failed session_id=%s connection=%s phase=turn reason=%s",
         session.session_id,

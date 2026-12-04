@@ -148,7 +148,7 @@ def sync_input_contracts(root: Path = REPO_ROOT) -> None:
         _, after = rest.split(end)
         updated[path] = (
             f"{before}{start}\n"
-            f"<!-- 生成元: {source.relative_to(plugin).as_posix()}のrequired_inputs・optional_inputs。手動編集しない。 -->\n"
+            f"<!-- 生成元: {source.relative_to(plugin).as_posix()}の入力と継続の宣言。手動編集しない。 -->\n"
             f"{body}\n\n{end}{after}"
         )
     for path, text in updated.items():

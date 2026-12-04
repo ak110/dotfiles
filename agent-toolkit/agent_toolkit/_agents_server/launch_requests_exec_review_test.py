@@ -9,8 +9,15 @@ import pathlib
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from mcp.types import CallToolRequestParams, CallToolResult
 
-from agent_toolkit._agents_server import launch_requests, launch_requests_materials, mcp_tools
+from agent_toolkit._agents_server import (
+    launch_requests,
+    launch_requests_materials,
+    logging_config,
+    mcp_tools,
+    tool_call_metrics,
+)
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._plan import review_contract
@@ -23,6 +30,57 @@ _WI_FIRST = "20261028-130047-001.md"
 _WI_SECOND = "20261028-130047-002.md"
 _WI_REFERENCE = "20261028-130047-003.md"
 _WI_EXCLUDED = "20261028-130047-004.md"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("material_valid", [False, True])
+async def test_mcp_start_records_input_rejection_separately_from_backend_failure(tmp_path, monkeypatch, material_valid):
+    notes = tmp_path / "notes"
+    directory = notes / "2026/10"
+    directory.mkdir(parents=True)
+    (directory / _WI_FIRST).write_text(
+        "---\ntype: awi\nsource: fix\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n"
+        "# 要求\n\n## 完成条件\n\n- 条件\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    contract = tmp_path / "contract.md"
+    condition = "条件" if material_valid else "原本と異なる条件"
+    contract.write_text(
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |\n| --- | --- | --- | --- | --- |\n"
+        f"| {_WI_FIRST} | R1 | 主要完成状態 | 要求 | H1 |\n"
+        f"| {_WI_FIRST} | 1 | 補足条件 | {condition} | 完成条件1 |\n",
+        encoding="utf-8",
+    )
+    sender = AsyncMock(side_effect=ActionableError("テスト用の起動障害", next_action="テストを確認する"))
+    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    instance = logging_config.ServerInstance("test", tmp_path / "instances/test.jsonl")
+    monkeypatch.setattr(logging_config, "current_server_instance", lambda: instance)
+    result = await mcp_tools.mcp._call_registered_tool(
+        None,
+        CallToolRequestParams(
+            name="start",
+            arguments={
+                "cwd": str(tmp_path),
+                "subagent_md_path": "exec-review",
+                "extra_params": {
+                    "レビュー基準": "WI",
+                    "引き継ぎ記録先": f"{tmp_path / 'handoff.md'}（新規）",
+                    "WI記録": _WI_FIRST,
+                    "開始時のHEAD": "abc1234",
+                    "review_contract": str(contract),
+                },
+            },
+        ),
+    )
+    assert isinstance(result, CallToolResult) and result.is_error
+    if material_valid:
+        sender.assert_awaited_once()
+    else:
+        sender.assert_not_awaited()
+    rows = [json.loads(line) for line in (tmp_path / tool_call_metrics.FILE_NAME).read_text(encoding="utf-8").splitlines()]
+    [end] = [row for row in rows if row["tool"] == "start" and row["phase"] == "end"]
+    assert end["result"] == ("unexpected_error" if material_valid else "invalid_input")
 
 
 @pytest.mark.parametrize("separator", [" ", "\n", ", ", "、", "，", "､", "; ", "；"])

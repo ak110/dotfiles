@@ -1,4 +1,4 @@
-"""APIクレジットの残高不足の観測を、呼出元会話内で一定時間だけエンジン別に共有する。
+"""APIクレジットの残高不足の観測を、呼出元会話内で一定時間だけエンジン別に共有する。  pyfltr: allow-comment
 
 委譲先の使用順が`credits`を先頭に置く設定では、残高不足の間に起動する新しい委譲先が毎回クレジットで失敗し、
 次の接続への切替と再開の往復を繰り返す。残高不足を観測した時刻を会話とエンジンごとに非永続で保持し、
@@ -8,10 +8,12 @@ APIクレジットは月1回の付与などで外部から回復するため、�
 期限を過ぎるか会話の管理状態を失った後は、通常の使用順で`credits`を再び試す。
 共有管理を使わない単体backendでは、既存のプロセス内の保持を使う。
 利用上限など残高不足以外の理由の失敗は対象にしない。
+利用枠の保護だけは、同じクレジット設定への他会話の観測も使う。委譲先の接続順は変更しない。
 """
 
 from __future__ import annotations
 
+import pathlib
 import time
 from collections.abc import Callable, Mapping, Sequence
 
@@ -30,6 +32,17 @@ _CREDIT_SHORTAGE_MARKERS = (
 
 _observations: dict[str, float] = {}
 """エンジン名ごとにプロセス内でだけ保持する観測時刻（`time.monotonic()`の値）。"""
+type CreditSource = tuple[str, int, int, int, int]
+_guard_observations: dict[CreditSource, float] = {}
+
+
+def credit_source(path: str) -> CreditSource | None:
+    try:
+        source = pathlib.Path(path).resolve()
+        info = source.stat()
+    except OSError, ValueError:
+        return None
+    return str(source), info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size
 
 
 def is_credit_shortage(text: str) -> bool:
@@ -38,10 +51,17 @@ def is_credit_shortage(text: str) -> bool:
     return any(marker in folded for marker in _CREDIT_SHORTAGE_MARKERS)
 
 
-def record_shortage(engine: str, *, now: float | None = None) -> None:
+def record_shortage(engine: str, *, now: float | None = None, source: CreditSource | None = None) -> None:
     caller = runtime_environment.current()
     observations = _observations if caller is None else caller.credit_shortages
-    observations[engine] = time.monotonic() if now is None else now
+    observed_at = time.monotonic() if now is None else now
+    observations[engine] = observed_at
+    if engine == "claude" and source is not None:
+        for expired in [
+            key for key, stamp in _guard_observations.items() if observed_at - stamp >= CREDIT_SHORTAGE_TTL_SECONDS
+        ]:
+            del _guard_observations[expired]
+        _guard_observations[source] = observed_at
 
 
 def merge_caller_observations(source: Mapping[str, float]) -> None:
@@ -57,6 +77,8 @@ def merge_caller_observations(source: Mapping[str, float]) -> None:
 def clear() -> None:
     caller = runtime_environment.current()
     (_observations if caller is None else caller.credit_shortages).clear()
+    if caller is None:
+        _guard_observations.clear()
 
 
 def shortage_active(engine: str, *, now: float | None = None) -> bool:
@@ -70,9 +92,20 @@ def shortage_active(engine: str, *, now: float | None = None) -> bool:
 
 
 def order[Item](
-    items: Sequence[Item], kind_of: Callable[[Item], str], *, engine: str, now: float | None = None
+    items: Sequence[Item],
+    kind_of: Callable[[Item], str],
+    *,
+    engine: str,
+    now: float | None = None,
+    guard_credit_file: str | None = None,
 ) -> tuple[Item, ...]:
-    if not shortage_active(engine, now=now):
+    current = time.monotonic() if now is None else now
+    observed_at = None
+    if engine == "claude" and guard_credit_file and (source := credit_source(guard_credit_file)) is not None:
+        observed_at = _guard_observations.get(source)
+    if not shortage_active(engine, now=current) and not (
+        observed_at is not None and 0 <= current - observed_at < CREDIT_SHORTAGE_TTL_SECONDS
+    ):
         return tuple(items)
     return tuple(item for item in items if kind_of(item) != "credits") + tuple(
         item for item in items if kind_of(item) == "credits"

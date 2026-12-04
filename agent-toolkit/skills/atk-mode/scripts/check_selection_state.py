@@ -5,7 +5,6 @@ import json
 import pathlib
 import typing
 
-import selection_contract
 import yaml
 from agent_toolkit._atk import lane_records
 from agent_toolkit._common import next_action as _next_action
@@ -156,5 +155,5 @@ def _repair_lane_bound(selection_file: pathlib.Path, work_dir: pathlib.Path, out
     except (OSError, ValueError) as error:
         _next_action.report(str(error), next_action=error.next_action if isinstance(error, InputError) else _FIX_CONTENT)
         return 2
-    print(f"保存先: {output.resolve()}\n対象候補: N={count}、上限B={selection_contract.lane_bound(count)}")
+    print(f"保存先: {output.resolve()}\n対象候補: N={count}、上限B={_selection.lane_bound(count)}")
     return 0

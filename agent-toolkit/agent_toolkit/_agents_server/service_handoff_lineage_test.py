@@ -17,7 +17,7 @@ from agent_toolkit._agents_server.service_context import Conversation
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_publication_test import _coordinator
 from agent_toolkit._atk import config
-from agent_toolkit._common import runtime_environment, state_paths
+from agent_toolkit._common import runtime_environment, session_activity, state_paths
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 
 _REJECTED = "前任を起動した会話と一致せず"
@@ -169,3 +169,34 @@ async def test_broken_handoff_record_rejects_without_leaking(service: _Service, 
     record.write_text(content, encoding="utf-8")
     refused = await service.calls[successor]("start", handoff_from=child, handoff_record_only=True)
     assert refused.is_error and _REJECTED in str(refused.content)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_only_current_transferred_conversation_can_reserve_handoff(
+    service: _Service, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = service.join("first")
+    second = service.join("second")
+    third = service.join("third")
+    unrelated = service.join("unrelated")
+    child = await _start(first, service, "first", "移譲対象")
+
+    monkeypatch.setattr(session_activity, "root_activity", lambda _name, **_kwargs: {"status": "終了"})
+    for caller, prior in [(second, "first"), (third, "second")]:
+        taken = await caller("transfer_ownership", predecessor_session_id=prior, session_id=child)
+        assert not taken.is_error, taken.content
+        assert taken.structured_content["sessions"][0]["session_id"] == child
+
+    prompt = {"handoff_from": child, "handoff_record_only": True}
+    for caller in (first, second, unrelated):
+        denied = await caller("start", **prompt)
+        assert denied.is_error and "現在の所有者と一致せず" in str(denied.content)
+    accepted = await third("start", **prompt)
+    assert not accepted.is_error, accepted.content
+    successor = accepted.structured_content["session_id"]
+    repeated = await third("start", **prompt)
+    assert repeated.is_error and successor in str(repeated.content)
+    assert len(service.backends["third"].start_calls) == 1
+    assert not service.backends["second"].start_calls
+    assert not service.backends["unrelated"].start_calls

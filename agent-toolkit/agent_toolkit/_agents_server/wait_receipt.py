@@ -241,6 +241,39 @@ class HandoffReceipts:
         return self._runs[key].get(identifier, Receipt())
 
 
+def confirmed_deliveries(
+    directory: pathlib.Path, turns: dict[str, int], owner: str, state_root: pathlib.Path | None
+) -> set[str]:
+    confirmed: set[str] = set()
+    receipts = HandoffReceipts(state_root)
+    for path in directory.glob("*.json"):
+        if path.name == "current.json":
+            continue
+        with contextlib.suppress(OSError, UnicodeError, ValueError):
+            run = wait_run.read_run(path)
+            if run is None or isinstance(run, wait_run.RunningRun) or run.stream != "stdout":
+                continue
+            for identifier, seq in run.result_turns.items():
+                if identifier in confirmed or turns.get(identifier) != seq:
+                    continue
+                if run.retain_for_handoff:
+                    received = receipts.received(owner, path, run, identifier).result
+                else:
+                    # CLI単独の回収は標準出力の書き出しまで進んだrunを使う。  # pyfltr: allow-comment
+                    received = isinstance(run, (wait_run.ForegroundDeliveredRun, wait_run.ConsumedRun)) and any(
+                        isinstance(row := json.loads(line), dict)
+                        and row.get("session_id") == identifier
+                        and row.get("status") in {"completed", "failed", "interrupted"}
+                        for line in split_lines(run.output)
+                        if line.strip()
+                    )
+                if received:
+                    confirmed.add(identifier)
+            if confirmed == turns.keys():
+                break
+    return confirmed
+
+
 def _match_receipts(path: pathlib.Path, run: wait_run.WaitRun, outputs: Sequence[str]) -> dict[str, Receipt]:
     if not outputs or isinstance(run, wait_run.RunningRun) or run.stream != "stdout":
         return {}

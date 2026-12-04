@@ -15,7 +15,7 @@ def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, 
     selected = tmp_path / "selection.yaml"
     _selection(selected)
     data = yaml.safe_load(selected.read_text(encoding="utf-8"))
-    data["初回配分"] = {"候補WI": ["20261203-100634-001.md"]}
+    data["レーン上限の候補数"] = 1
     selected.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     target = tmp_path / "integration"
     git_repository.run_git(repo, "worktree", "add", "-b", "process-loop", str(target))
@@ -68,13 +68,43 @@ def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, 
     assert not record_path.exists() and pathlib.Path(reused["record_path"]).is_file()
 
 
+def test_lane_create_reports_multiple_saved_selection_errors_without_resources(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-structure-errors")
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    selected = tmp_path / "selection.yaml"
+    document = {
+        "選定": [{"WI": "20261203-100634-001.md", "レーン": "lane-01", "未定義": True}],
+        "レーン順序": [],
+        "レーン上限の候補数": 1,
+        "未知の最上位": 1,
+    }
+    selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+    original = selected.read_bytes()
+    create = ("create", "--integration-worktree", str(repo), "--selection-file", str(selected), "--lane", "lane-01")
+    code, _, stderr = _invoke(capsys, *create)
+    assert code == 2
+    expected = ("未知の欄: 未知の最上位", "未知の欄: 未定義", "必須の欄がない: 鮮度", "割当先のレーンの記録がない")
+    assert all(error in stderr for error in expected), stderr
+    assert selected.read_bytes() == original
+    assert len(git_repository.git_output(repo, "worktree", "list").splitlines()) == 1
+    assert git_repository.git_output(repo, "branch", "--list").splitlines() == ["* main"]
+    code, listed, stderr = _invoke(capsys, "delete", "--list")
+    assert code == 0 and not listed["records"], stderr
+
+
 @pytest.mark.parametrize("compact", (False, True))
 def test_circulation_bounds_new_slots_but_keeps_existing_worktree(tmp_path, monkeypatch, capsys, compact):
     monkeypatch.setenv(lane.SESSION_ENV, "lane-target-worktree")
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     selected = tmp_path / "selection.yaml"
     data: dict[str, object] = (
-        {"レーン順序": [], "レーン上限の候補数": 10} if compact else {"初回配分": {"候補WI": ["20261203-100634-001.md"]}}
+        {"選定": [], "レーン順序": [], "レーン上限の候補数": 10}
+        if compact
+        else {
+            "選定": [],
+            "レーンの所要時間": [],
+            "初回配分": {"候補WI": ["20261203-100634-001.md"], "レーン割当": {}, "不可分成分": []},
+        }
     )
 
     def write():
@@ -90,7 +120,11 @@ def test_circulation_bounds_new_slots_but_keeps_existing_worktree(tmp_path, monk
     code, _, stderr = _invoke(capsys, *create, "lane-20261203-101126-001")
     assert code == 2 and "上限1の内側に空き番号が無い" in stderr
     updated = "レーン上限の候補数" if compact else "追加時の配分"
-    data[updated] = 11 if compact else [{f"20261203-100000-{index:03d}.md": "なし" for index in range(11)}]
+    additional = {f"20261203-100000-{index:03d}.md": "なし" for index in range(11)}
+    data[updated] = 11 if compact else [additional]
+    if not compact:
+        data["追加WI"] = list(additional)
+        data["選定"] = [{"WI": name, "レーン": "なし", "鮮度": {}} for name in additional]
     write()
     code, second, stderr = _invoke(capsys, *create, "lane-20261203-101126-001")
     assert code == 0 and second["display_lane"] == "lane-02", stderr
@@ -105,7 +139,7 @@ def test_compact_selection_without_a_valid_bound_creates_nothing(tmp_path, monke
     monkeypatch.setenv(lane.SESSION_ENV, "lane-no-bound")
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     selected = tmp_path / "selection.yaml"
-    selected.write_text(yaml.safe_dump({"レーン順序": [], **extra}, allow_unicode=True), encoding="utf-8")
+    selected.write_text(yaml.safe_dump({"選定": [], "レーン順序": [], **extra}, allow_unicode=True), encoding="utf-8")
     code, _, stderr = _invoke(
         capsys, "create", "--integration-worktree", str(repo), "--selection-file", str(selected), "--lane", "lane-01"
     )
@@ -126,9 +160,9 @@ def test_old_selected_allocation_keeps_its_id_when_recreated(tmp_path, monkeypat
     selected = tmp_path / "selection.yaml"
     lane_id = "lane-15"
     data = {
-        "初回配分": {"候補WI": ["20261203-100634-001.md"]},
-        "選定": [{"WI": "20261203-100634-001.md", "レーン": lane_id, "統合状態": "未統合"}],
-        "レーンの所要時間": [{"レーン": lane_id, "統合状態": "未統合"}],
+        "選定": [{"WI": "20261203-100634-001.md", "鮮度": {}, "レーン": lane_id, "統合状態": "未統合"}],
+        "レーン順序": [{"レーン": lane_id, "統合状態": "未統合"}],
+        "レーン上限の候補数": 1,
     }
     selected.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     before = selected.read_bytes()
@@ -164,12 +198,12 @@ def test_partial_lane_can_lend_one_slot_to_ci_then_resume(tmp_path, monkeypatch,
     selected = tmp_path / "selection.yaml"
     original, ci = "lane-20261203-100634-001", "lane-20261203-101126-001"
     data = {
-        "初回配分": {"候補WI": ["20261203-100634-001.md", "20261203-100634-002.md"]},
         "選定": [
-            {"WI": "20261203-100634-001.md", "レーン": original, "統合状態": "統合済み"},
-            {"WI": "20261203-100634-002.md", "レーン": original, "統合状態": "未統合"},
+            {"WI": "20261203-100634-001.md", "鮮度": {}, "レーン": original, "統合状態": "統合済み"},
+            {"WI": "20261203-100634-002.md", "鮮度": {}, "レーン": original, "統合状態": "未統合"},
         ],
-        "レーンの所要時間": [{"レーン": original, "統合状態": "未統合"}],
+        "レーン順序": [{"レーン": original, "統合状態": "未統合"}],
+        "レーン上限の候補数": 2,
     }
     selected.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     before_selection = selected.read_bytes()

@@ -7,8 +7,8 @@ import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from agent_toolkit._agents_server import api_credits, state_publication, turn_state
 from agent_toolkit._agents_server import state as contracts  # pylint: disable=cyclic-import
-from agent_toolkit._agents_server import state_publication, turn_state
 from agent_toolkit._agents_server.result_projection import action_detail, nonempty_error, progress_excerpt
 from agent_toolkit._common import claude_usage_limit, session_registry, startup_features
 
@@ -35,6 +35,7 @@ class SessionState:
     codex_state_provider: str | None = None
     codex_attempted_provider_ids: set[str] = dataclasses.field(default_factory=set, repr=False)
     claude_api_env_file: str | None = None
+    claude_credit_source: api_credits.CreditSource | None = dataclasses.field(default=None, repr=False)
     claude_connection: str | None = None
     claude_role: str | None = None
     claude_connection_diagnostics: tuple[str, ...] = ()
