@@ -3,25 +3,16 @@
 統括の操作を提案・実行する担当が起動形ごとの違いを踏まえ、稼働中の巡回の進捗や会話を失わずにユーザーの要求を取り込めるようにする。
 この資料は、統括の起動形ごとの起動・turn終了・再開の違い、起動コマンドが届ける次にやることの扱い、稼働中の通知の扱いを示す。
 統括の操作を提案・回答する前に、起動形、turn終了、プロセスの終了、会話を再開する契機を分けて判断する。
-下表のコマンドは実装から確認した比較用の抜粋であり、実行時は公開コマンドの`--help`を使う。
+実行時の引数と挙動は公開コマンドの`--help`を使う。
 実装の所在と設計の経緯は、開発リポジトリの`docs/development/design-process-loop-control.md`、`design-cli-run-skill.md`、`design-agents-runtime-state.md`にある。
 配布環境でこれらが無い場合は、plugin rootの`agent_toolkit/_atk/wi/process_loop*.py`、`agent_toolkit/_atk/run_skill.py`、`agent_toolkit/_agents_server/`と公開ヘルプから確かめる。
 
 - 引き継ぎ・中断・外部制御は`agent-toolkit:process-loop/references/orchestrator-recovery.md`で対象の節を選ぶ。
 - 調整・公開・環境反映は`agent-toolkit:process-loop/references/orchestrator-publication.md`で対象の節を選ぶ。
 
-## 起動形の比較
+## 起動形の違い
 
-| 起動形・engine | 起動と最初の入力 | turn終了とプロセスの扱い | 再開・外部制御 |
-| --- | --- | --- | --- |
-| process-loop・claude | 対話型の`claude --model … --effort … <入力>`を常駐の端末のフォアグラウンドで起動する。初回は目的文、再開は元の目的の続行入力 | ターン終了は会話の終了ではない。ランチャーは対話CLIの終了を待つ | IDによる再開と利用上限後の再開は、起動元が同じ会話を圧縮してから`--resume`する。会話選択画面は使わない |
-| process-loop・codex | 対話型の`codex --model … -c model_reasoning_effort=… <目的文>`を常駐の端末のフォアグラウンドで起動する | ターン終了後も対話CLIは操作を待つ | 上限を検出するとCLIを止め、常駐時だけ次の起動で候補の可用性を確かめる。同じ会話の再開は予約から`codex resume`へ接続 |
-| process-loop・agy | 対話型の`agy --model … --effort … --mode auto -i <目的文>`を常駐の端末のフォアグラウンドで起動する | ランチャーは対話CLIの終了を待つ | 再開指定は`--conversation`。IDを省略した会話選択は非対応 |
-| run-skill・claude | 非対話の`claude -p --model … --effort …`。初回入力は目的文 | 報告用UWIの保存を確かめられない場合はStop hookが警告する。バックグラウンドタスクの完了待ちのturn終了は許し、完了通知で再開する。最終応答でCLIが終わり、起動元が報告の保存を検収する | 利用上限の解除後は`claude -p --resume`で自動再開。明示再開は`atk run-skill --resume <RUN_ID>` |
-| run-skill・codex | 非対話の`codex exec --model … -c model_reasoning_effort=… --json <目的文>` | 同上 | 利用上限の解除後は`codex exec resume`で自動再開。明示再開はRUN_ID |
-| run-skill・agy | 非対話の`agy -p <目的文> --model … --effort … --output-format stream-json` | 同上（変換層経由） | 明示再開は`--conversation`。利用上限の自動再開はCLI出力から上限を検出できた場合だけ |
-| agents_server通常委譲 | claudeはClaude Agent SDK、codexはApp Serverの`turn/start`、agyは`agy acp`へ、prompt・`model`・`effort`を渡す | turnの結果を管理して公開する。対話端末の入力待ちとは別の管理 | `send_message`は実行中turnへ配送し、終了済みなら同じ会話を再開する。Antigravityは先行turnを中断して新たなturnを開始し、OpenCodeは実行中の配送を拒否する。`kill`はturnへの中断要求 |
-| ユーザーが直接操作する対話中のメイン | ユーザーが起動引数と入力を選ぶ。統括用ランチャーは適用されない | turn終了後は入力を待つ。統括とrun-skill向けのStop hookの続行判定は働かない | ユーザーの入力とホストの再開操作。Claude Codeの`/restart`・`/update`は同じPID・会話IDで再起動し、modが自身のバックグラウンドwaitを停止した場合だけ自動で続行する |
+起動形・engineごとの起動引数、turn終了、再開の比較表は、開発リポジトリの`docs/development/design-process-loop-control.md`「起動形の比較」にある。
 
 process-loopとrun-skillは、最初の入力で作業を名指しする。
 process-loopの統括のターン終了は会話の終了ではなく、待機の完了通知と起動コマンドの通知で同じ会話が続く。
@@ -66,10 +57,7 @@ Herdrの監視だけが止まるため、通知が来ないことを承認や質
   `--once`、abort・ユーザーの中断では、完了報告に `completion_report: true` を付け、結果とwriterの終了を検収して通常終了する。
   交代の条件はprocess-wiのall-reposの「統括の交代」に従い、交代する時だけ `rotate --handoff-file` で後任を起動する。
   配下の所有は後任が引き取り、後任は固定の手順1から始める。
-- process-loopの手動の `resume [ID]` は次の実起動への予約である。
-  予約は起動の成功で1回消費し、起動前の失敗とabortでは保持する。
-  再開は未完了の元会話・候補・計画・`lane_session_id`と、保持したモデル・effortを再利用する。
-- run-skillの`--resume <RUN_ID>`は保存した入力・報告先・残時間・会話を再利用し、同じ対象のロックと旧実行主体の終了を確かめ、未完了の実行だけを再開する。
+- process-loopの`resume [ID]`の予約と消費、run-skillの`--resume <RUN_ID>`が再利用する入力は、各コマンドの`--help`に従う。
   `review-session batch`も同じ非対話起動を使い、対象の確定と分析結果の検収はbatch側が行う。
 
 ## 次にやることの項目
@@ -111,11 +99,6 @@ Herdrの監視だけが止まるため、通知が来ないことを承認や質
 目的や認可などユーザーしか決められない事項が残った時だけ確認する。
 調べた結果、実際の処置、未処置の理由と残る対応はreport-to-userの「逸脱の報告」に従う。
 
-起動コマンドは、ほかに次を統括の会話の外で行う。
-
-- 30分ごとに、統括と会話を共有しない点検担当を`atk run-skill --args inspect agent-toolkit:process-loop`で起動する。
-  点検担当は`agent-toolkit:process-loop/references/periodic-inspection.md`に従い、異常があれば追加指示として統括へ届け、無ければ何も届けない。
-- 登録対象ごとに`atk wi check-alerts --periodic`を定期に実行し、保存されたAWIをnew_workの項目で届ける。
-  間隔は`--alert-interval`（既定1800秒）、停止は`--no-alerts`で指定する。
-- 交代の時点で、前区間の振り返りとして`atk run-skill --args batch agent-toolkit:review-session`を背景で起動する。
-  排他と処理済み位置はbatchが持ち、振り返りの完了を交代の条件にしない。
+起動コマンドは、点検担当（`agent-toolkit:process-loop/references/periodic-inspection.md`）、CI失敗とIssue・PRの定期確認、交代時の振り返りを統括の会話の外で起動する。
+起動の時機と停止の指定は`atk wi process-loop --help`にある。
+点検担当は異常があれば追加指示として統括へ届け、定期確認が保存したAWIはnew_workの項目で届く。

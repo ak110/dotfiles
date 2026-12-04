@@ -14,6 +14,7 @@ import psutil
 from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import codex_connection as _codex_connection
 from agent_toolkit._atk import managed_temp, usage_limit_policy, usage_refresh
+from agent_toolkit._atk.wi import process_loop_checks, process_loop_observe
 from agent_toolkit._atk.wi import process_loop_compaction as _compaction
 from agent_toolkit._atk.wi import process_loop_connection as _live_connection
 from agent_toolkit._atk.wi import process_loop_control as _control
@@ -296,7 +297,7 @@ def run_cli_session(
     next_herdr = last_usage_check
     next_herdr_metadata = last_usage_check
     next_refresh = last_usage_check
-    next_inspection = last_usage_check + _schedule.INSPECTION_INTERVAL_SECONDS
+    next_inspection = last_usage_check + process_loop_observe.INSPECTION_INTERVAL_SECONDS
     # CI失敗の定期確認は巡回の開始直後にも行い、その後は点検と同じ周期で起動する。  # pyfltr: allow-comment
     next_alert_check = last_usage_check
     refresh_call: _BackgroundCall[None] | None = None
@@ -538,11 +539,11 @@ def run_cli_session(
                             )
                         next_refresh = now_monotonic + _schedule.EVALUATE_INTERVAL_SECONDS
                         if now_monotonic >= next_inspection:
-                            _schedule.launch_inspection(cwd)
-                            next_inspection = now_monotonic + _schedule.INSPECTION_INTERVAL_SECONDS
+                            process_loop_checks.launch_inspection(cwd)
+                            next_inspection = now_monotonic + process_loop_observe.INSPECTION_INTERVAL_SECONDS
                         if now_monotonic >= next_alert_check:
-                            _schedule.launch_alert_checks()
-                            next_alert_check = now_monotonic + _schedule.INSPECTION_INTERVAL_SECONDS
+                            process_loop_checks.launch_alert_checks()
+                            next_alert_check = now_monotonic + process_loop_observe.INSPECTION_INTERVAL_SECONDS
                     updated = _last_record_update(identifier, env, started_at, activity)
                     if (
                         orchestrator == "claude"

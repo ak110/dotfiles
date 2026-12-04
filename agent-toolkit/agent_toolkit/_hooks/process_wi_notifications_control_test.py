@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from agent_toolkit._atk.wi import process_loop_control, process_loop_log
+from agent_toolkit._atk.wi import process_loop_control, process_loop_log, process_loop_observe
 from agent_toolkit._common import process_loop_session, session_state
 from agent_toolkit._hooks import posttooluse, process_wi_notifications
 
@@ -103,10 +103,10 @@ def test_native_subagent_does_not_consume_control(capsys):
 def test_schedule_items_reach_the_running_circuit_once(monkeypatch):
     from agent_toolkit._atk.wi import process_loop_schedule  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-    monkeypatch.setattr(process_loop_schedule, "host_version", lambda _engine: None)
+    monkeypatch.setattr(process_loop_observe, "host_version", lambda _engine: None)
     monkeypatch.setattr(process_loop_schedule, "_record_baseline", dict)
-    monkeypatch.setattr(process_loop_schedule, "_configured_repositories", tuple)
-    monkeypatch.setattr(process_loop_schedule, "observe_service_versions", lambda: ("agents_server: 不一致",))
+    monkeypatch.setattr(process_loop_observe, "configured_repositories", tuple)
+    monkeypatch.setattr(process_loop_observe, "observe_service_versions", lambda: ("agents_server: 不一致",))
     assert process_wi_notifications.build_control_notice(_SESSION) is None
     process_loop_schedule.begin_segment(1_000_000.0, supports_rotation=True, engine="claude")
     assert process_wi_notifications.build_control_notice(_SESSION) is None

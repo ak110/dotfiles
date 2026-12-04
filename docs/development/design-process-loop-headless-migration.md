@@ -17,7 +17,7 @@
 | `_hooks/process_wi_notifications*`のうち制御通知と項目の配送 | 629のうち約400（推測） | 会話へ配送する相手がいない |
 | `_hooks/progress_self_check.py`の`report_notice`の経路、`_atk/progress_report.py`の`due_notice` | 約150（推測） | 報告はスケジューラーが組んで送る。`send_report`は残して使う |
 | `_atk/agents_exit_session.py`の交代の部分 | 1,517のうち約300（推測） | 交代が無い。完了時の終了は`completion_exit_gate`が他の会話にも使うので残す |
-| `process_loop_schedule.py`の配送・区間・交代の関数（`pending`、`mark_delivered`、`take_for_launch`、`take_signal`、`has_signal`、`wait_for_signal`、`render`、`delivered_new_work`、`orchestrator_session_id`、`begin_segment`、`claim_payg_probe`、`record_connection_switch`、`launch_inspection`）と`rotate`の項目 | 951と試験656のうち約800（推測） | 残りの観測と`evaluate`は`_atk/loop/observe.py`へ移す |
+| `process_loop_schedule.py`の配送・区間・交代の関数（`pending`、`mark_delivered`、`take_for_launch`、`take_signal`、`has_signal`、`wait_for_signal`、`render`、`delivered_new_work`、`orchestrator_session_id`、`begin_segment`、`claim_payg_probe`、`record_connection_switch`）、`process_loop_checks.py`の`launch_inspection`と`rotate`の項目 | 951と試験656のうち約800（推測） | `process_loop_observe.py`の観測と`evaluate`は`_atk/loop/observe.py`へ移す |
 | `process_loop_log.py`の追加指示の保管、`process_loop_control.py`の`resume`・`resume-cancel`・`rotate`・`wait`・`instruct`・`instruct-cancel` | 約500（推測） | 受付箱の要求に置き換わる |
 | run-skillの`inspect`の作業と`skills/process-loop/references/periodic-inspection.md` | 約120 | 点検の項目（所要超過、停滞、未検収、取りこぼし）は状態機械の滞留の上限とイベントで分かる |
 | `skills/process-loop/references/`の4ファイル | 346（52,383バイト、SKILL.mdを含む） | 統括の手順はコードへ移る。SKILL.mdは下の骨子（約8KB）に書き換える |
@@ -25,7 +25,7 @@
 
 合計の削除は約9,000行（推測、上の実測と推定の和）である。
 足すものは`_atk/loop/`（製品約1,800行、試験約1,200行の見込み）、serveの画面（約400行）、run-skillの`--result-file`（約150行）、`atk lane report`（約200行）である（いずれも見込み）。
-process-wiの手順書のうち統括の工程（`process-wi-all-repos.md`の統括の交代、`lane-receipt.md`の検収）は、選定・検収の判断基準をスキルへ移した後で削る。
+process-wiの手順書のうち統括の工程（`agent-toolkit:process-wi/references/orchestration.md`の統括の交代と検収）は、選定・検収の判断基準をスキルへ移した後で削る。
 削る範囲は、手順書の文書予算を扱うユニットと突き合わせて決める。
 
 ## 実装の順
@@ -112,7 +112,7 @@ description: 常駐スケジューラーが判断を求める時にだけ、atk 
 ### accept
 
 - 計画: WIの完成条件のすべてに計画の手段が対応し、範囲外の変更を含まないこと。
-- 統合準備: 完成条件ごとに実物での確認の証拠があり、独立レビューの指摘がすべて処置され、試験が振る舞いを確かめていること。
+- 統合準備: 完成条件ごとに実物での確認の証拠があり、独立コンテキストレビューの指摘がすべて処置され、試験が振る舞いを確かめていること。
 - reviseの`message`は、担当がそれだけで直せる具体さで、不足ごとに1行で書く。
 - 方針の選択がユーザーの決定を要する時だけescalateにする。
 

@@ -11,6 +11,7 @@ from filelock import FileLock
 
 from agent_toolkit._atk import claude_connection, config, orchestrator, usage_refresh
 from agent_toolkit._atk.wi import (
+    process_loop_checks,
     process_loop_cli_monitor,
     process_loop_linux_supervisor,
     process_loop_log,
@@ -36,7 +37,7 @@ def test_only_unreclaimed_probe_stops_operating_coordinator(tmp_path, monkeypatc
     )
     monkeypatch.setattr(process_loop_schedule, "segment_started_at", lambda: 1.0)
     monkeypatch.setattr(process_loop_schedule, "refresh", lambda *_a, **_kw: [])
-    monkeypatch.setattr(process_loop_schedule, "launch_alert_checks", lambda: 0)
+    monkeypatch.setattr(process_loop_checks, "launch_alert_checks", lambda: 0)
     monkeypatch.setattr(process_loop_schedule, "EVALUATE_INTERVAL_SECONDS", 0)
     monkeypatch.setattr(process_loop_linux_supervisor.LinuxSupervisor, "launch", lambda *_a, **_kw: contextlib.nullcontext())
     monkeypatch.setattr(process_loop_log, "append", lambda event, **fields: diagnostics.append((event, fields)))

@@ -21,11 +21,13 @@ import pytest
 
 from agent_toolkit._atk import claude_connection
 from agent_toolkit._atk.wi import (
+    process_loop_checks,
     process_loop_cli_monitor,
     process_loop_compaction,
     process_loop_control,
     process_loop_linux_supervisor,
     process_loop_log,
+    process_loop_observe,
     process_loop_schedule,
 )
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
@@ -60,9 +62,9 @@ def test_first_version_observation_starts_after_child_launch(tmp_path, monkeypat
     observations = []
     now = time.time()
     monkeypatch.setattr(process_loop_schedule, "_record_baseline", dict)
-    monkeypatch.setattr(process_loop_schedule, "_configured_repositories", tuple)
-    monkeypatch.setattr(process_loop_schedule, "host_version", lambda _engine: None)
-    monkeypatch.setattr(process_loop_schedule, "launch_alert_checks", lambda: 0)
+    monkeypatch.setattr(process_loop_observe, "configured_repositories", tuple)
+    monkeypatch.setattr(process_loop_observe, "host_version", lambda _engine: None)
+    monkeypatch.setattr(process_loop_checks, "launch_alert_checks", lambda: 0)
     background_call = process_loop_cli_monitor._BackgroundCall
 
     def capture_call(function, *args):
@@ -82,7 +84,7 @@ def test_first_version_observation_starts_after_child_launch(tmp_path, monkeypat
         assert allow_response.wait(5)
         return ("隔離した初回版の不一致",)
 
-    monkeypatch.setattr(process_loop_schedule, "observe_service_versions", observe_versions)
+    monkeypatch.setattr(process_loop_observe, "observe_service_versions", observe_versions)
     process_loop_schedule.begin_segment(now, supports_rotation=True, engine="claude")
     assert not checked.is_set()
 

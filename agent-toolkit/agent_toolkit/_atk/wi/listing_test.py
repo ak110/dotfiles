@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config as _config
+from agent_toolkit._atk.wi import lease as _wi_lease
 from agent_toolkit._atk.wi import listing as _wi_listing
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.layout import entry_path
@@ -300,6 +301,7 @@ class TestListMultipleRepos:
         uwi_processing.write_text(
             uwi_processing.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8"
         )
+        _wi_lease.attach([awi_processing, uwi_processing], _wi_lease.acquire(datetime.datetime.now(datetime.UTC), {}))
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as exc_info:

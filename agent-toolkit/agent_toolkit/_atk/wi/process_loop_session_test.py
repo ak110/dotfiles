@@ -11,7 +11,13 @@ import time
 import pytest
 
 from agent_toolkit._atk.wi import process_loop as _process_loop
-from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_log, process_loop_session_argv
+from agent_toolkit._atk.wi import (
+    process_loop_checks,
+    process_loop_cli_monitor,
+    process_loop_log,
+    process_loop_observe,
+    process_loop_session_argv,
+)
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._common import context_policy, process_loop_session
@@ -352,7 +358,7 @@ def test_monitor_refreshes_schedule_and_launches_inspection_while_orchestrator_r
     refreshed: list[float] = []
     inspections: list[pathlib.Path] = []
     monkeypatch.setattr(process_loop_schedule, "EVALUATE_INTERVAL_SECONDS", 0.2)
-    monkeypatch.setattr(process_loop_schedule, "INSPECTION_INTERVAL_SECONDS", 1.5)
+    monkeypatch.setattr(process_loop_observe, "INSPECTION_INTERVAL_SECONDS", 1.5)
     monkeypatch.setattr(process_loop_schedule, "segment_started_at", lambda: 1.0)
 
     def refresh(now: float, *, expected_segment: float) -> None:
@@ -360,14 +366,14 @@ def test_monitor_refreshes_schedule_and_launches_inspection_while_orchestrator_r
         refreshed.append(now)
 
     monkeypatch.setattr(process_loop_schedule, "refresh", refresh)
-    monkeypatch.setattr(process_loop_schedule, "launch_inspection", inspections.append)
+    monkeypatch.setattr(process_loop_checks, "launch_inspection", inspections.append)
     alert_checks: list[float] = []
 
     def launch_alert_checks() -> int:
         alert_checks.append(time.monotonic())
         return 0
 
-    monkeypatch.setattr(process_loop_schedule, "launch_alert_checks", launch_alert_checks)
+    monkeypatch.setattr(process_loop_checks, "launch_alert_checks", launch_alert_checks)
     env = {key: value for key, value in os.environ.items() if not key.startswith("AGENT_TOOLKIT_PROCESS_LOOP")}
     env[process_loop_session.ONCE_ENV] = "1" if once else "0"
     import sys  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
