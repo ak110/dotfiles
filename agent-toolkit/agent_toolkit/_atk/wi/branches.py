@@ -1,6 +1,8 @@
 import argparse
 import pathlib
 from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Literal
 
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import config_repositories as _config_repositories
@@ -13,6 +15,8 @@ from agent_toolkit._git import refs as _git_refs
 KEY = "target_branch"
 
 type Registry = Mapping[str, _config_repositories.BranchSettings]
+type BranchRegistration = Literal["unspecified", "registered", "unregistered", "unconfigured", "unreadable"]
+_UNREADABLE_REGISTRY: Registry = MappingProxyType({})
 
 
 def registry(*, strict: bool = False) -> Registry:
@@ -25,7 +29,7 @@ def registry(*, strict: bool = False) -> Registry:
             f"repository登録を読めないため系統を判定できない: {error}",
             next_action="`atk config repos list`で登録を確認して直す",
         )
-        return {}
+        return _UNREADABLE_REGISTRY
 
 
 def stored(text: str) -> str | None:
@@ -43,12 +47,16 @@ def effective(text: str, repo_id: str | None, branches: Registry) -> str | None:
     return settings.default_branch if settings is not None else None
 
 
-def unregistered(text: str, repo_id: str | None, branches: Registry) -> bool:
+def registration(text: str, repo_id: str | None, branches: Registry) -> BranchRegistration:
     value = stored(text)
     if value is None:
-        return False
+        return "unspecified"
+    if branches is _UNREADABLE_REGISTRY:
+        return "unreadable"
     settings = branches.get(repo_id or "")
-    return settings is None or value not in settings.branches
+    if settings is None:
+        return "unconfigured"
+    return "registered" if value in settings.branches else "unregistered"
 
 
 def matches(text: str, repo_id: str | None, branch: str, branches: Registry) -> bool:

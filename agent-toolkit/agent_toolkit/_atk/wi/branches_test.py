@@ -192,6 +192,35 @@ def test_list_filters_and_shows_branches(
     assert "登録した系統: release, main" in err
 
 
+@pytest.mark.parametrize("read_failure", [False, True])
+def test_unconfirmed_branch_keeps_destination_without_registration_badge(
+    branch_repo: BranchRepository,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    read_failure: bool,
+) -> None:
+    if read_failure:
+
+        def read_registry_failure() -> None:
+            raise ValueError("系統設定の読取失敗")
+
+        monkeypatch.setattr(config, "repository_branch_settings", read_registry_failure)
+    repo = REPO_ID if read_failure else PLAIN_ID
+    _write(branch_repo.notes, "explicit.md", repo, "target_branch: release\n")
+    _write(branch_repo.notes, "legacy.md", repo)
+    worktree = branch_repo.repo if read_failure else branch_repo.plain
+    code, out, err = _list(tmp_path, capsys, f"--target-repo={worktree}", "--jsonl")
+    assert code == 0
+    rows = {row["filename"]: row for row in map(json.loads, out.splitlines())}
+    assert rows["explicit.md"]["target_branch"] == "release"
+    assert rows["explicit.md"]["ready"] is False
+    assert rows["explicit.md"]["blocked_reason"] is None
+    assert rows["legacy.md"]["ready"] is True
+    assert rows["legacy.md"]["blocked_reason"] is None
+    assert ("系統を判定できない" in err) is read_failure
+
+
 @pytest.mark.usefixtures("branch_repo")
 def test_edit_validates_branch_and_drops_target_commit() -> None:
     original = f"---\ntarget_repo: {REPO_ID}\ntarget_branch: main\ntarget_commit: abc\ntype: awi\n---\n\n本文\n"
