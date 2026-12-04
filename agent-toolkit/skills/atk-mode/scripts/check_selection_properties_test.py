@@ -65,6 +65,7 @@ def _add_fault(document: dict, candidates: list[dict], fault: str) -> None:
             document["公開待ち"][name] = [_PRIOR, _OUTSIDE]
             candidates.append({"filename": name, "staleness": {}, "depends_on": [_PRIOR]})
         case "malformed-wait":
+            first["depends_on"] = [_PRIOR]
             document["公開待ち"][name] = {"依存": _PRIOR}
         case "conflicting-prerequisites":
             candidates.append({**first, "prerequisites": [_PRIOR]})
@@ -149,3 +150,49 @@ def test_an_unresolved_projection_never_skips_checks_without_that_input(fault, p
     if fault in {"conflicting-prerequisites", "conflicting-priority"}:
         assert all(result.executed for result in outcomes["wi-bound"])
     assert all(result.executed for result in outcomes["candidate-uniqueness"])
+
+
+_SCOPE_CHECKS = ("wi-scope", "urgent-facts", "wi-prerequisites", "wi-urgent", "wi-bound", "wi-coverage")
+_VALUES = (_PRIOR, "disjoint-a.md", "disjoint-b.md")
+_SOURCES = st.lists(st.sets(st.sampled_from(_VALUES)), min_size=1, max_size=4)
+
+
+@settings(max_examples=70)
+@given(size=_SIZES, sources=_SOURCES, supplied=st.one_of(st.integers(), st.sets(st.sampled_from(_VALUES))))
+@example(size=2, sources=[set()], supplied=42)
+@example(size=2, sources=[{"disjoint-a.md"}, {"disjoint-b.md"}], supplied={_PRIOR})
+@example(size=2, sources=[{"disjoint-b.md"}, {"disjoint-a.md"}], supplied={_PRIOR})
+@example(size=2, sources=[{_PRIOR, "disjoint-a.md"}, {_PRIOR, "disjoint-b.md"}], supplied={_PRIOR})
+def test_scope_checks_project_the_possible_contribution_instead_of_the_raw_wait(size, sources, supplied):
+    document, candidates = _case(size)
+    base = candidates.pop()
+    name = base["filename"]
+    baseline_document = copy.deepcopy(document)
+    baseline_candidates = [*candidates, base]
+    if isinstance(supplied, set):
+        outcomes = {bool(source & supplied) for source in sources}
+        document["公開待ち"][name] = sorted(supplied)
+    else:
+        outcomes = {False, True} if any(sources) else {False}
+        document["公開待ち"][name] = supplied
+    variants = [{**base, "depends_on": sorted(source)} for source in sources]
+    all_diagnostics, observed = _observe(document, candidates + variants)
+    permuted, _ = _observe(document, candidates + list(reversed(variants)))
+    assert all_diagnostics == permuted
+
+    if len(outcomes) == 1:
+        if True in outcomes:
+            assert isinstance(supplied, set)
+            prior = min(sources[0] & supplied)
+            baseline_candidates[-1] = {**base, "depends_on": [prior]}
+            baseline_document["公開待ち"][name] = [prior]
+        _, expected = _observe(baseline_document, baseline_candidates)
+        for key in _SCOPE_CHECKS:
+            assert all(result.executed for result in observed[key]), key
+            assert {message for result in observed[key] for message in result.diagnostics} == {
+                message for result in expected[key] for message in result.diagnostics
+            }, key
+    else:
+        assert any(not result.executed and "候補原本と公開待ち" in result.missing for result in observed["wi-bound"])
+        for key in set(observed) - set(_SCOPE_CHECKS) - {"waiting-second"}:
+            assert all(result.executed for result in observed[key]), key

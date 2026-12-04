@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 
 from agent_toolkit._atk.selection_validation import is_string_list
-from selection_readings import Reading, Resolved, Unresolved, agree, all_values
+from selection_readings import Possibilities, Reading, Resolved, Unresolved, agree, all_values
 
 
 def _dependency_names(value: object, reason: str) -> Reading[tuple[str, ...]]:
@@ -48,8 +48,8 @@ class CandidateInputs:
             for name, group in grouped.items()
         }
         self.wait_sources = {
-            name: agree(
-                [source_dependencies(name, row.get("depends_on", []), row.get("prerequisites", ())) for row in group],
+            name: Possibilities(
+                tuple(source_dependencies(name, row.get("depends_on", []), row.get("prerequisites", ())) for row in group),
                 f"{name}: 重複候補で公開待ちの依存が一致しない",
             )
             for name, group in grouped.items()

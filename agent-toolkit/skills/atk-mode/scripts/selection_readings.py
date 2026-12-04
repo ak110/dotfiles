@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 
@@ -30,3 +30,15 @@ def all_values[T](readings: Mapping[str, Reading[T]]) -> Reading[dict[str, T]]:
     if reasons:
         return Unresolved("・".join(reasons))
     return Resolved({name: reading.value for name, reading in sorted(readings.items()) if isinstance(reading, Resolved)})
+
+
+@dataclass(frozen=True)
+class Possibilities[T]:
+    readings: tuple[Reading[T], ...]
+    conflict: str
+
+    def project[U](self, read: Callable[[Reading[T]], Reading[U]]) -> Reading[U]:
+        return agree([read(value) for value in self.readings], self.conflict)
+
+    def agreement(self) -> Reading[T]:
+        return agree(self.readings, self.conflict)

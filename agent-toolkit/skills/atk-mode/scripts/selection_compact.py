@@ -20,7 +20,7 @@ from selection_contract import (
     check_urgent_order,
 )
 from selection_publication_inputs import publication_input
-from selection_readings import Reading, Resolved, Unresolved, all_values
+from selection_readings import Possibilities, Reading, Resolved, Unresolved, all_values
 
 _LANE_NONE = "なし"
 _STALENESS_KEY = "鮮度"
@@ -255,13 +255,13 @@ def _bound_error(lanes: set[str], merge_targets: set[str], count: int) -> str | 
 
 
 def _candidate_scope(
-    inputs: CandidateInputs, waiting: Reading[dict[str, tuple[str, ...]]], existing: object, names: set[str] | None
+    inputs: CandidateInputs, waiting: Reading[set[str]], existing: object, names: set[str] | None
 ) -> tuple[Reading[set[str]], dict[str, str], set[str]]:
     placed, integrated, handed_off = partition_existing(existing)
     if isinstance(waiting, Unresolved):
         return waiting, placed, integrated
-    relevant = (inputs.names if names is None else inputs.names & names) - waiting.value.keys() - integrated - handed_off
-    satisfied = integrated - waiting.value.keys()
+    relevant = (inputs.names if names is None else inputs.names & names) - waiting.value - integrated - handed_off
+    satisfied = integrated - waiting.value
     if names is None and not waiting.value:
         return Resolved(relevant), placed, satisfied
     prerequisites = all_values({name: inputs.prerequisites[name] for name in relevant})
@@ -478,7 +478,9 @@ def _graph_errors(
 
 
 def publication_waits(waiting: object, dependencies: Mapping[str, tuple[object, Sequence[str]]]) -> dict[str, list[str]]:
-    sources = {name: source_dependencies(name, raw, internal) for name, (raw, internal) in dependencies.items()}
+    sources = {
+        name: Possibilities((source_dependencies(name, raw, internal),), "") for name, (raw, internal) in dependencies.items()
+    }
     checks, _ = publication_input(waiting, sources)
     errors = CheckRun().evaluate(checks)
     if errors:
