@@ -20,6 +20,7 @@ import pytest
 from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
+    codex_spawn_diagnostics,
     mcp_tools,
     plugin_root,
     service,
@@ -545,7 +546,18 @@ async def _disconnect(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -
     await coordinator.disconnect("conn-1")
 
 
+async def _record_spawn(_tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(codex_spawn_diagnostics.ENV, "1")
+    info = Mock()
+    monkeypatch.setattr(codex_spawn_diagnostics._LOG, "info", info)
+    observe = codex_spawn_diagnostics.observe("weekly_usage")
+    assert observe is not None
+    observe(_REUSED_PID)
+    info.assert_called_once_with("codex_query_spawn operation=%s child=unavailable pid=%d", "weekly_usage", _REUSED_PID)
+
+
 DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch], Awaitable[None]]] = {
+    "codex_spawn_diagnostics.observe.record": _record_spawn,
     "service_coordinator.ServiceCoordinator.publish": _publish,
     "service_coordinator.ServiceCoordinator._commit": _commit,
     "service_coordinator.ServiceCoordinator._deferred": _deferred,
@@ -567,7 +579,7 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
 
 @pytest.mark.parametrize("caller", sorted(DENIED_GENERATION_SCENES))
 @pytest.mark.asyncio
-async def test_callers_treat_denied_query_of_reused_pid_as_exited_generation(
+async def test_callers_handle_denied_query_of_reused_pid(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caller: str
 ) -> None:
     _deny_reused_pid(monkeypatch)

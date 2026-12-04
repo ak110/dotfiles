@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import service_forward_link, service_rpc, service_transport
+from agent_toolkit._agents_server import codex_spawn_diagnostics, service_forward_link, service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import (
     delegated_session,
@@ -237,6 +237,7 @@ def ensure_service(
                     "XDG_CONFIG_HOME",
                     "XDG_CACHE_HOME",
                     "XDG_DATA_HOME",
+                    codex_spawn_diagnostics.ENV,
                     plugin_environment.RUNTIME_DATA_ENV,
                     "CLAUDE_PLUGIN_DATA",
                     "PLUGIN_DATA",
