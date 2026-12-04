@@ -103,7 +103,7 @@ class Event:
     body: EventBody     # kindで判別する下の和型
 
 EventBody = (
-    TriggerObserved     # kind="trigger" {item: Item}。evaluate()の項目
+    Observed            # kind="observed" {queue, notices}。前回から変わった時だけ。新着とマージ用AWIの契機は同じ畳み込みで起こす
     | RequestReceived   # kind="request" {request: Request}
     | LaneReported      # kind="lane_report" {lane_id, report: LaneReport}
     | LaneSessionEnded  # kind="lane_session" {lane_id, session_id, turn_seq, terminal: bool}
@@ -115,15 +115,13 @@ EventBody = (
 
 ```python
 class LanePhase(StrEnum):
-    ALLOCATED = "allocated"                    # 選定済み
     LAUNCHING = "launching"                    # リース取得・lane create・担当の起動中
     PLANNING = "planning"
     PLAN_REVIEW = "plan_review"                # 計画の検収判断中
     IMPLEMENTING = "implementing"
     INTEGRATION_REVIEW = "integration_review"  # 統合準備の検収判断中、または統合枠待ち
     INTEGRATING = "integrating"                # 統合許可を送った
-    CLOSING = "closing"                        # 担当の停止・WIの確定・lane delete中
-    CLOSED = "closed"
+    CLOSING = "closing"                        # 担当の停止・WIの確定・lane delete中。終えたら状態から外す
     ESCALATED = "escalated"                    # ユーザーの処置待ち
 
 @dataclass(frozen=True)
@@ -139,6 +137,7 @@ class Lane:
     attempts: int                   # 同じ相での担当の起動し直しの回数
     last_report: LaneReport | None
     accepted: bool                  # INTEGRATION_REVIEWで検収に合格し統合枠を待つ
+    generation: int                 # 相に入るたびに1増える。レーンへの判断はこの値に結び付き、相が進むと失効する
 
 @dataclass(frozen=True)
 class LoopState:
@@ -148,11 +147,11 @@ class LoopState:
     selection_paused: bool
     last_seq: int
     lanes: Mapping[str, Lane]
-    judgments: Mapping[str, PendingJudgment]   # {judgment_id, kind, subject, attempt, run_id, started_at}
+    judgments: Mapping[str, PendingJudgment]   # {judgment_id, kind, subject, attempt, started_at, lane_generation}
     requests: Mapping[str, Request]            # 処置を返していない要求
     publications: Mapping[str, PublicationState]  # リポジトリごとの公開の相
     capacity: Capacity
-    seen_triggers: frozenset[str]              # 処理済みのItem.id
+    launched_merges: tuple[str, ...]           # レーンを作ったマージ用AWI。キューから消えたら外す
     inflight: Mapping[str, Effect]             # 開始して終了を記録していない作用
     last_report_at: float
 ```

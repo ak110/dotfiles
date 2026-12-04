@@ -20,21 +20,8 @@ _ERRORS = (OSError, ValueError, ActionableError)
 
 def observe(now: float, version_mismatches: tuple[str, ...]) -> m.Observed:
     queue = read_queue()
-    merges = tuple(
-        m.Item(
-            id=f"merge:{row.file}",
-            kind="merge",
-            target=row.repo,
-            text=f"取り込み前のマージ用AWI {row.file}（{row.repo}）",
-        )
-        for row in queue.rows
-        if row.merge_branch and row.state == WI_STATE_INBOX
-    )
-    items, problems = _repository_items(now, version_mismatches)
-    return m.Observed(
-        queue=queue.model_copy(update={"problems": (*queue.problems, *problems)}),
-        items=(*items, *merges),
-    )
+    notices, problems = _repository_items(now, version_mismatches)
+    return m.Observed(queue=queue.model_copy(update={"problems": (*queue.problems, *problems)}), notices=notices)
 
 
 def read_queue() -> m.QueueSnapshot:

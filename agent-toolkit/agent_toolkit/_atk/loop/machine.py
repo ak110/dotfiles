@@ -23,8 +23,6 @@ SELECT_INTERVAL_SECONDS = 3600
 ATTEMPTS = 2
 COMMENT_SLOTS = 2
 _RECENT = 50
-_NOTICE_KINDS = frozenset({"publish", "publication_check", "release_check", "version_mismatch"})
-_TRIGGER_KINDS = frozenset({"new_work", "merge"})
 
 
 @dataclasses.dataclass(frozen=True)
@@ -42,29 +40,15 @@ def step(state: m.LoopState, event: m.Event) -> Transition:
 
 def due(state: m.LoopState, now: float, observed: m.Observed | None, *, report_interval: float) -> list[tuple[str, Any]]:
     events: list[tuple[str, Any]] = []
-    if observed is not None:
-        if observed.queue != state.queue or _notices(observed).keys() != state.notices.keys():
-            events.append((f"observed:{state.last_seq}", observed))
-        seen = set(state.seen_triggers)
-        if state.queue is not None:
-            before = {row.file for row in state.queue.ready()}
-            events.extend(
-                (f"trigger:new_work:{row.file}:{state.last_seq}", m.TriggerObserved(item=_new_work(row)))
-                for row in observed.queue.ready()
-                if row.file not in before and f"new_work:{row.file}" not in seen
-            )
-        events.extend(
-            (f"trigger:{item.id}:{state.last_seq}", m.TriggerObserved(item=item))
-            for item in _trigger_items(observed)
-            if item.id not in seen
-        )
+    if observed is not None and (observed.queue != state.queue or _notices(observed).keys() != state.notices.keys()):
+        events.append((f"observed:{state.last_seq}", observed))
     if state.mode != "stopped" and now - state.last_report_at >= report_interval:
         report_id = report_id_at(now)
         events.append((f"report:{report_id}", m.ClockTick(purpose="report", subject=report_id)))
     if state.mode == "running" and not state.selection_paused and now - state.last_select_at >= SELECT_INTERVAL_SECONDS:
         events.append((f"select:{int(now // SELECT_INTERVAL_SECONDS)}", m.ClockTick(purpose="select")))
     events.extend(
-        (f"overdue:{lane.lane_id}:{lane.phase_since}", m.ClockTick(purpose="overdue", subject=lane.lane_id))
+        (f"overdue:{lane.lane_id}:{lane.generation}", m.ClockTick(purpose="overdue", subject=lane.lane_id))
         for lane in state.lanes.values()
         if lane.phase in m.WORKING_PHASES and not lane.overdue_judged and now - lane.phase_since > PHASE_LIMIT_SECONDS
     )
@@ -102,15 +86,11 @@ def machine_checks(report: m.LaneReport, facts: m.ReportFacts) -> m.MachineCheck
 
 
 def _notices(observed: m.Observed) -> dict[str, m.Item]:
-    return {item.id: item for item in observed.items if item.kind in _NOTICE_KINDS}
+    return {item.id: item for item in observed.notices}
 
 
-def _trigger_items(observed: m.Observed) -> tuple[m.Item, ...]:
-    return tuple(item for item in observed.items if item.kind in _TRIGGER_KINDS)
-
-
-def _new_work(row: m.QueueRow) -> m.Item:
-    return m.Item(id=f"new_work:{row.file}", kind="new_work", target=row.repo, text=row.summary)
+def _merges(queue: m.QueueSnapshot | None) -> tuple[m.QueueRow, ...]:
+    return tuple(row for row in (queue.rows if queue else ()) if row.merge_branch and row.state == "inbox")
 
 
 def _slug(value: str) -> str:
@@ -139,11 +119,26 @@ class _Work:
         self.update(lanes={**self.state.lanes, lane.lane_id: lane})
 
     def move(self, lane: m.Lane, phase: m.LanePhase, **fields: object) -> m.Lane:
+        generation = lane.generation + 1
         moved = lane.model_copy(
-            update={"phase": phase, "phase_since": self.now, "attempts": 0, "overdue_judged": False, **fields}
+            update={
+                "phase": phase,
+                "phase_since": self.now,
+                "attempts": 0,
+                "overdue_judged": False,
+                "generation": generation,
+                **fields,
+            }
         )
         self.put_lane(moved)
+        for pending in [j for j in self.state.judgments.values() if j.subject == lane.lane_id]:
+            if pending.lane_generation != generation:
+                self.expire(pending)
         return moved
+
+    def expire(self, pending: m.PendingJudgment) -> None:
+        self.update(judgments={key: value for key, value in self.state.judgments.items() if key != pending.judgment_id})
+        self.decide(pending, "stale", "レーンの相が進んだため、前の相への判断を捨てた")
 
     def selectable(self) -> bool:
         return self.state.mode == "running" and not self.state.selection_paused
@@ -174,8 +169,15 @@ class _Work:
     def judge(self, kind: m.JudgmentKind, subject: str, build: Callable[[str], Any], *, attempt: int = 1) -> None:
         judgment_id = f"{kind}-{_slug(subject)}-{self.event.seq}-{attempt}"
         source = build(judgment_id)
+        lane = self.state.lanes.get(subject)
         pending = m.PendingJudgment(
-            judgment_id=judgment_id, kind=kind, subject=subject, attempt=attempt, started_at=self.now, input=source
+            judgment_id=judgment_id,
+            kind=kind,
+            subject=subject,
+            attempt=attempt,
+            started_at=self.now,
+            input=source,
+            lane_generation=lane.generation if lane else None,
         )
         self.update(judgments={**self.state.judgments, judgment_id: pending})
         self.emit(lambda effect_id: m.StartJudgment(effect_id=effect_id, attempt=attempt, input=source))
@@ -313,14 +315,25 @@ class _Work:
 
             self.judge("comment", request.request_id, build)
 
+    def launch_merges(self) -> None:
+        if not self.selectable():
+            return
+        held = {wi for lane in self.state.lanes.values() for wi in lane.wis} | set(self.state.launched_merges)
+        for row in _merges(self.state.queue):
+            if row.file not in held:
+                self.update(launched_merges=(*self.state.launched_merges, row.file))
+                self.create_lane(row.repo, (row.file,))
+
     def settle(self) -> None:
         lanes = self.state.lanes.values()
-        busy = {lane.repo for lane in lanes if lane.phase is m.LanePhase.INTEGRATING}
-        waiting = sorted((lane for lane in lanes if lane.accepted), key=lambda lane: lane.phase_since)
-        for lane in waiting:
-            if lane.repo not in busy:
-                busy.add(lane.repo)
-                self.send(self.move(lane, m.LanePhase.INTEGRATING, accepted=False), "統合許可", "統合を許可する")
+        if self.state.mode == "running":
+            busy = {lane.repo for lane in lanes if lane.phase is m.LanePhase.INTEGRATING}
+            waiting = sorted((lane for lane in lanes if lane.accepted), key=lambda lane: lane.phase_since)
+            for lane in waiting:
+                if lane.repo not in busy:
+                    busy.add(lane.repo)
+                    self.send(self.move(lane, m.LanePhase.INTEGRATING, accepted=False), "統合許可", "統合を許可する")
+        self.launch_merges()
         self.start_comments()
         if self.state.mode == "draining" and not any(
             lane.phase in (m.LanePhase.INTEGRATING, m.LanePhase.CLOSING) for lane in lanes
@@ -339,21 +352,14 @@ def _run_started(work: _Work, body: m.RunStarted) -> None:
 
 
 def _observed(work: _Work, body: m.Observed) -> None:
-    current = {item.id for item in body.items} | {f"new_work:{row.file}" for row in body.queue.ready()}
+    before = work.state.queue
+    merges = {row.file for row in _merges(body.queue)}
     work.update(
         queue=body.queue,
         notices=_notices(body),
-        seen_triggers=tuple(sorted(set(work.state.seen_triggers) & current)),
+        launched_merges=tuple(name for name in work.state.launched_merges if name in merges),
     )
-
-
-def _trigger(work: _Work, body: m.TriggerObserved) -> None:
-    work.update(seen_triggers=tuple(sorted({*work.state.seen_triggers, body.item.id})))
-    if body.item.kind == "merge" and work.selectable():
-        name = body.item.id.removeprefix("merge:")
-        if not any(name in lane.wis for lane in work.state.lanes.values()):
-            work.create_lane(body.item.target, (name,))
-    elif body.item.kind == "new_work":
+    if before is not None and {row.file for row in body.queue.ready()} - {row.file for row in before.ready()}:
         work.maybe_select()
 
 
@@ -427,6 +433,10 @@ def _lane_session(work: _Work, body: m.LaneSessionEnded) -> None:
 def _judgment(work: _Work, body: m.JudgmentFinished) -> None:
     pending = work.state.judgments.get(body.judgment_id)
     if pending is None:
+        return
+    lane = work.state.lanes.get(pending.subject)
+    if pending.lane_generation is not None and (lane is None or lane.generation != pending.lane_generation):
+        work.expire(pending)
         return
     work.update(judgments={key: value for key, value in work.state.judgments.items() if key != body.judgment_id})
     result = None
@@ -574,7 +584,6 @@ def _lane_effect_ok(work: _Work, lane: m.Lane, effect: Any, detail: str) -> None
 _HANDLERS: dict[str, Callable[[_Work, Any], None]] = {
     "run_started": _run_started,
     "observed": _observed,
-    "trigger": _trigger,
     "clock": _clock,
     "request": _request,
     "lane_report": _lane_report,

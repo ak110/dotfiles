@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pathlib
 
+from agent_toolkit._atk.loop import machine, reports
 from agent_toolkit._atk.loop import model as m
-from agent_toolkit._atk.loop import reports
 from agent_toolkit._atk.loop import store as loop_store
 
 NOW = 1_800_000_000.0
@@ -49,16 +49,47 @@ def test_copy_behind_the_record_catches_up_and_torn_tail_is_dropped(tmp_path: pa
     assert reopened.record("report:r-2", m.ClockTick(purpose="report", subject="r-2")) is not None
 
 
-def test_rotation_keeps_the_state_and_the_idempotency_keys(tmp_path: pathlib.Path, monkeypatch) -> None:
+def test_idempotency_keys_survive_repeated_rotation_until_the_retention_ends(tmp_path: pathlib.Path, monkeypatch) -> None:
     monkeypatch.setattr(loop_store, "ROTATE_BYTES", 1)
     store = loop_store.Store(tmp_path)
     _fill(store)
-    assert store.rotate()
+    assert store.rotate(NOW)
+    store.record("report:r-2", m.ClockTick(purpose="report", subject="r-2"), at=NOW + 60)
+    assert store.rotate(NOW + 60)
     expected = store.state
     reopened = loop_store.Store(tmp_path)
     assert reopened.state == expected
-    assert reopened.record("report:r-1", m.ClockTick(purpose="report", subject="r-1")) is None
-    assert list(tmp_path.glob("events-*.jsonl"))
+    again = m.RequestReceived(request=m.Request(request_id="q1", at=NOW, kind="abort", origin="user", channel="cli"))
+    assert reopened.record("request:q1", again) is None
+    assert len(list(tmp_path.glob("events-*.jsonl"))) == 2
+    later = NOW + loop_store.KEEP_SECONDS + 30
+    reopened.record("report:r-3", m.ClockTick(purpose="report", subject="r-3"), at=later)
+    assert reopened.rotate(later)
+    assert sorted(loop_store.Store(tmp_path).keys) == ["report:r-2", "report:r-3"]
+
+
+def test_new_work_observed_before_a_crash_is_judged_once_after_restart(tmp_path: pathlib.Path) -> None:
+    def queue(*names: str) -> m.Observed:
+        rows = tuple(
+            m.QueueRow(file=name, repo="r", type="AWI", state="inbox", ready=True, priority="normal", summary=name)
+            for name in names
+        )
+        return m.Observed(queue=m.QueueSnapshot(rows=rows), notices=())
+
+    never = 1e12
+    store = loop_store.Store(tmp_path)
+    store.record("run:1", m.RunStarted(scheduler_id="s", pid=1, version="1", selection=True), at=NOW)
+    store.record("select:0", m.ClockTick(purpose="select"), at=NOW)
+    store.record("observed:0", queue("a.md"), at=NOW)
+    store.snapshot()
+    assert not store.state.outbox
+    [(key, body)] = machine.due(store.state, NOW + 60, queue("a.md", "b.md"), report_interval=never)
+    store.record(key, body, at=NOW + 60)
+    reopened = loop_store.Store(tmp_path)
+    [started] = reopened.state.outbox.values()
+    assert isinstance(started, m.StartJudgment) and isinstance(started.input, m.SelectInput)
+    assert [row.file for row in started.input.queue] == ["a.md", "b.md"]
+    assert machine.due(reopened.state, NOW + 61, queue("a.md", "b.md"), report_interval=never) == []
 
 
 def test_inbox_requests_are_taken_once_and_broken_files_are_set_aside(tmp_path: pathlib.Path) -> None:

@@ -77,7 +77,11 @@ def print_status() -> None:
         print(f"常駐スケジューラー: 稼働中（PID {pid}、最後の周期 {last}、バージョン {version}）")
     else:
         print("常駐スケジューラー: 停止")
-    store = loop_store.Store(directory, writer=False)
+    try:
+        store = loop_store.Store(directory, writer=False)
+    except (OSError, ValueError) as error:
+        print(f"常駐スケジューラーの記録を読めない: {error}")
+        return
     state = store.state
     print(
         f"状態: {state.mode}、選定{'停止中' if state.selection_paused else '稼働'}、レーン{len(state.lanes)}本、"

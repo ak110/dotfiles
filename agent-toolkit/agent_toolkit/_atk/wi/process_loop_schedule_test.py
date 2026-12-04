@@ -741,3 +741,13 @@ def test_public_wait_and_instruct_body_file(tmp_path, capsys):
     assert "レーンの返却が未検収" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="1"):
         atk.main(["wi", "process-loop", "instruct", "本文", "--body-file", str(body)], home=tmp_path)
+
+
+def test_publication_check_identity_follows_the_reason_and_not_the_clock() -> None:
+    def notice(problem: str, now: float) -> str:
+        observation = process_loop_schedule.RepositoryObservation("repo", publication_problem=problem)
+        [item] = process_loop_schedule.evaluate(now, process_loop_schedule.Context(_START, False, (observation,)))
+        return item.id
+
+    assert notice("追跡先が無い", _START) == notice("追跡先が無い", _START + 3600)
+    assert notice("追跡先が無い", _START) != notice("履歴を取得できない", _START)
