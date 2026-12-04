@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import itertools
 import json
 import pathlib
 import time
@@ -19,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import service_forward, service_transport
+from agent_toolkit._agents_server import service_forward, service_forward_link, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import runtime_environment
 
@@ -193,7 +194,7 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
 
         world.gate("forwarder.process-exit", exited_or_replaced)
 
-    bridge = service_forward._Forwarder(runtime_environment.CallerContext({}, tmp_path))
+    bridge = service_forward_link.Forwarder(runtime_environment.CallerContext({}, tmp_path))
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(bridge, "output", lambda _message: None)
         for thread in (bridge.reader, bridge.watchdog):
@@ -219,7 +220,7 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
         patch.setattr(bridge, "attach", attach)
         patch.setattr(bridge, "detach", lambda _peer: None)
         patch.setattr(bridge, "receive", receive)
-        patch.setattr(service_forward, "_Forwarder", lambda _caller: bridge)
+        patch.setattr(service_forward_link, "Forwarder", lambda _caller: bridge)
         patch.setattr(service_forward, "code_identity", lambda _root, _directory: ("A", _VERSION))
         patch.setattr(service_forward.plugin_environment, "prepared_python", lambda *_args: None)
         patch.setattr(service_forward, "_launch_service", launch)
@@ -310,3 +311,37 @@ def test_reconnect_reaches_published_generation_and_recovers_from_closed_one(sce
     print(scenario, json.dumps(result, ensure_ascii=False))
     assert not result["counterexamples"], result
     assert result["runs"] > 1
+
+
+@pytest.mark.parametrize(
+    "events",
+    [
+        events
+        for events in itertools.permutations(("master", "reserve", "publish", "connect"))
+        if events.index("master") < events.index("reserve") < events.index("publish")
+    ],
+)
+def test_pending_update_and_ordinary_reconnect_keep_one_current_generation(events, tmp_path: pathlib.Path) -> None:
+    registry = GenerationRegistry(tmp_path)
+    release = "2.340.0"
+    develop = "2.340.0.11109"
+    registry.reserve("old", tmp_path, release)
+    registry.publish("old", endpoint="old", process="old")
+    pending = registry.reserve("develop", tmp_path, develop)
+    registry.reserve("master", tmp_path, release)
+    expected = "old"
+    for event in events:
+        if event == "master":
+            expected = "master"
+            assert registry.publish("master", endpoint="master", process="master")["generation"] == expected
+        elif event == "reserve":
+            retried = registry.reserve("develop", tmp_path, develop, for_update=True)
+            assert retried["epoch"] > pending["epoch"]
+            assert not retried["ready"]
+        elif event == "publish":
+            expected = "develop"
+            assert registry.publish("develop", endpoint="develop", process="develop")["generation"] == expected
+        else:
+            assert registry.reserve(expected, tmp_path, develop if expected == "develop" else release)["generation"] == expected
+        current = registry.current()
+        assert current is not None and current["generation"] == expected

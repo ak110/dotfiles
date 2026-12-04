@@ -1,15 +1,17 @@
 ---
-verified-digest: 9c01a05cd47ce31f89a6b82d37ec55c183d8e7fddc9b1dc3ab657c7432da76f0
+verified-digest: 25daa559bc79e6cb60ff72a273b265286306ff371f7340073c4b3c5767150c92
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
   agents_serverのMCP転送プロセスの再接続（`agent-toolkit/agent_toolkit/_agents_server/service_forward.py`の
-  `forward`の再接続と接続前の再試行、`ensure_service`の予約・起動ロック・起動）と、
+  `forward`の再接続と接続前の再試行、`ensure_service`の予約・起動ロック・起動、
+  `service_forward_link.py`の接続確立・終了）と、
   `service_generations.py`の`GenerationRegistry`の`reserve`・`publish`・`retire`の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、受付世代の公開・退役・接続口の閉鎖・終了・起動ロックの全ての順序で、
   退役した旧コードの再予約と、接続口を閉じた公開先からの復旧の失敗が起きないかを確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_agents_server/service_forward.py
+  - agent-toolkit/agent_toolkit/_agents_server/service_forward_link.py
   - agent-toolkit/agent_toolkit/_agents_server/service_generations.py
   - agent-toolkit/agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py
 ---
@@ -27,6 +29,8 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 ```
 
 - 6シナリオで合計200通りを列挙する。
+  このほか、別系統が先に公開された後の更新候補の再予約・公開の前後に、通常接続の索引予約を入れた4通りを検査する。
+  この4通りは、再予約だけでは共有受付が変わらず、通常側の予約も受付を戻さないことを確かめる索引の検査で、MCPの接続を起動しない。
   通常の試験（`make test`、CI）にも全件で入る。
 - 出力はシナリオごとに、順序の数、所要、終了コードと起動の回数の分布、違反した性質と最初の反例（手順の列）である。
 

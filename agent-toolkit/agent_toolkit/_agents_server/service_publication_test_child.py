@@ -12,7 +12,7 @@ from mcp.types import CallToolRequestParams
 
 from agent_toolkit._agents_server import mcp_tools, service, service_io, service_transport, state, turn_state
 from agent_toolkit._agents_server.service_claude_io import SdkResource
-from agent_toolkit._common import runtime_environment
+from agent_toolkit._common import runtime_environment, session_registry
 
 directory, parent, session_id, turn, failure, finish, mode = sys.argv[1:]
 directory, failure, finish = pathlib.Path(directory), pathlib.Path(failure), pathlib.Path(finish)
@@ -80,6 +80,16 @@ async def main():
             await serving
         await asyncio.sleep(0.01)
     coordinator = managers.before_controls.__self__
+    if mode == "move_refused":
+        async def owned_call(*_args):
+            return {"move_required": True}
+
+        async def move(identifier):
+            assert identifier == session_id
+            raise ConnectionRefusedError("試験で注入した移譲先の接続拒否")
+
+        coordinator.owned_call = owned_call
+        coordinator.move = move
     if mode == "delay_response":
         commit = coordinator.commit_update
 
@@ -99,6 +109,11 @@ async def main():
                 turn_end=turn_state.TurnEnd[turn],
                 publish_registry=True,
             )
+            if mode == "move_refused":
+                session.status = "running"
+                session.announced = True
+                session.turn_seq = 1
+                session.record_turn_started("test-turn")
             if mode == "raw":
                 async def close():
                     if not pathlib.Path("allow-close").exists():
@@ -125,6 +140,16 @@ async def main():
 
                 manager._backend("codex").send_message = steer
             await manager.save_control_state()
+            if mode == "move_refused":
+                session_registry.publish(
+                    session_id,
+                    state=session_registry.PublicationState.from_status("running", result_available=False),
+                    engine="codex",
+                    cwd=str(pathlib.Path.cwd()),
+                    turn_seq=1,
+                    owner_root_session_id=parent,
+                    state_root=directory.parent.parent,
+                )
     if mode in {"hold_turn", "observe_delivered", "legacy_observation"}:
         await hold_turn(coordinator)
     while not finish.exists() and not serving.done():

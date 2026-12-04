@@ -551,6 +551,8 @@ def register_session_tools(
             "過去に中断したturnがあるsessionは、再開・解放の後も`interrupted_turns`へturn番号・理由・`diagnostics`の組を返す。\n"
             "`verbose=True`はengine、model、effort、開始・更新時刻、turn番号および解決可能なroot sessionも加える。\n"
             "`queried_server_instance`は照会を受け付けたサーバーの起動単位、`owner_server_instance`は所有サーバーの起動単位を示す。\n"
+            "正規の引き取り後も旧世代への移譲が必要な場合、照合できた登録簿の状態を`status_source: registry`で返す。\n"
+            "この時の`updated_at`は登録簿の保存時刻で、照会の現在時刻でも実行所有の移譲完了でもない。\n"
             "終了済みなら登録簿に残る最後の所有者を示し、識別できない値はnullとする。生存確認には`list`の世代一覧も使う。\n"
             "終了時の結果本文は返さないため、受領には`atk agents wait`を使う。"
         ),
