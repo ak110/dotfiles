@@ -44,7 +44,7 @@ from session_review_prepare_candidates import (
     _similar_records,
     is_mandatory,
 )
-from session_review_prepare_conversation import _CONVERSATION_MAX_BYTES, _conversation_document
+from session_review_prepare_conversation import _CONVERSATION_MAX_BYTES, UTTERANCES_FILENAME, _conversation_document
 from session_review_prepare_failures import _select_repeated_failures
 from session_review_prepare_stats import _stats_document
 from session_review_prepare_text import _clip_utf8, _comparison_document, _parse_jsonl, _read_jsonl
@@ -527,8 +527,8 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         (item.get("record") for item in timeline if item.get("kind") == "record-provenance" and item.get("role") == "main"),
         None,
     )
-    conversation_text = (
-        None
+    conversation_text, utterances, inline_over_budget = (
+        (None, None, 0)
         if args.conversation_window or args.conversation_digest
         else _conversation_document(
             [*conversation, *(event for event in timeline if event.get("fork_lines"))],
@@ -566,6 +566,12 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
     except ValueError as error:
         return _missing("bundle", str(error))
     conversation_path.write_text(conversation_text, encoding="utf-8", newline="\n")
+    utterances_path = work_dir / UTTERANCES_FILENAME
+    if utterances is not None:
+        utterances_path.write_text(utterances, encoding="utf-8", newline="\n")
+    elif not (args.conversation_window or args.conversation_digest):
+        utterances_path.unlink(missing_ok=True)
+    conversation_utterances_path = str(utterances_path) if utterances is not None else None
     conversation_bytes = len(conversation_text.encode("utf-8"))
     if args.conversation_only or args.conversation_window or args.conversation_digest:
         print(
@@ -573,8 +579,10 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
                 {
                     "work_dir": str(work_dir),
                     "conversation_path": str(conversation_path),
+                    "conversation_utterances_path": conversation_utterances_path,
                     "conversation_utf8_bytes": conversation_bytes,
                     "conversation_over_budget_bytes": max(0, conversation_bytes - conversation_limit),
+                    "conversation_inline_over_budget_bytes": inline_over_budget,
                     "conversation_limit_bytes": conversation_limit,
                     "conversation_window": conversation_window,
                     "unconfirmed_scope": unresolved,
@@ -695,8 +703,10 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         },
         "work_dir": str(work_dir),
         "conversation_path": str(conversation_path),
+        "conversation_utterances_path": conversation_utterances_path,
         "conversation_utf8_bytes": conversation_bytes,
         "conversation_over_budget_bytes": max(0, conversation_bytes - conversation_limit),
+        "conversation_inline_over_budget_bytes": inline_over_budget,
         "conversation_limit_bytes": conversation_limit,
         "conversation_window": conversation_window,
         "comparison_materials_path": str(comparison_path),

@@ -58,8 +58,24 @@ def test_prepare_preserves_main_utterances_over_budget(tmp_path, capsys):
     assert prepare.main(["--transcript", str(transcript), "--work-dir", str(_work_dir(tmp_path))], now=_FIXED_NOW) == 0
     record = json.loads(capsys.readouterr().out)
     conversation = pathlib.Path(record["conversation_path"]).read_text(encoding="utf-8")
-    assert user in conversation and reply in conversation
-    assert record["conversation_over_budget_bytes"] == len(conversation.encode("utf-8")) - 100_000 > 0
+    full_path = pathlib.Path(record["conversation_utterances_path"])
+    full = full_path.read_text(encoding="utf-8")
+    assert f"]({full_path.name})" in conversation
+    assert full.index(user) < full.index(reply)
+    assert len(conversation.encode("utf-8")) <= 100_000 < len(full.encode("utf-8"))
+    assert record["conversation_over_budget_bytes"] == 0
+    assert record["conversation_inline_over_budget_bytes"] > 0
+    assert user not in conversation and reply not in conversation
+
+    support.write_jsonl(transcript, [support.timestamped_entry("2026-10-19T00:00:00Z", "短い発話")])
+    assert (
+        prepare.main(["--transcript", str(transcript), "--work-dir", record["work_dir"], "--conversation-only"], now=_FIXED_NOW)
+        == 0
+    )
+    next_record = json.loads(capsys.readouterr().out)
+    assert next_record["conversation_utterances_path"] is None
+    assert next_record["conversation_inline_over_budget_bytes"] == 0
+    assert not full_path.exists()
 
 
 def test_prepare_writes_conversation_candidates_and_stats_without_queue_changes(
