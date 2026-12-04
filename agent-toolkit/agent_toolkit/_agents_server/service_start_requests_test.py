@@ -126,10 +126,10 @@ async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, 
     submit = CallToolRequestParams(name="start_submit", arguments={"request_id": request_id, "arguments": arguments})
     acknowledge = asyncio.Event()
 
-    async def delayed_reserve(function, *args):
+    async def delayed_reserve(function, *args, **kwargs):
         if function.__name__ == "_reserve":
             await acknowledge.wait()
-        return function(*args)
+        return function(*args, **kwargs)
 
     monkeypatch.setattr(service_start_requests, "run_file_operation", delayed_reserve)
     receipt = asyncio.create_task(requests.call("owner", submit, start))
@@ -165,6 +165,39 @@ async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, 
         else:
             assert result["request_status"] == "failed"
             assert result["diagnostics"] == ["起動しませんでした"]
+    finally:
+        await requests.close()
+
+
+@pytest.mark.asyncio
+async def test_closed_admission_keeps_an_accepted_request_but_does_not_reserve_another(tmp_path):
+    requests = service_start_requests.StartRequests(tmp_path, "live")
+    start_called = asyncio.Event()
+    request_id = str(uuid.uuid4())
+    submit = CallToolRequestParams(
+        name="start_submit", arguments={"request_id": request_id, "arguments": {"cwd": str(tmp_path)}}
+    )
+
+    async def start(_params):
+        assert not start_called.is_set()
+        start_called.set()
+        return CallToolResult(content=[], structured_content={"session_id": "child"})
+
+    def refuse():
+        raise ActionableError("新規受付を停止しています", next_action="現在の受付先から起動する")
+
+    try:
+        await requests.call("owner", submit, start)
+        await asyncio.gather(*requests.tasks)
+        assert start_called.is_set()
+        replay = await requests.call("owner", submit, start, admit=refuse)
+        assert replay.structured_content["request_status"] == "started"
+        new_id = str(uuid.uuid4())
+        new = submit.model_copy(update={"arguments": {"request_id": new_id, "arguments": {"cwd": str(tmp_path)}}})
+        with pytest.raises(ActionableError, match="新規受付を停止"):
+            await requests.call("owner", new, start, admit=refuse)
+        query = CallToolRequestParams(name="start_status", arguments={"request_id": new_id})
+        assert (await requests.call("owner", query, start, admit=refuse)).structured_content["request_status"] == "not_found"
     finally:
         await requests.close()
 

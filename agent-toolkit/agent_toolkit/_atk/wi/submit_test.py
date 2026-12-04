@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -31,7 +32,6 @@ _REQUEST: dict[str, Any] = {
 }
 
 _ENGINE = """\
-#!{python}
 import datetime, json, os, pathlib, re, sys
 if "availability-probe" in sys.argv[-1]:
     print(json.dumps({{"type": "result", "is_error": False}}))
@@ -77,6 +77,13 @@ add.add_entries(notes, messages=[report_body + result.model_dump_json()],
     entry_type="uwi", scope=submit.SKILL, question_type="report")
 print(json.dumps({{"type": "result", "is_error": False}}))
 """
+
+
+def _write_engine(launcher: pathlib.Path, python: str | pathlib.Path) -> None:
+    source = launcher.with_suffix(".py")
+    source.write_text(_ENGINE.format(), encoding="utf-8")
+    launcher.write_text(f'#!/bin/sh\nexec {shlex.quote(str(python))} {shlex.quote(str(source))} "$@"\n', encoding="utf-8")
+    launcher.chmod(0o700)
 
 
 def test_child_playbook_exists_with_session_contract() -> None:
@@ -137,8 +144,7 @@ def test_parent_exit_resend_ticket_and_synced_finish(notes, tmp_path, monkeypatc
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     engine = bin_dir / "claude"
-    engine.write_text(_ENGINE.format(python=sys.executable), encoding="utf-8")
-    engine.chmod(0o700)
+    _write_engine(engine, sys.executable)
     upstream = tmp_path / "upstream"
     sync_ready = tmp_path / "sync-ready"
     sync_release = tmp_path / "sync-release"
@@ -185,7 +191,8 @@ def test_parent_exit_resend_ticket_and_synced_finish(notes, tmp_path, monkeypatc
         source,
         ignore=shutil.ignore_patterns(".venv", "__pycache__", ".git", "*_test.py"),
     )
-    monkeypatch.setenv("AGENT_TOOLKIT_RUNTIME_DATA", str(tmp_path / "runtime"))
+    runtime = tmp_path / ("runtime " + "x" * 125) / ("y" * 120)
+    monkeypatch.setenv("AGENT_TOOLKIT_RUNTIME_DATA", str(runtime))
     uv = shutil.which("uv", path=host_environ()["PATH"])
     assert uv is not None
     bootstrap = [uv, "run", "--no-cache", "--no-config", "--no-project", "--python", "3.15", "python"]
@@ -216,7 +223,8 @@ def test_parent_exit_resend_ticket_and_synced_finish(notes, tmp_path, monkeypatc
     shared_python = pathlib.Path(resolved.stdout.decode().strip())
     assert shared_python.is_file()
     assert not shared_python.is_relative_to(source)
-    engine.write_text(_ENGINE.format(python=shared_python), encoding="utf-8")
+    assert len(os.fsencode(shared_python)) + len(b"#!\n") > 257
+    _write_engine(engine, shared_python)
     parent = tmp_path / "parent"
     parent.mkdir()
     request = parent / "request.json"

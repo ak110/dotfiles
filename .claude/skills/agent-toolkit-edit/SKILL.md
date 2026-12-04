@@ -27,6 +27,7 @@ description: >
 | 既存のhookの実装、登録、判定を変える計画の採否を決める（実装だけの改修を含む） | 変更するhookの名前と働きを表す語で`git log -i -E --grep=<語>`を検索して同じ原因条件の障害を記したcommit本文を読み、`docs/development/design.md`の索引から選ぶhookの設計記録の該当節を読む。読んだ障害から守る条件を採否と検証へ対応付ける |
 | hook、自動チェック、永続状態、配送経路など新しい仕組みを足す計画を起草する、その変更を実行レビューする | `.claude/skills/edit-dotfiles-norms/SKILL.md`、`.claude/skills/agent-toolkit-edit/references/operational-invariants.md` |
 | toolkitのコード、起動・依存、MCPの名前、権限、計画の構造、`atk serve`の共有資産を設計・編集する | `.claude/skills/agent-toolkit-edit/references/implementation.md`の対象の節、`.claude/skills/agent-toolkit-edit/references/operational-invariants.md` |
+| 設定キーやWIのfrontmatter項目を加える変更を計画・実行レビューする | `.claude/skills/agent-toolkit-edit/references/implementation.md`「設定キーとWIのfrontmatterを増やす判断」 |
 | サブエージェント定義と役割文書（`<役割名>.parent.md`、`<役割名>.subagent.md`）か、それらが関わる手順を作る・改める | `.claude/skills/agent-toolkit-edit/references/roles.md`。コンテキスト境界の判断は`agent-toolkit:atk-mode/references/agent-documents.md` |
 | 配布するプラグインの文書、スキル、役割の契約を編集する、機構や外部インターフェースの変更に伴う文書と生成物の追随先を確定する、観測に基づく技術的条文と監査記録を扱う | `.claude/skills/agent-toolkit-edit/references/agent-documents.md` |
 | 読込表の行を書く・直す | `agent-basics:agent-document-standards/references/agent-documents-basics.md`「読込表」 |

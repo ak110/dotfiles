@@ -472,7 +472,7 @@ def test_cli_add_outputs_source_and_extra_frontmatter(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    message = f"---\ncustom_key: 値\n---\n投入本文\n\n{_AGENT_AWI_SECTIONS}"
+    message = f"---\ncustom_key: 値\n---\n# 題名\n\n投入本文\n\n{_AGENT_AWI_SECTIONS}"
     _invoke_add_body_file(monkeypatch, tmp_path, message, "--source", "test-source")
     output = capsys.readouterr().out
     assert "    source: test-source\n" in output

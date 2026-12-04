@@ -106,6 +106,8 @@ def test_review_binds_verdict_zero_to_the_original(tmp_path: pathlib.Path, capsy
         ("not-achieved", "原文要求1: 重複または未達"),
         ("outside-record", "正式な返却と同じディレクトリ"),
         ("local-fixed", ""),
+        ("local-reused-first", ""),
+        ("local-reused-repeat", "前のラウンドの再確認待ち"),
         ("local-no-evidence", "完成条件1: 未達"),
         ("local-other-head", "修正後証拠の条件・HEAD"),
         ("local-other-log-head", "修正後HEADと条件の検証記録が無い"),
@@ -190,8 +192,10 @@ def test_review_condition_binding(
     elif case == "major-unsupported":
         major = f"{name} 完成条件反映1: 根拠不足 — 根拠: 観測なし\n"
     recheck = "要（別の箇所の確認が必要）" if case == "local-recheck" else "不要（判断の前提は変わらない）"
+    prior = "なし" if case == "local-reused-first" else "b" * 40
     report.write_text(
         f"レビューHEAD: {head}\n"
+        f"前回確認版HEAD: {prior}\n"
         f"再レビュー: {recheck}\n"
         f"{name} 原文要求1「{phrase}」: {state} — 根拠: 受入操作\n"
         f"{name} 引用照合1: 達成 — 根拠: 原文要求1\n" + evidence + condition + major,
@@ -217,15 +221,22 @@ def test_review_condition_binding(
         row = "2" if case == "local-other-condition" else "1"
         wi = "20261128-232501-002.md" if case == "local-other-wi" else name
         response = f"受理した完成条件: {wi} 完成条件{row} @ {recorded_head} — {log}"
-        fields = ["1", "exec-review", "対象2件", "片方で機能が使えない", "仕様", response, ""]
-        finding.write_text("\t".join(json.dumps(cell, ensure_ascii=False) for cell in fields) + "\n", encoding="utf-8")
-        arguments.extend(["--local-fix", str(finding), "1", "--adoption-head", adoption_head])
+        number = "2" if case.startswith("local-reused-") else "1"
+        records = [["1", "exec-review", "旧指摘", "別件の初回", "仕様", "不要判定により終了", ""]] if number == "2" else []
+        records.append([number, "exec-review", "対象2件", "片方で機能が使えない", "仕様", response, ""])
+        finding.write_text(
+            "".join("\t".join(json.dumps(cell, ensure_ascii=False) for cell in fields) + "\n" for fields in records),
+            encoding="utf-8",
+        )
+        arguments.extend(["--local-fix", str(finding), number, "--adoption-head", adoption_head])
     original_report = report.read_bytes()
     code = run_script.dispatch(argparse.Namespace(script_name="check-exec-review-origin", script_args=arguments))
     output = capsys.readouterr()
     assert code == int(bool(diagnosis)), output.err
     assert diagnosis in output.err
-    assert ("固定した元の対象" in output.out) == (fixed_scope and case in {"actual", "pending-observation", "local-fixed"})
+    assert ("固定した元の対象" in output.out) == (
+        fixed_scope and case in {"actual", "pending-observation", "local-fixed", "local-reused-first"}
+    )
     assert report.read_bytes() == original_report
 
 

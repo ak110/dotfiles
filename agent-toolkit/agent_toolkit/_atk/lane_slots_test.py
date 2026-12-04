@@ -18,7 +18,8 @@ _LATER = "lane-20261201-110000-001"
 
 def _selection(path: pathlib.Path, states: dict[str, str]) -> None:
     rows = [{"レーン": lane, "統合状態": state} for lane, state in states.items()]
-    path.write_text(yaml.safe_dump({"レーンの所要時間": rows}, allow_unicode=True), encoding="utf-8")
+    document = {"選定": [], "レーン上限の候補数": 10 * len(rows), "レーン順序": rows}
+    path.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
 
 
 @pytest.mark.cpu_limit(

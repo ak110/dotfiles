@@ -21,7 +21,9 @@
 
 両方のJSONオブジェクトに `lane`（例: `lane-08`）と `handoffs`（配列）を置き、各行に `wi`（WIの完全なファイル名）、`before` と `after`（旧・後続の保存計画）を記す。
 `before` と `after` は `plan`（`private-notes` からの相対パス）、`revision`（その計画を追加した完全なcommit OID）を持つ。
-独立担当が返す `.prior-handoff-review.json` には担当を `reviewer` に記し、その担当が判定した行に限り `scope` を `plan-handoff`、承認なら `decision` を `approved` とする。
+独立担当が返す `.prior-handoff-review.json` のトップレベルに、担当の識別子を空白だけではない文字列として `reviewer` に1回だけ記す。
+引継ぎ対象の一覧 `.prior-handoffs.json` と、独立検収原本の各 `handoffs` 行には `reviewer` を書かない。
+独立担当が判定した行に限り `scope` を `plan-handoff`、承認なら `decision` を `approved` とする。
 対象を列挙する側は原本の判定を代筆しない。
 検査は両方を読み、WIと両保存版が一致する承認が1つあることを照合する。
 引継ぎの両端は、作業側へ取得した同名ファイルではなく保存版の絶対パスを `--prior-plan` に渡す。

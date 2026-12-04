@@ -89,7 +89,7 @@ from agent_toolkit._plan.structure.parsing import (
     is_agent_doc_target_file,
     parse_plan_metadata,
 )
-from agent_toolkit._plan.structure.request_sections import request_section_problems, request_sections
+from agent_toolkit._plan.structure.request_sections import awi_body_problems, request_section_problems, request_sections
 from agent_toolkit._plan.structure.sections import (
     cause_record_errors,
     cause_record_lines,
@@ -221,6 +221,7 @@ __all__ = [
     "progress_log_rows",
     "findings_recurrence_errors",
     "recurrence_quote_errors",
+    "awi_body_problems",
     "request_section_problems",
     "request_sections",
 ]

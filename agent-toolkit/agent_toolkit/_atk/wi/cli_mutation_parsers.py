@@ -52,9 +52,9 @@ def _add_wi_add_parser(sub: Any) -> None:
         nargs=2,
         metavar=("BRANCH", "OID"),
         help=(
-            "宛先のrefs/heads/<ブランチ>か、宛先に実在する / を含まないブランチ名と、調査で固定した完全OID。"
-            "取得済みの宛先refと照合する。"
-            "宛先refが基点から進んだ時は、その間に変わったパスと原稿ごとの本文が挙げるリポジトリ相対パス"
+            "宛先worktreeに実在するrefs/heads/<ブランチ>か / を含まないローカルブランチ名と、調査で固定した完全OID。"
+            "宛先と異なるブランチでは、その先端か祖先のOIDを指定する。"
+            "共通祖先から取得済みの宛先refまでに変わったパスと原稿ごとの本文が挙げるリポジトリ相対パス"
             "（ファイルはそのパス、ディレクトリは直下、`<名前空間>:<スキル>/...`は`<名前空間>/skills/<スキル>/...`）が"
             "重ならなければ受け付け、"
             "照合しなかった変更を本文の「調査結果と判断根拠」へ書き添える。"
@@ -62,9 +62,15 @@ def _add_wi_add_parser(sub: Any) -> None:
         ),
     )
     add.add_argument(
+        "--batch-source-file",
+        metavar="PATH",
+        action="append",
+        help="--batch専用。独立に保存した完全なshow形式の元原稿を指定し、対象名と本文を保存前に照合する。複数指定可。",
+    )
+    add.add_argument(
         "--force",
         action="store_true",
-        help="--draft-baseの照合（祖先でない、参照パスとの重なり、参照パスの欠落）で拒否する場合に、警告にして基点のまま保存する。",
+        help="宛先と同じ系統の--draft-baseの照合（祖先でない、参照パスとの重なり、参照パスの欠落）だけを警告にして基点のまま保存する。",
     )
     add.add_argument(
         "--dry-run",
@@ -287,6 +293,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         reject,
         help_text="不採用理由のメモ（本文末尾の`## 処理結果`節へ追記する）。--note=VALUE形式で渡すことを推奨。",
     )
+    _arguments.add_answer_dispositions_arg(reject)
     reject.add_argument(
         "--commit",
         metavar="SHA",
@@ -473,7 +480,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     set_priority.add_argument(
         "priority",
         choices=("urgent", "normal"),
-        help="`urgent`は現在の進行の妨げ・継続する利用不能・具体的なデータ損失の危険を根拠で示せる項目、`normal`は優先の解除。",
+        help="`urgent`は現にある支障やデータ損失の危険、通常の着手前に見込まれる無視できない害の再発を根拠で示せる項目、`normal`は優先の解除。",
     )
     set_priority.add_argument("--reason", metavar="TEXT", help="urgentで必須。影響・証拠・解除条件をまとめた本文。")
     _arguments.add_target_repo_arg(set_priority, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")

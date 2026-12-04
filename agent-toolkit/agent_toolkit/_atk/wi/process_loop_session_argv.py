@@ -14,6 +14,7 @@ from agent_toolkit._atk import codex_connection as _codex_connection
 from agent_toolkit._atk.wi import process_loop_control as _control
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._common import claude_connection as _claude_settings
+from agent_toolkit._common import context_policy
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import process_loop_session as _coordinator_identity
@@ -53,7 +54,9 @@ def build_session_argv(
             env.clear()
             env.update(prepared_codex)
     env.pop(_pl_env.PROCESS_LOOP_SESSION_ID_ENV, None)
-    env[_coordinator_identity.ONCE_ENV] = "1" if getattr(args, "once", False) else "0"
+    once = getattr(args, "once", False)
+    env[_coordinator_identity.ONCE_ENV] = "1" if once else "0"
+    manages_context = not once and getattr(args, "supports_rotation", False)
 
     env[_coordinator_identity.CLAIM_ENV] = uuid.uuid4().hex
     if orchestrator == "claude":
@@ -77,7 +80,10 @@ def build_session_argv(
                 print(diagnostic, file=sys.stderr)
             connection = choices.require_first()
         if not subscription_only:
-            connection = _connection.apply_current_settings(connection, role="cli", env=env, cli=True)
+            if claude_connection is not None and connection.kind == "payg":
+                connection = _connection.configured_connection("payg", env=env, interactive=True)
+            else:
+                connection = _connection.apply_current_settings(connection, role="cli", env=env, cli=True)
         prepared = _connection.connection_environment(env, connection)
         # 対話起動は未承認の環境APIキーで確認画面を表示するため、helperから取得する。
         if connection.kind != "inherit":
@@ -94,6 +100,8 @@ def build_session_argv(
             "--debug-file",
             str(hook_debug_log),
         ]
+        if manages_context:
+            argv.extend(("--autocompact", str(context_policy.HOST_FALLBACK_TOKENS)))
         if resume_pending:
             argv.extend(("--model", model, "--effort", effort))
             argv.append(f"--resume={args.resume}")
@@ -167,6 +175,8 @@ def build_session_argv(
     # 共有daemonでは起動元の統括識別をhookが継承せず、終了操作も対話CLIを祖先から特定できない。
     argv.append("--no-daemon")
     argv.extend(("--model", model, "-c", f"model_reasoning_effort={effort}"))
+    if manages_context:
+        argv.extend(("-c", f"model_auto_compact_token_limit={context_policy.HOST_FALLBACK_TOKENS}"))
     if codex_provider is not None:
         argv.extend(_codex_connection.provider_arguments(codex_provider))
     if resume_pending and args.resume:

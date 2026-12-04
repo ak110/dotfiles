@@ -79,6 +79,34 @@ async def test_batch_api_input_error_returns_reason_and_next_action(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("auto", [False, True])
+@pytest.mark.parametrize(
+    ("body", "problem"),
+    [
+        ("# 題名\n\n不完全な本文\n", "反映内容と反映先"),
+        ("## 反映内容と反映先\n\n変更対象\n", "H1"),
+        ("# 題名\n\n# 重複\n\n## 反映内容と反映先\n\n変更対象\n", "H1"),
+        ("# 題名\n\n## 反映内容と反映先\n\n変更対象\n", None),
+    ],
+)
+async def test_web_batch_checks_later_draft_before_saving(tmp_path, monkeypatch, auto, body, problem):
+    _patch_single_add_operations(monkeypatch)
+    draft = f"### draft.md\n---\ntarget_repo: github.com/example/foo\ntype: awi\nsource: agent\n---\n\n{body}"
+    text = _BATCH_TEXT + "\n" + draft
+    path = "/api/entries" if auto else "/api/entries/batch"
+    payload = {"type": "awi", "messages": [text.strip()], "raw_text": text} if auto else {"text": text}
+    response = await _serve_app(tmp_path).test_client().post(path, json=payload)
+    diagnostic = await response.get_json()
+    if problem is None:
+        assert response.status_code == 201
+        assert set(_saved_files(tmp_path)) == set(diagnostic["filenames"])
+        assert len(diagnostic["filenames"]) == 2
+    else:
+        assert response.status_code == 400 and "draft.md" in diagnostic["error"]
+        assert problem in diagnostic["error"] and not _saved_files(tmp_path)
+
+
+@pytest.mark.asyncio
 async def test_entries_api_period_limits_by_filename_creation_time(tmp_path: pathlib.Path) -> None:
     """一覧APIの`period`はファイル名の作成日時で限定し、省略時と`all`は全期間、不正値は400を返す。
 

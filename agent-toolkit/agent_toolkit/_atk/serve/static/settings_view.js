@@ -103,10 +103,19 @@ function joinList(text) {
   return text.split(",").map(part => part.trim()).filter(Boolean).join(",");
 }
 
-function createRow(item, host, className = "settings-host-row") {
+export function createSettingsHostRow(host, caption) {
+  const wrapper = element("div", "", "settings-host-row");
+  wrapper.dataset.host = host;
+  const label = element("label", caption);
+  const value = element("div", "", "settings-host-value");
+  wrapper.append(label, value);
+  return {wrapper, label, value};
+}
+
+function createRow(item, host, rowElement) {
   const row = {
     item, host, inputs: [], pending: null, saved: undefined,
-    element: element("div", "", className),
+    element: rowElement,
     result: element("p", "", "settings-row-result"),
     note: element("p", "", "settings-row-note secondary-text"),
   };
@@ -303,10 +312,10 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   function newSettingRow(record, host, label) {
-    const row = createRow(record, host);
+    const {wrapper} = createSettingsHostRow(host, label);
+    const row = createRow(record, host, wrapper);
     row.result.id = `settings-row-result-${++fieldCount}`;
-    const caption = element("label", label);
-    row.element.append(caption, element("div", "", "settings-host-value"), row.result, row.note);
+    row.element.append(row.result, row.note);
     row.payload = () => {
       const [input] = row.inputs;
       const item = data(host).settings[record.key];
@@ -468,7 +477,7 @@ export function createSettingsView({content, navigation, actions}) {
     record.summary.removeAttribute("aria-describedby");
     const common = element("fieldset", "", "settings-repository-shared");
     common.append(element("legend", "共通"));
-    const shared = createRow(record, "", "settings-repository-fields");
+    const shared = createRow(record, "", element("div", "", "settings-repository-fields"));
     shared.result.id = `settings-row-result-${++fieldCount}`;
     for (const [name, label, choices] of REPOSITORY_SHARED) {
       const wrapper = element("div", "", "settings-field");
@@ -512,10 +521,8 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   function newRepositoryHostRow(record, repo, host) {
-    const row = createRow(record, host, "");
     const tr = element("tr");
-    tr.dataset.host = host;
-    row.element = tr;
+    const row = createRow(record, host, tr);
     row.result.id = `settings-row-result-${++fieldCount}`;
     const name = element("th", hostLabel(host));
     name.scope = "row";

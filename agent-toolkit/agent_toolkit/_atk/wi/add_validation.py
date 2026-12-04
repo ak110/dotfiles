@@ -191,22 +191,29 @@ def parse_entry_message(message: str, *, entry_type: str) -> tuple[dict[str, obj
     return frontmatter, body
 
 
-def warn_agent_awi_sections(
+def check_agent_awi_sections(
     body: str,
     frontmatter: dict[str, object],
     *,
     entry_type: str | None,
     source: str | None,
+    intake_name: str | None = None,
+    allow_legacy: bool = False,
 ) -> None:
     raw_source = frontmatter.get("source", source)
     item_source = raw_source if isinstance(raw_source, str) else source
-    if entry_type != WI_TYPE_AWI or not item_source:
+    if entry_type != WI_TYPE_AWI or not item_source or item_source == "human":
         return
-    problems = _plan_structure.request_section_problems(_plan_structure.request_sections(body))
+    problems = _plan_structure.awi_body_problems(body, allow_legacy=allow_legacy)
     if not problems:
         return
     order = "、".join(_plan_structure.REQUEST_H2_ORDER)
     required = "、".join(_plan_structure.REQUEST_H2_REQUIRED)
+    if intake_name is not None:
+        raise WebInputError(
+            f"{intake_name}: " + "。".join(problems),
+            next_action=f"原稿の見出しと本文を直して再投入する。新形式はH1を1つ置き、H2は{order}の順に置く",
+        )
     outcome.report_warning(
         "。".join(problems)
         + f"。`agent-toolkit:draft-wi/references/awi-body.md`「通常AWIの本文」が、H2を{order}の順に置くこと、"
@@ -455,8 +462,13 @@ def _validate_add_entries(
                 "2択の可否を問う問いは`--question-type=yes-no`で投入する。選択肢に無い回答は回答欄で受ける"
             ),
         )
-    parsed_messages = [parse_entry_message(message, entry_type=entry_type) for message in messages]
-    for frontmatter, body in parsed_messages:
+    parsed_messages = []
+    for index, message in enumerate(messages, 1):
+        input_name = f"入力{index}"
+        try:
+            frontmatter, body = parse_entry_message(message, entry_type=entry_type)
+        except WebInputError as error:
+            raise WebInputError(f"{input_name}: {error.reason}", next_action=error.next_action) from error
         body_scope = None
         for key in _RETIRED_ADD_KEYS:
             frontmatter.pop(key, None)
@@ -474,14 +486,16 @@ def _validate_add_entries(
             validate_report_body(body, choices)
         if agent_cli:
             _normalize_agent_source(frontmatter, source)
-        warn_agent_awi_sections(
+        check_agent_awi_sections(
             body,
             frontmatter,
             entry_type=entry_type,
             source=source,
+            intake_name=input_name,
         )
         if body_scope is not None:
             frontmatter["scope"] = body_scope
+        parsed_messages.append((frontmatter, body))
     if normalized_target_repo is None:
         _verify_frontmatter_target_repos(parsed_messages)
     else:

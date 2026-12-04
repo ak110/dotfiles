@@ -64,7 +64,7 @@ Herdrの監視だけが止まるため、通知が来ないことを承認や質
   統括CLIの終了後に次の会話を起動する。
   予約なしの終了後の起動は新しい会話であり、残件だけを理由に同じ会話を自動再開しない。
   `--once`、abort・ユーザーの中断では、完了報告に `completion_report: true` を付け、結果とwriterの終了を検収して通常終了する。
-  公開単位を1つ検収した時と、rotateの項目を受けた時は、`rotate --handoff-file` で新しい統括へ交代する。
+  交代の条件はprocess-wiのall-reposの「統括の交代」に従い、交代する時だけ `rotate --handoff-file` で後任を起動する。
   配下の所有は後任が引き取り、後任は固定の手順1から始める。
 - process-loopの手動の `resume [ID]` は次の実起動への予約である。
   予約は起動の成功で1回消費し、起動前の失敗とabortでは保持する。
@@ -84,10 +84,10 @@ Herdrの監視だけが止まるため、通知が来ないことを承認や質
 | --- | --- | --- |
 | merge | 巡回の対象のinboxに、取り込み前のマージ用AWI（`source: implement`で`merge_branch`を持つ）がある。30分ごとと区切りごとに届け直す | 統合を行うレーン担当へ取り込みを指示する。同じ資源を使う作業と競合する時は通常の着手順に従う。統合だけで成果が届くため、レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象にしない。手順は`agent-toolkit:implement/SKILL.md`「マージ用AWIの処理」 |
 | rotate | 前の区切りから3時間、統括の会話の稼働が20時間 | 原子的な操作を終えた区切りで、process-wiのall-reposの「統括の交代」で交代する |
-| publish | 対象に未公開の統合がある。優先区分の残るWIと、汎用の期限（10件か、最初の未公開commitから2時間30分）への到達の有無を本文に示す | `agent-toolkit:process-loop/references/orchestrator-publication.md`「継続中の公開と更新」で統合先、公開先、担当の有無を確かめる。期限前はWI本文から先行公開を判断し、追送や定期点検から新たな根拠を受け取ったら再判定する |
+| publish | 対象に未公開の統合がある。優先区分の残るWIと、汎用の期限（10件か、最初の未公開commitから2時間30分）への到達の有無を本文に示す | `agent-toolkit:process-loop/references/orchestrator-publication.md`「継続中の公開と更新」で統合先、公開先、担当の有無を確かめる。期限前はWI本文の「優先の根拠」から先行公開を判断し、追送や定期点検から新たな根拠を受け取ったら再判定する |
 | publication_check | 公開元・追跡先・履歴の照会に失敗し、未公開の有無が未確認 | 選定原本と公開先の設定を確かめて観測し直す。それまでは公開・分岐調整を起動しない |
 | release_check | 系統がリモートの既定ブランチと異なる対象に未リリースのcommitがある間、30分ごと | 対象プロジェクトのリリース手順で要否を判定させる。process-wiの公開工程の「公開状態の検収と再起動」の手順3で公開担当へ渡す |
-| version_mismatch | `atk serve versions`の不一致か、ホスト本体のバージョンが区間の開始時と異なる | 更新・再起動の要否を判定し、取り込みが要れば交代する。後任が`atk serve versions --published <公開OID> --published-branch <対象ホストの追跡系統>`で稼働中のバージョンを検収する。dotfilesの運用対象と確認操作は`docs/development/operations-services.md` |
+| version_mismatch | `atk serve versions`の対象サービスの不一致・取得不能か、ホスト本体のバージョンが区間の開始時と異なる | 更新・再起動の要否を判定し、取り込みが要れば交代する。後任が`atk serve versions --published <公開OID> --published-branch <対象ホストの追跡系統>`で稼働中のバージョンを検収する。dotfilesの運用対象と確認操作は`docs/development/operations-services.md` |
 | new_work | 新着AWI、新たに回答されたUWI（CI失敗とIssue・PRの定期確認で保存されたAWIを含む） | 固定の手順2で`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」により判定する |
 | `abort`の通知 | `atk wi process-loop abort` | `agent-toolkit:process-loop/references/orchestrator-recovery.md`「中断と終了」 |
 | 追加指示の通知 | `atk wi process-loop instruct` | 本書「追加指示を受け取った時」に従う |

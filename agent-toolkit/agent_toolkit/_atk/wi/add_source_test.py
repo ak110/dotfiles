@@ -196,7 +196,7 @@ def test_cmd_add_fills_missing_source_in_agent_environment(
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("AI_AGENT", "1")
 
-    _run_public_add(_cmd_add_args(tmp_path, "本文"), notes, _FIXED_DT, tmp_path)
+    _run_public_add(_cmd_add_args(tmp_path, _AGENT_AWI_BODY), notes, _FIXED_DT, tmp_path)
 
     (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
     assert "source: agent" in saved.read_text(encoding="utf-8")
@@ -281,7 +281,8 @@ def test_public_batch_preserves_source(tmp_path: pathlib.Path, monkeypatch: pyte
     monkeypatch.setenv("AI_AGENT", "1")
     _patch_cmd_add_operations(monkeypatch)
     source_line = f"source: {source}\n" if source is not None else ""
-    original = f"---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/repo\n{source_line}---\n\n本文\n"
+    body = "本文" if source in (None, "human") else _AGENT_AWI_BODY.rstrip()
+    original = f"---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/repo\n{source_line}---\n\n{body}\n"
     body_file = tmp_path / "batch.md"
     body_file.write_text("### 20260101-000000-001.md [inbox]\n" + original, encoding="utf-8")
     with pytest.raises(SystemExit) as imported:

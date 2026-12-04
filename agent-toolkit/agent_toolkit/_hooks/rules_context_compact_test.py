@@ -92,7 +92,9 @@ def test_compact_delegation_wait_is_scoped_to_current_owner(tmp_path, monkeypatc
     monkeypatch.setattr(agents_server_observations, "_held_wait_lock_owners", lambda _root: owners)
     monkeypatch.setattr(agents_server_observations, "_registered_wait_targets", lambda *_args: {"running"})
     monkeypatch.setattr(
-        agents_server_session_advisor, "continuation_wait_seconds", lambda identifier: 5 if identifier == "reply" else None
+        agents_server_session_advisor,
+        "continuation_wait_snapshot",
+        lambda identifier: (1, 5) if identifier == "reply" else None,
     )
     update_state(
         "compact-wait",

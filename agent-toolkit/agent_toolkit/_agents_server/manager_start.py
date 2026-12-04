@@ -11,6 +11,7 @@ from typing import Any
 from agent_toolkit._agents_server import (
     admission,
     advice_request,
+    api_credits,
     backends,
     codex_weekly_reserve,
     engine_availability,
@@ -115,6 +116,10 @@ def _check_claude_quota(model_type: str) -> None:
         return
     if limit is None and _claude_connection.managed():
         available = _claude_connection.candidates(role).connections
+        if role == "delegate" and available and available[0].kind == "credits":
+            available = api_credits.order(
+                available, lambda connection: connection.kind, engine="claude", guard_credit_file=available[0].api_env_file
+            )
         if not available or available[0].kind != "subscription":
             return
     readings = claude_quota_guard.observed_pacing()

@@ -104,13 +104,21 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     host = "fixture-remote"
     config.update_settings({"action": "set", "key": key, "value": "20"})
     config.update_settings({"action": "temporary", "key": key, "value": "unlimited"})
+    config.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([host])})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
     remote_value = "40"
 
     def snapshot(target, **_):
         assert target == host
-        return {"settings": {key: {"saved": remote_value, "effective": remote_value, "source": "保存値"}}}, None
+        period = payg_budget.week_start_jst().isoformat()
+        return {
+            "settings": {key: {"saved": remote_value, "effective": remote_value, "source": "保存値"}},
+            "payg_budget": {
+                "claude": {"week_start": period, "used_usd": 5.5, "budget_usd": int(remote_value), "remaining_usd": 34.5},
+                "codex": {"week_start": period, "used_usd": 0 if remote_value == "40" else 8.5, "unlimited": True},
+            },
+        }, None
 
     def update(target, payload, expected):
         nonlocal remote_value
@@ -130,6 +138,8 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await page.goto(screen_harness.base_url + "/usage")
     card = page.locator('[data-payg-engine="claude"]')
     await expect(card).to_contain_text("無制限")
+    remote = page.get_by_role("article", name=host)
+    await expect(remote).to_contain_text(re.compile(r"USD\s+40\.00"))
     change = page.get_by_role("button", name="Claudeの週予算を変更", exact=True)
     failed_once = False
 
@@ -162,6 +172,9 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await dialog.get_by_role("button", name="保存", exact=True).click()
     await expect(dialog).to_be_hidden()
     await expect(card).to_contain_text("無制限")
+    await expect(remote).to_contain_text(re.compile(r"USD\s+60\.00"))
+    await expect(remote).to_contain_text("無制限")
+    await expect(remote).not_to_contain_text(re.compile(r"USD\s+8\.50"))
     await expect(change).to_be_focused()
     await expect(card.get_by_role("status")).to_contain_text(f"ローカル、{host}")
     assert remote_value == "60"

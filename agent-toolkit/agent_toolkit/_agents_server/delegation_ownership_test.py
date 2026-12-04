@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     agents_wait,
     commands,
     handoff_wait,
+    handoff_wait_results,
     mcp_tools,
     notify,
     progress_history,
@@ -35,6 +36,7 @@ from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_publication_test import _coordinator
 from agent_toolkit._common import (
+    process_identity,
     process_loop_session,
     runtime_environment,
     session_activity,
@@ -233,13 +235,14 @@ def test_transfer_wait_uses_saved_tool_result_for_interrupted_delivery(tmp_path,
     assert (result_dir / "child.json").is_file()
 
 
-def _former_waited(tmp_path, monkeypatch, capsys, environment, *, replay, received):
+def _former_waited(tmp_path, monkeypatch, capsys, environment, *, replay, received, final_turn=None):
     results = shared_layout.results_directory("former", tmp_path)
     results.mkdir(parents=True, exist_ok=True)
     _write_own_status(results, [{"session_id": "child"}])
-    (results / "child.json").write_text(
-        json.dumps({"status": "completed", "agent_message": "handoff-result"}), encoding="utf-8"
-    )
+    payload = {"status": "completed", "agent_message": "handoff-result"}
+    if final_turn is not None:
+        payload.update(turn_seq=final_turn, finalized_at="2026-11-29T00:00:01Z")
+    (results / "child.json").write_text(json.dumps(payload), encoding="utf-8")
     notify.save_notification(
         "handoff-notice", shared_roots.StatusFileIdentity("former", "root.json", "child"), state_root=tmp_path
     )
@@ -508,6 +511,7 @@ def test_successor_excludes_other_callers_and_reclaims_children_from_both_predec
 
     async def scenario():
         manager = Mock()
+        manager.status_owner.return_value = (None, None)
         handoff = service()._handoff_sessions  # pylint: disable=protected-access
         with pytest.raises(ActionableError, match="稼働中"):
             await handoff("middle", manager, predecessor="former", identifier=None)
@@ -762,7 +766,7 @@ async def test_public_show_uses_only_the_transferred_children_record_when_move_i
             await conversation.manager.close()
 
 
-async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, replay, received):
+async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, replay, received, after_receipt=None):
     target = {
         "generation": "current",
         "server_instance": "ownership-fixture",
@@ -799,11 +803,29 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, repla
             "child", str(tmp_path), engine="codex", turn_seq=1, announced=True
         )
         arguments = {"session_id": "child"}
-    _former_waited(tmp_path, monkeypatch, capsys, {"CLAUDE_CODE_SESSION_ID": "former"}, replay=replay, received=received)
+    _former_waited(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        {"CLAUDE_CODE_SESSION_ID": "former"},
+        replay=replay,
+        received=received,
+        final_turn=1 if after_receipt is not None else None,
+    )
     with runtime_environment.bind(service.managers.conversations["next"].caller):
+        if former_kind == "ended-parent":
+            before = ownership.lookup("child", tmp_path)
+            inspection = await service.call_tool(None, CallToolRequestParams(name="list", arguments=arguments))
+            assert not inspection.is_error, inspection.content
+            assert inspection.structured_content["root_session_id"] == "next"
+            assert inspection.structured_content["sessions"] == [{"session_id": "child", "owner": "former"}]
+            assert ownership.lookup("child", tmp_path) == before
+            listed = await service.call_tool(None, CallToolRequestParams(name="list", arguments={}))
+            assert listed.structured_content["root_session_id"] == inspection.structured_content["root_session_id"]
         taken = await service.call_tool(None, CallToolRequestParams(name="transfer_ownership", arguments=arguments))
     assert not taken.is_error, taken.content
     assert taken.structured_content["sessions"] == [{"session_id": "child", "owner": "next"}]
+    assert taken.structured_content["root_session_id"] == "next"
     display = json.loads((tmp_path / "agents-server" / "delegation-statusline.json").read_text(encoding="utf-8"))
     assert display == {
         "version": 1,
@@ -811,7 +833,10 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, repla
     }
     shared_layout.status_directory("next", tmp_path).mkdir(parents=True, exist_ok=True)
     try:
-        _assert_successor_receives_once(tmp_path, monkeypatch, capsys, received=received)
+        if after_receipt is not None:
+            _assert_notice_after_transferred_completion(tmp_path, monkeypatch, capsys, after_receipt)
+        else:
+            _assert_successor_receives_once(tmp_path, monkeypatch, capsys, received=received)
     finally:
         for item in service.managers.conversations.values():
             item.manager.sessions.clear()
@@ -824,3 +849,102 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, repla
 @pytest.mark.parametrize("former_kind", ("ended-parent", "turn-ended-middle"))
 def test_public_transfer_delivers_only_unreceived_wait_output(tmp_path, monkeypatch, capsys, former_kind, replay, received):
     asyncio.run(_receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, replay=replay, received=received))
+
+
+def _assert_notice_after_transferred_completion(tmp_path, monkeypatch, capsys, condition):
+    terminal_turn = 1 if condition in {"received", "temporarily-unreadable"} else 2
+    running = condition == "later-running"
+    process = process_identity.ProcessIdentity.of(os.getpid())
+    assert process is not None
+    session_registry.publish(
+        "child",
+        state=session_registry.PublicationState.PENDING_RUNNING
+        if running
+        else session_registry.PublicationState.RESULT_COMPLETED,
+        processes=(process,) if running else (),
+        engine="codex",
+        cwd=str(tmp_path),
+        turn_seq=terminal_turn,
+        launcher_session_id="former",
+        state_root=tmp_path,
+    )
+    identity = shared_roots.StatusFileIdentity("former", "root.json", "child")
+    if condition != "unpublished":
+        notify.save_notification("終了後に届いた案内", identity, state_root=tmp_path)
+    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
+    successor = {"CLAUDE_CODE_SESSION_ID": "next"}
+    if condition == "temporarily-unreadable":
+        with monkeypatch.context() as read:
+            read.setattr(handoff_wait_results, "collect", Mock(side_effect=OSError("fixture: 終了結果を一時的に読めない")))
+            assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 6
+            assert "fixture: 終了結果を一時的に読めない" in capsys.readouterr().err
+    assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
+    output = capsys.readouterr().out
+    rows = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+    [child] = [row for row in rows if row.get("session_id") == "child"]
+    assert child["status"] == ("running" if running else "completed")
+    assert ("終了後に届いた案内" in output) == (condition != "unpublished")
+    assert "handoff-result" not in output
+    if running:
+        return
+    waiting = shared_layout.wait_targets_directory("next", "root.json", tmp_path) / "child.json"
+    if terminal_turn == 1:
+        assert "next_action" not in child
+        assert child["result_received"] is True and child["result_received_by"] == "former"
+        assert not waiting.exists()
+        notify.save_notification("後から届いた別の案内", identity, state_root=tmp_path)
+        assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
+        repeated_output = capsys.readouterr().out
+        [repeated] = [json.loads(line) for line in repeated_output.splitlines() if line.startswith("{")]
+        assert repeated["status"] == "completed"
+        assert repeated["result_received"] is True and repeated["result_received_by"] == "former"
+        assert "後から届いた別の案内" in repeated_output and "agent_message" not in repeated
+        assert "next_action" not in repeated and not waiting.exists()
+    else:
+        assert "結果の受領は未確認" in child["next_action"]
+        assert waiting.is_file()
+        assert "agent_message" not in child and "result_received" not in child
+        assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
+        [unreceived] = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+        assert unreceived["status"] == "completed" and "結果の受領は未確認" in unreceived["next_action"]
+        result = shared_layout.results_directory("former", tmp_path) / "child.json"
+        retained_results.publish_result(
+            result,
+            {
+                "status": "completed",
+                "turn_seq": terminal_turn,
+                "finalized_at": "2026-11-29T00:00:02Z",
+                "agent_message": "later-result",
+            },
+        )
+        assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
+        assert capsys.readouterr().out.count("later-result") == 1
+        assert not waiting.exists()
+        notify.save_notification("後任が回収した後の案内", identity, state_root=tmp_path)
+        assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
+        notice_output = capsys.readouterr().out
+        [after_receipt] = [json.loads(line) for line in notice_output.splitlines() if line.startswith("{")]
+        assert after_receipt["status"] == "completed"
+        assert after_receipt["result_received"] is True and after_receipt["result_received_by"] == "next"
+        assert "後任が回収した後の案内" in notice_output and "later-result" not in notice_output
+        assert "next_action" not in after_receipt and not waiting.exists()
+        assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 10
+        assert "later-result" not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize(
+    "condition", ("received", "later-unreceived", "later-running", "temporarily-unreadable", "unpublished")
+)
+def test_late_notice_keeps_terminal_status_without_redelivery(tmp_path, monkeypatch, capsys, condition):
+    asyncio.run(
+        _receipt_scenario(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            former_kind="ended-parent",
+            replay=False,
+            received=True,
+            after_receipt=condition,
+        )
+    )

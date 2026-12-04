@@ -10,7 +10,7 @@
 ```
 
 <!-- input-contract:lane-integration:start -->
-<!-- 生成元: skills/delegate/roles/lane-integration.subagent.mdのrequired_inputs・optional_inputs。手動編集しない。 -->
+<!-- 生成元: skills/delegate/roles/lane-integration.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 この担当は`start`で起動せず、起動中の`exec`の担当の同じthreadへ`send_message`の`instruction: 統合開始`で入力を送る。
 入力の定義はこの契約と`exec`の役割文書の継続`統合開始`の宣言が所有し、形式の確認は`send_message`に任せる。
 起動の準備で`<役割名>.subagent.md`の本文は読まず、以下の入力だけを`extra_params`に渡す。
@@ -18,6 +18,9 @@
 
 - 必須入力名: `統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`
 - 任意入力名: `完成条件証拠`、`プロジェクト固有の公開後の操作の順序`
+
+- 定型の継続指示（`send_message`）:
+  - この役割自身への定型の継続指示はない。
 
 <!-- input-contract:lane-integration:end -->
 
@@ -41,10 +44,10 @@
      実行レビューを省いた範囲の`レビューHEAD`は管理表に記録した修正前のOIDと一致させる。
      画面の再レビューを省いた範囲は、同役割「返却後」に従い、前回の画面レビューの返却が示す対象コミットと修正後の描画を別に検収する。
      影響を受けない計画と内部の群では、引き継ぎ記録の`R`が受理済みの`レビューHEAD`と、比較先の`H`が統合入力HEADと一致する。
-4. 同じthreadへ`send_message`で`統合開始`と次の入力を送り、`start`は呼ばない（`所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`、`引き継ぎ記録先`は送らず、起動時の値を使わせる）。
+4. 同じthreadへ`send_message`で`統合開始`と次の入力を送り、`start`は呼ばない（`所有登録`、`統合先worktree`、`統合先branch`、`引き継ぎ記録先`は送らず、起動時の値を使わせる）。
    実装を伴わないレーンへも送り、計画の最終化と採否の確定をさせる。
    同じthreadを続けられなければ、`exec`の役割文書（委譲元向け）の「入力」でレーン担当を新しく起動し、`所有登録`、`統合先worktree`、`統合先branch`は初回と同じ値を渡す。
-   初回時刻は所有登録から補完し、旧未統合の登録に時刻がない場合だけ過去の初回値を明示する。
+   旧登録に開始時刻がない場合は、`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」手順6に従う。
    - `統合区分`: 手順1の値。
    - `実行レビュー済みHEAD`: 手順2のHEAD（`マージなし`では`なし`）。
    - `計画ファイル名一覧`: 計画と保存済みの返却から取得した全ての計画（計画が無ければ`[]`）。

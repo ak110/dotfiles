@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import json
 import logging
 import os
 import pathlib
@@ -20,7 +19,7 @@ import anyio
 from anyio.abc import ObjectReceiveStream, ObjectSendStream
 from mcp.server.lowlevel import Server
 from mcp.shared.message import SessionMessage
-from mcp.types import CallToolRequestParams, JSONRPCMessage
+from mcp.types import CallToolRequestParams, CallToolResult, JSONRPCMessage, TextContent
 from pydantic import TypeAdapter
 
 from agent_toolkit._agents_server import (
@@ -30,6 +29,7 @@ from agent_toolkit._agents_server import (
     mcp_transport,
     service_io,
     service_load,
+    service_owner_lookup,
     service_rpc,
     service_transport,
 )
@@ -52,8 +52,8 @@ from agent_toolkit._common import (
     service_distribution,
     session_registry,
 )
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
+from agent_toolkit._common.next_action import with_next_action
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 _MESSAGE = TypeAdapter(JSONRPCMessage)
@@ -161,12 +161,16 @@ async def serve_peer(
     coordinator: ServiceCoordinator,
     peer_state: _PeerState,
     workload: service_load.Recorder,
+    *,
+    recovery_only: bool = False,
 ) -> None:
     owned = service_transport.AsyncPeer(peer)
     connection_id = None
     try:
         peer_pid = service_transport.authenticate(peer, server=True)
         payload = await owned.call(service_transport.receive)
+        if recovery_only and (payload.get("kind"), payload.get("operation")) != ("rpc", "recover_owner"):
+            return
         if payload.get("kind") == "rpc":
             workload.ingress_events += 1
             peer_state.pending.discard("handshake")
@@ -175,6 +179,9 @@ async def serve_peer(
                 await _rpc(owned, payload, resources, registry, projections, coordinator)
             finally:
                 peer_state.pending.discard("rpc")
+            return
+        if coordinator.registration_lost():
+            # pyfltr: allow-comment 新しい接続だけを閉じる。認証済みの単発操作と既存接続は回収と移譲に使う。
             return
         caller = _caller(payload)
         host, settings = await asyncio.to_thread(host_observation.observe_host, peer_pid)
@@ -193,13 +200,27 @@ async def serve_peer(
                 if connection_id is not None:
                     await coordinator.disconnect(connection_id)
 
+            async def call_tool(context: Any, params: CallToolRequestParams) -> Any:
+                if params.name == "send_message":
+                    _LOG.info("MCP send_messageを管理サービスで受信: connection_id=%s", connection_id)
+                try:
+                    return await coordinator.call_tool(context, params)
+                except Exception as error:
+                    reason = diagnostic_excerpt(str(error) or type(error).__name__, prefix_chars=logging_config.MESSAGE_LIMIT)
+                    _LOG.warning("MCP要求の処理に失敗しました: %s", reason)
+                    text = with_next_action(
+                        reason,
+                        "管理サービスのログと`show`または`list`で状態を確認する。書込は未適用と確認できるまで再送しない",
+                    )
+                    return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
+
             mcp = mcp_tools.mcp
             server = Server(
                 "agents_server",
                 instructions=mcp._agents_instructions,
                 lifespan=lambda _server: mcp_tools._mcp_lifespan(mcp),
                 on_list_tools=mcp._list_registered_tools,
-                on_call_tool=coordinator.call_tool,
+                on_call_tool=call_tool,
             )
             tracker = mcp_transport._InitializationLogTracker()
             try:
@@ -286,8 +307,8 @@ async def _rpc(
             result = {"generation": coordinator.generation}
         elif operation == "owns" and isinstance(arguments, dict):
             result = coordinator.owns(arguments["parent"], arguments["session_id"])
-        elif operation in {"public_call", "owned_call"} and isinstance(arguments, dict):
-            caller = _caller(arguments["caller"], allow_detached=operation == "public_call")
+        elif operation in {"public_call", "owned_call", "recover_owner"} and isinstance(arguments, dict):
+            caller = _caller(arguments["caller"], allow_detached=operation in {"public_call", "recover_owner"})
             caller_directories = [
                 directory.resolve() for directory in await run_file_operation(service_transport.namespaces, caller)
             ]
@@ -298,6 +319,8 @@ async def _rpc(
             with runtime_environment.bind(caller):
                 if operation == "owned_call":
                     result = await coordinator.owned_call(arguments["parent"], caller, params)
+                elif operation == "recover_owner":
+                    result = await coordinator.recover_owner(arguments["parent"], caller, params)
                 else:
                     result = (await coordinator.call_tool(None, params)).model_dump(by_alias=True, exclude_none=True)
         elif operation == "projection" and isinstance(arguments, dict):
@@ -350,7 +373,6 @@ async def run(
     idle_since: float | None = None
     shutdown_since: float | None = None
     idle_exit = contextlib.ExitStack()
-    ready = directory / f"{generation}.json"
 
     handed_over = True
     try:
@@ -380,8 +402,22 @@ async def run(
 
                     managers.observe_load = observe_load
                     runtime = coordinator.bind_runtime(service_io.Runtime(generation, target, resources))
-                    with service_transport.listen(address) as listener, service_io.bind(runtime):
-                        atomic_write(ready, json.dumps(target))
+                    with (
+                        service_transport.listen(address) as listener,
+                        service_io.bind(runtime),
+                        contextlib.ExitStack() as owner_discovery,
+                    ):
+                        owner_socket = service_owner_lookup.socket_path(directory, instance.instance_id)
+                        alternate = None
+                        try:
+                            alternate = owner_discovery.enter_context(service_transport.owner_listener(listener, owner_socket))
+                        except OSError:
+                            _LOG.warning("所有元の補助接続口を作成できません: %s", owner_socket, exc_info=True)
+                        try:
+                            owner_discovery.enter_context(service_owner_lookup.advertise(directory, target, alternate))
+                        except OSError:
+                            _LOG.warning("起動別の所有元を記録できません: %s", instance.instance_id, exc_info=True)
+                        coordinator.record_discovery()
                         while not stop.is_set():
                             if coordinator.can_retire():
                                 for peer_state in tuple(peer_states.values()):
@@ -431,7 +467,7 @@ async def run(
                                     idle_since = now
                             else:
                                 idle_since = None
-                            accepting = asyncio.create_task(asyncio.to_thread(listener.accept))
+                            accepting = asyncio.create_task(asyncio.to_thread(service_transport.accept_with_origin, listener))
                             stopping = asyncio.create_task(stop.wait())
                             try:
                                 done, _ = await asyncio.wait({accepting, stopping}, return_when=asyncio.FIRST_COMPLETED)
@@ -439,7 +475,7 @@ async def run(
                                     listener.close()
                                     await asyncio.gather(accepting, return_exceptions=True)
                                     break
-                                peer = accepting.result()
+                                peer, recovery_only = accepting.result()
                             except TimeoutError:
                                 continue
                             except BaseException:
@@ -454,7 +490,15 @@ async def run(
                             peer_states[peer] = _PeerState()
                             task = asyncio.create_task(
                                 serve_peer(
-                                    peer, directory, resources, registry, projections, coordinator, peer_states[peer], workload
+                                    peer,
+                                    directory,
+                                    resources,
+                                    registry,
+                                    projections,
+                                    coordinator,
+                                    peer_states[peer],
+                                    workload,
+                                    recovery_only=recovery_only,
                                 )
                             )
                             tasks.add(task)
@@ -532,7 +576,7 @@ def _lock_idle_exit(coordinator: ServiceCoordinator, cleanup: contextlib.ExitSta
             except OSError, ValueError, KeyError, TypeError:
                 return False
         cleanup.enter_context(locks.pop_all())
-        cleanup.callback((coordinator.directory / f"{coordinator.generation}.json").unlink, missing_ok=True)
+        cleanup.callback(coordinator.registry.remove_ready, coordinator.generation, coordinator.target["process"])
         return True
 
 

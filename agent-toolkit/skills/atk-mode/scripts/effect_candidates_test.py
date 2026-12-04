@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -94,6 +95,69 @@ def _claude_read(moment: str, path: str) -> dict:
             "content": [{"type": "tool_use", "id": "read", "name": "Read", "input": {"file_path": path}}],
         },
     }
+
+
+def test_resolves_each_queue_repository_and_reports_unavailable_history_once(tmp_path, monkeypatch, capsys):
+    first, second = tmp_path / "first", tmp_path / "second"
+    queue = tmp_path / "private-notes"
+    for number, (root, key) in enumerate(((first, _PLUGIN), (second, _TAGGED)), start=1):
+        git_repository.init_repository(root, initial_branch="main", origin=f"https://{key}.git")
+        revision = _commit(root, {"main.py": "changed"})
+        git_repository.run_git(root, "tag", "v1.0.0")
+        _wi(queue, number, key, revision, revision)
+    record = tmp_path / "session.jsonl"
+    moment = "2026-11-29T00:00:00Z"
+    events = [_claude_user(_ADOPTED, "期間の開始より前の記録")]
+    for name in ("dotfiles", "utility"):
+        events.extend(
+            (
+                _tool(moment, "exec_command", {"cmd": f"{name} --version"}, name),
+                {
+                    "timestamp": moment,
+                    "type": "response_item",
+                    "payload": {"type": "function_call_output", "call_id": name, "output": f"{name} 1.0.0"},
+                },
+            )
+        )
+    _write(record, "".join(json.dumps(event) + "\n" for event in events))
+    args = ["--", "--since", _SINCE, "--until", _UNTIL, "--private-notes", str(queue), "--record", str(record)]
+
+    def invoke(*extra: str, code: int = 0):
+        assert run_script.dispatch(argparse.Namespace(script_name="effect-candidates", script_args=[*args, *extra])) == code
+        output = capsys.readouterr()
+        return [json.loads(line) for line in output.out.splitlines()], output.err
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        config_settings, "repository_settings", lambda **_: {_PLUGIN: {"path": str(first)}, _TAGGED: {"path": str(second)}}
+    )
+    expected, error = invoke()
+    assert not error and len(expected) == 3 and expected[-1]["counts"]["記録不明"] == 0
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_: {_PLUGIN: {}, _TAGGED: {}})
+    monkeypatch.chdir(second)
+    assert invoke("--worktree", "../first") == (expected, "")
+    duplicated, error = invoke("--worktree", "../first", "--worktree", str(first), code=2)
+    assert not duplicated and "同じ宛先に複数の--worktree" in error
+
+    third = "github.com/example/unavailable"
+    for number in (3, 4):
+        _wi(queue, number, third, "1" * 40, "1" * 40)
+    actual, guidance = invoke("--worktree", "../first")
+    assert len(actual) == 5 and actual[-1]["counts"]["記録不明"] == 2
+    assert guidance.count(third) == 1 and "--worktree" in guidance
+    assert sum(row.get("reason") == "宛先の作業ツリーの場所が不明" for row in actual) == 2
+    original = History.tags
+
+    def tags(history):
+        if history.path == first:
+            raise subprocess.CalledProcessError(9, ["git"], stderr=b"fatal: unreadable history")
+        return original(history)
+
+    monkeypatch.setattr(History, "tags", tags)
+    actual, diagnostics = invoke("--worktree", "../first")
+    assert actual[-1]["counts"]["記録不明"] == 3
+    assert diagnostics.count(_PLUGIN) == 1 and str(first) in diagnostics and "fatal: unreadable history" in diagnostics
+    assert not any(_PLUGIN in line and "--worktree" in line for line in diagnostics.splitlines())
 
 
 def test_reads_runtime_versions_from_claude_code_records(

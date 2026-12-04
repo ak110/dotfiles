@@ -6,6 +6,7 @@ _JS_TOKEN = re.compile(
     r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[A-Za-z_$][\w$]*|\S",
     re.DOTALL,
 )
+_INTERPOLATION = re.compile(r"(?<!\\)\$\{([^{}]+)\}")
 
 
 def javascript_tokens(text: str) -> list[re.Match[str]]:
@@ -22,6 +23,20 @@ def javascript_string(token: str) -> str | None:
     except ValueError, SyntaxError:
         return None
     return value if isinstance(value, str) else None
+
+
+DYNAMIC_COMMAND_FRAGMENT = "${ATK_DYNAMIC_COMMAND_FRAGMENT}"
+
+
+def _command_template(token: str) -> str | None:
+    if not (token.startswith("`") and token.endswith("`")):
+        return None
+    content = token[1:-1]
+    terms = list(_INTERPOLATION.finditer(content))
+    if not terms or content.count("${") != len(terms):
+        return None
+    shell = _INTERPOLATION.sub(DYNAMIC_COMMAND_FRAGMENT, content)
+    return shell.replace(r"\${", "${")
 
 
 def command_inputs(tool: str, text: str) -> list[str]:
@@ -87,10 +102,13 @@ def command_input_observations(tool: str, text: str) -> list[dict[str, str | Non
                 if value is not None and cursor + 3 < len(tokens) and tokens[cursor + 3] in {",", "}"}:
                     observation["command"] = value
                     observation["reason"] = None
+                elif cursor + 3 < len(tokens) and tokens[cursor + 3] in {",", "}"}:
+                    observation["command_template"] = _command_template(tokens[cursor + 2])
             cursor += 1
         if cursor < len(tokens):
             observation["input"] = text[matches[index].start() : matches[cursor].end()]
         if depth or ambiguous:
             observation["command"] = None
+            observation.pop("command_template", None)
             observation["reason"] = "実行引数の閉じ位置または上書きを静的に確定できない"
     return commands

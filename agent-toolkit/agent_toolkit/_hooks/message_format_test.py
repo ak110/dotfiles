@@ -24,7 +24,7 @@ from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import run_skill
 from agent_toolkit._atk.run_skill_progress import Progress
 from agent_toolkit._atk.wi import add as wi_add
-from agent_toolkit._atk.wi import process_loop_session
+from agent_toolkit._atk.wi import process_loop_connection, process_loop_session
 from agent_toolkit._common import automated_prompt, periodic_recheck
 from agent_toolkit._hooks import pretooluse
 from agent_toolkit._hooks.message_format import llm_notice
@@ -67,7 +67,7 @@ def test_process_loop_hook_and_periodic_generators_share_the_receive_contract(
 ) -> None:
     bodies = [
         process_loop_session.build_process_loop_prompt(),
-        process_loop_session._AVAILABILITY_PROBE_PROMPT,  # noqa: SLF001  # pylint: disable=protected-access
+        process_loop_connection.AVAILABILITY_PROBE_PROMPT,
         llm_notice("定型の通知", "example"),
         llm_notice("別の原因", "another", tag="warn"),
         periodic_recheck.PERIODIC_RECHECK_PROMPT,

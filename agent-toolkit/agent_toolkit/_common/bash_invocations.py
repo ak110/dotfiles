@@ -64,6 +64,7 @@ class BashInvocation:
     variable_outputs: tuple[_OutputTarget, _OutputTarget] = (1, 2)
     standalone_assignments: tuple[str, ...] = ()
     assignments_definite: bool = True
+    unknown_word_sources: tuple[tuple[int, str], ...] = ()
 
     @property
     def output_pipe(self) -> bool:
@@ -85,6 +86,7 @@ class _BashToken:
     reserved: bool = False
     unquoted: str = ""
     variable_value: str = ""
+    unknown_word_source: str = ""
 
 
 _BASH_REDIRECTION = re.compile(r"[0-9]*(?:&>>|&>|<<-|<<<|>>|<<|<>|<&|>&|>\||>|<)")
@@ -133,6 +135,7 @@ def is_read_predicate(args: Sequence[str]) -> bool:
 
 
 _INCLUDE_UNKNOWN_EXECUTIONS: contextvars.ContextVar[bool] = contextvars.ContextVar("include_unknown_executions", default=False)
+_REFERENCE_SOURCES: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("reference_sources", default=None)
 
 
 def extract_bash_effects(command: str) -> list[BashInvocation]:
@@ -214,6 +217,31 @@ def _resolve_path_variables(invocations: Sequence[BashInvocation]) -> Iterator[B
             values[name] = (
                 _resolve_path_word(value, values, assignment=True) if invocation.assignments_definite else STATIC_UNKNOWN
             )
+
+
+def bash_reference_words(command: str) -> tuple[str | None, ...]:
+    """シェル本文と静的な子シェル本文の語を、リダイレクト合成前に観測する。  pyfltr: allow-comment"""
+    words: list[str | None] = []
+    pending = [command]
+    seen = {command}
+    while pending:
+        tokens = _bash_tokens(pending.pop())
+        words.extend(
+            token.value if token.known and not token.nested else None for token in tokens if not token.operator or token.nested
+        )
+        sources: list[str] = []
+        token = _REFERENCE_SOURCES.set(sources)
+        try:
+            _, end = _bash_command_list(tokens, 0)
+        finally:
+            _REFERENCE_SOURCES.reset(token)
+        if end != len(tokens):
+            raise ValueError("本文全体の参照候補を確定できない")
+        for nested in sources:
+            if nested not in seen:
+                seen.add(nested)
+                pending.append(nested)
+    return tuple(words)
 
 
 def _bash_tokens(command: str) -> list[_BashToken]:
@@ -360,6 +388,7 @@ def _bash_word(command: str, start: int) -> tuple[_BashToken, int]:
         reserved="".join(pieces) == value,
         unquoted="".join(unquoted),
         variable_value=shlex.split("".join(variable_pieces), posix=True)[0],
+        unknown_word_source=command[start:index] if not known else "",
     ), index
 
 
@@ -579,10 +608,7 @@ def _bash_compound(tokens: Sequence[_BashToken], start: int) -> tuple[list[BashI
     if kind in {"for", "select", "case"}:
         boundary = "in" if kind == "case" else "do"
         while index < len(tokens) and not _bash_closes(tokens[index], boundary):
-            for body in tokens[index].nested:
-                result.extend(
-                    _isolated_cwd_scope([dataclasses.replace(item, captured=True) for item in extract_bash_invocations(body)])
-                )
+            result.extend(_captured_invocations(tokens[index].nested))
             index += 1
         if index == len(tokens):
             raise ValueError("閉じない複合文の前置部")
@@ -646,11 +672,14 @@ def _bash_word_invocations(words: Sequence[_BashToken]) -> list[BashInvocation]:
         shell = shell_c_argument(segment.tokens)
 
         if shell is not None and _UNKNOWN_BASH_WORD not in shell:
-            nested = extract_bash_effects(shell) if _INCLUDE_UNKNOWN_EXECUTIONS.get() else extract_bash_invocations(shell)
-            result.extend(
-                dataclasses.replace(item, environment_assignments=(*assignments, *item.environment_assignments))
-                for item in _isolated_cwd_scope(nested)
-            )
+            if (references := _REFERENCE_SOURCES.get()) is not None:
+                references.append(shell)
+            else:
+                nested = extract_bash_effects(shell) if _INCLUDE_UNKNOWN_EXECUTIONS.get() else extract_bash_invocations(shell)
+                result.extend(
+                    dataclasses.replace(item, environment_assignments=(*assignments, *item.environment_assignments))
+                    for item in _isolated_cwd_scope(nested)
+                )
         else:
             result.append(
                 BashInvocation(
@@ -659,6 +688,13 @@ def _bash_word_invocations(words: Sequence[_BashToken]) -> list[BashInvocation]:
                     static_tokens=tuple(word.static_value for word in words[-len(segment.tokens) :]),
                     variable_tokens=tuple(word.variable_value for word in words[-len(segment.tokens) :]),
                     environment_assignments=assignments,
+                    unknown_word_sources=tuple(
+                        (index, word.unknown_word_source)
+                        for index, word in enumerate(words[-len(segment.tokens) :])
+                        if word.unknown_word_source
+                    )
+                    if not known
+                    else (),
                 )
             )
     elif _INCLUDE_UNKNOWN_EXECUTIONS.get():
@@ -677,6 +713,9 @@ def _bash_word_invocations(words: Sequence[_BashToken]) -> list[BashInvocation]:
 
 
 def _captured_invocations(sources: Iterable[str]) -> Iterator[BashInvocation]:
+    if (references := _REFERENCE_SOURCES.get()) is not None:
+        references.extend(sources)
+        return
     for source in sources:
         yield from _isolated_cwd_scope([dataclasses.replace(item, captured=True) for item in extract_bash_invocations(source)])
 

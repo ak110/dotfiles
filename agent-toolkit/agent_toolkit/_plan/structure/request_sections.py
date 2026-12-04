@@ -26,15 +26,28 @@ def request_sections(text: str) -> list[tuple[str, bool]]:
     return markdown_headings.h2_sections(text)
 
 
-def request_section_problems(sections: list[tuple[str, bool]]) -> list[str]:
+def _is_legacy(sections: list[tuple[str, bool]], allow_legacy: bool) -> bool:
+    return allow_legacy and any(name in REQUEST_H2_LEGACY for name, _ in sections)
+
+
+def awi_body_problems(text: str, *, allow_legacy: bool = False) -> list[str]:
+    sections = request_sections(text)
+    problems = request_section_problems(sections, allow_legacy=allow_legacy)
+    if not _is_legacy(sections, allow_legacy):
+        headings = markdown_headings.top_level_atx_headings(text, 1)
+        if len(headings) != 1 or not headings[0][1].strip():
+            problems.insert(0, f"H1には空でない見出しが1つ必要です（{len(headings)}件）")
+    return problems
+
+
+def request_section_problems(sections: list[tuple[str, bool]], *, allow_legacy: bool = False) -> list[str]:
     filled = {name for name, has_body in sections if has_body}
     appeared = [name for name, _has_body in sections if name in _READ_ORDER]
     problems: list[str] = []
-    if missing := [name for name in REQUEST_H2_REQUIRED if name not in filled]:
+    required = () if _is_legacy(sections, allow_legacy) else REQUEST_H2_REQUIRED
+    if missing := [name for name in required if name not in filled]:
         problems.append(f"非空の必須節がありません: {'、'.join(missing)}")
-    if empty := [
-        name for name, has_body in sections if not has_body and name not in (*REQUEST_H2_REQUIRED, REQUEST_H2_USER_COMMENT)
-    ]:
+    if empty := [name for name, has_body in sections if not has_body and name not in (*required, REQUEST_H2_USER_COMMENT)]:
         problems.append(f"本文が空の節があります: {'、'.join(empty)}")
     order_indexes = [_READ_ORDER.index(name) for name in appeared]
     if order_indexes != sorted(order_indexes):

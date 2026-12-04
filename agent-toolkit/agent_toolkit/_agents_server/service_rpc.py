@@ -5,11 +5,14 @@ from __future__ import annotations
 import contextlib
 import json
 import pathlib
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._agents_server.session_errors import DelegateBackendError
+
+if TYPE_CHECKING:
+    from mcp.types import CallToolRequestParams
 
 
 class RequestNotSentError(OSError):
@@ -42,7 +45,7 @@ def scope_mismatch(caller_directory: pathlib.Path, owner_directory: pathlib.Path
 
 
 def unsent_call(tool: str, error: RequestNotSentError) -> ActionableError:
-    prefix = {"send_message": "追送は未配送です: ", "kill": "停止は未実行です: "}.get(tool, "")
+    prefix = {"send_message": "追送は未配送です: ", "kill": "停止は未実行です: ", "stop": "破棄は未実行です: "}.get(tool, "")
     reason = f"{prefix}{error}"
     return ActionableError(
         reason, next_action=error.next_action or "接続先の状態を確認し、通信が復旧してから同じ操作を実行する"
@@ -90,6 +93,29 @@ async def request(
 
             response = await owned.call(receive)
     return _result(response)
+
+
+async def forward_tool_call(target: dict, operation: str, params: CallToolRequestParams, arguments: dict) -> Any:
+    mutation = params.name in {"send_message", "kill"} or operation == "recover_owner"
+    try:
+        return await request(
+            target,
+            operation,
+            {**arguments, "params": params.model_dump(by_alias=True, exclude_none=True)},
+            mark_unsent=mutation,
+        )
+    except RequestNotSentError as error:
+        if not mutation and error.next_action is None:
+            raise
+        raise unsent_call(params.name, error) from error
+    except (OSError, EOFError, RuntimeError) as error:
+        if not mutation:
+            raise
+        status = "追送の配送成否" if params.name == "send_message" else "停止の成否"
+        raise ActionableError(
+            f"{status}は未確定です: {type(error).__name__}: {error}",
+            next_action="同じ操作を再送せず、showや受信側の記録で成否を確かめる",
+        ) from error
 
 
 def discovery(directory: pathlib.Path, generation: str) -> dict[str, Any]:

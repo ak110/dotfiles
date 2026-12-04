@@ -118,6 +118,21 @@ def test_public_launcher_does_not_restart_after_signal(
     assert signals == [signum]
 
 
+def test_public_launcher_reports_candidate_wait_on_interrupt(monkeypatch, tmp_path, capsys):
+    _launch(monkeypatch, [], tmp_path)
+    monkeypatch.setattr(
+        process_loop_session, "select_available_orchestrator", lambda *_a, **_k: signal.raise_signal(signal.SIGINT)
+    )
+    with pytest.raises(SystemExit) as exit_result:
+        atk.main(["wi", "process-loop", "--once"], home=tmp_path)
+    assert exit_result.value.code == 130
+    stderr = capsys.readouterr().err
+    assert "起動待ち: 接続候補の可用性判定" in stderr
+    assert stderr.count("起動を中断: 接続候補の可用性判定") == 1
+    assert "秒待機" in stderr
+    assert "Traceback" not in stderr
+
+
 @pytest.mark.parametrize(
     ("flags", "expected"),
     [

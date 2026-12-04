@@ -48,6 +48,8 @@ INSPECTION_INTERVAL_SECONDS = 1800
 EVALUATE_INTERVAL_SECONDS = 60
 VERSION_INTERVAL_SECONDS = 600
 """公開バージョンと稼働バージョンの照合は子プロセスと接続を伴うため、判定の周期より長い間隔で行う。  pyfltr: allow-comment"""
+PAYG_PROBE_INTERVAL_SECONDS = 300
+"""上限の接近中も、従量課金の可用性を確かめるリクエストは短い間隔で繰り返さない。  pyfltr: allow-comment"""
 RENDER_LIMIT = 3000
 HEADING = "起動コマンドが判定した次にやること:"
 WAIT_TIMEOUT_SECONDS = 1800
@@ -145,7 +147,7 @@ def evaluate(now: float, context: Context) -> list[Item]:
             due = repo.unpublished_wis >= PUBLISH_COUNT or now - repo.oldest_unpublished_at >= PUBLISH_SECONDS
             urgent = "、".join(repo.unpublished_urgent)
             priority_check = (
-                f" 優先区分が残るWI: {urgent}。期限前の公開の判断には、WI本文で現在の支障と解除条件を確認する。"
+                f" 優先区分が残るWI: {urgent}。期限前の公開の判断には、WI本文で優先の根拠と解除条件を確認する。"
                 if urgent
                 else ""
             )
@@ -293,6 +295,9 @@ def record_integration_checkout(worktree: pathlib.Path, branch: str, selection: 
 
 def _items(state: Mapping[str, Any]) -> list[Item]:
     result = []
+    switch = state.get("connection_switch")
+    if isinstance(switch, dict):
+        result.append(Item(str(switch["id"]), "rotate", "", str(switch["text"])))
     for raw in state.get("items", ()):
         if isinstance(raw, dict):
             try:
@@ -300,6 +305,46 @@ def _items(state: Mapping[str, Any]) -> list[Item]:
             except KeyError:
                 continue
     return result
+
+
+def segment_started_at() -> float | None:
+    value = _dict(_read().get("segment")).get("started_at")
+    return float(value) if isinstance(value, (int, float)) else None
+
+
+def claim_payg_probe(segment: float, now: float) -> bool:
+    with _locked() as state:
+        if _dict(state.get("segment")).get("started_at") != segment or state.get("connection_switch"):
+            return False
+        last = state.get("last_payg_probe")
+        if isinstance(last, (int, float)) and 0 <= now - last < PAYG_PROBE_INTERVAL_SECONDS:
+            return False
+        state["last_payg_probe"] = now
+    return True
+
+
+def record_connection_switch(segment: float, reason: str) -> bool:
+    with _locked() as state:
+        if _dict(state.get("segment")).get("started_at") != segment:
+            return False
+        if reason not in {"imminent", "reached", "payg_budget"}:
+            state.pop("connection_switch", None)
+            return False
+        if state.get("connection_switch"):
+            return False
+        description = (
+            "従量課金の週予算は無効または上限に到達した"
+            if reason == "payg_budget"
+            else "サブスク枠は次の作業の区切りまでに尽きる見込みか、既に上限に達した"
+        )
+        state["connection_switch"] = {
+            "id": f"rotate:{segment}:claude-connection",
+            "text": (
+                f"Claude統括の接続を見直す: {description}。"
+                "進行中の原子的な操作を終えたら、新たな作業は始めず「統括の交代」の手順を行う"
+            ),
+        }
+    return True
 
 
 def _delivered(state: Mapping[str, Any], session_id: str | None) -> set[str]:
@@ -671,7 +716,7 @@ def _configured_repositories() -> tuple[Any, ...]:
 
 
 def begin_segment(now: float, *, supports_rotation: bool, engine: str, preserve_integrations: bool = False) -> None:
-    """統括を起動・交代・再開する時に区間を新しくし、開始時のWI集合を記録して最初の判定を行う。  pyfltr: allow-comment"""
+    """開始時のWI集合を固定し、外部照会は統括起動後の定期処理へ渡す。  pyfltr: allow-comment"""
     try:
         baseline = _record_baseline()
     except Exception as error:  # noqa: BLE001  # 開始時集合を記録できなくても巡回は止めない
@@ -684,19 +729,26 @@ def begin_segment(now: float, *, supports_rotation: bool, engine: str, preserve_
             "started_at": now,
             "supports_rotation": supports_rotation,
             "engine": engine,
-            "host_version": host_version(engine),
             "baseline": baseline,
             _LAUNCH_KEY: [],
         }
+        state.pop("items", None)
         state.pop("versions", None)
-    refresh(now)
+        state.pop("connection_switch", None)
 
 
-def refresh(now: float, *, observe_versions: Callable[[], tuple[str, ...]] | None = None) -> list[Item]:
+def refresh(
+    now: float,
+    *,
+    observe_versions: Callable[[], tuple[str, ...]] | None = None,
+    expected_segment: float | None = None,
+) -> list[Item]:
     """観測して判定し、結果を状態ファイルへ保存する。観測ごとの失敗はログへ残して残りを続ける。  pyfltr: allow-comment"""
     state = _read()
     segment = _dict(state.get("segment"))
     if not isinstance(segment.get("started_at"), (int, float)):
+        return []
+    if expected_segment is not None and segment["started_at"] != expected_segment:
         return []
     repositories: list[RepositoryObservation] = []
     checkouts = _dict(state.get("integration_checkouts"))
@@ -715,11 +767,14 @@ def refresh(now: float, *, observe_versions: Callable[[], tuple[str, ...]] | Non
     checked_at = versions.get("checked_at")
     mismatches = tuple(str(value) for value in versions.get("mismatches", ()))
     host = versions.get("host")
+    starting_host_version = segment.get("host_version")
     if not isinstance(checked_at, (int, float)) or now - checked_at >= VERSION_INTERVAL_SECONDS:
         mismatches = (observe_service_versions if observe_versions is None else observe_versions)()
         engine = str(segment.get("engine") or "")
         current = host_version(engine) if engine else None
-        recorded = segment.get("host_version")
+        recorded = starting_host_version
+        if recorded is None:
+            starting_host_version = current
         host = (
             f"ホスト本体（{engine}）の導入済みのバージョンが統括の起動時と異なる（起動時: {recorded}、現在: {current}）。"
             "次の区切りで更新後の配布物を使う会話へ交代する"
@@ -752,6 +807,8 @@ def refresh(now: float, *, observe_versions: Callable[[], tuple[str, ...]] | Non
         current_state["items"] = [dataclasses.asdict(item) for item in items]
         current_state["evaluated_at"] = now
         current_state["versions"] = versions
+        if starting_host_version is not None:
+            current_state["segment"]["host_version"] = starting_host_version
         if "new_work" in state:
             current_state["new_work"] = state["new_work"]
         if "merges" in state:

@@ -127,8 +127,9 @@ def test_adopted_user_instruction_requires_quotation(repo: tuple[pathlib.Path, s
     assert f"`## {_plan_format.REQUEST_H2_QUOTATION}`が必要" in errors[0]
 
 
+@pytest.mark.parametrize("dry_run", [True, False], ids=["dry-run", "save"])
 def test_awi_and_plan_report_same_request_section_problems(
-    repo: tuple[pathlib.Path, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    repo: tuple[pathlib.Path, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], dry_run: bool
 ) -> None:
     work_dir, _base = repo
     defective = "## 完成条件\n\n" + _EVIDENCE + _QUOTATION
@@ -136,10 +137,15 @@ def test_awi_and_plan_report_same_request_section_problems(
     assert len(problems) == 3, problems
 
     _patch_cmd_add_operations(monkeypatch)
-    args = _cmd_add_args(work_dir, f"# 表題\n\n説明\n\n{defective}", source="test", dry_run=True)
-    _run_public_add(args, _setup_notes(work_dir), _FIXED_DT, work_dir)
+    args = _cmd_add_args(work_dir, f"# 表題\n\n説明\n\n{defective}", source="test", dry_run=dry_run)
+    notes = _setup_notes(work_dir)
+    before = set(notes.rglob("*.md"))
+    with pytest.raises(SystemExit) as rejected:
+        _run_public_add(args, notes, _FIXED_DT, work_dir)
+    assert rejected.value.code == 1
+    assert set(notes.rglob("*.md")) == before
     awi_output = capsys.readouterr()
-    assert "成功: 投入前の検証が成立した" in awi_output.out
+    assert "成功:" not in awi_output.out
 
     plan = _plan_fixture.request_plan(repo=work_dir.resolve())
     plan = plan.replace(_REQUEST + _EVIDENCE + _COMPLETION + _QUOTATION, defective, 1)

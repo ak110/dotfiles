@@ -14,8 +14,9 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import resume_waits, state, turn_state
+from agent_toolkit._agents_server import result_projection, resume_waits, state, turn_state
 from agent_toolkit._atk import output_file
+from agent_toolkit._common import session_registry
 
 TERMINAL_LINE_PREFIX = "終了行: "
 WAIT_BODY_START_PREFIX = "本文開始: session_id="
@@ -244,3 +245,21 @@ def _unfinished_wait_count(error: object) -> int | None:
         for key in (resume_waits.UNFINISHED_BACKGROUND_TASKS_KEY, resume_waits.UNOBSERVED_SESSIONS_KEY)
         if isinstance(identifiers := error.get(key), list)
     )
+
+
+def interrupted_targets_text(interrupted_sessions: list[dict[str, Any]]) -> str:
+    return "中断で終了した待機対象: interrupted_sessions=" + json.dumps(interrupted_sessions, ensure_ascii=False)
+
+
+def interrupted_target(
+    session_id: str, resolution: session_registry.SessionResolution, state_root: pathlib.Path | None
+) -> dict[str, Any] | None:
+    error = result_projection.resolution_interruption_error(resolution, state_root=state_root)
+    if error is None:
+        return None
+    return {
+        "session_id": session_id,
+        "turn_seq": error["diagnostics"]["turn_seq"],
+        "interruptionReason": error["interruptionReason"],
+        "diagnostics": error["diagnostics"],
+    }

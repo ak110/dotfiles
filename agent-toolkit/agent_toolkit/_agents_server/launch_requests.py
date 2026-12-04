@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import (
+    codex_spawn_diagnostics,
     launch_prompts,
     model_override,
     shared_roots,
@@ -513,7 +514,7 @@ def _configured_role_contains(session: SessionState | SessionResumeState, phase:
         return True
     if not codex_models.needs_catalog(same_engine):
         return False
-    catalog = codex_models.list_models()
+    catalog = codex_models.list_models(on_spawn=codex_spawn_diagnostics.observe("role_model_catalog"))
     unresolved = []
     for item in same_engine:
         try:
@@ -541,6 +542,10 @@ def task_document_inputs(subagent_md_path: str) -> dict[str, Any]:
         "required_inputs": declaration.required,
         "optional_inputs": declaration.optional,
         "required_inputs_when": [{"when": dict(entry.when), "inputs": entry.inputs} for entry in declaration.required_when],
+        "continuations": [
+            {"instruction": item.instruction, "required_inputs": item.required, "optional_inputs": item.optional}
+            for item in declaration.continuations
+        ],
         "input_contracts": [{"path": str(path), "section": section} for path, section in resolve_input_contracts(document)],
     }
 

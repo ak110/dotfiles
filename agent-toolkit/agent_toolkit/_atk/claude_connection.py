@@ -124,13 +124,14 @@ def candidates(
     env: Mapping[str, str] | None = None,
     cli: bool = False,
     payg_mode: str | None = None,
+    orchestrator_prefer_payg: bool | None = None,
 ) -> Candidates:
     effective_mode = config_resolution.PAYG_MODE.get() if payg_mode is None else payg_mode
     if not managed():
         if effective_mode == "only":
             return Candidates((), ("payg: claude_payg_envが未設定のため利用できない",), (), role)
         return Candidates((Connection("inherit"),), role=role)
-    order = connection_order("claude", role, payg_mode=effective_mode)
+    order = connection_order("claude", role, payg_mode=effective_mode, orchestrator_prefer_payg=orchestrator_prefer_payg)
     warnings: list[str] = []
     diagnostics: list[str] = []
     api_files: dict[str, str] = {}

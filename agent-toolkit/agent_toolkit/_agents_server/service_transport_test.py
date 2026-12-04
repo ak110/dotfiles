@@ -5,6 +5,7 @@ import ast
 import asyncio
 import contextlib
 import ctypes
+import io
 import json
 import os
 import pathlib
@@ -20,12 +21,14 @@ import pytest
 from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
+    codex_spawn_diagnostics,
     mcp_tools,
     plugin_root,
     service,
     service_context,
     service_forward,
     service_io,
+    service_owner_lookup,
     service_rpc,
     service_transport,
     tool_commands,
@@ -41,8 +44,9 @@ from agent_toolkit._common import delegated_session, runtime_environment, servic
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["public_call", "recover_owner"])
 @pytest.mark.parametrize(("isolated", "pinned"), [(False, False), (True, False), (False, True)])
-async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, isolated: bool, pinned: bool) -> None:
+async def test_forwarding_checks_management_scope(tmp_path: pathlib.Path, isolated: bool, pinned: bool, operation: str) -> None:
     """pinnedは、旧来の照合規則を使う呼出元が公開済みの配布物を隔離と判定して渡した場合を表す。  pyfltr: allow-comment"""
     home = tmp_path / "home"
     env = {"HOME": str(home), "USERPROFILE": str(home), "XDG_STATE_HOME": str(home), "LOCALAPPDATA": str(home)}
@@ -61,25 +65,32 @@ async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, 
     caller = runtime_environment.CallerContext(env, tmp_path)
     peer = SimpleNamespace(call=AsyncMock())
     start = AsyncMock(return_value=CallToolResult(content=[]))
+    recovery = AsyncMock(return_value={"content": []})
+    tool = start if operation == "public_call" else recovery
     cleanup = SimpleNamespace(call=None, transfer=None, events=None, acknowledge=None, release=None, discard=None)
     await service._rpc(
         cast(Any, peer),
         {
-            "operation": "public_call",
+            "operation": operation,
             "arguments": {
+                "parent": "owner",
                 "caller": {"environment": dict(caller.environment), "cwd": str(caller.cwd), "connection_id": "nested"},
-                "params": {"name": "start", "arguments": {"cwd": str(tmp_path)}},
+                "params": (
+                    {"name": "start", "arguments": {"cwd": str(tmp_path)}}
+                    if operation == "public_call"
+                    else {"name": "stop", "arguments": {"session_id": "child"}}
+                ),
             },
         },
         cast(Any, cleanup),
         cast(Any, None),
         cast(Any, None),
-        cast(Any, SimpleNamespace(directory=normal, call_tool=start)),
+        cast(Any, SimpleNamespace(directory=normal, call_tool=start, recover_owner=recovery)),
     )
 
     response = peer.call.await_args.args[1]
     if isolated:
-        start.assert_not_awaited()
+        tool.assert_not_awaited()
         assert "異なる管理領域への転送はできません" in response["error"]
         assert str(service_transport.namespace(caller)) in response["error"]
         assert str(normal) in response["error"]
@@ -90,7 +101,7 @@ async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, 
             service_rpc._result(response)
         assert rejected.value.next_action == response["next_action"]
     else:
-        start.assert_awaited_once()
+        tool.assert_awaited_once()
         assert "error" not in response
 
 
@@ -545,7 +556,33 @@ async def _disconnect(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -
     await coordinator.disconnect("conn-1")
 
 
+async def _record_spawn(_tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(codex_spawn_diagnostics.ENV, "1")
+    info = Mock()
+    monkeypatch.setattr(codex_spawn_diagnostics._LOG, "info", info)
+    observe = codex_spawn_diagnostics.observe("weekly_usage")
+    assert observe is not None
+    observe(_REUSED_PID)
+    info.assert_called_once_with("codex_query_spawn operation=%s child=unavailable pid=%d", "weekly_usage", _REUSED_PID)
+
+
+async def _record_service_launch(_tmp_path: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
+    stderr = io.BytesIO()
+    process = cast(Any, SimpleNamespace(pid=_REUSED_PID))
+    service_forward._record_service_launch(stderr, process, reason="test-start")
+    lines = stderr.getvalue().decode().splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith("service_launch ")
+    assert f"reason=test-start launcher={service_transport.process_identity(os.getpid())}" in lines[0]
+    assert f"child={_REUSED_PID}:unknown " in lines[0]
+
+
+async def _owner_process_ended(_tmp_path: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
+    assert not service_owner_lookup.process_ended(_REUSED)
+
+
 DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch], Awaitable[None]]] = {
+    "codex_spawn_diagnostics.observe.record": _record_spawn,
     "service_coordinator.ServiceCoordinator.publish": _publish,
     "service_coordinator.ServiceCoordinator._commit": _commit,
     "service_coordinator.ServiceCoordinator._deferred": _deferred,
@@ -558,7 +595,9 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
     "service_context.ServiceManagers.generations": _generations,
     "service_context._foreign_owner_scopes": _foreign_owner_scopes,
     "service_io.CodexResource._close": _close,
+    "service_owner_lookup.process_ended": _owner_process_ended,
     "service_forward.ensure_service": _ensure_service,
+    "service_forward._record_service_launch.identity": _record_service_launch,
     "service_forward.publish_service": _publish_service,
     "service_generations.GenerationRegistry.restore": _restore,
     "tool_commands._conversation_generation": _conversation_generation,
@@ -567,7 +606,7 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
 
 @pytest.mark.parametrize("caller", sorted(DENIED_GENERATION_SCENES))
 @pytest.mark.asyncio
-async def test_callers_treat_denied_query_of_reused_pid_as_exited_generation(
+async def test_callers_handle_denied_query_of_reused_pid(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caller: str
 ) -> None:
     _deny_reused_pid(monkeypatch)

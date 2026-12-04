@@ -1,18 +1,12 @@
 from __future__ import annotations
 
-import collections.abc
 import graphlib
-import os
-import pathlib
 import typing
 
-import selection_contract
 from agent_toolkit._agents_server import admission as _admission
-from agent_toolkit._plan import locations
+from agent_toolkit._atk import selection_validation
 from agent_toolkit._plan import selection as _selection
 from agent_toolkit._plan import selection_estimate as _estimate
-from agent_toolkit._plan.structure import parse_plan_metadata
-from agent_toolkit._plan.structure.parsing import is_awi_plan
 from check_selection_common import (
     _IMPLEMENTATION_SECONDS_KEY,
     _INTEGRATION_SECONDS_KEY,
@@ -46,20 +40,6 @@ _NEXT_PROCESS_ESTIMATE = (
     "依存、資源/サービス上限と費用比較、秒数の算定・参照元・未確認前提を記録する。"
     "保存済み旧選定を読むだけなら更新を伴わない`--history`を使う"
 )
-
-
-_NEXT_RESUME_PLAN = "同じ再開計画を指す項目を同じレーンへまとめる"
-
-_NEXT_RESUME_PATH = "再開する処理対象WI一覧の絶対パスと対象WIを確かめる"
-
-
-_NEXT_STAGE_SEQUENCE = "`レーンの所要時間`の`段階`を1から欠番なく連続する値へ直す"
-
-
-_NEXT_PRIOR_MISSING = "段階2以上のレーンの`先行レーン`へ、先に統合する前段のレーンを挙げる"
-
-
-_NEXT_PRIOR_INVALID = "`先行レーン`を、選定に存在し自レーンより前の段階にあるレーンへ直す"
 
 
 def _check_estimate_records(
@@ -101,7 +81,7 @@ def _check_estimate_records(
     if (
         _selection.PROCESS_ESTIMATE_KEY not in selection
         and _selection.SHARED_WAIT_SECONDS_KEY in correction
-        and not selection_contract.is_non_negative_number(
+        and not selection_validation.is_non_negative_number(
             _completion_estimate(costs, typing.cast(float, correction[_selection.SHARED_WAIT_SECONDS_KEY]))
         )
     ):
@@ -173,139 +153,16 @@ def _completion_estimate(costs: list[dict[str, object]], shared_wait: float) -> 
     return sum(longest + integration for longest, integration in stages.values()) + shared_wait
 
 
-def _resume_plan_reference(value: object) -> tuple[str, pathlib.Path | None] | None:
-    candidate = _selection.resume_plan_path(value)
-    if candidate is None:
-        return None
-    notes = locations.private_notes_root().absolute()
-    path = pathlib.Path(candidate).expanduser()
-    if not path.is_absolute():
-        if pathlib.PureWindowsPath(candidate).is_absolute() or pathlib.PurePosixPath(candidate).is_absolute():
-            return candidate, None
-        path = notes.joinpath(*locations.relative_resume_plan_path(candidate).parts)
-
-    roots = tuple(
-        root
-        for directory in locations.PLAN_DIRECTORIES
-        for root in (locations.working_plans_root().absolute().with_name(directory), notes / directory)
-    )
-    if not any(path.is_relative_to(root) for root in roots):
-        return str(path), None
-    directory, relative_path, saved = locations.locate_plan_input(path, private_notes=notes)
-    if saved:
-        return os.path.normcase(f"{directory}/{relative_path.as_posix()}"), path
-    if path.is_file():
-        portable = locations.to_portable_plan_file(path, private_notes=notes)
-        return os.path.normcase(portable.removeprefix(locations.PORTABLE_PLAN_PREFIX)), path
-    return os.path.normcase(str(path)), path
-
-
-def _resume_plan_id(value: object) -> str | None:
-    reference = _resume_plan_reference(value)
-    return reference[0] if reference is not None else None
-
-
-def _check_resume_plan_lanes(items: list[dict[str, object]]) -> list[Violation]:
-    assigned: dict[str, tuple[str, str]] = {}
-    errors: list[Violation] = []
-    for item in items:
-        lane = item.get(_selection.LANE_KEY)
-        if not isinstance(lane, str) or lane == _LANE_NONE:
-            continue
-        awi = str(item[_selection.WI_KEY])
-        try:
-            reference = _resume_plan_reference(item.get("再開位置"))
-        except (OSError, ValueError) as error:
-            errors.append(Violation(f"再開位置が不正です: {awi}: {error}", next_action=_NEXT_RESUME_PATH))
-            continue
-        if reference is None:
-            continue
-        plan, path = reference
-        if path is not None:
-            try:
-                text = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeError) as error:
-                errors.append(Violation(f"再開位置の記録を読めない: {path}: {error}", next_action=_NEXT_RESUME_PATH))
-            else:
-                if is_awi_plan(text):
-                    metadata, _errors = parse_plan_metadata(text)
-                    if metadata is None or awi not in {name for name, _summary in metadata.related_wi}:
-                        errors.append(Violation(f"再開位置の記録の関連WIにない: {path}: {awi}", next_action=_NEXT_RESUME_PATH))
-        previous = assigned.setdefault(plan, (awi, lane))
-        if previous[1] != lane:
-            errors.append(
-                Violation(
-                    f"同じ再開計画を別レーンへ割り当てている: {plan}: {previous[0]}（{previous[1]}）と{awi}（{lane}）",
-                    next_action=_NEXT_RESUME_PLAN,
-                )
-            )
-    return errors
-
-
-def _check_lane_stages(
-    selection: dict[str, object], items: collections.abc.Sequence[object], costs: collections.abc.Sequence[object]
-) -> list[Violation]:
-    lanes = {
-        item[_selection.LANE_KEY]
-        for item in items
-        if isinstance(item, dict) and isinstance(item.get(_selection.LANE_KEY), str) and item[_selection.LANE_KEY] != _LANE_NONE
-    }
-    rows: dict[str, tuple[int, list[str]]] = {}
-    integrated = _selection.integrated_lanes(selection)
-    decisions = [item for item in items if isinstance(item, dict)]
-    sources = _selection.transfer_source_lanes(decisions)
-    work = {
-        str(lane): {str(item[_selection.WI_KEY]) for item in _selection.lane_remaining_wis(decisions, lane, integrated)}
-        for lane in lanes
-    }
-    errors: list[Violation] = []
-    for row in costs:
-        if not isinstance(row, dict) or not isinstance(row.get(_selection.LANE_KEY), str):
-            continue
-        lane = row[_selection.LANE_KEY]
-        rows[lane] = (
-            typing.cast(int, row.get(_selection.STAGE_KEY, 1)),
-            typing.cast(list[str], row.get(_selection.PRIOR_LANES_KEY, [])),
-        )
-    last_pending_stage = max((stage for lane, (stage, _) in rows.items() if work.get(lane)), default=0)
-    # 元配分の完了した前段は残し、完了済みの後段だけを新たな待機条件から外す。
-    ordered_stages = sorted({stage for stage, _ in rows.values() if stage <= last_pending_stage})
-    for expected, stage in enumerate(ordered_stages, start=1):
-        if stage != expected:
-            errors.append(Violation(f"段階が1から連続しない: 段階{expected}がない", next_action=_NEXT_STAGE_SEQUENCE))
-            break
-    for lane, (stage, prior) in rows.items():
-        if work.get(lane) and stage > 1 and not prior:
-            errors.append(Violation(f"{lane}: 段階{stage}の後段に先行レーンがない", next_action=_NEXT_PRIOR_MISSING))
-        for predecessor in prior:
-            if (predecessor not in lanes or predecessor not in rows) and predecessor not in sources:
-                errors.append(
-                    Violation(
-                        f"{lane}: 先行レーン{predecessor}が選定に無いか、前の段階のレーンではない",
-                        next_action=_NEXT_PRIOR_INVALID,
-                    )
-                )
-        if work.get(lane):
-            try:
-                dependencies = _selection.start_dependency_lanes(selection, lane, work[lane], prior)
-            except ValueError as error:
-                errors.append(Violation(str(error), next_action=_NEXT_PRIOR_INVALID))
-            else:
-                for predecessor in dependencies:
-                    if work.get(predecessor) and rows.get(predecessor, (0, []))[0] >= stage:
-                        errors.append(
-                            Violation(
-                                f"{lane}: 先行レーン{predecessor}が前の段階のレーンではない", next_action=_NEXT_PRIOR_INVALID
-                            )
-                        )
-    return errors
-
-
 def derives_lane_order(selection: dict[str, object]) -> bool:
     return all(
         isinstance(row, dict) and _selection.STAGE_KEY not in row and _selection.PRIOR_LANES_KEY not in row
         for row in _selection.lane_costs(selection) or []
     )
+
+
+def unknown_start_dependencies(lane: str, prior: set[str], known: set[str]) -> str | None:
+    unknown = sorted(prior - known)
+    return f"{lane}: 開始依存が選定にない: {unknown}" if unknown else None
 
 
 def derive_lane_order(selection: dict[str, object]) -> None:
@@ -319,21 +176,39 @@ def derive_lane_order(selection: dict[str, object]) -> None:
     }
     known = rows.keys() | _selection.transfer_source_lanes(items)
     dependencies = {lane: set(_string_list(row, _selection.START_DEPENDENCIES_KEY)) for lane, row in rows.items() if work[lane]}
+    errors: list[str] = []
+    active: dict[str, set[str]] = {}
     for lane, prior in dependencies.items():
-        if unknown := prior - known:
-            raise ValueError(f"{lane}: 開始依存が選定にない: {sorted(unknown)}")
-    active = {
-        lane: {
-            blocker
-            for blocker in _selection.start_dependency_lanes(selection, lane, work[lane], sorted(prior))
-            if work.get(blocker)
-        }
-        for lane, prior in dependencies.items()
-    }
+        if error := unknown_start_dependencies(lane, prior, known):
+            errors.append(error)
+        blockers = active.setdefault(lane, set())
+        available = sorted(prior & known)
+        try:
+            blockers.update(
+                blocker
+                for blocker in _selection.start_dependency_lanes(selection, lane, work[lane], available)
+                if work.get(blocker)
+            )
+        except ValueError:
+            pass
+        else:
+            continue
+        for predecessor in available:
+            try:
+                blockers.update(
+                    blocker
+                    for blocker in _selection.start_dependency_lanes(selection, lane, work[lane], [predecessor])
+                    if work.get(blocker)
+                )
+            except ValueError as error:
+                errors.append(str(error))
     try:
         sorted_lanes = list(graphlib.TopologicalSorter(active).static_order())
     except graphlib.CycleError as error:
-        raise ValueError(f"開始依存の統合順が循環する: {error.args[1]}") from error
+        errors.append(f"開始依存の統合順が循環する: {error.args[1]}")
+        raise ValueError("\n".join(errors)) from error
+    if errors:
+        raise ValueError("\n".join(errors))
     stages: dict[str, int] = {}
     for lane in sorted_lanes:
         stages[lane] = 1 + max((stages[prior] for prior in active[lane]), default=0)

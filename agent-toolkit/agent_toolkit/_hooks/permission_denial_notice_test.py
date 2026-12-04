@@ -105,3 +105,22 @@ def test_subagent_denial_is_not_consumed_by_main(tmp_path: pathlib.Path) -> None
     assert _SOURCE not in str(_hook("pretooluse", tmp_path, **payload))
     warning = _hook("pretooluse", tmp_path, agent_id="worker", **payload)["hookSpecificOutput"]["additionalContext"]
     assert "委譲元へ報告してください" in warning and "AskUserQuestion" not in warning
+
+
+@pytest.mark.parametrize("delegated", [False, True])
+def test_cancelled_classifier_review_guides_a_single_isolated_retry(tmp_path, monkeypatch, delegated):
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1" if delegated else "0")
+    _denial(
+        tmp_path,
+        tool_use_id="cancelled",
+        reason="The classifier gave no verdict: another call in this response was changed after auto mode reviewed it",
+    )
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "pwd"}}
+    result = _hook("pretooluse", tmp_path, **payload)["hookSpecificOutput"]
+    assert result.get("permissionDecision") != "deny"
+    warning = result["additionalContext"]
+    assert "判定を取り消した" in warning
+    assert "単独の応答で1回だけ" in warning
+    assert "既に出し直した場合は追加の操作は不要" in warning
+    assert not any(text in warning for text in ("同じ操作を再試行せず", "委譲元へ報告してください", "AskUserQuestion"))
+    assert _SOURCE not in str(_hook("pretooluse", tmp_path, **payload))

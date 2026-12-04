@@ -32,22 +32,23 @@ def _run_linux_euryale(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) 
 
 
 class TestRunPlatformGuard:
-    """非 Linux および役割linux_server以外のホストでの no-op 動作。"""
-
     @pytest.mark.parametrize(
         ("platform", "hostname"),
         [("win32", "euryale"), ("linux", "other-host")],
     )
-    def test_non_target_environment_returns_false(
+    def test_non_target_environment_excludes_serve(
         self,
         monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
         platform: str,
         hostname: str,
     ) -> None:
-        """Linux かつ役割linux_serverのホスト以外では False を返し設定処理を開始しない。"""
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
         monkeypatch.setattr(common.sys, "platform", platform)
         monkeypatch.setattr(host_roles.socket, "gethostname", lambda: hostname)
         monkeypatch.setattr(systemd_user_unit, "setup", lambda **kwargs: pytest.fail(str(kwargs)))
+        assert setup_atk_serve.run().changed
+        assert toolkit_config.resolve_mutable_setting("serve_installed") == "false"
         assert not setup_atk_serve.run().changed
 
 
