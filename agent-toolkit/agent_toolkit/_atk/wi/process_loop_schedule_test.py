@@ -320,7 +320,7 @@ def test_inspection_and_publication_keep_the_integrated_branch_after_lane_cleanu
     selection = tmp_path / "selection.yaml"
     _selection(selection)
     document = yaml.safe_load(selection.read_text(encoding="utf-8"))
-    document["初回配分"] = {"候補WI": ["20261203-100634-001.md"]}
+    document["初回配分"] = {"候補WI": ["20261203-100634-001.md"], "レーン割当": {}, "不可分成分": []}
     selection.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
     _begin(observed)
     assert process_loop_schedule.inspection_evidence() == ({}, [])
