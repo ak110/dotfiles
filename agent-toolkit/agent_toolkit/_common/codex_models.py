@@ -1,6 +1,7 @@
 """Codex App Serverのモデル一覧から系列指定を完全なモデルIDへ解決する。"""
 
 import asyncio
+import contextlib
 import json
 import re
 import tempfile
@@ -162,7 +163,8 @@ async def with_app_server(
 
         try:
             if on_spawn is not None:
-                on_spawn(process.pid)
+                with contextlib.suppress(Exception):
+                    on_spawn(process.pid)
             await request(
                 "initialize",
                 {"clientInfo": {"name": "agent-toolkit-config", "version": "1.0"}, "capabilities": {}},
