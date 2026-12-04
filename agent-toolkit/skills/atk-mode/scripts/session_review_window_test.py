@@ -202,6 +202,16 @@ def test_long_session_overview_covers_whole_period(
     result, document = _prepared(capsys)
     assert result["conversation_limit_bytes"] == 100000
     assert result["conversation_window"] is None
+    assert result["conversation_inline_over_budget_bytes"] > 0
+    full = pathlib.Path(result["conversation_utterances_path"]).read_text(encoding="utf-8")
+    assert re.findall(r"途中発話\d+😀(?:経過)+", full) == [f"途中発話{index}😀" + "経過" * 20 for index in range(0, 3000, 3)]
+    for utterance in (
+        "判断A: 冒頭で方針を決める",
+        "判断B: 中盤で方針を変える",
+        "時刻なしの発話",
+        "判断C: 末尾で完了を判断する",
+    ):
+        assert utterance in full
     for decision in ("判断A: 冒頭", "判断B: 中盤", "判断C: 末尾", "担当0への依頼", "担当2への依頼", "担当2の返却"):
         assert decision in document
     assert "（省略: " in document
