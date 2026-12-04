@@ -304,9 +304,10 @@ async def _check_delivered_turn(
                 (tmp_path / "finish-hold").touch()
             phase("新世代の公開")
             assert (await service_rpc.request(new, "publish", {}))["generation"] == "new"
-            phase("公開直後の所有照会")
             assert not (tmp_path / "finish-turn").exists() and service_transport.process_alive(old["process"])
+            phase("公開直後の旧側への所有照会")
             assert await service_rpc.request(old, "owns", _OWNED)
+            phase("公開直後の新側への所有照会")
             assert not await service_rpc.request(new, "owns", _OWNED)
             await shared_operations(new)
             expected = 3 if legacy else 2
