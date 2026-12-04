@@ -248,6 +248,17 @@ class AppliedAction(_Strict):
     detail: str
 
 
+class WaitingResponse(_Strict):
+    """レーンの作用かキューの操作の終了を待つ処置。待つものが無くなった時に処置を書く。  pyfltr: allow-comment"""
+
+    request_id: str
+    judgment_id: str
+    text: str
+    actions: tuple[AppliedAction, ...] = ()
+    lanes: dict[str, str] = pydantic.Field(default={}, description="レーンID→終了を待つ操作の種類")
+    queue: bool = False
+
+
 class Response(_Strict):
     request_id: str
     at: float
@@ -678,6 +689,7 @@ class LoopState(_Strict):
     notices: dict[str, Item] = {}
     launched_merges: tuple[str, ...] = ()
     escalations: dict[str, EscalationLine] = {}
+    waiting_responses: dict[str, WaitingResponse] = {}
     recent_decisions: tuple[DecisionLine, ...] = ()
     closed_lanes: tuple[ClosedLane, ...] = ()
     outbox: dict[str, Effect] = {}

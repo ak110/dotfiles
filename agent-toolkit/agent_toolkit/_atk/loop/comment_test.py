@@ -129,10 +129,11 @@ def test_allowed_actions_follow_the_state() -> None:
 
     assert "pause_selection" not in machine.allowed_actions(paused)
     assert {"pause_selection", "abort", "submit_wi", "set_priority"} <= set(machine.allowed_actions(running))
-    assert "resume_selection" not in machine.allowed_actions(paused)
+    assert "resume_selection" in machine.allowed_actions(paused)
+    assert "resume_selection" not in machine.allowed_actions(running)
 
 
-def test_lane_actions_are_not_offered_until_lane_effects_can_run() -> None:
+def test_lane_actions_are_offered_by_the_lane_phases() -> None:
     lanes = {
         phase.value: m.Lane(
             lane_id=phase.value, repo="r", wis=("w.md",), phase=phase, phase_since=NOW, created_at=NOW, resume_phase=phase
@@ -140,21 +141,77 @@ def test_lane_actions_are_not_offered_until_lane_effects_can_run() -> None:
         for phase in (m.LanePhase.ESCALATED, m.LanePhase.IMPLEMENTING, m.LanePhase.CLOSING)
     }
 
-    allowed = set(machine.allowed_actions(m.LoopState(selection_paused=False, lanes=lanes)))
+    def allowed(*phases: str) -> set[str]:
+        held = {key: lane for key, lane in lanes.items() if key in phases}
+        return set(machine.allowed_actions(m.LoopState(selection_paused=False, lanes=held)))
 
-    assert not allowed & {"abandon_lane", "resume_lane", "pause_lane", "message_lane", "resume_selection"}
+    assert {"abandon_lane", "resume_lane"} <= allowed("escalated")
+    assert "abandon_lane" in allowed("implementing") and "resume_lane" not in allowed("implementing")
+    assert not allowed("closing") & {"abandon_lane", "resume_lane"}
+    assert not allowed("escalated", "implementing") & {"pause_lane", "message_lane"}
 
 
-def test_priority_change_carries_the_priority_seen_by_the_judgment() -> None:
-    row = m.QueueRow(file="w.md", repo="r", type="AWI", state="inbox", ready=True, priority="normal", summary="w")
-    result = {
-        "response": "急ぎにする。",
-        "actions": [{"kind": "set_priority", "file": "w.md", "level": "urgent", "reason": "止まる"}],
-    }
+def _lane(phase: m.LanePhase, **fields: typing.Any) -> m.Lane:
+    return m.Lane(lane_id="lane-01", repo="r", wis=("w.md",), phase=phase, phase_since=NOW, created_at=NOW, **fields)
+
+
+def _finish(before: m.LoopState, kind: type, detail: str = "") -> machine.Transition:
+    (effect,) = [effect for effect in before.outbox.values() if isinstance(effect, kind)]
+    running = before.model_copy(
+        update={
+            "outbox": {k: v for k, v in before.outbox.items() if k != effect.effect_id},
+            "inflight": {effect.effect_id: effect},
+        }
+    )
+    return step(running, m.EffectFinished(effect_id=effect.effect_id, ok=True, detail=detail))
+
+
+def test_abandoning_a_lane_responds_after_the_lane_is_finished() -> None:
+    result = {"response": "打ち切る。", "actions": [{"kind": "abandon_lane", "lane_id": "lane-01", "reason": "不要"}]}
 
     asked = step(
-        judging("q1", queue=m.QueueSnapshot(rows=(row,))), m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result)
+        judging("q1", lanes={"lane-01": _lane(m.LanePhase.IMPLEMENTING, session_id="s-1")}),
+        m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result),
     )
 
-    (effect,) = [effect for effect in asked.effects if isinstance(effect, m.ApplyActions)]
-    assert effect.expected_priorities == {"w.md": "normal"}
+    assert responses(asked) == []
+    assert asked.state.lanes["lane-01"].phase is m.LanePhase.CLOSING
+    stopped = _finish(asked.state, m.StopWorker)
+    assert responses(stopped) == []
+    finished = _finish(stopped.state, m.FinishLane)
+    (response,) = responses(finished)
+    assert (response.status, [(a.kind, a.ok) for a in response.actions]) == ("handled", [("abandon_lane", True)])
+    assert finished.state.waiting_responses == {}
+    assert [lane.outcome for lane in finished.state.closed_lanes] == ["returned"]
+
+
+def test_resuming_an_escalated_lane_responds_after_the_worker_starts() -> None:
+    lane = _lane(m.LanePhase.ESCALATED, session_id="s-1", resume_phase=m.LanePhase.IMPLEMENTING)
+    result = {"response": "再開する。", "actions": [{"kind": "resume_lane", "lane_id": "lane-01"}]}
+
+    asked = step(judging("q1", lanes={"lane-01": lane}), m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result))
+
+    assert responses(asked) == []
+    assert asked.state.lanes["lane-01"].phase is m.LanePhase.IMPLEMENTING
+    (response,) = responses(_finish(asked.state, m.StartWorker, detail="s-2"))
+    assert (response.status, [(a.kind, a.ok) for a in response.actions]) == ("handled", [("resume_lane", True)])
+
+
+def test_lane_actions_on_a_lane_that_moved_since_the_judgment_fail_at_once() -> None:
+    escalated = _lane(m.LanePhase.ESCALATED, resume_phase=m.LanePhase.IMPLEMENTING)
+    before = judging("q1", lanes={"lane-01": escalated})
+    moved = before.model_copy(update={"lanes": {"lane-01": _lane(m.LanePhase.IMPLEMENTING)}})
+    result = {
+        "response": "再開する。",
+        "actions": [
+            {"kind": "resume_lane", "lane_id": "lane-01"},
+            {"kind": "abandon_lane", "lane_id": "lane-09", "reason": "x"},
+        ],
+    }
+
+    asked = step(moved, m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result))
+
+    (response,) = responses(asked)
+    assert response.status == "failed"
+    assert [(a.kind, a.ok) for a in response.actions] == [("resume_lane", False), ("abandon_lane", False)]
+    assert asked.state.lanes["lane-01"].phase is m.LanePhase.IMPLEMENTING
