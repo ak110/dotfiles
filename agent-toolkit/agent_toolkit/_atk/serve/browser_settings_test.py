@@ -92,7 +92,7 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     await save.click()
     await expect(result).to_have_text("保存しました。")
     await _screenshot(page, f"{suffix}-saved")
-    await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
+    await page.goto(screen_harness.base_url + "/")
     await expect(page.locator(".entry-row:has(a[data-key='repo-boundary.md']) .target-repo-cell")).to_have_text("業務")
     assert (notes / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8") == shared
 
