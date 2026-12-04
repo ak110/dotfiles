@@ -112,13 +112,16 @@ function makeRemoteEntry(host) {
   const panels = {};
   for (const [engine, label] of Object.entries(engines)) {
     const panel = document.createElement("section");
+    const header = document.createElement("header");
     const product = document.createElement("h5");
     const list = document.createElement("dl");
     panel.className = "metric-section";
+    header.className = "metric-provider";
     product.className = "section-heading";
     product.textContent = label;
     list.className = "metric-details";
-    panel.append(product, list);
+    header.append(product);
+    panel.append(header, list);
     columns.append(panel);
     panels[engine] = list;
   }
