@@ -54,6 +54,8 @@ Write / Edit / MultiEdit / apply_patch:
 ホスト差の扱い:
 
 - 編集入力は`_hook_tool_input`が共通の操作記録へ正規化し、各判定処理はホストを区別しない
+- シェル入力は読込直後に`_hook_tool_input.normalize_shell_payload`が`Bash`・`PowerShell`の形へそろえ、
+  Codexの`exec_command`などの別名と`cmd`・`workdir`を各判定処理へ渡さない
 - 空でない文字列の`turn_id`を持つ入力をCodexと判定し、この判定はpayloadの読込直後に一度だけ行う
 - PowerShellの改行を確かめる処理はClaudeの`Write`へ限定する
 - 警告は1つの`hookSpecificOutput.additionalContext`へ結合し、遮断は最初の違反を`permissionDecisionReason`へ返す
@@ -75,7 +77,7 @@ lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations
 lazy from agent_toolkit._common.heredocs import heredoc_bodies
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
-lazy from agent_toolkit._common.shell_tokens import is_atk_command
+lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
 lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks import (
     background_task_outputs as _background_task_outputs,
@@ -164,7 +166,6 @@ _PROTECTED_POLICY_KEYS = frozenset(
     {"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd", "claude_code_mode", "claude_worker_quota_guard"}
 )
 _SEARCH_TOOL_NAMES: frozenset[str] = frozenset({"Grep", "Glob"})
-_SHELL_TOOL_NAMES: frozenset[str] = frozenset({"Bash", "PowerShell", "exec_command", "functions.exec_command"})
 _MAIN_ONLY_MCP_TOOLS = frozenset(
     f"{prefix}{name}"
     for prefix in ("mcp__plugin_agent-toolkit_agents_server__", "mcp__agents_server__")
@@ -189,6 +190,9 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
     except json.JSONDecodeError, ValueError:
         # 想定外入力ではフックを無効化（実処理の破損を避ける安全側の判定）
         return 0
+    if not isinstance(payload, dict):
+        return 0
+    payload = _hook_tool_input.normalize_shell_payload(payload)
 
     tool_name = payload.get("tool_name", "")
     tool_input = payload.get("tool_input") or {}
@@ -284,7 +288,7 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
             session_id=session_id,
             actor=actor,
             is_codex=is_codex,
-            shell_tool=tool_name in _SHELL_TOOL_NAMES,
+            shell_tool=tool_name in ATK_SHELL_TOOLS,
         )
 
 
@@ -294,7 +298,7 @@ def _unread_material_notices(payload: dict, tool_name: str, tool_input: dict, se
     読取を観測できないホスト（Antigravityなど）でも作業を止めないためである。
     """
     found = []
-    if tool_name in _SHELL_TOOL_NAMES:
+    if tool_name in ATK_SHELL_TOOLS:
         from agent_toolkit._hooks.review_receipt import missing_before_response  # pylint: disable=import-outside-toplevel
 
         if missing := missing_before_response(payload, session_id, tool_input):
@@ -360,7 +364,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         if warning := generic_agent_notice(payload, tool_input):
             return dataclasses.replace(decision, notices=(*decision.notices, warning))
         return decision
-    if tool_name in _SHELL_TOOL_NAMES:
+    if tool_name in ATK_SHELL_TOOLS:
         command = tool_input.get("command")
         shell = _decide_bash_tool(payload, tool_input, session_id, is_codex=is_codex) if tool_name == "Bash" else Decision()
         if shell.block is not None:

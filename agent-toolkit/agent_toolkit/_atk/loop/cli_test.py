@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import time
 
 import pytest
@@ -65,3 +66,24 @@ def test_judgment_session_cannot_submit_for_another_judgment(capsys, judgment_id
     monkeypatch.setenv("AGENT_TOOLKIT_LOOP_JUDGMENT", "accept-lane-01-1")
     code, _out, err = _submit(capsys, "--judgment", judgment_id, "--schema")
     assert code == 2 and "この会話が担当する判断はaccept-lane-01-1" in err
+
+
+def test_unreadable_input_file_points_to_file_option(capsys, tmp_path, judgment_id) -> None:
+    code, out, err = _submit(capsys, "--judgment", judgment_id, "--file", str(tmp_path / "missing.json"))
+    assert code == 1 and not out
+    assert "結果のファイルを読めない" in err and "--fileへ実在するファイルを指定する" in err
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="ディレクトリの書込み権限で保存の失敗を作る")
+def test_save_failure_names_result_path_not_input_file(capsys, judgment_id, monkeypatch) -> None:
+    directory = judgments.result_path(judgment_id).parent
+    directory.chmod(0o500)
+    try:
+        monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"action": "retry", "reason": "一時的な失敗"})))
+        code, out, err = _submit(capsys, "--judgment", judgment_id, "--file", "-")
+    finally:
+        directory.chmod(0o700)
+    assert code == 1 and not out
+    assert f"判断{judgment_id}の結果を保存できない（{judgments.result_path(judgment_id)}）" in err
+    assert "保存先の権限と空き容量を確かめ" in err
+    assert "--fileへ実在する" not in err

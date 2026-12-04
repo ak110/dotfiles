@@ -47,12 +47,22 @@ def cmd_decision_submit(args: argparse.Namespace) -> int:
             )
             return 0
         text = sys.stdin.read() if args.file == "-" else pathlib.Path(args.file).read_text(encoding="utf-8")
-        path = judgments.submit(args.judgment, text, run_id=os.environ.get(RUN_ID_ENV) or None)
     except judgments.DecisionError as error:
         outcome.report_failure(str(error), next_action=_RESUBMIT)
         return 1
     except OSError as error:
         outcome.report_failure(f"結果のファイルを読めない: {error}", next_action="--fileへ実在するファイルを指定する")
+        return 1
+    try:
+        path = judgments.submit(args.judgment, text, run_id=os.environ.get(RUN_ID_ENV) or None)
+    except judgments.DecisionError as error:
+        outcome.report_failure(str(error), next_action=_RESUBMIT)
+        return 1
+    except OSError as error:
+        outcome.report_failure(
+            f"判断{args.judgment}の結果を保存できない（{judgments.result_path(args.judgment)}）: {error}",
+            next_action="保存先の権限と空き容量を確かめ、同じコマンドを再実行する",
+        )
         return 1
     print(json.dumps({"judgment_id": args.judgment, "result": str(path)}, ensure_ascii=False))
     return 0

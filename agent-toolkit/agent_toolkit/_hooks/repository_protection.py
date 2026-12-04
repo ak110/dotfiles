@@ -13,9 +13,10 @@ import pathlib
 import subprocess
 
 from agent_toolkit._common import private_notes, process_loop_session, shell_cwd, skill_modes
+from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 from agent_toolkit._common.bash_invocations import is_unknown_word
 from agent_toolkit._common.delegated_session import is_delegated
-from agent_toolkit._common.shell_tokens import is_atk_command
+from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
 from agent_toolkit._git import remote
 from agent_toolkit._hooks import tool_input
 from agent_toolkit._hooks.notice import NoticeText, block_formatter
@@ -118,6 +119,8 @@ def _unconfirmed_commit_details(options: tuple[str, ...], *, initialized_in_comm
 
 
 _JUDGMENT_ALLOWED_ATK = frozenset({"atk wi process-loop decision-submit"})
+# 判断担当がagents_serverで使える照会。起動・送信・停止は作用のためスケジューラーだけが行う。  # pyfltr: allow-comment
+_JUDGMENT_ALLOWED_AGENTS_TOOLS = frozenset({"list", "show", "start_status"})
 
 
 def _judgment_allows_atk(tokens: tuple[str, ...] | list[str]) -> bool:
@@ -230,6 +233,11 @@ def _fixed_git_base(options: tuple[str, ...]) -> pathlib.Path | None:
 
 def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = "") -> str | None:
     judgment = bool(os.environ.get(skill_modes.PROCESS_LOOP_JUDGMENT_ENV))
+    if judgment and any(
+        tool_name.startswith(prefix) and tool_name.removeprefix(prefix) not in _JUDGMENT_ALLOWED_AGENTS_TOOLS
+        for prefix in MCP_NAMESPACES
+    ):
+        return _block(LOOP_JUDGMENT_WRITE_DENIAL)
     orchestrator = judgment or (bool(session_id) and is_orchestrator(session_id))
     paths: list[tuple[str, tuple[str, ...], bool, bool]] = []
     orchestrator_paths: list[tuple[str, tuple[str, ...]]] = []
@@ -237,7 +245,7 @@ def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = ""
         path = tool_input_value.get("notebook_path")
         if isinstance(path, str) and path:
             paths.append((str(pathlib.Path(cwd) / path), (), False, False))
-    elif tool_name == "Bash":
+    elif tool_name in ATK_SHELL_TOOLS:
         command = tool_input_value.get("command")
         if not isinstance(command, str):
             return None
@@ -307,7 +315,7 @@ def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = ""
             restriction = path_restriction(
                 path,
                 git_options=options,
-                git_commit=tool_name == "Bash",
+                git_commit=tool_name in ATK_SHELL_TOOLS,
                 require_repository=require_repository,
                 orchestrator=orchestrator,
                 judgment=judgment,

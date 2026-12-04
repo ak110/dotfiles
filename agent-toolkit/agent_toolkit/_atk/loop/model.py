@@ -21,7 +21,8 @@ Json = dict[str, Any]
 
 
 class _Strict(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(extra="forbid", frozen=True)
+    # 型の変換を許すと`true`が`1`、`"1"`が`1`になり、誤った判断を別の意味で保存する。  # pyfltr: allow-comment
+    model_config = pydantic.ConfigDict(extra="forbid", frozen=True, strict=True)
 
 
 class SetPriority(_Strict):

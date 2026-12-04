@@ -27,6 +27,32 @@ def _repository(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> path
     return repository
 
 
+# 両ホストのシェルの入力形。Codex 0.173は`exec_command`を`Bash`の`command`と`cwd`へ変えて送る。  # pyfltr: allow-comment
+# 版と経路により`exec_command`の名前と`cmd`・`workdir`でも届く（PreToolUseのmatcherが受け付ける名前）。  # pyfltr: allow-comment
+_SHELL_HOSTS = {
+    "claude-bash": lambda command, cwd: {"cwd": cwd, "tool_name": "Bash", "tool_input": {"command": command}},
+    "claude-powershell": lambda command, cwd: {"cwd": cwd, "tool_name": "PowerShell", "tool_input": {"command": command}},
+    "codex-bash": lambda command, cwd: {
+        "cwd": cwd,
+        "turn_id": "codex-turn",
+        "tool_name": "Bash",
+        "tool_input": {"command": command},
+    },
+    "codex-exec_command": lambda command, cwd: {
+        "cwd": "/",
+        "turn_id": "codex-turn",
+        "tool_name": "exec_command",
+        "tool_input": {"cmd": command, "workdir": cwd, "max_output_tokens": 1000},
+    },
+    "codex-functions.exec_command": lambda command, cwd: {
+        "cwd": cwd,
+        "turn_id": "codex-turn",
+        "tool_name": "functions.exec_command",
+        "tool_input": {"cmd": command},
+    },
+}
+
+
 def _reason(payload: dict) -> str | None:
     result = _run_hook_in_process("pretooluse", {"session_id": "judgment-session", **payload})
     assert result.returncode == 0 and not result.stderr
@@ -41,6 +67,7 @@ def _reason(payload: dict) -> str | None:
         ("git -C {repo} commit -m x", True),
         ("git -C {repo} merge other", True),
         ("atk wi adopt x.md", True),
+        ("git commit -m x", True),
         ("atk agents start --role exec", True),
         ("atk lane create lane-01", True),
         ("atk wi process-loop", True),
@@ -53,12 +80,33 @@ def _reason(payload: dict) -> str | None:
         (f"atk wi process-loop decision-submit --judgment {_JUDGMENT} --file -", False),
     ],
 )
-def test_judgment_shell_writes_are_denied_and_reads_pass(tmp_path, repository, command, denied):
+@pytest.mark.parametrize("host", sorted(_SHELL_HOSTS))
+def test_judgment_shell_writes_are_denied_and_reads_pass(repository, host, command, denied):
+    reason = _reason(_SHELL_HOSTS[host](command.format(repo=shlex.quote(str(repository))), str(repository)))
+    assert (reason is not None and "`process-loop`の判断担当" in reason) is denied, reason
+
+
+@pytest.mark.parametrize("prefix", ["mcp__plugin_agent-toolkit_agents_server__", "mcp__agents_server__"])
+@pytest.mark.parametrize(
+    ("operation", "denied"),
+    [
+        ("send_message", True),
+        ("start", True),
+        ("start_submit", True),
+        ("kill", True),
+        ("send_to_user", True),
+        ("list", False),
+        ("show", False),
+    ],
+)
+def test_judgment_cannot_send_through_agents_server(tmp_path, repository, prefix, operation, denied):
+    del repository
     reason = _reason(
         {
             "cwd": str(tmp_path),
-            "tool_name": "Bash",
-            "tool_input": {"command": command.format(repo=shlex.quote(str(repository)))},
+            "tool_name": prefix + operation,
+            "tool_input": {"session_id": "lane-01", "message": "差し戻す", "arguments": {}},
+            **({"turn_id": "codex-turn"} if prefix == "mcp__agents_server__" else {}),
         }
     )
     assert (reason is not None and "`process-loop`の判断担当" in reason) is denied, reason

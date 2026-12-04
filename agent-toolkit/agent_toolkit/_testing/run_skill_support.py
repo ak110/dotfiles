@@ -117,12 +117,17 @@ if probe:
     print(json.dumps({{"type": "result", "is_error": False}}))
     sys.exit(0)
 if os.environ.get("FAKE_JUDGMENT_RESULT") and os.environ.get("AGENT_TOOLKIT_LOOP_JUDGMENT"):
-    from agent_toolkit._atk.loop import judgments
-    judgments.submit(
-        os.environ["AGENT_TOOLKIT_LOOP_JUDGMENT"],
-        os.environ["FAKE_JUDGMENT_RESULT"],
-        run_id=os.environ["AGENT_TOOLKIT_RUN_SKILL_ID"],
-    )
+    # 判断担当と同じ公開CLIで、形を確かめてから結果を返す。  # pyfltr: allow-comment
+    submit = [sys.executable, "-m", "agent_toolkit.atk", "wi", "process-loop", "decision-submit",
+              "--judgment", os.environ["AGENT_TOOLKIT_LOOP_JUDGMENT"]]
+    for extra, stdin in ((["--schema"], None), (["--file", "-"], os.environ["FAKE_JUDGMENT_RESULT"])):
+        done = subprocess.run([*submit, *extra], input=stdin, capture_output=True, text=True, encoding="utf-8")
+        submits = record_dir.parent / "judgment-submits"
+        submits.mkdir(exist_ok=True)
+        (submits / f"{{time.time_ns()}}.json").write_text(
+            json.dumps({{"argv": extra, "returncode": done.returncode, "stdout": done.stdout, "stderr": done.stderr}}),
+            encoding="utf-8",
+        )
 if os.environ.get("FAKE_RECORD_THREAD") and name == "codex":
     print(json.dumps({{"type": "thread.started", "thread_id": "01234567-89ab-cdef-0123-456789abcdef"}}), flush=True)
 def stop_for_connection_limit():
