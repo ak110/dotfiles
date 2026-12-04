@@ -5,7 +5,7 @@ import type { EngineInterface } from "claude-code";
 test("別の生成元と本文でも、出所・用途と全体の終了境界を保持する", () => {
   for (const [source, kind, body] of [
     ["compact-conversation", "warn", "原因と再予約の案内\n次の操作"],
-    ["periodic-recheck", "notice", "task ID: task-1"],
+    ["runtime-changes", "notice", "task ID: task-1"],
     ["別の生成元", "notice", "本文に<atk-auto>があっても末尾が配送境界"],
   ] as const) {
     const text = automatedMessage(source, kind, body);

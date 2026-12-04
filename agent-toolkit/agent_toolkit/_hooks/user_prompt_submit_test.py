@@ -18,7 +18,7 @@ import pytest
 from agent_toolkit import hook
 from agent_toolkit._atk import run_skill_batch
 from agent_toolkit._common import automated_prompt, session_state, skill_modes
-from agent_toolkit._hooks import progress_self_check, user_prompt_submit
+from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._hooks.notice_text import VERIFICATION_NOTICE_BODY
 from agent_toolkit._testing import fork_runner as _fork_runner
 from agent_toolkit._testing.helpers import _read_state as _read_full_state
@@ -226,7 +226,6 @@ class TestUserConfirmationSkillPrompt:
         [
             "<task-notification>完了</task-notification>",
             '<atk-auto source="process-loop" kind="goal">\n継続\n</atk-auto>',
-            f"{user_prompt_submit.PERIODIC_RECHECK_MARKER}\n稼働状況を確認する。",
         ],
     )
     def test_machine_injected_turn_neither_receives_nor_consumes(self, prompt: str, tmp_path: pathlib.Path, host: str) -> None:
@@ -291,7 +290,6 @@ class TestMachineInjectedTurn:
         ("payload_extra", "prompt", "env_extra"),
         [
             ({"source": "system"}, "状況を確認する。", {}),
-            ({}, f"{user_prompt_submit.PERIODIC_RECHECK_MARKER}\n稼働状況を確認する。", {}),
             (
                 {},
                 '<agent-toolkit-auto-inserted source="agent-toolkit/periodic-recheck" kind="periodic-recheck">\n確認する。',
@@ -344,7 +342,7 @@ class TestMachineInjectedTurn:
     def test_normal_prompt_after_machine_turn_keeps_context_notice(tmp_path: pathlib.Path) -> None:
         sid = "machine-then-user"
         _run(
-            {"session_id": sid, "prompt": f"{user_prompt_submit.PERIODIC_RECHECK_MARKER}\n確認する。"},
+            {"session_id": sid, "prompt": '<atk-auto source="progress-self-check" kind="notice">\n確認する。'},
             state_dir=tmp_path,
         )
         result = _run({"session_id": sid, "prompt": "実際の依頼"}, state_dir=tmp_path)
@@ -718,7 +716,6 @@ class TestExampleScopeNotice:
         ("extra", "prompt_prefix", "env"),
         [
             pytest.param({"source": "system"}, "", {}, id="source"),
-            pytest.param({}, f"{user_prompt_submit.PERIODIC_RECHECK_MARKER}\n", {}, id="periodic-recheck"),
             pytest.param({}, "", {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, id="delegated"),
             pytest.param({}, "<task-notification>", {}, id="task-notification"),
             pytest.param({}, '<atk-auto source="test" kind="goal">\n', {}, id="automated-prompt"),

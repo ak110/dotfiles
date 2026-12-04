@@ -7,26 +7,19 @@
 """
 
 import importlib
-import json
 import os
 import pathlib
 import sys
 import time
 from typing import Any
-lazy import asyncio
 
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._hooks import timing
 lazy from agent_toolkit._atk.agents_exit_session import function_hook_paths, is_rotation_exit_request
-lazy from agent_toolkit._common import completion_exit, function_hook_requests
+lazy from agent_toolkit._common import completion_exit
 lazy from agent_toolkit._common.function_hook_requests import cleanup, enqueue
 lazy from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, opening_tag
-lazy from agent_toolkit._common.periodic_recheck import (
-    LEGACY_PERIODIC_RECHECK_MARKER,
-    PERIODIC_RECHECK_MARKER,
-    PERIODIC_RECHECK_PROMPT,
-)
 lazy from agent_toolkit._common.process_loop_session import is_process_loop_session
 lazy from agent_toolkit._common.send_to_user import is_completion
 lazy from agent_toolkit._common.session_state import read_state  # noqa: E402  # pylint: disable=wrong-import-position
@@ -39,7 +32,7 @@ lazy from agent_toolkit._hooks.notice import begin_delivery, emit_response, noti
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session as _parse_stop_session
-lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries, read_stop_transcript, stop_transcript_scope
+lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries, stop_transcript_scope
 lazy from agent_toolkit._hooks.user_response_advisor import _human_prompt
 
 CHECK_MODULE_NAMES = (
@@ -66,7 +59,6 @@ CODEX_CHECK_MODULE_NAMES = (
 )
 
 
-_RECHECK_COLLECT_WAIT_SECONDS = 20
 _RUNTIME_TOOLS = frozenset(prefix + "apply_runtime_changes" for prefix in MCP_NAMESPACES) | {
     "mcp__agent-toolkit__reconnect_mcp"
 }
@@ -74,58 +66,17 @@ _RUNTIME_WAIT_MS = 60_000
 _RUNTIME_RESULT_MARKER = opening_tag(AUTO_INSERTED_ELEMENT, {"source": "runtime-changes", "kind": "notice"})
 
 
-def _write_recheck_verdict(session_id: str, payload: dict, stages: timing.Stages, stage: str, *, may_collect: bool) -> None:
-    """同じ会話のmodへStopの非同期判定を渡す。サブエージェントとCodexは対象外。"""
+def _sync_background_snapshot(session_id: str, payload: dict, stages: timing.Stages) -> None:
+    """同じ会話のmodへ、Stop入力が示す実行中のバックグラウンドタスクの一覧を渡す。サブエージェントとCodexは対象外。"""
     if not session_id or is_codex_payload(payload) or payload.get("agent_id"):
         return
-    with stages.measure(f"{stage}_requests"):
+    with stages.measure("background_snapshot"):
         cleanup(session_id)
         tasks = payload.get("background_tasks")
         if isinstance(tasks, list) and all(
             isinstance(task, dict) and all(isinstance(task.get(key), str) for key in ("id", "type", "status")) for task in tasks
         ):
             enqueue(session_id, "background_snapshot", {"ids": [task["id"] for task in tasks]})
-    with stages.measure(f"{stage}_paths"):
-        paths = function_hook_paths(session_id)
-    if paths is None:
-        return
-    marker, request = paths
-    path = request.with_name(f"recheck-{session_id}.txt")
-    try:
-        with stages.measure(f"{stage}_marker"):
-            if marker.read_text(encoding="utf-8") != "ready":
-                return
-        # 先に前回の判定を無効にする。読取失敗や判定例外から全終了を推定しない。
-        path.write_text("unknown", encoding="utf-8")
-        transcript = payload.get("transcript_path")
-        if not may_collect or not isinstance(transcript, str) or not transcript:
-            return
-        with stages.measure(f"{stage}_transcript"):
-            snapshot = read_stop_transcript(transcript)
-        if snapshot is None:
-            return
-        with stages.measure(f"{stage}_validate_lines"):
-            for position, line in enumerate(snapshot.lines):
-                if position not in snapshot.entries_by_line and line.strip() and not isinstance(json.loads(line), dict):
-                    return
-        if not snapshot.entries_by_line:
-            return
-        with stages.measure(f"{stage}_pending_async"):
-            status = pending_async_status(
-                transcript,
-                session_id,
-                background_tasks=tasks,
-                session_state=read_state(session_id),
-            )
-        path.write_text(status, encoding="utf-8")
-    except FileNotFoundError:
-        return
-    except Exception as exc:  # noqa: BLE001 -- 回収判定の故障を他のStop判定から隔離する
-        append_stop_log(session_id, "periodic_recheck_error", {"error": f"{type(exc).__name__}: {exc}"})
-        return
-    if status == "complete" and _holds_common_recheck_task(payload.get("session_crons")):
-        with stages.measure(f"{stage}_collect"):
-            _collect_recheck_before_idle(session_id)
 
 
 def _rotation_exit_snapshot(session_id: str, payload: dict) -> tuple[pathlib.Path, str] | None:
@@ -189,28 +140,6 @@ def _completion_verdict(session_id: str, payload: dict) -> None:
         append_stop_log(session_id, "completion_exit_error", {"error": str(error)})
 
 
-def _holds_common_recheck_task(crons: object) -> bool:
-    return isinstance(crons, list) and any(
-        isinstance(cron, dict) and cron.get("prompt") == PERIODIC_RECHECK_PROMPT for cron in crons
-    )
-
-
-def _collect_recheck_before_idle(session_id: str) -> None:
-    """全待機の終了を判定したStopの中で、modに共通promptの定期再確認taskを回収させる。
-
-    Claude Codeはターンの実行中に発火時刻を迎えたcronを保留し、ターンの終了直後のidleで発火させる。
-    ターンの終了後（`turn.complete`）の回収はこの発火に間に合わず、確認する対象の無いターンが1回始まる。
-    Stopが終わるまでターンはidleにならないため、Stopの中で回収を終えればこの発火は起きない。
-    削除できなかった場合は、`turn.complete`の回収が再評価して警告を届ける。
-    """
-    try:
-        asyncio.run(
-            function_hook_requests.request(session_id, "periodic_recheck_collect", {}, timeout=_RECHECK_COLLECT_WAIT_SECONDS)
-        )
-    except (OSError, ValueError) as exc:
-        append_stop_log(session_id, "periodic_recheck_collect_error", {"error": f"{type(exc).__name__}: {exc}"})
-
-
 def _runtime_reserved(entries: list[dict]) -> bool:
     result_index = next(
         (
@@ -269,7 +198,7 @@ def _intermission(payload: dict, session_id: str, delivery: tuple[list[dict], bo
         return False
     if queued_task_notification_contents(entries) and prompt:
         return True
-    if not prompt.startswith((PERIODIC_RECHECK_MARKER, LEGACY_PERIODIC_RECHECK_MARKER, "<task-notification>")):
+    if not prompt.startswith("<task-notification>"):
         return False
     source = payload.get("transcript_path")
     if not isinstance(source, str):
@@ -304,8 +233,7 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
     codex = is_codex_payload(payload)
     # 点検中に新ターンが始まっても、受け取った一覧を新しい要求には使わない。  # pyfltr: allow-comment
     rotation_snapshot = None if codex else _rotation_exit_snapshot(session_id, payload)
-    with stages.measure("recheck_reset"):
-        _write_recheck_verdict(session_id, payload, stages, "recheck_reset", may_collect=False)
+    _sync_background_snapshot(session_id, payload, stages)
 
     source = payload.get("transcript_path")
     delivery = None
@@ -382,8 +310,6 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
             _rotation_exit_verdict(session_id, payload, rotation_snapshot)
         with stages.measure("completion_verdict"):
             _completion_verdict(session_id, payload)
-        with stages.measure("recheck_verdict"):
-            _write_recheck_verdict(session_id, payload, stages, "recheck_verdict", may_collect=True)
     timing.record_stages(payload, "stop", stages.rows)
     return result
 

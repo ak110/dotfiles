@@ -326,12 +326,12 @@ def _request_hook_exit(target: Target, session_id: str | None, *, rotating: bool
 
 
 def sweep_function_hook_files(*, keep_session_id: str | None = None, clear: bool = False) -> None:
-    """期限切れの読込目印・終了要求・定期再確認・利用上限・従来の保存先に残る圧縮の判定記録を回収する。clearでは現行IDも削除する。"""
+    """期限切れの読込目印・終了要求・利用上限・従来の保存先に残る圧縮の判定記録を回収する。clearでは現行IDも削除する。"""
     directory = _function_hook_dir()
     if directory is None or not directory.is_dir():
         return
     exit_paths = function_hook_paths(keep_session_id) if keep_session_id else None
-    own_kinds = ("rotation-verdict", "recheck", "rate-limit", "server-error", "compaction", "restart")
+    own_kinds = ("rotation-verdict", "rate-limit", "server-error", "compaction", "restart")
     own_paths = (
         {
             *exit_paths,
@@ -346,7 +346,6 @@ def sweep_function_hook_files(*, keep_session_id: str | None = None, clear: bool
         "marker-*.txt",
         "request-*.txt",
         "rotation-verdict-*.txt",
-        "recheck-*.txt",
         "rate-limit-*.txt",
         "server-error-*.txt",
         "compaction-*.txt",

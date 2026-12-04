@@ -39,7 +39,6 @@ lazy from agent_toolkit._atk import setup_project as _setup_project  # noqa: E40
 lazy from agent_toolkit._atk import trial_worktree as _trial_worktree
 lazy from agent_toolkit._atk import usage_refresh as _usage_refresh
 lazy from agent_toolkit._atk import user_events_summary as _user_events_summary  # noqa: E402
-lazy from agent_toolkit._atk import wait_schedule as _wait_schedule_cmd
 lazy from agent_toolkit._atk import weekly_command as _weekly_cmd
 lazy from agent_toolkit._atk import worktree_stash as _worktree_stash  # noqa: E402
 lazy from agent_toolkit._atk.managed_temp import auto_sweep as _auto_sweep
@@ -109,7 +108,6 @@ _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None
     (_PROCESSING_LIST_COMMAND, lambda parser: _plans.build_parser(parser)),
     ("serve", lambda parser: _serve_command.build_parser(parser)),
     ("config", lambda parser: _config_cmd.build_parser(parser)),
-    ("wait-schedule", lambda parser: _wait_schedule_cmd.build_parser(parser)),
     ("weekly", lambda parser: _weekly_cmd.build_parser(parser)),
     ("agents", lambda parser: _agents.build_parser(parser)),
     ("agents-exit-session", lambda parser: _agents_exit_session.build_parser(parser)),
@@ -316,7 +314,6 @@ def _dispatch_wi(invocation: _Invocation) -> int:
 
 _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
     "status": lambda invocation: _progress_status.run(invocation.args, home=invocation.home, now=invocation.now.timestamp()),
-    "wait-schedule": lambda invocation: _wait_schedule_cmd.dispatch(invocation.args),
     "weekly": lambda invocation: _weekly_cmd.dispatch(invocation.args),
     "agents": lambda invocation: _agents.dispatch(invocation.args),
     "agents-exit-session": lambda invocation: _agents_exit_session.dispatch(invocation.args),
@@ -464,8 +461,6 @@ def _skips_managed_temp_sweep(args: argparse.Namespace) -> bool:
     match args.command:
         case "status":
             return True
-        case "wait-schedule":
-            return args.prompt_only
         case "wi":
             return args.wi_subcommand in {"grep", "show", "list"} or _is_wi_draft_preview(args)
         case "wi-processing-lists":

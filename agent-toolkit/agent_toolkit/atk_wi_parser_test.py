@@ -261,7 +261,7 @@ def test_removed_plan_mutation_commands_are_rejected(argv: list[str]) -> None:
         ["watch", "--file", "/absolute/example"],
         ["plans", "rewrite-references"],
         ["worktree-stash", "protect", "refs/worktree/example"],
-        ["wait-schedule", "--request-bucket", "main"],
+        ["wait-schedule"],
         *(["run-script", name, "--"] for name in _REMOVED_RUN_SCRIPTS),
     ],
 )

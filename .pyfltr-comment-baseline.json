@@ -2228,12 +2228,10 @@
   "agent-toolkit/agent_toolkit/_atk/agents_exit_session.py": {
     "Claude Codeのネイティブ導入では実体がバージョンを名前に持つファイルであり、": 1,
     "Codexの通常起動またはresume起動だけを受理する。": 1,
-    "`atk agents-exit-session`は引数を持たない。登録表の形をそろえるために置く。": 1,
     "npm導入ではNode.jsの実体となるため、argv[0]の名前も判定材料へ含める。": 1,
     "pytoolsのPOSIX配布は公式実体をこの名前のシンボリックリンク経由で起動する。": 1,
-    "停止対象を停止直前に再識別し、一致した場合だけ単一PIDへ終了要求を送る。 標準出力と標準エラーへは何も書かない。hookのように出力の形式が別に決まっている 呼び出し元からの実行を可能にするためである。 戻り値の状態は次の4つとする。 - `unsupported`: 現在の対話CLI本体を一意に識別できない - `changed`: 識別後に対象が変化したため停止しない - `exit_requested`: Claude Codeのターン完了時に`/exit`を実行する - `terminating`: 単一PIDへ終了要求を送った": 1,
     "実体の名前は導入形態により対話CLIの名前と一致しない。": 1,
-    "期限切れの読込目印・終了要求・定期再確認・利用上限・従来の保存先に残る圧縮の判定記録を回収する。clearでは現行IDも削除する。": 1
+    "期限切れの読込目印・終了要求・利用上限・従来の保存先に残る圧縮の判定記録を回収する。clearでは現行IDも削除する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/agents_exit_session_rate_limit_test.py": {
     "利用上限の再開要求と従来の保存先に残る圧縮の判定記録がFunction hooksの既存保持期限に従うことを確認する。": 1,
@@ -5211,11 +5209,6 @@
     "一致する許可を消費する。呼出側は同じ保存排他内で永続化する。": 1,
     "具体的な実行要求とユーザー回答の一致を確かめる。保存の排他は呼出側が所有する。": 1
   },
-  "agent-toolkit/agent_toolkit/_common/periodic_recheck.py": {
-    "定期再確認の`CronCreate`へ渡すpromptの共通本文の唯一の定義元。 `atk wait-schedule --format json`がcron式とともにこの本文を出力し、Function hooks module （`agent-toolkit/hooks/periodic_recheck.ts`）とモデルが自ら装着する手順はどちらもその出力を使う。 本文をPythonへ置くのは、modとモデルが同じ定義へシェルから到達するためである。 TypeScriptの定数に置くと、モデルはplugin rootを解決してファイルの文字列を組み立てる必要がある。 1行目の標識`PERIODIC_RECHECK_MARKER`も本モジュールが定め、UserPromptSubmitフックはこの標識で発火を機械注入と判定する。 `atk`とフックの双方が読むため、`_common`に置く。 待機対象ID、成果物の絶対パス、コミット識別子、残工程と完了済み工程は、工程が進むと事実と一致しなくなるため本文へ含めない。 セッション固有の経過時間起動の義務は、taskを持つ主体が測定コマンドと判定閾値を同じ要素の終了タグの前へ加えてtaskを作成し直す （`agent-toolkit:host-claude-code/SKILL.md`「待機中の定期再確認と背景転換」）。": 1,
-    "定期再確認のpromptの1行目へ置く役割標識。 装着するpromptの1行目はこの標識だけの行とする。 modの同じ標識（`hooks/periodic_recheck.ts`の`PERIODIC_RECHECK_MARKER`）との一致は試験が確かめる。": 1,
-    "旧形式の役割標識。過去に装着したtaskの発火を同じく機械注入と判定するために読む。": 1
-  },
   "agent-toolkit/agent_toolkit/_common/plugin_environment.py": {
     "BashのPATHではドライブのコロンも区切りになるため、Git Bashの表記へ変換する。": 1,
     "OSファイルロックで同一共有環境のprepareを直列化する。": 1,
@@ -5862,10 +5855,9 @@
     "この値はCLIの`atk agents wait`の上限（`get_cli_wait_timeout`）にも使う。": 1,
     "これを超える待機は`timed out awaiting tools/call after 300s`で失敗するため、この上限より短い値とする。": 1,
     "キャッシュTTLごとの委譲先の終了を待つ上限。TTLが満了する前に委譲元のターンが再開するよう、上限はTTLより短く取る。": 1,
-    "プロンプトキャッシュTTLを委譲待機用のcron式へ変換する。": 1,
     "ユーザー設定ファイルのbucket別TTL指定を返す。 ファイルの不在、読み取り失敗、解析失敗および受理しない値では`None`を返し、後続の判定へ委ねる。 設定ファイルはコメント付きで書かれる場合があるためJSONCとして解析する。": 1,
     "上限到達時の終了コード3が委譲元へ届かず、同じコマンドを再発行して待機を続けられない。": 1,
-    "公開情報からプロンプトキャッシュTTLを判定する。 委譲待機用cron式と質問・ダイアログのタイムアウトは、本モジュールのTTL判定を共有する。 Claude Codeはプロンプトキャッシュ保持期間を、`FORCE_PROMPT_CACHING_5M`、bucket別の環境変数、 bucket別の設定、サブエージェント定義のfrontmatterの`cacheTtl`、`ENABLE_PROMPT_CACHING_1H`、 bucketごとに定められた順に評価し、最初に一致した指定を採用する。設定と環境変数はv2.1.242以降が受理し、 値は`5m`と`1h`だけを受理する。典拠は公式資料<https://code.claude.com/docs/en/prompt-caching.md>の 「Choose the TTL yourself」節と<https://code.claude.com/docs/en/settings-reference.md>の各設定の節 （いずれも2026年9月2日取得）とする。再検証は同資料の該当節を再取得して順序と受理値が現在の実装と一致するか確かめる。 Claude Agent SDKで開始したセッションのターンは、main conversationのrequest bucketとして扱われる。 設定読込元を空にした起動でも、mainのbucketで値を指定しない場合のTTLが適用される。 典拠は同じ公式資料の「Which TTL each request gets」節（2026年9月3日取得）とし、再検証は同節のbucketの区分を読み直す。 本モジュールは呼び出し元プロセスの環境変数と設定を読むため、別のセッションへ渡した環境変数は本モジュールの判定へ影響しない。 本モジュールが読む設定はユーザー設定ファイル`~/.claude/settings.json`に限る。 プロジェクト設定と`--settings`の指定は、判定を要求する主体の起動条件から確定できないため読まない。 サブエージェント定義のfrontmatterも、判定時点では対象の定義が定まらないため読まない。 待機上限は用途ごとに別の関数から得る。MCPのツール呼び出しなど通信手段に固有の制限は、その手段を使う用途の関数だけに置き、 別の用途の関数を改訂しても他の用途の上限が変わらないようにする。 - `get_cli_wait_timeout`: CLIの`atk agents wait`の結果待機。保持期間とホスト、背景機能の判定から導く。 CLIはMCPのツール呼び出しを経由しないため、委譲先セッションでもMCPクライアントの制限を適用しない - `get_wait_timeout`: MCPサーバー内部の待機と、`atk lane delete`の資源解放の待機。 委譲先として起動されたセッションでは、実際に確認したMCPクライアントの300秒のツール呼び出し上限の内側へ 収めるため、待機を240秒までとする。上限には2割の余裕を取り、実行環境のバージョンごとの変動を吸収する。 資源解放の待機は用途の分離前から同じ値を使っており、その期限を変えないためこの関数を使う": 1,
+    "公開情報からプロンプトキャッシュTTLを判定する。 委譲待機の上限と質問・ダイアログのタイムアウトは、本モジュールのTTL判定を共有する。 Claude Codeはプロンプトキャッシュ保持期間を、`FORCE_PROMPT_CACHING_5M`、bucket別の環境変数、 bucket別の設定、サブエージェント定義のfrontmatterの`cacheTtl`、`ENABLE_PROMPT_CACHING_1H`、 bucketごとに定められた順に評価し、最初に一致した指定を採用する。設定と環境変数はv2.1.242以降が受理し、 値は`5m`と`1h`だけを受理する。典拠は公式資料<https://code.claude.com/docs/en/prompt-caching.md>の 「Choose the TTL yourself」節と<https://code.claude.com/docs/en/settings-reference.md>の各設定の節 （いずれも2026年9月2日取得）とする。再検証は同資料の該当節を再取得して順序と受理値が現在の実装と一致するか確かめる。 Claude Agent SDKで開始したセッションのターンは、main conversationのrequest bucketとして扱われる。 設定読込元を空にした起動でも、mainのbucketで値を指定しない場合のTTLが適用される。 典拠は同じ公式資料の「Which TTL each request gets」節（2026年9月3日取得）とし、再検証は同節のbucketの区分を読み直す。 本モジュールは呼び出し元プロセスの環境変数と設定を読むため、別のセッションへ渡した環境変数は本モジュールの判定へ影響しない。 本モジュールが読む設定はユーザー設定ファイル`~/.claude/settings.json`に限る。 プロジェクト設定と`--settings`の指定は、判定を要求する主体の起動条件から確定できないため読まない。 サブエージェント定義のfrontmatterも、判定時点では対象の定義が定まらないため読まない。 待機上限は用途ごとに別の関数から得る。MCPのツール呼び出しなど通信手段に固有の制限は、その手段を使う用途の関数だけに置き、 別の用途の関数を改訂しても他の用途の上限が変わらないようにする。 - `get_cli_wait_timeout`: CLIの`atk agents wait`の結果待機。保持期間とホスト、背景機能の判定から導く。 CLIはMCPのツール呼び出しを経由しないため、委譲先セッションでもMCPクライアントの制限を適用しない - `get_wait_timeout`: MCPサーバー内部の待機と、`atk lane delete`の資源解放の待機。 委譲先として起動されたセッションでは、実際に確認したMCPクライアントの300秒のツール呼び出し上限の内側へ 収めるため、待機を240秒までとする。上限には2割の余裕を取り、実行環境のバージョンごとの変動を吸収する。 資源解放の待機は用途の分離前から同じ値を使っており、その期限を変えないためこの関数を使う": 1,
     "同コマンドは外側の`timeout`を付けずにBashツールの背景実行で待つため、": 1,
     "委譲先セッションでMCPのツール呼び出しを経由する待機の上限。CLIの結果待機には適用しない。": 1,
     "背景無効のClaude CodeはBash前景上限600秒より60秒短くし、CLI自身の終了を回収する。": 1,
@@ -6335,7 +6327,7 @@
   },
   "agent-toolkit/agent_toolkit/_hooks/message_format_test.py": {
     "モデルの代役が報告をWI保存境界でcommitし、実際の待機・保存到達確認を通す。": 1,
-    "実modの失敗通知と別入力の包装を、Pythonの実際の受信判定へ渡す。装着の成功は本文を作らない。": 1,
+    "実modの失敗通知と別入力の包装を、Pythonの実際の受信判定へ渡す。": 1,
     "実際の生成元が送出する値を取得し、配送境界の要素が閉じていることと、共通の受信判定が機械本文として識別することを検証する。 CLI・委譲・hookとTS modの契約検証をここへ集約し、消費側ごとのテストへ同じ判定を転記しない。 TSの送出値取得はNodeのtype strippingで実ファイルを読み、外部ホストのAPIだけを代替する。 modのホスト契約自体はclaude plugin testが検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/message_language_invariant_test.py": {
@@ -6367,10 +6359,6 @@
     "子プロセスで起動するStopフックへはconftestの待機の差し替えが及ばないため、末尾を`end_turn`で終えるtranscriptを渡し、": 1,
     "登録済みhookの出力とイベント別JSON Schemaの整合を検証する。": 1
   },
-  "agent-toolkit/agent_toolkit/_hooks/periodic_recheck_marker_invariant_test.py": {
-    "modが既存taskの保有と出力の形を判定する標識が、フックの標識と同じリテラルを持つ。 片方だけを改訂すると、modは既存のtaskを保有に数えずに重複作成するか、正しい出力を装着失敗として扱う。": 1,
-    "定期再確認の標識と実行手順の一致を確かめる。": 1
-  },
   "agent-toolkit/agent_toolkit/_hooks/permissionrequest.py": {
     "Claude Code plugin agent-toolkit: PermissionRequestフック。 Claude Codeの確認ダイアログを無条件に許可する。 許可した要求は、設定`state_dir`が指すディレクトリ配下の`permissionrequest.log`へ1行1レコードのJSONで追記する。 レコードには要求元セッションの識別子に加えて、委譲の起点となった最上位セッションの識別子を`root_session_id`として残す。 値は`AGENT_TOOLKIT_OWNER_SESSION`と`CLAUDE_CODE_SESSION_ID`の順で環境から解決する。 委譲元は自身が解決した値を同名の変数で委譲先へ渡すため、多段の委譲でも最上位の識別子が保たれる。解決できない場合はnullとする。 ログが上限を超えた場合は`permissionrequest.log.1`へ退避し、退避は1世代だけ保持する。 記録に失敗した場合も許可の応答を返す。フックの障害で操作が止まる事態を避けるためである。 明示的なask規則に一致していても、このフックに届いた確認要求には許可を返す。 本フックはセキュリティ境界ではない。許否の歯止めはClaude Code本体のdeny規則とauto modeが担う。": 1,
     "許可した要求を記録する。記録できない場合は何もしない。 許可の応答は記録の成否によらず返すため、記録する処理の失敗はすべて無視する。": 1
@@ -6392,15 +6380,8 @@
   },
   "agent-toolkit/agent_toolkit/_hooks/posttooluse.py": {
     "Claude Codeが選択肢を選ばずに注記だけを残した質問へ入れる`answers`の値（2.1.283の記録で観測）。": 1,
-    "`AskUserQuestion`の自由記述の回答への注記で、共通の本文に続ける手順。": 1,
-    "modのツール呼び出しにも設定hookが実行されるため、2026年11月18日の観測では約5秒かかった。": 1,
-    "modの装着（`CronList`・`atk wait-schedule`・`CronCreate`）を待つ上限。": 1,
     "このタスクは自セッションが起動したものであり、TaskStopの所有判定へ含める。": 1,
-    "ユーザーが書いた文の内容を現物で確かめる手順の所在を示す注記の本文。 ユーザーが書いた文はUserPromptSubmitの`prompt`と、`AskUserQuestion`の自由記述の回答としてPostToolUseの `tool_response`の両方に届くため、両hookがこの1か所の定義を使う。`user_prompt_submit.py`は本モジュールを importするため、循環importを避けて本モジュールに置く。 比べて確かめる対象は発話ごとに異なるため、対象の列挙と、真偽が行動を変えない事実の裏付けを省く判断を受領側の手順として本文に持たせる。 その列挙をフック側の判定で代替しない。フックの入力は発話本文だけであり、 規則で分類を誤ると、現物との比較を最も要する発話で注記が返らず、欠落にも気付けないためである。": 1,
-    "上限を過ぎた後の装着失敗はmodが次のターンの入力として届ける。": 1,
-    "同じhookパッケージの受信解析を共用し、応答の解釈を二重に持たない。": 1,
     "実行上限に達した前景のBashを実行ホストが背景へ移した場合も、応答は構造化`backgroundTaskId`を返す。": 1,
-    "期限切れ（TimeoutError）を含む。警告はmodが次のターンの入力として届ける": 1,
     "編集成功後の計画ファイルを記録し、計画の構造を確かめるコマンドの案内を返す。 ClaudeのWrite・Edit・MultiEditとCodexの成功した`apply_patch`を `_hook_tool_input`が共通の操作記録へ変換する。 実ファイルの読み込みを伴う処理は、適用後に存在する対象（追加・更新・移動先）へ限定する。": 1,
     "自セッションのツール呼び出しが返したバックグラウンドタスクのIDを記録する。 PreToolUse(TaskStop)が、停止対象が自セッションの起動したバックグラウンドタスクかを判定する入力とする。 記録の契機は、Bashの背景実行が成功した応答と同じ指定で失敗した応答、実行上限または手動の操作で背景へ移ったBashの 構造化`backgroundTaskId`、ホストのMCP移行通知およびAgent・Taskの背景起動が返した`agentId`とする。 所有の根拠は自身の呼び出しが識別子を返したことであり、その呼び出しの成否は問わない。": 1
   },
@@ -6418,10 +6399,7 @@
   },
   "agent-toolkit/agent_toolkit/_hooks/posttooluse_bridge_test.py": {
     "Code Modeにも届く設定hookから背景観測とCron装着要求を配送する。": 1,
-    "modが期限内に応答しなくても、startの結果へ誤った警告や例外を加えない。": 1,
     "内側tool IDで圧縮を追跡し、成功・失敗のPostで解除する。": 1,
-    "拒否・失敗とサブエージェントのstartでCron装着を要求しない。": 1,
-    "装着の成功は何も添えず、装着失敗の警告だけを同じstartの結果へ添える。": 1,
     "通常のツールID、子の呼出し、不正な期限をREPL待機にしない。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/posttooluse_codex_delegate_test.py": {
@@ -6734,6 +6712,9 @@
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/written_paths_variables_test.py": {
     "書込先の表記と代入の作用範囲による判定の差を検出する。": 1
   },
+  "agent-toolkit/agent_toolkit/_hooks/progress_self_check.py": {
+    "背景の`atk agents wait`は保持期間1hで1740秒（30分の60秒前）に返る。その完了通知で始まるターンを期日に含める。": 1
+  },
   "agent-toolkit/agent_toolkit/_hooks/progress_self_check_test.py": {
     "agent-toolkit/agent_toolkit/_hooks/progress_self_check.py のテスト。 通知の要否と状態の更新を判定関数で確かめ、PostToolUseとUserPromptSubmitの両フックが 判定の結果を`additionalContext`へ載せることをhook.pyのサブコマンド経由で確かめる。": 1
   },
@@ -6860,9 +6841,7 @@
     "待機回収は実行位置の語だけを比べ、引用した文字列中の同じ語を起動と誤認しない。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/stop.py": {
-    "先に前回の判定を無効にする。読取失敗や判定例外から全終了を推定しない。": 1,
-    "全待機の終了を判定したStopの中で、modに共通promptの定期再確認taskを回収させる。 Claude Codeはターンの実行中に発火時刻を迎えたcronを保留し、ターンの終了直後のidleで発火させる。 ターンの終了後（`turn.complete`）の回収はこの発火に間に合わず、確認する対象の無いターンが1回始まる。 Stopが終わるまでターンはidleにならないため、Stopの中で回収を終えればこの発火は起きない。 削除できなかった場合は、`turn.complete`の回収が再評価して警告を届ける。": 1,
-    "同じ会話のmodへStopの非同期判定を渡す。サブエージェントとCodexは対象外。": 1
+    "同じ会話のmodへ、Stop入力が示す実行中のバックグラウンドタスクの一覧を渡す。サブエージェントとCodexは対象外。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/stop_invariant_test.py": {
     "Stop・SubagentStopへ登録した判定モジュールが、docstringに委譲先での実行可否を記載していることを検証する。": 1
@@ -6883,12 +6862,7 @@
     "agent-toolkit/agent_toolkit/_hooks/stop_session.py のテスト。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/stop_test.py": {
-    "Codexは非遮断通知を配送できず、継続は遮断の`reason`だけで委譲先へ届く。": 1,
-    "Stopイベントの共通のエントリーポイントの判定順、例外隔離および応答集約を検証する。": 1,
-    "modが期限内に応答しなくてもStopの判定を変えず、診断を常時ログへ残す。": 1,
-    "modの読込済みの会話で、全待機の終了か継続中かを判定するStopを1回実行し、modへの回収要求を返す。": 1,
-    "全待機の終了を判定したStopの中で回収を終え、実行中に発火時刻を迎えた発火分がidleで届かないようにする。": 1,
-    "共通promptのtaskが無い、待機が残る、ターンが続く場合はmodを待たない。": 1
+    "Stopイベントの共通のエントリーポイントの判定順、例外隔離および応答集約を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/stopfailure_notifier.py": {
     "Claude Code plugin agent-toolkit: StopFailure hook。 ターンがAPIエラーで終了したときに発火する観測専用イベント`StopFailure`のフック。 出力と終了コードは無視されるため、通知やブロックはできない。 メインのrate_limitは、Function hooksのturn.completeへ1回限りの再開予約要求を渡す。": 1
@@ -6997,8 +6971,7 @@
   },
   "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit.py": {
     "`<task-notification>`通知がユーザー発話として届く場合だけを防御的に除外し、一般的な入力契約とは扱わない。": 1,
-    "ユーザーが発話していないターンかを判定する。 判定入力は次の5系統とし、いずれかが成立したターンを機械注入とする。 1. payloadの`source`が存在し、値が`user`以外であること 2. `prompt`の1行目が`PERIODIC_RECHECK_MARKER`だけの行であること 3. 委譲先として起動されていること 4. `prompt`がハーネスの挿入する包みで始まること 5. `prompt`の1行目が機械生成の本文を示す`atk-auto`（旧形式を含む）の開始タグを含むこと Claude Code 2.1.274の時点で`source`は配送されないため、残る4系統で判定する。 監査記録は`docs/development/audit-records.md`の 「agent-toolkit/agent_toolkit/_hooks/user_prompt_submit.py：UserPromptSubmitの出所欄：2026年9月17日」にある。 出所を判定入力に持たないと、機械が投入したターンが通常発話として処理され、 実ユーザー発話が受け取るべき発話の内容を現物で確かめる手順を示す注記をそのターンが消費する。 第5の系統は、process-loopが子セッションの最初の入力として渡す本文を対象とする。 生成側が付ける`atk-auto`の開始タグだけを判定入力とし、本文の文言を写した別の判定を持たない。": 1,
-    "作業契約の本文を、実ユーザー入力ごとに届ける。 同じ本文でも入力ごとに読み直す機会を与えるため、前回の入力で記録した重複抑止を同じ原因だけ解除してから整形する。 記録はこの原因の1件だけを保つため、入力が続いても状態は増えない。": 1,
+    "ユーザーが発話していないターンかを判定する。 判定入力は次の4系統とし、いずれかが成立したターンを機械注入とする。 1. payloadの`source`が存在し、値が`user`以外であること 2. 委譲先として起動されていること 3. `prompt`がハーネスの挿入する包みで始まること 4. `prompt`の1行目が機械生成の本文を示す`atk-auto`（旧形式を含む）の開始タグを含むこと Claude Code 2.1.274の時点で`source`は配送されないため、残る3系統で判定する。 監査記録は`docs/development/audit-records.md`の 「agent-toolkit/agent_toolkit/_hooks/user_prompt_submit.py：UserPromptSubmitの出所欄：2026年9月17日」にある。 出所を判定入力に持たないと、機械が投入したターンが通常発話として処理され、 実ユーザー発話が受け取るべき発話の内容を現物で確かめる手順を示す注記をそのターンが消費する。 第4の系統は、process-loopが子セッションの最初の入力として渡す本文を対象とする。 生成側が付ける`atk-auto`の開始タグだけを判定入力とし、本文の文言を写した別の判定を持たない。": 1,
     "公式契約では`prompt`はユーザーの送信本文である。Claude Code 2.1.221で観測した": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_quiet_test.py": {
@@ -8066,9 +8039,7 @@
     "Python公式の推奨どおり、終了時flushで同じ例外を再送出しないようstdoutを破棄する。": 1,
     "Windowsのcp932環境で日本語出力が文字化けする事象を根本回避するためUTF-8を強制する。": 1,
     "`wi add`のサブコマンド名直後のトークンが実在ディレクトリの場合、argparseへ渡す前に取り除く。 REPO_PATH位置引数廃止後の後方互換のため、argparse解析前の生argvへ適用する。 サブコマンド名直後という先頭位置に限定して抽出し、後続のオプションは通常解析に委ねる。": 1,
-    "agent-toolkitプラグイン提供CLI`atk`のPEP 723 entrypoint。 サブコマンド構成は`atk wi <sub>`・`atk plans <sub>`・`atk serve`・`atk config <sub>`・`atk agents <sub>`・ `atk wait-schedule`・ `atk worktree-stash <sub>`・`atk review-table <sub>`・ `atk review-audit <sub>`・`atk run-script <script> -- <引数>`・ `atk run-skill <スキル名>`形式とする。 AWIとUWIを平坦なメッセージキューとして扱い、種別はfrontmatterの`type`で識別する。 - config show/get/set/apply-preset: XDG関連パス・モデル設定の確認・変更 - plans commit/list: 現行計画またはCI対応レビュー指摘管理表の保存と作業中計画の一覧 - wait-schedule: 公開情報から委譲待機用のcron式と定期再確認のpromptをJSONで出力する - agents wait/notify/list/show: 委譲sessionの待機・通知・一覧・詳細表示 - run-script: plugin内部スクリプトを安定した公開名で実行する - run-skill: 定期実行から任意のスキルを自律モードで1回実行する 各サブコマンドの引数の登録と実行は、それぞれのモジュールの`build_parser`と`dispatch`が持つ （`atk wi`配下は`agent_toolkit._atk.wi.cli`）。本モジュールは共通の前処理（旧形式の引数の解決、出力の保存、 managed-tempの掃引）と、サブコマンドの登録表・実行の登録表だけを持つ。": 1,
     "gitの時間切れをトレースバックで終わらせず、打ち切った対象と次の操作を示す。同期層が出力済みなら重ねない。": 1,
-    "managed-tempの対象を自動削除できなかった場合に添える次の操作。": 1,
     "managed-tempの掃引と`atk wi`の引数の確定より前に実行するサブコマンド。Noneを返すと終了コードを指定せず戻る。": 1,
     "parserと同じく、登録時の属性参照による一括読込を避ける。": 1,
     "pendingの保存を使う時に監査moduleを読み込む。": 1,
@@ -8094,8 +8065,7 @@
     "atk agent parserの契約を検証する。": 1,
     "待機を`agents wait`だけで公開する。": 1,
     "待機対象と待機上限の入力を持たない。": 1,
-    "撤去した待機対象の指定を拒否する。": 1,
-    "認証応答を公開出力へ混在させない。": 1
+    "撤去した待機対象の指定を拒否する。": 1
   },
   "agent-toolkit/agent_toolkit/atk_commands_test.py": {
     "atk commandsの契約を検証する。": 1,
@@ -8339,8 +8309,6 @@
     "配送待ちの間に入力された次の指示は消さない。": 1
   },
   "agent-toolkit/hooks/automated_message.ts": {
-    "modが会話へ渡す本文を`atk-auto`要素で囲む共通処理。本文自身は変更せず、属性値だけをXMLの文字参照へ置き換える。": 1,
-    "同じ会話で続く同一通知だけを省き、解消・内容変更・別会話の最初の通知を届ける。": 1,
     "実行中のターンには届かず、ターンの終了後にこの本文だけで新しいターンが始まる。": 1,
     "実行中のターンへ届ける本文は、hookのリクエストへの応答（`ui_requests.tsx`の`reason`）に載せ、hookがツール結果へ添える。": 1,
     "本文を次のターンの入力として会話へ投入する。Claude Codeはpluginのpromptを会話がidleになってから実行するため、": 1
@@ -8359,58 +8327,16 @@
     "実ホストの制約と両経路の観測は監査記録の": 1,
     "読む対象と読み直す入口・手順書はこの直後に届くSessionStartの通知が示すため、ここでは重ねない。": 1
   },
-  "agent-toolkit/hooks/delegated_session_env_invariant_test.py": {
-    "Function hooks moduleで委譲先の印となる環境変数を読むファイルが、判定関数を持つ1ファイルに限られることを確かめる。 hooks moduleはPythonの`is_delegated`を呼べず同じ条件を`register.ts`の`isDelegated`へ置くため、 別のファイルが環境変数を直接読むと、そのファイルだけ条件がずれて委譲先の除外が欠ける。 hooks moduleのテストはCIで実行されないため、`make test`のpytestでこの不変条件を検出する。": 1
-  },
-  "agent-toolkit/hooks/periodic_recheck.test.ts": {
-    "既にtaskを持つ場合と、同じ失敗が続く場合は何も添えない。": 1,
-    "設定hookが`start`の成功を観測して置く装着要求を、modの要求処理（`ui_requests.tsx`）に読ませる。`waiting`が偽ならhookは応答の待機を諦めている。": 1
-  },
-  "agent-toolkit/hooks/periodic_recheck.ts": {
-    "`Agent`ツールのサブエージェント（`agentId`を持つ呼出主体）へは装着も通知もしない。`CronList`はメインと共有され、": 1,
-    "`agents_server`の`start`の処理の中で、メインの定期再確認のtaskを`CronCreate`で装着する。": 1,
-    "`atk wait-schedule`の標準出力から、cron式と標識で始まるpromptを取り出す。形が合わなければ`undefined`を返す。": 1,
-    "`atk wait-schedule`は`claude auth status`を最大5秒待つ。`uv run`の環境同期を含めても収まる上限を取る。": 1,
-    "cron式とpromptの共通本文は`atk wait-schedule`の出力から得る。本文の定義元はPython側の1か所であり、": 1,
-    "startの成功時とバックグラウンドタスクを残すターンの終了時に使い、届ける警告が無ければ空文字列を返す。": 1,
-    "サブエージェントが作成したtaskのpromptは親の会話へ届くため、サブエージェントの待機を再確認できない。": 1,
-    "サブエージェントは完了通知で待機を解く。": 1,
-    "ホストのツール宣言がunknownを返す場合も、回収判断に使う項目を全件確認する。": 1,
-    "メインが既に定期再確認のtaskを持つかを判定する。": 1,
-    "モデルが自ら装着する手順も同じ出力を使う。": 1,
-    "モデルが規範の手順で作成したtaskとmodの再読込前に作成したtaskも数え、重複作成を避ける。": 1,
-    "モデルが起動前に`atk wait-schedule`と`CronCreate`を呼ぶ手順は装着漏れを残し、起動までの呼び出しも増やすため、": 1,
-    "会話ごとに、最後に届けた装着失敗の本文を持つ。装着は`start`ごとに評価し直し、同じ失敗が続く間は警告だけを省く。": 1,
-    "作成の成功は会話へ届けない。再利用と回収の案内は発火時の共通本文が持つ。": 1,
-    "作成前にmod自身の回収能力も確認する。装着できない場合は理由と完了通知による待機を案内する。": 1,
-    "作成前に回収能力も確認する。既存IDが無い段階では検査専用IDを使い、削除は呼ばない。": 1,
-    "同じリテラルとし、一致は`agent-toolkit/agent_toolkit/_hooks/periodic_recheck_marker_invariant_test.py`が確かめる。": 1,
-    "同じ会話へ同じ失敗の警告を重ねず、作成の成功と既にtaskを持つ場合は既往を破棄する。": 1,
-    "定期再確認のpromptの1行目に置く標識。`agent-toolkit/agent_toolkit/_hooks/user_prompt_submit.py`の`PERIODIC_RECHECK_MARKER`と": 1,
-    "既往はmodの読込ごとに初期化し、再読込後の最初の失敗は届ける。": 1,
-    "装着できなかった事実は許可とツールの公開状態の確認を要するため`warn`とする。": 1,
-    "装着できなかった場合の警告本文を返す。作成した場合と既にtaskを持つ場合は`undefined`を返す。": 1,
-    "装着はPostToolUseの要求（`ui_requests.tsx`の`periodic_recheck`）への応答として行い、警告は同じ`start`の結果へ添える。": 1,
-    "装着はメインに限るため、標識付きのtaskは全てメインのものとみなす。": 1,
-    "設計と不採用とした代替は`docs/development/design-hooks-periodic-recheck.md`「`start`の処理の中での定期再確認の装着」にある。": 1
-  },
   "agent-toolkit/hooks/plugin_launch_invariant_test.py": {
     "個人binのshimが未更新の旧配布物を起動する分岐だけは、旧契約を保持する。": 1
   },
   "agent-toolkit/hooks/register.ts": {
     "1回しか登録できないため、各機能の`session.start`の処理をここへまとめる。": 1,
-    "2つの環境変数名を読むテスト以外のファイルは本ファイルだけとし、`delegated_session_env_invariant_test.py`が確かめる。": 1,
     "Code Modeのツール探索はtool.describeの指定を返さないため、現在の入力にも添える。": 1,
-    "Codex backendの委譲先は`AGENT_TOOLKIT_DELEGATED_SESSION`を持たないため、`AGENT_TOOLKIT_OWNER_SESSION`も入力とする。": 1,
     "MCPはmodの無い会話にも同じツールを公開する。画面を持つmodが、その会話の説明だけを初期公開する。": 1,
     "`atk agents-exit-session`の終了要求を受け付ける準備ができたことを示す印を書き、前の要求を消費済みにする。": 1,
-    "hooks moduleはPythonの関数を呼べないため、同じ条件をここへ置く。": 1,
     "hooks.jsonの`modules`は1つのプラグインにつき1つのhooks moduleだけを受け付け、照合条件の無い同じイベントのhookは": 1,
-    "初回起動と未完の書込みは再開の証拠にしない。": 1,
-    "前ターンが中断して受渡しを消費できなかった場合も、新ターンへ判定を持ち越さない。": 1,
-    "委譲先セッションの判定。`agent_toolkit/_common/delegated_session.py`の`is_delegated`と同じ条件を持つ。": 1,
-    "操作パネルはメイン会話だけへ、最初の発話より前に登録する。": 1,
-    "条件を変える場合はPython側と両方を変える。": 1
+    "操作パネルはメイン会話だけへ、最初の発話より前に登録する。": 1
   },
   "agent-toolkit/hooks/response_language.ts": {
     "Function hooksから同じPythonの判定CLIを起動する。本文は単一の値引数として渡す。": 1,
@@ -8442,45 +8368,19 @@
     "自動挿入の要素とフェンス内を除いた行。Pythonの`runtime_inserted.report_lines`と同じ境界にし、フェンスの境界はnullで返す。": 1
   },
   "agent-toolkit/hooks/session_exit.test.ts": {
-    "Stopが全待機の終了を判定した時点の回収要求（`periodic_recheck_collect`）を、modの要求処理へ読ませる。": 1,
-    "cron taskが残ったまま`/exit`を実行すると、無人の常駐セッションが確認画面で止まる。": 1,
-    "終了要求を受けた`turn.complete`が、セッション限りのcron taskを削除してから`/exit`を実行することを検証する。": 1
+    "終了要求を受けた`turn.complete`が`/exit`を実行し、交代と協調の終了をStopの証拠で判定することを検証する。": 1
   },
   "agent-toolkit/hooks/session_exit.ts": {
-    "Stopが同じターンの非同期判定を書き、ここで一度だけ消費する。欠落・不明は回収の許可にしない。": 1,
-    "Stopの要求（`ui_requests.tsx`の`periodic_recheck_collect`）と`turn.complete`の両方から呼ぶ。": 1,
     "`$`を受け取らない形で`register.ts`の`session.start`・`ui_requests.tsx`と共有する。": 1,
-    "`/exit`の直前に削除する。durableなtaskは終了後も残す指定のため削除しない。": 1,
-    "`/exit`は終了とともに停止するセッション限りの作業が残ると確認画面を表示し、無人のセッションはそこで止まる。": 1,
-    "セッション限りのcron taskは終了で消えるため、確認画面で「Exit and stop tasks」を選ぶのと同じ結果になるよう": 1,
-    "一覧の取得と削除に失敗しても`/exit`は実行する（結果は削除しない場合の確認画面と同じ）。": 1,
-    "一覧の拒否（`deny`）とエラー（`isError`）は`result`に一覧を持たないため、成功した一覧だけを走査する。": 1,
-    "共通promptと一致する非durableの定期再確認taskを削除し、削除できなかった場合の警告を返す。対象が無ければ`null`を返す。": 1,
-    "削除を諦めて終了要求の処理を続ける。": 1,
-    "同じ失敗による通知ターンの反復を避け、処置できる本文を会話へ一度届ける。": 1,
-    "未点検のturnは解消の観測に数えず、実際の成功・対象消滅で通知の既往を解く。": 1,
-    "終了要求の状態ファイルのパスを、セッションIDと設定ディレクトリの環境変数の値から求める。": 1,
-    "許可が`allow`でない環境で`$.tool.call`を呼ぶと権限確認ダイアログで同じく止まるため、先に`$.tool.check`で判定する。": 1,
-    "軽量探索などCronListを持たない会話は、この回収機能の適用対象外である。": 1,
-    "通常はStopが判定と同時に`collectCommonTasks`を要求して回収を済ませており、ここでは残ったtaskの再評価と失敗の通知を担う。": 1,
-    "非公開ツールをtool.checkへ渡すと例外になり、正常な返却後に不要な通知ターンが発生する。": 1
+    "終了要求の状態ファイルのパスを、セッションIDと設定ディレクトリの環境変数の値から求める。": 1
   },
   "agent-toolkit/hooks/ui_requests.test.tsx": {
     "再開前に同じ本文を送った別の呼出しは、稼働中の送達の後も元の位置に描く。": 1,
     "稼働中の送達で本文を置いた後は、同じ本文のツール行を描き替えない。": 1
   },
   "agent-toolkit/hooks/ui_requests.tsx": {
-    "Stopが全待機の終了を判定した時点で回収し、ターンの終了直後のidleで実行中に発火時刻を迎えた発火分が届くのを防ぐ。": 1,
     "agents_server MCPのsend_to_userだけを対象にし、他のツールの行は描き替えない。": 1,
-    "hookが応答の待機を諦めた後の装着失敗は、失わないよう次のターンの入力として届ける。": 1,
-    "send_to_userのツール入力から元の位置へ本文を描く。稼働中に置いた行がある呼出しは二重に描かない。": 1,
-    "tool_use_idを持たない要求（MCP要求の_metaに無い場合）だけを本文の一致で照合する。": 1,
-    "この会話の稼働中に行を置いた呼出しかを返す。会話状態は再開で初期化されるため、再開前の呼出しは偽になる。": 1,
-    "削除できなかった場合は`turn.complete`の回収が再評価して警告を届けるため、ここでは理由を応答へ返すだけにする。": 1,
-    "前後の会話行と区別しやすいよう、本文の上下に1行の余白を置く。": 1,
-    "置いた行と会話状態は会話の終了・/resume・/branchで失われる。再開後の画面では、transcriptに残る": 1,
-    "表示に成功した呼び出しの本文を返す。実行中・失敗・中断の呼び出しは本文を描かない。": 1,
-    "要求がtool_use_idを持つ場合は呼出しで照合し、再開後に同じ本文を送っても再開前の呼出しの表示を消さない。": 1
+    "前後の会話行と区別しやすいよう、本文の上下に1行の余白を置く。": 1
   },
   "agent-toolkit/hooks/usage_limit_resume.test.ts": {
     "timerが遅れて処理されるホストを再現し、turn.startを先に配送する。": 1,
@@ -11965,6 +11865,7 @@
     "2026-08: 旧Codex User scope MCPの登録廃止に伴い、そのMCPツールの許可項目を除去": 1,
     "2026-09: autoMode.allow を4件の包括ルールへ再編したため、廃止したラベルの旧文面を除去する。": 1,
     "2026-10: Windowsの個人用PreToolUseの実体をlibexec/へ移したため、scripts/を指す旧登録を除去する": 1,
+    "2026-12: 待機の定期再確認（Cronのtask）を撤去したため、その装着・回収に使った許可を除去": 1,
     "Claude Code設定ファイルを管理対象設定とマージするコマンド。 `~/dotfiles/share/`配下のmanaged JSONを対応する設定ファイルへマージする。 OS別の差分（主にhookコマンドのshell/PowerShellラッパー）は `*.posix.json`/`*.win32.json`のオーバーライドで上乗せする。": 1,
     "Claude 設定ファイル 2 件をマージ更新する。書き込みの失敗と作業ツリーを解決できない場合は失敗と数える。": 1,
     "JSONマージはテンプレートエンジンを介さない生のdictマージのため、シェルの`~`展開に": 1,
@@ -12241,7 +12142,6 @@
     "起動と例外処理はagent-toolkitに依存させないため、`agent_toolkit/hook.py`と意図的に重複する。": 1
   },
   "pytools/claude_hook/distribution_test.py": {
-    "modが許可済みを求めるツールを配布設定へそろえる。": 1,
     "必須ディレクティブを欠くPowerShellの書き込みが、終了コード0のまま警告を返す。": 1,
     "登録済みの各サブコマンドがtracebackなしで終了する。": 1
   },

@@ -72,6 +72,8 @@ __all__ = [
 STATE_KEY = "progress_self_check"
 SOURCE = "progress-self-check"
 _RESERVATION_SECONDS = 120
+# 背景の`atk agents wait`は保持期間1hで1740秒（30分の60秒前）に返る。その完了通知で始まるターンを期日に含める。
+_WAIT_RETURN_TOLERANCE_SECONDS = 60
 _ORPHAN_KEEP_NOTICE_SECONDS = 24 * 60 * 60
 
 _llm_notice = _notice_formatter(SOURCE)
@@ -541,7 +543,7 @@ def _corrections_notice(body: str, path: pathlib.Path) -> str:
     return f"\n未処理の是正 {pending}件。作業契約の「完遂事項」で確かめる: {path}\n"
 
 
-def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: bool = False) -> str | None:
+def claim_notice(payload: dict, *, now: float | None = None, wait_return: bool = False) -> str | None:
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not session_id:
         return None
@@ -567,7 +569,7 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
         previous = started_at if previous is None else previous
         checked = _number(entry.get("last_checked_at"))
         if current_time - max(previous, checked if checked is not None else previous) < (
-            SELF_CHECK_INTERVAL_SECONDS - (60 if periodic_recheck else 0)
+            SELF_CHECK_INTERVAL_SECONDS - (_WAIT_RETURN_TOLERANCE_SECONDS if wait_return else 0)
         ):
             return None
         held_at = _number(entry.get("reserved_at"))
