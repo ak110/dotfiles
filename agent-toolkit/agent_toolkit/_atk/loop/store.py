@@ -1,7 +1,9 @@
 """常駐スケジューラーの状態ディレクトリ（`process-loop/`）の読み書き。  pyfltr: allow-comment
 
 正は追記だけの`events.jsonl`で、`state.json`はそれを畳み込んだ写しである。書き手はスケジューラーの1プロセスだけで、
-serveとCLIは`inbox/`へ1件1ファイルで書き、スケジューラーが記録へ取り込んだら`requests/`へ移す。
+serveは`inbox/`へ1件1ファイルで書き、スケジューラーが記録へ取り込んだら`requests/`へ移す。
+受付箱のファイルは出所を持たず、取り込む時に受付箱の経路（`inbox/`はserveの受付）から`origin`と`channel`を決める。
+エージェントが受付箱へ直接書く操作と、serveの受付へのHTTP送信は、PreToolUseのhookが拒否する。
 serveは`inbox/`（未受付）、`requests/`（受付済み）、`responses/`（処置）から要求ごとの状況を組む。
 
 保持: `events.jsonl`が8MBを超えたら、その時点の状態と冪等キーを`base.json`へ書いてから`events-<seq>.jsonl`へ退避する。
@@ -127,20 +129,20 @@ class Store:
 
     def take_requests(self) -> list[tuple[pathlib.Path, m.Request]]:
         taken = []
-        for path in sorted(self.inbox.glob("*.json")):
+        for path in self.inbox.glob("*.json"):
             try:
-                request = m.Request.model_validate_json(path.read_bytes())
+                item = m.InboxRequest.model_validate_json(path.read_bytes())
             except (OSError, pydantic.ValidationError) as error:
                 with contextlib.suppress(OSError):
                     path.rename(path.with_suffix(".invalid"))
                     path.with_suffix(".error").write_text(str(error), encoding="utf-8")
                 continue
-            if request.request_id != path.stem:
+            if item.request_id != path.stem:
                 with contextlib.suppress(OSError):
                     path.rename(path.with_suffix(".invalid"))
                 continue
-            taken.append((path, request))
-        return taken
+            taken.append((path, m.Request(**item.model_dump(), origin="user", channel="serve")))
+        return sorted(taken, key=lambda pair: (pair[1].at, pair[1].request_id))
 
     def write_response(self, response: m.Response) -> pathlib.Path:
         path = self.responses / f"{response.request_id}.json"
@@ -196,15 +198,25 @@ class Store:
         return removed
 
 
-def submit_request(directory: pathlib.Path, request: m.Request) -> pathlib.Path:
+def submit_request(directory: pathlib.Path, request: m.InboxRequest) -> bool:
     inbox = directory / "inbox"
     inbox.mkdir(parents=True, exist_ok=True)
-    path = inbox / f"{request.request_id}.json"
-    staging = inbox / f".{request.request_id}.tmp"
-    with staging.open("x", encoding="utf-8") as stream:
-        stream.write(request.model_dump_json())
-    staging.replace(path)
-    return path
+    staging = inbox / f".{request.request_id}-{os.getpid()}-{time.monotonic_ns()}.tmp"
+    staging.write_text(request.model_dump_json(), encoding="utf-8")
+    try:
+        os.link(staging, inbox / f"{request.request_id}.json")
+    except FileExistsError:
+        return False
+    finally:
+        staging.unlink()
+    return True
+
+
+def find_request(directory: pathlib.Path, request_id: str) -> m.InboxRequest | None:
+    for folder in ("inbox", "requests"):
+        with contextlib.suppress(OSError, ValueError):
+            return m.InboxRequest.model_validate_json((directory / folder / f"{request_id}.json").read_bytes())
+    return None
 
 
 def read_heartbeat(directory: pathlib.Path) -> dict[str, Any] | None:

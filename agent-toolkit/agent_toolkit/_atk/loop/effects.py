@@ -66,20 +66,40 @@ def reconcile(effect: m.Effect) -> Outcome | None:
 
 
 def _apply_actions(effect: m.ApplyActions, store: Store) -> str:
+    """キューの操作を順に実行する。  pyfltr: allow-comment
+
+    操作ごとの識別子（`<判断ID>-<順番>`）をキュー側へ渡すので、途中で止まった後の再実行は適用済みの操作を変えない。
+    優先区分は判断の時点の区分を`--expect`で渡し、その後に他の更新があれば上書きせず失敗にする。
+    """
     rows = {row.file: row for row in (store.state.queue.rows if store.state.queue else ())}
     applied = []
     for index, action in enumerate(effect.actions, 1):
+        operation_id = f"{effect.judgment_id}-{index}"
         if isinstance(action, m.SetPriority):
             row = rows.get(action.file)
-            if row is None:
+            expected = effect.expected_priorities.get(action.file)
+            if row is None or expected is None:
                 applied.append(m.AppliedAction(kind=action.kind, ok=False, detail=f"キューに{action.file}が無い"))
                 continue
             ok, detail = _atk(
-                ["wi", "set-priority", action.file, action.level, "--reason", action.reason, "--target-repo", row.repo]
+                [
+                    "wi",
+                    "set-priority",
+                    action.file,
+                    action.level,
+                    "--reason",
+                    action.reason,
+                    "--target-repo",
+                    row.repo,
+                    "--expect",
+                    expected,
+                    "--operation-id",
+                    operation_id,
+                ]
             )
         elif isinstance(action, m.SubmitWi):
             path = judgments.directory(effect.judgment_id) / f"wi-{index}.md"
-            path.write_text(_wi_body(effect, action, f"{effect.judgment_id}-{index}"), encoding="utf-8")
+            path.write_text(_wi_body(effect, action, operation_id), encoding="utf-8")
             ok, detail = _atk(["wi", "add", "--body-file", str(path), "--source", "process-loop", "--target-repo", action.repo])
         else:
             ok, detail = False, f"{action.kind}はWIキューの操作ではない"

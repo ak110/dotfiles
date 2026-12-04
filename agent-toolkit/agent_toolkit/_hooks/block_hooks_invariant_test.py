@@ -25,7 +25,8 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
     (
         "shell_checks_process",
         "_check_bash_process_loop_request",
-    ): "統括の画面の受付へのエージェントのHTTP送信を遮断し、ユーザーの入力の認可を守る",
+    ): "統括の受付へのエージェントのHTTP送信と受付箱への書き込みを遮断し、ユーザーの入力の認可を守る",
+    ("dispatch", "_decide_edit_tool"): "統括の受付箱への編集ツールの書き込みを遮断し、ユーザーの入力の認可を守る",
 }
 
 

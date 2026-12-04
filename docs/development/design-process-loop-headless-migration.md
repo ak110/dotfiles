@@ -108,10 +108,15 @@ S3（2026年12月5日）で実装した形と、上の設計からの差分を�
   スケジューラーは周期ごとに終わった判断を`JudgmentFinished`として記録し、900秒と猶予120秒を超えたものはプロセスツリーを止めて`timeout`にする。
   再起動時、起動済みの判断は`launch.json`から引き継ぎ、二重に起動しない。
 - 判断へ渡す操作（`allowed_actions`）は状態から決める（`machine.allowed_actions`）。
-  S3では`set_priority`・`submit_wi`・`set_capacity_cap`を常に、`pause_selection`（選定中）・`abort`（巡回中）・`abandon_lane`（レーンあり）・`resume_lane`（ESCALATEDあり）を条件付きで渡す。
-  `resume_selection`とレーンへの送信・一時停止はS4で足す。
+  S3では`set_priority`・`submit_wi`・`set_capacity_cap`を常に、`pause_selection`（選定中）・`abort`（巡回中）を条件付きで渡す。
+  渡すのはこの段の実行器が最後まで実行できる操作だけで、レーンの作用（`StopWorker`・`FinishLane`など）を実行しないS3では、レーンの打ち切り・再開・送信・一時停止と`resume_selection`を渡さない。
+  これらはレーンの作用を実行するS4で、適用時にレーンの相を確かめ、作用の成功の後にだけ処置済みにする形で足す。
 - 状態の操作は判断の結果を畳み込む遷移でそのまま適用し、`set_priority`と`submit_wi`は作用`ApplyActions`で`atk wi set-priority`と`atk wi add`を実行する。
   処置は`ApplyActions`の終了を待って、各操作の成否を添えて書く。
+  操作ごとに識別子`<判断ID>-<順番>`を付け、キュー側で消費と更新を1つの書き込みにする。
+  `submit_wi`は`proposal_id`、`set_priority`はfrontmatterの`priority_operation`で同じ識別子の再実行を適用済みにする。
+  `set_priority`は判断の時点のキューの区分を`--expect`で渡し、その後にユーザーなどが区分を変えていれば上書きせず失敗にする。
+  そのため、キューを更新した直後で完了の記録の前に止まり、再起動で`ApplyActions`をやり直しても、適用済みの操作も新しい変更も変えない。
 - `SubmitWi`は`{repo, title, text, done}`にした。
   本文は`judgments/<ID>/wi-<n>.md`に、AWIの必須の節とユーザーの原文の逐語引用を付けて組み、`proposal_id`で同じ起票の二重投入を防ぐ。
   `repo`の候補として判断の入力に`repos`（登録リポジトリ）を渡す。
@@ -119,8 +124,10 @@ S3（2026年12月5日）で実装した形と、上の設計からの差分を�
   `FORWARDED_USER_INPUT_ELEMENT`での包装は、判断の入力をファイルで渡す形では使わない。
 - 通知は`WebPush.notify(title, url)`で、escalationと停止の報告だけを送る。
   題名は報告の種類だけで、URLは画面の`?report=<ID>`である。
-- エージェントのシェル操作が`/api/process-loop/requests`へHTTPで送るのは、PreToolUseのhook（`_check_bash_process_loop_request`）が拒否する。
-  パスを含み、かつHTTPのクライアントの語を含むコマンドを拒否し、パスを検索するだけの操作は通す。
+- エージェントの操作が受付（`/api/process-loop/requests`へのHTTP送信と受付箱`process-loop/inbox/`への書き込み）へ届くのは、PreToolUseのhookが拒否する。
+  受付箱のファイルは出所を持たず、スケジューラーが受付箱の経路から`origin`を決める。
+  認可の水準と根拠は[状態機械の設計記録](design-process-loop-headless-machine.md#コメントをユーザーの入力と認める扱い)にある。
+- 判断の回収は、run-skillが自分の実行の結果を検証した時だけ書く完了記録`confirmed.json`を、起動の識別（`AGENT_TOOLKIT_LOOP_LAUNCH`）で照合して行う。
 
 ## 検証の方法
 

@@ -130,4 +130,31 @@ def test_allowed_actions_follow_the_state() -> None:
     assert "pause_selection" not in machine.allowed_actions(paused)
     assert {"pause_selection", "abort", "submit_wi", "set_priority"} <= set(machine.allowed_actions(running))
     assert "resume_selection" not in machine.allowed_actions(paused)
-    assert "abandon_lane" not in machine.allowed_actions(running)
+
+
+def test_lane_actions_are_not_offered_until_lane_effects_can_run() -> None:
+    lanes = {
+        phase.value: m.Lane(
+            lane_id=phase.value, repo="r", wis=("w.md",), phase=phase, phase_since=NOW, created_at=NOW, resume_phase=phase
+        )
+        for phase in (m.LanePhase.ESCALATED, m.LanePhase.IMPLEMENTING, m.LanePhase.CLOSING)
+    }
+
+    allowed = set(machine.allowed_actions(m.LoopState(selection_paused=False, lanes=lanes)))
+
+    assert not allowed & {"abandon_lane", "resume_lane", "pause_lane", "message_lane", "resume_selection"}
+
+
+def test_priority_change_carries_the_priority_seen_by_the_judgment() -> None:
+    row = m.QueueRow(file="w.md", repo="r", type="AWI", state="inbox", ready=True, priority="normal", summary="w")
+    result = {
+        "response": "急ぎにする。",
+        "actions": [{"kind": "set_priority", "file": "w.md", "level": "urgent", "reason": "止まる"}],
+    }
+
+    asked = step(
+        judging("q1", queue=m.QueueSnapshot(rows=(row,))), m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result)
+    )
+
+    (effect,) = [effect for effect in asked.effects if isinstance(effect, m.ApplyActions)]
+    assert effect.expected_priorities == {"w.md": "normal"}

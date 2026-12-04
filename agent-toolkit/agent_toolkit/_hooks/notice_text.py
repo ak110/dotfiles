@@ -208,8 +208,8 @@ PROCESS_OWNER_NOT_CONFIRMED = NoticeText(
     "検索・表示するだけなら、そのコマンドの引数へ語を移すか、`p[k]ill`のように文字クラスで書いてください。",
 )
 PROCESS_LOOP_REQUEST_FROM_AGENT = NoticeText(
-    "blocked: `atk serve`の統括の画面の受付（`/api/process-loop/requests`）はユーザーの入力だけを受け付けるため、"
-    "エージェントによる送信を禁止する。",
+    "blocked: 統括の受付（`atk serve`の`/api/process-loop/requests`と受付箱`process-loop/inbox/`）は"
+    "ユーザーの入力だけを受け付けるため、エージェントによる送信と受付箱への書き込みを禁止する。",
     "ユーザーへ伝えたい内容は最終応答で示し、ユーザー自身に統括の画面から送ってもらってください。"
     "受付を読むだけなら`/api/process-loop/reports`を使ってください。",
 )

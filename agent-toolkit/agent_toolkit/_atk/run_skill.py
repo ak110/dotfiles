@@ -651,7 +651,14 @@ def _check_judgment_result(judgment_id: str, *, run_id: str, log: typing.TextIO,
     from agent_toolkit._atk.loop import judgments  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     try:
-        judgments.read_result(judgment_id, run_id=run_id)
+        judgments.confirm(judgment_id, run_id=run_id, launch=os.environ.get(skill_modes.PROCESS_LOOP_LAUNCH_ENV))
+    except OSError as error:
+        _log_line(log, f"判断の完了記録を書けない: {error}")
+        _outcome.report_failure(
+            f"判断{judgment_id}の完了記録を書けない: {error}（ログ: {log_path}）",
+            next_action="状態ディレクトリの空きと権限を確かめ、同じ判断を起動し直す",
+        )
+        return 1
     except judgments.DecisionError as error:
         _log_line(log, f"判断の結果を確認できない: {error}")
         _outcome.report_failure(

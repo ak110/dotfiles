@@ -1,7 +1,9 @@
 """判断の入出力ファイル（`judgments/<judgment_id>/input.json`・`result.json`）の読み書きと検証。  pyfltr: allow-comment
 
 `result.json`は判断担当が`decision-submit`で書き、書いた`atk run-skill`の実行識別子を持つ。
-`atk run-skill --result-file`は自分の実行識別子で書かれた正しい形の結果だけを成功と認める。
+`atk run-skill --result-file`は自分の実行識別子で書かれた正しい形の結果だけを成功と認め、その結果を
+スケジューラーが起動時に渡した起動の識別（環境変数`AGENT_TOOLKIT_LOOP_LAUNCH`）と組にして完了記録`confirmed.json`へ写す。
+スケジューラーは起動の識別が一致する完了記録だけを回収するので、別の実行や失敗した実行の`result.json`は適用されない。
 """
 
 from __future__ import annotations
@@ -42,6 +44,10 @@ def input_path(judgment_id: str) -> pathlib.Path:
 
 def result_path(judgment_id: str) -> pathlib.Path:
     return directory(judgment_id) / "result.json"
+
+
+def confirmed_path(judgment_id: str) -> pathlib.Path:
+    return directory(judgment_id) / "confirmed.json"
 
 
 def write_input(value: model.SelectInput | model.AcceptInput | model.CommentInput | model.EscalateInput) -> pathlib.Path:
@@ -98,21 +104,51 @@ def submit(judgment_id: str, text: str, *, run_id: str | None, now: float | None
 
 
 def read_result(
-    judgment_id: str, *, run_id: str | None
+    judgment_id: str, *, run_id: str
 ) -> model.SelectResult | model.AcceptResult | model.CommentResult | model.EscalateResult:
-    source = read_input(judgment_id)
-    path = result_path(judgment_id)
+    return _verified(judgment_id, _envelope(result_path(judgment_id)), run_id)[1]
+
+
+def confirm(judgment_id: str, *, run_id: str, launch: str | None) -> pathlib.Path:
+    envelope, _ = _verified(judgment_id, _envelope(result_path(judgment_id)), run_id)
+    path = confirmed_path(judgment_id)
+    atomic_write(path, model.JudgmentConfirmed(launch=launch, envelope=envelope).model_dump_json(indent=2))
+    return path
+
+
+def read_confirmed(
+    judgment_id: str, *, launch: str
+) -> model.SelectResult | model.AcceptResult | model.CommentResult | model.EscalateResult:
+    path = confirmed_path(judgment_id)
     try:
-        envelope = model.JudgmentResult.model_validate_json(path.read_bytes())
+        record = model.JudgmentConfirmed.model_validate_json(path.read_bytes())
     except FileNotFoundError:
-        raise DecisionError(f"判断{judgment_id}の結果が無い: {path}") from None
+        raise DecisionError(f"判断{judgment_id}の完了記録が無い（run-skillが結果を検証していない）: {path}") from None
     except pydantic.ValidationError as error:
-        raise DecisionError(f"判断{judgment_id}の結果ファイルの形が誤り: {path}", problems(error)) from None
+        raise DecisionError(f"判断{judgment_id}の完了記録の形が誤り: {path}", problems(error)) from None
+    if record.launch != launch or record.envelope.run_id is None:
+        raise DecisionError(f"判断{judgment_id}の完了記録はこの起動のものではない: {path}")
+    return _verified(judgment_id, record.envelope, record.envelope.run_id)[1]
+
+
+def _envelope(path: pathlib.Path) -> model.JudgmentResult:
+    try:
+        return model.JudgmentResult.model_validate_json(path.read_bytes())
+    except FileNotFoundError:
+        raise DecisionError(f"判断の結果が無い: {path}") from None
+    except pydantic.ValidationError as error:
+        raise DecisionError(f"判断の結果ファイルの形が誤り: {path}", problems(error)) from None
+
+
+def _verified(
+    judgment_id: str, envelope: model.JudgmentResult, run_id: str
+) -> tuple[model.JudgmentResult, model.SelectResult | model.AcceptResult | model.CommentResult | model.EscalateResult]:
+    source = read_input(judgment_id)
     if envelope.judgment_id != judgment_id or envelope.kind != source.kind:
-        raise DecisionError(f"結果の判断（{envelope.judgment_id}、{envelope.kind}）が入力と異なる: {path}")
-    if run_id is not None and envelope.run_id != run_id:
-        raise DecisionError(f"判断{judgment_id}の結果は別の実行（{envelope.run_id}）が書いた: {path}")
-    return validate_result(source, envelope.result)
+        raise DecisionError(f"結果の判断（{envelope.judgment_id}、{envelope.kind}）が入力（{judgment_id}）と異なる")
+    if envelope.run_id != run_id:
+        raise DecisionError(f"判断{judgment_id}の結果は別の実行（{envelope.run_id}）が書いた")
+    return envelope, validate_result(source, envelope.result)
 
 
 def problems(error: pydantic.ValidationError) -> tuple[str, ...]:

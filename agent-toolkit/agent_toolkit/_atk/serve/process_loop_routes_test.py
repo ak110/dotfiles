@@ -53,8 +53,13 @@ def client(directory: pathlib.Path) -> quart.typing.TestClientProtocol:
     return app.test_client()
 
 
+KEY = "0123456789abcdef0123456789abcdef"
+
+
 async def post(client, payload: object, site: str | None = "same-origin"):
     headers = {"Sec-Fetch-Site": site} if site else {}
+    if isinstance(payload, dict):
+        payload = {"client_key": KEY, **payload}
     return await client.post("/api/process-loop/requests", json=payload, headers=headers)
 
 
@@ -73,23 +78,56 @@ async def test_comment_is_saved_as_user_input_and_listed_under_its_report(client
 
     assert response.status_code == 201
     request_id = (await response.get_json())["request_id"]
-    saved = m.Request.model_validate_json((directory / "inbox" / f"{request_id}.json").read_bytes())
-    assert (saved.origin, saved.channel, saved.body, saved.urgent) == ("user", "serve", "lane-01を止めて", True)
+    saved = m.InboxRequest.model_validate_json((directory / "inbox" / f"{request_id}.json").read_bytes())
+    assert (saved.body, saved.urgent) == ("lane-01を止めて", True)
+    (taken,) = [request for _, request in loop_store.Store(directory).take_requests()]
+    assert (taken.request_id, taken.origin, taken.channel) == (request_id, "user", "serve")
     listed = await (await client.get("/api/process-loop/reports")).get_json()
     assert [item["report_id"] for item in listed["reports"]] == ["r-20261205-0800", "r-20261205-0700"]
-    (comment,) = listed["reports"][0]["comments"]
+    comments = await (await client.get("/api/process-loop/comments")).get_json()
+    (comment,) = comments["reports"]["r-20261205-0800"]
     assert (comment["request"]["request_id"], comment["accepted"], comment["response"]) == (request_id, False, None)
 
 
+async def test_resent_request_with_the_same_key_is_accepted_once(client, directory: pathlib.Path) -> None:
+    first = await post(client, {"kind": "comment", "body": "急いで"})
+    request_id = (await first.get_json())["request_id"]
+    (directory / "inbox" / f"{request_id}.json").replace(directory / "requests" / f"{request_id}.json")
+
+    again = await post(client, {"kind": "comment", "body": "急いで"})
+
+    assert (first.status_code, again.status_code) == (201, 200)
+    assert (await again.get_json()) == {"request_id": request_id, "created": False}
+    assert list((directory / "inbox").glob("*.json")) == []
+    assert [path.stem for path in (directory / "requests").glob("*.json")] == [request_id]
+
+
+async def test_older_reports_are_reached_page_by_page(client, directory: pathlib.Path) -> None:
+    store = loop_store.Store(directory)
+    for minute in range(25):
+        store.write_report(report(f"r-20261204-00{minute:02d}"))
+    seen: list[str] = []
+    before = None
+    while True:
+        query = {"limit": "10", **({"before": before} if before else {})}
+        page = await (await client.get("/api/process-loop/reports", query_string=query)).get_json()
+        seen.extend(item["report_id"] for item in page["reports"])
+        before = page["next_before"]
+        if before is None:
+            break
+
+    assert len(seen) == 27 and seen == sorted(seen, reverse=True)
+
+
 async def test_accepted_request_is_paired_with_its_response(client, directory: pathlib.Path) -> None:
-    request = m.Request(request_id="q1", at=NOW, kind="comment", body="急いで", origin="user", channel="serve")
+    request = m.InboxRequest(request_id="q1", at=NOW, kind="comment", body="急いで")
     (directory / "requests" / "q1.json").write_text(request.model_dump_json(), encoding="utf-8")
     action = m.AppliedAction(kind="pause_selection", ok=True, detail="新しい選定を止めた")
     loop_store.Store(directory).write_response(
         m.Response(request_id="q1", at=NOW + 5, status="handled", text="止めた", actions=(action,), judgment_id="j-1")
     )
 
-    listed = await (await client.get("/api/process-loop/reports")).get_json()
+    listed = await (await client.get("/api/process-loop/comments")).get_json()
 
     (comment,) = listed["general"]
     assert comment["accepted"] is True
@@ -105,6 +143,7 @@ async def test_accepted_request_is_paired_with_its_response(client, directory: p
         {"kind": "comment", "body": "x", "report_id": "../state"},
         {"kind": "comment", "body": "x" * 2001},
         {"kind": "delete"},
+        {"kind": "comment", "body": "x", "client_key": "../x"},
         ["comment"],
     ],
 )

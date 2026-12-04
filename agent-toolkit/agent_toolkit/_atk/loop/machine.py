@@ -76,16 +76,13 @@ def lane_line(lane: m.Lane) -> m.LaneLine:
 
 
 def allowed_actions(state: m.LoopState) -> list[m.ActionKind]:
-    # 選定の再開と、レーンへの送信・一時停止は、選定とレーンの作用を実行する段（S4）で加える。 pyfltr: allow-comment
+    # 判断へ渡すのは、この段の実行器が最後まで実行できる操作だけにする。 pyfltr: allow-comment
+    # レーンの操作と選定の再開は、レーンの作用を実行する段（S4）で加える。 pyfltr: allow-comment
     allowed: list[m.ActionKind] = ["set_priority", "submit_wi", "set_capacity_cap"]
     if not state.selection_paused:
         allowed.append("pause_selection")
     if state.mode == "running":
         allowed.append("abort")
-    if state.lanes:
-        allowed.append("abandon_lane")
-    if any(lane.phase is m.LanePhase.ESCALATED for lane in state.lanes.values()):
-        allowed.append("resume_lane")
     return allowed
 
 
@@ -554,6 +551,12 @@ def _comment_result(work: _Work, pending: m.PendingJudgment, result: Any) -> Non
     work.decide(pending, "ok", result.response)
     applied = [_apply_action(work, action) for action in result.actions if action.kind not in m.QUEUE_ACTIONS]
     queue = tuple(action for action in result.actions if action.kind in m.QUEUE_ACTIONS)
+    rows = {row.file: row.priority for row in (work.state.queue.rows if work.state.queue else ())}
+    expected = {
+        action.file: cast(Any, rows[action.file])
+        for action in queue
+        if isinstance(action, m.SetPriority) and rows.get(action.file) in ("urgent", "normal")
+    }
     if not queue:
         work.respond(pending.subject, "handled", result.response, pending.judgment_id, applied)
         return
@@ -566,6 +569,7 @@ def _comment_result(work: _Work, pending: m.PendingJudgment, result: Any) -> Non
             quote=quote,
             applied=tuple(applied),
             actions=queue,
+            expected_priorities=expected,
         )
     )
     work.update(requests={key: value for key, value in work.state.requests.items() if key != pending.subject})
@@ -586,16 +590,7 @@ def _apply_action(work: _Work, action: Any) -> m.AppliedAction:
             return done("中断の要求中か停止済みのため、何もしない", ok=False)
         work.update(mode="draining")
         return done("新しい選定を止め、統合中のレーンと公開の終了を待って停止する")
-    lane = work.state.lanes.get(getattr(action, "lane_id", ""))
-    if lane is None:
-        return done(f"レーン{getattr(action, 'lane_id', '')}が無い", ok=False)
-    if action.kind == "abandon_lane":
-        work.close(lane, "returned")
-        return done(f"{lane.lane_id}を打ち切り、WIを返した")
-    if action.kind == "resume_lane" and lane.phase is m.LanePhase.ESCALATED and lane.resume_phase is not None:
-        _resume(work, lane, lane.resume_phase)
-        return done(f"{lane.lane_id}を{lane.resume_phase}から再開した")
-    return done(f"{action.kind}は{lane.lane_id}の今の相（{lane.phase}）では適用できない", ok=False)
+    return done(f"{action.kind}はこの段では適用しない", ok=False)
 
 
 def _actions_finished(work: _Work, effect: m.ApplyActions, body: m.EffectFinished) -> None:

@@ -27,7 +27,10 @@ const actionLabels = {
 };
 const statusLabels = {handled: ["処置済み", "success"], rejected: ["却下", "rejected"], failed: ["処置できなかった", "rejected"]};
 const articles = new Map();
-let limit = PAGE;
+const reports = new Map();
+let olderCursor = null;
+let olderLoaded = false;
+let comments = {general: [], reports: {}};
 let mode = null;
 let timer;
 let pending = false;
@@ -59,6 +62,10 @@ async function getJson(url) {
   const response = await recoverRead(screen, BASE_PATH + url);
   if (!response.ok) throw new Error(`取得に失敗しました（HTTP ${response.status}）。`);
   return response.json();
+}
+
+function clientKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 async function send(payload) {
@@ -161,6 +168,10 @@ function commentForm(reportId, labelText) {
   const actions = element("div", "form-actions");
   actions.append(urgent, submit);
   form.append(label, hint, input, actions, result);
+  let key = null;
+  let sending = false;
+  input.addEventListener("input", () => { key = null; });
+  box.addEventListener("change", () => { key = null; });
   input.addEventListener("keydown", event => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
@@ -169,11 +180,14 @@ function commentForm(reportId, labelText) {
   });
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    if (!input.value.trim()) return;
+    if (sending || !input.value.trim()) return;
+    sending = true;
+    key ??= clientKey();
     submit.disabled = true;
     result.textContent = "送信中…";
     try {
-      await send({kind: "comment", report_id: reportId, body: input.value, urgent: box.checked});
+      await send({kind: "comment", report_id: reportId, body: input.value, urgent: box.checked, client_key: key});
+      key = null;
       input.value = "";
       box.checked = false;
       result.textContent = "送信した。処置はこの報告のコメントに出る。";
@@ -181,6 +195,7 @@ function commentForm(reportId, labelText) {
     } catch (cause) {
       result.textContent = cause.message;
     } finally {
+      sending = false;
       submit.disabled = false;
     }
   });
@@ -260,30 +275,30 @@ function reportArticle(report) {
   return {article, body, comments, snapshot: null};
 }
 
-function renderReports(payload) {
+function renderReports() {
   if (!articles.size) reportList.replaceChildren();
   const ordered = [];
-  for (const report of payload.reports) {
+  const sorted = [...reports.values()].sort((a, b) => (a.report_id < b.report_id ? 1 : a.report_id > b.report_id ? -1 : 0));
+  for (const report of sorted) {
     let entry = articles.get(report.report_id);
     if (!entry) {
       entry = reportArticle(report);
       articles.set(report.report_id, entry);
     }
-    const {comments, ...content} = report;
-    const snapshot = JSON.stringify(content);
+    const snapshot = JSON.stringify(report);
     if (entry.snapshot !== snapshot) {
       renderReportBody(entry.body, report);
       entry.snapshot = snapshot;
     }
-    renderComments(entry.comments, comments);
+    renderComments(entry.comments, comments.reports[report.report_id] ?? []);
     ordered.push(entry.article);
   }
   ordered.forEach((article, index) => {
     if (reportList.children[index] !== article) reportList.insertBefore(article, reportList.children[index] ?? null);
   });
-  if (!payload.reports.length) reportList.replaceChildren(element("p", "empty-state", "進捗報告はまだ無い。"));
-  renderComments(generalComments, payload.general);
-  moreButton.hidden = !payload.next_before;
+  if (!reports.size) reportList.replaceChildren(element("p", "empty-state", "進捗報告はまだ無い。"));
+  renderComments(generalComments, comments.general);
+  moreButton.hidden = !olderCursor;
   const target = new URL(location.href).searchParams.get("report");
   if (target && !focusedOnce && articles.has(target)) {
     focusedOnce = true;
@@ -301,12 +316,16 @@ async function refresh() {
   if (pending) return;
   pending = true;
   try {
-    const [state, reports] = await Promise.all([
+    const [state, first, latest] = await Promise.all([
       getJson("/api/process-loop/state"),
-      getJson(`/api/process-loop/reports?limit=${limit}`),
+      getJson(`/api/process-loop/reports?limit=${PAGE}`),
+      getJson("/api/process-loop/comments"),
     ]);
+    for (const report of first.reports) reports.set(report.report_id, report);
+    if (!olderLoaded) olderCursor = first.next_before;
+    comments = latest;
     renderState(state);
-    renderReports(reports);
+    renderReports();
     errorLine.hidden = true;
     recordUpdateSuccess(screen, "state");
   } catch (cause) {
@@ -319,9 +338,10 @@ async function refresh() {
 }
 
 abortButton.addEventListener("click", async () => {
+  if (abortButton.disabled) return;
   abortButton.disabled = true;
   try {
-    await send({kind: mode === "draining" ? "abort_cancel" : "abort", report_id: null, body: ""});
+    await send({kind: mode === "draining" ? "abort_cancel" : "abort", report_id: null, body: "", client_key: clientKey()});
     void refresh();
   } catch (cause) {
     errorLine.textContent = cause.message;
@@ -331,9 +351,21 @@ abortButton.addEventListener("click", async () => {
   }
 });
 
-moreButton.addEventListener("click", () => {
-  limit += PAGE;
-  void refresh();
+moreButton.addEventListener("click", async () => {
+  if (!olderCursor || moreButton.disabled) return;
+  moreButton.disabled = true;
+  try {
+    const page = await getJson(`/api/process-loop/reports?before=${encodeURIComponent(olderCursor)}&limit=${PAGE}`);
+    for (const report of page.reports) reports.set(report.report_id, report);
+    olderCursor = page.next_before;
+    olderLoaded = true;
+    renderReports();
+  } catch (cause) {
+    errorLine.textContent = cause.message;
+    errorLine.hidden = false;
+  } finally {
+    moreButton.disabled = false;
+  }
 });
 
 document.addEventListener("visibilitychange", () => {

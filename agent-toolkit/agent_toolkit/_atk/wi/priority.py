@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from agent_toolkit._atk.wi import headings
 
 PRIORITY_KEY = "priority"
+OPERATION_KEY = "priority_operation"
 URGENT = "urgent"
 REASON_HEADING = "優先の根拠"
 LEGACY_REASON_KEYS = ("priority_impact", "priority_evidence", "priority_release")
