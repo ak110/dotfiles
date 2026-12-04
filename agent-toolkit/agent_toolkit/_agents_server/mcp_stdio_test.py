@@ -7,6 +7,7 @@ import contextlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -49,6 +50,7 @@ from agent_toolkit._agents_server.mcp_transport_test import (
     _launcher_runtime as _launcher_runtime,
 )
 from agent_toolkit._agents_server.service_context import Conversation, ServiceManagers
+from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._common import (
@@ -57,6 +59,7 @@ from agent_toolkit._common import (
     process_tree,
     runtime_environment,
     service_distribution,
+    session_registry,
     state_paths,
 )
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
@@ -545,3 +548,114 @@ async def test_process_loop_mcp_reconnects_to_existing_child_in_old_generation(
                     child.stdin.close()
             stop.set()
             await asyncio.wait_for(old, timeout=10)
+
+
+@pytest.mark.asyncio
+async def test_stdio_resumes_claude_conversation_after_collection(tmp_path, launcher_environment, monkeypatch, caplog):
+    parent = "ae44537c-e038-4d64-a231-0af5ea53c28e"
+    caplog.set_level("INFO", logger="agent-toolkit.agents-server.service")
+    contract = tmp_path / "whole-work-contract.md"
+    contract.write_text("# 全体作業契約\n\n## 目的\n\n隔離したMCPの再開を検証する。\n", encoding="utf-8")
+    environment = {
+        **launcher_environment,
+        "CLAUDE_CODE_SESSION_ID": parent,
+        "XDG_STATE_HOME": str(tmp_path),
+        "LOCALAPPDATA": str(tmp_path),
+    }
+    for name in ("CODEX_THREAD_ID", "VIRTUAL_ENV", "AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION"):
+        environment.pop(name, None)
+    directory = _publish_test_distribution(environment, tmp_path, _PLUGIN_ROOT)
+    generation, version = service_forward.code_identity(_PLUGIN_ROOT, directory)
+    GenerationRegistry(directory).reserve(generation, _PLUGIN_ROOT, version)
+    created = []
+    create = ServiceManagers._create_conversation
+
+    async def install_backend(managers, identifier, caller, env, native_codex, **options):
+        conversation = await create(managers, identifier, caller, env, native_codex, **options)
+        assert identifier == parent
+        backend = FakeBackend(conversation.manager.sessions, "claude")
+        backend.publish_registry = True
+        _install_backend(conversation.manager, "claude", backend)
+        created.append((managers, conversation, backend))
+        return conversation
+
+    monkeypatch.setattr(ServiceManagers, "_create_conversation", install_backend)
+    monkeypatch.setattr(
+        atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "sonnet", "high")]
+    )
+    stop = asyncio.Event()
+    server = asyncio.create_task(agents_service.run(directory, generation, stop=stop))
+    diagnostics = tmp_path / "mcp-forwarder.stderr.log"
+    try:
+        with anyio.fail_after(40), diagnostics.open("w", encoding="utf-8") as errlog:
+            while not (directory / f"{generation}.json").exists():
+                if server.done():
+                    await server
+                await asyncio.sleep(0.025)
+            await service_rpc.request(service_rpc.discovery(directory, generation), "publish", {})
+            async with _mcp_at(_PLUGIN_ROOT, tmp_path, environment) as client:
+                launched = await client.call_tool(
+                    "start",
+                    {
+                        "cwd": str(tmp_path),
+                        "mode": "delegate",
+                        "prompt": "開始する",
+                        "model_type": "chores",
+                        "whole_contract_path": str(contract),
+                    },
+                )
+                assert not launched.is_error and launched.structured_content is not None, launched.content
+                identifier = launched.structured_content["session_id"]
+                managers, original, _ = created[0]
+                child = original.manager.sessions[identifier]
+                child.publish_registry = True
+                with managers._bound(original):
+                    _complete(child)
+                    await original.manager.save_session_state({identifier})
+                with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as host:
+                    identity = process_identity.ProcessIdentity.of(host.pid)
+                    assert identity is not None
+                    await asyncio.to_thread(host.communicate, b"", timeout=5)
+                    assert not identity.exists()
+                original.hosts = {identity.pid: identity}
+            while original.connections:
+                await asyncio.sleep(0.025)
+            await managers._collect_disconnected_conversations()
+            assert parent not in managers.conversations
+            resolved = session_registry.resolve(identifier, state_root=directory.parent.parent)
+            assert resolved.state is session_registry.Resolution.TERMINAL
+
+            async with _mcp_at(_PLUGIN_ROOT, tmp_path, environment, errlog=errlog) as client:
+                sent = await client.call_tool("send_message", {"session_id": identifier, "prompt": "再開する"})
+                assert not sent.is_error and sent.structured_content is not None, sent.content
+                assert len(created) == 2
+                assert created[-1][2].resume_calls == [identifier]
+                received = re.search(r"MCP send_messageを管理サービスで受信: connection_id=(\S+)", caplog.text)
+                assert received
+                connection = received[1]
+                assert f"MCP send_messageの親会話を確定: connection_id={connection} parent={parent}" in caplog.text
+                stderr = diagnostics.read_text(encoding="utf-8")
+                assert f"MCP send_messageを標準入力で受信: connection_id={connection}" in stderr
+                assert "再開する" not in stderr
+
+                current = ServiceCoordinator._current
+                with monkeypatch.context() as failure:
+
+                    def refuse(_self):
+                        raise OSError("受付世代を取得できない")
+
+                    failure.setattr(ServiceCoordinator, "_current", refuse)
+                    rejected = await client.call_tool("list", {})
+                assert rejected.is_error
+                assert any(
+                    "受付世代を取得できない" in item.text and NEXT_ACTION_PREFIX in item.text
+                    for item in rejected.content
+                    if item.type == "text"
+                )
+                assert ServiceCoordinator._current is current
+                await client.send_ping()
+                shown = await client.call_tool("show", {"session_id": identifier})
+                assert not shown.is_error
+    finally:
+        stop.set()
+        await asyncio.wait_for(server, timeout=10)

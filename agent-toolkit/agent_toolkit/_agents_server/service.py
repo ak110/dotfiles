@@ -20,7 +20,7 @@ import anyio
 from anyio.abc import ObjectReceiveStream, ObjectSendStream
 from mcp.server.lowlevel import Server
 from mcp.shared.message import SessionMessage
-from mcp.types import CallToolRequestParams, JSONRPCMessage
+from mcp.types import CallToolRequestParams, CallToolResult, JSONRPCMessage, TextContent
 from pydantic import TypeAdapter
 
 from agent_toolkit._agents_server import (
@@ -54,6 +54,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
+from agent_toolkit._common.next_action import with_next_action
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 _MESSAGE = TypeAdapter(JSONRPCMessage)
@@ -193,13 +194,27 @@ async def serve_peer(
                 if connection_id is not None:
                     await coordinator.disconnect(connection_id)
 
+            async def call_tool(context: Any, params: CallToolRequestParams) -> Any:
+                if params.name == "send_message":
+                    _LOG.info("MCP send_messageを管理サービスで受信: connection_id=%s", connection_id)
+                try:
+                    return await coordinator.call_tool(context, params)
+                except Exception as error:
+                    reason = diagnostic_excerpt(str(error) or type(error).__name__, prefix_chars=logging_config.MESSAGE_LIMIT)
+                    _LOG.warning("MCP要求の処理に失敗しました: %s", reason)
+                    text = with_next_action(
+                        reason,
+                        "管理サービスのログと`show`または`list`で状態を確認する。書込は未適用と確認できるまで再送しない",
+                    )
+                    return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
+
             mcp = mcp_tools.mcp
             server = Server(
                 "agents_server",
                 instructions=mcp._agents_instructions,
                 lifespan=lambda _server: mcp_tools._mcp_lifespan(mcp),
                 on_list_tools=mcp._list_registered_tools,
-                on_call_tool=coordinator.call_tool,
+                on_call_tool=call_tool,
             )
             tracker = mcp_transport._InitializationLogTracker()
             try:

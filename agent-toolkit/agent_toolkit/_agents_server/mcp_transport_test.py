@@ -16,7 +16,7 @@ import sys
 import threading
 from collections.abc import AsyncGenerator, Callable, Generator
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, TextIO
 
 import psutil
 import pytest
@@ -69,14 +69,19 @@ def _launcher_environment(launcher_runtime: pathlib.Path, host_environ: Callable
 
 
 @contextlib.asynccontextmanager
-async def _mcp_at(root: pathlib.Path, tmp_path: pathlib.Path, environment: dict[str, str]) -> AsyncGenerator[ClientSession]:
+async def _mcp_at(
+    root: pathlib.Path, tmp_path: pathlib.Path, environment: dict[str, str], *, errlog: TextIO | None = None
+) -> AsyncGenerator[ClientSession]:
     parameters = StdioServerParameters(
         command=sys.executable,
         args=[str(root / "scripts" / "launch.py"), "agent_toolkit/agents_server_mcp.py"],
         cwd=tmp_path,
         env=environment,
     )
-    async with stdio_client(parameters) as (reader, writer), ClientSession(reader, writer) as client:
+    async with (
+        stdio_client(parameters, errlog=errlog or sys.stderr) as (reader, writer),
+        ClientSession(reader, writer) as client,
+    ):
         await client.initialize()
         yield client
 
