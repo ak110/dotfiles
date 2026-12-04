@@ -94,6 +94,40 @@ def test_wait_receipt_distinguishes_result_body_and_recoverable_reference(tmp_pa
 
 
 @pytest.mark.parametrize(
+    ("recorded", "retained", "presentation", "confirmed"),
+    [
+        ("published", False, "inline", False),
+        ("delivered", False, "none", True),
+        ("withheld", False, "none", False),
+        ("delivered", True, "none", False),
+        ("delivered", True, "inline", True),
+        ("published", True, "inline", True),
+    ],
+)
+def test_current_route_requires_the_exact_delivered_turn(tmp_path, monkeypatch, recorded, retained, presentation, confirmed):
+    path = tmp_path / "run.json"
+    row = {"session_id": "child", "status": "completed", "agent_message": "結果"}
+    output = "" if recorded == "withheld" else json.dumps(row)
+    published = wait_run.RunningRun(run_id="run", targets=["child"]).publish(
+        output, 0, "stdout", result_turns={"child": 2}, retain_for_handoff=retained
+    )
+    run = published if recorded == "published" else published.deliver(continuable=False)
+    path.write_text(run.model_dump_json(), encoding="utf-8")
+    visible = (
+        wait_run.handoff_receipt_line(path)
+        + "\n"
+        + wait_summary.terminal_line(row)
+        + "\n"
+        + wait_summary.body_block("child", "結果")
+        if presentation == "inline"
+        else ""
+    )
+    _write_transcript(tmp_path, monkeypatch, visible)
+    assert wait_receipt.confirmed_deliveries(tmp_path, {"child": 1}, "next", tmp_path) == set()
+    assert wait_receipt.confirmed_deliveries(tmp_path, {"child": 2}, "next", tmp_path) == ({"child"} if confirmed else set())
+
+
+@pytest.mark.parametrize(
     ("same_body", "visible_count", "expected"),
     [
         (False, 0, frozenset()),

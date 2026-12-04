@@ -760,30 +760,52 @@ _INHERITED_JOB_WARNING = (
 
 _MCP_WARMUP_SUCCESS = re.compile(
     r" run=(?P<run>\S+) INFO +agent-toolkit warmup: "
-    r"MCPのinitialize・tools/list・終了・管理サービスの公開を確認 \(\d+\.\d秒\): (?P<target>.+)$"
+    r"MCPのinitialize・tools/list・終了(?P<published>・管理サービスの公開)?を確認 \(\d+\.\d秒\): (?P<target>.+)$"
 )
 
+_MCP_WARNING_TARGET_SEPARATOR = re.compile(r"(?<=[/\\]agents_server_mcp\.py), ")
 
-def _installed_mcp_job_warning(message: str, continuation: list[str], home: pathlib.Path, successful_targets: set[str]) -> bool:
-    target, separator, warning = message.strip().partition(": ")
-    if not separator or target not in successful_targets or "\n".join((warning, *continuation)) != _INHERITED_JOB_WARNING:
-        return False
+
+def _is_installed_mcp_target(target: str, home: pathlib.Path) -> bool:
     path = pathlib.Path(target)
     if not (path.is_absolute() and path.is_file()):
         return False
-    resolved = path.resolve()
-    home_resolved = home.resolve()
-    if not resolved.is_relative_to(home_resolved):
-        return False
-    repo_mcp = (home / "dotfiles" / "agent-toolkit" / "agent_toolkit" / "agents_server_mcp.py").resolve()
-    if resolved == repo_mcp:
-        return True
-    cache = home / ".claude" / "plugins" / "cache" / "ak110-dotfiles" / "agent-toolkit"
     try:
-        parts = resolved.relative_to(cache.resolve()).parts
+        parts = path.resolve().relative_to(home.resolve()).parts
     except OSError, ValueError:
         return False
-    return len(parts) == 3 and parts[1:] == ("agent_toolkit", "agents_server_mcp.py")
+    if parts[-2:] != ("agent_toolkit", "agents_server_mcp.py"):
+        return False
+    if len(parts) == 4 and parts[0] == "dotfiles":
+        return parts[1] in {"agent-toolkit", "agent-toolkit-agy"}
+    return (
+        len(parts) == 8
+        and parts[0] in {".claude", ".codex"}
+        and parts[1:5] == ("plugins", "cache", "ak110-dotfiles", "agent-toolkit")
+    )
+
+
+def _installed_mcp_job_warning(
+    message: str,
+    continuation: list[str],
+    home: pathlib.Path,
+    published_targets: set[str],
+    isolated_targets: set[str],
+) -> bool:
+    targets, separator, warning = message.strip().partition(": ")
+    if not separator or "\n".join((warning, *continuation)) != _INHERITED_JOB_WARNING:
+        return False
+    if (
+        len(published_targets) != 1
+        or published_targets & isolated_targets
+        or not all(_is_installed_mcp_target(target, home) for target in published_targets)
+    ):
+        return False
+    warned = _MCP_WARNING_TARGET_SEPARATOR.split(targets)
+    successful_targets = published_targets | isolated_targets
+    return len(warned) == len(set(warned)) and all(
+        target in successful_targets and _is_installed_mcp_target(target, home) for target in warned
+    )
 
 
 _UV_HARDLINK_FALLBACK = "warning: Failed to hardlink files; falling back to full copy. This may lead to degraded performance."
@@ -829,12 +851,14 @@ def verify_update_logs(home: pathlib.Path, *, stdout: str = "", stderr: str = ""
     }
     if not logs:
         raise UpgradeCheckError("更新処理の永続ログが作成されず、警告以上の有無を確認できない")
-    successful: dict[str, set[str]] = {}
+    published: dict[str, set[str]] = {}
+    isolated: dict[str, set[str]] = {}
     if platform_name == "windows":
         for lines in logs.values():
             for line in lines:
                 if (match := _MCP_WARMUP_SUCCESS.search(line)) is not None:
-                    successful.setdefault(match["run"], set()).add(match["target"])
+                    records = published if match["published"] else isolated
+                    records.setdefault(match["run"], set()).add(match["target"])
     for path, lines in logs.items():
         for index, line in enumerate(lines):
             if (match := re.search(r" run=(?P<run>\S+) (?P<level>WARNING|ERROR|CRITICAL) (?P<message>.*)$", line)) is None:
@@ -849,7 +873,7 @@ def verify_update_logs(home: pathlib.Path, *, stdout: str = "", stderr: str = ""
                 continuation.append(following)
             diagnostic = "\n".join([f"{path}: {line}", *continuation])
             if match["level"] == "WARNING" and _installed_mcp_job_warning(
-                match["message"], continuation, home, successful.get(match["run"], set())
+                match["message"], continuation, home, published.get(match["run"], set()), isolated.get(match["run"], set())
             ):
                 print(
                     redact_secrets(f"同じMCPの起動確認が完了しているため、Job制約を更新自体の失敗と区別する: {diagnostic}"),

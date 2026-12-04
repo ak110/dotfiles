@@ -98,8 +98,16 @@ class ServiceCoordinator(ServiceSessionControl):
         self._supervisors: set[asyncio.Task[None]] = set()
         self._lane_recovery_task: asyncio.Task[None] | None = None
         self._next_lane_recovery_scan = 0.0
+        self._discovery_written = False
         self.managers.before_controls = self.tick
         self.managers.foreign_sessions = self._foreign_sessions
+
+    def record_discovery(self) -> None:
+        self.registry.write_ready(self.target)
+        self._discovery_written = True
+
+    def registration_lost(self) -> bool:
+        return self._discovery_written and self.registry.displaced(self.generation, self.target["process"])
 
     async def publish(self) -> dict:
         async with self._publish_lock:
@@ -577,9 +585,12 @@ class ServiceCoordinator(ServiceSessionControl):
             elif not self._updates:
                 self._schedule_move(identifier)
         if current["generation"] == self.generation:
-            if not self._updates:
+            # pyfltr: allow-comment 自分が現行の記録にいる通常経路では、索引を読み直さない。
+            registered_here = current is not self.target and current.get("process") == self.target.get("process")
+            allow_new_work = not self._updates and (registered_here or not self.registration_lost())
+            if allow_new_work:
                 self._schedule_lane_recovery()
-            return not self._updates
+            return allow_new_work
         for conversation in tuple(self.managers.conversations.values()):
             for session in tuple(conversation.manager.sessions.values()):
                 if self._ended_turn(session) and session.session_id not in self._uncertain:

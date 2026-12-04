@@ -107,7 +107,6 @@ def test_start_and_builtin_prompt_share_input_contract(tmp_path: pathlib.Path, c
         "所有登録": str(tmp_path / "lane-01.json"),
         "統合先worktree": str(tmp_path),
         "統合先branch": "develop",
-        "レーン開始時刻": "2026-11-15T13:17:00+09:00",
         "再開位置": r"C:\資料 フォルダー\計画.md",
         "固有指示": "最初の要求\n\n追加の条件",
     }

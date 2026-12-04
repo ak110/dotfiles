@@ -132,6 +132,7 @@ def serve_default_port(platform: str | None = None) -> int:
 
 SERVE_KEY_DEFAULTS = {
     "serve_host": "127.0.0.1",
+    "serve_installed": "true",
     "serve_port": str(serve_default_port()),
     "remote_hosts": "[]",
 }
@@ -198,6 +199,7 @@ HOST_SETTING_REASONS = {
     "progress_report_argv": "送信操作とその認可が端末に依存するため",
     "dotfiles_mode": "端末の役割に応じた導入範囲のため",
     "serve_host": "各端末の待受アドレスと到達を許す範囲のため",
+    "serve_installed": "サービスの導入有無が端末ごとに異なるため",
     "serve_port": "端末ごとの使用状況とポート転送時の衝突を避けるため",
     "remote_hosts": "接続元ごとにSSHの別名の対応先と許す接続が異なるため",
     "weekly_meta_auto_start": "同じキューに対して定時起動する1台を選ぶため",
@@ -409,6 +411,7 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
 
 
 SETTING_CHOICES = {
+    "serve_installed": ("true", "false"),
     "dotfiles_mode": ("full", "minimal"),
     "claude_usage_limit_wait": ("never", "five-hour", "always"),
     "claude_worker_quota_guard": ("true", "false"),
@@ -450,6 +453,7 @@ _SETTING_DESCRIPTIONS = {
     "progress_report_argv": "WI処理中の進捗報告に使う端末の送信操作（本文を最後の引数で渡す）",
     "dotfiles_mode": "dotfilesの配布範囲",
     "serve_host": "ブラウザーから接続するサーバーの待受アドレス",
+    "serve_installed": "この端末のatk serveを稼働バージョンの照合に含めるか",
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",
     "remote_hosts": "設定・処理対象WI一覧・エージェント・セッションのSSH接続先",
 }

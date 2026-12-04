@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import json
 import logging
 import os
 import pathlib
@@ -52,7 +51,6 @@ from agent_toolkit._common import (
     service_distribution,
     session_registry,
 )
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
@@ -175,6 +173,9 @@ async def serve_peer(
                 await _rpc(owned, payload, resources, registry, projections, coordinator)
             finally:
                 peer_state.pending.discard("rpc")
+            return
+        if coordinator.registration_lost():
+            # pyfltr: allow-comment 新しい接続だけを閉じる。認証済みの単発操作と既存接続は回収と移譲に使う。
             return
         caller = _caller(payload)
         host, settings = await asyncio.to_thread(host_observation.observe_host, peer_pid)
@@ -350,7 +351,6 @@ async def run(
     idle_since: float | None = None
     shutdown_since: float | None = None
     idle_exit = contextlib.ExitStack()
-    ready = directory / f"{generation}.json"
 
     handed_over = True
     try:
@@ -381,7 +381,7 @@ async def run(
                     managers.observe_load = observe_load
                     runtime = coordinator.bind_runtime(service_io.Runtime(generation, target, resources))
                     with service_transport.listen(address) as listener, service_io.bind(runtime):
-                        atomic_write(ready, json.dumps(target))
+                        coordinator.record_discovery()
                         while not stop.is_set():
                             if coordinator.can_retire():
                                 for peer_state in tuple(peer_states.values()):
@@ -532,7 +532,7 @@ def _lock_idle_exit(coordinator: ServiceCoordinator, cleanup: contextlib.ExitSta
             except OSError, ValueError, KeyError, TypeError:
                 return False
         cleanup.enter_context(locks.pop_all())
-        cleanup.callback((coordinator.directory / f"{coordinator.generation}.json").unlink, missing_ok=True)
+        cleanup.callback(coordinator.registry.remove_ready, coordinator.generation, coordinator.target["process"])
         return True
 
 

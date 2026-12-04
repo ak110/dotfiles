@@ -88,6 +88,14 @@ def add_note_args(parser: argparse.ArgumentParser, *, help_text: str) -> None:
     )
 
 
+def add_answer_dispositions_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--answer-dispositions",
+        metavar="JSON",
+        help="回答済みの通常UWIをエージェントが終える時に、ファイル名ごとに反映先（artifact）か保存対象外の理由（reason）を指定する。",
+    )
+
+
 def add_bulk_transition_args(parser: Any, *, action_label: str) -> None:
     parser.add_argument(
         "--all",
@@ -144,6 +152,7 @@ def add_adopt_parser(sub: Any) -> None:
         adopt,
         help_text="採否結果のメモ（本文末尾の`## 処理結果`節へ追記する）。--note=VALUE形式で渡すことを推奨。",
     )
+    add_answer_dispositions_arg(adopt)
     adopt.add_argument(
         "--commit",
         metavar="SHA",

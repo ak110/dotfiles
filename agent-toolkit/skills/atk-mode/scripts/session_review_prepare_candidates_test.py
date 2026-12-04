@@ -227,7 +227,9 @@ def test_prepare_keeps_first_human_intervention_after_process_loop_start(
     assert record["excluded_counts"].get("initial-request") == expected_initial_request
 
 
-def test_prepare_keeps_improvement_lines_in_omitted_middle(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_prepare_keeps_improvement_lines_in_full_main_report(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     first_note = "気付いた改善点: atk agents waitの出力をjqで加工するスクリプトを3回作った（ツールの出力形式）"
     second_note = "  気付いた改善点: 全件そろうまで戻らない回収ループで先に届いた結果を待たせた（待ち方の手順）"
     filler = "作業の経過を説明する。" * 60
@@ -250,9 +252,8 @@ def test_prepare_keeps_improvement_lines_in_omitted_middle(tmp_path: pathlib.Pat
 
     result = json.loads(capsys.readouterr().out)
     conversation = pathlib.Path(result["conversation_path"]).read_text(encoding="utf-8")
-    assert report not in conversation
+    assert report in conversation
     assert result["improvement_lines"] == [first_note, second_note.strip()]
-    assert " ".join(report.split()) in conversation
     assert _LONG_INTERVENTION in conversation
     assert len(conversation.encode("utf-8")) <= 100_000
 

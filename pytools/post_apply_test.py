@@ -157,7 +157,7 @@ class TestSubstitutedHome:
 
     _HOST_RESOURCE_STEPS = (
         "Codex 診断ログの通常ストレージ復元 (Linux)",
-        "atk serve 自動起動セットアップ (Linux)",
+        "atk serve の導入設定",
         "一時ファイルの経過削除タイマー セットアップ (Linux)",
     )
 

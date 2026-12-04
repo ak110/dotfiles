@@ -500,7 +500,7 @@ def test_integration_and_reuse_protect_dirty_submodules(
     (worktree / "feature").write_text("成果\n", encoding="utf-8")
     head = git_repository.commit_all(worktree, "統合する成果")
     manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
-    old_start = "2026-10-22T00:00:00+09:00"
+    old_start = record["lane_started_at"]
     old_input = json.loads(manifest.read_text(encoding="utf-8"))
     manifest.write_text(json.dumps({**old_input, "lane_started_at": old_start}), encoding="utf-8")
     integrate_args = _integration_args(record, repo, manifest, head)
@@ -550,12 +550,12 @@ def test_integration_and_reuse_protect_dirty_submodules(
     if new_run:
         assert "integration" not in reused
         assert reused["previous_integration"]["phase"] == "finalized"
-        assert "lane_started_at" not in reused
+        assert reused["lane_started_at"] != old_start
         assert reused["initial_head"] == advanced
         (worktree / "feature").write_text("今回の成果\n", encoding="utf-8")
         current_head = git_repository.commit_all(worktree, "今回の成果")
-        started = datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=2)
-        manifest.write_text(json.dumps({**old_input, "lane_started_at": started.isoformat()}), encoding="utf-8")
+        started = datetime.datetime.fromisoformat(reused["lane_started_at"])
+        manifest.write_text(json.dumps(old_input), encoding="utf-8")
         again = _integration_args(reused, repo, manifest, current_head)
         code, finalized, stderr = _invoke(capsys, *again)
         assert code == 0 and finalized["phase"] == "finalized", stderr

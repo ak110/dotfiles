@@ -713,7 +713,7 @@ def _fixed_codex_model_catalog(request: pytest.FixtureRequest, monkeypatch: pyte
         }
         for family in sorted(codex_models.FAMILIES)
     ]
-    monkeypatch.setattr(codex_models, "list_models", lambda: catalog)
+    monkeypatch.setattr(codex_models, "list_models", lambda **_: catalog)
 
 
 @pytest.fixture(autouse=True)

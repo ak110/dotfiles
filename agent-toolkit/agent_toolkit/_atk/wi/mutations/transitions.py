@@ -64,6 +64,7 @@ def _apply_transition(
     cooldown_days: int | None,
     effect_check: str | None,
     effect_check_reason: str | None,
+    answer_notes: dict[pathlib.Path, str],
 ) -> None:
     del private_notes
     destination_name = {
@@ -95,7 +96,7 @@ def _apply_transition(
                 outcome=destination_name,
                 now=now,
                 commit=commit_values[path],
-                note=note,
+                note="\n- ".join(value for value in (note, answer_notes.get(path)) if value) or None,
                 effect_check=effect_check if path in tracked_awis else None,
                 effect_check_reason=effect_check_reason.strip() if path in tracked_awis and effect_check_reason else None,
             )
@@ -155,6 +156,7 @@ def transition_entries(
     effect_check: str | None = None,
     effect_check_reason: str | None = None,
     claim: str | None = None,
+    answer_dispositions: str | None = None,
 ) -> list[str]:
     _preflight.validate_transition_options(
         action,
@@ -190,6 +192,9 @@ def transition_entries(
         if expected_revision is not None:
             _wi_sync.ensure_guarded_update_clean(private_notes)
             _revision.verify(private_notes, paths[0], expected_revision)
+        answer_notes = _preflight.answer_disposition_notes(
+            paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
+        )
         commit_values: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None] = (
             commit_values_by_path(paths, commit, local_worktree, discover=action == "adopt")
             if action in {"adopt", "reject"}
@@ -210,6 +215,7 @@ def transition_entries(
             cooldown_days=cooldown_days,
             effect_check=effect_check,
             effect_check_reason=effect_check_reason,
+            answer_notes=answer_notes,
         )
         for path in attachment_paths:
             path.unlink()
@@ -244,6 +250,8 @@ def apply_bulk_transition(
     effect_check: str | None,
     effect_check_reason: str | None,
     claim: str | None = None,
+    actor_is_agent: bool = False,
+    answer_dispositions: str | None = None,
 ) -> list[str]:
     paths = [entry[0] for entry in candidates]
     _preflight.validate_transition_targets(
@@ -255,6 +263,9 @@ def apply_bulk_transition(
         force=True,
     )
     commit_values = commit_values_by_path(paths, commit, local_worktree, discover=action == "adopt")
+    answer_notes = _preflight.answer_disposition_notes(
+        paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
+    )
     inbox_with_commit.extend(_inbox_names_with_commit({entry[0]: entry[3] for entry in candidates}, commit_values))
     _apply_transition(
         notes,
@@ -266,6 +277,7 @@ def apply_bulk_transition(
         cooldown_days=cooldown_days,
         effect_check=effect_check,
         effect_check_reason=effect_check_reason,
+        answer_notes=answer_notes,
     )
     message = _transition_commit_message(action, len(paths), note, claim)
     changed = [str(path.relative_to(notes)) for path in paths]

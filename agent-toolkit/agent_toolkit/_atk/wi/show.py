@@ -19,6 +19,7 @@ from agent_toolkit._atk.wi.formatters import (
     uwi_body_summary,
 )
 from agent_toolkit._atk.wi.repo import resolve_repo_id
+from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._git import remote as _git_remote
 lazy from agent_toolkit._atk.wi import revision as _wi_revision
@@ -154,16 +155,27 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     if expected is not None and not revision_only:
         raise ValueError("--expect-revisionは--revision-onlyと組で指定してください")
     if revision_only or with_revision or expected_revisions is not None:
-        if (
-            len(args.filenames) != (0 if expected_revisions is not None else 1)
-            or args.all
-            or args.skip_pull
-            or (args.type and set(args.type) != {"all"})
-            or args.source
-            or (args.target_repo and not getattr(args, "target_repo_defaulted", False))
-            or getattr(args, "_saved_show_fields", None) is not None
-        ):
-            raise ValueError("更新版の取得は指定された対象だけを同期して照会し、フィルターや同期省略と併用しないでください")
+        if expected_revisions is not None:
+            mode, names, example = "--expect-revisions", 0, "atk wi show --expect-revisions <JSON>"
+        else:
+            mode = "--revision-only" if revision_only else "--with-revision"
+            names, example = 1, f"atk wi show <ファイル名> {mode}"
+        conflicts = [
+            name
+            for name, present in (
+                ("--all", args.all),
+                ("--skip-pull", args.skip_pull),
+                ("--type", args.type and set(args.type) != {"all"}),
+                ("--source", args.source),
+                ("--target-repo", args.target_repo and not getattr(args, "target_repo_defaulted", False)),
+                ("通常表示の保存欄", getattr(args, "_saved_show_fields", None) is not None),
+            )
+            if present
+        ]
+        if len(args.filenames) != names:
+            conflicts.append(f"FILENAMEは{names}件（指定: {len(args.filenames)}件）")
+        if conflicts:
+            raise WebInputError(f"{mode}と併用しない指定: {'、'.join(conflicts)}", next_action=f"`{example}`の形で実行する")
         if expected_revisions is not None:
             _wi_revision.check_many(private_notes, expected_revisions)
         else:

@@ -55,6 +55,8 @@ class ReadinessResult:
     invalid_cooldowns: tuple[str, ...] = ()
     cooldown_values: tuple[tuple[str, str], ...] = ()
     unregistered_branches: tuple[str, ...] = ()
+    unconfirmed_branches: frozenset[str] = frozenset()
+    unconfirmed_dependency_waits: tuple[tuple[str, str], ...] = ()
     unanswered_uwi_waits: frozenset[str] = frozenset()
     internal_prerequisites: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
@@ -65,7 +67,9 @@ class ReadinessResult:
         reasons = {
             filename: "dependency-unmet-internal" if filename in internal else "dependency-unmet-external"
             for filename in self.blocked
+            if filename not in self.unconfirmed_branches
         }
+        reasons.update(self.unconfirmed_dependency_waits)
         for reason, filenames in (
             ("cooldown-until", self.cooldown_pending),
             ("cyclic-dependency", self.cyclic_dependencies),
@@ -246,7 +250,7 @@ def _can_become_candidate(entry: QueueEntry) -> bool:
 def _internal_dependency_waits(
     wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]],
     ready: set[tuple[str, str | None]],
-) -> list[str]:
+) -> set[tuple[str, str | None]]:
     internal = set(wait_targets)
 
     def is_candidate(target: QueueEntry) -> bool:
@@ -262,7 +266,7 @@ def _internal_dependency_waits(
             if not all(is_candidate(target) for target in wait_targets[key]):
                 internal.discard(key)
                 changed = True
-    return [filename for filename, _repo in internal]
+    return internal
 
 
 def _indexed_record(entry: IndexedEntry) -> _wi_entries.EntryRecord:
@@ -535,24 +539,31 @@ def calculate_readiness(
     )
     all_graph = {name: dependencies for name, dependencies in all_dependency_map.items() if dependencies is not None}
     cyclic = tuple(sorted((set(_cycle_members(all_graph)) & set(dependency_map)) - deferred))
-    unregistered_branches = (
-        ()
-        if branch_settings is None
-        else tuple(
-            sorted(
-                entry.filename
-                for entry in active
-                if not entry.frontmatter_broken and _wi_branches.unregistered(entry.text, entry.target_repo, branch_settings)
-            )
-        )
-    )
-    permanently_blocked = set(
-        (*broken, *invalid, *self_dependencies, *missing_dependencies, *cyclic, *invalid_cooldowns, *unregistered_branches)
-    )
+    unregistered_branches: set[str] = set()
+    unconfirmed_branches: set[str] = set()
+    if branch_settings is not None:
+        for entry in active:
+            if entry.frontmatter_broken:
+                continue
+            registration = _wi_branches.registration(entry.text, entry.target_repo, branch_settings)
+            if registration == "unregistered":
+                unregistered_branches.add(entry.filename)
+            elif registration in {"unconfigured", "unreadable"}:
+                unconfirmed_branches.add(entry.filename)
+    permanently_blocked = {
+        *broken,
+        *invalid,
+        *self_dependencies,
+        *missing_dependencies,
+        *cyclic,
+        *invalid_cooldowns,
+        *unregistered_branches,
+    }
     ready: set[tuple[str, str | None]] = set()
     blocked: list[str] = []
     unanswered_uwi_waits: set[str] = set()
     internal_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
+    unconfirmed_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
     for entry in active:
         if entry.filename in deferred:
             blocked.append(entry.filename)
@@ -580,8 +591,13 @@ def calculate_readiness(
             waiting = legacy_satisfied is False or any(
                 not (target.kind == WI_TYPE_UWI and target.uwi_answered is True) for target in waiting_targets
             )
+        key = (entry.filename, entry.target_repo)
+        unconfirmed = entry.filename in unconfirmed_branches
         if not waiting:
-            ready.add((entry.filename, entry.target_repo))
+            if unconfirmed:
+                blocked.append(entry.filename)
+            else:
+                ready.add(key)
             continue
         blocked.append(entry.filename)
         if any(
@@ -589,16 +605,19 @@ def calculate_readiness(
             for target in waiting_targets
         ):
             unanswered_uwi_waits.add(entry.filename)
-        if waiting_targets and all(
+        if unconfirmed:
+            unconfirmed_wait_targets[key] = waiting_targets
+        elif waiting_targets and all(
             target.target_repo == entry.target_repo and (target.filename, target.target_repo) in target_pairs
             for target in waiting_targets
         ):
-            internal_wait_targets[(entry.filename, entry.target_repo)] = waiting_targets
+            internal_wait_targets[key] = waiting_targets
     internal_waits = _internal_dependency_waits(internal_wait_targets, ready)
+    eligible = ready | internal_waits
     return ReadinessResult(
         ready=tuple(sorted({name for name, _repo in ready})),
         blocked=tuple(sorted(blocked)),
-        internal_dependency_waits=tuple(sorted(internal_waits)),
+        internal_dependency_waits=tuple(sorted(name for name, _repo in internal_waits)),
         frontmatter_broken=broken,
         frontmatter_broken_needs_uwi=broken_needs_uwi,
         invalid_dependencies=invalid,
@@ -608,13 +627,23 @@ def calculate_readiness(
         cooldown_pending=tuple(sorted(cooldown_pending)),
         invalid_cooldowns=tuple(sorted(invalid_cooldowns)),
         cooldown_values=tuple(sorted(cooldown_values.items())),
-        unregistered_branches=unregistered_branches,
+        unregistered_branches=tuple(sorted(unregistered_branches)),
+        unconfirmed_branches=frozenset(unconfirmed_branches),
+        unconfirmed_dependency_waits=tuple(
+            (
+                name,
+                "dependency-unmet-internal"
+                if targets and all(target.target_repo == repo and (target.filename, repo) in eligible for target in targets)
+                else "dependency-unmet-external",
+            )
+            for (name, repo), targets in unconfirmed_wait_targets.items()
+        ),
         unanswered_uwi_waits=frozenset(unanswered_uwi_waits),
         internal_prerequisites=tuple(
             sorted(
                 (name, tuple(dict.fromkeys(target.filename for target in targets)))
-                for (name, _repo), targets in internal_wait_targets.items()
-                if name in internal_waits
+                for (name, repo), targets in internal_wait_targets.items()
+                if (name, repo) in internal_waits
             )
         ),
     )
