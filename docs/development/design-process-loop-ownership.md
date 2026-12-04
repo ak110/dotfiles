@@ -14,7 +14,7 @@
 公開・CI・リリース・延期adoptは統括が対象ごとに公開担当へ渡し、公開開始時点の完全OIDを指定してpushする。
 公開中もレーンの作成と直列統合を続けるため、CI待ちで次の実装を止めない。
 報告は前回以降に届いた成果をdotfilesではリリースごと、リリース周期の無い対象では公開ごとにまとめ、振り返りは終了した前任の会話を単位とする。
-常駐の統括は[process-wiの統括の交代](../../agent-toolkit/skills/process-wi/references/process-wi-all-repos.md#統括の交代)に従い、原子的な操作の区切りで配下を保ったまま新しい会話へ交代する。
+常駐の統括は[process-loop](../../agent-toolkit/skills/process-loop/SKILL.md)に従い、原子的な操作の区切りで配下を保ったまま新しい会話へ交代する。
 配下のレーンと公開担当の終了は待たず、交代を使えないホストだけapply_runtime_changesで反映する。
 本節と次節のmanifest・所有記録・無進捗記録・結果、worker・schedulerの開始責務、および中間担当（repository-process）への委譲に関する記述は撤去前の設計の経緯である。
 

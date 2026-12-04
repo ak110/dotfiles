@@ -97,17 +97,27 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     delete_parser.add_argument(
         "--retire-integrated",
         action="store_true",
-        help="終了確認済みの旧所有sessionで、取込み済みの未統合登録を回収する。--session-idが必要。",
+        help=(
+            "終了確認済みの旧所有sessionで、選定の統合状態だけが未統合の登録を、統合先への取込みを確かめて回収する。"
+            "統合先から履歴を辿れるか、tree全体が一致する場合だけ取込みと認める。選定の終了は代行しない。"
+            "--session-idが必要。保持された後も、理由を解消して同じフラグで再実行する。"
+        ),
     )
     recover_parser = help_text.add_command(children, "recover", **help_text.HELP["atk lane recover"])
-    recover_parser.add_argument("--session-id", required=True, help="回復する旧登録の所有session。")
+    recover_parser.add_argument(
+        "--session-id", required=True, help="回復する旧登録、または--suspendで中断するレーンの所有session。"
+    )
     recover_parser.add_argument(
         "--lane",
         action="append",
         default=None,
         help="対象の割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると全登録。複数指定可能。",
     )
-    recover_parser.add_argument("--suspend", action="store_true", help="部分統合済みの1レーンの成果を保持して番号を空ける。")
+    recover_parser.add_argument(
+        "--suspend",
+        action="store_true",
+        help="部分統合済みの1レーンの成果と割当を保持して番号を空ける。再開はatk lane create --integration-worktree。",
+    )
     release_parser = help_text.add_command(children, "merge-release", **help_text.HELP["atk lane merge-release"])
     release_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
     release_parser.add_argument("--release-head", required=True, help="公開済みのリリースのcommitの完全OID。")

@@ -52,9 +52,9 @@ WI投入担当、実装担当、実行レビュー担当、採用する公開担
   pushが認可されていない場合は登録せず、候補の判定と未登録の宛先、再開に必要な公開の認可を既存の作業記録か引き継ぎに残す。
   push後に登録の失敗があれば、統合後の手順と同じく未登録分だけを再開する。
 
-公開後の操作の指定は `agent-toolkit:process-wi/references/process-wi-selection-format.md` の選定欄に従う。
-延期する時は `agent-toolkit:process-wi/references/lane-integration-format.md`「AWI行の終了」を使う。
-公開後は `agent-toolkit:process-wi/references/process-wi-observation.md`「延期adoptと反映後の観測」を使う。
+公開後の操作の指定は `agent-toolkit:process-wi/references/orchestration.md` の選定欄に従う。
+延期する時は `agent-toolkit:process-wi/references/integration.md`を使う。
+公開後は `agent-toolkit:process-wi/references/orchestration.md`を使う。
 この手順の配布より前に選定したAWIには遡って適用せず、延期 `adopt` も付けない。
 以前の採用分を別途見直す際は、採用記録に「規範の追従:」行が無いことを境界とする。
 

@@ -375,7 +375,7 @@ ASSEMBLY: dict[str, str] = {
     "報告（`completion_report: true`）を保存してから `atk agents-exit-session` で終了してください。",
     "PROCESS_LOOP_CONTROL_PART_2": "`process-loop`への追加指示:\n",
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
-    "WI_QUEUE_CHANGES_BODY_2": "。`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」に従って選"
+    "WI_QUEUE_CHANGES_BODY_2": "。`agent-toolkit:process-wi/references/orchestration.md`に従って選"
     "定へ加えるかを判断してください。",
     "BUSY_TURNS_BODY": "ツール呼び出しも待機中の作業もないターンが{count}回続いた。",
     "BUSY_TURNS_FIX": "作業が進まない理由を確認し、残る作業を進めるか、途中経過を報告して終了してください。",

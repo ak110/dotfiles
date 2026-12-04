@@ -72,7 +72,7 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
    release branchのpushは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
    手元で広域の検証を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
    - 完了条件: `head`のpush CIが成功している。
-   - 失敗したら`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「検証またはCIの失敗」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
+   - 失敗したら`agent-toolkit:process-wi/references/publishing.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
      release branchへ直接修正を積まない。
 5. リリースPRを作る。
    同じheadとbaseを持つopenなPRを確かめ、1件なら再利用し、複数なら番号とURLを報告して止まる。
@@ -90,13 +90,13 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
    `master`を追跡するホストでは`update-dotfiles`から稼働中のバージョンの確認まで行う。
    `develop`を追跡するホストでは、リリースの取り込みを含む`develop`を次の公開で届け、稼働中のバージョンを確かめる。
    手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡系統に対応する公開OID・配布物のバージョンを渡す。
-   巡回では統括に、交代によるプラグイン・MCPの反映（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」）を引き継ぐ。
+   巡回では統括に、交代によるプラグイン・MCPの反映（`agent-toolkit:process-wi/references/orchestration.md`）を引き継ぐ。
    反映に失敗したら`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
    - 完了条件: 対象ホスト全てで、公開OIDと導入済みの両サービスのバージョンの一致を確かめている。
 8. 結果を分けて報告する。
    - 従来の操作で直る不具合は、公開した配布物の機能を確かめた証拠と工程7の範囲を報告する。
      証拠が足りなければ、公開した配布物を対象にした試験、CI、認可済みで到達できる環境で先に確かめる。
-   - 実際に使い方が変わる場合だけ、`agent-toolkit:process-wi/references/process-wi-publishing.md`「使い方が変わる変更」に従って回答不要の案内UWIを登録する。
+   - 実際に使い方が変わる場合だけ、`agent-toolkit:process-wi/references/publishing.md`「公開担当の手順」の手順3に従って回答不要の案内UWIを登録する。
    - ユーザーにしかできない作業が必須なら、試験・CI・認可済みの環境で代替できない理由と残る操作だけを、`agent-toolkit:draft-wi/references/uwi-format.md`「ユーザーへ操作を依頼する場合」で依頼する。
    - 途中で止まった場合は、止まった工程、外部の状態（branch、PR、run）と再開に必要な情報を記録し、次の便の項目で工程1から判定し直す。
      ユーザーの権限や操作が要る原因の時だけUWIにする。

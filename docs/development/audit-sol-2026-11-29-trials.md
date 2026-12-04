@@ -32,7 +32,7 @@ explore: 全文読取と所在探索を完成条件で分ける。出力が切�
 4. 変更した本文だけを `atk wi edit <ファイル名> --body-file <原稿> --detail` で保存し、`plan-format.md`「初回起草の雛形」へ対象WIを記入した原稿をmanaged-tempへ置く。
    計画は`atk run-script plan-create -- --main-source <原稿の絶対パス> --lane <レーン識別子> --work-dir <対象リポジトリ>`で`~/.claude/plans`に作り、stemには同処理が生成した値を使う。
 5. 編集・新設・移動するエージェント向け文書の集合を確定し、全てのパスをリポジトリ相対パスで、詳細化するWIでは本文へ、詳細化しないWIでは引き継ぎ記録へ書く。
-   この集合は、書き込みの認可の境界（WIの要求）の内側で着手時に想定した書き込み先の記録であり、実装中の追加は`agent-toolkit:process-wi/references/implementation.md`「実装」に従う。
+   この集合は、書き込みの認可の境界（WIの要求）の内側で着手時に想定した書き込み先の記録であり、実装中の追加は`agent-toolkit:process-wi/references/lane-execution.md`「実装」に従う。
    次のコマンドを単独で実行し、集合の全てのパスを`--agent-rule-path <リポジトリ相対パス>`で繰り返し指定する。
 
    ```text

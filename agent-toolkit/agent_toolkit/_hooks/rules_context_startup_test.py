@@ -297,7 +297,7 @@ def test_process_loop_startup_points_to_result_contract(monkeypatch, capsys):
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
     contract = _output(capsys).split("終了契約", 1)[1]
-    assert "`agent-toolkit:process-wi/references/process-wi-all-repos-results.md`「結果と終了」" in contract
+    assert "`agent-toolkit:process-wi/references/orchestration.md`" in contract
     assert "指定スキルを起動し" not in contract
 
 

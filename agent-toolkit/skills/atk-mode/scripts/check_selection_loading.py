@@ -156,10 +156,7 @@ def _generate_selection(
     except (OSError, UnicodeError, ValueError, KeyError, TypeError) as error:
         raise InputError(
             str(error),
-            next_action=(
-                "候補情報と意味判断を`agent-toolkit:process-wi/references/process-wi-selection-format.md`"
-                "「選定の生成入力」へそろえて再実行する"
-            ),
+            next_action=("候補情報と意味判断を`atk run-script pick-wi-check -- --help`の判断入力へそろえて再実行する"),
         ) from error
 
 

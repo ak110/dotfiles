@@ -166,9 +166,7 @@ def generate_selection(
     if not isinstance(judgments, dict):
         raise ValueError("判断入力は選定・レーンの所要時間・結合条件を持つ写像で指定する")
     if set(judgments) - (TOP_LEVEL_KEYS | {"結合条件", "除外候補", EXCLUSION_CONFIRMATION_KEY}):
-        raise ValueError(
-            "判断入力に未知の欄がある。`agent-toolkit:process-wi/references/process-wi-selection-format.md`「選定の生成入力」へそろえる"
-        )
+        raise ValueError("判断入力に未知の欄がある。`atk run-script pick-wi-check -- --help`の判断入力へそろえる")
     if _selection.INITIAL_ALLOCATION_KEY in judgments:
         raise ValueError("初回配分は生成側が候補と判断から作成するため、判断入力から除く")
     if _selection.ADDITION_ALLOCATIONS_KEY in judgments:

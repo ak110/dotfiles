@@ -127,9 +127,39 @@ def _lock_transfer(locks: contextlib.ExitStack, output: pathlib.Path, name: str,
                 raise ValueError(f"{name}: 元レーンの統合途中の処置対象は移管できない")
 
 
+_S = _selection
+_JUDGMENT_INPUT = f"""判断入力（--generate --candidate-fileと--merge -へ渡すYAML）:
+
+  {_S.DECISIONS_KEY}:
+  - {_S.WI_KEY}: '<WIファイル名>'
+    {_S.LANE_KEY}: '<lane-NN。追加の新設はlane-<先頭WIのID>。上流要求だけのWIは「なし」>'
+    優先着手できない理由: '<同じレーンでurgentを通常WIより後に置く理由>'  # 省略可
+    {_S.MODEL_TYPES_KEY}: {{実装担当: '<engine:model/effort>', 実行レビュー担当: '<engine:model/effort>'}}  # 明示された役割だけ
+    上流投入: '<上流要求だけ|混在>'  # 省略時「なし」。なし以外では上流投入先・上流要求も書く
+    上流投入先: ['<投入先>']
+    上流要求: '<上流要求と対象側の後続作業>'
+  {_S.LANE_ORDER_KEY}:
+  - {_S.LANE_KEY}: '<lane-NN>'
+    {_S.START_DEPENDENCIES_KEY}: ['<成果が着手に必要なレーン>']  # 省略時[]
+  公開待ち: {{'<後続WI>': ['<未成立の先行WI>']}}  # 先行WIの公開を明示的に待つ後続だけ
+
+同じレーンのWIは実行順に並べる。鮮度・{_S.LANE_CANDIDATE_COUNT_KEY}・{_S.STAGE_KEY}・{_S.PRIOR_LANES_KEY}は検査が候補原本から確定するので書かない。
+文字列は単一引用符で囲み、値の'は''と重ねる。候補が0件なら「{_S.DECISIONS_KEY}: []」を渡す。
+レーン担当へは、検査に成功して保存した選定YAMLの絶対パスだけを渡す。
+{_S.LANE_CANDIDATE_COUNT_KEY}だけが欠落・不正な現形式の原本（atk lane createが拒否する）は、元を残して
+--repair-lane-bound --work-dir <対象worktree> --output <別の保存先>で現在の候補から修復する。
+割当・統合済み・再開の記録は変えない。
+修復先を同じ--work-dirで再検査し、終了0の時だけatk lane create --selection-fileへ渡す。別の欄の不良や旧形式は修復しない。
+終了コード: 0は成功（--require-integratedでは全段の統合済み）、1は未達（未統合のレーンと理由を表示）、
+2は入力の不備（次の操作を表示）。
+"""
+
+
 def main(argv: list[str] | None = None) -> int:
 
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog=_JUDGMENT_INPUT, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("selection_file", type=pathlib.Path, metavar="PATH", help="メインが保存した選定結果の絶対パス")
     parser.add_argument("--generate", action="store_true", help="対象系統の候補原本から初回の選定を生成する")
     parser.add_argument("--wi", action="append", metavar="WI", help="生成対象のWIを限定する。反復指定可")

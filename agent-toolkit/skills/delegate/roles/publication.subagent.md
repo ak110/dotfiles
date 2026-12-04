@@ -19,8 +19,8 @@ writes_worktree: false
 公開担当は、検収済みの変更をユーザーの環境へ届け、CIの失敗や公開後の操作の漏れで未完の成果が残るのを防ぐためにある。
 この担当は、受け取った変更をまとめて公開する際の採番・生成物の同期とpush・CIを検収し、指定の公開後操作と延期`adopt`を進めて、結果を委譲元へ返す。
 選定・レーンの計画と実装、振り返り、完了報告は委譲元が持つ。
-公開の開始条件は`agent-toolkit:process-wi/references/process-wi-publishing.md`にある。
-実行と再開の順序は`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`にある。
+公開の開始条件は`agent-toolkit:process-wi/references/publishing.md`にある。
+実行と再開の順序は`agent-toolkit:process-wi/references/publishing.md`にある。
 工程の前後を誤らないよう着手前に両方の該当する節を読む。
 
 ## 入力
@@ -55,7 +55,7 @@ pushやリリースが対象の配備を始める場合は、その操作より�
    採番と生成物の同期は、リリースを割り当てられた時にプロジェクトのリリース手順で行う（dotfilesは`release-dotfiles`のrelease branch）。
    公開中に統合した変更は次のpushに入れる。
    受け取った`bump種別`を使い、全体検証にはpublish-changesの「検証とCI」の分岐を適用する。
-2. 全体検証かCIが失敗したら、`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「検証またはCIの失敗」を読んで進む。
+2. 全体検証かCIが失敗したら、`agent-toolkit:process-wi/references/publishing.md`を読んで進む。
    修正系列の扱いと、公開担当が担う先行CI・一覧の再保存の手順がそこにしか無いためである。
    CI定義の判定、baselineの作成、CIの監視、公開後の操作の前提が不足する時は、publish-changesの「公開工程の続行不能からの再開」に従う。
 
@@ -68,8 +68,8 @@ pushやリリースが対象の配備を始める場合は、その操作より�
 
 1. 残る完成条件を、届く環境を探して観測する。
    人が観測主体と書かれていても、完成を判定する観測主体はその項目を処理するエージェント（自分）である。
-2. 次の項目は`adopt`せずに`processing`を保ち、`実行した公開工程`に記録する（扱いは`agent-toolkit:process-wi/references/process-wi-lanes.md`「採否の確定と終了区分」）。
-   - 自分では観測を終えられない項目は、`agent-toolkit:process-wi/references/process-wi-observation.md`「延期adoptと反映後の観測」に従う。
+2. 次の項目は`adopt`せずに`processing`を保ち、`実行した公開工程`に記録する（扱いは`agent-toolkit:process-wi/references/orchestration.md`）。
+   - 自分では観測を終えられない項目は、`agent-toolkit:process-wi/references/orchestration.md`に従う。
      公開したコミットまたは配布物が観測先に反映されたことを操作結果で確認できた場合は、既存の `atk wi record-observation ... needs-verify` の詳細へ次の欄を加える。
      同じ反映結果を出力の「実行した公開工程」でAWIごとに示す。
      観測だけが残る項目は、同欄に `- 反映後の観測だけが残るAWI: {"対象":"<登録のリポジトリ・系統の識別子>","AWI":["<AWIファイル名>"]}` の1行にまとめる。
@@ -129,7 +129,7 @@ CIで検証したcommit: <失敗したCIの対象commitの完全OID>
 診断: <失敗の内容と分かっている原因>
 CI記録: <既存のCI記録の所在>
 残る工程: <残る監視と延期adoptの対象>
-再開位置: agent-toolkit:process-wi/references/process-wi-ci-fix.md「検証またはCIの失敗」手順5
+再開位置: agent-toolkit:process-wi/references/publishing.md手順5
 ```
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。

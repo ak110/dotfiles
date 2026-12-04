@@ -89,8 +89,8 @@
 
 - 結果が`completed`の要求: 実際のファイル名と保存の手順の「保存結果の検収」の結果を確かめる。
   保存された本文の一致はCLIが確かめるので、意味の検収には原稿の検収の結果（専念型は投入前レビューの収束結果）を使う。
-  常駐では`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で保存済みの正式名を使って判定する。
-  手動の単回実行では同じ実行へ加える項目だけを`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」へ渡す。
+  常駐では`agent-toolkit:process-wi/references/orchestration.md`で保存済みの正式名を使って判定する。
+  手動の単回実行では同じ実行へ加える項目だけを`agent-toolkit:process-wi/references/orchestration.md`へ渡す。
   部分被覆の要求は、保存した本文が未被覆の部分だけを扱い、残りを既存項目が覆うことを`被覆の根拠`で確かめる。
 - 結果が`reused`の要求: `ファイル名`の既存項目の本文を読み、`被覆の根拠`の箇所で「重複判定」が成立することを確かめる。
   保存CLIの成功は求めず、その既存項目を投入結果として扱う。

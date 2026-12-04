@@ -13,7 +13,7 @@
 - `計画`: 処理対象WI一覧の絶対パスか、同じレビュー単位の全計画の絶対パスのJSON配列。
   JSON配列は、全計画の要求と各計画の検証結果を1つの管理表と1つの返却で判定する（起動側が1回の起動へまとめた計画を分けない）。
   検証結果は、本担当が書く完成条件証拠とは別の資料として、判定記録の形式の「完成条件証拠の作成」に従って読む。
-- `CI記録`: 7項目のCI記録（`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「修正commitが必要なCI失敗を修正するエージェント」）。
+- `CI記録`: 7項目のCI記録（`agent-toolkit:process-wi/references/publishing.md`）。
   `修正系列の開始時のHEAD`は同じ修正系列で引き継ぐ短縮OID、`原因commitOID`は今回の原因commitの短縮OIDで、再帰的な失敗ではCI記録と同時に更新される。
 - `対象HEAD`: 起動側が固定した完全OID。
   行がなければ、直接起動と旧入力との互換のため着手時のHEADを固定する。

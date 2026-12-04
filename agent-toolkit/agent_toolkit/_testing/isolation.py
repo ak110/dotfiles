@@ -120,6 +120,15 @@ DEVELOPMENT_SESSION_ENVIRONMENT_NAMES = (
     "UPDATE_DOTFILES_RUN_ID",
     "DOTFILES_PRUNE",
     "DOTFILES_CODEX_DAEMON_AUTO_RESTART",
+    # herdrのペイン内の標識。継承すると巡回の起動がherdr監視へ切り替わる。  # pyfltr: allow-comment
+    "HERDR_ENV",
+    "HERDR_PANE_ID",
+    "HERDR_TAB_ID",
+    "HERDR_WORKSPACE_ID",
+    "HERDR_SOCKET_PATH",
+    "HERDR_CLIENT_SOCKET_PATH",
+    "HERDR_STARTUP_CWD",
+    "HERDR_BIN_PATH",
 )
 # `atk config`の設定を環境変数で上書きする接頭辞（`_atk/config.py`の`_CONFIG_ENV_PREFIX`）。
 # `update-dotfiles`は導入モードを`AGENT_TOOLKIT_CONFIG_DOTFILES_MODE`で子へ渡す。上書きを検証するテストは自身で設定する。

@@ -15,7 +15,7 @@
 
 1. 統合の準備には、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」の手順4の変更範囲の検証と手順6の初回レビューへの引き渡しを使う。
    全量の成功を得るためだけの再実行は不要である（準備の受理は統合の許可であり、最終の検証の成功と分ける）。
-   複数レーンの候補は`agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」でまとめ、`agent-toolkit:delegate/roles/lane-integration.subagent.md`「複数レーンの集約」で検証する。
+   複数レーンの候補は`agent-toolkit:process-wi/references/integration.md`でまとめ、`agent-toolkit:delegate/roles/lane-integration.subagent.md`「複数レーンの集約」で検証する。
    統合する担当は、許可の後に統合先の最新内容へ追随して最終の統合入力を確定し、専用worktreeで`make sync`を実行してから、最終の内容で1回の実行を成功させる。
    定義元の`agent-basics:check-execution/references/verification-scope.md`「実行条件と再実行」は、条件の一致する成功の集合を合わせることを認める。
    dotfilesの統合前の最終確認はこれより厳しい追加の条件とし、最終の内容での単一の実行に限る（例外は手順2の分割実行だけである）。

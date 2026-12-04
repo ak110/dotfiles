@@ -65,7 +65,7 @@ continuations:
   - 完成条件証拠
 startup_documents:
 - agent-toolkit:delegate/references/exec-lane-contract.md
-- document: agent-toolkit:process-wi/references/process-wi-execution.md
+- document: agent-toolkit:process-wi/references/lane-execution.md
   when:
     担当種別: レーン担当
 ---
@@ -85,24 +85,24 @@ startup_documents:
 次の資料は、担当種別と工程が当てはまる時に、その工程の前に読む。
 工程ごとの手順と返す区切りの形式はそこにしかなく、読まずに進めると区切りの形式や統合の手順を誤るためである。
 
-- `レーン担当`がWIの詳細化、計画の作成、再開、実行レビューの起動と収束、統合の準備を始める前は、レーンの手順書`agent-toolkit:process-wi/references/process-wi-execution.md`の該当する節を使う。
+- `レーン担当`がWIの詳細化、計画の作成、再開、実行レビューの起動と収束、統合の準備を始める前は、レーンの手順書`agent-toolkit:process-wi/references/lane-execution.md`の該当する節を使う。
   起動時に配送済みなら同じ本文を取り直さない。
-- 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/process-wi-lane-integration.md`「レーンの変更範囲の検証の失敗」を読む。
+- 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/integration.md`を読む。
 - 詳細化・計画・実装・修正を内部の担当へ分けるかは、delegateで決める。
-- 計画の起草か実装の途中で完成条件を対象から外すか変える前は、`agent-toolkit:process-wi/references/implementation.md`「完成条件の必要性と変更」を読む。
-- 実装を始める前（`実装開始`の受領後、待機しない`計画検査完了`の通知後、修正の入力の受領後、`実装担当`は起動の受領後）は、実装の手順書`agent-toolkit:process-wi/references/implementation.md`を全文読む。
+- 計画の起草か実装の途中で完成条件を対象から外すか変える前は、`agent-toolkit:process-wi/references/lane-execution.md`を読む。
+- 実装を始める前（`実装開始`の受領後、待機しない`計画検査完了`の通知後、修正の入力の受領後、`実装担当`は起動の受領後）は、実装の手順書`agent-toolkit:process-wi/references/lane-execution.md`を全文読む。
   返す区切りは`実装完了`である。
 - `レビュー修正担当`か同じthreadの`レーン担当`がレビュー指摘を直してGit履歴へ統合する前は、`agent-toolkit:exec-review/references/review-fix.md`を全文読む。
   返す区切りは`対応完了`である。
 - `CI修正担当`が`CI記録`の失敗を直す前は、`agent-toolkit:exec-review/references/review-fix.md`「担当種別ごとの修正」を読む。
-  あわせてCI修正の手順書`agent-toolkit:process-wi/references/process-wi-ci-fix.md`を読む。
+  あわせてCI修正の手順書`agent-toolkit:process-wi/references/publishing.md`を読む。
   返す区切りは`実装完了`である。
 - `実装なし`の確定後かレビュー収束後に統合入力を確定する時と、メインから統合指示を受領した時は、`agent-toolkit:delegate/roles/lane-integration.subagent.md`を全文読む。
 
 ## 出力
 
 全てのcommitと変更範囲の検証を終えた担当は、実装の結果を次の形式でまとめる。
-レーン担当は、これを自分が実行レビューを起動する入力に使い、メインへは送らない（`agent-toolkit:process-wi/references/process-wi-execution.md`「継続する工程」手順3）。
+レーン担当は、これを自分が実行レビューを起動する入力に使い、メインへは送らない（`agent-toolkit:process-wi/references/lane-execution.md`手順3）。
 実装だけを委譲された担当（`CI修正担当`など）は、起動した担当へこの形式だけを返す。
 
 ```text
