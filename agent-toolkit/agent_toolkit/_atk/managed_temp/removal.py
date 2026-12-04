@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import logging
@@ -112,6 +113,25 @@ def _remove_tree(path: pathlib.Path) -> None:
         # 走査できない配下（所有者の読取・実行権限を外したディレクトリ）だけが残る。所有者の権限を補って再削除する。
         permissions.prepare_tree(path)
         shutil.rmtree(path, onexc=_retry_writable)
+
+
+def remove_finished_plugin_copy(area: pathlib.Path, expected: os.stat_result) -> bool:
+    with contextlib.ExitStack() as locked:
+        try:
+            locked.enter_context(plugin_root_leases.plugin_root_lock(area, blocking=False))
+            current = area.lstat()
+        except OSError:
+            return False
+        if (
+            not os.path.samestat(current, expected)
+            or current.st_mtime_ns != expected.st_mtime_ns
+            or paths.is_link(current)
+            or plugin_root_leases.completed_plugin_copy(area) is None
+            or plugin_root_leases.plugin_root_in_use(area)
+        ):
+            return False
+        _remove_tree(area)
+        return True
 
 
 def cleanup_managed_temp(path_arg: pathlib.Path | str) -> None:

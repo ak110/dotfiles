@@ -38,6 +38,8 @@ from agent_toolkit._common import (
     state_paths,
     weekly_work,
 )
+from agent_toolkit._common.session_review_storage import directory as directory
+from agent_toolkit._common.session_review_storage import read as read
 
 REVIEW_SESSION_SCOPE = weekly_work.REVIEW_SESSION_SCOPE
 META_SCOPE = f"{REVIEW_SESSION_SCOPE} meta"
@@ -400,10 +402,6 @@ class BatchWriter:
             return self._save({**value, "status": BatchStatus.RESOLVED})
 
 
-def directory() -> pathlib.Path:
-    return state_paths.state_dir() / "session-review"
-
-
 def timestamp() -> str:
     return datetime.datetime.now(datetime.UTC).isoformat()
 
@@ -413,16 +411,6 @@ def key(host: str, session_id: str) -> str:
     if host not in {"claude", "codex", "agy", "opencode"} or session_launchers.valid_launcher(session_id) is None:
         raise ValueError("振り返り対象のhostまたは会話IDが不正")
     return f"{host}-{session_id}"
-
-
-def read(path: pathlib.Path) -> dict[str, Any]:
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except ValueError as error:
-        raise ValueError(f"{path}: {error}") from error
-    if not isinstance(value, dict):
-        raise ValueError(f"JSONオブジェクトでない: {path}")
-    return value
 
 
 def write(path: pathlib.Path, value: dict[str, Any]) -> None:

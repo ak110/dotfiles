@@ -22,7 +22,6 @@ from agent_toolkit._common.json_lines import split_lines
 
 _ROOT = Path(__file__).resolve().parents[4]
 _PLUGIN = "full_pytest_shards_record"
-_RECORD_ENV = "FULL_PYTEST_SHARDS_RECORD"
 _COLLECTION = "collection"
 _CONDITIONS = "conditions.json"
 
@@ -158,14 +157,12 @@ def recorded_report(root: Path, record: Path) -> dict:
     return {**report, "conditions": conditions, "collected": collection["selected"] if collection is not None else []}
 
 
-def _environment(directory: Path) -> dict[str, str]:
+def _environment() -> dict[str, str]:
     env = {key: value for key, value in os.environ.items() if key not in {"PYFLTR_GLOBAL_CONFIG", "TESTSCOPE"}}
     plugin_directory = str(Path(__file__).resolve().parent)
     python_path = env.get("PYTHONPATH")
     env |= {
         "PYTHONPATH": os.pathsep.join((plugin_directory, python_path)) if python_path else plugin_directory,
-        "PYTEST_ADDOPTS": " ".join(filter(None, (env.get("PYTEST_ADDOPTS"), f"-p {_PLUGIN}"))),
-        _RECORD_ENV: str(directory),
         # 検証の途中で仮想環境を同期し直さない。全量の検証の前に`make sync`で合わせておく。  pyfltr: allow-comment
         "UV_NO_SYNC": "true",
     }
@@ -187,10 +184,11 @@ def run_unit(root: Path, directory: Path, name: str, count: int, pytest_args: li
     if directory.exists():
         shutil.rmtree(directory)
     directory.mkdir(parents=True)
+    args = ["-p", _PLUGIN, "--full-pytest-shards-record", str(directory), *pytest_args]
     if name == _COLLECTION:
-        args = [*pytest_args, "--collect-only", "-q"]
+        args.extend(("--collect-only", "-q"))
     else:
-        args = [*pytest_args, f"--test-shard={name.split('-')[1]}/{count}"]
+        args.append(f"--test-shard={name.split('-')[1]}/{count}")
     command = [
         sys.executable,
         "-m",
@@ -206,7 +204,7 @@ def run_unit(root: Path, directory: Path, name: str, count: int, pytest_args: li
         command += ["--no-always-targets", *targets]
     started = time.monotonic()
     with (directory / "pyfltr.out").open("wb") as out, (directory / "pyfltr.err").open("wb") as err:
-        code = subprocess.call(command, cwd=root, env=_environment(directory), stdout=out, stderr=err)
+        code = subprocess.call(command, cwd=root, env=_environment(), stdout=out, stderr=err)
     result = {
         "fingerprint": key,
         "exit_code": code,

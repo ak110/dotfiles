@@ -1,6 +1,8 @@
 import importlib.util
 import json
+import os
 import secrets
+import sys
 from pathlib import Path
 
 import pytest
@@ -160,3 +162,50 @@ def test_run_unit_does_not_copy_full_invocation(monkeypatch, tmp_path) -> None:
     result = subject.run_unit(tmp_path, directory, "collection", 2, ["-k", marker], [], "digest")
     if marker in (directory / "result.json").read_text(encoding="utf-8") or "argv" in result:
         pytest.fail("分割単位の実行記録が引数を転記した", pytrace=False)
+
+
+@pytest.mark.parametrize("workers", ["0", "2"])
+def test_shard_records_exclude_nested_pytest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workers: str) -> None:
+    project = tmp_path / "project"
+    child = project / "child"
+    child.mkdir(parents=True)
+    (project / "pyproject.toml").write_text(
+        "[tool.pyfltr]\npytest = true\n[tool.pytest.ini_options]\naddopts = ['-p', 'agent_toolkit._testing.pytest_plugin']\n",
+        encoding="utf-8",
+    )
+    (child / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    (child / "child_test.py").write_text("def test_child():\n    pass\n", encoding="utf-8")
+    (project / "case_test.py").write_text(
+        "import subprocess\n"
+        "import sys\n"
+        "from pathlib import Path\n\n"
+        "def test_nested():\n"
+        "    child = Path(__file__).parent / 'child'\n"
+        "    subprocess.run([sys.executable, '-m', 'pytest', '-c', str(child / 'pytest.ini'),\n"
+        "                    str(child / 'child_test.py')], check=True, timeout=30)\n\n"
+        "def test_plain():\n"
+        "    pass\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PYFLTR_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("PATH", str(Path(sys.executable).parent), prepend=os.pathsep)
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-ra")
+    records = tmp_path / "shard records"
+    expected = ["case_test.py::test_nested", "case_test.py::test_plain"]
+    collection_name, *shard_names = subject.unit_names(2)
+    unit_names = [collection_name, *shard_names] if workers == "0" else shard_names
+    units = {}
+    for name in unit_names:
+        directory = records / name
+        result = subject.run_unit(project, directory, name, 2, ["-n", workers], ["case_test.py"], "fixture")
+        assert result["exit_code"] == 0, (directory / "pyfltr.out").read_text(encoding="utf-8")
+        unit = subject.load_unit(directory, "fixture")
+        assert unit is not None
+        units[name] = unit
+    if workers == "0":
+        collection = units.pop(collection_name)
+        assert collection["selected"] == expected
+        assert collection["outcomes"] == {}
+    for unit in units.values():
+        assert set(unit["outcomes"]) == set(unit["selected"])
+    assert subject.compose(expected, units)["status"] == "passed"
