@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import collections.abc
+import copy
 import json
 import os
 import pathlib
@@ -19,7 +20,6 @@ from agent_toolkit._atk.wi.layout import entry_path, entry_state_of
 from agent_toolkit._plan import selection as _selection
 from agent_toolkit._testing import git_repository
 from check_selection_loading import load_inline_addition
-from selection_contract import complete_detail_requirements, detail_requirement
 
 
 def _dispatch(*args: str) -> int:
@@ -131,7 +131,7 @@ def test_public_generation_uses_candidate_facts_and_typed_edges_once(
     assert _dispatch(str(judgments), "--candidate-file", str(facts), "--output", str(output), "--work-dir", str(repo)) == 0
     saved = yaml.safe_load(output.read_text(encoding="utf-8"))
     assert [item["鮮度"]["later_commit_count"] for item in saved["選定"]] == [0, 1]
-    assert all(item["詳細化要否"] == "詳細化あり" for item in saved["選定"])
+    assert all("詳細化要否" not in item and "計画要否" not in item for item in saved["選定"])
     assert all("担当モデル" not in item for item in saved["選定"])
     initial = saved["初回配分"]
     assert initial["候補WI"] == names and initial["レーン割当"] == dict.fromkeys(names, "lane-01")
@@ -141,16 +141,6 @@ def test_public_generation_uses_candidate_facts_and_typed_edges_once(
         assert generated["depends_on"] == [names[0]] and generated["リポジトリ1"] == "github.com/test/repo"
     else:
         assert generated["計画1"] == generated["計画2"] == "/absolute/plans/shared.md"
-
-
-def test_generateddetail_requirement_uses_source_mark_and_wi_type() -> None:
-    for source in ("add-awi-by-user", "process-user-comments", "implement", "user"):
-        assert detail_requirement({"type": "awi", "source": source}) == "詳細化なし"
-        assert detail_requirement({"type": "uwi", "source": source}) == "詳細化なし"
-    assert detail_requirement({"type": "awi", "source": "human"}) == "詳細化あり"
-    assert detail_requirement({"type": "awi"}) == "詳細化あり"
-    assert detail_requirement({"type": "awi", "source": "human", "detailed": True}) == "詳細化なし"
-    assert detail_requirement({"type": "uwi"}) == "詳細化なし"
 
 
 def test_public_generation_empty_candidates_and_failure_preserve_destination(
@@ -641,7 +631,7 @@ def test_public_generation_saves_long_single_stage_without_legacy_comparison(env
     assert "段階案の完了見込み秒数" not in yaml.safe_load(selection.read_bytes())
 
 
-def test_legacy_plan_requirement_is_recomputed_from_metadata() -> None:
+def test_legacy_detail_fields_are_ignored_without_modifying_input() -> None:
     legacy: dict[str, Any] = {
         "選定": [
             {"WI": "uwi.md", "計画要否": "計画あり"},
@@ -650,18 +640,6 @@ def test_legacy_plan_requirement_is_recomputed_from_metadata() -> None:
             {"WI": "explicit.md", "詳細化要否": "詳細化あり"},
         ]
     }
-    metadata = {
-        "uwi.md": {"type": "uwi"},
-        "user.md": {"type": "awi", "source": "user"},
-        "other.md": {"type": "awi", "source": "human"},
-    }
-    decisions = _selection.decisions(legacy) or []
-    assert all(isinstance(item, dict) and "計画要否" not in item for item in decisions)
-    assert all(isinstance(item, dict) and "詳細化要否" not in item for item in decisions[:3])
-    complete_detail_requirements(legacy, lambda name: metadata[name])
-    assert {item["WI"]: item["詳細化要否"] for item in legacy["選定"]} == {
-        "uwi.md": "詳細化なし",
-        "user.md": "詳細化なし",
-        "other.md": "詳細化あり",
-        "explicit.md": "詳細化あり",
-    }
+    raw = copy.deepcopy(legacy)
+    assert _selection.decisions(legacy) == [{"WI": name} for name in ("uwi.md", "user.md", "other.md", "explicit.md")]
+    assert legacy == raw

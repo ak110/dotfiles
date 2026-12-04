@@ -4,7 +4,7 @@ import pathlib
 import tomllib
 import typing
 
-import selection_contract
+from agent_toolkit._atk import selection_validation
 from agent_toolkit._common import next_action as _next_action
 
 _LANE_NONE = "なし"
@@ -79,7 +79,7 @@ def load_target_seconds(work_dir: pathlib.Path) -> float | None:
     if table is None or _TARGET_SECONDS_KEY not in table:
         return None
     value = table[_TARGET_SECONDS_KEY]
-    if not selection_contract.is_non_negative_number(value) or value == 0:
+    if not selection_validation.is_non_negative_number(value) or value == 0:
         location = f"{work_dir / 'pyproject.toml'}の[{'.'.join(_CONFIG_TABLE)}]"
         raise InputError(
             f"{location}の`{_TARGET_SECONDS_KEY}`がbool以外の正の有限数ではない: {value!r}",
