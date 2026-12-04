@@ -34,21 +34,20 @@ _RETRY_REGISTRATION = {
 }
 
 
-def require_compatible_readers(operation: str = "変更", *, short_name_included: bool = False) -> None:
-    prepare_separated_format(required=True, operation=operation, short_name_included=short_name_included)
+def require_compatible_readers(operation: str = "変更", *, short_name_retry: str | None = None) -> None:
+    prepare_separated_format(required=True, operation=operation, short_name_retry=short_name_retry)
 
 
-def prepare_separated_format(*, required: bool = False, operation: str = "変更", short_name_included: bool = False) -> bool:
+def prepare_separated_format(*, required: bool = False, operation: str = "変更", short_name_retry: str | None = None) -> bool:
     readiness = _prepare()
     if readiness is _ReaderReadiness.READY:
         return True
     if required:
         reason, next_action = _RETRY_REGISTRATION[readiness]
         message = f"リポジトリ登録の{operation}を保留しました。{reason}。"
-        if short_name_included:
+        if short_name_retry is not None:
             message += "この操作では短縮名も保存していません。"
-            if operation == "変更":
-                message += "短縮名だけを先に保存するには、ほかの入力を元に戻して「保存」を押してください。"
+            message += short_name_retry
         raise ActionableError(message, next_action=f"{next_action}。その後、登録の{operation}をやり直す")
     return False
 
@@ -162,5 +161,6 @@ def _legacy_in_use(directory: pathlib.Path, entry: dict[str, Any]) -> bool | Non
         return True
     root = pathlib.Path(entry["root"])
     if plugin_root_leases.completed_plugin_copy(root.parent) == root and plugin_root_leases.plugin_root_in_use(root.parent):
-        return True if plugin_root_leases.usage_basis() is not None else None
+        basis = plugin_root_leases.usage_basis()
+        return True if basis and basis.get("confirmed") is True else None
     return None if indexed is None or observed is None else False

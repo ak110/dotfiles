@@ -1,3 +1,4 @@
+import asyncio
 import copy
 import json
 import os
@@ -80,8 +81,27 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     expect = playwright.async_api.expect
     await name.fill("業務")
     await permission.select_option("awi")
-    await save.press("Enter")
+    response_allowed = asyncio.Event()
+
+    async def wait_before_saving(route: playwright.async_api.Route) -> None:
+        if route.request.method == "POST":
+            await response_allowed.wait()
+        await route.continue_()
+
+    await page.route("**/api/settings", wait_before_saving)
+    try:
+        await save.focus()
+        await save.evaluate("button => button.scrollIntoView({block: 'end'})")
+        await save.press("Enter")
+        await expect(result).to_have_text("保存中")
+        await expect(result).to_be_in_viewport(ratio=1)
+        await expect(save).to_be_focused()
+        await expect(save).to_be_in_viewport(ratio=1)
+        await _screenshot(page, f"{suffix}-pending")
+    finally:
+        response_allowed.set()
     await expect(result).to_contain_text("登録の変更を保留しました")
+    await page.unroute("**/api/settings", wait_before_saving)
     await expect(result).to_contain_text("旧版を使う作業が残っています")
     await expect(result).to_contain_text("登録の変更をやり直す")
     await expect(result).to_contain_text("短縮名も保存していません")

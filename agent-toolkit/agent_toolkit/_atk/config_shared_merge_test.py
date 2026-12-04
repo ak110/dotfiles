@@ -193,6 +193,11 @@ def test_cli_reports_short_name_instead_of_repository_registration(clones, monke
         config_module.update_settings({"action": "repo", "repo": repo, "operation": "add", "edit": "awi"})
     monkeypatch.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.LEGACY_IN_USE)
     capsys.readouterr()
+    with pytest.raises(SystemExit, match="2"):
+        atk.main(["config", "repos", "set", repo, "--edit", "allow", "--short-name", "表示"])
+    blocked = capsys.readouterr()
+    assert "変更の指定を --short-name だけにして実行" in blocked.err
+    assert "「保存」を押" not in blocked.err
     with pytest.raises(SystemExit, match="0"):
         atk.main(["config", "repos", "set", repo, "--short-name", "表示"])
     captured = capsys.readouterr()

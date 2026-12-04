@@ -66,7 +66,7 @@ def build_parser(sub: argparse._SubParsersAction) -> None:
         )
 
 
-def update_repositories(args: argparse.Namespace) -> str | dict[str, Any] | _ShortNameSaved:
+def update_repositories(args: argparse.Namespace, *, settings_form: bool = False) -> str | dict[str, Any] | _ShortNameSaved:
     if args.repos_subcommand == "list":
         return config_settings.repository_settings(check_paths=False)
     stored = config_settings.load_config_strict()
@@ -150,10 +150,16 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any] | _Sho
     )
     if shared_path is not None and corrected_path is None:
         operation = {"add": "追加", "remove": "削除"}.get(args.repos_subcommand, "変更")
-        config_repository_readers.require_compatible_readers(
-            operation,
-            short_name_included=short_name_argument is not None,
-        )
+        short_name_retry = None
+        if short_name_argument is not None:
+            short_name_retry = ""
+            if operation == "変更":
+                short_name_retry = (
+                    "短縮名だけを先に保存するには、ほかの入力を元に戻して「保存」を押してください。"
+                    if settings_form
+                    else "短縮名だけを保存するには、変更の指定を --short-name だけにして実行してください。"
+                )
+        config_repository_readers.require_compatible_readers(operation, short_name_retry=short_name_retry)
     if shared_path is not None and changes_shared:
         attributes = None if item is None else config_repositories.shared_attributes(item)
         config_shared_migration.update_shared_settings(

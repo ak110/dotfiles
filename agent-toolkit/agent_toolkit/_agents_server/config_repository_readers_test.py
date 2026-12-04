@@ -1,4 +1,5 @@
 import json
+import sys
 
 import psutil
 import pytest
@@ -6,7 +7,7 @@ import pytest
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk import config_repository_readers
-from agent_toolkit._common import agents_generation_index, state_paths
+from agent_toolkit._common import agents_generation_index, plugin_root_leases, state_paths
 from agent_toolkit._common.next_action import ActionableError
 
 
@@ -121,3 +122,32 @@ def test_repository_change_cannot_claim_reader_liveness_after_access_denied(tmp_
     with pytest.raises(ActionableError, match="管理サービスの状態を確認できません"):
         config_repository_readers.require_compatible_readers()
     assert (directory / "generations.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("same_process", (True, False))
+def test_legacy_lease_must_confirm_identity_before_claiming_in_use(tmp_path, monkeypatch, same_process):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    directory = tmp_path / "services" / "agents-server"
+    area = tmp_path / "legacy-plugin"
+    root = area / "version"
+    root.mkdir(parents=True)
+    monkeypatch.setattr(plugin_root_leases, "completed_plugin_copy", lambda path: root if path == area else None)
+    registry = GenerationRegistry(directory)
+    registry.reserve("old", root, "2.310.3")
+    with plugin_root_leases.plugin_root_lock(area):
+        plugin_root_leases.register_plugin_root_use(area)
+    [lease] = (tmp_path / "plugin-root-leases").glob("*.json")
+    record = json.loads(lease.read_text(encoding="utf-8"))
+    record.pop("start_id", None)
+    if not same_process:
+        record["created_at"] -= 60
+    lease.write_text(json.dumps(record), encoding="utf-8")
+    if same_process:
+        message = "旧版を使う作業が残っています"
+    elif sys.platform == "win32":
+        message = "新しい管理サービスで登録を読める状態になっていません"
+    else:
+        message = "管理サービスの状態を確認できません"
+    with pytest.raises(ActionableError, match=message):
+        config_repository_readers.require_compatible_readers()
+    assert lease.exists() is (same_process or sys.platform != "win32")
