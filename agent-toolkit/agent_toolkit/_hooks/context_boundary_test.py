@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from agent_toolkit._common import context_policy
 from agent_toolkit._hooks.context_boundary import boundary_notice
 
@@ -31,4 +33,43 @@ def test_notifies_once_then_allows_notification_after_compaction(tmp_path: Path)
     assert boundary_notice(_SESSION, payload) is None
     _append(trace, _usage(boundary + 2))
     assert boundary_notice(_SESSION, payload)
+    assert boundary_notice(_SESSION, payload) is None
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+def test_notifies_after_compaction_leaves_tail_without_rechecking_history(tmp_path: Path, engine: str) -> None:
+    trace = tmp_path / (f"{_SESSION}.jsonl" if engine == "claude" else f"rollout-1-{_SESSION}.jsonl")
+    payload = {"transcript_path": str(trace)}
+    boundary = context_policy.BOUNDARY_TOKENS
+
+    def sample(tokens: int) -> None:
+        if engine == "claude":
+            _append(trace, _usage(tokens))
+        else:
+            _append(
+                trace,
+                {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "next"}},
+                {
+                    "type": "event_msg",
+                    "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": tokens}}},
+                },
+            )
+
+    if engine == "codex":
+        payload.update({"source": "codex", "turn_id": "next", "hook_event_name": "PostToolUse"})
+    marker = (
+        {"type": "system", "subtype": "compact_boundary", "sessionId": _SESSION}
+        if engine == "claude"
+        else {"type": "compacted"}
+    )
+    sample(boundary + 1)
+    assert boundary_notice(_SESSION, payload)
+    _append(trace, marker, {"type": "user", "content": "x" * 270_000})
+    for tokens in (boundary - 1, boundary):
+        sample(tokens)
+        assert boundary_notice(_SESSION, payload) is None
+    sample(boundary + 1)
+    assert boundary_notice(_SESSION, payload)
+    _append(trace, {"type": "user", "content": "x" * 270_000})
+    sample(boundary + 1)
     assert boundary_notice(_SESSION, payload) is None

@@ -36,6 +36,8 @@ def _append(path: Path, *entries: dict) -> None:
 @pytest.mark.parametrize("engine", ["claude", "codex"])
 def test_uses_current_usage_not_cumulative_or_before_compaction(tmp_path: Path, engine: str) -> None:
     path = tmp_path / (f"{_SESSION}.jsonl" if engine == "claude" else f"rollout-1-{_SESSION}.jsonl")
+    if engine == "codex":
+        _append(path, _turn("test-turn"))
     boundary = context_policy.BOUNDARY_TOKENS
     for offset in (-1, 0, 1):
         _append(path, _sample(engine, boundary + offset))
@@ -47,7 +49,8 @@ def test_uses_current_usage_not_cumulative_or_before_compaction(tmp_path: Path, 
     result = context_usage_record.context_usage(_SESSION, engine, str(path))
     assert result.tokens is None and result.compacted_at > 0
     _append(path, _sample(engine, 18_000), {"type": "user"})
-    assert context_usage_record.context_usage(_SESSION, engine, str(path)) == (18_000, result.compacted_at)
+    next_usage = context_usage_record.context_usage(_SESSION, engine, str(path))
+    assert (next_usage.tokens, next_usage.compacted_at) == (18_000, result.compacted_at)
 
 
 def test_requires_correct_transcript_and_does_not_use_other_claude_conversations(tmp_path: Path) -> None:
@@ -72,7 +75,13 @@ def test_codex_response_usage_precedes_later_token_count(tmp_path: Path) -> None
             "thread_token_usage": {"total_tokens": 2_000_000},
         },
     }
-    _append(path, _sample("codex", 18_000), response, {"type": "event_msg", "payload": {"type": "item_completed"}})
+    _append(
+        path,
+        _turn("test-turn"),
+        _sample("codex", 18_000),
+        response,
+        {"type": "event_msg", "payload": {"type": "item_completed"}},
+    )
     assert context_usage_record.context_usage(_SESSION, "codex", str(path)).tokens == 390_012
     _append(path, {"type": "compacted"})
     assert context_usage_record.context_usage(_SESSION, "codex", str(path)).tokens is None
@@ -80,7 +89,12 @@ def test_codex_response_usage_precedes_later_token_count(tmp_path: Path) -> None
 
 def test_returns_unmeasured_when_latest_record_is_incomplete(tmp_path: Path) -> None:
     path = tmp_path / f"rollout-1-{_SESSION}.jsonl"
-    _append(path, _sample("codex", 440_000), {"type": "event_msg", "payload": {"type": "token_count", "info": {}}})
+    _append(
+        path,
+        _turn("test-turn"),
+        _sample("codex", 440_000),
+        {"type": "event_msg", "payload": {"type": "token_count", "info": {}}},
+    )
     assert context_usage_record.context_usage(_SESSION, "codex", str(path)).tokens is None
 
 
@@ -91,3 +105,18 @@ def test_codex_hook_requires_current_rollout_turn(tmp_path: Path) -> None:
     assert context_usage_record.context_usage(_SESSION, "codex", str(path), codex_turn_id="child").tokens is None
     _append(path, {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "new"}})
     assert context_usage_record.context_usage(_SESSION, "codex", str(path), codex_turn_id="parent").tokens is None
+
+
+def _turn(turn_id: str) -> dict:
+    return {"type": "event_msg", "payload": {"type": "task_started", "turn_id": turn_id}}
+
+
+@pytest.mark.parametrize("turn_id", [None, "next"])
+def test_codex_wait_and_hook_do_not_use_a_previous_turns_usage(tmp_path: Path, turn_id: str | None) -> None:
+    path = tmp_path / f"rollout-1-{_SESSION}.jsonl"
+    _append(path, _turn("previous"), _sample("codex", 390_000), _turn("next"))
+    assert context_usage_record.context_usage(_SESSION, "codex", str(path), codex_turn_id=turn_id).tokens is None
+    _append(path, _sample("codex", 12_000))
+    assert context_usage_record.context_usage(_SESSION, "codex", str(path), codex_turn_id=turn_id).tokens == 12_000
+    _append(path, {"type": "compacted"})
+    assert context_usage_record.context_usage(_SESSION, "codex", str(path), codex_turn_id=turn_id).tokens is None

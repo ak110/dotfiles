@@ -18,18 +18,30 @@ def boundary_notice(session_id: str, payload: dict) -> str | None:
     if tokens is None or not context_policy.boundary_due(tokens):
         return None
 
-    def claim(state: dict) -> dict | None:
-        previous = state.get(_STATE_KEY)
-        if (
-            isinstance(previous, dict)
-            and previous.get("session_id") == session_id
-            and type(previous.get("boundary")) is int
-            and previous["boundary"] >= usage.compacted_at
-        ):
-            return None
-        return {**state, _STATE_KEY: {"session_id": session_id, "boundary": usage.compacted_at}}
+    claimed = False
 
-    if not update_state(session_id, claim):
+    def claim(state: dict) -> dict | None:
+        nonlocal claimed
+        previous = state.get(_STATE_KEY)
+        marker = usage.compacted_at
+        last_end = 0
+        if isinstance(previous, dict) and previous.get("session_id") == session_id and type(previous.get("checked_to")) is int:
+            last_end = previous["checked_to"]
+            if last_end > usage.checked_to:
+                return None
+            if not marker and last_end < usage.tail_start:
+                found = context_usage_record.compaction_in_gap(path, session_id, engine, last_end, usage.tail_start)
+                if found is None:
+                    return None
+                marker = found
+            claimed = marker > last_end
+        else:
+            claimed = True
+        if not claimed and last_end == usage.checked_to:
+            return None
+        return {**state, _STATE_KEY: {"session_id": session_id, "checked_to": usage.checked_to}}
+
+    if not update_state(session_id, claim) or not claimed:
         return None
     return (
         f"現在の会話は約{tokens:,}トークンです。進行中の操作を終えた区切りで、"

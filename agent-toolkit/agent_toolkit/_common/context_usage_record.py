@@ -10,6 +10,8 @@ _TAIL_BYTES = 256 * 1024
 class ContextUsage(NamedTuple):
     tokens: int | None = None
     compacted_at: int = 0
+    tail_start: int = 0
+    checked_to: int = 0
 
 
 def context_usage(
@@ -38,59 +40,110 @@ def context_usage(
             data = stream.read(_TAIL_BYTES)
     except OSError:
         return ContextUsage()
-    lines = data.splitlines(keepends=True)
-    position = offset + len(data)
+    complete = data.rfind(b"\n") + 1
+    if not complete:
+        return ContextUsage()
+    skip = 0 if starts_with_line else data.index(b"\n") + 1
+    tail_start = offset + skip
+    checked_to = offset + complete
+    tokens, compacted_at = _latest(data[skip:complete], checked_to, session_id, engine, codex_turn_id)
+    return ContextUsage(tokens, compacted_at, tail_start, checked_to)
+
+
+def _latest(data: bytes, position: int, session_id: str, engine: str, turn_id: str | None) -> tuple[int | None, int]:
     tokens = None
     sampled = False
-    matched_turn = codex_turn_id is None
-    compact_type = b"compact_boundary" if engine == "claude" else b"compacted"
-    for line in reversed(lines if starts_with_line else lines[1:]):
+    anchored = engine == "claude"
+    compacted_at = 0
+    for line in reversed(data.splitlines(keepends=True)):
         position -= len(line)
-        turn_record = not matched_turn and any(key in line for key in (b"turn_context", b"task_started", b"token_usage_record"))
-        if sampled and compact_type not in line and not turn_record:
+        if sampled and anchored and _marker_word(engine) not in line:
             continue
-        try:
-            entry = json.loads(line)
-        except UnicodeError, ValueError:
+        entry = _decode(line)
+        if entry is None:
             continue
-        if not isinstance(entry, dict):
+        if not compacted_at and _is_marker(entry, session_id, engine):
+            compacted_at = position + 1
+            if anchored:
+                return tokens, compacted_at
+            sampled = True
+        if sampled and anchored:
             continue
         if engine == "claude":
-            if entry.get("isSidechain") or entry.get("sessionId", session_id) != session_id:
-                continue
-            if entry.get("type") == "system" and entry.get("subtype") == "compact_boundary":
-                return ContextUsage(tokens, position + 1)
-            if not sampled and entry.get("type") == "assistant" and entry.get("sessionId") == session_id:
+            if entry.get("type") == "assistant" and _own_claude(entry, session_id) and entry.get("sessionId") == session_id:
                 message = entry.get("message")
-                if isinstance(message, dict):
-                    tokens = _claude_tokens(message.get("usage"))
+                tokens = _claude_tokens(message.get("usage")) if isinstance(message, dict) else None
                 sampled = True
-        else:
-            payload = entry.get("payload")
-            if not matched_turn and isinstance(payload, dict):
-                kind = entry.get("type")
-                if (
-                    kind == "turn_context"
-                    or (kind == "event_msg" and payload.get("type") == "task_started")
-                    or (kind == "token_usage_record" and payload.get("session_id") == session_id)
-                ):
-                    if payload.get("turn_id") != codex_turn_id:
-                        return ContextUsage()
-                    matched_turn = True
-            if entry.get("type") == "compacted":
-                return ContextUsage(tokens, position + 1) if matched_turn else ContextUsage()
-            if sampled or not isinstance(payload, dict):
-                continue
-            # Codexはツール完了時点でtoken_countをまだ記録していないことがある。  # pyfltr: allow-comment
-            if entry.get("type") == "token_usage_record" and payload.get("session_id") == session_id:
-                tokens = _usage_sum(payload.get("usage"), ("input_tokens", "output_tokens"))
-                sampled = True
-            elif entry.get("type") == "event_msg" and payload.get("type") == "token_count":
-                info = payload.get("info")
-                last_usage = info.get("last_token_usage") if isinstance(info, dict) else None
-                tokens = _usage_sum(last_usage, ("input_tokens", "output_tokens"))
-                sampled = True
-    return ContextUsage(tokens) if matched_turn else ContextUsage()
+            continue
+        payload = entry.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        kind = entry.get("type")
+        event = payload.get("type")
+        if kind == "turn_context" or (kind == "event_msg" and event == "task_started"):
+            current = payload.get("turn_id")
+            if not sampled or not isinstance(current, str) or not current or (turn_id is not None and current != turn_id):
+                return None, compacted_at
+            if compacted_at:
+                return tokens, compacted_at
+            anchored = True
+        elif not sampled and kind == "token_usage_record" and payload.get("session_id") == session_id:
+            observed = payload.get("turn_id")
+            if isinstance(observed, str) and observed:
+                if turn_id is not None and observed != turn_id:
+                    return None, 0
+                anchored = True
+            tokens = _usage_sum(payload.get("usage"), ("input_tokens", "output_tokens"))
+            sampled = True
+        elif not sampled and kind == "event_msg" and event == "token_count":
+            info = payload.get("info")
+            last_usage = info.get("last_token_usage") if isinstance(info, dict) else None
+            tokens = _usage_sum(last_usage, ("input_tokens", "output_tokens"))
+            sampled = True
+    return tokens if anchored else None, compacted_at
+
+
+def compaction_in_gap(path: str, session_id: str, engine: str, start: int, end: int) -> int | None:
+    position = start
+    latest = 0
+    word = _marker_word(engine)
+    try:
+        with pathlib.Path(path).open("rb") as stream:
+            stream.seek(start)
+            while position < end:
+                line = stream.readline(end - position)
+                if not line.endswith(b"\n"):
+                    return None
+                if word in line:
+                    entry = _decode(line)
+                    if entry is not None and _is_marker(entry, session_id, engine):
+                        latest = position + 1
+                position += len(line)
+    except OSError:
+        return None
+    return latest
+
+
+def _decode(line: bytes) -> dict | None:
+    try:
+        entry = json.loads(line)
+    except UnicodeError, ValueError:
+        return None
+    return entry if isinstance(entry, dict) else None
+
+
+def _marker_word(engine: str) -> bytes:
+    return b"compact_boundary" if engine == "claude" else b"compacted"
+
+
+def _own_claude(entry: dict, session_id: str) -> bool:
+    return not entry.get("isSidechain") and entry.get("sessionId", session_id) == session_id
+
+
+def _is_marker(entry: dict, session_id: str, engine: str) -> bool:
+    if engine == "claude":
+        return _own_claude(entry, session_id) and entry.get("type") == "system" and entry.get("subtype") == "compact_boundary"
+    return entry.get("type") == "compacted"
 
 
 def _matches(path: pathlib.Path, session_id: str, engine: str) -> bool:
