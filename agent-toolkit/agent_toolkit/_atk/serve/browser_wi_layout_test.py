@@ -163,7 +163,7 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     await expect(row.locator("time.row-update-time")).to_have_count(0)
     assert await row.locator(".entry-select").evaluate(
         "node => parseInt(getComputedStyle(node).fontWeight)"
-    ) > await row.locator(".summary-cell").evaluate("node => parseInt(getComputedStyle(node).fontWeight)")
+    ) == await row.locator(".summary-cell").evaluate("node => parseInt(getComputedStyle(node).fontWeight)")
     await expect(
         page.get_by_text("見切れたラベル・種別・リポジトリ・タイトルは横にスクロールして表示できます。")
     ).to_be_visible()
@@ -483,3 +483,40 @@ async def test_active_awi_detail_highlights_edit_without_highlighting_adoption(b
     await expected(edit).to_have_class("button-primary")
     await edit.click()
     await expected(dialog.get_by_role("button", name="保存", exact=True)).to_have_class("button-primary")
+
+
+@pytest.mark.parametrize("width", [360, 1440])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_work_item_filename_is_a_readable_title_in_both_dialogs(screen_harness: _ScreenHarness, width: int) -> None:
+    page = screen_harness.page
+    filename = "旧形式で保存された長いファイル名-0123456789-0123456789-0123456789.md"
+    _entry_path(screen_harness.root.parent, filename).write_text(
+        "---\ntype: awi\nstate: inbox\n---\n\n題名の大きさと閉じる操作を確認する。\n",
+        encoding="utf-8",
+    )
+    screen_harness.plan_path.write_text(f"# 参照の確認\n\n本文から `{filename}` を開く。\n", encoding="utf-8")
+    await page.set_viewport_size({"width": width, "height": 900})
+    expect = playwright.async_api.expect
+
+    async def check_title(dialog: playwright.async_api.Locator) -> None:
+        heading = dialog.get_by_role("heading", name=f"{filename} inbox", exact=True)
+        title = heading.get_by_text(filename, exact=True)
+        body = dialog.get_by_text("題名の大きさと閉じる操作を確認する。", exact=True)
+        await expect(body).to_be_visible()
+        assert await title.evaluate("node => parseFloat(getComputedStyle(node).fontSize)") >= await body.evaluate(
+            "node => parseFloat(getComputedStyle(node).fontSize)"
+        )
+        assert await title.evaluate("node => parseInt(getComputedStyle(node).fontWeight)") == 400
+        assert await heading.evaluate("node => node.scrollWidth <= node.clientWidth")
+        close = dialog.get_by_role("button", name="閉じる", exact=True)
+        await expect(close).to_be_in_viewport(ratio=1)
+        await expect(heading.get_by_text("inbox", exact=True)).to_be_visible()
+        await close.click()
+        await expect(dialog).to_be_hidden()
+
+    await page.goto(screen_harness.base_url + "/?filename=" + filename)
+    await check_title(page.locator("#detail-dialog"))
+    await page.goto(screen_harness.base_url + "/plans")
+    await page.locator("#files .pane-item").filter(has_text=screen_harness.plan_path.name).click()
+    await page.locator("#preview").get_by_role("link", name=filename, exact=True).click()
+    await check_title(page.locator(".wi-reference-dialog"))

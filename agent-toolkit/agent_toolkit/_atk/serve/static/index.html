@@ -34,9 +34,6 @@
   <main class="workspace app-layout" id="wi-workspace" tabindex="-1" aria-labelledby="entry-heading">
     <div id="wi-page-toolbar" class="page-toolbar wi-page-toolbar">
       <h2 id="entry-heading" class="visually-hidden">ワークアイテム一覧</h2>
-      <div class="entry-heading-meta">
-        <span id="entry-count" class="secondary-text"></span>
-      </div>
       <button id="notification-button" class="button-secondary" type="button" hidden>通知を有効化</button>
       <button id="push-subscribe-button" class="button-secondary" type="button" hidden>閉じていても通知する</button>
       <button id="push-unsubscribe-button" class="button-secondary" type="button" hidden>Web Pushを解除</button>
@@ -141,12 +138,12 @@
       <div class="entry-columns">
         <div class="list-context">
           <div>
-            <div id="wi-effective-conditions" class="secondary-text" role="status">通常表示: active</div>
+            <div id="wi-effective-conditions" class="secondary-text" role="status" hidden></div>
             <div id="wi-state-counts" class="secondary-text" hidden></div>
           </div>
           <span id="loading-indicator" class="inline-loading" role="status" hidden><span class="visually-hidden">読み込み中</span></span>
         </div>
-        <button id="copy-all-button" class="button-text" type="button" title="絞り込み結果の全ページをコピー" aria-label="絞り込み結果の全ページをコピー" aria-describedby="wi-effective-conditions"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg>全ページをコピー</button>
+        <button id="copy-all-button" class="button-text" type="button" title="絞り込み結果の全ページをコピー" aria-label="絞り込み結果の全ページをコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg>全ページをコピー</button>
       </div>
       <p class="wi-table-scroll-hint secondary-text">見切れたラベル・種別・リポジトリ・タイトルは横にスクロールして表示できます。</p>
       <div class="wi-table-scroll" tabindex="0" role="region" aria-label="ワークアイテム一覧のスクロール">
@@ -417,10 +414,6 @@
     <main id="agents-app" tabindex="-1" aria-labelledby="agents-heading">
       <div class="workspace">
         <h2 id="agents-heading" class="visually-hidden">エージェント</h2>
-        <section class="monitor-overview" aria-label="ホストの注意">
-          <p id="agents-overview" class="visually-hidden" role="status"></p>
-          <ul id="agents-attention" class="monitor-links" hidden></ul>
-        </section>
         <p id="agents-error" role="status" hidden></p>
         <div id="agents-hosts"></div>
       </div>
@@ -567,11 +560,9 @@
           <div class="monitor-list-heading" data-update-status-anchor>
             <div class="monitor-toolbar">
               <button id="usage-refresh" class="button-secondary" type="button" aria-describedby="usage-antigravity-refresh-scope">再取得</button>
-              <button id="usage-payg-change" class="button-secondary" type="button" aria-haspopup="dialog">週予算を変更</button>
             </div>
           </div>
           <p id="usage-antigravity-refresh-scope" class="secondary-text" hidden></p>
-          <p id="usage-payg-save-status" class="secondary-text" role="status" hidden></p>
           <progress id="usage-loading" class="monitor-progress" aria-label="利用枠を取得中" hidden></progress>
           <p id="usage-overview" class="secondary-text" role="status" hidden></p>
         </section>
@@ -587,19 +578,21 @@
         </div>
         <section id="usage-payg" aria-labelledby="usage-payg-heading">
           <h3 id="usage-payg-heading" class="section-heading">従量課金</h3>
-          <p class="secondary-text">起動元端末の週次計上。サブスクリプションの利用枠とは別です。</p>
           <p id="usage-payg-week" class="secondary-text"></p>
           <p id="usage-payg-budget-status" class="secondary-text" role="status"></p>
+          <p id="usage-payg-save-status" class="secondary-text" role="status" hidden></p>
           <div class="metric-columns">
             <section class="metric-section" data-payg-engine="claude" aria-labelledby="usage-payg-claude">
               <header class="metric-provider">
                 <h4 id="usage-payg-claude" class="section-heading">Claude</h4>
+                <button class="button-secondary" type="button" data-payg-edit="claude" aria-haspopup="dialog" aria-label="Claudeの週予算を変更">週予算を変更</button>
               </header>
               <dl class="metric-details"></dl>
             </section>
             <section class="metric-section" data-payg-engine="codex" aria-labelledby="usage-payg-codex">
               <header class="metric-provider">
                 <h4 id="usage-payg-codex" class="section-heading">Codex</h4>
+                <button class="button-secondary" type="button" data-payg-edit="codex" aria-haspopup="dialog" aria-label="Codexの週予算を変更">週予算を変更</button>
               </header>
               <dl class="metric-details"></dl>
             </section>
@@ -607,21 +600,14 @@
           <p id="usage-payg-reference" class="secondary-text"></p>
         </section>
         <dialog id="usage-payg-dialog" class="dialog-shell" aria-labelledby="usage-payg-dialog-heading">
-          <form id="usage-payg-form" class="dialog-frame">
+          <form id="usage-payg-form" class="dialog-frame" aria-labelledby="usage-payg-dialog-heading">
             <header class="dialog-header">
               <h3 id="usage-payg-dialog-heading" class="page-heading"></h3>
             </header>
             <div class="dialog-body">
               <div class="form-field">
-                <label for="usage-payg-engine">変更するエンジン</label>
-                <select id="usage-payg-engine" autofocus>
-                  <option value="claude">Claude</option>
-                  <option value="codex">Codex</option>
-                </select>
-              </div>
-              <div class="form-field">
                 <label for="usage-payg-target">変更する端末</label>
-                <select id="usage-payg-target"></select>
+                <select id="usage-payg-target" autofocus></select>
               </div>
               <dl class="metric-details">
                 <div><dt>保存値</dt><dd id="usage-payg-saved"></dd></div>

@@ -1,11 +1,8 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {recordUpdateSuccess, setDisplayedReadError, BASE_PATH, recoverRead} from "./common.js";
+import {BASE_PATH, formatDisplayTime, recordUpdateSuccess, recoverRead, retryDisplayedRead, setDisplayedReadError} from "./common.js";
 import {registerScreen} from "./shell.js";
 
 const hosts = document.getElementById("agents-hosts");
-const overview = document.getElementById("agents-overview");
-const attention = document.getElementById("agents-attention");
-const hostStates = [];
 const rootStatuses = {"稼働中": "running", "終了": "terminated", "不明": "unknown"};
 const waitingLabel = "利用上限の解除待ち";
 const retryLabel = "API再試行";
@@ -76,31 +73,6 @@ function agentMetrics(agent, state, kind) {
     metrics.append(cell);
   }
   return metrics;
-}
-
-function issueCounts(roots) {
-  const counts = new Map();
-  for (const root of roots) {
-    for (const agent of [root, ...root.children]) {
-      for (const reason of attentionReasons(agent, statusOf(agent))) counts.set(reason, (counts.get(reason) ?? 0) + 1);
-    }
-  }
-  return [...counts].map(([reason, count]) => `${reason} ${count}件`);
-}
-
-function renderOverview() {
-  if (!overview || !attention) return;
-  const issues = hostStates.filter(host => host.failed || host.issues?.length);
-  const message = issues.length ? `${issues.length}件` : "";
-  overview.closest("section").hidden = !message;
-  if (overview.textContent !== message) overview.textContent = message;
-  for (const host of hostStates) {
-    const description = [host.failed ? "一覧を取得できません" : "", ...(host.issues ?? [])].filter(Boolean).join(" · ");
-    if (!description && host.notice.contains(document.activeElement)) host.heading.focus({preventScroll: true});
-    host.notice.hidden = !description;
-    if (host.noticeText.textContent !== description) host.noticeText.textContent = description;
-  }
-  attention.hidden = issues.length === 0;
 }
 
 function agentRow(agent, depth) {
@@ -200,11 +172,22 @@ function renderRoots(content, roots, heading) {
   }
 }
 
-function watchHost(content, host, hostState) {
+function watchHost(content, host, heading) {
   let pending = false;
   let timer;
   let failed = false;
-  let hasSnapshot = false;
+  let lastSuccess;
+  const failure = document.createElement("div");
+  failure.className = "agent-host-failure";
+  failure.hidden = true;
+  const message = agentText("secondary-text", "");
+  message.setAttribute("role", "status");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "button-secondary";
+  button.textContent = "再取得";
+  failure.append(message, button);
+  content.before(failure);
   let snapshot;
   async function refresh() {
     clearTimeout(timer);
@@ -215,25 +198,25 @@ function watchHost(content, host, hostState) {
     try {
       const payload = await fetchJson("/api/agents/list?" + params);
       if (payload.error) throw new Error(payload.error);
-      hasSnapshot = true;
+      lastSuccess = Date.now();
       const next = JSON.stringify(payload.roots);
       if (snapshot !== next) {
-        renderRoots(content, payload.roots, hostState.heading);
+        renderRoots(content, payload.roots, heading);
         snapshot = next;
       }
       failed = false;
-      hostState.loading = false;
-      hostState.failed = false;
-      hostState.issues = issueCounts(payload.roots);
-      renderOverview();
+      if (failure.contains(document.activeElement)) heading.focus({preventScroll: true});
+      failure.hidden = true;
+      message.textContent = "";
       recordUpdateSuccess("agents", host);
     } catch {
       failed = true;
-      if (!hasSnapshot) content.replaceChildren(agentText("secondary-text", "一覧は未取得です。"));
-      hostState.loading = false;
-      hostState.failed = true;
-      renderOverview();
-      setDisplayedReadError("agents", host, `${host ?? "ローカル"}のエージェント一覧を取得できません。`, refresh);
+      if (lastSuccess === undefined) content.replaceChildren();
+      const text = lastSuccess === undefined ? "一覧を取得できません。" :
+        `一覧を更新できません。前回取得: ${formatDisplayTime(lastSuccess)}`;
+      if (message.textContent !== text) message.textContent = text;
+      failure.hidden = false;
+      button.onclick = retryDisplayedRead("agents", host, refresh);
     } finally {
       pending = false;
       if (!failed) {
@@ -248,7 +231,6 @@ function watchHost(content, host, hostState) {
 async function init() {
   if (hosts.dataset.initialized) return;
   hosts.dataset.initialized = "true";
-  if (overview) overview.textContent = "";
   const hostProgress = agentProgress("ホスト一覧を取得中");
   hosts.append(hostProgress);
   try {
@@ -264,22 +246,9 @@ async function init() {
       content.append(agentProgress(`${heading.textContent}のエージェント一覧を取得中`));
       section.append(heading, content);
       hosts.append(section);
-      const notice = document.createElement("li");
-      notice.hidden = true;
-      const jump = document.createElement("button");
-      jump.className = "button-text";
-      jump.type = "button";
-      jump.textContent = heading.textContent;
-      jump.addEventListener("click", () => heading.focus());
-      const noticeText = agentText("", "");
-      notice.append(jump, noticeText);
-      attention?.append(notice);
-      const hostState = {heading, notice, noticeText, loading: true};
-      hostStates.push(hostState);
-      watchHost(content, hostname, hostState);
+      watchHost(content, hostname, heading);
     }
   } catch (cause) {
-    if (overview) overview.textContent = "ホスト一覧は未取得です。";
     setDisplayedReadError("agents", "hosts", cause.message, init);
     delete hosts.dataset.initialized;
   } finally {

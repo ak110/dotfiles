@@ -11,9 +11,7 @@ const currencies = {
   jpy: new Intl.NumberFormat("ja-JP", {style: "currency", currency: "JPY", maximumFractionDigits: 0}),
 };
 const view = document.getElementById("usage-payg");
-const changeBudget = document.getElementById("usage-payg-change");
 const dialog = document.getElementById("usage-payg-dialog");
-const engineChoice = document.getElementById("usage-payg-engine");
 const title = document.getElementById("usage-payg-dialog-heading");
 const target = document.getElementById("usage-payg-target");
 const input = document.getElementById("usage-payg-value");
@@ -122,7 +120,7 @@ export function renderPayg() {
   } else {
     reference.textContent = rateRequest ? "円換算の参考値を取得中。" :
       rate ? "円換算の参考値の有効期限が過ぎたため、USDで表示しています。" :
-        rate === undefined ? "円換算の参考値は未取得です。" : "円換算の参考値を取得できません。";
+        rate === undefined ? "" : "円換算の参考値を取得できません。";
   }
 }
 
@@ -248,7 +246,7 @@ async function submit(event) {
   const key = `${editing}_payg_weekly_budget_usd`;
   const raw = input.value;
   saving = true;
-  input.disabled = save.disabled = cancel.disabled = target.disabled = engineChoice.disabled = true;
+  input.disabled = save.disabled = cancel.disabled = target.disabled = true;
   save.textContent = "保存中";
   status("");
   try {
@@ -264,18 +262,15 @@ async function submit(event) {
   } finally {
     saving = false;
     save.textContent = "保存";
-    target.disabled = cancel.disabled = engineChoice.disabled = false;
+    target.disabled = cancel.disabled = false;
     input.disabled = save.disabled = saved === undefined;
   }
 }
 
 export function initializePayg() {
-  changeBudget.addEventListener("click", () => openEditor(engineChoice.value));
-  engineChoice.addEventListener("change", () => {
-    editing = engineChoice.value;
-    title.textContent = `${engines[editing]}の週予算を変更`;
-    void loadSettings();
-  });
+  for (const engine of Object.keys(engines)) {
+    view.querySelector(`[data-payg-edit="${engine}"]`).addEventListener("click", () => openEditor(engine));
+  }
   renderPayg();
   form.addEventListener("submit", submit);
   target.addEventListener("change", () => { void loadSettings(); });

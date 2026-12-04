@@ -307,6 +307,7 @@ body[data-screen="agents"] {
 #agents-app { inline-size: min(100%, var(--task-workspace-width)); margin-inline: auto; box-sizing: border-box; }
 #agents-app .display-option:has(:focus-visible) { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 #agents-hosts .agent-host-heading { margin-block-end: var(--space-3); }
+#agents-hosts .agent-host-failure { margin-block-end: var(--space-3); }
 #agents-hosts .agent-name { font-weight: var(--weight-label); }
 #agents-app .agent-list {
   list-style: none;

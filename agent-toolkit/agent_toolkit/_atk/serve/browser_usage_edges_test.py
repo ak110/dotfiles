@@ -112,13 +112,18 @@ async def test_antigravity_distinguishes_missing_from_expired_usage(
     await expect(short.locator(".metric-observation-detail")).not_to_contain_text("次回リセット")
     for title, reason in (
         ("Missing", "使用率の値を取得できません。"),
-        ("Expired", "リセット予定時刻を過ぎています。"),
+        ("Expired", "現在の使用率は未取得"),
     ):
         row = rows.filter(has=page.get_by_role("heading", name=title, exact=True))
         await expect(row.get_by_role("progressbar")).to_have_count(0)
         detail = row.locator(".metric-unavailable")
-        await expect(detail).to_contain_text(reason + "観測時刻:")
-        await expect(detail).not_to_contain_text("観測時刻: 不明")
+        await expect(detail).to_have_text(reason)
+        observation = row.locator(".metric-observation-detail")
+        await expect(observation).to_be_hidden()
+        await row.get_by_text("観測の詳細", exact=True).locator("..").press("Enter")
+        await expect(observation).to_be_visible()
+        await expect(observation).to_contain_text("観測時刻:")
+        await expect(observation).not_to_contain_text("観測時刻: 不明")
     async with page.expect_response("**/api/usage/antigravity"):
         await page.get_by_role("button", name="再取得").evaluate("node => node.click()")
     await expect(page.locator("#usage-antigravity-loading")).to_be_hidden()
@@ -163,8 +168,15 @@ async def test_missing_usage_still_reports_only_a_current_rejection(screen_harne
     for scope, reached in (("rejected", True), ("missing", False), ("expired", False)):
         row = rows.filter(has=page.locator(f'h5[id*="%22{scope}%22"]'))
         await expect(row.locator(".metric-unavailable")).to_have_count(1)
-        await expect(row.locator(".metric-unavailable")).to_contain_text("観測時刻:")
-        await expect(row.locator(".metric-details")).to_contain_text("リセット")
+        detail = row.locator(".metric-observation-detail")
+        await expect(detail).to_be_hidden()
+        await row.locator("summary").press("Enter")
+        await expect(detail).to_contain_text("観測時刻:")
+        if scope == "expired":
+            await expect(row.locator(".metric-unavailable")).to_have_text("現在の使用率は未取得")
+            await expect(row.get_by_text("次回リセット", exact=True)).to_have_count(0)
+        else:
+            await expect(row.get_by_text("次回リセット", exact=True)).to_be_visible()
         await expect(row.get_by_text("上限に到達", exact=True)).to_have_count(int(reached))
 
 

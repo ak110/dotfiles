@@ -112,12 +112,12 @@
   flex-wrap: wrap;
 }
 :is(#screen-wi, .wi-reference-layer) .detail-filename {
-  color: var(--color-secondary-text);
-  font-size: var(--font-size-secondary);
-  overflow-wrap: anywhere;
+  font-weight: normal;
 }
 :is(#screen-wi, .wi-reference-layer) .detail-dialog .dialog-header h2 {
   min-width: 0;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-base);
   overflow-wrap: anywhere;
 }
 #screen-wi #detail-dialog .dialog-header {

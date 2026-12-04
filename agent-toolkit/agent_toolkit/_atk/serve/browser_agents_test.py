@@ -41,7 +41,7 @@ def isolate_background_backends(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.cpu_limit(
     0.65,
-    reason="ホストの失敗通知からキーボードで移動し、独立して更新される記録への遷移まで実ブラウザーで確認する",
+    reason="ホストの失敗時の再取得と、独立して更新される記録への遷移まで実ブラウザーで確認する",
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_agent_record_link_and_independent_remote_failure(
@@ -71,19 +71,17 @@ async def test_agent_record_link_and_independent_remote_failure(
     async with _serve(app, browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/agents")
         panel = page.locator("#agents-hosts")
-        banner = page.locator("#update-status")
-        await playwright.async_api.expect(banner).to_contain_text("old-hostのエージェント一覧を取得できません。")
-        await playwright.async_api.expect(page.locator("#screen-agents > header + #update-status")).to_be_visible()
-        await playwright.async_api.expect(banner).not_to_contain_text("前回取得")
-        await playwright.async_api.expect(banner.get_by_role("button", name="再取得")).to_be_visible()
-        failed_host = page.locator("#agents-attention").get_by_role("button", name="old-host", exact=True)
-        await failed_host.press("Enter")
-        await playwright.async_api.expect(panel.get_by_role("heading", name="old-host", exact=True)).to_be_focused()
-        await playwright.async_api.expect(panel.get_by_text("一覧は未取得です。")).to_be_visible()
+        expect = playwright.async_api.expect
+        remote = panel.locator("section").filter(has=panel.get_by_role("heading", name="old-host", exact=True))
+        await expect(remote.get_by_text("一覧を取得できません。", exact=True)).to_be_visible()
+        await expect(panel.get_by_role("button", name="再取得")).to_have_count(1)
+        await expect(page.locator("#update-status")).to_be_hidden()
+        await expect(page.get_by_role("region", name="ホストの注意")).to_have_count(0)
+        async with page.expect_response("**/api/agents/list?*host=old-host"):
+            await remote.get_by_role("button", name="再取得").press("Enter")
         unsupported = panel.locator('[data-agent-id="not-recorded"]')
         await playwright.async_api.expect(unsupported).to_contain_text("セッション画面で扱いません")
         await playwright.async_api.expect(unsupported.get_by_text("記録を開けない", exact=True)).to_have_count(0)
-        await playwright.async_api.expect(page.locator("#agents-attention button:visible")).to_have_count(1)
         await playwright.async_api.expect(panel).not_to_contain_text(re.compile(r"[\u2500-\u257f]"))
         await playwright.async_api.expect(panel).not_to_contain_text(session_id)
         record = panel.get_by_role("link", name="claude", exact=True)
@@ -180,7 +178,7 @@ async def test_agent_launch_reason_is_not_listed(
         await expect(waiting.locator("details > p")).to_be_hidden()
         await waiting.locator("summary").press("Space")
         await expect(waiting.locator("details[open] > p")).to_contain_text("利用上限の解除待ち")
-        await expect(page.locator("#agents-attention")).to_contain_text("利用上限の解除待ち 1件")
+        await expect(page.get_by_text("利用上限の解除待ち 1件", exact=True)).to_have_count(0)
         assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
         record_link = root.get_by_role("link", name="child-unavailable (claude)", exact=True)
         for width in (360, 768, 1200):
@@ -214,7 +212,7 @@ async def test_agent_remote_record_lookup_failure_preserves_agent_rows(
         row = page.locator('[data-agent-id="remote-agent"]')
         await playwright.async_api.expect(row).to_contain_text("running")
         await playwright.async_api.expect(row).to_contain_text("記録の所在を確認できません")
-        await playwright.async_api.expect(page.locator("#agents-attention li:visible")).to_contain_text("記録を開けない 1件")
+        await playwright.async_api.expect(page.get_by_text("記録を開けない 1件", exact=True)).to_have_count(0)
         await playwright.async_api.expect(row.get_by_role("link")).to_have_count(0)
 
 
@@ -302,8 +300,8 @@ async def test_agent_activity_records_drive_root_states(
         await playwright.async_api.expect(grandchild.locator(".agent-action")).to_have_text("API再試行 overloaded")
         await playwright.async_api.expect(grandchild.locator(".agent-http .agent-value")).to_have_text("HTTP 529")
         await playwright.async_api.expect(grandchild.locator(".agent-count .agent-value")).to_have_text("3回")
-        await playwright.async_api.expect(page.locator("#agents-attention")).to_contain_text("API再試行 1件")
-        await playwright.async_api.expect(page.locator("#agents-attention")).to_contain_text("unknown 2件")
+        await playwright.async_api.expect(page.get_by_text("API再試行 1件", exact=True)).to_have_count(0)
+        await playwright.async_api.expect(page.get_by_text("unknown 2件", exact=True)).to_have_count(0)
         await playwright.async_api.expect(panel.get_by_text("completed", exact=True)).to_be_visible()
         action = grandchild.locator("summary")
         await action.press("Space")
@@ -362,7 +360,7 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     expect = playwright.async_api.expect
     await page.clock.install()
     panel = page.locator("#agents-hosts")
-    banner = page.locator("#update-status")
+    failure = panel.locator(".agent-host-failure")
     progress = panel.get_by_role("progressbar", name=re.compile("エージェント一覧を取得中"))
     try:
         await page.goto(screen_harness.base_url + "/agents")
@@ -371,8 +369,8 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     finally:
         release.set()
     await expect(progress).to_have_count(0)
-    await expect(panel.get_by_text("一覧は未取得です。")).to_be_visible()
-    await expect(banner).not_to_contain_text("前回取得")
+    await expect(failure.get_by_role("status")).to_have_text("一覧を取得できません。")
+    await expect(page.locator("#update-status")).to_be_hidden()
 
     roots = [
         {
@@ -384,25 +382,24 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
             "children": [],
         }
     ]
-    await banner.get_by_role("button", name="再取得").click()
+    await failure.get_by_role("button", name="再取得").click()
     row = panel.locator('[data-agent-id="fixture-root"]')
     await expect(row).to_contain_text("running")
-    await expect(banner).to_be_hidden()
-    content = page.locator("#agents-app")
-    await expect(content).to_be_focused(timeout=1000)
+    await expect(failure).to_be_hidden()
+    await expect(panel.get_by_role("heading", level=4)).to_be_focused(timeout=1000)
     await page.keyboard.press("Tab")
     await expect(row.get_by_role("link", name="レーン担当")).to_be_focused()
 
     roots = None
     await page.clock.fast_forward(2100)
-    await expect(banner).to_contain_text("前回取得")
+    await expect(failure).to_contain_text("前回取得")
     await expect(row).to_contain_text("running")
-    await expect(panel.get_by_text("一覧は未取得です。")).to_have_count(0)
+    await expect(failure.get_by_text("一覧を取得できません。", exact=True)).to_have_count(0)
 
     roots = [{"id": "fixture-root", "status": "completed", "engine": "codex", "children": []}]
-    await banner.get_by_role("button", name="再取得").click()
+    await failure.get_by_role("button", name="再取得").click()
     await expect(row).to_contain_text("completed")
-    await expect(banner).to_be_hidden()
+    await expect(failure).to_be_hidden()
 
 
 @pytest.mark.asyncio(loop_scope="session")

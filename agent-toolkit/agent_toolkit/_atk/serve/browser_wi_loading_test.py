@@ -37,7 +37,7 @@ async def test_initial_sync_shows_work_item_loading(browser_harness: _BrowserHar
         await asyncio.wait_for(entries_started.wait(), timeout=5)
         await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_visible()
         await playwright.async_api.expect(page.locator("#loading-indicator .visually-hidden")).to_have_text("読み込み中")
-        await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_be_visible()
+        await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_be_hidden()
         await playwright.async_api.expect(page.locator("#entry-list")).to_have_attribute("aria-busy", "true")
         await playwright.async_api.expect(page.locator("#pagination")).to_be_hidden()
     finally:

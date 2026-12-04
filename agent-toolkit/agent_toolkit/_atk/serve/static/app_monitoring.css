@@ -6,15 +6,9 @@
 
 .monitor-overview p { margin-block: var(--space-1); }
 
-.monitor-links {
-  list-style: none;
-  margin-block: var(--space-2) 0;
-  padding: 0;
-}
-
-.monitor-links > li:not([hidden]),
 .monitor-toolbar,
-.monitor-list-heading {
+.monitor-list-heading,
+.agent-host-failure:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -32,23 +26,8 @@
   accent-color: var(--color-primary);
 }
 
-.monitor-links span,
-.monitor-links button,
 .metric-row h4,
 .metric-recovery p { overflow-wrap: anywhere; }
-
-.monitor-links button {
-  max-inline-size: 100%;
-  text-align: start;
-}
-
-@media (min-width: 769px) {
-  .monitor-links > li:not([hidden]) {
-    display: grid;
-    grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
-  }
-  .monitor-links button { justify-self: start; }
-}
 
 .monitor-list-heading {
   justify-content: space-between;

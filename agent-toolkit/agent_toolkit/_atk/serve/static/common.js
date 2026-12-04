@@ -133,7 +133,7 @@ function stopDisplayedRetry(screen, key) {
   displayedRetries.delete(id);
 }
 
-export function setDisplayedReadError(screen, key, message, retry, manual = retry) {
+export function retryDisplayedRead(screen, key, retry, manual = retry) {
   const id = JSON.stringify([screen, key]);
   const count = (displayedRetries.get(id)?.count ?? 0) + 1;
   stopDisplayedRetry(screen, key);
@@ -153,7 +153,11 @@ export function setDisplayedReadError(screen, key, message, retry, manual = retr
   const delay = recoveryDelay(count);
   const entry = {count, pending: false, timer: setTimeout(run, delay)};
   displayedRetries.set(id, entry);
-  setUpdateError(screen, key, message, () => run(manual));
+  return () => run(manual);
+}
+
+export function setDisplayedReadError(screen, key, message, retry, manual = retry) {
+  setUpdateError(screen, key, message, retryDisplayedRead(screen, key, retry, manual));
 }
 
 export function setUpdateError(screen, key, message, retry) {

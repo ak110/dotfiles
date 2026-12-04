@@ -174,8 +174,8 @@ export async function loadEntries({announce = false, showLoading = true, timing 
       const stats = payload.state_counts;
       counts.hidden = !(Number.isInteger(stats?.inbox) && Number.isInteger(stats?.processing));
       if (!counts.hidden) {
-        const scope = query.get('view') === 'normal' ? '通常表示' : '検索結果';
-        counts.textContent = `${scope}の全ページ: inbox ${stats.inbox}件、processing ${stats.processing}件`;
+        const scope = query.get('view') === 'normal' ? '' : '検索結果の全ページ: ';
+        counts.textContent = `${scope}inbox ${stats.inbox}件、processing ${stats.processing}件`;
       }
       const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
       if (selected) wiState.currentEntry = {...wiState.currentEntry, ...selected};

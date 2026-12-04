@@ -109,8 +109,11 @@ function observationTime(seconds) {
   return `観測時刻: ${Number.isFinite(seconds) ? displayTimeFromSeconds(seconds) : "不明"}`;
 }
 
-function unavailableUsageReason(expired) {
-  return expired ? "リセット予定時刻を過ぎています。" : "使用率の値を取得できません。";
+function addUnavailableUsage(reading, id, observed, resetAt, expired) {
+  const message = expired ? "現在の使用率は未取得" : "使用率の値を取得できません。";
+  reading.append(element("span", message, "metric-unavailable"));
+  const previousSchedule = expired ? `前の観測でのリセット予定: ${displayTimeFromSeconds(resetAt)}。 ` : "";
+  reading.append(observationMark(id, previousSchedule + observationTime(observed), false));
 }
 
 function keepOpenObservations(previous, next) {
@@ -169,14 +172,12 @@ function quota(window, now, id, prediction, refreshFailed, sharedPeriod) {
       reading.append(observationMark(id, `${reason}${observationTime(observed)}`));
     } else reading.append(observationMark(id, observationTime(observed), false));
   } else {
-    reading.append(element("span", unavailableUsageReason(expired) + observationTime(observed), "metric-unavailable"));
+    addUnavailableUsage(reading, id, observed, window.resets_at, expired);
   }
   row.append(reading);
   windowTrack(row, sharedPeriod ? rowTitle : title, measured ? fraction : null, window.duration_seconds, window.resets_at, now, stale,
     ["reached", "exhausted"].includes(prediction.kind));
-  values(row, [
-    [expired ? "前回のリセット予定" : "次回リセット", resetTime(window.resets_at, now)],
-  ]);
+  if (!expired) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
   if (window.severity === "warning") row.append(element("p", "提供元がこの枠に警告を返しました。", "secondary-text"));
   const forecastLabel = measured || prediction.kind === "reached" ? forecastText(prediction) : "";
   if (forecastLabel) {
@@ -495,12 +496,12 @@ function renderAntigravity(result, stale) {
         row.append(reading);
       } else {
         const reading = element("div", "", "metric-reading");
-        reading.append(element("span", unavailableUsageReason(expired) + observationTime(result.observed_at), "metric-unavailable"));
+        addUnavailableUsage(reading, id, result.observed_at, window.resets_at, expired);
         row.append(reading);
       }
       windowTrack(row, `${name}・${title}`, showRemaining ? 100 * (1 - window.remaining_fraction) : null,
         duration, window.resets_at, now, stale);
-      values(row, [[expired ? "前回のリセット予定" : "次回リセット", resetTime(window.resets_at, now)]]);
+      if (!expired) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
       group.append(row);
     }
     content.append(group);

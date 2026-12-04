@@ -57,7 +57,14 @@ async def test_weekly_payg_budget_display_and_local_save(
         await expect(section).to_contain_text("2026-12-02基準")
     else:
         await expect(section).to_contain_text("円換算の参考値を取得できません。")
-    change = page.get_by_role("button", name="週予算を変更", exact=True)
+    await expect(section.get_by_text("起動元端末の週次計上。", exact=False)).to_have_count(0)
+    await expect(section.get_by_text("円換算の参考値は未取得です。", exact=True)).to_have_count(0)
+    change = claude_card.get_by_role("button", name="Claudeの週予算を変更", exact=True)
+    codex_change = codex_card.get_by_role("button", name="Codexの週予算を変更", exact=True)
+    await expect(codex_change).to_be_visible()
+    await expect(
+        page.get_by_role("region", name="利用枠の操作").get_by_role("button", name=re.compile("週予算"))
+    ).to_have_count(0)
     await change.click()
     editor = page.get_by_role("dialog", name="Claudeの週予算を変更")
     value = editor.get_by_label("新しい週予算（USD）")
@@ -78,11 +85,11 @@ async def test_weekly_payg_budget_display_and_local_save(
     await expect(claude_card).to_contain_text("無効")
     await expect(claude_card).to_contain_text(re.compile(r"USD\s+7\.50"))
     assert config.saved_setting_value(codex) == "unlimited"
-    await change.click()
-    await editor.get_by_label("変更するエンジン").select_option("codex")
+    await codex_change.click()
     codex_editor = page.get_by_role("dialog", name="Codexの週予算を変更")
     await expect(codex_editor.get_by_label("新しい週予算（USD）")).to_have_value("unlimited")
     await codex_editor.get_by_role("button", name="キャンセル").click()
+    await expect(codex_change).to_be_focused()
     await page.reload()
     await expect(claude_card).to_contain_text("無効")
     await expect(change).to_be_visible()
@@ -123,7 +130,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await page.goto(screen_harness.base_url + "/usage")
     card = page.locator('[data-payg-engine="claude"]')
     await expect(card).to_contain_text("無制限")
-    change = page.get_by_role("button", name="週予算を変更", exact=True)
+    change = page.get_by_role("button", name="Claudeの週予算を変更", exact=True)
     await change.click()
     dialog = page.get_by_role("dialog", name="Claudeの週予算を変更")
     value = dialog.get_by_label("新しい週予算（USD）")
@@ -259,17 +266,19 @@ async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
             await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
         section = page.get_by_role("region", name="従量課金", exact=True)
         await expect(section).to_contain_text("未取得")
-        change = page.get_by_role("button", name="週予算を変更", exact=True)
+        change = page.get_by_role("region", name="Claude", exact=True).get_by_role("button", name="Claudeの週予算を変更")
         await expect(change).to_be_enabled()
-        before = await change.bounding_box()
-        assert before is not None
+        await expect(section.get_by_text("円換算の参考値は未取得です。", exact=True)).to_have_count(0)
+        await change.click()
+        editor = page.get_by_role("dialog", name="Claudeの週予算を変更")
+        await expect(editor).to_be_visible()
         release.set()
         await expect(section).to_contain_text(re.compile(r"USD\s+7\.50"))
         await expect(section).to_contain_text("の値を表示しています。")
         await expect(section).to_contain_text("欧州中央銀行")
-        assert await change.bounding_box() == before
-        await page.mouse.click(before["x"] + before["width"] / 2, before["y"] + before["height"] / 2)
-        await expect(page.get_by_role("dialog", name="Claudeの週予算を変更")).to_be_visible()
+        await expect(editor.get_by_label("変更する端末")).to_be_focused()
+        await editor.get_by_role("button", name="キャンセル").click()
+        await expect(change).to_be_focused()
         assert not any(url.endswith(("/api/usage/payg-budget", "/api/usage/exchange-rate")) for url in screen_harness.requests)
     finally:
         release.set()
@@ -281,12 +290,10 @@ async def test_weekly_payg_editor_keeps_focused_input_visible_in_a_short_viewpor
     expect = playwright.async_api.expect
     await page.set_viewport_size({"width": 360, "height": 225})
     await page.goto(screen_harness.base_url + "/usage")
-    await page.get_by_role("button", name="週予算を変更", exact=True).click()
+    await page.get_by_role("button", name="Claudeの週予算を変更", exact=True).click()
     dialog = page.get_by_role("dialog", name="Claudeの週予算を変更")
     value = dialog.get_by_label("新しい週予算（USD）")
     await expect(value).to_be_enabled()
-    await expect(dialog.get_by_label("変更するエンジン")).to_be_focused()
-    await page.keyboard.press("Tab")
     await expect(dialog.get_by_label("変更する端末")).to_be_focused()
     await page.keyboard.press("Tab")
     await expect(value).to_be_focused()
@@ -335,7 +342,7 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
     try:
         await expect(section.get_by_role("link", name="欧州中央銀行")).to_be_visible()
         before = exchange_requests
-        change = page.get_by_role("button", name="週予算を変更", exact=True)
+        change = page.get_by_role("button", name="Claudeの週予算を変更", exact=True)
         await change.click()
         editor = page.get_by_role("dialog", name="Claudeの週予算を変更")
         value = editor.get_by_label("新しい週予算（USD）")
@@ -764,10 +771,15 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
         await mark.press("Space")
         await expect(explanation).to_be_hidden()
         await expect(stale.get_by_role("progressbar", name="週 · 全体の前回の使用率")).to_have_attribute("value", "32")
-        await expect(expired.get_by_text("前回のリセット予定")).to_be_visible()
-        await expect(expired.locator(".metric-unavailable")).to_have_text(
-            re.compile(r"リセット予定時刻を過ぎています。観測時刻: \d{4}-")
-        )
+        await expect(expired.locator(".metric-unavailable")).to_have_text("現在の使用率は未取得")
+        await expect(expired.get_by_text("次回リセット", exact=True)).to_have_count(0)
+        expired_detail = expired.locator(".metric-observation-detail")
+        await expect(expired_detail).to_be_hidden()
+        await expired.locator("summary").press("Enter")
+        await expect(expired_detail).to_be_visible()
+        await expect(expired_detail).to_contain_text("前の観測でのリセット予定:")
+        await expect(expired_detail).to_contain_text("観測時刻:")
+        await expired.locator("summary").press("Space")
         await expect(unknown.locator(".metric-unavailable")).to_contain_text("使用率の値を取得できません")
         for unavailable in (expired, unknown):
             await expect(unavailable.get_by_role("progressbar")).to_have_count(0)
@@ -839,7 +851,7 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
     await expect(banner).to_contain_text("利用枠を取得できません。")
     assert attempts == 2
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
-    week_budget = page.get_by_role("button", name="週予算を変更")
+    week_budget = page.get_by_role("button", name="Claudeの週予算を変更", exact=True)
     await week_budget.focus()
     try:
         async with (
@@ -858,7 +870,7 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
         assert budget_calls == 2
         await week_budget.press("Enter")
         dialog = page.get_by_role("dialog")
-        await expect(dialog.get_by_label("変更するエンジン")).to_be_focused()
+        await expect(dialog.get_by_label("変更する端末")).to_be_focused()
         await expect(dialog.locator("#update-status")).to_have_count(0)
         await page.keyboard.press("Escape")
     finally:
