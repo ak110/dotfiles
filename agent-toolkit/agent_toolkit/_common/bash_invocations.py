@@ -216,6 +216,15 @@ def _resolve_path_variables(invocations: Sequence[BashInvocation]) -> Iterator[B
             )
 
 
+def bash_reference_words(command: str) -> tuple[str | None, ...]:
+    """リダイレクト合成前の語を返す。展開や置換を要する語はNoneで示す。  pyfltr: allow-comment"""
+    return tuple(
+        token.value if token.known and not token.nested else None
+        for token in _bash_tokens(command)
+        if not token.operator or token.nested
+    )
+
+
 def _bash_tokens(command: str) -> list[_BashToken]:
     heredoc_substitutions = {
         body.operator_start: tuple(source for _, source in _active_substitutions(command[body.start : body.end]))

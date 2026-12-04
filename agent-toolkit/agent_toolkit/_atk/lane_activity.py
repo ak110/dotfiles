@@ -252,26 +252,21 @@ def _process_argument_paths(argument: str, *, strict: bool, shell_body: bool) ->
 
 def _overlong_shell_paths(body: str, original_error: OSError) -> Iterator[pathlib.Path]:
     # シェル本文全体で失敗した要素から、後続の文や別のファイル名の参照までは否定できない。  # pyfltr: allow-comment
-    invocations = bash_invocations.extract_bash_effects(body)
-    if not invocations:
+    try:
+        words = bash_invocations.bash_reference_words(body)
+    except ValueError as error:
+        raise original_error from error
+    if not words:
         raise original_error
-    uncertain = False
-    for invocation in invocations:
-        if invocation.segment.tokens and not (invocation.execution_known and invocation.arguments_known):
-            uncertain = True
-        words = (*invocation.segment.tokens, *invocation.environment_assignments, *invocation.static_outputs)
-        for word in words:
-            if not isinstance(word, str):
-                continue
-            if bash_invocations.is_unknown_word(word) or bash_invocations.STATIC_UNKNOWN in word:
-                uncertain = True
-                continue
-            candidate = pathlib.Path(word)
-            if not candidate.is_absolute():
-                candidate = pathlib.Path(word.split("=", 1)[-1])
-            if candidate.is_absolute():
-                yield _resolve_process_path(candidate, strict=True, shell_body=True)
-    if uncertain:
+    for word in words:
+        if word is None:
+            continue
+        candidate = pathlib.Path(word)
+        if not candidate.is_absolute():
+            candidate = pathlib.Path(word.split("=", 1)[-1])
+        if candidate.is_absolute():
+            yield _resolve_process_path(candidate, strict=True, shell_body=True)
+    if None in words:
         raise original_error
 
 

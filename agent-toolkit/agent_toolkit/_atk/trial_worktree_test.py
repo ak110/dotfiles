@@ -417,6 +417,12 @@ def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_process
         ("cwd", False),
         ("later-statement", False),
         ("redirection", False),
+        ("input", False),
+        ("overwritten-output", False),
+        ("auxiliary-output", False),
+        ("input", True),
+        ("overwritten-output", True),
+        ("auxiliary-output", True),
         ("outside", True),
         ("later-statement", True),
         ("direct", True),
@@ -438,8 +444,14 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
         argv += ["shell", str(trial.path / "tracked.txt")]
     elif reference == "later-statement":
         argv[2] += f"\ncat '{trial.path / 'tracked.txt'}'"
-    elif reference == "redirection":
-        argv[2] += f"\n: > '{trial.path / 'tracked.txt'}'"
+    elif reference in {"redirection", "input", "overwritten-output", "auxiliary-output"}:
+        path = trial.path / "tracked.txt"
+        argv[2] += {
+            "redirection": f"\n: > '{path}'",
+            "input": f"\n: < '{path}'",
+            "overwritten-output": f"\n: > '{path}' > '{repo / 'elsewhere'}'",
+            "auxiliary-output": f"\n: 3> '{path}'",
+        }[reference]
     elif reference == "unknown":
         argv[2] += '\ncat "$TARGET"'
     observed = SimpleNamespace(
