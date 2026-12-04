@@ -89,6 +89,7 @@ def test_model_list_failure_names_login_check_and_candidate_change(monkeypatch: 
 @pytest.mark.asyncio
 async def test_model_catalog_reads_long_response_and_unterminated_eof(monkeypatch: pytest.MonkeyPatch) -> None:
     stream = asyncio.StreamReader(limit=64)
+    spawned: list[int] = []
     model = {**_model("gpt-6-sol", "medium"), "description": "あ" * 50000}
     stream.feed_data(
         (
@@ -111,10 +112,11 @@ async def test_model_catalog_reads_long_response_and_unterminated_eof(monkeypatc
         return 0
 
     async def start(*_args: Any, **_kwargs: Any) -> Any:
-        return SimpleNamespace(stdin=Stdin(), stdout=stream, returncode=0, wait=wait, pid=None)
+        return SimpleNamespace(stdin=Stdin(), stdout=stream, returncode=0, wait=wait, pid=1234)
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
-    assert await codex_models.list_models_from_app_server() == [model]
+    assert await codex_models.list_models_from_app_server(on_spawn=spawned.append) == [model]
+    assert spawned == [1234]
 
 
 _MODEL_LIST_SERVER = """

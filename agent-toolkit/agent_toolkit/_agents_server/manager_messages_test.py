@@ -140,7 +140,7 @@ def test_available_role_candidate_survives_other_catalog_failure(monkeypatch, tm
     monkeypatch.setattr(
         codex_models,
         "list_models",
-        lambda: [{"model": "gpt-6.2-sol", "supportedReasoningEfforts": [{"reasoningEffort": "medium"}]}],
+        lambda **_: [{"model": "gpt-6.2-sol", "supportedReasoningEfforts": [{"reasoningEffort": "medium"}]}],
     )
     session = state.SessionState("thread-1", str(tmp_path), engine="codex", model="gpt-6.2-sol", effort="medium")
     assert launch_requests._configured_role_contains(session, "execute")
