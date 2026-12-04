@@ -38,6 +38,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.add import body_is_effectively_empty, read_body_files, validate_report_destination
+from agent_toolkit._atk.wi.add_validation import check_agent_awi_sections
 from agent_toolkit._atk.wi.constants import QUESTION_TYPE_REPORT, WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI, WI_TYPES
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
@@ -113,6 +114,7 @@ def _validate_entry(name: str, raw_text: str) -> BatchEntry:
         _wi_repo.resolve_repo_id_or_raise(target_repo, warn_non_origin=True)
     if entry_type == WI_TYPE_AWI and body_is_effectively_empty(body):
         raise WebInputError(f"AWI本文が実質空です: {name}", next_action="本文を記入して再投入する")
+    check_agent_awi_sections(body, frontmatter, entry_type=str(entry_type), source=None, intake_name=name, allow_legacy=True)
     return BatchEntry(original_name=name, raw_text=raw_text, frontmatter=frontmatter, body=body)
 
 
@@ -362,11 +364,17 @@ def _report_target(entry: BatchEntry) -> str | None:
 
 
 def _parse_batch_entries(
-    private_notes: pathlib.Path, texts: list[str], *, home: pathlib.Path | None = None
+    private_notes: pathlib.Path,
+    texts: list[str],
+    *,
+    home: pathlib.Path | None = None,
+    source_texts: list[str] | None = None,
 ) -> list[BatchEntry]:
     if not texts:
         raise WebInputError("取り込む本文が無い", next_action="取り込む本文を1件以上指定してください")
     entries = [entry for text in texts for entry in parse_show_batch(text)]
+    if source_texts is not None:
+        _require_matching_source(entries, [entry for text in source_texts for entry in parse_show_batch(text)])
     validate_report_destination(
         private_notes,
         (
@@ -378,6 +386,23 @@ def _parse_batch_entries(
         home=home,
     )
     return entries
+
+
+def _require_matching_source(entries: list[BatchEntry], source: list[BatchEntry]) -> None:
+    expected: dict[str, str] = {}
+    next_action = "元の保存版と取り込み用原稿を照合し、同じ対象と完全な本文を指定する"
+    for entry in source:
+        if entry.original_name in expected:
+            raise WebInputError(f"照合元に同名の項目が複数あります: {entry.original_name}", next_action=next_action)
+        expected[entry.original_name] = entry.body
+    seen: set[str] = set()
+    for entry in entries:
+        name = entry.original_name
+        if name in seen or expected.get(name) != entry.body:
+            raise WebInputError(f"照合元と本文または項目の対応が一致しません: {name}", next_action=next_action)
+        seen.add(name)
+    if missing := expected.keys() - seen:
+        raise WebInputError(f"取り込み対象に見つかりません: {', '.join(sorted(missing))}", next_action=next_action)
 
 
 def add_batch_entries(
@@ -486,7 +511,9 @@ def cmd_add_batch(
         )
         sys.exit(1)
     try:
-        entries = _parse_batch_entries(private_notes, texts, home=home)
+        source_paths = getattr(args, "batch_source_file", None)
+        source_texts = read_body_files(source_paths, option="--batch-source-file") if source_paths else None
+        entries = _parse_batch_entries(private_notes, texts, home=home, source_texts=source_texts)
         if prepare_storage is not None:
             private_notes = prepare_storage()
         mapping, skipped, warnings = _save_batch_entries(private_notes, entries, now, _wi_sync.DEFAULT_STORAGE)

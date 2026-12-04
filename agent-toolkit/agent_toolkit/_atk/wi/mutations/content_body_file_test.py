@@ -9,6 +9,7 @@ from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.mutations import content as mutation_content
+from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
 from agent_toolkit._testing.wi_mutations_support import _disable_transition_git, _write_convert_awi
@@ -23,12 +24,14 @@ def test_agent_edit_restores_source_with_warning(
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     monkeypatch.setenv("AI_AGENT", "1")
     with pytest.raises(SystemExit, match="0"):
-        atk.main(_edit_body_args(tmp_path, item.name, '---\nsource: ""\n---\n編集後'), home=tmp_path)
+        atk.main(_edit_body_args(tmp_path, item.name, f'---\nsource: ""\n---\n{AGENT_AWI_BODY}\n編集後'), home=tmp_path)
     assert "source: add-awi-by-user" in item.read_text(encoding="utf-8")
     assert "として保存する" in capsys.readouterr().err
 
     with pytest.raises(SystemExit, match="0"):
-        atk.main(_edit_body_args(tmp_path, item.name, "---\nsource: add-awi-by-user\n---\n編集後"), home=tmp_path)
+        atk.main(
+            _edit_body_args(tmp_path, item.name, f"---\nsource: add-awi-by-user\n---\n{AGENT_AWI_BODY}\n編集後"), home=tmp_path
+        )
     assert "編集後" in item.read_text(encoding="utf-8")
 
 

@@ -62,6 +62,46 @@ def _batch_args(tmp_path: pathlib.Path, text: str) -> argparse.Namespace:
     return argparse.Namespace(body_file=[str(body_path)])
 
 
+@pytest.mark.parametrize("incomplete", ["required", "source", "missing-title", "extra-title", None])
+def test_batch_checks_all_entries_before_saving(tmp_path, monkeypatch, capsys, incomplete):
+    notes = _setup_notes(tmp_path)
+    commits = _patch_repo_operations(monkeypatch)
+    first = _entry_text("human.md", body="元の依頼")
+    legacy = _entry_text("legacy.md", body="旧形式の本文\n\n## 適用範囲\n\n対象").replace(
+        "type: awi", "type: awi\nsource: agent"
+    )
+    prefix = first + legacy
+
+    def draft(body):
+        return _entry_text("draft.md", body=body).replace("type: awi", "type: awi\nsource: agent")
+
+    complete = draft("# 題名\n\n本文\n\n## 反映内容と反映先\n\n変更対象\n\n- 原本だけに残る末尾")
+    supplied = {
+        "required": draft("# 題名\n\n本文だけ"),
+        "source": complete.replace("\n\n- 原本だけに残る末尾", ""),
+        "missing-title": complete.replace("# 題名\n\n", ""),
+        "extra-title": complete.replace("# 題名\n\n", "# 題名\n\n# 余分な見出し\n\n"),
+        None: complete,
+    }[incomplete]
+    args = _batch_args(tmp_path, prefix + supplied)
+    if incomplete in (None, "source"):
+        source = tmp_path / "independent.md"
+        source.write_bytes((prefix + complete).replace("\n", "\r\n").encode())
+        args.batch_source_file = [str(source)]
+    if incomplete is not None:
+        with pytest.raises(SystemExit) as refused:
+            batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
+        error = capsys.readouterr().err
+        expected = {"required": "非空の必須節", "source": "照合元と本文", "missing-title": "H1", "extra-title": "H1"}[
+            incomplete
+        ]
+        assert refused.value.code == 1 and expected in error and "draft.md" in error
+        assert not commits and not list((notes / "2024" / "01").iterdir())
+    else:
+        batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
+        assert commits and {p.name for p in (notes / "2024" / "01").iterdir()} == {"human.md", "legacy.md", "draft.md"}
+
+
 @pytest.mark.parametrize("agent_environment", [False, True])
 def test_batch_cli_omits_queue_overview_in_both_environments(
     monkeypatch: pytest.MonkeyPatch,

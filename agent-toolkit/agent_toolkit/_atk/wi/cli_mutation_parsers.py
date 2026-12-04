@@ -62,6 +62,12 @@ def _add_wi_add_parser(sub: Any) -> None:
         ),
     )
     add.add_argument(
+        "--batch-source-file",
+        metavar="PATH",
+        action="append",
+        help="--batch専用。独立に保存した完全なshow形式の元原稿を指定し、対象名と本文を保存前に照合する。複数指定可。",
+    )
+    add.add_argument(
         "--force",
         action="store_true",
         help="宛先と同じ系統の--draft-baseの照合（祖先でない、参照パスとの重なり、参照パスの欠落）だけを警告にして基点のまま保存する。",

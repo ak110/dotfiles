@@ -68,6 +68,25 @@ def _selected(notes: pathlib.Path, state: str) -> set[str]:
     }
 
 
+def test_saved_draft_with_section_defect_remains_processable_but_cannot_be_overwritten(tmp_path, run):
+    name = "20261020-120000-001.md"
+    relative = f"2026/10/{name}"
+    original = f"---\ntype: awi\nstate: inbox\nsource: agent\ntarget_repo: {_REPO}\n---\n\n# 既存の依頼\n\n古い本文\n"
+    notes = git_repository.init_repository(tmp_path / "notes", files={relative: original}, commit_message="既存項目")
+    listed = run(notes, "list", "--state=all", "--jsonl", "--skip-pull", f"--target-repo={_REPO}")
+    assert [json.loads(line)["filename"] for line in listed.stdout.splitlines()] == [name]
+    assert "古い本文" in run(notes, "show", name, "--skip-pull").stdout
+    assert _selected(notes, "processable") == {name}
+    run(notes, "start-processing", name, f"--target-repo={_REPO}")
+    assert entries.entry_state_of(notes / relative) == "processing"
+    before = (notes / relative).read_bytes()
+    body = tmp_path / "updated.md"
+    body.write_text("本文だけの置き換え", encoding="utf-8")
+    refused = run(notes, "edit", name, "--body-file", str(body), expected=1)
+    assert "反映内容と反映先" in refused.stderr and name in refused.stderr
+    assert (notes / relative).read_bytes() == before
+
+
 def test_public_startup_migrates_all_states_and_keeps_history_and_selection(
     tmp_path: pathlib.Path, run: Callable[..., _Result]
 ) -> None:

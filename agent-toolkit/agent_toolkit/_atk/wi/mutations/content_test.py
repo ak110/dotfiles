@@ -128,21 +128,22 @@ def test_record_preservation_assertion_detects_dependency_body_loss(
         test_public_append_survives_following_updates(tmp_path, monkeypatch, capsys, "dependencies")
 
 
-def test_edit_keeps_section_warning_without_style_warning(
+def test_edit_refuses_incomplete_body_without_style_warning(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     notes = _setup_notes(tmp_path)
     path = _write_awi_file(notes, "entry.md", body=AGENT_AWI_BODY, source="test")
+    before = path.read_bytes()
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     with pytest.raises(SystemExit) as result:
         atk.main(_edit_body_args(tmp_path, "entry.md", "本文\u2014補足"), home=tmp_path)
-    assert result.value.code == 0
+    assert result.value.code == 1
     error = capsys.readouterr().err
     assert "必須節" in error
     assert "表記診断" not in error
-    assert "補足" in path.read_text(encoding="utf-8")
+    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
@@ -379,13 +380,13 @@ def test_agent_environment_allows_comment_neutral_edit_and_append(
     tmp_path: pathlib.Path,
 ) -> None:
     notes = _setup_notes(tmp_path)
-    edit_path = _write_awi_file(notes, "edit.md", body="編集前", source="test")
+    edit_path = _write_awi_file(notes, "edit.md", body=AGENT_AWI_BODY, source="test")
     append_path = _write_awi_file(notes, "append.md", body="追記前")
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
     with pytest.raises(SystemExit) as edit_exit:
-        atk.main(_edit_body_args(tmp_path, "edit.md", "編集後"), home=tmp_path)
+        atk.main(_edit_body_args(tmp_path, "edit.md", AGENT_AWI_BODY + "\n編集後"), home=tmp_path)
     with pytest.raises(SystemExit) as append_exit:
         atk.main(_edit_body_args(tmp_path, "append.md", "追記後", append=True), home=tmp_path)
 
@@ -411,8 +412,9 @@ def test_agent_environment_edit_preserves_saved_user_comment(
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
+    updated = "編集後" if source is None else AGENT_AWI_BODY + "\n編集後"
     with pytest.raises(SystemExit) as exc_info:
-        atk.main(_edit_body_args(tmp_path, "fb.md", "編集後"), home=tmp_path)
+        atk.main(_edit_body_args(tmp_path, "fb.md", updated), home=tmp_path)
 
     assert exc_info.value.code == 0
     assert path.read_text(encoding="utf-8").endswith("編集後\n\n## ユーザーコメント\n\n保持する\n")
