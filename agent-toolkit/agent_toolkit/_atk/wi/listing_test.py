@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config as _config
+from agent_toolkit._atk.wi import frontmatter as _wi_frontmatter
 from agent_toolkit._atk.wi import lease as _wi_lease
 from agent_toolkit._atk.wi import listing as _wi_listing
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
@@ -293,15 +294,17 @@ class TestListMultipleRepos:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "z-awi.md", body="AWI")
         awi_processing = _write_awi_file(notes, "a-awi.md", body="処理中AWI")
-        awi_processing.write_text(
-            awi_processing.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8"
-        )
         _write_uwi_file(notes, "z-uwi.md", question="未回答", answer="")
         uwi_processing = _write_uwi_file(notes, "a-uwi.md", question="回答済み", answer="回答")
-        uwi_processing.write_text(
-            uwi_processing.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8"
-        )
-        _wi_lease.attach([awi_processing, uwi_processing], _wi_lease.acquire(datetime.datetime.now(datetime.UTC), {}))
+        held = _wi_lease.acquire(datetime.datetime.now(datetime.UTC), {}).to_frontmatter()
+        for path in (awi_processing, uwi_processing):
+            parsed = _wi_frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+            assert parsed is not None
+            data, body = parsed
+            path.write_text(
+                _wi_frontmatter.serialize_frontmatter({**data, "state": "processing", _wi_lease.KEY: held}, body),
+                encoding="utf-8",
+            )
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as exc_info:

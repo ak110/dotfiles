@@ -1,6 +1,7 @@
 import dataclasses
 import datetime
 import pathlib
+import typing
 
 import pytest
 
@@ -19,8 +20,8 @@ def _lease(**changes: object) -> lease.Lease:
     return dataclasses.replace(base, **changes)
 
 
-def _observer(*, session: str | None = None, process_loop: bool = False, registry: str = "running") -> lease.Observer:
-    return lease.Observer("here", session, process_loop, lambda _session: registry)
+def _observer(*sessions: str, registry: str = "missing") -> lease.Observer:
+    return lease.Observer("here", frozenset(sessions), lambda _session: registry)
 
 
 _FRESH = {"acquired": _NOW, "expires": _NOW + lease.TTL}
@@ -33,7 +34,7 @@ _DUE = {"acquired": _NOW - 2 * lease.RENEW_AFTER, "expires": _NOW + lease.TTL - 
         pytest.param(None, _observer(), _NOW - lease.TTL / 2, lease.Action.KEEP, id="legacy-recent"),
         pytest.param(None, _observer(), _NOW - lease.TTL, lease.Action.RELEASE, id="legacy-old"),
         pytest.param(None, _observer(), None, lease.Action.RELEASE, id="legacy-unknown-start"),
-        pytest.param(_lease(expires=_NOW), _observer(session="lane"), None, lease.Action.RELEASE, id="expired"),
+        pytest.param(_lease(expires=_NOW), _observer("lane"), None, lease.Action.RELEASE, id="expired"),
         pytest.param(
             _lease(delegated=True, **_FRESH), _observer(registry="missing"), None, lease.Action.RELEASE, id="lost-delegate"
         ),
@@ -44,24 +45,32 @@ _DUE = {"acquired": _NOW - 2 * lease.RENEW_AFTER, "expires": _NOW + lease.TTL - 
             lease.Action.KEEP,
             id="other-host-registry-unknown",
         ),
-        pytest.param(_lease(**_FRESH), _observer(session="lane"), None, lease.Action.KEEP, id="owner-recently-renewed"),
-        pytest.param(_lease(**_DUE), _observer(session="lane"), None, lease.Action.RENEW, id="owner-renews"),
-        pytest.param(_lease(**_DUE), _observer(session="other"), None, lease.Action.KEEP, id="stranger-keeps"),
+        pytest.param(_lease(**_FRESH), _observer("lane"), None, lease.Action.KEEP, id="owner-recently-renewed"),
+        pytest.param(_lease(**_DUE), _observer("lane"), None, lease.Action.RENEW, id="owner-renews"),
+        pytest.param(_lease(**_DUE), _observer("other"), None, lease.Action.KEEP, id="stranger-keeps"),
+        pytest.param(_lease(host="elsewhere", **_DUE), _observer("lane"), None, lease.Action.KEEP, id="other-host-keeps"),
         pytest.param(
-            _lease(host="elsewhere", **_DUE), _observer(session="lane"), None, lease.Action.KEEP, id="other-host-keeps"
+            _lease(process_loop=True, **_DUE), _observer("loop", "lane"), None, lease.Action.RENEW, id="loop-lineage-renews"
         ),
         pytest.param(
-            _lease(process_loop=True, **_DUE), _observer(process_loop=True), None, lease.Action.RENEW, id="loop-renews"
+            _lease(process_loop=True, **_DUE), _observer("next-loop"), None, lease.Action.KEEP, id="other-loop-keeps-dead-main"
         ),
         pytest.param(
             _lease(process_loop=True, delegated=True, **_DUE),
-            _observer(process_loop=True, registry="released"),
+            _observer("loop", registry="running"),
             None,
-            lease.Action.KEEP,
-            id="loop-stops-renewing-released-lane",
+            lease.Action.RENEW,
+            id="running-lane-renews",
         ),
-        pytest.param(
-            _lease(process_loop=False, **_DUE), _observer(process_loop=True), None, lease.Action.KEEP, id="loop-ignores-session"
+        *(
+            pytest.param(
+                _lease(process_loop=True, delegated=True, **_DUE),
+                _observer("loop", registry=state),
+                None,
+                lease.Action.KEEP,
+                id=f"{state}-lane-not-renewed",
+            )
+            for state in ("terminal", "released", "unreadable")
         ),
     ],
 )
@@ -77,10 +86,10 @@ def test_lease_survives_frontmatter_round_trip(session: str | None) -> None:
     assert parsed is not None and lease.Lease.parse(parsed[0][lease.KEY]) == held
 
 
-def _write(notes: pathlib.Path, held: lease.Lease | None) -> pathlib.Path:
+def _write(notes: pathlib.Path, held: lease.Lease | None, *, state: str = "processing") -> pathlib.Path:
     path = notes / "2026" / "12" / _NAME
     path.parent.mkdir(parents=True, exist_ok=True)
-    data: dict[str, object] = {"state": "processing", "type": "awi", "target_repo": "github.com/example/foo"}
+    data: dict[str, object] = {"state": state, "type": "awi", "target_repo": "github.com/example/foo"}
     if held is not None:
         data[lease.KEY] = held.to_frontmatter()
     data["merge_branch"] = "feature/x"
@@ -88,10 +97,12 @@ def _write(notes: pathlib.Path, held: lease.Lease | None) -> pathlib.Path:
     return path
 
 
-def _clones(tmp_path: pathlib.Path, held: lease.Lease | None) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+def _clones(
+    tmp_path: pathlib.Path, held: lease.Lease | None, *, state: str = "processing"
+) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     seed = git_repository.init_repository(tmp_path / "seed", initial_branch="main", origin=str(remote))
-    _write(seed, held)
+    _write(seed, held, state=state)
     git_repository.commit_all(seed, "chore: start processing 1 entry")
     git_repository.run_git(seed, "push", "--quiet", "-u", "origin", "main")
     clones = []
@@ -169,7 +180,9 @@ def test_start_processing_writes_lease_that_its_session_renews(tmp_path: pathlib
     held = _held(path)
     assert held is not None and held.session == "owner-session" and held.expires == _NOW + lease.TTL
     later = _NOW + 2 * lease.RENEW_AFTER
-    stranger = lease.reconcile(notes, now=later, observer=dataclasses.replace(lease.observer(), session="stranger"))
+    stranger = lease.reconcile(
+        notes, now=later, observer=dataclasses.replace(lease.observer(), sessions=frozenset({"stranger"}))
+    )
     assert stranger == lease.Result()
     owner = lease.reconcile(notes, now=later, observer=lease.observer())
     assert owner is not None and owner.renewed == (_NAME,)
@@ -177,13 +190,105 @@ def test_start_processing_writes_lease_that_its_session_renews(tmp_path: pathlib
     assert renewed == dataclasses.replace(held, expires=later + lease.TTL)
 
 
-def test_process_loop_scheduler_renews_leases_taken_inside_the_loop(
+def test_process_loop_scheduler_renews_only_the_watched_orchestrator(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main")
-    held = _lease(host=lease.host_name(), session="lane-session", process_loop=True, **_DUE)
+    held = _lease(host=lease.host_name(), session="main-session", process_loop=True, **_DUE)
     path = _write(notes, held)
     git_repository.commit_all(notes, "chore: start processing 1 entry")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    process_loop_schedule._reconcile_leases(_NOW.timestamp())  # pylint: disable=protected-access
+    process_loop_schedule._reconcile_leases(_NOW.timestamp(), "next-main")  # pylint: disable=protected-access
+    assert _held(path) == held
+    process_loop_schedule._reconcile_leases(_NOW.timestamp(), "main-session")  # pylint: disable=protected-access
     assert _held(path) == dataclasses.replace(held, expires=_NOW + lease.TTL)
+
+
+def _expired() -> lease.Lease:
+    return _lease(host="elsewhere", acquired=_NOW - lease.TTL, expires=_NOW)
+
+
+def test_quoted_processing_state_is_released(tmp_path: pathlib.Path) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main")
+    path = _write(notes, _expired())
+    path.write_text(path.read_text(encoding="utf-8").replace("state: processing", 'state: "processing"'), encoding="utf-8")
+    git_repository.commit_all(notes, "chore: start processing 1 entry")
+    result = lease.reconcile(notes, now=_NOW, observer=_observer())
+    assert result is not None and [name for name, _ in result.released] == [_NAME]
+
+
+def test_reconcile_leaves_an_item_with_uncommitted_edits(tmp_path: pathlib.Path) -> None:
+    remote, host_a, _ = _clones(tmp_path, _expired())
+    path = host_a / "2026" / "12" / _NAME
+    edited = path.read_text(encoding="utf-8") + "\n手で書きかけの追記\n"
+    path.write_text(edited, encoding="utf-8")
+    assert lease.reconcile(host_a, now=_NOW, observer=_observer()) == lease.Result()
+    assert path.read_text(encoding="utf-8") == edited
+    assert _remote_state(remote)[0]["state"] == "processing"
+    assert git_repository.git_output(remote, "log", "-1", "--format=%s", "main") == "chore: start processing 1 entry"
+
+
+@pytest.mark.parametrize("state", ["inbox", "adopted", "rejected", "hold"])
+def test_saving_a_wi_outside_processing_drops_the_lease(state: str) -> None:
+    text = serialize_frontmatter({"state": state, lease.KEY: _lease().to_frontmatter()}, "\n本文\n")
+    parsed = parse_frontmatter(text)
+    assert parsed is not None and lease.KEY not in parsed[0] and parsed[0]["state"] == state
+
+
+def _atk(notes: pathlib.Path, session: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, *argv: str) -> int:
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    with pytest.raises(SystemExit) as finished:
+        atk.main(["wi", *argv, _NAME, "--target-repo", "github.com/example/foo"], home=tmp_path, now=_NOW)
+    return int(finished.value.code or 0)
+
+
+def test_released_holder_cannot_finish_an_item_another_agent_reclaimed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    remote, host_a, host_b = _clones(tmp_path, None, state="inbox")
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") == 0
+    first = _remote_state(remote)[0][lease.KEY]["id"]
+    git_repository.run_git(host_b, "pull", "--quiet")
+    released = lease.reconcile(host_b, now=_NOW + lease.TTL, observer=_observer())
+    assert released is not None and released.released
+    assert _atk(host_b, "session-b", monkeypatch, tmp_path, "start-processing") == 0
+    second = _remote_state(remote)[0][lease.KEY]["id"]
+    assert second != first
+    capsys.readouterr()
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "reject", "--note", "古い担当の結果") != 0
+    assert "この会話はそのリースを持たない" in capsys.readouterr().err
+    data, _ = _remote_state(remote)
+    assert data["state"] == "processing" and data[lease.KEY]["id"] == second
+    assert git_repository.git_output(host_a, "status", "--porcelain") == ""
+    assert _atk(host_b, "session-b", monkeypatch, tmp_path, "reject", "--note", "新しい担当の結果") == 0
+    data, _ = _remote_state(remote)
+    assert data["state"] == "rejected" and lease.KEY not in data
+
+
+def test_holder_loses_when_the_item_is_reclaimed_between_check_and_push(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    remote, host_a, host_b = _clones(tmp_path, None, state="inbox")
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") == 0
+    before = git_repository.git_output(host_a, "rev-parse", "HEAD")
+    reclaimed = _lease(host="elsewhere", session="session-b", id="b" * 32)
+    original = lease.guard
+
+    def reclaim_after_check(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        verify = original(*args, **kwargs)
+        git_repository.run_git(host_b, "pull", "--quiet")
+        _write(host_b, reclaimed)
+        git_repository.commit_all(host_b, "chore: start processing 1 entry")
+        git_repository.run_git(host_b, "push", "--quiet")
+        return verify
+
+    monkeypatch.setattr(lease, "guard", reclaim_after_check)
+    capsys.readouterr()
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "reject", "--note", "古い担当の結果") != 0
+    assert "確認の後に他の更新で解放か着手し直しされた" in capsys.readouterr().err
+    data, _ = _remote_state(remote)
+    assert data["state"] == "processing" and data[lease.KEY]["id"] == reclaimed.id
+    assert git_repository.git_output(host_a, "rev-parse", "HEAD") == before
+    assert git_repository.git_output(host_a, "status", "--porcelain") == ""

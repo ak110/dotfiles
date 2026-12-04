@@ -742,7 +742,7 @@ def _progress_rows(
         and not (entry[4] == WI_TYPE_UWI and not _wi_uwi_scan.is_uwi_answered(entry[2]))
     ]
     new = {entry[0] for entry in _wi_snapshot.new_entries(candidates, baseline)} if baseline is not None else set()
-    started = _wi_snapshot.processing_started(session_id, scope.private_notes) if new else {}
+    started = _lease.held(session_id, scope.private_notes) if new else {}
     with _git_command.timeout_scope(3.0):
         for path, _repo, body, state, kind in candidates:
             source = parse_source(body) or "未指定"

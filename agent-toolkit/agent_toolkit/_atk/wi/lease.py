@@ -2,11 +2,13 @@
 
 `atk wi start-processing`はfrontmatterの`lease`へ着手したホスト・会話・期限を書く。
 所有者の活動が期限を延ばし、所有者が消えたか期限が過ぎた項目は`reconcile`が経緯を本文へ残してinboxへ戻す。
-`atk wi list`・`atk status`・巡回のスケジューラは同じ`reconcile`を呼び、解放と延長の判定は`judge`だけが行う。
+`atk wi list`・`atk status --pull`・巡回のスケジューラは同じ`reconcile`を呼び、解放と延長の判定は`judge`だけが行う。
 
 期限は取得から`TTL`で、前回の取得・延長から`RENEW_AFTER`を過ぎた時だけ延長して延長のcommitを抑える。
-延長するのは、同じホストで着手した会話（`session`）と、巡回の中の着手（`process_loop`）では同じホストの巡回である。
+延長は所有者が生きている証拠がある時だけ行う。証拠は、着手した会話（`session`）自身の照会、巡回の起動コマンドが監視中の統括とその交代元、
+agents_serverの登録簿で稼働中（running）の委譲先である。
 `delegated`はagents_serverの委譲先が着手したことを表し、同じホストの登録簿から消えたら期限を待たずに解放する。
+エージェントがprocessingの項目を変える操作は、着手した会話か委譲元が`remember`で控えたリースのidを持つ場合だけ`guard`が通す。
 pyfltr: allow-comment
 """
 
@@ -24,7 +26,7 @@ from collections.abc import Callable, Iterable, Mapping
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING
+from agent_toolkit._atk.wi.constants import WI_LEASE_KEY, WI_STATE_INBOX, WI_STATE_PROCESSING
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
 from agent_toolkit._atk.wi.layout import iter_entry_paths
 from agent_toolkit._common import delegated_session
@@ -33,14 +35,16 @@ from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._atk.wi.mutations.targets import atomic_write_text
-lazy from agent_toolkit._common import session_registry
+lazy from agent_toolkit._atk.wi.web_input import WebInputError
+lazy from agent_toolkit._common import process_loop_session, session_registry, session_state
 
-KEY = "lease"
+KEY = WI_LEASE_KEY
 TTL = datetime.timedelta(hours=6)
 RENEW_AFTER = datetime.timedelta(hours=1)
 RELEASE_HEADING = "着手の解放"
 _PROCESS_LOOP_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION"
 _LEGACY_LOG_LIMIT = 512
+_HELD = "wi_held_leases"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -103,15 +107,6 @@ def lease_id(text: str) -> str | None:
     return lease.id if lease is not None else None
 
 
-def attach(paths: Iterable[pathlib.Path], lease: Lease) -> None:
-    for path in paths:
-        parsed = parse_frontmatter(path.read_text(encoding="utf-8"))
-        if parsed is not None:
-            data, body = parsed
-            data[KEY] = lease.to_frontmatter()
-            atomic_write_text(path, serialize_frontmatter(data, body))
-
-
 def host_name() -> str:
     return platform.node() or "unknown"
 
@@ -130,11 +125,110 @@ def acquire(now: datetime.datetime, environ: Mapping[str, str] | None = None) ->
     )
 
 
+def _holder_sessions(environ: Mapping[str, str]) -> tuple[str, ...]:
+    own = delegated_session.current_conversation_session_id(environ)
+    owner = delegated_session.owner_session_id(environ)
+    return tuple(dict.fromkeys(session for session in (own, owner) if session))
+
+
+def remember(
+    private_notes: pathlib.Path, filenames: Iterable[str], lease_id: str, environ: Mapping[str, str] | None = None
+) -> None:
+    started = dict.fromkeys(filenames, lease_id)
+    location = str(private_notes.resolve())
+
+    def record(state: dict) -> dict:
+        roots = state.get(_HELD)
+        roots = roots if isinstance(roots, dict) else {}
+        known = roots.get(location)
+        known = known if isinstance(known, dict) else {}
+        return {**state, _HELD: {**roots, location: {**known, **started}}}
+
+    for session in _holder_sessions(os.environ if environ is None else environ) if started else ():
+        session_state.update_state(session, record)
+
+
+def held(session_id: str, private_notes: pathlib.Path) -> dict[str, str]:
+    roots = session_state.read_state(session_id).get(_HELD)
+    entries = roots.get(str(private_notes.resolve())) if isinstance(roots, dict) else None
+    if not isinstance(entries, dict):
+        return {}
+    return {name: value for name, value in entries.items() if isinstance(name, str) and isinstance(value, str) and value}
+
+
+def _current(text: str) -> Lease | None:
+    parsed = parse_frontmatter(text)
+    if parsed is None or parsed[0].get("state") != WI_STATE_PROCESSING:
+        return None
+    return Lease.parse(parsed[0].get(KEY))
+
+
+def leased(private_notes: pathlib.Path, filenames: Iterable[str]) -> bool:
+    """指定した項目のうち、ローカルでリースを持つprocessingの項目があるかを返す。  pyfltr: allow-comment"""
+    names = set(filenames)
+    for path in iter_entry_paths(private_notes):
+        if path.name in names or path.stem in names:
+            try:
+                if _current(path.read_text(encoding="utf-8")) is not None:
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def _not_held(reason: str) -> WebInputError:
+    return WebInputError(
+        reason,
+        next_action=(
+            "この項目の操作を止める。結果を残す場合は`atk wi edit --append`で本文へ追記する。"
+            "期限切れで解放された後に別の担当が着手し直した可能性があり、"
+            "引き取りが必要ならユーザーが端末か`atk serve`から操作する"
+        ),
+    )
+
+
+def guard(
+    private_notes: pathlib.Path, paths: Iterable[pathlib.Path], environ: Mapping[str, str] | None = None
+) -> Callable[[], None] | None:
+    """エージェントがprocessingの項目を変える前に、現在のリースを自分が持つかを確かめる。
+
+    同期後のロック内で呼ぶ。持たない項目があれば拒否し、持つ項目があればpush競合の再試行前に上流でも同じidかを確かめる関数を返す。
+    リース欄の無い導入前の項目は照合できる着手が無いため通す。
+    pyfltr: allow-comment
+    """
+    owned = [held(session, private_notes) for session in _holder_sessions(os.environ if environ is None else environ)]
+    expected: dict[str, str] = {}
+    for path in paths:
+        current = _current(path.read_text(encoding="utf-8"))
+        if current is None:
+            continue
+        if not any(record.get(path.name) == current.id for record in owned):
+            raise _not_held(
+                f"{path.name}は別の着手（{format_display_time(current.acquired)}、ホスト{current.host}、"
+                f"会話{current.session or '不明'}）が処理中で、この会話はそのリースを持たない"
+            )
+        expected[path.relative_to(private_notes).as_posix()] = current.id
+    if not expected:
+        return None
+
+    def verify_upstream() -> None:
+        for relative, lease_value in expected.items():
+            shown = _git_command.run(
+                ["show", f"@{{u}}:{relative}"], cwd=private_notes, capture_output=True, text=True, timeout=5.0
+            )
+            current = _current(shown.stdout) if shown.returncode == 0 else None
+            if current is None or current.id != lease_value:
+                raise _not_held(f"{pathlib.PurePosixPath(relative).name}のリースが、確認の後に他の更新で解放か着手し直しされた")
+
+    return verify_upstream
+
+
 @dataclasses.dataclass(frozen=True)
 class Observer:
+    """延長の根拠となる生存の証拠を持つ観測者。`sessions`は生きていると確かめた会話のid。  pyfltr: allow-comment"""
+
     host: str
-    session: str | None
-    process_loop: bool
+    sessions: frozenset[str]
     resolve: Callable[[str], str]
 
 
@@ -145,14 +239,12 @@ def _registry_state(session_id: str) -> str:
         return "unreadable"
 
 
-def observer(environ: Mapping[str, str] | None = None, *, process_loop: bool = False) -> Observer:
+def observer(environ: Mapping[str, str] | None = None, *, orchestrator: str | None = None) -> Observer:
+    """照会した会話自身と、巡回の起動コマンドが監視中の統括（交代元を含む）を生きている会話とする。  pyfltr: allow-comment"""
     environment = os.environ if environ is None else environ
-    return Observer(
-        host_name(),
-        delegated_session.current_conversation_session_id(environment),
-        process_loop,
-        _registry_state,
-    )
+    own = delegated_session.current_conversation_session_id(environment)
+    lineage = {orchestrator, *process_loop_session.rotation_predecessors(orchestrator)} if orchestrator else set()
+    return Observer(host_name(), frozenset(session for session in (own, *lineage) if session), _registry_state)
 
 
 class Action(enum.Enum):
@@ -192,9 +284,9 @@ def judge(
         return Verdict(Action.RELEASE, "期限までに所有者の更新が無かった")
     if not local or now - (lease.expires - TTL) < RENEW_AFTER:
         return _KEEP
-    if lease.session is not None and observer.session == lease.session:
+    if lease.session is not None and lease.session in observer.sessions:
         return Verdict(Action.RENEW)
-    if observer.process_loop and lease.process_loop and state != "released":
+    if state == "running":
         return Verdict(Action.RENEW)
     return _KEEP
 
@@ -219,7 +311,7 @@ def _processing(private_notes: pathlib.Path) -> Iterable[tuple[pathlib.Path, dic
             text = path.read_text(encoding="utf-8")
         except OSError:
             continue
-        if f"state: {WI_STATE_PROCESSING}" not in text:
+        if WI_STATE_PROCESSING not in text:
             continue
         parsed = parse_frontmatter(text)
         if parsed is not None and parsed[0].get("state") == WI_STATE_PROCESSING:
@@ -259,8 +351,25 @@ def _legacy_start_times(private_notes: pathlib.Path) -> dict[str, datetime.datet
     return times
 
 
+def _uncommitted(private_notes: pathlib.Path, paths: list[pathlib.Path]) -> set[str]:
+    if not paths:
+        return set()
+    relative = [path.relative_to(private_notes).as_posix() for path in paths]
+    status = _git_command.run(
+        ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", *relative],
+        private_notes,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return {pathlib.PurePosixPath(record[3:]).name for record in status.split("\0") if len(record) > 3}
+
+
 def plan(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Observer) -> list[Change]:
+    """未commitの編集がある項目は書き換えず、次の照会へ回す。  pyfltr: allow-comment"""
     entries = list(_processing(private_notes))
+    edited = _uncommitted(private_notes, [path for path, _ in entries])
+    entries = [(path, data) for path, data in entries if path.name not in edited]
     legacy = _legacy_start_times(private_notes) if any(KEY not in data for _, data in entries) else {}
     changes = []
     for path, data in entries:
@@ -310,7 +419,6 @@ def _apply(change: Change, now: datetime.datetime) -> None:
         data[KEY] = dataclasses.replace(change.lease, expires=stamp + TTL).to_frontmatter()
     else:
         data["state"] = WI_STATE_INBOX
-        data.pop(KEY, None)
         body = _append_trace(body, _trace(change, data, now))
     atomic_write_text(change.path, serialize_frontmatter(data, body))
 

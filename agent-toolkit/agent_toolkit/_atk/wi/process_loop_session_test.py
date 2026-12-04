@@ -361,7 +361,8 @@ def test_monitor_refreshes_schedule_and_launches_inspection_while_orchestrator_r
     monkeypatch.setattr(process_loop_observe, "INSPECTION_INTERVAL_SECONDS", 1.5)
     monkeypatch.setattr(process_loop_schedule, "segment_started_at", lambda: 1.0)
 
-    def refresh(now: float, *, expected_segment: float) -> None:
+    def refresh(now: float, *, expected_segment: float, orchestrator: str | None) -> None:
+        del orchestrator
         assert expected_segment == 1.0
         refreshed.append(now)
 
