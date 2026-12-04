@@ -138,6 +138,9 @@
 }
 #usage-workspace .monitor-list-heading { justify-content: flex-end; margin-block-end: 0; }
 #usage-payg { margin-block-start: var(--space-5); }
+#usage-payg-remote-hosts > article { margin-block-start: var(--space-4); }
+#usage-payg-remote-hosts > article > h4 { overflow-wrap: anywhere; }
+#usage-payg-remote-hosts > article > p:empty { margin: 0; }
 #usage-payg-dialog .form-field { margin-block-end: var(--space-3); }
 #usage-payg :is(#usage-payg-budget-status, #usage-payg-week):empty,
 #usage-payg-message:empty { margin: 0; }

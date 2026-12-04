@@ -27,6 +27,10 @@ const retry = document.getElementById("usage-payg-retry");
 const budgetStatus = document.getElementById("usage-payg-budget-status");
 const saveStatus = document.getElementById("usage-payg-save-status");
 const week = document.getElementById("usage-payg-week");
+const remoteHosts = document.getElementById("usage-payg-remote-hosts");
+const remoteEntries = new Map();
+let haveRemoteHosts = false;
+let remoteUpdateRequested = false;
 let budgetGeneration = 0;
 let settingsGeneration = 0;
 let rateRequest;
@@ -39,6 +43,7 @@ let budgetLoading = false;
 let editing;
 let saved;
 let saving = false;
+let savingHost;
 
 async function read(path, decode = response => response.json()) {
   const response = await fetch(BASE_PATH + path, {signal: AbortSignal.timeout(10_000)});
@@ -84,8 +89,124 @@ function row(list, label, value) {
   list.append(group);
 }
 
+function renderNumbers(list, budget, unknown, expired) {
+  list.replaceChildren();
+  row(list, expired ? "前週の推定使用額" : "今週の推定使用額", budget ? amount(budget.used_usd) : unknown);
+  const limit = budget?.budget_usd;
+  row(list, expired ? "前回の実効予算" : "実効予算", !budget ? unknown : budget.unlimited === true ? "無制限" :
+    limit === 0 ? `無効（${amount(0)}）` : amount(limit));
+  if (!expired && Number.isFinite(budget?.remaining_usd)) row(list, "残額", amount(budget.remaining_usd));
+}
+
+function makeRemoteEntry(host) {
+  const card = document.createElement("article");
+  const heading = document.createElement("h4");
+  const status = document.createElement("p");
+  const columns = document.createElement("div");
+  heading.className = "section-heading";
+  heading.textContent = host;
+  card.setAttribute("aria-label", host);
+  status.className = "secondary-text";
+  status.setAttribute("role", "status");
+  columns.className = "metric-columns";
+  const panels = {};
+  for (const [engine, label] of Object.entries(engines)) {
+    const panel = document.createElement("section");
+    const product = document.createElement("h5");
+    const list = document.createElement("dl");
+    panel.className = "metric-section";
+    product.className = "section-heading";
+    product.textContent = label;
+    list.className = "metric-details";
+    panel.append(product, list);
+    columns.append(panel);
+    panels[engine] = list;
+  }
+  card.append(heading, status, columns);
+  return {card, status, panels, values: {}, pending: false, generation: 0, failed: new Set()};
+}
+
+function renderRemote(entry, now = Date.now()) {
+  const failures = [];
+  for (const [engine, list] of Object.entries(entry.panels)) {
+    const value = entry.values[engine];
+    const failed = entry.failed.has(engine);
+    const unknown = entry.pending ? "取得中" : failed ? "不明" : "未取得";
+    renderNumbers(list, value?.budget, unknown, value && value.end <= now);
+    if (value) row(list, failed ? "前回の取得時刻" : "取得時刻", formatDisplayTime(value.at));
+    if (failed) failures.push(engines[engine]);
+  }
+  entry.status.textContent = failures.length ? `${failures.join("・")}の従量課金を取得できません。` : "";
+}
+
+function acceptRemote(entry, data, products) {
+  const at = Date.parse(data?.fetched_at);
+  for (const engine of products) {
+    const budget = data?.payg_budget?.[engine];
+    const weekStart = Date.parse(budget?.week_start);
+    if (Number.isFinite(at) && Number.isFinite(weekStart) && Number.isFinite(budget.used_usd) &&
+        (budget.unlimited === true || Number.isFinite(budget.budget_usd))) {
+      entry.values[engine] = {budget, at, end: weekStart + 7 * 86400_000};
+      entry.failed.delete(engine);
+    } else {
+      entry.failed.add(engine);
+    }
+  }
+}
+
+async function updateRemote(host, entry) {
+  if (host === savingHost || entry.pending) return;
+  const generation = ++entry.generation;
+  entry.pending = true;
+  renderRemote(entry);
+  let data;
+  try {
+    data = await readBudgetSettings(host, {retry: true});
+  } catch {
+    // pyfltr: allow-comment 失敗した製品だけを明示し、以前の値は保持する。
+  }
+  if (entry.generation !== generation) return;
+  entry.pending = false;
+  acceptRemote(entry, data, Object.keys(engines));
+  renderRemote(entry);
+}
+
+function refreshRemotePayg() {
+  if (!haveRemoteHosts) {
+    remoteUpdateRequested = true;
+    return;
+  }
+  for (const [host, entry] of remoteEntries) void updateRemote(host, entry);
+}
+
+export function updateRemotePaygHosts(hosts) {
+  if (!Array.isArray(hosts)) return;
+  const names = [...new Set(hosts.filter(host => typeof host === "string" && host))];
+  for (const [host, entry] of remoteEntries) {
+    if (!names.includes(host)) {
+      entry.generation++;
+      entry.card.remove();
+      remoteEntries.delete(host);
+    }
+  }
+  for (const host of names) {
+    if (!remoteEntries.has(host)) {
+      const entry = makeRemoteEntry(host);
+      remoteEntries.set(host, entry);
+      remoteHosts.append(entry.card);
+      renderRemote(entry);
+    }
+  }
+  haveRemoteHosts = true;
+  if (remoteUpdateRequested) {
+    remoteUpdateRequested = false;
+    if (document.body.dataset.screen === "usage" && !document.hidden) refreshRemotePayg();
+  }
+}
+
 export function renderPayg() {
   const now = Date.now();
+  for (const entry of remoteEntries.values()) renderRemote(entry, now);
   let reset;
   const notices = [];
   for (const engine of Object.keys(engines)) {
@@ -101,13 +222,8 @@ export function renderPayg() {
       notices.push(`${engines[engine]}: ${failure}${previous}`);
     }
     const unknown = budgetLoading ? "取得中" : failed ? "不明" : "未取得";
-    const budgetUsd = budget?.budget_usd;
-    values.replaceChildren();
-    const known = budget ? amount(budget.used_usd) : unknown;
-    row(values, expired ? "前週の推定使用額" : "今週の推定使用額", known);
-    row(values, expired ? "前回の実効予算" : "実効予算", !budget ? unknown : budget.unlimited === true ? "無制限" :
-      budgetUsd === 0 ? `無効（${amount(0)}）` : amount(budgetUsd));
-    if (!expired && Number.isFinite(budget?.remaining_usd)) row(values, "残額", amount(budget.remaining_usd));
+    renderNumbers(values, budget, unknown, expired);
+    if (budget && observed) row(values, "取得時刻", formatDisplayTime(observed.at));
   }
   budgetStatus.textContent = notices.join(" ");
   week.textContent = reset ? `次の区切り: ${reset.slice(0, 10)} 0:00（日本時間）` : "";
@@ -178,6 +294,7 @@ function updateRate() {
 }
 
 export function updatePayg() {
+  refreshRemotePayg();
   return Promise.all([updateBudget(), updateRate()]);
 }
 
@@ -219,7 +336,7 @@ async function loadSettings({preserveInput = false, retryHost = false} = {}) {
     if (retryHost && document.activeElement === retry) input.focus();
     retry.hidden = true;
     status("");
-    return true;
+    return data;
   } catch (error) {
     if (dialog.open && generation === settingsGeneration) {
       savedValue.textContent = effective.textContent = "不明";
@@ -248,12 +365,22 @@ async function submit(event) {
   const key = `${editing}_payg_weekly_budget_usd`;
   const raw = input.value;
   saving = true;
+  savingHost = host;
   input.disabled = save.disabled = cancel.disabled = target.disabled = engineChoice.disabled = true;
   save.textContent = "保存中";
   status("");
   try {
     await saveBudgetSetting(host, key, raw, saved);
-    const readBack = await loadSettings();
+    const entry = remoteEntries.get(host);
+    if (entry) {
+      entry.generation++;
+      entry.pending = false;
+    }
+    const readBack = await loadSettings({retryHost: Boolean(host)});
+    if (entry && remoteEntries.get(host) === entry) {
+      acceptRemote(entry, readBack, [editing]);
+      renderRemote(entry);
+    }
     dialog.close();
     saveStatus.hidden = false;
     saveStatus.textContent = `${engines[editing]}の週予算を${host || SERVE_HOST}に保存しました。${readBack ? "" : " 最新の設定を取得できませんでした。"}`;
@@ -263,6 +390,7 @@ async function submit(event) {
     status(error.message || "保存できませんでした。", true);
   } finally {
     saving = false;
+    savingHost = undefined;
     save.textContent = "保存";
     target.disabled = cancel.disabled = engineChoice.disabled = false;
     input.disabled = save.disabled = saved === undefined;
@@ -270,6 +398,7 @@ async function submit(event) {
 }
 
 export function initializePayg() {
+  document.getElementById("usage-payg-local-host").textContent = `起動元（${SERVE_HOST}）`;
   changeBudget.addEventListener("click", () => openEditor(engineChoice.value));
   engineChoice.addEventListener("change", () => {
     editing = engineChoice.value;

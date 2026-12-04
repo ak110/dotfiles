@@ -587,23 +587,25 @@
         </div>
         <section id="usage-payg" aria-labelledby="usage-payg-heading">
           <h3 id="usage-payg-heading" class="section-heading">従量課金</h3>
-          <p class="secondary-text">起動元端末の週次計上。サブスクリプションの利用枠とは別です。</p>
+          <p class="secondary-text">サブスクリプションの利用枠とは別です。</p>
           <p id="usage-payg-week" class="secondary-text"></p>
+          <h4 id="usage-payg-local-host" class="section-heading">起動元</h4>
           <p id="usage-payg-budget-status" class="secondary-text" role="status"></p>
           <div class="metric-columns">
             <section class="metric-section" data-payg-engine="claude" aria-labelledby="usage-payg-claude">
               <header class="metric-provider">
-                <h4 id="usage-payg-claude" class="section-heading">Claude</h4>
+                <h5 id="usage-payg-claude" class="section-heading">Claude</h5>
               </header>
               <dl class="metric-details"></dl>
             </section>
             <section class="metric-section" data-payg-engine="codex" aria-labelledby="usage-payg-codex">
               <header class="metric-provider">
-                <h4 id="usage-payg-codex" class="section-heading">Codex</h4>
+                <h5 id="usage-payg-codex" class="section-heading">Codex</h5>
               </header>
               <dl class="metric-details"></dl>
             </section>
           </div>
+          <div id="usage-payg-remote-hosts"></div>
           <p id="usage-payg-reference" class="secondary-text"></p>
         </section>
         <dialog id="usage-payg-dialog" class="dialog-shell" aria-labelledby="usage-payg-dialog-heading">

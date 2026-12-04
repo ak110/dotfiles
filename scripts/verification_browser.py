@@ -66,6 +66,10 @@ _PAYG = _nodes(
     "usage",
     "test_weekly_payg_budget_display_and_local_save[True]",
     "test_weekly_payg_budget_display_and_local_save[False]",
+) + _nodes(
+    "usage_remote_payg",
+    "test_weekly_payg_remote_observation_states[1440]",
+    "test_weekly_payg_remote_observation_states[320]",
 )
 _AGENTS = _nodes("agents", "test_agent_progress_and_last_success_survive_a_read_failure")
 _SHELL = _nodes("shell_navigation", "test_navigation_does_not_reload_document")
@@ -110,7 +114,7 @@ _SCREEN_TESTS = {
     "settings.js": _SETTINGS,
     "settings_view.js": _SETTINGS,
     "shell.js": _ALL,
-    "usage.js": _USAGE,
+    "usage.js": _USAGE + _PAYG,
     "usage_display.js": _USAGE,
     "usage_payg.js": _PAYG,
     "wi.js": _WI_LIST + _WI_DETAIL + _WI_CREATE,

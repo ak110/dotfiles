@@ -158,6 +158,12 @@ def register_usage_routes(app: quart.Quart) -> None:
     @app.get("/api/usage")
     async def usage_view() -> quart.Response:
         display = await asyncio.to_thread(_display_data)
+        try:
+            remote_hosts = await asyncio.to_thread(config.resolve_mutable_setting, "remote_hosts")
+            display["payg_remote_hosts"] = config.parse_remote_hosts(remote_hosts)
+        except OSError, ValueError:
+            # pyfltr: allow-comment 端末一覧を取得できなくても起動元の利用枠は返す。
+            pass
         snapshot: dict[str, Any] = {}
         current_week = payg_budget.week_start_jst().timestamp()
         observations = {engine: entry for engine, entry in payg_observations.items() if entry[0] >= current_week}
