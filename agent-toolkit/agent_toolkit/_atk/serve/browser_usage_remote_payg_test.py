@@ -9,7 +9,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config, usage_refresh
-from agent_toolkit._atk.serve import settings_routes, usage_exchange
+from agent_toolkit._atk.serve import settings_routes, usage_exchange, usage_routes
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _screen_harness_fixture,
@@ -39,6 +39,7 @@ async def test_weekly_payg_remote_observation_states(
 
     monkeypatch.setattr(settings_routes, "_remote_snapshot", unavailable)
     release = asyncio.Event()
+    release_ready = asyncio.Event()
     contacted: list[str] = []
     recover = False
     fail_ready = False
@@ -56,17 +57,18 @@ async def test_weekly_payg_remote_observation_states(
             await route.fulfill(status=503, json={"error": "接続できません"})
             return
         if host == ready_host and fail_ready:
+            await release_ready.wait()
             await route.fulfill(status=503, json={"error": "接続できません"})
             return
         spent = 0 if host == ready_host else 2.25
+        budgets = {"claude": {"week_start": period, "used_usd": spent, "budget_usd": 40, "remaining_usd": 40 - spent}}
+        if not fail_ready:
+            budgets["codex"] = {"week_start": period, "used_usd": 3.5, "unlimited": True}
         await route.fulfill(
             json={
                 "settings_state": "ready",
                 "fetched_at": fetched_at,
-                "payg_budget": {
-                    "claude": {"week_start": period, "used_usd": spent, "budget_usd": 40, "remaining_usd": 40 - spent},
-                    "codex": {"week_start": period, "used_usd": 3.5, "unlimited": True},
-                },
+                "payg_budget": budgets,
             }
         )
 
@@ -91,7 +93,8 @@ async def test_weekly_payg_remote_observation_states(
         await expect(ready).to_contain_text(re.compile(r"USD\s+0\.00"))
         await expect(ready).to_contain_text(re.compile(r"USD\s+3\.50"))
         await expect(ready).to_contain_text("取得時刻")
-        await expect(delayed).to_contain_text("取得中")
+        await expect(delayed.get_by_role("status")).to_have_text("取得中")
+        await expect(delayed.get_by_text("取得中", exact=True)).to_have_count(1)
         await expect(refresh).to_be_enabled()
         release.set()
         await expect(delayed.get_by_role("status")).to_contain_text("取得できません")
@@ -111,9 +114,114 @@ async def test_weekly_payg_remote_observation_states(
             await delayed.screenshot(path=pathlib.Path(destination) / f"{width}-recovered.png")
         fail_ready = True
         await refresh.click()
+        await expect(ready.get_by_role("status")).to_have_text("再取得中。前回の値を表示しています。")
+        await expect(ready).to_contain_text("前回の取得時刻")
+        if destination:
+            await ready.screenshot(path=pathlib.Path(destination) / f"{width}-refreshing.png")
+        release_ready.set()
         await expect(ready.get_by_role("status")).to_contain_text("取得できません")
+        await expect(ready.get_by_role("status")).to_contain_text("再取得を試してください。")
         await expect(ready).to_contain_text("前回の取得時刻")
         await expect(ready).to_contain_text(re.compile(r"USD\s+0\.00"))
         await expect(delayed).to_contain_text(re.compile(r"USD\s+2\.25"))
+        await expect(delayed.get_by_role("status")).to_have_text("Codexの従量課金を取得できません。再取得を試してください。")
+        await expect(delayed).to_contain_text(re.compile(r"USD\s+3\.50"))
     finally:
         release.set()
+        release_ready.set()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_rereads_host_list_after_failure(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    saved_hosts = usage_routes._payg_remote_hosts
+    fail = True
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: None if fail else saved_hosts())
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
+
+    period = payg_budget.week_start_jst().isoformat()
+
+    def snapshot(host: str, **_options: bool):
+        if host == "remote-legacy":
+            raise settings_routes._ReadOnlyUnsupported
+        return {
+            "settings": {},
+            "payg_budget": {"claude": {"week_start": period, "used_usd": 5, "budget_usd": 20, "remaining_usd": 15}},
+        }, None
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    await page.clock.install()
+    await page.goto(screen_harness.base_url + "/")
+    await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
+    notice = page.locator("#usage-payg-remote-host-status")
+    await expect(notice).to_have_text("登録済み端末を取得できません。再取得を試してください。")
+    fail = False
+    config.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-old"]'})
+    refresh = page.locator("#usage-refresh")
+    await refresh.click()
+    old = page.get_by_role("article", name="remote-old")
+    await expect(old).to_contain_text(re.compile(r"USD\s+5\.00"))
+    await expect(notice).to_be_empty()
+    config.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-mid"]'})
+    await refresh.click()
+    middle = page.get_by_role("article", name="remote-mid")
+    await expect(middle).to_contain_text(re.compile(r"USD\s+5\.00"))
+    await expect(old).to_have_count(0)
+    config.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-new", "remote-legacy"]'})
+    await page.clock.fast_forward(300_000)
+    await expect(page.get_by_role("article", name="remote-new")).to_contain_text(re.compile(r"USD\s+5\.00"))
+    await expect(page.get_by_role("article", name="remote-legacy")).to_contain_text("SSH先のatkを更新してください。")
+    await expect(middle).to_have_count(0)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_remote_save_readback_failure_keeps_previous_value(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = "remote-save"
+    key = "claude_payg_weekly_budget_usd"
+    period = payg_budget.week_start_jst().isoformat()
+    saved = False
+    config.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([host])})
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
+
+    def snapshot(target: str, **_options: bool):
+        assert target == host
+        if saved:
+            raise ValueError("試験用の読み戻し失敗")
+        return {
+            "settings": {key: {"saved": "40", "effective": "40"}},
+            "payg_budget": {"claude": {"week_start": period, "used_usd": 5, "budget_usd": 40, "remaining_usd": 35}},
+        }, None
+
+    def update(target, payload, expected):
+        nonlocal saved
+        assert target == host and payload["key"] == key and payload["value"] == "60" and expected == "40"
+        saved = True
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(settings_routes, "_remote_update", update)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/usage")
+    card = page.get_by_role("article", name=host)
+    await expect(card).to_contain_text(re.compile(r"USD\s+40\.00"))
+    await page.get_by_role("button", name="週予算を変更", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    await dialog.get_by_label("変更する端末").select_option(host)
+    field = dialog.get_by_label("新しい週予算（USD）")
+    await expect(field).to_have_value("40")
+    await field.fill("60")
+    await dialog.get_by_role("button", name="保存", exact=True).click()
+    await expect(dialog).to_be_hidden()
+    assert saved
+    await expect(page.locator("#usage-payg-save-status")).to_contain_text("最新の設定を取得できませんでした。")
+    await expect(card.get_by_role("status")).to_contain_text("再取得を試してください。")
+    await expect(card).to_contain_text("前回の取得時刻")
+    await expect(card).to_contain_text(re.compile(r"USD\s+40\.00"))
+    await expect(card).not_to_contain_text(re.compile(r"USD\s+60\.00"))

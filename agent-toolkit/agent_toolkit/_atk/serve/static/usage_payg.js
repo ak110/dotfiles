@@ -1,5 +1,5 @@
 import {BASE_PATH, formatDisplayTime, SERVE_HOST} from "./common.js";
-import {readBudgetSettings, saveBudgetSetting} from "./settings.js";
+import {LegacySettingsError, readBudgetSettings, saveBudgetSetting} from "./settings.js";
 
 const engines = {claude: "Claude", codex: "Codex"};
 const sourceUrl = "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html";
@@ -28,9 +28,10 @@ const budgetStatus = document.getElementById("usage-payg-budget-status");
 const saveStatus = document.getElementById("usage-payg-save-status");
 const week = document.getElementById("usage-payg-week");
 const remoteHosts = document.getElementById("usage-payg-remote-hosts");
+const remoteHostStatus = document.getElementById("usage-payg-remote-host-status");
 const remoteEntries = new Map();
-let haveRemoteHosts = false;
-let remoteUpdateRequested = false;
+let activeHostListReceived = false;
+let remoteHostsGeneration = 0;
 let budgetGeneration = 0;
 let settingsGeneration = 0;
 let rateRequest;
@@ -126,7 +127,7 @@ function makeRemoteEntry(host) {
     panels[engine] = list;
   }
   card.append(heading, status, columns);
-  return {card, status, panels, values: {}, pending: false, generation: 0, failed: new Set()};
+  return {card, status, panels, values: {}, pending: false, generation: 0, failed: new Set(), legacy: false};
 }
 
 function renderRemote(entry, now = Date.now()) {
@@ -134,12 +135,17 @@ function renderRemote(entry, now = Date.now()) {
   for (const [engine, list] of Object.entries(entry.panels)) {
     const value = entry.values[engine];
     const failed = entry.failed.has(engine);
-    const unknown = entry.pending ? "取得中" : failed ? "不明" : "未取得";
+    const unknown = entry.pending ? "—" : failed ? "不明" : "未取得";
     renderNumbers(list, value?.budget, unknown, value && value.end <= now);
-    if (value) row(list, failed ? "前回の取得時刻" : "取得時刻", formatDisplayTime(value.at));
+    if (value) row(list, failed || entry.pending ? "前回の取得時刻" : "取得時刻", formatDisplayTime(value.at));
     if (failed) failures.push(engines[engine]);
   }
-  entry.status.textContent = failures.length ? `${failures.join("・")}の従量課金を取得できません。` : "";
+  if (entry.pending) {
+    entry.status.textContent = Object.keys(entry.values).length ? "再取得中。前回の値を表示しています。" : "取得中";
+  } else {
+    const action = entry.legacy ? "SSH先のatkを更新してください。" : "再取得を試してください。";
+    entry.status.textContent = failures.length ? `${failures.join("・")}の従量課金を取得できません。${action}` : "";
+  }
 }
 
 function acceptRemote(entry, data, products) {
@@ -163,27 +169,28 @@ async function updateRemote(host, entry) {
   entry.pending = true;
   renderRemote(entry);
   let data;
+  let legacy = false;
   try {
     data = await readBudgetSettings(host, {retry: true});
-  } catch {
-    // pyfltr: allow-comment 失敗した製品だけを明示し、以前の値は保持する。
+  } catch (error) {
+    legacy = error instanceof LegacySettingsError;
   }
   if (entry.generation !== generation) return;
   entry.pending = false;
+  entry.legacy = legacy;
   acceptRemote(entry, data, Object.keys(engines));
   renderRemote(entry);
 }
 
-function refreshRemotePayg() {
-  if (!haveRemoteHosts) {
-    remoteUpdateRequested = true;
+export function updateRemotePaygHosts(hosts, {refresh = false} = {}) {
+  if (!refresh && activeHostListReceived) return;
+  if (hosts === null) {
+    remoteHostStatus.textContent = "登録済み端末を取得できません。再取得を試してください。";
     return;
   }
-  for (const [host, entry] of remoteEntries) void updateRemote(host, entry);
-}
-
-export function updateRemotePaygHosts(hosts) {
   if (!Array.isArray(hosts)) return;
+  if (refresh) activeHostListReceived = true;
+  remoteHostStatus.textContent = "";
   const names = [...new Set(hosts.filter(host => typeof host === "string" && host))];
   for (const [host, entry] of remoteEntries) {
     if (!names.includes(host)) {
@@ -200,11 +207,20 @@ export function updateRemotePaygHosts(hosts) {
       renderRemote(entry);
     }
   }
-  haveRemoteHosts = true;
-  if (remoteUpdateRequested) {
-    remoteUpdateRequested = false;
-    if (document.body.dataset.screen === "usage" && !document.hidden) refreshRemotePayg();
+  if (refresh && document.body.dataset.screen === "usage" && !document.hidden) {
+    for (const [host, entry] of remoteEntries) void updateRemote(host, entry);
   }
+}
+
+async function refreshRemotePaygHosts() {
+  const generation = ++remoteHostsGeneration;
+  let hosts;
+  try {
+    ({hosts} = await read("/api/usage/payg-hosts"));
+  } catch {
+    hosts = null;
+  }
+  if (generation === remoteHostsGeneration) updateRemotePaygHosts(hosts, {refresh: true});
 }
 
 export function renderPayg() {
@@ -297,7 +313,7 @@ function updateRate() {
 }
 
 export function updatePayg() {
-  refreshRemotePayg();
+  void refreshRemotePaygHosts();
   return Promise.all([updateBudget(), updateRate()]);
 }
 
@@ -306,7 +322,7 @@ function status(text, failed = false) {
   message.textContent = text;
 }
 
-async function loadSettings({preserveInput = false, retryHost = false} = {}) {
+async function loadSettings({preserveInput = false, retryHost = false, onReadFailure} = {}) {
   const generation = ++settingsGeneration;
   const host = target.value;
   const key = `${editing}_payg_weekly_budget_usd`;
@@ -342,6 +358,7 @@ async function loadSettings({preserveInput = false, retryHost = false} = {}) {
     return data;
   } catch (error) {
     if (dialog.open && generation === settingsGeneration) {
+      onReadFailure?.(error);
       savedValue.textContent = effective.textContent = "不明";
       status(error.message || "設定を取得できません。", true);
       retry.hidden = false;
@@ -378,8 +395,11 @@ async function submit(event) {
     if (entry) {
       entry.generation++;
       entry.pending = false;
+      entry.legacy = false;
     }
-    const readBack = await loadSettings({retryHost: Boolean(host)});
+    const readBack = await loadSettings({retryHost: Boolean(host), onReadFailure: error => {
+      if (entry) entry.legacy = error instanceof LegacySettingsError;
+    }});
     if (entry && remoteEntries.get(host) === entry) {
       acceptRemote(entry, readBack, [editing]);
       renderRemote(entry);

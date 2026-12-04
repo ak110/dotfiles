@@ -142,7 +142,7 @@
 #usage-payg-remote-hosts > article > h4 { overflow-wrap: anywhere; }
 #usage-payg-remote-hosts > article > p:empty { margin: 0; }
 #usage-payg-dialog .form-field { margin-block-end: var(--space-3); }
-#usage-payg :is(#usage-payg-budget-status, #usage-payg-week):empty,
+#usage-payg :is(#usage-payg-budget-status, #usage-payg-week, #usage-payg-remote-host-status):empty,
 #usage-payg-message:empty { margin: 0; }
 #usage-payg-save { min-inline-size: 6rem; }
 @media (max-height: 30rem) {
