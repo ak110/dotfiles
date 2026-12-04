@@ -160,6 +160,11 @@ def derives_lane_order(selection: dict[str, object]) -> bool:
     )
 
 
+def unknown_start_dependencies(lane: str, prior: set[str], known: set[str]) -> str | None:
+    unknown = sorted(prior - known)
+    return f"{lane}: 開始依存が選定にない: {unknown}" if unknown else None
+
+
 def derive_lane_order(selection: dict[str, object]) -> None:
     costs = typing.cast(list[dict[str, object]], _selection.lane_costs(selection) or [])
     rows = {str(row[_selection.LANE_KEY]): row for row in costs}
@@ -171,21 +176,39 @@ def derive_lane_order(selection: dict[str, object]) -> None:
     }
     known = rows.keys() | _selection.transfer_source_lanes(items)
     dependencies = {lane: set(_string_list(row, _selection.START_DEPENDENCIES_KEY)) for lane, row in rows.items() if work[lane]}
+    errors: list[str] = []
+    active: dict[str, set[str]] = {}
     for lane, prior in dependencies.items():
-        if unknown := prior - known:
-            raise ValueError(f"{lane}: 開始依存が選定にない: {sorted(unknown)}")
-    active = {
-        lane: {
-            blocker
-            for blocker in _selection.start_dependency_lanes(selection, lane, work[lane], sorted(prior))
-            if work.get(blocker)
-        }
-        for lane, prior in dependencies.items()
-    }
+        if error := unknown_start_dependencies(lane, prior, known):
+            errors.append(error)
+        blockers = active.setdefault(lane, set())
+        available = sorted(prior & known)
+        try:
+            blockers.update(
+                blocker
+                for blocker in _selection.start_dependency_lanes(selection, lane, work[lane], available)
+                if work.get(blocker)
+            )
+        except ValueError:
+            pass
+        else:
+            continue
+        for predecessor in available:
+            try:
+                blockers.update(
+                    blocker
+                    for blocker in _selection.start_dependency_lanes(selection, lane, work[lane], [predecessor])
+                    if work.get(blocker)
+                )
+            except ValueError as error:
+                errors.append(str(error))
     try:
         sorted_lanes = list(graphlib.TopologicalSorter(active).static_order())
     except graphlib.CycleError as error:
-        raise ValueError(f"開始依存の統合順が循環する: {error.args[1]}") from error
+        errors.append(f"開始依存の統合順が循環する: {error.args[1]}")
+        raise ValueError("\n".join(errors)) from error
+    if errors:
+        raise ValueError("\n".join(errors))
     stages: dict[str, int] = {}
     for lane in sorted_lanes:
         stages[lane] = 1 + max((stages[prior] for prior in active[lane]), default=0)

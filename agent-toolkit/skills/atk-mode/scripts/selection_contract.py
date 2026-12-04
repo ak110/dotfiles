@@ -44,20 +44,24 @@ def require_shared_wait_basis(correction: object) -> None:
 
 
 def check_urgent_candidates(facts: Mapping[str, Mapping[str, typing.Any]]) -> None:
+    errors: list[str] = []
     for name, fact in facts.items():
         if fact.get("priority") == _wi_priority.URGENT:
             reason = fact.get("priority_reason")
             if not isinstance(reason, str) or not reason.strip():
-                raise ValueError(
+                errors.append(
                     f"{name}: urgentに優先の根拠が無い。"
                     "`atk wi set-priority`で根拠を補うか、現在の支障など優先の根拠を示せなければnormalへ戻して候補を取り直す"
                 )
+    if errors:
+        raise ValueError("\n".join(errors))
 
 
 def check_urgent_order(
     decisions: typing.Iterable[Mapping[str, typing.Any]], facts: Mapping[str, Mapping[str, typing.Any]]
 ) -> None:
     last_regular_by_lane: dict[str, str] = {}
+    errors: list[str] = []
     for row in decisions:
         name = row[_selection.WI_KEY]
         lane = row.get(_selection.LANE_KEY, LANE_NONE)
@@ -69,11 +73,13 @@ def check_urgent_order(
         urgent = candidate.get("priority") == _wi_priority.URGENT
         if urgent and not has_text(row.get(URGENT_DELAY_KEY)):
             if lane in last_regular_by_lane:
-                raise ValueError(f"{name}: urgentを{lane}の通常WIより先に置くか、`{URGENT_DELAY_KEY}`を記す")
+                errors.append(f"{name}: urgentを{lane}の通常WIより先に置くか、`{URGENT_DELAY_KEY}`を記す")
             continue
         if lane in last_regular_by_lane and name < last_regular_by_lane[lane]:
-            raise ValueError(f"{name}: {lane}で着手可能な通常順のWIは古い順に置く（直前: {last_regular_by_lane[lane]}）")
+            errors.append(f"{name}: {lane}で着手可能な通常順のWIは古い順に置く（直前: {last_regular_by_lane[lane]}）")
         last_regular_by_lane[lane] = name
+    if errors:
+        raise ValueError("\n".join(errors))
 
 
 def _remaining_candidates(facts: Mapping[str, Mapping[str, typing.Any]], assigned: set[str]) -> list[str]:
