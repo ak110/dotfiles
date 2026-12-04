@@ -29,8 +29,9 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
 
 時刻はホストのローカル時刻とし、深夜の便は置かない。
 `atk wi process-loop`の起動コマンドは、締切を過ぎて未反映の変更がある時に便のrelease_checkの項目を1回届ける。
-優先区分がurgentのWIが`master`へ未反映の時は、便を待たず緊急便の項目を届ける。
+優先区分がurgentのWIが`master`へ未反映の時は、便を待たず緊急便の項目を届け、未反映の間は30分ごとに届け直す。
 緊急便は、そのWI本文で進行に支障が出る不具合の修正だと確かめた時だけ進める。
+進行中の緊急便があれば重ねない。
 項目が届かない協調モードでは、公開担当が締切の時刻か緊急便の要否を確かめた時に工程1から始める。
 
 ## 前提: statuslineのバージョン
@@ -45,8 +46,10 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
 失敗した工程は自動で再試行もロールバックもせず、工程8に従う。
 
 1. 候補を選ぶ。
-   作業ツリーのルートで`uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切の時差付きISO 8601>`を実行する（引数は`--help`で確かめる）。
-   緊急便では判定した時刻を締切に渡す。
+   本書と同じ世代のcheckout（以下、ツールのcheckout。統合先など）を使う。
+   そのルートで`uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切の時差付きISO 8601>`を実行する（引数は`--help`で確かめる）。
+   緊急便では判定した時刻を締切に渡し、項目が示すWIごとに`--require-wi <WI名>`を付けて、その修正を含む候補だけを選ぶ。
+   修正のCIが未完了なら`candidate`は`null`になり、未反映の間に届け直される項目で判定し直す。
    - 完了条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指す。
    - `candidate`が`null`（終了1）なら、理由を記録してこの便を終える。
      未反映の変更が締切の後に入っただけなら次の便で扱う。
@@ -57,11 +60,13 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
    - 完了条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
 3. release branchを作る。
    `.claude/skills/develop-dotfiles/references/worktree.md`の回収予定の検証用複製として候補のOIDで作業ツリーを作り、`make sync`する。
-   その作業ツリーで`uv run --frozen python scripts/release_dotfiles.py prepare --candidate <OID> --branch release/<YYYY-MM-DD>-<HH> --bump <プラグイン>=<種別> ...`を実行する。
+   ツールのcheckoutのルートで`uv run --frozen python scripts/release_dotfiles.py prepare --worktree <作業ツリーの絶対パス> --candidate <OID> --branch release/<YYYY-MM-DD>-<HH> --bump <プラグイン>=<種別> ...`を実行する。
+   候補が本スクリプトを持たない世代でも、採番と生成物の同期は候補自身の`scripts/`で行われる。
    緊急便のbranchは`release/<YYYY-MM-DD>-urgent-<HHMM>`とする。
    このコマンドは公開済み`master`の取り込み、採番、生成物の同期、commit、`plugin-version`の検査、release branchへのpushを行う。
    - 完了条件: 出力の`head`が`origin/release/<名前>`の先端と一致する。
-   - 検証用複製は`atk trial-worktree finish`で回収する。
+   - 一致を確かめた後、`atk trial-worktree finish <ID> --expected-path <作業ツリーの絶対パス> --discard`で回収する（`prepare`がHEADを進めるため、`--discard`が無いと保持される）。
+     一致しない時と`prepare`が失敗した時は回収せず、工程8に従う。
 4. release branchのCIを待つ。
    `head`のpush CIを`agent-toolkit:publish-changes/references/ci.md`「CIの待機」で待つ。
    release branchのpushは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
