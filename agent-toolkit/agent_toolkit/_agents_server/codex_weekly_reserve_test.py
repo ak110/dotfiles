@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import pathlib
 import time
 
@@ -7,7 +8,7 @@ import pytest
 
 from agent_toolkit._agents_server import backends, codex_weekly_reserve
 from agent_toolkit._atk import config, usage_refresh
-from agent_toolkit._common import codex_reserve
+from agent_toolkit._common import codex_reserve, runtime_environment
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import codex_memory_app_server as harness
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, _manager_with_fake
@@ -26,6 +27,92 @@ def _record(percent: float, plan: str = "promax") -> None:
     if plan:
         bucket["planType"] = plan
     usage_refresh.record_codex({"rateLimits": bucket}, account="reserve-test", contract=plan, observed_at=now)
+
+
+@pytest.mark.parametrize("failed", [False, True])
+@pytest.mark.asyncio
+async def test_overlapping_reserve_reads_share_only_the_pending_refresh(monkeypatch, failed) -> None:
+    reads = 0
+    launched = 0
+    release = asyncio.Event()
+    value = None
+
+    def observed():
+        return value
+
+    async def run(operation, *_args):
+        nonlocal reads
+        reads += 1
+        if reads == 8:
+            asyncio.get_running_loop().call_soon(release.set)
+        return operation()
+
+    async def refresh():
+        nonlocal launched, value
+        launched += 1
+        await release.wait()
+        if not failed:
+            value = codex_reserve.Reserve("promax", 95, 95, None, time.time())
+
+    monkeypatch.setattr(codex_reserve, "observed", observed)
+    monkeypatch.setattr(codex_weekly_reserve, "run_file_operation", run)
+    monkeypatch.setattr(codex_weekly_reserve, "refresh", refresh)
+    snapshots = await asyncio.gather(*(codex_weekly_reserve.current() for _ in range(8)))
+    assert launched == 1
+    assert snapshots == [value] * 8
+    assert await codex_weekly_reserve.current() == value
+    assert launched == (2 if failed else 1)
+
+
+@pytest.mark.asyncio
+async def test_refresh_waiters_cancel_independently_and_last_waiter_reaps(monkeypatch) -> None:
+    launched = 0
+    started = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def refresh():
+        nonlocal launched
+        launched += 1
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(codex_weekly_reserve, "refresh", refresh)
+    first = asyncio.create_task(codex_weekly_reserve._refresh_once())
+    await started.wait()
+    second = asyncio.create_task(codex_weekly_reserve._refresh_once())
+    await asyncio.sleep(0)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert launched == 1 and not finished.is_set()
+    second.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await second
+    assert finished.is_set()
+
+
+@pytest.mark.asyncio
+async def test_reserve_refresh_does_not_share_different_state_directories(monkeypatch, tmp_path) -> None:
+    launched = []
+    release = asyncio.Event()
+
+    async def refresh():
+        launched.append(runtime_environment.home())
+        if len(launched) == 2:
+            release.set()
+        await release.wait()
+
+    async def call(home):
+        caller = runtime_environment.CallerContext({"HOME": str(home), "USERPROFILE": str(home)}, cwd=tmp_path)
+        with runtime_environment.bind(caller):
+            await codex_weekly_reserve._refresh_once()
+
+    monkeypatch.setattr(codex_weekly_reserve, "refresh", refresh)
+    await asyncio.wait_for(asyncio.gather(call(tmp_path / "left"), call(tmp_path / "right")), timeout=5)
+    assert sorted(launched) == [tmp_path / "left", tmp_path / "right"]
 
 
 @pytest.mark.parametrize(

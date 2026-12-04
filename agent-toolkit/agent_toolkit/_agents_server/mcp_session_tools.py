@@ -191,7 +191,7 @@ def register_session_tools(
         ):
             if mode == "task":
                 assert subagent_md_path is not None
-                params = extra_params or {}
+                params = await run_file_operation(launch_requests.task_start_inputs, subagent_md_path, extra_params or {}, cwd)
                 launcher = await run_file_operation(_manager().launcher_session_id)
                 task_model_type, task_prompt, launch_kind, handoff_path = await run_file_operation(
                     launch_requests.task_document_request,

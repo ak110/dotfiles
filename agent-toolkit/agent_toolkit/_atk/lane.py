@@ -72,6 +72,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         type=pathlib.Path,
         help="create・prepare・deleteのargvと、任意のprepare_outputs（準備が再生成するworktree相対パスの配列）を持つJSON。",
     )
+    create_parser.add_argument(
+        "--prepare-launch",
+        action="store_true",
+        help="初回起動の準備として、新規または別の実行のレーン開始時刻を所有登録へ保存する。",
+    )
     create_parser.add_argument("--reuse-record", type=pathlib.Path, help="終了済みの担当が使っていた資源のrecord_path。")
     create_parser.add_argument(
         "--timeout",

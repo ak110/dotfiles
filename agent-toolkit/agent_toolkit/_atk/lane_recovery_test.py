@@ -521,17 +521,18 @@ def test_recover_protects_unfinished_work_and_resumes_after_failure(
 def test_reuse_switches_held_selection_to_current_selection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys, "--prepare-launch")
     _selection_with(selected, ["previous.md"])
     code, _reused, stderr = _invoke(capsys, *_create_args(repo, selected))
     assert code == 0, stderr
     current = tmp_path / "current-selection.yaml"
     _selection_with(current, ["current.md"], integrated=False)
     code, resumed, stderr = _create_in(
-        capsys, monkeypatch, "next-session", repo, current, "--reuse-record", record["record_path"]
+        capsys, monkeypatch, "next-session", repo, current, "--reuse-record", record["record_path"], "--prepare-launch"
     )
     assert code == 0, stderr
     stored = json.loads(pathlib.Path(resumed["record_path"]).read_text(encoding="utf-8"))
+    assert resumed["lane_started_at"] == stored["lane_started_at"] == record["lane_started_at"]
     assert stored["selection"] == {"lane_wis": ["current.md"], "processed_wis": [], "integrated": False}
     current.unlink()
     code, held, _stderr = _invoke(capsys, "delete")

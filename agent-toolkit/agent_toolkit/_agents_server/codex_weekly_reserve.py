@@ -1,14 +1,26 @@
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import logging
+import pathlib
 
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
-from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
-from agent_toolkit._common import codex_models, codex_reserve, connection_limit
+from agent_toolkit._common import codex_models, codex_reserve, connection_limit, state_paths, usage_settings
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
+
+
+@dataclasses.dataclass
+class _Refresh:
+    task: asyncio.Task[None]
+    waiters: int = 0
+
+
+_pending: dict[tuple[asyncio.AbstractEventLoop, pathlib.Path, str], _Refresh] = {}
 
 NEXT_ACTION = (
     "Codexの委譲は週次枠のリセット後に再開する。急ぎの作業はClaudeなど別エンジンの候補で起動する。"
@@ -23,10 +35,33 @@ async def refresh() -> None:
         _LOG.warning("Codexの週次の使用率を取得し直せないため、直近の観測で判定する: %s", error)
 
 
+async def _refresh_once() -> None:
+    try:
+        key = (asyncio.get_running_loop(), state_paths.state_dir(), usage_settings.context_id())
+    except ValueError:
+        await refresh()
+        return
+    pending = _pending.get(key)
+    if pending is None or pending.task.done():
+        pending = _Refresh(asyncio.create_task(refresh()))
+        _pending[key] = pending
+    pending.waiters += 1
+    try:
+        await asyncio.shield(pending.task)
+    finally:
+        pending.waiters -= 1
+        if not pending.waiters:
+            if _pending.get(key) is pending:
+                del _pending[key]
+            if not pending.task.done():
+                pending.task.cancel()
+                await finish_task(asyncio.gather(pending.task, return_exceptions=True))
+
+
 async def current() -> codex_reserve.Reserve | None:
     reserve = await run_file_operation(codex_reserve.observed)
     if codex_reserve.stale(reserve):
-        await refresh()
+        await _refresh_once()
         reserve = await run_file_operation(codex_reserve.observed)
     return reserve
 
