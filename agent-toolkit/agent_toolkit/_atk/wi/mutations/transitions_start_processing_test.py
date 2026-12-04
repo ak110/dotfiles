@@ -233,9 +233,13 @@ def test_agent_hold_moves_processing_entry_with_explicit_state(
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "processing.md")
     _write_awi_file(notes, "inbox.md")
-    _disable_transition_git(monkeypatch)
-    mutation_transitions.transition_entries(notes, action="start-processing", filenames=["processing.md"], now=_FIXED_DT)
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     _set_agent_environment(monkeypatch, agent=True)
+    # 処理中の項目を保留できるのは、着手のリースを控えた会話に限る。  # pyfltr: allow-comment
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-holder")
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", "start-processing", "processing.md"], home=tmp_path, now=_FIXED_DT)
+    assert exc_info.value.code == 0
 
     with pytest.raises(SystemExit) as exc_info:
         atk.main(["wi", "hold", "--state=processing", "processing.md"], home=tmp_path, now=_FIXED_DT)

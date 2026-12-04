@@ -18,6 +18,7 @@ def test_process_loop_abort_commands_report_and_transition_state(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     state_file = tmp_path / "state" / "agent-toolkit" / "process-wi-abort"
+    scheduler = "常駐スケジューラー: 記録なし（atk wi process-loop runで起動する）\n"
     status_suffix = (
         "再開予約: 未予約\n"
         "最近の統括の会話ID（終了時刻）:\n"
@@ -27,12 +28,12 @@ def test_process_loop_abort_commands_report_and_transition_state(
     )
 
     for command, expected in (
-        ("status", f"process-loopへの中断要求: なし\n{status_suffix}"),
+        ("status", f"{scheduler}process-loopへの中断要求: なし\n{status_suffix}"),
         ("abort-cancel", "成功: process-loopへの中断要求は設定されていないため、解除の変更は無い\n"),
         ("abort", "成功: process-loopへ中断を要求した\n"),
-        ("status", f"process-loopへの中断要求: あり\n{status_suffix}"),
+        ("status", f"{scheduler}process-loopへの中断要求: あり\n{status_suffix}"),
         ("abort-cancel", "成功: process-loopへの中断要求を解除した\n"),
-        ("status", f"process-loopへの中断要求: なし\n{status_suffix}"),
+        ("status", f"{scheduler}process-loopへの中断要求: なし\n{status_suffix}"),
     ):
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "process-loop", command], home=tmp_path)
