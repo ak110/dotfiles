@@ -64,11 +64,12 @@ def test_wait_resume_after_notice_output(
                 wait_output, "remember_progress_receipts", Mock(side_effect=OSError("interrupted after stdout"))
             )
         else:
-            interrupted.setattr(wait_journal, "append", Mock(side_effect=OSError("interrupted before the record")))
+            interrupted.setattr(wait_journal.Writer, "flush", Mock(side_effect=OSError("interrupted before the record")))
         with pytest.raises(OSError, match="interrupted"):
             agents_wait.wait_for_result(environment=environment, state_root=tmp_path)
-    assert capsys.readouterr().out.count(body) == (1 if recorded else 0)
+    assert capsys.readouterr().out.count(body) == 1
 
+    # 出力の後・記録の前に止まった通知は失わず、次の待機がもう一度案内する（at-least-onceで許す重複）。  # pyfltr: allow-comment
     assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == (3 if recorded else 0)
     assert capsys.readouterr().out.count(body) == (0 if recorded else 1)
     assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 3

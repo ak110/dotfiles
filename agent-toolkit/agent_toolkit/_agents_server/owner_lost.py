@@ -145,6 +145,7 @@ def peek_stranded_result(
     *,
     state_root: pathlib.Path | None = None,
     roots: list[str] | None = None,
+    deadline: float | None = None,
 ) -> tuple[retained_results.Queued | None, str | None]:
     for root_session_id in _result_roots(session_id, own_root_session_id, state_root, roots=roots):
         payload = retained_results.read_retained_result(root_session_id, session_id, state_root)
@@ -152,7 +153,11 @@ def peek_stranded_result(
             continue
         owner = payload.get("owner_status_file")
         queued, error = retained_results.peek_result(
-            root_session_id, session_id, owner if isinstance(owner, str) and owner else "root.json", state_root=state_root
+            root_session_id,
+            session_id,
+            owner if isinstance(owner, str) and owner else "root.json",
+            state_root=state_root,
+            deadline=deadline,
         )
         if queued is not None or error is not None:
             return queued, error

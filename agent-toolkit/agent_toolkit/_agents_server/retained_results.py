@@ -28,7 +28,7 @@ from agent_toolkit._agents_server.turn_state import TERMINAL_STATUSES
 from agent_toolkit._agents_server.wait_targets import release_wait_target
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.file_lock import acquire_lock, release_lock
+from agent_toolkit._common.file_lock import acquire_lock, acquire_until, release_lock
 from agent_toolkit._common.next_action import ActionableError
 
 type ResultEnd = tuple[int, str]
@@ -47,17 +47,29 @@ def _published(path: pathlib.Path, end: ResultEnd) -> pathlib.Path:
     return published_markers_directory(path.parent, path.stem) / _suffix(end)
 
 
+class Busy(OSError):
+    """待機の期限までに結果のロックを取れなかった。原本は待ち行列に残る。  pyfltr: allow-comment"""
+
+
 @contextlib.contextmanager
-def _locked(path: pathlib.Path, *, blocking: bool = True) -> Generator[None]:
+def _locked(path: pathlib.Path, *, blocking: bool = True, deadline: float | None = None) -> Generator[None]:
+    """`deadline`（`time.monotonic`の時刻）を渡すと、その時刻までに取れなければ`Busy`を送出する。  pyfltr: allow-comment"""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as stream:
         try:
-            acquire_lock(stream, blocking=blocking)
+            if deadline is None:
+                acquire_lock(stream, blocking=blocking)
+            else:
+                acquire_until(stream, deadline, target=str(path))
         except PermissionError as error:
-            if blocking:
+            if blocking and deadline is None:
                 raise
             # Windowsの非ブロック取得は他の所有者がいる場合にEACCESを返す。
             raise BlockingIOError(str(error)) from error
+        except OSError as error:
+            if deadline is None:
+                raise
+            raise Busy(str(error)) from error
         try:
             yield
         finally:
@@ -389,18 +401,29 @@ class Queued:
 
 
 def peek_result(
-    root_session_id: str, session_id: str, owner_status_file: str, *, state_root: pathlib.Path | None = None
+    root_session_id: str,
+    session_id: str,
+    owner_status_file: str,
+    *,
+    state_root: pathlib.Path | None = None,
+    deadline: float | None = None,
 ) -> tuple[Queued | None, str | None]:
-    """所有する最古の結果を待ち行列から消さずに返す。読めない原本は理由を返す。  pyfltr: allow-comment"""
+    """所有する最古の結果を待ち行列から消さずに返す。読めない原本は理由を返す。  pyfltr: allow-comment
+
+    `deadline`までにロックを取れなければ`Busy`を送出する。
+    """
     path = _queue_path(root_session_id, session_id, state_root)
-    with _locked(path.parent / f".{session_id}.claim.lock"):
+    with _locked(path.parent / f".{session_id}.claim.lock", deadline=deadline):
         return _peek(path, root_session_id, owner_status_file, state_root, None, None)
 
 
-def retire_result(queued: Queued, *, collector: str) -> str | None:
-    """案内を記録した結果に回収済みの印を付け、原本が変わっていなければ消す。  pyfltr: allow-comment"""
-    with _locked(queued.source.parent / f".{queued.session_id}.claim.lock"):
-        return _retire(queued, collector)
+def retire_result(queued: Queued, *, collector: str, deadline: float | None = None) -> str | None:
+    """案内を記録した結果に回収済みの印を付け、原本が変わっていなければ消す。  pyfltr: allow-comment
+
+    `deadline`までにロックを取れなければ`Busy`を送出する。残った原本は次の待機が記録の鍵を見て消す。
+    """
+    with _locked(queued.source.parent / f".{queued.session_id}.claim.lock", deadline=deadline):
+        return _retire(queued, collector, deadline=deadline)
 
 
 def _queue_path(root_session_id: str, session_id: str, state_root: pathlib.Path | None) -> pathlib.Path:
@@ -433,9 +456,9 @@ def _peek(
     return Queued(root_session_id, path.stem, owner, *chosen), None
 
 
-def _retire(queued: Queued, collector: str) -> str | None:
+def _retire(queued: Queued, collector: str, *, deadline: float | None = None) -> str | None:
     path = queued.source.parent / f"{queued.session_id}.json"
-    with _locked(path.with_suffix(".publish.lock")):
+    with _locked(path.with_suffix(".publish.lock"), deadline=deadline):
         if (end := queued.end) is not None:
             mark_published(path, end)
         try:
@@ -448,14 +471,24 @@ def _retire(queued: Queued, collector: str) -> str | None:
     return None
 
 
-def requeue_result(root_session_id: str, session_id: str, payload: dict[str, Any], state_root: pathlib.Path | None) -> bool:
+def requeue_result(
+    root_session_id: str,
+    session_id: str,
+    payload: dict[str, Any],
+    state_root: pathlib.Path | None,
+    *,
+    deadline: float | None = None,
+) -> bool:
     """取り出し済みの結果を待ち行列へ戻す。同じ終了が既に待ち行列にあれば戻さず偽を返す。  pyfltr: allow-comment
 
     旧版の待機runの移行（`wait_legacy`）だけが使う。回収済みの印は旧版の取り出しで付いているため見ない。
     """
     end = result_end(payload)
     path = results_directory(root_session_id, state_root) / f"{session_id}.json"
-    with _locked(path.parent / f".{session_id}.claim.lock"), _locked(path.with_suffix(".publish.lock")):
+    with (
+        _locked(path.parent / f".{session_id}.claim.lock", deadline=deadline),
+        _locked(path.with_suffix(".publish.lock"), deadline=deadline),
+    ):
         if end is not None and next(_entries(path, end=end), None) is not None:
             return False
         destination = path.with_suffix(f".{_suffix(end)}.json") if path.exists() and end is not None else path
