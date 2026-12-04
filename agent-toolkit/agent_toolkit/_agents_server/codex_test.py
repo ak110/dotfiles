@@ -90,6 +90,7 @@ async def test_only_start_records_auto_decision(tmp_path, monkeypatch):
     assert latest is not None
     assert latest[0] == now.isoformat()
     assert latest[1].tier == "priority"
+    assert latest[1].automatic is True
     assert await _tier_at(request, ".", subscription=False, now=now) == "default"
     assert codex_fast_mode.latest_start_decision() == latest
 
@@ -260,6 +261,8 @@ async def test_config_changes_apply_to_new_reply_and_restored_turns(
         assert [method for method, _params in client.requests] == ["thread/start", "turn/start"]
         assert all(params["serviceTier"] == tier for _method, params in client.requests)
         assert session.fast_mode is initial
+        recorded = codex_fast_mode.latest_start_decision()
+        assert recorded is not None and recorded[1].automatic is False
         session.status = "completed"
         session.record_turn_completed()
         session.touch()

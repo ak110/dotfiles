@@ -271,9 +271,20 @@ export function createSettingsView({content, navigation, actions}) {
     const running = row.host ? undefined : data("")?.listen?.[key];
     if (running && String(running[0]) !== item.effective) notes.push(`実行中: ${running[0]}（${running[1]}）`);
     if (item.saved !== item.effective) notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${item.source}）`);
+    if (key === "codex_fast_mode" && item.effective === "auto" && (row.host || !sharedWith(key, ""))) {
+      notes.push(codexStartNote(row.host));
+    }
     if (item.error) notes.push(item.error);
     if (item.environment && !row.host && item.storage) notes.push(`保存先: ${item.storage}`);
     return notes;
+  }
+
+  function codexStartNote(host) {
+    const start = data(host)?.codex_fast_start;
+    if (start === undefined) return "起動時判定を確認できません";
+    if (start === null) return "起動時判定の記録なし";
+    const value = start.speed ? `${start.speed}（${start.source}）` : start.source;
+    return `最後の起動時判定: ${value} — ${formatDisplayTime(start.at)}`;
   }
 
   function showNote(row, notes) {
@@ -393,6 +404,13 @@ export function createSettingsView({content, navigation, actions}) {
     const timing = reflection(key, item, data(""));
     if (timing) lines.push(`反映: ${timing}`);
     if (item.environment && item.import_status) lines.push(item.import_status);
+    if (key === "codex_fast_mode" && sharedWith(key, "")) {
+      for (const host of state.names) {
+        if (ready(host) && sharedWith(key, host) && data(host)?.settings?.[key]?.effective === "auto") {
+          lines.push(`${hostLabel(host)}: ${codexStartNote(host)}`);
+        }
+      }
+    }
     record.details.replaceChildren(...lines.map(line => element("p", line)));
   }
 
@@ -919,7 +937,7 @@ export function createSettingsView({content, navigation, actions}) {
       const group = sections.get(control.dataset.group);
       const selected = !searching && available[index] && control.dataset.group === active;
       control.hidden = searching || !available[index];
-      group.hidden = searching ? !group.querySelector(".settings-row:not([hidden])") : !selected;
+      group.hidden = searching ? !group.querySelector(".settings-row:not([hidden], [data-search-excluded])") : !selected;
       if (selected) control.setAttribute("aria-current", "page");
       else control.removeAttribute("aria-current");
     }

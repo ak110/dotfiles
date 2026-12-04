@@ -15,7 +15,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import claude_connection, codex_connection, config_settings, git_sync, usage_refresh
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._common import codex_fast_mode, display_time, state_paths, usage_settings
+from agent_toolkit._common import codex_fast_mode, state_paths, usage_settings
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import (
     _config_file,
@@ -63,8 +63,18 @@ def test_shared_config_reaches_second_clone_and_local_value_wins(tmp_path, monke
     assert config_module.resolve_mutable_setting("review_model") == "claude:sonnet/medium"
 
 
-@pytest.mark.parametrize("source", [None, "current", "previous", "unavailable"])
-def test_config_show_auto_fast_without_app_server(tmp_path, monkeypatch, capsys, source):
+@pytest.mark.parametrize(
+    ("source", "automatic", "result"),
+    [
+        (None, None, None),
+        ("current", True, "高速（今回確認）"),
+        ("previous", True, "高速（直前の成功判定）"),
+        ("unavailable", True, "確認不能"),
+        ("current", False, "明示指定"),
+        ("current", None, "出所の記録なし"),
+    ],
+)
+def test_config_show_auto_fast_without_app_server(tmp_path, monkeypatch, capsys, source, automatic, result):
     def unexpected(*_args, **_kwargs):
         pytest.fail("設定参照でCodex app-serverを起動した")
 
@@ -72,18 +82,27 @@ def test_config_show_auto_fast_without_app_server(tmp_path, monkeypatch, capsys,
     monkeypatch.setattr(config_module.codex_models, "with_app_server", unexpected)
     monkeypatch.setattr(socket.socket, "connect", unexpected)
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    instant = datetime.datetime(2026, 11, 26, tzinfo=datetime.UTC)
     if source is not None:
-        codex_fast_mode.record_start_decision(instant, codex_fast_mode.FastTier("priority", "planType=business", source))
+        decision = codex_fast_mode.FastTier("priority", "planType=business", source, automatic=automatic)
+        metadata = codex_fast_mode.outgoing_metadata(None, decision, record_start=True)
+        params = {}
+        with codex_fast_mode.apply_outgoing_metadata(params, metadata):
+            assert params["serviceTier"] == "priority"
 
     assert _main(tmp_path, "config", "show") == 0
     shown = capsys.readouterr()
     assert "codex_fast_mode auto\n" in shown.out
     expected = "起動時判定の記録なし"
-    if source is not None:
-        label = {"current": "今回確認", "previous": "直前の成功判定", "unavailable": "確認不能"}[source]
-        expected = f"最後の起動時判定 高速（{label}） — {display_time.format_display_time(instant)}、planType=business"
-    assert f"Codex自動速度: {expected}\n" in shown.err
+    start = config_module.settings_snapshot(tmp_path)["codex_fast_start"]
+    if result is not None:
+        expected = f"最後の起動時判定 {result} — "
+        assert isinstance(start, dict)
+        value = f"{start['speed']}（{start['source']}）" if "speed" in start else start["source"]
+        assert value == result
+        assert datetime.datetime.fromisoformat(start["at"]).tzinfo is not None
+    else:
+        assert start is None
+    assert f"Codex自動速度: {expected}" in shown.err
     assert _main(tmp_path, "config", "get", "codex_fast_mode") == 0
     assert capsys.readouterr().out == "auto\n"
 

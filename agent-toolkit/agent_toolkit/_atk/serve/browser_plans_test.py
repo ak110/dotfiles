@@ -391,7 +391,7 @@ class TestPlanOperationTimings:
 
 
 @pytest.mark.timeout(20)
-@pytest.mark.cpu_limit(1.5, reason="複数の長いパスの識別と開閉を2画面幅で確かめる。")
+@pytest.mark.cpu_limit(1.5, reason="複数の長いパスの識別・開閉と、幅ごとの見出しの収まりを確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     screen_harness: _ScreenHarness,
@@ -453,6 +453,15 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     expect = playwright.async_api.expect
     await expect(headers.nth(0)).to_have_text("指摘内容")
     await expect(headers.nth(1)).to_have_text("対応内容")
+    for label, maximum in (("指摘レベル", 1), ("ラウンド", 1), ("implementation-review", 2)):
+        line_count = await review.get_by_text(label, exact=True).first.evaluate(
+            """cell => {
+                const text = new Range();
+                text.selectNodeContents(cell);
+                return new Set(Array.from(text.getClientRects(), rect => rect.top)).size;
+            }"""
+        )
+        assert line_count <= maximum, label
     widths = await review.evaluate(
         """region => {
             const cells = [...region.querySelectorAll("th")];
@@ -462,6 +471,23 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     )
     assert widths["full"] == widths["visible"]
     assert min(widths["columns"][:2]) > max(widths["columns"][2:])
+    short_headers = review.get_by_role("columnheader", name=re.compile("指摘レベル|ラウンド"))
+    for width in (1280, 1024, 768, 767, 320):
+        await harness.page.set_viewport_size({"width": width, "height": 900})
+        await expect(short_headers).to_have_count(2)
+        overflow = await short_headers.evaluate_all(
+            """cells => cells.flatMap(cell => {
+                const range = new Range();
+                range.selectNodeContents(cell);
+                const bounds = cell.getBoundingClientRect();
+                return [...range.getClientRects()].filter(rect =>
+                    rect.left < bounds.left - 1 || rect.right > bounds.right + 1).map(rect => ({
+                        label: cell.textContent, outside: Math.max(bounds.left - rect.left, rect.right - bounds.right),
+                    }));
+            })"""
+        )
+        assert not overflow, (width, overflow)
+    await harness.page.set_viewport_size({"width": 1280, "height": 900})
     path = review.locator(".review-path").first
     await expect(path.locator("summary")).to_have_text(re.compile(r"actions\.py:1$"))
     await expect(path.locator("div")).to_be_hidden()
