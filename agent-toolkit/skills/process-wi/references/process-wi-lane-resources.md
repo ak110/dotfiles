@@ -55,8 +55,9 @@
    常駐の統括がこの入口でレーンを作ると、公開系統とupstreamが一致する統合先と選定原本を既存の巡回状態へ登録する。
    同じ巡回の交代とレーン回収後も参照できる。
    作成側が統合先のチェックアウト中のbranchを解決するため、`--repo` と `--base-branch` は併用しない。
-   巡回の新規配置は、初回候補数か最新の追加配分の対象数から得た上限を使う。
-   既存worktreeの引き継ぎに上限は適用せず、新規作成に必要な現行の選定情報が無ければ作り直す。
+   巡回の新規配置は`agent-toolkit:process-wi/references/process-wi-selection-estimates.md`「初回配分の算定根拠」の上限を使う。
+   既存worktreeの引き継ぎに上限は適用しない。
+   現形式の保存済み原本に不良があれば`agent-toolkit:process-wi/references/process-wi-selection-format.md`「選定結果の書式」に従う。
    上限内に空きが無ければ `atk lane delete --list` の保持理由を確認し、回収できる資源を先に回収する。
    現在のチェックアウトとは別のbranchを基点にする巡回外の操作では、従来の `--repo` と `--base-branch` を使う。
    作成先は主作業ツリー配下の`.claude/worktrees/process-wi-<レーン識別子>`に固定される。
