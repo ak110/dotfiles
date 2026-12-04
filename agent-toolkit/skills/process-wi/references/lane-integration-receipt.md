@@ -10,7 +10,7 @@
 ```
 
 <!-- input-contract:lane-integration:start -->
-<!-- 生成元: skills/delegate/roles/lane-integration.subagent.mdのrequired_inputs・optional_inputs。手動編集しない。 -->
+<!-- 生成元: skills/delegate/roles/lane-integration.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 この担当は`start`で起動せず、起動中の`exec`の担当の同じthreadへ`send_message`の`instruction: 統合開始`で入力を送る。
 入力の定義はこの契約と`exec`の役割文書の継続`統合開始`の宣言が所有し、形式の確認は`send_message`に任せる。
 起動の準備で`<役割名>.subagent.md`の本文は読まず、以下の入力だけを`extra_params`に渡す。
@@ -18,6 +18,9 @@
 
 - 必須入力名: `統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`
 - 任意入力名: `完成条件証拠`、`プロジェクト固有の公開後の操作の順序`
+
+- 定型の継続指示（`send_message`）:
+  - この役割自身への定型の継続指示はない。
 
 <!-- input-contract:lane-integration:end -->
 

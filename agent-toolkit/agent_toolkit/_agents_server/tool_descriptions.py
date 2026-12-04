@@ -92,10 +92,12 @@ SEND_MESSAGE_TIMEOUT_DESCRIPTION = parameter_description(
 
 SEND_MESSAGE_INSTRUCTION_DESCRIPTION = parameter_description(
     "役割文書が宣言する定型継続指示。extra_paramsと組み合わせ、promptと排他的に指定する。任意の説明はsupplementに置く。"
+    "指示名は委譲元向け文書の入力契約か`delegation-prompt`の`kind=inputs`で確認する。"
 )
 
 SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION = parameter_description(
     'instructionの宣言済み入力だけを渡す。例: instruction=再レビューせよ、extra_params={"round":"2"}。'
+    "入力名は委譲元向け文書の入力契約か`delegation-prompt`の`kind=inputs`で確認する。"
 )
 
 SEND_MESSAGE_MESSAGE_DESCRIPTION = parameter_description(
@@ -180,6 +182,7 @@ SUBAGENT_MD_PATH_DESCRIPTION = parameter_description(
 EXTRA_PARAMS_DESCRIPTION = parameter_description(
     "taskだけで受理し、他のmodeでは指定しない。省略時は入力なしとして扱う。"
     "役割文書が宣言する入力名をキー、実行時の値を文字列で渡す。"
+    "入力名は委譲元向け文書の入力契約か`delegation-prompt`の`kind=inputs`で確認する。"
     "サーバーが宣言された入力名と必須値を確認し、必須入力の欠落と宣言外の入力名を含む場合は委譲先を起動しない。"
     "待機と再開の方針はサーバーが委譲先へ配送する。"
     "必須入力の`引き継ぎ記録先`を省略した場合は、サーバーが委譲元のセッションのmanaged-tempの直下に`（新規）`の記録先を用意し、"

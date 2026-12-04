@@ -541,6 +541,10 @@ def task_document_inputs(subagent_md_path: str) -> dict[str, Any]:
         "required_inputs": declaration.required,
         "optional_inputs": declaration.optional,
         "required_inputs_when": [{"when": dict(entry.when), "inputs": entry.inputs} for entry in declaration.required_when],
+        "continuations": [
+            {"instruction": item.instruction, "required_inputs": item.required, "optional_inputs": item.optional}
+            for item in declaration.continuations
+        ],
         "input_contracts": [{"path": str(path), "section": section} for path, section in resolve_input_contracts(document)],
     }
 
