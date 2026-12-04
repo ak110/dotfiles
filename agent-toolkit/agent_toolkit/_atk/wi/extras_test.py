@@ -22,6 +22,7 @@ from agent_toolkit._testing.git_fakes import (
 
 # pylint: disable-next=wrong-import-position,import-error
 from agent_toolkit._testing.git_fakes import make_git_remote_fake as _make_git_remote_fake  # noqa: E402
+from agent_toolkit._testing.wi_entry_files import HELD_LEASE  # noqa: E402  # pylint: disable=wrong-import-position
 from agent_toolkit.atk_test import (  # noqa: E402  # pylint: disable=wrong-import-position
     _FIXED_DT,
     _FIXED_TIMESTAMP,
@@ -245,7 +246,7 @@ def _write_processing_file(
     processing_dir.mkdir(parents=True, exist_ok=True)
     path = processing_dir / filename
     path.write_text(
-        f"---\nstate: processing\ntype: awi\ntarget_repo: {target_repo}\n---\n\n{body}\n",
+        f"---\nstate: processing\n{HELD_LEASE}type: awi\ntarget_repo: {target_repo}\n---\n\n{body}\n",
         encoding="utf-8",
     )
     return path

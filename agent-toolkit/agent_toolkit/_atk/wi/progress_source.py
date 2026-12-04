@@ -4,7 +4,6 @@ import fnmatch
 import io
 import os
 import pathlib
-import re
 import subprocess
 from collections.abc import Iterator
 
@@ -105,41 +104,3 @@ def committed_entries(notes: pathlib.Path) -> tuple[str, tuple[EntryRecord, ...]
         branch = _saved_branch(notes)
         revision = _run(notes, ["rev-parse", "--verify", f"{branch}^{{commit}}"]).decode("ascii").strip()
         return revision, tuple(_read_entries(notes, revision))
-
-
-def matches_processing_claim(notes: pathlib.Path, path: pathlib.Path, text: str, revision: str, expected: str) -> bool:
-    frontmatter, boundary, _ = text.removeprefix("---\n").partition("\n---\n")
-    if not text.startswith("---\n") or not boundary:
-        return False
-    lines = [number for number, line in enumerate(frontmatter.split("\n"), 2) if line.rstrip() == "state: processing"]
-    if len(lines) != 1:
-        return False
-    number = lines[0]
-    try:
-        # 本文だけの編集を除き、現在のprocessingを成立させたcommitを解決済みのコミットからたどる。  # pyfltr: allow-comment
-        blamed = _run(
-            notes,
-            [
-                "blame",
-                "--first-parent",
-                "--ignore-revs-file",
-                "",
-                "--line-porcelain",
-                "-L",
-                f"{number},{number}",
-                revision,
-                "--",
-                path.relative_to(notes).as_posix(),
-            ],
-        )
-        origin = blamed.partition(b" ")[0]
-        if not re.fullmatch(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?", origin):
-            return False
-        claim = (
-            _run(notes, ["show", "-s", "--format=%(trailers:key=WI-Claim,valueonly)", origin.decode("ascii"), "--"])
-            .decode("ascii")
-            .strip()
-        )
-    except OSError, ValueError, subprocess.SubprocessError:
-        return False
-    return claim == expected

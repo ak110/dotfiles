@@ -12,6 +12,7 @@ from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi import legacy as legacy_module
 from agent_toolkit._atk.wi.layout import entry_path, entry_state_of
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing.wi_entry_files import HELD_LEASE
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
 from agent_toolkit.atk_test import _GitCall, _make_subprocess_fake, _setup_notes, _write_awi_file
 
@@ -230,7 +231,10 @@ class TestLegacyReservationMigration:
     ) -> None:
         notes = _setup_notes(tmp_path)
         path = _write_awi_file(notes, "user.md", body="ユーザー本文")
-        path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8")
+        path.write_text(
+            path.read_text(encoding="utf-8").replace("state: inbox", f"state: processing\n{HELD_LEASE}".rstrip("\n")),
+            encoding="utf-8",
+        )
         original = path.read_text(encoding="utf-8").replace(
             "type: awi\n",
             "type: awi\nreservation: {owner: user, purpose: custom}\ntarget_commit_history: [custom]\n",

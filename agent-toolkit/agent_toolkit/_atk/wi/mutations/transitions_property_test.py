@@ -129,8 +129,6 @@ def test_bulk_actor_cooldown_and_repeat_contract(monkeypatch: pytest.MonkeyPatch
     notes = _setup_notes(tmp_path)
     first = _write_awi_file(notes, "first.md")
     second = _write_awi_file(notes, "second.md")
-    first_body = first.read_text(encoding="utf-8")
-    second_body = second.read_text(encoding="utf-8")
     assert mutation_transitions.transition_entries(
         notes,
         action="start-processing",
@@ -138,6 +136,9 @@ def test_bulk_actor_cooldown_and_repeat_contract(monkeypatch: pytest.MonkeyPatch
         now=_NOW,
         storage=_wi_sync.Storage(local_only=True),
     ) == [first.name, second.name]
+    first_held = first.read_text(encoding="utf-8")
+    second_held = second.read_text(encoding="utf-8")
+    assert "state: processing\n" in first_held and "lease:\n" in first_held
 
     processing = first
     with pytest.raises(_wi_web_input.WebInputError):
@@ -149,7 +150,7 @@ def test_bulk_actor_cooldown_and_repeat_contract(monkeypatch: pytest.MonkeyPatch
             actor_is_agent=True,
             storage=_wi_sync.Storage(local_only=True),
         )
-    assert processing.read_text(encoding="utf-8") == first_body.replace("state: inbox", "state: processing")
+    assert processing.read_text(encoding="utf-8") == first_held
 
     mutation_transitions.transition_entries(
         notes,
@@ -161,7 +162,8 @@ def test_bulk_actor_cooldown_and_repeat_contract(monkeypatch: pytest.MonkeyPatch
     )
     returned = first
     assert "cooldown_until: '2026-10-08T00:00:00+00:00'" in returned.read_text(encoding="utf-8")
-    assert second.read_text(encoding="utf-8") == second_body.replace("state: inbox", "state: processing")
+    assert "lease:" not in returned.read_text(encoding="utf-8")
+    assert second.read_text(encoding="utf-8") == second_held
 
     snapshot = returned.read_bytes()
     with pytest.raises(SystemExit):
