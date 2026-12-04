@@ -5,16 +5,23 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+<<<<<<< HEAD
 import subprocess
 import sys
 import time
+=======
+>>>>>>> overhaul/s2-state
 
 import pytest
 
 from agent_toolkit._atk import run_skill
 from agent_toolkit._atk.loop import judgments, model
+<<<<<<< HEAD
 from agent_toolkit._common import process_tree
 from agent_toolkit._testing import git_repository
+=======
+from agent_toolkit._testing import loop_support
+>>>>>>> overhaul/s2-state
 from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run
 
@@ -24,18 +31,7 @@ _ACCEPT = json.dumps({"verdict": "accept", "reasons": ["完成条件ごとに確
 
 
 def _accept_input(judgment_id: str = "accept-lane-01-1") -> str:
-    judgments.write_input(
-        model.AcceptInput(
-            judgment_id=judgment_id,
-            kind="accept",
-            created_at=time.time(),
-            stage="integration",
-            lane={"lane_id": "lane-01"},
-            report={"phase": "integration_ready"},
-            diff_stat="1 file changed",
-            checks={"head_matches": True},
-        )
-    )
+    judgments.write_input(loop_support.accept_input(judgment_id, stage="integration"))
     return judgment_id
 
 

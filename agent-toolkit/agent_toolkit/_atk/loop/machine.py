@@ -1,0 +1,591 @@
+"""常駐スケジューラーの状態機械。時計と外部の観測を引数で受け取る純関数だけを置く。  pyfltr: allow-comment
+
+`step`はイベント1件を畳み込み、次の状態と新しく生じた作用を返す。作用は状態の`outbox`へ積み、
+実行の開始と終了もイベントとして畳み込むので、どの時点で落ちても記録から同じ状態へ戻る。
+`due`は観測と時計から、追記すべきイベントを冪等キーと組で返す。
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime
+import re
+import typing
+from collections.abc import Callable, Sequence
+from typing import Any, cast
+
+import pydantic
+
+from agent_toolkit._atk.loop import model as m
+
+PHASE_LIMIT_SECONDS = 3 * 3600
+SELECT_INTERVAL_SECONDS = 3600
+ATTEMPTS = 2
+COMMENT_SLOTS = 2
+_RECENT = 50
+_NOTICE_KINDS = frozenset({"publish", "publication_check", "release_check", "version_mismatch"})
+_TRIGGER_KINDS = frozenset({"new_work", "merge"})
+
+
+@dataclasses.dataclass(frozen=True)
+class Transition:
+    state: m.LoopState
+    effects: tuple[m.Effect, ...]
+
+
+def step(state: m.LoopState, event: m.Event) -> Transition:
+    work = _Work(state.model_copy(update={"last_seq": event.seq}), event)
+    _HANDLERS[event.body.kind](work, event.body)
+    work.settle()
+    return Transition(work.state, tuple(work.effects))
+
+
+def due(state: m.LoopState, now: float, observed: m.Observed | None, *, report_interval: float) -> list[tuple[str, Any]]:
+    events: list[tuple[str, Any]] = []
+    if observed is not None:
+        if observed.queue != state.queue or _notices(observed).keys() != state.notices.keys():
+            events.append((f"observed:{state.last_seq}", observed))
+        seen = set(state.seen_triggers)
+        if state.queue is not None:
+            before = {row.file for row in state.queue.ready()}
+            events.extend(
+                (f"trigger:new_work:{row.file}:{state.last_seq}", m.TriggerObserved(item=_new_work(row)))
+                for row in observed.queue.ready()
+                if row.file not in before and f"new_work:{row.file}" not in seen
+            )
+        events.extend(
+            (f"trigger:{item.id}:{state.last_seq}", m.TriggerObserved(item=item))
+            for item in _trigger_items(observed)
+            if item.id not in seen
+        )
+    if state.mode != "stopped" and now - state.last_report_at >= report_interval:
+        report_id = report_id_at(now)
+        events.append((f"report:{report_id}", m.ClockTick(purpose="report", subject=report_id)))
+    if state.mode == "running" and not state.selection_paused and now - state.last_select_at >= SELECT_INTERVAL_SECONDS:
+        events.append((f"select:{int(now // SELECT_INTERVAL_SECONDS)}", m.ClockTick(purpose="select")))
+    events.extend(
+        (f"overdue:{lane.lane_id}:{lane.phase_since}", m.ClockTick(purpose="overdue", subject=lane.lane_id))
+        for lane in state.lanes.values()
+        if lane.phase in m.WORKING_PHASES and not lane.overdue_judged and now - lane.phase_since > PHASE_LIMIT_SECONDS
+    )
+    return events
+
+
+def report_id_at(now: float) -> str:
+    return "r-" + datetime.datetime.fromtimestamp(now).astimezone().strftime("%Y%m%d-%H%M")
+
+
+def summary(state: m.LoopState) -> m.StateSummary:
+    return m.StateSummary(
+        mode=state.mode,
+        selection_paused=state.selection_paused,
+        lanes=[lane_line(lane) for lane in state.lanes.values()],
+        capacity=state.capacity,
+        ready_in_queue=len(state.queue.ready()) if state.queue else 0,
+        pending_requests=len(state.requests),
+    )
+
+
+def lane_line(lane: m.Lane) -> m.LaneLine:
+    return m.LaneLine(
+        lane_id=lane.lane_id, repo=lane.repo, phase=lane.phase, since=lane.phase_since, wis=lane.wis, attempts=lane.attempts
+    )
+
+
+def machine_checks(report: m.LaneReport, facts: m.ReportFacts) -> m.MachineChecks:
+    return m.MachineChecks(
+        head_is_tip=facts.head_is_tip,
+        review_passed=report.review is not None and report.review.verdict == "pass",
+        review_matches_head=report.review is not None and report.review.head == report.head,
+        verification_passed=report.verification is not None and report.verification.passed,
+    )
+
+
+def _notices(observed: m.Observed) -> dict[str, m.Item]:
+    return {item.id: item for item in observed.items if item.kind in _NOTICE_KINDS}
+
+
+def _trigger_items(observed: m.Observed) -> tuple[m.Item, ...]:
+    return tuple(item for item in observed.items if item.kind in _TRIGGER_KINDS)
+
+
+def _new_work(row: m.QueueRow) -> m.Item:
+    return m.Item(id=f"new_work:{row.file}", kind="new_work", target=row.repo, text=row.summary)
+
+
+def _slug(value: str) -> str:
+    return re.sub(r"[^a-z0-9-]+", "-", value.lower()).strip("-")[:40] or "x"
+
+
+class _Work:
+    def __init__(self, state: m.LoopState, event: m.Event) -> None:
+        self.state = state
+        self.event = event
+        self.now = event.at
+        self.effects: list[m.Effect] = []
+
+    def update(self, **fields: object) -> None:
+        self.state = self.state.model_copy(update=fields)
+
+    def effect_id(self) -> str:
+        return f"{self.event.seq}-{len(self.effects) + 1}"
+
+    def emit(self, factory: Callable[[str], m.Effect]) -> None:
+        effect = factory(self.effect_id())
+        self.effects.append(effect)
+        self.update(outbox={**self.state.outbox, effect.effect_id: effect})
+
+    def put_lane(self, lane: m.Lane) -> None:
+        self.update(lanes={**self.state.lanes, lane.lane_id: lane})
+
+    def move(self, lane: m.Lane, phase: m.LanePhase, **fields: object) -> m.Lane:
+        moved = lane.model_copy(
+            update={"phase": phase, "phase_since": self.now, "attempts": 0, "overdue_judged": False, **fields}
+        )
+        self.put_lane(moved)
+        return moved
+
+    def selectable(self) -> bool:
+        return self.state.mode == "running" and not self.state.selection_paused
+
+    def create_lane(self, repo: str, wis: Sequence[str]) -> None:
+        lane_id = f"lane-{self.state.next_lane:02d}"
+        self.update(next_lane=self.state.next_lane + 1)
+        lane = m.Lane(
+            lane_id=lane_id,
+            repo=repo,
+            wis=tuple(wis),
+            phase=m.LanePhase.LAUNCHING,
+            phase_since=self.now,
+            created_at=self.now,
+        )
+        self.put_lane(lane)
+        self.emit(lambda effect_id: m.AcquireLease(effect_id=effect_id, lane_id=lane_id, wis=lane.wis))
+
+    def close(self, lane: m.Lane, outcome: str) -> None:
+        self.move(lane, m.LanePhase.CLOSING, accepted=False)
+        self.emit(lambda effect_id: m.StopWorker(effect_id=effect_id, lane_id=lane.lane_id))
+        self.emit(lambda effect_id: m.FinishLane(effect_id=effect_id, lane_id=lane.lane_id, outcome=cast(Any, outcome)))
+        self.update(escalations={key: line for key, line in self.state.escalations.items() if line.lane_id != lane.lane_id})
+
+    def send(self, lane: m.Lane, verb: str, text: str) -> None:
+        self.emit(lambda effect_id: m.SendToLane(effect_id=effect_id, lane_id=lane.lane_id, verb=cast(Any, verb), text=text))
+
+    def judge(self, kind: m.JudgmentKind, subject: str, build: Callable[[str], Any], *, attempt: int = 1) -> None:
+        judgment_id = f"{kind}-{_slug(subject)}-{self.event.seq}-{attempt}"
+        source = build(judgment_id)
+        pending = m.PendingJudgment(
+            judgment_id=judgment_id, kind=kind, subject=subject, attempt=attempt, started_at=self.now, input=source
+        )
+        self.update(judgments={**self.state.judgments, judgment_id: pending})
+        self.emit(lambda effect_id: m.StartJudgment(effect_id=effect_id, attempt=attempt, input=source))
+
+    def rejudge(self, pending: m.PendingJudgment) -> None:
+        def build(judgment_id: str) -> Any:
+            return pending.input.model_copy(update={"judgment_id": judgment_id, "created_at": self.now})
+
+        self.judge(pending.kind, pending.subject, build, attempt=pending.attempt + 1)
+
+    def escalate(self, lane: m.Lane | None, problem: str, detail: str) -> None:
+        state = summary(self.state)
+        attempts = lane.attempts if lane else 0
+
+        def build(judgment_id: str) -> m.EscalateInput:
+            return m.EscalateInput(
+                judgment_id=judgment_id,
+                created_at=self.now,
+                kind="escalate",
+                problem=m.EscalateProblem(
+                    kind=problem, lane_id=lane.lane_id if lane else None, detail=detail[:2000] or problem, attempts=attempts
+                ),
+                state=state,
+            )
+
+        self.judge("escalate", lane.lane_id if lane else "loop", build)
+
+    def stall(self, lane: m.Lane, problem: str, detail: str) -> None:
+        resume = lane.resume_phase if lane.phase is m.LanePhase.ESCALATED else lane.phase
+        moved = self.move(lane, m.LanePhase.ESCALATED, resume_phase=resume, attempts=lane.attempts)
+        self.escalate(moved, problem, detail)
+
+    def ask_user(self, lane: m.Lane | None, question: str) -> None:
+        if lane is not None and lane.phase is not m.LanePhase.ESCALATED:
+            lane = self.move(lane, m.LanePhase.ESCALATED, resume_phase=lane.phase)
+        escalation_id = f"esc-{lane.lane_id if lane else 'loop'}-{self.event.seq}"
+        line = m.EscalationLine(
+            escalation_id=escalation_id, lane_id=lane.lane_id if lane else None, question=question, at=self.now
+        )
+        self.update(escalations={**self.state.escalations, escalation_id: line})
+        self.publish("escalation", f"{report_id_at(self.now)}-{_slug(escalation_id)}")
+
+    def publish(self, kind: str, report_id: str) -> None:
+        since = self.state.last_report_at or self.state.started_at
+        self.emit(
+            lambda effect_id: m.PublishReport(
+                effect_id=effect_id, report_id=report_id, report_kind=cast(Any, kind), since=since, at=self.now
+            )
+        )
+        title = {"periodic": "process-loopの進捗報告", "escalation": "process-loopが判断を求めている"}.get(
+            kind, "process-loopが停止した"
+        )
+        self.emit(lambda effect_id: m.Notify(effect_id=effect_id, report_id=report_id, title=title))
+        if kind == "periodic":
+            self.update(last_report_at=self.now)
+
+    def respond(self, request_id: str, status: str, text: str, judgment_id: str | None = None) -> None:
+        response = m.Response(request_id=request_id, at=self.now, status=cast(Any, status), text=text, judgment_id=judgment_id)
+        self.emit(lambda effect_id: m.WriteResponse(effect_id=effect_id, response=response))
+        self.update(requests={key: value for key, value in self.state.requests.items() if key != request_id})
+
+    def decide(self, pending: m.PendingJudgment, outcome: str, text: str) -> None:
+        line = m.DecisionLine(
+            judgment_id=pending.judgment_id, kind=pending.kind, outcome=outcome, summary=text[:800], at=self.now
+        )
+        self.update(recent_decisions=(*self.state.recent_decisions, line)[-_RECENT:])
+
+    def maybe_select(self) -> None:
+        state = self.state
+        if not self.selectable() or state.free() <= 0 or any(j.kind == "select" for j in state.judgments.values()):
+            return
+        taken = {wi for lane in state.lanes.values() for wi in lane.wis}
+        queue = [row for row in (state.queue.ready() if state.queue else ()) if row.file not in taken]
+        if not queue:
+            return
+        self.update(last_select_at=self.now)
+        lanes = [lane_line(lane) for lane in state.lanes.values()]
+        decisions = list(state.recent_decisions[-10:])
+
+        def build(judgment_id: str) -> m.SelectInput:
+            return m.SelectInput(
+                judgment_id=judgment_id,
+                created_at=self.now,
+                kind="select",
+                queue=queue,
+                lanes=lanes,
+                free=state.free(),
+                qcd=state.capacity,
+                recent_decisions=decisions,
+            )
+
+        self.judge("select", "all", build)
+
+    def accept(self, lane: m.Lane, stage: str, checks: m.MachineChecks | None) -> None:
+        report = lane.last_report
+        if report is None:
+            return
+        line = lane_line(lane)
+
+        def build(judgment_id: str) -> m.AcceptInput:
+            return m.AcceptInput(
+                judgment_id=judgment_id,
+                created_at=self.now,
+                kind="accept",
+                stage=cast(Any, stage),
+                lane=line,
+                report=report,
+                diff_stat="",
+                checks=checks,
+                plan_files=list(report.plan_files),
+                review_records=[report.review.record] if report.review else [],
+            )
+
+        self.judge("accept", lane.lane_id, build)
+
+    def start_comments(self) -> None:
+        running = {j.subject for j in self.state.judgments.values() if j.kind == "comment"}
+        waiting = sorted(
+            (r for r in self.state.requests.values() if r.request_id not in running),
+            key=lambda r: (not r.urgent, r.at),
+        )
+        state = summary(self.state)
+        for request in waiting[: max(0, COMMENT_SLOTS - len(running))]:
+
+            def build(judgment_id: str, request: m.Request = request) -> m.CommentInput:
+                return m.CommentInput(
+                    judgment_id=judgment_id,
+                    created_at=self.now,
+                    kind="comment",
+                    request=request,
+                    report=None,
+                    state=state,
+                    allowed_actions=list(typing.get_args(m.ActionKind)),
+                )
+
+            self.judge("comment", request.request_id, build)
+
+    def settle(self) -> None:
+        lanes = self.state.lanes.values()
+        busy = {lane.repo for lane in lanes if lane.phase is m.LanePhase.INTEGRATING}
+        waiting = sorted((lane for lane in lanes if lane.accepted), key=lambda lane: lane.phase_since)
+        for lane in waiting:
+            if lane.repo not in busy:
+                busy.add(lane.repo)
+                self.send(self.move(lane, m.LanePhase.INTEGRATING, accepted=False), "統合許可", "統合を許可する")
+        self.start_comments()
+        if self.state.mode == "draining" and not any(
+            lane.phase in (m.LanePhase.INTEGRATING, m.LanePhase.CLOSING) for lane in lanes
+        ):
+            self.update(mode="stopped")
+            self.publish("stopped", f"{report_id_at(self.now)}-stopped")
+
+
+def _run_started(work: _Work, body: m.RunStarted) -> None:
+    work.update(
+        scheduler_id=work.state.scheduler_id or body.scheduler_id,
+        mode="running" if work.state.mode == "stopped" else work.state.mode,
+        started_at=work.state.started_at or work.now,
+        selection_paused=not body.selection,
+    )
+
+
+def _observed(work: _Work, body: m.Observed) -> None:
+    current = {item.id for item in body.items} | {f"new_work:{row.file}" for row in body.queue.ready()}
+    work.update(
+        queue=body.queue,
+        notices=_notices(body),
+        seen_triggers=tuple(sorted(set(work.state.seen_triggers) & current)),
+    )
+
+
+def _trigger(work: _Work, body: m.TriggerObserved) -> None:
+    work.update(seen_triggers=tuple(sorted({*work.state.seen_triggers, body.item.id})))
+    if body.item.kind == "merge" and work.selectable():
+        name = body.item.id.removeprefix("merge:")
+        if not any(name in lane.wis for lane in work.state.lanes.values()):
+            work.create_lane(body.item.target, (name,))
+    elif body.item.kind == "new_work":
+        work.maybe_select()
+
+
+def _clock(work: _Work, body: m.ClockTick) -> None:
+    if body.purpose == "report":
+        work.publish("periodic", body.subject)
+    elif body.purpose == "select":
+        work.update(last_select_at=work.now)
+        work.maybe_select()
+    elif (lane := work.state.lanes.get(body.subject)) and lane.phase in m.WORKING_PHASES and not lane.overdue_judged:
+        work.put_lane(lane.model_copy(update={"overdue_judged": True}))
+        work.escalate(lane, "overdue", f"{lane.phase}の相に{int((work.now - lane.phase_since) // 60)}分とどまっている")
+
+
+def _request(work: _Work, body: m.RequestReceived) -> None:
+    request = body.request
+    if request.kind == "abort":
+        if work.state.mode == "running":
+            work.update(mode="draining")
+        work.respond(request.request_id, "handled", "新しい選定を止め、統合中のレーンと公開の終了を待って停止する")
+    elif request.kind == "abort_cancel":
+        if work.state.mode == "draining":
+            work.update(mode="running")
+            work.respond(request.request_id, "handled", "中断を取り消し、巡回を続ける")
+        else:
+            work.respond(request.request_id, "rejected", "中断の要求中ではないため、取り消すものが無い")
+    else:
+        work.update(requests={**work.state.requests, request.request_id: request})
+
+
+def _lane_report(work: _Work, body: m.LaneReported) -> None:
+    lane = work.state.lanes.get(body.lane_id)
+    report = body.report
+    if lane is None or report.lane_id != lane.lane_id:
+        return
+    if report.phase == "blocked" and lane.phase in m.WORKING_PHASES:
+        lane = lane.model_copy(update={"last_report": report})
+        blocker = report.blocker
+        work.stall(lane, blocker.kind if blocker else "blocked", blocker.detail if blocker else report.summary)
+    elif report.phase == "plan_ready" and lane.phase is m.LanePhase.PLANNING:
+        work.accept(work.move(lane, m.LanePhase.PLAN_REVIEW, last_report=report), "plan", None)
+    elif report.phase == "integration_ready" and lane.phase is m.LanePhase.IMPLEMENTING:
+        checks = machine_checks(report, body.facts)
+        if checks.passed():
+            work.accept(work.move(lane, m.LanePhase.INTEGRATION_REVIEW, last_report=report), "integration", checks)
+        else:
+            work.put_lane(lane.model_copy(update={"last_report": report}))
+            missing = [name for name, ok in checks.model_dump().items() if not ok]
+            work.send(lane, "報告の不足", "統合準備の報告が機械検査に通らない: " + "、".join(missing))
+    elif report.phase == "integrated" and lane.phase is m.LanePhase.INTEGRATING:
+        if body.facts.integrated_contained:
+            work.close(lane.model_copy(update={"last_report": report}), "adopted")
+        else:
+            work.send(lane, "報告の不足", "統合先がintegrated_headを含まない")
+
+
+def _lane_session(work: _Work, body: m.LaneSessionEnded) -> None:
+    lane = work.state.lanes.get(body.lane_id)
+    if lane is None or lane.phase not in m.WORKING_PHASES or lane.session_id != body.session_id:
+        return
+    if lane.attempts >= ATTEMPTS:
+        work.stall(lane, "session_ended", f"担当の会話が報告なしに{lane.attempts + 1}回終了した")
+        return
+    work.put_lane(lane.model_copy(update={"attempts": lane.attempts + 1}))
+    if body.terminal:
+        work.emit(lambda effect_id: m.StartWorker(effect_id=effect_id, lane_id=lane.lane_id, handoff_from=body.session_id))
+    else:
+        work.send(lane, "続行", "報告がまだ無い。相の作業を続け、区切りで報告する")
+
+
+def _judgment(work: _Work, body: m.JudgmentFinished) -> None:
+    pending = work.state.judgments.get(body.judgment_id)
+    if pending is None:
+        return
+    work.update(judgments={key: value for key, value in work.state.judgments.items() if key != body.judgment_id})
+    result = None
+    detail = body.detail
+    if body.outcome == "ok":
+        try:
+            result = m.RESULT_TYPES[pending.kind].model_validate(body.result, context={"input": pending.input})
+        except pydantic.ValidationError as error:
+            detail = str(error)[:800]
+    if result is None:
+        _judgment_failed(work, pending, detail or body.outcome)
+        return
+    _RESULT_HANDLERS[pending.kind](work, pending, result)
+
+
+def _judgment_failed(work: _Work, pending: m.PendingJudgment, detail: str) -> None:
+    work.decide(pending, "failed", detail)
+    if pending.attempt < ATTEMPTS:
+        work.rejudge(pending)
+        return
+    if pending.kind == "comment":
+        work.respond(pending.subject, "failed", f"判断が2回失敗した: {detail[:300]}", pending.judgment_id)
+        return
+    lane = work.state.lanes.get(pending.subject)
+    work.ask_user(lane, f"判断{pending.kind}が2回失敗した: {detail[:300]}")
+
+
+def _select_result(work: _Work, pending: m.PendingJudgment, result: Any) -> None:
+    work.decide(pending, "ok", result.summary)
+    taken = {wi for lane in work.state.lanes.values() for wi in lane.wis}
+    for allocation in result.allocations[: work.state.free()]:
+        wis = [wi for wi in allocation.wis if wi not in taken]
+        if wis and work.selectable():
+            taken.update(wis)
+            work.create_lane(allocation.repo, wis)
+
+
+def _accept_result(work: _Work, pending: m.PendingJudgment, result: Any) -> None:
+    work.decide(pending, result.verdict, "；".join(result.reasons))
+    lane = work.state.lanes.get(pending.subject)
+    if lane is None or lane.phase not in m.REVIEW_PHASES:
+        return
+    plan = lane.phase is m.LanePhase.PLAN_REVIEW
+    if result.verdict == "accept":
+        if plan:
+            work.send(work.move(lane, m.LanePhase.IMPLEMENTING), "実装開始", "計画を検収した。実装を始める")
+        else:
+            work.put_lane(lane.model_copy(update={"accepted": True}))
+    elif result.verdict == "revise":
+        phase = m.LanePhase.PLANNING if plan else m.LanePhase.IMPLEMENTING
+        work.send(work.move(lane, phase), "レビュー指摘の対応をせよ", result.message)
+    elif result.verdict == "abandon":
+        work.close(lane, "returned")
+    else:
+        work.ask_user(lane, result.question)
+
+
+def _escalate_result(work: _Work, pending: m.PendingJudgment, result: Any) -> None:
+    work.decide(pending, result.action, result.reason)
+    lane = work.state.lanes.get(pending.subject)
+    if result.action == "ask_user":
+        work.ask_user(lane, result.question)
+    elif lane is None:
+        return
+    elif result.action == "abandon_lane":
+        work.close(lane, "returned")
+    elif lane.phase is m.LanePhase.ESCALATED and lane.resume_phase is not None:
+        _resume(work, lane, lane.resume_phase)
+
+
+def _resume(work: _Work, lane: m.Lane, phase: m.LanePhase) -> None:
+    resumed = work.move(lane, phase, resume_phase=None)
+    work.update(escalations={key: line for key, line in work.state.escalations.items() if line.lane_id != lane.lane_id})
+    if phase in m.REVIEW_PHASES:
+        work.accept(resumed, "plan" if phase is m.LanePhase.PLAN_REVIEW else "integration", None)
+    elif phase is m.LanePhase.LAUNCHING and resumed.session_id is None:
+        work.emit(lambda effect_id: m.AcquireLease(effect_id=effect_id, lane_id=lane.lane_id, wis=lane.wis))
+    else:
+        work.emit(lambda effect_id: m.StartWorker(effect_id=effect_id, lane_id=lane.lane_id, handoff_from=lane.session_id))
+
+
+def _comment_result(work: _Work, pending: m.PendingJudgment, result: Any) -> None:
+    work.decide(pending, "ok", result.response)
+    work.respond(pending.subject, "handled", result.response, pending.judgment_id)
+
+
+def _effect_started(work: _Work, body: m.EffectStarted) -> None:
+    effect = work.state.outbox.get(body.effect_id)
+    if effect is None:
+        return
+    work.update(
+        outbox={key: value for key, value in work.state.outbox.items() if key != body.effect_id},
+        inflight={**work.state.inflight, body.effect_id: effect},
+    )
+
+
+def _effect_finished(work: _Work, body: m.EffectFinished) -> None:
+    effect = work.state.inflight.get(body.effect_id) or work.state.outbox.get(body.effect_id)
+    if effect is None:
+        return
+    work.update(
+        outbox={key: value for key, value in work.state.outbox.items() if key != body.effect_id},
+        inflight={key: value for key, value in work.state.inflight.items() if key != body.effect_id},
+    )
+    if isinstance(effect, m.StartJudgment):
+        if not body.ok and (pending := work.state.judgments.get(effect.input.judgment_id)):
+            work.update(judgments={k: v for k, v in work.state.judgments.items() if k != pending.judgment_id})
+            _judgment_failed(work, pending, body.detail or "判断を起動できない")
+        return
+    if not isinstance(effect, m.LANE_EFFECTS):
+        return
+    lane = work.state.lanes.get(effect.lane_id)
+    if lane is None:
+        return
+    if body.ok:
+        _lane_effect_ok(work, lane, effect, body.detail)
+    elif lane.attempts < ATTEMPTS and not isinstance(effect, m.StopWorker):
+        work.put_lane(lane.model_copy(update={"attempts": lane.attempts + 1}))
+        work.emit(lambda effect_id: effect.model_copy(update={"effect_id": effect_id}))
+    elif not isinstance(effect, m.StopWorker):
+        work.stall(lane, f"{effect.kind}_failed", body.detail or effect.kind)
+
+
+def _lane_effect_ok(work: _Work, lane: m.Lane, effect: Any, detail: str) -> None:
+    if isinstance(effect, m.AcquireLease) and lane.phase is m.LanePhase.LAUNCHING:
+        work.emit(lambda effect_id: m.CreateLane(effect_id=effect_id, lane_id=lane.lane_id, repo=lane.repo, wis=lane.wis))
+    elif isinstance(effect, m.CreateLane) and lane.phase is m.LanePhase.LAUNCHING:
+        work.put_lane(lane.model_copy(update={"record_path": detail or None}))
+        work.emit(lambda effect_id: m.StartWorker(effect_id=effect_id, lane_id=lane.lane_id))
+    elif isinstance(effect, m.StartWorker):
+        updated = lane.model_copy(update={"session_id": detail or lane.session_id})
+        if lane.phase is m.LanePhase.LAUNCHING:
+            work.move(updated, m.LanePhase.PLANNING)
+        else:
+            work.put_lane(updated)
+    elif isinstance(effect, m.FinishLane) and lane.phase is m.LanePhase.CLOSING:
+        closed = m.ClosedLane(lane_id=lane.lane_id, repo=lane.repo, wis=lane.wis, outcome=effect.outcome, at=work.now)
+        work.update(
+            lanes={key: value for key, value in work.state.lanes.items() if key != lane.lane_id},
+            closed_lanes=(*work.state.closed_lanes, closed)[-_RECENT:],
+        )
+        work.maybe_select()
+
+
+_HANDLERS: dict[str, Callable[[_Work, Any], None]] = {
+    "run_started": _run_started,
+    "observed": _observed,
+    "trigger": _trigger,
+    "clock": _clock,
+    "request": _request,
+    "lane_report": _lane_report,
+    "lane_session": _lane_session,
+    "judgment": _judgment,
+    "effect_started": _effect_started,
+    "effect_finished": _effect_finished,
+}
+_RESULT_HANDLERS: dict[str, Callable[[_Work, m.PendingJudgment, Any], None]] = {
+    "select": _select_result,
+    "accept": _accept_result,
+    "escalate": _escalate_result,
+    "comment": _comment_result,
+}

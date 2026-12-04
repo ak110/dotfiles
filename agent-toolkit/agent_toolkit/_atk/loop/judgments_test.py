@@ -10,15 +10,22 @@ import pytest
 
 from agent_toolkit._atk.loop import judgments, model
 from agent_toolkit._common import skill_modes
+from agent_toolkit._testing import loop_support
 
 
 def _write(kind: str, judgment_id: str = "j-1", **fields: typing.Any) -> str:
     base = {"judgment_id": judgment_id, "kind": kind, "created_at": time.time()}
+    state = loop_support.summary().model_dump()
     defaults: dict[str, dict[str, typing.Any]] = {
         "select": {"queue": [], "lanes": [], "free": 1, "qcd": {}},
-        "accept": {"stage": "plan", "lane": {}, "report": {}, "diff_stat": "", "checks": {}},
-        "comment": {"request": {}, "report": None, "state": {}, "allowed_actions": ["pause_lane", "submit_wi"]},
-        "escalate": {"problem": {"kind": "stalled", "lane_id": "lane-01", "detail": "停滞", "attempts": 2}, "state": {}},
+        "accept": loop_support.accept_input(judgment_id).model_dump(exclude={"judgment_id", "kind", "created_at"}),
+        "comment": {
+            "request": loop_support.request().model_dump(),
+            "report": None,
+            "state": state,
+            "allowed_actions": ["pause_lane", "submit_wi"],
+        },
+        "escalate": {"problem": {"kind": "stalled", "lane_id": "lane-01", "detail": "停滞", "attempts": 2}, "state": state},
     }
     judgments.write_input(model.JUDGMENT_INPUT.validate_python({**base, **defaults[kind], **fields}))
     return judgment_id
