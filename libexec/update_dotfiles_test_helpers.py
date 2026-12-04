@@ -458,8 +458,9 @@ def _assert_saved_changes_survive_gc(
     _git(other, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all")
     _git(other, "gc", "--prune=now")
     ref = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree").splitlines()[0]
-    _git(other, "checkout", "--detach", f"main-worktree/{ref}^1")
-    _git(other, "stash", "apply", "--index", f"main-worktree/{ref}")
+    saved = _git(local, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    _git(other, "checkout", "--detach", f"{saved}^1")
+    _git(other, "stash", "apply", "--index", saved)
     assert (other / "tracked.txt").read_text(encoding="utf-8") in {"dirty\n", "unstaged\n"}
     assert (other / "staged.txt").read_text(encoding="utf-8") == "staged\n"
     assert (other / untracked_name).read_text(encoding="utf-8") == "untracked\n"

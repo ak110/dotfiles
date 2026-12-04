@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import sync_generated_files as subject
 from agent_toolkit._agents_server.launch_requests import validate_start_inputs
-from agent_toolkit._common import agents_server_tools, task_documents
+from agent_toolkit._common import agents_server_tools, context_policy, task_documents
 from agent_toolkit._testing.delegation_contract_support import _generated_input_errors
 
 
@@ -19,8 +19,9 @@ def test_runs_all_generators_in_order(monkeypatch) -> None:
     monkeypatch.setattr(subject, "sync_quality_principles", lambda: called.append("quality"))
     monkeypatch.setattr(subject, "sync_return_contracts", lambda: called.append("returns"))
     monkeypatch.setattr(subject, "sync_input_contracts", lambda: called.append("inputs"))
+    monkeypatch.setattr(subject, "sync_context_settings", lambda: called.append("context"))
     assert subject.main([]) == 0
-    assert called == ["quality", "returns", "inputs", *subject.GENERATORS]
+    assert called == ["quality", "returns", "inputs", "context", *subject.GENERATORS]
 
 
 def test_aggregates_failures_without_stopping(monkeypatch, capsys) -> None:
@@ -34,6 +35,7 @@ def test_aggregates_failures_without_stopping(monkeypatch, capsys) -> None:
     monkeypatch.setattr(subject, "sync_quality_principles", lambda: None)
     monkeypatch.setattr(subject, "sync_return_contracts", lambda: None)
     monkeypatch.setattr(subject, "sync_input_contracts", lambda: None)
+    monkeypatch.setattr(subject, "sync_context_settings", lambda: None)
     assert subject.main([]) == 1
     assert called == list(subject.GENERATORS)
     assert subject.GENERATORS[0] in capsys.readouterr().err
@@ -46,6 +48,7 @@ def test_input_is_handled_before_generation(monkeypatch, capsys, arguments, code
     monkeypatch.setattr(subject, "sync_quality_principles", lambda: calls.append("quality"))
     monkeypatch.setattr(subject, "sync_return_contracts", lambda: calls.append("returns"))
     monkeypatch.setattr(subject, "sync_input_contracts", lambda: calls.append("inputs"))
+    monkeypatch.setattr(subject, "sync_context_settings", lambda: calls.append("context"))
     with pytest.raises(SystemExit) as error:
         subject.main(arguments)
     assert error.value.code == code
@@ -468,3 +471,27 @@ def test_input_contract_of_continuation_role_points_to_continuation(tmp_path: Pa
     assert ("instruction: 後段開始" in body) is matching
     assert ("owner.parent.md" in body) is matching
     assert ("whole_contract_path" in body) is not matching
+
+
+def test_context_settings_follow_policy_without_changing_other_values(monkeypatch, tmp_path: Path) -> None:
+    paths = (
+        ("share/claude_settings_json_managed.json", '"autoCompactWindow": 500000', '"autoCompactWindow": 525000'),
+        (
+            ".chezmoi-source/dot_codex/modify_private_config.toml",
+            '"model_auto_compact_token_limit" 500000',
+            '"model_auto_compact_token_limit" 525000',
+        ),
+        ("share/user.env", "AGY_CLI_AUTO_COMPACT_OVERRIDE=500K", "AGY_CLI_AUTO_COMPACT_OVERRIDE=525K"),
+    )
+    originals = {}
+    for relative, original, _ in paths:
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        originals[relative] = (subject.REPO_ROOT / relative).read_text(encoding="utf-8")
+        assert original in originals[relative]
+        target.write_text(originals[relative], encoding="utf-8")
+    monkeypatch.setattr(context_policy, "HOST_FALLBACK_TOKENS", 525_000)
+    subject.sync_context_settings(tmp_path)
+    subject.sync_context_settings(tmp_path)
+    for relative, original, generated in paths:
+        assert (tmp_path / relative).read_text(encoding="utf-8") == originals[relative].replace(original, generated)

@@ -80,6 +80,7 @@ lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_cont
 lazy from agent_toolkit._hooks.background_task_outputs import remember_bash_launch, take_completed_bash_payloads
 lazy from agent_toolkit._hooks.background_tasks_constants import _TASK_STOP_SUCCESS_PREFIX
 lazy from agent_toolkit._hooks.background_tasks_launches import is_background_bash_response
+lazy from agent_toolkit._hooks.context_boundary import boundary_notice
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice_render import (
     example_scope,
@@ -448,6 +449,8 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
     if is_main_agent_context(payload):
         if control_notice := process_wi_notifications.build_control_notice(session_id):
             notices.append(control_notice)
+        elif notice := boundary_notice(session_id, payload):
+            notices.append(_llm_notice(notice, tag="notice"))
         uwi_notice = _uwi_completion.build_notice(session_id)
         if uwi_notice is not None:
             notices.append(_llm_notice(uwi_notice, tag="notice"))
