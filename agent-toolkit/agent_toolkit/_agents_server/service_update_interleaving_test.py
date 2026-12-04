@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import itertools
 import os
 import pathlib
 import time
@@ -22,6 +23,8 @@ import pytest
 from agent_toolkit._agents_server import service_coordinator, service_transport, service_turns
 from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
+from agent_toolkit._agents_server.service_generations import GenerationRegistry
+from agent_toolkit._common import agents_generation_index
 
 _OLD = {"generation": "G1", "epoch": 1, "process": "1:old"}
 _NEW = {"generation": "G2", "epoch": 2, "process": "2:new"}
@@ -311,3 +314,44 @@ async def test_update_preparation_keeps_single_writer_and_progress(
         f" 違反={ {name: list(order) for name, order in result['examples'].items()} }"
     )
     assert not result["examples"], result["examples"]
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        order
+        for order in itertools.permutations(("replace", "exit", "publish_new", "retire"))
+        if order.index("exit") < order.index("retire")
+    ],
+)
+def test_same_generation_cannot_publish_over_a_live_owner_or_retire_its_replacement(
+    order: tuple[str, ...], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = GenerationRegistry(tmp_path)
+    original, duplicate, newer = "100:1", "200:2", "300:3"
+    live = {original, duplicate, newer}
+    monkeypatch.setattr(agents_generation_index, "generation_process_alive", live.__contains__)
+    (tmp_path / "A").mkdir()
+    (tmp_path / "B").mkdir()
+    registry.reserve("A", tmp_path / "A", "1.0.0")
+    registry.publish("A", endpoint="first", process=original)
+    registry.reserve("B", tmp_path / "B", "1.0.1")
+    owner = original
+    published = False
+    for event in order:
+        if event == "exit":
+            live.remove(original)
+        elif event == "publish_new":
+            registry.publish("B", endpoint="newer", process=newer)
+            published = True
+        elif event == "retire":
+            registry.retire("A", original)
+        elif original in live:
+            with pytest.raises(ValueError, match="同じ世代の管理サービスが既に稼働"):
+                registry.publish("A", endpoint="duplicate", process=duplicate)
+        else:
+            registry.publish("A", endpoint="duplicate", process=duplicate)
+            owner = duplicate
+        assert registry.generations()["A"]["process"] == owner
+        current = registry.current()
+        assert current is not None and current["process"] == (newer if published else owner)
