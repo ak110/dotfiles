@@ -471,7 +471,8 @@ def consumer_tests(root: pathlib.Path, files: list[str], *, base: str | None = N
     reference_contracts = _reference_contracts(root, relative_files)
     if base is None:
         selected_cross = [item for item in selected_cross if item["reason"] == "role-document-generation"]
-    scoped = _scoped_contracts(root, base or head_oid, changes, paths)
+    explicit = {path.relative_to(root).as_posix(): "M" for path in changed} if base is None else {}
+    scoped = _scoped_contracts(root, base or head_oid, explicit | changes, paths)
     selected_cross += scoped.tests
     return {
         "head": head_oid,
