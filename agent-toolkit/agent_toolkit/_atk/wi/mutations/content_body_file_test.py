@@ -213,6 +213,7 @@ class TestEditBodyFile:
             expected_content: str | None = None,
             finalized_content: dict[str, str] | None = None,
             allow_terminal: bool = False,
+            check_request_body: bool = True,
             content_transformer: Callable[[str, str], str] = mutation_content.invalidate_repo_bound_metadata,
         ) -> bool:
             assert not allow_terminal
@@ -226,6 +227,7 @@ class TestEditBodyFile:
                 storage=storage,
                 expected_content=expected_content,
                 finalized_content=finalized_content,
+                check_request_body=check_request_body,
                 content_transformer=content_transformer,
             )
 

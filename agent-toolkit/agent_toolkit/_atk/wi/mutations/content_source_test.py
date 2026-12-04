@@ -70,14 +70,15 @@ class TestNoninteractiveEdit:
         if agent_environment:
             monkeypatch.setenv("AI_AGENT", "1")
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-        body = _EDITED_AWI_BODY if entry_type == "awi" else "編集後"
+        saved_source = replacement if accepted else "agent"
+        body = _EDITED_AWI_BODY if entry_type == "awi" and saved_source != "human" else "編集後"
         message = f"---\nsource: {replacement}\n---\n\n{body}"
         with pytest.raises(SystemExit) as edited:
             atk.main(_edit_body_args(tmp_path, path.name, message), home=tmp_path)
         assert edited.value.code == 0
         parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
-        assert parsed[0]["source"] == (replacement if accepted else "agent")
+        assert parsed[0]["source"] == saved_source
         assert "編集後" in parsed[1]
         assert ("として保存する" in capsys.readouterr().err) is not accepted
 
