@@ -17,7 +17,7 @@ import pytest
 
 from agent_toolkit._atk import config, run_script, run_skill_batch, weekly_schedule
 from agent_toolkit._atk.wi import add, add_reports, frontmatter, layout, sync, uwi
-from agent_toolkit._common import display_time, session_activity, session_review
+from agent_toolkit._common import display_time, session_activity, session_review, skill_modes
 from agent_toolkit._testing import git_repository, late_descendant
 from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
@@ -146,6 +146,16 @@ def test_hook_disabled_records_and_announces_pending(tmp_path, monkeypatch) -> N
     assert "1件" in notice and "`$atk-mode review-session batch`" in notice
     assert session_review.pending()[0]["host"] == "codex"
     assert run_skill_batch.hook_request({"hook_event_name": "SessionEnd", "session_id": "main"}, host="codex") is None
+
+
+def test_hook_does_not_record_or_start_review_for_a_loop_judgment(tmp_path, monkeypatch) -> None:
+    """常駐スケジューラーの判断は結果ファイルが報告で、振り返りの対象にも起動の契機にもしない。  pyfltr: allow-comment"""
+    calls = []
+    monkeypatch.setenv(skill_modes.PROCESS_LOOP_JUDGMENT_ENV, "accept-lane-01-3-1")
+    _request_batch_start(tmp_path, monkeypatch, lambda argv, **kwargs: calls.append(argv))
+    assert run_skill_batch.hook_request({"hook_event_name": "SessionEnd", "session_id": "main"}, host="claude") is None
+    assert calls == []
+    assert session_review.pending() == []
 
 
 def _request_batch_start(tmp_path, monkeypatch, spawn) -> None:

@@ -148,7 +148,11 @@ def test_lane_actions_are_offered_by_the_lane_phases() -> None:
     assert {"abandon_lane", "resume_lane"} <= allowed("escalated")
     assert "abandon_lane" in allowed("implementing") and "resume_lane" not in allowed("implementing")
     assert not allowed("closing") & {"abandon_lane", "resume_lane"}
-    assert not allowed("escalated", "implementing") & {"pause_lane", "message_lane"}
+    assert "pause_lane" in allowed("implementing") and "pause_lane" not in allowed("escalated", "closing")
+    # 伝言は担当がいるレーンにだけ届けられる。  # pyfltr: allow-comment
+    assert "message_lane" not in allowed("implementing")
+    lanes["implementing"] = lanes["implementing"].model_copy(update={"session_id": "s-1"})
+    assert "message_lane" in allowed("implementing")
 
 
 def _lane(phase: m.LanePhase, **fields: typing.Any) -> m.Lane:
@@ -215,3 +219,52 @@ def test_lane_actions_on_a_lane_that_moved_since_the_judgment_fail_at_once() -> 
     assert response.status == "failed"
     assert [(a.kind, a.ok) for a in response.actions] == [("resume_lane", False), ("abandon_lane", False)]
     assert asked.state.lanes["lane-01"].phase is m.LanePhase.IMPLEMENTING
+
+
+def test_pause_lane_stops_the_worker_and_resume_lane_hands_it_over() -> None:
+    working = _lane(m.LanePhase.IMPLEMENTING, session_id="s-1")
+    result = {"response": "lane-01を止めた。", "actions": [{"kind": "pause_lane", "lane_id": "lane-01"}]}
+
+    after = step(judging("q1", lanes={"lane-01": working}), m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result))
+
+    paused = after.state.lanes["lane-01"]
+    assert (paused.phase, paused.resume_phase) == (m.LanePhase.ESCALATED, m.LanePhase.IMPLEMENTING)
+    assert [effect.kind for effect in after.effects] == ["stop_worker", "write_response"]
+    (response,) = responses(after)
+    assert response.status == "handled" and response.actions[0].kind == "pause_lane"
+    assert "resume_lane" in machine.allowed_actions(after.state)
+
+
+def test_message_lane_answers_after_the_message_is_delivered() -> None:
+    working = _lane(m.LanePhase.IMPLEMENTING, session_id="s-1")
+    result = {"response": "伝えた。", "actions": [{"kind": "message_lane", "lane_id": "lane-01", "text": "READMEも直して"}]}
+
+    after = step(judging("q1", lanes={"lane-01": working}), m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result))
+
+    (send,) = [effect for effect in after.effects if isinstance(effect, m.SendToLane)]
+    assert (send.verb, send.text) == ("ユーザーからの伝言", "READMEも直して")
+    assert responses(after) == [] and "q1" in after.state.waiting_responses
+    delivered = _finish(after.state, m.SendToLane)
+    (response,) = responses(delivered)
+    assert response.status == "handled" and response.actions[0].kind == "message_lane"
+
+
+def test_message_dropped_by_a_phase_change_fails_the_response() -> None:
+    working = _lane(m.LanePhase.IMPLEMENTING, session_id="s-1")
+    result = {"response": "伝える。", "actions": [{"kind": "message_lane", "lane_id": "lane-01", "text": "止めて"}]}
+    after = step(judging("q1", lanes={"lane-01": working}), m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result))
+
+    blocked = m.LaneReport(
+        lane_id="lane-01",
+        phase="blocked",
+        head="a" * 40,
+        summary="止まった",
+        blocker=m.Blocker(kind="conflict", detail="統合先と競合"),
+    )
+    reported = step(
+        after.state, m.LaneReported(lane_id="lane-01", file="1.json", report=blocked, facts=m.ReportFacts(head_is_tip=True))
+    )
+
+    (response,) = responses(reported)
+    assert response.status == "failed"
+    assert reported.state.conflicts_at == (NOW,)

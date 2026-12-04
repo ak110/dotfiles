@@ -15,7 +15,9 @@ from typing import Any, cast
 
 import pydantic
 
+from agent_toolkit._atk.loop import capacity
 from agent_toolkit._atk.loop import model as m
+from agent_toolkit._atk.loop import publication_rules as publications
 
 PHASE_LIMIT_SECONDS = 3 * 3600
 SELECT_INTERVAL_SECONDS = 3600
@@ -51,6 +53,7 @@ def due(state: m.LoopState, now: float, observed: m.Observed | None, *, report_i
         for lane in state.lanes.values()
         if lane.phase in m.WORKING_PHASES and not lane.overdue_judged and now - lane.phase_since > PHASE_LIMIT_SECONDS
     )
+    events.extend(publications.due(state, now))
     return events
 
 
@@ -82,6 +85,10 @@ def allowed_actions(state: m.LoopState) -> list[m.ActionKind]:
     allowed.append("resume_selection" if state.selection_paused else "pause_selection")
     if any(lane.phase is not m.LanePhase.CLOSING for lane in state.lanes.values()):
         allowed.append("abandon_lane")
+    if any(_pausable(lane) for lane in state.lanes.values()):
+        allowed.append("pause_lane")
+    if any(_reachable(lane) for lane in state.lanes.values()):
+        allowed.append("message_lane")
     if any(_resumable(lane) for lane in state.lanes.values()):
         allowed.append("resume_lane")
     if state.mode == "running":
@@ -91,6 +98,14 @@ def allowed_actions(state: m.LoopState) -> list[m.ActionKind]:
 
 def _resumable(lane: m.Lane) -> bool:
     return lane.phase is m.LanePhase.ESCALATED and lane.resume_phase is not None
+
+
+def _pausable(lane: m.Lane) -> bool:
+    return lane.phase in m.WORKING_PHASES or lane.phase in m.REVIEW_PHASES
+
+
+def _reachable(lane: m.Lane) -> bool:
+    return lane.phase in m.WORKING_PHASES and lane.session_id is not None
 
 
 def machine_checks(report: m.LaneReport, facts: m.ReportFacts) -> m.MachineChecks:
@@ -156,6 +171,7 @@ class _Work:
         }
         if stale:
             self.update(outbox={key: effect for key, effect in self.state.outbox.items() if key not in stale})
+            self.lane_settled(lane.lane_id, ok=False, detail="相が進んだため伝言を送らなかった", kind="message_lane")
         for pending in [j for j in self.state.judgments.values() if j.subject == lane.lane_id]:
             if pending.lane_generation != generation:
                 self.expire(pending)
@@ -216,9 +232,18 @@ class _Work:
 
         self.judge(pending.kind, pending.subject, build, attempt=pending.attempt + 1)
 
-    def escalate(self, lane: m.Lane | None, problem: str, detail: str) -> None:
+    def escalate(
+        self,
+        lane: m.Lane | None,
+        problem: str,
+        detail: str,
+        *,
+        publication: str | None = None,
+        attempts: int | None = None,
+    ) -> None:
         state = summary(self.state)
-        attempts = lane.attempts if lane else 0
+        if attempts is None:
+            attempts = lane.attempts if lane else 0
 
         def build(judgment_id: str) -> m.EscalateInput:
             return m.EscalateInput(
@@ -226,12 +251,16 @@ class _Work:
                 created_at=self.now,
                 kind="escalate",
                 problem=m.EscalateProblem(
-                    kind=problem, lane_id=lane.lane_id if lane else None, detail=detail[:2000] or problem, attempts=attempts
+                    kind=problem,
+                    lane_id=lane.lane_id if lane else None,
+                    publication=publication,
+                    detail=detail[:2000] or problem,
+                    attempts=attempts,
                 ),
                 state=state,
             )
 
-        self.judge("escalate", lane.lane_id if lane else "loop", build)
+        self.judge("escalate", publication or (lane.lane_id if lane else "loop"), build)
 
     def stall(self, lane: m.Lane, problem: str, detail: str) -> None:
         resume = lane.resume_phase if lane.phase is m.LanePhase.ESCALATED else lane.phase
@@ -398,11 +427,16 @@ class _Work:
             for lane in waiting:
                 if lane.repo not in busy:
                     busy.add(lane.repo)
-                    self.send(self.move(lane, m.LanePhase.INTEGRATING, accepted=False), "統合許可", "統合を許可する")
+                    wait = self.now - lane.accepted_at if lane.accepted_at is not None else None
+                    moved = self.move(lane, m.LanePhase.INTEGRATING, accepted=False, integration_wait=wait)
+                    self.send(moved, "統合許可", "統合を許可する")
         self.launch_merges()
         self.start_comments()
-        if self.state.mode == "draining" and not any(
-            lane.phase in (m.LanePhase.INTEGRATING, m.LanePhase.CLOSING) for lane in lanes
+        publications.start_due(self)
+        if (
+            self.state.mode == "draining"
+            and not any(lane.phase in (m.LanePhase.INTEGRATING, m.LanePhase.CLOSING) for lane in lanes)
+            and not publications.busy(self.state)
         ):
             self.update(mode="stopped")
             self.publish("stopped", f"{report_id_at(self.now)}-stopped")
@@ -413,7 +447,8 @@ def _run_started(work: _Work, body: m.RunStarted) -> None:
         scheduler_id=work.state.scheduler_id or body.scheduler_id,
         mode="running" if work.state.mode == "stopped" else work.state.mode,
         started_at=work.state.started_at or work.now,
-        selection_paused=not body.selection,
+        # 配布物の版の変化で起動し直した時は、選定の停止・再開をそのまま引き継ぐ。  # pyfltr: allow-comment
+        selection_paused=work.state.selection_paused if body.restarted_from else not body.selection,
     )
 
 
@@ -435,6 +470,8 @@ def _clock(work: _Work, body: m.ClockTick) -> None:
     elif body.purpose == "select":
         work.update(last_select_at=work.now)
         work.maybe_select()
+    elif body.purpose == "verify":
+        publications.verify_tick(work, body.subject)
     elif (lane := work.state.lanes.get(body.subject)) and lane.phase in m.WORKING_PHASES and not lane.overdue_judged:
         work.put_lane(lane.model_copy(update={"overdue_judged": True}))
         work.escalate(lane, "overdue", f"{lane.phase}の相に{int((work.now - lane.phase_since) // 60)}分とどまっている")
@@ -464,6 +501,8 @@ def _lane_report(work: _Work, body: m.LaneReported) -> None:
     if report.phase == "blocked" and lane.phase in m.WORKING_PHASES:
         lane = lane.model_copy(update={"last_report": report})
         blocker = report.blocker
+        if blocker is not None and blocker.kind == "conflict":
+            work.update(conflicts_at=(*work.state.conflicts_at, work.now)[-_RECENT:])
         work.stall(lane, blocker.kind if blocker else "blocked", blocker.detail if blocker else report.summary)
     elif report.phase == "plan_ready" and lane.phase is m.LanePhase.PLANNING:
         work.accept(work.move(lane, m.LanePhase.PLAN_REVIEW, last_report=report), "plan", None)
@@ -497,6 +536,18 @@ def _lane_session(work: _Work, body: m.LaneSessionEnded) -> None:
         work.emit(lambda effect_id: m.StartWorker(effect_id=effect_id, lane_id=lane.lane_id, handoff_from=body.session_id))
     else:
         work.send(lane, "続行", "報告がまだ無い。相の作業を続け、区切りで報告する")
+
+
+def _publication_session(work: _Work, body: m.PublicationSessionEnded) -> None:
+    publications.session_ended(work, body)
+
+
+def _capacity(work: _Work, body: m.CapacityObserved) -> None:
+    observed = capacity.window(work.state, work.now, cpu_pressure=body.cpu_pressure, usage_headroom=body.usage_headroom)
+    before = work.state.capacity.limit()
+    work.update(capacity=capacity.next_capacity(work.state.capacity, observed, work.now))
+    if work.state.capacity.limit() > before:
+        work.maybe_select()
 
 
 def _judgment(work: _Work, body: m.JudgmentFinished) -> None:
@@ -553,7 +604,7 @@ def _accept_result(work: _Work, pending: m.PendingJudgment, result: Any) -> None
         if plan:
             work.send(work.move(lane, m.LanePhase.IMPLEMENTING), "実装開始", "計画を検収した。実装を始める")
         else:
-            work.put_lane(lane.model_copy(update={"accepted": True}))
+            work.put_lane(lane.model_copy(update={"accepted": True, "accepted_at": work.now}))
     elif result.verdict == "revise":
         phase = m.LanePhase.PLANNING if plan else m.LanePhase.IMPLEMENTING
         work.send(work.move(lane, phase), "レビュー指摘の対応をせよ", result.message)
@@ -565,6 +616,9 @@ def _accept_result(work: _Work, pending: m.PendingJudgment, result: Any) -> None
 
 def _escalate_result(work: _Work, pending: m.PendingJudgment, result: Any) -> None:
     work.decide(pending, result.action, result.reason)
+    if (publication := work.state.publications.get(pending.subject)) is not None:
+        publications.escalate_result(work, publication, result)
+        return
     lane = work.state.lanes.get(pending.subject)
     if result.action == "ask_user":
         work.ask_user(lane, result.question)
@@ -636,7 +690,7 @@ def _comment_result(work: _Work, pending: m.PendingJudgment, result: Any) -> Non
     work.respond_when_settled(waiting)
 
 
-_LANE_ACTIONS = frozenset({"abandon_lane", "resume_lane"})
+_LANE_ACTIONS = frozenset({"abandon_lane", "resume_lane", "pause_lane", "message_lane"})
 
 
 def _apply_lane_action(work: _Work, action: Any) -> m.AppliedAction | None:
@@ -648,6 +702,19 @@ def _apply_lane_action(work: _Work, action: Any) -> m.AppliedAction | None:
         if lane.phase is m.LanePhase.CLOSING:
             return m.AppliedAction(kind=action.kind, ok=False, detail=f"{lane.lane_id}は回収中")
         work.close(lane, "returned")
+        return None
+    if action.kind == "pause_lane":
+        if not _pausable(lane):
+            return m.AppliedAction(kind=action.kind, ok=False, detail=f"{lane.lane_id}は止められる相でない（{lane.phase}）")
+        work.move(lane, m.LanePhase.ESCALATED, resume_phase=lane.phase)
+        work.emit(lambda effect_id: m.StopWorker(effect_id=effect_id, lane_id=lane.lane_id))
+        return m.AppliedAction(
+            kind=action.kind, ok=True, detail=f"{lane.lane_id}の担当を止めた。resume_laneで{lane.phase}から再開する"
+        )
+    if action.kind == "message_lane":
+        if not _reachable(lane):
+            return m.AppliedAction(kind=action.kind, ok=False, detail=f"{lane.lane_id}に作業中の担当がいない（{lane.phase}）")
+        work.send(lane, "ユーザーからの伝言", action.text)
         return None
     if not _resumable(lane):
         return m.AppliedAction(kind=action.kind, ok=False, detail=f"{lane.lane_id}はエスカレーション中でない（{lane.phase}）")
@@ -721,6 +788,9 @@ def _effect_finished(work: _Work, body: m.EffectFinished) -> None:
     if isinstance(effect, m.ApplyActions):
         _actions_finished(work, effect, body)
         return
+    if isinstance(effect, m.PUBLICATION_EFFECTS):
+        publications.effect_finished(work, effect, body)
+        return
     if isinstance(effect, m.StartJudgment):
         if not body.ok and (pending := work.state.judgments.get(effect.input.judgment_id)):
             work.update(judgments={k: v for k, v in work.state.judgments.items() if k != pending.judgment_id})
@@ -756,8 +826,18 @@ def _lane_effect_ok(work: _Work, lane: m.Lane, effect: Any, detail: str) -> None
             if lane.phase is m.LanePhase.INTEGRATING:
                 # 起動し直した担当へ、レーンの相に属する統合許可を送り直す。  # pyfltr: allow-comment
                 work.send(updated, "統合許可", "前任が受けた統合許可を引き継ぐ")
+    elif isinstance(effect, m.SendToLane) and effect.verb == "ユーザーからの伝言":
+        work.lane_settled(lane.lane_id, ok=True, detail=f"{lane.lane_id}の担当へ伝えた", kind="message_lane")
     elif isinstance(effect, m.FinishLane) and lane.phase is m.LanePhase.CLOSING:
-        closed = m.ClosedLane(lane_id=lane.lane_id, repo=lane.repo, wis=lane.wis, outcome=effect.outcome, at=work.now)
+        closed = m.ClosedLane(
+            lane_id=lane.lane_id,
+            repo=lane.repo,
+            wis=lane.wis,
+            outcome=effect.outcome,
+            at=work.now,
+            created_at=lane.created_at,
+            integration_wait=lane.integration_wait,
+        )
         work.update(
             lanes={key: value for key, value in work.state.lanes.items() if key != lane.lane_id},
             closed_lanes=(*work.state.closed_lanes, closed)[-_RECENT:],
@@ -775,6 +855,8 @@ _HANDLERS: dict[str, Callable[[_Work, Any], None]] = {
     "request": _request,
     "lane_report": _lane_report,
     "lane_session": _lane_session,
+    "publication_session": _publication_session,
+    "capacity": _capacity,
     "judgment": _judgment,
     "effect_started": _effect_started,
     "effect_finished": _effect_finished,

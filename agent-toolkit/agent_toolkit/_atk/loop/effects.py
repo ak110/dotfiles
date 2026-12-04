@@ -1,23 +1,21 @@
 """常駐スケジューラーの作用の実行と、再起動時の照会。  pyfltr: allow-comment
 
-段S3までに実行するのは、報告・通知・処置の書き込み、COMMENTの判断の起動と、その判断が返したWIキューへの操作である。
-レーン・公開の作用と、COMMENT以外の判断の起動はS4〜S5で加え、それまでは失敗として記録し、状態機械の失敗時の遷移に任せる。
+報告・通知・処置の書き込みと判断の起動・停止・キューの操作はここで、レーンの作用は`lanes`、公開・反映の作用は
+`publications`で実行する。atkを子で呼ぶ部品は`children`の1つだけを使う。
 """
 
 from __future__ import annotations
 
 import json
 import subprocess
-import sys
 
-from agent_toolkit._atk import orchestrator
 from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 from agent_toolkit._atk.config_settings import parse_progress_report_argv
-from agent_toolkit._atk.loop import judgment_runs, judgments, lanes, observe, reports
+from agent_toolkit._atk.loop import children, judgment_runs, judgments, lanes, observe, publications, reports
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop.store import Store
 from agent_toolkit._atk.serve.web_push import WebPush
-from agent_toolkit._common import plugin_environment, process_tree
+from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
 
 Outcome = tuple[bool, str]
@@ -54,6 +52,8 @@ def execute(effect: m.Effect, store: Store) -> Outcome:
         return True, judgment_runs.stop(effect.judgment_id)
     if isinstance(effect, m.ApplyActions):
         return True, _apply_actions(effect, store)
+    if isinstance(effect, m.PUBLICATION_EFFECTS):
+        return publications.execute(effect, store.state)
     return lanes.execute(effect, store.state)
 
 
@@ -68,6 +68,8 @@ def reconcile(effect: m.Effect, store: Store) -> Outcome | None:
         return (True, "リースを取得済み") if set(effect.wis) <= held else None
     if isinstance(effect, (m.StartWorker, m.SendToLane)):
         return lanes.reconcile(effect, store.state)
+    if isinstance(effect, m.StartPublication):
+        return publications.reconcile(effect, store.state)
     return None
 
 
@@ -149,25 +151,11 @@ def _wi_body(effect: m.ApplyActions, action: m.SubmitWi, proposal_id: str) -> st
 
 
 def _atk(arguments: list[str]) -> Outcome:
-    env = plugin_environment.direct_environment(judgment_runs.PLUGIN_ROOT, orchestrator.child_env())
     try:
-        result = process_tree.run_with_timeout(
-            [sys.executable, "-m", "agent_toolkit.atk", *arguments],
-            cwd=judgment_runs.PLUGIN_ROOT,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=_ATK_TIMEOUT,
-            check=False,
-        )
+        result = children.atk(arguments, session_id=None, timeout=_ATK_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as error:
         return False, f"atkを起動できない: {error}"
-    lines = [line for line in (result.stdout + "\n" + result.stderr).splitlines() if line.startswith(("成功:", "失敗:"))]
-    detail = " / ".join(lines)[:300] or (result.stderr or result.stdout).strip()[-300:]
-    return result.returncode == 0, detail
+    return children.outcome(result)
 
 
 def _notify(effect: m.Notify, store: Store) -> Outcome:

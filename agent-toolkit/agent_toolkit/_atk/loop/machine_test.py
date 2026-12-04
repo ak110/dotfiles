@@ -572,3 +572,13 @@ def test_changed_notice_replaces_the_one_shown_in_reports() -> None:
     assert [item.text for item in reports.build_report(after, report_id="r", kind="periodic", since=0, now=NOW).notices] == [
         "履歴を取得できない"
     ]
+
+
+def test_restart_after_a_version_change_keeps_the_selection_state() -> None:
+    running = state(selection_paused=False)
+    fresh = m.RunStarted(scheduler_id="y", pid=2, version="2.0.0")
+    restarted = m.RunStarted(scheduler_id="y", pid=2, version="2.0.1", selection=False, restarted_from="2.0.0")
+
+    assert machine.step(running, m.Event(seq=11, at=NOW, key="r1", body=fresh)).state.selection_paused is True
+    after = machine.step(running, m.Event(seq=11, at=NOW, key="r2", body=restarted)).state
+    assert after.selection_paused is False and after.scheduler_id == "x"

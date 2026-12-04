@@ -16,7 +16,9 @@ Effect = (
     | SendToLane        # {lane_id, verb: "実装開始"|"統合許可"|"レビュー指摘の対応をせよ"|"続行", text}
     | StopWorker        # {lane_id}
     | FinishLane        # {lane_id, outcome: "adopted"|"returned"|"held"}。WIの確定、リース解放、lane delete
-    | StartPublication  # {repo, slot}。w1の便。公開とその後の反映は作業を行う担当を起動して任せる（下記）
+    | StartPublication  # {key}。w1の便と公開・反映。作業は担当を起動して任せる（下記）
+    | CheckPublication  # {key}。公開先の先端とCIの結果で検収する
+    | StopSession       # {session_id}。検収を終えた公開の担当を止める
     | StartJudgment     # {judgment_id, kind, subject, payload}
     | WriteResponse     # {response}
     | PublishReport     # {report}
@@ -175,6 +177,7 @@ class Capacity:
 
 - 減らす: `cpu_pressure > 0.9`、`usage_headroom < 0.15`、`integration_wait_p50 > 1800`、`conflicts >= 2`のどれかで1減らす（最小1）。
 - 増やす: どれにも当たらない窓が2回続き、`ready_in_queue`が稼働中のレーン数を超えれば1増やす（最大6、`cap`があればそれ以下）。
+- 評価は30分ごとで、2回続く窓はこの評価の2回を指す。
 - WIの大きさはSELECTの判断が、`qcd`の`lead_time_p50`と`rework_rate`を見て決める（基準はスキルに置く）。
 - 閾値は初期値で、変えた理由と前後の値は毎回の報告の`qcd`に出る。
 

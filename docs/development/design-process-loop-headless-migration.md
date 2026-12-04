@@ -178,11 +178,48 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
   適用時にレーンの相を確かめ直し、合わなければその操作を失敗として処置に書く。
   レーンの操作を含む処置は、待つ作用（打ち切りは`FinishLane`、再開は`StartWorker`）が成功するまで`waiting_responses`に保ち、レーンが止まったら失敗として書く。
   検収の相へ戻す再開は、作用を待たずに検収の判断を起こした時点で成功とする。
-  `pause_lane`と`message_lane`はまだ渡さない。
+  `pause_lane`と`message_lane`はS5で渡すようにした（[S5で決めたこと](#s5で決めたこと)）。
 - 通し試験で選定を始めるため、`atk wi process-loop run --select`で選定を動かした状態から起動できるようにした。
 - レーンの報告は所有登録のディレクトリの`reports/<lane_id>-<時刻ns>-<phase>.json`に置く。
   同じ番号の前のレーンの報告は、ファイル名の時刻がレーンの作成より前なので読まない。
   報告は30日で消す。
+
+## S5で決めたこと
+
+S5（2026年12月5日）で実装した公開と、S4の残りの差分を記す。
+
+- 公開の作用は`StartPublication`・`CheckPublication`・`StopSession`で、状態は`publications`（鍵は`<種類>:<登録の鍵>`）に持つ（`_atk/loop/publication_rules.py`と`publications.py`）。
+  観測の通知に始める公開の種類（`action`）を持たせ、期限に達した`publish`と、`release_check`の便・緊急便で始める。
+  便と緊急便は同じ鍵で、重ねて起こさない。
+  中断の要求中（`draining`）は新しい公開を始めず、動いている公開と反映が終わるまで止まらない。
+- 公開とリリースの担当は役割`publication`で起動し、利用環境への反映はさせない。
+  担当の会話の終了で検収に移り、担当の申告は読まない。
+  検収は`git fetch`の後の公開先の先端が起動時の統合先の先端を含むこと（リリースでは便の締切より前の未反映が無いこと、緊急便ではurgentのWIが反映済みであること）と、その先端のCIの結果（`gh api`でGitHub Actionsのrunを読む）で決める。
+  CIが実行中なら2分ごとに見直し、60分で決まらなければ失敗とする。
+  GitHub以外の公開先ではCIを照会できないので、公開先の到達だけで合格にし、その旨を記録に残す。
+- 検収に落ちた公開と、2回起動できなかった公開はESCALATEの判断へ渡す（入力の`problem.publication`）。
+  retryは同じ公開をやり直し、abandon_laneは同じ通知では起こし直さない。
+  止まった公開は、通知のidが変わるか同じリポジトリへ新しい統合が入るまで起こし直さない。
+- 反映（dotfilesの`update-dotfiles`）は、合格した`publish`の後に自由本文の`delegate`の担当を起動して任せ、スケジューラーは実行しない（2026年12月5日のユーザー指定）。
+  担当が所要時間・警告・失敗を観測し、異常があればAWIを起票する。
+  リリースの合格では反映を起こさない。
+  このホストは統合先の系統を追跡し、リリースは`atk lane merge-release`の取り込みを含む次の`publish`で届くためである。
+- 配布物の`plugin.json`の版が読み込み済みの版と変わったら、作用の実行を終えた区切りで同じ引数のまま`os.execv`で起動し直す。
+  新しいプロセスは環境変数`AGENT_TOOLKIT_LOOP_RESTARTED_FROM`で前の版を受け取り、`RunStarted.restarted_from`に記録して選定の停止・再開を引き継ぐ。
+  ロックは前のプロセスが手放すまで60秒待つ（Windowsの`execv`は新旧のプロセスが一瞬重なる）。
+- 判断の`atk run-skill`の会話（印`AGENT_TOOLKIT_LOOP_JUDGMENT`）は、振り返りの対象として記録せず、振り返りbatchの起動の契機にもしない。
+  判断の結果ファイルが報告の代わりで、判断1回ごとに振り返りと報告UWIを起こす費用に見合わないためである。
+- コメントの操作に`pause_lane`（担当を止めてエスカレーション中にし、`resume_lane`で同じ相から引き継ぐ）と`message_lane`（作業中の担当へ本文を送り、送信の成功で処置を書く）を加えた。
+- 子プロセスでatkを呼ぶ部品を`children`の1つにまとめ、環境は配布物の起動と同じ`plugin_environment.direct_environment`で作る。
+
+## S6で決めたこと
+
+- 容量は`capacity.next_capacity`が30分ごとに直近2時間の窓（`QcdWindow`）から決める。
+  窓の外部の観測（1分の負荷平均をコア数で割った値と、`atk config usage`の観測の残りの最小）は、スケジューラーが評価の時に`CapacityObserved`として記録する。
+  統合待ちは統合枠を待っている最中のレーンの待ちも数える。
+- 増減の条件と閾値は[状態機械の設計記録](design-process-loop-headless-machine.md#容量qcd)のとおりで、判定の理由と窓の値は容量の`reason`と`window`に残り、報告と選定の入力の`qcd`に出る。
+  容量が増えた時は、選定の間隔を待たずに選定を起こす。
+- WIの大きさはSELECTの判断が`qcd.window`から決め、基準は`agent-toolkit:process-loop/references/judgment.md`の`select`にある。
 
 ## 検証の方法
 

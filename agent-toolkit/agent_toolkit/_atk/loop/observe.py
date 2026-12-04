@@ -7,7 +7,10 @@ WIの所有はprocessingのリース（w3）の所有会話で、`read_queue`の
 
 from __future__ import annotations
 
+import contextlib
 import datetime
+import os
+import typing
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.loop import children
@@ -17,6 +20,7 @@ from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING,
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.formatters import body_summary, parse_source
 from agent_toolkit._atk.wi.priority import priority_of
+from agent_toolkit._common import usage_observation
 from agent_toolkit._common.next_action import ActionableError
 
 _ERRORS = (OSError, ValueError, ActionableError)
@@ -100,10 +104,27 @@ def _repository_items(now: float, version_mismatches: tuple[str, ...]) -> tuple[
         version_mismatches=version_mismatches,
     )
     items = tuple(
-        m.Item(id=item.id, kind=item.kind, target=item.target, text=item.text)
+        m.Item(id=item.id, kind=item.kind, target=item.target, text=item.text, action=typing.cast(typing.Any, item.action))
         for item in process_loop_observe.evaluate(now, context)
     )
     return items, tuple(problems)
+
+
+def capacity() -> m.CapacityObserved:
+    """容量の窓の外部の観測（1分の負荷平均をコア数で割った値と、利用枠の残りの比率の最小）。  pyfltr: allow-comment"""
+    try:
+        cpu = os.getloadavg()[0] / (os.cpu_count() or 1)
+    except OSError, AttributeError:
+        cpu = 0.0
+    headroom = 1.0
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        used = [
+            float(window["used_percent"])
+            for window in usage_observation.snapshot()["current_windows"]
+            if window.get("used_percent") is not None
+        ]
+        headroom = min([1.0, *((100 - value) / 100 for value in used)])
+    return m.CapacityObserved(cpu_pressure=round(cpu, 3), usage_headroom=round(max(0.0, headroom), 3))
 
 
 def service_versions() -> tuple[str, ...]:

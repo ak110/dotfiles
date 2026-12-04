@@ -126,5 +126,5 @@ def test_report_is_built_from_the_state_only() -> None:
     )
     report = reports.build_report(state, report_id="r-1", kind="periodic", since=NOW - 1, now=NOW + 1)
     assert report.counts == m.Counts(integrated=1, closed_wis=1, in_lanes=0, ready_in_queue=1, processing_in_queue=1, overdue=0)
-    assert report.headline == "レーン0本、処理可能1件、処理中1件、統合1件（選定は停止中）"
+    assert report.headline == "レーン0本、処理可能1件、処理中1件、統合1件、公開0件（選定は停止中）"
     assert report.headline in reports.render_markdown(report)

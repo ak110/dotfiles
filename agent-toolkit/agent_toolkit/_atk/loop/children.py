@@ -1,4 +1,6 @@
-"""常駐スケジューラーが起動する子プロセス（atkの操作と待機）の環境。  pyfltr: allow-comment
+"""常駐スケジューラーが起動する子プロセス（atkの操作・待機・判断）の環境。  pyfltr: allow-comment
+
+atkを子で呼ぶ部品はここだけに置く。
 
 atkの操作はスケジューラーと同じ配布物のコードで動かす。担当の起動・送信・待機・WIの着手はスケジューラーの会話ID
 （`scheduler_id`）を呼出元の会話として渡し、agents_serverのルートとWIのリースの所有者を1つにそろえる。
@@ -9,7 +11,6 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
-import os
 import pathlib
 import subprocess
 import sys
@@ -17,7 +18,7 @@ from collections.abc import Callable, Generator, Iterable, Sequence
 from typing import Any
 
 from agent_toolkit._atk import orchestrator
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import plugin_environment, process_tree
 from agent_toolkit._common.runtime_environment import CallerContext
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -26,8 +27,7 @@ SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
 
 def environment(session_id: str | None) -> dict[str, str]:
     # 起動した端末の会話・委譲の印を子へ漏らさず、呼出元の会話はスケジューラーの会話IDにする。  # pyfltr: allow-comment
-    env = orchestrator.child_env()
-    env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(PLUGIN_ROOT), os.environ.get("PYTHONPATH"))))
+    env = plugin_environment.direct_environment(PLUGIN_ROOT, orchestrator.child_env())
     if session_id:
         env[SESSION_ENV] = session_id
     return env
@@ -64,6 +64,13 @@ def json_output(result: subprocess.CompletedProcess[str]) -> Any:
 
 def tail(result: subprocess.CompletedProcess[str], limit: int = 600) -> str:
     return f"終了{result.returncode}: " + (result.stderr.strip() or result.stdout.strip())[-limit:]
+
+
+def outcome(result: subprocess.CompletedProcess[str], limit: int = 300) -> tuple[bool, str]:
+    """終了コードと、atkが書く`成功:`・`失敗:`の行（無ければ出力の末尾）を返す。  pyfltr: allow-comment"""
+    lines = [line for line in (result.stdout + "\n" + result.stderr).splitlines() if line.startswith(("成功:", "失敗:"))]
+    detail = " / ".join(lines)[:limit] or (result.stderr or result.stdout).strip()[-limit:]
+    return result.returncode == 0, detail
 
 
 @dataclasses.dataclass(frozen=True)

@@ -21,15 +21,15 @@ from typing import Any
 
 import psutil
 
-from agent_toolkit._atk import config_settings, orchestrator
-from agent_toolkit._atk.loop import judgments, lanes
+from agent_toolkit._atk import config_settings
+from agent_toolkit._atk.loop import children, judgments, lanes
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop.store import Store
-from agent_toolkit._common import plugin_environment, process_tree, skill_modes, windows_job
+from agent_toolkit._common import process_tree, skill_modes, windows_job
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan.locations import private_notes_root
 
-PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
+PLUGIN_ROOT = children.PLUGIN_ROOT
 TIMEOUT_SECONDS = 900
 _GRACE_SECONDS = 120
 _handles: dict[str, subprocess.Popen[bytes]] = {}
@@ -59,22 +59,21 @@ def launch(source: m.SelectInput | m.AcceptInput | m.CommentInput | m.EscalateIn
         target = lanes.read_record(lane).get("worktree") or target
     if not judgments.input_path(judgment_id).exists():
         judgments.write_input(source)
-    argv = [
-        sys.executable,
-        "-m",
-        "agent_toolkit.atk",
-        "run-skill",
-        "--target-repo",
-        str(target),
-        "--timeout",
-        str(TIMEOUT_SECONDS),
-        "--args",
-        f"{source.kind} {judgment_id}",
-        "--result-file",
-        str(judgments.result_path(judgment_id)),
-        "agent-toolkit:process-loop",
-    ]
-    env = plugin_environment.direct_environment(PLUGIN_ROOT, orchestrator.child_env())
+    argv = children.argv(
+        [
+            "run-skill",
+            "--target-repo",
+            str(target),
+            "--timeout",
+            str(TIMEOUT_SECONDS),
+            "--args",
+            f"{source.kind} {judgment_id}",
+            "--result-file",
+            str(judgments.result_path(judgment_id)),
+            "agent-toolkit:process-loop",
+        ]
+    )
+    env = children.environment(None)
     token = secrets.token_hex(16)
     env[skill_modes.PROCESS_LOOP_LAUNCH_ENV] = token
     with log_path(judgment_id).open("ab") as log:

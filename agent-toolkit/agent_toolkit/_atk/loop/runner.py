@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import signal
+import sys
 import threading
 import time
 import uuid
@@ -21,7 +22,7 @@ import uuid
 from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import lane_report, outcome
-from agent_toolkit._atk.loop import effects, judgment_runs, machine, observe, sessions
+from agent_toolkit._atk.loop import capacity, effects, judgment_runs, machine, observe, publications, sessions
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
@@ -33,6 +34,9 @@ POLL_SECONDS = 2.0
 VERSION_SECONDS = 600.0
 PRUNE_SECONDS = 3600.0
 _EFFECTS_PER_CYCLE = 200
+RESTARTED_ENV = "AGENT_TOOLKIT_LOOP_RESTARTED_FROM"
+"""配布物の版の変化で起動し直した新しいプロセスへ、前の版を渡す。  pyfltr: allow-comment"""
+_RESTART_LOCK_SECONDS = 60.0
 
 
 def lock_path(directory: pathlib.Path) -> pathlib.Path:
@@ -51,21 +55,31 @@ def run(*, selection: bool = False) -> int:
     directory = loop_store.root()
     directory.mkdir(parents=True, exist_ok=True)
     lock = FileLock(lock_path(directory))
+    restarted_from = os.environ.pop(RESTARTED_ENV, None)
     try:
-        lock.acquire(timeout=0)
+        # 起動し直しでは、前のプロセスがロックを手放すまで待つ（Windowsのexecvは新旧が一瞬重なる）。  # pyfltr: allow-comment
+        lock.acquire(timeout=_RESTART_LOCK_SECONDS if restarted_from else 0)
     except Timeout:
         heartbeat = loop_store.read_heartbeat(directory) or {}
         outcome.report_success(f"常駐スケジューラーは稼働中（PID {heartbeat.get('pid', '不明')}）のため、この起動は何もしない")
         return 0
     try:
-        return _Runner(directory, selection=selection).loop()
+        runner = _Runner(directory, selection=selection, restarted_from=restarted_from)
+        code = runner.loop()
     finally:
         lock.release()
+    if runner.restart_to is not None:
+        # 状態はファイルにあるので、同じ引数で新しい配布物のコードを読み込んで続ける。  # pyfltr: allow-comment
+        os.environ[RESTARTED_ENV] = runner.version
+        os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+    return code
 
 
 class _Runner:
-    def __init__(self, directory: pathlib.Path, *, selection: bool) -> None:
+    def __init__(self, directory: pathlib.Path, *, selection: bool, restarted_from: str | None = None) -> None:
         self.directory = directory
+        self.restarted_from = restarted_from
+        self.restart_to: str | None = None
         self.store = loop_store.Store(directory)
         self.stop = threading.Event()
         self.started_at = time.time()
@@ -99,7 +113,13 @@ class _Runner:
                 signal.signal(getattr(signal, name), lambda *_: self.stop.set())
         self.store.record(
             f"run:{self.started_at}:{os.getpid()}",
-            m.RunStarted(scheduler_id=str(uuid.uuid4()), pid=os.getpid(), version=self.version, selection=self.selection),
+            m.RunStarted(
+                scheduler_id=str(uuid.uuid4()),
+                pid=os.getpid(),
+                version=self.version,
+                selection=self.selection,
+                restarted_from=self.restarted_from,
+            ),
         )
         self.heartbeat(None)
         self._reconcile()
@@ -109,6 +129,9 @@ class _Runner:
                 self.cycle(time.time())
                 if self.store.state.mode == "stopped":
                     print("中断の要求により停止した", flush=True)
+                    return 0
+                if self._version_changed():
+                    print(f"配布物の版が{self.version}から{self.restart_to}へ変わったため起動し直す", flush=True)
                     return 0
                 self._wait()
         finally:
@@ -131,6 +154,8 @@ class _Runner:
             self.observed_at = now
         for key, body in machine.due(self.store.state, now, observed, report_interval=effects.report_interval()):
             self.store.record(key, body, at=now)
+        if now - self.store.state.capacity.evaluated_at >= capacity.EVALUATE_SECONDS:
+            self.store.record(f"capacity:{int(now // capacity.EVALUATE_SECONDS)}", observe.capacity(), at=now)
         self._execute()
         self.store.snapshot()
         if now - self.pruned_at >= PRUNE_SECONDS:
@@ -146,14 +171,16 @@ class _Runner:
         state = self.store.state
         cursor = sessions.read_cursor(self.cursor_path)
         ends, latest = sessions.ended(state, cursor)
+        published, published_latest = publications.ended(state, cursor)
+        latest = max(latest, published_latest)
         for lane in state.lanes.values():
             for key, body in self._reports(lane):
                 self.store.record(key, body, at=now)
-        for key, body in ends:
+        for key, body in [*ends, *published]:
             self.store.record(key, body, at=now)
         if now - self.sessions_checked_at >= CYCLE_SECONDS:
             # 待機の子が終わった時と観測の周期ごとに、会話ごと消えた担当を探す。  # pyfltr: allow-comment
-            for key, body in sessions.gone(self.store.state, now):
+            for key, body in [*sessions.gone(self.store.state, now), *publications.gone(self.store.state)]:
                 self.store.record(key, body, at=now)
             self.sessions_checked_at = now
         if latest != cursor:
@@ -184,7 +211,9 @@ class _Runner:
     def _active(self) -> bool:
         """待つ間に、次の周期を早める出来事（報告、判断の子の終了、待機の子の終了）が起きたかを返す。  pyfltr: allow-comment"""
         state = self.store.state
-        wanted = any(lane.session_id for lane in state.lanes.values())
+        wanted = any(lane.session_id for lane in state.lanes.values()) or any(
+            pub.session_id and pub.phase == "working" for pub in state.publications.values()
+        )
         if self.waiter.poll(state.scheduler_id, wanted):
             self.sessions_checked_at = 0.0
             return True
@@ -199,6 +228,17 @@ class _Runner:
         return directory.is_dir() and any(
             str(path) not in self.seen_reports for path in directory.glob(f"{lane.lane_id}-*.json")
         )
+
+    def _version_changed(self) -> bool:
+        """配布物の版が変わり、終了を記録していない作用が無ければ起動し直す。  pyfltr: allow-comment"""
+        try:
+            current = plugin_version(pathlib.Path(__file__).resolve().parents[3])
+        except OSError, ValueError, KeyError:
+            return False
+        if current == self.version or self.store.state.inflight:
+            return False
+        self.restart_to = current
+        return True
 
     def _execute(self) -> None:
         for _ in range(_EFFECTS_PER_CYCLE):

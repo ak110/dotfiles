@@ -20,6 +20,9 @@ _PHASE_LABELS = {
 }
 
 
+_PUBLICATION_LABELS = {"working": "担当が作業中", "verifying": "検収中", "escalated": "判断待ち"}
+
+
 def build_report(
     state: m.LoopState, *, report_id: str, kind: Literal["periodic", "escalation", "stopped"], since: float, now: float
 ) -> m.Report:
@@ -32,6 +35,9 @@ def build_report(
         if lane.phase in m.WORKING_PHASES and now - lane.phase_since > machine.PHASE_LIMIT_SECONDS
     )
     counts = m.Counts(
+        published=sum(
+            1 for pub in state.closed_publications if pub.at >= since and pub.outcome == "accepted" and pub.kind != "reflect"
+        ),
         integrated=sum(1 for lane in closed if lane.outcome == "adopted"),
         closed_wis=sum(len(lane.wis) for lane in closed),
         in_lanes=sum(len(lane.wis) for lane in state.lanes.values()),
@@ -53,6 +59,7 @@ def build_report(
         qcd=state.capacity,
         pending_requests=tuple(sorted(state.requests)),
         queue_problems=queue.problems,
+        publications=tuple(state.publications.values()),
     )
 
 
@@ -62,6 +69,7 @@ def _headline(state: m.LoopState, counts: m.Counts) -> str:
         f"処理可能{counts.ready_in_queue}件",
         f"処理中{counts.processing_in_queue}件",
         f"統合{counts.integrated}件",
+        f"公開{counts.published}件",
     ]
     if state.escalations:
         parts.append(f"判断待ち{len(state.escalations)}件")
@@ -85,6 +93,12 @@ def render_markdown(report: m.Report) -> str:
             f"| {lane.lane_id} | {lane.repo} | {_PHASE_LABELS.get(lane.phase, lane.phase)} | {_clock(lane.since)} "
             f"| {', '.join(lane.wis)} |"
             for lane in report.lanes
+        ]
+    if report.publications:
+        lines += ["", "## 公開と反映", ""]
+        lines += [
+            f"- {pub.key}: {_PUBLICATION_LABELS[pub.phase]}（{_clock(pub.since)}から）{pub.detail}"
+            for pub in report.publications
         ]
     if report.escalations:
         lines += ["", "## 判断を求める問い", ""]

@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 import pydantic
 
 JudgmentKind = Literal["select", "accept", "comment", "escalate"]
+PublicationKind = Literal["publish", "release", "urgent_release", "reflect"]
 JUDGMENT_ID_PATTERN = r"^[a-z0-9][a-z0-9-]{0,79}$"
 
 JudgmentId = Annotated[str, pydantic.Field(pattern=JUDGMENT_ID_PATTERN)]
@@ -140,6 +141,9 @@ class Item(_Strict):
     kind: str
     target: str
     text: str
+    action: PublicationKind | None = pydantic.Field(
+        default=None, description="この通知で始める公開の種類。期限に達したpublishと、release_checkの便・緊急便だけに付く"
+    )
 
 
 class ReviewEvidence(_Strict):
@@ -204,6 +208,8 @@ class Lane(_Strict):
     attempts: int = 0
     last_report: LaneReport | None = None
     accepted: bool = False
+    accepted_at: float | None = None
+    integration_wait: float | None = None
     overdue_judged: bool = False
     generation: int = 0
 
@@ -217,11 +223,27 @@ class LaneLine(_Strict):
     attempts: int = 0
 
 
+class QcdWindow(_Strict):
+    """容量を決める直近の窓の観測。値の出所は`capacity.window`にある。  pyfltr: allow-comment"""
+
+    integration_wait_p50: float = 0
+    lead_time_p50: float = 0
+    rework_rate: float = 0
+    conflicts: int = 0
+    cpu_pressure: float = 0
+    usage_headroom: float = 1
+    ready_in_queue: int = 0
+    active_lanes: int = 0
+
+
 class Capacity(_Strict):
     lanes: Annotated[int, pydantic.Field(ge=1)] = 1
     cap: Annotated[int, pydantic.Field(ge=1)] | None = None
     changed_at: float = 0
-    reason: str = "容量の自動調整（S6）までは1で固定"
+    reason: str = "初期値（観測の窓がまだ無い）"
+    calm: int = pydantic.Field(default=0, description="減らす条件に当たらなかった窓が続いた回数")
+    window: QcdWindow | None = None
+    evaluated_at: float = 0
 
     def limit(self) -> int:
         return self.lanes if self.cap is None else min(self.lanes, self.cap)
@@ -289,9 +311,40 @@ class ClosedLane(_Strict):
     wis: tuple[str, ...]
     outcome: Literal["adopted", "returned", "held"]
     at: float
+    created_at: float = 0
+    integration_wait: float | None = pydantic.Field(default=None, description="検収の合格から統合許可までの秒数")
+
+
+class Publication(_Strict):
+    """公開・リリース・反映の1件。作業は担当が行い、スケジューラーは起動と機械検収だけを行う。  pyfltr: allow-comment"""
+
+    key: str = pydantic.Field(description="`<kind>:<target>`。同じ鍵の公開は同時に1件だけ")
+    kind: PublicationKind
+    target: str = pydantic.Field(description="登録リポジトリの鍵（観測の通知のtarget）")
+    trigger: str = pydantic.Field(description="起こした通知のid")
+    phase: Literal["working", "verifying", "escalated"]
+    since: float
+    session_id: str | None = None
+    expected: str | None = pydantic.Field(default=None, description="publishで公開先が含むべき統合先の先端")
+    cutoff: float | None = pydantic.Field(default=None, description="releaseの便の締切")
+    attempts: int = 0
+    checked_at: float = 0
+    detail: str = ""
+    note: str = pydantic.Field(default="", description="起こした通知の本文。担当への指示に添える")
+
+
+class ClosedPublication(_Strict):
+    key: str
+    kind: PublicationKind
+    target: str
+    trigger: str
+    outcome: Literal["accepted", "abandoned", "superseded"]
+    detail: str
+    at: float
 
 
 class Counts(_Strict):
+    published: int = 0
     integrated: int
     closed_wis: int
     in_lanes: int
@@ -314,6 +367,7 @@ class Report(_Strict):
     qcd: Capacity
     pending_requests: tuple[str, ...]
     queue_problems: tuple[str, ...] = ()
+    publications: tuple[Publication, ...] = ()
 
 
 class StateSummary(_Strict):
@@ -373,6 +427,7 @@ class CommentInput(_Input):
 class EscalateProblem(_Strict):
     kind: Text
     lane_id: str | None
+    publication: str | None = pydantic.Field(default=None, description="公開の問題の時、公開の鍵（`<種類>:<対象>`）")
     detail: Text
     attempts: Annotated[int, pydantic.Field(ge=0)]
 
@@ -516,7 +571,7 @@ class StartWorker(_Effect):
 class SendToLane(_Effect):
     kind: Literal["send_to_lane"] = "send_to_lane"
     lane_id: str
-    verb: Literal["実装開始", "統合許可", "レビュー指摘の対応をせよ", "続行", "報告の不足"]
+    verb: Literal["実装開始", "統合許可", "レビュー指摘の対応をせよ", "続行", "報告の不足", "ユーザーからの伝言"]
     text: str
 
 
@@ -561,6 +616,22 @@ class Notify(_Effect):
     title: str
 
 
+class StartPublication(_Effect):
+    kind: Literal["start_publication"] = "start_publication"
+    key: str
+    handoff_from: str | None = None
+
+
+class CheckPublication(_Effect):
+    kind: Literal["check_publication"] = "check_publication"
+    key: str
+
+
+class StopSession(_Effect):
+    kind: Literal["stop_session"] = "stop_session"
+    session_id: str
+
+
 class ApplyActions(_Effect):
     kind: Literal["apply_actions"] = "apply_actions"
     request_id: str
@@ -586,11 +657,15 @@ Effect = Annotated[
     | WriteResponse
     | PublishReport
     | Notify
-    | ApplyActions,
+    | ApplyActions
+    | StartPublication
+    | CheckPublication
+    | StopSession,
     pydantic.Field(discriminator="kind"),
 ]
 QUEUE_ACTIONS = frozenset({"set_priority", "submit_wi"})
 LANE_EFFECTS = (AcquireLease, CreateLane, StartWorker, SendToLane, StopWorker, FinishLane)
+PUBLICATION_EFFECTS = (StartPublication, CheckPublication, StopSession)
 
 
 class RunStarted(_Strict):
@@ -599,6 +674,7 @@ class RunStarted(_Strict):
     pid: int
     version: str
     selection: bool = False
+    restarted_from: str | None = pydantic.Field(default=None, description="配布物の版の変化で起動し直した時の前の版")
 
 
 class Observed(_Strict):
@@ -636,9 +712,23 @@ class JudgmentFinished(_Strict):
     detail: str = ""
 
 
+class PublicationSessionEnded(_Strict):
+    kind: Literal["publication_session"] = "publication_session"
+    key: str
+    session_id: str
+
+
+class CapacityObserved(_Strict):
+    """容量の窓を評価する時点の、スケジューラーの外の観測。  pyfltr: allow-comment"""
+
+    kind: Literal["capacity"] = "capacity"
+    cpu_pressure: float
+    usage_headroom: float
+
+
 class ClockTick(_Strict):
     kind: Literal["clock"] = "clock"
-    purpose: Literal["report", "select", "overdue"]
+    purpose: Literal["report", "select", "overdue", "verify"]
     subject: str = ""
 
 
@@ -660,6 +750,8 @@ EventBody = Annotated[
     | RequestReceived
     | LaneReported
     | LaneSessionEnded
+    | PublicationSessionEnded
+    | CapacityObserved
     | JudgmentFinished
     | ClockTick
     | EffectStarted
@@ -692,6 +784,9 @@ class LoopState(_Strict):
     waiting_responses: dict[str, WaitingResponse] = {}
     recent_decisions: tuple[DecisionLine, ...] = ()
     closed_lanes: tuple[ClosedLane, ...] = ()
+    publications: dict[str, Publication] = {}
+    closed_publications: tuple[ClosedPublication, ...] = ()
+    conflicts_at: tuple[float, ...] = pydantic.Field(default=(), description="blocker.kindがconflictの報告の時刻（容量の窓）")
     outbox: dict[str, Effect] = {}
     inflight: dict[str, Effect] = {}
     started_at: float = 0

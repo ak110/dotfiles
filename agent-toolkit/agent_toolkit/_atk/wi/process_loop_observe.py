@@ -43,6 +43,8 @@ class Item:
     kind: str
     target: str
     text: str
+    action: str | None = None
+    """常駐スケジューラーがこの通知で始める公開の種類（期限に達したpublishと便・緊急便）。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -157,6 +159,7 @@ def evaluate(now: float, context: Context) -> list[Item]:
                     + action
                     + priority_check
                     + source,
+                    "publish" if due and not (candidate and candidate.diverged) else None,
                 )
             )
         if repo.unreleased_at is None:
@@ -166,8 +169,8 @@ def evaluate(now: float, context: Context) -> list[Item]:
             f"（{_elapsed(now - repo.unreleased_at)}経過）。"
         )
         items.extend(
-            Item(identifier, "release_check", repo.target, text)
-            for identifier, text in process_loop_release.release_notices(
+            Item(identifier, "release_check", repo.target, text, action)
+            for identifier, text, action in process_loop_release.release_notices(
                 now, repo.target, repo.unreleased_at, repo.unreleased_urgent, oldest
             )
         )
