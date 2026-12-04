@@ -161,6 +161,7 @@ def transfer_targets(
         elif (
             _confirmed_terminal(resolution)
             and (info := resolution.resume_info) is not None
+            and resolution.recorded_turn_seq == info.turn_seq
             and _has_unconfirmed_terminal(grant, info.turn_seq, state_root)
         ):
             unconfirmed[identifier] = (grant, info.turn_seq)
