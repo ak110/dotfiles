@@ -80,6 +80,13 @@ def _payg_budgets() -> dict[str, dict[str, Any]]:
     return budgets
 
 
+def _payg_remote_hosts() -> tuple[str, ...] | None:
+    try:
+        return config.parse_remote_hosts(config.resolve_mutable_setting("remote_hosts"))
+    except OSError, ValueError:
+        return None
+
+
 def _display_data(refresh: dict[str, Any] | None = None) -> dict[str, Any]:
     state = usage_settings.read_settings() if refresh is None else refresh
     profiles = {engine: usage_settings.read_metadata(engine) for engine in _METADATA_FIELDS}
@@ -158,6 +165,7 @@ def register_usage_routes(app: quart.Quart) -> None:
     @app.get("/api/usage")
     async def usage_view() -> quart.Response:
         display = await asyncio.to_thread(_display_data)
+        display["payg_remote_hosts"] = await asyncio.to_thread(_payg_remote_hosts)
         snapshot: dict[str, Any] = {}
         current_week = payg_budget.week_start_jst().timestamp()
         observations = {engine: entry for engine, entry in payg_observations.items() if entry[0] >= current_week}
@@ -185,6 +193,10 @@ def register_usage_routes(app: quart.Quart) -> None:
             if budget and (previous is None or observed_at >= previous[0]):
                 payg_observations[engine] = observed_at, budget
         return json_no_store(budgets)
+
+    @app.get("/api/usage/payg-hosts")
+    async def usage_payg_hosts() -> quart.Response:
+        return json_no_store({"hosts": await asyncio.to_thread(_payg_remote_hosts)})
 
     @app.get("/api/usage/exchange-rate")
     async def usage_exchange_rate() -> quart.Response:

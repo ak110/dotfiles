@@ -64,6 +64,27 @@ async def test_display_payg_budget_keeps_disabled_spend_and_jst_rollover(usage_c
 
 
 @pytest.mark.asyncio
+async def test_payg_host_inventory_is_independent_of_local_costs(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = '["fixture-one"]'
+    original = config.resolve_mutable_setting
+
+    def resolve(key: str) -> str:
+        return raw if key == "remote_hosts" else original(key)
+
+    def unexpected():
+        pytest.fail("端末一覧の取得で従量課金を集計しました")
+
+    monkeypatch.setattr(config, "resolve_mutable_setting", resolve)
+    monkeypatch.setattr(usage_routes, "_payg_budgets", unexpected)
+    path = "/api/usage/payg-hosts"
+    assert await (await usage_client.get(path)).get_json() == {"hosts": ["fixture-one"]}
+    raw = "invalid"
+    assert await (await usage_client.get(path)).get_json() == {"hosts": None}
+    raw = '["fixture-two"]'
+    assert await (await usage_client.get(path)).get_json() == {"hosts": ["fixture-two"]}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("rates_available", [True, False])
 async def test_rate_read_is_cached_and_does_not_hold_usage_read(usage_client, monkeypatch: pytest.MonkeyPatch, rates_available):
     started, release = threading.Event(), threading.Event()

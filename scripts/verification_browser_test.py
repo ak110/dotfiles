@@ -225,10 +225,21 @@ def test_session_summary_requires_touch_links_and_tool_name_suffixes() -> None:
         } <= browser
 
 
-def test_payg_uses_both_budget_display_cases() -> None:
+def test_payg_uses_local_budget_and_remote_observation_cases() -> None:
     _, payg = verification_browser.ui_tests([_SERVE + "static/usage_payg.js"])
     stem = _SERVE + "browser_usage_test.py::test_weekly_payg_budget_display_and_local_save"
-    assert payg == {stem + "[True]", stem + "[False]"}
+    remote = _SERVE + "browser_usage_remote_payg_test.py::test_weekly_payg_remote_observation_states"
+    remote_file = _SERVE + "browser_usage_remote_payg_test.py::"
+    assert payg == {
+        stem + "[True]",
+        stem + "[False]",
+        remote + "[1440]",
+        remote + "[320]",
+        remote_file + "test_weekly_payg_rereads_host_list_after_failure",
+        remote_file + "test_weekly_payg_remote_save_readback_failure_keeps_previous_value",
+    }
+    _, usage = verification_browser.ui_tests([_SERVE + "static/usage.js"])
+    assert payg < usage
     _, shared = verification_browser.ui_tests([_SERVE + "static/app_monitoring.css"])
     assert payg < shared
 

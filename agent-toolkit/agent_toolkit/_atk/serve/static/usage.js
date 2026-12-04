@@ -1,7 +1,7 @@
 import {recordUpdateSuccess, runUpdateRetry, setDisplayedReadError, BASE_PATH} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {DAY, claudeResetScopeName, displayTimeFromSeconds, forecast, quotaName, quotaRowTitle, quotaScope} from "./usage_display.js";
-import {initializePayg, renderPayg, usePaygSnapshot, updatePayg} from "./usage_payg.js";
+import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
 
 const view = document.getElementById("usage-content");
 const refreshButton = document.getElementById("usage-refresh");
@@ -395,6 +395,7 @@ async function update(force) {
           const requestedAt = Date.now();
           data = await request("/api/usage");
           usePaygSnapshot(data.payg_snapshot, requestedAt);
+          updateRemotePaygHosts(data.payg_remote_hosts);
           render(data);
           loading.hidden = data.windows.length > 0 || Boolean(data.last_refresh_at);
           if (!force && data.refresh_due === false) {

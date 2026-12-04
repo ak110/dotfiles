@@ -8,6 +8,8 @@ const search = document.getElementById("settings-search");
 const unsavedList = document.getElementById("settings-unsaved");
 const LEGACY_REASON = "SSH先のatkが旧バージョンのため取得できません。SSH先のatkを更新してください。";
 
+export class LegacySettingsError extends Error {}
+
 // ホストごとの取得結果。stateはloading・ready・errorで、取得に失敗しても前回の値（data）は残す。  pyfltr: allow-comment
 const entries = new Map([["", {state: "loading"}]]);
 let names = [""];
@@ -46,7 +48,7 @@ async function request(host, {payload, selection, wait = false, retry = false} =
 async function readRemote(host, retry) {
   let data = await request(host, {selection: true, retry});
   if (data.settings_state === "pending") data = await request(host, {selection: true, wait: true});
-  if (data.settings_state === "legacy") throw new Error(LEGACY_REASON);
+  if (data.settings_state === "legacy") throw new LegacySettingsError(LEGACY_REASON);
   if (data.settings_state !== "ready") throw new Error(data.automatic_errors?.[host] || "設定を取得できません。");
   return data;
 }
