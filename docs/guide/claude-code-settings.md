@@ -25,9 +25,7 @@ agent-toolkitの実効設定は`atk config list`で一覧表示し、`atk config
 - `env.PLAYWRIGHT_MCP_OUTPUT_DIR`: ホーム配下の`.cache/playwright-mcp`の絶対パス（Playwright MCPが作業中のリポジトリへ`.playwright-mcp/`を残さないようにする）
 - `permissions`: 許可・拒否するツールやパターンを記述
  （[例](https://github.com/ak110/dotfiles/blob/master/share/claude_settings_json_managed.json)）
-- `autoCompactWindow`: 作業の区切りでの圧縮ができなかった場合に備える安全網。
-  配布の値は共通定義から生成する。
-  保存済みのモデル別設定はそのまま使う。
+- `autoCompactWindow`: 作業の区切りでの圧縮ができなかった場合の安全網（配布値は共通定義から生成）
 
 自動圧縮の境界は、モデルごとに`/autocompact <値>`で変えられる（`modelSettings`へ保存され、トップレベルの値より優先される）。
 `/autocompact auto`はモデル向けに調整された標準の値へ戻すもので、配布した`autoCompactWindow`へは戻らない。
