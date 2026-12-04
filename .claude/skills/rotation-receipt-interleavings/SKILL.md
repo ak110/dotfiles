@@ -1,5 +1,5 @@
 ---
-verified-digest: a8475ddc9e822196d4e6d1bd12315a5b6d0c45aab1b5a7d58888628db8f204d5
+verified-digest: d3deb0c5192ee10dd6c2711d8baa467ca91046c4d3b9ed7b02f8cac0d42a23e5
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -46,7 +46,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/delegatio
 
 - 移譲、照会、予約: `ServiceHandoff._handoff_sessions`の照会は所有の読み取りだけを行う。
   移譲は`delegation_ownership.transfer_lock`内で確定する。
-  予約時は`operation_lock`の下で現在の所有を確認し、同じ前任に一つの予約を確保する。
+  予約時は`operation_lock`の下で現在の所有を確認し、同じ前任に1つの予約を確保する。
   物理起動元と、現在の所有か正当な後続系列を分ける。
 - 結果の公開、受領、送達: `agents_wait`と`handoff_wait.take_transfer`を通り、回収した候補は`handoff_wait_results.collect`で退避してから元の入口を退役させる。
   `wait_delivery`の保存・表示と`wait_receipt`の受領の確認を同じ操作とは扱わない。
@@ -65,5 +65,5 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/delegatio
 ## 追従
 
 対象を変更した時は、`agent-basics:formal-verification`の追従の手順に従う。
-正常な予約と拒否、二回の所有移譲、照会の前後、取消と応答消失からの再取得に実際に到達したことを確かめ、負の対照が構文エラーでなく元の性質違反で失敗することを確かめる。
+正常な予約と拒否、2回の所有移譲、照会の前後、取消と応答消失からの再取得に実際に到達したことを確かめ、負の対照が構文エラーでなく元の性質違反で失敗することを確かめる。
 検証と対応関係を確認した後に、`uv run --frozen pyfltr verification-sync --update .claude/skills/rotation-receipt-interleavings/SKILL.md`で記録を更新する。
