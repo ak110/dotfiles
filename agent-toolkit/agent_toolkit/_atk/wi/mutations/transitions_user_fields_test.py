@@ -8,6 +8,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.layout import entry_state_of
 from agent_toolkit._atk.wi.mutations import content as mutation_content
@@ -75,7 +76,8 @@ def test_public_transitions_locate_user_fields(
             continue
         section = "ユーザーコメント" if kind == "awi" else "回答"
 
-        expected_line = 13 if kind == "awi" else 11
+        lease_lines = len(lease.acquire(_FIXED_DT).to_frontmatter()) + 1 if destination == "processing" else 0
+        expected_line = (13 if kind == "awi" else 11) + lease_lines
         field = next(line for line in fields if line.startswith(f"記入欄: {name} "))
         assert f"## {section} あり 開始行: {expected_line}（保存本文上の1始まり）" in field
         command = shlex.split(field.split(" 読取: ", 1)[1])

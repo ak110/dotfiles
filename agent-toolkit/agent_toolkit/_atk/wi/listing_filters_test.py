@@ -14,6 +14,7 @@ from agent_toolkit._atk.wi import frontmatter, listing
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_loop_support import set_process_loop_repositories
+from agent_toolkit._testing.wi_entry_files import HELD_LEASE
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
 from agent_toolkit.atk_test import _FIXED_TIMESTAMP, _make_subprocess_fake, _setup_notes, _write_awi_file, _write_uwi_file
 
@@ -431,7 +432,7 @@ class TestMultipleFiltersCombinedAsAnd:
         processing_dir = entry_path(notes, "uwi-other-status.md", fallback_date=datetime.date(2026, 10, 1)).parent
         processing_dir.mkdir(parents=True, exist_ok=True)
         (processing_dir / "uwi-other-status.md").write_text(
-            f"---\nstate: processing\ntarget_repo: {matching_repo}\ntype: uwi\nquestion_type: free-form\n"
+            f"---\nstate: processing\n{HELD_LEASE}target_repo: {matching_repo}\ntype: uwi\nquestion_type: free-form\n"
             "source: session-review\n---\n\n## 質問\n\n本文\n\n## 回答\n\n",
             encoding="utf-8",
         )

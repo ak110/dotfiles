@@ -3,7 +3,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.wi import add_drafts, branches, priority
+from agent_toolkit._atk.wi import add_drafts, branches, lease, priority
 from scripts.verification_scan_rules import scan_files
 
 _FIELD_USES = {
@@ -16,6 +16,7 @@ _FIELD_USES = {
     "effect_check": ("effect_checkとlisting", "必要な項目の効果確認の結果を追跡する"),
     "github_source": ("alertsとgithub_submission_approval", "外部報告の再登録を防ぎ、承認したAWIの出所を記録する"),
     "important": ("filtersの重要度選択", "優先的に閲覧したい項目を区別する"),
+    "lease": ("leaseのjudgeとreconcile", "processingの所有者と期限を記録し、所有者が消えた項目を解放する。手入力しない"),
     "legacy_operation_approval": ("operation_permissionsの旧承認処理", "旧形式の承認の消費を記録する。手入力しない"),
     "merge_branch": ("merge_verification", "取り込むブランチを識別する"),
     "merge_ci_workflow": ("merge_verification", "マージ前に成功を求めるCIを識別する"),
@@ -105,6 +106,7 @@ def _literal_metadata_keys(path: pathlib.Path) -> set[str]:
 def test_each_wi_frontmatter_key_has_a_consumer_and_a_reason_to_change_it() -> None:
     keys = {
         branches.KEY,
+        lease.KEY,
         priority.PRIORITY_KEY,
         "alert_keys",
         add_drafts.PROPOSAL_ID_KEY,

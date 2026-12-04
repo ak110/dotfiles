@@ -5,7 +5,6 @@ import datetime
 import pathlib
 import shlex
 import typing
-import uuid
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
@@ -13,6 +12,7 @@ from agent_toolkit._atk.wi import bulk as _bulk
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import show as _wi_show
 from agent_toolkit._atk.wi import snapshot as _wi_snapshot
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, normalized_wi_type
@@ -41,7 +41,7 @@ def _bulk_transition(
     now: datetime.datetime,
     *,
     action: str,
-    claim: str | None = None,
+    lease: _lease.Lease | None = None,
 ) -> list[str]:
     note = getattr(args, "note", None)
     commit = getattr(args, "commit", None)
@@ -65,7 +65,7 @@ def _bulk_transition(
             cooldown_days=cooldown_days,
             local_worktree=local_worktree,
             skip_push=skip_push,
-            claim=claim,
+            lease=lease,
             inbox_with_commit=inbox_with_commit,
             effect_check=getattr(args, "effect_check", None),
             effect_check_reason=getattr(args, "effect_check_reason", None),
@@ -182,11 +182,11 @@ def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
 
 
 def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    claim = uuid.uuid4().hex
+    lease = _lease.acquire(now)
     if args.all:
-        filenames = _bulk_transition(args, private_notes, now, action="start-processing", claim=claim)
+        filenames = _bulk_transition(args, private_notes, now, action="start-processing", lease=lease)
         if filenames:
-            _wi_snapshot.remember_processing_started(private_notes, filenames, claim)
+            _wi_snapshot.remember_processing_started(private_notes, filenames, lease.id)
             _outcome.report_success(f"{len(filenames)}件をprocessingへ移した: {', '.join(filenames)}")
             _report_user_fields(private_notes, filenames)
         return
@@ -194,13 +194,13 @@ def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, 
     filenames = transition_entries(
         private_notes,
         action="start-processing",
-        claim=claim,
+        lease=lease,
         actor_is_agent=is_agent_environment(),
         filenames=args.filenames,
         now=now,
         target_repo=args.target_repo,
     )
-    _wi_snapshot.remember_processing_started(private_notes, filenames, claim)
+    _wi_snapshot.remember_processing_started(private_notes, filenames, lease.id)
     _outcome.report_success(f"{len(filenames)}件をprocessingへ移した: {', '.join(filenames)}")
     _report_user_fields(private_notes, filenames)
 

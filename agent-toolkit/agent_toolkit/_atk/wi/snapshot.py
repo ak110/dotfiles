@@ -106,15 +106,15 @@ def processing_started(session_id: str, private_notes: pathlib.Path) -> dict[str
     roots = session_state.read_state(session_id).get(_PROCESSING_STARTED)
     entries = roots.get(str(private_notes.resolve())) if isinstance(roots, dict) else None
     return (
-        {name: claim for name, claim in entries.items() if isinstance(name, str) and isinstance(claim, str) and claim}
+        {name: lease for name, lease in entries.items() if isinstance(name, str) and isinstance(lease, str) and lease}
         if isinstance(entries, dict)
         else {}
     )
 
 
-def remember_processing_started(private_notes: pathlib.Path, filenames: Iterable[str], claim: str) -> None:
+def remember_processing_started(private_notes: pathlib.Path, filenames: Iterable[str], lease_id: str) -> None:
     session_id = _progress_session_id(include_delegate=True)
-    started = dict.fromkeys(filenames, claim)
+    started = dict.fromkeys(filenames, lease_id)
     if not session_id or not started:
         return
     location = str(private_notes.resolve())

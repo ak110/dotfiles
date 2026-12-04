@@ -3,6 +3,10 @@ import pathlib
 import re
 
 FIXTURE_UNDATED_DATE = datetime.date(2026, 10, 1)
+HELD_LEASE = (
+    "lease:\n  id: 0123456789abcdef0123456789abcdef\n  host: fixture-host\n"
+    "  acquired: '2026-10-01T00:00:00+00:00'\n  expires: '2999-01-01T00:00:00+00:00'\n"
+)
 
 
 def entry_path(

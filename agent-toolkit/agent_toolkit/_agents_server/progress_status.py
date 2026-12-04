@@ -25,7 +25,7 @@ from agent_toolkit._atk import status_resources
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions
-from agent_toolkit._atk.wi import constants, listing, snapshot
+from agent_toolkit._atk.wi import constants, lease, listing, snapshot
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common import process_loop_session, session_activity, session_state
 from agent_toolkit._common.next_action import ActionableError
@@ -289,7 +289,9 @@ def collect(
     selection_files: tuple[pathlib.Path, ...] = (),
 ) -> Report:
     report = Report()
-    report.freshness.update(checked_at=datetime.datetime.fromtimestamp(now, datetime.UTC).isoformat(), wi_queue="unavailable")
+    checked_at = datetime.datetime.fromtimestamp(now, datetime.UTC)
+    report.freshness.update(checked_at=checked_at.isoformat(), wi_queue="unavailable")
+    lease.reconcile(private_notes, now=checked_at, observer=lease.observer())
     try:
         progress = listing.status_snapshot(private_notes, target, pull=pull)
     except (ActionableError, OSError, ValueError, subprocess.CalledProcessError) as error:

@@ -244,8 +244,15 @@ def test_progress_preserves_independent_counts_until_claim_is_recorded(progress_
     _write_awi_file(notes, _SECOND)
     git_repository.commit_all(notes, "着手前")
     claim = "1" * 32
-    first.write_text(first.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8")
-    git_repository.commit_all(notes, f"chore: start processing 1 entry\n\nWI-Claim: {claim}")
+    first.write_text(
+        first.read_text(encoding="utf-8").replace(
+            "state: inbox",
+            f"state: processing\nlease:\n  id: {claim}\n  host: h\n  acquired: '2026-12-03T05:00:00+00:00'\n"
+            "  expires: '2999-01-01T00:00:00+00:00'",
+        ),
+        encoding="utf-8",
+    )
+    git_repository.commit_all(notes, "chore: start processing 1 entry")
     gap = json.loads(_detail("--json"))
     assert gap["pending_merge"]["count"] is None and gap["tracked_merge"]["count"] is None
     assert gap["new_wi"]["count"] == 1 and _SECOND in gap["new_wi"]["items"][0]

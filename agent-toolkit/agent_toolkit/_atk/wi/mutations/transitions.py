@@ -3,13 +3,13 @@ from __future__ import annotations
 import datetime
 import pathlib
 import typing
-import uuid
 
 from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import effect_check as _effect_check
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import (
     WI_STATE_ADOPTED,
@@ -106,6 +106,8 @@ def _apply_transition(
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             body = _wi_entries.without_last_result_section(body)
         data["state"] = destination_name
+        if action != "start-processing":
+            data.pop(_lease.KEY, None)
         if path in tracked_awis:
             data["effect_check"] = effect_check
         atomic_write_text(path, _frontmatter.serialize_frontmatter(data, body))
@@ -118,13 +120,11 @@ def _inbox_names_with_commit(
     return [path.name for path, state in states.items() if state == WI_STATE_INBOX and commit_values[path]]
 
 
-def _transition_commit_message(action: str, count: int, note: str | None, claim: str | None) -> str:
+def _transition_commit_message(action: str, count: int, note: str | None) -> str:
     item_word = "entry" if count == 1 else "entries"
     note_suffix = f" (理由: {note})" if action == "remove" and note else ""
-    if action == "start-processing":
-        # 同じ親・内容・時刻でcommitしても、別ホストの着手を同じcommitとして受け付けない。  # pyfltr: allow-comment
-        return f"chore: start processing {count} {item_word}\n\nWI-Claim: {claim or uuid.uuid4().hex}"
     return {
+        "start-processing": f"chore: start processing {count} {item_word}",
         "return-to-inbox": f"chore: return {count} {item_word} to inbox",
         "hold": f"chore: hold {count} {item_word}",
         "unhold": f"chore: unhold {count} {item_word}",
@@ -155,7 +155,7 @@ def transition_entries(
     inbox_with_commit: list[str] | None = None,
     effect_check: str | None = None,
     effect_check_reason: str | None = None,
-    claim: str | None = None,
+    lease: _lease.Lease | None = None,
     answer_dispositions: str | None = None,
 ) -> list[str]:
     _preflight.validate_transition_options(
@@ -205,6 +205,8 @@ def transition_entries(
                 _inbox_names_with_commit({path: _wi_entries.entry_state_of(path) for path in paths}, commit_values)
             )
         attachment_paths = _attachments.paths_for_removal(private_notes, paths) if action == "remove" else []
+        if action == "start-processing":
+            _lease.attach(paths, lease or _lease.acquire(now))
         _apply_transition(
             private_notes,
             paths,
@@ -219,7 +221,7 @@ def transition_entries(
         )
         for path in attachment_paths:
             path.unlink()
-        message = _transition_commit_message(action, len(paths), note, claim)
+        message = _transition_commit_message(action, len(paths), note)
         changed = [str(path.relative_to(private_notes)) for path in (*paths, *attachment_paths)]
         if action == "start-processing":
             mutation.commit(message, changed, exclusive_claim=True)
@@ -249,7 +251,7 @@ def apply_bulk_transition(
     inbox_with_commit: list[str],
     effect_check: str | None,
     effect_check_reason: str | None,
-    claim: str | None = None,
+    lease: _lease.Lease | None = None,
     actor_is_agent: bool = False,
     answer_dispositions: str | None = None,
 ) -> list[str]:
@@ -267,6 +269,8 @@ def apply_bulk_transition(
         paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
     )
     inbox_with_commit.extend(_inbox_names_with_commit({entry[0]: entry[3] for entry in candidates}, commit_values))
+    if action == "start-processing":
+        _lease.attach(paths, lease or _lease.acquire(now))
     _apply_transition(
         notes,
         paths,
@@ -279,7 +283,7 @@ def apply_bulk_transition(
         effect_check_reason=effect_check_reason,
         answer_notes=answer_notes,
     )
-    message = _transition_commit_message(action, len(paths), note, claim)
+    message = _transition_commit_message(action, len(paths), note)
     changed = [str(path.relative_to(notes)) for path in paths]
     _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push, exclusive_claim=action == "start-processing")
     return [path.name for path in paths]

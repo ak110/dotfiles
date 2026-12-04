@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import datetime
 import hashlib
 import json
 import math
@@ -656,6 +657,17 @@ def _record_baseline() -> dict[str, Any]:
     }
 
 
+def _reconcile_leases(now: float) -> None:
+    """巡回の稼働中、巡回内で着手したリースを延長し、所有者の消えたリースを解放する。  pyfltr: allow-comment"""
+    from agent_toolkit._atk.wi import lease, uwi_scan  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    notes = uwi_scan.private_notes_root()
+    if notes is not None:
+        lease.reconcile(
+            notes, now=datetime.datetime.fromtimestamp(now, datetime.UTC), observer=lease.observer(process_loop=True)
+        )
+
+
 def _observe_new_work(state: dict[str, Any]) -> tuple[tuple[str, str], ...]:
     from agent_toolkit._atk.wi import background_sync, queue_changes, uwi_scan, wait  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
@@ -782,6 +794,7 @@ def refresh(
             else None
         )
         versions = {"checked_at": now, "mismatches": list(mismatches), "host": host}
+    _reconcile_leases(now)
     try:
         new_work = _observe_new_work(state)
     except Exception as error:  # noqa: BLE001  # キューを走査できない回は前回の結果を使わず項目を出さない
