@@ -7,8 +7,8 @@ from agent_toolkit._common import context_policy, context_usage_record, session_
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="現在の対話の使用量と区切りの判定を表示する。")
-    parser.add_argument("--engine", choices=("claude", "codex"), required=True)
-    parser.add_argument("--session-id", required=True)
+    parser.add_argument("--engine", choices=("claude", "codex"), required=True, help="現在の対話ホスト")
+    parser.add_argument("--session-id", required=True, help="現在の対話会話の識別子")
     args = parser.parse_args()
     if not session_record_paths.is_launch_identifier(args.session_id):
         parser.error("会話IDには現在の対話会話の識別子を指定してください。")
