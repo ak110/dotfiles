@@ -19,6 +19,7 @@ from agent_toolkit._atk import (
 from agent_toolkit._atk import config as config_module
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as wi_sync
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import _isolate_platformdirs
 
@@ -134,6 +135,54 @@ def test_short_names_share_without_changing_the_existing_registry(clones, monkey
     config_module.update_settings({"action": "repo", "operation": "set", "repo": repo, "short_name": ""})
     assert config_repositories.read_short_name(name) == {}
     assert _shared(remote) == base
+
+
+@pytest.mark.parametrize("resend", (False, True), ids=("name-only", "unchanged-form-values"))
+def test_only_short_name_is_saved_while_repository_changes_are_blocked(clones, monkeypatch, resend) -> None:
+    remote, notes, _ = clones
+    repo = "github.com/team/long-repo"
+    base_args = {"action": "repo", "repo": repo}
+    with monkeypatch.context() as ready:
+        ready.setattr(config_repository_readers, "require_compatible_readers", lambda: None)
+        config_module.update_settings({**base_args, "operation": "add", "edit": "awi"})
+    before_shared = _shared(remote)
+    local_file = config_settings.config_file_path()
+    local_before = local_file.read_bytes() if local_file.is_file() else None
+
+    def unavailable() -> None:
+        raise ActionableError("fixture: 登録変更を保留", next_action="互換受付の回復後に再実行する")
+
+    monkeypatch.setattr(config_repository_readers, "require_compatible_readers", unavailable)
+    unchanged = {"edit": "awi", "process_loop": False} if resend else {}
+    change_name = {**base_args, "operation": "set", **unchanged, "short_name": "表示"}
+    config_module.update_settings(change_name)
+    short_name = config_repositories.shared_short_name_path(notes / "atk-config.json", repo)
+    assert config_repositories.read_short_name(short_name) == {"name": "表示"}
+    with pytest.raises(ActionableError, match="登録変更を保留"):
+        config_module.update_settings({**change_name, "edit": "allow", "short_name": "保存しない"})
+    assert config_repositories.read_short_name(short_name) == {"name": "表示"}
+    with pytest.raises(ValueError, match="未登録"):
+        config_module.update_settings({**change_name, "repo": "github.com/team/unregistered"})
+    config_module.update_settings({**change_name, "short_name": ""})
+    assert config_repositories.read_short_name(short_name) == {}
+    assert _shared(remote) == before_shared
+    assert (local_file.read_bytes() if local_file.is_file() else None) == local_before
+
+
+def test_short_name_sync_failure_is_not_reported_as_saved(clones, monkeypatch) -> None:
+    remote, _, _ = clones
+    repo = "github.com/team/long-repo"
+    base_args = {"action": "repo", "repo": repo}
+    with monkeypatch.context() as ready:
+        ready.setattr(config_repository_readers, "require_compatible_readers", lambda: None)
+        config_module.update_settings({**base_args, "operation": "add", "edit": "awi"})
+    before_shared = _shared(remote)
+    before_remote = git_repository.git_output(remote, "rev-parse", "main")
+    monkeypatch.setattr(config_shared_migration, "_push_pending", lambda *_args, **_kwargs: False)
+    with pytest.raises(ActionableError, match="共有先へ同期できていない"):
+        config_module.update_settings({**base_args, "operation": "set", "short_name": "未同期"})
+    assert _shared(remote) == before_shared
+    assert git_repository.git_output(remote, "rev-parse", "main") == before_remote
 
 
 def test_first_short_name_writes_on_separate_hosts_do_not_conflict(clones, monkeypatch: pytest.MonkeyPatch) -> None:

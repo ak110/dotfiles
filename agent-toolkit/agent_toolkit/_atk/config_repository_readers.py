@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import enum
 import json
 import os
 import pathlib
@@ -10,22 +11,44 @@ from agent_toolkit._common import agents_generation_index, plugin_root_leases, s
 from agent_toolkit._common.next_action import ActionableError
 
 
+class _ReaderReadiness(enum.Enum):
+    READY = enum.auto()
+    LEGACY_IN_USE = enum.auto()
+    NO_COMPATIBLE_RECEIVER = enum.auto()
+    INDETERMINATE = enum.auto()
+
+
+_RETRY_REGISTRATION = {
+    _ReaderReadiness.LEGACY_IN_USE: (
+        "旧版を使う作業が残っています",
+        "旧版での作業が終わるか新しい管理サービスへ引き継いでから、登録変更をやり直す",
+    ),
+    _ReaderReadiness.NO_COMPATIBLE_RECEIVER: (
+        "新しい管理サービスで登録を読める状態になっていません",
+        "配布を更新して新しい管理サービスを起動し、受付を確認してから登録変更をやり直す",
+    ),
+    _ReaderReadiness.INDETERMINATE: (
+        "管理サービスの状態を確認できません",
+        "管理サービスの状態ファイルと読み取り権限を確認し、原因を直してから登録変更をやり直す",
+    ),
+}
+
+
 def require_compatible_readers() -> None:
     prepare_separated_format(required=True)
 
 
 def prepare_separated_format(*, required: bool = False) -> bool:
-    if _prepare():
+    readiness = _prepare()
+    if readiness is _ReaderReadiness.READY:
         return True
     if required:
-        raise ActionableError(
-            "旧バージョンの委譲先がリポジトリ登録を利用できるか確かめられないため、登録の変更を保留しました",
-            next_action="管理サービスの新しいバージョンを受付先にし、旧バージョンの作業の終了または引継ぎ後に登録操作を再実行する",
-        )
+        reason, next_action = _RETRY_REGISTRATION[readiness]
+        raise ActionableError(f"リポジトリ登録の変更を保留しました。{reason}。", next_action=next_action)
     return False
 
 
-def _prepare() -> bool:
+def _prepare() -> _ReaderReadiness:
     try:
         with contextlib.ExitStack() as stack:
             snapshots = [
@@ -33,9 +56,9 @@ def _prepare() -> bool:
                 for directory in _registry_directories()
             ]
             if all(_fenced(data) for _, data in snapshots):
-                return True
+                return _ReaderReadiness.READY
             if any(_legacy_in_use(directory, entry) for directory, data in snapshots for entry in _legacy_entries(data)):
-                return False
+                return _ReaderReadiness.LEGACY_IN_USE
             anchor = next(
                 (
                     current
@@ -47,14 +70,14 @@ def _prepare() -> bool:
                 None,
             )
             if anchor is None:
-                return False
+                return _ReaderReadiness.NO_COMPATIBLE_RECEIVER
             for directory, data in snapshots:
                 if not _fenced(data):
                     _fence(data, anchor)
                     agents_generation_index.save_locked_index(directory, data)
     except OSError, ValueError, KeyError, TypeError:
-        return False
-    return True
+        return _ReaderReadiness.INDETERMINATE
+    return _ReaderReadiness.READY
 
 
 def _registry_directories() -> list[pathlib.Path]:
@@ -125,7 +148,9 @@ def _legacy_in_use(directory: pathlib.Path, entry: dict[str, Any]) -> bool:
         discovery = json.loads((directory / f"{entry['generation']}.json").read_bytes())
     except FileNotFoundError:
         discovery = {}
-    if not isinstance(discovery, dict) or agents_generation_index.generation_process_alive(discovery.get("process")):
+    if not isinstance(discovery, dict):
+        raise ValueError("登録の読者を確認する記録の形式が不正です")
+    if agents_generation_index.generation_process_alive(discovery.get("process")):
         return True
     root = pathlib.Path(entry["root"])
     return plugin_root_leases.completed_plugin_copy(root.parent) == root and plugin_root_leases.plugin_root_in_use(root.parent)

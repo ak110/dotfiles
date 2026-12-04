@@ -68,7 +68,8 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
     if not isinstance(raw, str):
         raise ValueError("repositoriesの保存値はJSON文字列で指定する")
     local = config_repositories.parse_local(raw)
-    repositories = config_repositories.merge(_shared_repositories(), local)
+    shared = _shared_repositories()
+    repositories = config_repositories.merge(shared, local)
     repo_id, located = config_repositories.identifier(args.repo)
     exists = repo_id in repositories
     if args.repos_subcommand == "add" and exists:
@@ -104,9 +105,6 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
         validated: dict[str, Any] = normalized[next(iter(normalized))]
         if args.process_loop is True and not validated.get("path"):
             raise ValueError(f"{repo_id}をこの端末で巡回するには--pathでcloneを関連付ける")
-        _require_matching_origin(repo_id, validated.get("path"))
-        if args.branches is not None:
-            _require_remote_branches(repo_id, validated)
         item = validated
     shareable = config_repositories.is_shared_id(repo_id)
     shared_path = config_shared_migration.shared_write_path() if shareable else None
@@ -115,6 +113,23 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
     fields = {key for unit in config_repositories.SHARED_UNITS if set(unit) & shared_fields for key in unit}
     changes_shared = args.repos_subcommand != "set" or bool(fields)
     short_name_argument = getattr(args, "short_name", None)
+    if (
+        args.repos_subcommand == "set"
+        and item is not None
+        and shared_path is not None
+        and short_name_argument is not None
+        and repo_id in shared
+        and all(item.get(key) == shared[repo_id].get(key) for key in fields)
+        and all(item.get(key) == before.get(key) for key in config_repositories.HOST_ATTRIBUTES)
+    ):
+        alias = config_repositories.shared_short_name_path(shared_path, repo_id)
+        _save_short_name(shared_path, alias, repo_id, item.get("short_name"))
+        return repo_id
+
+    if item is not None:
+        _require_matching_origin(repo_id, item.get("path"))
+        if args.branches is not None:
+            _require_remote_branches(repo_id, item)
     corrected_path = (
         item.get("path")
         if (

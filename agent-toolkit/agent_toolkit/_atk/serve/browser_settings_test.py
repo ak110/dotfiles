@@ -9,7 +9,7 @@ import threading
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, config_settings, usage_refresh
+from agent_toolkit._atk import config, config_repository_readers, config_settings, usage_refresh
 from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
@@ -49,6 +49,62 @@ async def test_repository_short_name_save_refreshes_existing_work_list(screen_ha
         await expect(repository.locator("[data-row-result]").first).to_have_text("保存しました。")
         await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
         await expect(row).to_have_text(shown)
+
+
+@pytest.mark.parametrize("width", (1280, 320))
+@pytest.mark.asyncio(loop_scope="session")
+async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    repo = "github.com/example/long-name"
+    notes, shared = _seed_shared_repository(tmp_path, monkeypatch, repo)
+    monkeypatch.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.LEGACY_IN_USE)
+    suffix = f"093611-{width}"
+    entry = wi_entry_files.entry_path(screen_harness.root.parent, "repo-boundary.md")
+    entry.write_text(f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# Repository\n", encoding="utf-8")
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 820})
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
+    item = page.locator(f'[data-repository="{repo}"]')
+    await _open_setting(item)
+    name = item.get_by_label("ワークアイテム画面の短縮名")
+    permission = item.get_by_label("編集可否")
+    save = item.get_by_role("button", name="保存", exact=True)
+    result = item.locator("[data-row-result]").first
+    expect = playwright.async_api.expect
+    await name.fill("業務")
+    await permission.select_option("awi")
+    await save.click()
+    await expect(result).to_contain_text("登録の変更を保留しました")
+    await expect(result).to_contain_text("旧版を使う作業が残っています")
+    await expect(result).to_contain_text("登録変更をやり直す")
+    await expect(name).to_have_value("業務")
+    await expect(result).to_be_in_viewport()
+    await _screenshot(page, f"{suffix}-blocked")
+
+    await permission.select_option("allow")
+    await save.click()
+    await expect(result).to_have_text("保存しました。")
+    await _screenshot(page, f"{suffix}-saved")
+    await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
+    await expect(page.locator(".entry-row:has(a[data-key='repo-boundary.md']) .target-repo-cell")).to_have_text("業務")
+    assert (notes / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8") == shared
+
+
+def _seed_shared_repository(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, repo: str) -> tuple[pathlib.Path, str]:
+    remote = git.init_bare_repository(tmp_path / "notes.git")
+    shared = json.dumps({"repositories": json.dumps({repo: {"edit": "allow"}})})
+    notes = git.init_repository(
+        tmp_path / "notes",
+        initial_branch="main",
+        origin=str(remote),
+        files={config_settings.SHARED_SETTINGS_FILENAME: shared},
+        commit_message="seed",
+    )
+    git.run_git(notes, "push", "-u", "origin", "main")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    return notes, shared
 
 
 async def _open_setting(row: playwright.async_api.Locator) -> None:
@@ -624,17 +680,7 @@ async def test_repository_corrects_local_path_without_a_compatible_acceptor(
     repo = "github.com/example/project"
     correct = git.init_repository(tmp_path / "correct", origin=f"https://{repo}.git")
     wrong = git.init_repository(tmp_path / "wrong", origin="https://github.com/example/other.git")
-    remote = git.init_bare_repository(tmp_path / "notes.git")
-    shared = json.dumps({"repositories": json.dumps({repo: {"edit": "allow"}})})
-    notes = git.init_repository(
-        tmp_path / "notes",
-        initial_branch="main",
-        origin=str(remote),
-        files={config_settings.SHARED_SETTINGS_FILENAME: shared},
-        commit_message="seed",
-    )
-    git.run_git(notes, "push", "-u", "origin", "main")
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    notes, shared = _seed_shared_repository(tmp_path, monkeypatch, repo)
     _remotes(tmp_path, monkeypatch, ())
     registered = {"path": str(tmp_path / "deleted"), "overrides": {"edit": "deny"}}
     config_settings.save_config({"repositories": json.dumps({repo: registered})})

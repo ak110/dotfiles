@@ -16,6 +16,8 @@ def test_repository_format_waits_for_first_compatible_acceptor(tmp_path, monkeyp
     registry = GenerationRegistry(directory)
     assert not config_repository_readers.prepare_separated_format()
     assert not (directory / "generations.json").exists()
+    with pytest.raises(ActionableError, match="新しい管理サービスで登録を読める状態になっていません"):
+        config_repository_readers.require_compatible_readers()
 
     registry.reserve("new", tmp_path / "new", "2.311.2")
     assert not config_repository_readers.prepare_separated_format()
@@ -65,7 +67,7 @@ def test_repository_format_changes_after_legacy_service_and_writer_finish(tmp_pa
     registry.publish("new", endpoint="new-endpoint", process="new-process")
 
     assert not config_repository_readers.prepare_separated_format()
-    with pytest.raises(ActionableError, match="登録の変更を保留"):
+    with pytest.raises(ActionableError, match="旧版を使う作業が残っています"):
         config_repository_readers.require_compatible_readers()
     running.remove("new-process")
     restored = registry.restore()
@@ -86,3 +88,16 @@ def test_repository_format_changes_after_legacy_service_and_writer_finish(tmp_pa
     assert restored is not None and restored["generation"] == "new"
     with pytest.raises(ValueError, match="旧バージョンを受付先"):
         registry.publish("old", endpoint="old-endpoint", process="old-restarted")
+
+
+def test_repository_changes_do_not_infer_a_running_legacy_reader_from_bad_state(tmp_path, monkeypatch):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    directory = tmp_path / "services" / "agents-server"
+    registry = GenerationRegistry(directory)
+    registry.reserve("old", tmp_path / "old", "2.310.3")
+    (directory / "old.json").write_text("[]", encoding="utf-8")
+    before = (directory / "generations.json").read_bytes()
+    with pytest.raises(ActionableError, match="管理サービスの状態を確認できません") as error:
+        config_repository_readers.require_compatible_readers()
+    assert "読み取り権限" in str(error.value.next_action)
+    assert (directory / "generations.json").read_bytes() == before
