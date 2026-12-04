@@ -1,3 +1,4 @@
+import json
 import pathlib
 from collections.abc import Callable
 
@@ -323,14 +324,24 @@ def test_retry_with_only_basis_result_changed_is_not_saved_again(tmp_path, capsy
 
 
 @pytest.mark.parametrize("explicit_worktree", [False, True])
-def test_edit_accepts_updated_basis_in_destination(tmp_path, capsys, destination, monkeypatch, explicit_worktree):
+@pytest.mark.parametrize("unpublished", [False, True])
+def test_edit_accepts_updated_basis_in_destination(tmp_path, capsys, destination, monkeypatch, explicit_worktree, unpublished):
     assert _add(tmp_path, destination, _body("src/app.py")) == 0
     (saved,) = layout.iter_entry_paths(tmp_path / "private-notes")
-    latest = destination.advance(_write("docs/guide.md"))
+    destination_tip = destination.advance(_write("docs/guide.md"))
+    latest = destination_tip
+    branch = "main"
+    if unpublished:
+        branch = "integration"
+        git_repository.run_git(destination.repo, "switch", "-c", branch)
+        _write("src/app.py", "統合した変更")(destination.repo)
+        latest = git_repository.commit_all(destination.repo, "unpublished integration")
+        git_repository.run_git(destination.repo, "switch", "main")
+        git_repository.run_git(destination.repo, "merge", "--ff-only", destination_tip)
     body_file = tmp_path / "edit.md"
     body_file.write_text(_body("src/app.py"), encoding="utf-8")
     monkeypatch.chdir(destination.repo if not explicit_worktree else tmp_path)
-    args = ["wi", "edit", saved.name, "--body-file", str(body_file), "--draft-base", "main", latest]
+    args = ["wi", "edit", saved.name, "--body-file", str(body_file), "--draft-base", branch, latest]
     if explicit_worktree:
         args += ["--target-repo", str(destination.repo)]
     with pytest.raises(SystemExit) as preview:
@@ -341,6 +352,16 @@ def test_edit_accepts_updated_basis_in_destination(tmp_path, capsys, destination
         atk.main(args, home=tmp_path, now=_FIXED_DT)
     assert finished.value.code == 0, capsys.readouterr().err
     assert f"target_commit: {latest}" in saved.read_text(encoding="utf-8")
+    if unpublished:
+        capsys.readouterr()
+        args = ["wi", "list", "--jsonl", "--with-staleness", "--skip-pull", "--target-repo", str(destination.repo)]
+        with pytest.raises(SystemExit) as listed:
+            atk.main(args, home=tmp_path, now=_FIXED_DT)
+        assert listed.value.code == 0
+        row = json.loads(capsys.readouterr().out)
+        assert row["filename"] == saved.name
+        assert row["staleness"].get("reason") != "history-unavailable"
+        assert row["staleness"]["later_commit_count"] == 1
 
 
 def test_edit_rejects_overlap_and_preserves_old_basis(tmp_path, capsys, destination, monkeypatch):
