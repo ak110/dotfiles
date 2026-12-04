@@ -68,7 +68,7 @@
    専念型と直接起草するメインは、`agent-toolkit:draft-wi/references/wi-drafting-inputs.md`「直接起草と独立した検収の選択」で決めた検収へ進む。
    検収で確かめる観点は`agent-toolkit:draft-wi/references/draft-semantic-review.md`にある。
 7. 指摘を受けたら、単語だけの指示を除き、指摘された不一致を同じ原稿へ反映する。
-   直接起草の修正稿も、`agent-toolkit:draft-wi/references/draft-semantic-review.md`「初回と再判定・差戻し」手順2の照合を行う。
+   直接起草の修正稿も、`agent-toolkit:draft-wi/references/draft-semantic-review.md`「初回と再判定・差戻し」の手順2に従って照合する。
    再レビューは`wi-draft-review`の役割文書の「検収と修正」に従い、必要な範囲だけ行う。
    ユーザーが読む部分の語句への指示では、直した箇所の全体に`agent-toolkit:draft-wi/references/wi-drafting-inputs.md`「ユーザーが読む部分の合格基準」を適用し直す。
    各指示を、投入前に解消すべき成立性の不足、計画工程へ委ねる具体化、説明から補われた要件のどれかに分ける（`agent-toolkit:draft-wi/references/draft-semantic-review.md`「初回と再判定・差戻し」）。
