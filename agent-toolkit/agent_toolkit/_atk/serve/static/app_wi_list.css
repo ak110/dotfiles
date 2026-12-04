@@ -207,17 +207,6 @@
   display: grid;
   grid-template-columns: max-content max-content max-content max-content minmax(8rem, 1fr) auto;
 }
-@media (max-width: 38rem) {
-  #screen-wi .entry-pane:has(.entry-row) .wi-table-scroll-hint { display: block; }
-  #screen-wi .wi-entry-table {
-    grid-template-columns: min(16rem, calc(100vw - 7rem)) max-content max-content
-      max-content minmax(8rem, 1fr) auto;
-  }
-  #screen-wi .entry-row > .filename-cell {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
 #screen-wi :is(.wi-entry-head, .entry-list, .entry-row) {
   display: grid;
   grid-template-columns: subgrid;
@@ -288,8 +277,31 @@
   #screen-wi .wi-display-mode label { flex: 1 1 auto; padding-inline: var(--space-2); }
 }
 @media (max-width: 38rem) {
-  #screen-wi .entry-pane { --wi-row-gutter: var(--space-2); }
+  #screen-wi .entry-pane {
+    --wi-row-gutter: var(--space-2);
+    --wi-filename-width: min(9rem, 42vw);
+  }
   #screen-wi .entry-columns { flex-wrap: wrap; }
+  #screen-wi .entry-pane:has(.entry-row) .wi-table-scroll-hint { display: block; }
+  #screen-wi .wi-table-scroll { scroll-padding-inline-start: var(--wi-filename-width); }
+  #screen-wi .wi-entry-table {
+    grid-template-columns: var(--wi-filename-width) min(10rem, 46vw) max-content
+      max-content minmax(8rem, 1fr) auto;
+  }
+  #screen-wi :is(.wi-entry-head, .entry-row) > :first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    background: var(--color-surface);
+  }
+  #screen-wi .entry-row:hover > .filename-cell { background: var(--color-normal-hover); }
+  #screen-wi .entry-row:has([aria-current="true"]) > .filename-cell { background: var(--color-primary-quiet); }
+  #screen-wi .entry-row > .filename-cell { white-space: normal; overflow-wrap: anywhere; }
+  #screen-wi .status-cell { flex-wrap: wrap; white-space: normal; }
+  #screen-wi .status-cell > .status-chip { max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; }
   #screen-wi :is(.pagination button, #refresh-button) > span {
     position: absolute;
     clip-path: inset(50%);

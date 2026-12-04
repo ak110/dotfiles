@@ -456,7 +456,9 @@ async function submit(event) {
     const outcomes = await Promise.all(rows.map(row => saveHost(state, row)));
     const firstFailure = outcomes.findIndex(outcome => !outcome.saved);
     if (firstFailure !== -1) {
-      rows[firstFailure].result.focus();
+      const result = rows[firstFailure].result;
+      result.focus({preventScroll: true});
+      result.scrollIntoView({block: "center", inline: "nearest"});
       return;
     }
     dialog.close();

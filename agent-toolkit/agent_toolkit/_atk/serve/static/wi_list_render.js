@@ -201,6 +201,11 @@ function renderEntry(entry, collisions) {
     history.pushState({atkEntry: true}, '', button.href);
     void selectEntry(entry, button);
   });
+  // 狭幅の固定列ではリンクの当たり判定がセル内に収まる。行の余白でも同じ項目を開く。  pyfltr: allow-comment
+  item.addEventListener('click', event => {
+    if (!isPlainPrimaryClick(event) || event.target.closest('a, button') || getSelection()?.toString()) return;
+    button.click();
+  });
   const copy = document.createElement('button');
   copy.type = 'button';
   copy.className = 'entry-copy button-icon button-text';

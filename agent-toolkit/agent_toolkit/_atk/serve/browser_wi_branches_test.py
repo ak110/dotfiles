@@ -1,5 +1,6 @@
 import json
 import pathlib
+import re
 
 import playwright.async_api
 import pytest
@@ -132,3 +133,13 @@ async def test_only_missing_registered_branch_has_reason_in_list(
     await playwright.async_api.expect(removed).to_contain_text("branch-unregistered")
     await playwright.async_api.expect(explicit.locator(".branch-badge")).to_have_text("old")
     await playwright.async_api.expect(explicit).not_to_contain_text("branch-unregistered")
+    if width == 320:
+        filename = removed.get_by_role("link", name=re.compile(r"^removed\.md"))
+        reason = removed.locator(".blocked-badge")
+        await playwright.async_api.expect(reason).to_have_text("branch-unregistered")
+        await playwright.async_api.expect(reason).to_be_in_viewport(ratio=1)
+        await playwright.async_api.expect(filename).to_be_in_viewport(ratio=1)
+        await removed.locator(".target-repo-cell").scroll_into_view_if_needed()
+        await playwright.async_api.expect(filename).to_be_in_viewport(ratio=1)
+        await filename.click()
+        await playwright.async_api.expect(page.locator("#detail-dialog")).to_be_visible()

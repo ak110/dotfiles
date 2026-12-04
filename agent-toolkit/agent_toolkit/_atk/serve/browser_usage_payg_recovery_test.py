@@ -15,23 +15,39 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
 
-@pytest.mark.parametrize(("engine", "width"), [("Claude", 320), ("Codex", 320), ("Codex", 1440)])
+@pytest.mark.parametrize(
+    ("engine", "width", "failure"),
+    [
+        ("Claude", 320, "conflict"),
+        ("Codex", 320, "conflict"),
+        ("Codex", 1440, "conflict"),
+        ("Claude", 320, "local"),
+        ("Claude", 320, "remote"),
+        ("Codex", 320, "local"),
+        ("Codex", 320, "remote"),
+    ],
+)
 async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, engine: str, width: int
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, engine: str, width: int, failure: str
 ) -> None:
     key = f"{engine.lower()}_payg_weekly_budget_usd"
     host = "fixture-peer"
     config.update_settings({"action": "set", "key": key, "value": "20"})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
+
+    def unexpected_remote(_host: str, **_options: bool) -> None:
+        raise AssertionError("設定の遠隔応答はブラウザーのfixtureで置き換える")
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", unexpected_remote)
     remote_value = "30"
-    conflicted = False
+    denied = False
     posts: list[tuple[str, str, str]] = []
     page = screen_harness.page
     expect = playwright.async_api.expect
 
     async def settings(route: playwright.async_api.Route) -> None:
-        nonlocal conflicted, remote_value
+        nonlocal denied, remote_value
         request = route.request
         params = parse_qs(urlparse(request.url).query)
         target = params.get("host", [""])[0]
@@ -40,17 +56,20 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
             assert isinstance(payload, dict)
             assert payload["key"] == key
             posts.append((target, payload["value"], payload["expected"]))
-            if target == host:
-                if not conflicted:
-                    conflicted = True
+            if not denied and (target == "") == (failure == "local"):
+                denied = True
+                if failure == "conflict":
                     remote_value = "50"
                     await route.fulfill(status=409, json={"error": "別の操作で設定が変わりました。"})
-                    return
+                else:
+                    await route.fulfill(status=403, json={"error": "保存を許可されていません。"})
+                return
+            if target == host:
                 remote_value = payload["value"]
                 await route.fulfill(json={})
                 return
         elif target == host:
-            if conflicted and remote_value == "50" and "retry" not in params:
+            if failure == "conflict" and denied and remote_value == "50" and "retry" not in params:
                 await route.fulfill(status=503, json={"error": "端末に接続できません。"})
                 return
             await route.fulfill(
@@ -77,30 +96,39 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
     await peer.fill("60")
     await save.press("Enter")
     error = dialog.get_by_role("alert")
-    await expect(error).to_have_text(f"{host}: 別の操作で設定が変わりました。")
+    failed_host = "ローカル" if failure == "local" else host
+    message = "別の操作で設定が変わりました。" if failure == "conflict" else "保存を許可されていません。"
+    await expect(error).to_have_text(f"{failed_host}: {message}")
     await expect(error).to_be_focused()
     await expect(error).to_be_in_viewport(ratio=1)
+    if failure != "conflict":
+        await expect(save).to_be_in_viewport(ratio=1)
     await expect(dialog.get_by_text("保存しました。", exact=True)).to_be_visible()
     await expect(peer).to_have_value("60")
-    await expect(peer).to_be_disabled()
-
-    await page.keyboard.press("Tab")
-    retry = dialog.get_by_role("button", name="再取得", exact=True)
-    await expect(retry).to_be_focused()
-    await retry.press("Enter")
-    await expect(peer).to_be_enabled()
-    await expect(peer).to_have_value("60")
-    await expect(peer).to_be_focused()
+    await expect(local).to_have_value("25")
+    if failure == "conflict":
+        await expect(peer).to_be_disabled()
+        await page.keyboard.press("Tab")
+        retry = dialog.get_by_role("button", name="再取得", exact=True)
+        await expect(retry).to_be_focused()
+        await expect(retry).to_be_in_viewport(ratio=1)
+        await retry.press("Enter")
+        await expect(peer).to_be_enabled()
+        await expect(peer).to_have_value("60")
+        await expect(peer).to_be_focused()
     await expect(save).to_be_enabled()
     await save.click()
     await expect(dialog).to_be_hidden()
     await expect(opener).to_be_focused()
     card = page.locator(f'[data-payg-engine="{engine.lower()}"]')
     status = card.get_by_role("status")
-    await expect(status).to_contain_text(f"週予算を保存しました（{host}）")
+    await expect(status).to_contain_text(f"週予算を保存しました（{failed_host}）")
     await expect(status).to_be_in_viewport(ratio=1)
     await expect(opener).to_be_in_viewport(ratio=1)
-    assert posts.count(("", "25", "20")) == 1
-    assert [post for post in posts if post[0] == host] == [(host, "60", "30"), (host, "60", "50")]
+    assert posts.count(("", "25", "20")) == (2 if failure == "local" else 1)
+    expected_remote = [(host, "60", "30")]
+    if failure != "local":
+        expected_remote.append((host, "60", "50" if failure == "conflict" else "30"))
+    assert [post for post in posts if post[0] == host] == expected_remote
     assert len(posts) == 3 and remote_value == "60"
     assert config.saved_setting_value(key) == "25"
