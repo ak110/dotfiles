@@ -172,6 +172,8 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
         start_requests: StartRequests
         _contexts: set[str]
 
+        def registration_lost(self) -> bool: ...
+
     async def accept_context(self, packet: dict) -> None:
         current = self._current()
         if current["generation"] != self.generation:
@@ -375,6 +377,8 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
         if current["generation"] != self.generation:
             value = await _forward_call(current, "public_call", params, {"caller": _caller_payload(caller)})
             return _RESULT.validate_python(value)
+        if params.name == "start":
+            self._admit_start()
         arguments = params.arguments or {}
         root = self.directory.parent.parent
         identifier = arguments.get("session_id")
@@ -459,7 +463,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                     "再接続で照合できる呼出元の会話IDがありません",
                     next_action="MCP接続元の会話IDを確認する。会話IDを提供できないホストは同期のstartを使う",
                 )
-            return await self.start_requests.call(owner, params, self._start_detached)
+            return await self.start_requests.call(owner, params, self._start_detached, admit=self._admit_start)
         async with self.managers.scope(params) as caller_manager, contextlib.AsyncExitStack() as scopes:
             manager = caller_manager
             if transfer is not None:
@@ -831,6 +835,13 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                             force_id, float(arguments.get("timeout", 270)), unconfirmed_launcher=unconfirmed_launcher
                         )
                     return result
+
+    def _admit_start(self) -> None:
+        if self.registration_lost():
+            raise ActionableError(
+                "管理サービスが世代の記録から外れているため、新しい委譲を起動していません",
+                next_action="管理サービスへ接続し直し、現在の受付先から起動する",
+            )
 
     async def _start_detached(self, request: CallToolRequestParams) -> Any:
         caller = runtime_environment.current()

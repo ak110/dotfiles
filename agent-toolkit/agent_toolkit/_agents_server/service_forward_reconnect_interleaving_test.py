@@ -22,7 +22,7 @@ import pytest
 
 from agent_toolkit._agents_server import service_forward, service_forward_link, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import runtime_environment
+from agent_toolkit._common import agents_generation_index, runtime_environment
 
 _VERSION = "1.0.0"
 _SCENARIOS: dict[str, tuple[str, ...]] = {
@@ -345,3 +345,40 @@ def test_pending_update_and_ordinary_reconnect_keep_one_current_generation(event
             assert registry.reserve(expected, tmp_path, develop if expected == "develop" else release)["generation"] == expected
         current = registry.current()
         assert current is not None and current["generation"] == expected
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        order
+        for order in itertools.permutations(("exit", "cleanup", "discovery"))
+        if order.index("exit") < order.index("cleanup")
+    ],
+)
+def test_same_generation_discovery_keeps_live_owner_and_survives_late_cleanup(
+    order: tuple[str, ...], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = GenerationRegistry(tmp_path)
+    first = {"generation": "A", "process": "100:1", "endpoint": "first"}
+    second = {"generation": "A", "process": "200:2", "endpoint": "second"}
+    live = {first["process"], second["process"]}
+    monkeypatch.setattr(agents_generation_index, "generation_process_alive", live.__contains__)
+    ready = tmp_path / "A.json"
+    registry.reserve("A", tmp_path, _VERSION)
+    registry.write_ready(first)
+    expected = first
+    for event in order:
+        if event == "exit":
+            live.remove(first["process"])
+        elif event == "cleanup":
+            registry.remove_ready("A", first["process"])
+        elif first["process"] in live:
+            with pytest.raises(ValueError, match="同じ世代の管理サービスが既に稼働"):
+                registry.write_ready(second)
+        else:
+            registry.write_ready(second)
+            expected = second
+        if expected is first and event == "cleanup":
+            assert not ready.exists()
+        else:
+            assert json.loads(ready.read_text(encoding="utf-8")) == expected

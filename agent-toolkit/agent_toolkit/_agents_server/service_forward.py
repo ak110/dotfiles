@@ -154,6 +154,27 @@ def _launch_service(
     raise ValueError("管理サービスの起動指定がありません")
 
 
+def _record_service_launch(stderr: Any, process: subprocess.Popen[Any], *, reason: str) -> None:
+    launcher = os.getpid()
+
+    def identity(pid: int) -> str:
+        try:
+            return service_transport.process_identity(pid)
+        except OSError:
+            return f"{pid}:unknown"
+
+    netns = "unavailable"
+    if sys.platform == "linux":
+        with contextlib.suppress(OSError):
+            netns = os.readlink(f"/proc/{process.pid}/ns/net")
+    with contextlib.suppress(OSError):
+        stderr.write(
+            f"service_launch at={time.time():.3f} reason={reason} "
+            f"launcher={identity(launcher)} child={identity(process.pid)} netns={netns}\n".encode()
+        )
+        stderr.flush()
+
+
 def ensure_service(
     caller: runtime_environment.CallerContext,
     root: pathlib.Path,
@@ -267,10 +288,21 @@ def ensure_service(
                         {"creationflags": detached | windows_job.CREATE_BREAKAWAY_FROM_JOB},
                         {"creationflags": detached},
                     ]
-                stderr = startup.enter_context((directory / f"{generation}.stderr.log").open("wb"))
+                stderr = startup.enter_context((directory / f"{generation}.stderr.log").open("ab"))
 
                 process = _launch_service(command, attempts, stderr=stderr, cwd=root, env=env)
                 try:
+                    operation = (
+                        "update_warmup"
+                        if for_update
+                        else "reconnect"
+                        if unavailable_process is not None
+                        else "startup"
+                        if publish
+                        else "deferred_startup"
+                    )
+                    condition = "missing_ready" if exited is None else "exited"
+                    _record_service_launch(stderr, process, reason=f"{operation}:{condition}")
                     if job is not None:
                         native_process: Any = process
                         # Windows版Popenが生成時に保持する元handleを使う。POSIX側の型推論には存在しない。

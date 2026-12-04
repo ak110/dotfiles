@@ -5,6 +5,7 @@ import ast
 import asyncio
 import contextlib
 import ctypes
+import io
 import json
 import os
 import pathlib
@@ -556,6 +557,17 @@ async def _record_spawn(_tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     info.assert_called_once_with("codex_query_spawn operation=%s child=unavailable pid=%d", "weekly_usage", _REUSED_PID)
 
 
+async def _record_service_launch(_tmp_path: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
+    stderr = io.BytesIO()
+    process = cast(Any, SimpleNamespace(pid=_REUSED_PID))
+    service_forward._record_service_launch(stderr, process, reason="test-start")
+    lines = stderr.getvalue().decode().splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith("service_launch ")
+    assert f"reason=test-start launcher={service_transport.process_identity(os.getpid())}" in lines[0]
+    assert f"child={_REUSED_PID}:unknown " in lines[0]
+
+
 DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch], Awaitable[None]]] = {
     "codex_spawn_diagnostics.observe.record": _record_spawn,
     "service_coordinator.ServiceCoordinator.publish": _publish,
@@ -571,6 +583,7 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
     "service_context._foreign_owner_scopes": _foreign_owner_scopes,
     "service_io.CodexResource._close": _close,
     "service_forward.ensure_service": _ensure_service,
+    "service_forward._record_service_launch.identity": _record_service_launch,
     "service_forward.publish_service": _publish_service,
     "service_generations.GenerationRegistry.restore": _restore,
     "tool_commands._conversation_generation": _conversation_generation,

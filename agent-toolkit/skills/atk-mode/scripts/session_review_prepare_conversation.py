@@ -20,7 +20,8 @@ from session_conversation import compact_assistant_reports
 from session_review_prepare_text import _clip_utf8
 
 _CONVERSATION_MAX_BYTES = 100_000
-"""1エージェントがセッション全体の流れを保持して通読する文書の原則上限。"""
+
+UTTERANCES_FILENAME = "conversation-utterances.md"
 
 
 _CONVERSATION_EXCERPT_MIN_BYTES = 120
@@ -69,11 +70,11 @@ def _rows_cost(rows: list[_SelectedRow]) -> int:
     )
 
 
-def _select_rows(rows: list[_ConversationRow], budget: int) -> list[_SelectedRow]:
+def _select_rows(rows: list[_ConversationRow], budget: int, *, keep_full: bool) -> list[_SelectedRow]:
     by_rank: dict[int, list[int]] = collections.defaultdict(list)
     mandatory = []
     for position, row in enumerate(rows):
-        if _display_row(row).full:
+        if keep_full and _display_row(row).full:
             mandatory.append(position)
         else:
             by_rank[row.rank].append(position)
@@ -93,7 +94,8 @@ def _select_rows(rows: list[_ConversationRow], budget: int) -> list[_SelectedRow
         for position in selected:
             if position - previous > 1:
                 lines.append(_SelectedRow(_omission_row(rows[previous + 1 : position]), ""))
-            lines.append(_display_row(rows[position]))
+            row = rows[position]
+            lines.append(_display_row(row) if keep_full else _SelectedRow(row.prefix, row.text))
             previous = position
         if previous < len(rows) - 1:
             lines.append(_SelectedRow(_omission_row(rows[previous + 1 :]), ""))
@@ -133,21 +135,25 @@ def _merge_by_time(groups: list[list[_ConversationRow]]) -> list[_ConversationRo
     return [row for _moment, _group, _index, row in keyed]
 
 
-def _conversation_document(events: list[dict[str, Any]], detail_command: str, main_record: str | None) -> str:
+def _conversation_document(
+    events: list[dict[str, Any]], detail_command: str, main_record: str | None
+) -> tuple[str, str | None, int]:
     by_record: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
     for event in events:
         if event.get("kind") != "record-provenance":
             by_record[str(event["record"])].append(event)
     if main_record is None and by_record:
         main_record = next(iter(by_record))
-    header = [
-        "# 会話の流れ",
-        "",
+    overview = (
         "セッション全体の目的、判断、主要な操作、分担、待機、再読、失敗と手戻りを、"
         "1エージェントが一続きで見直すための概要である。メインの発話・操作と、委譲先への依頼・最終観測発話を時刻順に並べる。"
         "委譲元の依頼本文の抜粋を含み、機械生成の内包資料と結果本文は除く。"
-        "ユーザー発話とメインの発話は全文を残す。残りの表示予算で委譲や操作の抜粋を載せ、"
-        "省略した区間の種類別件数と記録位置を示す。"
+    )
+    header = [
+        "# 会話の流れ",
+        "",
+        overview + "ユーザー発話とメインの発話は全文を残す。残りの表示予算で委譲や操作の抜粋を載せ、"
+        "省略した区間の種類別件数と記録位置を示す。",
         f"原文は`{detail_command} --detail <記録位置>`で照会し、省略があれば由来が示す元記録の該当位置を読む。"
         "区間を限定した通読は同じ準備コマンドへ`--conversation-window`と`--conversation-since`・`--conversation-until`を加えて行う。",
         "",
@@ -172,12 +178,15 @@ def _conversation_document(events: list[dict[str, Any]], detail_command: str, ma
         if (compacted := compact_assistant_reports(record_events)[0])
     ]
     if not turns and not delegate_groups:
-        return "\n".join([*header, "- 発話と操作は0件である。"]) + "\n"
+        return "\n".join([*header, "- 発話と操作は0件である。"]) + "\n", None, 0
 
-    budget = _CONVERSATION_MAX_BYTES - len(("\n".join(header) + "\n").encode("utf-8"))
+    header_text = "\n".join(header) + "\n"
+    budget = _CONVERSATION_MAX_BYTES - len(header_text.encode("utf-8"))
 
     rows: list[_ConversationRow] = []
     selected: list[_SelectedRow] = []
+    utterances = None
+    inline_over_budget = 0
     for level in (0, 1, 2):
         main_rows = [row for turn in turns for row in _main_turn_rows(turn, compact_calls=level)]
         rows = _merge_by_time([main_rows, *delegate_groups])
@@ -185,11 +194,24 @@ def _conversation_document(events: list[dict[str, Any]], detail_command: str, ma
         if _rows_cost(selected) <= budget:
             break
     else:
-        selected = _select_rows(rows, budget)
+        selected = _select_rows(rows, budget, keep_full=True)
+        inline_over_budget = max(0, _rows_cost(selected) - budget)
+        if inline_over_budget:
+            utterances = "# ユーザーとメインの発話全文\n\n" + "".join(
+                row.prefix + row.text + "\n" for row in map(_display_row, rows) if row.full
+            )
+            header[2] = (
+                overview + f"全文が上限内に収まらないため、ユーザーとメインの全文は"
+                f"[{UTTERANCES_FILENAME}]({UTTERANCES_FILENAME})にまとめた。"
+                "概要には発話・委譲・操作の抜粋と、区間ごとの省略件数・記録位置を示す。"
+            )
+            header_text = "\n".join(header) + "\n"
+            budget = _CONVERSATION_MAX_BYTES - len(header_text.encode("utf-8"))
+            selected = _select_rows(rows, budget, keep_full=False)
     minimum = sum(len((prefix + (text if full else "")).encode("utf-8")) + 1 for prefix, text, full in selected)
     excerpt_bytes = (budget - minimum) // max(1, sum(1 for _, text, full in selected if text and not full))
     body = [
         prefix + (text if full else _conversation_excerpt(text, excerpt_bytes) if text and excerpt_bytes >= 3 else "")
         for prefix, text, full in selected
     ]
-    return "\n".join([*header, *body]) + "\n"
+    return header_text + "\n".join(body) + "\n", utterances, inline_over_budget

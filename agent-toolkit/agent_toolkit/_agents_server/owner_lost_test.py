@@ -41,6 +41,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk.wi import process_loop_cli_monitor
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._common import process_tree, reclaim_records, recorded_process, session_registry, state_paths
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
@@ -462,7 +463,7 @@ async def test_closing_server_keeps_record_running_while_executor_survives(
 
 @pytest.mark.asyncio
 async def test_stop_of_record_owned_by_live_process_keeps_record_and_result(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     with _live_process(tmp_path) as (_owner_process, owner), _live_process(tmp_path) as (_executor_process, executor):
@@ -473,19 +474,39 @@ async def test_stop_of_record_owned_by_live_process_keeps_record_and_result(
             cwd=str(tmp_path),
             turn_seq=1,
             processes=(owner, executor),
+            owner_root_session_id=_OLD_ROOT,
+            launcher_session_id=_LAUNCHER,
         )
         record = session_registry.registry_directory() / f"{_SESSION_ID}.json"
         original = record.read_bytes()
-        result = shared_layout.results_directory(_NEW_ROOT, tmp_path) / f"{_SESSION_ID}.json"
+        result = shared_layout.results_directory(_OLD_ROOT, tmp_path) / f"{_SESSION_ID}.json"
         async with server_manager.AgentsServerManager(_new_writer(tmp_path)) as manager:
             manager.activate()
             _backend(monkeypatch, manager, "claude", [])
             result.parent.mkdir(parents=True, exist_ok=True)
-            result.write_text(json.dumps({"status": "completed", "agent_message": "残す結果"}), encoding="utf-8")
-            with pytest.raises(ValueError, match="still alive outside this agents_server"):
+            result.write_text(
+                json.dumps({"session_id": _SESSION_ID, "status": "completed", "agent_message": "残す結果"}),
+                encoding="utf-8",
+            )
+            with pytest.raises(ActionableError, match="still alive outside this agents_server") as refused:
                 await mcp_tools.stop_session(_SESSION_ID)
+            guidance = refused.value.next_action
+            assert guidance is not None
+            assert "他の書き手が生存中のため、この管理サービスでは資源を破棄できません" in guidance
+            assert f"atk agents show {_SESSION_ID}" in guidance and "atk agents wait" in guidance
+            assert "`kill`" not in guidance
             assert record.read_bytes() == original
             assert result.is_file()
+            wait_targets.retain_wait_targets(_NEW_ROOT, _OWNER_FILE, [_SESSION_ID], tmp_path)
+            waited = _wait_lines(capsys, monkeypatch, tmp_path)
+            assert [(line["session_id"], line["status"], line["agent_message"]) for line in waited] == [
+                (_SESSION_ID, "completed", "残す結果")
+            ]
+            assert not result.exists()
+            with pytest.raises(ActionableError, match="still alive outside this agents_server") as after_collection:
+                await mcp_tools.stop_session(_SESSION_ID)
+            assert after_collection.value.next_action == guidance
+            assert record.read_bytes() == original
 
 
 @pytest.mark.asyncio

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import uuid
+from multiprocessing.connection import Connection
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
@@ -32,6 +33,7 @@ from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._common import (
+    agents_generation_index,
     file_lock,
     process_identity,
     process_tree,
@@ -209,6 +211,101 @@ def _idle_caller(
     return state_root, environment, caller, service_transport.namespace(caller)
 
 
+def _initialize_mcp(peer: Connection, name: str) -> None:
+    service_transport.send(
+        peer,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": {"name": name, "version": "1"},
+            },
+        },
+    )
+    assert peer.poll(5)
+    response = service_transport.receive(peer)
+    assert response["id"] == 1 and "result" in response
+    service_transport.send(peer, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+
+@pytest.mark.timeout(30)
+def test_duplicate_start_keeps_published_owner_and_existing_mcp_connection(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state_root, environment, caller, directory = _idle_caller(tmp_path, isolated=True)
+    source, _retained, _processes = _launchable_source(tmp_path, monkeypatch)
+    registry = GenerationRegistry(directory)
+    with service_lifetime.guard(state_root):
+        owner = service_forward.ensure_service(caller, source)
+        ready = directory / f"{owner['generation']}.json"
+        before = ready.read_bytes()
+        with service_transport.connect(owner["endpoint"], owner["process"]) as peer:
+            service_transport.send(
+                peer, {"environment": environment, "cwd": str(tmp_path), "connection_id": caller.connection_id}
+            )
+            assert peer.poll(5) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
+            _initialize_mcp(peer, "owner-test")
+            alternate = service_transport.endpoint(directory, f"{owner['generation']}-alternate")
+            monkeypatch.setattr(service_transport, "endpoint", lambda *_: alternate)
+
+            async def attempt_start() -> None:
+                async with asyncio.timeout(5):
+                    await service.run(directory, owner["generation"])
+
+            with pytest.raises(ValueError, match="同じ世代の管理サービスが既に稼働"):
+                asyncio.run(attempt_start())
+
+            assert ready.read_bytes() == before
+            current = registry.current()
+            assert current is not None and current["process"] == owner["process"]
+            service_transport.send(peer, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+            assert peer.poll(5)
+            result = service_transport.receive(peer)
+            assert result["id"] == 2 and result["result"]["tools"]
+
+
+@pytest.mark.timeout(30)
+def test_displaced_service_closes_new_handshakes_but_keeps_accepted_connection(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state_root, environment, caller, directory = _idle_caller(tmp_path, isolated=True)
+    source, _retained, processes = _launchable_source(tmp_path, monkeypatch)
+    with service_lifetime.guard(state_root):
+        owner = service_forward.ensure_service(caller, source)
+        address, process = owner["endpoint"], owner["process"]
+        with service_transport.connect(address, process) as accepted:
+            hello = {"environment": environment, "cwd": str(tmp_path), "connection_id": caller.connection_id}
+            service_transport.send(accepted, hello)
+            assert accepted.poll(5) and service_transport.receive(accepted) == {"ready": True, "protocol": 1}
+
+            # pyfltr: allow-comment 旧版の重複起動が記録を書き換えて終了した後の状態を、隔離した索引に用意する。
+            with agents_generation_index.locked_index(directory) as data:
+                entry = data["generations"][owner["generation"]]
+                entry.update(process="ended-duplicate", ready=False, retired=True)
+                (directory / f"{owner['generation']}.json").unlink()
+
+            with service_transport.connect(address, process) as newcomer:
+                service_transport.send(newcomer, {**hello, "connection_id": "newcomer"})
+                assert newcomer.poll(5)
+                with pytest.raises(EOFError):
+                    service_transport.receive(newcomer)
+            assert service_rpc.request_sync(owner, "ping", {}, timeout=5) == {"generation": owner["generation"]}
+            _initialize_mcp(accepted, "retained-owner-test")
+            service_transport.send(
+                accepted,
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "start", "arguments": {}}},
+            )
+            assert accepted.poll(5)
+            reply = service_transport.receive(accepted)
+            assert reply["id"] == 2 and reply["result"]["isError"]
+            assert "新しい委譲を起動していません" in reply["result"]["content"][0]["text"]
+        assert processes[0].wait(timeout=6) == 0
+        assert GenerationRegistry(directory).generations()[owner["generation"]]["process"] == "ended-duplicate"
+
+
 @pytest.mark.timeout(30)
 @pytest.mark.parametrize("isolated", [False, True], ids=["shared", "isolated"])
 def test_idle_service_exits_and_next_mcp_restarts_it(
@@ -224,21 +321,7 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
                 peer, {"environment": environment, "cwd": str(tmp_path), "connection_id": caller.connection_id}
             )
             assert peer.poll(5) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
-            service_transport.send(
-                peer,
-                {
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "initialize",
-                    "params": {
-                        "protocolVersion": "2025-11-25",
-                        "capabilities": {},
-                        "clientInfo": {"name": "idle-test", "version": "1"},
-                    },
-                },
-            )
-            assert peer.poll(5) and service_transport.receive(peer)["id"] == 1
-            service_transport.send(peer, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+            _initialize_mcp(peer, "idle-test")
             with pytest.raises(subprocess.TimeoutExpired):
                 processes[0].wait(timeout=1.5)
             service_transport.send(peer, {"jsonrpc": "2.0", "id": 2, "method": "ping"})

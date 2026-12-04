@@ -141,6 +141,8 @@ class StartRequests:
         owner: str,
         params: CallToolRequestParams,
         start: Callable[[CallToolRequestParams], Awaitable[Any]],
+        *,
+        admit: Callable[[], None] | None = None,
     ) -> CallToolResult:
         inputs = params.arguments or {}
         request_id = inputs.get("request_id")
@@ -176,7 +178,7 @@ class StartRequests:
         receipt: asyncio.Future[dict] = asyncio.get_running_loop().create_future()
         request = params.model_copy(update={"name": "start", "arguments": arguments})
         # MCP側だけの取消を受理と起動へ伝えない。pyfltr: allow-comment
-        task = asyncio.create_task(self._submit(owner, path, request, start, receipt))
+        task = asyncio.create_task(self._submit(owner, path, request, start, receipt, admit=admit))
         self.tasks.add(task)
         task.add_done_callback(self._finished)
         try:
@@ -192,11 +194,13 @@ class StartRequests:
         params: CallToolRequestParams,
         start: Callable[[CallToolRequestParams], Awaitable[Any]],
         receipt: asyncio.Future[dict],
+        *,
+        admit: Callable[[], None] | None,
     ) -> None:
         arguments = params.arguments or {}
         digest = hashlib.sha256(json.dumps(arguments, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
         try:
-            record, created = await run_file_operation(self._reserve, owner, path, digest, arguments["cwd"])
+            record, created = await run_file_operation(self._reserve, owner, path, digest, arguments["cwd"], admit=admit)
         except asyncio.CancelledError:
             receipt.cancel()
             raise
@@ -210,7 +214,14 @@ class StartRequests:
             await self._run(path, record, params, start)
 
     def _reserve(
-        self, owner: str, path: pathlib.Path, digest: str, cwd: str, retry_failed: str | None = None
+        self,
+        owner: str,
+        path: pathlib.Path,
+        digest: str,
+        cwd: str,
+        retry_failed: str | None = None,
+        *,
+        admit: Callable[[], None] | None = None,
     ) -> tuple[dict, bool]:
         self.directory.mkdir(parents=True, exist_ok=True)
         with (self.directory / "reserve.lock").open("a+", encoding="utf-8") as lock:
@@ -231,6 +242,8 @@ class StartRequests:
                     attempt = previous + 1
                 elif retry_failed is not None:
                     raise ActionableError("失敗を確認した起動要求がありません", next_action="前任のshowで要求IDを照会する")
+                if admit is not None:
+                    admit()
                 record: dict[str, Any] = {
                     "owner": owner,
                     "digest": digest,
