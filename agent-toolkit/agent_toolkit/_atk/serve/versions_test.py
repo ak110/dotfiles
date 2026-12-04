@@ -57,6 +57,31 @@ def test_versions_command_passes_published_oid(monkeypatch, tmp_path):
     assert command.dispatch(args, home=tmp_path) == 1
 
 
+@pytest.mark.parametrize(("installed", "expected"), [("false", 0), ("true", 1), (None, 1)])
+def test_versions_excludes_only_configured_non_installation(publication, monkeypatch, capsys, installed, expected):
+    _origin, checkout, published = publication
+    shared = versions.published_plugin(checkout, published, "develop")
+    flag = "AGENT_TOOLKIT_CONFIG_SERVE_INSTALLED"
+    if installed is None:
+        monkeypatch.delenv(flag, raising=False)
+    else:
+        monkeypatch.setenv(flag, installed)
+    monkeypatch.setattr(versions, "dotfiles_checkout", lambda _home: checkout)
+    calls = []
+    monkeypatch.setattr(versions, "serve_running", lambda *address: calls.append(address))
+    parser = argparse.ArgumentParser()
+    command.build_parser(parser)
+    args = parser.parse_args(["versions", "--published", published, "--published-branch", "develop"])
+    result = command.dispatch(args, home=checkout, agents_version=lambda: (True, shared))
+    assert result == expected
+    out = capsys.readouterr().out
+    if installed == "false":
+        assert "serve_installed=false" in out and not calls
+        assert "バージョンを取得できません" not in out
+    else:
+        assert "atk serve: バージョンを取得できません" in out and len(calls) == 1
+
+
 @pytest.mark.parametrize("shared_status", ("match", "older", "unavailable"))
 def test_cli_isolated_version_does_not_decide_publication(publication, monkeypatch, capsys, shared_status):
     _origin, checkout, published = publication

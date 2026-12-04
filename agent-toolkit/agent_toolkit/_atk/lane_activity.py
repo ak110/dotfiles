@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import errno
 import os
 import pathlib
 import time
@@ -21,7 +22,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktrees as git_worktrees
-lazy from agent_toolkit._common import session_registry, task_documents
+lazy from agent_toolkit._common import bash_invocations, session_registry, shell_segments, task_documents
 
 # 所有側の解放応答は短い制御操作であり、LLMの結果待機TTLまで引き延ばさない。
 _RELEASE_WAIT_SECONDS = 30.0
@@ -213,6 +214,62 @@ def process_activity(worktree: pathlib.Path) -> str | None:
     )
 
 
+def _shell_body_index(argv: list[str]) -> int | None:
+    if os.name != "posix":
+        return None
+    target = shell_segments.shell_execution_target_index(argv)
+    return target[1] if target is not None and target[0] == "command" else None
+
+
+def _resolve_process_path(candidate: pathlib.Path, *, strict: bool, shell_body: bool) -> pathlib.Path:
+    if not strict:
+        return candidate.resolve()
+    try:
+        return pathlib.Path(os.path.realpath(candidate, strict=os.path.ALLOW_MISSING))
+    except OSError as error:
+        if not shell_body or error.errno != errno.ENAMETOOLONG or not error.filename:
+            raise
+        failed = pathlib.Path(error.filename)
+        if not failed.is_absolute() or not candidate.is_relative_to(failed):
+            raise
+        # 通れないパス要素より先は参照できない。親が試行内にあればその参照は保つ。  # pyfltr: allow-comment
+        return pathlib.Path(os.path.realpath(failed.parent, strict=os.path.ALLOW_MISSING))
+
+
+def _process_argument_paths(argument: str, *, strict: bool, shell_body: bool) -> Iterator[pathlib.Path]:
+    candidate = pathlib.Path(argument.split("=", 1)[-1])
+    # Windowsではパスの解決がパイプを開くため、予約されたUNCの共有名を対象にしない。  # pyfltr: allow-comment
+    drive = candidate.drive.casefold()
+    if not candidate.is_absolute() or (drive.startswith("\\\\") and drive.endswith("\\pipe")):
+        return
+    try:
+        yield _resolve_process_path(candidate, strict=strict, shell_body=False)
+    except OSError as error:
+        if not shell_body or error.errno != errno.ENAMETOOLONG:
+            raise
+        yield from _overlong_shell_paths(argument, error)
+
+
+def _overlong_shell_paths(body: str, original_error: OSError) -> Iterator[pathlib.Path]:
+    # シェル本文全体で失敗した要素から、後続の文や別のファイル名の参照までは否定できない。  # pyfltr: allow-comment
+    try:
+        words = bash_invocations.bash_reference_words(body)
+    except ValueError as error:
+        raise original_error from error
+    if not words:
+        raise original_error
+    for word in words:
+        if word is None:
+            continue
+        candidate = pathlib.Path(word)
+        if not candidate.is_absolute():
+            candidate = pathlib.Path(word.split("=", 1)[-1])
+        if candidate.is_absolute():
+            yield _resolve_process_path(candidate, strict=True, shell_body=True)
+    if None in words:
+        raise original_error
+
+
 def _external_process_paths(*, unresolved: list[int] | None = None) -> Iterator[tuple[pathlib.Path, str]]:
     username = psutil.Process().username()
     for process in psutil.process_iter(["username"]):
@@ -231,23 +288,16 @@ def _external_process_paths(*, unresolved: list[int] | None = None) -> Iterator[
             argv = process.cmdline()
         except psutil.NoSuchProcess, psutil.AccessDenied:
             continue
-        for argument in argv:
-            candidate = pathlib.Path(argument.split("=", 1)[-1])
-            # Windowsではパスの解決がパイプを開く。UNCで予約された共有名 pipe をファイル参照から外す。  # pyfltr: allow-comment
-            drive = candidate.drive.casefold()
-            if not candidate.is_absolute() or (drive.startswith("\\\\") and drive.endswith("\\pipe")):
-                continue
+        shell_body = _shell_body_index(argv) if unresolved is not None else None
+        for index, argument in enumerate(argv):
             try:
-                resolved = (
-                    candidate.resolve()
-                    if unresolved is None
-                    else pathlib.Path(os.path.realpath(candidate, strict=os.path.ALLOW_MISSING))
-                )
+                for resolved in _process_argument_paths(
+                    argument, strict=unresolved is not None, shell_body=index == shell_body
+                ):
+                    yield resolved, f"外部プロセスが資源を参照中: pid={process.pid}"
             except OSError:
                 if unresolved is not None:
                     unresolved.append(process.pid)
-                continue
-            yield resolved, f"外部プロセスが資源を参照中: pid={process.pid}"
 
 
 def worktree_activity(

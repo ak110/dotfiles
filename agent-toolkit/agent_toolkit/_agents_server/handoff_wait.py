@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import pathlib
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Set
+from typing import Any
 
 from agent_toolkit._agents_server import shared_layout
 from agent_toolkit._common import file_lock
@@ -13,6 +15,7 @@ lazy from agent_toolkit._agents_server import (
     delegation_ownership,
     handoff_wait_results,
     notice_inbox,
+    result_projection,
     retained_results,
     wait_receipt,
     wait_run,
@@ -132,21 +135,57 @@ def _pinned_run(root: str, writer: str, run_id: str, state_root: pathlib.Path | 
     return _owner_directory(root, writer, state_root) / f"{run_id}.json"
 
 
-def transfer_targets(recipient: str | None, state_root: pathlib.Path | None) -> dict[str, delegation_ownership.Transfer]:
+def transfer_targets(
+    recipient: str | None,
+    state_root: pathlib.Path | None,
+    *,
+    active_route: tuple[str, str],
+    registered: Set[str] = frozenset(),
+) -> dict[str, delegation_ownership.Transfer]:
     if recipient is None:
         return {}
     targets = {}
+    unconfirmed = {}
     for grant in delegation_ownership.children(recipient, state_root):
         identifier = grant.session_id
         resolution = session_registry.resolve(identifier, state_root=state_root)
         if (
             resolution.state is session_registry.Resolution.RUNNING
+            or identifier in registered
+            and _confirmed_terminal(resolution)
             or retained_results.read_retained_result(grant.source_root, identifier, state_root) is not None
             or any(shared_layout.notices_directory(grant.source_root, state_root).glob(f"{identifier}.*.json"))
             or _has_stashed(grant, state_root)
         ):
             targets[identifier] = grant
+        elif (
+            _confirmed_terminal(resolution)
+            and (info := resolution.resume_info) is not None
+            and resolution.recorded_turn_seq == info.turn_seq
+            and _has_unconfirmed_terminal(grant, info.turn_seq, state_root)
+        ):
+            unconfirmed[identifier] = (grant, info.turn_seq)
+    if unconfirmed:
+        delivered = wait_receipt.confirmed_deliveries(
+            _owner_directory(*active_route, state_root),
+            {identifier: seq for identifier, (_, seq) in unconfirmed.items()},
+            recipient,
+            state_root,
+        )
+        targets.update((identifier, grant) for identifier, (grant, _) in unconfirmed.items() if identifier not in delivered)
     return targets
+
+
+def _has_unconfirmed_terminal(
+    grant: delegation_ownership.Transfer,
+    turn_seq: int,
+    state_root: pathlib.Path | None,
+) -> bool:
+    try:
+        receipt = handoff_wait_results.confirmed_receipt(grant.source_root, grant.session_id, state_root)
+    except OSError, ValueError:
+        return True
+    return receipt is None or receipt.end[0] != turn_seq
 
 
 def _has_stashed(grant: delegation_ownership.Transfer, state_root: pathlib.Path | None) -> bool:
@@ -184,7 +223,7 @@ def take_transfer(
     active_route: tuple[str, str],
     stash: pathlib.Path,
     write_history: Callable[[str, dict], pathlib.Path],
-) -> tuple[dict | None, str | None, list[dict[str, str]], str | None]:
+) -> tuple[dict | None, str | None, list[dict[str, str]], str | None, handoff_wait_results.ResultReceipt | None]:
     identifier = grant.session_id
     target_result = stash / "results" / f"{identifier}.json"
     target_notices = stash / "notices"
@@ -192,9 +231,9 @@ def take_transfer(
         with contextlib.ExitStack() as locks:
             for root, writer in dict.fromkeys((root, writer) for root, writer, _ in grant.wait_stashes):
                 if not locks.enter_context(_try_source_lock(root, writer, state_root, active_route)):
-                    return None, None, [], None
+                    return None, None, [], None, None
             pinned, old_notices = _source_candidates(grant, state_root, stash, target_result)
-            payload, history = handoff_wait_results.collect(
+            payload, history, receipt = handoff_wait_results.collect(
                 stash=stash,
                 identifier=identifier,
                 root=grant.source_root,
@@ -225,7 +264,7 @@ def take_transfer(
             else None
         )
     except (OSError, UnicodeError, ValueError, managed_temp.ManagedTempError) as error:
-        return None, str(error), [], None
+        return None, str(error), [], None, None
     notices = notice_inbox.take_notices(
         grant.source_root,
         identifier,
@@ -235,7 +274,61 @@ def take_transfer(
         stash_directory=target_notices,
     )
     result = retained_results.project_retained_result(payload, state_root) if payload is not None else None
-    return result, None, notices, history_path
+    return result, None, notices, history_path, receipt
+
+
+@dataclasses.dataclass(frozen=True)
+class TransferredEnd:
+    received: bool
+    row: dict[str, Any]
+
+
+def _confirmed_terminal(resolution: session_registry.SessionResolution) -> bool:
+    return (
+        not resolution.resume_pending
+        and not resolution.inferred_terminal
+        and resolution.state is session_registry.Resolution.TERMINAL
+    )
+
+
+def completed_without_result(
+    grant: delegation_ownership.Transfer,
+    state_root: pathlib.Path | None,
+    receipt: handoff_wait_results.ResultReceipt | None,
+    notices: list[dict[str, str]],
+    history_path: str | None,
+    history_next_action: str,
+    run_directory: pathlib.Path,
+) -> TransferredEnd | None:
+    resolution = session_registry.resolve(grant.session_id, state_root=state_root)
+    if not _confirmed_terminal(resolution):
+        return None
+    info = resolution.resume_info
+    if info is None or info.status not in {"completed", "failed", "interrupted"}:
+        return None
+    received = receipt is not None and receipt.end[0] == info.turn_seq
+    receiver = receipt.owner if received and receipt is not None else None
+    if not received and grant.session_id in wait_receipt.confirmed_deliveries(
+        run_directory, {grant.session_id: info.turn_seq}, grant.owner, state_root
+    ):
+        received = True
+        receiver = grant.owner
+    row: dict[str, Any] = {"session_id": grant.session_id, "status": info.status}
+    if notices:
+        row["notices"] = notices
+    if history_path is not None:
+        row["handoff_history_path"] = history_path
+    if received:
+        row["result_received"] = True
+        if receiver is not None:
+            row["result_received_by"] = receiver
+    else:
+        row["next_action"] = (
+            "終了は確認できましたが、結果の受領は未確認です。保存済みの終了結果か先行するwaitを確かめ、未受領なら再取得する"
+        )
+    if history_path is not None:
+        row = result_projection.append_result_next_action(row, history_next_action)
+    return TransferredEnd(received, row)
 
 
 def _source_candidates(
@@ -271,10 +364,13 @@ def _source_candidates(
             if record is not None and (_delivered(record, grant.session_id) or isinstance(record, wait_run.PublishedRun))
             else wait_receipt.Receipt()
         )
+        received_by = prior_owner if receipt.result else None
         if snapshot.is_file():
-            candidates.extend(handoff_wait_results.read_prior_snapshot(snapshot, received=receipt.result))
+            candidates.extend(
+                handoff_wait_results.read_prior_snapshot(snapshot, received=receipt.result, received_by=received_by)
+            )
         if (payload := retained_results.read_handoff_stash(result, grant.source_writer)) is not None:
-            candidates.append(handoff_wait_results.Candidate(result, payload, received=receipt.result))
+            candidates.append(handoff_wait_results.Candidate(result, payload, received=receipt.result, received_by=received_by))
         old_notices.extend((notice, receipt.contains_notice(notice)) for notice in notices)
     return candidates, old_notices
 

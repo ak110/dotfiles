@@ -145,7 +145,7 @@ def evaluate(now: float, context: Context) -> list[Item]:
             due = repo.unpublished_wis >= PUBLISH_COUNT or now - repo.oldest_unpublished_at >= PUBLISH_SECONDS
             urgent = "、".join(repo.unpublished_urgent)
             priority_check = (
-                f" 優先区分が残るWI: {urgent}。期限前の公開の判断には、WI本文で現在の支障と解除条件を確認する。"
+                f" 優先区分が残るWI: {urgent}。期限前の公開の判断には、WI本文で優先の根拠と解除条件を確認する。"
                 if urgent
                 else ""
             )

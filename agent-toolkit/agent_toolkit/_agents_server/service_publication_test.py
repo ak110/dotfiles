@@ -904,49 +904,38 @@ def test_exited_candidate_is_not_published(tmp_path: pathlib.Path, monkeypatch: 
     assert current is not None and current["generation"] == "old"
 
 
-def test_publication_fails_and_restores_live_generation_when_published_one_exits(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("interrupted", [False, True], ids=["exit-after-reply", "exit-before-reply"])
+def test_publication_restores_live_generation_when_published_one_exits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, interrupted: bool
 ) -> None:
     directory, _old, new = _superseded(tmp_path, publish_new=False)
-    live = dict(new, process=service_transport.process_identity(os.getpid()))
-    (directory / "new.json").write_text(json.dumps(live), encoding="utf-8")
+    (directory / "new.json").write_text(json.dumps(new), encoding="utf-8")
     monkeypatch.setattr(service_transport, "namespace", lambda _caller: directory)
     monkeypatch.setattr(service_forward, "code_identity", lambda _root, _directory: ("new", "1.0.1"))
+    is_alive = service_transport.process_alive
+    published = False
+
+    def process_alive(identity: str) -> bool:
+        return not published if identity == new["process"] else is_alive(identity)
 
     def publish_then_exit(record: dict[str, Any], operation: str, _arguments: dict, **_kwargs: Any) -> dict[str, Any]:
-        assert (record, operation) == (live, "publish")
-        return GenerationRegistry(directory).publish(
+        nonlocal published
+        assert (record, operation) == (new, "publish")
+        accepted = GenerationRegistry(directory).publish(
             "new", endpoint=new["endpoint"], process=new["process"], server_instance=new["server_instance"]
         )
+        published = True
+        if interrupted:
+            raise EOFError
+        return accepted
 
+    monkeypatch.setattr(service_transport, "process_alive", process_alive)
     monkeypatch.setattr(service_rpc, "request_sync", publish_then_exit)
     caller = runtime_environment.CallerContext({}, tmp_path)
-    with pytest.raises(RuntimeError, match="公開した受付先の世代が終了しました"):
+    error = pytest.raises(EOFError) if interrupted else pytest.raises(RuntimeError, match="公開した受付先の世代が終了しました")
+    with error:
         service_forward.publish_service(caller, tmp_path / "new", timeout=5)
-    current = GenerationRegistry(directory).current()
-    assert current is not None and current["generation"] == "old"
-
-
-def test_publication_interrupted_by_candidate_exit_restores_live_generation(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """候補が受付先を公開した後、応答を返す前に終了しても、生存する世代へ受付を戻してから失敗を返す。"""
-    directory, _old, new = _superseded(tmp_path, publish_new=False)
-    live = dict(new, process=service_transport.process_identity(os.getpid()))
-    (directory / "new.json").write_text(json.dumps(live), encoding="utf-8")
-    monkeypatch.setattr(service_transport, "namespace", lambda _caller: directory)
-    monkeypatch.setattr(service_forward, "code_identity", lambda _root, _directory: ("new", "1.0.1"))
-
-    def publish_then_exit(_record: dict[str, Any], _operation: str, _arguments: dict, **_kwargs: Any) -> dict[str, Any]:
-        GenerationRegistry(directory).publish(
-            "new", endpoint=new["endpoint"], process=new["process"], server_instance=new["server_instance"]
-        )
-        raise EOFError
-
-    monkeypatch.setattr(service_rpc, "request_sync", publish_then_exit)
-    caller = runtime_environment.CallerContext({}, tmp_path)
-    with pytest.raises(EOFError):
-        service_forward.publish_service(caller, tmp_path / "new", timeout=5)
+    assert published
     current = GenerationRegistry(directory).current()
     assert current is not None and current["generation"] == "old"
 

@@ -24,7 +24,8 @@
      検収者は原稿のH1から最初のH2までを直接読んで原要求の判定を始め、合格後、同じ原稿をdry-runして抽出と出力を本文の検収へ使う。
    - 新規は`atk wi add --dry-run --body-file <原稿の絶対パス> --source <source>`を使う。
      別の担当が検収または保存する新規原稿では、起草側が起票経路を確かめて原稿のfrontmatterに`source`を入れて渡すか、既存の引き継ぎに指定値を添える。
-     調査で宛先ブランチのコミットを固定した新規AWIは`--target-repo <宛先worktree> --draft-base <宛先ブランチ> <完全OID>`も指定する。
+     調査の基点を固定した新規AWIは`--target-repo <宛先worktree> --draft-base <調査したブランチ> <完全OID>`も指定する。
+     統合先を指定できる条件はdraft-wiの「対象の調査基点」に従う。
      宛先ブランチは`refs/heads/<ブランチ>`か、宛先に実在し、`/`を含まないブランチ名で指定する。
      系統を登録した宛先では、初回・再検収のどちらも本保存と同じ`--target-branch <系統>`を渡す。
    - 更新は`atk wi edit <ファイル名> --dry-run --body-file <原稿の絶対パス>`を使う。
@@ -67,6 +68,7 @@
    専念型と直接起草するメインは、`agent-toolkit:draft-wi/references/wi-drafting-inputs.md`「直接起草と独立した検収の選択」で決めた検収へ進む。
    検収で確かめる観点は`agent-toolkit:draft-wi/references/draft-semantic-review.md`にある。
 7. 指摘を受けたら、単語だけの指示を除き、指摘された不一致を同じ原稿へ反映する。
+   直接起草の修正稿も、`agent-toolkit:draft-wi/references/draft-semantic-review.md`「初回と再判定・差戻し」の手順2に従って照合する。
    再レビューは`wi-draft-review`の役割文書の「検収と修正」に従い、必要な範囲だけ行う。
    ユーザーが読む部分の語句への指示では、直した箇所の全体に`agent-toolkit:draft-wi/references/wi-drafting-inputs.md`「ユーザーが読む部分の合格基準」を適用し直す。
    各指示を、投入前に解消すべき成立性の不足、計画工程へ委ねる具体化、説明から補われた要件のどれかに分ける（`agent-toolkit:draft-wi/references/draft-semantic-review.md`「初回と再判定・差戻し」）。
@@ -117,7 +119,8 @@
   観測した事象を契機とする要求では、対策が直接の原因と主要な害に確実に作用する。
   採否と適用範囲を左右する技術的な主張は、writing-standardsの「根拠と主張の一致」に従い、入力の生成・変換の手順と観測から保証できる範囲を突き合わせる。
 - 原因分析: `agent-basics:bugfix`を起動して起草し原因を確定した通常AWIでは、`## 原因分析`のバグ単位ごとに`agent-basics:review-standards`「文章成果物の実害」の不具合対応の条件を満たす。
-  推測だけの原因は確定とせず、調査を続けるか「続行できない理由」として報告する。
+  原因を確定できない場合は、`agent-toolkit:draft-wi/references/awi-body.md`「原因仮説を含む独立別件」に従って起草する。
+  「続行できない理由」は、起草に必要な対象や目的などを確かめられず、起草自体が成立しない場合に使う。
   `類似見直し:`は、ユーザーが指定した対象集合を覆う。
   再発防止を全て見送る記録は、bugfixの再発防止の「案を比べる」「再発防止を採用しない場合」を満たす。
   記録の形と記録先は`agent-toolkit:draft-wi/references/analysis-records.md`に従う。
@@ -168,7 +171,7 @@
 2. 保存する。
    - 新規は`atk wi add --body-file <原稿の絶対パス>`で保存する。
      原稿のfrontmatterに`source`がある場合はそれを使い、無ければdry-runと同じ`--source`を渡す。
-     dry-runに調査で固定したコミットを指定した新規AWIは、同じ宛先と`--draft-base <宛先ブランチ> <完全OID>`を使う。
+     dry-runに調査で固定したコミットを指定した新規AWIは、同じ宛先と同じ`--draft-base`を使う。
      基点が取得済みの宛先refの祖先でない時、その間の変更が原稿の挙げるパスと重なる時、本文にリポジトリ相対パスが無い時は拒否される。
      拒否されたら同じ宛先で基点を選び直し、影響する前提（重なりなら診断が示すファイル）の調査・原稿の修正・検収をやり直す。
    - `ファイル名`を受け取った要求は新規に保存せず、`atk wi show --pull`で取得した現行本文を改訂して`atk wi edit <ファイル名> --body-file <原稿の絶対パス>`で保存する。
@@ -202,7 +205,7 @@
 2. 既存項目の更新で保留（`hold`）にした項目を解除（`unhold`）する。
    専念型では作成主体が保存本文の一致を確かめた後に、付随型では委譲元が保存結果を検収した後に解除する。
    誤って投入した項目の削除と保留からの終了はmanage-wiが扱う。
-3. `agent-toolkit:manage-wi/references/states-and-dependencies.md`「状態と依存」で新規・既存AWIの優先区分を判定し、繰り上げが必要な支障・根拠・解除条件を示す。
+3. `agent-toolkit:manage-wi/references/states-and-dependencies.md`「状態と依存」で新規・既存AWIの優先区分を判定し、繰り上げが必要な理由・根拠・解除条件を示す。
    優先に該当し、状態が`inbox`・`processing`・`hold`のAWIには、`atk wi set-priority <AWI名> urgent --reason <影響・根拠の所在・解除条件> --target-repo <保存先リポジトリ>`を実行する。
    採用済みで未配布のAWIを再利用する場合は優先区分を変更せず、既存の公開・反映の検収へ渡す。
    既存AWIが要求を満たす場合は新規登録せず、そのAWIを同じ基準で評価する。

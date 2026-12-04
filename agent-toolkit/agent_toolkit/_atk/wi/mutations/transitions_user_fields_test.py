@@ -55,6 +55,8 @@ def test_public_transitions_locate_user_fields(
         _test_entry_path(notes, name).write_bytes(text.replace("\n", newline).encode())
     args = ["wi", action]
     args += ["--all", "--yes", "--skip-pull", "--target-repo=github.com/example/foo"] if bulk else list(bodies)
+    if action in {"adopt", "reject"}:
+        args += ["--answer-dispositions", '{"answer.md":{"reason":"今回の確認に限る"}}']
     with pytest.raises(SystemExit) as result:
         atk.main(args, home=tmp_path, now=_FIXED_DT)
     assert result.value.code == 0

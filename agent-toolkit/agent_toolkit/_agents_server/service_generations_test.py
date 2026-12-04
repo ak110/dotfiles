@@ -7,6 +7,7 @@ import pytest
 
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
+from agent_toolkit._common import agents_generation_index
 
 
 def test_three_generations_publish_in_reverse_order(tmp_path: pathlib.Path) -> None:
@@ -29,6 +30,73 @@ def test_same_generation_startup_requests_join(tmp_path: pathlib.Path) -> None:
     assert {value["epoch"] for value in values} == {1}
     assert GenerationRegistry(tmp_path).current() is None
     assert GenerationRegistry(tmp_path / "isolated").current() is None
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_live_generation_keeps_its_ready_record_and_publication(tmp_path, monkeypatch, published):
+    registry = GenerationRegistry(tmp_path)
+    registry.reserve("same", tmp_path, "1.0.0")
+    active = {"generation": "same", "process": "100:10", "endpoint": "active"}
+    extra = {**active, "process": "101:20", "endpoint": "extra"}
+    monkeypatch.setattr(agents_generation_index, "generation_process_alive", lambda process: process == active["process"])
+    registry.write_ready(active)
+    if published:
+        registry.publish("same", process=active["process"], endpoint=active["endpoint"])
+    baseline = registry.current()
+    ready = tmp_path / "same.json"
+    before = ready.read_bytes()
+
+    with pytest.raises(ValueError, match="既に稼働"):
+        registry.write_ready(extra)
+    with pytest.raises(ValueError, match="既に稼働"):
+        registry.publish("same", process=extra["process"], endpoint=extra["endpoint"])
+    registry.remove_ready("same", extra["process"])
+    registry.retire("same", extra["process"])
+
+    assert ready.read_bytes() == before
+    assert registry.current() == baseline
+
+
+def test_stopped_generation_may_be_replaced_but_cannot_remove_successors_ready_file(tmp_path):
+    registry = GenerationRegistry(tmp_path)
+    registry.reserve("same", tmp_path, "1.0.0")
+    old = {"generation": "same", "process": "old", "endpoint": "previous"}
+    successor = {**old, "process": "next", "endpoint": "successor"}
+    registry.write_ready(old)
+    registry.publish("same", process=old["process"], endpoint=old["endpoint"])
+
+    registry.write_ready(successor)
+    published = registry.publish("same", process=successor["process"], endpoint=successor["endpoint"])
+    registry.remove_ready("same", old["process"])
+    ready = tmp_path / "same.json"
+    assert ready.is_file() and registry.current() == published
+    registry.remove_ready("same", successor["process"])
+
+    assert not ready.exists()
+
+
+@pytest.mark.parametrize("already_retired", [False, True])
+def test_retirement_sweep_keeps_another_live_startups_ready_file(tmp_path, monkeypatch, already_retired):
+    registry = _published(tmp_path)
+    registry.reserve("later", tmp_path / "later", "1.0.2")
+    registry.publish("later", endpoint="later", process="later")
+    if already_retired:
+        (tmp_path / "old").mkdir()
+        registry.retire("old", "old")
+        (tmp_path / "old").rmdir()
+    successor = {"generation": "old", "process": "101:20", "endpoint": "successor"}
+    monkeypatch.setattr(agents_generation_index, "generation_process_alive", lambda process: process == "101:20")
+    registry.write_ready(successor)
+    ready = tmp_path / "old.json"
+    before = ready.read_bytes()
+
+    registry.retire("old", "old")
+    registry.retire("new", "new")
+
+    assert ready.read_bytes() == before
+    assert (registry.current() or {})["generation"] == "later"
+    assert bool(registry.generations()["old"].get("retired")) is already_retired
+    assert registry.retired("new", "new")
 
 
 def test_failed_preparation_leaves_accepting_generation(tmp_path: pathlib.Path) -> None:
@@ -84,6 +152,13 @@ def test_restore_returns_acceptance_to_live_generation_after_published_one_exite
     assert registry.current() == restored
 
     assert restored["epoch"] >= exited["epoch"]
+    assert "cause=publish" in (tmp_path / "new.stderr.log").read_text(encoding="utf-8")
+    events = (tmp_path / "old.stderr.log").read_text(encoding="utf-8").splitlines()
+    assert len(events) == 2
+    assert "cause=restore_after_exit" in events[-1]
+    assert f"old=new/new/{exited['epoch']} new=old/old/{restored['epoch']}" in events[-1]
+    assert registry.restore() == restored
+    assert (tmp_path / "old.stderr.log").read_text(encoding="utf-8").splitlines() == events
 
     relaunched = registry.reserve("new", tmp_path / "new", "1.0.1")
     assert relaunched["generation"] == "new" and not relaunched["ready"]
