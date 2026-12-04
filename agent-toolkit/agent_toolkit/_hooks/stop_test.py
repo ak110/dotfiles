@@ -332,6 +332,7 @@ def test_stop_warns_about_unverified_clock_claim_in_plain_completion():
     [
         ("clear", True),
         ("background", False),
+        ("crons", False),
         ("unrelated", False),
         ("repl", True),
         ("repl-error", False),
@@ -396,17 +397,22 @@ def test_stop_completion_exit_verdict(case, approved, monkeypatch, tmp_path):
         if case == "repl-body-ref":
             assert completion_exit.save_receipt("stop-completion", "b" * 32, "最新の報告。", root=tmp_path)
         transcript = _write_transcript(tmp_path, entries)
-    stop.evaluate(
+    result = stop.evaluate(
         json.dumps(
             {
                 "session_id": "stop-completion",
                 "transcript_path": str(transcript),
                 "last_assistant_message": "…",
                 "background_tasks": [{"id": "held", "type": "local_bash", "status": "running"}] if case == "background" else [],
+                "session_crons": [{"id": "c1", "schedule": "*/30 * * * *", "recurring": True, "prompt": "p"}]
+                if case == "crons"
+                else [],
             }
         )
     )
     assert completion_exit.read_state(state).get("status") == ("approved" if approved else None)
+    assert (stop.SESSION_CRONS_NOTICE in str(result.get("systemMessage"))) == (case == "crons")
+    assert (stop.SESSION_CRONS_NOTICE in str(result.get("hookSpecificOutput"))) == (case == "crons")
 
 
 @pytest.mark.parametrize(("ok", "expected"), [(True, "完了しました。"), (False, None)])

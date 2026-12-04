@@ -79,6 +79,48 @@ def _sync_background_snapshot(session_id: str, payload: dict, stages: timing.Sta
             enqueue(session_id, "background_snapshot", {"ids": [task["id"] for task in tasks]})
 
 
+SESSION_CRONS_NOTICE = (
+    "セッション限りの予約タスク（`CronCreate`・`/loop`）が残り、`/exit`が確認画面で止まるため自動の終了を保留した。"
+    '`CronList`で確かめ、旧版の定期再確認のタスク（本文の1行目が`<atk-auto source="periodic-recheck"`）は`CronDelete`で消す。'
+    "それ以外のタスクは残す理由を確かめ、不要なら消してから終了をやり直す。"
+)
+
+
+def _has_session_crons(payload: dict) -> bool:
+    crons = payload.get("session_crons")
+    return isinstance(crons, list) and bool(crons)
+
+
+def _hold_exit_request_for_crons(session_id: str, payload: dict) -> str | None:
+    if (
+        not session_id
+        or not is_main_agent_context(payload)
+        or is_antigravity_payload(payload)
+        or not _has_session_crons(payload)
+    ):
+        return None
+    paths = function_hook_paths(session_id)
+    if paths is None:
+        return None
+    _, request = paths
+    try:
+        if request.read_text(encoding="utf-8") != "requested":
+            return None
+        atomic_write(request, "consumed")
+    except (OSError, UnicodeError) as error:
+        if not isinstance(error, FileNotFoundError):
+            append_stop_log(session_id, "exit_request_error", {"error": str(error)})
+        return None
+    return SESSION_CRONS_NOTICE
+
+
+def _append_exit_notice(result: dict[str, object], notice: str) -> None:
+    result["systemMessage"] = "\n\n".join(filter(None, (str(result.get("systemMessage") or ""), notice)))
+    output = result.setdefault("hookSpecificOutput", {"hookEventName": "Stop", "additionalContext": ""})
+    assert isinstance(output, dict)
+    output["additionalContext"] = "\n\n".join(filter(None, (str(output.get("additionalContext") or ""), notice)))
+
+
 def _rotation_exit_snapshot(session_id: str, payload: dict) -> tuple[pathlib.Path, str] | None:
     if not session_id or not is_main_agent_context(payload) or is_antigravity_payload(payload):
         return None
@@ -107,21 +149,29 @@ def _rotation_exit_verdict(session_id: str, payload: dict, snapshot: tuple[pathl
         verdict = request.with_name(f"rotation-verdict-{session_id}.txt")
         if not isinstance(tasks, list):
             atomic_write(verdict, f"unknown:{raw}")
+        elif tasks:
+            atomic_write(verdict, "unknown")
         else:
-            atomic_write(verdict, "unknown" if tasks else raw)
+            atomic_write(verdict, f"crons:{raw}" if _has_session_crons(payload) else raw)
     except FileNotFoundError:
         return
     except (OSError, UnicodeError) as error:
         append_stop_log(session_id, "rotation_exit_error", {"error": str(error)})
 
 
-def _completion_verdict(session_id: str, payload: dict) -> None:
+def _completion_verdict(session_id: str, payload: dict) -> str | None:
     path = completion_exit.state_path(os.environ.get(completion_exit.LAUNCH_ENV, ""))
     if path is None or not session_id or payload.get("agent_id") or is_codex_payload(payload):
-        return
+        return None
     state = completion_exit.read_state(path)
     if state.get("session") != session_id or state.get("status") not in ("requested", "approved"):
-        return
+        return None
+    if _has_session_crons(payload):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            append_stop_log(session_id, "completion_exit_error", {"error": str(error)})
+        return SESSION_CRONS_NOTICE
     try:
         source = payload.get("transcript_path")
         if (
@@ -138,6 +188,7 @@ def _completion_verdict(session_id: str, payload: dict) -> None:
             path.unlink(missing_ok=True)
     except (OSError, ValueError) as error:
         append_stop_log(session_id, "completion_exit_error", {"error": str(error)})
+    return None
 
 
 def _runtime_reserved(entries: list[dict]) -> bool:
@@ -309,7 +360,10 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
         with stages.measure("rotation_exit_verdict"):
             _rotation_exit_verdict(session_id, payload, rotation_snapshot)
         with stages.measure("completion_verdict"):
-            _completion_verdict(session_id, payload)
+            for notice in (_completion_verdict(session_id, payload), _hold_exit_request_for_crons(session_id, payload)):
+                if notice is not None:
+                    _append_exit_notice(result, notice)
+                    break
     timing.record_stages(payload, "stop", stages.rows)
     return result
 

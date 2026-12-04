@@ -425,3 +425,16 @@ class TestStripStaleLabeledListItems:
             "ak110の個人リポジトリでのユーザー独自エントリ",
             "AWI-Originated Gate Revision: atk wi process-loop を使う新文面",
         ]
+
+
+def test_run_removes_only_distributed_cron_permissions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    settings_path = _setup_run_paths(tmp_path, monkeypatch, {"permissions": {"allow": ["Read"]}})
+    user_rules = ["CronCreate(*/5 * * * *)", "mcp__example__CronListing", "Bash(ls:*)"]
+    settings_path.write_text(
+        json.dumps({"permissions": {"allow": ["CronCreate", "CronList", "CronDelete", *user_rules]}}),
+        encoding="utf-8",
+    )
+
+    mod.run()
+
+    assert json.loads(settings_path.read_text(encoding="utf-8"))["permissions"]["allow"] == [*user_rules, "Read"]

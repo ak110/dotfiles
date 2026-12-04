@@ -133,11 +133,14 @@ _REMOVED_CONFIG_KEYS: tuple[removal_registry.Registered[str], ...] = (
 # ドット区切りパスで対象配列を指定し、配列要素のうち部分文字列を含むものを除去する。
 # share/claude_settings_json_managed.* から廃止した配列項目を列挙する。
 # union マージは削除を反映しないため、ここで明示的に除去する。
-_REMOVED_LIST_ITEM_SUBSTRINGS: tuple[removal_registry.Registered[tuple[str, str]], ...] = (
+_REMOVED_LIST_ITEMS: tuple[removal_registry.Registered[tuple[str, str]], ...] = (
     # 2026-12: 待機の定期再確認（Cronのtask）を撤去したため、その装着・回収に使った許可を除去
     removal_registry.Registered(("permissions.allow", "CronCreate"), datetime.date(2026, 12, 5)),
     removal_registry.Registered(("permissions.allow", "CronList"), datetime.date(2026, 12, 5)),
     removal_registry.Registered(("permissions.allow", "CronDelete"), datetime.date(2026, 12, 5)),
+)
+
+_REMOVED_LIST_ITEM_SUBSTRINGS: tuple[removal_registry.Registered[tuple[str, str]], ...] = (
     removal_registry.Registered(("permissions.allow", "mcp__plugin_agent-toolkit_pyfltr"), datetime.date(2026, 11, 30)),
     removal_registry.Registered(("autoMode.allow", "Reconsidered Retry Approval: "), datetime.date(2026, 10, 8)),
     # 2026-08: agents_serverへ移行したため旧Codex App Serverの許可項目を除去
@@ -278,6 +281,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         _SETTINGS_PATH,
         overrides=overrides,
         removed_list_item_substrings=removal_registry.values(_REMOVED_LIST_ITEM_SUBSTRINGS),
+        removed_list_items=removal_registry.values(_REMOVED_LIST_ITEMS),
         stale_labeled_list_paths=_STALE_LABELED_LIST_PATHS,
     )
     changed_config = update_claude_settings(
@@ -321,6 +325,7 @@ def _updated_settings_data(
     removed_env_keys: tuple[str, ...],
     removed_keys: tuple[str, ...],
     removed_list_item_substrings: tuple[tuple[str, str], ...],
+    removed_list_items: tuple[tuple[str, str], ...],
     stale_labeled_list_paths: tuple[str, ...],
     *,
     strip_legacy_codex_timeout: bool,
@@ -340,6 +345,7 @@ def _updated_settings_data(
         if not attribution:
             del data["attribution"]
     _strip_removed_list_items(data, removed_list_item_substrings)
+    _strip_removed_list_items(data, removed_list_items, exact=True)
     _strip_stale_labeled_list_items(data, managed, stale_labeled_list_paths)
     _merge(data, managed)
     return data
@@ -354,6 +360,7 @@ def preview_managed_settings_update(original: dict, managed: dict) -> dict:
         removal_registry.values(_REMOVED_ENV_KEYS),
         removal_registry.values(_REMOVED_KEYS),
         removal_registry.values(_REMOVED_LIST_ITEM_SUBSTRINGS),
+        removal_registry.values(_REMOVED_LIST_ITEMS),
         _STALE_LABELED_LIST_PATHS,
         strip_legacy_codex_timeout=False,
     )
@@ -367,6 +374,7 @@ def update_claude_settings(
     removed_env_keys: tuple[str, ...] = removal_registry.values(_REMOVED_ENV_KEYS),
     removed_keys: tuple[str, ...] = removal_registry.values(_REMOVED_KEYS),
     removed_list_item_substrings: tuple[tuple[str, str], ...] = (),
+    removed_list_items: tuple[tuple[str, str], ...] = (),
     stale_labeled_list_paths: tuple[str, ...] = (),
     strip_legacy_codex_timeout: bool = False,
 ) -> bool | None:
@@ -375,13 +383,13 @@ def update_claude_settings(
     `overrides` が与えられた場合は、`managed_path` の内容に上乗せしてからマージする。
     マージ前に `settings_path` から `removed_hook_substrings` に該当する hooks エントリ、
     `removed_env_keys` に該当する env キー、`removed_keys` に該当する設定キー、
-    `removed_list_item_substrings` に該当する配列要素を除去することで、配布元から削除された
-    エントリが残り続けるのを防ぐ。
+    `removed_list_item_substrings` を含む配列要素、`removed_list_items` と完全一致する配列要素を
+    除去することで、配布元から削除されたエントリが残り続けるのを防ぐ。
     現行の管理対象フックもイベント別に一度除去してから再追加し、管理対象側のグループ
     構造を変更した場合に旧構造が残るのを防ぐ。
 
-    `removed_list_item_substrings` は省略すると空タプルになる。settings.json 専用の配列項目を
-    対象とする場合は呼び出し元で明示指定する（managed JSON がその配列を管理していない
+    `removed_list_item_substrings` と `removed_list_items` は省略すると空タプルになる。
+    settings.json 専用の配列項目を対象とする場合は呼び出し元で明示指定する（managed JSON がその配列を管理していない
     .claude.json などで誤削除が起きるのを防ぐため）。
 
     `stale_labeled_list_paths` は `managed_path` 側の対象配列からラベル
@@ -416,6 +424,7 @@ def update_claude_settings(
             removed_env_keys,
             removed_keys,
             removed_list_item_substrings,
+            removed_list_items,
             stale_labeled_list_paths,
             strip_legacy_codex_timeout=strip_legacy_codex_timeout,
         )
@@ -658,10 +667,8 @@ def _strip_removed_keys(data: dict, paths: tuple[str, ...]) -> None:
         target.pop(last_key, None)
 
 
-def _strip_removed_list_items(data: dict, mappings: tuple[tuple[str, str], ...]) -> None:
-    if not mappings:
-        return
-    for path, substring in mappings:
+def _strip_removed_list_items(data: dict, mappings: tuple[tuple[str, str], ...], *, exact: bool = False) -> None:
+    for path, value in mappings:
         resolved = _resolve_dict_container(data, path.split("."))
         if resolved is None:
             continue
@@ -669,7 +676,9 @@ def _strip_removed_list_items(data: dict, mappings: tuple[tuple[str, str], ...])
         array = target.get(last_key)
         if not isinstance(array, list):
             continue
-        target[last_key] = [item for item in array if not (isinstance(item, str) and substring in item)]
+        target[last_key] = [
+            item for item in array if not (isinstance(item, str) and (item == value if exact else value in item))
+        ]
 
 
 def _get_list_at_path(value: dict, keys: list[str]) -> list:
