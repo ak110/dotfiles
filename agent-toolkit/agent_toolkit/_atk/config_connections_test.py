@@ -90,7 +90,6 @@ def test_unknown_and_removed_keys_are_ignored_when_loading(tmp_path, capsys, key
 
 
 def test_fixed_connection_order_and_payg_budget(monkeypatch):
-    monkeypatch.setattr(config_resolution, "claude_cli_subscription_reason", lambda: "sufficient")
     assert config_module.connection_order("claude", "cli") == ("subscription",)
     assert config_module.connection_order("claude", "orchestrate") == ("subscription",)
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription")
@@ -101,7 +100,7 @@ def test_fixed_connection_order_and_payg_budget(monkeypatch):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "20")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "20")
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 5.0)
-    assert config_module.connection_order("claude", "cli") == ("subscription", "payg")
+    assert config_module.connection_order("claude", "cli") == ("payg", "subscription")
     assert config_module.connection_order("codex", "cli") == ("payg", "subscription")
     assert config_module.connection_order("claude", "orchestrate") == ("subscription", "payg")
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")

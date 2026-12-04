@@ -129,8 +129,6 @@ def connection_order(
             return ("subscription",)
         if orchestrator_prefer_payg is not None:
             prefer_payg = budget.allowed and orchestrator_prefer_payg
-        elif engine == "claude" and role == "cli":
-            prefer_payg = budget.allowed and claude_cli_subscription_reason() in {"imminent", "reached"}
         else:
             prefer_payg = payg_has_sufficient_remaining(budget) or (
                 budget.allowed and _orchestrator_weekly_high_utilization(engine)
