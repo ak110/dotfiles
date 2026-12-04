@@ -517,7 +517,9 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             or not resolution.executor_processes
             or resolution.live_executors
             or info is None
-            or await run_file_operation(status_file.live_writer_holds_session, session_id)
+            or await run_file_operation(
+                status_file.live_writer_holds_session, session_id, recorded_root=resolution.owner_root_session_id
+            )
         ):
             return None
 

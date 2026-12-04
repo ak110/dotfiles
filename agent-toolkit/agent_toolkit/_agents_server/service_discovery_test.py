@@ -26,10 +26,10 @@ _TOOLS_CHANGED = {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"
 _STALL_LOCAL_LIST = """
 import pathlib
 
-from agent_toolkit._agents_server import service_forward
+from agent_toolkit._agents_server import service_forward, service_forward_link
 from agent_toolkit.agents_server_mcp import main
 
-exchange = service_forward._StartupDiscovery.exchange
+exchange = service_forward_link.StartupDiscovery.exchange
 
 def stall(discovery, message):
     if message.get("id") == 6:
@@ -39,7 +39,7 @@ def stall(discovery, message):
         return None
     return exchange(discovery, message)
 
-service_forward._StartupDiscovery.exchange = stall
+service_forward_link.StartupDiscovery.exchange = stall
 raise SystemExit(main())
 """
 

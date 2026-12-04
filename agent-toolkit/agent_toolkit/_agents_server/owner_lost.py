@@ -79,7 +79,10 @@ def diagnose(
     if resolution.state is not session_registry.Resolution.RUNNING or not resolution.live_executors:
         return None
     ownership = session_registry.running_ownership(
-        resolution, writer_alive=status_file.live_writer_holds_session(session_id, state_root)
+        resolution,
+        writer_alive=status_file.live_writer_holds_session(
+            session_id, state_root, recorded_root=resolution.owner_root_session_id
+        ),
     )
     if ownership is not session_registry.RunningOwnership.OWNER_LOST:
         return None

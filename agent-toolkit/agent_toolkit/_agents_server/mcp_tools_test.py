@@ -4,6 +4,7 @@ from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
 # pylint: disable=protected-access
+import json
 import pathlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -140,7 +141,11 @@ async def test_public_start_returns_label_of_started_session(
             "レーン識別子": "lane-07",
             "所有登録": str(tmp_path / "lane-07.json"),
         }
-        (tmp_path / "lane-07.json").write_text('{"lane": "lane-07", "base_branch": "develop"}\n', encoding="utf-8")
+        stored = task_params.pop("レーン開始時刻")
+        (tmp_path / "lane-07.json").write_text(
+            json.dumps({"lane": "lane-07", "base_branch": "develop", "worktree": cwd, "lane_started_at": stored}),
+            encoding="utf-8",
+        )
 
         responses = {
             "lane-02": await mcp_tools.start(

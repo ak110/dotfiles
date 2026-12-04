@@ -10,7 +10,10 @@ import sys
 from typing import Any
 
 import pytest
+from mcp import ClientSession
+from mcp.client.stdio import StdioServerParameters, stdio_client
 
+from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_publication_test import (
@@ -76,6 +79,77 @@ async def test_publication_deferred_by_unfinished_turn_keeps_previous_owner_and_
             processes.pop()
             assert await deliver(new, "owns", _OWNED)
             assert registry.retired("old", old["process"])
+    finally:
+        stop.set()
+        if serving is not None:
+            await asyncio.gather(serving, return_exceptions=True)
+        for process in processes:
+            process.kill()
+            process.wait()
+
+
+@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.asyncio
+@pytest.mark.timeout(30)
+async def test_new_public_receiver_shows_record_when_old_live_owner_cannot_move(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(service_distribution.SCOPE_ENV, "read-old-owner")
+    directory = _isolated_directory(tmp_path, monkeypatch)
+    registry = GenerationRegistry(directory)
+    processes: list[subprocess.Popen] = []
+    stop = asyncio.Event()
+    serving = None
+    state_root = directory.parent.parent
+    try:
+        old = await _launch_previous_generation(tmp_path, directory, "IN_PROGRESS", processes, mode="move_refused")
+        assert await service_rpc.request(old, "owns", _OWNED)
+        registry.reserve("new", tmp_path / "new", "1.0.1")
+        serving, new = await _start_generation(directory, "new", stop)
+        assert (await service_rpc.request(new, "publish", {}))["generation"] == "new"
+        snapshot = session_registry.resolve(_SESSION, state_root=state_root, include_recorded_at=True)
+        assert snapshot.owner_root_session_id == _PARENT
+        assert snapshot.server_instance == old["server_instance"]
+        assert (
+            ownership.move(_SESSION, previous=_PARENT, successor="successor", source=(_PARENT, "root.json"), root=state_root)
+            is not None
+        )
+
+        root = tmp_path / "forwarder"
+        (root / "agent_toolkit").mkdir(parents=True)
+        (root / ".claude-plugin").mkdir()
+        (root / ".claude-plugin" / "plugin.json").write_text('{"version":"1.0.0"}', encoding="utf-8")
+
+        def parameters(authority: str) -> StdioServerParameters:
+            return StdioServerParameters(
+                command=sys.executable,
+                args=[
+                    "-c",
+                    "import pathlib, sys; from agent_toolkit._agents_server.service_forward import forward; "
+                    "raise SystemExit(forward(root=pathlib.Path(sys.argv[1])))",
+                    str(root),
+                ],
+                cwd=tmp_path,
+                env={**os.environ, "CLAUDE_CODE_SESSION_ID": authority},
+            )
+
+        async with stdio_client(parameters("stranger")) as streams, ClientSession(*streams) as client:
+            await client.initialize()
+            denied = await client.call_tool("show", {"session_id": _SESSION})
+            assert denied.is_error and "status_source" not in (denied.structured_content or {})
+        async with stdio_client(parameters("successor")) as streams, ClientSession(*streams) as client:
+            await client.initialize()
+            shown = await client.call_tool("show", {"session_id": _SESSION})
+            assert not shown.is_error and shown.structured_content is not None
+            assert shown.structured_content["status_source"] == "registry"
+            assert snapshot.recorded_at is not None and shown.structured_content["updated_at"] == snapshot.recorded_at
+            assert shown.structured_content["owner_server_instance"] == old["server_instance"]
+            assert shown.structured_content["queried_server_instance"] == new["server_instance"]
+            rejected = await client.call_tool("send_message", {"session_id": _SESSION, "prompt": "未配送"})
+            assert rejected.is_error and "未配送" in str(rejected.content)
+        assert service_transport.process_alive(old["process"])
+        assert await service_rpc.request(old, "owns", _OWNED)
+        assert not await service_rpc.request(new, "owns", _OWNED)
     finally:
         stop.set()
         if serving is not None:

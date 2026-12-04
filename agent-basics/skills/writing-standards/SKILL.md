@@ -32,9 +32,9 @@ description: >
 3. 判断に関わる原則と基準を合わせて当てはめ、成果物を作る。
 4. 導入されている検査（formatter、linter、テスト、文章チェック）を実行し、診断に従う。
    ファイルの変更や検査の実行ができない環境では、原稿と未実行の検査を未検証として返し、変更と保存は実行できる環境で続ける。
-5. 独立したレビューを経ずに完成させる時（再レビューを省く修正、独立したレビューを起動しない手順を含む）は、`agent-basics:review-standards/references/review-only-criteria.md` で自己点検する。
-   作成時の基準とは別に、完成後に確かめる基準がそこにあるため。
-6. 報告に、当てはめた基準と原則の名前を挙げる。
+5. 独立したレビューを求められない工程で、完成後の点検を `agent-basics:review-standards/references/review-only-criteria.md` で行う。
+   独立したレビューが必要な時は、自己点検を代わりにしない。
+6. 報告では、判断や再検証の根拠となる基準を示す。
 
 ## 条件付きで読む資料
 
@@ -51,7 +51,7 @@ description: >
   原文の意味を保つ比べ方がそこにあるため。
 - 情報をどの文書へ書き分けるか、文書の種類と役割を選ぶ時、設計の記録（ADRを含む）を作成・変更・レビューする時は、`agent-basics:writing-standards/references/document-types.md` を読む。
   ADRを書く・改稿する・レビューする時は、加えて `agent-basics:writing-standards/references/adr.md` を読む。
-- 新しい概念名・識別子・工程や担当の名前・画面の表示名を付ける時と、既存の対象を名前で指す時は、`agent-basics:writing-standards/references/defined-names.md` を読む。
+- 新しい概念名・識別子・工程や担当の名前・画面の表示名を付ける時と、既存の対象に使う名前を選ぶ時は、`agent-basics:writing-standards/references/defined-names.md` を読む。
   造語や独自の言い換えを避ける時と、同名・同種の対象が複数の主体・プロジェクト・変更前後にまたがる記述をする時も、同じ資料を読む。
   名前の出所と用語対応表の書き方がそこにあるため。
 - 文章チェック（textlint、markdownlint、口語表現、ダッシュ記号、typos）の対象・実行方法を選ぶ時、実行する時、診断へ対応する時は、`agent-basics:writing-standards/references/textlint-violations.md` を読む。
@@ -59,8 +59,9 @@ description: >
 - 文の口調を書き換える処置を選ぶ時（口語表現の警告、textlintのAI文体の指摘を含む）は、`agent-basics:writing-standards/references/tone-examples.md` の例を読む。
 - プログラムの出力メッセージ（エラー、警告、ログ、CLIの出力やヘルプ、hookなどがエージェントへ渡す通知）を新設・変更・レビューする時は、`agent-basics:writing-standards/references/program-messages.md` を読む。
   受信側が次の判断に使う内容と書き方がそこにあるため。
-- 成果物、報告、回答、委譲の依頼文へ事実の主張を書く時、その裏付けを調べる時、記録やデータを集計・分析に使う時は、`agent-basics:writing-standards/references/investigation.md` を読む。
-  実行・測定・検証の結果を報告・判定する時（エージェントCLIや共有状態を扱うツールを検証で起動する時、性能を測る時を含む）も同じである。
+- 事実の裏付けに使う証拠を選ぶ時、集計・分析の方法を決める時、実行・測定・検証の結果から新しく合否や範囲を判定する時は、`agent-basics:writing-standards/references/investigation.md` を読む。
+  エージェントCLIや共有状態を扱うツールの検証条件を選ぶ時と、性能を測る時も同じである。
+  判定済みの結果を伝えるだけなら、観測した条件と証拠を保ったまま伝える。
   根拠と主張の一致、調査の進め方、測定の条件がそこにあるため。
 - 観測で前提が崩れて次の確認を選ぶ時、経験を保存・再利用する時、観測に基づいてエージェント向け文書の技術的な条文を新設・改訂する時も、`agent-basics:writing-standards/references/investigation.md` を読む。
   プロジェクトの文書と既存コードの規約が違う時も、同じ資料を読む。

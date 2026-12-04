@@ -9,8 +9,10 @@ from collections.abc import Callable, Generator
 from typing import TextIO
 
 from agent_toolkit._atk import outcome
+from agent_toolkit._common import next_action
 
 AUTO_SAVE_THRESHOLD_BYTES = 48 * 1024
+_PREVIEW_REASON_CHARS = 160
 
 
 def save_text(text: str, create_directory: Callable[[], pathlib.Path], *, filename: str) -> pathlib.Path:
@@ -50,11 +52,11 @@ def _emit(
     stderr: bool,
     save: bool,
     after_save: Callable[[pathlib.Path, int], None] | None = None,
-) -> None:
+) -> int:
     stream = sys.stderr if stderr else sys.stdout
     if not save:
         stream.write(text)
-        return
+        return _utf8_size(text)
     try:
         saved = save_text(text, create_directory, filename="stderr.txt" if stderr else "output.txt")
     except Exception as error:  # noqa: BLE001  # 保存の失敗でも本来の全量と終了を保持する
@@ -63,10 +65,13 @@ def _emit(
             next_action="表示した全量と終了コードを使い、保存先の権限・空き容量を確認してください",
         )
         stream.write(text)
+        return AUTO_SAVE_THRESHOLD_BYTES
     else:
         remaining = _report_saved(saved, stderr=stderr)
         if after_save is not None:
             after_save(saved, remaining)
+            return AUTO_SAVE_THRESHOLD_BYTES
+        return AUTO_SAVE_THRESHOLD_BYTES - remaining
 
 
 def _utf8_size(text: str) -> int:
@@ -82,7 +87,8 @@ def _streams_to_save(stdout_text: str, stderr_text: str) -> tuple[bool, bool]:
     return stdout_size > AUTO_SAVE_THRESHOLD_BYTES, True
 
 
-def _report_error_events(path: pathlib.Path) -> None:
+def _report_error_events(path: pathlib.Path) -> int:
+    size = 0
     with path.open(encoding="utf-8", newline="") as stream:
         for raw in stream:
             try:
@@ -93,10 +99,15 @@ def _report_error_events(path: pathlib.Path) -> None:
                 continue
             text, action = event.get("text"), event.get("next_action")
             if isinstance(text, str) and text:
-                print(f"失敗: {text}")
+                line = f"失敗: {text}\n"
+                sys.stdout.write(line)
+                size += _utf8_size(line)
             if isinstance(action, str) and action:
                 # 照会ごとに次の操作の標識の有無が異なるため、表示では標識を1つにそろえる。
-                print("次の操作: " + action.removeprefix("次の操作:").strip())
+                line = "次の操作: " + action.removeprefix("次の操作:").strip() + "\n"
+                sys.stdout.write(line)
+                size += _utf8_size(line)
+    return size
 
 
 def _discard_unused(saved: pathlib.Path, discard_directory: Callable[[pathlib.Path], None] | None) -> None:
@@ -107,6 +118,15 @@ def _discard_unused(saved: pathlib.Path, discard_directory: Callable[[pathlib.Pa
             discard_directory(saved.parent)
     except Exception:  # noqa: BLE001  # 保存先は保持期限後の掃引で回収する
         pass
+
+
+def _show_saved_failure(reason: str, action: str, remaining: int) -> None:
+    first_line = reason.split("\n", 1)[0].strip()
+    if len(first_line) > _PREVIEW_REASON_CHARS:
+        first_line = first_line[:_PREVIEW_REASON_CHARS] + "…"
+    preview = next_action.with_next_action(outcome.FAILURE_PREFIX + first_line, action) + "\n"
+    if _utf8_size(preview) <= remaining:
+        sys.stderr.write(preview)
 
 
 @contextlib.contextmanager
@@ -122,6 +142,13 @@ def auto_save(
     saved: pathlib.Path | None = None
     stdout_stream: TextIO = stdout_buffer
     failed = False
+    failure: tuple[str, str] | None = None
+
+    def record_failure(reason: str, action: str) -> None:
+        nonlocal failure
+        if sys.stderr is stderr_buffer:
+            failure = (reason, action)
+
     if force_stdout:
         try:
             saved = (create_directory() / "output.txt").resolve()
@@ -133,7 +160,11 @@ def auto_save(
             )
             raise SystemExit(1) from error
     try:
-        with contextlib.redirect_stdout(stdout_stream), contextlib.redirect_stderr(stderr_buffer):
+        with (
+            contextlib.redirect_stdout(stdout_stream),
+            contextlib.redirect_stderr(stderr_buffer),
+            outcome.recording_stderr_failures(record_failure),
+        ):
             yield
     except SystemExit as error:
         failed = error.code not in (None, 0)
@@ -142,6 +173,8 @@ def auto_save(
         failed = True
         raise
     finally:
+        stderr_text = stderr_buffer.getvalue()
+        stdout_size = 0
         if saved is not None:
             empty = stdout_stream.tell() == 0
             stdout_stream.close()
@@ -149,18 +182,22 @@ def auto_save(
                 _discard_unused(saved, discard_directory)
             else:
                 remaining = _report_saved(saved)
+                stdout_size = AUTO_SAVE_THRESHOLD_BYTES - remaining
                 if failed:
-                    # 成功時の要約は結果の件数を示す。失敗した本体の出力へ適用すると、
-                    # 「0件」のように失敗を結果が無いことと読める表示になる。
-                    _report_error_events(saved)
+                    stdout_size += _report_error_events(saved)
                 elif after_save is not None:
                     after_save(saved, remaining)
-            stderr_text = stderr_buffer.getvalue()
-            _emit(stderr_text, create_directory, stderr=True, save=_utf8_size(stderr_text) > AUTO_SAVE_THRESHOLD_BYTES)
+            save_stderr = _utf8_size(stderr_text) > AUTO_SAVE_THRESHOLD_BYTES
         else:
-            save_stdout, save_stderr = _streams_to_save(stdout_buffer.getvalue(), stderr_buffer.getvalue())
+            stdout_text = stdout_buffer.getvalue()
+            save_stdout, save_stderr = _streams_to_save(stdout_text, stderr_text)
             if direct_stdout:
-                total = _utf8_size(stdout_buffer.getvalue()) + _utf8_size(stderr_buffer.getvalue())
-                save_stdout, save_stderr = False, bool(stderr_buffer.getvalue()) and total > AUTO_SAVE_THRESHOLD_BYTES
-            _emit(stdout_buffer.getvalue(), create_directory, stderr=False, save=save_stdout, after_save=after_save)
-            _emit(stderr_buffer.getvalue(), create_directory, stderr=True, save=save_stderr)
+                total = _utf8_size(stdout_text) + _utf8_size(stderr_text)
+                save_stdout, save_stderr = False, bool(stderr_text) and total > AUTO_SAVE_THRESHOLD_BYTES
+            stdout_size = _emit(stdout_text, create_directory, stderr=False, save=save_stdout, after_save=after_save)
+
+        def report_failure(_path: pathlib.Path, remaining: int) -> None:
+            if failed and failure is not None:
+                _show_saved_failure(*failure, remaining - stdout_size)
+
+        _emit(stderr_text, create_directory, stderr=True, save=save_stderr, after_save=report_failure)

@@ -568,10 +568,10 @@ service._IDLE_SECONDS = 3600.0
 # pyfltr: allow-comment MCPの転送プロセス。配布物の識別と起動経路は_launchable_sourceと同じ置換を当てる。
 _FORWARDER = """
 import contextlib, pathlib, sys
-from agent_toolkit._agents_server import service_forward, service_transport
+from agent_toolkit._agents_server import service_forward, service_forward_link, service_transport
 service_forward.code_identity = lambda *_args: ("G1", "1.0.0")
 service_forward.plugin_environment.prepared_python = lambda *_args: None
-service_forward._StartupDiscovery.start = lambda _self: False
+service_forward_link.StartupDiscovery.start = lambda _self: False
 _connect = service_transport.connect
 @contextlib.contextmanager
 def trace_connect(endpoint, expected_process):
@@ -582,14 +582,14 @@ def trace_connect(endpoint, expected_process):
         pathlib.Path(sys.argv[2]).touch()
         raise
 service_transport.connect = trace_connect
-_attach = service_forward._Forwarder.attach
+_attach = service_forward_link.Forwarder.attach
 def trace_attach(self, peer):
     attached = _attach(self, peer)
     if attached and len(sys.argv) == 4:
         with pathlib.Path(sys.argv[3]).open("a", encoding="utf-8") as markers:
             markers.write("attached")
     return attached
-service_forward._Forwarder.attach = trace_attach
+service_forward_link.Forwarder.attach = trace_attach
 raise SystemExit(service_forward.forward(root=pathlib.Path(sys.argv[1])))
 """
 

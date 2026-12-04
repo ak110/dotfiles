@@ -101,7 +101,9 @@ def _tree(root: pathlib.Path, second: int, budget: _ScanBudget) -> str:
     return fingerprint.hexdigest()
 
 
-def verification_input_attributes(argv: list[str], cwd: pathlib.Path) -> dict[str, list[list[int]] | str] | None:
+def verification_input_attributes(
+    argv: list[str], cwd: pathlib.Path, *, input_files: tuple[pathlib.Path, ...] = ()
+) -> dict[str, list[list[int]] | str] | None:
     env = dict(os.environ)
     strip_inherited_venv(env)
     search = os.pathsep.join(str(cwd / part) for part in env.get("PATH", os.defpath).split(os.pathsep))
@@ -134,6 +136,11 @@ def verification_input_attributes(argv: list[str], cwd: pathlib.Path) -> dict[st
                 result[str(path)] = [list(value) for value in _file_attributes(path, entry, second)]
         path = cwd / executable
         result[str(path)] = [list(value) for value in _file_attributes(path, path.lstat(), second)]
+        for path in input_files:
+            budget.take_entry()
+            if not path.is_absolute():
+                return None
+            result[str(path)] = [list(value) for value in _file_attributes(path, path.lstat(), second)]
         budget.check()
         return result
     except OSError, ValueError, subprocess.SubprocessError:

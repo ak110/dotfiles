@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime
 import json
 import os
 import pathlib
@@ -51,7 +52,11 @@ def release_fixed(worktree: pathlib.Path, session_id: str) -> None:
             )
 
 
-def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
+def _initial_launch_time() -> str:
+    return datetime.datetime.now().astimezone().isoformat()
+
+
+def prepare(record: dict[str, typing.Any], path: pathlib.Path, *, prepare_launch: bool = False) -> None:
     repo = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
     branch = record["branch"]
@@ -109,6 +114,8 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
             "entries": lane_prepare_outputs.capture(worktree, absent) if record["commands"].get("prepare") else {},
         }
     record["ready"] = True
+    if prepare_launch and not resuming and "lane_started_at" not in record:
+        record["lane_started_at"] = _initial_launch_time()
     if resuming:
         record["resumed_head"] = recovery["head"]
         record.pop("recovery")
@@ -275,6 +282,7 @@ def create(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
 
 
 def _create(args: argparse.Namespace, session_id: str, *, bounded: bool = False) -> dict[str, typing.Any]:
+    prepare_launch = getattr(args, "prepare_launch", False)
     if not _lane_records.LANE.fullmatch(args.lane):
         raise ValueError("レーンはlane-NNか、新設の割当ではlane-<先頭WIのID>で指定する")
     automatic = not _lane_records.LANE_SLOT.fullmatch(args.lane)
@@ -359,7 +367,7 @@ def _create(args: argparse.Namespace, session_id: str, *, bounded: bool = False)
                 elif recovery.get("suspended"):
                     raise ValueError("中断した巡回レーンは--integration-worktreeで再開する")
             if not existing.get("ready"):
-                prepare(existing, path)
+                prepare(existing, path, prepare_launch=prepare_launch and args.reuse_record is None)
                 return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
             if registered == existing["branch"]:
                 refresh_finalized_lane(existing)
@@ -369,7 +377,10 @@ def _create(args: argparse.Namespace, session_id: str, *, bounded: bool = False)
                     and not existing["selection"]["integrated"]
                 ):
                     existing["previous_integration"] = _lane_records.integration_receipt(existing.pop("integration"))
-                    existing.pop("lane_started_at", None)
+                    if prepare_launch:
+                        existing["lane_started_at"] = _initial_launch_time()
+                    else:
+                        existing.pop("lane_started_at", None)
                     existing["initial_head"] = _lane_records.git(pathlib.Path(existing["worktree"]), "rev-parse", "HEAD")
                 _lane_records.save(path, existing)
                 return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
@@ -433,7 +444,7 @@ def _create(args: argparse.Namespace, session_id: str, *, bounded: bool = False)
             }
             _lane_records.require_selection(record)
             _lane_records.save(path, record)
-        prepare(record, path)
+        prepare(record, path, prepare_launch=prepare_launch)
         return dict(_lane_records.record_summary(record), record_path=str(path), reused=False)
 
 

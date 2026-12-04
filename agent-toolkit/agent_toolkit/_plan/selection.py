@@ -18,6 +18,7 @@ LANE_KEY = "レーン"
 # 割当の識別子。初回は表示番号と同じ`lane-NN`、回収後の番号を使う新設の割当は先頭WIのIDから作る。  # pyfltr: allow-comment
 LANE_ID = re.compile(r"lane-(?:[0-9]{2}|[0-9]{8}-[0-9]{6}-[0-9]{3})\Z")
 LANE_ORDER_KEY = "レーン順序"
+LANE_CANDIDATE_COUNT_KEY = "レーン上限の候補数"
 LANE_COSTS_KEY = "レーンの所要時間"
 RATIONALE_KEY = "根拠"
 MODEL_TYPES_KEY = "担当モデル"
@@ -101,9 +102,19 @@ def lane_bound(count: int) -> int:
     return (count + 9) // 10
 
 
+def compact_lane_candidate_count(document: dict[str, object]) -> int | None:
+    count = document.get(LANE_CANDIDATE_COUNT_KEY)
+    if not isinstance(document.get(LANE_ORDER_KEY), list) or not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        return None
+    return count
+
+
 def active_lane_bound(document: object) -> int | None:
     if not isinstance(document, dict):
         return None
+    if LANE_CANDIDATE_COUNT_KEY in document:
+        count = compact_lane_candidate_count(document)
+        return lane_bound(count) if count is not None else None
     initial = document.get(INITIAL_ALLOCATION_KEY)
     if not isinstance(initial, dict):
         return None

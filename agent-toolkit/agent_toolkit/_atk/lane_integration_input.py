@@ -38,13 +38,14 @@ def integration_input(
         "wis",
         "verification",
         "verification_records",
+        "verification_input_files",
         "verification_timeout",
         "wi_revisions",
         "lane_started_at",
         "processed_wis",
     }:
         raise ValueError(
-            "manifestはplans・wis・verification・verification_records・verification_timeout・"
+            "manifestはplans・wis・verification・verification_records・verification_input_files・verification_timeout・"
             "wi_revisions・lane_started_at・processed_wisを持つobjectで指定する"
         )
     revisions = manifest.get("wi_revisions", {})
@@ -67,6 +68,9 @@ def integration_input(
     reuse = manifest.get("verification_records", [])
     if not isinstance(reuse, list) or any(not isinstance(path, str) or not pathlib.Path(path).is_absolute() for path in reuse):
         raise ValueError("verification_recordsは保存済み実行記録JSONの絶対パスの配列で指定する")
+    files = manifest.get("verification_input_files", [])
+    if not isinstance(files, list) or any(not isinstance(path, str) or not pathlib.Path(path).is_absolute() for path in files):
+        raise ValueError("verification_input_filesは範囲検証が読むファイルの絶対パスの配列で指定する")
     for name in ("plans", "wis"):
         rows = manifest.get(name)
         if not isinstance(rows, list):
@@ -290,6 +294,12 @@ class IntegrationStepError(ValueError):
         )
 
 
+def _range_input_files(state: dict[str, typing.Any], step: str) -> tuple[pathlib.Path, ...]:
+    if re.fullmatch(r"verification-[0-9]+", step) is None:
+        return ()
+    return tuple(map(pathlib.Path, state["input"]["manifest"].get("verification_input_files", [])))
+
+
 def integration_command(
     record: dict[str, typing.Any],
     state: dict[str, typing.Any],
@@ -316,6 +326,7 @@ def integration_command(
         timeout,
         verification=require_slot,
         capture_inputs=is_verification and not run_command.is_git_diff_check(argv),
+        input_files=_range_input_files(state, key),
         **({"extra_env": environment} if environment is not None else {}),
     )
     observed = _lane_records.persist_observed(record, key, observed)
@@ -387,7 +398,7 @@ def verify(
             if previous:
                 sources.append(previous)
         for source in sources:
-            observed = run_command.reusable_success(pathlib.Path(source), argv, cwd)
+            observed = run_command.reusable_success(pathlib.Path(source), argv, cwd, input_files=_range_input_files(state, key))
             if observed is not None:
                 state.setdefault("results", {})[key] = _lane_records.persist_observed(
                     record, key, {**observed, "reused_from": source}
@@ -464,7 +475,8 @@ def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.
         raise ValueError("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
     if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):
         raise ValueError("Git統合後は処置済みWIを変更できない。processed_wisを前回と同じ値へ戻して再実行する")
-    if any(old.get(key) != new.get(key) for key in ("verification", "verification_timeout", "wi_revisions", "lane_started_at")):
+    verification_keys = ("verification", "verification_input_files", "verification_timeout", "wi_revisions", "lane_started_at")
+    if any(old.get(key) != new.get(key) for key in verification_keys):
         raise ValueError(
             "最終化入力の補完では検証・レーン開始時刻を変更しない。"
             "Git統合前なら--amend-finalizationを外して--restart-reviewで是正して再開し、"

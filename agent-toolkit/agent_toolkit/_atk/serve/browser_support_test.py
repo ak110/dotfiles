@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections.abc import AsyncGenerator, Generator, Iterable
+from collections.abc import AsyncGenerator, Callable, Generator, Iterable
 from pathlib import Path
 from typing import Any, cast
 
@@ -157,8 +157,8 @@ class _BrowserOperations(wi_operations.Operations):
     def sync(self) -> bool:
         return True
 
-    def background_sync(self) -> bool:
-        return False
+    def background_sync(self, begin: Callable[[], bool]) -> bool | None:
+        return False if begin() else None
 
     def user_comment(self, state: str, filename: str, comment: str, expected_content: str) -> bool:
         self.user_comment_calls += 1
@@ -352,6 +352,8 @@ async def _browser_fixture(
                 request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
             finally:
                 await close(**options)
+            if context in browser.contexts:
+                raise RuntimeError("終了したはずのブラウザーコンテキストが残っています。")
 
         monkeypatch.setattr(context, "close", close_with_evidence)
         return context

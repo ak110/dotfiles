@@ -837,7 +837,7 @@ def test_merge_keeps_integrated_and_handed_off_candidates_out_of_new_assignments
     assert (selection.read_bytes(), candidate.read_bytes()) == before
     old = yaml.safe_load(before[0])
     new = yaml.safe_load(merged.read_bytes())
-    assert new["選定"][:-1] == old["選定"]
+    assert (old["レーン上限の候補数"], new["レーン上限の候補数"], new["選定"][:-1]) == (2, 1 if scoped else 2, old["選定"])
     assert new["選定"][-1]["WI"] == follower
     assert new["選定"][0]["統合状態"] == "統合済み"
     assert new["選定"][1]["公開後の観測担当"] == "統括" and "統合状態" not in new["選定"][1]

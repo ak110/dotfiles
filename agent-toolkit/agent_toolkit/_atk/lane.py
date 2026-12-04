@@ -72,6 +72,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         type=pathlib.Path,
         help="create・prepare・deleteのargvと、任意のprepare_outputs（準備が再生成するworktree相対パスの配列）を持つJSON。",
     )
+    create_parser.add_argument(
+        "--prepare-launch",
+        action="store_true",
+        help="初回起動の準備として、新規または別の実行のレーン開始時刻を所有登録へ保存する。",
+    )
     create_parser.add_argument("--reuse-record", type=pathlib.Path, help="終了済みの担当が使っていた資源のrecord_path。")
     create_parser.add_argument(
         "--timeout",
@@ -140,6 +145,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=(
             "JSONのplans/wisは{name,commands:[argv,...]}の順序付き配列、verificationはargv配列。"
             "任意のverification_recordsは同じHEAD・argv・cwd・実行条件で成功した実行記録JSONの絶対パス配列。"
+            "任意のverification_input_filesは範囲検証が候補外から読む入力と内側で呼ぶ実行ファイルの絶対パス配列。"
+            "入力が変化したか同定できない場合は範囲検証を再実行する。"
             "計画なしはplans:[]。保存済みplansはcommands:[]とsaved:ABS、延期wisはcommands:[]。"
             "lane_started_atは最初のレーン開始時刻（時差付きISO 8601）。plans/wisのargvの"
             "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}と{{expand-file:ABS}}を確定値で展開する。"

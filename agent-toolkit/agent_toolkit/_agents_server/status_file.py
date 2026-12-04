@@ -19,6 +19,7 @@ from agent_toolkit._agents_server.file_operations import finish_task, run_file_o
 from agent_toolkit._agents_server.notice_inbox import PendingNotice, consume_notices, read_notices
 from agent_toolkit._agents_server.retained_results import read_retained_result, take_result
 from agent_toolkit._agents_server.shared_layout import (
+    RESERVED_DIRECTORY_NAMES,
     hosts_directory,
     list_root_session_ids,
     list_status_files,
@@ -66,14 +67,30 @@ def _sweep_shared_state(keep_root_session_id: str, state_root: pathlib.Path | No
         sweep_stale_shared_state(keep_root_session_id=keep_root_session_id, state_root=state_root)
 
 
-def live_writer_holds_session(session_id: str, state_root: pathlib.Path | None = None) -> bool:
+def live_writer_holds_session(
+    session_id: str,
+    state_root: pathlib.Path | None = None,
+    *,
+    recorded_root: str | None = None,
+) -> bool:
     cutoff = datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=HEARTBEAT_EXPIRY_SECONDS)
-    for root_session_id in list_root_session_ids(state_root):
+
+    def has_writer(root_session_id: str) -> bool:
         for path in list_status_files(root_session_id, state_root):
             entry = _read_live_status_file(path, cutoff)
             if entry is not None and any(child == session_id for child, _ in entry[1]):
                 return True
-    return False
+        return False
+
+    # 登録時と別のrootが保持している場合や、先行照会の後に反映された場合も従来の走査で拾う。pyfltr: allow-comment
+    if (
+        recorded_root is not None
+        and valid_session_id(recorded_root)
+        and recorded_root not in RESERVED_DIRECTORY_NAMES
+        and has_writer(recorded_root)
+    ):
+        return True
+    return any(has_writer(root_session_id) for root_session_id in list_root_session_ids(state_root))
 
 
 def normalize_label(value: str) -> str:

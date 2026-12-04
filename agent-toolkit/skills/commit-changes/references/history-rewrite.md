@@ -8,7 +8,8 @@ amend・fixup・autosquash・rebaseで既存の実装commitを変える時は、
 ## プッシュ済み判定
 
 1. `git fetch --all --prune`の成功後に`git for-each-ref --contains=<対象sha> refs/remotes/`を実行する。
-   成功した照会に1行以上あればpush済み、空ならpush前と判定する。
+   成功した照会に1行以上あればpush済みとする。
+   空の結果だけで判定するのは、下記の専有作業ツリーの場合に限る。
    fetchまたは照会の失敗は判定不能として扱う。
    `git log --decorate`は参照の先端にしか印を付けず祖先を検出できないため、判定に使わない。
 2. amendとfixupの対象はpush前のcommitに限る。
@@ -74,7 +75,7 @@ push前で1人の担当が専有する作業ツリーでは、本書「プッシ
    新HEADのツリーがこの値に一致することを確かめ、旧HEADと新HEADのツリーの一致は求めない。
    単一親のamendではこの引数を省略できる。
    手順4か5が0以外で終わったら、本書「失敗時の扱い」へ進む。
-6. 書き換えた後は、各中間状態のHEADへ`git -c submodule.recurse=false checkout <参照>`で切り替えて変更範囲の検証をやり直し、同じ形で元へ戻る。
+6. 書き換え後に中間状態の検証結果が変わりうる場合は、該当するHEADへ`git -c submodule.recurse=false checkout <参照>`で切り替えて検証し、同じ形で元へ戻る。
    `git log -1 --format=%B <統合後sha>`で最終のメッセージを確かめ、ステージングの状態と`git show HEAD:<path>`で反映の漏れが無いことを確かめる。
 
 ## fixupの実行上の制約

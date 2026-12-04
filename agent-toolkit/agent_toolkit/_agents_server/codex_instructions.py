@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import json
 import logging
@@ -66,7 +67,7 @@ async def _current_service_tier(
         )
     else:
         decision = codex_fast_mode.FastTier("priority" if mode == "true" else "default", f"明示指定: {mode}")
-    return decision
+    return dataclasses.replace(decision, automatic=mode == "auto")
 
 
 async def _send_with_service_tier(
