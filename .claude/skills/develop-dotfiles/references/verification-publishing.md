@@ -1,10 +1,15 @@
 # 統合と公開の検証
 
-統合の最終検証をする担当と公開担当が、変更範囲の検証で扱わない不具合を公開前に検出する。
-統合の最終検証をする担当と公開担当が使う。
-変更範囲の検証だけをする担当は読まない。
-その担当は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」を使う。
-対象は`.claude/skills/develop-dotfiles/references/verification.md`で選ぶ。
+統合の検証と公開の担当が、変更範囲だけでは分からない不具合を公開前に見つける。
+変更範囲だけを検証する担当は`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」を使う。
+
+## 統合準備での行数検査
+
+マージするレーンの担当は、候補を確定して準備完了を返す前に、候補の作業ツリーで次の検査を実行する。
+`uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen python scripts/check_file_lines.py --integration-base <統合先の完全OID>`。
+受理する担当は `record_path` の原本で `git_head` が統合入力HEAD、`git_status` が空配列、`wrapper_exit_code` と `child_exit_code` が0であることを確かめる。
+比較先は、現在の統合先の完全OIDを入れた `--` の後の引数列を `argv_digest` と照合して確かめる。
+上限・例外は統合時と同じとし、合成後の検査を準備の検査で代えない。
 
 ## 統合の最終検証
 
@@ -15,8 +20,7 @@
    定義元の`agent-basics:check-execution/references/verification-scope.md`「実行条件と再実行」は、条件の一致する成功の集合を合わせることを認める。
    dotfilesの統合前の最終確認はこれより厳しい追加の条件とし、最終の内容での単一の実行に限る（例外は手順2の分割実行だけである）。
    - 形は`uv run --frozen pyfltr run --no-fix --no-always-targets --commands=<検証コマンドの実行の手順2で選んだ全コマンド> <対象ファイルの絶対パス>`とする。
-     このrunからは`file-lines`を外し、下記の統合先を指定する検査で全追跡ファイルを調べる。
-     手順2の場合を除き、別のrunは立てない。
+     このrunからは`file-lines`を外し、下記の基点指定の検査で全追跡ファイルを調べる。
      検証対象は`agent-basics:check-execution/references/verification-scope.md`「直接影響範囲の類型」「ローカルとCIの分担」に従い、競合解消に関わるテストとdevelop CIが実行しないチェックを含める。
    - 起動の前に`uv run --frozen python scripts/pyfltr_precommit.py --check-argv '<予定argvのJSON配列>' --consumer-review <判定JSONの絶対パス>`で引数と必須の範囲を確かめる。
      argvは`["run", "--no-fix", "--no-always-targets", "--commands=...", "<対象パス>"]`の形とし、曖昧な候補が無ければ`--consumer-review`を省く。
@@ -36,8 +40,7 @@
      合成後のファイルに対して、`cross_contracts`の必須試験と`type_checks`の派生実装に対する`ty`を実行する。
      統合先が進んだ場合は新しい組で対象を確かめ、入力が変わった証拠だけを取り直す。
      `atk lane integrate`は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`から必須の横断検証を呼ぶ。
-     合成候補の`check-script-imports`は、CIと同じ登録コマンドにファイル名を渡さず、euryaleの共有検証枠で1回実行する。
-     旧名の参照だけでは分からない、存在するモジュールに対する層違反も検出する。
+     合成に伴う層違反を見つけるため、`check-script-imports`はCIと同じ登録コマンドにファイルを渡さず、euryaleの共有枠で1回実行する。
      変更Pythonと直接参照や責務を共有する比較相手をaridの位置引数に渡し、変更ファイルに触れる重複を判定する。
      移動・削除したimport名を参照するPythonはtyと既存の利用側試験に加え、起動時の循環は既存の専用試験で調べる。
      変更したPythonモジュールを直接importする試験と、変更したStopの通知判定・配送を使う試験は、候補照会と統合で同じ必須選定を使う。
@@ -53,12 +56,10 @@
      同じ候補でコマンドを分けて検証した場合は、`uv run --frozen python -m agent_toolkit._atk.run_command -- pyfltr run --no-fix --output-format=jsonl <検証の引数>`の成功記録を引き継ぐ。
      候補全体を直接検証する場合は、同じ実行記録の入口の `--` の後に `uv run --frozen python scripts/pyfltr_precommit.py --verification-manages-slot --integration-cross-contracts <統合先の完全OID>` を渡す。
      この記録で横断検証の実行自体を省く場合は、基点と候補HEAD、作業ツリーの絶対パス、コマンド、実行条件、検証入力が同じ時だけ全体の成功を再利用する。
-     現在の必須試験が記録の成功対象に含まれることも確かめる。
-     試験の実績を持たない全体の成功記録は使わない。
-     コマンドは`argv_digest`を比べる。
+     現在の必須試験がすべて成功対象として記録されていなければ再利用しない。
      個別のpyfltr実行も`--integration-evidence`か`DOTFILES_INTEGRATION_EVIDENCE`へ渡す。
      横断検証は個別記録の`pyfltr_run`で実行形式の適合と実行ファイルの一致を確かめる。
-     設定や試験範囲も確かめ、適合しない検証は実行し直す。
+     コマンドの`argv_digest`、設定、試験範囲を確かめ、適合しない検証は実行し直す。
      引数全文を持つ旧形式の記録は再利用しない。
      検証手順を直接実行する場合は、その`record_path`を`--integration-evidence`へ渡す。
      `atk lane integrate`から同じ記録を使う場合は、検証の開始前に作業ツリー外の固定の参照パスを決め、両方に`DOTFILES_INTEGRATION_EVIDENCE`を渡す（記録が複数ならOSのパス区切りを使う）。
@@ -73,8 +74,7 @@
      初めの群を取り込む前の統合先の完全OIDを`--against`へ渡し、最終候補の完全HEAD OIDと組にする。
      実行の前後に`git status --porcelain`で作業ツリーとindexがcleanであることを確かめ、HEADと基点の組が同じことを照合する。
      同じ組を成功したrun ID、`--verify-run`の結果、公開記録に対応付ける。
-   - indexと作業ツリーを最終の統合入力のHEADへ一致させる。
-     fast-forwardの直前に`uv run --frozen python scripts/pyfltr_precommit.py --verify-run <run_id> --against <統合先の完全OID> --consumer-review <判定JSON>`の終了0を確かめる。
+   - fast-forwardの直前に`uv run --frozen python scripts/pyfltr_precommit.py --verify-run <run_id> --against <統合先の完全OID> --consumer-review <判定JSON>`の終了0を確かめる。
      `--check-argv`の終了0は実際の実行の成功、実行環境のバージョン、cwd、HEADとindex、実行後の不変を確かめないため、verify-runは省かない。
    - 統合後・公開前に足した是正（統合時の検証失敗、CI失敗、案内文や構成の追随など）では、変えた文言・ジョブ名・設定キーの旧値を固定文字列で探し、それを期待するテスト（`ci_workflow*_test.py`、`<hook名>_test.py`など）を是正後のHEADで実行してから公開する。
    - 最終の検証が失敗したらfast-forwardせず、是正、必要な再レビュー、統合の再開へ戻る。

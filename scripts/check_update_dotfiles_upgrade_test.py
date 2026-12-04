@@ -314,6 +314,64 @@ def test_windows_job_warning_requires_published_mcp_from_same_run(
             upgrade.verify_update_logs(home, platform_name=platform_name)
 
 
+@pytest.mark.parametrize(
+    ("case", "accepted"),
+    [
+        ("mixed", True),
+        ("isolated_warnings_only", True),
+        ("isolated_missing", False),
+        ("isolated_other_run", False),
+        ("no_publication", False),
+        ("second_publication", False),
+        ("uninstalled_origin", False),
+        ("missing_file", False),
+        ("duplicate_target", False),
+    ],
+)
+def test_grouped_windows_job_warning_checks_each_distribution(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: str, accepted: bool
+) -> None:
+    home = tmp_path / "profile, with comma"
+    cache = pathlib.Path("plugins/cache/ak110-dotfiles/agent-toolkit/2.340.1")
+    scripts = [
+        home / path / "agent_toolkit" / "agents_server_mcp.py"
+        for path in (
+            pathlib.Path(".claude") / cache,
+            pathlib.Path(".codex") / cache if case != "uninstalled_origin" else pathlib.Path("elsewhere"),
+            pathlib.Path("dotfiles/agent-toolkit-agy"),
+            pathlib.Path("dotfiles/agent-toolkit"),
+        )
+    ]
+    records = []
+    for index, script in enumerate(scripts):
+        script.parent.mkdir(parents=True, exist_ok=True)
+        if case != "missing_file" or index != 2:
+            script.touch()
+        if case == "isolated_missing" and index == 2:
+            continue
+        run = "previous" if case == "isolated_other_run" and index == 2 else "current"
+        published = (index == 0 and case != "no_publication") or (index == 2 and case == "second_publication")
+        role = "・管理サービスの公開" if published else ""
+        status = log_format.format_status(
+            "agent-toolkit warmup", f"MCPのinitialize・tools/list・終了{role}を確認 (3.1秒): {script}"
+        )
+        records.append(f"2026-12-04 01:25:23,086 run={run} INFO {status}\n")
+    warned = scripts[1:] if case == "isolated_warnings_only" else scripts
+    if case == "duplicate_target":
+        warned = [*warned, scripts[2]]
+    targets = ", ".join(map(str, warned))
+    (home / "update-dotfiles.log").write_text(
+        "".join(records) + f"2026-12-04 01:25:23,183 run=current WARNING {targets}: {service_forward.INHERITED_JOB_WARNING}\n",
+        encoding="utf-8",
+    )
+    if accepted:
+        upgrade.verify_update_logs(home, platform_name="windows")
+        assert service_forward.INHERITED_JOB_WARNING in capsys.readouterr().err
+    else:
+        with pytest.raises(upgrade.UpgradeCheckError, match="起動元のWindows Jobは離脱を許可していません"):
+            upgrade.verify_update_logs(home, platform_name="windows")
+
+
 def test_update_warning_includes_following_command_output(tmp_path: pathlib.Path) -> None:
     (tmp_path / "update-dotfiles.log").write_text(
         "2026-10-28 12:00:00,000 run=check WARNING     mise: `install` に失敗\n"
