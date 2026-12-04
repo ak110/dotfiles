@@ -15,7 +15,7 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
 
-@pytest.mark.parametrize(("engine", "width"), [("Claude", 320), ("Codex", 1440)])
+@pytest.mark.parametrize(("engine", "width"), [("Claude", 320), ("Codex", 320), ("Codex", 1440)])
 async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, engine: str, width: int
 ) -> None:
@@ -77,7 +77,7 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
     await peer.fill("60")
     await save.press("Enter")
     error = dialog.get_by_role("alert")
-    await expect(error).to_have_text("別の操作で設定が変わりました。")
+    await expect(error).to_have_text(f"{host}: 別の操作で設定が変わりました。")
     await expect(error).to_be_focused()
     await expect(error).to_be_in_viewport(ratio=1)
     await expect(dialog.get_by_text("保存しました。", exact=True)).to_be_visible()
@@ -95,6 +95,11 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
     await save.click()
     await expect(dialog).to_be_hidden()
     await expect(opener).to_be_focused()
+    card = page.locator(f'[data-payg-engine="{engine.lower()}"]')
+    status = card.get_by_role("status")
+    await expect(status).to_contain_text(f"週予算を保存しました（{host}）")
+    await expect(status).to_be_in_viewport(ratio=1)
+    await expect(opener).to_be_in_viewport(ratio=1)
     assert posts.count(("", "25", "20")) == 1
     assert [post for post in posts if post[0] == host] == [(host, "60", "30"), (host, "60", "50")]
     assert len(posts) == 3 and remote_value == "60"

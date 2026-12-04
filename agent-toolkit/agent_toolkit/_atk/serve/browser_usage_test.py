@@ -150,7 +150,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await expect(dialog.get_by_text("無制限（一時指定）", exact=False)).to_be_visible()
     await expect(dialog.get_by_role("combobox")).to_have_count(0)
     await expect(dialog.get_by_text("保存値", exact=True)).to_have_count(0)
-    await expect(dialog.get_by_role("alert")).to_have_text("端末に接続できません。")
+    await expect(dialog.get_by_role("alert")).to_have_text(f"{host}: 端末に接続できません。")
     await expect(peer_value).to_be_hidden()
     await local_value.fill("0")
     async with page.expect_request(lambda request: f"host={host}" in request.url and "retry=1" in request.url):
@@ -163,7 +163,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await expect(dialog).to_be_hidden()
     await expect(card).to_contain_text("無制限")
     await expect(change).to_be_focused()
-    await expect(page.locator("#usage-payg-save-status")).to_contain_text(f"ローカル、{host}")
+    await expect(card.get_by_role("status")).to_contain_text(f"ローカル、{host}")
     assert remote_value == "60"
     assert config.saved_setting_value(key) == "0"
     await page.locator(".app-nav:visible").get_by_role("link", name="設定", exact=True).click()

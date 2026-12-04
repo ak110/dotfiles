@@ -18,7 +18,6 @@ const form = document.getElementById("usage-payg-form");
 const save = document.getElementById("usage-payg-save");
 const cancel = document.getElementById("usage-payg-cancel");
 const budgetStatus = document.getElementById("usage-payg-budget-status");
-const saveStatus = document.getElementById("usage-payg-save-status");
 const week = document.getElementById("usage-payg-week");
 let budgetGeneration = 0;
 let rateRequest;
@@ -173,7 +172,7 @@ export function updatePayg() {
 
 function editorStatus(row, message, failed = false) {
   row.result.setAttribute("role", failed ? "alert" : "status");
-  row.result.textContent = message;
+  row.result.textContent = failed ? `${row.host || "ローカル"}: ${message}` : message;
 }
 
 function hasDraft(row) {
@@ -269,11 +268,11 @@ async function loadHost(state, row, {retry = false} = {}) {
 }
 
 function openEditor(engine) {
-  const state = {engine, key: `${engine}_payg_weekly_budget_usd`, rows: new Map(), saving: false};
+  const status = view.querySelector(`[data-payg-engine="${engine}"] .payg-save-status`);
+  const state = {engine, key: `${engine}_payg_weekly_budget_usd`, rows: new Map(), saving: false, status};
   editor = state;
   title.textContent = `${engines[engine]}の週予算`;
-  saveStatus.textContent = "";
-  saveStatus.hidden = true;
+  status.textContent = "";
   hostRows.replaceChildren();
   dialog.showModal();
   addHost(state, "");
@@ -316,9 +315,9 @@ async function submit(event) {
     }
     dialog.close();
     const hosts = rows.map(row => row.host || "ローカル").join("、");
-    saveStatus.hidden = false;
-    saveStatus.textContent = `${engines[state.engine]}の週予算を保存しました（${hosts}）。${outcomes.every(outcome => outcome.readBack)
+    state.status.textContent = `${engines[state.engine]}の週予算を保存しました（${hosts}）。${outcomes.every(outcome => outcome.readBack)
       ? "" : " 最新の値を取得できませんでした。"}`;
+    state.status.scrollIntoView({block: "nearest", inline: "nearest"});
   } finally {
     state.saving = false;
     cancel.disabled = false;
