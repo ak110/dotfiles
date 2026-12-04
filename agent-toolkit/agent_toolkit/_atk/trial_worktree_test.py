@@ -427,6 +427,12 @@ def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_process
         ("later-statement", True),
         ("direct", True),
         ("unknown", False),
+        ("nested-path", False),
+        ("nested-input", False),
+        ("nested-path", True),
+        ("nested-input", True),
+        ("nested-outside", True),
+        ("nested-unknown", True),
     ],
 )
 def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
@@ -452,8 +458,18 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
             "overwritten-output": f"\n: > '{path}' > '{repo / 'elsewhere'}'",
             "auxiliary-output": f"\n: 3> '{path}'",
         }[reference]
+    elif reference in {"nested-path", "nested-input", "nested-outside"}:
+        path = trial.path / "tracked.txt"
+        child = {
+            "nested-path": f"cat '{path}'",
+            "nested-input": f": < '{path}'",
+            "nested-outside": f"cat '{repo / 'tracked.txt'}'",
+        }[reference]
+        argv[2] += f'\nbash -c "{child}"'
     elif reference == "unknown":
         argv[2] += '\ncat "$TARGET"'
+    elif reference == "nested-unknown":
+        argv[2] += '\nbash -c "$COMMAND"'
     observed = SimpleNamespace(
         pid=-41,
         info={"username": psutil.Process().username()},
@@ -482,7 +498,7 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
 
     if recheck:
         assert iterations > 1
-    if reference == "outside":
+    if reference in {"outside", "nested-outside"}:
         assert result == trial_worktree.Result(trial.path, True)
         _assert_removed(repo, trial)
     else:
@@ -490,6 +506,7 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
         expected = {
             "normal-argument": "確認できないため、回収を保留した（pid=-41）",
             "unknown": "確認できないため、回収を保留した（pid=-41）",
+            "nested-unknown": "確認できないため、回収を保留した（pid=-41）",
             "cwd": "使用中: pid=-41",
         }.get(reference, "資源を参照中: pid=-41")
         assert expected in result.reason

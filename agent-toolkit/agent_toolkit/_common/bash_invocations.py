@@ -217,12 +217,20 @@ def _resolve_path_variables(invocations: Sequence[BashInvocation]) -> Iterator[B
 
 
 def bash_reference_words(command: str) -> tuple[str | None, ...]:
-    """リダイレクト合成前の語を返す。展開や置換を要する語はNoneで示す。  pyfltr: allow-comment"""
-    return tuple(
-        token.value if token.known and not token.nested else None
-        for token in _bash_tokens(command)
-        if not token.operator or token.nested
-    )
+    """シェル本文と静的な子シェル本文の語を、リダイレクト合成前に観測する。  pyfltr: allow-comment"""
+    words: list[str | None] = []
+    pending = [command]
+    seen = {command}
+    while pending:
+        tokens = _bash_tokens(pending.pop())
+        words.extend(
+            token.value if token.known and not token.nested else None for token in tokens if not token.operator or token.nested
+        )
+        for nested in _nested_shell_texts(tokens):
+            if nested not in seen:
+                seen.add(nested)
+                pending.append(nested)
+    return tuple(words)
 
 
 def _bash_tokens(command: str) -> list[_BashToken]:
