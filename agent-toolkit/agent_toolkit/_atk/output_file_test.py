@@ -678,3 +678,40 @@ def test_pending_selection_preserves_full_rows_and_failure_guidance(
         lines = source_path.read_text(encoding="utf-8").splitlines()
     assert lines[1:] == [action]
     assert json.loads(lines[0].removeprefix("未統合: "))["WI"] == wi_names
+
+
+def test_selection_bound_repair_preserves_failure_guidance(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    source = tmp_path / "selection.yaml"
+    destination = tmp_path / "repaired.yaml"
+    fields = [f"unknown-field-{i:04d}-{'x' * 48}" for i in range(900)]
+    content = json.dumps({"選定": [], "レーン順序": [], **dict.fromkeys(fields, None)}, ensure_ascii=False)
+    source.write_text(content, encoding="utf-8")
+    destination.write_bytes(b"existing\n")
+    code, stdout, stderr = run_atk(
+        [
+            "run-script",
+            "pick-wi-check",
+            "--",
+            str(source),
+            "--repair-lane-bound",
+            "--work-dir",
+            str(tmp_path),
+            "--output",
+            str(destination),
+        ],
+        capsys,
+    )
+    assert code == 2
+    assert stdout == ""
+    assert source.read_text(encoding="utf-8") == content
+    assert destination.read_bytes() == b"existing\n"
+    lines = stderr.splitlines()
+    assert lines[0].startswith("標準エラー保存先: ")
+    saved = pathlib.Path(lines[0].removeprefix("標準エラー保存先: ")).read_text(encoding="utf-8").splitlines()
+    assert saved[:-1] == [f"未知の欄: {field}" for field in fields]
+    assert lines[-2:] == [f"失敗: {saved[0]}", saved[-1]]
+    assert saved[-1].startswith("次の操作: 選定結果の該当する欄を")
