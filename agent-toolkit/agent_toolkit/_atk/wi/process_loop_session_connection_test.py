@@ -30,7 +30,7 @@ from agent_toolkit._atk.wi import (
 )
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
-from agent_toolkit._common import display_time, service_distribution, session_registry
+from agent_toolkit._common import display_time, service_distribution, session_registry, usage_observation
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.process_loop_session_support import (
     _ORIGINAL_CODEX_SESSION,
@@ -265,7 +265,7 @@ def test_live_connection_change_delivers_safe_rotation_and_next_connection(
     config.save_mutable_settings(
         {"claude_payg_env": "ANTHROPIC_API_KEY=fixture-only-token\n", "claude_payg_weekly_budget_usd": budget}
     )
-    monkeypatch.setattr(usage_refresh, "refresh_claude", lambda *_a: [])
+    monkeypatch.setattr(usage_refresh, "refresh_claude", lambda *_a: _subscription_usage())
     monkeypatch.setattr(config_resolution, "claude_cli_subscription_reason", lambda: pressure)
     monkeypatch.setattr(usage_refresh, "claude_account_matches", lambda _connection, _env: True)
     monkeypatch.setattr(process_loop_schedule, "_record_baseline", dict)
@@ -273,7 +273,9 @@ def test_live_connection_change_delivers_safe_rotation_and_next_connection(
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fixture-only-oauth")
     env = dict(os.environ)
     process_loop_schedule.begin_segment(1000, supports_rotation=True, engine="claude")
-    process_loop_connection.check_live_connection(1000, claude_connection.Connection(running), env)
+    process_loop_connection.check_live_connection(
+        1000, claude_connection.Connection(running), env, tmp_path, process_loop_connection.ProbeLifetime()
+    )
     notice = process_loop_schedule.take_signal("active-conversation") or ""
     assert "新たな作業は始めず" in notice and "原子的な操作" in notice
     assert process_loop_schedule.take_signal("active-conversation") is None
@@ -281,6 +283,55 @@ def test_live_connection_change_delivers_safe_rotation_and_next_connection(
     assert selected[4] is not None and selected[4].kind == expected
     stderr = capsys.readouterr().err
     assert "接続を切替予定" in stderr and f"選択: {expected}" in stderr and "fixture-only-" not in stderr
+
+
+def _subscription_usage() -> list[usage_observation.QuotaWindow]:
+    now = time.time()
+    return [usage_observation.QuotaWindow("claude", "fresh", "five_hour", 100, now + 3600, now, contract="pro")]
+
+
+def test_live_switch_retries_payg_availability_but_ignores_shared_quota_on_failed_refresh(tmp_path, monkeypatch, capsys):
+    config.save_mutable_settings(
+        {"claude_payg_env": "ANTHROPIC_API_KEY=fixture-only-token\n", "claude_payg_weekly_budget_usd": "unlimited"}
+    )
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fixture-only-oauth")
+    monkeypatch.setattr(process_loop_schedule, "_record_baseline", dict)
+    monkeypatch.setattr(config_resolution, "claude_cli_subscription_reason", lambda: "reached")
+    monkeypatch.setattr(usage_refresh, "claude_account_matches", lambda _connection, _env: True)
+    outcomes = iter((False, True))
+    probes = []
+    monkeypatch.setattr(orchestrator, "claude_cli_payg_available", lambda *_a, **_kw: probes.append("payg") or next(outcomes))
+    monkeypatch.setattr(orchestrator, "_probe_candidate", lambda *_a, **_kw: None)
+
+    def failed_refresh(*_args):
+        raise OSError("fixture usage refresh failed")
+
+    monkeypatch.setattr(usage_refresh, "refresh_claude", failed_refresh)
+    env = dict(os.environ)
+    probe = process_loop_connection.ProbeLifetime()
+    segment = 1000.0
+    process_loop_schedule.begin_segment(segment, supports_rotation=True, engine="claude")
+    clock = 10.0
+    monkeypatch.setattr(time, "monotonic", lambda: clock)
+
+    def check():
+        process_loop_connection.check_live_connection(
+            segment, claude_connection.Connection("subscription"), env, tmp_path, probe
+        )
+
+    check()
+    assert not probes and process_loop_schedule.take_signal("active-conversation") is None
+    monkeypatch.setattr(usage_refresh, "refresh_claude", lambda *_a: _subscription_usage())
+    check()
+    clock += process_loop_schedule.PAYG_PROBE_INTERVAL_SECONDS - 1
+    check()
+    assert probes == ["payg"] and process_loop_schedule.take_signal("active-conversation") is None
+    clock += 1
+    check()
+    assert probes == ["payg", "payg"] and process_loop_schedule.take_signal("active-conversation")
+    selected = _pl_session.select_available_orchestrator([("claude", "sonnet", "high")], env, tmp_path)
+    assert selected[4] is not None and selected[4].kind == "payg"
+    assert "fixture-only-" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("account_matches", [True, False])

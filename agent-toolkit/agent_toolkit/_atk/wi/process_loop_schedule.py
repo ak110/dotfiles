@@ -48,6 +48,8 @@ INSPECTION_INTERVAL_SECONDS = 1800
 EVALUATE_INTERVAL_SECONDS = 60
 VERSION_INTERVAL_SECONDS = 600
 """公開バージョンと稼働バージョンの照合は子プロセスと接続を伴うため、判定の周期より長い間隔で行う。  pyfltr: allow-comment"""
+PAYG_PROBE_INTERVAL_SECONDS = 300
+"""上限の接近中も、従量課金の可用性を確かめるリクエストは短い間隔で繰り返さない。  pyfltr: allow-comment"""
 RENDER_LIMIT = 3000
 HEADING = "起動コマンドが判定した次にやること:"
 WAIT_TIMEOUT_SECONDS = 1800
@@ -310,16 +312,25 @@ def segment_started_at() -> float | None:
     return float(value) if isinstance(value, (int, float)) else None
 
 
-def record_connection_switch(segment: float, connection: str, reason: str) -> bool:
+def claim_payg_probe(segment: float, now: float) -> bool:
+    with _locked() as state:
+        if _dict(state.get("segment")).get("started_at") != segment or state.get("connection_switch"):
+            return False
+        last = state.get("last_payg_probe")
+        if isinstance(last, (int, float)) and 0 <= now - last < PAYG_PROBE_INTERVAL_SECONDS:
+            return False
+        state["last_payg_probe"] = now
+    return True
+
+
+def record_connection_switch(segment: float, reason: str) -> bool:
     with _locked() as state:
         if _dict(state.get("segment")).get("started_at") != segment:
             return False
-        if connection == "payg" or reason == "sufficient":
-            state.pop("subscription_switch_requested", None)
         if reason not in {"imminent", "reached", "payg_budget"}:
             state.pop("connection_switch", None)
             return False
-        if state.get("connection_switch") or (connection == "subscription" and state.get("subscription_switch_requested")):
+        if state.get("connection_switch"):
             return False
         description = (
             "従量課金の週予算は無効または上限に到達した"
@@ -333,8 +344,6 @@ def record_connection_switch(segment: float, connection: str, reason: str) -> bo
                 "進行中の原子的な操作を終えたら、新たな作業は始めず「統括の交代」の手順を行う"
             ),
         }
-        if connection == "subscription":
-            state["subscription_switch_requested"] = True
     return True
 
 
@@ -726,8 +735,6 @@ def begin_segment(now: float, *, supports_rotation: bool, engine: str, preserve_
         state.pop("items", None)
         state.pop("versions", None)
         state.pop("connection_switch", None)
-        if not preserve_integrations:
-            state.pop("subscription_switch_requested", None)
 
 
 def refresh(

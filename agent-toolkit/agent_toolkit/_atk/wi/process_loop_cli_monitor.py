@@ -195,9 +195,9 @@ class _BackgroundCall[T]:
         return self._result
 
 
-def _refresh_schedule(initial: bool, segment: float) -> None:
+def _refresh_schedule(initial: bool, segment: float, notice: _startup.Notice) -> None:
     try:
-        with _startup.waiting("起動後の版・公開状況の確認") if initial else contextlib.nullcontext():
+        with _startup.waiting("起動後の版・公開状況の確認", notice=notice) if initial else contextlib.nullcontext():
             _schedule.refresh(time.time(), expected_segment=segment)
     except Exception as error:  # noqa: BLE001  # 時機の判定の失敗で巡回を止めない
         _process_loop_log.append("schedule_refresh_failed", error=type(error).__name__, detail=str(error))
@@ -301,6 +301,8 @@ def run_cli_session(
     next_alert_check = last_usage_check
     refresh_call: _BackgroundCall[None] | None = None
     connection_call: _BackgroundCall[None] | None = None
+    version_notice = _startup.Notice()
+    live_probe = _live_connection.ProbeLifetime()
     segment = _schedule.segment_started_at() if scheduled else None
     usage_check: tuple[_BackgroundCall[_claude_usage_limit.UsageLimitState | None], float] | None = None
     rollout: pathlib.Path | None = None
@@ -485,6 +487,7 @@ def run_cli_session(
                         raise ValueError(f"CLIの実会話IDを取得できない。実行出力を確認する: {stream_path}")
                     if orchestrator == "claude":
                         _raise_claude_usage_limit(process, env, identifier, on_residual, known=known, pins=pins)
+                    version_notice.close()
                     if isinstance(process, _supervision.LinuxSupervisor):
                         process.finish()
                     return subprocess.CompletedProcess(argv, returncode)
@@ -511,15 +514,27 @@ def run_cli_session(
                     if scheduled and (now_monotonic := time.monotonic()) >= next_refresh:
                         # 判定は外部の照会を伴うため別スレッドで行い、前回の終了前は重ねない。  # pyfltr: allow-comment
                         if segment is not None and (refresh_call is None or refresh_call.wait(0)):
-                            refresh_call = _BackgroundCall(_refresh_schedule, refresh_call is None, segment)
+                            refresh_call = _BackgroundCall(_refresh_schedule, refresh_call is None, segment, version_notice)
                         if (
                             segment is not None
                             and not claude_subscription_only
                             and claude_connection is not None
                             and (connection_call is None or connection_call.wait(0))
                         ):
+                            if connection_call is not None:
+                                try:
+                                    connection_call.result()
+                                except process_tree.ReclaimError:
+                                    _stop_orchestrator(
+                                        process,
+                                        context="process-loop PAYG probe",
+                                        on_residual=on_residual,
+                                        known=known,
+                                        pins=pins,
+                                    )
+                                    raise
                             connection_call = _BackgroundCall(
-                                _live_connection.check_live_connection, segment, claude_connection, dict(env)
+                                _live_connection.check_live_connection, segment, claude_connection, dict(env), cwd, live_probe
                             )
                         next_refresh = now_monotonic + _schedule.EVALUATE_INTERVAL_SECONDS
                         if now_monotonic >= next_inspection:
@@ -577,6 +592,8 @@ def run_cli_session(
                         )
                         return subprocess.CompletedProcess(argv, 0)
         except BaseException as error:
+            version_notice.close()
+            live_probe.cancelled.set()
             if process is not None and not isinstance(error, (ClaudeUsageLimit, process_tree.ReclaimError)):
                 _stop_orchestrator(
                     process,
@@ -586,3 +603,10 @@ def run_cli_session(
                     pins=pins,
                 )
             raise
+        finally:
+            version_notice.close()
+            try:
+                live_probe.close()
+            except process_tree.ReclaimError as error:
+                _report_reclaim_failure(error, on_residual)
+                raise

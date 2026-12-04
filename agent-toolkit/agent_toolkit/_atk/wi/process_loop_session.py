@@ -16,6 +16,7 @@ from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._atk.wi import process_loop_cli_monitor as _monitor
 from agent_toolkit._atk.wi import process_loop_compaction as _compaction
+from agent_toolkit._atk.wi import process_loop_connection as _connection_policy
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_identity as startup_identity
 from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
@@ -31,12 +32,6 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import process_loop_session as _coordinator_identity
 from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common.process_loop_migration import ACTIVE_HOME_ENV
-
-_AVAILABILITY_PROBE_PROMPT = _automated_prompt.wrap(
-    "応答できる場合はOKだけを返してください。",
-    source=_automated_prompt.SOURCE_PROCESS_LOOP,
-    kind=_automated_prompt.KIND_AVAILABILITY_PROBE,
-)
 
 
 def _with_schedule(body: str, schedule: bool) -> str:
@@ -158,7 +153,7 @@ def select_available_orchestrator(
         candidates = [(info.engine, info.model, info.effort)]
     context = _orchestrator.ProbeContext(
         title="atk wi process-loop",
-        prompt=_AVAILABILITY_PROBE_PROMPT,
+        prompt=_connection_policy.AVAILABILITY_PROBE_PROMPT,
         record_wait=_record_usage_limit_wait,
         claude_subscription_rejected=claude_subscription_rejected,
         record_connection=_record_connection,

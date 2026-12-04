@@ -16,6 +16,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import threading
 import time
 import typing
 from collections.abc import Callable, Iterable, Mapping
@@ -70,7 +71,7 @@ _PROBE_TIMEOUT_SECONDS = 180.0
 
 @dataclasses.dataclass(frozen=True)
 class ProbeContext:
-    title: str
+    title: str | None
     """判定のたびに戻す端末タイトル。子プロセスが書き換えたタイトルを起動元の表示へ戻す。"""
 
     prompt: str
@@ -99,6 +100,7 @@ class ProbeContext:
 
     role: str = "orchestrate"
     subscription_only: bool = False
+    cancelled: threading.Event | None = None
 
 
 def _notify(context: ProbeContext, message: str, next_action: str | None = None) -> None:
@@ -557,6 +559,21 @@ def _probe_candidate(
         )
 
 
+def claude_cli_payg_available(env: dict[str, str], cwd: pathlib.Path, prompt: str, *, cancelled: threading.Event) -> bool:
+    context = ProbeContext(
+        title=None,
+        prompt=prompt,
+        role="cli",
+        claude_connection=_connection.Connection("payg"),
+        notify=lambda _message, _next: None,
+        cancelled=cancelled,
+    )
+    try:
+        return _probe_candidate("claude", {}, env, cwd, "claude (connection: payg)", context) is None
+    except _process_tree.ProcessCancelled:
+        return False
+
+
 def _probe_candidate_owned(
     orchestrator: str,
     probe_models: dict[str, str],
@@ -634,9 +651,11 @@ def _probe_candidate_owned(
             # 起動元が巡回の中断を受信し、判定CLIとその子をまとめて回収する。  # pyfltr: allow-comment
             start_new_session=context.role == "cli" and os.name != "nt",
             creationflags=windows_job.CREATE_NEW_PROCESS_GROUP if context.role == "cli" and os.name == "nt" else 0,
+            **({"cancelled": context.cancelled} if context.cancelled is not None else {}),
         )
     except subprocess.TimeoutExpired as error:
-        _console_title.set_console_title(context.title)
+        if context.title is not None:
+            _console_title.set_console_title(context.title)
         if orchestrator == "claude":
             output = error.stdout or ""
             if isinstance(output, bytes):
@@ -656,7 +675,8 @@ def _probe_candidate_owned(
         )
         return None, (orchestrator, 1, f"可用性判定が{_PROBE_TIMEOUT_SECONDS:.0f}秒で終わらなかった")
     except (OSError, ValueError) as error:
-        _console_title.set_console_title(context.title)
+        if context.title is not None:
+            _console_title.set_console_title(context.title)
         _notify(
             context,
             f"モデル候補の可用性判定に失敗しました（engineを起動できません: {error}）: {candidate}",
@@ -664,7 +684,8 @@ def _probe_candidate_owned(
             "`atk config set <engine>_execute_model <モデル>`で候補を変える",
         )
         return None, (orchestrator, 1, f"engineを起動できません: {error}")
-    _console_title.set_console_title(context.title)
+    if context.title is not None:
+        _console_title.set_console_title(context.title)
     if result.returncode == 0:
         _notify(context, f"モデル候補の可用性判定に成功しました: {candidate}")
         _notify(context, f"本作業へ採用するモデル候補: {candidate}")

@@ -221,19 +221,21 @@ def test_old_observation_cannot_publish_into_new_segment(observed):
     assert not process_loop_schedule.pending(_SESSION)
 
 
-def test_connection_rotation_is_delivered_once_until_subscription_recovers(observed):
+def test_connection_rotation_is_delivered_once_and_probes_are_spaced_across_segments(observed):
     _begin(observed)
-    assert process_loop_schedule.record_connection_switch(_START, "subscription", "imminent")
+    assert process_loop_schedule.claim_payg_probe(_START, 10)
+    assert process_loop_schedule.record_connection_switch(_START, "imminent")
     assert "新たな作業は始めず" in (process_loop_schedule.take_signal(_SESSION) or "")
     process_loop_schedule.refresh(_START + 1)
     assert process_loop_schedule.take_signal(_SESSION) is None
     process_loop_schedule.begin_segment(_START + 2, supports_rotation=True, engine="claude", preserve_integrations=True)
-    assert not process_loop_schedule.record_connection_switch(_START, "payg", "payg_budget")
-    assert not process_loop_schedule.record_connection_switch(_START + 2, "subscription", "imminent")
-    assert not process_loop_schedule.record_connection_switch(_START + 2, "subscription", "sufficient")
-    assert process_loop_schedule.record_connection_switch(_START + 2, "subscription", "imminent")
+    assert not process_loop_schedule.record_connection_switch(_START, "payg_budget")
+    assert not process_loop_schedule.claim_payg_probe(_START, 310)
+    assert not process_loop_schedule.claim_payg_probe(_START + 2, 309)
+    assert process_loop_schedule.claim_payg_probe(_START + 2, 310)
+    assert process_loop_schedule.record_connection_switch(_START + 2, "imminent")
     process_loop_schedule.begin_segment(_START + 3, supports_rotation=True, engine="claude", preserve_integrations=True)
-    assert process_loop_schedule.record_connection_switch(_START + 3, "payg", "payg_budget")
+    assert process_loop_schedule.record_connection_switch(_START + 3, "payg_budget")
     assert "週予算" in (process_loop_schedule.take_signal(_SESSION) or "")
 
 

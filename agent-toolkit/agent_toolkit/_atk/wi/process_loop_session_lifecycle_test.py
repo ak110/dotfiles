@@ -50,17 +50,28 @@ def _direct_process_launch(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_first_version_observation_starts_after_child_launch(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("child_exits_first", [False, True])
+def test_first_version_observation_starts_after_child_launch(tmp_path, monkeypatch, capsys, child_exits_first):
     child_ready = tmp_path / "child-ready"
     child_release = tmp_path / "child-release"
     checked = threading.Event()
     allow_response = threading.Event()
     replies = []
+    observations = []
     now = time.time()
     monkeypatch.setattr(process_loop_schedule, "_record_baseline", dict)
     monkeypatch.setattr(process_loop_schedule, "_configured_repositories", tuple)
     monkeypatch.setattr(process_loop_schedule, "host_version", lambda _engine: None)
     monkeypatch.setattr(process_loop_schedule, "launch_alert_checks", lambda: 0)
+    background_call = process_loop_cli_monitor._BackgroundCall
+
+    def capture_call(function, *args):
+        call = background_call(function, *args)
+        if function is process_loop_cli_monitor._refresh_schedule:
+            observations.append(call)
+        return call
+
+    monkeypatch.setattr(process_loop_cli_monitor, "_BackgroundCall", capture_call)
 
     def observe_versions():
         deadline = time.monotonic() + 5
@@ -78,6 +89,8 @@ def test_first_version_observation_starts_after_child_launch(tmp_path, monkeypat
     def coordinate():
         try:
             replies.append(checked.wait(6) and child_ready.exists() and not process_loop_schedule.pending("test"))
+            if child_exits_first:
+                return
             allow_response.set()
             deadline = time.monotonic() + 3
             while time.monotonic() < deadline:
@@ -90,28 +103,35 @@ def test_first_version_observation_starts_after_child_launch(tmp_path, monkeypat
 
     checker = threading.Thread(target=coordinate, daemon=True)
     checker.start()
-    result = process_loop_cli_monitor.run_cli_session(
-        [
-            sys.executable,
-            "-c",
-            "import pathlib,sys,time; "
-            "pathlib.Path(sys.argv[1]).touch(); "
-            "deadline=time.monotonic()+10\n"
-            "while not pathlib.Path(sys.argv[2]).exists():\n"
-            "    assert time.monotonic() < deadline\n"
-            "    time.sleep(0.01)",
-            str(child_ready),
-            str(child_release),
-        ],
-        dict(os.environ),
-        tmp_path,
-        orchestrator="claude",
-    )
+    try:
+        result = process_loop_cli_monitor.run_cli_session(
+            [
+                sys.executable,
+                "-c",
+                "import pathlib,sys,time; "
+                "pathlib.Path(sys.argv[1]).touch(); "
+                "deadline=time.monotonic()+10\n"
+                "while not pathlib.Path(sys.argv[2]).exists():\n"
+                "    assert time.monotonic() < deadline\n"
+                "    time.sleep(0.01)",
+                str(child_ready),
+                str(child_release),
+            ],
+            dict(os.environ),
+            tmp_path,
+            orchestrator="claude",
+        )
+    finally:
+        allow_response.set()
     checker.join(3)
     assert not checker.is_alive()
     assert result.returncode == 0
-    assert replies == [True, ["version_mismatch"]]
-    assert "起動待ち: 起動後の版・公開状況の確認" in capsys.readouterr().err
+    assert len(observations) == 1 and observations[0].wait(5)
+    assert replies == ([True] if child_exits_first else [True, ["version_mismatch"]])
+    err = capsys.readouterr().err
+    assert "起動待ち: 起動後の版・公開状況の確認" in err
+    if child_exits_first:
+        assert "起動準備済み: 起動後の版・公開状況の確認" not in err
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX端末と同じプロセスグループへのSIGINTを使う")

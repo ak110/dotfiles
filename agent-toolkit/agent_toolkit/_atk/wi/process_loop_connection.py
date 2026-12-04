@@ -1,27 +1,58 @@
-import contextlib
+import dataclasses
+import pathlib
 import subprocess
 import sys
-from collections.abc import Mapping
+import threading
+import time
 
-from agent_toolkit._atk import claude_connection, config_resolution, usage_refresh
+from agent_toolkit._atk import claude_connection, config_resolution, orchestrator, usage_refresh
 from agent_toolkit._atk.wi import process_loop_log, process_loop_schedule
+from agent_toolkit._common import automated_prompt, process_tree
+
+AVAILABILITY_PROBE_PROMPT = automated_prompt.wrap(
+    "応答できる場合はOKだけを返してください。",
+    source=automated_prompt.SOURCE_PROCESS_LOOP,
+    kind=automated_prompt.KIND_AVAILABILITY_PROBE,
+)
 
 
-def check_live_connection(segment: float, connection: claude_connection.Connection, env: Mapping[str, str]) -> None:
+class ProbeLifetime:
+    def __init__(self) -> None:
+        self.cancelled = threading.Event()
+        self._lock = threading.Lock()
+        self._failure: process_tree.ReclaimError | None = None
+
+    def available(self, env: dict[str, str], cwd: pathlib.Path) -> bool:
+        with self._lock:
+            if self.cancelled.is_set():
+                return False
+            try:
+                return orchestrator.claude_cli_payg_available(env, cwd, AVAILABILITY_PROBE_PROMPT, cancelled=self.cancelled)
+            except process_tree.ReclaimError as error:
+                self._failure = error
+                raise
+
+    def close(self) -> None:
+        self.cancelled.set()
+        with self._lock:
+            if self._failure is not None:
+                raise self._failure
+
+
+def check_live_connection(
+    segment: float,
+    connection: claude_connection.Connection,
+    env: dict[str, str],
+    cwd: pathlib.Path,
+    probe: ProbeLifetime,
+) -> None:
     if connection.kind == "payg":
         reason = "none" if config_resolution.payg_budget_status("claude").allowed else "payg_budget"
     elif connection.kind == "subscription":
-        try:
-            claude_connection.configured_connection("payg", env=env, interactive=True)
-        except ValueError:
-            reason = "none"
-        else:
-            with contextlib.suppress(OSError, ValueError, subprocess.TimeoutExpired):
-                usage_refresh.refresh_claude(connection, env)
-            reason = config_resolution.claude_cli_subscription_reason()
+        reason = _subscription_switch_reason(segment, connection, env, cwd, probe)
     else:
         return
-    if not process_loop_schedule.record_connection_switch(segment, connection.kind, reason):
+    if reason is None or probe.cancelled.is_set() or not process_loop_schedule.record_connection_switch(segment, reason):
         return
     explanation = {
         "payg_budget": "従量課金の週予算が無効または上限に到達",
@@ -30,3 +61,30 @@ def check_live_connection(segment: float, connection: claude_connection.Connecti
     }[reason]
     print(f"Claude統括の接続を切替予定: {explanation}（進行中の操作の終了後）", file=sys.stderr, flush=True)
     process_loop_log.append("claude_connection_rotation", connection=connection.kind, reason=reason)
+
+
+def _subscription_switch_reason(
+    segment: float,
+    connection: claude_connection.Connection,
+    env: dict[str, str],
+    cwd: pathlib.Path,
+    probe: ProbeLifetime,
+) -> str | None:
+    try:
+        claude_connection.configured_connection("payg", env=env, interactive=True)
+        windows = usage_refresh.refresh_claude(connection, env)
+    except OSError, ValueError, subprocess.TimeoutExpired:
+        return "unknown"
+    if not windows:
+        return "unknown"
+    observed = [dataclasses.asdict(window) for window in windows]
+    reason = config_resolution.claude_cli_subscription_pressure({"windows": observed}, observed[0], time.time())
+    if reason not in {"imminent", "reached"}:
+        return reason
+    if probe.cancelled.is_set() or not process_loop_schedule.claim_payg_probe(segment, time.monotonic()):
+        return None
+    available = probe.available(env, cwd)
+    if probe.cancelled.is_set():
+        return None
+    process_loop_log.append("claude_payg_availability", available=available)
+    return reason if available else "unavailable"
