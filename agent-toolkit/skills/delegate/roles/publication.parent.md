@@ -10,9 +10,9 @@
 変更・検証・認可の条件は直接実行と委譲で共通とし、読む契約と受領の工程は分ける。
 
 本書ではprocess-wiの資料を次の名前で呼ぶ。
-「公開手順」は`agent-toolkit:process-wi/references/process-wi-publishing.md`である。
-「公開実行手順」は`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`である。
-「観測手順」は`agent-toolkit:process-wi/references/process-wi-observation.md`である。
+「公開手順」は`agent-toolkit:process-wi/references/publishing.md`である。
+「公開実行手順」は`agent-toolkit:process-wi/references/publishing.md`である。
+「観測手順」は`agent-toolkit:process-wi/references/orchestration.md`である。
 節を名指した箇所で該当する資料のその節を読む。
 まとめて公開する変更の選び方、続行不能からの回復、延期adoptの扱いをそれぞれの資料で確かめる。
 
@@ -86,7 +86,7 @@
    同書の公開担当は自分、委譲元への返却は自分の既存の進捗記録への保存として扱い、「出力」の公開結果の項目を残す。
    役割の起動、返却待ち、自分へのメッセージ送信と、本書「受領と検収」の委譲した返却との照合は省き、公開状態と未終了の項目など該当する手順だけを適用する。
    実行する操作は現在の依頼と認可の範囲に限る。
-   全体検証かCIの失敗は`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「検証またはCIの失敗」へ進み、CI修正担当の起動中は自分の書き込みを止める。
+   全体検証かCIの失敗は`agent-toolkit:process-wi/references/publishing.md`へ進み、CI修正担当の起動中は自分の書き込みを止める。
    実行レビュー、公開後の操作、延期`adopt`、未完了の工程の保存と再開、公開状態の検収は保つ。
 
 ## 起動方法
@@ -102,9 +102,9 @@
    起動の結果に返ったsessionの識別子を既存の進捗記録へ残す。
 
 2. 同じセッションで前回の公開後に新しいcommitを統合した場合は、追加の差分の項目を入力に起動し直す。
-   公開CIの修正では、`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「公開CI修正の統合引き継ぎ」で受理した統合後の完全OIDを、次に公開する変更を指定する入力に使う。
+   公開CIの修正では、`agent-toolkit:process-wi/references/publishing.md`で受理した統合後の完全OIDを、次に公開する変更を指定する入力に使う。
    修正の実装完了だけでは正式公開を再開しない。
-3. 新しいcommitが無く、CIが未判定か配備の準備や公開後の操作が未完了なら、`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「公開工程の続行不能の回復と再開」に従う。
+3. 新しいcommitが無く、CIが未判定か配備の準備や公開後の操作が未完了なら、`agent-toolkit:process-wi/references/publishing.md`に従う。
    公開担当のsessionがあれば不足していた入力を渡し、無ければ同じ公開先とcommitの未完了の工程を入力に新しく起動する。
    既存の`引き継ぎ記録先`を渡し、バージョン更新の完了を確認した場合だけ元の採番指定を`bump不要`へ変更する。
 4. CIの検収と公開後の操作が終わり、新しいcommitが無ければ起動し直さずに本書「受領と検収」へ進む。
@@ -144,7 +144,7 @@ CIで検証したcommit: <失敗したCIの対象commitの完全OID>
 診断: <失敗の内容と分かっている原因>
 CI記録: <既存のCI記録の所在>
 残る工程: <残る監視と延期adoptの対象>
-再開位置: agent-toolkit:process-wi/references/process-wi-ci-fix.md「検証またはCIの失敗」手順5
+再開位置: agent-toolkit:process-wi/references/publishing.md手順5
 ```
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
@@ -163,7 +163,7 @@ CI照会不能（CI定義判定、baseline作成、CI監視の前提不足）や
    - 配備前の準備不足なら、pushの前後を問わず対象・担当・残る前提・済んだ工程・証拠・再開位置を受け取り、CI失敗と区別して「公開工程の続行不能の回復と再開」へ渡す。
    - CIの照会不能（CI定義の判定、baselineの作成、CIの監視の前提不足）か、確認済みのpush後の公開後の操作の前提不足による返却では、対象のforge・repository・commit、失敗した操作と対象、診断、確認済みの工程、成功済みの公開後の操作、残る工程、引き継ぎ記録を受け取る。
      pushと公開状態はpublish-changesの「公開状態の4項目」で検収し、CIの未判定は別に保つ。
-     正常完了の形式へ差し戻さず、`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「公開工程の続行不能の回復と再開」へ渡し、対象や記録が足りなければ足りない分だけを同じ担当へ求める。
+     正常完了の形式へ差し戻さず、`agent-toolkit:process-wi/references/publishing.md`へ渡し、対象や記録が足りなければ足りない分だけを同じ担当へ求める。
    - push前の工程で失敗した場合は、失敗した工程の既存の手順で回復する。
 2. 返却された`公開完了`に続く8行を現在のGit状態と比べ、次を確かめる（成果物と実装差分の再読は省く）。
    delegateの「終了と報告内容の確認」で、終了と報告内容を確かめる。
@@ -192,7 +192,7 @@ CI照会不能（CI定義判定、baseline作成、CI監視の前提不足）や
      未完了のリリース判定の所有は、公開実行手順の「公開状態の検収と再起動」に従う。
    - `延期後にadoptしたAWI`をJSONパーサーで文字列配列として検証し（構文エラー、配列以外の型、文字列以外の要素は返却契約の違反）、起動時に渡した延期`adopt`の対象の部分集合であることを確かめる。
      差集合の根拠は`実行した公開工程`の残条件・観測手段か、未達条件・実際の観測結果へ対応付け、可否は観測手順の「延期adoptと反映後の観測」に従う。
-     扱いは`agent-toolkit:process-wi/references/process-wi-lanes.md`「採否の確定と終了区分」に従う。
+     扱いは`agent-toolkit:process-wi/references/orchestration.md`に従う。
    - 延期`adopt`の対象があれば、全ての対象を指定して`atk wi show <ファイル名>... --summary-only --target-repo=<対象リポジトリの絶対パス> --skip-pull`を1回実行する。
      見出し`### <ファイル名> [<状態>]`の状態が、`延期後にadoptしたAWI`の項目では`adopted`、差集合の項目では`processing`であることを確かめる。
 3. 未終了の項目を取りこぼさないため、全ての確認の後に、延期の対象から`延期後にadoptしたAWI`を除いた集合を観測手順の「延期adoptと反映後の観測」へ渡す。

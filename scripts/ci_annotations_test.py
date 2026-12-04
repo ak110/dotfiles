@@ -121,8 +121,8 @@ def test_unreadable_or_empty_input_still_reports(
 
 def test_file_lines_error_pattern_parses_the_diagnostic(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     repository = init_repository(tmp_path)
-    (repository / "big.md").write_bytes(b"x\n" * 251)
-    run_git(repository, "add", "--", "big.md")
+    (repository / "big.py").write_bytes(b"x\n" * 1001)
+    run_git(repository, "add", "--", "big.py")
     assert check_file_lines.check_repository(repository) == 1
     output = capsys.readouterr().out.splitlines()
 
@@ -131,4 +131,4 @@ def test_file_lines_error_pattern_parses_the_diagnostic(tmp_path: pathlib.Path, 
 
     match = re.match(pattern, output[0])
     assert match is not None
-    assert (match["file"], match["line"]) == ("big.md", "1")
+    assert (match["file"], match["line"]) == ("big.py", "1")

@@ -208,20 +208,20 @@ _FIX_ARGUMENTS = "`--work-dir`へ対象リポジトリの絶対パスを渡し�
             "  書込対象の候補: ['src/']\n"
             "レーンの所要時間:\n- レーン: 'lane-01'\n  実装秒数: 1\n  統合秒数: 1\n  根拠: '根拠'\n",
             "a.md: 未知の欄: 書込対象の候補",
-            "「選定結果の書式」の欄名と型へ直して",
+            "`atk run-script pick-wi-check -- --help`の欄名と型へ直して",
             id="unknown-key",
         ),
         pytest.param(
             "選定:\n- WI: 'a.md'\n  レーン: 'lane-01'\n  鮮度: {status: current}\n  移管元レーン: 'lane-00'\n"
             "レーンの所要時間:\n- レーン: 'lane-01'\n  実装秒数: '1'\n  統合秒数: 1\n  根拠: '根拠'\n",
             "a.md: `移管元レーン`が文字列の列ではない",
-            "「選定結果の書式」の欄名と型へ直して",
+            "`atk run-script pick-wi-check -- --help`の欄名と型へ直して",
             id="field-type",
         ),
         pytest.param(
             "選定:\n- WI: 'a.md'\n  レーン: 'lane-01'\n  書込対象: ['src/model.py']\n",
             "a.md: 必須の欄がない: 鮮度",
-            "「選定結果の書式」の欄名と型へ直して",
+            "`atk run-script pick-wi-check -- --help`の欄名と型へ直して",
             id="missing-field",
         ),
     ],

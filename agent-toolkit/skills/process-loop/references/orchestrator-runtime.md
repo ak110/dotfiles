@@ -78,7 +78,7 @@ Herdrの監視だけが止まるため、通知が来ないことを承認や質
 届ける経路は起動入力、PostToolUseの通知、`atk agents wait`の`status: process_loop_signal`の行、`atk wi process-loop wait`の本文で、同じ項目を会話ごとに1回だけ届ける。
 統括は経過時間を測らず、届いた項目を下表で処置する。
 閾値は起動コマンドが持つ。
-統括は項目の事実とプロジェクト規範を照合し、`agent-toolkit:process-wi/references/progress-evidence.md`「処理の妨げを解消するWI」の着手・統合・公開の順へ反映する。
+統括は項目の事実とプロジェクト規範を照合し、`agent-toolkit:process-wi/references/orchestration.md`の着手・統合・公開の順へ反映する。
 
 | 項目 | 届く条件 | 処置と読む資料 |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ Herdrの監視だけが止まるため、通知が来ないことを承認や質
 | publication_check | 公開元・追跡先・履歴の照会に失敗し、未公開の有無が未確認 | 選定原本と公開先の設定を確かめて観測し直す。それまでは公開・分岐調整を起動しない |
 | release_check | 系統がリモートの既定ブランチと異なる対象に未リリースのcommitがある間、30分ごと | 対象プロジェクトのリリース手順で要否を判定させる。process-wiの公開工程の「公開状態の検収と再起動」の手順3で公開担当へ渡す |
 | version_mismatch | `atk serve versions`の対象サービスの不一致・取得不能か、ホスト本体のバージョンが区間の開始時と異なる | 更新・再起動の要否を判定し、取り込みが要れば交代する。後任が`atk serve versions --published <公開OID> --published-branch <対象ホストの追跡系統>`で稼働中のバージョンを検収する。dotfilesの運用対象と確認操作は`docs/development/operations-services.md` |
-| new_work | 新着AWI、新たに回答されたUWI（CI失敗とIssue・PRの定期確認で保存されたAWIを含む） | 固定の手順2で`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」により判定する |
+| new_work | 新着AWI、新たに回答されたUWI（CI失敗とIssue・PRの定期確認で保存されたAWIを含む） | 固定の手順2で`agent-toolkit:process-wi/references/orchestration.md`により判定する |
 | `abort`の通知 | `atk wi process-loop abort` | `agent-toolkit:process-loop/references/orchestrator-recovery.md`「中断と終了」 |
 | 追加指示の通知 | `atk wi process-loop instruct` | 本書「追加指示を受け取った時」に従う |
 

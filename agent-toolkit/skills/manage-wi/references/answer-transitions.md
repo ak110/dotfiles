@@ -17,9 +17,9 @@
 処理するUWIは場面で決まる。
 
 - `process-wi`の実行中はSKILL.mdの「回答済みUWIの取り込み」に従う。
-  回答が得られたUWIはprocess-wiの「処理対象WIの追加」へ渡す。
+  回答が得られたUWIは`agent-toolkit:process-wi/references/orchestration.md`の処理中の取り込みへ渡す。
   処理中の主題を保留していたUWIの回答は同じセッションで反映し、保留していた工程を再開する。
-  常駐の統括は、それ以外の回答済みUWIも`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で選定へ加えるかを判定する。
+  常駐の統括は、それ以外の回答済みUWIも`agent-toolkit:process-wi/references/orchestration.md`で選定へ加えるかを判定する。
   手動の単回実行では、ユーザーが告げた場合を除き、次のprocess-wiの実行の選定に任せる。
 - process-wiの実行中でないセッションは、自セッション（委譲先を含む）が投入したUWIだけを処理し、回答済みで反映できる時は、セッションを終える前に、回答の反映から待っていた作業の再開までを終える。
   未回答のまま終了が必要なら、UWIと待つ工程、再開条件を記録して引き継ぐ。

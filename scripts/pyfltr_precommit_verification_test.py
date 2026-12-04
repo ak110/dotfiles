@@ -9,7 +9,7 @@ import pyfltr_precommit_verification
 import pytest
 from _pyfltr_precommit_test_support import _install_pyfltr, _iso, _repository
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
-from check_file_lines import MARKDOWN_LIMIT, check_repository
+from check_file_lines import OTHER_LIMIT, check_repository
 
 
 @pytest.mark.parametrize(
@@ -405,12 +405,12 @@ def test_lane_integration_verification_runs_file_lines_and_textlint(
     repository = _repository(tmp_path)
     target = "scope.txt"
     if case == "known-lines":
-        (repository / "known.md").write_bytes(b"x\n" * (MARKDOWN_LIMIT + 1))
+        (repository / "known.py").write_bytes(b"x\n" * (OTHER_LIMIT + 1))
         commit_all(repository, "既存の行数超過")
     if case == "lines":
-        target = "scope.md"
+        target = "scope.py"
         source = repository / target
-        source.write_text("先頭\n\n" + "本文\n" * (MARKDOWN_LIMIT - 12) + "\n末尾\n", encoding="utf-8")
+        source.write_text("先頭\n\n" + "本文\n" * (OTHER_LIMIT - 12) + "\n末尾\n", encoding="utf-8")
         commit_all(repository, "行数上限を満たす共通の本文")
     base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
     if case != "empty":

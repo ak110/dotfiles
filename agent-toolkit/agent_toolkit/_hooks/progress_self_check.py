@@ -275,7 +275,7 @@ def _throughput_text(
     target_text = "\n" + target[0] if target else ""
     backlog_text = (
         f"\n点検時刻: {int(now)}。"
-        "\n点検の契約は`agent-toolkit:process-wi/references/progress-evidence.md`「処理量と打ち手」。"
+        "\n点検の契約は`agent-toolkit:process-wi/references/orchestration.md`。"
         "最初の報告に4件数と律速の値を入れ、該当時は打ち手を記す。"
     )
     triggers = f"\n要打ち手: {'、'.join(sorted(remarks))}。" if remarks else ""
@@ -436,7 +436,7 @@ def _answered_wi_text(session_id: str, rows: tuple[NewWorkItem, ...], *, process
     if not answered:
         return ""
     action = (
-        "`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」から追加へ進む。"
+        "`agent-toolkit:process-wi/references/orchestration.md`から追加へ進む。"
         if process_loop
         else "処理中の主題を保留していた回答はこの回で反映し、それ以外はユーザーから要望がなければ次回に残す。"
     )
@@ -444,7 +444,7 @@ def _answered_wi_text(session_id: str, rows: tuple[NewWorkItem, ...], *, process
         f"\n[answered_uwi] 回答済みで未着手のUWI: {len(answered)}件（例 {answered[0]}）。"
         f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category answered_uwi`。"
         "`agent-toolkit:manage-wi/references/answer-transitions.md`「回答後の状態遷移」と"
-        "`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」を使う。"
+        "`agent-toolkit:process-wi/references/orchestration.md`を使う。"
         f"{action}\n"
     )
 

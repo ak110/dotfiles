@@ -60,7 +60,7 @@
 - 返却の`達成`行の根拠を受領確認する前と、判定行の形式を確かめる時は、`agent-toolkit:exec-review/references/review-record.md`を読む。
 - 完成条件証拠の検収時に、計画や委譲プロンプトから複数のWI名を取得する場合は、manage-wiの状態と依存の形式に従う。
 - 差分外の不良を受領して対処時機を決める前は、delegateの「受領後の扱い」に従う。
-- process-wi中に差分外の既存不良や正式改善AWIを受領した時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」を読む。
+- process-wi中に差分外の既存不良や正式改善AWIを受領した時は、`agent-toolkit:process-wi/references/orchestration.md`を読む。
 
 ほかに次を守る。
 
@@ -69,7 +69,7 @@
 - `review_contract`を生成する時は`agent-toolkit:exec-review/references/review-contract.md`を読む。
 - レビュー指摘管理表のパス・保存・操作は`agent-toolkit:exec-review/references/review-record-table.md`にある。
 - 指摘を自分で直す時は`agent-toolkit:exec-review/references/review-fix.md`を使う。
-- 収束の後の統合は`agent-toolkit:process-wi/references/lane-integration-receipt.md`「統合の指示と受領」に従う。
+- 収束の後の統合は`agent-toolkit:process-wi/references/integration.md`に従う。
 
 <!-- return-contract:exec-review:start -->
 <!-- 生成元: skills/delegate/roles/exec-review.subagent.md「出力」。手動編集しない。 -->
@@ -109,7 +109,7 @@
 既にある値は判定行から所在を指す。
 
 - `AWI: <WIファイル名|計画由来>`、`判定対象: <完成条件か要求単位の原文を逐語>`
-- `終了区分: 延期adopt`または`終了区分: 終了しない`（`agent-toolkit:process-wi/references/process-wi-lanes.md`「採否の確定と終了区分」の区分のうち、統合時に`adopt`しない値）、および実際の結論を書いた`後続工程:`、`検収時機:`
+- `終了区分: 延期adopt`または`終了区分: 終了しない`（`agent-toolkit:process-wi/references/orchestration.md`の区分のうち、統合時に`adopt`しない値）、および実際の結論を書いた`後続工程:`、`検収時機:`
 - 公開工程で判定する条件は`判定工程: 公開工程`、並行して実施中の画面レビューで判定する条件は`判定工程: ユーザビリティレビュー`かつ`進行状態: 並行中`
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。

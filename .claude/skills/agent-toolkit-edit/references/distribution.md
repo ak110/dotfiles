@@ -18,7 +18,7 @@
 プラグインの公開用バージョン番号は、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」でのみ更新する。
 常駐の公開（process-loopの統括が続けて行う公開）では公開担当が対象と種別を決め、自分が所有する準備用worktreeで採番・生成物の同期・検証・commitを行ってから統合する。
 手順は`agent-toolkit:delegate/roles/publication.subagent.md`「生成物とpush」にある。
-準備用worktreeの所有と排他は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「書き込み所有権とレーンの境界」にある。
+準備用worktreeの所有と排他は`agent-toolkit:process-wi/references/orchestration.md`にある。
 `develop`では、`update-dotfiles`がコミット数を付けたバージョン（例: `2.322.3.123`）でローカル導入用のプラグインを生成する。
 Claude CodeとCodexはそこから導入し、新しく起動したagents_serverもローカル導入用のプラグインのバージョンに対応する保持先を使う。
 
@@ -84,7 +84,7 @@ hookが新たに操作を止めた時と、修正の後も同じ事象が出る�
    - `setup_codex_links`で、Codex向けのdotfiles固有のスキルと`docs`へのシンボリックリンクを作る。
    - Codexのmarketplaceを登録し、プラグインの導入と更新を終える。
 2. Claude Codeを再起動するか、`/reload-plugins`を実行する。
-   巡回の統括は自分で再起動せず、公開単位の検収後の交代（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」）で新しい会話が反映済みのプラグインを読み込む。
+   巡回の統括は自分で再起動せず、公開単位の検収後の交代（`agent-toolkit:process-wi/references/orchestration.md`）で新しい会話が反映済みのプラグインを読み込む。
    対話のメインは、`mcp__plugin_agent-toolkit_agents_server__apply_runtime_changes`の`targets`へ`plugins`と`agents_server`から必要な対象を指定して反映を予約できる。
    予約した後は今のターンを終え、プラグインの再読み込みとMCPの再接続の結果を確かめる。
    再起動と反映の受付を完了と扱わず、確かめていない操作を自動で繰り返さない。

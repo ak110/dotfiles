@@ -1,31 +1,10 @@
 """委譲契約の主題別不変条件を検証する。"""
 
 import pathlib
-import re
 
 from agent_toolkit._common import task_documents
-from agent_toolkit._plan import selection
-from agent_toolkit._testing.delegation_contract_support import _h2_section
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent
-_SELECTION_FORMAT = "process-wi/references/process-wi-selection-format.md"
-
-
-def test_selection_template_names_fields_read_by_selection_checks() -> None:
-    """選定結果の書式の雛形は、`atk run-script pick-wi-check`が`selection.py`の欄名で読む欄を持つ。  pyfltr: allow-comment
-
-    雛形の欄名が本番の欄名とずれると、雛形どおりに書いた選定結果が検査で拒否される。
-    """
-    text = (_PLUGIN_ROOT / "skills" / _SELECTION_FORMAT).read_text(encoding="utf-8")
-    template = _h2_section(text, "選定結果の書式").split("```yaml\n", maxsplit=1)[1].split("```", maxsplit=1)[0]
-    fields = set(re.findall(r"^\s*([^\s:#'-][^:]*):", template, flags=re.MULTILINE))
-    expected = {
-        selection.WI_KEY,
-        selection.LANE_KEY,
-        selection.START_DEPENDENCIES_KEY,
-        selection.INTEGRATION_STATE_KEY,
-    }
-    assert expected <= fields, expected - fields
 
 
 def test_integration_start_sends_only_lane_integration_inputs() -> None:

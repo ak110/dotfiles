@@ -150,7 +150,7 @@ def _generate(flow: _Flow, assignments: dict[str, str], *, start: bool = True) -
 def _merge(
     flow: _Flow, selection: pathlib.Path, assignments: dict[str, str], name: str, *, limit: bool = True, start: bool = True
 ) -> tuple[int, str, str]:
-    """process-wi-additions.md「処理対象WIの追加」手順6の形で、追加の意味判断を標準入力から渡す。
+    """`pick-wi-check --merge -`の形で、追加の意味判断を標準入力から渡す。
 
     `limit`では、巡回の統括が明示したWIだけを足す起動と同じく、追加するWIを`--wi`で限定する。
     pyfltr: allow-comment

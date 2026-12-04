@@ -112,7 +112,7 @@ description: >
 | `起動経路` | 手順5の後に行うこと |
 | --- | --- |
 | メインによる起動 | 本書「メインによる起動の実装と終了」 |
-| process-wiのレーン担当としての起動 | process-wiの「計画検査完了の通知」にある待機条件と、条件に応じた報告・通知・実装の手順 |
+| process-wiのレーン担当としての起動 | `agent-toolkit:process-wi/references/lane-execution.md`の詳細化と計画にある待機条件と、条件に応じた報告・通知・実装の手順 |
 
 実装に着手した後の本文の凍結と要件判断の記録は、`agent-toolkit:write-plan/references/plan-format.md`の「処理対象WI一覧の構成」に従う。
 中断からの再開は、引き継ぎ記録とcommit履歴から最後に完了した工程の次を選ぶ（レーンではprocess-wiの「再開」の手順）。
@@ -184,7 +184,7 @@ WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、
    画面レビューの合格を受理する前に、`類例の比較:`に製品内の同種画面か探索の範囲と外見の判定があることも確かめる。
    レビュー返却の`気付いた改善点:`にある差分外の既存不良も、exec-reviewの既存不良の受領の手順で処置へ渡す。
    全体検証やCIの成功を条件とする完成条件は、ここでは判定せず公開工程で判定する。
-4. 統合済みWIを別計画で補う場合は、`agent-toolkit:process-wi/references/process-wi-planning.md`「統合済みWIを補う計画の確定」に従う。
+4. 統合済みWIを別計画で補う場合は、`agent-toolkit:process-wi/references/lane-execution.md`に従う。
    初回保存前に旧計画の保存版と新計画の本文・保存予定先を独立検収し、その原本と引き継ぎ記録を付属させて検査する。
    根拠がそろわない場合や検査に失敗した場合は保存しない。
    `atk wi-processing-lists commit <一覧の絶対パス>`で一覧と付属記録を一緒に保存する。
@@ -194,7 +194,7 @@ WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、
    report-to-userで成果、検証、公開の結果をまとめた作業完了報告を届け、同スキルの終了処理まで行う。
    計画の保存か公開の成功を要約しただけで終えず、同期の振り返りは起動しない。
 
-process-wiでは、新規計画に入れる通常AWIを `agent-toolkit:process-wi/references/process-wi-planning.md`「着手と更新版の記録」で決める。
+process-wiでは、新規計画に入れる通常AWIを `agent-toolkit:process-wi/references/lane-execution.md`で決める。
 選定原本にあるだけの後続WIを先に詳細化・開始しない。
 
 ## 返す報告に含める項目

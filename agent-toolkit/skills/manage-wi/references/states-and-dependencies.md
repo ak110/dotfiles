@@ -9,7 +9,7 @@ process-loop・`atk serve`・別セッションが同じキューを扱うため
 - 先行成果、時間、ユーザーの入力を待つ時は、「着手不能要因の分類」で要因を分け、「依存と冷却時間」かSKILL.mdの「承認型UWIと元項目」へ進む。
 - 対象リポジトリとキューを操作する時は「対象リポジトリとprivate-notesの区別」を使い、委譲先は「委譲先によるprivate-notesへの反映」も使う。
 
-最後まで確認する責任は原則7、不可逆操作の確認は原則4、採用後の効果はprocess-wiの「採用済みAWIの効果記録」に従う。
+最後まで確認する責任は原則7、不可逆操作の確認は原則4、採用後の効果は`agent-toolkit:process-wi/references/orchestration.md`の効果記録と`atk wi effect-check --help`に従う。
 
 ## 状態と依存
 
@@ -95,7 +95,7 @@ UWIに期限が保存されていると着手可否の判定で不正な期限�
 
 UWIは、ユーザーの判断、資料の提供、操作が必要なことを根拠に起票し、1件で1つの問いを扱う。
 起票の要否は環境の違いではなく、ユーザーだけが出せる入力や認可の不足で決める。
-既に認可を得た操作はUWIにせず、`process-wi`のレーンで実施する（外部操作だけを要する項目の割り当ては`agent-toolkit:process-wi/references/process-wi-selection-allocation.md`「反映先と上流投入」）。
+既に認可を得た操作はUWIにせず、`process-wi`のレーンで実施する（外部操作だけを要する項目の割り当ては`agent-toolkit:process-wi/references/orchestration.md`）。
 一連の作業が終わった後に必要なユーザー側の対応は、confirm-with-userの「手段の選択」でUWIの登録の要否を決める。
 登録する場合は、関連するAWIの完了工程に登録の予定を書き、そのAWIの担当がUWIの保存を確かめる。
 

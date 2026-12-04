@@ -181,7 +181,7 @@ SCANS: dict[str, dict[str, Scan]] = {
     },
     "norm_size_budget_invariant_test.py": {
         "source": Scan(("agent-toolkit/skills",), ("*.md",)),
-        "all-repos": Scan(("agent-toolkit/skills",), ("*all-repos*.md",)),
+        "all-repos": Scan(("agent-toolkit/skills/process-wi",), ("*.md",)),
     },
     "sync_generated_files_invariant_test.py": {"source": Scan(("agent-toolkit/skills",), mode="tracked")},
     "scripts/verification_scan_rules_test.py": {

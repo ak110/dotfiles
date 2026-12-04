@@ -13,7 +13,7 @@ from agent_toolkit._plan import structure
 from check_plan_prior_handoffs import resolved_wis
 
 # 選定結果のdecisionが既存計画での再開を示すキーと、行を省略した場合に使う値
-# （`agent-toolkit:process-wi/references/process-wi-selection-format.md`「選定結果の書式」）。
+# （`atk run-script pick-wi-check -- --help`）。
 _RESUME_POSITION_KEY = "再開位置"
 
 
