@@ -30,6 +30,16 @@ def socket_path(directory: pathlib.Path, instance: str) -> pathlib.Path | None:
     return path if len(os.fsencode(path)) <= _UNIX_PATH_BYTES else None
 
 
+def process_ended(identity: str) -> bool:
+    pid = int(identity.split(":", 1)[0])
+    try:
+        return service_transport.process_identity(pid) != identity
+    except FileNotFoundError, ProcessLookupError:
+        return True
+    except OSError:
+        return False
+
+
 def lookup(directory: pathlib.Path, instance: str) -> dict[str, Any] | None:
     """接続時の相手確認と操作の認可は別に行う。  pyfltr: allow-comment"""
     try:

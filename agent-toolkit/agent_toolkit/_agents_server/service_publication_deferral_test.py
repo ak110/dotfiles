@@ -233,10 +233,18 @@ async def test_stop_reaches_unindexed_live_owner_only_after_collection(
             consumed.stdout,
             consumed.stderr,
         )
+        assert await service_rpc.request(old, "owns", _OWNED) and not await service_rpc.request(new, "owns", _OWNED)
+        (tmp_path / "fail-stop-sync").touch()
+        incomplete = await call(new, "stop")
+        assert incomplete.get("isError") and "同期だけを再試行" in str(incomplete), incomplete
+        assert released.read_text(encoding="utf-8").splitlines() == [_SESSION]
         stopped = await call(new, "stop")
         assert not stopped.get("isError"), stopped
+        repeated = await call(new, "stop")
+        assert not repeated.get("isError"), repeated
         assert released.read_text(encoding="utf-8").splitlines() == [_SESSION]
         assert processes[0].poll() is None and "old" not in registry.generations()
+        assert await service_rpc.request(old, "owns", {**_OWNED, "session_id": "other-child"})
     finally:
         stop.set()
         if serving is not None:

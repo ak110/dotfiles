@@ -142,29 +142,6 @@ def _show_handoff(
     )
 
 
-async def _forward_call(target: dict, operation: str, params: CallToolRequestParams, arguments: dict) -> Any:
-    mutation = params.name in {"send_message", "kill"} or operation == "recover_owner"
-    try:
-        return await service_rpc.request(
-            target,
-            operation,
-            {**arguments, "params": params.model_dump(by_alias=True, exclude_none=True)},
-            mark_unsent=mutation,
-        )
-    except service_rpc.RequestNotSentError as error:
-        if not mutation and error.next_action is None:
-            raise
-        raise service_rpc.unsent_call(params.name, error) from error
-    except (OSError, EOFError, RuntimeError) as error:
-        if not mutation:
-            raise
-        status = "追送の配送成否" if params.name == "send_message" else "停止の成否"
-        raise ActionableError(
-            f"{status}は未確定です: {type(error).__name__}: {error}",
-            next_action="同じ操作を再送せず、showや受信側の記録で成否を確かめる",
-        ) from error
-
-
 class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHandoff):  # pylint: disable=abstract-method
     if TYPE_CHECKING:  # pylint: disable=unused-argument
         directory: pathlib.Path
@@ -282,7 +259,8 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
         if params.name not in {"send_message", "stop"} or not isinstance(identifier, str) or not valid_session_id(identifier):
             return {"move_required": True}
         resolution = await run_file_operation(session_registry.resolve, identifier, state_root=self.directory.parent.parent)
-        if resolution.server_instance != self.target["server_instance"] or not self.owns(parent, identifier):
+        conversation = self.managers.conversations.get(parent)
+        if resolution.server_instance != self.target["server_instance"] or conversation is None:
             return {"move_required": True}
         requesting, _environment, _native = self.managers.caller_identity(caller, params)
         transfer = await run_file_operation(ownership.lookup, identifier, self.directory.parent.parent)
@@ -337,13 +315,23 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
         if conversation is None or not isinstance(identifier, str):
             return {"move_required": True}
         session = conversation.manager.sessions.get(identifier)
+        stopped = conversation.manager.stopped_sessions.get(identifier) if recover and params.name == "stop" else None
         force = params.name == "kill" and (params.arguments or {}).get("force") is True
-        if session is None and not (
-            force and (identifier in conversation.manager._pending_resumes or identifier in conversation.manager._active_sends)
+        if (
+            session is None
+            and stopped is None
+            and not (
+                force
+                and (identifier in conversation.manager._pending_resumes or identifier in conversation.manager._active_sends)
+            )
         ):
             return {"move_required": True}
         send_epoch = await self._require_unfenced(identifier) if params.name == "send_message" else None
-        lock = self._locks.setdefault(identifier, asyncio.Lock()) if send_epoch is not None else contextlib.nullcontext()
+        lock = (
+            self._locks.setdefault(identifier, asyncio.Lock())
+            if recover or send_epoch is not None
+            else contextlib.nullcontext()
+        )
         await self._finish_adoption(identifier)
         next_turn = params.name == "send_message" and session is not None and (session.terminal or self._ended_turn(session))
         try:
@@ -361,6 +349,8 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                         owner.server_instance != self.target["server_instance"]
                         or requesting != (parent if transfer is None else transfer.owner)
                         or session is not conversation.manager.sessions.get(identifier)
+                        or stopped is not None
+                        and stopped is not conversation.manager.stopped_sessions.get(identifier)
                     ):
                         return {"move_required": True}
                     if params.name == "stop":
@@ -374,7 +364,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                                 and await writer.result_state_async(identifier, session=session) == "consumed"
                             )
                         )
-                        if not collected:
+                        if not collected and (stopped is None or not stopped.result_delivered):
                             raise ActionableError(
                                 "実行中または終了結果が未回収のため、資源を破棄していません",
                                 next_action="showで状態を確認し、終了結果をatk agents waitで受け取る",
@@ -410,7 +400,9 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
             except service_turns.MoveRequired as moved:
                 caller = runtime_environment.current()
                 assert caller is not None
-                value = await _forward_call(moved.target, "public_call", params, {"caller": _caller_payload(caller)})
+                value = await service_rpc.forward_tool_call(
+                    moved.target, "public_call", params, {"caller": _caller_payload(caller)}
+                )
                 return _RESULT.validate_python(value)
         except ActionableError as error:
             return CallToolResult(content=[TextContent(type="text", text=error.message)], is_error=True)
@@ -421,7 +413,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
             raise RuntimeError("呼出元contextがありません")
         current = self._current()
         if current["generation"] != self.generation:
-            value = await _forward_call(current, "public_call", params, {"caller": _caller_payload(caller)})
+            value = await service_rpc.forward_tool_call(current, "public_call", params, {"caller": _caller_payload(caller)})
             return _RESULT.validate_python(value)
         if params.name == "start":
             self._admit_start()
@@ -501,7 +493,16 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
         if target is None or self._known_owner(instance, generation=target["generation"]) is not None:
             return None
         destination = {**target, "endpoint": target.get("owner_endpoint") or target["endpoint"]}
-        value = await _forward_call(destination, "recover_owner", params, {"parent": parent, "caller": _caller_payload(caller)})
+        try:
+            value = await service_rpc.forward_tool_call(
+                destination, "recover_owner", params, {"parent": parent, "caller": _caller_payload(caller)}
+            )
+        except ActionableError as error:
+            if isinstance(error.__cause__, service_rpc.RequestNotSentError) and await run_file_operation(
+                service_owner_lookup.process_ended, target["process"]
+            ):
+                return None
+            raise
         if value.get("move_required"):
             raise ActionableError(
                 "記録された所有元では操作の受付を確認できず、要求は未配送です",
@@ -594,7 +595,9 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                         if caller.connection_id is None:
                             # pyfltr: allow-comment 旧世代のowned_callは文字列を要求する。接続を持たないCLIは空文字列で伝える。
                             caller_data["connection_id"] = ""
-                        operation = _forward_call(owner, "owned_call", params, {"parent": parent, "caller": caller_data})
+                        operation = service_rpc.forward_tool_call(
+                            owner, "owned_call", params, {"parent": parent, "caller": caller_data}
+                        )
                         value = (
                             await self._force_dispatch(force_id, float(arguments.get("timeout", 270)), operation)
                             if force_id is not None

@@ -43,8 +43,9 @@ from agent_toolkit._common import delegated_session, runtime_environment, servic
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["public_call", "recover_owner"])
 @pytest.mark.parametrize(("isolated", "pinned"), [(False, False), (True, False), (False, True)])
-async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, isolated: bool, pinned: bool) -> None:
+async def test_forwarding_checks_management_scope(tmp_path: pathlib.Path, isolated: bool, pinned: bool, operation: str) -> None:
     """pinnedは、旧来の照合規則を使う呼出元が公開済みの配布物を隔離と判定して渡した場合を表す。  pyfltr: allow-comment"""
     home = tmp_path / "home"
     env = {"HOME": str(home), "USERPROFILE": str(home), "XDG_STATE_HOME": str(home), "LOCALAPPDATA": str(home)}
@@ -63,25 +64,32 @@ async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, 
     caller = runtime_environment.CallerContext(env, tmp_path)
     peer = SimpleNamespace(call=AsyncMock())
     start = AsyncMock(return_value=CallToolResult(content=[]))
+    recovery = AsyncMock(return_value={"content": []})
+    tool = start if operation == "public_call" else recovery
     cleanup = SimpleNamespace(call=None, transfer=None, events=None, acknowledge=None, release=None, discard=None)
     await service._rpc(
         cast(Any, peer),
         {
-            "operation": "public_call",
+            "operation": operation,
             "arguments": {
+                "parent": "owner",
                 "caller": {"environment": dict(caller.environment), "cwd": str(caller.cwd), "connection_id": "nested"},
-                "params": {"name": "start", "arguments": {"cwd": str(tmp_path)}},
+                "params": (
+                    {"name": "start", "arguments": {"cwd": str(tmp_path)}}
+                    if operation == "public_call"
+                    else {"name": "stop", "arguments": {"session_id": "child"}}
+                ),
             },
         },
         cast(Any, cleanup),
         cast(Any, None),
         cast(Any, None),
-        cast(Any, SimpleNamespace(directory=normal, call_tool=start)),
+        cast(Any, SimpleNamespace(directory=normal, call_tool=start, recover_owner=recovery)),
     )
 
     response = peer.call.await_args.args[1]
     if isolated:
-        start.assert_not_awaited()
+        tool.assert_not_awaited()
         assert "異なる管理領域への転送はできません" in response["error"]
         assert str(service_transport.namespace(caller)) in response["error"]
         assert str(normal) in response["error"]
@@ -92,7 +100,7 @@ async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, 
             service_rpc._result(response)
         assert rejected.value.next_action == response["next_action"]
     else:
-        start.assert_awaited_once()
+        tool.assert_awaited_once()
         assert "error" not in response
 
 

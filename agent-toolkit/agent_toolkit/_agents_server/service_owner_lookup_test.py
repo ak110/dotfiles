@@ -1,6 +1,8 @@
 import os
 import pathlib
 
+import pytest
+
 from agent_toolkit._agents_server import service_owner_lookup, service_transport
 
 
@@ -47,3 +49,17 @@ def test_owner_socket_path_can_be_unavailable_without_losing_resolution(tmp_path
         assert owner == {**target, "owner_endpoint": None}
         if os.name == "nt":
             assert owner["endpoint"].startswith("\\\\.\\pipe\\")
+
+
+@pytest.mark.parametrize(
+    ("observed", "ended"), [("125:37", False), ("125:38", True), (FileNotFoundError(), True), (PermissionError(), False)]
+)
+def test_process_ended_requires_positive_evidence(monkeypatch, observed, ended):
+    def read(pid):
+        assert pid == 125
+        if isinstance(observed, OSError):
+            raise observed
+        return observed
+
+    monkeypatch.setattr(service_transport, "process_identity", read)
+    assert service_owner_lookup.process_ended("125:37") is ended

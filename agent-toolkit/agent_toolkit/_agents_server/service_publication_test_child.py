@@ -132,6 +132,30 @@ async def main():
                 session.announced = True
                 session.turn_seq = 1
                 session.record_turn_started("test-turn")
+                sibling = manager.sessions["other-child"] = state.SessionState(
+                    "other-child", str(pathlib.Path.cwd()), engine="codex", turn_end=turn_state.TurnEnd.IN_PROGRESS
+                )
+                sibling.status = "running"
+
+                move = coordinator._move
+
+                async def retain_until_stop(identifier):
+                    if identifier == session_id:
+                        return {"moved": False}
+                    return await move(identifier)
+
+                coordinator._move = retain_until_stop
+                writer = manager._status_writer
+                discard = writer.discard_stopped_session_async
+
+                async def fail_first_discard(*args, **kwargs):
+                    failure = pathlib.Path("fail-stop-sync")
+                    if failure.exists():
+                        failure.unlink()
+                        raise OSError("試験で注入した破棄後の同期失敗")
+                    return await discard(*args, **kwargs)
+
+                writer.discard_stopped_session_async = fail_first_discard
 
                 async def release(received):
                     assert received is session
