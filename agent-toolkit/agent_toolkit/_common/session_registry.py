@@ -226,6 +226,7 @@ class SessionResolution:
 
     owner_root_session_id: str | None = None
     resume_pending: bool = False
+    recorded_at: str | None = None
 
 
 def running_ownership(resolution: SessionResolution, *, writer_alive: bool) -> RunningOwnership | None:
@@ -531,6 +532,7 @@ def resolve(
     *,
     state_root: pathlib.Path | None = None,
     load_payload: Callable[[pathlib.Path], object] | None = None,
+    include_recorded_at: bool = False,
 ) -> SessionResolution:
     _validate_session_id(session_id)
     path = registry_directory(state_root) / f"{session_id}.json"
@@ -540,7 +542,10 @@ def resolve(
         return SessionResolution(Resolution.MISSING)
     except OSError, UnicodeError, json.JSONDecodeError:
         return SessionResolution(Resolution.UNREADABLE)
-    return resolve_payload(session_id, payload)
+    resolution = resolve_payload(session_id, payload)
+    if include_recorded_at and isinstance(payload, dict) and isinstance(updated_at := payload.get("updated_at"), str):
+        return dataclasses.replace(resolution, recorded_at=updated_at)
+    return resolution
 
 
 def resolve_payload(session_id: str, payload: Any) -> SessionResolution:

@@ -40,6 +40,26 @@ def test_failed_preparation_leaves_accepting_generation(tmp_path: pathlib.Path) 
     assert current is not None and current["generation"] == "initial"
 
 
+@pytest.mark.parametrize("order", ["before", "after"])
+def test_update_reorders_only_the_pending_candidate_and_never_retires_current(tmp_path: pathlib.Path, order: str) -> None:
+    registry = GenerationRegistry(tmp_path)
+    pending = registry.reserve("develop", tmp_path / "develop", "2.340.0.11109")
+    registry.reserve("master", tmp_path / "master", "2.340.0")
+    first = registry.publish("master", endpoint="master", process="master")
+    if order == "before":
+        assert registry.reserve("develop", tmp_path / "develop", pending["version"]) == first
+    candidate = registry.reserve("develop", tmp_path / "develop", pending["version"], for_update=True)
+    assert candidate["epoch"] > first["epoch"] > pending["epoch"]
+    assert registry.current() == first
+    if order == "after":
+        assert registry.reserve("master", tmp_path / "master", first["version"]) == first
+    accepted = registry.publish("develop", endpoint="develop", process="develop")
+    assert accepted["generation"] == "develop"
+    assert registry.reserve("master", tmp_path / "master", first["version"]) == accepted
+    with pytest.raises(ValueError, match="古い版"):
+        registry.reserve("master", tmp_path / "master", first["version"], for_update=True)
+
+
 def _published(tmp_path: pathlib.Path) -> GenerationRegistry:
     registry = GenerationRegistry(tmp_path)
     for name, version in (("old", "1.0.0"), ("new", "1.0.1")):

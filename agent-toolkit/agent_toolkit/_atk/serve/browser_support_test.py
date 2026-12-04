@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections.abc import AsyncGenerator, Generator, Iterable
+from collections.abc import AsyncGenerator, Callable, Generator, Iterable
 from pathlib import Path
 from typing import Any, cast
 
@@ -157,8 +157,8 @@ class _BrowserOperations(wi_operations.Operations):
     def sync(self) -> bool:
         return True
 
-    def background_sync(self) -> bool:
-        return False
+    def background_sync(self, begin: Callable[[], bool]) -> bool | None:
+        return False if begin() else None
 
     def user_comment(self, state: str, filename: str, comment: str, expected_content: str) -> bool:
         self.user_comment_calls += 1

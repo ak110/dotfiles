@@ -3,17 +3,18 @@ from __future__ import annotations
 # pylint: disable=protected-access
 import pathlib
 import threading
+import time
 from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import service_forward
+from agent_toolkit._agents_server import service_forward_link, service_rpc, service_transport
 from agent_toolkit._common import runtime_environment
 
 
 @pytest.fixture
 def delivery(monkeypatch: pytest.MonkeyPatch):
-    bridge = service_forward._Forwarder(runtime_environment.CallerContext({}, pathlib.Path.cwd()))
+    bridge = service_forward_link.Forwarder(runtime_environment.CallerContext({}, pathlib.Path.cwd()))
     peer = object()
     bridge.peer = peer
     bridge.target = {"generation": "G1", "process": "123:owner", "endpoint": "unused"}
@@ -50,16 +51,16 @@ def delivery(monkeypatch: pytest.MonkeyPatch):
             except StopIteration:
                 raise EOFError from None
 
-        monkeypatch.setattr(service_forward.service_transport, "receive", next_message)
+        monkeypatch.setattr(service_transport, "receive", next_message)
         with pytest.raises(EOFError):
             bridge.receive(peer)
 
-    monkeypatch.setattr(service_forward, "_STALL_SECONDS", 0.04)
-    monkeypatch.setattr(service_forward, "_probe", probe)
-    monkeypatch.setattr(service_forward.service_rpc, "request_sync", _ping_without_reply)
+    monkeypatch.setattr(service_forward_link, "_STALL_SECONDS", 0.04)
+    monkeypatch.setattr(service_forward_link, "_probe", probe)
+    monkeypatch.setattr(service_rpc, "request_sync", _ping_without_reply)
     monkeypatch.setattr(bridge, "output", output)
-    monkeypatch.setattr(service_forward.service_transport, "send", lambda _peer, message: sent.append(message))
-    monkeypatch.setattr(service_forward.service_transport, "disconnect", lambda _peer: None)
+    monkeypatch.setattr(service_transport, "send", lambda _peer, message: sent.append(message))
+    monkeypatch.setattr(service_transport, "disconnect", lambda _peer: None)
     bridge.watchdog.start()
     try:
         yield bridge, send, receive, sent, received, failed_probe, generic_error, delivery_reply
@@ -113,7 +114,7 @@ def test_send_message_deadline_does_not_wait_for_a_probe_of_another_operation(mo
         assert release.wait(4)
         return "TimeoutError: 応答なし"
 
-    monkeypatch.setattr(service_forward, "_probe", slow_probe)
+    monkeypatch.setattr(service_forward_link, "_probe", slow_probe)
     send("show", 2, timeout=3)
     try:
         assert probed.wait(2)
@@ -133,18 +134,18 @@ def test_send_message_deadline_does_not_wait_for_a_stuck_delivery_ping(
 ) -> None:
     bridge, send, _, sent, observed, _, _, delivery_reply = delivery
     probed, release = threading.Event(), threading.Event()
-    monkeypatch.setattr(service_forward, "_STALL_SECONDS", 30.0)
+    monkeypatch.setattr(service_forward_link, "_STALL_SECONDS", 30.0)
 
     def blocked_ping(_target: dict, operation: str, _arguments: dict, *, timeout: float) -> None:
         assert operation == "ping" and 0 < timeout <= 0.25
         probed.set()
         assert release.wait(4)
 
-    monkeypatch.setattr(service_forward.service_rpc, "request_sync", blocked_ping)
+    monkeypatch.setattr(service_rpc, "request_sync", blocked_ping)
     try:
         send("send_message", 1, timeout=0.5)
         if prior_ping_succeeded:
-            bridge._peer_health.observe(service_forward.time.monotonic(), True)
+            bridge._peer_health.observe(time.monotonic(), True)
         assert probed.wait(2)
         assert delivery_reply.wait(2)
         assert not release.is_set()
@@ -155,8 +156,8 @@ def test_send_message_deadline_does_not_wait_for_a_stuck_delivery_ping(
 
 def test_newer_failed_ping_invalidates_a_successful_delivery_ping(monkeypatch, delivery) -> None:
     bridge, send, receive, sent, observed, _, ordinary_reply, delivery_reply = delivery
-    monkeypatch.setattr(service_forward, "_STALL_SECONDS", 10.0)
-    monkeypatch.setattr(service_forward.service_rpc, "request_sync", lambda *args, **kwargs: {})
+    monkeypatch.setattr(service_forward_link, "_STALL_SECONDS", 10.0)
+    monkeypatch.setattr(service_rpc, "request_sync", lambda *args, **kwargs: {})
     send("send_message", 1, timeout=0.5)
     deadline = bridge.delivery_deadlines[1]
     deadline._probe.cancel()
@@ -178,8 +179,8 @@ def test_newer_failed_ping_invalidates_a_successful_delivery_ping(monkeypatch, d
 
 def test_monitor_can_end_a_previously_healthy_request_without_other_operations(monkeypatch, delivery) -> None:
     bridge, send, _, sent, observed, _, _, delivery_reply = delivery
-    monkeypatch.setattr(service_forward, "_STALL_SECONDS", 10.0)
-    monkeypatch.setattr(service_forward.service_rpc, "request_sync", lambda *args, **kwargs: {})
+    monkeypatch.setattr(service_forward_link, "_STALL_SECONDS", 10.0)
+    monkeypatch.setattr(service_rpc, "request_sync", lambda *args, **kwargs: {})
     send("send_message", 1, timeout=30)
     deadline = bridge.delivery_deadlines[1]
     deadline.cancel()
@@ -202,7 +203,7 @@ def test_peer_health_ignores_stale_probe_results(delivery, newest: bool) -> None
     bridge, send, _, _, _, _, _, _ = delivery
     send("send_message", 1, timeout=30)
     deadline = bridge.delivery_deadlines[1]
-    probe = service_forward.time.monotonic()
+    probe = time.monotonic()
     previous = bridge._peer_health
     previous.observe(probe + 1, newest)
     previous.observe(probe, not newest)
@@ -256,7 +257,7 @@ def test_disconnect_keeps_the_existing_unresolved_path_and_a_stale_timer_cannot_
 @pytest.mark.parametrize("outcome", ["未配送", "後処理未確定"], ids=["admission-timeout", "post-delivery-timeout"])
 def test_healthy_ping_leaves_the_service_in_charge_of_its_timeout(monkeypatch, delivery, outcome: str) -> None:
     bridge, send, receive, sent, observed, _, _, _ = delivery
-    monkeypatch.setattr(service_forward.service_rpc, "request_sync", lambda *args, **kwargs: {})
+    monkeypatch.setattr(service_rpc, "request_sync", lambda *args, **kwargs: {})
     send("send_message", 1, timeout=30)
     deadline = bridge.delivery_deadlines[1]
     deadline._check_service(bridge.target)
@@ -287,7 +288,7 @@ def test_delivery_settles_while_later_send_is_blocked(monkeypatch, delivery, sta
             blocked.set()
             assert release.wait(4)
 
-    monkeypatch.setattr(service_forward.service_transport, "send", send_frame)
+    monkeypatch.setattr(service_transport, "send", send_frame)
 
     def dispatch() -> None:
         if startup:

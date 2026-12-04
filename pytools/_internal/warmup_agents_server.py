@@ -19,9 +19,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from agent_toolkit._agents_server import service_forward, service_transport
+from agent_toolkit._agents_server import service_forward, service_rpc, service_transport
+from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk import config_settings
-from agent_toolkit._common import dotfiles_mode, process_tree, runtime_environment, service_distribution, windows_security
+from agent_toolkit._common import (
+    agents_generation_index,
+    dotfiles_mode,
+    process_tree,
+    runtime_environment,
+    service_distribution,
+    windows_security,
+)
 from agent_toolkit._git import command as git
 
 from pytools._internal import (
@@ -188,32 +196,47 @@ async def _check_targets(
     *,
     skip_startup: str | None = None,
 ) -> list[tuple[plugin_warmup.CommandOutcome, _StartupOutcome | None] | BaseException]:
-    """独立rootの依存確認を並列に進め、MCP起動確認は1件ずつ行い、1rootの失敗でも全対象を回収する。
+    """独立rootの依存確認を並列に進め、MCP起動確認は1件ずつ行い、1rootの失敗でも全対象を回収する。  pyfltr: allow-comment
 
-    起動確認は管理サービスの世代を1件ずつ公開する。同じ世代の転送側は1つの管理サービスを共有するため、
-    並列に進めると、ある確認の候補の世代を別の確認が先に公開する。
+    通常受付へ公開するのは、対象のうち最も新しい版（同じ版では最初の配布先）だけ。
+    ほかの配布先は隔離領域で起動を確かめ、同じ更新の途中で通常受付を別系統へ切り替えない。
     `skip_startup`を指定すると起動確認を行わず、その理由を確認結果として返す。
     """
     dependencies = await asyncio.gather(
         *(plugin_warmup.check_command([*command, "--check-dependencies"]) for command in commands), return_exceptions=True
     )
-    outcomes: list[tuple[plugin_warmup.CommandOutcome, _StartupOutcome | None] | BaseException] = []
-    for command, dependency in zip(commands, dependencies, strict=True):
+    try:
+        shared_root = _shared_target(commands) if skip_startup is None else None
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        return [error] * len(commands)
+    outcomes: dict[int, tuple[plugin_warmup.CommandOutcome, _StartupOutcome | None] | BaseException] = {}
+    order = sorted(range(len(commands)), key=lambda index: _service_root(commands[index]) != shared_root)
+    shared_ok = False
+    for index in order:
+        command, dependency = commands[index], dependencies[index]
         if isinstance(dependency, BaseException):
-            outcomes.append(dependency)
+            outcomes[index] = dependency
         elif not dependency.ok:
-            outcomes.append((dependency, None))
+            outcomes[index] = (dependency, None)
         elif skip_startup is not None:
-            outcomes.append((dependency, _StartupOutcome(True, skip_startup)))
+            outcomes[index] = (dependency, _StartupOutcome(True, skip_startup))
         else:
             try:
-                outcomes.append((dependency, await _check_startup(command)))
+                root = _service_root(command)
+                startup = (
+                    await _check_startup(command)
+                    if root is None or root == shared_root
+                    else await _check_startup(command, publish_shared=False, permit_alias=shared_ok)
+                )
+                if shared_root is not None and root == shared_root:
+                    shared_ok = startup.ok
+                outcomes[index] = (dependency, startup)
             except process_tree.ReclaimError as error:
-                outcomes.append(error)
-    return outcomes
+                outcomes[index] = error
+    return [outcomes[index] for index in range(len(commands))]
 
 
-async def _check_startup(command: Sequence[str]) -> _StartupOutcome:
+async def _check_startup(command: Sequence[str], *, publish_shared: bool = True, permit_alias: bool = False) -> _StartupOutcome:
     """準備済みの公開stdioへ接続してホストの起動上限内にツール一覧を得てから、管理サービスの世代を公開する。
 
     常駐する管理サービスは、確認用の接続より先に、MCP SDKが所有しない子プロセスから公開を保留して起動する。
@@ -243,7 +266,12 @@ async def _check_startup(command: Sequence[str]) -> _StartupOutcome:
             if root is not None:
                 if environment.get(service_distribution.SCOPE_ENV):
                     raise ValueError("隔離した管理サービスの起動から通常側へ公開できません")
-                approved = service_distribution.identity(root)
+                if publish_shared or permit_alias:
+                    approved = service_distribution.identity(root)
+                if not publish_shared:
+                    environment[service_distribution.SCOPE_ENV] = (
+                        service_distribution.DISTRIBUTION_SCOPE_PREFIX + os.path.normcase(str(root))
+                    )
             parameters = StdioServerParameters(command=command[0], args=list(command[1:]), env=environment)
             remaining = _STARTUP_TIMEOUT
             if root is not None:
@@ -272,12 +300,15 @@ async def _check_startup(command: Sequence[str]) -> _StartupOutcome:
                         if not tools.tools:
                             raise RuntimeError("MCPの公開ツールが0件")
                         phase = "close"
-            if root is not None:
+            if root is not None and publish_shared:
                 phase = "publish"
                 caller = runtime_environment.CallerContext(environment, Path.cwd())
                 await asyncio.to_thread(
                     service_forward.publish_service, caller, root, timeout=_STARTUP_TIMEOUT, approved=approved
                 )
+            elif root is not None and approved is not None:
+                phase = "distribution-alias"
+                await asyncio.to_thread(_publish_distribution_alias, root, approved)
         except Exception as exc:  # noqa: BLE001  # 公開transportの例外群とstderrをpost-applyへ伝える。
             output = service_output
             if errors is not None:
@@ -299,7 +330,7 @@ async def _check_startup(command: Sequence[str]) -> _StartupOutcome:
             if isinstance(exc, process_tree.ReclaimError):
                 raise
             return _StartupOutcome(False, message, inherited_job)
-    published = "・管理サービスの公開" if root is not None else ""
+    published = "・管理サービスの公開" if root is not None and publish_shared else ""
     return _StartupOutcome(
         True,
         f"MCPのinitialize・tools/list・終了{published}を確認 ({time.monotonic() - started:.1f}秒): {command[-1]}",
@@ -314,13 +345,60 @@ def _service_root(command: Sequence[str]) -> Path | None:
     return root if (root / "agent_toolkit" / "_agents_server" / "service.py").is_file() else None
 
 
+def _shared_target(commands: Sequence[Sequence[str]]) -> Path | None:
+    roots = [root for command in commands if (root := _service_root(command)) is not None]
+    return max(
+        roots, key=lambda root: agents_generation_index.version_tuple(service_forward.plugin_version(root)), default=None
+    )
+
+
+def _publish_distribution_alias(root: Path, approved: tuple[str, str]) -> None:
+    caller = runtime_environment.CallerContext(os.environ, Path.cwd())
+    directory = service_distribution.normal_namespace(caller)
+    generation, version = service_forward.code_identity(root, directory)
+    current = GenerationRegistry(directory).current()
+    if (
+        current is None
+        or current["generation"] != generation
+        or current["version"] != version
+        or not service_transport.process_alive(current["process"])
+    ):
+        return
+    if service_distribution.identity(root) != approved:
+        raise ValueError("起動確認中に配布物が変化したため、共有受付を使う配布先として登録できません")
+    service_distribution.publish(directory, approved)
+
+
 def _published_targets(commands: Sequence[Sequence[str]]) -> bool:
     caller = runtime_environment.CallerContext(os.environ, Path.cwd())
     directory = service_transport.namespace(caller)
-    return all(
-        (root := _service_root(command)) is None or service_distribution.isolated_scope(directory, root) is None
-        for command in commands
-    )
+    try:
+        expected = _shared_target(commands)
+        if expected is None:
+            return True
+        if service_distribution.isolated_scope(directory, expected) is not None:
+            return False
+        generation, version = service_forward.code_identity(expected, directory)
+        current = GenerationRegistry(directory).current()
+        if not (
+            current is not None
+            and current["generation"] == generation
+            and current["version"] == version
+            and service_transport.process_alive(current["process"])
+            and service_rpc.request_sync(current, "ping", {}, timeout=1.0) == {"generation": generation}
+        ):
+            return False
+        return all(
+            root is None
+            or root == expected
+            or service_forward.plugin_version(root) != version
+            or service_forward.code_identity(root, directory)[0] != generation
+            or service_distribution.isolated_scope(directory, root) is None
+            for command in commands
+            for root in [_service_root(command)]
+        )
+    except OSError, EOFError, ValueError, RuntimeError, TypeError, KeyError:
+        return False
 
 
 def _registered_checkout() -> Path | None:

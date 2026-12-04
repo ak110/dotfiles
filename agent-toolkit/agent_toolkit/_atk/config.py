@@ -285,14 +285,18 @@ def _fast_start_snapshot() -> dict[str, str] | None:
     if previous is None:
         return None
     instant, decision = previous
-    return {
+    if decision.automatic is False:
+        return {"at": instant, "source": "明示指定", "reason": decision.explanation}
+    if decision.automatic is None or decision.source == "legacy":
+        return {"at": instant, "source": "出所の記録なし", "reason": "自動判定かどうかを確認できない"}
+    start = {
         "at": instant,
-        "speed": "高速" if decision.tier == "priority" else "通常",
         "reason": decision.explanation,
-        "source": {"current": "今回確認", "previous": "直前の成功判定", "unavailable": "確認不能", "legacy": "出所の記録なし"}[
-            decision.source
-        ],
+        "source": {"current": "今回確認", "previous": "直前の成功判定", "unavailable": "確認不能"}[decision.source],
     }
+    if decision.source != "unavailable":
+        start["speed"] = "高速" if decision.tier == "priority" else "通常"
+    return start
 
 
 def _auto_fast_report() -> str:
@@ -300,7 +304,8 @@ def _auto_fast_report() -> str:
     if start is None:
         return "Codex自動速度: 起動時判定の記録なし"
     judged_at = display_time.format_display_iso(start["at"])
-    return f"Codex自動速度: 最後の起動時判定 {start['speed']}（{start['source']}） — {judged_at}、{start['reason']}"
+    result = f"{start['speed']}（{start['source']}）" if "speed" in start else start["source"]
+    return f"Codex自動速度: 最後の起動時判定 {result} — {judged_at}、{start['reason']}"
 
 
 def _report_candidate_warnings(warnings: list[tuple[str, str]]) -> None:
@@ -427,6 +432,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
     repositories = settings["repositories"]["effective"]
     return {
         "settings": settings,
+        "codex_fast_start": _fast_start_snapshot(),
         "shared_identity": _shared_settings_identity(shared_path) if shared_path is not None and shared_sync else None,
         "paths": _setting_paths(home),
         "engine_orders": resolved_engine_orders(local=local, shared=shared),

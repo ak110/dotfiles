@@ -212,9 +212,12 @@ async function runAction(host, payload, output, successMessage = "保存しま�
 function filterSettings() {
   const needle = search.value.trim().toLowerCase();
   let count = 0;
-  for (const block of content.querySelectorAll(".settings-row[data-search]")) {
-    block.hidden = Boolean(needle) && !block.dataset.search.includes(needle);
-    if (!block.hidden) count++;
+  for (const block of content.querySelectorAll(".settings-row")) {
+    const summary = block.querySelector(":scope > summary");
+    const label = summary?.querySelector(".settings-row-label") ?? summary;
+    const matches = Boolean(block.dataset.search?.includes(needle) || label?.textContent.toLowerCase().includes(needle));
+    block.toggleAttribute("data-search-excluded", Boolean(needle) && !matches);
+    if (!block.hidden && matches) count++;
   }
   view.showGroup(Boolean(needle));
   document.getElementById("settings-search-clear").hidden = !needle;

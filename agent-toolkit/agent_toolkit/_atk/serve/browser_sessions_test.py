@@ -70,12 +70,23 @@ async def test_mobile_session_keeps_list_visible_after_return_during_fetch(
 async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness: _ScreenHarness, width: int) -> None:
     (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
     prefix = "mcp__agents_server__get_pending_user_"
-    names = [prefix + suffix for suffix in ("messages", "requests")]
+    names = [prefix + suffix for suffix in ("messages", "requests", "results")]
+    long_input = "検索入力" * 100 + "入力の末尾"
+    long_result = "行の結果\n" * 20 + "結果の末尾"
     messages = [
         {"type": "user", "message": {"content": "次の作業を確認"}},
         {
             "type": "assistant",
-            "message": {"content": [{"type": "tool_use", "name": name, "input": {"filter": "pending"}} for name in names]},
+            "message": {
+                "content": [
+                    {"type": "tool_use", "name": name, "input": {"filter": long_input if index == 2 else "pending"}}
+                    for index, name in enumerate(names)
+                ]
+            },
+        },
+        {
+            "type": "user",
+            "message": {"content": [{"type": "tool_result", "content": text} for text in ("完了", long_result)]},
         },
     ]
     for message in messages:
@@ -87,6 +98,33 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
     labels = page.locator("#detail > details.kind-tool_call:not([open]) .event-name")
     await playwright.async_api.expect(labels).to_have_text(names)
+    calls = page.locator("#detail > details.kind-tool_call")
+    if width == 1280:
+        occupied = await calls.evaluate_all(
+            "rows => rows.at(-1).getBoundingClientRect().bottom - rows[0].getBoundingClientRect().top"
+        )
+        assert occupied < 207
+        summary = calls.first.locator("summary")
+        await playwright.async_api.expect(summary.locator(".event-time")).to_be_visible()
+        await playwright.async_api.expect(summary.locator("a.event-link")).to_be_visible()
+        await summary.press("Enter")
+        await playwright.async_api.expect(calls.first).to_have_attribute("open", "")
+        await playwright.async_api.expect(calls.first.locator("pre")).to_contain_text("pending")
+        await playwright.async_api.expect(summary).to_be_focused()
+        await summary.press("Enter")
+        await playwright.async_api.expect(labels).to_have_text(names)
+        results = page.locator("#detail > details.kind-tool_result")
+        await playwright.async_api.expect(results).to_have_count(2)
+        gap = await results.first.evaluate(
+            "row => row.getBoundingClientRect().top - row.previousElementSibling.getBoundingClientRect().bottom"
+        )
+        assert 0 <= gap <= 1
+        for row, content in ((results.first, "完了"), (results.last, long_result), (calls.last, "入力の末尾")):
+            summary = row.locator("summary")
+            await summary.press("Enter")
+            await playwright.async_api.expect(row.locator("pre")).to_contain_text(content)
+            await playwright.async_api.expect(summary).to_be_focused()
+            await summary.press("Enter")
     for label in await labels.all():
         assert await label.evaluate(
             """(label, index) => {

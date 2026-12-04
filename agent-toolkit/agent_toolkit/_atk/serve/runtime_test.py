@@ -3,6 +3,7 @@
 import asyncio
 import pathlib
 import threading
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -24,7 +25,9 @@ async def test_failed_sync_retries_and_clears_error_without_remote_changes(
     def fail() -> bool:
         raise OSError("一時的な通信失敗")
 
-    def retry() -> bool:
+    def retry(begin: Callable[[], bool]) -> bool | None:
+        if not begin():
+            return None
         calls.append("retry")
         if len(calls) == 1:
             raise OSError("一時的な通信失敗")

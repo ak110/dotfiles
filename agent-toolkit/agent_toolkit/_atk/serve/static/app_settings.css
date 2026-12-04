@@ -22,7 +22,7 @@
 #settings-content details.settings-row {
   border-block-start: 1px solid var(--color-border);
 }
-#settings-content details.settings-row[hidden] { display: none; }
+#settings-content details.settings-row:is([hidden], [data-search-excluded]) { display: none; }
 #settings-content details.settings-row > summary {
   display: flex;
   align-items: baseline;

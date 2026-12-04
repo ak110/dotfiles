@@ -200,6 +200,14 @@
   flex-wrap: nowrap;
   white-space: nowrap;
 }
+#screen-sessions .event:is(.kind-tool_call, .kind-tool_result):not([open]) +
+    .event:is(.kind-tool_call, .kind-tool_result):not([open]) { margin-block-start: 0; }
+@media (min-width: 481px) {
+  #screen-sessions .event:is(.kind-tool_call, .kind-tool_result):not([open]) > summary {
+    block-size: var(--control-height);
+    padding-block: 0;
+  }
+}
 #screen-sessions .event:not([open]) > summary .event-kind {
   flex: none;
   white-space: nowrap;

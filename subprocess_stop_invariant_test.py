@@ -13,7 +13,7 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "ensure_service",
     ): "準備失敗時だけ、生成前に作った所有Jobを共通WindowsJob APIで全所属回収する。一般Popenの単独停止ではない",
     (
-        "agent-toolkit/agent_toolkit/_agents_server/service_forward.py",
+        "agent-toolkit/agent_toolkit/_agents_server/service_forward_link.py",
         "stop_discovery",
     ): "標準ライブラリだけの転送側が、子孫を起動しないMCP発見用の子を停止し、Popenの終了待機で回収する",
     (

@@ -15,7 +15,13 @@ import psutil
 import pytest
 from agent_toolkit._agents_server import service_forward, service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._agents_server.service_publication_test import _OWNED, _PARENT, _SESSION, _wait_for_child_file
+from agent_toolkit._agents_server.service_publication_test import (
+    _OWNED,
+    _PARENT,
+    _SESSION,
+    _launch_previous_generation,
+    _wait_for_child_file,
+)
 from agent_toolkit._agents_server.service_publication_test_child import PREVIOUS_GENERATION
 from agent_toolkit._common import delegated_session, plugin_environment, process_tree, service_distribution, windows_job
 from agent_toolkit._common.runtime_environment import CallerContext
@@ -305,8 +311,9 @@ async def test_process_loop_tools_cross_real_deferred_publication(
         ),
     ],
 )
+@pytest.mark.parametrize("overtaken", [False, True])
 def test_published_service_outlives_startup_check(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str], defer: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str], defer: bool, overtaken: bool
 ) -> None:
     """公開した世代は確認用の接続と子の終了後も生存し、次の版が受付を引き継ぐ。  pyfltr: allow-comment
 
@@ -321,8 +328,9 @@ def test_published_service_outlives_startup_check(
     ignore = shutil.ignore_patterns(".venv", "__pycache__", "node_modules", "*_test.py")
     shutil.copytree(_PLUGIN_ROOT, previous_root, ignore=ignore)
     shutil.copytree(previous_root, updated, ignore=ignore)
-    with (updated / "agent_toolkit" / "agents_server_mcp.py").open("a", encoding="utf-8") as script:
-        script.write("# updated\n")
+    if not overtaken:
+        with (updated / "agent_toolkit" / "agents_server_mcp.py").open("a", encoding="utf-8") as script:
+            script.write("# updated\n")
     repo_id = "github.com/ak110/dotfiles"
     config = _warmup.config_settings.config_file_path()
     config.parent.mkdir(parents=True, exist_ok=True)
@@ -343,6 +351,14 @@ def test_published_service_outlives_startup_check(
     monkeypatch.setattr(_warmup.windows_security, "is_elevated_above_user_processes", lambda: False)
     monkeypatch.setattr(_warmup.plugin_warmup, "cleanup_prepared", lambda *_args, **_kwargs: None)
     registry = GenerationRegistry(service_transport.namespace(CallerContext(environment, tmp_path)))
+    if overtaken:
+        for root, version in ((previous_root, "2.340.0"), (updated, "2.340.0.11109")):
+            manifest = root / ".claude-plugin" / "plugin.json"
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            data["version"] = version
+            manifest.write_text(json.dumps(data), encoding="utf-8")
+        pending_generation, pending_version = service_forward.code_identity(updated, registry.directory)
+        registry.reserve(pending_generation, updated, pending_version)
 
     def published(target: pathlib.Path) -> dict:
         outcome = asyncio.run(_CHECK_STARTUP(_launch_command(target)))
@@ -365,6 +381,7 @@ def test_published_service_outlives_startup_check(
             assert not failed[0].ok
             assert "段階=publish" in (failed[0].reason or "") and "現行の受付先" in (failed[0].reason or "")
             assert registry.current() == previous and service_transport.process_alive(previous["process"])
+            assert _warmup.service_distribution.isolated_scope(registry.directory, updated) is not None
         results, _ = post_apply.run([("agents_server", _warmup.run)])
         assert results[0].ok, results[0].reason
         current = registry.current()
@@ -378,6 +395,105 @@ def test_published_service_outlives_startup_check(
             time.sleep(0.1)
     finally:
         _stop_services(registry.directory)
+
+
+@pytest.mark.windows
+@pytest.mark.timeout(100)
+@pytest.mark.cpu_limit(8.0, reason="旧受付と複数の配布物を使い、MCP初期化・公開・当時の公開OIDとの照合を通す。")
+@pytest.mark.asyncio
+async def test_real_deferred_update_retries_the_develop_publication_after_master_takes_over(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    service_environment: dict[str, str],
+) -> None:
+    checkout = git.init_repository(pathlib.Path.home() / "dotfiles")
+    marker = checkout / "libexec" / "update_dotfiles.py"
+    marker.parent.mkdir()
+    marker.touch()
+    master_root = checkout / "agent-toolkit"
+    develop_root = tmp_path / "develop" / "agent-toolkit"
+    codex_root = tmp_path / "codex" / "agent-toolkit"
+    ignore = shutil.ignore_patterns(".venv", "__pycache__", "node_modules", "*_test.py")
+    shutil.copytree(_PLUGIN_ROOT, master_root, ignore=ignore)
+    manifest = master_root / ".claude-plugin" / "plugin.json"
+    base = json.loads(manifest.read_text(encoding="utf-8"))
+    base["version"] = "2.340.0"
+    manifest.write_text(json.dumps(base), encoding="utf-8")
+    oid = git.commit_all(checkout, "同一OIDで配布版を比較する基点")
+    shutil.copytree(master_root, develop_root, ignore=ignore)
+    base["version"] = "2.340.0.1"
+    (develop_root / ".claude-plugin" / "plugin.json").write_text(json.dumps(base), encoding="utf-8")
+    shutil.copytree(develop_root, codex_root, ignore=ignore)
+    (codex_root / "codex-test-distribution.json").write_text("{}", encoding="utf-8")
+    assert service_distribution.identity(develop_root)[1] != service_distribution.identity(codex_root)[1]
+    registry = GenerationRegistry(service_transport.namespace(CallerContext(service_environment, tmp_path)))
+    processes: list[subprocess.Popen] = []
+
+    async def verify_route(route: str, expected: int) -> str:
+        result = await asyncio.to_thread(
+            subprocess.run,
+            [
+                sys.executable,
+                "-m",
+                "agent_toolkit.atk",
+                "serve",
+                "versions",
+                "--published",
+                oid,
+                "--published-branch",
+                route,
+                "--skip-serve",
+            ],
+            cwd=checkout,
+            env=service_environment,
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+            timeout=15,
+        )
+        assert result.returncode == expected, (result.stdout, result.stderr)
+        assert isinstance(result.stdout, str)
+        return result.stdout
+
+    try:
+        old = await _launch_previous_generation(tmp_path, registry.directory, "COMPLETED", processes, mode="hold_turn")
+        await _wait_for_child_file(tmp_path / "turn-held", processes[0])
+        prior = registry.current()
+        failed = await _CHECK_STARTUP(_launch_command(develop_root))
+        assert not failed.ok and "段階=publish" in failed.message and "引継ぎ準備が成立しない" in failed.message
+        assert registry.current() == prior
+        assert service_distribution.isolated_scope(registry.directory, develop_root) is not None
+        assert service_transport.process_alive(old["process"])
+        (tmp_path / "finish-hold").touch()
+        (tmp_path / "finish-turn").touch()
+        master = await _CHECK_STARTUP(_launch_command(master_root))
+        assert master.ok, master.message
+        assert "同じOIDのmaster系統と一致" in await verify_route("develop", 1)
+        commands = [_launch_command(develop_root), _launch_command(codex_root)]
+        outcomes = await _warmup._check_targets(commands)
+        for outcome in outcomes:
+            assert isinstance(outcome, tuple) and outcome[1] is not None and outcome[1].ok, outcome
+        assert "agents_server: 一致" in await verify_route("develop", 0)
+        assert await asyncio.to_thread(processes[0].wait, 20) == 0
+        current = registry.current()
+        assert current is not None and current["version"] == "2.340.0.1"
+        assert _warmup._published_targets(commands)
+        for root in (develop_root, codex_root):
+            result = await _show_on_reconnect(root, {**service_environment, "CODEX_THREAD_ID": _PARENT}, tmp_path)
+            assert not result.is_error and result.structured_content is not None, result
+            assert result.structured_content["session_id"] == _SESSION
+            assert result.structured_content["queried_server_instance"] == current["server_instance"]
+    finally:
+        for process in processes:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+        _stop_services(registry.directory)
+        _stop_services(
+            service_distribution.scoped_namespace(
+                registry.directory, service_distribution.DISTRIBUTION_SCOPE_PREFIX + os.path.normcase(str(codex_root))
+            )
+        )
 
 
 @pytest.mark.windows
