@@ -1,10 +1,13 @@
+import contextlib
+import errno
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 
 import pytest
 
@@ -18,6 +21,7 @@ from agent_toolkit._agents_server import (
     wait_journal,
     wait_output,
 )
+from agent_toolkit._common import file_lock
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
 from agent_toolkit._testing.agents_wait_support import _write_own_status
@@ -52,6 +56,32 @@ def _wait_as(recipient: str, state_root: pathlib.Path, capsys: pytest.CaptureFix
     code = agents_wait.wait_for_result(environment={"CLAUDE_CODE_SESSION_ID": recipient}, state_root=state_root)
     out = capsys.readouterr().out
     return code, [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+
+
+@contextlib.contextmanager
+def _lock_held_by_another_process(lock: pathlib.Path, environment: dict[str, str]) -> Generator[None]:
+    holder = subprocess.Popen(  # noqa: S603
+        [
+            sys.executable,
+            "-c",
+            "import sys, time\n"
+            "from agent_toolkit._common.file_lock import acquire_lock\n"
+            "stream = open(sys.argv[1], 'a+b')\n"
+            "acquire_lock(stream)\n"
+            "print('locked', flush=True)\n"
+            "time.sleep(60)\n",
+            str(lock),
+        ],
+        env=environment,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "locked"
+        yield
+    finally:
+        holder.kill()
+        holder.communicate()
 
 
 def _announced(rows: list[dict], session_id: str) -> int:
@@ -286,33 +316,13 @@ def test_orchestrator_wait_returns_at_the_timeout_while_another_process_holds_a_
         else wait_journal.journal_path("root-session", tmp_path).with_name("journal.jsonl.lock")
     )
     lock.parent.mkdir(parents=True, exist_ok=True)
-    holder = subprocess.Popen(  # noqa: S603
-        [
-            sys.executable,
-            "-c",
-            "import sys, time\n"
-            "from agent_toolkit._common.file_lock import acquire_lock\n"
-            "stream = open(sys.argv[1], 'a+b')\n"
-            "acquire_lock(stream)\n"
-            "print('locked', flush=True)\n"
-            "time.sleep(60)\n",
-            str(lock),
-        ],
-        env=host_environ(),
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        assert holder.stdout is not None and holder.stdout.readline().strip() == "locked"
+    with _lock_held_by_another_process(lock, host_environ()):
         started = time.monotonic()
         with pytest.raises(SystemExit, match="3"):
             atk.main(["wi", "process-loop", "wait", "--timeout", "1"])
         assert 1 <= time.monotonic() - started < 5
         assert "レーンの結果" not in capsys.readouterr().out
         assert original.exists()
-    finally:
-        holder.kill()
-        holder.communicate()
     with pytest.raises(SystemExit, match="0"):
         atk.main(["wi", "process-loop", "wait", "--timeout", "1"])
     assert "レーンの結果" in capsys.readouterr().out
@@ -418,3 +428,129 @@ def test_orchestrator_wait_with_a_quiet_child_returns_at_the_given_timeout(wait_
     elapsed = time.monotonic() - started
     assert 1 <= elapsed < 5
     assert '"session_id":"lane","status":"running"' in capsys.readouterr().out
+
+
+_CRASH_AFTER_JOURNAL = """
+import os, pathlib, sys
+from agent_toolkit import atk
+from agent_toolkit._agents_server import wait_journal
+from agent_toolkit._common import state_paths
+
+state_root = pathlib.Path(sys.argv[1])
+state_paths.state_dir = lambda: state_root
+flush = wait_journal.Writer.flush
+
+
+def flush_then_stop(self):
+    flush(self)
+    os._exit(9)
+
+
+wait_journal.Writer.flush = flush_then_stop
+atk.main(sys.argv[2:])
+"""
+
+
+def _delivered_text(stdout: str) -> str:
+    """呼び出し元へ届いた出力と、出力が参照するファイルの内容をつなげて返す。  pyfltr: allow-comment"""
+    referenced = [
+        pathlib.Path(token).read_text(encoding="utf-8")
+        for token in re.findall(r"/[^\s\"'`（）、。]+", stdout)
+        if pathlib.Path(token).is_file()
+    ]
+    return "\n".join([stdout, *referenced])
+
+
+@pytest.mark.parametrize("command", [["agents", "wait"], ["wi", "process-loop", "wait", "--timeout", "1"]])
+@pytest.mark.parametrize("kind", ["result", "notice"])
+def test_cli_wait_stopped_right_after_the_journal_has_already_delivered_the_row(wait_environment, tmp_path, command, kind):
+    """エージェント環境のCLIが記録の確定直後に止まっても、案内の行は既に呼び出し元の標準出力へ届いている。
+
+    `atk`の自動保存が標準出力を受け取って終了時に書く形では、ここで止まると記録だけが残り案内を失う。  pyfltr: allow-comment
+    """
+    _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
+    if kind == "result":
+        original = _publish(wait_environment, "session-1", agent_message="届くべき本文")
+    else:
+        notices = wait_environment.parent / "notices"
+        notices.mkdir(parents=True)
+        original = notices / "session-1.20261205T000000000000.0123456789abcdef.json"
+        original.write_text(
+            json.dumps(
+                {"version": 1, "session_id": "session-1", "sent_at": "2026-12-05T00:00:00+00:00", "body": "届くべき本文"}
+            ),
+            encoding="utf-8",
+        )
+    environment = {
+        **os.environ,
+        "CLAUDECODE": "1",
+        "CLAUDE_CODE_SESSION_ID": "root-session",
+        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": "root-session",
+    }
+    completed = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", _CRASH_AFTER_JOURNAL, str(tmp_path), *command],
+        env=environment,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    assert completed.returncode == 9, completed.stderr
+    assert len(wait_journal.entries(wait_journal.journal_path("root-session", tmp_path))) == 1
+    assert "session-1" in completed.stdout
+    assert "届くべき本文" in _delivered_text(completed.stdout)
+    assert original.exists()
+
+
+def test_windows_lock_contention_on_a_result_keeps_it_for_the_next_wait(wait_environment, monkeypatch, capsys):
+    """Windowsの非ブロック取得は競合をEACCESで返す。
+
+    期限付きの取得はこれも打ち切りとして扱い、原本を残す。  pyfltr: allow-comment
+    """
+    _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
+    original = _publish(wait_environment, "session-1")
+    acquire = file_lock._acquire_lock_impl
+
+    def windows_contention(stream, *, blocking):
+        if not blocking and pathlib.Path(stream.name).name == ".session-1.claim.lock":
+            raise PermissionError(errno.EACCES, "Permission denied")
+        acquire(stream, blocking=blocking)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(file_lock, "_acquire_lock_impl", windows_contention)
+        code, rows = _wait(capsys)
+    assert code == 3
+    assert [row["status"] for row in rows] == ["running"]
+    assert original.exists()
+
+    code, rows = _wait(capsys)
+    assert code == 0
+    assert _announced(rows, "session-1") == 1
+
+
+def test_a_locked_journal_of_another_root_does_not_hold_back_free_results(wait_environment, tmp_path, host_environ, capsys):
+    """移譲で引き取った別rootの記録のロックを別プロセスが持つ間も、
+
+    自分のrootの結果はその待機で案内する。  pyfltr: allow-comment
+    """
+    _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
+    own = _publish(wait_environment, "session-1", agent_message="空いている側の本文")
+    moved = _publish(shared_layout.results_directory("former-root", tmp_path), "child", agent_message="競合する側の本文")
+    delegation_ownership.move(
+        "child", previous="former-root", successor="root-session", source=("former-root", "root.json"), root=tmp_path
+    )
+    lock = wait_journal.journal_path("former-root", tmp_path).with_name("journal.jsonl.lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with _lock_held_by_another_process(lock, host_environ()):
+        code, rows = _wait(capsys)
+        assert code == 0
+        assert [(row["session_id"], row["status"]) for row in rows] == [("session-1", "completed")]
+        assert not own.exists()
+        assert moved.exists()
+
+    code, rows = _wait(capsys)
+    assert code == 0
+    assert _announced(rows, "child") == 1
+    assert not moved.exists()

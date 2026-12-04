@@ -50,6 +50,8 @@ lazy from agent_toolkit._agents_server import agents_wait_changes
 _LOG = logging.getLogger("agent-toolkit.agents-server.wait")
 _POLL_SCHEDULE = ((30.0, 1.0), (120.0, 2.0))
 _POLL_MAX_SECONDS = 5.0
+_LOCK_WAIT_SECONDS = 0.5
+"""1回の確認で結果と記録のロックを待つ上限。取れないものは次の確認へ回す。  pyfltr: allow-comment"""
 
 
 class WaitInterrupt(Protocol):
@@ -334,7 +336,9 @@ class _Route:
                 _LOG.info(
                     "wait_target_added session_id=%s origins=%s", session_id, ",".join(sorted(current_origins[session_id]))
                 )
-            outcome = self.collect(ordered_ids, current_origins, transferred, deadline)
+            # 一つのロックの競合で他のsession・rootの案内を待機上限まで止めない。  # pyfltr: allow-comment
+            lock_deadline = min(deadline, time.monotonic() + _LOCK_WAIT_SECONDS)
+            outcome = self.collect(ordered_ids, current_origins, transferred, lock_deadline)
             if outcome is not None:
                 return outcome
             now = time.monotonic()
@@ -562,46 +566,47 @@ class _Route:
         return result
 
     def announce(self, collected: list[_Collected], ordered_ids: list[str], deadline: float) -> int | None:
-        """記録のロックの下で、所有を確かめて未案内の行を出力してから鍵を記録し、ロックの外で原本を消す。  pyfltr: allow-comment
+        """rootごとの記録のロックの下で、所有を確かめて未案内の行を出力してから鍵を記録し、原本を消す。  pyfltr: allow-comment
 
         出力を記録より先にするため、出力の後・記録の前に止まった項目は次の待機が案内し直す（重複はこの場合に限る）。
         読んだ後に移譲された子の項目は案内せず、原本を後任の待機に残す。
-        案内する行が無ければ`None`を返して待機を続ける。期限までにロックを取れない場合も同じ。
+        `deadline`までにロックを取れないrootの項目は案内せず、原本を次の確認へ残す。取れたrootの項目はこの回で案内する。
+        案内する行が無ければ`None`を返して待機を続ける。
         """
         delivered: list[tuple[_Collected, dict[str, Any], pathlib.Path, int]] = []
         settled: list[_Collected] = []
-        everything: list[dict[str, Any]] = []
-        try:
-            with ExitStack() as locks:
-                writers = {
-                    root: wait_journal.Writer(
-                        locks.enter_context(wait_journal.locked(root, self.state_root, deadline=deadline))
+        with ExitStack() as locks:
+            writers: dict[str, wait_journal.Writer] = {}
+            for root in sorted({item.root for item in collected}):
+                try:
+                    path = locks.enter_context(wait_journal.locked(root, self.state_root, deadline=deadline))
+                except wait_journal.Busy:
+                    _LOG.info("wait_journal_lock_busy root=%s", root)
+                    continue
+                writers[root] = wait_journal.Writer(path)
+            fresh: list[_Collected] = []
+            for item in collected:
+                if (writer := writers.get(item.root)) is None:
+                    continue
+                if writer.announced(item.keys):
+                    settled.append(item)
+                elif wait_origins.may_collect(item.row["session_id"], self.recipient, self.state_root):
+                    fresh.append(item)
+            if fresh:
+                rows = [item.row for item in fresh]
+                self._add_first_review_reply_actions(rows, [writers[item.root].path for item in fresh])
+                reminders = continuation_wait.continuation_notices(self.recipient, set(ordered_ids), self.state_root)
+                everything = [*rows, *reminders]
+                continuation_wait.add_integration_queue_actions(everything, self.recipient, self.state_root)
+                for item, row in zip(fresh, everything[: len(rows)], strict=True):
+                    writer = writers[item.root]
+                    delivered.append(
+                        (item, row, writer.path, writer.add(item.keys, self._journal_row(row), recipient=self.recipient))
                     )
-                    for root in sorted({item.root for item in collected})
-                }
-                fresh: list[_Collected] = []
-                for item in collected:
-                    if writers[item.root].announced(item.keys):
-                        settled.append(item)
-                    elif wait_origins.may_collect(item.row["session_id"], self.recipient, self.state_root):
-                        fresh.append(item)
-                if fresh:
-                    rows = [item.row for item in fresh]
-                    self._add_first_review_reply_actions(rows, [writers[item.root].path for item in fresh])
-                    reminders = continuation_wait.continuation_notices(self.recipient, set(ordered_ids), self.state_root)
-                    everything = [*rows, *reminders]
-                    continuation_wait.add_integration_queue_actions(everything, self.recipient, self.state_root)
-                    for item, row in zip(fresh, everything[: len(rows)], strict=True):
-                        writer = writers[item.root]
-                        delivered.append(
-                            (item, row, writer.path, writer.add(item.keys, self._journal_row(row), recipient=self.recipient))
-                        )
-                    wait_output.print_rows(everything)
-                    for writer in writers.values():
-                        writer.flush()
-        except wait_journal.Busy:
-            _LOG.info("wait_journal_lock_busy roots=%s", ",".join(sorted({item.root for item in collected})))
-            return None
+                # 標準出力は自動保存を経ずに呼び出し元へ届く。書けた後にだけ記録する。  # pyfltr: allow-comment
+                wait_output.print_rows(everything)
+                for writer in writers.values():
+                    writer.flush()
         wait_body_observation.remember_delivery(
             self.recipient,
             {

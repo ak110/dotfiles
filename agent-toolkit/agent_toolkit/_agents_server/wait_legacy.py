@@ -6,6 +6,8 @@
 案内済み（`foreground-delivered`・`consumed`）のrunでも、出力の行に無いsessionの原本は戻す。
 旧版は移譲済みの子の行を出力から除いて退避物を後任用に残したため、それらは案内されていない。
 `handoff-results/`の未受領（`received: false`）の結果も戻す。
+runか戻す候補の退避物が在るのに読めない（権限、I/O、解釈の失敗）場合は、そのrunを移さずに原本を全て残し、次回の移行で再試行する。
+移行先へ書けた後にだけrunと退避物を消す。旧版の移譲の受領記録（`results/handoff-receipts/`）は新版が読まないため消す。
 案内済みの行は、本文の受領と進捗の受領の証拠を引き継ぐため、runの所在（`legacy_run`）を添えて案内の記録へ写す。
 旧版の証拠はrunのパスを参照し、`journal_reference`がそれを記録の行へ読み替える。
 移譲された子の原本は移譲前の経路（後任の待機が読む待ち行列）へ戻すため、旧版の`wait_stashes`列は読まない。
@@ -16,8 +18,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
+import os
 import pathlib
 import shutil
 import sqlite3
@@ -30,6 +34,8 @@ from agent_toolkit._common.file_lock import acquire_lock, release_lock
 
 _DELIVERED = frozenset({"foreground-delivered", "consumed"})
 _LEGACY_RUN_KEY = "legacy_run"
+_HANDOFF_RECEIPTS = "handoff-receipts"
+"""旧版の移譲の受領記録（`results/handoff-receipts/<session>.json`）。新版は読まないため移行で消す。  pyfltr: allow-comment"""
 
 
 def migrate(state_root: pathlib.Path | None = None, *, deadline: float | None = None) -> None:
@@ -60,6 +66,8 @@ def migrate(state_root: pathlib.Path | None = None, *, deadline: float | None = 
                     release_lock(lock)
         except OSError as error:
             _LOG.warning("旧形式の待機runを移せない: path=%s error=%s。権限を確認して次の待機で再試行する", directory, error)
+    for receipts in base.glob(f"*/results/{_HANDOFF_RECEIPTS}"):
+        shutil.rmtree(receipts, ignore_errors=True)
 
 
 def undelivered(path: pathlib.Path) -> bool:
@@ -97,22 +105,93 @@ def _marker(run_path: pathlib.Path) -> str:
     return f"{run_path.parent.name}/{run_path.name}"
 
 
+@dataclasses.dataclass(frozen=True)
+class _Run:
+    """移行前に全て読み終えた1つの待機runと退避物。読めた後にだけ書き込みと削除へ進む。  pyfltr: allow-comment"""
+
+    run: dict[str, Any]
+    rows: list[dict[str, Any]]
+    results: list[tuple[str, dict[str, Any]]]
+    notices: list[tuple[str, str]]
+
+
+class _Unreadable(Exception):
+    """原本が在るのに読めない、または解釈できない。runと退避物は消さずに次回へ残す。  pyfltr: allow-comment"""
+
+
 def _migrate_directory(
     directory: pathlib.Path, root: str, writer: str, state_root: pathlib.Path | None, deadline: float | None
 ) -> None:
     for run_path in sorted(directory.glob("*.json")):
         stash = run_path.with_suffix("")
-        run = _read(run_path)
-        if run_path.name != "current.json" and isinstance(run, dict):
-            announced: set[str] = set()
-            if run.get("status") in _DELIVERED:
-                rows = _output_rows(run)
-                _record_delivered(root, run_path, run, rows, state_root, deadline)
-                announced = {row["session_id"] for row in rows}
-            _requeue(stash, root, writer, state_root, deadline, announced)
+        if run_path.name != "current.json":
+            try:
+                loaded = _load_run(run_path, stash)
+            except _Unreadable as error:
+                _LOG.warning(
+                    "旧形式の待機runを読めないため原本を保持した: %s。権限と内容を確認する。次の待機で移行を再試行する", error
+                )
+                continue
+            if loaded is None:
+                continue
+            if loaded.run.get("status") in _DELIVERED:
+                _record_delivered(root, run_path, loaded.run, loaded.rows, state_root, deadline)
+            _requeue(loaded, root, writer, state_root, deadline)
         shutil.rmtree(stash, ignore_errors=True)
         run_path.unlink(missing_ok=True)
     shutil.rmtree(directory / "api-retry-notices", ignore_errors=True)
+
+
+def _load_run(run_path: pathlib.Path, stash: pathlib.Path) -> _Run | None:
+    """runと、退避物のうち戻す候補を全て読む。runが既に無ければ`None`を返す。読めない原本があれば`_Unreadable`を送出する。
+
+    案内済みのrunの出力の行にあるsessionの結果は読まない（移行先へ戻さない）。  pyfltr: allow-comment
+    """
+    run = _load(run_path)
+    if run is None:
+        return None
+    if not isinstance(run, dict):
+        raise _Unreadable(f"{run_path}: 最上位が辞書ではない")
+    rows = _output_rows(run) if run.get("status") in _DELIVERED else []
+    announced = {row["session_id"] for row in rows}
+    results: list[tuple[str, dict[str, Any]]] = []
+    notices: list[tuple[str, str]] = []
+    for path in _stash_files(stash):
+        kind = path.relative_to(stash).parts[0]
+        if kind == "results" and path.parent == stash / "results" and path.stem not in announced:
+            if isinstance(payload := _load_dict(path), dict):
+                results.append((path.stem, payload))
+        elif kind == "handoff-results" and path.parent == stash / "handoff-results":
+            snapshot = _load_dict(path)
+            results.extend(
+                (path.stem, entry["payload"])
+                for entry in (snapshot or {}).values()
+                if isinstance(entry, dict) and entry.get("received") is False and isinstance(entry.get("payload"), dict)
+            )
+        elif kind == "notices" and path.name.partition(".")[0] not in announced:
+            try:
+                notices.append((path.name, path.read_text(encoding="utf-8")))
+            except FileNotFoundError:
+                continue
+            except (OSError, UnicodeError) as error:
+                raise _Unreadable(f"{path}: {error}") from error
+    return _Run(run, rows, results, notices)
+
+
+def _stash_files(stash: pathlib.Path) -> list[pathlib.Path]:
+    """退避物の`*.json`を全て返す。一覧を読めないディレクトリがあれば`_Unreadable`を送出する。  pyfltr: allow-comment"""
+    if not stash.is_dir():
+        return []
+
+    def fail(error: OSError) -> None:
+        raise _Unreadable(f"{error.filename}: {error}") from error
+
+    return sorted(
+        pathlib.Path(directory, name)
+        for directory, _subdirectories, names in os.walk(stash, onerror=fail)
+        for name in names
+        if name.endswith(".json")
+    )
 
 
 def _output_rows(run: dict[str, Any]) -> list[dict[str, Any]]:
@@ -139,12 +218,19 @@ def _record_delivered(
     state_root: pathlib.Path | None,
     deadline: float | None,
 ) -> None:
+    marker = _marker(run_path)
+    if any(
+        entry["row"].get(_LEGACY_RUN_KEY) == marker
+        for entry in wait_journal.entries(wait_journal.journal_path(root, state_root))
+    ):
+        # 前回の移行が写した後、原本を消す前に止まった。写し直さない。  # pyfltr: allow-comment
+        return
     recorded_turns = run.get("result_turns")
     turns: dict[str, Any] = recorded_turns if isinstance(recorded_turns, dict) else {}
     items = []
     for row in rows:
         session_id = row["session_id"]
-        recorded: dict[str, Any] = {"session_id": session_id, _LEGACY_RUN_KEY: _marker(run_path)}
+        recorded: dict[str, Any] = {"session_id": session_id, _LEGACY_RUN_KEY: marker}
         for key in ("status", "agent_message_path", wait_journal.SAVED_BODY_RECEIPT_KEY):
             if key in row:
                 recorded[key] = row[key]
@@ -170,60 +256,67 @@ def _record_delivered(
 
 
 def _requeue(
-    stash: pathlib.Path,
+    loaded: _Run,
     root: str,
     writer: str,
     state_root: pathlib.Path | None,
     deadline: float | None,
-    announced: set[str],
 ) -> None:
-    """退避物のうち未案内のものを待ち行列へ戻す。案内の記録に終了の鍵があるものは戻さない。  pyfltr: allow-comment"""
+    """読んだ退避物を待ち行列へ戻す。案内の記録に終了の鍵があるものは戻さない。  pyfltr: allow-comment"""
     snapshots: dict[str, wait_journal.Snapshot] = {}
 
     def route(session_id: str) -> tuple[str, str]:
         transfer = delegation_ownership.lookup(session_id, state_root)
         return (transfer.source_root, transfer.source_writer) if transfer is not None else (root, writer)
 
-    def requeue_result(session_id: str, payload: dict[str, Any]) -> None:
+    for session_id, payload in loaded.results:
         if not shared_layout.valid_session_id(session_id):
-            return
+            continue
         target_root, target_writer = route(session_id)
         if target_root not in snapshots:
             snapshots[target_root] = wait_journal.read(wait_journal.journal_path(target_root, state_root))
         if wait_journal.end_key(session_id, retained_results.result_end(payload)) in snapshots[target_root]:
-            return
+            continue
         retained_results.requeue_result(
             target_root, session_id, {**payload, "owner_status_file": target_writer}, state_root, deadline=deadline
         )
-
-    for path in sorted((stash / "results").glob("*.json")):
-        if path.stem not in announced and isinstance(payload := _read(path), dict):
-            requeue_result(path.stem, payload)
-    for path in sorted((stash / "handoff-results").glob("*.json")):
-        snapshot = _read(path)
-        for entry in snapshot.values() if isinstance(snapshot, dict) else ():
-            if isinstance(entry, dict) and entry.get("received") is False and isinstance(entry.get("payload"), dict):
-                requeue_result(path.stem, entry["payload"])
-    for path in sorted((stash / "notices").rglob("*.json")):
-        session_id = path.name.partition(".")[0]
-        if session_id in announced or not shared_layout.valid_session_id(session_id):
+    for name, text in loaded.notices:
+        session_id = name.partition(".")[0]
+        if not shared_layout.valid_session_id(session_id):
             continue
-        destination = shared_layout.notices_directory(route(session_id)[0], state_root) / path.name
+        destination = shared_layout.notices_directory(route(session_id)[0], state_root) / name
         if not destination.exists():
             destination.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write(destination, path.read_text(encoding="utf-8"), fsync=True)
+            atomic_write(destination, text, fsync=True)
 
 
 def _status(path: pathlib.Path) -> object:
-    value = _read(path)
+    try:
+        value = _load(path)
+    except _Unreadable:
+        return None
     return value.get("status") if isinstance(value, dict) else None
 
 
-def _read(path: pathlib.Path) -> object:
+def _load(path: pathlib.Path) -> object:
+    """JSONを読む。不在なら`None`を返し、読めないか解釈できなければ`_Unreadable`を送出する。  pyfltr: allow-comment"""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except OSError, UnicodeError, json.JSONDecodeError:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return None
+    except (OSError, UnicodeError) as error:
+        raise _Unreadable(f"{path}: {error}") from error
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as error:
+        raise _Unreadable(f"{path}: {error}") from error
+
+
+def _load_dict(path: pathlib.Path) -> dict[str, Any] | None:
+    value = _load(path)
+    if value is not None and not isinstance(value, dict):
+        raise _Unreadable(f"{path}: 最上位が辞書ではない")
+    return value
 
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.wait")

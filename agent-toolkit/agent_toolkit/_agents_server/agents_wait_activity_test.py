@@ -89,9 +89,10 @@ def test_agents_wait_keeps_waiting_after_stall_threshold(
 ) -> None:
     """停滞候補の診断後も待機を続け、次の周回で終了時の結果を回収する。"""
     _write_own_status(wait_environment, [{"session_id": "session-1", "updated_at": "2000-01-01T00:00:00+00:00"}])
-    monotonic_values = iter((0.0, 1.0, state.STALL_NOTICE_SECONDS + 1.0))
+    last_value = state.STALL_NOTICE_SECONDS + 1.0
+    monotonic_values = iter((0.0, 1.0, last_value))
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: state.STALL_NOTICE_SECONDS + 100.0)
-    monkeypatch.setattr(agents_wait.time, "monotonic", lambda: next(monotonic_values))
+    monkeypatch.setattr(agents_wait.time, "monotonic", lambda: next(monotonic_values, last_value))
 
     monkeypatch.setattr(agents_wait.time, "sleep", _publish_result_on_sleep(wait_environment))
 
@@ -203,8 +204,9 @@ def test_agents_wait_collects_dynamic_target_under_owner_lock(
     """書込主体の単一ロックを保持したまま追加対象を待機集合へ加える。"""
     _write_own_status(wait_environment, [{"session_id": "session-1"}])
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 10.0)
-    monotonic_values = iter((0.0, 0.0, 1.0))
-    monkeypatch.setattr(agents_wait.time, "monotonic", lambda: next(monotonic_values))
+    last_value = 1.0
+    monotonic_values = iter((0.0, 0.0, last_value))
+    monkeypatch.setattr(agents_wait.time, "monotonic", lambda: next(monotonic_values, last_value))
 
     def change_targets(_seconds: float) -> None:
         _write_own_status(wait_environment, [{"session_id": "session-1"}, {"session_id": "session-2"}])

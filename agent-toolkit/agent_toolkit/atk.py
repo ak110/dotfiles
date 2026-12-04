@@ -226,6 +226,17 @@ def _auto_saves_output(args: argparse.Namespace) -> bool:
     return not (args.command == "agents" and args.agents_subcommand == "logs" and getattr(args, "follow", False))
 
 
+def _writes_stdout_directly(args: argparse.Namespace) -> bool:
+    """出力が呼び出し元へ届いた後に状態を確定する待機か。標準出力を受け取らずに直接書く。  pyfltr: allow-comment"""
+    if args.command == "agents":
+        return args.agents_subcommand == "wait"
+    return (
+        args.command == "wi"
+        and args.wi_subcommand == "process-loop"
+        and getattr(args, "process_loop_subcommand", None) == "wait"
+    )
+
+
 @dataclasses.dataclass(frozen=True)
 class _OutputAsFile:
     applies: Callable[[argparse.Namespace], bool]
@@ -418,8 +429,8 @@ def main(
             lambda: _managed_temp.create_output_temp("atk-output"),
             after_save=after_save,
             force_stdout=output_as_file is not None,
-            # waitの要約は自身で境界内に収め、超過分は標準エラーだけ保存する。  # pyfltr: allow-comment
-            direct_stdout=args.command == "agents" and args.agents_subcommand == "wait",
+            # 待機は届いた後に案内を記録するため標準出力を直接書き、超過分は標準エラーだけ保存する。  # pyfltr: allow-comment
+            direct_stdout=_writes_stdout_directly(args),
             discard_directory=_managed_temp.cleanup_managed_temp,
         ):
             main(argv, home=home, now=now, _output_capture_active=True, _saved_show_fields=show_fields)
