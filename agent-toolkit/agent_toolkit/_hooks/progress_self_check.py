@@ -514,15 +514,21 @@ def report_notice(payload: dict) -> str:
 
 def _contract_notice(session_id: str, *, include_corrections: bool) -> str:
     path = work_contract.record_path(session_id)
-    if path is None:
-        return ""
-    try:
-        body = path.read_text(encoding="utf-8")
-    except OSError, UnicodeError:
-        return f"\n未処理の是正は未確認。作業契約を読み直す: {path}\n" if include_corrections else ""
-    warning = work_contract.length_notice(path, body)
-    text = f"\n{warning}" if warning else ""
-    return text + (_corrections_notice(body, path) if include_corrections else "")
+    paths = work_contract.owned_contract_paths(session_id)
+    texts = []
+    for candidate in ([path] if path is not None else []) + sorted(paths - {path}):
+        check_corrections = include_corrections and candidate == path
+        try:
+            body = candidate.read_text(encoding="utf-8")
+        except OSError, UnicodeError:
+            if check_corrections:
+                texts.append(f"\n未処理の是正は未確認。作業契約を読み直す: {path}\n")
+            continue
+        if warning := work_contract.length_notice(candidate, body):
+            texts.append(f"\n{warning}")
+        if check_corrections:
+            texts.append(_corrections_notice(body, candidate))
+    return "".join(texts)
 
 
 def _corrections_notice(body: str, path: pathlib.Path) -> str:

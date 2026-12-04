@@ -253,12 +253,14 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
             pending_notices.append(boundary)
         contract_update = work_contract.delegated_notice(session_id, agent=_agent_id.resolve_hook_agent_id(payload))
         if contract_update:
+            item, revision = contract_update
             pending_notices.append(
                 _llm_notice(
-                    contract_update,
+                    item,
                     tag="warn",
                     removable_cause=True,
                     escalate_on_repeat=False,
+                    repeat_identity=revision,
                 )
             )
         if (

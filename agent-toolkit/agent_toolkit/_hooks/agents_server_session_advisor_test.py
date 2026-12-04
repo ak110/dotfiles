@@ -11,7 +11,7 @@ from agent_toolkit._agents_server import continuation_wait, result_contract
 from agent_toolkit._common import session_registry, session_state, state_paths, task_documents
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.message_format import auto_message
-from agent_toolkit._hooks import agents_server_observations, stop
+from agent_toolkit._hooks import agents_server_observations, notice, stop
 from agent_toolkit._hooks import agents_server_session_advisor as advisor
 from agent_toolkit._testing import fork_runner as _fork_runner
 from agent_toolkit._testing import stop_check_runner as _stop_check_runner
@@ -770,3 +770,32 @@ def test_recovered_results_only_warn_for_child_still_awaiting_reply(monkeypatch:
     decision, body = advisor.evaluate(json.dumps({"session_id": "owner"}))
     assert decision == "notify"
     assert body == "応答待ち: awaiting（返却から 42 秒）"
+
+
+def test_stop_delivers_reply_notice_once_per_return(tmp_path, monkeypatch):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(agents_server_observations, "retained_running_session_ids", lambda *_: [])
+    turn_seq = 1
+    monkeypatch.setattr(advisor, "continuation_wait_snapshot", lambda _: (turn_seq, 42))
+    session_state.update_state(
+        "owner",
+        lambda state: {
+            **state,
+            "agents_server_sessions": {
+                "awaiting": {"owner_agent_id": "main", "pending_observation": False},
+                "discarded": {"owner_agent_id": "main", "pending_observation": False, "kill_requested": True},
+            },
+        },
+    )
+    payload = json.dumps({"session_id": "owner"})
+
+    first = advisor.evaluate(payload)
+    assert first[0] == "notify" and "応答待ち: awaiting（返却から 42 秒）" in first[1]
+    assert "discarded" not in first[1]
+    assert advisor.evaluate(payload) == first
+    notice.record_delivery(first[1])
+    assert advisor.evaluate(payload) == ("approve", "")
+    assert "awaiting" in advisor.compact_wait_notice("owner", "main")
+    assert "awaiting" in (advisor.outstanding_before_completion("owner", "main") or "")
+    turn_seq = 2
+    assert advisor.evaluate(payload) == first
