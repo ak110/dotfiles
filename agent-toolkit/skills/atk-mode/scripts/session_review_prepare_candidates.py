@@ -173,10 +173,35 @@ def _sentences(text: str) -> list[set[str]]:
     return [_ngrams(piece) for piece in map(_normalize_for_similarity, pieces) if len(piece) >= _SIMILAR_MIN_SENTENCE]
 
 
-def _past_wi_sections() -> list[tuple[str, str, str, list[set[str]]]]:
+class _PastIndex:
+    """過去WIの節のn-gramの転置索引。候補ごとの照合は文のn-gramの出現先だけを数え、全節との総当たりをしない。
+
+    pyfltr: allow-comment
+    """
+
+    def __init__(self, records: list[tuple[str, str, str, list[set[str]]]]) -> None:
+        self.records = records
+        self.postings: dict[str, list[tuple[int, int]]] = collections.defaultdict(list)
+        for record_index, (_filename, _state, _title, sections) in enumerate(records):
+            for section_index, grams in enumerate(sections):
+                for gram in grams:
+                    self.postings[gram].append((record_index, section_index))
+
+    def matching_records(self, sentences: list[set[str]]) -> set[int]:
+        matched: set[int] = set()
+        for sentence in sentences:
+            shared: collections.Counter[tuple[int, int]] = collections.Counter()
+            for gram in sentence:
+                shared.update(self.postings.get(gram, ()))
+            threshold = _SIMILAR_RATIO * len(sentence)
+            matched.update(record for (record, _section), count in shared.items() if count >= threshold)
+        return matched
+
+
+def _past_wi_sections() -> _PastIndex:
     root = _uwi_scan.private_notes_root()
     if root is None:
-        return []
+        return _PastIndex([])
     records: list[tuple[str, str, str, list[set[str]]]] = []
     for path in _wi_layout.iter_entry_paths(root):
         try:
@@ -188,25 +213,16 @@ def _past_wi_sections() -> list[tuple[str, str, str, list[set[str]]]]:
         grams = [_ngrams(_normalize_for_similarity(sections[name])) for name in _SIMILAR_SECTIONS if sections.get(name)]
         if grams:
             records.append((path.name, state, _wi_sections.title(text), grams))
-    return records
+    return _PastIndex(records)
 
 
-def _similar_records(
-    text: str, past: list[tuple[str, str, str, list[set[str]]]], *, exclude: str | None
-) -> list[tuple[str, str, str]]:
-    sentences = _sentences(text)
-    matched: list[tuple[str, str, str]] = []
-    for filename, state, title, sections in past:
-        if filename == exclude:
-            continue
-        if any(
-            len(sentence & section) >= _SIMILAR_RATIO * len(sentence)
-            for sentence in sentences
-            for section in sections
-            if sentence
-        ):
-            matched.append((filename, state, title))
-    return sorted(matched)
+def _similar_records(text: str, past: _PastIndex, *, exclude: str | None) -> list[tuple[str, str, str]]:
+    matched = past.matching_records([sentence for sentence in _sentences(text) if sentence])
+    return sorted(
+        (filename, state, title)
+        for filename, state, title, _sections in (past.records[index] for index in matched)
+        if filename != exclude
+    )
 
 
 def _candidates_document(

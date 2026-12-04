@@ -1,22 +1,14 @@
-"""導入処理の横断契約を検証する。"""
+"""単体インストーラーの横断契約を検証する。"""
 
 import os
 import pathlib
 import shutil
-import stat
 import subprocess
 import typing
 
 import pytest
 
-from _test_helpers import (
-    REPO_ROOT,
-    installer_runners,
-    make_command_stubs,
-    read_log_lines,
-    run_installer,
-    serve_repository,
-)
+from _test_helpers import REPO_ROOT, installer_runners, make_command_stubs, read_log_lines, run_installer, serve_repository
 
 
 @pytest.fixture(name="raw_base_url", scope="module")
@@ -25,51 +17,34 @@ def local_raw_base_url() -> typing.Iterator[str]:
 
 
 @pytest.mark.parametrize("kind", installer_runners())
-def test_configures_both_agents_without_deploying_rules(kind: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
+def test_configures_both_agents_with_basics_only(kind: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
     home = tmp_path / "home"
     home.mkdir()
     stub_bin, stub_log = make_command_stubs(tmp_path)
-    legacy_dir = home / ".claude" / "rules" / "agent-basics"
-    legacy_dir.mkdir(parents=True)
-    (legacy_dir / "01-agent.md").write_text("# 旧配布\n", encoding="utf-8")
-    rules_dir = home / ".claude" / "rules" / "agent-toolkit"
-    rules_dir.mkdir(parents=True)
-    (rules_dir / "obsolete.md").write_text("# 旧ファイル\n", encoding="utf-8")
 
     result = run_installer(kind, home, raw_base_url, stub_bin=stub_bin, stub_log=stub_log)
 
-    if kind == "sh":
-        hook_wrapper = home / ".local" / "bin" / "atk-hook"
-        assert hook_wrapper.read_bytes() == (REPO_ROOT / "agent-toolkit" / "scripts" / "atk-hook").read_bytes()
-        assert hook_wrapper.stat().st_mode & stat.S_IXUSR
-    assert not legacy_dir.exists()
-    assert not rules_dir.exists()
     joined = "\n".join(read_log_lines(stub_log))
     expected = [
         "claude plugin marketplace add ak110/dotfiles --scope=user",
         "claude plugin marketplace update ak110-dotfiles",
+        "claude plugin install agent-basics@ak110-dotfiles --scope=user",
+        "claude plugin update agent-basics@ak110-dotfiles --scope=user",
         "codex plugin marketplace add ak110/dotfiles"
         " --sparse .claude-plugin --sparse agent-toolkit --sparse agent-basics --json",
         "codex plugin marketplace upgrade ak110-dotfiles --json",
         "codex plugin add agent-basics@ak110-dotfiles --json",
-        "claude plugin uninstall edit-guardrails@ak110-dotfiles",
-        "claude plugin install agent-toolkit@ak110-dotfiles --scope=user",
-        "claude plugin update agent-toolkit@ak110-dotfiles --scope=user",
-        "codex plugin add agent-toolkit@ak110-dotfiles --json",
-        "uv run --no-cache --no-config --no-project --python 3.15 python",
-        "scripts/launch.py",
-        "agents_server_mcp.py --check-dependencies",
     ]
     last_index = -1
     for command in expected:
         index = joined.find(command, last_index + 1)
         assert index > last_index, f"未呼び出しまたは順序違反: {command!r}\nlog={joined}"
         last_index = index
-    assert joined.count("codex plugin marketplace upgrade ak110-dotfiles --json") == 1
-    assert not any("claude mcp add" in line or "claude mcp remove" in line for line in read_log_lines(stub_log))
-    assert result.stderr.splitlines()[-1] == "codex app-server daemon restart"
-    assert result.stderr.count("Codex pluginを更新しました。") == 1
-    assert "Windows PowerShell 5.1ではコマンドを直接呼ばず" in result.stderr
+    assert "agent-toolkit@" not in joined
+    assert "codex app-server" not in joined
+    assert "Claude Code・Codexのagent-basics設定が完了しました。" in result.stdout
+    assert result.stderr == ""
+    assert not (home / ".local/bin").exists()
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell 5.1の標準エラー処理を検証する")

@@ -37,9 +37,8 @@ _STALE_NEXT_ACTION = (
 # ランチャー本文のテンプレート。dotfiles 作業ツリーの agent-toolkit を直接参照し、
 # Claude Code のプラグインキャッシュ配置を前提とせず解決先を1点に定める。
 # uv は systemd user service の PATH に存在しないため、導入時に解決した絶対パスを埋め込む。
-# ~/.local/bin/atk は install-claude.sh がagent-toolkit単体のユーザー向けに生成するラッパーで
-# 内容が競合するため、本モジュールはサービス専用の別名を用いる。
-# dotfiles ホストでは post_apply の旧配布物削除が ~/.local/bin/atk を除去する。
+# ~/.local/bin/atk は旧 install-claude.sh が生成したラッパーで内容が競合したため、本モジュールは
+# サービス専用の別名を用いる。dotfiles ホストでは post_apply の旧配布物削除が ~/.local/bin/atk を除去する。
 _LAUNCHER_TEMPLATE = """#!/bin/sh
 set -eu
 exec "{uv}" run --no-cache --no-config --no-project --python 3.15 python \\

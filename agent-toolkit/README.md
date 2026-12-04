@@ -8,14 +8,15 @@
 agent-toolkitは認可・WI・委譲・セッション管理・完了報告を担当し、agent-basicsはコード・設計・テスト・レビュー・文章の品質基準を担当する。
 Claude Codeでは同じマーケットプレイスのagent-basicsが依存として導入される。
 Codexでは両プラグインを明示的に導入・更新する。
-品質基準だけが必要な場合はagent-basicsを単独で利用できる。
+agent-toolkitはローカルではdotfilesと一緒に使う。
+品質基準だけが必要な場合はagent-basicsを単独で利用でき、dotfilesを入れない端末でもagent-basicsの[導入スクリプト](https://github.com/ak110/dotfiles/blob/master/agent-basics/README.md)で導入できる。
 
 ## 対応ホストと機能
 
 | ホスト | 利用できる機能と導入方法 |
 | --- | --- |
-| ローカルClaude Code・Claude DesktopのCode | 統合インストーラーでスキル・フック・MCP・CLIを設定する |
-| Codex | 統合インストーラーでプラグインと共有MCP・CLIを設定する。フックはユーザーによる信頼確認が必要 |
+| ローカルClaude Code・Claude DesktopのCode | dotfilesの導入でスキル・フック・MCP・CLIを設定する。dotfilesを入れない端末へagent-toolkitだけを導入する経路は無い |
+| Codex | dotfilesの導入でプラグインと共有MCP・CLIを設定する。フックはユーザーによる信頼確認が必要 |
 | claude.aiのChat・Claude DesktopのChat | マーケットプレイスまたはZIPからスキルを利用する。CLI・hook・local MCPは使えない |
 | Claude DesktopのCowork | プラグインを追加する。hook・local MCPの利用にはホストの対応、uvとネットワーク、組織の許可が必要 |
 | Claude Codeクラウド | 専用セットアップと環境変数を設定する。[クラウドの手順](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-guide.md#詳細設定と操作)を参照 |
@@ -23,17 +24,13 @@ Codexでは両プラグインを明示的に導入・更新する。
 | Antigravity CLI | dotfilesの更新処理が自動で登録する（生成物の構成は[Antigravityの構成](https://github.com/ak110/dotfiles/blob/master/docs/development/architecture-antigravity.md)を参照） |
 
 ホストごとの構成の分担は[配布の構成](https://github.com/ak110/dotfiles/blob/master/docs/development/architecture-distribution.md)を参照。
-プラグインの追加だけで統合インストーラーの全設定が有効になるわけではない。
+プラグインの追加だけでdotfilesの全設定が有効になるわけではない。
 ClaudeのZIP作成・アップロードと各環境の設定は[詳細ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-guide.md#詳細設定と操作)を参照。
 
 ## 前提条件
 
-統合インストーラーを使う場合は、次のCLIを公式手順で導入する。
-インストーラーはCLI本体を導入しない。
-
-- [Claude Code](https://code.claude.com/docs/en/overview)の`claude`（2.1.163以上）
-- [Codex CLI](https://developers.openai.com/codex/cli/)の`codex`
-- [uv](https://docs.astral.sh/uv/getting-started/installation/)の`uv`
+ローカルでは[dotfilesの前提](https://github.com/ak110/dotfiles#前提条件)を満たしてdotfilesを導入する。
+dotfilesがClaude CodeとCodexを導入し、両方へプラグインを設定する。
 
 プラグインとPython依存パッケージの取得にはネットワーク接続が必要である。
 委譲先を利用する場合は、使用するClaude・Codexのログインも済ませる。
@@ -41,27 +38,15 @@ ClaudeのZIP作成・アップロードと各環境の設定は[詳細ガイド]
 
 ## 導入
 
-Linuxでは次を実行する。
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude.sh | bash
-```
-
-Windowsでは次を実行する。
-
-```cmd
-powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude.ps1 | iex"
-```
-
-両インストーラーはClaude CodeとCodexの双方へ、プラグイン、共有`agents_server` MCP、`atk`コマンドを設定する。
+ローカルのClaude CodeとCodexへは、dotfilesの[インストール手順](https://github.com/ak110/dotfiles#インストール)でdotfiles全体を導入する。
+`update-dotfiles`がClaude CodeとCodexの双方へ、プラグイン、共有`agents_server` MCP、`atk`コマンドを設定する。
 入口のスキルは`atk-mode`である（規範の配置と配送は[規範の配送の設計](https://github.com/ak110/dotfiles/blob/master/docs/development/design-hosts-rules-delivery.md)を参照）。
-前提の3コマンドのいずれかが見つからない場合は、何も書き込まずにエラー終了する。
-Codexの既存`~/.codex/AGENTS.md`は保持し、dotfiles固有のグローバル規範と共有リンクは配置しない。
+Codexの既存`~/.codex/AGENTS.md`は保持する。
 配置とホスト固有の注意は[Codex利用ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex-guide.md)を参照。
 
 Claude Codeでは初回に`/plugin`の`Marketplaces`タブで`ak110-dotfiles`を選び、`Enable auto-update`を有効にする。
-インストーラーは`~/.local/bin/atk`（Windowsでは`atk.cmd`）へラッパーを配置する。
 `~/.local/bin`がPATHに含まれないという警告が出た場合は、そのディレクトリをPATHへ追加して新しいターミナルを開く。
+Claude Codeクラウド、claude.ai、Coworkへの導入は[環境別導入](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-installation.md)を参照。
 
 ## 導入確認
 
@@ -124,11 +109,11 @@ Claude Codeで応答が終わって入力待ちになったときは、全ての
 
 ## 更新と削除
 
-統合インストーラーの導入コマンドを再実行すると最新のバージョンへ更新される。
+`update-dotfiles`を実行すると最新のバージョンへ更新される。
 実行中のセッションは更新前のプラグインを使い続けるため、更新後は新しいセッションを開始する。
 Codexのdaemon再起動を案内された場合は、[プラグイン更新の反映](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex-guide.md#プラグイン更新の反映)に従う。
 
-削除する場合はClaude CodeとCodexのプラグイン管理からagent-toolkitを除去し、`~/.local/bin`の`atk`ラッパーを削除する。
+削除する場合はClaude CodeとCodexのプラグイン管理からagent-toolkitを除去する。
 agent-basicsは単独利用できるため、引き続き使うかに応じて保持または除去する。
 共有MCPの設定を確認し、今回の導入で追加した`agents_server`を除去する。
 独自に追加した設定と作業記録は保持する。

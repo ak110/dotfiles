@@ -189,7 +189,7 @@ def main() -> int:
         python = plugin_environment.prepared_environment_python(selected)
     if python is None:
         reason = f"共有依存環境が未準備のため、agent-toolkitを起動できません。Python: {plugin_environment.base_python()}"
-        action = "`update-dotfiles`またはagent-toolkitの公開インストーラーを再実行して依存環境を準備してください。"
+        action = "`update-dotfiles`（クラウド環境では`install-claude-cloud.sh`）を再実行して依存環境を準備してください。"
         next_action.report(reason, next_action=action)
         if target == root / "agent_toolkit/hook.py":
             _report_unprepared_hook(f"{reason}。共有環境の指定と準備状態、直近の環境変更を確認してください。{action}")
@@ -359,7 +359,7 @@ def _prepare(root: Path, uv: str, environment: dict[str, str]) -> int:
             if returncode != 0:
                 next_action.report(
                     f"共有依存環境の依存同期が失敗しました（終了コード: {returncode}）。",
-                    next_action="`update-dotfiles`またはagent-toolkitの公開インストーラーを再実行してください。",
+                    next_action="`update-dotfiles`（クラウド環境では`install-claude-cloud.sh`）を再実行してください。",
                 )
                 return returncode
             if plugin_environment.project_environment(root, environment) != target:
@@ -369,7 +369,7 @@ def _prepare(root: Path, uv: str, environment: dict[str, str]) -> int:
     except (OSError, TimeoutError, subprocess.TimeoutExpired) as exc:
         next_action.report(
             f"共有依存環境を準備できません: {exc}",
-            next_action="`update-dotfiles`またはagent-toolkitの公開インストーラーを再実行してください。",
+            next_action="`update-dotfiles`（クラウド環境では`install-claude-cloud.sh`）を再実行してください。",
         )
         return 1
 

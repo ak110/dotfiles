@@ -29,7 +29,7 @@ from typing import Any
 from filelock import FileLock
 
 from agent_toolkit._atk import config_repositories
-from agent_toolkit._atk.wi import process_loop_log
+from agent_toolkit._atk.wi import process_loop_log, process_loop_release
 from agent_toolkit._common import display_time, process_loop_session, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.delegated_session import current_conversation_session_id, is_delegated
@@ -43,7 +43,6 @@ ROTATE_LIMIT_SECONDS = 72000
 PUBLISH_COUNT = 10
 PUBLISH_SECONDS = 9000
 """未公開の統合の汎用の期限（件数と、最古の未公開commitからの秒数）。  pyfltr: allow-comment"""
-RELEASE_INTERVAL_SECONDS = 1800
 INSPECTION_INTERVAL_SECONDS = 1800
 EVALUATE_INTERVAL_SECONDS = 60
 VERSION_INTERVAL_SECONDS = 600
@@ -96,8 +95,12 @@ class RepositoryObservation:
     oldest_unpublished: str | None = None
     oldest_unpublished_at: float | None = None
     unreleased_at: float | None = None
-    """系統ブランチが既定ブランチと異なり、既定ブランチへ未反映のcommitがある時の最古のcommitの時刻。  pyfltr: allow-comment"""
+    """既定ブランチと異なる系統ブランチの、既定ブランチへ未反映のcommit（mergeを除く）の最古の時刻。  pyfltr: allow-comment"""
+    unreleased_urgent: tuple[str, ...] = ()
+    """既定ブランチへ未反映のcommitが記す、優先区分がurgentのWI。  pyfltr: allow-comment"""
     unpublished_urgent: tuple[str, ...] = ()
+    unpublished_release: str | None = None
+    """統合先へ取り込んだが系統ブランチへ未公開の、既定ブランチのcommit（リリースの取り込み）。  pyfltr: allow-comment"""
     publication: PublicationCandidate | None = None
     publication_problem: str | None = None
 
@@ -143,8 +146,12 @@ def evaluate(now: float, context: Context) -> list[Item]:
                     f"公開状況は未確認（{repo.target}）: {problem}。巡回の選定原本と公開先の設定を確認し、公開観測を取り直す。",
                 )
             )
-        elif repo.unpublished_wis >= 1 and repo.oldest_unpublished_at is not None:
-            due = repo.unpublished_wis >= PUBLISH_COUNT or now - repo.oldest_unpublished_at >= PUBLISH_SECONDS
+        elif (repo.unpublished_wis >= 1 or repo.unpublished_release) and repo.oldest_unpublished_at is not None:
+            due = (
+                repo.unpublished_release is not None
+                or repo.unpublished_wis >= PUBLISH_COUNT
+                or now - repo.oldest_unpublished_at >= PUBLISH_SECONDS
+            )
             urgent = "、".join(repo.unpublished_urgent)
             priority_check = (
                 f" 優先区分が残るWI: {urgent}。期限前の公開の判断には、WI本文で優先の根拠と解除条件を確認する。"
@@ -154,6 +161,9 @@ def evaluate(now: float, context: Context) -> list[Item]:
             identity = f":urgent:{hashlib.sha256(urgent.encode()).hexdigest()[:16]}" if urgent else ""
             source = ""
             action = " 期限に達したか、対象のプロジェクト規範が即時の公開を定める場合は公開担当を起動する。"
+            if repo.unpublished_release:
+                identity += f":release:{repo.unpublished_release}"
+                action = f" リリースの取り込み（{repo.unpublished_release}）を含むため、期限を待たず公開担当を起動する。"
             if candidate := repo.publication:
                 source = (
                     f" 統合先 {candidate.checkout.worktree} の {candidate.checkout.branch} ({candidate.head})、"
@@ -176,18 +186,18 @@ def evaluate(now: float, context: Context) -> list[Item]:
                     + source,
                 )
             )
-        if repo.unreleased_at is not None:
-            bucket = max(0, int(elapsed // RELEASE_INTERVAL_SECONDS))
-            items.append(
-                Item(
-                    f"release:{repo.target}:{segment}:{bucket}",
-                    "release_check",
-                    repo.target,
-                    f"リリース判定（{repo.target}）: 既定ブランチへ未反映の最古commit "
-                    f"{display_time.format_display_time(repo.unreleased_at)}（{_elapsed(now - repo.unreleased_at)}経過）。"
-                    "対象のプロジェクトのリリース手順で要否を判定する（公開担当へ渡す）",
-                )
+        if repo.unreleased_at is None:
+            continue
+        oldest = (
+            f"既定ブランチへ未反映の最古commit {display_time.format_display_time(repo.unreleased_at)}"
+            f"（{_elapsed(now - repo.unreleased_at)}経過）。"
+        )
+        items.extend(
+            Item(identifier, "release_check", repo.target, text)
+            for identifier, text in process_loop_release.release_notices(
+                now, repo.target, repo.unreleased_at, repo.unreleased_urgent, oldest
             )
+        )
     for message in context.version_mismatches:
         digest = hashlib.sha256(message.encode()).hexdigest()[:16]
         items.append(
@@ -473,7 +483,7 @@ def _branch(repo: Any) -> str | None:
     return current or None
 
 
-def _unpublished_urgent(names: set[str], target: str) -> tuple[str, ...]:
+def _urgent_wis(names: set[str], target: str) -> tuple[str, ...]:
     from agent_toolkit._atk.wi import layout, priority, uwi_scan  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi.entry_text import parse_frontmatter  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
@@ -555,19 +565,35 @@ def observe_repository(repo: Any, checkout: IntegrationCheckout | None = None) -
         if found and oldest is None:
             oldest = oid, float(stamp)
         names |= found
-    unreleased_at = None
+    unreleased_at, unreleased_wis, unpublished_release = None, set(), None
     default = _git(repo.worktree, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+    if default and default != upstream and head and unpublished:
+        # 取り込んだリリースの採番は、WIを記すcommitが無くても系統ブランチを追跡する環境へ届ける。  pyfltr: allow-comment
+        released = _git(repo.worktree, "merge-base", head, f"refs/remotes/{default}")
+        if released and _git(repo.worktree, "merge-base", "--is-ancestor", released, upstream_head) is None:
+            unpublished_release = released
+            if oldest is None:
+                stamp = _git(repo.worktree, "log", "-1", "--format=%ct", released)
+                oldest = (released, float(stamp)) if stamp else None
     if default and default != upstream:
-        stamps = _git(repo.worktree, "log", "--reverse", "--format=%ct", f"{default}..{upstream_head}")
+        # リリースを開発branchへ戻すmergeは公開済みの内容だけを運ぶため、未反映に数えない。  pyfltr: allow-comment
+        unreleased = _git(
+            repo.worktree, "log", "--reverse", "--no-merges", "--format=%ct%x00%B%x1e", f"{default}..{upstream_head}"
+        )
+        records = [record.strip("\n").split("\x00", 1) for record in (unreleased or "").split("\x1e")]
+        stamps = [fields for fields in records if len(fields) == 2]
         if stamps:
-            unreleased_at = float(stamps.splitlines()[0])
+            unreleased_at = float(stamps[0][0])
+            unreleased_wis = {name for _, body in stamps for name in _WI_LINE.findall(body)}
     return RepositoryObservation(
         repo.key,
         len(names),
         oldest[0] if oldest else None,
         oldest[1] if oldest else None,
         unreleased_at,
-        _unpublished_urgent(names, repo.key.partition("@")[0]),
+        _urgent_wis(unreleased_wis, repo.key.partition("@")[0]),
+        _urgent_wis(names, repo.key.partition("@")[0]),
+        unpublished_release,
         candidate,
         problem,
     )

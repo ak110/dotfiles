@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 import pytest
 import session_conversation
@@ -59,6 +60,39 @@ def test_digest_drops_oldest_assistant_text_within_budget() -> None:
     assert "- エージェント: 0番目の" not in document
     with pytest.raises(ValueError, match="--conversation-max-bytes"):
         session_conversation.digest_document(events, main_record=None, detail_command="atk detail", max_bytes=300)
+
+
+def test_digest_omits_thousands_of_old_assistant_texts_in_linear_time() -> None:
+    events = [_utterance("user", "依頼")]
+    events += [_utterance("assistant", f"{index}番目の" + "経過" * 40) for index in range(20000)]
+
+    started = time.perf_counter()
+    document, meta = session_conversation.digest_document(events, main_record=None, detail_command="atk detail", max_bytes=4000)
+
+    assert time.perf_counter() - started < 5
+    assert len(document.encode("utf-8")) <= 4000
+    assert meta["omitted_assistant_count"] > 19000
+
+
+def test_digest_omits_thousands_of_old_arrivals_in_linear_time() -> None:
+    events = [_utterance("user", "依頼")]
+    for index in range(10000):
+        events.append({**_utterance("assistant", f"{index}番目の" + "経過" * 40), "line": 2 * index + 2})
+        events.append(_arrival(2 * index + 3, f"s{index}", "completed", "結果" * 60))
+
+    started = time.perf_counter()
+    document, meta = session_conversation.digest_document(events, main_record=None, detail_command="atk detail", max_bytes=6000)
+
+    assert time.perf_counter() - started < 5
+    assert len(document.encode("utf-8")) <= 6000
+    assert meta["omitted_assistant_count"] > 9000 and meta["omitted_arrival_count"] > 9000
+    assert (
+        f"古いエージェント発話{meta['omitted_assistant_count']}件と古い到着{meta['omitted_arrival_count']}件を省いた"
+        in document
+    )
+    positions = [int(match) for match in re.findall(r"記録位置 claude:main:(\d+):", document)]
+    assert positions and positions == sorted(positions) and positions[-1] == 20001
+    assert "記録位置 claude:main:3:" not in document
 
 
 def test_digest_keeps_long_user_text_while_document_fits() -> None:

@@ -45,7 +45,7 @@ pwsh -NoProfile -File ./install-claude.ps1 -BasicsOnly
 ```
 
 Bash版の単独導入はPython 3を前提とする。
-uvはtoolkitも導入する場合の前提である。
+単体インストーラーが導入するのはagent-basicsだけで、agent-toolkitは導入しない。
 
 ## 適用範囲
 

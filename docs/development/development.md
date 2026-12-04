@@ -195,5 +195,5 @@ MCPクライアントは初期化応答を得られないまま接続断とな�
 
 ## リリース手順
 
-`develop`から`master`へのリリースPRの作成、マージおよびマージ後の同期と検収は、`release-dotfiles`スキル（`.claude/skills/release-dotfiles/SKILL.md`）が定める。
-リリース運用の方針と経緯は[concepts-workflows.md](concepts-workflows.md)の「developとmasterのリリース運用」にある。
+release branch（`release/<名前>`）の作成、`master`へのリリースPRの作成・マージ、マージ後の取り込みと検収は、`release-dotfiles`スキル（`.claude/skills/release-dotfiles/SKILL.md`）が定める。
+リリース運用の方針と経緯は[concepts-workflows.md](concepts-workflows.md)の「developとmasterのリリース運用」、branchの設計は[design-release-branches.md](design-release-branches.md)にある。

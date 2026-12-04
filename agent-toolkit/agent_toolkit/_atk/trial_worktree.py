@@ -546,17 +546,6 @@ def _caller_is(owner: process_identity.ProcessIdentity) -> bool:
     return owner.matches(caller) or any(owner.matches(process) for process in process_identity.parents(caller))
 
 
-def publication_trial(trial_id: str) -> registry.Record:
-    record = registry.load(registry.record_file(paths.state_root(), trial_id))
-    if not record.hold or record.discard or record.trial.ref is None or record.phase != "ready":
-        raise ValueError("公開準備には--branch --holdで作成した処分指定なしの試行を渡す")
-    if record.owner is not None and record.owner.exists() and not _caller_is(record.owner):
-        raise ValueError("別の所有プロセスが公開準備の試行を使用している")
-    if _verify_entry(record, _repo(record)) is None:
-        raise ValueError("公開準備の試行がGitに登録されていない")
-    return record
-
-
 def finish(
     trial_id: str, *, discard: bool = False, consumed: bool = False, expected_path: pathlib.Path | None = None
 ) -> Result:

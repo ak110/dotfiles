@@ -8,7 +8,7 @@ import urllib.request
 
 _BROWSER_SHARDS = ("browser-e2e (1/2)", "browser-e2e (2/2)")
 _ROOT_PYTEST_SHARDS = ("pytest (3.15, 1/2)", "pytest (3.15, 2/2)")
-_DEVELOP_CHECKS = frozenset(
+_RELEASE_CHECKS = frozenset(
     {
         "common-ci-owner",
         "test-linux",
@@ -39,7 +39,7 @@ _MASTER_ONLY_SKIPPED = frozenset(
         "statusline-build (${{ matrix.os }})",
     }
 )
-_RETIRED_DEVELOP_CHECKS = frozenset({"pylint (3.15) (cross-module)"})
+_RETIRED_RELEASE_CHECKS = frozenset({"pylint (3.15) (cross-module)"})
 
 
 def _paginated(path: str, key: str) -> typing.Iterator[dict[str, typing.Any]]:
@@ -76,7 +76,7 @@ def _second_parent_for_reuse(sha: str) -> str | None:
     return second if git("rev-parse", f"{sha}^{{tree}}") == git("rev-parse", f"{second}^{{tree}}") else None
 
 
-def _has_develop_checks(jobs: typing.Iterable[dict[str, typing.Any]]) -> bool:
+def _has_release_checks(jobs: typing.Iterable[dict[str, typing.Any]]) -> bool:
     seen = set()
     checks = set()
     selected_steps = {
@@ -93,38 +93,38 @@ def _has_develop_checks(jobs: typing.Iterable[dict[str, typing.Any]]) -> bool:
             if job["conclusion"] != "skipped":
                 return False
             continue
-        if name not in (_DEVELOP_CHECKS | _RETIRED_DEVELOP_CHECKS) or job["conclusion"] != "success":
+        if name not in (_RELEASE_CHECKS | _RETIRED_RELEASE_CHECKS) or job["conclusion"] != "success":
             return False
         if (step := selected_steps.get(name)) is not None and not any(
             item["name"] == step and item["conclusion"] == "success" for item in job["steps"]
         ):
             return False
-        if name in _DEVELOP_CHECKS:
+        if name in _RELEASE_CHECKS:
             checks.add(name)
-    return checks == _DEVELOP_CHECKS
+    return checks == _RELEASE_CHECKS
 
 
-def _matching_push_runs(repository: str, branch: str, sha: str) -> typing.Iterator[dict[str, typing.Any]]:
-    query = urllib.parse.urlencode({"branch": branch, "event": "push", "head_sha": sha, "per_page": 100})
+def _release_push_runs(repository: str, sha: str) -> typing.Iterator[dict[str, typing.Any]]:
+    query = urllib.parse.urlencode({"event": "push", "head_sha": sha, "per_page": 100})
     yield from (
         run
         for run in _paginated(f"repos/{repository}/actions/workflows/ci.yaml/runs?{query}", "workflow_runs")
         if run["head_sha"] == sha
-        and run["head_branch"] == branch
+        and str(run["head_branch"]).startswith("release/")
         and run["event"] == "push"
         and run["head_repository"]["full_name"] == repository
     )
 
 
-def _reusable_develop_run(repository: str, sha: str) -> dict[str, typing.Any] | None:
+def _reusable_release_run(repository: str, sha: str) -> dict[str, typing.Any] | None:
     if (second := _second_parent_for_reuse(sha)) is None:
         return None
-    for run in _matching_push_runs(repository, "develop", second):
+    for run in _release_push_runs(repository, second):
         if run["status"] != "completed" or run["conclusion"] != "success":
             continue
         run_id, attempt = int(run["id"]), int(run["run_attempt"])
         jobs = _paginated(f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100", "jobs")
-        if _has_develop_checks(jobs):
+        if _has_release_checks(jobs):
             return run
     return None
 
@@ -135,23 +135,12 @@ def main() -> None:
     reason = "このrunが共通CIを所有します。"
     if os.environ["RELEASE_PULL_REQUEST"] == "true":
         owns = False
-        reason = "release PR: develop pushが共通CIを所有します。develop branchのCI結果を確認してください。"
-    elif os.environ["GITHUB_EVENT_NAME"] == "push":
-        repository = os.environ["GITHUB_REPOSITORY"]
-        sha = os.environ["GITHUB_SHA"]
+        reason = "release PR: release branchのpushが共通CIを所有します。release branchのCI結果を確認してください。"
+    elif os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF"] == "refs/heads/master":
         try:
-            if os.environ["GITHUB_REF"] == "refs/heads/master":
-                if (run := _reusable_develop_run(repository, sha)) is not None:
-                    owns = False
-                    reason = f"同じ内容を全体検証済み: developのCI {run['html_url']} を再利用する。"
-            elif os.environ["GITHUB_REF"] == "refs/heads/develop":
-                for run in _matching_push_runs(repository, "master", sha):
-                    if run["status"] in {"queued", "in_progress", "waiting", "pending", "requested"} or (
-                        run["status"] == "completed" and run["conclusion"] == "success"
-                    ):
-                        owns = False
-                        reason = f"同期push: masterの所有run {run['html_url']} を確認してください。"
-                        break
+            if (run := _reusable_release_run(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"])) is not None:
+                owns = False
+                reason = f"同じ内容を全体検証済み: release branchのCI {run['html_url']} を再利用する。"
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             print(f"他のCIの成功を確認できないため、このrunで共通検証を実行する: {type(error).__name__}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

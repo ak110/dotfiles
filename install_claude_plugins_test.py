@@ -15,62 +15,15 @@ from pytools._internal import common
 
 
 @pytest.mark.parametrize("kind", installer_runners())
-@pytest.mark.parametrize(
-    ("before_state", "after_state", "daemon_running", "expect_notice"),
-    [
-        pytest.param(("1.2.3", True), ("1.2.3", True), True, False, id="unchanged-running"),
-        pytest.param(("1.2.3", True), ("1.2.3", True), False, False, id="unchanged-stopped"),
-        pytest.param(("1.2.2", True), ("1.2.3", True), True, True, id="version-updated-running"),
-        pytest.param(("1.2.2", True), ("1.2.3", True), False, False, id="version-updated-stopped"),
-    ],
-)
-def test_restart_notice_requires_codex_plugin_state_change(
-    kind: str,
-    before_state: tuple[str, bool],
-    after_state: tuple[str, bool],
-    daemon_running: bool,
-    expect_notice: bool,
-    tmp_path: pathlib.Path,
-    raw_base_url: str,
-) -> None:
+def test_preserves_disabled_codex_plugin(kind: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
     home = tmp_path / "home"
     home.mkdir()
-    stub_bin, stub_log = make_command_stubs(tmp_path)
-
-    result = run_installer(
-        kind,
-        home,
-        raw_base_url,
-        stub_bin=stub_bin,
-        stub_log=stub_log,
-        codex_plugin_before=before_state,
-        codex_plugin_after=after_state,
-        codex_daemon_running=daemon_running,
-    )
-
-    lines = read_log_lines(stub_log)
-    assert sum("codex plugin list --json" in line for line in lines) == 4
-    assert ("codex app-server daemon version" in lines) is (before_state != after_state)
-    assert ("codex app-server daemon restart" in result.stderr) is expect_notice
-    assert ("更新を担当するエージェント:" in result.stderr) is expect_notice
-    assert ("接続中のセッションがないことを確認" in result.stderr) is expect_notice
-    assert ("ユーザーに再起動を依頼しない" in result.stderr) is expect_notice
-    assert ("すべての進行中の作業が終わるまで待つ" in result.stderr) is expect_notice
-    assert ("安全に切断できない場合" in result.stderr) is expect_notice
-    assert ("実行直前に対象daemonが稼働中であることを確認" in result.stderr) is expect_notice
-    assert ("停止中または稼働が不明なら実行しない" in result.stderr) is expect_notice
-    assert ("終了コードが0で、JSON応答のstatusがrestarted" in result.stderr) is expect_notice
-
-
-@pytest.mark.parametrize("kind", installer_runners())
-@pytest.mark.parametrize("disabled", ["agent-basics", "agent-toolkit"])
-def test_preserves_disabled_codex_plugin(kind: str, disabled: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
-    home = tmp_path / "home"
-    home.mkdir()
-    cache_root = home / ".codex/plugins/cache/ak110-dotfiles"
-    old = cache_root / disabled / "0.9.0" / "marker"
+    old = home / ".codex/plugins/cache/ak110-dotfiles/agent-basics/0.9.0/marker"
     old.parent.mkdir(parents=True)
     old.write_text("disabled cache", encoding="utf-8")
+    toolkit_old = home / ".codex/plugins/cache/ak110-dotfiles/agent-toolkit/0.9.0/marker"
+    toolkit_old.parent.mkdir(parents=True)
+    toolkit_old.write_text("toolkit cache", encoding="utf-8")
     stub_bin, stub_log = make_command_stubs(tmp_path)
 
     result = run_installer(
@@ -79,25 +32,18 @@ def test_preserves_disabled_codex_plugin(kind: str, disabled: str, tmp_path: pat
         raw_base_url,
         stub_bin=stub_bin,
         stub_log=stub_log,
-        codex_plugin_before=("1.2.2", disabled != "agent-toolkit"),
-        codex_plugin_after=("1.2.3", True),
-        extra_env={
-            "CODEX_BASICS_DISABLED": str(int(disabled == "agent-basics")),
-            "CODEX_STUB_MARKETPLACE_REPLACED_PLUGIN": disabled,
-        },
+        codex_plugin_before=("1.2.2", False),
+        extra_env={"CODEX_STUB_MARKETPLACE_REPLACES_CACHE": "1"},
     )
 
     lines = read_log_lines(stub_log)
-    other = "agent-toolkit" if disabled == "agent-basics" else "agent-basics"
     assert lines.count("codex plugin marketplace upgrade ak110-dotfiles --json") == 1
-    assert f"codex plugin add {disabled}@ak110-dotfiles --json" not in lines
-    assert f"codex plugin add {other}@ak110-dotfiles --json" in lines
+    assert "codex plugin add agent-basics@ak110-dotfiles --json" not in lines
     assert old.read_text(encoding="utf-8") == "disabled cache"
-    assert f"Codex側の{disabled} は無効に設定されているため、更新しません。" in result.stdout
-    if disabled == "agent-toolkit":
-        assert not any("codex app-server daemon" in line for line in lines)
-        assert not any(str(cache_root) in line for line in lines if line.startswith("uv "))
-        assert "codex app-server daemon restart" not in result.stderr
+    # 共有のmarketplace updateが入れ替える、このインストーラーが更新しないagent-toolkitのcacheも残る。
+    assert toolkit_old.read_text(encoding="utf-8") == "toolkit cache"
+    assert not (home / ".codex/.dotfiles-plugin-cache-saved").exists()
+    assert "Codex側のagent-basics は無効に設定されているため、更新しません。" in result.stdout
 
 
 @pytest.mark.parametrize("kind", installer_runners())
@@ -120,13 +66,13 @@ def test_plugin_update_preserves_all_previous_cache_versions(
         plugins = pathlib.Path(tempfile.mkdtemp(prefix="codex-plugins-", dir=shm))
         request.addfinalizer(lambda: shutil.rmtree(plugins))
         (codex_home / "plugins").symlink_to(plugins, target_is_directory=True)
-    cache_root = codex_home / "plugins/cache/ak110-dotfiles/agent-toolkit"
+    cache_root = codex_home / "plugins/cache/ak110-dotfiles/agent-basics"
     old_compat = cache_root / "1.2.1"
     old_compat.parent.mkdir(parents=True)
     old_compat.symlink_to("1.2.2", target_is_directory=True)
-    older = cache_root / "1.2.0" / "scripts"
+    older = cache_root / "1.2.0" / "skills/old"
     older.mkdir(parents=True)
-    (older / "hook.py").write_text("older hook\n", encoding="utf-8")
+    (older / "SKILL.md").write_text("older skill\n", encoding="utf-8")
     stub_bin, stub_log = make_command_stubs(tmp_path)
 
     run_installer(
@@ -140,11 +86,11 @@ def test_plugin_update_preserves_all_previous_cache_versions(
         codex_home=codex_home,
     )
 
-    assert not (codex_home / "plugins/cache-compat/ak110-dotfiles/agent-toolkit/versions").exists()
+    assert not (codex_home / "plugins/cache-compat/ak110-dotfiles/agent-basics/versions").exists()
     assert not old_compat.is_symlink()
     assert {path.name for path in cache_root.iterdir()} == {"1.2.0", "1.2.2", "1.2.3"}
-    assert (cache_root / "1.2.0" / "scripts" / "hook.py").read_text(encoding="utf-8") == "older hook\n"
-    assert (cache_root / "1.2.2" / "scripts" / "hook.py").read_text(encoding="utf-8") == "old hook\n"
+    assert (cache_root / "1.2.0" / "skills/old" / "SKILL.md").read_text(encoding="utf-8") == "older skill\n"
+    assert (cache_root / "1.2.2" / "skills/old" / "SKILL.md").read_text(encoding="utf-8") == "old skill\n"
     assert not (codex_home / ".dotfiles-plugin-cache-saved").exists()
 
 
@@ -155,7 +101,7 @@ def test_running_codex_updates_and_preserves_previous_cache(kind: str, tmp_path:
     home = tmp_path / "home"
     home.mkdir()
     codex_home = home / ".codex"
-    old_hook = codex_home / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.2/scripts/hook.py"
+    old_hook = codex_home / "plugins/cache/ak110-dotfiles/agent-basics/1.2.2/skills/old/SKILL.md"
     stub_bin, stub_log = make_command_stubs(tmp_path)
     sleep = shutil.which("sleep")
     assert sleep is not None
@@ -173,9 +119,9 @@ def test_running_codex_updates_and_preserves_previous_cache(kind: str, tmp_path:
             codex_plugin_after=("1.2.3", True),
             codex_home=codex_home,
         )
-        assert any("codex plugin add agent-toolkit@ak110-dotfiles --json" in line for line in read_log_lines(stub_log))
-        assert old_hook.read_text(encoding="utf-8") == "old hook\n"
-        assert (codex_home / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3/agent_toolkit/hook.py").is_file()
+        assert any("codex plugin add agent-basics@ak110-dotfiles --json" in line for line in read_log_lines(stub_log))
+        assert old_hook.read_text(encoding="utf-8") == "old skill\n"
+        assert (codex_home / "plugins/cache/ak110-dotfiles/agent-basics/1.2.3/skills/writing-standards/SKILL.md").is_file()
         assert "更新を延期" not in result.stderr
 
 
@@ -197,7 +143,7 @@ def test_plugin_state_failure_stops_before_plugin_add(kind: str, tmp_path: pathl
     )
 
     assert result.returncode != 0
-    assert not any("codex plugin add agent-toolkit@" in line for line in read_log_lines(stub_log))
+    assert not any("codex plugin add agent-basics@" in line for line in read_log_lines(stub_log))
 
 
 def _assert_invalid_plugin_state_stops_before_plugin_add(
@@ -223,7 +169,7 @@ def _assert_invalid_plugin_state_stops_before_plugin_add(
     )
 
     assert result.returncode != 0
-    assert not any("codex plugin add agent-toolkit@" in line for line in read_log_lines(stub_log))
+    assert not any("codex plugin add agent-basics@" in line for line in read_log_lines(stub_log))
 
 
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
@@ -242,8 +188,8 @@ def test_powershell_invalid_plugin_state_stops_before_plugin_add(
     "plugin_state",
     [
         {"installed": [{"version": "1.2.2", "enabled": True}]},
-        {"installed": [{"pluginId": "agent-toolkit@ak110-dotfiles", "version": 122, "enabled": True}]},
-        {"installed": [{"pluginId": "agent-toolkit@ak110-dotfiles", "version": "1.2.2", "enabled": "true"}]},
+        {"installed": [{"pluginId": "agent-basics@ak110-dotfiles", "version": 122, "enabled": True}]},
+        {"installed": [{"pluginId": "agent-basics@ak110-dotfiles", "version": "1.2.2", "enabled": "true"}]},
     ],
 )
 def test_invalid_target_plugin_entry_stops_before_plugin_add(
@@ -271,7 +217,7 @@ def test_other_plugin_details_do_not_block_install(kind: str, tmp_path: pathlib.
         codex_plugin_before_json=json.dumps(plugin_state),
     )
 
-    assert any("codex plugin add agent-toolkit@ak110-dotfiles --json" in line for line in read_log_lines(stub_log))
+    assert any("codex plugin add agent-basics@ak110-dotfiles --json" in line for line in read_log_lines(stub_log))
 
 
 @pytest.mark.parametrize("kind", installer_runners())
@@ -293,7 +239,7 @@ def test_same_version_does_not_create_compat_ledger(kind: str, tmp_path: pathlib
         codex_home=codex_home,
     )
 
-    versions = codex_home / "plugins/cache-compat/ak110-dotfiles/agent-toolkit/versions"
+    versions = codex_home / "plugins/cache-compat/ak110-dotfiles/agent-basics/versions"
     assert not versions.exists()
 
 
@@ -303,10 +249,10 @@ def test_plugin_add_failure_restores_previous_cache(kind: str, tmp_path: pathlib
     home = tmp_path / "home"
     home.mkdir()
     codex_home = home / ".codex"
-    cache_root = codex_home / "plugins/cache/ak110-dotfiles/agent-toolkit"
-    older = cache_root / "1.2.1" / "scripts"
+    cache_root = codex_home / "plugins/cache/ak110-dotfiles/agent-basics"
+    older = cache_root / "1.2.1" / "skills/old"
     older.mkdir(parents=True)
-    (older / "hook.py").write_text("older hook\n", encoding="utf-8")
+    (older / "SKILL.md").write_text("older skill\n", encoding="utf-8")
     stub_bin, stub_log = make_command_stubs(tmp_path)
 
     result = run_installer(
@@ -323,8 +269,8 @@ def test_plugin_add_failure_restores_previous_cache(kind: str, tmp_path: pathlib
     )
 
     assert result.returncode != 0
-    assert (older / "hook.py").read_text(encoding="utf-8") == "older hook\n"
-    assert (cache_root / "1.2.2/scripts/hook.py").read_text(encoding="utf-8") == "old hook\n"
+    assert (older / "SKILL.md").read_text(encoding="utf-8") == "older skill\n"
+    assert (cache_root / "1.2.2/skills/old/SKILL.md").read_text(encoding="utf-8") == "old skill\n"
 
 
 @pytest.mark.parametrize("kind", installer_runners())
@@ -332,7 +278,7 @@ def test_cache_restore_failure_reports_retained_backup(kind: str, tmp_path: path
     """更新と復元を失敗させ、全退避bytesと失敗理由・保存先・次の操作を保持し、次回の実行で戻す。"""
     home = tmp_path / "home"
     home.mkdir()
-    cache_root = home / ".codex/plugins/cache/ak110-dotfiles/agent-toolkit"
+    cache_root = home / ".codex/plugins/cache/ak110-dotfiles/agent-basics"
     original = {"1.2.0/data.bin": b"\x00\xff\r\n", "1.2.1/nested/marker": "旧版".encode()}
     for relative, body in original.items():
         path = cache_root / relative
@@ -353,7 +299,7 @@ def test_cache_restore_failure_reports_retained_backup(kind: str, tmp_path: path
         raw_base_url,
         stub_bin=stub_bin,
         stub_log=stub_log,
-        fail_pattern="codex plugin add agent-toolkit",
+        fail_pattern="codex plugin add agent-basics",
         codex_plugin_before=("1.2.2", True),
         codex_home=home / ".codex",
         delete_cache_before_failure=True,
@@ -361,14 +307,14 @@ def test_cache_restore_failure_reports_retained_backup(kind: str, tmp_path: path
     )
 
     assert result.returncode != 0
-    assert "stub failure: codex plugin add agent-toolkit" in result.stderr
+    assert "stub failure: codex plugin add agent-basics" in result.stderr
     assert "復旧に失敗" in result.stderr
     assert "退避先を変更せず" in result.stderr and "作者へ報告" in result.stderr
-    backup = home / ".codex/.dotfiles-plugin-cache-saved/ak110-dotfiles/agent-toolkit"
+    backup = home / ".codex/.dotfiles-plugin-cache-saved/ak110-dotfiles/agent-basics"
     assert str(backup) in result.stderr
     for relative, body in original.items():
         assert (backup / relative).read_bytes() == body
-    assert (backup / "1.2.2/scripts/hook.py").read_bytes() == b"old hook\n"
+    assert (backup / "1.2.2/skills/old/SKILL.md").read_bytes() == b"old skill\n"
 
     cache_root.unlink()
     stub.write_text(source, encoding="utf-8")
@@ -383,7 +329,7 @@ def test_cache_restore_failure_reports_retained_backup(kind: str, tmp_path: path
     )
     for relative, body in original.items():
         assert (cache_root / relative).read_bytes() == body
-    assert (cache_root / "1.2.2/scripts/hook.py").read_bytes() == b"old hook\n"
+    assert (cache_root / "1.2.2/skills/old/SKILL.md").read_bytes() == b"old skill\n"
     assert not (home / ".codex/.dotfiles-plugin-cache-saved").exists()
 
 
@@ -392,11 +338,11 @@ def test_interrupted_restore_leftovers_are_cleaned_by_next_run(kind: str, tmp_pa
     home = tmp_path / "home"
     home.mkdir()
     codex_home = home / ".codex"
-    cache_root = codex_home / "plugins/cache/ak110-dotfiles/agent-toolkit"
-    saved_root = codex_home / ".dotfiles-plugin-cache-saved/ak110-dotfiles/agent-toolkit"
+    cache_root = codex_home / "plugins/cache/ak110-dotfiles/agent-basics"
+    saved_root = codex_home / ".dotfiles-plugin-cache-saved/ak110-dotfiles/agent-basics"
     for path in (cache_root / "1.2.0", cache_root / "1.2.1", cache_root / "1.2.1~restoring", saved_root / "1.2.1"):
-        (path / "scripts").mkdir(parents=True)
-        (path / "scripts/hook.py").write_text("older hook\n", encoding="utf-8")
+        (path / "skills/old").mkdir(parents=True)
+        (path / "skills/old/SKILL.md").write_text("older skill\n", encoding="utf-8")
     (saved_root / "1.2.0~replace").touch()
     stub_bin, stub_log = make_command_stubs(tmp_path)
 
@@ -412,8 +358,8 @@ def test_interrupted_restore_leftovers_are_cleaned_by_next_run(kind: str, tmp_pa
         )
 
     assert not [path.name for path in cache_root.iterdir() if "~" in path.name]
-    assert (cache_root / "1.2.0/scripts/hook.py").read_text(encoding="utf-8") == "older hook\n"
-    assert (cache_root / "1.2.1/scripts/hook.py").read_text(encoding="utf-8") == "older hook\n"
+    assert (cache_root / "1.2.0/skills/old/SKILL.md").read_text(encoding="utf-8") == "older skill\n"
+    assert (cache_root / "1.2.1/skills/old/SKILL.md").read_text(encoding="utf-8") == "older skill\n"
     assert not (codex_home / ".dotfiles-plugin-cache-saved").exists()
 
 
@@ -428,9 +374,9 @@ def test_partially_removed_copy_is_completed_from_backup(
     home = tmp_path / "home"
     home.mkdir()
     codex_home = home / ".codex"
-    locked = codex_home / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.1"
-    (locked / "scripts").mkdir(parents=True)
-    (locked / "scripts/hook.py").write_text("older hook\n", encoding="utf-8")
+    locked = codex_home / "plugins/cache/ak110-dotfiles/agent-basics/1.2.1"
+    (locked / "skills/old").mkdir(parents=True)
+    (locked / "skills/old/SKILL.md").write_text("older skill\n", encoding="utf-8")
     # 書込みを拒む版は移動できずに複製で退避され、配下の削除は中身だけ消えて途中で失敗する。
     locked.chmod(0o555)
     stub_bin, stub_log = make_command_stubs(tmp_path)
@@ -441,7 +387,7 @@ def test_partially_removed_copy_is_completed_from_backup(
             raw_base_url,
             stub_bin=stub_bin,
             stub_log=stub_log,
-            fail_pattern="__never_match__" if add_succeeds else "codex plugin add agent-toolkit",
+            fail_pattern="__never_match__" if add_succeeds else "codex plugin add agent-basics",
             codex_plugin_before=("1.2.2", True),
             codex_home=codex_home,
             delete_cache_before_failure=True,
@@ -449,10 +395,10 @@ def test_partially_removed_copy_is_completed_from_backup(
         )
         if not add_succeeds:
             assert result.returncode != 0
-        assert (locked / "scripts/hook.py").read_text(encoding="utf-8") == "older hook\n"
+        assert (locked / "skills/old/SKILL.md").read_text(encoding="utf-8") == "older skill\n"
     finally:
         # 使用の終了に当たる。複製が権限を引き継ぐ実装では退避した側の削除も失敗するため、退避した側も戻す。
-        for path in (locked, codex_home / ".dotfiles-plugin-cache-saved/ak110-dotfiles/agent-toolkit/1.2.1"):
+        for path in (locked, codex_home / ".dotfiles-plugin-cache-saved/ak110-dotfiles/agent-basics/1.2.1"):
             if path.is_dir():
                 path.chmod(0o755)
 
@@ -465,50 +411,5 @@ def test_partially_removed_copy_is_completed_from_backup(
         codex_plugin_before=("1.2.3", True),
         codex_home=codex_home,
     )
-    assert (locked / "scripts/hook.py").read_text(encoding="utf-8") == "older hook\n"
+    assert (locked / "skills/old/SKILL.md").read_text(encoding="utf-8") == "older skill\n"
     assert not (codex_home / ".dotfiles-plugin-cache-saved").exists()
-
-
-@pytest.mark.parametrize("kind", installer_runners())
-@pytest.mark.parametrize(
-    ("fail_pattern", "block_atk_wrapper", "expect_notice"),
-    [
-        pytest.param("claude plugin marketplace update", False, False, id="before-codex-plugin"),
-        pytest.param("codex plugin marketplace upgrade", False, False, id="marketplace-upgrade"),
-        pytest.param("codex plugin add", False, False, id="plugin-add"),
-        pytest.param("__never_match__", True, False, id="before-plugin-atk-wrapper"),
-    ],
-)
-def test_notice_contract_by_failure_stage(
-    kind: str,
-    fail_pattern: str,
-    block_atk_wrapper: bool,
-    expect_notice: bool,
-    tmp_path: pathlib.Path,
-    raw_base_url: str,
-) -> None:
-    """Codex plugin更新後だけ、後続失敗時も最終案内を保持する。"""
-    home = tmp_path / "home"
-    home.mkdir()
-    if block_atk_wrapper:
-        local_dir = home / ".local"
-        local_dir.mkdir()
-        (local_dir / "bin").write_text("ディレクトリ作成を阻害する", encoding="utf-8")
-    stub_bin, stub_log = make_command_stubs(tmp_path)
-
-    result = run_installer(
-        kind,
-        home,
-        raw_base_url,
-        stub_bin=stub_bin,
-        stub_log=stub_log,
-        fail_pattern=fail_pattern,
-        check=False,
-    )
-
-    assert result.returncode != 0
-    stderr_lines = result.stderr.splitlines()
-    assert (bool(stderr_lines) and stderr_lines[-1] == "codex app-server daemon restart") is expect_notice
-    assert ("Codex pluginを更新しました。" in result.stderr) is expect_notice
-    if expect_notice and not block_atk_wrapper:
-        assert result.stderr.index("stub failure:") < result.stderr.index("Codex pluginを更新しました。")
