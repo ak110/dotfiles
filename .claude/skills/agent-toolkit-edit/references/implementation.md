@@ -23,6 +23,25 @@
 - 構造化文書の共通判定は`agent-toolkit/agent_toolkit/_plan/structure/`にあり、成果物契約は`agent-toolkit/skills/write-plan/references/plan-format.md`が定める。
   判定の追加では、見出しの親子と重複、コードブロック、段落と表の構文境界を共通のテスト入力へ加える。
 
+## 設定キーとWIのfrontmatterを増やす判断
+
+計画の根拠と実行レビューの判定に、元の要求、既存の値や既定の動作で足りない理由、実際に読む処理を示す。
+設定は`agent-basics:design-standards/references/design-data-interfaces.md`「エンドユーザー接点と公開インターフェース」に従う。
+WIのfrontmatterは、履歴を保つ、正本に接続できない時に読む、外部との契約を満たすなど、値を保存する必要と保持期間、削除・移行の要否を確かめる。
+正本から再計算できるだけの項目は設けない。
+既存の読取契約が同じ値の保存を求める場合は、正本と異なる値を通さない。
+
+消費箇所と理由がそろうことは次の試験で調べる。
+レビューでは記載の有無で必要とみなさず、既存値を使う案と比べる。
+
+- 設定キー: `agent-toolkit/agent_toolkit/_atk/setting_key_inventory_invariant_test.py`
+- WIのfrontmatter: `agent-toolkit/agent_toolkit/_atk/wi/frontmatter_key_inventory_invariant_test.py`
+
+| 対象 | 設けない例 | 必要な例 |
+| --- | --- | --- |
+| 設定キー | 既存の`agents_concurrency`と異なる選択を生まない別名を足す。 | `agents_concurrency`は利用者が端末の処理能力に合わせて同時起動数を変える。 |
+| WIのfrontmatter | `priority`から読める緊急かどうかを別の真偽値として保存する。 | `cooldown_until`は再起動後も着手を待つ期限を読むために保存する。 |
+
 ## 起動と依存の準備
 
 - agent-toolkitのCLI、hook、MCPサーバーは次の形で起動する。
