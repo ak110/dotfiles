@@ -473,7 +473,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     set_priority.add_argument(
         "priority",
         choices=("urgent", "normal"),
-        help="`urgent`は現在の進行の妨げ・継続する利用不能・具体的なデータ損失の危険を根拠で示せる項目、`normal`は優先の解除。",
+        help="`urgent`は現にある支障やデータ損失の危険、通常の着手前に見込まれる無視できない害の再発を根拠で示せる項目、`normal`は優先の解除。",
     )
     set_priority.add_argument("--reason", metavar="TEXT", help="urgentで必須。影響・証拠・解除条件をまとめた本文。")
     _arguments.add_target_repo_arg(set_priority, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")

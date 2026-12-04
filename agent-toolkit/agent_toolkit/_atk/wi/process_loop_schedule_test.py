@@ -285,7 +285,7 @@ def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_pa
     repeat_notice = process_loop_schedule.evaluate(now + 60, active)[0]
     assert previous_notice.id != current_notice.id == repeat_notice.id
     assert urgent in current_notice.text and "未達" in current_notice.text
-    assert "現在の支障と解除条件を確認する" in current_notice.text
+    assert "優先の根拠と解除条件を確認する" in current_notice.text
     assert "期限を待たず" not in current_notice.text
     urgent_path.write_text(
         "---\ntype: awi\ntarget_repo: repo\npriority: urgent\n---\n## 優先の根拠\n\n公開が止まっている。復旧時に解除する。\n",
