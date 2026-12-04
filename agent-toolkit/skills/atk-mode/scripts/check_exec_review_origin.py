@@ -119,7 +119,7 @@ def _local_fixes(
     summary = review_table.summary(table, round_number)
     if summary["unanswered_count"]:
         raise ValueError("指摘管理表に未応答がある")
-    if summary.get("recheck_pending_count"):
+    if "前回確認版HEAD: なし" not in result.splitlines() and summary.get("recheck_pending_count"):
         raise ValueError("指摘管理表に前のラウンドの再確認待ちがある")
     corrected: dict[str, set[str]] = {name: set() for name in expected}
     for row in current_rows:

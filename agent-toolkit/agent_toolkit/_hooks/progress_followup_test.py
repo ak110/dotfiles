@@ -190,7 +190,10 @@ def test_review_health_uses_current_review_result_not_predecessor(tmp_path, monk
     current_lane = ("github.com/example/foo", "lane-01")
     assigned = progress_evidence.Assignments(lane_worktrees={current_lane: worktree})
 
-    def record(stamp, *, active=False, round_number="2", source=formal, followups=(), body=None):
+    def record(
+        stamp, *, round_number, active=False, source=formal, followups=(), body=None, kind="初回レビュー", handoff=False
+    ):
+        turn = 1 + len(followups)
         info = ResumeInfo(
             "codex",
             str(worktree),
@@ -198,34 +201,39 @@ def test_review_health_uses_current_review_result_not_predecessor(tmp_path, monk
             None,
             "review",
             "delegate",
-            1,
+            turn,
             "running" if active else "completed",
             LaunchInfo(
+                prompt="以前の観測を使う。\n## 前任からの引き継ぎ\n" if handoff else "",
                 followup_prompts=followups,
-                final_responses=((1, body if body is not None else f"状態: completed\n正式原本: {source}"),),
+                final_responses=((turn, body if body is not None else f"状態: completed\n正式原本: {source}"),),
             ),
             session_updated_at=datetime.datetime.fromtimestamp(stamp, datetime.UTC).isoformat(),
         )
         progress_evidence_lifecycle.read_review(
-            assigned, "reviewer", info, {"対象HEAD": head, "round": round_number}, active, 4000.0
+            assigned, "reviewer", info, {"対象HEAD": head, "round": round_number, "レビュー種別": kind}, active, 4000.0
         )
 
     record(1000.0, round_number="1")
     assert not progress_evidence_lifecycle.review_problems(assigned)
-    record(2000.0)
-    assert progress_evidence_lifecycle.review_problems(assigned) == ((*current_lane, "実行レビュー第2回の未解決1件"),)
-    record(2100.0, active=True, round_number="3")
+    record(2000.0, round_number="6")
+    assert not progress_evidence_lifecycle.review_problems(assigned)
+    record(2050.0, round_number="6", handoff=True)
+    assert not progress_evidence_lifecycle.review_problems(assigned)
+    record(2100.0, active=True, round_number="7")
     assert not progress_evidence_lifecycle.review_problems(assigned)
 
     git_repository.run_git(worktree, "commit", "--allow-empty", "-m", "再レビュー対象")
     latest = git_repository.git_output(worktree, "rev-parse", "HEAD")
     recheck = root / "review-arbitrary-name.md"
     recheck.write_text(f"レビューHEAD: {latest}\n未解決の指摘数: 1\n", encoding="utf-8")
-    record(2200.0, round_number="1", source=recheck, followups=("再レビューせよ\nround: 2",))
-    assert progress_evidence_lifecycle.review_problems(assigned) == ((*current_lane, "実行レビュー第2回の未解決1件"),)
-    record(2300.0, round_number="3", body=f"レビューHEAD: {latest}\n未解決の指摘数: 2\n")
-    assert progress_evidence_lifecycle.review_problems(assigned) == ((*current_lane, "実行レビュー第3回の未解決2件"),)
-    record(2400.0, round_number="3", body=f"レビューHEAD: {head}\n未解決の指摘数: 2\n")
+    record(2200.0, round_number="6", source=recheck, followups=("再レビューせよ\nround: 7",))
+    assert progress_evidence_lifecycle.review_problems(assigned) == ((*current_lane, "実行レビュー第7回の未解決1件"),)
+    record(
+        2300.0, round_number="8", body=f"レビューHEAD: {latest}\n未解決の指摘数: 2\n", kind="引き継ぎ再レビュー", handoff=True
+    )
+    assert progress_evidence_lifecycle.review_problems(assigned) == ((*current_lane, "実行レビュー第8回の未解決2件"),)
+    record(2400.0, round_number="8", body=f"レビューHEAD: {head}\n未解決の指摘数: 2\n")
     assert not progress_evidence_lifecycle.review_problems(assigned)
 
 
@@ -265,9 +273,10 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
         entry("1970-01-01T00:30:00+00:00", first) + entry("1970-01-01T00:50:00+00:00", failed),
         encoding="utf-8",
     )
-    followups = (f"再レビューせよ\nround: {initial_round + 2}\n対象HEAD: {final_head}",)
-    if same_head:
-        followups = (f"再レビューせよ\nround: {initial_round + 1}\n対象HEAD: {first_head}", *followups)
+    followups = (
+        f"再レビューせよ\nround: {initial_round + 1}\n対象HEAD: {first_head}",
+        f"再レビューせよ\nround: {initial_round + 2}\n対象HEAD: {final_head}",
+    )
     first_turns = ((1, first),) if same_head else ()
     if supplement == "between":
         followups = ("補足: 先ほどの根拠を確認", *followups)
@@ -295,8 +304,14 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
         session_updated_at="1970-01-01T01:00:00+00:00",
     )
     assigned = progress_evidence.Assignments()
+    review_kind = "引き継ぎ再レビュー" if repeated else "初回レビュー"
     progress_evidence_lifecycle.read_review(
-        assigned, "review", info, {"対象HEAD": first_head, "round": str(initial_round)}, False, 4000.0
+        assigned,
+        "review",
+        info,
+        {"対象HEAD": first_head, "round": str(initial_round), "レビュー種別": review_kind},
+        False,
+        4000.0,
     )
     expected = {("review", failure_turn): 3000.0}
     if repeated:
@@ -312,7 +327,12 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
         record.write_text(entry("1970-01-01T00:50:00+00:00", failed), encoding="utf-8")
         missing = progress_evidence.Assignments()
         progress_evidence_lifecycle.read_review(
-            missing, "review", info, {"対象HEAD": first_head, "round": str(initial_round)}, False, 4000.0
+            missing,
+            "review",
+            info,
+            {"対象HEAD": first_head, "round": str(initial_round), "レビュー種別": review_kind},
+            False,
+            4000.0,
         )
         assert not missing.review_failures
         assert missing.review_history_missing
