@@ -137,12 +137,12 @@ function listViewportShift(control, scrollArea, margin = 0) {
   return top < 0 ? Math.floor(top) : Math.max(0, Math.ceil(bounds.bottom + margin - viewport.bottom));
 }
 
-function reportTemporaryListError() {
+function reportTemporaryListError(visibleClearOrigin) {
   const origin = document.activeElement;
   const scrollArea = origin?.id === 'empty-clear-button' && origin.closest('.wi-screen-scroll');
-  const wasInView = scrollArea && listViewportShift(origin, scrollArea) === 0;
+  const keepVisible = scrollArea && (origin === visibleClearOrigin || listViewportShift(origin, scrollArea) === 0);
   setDisplayedReadError("wi", "list", "WI一覧を取得できません。", () => loadEntries({announce: true}));
-  if (wasInView && document.activeElement === origin) {
+  if (keepVisible && document.activeElement === origin) {
     const style = getComputedStyle(origin);
     const margin = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
     const shift = listViewportShift(origin, scrollArea, margin);
@@ -150,7 +150,7 @@ function reportTemporaryListError() {
   }
 }
 
-export async function loadEntries({announce = false, showLoading = true, timing = {}} = {}) {
+export async function loadEntries({announce = false, showLoading = true, timing = {}, visibleClearOrigin = null} = {}) {
   wiState.pendingListAnnouncement = wiState.pendingListAnnouncement || announce;
   const query = buildQuery(wiState.currentPage);
   updateCopyAllScope(query);
@@ -191,7 +191,7 @@ export async function loadEntries({announce = false, showLoading = true, timing 
       if (generation === wiState.listRequestGeneration) {
         wiState.pendingListAnnouncement = false;
         if (readFailure(error.status) !== "temporary") setGlobalError(error.message);
-        else reportTemporaryListError();
+        else reportTemporaryListError(visibleClearOrigin);
       }
       return wiState.entries;
     }
@@ -334,6 +334,9 @@ export async function loadTargetRepos({timing = {}} = {}) {
 }
 
 export async function clearFilters({timing = {}, mode = 'normal'} = {}) {
+  const origin = document.activeElement;
+  const scrollArea = origin?.id === 'empty-clear-button' && origin.closest('.wi-screen-scroll');
+  const visibleClearOrigin = scrollArea && listViewportShift(origin, scrollArea) === 0 ? origin : null;
   cancelSearchTimer();
   const operation = beginUserListOperation();
   byId('search-input').value = '';
@@ -351,7 +354,7 @@ export async function clearFilters({timing = {}, mode = 'normal'} = {}) {
   try {
     await (loadTargetRepos({timing}));
     if (!isCurrentUserListOperation(operation)) return;
-    await (loadEntries({announce: true, timing}));
+    await (loadEntries({announce: true, timing, visibleClearOrigin}));
   } finally {
     endUserListOperation(operation);
   }
