@@ -934,6 +934,14 @@ def _assert_notice_after_transferred_completion(tmp_path, monkeypatch, capsys, c
         assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
         assert capsys.readouterr().out.count("later-result") == 1
         assert not waiting.exists()
+        notify.save_notification("後任が回収した後の案内", identity, state_root=tmp_path)
+        assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
+        notice_output = capsys.readouterr().out
+        [after_receipt] = [json.loads(line) for line in notice_output.splitlines() if line.startswith("{")]
+        assert after_receipt["status"] == "completed"
+        assert after_receipt["result_received"] is True and after_receipt["result_received_by"] == "next"
+        assert "後任が回収した後の案内" in notice_output and "later-result" not in notice_output
+        assert "next_action" not in after_receipt and not waiting.exists()
         assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 10
         assert "later-result" not in capsys.readouterr().out
 

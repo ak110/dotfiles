@@ -757,7 +757,7 @@ def _wait_for_result(
                         continue
                     if grant is not None and session_id in current_origins:
                         end = handoff_wait.completed_without_result(
-                            grant, state_root, receipt, notices, history_path, _HISTORY_NEXT_ACTION
+                            grant, state_root, receipt, notices, history_path, _HISTORY_NEXT_ACTION, run_directory
                         )
                         if end is not None:
                             if end.received:

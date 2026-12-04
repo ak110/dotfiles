@@ -166,8 +166,11 @@ def transfer_targets(
         ):
             unconfirmed[identifier] = (grant, info.turn_seq)
     if unconfirmed:
-        delivered = wait_run.delivered_children(
-            _owner_directory(*active_route, state_root), {identifier: seq for identifier, (_, seq) in unconfirmed.items()}
+        delivered = wait_receipt.confirmed_deliveries(
+            _owner_directory(*active_route, state_root),
+            {identifier: seq for identifier, (_, seq) in unconfirmed.items()},
+            recipient,
+            state_root,
         )
         targets.update((identifier, grant) for identifier, (grant, _) in unconfirmed.items() if identifier not in delivered)
     return targets
@@ -295,6 +298,7 @@ def completed_without_result(
     notices: list[dict[str, str]],
     history_path: str | None,
     history_next_action: str,
+    run_directory: pathlib.Path,
 ) -> TransferredEnd | None:
     resolution = session_registry.resolve(grant.session_id, state_root=state_root)
     if not _confirmed_terminal(resolution):
@@ -303,15 +307,21 @@ def completed_without_result(
     if info is None or info.status not in {"completed", "failed", "interrupted"}:
         return None
     received = receipt is not None and receipt.end[0] == info.turn_seq
+    receiver = receipt.owner if received and receipt is not None else None
+    if not received and grant.session_id in wait_receipt.confirmed_deliveries(
+        run_directory, {grant.session_id: info.turn_seq}, grant.owner, state_root
+    ):
+        received = True
+        receiver = grant.owner
     row: dict[str, Any] = {"session_id": grant.session_id, "status": info.status}
     if notices:
         row["notices"] = notices
     if history_path is not None:
         row["handoff_history_path"] = history_path
-    if received and receipt is not None:
+    if received:
         row["result_received"] = True
-        if receipt.owner is not None:
-            row["result_received_by"] = receipt.owner
+        if receiver is not None:
+            row["result_received_by"] = receiver
     else:
         row["next_action"] = (
             "終了は確認できましたが、結果の受領は未確認です。保存済みの終了結果か先行するwaitを確かめ、未受領なら再取得する"
