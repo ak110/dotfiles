@@ -191,7 +191,7 @@ def take_transfer(
     active_route: tuple[str, str],
     stash: pathlib.Path,
     write_history: Callable[[str, dict], pathlib.Path],
-) -> tuple[dict | None, str | None, list[dict[str, str]], str | None, retained_results.ResultEnd | None]:
+) -> tuple[dict | None, str | None, list[dict[str, str]], str | None, handoff_wait_results.ResultReceipt | None]:
     identifier = grant.session_id
     target_result = stash / "results" / f"{identifier}.json"
     target_notices = stash / "notices"
@@ -201,7 +201,7 @@ def take_transfer(
                 if not locks.enter_context(_try_source_lock(root, writer, state_root, active_route)):
                     return None, None, [], None, None
             pinned, old_notices = _source_candidates(grant, state_root, stash, target_result)
-            payload, history, received_end = handoff_wait_results.collect(
+            payload, history, receipt = handoff_wait_results.collect(
                 stash=stash,
                 identifier=identifier,
                 root=grant.source_root,
@@ -242,13 +242,13 @@ def take_transfer(
         stash_directory=target_notices,
     )
     result = retained_results.project_retained_result(payload, state_root) if payload is not None else None
-    return result, None, notices, history_path, received_end
+    return result, None, notices, history_path, receipt
 
 
 @dataclasses.dataclass(frozen=True)
 class TransferredEnd:
     received: bool
-    row: dict[str, Any] | None
+    row: dict[str, Any]
 
 
 def _confirmed_terminal(resolution: session_registry.SessionResolution) -> bool:
@@ -262,7 +262,7 @@ def _confirmed_terminal(resolution: session_registry.SessionResolution) -> bool:
 def completed_without_result(
     grant: delegation_ownership.Transfer,
     state_root: pathlib.Path | None,
-    received_end: retained_results.ResultEnd | None,
+    receipt: handoff_wait_results.ResultReceipt | None,
     notices: list[dict[str, str]],
     history_path: str | None,
     history_next_action: str,
@@ -273,15 +273,17 @@ def completed_without_result(
     info = resolution.resume_info
     if info is None or info.status not in {"completed", "failed", "interrupted"}:
         return None
-    received = received_end is not None and received_end[0] == info.turn_seq
-    if received and not notices and history_path is None:
-        return TransferredEnd(received, None)
+    received = receipt is not None and receipt.end[0] == info.turn_seq
     row: dict[str, Any] = {"session_id": grant.session_id, "status": info.status}
     if notices:
         row["notices"] = notices
     if history_path is not None:
         row["handoff_history_path"] = history_path
-    if not received:
+    if received and receipt is not None:
+        row["result_received"] = True
+        if receipt.owner is not None:
+            row["result_received_by"] = receipt.owner
+    else:
         row["next_action"] = (
             "終了は確認できましたが、結果の受領は未確認です。保存済みの終了結果か先行するwaitを確かめ、未受領なら再取得する"
         )
@@ -323,10 +325,11 @@ def _source_candidates(
             if record is not None and (_delivered(record, grant.session_id) or isinstance(record, wait_run.PublishedRun))
             else wait_receipt.Receipt()
         )
+        received_by = prior_owner if receipt.result else None
         if snapshot.is_file():
-            candidates.extend(handoff_wait_results.read_prior_snapshot(snapshot, received=receipt.result))
+            candidates.extend(handoff_wait_results.read_prior_snapshot(snapshot, received_by=received_by))
         if (payload := retained_results.read_handoff_stash(result, grant.source_writer)) is not None:
-            candidates.append(handoff_wait_results.Candidate(result, payload, received=receipt.result))
+            candidates.append(handoff_wait_results.Candidate(result, payload, received=receipt.result, received_by=received_by))
         old_notices.extend((notice, receipt.contains_notice(notice)) for notice in notices)
     return candidates, old_notices
 

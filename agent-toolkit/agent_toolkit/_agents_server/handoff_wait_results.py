@@ -3,7 +3,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 from agent_toolkit._agents_server import retained_results
 from agent_toolkit._common.atomic_file import atomic_write
@@ -16,6 +16,7 @@ class Candidate:
     received: bool = False
     inbox: bool = False
     previous_key: str | None = None
+    received_by: str | None = None
 
     @property
     def key(self) -> str:
@@ -25,6 +26,12 @@ class Candidate:
         return json.dumps(end if end is not None else str(self.path), ensure_ascii=False)
 
 
+@dataclasses.dataclass(frozen=True)
+class ResultReceipt:
+    end: retained_results.ResultEnd
+    owner: str | None
+
+
 def snapshot_path(stash: pathlib.Path, identifier: str) -> pathlib.Path:
     return stash / "handoff-results" / f"{identifier}.json"
 
@@ -32,6 +39,7 @@ def snapshot_path(stash: pathlib.Path, identifier: str) -> pathlib.Path:
 class _Entry(TypedDict):
     payload: dict[str, Any]
     received: bool
+    received_by: NotRequired[str]
 
 
 def _read_snapshot(path: pathlib.Path) -> dict[str, _Entry]:
@@ -43,6 +51,7 @@ def _read_snapshot(path: pathlib.Path) -> dict[str, _Entry]:
             not isinstance(entry, dict)
             or not isinstance(entry.get("payload"), dict)
             or not isinstance(entry.get("received"), bool)
+            or ("received_by" in entry and not isinstance(entry["received_by"], str))
             for entry in entries.values()
         )
     ):
@@ -50,14 +59,20 @@ def _read_snapshot(path: pathlib.Path) -> dict[str, _Entry]:
     return cast(dict[str, _Entry], entries)
 
 
-def read_prior_snapshot(path: pathlib.Path, *, received: bool) -> list[Candidate]:
+def read_prior_snapshot(path: pathlib.Path, *, received_by: str | None) -> list[Candidate]:
     try:
         indexed = _read_snapshot(path)
     except FileNotFoundError:
         return []
-    latest_key = _latest_key(indexed) if received else None
+    latest_key = _latest_key(indexed) if received_by is not None else None
     return [
-        Candidate(path, entry["payload"], received=entry["received"] or key == latest_key, previous_key=key)
+        Candidate(
+            path,
+            entry["payload"],
+            received=entry["received"] or key == latest_key,
+            previous_key=key,
+            received_by=entry.get("received_by") or (received_by if key == latest_key else None),
+        )
         for key, entry in indexed.items()
     ]
 
@@ -67,6 +82,8 @@ def _index(candidates: list[Candidate]) -> dict[str, _Entry]:
     for candidate in candidates:
         entry = entries.setdefault(candidate.key, {"payload": candidate.payload, "received": False})
         entry["received"] |= candidate.received
+        if candidate.received_by is not None:
+            entry.setdefault("received_by", candidate.received_by)
     return entries
 
 
@@ -82,7 +99,7 @@ def collect(
     owner: str,
     state_root: pathlib.Path | None,
     pinned: list[Candidate],
-) -> tuple[dict[str, Any] | None, list[dict[str, Any]], retained_results.ResultEnd | None]:
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]], ResultReceipt | None]:
     snapshot = snapshot_path(stash, identifier)
     with retained_results.handoff_inbox(root, identifier, owner, state_root) as inbox:
         candidates = [*pinned, *(Candidate(path, payload, inbox=True) for path, payload in inbox)]
@@ -119,5 +136,6 @@ def collect(
     ]
     if result is None and not history:
         snapshot.unlink()
-    received_end = retained_results.result_end(latest["payload"]) if latest["received"] else None
-    return result, history, received_end
+    end = retained_results.result_end(latest["payload"]) if latest["received"] else None
+    receipt = ResultReceipt(end, latest.get("received_by")) if end is not None else None
+    return result, history, receipt

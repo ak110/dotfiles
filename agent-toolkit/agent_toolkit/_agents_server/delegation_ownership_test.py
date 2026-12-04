@@ -903,11 +903,12 @@ def _assert_notice_after_transferred_completion(tmp_path, monkeypatch, capsys, c
     waiting = shared_layout.wait_targets_directory("next", "root.json", tmp_path) / "child.json"
     if terminal_turn == 1:
         assert "next_action" not in child
+        assert child["result_received"] is True and child["result_received_by"] == "former"
         assert not waiting.exists()
     else:
         assert "結果の受領は未確認" in child["next_action"]
         assert waiting.is_file()
-        assert "agent_message" not in child
+        assert "agent_message" not in child and "result_received" not in child
         assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
         [unreceived] = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
         assert unreceived["status"] == "completed" and "結果の受領は未確認" in unreceived["next_action"]

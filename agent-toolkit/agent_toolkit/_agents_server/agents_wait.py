@@ -654,9 +654,9 @@ def _wait_for_result(
                         else None
                     )
                     history_path = None
-                    received_end = None
+                    receipt = None
                     if grant is not None:
-                        result, read_error, notices, history_path, received_end = handoff_wait.take_transfer(
+                        result, read_error, notices, history_path, receipt = handoff_wait.take_transfer(
                             grant,
                             state_root=state_root,
                             active_route=(root_session_id, identity.file_name),
@@ -752,16 +752,15 @@ def _wait_for_result(
                         continue
                     if grant is not None and session_id in current_origins:
                         end = handoff_wait.completed_without_result(
-                            grant, state_root, received_end, notices, history_path, _HISTORY_NEXT_ACTION
+                            grant, state_root, receipt, notices, history_path, _HISTORY_NEXT_ACTION
                         )
                         if end is not None:
                             if end.received:
                                 wait_targets.release_wait_target(root_session_id, identity.file_name, session_id, state_root)
                             else:
                                 wait_targets.retain_wait_targets(root_session_id, identity.file_name, [session_id], state_root)
-                            if end.row is not None:
-                                _add_session_label(end.row, status_paths, session_id)
-                                collected.append(end.row)
+                            _add_session_label(end.row, status_paths, session_id)
+                            collected.append(end.row)
                             continue
                     if notices or history_path is not None:
                         response = _running_response(session_id, _session_output_activity(status_paths, session_id))
