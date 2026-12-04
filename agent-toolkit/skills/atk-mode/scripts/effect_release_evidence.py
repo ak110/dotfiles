@@ -14,6 +14,16 @@ from effect_candidate_classification import Release
 _COMMIT = re.compile(r"[0-9a-fA-F]{7,64}\Z")
 _MARKETPLACE = ".claude-plugin/marketplace.json"
 
+HISTORY_ERRORS = (OSError, ValueError, subprocess.CalledProcessError)
+
+
+def history_diagnostic(path: Path, error: OSError | ValueError | subprocess.CalledProcessError) -> str:
+    detail: str | bytes | None = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
+    if isinstance(detail, bytes):
+        detail = detail.decode(errors="replace")
+    message = next((line.strip() for line in (detail or str(error)).splitlines() if line.strip()), type(error).__name__)
+    return f"宛先のGit履歴を読めない: {path}（{message}）"
+
 
 def _git(repo: Path, *args: str, data: bytes | None = None) -> bytes:
     result = command.run(args, cwd=repo, input=data, capture_output=True, check=True)

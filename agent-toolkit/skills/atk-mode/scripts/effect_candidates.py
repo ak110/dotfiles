@@ -11,13 +11,14 @@ import sys
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 
+from agent_toolkit._atk import config_repositories
 from agent_toolkit._atk.config_settings import repository_settings
 from agent_toolkit._common import host_homes, private_notes, session_record_paths
 from agent_toolkit._common.session_family import _codex_text_blocks, _load_records, _record_timestamp, _text_blocks
 from effect_candidate_classification import Observation, Release, Result, classify
-from effect_candidate_queue import pending
+from effect_candidate_queue import pending, pending_entries
 from effect_record_observations import DEVELOPMENT_VERSION, RecordEvent, Runtime, observations
-from effect_release_evidence import History
+from effect_release_evidence import HISTORY_ERRORS, History, history_diagnostic
 from session_evidence_execution import command_file_inputs, command_input_observations, prints_file_body, shell_simple_commands
 from session_evidence_stats import _parse_cli_timestamp
 from session_evidence_tool_calls_records import _record_tool_calls, _recorded_input, _recorded_result
@@ -130,13 +131,31 @@ def _record_files(args: argparse.Namespace, since: datetime.datetime) -> Iterato
                 yield file
 
 
-def _release_histories() -> tuple[dict[str, History], dict[str, dict[str, tuple[Release, ...]]], frozenset[str]]:
+def _worktrees(worktrees: list[Path]) -> dict[str, Path]:
+    selected: dict[str, Path] = {}
+    for candidate in worktrees:
+        path = candidate.expanduser().resolve()
+        location = config_repositories.locate(path)
+        if location is None:
+            raise ValueError(f"--worktreeにGit作業ツリーを指定する: {path}")
+        if location.repo_id in selected:
+            raise ValueError(f"同じ宛先に複数の--worktreeを指定した: {location.repo_id}")
+        selected[location.repo_id] = location.worktree
+    configured = {
+        key: Path(entry["path"]) for key, entry in repository_settings(check_paths=False).items() if entry.get("path")
+    }
+    cwd = config_repositories.locate(Path.cwd())
+    fallback = {cwd.repo_id: cwd.worktree} if cwd is not None else {}
+    return {**fallback, **configured, **selected}
+
+
+def _release_histories(
+    worktrees: Mapping[str, Path], failures: dict[str, str]
+) -> tuple[dict[str, History], dict[str, dict[str, tuple[Release, ...]]], frozenset[str]]:
     histories: dict[str, History] = {}
     catalogs: dict[str, dict[str, tuple[Release, ...]]] = {}
     plugins: set[str] = set()
-    for key, entry in repository_settings(check_paths=False).items():
-        if not (value := entry.get("path")) or not (path := Path(value)).is_dir():
-            continue
+    for key, path in worktrees.items():
         history = History(path)
         try:
             if (path / ".claude-plugin" / "marketplace.json").is_file():
@@ -144,7 +163,8 @@ def _release_histories() -> tuple[dict[str, History], dict[str, dict[str, tuple[
                 plugins.add(key)
             else:
                 catalog = {f"repo:{key}": history.tags()}
-        except OSError, ValueError, subprocess.CalledProcessError:
+        except HISTORY_ERRORS as error:
+            failures[key] = history_diagnostic(path, error)
             continue
         histories[key] = history
         catalogs[key] = catalog
@@ -182,13 +202,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--until", metavar="DATE", help="期間の終了。省略時は実行時刻。")
     parser.add_argument("--private-notes", type=Path, metavar="DIR", help="確認待ちAWIを読むprivate-notes。")
     parser.add_argument("--record", type=Path, action="append", metavar="PATH", help="記録を明示する時に1件ずつ指定。")
+    parser.add_argument(
+        "--worktree", type=Path, action="append", default=[], metavar="DIR", help="宛先の作業ツリー（別の宛先ごとに反復可）。"
+    )
     args = parser.parse_args(argv)
     try:
         since = _parse_cli_timestamp(args.since)
         until = _parse_cli_timestamp(args.until) if args.until else datetime.datetime.now().astimezone()
         if since >= until:
             raise ValueError("開始は終了より前で指定する")
-        histories, catalogs, plugins = _release_histories()
+        notes = (args.private_notes or private_notes.default_private_notes()).expanduser().resolve()
+        selected = tuple(pending_entries(notes))
+        repositories = {repo for _, repo, _ in selected}
+        failures: dict[str, str] = {}
+        worktrees = {repo: path for repo, path in _worktrees(args.worktree).items() if repo in repositories}
+        histories, catalogs, plugins = _release_histories(worktrees, failures)
         tagged = frozenset(repo for repo, packages in catalogs.items() if packages.get(f"repo:{repo}"))
         names = collections.Counter(key.rsplit("/", 1)[-1].casefold() for key in tagged)
         tagged_tools = {
@@ -196,10 +224,21 @@ def main(argv: list[str] | None = None) -> int:
             for key in tagged
             if names[name := key.rsplit("/", 1)[-1].casefold()] == 1
         }
-        notes = (args.private_notes or private_notes.default_private_notes()).expanduser().resolve()
-        queue = tuple(pending(notes, histories, plugins, tagged))
-        for repo in {item.repository for item in queue} & histories.keys():
-            histories[repo].prepare_ancestry(value for group in catalogs[repo].values() for value in group)
+        queue = tuple(pending(selected, histories, plugins, tagged, failures))
+        for repo in sorted(repositories):
+            if repo in histories and repo not in failures:
+                history = histories[repo]
+                try:
+                    history.prepare_ancestry(value for group in catalogs[repo].values() for value in group)
+                except HISTORY_ERRORS as error:
+                    failures[repo] = history_diagnostic(history.path, error)
+            if repo in failures:
+                print(f"警告: {repo}: {failures[repo]}。Gitの診断を確認して再実行する", file=sys.stderr)
+            elif repo not in worktrees:
+                print(
+                    f"情報: {repo}: 作業ツリーの設定も指定も無い。--worktreeで指定するか、その作業ツリーで再実行する",
+                    file=sys.stderr,
+                )
         requested = frozenset(path for item in queue for change in item.changes for path in change.paths)
         records: dict[str, list[Observation]] = collections.defaultdict(list)
         oldest: datetime.datetime | None = None
@@ -218,9 +257,10 @@ def main(argv: list[str] | None = None) -> int:
         }
         results = []
         for item in queue:
-            if item.detail is not None or (history := histories.get(item.repository)) is None:
-                results.append((Result(item.name, "記録不明", item.detail or "宛先のGit履歴が無い"), item.reason))
+            if reason := item.detail or failures.get(item.repository):
+                results.append((Result(item.name, "記録不明", reason), item.reason))
                 continue
+            history = histories[item.repository]
             catalog = catalogs[item.repository]
             result = classify(
                 item.name,
