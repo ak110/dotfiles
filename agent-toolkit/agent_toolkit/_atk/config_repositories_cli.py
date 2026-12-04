@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import pathlib
 import sys
@@ -16,6 +17,11 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._git import command as git
+
+
+@dataclasses.dataclass(frozen=True)
+class _ShortNameSaved:
+    repo: str
 
 
 def build_parser(sub: argparse._SubParsersAction) -> None:
@@ -60,7 +66,7 @@ def build_parser(sub: argparse._SubParsersAction) -> None:
         )
 
 
-def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
+def update_repositories(args: argparse.Namespace) -> str | dict[str, Any] | _ShortNameSaved:
     if args.repos_subcommand == "list":
         return config_settings.repository_settings(check_paths=False)
     stored = config_settings.load_config_strict()
@@ -124,7 +130,7 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
     ):
         alias = config_repositories.shared_short_name_path(shared_path, repo_id)
         _save_short_name(shared_path, alias, repo_id, item.get("short_name"))
-        return repo_id
+        return _ShortNameSaved(repo_id)
 
     if item is not None:
         _require_matching_origin(repo_id, item.get("path"))
@@ -143,7 +149,11 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
         else None
     )
     if shared_path is not None and corrected_path is None:
-        config_repository_readers.require_compatible_readers()
+        operation = {"add": "追加", "remove": "削除"}.get(args.repos_subcommand, "変更")
+        config_repository_readers.require_compatible_readers(
+            operation,
+            short_name_included=short_name_argument is not None,
+        )
     if shared_path is not None and changes_shared:
         attributes = None if item is None else config_repositories.shared_attributes(item)
         config_shared_migration.update_shared_settings(
@@ -257,6 +267,8 @@ def dispatch(args: argparse.Namespace) -> None:
             _print_repositories(result)
         else:
             print("登録済みのリポジトリはない。")
+    elif isinstance(result, _ShortNameSaved):
+        outcome.report_success(f"ワークアイテム画面の短縮名を保存した: {result.repo}")
     else:
         outcome.report_success(f"repository登録を更新した: {result}")
 

@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from agent_toolkit import atk
 from agent_toolkit._atk import (
     claude_connection,
     config_repositories,
@@ -119,7 +120,7 @@ def _shared(remote: pathlib.Path) -> dict[str, str]:
 def test_short_names_share_without_changing_the_existing_registry(clones, monkeypatch: pytest.MonkeyPatch) -> None:
     remote, notes, other = clones
     repo = "github.com/team/long-repo"
-    monkeypatch.setattr(config_repository_readers, "require_compatible_readers", lambda: None)
+    monkeypatch.setattr(config_repository_readers, "require_compatible_readers", lambda *_args, **_kwargs: None)
     config_module.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
     base = _shared(remote)
     config_module.update_settings({"action": "repo", "operation": "set", "repo": repo, "short_name": "共有"})
@@ -143,13 +144,13 @@ def test_only_short_name_is_saved_while_repository_changes_are_blocked(clones, m
     repo = "github.com/team/long-repo"
     base_args = {"action": "repo", "repo": repo}
     with monkeypatch.context() as ready:
-        ready.setattr(config_repository_readers, "require_compatible_readers", lambda: None)
+        ready.setattr(config_repository_readers, "require_compatible_readers", lambda *_args, **_kwargs: None)
         config_module.update_settings({**base_args, "operation": "add", "edit": "awi"})
     before_shared = _shared(remote)
     local_file = config_settings.config_file_path()
     local_before = local_file.read_bytes() if local_file.is_file() else None
 
-    def unavailable() -> None:
+    def unavailable(*_args, **_kwargs) -> None:
         raise ActionableError("fixture: 登録変更を保留", next_action="互換受付の回復後に再実行する")
 
     monkeypatch.setattr(config_repository_readers, "require_compatible_readers", unavailable)
@@ -174,7 +175,7 @@ def test_short_name_sync_failure_is_not_reported_as_saved(clones, monkeypatch) -
     repo = "github.com/team/long-repo"
     base_args = {"action": "repo", "repo": repo}
     with monkeypatch.context() as ready:
-        ready.setattr(config_repository_readers, "require_compatible_readers", lambda: None)
+        ready.setattr(config_repository_readers, "require_compatible_readers", lambda *_args, **_kwargs: None)
         config_module.update_settings({**base_args, "operation": "add", "edit": "awi"})
     before_shared = _shared(remote)
     before_remote = git_repository.git_output(remote, "rev-parse", "main")
@@ -185,10 +186,24 @@ def test_short_name_sync_failure_is_not_reported_as_saved(clones, monkeypatch) -
     assert git_repository.git_output(remote, "rev-parse", "main") == before_remote
 
 
+def test_cli_reports_short_name_instead_of_repository_registration(clones, monkeypatch, capsys) -> None:
+    repo = "github.com/team/long-repo"
+    with monkeypatch.context() as ready:
+        ready.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.READY)
+        config_module.update_settings({"action": "repo", "repo": repo, "operation": "add", "edit": "awi"})
+    monkeypatch.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.LEGACY_IN_USE)
+    capsys.readouterr()
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["config", "repos", "set", repo, "--short-name", "表示"])
+    captured = capsys.readouterr()
+    assert "ワークアイテム画面の短縮名を保存した" in captured.out
+    assert "repository登録を更新した" not in captured.out
+
+
 def test_first_short_name_writes_on_separate_hosts_do_not_conflict(clones, monkeypatch: pytest.MonkeyPatch) -> None:
     remote, notes, other = clones
     first, second = ("github.com/team/one", "github.com/team/two")
-    monkeypatch.setattr(config_repository_readers, "require_compatible_readers", lambda: None)
+    monkeypatch.setattr(config_repository_readers, "require_compatible_readers", lambda *_args, **_kwargs: None)
     for repo in (first, second):
         config_module.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
     registry = _shared(remote)

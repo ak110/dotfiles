@@ -145,6 +145,10 @@ function showResult(row, message, failed) {
   const active = document.activeElement;
   if (active && row.item.block?.contains(active) && active.matches("button")) {
     row.result.scrollIntoView({block: "nearest"});
+    if (row.result.previousElementSibling === row.item.footer) {
+      const bounds = active.getBoundingClientRect();
+      if (bounds.top < 0 || bounds.bottom > window.innerHeight) active.scrollIntoView({block: "center"});
+    }
   }
 }
 

@@ -21,30 +21,35 @@ class _ReaderReadiness(enum.Enum):
 _RETRY_REGISTRATION = {
     _ReaderReadiness.LEGACY_IN_USE: (
         "旧版を使う作業が残っています",
-        "旧版での作業が終わるか新しい管理サービスへ引き継いでから、登録変更をやり直す",
+        "旧版での作業が終わるか、新しい管理サービスへ引き継ぐまで待つ",
     ),
     _ReaderReadiness.NO_COMPATIBLE_RECEIVER: (
         "新しい管理サービスで登録を読める状態になっていません",
-        "配布を更新して新しい管理サービスを起動し、受付を確認してから登録変更をやり直す",
+        "dotfilesを更新してから管理サービスを起動し直す",
     ),
     _ReaderReadiness.INDETERMINATE: (
         "管理サービスの状態を確認できません",
-        "管理サービスの状態ファイルと読み取り権限を確認し、原因を直してから登録変更をやり直す",
+        "管理サービスを実行する端末で「atk agents list」が動くことを確かめる",
     ),
 }
 
 
-def require_compatible_readers() -> None:
-    prepare_separated_format(required=True)
+def require_compatible_readers(operation: str = "変更", *, short_name_included: bool = False) -> None:
+    prepare_separated_format(required=True, operation=operation, short_name_included=short_name_included)
 
 
-def prepare_separated_format(*, required: bool = False) -> bool:
+def prepare_separated_format(*, required: bool = False, operation: str = "変更", short_name_included: bool = False) -> bool:
     readiness = _prepare()
     if readiness is _ReaderReadiness.READY:
         return True
     if required:
         reason, next_action = _RETRY_REGISTRATION[readiness]
-        raise ActionableError(f"リポジトリ登録の変更を保留しました。{reason}。", next_action=next_action)
+        message = f"リポジトリ登録の{operation}を保留しました。{reason}。"
+        if short_name_included:
+            message += "この操作では短縮名も保存していません。"
+            if operation == "変更":
+                message += "短縮名だけを先に保存するには、ほかの入力を元に戻して「保存」を押してください。"
+        raise ActionableError(message, next_action=f"{next_action}。その後、登録の{operation}をやり直す")
     return False
 
 
@@ -57,19 +62,20 @@ def _prepare() -> _ReaderReadiness:
             ]
             if all(_fenced(data) for _, data in snapshots):
                 return _ReaderReadiness.READY
-            if any(_legacy_in_use(directory, entry) for directory, data in snapshots for entry in _legacy_entries(data)):
+            legacy = [_legacy_in_use(directory, entry) for directory, data in snapshots for entry in _legacy_entries(data)]
+            if True in legacy:
                 return _ReaderReadiness.LEGACY_IN_USE
-            anchor = next(
-                (
-                    current
-                    for _, data in snapshots
-                    if (current := _compatible_current(data)) is not None
-                    and current.get("ready")
-                    and agents_generation_index.generation_process_alive(current["process"])
-                ),
-                None,
-            )
+            if None in legacy:
+                return _ReaderReadiness.INDETERMINATE
+            compatible = [
+                (current, agents_generation_index.generation_process_liveness(current["process"]))
+                for _, data in snapshots
+                if (current := _compatible_current(data)) is not None and current.get("ready")
+            ]
+            anchor = next((current for current, liveness in compatible if liveness is True), None)
             if anchor is None:
+                if any(liveness is None for _, liveness in compatible):
+                    return _ReaderReadiness.INDETERMINATE
                 return _ReaderReadiness.NO_COMPATIBLE_RECEIVER
             for directory, data in snapshots:
                 if not _fenced(data):
@@ -141,8 +147,9 @@ def _fence(data: dict[str, Any], anchor: dict[str, Any]) -> None:
     data["repository_reader_minimum"] = list(agents_generation_index.REPOSITORY_READER_MINIMUM)
 
 
-def _legacy_in_use(directory: pathlib.Path, entry: dict[str, Any]) -> bool:
-    if agents_generation_index.generation_process_alive(entry.get("process")):
+def _legacy_in_use(directory: pathlib.Path, entry: dict[str, Any]) -> bool | None:
+    indexed = agents_generation_index.generation_process_liveness(entry.get("process"))
+    if indexed is True:
         return True
     try:
         discovery = json.loads((directory / f"{entry['generation']}.json").read_bytes())
@@ -150,7 +157,10 @@ def _legacy_in_use(directory: pathlib.Path, entry: dict[str, Any]) -> bool:
         discovery = {}
     if not isinstance(discovery, dict):
         raise ValueError("登録の読者を確認する記録の形式が不正です")
-    if agents_generation_index.generation_process_alive(discovery.get("process")):
+    observed = agents_generation_index.generation_process_liveness(discovery.get("process"))
+    if observed is True:
         return True
     root = pathlib.Path(entry["root"])
-    return plugin_root_leases.completed_plugin_copy(root.parent) == root and plugin_root_leases.plugin_root_in_use(root.parent)
+    if plugin_root_leases.completed_plugin_copy(root.parent) == root and plugin_root_leases.plugin_root_in_use(root.parent):
+        return True if plugin_root_leases.usage_basis() is not None else None
+    return None if indexed is None or observed is None else False

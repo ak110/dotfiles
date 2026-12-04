@@ -46,7 +46,7 @@ async def test_repository_short_name_save_refreshes_existing_work_list(screen_ha
             await _open_setting(repository)
         await repository.get_by_label("ワークアイテム画面の短縮名").fill(saved)
         await repository.get_by_role("button", name="保存", exact=True).click()
-        await expect(repository.locator("[data-row-result]").first).to_have_text("保存しました。")
+        await expect(repository.locator(".settings-item-form > [data-row-result]")).to_have_text("保存しました。")
         await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
         await expect(row).to_have_text(shown)
 
@@ -76,20 +76,23 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     name = item.get_by_label("ワークアイテム画面の短縮名")
     permission = item.get_by_label("編集可否")
     save = item.get_by_role("button", name="保存", exact=True)
-    result = item.locator("[data-row-result]").first
+    result = item.locator(".settings-item-form > [data-row-result]")
     expect = playwright.async_api.expect
     await name.fill("業務")
     await permission.select_option("awi")
-    await save.click()
+    await save.press("Enter")
     await expect(result).to_contain_text("登録の変更を保留しました")
     await expect(result).to_contain_text("旧版を使う作業が残っています")
-    await expect(result).to_contain_text("登録変更をやり直す")
+    await expect(result).to_contain_text("登録の変更をやり直す")
+    await expect(result).to_contain_text("短縮名も保存していません")
     await expect(name).to_have_value("業務")
     await expect(result).to_be_in_viewport()
+    await expect(save).to_be_focused()
+    await expect(save).to_be_in_viewport(ratio=1)
     await _screenshot(page, f"{suffix}-blocked")
 
     await permission.select_option("allow")
-    await save.click()
+    await save.press("Enter")
     await expect(result).to_have_text("保存しました。")
     await _screenshot(page, f"{suffix}-saved")
     await page.goto(screen_harness.base_url + "/")
@@ -312,14 +315,15 @@ async def test_settings_temporary_repository_and_array_operations(
     await _open_setting(existing)
     await existing.get_by_label("編集可否").select_option("awi")
     short_name = existing.get_by_label("ワークアイテム画面の短縮名")
+    result = existing.locator(".settings-item-form > [data-row-result]")
     await short_name.fill("短い名前")
     await existing.get_by_role("button", name="保存", exact=True).click()
-    await playwright.async_api.expect(existing.locator("[data-row-result]").first).to_have_text("保存しました。")
+    await playwright.async_api.expect(result).to_have_text("保存しました。")
     assert "github.com/example/project" in config_settings.load_config()["repositories"]
     assert config_settings.repository_settings()["github.com/example/project"]["short_name"] == "短い名前"
     await short_name.fill("")
     await existing.get_by_role("button", name="保存", exact=True).click()
-    await playwright.async_api.expect(existing.locator("[data-row-result]").first).to_have_text("保存しました。")
+    await playwright.async_api.expect(result).to_have_text("保存しました。")
     assert "short_name" not in config_settings.repository_settings()["github.com/example/project"]
     page.once("dialog", lambda dialog: dialog.accept())
     await existing.get_by_role("button", name="登録を削除").click()
@@ -670,7 +674,7 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await hosts.get_by_label("alphaのprocess-loopの対象").select_option("true")
     await _screenshot(page, "settings-repository")
     await item.get_by_role("button", name="保存", exact=True).click()
-    await expect(shared.locator("[data-row-result]")).to_have_text("保存しました。")
+    await expect(item.locator(".settings-item-form > [data-row-result]")).to_have_text("保存しました。")
     await expect(hosts.locator('[data-host="alpha"] [data-row-result]')).to_have_text("保存しました。")
     assert json.loads(config_settings.load_config()["repositories"])[repo]["edit"] == "awi"
     assert remotes.updates == [

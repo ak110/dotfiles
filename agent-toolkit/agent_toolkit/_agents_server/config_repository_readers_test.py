@@ -1,5 +1,6 @@
 import json
 
+import psutil
 import pytest
 
 from agent_toolkit._agents_server import service_transport
@@ -11,7 +12,7 @@ from agent_toolkit._common.next_action import ActionableError
 
 def test_repository_format_waits_for_first_compatible_acceptor(tmp_path, monkeypatch):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(agents_generation_index, "generation_process_alive", lambda process: process == "new-process")
+    monkeypatch.setattr(agents_generation_index, "generation_process_liveness", lambda process: process == "new-process")
     directory = tmp_path / "services" / "agents-server"
     registry = GenerationRegistry(directory)
     assert not config_repository_readers.prepare_separated_format()
@@ -31,7 +32,7 @@ def test_repository_cutover_keeps_uninitialized_namespaces_from_accepting_legacy
     standard, elevated = tmp_path / "standard", tmp_path / "elevated"
     monkeypatch.setattr(config_repository_readers, "_registry_directories", lambda: [standard, elevated])
     running = {"new-process", "old-process"} if other == "running" else {"new-process"}
-    monkeypatch.setattr(agents_generation_index, "generation_process_alive", lambda process: process in running)
+    monkeypatch.setattr(agents_generation_index, "generation_process_liveness", lambda process: process in running)
     active, alternate = GenerationRegistry(standard), GenerationRegistry(elevated)
     active.reserve("new", tmp_path / "new", "2.311.2")
     active.publish("new", endpoint="new-endpoint", process="new-process")
@@ -60,7 +61,7 @@ def test_repository_format_changes_after_legacy_service_and_writer_finish(tmp_pa
     registry = GenerationRegistry(directory)
     running = {"old-process", "new-process"}
     monkeypatch.setattr(service_transport, "process_alive", lambda process: process in running)
-    monkeypatch.setattr(agents_generation_index, "generation_process_alive", lambda process: process in running)
+    monkeypatch.setattr(agents_generation_index, "generation_process_liveness", lambda process: process in running)
     registry.reserve("old", tmp_path / "old", "2.310.3")
     registry.publish("old", endpoint="old-endpoint", process="old-process")
     registry.reserve("new", tmp_path / "new", "2.311.2")
@@ -99,5 +100,24 @@ def test_repository_changes_do_not_infer_a_running_legacy_reader_from_bad_state(
     before = (directory / "generations.json").read_bytes()
     with pytest.raises(ActionableError, match="管理サービスの状態を確認できません") as error:
         config_repository_readers.require_compatible_readers()
-    assert "読み取り権限" in str(error.value.next_action)
+    assert "atk agents list" in str(error.value.next_action)
+    assert (directory / "generations.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("version", ("2.310.3", "2.311.2"))
+def test_repository_change_cannot_claim_reader_liveness_after_access_denied(tmp_path, monkeypatch, version):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    directory = tmp_path / "services" / "agents-server"
+    registry = GenerationRegistry(directory)
+    registry.reserve("uncertain", tmp_path / "uncertain", version)
+    registry.publish("uncertain", endpoint="test-endpoint", process="123:456")
+    before = (directory / "generations.json").read_bytes()
+
+    def inaccessible(pid):
+        raise psutil.AccessDenied(pid)
+
+    monkeypatch.setattr(agents_generation_index.psutil, "Process", inaccessible)
+    assert agents_generation_index.generation_process_alive("123:456")
+    with pytest.raises(ActionableError, match="管理サービスの状態を確認できません"):
+        config_repository_readers.require_compatible_readers()
     assert (directory / "generations.json").read_bytes() == before
