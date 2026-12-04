@@ -52,9 +52,9 @@ def _skill_invocation(engine_env, tmp_path, monkeypatch, capsys):
         startup = _startup_input(record, monkeypatch, capsys)
         batch_attribute = ""
         if expected_scope == "agent-toolkit:review-session batch":
-            (manifest,) = (session_review.directory() / "runs").glob("*.json")
+            manifest = session_review.directory() / "runs" / f"{startup['run_id']}.json"
+            assert manifest.is_file()
             assert startup["batch_manifest"] == str(manifest)
-            assert startup["run_id"] == manifest.stem
             assert record["env"][session_review.BATCH_ENV] == str(manifest)
             batch_attribute = f' batch-run="{manifest.stem}"'
         work = expected_scope.removeprefix("agent-toolkit:")
