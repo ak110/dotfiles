@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import errno
 import os
 import pathlib
 import time
@@ -213,6 +214,32 @@ def process_activity(worktree: pathlib.Path) -> str | None:
     )
 
 
+def _shell_body_index(argv: list[str]) -> int | None:
+    if os.name != "posix" or not argv or pathlib.Path(argv[0]).name.lstrip("-") not in {"bash", "dash", "sh", "ksh", "zsh"}:
+        return None
+    for index, argument in enumerate(argv[1:-1], 1):
+        if argument in {"-c", "-lc", "-cl", "-ic", "-ci", "-lic", "-ilc"}:
+            return index + 1
+        if argument not in {"-l", "-i", "--login", "--norc", "--noprofile", "--posix"}:
+            break
+    return None
+
+
+def _resolve_process_path(candidate: pathlib.Path, *, strict: bool, shell_body: bool) -> pathlib.Path:
+    if not strict:
+        return candidate.resolve()
+    try:
+        return pathlib.Path(os.path.realpath(candidate, strict=os.path.ALLOW_MISSING))
+    except OSError as error:
+        if not shell_body or error.errno != errno.ENAMETOOLONG or not error.filename:
+            raise
+        failed = pathlib.Path(error.filename)
+        if not failed.is_absolute() or not candidate.is_relative_to(failed):
+            raise
+        # 通れないパス要素より先は参照できない。親が試行内にあればその参照は保つ。  # pyfltr: allow-comment
+        return pathlib.Path(os.path.realpath(failed.parent, strict=os.path.ALLOW_MISSING))
+
+
 def _external_process_paths(*, unresolved: list[int] | None = None) -> Iterator[tuple[pathlib.Path, str]]:
     username = psutil.Process().username()
     for process in psutil.process_iter(["username"]):
@@ -231,18 +258,15 @@ def _external_process_paths(*, unresolved: list[int] | None = None) -> Iterator[
             argv = process.cmdline()
         except psutil.NoSuchProcess, psutil.AccessDenied:
             continue
-        for argument in argv:
+        shell_body = _shell_body_index(argv) if unresolved is not None else None
+        for index, argument in enumerate(argv):
             candidate = pathlib.Path(argument.split("=", 1)[-1])
             # Windowsではパスの解決がパイプを開く。UNCで予約された共有名 pipe をファイル参照から外す。  # pyfltr: allow-comment
             drive = candidate.drive.casefold()
             if not candidate.is_absolute() or (drive.startswith("\\\\") and drive.endswith("\\pipe")):
                 continue
             try:
-                resolved = (
-                    candidate.resolve()
-                    if unresolved is None
-                    else pathlib.Path(os.path.realpath(candidate, strict=os.path.ALLOW_MISSING))
-                )
+                resolved = _resolve_process_path(candidate, strict=unresolved is not None, shell_body=index == shell_body)
             except OSError:
                 if unresolved is not None:
                     unresolved.append(process.pid)

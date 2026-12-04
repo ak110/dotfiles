@@ -405,6 +405,45 @@ def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_process
     assert trial_worktree.finish(trial.id) == trial_worktree.Result(trial.path, True)
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIXの長すぎるパス要素を実際に解決する")
+@pytest.mark.parametrize("reference", ["outside", "inside", "other-argument", "normal-argument", "direct", "cwd"])
+def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(repo, scan_processes, monkeypatch, reference):
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    directory = trial.path if reference == "inside" else repo
+    body = str(directory / ("x" * 5410))
+    argv = ["bash", "-lc", f"fixture={body}\n:"]
+    if reference == "normal-argument":
+        argv = ["bash", str(repo / "job.sh"), body]
+    elif reference == "direct":
+        argv[2] = str(trial.path / "tracked.txt")
+    elif reference == "other-argument":
+        argv += ["shell", str(trial.path / "tracked.txt")]
+    observed = SimpleNamespace(
+        pid=-41,
+        info={"username": psutil.Process().username()},
+        cwd=lambda: str(trial.path if reference == "cwd" else repo),
+        cmdline=lambda: argv,
+    )
+    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+    monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((observed,)))
+
+    result = trial_worktree.finish(trial.id)
+
+    if reference == "outside":
+        assert result == trial_worktree.Result(trial.path, True)
+        _assert_removed(repo, trial)
+    else:
+        assert not result.removed
+        expected = {
+            "normal-argument": "確認できないため、回収を保留した（pid=-41）",
+            "cwd": "使用中: pid=-41",
+        }.get(reference, "資源を参照中: pid=-41")
+        assert expected in result.reason
+        assert trial.path.is_dir()
+        assert trial.ref is not None
+        assert git_repository.git_output(repo, "rev-parse", trial.ref)
+
+
 @pytest.mark.parametrize("source", ["cwd", "argv"])
 def test_recovery_uses_process_paths_without_resolving_them_again(repo, scan_processes, monkeypatch, source):
     trial = trial_worktree.create(repo, _target())
