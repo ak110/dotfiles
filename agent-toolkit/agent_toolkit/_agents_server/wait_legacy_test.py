@@ -4,18 +4,22 @@ import json
 import os
 import pathlib
 import sqlite3
+import threading
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import (
+    agents_wait,
     delegation_ownership,
     progress_evidence_lifecycle,
+    retained_results,
     shared_layout,
     wait_journal,
     wait_legacy,
 )
 from agent_toolkit._common import session_registry
+from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
 from agent_toolkit._testing.agents_wait_support import _write_own_status
 
@@ -274,3 +278,125 @@ def test_sweep_keeps_a_root_whose_legacy_run_is_still_undelivered(tmp_path):
     assert not wait_legacy.undelivered(directory / "run-c.json")
     _legacy_run("root-session", "run-w", "consumed", tmp_path, results=[("moved", "本文")], output=[])
     assert wait_legacy.undelivered(directory / "run-w.json")
+
+
+def _end_slot(queue: pathlib.Path, payload: dict) -> pathlib.Path:
+    """通常名が別の終了で使われている時に、この終了の結果を置く待ち行列のファイル。  pyfltr: allow-comment"""
+    end = retained_results.result_end(payload)
+    assert end is not None
+    return queue / f"{payload['session_id']}.{retained_results._suffix(end)}.json"  # noqa: SLF001
+
+
+def test_occupied_destination_keeps_the_original_until_the_conflict_is_resolved(wait_environment, tmp_path, capsys, caplog):
+    """移行先の通常名を別の終了が使い、今回の終了用のファイルが壊れていれば、保存できないため原本を残す。
+
+    移行先の競合を解消した次回の待機で元の本文を案内する。  pyfltr: allow-comment
+    """
+    _write_own_status(wait_environment, [{"session_id": "taken", "status": "running"}])
+    directory = _legacy_run("root-session", "run-a", "running", tmp_path, results=[("taken", "旧版が取り出した本文")])
+    queue = shared_layout.results_directory("root-session", tmp_path)
+    queue.mkdir(parents=True, exist_ok=True)
+    (queue / "taken.json").write_text(json.dumps(_end("taken", "後の終了") | {"turn_seq": 2}), encoding="utf-8")
+    occupied = _end_slot(queue, _end("taken", "旧版が取り出した本文"))
+    occupied.write_text("{壊れた", encoding="utf-8")
+
+    wait_legacy.migrate(tmp_path)
+
+    assert (directory / "run-a.json").exists()
+    assert (directory / "run-a" / "results" / "taken.json").exists()
+    assert str(occupied.with_name("taken.json")) in caplog.text
+
+    occupied.unlink()
+    code, rows = _wait(capsys)
+    assert code == 0
+    bodies = sorted(pathlib.Path(row["agent_message_path"]).read_text(encoding="utf-8") for row in rows)
+    assert "旧版が取り出した本文" in bodies
+    assert not (directory / "run-a.json").exists()
+
+
+def test_requeue_result_distinguishes_saved_present_and_blocked(tmp_path):
+    payload = _end("taken", "本文")
+    assert retained_results.requeue_result("root-session", "taken", payload, tmp_path) is retained_results.Requeue.SAVED
+    assert retained_results.requeue_result("root-session", "taken", payload, tmp_path) is retained_results.Requeue.PRESENT
+    queue = shared_layout.results_directory("root-session", tmp_path)
+    (queue / "taken.json").write_text(json.dumps(payload | {"turn_seq": 2}), encoding="utf-8")
+    blocked = _end_slot(queue, payload)
+    blocked.write_text("{壊れた", encoding="utf-8")
+    assert retained_results.requeue_result("root-session", "taken", payload, tmp_path) is retained_results.Requeue.BLOCKED
+    keyless = {"status": "completed", "agent_message": "鍵の無い本文"}
+    assert retained_results.requeue_result("root-session", "other", keyless, tmp_path) is retained_results.Requeue.SAVED
+    assert retained_results.requeue_result("root-session", "other", keyless, tmp_path) is retained_results.Requeue.PRESENT
+    changed = keyless | {"agent_message": "別の本文"}
+    assert retained_results.requeue_result("root-session", "other", changed, tmp_path) is retained_results.Requeue.BLOCKED
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        {"x": {"payload": _end("handed", "移譲中の本文")}},
+        {"x": {"received": "no", "payload": _end("handed", "移譲中の本文")}},
+        {"x": {"received": False, "payload": {"agent_message": "移譲中の本文"}}},
+        {"x": {"received": False, "payload": _end("handed", "移譲中の本文"), "received_by": 1}},
+        {"x": "移譲中の本文"},
+        {},
+    ],
+    ids=["no-received", "received-not-bool", "no-status", "received-by", "entry-not-dict", "empty"],
+)
+def test_malformed_handoff_snapshot_keeps_the_run_and_reports_the_path(wait_environment, tmp_path, capsys, caplog, malformed):
+    """旧版の移譲の退避が旧版の書込側の構造から外れれば、runごと残して診断にパスを出す。  pyfltr: allow-comment"""
+    _write_own_status(wait_environment, [])
+    directory = _legacy_run("root-session", "run-a", "running", tmp_path)
+    handoff = directory / "run-a" / "handoff-results" / "handed.json"
+    handoff.parent.mkdir(parents=True)
+    handoff.write_text(json.dumps(malformed), encoding="utf-8")
+
+    wait_legacy.migrate(tmp_path)
+
+    assert (directory / "run-a.json").exists()
+    assert handoff.exists()
+    assert str(handoff) in caplog.text
+
+    handoff.write_text(json.dumps({"x": {"received": False, "payload": _end("handed", "移譲中の本文")}}), encoding="utf-8")
+    code, rows = _wait(capsys)
+    assert code == 0
+    assert [pathlib.Path(row["agent_message_path"]).read_text(encoding="utf-8") for row in rows] == ["移譲中の本文"]
+    assert not (directory / "run-a.json").exists()
+
+
+def test_stashed_result_without_status_keeps_the_run(wait_environment, tmp_path, caplog):
+    directory = _legacy_run("root-session", "run-a", "running", tmp_path, results=[("taken", "本文")])
+    result = directory / "run-a" / "results" / "taken.json"
+    result.write_text(json.dumps({"agent_message": "本文"}), encoding="utf-8")
+
+    wait_legacy.migrate(tmp_path)
+
+    assert (directory / "run-a.json").exists()
+    assert result.exists()
+    assert str(result) in caplog.text
+
+
+@pytest.mark.parametrize("other_target", [False, True], ids=["only-legacy", "with-other-target"])
+def test_wait_retries_a_migration_held_by_lock_contention(wait_environment, tmp_path, monkeypatch, capsys, other_target):
+    """旧版のrunの書込主体のロックが待機の開始時に埋まっていれば保留する。
+
+    解放後に同じ待機で移して案内する。  pyfltr: allow-comment
+    """
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 10)
+    _write_own_status(wait_environment, [{"session_id": "taken", "status": "running"}] if other_target else [])
+    former = _legacy_run("former-root", "run-t", "running", tmp_path, results=[("moved", "移譲前に取り出した本文")])
+    _legacy_ownership(tmp_path, "moved")
+    lock_path = shared_layout.status_directory("former-root", tmp_path) / "wait-locks" / "root.json.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock:
+        acquire_lock(lock, blocking=False)
+        release = threading.Timer(1.0, release_lock, args=(lock,))
+        release.start()
+        try:
+            code, rows = _wait(capsys)
+        finally:
+            release.join()
+    assert code == 0
+    assert [(row["session_id"], pathlib.Path(row["agent_message_path"]).read_text(encoding="utf-8")) for row in rows] == [
+        ("moved", "移譲前に取り出した本文")
+    ]
+    assert not any(former.iterdir())
