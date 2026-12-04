@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import typing
+from collections.abc import Collection, Mapping, Sequence
 
 from agent_toolkit._plan import selection as _selection
 from selection_contract import (
@@ -13,6 +14,12 @@ from selection_contract import (
 
 _LANE_NONE = "なし"
 _STALENESS_KEY = "鮮度"
+
+
+class MissingAllocations(ValueError):
+    def __init__(self, candidates: list[dict[str, typing.Any]]) -> None:
+        self.candidates = candidates
+        super().__init__("、".join(f"{row['filename']}: 着手できる候補に割当がない" for row in candidates))
 
 
 def partition_existing(existing: object) -> tuple[dict[str, str], set[str], set[str]]:
@@ -33,6 +40,25 @@ def partition_existing(existing: object) -> tuple[dict[str, str], set[str], set[
     return placed, integrated, handed_off
 
 
+def candidate_scope(
+    prerequisites: dict[str, Sequence[str]],
+    waiting: Collection[str],
+    existing: object,
+    names: set[str] | None = None,
+) -> tuple[set[str], dict[str, str], set[str]]:
+    placed, integrated, handed_off = partition_existing(existing)
+    waiting_names = set(waiting)
+    scope = (set(prerequisites) if names is None else prerequisites.keys() & names) - waiting_names - integrated - handed_off
+    satisfied = integrated - waiting_names
+    while names is not None or waiting_names:
+        available = (scope | placed.keys() | satisfied) - waiting_names
+        remaining = {name for name in scope if set(prerequisites[name]) <= available}
+        if remaining == scope:
+            break
+        scope = remaining
+    return scope, placed, satisfied
+
+
 def compact_selection(
     judgments: object,
     candidates: list[dict[str, typing.Any]],
@@ -51,16 +77,13 @@ def compact_selection(
     facts = {row["filename"]: row for row in candidates}
     if len(facts) != len(candidates):
         raise ValueError("対象系統の候補に同じWIが複数ある")
-    waiting = _publication_waits(judgments, facts)
-    placed, integrated, handed_off = partition_existing(existing)
-    scope = (set(facts) if names is None else set(facts) & names) - waiting.keys() - integrated - handed_off
-    satisfied = integrated - waiting.keys()
-    while names is not None or waiting:
-        available = (scope | placed.keys() | satisfied) - waiting.keys()
-        remaining = {name for name in scope if set(facts[name].get("prerequisites", [])) <= available}
-        if remaining == scope:
-            break
-        scope = remaining
+    waiting = publication_waits(
+        judgments.get("公開待ち", {}),
+        {name: (row.get("depends_on", []), row.get("prerequisites", ())) for name, row in facts.items()},
+    )
+    scope, placed, satisfied = candidate_scope(
+        {name: row.get("prerequisites", ()) for name, row in facts.items()}, waiting, existing, names
+    )
     check_urgent_candidates({name: facts[name] for name in scope})
     selected: dict[str, dict[str, typing.Any]] = {}
     for item in typing.cast(list[dict[str, typing.Any]], source_items):
@@ -77,6 +100,7 @@ def compact_selection(
         }
     allocation = placed | {name: str(item[_selection.LANE_KEY]) for name, item in selected.items()}
     unassigned: dict[str, list[str]] = {}
+    missing_allocations: list[dict[str, typing.Any]] = []
     for name in sorted(scope):
         prerequisites = [prior for prior in facts[name].get("prerequisites", []) if prior not in satisfied]
         active_lanes = {placed[prior] for prior in prerequisites if prior in placed}
@@ -85,12 +109,15 @@ def compact_selection(
             if len(active_lanes) > 1 or missing:
                 unassigned[name] = prerequisites
                 continue
-            raise ValueError(f"{name}: 着手できる候補に割当がない")
+            missing_allocations.append(facts[name])
+            continue
         if name in placed:
             continue
         lane = allocation[name]
         if missing or any(allocation[prior] != lane for prior in prerequisites):
             raise ValueError(f"{name}: 未完の先行WI {prerequisites} と同じレーンの後ろへ置く")
+    if missing_allocations:
+        raise MissingAllocations(missing_allocations)
     indexes = {name: index for index, name in enumerate(selected)}
     for name, position in indexes.items():
         if any(indexes.get(prior, -1) >= position for prior in facts[name].get("prerequisites", [])):
@@ -130,18 +157,24 @@ def compact_selection(
     return generated, count
 
 
-def _publication_waits(judgments: dict[str, typing.Any], candidates: dict[str, dict[str, typing.Any]]) -> dict[str, list[str]]:
-    waiting = judgments.get("公開待ち", {})
+def publication_waits(waiting: object, dependencies: Mapping[str, tuple[object, Sequence[str]]]) -> dict[str, list[str]]:
     if not isinstance(waiting, dict):
         raise ValueError("公開待ちは後続WIから未成立の先行WI一覧への写像で指定する")
     for name, prerequisites in waiting.items():
-        candidate = candidates.get(name)
+        actual = dependencies.get(name)
+        if actual is not None:
+            declared, internal = actual
+            if not isinstance(declared, list) or not all(isinstance(prior, str) for prior in declared):
+                raise ValueError(f"{name}: 元WIのdepends_onをファイル名のリストへ直す")
+            known = set(declared or internal)
+        else:
+            known = set()
         if (
-            candidate is None
+            actual is None
             or not isinstance(prerequisites, list)
             or not prerequisites
             or not all(isinstance(prior, str) for prior in prerequisites)
-            or not set(prerequisites) <= set(candidate.get("depends_on") or candidate.get("prerequisites", ()))
+            or not set(prerequisites) <= known
         ):
             raise ValueError(f"{name}: 公開待ちには元WIの未成立の依存先だけを指定する")
     return waiting

@@ -69,6 +69,7 @@ _TOP_LEVEL_KEYS = frozenset(
         _selection.DECISIONS_KEY,
         "decisions",
         _selection.LANE_ORDER_KEY,
+        _selection.LANE_CANDIDATE_COUNT_KEY,
         _selection.LANE_COSTS_KEY,
         "lane_costs",
         _BLOCKERS_KEY,
@@ -427,6 +428,9 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
     if not isinstance(selection, dict):
         return ["最上位が写像ではない"], []
     errors = [f"未知の欄: {key}" for key in selection if key not in _TOP_LEVEL_KEYS]
+    count_key = _selection.LANE_CANDIDATE_COUNT_KEY
+    if count_key in selection and _selection.compact_lane_candidate_count(selection) is None:
+        errors.append(f"`{count_key}`は現形式の選定にだけ、0以上の整数で保存する")
     comparison = _selection.SINGLE_STAGE_ESTIMATE_KEY
     if comparison in selection and not is_non_negative_number(selection[comparison]):
         errors.append(f"`{comparison}`の型はbool以外の0以上の数値とする: {selection[comparison]!r}")

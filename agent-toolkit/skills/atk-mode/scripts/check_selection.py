@@ -46,6 +46,7 @@ from check_selection_state import (
     _mark_integrated,
     _observation_record_paths,
     _output_contents,
+    _repair_lane_bound,
     _resolve_work_dir,
     _save_selection,
 )
@@ -188,7 +189,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--lane-cost-updates", type=pathlib.Path, metavar="PATH", help="最終レーンの確定した秒数と根拠のJSON（統合時だけ）"
     )
-    parser.add_argument("--unassigned-ready", action="store_true", help="現在の対象系統にある着手可能な未割当AWIを表示する")
+    parser.add_argument(
+        "--unassigned-ready",
+        action="store_true",
+        help="着手可能な未割当WIを表示する。--merge -との併用では同じ追加入力で未割当を照合する",
+    )
     parser.add_argument(
         "--deferral-record",
         action="append",
@@ -197,16 +202,46 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PATH",
         help="既存の配分延期記録の絶対パス。対象WIを記した行を照合結果から参照する。反復指定可",
     )
+    parser.add_argument(
+        "--repair-lane-bound",
+        action="store_true",
+        help="現形式の欠落・不正なレーン上限の候補数だけを現在の候補から修復して別ファイルに保存する",
+    )
     args = parser.parse_args(argv)
+    if args.repair_lane_bound:
+        allowed = {"selection_file", "work_dir", "output", "repair_lane_bound"}
+        if (
+            args.work_dir is None
+            or args.output is None
+            or args.selection_file.resolve() == args.output.resolve()
+            or any(value for key, value in vars(args).items() if key not in allowed)
+        ):
+            parser.error("--repair-lane-boundには--work-dirと原本とは別の--outputだけを指定する")
+        return _repair_lane_bound(args.selection_file, args.work_dir, args.output)
     if args.unassigned_ready:
         allowed = {"selection_file", "work_dir", "unassigned_ready", "deferral_record"}
+        before_addition = args.merge == pathlib.Path("-")
+        if before_addition:
+            allowed.update(("merge", "wi", "candidate_file"))
         if args.work_dir is None or any(value for key, value in vars(args).items() if key not in allowed):
-            parser.error("--unassigned-readyには--work-dirを指定し、読み取り・更新の他の操作と併用しない")
+            parser.error("--unassigned-readyには--work-dirを指定する。追加前の照合には--merge -と追加の候補・対象WIを渡す")
         try:
-            check_selection_unassigned.show(args.selection_file, args.work_dir, args.deferral_record)
+            check_selection_unassigned.show(
+                args.selection_file,
+                args.work_dir,
+                args.deferral_record,
+                judgment=sys.stdin.read() if before_addition else None,
+                names=set(args.wi) if args.wi else None,
+                candidate_file=args.candidate_file,
+            )
         except (InputError, OSError, ValueError, subprocess.SubprocessError, _next_action.ActionableError) as error:
             _next_action.report(
-                str(error), next_action="対象と系統に対応する選定原本・worktree・WIキューを復元し、同じ照合を再実行する"
+                str(error),
+                next_action=(
+                    error.next_action
+                    if before_addition and isinstance(error, InputError)
+                    else "対象と系統に対応する選定原本・worktree・WIキューを復元し、同じ照合を再実行する"
+                ),
             )
             return 2
         return 0
@@ -368,6 +403,8 @@ def main(argv: list[str] | None = None) -> int:
                 if structural or models:
                     raise ValueError("\n".join([*models, *structural]))
                 derive_lane_order(selection)
+            except InputError:
+                raise
             except (OSError, ValueError, yaml.YAMLError, subprocess.TimeoutExpired) as error:
                 raise InputError(str(error), next_action=_FIX_CONTENT) from error
             reorder = False
@@ -403,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 validate_compact_transfer(work_dir, selection, args.transfer_wi)
                 if _selection.LANE_ORDER_KEY in selection and args.to_lane in _selection.integrated_lanes(previous):
-                    compact_resumption_count(work_dir, previous, selection, [args.transfer_wi])
+                    candidate_count = compact_resumption_count(work_dir, previous, selection, [args.transfer_wi])
             except (OSError, UnicodeError, ValueError) as error:
                 raise InputError(
                     str(error),
@@ -478,6 +515,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise InputError(
                     str(error), next_action="仮名を既存レーン名と重ならない名前へ付け替えて同じコマンドを再実行する"
                 ) from error
+            except InputError:
+                raise
             except (OSError, ValueError, yaml.YAMLError, subprocess.TimeoutExpired) as error:
                 raise InputError(
                     str(error), next_action="追加入力の判断・レーン対応・費用を確かめ、同じ統合操作を再実行してください"
@@ -487,6 +526,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise InputError("\n".join([*models, *structural]), next_action=_FIX_CONTENT)
         if args.mark_integrated is not None:
             _mark_integrated(selection, set(args.mark_integrated), processed_wis)
+        if candidate_count is not None and _selection.LANE_ORDER_KEY in selection:
+            selection[_selection.LANE_CANDIDATE_COUNT_KEY] = candidate_count
         if reorder:
             try:
                 derive_lane_order(selection)

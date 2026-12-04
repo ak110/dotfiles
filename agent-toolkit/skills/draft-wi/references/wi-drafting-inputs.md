@@ -160,7 +160,8 @@ AWIの冒頭は`agent-toolkit:draft-wi/references/awi-body.md`「節の構成と
 ## 直接起草と独立した検収の選択
 
 WI作成専用のセッションでは、件数によらずメイン自身が調査、起草、保存する（担当を起動する条件は`add-wi`の役割文書の「起動方法」）。
-`add-awi-by-user`では全ての原稿に投入前レビュー（`agent-toolkit:delegate/roles/wi-draft-review.parent.md`）を行い、それ以外のWI作成専用のセッションでは次のどれかに当たる原稿に行う。
+`add-awi-by-user`では保存前に全ての原稿を独立した担当がレビューする（起動方法は`agent-toolkit:delegate/roles/wi-draft-review.parent.md`）。
+それ以外のWI作成専用のセッションでは次のどれかに当たる原稿を同じ手順でレビューする。
 
 - 1つの原稿に複数の要求単位を含むか、複数のリポジトリを扱う。
 - 観測された欠陥の原因分析を要する。
