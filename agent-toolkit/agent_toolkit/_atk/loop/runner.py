@@ -3,6 +3,8 @@
 1周期は、受付箱の要求、観測（60秒ごと）、時計の契機をイベントにして畳み込み、積まれた作用を実行して写しを書く。
 受付箱は2秒ごとに見るので、要求は次の観測を待たずに畳み込まれる。
 `run.lock`をプロセスの寿命の間保持し、2つ目の起動は稼働中のPIDを示して終了0で戻る。
+稼働の照会（`is_running`）は`run.lock`を取らず、`runner.json`のプロセス識別が生きているかで答える。
+照会が一瞬でもロックを取ると、その間の起動が稼働中と誤認して何もせずに終わるためである。
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from agent_toolkit._atk.loop import effects, machine, observe
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
+from agent_toolkit._common.process_identity import ProcessIdentity
 
 CYCLE_SECONDS = 60.0
 POLL_SECONDS = 2.0
@@ -34,13 +37,11 @@ def lock_path(directory: pathlib.Path) -> pathlib.Path:
 
 
 def is_running(directory: pathlib.Path) -> bool:
-    lock = FileLock(lock_path(directory))
+    process = (loop_store.read_heartbeat(directory) or {}).get("process")
     try:
-        lock.acquire(timeout=0)
-    except Timeout:
-        return True
-    lock.release()
-    return False
+        return ProcessIdentity.parse(process).exists()
+    except ValueError:
+        return False
 
 
 def run(*, selection: bool = False) -> int:
@@ -71,6 +72,19 @@ class _Runner:
         self.versions_at = 0.0
         self.observed_at = 0.0
         self.pruned_at = 0.0
+        identity = ProcessIdentity.of(os.getpid())
+        self.process = identity.payload() if identity else None
+
+    def heartbeat(self, cycle_at: float | None) -> None:
+        loop_store.write_heartbeat(
+            self.directory,
+            pid=os.getpid(),
+            process=self.process,
+            started_at=self.started_at,
+            cycle_at=cycle_at,
+            version=self.version,
+            scheduler_id=self.store.state.scheduler_id,
+        )
 
     def loop(self) -> int:
         for name in ("SIGTERM", "SIGINT", "SIGHUP"):
@@ -80,6 +94,7 @@ class _Runner:
             f"run:{self.started_at}:{os.getpid()}",
             m.RunStarted(scheduler_id=uuid.uuid4().hex, pid=os.getpid(), version=self.version, selection=self.selection),
         )
+        self.heartbeat(None)
         self._reconcile()
         print(f"常駐スケジューラーを開始した（PID {os.getpid()}、状態 {self.directory}）", flush=True)
         while not self.stop.is_set():
@@ -106,17 +121,10 @@ class _Runner:
         self._execute()
         self.store.snapshot()
         if now - self.pruned_at >= PRUNE_SECONDS:
-            self.store.rotate()
+            self.store.rotate(now)
             self.store.prune(now)
             self.pruned_at = now
-        loop_store.write_heartbeat(
-            self.directory,
-            pid=os.getpid(),
-            started_at=self.started_at,
-            cycle_at=now,
-            version=self.version,
-            scheduler_id=self.store.state.scheduler_id,
-        )
+        self.heartbeat(now)
 
     def _execute(self) -> None:
         for _ in range(_EFFECTS_PER_CYCLE):

@@ -34,7 +34,8 @@ Effect = (
 1. `Store.take_requests()`で受付箱を読み、1件ごとに`RequestReceived`を追記する。
 2. レーンの`reports/`の新しいファイルを`LaneReported`、w2の記録の読み位置より後の行を`LaneSessionEnded`として追記し、読み位置を進める。
 3. 終了した判断を`judgments.collect`で`JudgmentFinished`にする。
-4. `observe(now)`の結果から`due`が返す契機（`TriggerObserved`と時計による契機）を追記する。
+4. `observe(now)`の結果が前回と変わっていれば`Observed`を、時計の契機があれば`ClockTick`を`due`の返すとおりに追記する。
+   新着WIとマージ用AWIの契機は`Observed`を畳み込む同じ遷移で起こすので、観測の追記と契機の間で落ちても契機を失わない。
 5. 追記した順に`step`で畳み込み、返った作用を実行して`EffectStarted`・`EffectFinished`を追記する。
 6. `state.json`を書き、未処置のまま2周期を超えた要求があれば報告の`pending_requests`に出す。
 
@@ -47,7 +48,7 @@ agents_serverの状態は周期を起こすきっかけで、完了の根拠に�
 
 | 相 | 契機 | 条件 | 次の相 | 作用 |
 | --- | --- | --- | --- | --- |
-| ALLOCATED | 選定の結果 | 空き容量の範囲 | LAUNCHING | AcquireLease、CreateLane、StartWorker |
+| （レーン無し） | 選定の結果 | 空き容量の範囲 | LAUNCHING | AcquireLease、CreateLane、StartWorkerを1つずつ成功で次へ |
 | LAUNCHING | StartWorkerの成功 | なし | PLANNING | なし |
 | LAUNCHING | 作用の失敗 | attempts < 2 | LAUNCHING | 失敗した作用を再実行 |
 | LAUNCHING | 作用の失敗 | attempts >= 2 | ESCALATED | StartJudgment(ESCALATE) |
@@ -58,11 +59,11 @@ agents_serverの状態は周期を起こすきっかけで、完了の根拠に�
 | 審査の相 | 判断 escalate | なし | ESCALATED | PublishReport(escalation)、Notify |
 | IMPLEMENTING | 報告 integration_ready | 機械検査に合格 | INTEGRATION_REVIEW | StartJudgment(ACCEPT) |
 | IMPLEMENTING | 報告 integration_ready | 機械検査に不合格 | IMPLEMENTING | SendToLane(不足の定型文) |
-| INTEGRATION_REVIEW | 判断 accept | 同じ統合先にINTEGRATINGが無い | INTEGRATING | SendToLane(統合許可) |
+| INTEGRATION_REVIEW | 判断 accept | `mode`が`running`で同じ統合先にINTEGRATINGが無い | INTEGRATING | SendToLane(統合許可) |
 | INTEGRATION_REVIEW | 判断 accept | 統合先が使用中 | INTEGRATION_REVIEW（accepted） | なし。統合先が空いた周期で統合許可を送る |
 | INTEGRATION_REVIEW | 判断 revise | なし | IMPLEMENTING | SendToLane(レビュー指摘の対応をせよ) |
 | INTEGRATING | 報告 integrated | 統合先がintegrated_headを含む | CLOSING | StopWorker、FinishLane(adopted) |
-| CLOSING | FinishLaneの成功 | なし | CLOSED | なし |
+| CLOSING | FinishLaneの成功 | なし | （状態から外し`closed_lanes`へ記録） | なし |
 | 担当が働く相 | 報告 blocked | なし | ESCALATED | StartJudgment(ESCALATE) |
 | 担当が働く相 | セッション終了で新しい報告が無い | attempts < 2 | 同じ相 | SendToLane(続行)。terminalならStartWorker(handoff_from) |
 | 担当が働く相 | 同上 | attempts >= 2 | ESCALATED | StartJudgment(ESCALATE) |
@@ -70,6 +71,9 @@ agents_serverの状態は周期を起こすきっかけで、完了の根拠に�
 | ESCALATED | 判断 retry、またはコメントの操作ResumeLane | なし | resume_phase | 相に応じた作用 |
 
 審査の相はPLAN_REVIEWとINTEGRATION_REVIEW、担当が働く相はPLANNING・IMPLEMENTING・INTEGRATINGである。
+レーンを対象にした判断（ACCEPT・ESCALATE）は、起動した時のレーンの相の世代（`generation`）に結び付く。
+相が変わると世代が進み、前の世代の判断は失効して`recent_decisions`に`stale`として残る。
+結果の取り込みでも世代を照合し、前の相への判断がレーンを動かすことはない。
 機械検査は、報告の`head`がブランチの先端と一致すること、`review.verdict`が`pass`で`review.head`が`head`と一致すること、`verification.passed`が真であることを確かめる。
 相の滞留の上限は、QCDの窓で観測した同じ相の所要の90パーセンタイルの2倍（観測が無い間は3時間）とする。
 担当がturnを終えずに報告だけを書いた場合も、報告ファイルの作成で相が進み、StopWorkerで止める。
@@ -79,12 +83,14 @@ agents_serverの状態は周期を起こすきっかけで、完了の根拠に�
 - 選定: 空き容量があり、選定が止まっておらず、SELECTの判断が実行中でなく、処理可能なWIがある時にStartJudgment(SELECT)を出す。
   契機は新着の`new_work`、レーンの終了、60分ごとの時計である。
   `priority: urgent`のWIの新着は、選定の間隔を待たずに選定を起こす。
-- 取り込み前のマージ用AWI（`merge`の項目）は選定の判断を経ず、空き容量の外でALLOCATEDを作る。
+- 取り込み前のマージ用AWI（キューの`merge_branch`を持つinboxの行）は選定の判断を経ず、空き容量の外でLAUNCHINGのレーンを作る。
+  選定が止まっている間に現れたものは、再開後の最初の遷移で作る。
 - 公開: w1の便の時刻か`publish`の項目でStartPublicationを出す。
   push先の到達とCIの成功をコードで確かめ、どちらかが失敗したらStartJudgment(ESCALATE)を出す。
 - `version_mismatch`: 自分の版の不一致は区切りでの起動し直しで解消し、それ以外の不一致は報告に出す。
 - 要求: `comment`は同じ周期でStartJudgment(COMMENT)を出す。
-  `abort`は`mode`を`draining`にして新しい選定を止め、INTEGRATING以降のレーンの終了と公開の結果を待ってから`stopped`にして終了する。
+  `abort`は`mode`を`draining`にして新しい選定と新しい統合許可を止め、INTEGRATING以降のレーンの終了と公開の結果を待ってから`stopped`にして終了する。
+  統合枠を待つレーンは合格のまま残り、`abort_cancel`の後に統合許可を受ける。
   `abort_cancel`は`running`へ戻す。
 - 報告: 設定`progress_report_minutes`の間隔でPublishReportとNotifyを出す。
   現行の既定値0（無効）は、常駐の統括では報告が唯一の窓口になるので60へ変える。
@@ -143,7 +149,7 @@ Action = (
 @dataclass(frozen=True)
 class QcdWindow:
     integration_wait_p50: float  # 検収合格から統合許可までの待ち
-    lead_time_p50: float         # ALLOCATEDからCLOSEDまで
+    lead_time_p50: float         # 選定からレーンの片付けまで
     rework_rate: float           # revise / ACCEPTの判断の数
     conflicts: int               # blocker.kind == "conflict"の報告の数
     cpu_pressure: float          # 1分の負荷平均 / コア数

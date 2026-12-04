@@ -6,7 +6,7 @@ import typing
 
 import pytest
 
-from agent_toolkit._atk.loop import machine
+from agent_toolkit._atk.loop import machine, reports
 from agent_toolkit._atk.loop import model as m
 
 P = m.LanePhase
@@ -102,6 +102,20 @@ REVISE = {"verdict": "revise", "message": "試験を足す", "reasons": ["試験
 ABANDON = {"verdict": "abandon", "reasons": ["前提が崩れた"]}
 ESCALATE = {"verdict": "escalate", "question": "方針を選ぶか", "reasons": ["方針の選択"]}
 REQUEST = m.Request(request_id="q1", at=NOW, kind="comment", body="止めて", origin="user", channel="serve")
+
+
+def row(name: str, *, ready: bool = True, merge_branch: str | None = None) -> m.QueueRow:
+    return m.QueueRow(
+        file=name,
+        repo="r",
+        type="AWI",
+        state="inbox",
+        ready=ready,
+        priority="normal",
+        summary=name,
+        merge_branch=merge_branch,
+    )
+
 
 LANE_TABLE = [
     (
@@ -394,33 +408,34 @@ GLOBAL_TABLE = [
     ),
     (
         "選定が止まっていれば新着でも選定しない",
-        state(
-            queue=m.QueueSnapshot(
-                rows=(m.QueueRow(file="n.md", repo="r", type="AWI", state="inbox", ready=True, priority="normal", summary="s"),)
-            )
-        ),
-        m.TriggerObserved(item=m.Item(id="new_work:n.md", kind="new_work", target="r", text="s")),
-        {"seen_triggers": ("new_work:n.md",)},
+        state(queue=m.QueueSnapshot()),
+        m.Observed(queue=m.QueueSnapshot(rows=(row("n.md"),)), notices=()),
+        {"last_select_at": 0},
         [],
     ),
     (
-        "選定が動いていれば新着で選定の判断を起こす",
-        state(
-            selection_paused=False,
-            queue=m.QueueSnapshot(
-                rows=(m.QueueRow(file="n.md", repo="r", type="AWI", state="inbox", ready=True, priority="normal", summary="s"),)
-            ),
-        ),
-        m.TriggerObserved(item=m.Item(id="new_work:n.md", kind="new_work", target="r", text="s")),
+        "選定が動いていれば新着を観測した同じイベントで選定の判断を起こす",
+        state(selection_paused=False, queue=m.QueueSnapshot()),
+        m.Observed(queue=m.QueueSnapshot(rows=(row("n.md"),)), notices=()),
         {"last_select_at": NOW},
         ["start_judgment"],
     ),
     (
         "取り込み前のマージ用AWIは選定を経ず容量の外でレーンを作る",
-        state(lane(P.IMPLEMENTING), selection_paused=False),
-        m.TriggerObserved(item=m.Item(id="merge:m.md", kind="merge", target="r", text="m")),
-        {"next_lane": 2},
+        state(lane(P.IMPLEMENTING), selection_paused=False, queue=m.QueueSnapshot(), next_lane=2),
+        m.Observed(queue=m.QueueSnapshot(rows=(row("m.md", ready=False, merge_branch="feature"),)), notices=()),
+        {"next_lane": 3, "launched_merges": ("m.md",)},
         ["acquire_lease"],
+    ),
+    (
+        "選定が止まっている間のマージ用AWIは、再開後の最初のイベントでレーンを作る",
+        state(
+            selection_paused=False,
+            queue=m.QueueSnapshot(rows=(row("m.md", ready=False, merge_branch="feature"),)),
+        ),
+        m.ClockTick(purpose="report", subject="r-1"),
+        {"launched_merges": ("m.md",)},
+        ["publish_report", "notify", "acquire_lease"],
     ),
     (
         "選定の結果は空き容量の分だけレーンを作る",
@@ -453,23 +468,67 @@ def test_loop_transition(before: m.LoopState, body: typing.Any, fields: dict[str
     assert [effect.kind for effect in transition.effects] == kinds
 
 
-def row(name: str, *, ready: bool = True) -> m.QueueRow:
-    return m.QueueRow(file=name, repo="r", type="AWI", state="inbox", ready=ready, priority="normal", summary=name)
-
-
-def test_due_turns_new_ready_work_and_clocks_into_events() -> None:
-    first = m.Observed(queue=m.QueueSnapshot(rows=(row("a.md"),)), items=())
+def test_due_records_only_changed_observations_and_clocks() -> None:
+    first = m.Observed(queue=m.QueueSnapshot(rows=(row("a.md"),)), notices=())
     initial = machine.due(state(last_report_at=NOW), NOW, first, report_interval=3600)
     assert [body.kind for _, body in initial] == ["observed"]
     known = step(state(last_report_at=NOW), first).state
-    second = m.Observed(queue=m.QueueSnapshot(rows=(row("a.md"), row("b.md"))), items=())
-    events = machine.due(known, NOW + 61, second, report_interval=3600)
-    assert [(body.kind, getattr(body, "item", None) and body.item.id) for _, body in events] == [
-        ("observed", None),
-        ("trigger", "new_work:b.md"),
-    ]
+    second = m.Observed(queue=m.QueueSnapshot(rows=(row("a.md"), row("b.md"))), notices=())
+    assert [body for _, body in machine.due(known, NOW + 61, second, report_interval=3600)] == [second]
     assert machine.due(known, NOW + 61, first, report_interval=3600) == []
     later = machine.due(known, NOW + 3600, None, report_interval=3600)
     assert [body.purpose for _, body in later] == ["report"]
     selecting = known.model_copy(update={"selection_paused": False})
     assert [body.purpose for _, body in machine.due(selecting, NOW + 3600, None, report_interval=7200)] == ["select"]
+
+
+def test_judgment_of_an_earlier_phase_expires_when_the_lane_moves_on() -> None:
+    overdue = step(state(lane(P.IMPLEMENTING)), m.ClockTick(purpose="overdue", subject="lane-01")).state
+    [stale] = overdue.judgments
+    ready = step(overdue, reported("integration_ready", **PASSING)).state
+    assert ready.lanes["lane-01"].phase is P.INTEGRATION_REVIEW
+    assert [j.kind for j in ready.judgments.values()] == ["accept"]
+    assert ready.recent_decisions[-1].judgment_id == stale and ready.recent_decisions[-1].outcome == "stale"
+    late = m.JudgmentFinished(judgment_id=stale, outcome="ok", result={"action": "abandon_lane", "reason": "古い相"})
+    after = step(ready, late)
+    assert after.state.lanes["lane-01"].phase is P.INTEGRATION_REVIEW
+    assert after.effects == ()
+
+
+def test_result_of_an_earlier_generation_is_discarded_on_import() -> None:
+    current = lane(P.IMPLEMENTING, generation=3)
+    before = with_judgment(state(current), "escalate")
+    before = before.model_copy(update={"judgments": {"j-1": before.judgments["j-1"].model_copy(update={"lane_generation": 2})}})
+    after = step(before, judged({"action": "abandon_lane", "reason": "古い相"}))
+    assert after.state.lanes["lane-01"].phase is P.IMPLEMENTING
+    assert after.effects == () and after.state.judgments == {}
+    assert after.state.recent_decisions[-1].outcome == "stale"
+
+
+def test_draining_finishes_the_running_integration_and_stops_without_admitting_another() -> None:
+    running = lane(P.INTEGRATING)
+    waiting = lane(P.INTEGRATION_REVIEW, lane_id="lane-02", accepted=True)
+    draining = step(state(running, waiting), m.RequestReceived(request=REQUEST.model_copy(update={"kind": "abort"}))).state
+    assert draining.mode == "draining"
+    closing = step(draining, reported("integrated", contained=True, integrated_head=OTHER))
+    assert [effect.kind for effect in closing.effects] == ["stop_worker", "finish_lane"]
+    assert closing.state.lanes["lane-02"].phase is P.INTEGRATION_REVIEW
+    finish = next(e for e in closing.state.outbox.values() if e.kind == "finish_lane")
+    closed = step(with_effect(closing.state, finish), m.EffectFinished(effect_id=finish.effect_id, ok=True))
+    assert closed.state.mode == "stopped"
+    assert closed.state.lanes["lane-02"].phase is P.INTEGRATION_REVIEW
+    assert [effect.kind for effect in closed.effects] == ["publish_report", "notify"]
+
+
+def test_changed_notice_replaces_the_one_shown_in_reports() -> None:
+    def observed(notice_id: str, text: str) -> m.Observed:
+        notice = m.Item(id=notice_id, kind="publication_check", target="r", text=text)
+        return m.Observed(queue=m.QueueSnapshot(), notices=(notice,))
+
+    old = step(state(), observed("publication_check:r:1", "追跡先が無い")).state
+    newer = observed("publication_check:r:2", "履歴を取得できない")
+    [(_, body)] = machine.due(old, NOW, newer, report_interval=3600 * 24 * 365 * 100)
+    after = step(old, body).state
+    assert [item.text for item in reports.build_report(after, report_id="r", kind="periodic", since=0, now=NOW).notices] == [
+        "履歴を取得できない"
+    ]

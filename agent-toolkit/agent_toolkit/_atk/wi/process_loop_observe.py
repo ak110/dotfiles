@@ -113,7 +113,7 @@ def evaluate(now: float, context: Context) -> list[Item]:
         if problem := repo.publication_problem:
             items.append(
                 Item(
-                    f"publication_check:{repo.target}",
+                    f"publication_check:{repo.target}:{hashlib.sha256(problem.encode()).hexdigest()[:16]}",
                     "publication_check",
                     repo.target,
                     f"公開状況は未確認（{repo.target}）: {problem}。巡回の選定原本と公開先の設定を確認し、公開観測を取り直す。",

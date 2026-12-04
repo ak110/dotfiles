@@ -27,11 +27,11 @@ MCPサーバーの`SessionState`やセッション登録簿自体の更新は、
 
 | 状態 | 保存先 | 読む主体と更新する主体・寿命 |
 | --- | --- | --- |
-| 記録と写し | `events.jsonl`、`state.json`、`base.json`、退避した`events-<seq>.jsonl` | `_atk/loop/store.py`が追記・畳み込み・退避をする。`status`は写しと記録を読んで照合する。退避は8MBごと、退避した記録は30日で消す |
+| 記録と写し | `events.jsonl`、`state.json`、`base.json`、退避した`events-<seq>.jsonl` | `_atk/loop/store.py`が追記・畳み込み・退避をする。`status`は写しと記録を読んで照合する。退避は8MBごと、退避した記録は30日で消す。冪等キーは退避をまたいで30日引き継ぐ |
 | 受付箱と処置 | `inbox/<request_id>.json`、`responses/<request_id>.json` | serveとCLI（S3）が受付箱へ排他作成し、スケジューラーが読み終えたら消す。処置はスケジューラーが書き、30日で消す。形の誤った要求は`.invalid`と`.error`へ移す |
 | 進捗報告 | `reports/<report_id>.json` | スケジューラーが状態から組んで書き、serve（S3）と`status`が読む。30日で消す |
 | 判断の入出力 | `judgments/<judgment_id>/` | スケジューラーが入力を書き、判断担当が`decision-submit`で結果を書く。判断中でないものは7日で消す |
-| 稼働の記録 | `runner.json`、`run.lock` | スケジューラーが周期ごとにPID・時刻・バージョンを書き、`status`とserveが読む |
+| 稼働の記録 | `runner.json`、`run.lock` | スケジューラーが起動時と周期ごとにPID・プロセス識別・時刻・バージョンを書く。`status`とserveはプロセス識別の生存で稼働を判定し、`run.lock`は取らない |
 
 ## 再開予約と追加指示
 

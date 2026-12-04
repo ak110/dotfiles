@@ -4,6 +4,7 @@
 serveとCLIは`inbox/`へ1件1ファイルで書き、スケジューラーが読み終えたら消す。
 
 保持: `events.jsonl`が8MBを超えたら、その時点の状態と冪等キーを`base.json`へ書いてから`events-<seq>.jsonl`へ退避する。
+冪等キーは退避をまたいで引き継ぎ、処置（`responses/`）と同じ30日を過ぎたものだけを退避の時に消す。
 退避した記録、報告、処置は30日、終わった判断のディレクトリは7日で消す。回収は周期ごとに`prune`が行う。
 """
 
@@ -33,7 +34,7 @@ _EVENT = pydantic.TypeAdapter(m.Event)
 
 class _Base(pydantic.BaseModel):
     state: m.LoopState
-    keys: list[str]
+    keys: dict[str, float]
 
 
 def root() -> pathlib.Path:
@@ -56,12 +57,12 @@ class Store:
             self._drop_torn_tail()
         self.state, self.keys = self._load()
 
-    def _base(self) -> tuple[m.LoopState, set[str]]:
+    def _base(self) -> tuple[m.LoopState, dict[str, float]]:
         try:
             base = _Base.model_validate_json(self.base_path.read_bytes())
         except FileNotFoundError:
-            return m.LoopState(), set()
-        return base.state, set(base.keys)
+            return m.LoopState(), {}
+        return base.state, dict(base.keys)
 
     def events(self, after: int = 0) -> Iterator[m.Event]:
         try:
@@ -76,23 +77,23 @@ class Store:
                 if event.seq > after:
                     yield event
 
-    def replay(self) -> tuple[m.LoopState, set[str]]:
+    def replay(self) -> tuple[m.LoopState, dict[str, float]]:
         state, keys = self._base()
         for event in self.events(state.last_seq):
             if event.seq != state.last_seq + 1:
                 raise ValueError(f"events.jsonlの連番が途切れた: {state.last_seq}の次が{event.seq}")
-            keys.add(event.key)
+            keys[event.key] = event.at
             state = machine.step(state, event).state
         return state, keys
 
-    def _load(self) -> tuple[m.LoopState, set[str]]:
+    def _load(self) -> tuple[m.LoopState, dict[str, float]]:
         _, keys = self._base()
         try:
             state = m.LoopState.model_validate_json(self.state_path.read_bytes())
         except FileNotFoundError, pydantic.ValidationError:
             return self.replay()
         for event in self.events():
-            keys.add(event.key)
+            keys[event.key] = event.at
             if event.seq > state.last_seq:
                 if event.seq != state.last_seq + 1:
                     return self.replay()
@@ -114,7 +115,7 @@ class Store:
             stream.write(event.model_dump_json().encode() + b"\n")
             stream.flush()
             os.fsync(stream.fileno())
-        self.keys.add(key)
+        self.keys[key] = event.at
         transition = machine.step(self.state, event)
         self.state = transition.state
         return transition
@@ -157,17 +158,17 @@ class Store:
                 reports.append(m.Report.model_validate_json(path.read_bytes()))
         return reports
 
-    def rotate(self) -> bool:
+    def rotate(self, now: float) -> bool:
         try:
             size = self.events_path.stat().st_size
         except FileNotFoundError:
             return False
         if size < ROTATE_BYTES:
             return False
-        current = {event.key for event in self.events()}
-        atomic_write(self.base_path, _Base(state=self.state, keys=sorted(current)).model_dump_json(), fsync=True)
+        kept = {key: at for key, at in self.keys.items() if at >= now - KEEP_SECONDS}
+        atomic_write(self.base_path, _Base(state=self.state, keys=kept).model_dump_json(), fsync=True)
         self.events_path.rename(self.directory / f"events-{self.state.last_seq}.jsonl")
-        self.keys = current
+        self.keys = kept
         return True
 
     def prune(self, now: float) -> int:

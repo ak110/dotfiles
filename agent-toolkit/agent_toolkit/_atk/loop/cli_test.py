@@ -5,12 +5,16 @@ from __future__ import annotations
 import io
 import json
 import os
+import subprocess
+import sys
 import time
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.loop import judgments, model
+from agent_toolkit._atk.loop import judgments, model, runner
+from agent_toolkit._atk.loop import store as loop_store
+from agent_toolkit._common import process_identity
 from agent_toolkit._testing import loop_support
 
 
@@ -88,3 +92,41 @@ def test_save_failure_names_result_path_not_input_file(capsys, judgment_id, monk
     assert f"判断{judgment_id}の結果を保存できない（{judgments.result_path(judgment_id)}）" in err
     assert "保存先の権限と空き容量を確かめ" in err
     assert "--fileへ実在する" not in err
+
+
+def _status(capsys: pytest.CaptureFixture[str]) -> tuple[int | str | None, str]:
+    with pytest.raises(SystemExit) as raised:
+        atk.main(["wi", "process-loop", "status"])
+    return raised.value.code, capsys.readouterr().out
+
+
+def _heartbeat(identity: process_identity.ProcessIdentity | None) -> None:
+    assert identity is not None
+    loop_store.write_heartbeat(
+        loop_store.root(), pid=identity.pid, process=identity.payload(), cycle_at=time.time(), version="t"
+    )
+
+
+def test_status_reads_liveness_without_taking_the_run_lock(capsys) -> None:
+    store = loop_store.Store(loop_store.root())
+    store.record("run:1", model.RunStarted(scheduler_id="s", pid=1, version="t"))
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    exited = process_identity.ProcessIdentity.of(child.pid)
+    child.kill()
+    child.wait()
+    _heartbeat(exited)
+    code, out = _status(capsys)
+    assert code in (0, None) and "常駐スケジューラー: 停止" in out
+    assert not runner.lock_path(loop_store.root()).exists()
+    _heartbeat(process_identity.ProcessIdentity.of(os.getpid()))
+    assert "常駐スケジューラー: 稼働中" in _status(capsys)[1]
+
+
+def test_unreadable_scheduler_record_still_shows_the_rest_of_the_status(capsys) -> None:
+    directory = loop_store.root()
+    directory.mkdir(parents=True)
+    (directory / "events.jsonl").write_text('{"seq": 1}\n', encoding="utf-8")
+    code, out = _status(capsys)
+    assert code in (0, None)
+    assert "常駐スケジューラーの記録を読めない" in out
+    assert "process-loopへの中断要求: なし" in out

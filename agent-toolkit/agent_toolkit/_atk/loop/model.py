@@ -131,6 +131,8 @@ class QueueSnapshot(_Strict):
 
 
 class Item(_Strict):
+    """観測した通知。内容の意味が変わるとidも変わり、経過時間など表示だけの違いではidを変えない。  pyfltr: allow-comment"""
+
     id: str
     kind: str
     target: str
@@ -200,6 +202,7 @@ class Lane(_Strict):
     last_report: LaneReport | None = None
     accepted: bool = False
     overdue_judged: bool = False
+    generation: int = 0
 
 
 class LaneLine(_Strict):
@@ -461,6 +464,7 @@ class PendingJudgment(_Strict):
     attempt: int
     started_at: float
     input: JudgmentInput
+    lane_generation: int | None = None
 
 
 class _Effect(_Strict):
@@ -556,12 +560,7 @@ class RunStarted(_Strict):
 class Observed(_Strict):
     kind: Literal["observed"] = "observed"
     queue: QueueSnapshot
-    items: tuple[Item, ...]
-
-
-class TriggerObserved(_Strict):
-    kind: Literal["trigger"] = "trigger"
-    item: Item
+    notices: tuple[Item, ...]
 
 
 class RequestReceived(_Strict):
@@ -613,7 +612,6 @@ class EffectFinished(_Strict):
 EventBody = Annotated[
     RunStarted
     | Observed
-    | TriggerObserved
     | RequestReceived
     | LaneReported
     | LaneSessionEnded
@@ -644,7 +642,7 @@ class LoopState(_Strict):
     capacity: Capacity = Capacity()
     queue: QueueSnapshot | None = None
     notices: dict[str, Item] = {}
-    seen_triggers: tuple[str, ...] = ()
+    launched_merges: tuple[str, ...] = ()
     escalations: dict[str, EscalationLine] = {}
     recent_decisions: tuple[DecisionLine, ...] = ()
     closed_lanes: tuple[ClosedLane, ...] = ()
