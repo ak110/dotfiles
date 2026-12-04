@@ -66,7 +66,6 @@ def _observed_input_lines(task_name: str, root: pathlib.Path, *, rereview: bool 
             f"所有登録: {root / 'lane-01.json'}",
             f"統合先worktree: {root}",
             "統合先branch: develop",
-            "レーン開始時刻: 2026-10-08T00:38:16Z",
             handoff,
         ]
     if task_name == "lane-integration.subagent.md":

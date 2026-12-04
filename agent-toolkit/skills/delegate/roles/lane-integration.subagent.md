@@ -26,7 +26,7 @@ writes_worktree: true
 ## 入力
 
 必須の入力は`統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`であり、任意の入力は`完成条件証拠`と`プロジェクト固有の公開後の操作の順序`である。
-`所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`、`引き継ぎ記録先`は、レーン担当（`agent-toolkit:delegate/roles/exec.subagent.md`）の起動時に受け取った値を使う。
+`所有登録`、`統合先worktree`、`統合先branch`、`引き継ぎ記録先`は、レーン担当（`agent-toolkit:delegate/roles/exec.subagent.md`）の起動時に受け取った値を使う。
 これらの説明は`agent-toolkit:delegate/references/exec-lane-contract.md`「入力」にあり、レーン担当には起動時に届いている。
 値の意味は統合の手順の「入力」で確かめる。
 

@@ -21,7 +21,7 @@
    先行成果が必要な後段は統合完了まで待つ（`着手前に必要なレーン`）。
    `先行レーン`は統合許可の順序に使い、着手を止めない。
    成果不要の読み取り専用準備は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「後段レーンの先行調査」で前倒しする。
-3. レーンの専用worktree・branch・所有登録の作成・再利用・回収と、`レーン開始時刻`の記録は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`に従う。
+3. レーンの専用worktree・branch・所有登録の作成・再利用・回収と、開始時刻の記録は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`に従う。
 4. 同じレーンのAWIは選定結果の依存順を守り、依存先から処理する。
    計画が必要なレーンは原則1つの計画にまとめ、単一の計画では行数の警告を避けられない初回の起草に限り`agent-toolkit:process-wi/references/process-wi-planning.md`「計画の起草」の手順4で分ける。
    依存先の失敗や保留、上流投入の完了待ちで必要な成果が得られなければ後続を依存待ちにし、成果を得てから再開する。
@@ -32,9 +32,8 @@
 6. レーン担当を起動する時は、`exec`の役割文書が定める入力を渡し、担当の境界も確かめられる既存の`選定結果の出力先ファイル`を渡す。
    - lc・gvのLinuxレーンは`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「lc・gvのLinuxレーンを準備する」で依存と既存フックを確かめ、準備の観測結果を`環境構築`へ載せる。
    - 境界や先行条件を更新した場合は、関係する担当へ既存の追送の経路で更新した選定結果の所在と差分を渡す（既存の追送で足り、専用の同期状態や常時のポーリングは不要である）。
-   - `所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`は初回の起動の入力で渡し、起動の直後に追送しない。
+   - `所有登録`、`統合先worktree`、`統合先branch`は初回の起動の入力で渡し、起動の直後に追送しない。
      巡回の統合先は `atk lane create --integration-worktree` が返した `integration_worktree` と `base_branch` の組を使う。
-     `レーン開始時刻`は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」手順6に従って記録する。
    - 初回の起動時の各AWIの再開位置は選定結果から読ませ、担当全体の`再開位置`は中断した同じ担当を再開する場合だけ渡す。
    - WIごとの`担当モデル`は選定結果に保持し、WIの実装指定をレーン担当の`model_type`へ渡さない。
      同じレーンに異なる指定があっても、レーンが実装の手順書の「レーン内の分担」で該当するWIの実装だけを指定のモデルへ割り当てる。
@@ -55,7 +54,7 @@
    稼働・統合状況と要対応は、個別照合の前に `atk status` で確かめる。
    - 起動の判断は選定YAMLの段階・先行統合条件と起動成功の原本に従う。
      稼働状態や担当の `session_id` が未確認なら不在とみなさず、起動結果と `atk agents list --include-terminated` を照合する。
-   - 所有登録でworktreeとbranchの所有主体・回収対象を確かめ、`レーン開始時刻`は起動入力で得る。
+   - 所有登録でworktreeとbranchの所有主体・回収対象を確かめる。
    - 選定・計画・保存済みの返却から各レーンの計画と保存状態、次の工程を確かめる。
 3. 統括の交代（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」）の後任と手動で再開した会話は、手順2で状態を復元し、最初の `atk agents wait` で同じ対象の通知と未受領の結果を回収する。
 4. 通知を受けたら、確かめた段階と担当の`session_id`で`exec`の役割文書の該当する受領の工程へ戻る。

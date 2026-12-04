@@ -227,7 +227,8 @@ def _current_lane(
     integrated = frozenset(finished) if decisions is not None else frozenset()
     initial = document.get(wi_selection.INITIAL_ALLOCATION_KEY) if isinstance(document, dict) else None
     initial_members = initial.get("レーン割当") if isinstance(initial, dict) else None
-    lane_start = checked(partial(read_timestamp, inputs.get("レーン開始時刻"), float("inf")), None)
+    raw_start = record.get("lane_started_at", inputs.get("レーン開始時刻"))
+    lane_start = checked(partial(read_timestamp, raw_start, float("inf")), None)
     selected_by = (
         {name: lane_start for name in pending | integrated if initial_members.get(name) == lane}
         if lane_start is not None and isinstance(initial_members, dict)

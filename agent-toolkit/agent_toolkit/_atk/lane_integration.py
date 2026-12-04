@@ -178,7 +178,7 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
         ):
             raise ValueError(
                 f"lane_started_atが所有登録の最初のレーン開始時刻と異なる: {record['lane_started_at']}。"
-                "担当の置換や追加統合でも最初の起点を渡す"
+                "manifestのlane_started_atを省いて同じlane integrateを再実行すると所有登録の値を使う"
             )
         identity = {
             "reviewed_head": reviewed,
@@ -323,11 +323,10 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
         if state["phase"] == "git-integrated":
             _lane_records.git(target, "merge-base", "--is-ancestor", state["integrated_head"], "HEAD")
             _lane_integration_input.check_finalization_ownership(record, manifest)
-            if "lane_started_at" in manifest and "finalization_values" not in state:
-                state["finalization_values"] = _lane_integration_input.finalization_values(
-                    state, _lane_integration_input.lane_started_at(manifest["lane_started_at"])
-                )
-                record["lane_started_at"] = manifest["lane_started_at"]
+            started = _lane_integration_input.integration_started_at(record, manifest)
+            if started is not None and "finalization_values" not in state:
+                state["finalization_values"] = _lane_integration_input.finalization_values(state, started)
+                record.setdefault("lane_started_at", manifest.get("lane_started_at"))
                 _lane_records.save(path, record)
             for group in ("plans", "wis"):
                 for row in manifest[group]:

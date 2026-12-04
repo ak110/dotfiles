@@ -87,8 +87,10 @@ manifestは次の欄を持つJSONオブジェクトである。
   省略かnullならCLI側の上限は無く、コマンド自身の上限を使う。
   統合前の単独実行ではこの値は使われない。
   `atk run-script verify-command -- --timeout <秒> -- <argv...>`で上限を指定する。
-- `lane_started_at`: 受け取った`レーン開始時刻`（タイムゾーン付きのISO 8601）。
-  plansやwisのargvで確定値を参照する場合は必須で、CLIは最初に受け付けた値を保ち、異なる値を拒否する。
+- `lane_started_at`: 省略すると所有登録の値を使う。
+  明記した旧manifestは、所有登録にも値があれば同じ時刻の時だけ受理する。
+  両方に値がない場合、確定値を参照する最終化は始めない。
+  委譲元が`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」手順6で値を記録してから、時刻を省いて再実行する。
 
 plansとwisのargvでは`{{integrated_head_short}}`（統合後のHEADの短縮OID）、`{{completed_at}}`（完了時刻）、`{{lane_seconds}}`（`lane_started_at`から完了までの総経過秒）を使える。
 本文のファイルを渡す操作は`{{expand-file:<テンプレートの絶対パス>}}`とし、レーン担当は統合前に自分のmanaged-tempへテンプレートを作って、実在する絶対パスだけを指定する。
