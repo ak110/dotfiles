@@ -14,14 +14,15 @@ _RESERVATIONS = ("candidate-a", "candidate-b")
 class State:
     transfers: int = 0
     reserved: tuple[str, ...] = ()
+    reservations: int = 0
     ended: bool = False
     notified: bool = False
     stored: bool = False
     cancelled: bool = False
     commits: int = 0
-    pending_reply: bool = False
+    pending_reply: str = ""
     lost: bool = False
-    received: bool = False
+    deliveries: int = 0
 
 
 def _step(state: State, operation: tuple[str, ...], defect: str) -> tuple[State, str]:
@@ -35,9 +36,9 @@ def _step(state: State, operation: tuple[str, ...], defect: str) -> tuple[State,
         owner = _OWNERS[0 if defect == "physical-owner-only" else state.transfers]
         if actor != owner and actor != "legitimate-successor":
             return state, "denied"
-        if state.reserved:
+        if state.reserved and not (defect == "replace-reservation" and state.reserved != (candidate,)):
             return state, "already-reserved"
-        return replace(state, reserved=(candidate,)), "reserved"
+        return replace(state, reserved=(candidate,), reservations=state.reservations + 1), "reserved"
     if name == "complete" and not state.ended:
         return replace(state, ended=True), "ended"
     if name == "publish" and state.ended and not state.stored:
@@ -53,12 +54,13 @@ def _step(state: State, operation: tuple[str, ...], defect: str) -> tuple[State,
     if name in {"collect", "recover"} and state.stored:
         repeat_commit = defect == "double-after-cancel" and state.cancelled and state.commits == 1 and name == "recover"
         if state.commits == 0 or repeat_commit:
-            return replace(state, commits=state.commits + 1, pending_reply=True), "accepted"
-        return replace(state, pending_reply=not state.received), "replayed"
+            return replace(state, commits=state.commits + 1, pending_reply=name), "accepted"
+        duplicate = defect == "duplicate-delivery" and name == "recover" and state.cancelled
+        return replace(state, pending_reply=name if not state.deliveries or duplicate else ""), "replayed"
     if name == "lose-reply" and state.pending_reply and not state.lost:
-        return replace(state, lost=True, pending_reply=False, stored=defect != "lost-after-commit"), "lost"
-    if name == "deliver" and state.pending_reply:
-        return replace(state, pending_reply=False, received=True), "delivered"
+        return replace(state, lost=True, pending_reply="", stored=defect != "lost-after-commit"), "lost"
+    if name == "deliver" and state.pending_reply == args[0]:
+        return replace(state, pending_reply="", deliveries=state.deliveries + 1), "delivered"
     return state, "not-applicable"
 
 
@@ -75,7 +77,8 @@ _OPERATIONS = (
     ("collect",),
     ("lose-reply",),
     ("recover",),
-    ("deliver",),
+    ("deliver", "collect"),
+    ("deliver", "recover"),
 )
 
 
@@ -85,7 +88,7 @@ def _contract(state: State, operation: tuple[str, ...], new: State, answer: str)
         lawful = {actual_owner, "legitimate-successor"}
         if (operation[1] not in lawful) != (answer == "denied"):
             return "owner"
-        if state.reserved and len(new.reserved) != 1:
+        if new.reservations > 1 or (state.reserved and state.reserved != new.reserved):
             return "one-successor"
     if operation[0] == "observe" and state.ended and answer == "running":
         return "terminal-status"
@@ -95,7 +98,9 @@ def _contract(state: State, operation: tuple[str, ...], new: State, answer: str)
         return "once"
     if new.commits and not new.stored:
         return "recoverable"
-    if new.received and not new.commits:
+    if new.deliveries > 1:
+        return "one-delivery"
+    if new.deliveries and not new.commits:
         return "receipt-before-acceptance"
     return None
 
@@ -123,10 +128,12 @@ def _explore(defect: str) -> tuple[int, set[tuple[int, str, str]], tuple[str, tu
                 covered.add((state.transfers, "observe-with-notice", answer))
             if state.cancelled and operation == ("recover",) and answer == "replayed":
                 covered.add((state.transfers, "after-cancel", "replayed"))
-            if state.received and operation == ("recover",) and answer == "replayed":
+            if state.deliveries and operation == ("recover",) and answer == "replayed":
                 covered.add((state.transfers, "previously-received", "replayed"))
             if state.lost and operation == ("recover",) and answer == "replayed":
                 covered.add((state.transfers, "after-loss", "replayed"))
+            if operation[0] == "deliver":
+                covered.add((state.transfers, operation[1] + "-route", answer))
             if state.ended and not state.stored and answer == "unavailable":
                 covered.add((state.transfers, "unpublished", "unavailable"))
             if new not in visited:
@@ -161,12 +168,20 @@ def test_ownership_and_receipt_model() -> None:
         (2, "lose-reply", "lost"),
         (2, "after-loss", "replayed"),
         (2, "deliver", "delivered"),
+        (2, "collect-route", "delivered"),
+        (2, "recover-route", "delivered"),
     } <= reached
 
 
 @pytest.mark.parametrize(
     ("defect", "violation"),
-    [("physical-owner-only", "owner"), ("double-after-cancel", "once"), ("lost-after-commit", "recoverable")],
+    [
+        ("physical-owner-only", "owner"),
+        ("replace-reservation", "one-successor"),
+        ("double-after-cancel", "once"),
+        ("duplicate-delivery", "one-delivery"),
+        ("lost-after-commit", "recoverable"),
+    ],
 )
 def test_model_rejects_known_regression(defect: str, violation: str) -> None:
     _, _, counterexample = _explore(defect)

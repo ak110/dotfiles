@@ -136,11 +136,16 @@ def _pinned_run(root: str, writer: str, run_id: str, state_root: pathlib.Path | 
 
 
 def transfer_targets(
-    recipient: str | None, state_root: pathlib.Path | None, *, registered: Set[str] = frozenset()
+    recipient: str | None,
+    state_root: pathlib.Path | None,
+    *,
+    active_route: tuple[str, str],
+    registered: Set[str] = frozenset(),
 ) -> dict[str, delegation_ownership.Transfer]:
     if recipient is None:
         return {}
     targets = {}
+    unconfirmed = {}
     for grant in delegation_ownership.children(recipient, state_root):
         identifier = grant.session_id
         resolution = session_registry.resolve(identifier, state_root=state_root)
@@ -153,7 +158,30 @@ def transfer_targets(
             or _has_stashed(grant, state_root)
         ):
             targets[identifier] = grant
+        elif (
+            _confirmed_terminal(resolution)
+            and (info := resolution.resume_info) is not None
+            and _has_unconfirmed_terminal(grant, info.turn_seq, state_root)
+        ):
+            unconfirmed[identifier] = (grant, info.turn_seq)
+    if unconfirmed:
+        delivered = wait_run.delivered_children(
+            _owner_directory(*active_route, state_root), {identifier: seq for identifier, (_, seq) in unconfirmed.items()}
+        )
+        targets.update((identifier, grant) for identifier, (grant, _) in unconfirmed.items() if identifier not in delivered)
     return targets
+
+
+def _has_unconfirmed_terminal(
+    grant: delegation_ownership.Transfer,
+    turn_seq: int,
+    state_root: pathlib.Path | None,
+) -> bool:
+    try:
+        receipt = handoff_wait_results.confirmed_receipt(grant.source_root, grant.session_id, state_root)
+    except OSError, ValueError:
+        return True
+    return receipt is None or receipt.end[0] != turn_seq
 
 
 def _has_stashed(grant: delegation_ownership.Transfer, state_root: pathlib.Path | None) -> bool:

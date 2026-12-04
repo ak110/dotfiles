@@ -272,7 +272,12 @@ def _target_origins(
     registered_ids, registry_error = wait_targets.read_wait_targets(root_session_id, owner_status_file, state_root)
     if registry_error is not None:
         return {}, (f"待機対象登録簿を読めません: {registry_error}", 9, _BROKEN_STATE_NEXT_ACTION)
-    transferred = handoff_wait.transfer_targets(recipient_session_id, state_root, registered=registered_ids)
+    transferred = handoff_wait.transfer_targets(
+        recipient_session_id,
+        state_root,
+        active_route=(root_session_id, owner_status_file),
+        registered=registered_ids,
+    )
     # 古いhookが祖先の名前空間へ登録した対象は、本来の書込主体の通知を回収する権限を与えない。
     owners = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions
     for session_id in registered_ids - transferred.keys():

@@ -1,5 +1,5 @@
 ---
-verified-digest: 191be03f39cd4811f8af025fb48def44d958406bbbfb12184530b2bea784c23f
+verified-digest: b6361510df46bba4b1ee0634401f37a8eb2d1dacc6b4a9d9a047f7632923fb9c
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -40,7 +40,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/delegatio
 ```
 
 モデルの出力には到達状態数と各負の対照の最短反例を含む。
-旧判定による正当な所有者の拒否、取消後の二重回収、確定後の応答消失による回復不能を、それぞれ対応する性質違反として検出する。
+旧判定による正当な所有者の拒否、受理済み予約の置換、取消後の二重回収、別経路からの二重送達、確定後の応答消失による回復不能を、それぞれ対応する性質違反として検出する。
 
 ## 実装との対応
 
@@ -51,9 +51,12 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/delegatio
 - 結果の公開、受領、送達: `agents_wait`と`handoff_wait.take_transfer`を通り、回収した候補は`handoff_wait_results.collect`で退避してから元の入口を退役させる。
   `wait_delivery`の保存・表示と`wait_receipt`の受領の確認を同じ操作とは扱わない。
   終了状態だけの応答を結果本文の受領としない。
+  受領を確認済みの終了回は、同じ回の後続通知でも受領済みとして扱う。
+  別の終了回へ受領を引き継がない。
 - モデルの1手順では移譲確定、予約確定、照会、結果の永続化、回収確定、応答送達を別々に進める。
   取消は回収確定より前、応答消失は回収確定の後に一度だけ入れる。
-  再取得は結果を読めることと受領の確定回数を別々に確かめる。
+  再取得は結果を読めることと回収の確定回数を別々に確かめる。
+  通常の回収と回復の経路を区別し、両経路を合わせた送達回数も確かめる。
 - モデル中の正当な後続系列は所属が確認済みであることを前提にする。
   実際の系列の確認と旧所有者の拒否は実操作試験で扱う。
 - モデルの成功は宣言した状態の内側の結果であり、実装の全順序・複数の担当・任意回数の移譲や必ず将来に回収できることは保証しない。

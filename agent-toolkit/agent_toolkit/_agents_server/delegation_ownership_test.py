@@ -882,9 +882,9 @@ def _assert_notice_after_transferred_completion(tmp_path, monkeypatch, capsys, c
         launcher_session_id="former",
         state_root=tmp_path,
     )
-    notify.save_notification(
-        "終了後に届いた案内", shared_roots.StatusFileIdentity("former", "root.json", "child"), state_root=tmp_path
-    )
+    identity = shared_roots.StatusFileIdentity("former", "root.json", "child")
+    if condition != "unpublished":
+        notify.save_notification("終了後に届いた案内", identity, state_root=tmp_path)
     monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
     successor = {"CLAUDE_CODE_SESSION_ID": "next"}
     if condition == "temporarily-unreadable":
@@ -897,7 +897,8 @@ def _assert_notice_after_transferred_completion(tmp_path, monkeypatch, capsys, c
     rows = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
     [child] = [row for row in rows if row.get("session_id") == "child"]
     assert child["status"] == ("running" if running else "completed")
-    assert "終了後に届いた案内" in output and "handoff-result" not in output
+    assert ("終了後に届いた案内" in output) == (condition != "unpublished")
+    assert "handoff-result" not in output
     if running:
         return
     waiting = shared_layout.wait_targets_directory("next", "root.json", tmp_path) / "child.json"
@@ -905,6 +906,14 @@ def _assert_notice_after_transferred_completion(tmp_path, monkeypatch, capsys, c
         assert "next_action" not in child
         assert child["result_received"] is True and child["result_received_by"] == "former"
         assert not waiting.exists()
+        notify.save_notification("後から届いた別の案内", identity, state_root=tmp_path)
+        assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
+        repeated_output = capsys.readouterr().out
+        [repeated] = [json.loads(line) for line in repeated_output.splitlines() if line.startswith("{")]
+        assert repeated["status"] == "completed"
+        assert repeated["result_received"] is True and repeated["result_received_by"] == "former"
+        assert "後から届いた別の案内" in repeated_output and "agent_message" not in repeated
+        assert "next_action" not in repeated and not waiting.exists()
     else:
         assert "結果の受領は未確認" in child["next_action"]
         assert waiting.is_file()
@@ -925,10 +934,14 @@ def _assert_notice_after_transferred_completion(tmp_path, monkeypatch, capsys, c
         assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
         assert capsys.readouterr().out.count("later-result") == 1
         assert not waiting.exists()
+        assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 10
+        assert "later-result" not in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.parametrize("condition", ("received", "later-unreceived", "later-running", "temporarily-unreadable"))
+@pytest.mark.parametrize(
+    "condition", ("received", "later-unreceived", "later-running", "temporarily-unreadable", "unpublished")
+)
 def test_late_notice_keeps_terminal_status_without_redelivery(tmp_path, monkeypatch, capsys, condition):
     asyncio.run(
         _receipt_scenario(
