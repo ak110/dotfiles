@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import math
+import time
 from collections.abc import Generator, Mapping
 
 from agent_toolkit._atk import config_settings
@@ -17,6 +19,8 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.usage_settings import temporary_settings
 
 ORCHESTRATOR_HIGH_UTILIZATION_THRESHOLD = 90.0
+_CLAUDE_USAGE_MAX_AGE = 15 * 60
+_CLAUDE_CLI_NEXT_BOUNDARY = 31 * 60
 PAYG_MODE: contextvars.ContextVar[str] = contextvars.ContextVar("PAYG_MODE", default="all")
 
 
@@ -67,6 +71,46 @@ def _orchestrator_weekly_high_utilization(engine: str) -> bool:
     return usage_forecast.is_high_utilization(window, threshold=ORCHESTRATOR_HIGH_UTILIZATION_THRESHOLD)
 
 
+def claude_cli_subscription_reason() -> str:
+    try:
+        profile = usage_settings.read_metadata("claude")
+        observed = usage_observation.snapshot(include_history=False)
+    except OSError, ValueError:
+        return "unknown"
+    return claude_cli_subscription_pressure(observed, profile, time.time())
+
+
+def claude_cli_subscription_pressure(observed: Mapping[str, object], profile: Mapping[str, object], now: float) -> str:
+    account, contract = profile.get("account"), profile.get("contract")
+    if not account or not isinstance(contract, str) or not contract or contract.startswith("unknown"):
+        return "unknown"
+    imminent = sufficient = False
+    for window in (
+        usage_forecast.claude_five_hour_window(observed, profile),
+        usage_forecast.claude_weekly_window(observed, profile),
+    ):
+        if window is None or window.get("scope") != "all":
+            continue
+        sample = window.get("usage_observed_at", window.get("observed_at"))
+        reset = window.get("resets_at")
+        if (
+            isinstance(sample, bool)
+            or not isinstance(sample, (int, float))
+            or not now - _CLAUDE_USAGE_MAX_AGE <= sample <= now
+            or isinstance(reset, bool)
+            or not isinstance(reset, (int, float))
+            or not math.isfinite(reset)
+            or reset <= now
+        ):
+            continue
+        forecast = usage_forecast.forecast(window, now)
+        if forecast.kind == "reached":
+            return "reached"
+        imminent |= forecast.at is not None and forecast.at <= now + _CLAUDE_CLI_NEXT_BOUNDARY
+        sufficient |= forecast.kind in {"zero", "sufficient", "exhausted"}
+    return "imminent" if imminent else "sufficient" if sufficient else "unknown"
+
+
 def connection_order(
     engine: str,
     role: str,
@@ -85,6 +129,8 @@ def connection_order(
             return ("subscription",)
         if orchestrator_prefer_payg is not None:
             prefer_payg = budget.allowed and orchestrator_prefer_payg
+        elif engine == "claude" and role == "cli":
+            prefer_payg = budget.allowed and claude_cli_subscription_reason() in {"imminent", "reached"}
         else:
             prefer_payg = payg_has_sufficient_remaining(budget) or (
                 budget.allowed and _orchestrator_weekly_high_utilization(engine)

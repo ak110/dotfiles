@@ -21,6 +21,7 @@ from agent_toolkit._atk.wi import process_loop_identity as startup_identity
 from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
 from agent_toolkit._atk.wi import process_loop_schedule as _schedule
 from agent_toolkit._atk.wi import process_loop_session_argv as _argv
+from agent_toolkit._atk.wi import process_loop_startup as _startup
 from agent_toolkit._atk.wi.process_loop_cli_monitor import ClaudeUsageLimit
 from agent_toolkit._common import automated_prompt as _automated_prompt
 from agent_toolkit._common import claude_connection as _claude_settings
@@ -105,6 +106,25 @@ def _record_usage_limit_wait(candidate: str, usage_limit: _orchestrator.UsageLim
     )
 
 
+def _record_connection(event: str, reason: str, kinds: tuple[str, ...]) -> None:
+    description = {
+        "unknown": "サブスク枠の見込み不明のためサブスク優先",
+        "sufficient": "サブスク枠に余裕があるためサブスク優先",
+        "imminent": "次の作業の区切りまでにサブスク枠が尽きる見込み",
+        "reached": "サブスク枠の上限に到達",
+        "unmanaged": "接続種別の設定がないため通常の認証を継承",
+        "subscription_only": "サブスク限定指定",
+        "payg_unconfigured": "従量課金の接続設定なし",
+        "payg_budget": "従量課金の週予算が無効または上限に到達",
+        "available": "可用性判定に成功",
+        "usage_limit": "利用上限の応答",
+        "unavailable": "可用性判定に失敗",
+    }[reason]
+    label = {"candidates": "候補順", "selected": "選択", "excluded": "除外"}[event]
+    print(f"Claude統括の接続 {label}: {' → '.join(kinds) or 'なし'}（{description}）", file=sys.stderr, flush=True)
+    _process_loop_log.append("claude_connection", decision=event, reason=reason, connections=kinds)
+
+
 def select_available_orchestrator(
     candidates: list[tuple[str, str, str]],
     env: dict[str, str],
@@ -112,6 +132,7 @@ def select_available_orchestrator(
     *,
     resume_session_id: str | None = None,
     subscription_only: bool = False,
+    claude_subscription_rejected: bool = False,
 ) -> tuple[str, str, str, str | None, _connection.Connection | None]:
     """候補を先頭から事前に試し、最初に可用な3つ組とCodexのprovider IDを返す。全候補が失敗した場合は異常終了する。
 
@@ -135,18 +156,12 @@ def select_available_orchestrator(
                 "--cli-subscriptionでは別の接続の会話を再開できません。サブスクリプションの会話を指定してください。"
             )
         candidates = [(info.engine, info.model, info.effort)]
-    selected = (
-        _connection.Connection(info.claude_connection or _claude_settings.LEGACY_API_KIND, info.claude_api_env_file)
-        if info is not None and (info.claude_api_env_file or info.claude_connection)
-        else None
-    )
-    if info is not None and selected is None:
-        selected = _connection.Connection("inherit")
     context = _orchestrator.ProbeContext(
         title="atk wi process-loop",
         prompt=_AVAILABILITY_PROBE_PROMPT,
         record_wait=_record_usage_limit_wait,
-        claude_connection=selected,
+        claude_subscription_rejected=claude_subscription_rejected,
+        record_connection=_record_connection,
         codex_providers=() if subscription_only else _codex_orchestrator_providers(candidates, env, info),
         role="cli",
         subscription_only=subscription_only,
@@ -253,13 +268,15 @@ def _run_process_session(
                     "巡回が停止中なら atk wi process-loop で起動してください。",
                     file=sys.stderr,
                 )
-            _, model, effort, _, claude_connection = select_available_orchestrator(
-                [("claude", model, effort)],
-                original_env,
-                session_path,
-                resume_session_id=limited.session_id,
-                subscription_only=getattr(args, "cli_subscription", False),
-            )
+            with _startup.waiting("接続候補の可用性判定"):
+                _, model, effort, _, claude_connection = select_available_orchestrator(
+                    [("claude", model, effort)],
+                    original_env,
+                    session_path,
+                    resume_session_id=limited.session_id,
+                    subscription_only=getattr(args, "cli_subscription", False),
+                    claude_subscription_rejected=claude_connection is not None and claude_connection.kind == "subscription",
+                )
             args = argparse.Namespace(**vars(args))
             args.resume = limited.session_id
             args.resume_request_id = None
@@ -393,6 +410,7 @@ def _run_started_process_session(
             codex_provider=codex_provider,
             resume_request_id=resume_request_id,
             codex_subscription_only=subscription_only and orchestrator == "codex",
+            claude_subscription_only=subscription_only and orchestrator == "claude",
             prepare_resume=prepare_resume,
             publish_resume=publish_resume,
             claude_connection=claude_connection,

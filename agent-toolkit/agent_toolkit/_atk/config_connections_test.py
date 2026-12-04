@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from agent_toolkit._atk import claude_connection, config_settings
+from agent_toolkit._atk import claude_connection, config_resolution, config_settings
 from agent_toolkit._atk import config as config_module
 from agent_toolkit._common import payg_budget
 from agent_toolkit._testing.config_support import (
@@ -90,6 +90,7 @@ def test_unknown_and_removed_keys_are_ignored_when_loading(tmp_path, capsys, key
 
 
 def test_fixed_connection_order_and_payg_budget(monkeypatch):
+    monkeypatch.setattr(config_resolution, "claude_cli_subscription_reason", lambda: "sufficient")
     assert config_module.connection_order("claude", "cli") == ("subscription",)
     assert config_module.connection_order("claude", "orchestrate") == ("subscription",)
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription")
@@ -100,7 +101,7 @@ def test_fixed_connection_order_and_payg_budget(monkeypatch):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "20")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "20")
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 5.0)
-    assert config_module.connection_order("claude", "cli") == ("payg", "subscription")
+    assert config_module.connection_order("claude", "cli") == ("subscription", "payg")
     assert config_module.connection_order("codex", "cli") == ("payg", "subscription")
     assert config_module.connection_order("claude", "orchestrate") == ("subscription", "payg")
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
@@ -140,6 +141,36 @@ def test_each_product_budget_ignores_the_other_products_budget_and_spend(monkeyp
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     assert config_module.connection_order("codex", "delegate") == ("subscription",)
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, "imminent"),
+        ({"used_percent": 20}, "sufficient"),
+        ({"used_percent": 100}, "reached"),
+        ({"usage_observed_at": 10_001, "used_percent": 100}, "unknown"),
+        ({"usage_observed_at": 9_099, "used_percent": 100}, "unknown"),
+        ({"account": "another", "used_percent": 100}, "unknown"),
+        ({"contract": "another", "used_percent": 100}, "unknown"),
+        ({"scope": "another", "used_percent": 100}, "unknown"),
+        ({"resets_at": 10_000, "used_percent": 100}, "unknown"),
+    ],
+)
+def test_claude_pressure_uses_only_fresh_matching_active_windows(overrides, expected):
+    profile = {"account": "member", "contract": "max"}
+    window = {
+        **profile,
+        "scope": "all",
+        "engine": "claude",
+        "window_id": "five_hour",
+        "observed_at": 10_000,
+        "duration_seconds": 18_000,
+        "resets_at": 21_000,
+        "used_percent": 90,
+        **overrides,
+    }
+    assert config_resolution.claude_cli_subscription_pressure({"windows": [window]}, profile, 10_000) == expected
 
 
 def test_subscription_requires_oauth_without_api_env(tmp_path, monkeypatch):

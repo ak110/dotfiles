@@ -6,6 +6,7 @@ import itertools
 import json
 import os
 import pathlib
+import signal
 import stat
 import subprocess
 import sys
@@ -25,6 +26,7 @@ from agent_toolkit._atk.wi import (
     process_loop_control,
     process_loop_linux_supervisor,
     process_loop_log,
+    process_loop_schedule,
 )
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
@@ -46,6 +48,125 @@ def _direct_process_launch(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         process_loop_linux_supervisor.LinuxSupervisor, "launch", lambda *_args, **_kwargs: contextlib.nullcontext()
     )
+
+
+def test_first_version_observation_starts_after_child_launch(tmp_path, monkeypatch, capsys):
+    child_ready = tmp_path / "child-ready"
+    child_release = tmp_path / "child-release"
+    checked = threading.Event()
+    allow_response = threading.Event()
+    replies = []
+    now = time.time()
+    monkeypatch.setattr(process_loop_schedule, "_record_baseline", dict)
+    monkeypatch.setattr(process_loop_schedule, "_configured_repositories", tuple)
+    monkeypatch.setattr(process_loop_schedule, "host_version", lambda _engine: None)
+    monkeypatch.setattr(process_loop_schedule, "launch_alert_checks", lambda: 0)
+
+    def observe_versions():
+        deadline = time.monotonic() + 5
+        while not child_ready.exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        checked.set()
+        assert allow_response.wait(5)
+        return ("隔離した初回版の不一致",)
+
+    monkeypatch.setattr(process_loop_schedule, "observe_service_versions", observe_versions)
+    process_loop_schedule.begin_segment(now, supports_rotation=True, engine="claude")
+    assert not checked.is_set()
+
+    def coordinate():
+        try:
+            replies.append(checked.wait(6) and child_ready.exists() and not process_loop_schedule.pending("test"))
+            allow_response.set()
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                if items := process_loop_schedule.pending("test"):
+                    replies.append([item.kind for item in items])
+                    break
+                time.sleep(0.01)
+        finally:
+            child_release.touch()
+
+    checker = threading.Thread(target=coordinate, daemon=True)
+    checker.start()
+    result = process_loop_cli_monitor.run_cli_session(
+        [
+            sys.executable,
+            "-c",
+            "import pathlib,sys,time; "
+            "pathlib.Path(sys.argv[1]).touch(); "
+            "deadline=time.monotonic()+10\n"
+            "while not pathlib.Path(sys.argv[2]).exists():\n"
+            "    assert time.monotonic() < deadline\n"
+            "    time.sleep(0.01)",
+            str(child_ready),
+            str(child_release),
+        ],
+        dict(os.environ),
+        tmp_path,
+        orchestrator="claude",
+    )
+    checker.join(3)
+    assert not checker.is_alive()
+    assert result.returncode == 0
+    assert replies == [True, ["version_mismatch"]]
+    assert "起動待ち: 起動後の版・公開状況の確認" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX端末と同じプロセスグループへのSIGINTを使う")
+def test_terminal_interrupt_reclaims_candidate_child_and_grandchild(tmp_path):
+    fake_cli = tmp_path / "claude"
+    ready = tmp_path / "probe-processes"
+    fake_cli.write_text(
+        f"#!{sys.executable}\n"
+        "import os,pathlib,subprocess,sys\n"
+        "assert '--no-session-persistence' in sys.argv\n"
+        "program = 'import signal,time; signal.signal(signal.SIGINT, signal.SIG_IGN); print(1, flush=True); time.sleep(30)'\n"
+        "child = subprocess.Popen([sys.executable, '-c', program], stdout=subprocess.PIPE, text=True)\n"
+        "assert child.stdout.readline() == '1\\n'\n"
+        "ready = pathlib.Path(os.environ['PROBE_PROCESS_FILE'])\n"
+        "out = ready.with_suffix('.new')\n"
+        "out.write_text(f'{os.getpid()} {child.pid}', encoding='ascii')\n"
+        "out.replace(ready)\n"
+        "child.wait(timeout=30)\n",
+        encoding="utf-8",
+    )
+    fake_cli.chmod(fake_cli.stat().st_mode | stat.S_IXUSR)
+    env = dict(os.environ)
+    env.update(
+        PATH=str(tmp_path) + os.pathsep + env["PATH"],
+        PYTHONPATH=str(pathlib.Path(__file__).resolve().parents[3]),
+        PROBE_PROCESS_FILE=str(ready),
+        AGENT_TOOLKIT_CONFIG_CLI_MODEL="claude:sonnet/high",
+    )
+    targets: list[psutil.Process] = []
+    with subprocess.Popen(
+        [sys.executable, "-m", "agent_toolkit.atk", "wi", "process-loop", "--once"],
+        cwd=tmp_path,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        start_new_session=True,
+    ) as launcher:
+        try:
+            deadline = time.monotonic() + 6
+            while not ready.exists():
+                assert launcher.poll() is None and time.monotonic() < deadline
+                time.sleep(0.01)
+            targets = [psutil.Process(int(pid)) for pid in ready.read_text(encoding="ascii").split()]
+            os.killpg(launcher.pid, signal.SIGINT)
+            _, stderr = launcher.communicate(timeout=5)
+            assert launcher.returncode == 130
+            assert stderr.count("起動を中断: 接続候補の可用性判定") == 1
+            assert process_tree.wait_until_released(targets, timeout=1) == []
+        finally:
+            if launcher.poll() is None:
+                launcher.kill()
+                launcher.wait(timeout=3)
+            process_tree.reclaim_processes(targets, timeout=1)
 
 
 @pytest.mark.parametrize("hold", [False, True])

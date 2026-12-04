@@ -15,12 +15,14 @@ from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import codex_connection as _codex_connection
 from agent_toolkit._atk import managed_temp, usage_limit_policy, usage_refresh
 from agent_toolkit._atk.wi import process_loop_compaction as _compaction
+from agent_toolkit._atk.wi import process_loop_connection as _live_connection
 from agent_toolkit._atk.wi import process_loop_control as _control
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_identity as startup_identity
 from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
 from agent_toolkit._atk.wi import process_loop_schedule as _schedule
 from agent_toolkit._atk.wi import process_loop_session_argv as _argv
+from agent_toolkit._atk.wi import process_loop_startup as _startup
 from agent_toolkit._common import antigravity_cli, process_tree
 from agent_toolkit._common import claude_usage_limit as _claude_usage_limit
 from agent_toolkit._common import codex_usage_limit as _codex_usage_limit
@@ -193,9 +195,10 @@ class _BackgroundCall[T]:
         return self._result
 
 
-def _refresh_schedule() -> None:
+def _refresh_schedule(initial: bool, segment: float) -> None:
     try:
-        _schedule.refresh(time.time())
+        with _startup.waiting("起動後の版・公開状況の確認") if initial else contextlib.nullcontext():
+            _schedule.refresh(time.time(), expected_segment=segment)
     except Exception as error:  # noqa: BLE001  # 時機の判定の失敗で巡回を止めない
         _process_loop_log.append("schedule_refresh_failed", error=type(error).__name__, detail=str(error))
 
@@ -274,6 +277,7 @@ def run_cli_session(
     on_residual: Callable[[process_tree.ReclaimError], None] | None = None,
     codex_provider: str | None = None,
     codex_subscription_only: bool = False,
+    claude_subscription_only: bool = False,
     resume_request_id: str | None = None,
     prepare_resume: Callable[[], None] | None = None,
     publish_resume: Callable[[_registry.PublicationState], None] | None = None,
@@ -291,11 +295,13 @@ def run_cli_session(
     herdr_call: _BackgroundCall[None] | None = None
     next_herdr = last_usage_check
     next_herdr_metadata = last_usage_check
-    next_refresh = last_usage_check + _schedule.EVALUATE_INTERVAL_SECONDS
+    next_refresh = last_usage_check
     next_inspection = last_usage_check + _schedule.INSPECTION_INTERVAL_SECONDS
     # CI失敗の定期確認は巡回の開始直後にも行い、その後は点検と同じ周期で起動する。  # pyfltr: allow-comment
     next_alert_check = last_usage_check
     refresh_call: _BackgroundCall[None] | None = None
+    connection_call: _BackgroundCall[None] | None = None
+    segment = _schedule.segment_started_at() if scheduled else None
     usage_check: tuple[_BackgroundCall[_claude_usage_limit.UsageLimitState | None], float] | None = None
     rollout: pathlib.Path | None = None
     rollout_monitor = _codex_usage_limit.RolloutMonitor()
@@ -343,7 +349,8 @@ def run_cli_session(
             with _control.resume_launch(resume_request_id) as request:
                 if prepare_resume is not None:
                     try:
-                        prepare_resume()
+                        with _startup.waiting("再開前の圧縮"):
+                            prepare_resume()
                     except _compaction.CompactionFailed as error:
                         _process_loop_log.append(
                             "session_resume_without_compaction",
@@ -354,7 +361,8 @@ def run_cli_session(
                 with _process_loop_log.launch_instructions(starting_process=True) as instructions:
                     if instructions:
                         argv = [*argv[:-1], f"{argv[-1]}\n\n追加指示:\n{instructions}"]
-                    child_env, migrated_home = _migration.prepare_launch(request, env, cwd, orchestrator)
+                    with _startup.waiting("統括CLIの起動準備"):
+                        child_env, migrated_home = _migration.prepare_launch(request, env, cwd, orchestrator)
                     if publish_resume is not None:
                         publish_resume(_registry.PublicationState.PENDING_RUNNING)
                     try:
@@ -502,8 +510,17 @@ def run_cli_session(
                             next_herdr_metadata = herdr_now + _schedule.EVALUATE_INTERVAL_SECONDS
                     if scheduled and (now_monotonic := time.monotonic()) >= next_refresh:
                         # 判定は外部の照会を伴うため別スレッドで行い、前回の終了前は重ねない。  # pyfltr: allow-comment
-                        if refresh_call is None or refresh_call.wait(0):
-                            refresh_call = _BackgroundCall(_refresh_schedule)
+                        if segment is not None and (refresh_call is None or refresh_call.wait(0)):
+                            refresh_call = _BackgroundCall(_refresh_schedule, refresh_call is None, segment)
+                        if (
+                            segment is not None
+                            and not claude_subscription_only
+                            and claude_connection is not None
+                            and (connection_call is None or connection_call.wait(0))
+                        ):
+                            connection_call = _BackgroundCall(
+                                _live_connection.check_live_connection, segment, claude_connection, dict(env)
+                            )
                         next_refresh = now_monotonic + _schedule.EVALUATE_INTERVAL_SECONDS
                         if now_monotonic >= next_inspection:
                             _schedule.launch_inspection(cwd)

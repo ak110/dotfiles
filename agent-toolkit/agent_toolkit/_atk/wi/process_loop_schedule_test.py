@@ -192,18 +192,49 @@ def _begin(observed, now: float = _START, *, supported: bool = True) -> None:
     process_loop_schedule.begin_segment(now, supports_rotation=supported, engine="claude")
 
 
-def test_items_are_delivered_once_per_session_through_launch_and_signal(observed):
+def test_first_observation_is_deferred_and_delivered_once_per_session(observed):
     observed["versions"] = ("atk serve: 公開バージョンと不一致（未反映）",)
     _begin(observed)
-    launch = process_loop_schedule.take_for_launch()
-    assert process_loop_schedule.HEADING in launch and "不一致" in launch
     assert not process_loop_schedule.take_for_launch()
     assert not process_loop_schedule.pending(_SESSION)
+    process_loop_schedule.refresh(_START + 1)
+    signal = process_loop_schedule.take_signal(_SESSION) or ""
+    assert process_loop_schedule.HEADING in signal and "不一致" in signal
+    assert process_loop_schedule.take_signal(_SESSION) is None
     process_loop_schedule.refresh(_START + 10800)
     signal = process_loop_schedule.take_signal(_SESSION) or ""
     assert "区切りの時機" in signal and "不一致" not in signal
     assert process_loop_schedule.take_signal(_SESSION) is None
-    assert _kinds(process_loop_schedule.pending("other-session")) == ["rotate"]
+    assert _kinds(process_loop_schedule.pending("other-session")) == ["rotate", "version_mismatch"]
+
+
+def test_old_observation_cannot_publish_into_new_segment(observed):
+    _begin(observed)
+
+    def observed_after_rotation():
+        _begin(observed, _START + 2)
+        return ("古い区間の不一致",)
+
+    process_loop_schedule.refresh(_START + 1, observe_versions=observed_after_rotation)
+    assert not process_loop_schedule.pending(_SESSION)
+    process_loop_schedule.refresh(_START + 3)
+    assert not process_loop_schedule.pending(_SESSION)
+
+
+def test_connection_rotation_is_delivered_once_until_subscription_recovers(observed):
+    _begin(observed)
+    assert process_loop_schedule.record_connection_switch(_START, "subscription", "imminent")
+    assert "新たな作業は始めず" in (process_loop_schedule.take_signal(_SESSION) or "")
+    process_loop_schedule.refresh(_START + 1)
+    assert process_loop_schedule.take_signal(_SESSION) is None
+    process_loop_schedule.begin_segment(_START + 2, supports_rotation=True, engine="claude", preserve_integrations=True)
+    assert not process_loop_schedule.record_connection_switch(_START, "payg", "payg_budget")
+    assert not process_loop_schedule.record_connection_switch(_START + 2, "subscription", "imminent")
+    assert not process_loop_schedule.record_connection_switch(_START + 2, "subscription", "sufficient")
+    assert process_loop_schedule.record_connection_switch(_START + 2, "subscription", "imminent")
+    process_loop_schedule.begin_segment(_START + 3, supports_rotation=True, engine="claude", preserve_integrations=True)
+    assert process_loop_schedule.record_connection_switch(_START + 3, "payg", "payg_budget")
+    assert "週予算" in (process_loop_schedule.take_signal(_SESSION) or "")
 
 
 def test_new_segment_starts_a_new_rotation_interval(observed):
@@ -364,6 +395,8 @@ def test_inspection_and_publication_keep_the_integrated_branch_after_lane_cleanu
         assert code == 0, stderr
     assert process_loop_schedule.inspection_evidence()[0] == selections
     process_loop_schedule.begin_segment(_START + 60, supports_rotation=True, engine="claude", preserve_integrations=True)
+    assert process_loop_schedule.inspection_evidence() == (selections, [])
+    process_loop_schedule.refresh(_START + 61)
     selections, [publish] = process_loop_schedule.inspection_evidence()
     assert selections == {"demo@develop": selection}
     assert str(integration) in publish.text and integrated_head in publish.text and upstream_head in publish.text

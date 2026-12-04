@@ -12,8 +12,22 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import config, config_env, config_settings, lane
-from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_session_argv
+from agent_toolkit._atk import (
+    claude_connection,
+    config,
+    config_env,
+    config_resolution,
+    config_settings,
+    lane,
+    orchestrator,
+    usage_refresh,
+)
+from agent_toolkit._atk.wi import (
+    process_loop_cli_monitor,
+    process_loop_connection,
+    process_loop_schedule,
+    process_loop_session_argv,
+)
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._common import display_time, service_distribution, session_registry
@@ -157,13 +171,14 @@ def test_subscription_orchestrator_drops_inherited_api_auth(tmp_path: pathlib.Pa
     assert "ANTHROPIC_AUTH_TOKEN" not in settings["env"]
 
 
-def test_orchestrator_resume_probe_keeps_selected_connection(
+def test_orchestrator_resume_reassesses_saved_connection(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config.save_mutable_settings({"claude_payg_env": "ANTHROPIC_API_KEY=selected-key\n"})
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-subscription")
     session_registry.publish(
         "resume-api",
         state=session_registry.PublicationState.RESULT_COMPLETED,
@@ -190,9 +205,106 @@ def test_orchestrator_resume_probe_keeps_selected_connection(
         resume_session_id="resume-api",
     )
     assert selected[:4] == (*candidate, None)
-    assert selected[4] is not None and selected[4].api_env_file == config_env.reference("claude_payg_env")
-    assert observed[0]["ANTHROPIC_API_KEY"] == "selected-key"
-    assert not observed[0].get("CLAUDE_CODE_OAUTH_TOKEN")
+    assert selected[4] is not None and selected[4].kind == "subscription"
+    assert "ANTHROPIC_API_KEY" not in observed[0]
+    assert observed[0]["CLAUDE_CODE_OAUTH_TOKEN"] == "test-subscription"
+
+
+@pytest.mark.parametrize("saved", [None, "subscription", "payg"])
+@pytest.mark.parametrize(("budget", "spent"), [("0", 0), ("20", 5), ("20", 12), ("20", 20), ("unlimited", 99)])
+@pytest.mark.parametrize("pressure", ["unknown", "sufficient", "imminent", "reached"])
+def test_usage_pressure_and_budget_choose_the_same_connection_on_start_and_resume(
+    tmp_path, monkeypatch, capsys, saved, budget, spent, pressure
+):
+    from agent_toolkit._common import payg_budget  # pylint: disable=import-outside-toplevel
+
+    config.save_mutable_settings(
+        {"claude_payg_env": "ANTHROPIC_API_KEY=fixture-only-credential\n", "claude_payg_weekly_budget_usd": budget}
+    )
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda *_a, **_k: spent)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    monkeypatch.setattr(config_resolution, "claude_cli_subscription_reason", lambda: pressure, raising=False)
+    monkeypatch.setattr(usage_refresh, "claude_account_matches", lambda _connection, _env: True)
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fixture-only-oauth")
+    if saved is not None:
+        session_registry.publish(
+            "resume",
+            state=session_registry.PublicationState.RESULT_COMPLETED,
+            engine="claude",
+            model="sonnet",
+            effort="high",
+            cwd=str(tmp_path),
+            claude_connection=saved,
+        )
+    called = []
+
+    def probe(_engine, _models, _env, _cwd, _candidate, context, **_kwargs):
+        called.append(context.claude_connection.kind)
+        return None
+
+    monkeypatch.setattr(orchestrator, "_probe_candidate", probe)
+    selected = _pl_session.select_available_orchestrator(
+        [("claude", "sonnet", "high")], dict(os.environ), tmp_path, resume_session_id="resume" if saved else None
+    )
+    may_pay = budget == "unlimited" or (budget == "20" and spent < 20)
+    expected = "payg" if may_pay and pressure in {"imminent", "reached"} else "subscription"
+    assert selected[4] is not None and selected[4].kind == expected
+    assert called == [expected]
+    stderr = capsys.readouterr().err
+    assert f"選択: {expected}" in stderr
+    assert "fixture-only-" not in stderr
+
+
+@pytest.mark.parametrize(
+    ("running", "budget", "pressure", "expected"),
+    [("subscription", "20", "imminent", "payg"), ("payg", "0", "reached", "subscription")],
+)
+def test_live_connection_change_delivers_safe_rotation_and_next_connection(
+    tmp_path, monkeypatch, capsys, running, budget, pressure, expected
+):
+    config.save_mutable_settings(
+        {"claude_payg_env": "ANTHROPIC_API_KEY=fixture-only-token\n", "claude_payg_weekly_budget_usd": budget}
+    )
+    monkeypatch.setattr(usage_refresh, "refresh_claude", lambda *_a: [])
+    monkeypatch.setattr(config_resolution, "claude_cli_subscription_reason", lambda: pressure)
+    monkeypatch.setattr(usage_refresh, "claude_account_matches", lambda _connection, _env: True)
+    monkeypatch.setattr(process_loop_schedule, "_record_baseline", dict)
+    monkeypatch.setattr(orchestrator, "_probe_candidate", lambda *_a, **_k: None)
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fixture-only-oauth")
+    env = dict(os.environ)
+    process_loop_schedule.begin_segment(1000, supports_rotation=True, engine="claude")
+    process_loop_connection.check_live_connection(1000, claude_connection.Connection(running), env)
+    notice = process_loop_schedule.take_signal("active-conversation") or ""
+    assert "新たな作業は始めず" in notice and "原子的な操作" in notice
+    assert process_loop_schedule.take_signal("active-conversation") is None
+    selected = _pl_session.select_available_orchestrator([("claude", "sonnet", "high")], env, tmp_path)
+    assert selected[4] is not None and selected[4].kind == expected
+    stderr = capsys.readouterr().err
+    assert "接続を切替予定" in stderr and f"選択: {expected}" in stderr and "fixture-only-" not in stderr
+
+
+@pytest.mark.parametrize("account_matches", [True, False])
+def test_unavailable_payg_or_mismatched_account_uses_subscription(tmp_path, monkeypatch, capsys, account_matches):
+    config.save_mutable_settings(
+        {"claude_payg_env": "ANTHROPIC_API_KEY=fixture-payg-secret\n", "claude_payg_weekly_budget_usd": "unlimited"}
+    )
+    monkeypatch.setattr(config_resolution, "claude_cli_subscription_reason", lambda: "imminent")
+    monkeypatch.setattr(usage_refresh, "claude_account_matches", lambda _connection, _env: account_matches)
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fixture-subscription")
+    attempted = []
+
+    def probe(_engine, _models, _env, _cwd, _candidate, context, **_options):
+        kind = context.claude_connection.kind
+        attempted.append(kind)
+        return (None, ("claude", 1, "fixture connection failure")) if kind == "payg" else None
+
+    monkeypatch.setattr(orchestrator, "_probe_candidate", probe)
+    result = _pl_session.select_available_orchestrator([("claude", "sonnet", "high")], dict(os.environ), tmp_path)
+    assert result[4] is not None and result[4].kind == "subscription"
+    assert attempted == (["payg", "subscription"] if account_matches else ["subscription"])
+    err = capsys.readouterr().err
+    assert ("除外: payg（可用性判定に失敗）" in err) is account_matches
+    assert "fixture-payg-secret" not in err
 
 
 def test_codex_orchestrator_probe_start_and_resume_use_selected_provider(
