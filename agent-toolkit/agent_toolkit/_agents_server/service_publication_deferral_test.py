@@ -194,13 +194,21 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
             "credit_shortages": {},
         }
 
-        async def shared_operations(target: dict[str, Any]) -> None:
+        steer = {"session_id": _SESSION, "prompt": "確認中の指示"}
+
+        async def shared_operations(target: dict[str, Any], *, via_cli: bool = True) -> None:
             show = await service_rpc.request(
                 target,
                 "public_call",
                 {"caller": caller, "params": {"name": "show", "arguments": {"session_id": _SESSION}}},
             )
             assert not show.get("isError") and show["structuredContent"]["status"] == "running", show
+            if not via_cli:
+                result = await service_rpc.request(
+                    target, "public_call", {"caller": caller, "params": {"name": "send_message", "arguments": steer}}
+                )
+                assert not result.get("isError") and result["structuredContent"]["delivery"] == "steered", result
+                return
             cli = await asyncio.to_thread(
                 subprocess.run,
                 [
@@ -210,7 +218,7 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
                     "agents",
                     "send-message",
                     "--arguments",
-                    json.dumps({"session_id": _SESSION, "prompt": "確認中の指示"}),
+                    json.dumps(steer),
                 ],
                 env={**os.environ, **environment},
                 cwd=tmp_path,
@@ -222,7 +230,8 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
             assert cli.returncode == 0 and isinstance(cli.stdout, str) and "steered" in cli.stdout, (cli.stdout, cli.stderr)
 
         async with asyncio.timeout(30):
-            await shared_operations(old)
+            # pyfltr: allow-comment 延期の前後でCLI起動を重ねず、延期後と公開後の実CLIは残す。
+            await shared_operations(old, via_cli=not legacy)
             if legacy:
                 with pytest.raises(service_rpc.HandoverDeferred, match="静止を待たせた操作: held"):
                     await service_rpc.request(new, "publish", {})
