@@ -5,13 +5,15 @@ import itertools
 import json
 import sys
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
+import selection_compact
 import yaml
 from agent_toolkit._atk.wi.listing import selection_snapshot
 from agent_toolkit._testing.selection_check_support import _awi, _dispatch
 from agent_toolkit._testing.selection_check_support import fixture_env as fixture_env
-from selection_check_inputs import CHECK_INPUTS
+from selection_check_inputs import CHECK_INPUTS, Call, CheckRun
 
 _WI = "20261204-045937-007.md"
 _SECOND = "20261204-045937-008.md"
@@ -38,7 +40,7 @@ _FAULTS = {
     "wi-assignment": (("選定", 0, "レーン"), [], "レーン割当を文字列で指定する"),
     "wi-unknown": (("選定", 0, "未知欄"), True, f"{_WI}: 未知の欄: 未知欄"),
     "wi-metadata": (("選定", 0, "再開位置"), [], "`再開位置`が文字列ではない"),
-    "wi-scope": (("選定", 0, "WI"), "missing.md", "候補範囲・レーン割当・重複を確認する"),
+    "wi-scope": (("選定", 2), {"WI": "missing.md", "レーン": _LANE}, "候補範囲・レーン割当・重複を確認する"),
     "wi-coverage": (("選定", 1), None, "着手できる候補に割当がない"),
     "wi-bound": (("選定", 1, "レーン"), "lane-02", "レーン数が上限を超える"),
     "wi-prerequisites": (("候補", _SECOND, "prerequisites"), [_WI], "未完の先行WI"),
@@ -71,7 +73,6 @@ _UNREADABLE = {
     "wi-row": _ALLOCATION_UNREADABLE | _WI_UNREADABLE,
     "wi-assignment": _ALLOCATION_UNREADABLE | _WI_UNREADABLE,
     "wi-name": _WI_UNREADABLE | {"レーンの割当と状態・移管元"},
-    "wi-scope": _WI_UNREADABLE,
     "waiting-shape": {"候補原本と公開待ち"},
     "waiting-first": {"候補原本と公開待ち"},
     "waiting-second": {"候補原本と公開待ち"},
@@ -128,6 +129,27 @@ def _judgments(faults):
 
 
 @pytest.mark.parametrize(
+    ("definition", "unavailable"),
+    [(check, field) for check in CHECK_INPUTS for field in (*check.reads, None)],
+    ids=lambda value: getattr(value, "key", value) or "readable",
+)
+def test_the_registered_input_decides_execution_or_explained_skip(definition, unavailable):
+    run = CheckRun()
+    validator = Mock(return_value="模擬した不備")
+    missing = () if unavailable is None else (unavailable,)
+    diagnostics = run.evaluate({definition.key: [Call(validator, missing)]})
+    (result,) = run.results
+    assert result.key == definition.key
+    if unavailable is None:
+        validator.assert_called_once_with()
+        assert result.executed and diagnostics == ["模擬した不備"]
+    else:
+        validator.assert_not_called()
+        assert not result.executed
+        assert diagnostics == [f"検査を省略（{definition.label}）: {unavailable}を読めない"]
+
+
+@pytest.mark.parametrize(
     "faults",
     [(), *((check.key,) for check in _CHECK_CASES), *_independent_pairs()],
     ids=lambda names: "+".join(names) or "normal",
@@ -153,11 +175,29 @@ def test_independent_compact_judgment_diagnostics_are_accumulated(env, tmp_path,
     before = existing.read_bytes(), candidate.read_bytes()
     judgments = _judgments(faults)
     monkeypatch.setattr(sys, "stdin", io.StringIO(yaml.safe_dump(judgments, allow_unicode=True)))
+    runs: list[CheckRun] = []
+
+    def capture_run() -> CheckRun:
+        run = CheckRun()
+        runs.append(run)
+        return run
+
+    monkeypatch.setattr(selection_compact, "CheckRun", capture_run)
     code = _dispatch(
         str(existing), "--merge", "-", "--candidate-file", str(candidate), "--output", str(output), "--work-dir", str(repo)
     )
     assert (existing.read_bytes(), candidate.read_bytes()) == before
     errors = capsys.readouterr().err
+    keys = {check.key for check in _CHECK_CASES}
+    complete = [run for run in runs if run.completed == keys]
+    assert len(complete) == 1
+    for check in _CHECK_CASES:
+        results = [result for result in complete[0].results if result.key == check.key]
+        assert results, check.key
+        for result in results:
+            if not result.executed:
+                (diagnostic,) = result.diagnostics
+                assert diagnostic in errors and check.label in diagnostic and "を読めない" in diagnostic
     if faults:
         assert code == 2 and not output.exists(), errors
         unavailable = set().union(*(_UNREADABLE.get(fault, set()) for fault in faults))
