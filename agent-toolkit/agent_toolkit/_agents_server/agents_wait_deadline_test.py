@@ -71,7 +71,7 @@ def test_agents_wait_contention_uses_derived_deadline_and_preserves_results(
 
     captured = capsys.readouterr()
     assert not captured.out
-    journal = wait_journal.journal_path("root-session", "root.json", tmp_path)
+    journal = wait_journal.journal_path("root-session", tmp_path)
     for fragment in ("owner=root.json", "targets=session-1", str(journal)):
         assert fragment in captured.err
     assert "Traceback" not in captured.err

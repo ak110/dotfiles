@@ -312,7 +312,7 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     )
     status = shared_layout.status_directory(sid)
     status.mkdir(parents=True)
-    journal = wait_journal.journal_path(sid, "root.json")
+    journal = wait_journal.journal_path(sid)
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0)
     projection = status / "root.json"
     projection.write_text(

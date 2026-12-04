@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import pathlib
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import result_projection, resume_waits, shared_layout, state, wait_output
@@ -95,7 +95,7 @@ class WaitRetryStatus:
         return self._sessions.get(session_id)
 
 
-def unnotified_api_retry(session: dict[str, Any] | None, announced: set[str]) -> tuple[str, int] | None:
+def unnotified_api_retry(session: dict[str, Any] | None, announced: Container[str]) -> tuple[str, int] | None:
     if session is None:
         return None
     api_error = session.get("api_error")

@@ -116,7 +116,8 @@ def test_sweep_keeps_a_root_until_legacy_undelivered_results_are_announced(tmp_p
     directory = root / "wait-results" / "root.json"
     directory.mkdir(parents=True)
     if record == "journal":
-        paths = [directory / "journal.jsonl"]
+        paths = [root / "wait-journal" / "journal.jsonl"]
+        paths[0].parent.mkdir(parents=True)
         paths[0].write_text("{}\n", encoding="utf-8")
     else:
         status = record.removeprefix("legacy-")
@@ -132,6 +133,8 @@ def test_sweep_keeps_a_root_until_legacy_undelivered_results_are_announced(tmp_p
     shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
 
     requeued = shared_layout.results_directory("old-root", tmp_path) / "session-a.json"
-    assert requeued.is_file() == (record == "legacy-running")
+    # 退避物が残る`consumed`のrunは、旧版が出力から除いた（移譲済みの）子の結果である。  # pyfltr: allow-comment
+    # 未案内として待ち行列へ戻す。  # pyfltr: allow-comment
+    assert requeued.is_file() == (record != "journal")
     assert root.exists() == (record != "journal")
     assert not (directory / "run-1.json").exists() or record == "journal"

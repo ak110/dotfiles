@@ -312,8 +312,14 @@ class ManagerResume(manager_registry.ManagerRegistry):
         }
         delivered: set[str] = set()
         if writer is not None and tracked_turns and shared_layout.valid_session_id(session.session_id):
-            journal = wait_journal.journal_path(writer.root_session_id, f"{session.session_id}.json", self._state_root())
-            delivered = await run_file_operation(wait_journal.delivered_turns, journal, tracked_turns)
+            # 案内の記録は子の結果の待ち行列のroot（移譲後も起動元のroot）にある。  # pyfltr: allow-comment
+            by_root: dict[str, dict[str, int]] = {}
+            for child_id, turn in tracked_turns.items():
+                queue_root = resolutions[child_id].owner_root_session_id or writer.root_session_id
+                by_root.setdefault(queue_root, {})[child_id] = turn
+            for queue_root, turns in by_root.items():
+                journal = wait_journal.journal_path(queue_root, self._state_root())
+                delivered |= await run_file_operation(wait_journal.delivered_turns, journal, turns, session.session_id)
             for child_id in sorted(delivered):
                 current = await run_file_operation(session_registry.resolve, child_id)
                 if session.pending_result is not own_pending:

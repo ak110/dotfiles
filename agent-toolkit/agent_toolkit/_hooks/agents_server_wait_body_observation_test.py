@@ -98,7 +98,7 @@ def test_pending_observation_requires_delivered_unchanged_body(wait_environment,
     body_path.write_text("内容", encoding="utf-8")
     assert pending() == []
 
-    journal = wait_journal.journal_path(recipient, "root.json", state_root)
+    journal = wait_journal.journal_path(recipient, state_root)
     before = journal.read_bytes()
     journal.unlink()
     assert pending() == [_CHILD]

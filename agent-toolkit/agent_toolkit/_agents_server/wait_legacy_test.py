@@ -6,9 +6,18 @@ import sqlite3
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import delegation_ownership, shared_layout, wait_legacy
+from agent_toolkit._agents_server import (
+    delegation_ownership,
+    progress_evidence_lifecycle,
+    shared_layout,
+    wait_journal,
+    wait_legacy,
+)
+from agent_toolkit._common import session_registry
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
 from agent_toolkit._testing.agents_wait_support import _write_own_status
+
+_WI = "20261204-010000-001.md"
 
 
 def _end(session_id: str, body: str) -> dict:
@@ -22,7 +31,17 @@ def _end(session_id: str, body: str) -> dict:
     }
 
 
-def _legacy_run(root: str, run_id: str, status: str, state_root: pathlib.Path, *, results=(), notices=()) -> pathlib.Path:
+def _legacy_run(
+    root: str,
+    run_id: str,
+    status: str,
+    state_root: pathlib.Path,
+    *,
+    results=(),
+    notices=(),
+    output: list[dict] | None = None,
+) -> pathlib.Path:
+    """旧版の待機runと退避物を置く。案内済みのrunの`output`は、旧版が前景へ出した本文抜きの行である。  pyfltr: allow-comment"""
     directory = shared_layout.status_directory(root, state_root) / "wait-results" / "root.json"
     stash = directory / run_id
     for session_id, body in results:
@@ -34,9 +53,15 @@ def _legacy_run(root: str, run_id: str, status: str, state_root: pathlib.Path, *
         (stash / "notices" / name).write_text(json.dumps(payload), encoding="utf-8")
     run: dict[str, object] = {"run_id": run_id, "targets": [session_id for session_id, _ in results], "status": status}
     if status != "running":
-        run |= {"output": "", "exit_code": 0, "stream": "stdout"}
+        rows = [{"session_id": session_id, "status": "completed"} for session_id, _ in results] if output is None else output
+        run |= {
+            "output": "\n".join(json.dumps(row, ensure_ascii=False) for row in rows),
+            "exit_code": 0,
+            "stream": "stdout",
+            "result_turns": {row["session_id"]: 1 for row in rows},
+        }
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / f"{run_id}.json").write_text(json.dumps(run), encoding="utf-8")
+    (directory / f"{run_id}.json").write_text(json.dumps(run, ensure_ascii=False), encoding="utf-8")
     (directory / "current.json").write_text(json.dumps({"run_id": run_id}), encoding="utf-8")
     return directory
 
@@ -46,8 +71,8 @@ def _legacy_ownership(state_root: pathlib.Path, session_id: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with contextlib.closing(sqlite3.connect(path)) as connection, connection:
         connection.execute(
-            "CREATE TABLE ownership (session_id TEXT PRIMARY KEY, owner TEXT NOT NULL, physical_parent TEXT NOT NULL, "
-            "source_root TEXT NOT NULL, source_writer TEXT NOT NULL, wait_stashes TEXT NOT NULL)"
+            "CREATE TABLE IF NOT EXISTS ownership (session_id TEXT PRIMARY KEY, owner TEXT NOT NULL, "
+            "physical_parent TEXT NOT NULL, source_root TEXT NOT NULL, source_writer TEXT NOT NULL, wait_stashes TEXT NOT NULL)"
         )
         connection.execute(
             "INSERT INTO ownership VALUES(?, ?, ?, ?, ?, ?)",
@@ -88,7 +113,7 @@ def test_update_announces_undelivered_legacy_runs_once_and_skips_delivered(wait_
     bodies = {row["session_id"]: pathlib.Path(row["agent_message_path"]).read_text(encoding="utf-8") for row in rows}
     assert bodies["moved"] == "移譲前に取り出した本文"
     assert [notice["body"] for row in rows if row["session_id"] == "taken" for notice in row["notices"]] == ["取り出し中の通知"]
-    assert sorted(path.name for path in own.iterdir()) == ["journal.jsonl", "journal.jsonl.lock"]
+    assert not any(own.iterdir())
     assert not any(former.iterdir())
 
     code, rows = _wait(capsys)
@@ -102,9 +127,74 @@ def test_update_announces_undelivered_legacy_runs_once_and_skips_delivered(wait_
         assert "wait_stashes" not in {row[1] for row in connection.execute("PRAGMA table_info(ownership)")}
 
 
+def test_consumed_run_keeps_the_rows_it_withheld_for_the_successor(wait_environment, tmp_path, capsys):
+    """旧版の後続の待機は移譲済みの子の行を出力から除いてrunを`consumed`にした。
+
+    除いた子だけを後任へ1回案内する。  pyfltr: allow-comment
+    """
+    _write_own_status(wait_environment, [])
+    notice = "moved.20261204T000000000000.0123456789abcdef.json"
+    _legacy_run(
+        "former-root",
+        "run-w",
+        "consumed",
+        tmp_path,
+        results=[("kept", "前任へ出力した本文"), ("moved", "除かれた本文")],
+        notices=[(notice, "moved", "除かれた通知")],
+        output=[{"session_id": "kept", "status": "completed"}],
+    )
+    _legacy_ownership(tmp_path, "moved")
+
+    code, rows = _wait(capsys)
+    assert code == 0
+    assert [(row["session_id"], row["status"]) for row in rows] == [("moved", "completed")]
+    assert pathlib.Path(rows[0]["agent_message_path"]).read_text(encoding="utf-8") == "除かれた本文"
+    assert [item["body"] for item in rows[0]["notices"]] == ["除かれた通知"]
+    assert not (shared_layout.results_directory("former-root", tmp_path) / "kept.json").exists()
+    assert _wait(capsys) == (10, [])
+
+
+def test_progress_receipt_saved_before_the_update_stays_valid(tmp_path, monkeypatch):
+    monkeypatch.setattr(wait_legacy.state_paths, "state_dir", lambda: tmp_path)
+    body = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:worker">\n受領WI: {_WI}\n</atk-auto>'
+    receipt = {"recipient": "root-session", "sha256": "0" * 64}
+    directory = _legacy_run(
+        "root-session",
+        "run-p",
+        "foreground-delivered",
+        tmp_path,
+        output=[
+            {
+                "session_id": "worker",
+                "status": "running",
+                "agent_message_path": "/managed/worker.md",
+                "notices": [{"body": body}],
+                wait_journal.SAVED_BODY_RECEIPT_KEY: receipt,
+            }
+        ],
+    )
+    run_path = directory / "run-p.json"
+
+    wait_legacy.migrate(tmp_path)
+
+    assert not run_path.exists()
+    located = wait_legacy.journal_reference(str(run_path), "worker")
+    assert located is not None and located[0] == wait_journal.journal_path("root-session", tmp_path)
+    entry = wait_journal.find(*located)
+    assert entry is not None
+    assert (entry["row"]["turn_seq"], entry["row"][wait_journal.SAVED_BODY_RECEIPT_KEY]) == (1, receipt)
+    assert wait_journal.delivered_turns(located[0], {"worker": 1}, "root-session") == {"worker"}
+    record = {"progress_receipt": {"wis": {_WI: str(run_path)}}}
+    current = session_registry.resolve("worker", state_root=tmp_path)
+    assert progress_evidence_lifecycle.read_receipt(record, "worker", current, tmp_path, frozenset({_WI})) == {_WI}
+    assert wait_legacy.journal_reference(str(run_path), "other") is None
+
+
 def test_sweep_keeps_a_root_whose_legacy_run_is_still_undelivered(tmp_path):
     directory = _legacy_run("root-session", "run-a", "running", tmp_path, results=[("taken", "本文")])
     assert wait_legacy.undelivered(directory / "run-a.json")
     assert not wait_legacy.undelivered(directory / "current.json")
     _legacy_run("root-session", "run-c", "consumed", tmp_path)
     assert not wait_legacy.undelivered(directory / "run-c.json")
+    _legacy_run("root-session", "run-w", "consumed", tmp_path, results=[("moved", "本文")], output=[])
+    assert wait_legacy.undelivered(directory / "run-w.json")
