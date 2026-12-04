@@ -5,7 +5,14 @@ import json
 import pytest
 
 from agent_toolkit._atk import agents_exit_session
-from agent_toolkit._hooks import response_language_advisor, stop, subagent_stop_advisor
+from agent_toolkit._hooks import (
+    posttooluse,
+    pretooluse,
+    response_language_advisor,
+    stop,
+    subagent_stop_advisor,
+    user_prompt_submit,
+)
 
 
 @pytest.mark.parametrize("entrypoint", ["parent", "child"])
@@ -50,6 +57,33 @@ def test_codex_completion_rewrites_explanation_and_preserves_material(entrypoint
 @pytest.mark.parametrize("payload", [{}, [], {"turn_id": "t", "last_assistant_message": None}])
 def test_unavailable_or_other_host_input_is_not_blocked(payload):
     assert response_language_advisor.evaluate(json.dumps(payload)) == ("", "")
+
+
+@pytest.mark.parametrize("event", [pretooluse.main, posttooluse.main, user_prompt_submit.main])
+def test_claude_stop_defers_language_advice_until_the_next_event(tmp_path, capsys, monkeypatch, event):
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("response_language_advisor",))
+    payload = {"session_id": tmp_path.name, "cwd": str(tmp_path)}
+    stopped = stop.evaluate(
+        json.dumps(
+            {
+                **payload,
+                "background_tasks": [{"type": "Bash", "id": "pending-task"}],
+                "last_assistant_message": "The investigation will resume when the background task finishes.",
+            }
+        )
+    )
+    assert "decision" not in stopped and "additionalContext" not in str(stopped)
+    capsys.readouterr()
+    next_event = json.dumps(
+        {**payload, "tool_name": "Read", "tool_input": {"file_path": str(tmp_path / "notes.md")}, "prompt": "続けてください。"}
+    )
+    assert event(next_event) == 0
+    first = capsys.readouterr().out
+    assert "additionalContext" in first and "response-language-followup" in first and "次の回答" in first
+    assert event(next_event) == 0
+    assert "response-language-followup" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("actor", ["main", "subagent", "delegated", "owner", "codex"])

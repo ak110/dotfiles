@@ -157,6 +157,7 @@ lazy from agent_toolkit._hooks.pretooluse.task_document_launch import AGENT_TOOL
 lazy from agent_toolkit._hooks.pretooluse.warning_context import (
     format_warning_context,
 )
+lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
 
 _PROTECTED_POLICY_KEYS = frozenset(
     {"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd", "claude_code_mode", "claude_worker_quota_guard"}
@@ -201,6 +202,8 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
     actor = _agent_id.resolve_hook_agent_id(payload)
     with notice_cycle(session_id, "pretooluse", actor):
         pending_notices: list[str] = list(initial_notices)
+        if language_notice := deferred_language_notice(payload):
+            pending_notices.append(language_notice)
         if not is_codex and not is_antigravity_payload(payload):
             try:
                 if materials := record_delivered_bash_completion(payload):
@@ -216,6 +219,13 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
         if denial_notice := permission_denial_notice.next_notice(payload, session_id):
             pending_notices.append(denial_notice)
         decision = _decide(payload, tool_name, tool_input, session_id, is_codex=is_codex)
+        if decision.block is None and is_send_to_user_tool(tool_name):
+            message = (decision.updated_input or tool_input).get("message")
+            if isinstance(message, str) and (
+                reminder := delivered_repost_gate.deferred_throughput_notice(payload)
+                or delivered_repost_gate.throughput_report_notice(payload, message)
+            ):
+                pending_notices.append(reminder)
         protection = repository_protection.check(tool_name, tool_input, str(payload.get("cwd", "")), session_id)
         if protection is not None:
             decision = dataclasses.replace(decision, block="\n\n".join(filter(None, (decision.block, protection))))
@@ -324,8 +334,6 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         ):
             warnings.append(prerequisite)
         if is_send_to_user_tool(tool_name) and isinstance(message, str):
-            if reminder := delivered_repost_gate.throughput_report_notice(payload, message):
-                warnings.append(reminder)
             if timing := clock_claims.warning([message], payload, skip_masked=True):
                 warnings.append(timing)
             if notation := clock_claims.notation_warning([message]):

@@ -118,7 +118,7 @@ SHELL_BLOCK_NOT_EXECUTED_NOTICE = (
     "リダイレクトや出力オプションによるファイルの作成も行われていない。\n"
     "分割して再実行する場合は、前段が作るはずだったファイルの有無を確認してから後段を実行してください。"
 )
-_THROUGHPUT_FOLLOWUP_BODY = "次の報告で補ってください。{gap}"
+_THROUGHPUT_FOLLOWUP_BODY = "次の報告に含め、補足だけの送信はしないでください。{gap}"
 _UPSTREAM_NOTICE_BODY = "上り通知: {visible}。 `atk agents wait` で受け取って対応してください。"
 _UPSTREAM_NOTICE_OMITTED_BODY = "、ほか{omitted}担当"
 _THROUGHPUT_FIGURES_BODY = "進捗点検の4件数: {figures}"
