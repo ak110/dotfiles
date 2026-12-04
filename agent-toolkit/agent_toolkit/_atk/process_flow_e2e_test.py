@@ -72,6 +72,8 @@ def _flow(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytes
     git_repository.run_git(notes, "push", "--quiet", "--set-upstream", "origin", "main")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setenv(lane_records.SESSION_ENV, "flow-owner")
+    # 処理中の項目を変えられるのは、着手のリースを控えた会話に限る。  # pyfltr: allow-comment
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "flow-owner")
     repo = git_repository.init_repository(
         tmp_path / "repo", initial_branch="main", files={"src/model.py": "x = 1\n"}, commit_message="基点"
     )
