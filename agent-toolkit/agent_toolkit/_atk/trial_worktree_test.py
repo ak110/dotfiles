@@ -433,6 +433,8 @@ def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_process
         ("nested-input", True),
         ("nested-outside", True),
         ("nested-unknown", True),
+        ("nested-after-redirect", True),
+        ("nested-in-if", True),
     ],
 )
 def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
@@ -466,6 +468,12 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
             "nested-outside": f"cat '{repo / 'tracked.txt'}'",
         }[reference]
         argv[2] += f'\nbash -c "{child}"'
+    elif reference in {"nested-after-redirect", "nested-in-if"}:
+        child = f"cat '{trial.path / 'tracked.txt'}'"
+        argv[2] += {
+            "nested-after-redirect": f'\n< "{repo / "tracked.txt"}" bash -c "{child}"',
+            "nested-in-if": f'\nif bash -c "{child}"; then :; fi',
+        }[reference]
     elif reference == "unknown":
         argv[2] += '\ncat "$TARGET"'
     elif reference == "nested-unknown":
