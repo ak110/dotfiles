@@ -801,7 +801,11 @@ def test_agent_wi_revision_output_is_json_and_normal_show_still_saves(flow: _Flo
     }
     for flags in (("--type=awi",), ("--skip-pull",)):
         code, out, err = flow.atk("wi", "show", first, "--with-revision", *flags)
-        assert code != 0 and not out and "併用しない" in err
+        assert code != 0 and not out and flags[0].partition("=")[0] in err
+    code, out, err = flow.atk("wi", "show", first, "--with-revision", "--target-repo", str(flow.repo), "--skip-pull")
+    assert code != 0 and not out and "--target-repo" in err and "--skip-pull" in err
+    assert "atk wi show <ファイル名> --with-revision" in err
+    assert json.loads(flow.ok("wi", "show", first, "--with-revision")) == expected
     code, out, err = flow.atk("wi", "show", first, "--revision-only", "--expect-revision", "0" * len(revision))
     assert code != 0 and not out and "着手後にWIが更新された" in err
 
