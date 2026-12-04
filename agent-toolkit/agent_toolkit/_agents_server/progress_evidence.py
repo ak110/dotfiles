@@ -225,15 +225,10 @@ def _current_lane(
         and all(isinstance(item, str) for item in paths)
     }
     integrated = frozenset(finished) if decisions is not None else frozenset()
-    initial = document.get(wi_selection.INITIAL_ALLOCATION_KEY) if isinstance(document, dict) else None
-    initial_members = initial.get("レーン割当") if isinstance(initial, dict) else None
     raw_start = record.get("lane_started_at", inputs.get("レーン開始時刻"))
     lane_start = checked(partial(read_timestamp, raw_start, float("inf")), None)
-    selected_by = (
-        {name: lane_start for name in pending | integrated if initial_members.get(name) == lane}
-        if lane_start is not None and isinstance(initial_members, dict)
-        else {}
-    )
+    initial_names = _initial_lane_wis(document, decisions, lane)
+    selected_by = {name: lane_start for name in (pending | integrated) & initial_names} if lane_start is not None else {}
     integrated_at: dict[str, tuple[str, str, str | None]] = {}
     integration = record.get("integration")
     identity = integration.get("input") if isinstance(integration, dict) else None
@@ -266,6 +261,30 @@ def _current_lane(
         saved.get("integrated") if isinstance(saved.get("integrated"), bool) else None,
         record.get("initial_head") if isinstance(record.get("initial_head"), str) else None,
     )
+
+
+def _initial_lane_wis(document: object, decisions: list[object] | None, lane: str) -> set[str]:
+    from agent_toolkit._plan import selection as wi_selection  # pylint: disable=import-outside-toplevel
+
+    if not isinstance(document, dict):
+        return set()
+    if wi_selection.compact_lane_candidate_count(document) is not None:
+        added = document.get(wi_selection.ADDED_WIS_KEY, [])
+        if not isinstance(added, list):
+            return set()
+        return {
+            name
+            for row in decisions or ()
+            if isinstance(row, dict)
+            and isinstance(name := row.get(wi_selection.WI_KEY), str)
+            and name not in added
+            and not row.get(wi_selection.TRANSFERRED_FROM_KEY)
+        }
+    initial = document.get(wi_selection.INITIAL_ALLOCATION_KEY)
+    members = initial.get("レーン割当") if isinstance(initial, dict) else None
+    if not isinstance(members, dict):
+        return set()
+    return {name for name, assigned in members.items() if isinstance(name, str) and assigned == lane}
 
 
 def _starts(

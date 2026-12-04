@@ -42,7 +42,7 @@ AWI本文を読んだら、本文が明示する担当とモデルの組を選�
 - `所有登録`、`統合先worktree`、`統合先branch`: `レーン担当`の起動では必須で、以後この値を保つ。
   `所有登録`は`atk lane create`の所有登録ファイル（`record_path`）の絶対パスで、開始HEADは同じファイルの`initial_head`から読む。
   開始時刻は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」手順6に従い、起動入力へ書かない。
-  統合（lane-integrationの役割文書）では、`統合開始`で送られないこの4つの値を使う。
+  統合（lane-integrationの役割文書）では、`統合開始`で送られないこの3つの値を使う。
 - `上流投入結果`、`先行調査記録`、`再開位置`: `agent-toolkit:process-wi/references/process-wi-planning.md`「計画の起草」と、レーンの手順書の「再開」で扱う。
   `先行調査記録`の省略時は先行調査なしとして通常の調査から始める。
 - `環境構築`: `レーン担当が実行`なら、対象リポジトリの開発手順に従って実装の前に環境を作る。

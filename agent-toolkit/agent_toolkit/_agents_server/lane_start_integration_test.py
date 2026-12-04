@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import pathlib
 
 import pytest
@@ -9,7 +10,7 @@ import yaml
 
 from agent_toolkit._agents_server import mcp_tools, progress_evidence
 from agent_toolkit._agents_server.launch_requests_materials import prepare_lane_owner_inputs
-from agent_toolkit._atk import lane_create, run_script
+from agent_toolkit._atk import lane_create, lane_records, run_script
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
@@ -20,6 +21,77 @@ from agent_toolkit._testing.lane_integration_support import (
     _integration_selection,
 )
 from agent_toolkit._testing.lane_support import _create, _create_args, _invoke, _selection
+
+
+@pytest.mark.parametrize("legacy_document", [False, True])
+@pytest.mark.parametrize("legacy_launch", [False, True])
+def test_progress_reads_initial_assignments_without_backdating_additions(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, legacy_document: bool, legacy_launch: bool
+) -> None:
+    lane = "lane-01"
+    first, added, transferred = [f"20261023-000001-00{number}.md" for number in (1, 2, 3)]
+    start = "2026-10-23T00:01:00+00:00"
+    later = "2026-10-23T00:02:00+00:00"
+    selection = tmp_path / "selection.yaml"
+    owner = tmp_path / "review-owner"
+    owner.mkdir()
+    path = owner / f"{lane}.json"
+    handoff = tmp_path / "handoff.md"
+    handoff.write_text(f"{later} 着手待ち: {added},{transferred}\n", encoding="utf-8")
+    record = {
+        "session_id": owner.name,
+        "lane": lane,
+        "base_branch": "develop",
+        "selection_file": str(selection),
+        "worktree": str(tmp_path),
+        "common_dir": str(tmp_path),
+        "selection": {},
+    }
+    inputs = {
+        "担当種別": "レーン担当",
+        "所有登録": str(path),
+        "統合先branch": "develop",
+        "レーン識別子": lane,
+        "選定結果の出力先ファイル": str(selection),
+        "引き継ぎ記録先": str(handoff),
+    }
+    if legacy_launch:
+        inputs["レーン開始時刻"] = start
+    else:
+        record["lane_started_at"] = start
+    path.write_text(json.dumps(record), encoding="utf-8")
+    monkeypatch.setattr(lane_records, "session_directory", lambda _session_id: owner)
+    document = {
+        "選定": [
+            {"WI": first, "レーン": lane},
+            {"WI": added, "レーン": lane},
+            {"WI": transferred, "レーン": lane, "移管元レーン": ["lane-02"]},
+        ],
+        "追加WI": [added],
+    }
+    if legacy_document:
+        document["初回配分"] = {"レーン割当": {first: lane, transferred: "lane-02"}}
+    else:
+        document.update({"レーン順序": [lane], "レーン上限の候補数": 3})
+    info = session_registry.ResumeInfo(
+        engine="codex",
+        cwd=str(tmp_path),
+        model=None,
+        effort=None,
+        model_type=None,
+        launch_kind="delegate",
+        turn_seq=1,
+        status="running",
+    )
+    evidence = progress_evidence._current_lane(info, inputs, tmp_path, lambda *_: document)
+    assert evidence is not None and evidence.pending == {first, added, transferred}
+    assert evidence.selected_by == {first: datetime.datetime.fromisoformat(start).timestamp()}
+    events, selected = progress_evidence._starts(
+        tmp_path, inputs, evidence.pending, float("inf"), integrated=evidence.integrated
+    )
+    timestamp = datetime.datetime.fromisoformat(later).timestamp()
+    assert selected == {added: timestamp, transferred: timestamp}
+    assert events == {added: (timestamp, False), transferred: (timestamp, False)}
 
 
 @pytest.mark.cpu_limit(
