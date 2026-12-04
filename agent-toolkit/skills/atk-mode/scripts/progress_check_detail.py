@@ -3,12 +3,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sys
 import time
 
 from agent_toolkit._agents_server import progress_findings
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, progress_wi_snapshot
-from agent_toolkit._common import progress_service_load, service_load
+from agent_toolkit._common import next_action, progress_service_load, service_load
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.output_policy import rules
 from agent_toolkit._common.session_state import read_state
@@ -118,16 +117,17 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("負荷区間の指定は --category service_load と一緒に使用してください。")
     unknown = [key for key in args.category if key not in progress_findings.CATEGORY_LABELS]
     if unknown:
-        print(
-            f"未知の種類が指定された: {', '.join(unknown)}\n次の操作: 有効値（{valid_text}）から指定して再実行する。",
-            file=sys.stderr,
+        next_action.report_failure(
+            f"未知の種類が指定された: {', '.join(unknown)}",
+            next_action=f"有効値（{valid_text}）から指定して再実行する。",
+            preview_reason="未知の種類が指定された",
         )
         return 2
     try:
         session_id = _resolve_session_id(args.session_id)
         categories, progress = _collect_all(session_id, time.time())
     except ActionableError as error:
-        print(f"{error.message}\n次の操作: {error.next_action}", file=sys.stderr)
+        next_action.report_failure(error.message, next_action=error.next_action)
         return 2
     selected: dict[str, progress_findings.ProgressCategory]
     selected = {key: categories[key] for key in args.category if key in categories} if args.category else categories

@@ -715,3 +715,19 @@ def test_selection_bound_repair_preserves_failure_guidance(
     assert saved[:-1] == [f"未知の欄: {field}" for field in fields]
     assert lines[-2:] == [f"失敗: {saved[0]}", saved[-1]]
     assert saved[-1].startswith("次の操作: 選定結果の該当する欄を")
+
+
+def test_progress_detail_preserves_unknown_category_guidance(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    unknown = "x" * 50_000
+    code, stdout, stderr = run_atk(["run-script", "progress-check-detail", "--", "--category", unknown, "--json"], capsys)
+    assert code == 2 and stdout == ""
+    lines = stderr.splitlines()
+    assert lines[0].startswith("標準エラー保存先: ")
+    saved = pathlib.Path(lines[0].removeprefix("標準エラー保存先: ")).read_text(encoding="utf-8").splitlines()
+    assert saved == [f"未知の種類が指定された: {unknown}", lines[-1]]
+    assert lines[-2] == "失敗: 未知の種類が指定された"
+    assert lines[-1].startswith("次の操作: 有効値（")
