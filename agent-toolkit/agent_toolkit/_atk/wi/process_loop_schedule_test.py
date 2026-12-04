@@ -141,8 +141,13 @@ def test_release_slot_waits_for_changes_after_cutoff_but_urgent_does_not(tokyo_t
     items = [item for item in items if item.kind == "release_check"]
     assert len(items) == 1
     assert items[0].id.startswith("release:repo:urgent:") and "20261205-073000-001.md" in items[0].text
-    later = process_loop_schedule.evaluate(tokyo_time(5, 9), _context(repositories=(urgent,)))
-    assert [item.id for item in items] == [item.id for item in later if item.kind == "release_check"]
+
+    def urgent_ids(now: float) -> list[str]:
+        later = process_loop_schedule.evaluate(now, _context(repositories=(urgent,)))
+        return [item.id for item in later if item.kind == "release_check" and ":urgent:" in item.id]
+
+    assert urgent_ids(tokyo_time(5, 8, 29)) == [items[0].id]
+    assert urgent_ids(tokyo_time(5, 8, 30)) != [items[0].id]
 
 
 def test_version_mismatch_and_new_work_items_are_stable():
@@ -380,6 +385,39 @@ def test_observe_repository_ignores_release_merged_back_into_develop(tmp_path):
     git_repository.run_git(work, "remote", "set-head", "origin", "main")
     observed = process_loop_schedule.observe_repository(types.SimpleNamespace(worktree=work, branch="develop", key="repo"))
     assert observed is not None and observed.unreleased_at is None
+
+
+def test_release_merged_into_develop_is_published_without_waiting_for_wis(tmp_path):
+    origin = git_repository.init_bare_repository(tmp_path / "origin.git")
+    work = git_repository.init_repository(tmp_path / "work", initial_branch="main", origin=str(origin), commit_message="init")
+    git_repository.run_git(work, "branch", "develop")
+    _push_branch(work, "develop")
+    git_repository.commit_all(work, "chore(release): 採番")
+    _push_branch(work, "main")
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    git_repository.run_git(work, "remote", "set-head", "origin", "main")
+    git_repository.run_git(work, "checkout", "--quiet", "develop")
+    repo = types.SimpleNamespace(worktree=work, branch="develop", key="repo")
+    before = process_loop_schedule.observe_repository(repo)
+    assert before is not None and before.unpublished_release is None
+    git_repository.run_git(work, "merge", "--quiet", "--no-ff", "--no-edit", "origin/main")
+
+    observed = process_loop_schedule.observe_repository(repo)
+
+    release = git_repository.git_output(work, "rev-parse", "origin/main")
+    assert observed is not None and observed.unpublished_wis == 0 and observed.unpublished_release == release
+    assert observed.oldest_unpublished_at is not None
+    now = observed.oldest_unpublished_at + 60
+    publish = [
+        item
+        for item in process_loop_schedule.evaluate(now, process_loop_schedule.Context(now, False, (observed,)))
+        if item.kind == "publish"
+    ]
+    assert len(publish) == 1 and release in publish[0].id and "期限を待たず" in publish[0].text and "達した" in publish[0].text
+    _push_branch(work, "develop")
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    published = process_loop_schedule.observe_repository(repo)
+    assert published is not None and published.unpublished_release is None
 
 
 def test_inspection_and_publication_keep_the_integrated_branch_after_lane_cleanup(

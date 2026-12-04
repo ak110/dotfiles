@@ -36,14 +36,16 @@ release branchのCI、PRの作成とマージ、反映の検収に担当の操�
 締切の時点で成功しているCIだけを候補にするのは、実行中のCIを待つと公開の時刻が読めなくなるためである。
 締切の直前に統合した変更は次の便へ回る（便の間隔は4〜15時間）。
 進行に支障が出る不具合の修正はこの待ちを許さないため、優先区分urgentのWIが`master`へ未反映の時は、`atk wi process-loop`が便を待たず緊急便の項目を届ける。
-便の判定は`agent_toolkit/_atk/wi/process_loop_schedule.py`の`release_cutoff`が行う。
+緊急便の候補はそのWIの修正を含むcommitに限る（`candidate --require-wi`）。
+修正のCIが未完了で見送った時に再判定の契機が失われないよう、項目は未反映の間30分ごとに届け直す。
+便と緊急便の判定は`agent_toolkit/_atk/wi/process_loop_release.py`が行う。
 
 repository設定ではマージコミットを有効にし、squash merge、rebase mergeおよびauto-mergeを無効にする。
 マージ後のbranch自動削除も無効にし、エージェントが同期状態を検収した後にだけ次の工程へ進める。
 GitHubのdefault branchは`master`のまま維持する。
 
 `master-release-pr`という固定名のactiveなbranch rulesetを1件だけ使用する。
-rulesetのbypass主体は空にし、PR経由の更新、会話threadの解決、最新の`master`を含む次の9必須check、削除禁止およびforce push禁止を設定する。
+rulesetのbypass主体は空にし、PR経由の更新、会話threadの解決、最新の`master`を含む次の10必須check、削除禁止およびforce push禁止を設定する。
 
 - `test-linux`
 - `test-windows`
@@ -54,3 +56,12 @@ rulesetのbypass主体は空にし、PR経由の更新、会話threadの解決�
 - `statusline-version`
 - `browser-e2e`
 - `update-dotfiles-upgrade (windows)`
+- `Dependency Review`
+
+リリースPRのCIが共通の検証を省いても、検証されていない内容は`master`へ入らない。
+PRの`pull_request` runは非所有の別名（`test-linux (non-owner)`など）しか作らないため、9件の共通の必須checkはPRのheadのcommitに付いたrelease branchの`push` runの結果だけで満たされる。
+そのrunが未完了・失敗・取消なら必須checkが未成功のままでマージできず、headを更新すると新しいcommitの`push` runが必要になる。
+最新の`master`を含むことを求める設定により、マージ結果のtreeはheadのtreeと同じで、検証したtreeがそのまま入る。
+`Dependency Review`は`master`向けの`pull_request`ごとに経路の限定なしで実行される。
+2026年12月5日にPR #309のhead（ccc0e6687）のcheckを照会し、必須名のcheckが`push` runのsuiteだけに付き、`pull_request` runのsuiteには`(non-owner)`名と`Dependency Review`が付くことを確かめた。
+rulesetの必須checkやこの名前の分け方を変える時は、release PRの非所有判定（`scripts/ci_owner.py`）の前提が崩れないかを同時に確かめる。

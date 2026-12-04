@@ -75,6 +75,56 @@ def test_candidate_ignores_runs_outside_develop_and_already_released(repo):
     assert result["candidate"] is None and "未反映の変更が無い" in str(result["reason"])
 
 
+def test_urgent_candidate_must_contain_the_fix(repo):
+    cutoff = datetime.datetime(2026, 12, 5, 7, 0, tzinfo=_JST)
+    _git(repo, "commit", "--quiet", "--allow-empty", "-m", "fix: 緊急\n\nWI: urgent.md")
+    _git(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    before_fix = [_run(repo, "HEAD~1", "2026-12-04T21:00:00Z")]
+
+    pending = release_dotfiles.select_candidate(repo, cutoff, before_fix, ("urgent.md",))
+    assert pending["candidate"] is None and "urgent.md" in str(pending["reason"])
+    fixed = release_dotfiles.select_candidate(
+        repo, cutoff, [*before_fix, _run(repo, "HEAD", "2026-12-04T21:30:00Z")], ("urgent.md",)
+    )
+    assert fixed["candidate"] == _git(repo, "rev-parse", "HEAD")
+    with pytest.raises(ValueError, match="missing.md"):
+        release_dotfiles.select_candidate(repo, cutoff, before_fix, ("missing.md",))
+
+
+_FAKE_BUMP = """import json, pathlib, sys
+path = pathlib.Path("demo/.claude-plugin/plugin.json")
+data = json.loads(path.read_text())
+assert sys.argv[1:] == ["--plugin", "demo", "patch"], sys.argv
+data["version"] = "1.0.1"
+path.write_text(json.dumps(data) + "\\n")
+"""
+
+
+def test_prepare_bumps_with_candidate_scripts_and_pushes_release_branch(repo, tmp_path):
+    origin = tmp_path / "origin.git"
+    _git(tmp_path, "init", "--quiet", "--bare", str(origin))
+    (repo / "scripts").mkdir()
+    (repo / "scripts/agent_toolkit_bump.py").write_text(_FAKE_BUMP, encoding="utf-8")
+    (repo / "scripts/sync_generated_files.py").write_text("pass\n", encoding="utf-8")
+    candidate = _commit(repo, "scripts/.keep")
+    _git(repo, "remote", "add", "origin", str(origin))
+    _git(repo, "push", "--quiet", "origin", "master", "develop")
+    _git(repo, "fetch", "--quiet", "origin")
+    _git(repo, "switch", "--quiet", "master")
+    _commit(repo, "hotfix")
+    _git(repo, "push", "--quiet", "origin", "master")
+    _git(repo, "fetch", "--quiet", "origin")
+    _git(repo, "switch", "--quiet", "--detach", candidate)
+
+    result = release_dotfiles.prepare(repo, candidate, "release/2026-12-05-08", ["demo=patch"])
+
+    head = str(result["head"])
+    assert _git(origin, "rev-parse", "refs/heads/release/2026-12-05-08") == head
+    assert _git(repo, "merge-base", "--is-ancestor", "origin/master", head) == ""
+    assert '"1.0.1"' in _git(repo, "show", f"{head}:demo/.claude-plugin/plugin.json")
+    assert not (repo / "scripts/release_dotfiles.py").exists()
+
+
 def test_prepare_refuses_worktree_other_than_candidate(repo):
     head = _git(repo, "rev-parse", "HEAD~1")
     with pytest.raises(ValueError, match="HEADが候補"):
