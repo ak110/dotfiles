@@ -29,6 +29,7 @@ def tables() -> dict[str, list[removal_registry.HasRegistered]]:
         "update_claude_settings._REMOVED_KEYS": list(ucs._REMOVED_KEYS),  # noqa: SLF001
         "update_claude_settings._REMOVED_CONFIG_KEYS": list(ucs._REMOVED_CONFIG_KEYS),  # noqa: SLF001
         "update_claude_settings._REMOVED_LIST_ITEM_SUBSTRINGS": list(ucs._REMOVED_LIST_ITEM_SUBSTRINGS),  # noqa: SLF001
+        "update_claude_settings._REMOVED_LIST_ITEMS": list(ucs._REMOVED_LIST_ITEMS),  # noqa: SLF001
     }
 
 

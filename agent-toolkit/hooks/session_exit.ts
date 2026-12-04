@@ -4,6 +4,10 @@ import { runtimeNotices, startNextTurn, WarningDelivery } from "./automated_mess
 const SESSION_ID = /^[A-Za-z0-9_-]+$/;
 const ROTATION_REQUEST = /^(rotation:[0-9a-f]{32}:waiting)(?::[0-9]+)?$/;
 const ROTATION_EXIT_TIMEOUT_MS = 75_000;
+const SESSION_CRONS_REASON =
+  "セッション限りの予約タスク（CronCreate・/loop）が残り、/exitが確認画面で止まる。" +
+  "CronListで確かめ、旧版の定期再確認のタスク（本文の1行目が<atk-auto source=\"periodic-recheck\"）はCronDeleteで消し、" +
+  "それ以外は残す理由を確かめて不要なら消す";
 
 function isAbsolute(path: string): boolean {
   return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path);
@@ -69,6 +73,10 @@ async function requestRotationExit(
       if (snapshot === `unknown:${content}`) {
         if (await $.fs.read(request) !== content || !current()) return undefined;
         return "Stopでローカル作業の一覧を確認できなかった。作業が残っていれば完了通知を待ち、残っていないことを確認する";
+      }
+      if (snapshot === `crons:${content}`) {
+        if (await $.fs.read(request) !== content || !current()) return undefined;
+        return SESSION_CRONS_REASON;
       }
       if (snapshot !== content) return undefined;
       stage = "Stopの証拠の再照合";

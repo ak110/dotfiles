@@ -92,7 +92,7 @@ export const runtimeNotices = {
   restartUncertain: (recordPath: string) => "再起動後の続行要求を受理したか確認できない。再実行する前に、会話と再開記録で続行済みか確認してください。" + handoffRecovery + "\n再開記録: " + JSON.stringify(recordPath),
   restartRecordNotUpdated: (recordPath: string) => "\n再開記録を更新できなかった。再実行する前に現在の記録を確認してください: " + JSON.stringify(recordPath),
   rotationDeferred: ({ error }: { error: string }) => automatedMessage("rotation-exit", "warn",
-    "巡回の自動交代を保留した。許可された方法で残ったcronの状態か回収権限を確認し、" +
+    "巡回の自動交代を保留した。理由に示された残りの作業やcron taskを確かめ、" +
     "解消後に同じ会話で `atk agents-exit-session` を再実行してください。" +
     `\n理由: ${error}`),
   changed: ({ results }: { results: RuntimeResults }) => automatedMessage("runtime-changes", "notice", runtimeChangeBody(results)),
