@@ -13339,12 +13339,6 @@
   "scripts/update_test_durations_test.py": {
     "JUnit全分割からの所要生成の契約を確かめる。": 1
   },
-  "scripts/verification_targets.py": {
-    "直接importは必須、文字列参照と同接頭辞は意味判定の候補にする。 中間importや動的・設定契約は担当の探索と意味判定で補う。 静的importで確定できる範囲と、命名・本文から得た探索候補を分け、網羅性は保証しない。": 1
-  },
-  "scripts/verification_targets_test.py": {
-    "正常な空集合とGitの取得失敗を区別する。": 1
-  },
   "share/user_env_invariant_test.py": {
     "`share/user.env`が、bashとpost-applyのPythonの工程が同じ値を得る書式に従うことを確かめる不変条件テスト。 書式は`share/user.env`の冒頭のコメントと`pytools/_internal/setup_user_env.py`が定める。": 1
   },

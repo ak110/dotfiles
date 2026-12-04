@@ -1,7 +1,7 @@
 # dotfilesの検証
 
-dotfilesで検証する担当は、役割と変更した契約に応じて試験を選ぶ。
-これにより、変更が壊しうる契約を、全体の試験を実行せずに統合前に検出する。
+dotfilesで検証する担当は、変更したファイルと、変更が壊しうると分かっている試験を手元で実行する。
+これにより、分かっている破損を早く直し、網羅は統合時と`develop`のCI全体に任せる。
 テストを書く時は「テスト配置」、実装・統合時に対象を選ぶ時は「変更範囲の検証の値」を使う。
 統合の最終検証と公開前の検証は`.claude/skills/develop-dotfiles/references/verification-publishing.md`にある。
 コマンド、枠の扱い、所要の判定は `.claude/skills/develop-dotfiles/references/verification-execution.md` にある。
@@ -15,6 +15,7 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
 | プロジェクト差分 | dotfilesの値 |
 | --- | --- |
 | 検証コマンド | `.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」の変更パスと直接の利用側を指定したpyfltr |
+| 統合の検証 | `atk lane integrate`が変更ファイルのlintと、変更したモジュールを直接importする試験を実行する（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」） |
 | CIの所要時間 | `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」の10分の改善判断値 |
 | リリース方式 | 通常のdevelopへのpushと全体CI、`release-dotfiles`によるCI成功済みPRのmasterへのマージ |
 | まとめる上限 | 共通の既定値を使う |
@@ -55,7 +56,7 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
 本リポジトリで選ぶ対象の値は次のとおりで、変更ファイル名から自動で選ばれないテストも多いため、特定したテストファイルを引数へ明記する。
 
 - 横断テスト: 全量を確認する`pyfltr`の実行には`pytest-always-targets`で横断テストが加わり、`agent-toolkit/`を含むリポジトリ全体を直下の仮想環境で1回に実行する。
-  保存した出力のpytestの終了状態と収集件数を確かめて、横断検証の結果に充てる。
+  保存した出力のpytestの終了状態と収集件数を確かめて、横断テストの結果に充てる。
   横断テストだけを実行する形は`uv run --frozen pyfltr fast --commands=pytest`（対象を渡さず、リポジトリルートで1回）である。
   レーンの限定実行は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」の条件に従い、変更が直接影響する横断テストを指定する。
   同じパッケージ内の複数のモジュールから呼び出し元などを列挙する試験は、列挙範囲に変更があれば横断テストとして選ぶ。
@@ -63,15 +64,6 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
   直接pytestで切り分ける場合も、同じ影響範囲のテストを指定する。
   前提条件と再検証の手順は`docs/development/audit-records-project-verification.md`に記載されている。
   該当節は「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月4日」である。
-- 合成後に必要な横断テストは、`scripts/pyfltr_precommit.py --consumer-tests --against <統合先の完全OID>` の `cross_contracts` を通常の利用側に加える。
-  実行するパスを追加する時は、同じ比較元で事前検査に渡し、参照契約を含めて必要な試験を確かめる。
-  `type_checks`には署名を変えた基底メソッドを上書きする派生実装のパスが入る。
-  テストの補助ファイルも含め、`ty`の対象に加える。
-  規範の記録と時刻の不変条件、CLI登録・ヘルプ、Markdownの参照、追跡する語句、子プロセスの終了を、該当する差分に限って確かめる。
-  リポジトリを走査するテストは、各テストと選定器が共有する走査範囲に変更がある場合に加える。
-  変更した追跡ファイルを直接読むテストは、対象のパスを静的に特定できれば必ず加える。
-  スクリプトの登録と静的な呼び出しをたどって解決できる利用側も加える。
-  動的な呼び出しは直接影響範囲の調査で補う。
 - コミットフックはステージ済みファイルに対し、整形し、軽量なlint、構文チェック、秘密鍵検出を実行する。
   pytestとリポジトリ全体を調べる検査は変更範囲の`pyfltr run`とCIで実行する。
   Rustの`cargo fmt --check`と`cargo clippy`は対象クレートで手動実行するか、CIの`rust-lint`で確認する。
@@ -80,7 +72,6 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
   手順書は`agent-toolkit/skills/`の`process-wi`・`process-loop`・`exec-review`・`delegate`である。
   呼ばれる実装は、`agent-toolkit/agent_toolkit/_atk/`の`lane*.py`と`wi/`、`agent-toolkit/agent_toolkit/_agents_server/`である。
   `agent-toolkit/skills/atk-mode/scripts/`の選定のスクリプト（`check_selection*.py`・`selection_*.py`）も含む。
-  統合時の自動検証（`scripts/pyfltr_precommit.py`の`--integration-cross-contracts`）の回帰は`scripts/pyfltr_precommit_verification_test.py`にある。
 - 役割の新設では役割一覧を走査する`scripts/sync_generated_files_test.py`、`start`の公開入力の受理条件の変更では`agent-toolkit/agent_toolkit/_agents_server`全体を対象にする。
 - 会話・委譲の環境変数入力を足す時は、`_testing/isolation.py`の共通隔離との対応を`agent-toolkit/session_environment_invariant_test.py`で確かめる。
 - WI画面のアセットと擬似DOM: `_atk/serve/static/`の`common.js`、`wi.js`、`wi_*.js`、`index.html`と`_testing/serve_support.py`を変えたら、serveモジュール全体を実行する。
@@ -89,8 +80,6 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
   serveのAPIの辞書へ項目を足す変更では、辞書全体を完全一致で比べるテスト（`agent-toolkit/agent_toolkit/_atk/serve/assets_test.py`、`assets_detail_test.py`、`cli_detail_test.py`など）を含める。
   hooks設定を新たに読む処理では、その処理を実行するテストのfixtureを含める。
   目的文や説明文の変更では、旧文言を期待値に持つテスト（`agent-toolkit/agent_toolkit/_atk/agy_launch_test.py`など）を含める。
-  通知・説明の文面を変えたら、下記の `--old-text-tests BASE` が列挙する未変更のテストも対象へ加える。
-  候補で網羅を説明できない場合は、対応するCIジョブが検査する全件を実行する。
   参照コメントの撤去では、そのコメントだけが監査見出しを現行の契約へ結び付けていないかを調べ、監査の限定テストを加える。
 - 別の構文で定義を読むテストは`pyfltr fast`の対象外のため個別に指定する。
   `.github/workflows/`のジョブ名・ステップ名やpytestの対象指定の変更では`ci_workflow_test.py`、`ci_workflow_ownership_test.py`、`ci_workflow_windows_test.py`を含める。
@@ -125,35 +114,6 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
 
 `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」で判定する。
 
-### CIと同じpytestの対象を選ぶ
-
-`uv run --no-sync python .claude/skills/develop-dotfiles/scripts/ci_pytest_scope.py toolkit`はCI定義のtoolkitの対象と分割を表示する。
-直下の全件は`root`を指定する。
-CIが履歴を復元して限定する場合は、その履歴を用意した上で`root --impact-base BASE_OID`を`--collect-only`か`--run`と併用する。
-`--collect-only`でテストIDを取得し、`--run`で同じ対象を実行する。
-CI定義から選定できない時は、パス指定を別に作って同じ範囲と扱わない。
-変更前の文面を使う未変更のテストの候補は、`--old-text-tests <比較元の完全OID>`で取得する。
-候補の有無は構成した文面まで見た証拠にならないため、必要なCIの対象を引き続き検証する。
-
-### ローカル全量のpytestの分割実行
-
-ローカルで全量のpytestが必要な場合は、`make sync`の後に次の形で実行する。
-
-```bash
-uv run --frozen python .claude/skills/develop-dotfiles/scripts/full_pytest_shards.py --record-dir <managed-tempの保存先>
-```
-
-分割なしの収集と、`--test-shard`による既定4分割の`pyfltr run --no-fix --commands=pytest`を順に実行し、各単位の出力と結果を保存先へ単位ごとに残す。
-pytestの時間の上限は分割ごとに掛かり、各分割の既定の追加引数は`--maxfail=10`である。
-同じ保存先で再実行すると、HEAD、未commitの差分、未追跡ファイル、分割数、追加引数、環境変数`PYTEST_ADDOPTS`が同じで成功した単位を再利用し、打ち切られた単位と失敗した単位だけを実行する。
-同じ保存先へ同時に2つ実行しない。
-全単位がそろうと、収集した全試験と各分割で実行した試験を比べ、どの分割にも入らない試験（`missing`）、重複、未実行、失敗から合否を決めて最終行のJSONに出す。
-終了コードは成功が0、失敗か未完了が1で、未完了の場合は`rerun`に再実行する単位が出る。
-保存済みの結果の判定だけを見る場合は`--no-run`を付ける。
-保存先は最後に実行した条件（HEAD、分割数、追加引数、対象）を`conditions.json`へ残す。
-統合の最終検証では、`scripts/pyfltr_precommit.py`の`--verify-run`にrun ID、`--against`に統合先の完全OID、`--pytest-shards`に分割実行の保存先を渡す。
-手順は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」の手順2にある。
-
 ### pytest分割の所要記録更新
 
 toolkitの3分割かブラウザーE2Eの2分割に偏りがあれば、両方を実行した同じ成功runから、`pytest-toolkit-junit-*`と`browser-e2e-junit-*`のJUnit XMLを全て取得する。
@@ -172,6 +132,6 @@ python3 scripts/update_test_durations.py pytest-toolkit-junit-*/*.xml browser-e2
 ## 返す報告に含める項目
 
 実行したコマンド、run_idと終了コード、対象と利用側のテストを対応付け、`agent-basics:check-execution/references/diagnostics.md`「合否の判定」で確かめる。
-結果にはverify-runと公開前チェックの判定、未実施・未確認の範囲と理由、基準を超えた所要時間とその判断を含める。
+結果には統合のCIと公開前チェックの判定、未実施・未確認の範囲と理由、基準を超えた所要時間とその判断を含める。
 他の担当が後で読む時は、`agent-toolkit:report-to-user/references/report-formats.md`「検証結果と実行記録」に従い、読者が開ける要約か既存の保存出力（`.out`）の所在を添える。
 `.out`に実行の引数や対象のコミットまたは実行時の作業ツリーの内容が無ければ、同じ実行について保存したそれらの所在も添える。

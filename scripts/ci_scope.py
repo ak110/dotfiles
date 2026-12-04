@@ -9,8 +9,11 @@ def main() -> None:
     event = os.environ["EVENT_NAME"]
     reason = "判定できない入力のため全体を実行する。"
     ref = os.environ["REF_NAME"] if event == "push" else ""
-    if event == "push" and (ref in {"refs/heads/master", "refs/heads/develop"} or ref.startswith("refs/heads/release/")):
-        reason = "master・develop・release branchへのpushは全体を実行する。"
+    if event == "push" and (
+        ref in {"refs/heads/master", "refs/heads/develop"}
+        or ref.startswith(("refs/heads/release/", "refs/heads/ci-candidate/"))
+    ):
+        reason = "master・develop・release・統合候補のbranchへのpushは全体を実行する。"
     elif event == "push" and (not os.environ["BEFORE_SHA"] or set(os.environ["BEFORE_SHA"]) == {"0"}):
         reason = "初回pushは全体を実行する。"
     elif event in {"push", "pull_request"}:

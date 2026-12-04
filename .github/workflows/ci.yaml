@@ -504,7 +504,8 @@ jobs:
           ${{ fromJSON((github.event_name == 'pull_request' ||
           github.ref == 'refs/heads/develop' ||
           github.ref == 'refs/heads/master' ||
-          startsWith(github.ref, 'refs/heads/release/')) &&
+          startsWith(github.ref, 'refs/heads/release/') ||
+          startsWith(github.ref, 'refs/heads/ci-candidate/')) &&
           '["1/2", "2/2"]' || '["1/1"]') }}
     container:
       image: ghcr.io/ak110/pyfltr:latest
