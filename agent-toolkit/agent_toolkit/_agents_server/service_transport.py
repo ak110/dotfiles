@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import pathlib
+import select
 import socket
 import struct
 import threading
@@ -77,16 +78,38 @@ class AsyncPeer:
             self._executor.shutdown(wait=True)
 
 
+_ACCEPT_TIMEOUT_MS = 500
+
+
 class _SocketListener:
     def __init__(self, stream: socket.socket) -> None:
         self._stream = stream
+        self.owner_socket: socket.socket | None = None
 
     def accept(self) -> connection.Connection:
         stream, _address = self._stream.accept()
         return connection.Connection(stream.detach())
 
+    def accept_with_origin(self) -> tuple[connection.Connection, bool]:
+        owner = self.owner_socket
+        if owner is None:
+            return self.accept(), False
+        primary = self._stream.fileno()
+        poll = select.poll()
+        poll.register(primary, select.POLLIN)
+        poll.register(owner, select.POLLIN)
+        ready = poll.poll(_ACCEPT_TIMEOUT_MS)
+        if not ready:
+            raise TimeoutError
+        if any(descriptor == primary for descriptor, _events in ready):
+            return self.accept(), False
+        stream, _address = owner.accept()
+        return connection.Connection(stream.detach()), True
+
     def close(self) -> None:
         self._stream.close()
+        if self.owner_socket is not None:
+            self.owner_socket.close()
 
 
 AUTO_PUBLISH_ENV = "AGENT_TOOLKIT_SERVICE_AUTO_PUBLISH"
@@ -184,8 +207,31 @@ def listen(address: str) -> Generator[Any]:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
         stream.bind(address)
         stream.listen()
-        stream.settimeout(0.5)
+        stream.settimeout(_ACCEPT_TIMEOUT_MS / 1000)
         yield _SocketListener(stream)
+
+
+@contextlib.contextmanager
+def owner_listener(listener: Any, path: pathlib.Path | None) -> Generator[pathlib.Path | None]:
+    if path is None or not isinstance(listener, _SocketListener):
+        yield None
+        return
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
+        stream.bind(str(path))
+        try:
+            stream.listen()
+            stream.settimeout(listener._stream.gettimeout())
+            listener.owner_socket = stream
+            yield path
+        finally:
+            listener.owner_socket = None
+            path.unlink(missing_ok=True)
+
+
+def accept_with_origin(listener: Any) -> tuple[connection.Connection, bool]:
+    if isinstance(listener, _SocketListener):
+        return listener.accept_with_origin()
+    return listener.accept(), False
 
 
 @contextlib.contextmanager

@@ -3,6 +3,7 @@
 PREVIOUS_GENERATION = """
 import asyncio
 import contextlib
+import datetime
 import os
 import pathlib
 import signal
@@ -126,6 +127,18 @@ async def main():
                 await runtime.broker.emit(identifier, {"end": True})
                 client = SdkResource(service_io.Resource(runtime, identifier, runtime.target))
                 manager._backend("claude")._sdk_clients[session_id] = client
+            if mode == "stop_recovery":
+                session.status = "running"
+                session.announced = True
+                session.turn_seq = 1
+                session.record_turn_started("test-turn")
+
+                async def release(received):
+                    assert received is session
+                    with pathlib.Path("released-session").open("a", encoding="utf-8") as output:
+                        print(session_id, file=output)
+
+                manager._backend("codex").release_session = release
             if mode in {"observe_delivered", "legacy_observation"}:
                 session.status = "running"
                 session.announced = True
@@ -154,6 +167,15 @@ async def main():
         await hold_turn(coordinator)
     while not finish.exists() and not serving.done():
         await asyncio.sleep(0.05)
+    if mode == "stop_recovery" and not serving.done():
+        with managers._bound(managers.conversations[parent]):
+            session.status = "completed"
+            session.agent_message = "回収する終了結果"
+            session.finalized_at = datetime.datetime.now(datetime.UTC).isoformat()
+            session.record_turn_completed()
+            session.touch()
+            await manager.save_control_state()
+            pathlib.Path("terminal-result").touch()
     if mode in {"observe_delivered", "legacy_observation"}:
         session.status = "completed"
         session.agent_message = "旧世代の作業結果"

@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
     manager_start,
     mcp_tools,
     plugin_root,
+    service_owner_lookup,
     service_rpc,
     service_transport,
     service_turns,
@@ -142,7 +143,7 @@ def _show_handoff(
 
 
 async def _forward_call(target: dict, operation: str, params: CallToolRequestParams, arguments: dict) -> Any:
-    mutation = params.name in {"send_message", "kill"}
+    mutation = params.name in {"send_message", "kill"} or operation == "recover_owner"
     try:
         return await service_rpc.request(
             target,
@@ -274,6 +275,22 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
             or identifier in conversation.manager._active_sends
         )
 
+    async def recover_owner(
+        self, parent: str, caller: runtime_environment.CallerContext, params: CallToolRequestParams
+    ) -> dict:
+        identifier = (params.arguments or {}).get("session_id")
+        if params.name not in {"send_message", "stop"} or not isinstance(identifier, str) or not valid_session_id(identifier):
+            return {"move_required": True}
+        resolution = await run_file_operation(session_registry.resolve, identifier, state_root=self.directory.parent.parent)
+        if resolution.server_instance != self.target["server_instance"] or not self.owns(parent, identifier):
+            return {"move_required": True}
+        requesting, _environment, _native = self.managers.caller_identity(caller, params)
+        transfer = await run_file_operation(ownership.lookup, identifier, self.directory.parent.parent)
+        expected = parent if transfer is None else transfer.owner
+        if requesting != expected or (transfer is not None and parent != transfer.physical_parent):
+            return {"move_required": True}
+        return await self.owned_call(parent, caller, params, recover=True)
+
     async def _check_handoff_send(self, parent: str, manager: AgentsServerManager, identifier: str) -> None:
         current = (
             manager.sessions.get(identifier)
@@ -312,7 +329,9 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                 next_action="起動照会を復旧し、start_statusで同じ要求を照会する",
             ) from error
 
-    async def owned_call(self, parent: str, caller: runtime_environment.CallerContext, params: CallToolRequestParams) -> dict:
+    async def owned_call(
+        self, parent: str, caller: runtime_environment.CallerContext, params: CallToolRequestParams, *, recover: bool = False
+    ) -> dict:
         conversation = self.managers.conversations.get(parent)
         identifier = (params.arguments or {}).get("session_id")
         if conversation is None or not isinstance(identifier, str):
@@ -333,6 +352,33 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                 if params.name == "send_message":
                     await self._check_handoff_send(parent, conversation.manager, identifier)
                 transfer = await run_file_operation(ownership.lookup, identifier, self.directory.parent.parent)
+                if recover:
+                    owner = await run_file_operation(
+                        session_registry.resolve, identifier, state_root=self.directory.parent.parent
+                    )
+                    requesting, _environment, _native = self.managers.caller_identity(caller, params)
+                    if (
+                        owner.server_instance != self.target["server_instance"]
+                        or requesting != (parent if transfer is None else transfer.owner)
+                        or session is not conversation.manager.sessions.get(identifier)
+                    ):
+                        return {"move_required": True}
+                    if params.name == "stop":
+                        writer = conversation.manager._status_writer
+                        collected = (
+                            session is not None
+                            and session.terminal
+                            and (
+                                session.result_delivered
+                                or writer is not None
+                                and await writer.result_state_async(identifier, session=session) == "consumed"
+                            )
+                        )
+                        if not collected:
+                            raise ActionableError(
+                                "実行中または終了結果が未回収のため、資源を破棄していません",
+                                next_action="showで状態を確認し、終了結果をatk agents waitで受け取る",
+                            )
                 if transfer is None:
                     conversation.caller = dataclasses.replace(
                         caller,
@@ -427,8 +473,41 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                     authority, _environment, _native = self.managers.caller_identity(caller, params)
                     if authority != transfer.owner:
                         raise ownership.transferred_error(identifier, transfer.owner)
+                if params.name in {"send_message", "stop"}:
+                    recovered = await self._recover_unindexed_owner(caller, params, identifier, transfer)
+                    if recovered is not None:
+                        return recovered
                 return await self._call_local(context, params, caller, transfer=transfer)
         return await self._call_local(context, params, caller)
+
+    async def _recover_unindexed_owner(
+        self,
+        caller: runtime_environment.CallerContext,
+        params: CallToolRequestParams,
+        identifier: str,
+        transfer: ownership.Transfer | None,
+    ) -> CallToolResult | InputRequiredResult | None:
+        # pyfltr: allow-comment 会話の書込権を新しく取らず、現在の書き手へ操作だけを届ける。
+        parent, _env, _native = self.managers.caller_identity(
+            caller, params, identifier_override=transfer.physical_parent if transfer else None
+        )
+        if not parent or self.owns(parent, identifier):
+            return None
+        owner = await run_file_operation(session_registry.resolve, identifier, state_root=self.directory.parent.parent)
+        instance = owner.server_instance
+        if instance is None or instance == self.target["server_instance"]:
+            return None
+        target = await run_file_operation(service_owner_lookup.lookup, self.directory, instance)
+        if target is None or self._known_owner(instance, generation=target["generation"]) is not None:
+            return None
+        destination = {**target, "endpoint": target.get("owner_endpoint") or target["endpoint"]}
+        value = await _forward_call(destination, "recover_owner", params, {"parent": parent, "caller": _caller_payload(caller)})
+        if value.get("move_required"):
+            raise ActionableError(
+                "記録された所有元では操作の受付を確認できず、要求は未配送です",
+                next_action="showで同じsessionの状態と所有元を確認する",
+            )
+        return _RESULT.validate_python(value["result"])
 
     async def _call_local(
         self,
@@ -876,17 +955,24 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                 ),
             ) from error
 
+    def _known_owner(self, instance: str, *, generation: str | None = None) -> dict | None:
+        for key, entry in self.registry.generations().items():
+            if generation is not None and key != generation:
+                continue
+            if not entry.get("ready"):
+                continue
+            with contextlib.suppress(OSError, ValueError):
+                target = service_rpc.discovery(self.directory, key)
+                if target.get("server_instance") == instance:
+                    return target
+        return None
+
     async def _owner(self, identifier: str) -> dict | None:
         resolution = await asyncio.to_thread(session_registry.resolve, identifier, state_root=self.directory.parent.parent)
         if resolution.server_instance is None:
             return None
-        for generation, entry in self.registry.generations().items():
-            if not entry.get("ready"):
-                continue
-            with contextlib.suppress(OSError, ValueError):
-                target = service_rpc.discovery(self.directory, generation)
-                if target.get("server_instance") == resolution.server_instance:
-                    return target
+        if (target := self._known_owner(resolution.server_instance)) is not None:
+            return target
         issues = await self.managers.foreign_owner_issues({resolution.server_instance})
         if error := issues.get(resolution.server_instance):
             assert error.next_action is not None
