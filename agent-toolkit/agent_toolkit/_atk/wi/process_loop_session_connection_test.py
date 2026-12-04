@@ -25,6 +25,7 @@ from agent_toolkit._atk import (
 from agent_toolkit._atk.wi import (
     process_loop_cli_monitor,
     process_loop_connection,
+    process_loop_log,
     process_loop_schedule,
     process_loop_session_argv,
 )
@@ -300,11 +301,13 @@ def test_live_switch_retries_payg_availability_but_ignores_shared_quota_on_faile
     monkeypatch.setattr(usage_refresh, "claude_account_matches", lambda _connection, _env: True)
     outcomes = iter((False, True))
     probes = []
+    diagnostics = []
+    monkeypatch.setattr(process_loop_log, "append", lambda event, **fields: diagnostics.append((event, fields)))
     monkeypatch.setattr(orchestrator, "claude_cli_payg_available", lambda *_a, **_kw: probes.append("payg") or next(outcomes))
     monkeypatch.setattr(orchestrator, "_probe_candidate", lambda *_a, **_kw: None)
 
     def failed_refresh(*_args):
-        raise OSError("fixture usage refresh failed")
+        raise OSError("fixture-only-token")
 
     monkeypatch.setattr(usage_refresh, "refresh_claude", failed_refresh)
     env = dict(os.environ)
@@ -321,6 +324,7 @@ def test_live_switch_retries_payg_availability_but_ignores_shared_quota_on_faile
 
     check()
     assert not probes and process_loop_schedule.take_signal("active-conversation") is None
+    assert diagnostics == [("claude_connection_refresh_failed", {"error": "OSError"})]
     monkeypatch.setattr(usage_refresh, "refresh_claude", lambda *_a: _subscription_usage())
     check()
     clock += process_loop_schedule.PAYG_PROBE_INTERVAL_SECONDS - 1

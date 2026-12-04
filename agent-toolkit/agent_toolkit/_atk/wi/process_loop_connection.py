@@ -1,6 +1,5 @@
 import dataclasses
 import pathlib
-import subprocess
 import sys
 import threading
 import time
@@ -46,6 +45,21 @@ def check_live_connection(
     cwd: pathlib.Path,
     probe: ProbeLifetime,
 ) -> None:
+    try:
+        _check_live_connection(segment, connection, env, cwd, probe)
+    except process_tree.ReclaimError:
+        raise
+    except Exception as error:  # noqa: BLE001  # 補助判定の失敗だけでは操作中の統括を止めない。
+        process_loop_log.append("claude_connection_refresh_failed", error=type(error).__name__)
+
+
+def _check_live_connection(
+    segment: float,
+    connection: claude_connection.Connection,
+    env: dict[str, str],
+    cwd: pathlib.Path,
+    probe: ProbeLifetime,
+) -> None:
     if connection.kind == "payg":
         reason = "none" if config_resolution.payg_budget_status("claude").allowed else "payg_budget"
     elif connection.kind == "subscription":
@@ -72,9 +86,9 @@ def _subscription_switch_reason(
 ) -> str | None:
     try:
         claude_connection.configured_connection("payg", env=env, interactive=True)
-        windows = usage_refresh.refresh_claude(connection, env)
-    except OSError, ValueError, subprocess.TimeoutExpired:
+    except ValueError:
         return "unknown"
+    windows = usage_refresh.refresh_claude(connection, env)
     if not windows:
         return "unknown"
     observed = [dataclasses.asdict(window) for window in windows]
