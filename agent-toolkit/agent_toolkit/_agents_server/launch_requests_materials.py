@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_preflight import PREFLIGHT_TIMEOUT
+from agent_toolkit._agents_server.session_errors import LaunchInputError
 from agent_toolkit._atk import lane_integration_input, lane_records
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._common import private_notes, runtime_environment, task_documents
@@ -16,16 +17,17 @@ from agent_toolkit._plan import related_wis, review_contract
 lazy from agent_toolkit._atk import managed_temp
 
 
-def _material_error(name: str, reason: str) -> ActionableError:
+def _material_error(name: str, reason: str, *, invalid_input: bool = True) -> ActionableError:
+    error_type = LaunchInputError if invalid_input else ActionableError
     if name == "根拠の所在":
-        return ActionableError(
+        return error_type(
             f"探索資料の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
             next_action=(
                 "読取可能なUTF-8の通常ファイルの絶対パスか、取得先を添えた識別子を指定する。"
                 "複数は各要素を絶対パスか取得先を添えた識別子とするJSON配列で渡し、`start`を再発行する"
             ),
         )
-    return ActionableError(
+    return error_type(
         f"探索資料の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
         next_action=(
             f"`{name}`に必要な本文・差分・証拠をUTF-8の読取可能な通常ファイルへ保存し、"
@@ -310,7 +312,7 @@ def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = 
                 files["判定範囲差分"] = scope
             saved.append(files)
     except (OSError, managed_temp.ManagedTempError) as error:
-        raise _material_error("比較資料", f"指定コミットの資料を保存できない: {error}") from error
+        raise _material_error("比較資料", f"指定コミットの資料を保存できない: {error}", invalid_input=False) from error
     prepared = {
         **params,
         "成果物": json.dumps([row["現行本文"] for row in saved], ensure_ascii=False),
@@ -356,8 +358,8 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
             _material_paths("根拠の所在", evidence, allow_identifiers=True)
 
 
-def _lane_input_error(name: str, reason: str) -> ActionableError:
-    return ActionableError(
+def _lane_input_error(name: str, reason: str) -> LaunchInputError:
+    return LaunchInputError(
         f"レーン担当の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
         next_action=(
             "`atk lane create`の出力（record_path、base_branch、lane）と所有登録を確かめ、同じ入力で`start`を再発行する"
@@ -459,8 +461,8 @@ _REVIEW_BASIS_INPUTS: dict[str, tuple[str, ...]] = {
 }
 
 
-def _review_basis_error(reason: str) -> ActionableError:
-    return ActionableError(
+def _review_basis_error(reason: str) -> LaunchInputError:
+    return LaunchInputError(
         f"exec-reviewの起動入力が不成立です: {reason}。委譲先は起動していない。",
         next_action=(
             "`レビュー基準`には`計画`・`CI記録`・`WI`の基準名だけを読点（`、`または`,`）で区切って書き、"
@@ -493,8 +495,8 @@ def _check_review_bases(params: Mapping[str, str]) -> None:
         _material_paths("計画", params["計画"])
 
 
-def _review_wi_record_error(reason: str) -> ActionableError:
-    return ActionableError(
+def _review_wi_record_error(reason: str) -> LaunchInputError:
+    return LaunchInputError(
         f"exec-reviewの起動入力が不成立です: `WI記録`: {reason}。委譲先は起動していない。",
         next_action=(
             "`WI記録`の値または絶対パスで渡すUTF-8の記録に、対象のWIファイル名だけを書く。"
