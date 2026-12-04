@@ -104,22 +104,20 @@ def _has_release_checks(jobs: typing.Iterable[dict[str, typing.Any]]) -> bool:
     return checks == _RELEASE_CHECKS
 
 
-def _release_push_runs(repository: str, sha: str) -> typing.Iterator[dict[str, typing.Any]]:
+def _push_runs(repository: str, sha: str, branch_prefix: str) -> typing.Iterator[dict[str, typing.Any]]:
     query = urllib.parse.urlencode({"event": "push", "head_sha": sha, "per_page": 100})
     yield from (
         run
         for run in _paginated(f"repos/{repository}/actions/workflows/ci.yaml/runs?{query}", "workflow_runs")
         if run["head_sha"] == sha
-        and str(run["head_branch"]).startswith("release/")
+        and str(run["head_branch"]).startswith(branch_prefix)
         and run["event"] == "push"
         and run["head_repository"]["full_name"] == repository
     )
 
 
-def _reusable_release_run(repository: str, sha: str) -> dict[str, typing.Any] | None:
-    if (second := _second_parent_for_reuse(sha)) is None:
-        return None
-    for run in _release_push_runs(repository, second):
+def _reusable_run(repository: str, sha: str, branch_prefix: str) -> dict[str, typing.Any] | None:
+    for run in _push_runs(repository, sha, branch_prefix):
         if run["status"] != "completed" or run["conclusion"] != "success":
             continue
         run_id, attempt = int(run["id"]), int(run["run_attempt"])
@@ -129,6 +127,12 @@ def _reusable_release_run(repository: str, sha: str) -> dict[str, typing.Any] | 
     return None
 
 
+def _reusable_release_run(repository: str, sha: str) -> dict[str, typing.Any] | None:
+    if (second := _second_parent_for_reuse(sha)) is None:
+        return None
+    return _reusable_run(repository, second, "release/")
+
+
 def main() -> None:
     """GitHub Actionsの環境入力から判定結果を出力する。"""
     owns = True
@@ -136,11 +140,16 @@ def main() -> None:
     if os.environ["RELEASE_PULL_REQUEST"] == "true":
         owns = False
         reason = "release PR: release branchのpushが共通CIを所有します。release branchのCI結果を確認してください。"
-    elif os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF"] == "refs/heads/master":
+    elif os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF"] in {"refs/heads/master", "refs/heads/develop"}:
         try:
-            if (run := _reusable_release_run(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"])) is not None:
+            repository, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
+            if os.environ["GITHUB_REF"] == "refs/heads/master":
+                run, source = _reusable_release_run(repository, sha), "release branch"
+            else:
+                run, source = _reusable_run(repository, sha, "ci-candidate/"), "統合候補"
+            if run is not None:
                 owns = False
-                reason = f"同じ内容を全体検証済み: release branchのCI {run['html_url']} を再利用する。"
+                reason = f"同じ内容を全体検証済み: {source}のCI {run['html_url']} を再利用する。"
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             print(f"他のCIの成功を確認できないため、このrunで共通検証を実行する: {type(error).__name__}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

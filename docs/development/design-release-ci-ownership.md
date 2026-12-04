@@ -18,6 +18,7 @@ step-level条件で共通jobの所有を切り替え、所有・非所有の両�
 | --- | --- | --- | --- | --- | --- |
 | `push` | base repository | `master`、同一treeのrelease branchのCIを再利用可能 | 該当なし | release branchの`push` run | 8件の`(non-owner)`名 |
 | `push` | base repository | `master`、その他 | 該当なし | `master`の`push` run | 8件のrequired check名 |
+| `push` | base repository | `develop`、同一commitの`ci-candidate/*`のCIが成功済み | 該当なし | `ci-candidate/*`の`push` run | 8件の`(non-owner)`名 |
 | `push` | base repository | その他 | 該当なし | この`push` run | 8件のrequired check名 |
 | `pull_request` | base repository | `release/`で始まる | `master` | release branchの`push` run | 8件の`(non-owner)`名 |
 | `pull_request` | base repository | `release/`以外 | `master` | `pull_request` run | 8件のrequired check名 |
@@ -29,7 +30,8 @@ masterのpushでは2親のmergeで、第一親が第二親の祖先、mergeと�
 master固有の `plugin-version` と配布専用の `statusline-build` は、完了・スキップの場合に限り共通検証の成功に数えない。
 `statusline-build` は、GitHubがmatrix展開前の名前を返した場合も同じように扱う。
 廃止した横断Pylintのjobが実行記録にある場合は成功を要求するが、現行の必須jobには数えない。
-欠落や結果の不一致、APIから取得できない時はmasterで実行する。
+`develop`へのpushでは、同じcommitの`ci-candidate/*`へのpushのrunを照会し、同じ条件で再利用する。
+欠落や結果の不一致、APIから取得できない時はそのpushのrunで実行する。
 `master`へのpushはReleaseの起点として維持する。
 concurrencyはeventとrefを分け、master runとrelease branchのrunを相互取消しの対象にしない。
 実行中のmaster runが後に失敗した場合は、その失敗結果が残る。
@@ -39,7 +41,7 @@ job-level条件を使うと条件が偽のjobがmatrix展開前にskipされ、j
 共通jobを開始して非所有markerを成功させる構成により、required check名と異なる表示名を生成し、同名のskip-successで所有runを代替しない。
 pull requestの`GITHUB_SHA`はrunnerがcheckoutするtest merge commitを示すが、check runの`head_sha`はstatusを関連付けるpull request head commitを示すため、両者を同一視しない。
 release branchが`master`を祖先に含み、release merge commitのtreeがrelease branchの先端のtreeと同一になるrelease invariantを、共通CIの実処理をrelease branchの`push` runへ帰属させる根拠とする。
-release branchへのpushは`develop`と同じく変更領域を選ばず全体を実行し、再利用に必要な全ジョブを揃える。
+release branchと`ci-candidate/*`へのpushは`develop`と同じく変更領域を選ばず全体を実行し、再利用に必要な全ジョブを揃える。
 
 実ブラウザーE2Eは、共通`python-lint`とは別に、試験所要に基づく2分割を並行実行する。
 必須checkの`browser-e2e`は両方の結果を集約し、片方でも失敗・取消なら成功としない。

@@ -24,7 +24,7 @@ description: >
 | テストを追加・変更・レビューする | `.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」、`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」 |
 | 変更を検証する（対象の選定、pyfltr・pytest・`make test`・`make format`の実行） | `.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」 |
 | 統合準備完了を返すか受理する | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合準備での行数検査」 |
-| 統合の最終検証（統合前の最終の実行、manifestの準備）、公開前・push前の検証、ローカルの`make test`が実行しないCIジョブの確認、Windowsの更新を最後まで試す | `.claude/skills/develop-dotfiles/references/verification-publishing.md`（全節） |
+| 統合の最終検証（統合候補のCI全体の判定）、公開前・push前の検証、ローカルの`make test`が実行しないCIジョブの確認、Windowsの更新を最後まで試す | `.claude/skills/develop-dotfiles/references/verification-publishing.md`（全節） |
 | テストやCIの結果を成功時も含めて判定する | `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」 |
 | `agent-doc-tone`の報告へ対処する | `.claude/skills/develop-dotfiles/references/verification-values-tone.md` |
 | 画面を実描画で確認する、ブラウザーUI・ブラウザー経由のサーバー処理・静的ファイル・実ブラウザーテストを変える、ブラウザーとPowerShellの初期環境を準備する | `.claude/skills/develop-dotfiles/references/browser.md` |

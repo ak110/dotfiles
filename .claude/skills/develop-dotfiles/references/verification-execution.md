@@ -35,8 +35,7 @@ pytestと統合の検証は開始からworker・子孫の回収まで枠を持�
   全体走査になる設定や対象、別名で実行する検査が変わる指定は通常扱いのまま実行する。
 - 短時間と実測したpytestのnode IDは、通常マーカーの選択を保った `uv run --frozen pytest -n 0 --slot-short <node ID>` で1つだけ指定する。
   ファイル全体、並列、ブラウザー、ライブ、未分類は通常の枠を使う。
-- 統合の横断検証は今までどおり通常の検証として扱う。
-  子が枠を管理する場合は統合側で先に取得しない。
+- 統合の検証はCIで実行し、手元の枠を取らない。
   既存の再利用条件、収集だけのpytest、少数ファイルのcommit前静的検査は変えない。
 
 配布済みのpyfltrが短い枠の予約に未対応の間だけ、検収済みpyfltrのwheelを専用の開発環境に入れて試せる。
@@ -82,10 +81,7 @@ exit "$rc"
    `.venv`を作り直しうるチェック（`uv run --python`や依存の更新など）は同じ仮想環境のパスでは直列に実行し、並行する場合は別の仮想環境のパスを指定する。
 2. 修正の条件を選ぶ。
    自動修正は`make format`（`uv run --frozen pyfltr fast`）、調査と計測は`--no-fix`を使う。
-   統合の準備と最終の検証の前に、通常の実行で整形と生成物の更新を済ませて内容を確定し、以後の読み取りの実行は`--no-fix`に加えて、通常の段でも書き換えるフォーマッターを`--commands`の対象から外す。
-   現在の書き換えの段は`ruff-format`、`uv-sort`、`shfmt`、`prek`、`sync-generated-files`である。
-   対象のバージョンでの実行のheaderにある有効な全コマンドと`pyfltr command-info <コマンド名> --output-format=json`の実効情報を確かめ、書き換えの段を除いた必要な全チェックを`--commands=<カンマ区切りのコマンド名>`へ指定する。
-   設定やバージョンが変わったら一覧を取り直し、選んだ一覧と除外の理由を統合する担当へ渡す。
+   commitの前に通常の実行で整形と生成物の更新を済ませて内容を確定する。
    分岐の効果を確かめる差分は`git diff --no-ext-diff --src-prefix=a/ --dst-prefix=b/`で保存し、`git apply`・`git apply -R`で適用・復元する。
    `diff.noprefix=true`では通常の`git apply`が接頭辞なしのパスを解決できないため、この形を使う。
 3. ソースの初回編集でコメント検査を有効にしている場合は、代表ファイル1件だけに既存の `comment-check` を実行する。
@@ -99,25 +95,10 @@ exit "$rc"
 4. commitする内容を確定してから、変更範囲の型・lintとpytestを実行する。
    静的チェックを分けた場合、pytestは同じ対象に `--commands=pytest` で実行する。
    失敗を確定したら直して同じ形で実行し直す。
-   `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更した契約を使うテストを実行する（pyfltr 3.31.0以降）。
-   全量は統合後のdevelop CIで実行する。
-   `uv run --frozen python scripts/pyfltr_precommit.py --consumer-tests <変更ファイル...>`で、文書を読む横断試験やhookの入口を経由する試験を含む、根拠付きの候補のJSONを取得する。
-   `--against <完全OID>`を使う場合は、そのOIDとの変更集合から候補を選び、実行引数へパスを追加しても候補の意味判定を変えない。
-   比較元を渡さない場合は、明示した対象パスで候補を選ぶため、パスの追加で意味判定の対象が変わり得る。
-   `required=true`の直接importのテストと、`reference_contracts`、`cross_contracts`のテストを引数へ加える。
-   残る候補は実際の利用関係から採否を決める。
-   `cross_contracts`は変更した実ファイルを直接読むテスト、共有の走査範囲、スクリプトの利用関係、役割文書の入出力などから必要なテストを選ぶ。
-   CI定義・所有判定・共有fixtureを実際に使うテストは、候補照会と統合前の必須検証で同じ利用関係から選ぶ。
-   共有の振る舞いは、`scripts/verification_targets.py`の`_SHARED_BEHAVIORS`が結ぶ実装を差分が変え、その入口をテストが使う場合に選ぶ。
-   対応の定義がない実行経路や名前・文字列が一致するだけの候補は、実際の利用関係から採否を決める。
-   基底クラスのメソッド署名が変わった時は、静的にたどれる派生実装を`type_checks`に返す。
-   `type_checks`のパスを対象に加え、`ty`を実行する。
-   `cross_contracts`と`type_checks`は、個別検証ではHEADからの差分と明示した未追跡ファイル、`--against`指定時はその基点からの差分で決まる。
-   `reference_contracts`は比較元の有無にかかわらず、実行対象に明示した参照検査も別に含める。
-   commit済みの変更を確かめるには、比較元のOIDを`--against`へ渡す。
-   差分には削除・改名の旧パスを含め、検証の引数へ足しただけの試験は含めない。
-   元のJSONを保持し、曖昧な候補ごとに`source`・`test`・`include`（真偽値）・`reason`（空でない文字列）を持つ`decisions`配列を足して検証の証拠へ保存する（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」の`--consumer-review`へ渡す判定JSON）。
-   候補に出ない不変条件試験、動的な呼び出し、設定の移行、通知の旧期待値、CLI全体の一覧は、`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」の探索で補う。
+   `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更が壊しうると分かっている試験（`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」）を実行する（pyfltr 3.31.0以降）。
+   網羅は統合時と`develop`のCIが持つ。
+   統合前にCI全体の判定を早く得たい時は、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py`を実行してよい（統合と同じ仕組みで、同じcommitの成功は統合で再利用される）。
+   検証がプロジェクトのmiseツールを使う場合は、`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足したツールだけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。
    - 失敗したテストだけは`--only-failed --from-run <初回のrun_id>`で実行する。
      `--from-run`を省いた`--only-failed`は他の作業ツリーを含むホスト全体の直近の実行を参照し、それに失敗が無ければ何も実行せずに終了0となり、自分の失敗が残っていても成功として報告される。
@@ -153,7 +134,7 @@ exit "$rc"
 
    この記録を、初回の実行レビューへ渡す。
 
-7. 統合の最終検証と、CIが無い場合の全体pytestは`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」に従う。
+7. 統合の最終検証は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」に従う。
 
 ### レーンのブラウザー受入
 
@@ -165,38 +146,8 @@ env --unset=UV_PYTHON UV_NO_SYNC=true PYTHONDEVMODE=1 uv run --frozen pytest -v 
 ```
 
 初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
-レーンは選んだ試験を実ブラウザーで実行し、全量はCIに任せる。
-
-統合で必須となるノードは、候補のworktreeで
-`uv run --frozen python scripts/pyfltr_precommit.py --consumer-tests --against <統合先の完全OID>`
-を実行し、`browser_tests`で取得する。
-Node検証など通常pytestの対象は`cross_contracts`に出るので、通常のpyfltr runへ加える。
-新しい画面資産の利用側は、`scripts/verification_browser.py`の既存の対応へ実際に通る操作を結び付ける。
-名称の言及だけでは結び付けない。
-
-レーンを統合する時は、候補をcommitし、作業ツリー外の未作成の索引の絶対パスを `DOTFILES_INTEGRATION_EVIDENCE` に指定する。
-`UV_PYTHON` は設定せず、次の2コマンドを同じ起動部分・環境から実行する。
-
-```text
-atk lane verify-project --record <所有登録> --target-worktree <統合先の絶対パス> --base <統合先の完全OID> --candidate-head <候補の完全OID> --mode prepare
-atk lane verify-project --record <所有登録> --target-worktree <統合先の絶対パス> --base <統合先の完全OID> --candidate-head <候補の完全OID> --mode check
-```
-
-前者は必須Chromium試験を実行して全合格の証拠索引を作り、後者は同じ子uvで索引の受理可否を返す。
-どちらも統合・最終化を行わない。
-実統合にも同じ起動条件と索引パスを渡す。
-依存・基点・候補が変わったら、追随後に新しい索引パスで取り直す。
-レーンを使わない検証で個別の記録が必要な時は、同じclean worktree・実行環境で次の入口を使う。
-
-```text
-uv run --frozen --no-sync python -m agent_toolkit._atk.run_command -- uv run --frozen --no-sync python -X dev scripts/verification_browser.py <統合先の完全OID> -- <node ID...>
-```
-
-出力の`record_path`を`--verify-run`か`--integration-cross-contracts`の`--integration-evidence`へ絶対パスで渡す。
-この入口は通常pytestから独立し、開発モード、`browser`マーカー、ブラウザー検証プラグインを指定する。
-個別記録では必須ノードの一覧を省略せず、分割する時は各実行に含めるノードを指定する。
-合格した記録でも入力を同定できなかった場合は、依存の差し替えがないことを確認し、診断が示す小さいグループに分けて再実行する。
-通常pytestの成功、収集だけの結果、skip、別候補のChromium結果は不足を補わない。
+レーンは選んだ試験を実ブラウザーで実行する。
+全量と統合の判定はCIの`browser-e2e`が持つ。
 
 ## テストとCIの所要基準
 
@@ -228,11 +179,6 @@ pytestは試験が所有するCPUと、待機も含む実時間を別に判定�
 - 控除前のgross CPUが`max(10秒, secondsの10倍)`以上なら失敗する。
   `seconds`の既定は0.5秒で、`call_limit`はgrossの判定に使わない。
 - ハングはpytest-timeoutで10秒を既定に打ち切る（CIは共有ランナーの遅さを見込み、環境変数`PYTEST_TIMEOUT`で90秒にする）。
-  並行するレーンで使う値は [並行統合の検証コード](../../../../scripts/pyfltr_precommit_verification.py) の `_INTEGRATION_PYTEST_TIMEOUT` で定める。
-  直接検証では、その値を `PYTEST_TIMEOUT` に指定し、既定値と下限をそろえる。
-  統合の必須横断検査では指定は不要で、明示した値がある場合だけそちらを使う。
-  並行負荷による誤った打ち切りを抑えつつ、既定を使う試験のハングを約1分で検出するためである。
-  並行検証の既定値より長い個別指定は維持する。
   正常時にも既定を超える試験は、先に短縮を検討し、実境界の検証に時間が必要なら`pytest.mark.timeout`で個別に指定する。
   個別の値は手元の所要から決める。
   `PYTEST_TIMEOUT`か`--timeout`の指定がある環境では、試験の共通プラグインがそれより短い個別の値をその値まで引き上げるため、CIの遅さに合わせて個別の値を足したり上げたりしない。

@@ -144,6 +144,10 @@ def _run_owner_judgment(
     return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
 
 
+class _EmptyRunsResponse(io.BytesIO):
+    headers: typing.ClassVar[dict[str, str]] = {}
+
+
 @pytest.mark.parametrize(
     ("event", "branch", "release_pr", "expected_owns"),
     [
@@ -165,7 +169,10 @@ def test_common_ci_owner_assigns_release_pr_to_release_push(
     expected_owns: bool,
 ) -> None:
     def urlopen(request: urllib.request.Request, **_kwargs: object) -> io.BytesIO:
-        raise AssertionError(f"master以外のpushとPRはAPIを照会しない: {request.full_url}")
+        if (event, branch) != ("push", "develop"):
+            raise AssertionError(f"master・develop以外のpushとPRはAPIを照会しない: {request.full_url}")
+        assert "head_sha=" + "a" * 40 in request.full_url
+        return _EmptyRunsResponse(b'{"workflow_runs": []}')
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     values = _run_owner_judgment(

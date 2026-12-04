@@ -111,15 +111,10 @@ dev = [
 pytest-impact = ["testscope==0.4.2"]
 
 [tool.agent-toolkit.lane-integration]
-# atk lane integrateがこのargvの末尾に実際の統合先OIDを渡す。
+# atk lane integrateがこのargvの末尾に統合先OIDを渡す。統合候補をCI全体で検証し、その結果を統合の判定にする。
 verification = [
-    "uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py",
-    "--verification-manages-slot", "--integration-cross-contracts",
+    "uv", "run", "--frozen", "python", "scripts/ci_candidate.py", "--verification-manages-slot",
 ]
-
-[tool.agent-toolkit.lane-project-verification]
-prepare = "--prepare-browser-evidence"
-check = "--check-browser-evidence"
 
 [tool.agent-toolkit.pick-wi-check]
 # `target-seconds`は本リポジトリを処理する1回の巡回の目標所要（3時間。`.claude/skills/develop-dotfiles/references/process-wi-duration.md`）。

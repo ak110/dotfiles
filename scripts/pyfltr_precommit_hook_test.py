@@ -247,7 +247,7 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
     )
     (repo / ".venv").symlink_to(pathlib.Path(sys.executable).parent.parent, target_is_directory=True)
     (repo / "scripts").mkdir()
-    for name in ("pyfltr_precommit.py", "pyfltr_precommit_fast.py", "pyfltr_precommit_verification.py"):
+    for name in ("pyfltr_precommit.py", "pyfltr_precommit_fast.py"):
         shutil.copyfile(project / "scripts" / name, repo / "scripts" / name)
     commit_all(repo, "検証ランチャー")
     env.update(
