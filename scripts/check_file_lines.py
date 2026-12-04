@@ -19,6 +19,7 @@ from agent_toolkit._git import command as git_command
 
 from pytools._internal.common import format_cli_error
 
+BUDGET_BASE_ENV = "DOTFILES_FILE_LINES_BASE"
 OTHER_LIMIT = 1000
 OTHER_AFTER_CLEANUP = 600
 BUDGETS_PATH = "scripts/skill_budgets.json"
@@ -90,10 +91,21 @@ def _allowance_diagnostics(previous: dict[str, int], current: dict[str, int]) ->
 
 
 def _skill_diagnostics(
-    totals: dict[str, int], budgets: tuple[int, dict[str, int], dict[str, int]], changed: set[str] | None
+    totals: dict[str, int],
+    budgets: tuple[int, dict[str, int], dict[str, int]],
+    changed: set[str] | None,
+    skills: set[str] | None,
 ) -> list[str]:
     default, targets, allowances = budgets
-    diagnostics = []
+    diagnostics = (
+        [
+            f"{BUDGETS_PATH}:1: error: 許容一覧の{skill}に対応するスキル（{skill}/SKILL.md）が無い。"
+            "次の操作: 許容一覧からこのスキルを外す。"
+            for skill in sorted(allowances.keys() - skills)
+        ]
+        if skills is not None
+        else []
+    )
     for skill, total in sorted(totals.items()):
         target = targets.get(skill, default)
         allowance = allowances.get(skill)
@@ -118,7 +130,11 @@ def _skill_diagnostics(
 
 
 def check_repository(
-    directory: pathlib.Path, files: list[pathlib.Path] | None = None, *, integration_base: str | None = None
+    directory: pathlib.Path,
+    files: list[pathlib.Path] | None = None,
+    *,
+    integration_base: str | None = None,
+    budget_base: str | None = None,
 ) -> int:
     try:
         root = pathlib.Path(os.fsdecode(_git(directory, "rev-parse", "--show-toplevel").rstrip(b"\n")))
@@ -142,8 +158,13 @@ def check_repository(
         budget_text = budget_file.read_text(encoding="utf-8") if budget_file.is_file() else None
         budgets = _budgets(budget_text)
         diagnostics = []
-        previous = _budgets_at(root, integration_base or "HEAD")
-        if previous is not None and budget_text is not None:
+        base = integration_base or budget_base
+        if base is not None:
+            _git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
+        previous = _budgets_at(root, base or "HEAD")
+        if previous is None and base is not None:
+            print(f"{base}に{BUDGETS_PATH}が無いため、許容値の増額の検査を省いた（予算の初回導入）")
+        elif previous is not None and budget_text is not None:
             diagnostics += _allowance_diagnostics(_budgets(previous)[2], budgets[2])
         wanted = set(selected) if selected else None
         wanted_skills = None if wanted is None else {skill for path in wanted if (skill := _skill_of(path, skills))}
@@ -171,7 +192,7 @@ def check_repository(
                     f"{relative}:1: error: {lines}行が上限{OTHER_LIMIT}行を超えている。次の操作: "
                     f"分割・統合・削除で整理後の行数{OTHER_AFTER_CLEANUP}行以下にする。数行の削除で上限以下へ戻さない。"
                 )
-        diagnostics += _skill_diagnostics(totals, budgets, changed)
+        diagnostics += _skill_diagnostics(totals, budgets, changed, set(skills) if wanted_skills is None else None)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(
             f"文書量と行数の検査に失敗: {error}。次の操作: Gitの実行環境と作業ツリーの読取権限、"
@@ -190,9 +211,20 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--integration-base", metavar="OID", help="統合先の完全OIDから変わらない超過だけを報告に分ける")
+    parser.add_argument(
+        "--budget-base",
+        metavar="OID",
+        default=os.environ.get(BUDGET_BASE_ENV) or None,
+        help=(
+            f"許容値の増額を比べる比較元のcommit。省略時は環境変数{BUDGET_BASE_ENV}、それも無ければHEAD。"
+            "--integration-baseの指定時はそちらを使う。CIはPRの基点かpush前のOIDを渡す"
+        ),
+    )
     parser.add_argument("files", nargs="*", type=pathlib.Path)
     args = parser.parse_args(argv)
-    return check_repository(pathlib.Path.cwd(), args.files, integration_base=args.integration_base)
+    return check_repository(
+        pathlib.Path.cwd(), args.files, integration_base=args.integration_base, budget_base=args.budget_base
+    )
 
 
 if __name__ == "__main__":

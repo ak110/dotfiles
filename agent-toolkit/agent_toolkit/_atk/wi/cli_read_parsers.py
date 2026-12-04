@@ -88,7 +88,10 @@ def _add_mq_read_parsers(sub: Any) -> None:
     list_.add_argument(
         "--selection-candidates",
         action="store_true",
-        help="対象のWI選定に使う候補だけをJSON Linesで表示する。状態の件数を返す--countとは併用できない。",
+        help=(
+            "対象のWI選定に使う候補だけをJSON Linesで表示する。"
+            "--state=processable・--target-repo・--target-branchと組で指定し、--snapshot-output・--jsonl・同期の指定以外の一覧条件と併用できない（実行例を参照）。"
+        ),
     )
     output = list_.add_mutually_exclusive_group()
     output.add_argument(

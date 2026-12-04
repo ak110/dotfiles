@@ -477,6 +477,8 @@ jobs:
         if: needs.common-ci-owner.outputs.owns == 'true'
         env:
           CLAUDE_SETTINGS_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
+          # 予算の許容値の増額を、commit済みの候補でもPRの基点かpush前のOIDと比べて検出する。
+          DOTFILES_FILE_LINES_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
           DOTFILES_FILE_LINES_ALL: "1"
         # テキストの要約は標準出力に保ち、注釈の入力をJSONLでファイルへ書く。
         run: pyfltr ci --disable=pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"
