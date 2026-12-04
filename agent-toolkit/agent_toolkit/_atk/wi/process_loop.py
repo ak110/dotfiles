@@ -12,6 +12,7 @@ from agent_toolkit._atk.wi import process_loop_env as env
 from agent_toolkit._atk.wi import process_loop_log as log
 from agent_toolkit._atk.wi import process_loop_schedule as schedule
 from agent_toolkit._atk.wi import process_loop_session as session
+from agent_toolkit._atk.wi import process_loop_startup as startup
 from agent_toolkit._common import process_loop_session as coordinator
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.console_title import console_title
@@ -29,7 +30,8 @@ def _stop(signum: int, _frame: FrameType | None) -> None:
 
     for candidate in (signal.SIGINT, signal.SIGTERM):
         signal.signal(candidate, signal.SIG_IGN)
-    raise _StopRequested(signum)
+    wait = startup.current_wait()
+    raise _StopRequested(signum, (wait.name, wait.elapsed()) if wait is not None else None)
 
 
 def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int, cli_subscription: bool = False) -> int:
@@ -51,13 +53,14 @@ def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int, cli_subscript
         child_env[env.NO_ALERTS_ENV] = "1" if no_alerts else "0"
         child_env[env.ALERT_INTERVAL_ENV] = str(alert_interval)
         try:
-            engine, model, effort, provider, connection = session.select_available_orchestrator(
-                session.resolve_orchestrator_specs(),
-                child_env,
-                cwd,
-                resume_session_id=resume_id,
-                subscription_only=cli_subscription,
-            )
+            with startup.waiting("接続候補の可用性判定"):
+                engine, model, effort, provider, connection = session.select_available_orchestrator(
+                    session.resolve_orchestrator_specs(),
+                    child_env,
+                    cwd,
+                    resume_session_id=resume_id,
+                    subscription_only=cli_subscription,
+                )
             supports_rotation = engine == "claude" or (
                 engine in {"codex", "agy"} and sys.platform.startswith("linux") and sys.stdin.isatty()
             )
@@ -71,12 +74,13 @@ def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int, cli_subscript
             )
             if not once:
                 try:
-                    schedule.begin_segment(
-                        time.time(),
-                        supports_rotation=supports_rotation,
-                        engine=engine,
-                        preserve_integrations=resume_id is not None or rotation_predecessor is not None,
-                    )
+                    with startup.waiting("巡回区間の初回観測を準備"):
+                        schedule.begin_segment(
+                            time.time(),
+                            supports_rotation=supports_rotation,
+                            engine=engine,
+                            preserve_integrations=resume_id is not None or rotation_predecessor is not None,
+                        )
                 except Exception as error:  # noqa: BLE001  # 時機の判定の失敗で巡回を止めない
                     log.append("schedule_begin_failed", error=type(error).__name__, detail=str(error))
             prompt = (
@@ -143,6 +147,9 @@ def cmd_process_loop(args: argparse.Namespace) -> int:
                     alert_interval=getattr(args, "alert_interval", env.DEFAULT_ALERT_INTERVAL),
                 )
             except _StopRequested as stop:
+                if (waited := stop.args[1]) is not None:
+                    stage, elapsed = waited
+                    print(f"起動を中断: {stage}（{elapsed:.1f}秒待機）", file=sys.stderr, flush=True)
                 return 128 + int(stop.args[0])
             except process_tree.ReclaimError as error:
                 outcome.report_failure(

@@ -1,6 +1,7 @@
 """Claude統括の対話を起動する前に、同じ会話を圧縮する。  pyfltr: allow-comment"""
 
 import json
+import os
 import pathlib
 import subprocess
 from collections.abc import Sequence
@@ -15,6 +16,7 @@ from agent_toolkit._common import (
     session_activity,
     session_record_paths,
     session_registry,
+    windows_job,
 )
 
 # 予約を変更するコマンドのロック待ち上限より短くする。  # pyfltr: allow-comment
@@ -89,6 +91,9 @@ def compact_before_resume(
                 stderr=subprocess.STDOUT,
                 timeout=TIMEOUT,
                 check=False,
+                # 起動元がCtrl+Cを受信し、CLIの終了で孫の親を失う前に回収する。  # pyfltr: allow-comment
+                start_new_session=os.name != "nt",
+                creationflags=windows_job.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
             )
         if result.returncode != 0:
             raise ValueError(f"/compact の終了コード: {result.returncode}")

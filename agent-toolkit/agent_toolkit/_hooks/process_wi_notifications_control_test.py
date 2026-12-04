@@ -109,6 +109,8 @@ def test_schedule_items_reach_the_running_circuit_once(monkeypatch):
     monkeypatch.setattr(process_loop_schedule, "observe_service_versions", lambda: ("agents_server: 不一致",))
     assert process_wi_notifications.build_control_notice(_SESSION) is None
     process_loop_schedule.begin_segment(1_000_000.0, supports_rotation=True, engine="claude")
+    assert process_wi_notifications.build_control_notice(_SESSION) is None
+    process_loop_schedule.refresh(1_000_001.0)
     notice = process_wi_notifications.build_control_notice(_SESSION) or ""
     assert process_loop_schedule.HEADING in notice and "agents_server: 不一致" in notice
     assert process_wi_notifications.build_control_notice(_SESSION) is None
