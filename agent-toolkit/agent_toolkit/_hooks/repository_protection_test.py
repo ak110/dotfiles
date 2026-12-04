@@ -373,9 +373,38 @@ def test_codex_commit_after_unknown_cwd(
     result = _run_hook_in_process("pretooluse", payload)
     assert result.returncode == 0 and not result.stderr
     if expected:
-        assert expected in denial_reason(result)
+        reason = denial_reason(result)
+        assert expected in reason
+        if target_kind in {"relative", "missing", "outside"}:
+            assert str(target) in reason
+            assert {
+                "relative": "相対指定",
+                "missing": "対象のパスが実在しません",
+                "outside": "Git作業ツリーの外",
+            }[target_kind] in reason
     else:
         assert json.loads(result.stdout or "{}").get("hookSpecificOutput", {}).get("permissionDecision") != "deny"
+
+
+def test_unconfirmed_commit_does_not_incriminate_valid_worktree(tmp_path, monkeypatch):
+    allowed = git.init_repository(tmp_path / "allowed", origin="https://example.test/team/allowed.git")
+    missing = tmp_path / "missing-git-dir"
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/allowed": {"edit": "allow"}}')
+    payload = {
+        "session_id": "repository-protection",
+        "turn_id": "turn",
+        "tool_name": "Bash",
+        "cwd": str(allowed),
+        "tool_input": {
+            "command": f'uvx "$CHECK" && git --git-dir={shlex.quote(str(missing))} '
+            f"--work-tree {shlex.quote(str(allowed))} commit --amend --no-edit",
+        },
+    }
+    result = _run_hook_in_process("pretooluse", payload)
+    assert result.returncode == 0 and not result.stderr
+    reason = denial_reason(result)
+    assert str(missing) in reason and "対象のパスが実在しません" in reason
+    assert "作業ツリーの外" not in reason and f"--work-tree '{allowed}'" not in reason
 
 
 def _orchestrator(monkeypatch: pytest.MonkeyPatch, session_id: str = "orchestrator-session") -> None:
@@ -391,6 +420,27 @@ def _decision(payload: dict) -> str | None:
     if json.loads(result.stdout or "{}").get("hookSpecificOutput", {}).get("permissionDecision") != "deny":
         return None
     return denial_reason(result)
+
+
+@pytest.mark.parametrize(
+    ("command", "name", "guidance"),
+    [
+        ('git -C "$R" commit', "$R", "展開しません"),
+        ("cd ~/x && git commit", "~/x", "展開しません"),
+        ('uvx "$CHECK" && git init {new} && git -C {new} commit', "new", "別の呼び出し"),
+    ],
+)
+def test_commit_denial_explains_the_unresolved_target(tmp_path, command, name, guidance):
+    payload = {
+        "cwd": str(tmp_path),
+        "tool_name": "Bash",
+        "tool_input": {"command": command.format(new=shlex.quote(str(tmp_path / "new")))},
+    }
+    reason = _decision(payload)
+    assert reason and "コミット先のリポジトリを解決できない。" in reason
+    assert name in reason and guidance in reason
+    if name != "new":
+        assert "絶対パス" in reason
 
 
 @pytest.mark.parametrize("kind", ["Write", "Edit", "NotebookEdit", "patch", "commit"])

@@ -8,8 +8,9 @@ run-skillの再開入力と寿命は`docs/development/internals-agents-server-st
 run-skillが保持する元の実行入力・会話・時間予算は、[共有状態資料のrun-skillの再開入力](internals-agents-server-state-run-skill.md)に従う。
 通常のhook状態JSONへ複製しない。
 
-- `whole_contract_notified`: 委譲先の主体ごとに、全体作業契約の更新を案内した本文のSHA-256の一覧を保持する。
-  PreToolUseの`work_contract.delegated_notice`が`whole_contract_launch`の本文識別子を原本の現在の本文と照合し、変わった本文ごとに各主体へ1回だけ非遮断で案内する。
+- `whole_contract_notified`: 委譲先の主体ごとに、最後の案内で使った全体作業契約の比較用SHA-256を保持する。
+  PreToolUseの`work_contract.delegated_notice`が`whole_contract_launch`の比較用SHA-256を原本と照合する。
+  比較範囲は「[作業契約の読込](read-triggers-contract.md)」を参照。
   案内は最終出力へ採用した時に記録し、本文は配送しない。
   compactのSessionStartがこの記録を削除する。
   セッション状態と同じ寿命で保持する。
@@ -18,8 +19,8 @@ run-skillが保持する元の実行入力・会話・時間予算は、[共有�
   compactのSessionStartでは取得結果を捨て、clearでは対象の資料指定も捨てる。
 - `whole_contract_launch`: 委譲先が起動時に受け取った全体作業契約の所在と本文識別子（起動の本文の`kind="work-contract-reference"`の要素が示す本文識別子）。
   最初の判定で`agents_server`の登録簿の起動本文から求めて保持し、登録簿にまだ無いsessionは記録せず次の操作で求め直す。
+  節を比較する場合は、起動時の「目的」と「守る制約」を合わせたSHA-256も保持する。
   起動本文の契約参照に原本の絶対パスとSHA-256がそろわない場合は空の値を記録し、更新を案内しない。
-  契約本文の有無は判定しない。
   セッション状態と同じ寿命で保持する。
 - `work_contract_input_sequence`: UserPromptSubmitが実ユーザー入力ごとに進める整数。
   初期値は0で、機械注入の間は値を保つ。

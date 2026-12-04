@@ -368,12 +368,14 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk review-table show": {
         "summary": "レビュー指摘管理表を表示する",
-        "description": "レビュー指摘管理表を表示する。\n\n目的: レビュー指摘管理表を保存順に表示するか、指定ラウンドの件数を生成する。"
+        "description": "レビュー指摘管理表を表示する。\n\n目的: レビュー指摘管理表を保存順に表示するか、ラウンド番号と件数を確認する。"
         "`--format`は`tsv`、`jsonl`、`summary`を受理する。\n"
         "利用場面: 指摘と対応の状況を確認し、レビュー返却の未解決件数を表から得るとき。\n"
         "対象と出力: 指定した表を読み取り、標準出力へ書く。"
         "tsvは`row-id`を先頭に付けた8フィールドの表示形式で保存済み7列を表示し、jsonlはrow-idと各列を持つJSON Lines。"
-        "summaryはround・track・total_count・unanswered_count・answered_countを持つ1件のJSON。"
+        "summaryはcurrent_round（同じtrackの指摘の行と有効な判定の最大のround。記録がなければ0）と"
+        "next_round（その次のラウンド番号）を持つ1件のJSON。--round指定時は"
+        "round・track・total_count・unanswered_count・answered_countも返す。"
         "未応答にはresponseとno-response-reasonがともに空の行と、新しい契約で登録した指摘に対応内容はあるが空でない`検収結果:`がない行を数える。過去ラウンドの応答は含めない。"
         "指定roundと同じtrackの過去roundにも指摘がある場合、previous_findingsの各要素へroundとrow_idsを返す。"
         "history_commandは全ラウンドの指摘と応答を読む公開操作、repetition_guidanceは反復原因の判定先を示す。"
@@ -384,10 +386,10 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "判定と同じroundへrecheckがその指摘から登録した行を指すものに限る。"
         "1行に複数の有効な判定があれば、最も新しいroundの保存順で最後の判定を使う。"
         "エージェント環境の長い出力は全量を保存し、保存先と行数を返す。表は変更しない。\n"
-        "前提: --trackと--roundで行を限定できる。summaryは1以上の--roundが必須で、track省略時はexec-review。"
+        "前提: --trackと--roundで行を限定できる。summaryで--roundを指定する時は1以上とし、track省略時はexec-review。"
         "--row-id Nで保存順の既存識別子により1行を選び、--field decision、--field responseまたは--field no-response-reasonで対象の本文を取得できる。"
         "改行・日本語・引用符を保持し、保存JSONの加工を要しない。"
-        "対象行が無い場合、summaryは各件数0のJSON、tsvとjsonlは空の出力で終了0となる。\n"
+        "対象行が無い場合、--roundで指定したsummaryの各件数は0、tsvとjsonlは空の出力で終了0となる。\n"
         "復元・後始末: 読み取りだけを行うため不要。",
         "epilog": "実行例:\n\n  atk review-table show <レビュー指摘管理表の絶対パス>",
     },

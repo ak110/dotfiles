@@ -12,9 +12,11 @@ from collections.abc import Sequence
 import selection_compact
 import selection_contract
 import yaml
+from agent_toolkit._atk import selection_validation
 from agent_toolkit._atk.environment import AGENT_ENVIRONMENT_VARIABLES
+from agent_toolkit._atk.selection_resume import resume_plan_id
 from agent_toolkit._atk.wi import frontmatter as _wi_frontmatter
-from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, normalized_wi_type
+from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED
 from agent_toolkit._atk.wi.filters import TargetRepoMatcher
 from agent_toolkit._atk.wi.listing import selection_snapshot, selection_target
 from agent_toolkit._common.json_lines import split_lines
@@ -22,7 +24,7 @@ from agent_toolkit._git import remote as _git_remote
 from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import selection as _selection
 from check_selection_common import _FIX_CONTENT, _FIX_PATHS, _FIX_PRIVATE_NOTES, InputError, Violation
-from check_selection_lanes import _resume_plan_id, derive_lane_order, derives_lane_order
+from check_selection_lanes import derive_lane_order, derives_lane_order
 
 _FIX_YAML = (
     "選定結果のYAML構文を直す。文字列の値を単一引用符で囲み、値の中の`'`は`''`と重ねて書き直してから、同じコマンドを再実行する"
@@ -56,7 +58,7 @@ def _check_allocation_sources(selection: dict[str, object], private_notes: pathl
         for edge in group["結合条件"]:
             first, second, kind, evidence = (edge[key] for key in ("WI1", "WI2", "種別", "根拠"))
 
-            if first not in items or second not in items or selection_contract.allocation_edge_failures(edge):
+            if first not in items or second not in items or selection_validation.allocation_edge_failures(edge):
                 continue
             mismatches: list[str] = []
             if kind == "依存":
@@ -146,7 +148,7 @@ def _generate_selection(
             judgments,
             _candidate_records(candidates) if isinstance(candidates, pathlib.Path) else candidates,
             metadata,
-            _resume_plan_id,
+            resume_plan_id,
             additional=additional,
             already_selected=already_selected,
             full_candidates=isinstance(candidates, pathlib.Path),
@@ -159,24 +161,6 @@ def _generate_selection(
                 "「選定の生成入力」へそろえて再実行する"
             ),
         ) from error
-
-
-def complete_detail_requirements(selection: dict[str, object], private_notes: pathlib.Path) -> None:
-    def metadata(name: str) -> dict[str, typing.Any]:
-        try:
-            source = _plan_file.find_wi_source(name, private_notes)
-            parsed = _wi_frontmatter.parse_frontmatter(source.read_text(encoding="utf-8")) if source else None
-        except (OSError, UnicodeError, ValueError) as error:
-            raise InputError(f"詳細化要否を補えない: {name}: {error}", next_action=_FIX_PRIVATE_NOTES) from error
-        kind = normalized_wi_type(parsed[0].get("type")) if parsed else None
-        if parsed is None or kind is None:
-            raise InputError(
-                f"詳細化要否を補えない: {name}の本文またはfrontmatterのtypeを確認できない",
-                next_action="元WIを取得し、frontmatterのtypeを確認して同じpick-wi-checkを再実行する",
-            )
-        return {**parsed[0], "type": kind}
-
-    selection_contract.complete_detail_requirements(selection, metadata)
 
 
 def compact_input(
@@ -259,8 +243,8 @@ def compact_resumption_count(
     held = set(before.values())
     lanes = set(after.values())
     count = len(candidates - integrated - handed_off)
-    limit = selection_contract.lane_bound(count)
-    if selection_contract.addition_exceeds_lane_bound(lanes, held, count):
+    limit = _selection.lane_bound(count)
+    if selection_validation.addition_exceeds_lane_bound(lanes, held, count):
         raise ValueError(f"N={count}、上限B={limit}: 元レーンの再起動に空きがない")
     return count
 
@@ -286,7 +270,7 @@ def load_inline_addition(
         }
     candidates: pathlib.Path | list[dict[str, typing.Any]]
     if candidate_file is None:
-        if selection_contract.EXCLUSION_CONFIRMATION_KEY in decisions:
+        if selection_validation.EXCLUSION_CONFIRMATION_KEY in decisions:
             raise ValueError("除外確認には取得した候補全体を --candidate-file で渡す")
         environment = dict(os.environ)
         for name in AGENT_ENVIRONMENT_VARIABLES:
@@ -351,8 +335,12 @@ def repair_compact_lane_bound(selection_file: pathlib.Path, work_dir: pathlib.Pa
         raise InputError("候補数の修復は現形式の選定原本を指定する", next_action=_FIX_CONTENT)
     if _selection.compact_lane_candidate_count(document) is not None:
         raise InputError("レーン上限の候補数は有効で、修復は不要", next_action="元の選定原本を使う")
+    for item in _selection.raw_decisions(document) or []:
+        if isinstance(item, dict):
+            for key in _selection.DEPRECATED_DETAIL_KEYS:
+                item.pop(key, None)
     document.pop(_selection.LANE_CANDIDATE_COUNT_KEY, None)
-    errors, models = selection_contract.structure_errors(document)
+    errors, models = selection_validation.structure_errors(document)
     if errors or models:
         raise InputError("\n".join([*models, *errors]), next_action=_FIX_CONTENT)
     try:
@@ -392,6 +380,7 @@ def load_selection(
     reorder: bool = False,
     existing: dict[str, object] | None = None,
     allow_empty: bool = False,
+    require_bound: bool = False,
 ) -> dict[str, object]:
     """選定結果を読み、YAML構文、欄名、必須の欄および値の型を確かめて返す。
 
@@ -406,7 +395,7 @@ def load_selection(
             already_selected=_selected_wis(existing) if existing else frozenset(),
         )
     else:
-        _drop_deprecated_fields(selection)
+        selection_validation.drop_deprecated_fields(selection)
     if allow_empty and selection == {_selection.DECISIONS_KEY: []}:
         return typing.cast(dict[str, object], selection)
     if reorder and isinstance(selection, dict):
@@ -422,7 +411,11 @@ def load_selection(
                     row.pop(_selection.PRIOR_LANES_KEY, None)
             selection.pop("lane_costs", None)
             selection[_selection.lane_rows_key(selection)] = costs
-    errors, model_errors = selection_contract.structure_errors(selection)
+    errors, model_errors = (
+        selection_validation.structure_errors(selection)
+        if additional
+        else selection_validation.saved_structure_errors(selection, require_bound=require_bound)
+    )
     if (
         candidate_file is not None
         and not additional
@@ -434,66 +427,9 @@ def load_selection(
             derive_lane_order(selection)
         except (KeyError, ValueError) as error:
             raise InputError(str(error), next_action=_FIX_CONTENT) from error
-    if (
-        isinstance(selection, dict)
-        and not additional
-        and _selection.INITIAL_ALLOCATION_KEY not in selection
-        and _selection.LANE_ORDER_KEY not in selection
-    ):
-        errors.append(
-            "初回配分がない。初回候補WI・レーン割当・不可分成分の構成WIと結合条件を、"
-            "元候補と初回選定の記録から補い、`agent-toolkit:process-wi/references/process-wi-selection-format.md`"
-            "「選定結果の書式」の`初回配分`の形式で再実行する"
-        )
     if errors or model_errors:
         next_action = f"{_FIX_MODEL}。{_FIX_CONTENT}" if model_errors else _FIX_CONTENT
         raise InputError(
             "\n".join([f"選定結果の内容が不正: {selection_file}", *model_errors, *errors]), next_action=next_action
         )
     return typing.cast(dict[str, object], selection)
-
-
-def _drop_deprecated_fields(selection: object) -> None:
-    """廃止した旧欄と`書込重複`の結合条件を検査の前に読み捨てる。  pyfltr: allow-comment"""
-    if not isinstance(selection, dict):
-        return
-    for key in _selection.DEPRECATED_TOP_LEVEL_KEYS:
-        selection.pop(key, None)
-    items = selection.get(_selection.DECISIONS_KEY, selection.get("decisions"))
-    for item in items if isinstance(items, list) else []:
-        if isinstance(item, dict):
-            for key in _selection.DEPRECATED_DECISION_KEYS:
-                item.pop(key, None)
-    initial = selection.get(_selection.INITIAL_ALLOCATION_KEY)
-    if isinstance(initial, dict) and isinstance(initial.get("不可分成分"), list):
-        rebuilt: list[object] = []
-        for component in initial["不可分成分"]:
-            if not isinstance(component, dict) or not isinstance(component.get("結合条件"), list):
-                rebuilt.append(component)
-                continue
-            raw_edges = component["結合条件"]
-            if not any(isinstance(edge, dict) and edge.get("種別") == "書込重複" for edge in raw_edges):
-                rebuilt.append(component)
-                continue
-            kept_edges = [edge for edge in raw_edges if not (isinstance(edge, dict) and edge.get("種別") == "書込重複")]
-            members = component.get("WI")
-            if not selection_contract.is_string_list(members) or not members:
-                rebuilt.append({**component, "結合条件": kept_edges})
-                continue
-            links: dict[str, set[str]] = {name: set() for name in members}
-            for edge in kept_edges:
-                if isinstance(edge, dict) and edge.get("WI1") in links and edge.get("WI2") in links:
-                    links[edge["WI1"]].add(edge["WI2"])
-                    links[edge["WI2"]].add(edge["WI1"])
-            remaining = set(members)
-            while remaining:
-                seed = next(name for name in members if name in remaining)
-                connected = selection_contract._connected_members(links, seed)  # pylint: disable=protected-access
-                rebuilt.append(
-                    {
-                        "WI": [name for name in members if name in connected],
-                        "結合条件": [edge for edge in kept_edges if isinstance(edge, dict) and edge.get("WI1") in connected],
-                    }
-                )
-                remaining -= connected
-        initial["不可分成分"] = rebuilt

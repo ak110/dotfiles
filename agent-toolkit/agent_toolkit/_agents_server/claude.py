@@ -325,6 +325,8 @@ class ClaudeServerManager(ClaudeStream):
             ).isolation_env_files
         debug_file = await run_file_operation(_prepare_debug_file, launch_kind)
         diagnostic.debug_file = str(debug_file) if debug_file is not None else None
+        credit_path = api_env_file if connection_kind == "credits" and adopted_client is None else None
+        credit_source = await run_file_operation(api_credits.credit_source, credit_path) if credit_path else None
         options = await run_file_operation(
             _build_options,
             cwd,
@@ -346,6 +348,8 @@ class ClaudeServerManager(ClaudeStream):
             else handoff_prompt,
         )
         loop = asyncio.get_running_loop()
+        if credit_path and credit_source != await run_file_operation(api_credits.credit_source, credit_path):
+            credit_source = None
         initialized: asyncio.Future[SessionState] = loop.create_future()
         with config_resolution.payg_mode_scope("all"):
             task: asyncio.Task[Any] = asyncio.create_task(
@@ -372,6 +376,7 @@ class ClaudeServerManager(ClaudeStream):
                     else handoff_prompt,
                     result_contract_recovery_consumed=result_contract_recovery_consumed,
                     adopted_client=adopted_client,
+                    credit_source=credit_source,
                 )
             )
         self._tasks.add(task)

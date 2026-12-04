@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from agent_toolkit._common import task_documents
+from agent_toolkit._common import context_policy, task_documents
 
 from pytools._internal.common import atomic_write_text
 
@@ -148,7 +148,7 @@ def sync_input_contracts(root: Path = REPO_ROOT) -> None:
         _, after = rest.split(end)
         updated[path] = (
             f"{before}{start}\n"
-            f"<!-- 生成元: {source.relative_to(plugin).as_posix()}のrequired_inputs・optional_inputs。手動編集しない。 -->\n"
+            f"<!-- 生成元: {source.relative_to(plugin).as_posix()}の入力と継続の宣言。手動編集しない。 -->\n"
             f"{body}\n\n{end}{after}"
         )
     for path, text in updated.items():
@@ -212,6 +212,28 @@ def sync_quality_principles(root: Path = REPO_ROOT) -> None:
             atomic_write_text(path, text)
 
 
+def sync_context_settings(root: Path = REPO_ROOT) -> None:
+    tokens = context_policy.HOST_FALLBACK_TOKENS
+    if tokens % 1000:
+        raise ValueError("Antigravityの設定で表せる千トークン単位を指定してください。")
+    replacements = (
+        ("share/claude_settings_json_managed.json", r'("autoCompactWindow": )\d+', str(tokens)),
+        (".chezmoi-source/dot_codex/modify_private_config.toml", r'("model_auto_compact_token_limit" )\d+', str(tokens)),
+        ("share/user.env", r"^(AGY_CLI_AUTO_COMPACT_OVERRIDE=)\d+K$", f"{tokens // 1000}K"),
+    )
+    updates: dict[Path, str] = {}
+    for relative, pattern, value in replacements:
+        path = root / relative
+        source = path.read_text(encoding="utf-8")
+        target, count = re.subn(pattern, r"\g<1>" + value, source, flags=re.MULTILINE)
+        if count != 1:
+            raise ValueError(f"{relative}: 安全網の設定箇所が一意でない")
+        if target != source:
+            updates[path] = target
+    for path, target in updates.items():
+        atomic_write_text(path, target)
+
+
 def run_generator(path: str) -> int:
     """個別生成器を現在のPythonで実行する。"""
     return subprocess.run([sys.executable, "-E", path], cwd=REPO_ROOT, check=False).returncode
@@ -224,6 +246,7 @@ def main(argv: list[str] | None = None) -> int:
         sync_quality_principles()
         sync_return_contracts()
         sync_input_contracts()
+        sync_context_settings()
     except (OSError, KeyError, ValueError) as error:
         print(f"契約本文の同期に失敗: {error}。次の操作: 正本の節と配置先の生成境界を修正してください。", file=sys.stderr)
         return 1

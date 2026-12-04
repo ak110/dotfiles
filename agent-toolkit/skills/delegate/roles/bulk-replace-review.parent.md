@@ -20,12 +20,16 @@
 ## 入力
 
 <!-- input-contract:bulk-replace-review:start -->
-<!-- 生成元: skills/delegate/roles/bulk-replace-review.subagent.mdのrequired_inputs・optional_inputs。手動編集しない。 -->
+<!-- 生成元: skills/delegate/roles/bulk-replace-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
 役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
 起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
 
 - 必須入力名: `差分ファイル`
+
+- 定型の継続指示（`send_message`）:
+  - この役割自身への定型の継続指示はない。
+  - 再依頼は`prompt`で送り、初回の入力を再掲しない。
 
 <!-- input-contract:bulk-replace-review:end -->
 

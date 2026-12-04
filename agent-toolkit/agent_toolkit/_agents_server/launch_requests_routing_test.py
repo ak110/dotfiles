@@ -352,6 +352,21 @@ async def test_reader_fit_public_start_accepts_declared_review_inputs(
 
 
 @pytest.mark.asyncio
+async def test_exec_review_public_start_records_round_for_initial_review(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = launch_requests.resolve_task_document_path("exec-review")
+    _prepare_exec_review_plan(tmp_path)
+    manager = TaskManager(start=AsyncMock(return_value={"session_id": "review", "status": "running", "label": "exec-review"}))
+    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    params = {**_observed_input_params(task.name, tmp_path), "round": "6"}
+    params.pop("レビュー種別", None)
+    response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task), extra_params=params)
+    assert response["session_id"] == "review"
+    assert "round: 6" in manager.start.await_args.args[1].splitlines()
+
+
+@pytest.mark.asyncio
 async def test_exec_review_public_start_accepts_previous_revision(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

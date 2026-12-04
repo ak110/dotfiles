@@ -27,7 +27,13 @@ def _create_args(repo: pathlib.Path, selected: pathlib.Path) -> tuple[str, ...]:
 def _selection(path: pathlib.Path, *, integrated: bool = True) -> None:
     state = "統合済み" if integrated else "未統合"
     path.write_text(
-        yaml.safe_dump({"レーンの所要時間": [{"レーン": lane, "統合状態": state} for lane in ("lane-01", "lane-02")]}),
+        yaml.safe_dump(
+            {
+                "選定": [],
+                "レーン上限の候補数": 11,
+                "レーン順序": [{"レーン": lane, "統合状態": state} for lane in ("lane-01", "lane-02")],
+            }
+        ),
         encoding="utf-8",
     )
 

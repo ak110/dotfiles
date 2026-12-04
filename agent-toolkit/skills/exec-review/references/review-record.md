@@ -96,7 +96,7 @@ cleanなcommitどうしは`git diff <取得時のHEAD> <レビューHEAD> -- <�
   実行レビューでは、修正前に決めた条件で直ったことを確かめられるよう、`検収:` に全発生条件を覆う確認の入力・操作と合格基準を書く。
   差戻しの `--issue-file` にも置く。
   `担当の記録:` は対象外。
-  2以上のroundでは`区分:`の行（review-standardsのレビュー担当の手順「再レビューの場合」手順5の区分）も置く。
+  2以上のroundでは、既存の表を引き継ぐ初回でも、同じ表の前のroundとの関係をreview-standardsのレビュー担当の手順「再レビューの場合」手順5で照合し、`区分:`の行を置く。
 - 指摘1件は`atk review-table add <表の絶対パス> --round <round> --track exec-review --location-file <指摘箇所PATH> --issue-file <指摘内容PATH>`で登録する。
   `--level`は旧利用側との互換入力であり、通常の登録では省く。
 - 同じラウンドで確定した複数の指摘は`atk review-table add <表の絶対パス> --round <round> --track exec-review --items-file <JSONの絶対パス>`で一括して登録する。

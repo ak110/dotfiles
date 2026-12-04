@@ -69,6 +69,7 @@
 6. 依頼文を`agent-toolkit:delegate/references/delegation-prompt.md`の「委譲プロンプトの構成」で組み、入れる要素を同書「入力の適格性と追送」で選ぶ。
    役割文書を持つ委譲は本書「`<役割名>.parent.md`を持つ委譲の起動」に従う。
 7. 引数、省略時の値、応答の項目を、起動の直前にMCPツールのスキーマで確かめ、`start`を1回発行する。
+   Claude Codeでは`agent-toolkit:host-claude-code`「ツールの入出力」の、hookが入力を書き換える呼び出しの扱いに従う。
    Codexで新規起動する場合は、ここで決めた引数をhost-codexの非同期受付（`start_submit`と`start_status`）へ渡す。
    返った`session_id`と`handoff_record_path`を保持し、待機と回収へ進む。
 

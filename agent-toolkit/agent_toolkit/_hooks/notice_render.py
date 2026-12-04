@@ -773,8 +773,11 @@ def queued_task_results(*, items: Sequence[tuple[str, str | None]], agent_tasks:
     )
 
 
-def permission_denial(*, main_agent: bool) -> NoticeText:
-    guidance = (
-        templates.ASSEMBLY["PERMISSION_DENIAL_GUIDANCE"] if main_agent else templates.ASSEMBLY["PERMISSION_DENIAL_GUIDANCE_2"]
-    )
+def permission_denial(*, main_agent: bool, review_cancelled: bool = False) -> NoticeText:
+    if review_cancelled:
+        return NoticeText(
+            templates.ASSEMBLY["PERMISSION_DENIAL_CANCELLED_BODY"],
+            templates._PERMISSION_DENIAL_COMMON + templates.ASSEMBLY["PERMISSION_DENIAL_CANCELLED_GUIDANCE"],
+        )
+    guidance = templates.ASSEMBLY["PERMISSION_DENIAL_GUIDANCE" if main_agent else "PERMISSION_DENIAL_GUIDANCE_2"]
     return NoticeText(templates.ASSEMBLY["PERMISSION_DENIAL_BODY"], templates._PERMISSION_DENIAL_COMMON + guidance)

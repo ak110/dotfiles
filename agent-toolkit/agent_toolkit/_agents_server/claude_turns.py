@@ -113,16 +113,21 @@ class ClaudeTurns(ClaudeRuntime):
             # killの所有者がCLIの終了を確認してから公開する。後着の失敗結果を回復の契機へ戻さない。
             session.hold_result(turn_state.InterruptedWait({**result, "status": "interrupted"}))
             return
-        if (
-            result["status"] == "failed"
-            and session.usage_limit is not None
-            and session.usage_limit.status == "rejected"
-            and isinstance(result["error"], dict)
-            and result["error"].get("apiErrorStatus") == 429
-            and (changed := await configured_model.changed_model_error(session)) is not None
-        ):
-            self._finalize_turn(session, {**result, "error": changed})
-            return
+        if result["status"] == "failed" and isinstance(result["error"], dict) and result["error"].get("apiErrorStatus") == 429:
+            limit = session.usage_limit
+            model_checked = limit is not None and limit.status == "rejected"
+            changed = await configured_model.changed_model_error(session) if model_checked else None
+            if session.claude_connection == "subscription" and "credits" in session.claude_connection_failures:
+                _LOG.info(
+                    "credits切替後のClaude 429終了通知: session_id=%s turn=%s model_checked=%s model_changed=%s",
+                    session.session_id,
+                    session.turn_seq,
+                    model_checked,
+                    changed is not None,
+                )
+            if changed is not None:
+                self._finalize_turn(session, {**result, "error": changed})
+                return
         if session.claude_api_resume_pending:
             if result["status"] == "completed":
                 session.api_error = None

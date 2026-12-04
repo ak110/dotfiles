@@ -1,6 +1,6 @@
-"""作業を終えるClaude CodeとCodexの本文を共通の言語判定へ渡す。  pyfltr: allow-comment
+"""作業を終える本文を共通の言語判定へ渡す。  pyfltr: allow-comment
 
-Claude Codeでは既存の非同期待機が残るStopを除き、途中待機の書き直しを求めない。
+Claude Codeでは非同期待機中も判定し、本文の書き直しを求めずに次の応答時に用いる助言を保存する。
 
 委譲先での実行可否: 内部返却の言語判定は行わない。
 
@@ -12,14 +12,23 @@ from agent_toolkit._common import response_language_check
 from agent_toolkit._common.response_language_check import CheckOutcome, check_text
 from agent_toolkit._hooks.agent_id import is_main_agent_context
 from agent_toolkit._hooks.notice import formatter
-lazy from agent_toolkit._common.session_state import read_state
+lazy from agent_toolkit._common.session_state import read_state, update_state
+lazy from agent_toolkit._hooks import deferred_stop_notices
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work
 lazy from agent_toolkit._hooks.delivered_repost_gate import current_turn_delivery
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._hooks.notice_render import language_completion
 lazy from agent_toolkit._hooks.notice_text import LANGUAGE_FINAL_REPLY
 
 _notice = formatter("response-language")
+
+
+def deferred_language_notice(payload: dict) -> str | None:
+    if deferred_stop_notices.take(payload, "language"):
+        body = "\n".join(filter(None, (LANGUAGE_FINAL_REPLY.body, LANGUAGE_FINAL_REPLY.fix)))
+        return llm_notice(body, "response-language-followup", tag="warn")
+    return None
 
 
 def evaluate(payload_text: str) -> tuple[str, str]:
@@ -41,6 +50,8 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         transcript = payload.get("transcript_path")
         session = payload.get("session_id")
         session_id = session if isinstance(session, str) else ""
+        if session_id:
+            update_state(session_id, lambda state: deferred_stop_notices.remember(state, "language", "pending"))
         if is_pending_async_work(
             transcript if isinstance(transcript, str) else "",
             session_id,

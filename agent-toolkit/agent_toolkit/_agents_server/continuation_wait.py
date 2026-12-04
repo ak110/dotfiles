@@ -33,6 +33,11 @@ def _current_waiting_response(
 
 
 def continuation_wait_seconds(session_id: str, *, state_root: pathlib.Path | None = None) -> int | None:
+    snapshot = continuation_wait_snapshot(session_id, state_root=state_root)
+    return snapshot[1] if snapshot is not None else None
+
+
+def continuation_wait_snapshot(session_id: str, *, state_root: pathlib.Path | None = None) -> tuple[int, int] | None:
     current = _current_waiting_response(session_id, state_root)
     if current is None:
         return None
@@ -54,7 +59,8 @@ def continuation_wait_seconds(session_id: str, *, state_root: pathlib.Path | Non
             waiting = len(lines) > 1 and lines[1].startswith("続行できない理由: ")
         case _:
             waiting = False
-    return result_projection.elapsed_seconds(info.session_updated_at) if waiting else None
+    seconds = result_projection.elapsed_seconds(info.session_updated_at) if waiting else None
+    return (info.turn_seq, seconds) if seconds is not None else None
 
 
 def continuation_notices(
