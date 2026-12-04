@@ -407,9 +407,25 @@ def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_process
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIXの長すぎるパス要素を実際に解決する")
 @pytest.mark.parametrize(
-    "reference", ["outside", "inside", "other-argument", "normal-argument", "direct", "cwd", "later-statement", "redirection"]
+    ("reference", "recheck"),
+    [
+        ("outside", False),
+        ("inside", False),
+        ("other-argument", False),
+        ("normal-argument", False),
+        ("direct", False),
+        ("cwd", False),
+        ("later-statement", False),
+        ("redirection", False),
+        ("outside", True),
+        ("later-statement", True),
+        ("direct", True),
+        ("unknown", False),
+    ],
 )
-def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(repo, scan_processes, monkeypatch, reference):
+def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
+    repo, scan_processes, monkeypatch, reference, recheck
+):
     trial = trial_worktree.create(repo, _target(), branch=True)
     directory = trial.path if reference == "inside" else repo
     body = str(directory / ("x" * 5410))
@@ -424,6 +440,8 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(re
         argv[2] += f"\ncat '{trial.path / 'tracked.txt'}'"
     elif reference == "redirection":
         argv[2] += f"\n: > '{trial.path / 'tracked.txt'}'"
+    elif reference == "unknown":
+        argv[2] += '\ncat "$TARGET"'
     observed = SimpleNamespace(
         pid=-41,
         info={"username": psutil.Process().username()},
@@ -431,10 +449,27 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(re
         cmdline=lambda: argv,
     )
     monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
-    monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((observed,)))
+    iterations = 0
+
+    def processes(_attrs):
+        nonlocal iterations
+        iterations += 1
+        if recheck and iterations == 1:
+            owner = SimpleNamespace(
+                pid=os.getpid(),
+                info=observed.info,
+                cwd=lambda: str(repo),
+                cmdline=lambda: [str(trial.path)],
+            )
+            return iter((owner,))
+        return iter((observed,))
+
+    monkeypatch.setattr(psutil, "process_iter", processes)
 
     result = trial_worktree.finish(trial.id)
 
+    if recheck:
+        assert iterations > 1
     if reference == "outside":
         assert result == trial_worktree.Result(trial.path, True)
         _assert_removed(repo, trial)
@@ -442,6 +477,7 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(re
         assert not result.removed
         expected = {
             "normal-argument": "確認できないため、回収を保留した（pid=-41）",
+            "unknown": "確認できないため、回収を保留した（pid=-41）",
             "cwd": "使用中: pid=-41",
         }.get(reference, "資源を参照中: pid=-41")
         assert expected in result.reason
