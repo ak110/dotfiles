@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import contextvars
+import os
 import time
 
 import pytest
 
-from agent_toolkit._agents_server import backends, manager_start
+from agent_toolkit._agents_server import api_credits, backends, manager_start
+from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._atk import config as atk_config
-from agent_toolkit._atk import usage_refresh
-from agent_toolkit._common import usage_settings
+from agent_toolkit._common import runtime_environment, usage_settings
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -79,13 +80,50 @@ def test_claude_weekly_quota_guard_respects_90_percent_margin_and_toggle_and_exp
 
 def test_claude_weekly_quota_guard_allows_credits_and_safe_or_unobserved_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
-
     _record_claude_weekly(monkeypatch, percent=20.0, remaining_seconds=2 * 86400)
     manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
 
     _record_claude_weekly(monkeypatch, percent=95.0, remaining_seconds=4 * 86400)
     atk_config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n"})
     manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+
+
+def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _record_claude_weekly(monkeypatch, percent=20.0, remaining_seconds=86400, five_hour_percent=100)
+    credit_file = tmp_path / "credit.env"
+    credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
+
+    def choices(*_args, **_kwargs):
+        return claude_connection.Candidates(
+            (claude_connection.Connection("credits", str(credit_file)), claude_connection.Connection("subscription"))
+        )
+
+    monkeypatch.setattr(claude_connection, "candidates", choices)
+    monkeypatch.setattr(claude_connection, "managed", lambda: True)
+    now = 1000.0
+    monkeypatch.setattr(api_credits.time, "monotonic", lambda: now)
+    api_credits.clear()
+    try:
+        first = runtime_environment.CallerContext(os.environ.copy(), tmp_path)
+        other = runtime_environment.CallerContext(os.environ.copy(), tmp_path)
+        with runtime_environment.bind(first):
+            manager_start._check_claude_quota("execute")
+            source = api_credits.credit_source(str(credit_file))
+            assert source is not None
+            api_credits.record_shortage("claude", source=source)
+        with runtime_environment.bind(other):
+            assert not api_credits.shortage_active("claude")
+            with pytest.raises(backends.StartCandidateUnavailable, match="Claude5時間枠の保護により"):
+                manager_start._check_claude_quota("execute")
+            now += api_credits.CREDIT_SHORTAGE_TTL_SECONDS
+            manager_start._check_claude_quota("execute")
+        credit_file.write_text("ANTHROPIC_API_KEY=updated-credits-test\n", encoding="utf-8")
+        with runtime_environment.bind(first):
+            api_credits.record_shortage("claude", source=source)
+        with runtime_environment.bind(other):
+            manager_start._check_claude_quota("execute")
+    finally:
+        api_credits.clear()
 
 
 @pytest.mark.parametrize(("earlier", "latest", "blocked"), [(30, 50, True), (45, 50, False), (40, 50, False)])

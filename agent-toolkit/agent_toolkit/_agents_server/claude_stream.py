@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from agent_toolkit._agents_server import (
+    api_credits,
     claude_retry_record,
     claude_settings,
     configured_model,
@@ -58,15 +59,38 @@ async def _raise_changed_model(session: SessionState, status: object) -> None:
         and session.usage_limit.status == "rejected"
         and (changed := await configured_model.changed_model_error(session)) is not None
     ):
+        _LOG.info("Claude 429でモデル変更を採用: session_id=%s turn=%s", session.session_id, session.turn_seq)
         raise configured_model.ConfiguredModelChanged(changed)
 
 
 async def _apply_api_retry(session: SessionState, data: dict[str, Any], started_at: str) -> None:
     """SDK通知に無い利用枠を同じ試行の記録から補い、再試行の状態を更新する。"""
+    matched = "event"
     if session.usage_limit is None or not session.usage_limit.is_wait_target:
         limit = await run_file_operation(claude_retry_record.retry_usage_limit, session.session_id, data, started_at=started_at)
+        matched = "matched" if limit is not None else "no_match"
         if limit is not None:
             session.usage_limit = limit
+    if (
+        data.get("error_status") == 429
+        and session.claude_connection == "subscription"
+        and "credits" in session.claude_connection_failures
+        and (session.api_error is None or session.api_error.get("attempt") != data.get("attempt"))
+    ):
+        attempt, max_retries, delay = (
+            value if type(value) is int else None for value in map(data.get, ("attempt", "max_retries", "retry_delay_ms"))
+        )
+        _LOG.info(
+            "credits切替後のClaude 429: session_id=%s turn=%s attempt=%s max_retries=%s retry_delay_ms=%s "
+            "record_after=%s match=%s",
+            session.session_id,
+            session.turn_seq,
+            attempt,
+            max_retries,
+            delay,
+            started_at,
+            matched,
+        )
     await _raise_changed_model(session, data.get("error_status"))
     recover_api_retry(session, data)
 
@@ -156,6 +180,7 @@ class ClaudeStream(ClaudeTurns):
         result_contract_recovery_consumed: bool = False,
         existing_session: SessionState | None = None,
         adopted_client: SdkResource | None = None,
+        credit_source: api_credits.CreditSource | None = None,
     ) -> None:
         client: Any = None
         proxy_created = False
@@ -203,6 +228,7 @@ class ClaudeStream(ClaudeTurns):
             )
             session.claude_connection = connection_kind
             session.claude_api_env_file = api_env_file
+            session.claude_credit_source = credit_source
 
             self.sessions[session_id] = session
             session.claude_mcp_diagnostics = ()
