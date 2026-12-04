@@ -80,6 +80,7 @@ class _Runner:
         self.waiter = sessions.Waiter(directory / "wait.log")
         self.cursor_path = directory / "cursor.json"
         self.seen_reports: set[str] = set()
+        self.sessions_checked_at = 0.0
 
     def heartbeat(self, cycle_at: float | None) -> None:
         loop_store.write_heartbeat(
@@ -150,6 +151,11 @@ class _Runner:
                 self.store.record(key, body, at=now)
         for key, body in ends:
             self.store.record(key, body, at=now)
+        if now - self.sessions_checked_at >= CYCLE_SECONDS:
+            # 待機の子が終わった時と観測の周期ごとに、会話ごと消えた担当を探す。  # pyfltr: allow-comment
+            for key, body in sessions.gone(self.store.state, now):
+                self.store.record(key, body, at=now)
+            self.sessions_checked_at = now
         if latest != cursor:
             atomic_write(self.cursor_path, json.dumps({"seq": latest}))
 
@@ -180,6 +186,7 @@ class _Runner:
         state = self.store.state
         wanted = any(lane.session_id for lane in state.lanes.values())
         if self.waiter.poll(state.scheduler_id, wanted):
+            self.sessions_checked_at = 0.0
             return True
         if judgment_runs.any_finished(state):
             return True

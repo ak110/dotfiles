@@ -21,6 +21,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.loop import judgments
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._git import command as git_command
 
 REPORTS = "reports"
 _REQUIRED = {
@@ -43,7 +44,7 @@ def read_record(record_path: pathlib.Path) -> dict[str, Any]:
 
 
 def _git(repo: str, *argv: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", "-C", repo, *argv], capture_output=True, text=True, encoding="utf-8", check=False)
+    return git_command.run(list(argv), repo, capture_output=True, text=True)
 
 
 def facts(record: dict[str, Any], report: m.LaneReport) -> m.ReportFacts:

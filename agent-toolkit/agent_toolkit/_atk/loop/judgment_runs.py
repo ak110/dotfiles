@@ -26,6 +26,7 @@ from agent_toolkit._atk.loop import judgments, lanes
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop.store import Store
 from agent_toolkit._common import plugin_environment, process_tree, skill_modes, windows_job
+from agent_toolkit._git import command as git_command
 from agent_toolkit._plan.locations import private_notes_root
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -191,12 +192,6 @@ def _diff_stat(lane: m.Lane, report: m.LaneReport) -> str:
         record = lanes.read_record(lane)
     except (OSError, ValueError) as error:
         return f"差分の統計を取れない: {error}"
-    result = subprocess.run(
-        ["git", "-C", record["repo"], "diff", "--stat", record.get("initial_head") or record["base_branch"], report.head],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
+    base = record.get("initial_head") or record["base_branch"]
+    result = git_command.run(["diff", "--stat", base, report.head], record["repo"], capture_output=True, text=True)
     return (result.stdout if result.returncode == 0 else result.stderr).strip()[-4000:]

@@ -6,35 +6,27 @@ atkの操作はスケジューラーと同じ配布物のコードで動かす�
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import json
 import os
 import pathlib
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
 from typing import Any
 
+from agent_toolkit._atk import orchestrator
 from agent_toolkit._common import process_tree
+from agent_toolkit._common.runtime_environment import CallerContext
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
-# 会話・委譲・判断の印。スケジューラーを起動した端末やテストの環境から子へ漏らさない。  # pyfltr: allow-comment
-_MARKERS = (
-    "CLAUDE",
-    "CODEX_",
-    "AI_AGENT",
-    "ANTIGRAVITY_",
-    "AGENT_TOOLKIT_OWNER",
-    "AGENT_TOOLKIT_DELEGATED",
-    "AGENT_TOOLKIT_RUN_SKILL",
-    "AGENT_TOOLKIT_HANDOFF",
-    "AGENT_TOOLKIT_PROCESS_LOOP",
-    "AGENT_TOOLKIT_LOOP_JUDGMENT",
-)
 
 
 def environment(session_id: str | None) -> dict[str, str]:
-    env = {key: value for key, value in os.environ.items() if not key.startswith(_MARKERS)}
+    # 起動した端末の会話・委譲の印を子へ漏らさず、呼出元の会話はスケジューラーの会話IDにする。  # pyfltr: allow-comment
+    env = orchestrator.child_env()
     env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(PLUGIN_ROOT), os.environ.get("PYTHONPATH"))))
     if session_id:
         env[SESSION_ENV] = session_id
@@ -72,3 +64,34 @@ def json_output(result: subprocess.CompletedProcess[str]) -> Any:
 
 def tail(result: subprocess.CompletedProcess[str], limit: int = 600) -> str:
     return f"終了{result.returncode}: " + (result.stderr.strip() or result.stdout.strip())[-limit:]
+
+
+@dataclasses.dataclass(frozen=True)
+class AgentsServer:
+    """agents_serverの層の部品。`_atk`からimportできないため、起動層（`atk.py`）が渡す。  pyfltr: allow-comment"""
+
+    ensure: Callable[[CallerContext], object]
+    journal: Callable[[str], Iterable[dict[str, Any]]]
+
+
+_server: AgentsServer | None = None
+
+
+@contextlib.contextmanager
+def bind_agents_server(server: AgentsServer) -> Generator[None]:
+    global _server  # noqa: PLW0603  # pylint: disable=global-statement
+    previous, _server = _server, server
+    try:
+        yield
+    finally:
+        _server = previous
+
+
+def agents_server() -> AgentsServer:
+    if _server is None:
+        raise RuntimeError("agents_serverの部品が渡されていない（atk wi process-loop runから起動する）")
+    return _server
+
+
+def ensure_service(session_id: str) -> None:
+    agents_server().ensure(CallerContext(environment(session_id), pathlib.Path.cwd()))

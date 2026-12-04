@@ -19,7 +19,7 @@ from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.loop import children
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
-from agent_toolkit._common import runtime_environment
+from agent_toolkit._git import command as git_command
 
 Outcome = tuple[bool, str]
 _DIRECT_VERBS = ("実装開始", "統合許可")
@@ -118,43 +118,45 @@ def _create(lane: m.Lane, session: str) -> Outcome:
 
 
 def _current_branch(worktree: pathlib.Path) -> str:
-    return subprocess.run(
-        ["git", "-C", str(worktree), "symbolic-ref", "--short", "HEAD"], capture_output=True, text=True, check=True
+    return git_command.run(
+        ["symbolic-ref", "--short", "HEAD"], worktree, capture_output=True, text=True, check=True
     ).stdout.strip()
 
 
-def _ensure_service(session: str) -> None:
-    from agent_toolkit._agents_server import service_forward  # pylint: disable=import-outside-toplevel
-
-    caller = runtime_environment.CallerContext(children.environment(session), pathlib.Path.cwd())
-    service_forward.ensure_service(caller, children.PLUGIN_ROOT)
-
-
 def _start(lane: m.Lane, effect: m.StartWorker, session: str) -> Outcome:
-    _ensure_service(session)
+    children.ensure_service(session)
     if effect.handoff_from:
-        arguments: dict[str, Any] = {"handoff_from": effect.handoff_from}
-    else:
-        record = read_record(lane)
-        directory = lane_directory(lane.lane_id)
-        contract = directory / "work-contract.md"
-        contract.write_text(_contract(lane), encoding="utf-8")
-        arguments = {
-            "cwd": record["worktree"],
-            "subagent_md_path": "exec",
-            "whole_contract_path": str(contract),
-            "extra_params": {
-                "担当種別": "レーン担当",
-                "書込担当一覧": "[]",
-                "所有登録": record["record_path"],
-                "統合先worktree": record["repo"],
-                "統合先branch": record["base_branch"],
-                "選定結果の出力先ファイル": record["selection_file"],
-                "レーン識別子": lane.lane_id,
-                "環境構築": "レーン担当が実行",
-                "固有指示": instruction(lane.lane_id, record["record_path"]),
-            },
-        }
+        ok, detail = _launch(lane, effect, session, {"handoff_from": effect.handoff_from})
+        if ok or "unknown session" not in detail:
+            return ok, detail
+        # 会話ごと消えた担当（killなど）は引き継げない。作業ツリーを残したまま新しい担当を起動する。  # pyfltr: allow-comment
+    return _launch(lane, effect, session, _fresh(lane))
+
+
+def _fresh(lane: m.Lane) -> dict[str, Any]:
+    record = read_record(lane)
+    directory = lane_directory(lane.lane_id)
+    contract = directory / "work-contract.md"
+    contract.write_text(_contract(lane), encoding="utf-8")
+    return {
+        "cwd": record["worktree"],
+        "subagent_md_path": "exec",
+        "whole_contract_path": str(contract),
+        "extra_params": {
+            "担当種別": "レーン担当",
+            "書込担当一覧": "[]",
+            "所有登録": record["record_path"],
+            "統合先worktree": record["repo"],
+            "統合先branch": record["base_branch"],
+            "選定結果の出力先ファイル": record["selection_file"],
+            "レーン識別子": lane.lane_id,
+            "環境構築": "レーン担当が実行",
+            "固有指示": instruction(lane.lane_id, record["record_path"]),
+        },
+    }
+
+
+def _launch(lane: m.Lane, effect: m.StartWorker, session: str, arguments: dict[str, Any]) -> Outcome:
     path = lane_directory(lane.lane_id) / f"start-{effect.effect_id}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(arguments, ensure_ascii=False), encoding="utf-8")

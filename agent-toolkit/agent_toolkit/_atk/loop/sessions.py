@@ -14,12 +14,14 @@ import subprocess
 import time
 from collections.abc import Iterator
 
-from agent_toolkit._agents_server import wait_journal
 from agent_toolkit._atk.loop import children
 from agent_toolkit._atk.loop import model as m
+from agent_toolkit._common import process_tree
 
-_WRITER = "root.json"
 _RETRY_SECONDS = 30.0
+_UNKNOWN = "unknown session"
+# 止められた（kill）か失敗した会話の状態。続行を送れないので、引き継いで起動し直す。  # pyfltr: allow-comment
+_STOPPED = frozenset({"interrupted", "failed"})
 
 
 class Waiter:
@@ -51,7 +53,7 @@ class Waiter:
 
     def close(self) -> None:
         if self.process is not None and self.process.poll() is None:
-            self.process.terminate()
+            process_tree.stop_owned_process(self.process, context="atk agents waitの子")
 
 
 def read_cursor(path: pathlib.Path) -> int:
@@ -67,7 +69,7 @@ def ended(state: m.LoopState, cursor: int) -> tuple[list[tuple[str, m.LaneSessio
     lanes = {lane.session_id: lane.lane_id for lane in state.lanes.values() if lane.session_id}
     events: list[tuple[str, m.LaneSessionEnded]] = []
     latest = cursor
-    for entry in wait_journal.entries(wait_journal.journal_path(state.scheduler_id, _WRITER)):
+    for entry in children.agents_server().journal(state.scheduler_id):
         seq = entry.get("seq")
         if not isinstance(seq, int) or seq <= cursor:
             continue
@@ -99,3 +101,30 @@ def _timestamp(text: str) -> float:
         return datetime.datetime.fromisoformat(text).timestamp()
     except ValueError:
         return 0.0
+
+
+def gone(state: m.LoopState, now: float) -> list[tuple[str, m.LaneSessionEnded]]:
+    """止められたか消えた担当の会話を、報告の無い終了として返す。  pyfltr: allow-comment
+
+    `atk agents kill`で止めた担当は待機記録に終了の行を残さないので、agents_serverの状態の照会で見つける。
+    """
+    events = []
+    for lane in state.lanes.values():
+        if not lane.session_id or lane.phase not in m.WORKING_PHASES:
+            continue
+        try:
+            result = children.atk(["agents", "show", lane.session_id], session_id=state.scheduler_id, timeout=60)
+        except OSError, subprocess.SubprocessError:
+            continue
+        if result.returncode == 0:
+            try:
+                status = children.json_output(result).get("status")
+            except ValueError:
+                continue
+            if status not in _STOPPED:
+                continue
+        elif _UNKNOWN not in result.stdout + result.stderr:
+            continue
+        ended = m.LaneSessionEnded(lane_id=lane.lane_id, session_id=lane.session_id, terminal=True, ended_at=now)
+        events.append((f"session_gone:{lane.session_id}", ended))
+    return events

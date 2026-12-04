@@ -18,7 +18,9 @@ lazy from agent_toolkit._agents_server import agents_wait as _agents_wait
 lazy from agent_toolkit._agents_server import commands as _agents
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime_version
+lazy from agent_toolkit._agents_server import service_forward as _service_forward
 lazy from agent_toolkit._agents_server import service_migration as _service_migration
+lazy from agent_toolkit._agents_server import wait_journal as _wait_journal
 lazy from agent_toolkit._agents_server.session_listing import serve_agent_listing as _agent_listing  # noqa: E402
 lazy from agent_toolkit._atk import agents_exit_session as _agents_exit_session  # noqa: E402
 lazy from agent_toolkit._atk import cli_support as _cli_support
@@ -41,6 +43,7 @@ lazy from agent_toolkit._atk import usage_refresh as _usage_refresh
 lazy from agent_toolkit._atk import user_events_summary as _user_events_summary  # noqa: E402
 lazy from agent_toolkit._atk import weekly_command as _weekly_cmd
 lazy from agent_toolkit._atk import worktree_stash as _worktree_stash  # noqa: E402
+lazy from agent_toolkit._atk.loop import children as _loop_children
 lazy from agent_toolkit._atk.managed_temp import auto_sweep as _auto_sweep
 lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
@@ -305,6 +308,14 @@ def _dispatch_wi(invocation: _Invocation) -> int:
             args.timeout,
             children_wait=lambda source, deadline: _agents_wait.wait_for_result(interrupt=source, deadline=deadline),
         )
+    if args.wi_subcommand == "process-loop" and args.process_loop_subcommand == "run":
+        # 常駐スケジューラーが使うagents_serverの起動と待機記録も、両方の層をimportできる起動層で渡す。  # pyfltr: allow-comment
+        server = _loop_children.AgentsServer(
+            ensure=lambda caller: _service_forward.ensure_service(caller, _loop_children.PLUGIN_ROOT),
+            journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root, "root.json")),
+        )
+        with _loop_children.bind_agents_server(server):
+            return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)
     if args.wi_subcommand == "process-loop" and args.process_loop_subcommand is None:
         with _process_loop_state_migration.bind_lane_inspector(
             lambda caller, candidates: _service_migration.inspect_lanes(caller, candidates)
