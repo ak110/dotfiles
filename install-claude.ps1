@@ -343,16 +343,25 @@ function Invoke-CodexMarketplaceUpgrade {
     $restored = $false
     try {
         # marketplace upgrade は無効なプラグインのcacheも入れ替える。 pyfltr: allow-comment
-        Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot '' $false
+        # agent-toolkitは更新しないが、導入済みの端末の起動中セッションが旧versionのパスを参照し続けるため同様に守る。
+        $plugins = @('agent-basics', 'agent-toolkit') | ForEach-Object {
+            [pscustomobject]@{
+                Cache = Join-Path (Split-Path -Parent $codexPluginCacheRoot) $_
+                Saved = Join-Path (Split-Path -Parent $savedCacheRoot) $_
+            }
+        }
+        foreach ($p in $plugins) { Restore-CodexPluginCacheSnapshot $p.Cache $p.Saved '' $false }
         $restored = $true
-        Move-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot '' $true
+        foreach ($p in $plugins) { Move-CodexPluginCacheSnapshot $p.Cache $p.Saved '' $true }
         Invoke-RequiredNativeCommand codex @('plugin', 'marketplace', 'upgrade', 'ak110-dotfiles', '--json')
     } finally {
         if ($restored) {
-            try {
-                Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot '' $false
-            } catch {
-                throw "退避先: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"
+            foreach ($p in $plugins) {
+                try {
+                    Restore-CodexPluginCacheSnapshot $p.Cache $p.Saved '' $false
+                } catch {
+                    throw "退避先: $($p.Saved)。$($_.Exception.Message) $savedCacheRetry"
+                }
             }
         }
     }

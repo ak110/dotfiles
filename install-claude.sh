@@ -168,24 +168,48 @@ _prepare_codex_marketplace() {
     CODEX_MARKETPLACE_READY=1
 }
 
-_upgrade_codex_marketplace() {
-    local status=0
-    # marketplace upgrade は無効なプラグインのcacheも入れ替える。 pyfltr: allow-comment
+# marketplace upgrade は同じmarketplaceの全プラグインのcacheを入れ替える。
+# agent-toolkitを導入済みの端末（dotfiles全体を入れた端末）では、起動中のセッションが旧versionのパスを参照し続けるため、
+# このインストーラーが更新しないagent-toolkitのcacheも更新前後で退避・復元する。
+# _restore_codex_plugin_caches・_snapshot_codex_plugin_cachesは大域変数を読むため、関数内のlocalで対象を切り替える。
+_with_codex_marketplace_plugin() {
+    local plugin="$1"
+    local CODEX_PLUGIN_CACHE_ROOT="${CODEX_PLUGIN_CACHE_ROOT%/*}/$plugin"
+    local CODEX_SAVED_ROOT="${CODEX_SAVED_ROOT%/*}/$plugin"
+    shift
+    "$@"
+}
+
+_with_each_codex_marketplace_plugin() {
+    local plugin status=0
+    for plugin in agent-basics agent-toolkit; do
+        _with_codex_marketplace_plugin "$plugin" "$@" || status=1
+    done
+    return "$status"
+}
+
+_restore_marketplace_plugin_cache() {
     if ! _restore_codex_plugin_caches "$CODEX_SAVED_ROOT" "" 0; then
         echo "$CODEX_SAVED_CACHE_RETRY 退避先: $CODEX_SAVED_ROOT" >&2
         return 1
     fi
+}
+
+_snapshot_marketplace_plugin_cache() {
     if ! _snapshot_codex_plugin_caches "$CODEX_SAVED_ROOT" "" 1; then
         echo "マーケットプレイス更新前の旧cacheを退避できませんでした: $CODEX_SAVED_ROOT" >&2
-        status=1
+        return 1
     fi
+}
+
+_upgrade_codex_marketplace() {
+    local status=0
+    _with_each_codex_marketplace_plugin _restore_marketplace_plugin_cache || return 1
+    _with_each_codex_marketplace_plugin _snapshot_marketplace_plugin_cache || status=1
     if [ "$status" -eq 0 ]; then
         codex plugin marketplace upgrade ak110-dotfiles --json >/dev/null || status=$?
     fi
-    if ! _restore_codex_plugin_caches "$CODEX_SAVED_ROOT" "" 0; then
-        echo "$CODEX_SAVED_CACHE_RETRY 退避先: $CODEX_SAVED_ROOT" >&2
-        status=1
-    fi
+    _with_each_codex_marketplace_plugin _restore_marketplace_plugin_cache || status=1
     return "$status"
 }
 

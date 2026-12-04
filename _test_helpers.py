@@ -74,7 +74,7 @@ if [ "$command_name $*" = "codex plugin marketplace list --json" ]; then
 fi
 if [ "$command_name $*" = "codex plugin marketplace upgrade ak110-dotfiles --json" ] &&
     [ -n "${CODEX_STUB_MARKETPLACE_REPLACES_CACHE:-}" ]; then
-    rm -rf "$CODEX_PLUGIN_CACHE_ROOT"
+    rm -rf "$CODEX_PLUGIN_CACHE_ROOT" "${CODEX_PLUGIN_CACHE_ROOT%/*}/agent-toolkit"
     exit 0
 fi
 if [ "$command_name $*" = "codex plugin add agent-basics@ak110-dotfiles --json" ]; then

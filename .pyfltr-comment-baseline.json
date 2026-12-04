@@ -10044,6 +10044,7 @@
     "Claude Code クラウドは install-claude-cloud.sh、claude.ai・Cowork は公開 marketplace を使う。": 1,
     "Windows PowerShell 5.1では、Stopのまま標準エラーを`2>&1`で受けると最初の1行が終了エラーになり、": 1,
     "agent-toolkit はローカルでは dotfiles と一緒に使う前提のため、このスクリプトでは導入しない。": 1,
+    "agent-toolkitは更新しないが、導入済みの端末の起動中セッションが旧versionのパスを参照し続けるため同様に守る。": 1,
     "cacheが別ボリュームへのリンクやjunctionの配下にあると移動できないため、": 1,
     "cmd からの使い方 (Claude Code、Codex をインストールしたあとで実行する):": 1,
     "dotfilesのpost-applyはローカルの作業ツリーをmarketplaceとして登録し、そのバージョンを期待値にする。": 1,
@@ -10076,10 +10077,14 @@
   "install-claude.sh": {
     "": 3,
     "Claude Code クラウドは install-claude-cloud.sh、claude.ai・Cowork は公開 marketplace を使う。": 1,
+    "_restore_codex_plugin_caches・_snapshot_codex_plugin_cachesは大域変数を読むため、関数内のlocalで対象を切り替える。": 1,
     "agent-toolkit はローカルでは dotfiles と一緒に使う前提のため、このスクリプトでは導入しない。": 1,
+    "agent-toolkitを導入済みの端末（dotfiles全体を入れた端末）では、起動中のセッションが旧versionのパスを参照し続けるため、": 1,
     "curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude.sh | bash -s -- --basics-only": 1,
     "dotfilesのpost-applyはローカルの作業ツリーをmarketplaceとして登録し、そのバージョンを期待値にする。": 1,
     "install-claude.sh - dotfiles 全体を導入できない環境へ agent-basics を導入・更新する。": 1,
+    "marketplace upgrade は同じmarketplaceの全プラグインのcacheを入れ替える。": 1,
+    "このインストーラーが更新しないagent-toolkitのcacheも更新前後で退避・復元する。": 1,
     "そのため `--basics-only` が必須であり、無しで呼ぶと何も変更せず終了コード2で終わる。": 1,
     "キャッシュの置き換えに失敗した場合は印を残し、次回の実行も途中まで消えた元のパスより退避した内容を優先する。": 1,
     "テスト時は DOTFILES_RAW_BASE_URL 環境変数でリポジトリのファイルの取得元を差し替え可能。": 1,
@@ -10159,6 +10164,7 @@
     "plugin addが旧cacheを削除して失敗した場合は、更新前の全versionを復旧する。": 1,
     "plugin状態の不正応答で失敗し、更新を開始しない共通契約を確認する。": 1,
     "使用の終了に当たる。複製が権限を引き継ぐ実装では退避した側の削除も失敗するため、退避した側も戻す。": 1,
+    "共有のmarketplace updateが入れ替える、このインストーラーが更新しないagent-toolkitのcacheも残る。": 1,
     "同version再実行でも廃止した互換台帳を新設しない。": 1,
     "更新と復元を失敗させ、全退避bytesと失敗理由・保存先・次の操作を保持し、次回の実行で戻す。": 1,
     "更新時は全ての通常versionディレクトリを保持し、互換リンクは復元しない。 Codexのpluginsが別ボリュームへのリンクの配下にあり、退避先との間で名前の変更による移動ができない構成も含む。": 1,
@@ -11491,12 +11497,12 @@
   },
   "pytools/_internal/remove_legacy_codex_mcp_from_claude.py": {
     "User scope設定のcodex定義を読み取る。": 1,
-    "完全一致するUser scope旧定義だけを`claude mcp remove --scope user`で削除する。 設定を読めない場合も何もせずに終える。post-applyは他のステップを続ける必要があり、 判定できない設定で失敗させる単体インストーラー（fail-closed）とは扱いを分ける。": 1,
+    "完全一致するUser scope旧定義だけを`claude mcp remove --scope user`で削除する。 設定を読めない場合も何もせずに終える。post-applyは他のステップを続ける必要があるため、 判定できない設定では失敗させない。": 1,
     "旧Codex User scope MCP登録を明示的な導入経路から移行する。": 1,
     "過去installerが生成した完全一致の定義であるかを返す。 受理するフィールドの集合は移行元の実生成物を基準とする。旧installerが使う `claude mcp add`は`-e`を指定しない場合も`env`を空dictとして書き込むため、 値を持たない`env`だけを受理し、値を持つ`env`はユーザーが加えた設定として保持する。 判定ケースは`legacy_codex_mcp_cases.json`にあり、同じケースでテストする。": 1
   },
   "pytools/_internal/remove_legacy_codex_mcp_from_claude_test.py": {
-    "単体インストーラー2本と共有する旧Codex MCP定義の判定ケースを返す。": 1,
+    "旧Codex MCP定義の判定ケース表（legacy_codex_mcp_cases.json）をpytestのパラメータへ読み込む。": 1,
     "旧Codex User scope MCP移行のテスト。": 1,
     "旧installerの`claude mcp add`が生成する形をそのまま入力にする。": 1
   },

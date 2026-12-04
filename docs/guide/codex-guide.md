@@ -2,11 +2,12 @@
 
 モデルと接続の設定は、`atk serve`の「設定」からも変更できる。
 
-Codexはagent-toolkitの標準構成に含まれ、単体インストーラーがCodexプラグインと共有スキルを設定する。
+Codexはagent-toolkitの標準構成に含まれる。
+ローカル端末ではdotfiles全体（`update-dotfiles`）がCodexプラグインと共有スキルを設定し、単体インストーラーが設定するのはagent-basicsだけである。
 概要と導入・初回確認は[agent-toolkitのREADME](../../agent-toolkit/README.md)、共通の詳細操作は[agent-toolkit利用ガイド](claude-code-guide.md)を参照。
 本書はCodexに固有の操作と注意をまとめる。
 
-単体インストーラーは既存の`~/.codex/AGENTS.md`を保護するため、dotfiles固有のグローバル`AGENTS.md`と共有リンクを配置しない。
+単体インストーラー（agent-basicsだけを導入する）は既存の`~/.codex/AGENTS.md`を保護するため、dotfiles固有のグローバル`AGENTS.md`と共有リンクを配置しない。
 dotfilesユーザーは`update-dotfiles`または`chezmoi apply`で、Codex向け`AGENTS.md`（dotfilesの個人用の規範）、スキルのリンク、プラグインをまとめて設定する。
 配布される構成と規範の届け方は[architecture-agents-codex.md](../development/architecture-agents-codex.md#codex向けの配布構成)を参照。
 

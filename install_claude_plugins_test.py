@@ -21,6 +21,9 @@ def test_preserves_disabled_codex_plugin(kind: str, tmp_path: pathlib.Path, raw_
     old = home / ".codex/plugins/cache/ak110-dotfiles/agent-basics/0.9.0/marker"
     old.parent.mkdir(parents=True)
     old.write_text("disabled cache", encoding="utf-8")
+    toolkit_old = home / ".codex/plugins/cache/ak110-dotfiles/agent-toolkit/0.9.0/marker"
+    toolkit_old.parent.mkdir(parents=True)
+    toolkit_old.write_text("toolkit cache", encoding="utf-8")
     stub_bin, stub_log = make_command_stubs(tmp_path)
 
     result = run_installer(
@@ -37,6 +40,9 @@ def test_preserves_disabled_codex_plugin(kind: str, tmp_path: pathlib.Path, raw_
     assert lines.count("codex plugin marketplace upgrade ak110-dotfiles --json") == 1
     assert "codex plugin add agent-basics@ak110-dotfiles --json" not in lines
     assert old.read_text(encoding="utf-8") == "disabled cache"
+    # 共有のmarketplace updateが入れ替える、このインストーラーが更新しないagent-toolkitのcacheも残る。
+    assert toolkit_old.read_text(encoding="utf-8") == "toolkit cache"
+    assert not (home / ".codex/.dotfiles-plugin-cache-saved").exists()
     assert "Codex側のagent-basics は無効に設定されているため、更新しません。" in result.stdout
 
 

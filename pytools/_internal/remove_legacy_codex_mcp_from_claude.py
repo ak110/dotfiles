@@ -58,8 +58,8 @@ def is_legacy_definition(value: object) -> bool:
 def run() -> post_apply_outcome.PostApplyOutcome:
     """完全一致するUser scope旧定義だけを`claude mcp remove --scope user`で削除する。
 
-    設定を読めない場合も何もせずに終える。post-applyは他のステップを続ける必要があり、
-    判定できない設定で失敗させる単体インストーラー（fail-closed）とは扱いを分ける。
+    設定を読めない場合も何もせずに終える。post-applyは他のステップを続ける必要があるため、
+    判定できない設定では失敗させない。
     """
     if common.resolve_executable("claude", preferred_directories=(Path.home() / ".local" / "bin",)) is None:
         logger.info(
