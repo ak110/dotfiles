@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import collections
 import datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from agent_toolkit._common.session_conversation_rows import (
     ConversationRow as _ConversationRow,
@@ -45,18 +45,38 @@ def _omission_row(rows: list[_ConversationRow]) -> str:
     first = rows[0].locator
     last = rows[-1].locator
     span = first if first == last else f"{first}〜{last}"
-    return f"- （省略: {len(rows)}行、記録位置{span}。詳細は記録位置から取得する）"
+    counts = "、".join(f"{label}{count}件" for label, count in sorted(collections.Counter(row.kind for row in rows).items()))
+    return f"- （省略: {len(rows)}行〔{counts}〕、記録位置{span}。詳細は記録位置から取得する）"
 
 
-def _rows_cost(rows: list[tuple[str, str]]) -> int:
+class _SelectedRow(NamedTuple):
+    prefix: str
+    text: str
+    full: bool = False
+
+
+def _display_row(row: _ConversationRow) -> _SelectedRow:
+    return _SelectedRow(row.prefix, row.text, row.kind in {"ユーザー", "アシスタント"})
+
+
+def _rows_cost(rows: list[_SelectedRow]) -> int:
     """固定部と、本文を持つ行へ予約する抜粋の最小量を合わせたUTF-8バイト数を返す。"""
-    return sum(len(prefix.encode("utf-8")) + 1 + (_CONVERSATION_EXCERPT_MIN_BYTES if text else 0) for prefix, text in rows)
+    return sum(
+        len(prefix.encode("utf-8"))
+        + 1
+        + (len(text.encode("utf-8")) if full else _CONVERSATION_EXCERPT_MIN_BYTES if text else 0)
+        for prefix, text, full in rows
+    )
 
 
-def _select_rows(rows: list[_ConversationRow], budget: int) -> list[tuple[str, str]]:
+def _select_rows(rows: list[_ConversationRow], budget: int) -> list[_SelectedRow]:
     by_rank: dict[int, list[int]] = collections.defaultdict(list)
+    mandatory = []
     for position, row in enumerate(rows):
-        by_rank[row.rank].append(position)
+        if _display_row(row).full:
+            mandatory.append(position)
+        else:
+            by_rank[row.rank].append(position)
 
     def chosen(count: int) -> list[int]:
         picked: list[int] = []
@@ -65,27 +85,24 @@ def _select_rows(rows: list[_ConversationRow], budget: int) -> list[tuple[str, s
             if remaining <= 0:
                 break
             picked.extend(_spread(by_rank[rank], remaining))
-        return sorted(picked)
+        return sorted([*mandatory, *picked])
 
-    def render(selected: list[int]) -> list[tuple[str, str]]:
-        lines: list[tuple[str, str]] = []
+    def render(selected: list[int]) -> list[_SelectedRow]:
+        lines: list[_SelectedRow] = []
         previous = -1
         for position in selected:
             if position - previous > 1:
-                lines.append((_omission_row(rows[previous + 1 : position]), ""))
-            lines.append((rows[position].prefix, rows[position].text))
+                lines.append(_SelectedRow(_omission_row(rows[previous + 1 : position]), ""))
+            lines.append(_display_row(rows[position]))
             previous = position
         if previous < len(rows) - 1:
-            lines.append((_omission_row(rows[previous + 1 :]), ""))
+            lines.append(_SelectedRow(_omission_row(rows[previous + 1 :]), ""))
         return lines
 
-    def size(lines: list[tuple[str, str]]) -> int:
-        return _rows_cost(lines)
-
-    low, high = 0, len(rows)
+    low, high = 0, len(rows) - len(mandatory)
     while low < high:
         middle = (low + high + 1) // 2
-        if size(render(chosen(middle))) <= budget:
+        if _rows_cost(render(chosen(middle))) <= budget:
             low = middle
         else:
             high = middle - 1
@@ -117,7 +134,6 @@ def _merge_by_time(groups: list[list[_ConversationRow]]) -> list[_ConversationRo
 
 
 def _conversation_document(events: list[dict[str, Any]], detail_command: str, main_record: str | None) -> str:
-    events, _ = compact_assistant_reports(events)
     by_record: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
     for event in events:
         if event.get("kind") != "record-provenance":
@@ -130,8 +146,8 @@ def _conversation_document(events: list[dict[str, Any]], detail_command: str, ma
         "セッション全体の目的、判断、主要な操作、分担、待機、再読、失敗と手戻りを、"
         "1エージェントが一続きで見直すための概要である。メインの発話・操作と、委譲先への依頼・最終観測発話を時刻順に並べる。"
         "委譲元の依頼本文の抜粋を含み、機械生成の内包資料と結果本文は除く。"
-        "表示予算を超える会話では、ツール呼出しを区間ごとの操作要約へ集約し、それでも収まらない場合は"
-        "ユーザー発話、委譲の依頼・返却、アシスタント発話の順に優先して全期間へ均等に行を残し、省略した区間の行数と記録位置を示す。"
+        "ユーザー発話とメインの発話は全文を残す。残りの表示予算で委譲や操作の抜粋を載せ、"
+        "省略した区間の種類別件数と記録位置を示す。"
         f"原文は`{detail_command} --detail <記録位置>`で照会し、省略があれば由来が示す元記録の該当位置を読む。"
         "区間を限定した通読は同じ準備コマンドへ`--conversation-window`と`--conversation-since`・`--conversation-until`を加えて行う。",
         "",
@@ -150,26 +166,30 @@ def _conversation_document(events: list[dict[str, Any]], detail_command: str, ma
         header[-2:-2] = [*context, ""]
     main_events = by_record.pop(str(main_record), []) if main_record is not None else []
     turns = _main_turns(main_events)
-    delegate_groups = [_delegate_rows(record_events) for record_events in by_record.values() if record_events]
+    delegate_groups = [
+        _delegate_rows(compacted)
+        for record_events in by_record.values()
+        if (compacted := compact_assistant_reports(record_events)[0])
+    ]
     if not turns and not delegate_groups:
         return "\n".join([*header, "- 発話と操作は0件である。"]) + "\n"
 
     budget = _CONVERSATION_MAX_BYTES - len(("\n".join(header) + "\n").encode("utf-8"))
 
     rows: list[_ConversationRow] = []
-    selected: list[tuple[str, str]] = []
+    selected: list[_SelectedRow] = []
     for level in (0, 1, 2):
         main_rows = [row for turn in turns for row in _main_turn_rows(turn, compact_calls=level)]
         rows = _merge_by_time([main_rows, *delegate_groups])
-        selected = [(row.prefix, row.text) for row in rows]
+        selected = [_display_row(row) for row in rows]
         if _rows_cost(selected) <= budget:
             break
     else:
         selected = _select_rows(rows, budget)
-    minimum = sum(len(prefix.encode("utf-8")) + 1 for prefix, _ in selected)
-    excerpt_bytes = (budget - minimum) // max(1, sum(1 for _, text in selected if text))
+    minimum = sum(len((prefix + (text if full else "")).encode("utf-8")) + 1 for prefix, text, full in selected)
+    excerpt_bytes = (budget - minimum) // max(1, sum(1 for _, text, full in selected if text and not full))
     body = [
-        prefix + (_conversation_excerpt(text, excerpt_bytes) if text and excerpt_bytes >= 3 else "")
-        for prefix, text in selected
+        prefix + (text if full else _conversation_excerpt(text, excerpt_bytes) if text and excerpt_bytes >= 3 else "")
+        for prefix, text, full in selected
     ]
     return "\n".join([*header, *body]) + "\n"

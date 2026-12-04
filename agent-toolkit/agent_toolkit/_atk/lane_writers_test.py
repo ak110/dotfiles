@@ -9,6 +9,7 @@ import sys
 
 import pytest
 
+from agent_toolkit._atk import lane_create
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
@@ -20,7 +21,7 @@ from agent_toolkit._testing.lane_integration_support import (
     _running,
     _write_args,
 )
-from agent_toolkit._testing.lane_support import _create, _invoke
+from agent_toolkit._testing.lane_support import _create, _create_args, _invoke
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -230,6 +231,8 @@ def test_integrate_rejects_unresolvable_registration(
 def test_integrate_passes_confirmed_values_to_every_consumer(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], no_merge: bool
 ) -> None:
+    started = datetime.datetime.now().astimezone() - datetime.timedelta(seconds=100)
+    monkeypatch.setattr(lane_create, "_initial_launch_time", started.isoformat)
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
@@ -242,7 +245,6 @@ def test_integrate_passes_confirmed_values_to_every_consumer(
     template.write_text("予測補正記録: {{integrated_head_short}} {{completed_at}} {{lane_seconds}} {{other}}", encoding="utf-8")
     outputs = [tmp_path / name for name in ("plan-a", "plan-b", "awi-body")]
     copy = [sys.executable, "-c", "import shutil,sys;shutil.copy(sys.argv[1],sys.argv[2])"]
-    started = datetime.datetime.now().astimezone() - datetime.timedelta(seconds=100)
     manifest = tmp_path / "integration.json"
     manifest.write_text(
         json.dumps(
@@ -317,7 +319,7 @@ def test_integrate_reuses_confirmed_values_after_failed_finalization(
         str(second),
         "{{completed_at}} {{lane_seconds}}",
     ]
-    started = (datetime.datetime.now().astimezone() - datetime.timedelta(seconds=30)).isoformat()
+    started = record["lane_started_at"]
 
     def manifest(lane_started_at: str) -> pathlib.Path:
         path = tmp_path / "integration.json"
@@ -377,7 +379,7 @@ def test_integrate_reuses_confirmed_values_after_failed_finalization(
             "lane_started_atが現在時刻より後にある: 受け取った値=2999-01-01T00:00:00+09:00",
         ),
         ({"lane_started_at": "2026-10-19T00:00:00"}, "{{lane_seconds}}", "時差付きISO 8601"),
-        ({}, "{{lane_seconds}}", "lane_started_atを指定する"),
+        ({}, "{{lane_seconds}}", "所有登録にlane_started_atが必要"),
         ({"lane_started_at": "2026-10-19T00:00:00+09:00"}, "{{expand-file:relative.md}}", "実在する絶対パス"),
     ],
 )
@@ -391,6 +393,11 @@ def test_integrate_rejects_invalid_finalization_references(
 ) -> None:
     """未知の参照、時差の無い開始時刻、未来の開始時刻、開始時刻の欠落、相対パスのテンプレートはGit統合前に拒否する。"""
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    if not extra:
+        owner = pathlib.Path(record["record_path"])
+        saved = json.loads(owner.read_text(encoding="utf-8"))
+        del saved["lane_started_at"]
+        owner.write_text(json.dumps(saved), encoding="utf-8")
     _integration_selection(selected, monkeypatch, repo)
     _caller(monkeypatch)
     manifest = tmp_path / "integration.json"
@@ -410,6 +417,16 @@ def test_integrate_rejects_invalid_finalization_references(
 
     assert code == 2 and reason in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_head
+    if not extra:
+        assert "atk lane create" in stderr and "--session-id" in stderr
+        code, recovered, stderr = _invoke(capsys, *_create_args(repo, selected), "--session-id", record["session_id"])
+        assert code == 0 and recovered["lane_started_at"], stderr
+        tree = pathlib.Path(record["worktree"])
+        (tree / "feature").write_text("成果", encoding="utf-8")
+        head = git_repository.commit_all(tree, "成果")
+        code, finalized, stderr = _invoke(capsys, *_integration_args(recovered, repo, manifest, head))
+        assert code == 0 and finalized["phase"] == "finalized", stderr
+        assert "lane_seconds" in finalized["finalization_values"]
     if "現在時刻より後" in reason:
         assert "現在時刻=" in stderr and "起動時刻を時差付きISO 8601" in stderr
         assert "integration" not in json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))

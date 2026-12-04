@@ -12,6 +12,7 @@ lazy import hypercorn.config
 from agent_toolkit._atk.serve import versions
 from agent_toolkit._common import console_title as _console_title
 from agent_toolkit._common import next_action as _next_action
+lazy from agent_toolkit._atk import config as _config
 lazy from agent_toolkit._atk import weekly_command as _weekly_command
 lazy from agent_toolkit._atk.serve import app as _atk_serve_app
 lazy from agent_toolkit._atk.serve import config as _atk_serve_config
@@ -172,12 +173,17 @@ def show_versions(
         args.serve_parser.error("--publishedには公開コミットの完全OIDを指定してください。")
     if args.published_branch and args.published is None:
         args.serve_parser.error("--published-branchは--publishedとともに指定してください。")
+    excluded_by_config = not args.skip_serve and _config.resolve_mutable_setting("serve_installed") == "false"
+    if excluded_by_config and args.skip_agents_server:
+        args.serve_parser.error("設定でatk serveが対象外のため、--skip-agents-serverを外してください。")
     repo = versions.dotfiles_checkout(home)
     if repo is None:
         _next_action.report("dotfilesのcheckoutを特定できません。", next_action="dotfilesの作業ツリーのatkで照会する")
         return 1
     serve_address = None
-    if not args.skip_serve:
+    if excluded_by_config:
+        print("atk serve: 設定（serve_installed=false）により照合の対象外")
+    elif not args.skip_serve:
         config = _atk_serve_config.resolve_config(host=args.host, port=args.port)
         serve_address = (config.host, config.port)
     version = agents_version()[1] if not args.skip_agents_server and agents_version else None

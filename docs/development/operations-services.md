@@ -55,7 +55,9 @@
    `--published-branch`には公開先のブランチではなく、検収するホストの追跡系統を渡す。
    巡回の統括自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の巡回が止まるため）。
    更新後のプラグインとMCPは、`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」で移った新しい会話で使う。
-   サービスを導入していないホストではそのサービスだけを `--skip-serve` または `--skip-agents-server` で外す。
+   `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
+   `atk serve versions`はこの設定のホストを対象外と表示する。
+   設定がないホストを含め、手動で除外するには`--skip-serve`または`--skip-agents-server`を使う。
    照会に失敗しただけのサービスは外さない。
 4. Codexプラグインを更新した公開担当は、自分がCodex以外で作業していても、更新先の共有daemonを確認する。
    [daemonの再起動の確認](operations-codex.md#daemonの再起動の確認)に従って反映し、接続中の作業を失う場合はその手順で延期する。

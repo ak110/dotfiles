@@ -171,6 +171,11 @@ def shell_c_argument(tokens: Sequence[str]) -> str | None:
 
 
 def shell_execution_target(tokens: Sequence[str]) -> tuple[str, str] | None:
+    target = shell_execution_target_index(tokens)
+    return (target[0], tokens[target[1]]) if target is not None else None
+
+
+def shell_execution_target_index(tokens: Sequence[str]) -> tuple[str, int] | None:
     if not tokens or (name := tokens[0].rsplit("/", 1)[-1]) not in _SHELL_TOKENS:
         return None
     command = False
@@ -212,7 +217,7 @@ def shell_execution_target(tokens: Sequence[str]) -> tuple[str, str] | None:
         index += 1
     if index >= len(tokens) or stdin and not command:
         return None
-    return ("command" if command else "script", tokens[index])
+    return ("command" if command else "script", index)
 
 
 def resolve_execution_segment(tokens: list[str], *, runtime_options: bool = False) -> ExecutionSegment:

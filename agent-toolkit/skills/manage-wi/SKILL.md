@@ -29,7 +29,7 @@ WIを操作する担当は、実行前に状態と所有を確かめ、対象の
 | `processing`→`hold` | `atk wi hold --state=processing <ファイル名>` | 項目を処理しているセッションが、本文の修正が必要と判断した時点。エージェント環境では`--state=processing`が無いと失敗する |
 | `hold`→`inbox` | `atk wi unhold` | 項目を修正した主体が、保存した本文の一致を確かめた時点 |
 | `inbox`→`processing` | `atk wi start-processing` | 項目の作業に着手する主体が、開始の契機によらず着手の時点で先に実行する。対象は通常のAWI、作業を伴う回答済みUWI（是正を求める回答が保存された事後承認型UWIと、元項目での追加作業を求める回答済みの事前承認型UWI）、依存の解消や`unhold`で`inbox`へ戻った元項目である。開始の契機は`process-wi`の選定、中断した実行の再開、実行中の回答の反映、`process-wi`の外での回答の反映を含む |
-| `inbox`→`adopted` | `atk wi adopt` | `process-wi`のメインエージェントが、回答済みで未終了のUWI（是正要求を含まない事後承認型を含む）を、AWIの処理を始める前に終了する時 |
+| `inbox`→`adopted` | `atk wi adopt` | `process-wi`のメインエージェントが、回答済みで作業を残さないUWIを、answer-transitionsの「明示的に終了する前の保存判定」を経て終える時 |
 | `processing`→`adopted` | `atk wi adopt` | メインエージェントが回答済みUWIを終了する時と、作業レーンがマージの完了後かコード変更を伴わない要求充足の確定後にAWIを終了する時。実装commitはcommitごとに`--commit <OID>`を渡し、補足は`--note`か`--note-file`に書く。コード差分の無い充足では`--commit`を省き、充足の根拠を処理結果に書く |
 | `processing`→`rejected` | `atk wi reject` | 計画工程で確定した全要求の不採用を、メインエージェントが確かめた後にレーンが実行する |
 | `hold`→`adopted`か`rejected` | `atk wi adopt`、`atk wi reject` | 保留中の項目の採否が確定して残作業が無い時に、採否を確定した主体が`unhold`を実行せずに直接終了する（`unhold`すると、終了の前に`atk wi process-loop`が取得し得る） |
@@ -141,8 +141,8 @@ process-wiの効果確認の引数は、実装commit付きAWIの`adopt`に限る
 
 ## 複数件の`atk wi show`の取得
 
-1. 重なりや被覆を比べる時は、`atk wi grep --summary-only`か`atk wi list --summary-only`で候補を絞る。
-2. `atk wi show --all --state <状態> --target-repo <リポジトリ> --section <H2>`で比較する節を取得する（複数節は`--section`を反復し、状態・宛先で絞れない時はファイル名を並べる）。
+1. 重なりや被覆を比べる時は、`atk wi grep --summary-only`か`atk wi list --summary-only`で候補を限定する。
+2. `atk wi show --all --state <状態> --target-repo <リポジトリ> --section <H2>`で比較する節を取得する（複数節は`--section`を反復し、状態・宛先で限定できない時はファイル名を並べる）。
 3. 保存先でパスや識別子を探し、候補のWI見出しと、各WIの下に表示される`#### <H2>`を突き合わせる（節がないWIにもWI見出しは出る）。
 4. WI見出しか1つでも節が欠ける項目と全文が必要な項目は`atk wi show <ファイル名>...`で全文を取る（節の欠落で重なりなしとせず、private-notesのファイルを個別に開いて代用しない）。
 
