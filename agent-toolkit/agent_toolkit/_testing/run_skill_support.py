@@ -18,7 +18,7 @@ import pytest
 
 from agent_toolkit import atk, hook
 from agent_toolkit._atk import run_skill
-from agent_toolkit._common import process_identity, process_tree, session_review
+from agent_toolkit._common import process_identity, process_tree, session_review, session_review_analysis
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
 
@@ -39,6 +39,11 @@ def record_completed_batch_analysis(manifest: str | pathlib.Path) -> None:
     path = session_review.batch_analysis_path(pathlib.Path(manifest))
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace(" | 未着手 | ", " | 完了 | "), encoding="utf-8")
+
+
+def prepare_and_record_batch_analysis(manifest: str | pathlib.Path) -> None:
+    session_review_analysis.ensure(session_review.BatchWriter(pathlib.Path(manifest)))
+    record_completed_batch_analysis(manifest)
 
 
 _FAKE_ENGINE = """\
@@ -72,6 +77,7 @@ record = {{
         "AGENT_TOOLKIT_DELEGATED_SESSION",
         "AGENT_TOOLKIT_RESTART_SPEC",
         "AGENT_TOOLKIT_RUN_SKILL_ID",
+        "AGENT_TOOLKIT_SESSION_REVIEW_BATCH",
         "AGENT_TOOLKIT_SESSION_START_INPUT",
         "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
         "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS",

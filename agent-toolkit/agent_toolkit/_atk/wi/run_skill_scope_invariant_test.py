@@ -49,14 +49,23 @@ def _skill_invocation(engine_env, tmp_path, monkeypatch, capsys):
         code, _out, error = _run([*options, skill], capsys)
         assert code == 0, error
         record = _records(engine_env, "session")[0]
+        startup = _startup_input(record, monkeypatch, capsys)
+        batch_attribute = ""
+        if expected_scope == "agent-toolkit:review-session batch":
+            manifest = session_review.directory() / "runs" / f"{startup['run_id']}.json"
+            assert manifest.is_file()
+            assert startup["batch_manifest"] == str(manifest)
+            assert record["env"][session_review.BATCH_ENV] == str(manifest)
+            batch_attribute = f' batch-run="{manifest.stem}"'
         work = expected_scope.removeprefix("agent-toolkit:")
         assert record["argv"][-1] == (
-            f'<atk-auto source="run-skill" kind="goal">\nこのセッションが担当するスキル`{expected_scope}`の工程を完遂する'
+            f'<atk-auto source="run-skill" kind="goal"{batch_attribute}>\n'
+            f"このセッションが担当するスキル`{expected_scope}`の工程を完遂する"
             "（起動元が終了後に行う検収と確定は含まない）。"
             f"スキル`agent-toolkit:atk-mode`を作業`{work}`で起動して始める"
             "（起動入力の`free_text`が空でなければ引数の後ろへ続ける）。\n</atk-auto>"
         )
-        return _startup_input(record, monkeypatch, capsys)
+        return startup
 
     return launch
 

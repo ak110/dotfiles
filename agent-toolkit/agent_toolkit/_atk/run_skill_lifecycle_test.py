@@ -18,9 +18,10 @@ import filelock
 import psutil
 import pytest
 
-from agent_toolkit._atk import run_skill
+from agent_toolkit._atk import run_skill, run_skill_batch, run_skill_state
+from agent_toolkit._atk.managed_temp import sweep
 from agent_toolkit._common import process_tree, reclaim_records, session_review
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, late_descendant
 from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _log_files, _records, _run
 
@@ -93,6 +94,224 @@ def test_sweep_lock_does_not_stop_batch_dispatch(
         assert session_review.read(manifest) == {**original, "status": "resolved", "log_path": str(args.log_path)}
     else:
         assert session_review.read(manifest) == original
+
+
+@pytest.mark.parametrize("retry", ["normal", "explicit"])
+@pytest.mark.parametrize("contention", ["before-analysis", "at-launch"])
+def test_batch_defers_before_spawn_and_retries_same_run(
+    engine_env: _Env, tmp_path, monkeypatch, capsys, retry, contention
+) -> None:
+    if os.name == "nt":
+        popen = subprocess.Popen
+
+        def run_engine_script(argv, *args, **kwargs):
+            if isinstance(argv, (list, tuple)) and argv and argv[0] in {"claude", "codex"}:
+                argv = [sys.executable, str(engine_env.bin_dir / argv[0]), *argv[1:]]
+            return popen(argv, *args, **kwargs)
+
+        monkeypatch.setattr(subprocess, "Popen", run_engine_script)
+    transcript = tmp_path / "pending.jsonl"
+    transcript.write_text('{"type":"user","message":{"role":"user","content":"テスト"}}\n', encoding="utf-8")
+    session_review.record(
+        {
+            "hook_event_name": "SessionStart",
+            "session_id": "pending",
+            "transcript_path": str(transcript),
+            "cwd": str(engine_env.repo),
+        },
+        host="claude",
+        target_repo="https://example.com/team/repo",
+    )
+    cli = ["--timeout", "10", "--args", "batch", "agent-toolkit:review-session"]
+    enter = run_skill_batch.launch_access
+    lock = filelock.FileLock(session_review.directory() / "state.lock", timeout=0)
+    record_executor = run_skill_batch.record_executor
+
+    @contextlib.contextmanager
+    def contested(path):
+        with lock, enter(path) as admitted:
+            assert not admitted
+            yield admitted
+
+    original_prepare = session_review.BatchWriter.prepare
+    original_live = run_skill_batch.execution_live
+
+    def prepare_then_contend(self, *args, **kwargs):
+        prepared = original_prepare(self, *args, **kwargs)
+        lock.acquire()
+        return prepared
+
+    def inspect_then_contend(manifest):
+        live = original_live(manifest)
+        if not lock.is_locked:
+            lock.acquire()
+        return live
+
+    if contention == "at-launch":
+        monkeypatch.setattr(run_skill_batch, "launch_access", contested)
+    else:
+        monkeypatch.setattr(session_review.BatchWriter, "prepare", prepare_then_contend)
+    code, _out, error = _run(cli, capsys)
+    if contention == "before-analysis":
+        lock.release()
+        monkeypatch.setattr(session_review.BatchWriter, "prepare", original_prepare)
+        monkeypatch.setattr(run_skill_batch, "execution_live", inspect_then_contend)
+    assert code == 1 and "起動を保留" in error
+    assert _records(engine_env, "session") == []
+    (path,) = (session_review.directory() / "runs").glob("*.json")
+    record = run_skill_state.load(path.stem)
+    assert record.launch_deferred and record.session_id is None and record.executor is None
+    batch = session_review.read(path)
+    assert batch["status"] == "running" and not batch.get("error") and not batch.get("processes")
+    assert len(session_review.pending()) == 1
+
+    retry_cli = ["--resume", path.stem] if retry == "explicit" else cli
+    code, _out, error = _run(retry_cli, capsys)
+    if contention == "before-analysis":
+        lock.release()
+        monkeypatch.setattr(run_skill_batch, "execution_live", original_live)
+    assert code == 1 and "起動を保留" in error
+    assert run_skill_state.load(path.stem).launch_deferred
+    assert not session_review.read(path).get("error")
+    assert _records(engine_env, "session") == []
+
+    monkeypatch.setattr(run_skill_batch, "launch_access", enter)
+    old_prompt = f'<atk-auto source="run-skill" kind="goal">\n目的\n</atk-auto>\nbatch manifest: {path}'
+    with late_descendant.held_process(tmp_path, old_prompt) as owner:
+        assert _run(retry_cli, capsys)[0] == 1
+        assert owner.poll() is None
+        assert _records(engine_env, "session") == []
+
+    def register_under_admission(args, pid):
+        with pytest.raises(filelock.Timeout), lock:
+            pytest.fail("子の登録前に起動側が回収ロックを解放した")
+        record_executor(args, pid)
+
+    monkeypatch.setattr(run_skill_batch, "record_executor", register_under_admission)
+    shell_argument = f"cat <<'TEXT'\nbatch manifest: {path}\nTEXT"
+    with late_descendant.held_process(tmp_path, shell_argument) as unrelated:
+        code, _out, error = _run(retry_cli, capsys)
+        assert unrelated.poll() is None
+    assert code == 0, error
+    (session,) = _records(engine_env, "session")
+    assert session["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"] == path.stem
+    assert "--resume" not in session["argv"]
+    assert session_review.read(path)["status"] == "completed"
+    assert run_skill_state.load(path.stem).status == "completed"
+    assert not session_review.pending()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="親の強制終了後も同じ子が残るPOSIXの順序を検証する")
+@pytest.mark.parametrize("stop_at", ["before-attach", "between-attachments", "after-attach"])
+@pytest.mark.parametrize("previous_child", [False, True], ids=["fresh", "stale-batch-owner"])
+def test_batch_parent_exit_preserves_live_child(
+    engine_env: _Env, tmp_path, monkeypatch, capsys, stop_at, previous_child
+) -> None:
+    transcript = tmp_path / "pending.jsonl"
+    transcript.write_text('{"type":"user","message":{"role":"user","content":"テスト"}}\n', encoding="utf-8")
+    session_review.record(
+        {
+            "hook_event_name": "SessionStart",
+            "session_id": "pending",
+            "transcript_path": str(transcript),
+            "cwd": str(engine_env.repo),
+        },
+        host="claude",
+        target_repo="https://example.com/team/repo",
+    )
+    release = tmp_path / "orphan-release"
+    ready = tmp_path / "orphan-pid"
+    monkeypatch.setenv("BATCH_FIXTURE_RELEASE", str(release))
+    monkeypatch.setenv("BATCH_FIXTURE_READY", str(ready))
+    monkeypatch.setenv("BATCH_FIXTURE_STOP_AT", stop_at)
+    monkeypatch.setenv("BATCH_FIXTURE_PREVIOUS_CHILD", str(int(previous_child)))
+    cli = ["--timeout", "30", "--args", "batch", "agent-toolkit:review-session"]
+    child_code = textwrap.dedent("""
+        import os, pathlib, time
+        ready = pathlib.Path(os.environ["BATCH_FIXTURE_READY"])
+        partial = ready.with_suffix(".writing")
+        partial.write_text(str(os.getpid()), encoding="ascii")
+        partial.replace(ready)
+        release = pathlib.Path(os.environ["BATCH_FIXTURE_RELEASE"])
+        deadline = time.monotonic() + 25
+        while not release.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+    """)
+    parent_code = f"child_code = {child_code!r}\n" + textwrap.dedent("""
+        import os, pathlib, subprocess, sys, time
+        from agent_toolkit import atk
+        from agent_toolkit._atk import run_skill_batch, run_skill_state
+        from agent_toolkit._common import automated_prompt, process_tree, session_registry, session_review
+
+        ready = pathlib.Path(os.environ["BATCH_FIXTURE_READY"])
+        scope = process_tree.process_scope
+        def launch(argv, **options):
+            launch_env = options.get("env") or {}
+            manifest = launch_env.get(session_review.BATCH_ENV)
+            run_id = launch_env.get(run_skill_state.RUN_ID_ENV)
+            if manifest is not None and automated_prompt.carries_batch_run(argv[-1], run_id):
+                if os.environ["BATCH_FIXTURE_PREVIOUS_CHILD"] == "1":
+                    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"]) as old:
+                        identity = session_registry.ProcessIdentity.of(old.pid)
+                        old.terminate()
+                        old.wait()
+                    session_review.BatchWriter(pathlib.Path(manifest)).attach(identity)
+                argv = [sys.executable, "-c", child_code, argv[-1]]
+                options.update(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return scope(argv, **options)
+
+        def stop():
+            deadline = time.monotonic() + 10
+            while not ready.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            os._exit(41 if ready.exists() else 42)
+
+        if os.environ["BATCH_FIXTURE_STOP_AT"] == "before-attach":
+            run_skill_state.RecordWriter.attach = lambda *_args: stop()
+        elif os.environ["BATCH_FIXTURE_STOP_AT"] == "between-attachments":
+            run_skill_batch.record_executor = lambda *_args: stop()
+        else:
+            attach = run_skill_batch.record_executor
+            def attach_then_stop(*args):
+                attach(*args)
+                stop()
+            run_skill_batch.record_executor = attach_then_stop
+
+        process_tree.process_scope = launch
+        atk.main(sys.argv[1:])
+    """)
+    try:
+        stopped = subprocess.run(
+            [sys.executable, "-c", parent_code, "run-skill", *cli],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=20,
+            check=False,
+        )
+        assert stopped.returncode == 41, stopped.stderr
+        owner = psutil.Process(int(ready.read_text(encoding="ascii")))
+        (path,) = (session_review.directory() / "runs").glob("*.json")
+        batch = session_review.read(path)
+        assert bool(batch.get("processes")) == (previous_child or stop_at == "after-attach")
+        executor = run_skill_state.load(path.stem).executor
+        assert (executor.pid if executor else None) == (None if stop_at == "before-attach" else owner.pid)
+        prepared = pathlib.Path(batch["prepared"][0]["work_dir"])
+        assert _run(["--resume", path.stem], capsys)[0] == 1
+        assert _run(cli, capsys)[0] == 1
+        scheduled = argparse.Namespace(scheduled=True, timeout=30, skill="agent-toolkit:review-session", args="batch")
+        assert run_skill_batch.dispatch(scheduled, lambda _: pytest.fail("実行中の対象を再起動した")) == 1
+        assert session_review.read(path)["status"] == "running"
+        assert owner.is_running() and owner.status() != psutil.STATUS_ZOMBIE
+        assert _records(engine_env, "session") == []
+        assert prepared.is_dir()
+        assert prepared in sweep._review_preparations(prepared.parent)
+        release.touch()
+        owner.wait(timeout=10)
+        assert _run(cli, capsys)[0] == 0
+        assert len(_records(engine_env, "session")) == 1
+    finally:
+        release.touch(exist_ok=True)
 
 
 def test_child_session_does_not_inherit_process_loop_markers(

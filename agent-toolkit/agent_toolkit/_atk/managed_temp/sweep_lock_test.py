@@ -19,7 +19,7 @@ import pytest
 
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp import paths, resources, sweep
-from agent_toolkit._atk.managed_temp.sweep_test import _NOW, _age, _area, _FakeDisk, _first_sweep_done, _legacy_lock
+from agent_toolkit._atk.managed_temp.sweep_test_support import _NOW, _age, _area, _FakeDisk, _first_sweep_done, _legacy_lock
 from agent_toolkit._common import file_lock
 
 pytestmark = pytest.mark.windows

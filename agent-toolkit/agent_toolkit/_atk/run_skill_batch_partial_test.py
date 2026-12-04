@@ -15,7 +15,7 @@ from agent_toolkit._atk.managed_temp import paths, sweep, sweep_lock
 from agent_toolkit._atk.wi import add, layout
 from agent_toolkit._common import session_activity, session_review
 from agent_toolkit._testing import git_repository, session_evidence_support
-from agent_toolkit._testing.run_skill_support import record_completed_batch_analysis
+from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 
@@ -47,7 +47,7 @@ def _save_report_and_finish(notes, monkeypatch, args, body):
         scope=session_review.BATCH_SCOPE,
         question_type="post-approval",
     )
-    record_completed_batch_analysis(args.batch_manifest)
+    prepare_and_record_batch_analysis(args.batch_manifest)
     assert run_script.dispatch(argparse.Namespace(script_name="session-review-state", script_args=["finish"])) == 0
 
 
@@ -280,6 +280,19 @@ def test_resume_does_not_consume_prepared_files_during_sweep(monkeypatch):
         assert not calls
     assert run_skill_batch.dispatch(args, execute) == 0
     assert calls == ["{}\n"]
+
+
+def test_sweep_keeps_prepared_batch_before_executor_identity_is_saved(monkeypatch):
+    work_dir = managed_temp.create_managed_temp("review-batch")
+    manifest = session_review.directory() / "runs" / ("b" * 32 + ".json")
+    manifest.parent.mkdir(parents=True)
+    session_review.write(
+        manifest,
+        {"status": "running", "prepared": [{"work_dir": str(work_dir)}]},
+    )
+    (work_dir / "prepared.txt").write_text("未登録の子が使う資料\n", encoding="utf-8")
+    _assert_sweeps_keep(monkeypatch, {work_dir}, datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=8))
+    assert (work_dir / "prepared.txt").is_file()
 
 
 @pytest.mark.parametrize("change", ["none", "append", "generation", "prefix", "older"])
