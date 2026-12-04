@@ -17,8 +17,11 @@
 2. `atk wi show <割当または終了処理する全ファイル名> --target-repo=<対象worktreeの絶対パス> --skip-pull`を1回実行し、終了コード0と、保存済みの`target_repo`と対象作業ツリーのoriginの一致を確かめる。
    不一致の診断なら`agent-toolkit:process-wi/references/process-wi-selection.md`「処理対象の決定」の手順4へ戻る。
    後続の`adopt`、`unhold`、`start-processing`でも、状態を変える前に両者の一致を確かめる。
-3. 処理手順も作業もない回答済みUWIを`atk wi adopt <filename>... --target-repo=<対象リポジトリの絶対パス>`で終了する。
-4. 回答済みUWIが参照する元項目のうち旧運用で`hold`にあるものを`atk wi unhold <filename>... --target-repo=<対象リポジトリの絶対パス>`で`inbox`へ戻す。
+3. 処理手順も作業もない回答済みUWIも、`agent-toolkit:manage-wi/references/answer-transitions.md`「明示的に終了する前の保存判定」に従う。
+   終了できるものは実装レーンを作らず、対象を照合するため`--target-repo=<対象リポジトリの絶対パス>`を付けて終了する。
+   反映が残るものは終了せず、同節の引き継ぎへ渡す。
+4. 回答済みUWIが参照する元項目の再開と、旧運用の`hold`の解除は、`agent-toolkit:manage-wi/references/answer-transitions.md`「回答後の状態遷移」に従う。
+   回答が未反映なら、記録用AWIだけを先に進める場合も元項目の`hold`を保つ。
 5. 未着手の通常AWIは `inbox` のまま割当を保存する。
    `unhold` した元項目も、実際の着手前には `processing` へ移さない。
    作業を伴う回答済みUWIを処理開始済みとして渡す場合は、選定した回答済みUWIだけを従来どおり `processing` へ移し、他の担当の処理中のUWIと区別する。

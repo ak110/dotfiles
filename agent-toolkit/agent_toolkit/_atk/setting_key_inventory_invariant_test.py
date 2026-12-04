@@ -46,6 +46,7 @@ _SETTING_USES = {
     "agents_concurrency": ("_agents_server.admission.configured_limit", "ホストの利用可能な資源に同時稼働数を合わせる"),
     "dotfiles_mode": ("_common.dotfiles_modeとpost_apply", "端末の用途に応じて導入範囲を変える"),
     "serve_host": ("serve.configとserve.commandの待受設定", "アクセスを許す待受アドレスを決める"),
+    "serve_installed": ("serve.cliのversions", "未導入のホストではatk serveの版の照合を省く"),
     "serve_port": ("serve.configとserve.commandの待受設定", "同じホストの起動済みサービスとポートを分ける"),
     "remote_hosts": ("serveのリモート計画・セッション・設定", "この端末から扱うSSH接続先を指定する"),
 }

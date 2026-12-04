@@ -194,3 +194,56 @@ def test_reader_inputs_keep_a_skill_together_when_a_batch_nears_the_character_li
     code, out, err = _run(capsys, "--repo", str(repository), base, head, "--reader-inputs", str(repository.parent / "review"))
     assert (code, err) == (0, "")
     assert [group["paths"] for group in json.loads(out)["起動単位"]] == [["README.md"], paths]
+
+
+@pytest.mark.parametrize(("body_chars", "group_lengths"), [(100, [15]), (7000, [8, 7])])
+def test_reader_inputs_split_on_the_total_material_not_just_the_diff(
+    repository: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    body_chars: int,
+    group_lengths: list[int],
+) -> None:
+    paths = [f"skills/help/references/guide-{i:02}.md" for i in range(15)]
+    unchanged = ("文" * 99 + "\n") * (body_chars // 100)
+    for path in paths:
+        _write(repository / path, unchanged + "変更前\n")
+    base = _commit_all(repository, "base")
+    for path in paths:
+        _write(repository / path, unchanged + "変更後\n")
+    head = _commit_all(repository, "change")
+
+    code, out, err = _run(capsys, "--repo", str(repository), base, head, "--reader-inputs", str(repository.parent / "review"))
+    assert (code, err) == (0, "")
+    groups = json.loads(out)["起動単位"]
+    assert [len(group["paths"]) for group in groups] == group_lengths
+    assert [path for group in groups for path in group["paths"]] == paths
+    for group in groups:
+        _check_reader_materials(
+            {"成果物": json.dumps(group["成果物"]), "比較資料": json.dumps(group["比較資料"]), "修正範囲": f"{base}..{head}"}
+        )
+        for material in group["比較資料"]:
+            assert pathlib.Path(material["比較元本文"]).read_text(encoding="utf-8") == unchanged + "変更前\n"
+            assert pathlib.Path(material["現行本文"]).read_text(encoding="utf-8") == unchanged + "変更後\n"
+            diff = pathlib.Path(material["今回差分"]).read_text(encoding="utf-8")
+            assert "-変更前\n+変更後\n" in diff
+
+
+def test_reader_inputs_isolate_a_single_oversized_document_and_count_new_body_once(
+    repository: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    prefix = "skills/help/references/"
+    path = prefix + "a-oversized.md"
+    old = ("長" * 99 + "\n") * 630
+    unchanged = ("文" * 99 + "\n") * 540
+    _write(repository / path, old + "変更前\n")
+    _write(repository / (prefix + "b-change.md"), unchanged + "前\n")
+    base = _commit_all(repository, "base")
+    _write(repository / path, old + "変更後\n")
+    _write(repository / (prefix + "b-change.md"), unchanged + "後\n")
+    _write(repository / (prefix + "c-new.md"), "新" * 15_000 + "\n")
+    head = _commit_all(repository, "change")
+
+    code, out, err = _run(capsys, "--repo", str(repository), base, head, "--reader-inputs", str(repository.parent / "review"))
+    assert (code, err) == (0, "")
+    groups = json.loads(out)["起動単位"]
+    assert [group["paths"] for group in groups] == [[path], [prefix + "b-change.md", prefix + "c-new.md"]]

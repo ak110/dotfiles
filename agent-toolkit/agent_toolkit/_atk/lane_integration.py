@@ -169,17 +169,19 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
         if not re.fullmatch(r"[0-9a-fA-F]{7,64}", args.reviewed_head):
             raise ValueError("reviewed-headは7文字以上の一意なcommit OIDで指定する")
         reviewed = _lane_records.git(worktree, "rev-parse", "--verify", f"{args.reviewed_head}^{{commit}}")
-        manifest = _lane_integration_input.integration_input(args, record, reviewed=reviewed, target=target)
+        phase = (record.get("integration") or {}).get("phase")
+        requires_verification = False
         if (
-            "lane_started_at" in manifest
-            and "lane_started_at" in record
-            and _lane_integration_input.lane_started_at(manifest["lane_started_at"])
-            != _lane_integration_input.lane_started_at(record["lane_started_at"])
+            not args.no_merge
+            and candidate_path == path
+            and (phase not in {"git-integrated", "finalized", "verified"} or args.restart_review)
         ):
-            raise ValueError(
-                f"lane_started_atが所有登録の最初のレーン開始時刻と異なる: {record['lane_started_at']}。"
-                "manifestのlane_started_atを省いて同じlane integrateを再実行すると所有登録の値を使う"
+            requires_verification = (
+                git_command.run(["merge-base", "--is-ancestor", "HEAD", reviewed], target, check=False).returncode == 1
             )
+        manifest = _lane_integration_input.integration_input(
+            args, record, reviewed=reviewed, target=target, requires_verification=requires_verification
+        )
         identity = {
             "reviewed_head": reviewed,
             "target": str(target),
