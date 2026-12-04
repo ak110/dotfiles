@@ -112,8 +112,8 @@ def test_capacity_cap_accepts_only_integer_or_null(cap, accepted) -> None:
     judgment_id = _write("comment", allowed_actions=["set_capacity_cap"])
     text = json.dumps({"response": "上限を変えた。", "actions": [{"kind": "set_capacity_cap", "max": cap}]})
     if accepted:
-        judgments.submit(judgment_id, text, run_id=None)
-        saved = judgments.read_result(judgment_id, run_id=None)
+        judgments.submit(judgment_id, text, run_id="run-1")
+        saved = judgments.read_result(judgment_id, run_id="run-1")
         assert isinstance(saved, model.CommentResult) and saved.actions[0] == model.SetCapacityCap(
             kind="set_capacity_cap", max=cap
         )
