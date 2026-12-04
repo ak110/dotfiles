@@ -312,7 +312,6 @@ DEFAULT_STEPS: list[_StepSpec] = [
         _ATK_SERVE,
         setup_atk_serve.run,
         after=(_CLAUDE_PLUGIN, _AGENTS_WARMUP),
-        platforms=_LINUX,
         host_resources=True,
         full_only=True,
     ),

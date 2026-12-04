@@ -50,6 +50,7 @@ exec "{uv}" run --no-cache --no-config --no-project --python 3.15 python \\
 # 以前はchezmoiが`~/.config/agent-toolkit/serve.toml`として配布しており、同じく適用ごとにこの値へ戻す。
 # 配布済みの旧ファイルは`atk serve`の起動時の自動移行が改名する（値はここで保存済みのため上書きしない）。
 _SERVE_SETTINGS = {
+    "serve_installed": "true",
     "serve_host": "localhost",
     "remote_hosts": '["stheno"]',
 }
@@ -72,10 +73,22 @@ WantedBy=default.target
 """
 
 
-def run() -> post_apply_outcome.PostApplyOutcome:
-    """`atk serve`の設定と systemd 自動起動状態を整える (役割linux_serverのホストのみ)。
+def _save_settings(settings: dict[str, str]) -> post_apply_outcome.PostApplyOutcome:
+    try:
+        changed = toolkit_config.save_mutable_settings(settings)
+    except (ValueError, OSError) as error:
+        return post_apply_outcome.PostApplyOutcome(
+            failure=f"atk serveの設定を統一設定へ保存できない: {error}",
+            next_action=getattr(error, "next_action", None)
+            or "`atk config show`で設定ファイルの状態を確かめて直し、`update-dotfiles`を再実行する。",
+        )
+    return post_apply_outcome.PostApplyOutcome(changed=changed)
 
-    対象ホストで状態を確認した場合は変更あり、ホスト不一致や uv・dotfiles ルートを解決できず何もしなかった場合は変更なしを返す。
+
+def run() -> post_apply_outcome.PostApplyOutcome:
+    """`atk serve`の導入有無を設定し、役割linux_serverのホストでは自動起動状態を整える。
+
+    対象ホストで状態を確認した場合は変更あり、非対象ホストでは導入有無の設定を変更したかどうかを返す。
     旧unitの撤去の失敗は失敗と数え、ランチャーとunitの配置は続ける。
     ホスト固有の設定を統一設定へ保存できない場合は、配置へ進まず失敗として返す。
     ユーザーマネージャーへ接続できない場合は、復旧手順を次の操作とする失敗として返す。
@@ -83,9 +96,11 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     Raises:
         systemd_user_unit.SetupError: restart 後にサービスが常駐状態へ至らない場合に送出する。
         OSError: ランチャーを書き込めない場合に送出する。
+
+    pyfltr: allow-comment
     """
     if not host_roles.is_linux_server():
-        return post_apply_outcome.PostApplyOutcome()
+        return _save_settings({"serve_installed": "false"})
 
     uv = common.resolve_uv_path()
     if uv is None:
@@ -112,16 +127,13 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
     legacy_failure = _remove_legacy_unit()
 
-    try:
-        settings_changed = toolkit_config.save_mutable_settings(_SERVE_SETTINGS)
-    except (ValueError, OSError) as error:
-        # 統一設定の破損は他用途の設定も含むため、空とみなして上書きせず失敗として返す。
-        failure = f"atk serveの設定を統一設定へ保存できない: {error}"
+    settings = _save_settings(_SERVE_SETTINGS)
+    if settings.failure is not None:
         return post_apply_outcome.PostApplyOutcome(
-            failure=failure if legacy_failure is None else f"{legacy_failure} / {failure}",
-            next_action=getattr(error, "next_action", None)
-            or "`atk config show`で設定ファイルの状態を確かめて直し、`update-dotfiles`を再実行する。",
+            failure=settings.failure if legacy_failure is None else f"{legacy_failure} / {settings.failure}",
+            next_action=settings.next_action,
         )
+    settings_changed = settings.changed
 
     launcher = _launcher_path()
     native = plugin_environment.native_launcher()
