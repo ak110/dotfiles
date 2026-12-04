@@ -276,6 +276,11 @@ def _instruct_body(args: argparse.Namespace) -> str:
     return args.body if args.body is not None else args.body_file.read_text(encoding="utf-8")
 
 
+def _process_loop_status() -> None:
+    _loop_cli.print_status()
+    _process_loop_control.cmd_process_loop_status()
+
+
 def dispatch(
     args: argparse.Namespace,
     *,
@@ -289,7 +294,7 @@ def dispatch(
         process_loop_state_dispatch = {
             "abort": _process_loop_control.cmd_process_loop_abort,
             "abort-cancel": _process_loop_control.cmd_process_loop_abort_cancel,
-            "status": _process_loop_control.cmd_process_loop_status,
+            "status": _process_loop_status,
             "instruct": lambda: _process_loop_control.cmd_process_loop_instruct(
                 _instruct_body(args),
                 from_user=args.from_user,
@@ -303,6 +308,8 @@ def dispatch(
         }
         if process_loop_subcommand == "wait":
             return _process_loop_schedule.wait_for_signal(args.timeout)
+        if process_loop_subcommand == "run":
+            return _loop_cli.cmd_run(args)
         if process_loop_subcommand == "decision-submit":
             return _loop_cli.cmd_decision_submit(args)
         try:

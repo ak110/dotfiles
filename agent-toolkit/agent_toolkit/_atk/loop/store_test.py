@@ -1,0 +1,87 @@
+"""記録と写しが、強制終了・書きかけ・退避の後も同じ状態へ戻ることを実ファイルで確かめる。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import pathlib
+
+from agent_toolkit._atk.loop import model as m
+from agent_toolkit._atk.loop import reports
+from agent_toolkit._atk.loop import store as loop_store
+
+NOW = 1_800_000_000.0
+
+
+def _fill(store: loop_store.Store) -> None:
+    store.record("run:1", m.RunStarted(scheduler_id="s", pid=1, version="1"), at=NOW)
+    store.record("report:r-1", m.ClockTick(purpose="report", subject="r-1"), at=NOW)
+    store.record(
+        "request:q1",
+        m.RequestReceived(request=m.Request(request_id="q1", at=NOW, kind="abort", origin="user", channel="cli")),
+        at=NOW,
+    )
+
+
+def test_reopening_restores_the_same_state_with_or_without_the_copy(tmp_path: pathlib.Path) -> None:
+    store = loop_store.Store(tmp_path)
+    _fill(store)
+    store.snapshot()
+    expected = store.state
+    assert expected.mode == "stopped"
+    assert loop_store.Store(tmp_path).state == expected
+    store.state_path.unlink()
+    assert loop_store.Store(tmp_path).state == expected
+    store.state_path.write_text("{", encoding="utf-8")
+    assert loop_store.Store(tmp_path).state == expected
+
+
+def test_copy_behind_the_record_catches_up_and_torn_tail_is_dropped(tmp_path: pathlib.Path) -> None:
+    store = loop_store.Store(tmp_path)
+    store.record("run:1", m.RunStarted(scheduler_id="s", pid=1, version="1"), at=NOW)
+    store.snapshot()
+    store.record("report:r-1", m.ClockTick(purpose="report", subject="r-1"), at=NOW)
+    expected = store.state
+    with store.events_path.open("ab") as stream:
+        stream.write(b'{"seq": 3, "at"')
+    reopened = loop_store.Store(tmp_path)
+    assert reopened.state == expected
+    assert reopened.events_path.read_bytes().endswith(b"\n")
+    assert reopened.record("report:r-1", m.ClockTick(purpose="report", subject="r-1")) is None
+    assert reopened.record("report:r-2", m.ClockTick(purpose="report", subject="r-2")) is not None
+
+
+def test_rotation_keeps_the_state_and_the_idempotency_keys(tmp_path: pathlib.Path, monkeypatch) -> None:
+    monkeypatch.setattr(loop_store, "ROTATE_BYTES", 1)
+    store = loop_store.Store(tmp_path)
+    _fill(store)
+    assert store.rotate()
+    expected = store.state
+    reopened = loop_store.Store(tmp_path)
+    assert reopened.state == expected
+    assert reopened.record("report:r-1", m.ClockTick(purpose="report", subject="r-1")) is None
+    assert list(tmp_path.glob("events-*.jsonl"))
+
+
+def test_inbox_requests_are_taken_once_and_broken_files_are_set_aside(tmp_path: pathlib.Path) -> None:
+    store = loop_store.Store(tmp_path)
+    request = m.Request(request_id="q1", at=NOW, kind="comment", body="止めて", origin="user", channel="serve")
+    (store.inbox / "q1.json").write_text(request.model_dump_json(), encoding="utf-8")
+    (store.inbox / "q2.json").write_text("{", encoding="utf-8")
+    (store.inbox / "q3.json").write_text(request.model_dump_json(), encoding="utf-8")
+    assert [taken for _, taken in store.take_requests()] == [request]
+    assert sorted(path.name for path in store.inbox.iterdir()) == ["q1.json", "q2.error", "q2.invalid", "q3.invalid"]
+
+
+def test_report_is_built_from_the_state_only() -> None:
+    state = m.LoopState(
+        queue=m.QueueSnapshot(
+            rows=(
+                m.QueueRow(file="a.md", repo="r", type="AWI", state="inbox", ready=True, priority="normal", summary="a"),
+                m.QueueRow(file="b.md", repo="r", type="AWI", state="processing", ready=False, priority="normal", summary="b"),
+            )
+        ),
+        closed_lanes=(m.ClosedLane(lane_id="lane-01", repo="r", wis=("c.md",), outcome="adopted", at=NOW),),
+    )
+    report = reports.build_report(state, report_id="r-1", kind="periodic", since=NOW - 1, now=NOW + 1)
+    assert report.counts == m.Counts(integrated=1, closed_wis=1, in_lanes=0, ready_in_queue=1, processing_in_queue=1, overdue=0)
+    assert report.headline == "レーン0本、処理可能1件、処理中1件、統合1件（選定は停止中）"
+    assert report.headline in reports.render_markdown(report)

@@ -90,7 +90,7 @@ w1の便の時刻は、公開の作用を起こす契機の1つとして読む�
 | `judgments/<judgment_id>/input.json`、`result.json` | スケジューラー、判断担当 | スケジューラー | 判断の入出力 |
 | `cursor.json` | スケジューラー | スケジューラー | w2の記録の読み位置 |
 
-正は`events.jsonl`で、`state.json`は再計算できる写しである。
+正は`events.jsonl`で、`state.json`は再計算できる写しである（S2で決めた形と差分は[移行と検証](design-process-loop-headless-migration.md#s2で決めたこと)にある）。
 再起動では`state.json`の`last_seq`より後のイベントを畳み込み、写しが壊れていれば全イベントを畳み込む。
 各イベントの`key`は冪等キーで、同じキーの2件目は追記しない。
 

@@ -3,14 +3,14 @@
 import json
 import pathlib
 import shlex
-import time
 
 import pytest
 
-from agent_toolkit._atk.loop import judgments, model
+from agent_toolkit._atk.loop import judgments
 from agent_toolkit._common import mcp_environment
 from agent_toolkit._hooks import run_skill_report_gate
 from agent_toolkit._testing import git_repository as git
+from agent_toolkit._testing import loop_support
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process, denial_reason
 
@@ -85,18 +85,7 @@ def test_judgment_stop_requires_result_instead_of_report(tmp_path, monkeypatch, 
         mcp_environment.SESSION_START_INPUT_ENV,
         json.dumps({"source": "run-skill", "skill": "agent-toolkit:process-loop", "arguments": f"accept {_JUDGMENT}"}),
     )
-    judgments.write_input(
-        model.AcceptInput(
-            judgment_id=_JUDGMENT,
-            kind="accept",
-            created_at=time.time(),
-            stage="plan",
-            lane={},
-            report={},
-            diff_stat="",
-            checks={},
-        )
-    )
+    judgments.write_input(loop_support.accept_input(_JUDGMENT))
     if submitted:
         judgments.submit(_JUDGMENT, json.dumps({"verdict": "accept", "reasons": ["条件を満たす"]}), run_id=_RUN_ID)
     decision, reason = run_skill_report_gate.evaluate(_stop_payload(tmp_path))

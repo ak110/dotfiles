@@ -218,7 +218,7 @@ def _auto_saves_output(args: argparse.Namespace) -> bool:
     if (
         args.command == "wi"
         and args.wi_subcommand == "process-loop"
-        and getattr(args, "process_loop_subcommand", None) in (None, "all-repos")
+        and getattr(args, "process_loop_subcommand", None) in (None, "all-repos", "run")
     ):
         return False
     return not (args.command == "agents" and args.agents_subcommand == "logs" and getattr(args, "follow", False))

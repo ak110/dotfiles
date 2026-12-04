@@ -10,6 +10,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.loop import judgments, model
+from agent_toolkit._testing import loop_support
 
 
 def _submit(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, str, str]:
@@ -28,7 +29,7 @@ def _judgment_id() -> str:
             kind="escalate",
             created_at=time.time(),
             problem=model.EscalateProblem(kind="launch_failed", lane_id="lane-02", detail="起動に2回失敗", attempts=2),
-            state={},
+            state=loop_support.summary(),
         )
     )
     return "escalate-lane-02-1"

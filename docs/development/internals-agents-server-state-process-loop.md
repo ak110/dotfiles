@@ -19,6 +19,20 @@ MCPサーバーの`SessionState`やセッション登録簿自体の更新は、
 回収された結果データは専用worktree外のmanaged-tempへ保存され、既存の保持期限ポリシーに従って破棄される。
 なお、未解決のリソース登録は破棄せず保持し、回収処理が削除するのは解決済みのレーン登録のみとする。
 
+## 常駐スケジューラー
+
+`atk wi process-loop run`の状態は、state_dirの`process-loop/`にまとめる。
+書き手はスケジューラーの1プロセスだけで、`run.lock`をプロセスの寿命の間保持する。
+形と遷移は[常駐スケジューラーの設計記録](design-process-loop-headless.md)、保持と差分は[移行と検証](design-process-loop-headless-migration.md#s2で決めたこと)にある。
+
+| 状態 | 保存先 | 読む主体と更新する主体・寿命 |
+| --- | --- | --- |
+| 記録と写し | `events.jsonl`、`state.json`、`base.json`、退避した`events-<seq>.jsonl` | `_atk/loop/store.py`が追記・畳み込み・退避をする。`status`は写しと記録を読んで照合する。退避は8MBごと、退避した記録は30日で消す |
+| 受付箱と処置 | `inbox/<request_id>.json`、`responses/<request_id>.json` | serveとCLI（S3）が受付箱へ排他作成し、スケジューラーが読み終えたら消す。処置はスケジューラーが書き、30日で消す。形の誤った要求は`.invalid`と`.error`へ移す |
+| 進捗報告 | `reports/<report_id>.json` | スケジューラーが状態から組んで書き、serve（S3）と`status`が読む。30日で消す |
+| 判断の入出力 | `judgments/<judgment_id>/` | スケジューラーが入力を書き、判断担当が`decision-submit`で結果を書く。判断中でないものは7日で消す |
+| 稼働の記録 | `runner.json`、`run.lock` | スケジューラーが周期ごとにPID・時刻・バージョンを書き、`status`とserveが読む |
+
 ## 再開予約と追加指示
 
 巡回用CLIは対話セッションを起動し、対象別の候補・選定・処置と検収はセッション側の記録へ保つ。

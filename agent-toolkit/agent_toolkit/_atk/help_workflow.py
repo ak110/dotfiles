@@ -202,9 +202,14 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi process-loop decision-submit --judgment accept-lane-01-1 --schema\n  atk wi process-loop decision-submit --judgment accept-lane-01-1 --file /tmp/result.json",
     },
     "atk wi process-loop status": {
-        "summary": "中断要求・再開予約・保持中の追加指示を表示する",
-        "description": "中断要求・再開予約・保持中の追加指示を表示する。\n\n目的: 次のprocess-loopの起動に使う制御状態を確かめる。\n利用場面: 中断、再開、追加指示が設定済みかを確認するとき。\n対象と出力: 同じOSアカウントの状態を読み、標準出力へ書く。ファイルは変更しない。\n前提: process-loopと同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。",
+        "summary": "常駐スケジューラーの状態と、中断要求・再開予約・保持中の追加指示を表示する",
+        "description": "常駐スケジューラーの状態と、中断要求・再開予約・保持中の追加指示を表示する。\n\n目的: 常駐スケジューラー（`atk wi process-loop run`）の稼働と状態、次のprocess-loopの起動に使う制御状態を確かめる。\n利用場面: スケジューラーが動いているか、レーン・判断・要求がどこにあるか、中断、再開、追加指示が設定済みかを確認するとき。\n対象と出力: スケジューラーの稼働（PID、最後の周期の時刻、バージョン）、状態（mode、選定の停止、レーン、判断中、未処置の要求、記録の件数）、写しの`state.json`と記録`events.jsonl`を畳み込み直した結果の照合、最新の報告の見出しを書き、続けて対話CLIの統括の制御状態を書く。ファイルは変更しない。\n前提: process-loopと同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。照合が不一致の時は、スケジューラーを止めて状態ディレクトリの`process-loop/state.json`を消すと、次の起動で記録から作り直す。",
         "epilog": "実行例:\n\n  atk wi process-loop status",
+    },
+    "atk wi process-loop run": {
+        "summary": "常駐スケジューラーを前景で起動する",
+        "description": "常駐スケジューラーを前景で起動する。\n\n目的: 会話を持たない決定的なスケジューラーが、WIキュー・登録リポジトリ・受付箱を観測して状態を記録し、定期の進捗報告を状態から組んで保存・送信する。\n利用場面: 対話CLIの統括（`atk wi process-loop`）と並べて、新しい統括の状態と報告を動かすとき。systemdのユーザーサービスやtmuxなど端末の無い起動でも同じに動く。\n対象と出力: 状態ディレクトリの`process-loop/`に、追記だけの記録`events.jsonl`、その写し`state.json`、報告`reports/<報告ID>.json`、稼働の記録`runner.json`を書く。報告の間隔は`progress_report_minutes`（0は60分）で、`progress_report_argv`が設定されていれば報告のMarkdownを最後の引数で渡して送る。起動時は選定を止めた状態で始め、レーンを作らない。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: SIGTERMかSIGINTで周期の区切りに終了コード0で止まる。強制終了しても次の起動で記録から同じ状態へ戻る。記録は8MBごとに退避し、退避した記録・報告・処置は30日、終わった判断の入出力は7日で消す。",
+        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop status",
     },
     "atk wi process-loop resume": {
         "summary": "次回の会話再開を予約する",
