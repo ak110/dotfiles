@@ -28,6 +28,7 @@ from agent_toolkit._agents_server import (
     service_context,
     service_forward,
     service_io,
+    service_owner_lookup,
     service_rpc,
     service_transport,
     tool_commands,
@@ -576,6 +577,10 @@ async def _record_service_launch(_tmp_path: pathlib.Path, _monkeypatch: pytest.M
     assert f"child={_REUSED_PID}:unknown " in lines[0]
 
 
+async def _owner_process_ended(_tmp_path: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
+    assert not service_owner_lookup.process_ended(_REUSED)
+
+
 DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch], Awaitable[None]]] = {
     "codex_spawn_diagnostics.observe.record": _record_spawn,
     "service_coordinator.ServiceCoordinator.publish": _publish,
@@ -590,6 +595,7 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
     "service_context.ServiceManagers.generations": _generations,
     "service_context._foreign_owner_scopes": _foreign_owner_scopes,
     "service_io.CodexResource._close": _close,
+    "service_owner_lookup.process_ended": _owner_process_ended,
     "service_forward.ensure_service": _ensure_service,
     "service_forward._record_service_launch.identity": _record_service_launch,
     "service_forward.publish_service": _publish_service,
