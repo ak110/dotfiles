@@ -602,7 +602,9 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                         next_action="前任の状態とレーンの残工程を確認する",
                     )
                 if isinstance(predecessor, str) and (existing := origin.handoff_successors.get(predecessor)) is not None:
-                    raise handoff_completed_error(predecessor, existing)
+                    async with ownership.operation_lock(state_root, predecessor):
+                        await self._require_handoff_owner(state_root, predecessor, parent, launcher, origin.started_children)
+                        raise handoff_completed_error(predecessor, existing)
                 if isinstance(identifier, str):
                     if identifier in self._pending_restores or identifier in self._uncertain:
                         raise ActionableError(
@@ -702,36 +704,34 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                     async def reserve_handoff(cwd: str) -> None:
                         nonlocal handoff_record
                         assert isinstance(predecessor, str)
-                        if predecessor not in origin.started_children:
-                            record = session_registry.registry_directory(state_root) / f"{predecessor}.json"
-                            recorded = await run_file_operation(session_launchers.read_launcher, record)
-                            if recorded != launcher and not await self.start_requests.succeeds(recorded, launcher):
+                        async with ownership.operation_lock(state_root, predecessor):
+                            await self._require_handoff_owner(
+                                state_root, predecessor, parent, launcher, origin.started_children
+                            )
+                            if (successor := origin.handoff_successors.get(predecessor)) is not None:
+                                raise handoff_completed_error(predecessor, successor)
+                            # pyfltr: allow-comment -- 所有を確認した呼出元にだけ既存の後任を示す。
+                            claim, existing = await run_file_operation(
+                                session_registry.claim_handoff, predecessor, state_root=state_root
+                            )
+                            if existing is not None:
+                                raise handoff_completed_error(predecessor, existing)
+                            if claim == "busy":
                                 raise ActionableError(
-                                    "前任を起動した会話と一致せず、引き継ぎは未受付です",
-                                    next_action="前任を所有する会話から引き継いでください",
+                                    f"前任 {predecessor} の後任を別の要求が起動中です",
+                                    next_action="同じ前任から重ねて起動しない。`show`で前任を照会し、後任の確定を待つ",
                                 )
-                        # pyfltr: allow-comment -- 起動元の認可を経た後にだけ既存の後任を示す。
-                        claim, existing = await run_file_operation(
-                            session_registry.claim_handoff, predecessor, state_root=state_root
-                        )
-                        if existing is not None:
-                            raise handoff_completed_error(predecessor, existing)
-                        if claim == "busy":
-                            raise ActionableError(
-                                f"前任 {predecessor} の後任を別の要求が起動中です",
-                                next_action="同じ前任から重ねて起動しない。`show`で前任を照会し、後任の確定を待つ",
-                            )
-                        retry = arguments.get("handoff_retry_failed")
-                        try:
-                            handoff_record = await self.start_requests.reserve_handoff(
-                                parent, predecessor, cwd, retry_failed=retry if isinstance(retry, str) else None
-                            )
-                        except BaseException:
-                            if claim == "claimed":
-                                await run_file_operation(
-                                    session_registry.finish_handoff, predecessor, None, state_root=state_root
+                            retry = arguments.get("handoff_retry_failed")
+                            try:
+                                handoff_record = await self.start_requests.reserve_handoff(
+                                    parent, predecessor, cwd, retry_failed=retry if isinstance(retry, str) else None
                                 )
-                            raise
+                            except BaseException:
+                                if claim == "claimed":
+                                    await run_file_operation(
+                                        session_registry.finish_handoff, predecessor, None, state_root=state_root
+                                    )
+                                raise
 
                     async def record_candidate(candidate: SessionState | None) -> None:
                         if not isinstance(predecessor, str):
@@ -831,6 +831,26 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                             force_id, float(arguments.get("timeout", 270)), unconfirmed_launcher=unconfirmed_launcher
                         )
                     return result
+
+    async def _require_handoff_owner(
+        self, state_root: pathlib.Path, predecessor: str, parent: str, launcher: str, started_children: set[str]
+    ) -> None:
+        current = await run_file_operation(ownership.lookup, predecessor, state_root)
+        if current is not None:
+            allowed = parent == current.owner or await self.start_requests.succeeds(current.owner, parent)
+        elif predecessor in started_children:
+            allowed = True
+        else:
+            record = session_registry.registry_directory(state_root) / f"{predecessor}.json"
+            recorded = await run_file_operation(session_launchers.read_launcher, record)
+            allowed = recorded == launcher or await self.start_requests.succeeds(recorded, launcher)
+        if not allowed:
+            raise ActionableError(
+                "現在の所有者と一致せず、引き継ぎは未受付です"
+                if current is not None
+                else "前任を起動した会話と一致せず、引き継ぎは未受付です",
+                next_action="所有会話から起動するか、移譲できる場合はtransfer_ownershipで引き取ってから試す",
+            )
 
     async def _start_detached(self, request: CallToolRequestParams) -> Any:
         caller = runtime_environment.current()

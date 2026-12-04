@@ -82,7 +82,7 @@ def collect(
     owner: str,
     state_root: pathlib.Path | None,
     pinned: list[Candidate],
-) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]], retained_results.ResultEnd | None]:
     snapshot = snapshot_path(stash, identifier)
     with retained_results.handoff_inbox(root, identifier, owner, state_root) as inbox:
         candidates = [*pinned, *(Candidate(path, payload, inbox=True) for path, payload in inbox)]
@@ -90,7 +90,7 @@ def collect(
             indexed = _read_snapshot(snapshot)
         else:
             if not candidates:
-                return None, []
+                return None, [], None
             indexed = _index(candidates)
             snapshot.parent.mkdir(parents=True, exist_ok=True)
             # 元の保管先を変える前に、選定に使う全候補を同じ待機runに確保する。  # pyfltr: allow-comment
@@ -119,4 +119,5 @@ def collect(
     ]
     if result is None and not history:
         snapshot.unlink()
-    return result, history
+    received_end = retained_results.result_end(latest["payload"]) if latest["received"] else None
+    return result, history, received_end

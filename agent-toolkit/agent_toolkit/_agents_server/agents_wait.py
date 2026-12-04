@@ -29,6 +29,7 @@ from agent_toolkit._agents_server import (
     state,
     wait_delivery,
     wait_run,
+    wait_summary,
     wait_targets,
 )
 from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS
@@ -198,7 +199,7 @@ def _absent_wait_result(
     if current_run_path is not None:
         message += "; 先行waitの保存結果: " + json.dumps(recovery, ensure_ascii=False)
     if interrupted_sessions:
-        message += "; " + _interrupted_sessions_text(interrupted_sessions)
+        message += "; " + wait_summary.interrupted_targets_text(interrupted_sessions)
     next_action = _SAVED_RESULT_NEXT_ACTION if recovery["status"] == "available" else _ABSENT_TARGETS_NEXT_ACTION
     if recovery["status"] == "unreadable":
         next_action = (
@@ -248,26 +249,6 @@ def _with_result_next_action(result: dict[str, Any], state_root: pathlib.Path | 
     return result
 
 
-def _interrupted_sessions_text(interrupted_sessions: list[dict[str, Any]]) -> str:
-    """中断と解決して解放した待機対象を、終了診断への参照とともに診断本文の一部へ変換する。"""
-    return "中断で終了した待機対象: interrupted_sessions=" + json.dumps(interrupted_sessions, ensure_ascii=False)
-
-
-def _interrupted_session(
-    session_id: str, resolution: session_registry.SessionResolution, state_root: pathlib.Path | None
-) -> dict[str, Any] | None:
-    """登録簿が中断を示す待機対象の識別子・turn・理由・診断参照を返す。中断でなければ`None`を返す。"""
-    error = result_projection.resolution_interruption_error(resolution, state_root=state_root)
-    if error is None:
-        return None
-    return {
-        "session_id": session_id,
-        "turn_seq": error["diagnostics"]["turn_seq"],
-        "interruptionReason": error["interruptionReason"],
-        "diagnostics": error["diagnostics"],
-    }
-
-
 def _target_origins(
     own_status_path: pathlib.Path,
     result_directory: pathlib.Path,
@@ -291,9 +272,10 @@ def _target_origins(
     registered_ids, registry_error = wait_targets.read_wait_targets(root_session_id, owner_status_file, state_root)
     if registry_error is not None:
         return {}, (f"待機対象登録簿を読めません: {registry_error}", 9, _BROKEN_STATE_NEXT_ACTION)
+    transferred = handoff_wait.transfer_targets(recipient_session_id, state_root, registered=registered_ids)
     # 古いhookが祖先の名前空間へ登録した対象は、本来の書込主体の通知を回収する権限を与えない。
     owners = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions
-    for session_id in set(registered_ids):
+    for session_id in registered_ids - transferred.keys():
         owner = owners.get(session_id, {}).get("owner_status_file")
         if (
             owner is not None
@@ -316,7 +298,7 @@ def _target_origins(
         session_registry.Resolution.RELEASED,
         session_registry.Resolution.TERMINAL,
     }
-    for session_id in set(registered_ids) - listed_ids - result_ids:
+    for session_id in set(registered_ids) - listed_ids - result_ids - transferred.keys():
         resolution = session_registry.resolve(session_id, state_root=state_root)
         # 委譲元のサーバーが替わると、終了時の結果は旧ルートに残る。回収するまで待機対象を解放しない。
         if (
@@ -327,7 +309,7 @@ def _target_origins(
         ):
             wait_targets.release_wait_target(root_session_id, owner_status_file, session_id, state_root)
             registered_ids.remove(session_id)
-            interrupted = _interrupted_session(session_id, resolution, state_root)
+            interrupted = wait_summary.interrupted_target(session_id, resolution, state_root)
             if interrupted is not None and interrupted_sessions is not None:
                 interrupted_sessions.append(interrupted)
     origins: dict[str, set[str]] = {}
@@ -335,7 +317,7 @@ def _target_origins(
         ("status", listed_ids),
         ("result", result_ids),
         ("registered", registered_ids),
-        ("transferred", handoff_wait.transfer_targets(recipient_session_id, state_root).keys()),
+        ("transferred", transferred.keys()),
     ):
         for session_id in identifiers:
             if origin == "transferred" or _may_collect(session_id, recipient_session_id, state_root):
@@ -614,7 +596,7 @@ def _wait_for_result(
                             for session_id in ordered_ids
                             if session_id not in {entry["session_id"] for entry in released_interruptions}
                             and (
-                                item := _interrupted_session(
+                                item := wait_summary.interrupted_target(
                                     session_id, session_registry.resolve(session_id, state_root=state_root), state_root
                                 )
                             )
@@ -624,7 +606,7 @@ def _wait_for_result(
                     awaiting = continuation_wait.continuation_notices(recipient_session_id, set(), state_root)
                     continuation_wait.add_integration_queue_actions(awaiting, recipient_session_id, state_root)
                     if interrupted_sessions:
-                        absent_message += "; " + _interrupted_sessions_text(interrupted_sessions)
+                        absent_message += "; " + wait_summary.interrupted_targets_text(interrupted_sessions)
                         if awaiting:
                             _print_public("\n".join(json.dumps(row, ensure_ascii=False) for row in awaiting), None)
                     elif awaiting:
@@ -672,8 +654,9 @@ def _wait_for_result(
                         else None
                     )
                     history_path = None
+                    received_end = None
                     if grant is not None:
-                        result, read_error, notices, history_path = handoff_wait.take_transfer(
+                        result, read_error, notices, history_path, received_end = handoff_wait.take_transfer(
                             grant,
                             state_root=state_root,
                             active_route=(root_session_id, identity.file_name),
@@ -767,6 +750,19 @@ def _wait_for_result(
                         collected.append(result)
                         wait_targets.release_wait_target(root_session_id, identity.file_name, session_id, state_root)
                         continue
+                    if grant is not None and session_id in current_origins:
+                        end = handoff_wait.completed_without_result(
+                            grant, state_root, received_end, notices, history_path, _HISTORY_NEXT_ACTION
+                        )
+                        if end is not None:
+                            if end.received:
+                                wait_targets.release_wait_target(root_session_id, identity.file_name, session_id, state_root)
+                            else:
+                                wait_targets.retain_wait_targets(root_session_id, identity.file_name, [session_id], state_root)
+                            if end.row is not None:
+                                _add_session_label(end.row, status_paths, session_id)
+                                collected.append(end.row)
+                            continue
                     if notices or history_path is not None:
                         response = _running_response(session_id, _session_output_activity(status_paths, session_id))
                         _add_session_label(response, status_paths, session_id)
