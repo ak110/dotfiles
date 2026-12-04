@@ -172,6 +172,7 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
     processes: list[subprocess.Popen] = []
     stop = asyncio.Event()
     serving = None
+    wait_cli = None
     try:
         old = await _launch_previous_generation(
             tmp_path, directory, "IN_PROGRESS", processes, mode="legacy_observation" if legacy else "observe_delivered"
@@ -194,32 +195,36 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
             "credit_shortages": {},
         }
 
-        async def shared_operations(target: dict[str, Any]) -> None:
+        # pyfltr: allow-comment CLIの読み込みを世代交代と並行させ、所有移行が済むまでは待ち操作を呼び出さない。
+        wait_cli = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                "from agent_toolkit import atk; input(); atk.main(['agents', 'wait'])",
+            ],
+            env={**os.environ, **environment},
+            cwd=tmp_path,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+        )
+        steer = {"session_id": _SESSION, "prompt": "確認中の指示"}
+
+        async def show_running(target: dict[str, Any]) -> None:
             show = await service_rpc.request(
                 target,
                 "public_call",
                 {"caller": caller, "params": {"name": "show", "arguments": {"session_id": _SESSION}}},
             )
             assert not show.get("isError") and show["structuredContent"]["status"] == "running", show
-            cli = await asyncio.to_thread(
-                subprocess.run,
-                [
-                    sys.executable,
-                    "-m",
-                    "agent_toolkit.atk",
-                    "agents",
-                    "send-message",
-                    "--arguments",
-                    json.dumps({"session_id": _SESSION, "prompt": "確認中の指示"}),
-                ],
-                env={**os.environ, **environment},
-                cwd=tmp_path,
-                capture_output=True,
-                encoding="utf-8",
-                timeout=15,
-                check=False,
+
+        async def shared_operations(target: dict[str, Any]) -> None:
+            await show_running(target)
+            result = await service_rpc.request(
+                target, "public_call", {"caller": caller, "params": {"name": "send_message", "arguments": steer}}
             )
-            assert cli.returncode == 0 and isinstance(cli.stdout, str) and "steered" in cli.stdout, (cli.stdout, cli.stderr)
+            assert not result.get("isError") and result["structuredContent"]["delivery"] == "steered", result
 
         async with asyncio.timeout(30):
             await shared_operations(old)
@@ -234,7 +239,22 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
             assert not (tmp_path / "finish-turn").exists() and service_transport.process_alive(old["process"])
             assert await service_rpc.request(old, "owns", _OWNED)
             assert not await service_rpc.request(new, "owns", _OWNED)
-            await shared_operations(new)
+            await show_running(new)
+            # pyfltr: allow-comment 公開直後の宛先解決と旧世代への配送は、直接RPCではなく実CLIで確かめる。
+            cli = await asyncio.to_thread(
+                subprocess.run,
+                [sys.executable, "-m", "agent_toolkit.atk", "agents", "send-message", "--arguments", json.dumps(steer)],
+                env={**os.environ, **environment},
+                cwd=tmp_path,
+                capture_output=True,
+                encoding="utf-8",
+                timeout=15,
+                check=False,
+            )
+            assert cli.returncode == 0 and isinstance(cli.stdout, str) and "steered" in cli.stdout, (
+                cli.stdout,
+                cli.stderr,
+            )
             expected = 3 if legacy else 2
             assert (tmp_path / "delivered-steer").read_text(encoding="utf-8").splitlines() == ["steered"] * expected
 
@@ -245,21 +265,12 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
             owner = session_registry.resolve(_SESSION, state_root=directory.parent.parent)
             assert owner.server_instance == new["server_instance"]
             assert registry.retired("old", old["process"])
-            result = await asyncio.to_thread(
-                subprocess.run,
-                [sys.executable, "-m", "agent_toolkit.atk", "agents", "wait"],
-                env={**os.environ, **environment},
-                cwd=tmp_path,
-                capture_output=True,
-                encoding="utf-8",
-                timeout=12,
-                check=False,
-            )
-            assert result.returncode == 0 and isinstance(result.stdout, str) and "旧世代の作業結果" in result.stdout, (
-                result.stdout,
-                result.stderr,
-            )
+            stdout, stderr = await asyncio.to_thread(wait_cli.communicate, "\n", timeout=12)
+            assert wait_cli.returncode == 0 and "旧世代の作業結果" in stdout, (stdout, stderr)
     finally:
+        if wait_cli is not None and wait_cli.poll() is None:
+            wait_cli.kill()
+            wait_cli.wait()
         stop.set()
         if serving is not None:
             await asyncio.gather(serving, return_exceptions=True)

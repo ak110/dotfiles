@@ -19,7 +19,6 @@ optional_inputs:
 - 所有登録
 - 統合先worktree
 - 統合先branch
-- レーン開始時刻
 - 固有指示
 - 上流投入結果
 - 再開位置
@@ -37,7 +36,6 @@ required_inputs_when:
   - 所有登録
   - 統合先worktree
   - 統合先branch
-  - レーン開始時刻
 - when:
     担当種別: 実装担当
   inputs:

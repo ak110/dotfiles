@@ -78,7 +78,7 @@ def _input_rows(manifest: dict[str, typing.Any], name: str, issues: list[str]) -
     return (names if names_complete else None), commands
 
 
-def _check_finalization_references(commands: list[list[str]], manifest: dict[str, typing.Any], issues: list[str]) -> None:
+def _check_finalization_references(commands: list[list[str]], *, has_started_at: bool, issues: list[str]) -> None:
     references = dict.fromkeys(reference for argv in commands for value in argv for reference in REFERENCE.findall(value))
     for reference in references:
         name, separator, file = reference.partition(":")
@@ -91,8 +91,12 @@ def _check_finalization_references(commands: list[list[str]], manifest: dict[str
                 f"最終化argvの参照が不明: {{{{{reference}}}}}。受理する参照は"
                 "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}・{{expand-file:<絶対パス>}}"
             )
-    if references and "lane_started_at" not in manifest:
-        issues.append("最終化argvが確定値を参照する場合はmanifestのlane_started_atを指定する")
+    if references and not has_started_at:
+        issues.append(
+            "最終化argvが確定値を参照する場合は所有登録にlane_started_atが必要。委譲元が所有登録と同じ"
+            "`--session-id`・`--lane`・`--selection-file`・統合先を指定して`atk lane create`を再実行し、"
+            "値が記録されたことを確かめてからmanifestに時刻を記さずに統合を再開する"
+        )
 
 
 def integration_input(
@@ -168,11 +172,18 @@ def integration_input(
             if "lane_started_at" in record and started != lane_started_at(record["lane_started_at"]):
                 issues.append(
                     f"lane_started_atが所有登録の最初のレーン開始時刻と異なる: {record['lane_started_at']}。"
-                    "担当の置換や追加統合でも最初の起点を渡す"
+                    "manifestのlane_started_atを省いて同じlane integrateを再実行すると所有登録の値を使う"
                 )
         except ValueError as exc:
             issues.append(str(exc))
-    _check_finalization_references([*plans, *wis], manifest, issues)
+    if "lane_started_at" in record and "lane_started_at" not in manifest:
+        try:
+            check_lane_started_before_now(lane_started_at(record["lane_started_at"]))
+        except ValueError as exc:
+            issues.append(str(exc))
+    _check_finalization_references(
+        [*plans, *wis], has_started_at="lane_started_at" in record or "lane_started_at" in manifest, issues=issues
+    )
     if names is not None:
         expected = set(_lane_records.selection_state(record)["lane_wis"])
         if not issues:
@@ -265,6 +276,13 @@ def check_finalization_ownership(record: dict[str, typing.Any], manifest: dict[s
 REFERENCE = re.compile(r"\{\{([^{}]*)\}\}")
 
 VALUE_REFERENCES = frozenset({"integrated_head_short", "completed_at", "lane_seconds"})
+
+
+def integration_started_at(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> datetime.datetime | None:
+    for data in (record, manifest):
+        if "lane_started_at" in data:
+            return lane_started_at(data["lane_started_at"])
+    return None
 
 
 def lane_started_at(value: object) -> datetime.datetime:

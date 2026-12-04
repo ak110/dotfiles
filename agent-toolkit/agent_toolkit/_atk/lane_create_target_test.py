@@ -100,7 +100,7 @@ def test_circulation_bounds_new_slots_but_keeps_existing_worktree(tmp_path, monk
     assert code == 0 and reused["reused"] and reused["worktree"] == second["worktree"], stderr
 
 
-@pytest.mark.parametrize("extra", ({}, {"レーン上限の候補数": True}, {"レーン上限の候補数": -1}))
+@pytest.mark.parametrize("extra", ({}, {"レーン上限の候補数": True}, {"レーン上限の候補数": -1}, {"レーン上限の候補数": "11"}))
 def test_compact_selection_without_a_valid_bound_creates_nothing(tmp_path, monkeypatch, capsys, extra):
     monkeypatch.setenv(lane.SESSION_ENV, "lane-no-bound")
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")

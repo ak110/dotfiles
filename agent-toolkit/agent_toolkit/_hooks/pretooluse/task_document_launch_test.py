@@ -24,10 +24,7 @@ _READER_FIT_DOCUMENT = _ROLES_DIR / "reader-fit-review.subagent.md"
 
 def _lane_inputs(tmp_path: pathlib.Path) -> str:
     (tmp_path / "lane-01.json").write_text('{"lane": "lane-01", "base_branch": "develop"}\n', encoding="utf-8")
-    return (
-        f"所有登録: {tmp_path / 'lane-01.json'}\n統合先worktree: {tmp_path}\n"
-        "統合先branch: develop\nレーン開始時刻: 2026-11-15T13:17:00+09:00\n"
-    )
+    return f"所有登録: {tmp_path / 'lane-01.json'}\n統合先worktree: {tmp_path}\n統合先branch: develop\n"
 
 
 @pytest.fixture(name="task_documents", params=["checkout", "__w"])
@@ -191,6 +188,9 @@ def test_agent_task_document_prompt_allows_only_declared_lines(tmp_path: pathlib
     assert blocked.returncode == 0
     assert "あなたはレーン担当である。" in _additional_context(blocked)
     assert "レーン識別子" in _additional_context(blocked)
+    legacy = _invoke("Agent", minimal + "\nレーン開始時刻: 2026-11-15T13:17:00+09:00", tmp_path)
+    assert legacy.returncode == 0
+    assert "レーン開始時刻" in _additional_context(legacy)
 
 
 def test_reader_fit_review_inputs_pass_task_document_hook(

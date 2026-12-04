@@ -8,9 +8,10 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
 from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._atk.wi import add, branches, entries, frontmatter, listing, sync
+from agent_toolkit._atk.wi import add, branches, entries, frontmatter, listing, readiness, sync
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import write_awi, write_uwi
 
@@ -115,6 +116,57 @@ def test_web_and_cli_agree_on_readiness_from_one_index(
     compare(after)
     assert set(after) == {"completed-dependency.md", "plain.md", "wait-awi.md", "wait-uwi.md"}
     assert all(row["ready"] and not row["blocked"] and not row["waiting_for_answer"] for row in after.values())
+
+
+@pytest.mark.parametrize("registry_readable", [True, False])
+def test_web_and_cli_keep_dependency_reasons_when_branch_cannot_be_confirmed(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    registry_readable: bool,
+) -> None:
+    repo = "github.com/example/repo"
+    write_awi(tmp_path, "prerequisite.md")
+    write_uwi(tmp_path, "question.md")
+    dependencies = {
+        "explicit-only.md": (),
+        "wait-awi.md": ("prerequisite.md",),
+        "wait-uwi.md": ("question.md",),
+        "wait-explicit.md": ("explicit-only.md",),
+        "missing.md": ("unknown.md",),
+    }
+    for filename, targets in dependencies.items():
+        path = write_awi(tmp_path, filename, depends_on=targets)
+        body = path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\ntarget_branch: work\n", 1)
+        path.write_text(body, encoding="utf-8")
+
+    def branch_settings() -> dict[str, BranchSettings]:
+        if not registry_readable:
+            raise ValueError("invalid registry")
+        return {}
+
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path))
+    monkeypatch.setattr(config, "repository_branch_settings", branch_settings)
+    web, _warnings = wi_operations.Operations(tmp_path).entries_with_warnings({"type": "awi", "status": "inbox"})
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "list", "--jsonl", "--skip-pull", f"--target-repo={repo}"], home=tmp_path)
+    assert result.value.code == 0
+    cli = {row["filename"]: row for line in capsys.readouterr().out.splitlines() if (row := json.loads(line))}
+    reasons = {
+        "explicit-only.md": None,
+        "wait-awi.md": "dependency-unmet-internal",
+        "wait-uwi.md": "dependency-unmet-external",
+        "wait-explicit.md": "dependency-unmet-external",
+        "missing.md": "missing-dependency",
+    }
+    assert {name: cli[name]["blocked_reason"] for name in reasons} == reasons
+    assert {row["filename"]: row["blocked_reason"] for row in web if row["filename"] in reasons} == reasons
+    assert all(not cli[name]["ready"] for name in reasons)
+    assert {row["filename"] for row in web if row["blocked"] and not row["ready"]} == set(reasons)
+    assert {row["filename"] for row in web if row["waiting_for_answer"]} == {"wait-uwi.md"}
+    snapshot = tuple(entries.iter_entries(tmp_path, ("inbox",), repo))
+    result = readiness.calculate_readiness(tmp_path, repo, snapshot=snapshot, branch_settings=branches.registry())
+    assert {record[0].name for record in listing.selection_candidates(snapshot, result)} == {"prerequisite.md"}
 
 
 def _unexpected_subprocess(*args: object, **kwargs: object) -> None:

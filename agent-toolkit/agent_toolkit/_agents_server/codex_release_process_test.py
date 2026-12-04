@@ -123,22 +123,21 @@ async def test_stop_reclaims_late_descendant_with_short_lived_parent(
             (work / "retain-spawner").touch()
             if snapshot_has_child:
                 await asyncio.to_thread(late_descendant.trigger, work)
-            snapshot = list(psutil.process_iter(["ppid"]))
-            parent = next(process for process in snapshot if process.pid == spawner.pid)
-            parent_created = parent.create_time()
-            parent_order = process_identity.start_order(parent)
+            # pyfltr: allow-comment 個別のppid照会はWindowsで全PIDのスナップショットを繰り返す。
+            snapshot = subject.process_tree._parent_pids({spawner.pid})
+            assert spawner.pid in snapshot
+            parent_created = spawner.create_time()
+            parent_order = process_identity.start_order(spawner)
 
             # Windowsは親の終了後もPPIDを書き換えない。親より前に起動し、再利用前の同じPIDを親に持つプロセスは子に数えない。
-            def started_child(process: psutil.Process) -> bool:
-                if process.info["ppid"] != parent.pid:
-                    return False
+            def started_child(pid: int) -> bool:
                 try:
-                    return process_identity.start_order(process) >= parent_order
+                    return process_identity.start_order(psutil.Process(pid)) >= parent_order
                 except psutil.Error:
                     return False
 
             # Windowsのvenvランチャーがholderの中間に入る場合も、snapshot上の直接の子を確認する。
-            snapshot_children = [process.pid for process in snapshot if started_child(process)]
+            snapshot_children = [pid for pid, ppid in snapshot.items() if ppid == spawner.pid and started_child(pid)]
             assert bool(snapshot_children) is snapshot_has_child
             if not snapshot_has_child:
                 await asyncio.to_thread(late_descendant.trigger, work)
@@ -146,19 +145,9 @@ async def test_stop_reclaims_late_descendant_with_short_lived_parent(
             (work / "exit-spawner").touch()
             await asyncio.to_thread(spawner.wait, timeout=10)
             assert not spawner.is_running()
-            process_iter = psutil.process_iter
-            replayed = False
 
-            def snapshot_before_retention(attrs=None, **kwargs):
-                nonlocal replayed
-                if attrs == ["ppid"] and not replayed:
-                    replayed = True
-                    return iter(snapshot)
-                return process_iter(attrs, **kwargs)
-
-            monkeypatch.setattr(psutil, "process_iter", snapshot_before_retention)
             print(
-                f"retention_boundary: parent={parent.pid} created={parent_created} "
+                f"retention_boundary: parent={spawner.pid} created={parent_created} "
                 f"snapshot_children={snapshot_children} holder={holder_pid} parent_gone=true"
             )
         else:

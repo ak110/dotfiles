@@ -506,7 +506,7 @@ class Operations:
                     **({"target_repo_name": short_name} if short_name else {}),
                     **({"target_repo_id": repo_id} if repo_id and repo_id != item_target_repo else {}),
                     "ready": processable and filename in ready,
-                    "blocked": reason is not None,
+                    "blocked": reason is not None or (processable and answered and filename in readiness.unconfirmed_branches),
                     "blocked_reason": reason,
                     "waiting_for_answer": reason is not None and filename in readiness.unanswered_uwi_waits,
                     **_branch_field(item_branch),

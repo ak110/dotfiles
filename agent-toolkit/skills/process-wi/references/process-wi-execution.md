@@ -14,7 +14,7 @@ WIの採否・計画・実装・検証・修正・統合を同じthreadでつな
 
 呼び出し側が固定したWI集合、worktree、開始HEAD、認可を使う。
 複数レーンでメインが渡す値は`exec`の役割文書（委譲元向け）の「入力」で決まる。
-受け取った所有登録、統合先、レーン開始時刻、書込担当と、検査済みの選定YAMLの取得は`agent-toolkit:delegate/references/exec-lane-contract.md`「入力」に従い、生成入力や定型欄は依頼文へ写さない。
+受け取った所有登録、統合先、書込担当と、照合済みの選定YAMLの取得は`agent-toolkit:delegate/references/exec-lane-contract.md`「入力」に従い、生成入力や定型欄は依頼文へ写さない。
 選定上の分類は要求の採否を決めない。
 鮮度・省略値・担当モデルの不一致はメインへ返す。
 作成・統合・回収はlane CLIの責務で、`atk lane create`の所有登録を使う。
@@ -139,7 +139,6 @@ WIか計画の本文と管理表の応答が一致しない場合は管理表の
 
 原本から取れない必要な境界だけ、観測元と時差付きのISO 8601の時刻を工程の記録に残す。
 統合は`atk lane integrate`の出力、許可待ちはやり取りを使う。
-レーン担当は初回起動時の`レーン開始時刻`をmanifestの`lane_started_at`へ渡す。
 稼働秒数は`agent-toolkit:process-wi/references/lane-integration-format.md`「公開統合操作」の`{{lane_seconds}}`（所有登録の`finalization_values`）から得る。
 検証の枠取得待ちと本体は実行記録・pyfltrの公開timingを使い、全体時間からの引き算で求めない。
 並行区間の重なりと未観測を分け、最長経路と直列の統合・待ちを確かめる。

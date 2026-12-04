@@ -83,6 +83,7 @@ lazy from agent_toolkit._hooks import (
 lazy from agent_toolkit._hooks import (
     bugfix_gate,
     clock_claims,
+    correction_record,
     delivered_repost_gate,
     permission_denial_notice,
     repository_protection,
@@ -234,6 +235,13 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
                 _unread_material_notices(payload, tool_name, decision.updated_input or tool_input, session_id)
             )
         if warning := bugfix_gate.verification_notice(payload, tool_name, tool_input, session_id):
+            pending_notices.append(warning)
+        if (
+            decision.block is None
+            and not is_codex
+            and not is_antigravity_payload(payload)
+            and (warning := correction_record.correction_notice(payload, tool_name, tool_input, session_id))
+        ):
             pending_notices.append(warning)
         if (
             decision.block is None
