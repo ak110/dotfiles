@@ -270,33 +270,6 @@ class TestRunFlow:
         assert any(command_matches(c, ["claude", "plugin", "marketplace", "add"]) for c in calls)
         assert_scope_user_install_calls(calls)
 
-    def test_marketplace_already_registered_skips_add(self, monkeypatch: pytest.MonkeyPatch):
-        calls: list[list[str]] = []
-
-        def fake_run(cmd, **_kwargs):  # noqa: ANN001
-            calls.append(cmd)
-            if command_matches(cmd, ["claude", "plugin", "list"]):
-                return _FakeResult(returncode=0, stdout="[]")
-            if command_matches(cmd, ["claude", "plugin", "marketplace", "list"]):
-                # MARKETPLACE_NAME が含まれる形で返す
-                return _FakeResult(
-                    returncode=0,
-                    stdout=json.dumps([{"name": _claude_common.MARKETPLACE_NAME}], ensure_ascii=False),
-                )
-            if command_matches(cmd, ["claude", "plugin", "install"]):
-                return _FakeResult(returncode=0)
-            return _FakeResult(returncode=1)
-
-        monkeypatch.setattr(_common, "run_subprocess", fake_run)
-
-        assert _install_claude_plugins.run().changed is True
-
-        assert [c for c in calls if command_matches(c, ["claude", "plugin", "marketplace", "add"])] == []
-
-        install_calls = [c for c in calls if command_matches(c, ["claude", "plugin", "install"])]
-        assert any("agent-toolkit@ak110-dotfiles" in c for c in install_calls)
-        assert any("sample-plugin@ak110-dotfiles" in c for c in install_calls)
-
     def test_mixed_installed_and_missing(self, monkeypatch: pytest.MonkeyPatch):
         calls: list[list[str]] = []
 
@@ -330,6 +303,7 @@ class TestRunFlow:
         assert any("sample-plugin@ak110-dotfiles" in c for c in install_calls)
 
         assert [c for c in calls if command_matches(c, ["claude", "plugin", "update"])] == []
+        assert [c for c in calls if command_matches(c, ["claude", "plugin", "marketplace", "add"])] == []
 
     def test_empty_target_versions_skips(self, monkeypatch: pytest.MonkeyPatch):
         """marketplace.json に対象 plugin が無ければ claude コマンドを一切呼ばずにスキップする。"""

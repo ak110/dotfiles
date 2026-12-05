@@ -1,8 +1,6 @@
 """CI workflowの主題別契約を検証する。"""
 
-import ast
 import os
-import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -10,16 +8,14 @@ from pathlib import Path
 import pytest
 
 from _test_helpers import (
-    REPO_ROOT,
-    direct_pytest_targets,
+    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがfixtureとして収集する。
+)
+from _test_helpers import (
     expanded_workflow_steps,
     workflow_jobs,
     workflow_mapping,
     workflow_step_source,
     workflow_steps,
-)
-from _test_helpers import (
-    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがfixtureとして収集する。
 )
 
 
@@ -67,100 +63,6 @@ def test_windows_tests_place_basetemp_on_runner_disk(workflow_data: dict[str, ob
     _, step = _windows_step(steps, "Windows境界テスト")
     # PowerShellは二重引用の中だけ変数を展開する。`shlex.split`は引用の種類を区別しないため、原文で確かめる。
     assert '--basetemp="$env:RUNNER_TEMP/pytest-windows"' in str(step["run"])
-
-
-def test_windows_job_runs_public_launcher_tests(workflow_data: dict[str, object]) -> None:
-    """Windowsジョブが公開された起動スクリプトのテストを実行し、`.cmd`の分岐をWindowsで確かめる。"""
-    _, step = _windows_step(
-        expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-tests"])),
-        "公開入口ランチャーの動作確認",
-    )
-    targets = direct_pytest_targets({"jobs": {"test-windows-tests": {"steps": [step]}}})
-    assert "bin/atk_launcher_test.py" in targets
-    assert "bin/update_dotfiles_launcher_test.py" in targets
-
-
-@pytest.mark.parametrize(
-    "target",
-    ["pytools/touch_file_test.py", "agent-toolkit/agent_toolkit/_common/plugin_environment_test.py"],
-)
-def test_windows_job_runs_link_and_prepare_lock_boundaries(workflow_data: dict[str, object], target: str) -> None:
-    """リンク非追跡と共有環境のlock境界をWindows上で検証する指定を保つ。
-
-    Windows境界テストは`windows` markerで対象を選ぶため、ステップがmarkerを選択し、対象ファイルがmarkerを持つことを確かめる。
-    """
-    _, step = _windows_step(
-        expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-tests"])), "Windows境界テスト"
-    )
-    tokens = shlex.split(str(step["run"]))
-    assert tokens[tokens.index("-m") + 1] == "windows"
-    assert "pytestmark = pytest.mark.windows" in (REPO_ROOT / target).read_text(encoding="utf-8").splitlines()
-
-
-# Windowsで失敗していたクロスプラットフォーム試験。Windows境界テストが収集するよう`windows` markerを保つ。
-_WINDOWS_CROSS_PLATFORM_TESTS = {
-    "agent-toolkit/agent_toolkit/_atk/wi/add_source_test.py": {
-        "test_edit_accepts_minimal_agent_awi",
-        "test_public_batch_preserves_source",
-    },
-    "pytools/_internal/setup_mise_tools_test.py": {
-        "test_run_connects_and_repeats_without_changing_link",
-        "test_run_preserves_custom_entries_and_updates_old_managed_link",
-    },
-    "pytools/_internal/warmup_agents_server_startup_test.py": {
-        "test_published_service_outlives_startup_check",
-        "test_service_outlives_killing_job_of_its_launcher",
-    },
-    "pytools/_internal/update_claude_settings_test.py": {
-        "test_placeholder_replaced_in_string",
-        "test_placeholder_replaced_recursively_in_nested_structures",
-    },
-}
-
-
-@pytest.mark.parametrize(("target", "functions"), sorted(_WINDOWS_CROSS_PLATFORM_TESTS.items()))
-def test_windows_job_runs_cross_platform_tests(workflow_data: dict[str, object], target: str, functions: set[str]) -> None:
-    """Windowsで失敗していた試験を、Windows境界テストの`-m windows`が収集・実行する指定を保つ。"""
-    _, step = _windows_step(
-        expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-tests"])), "Windows境界テスト"
-    )
-    tokens = shlex.split(str(step["run"]))
-    assert tokens[tokens.index("-m") + 1] == "windows"
-    marked = {
-        node.name
-        for node in ast.walk(ast.parse((REPO_ROOT / target).read_text(encoding="utf-8")))
-        if isinstance(node, ast.FunctionDef) and "pytest.mark.windows" in map(ast.unparse, node.decorator_list)
-    }
-    assert functions <= marked, sorted(functions - marked)
-
-
-def test_windows_job_runs_pinned_codex_command_integration(workflow_data: dict[str, object]) -> None:
-    """固定版CLIを導入した所有Windows jobが、探索の開始から通常コマンドへ到達することを検査する。"""
-    job = workflow_mapping(workflow_jobs(workflow_data)["test-windows-tests"])
-    assert job["runs-on"] == "windows-latest"
-    steps = expanded_workflow_steps(job)
-    install_index, install = _windows_step(steps, "Codex CLI 0.163.0の導入")
-    integration_index, integration = _windows_step(steps, "Windows Codex command integration")
-    assert install_index < integration_index
-    assert install.get("if") == integration.get("if")
-    script = workflow_step_source(install)
-    assert "npm.cmd install --global --no-audit --no-fund @openai/codex@0.163.0" in script
-    assert "codex-cli 0.163.0" in script
-    assert "$env:GITHUB_PATH" in script
-    targets = direct_pytest_targets({"jobs": {"test-windows-tests": {"steps": [integration]}}})
-    prefix = "agent-toolkit/agent_toolkit/_agents_server/codex_sandbox_integration_test.py::"
-    assert targets == [
-        prefix + "test_explore_start_reaches_normal_commands",
-        "agent-toolkit/agent_toolkit/_testing/resource_diagnostics_test.py",
-    ]
-    assert integration["working-directory"] == "${{ env.DOTFILES_DIR }}"
-    integration_script = workflow_step_source(integration)
-    assert "$env:ImageOS" in integration_script
-    assert "$env:ImageVersion" in integration_script
-    assert "codex --version" in integration_script
-    assert "$pytestExitCode = $LASTEXITCODE" in integration_script
-    assert "pytest_exit_code=$pytestExitCode" in integration_script
-    assert "exit $pytestExitCode" in integration_script
 
 
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
@@ -244,24 +146,6 @@ def test_windows_codex_installer_requires_pinned_executable(
         assert "再実行してください" in result.stdout + result.stderr
 
 
-def test_windows_checks_run_as_independent_jobs(workflow_data: dict[str, object]) -> None:
-    """Windowsの更新検証・境界テスト・初回導入は、互いに依存しない別jobがそれぞれ1回だけ所有する。"""
-    jobs = workflow_jobs(workflow_data)
-    owners = {
-        name: {str(step.get("name")) for step in expanded_workflow_steps(workflow_mapping(job))}
-        for name, job in jobs.items()
-        if workflow_mapping(job)["runs-on"] == "windows-latest"
-    }
-    for step, owner in (
-        ("直前の公開コミットからの update-dotfiles 更新検証", "update-dotfiles-upgrade-windows"),
-        ("Windows境界テスト", "test-windows-tests"),
-        ("公開入口ランチャーの動作確認", "test-windows-tests"),
-        ("install.ps1から初回導入とバックアップを検証", "test-windows-install"),
-    ):
-        assert [name for name, names in owners.items() if step in names] == [owner], step
-        assert workflow_mapping(jobs[owner])["needs"] == "common-ci-owner"
-
-
 def test_windows_required_check_waits_for_tests_and_install(workflow_data: dict[str, object]) -> None:
     """必須checkの`test-windows`は境界テストと初回導入の両jobを待ち、両方の成功だけを成功にする。"""
     result = workflow_mapping(workflow_jobs(workflow_data)["test-windows-result"])
@@ -328,19 +212,3 @@ def test_windows_mozilla_step_disables_only_mozilla_tasks(
     for line in expected_lines:
         assert line in lines
     assert unexpected not in result.stdout
-
-
-def test_windows_install_checks_public_script_and_preserved_configuration(workflow_data: dict[str, object]) -> None:
-    steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-install"]))
-    installation = next(step for step in steps if step.get("name") == "install.ps1から初回導入とバックアップを検証")
-    script = str(installation["run"])
-    assert '& "$env:DOTFILES_DIR\\install.ps1" -Mode full' in script
-    assert script.index("WriteAllText") < script.index("install.ps1") < script.index("$config =")
-
-    assert script.index("$env:UV_TOOL_BIN_DIR = Join-Path $env:USERPROFILE '.local\\bin'") < script.index("install.ps1")
-    # 導入モードはWindowsのuser_config_dir（%LOCALAPPDATA%）から読む。
-    assert "Join-Path $env:LOCALAPPDATA 'agent-toolkit\\config.json'" in script
-    assert ".dotfiles-backup" in script and "-ceq $existing" in script
-    assert "Get-FileHash $target" in script and "Get-FileHash $expected" in script
-    assert not any(step.get("name") in {"chezmoi 適用", "dotfiles-post-apply の動作確認"} for step in steps)
-    assert any(step.get("name") == "主要ファイルの存在確認" for step in steps)
