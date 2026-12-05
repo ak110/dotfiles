@@ -579,7 +579,6 @@ async def _record_service_launch(_tmp_path: pathlib.Path, _monkeypatch: pytest.M
 
 
 async def _runtime_version(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """受付プロセスが終了した世代を未起動として扱い、版の照会を失敗させない。"""
     del monkeypatch
     directory = tmp_path / "agents-server"
     registry = GenerationRegistry(directory)
