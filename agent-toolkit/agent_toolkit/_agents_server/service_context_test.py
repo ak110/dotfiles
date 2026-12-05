@@ -456,3 +456,29 @@ async def test_disconnect_forwards_to_live_current_generation(monkeypatch, tmp_p
     current = own
     await coordinator.disconnect("conn-2")
     assert requested == [("G2", "disconnect", {"connection_id": "conn-1"})]
+
+
+@pytest.mark.asyncio
+async def test_successor_with_running_transferred_child_is_not_collected(tmp_path):
+    """稼働中の子を`transfer_ownership`で引き取った会話は、接続を失っても子が終わるまで残る。  pyfltr: allow-comment"""
+    from agent_toolkit._agents_server import delegation_ownership, shared_roots, status_file  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.manager import AgentsServerManager  # pylint: disable=import-outside-toplevel
+
+    pool = service_context.ServiceManagers(state_root=tmp_path)
+    for key in ("former", "next"):
+        writer = status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity(key, "root.json", None), state_root=tmp_path)
+        caller = runtime_environment.CallerContext({"CLAUDE_CODE_SESSION_ID": key, "HOME": str(tmp_path)}, tmp_path)
+        pool.conversations[key] = service_context.Conversation(AgentsServerManager(writer), caller, connections={f"mcp-{key}"})
+    child = SessionState("child", str(tmp_path), engine="codex", turn_seq=1, announced=True, status="running")
+    pool.conversations["former"].manager.sessions["child"] = child
+    pool.conversations["former"].started_children.add("child")
+    delegation_ownership.move("child", previous="former", successor="next", source=("former", "root.json"), root=tmp_path)
+    successor = pool.conversations["next"]
+
+    pool.disconnect("mcp-next")
+    await pool._collect_disconnected_conversations()
+    assert pool.conversations.get("next") is successor
+
+    child.status = "completed"
+    await pool._collect_disconnected_conversations()
+    assert "next" not in pool.conversations
