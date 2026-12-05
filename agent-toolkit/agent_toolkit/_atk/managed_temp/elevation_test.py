@@ -21,7 +21,9 @@ pytestmark = pytest.mark.windows
 # pylint: disable=protected-access
 
 
-@pytest.mark.parametrize("condition", ["interactive", "noninteractive", "no-sudo", "no-candidate", "recovered-parent"])
+@pytest.mark.parametrize(
+    "condition", ["interactive", "noninteractive", "process-loop", "no-sudo", "no-candidate", "recovered-parent"]
+)
 def test_sweep_requests_at_most_one_elevation(monkeypatch, tmp_path, caplog, condition):
     targets = [tmp_path / name for name in ("first", "second")]
     for target in targets:
@@ -49,10 +51,11 @@ def test_sweep_requests_at_most_one_elevation(monkeypatch, tmp_path, caplog, con
     monkeypatch.setattr(subject.sweep, "sweep_managed_temp", sweep)
     monkeypatch.setattr(subject.paths, "temp_root_path", lambda: tmp_path)
     monkeypatch.setattr(subject.sys, "stdin", SimpleNamespace(isatty=lambda: condition != "noninteractive"))
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1" if condition == "process-loop" else "0")
     monkeypatch.setattr(subject.subprocess, "run", run)
     monkeypatch.setattr(subject, "_command", lambda names: ["elevate", *names])
     subject.sweep_interactively(no_sudo=condition == "no-sudo", logger=logging.getLogger(__name__))
-    assert sweeps == ([] if condition == "noninteractive" else [True])
+    assert sweeps == ([] if condition in {"noninteractive", "process-loop"} else [True])
     elevated = condition in {"interactive", "recovered-parent"}
     expected = [(["elevate", "first", "second"], tmp_path)] if elevated else []
     assert commands == expected
