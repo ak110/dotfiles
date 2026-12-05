@@ -25,11 +25,9 @@ from agent_toolkit._agents_server.state import (
     ResumePrompt,
     SessionResumeState,
     SessionState,
-    add_lifecycle_listener,
-    add_terminal_listener,
-    add_touch_listener,
     selected_candidate,
 )
+from agent_toolkit._agents_server.state_publication import add_lifecycle_listener, add_terminal_listener, add_touch_listener
 from agent_toolkit._common import runtime_environment, runtime_identity, session_registry
 
 

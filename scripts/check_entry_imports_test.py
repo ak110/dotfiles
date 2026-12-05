@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import pathlib
+import sys
+import textwrap
 
 import check_entry_imports
 import pytest
@@ -12,6 +14,8 @@ def _isolate_repo_root_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
     (tmp_path / "agent-toolkit/agent_toolkit").mkdir()
     monkeypatch.setattr(check_entry_imports, "_REPO_ROOT", tmp_path)
     monkeypatch.setattr(check_entry_imports, "_STDLIB_ALLOWED_EDGES", {})
+    monkeypatch.setattr(check_entry_imports, "_ENTRIES", ())
+    monkeypatch.setattr(check_entry_imports, "_project_python", lambda: pathlib.Path(sys.executable))
     return tmp_path
 
 
@@ -26,12 +30,13 @@ def _write_forward_tree(root: pathlib.Path, modules: dict[str, str], monkeypatch
     (package / "_agents_server/__init__.py").write_text("", encoding="utf-8")
     for name, body in modules.items():
         (package / "_agents_server" / f"{name}.py").write_text(body, encoding="utf-8")
-    entry = check_entry_imports._StdlibEntry(  # pylint: disable=protected-access
+    entry = check_entry_imports._Entry(  # pylint: disable=protected-access
         "転送側",
         scripts=("agent-toolkit/scripts/launch.py", "agent-toolkit/agent_toolkit/agents_server_mcp.py"),
         modules=tuple(f"agent_toolkit._agents_server.{name}" for name in loaded),
+        package="agent-toolkit/agent_toolkit",
     )
-    monkeypatch.setattr(check_entry_imports, "_STDLIB_ENTRIES", (entry,))
+    monkeypatch.setattr(check_entry_imports, "_ENTRIES", (entry,))
 
 
 _FORWARD = "lazy from agent_toolkit._agents_server import delivery\n\n\ndef run():\n    return delivery.wait()\n"
@@ -99,3 +104,92 @@ def test_stdlib_entry_points_allowed_edge_must_be_deferred_and_in_use(
     err = capsys.readouterr().err
     assert "('agent_toolkit._agents_server.delivery', 'psutil')は起動時に読み込む辺のため許容できない" in err
     assert "('agent_toolkit._agents_server.forward', 'yaml')は読み込み範囲に無い" in err
+
+
+def _write_package(root: pathlib.Path, modules: dict[str, str], monkeypatch: pytest.MonkeyPatch, lock: str) -> None:
+    package = root / "src/pkg"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    for name, body in modules.items():
+        (package / f"{name}.py").write_text(textwrap.dedent(body), encoding="utf-8")
+    (root / "entry.lock").write_text(textwrap.dedent(lock), encoding="utf-8")
+    entry = check_entry_imports._Entry("パッケージ", paths=("src",), package="src/pkg", lock="entry.lock")  # pylint: disable=protected-access
+    monkeypatch.setattr(check_entry_imports, "_ENTRIES", (entry,))
+
+
+def test_package_entry_rejects_installed_distribution_missing_from_lock(
+    _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """負の対照: 開発環境に導入済みでも、入口の固定内容に無い配布物を遅延importで読めば不合格にする。  pyfltr: allow-comment"""
+    _write_package(_isolate_repo_root, {"reader": "lazy import yaml\n"}, monkeypatch, "version = 1\n")
+    assert check_entry_imports.main() == 1
+    assert (
+        "pkg.readerを遅延なしに読み込むと失敗する（ModuleNotFoundError: No module named 'yaml'"
+        "（入口の固定内容に無い配布物: pyyaml）" in (capsys.readouterr().err)
+    )
+
+
+def test_package_entry_accepts_distribution_in_lock(_isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lock = """
+        [[package]]
+        name = "pyyaml"
+    """
+    _write_package(_isolate_repo_root, {"reader": "lazy import yaml\n"}, monkeypatch, lock)
+    assert check_entry_imports.main() == 0
+
+
+def test_package_entry_rejects_cycle_hidden_by_load_order(
+    _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """負の対照: 名前順の一括読み込みでは成功し、bから読んだ時だけ失敗する循環importを不合格にする。  pyfltr: allow-comment"""
+    modules = {"a": "lazy from pkg.b import VALUE\n", "b": "from pkg import a\n\nVALUE = 2\n"}
+    _write_package(_isolate_repo_root, modules, monkeypatch, "version = 1\n")
+    assert check_entry_imports.main() == 1
+    err = capsys.readouterr().err
+    assert "pkg.bを遅延なしに読み込むと失敗する（ImportError: cannot import name 'VALUE'" in err
+    assert "pkg.aを遅延なしに" not in err
+
+
+def test_lazy_syntax_outside_entries_is_rejected(
+    _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """負の対照: どの入口にも属さないファイルの`lazy`構文を不合格にし、入口内と試験は対象外にする。  pyfltr: allow-comment"""
+    _write_package(_isolate_repo_root, {"inside": "lazy import json\n"}, monkeypatch, "version = 1\n")
+    (_isolate_repo_root / "tool.py").write_text("lazy import json\n", encoding="utf-8")
+    (_isolate_repo_root / "tool_test.py").write_text("lazy import json\n", encoding="utf-8")
+    assert check_entry_imports.main() == 1
+    err = capsys.readouterr().err
+    assert "error: tool.py: `lazy`構文を使うが、遅延なしの読み込みを調べる入口に属さない" in err
+    assert "inside.py" not in err
+    assert "tool_test.py" not in err
+
+
+def test_lock_distributions_follow_project_extras_without_dev_dependencies(tmp_path: pathlib.Path) -> None:
+    lock = tmp_path / "uv.lock"
+    lock.write_text(
+        textwrap.dedent(
+            """
+            [[package]]
+            name = "project"
+            dependencies = [{ name = "web", extra = ["server"] }]
+            [package.dev-dependencies]
+            dev = [{ name = "linter" }]
+
+            [[package]]
+            name = "web"
+            dependencies = [{ name = "core" }]
+            [package.optional-dependencies]
+            server = [{ name = "engine" }]
+
+            [[package]]
+            name = "core"
+            [[package]]
+            name = "engine"
+            [[package]]
+            name = "linter"
+            """
+        ),
+        encoding="utf-8",
+    )
+    assert check_entry_imports._lock_distributions(lock, "project") == ["core", "engine", "web"]  # pylint: disable=protected-access
+    assert check_entry_imports._lock_distributions(lock, None) == ["core", "engine", "linter", "project", "web"]  # pylint: disable=protected-access
