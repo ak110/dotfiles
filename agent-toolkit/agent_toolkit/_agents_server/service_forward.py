@@ -20,6 +20,7 @@ from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import (
     delegated_session,
     file_lock,
+    mcp_environment,
     plugin_environment,
     runtime_environment,
     service_distribution,
@@ -238,32 +239,15 @@ def ensure_service(
             if generation == requested:
                 root = source
             python = plugin_environment.prepared_python(root, caller.environment) or python or pathlib.Path(sys.executable)
-            env = {
-                key: value
-                for key, value in caller.environment.items()
-                if key
-                in {
-                    "PATH",
-                    "PATHEXT",
-                    "HOME",
-                    "USERPROFILE",
-                    "LOCALAPPDATA",
-                    "APPDATA",
-                    "SYSTEMROOT",
-                    "WINDIR",
-                    "TEMP",
-                    "TMP",
-                    "TMPDIR",
-                    "XDG_STATE_HOME",
-                    "XDG_CONFIG_HOME",
-                    "XDG_CACHE_HOME",
-                    "XDG_DATA_HOME",
+            env = mcp_environment.shared_service_environment(
+                caller.environment,
+                retained=(
                     codex_spawn_diagnostics.ENV,
                     plugin_environment.RUNTIME_DATA_ENV,
                     "CLAUDE_PLUGIN_DATA",
                     "PLUGIN_DATA",
-                }
-            }
+                ),
+            )
             if publish:
                 env[service_transport.AUTO_PUBLISH_ENV] = "1"
             command = [

@@ -9,6 +9,7 @@ import errno
 import hashlib
 import json
 import os
+import platform
 import re
 import shlex
 import sys
@@ -19,7 +20,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 lazy import logging
-lazy import sysconfig
 
 from agent_toolkit._common import inherited_venv
 from agent_toolkit._common.native_launch import launch_tool_command as launch_tool_command
@@ -37,7 +37,6 @@ _PREPARE_LOCK_TIMEOUT = 300.0
 _PREPARE_LOCK_INTERVAL = 0.1
 LAUNCH_UV_CACHE = ".launch-uv-cache"
 _SESSION_START_ENV_FILE = re.compile(r"sessionstart-hook-[0-9]+\.sh")
-_WINDOWS_MACHINES = {"win-amd64": "AMD64", "win-arm64": "ARM64", "win32": "x86"}
 
 
 def runtime_data(environment: Mapping[str, str]) -> Path:
@@ -126,22 +125,9 @@ def _current_environment(digest: str, environment: Mapping[str, str], python_exe
         # 作業ディレクトリの仮想環境と共有環境自身は、同じPython本体の別パスとして現れる。
         # 呼び出し元の文脈によらず同じ共有環境を得るため、Python本体だけで識別する。
         "python": str(base_python(python_executable)),
-        "platform": {"os": sys.platform, "machine": _machine()},
+        "platform": {"os": sys.platform, "machine": platform.machine()},
     }
     return _environment_from_payload(payload, environment)
-
-
-def _machine() -> str:
-    """共有環境を識別するアーキテクチャを、環境変数とOSへの照会に依らずに返す。  pyfltr: allow-comment
-
-    Windowsの`platform.machine()`はWMIへ照会し、失敗すると`PROCESSOR_ARCHITECTURE`の値を使う。
-    環境変数を限定して起動した子では照会の成否で値が変わるため、Windowsでは実行中のPythonのビルド対象を使い、
-    従来の`platform.machine()`と同じ表記へ対応付けて既存の共有環境の識別を保つ。
-    """
-    if sys.platform == "win32":
-        name = sysconfig.get_platform()
-        return _WINDOWS_MACHINES.get(name, name)
-    return os.uname().machine
 
 
 def _environment_from_payload(payload: object, environment: Mapping[str, str]) -> Path:
@@ -169,7 +155,7 @@ def legacy_project_environment(root: Path, environment: Mapping[str, str], *, py
             },
             "lock": hashlib.sha256((root / "uv.lock").read_bytes()).hexdigest(),
             "python": str(base_python(python_executable)),
-            "platform": {"os": sys.platform, "machine": _machine()},
+            "platform": {"os": sys.platform, "machine": platform.machine()},
         },
         environment,
     )
