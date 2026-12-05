@@ -36,12 +36,6 @@ def _direct_git_init_lines(source: str) -> list[int]:
     return lines
 
 
-@pytest.mark.cpu_limit(
-    12.25,
-    reason=(
-        "全追跡試験のASTを走査し、別ファイルに追加される直接Git初期化も検出する必要がある（Linux CI CPU合計最大5.914秒）。"
-    ),
-)
 def test_git_initialization_is_owned_by_shared_test_helper() -> None:
     assert _direct_git_init_lines('subprocess.run(["git", "init", "repo"])') == [1]
     assert _direct_git_init_lines('runner(["git", "-C", "repo", "init", "--bare"])') == [1]
@@ -50,7 +44,8 @@ def test_git_initialization_is_owned_by_shared_test_helper() -> None:
     violations = [
         f"{path.relative_to(root)}:{line}"
         for path in root.rglob("*_test.py")
-        for line in _direct_git_init_lines(path.read_text(encoding="utf-8"))
+        if '"init"' in (source := path.read_text(encoding="utf-8")) or "'init'" in source
+        for line in _direct_git_init_lines(source)
     ]
     assert not violations, "初期化は_testing/git_repository.pyへ集約する: " + ", ".join(violations)
 

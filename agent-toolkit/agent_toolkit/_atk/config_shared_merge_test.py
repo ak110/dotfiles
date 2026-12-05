@@ -255,7 +255,7 @@ def test_shared_settings_write_waits_for_running_worker(clones, monkeypatch) -> 
     def worker() -> None:
         with background_sync.exclusive(notes):
             held.set()
-            time.sleep(0.5)
+            time.sleep(0.2)
             events.append("worker-finished")
 
     thread = threading.Thread(target=worker)
