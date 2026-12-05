@@ -164,19 +164,23 @@ def test_state_written_by_the_earlier_version_loads_without_replay_and_answers_p
         ],
     }
     state = m.LoopState(scheduler_id="s", last_seq=7).model_dump(mode="json")
+    decided = {"judgment_id": "comment-u-0-1", "kind": "comment", "outcome": "ok", "summary": "止めた", "at": NOW}
     state |= {
+        "recent_decisions": [decided],
         "requests": {"u-1": comment},
         "judgments": {"comment-u-1-1": pending},
         "waiting_responses": {"u-2": {"request_id": "u-2", "judgment_id": "comment-u-2-1", "text": "起票する", "queue": True}},
         "inflight": {"7-1": apply},
     }
     (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    (tmp_path / "base.json").write_text(json.dumps({"state": state, "keys": {}}), encoding="utf-8")
     (tmp_path / "events.jsonl").write_text("", encoding="utf-8")
     old = {"request_id": "u-0", "at": NOW, "status": "handled", "text": "止めた", "actions": [], "judgment_id": "j-0"}
 
     loaded = loop_store.Store(tmp_path).state
 
     assert loaded.last_seq == 7 and loaded.judgments == {}
+    assert [line.kind for line in loaded.recent_decisions] == ["comment"]
     (answer,) = loaded.outbox.values()
     assert isinstance(answer, m.WriteResponse)
     assert (answer.response.request_id, answer.response.status) == ("u-1", "rejected")

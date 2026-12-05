@@ -374,7 +374,7 @@ class EscalationLine(_Strict):
 
 class DecisionLine(_Strict):
     judgment_id: str
-    kind: JudgmentKind
+    kind: JudgmentKind | Literal["comment"] = pydantic.Field(description="commentは撤去前のコメントの判断の履歴")
     outcome: str
     summary: str
     at: float
