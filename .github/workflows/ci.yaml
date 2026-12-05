@@ -552,7 +552,6 @@ jobs:
         if: needs.common-ci-owner.outputs.owns == 'true'
         env:
           AGENT_TOOLKIT_TEST_GIT: ${{ steps.minimum-git.outputs.git }}
-          IMPACT_CACHE_KEY: ${{ steps.impact-history.outputs.cache-matched-key }}
           TEST_SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
@@ -575,44 +574,35 @@ jobs:
               --test-shard="$TEST_SHARD" "${targets[@]}"
             exit
           fi
-          selection=()
-          baseline=false
-          impact_base=${IMPACT_CACHE_KEY##*-}
-          # 選定はpyfltrが`git diff <基点>`で作業ツリーと比べるだけで、祖先関係を要さない。
-          # checkoutは浅いため、基点のcommitが無ければその1件だけを取得する。取得できなければ全件の記録へ移る。
-          if [[ "$impact_base" =~ ^[0-9a-f]{40}$ && -s .testscope/map.json && -s .testscope/pyfltr.json ]] &&
-            { git cat-file -e "$impact_base^{commit}" 2>/dev/null ||
-              git fetch --no-tags --depth=1 origin "$impact_base"; }; then
-            selection=(--changed-since="$impact_base")
-          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" != refs/heads/develop && "$GITHUB_REF" != refs/heads/master ]]; then
-            baseline=true
-            # 比較できない古い復元物を、今回記録した履歴として保存しない。
-            rm -rf -- .testscope
-          else
-            uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 "${targets[@]}"
-            exit
+          # testscopeの記録（作業ツリーの内容と各試験が実行したコード）と作業ツリーを比べ、影響する試験ファイルだけを実行する。
+          # 記録が無いか全件が必要な時は、push先の作業ブランチでは全件を実行しながら記録し直す。
+          if [[ -s .testscope/map.json ]]; then
+            uv sync --frozen --group pytest-impact
+            rc=0
+            UV_NO_SYNC=true uv run --frozen python scripts/ci_pytest_root_select.py "${targets[@]}" \
+              > "$RUNNER_TEMP/pytest-root-selected" || rc=$?
+            if (( rc == 0 )); then
+              mapfile -d '' -t selected < "$RUNNER_TEMP/pytest-root-selected"
+              if (( ${#selected[@]} == 0 )); then
+                printf '<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"></testsuites>\n' > "$junit"
+                exit 0
+              fi
+              TESTSCOPE=off UV_NO_SYNC=true uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 "${selected[@]}"
+              exit
+            fi
+            test "$rc" -eq 3
           fi
-          uv sync --frozen --group pytest-impact
-          export UV_NO_SYNC=true
-          # 位置引数と差分の積では、テスト自体が未変更だと空になる。対象の列挙は設定で渡す。
-          export PYFLTR_GLOBAL_CONFIG="$RUNNER_TEMP/pytest-root-pyfltr.toml"
-          uv run --frozen python -c '
-          import json
-          import sys
-          print("[tool.pyfltr]")
-          print("pytest-impact-selection = true")
-          print("pytest-targets = " + json.dumps(sys.argv[1:]))
-          ' "${targets[@]}" > "$PYFLTR_GLOBAL_CONFIG"
-          PYTEST_ADDOPTS="-v --junitxml=\"$junit\" --maxfail=0" uv run --frozen pyfltr ci \
-            --commands=pytest --no-always-targets "${selection[@]}"
-          if [[ ! -s "$junit" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" != refs/heads/develop && "$GITHUB_REF" != refs/heads/master ]]; then
+            rm -rf -- .testscope
+            uv sync --frozen --group pytest-impact
+            UV_NO_SYNC=true uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --testscope-record "${targets[@]}"
+            test -s .testscope/map.json
+            echo "impact_baseline=true" >> "$GITHUB_OUTPUT"
+          else
             TESTSCOPE=off uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 "${targets[@]}"
           fi
-          if [[ "$baseline" == true && -s .testscope/map.json && -s .testscope/pyfltr.json ]]; then
-            echo "impact_baseline=true" >> "$GITHUB_OUTPUT"
-          fi
       - name: 失敗した試験を注釈に出す
-        # pyfltrを通らない経路もあるため、両経路で書くJUnit XMLから注釈を作る。
+        # 全ての経路が書くJUnit XMLから注釈を作る。
         if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
         env:
           JUNIT: ${{ steps.pytest.outputs.junit }}

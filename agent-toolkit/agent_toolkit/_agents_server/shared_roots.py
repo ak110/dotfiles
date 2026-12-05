@@ -174,6 +174,26 @@ def _resolve_conversation_root(
     )
 
 
+def persisted_wait_identity(session_id: str, state_root: pathlib.Path | None) -> StatusFileIdentity | None:
+    """会話の環境を持たない側（移譲）が、待機側と同じ索引から会話の待機の経路を復元する。  pyfltr: allow-comment
+
+    ルート索引も状態ディレクトリも無い会話は待機していないため、自身の`root.json`を返す。
+    索引が別のルートを指すのに書込主体を確定できなければNoneを返す。
+    """
+    resolution = _resolve_conversation_root(session_id, state_root)
+    if resolution is None:
+        return None
+    if not resolution.alias_present and not resolution.mapping_confirmed:
+        return StatusFileIdentity(session_id, "root.json", None)
+    if not resolution.mapping_confirmed:
+        return None
+    root = resolution.root_session_id
+    writer = _confirmed_host_writer(root, session_id, state_root)
+    if writer is not None:
+        return writer
+    return StatusFileIdentity(root, "root.json", None) if root == session_id else None
+
+
 def _process_loop_session_id(environment: Mapping[str, str]) -> str | None:
     if environment.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") != "1":
         return None

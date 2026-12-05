@@ -113,11 +113,10 @@ def files_under(directory: pathlib.Path) -> tuple[pathlib.Path, ...]:
     `Path.glob`・`Path.rglob`と既定の`os.walk`は列挙の権限エラーを空の結果にするため、保持の判定には使わない。
     pyfltr: allow-comment
     """
-    if not os.path.lexists(directory):
-        return ()
 
     def fail(error: OSError) -> None:
-        raise error
+        if not isinstance(error, FileNotFoundError):
+            raise error
 
     return tuple(
         pathlib.Path(parent, name) for parent, _directories, names in os.walk(directory, onerror=fail) for name in names

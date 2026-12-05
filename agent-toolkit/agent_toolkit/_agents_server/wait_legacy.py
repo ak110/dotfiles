@@ -342,9 +342,11 @@ def _runs(state_root: pathlib.Path | None, root: str, writer: str) -> tuple[list
 
 def _entries(directory: pathlib.Path) -> list[pathlib.Path]:
     """直下の項目。不在は空とし、列挙の失敗は`OSError`で返す（`glob`は空の結果にする）。  pyfltr: allow-comment"""
-    if not os.path.lexists(directory):
+    try:
+        entries = os.scandir(directory)
+    except FileNotFoundError:
         return []
-    with os.scandir(directory) as entries:
+    with entries:
         return [pathlib.Path(entry.path) for entry in entries]
 
 

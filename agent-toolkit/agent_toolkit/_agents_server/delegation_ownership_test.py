@@ -1,8 +1,10 @@
 import asyncio
 import concurrent.futures
 import contextlib
+import errno
 import json
 import os
+import pathlib
 import sqlite3
 import threading
 from types import SimpleNamespace
@@ -623,6 +625,74 @@ def test_transfer_waits_out_the_legacy_predecessor_wait_and_lists_what_it_stashe
     asyncio.run(
         _receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, former_waited=False, legacy_waiting=True)
     )
+
+
+def _middle_took_the_child(tmp_path, *, alias_root: str):
+    """前任の後の中間の会話が子を引き取り、旧版の待機が共有ルートの書込主体の経路へ子の終了を退避した後に回収された状態。
+
+    pyfltr: allow-comment
+    """
+    assert ownership.move("child", previous="former", successor="middle", source=("former", "root.json"), root=tmp_path)
+    shared_roots.write_root_alias("middle", alias_root, tmp_path)
+    shared = shared_layout.status_directory("shared-root", tmp_path)
+    (shared_layout.hosts_directory("shared-root", tmp_path)).mkdir(parents=True)
+    (shared_layout.hosts_directory("shared-root", tmp_path) / "middle-writer.json").write_text(
+        json.dumps({"version": 1, "host_session_id": "middle"}), encoding="utf-8"
+    )
+    runs = shared / "wait-results" / "middle-writer.json"
+    (runs / "run-b" / "results").mkdir(parents=True)
+    (runs / "run-b" / "results" / "child.json").write_text(
+        json.dumps({"status": "completed", "agent_message": "中間が退避した本文", "turn_seq": 1, "finalized_at": "t"}),
+        encoding="utf-8",
+    )
+    (runs / "run-b.json").write_text(
+        json.dumps({"run_id": "run-b", "targets": ["child"], "status": "running"}), encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("case", ["restored", "unresolved-route", "unsearchable-runs"])
+def test_second_transfer_uses_the_wait_route_of_the_collected_middle_conversation(tmp_path, monkeypatch, case):
+    """二度目の移譲は、回収済みの前任の待機の経路を待機側と同じ永続索引から復元し、確定できなければ所有を更新しない。
+
+    経路の待機runを祖先の権限で列挙できない間も確定せず、回復後の再実行で退避先を旧版の後任へ渡す。  pyfltr: allow-comment
+    """
+    _middle_took_the_child(tmp_path, alias_root="missing-root" if case == "unresolved-route" else "shared-root")
+    monkeypatch.setattr(session_activity, "root_activity", lambda key, **_: {"status": "終了"})
+    controller = service_handoff.ServiceHandoff()
+    controller.directory = tmp_path / "agents-server" / "namespace"
+    controller.managers = service_context.ServiceManagers(state_root=tmp_path)
+    manager = Mock()
+    manager.status_owner.return_value = ("next", "root.json")
+    before = ownership.lookup("child", tmp_path)
+
+    async def transfer():
+        return await controller._handoff_sessions("next", manager, predecessor="middle", identifier="child")  # pylint: disable=protected-access
+
+    if case == "unresolved-route":
+        with pytest.raises(ActionableError, match="待機の経路"):
+            asyncio.run(transfer())
+        assert ownership.lookup("child", tmp_path) == before
+        return
+    if case == "unsearchable-runs":
+        searchable = shared_layout.status_directory("shared-root", tmp_path) / "wait-results"
+        scandir, lstat = os.scandir, os.lstat
+
+        def denied(original):
+            def call(path=".", *args, **kwargs):
+                if pathlib.Path(os.fsdecode(path)).is_relative_to(searchable) and pathlib.Path(os.fsdecode(path)) != searchable:
+                    raise PermissionError(errno.EACCES, "Permission denied", os.fsdecode(path))
+                return original(path, *args, **kwargs)
+
+            return call
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "scandir", denied(scandir))
+            patch.setattr(os, "lstat", denied(lstat))
+            with pytest.raises(ActionableError, match="列挙できない"):
+                asyncio.run(transfer())
+        assert ownership.lookup("child", tmp_path) == before
+    assert asyncio.run(transfer())["sessions"] == [{"session_id": "child", "owner": "next"}]
+    assert _legacy_successor_stashes(tmp_path) == {"run-b"}
 
 
 async def _transfer_refused_while_the_legacy_wait_holds_its_lock(service, arguments, tmp_path, monkeypatch):
