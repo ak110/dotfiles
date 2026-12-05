@@ -12,7 +12,6 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -684,10 +683,10 @@ def test_ensure_service_does_not_kill_candidate_when_publication_is_uncertain(
 @pytest.mark.usefixtures("share_package_caches")
 @pytest.mark.cpu_limit(3.0, reason="公開MCP入口から独立した管理サービスを起動し、欠落の応答をstdioで受け取る。")
 def test_public_mcp_without_site_packages_reports_missing_service_copy(
-    tmp_path: pathlib.Path, tmp_path_factory: pytest.TempPathFactory, host_environ: Callable[[], dict[str, str]]
+    tmp_path: pathlib.Path, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
     plugin = pathlib.Path(__file__).resolve().parents[2]
-    environment = _real_mcp_environment(tmp_path, tmp_path_factory, host_environ)
+    environment = _real_mcp_environment(tmp_path, tmp_path_factory)
     prepare_plugin_environment(plugin, environment, timeout=_REAL_MCP_PREPARE_TIMEOUT)
     caller = service_transport.plugin_caller(runtime_environment.CallerContext(environment, tmp_path), plugin)
     registry = GenerationRegistry(service_transport.namespace(caller))

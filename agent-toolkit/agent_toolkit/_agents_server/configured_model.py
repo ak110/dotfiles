@@ -23,9 +23,12 @@ class ConfiguredModelChanged(Exception):
 
 
 async def changed_model_error(session: SessionState) -> dict[str, Any] | None:
-    """工程設定の先頭の利用可能候補が別engine/modelなら、既存の可用性失敗へ変換する。
+    """工程設定で自身より前に起動できる候補があれば、既存の可用性失敗へ変換する。  pyfltr: allow-comment
 
     呼出側が利用上限の拒否を確定してから呼ぶ。effortだけの変更と候補列の直接指定は切替の契機にしない。
+    別engineの候補は、paygへ移るかの判定（`has_other_pass1_candidate`）と同じ1巡目の可否で数える。
+    同じengineの別モデルは、1巡目の可否によらず工程設定の変更として扱う。
+    自身の候補は1巡目に起動できなくても選び、待機とpaygへの移行を`resume_waits.begin_usage_limit_wait`へ任せる。
     """
     model_type = session.model_type
     if (
@@ -57,23 +60,22 @@ async def changed_model_error(session: SessionState) -> dict[str, Any] | None:
             model_type,
         )
         return None
-    remaining = [
-        candidate
-        for candidate in candidates
-        if candidate not in recorded
-        or candidate[0] == "claude"
-        and recorded[candidate] == engine_availability.LEGACY_CLAUDE_RATE_LIMIT_REASON
-    ]
-    if not remaining:
-        return None
-    selected = remaining[0]
-    if selected[:2] == (session.engine, session.model):
-        return None
-    return {
-        "message": "利用上限で拒否され、工程設定のモデルが変更されているため、前任の記録を後任へ引き継ぐ",
-        "apiErrorStatus": 429,
-        "configuredModelChanged": True,
-    }
+    for candidate in candidates:
+        engine = candidate[0]
+        if candidate[:2] == (session.engine, session.model):
+            return None
+        if candidate in recorded and not (
+            engine == "claude" and recorded[candidate] == engine_availability.LEGACY_CLAUDE_RATE_LIMIT_REASON
+        ):
+            continue
+        if engine != session.engine and not await run_file_operation(_engine_pass1_available, engine, model_type):
+            continue
+        return {
+            "message": "利用上限で拒否され、工程設定のモデルが変更されているため、前任の記録を後任へ引き継ぐ",
+            "apiErrorStatus": 429,
+            "configuredModelChanged": True,
+        }
+    return None
 
 
 def _engine_pass1_available(engine: str, model_type: str) -> bool:

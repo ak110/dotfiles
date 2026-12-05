@@ -7,7 +7,6 @@ import pathlib
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable
 
 import pyfltr.command.targets
 import pyfltr.config.config
@@ -67,7 +66,7 @@ def test_project_textlint_runs_current_rules(tmp_path: pathlib.Path) -> None:
     assert "--cache" not in config["textlint-args"]
 
 
-def test_project_pytest_reports_skip_reasons(tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]) -> None:
+def test_project_pytest_reports_skip_reasons(tmp_path: pathlib.Path) -> None:
     repository = pathlib.Path(__file__).resolve().parents[1]
     sample = _write(
         tmp_path,
@@ -90,7 +89,6 @@ def test_project_pytest_reports_skip_reasons(tmp_path: pathlib.Path, host_enviro
         capture_output=True,
         text=True,
         encoding="utf-8",
-        env=host_environ(),
         timeout=30,
         check=False,
     )

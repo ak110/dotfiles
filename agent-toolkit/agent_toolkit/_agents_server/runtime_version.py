@@ -11,15 +11,14 @@ _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?")
 
 
 def observe() -> tuple[bool, str | None]:
+    """共有領域の受付世代を`(稼働中か, 稼働バージョン)`で返す。 pyfltr: allow-comment
+
+    受付中の世代が無いか、その受付プロセスが終了していれば未起動の`(False, None)`とする。
+    MCP接続を持つ会話が無い間はアイドル終了して常駐しないため、未起動は版照合の失敗ではない。
+    受付プロセスが生きていて版を確かめられなければ`(True, None)`とする。
+    """
     caller = runtime_environment.CallerContext(os.environ, pathlib.Path.cwd())
-    directory = service_distribution.normal_namespace(caller)
-    try:
-        (directory / "generations.json").stat()
-    except FileNotFoundError:
-        return False, None
-    except OSError:
-        return True, None
-    return True, agents_running(directory)
+    return _observe(service_distribution.normal_namespace(caller))
 
 
 def observe_isolated() -> tuple[str, str | None] | None:
@@ -28,17 +27,21 @@ def observe_isolated() -> tuple[str, str | None] | None:
     directory = service_transport.namespace(service_transport.plugin_caller(caller, root))
     if directory == service_distribution.normal_namespace(caller):
         return None
-    return directory.name, agents_running(directory)
+    return directory.name, _observe(directory)[1]
 
 
-def agents_running(directory: pathlib.Path) -> str | None:
-    if not (directory / "generations.json").is_file():
-        return None
+def _observe(directory: pathlib.Path) -> tuple[bool, str | None]:
+    try:
+        (directory / "generations.json").stat()
+    except FileNotFoundError:
+        return False, None
+    except OSError:
+        return True, None
     registry = GenerationRegistry(directory)
     try:
         current = registry.current()
-        if not current or not current.get("ready"):
-            return None
+        if not current or not current.get("ready") or not service_transport.process_alive(current.get("process")):
+            return False, None
         result = service_rpc.request_sync(current, "ping", {}, timeout=3)
         generation = current["generation"]
         version = current["version"]
@@ -51,7 +54,7 @@ def agents_running(directory: pathlib.Path) -> str | None:
             and _VERSION.fullmatch(version)
             and current == registry.current()
         ):
-            return f"{version}/{generation}"
+            return True, f"{version}/{generation}"
     except OSError, EOFError, RuntimeError, ValueError, KeyError, TypeError:
         pass
-    return None
+    return True, None

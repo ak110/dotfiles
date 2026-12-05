@@ -54,16 +54,14 @@ def test_unreaped_direct_child_and_retry_do_not_report_argv(monkeypatch) -> None
     ),
 )
 @pytest.mark.parametrize("listed_after_exit", [False, True], ids=["observed-exit", "listed-after-exit"])
-def test_retained_root_cohort_can_finish_normally(host_environ, monkeypatch, listed_after_exit):
+def test_retained_root_cohort_can_finish_normally(monkeypatch, listed_after_exit):
     """既知cohortの全終了を検収し、不要な全OS再走査によるtimeoutを防ぐ。
 
     Windowsのpsutilは、終了直後のプロセスを一覧から消えるまで実行中と報告することがある（CIで観測）。
     起点の終了はこの報告によらず、wait済みのPopenから確定する。
     """
     with (
-        subprocess.Popen(
-            [sys.executable, "-c", "import sys; sys.stdin.readline()"], stdin=subprocess.PIPE, env=host_environ()
-        ) as parent,
+        subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.readline()"], stdin=subprocess.PIPE) as parent,
         process_tree.ProcessIdentityPins() as pins,
     ):
         known = process_tree.collect_descendants(parent.pid, pins=pins, include_root=True)
@@ -92,7 +90,7 @@ def test_retained_root_cohort_can_finish_normally(host_environ, monkeypatch, lis
         + "へ変換しない。Windows CPU最大3.750秒。"
     ),
 )
-def test_owned_stop_after_parent_exit_preserves_known_or_unconfirmed_ownership(ownership, depth, host_environ):
+def test_owned_stop_after_parent_exit_preserves_known_or_unconfirmed_ownership(ownership, depth):
     leaf = "import time; time.sleep(30)"
     middle = (
         f"import subprocess,sys; child=subprocess.Popen([sys.executable,'-c',{leaf!r}]); "
@@ -116,7 +114,6 @@ def test_owned_stop_after_parent_exit_preserves_known_or_unconfirmed_ownership(o
                 stdout=subprocess.PIPE,
                 text=True,
                 encoding="utf-8",
-                env=host_environ(),
             )
         )
         assert parent.stdout is not None and parent.stdin is not None

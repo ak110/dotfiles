@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 
 import pytest
 
@@ -22,7 +22,6 @@ from agent_toolkit._agents_server import (
     wait_output,
 )
 from agent_toolkit._common import file_lock
-from agent_toolkit._testing import isolation
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
 from agent_toolkit._testing.agents_wait_support import _write_own_status
 
@@ -59,7 +58,7 @@ def _wait_as(recipient: str, state_root: pathlib.Path, capsys: pytest.CaptureFix
 
 
 @contextlib.contextmanager
-def _lock_held_by_another_process(lock: pathlib.Path, environment: dict[str, str]) -> Generator[None]:
+def _lock_held_by_another_process(lock: pathlib.Path) -> Generator[None]:
     holder = subprocess.Popen(  # noqa: S603
         [
             sys.executable,
@@ -72,7 +71,6 @@ def _lock_held_by_another_process(lock: pathlib.Path, environment: dict[str, str
             "time.sleep(60)\n",
             str(lock),
         ],
-        env=environment,
         stdout=subprocess.PIPE,
         text=True,
     )
@@ -299,7 +297,7 @@ def test_second_transfer_after_a_recorded_but_undeleted_result_does_not_repeat_i
 
 @pytest.mark.parametrize("held", ["result", "journal"])
 def test_orchestrator_wait_returns_at_the_timeout_while_another_process_holds_a_lock(
-    wait_environment, tmp_path, monkeypatch, capsys, host_environ, held
+    wait_environment, tmp_path, monkeypatch, capsys, held
 ):
     """別プロセスが結果か案内の記録のロックを持つ間も`--timeout`で戻り、
 
@@ -316,7 +314,7 @@ def test_orchestrator_wait_returns_at_the_timeout_while_another_process_holds_a_
         else wait_journal.journal_path("root-session", tmp_path).with_name("journal.jsonl.lock")
     )
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with _lock_held_by_another_process(lock, host_environ()):
+    with _lock_held_by_another_process(lock):
         started = time.monotonic()
         with pytest.raises(SystemExit, match="3"):
             atk.main(["wi", "process-loop", "wait", "--timeout", "1"])
@@ -347,7 +345,6 @@ def test_real_wait_blocks_until_a_new_end_arrives(
     wait_environment: pathlib.Path,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
-    host_environ: Callable[[], dict[str, str]],
 ) -> None:
     _write_own_status(
         wait_environment, [{"session_id": "session-1", "status": "running"}, {"session_id": "session-2", "status": "running"}]
@@ -364,12 +361,7 @@ def test_real_wait_blocks_until_a_new_end_arrives(
         "atk.main(['agents', 'wait'])\n",
         encoding="utf-8",
     )
-    environment = host_environ()
-    for name in (*isolation.HOME_ENVIRONMENT_NAMES, *isolation.CONFIG_DIRECTORY_ENVIRONMENT_NAMES):
-        if name in os.environ:
-            environment[name] = os.environ[name]
-        else:
-            environment.pop(name, None)
+    environment = dict(os.environ)
     for name in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION", "CODEX_THREAD_ID", "CLAUDECODE"):
         environment.pop(name, None)
     environment["CLAUDE_CODE_SESSION_ID"] = "root-session"
@@ -530,7 +522,7 @@ def test_windows_lock_contention_on_a_result_keeps_it_for_the_next_wait(wait_env
     assert _announced(rows, "session-1") == 1
 
 
-def test_a_locked_journal_of_another_root_does_not_hold_back_free_results(wait_environment, tmp_path, host_environ, capsys):
+def test_a_locked_journal_of_another_root_does_not_hold_back_free_results(wait_environment, tmp_path, capsys):
     """移譲で引き取った別rootの記録のロックを別プロセスが持つ間も、
 
     自分のrootの結果はその待機で案内する。  pyfltr: allow-comment
@@ -543,7 +535,7 @@ def test_a_locked_journal_of_another_root_does_not_hold_back_free_results(wait_e
     )
     lock = wait_journal.journal_path("former-root", tmp_path).with_name("journal.jsonl.lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with _lock_held_by_another_process(lock, host_environ()):
+    with _lock_held_by_another_process(lock):
         code, rows = _wait(capsys)
         assert code == 0
         assert [(row["session_id"], row["status"]) for row in rows] == [("session-1", "completed")]

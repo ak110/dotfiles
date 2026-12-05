@@ -15,7 +15,7 @@ SEND_MESSAGE_UNCERTAIN_ACTION = (
     "読取権限のある受信側のセッション記録で、宛先・元の送信時刻・本文を照合してください。"
     'Codexは`input_text`の最初の `<atk-auto source="agents-server" kind="delivery">` から最後の `</atk-auto>` までを使います。'
     "定型指示は `instruction` 単体と比べず、元の `extra_params` や補足も含めて配送本文を照合してください。"
-    "組み立て方は `agent-toolkit:delegate/references/delegation-wait-anomalies.md` の"
+    "組み立て方は `agent-toolkit:delegate/references/delegation-waiting.md` の"
     "「追送の配送が未確定の場合」を参照してください。"
     "一致が一意なら到着の証拠ですが、既読の証拠ではありません。"
     "ブロック外の引用・部分一致、区別できない同文の複数送信、記録がない場合、`running`だけの場合は不明のままにしてください。"

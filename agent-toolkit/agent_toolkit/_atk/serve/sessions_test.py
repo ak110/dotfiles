@@ -145,7 +145,9 @@ async def test_remote_entries_are_merged_into_the_listing(tmp_path: pathlib.Path
 
 
 @pytest.mark.asyncio
-async def test_unreachable_host_is_reported_and_others_are_returned(tmp_path: pathlib.Path) -> None:
+async def test_unreachable_host_is_reported_and_others_are_returned(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
     _claude_record(tmp_path)
 
     async def runner(host: str, op: str, args: list[str]) -> str:
@@ -161,7 +163,8 @@ async def test_unreachable_host_is_reported_and_others_are_returned(tmp_path: pa
     assert [entry.host for entry in entries] == ["local-host"]
     assert [warning["host"] for warning in warnings] == ["down-host"]
     assert warnings[0]["reason"].startswith("記録を取得できません: ")
-    assert "接続できません" in warnings[0]["reason"]
+    assert "接続できません" not in warnings[0]["reason"]
+    assert "接続できません" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -174,13 +177,13 @@ async def test_unreachable_host_is_reported_and_others_are_returned(tmp_path: pa
     ],
     ids=["message", "empty", "undecodable"],
 )
-async def test_remote_failure_warning_carries_stderr(
+async def test_remote_failure_logs_stderr_without_exposing_reason(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     stderr: bytes,
     expected: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """リモート実行が非0で終了した場合、終了コードと失敗元の標準エラー出力を警告本文へ引き継ぐ。"""
     monkeypatch.setattr(_atk_serve_remote, "run_ssh", _failed_ssh(2, stderr))
     context = _context(tmp_path, remote_hosts=["down-host"])
 
@@ -188,12 +191,15 @@ async def test_remote_failure_warning_carries_stderr(
 
     reason = warnings[0]["reason"]
     assert reason.startswith("記録を取得できません: ")
-    assert "終了コード2" in reason
-    assert expected in reason
+    assert "サーバーの診断を確認" in reason
+    assert expected not in reason
+    assert "RemoteHelperError:" in caplog.text and "終了コード2" in caplog.text and expected in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_long_stderr_keeps_the_tail_in_the_warning(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_long_stderr_keeps_the_tail_in_the_log(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     """標準エラー出力が上限を超える場合、失敗の直接原因が現れる末尾側を残して切り詰める。"""
     head = "先頭の行" * sessions.STDERR_EXCERPT_MAX_CHARS
     stderr = f"{head}\n末尾の理由\n".encode()
@@ -203,9 +209,9 @@ async def test_long_stderr_keeps_the_tail_in_the_warning(tmp_path: pathlib.Path,
     _, warnings = await sessions.list_sessions(context)
 
     reason = warnings[0]["reason"]
-    assert "末尾の理由" in reason
-    assert head not in reason
-    assert len(reason) < len(head)
+    assert "末尾の理由" not in reason
+    assert "末尾の理由" in caplog.text
+    assert head not in caplog.text and len(caplog.text) < len(head)
 
 
 @pytest.mark.asyncio
@@ -295,8 +301,9 @@ async def test_remote_list_rpc_timeout_does_not_fall_back(tmp_path: pathlib.Path
     assert not [entry for entry in entries if entry.host == "remote-host"]
     assert not calls
     assert [warning["host"] for warning in warnings] == ["remote-host"]
-    assert "op=list" in warnings[0]["reason"]
-    assert "上限の0.05秒" in warnings[0]["reason"]
+    assert warnings[0]["retryable"] == "true"
+    assert "自動で再取得" in warnings[0]["reason"]
+    assert "上限の0.05秒" not in warnings[0]["reason"]
 
 
 @pytest.mark.asyncio

@@ -8,7 +8,7 @@ import json
 import os
 import pathlib
 import sys
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import psutil
@@ -92,9 +92,8 @@ _REAL_MCP_PREPARE_TIMEOUT = 120
 def _real_mcp_environment(
     tmp_path: pathlib.Path,
     tmp_path_factory: pytest.TempPathFactory,
-    host_environ: Callable[[], dict[str, str]],
 ) -> dict[str, str]:
-    environment = host_environ()
+    environment = dict(os.environ)
     for name in HOME_ENVIRONMENT_NAMES:
         environment[name] = str(tmp_path / "home")
     for name in CONFIG_DIRECTORY_ENVIRONMENT_NAMES:

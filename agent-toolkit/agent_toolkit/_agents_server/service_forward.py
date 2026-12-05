@@ -22,6 +22,7 @@ from agent_toolkit._common import (
     file_lock,
     mcp_environment,
     plugin_environment,
+    plugin_root_leases,
     runtime_environment,
     service_distribution,
     windows_job,
@@ -135,6 +136,7 @@ def _launch_service(
     離脱を許さないJobは、離脱を指定した起動をアクセス拒否で拒む。実行ファイルへの権限不足も同じ拒否になるため、
     指定を替えた起動が成功した場合だけ、Jobによる拒否として診断へ残す。
     """
+    plugin_root_leases.reserve_start(cwd.parent)
     refused = False
     for index, flags in enumerate(attempts):
         try:

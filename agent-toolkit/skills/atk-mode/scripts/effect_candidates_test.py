@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from agent_toolkit._atk import config_settings, run_script
+from agent_toolkit._common import session_record_data
 from agent_toolkit._testing import git_repository
 from effect_candidate_classification import Change, Observation, Release, classify
 from effect_release_evidence import History
@@ -431,3 +432,113 @@ def test_reads_effect_candidates_without_changing_the_queue_or_history(
         == git_repository.git_output(utility, "status", "--porcelain")
         == ""
     )
+
+
+def _publish(repo: Path) -> None:
+    public = _commit(repo, {".claude-plugin/marketplace.json": _marketplace("1.1.0")})
+    git_repository.git_output(repo, "update-ref", "refs/remotes/origin/main", public)
+    git_repository.git_output(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+
+_THREAD = "01a235ad-aaff-7070-b8f4-35f57507bd84"
+
+
+@pytest.mark.parametrize(
+    ("change", "states", "missing"),
+    [
+        ("none", ("観測可能", "観測可能"), None),
+        ("absent", ("観測可能", "適用機会待ち"), None),
+        ("moved-before-stat", ("観測可能", "観測可能"), None),
+        ("moved-before-read", ("観測可能", "観測可能"), None),
+        ("deleted-before-stat", ("観測可能", "記録不明"), "別の保存先にも同じ記録が無い"),
+        ("deleted-before-read", ("観測可能", "記録不明"), "別の保存先にも同じ記録が無い"),
+        ("duplicated", ("観測可能", "記録不明"), "同名・同IDの記録が2件ある"),
+    ],
+)
+def test_searched_codex_record_moved_after_listing_is_recovered_or_reported_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    change: str,
+    states: tuple[str, str],
+    missing: str | None,
+) -> None:
+    repo, queue, codex = tmp_path / "dotfiles", tmp_path / "private-notes", tmp_path / "codex"
+    git_repository.init_repository(repo, initial_branch="main")
+    manifest = ".claude-plugin/marketplace.json"
+    base = _commit(repo, {manifest: _marketplace("1.0.0"), "agent-toolkit/first.py": "a", "agent-toolkit/second.py": "a"})
+    first = _commit(repo, {"agent-toolkit/first.py": "b"})
+    second = _commit(repo, {"agent-toolkit/second.py": "b"})
+    _publish(repo)
+    observed, unproven = _wi(queue, 1, _PLUGIN, base, first), _wi(queue, 2, _PLUGIN, base, second)
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_: {_PLUGIN: {"path": str(repo)}})
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+    moment = "2026-11-29T00:00:00Z"
+    plugin = _msg(moment, "agent-toolkit plugin root: /installed/agent-toolkit/1.1.0")
+    name = f"rollout-2026-11-29T00-00-00-{_THREAD}.jsonl"
+    stable = codex / "sessions" / "2026" / "11" / "29" / "rollout-2026-11-29T00-00-01-stable.jsonl"
+    target = codex / "archived_sessions" / name
+    moved = codex / "sessions" / "2026" / "11" / "29" / name
+    records = {
+        stable: [
+            _msg(_ADOPTED, "agent-basics plugin root: /installed/agent-basics/7.0.0"),
+            plugin,
+            _tool(moment, "Read", {"file_path": "/installed/agent-toolkit/1.1.0/first.py"}, "a"),
+        ],
+        target: [plugin, _tool(moment, "Read", {"file_path": "/installed/agent-toolkit/1.1.0/second.py"}, "b")],
+    }
+    for path, events in records.items():
+        if path != target or change != "absent":
+            _write(path, "".join(json.dumps(event) + "\n" for event in events))
+    original = session_record_data._load_records_checked
+
+    def load(raw_path, **kwargs):
+        if raw_path == str(stable if change.endswith("before-stat") or change == "duplicated" else target):
+            if change.startswith("moved"):
+                moved.parent.mkdir(parents=True, exist_ok=True)
+                target.rename(moved)
+            elif change.startswith("deleted"):
+                target.unlink()
+            elif change == "duplicated":
+                for day in ("28", "29"):
+                    _write(codex / "sessions" / "2026" / "11" / day / name, target.read_text(encoding="utf-8"))
+                target.unlink()
+        return original(raw_path, **kwargs)
+
+    monkeypatch.setattr(session_record_data, "_load_records_checked", load)
+    args = ["--", "--since", _SINCE, "--until", _UNTIL, "--private-notes", str(queue)]
+    assert run_script.dispatch(argparse.Namespace(script_name="effect-candidates", script_args=args)) == 0
+    output = capsys.readouterr()
+    rows = [json.loads(line) for line in output.out.splitlines()]
+    found = {row["name"]: row for row in rows[:-1]}
+    assert (found[observed.name]["state"], found[unproven.name]["state"]) == states, found
+    if missing is None:
+        assert "missing_records" not in rows[-1] and not output.err
+        assert found[unproven.name]["reason"] in {"稼働中の適用候補あり", "稼働中の適用候補なし"}
+    else:
+        assert rows[-1]["missing_records"] == [{"path": str(target), "reason": missing}]
+        assert found[unproven.name]["reason"] == "記録の欠測で否定できない: 稼働中の適用候補なし"
+        assert "missing_records" in output.err
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_explicit_record_keeps_its_result_when_missing_or_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], exists: bool
+) -> None:
+    repo, queue = tmp_path / "dotfiles", tmp_path / "private-notes"
+    git_repository.init_repository(repo, initial_branch="main")
+    base = _commit(repo, {".claude-plugin/marketplace.json": _marketplace("1.0.0"), "agent-toolkit/first.py": "a"})
+    fixed = _commit(repo, {"agent-toolkit/first.py": "b"})
+    _publish(repo)
+    item = _wi(queue, 1, _PLUGIN, base, fixed)
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_: {_PLUGIN: {"path": str(repo)}})
+    record = tmp_path / "explicit.jsonl"
+    if exists:
+        _write(record, json.dumps(_msg(_ADOPTED, "agent-toolkit plugin root: /installed/agent-toolkit/1.1.0")) + "\n")
+    args = ["--", "--since", _SINCE, "--until", _UNTIL, "--private-notes", str(queue), "--record", str(record)]
+    assert run_script.dispatch(argparse.Namespace(script_name="effect-candidates", script_args=args)) == 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert "missing_records" not in rows[-1]
+    assert [(row["name"], row["state"], row["reason"]) for row in rows[:-1]] == [
+        (item.name, "記録不明", "実行時のバージョンが不明: agent-toolkit" if exists else "期間外の記録")
+    ]

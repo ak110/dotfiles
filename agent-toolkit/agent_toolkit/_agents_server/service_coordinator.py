@@ -9,7 +9,7 @@ import logging
 import pathlib
 import uuid
 import weakref
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from typing import Any
 
 from mcp.types import CallToolRequestParams
@@ -99,6 +99,9 @@ class ServiceCoordinator(ServiceSessionControl):
         self._lane_recovery_task: asyncio.Task[None] | None = None
         self._next_lane_recovery_scan = 0.0
         self._discovery_written = False
+        self.retire_requested = False
+        self.mcp_connections: Callable[[], int] = lambda: 0
+        self._attached: dict[str, set[object]] = {}
         self.managers.before_controls = self.tick
         self.managers.foreign_sessions = self._foreign_sessions
 
@@ -267,18 +270,50 @@ class ServiceCoordinator(ServiceSessionControl):
     def _superseded(self) -> bool:
         return self._current()["epoch"] > self.target["epoch"]
 
+    def _handover_holdings(self) -> list[str]:
+        conversations = self.managers.conversations.values()
+        held = []
+        if conversations:
+            connected = sum(1 for item in conversations if item.connections)
+            held.append(f"会話{len(conversations)}件（接続中{connected}件）")
+        if self._runtime is None:
+            held.append("起動処理中")
+        elif self._runtime.broker._resources:
+            held.append(f"移管か回収を待つ資源{len(self._runtime.broker._resources)}件")
+        if self._incoming or self._pending_adoptions:
+            held.append(f"取り込み中の担当{len(self._incoming) + len(self._pending_adoptions)}件")
+        if self.start_requests.tasks:
+            held.append(f"処理中の起動要求{len(self.start_requests.tasks)}件")
+        return held
+
+    def holdings(self) -> list[str]:
+        """終了を妨げる保持の理由を返す。空なら終了できる。  pyfltr: allow-comment"""
+        held = self._handover_holdings()
+        if self._updates:
+            held.append("更新の準備中")
+        if any(not task.done() for task in self._moving.values()):
+            held.append("担当の移送中")
+        return held
+
     def holds_handover(self) -> bool:
-        return bool(
-            self.managers.conversations
-            or self._runtime is None
-            or self._runtime.broker._resources
-            or self._incoming
-            or self._pending_adoptions
-            or self.start_requests.tasks
-        )
+        return bool(self._handover_holdings())
 
     def can_shutdown(self) -> bool:
-        return not self._updates and not self.holds_handover() and not any(not task.done() for task in self._moving.values())
+        return not self.holdings()
+
+    def request_retire(self) -> dict:
+        """受付先でない世代に、MCP接続と保持する作業が無くなった時点での終了を求める。  pyfltr: allow-comment
+
+        アイドル終了の待ち時間だけを省き、終了の判定はアイドル終了と同じものを使う。
+        """
+        current = self.registry.current()
+        if current is not None and current["generation"] == self.generation and current["process"] == self.target["process"]:
+            return {"accepted": False, "held": ["現在の受付先"]}
+        self.retire_requested = True
+        held = self.holdings()
+        if connections := self.mcp_connections():
+            held.insert(0, f"MCP接続{connections}件")
+        return {"accepted": True, "held": held}
 
     def has_dependent_generation(self) -> bool:
         # pyfltr: allow-comment 現行受付は退役前の旧世代の登録・結果も書く。

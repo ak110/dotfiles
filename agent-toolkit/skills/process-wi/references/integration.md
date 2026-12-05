@@ -100,13 +100,10 @@
 <!-- 生成元: skills/delegate/roles/lane-integration.subagent.md「出力」。手動編集しない。 -->
 ### 統合の返却契約
 
-`今回変更したエージェント向け文書`には、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独実行し、終了コード0で取得したJSON配列を使う。
-統合前HEADは、このレーンの短い更新の直前の統合先HEAD（所有登録の`.integration.new_base`、mergeしなかった場合は`.integration.verified_base`）とする。
-`マージなし`の場合は空配列とする。
-`累積で変更したエージェント向け文書`には、今回分と前回までの累積の重複のない和集合を使う。
-前回までの累積は初回だけ空とする。
-再統合では、委譲元が保つ前回受理済みの`agent_message_path`から累積欄を取得し、旧形式では`変更したエージェント向け文書`欄を累積として使う。
-交代時も同じ原本を使い、取得できない時は回収を委譲元へ求める。
+`今回変更したエージェント向け文書`は、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独実行して終了コード0で得たJSON配列とする（`マージなし`は空配列）。
+統合前HEADは所有登録の`.integration.new_base`（mergeしなかった場合は`.integration.verified_base`）とする。
+`累積で変更したエージェント向け文書`は、今回分と前回までの累積（初回は空）の重複の無い和集合とする。
+再統合と交代では前回受理済みの`agent_message_path`から累積欄を取り（旧形式は`変更したエージェント向け文書`欄）、取れなければ委譲元へ求める。
 
 次の固定形式のみで結果を返す。
 

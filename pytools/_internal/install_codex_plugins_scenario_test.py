@@ -9,7 +9,6 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -40,9 +39,7 @@ pathlib.Path(os.environ["HOOK_RESULT"]).write_text("|".join(sys.argv[1:]), encod
 
 @pytest.mark.parametrize("failure", [None, "disabled", "ambiguous", "missing", "cli-failure"])
 @pytest.mark.windows
-def test_external_hook_uses_effective_scope_and_reports_failed_resolution(
-    tmp_path: Path, failure: str | None, host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_external_hook_uses_effective_scope_and_reports_failed_resolution(tmp_path: Path, failure: str | None) -> None:
     wrapper = tmp_path / "bin/atk-hook"
     wrapper.parent.mkdir()
     shutil.copyfile(Path(__file__).resolve().parents[2] / "agent-toolkit/scripts/atk-hook", wrapper)
@@ -94,7 +91,7 @@ def test_external_hook_uses_effective_scope_and_reports_failed_resolution(
     output = tmp_path / "hook-output"
     environment = {
         **os.environ,
-        "PATH": str(wrapper.parent) + os.pathsep + host_environ()["PATH"],
+        "PATH": str(wrapper.parent) + os.pathsep + os.environ["PATH"],
         "HOOK_RESULT": str(output),
     }
     environment.pop("PLUGIN_ROOT", None)
@@ -236,6 +233,11 @@ def test_update_dotfiles_public_entry_restores_all_previous_plugin_caches(
     basics_manifest = root / "agent-basics/.codex-plugin/plugin.json"
     basics_manifest.parent.mkdir(parents=True)
     basics_manifest.write_text(json.dumps({"name": "agent-basics", "version": "1.0.0"}), encoding="utf-8")
+    claude_catalog = root / ".claude-plugin/marketplace.json"
+    claude_catalog.parent.mkdir()
+    claude_catalog.write_text(
+        json.dumps({"plugins": [{"name": "agent-toolkit", "source": "./agent-toolkit"}]}), encoding="utf-8"
+    )
     wrapper_source = root / "agent-toolkit/scripts/atk-hook"
     wrapper_source.parent.mkdir(parents=True)
     shutil.copyfile(Path(__file__).resolve().parents[2] / "agent-toolkit/scripts/atk-hook", wrapper_source)

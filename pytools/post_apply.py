@@ -38,6 +38,7 @@ from pytools._internal import (
     install_opencode_toolkit,
     log_format,
     post_apply_outcome,
+    prune_agents_generations,
     prune_claude_plugin_cache,
     prune_codex_sessions,
     prune_foreign_tools,
@@ -292,6 +293,8 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec(
         _AGENTS_WARMUP, warmup_agents_server.run, after=(_CLAUDE_PLUGIN, _CODEX_PLUGIN, _AGY_PLUGIN, _ATK_ACL), full_only=True
     ),
+    # 新しい世代を受付先として公開した後に、受付先でない世代へ終了を求める。 pyfltr: allow-comment
+    _StepSpec("agents_server 旧世代の片付け", prune_agents_generations.run, after=(_AGENTS_WARMUP,), full_only=True),
     _StepSpec(_LEGACY_CODEX_MCP, remove_legacy_codex_mcp_from_claude.run, after=(_CLAUDE_CLI, _CODEX_PLUGIN), full_only=True),
     # settings.json（plugin導入）と~/.claude.json（MCP移行）を読んでマージして書き戻す。
     _StepSpec("Claude 設定", update_claude_settings.run, after=(_CLAUDE_PLUGIN, _LEGACY_CODEX_MCP), full_only=True),

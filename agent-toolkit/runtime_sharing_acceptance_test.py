@@ -73,9 +73,9 @@ def test_real_shared_environment_offline_public_entries_and_current_code(tmp_pat
 
     launcher = second / plugin_environment.DEPENDENCY_SCRIPT
     launcher.write_text(launcher.read_text(encoding="utf-8") + "# 別の配布版\n", encoding="utf-8")
-    environment = host_environ()
+    environment = dict(os.environ)
 
-    host_home = environment["USERPROFILE" if os.name == "nt" else "HOME"]
+    host_home = host_environ()["USERPROFILE" if os.name == "nt" else "HOME"]
     environment["PATH"] = str(Path(host_home) / ".local/bin") + os.pathsep + environment.get("PATH", "")
     home = tmp_path / "home"
     home.mkdir()

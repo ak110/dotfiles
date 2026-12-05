@@ -2,6 +2,25 @@
 
 [設計記録の索引](design.md)
 
+## ローカル導入用marketplaceの公開
+
+`post_apply`は`.local-plugin-marketplace/`の配布物を`releases/<内容のハッシュ>/`へ公開する。
+公開先は`agent-toolkit/`・`agent-basics/`・`agent-toolkit-codex/`を持ち、直下の2つのmarketplace記述のsourceだけを原子的に置き換えて切り替える。
+Claude Code 2.1.337はdirectory型marketplaceのpluginをcacheへ複製せず、sourceのディレクトリからhookとMCPを起動する。
+`claude plugin update`は「read from its folder」と報告し、新しい会話は開始時にsourceを読み直す。
+公開済みのディレクトリをその場で書き換えていた時期は、更新の途中で起動したhookが新旧のモジュールを同時に読み、`ImportError`で結果を返せなかった（AWI 20261128-171645-001）。
+marketplaceを作業ツリー直下に登録していた11/28以前は、fast-forwardが同じ競合を起こした。
+公開後の配布物は書き換えず、内容が同じファイルは前回の配布物とhard linkで共有する。
+起動中の会話は開始時のsourceを使い続けるため、置き換えた配布物と旧形式の直下の配布物は、参照先の切り替えを終えた時刻を`retired-releases.json`へ記録する。
+記録から7日を過ぎた旧版だけを後の公開で回収し、その直前にplugin cacheの回収と同じ`claude_plugin_references`の判定で保持の理由を探す。
+起動引数・実行ファイル・作業ディレクトリ・`CLAUDE_PLUGIN_ROOT`で旧版を指すプロセスと、初回の判定で記録したClaude Codeのプロセスが残る間は残す。
+Claude Codeの会話プロセスは起動引数にも開いたファイルにも配布先のパスを持たず（2.1.337で確認）、MCPサーバーが止まった会話は参照先から見分けられないためである。
+参照先を取得できないClaude Codeのプロセスがある時も残す。
+記録の無い旧版（公開の中断で切り替わらなかった版を含む）は回収せず、旧版を再び公開する時は切り替えの前に記録を消す。
+作成途中で失敗した配布物は公開せず、直前の配布物を公開したまま残す。
+作業ツリー版を`--plugin-dir`で明示して起動する検証は、この公開を経由しない。
+再現と検証の手順は`pytools/_internal/codex_plugin_manifests_test.py`の`test_published_release_is_never_rewritten`にある。
+
 ## Codexのlocal plugin導入
 
 dotfilesの`post_apply`によるローカルagent-toolkit導入は、Codex CLIを準備した後に`.local-plugin-marketplace/`内へ`agent-toolkit-codex/`を生成し、マーケットプレイス登録とplugin導入をCodex公式CLIへ委譲する。

@@ -13,7 +13,7 @@ from agent_toolkit._testing import late_descendant
 
 @pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Jobの所属・離脱と実際のプロセス回収を検証する")
-def test_job_reclaims_orphan_and_preserves_explicit_breakaway(tmp_path, host_environ):
+def test_job_reclaims_orphan_and_preserves_explicit_breakaway(tmp_path):
     script = tmp_path / "inner.py"
     outside = tmp_path / "outside.txt"
     release = tmp_path / "outside.release"
@@ -44,7 +44,6 @@ def test_job_reclaims_orphan_and_preserves_explicit_breakaway(tmp_path, host_env
         start_owned_process(
             late_descendant.cli_command(tmp_path, str(script), str(outside), str(release), str(ready)),
             job=job,
-            env=host_environ(),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         ) as root,
@@ -87,12 +86,12 @@ def test_job_reclaims_orphan_and_preserves_explicit_breakaway(tmp_path, host_env
 
 @pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="元世代のWindows handleと別の所有プロセスを実物で照合する")
-def test_job_rejects_mismatched_handle_and_leaves_unrelated_process_alive(tmp_path, host_environ):
+def test_job_rejects_mismatched_handle_and_leaves_unrelated_process_alive(tmp_path):
     """異なる世代のhandleを所属へ変換せず、無関係な同時起動プロセスを終了しない。"""
     command = [sys.executable, "-c", late_descendant.held_source(tmp_path / "suspended.release")]
-    with WindowsJob() as job, subprocess.Popen(command, creationflags=CREATE_SUSPENDED, env=host_environ()) as root:
+    with WindowsJob() as job, subprocess.Popen(command, creationflags=CREATE_SUSPENDED) as root:
         try:
-            with subprocess.Popen(command, creationflags=CREATE_SUSPENDED, env=host_environ()) as unrelated:
+            with subprocess.Popen(command, creationflags=CREATE_SUSPENDED) as unrelated:
                 try:
                     with pytest.raises(OSError, match="handleとPIDが一致"):
                         job.assign_suspended(

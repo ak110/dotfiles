@@ -9,7 +9,6 @@ import os
 import pathlib
 import re
 import sys
-from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -134,7 +133,7 @@ def test_shared_usage_examples_match_python_format() -> None:
 
 @pytest.mark.asyncio
 async def test_antigravity_uses_latest_acp_update_and_retains_terminal_usage(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host_environ: Callable[[], dict[str, str]]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     name = "agy-context"
     events: list[dict[str, Any]] = [
@@ -157,7 +156,7 @@ async def test_antigravity_uses_latest_acp_update_and_retains_terminal_usage(
 
     monkeypatch.setattr(antigravity.AntigravityManager, "prepare_command", fake_command)
 
-    monkeypatch.setattr(cli_turn, "_child_env", lambda _root: host_environ())
+    monkeypatch.setattr(cli_turn, "_child_env", lambda _root: dict(os.environ))
     async with antigravity.AntigravityManager() as backend:
         terminal = asyncio.Event()
 

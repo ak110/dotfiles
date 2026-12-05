@@ -4,7 +4,6 @@ import pathlib
 import shlex
 import subprocess
 import sys
-from collections.abc import Callable
 
 import pytest
 from agent_toolkit._atk import managed_temp
@@ -17,9 +16,7 @@ pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="隔離ハーネ
 
 
 @pytest.mark.parametrize("escape", ("none", "home-env", "claude-config", "xdg-data", "update-link"))
-def test_claude_writes_stay_inside_sandbox(
-    tmp_path: pathlib.Path, escape: str, host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_claude_writes_stay_inside_sandbox(tmp_path: pathlib.Path, escape: str) -> None:
     fixture = tmp_path / "sandbox"
     home = fixture / "home"
     executable = home / ".local/bin/claude"
@@ -44,7 +41,6 @@ def test_claude_writes_stay_inside_sandbox(
 
     result = subprocess.run(
         ["bash", str(_SCRIPT), "run", str(fixture), "updater", "/bin/sh", "-c", command],
-        env=host_environ(),
         capture_output=True,
         text=True,
         check=False,
@@ -66,9 +62,7 @@ def test_claude_writes_stay_inside_sandbox(
 
 
 @pytest.mark.parametrize(("matching_home", "exit_code"), [(True, 0), (True, 7), (False, 0)])
-def test_run_reports_only_matching_home(
-    tmp_path: pathlib.Path, matching_home: bool, exit_code: int, host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_run_reports_only_matching_home(tmp_path: pathlib.Path, matching_home: bool, exit_code: int) -> None:
     fixture = tmp_path / "fixture"
     fixture.mkdir()
     (fixture / "work").mkdir()
@@ -86,7 +80,7 @@ def test_run_reports_only_matching_home(
         encoding="utf-8",
     )
     grep.chmod(0o755)
-    env = host_environ()
+    env = dict(os.environ)
     env["PATH"] = str(stubs) + os.pathsep + env["PATH"]
     env["MOCK_HOME"] = str(fixture / ("home" if matching_home else "home-other"))
 

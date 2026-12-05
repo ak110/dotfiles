@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import usage_refresh
-from agent_toolkit._atk.serve import sessions_local, sessions_remote
+from agent_toolkit._atk.serve import remote, sessions_local, sessions_remote
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
     _browser_fixture,
@@ -40,15 +40,21 @@ def isolate_background_backends(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.cpu_limit(
-    0.65,
+    0.8,
     reason="ホストの失敗時の再取得と、独立して更新される記録への遷移まで実ブラウザーで確認する",
+)
+@pytest.mark.parametrize(
+    "failure",
+    [ConnectionError("接続が中断しました"), remote.RemoteHelperError(255, b"")],
+    ids=["connection-error", "ssh-255-without-stderr"],
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_agent_record_link_and_independent_remote_failure(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: Exception
 ) -> None:
     session_id = "11111111-2222-3333-4444-555555555555"
     exited = threading.Event()
+    recovered = threading.Event()
 
     def agent_listing(_terminated: bool) -> list[dict[str, object]]:
         return [
@@ -61,7 +67,15 @@ async def test_agent_record_link_and_independent_remote_failure(
         ]
 
     async def offline(*_args: object) -> str:
-        raise OSError("接続できません")
+        await asyncio.sleep(0.02)
+        if not recovered.is_set():
+            raise failure
+        return json.dumps(
+            {
+                "roots": [{"id": "remote-recovered", "engine": "codex", "status": "running", "children": []}],
+                "records": {},
+            }
+        )
 
     monkeypatch.setattr(sessions_local, "MAX_LIST_ENTRIES", 0)
     _write_session_records(tmp_path)
@@ -77,13 +91,14 @@ async def test_agent_record_link_and_independent_remote_failure(
         await expect(panel.get_by_role("button", name="再取得")).to_have_count(1)
         await expect(page.locator("#update-status")).to_be_hidden()
         await expect(page.get_by_role("region", name="ホストの注意")).to_have_count(0)
-        async with page.expect_response("**/api/agents/list?*host=old-host"):
-            await remote.get_by_role("button", name="再取得").press("Enter")
         unsupported = panel.locator('[data-agent-id="not-recorded"]')
         await playwright.async_api.expect(unsupported).to_contain_text("セッション画面で扱いません")
         await playwright.async_api.expect(unsupported.get_by_text("記録を開けない", exact=True)).to_have_count(0)
         await playwright.async_api.expect(panel).not_to_contain_text(re.compile(r"[\u2500-\u257f]"))
         await playwright.async_api.expect(panel).not_to_contain_text(session_id)
+        recovered.set()
+        await playwright.async_api.expect(panel.locator('[data-agent-id="remote-recovered"]')).to_be_visible()
+        await playwright.async_api.expect(remote.locator(".agent-host-failure")).to_be_hidden()
         record = panel.get_by_role("link", name="claude", exact=True)
         await record.focus()
         exited.set()
