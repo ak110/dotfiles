@@ -8,13 +8,16 @@ import asyncio
 import datetime
 import json
 import pathlib
+import time
 from typing import Any
 
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import unavailable_candidates
+from agent_toolkit._agents_server import session_errors, unavailable_candidates
+from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._atk import config_resolution, usage_refresh
 from agent_toolkit._testing.agents_server_support import (
     DelayedUnavailableBackend,
     FakeBackend,
@@ -528,3 +531,127 @@ async def test_changed_model_failure_on_every_candidate_stops_after_each_candida
         assert result["status"] == "failed"
         assert result["error"]["configuredModelChanged"] is True
         assert len(codex.start_calls) + len(claude.start_calls) <= len(candidates)
+
+
+@pytest.mark.parametrize(
+    ("reason", "policy", "budget", "started"),
+    [
+        ("429:seven_day", "five-hour", "50", True),
+        ("429:five_hour", "five-hour", "50", True),
+        ("429:seven_day", "never", "0", False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_payg_pass_retries_a_candidate_excluded_by_record(monkeypatch, tmp_path, reason, policy, budget, started):
+    claude_candidate = ("claude", "opus[1m]", "medium")
+    monkeypatch.setattr(
+        _atk_config,
+        "parse_unresolved_model_candidates",
+        lambda *_args, **_kwargs: [("codex", "gpt-test", "medium"), claude_candidate],
+    )
+    _atk_config.save_mutable_settings(
+        {
+            "claude_payg_env": "ANTHROPIC_API_KEY=payg-test\n",
+            "claude_payg_weekly_budget_usd": budget,
+            "codex_payg_weekly_budget_usd": "0",
+            "claude_usage_limit_wait": policy,
+        }
+    )
+    now = time.time()
+    usage_refresh.record_codex(
+        {
+            "rateLimits": {
+                "limitId": "codex",
+                "planType": "promax",
+                "secondary": {"usedPercent": 100.0, "windowDurationMins": 10080, "resetsAt": int(now) + 86400},
+            }
+        },
+        account="reserve-test",
+        contract="promax",
+        observed_at=now,
+    )
+    unavailable_candidates.record_unavailable_candidate(
+        "execute", "delegate", claude_candidate, reason, now=datetime.datetime.now(datetime.UTC)
+    )
+    payg_modes: list[str] = []
+    async with _manager_with_fake("claude") as (manager, claude):
+        start = claude.start
+
+        async def observe_mode(*args, **kwargs):
+            payg_modes.append(config_resolution.PAYG_MODE.get())
+            return await start(*args, **kwargs)
+
+        monkeypatch.setattr(claude, "start", observe_mode)
+        codex = FakeBackend(manager.sessions, "codex")
+        _install_backend(manager, "codex", codex)
+        if started:
+            response = await manager.start("execute", "作業", str(tmp_path))
+            assert (response["engine"], payg_modes) == ("claude", ["only"])
+        else:
+            with pytest.raises(session_errors.ActionableRuntimeError, match="no available model candidates"):
+                await manager.start("execute", "作業", str(tmp_path))
+            assert not payg_modes
+        assert not codex.start_calls
+
+
+@pytest.mark.parametrize("skipped_by", ["record", "codex_reserve"])
+@pytest.mark.asyncio
+async def test_start_returns_collectable_failure_when_remaining_candidates_never_start(monkeypatch, tmp_path, skipped_by):
+    if skipped_by == "record":
+        failing, skipped = ("codex", "first", "high"), ("claude", "second", "medium")
+        unavailable_candidates.record_unavailable_candidate(
+            "execute", "delegate", skipped, "429:seven_day", now=datetime.datetime.now(datetime.UTC)
+        )
+    else:
+        failing, skipped = ("claude", "first", "high"), ("codex", "second", "medium")
+        now = time.time()
+        usage_refresh.record_codex(
+            {
+                "rateLimits": {
+                    "limitId": "codex",
+                    "planType": "promax",
+                    "secondary": {"usedPercent": 100.0, "windowDurationMins": 10080, "resetsAt": int(now) + 86400},
+                }
+            },
+            account="reserve-test",
+            contract="promax",
+            observed_at=now,
+        )
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [failing, skipped])
+    error = {"message": "Failed to authenticate.", "apiErrorStatus": 401}
+    async with server_manager.AgentsServerManager() as manager:
+        failing_backend = UnavailableStartBackend(manager.sessions, failing[0], error)
+        skipped_backend = FakeBackend(manager.sessions, skipped[0])
+        _install_backend(manager, failing[0], failing_backend)
+        _install_backend(manager, skipped[0], skipped_backend)
+
+        response = await manager.start("execute", "調査", str(tmp_path))
+        result = await manager.wait()
+
+        assert (response["status"], response["model"]) == ("failed", "first")
+        assert (result["session_id"], result["error"]) == (response["session_id"], error)
+        assert not skipped_backend.start_calls
+
+
+@pytest.mark.asyncio
+async def test_start_returns_successor_when_releasing_failed_candidate_fails(monkeypatch, tmp_path):
+    candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
+    async with server_manager.AgentsServerManager() as manager:
+        failing = UnavailableStartBackend(
+            manager.sessions, "codex", {"message": "Failed to authenticate.", "apiErrorStatus": 401}
+        )
+
+        async def leave_residual(session):
+            raise ResourceReleaseError(session.session_id, ["pid=1"])
+
+        monkeypatch.setattr(failing, "release_session", leave_residual)
+        successor = FakeBackend(manager.sessions, "claude")
+        _install_backend(manager, "codex", failing)
+        _install_backend(manager, "claude", successor)
+
+        response = await manager.start("execute", "調査", str(tmp_path))
+
+        assert (response["engine"], response["model"]) == ("claude", "second")
+        assert response["session_id"] in manager.sessions
+        assert successor.start_calls == [("second", "medium", "delegate")]

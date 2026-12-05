@@ -153,10 +153,11 @@ def test_failure_keeps_event_output_contract(monkeypatch, event_name: str) -> No
         ("user_prompt_submit", "UserPromptSubmit"),
     ],
 )
-def test_invalid_session_id_warning_keeps_event_output_contract(subcommand: str, event_name: str) -> None:
+@pytest.mark.parametrize("session_id", ["bad id/..", "valid-id\n"])
+def test_invalid_session_id_warning_keeps_event_output_contract(subcommand: str, event_name: str, session_id: str) -> None:
     """不正な会話IDの警告は、入力のイベント名で出力契約に合う形へ連結し、受理しないイベントでは出力しない。"""
     payload = {
-        "session_id": "bad id/..",
+        "session_id": session_id,
         "hook_event_name": event_name,
         "tool_name": "mcp__plugin_agent-toolkit_agents_server__kill",
         "tool_input": {"session_id": "missing"},
@@ -172,6 +173,30 @@ def test_invalid_session_id_warning_keeps_event_output_contract(subcommand: str,
     else:
         assert output["hookSpecificOutput"]["hookEventName"] == event_name
         assert "会話IDが不正" in output["hookSpecificOutput"]["additionalContext"]
+
+
+@pytest.mark.parametrize("session_id", ["bad id/..", "valid-id\n"])
+def test_invalid_session_id_is_not_used_as_a_state_key(session_id: str) -> None:
+    roots = {
+        pathlib.Path.home(),
+        *(pathlib.Path(value) for key, value in os.environ.items() if key.startswith(("XDG_", "TMP"))),
+    }
+    before = {path for root in roots if root.is_dir() for path in root.rglob("*")}
+
+    result = _run_hook_in_process(
+        "posttooluse",
+        {
+            "session_id": session_id,
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "tool_input": {},
+            "tool_response": {},
+        },
+    )
+
+    assert result.returncode == 0
+    created = {path for root in roots if root.is_dir() for path in root.rglob("*")} - before
+    assert not [path for path in created if "bad" in str(path) or "valid-id" in str(path)]
 
 
 def test_codex_stop_delivers_system_message_once(monkeypatch) -> None:

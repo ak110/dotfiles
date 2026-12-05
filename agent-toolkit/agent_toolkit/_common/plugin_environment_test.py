@@ -84,6 +84,25 @@ def test_dependency_environments_share_roots_and_ignore_non_dependency_metadata(
     assert first.is_relative_to(tmp_path / "data")
 
 
+def test_environment_selection_survives_failed_architecture_query(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """環境変数を限定した子が、OSのアーキテクチャ照会に失敗しても起動元と同じ共有環境を選ぶ。  pyfltr: allow-comment
+
+    管理サービスの子は起動元が選んだ環境変数だけを受け取る。
+    WindowsのPythonはアーキテクチャをWMIで照会し、失敗すると`PROCESSOR_ARCHITECTURE`へ戻る。
+    2026-12-04、Windows CIで子だけがWMIの照会に失敗して別の共有環境を選び、「共有依存環境が未準備」で終了した。
+    """
+    import platform  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    root = _root(tmp_path / "root")
+    environment = {subject.RUNTIME_DATA_ENV: str(tmp_path / "data")}
+    selected = subject.project_environment(root, environment)
+    monkeypatch.setattr(platform, "_wmi", None)
+    monkeypatch.setattr(platform, "_uname_cache", None)
+    for name in ("PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432"):
+        monkeypatch.delenv(name, raising=False)
+    assert subject.project_environment(root, environment) == selected
+
+
 def test_prepared_environment_is_published_only_after_completion(tmp_path: Path) -> None:
     root = _root(tmp_path / "plugin")
     environment = {subject.RUNTIME_DATA_ENV: str(tmp_path / "data")}

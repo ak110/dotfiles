@@ -57,9 +57,7 @@ def _notification_target(notification: str, *, include_output_file: bool = True)
 
 def _notified_keys(state: dict) -> set[str]:
     value = state.get(_SESSION_STATE_KEY)
-    if isinstance(value, dict):
-        return snapshot_names(value.get(_DELIVERED))
-    return {item for item in value if isinstance(item, str)} if isinstance(value, list) else set()
+    return snapshot_names(value.get(_DELIVERED)) if isinstance(value, dict) else set()
 
 
 def evaluate(payload_text: str) -> tuple[str, str]:

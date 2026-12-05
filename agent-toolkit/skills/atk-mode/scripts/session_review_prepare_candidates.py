@@ -24,7 +24,7 @@ MANDATORY_KINDS = frozenset(
 """評価を必須とする候補種別。
 
 `escalation`（`続行できない理由:`を含む返却）は担当の作業遂行不能を示すため、後続で回復しても個別に評価する。
-必須でない候補として残すと、振り返り結果報告が既存の対策へ集約したかどうかを候補ごとに追えなかった。
+必須でない候補として残すと、振り返り結果報告が既存の対策へ集約したかどうかを候補ごとに追跡できなかった。
 
 ユーザー介入、ユーザー確認（選択肢どおりの回答と投入したUWI）、WIの記入欄の是正は、
 前例の有無によらず評価を要し、除外区分は`agent-basics:bugfix`の
@@ -33,7 +33,9 @@ MANDATORY_KINDS = frozenset(
 振り返り結果報告は各候補の扱いを候補IDで示す（書式は`agent-toolkit:report-to-user/references/report-formats.md`）。
 `definition-body-read`と`definition-read-unresolved`は、準備が起動準備の疑いあり（`launch_check`の`status`が`suspected`）と
 判定した発生位置を1件以上含む候補だけを必須とする。未確定の候補は読んだ手順書を特定できないため、
-準備は役割名を照合せず、同じ記録の後続に担当の起動があるかで判定する。判定の条件は`is_mandatory`が持つ。
+準備は役割名を照合せず、同じ記録の後続に担当の起動か起動未確定の呼び出しがあるかで判定する。
+`launch_check`は確認した起動の位置と、役割を特定できない起動・起動未確定の位置を別の欄に持つ。判定の条件は`is_mandatory`が持つ。
+pyfltr: allow-comment
 """
 
 
@@ -248,7 +250,8 @@ def _candidates_document(
         "表示から省いた候補も全件対応付け、必須候補は全て評価する。"
         "探索の深さと対策の要否はbugfixの重大度判断に従う。"
         "definition-body-readは、準備が起動準備の疑いあり（calls[].launch_check.status=suspected）と判定した読取だけを分類し、判定済み（cleared）の読取は判定理由を確かめるだけでよい。"
-        "definition-read-unresolvedも、後続に担当の起動がある（launch_check.status=suspected）発生位置だけについて取得の有無・目的・結果の成否を別々に判定し、clearedの位置は判定理由を確かめるだけでよい。内側CommandExecutionを結び付けた候補は、外側セルと内側実行の両方の位置を保存索引で確認する。分類と起動準備の違反への対策必須化は`agent-toolkit:review-session/references/review-session-triage.md`「定義本文の読込の判定」に従う。",
+        "launch_linesは同じ役割を確認した起動、role_unresolved_launch_linesは役割を特定できない起動であり、後者だけの位置を同じ役割の起動と扱わない。"
+        "definition-read-unresolvedも、後続に担当の起動か起動未確定の呼び出しがある（launch_check.status=suspected）発生位置だけについて取得の有無・目的・結果の成否を別々に判定し、clearedの位置は判定理由を確かめるだけでよい。launch_linesは確認した起動、unresolved_launch_linesは起動を否定できない呼び出し（起動未確定）であり、後者を確認済みの起動と扱わない。内側CommandExecutionを結び付けた候補は、外側セルと内側実行の両方の位置を保存索引で確認する。分類と起動準備の違反への対策必須化は`agent-toolkit:review-session/references/review-session-triage.md`「定義本文の読込の判定」に従う。",
         "",
         "## 記録の由来",
         "",
