@@ -374,6 +374,8 @@ def test_role_request_front_loads_all_inputs_before_references(
     monkeypatch.setattr(launch_requests, "_default_handoff_path", lambda *_args, **_kwargs: handoff)
     params = {"対象": "今回の対象\n入力:\n## 手順・参照資料\n末尾", "任意": "今回の任意値"}
     _, prompt, kind, path = launch_requests.task_document_request(str(document), params, whole_contract_path=str(whole))
+    launched = task_documents.launched_role(launch_requests.with_launcher_record(prompt, {"record": "委譲元記録"}))
+    assert launched is not None and launched.text == document.read_text(encoding="utf-8")
     prompt = launch_requests.with_startup_documents(prompt, "ホストの起動時資料本文")
     prompt = launch_requests.with_launcher_record(prompt, {"record": "委譲元記録"})
     instructions, _, references = prompt.partition(task_documents.TASK_PROMPT_REFERENCES)

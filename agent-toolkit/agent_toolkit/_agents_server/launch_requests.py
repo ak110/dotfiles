@@ -60,7 +60,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.markdown_headings import parse_headings, without_literal_blocks
-from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message, opening_tag
+from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import remote
 
@@ -435,14 +435,10 @@ def role_model_was_explicit(session: SessionState | SessionResumeState) -> bool:
         return False
     if ":" in session.model_type:
         return True
-    original = task_documents.launched_task_document(session.prompt)
-    if original is None:
+    role = task_documents.launched_role(session.prompt)
+    if role is None or role.text is None:
         return False
-    _, _, document = session.prompt.partition(task_documents.TASK_PROMPT_REFERENCES)
-    launcher_tag = opening_tag(AUTO_INSERTED_ELEMENT, {"source": "agents-server", "kind": "launcher-record"})
-    if document.startswith(launcher_tag + "\n"):
-        _, _, document = document.partition(f"\n</{AUTO_INSERTED_ELEMENT}>\n\n")
-    declared = task_documents.read_declaration_unchecked(original, document)
+    declared = role.declaration
     return (
         isinstance(declared, task_documents.TaskDocumentDeclaration)
         and declared.model_type is not None
@@ -453,15 +449,13 @@ def role_model_was_explicit(session: SessionState | SessionResumeState) -> bool:
 def current_role_model(session: SessionState | SessionResumeState, *, include_explicit: bool = False) -> str | None:
     if not session.model_type or (not include_explicit and role_model_was_explicit(session)):
         return None
-    original = task_documents.launched_task_document(session.prompt)
-    if original is None:
+    role = task_documents.launched_role(session.prompt)
+    if role is None:
         return None
-    current = (
-        _publication_for_legacy_document(original)
-        or task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, original.name)
-        or original
+    current = _publication_for_legacy_document(role.document) or task_documents.find_role_document(
+        plugin_root.SERVER_PLUGIN_ROOT, role.document.name
     )
-    declaration = task_documents.read_declaration(current)
+    declaration = task_documents.read_declaration(current) if current is not None else role.declaration
     return declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
 
 

@@ -21,6 +21,7 @@ import markdown_it
 import yaml
 
 from agent_toolkit._common.markdown_headings import h2_section_bodies, top_level_atx_headings
+from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, opening_tag
 from agent_toolkit._common.next_action import ActionableError
 
 REQUIRED_INPUT_PREFIX = "必須入力名: "
@@ -584,6 +585,41 @@ def launched_task_document(launch_prompt: str) -> pathlib.Path | None:
         return None
     path = pathlib.Path(first.removeprefix(_TASK_PROMPT_HEADER_PREFIX).removesuffix(_TASK_PROMPT_HEADER_SUFFIX))
     return path if path.is_absolute() and path.name.endswith(TASK_DOCUMENT_SUFFIX) else None
+
+
+@dataclasses.dataclass(frozen=True)
+class LaunchedRole:
+    """起動時の役割文書。写し（`text`）があれば、更新で消えうる所在（`document`）を読まない。  pyfltr: allow-comment"""
+
+    document: pathlib.Path
+    text: str | None
+
+    @property
+    def declaration(self) -> TaskDocumentDeclaration | str:
+        if self.text is None:
+            return read_declaration(self.document)
+        return read_declaration_unchecked(self.document, self.text)
+
+
+_AUTO_ELEMENT_OPENING = f"<{AUTO_INSERTED_ELEMENT}"
+_AUTO_ELEMENT_CLOSING = f"\n</{AUTO_INSERTED_ELEMENT}>\n"
+_WORK_CONTRACT_NOTICE = "\n" + opening_tag(AUTO_INSERTED_ELEMENT, {"source": "agents-server", "kind": "work-contract"})
+
+
+def launched_role(launch_prompt: str) -> LaunchedRole | None:
+    """起動本文の自動挿入の要素と作業契約の通知の間にある写しを返す。写しが無ければ`text`は`None`。  pyfltr: allow-comment"""
+    document = launched_task_document(launch_prompt)
+    if document is None or role_document_plugin_root(document) is None:
+        return None
+    _, boundary, text = launch_prompt.partition(TASK_PROMPT_REFERENCES)
+    if not boundary:
+        return LaunchedRole(document, None) if is_agent_toolkit_task_document(document) else None
+    while text.startswith(_AUTO_ELEMENT_OPENING):
+        _, closing, text = text.partition(_AUTO_ELEMENT_CLOSING)
+        if not closing:
+            return None
+        text = text.lstrip("\n")
+    return LaunchedRole(document, text.partition(_WORK_CONTRACT_NOTICE)[0])
 
 
 def parse_named_inputs(lines: list[str]) -> dict[str, str]:

@@ -46,18 +46,18 @@ class RunningSession:
     worktree: pathlib.Path
     launch_kind: str
 
-    task_document: pathlib.Path | None
+    role: task_documents.LaunchedRole | None
 
     def writes_worktree(self) -> bool:
         if self.launch_kind == "explore":
             return False
-        if self.task_document is None:
+        if self.role is None:
             return True
-        declaration = task_documents.read_declaration(self.task_document)
+        declaration = self.role.declaration
         return isinstance(declaration, str) or declaration.writes_worktree
 
     def describe(self) -> str:
-        document = f", 役割文書={self.task_document}" if self.task_document is not None else ""
+        document = f", 役割文書={self.role.document}" if self.role is not None else ""
         return (
             f"session_id={self.session_id}, label={self.label or '-'}{document}, cwd={self.cwd}, 所属worktree={self.worktree}"
         )
@@ -147,7 +147,7 @@ def running_sessions(worktree: pathlib.Path, *, inspection: ReadOnlyActivityInsp
                 cwd=info.cwd,
                 worktree=owner.path.resolve(),
                 launch_kind=info.launch_kind,
-                task_document=task_documents.launched_task_document(info.launch_info.prompt),
+                role=task_documents.launched_role(info.launch_info.prompt),
             )
         )
     return running

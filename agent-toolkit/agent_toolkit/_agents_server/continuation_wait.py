@@ -10,7 +10,7 @@ from agent_toolkit._common.next_action import ActionableError
 
 def _current_waiting_response(
     session_id: str, state_root: pathlib.Path | None
-) -> tuple[session_registry.ResumeInfo, pathlib.Path, list[str]] | None:
+) -> tuple[session_registry.ResumeInfo, task_documents.LaunchedRole, list[str]] | None:
     resolved = session_registry.resolve(session_id, state_root=state_root)
     info = resolved.resume_info
     if (
@@ -20,8 +20,8 @@ def _current_waiting_response(
         or info.status != "completed"
     ):
         return None
-    task = task_documents.launched_task_document(info.launch_info.prompt)
-    if task is None:
+    role = task_documents.launched_role(info.launch_info.prompt)
+    if role is None:
         return None
     responses = info.launch_info.final_responses
     if not responses or responses[-1][0] != info.turn_seq:
@@ -29,7 +29,7 @@ def _current_waiting_response(
     lines = responses[-1][1].strip().splitlines()
     if not lines:
         return None
-    return info, task, lines
+    return info, role, lines
 
 
 def continuation_wait_seconds(session_id: str, *, state_root: pathlib.Path | None = None) -> int | None:
@@ -41,8 +41,8 @@ def continuation_wait_snapshot(session_id: str, *, state_root: pathlib.Path | No
     current = _current_waiting_response(session_id, state_root)
     if current is None:
         return None
-    info, task, lines = current
-    declaration = task_documents.read_declaration(task)
+    info, role, lines = current
+    declaration = role.declaration
     if isinstance(declaration, str) or not declaration.continuations:
         return None
     instructions = {entry.instruction for entry in declaration.continuations}
@@ -110,10 +110,10 @@ def continuation_action(seconds: int) -> str:
 
 
 def _integration_lane(
-    current: tuple[session_registry.ResumeInfo, pathlib.Path, list[str]],
+    current: tuple[session_registry.ResumeInfo, task_documents.LaunchedRole, list[str]],
 ) -> tuple[pathlib.Path, str, str] | None:
-    info, task, lines = current
-    if task.name != "exec.subagent.md" or lines[0] != "統合準備完了" or "統合区分: マージあり" not in lines:
+    info, role, lines = current
+    if role.document.name != "exec.subagent.md" or lines[0] != "統合準備完了" or "統合区分: マージあり" not in lines:
         return None
     try:
         inputs = task_documents.task_prompt_inputs(info.launch_info.prompt)

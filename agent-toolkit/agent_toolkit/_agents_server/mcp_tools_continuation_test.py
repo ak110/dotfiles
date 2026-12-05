@@ -6,12 +6,13 @@ from __future__ import annotations
 # pylint: disable=protected-access
 import json
 import pathlib
+import shutil
 from typing import Any
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools, session_handoff, state
+from agent_toolkit._agents_server import launch_requests, mcp_tools, plugin_root, result_contract, session_handoff, state
 from agent_toolkit._atk import managed_temp, review_table, review_table_format
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
@@ -355,7 +356,7 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
         await manager.close()
 
 
-@pytest.mark.parametrize("declaration_state", ["宣言なし", "取得不能", "文書消失"])
+@pytest.mark.parametrize("declaration_state", ["宣言なし", "取得不能"])
 @pytest.mark.asyncio
 async def test_continuation_recovery_without_readable_declaration(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, declaration_state: str
@@ -365,10 +366,8 @@ async def test_continuation_recovery_without_readable_declaration(
     session = manager.sessions[started["session_id"]]
     if declaration_state == "宣言なし":
         monkeypatch.setattr(session, "prompt", "自由文で起動した担当")
-    elif declaration_state == "文書消失":
-        monkeypatch.setattr(launch_requests.task_documents, "find_task_documents", lambda _text: [])
     else:
-        monkeypatch.setattr(launch_requests.task_documents, "read_declaration", lambda _path: "読取失敗の診断")
+        monkeypatch.setattr(launch_requests.task_documents, "read_declaration_unchecked", lambda _path, _text: "読取失敗の診断")
     count = len(backend.prompts)
     retry: dict[str, str] = {}
     try:
@@ -381,8 +380,7 @@ async def test_continuation_recovery_without_readable_declaration(
             if declaration_state == "宣言なし":
                 assert "宣言された定型指示はありません" in message
             else:
-                diagnosis = "読取失敗の診断" if declaration_state == "取得不能" else "起動記録の役割文書へ到達できません"
-                assert "定型指示は確認できません: " + diagnosis in message
+                assert "定型指示は確認できません: 読取失敗の診断" in message
                 assert "定型指示はありません" not in message
             retry, _ = json.JSONDecoder().raw_decode(message.split("自由文の再実行形: ", 1)[1])
         assert retry
@@ -607,3 +605,33 @@ async def test_repair_request_checks_saved_comparison_before_delivery(
         assert str(table) in delivery_payload(backend.prompts[-1])
         await mcp_tools.mcp.call_tool("start", recovery)
         assert str(table) in delivery_payload(backend.prompts[-1])
+
+
+@pytest.mark.asyncio
+async def test_declared_instruction_survives_removal_of_launch_plugin_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    source = pathlib.Path(plugin_root.__file__).resolve().parents[2]
+    launch_root = tmp_path / "agents-server-plugin-root-shared-launch" / "agent-toolkit"
+    for name in (".claude-plugin", "skills"):
+        shutil.copytree(source / name, launch_root / name)
+    monkeypatch.setattr(plugin_root, "SERVER_PLUGIN_ROOT", launch_root)
+    _recording_candidates(monkeypatch)
+    async with _manager_with_fake("codex") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        worktree = tmp_path / "worktree"
+        worktree.mkdir()
+        started = await mcp_tools.start(
+            str(worktree), subagent_md_path="exec", extra_params=_observed_input_params("exec.subagent.md", worktree)
+        )
+        session = manager.sessions[started["session_id"]]
+        assert str(launch_root) in session.prompt.splitlines()[0]
+        shutil.rmtree(launch_root.parent)
+
+        _complete(session, message="返却の固定行がない返却")
+        assert result_contract.invalid_result_reason(
+            session, {"status": "completed", "agent_message": "返却の固定行がない返却"}
+        )
+        response = await mcp_tools.send_message(session.session_id, instruction="統合許可", supplement="承認HEAD: " + "a" * 40)
+        assert response["delivery"] in ("reply_started", "steered")
+        assert delivery_payload(backend.prompts[-1]).startswith("統合許可")

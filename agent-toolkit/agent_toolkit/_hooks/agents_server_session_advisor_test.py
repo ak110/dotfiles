@@ -129,7 +129,8 @@ def test_stop_wait_only_suppresses_ids_from_accepted_wait(message, expected, ver
     body = "\n\n".join(notices)
     entries = [{"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": body}]}}]
     assert advisor._declared_waiting_target_ids(message, entries) == expected
-    assert result_contract.is_wait_statement(message, result_contract.declared_result_heads(role)) is bool(expected)
+    heads = result_contract.declared_result_heads(task_documents.launched_role(task_documents.task_prompt_header(role)))
+    assert result_contract.is_wait_statement(message, heads) is bool(expected)
 
 
 @pytest.mark.parametrize("host_fields", [{}, {"turn_id": "turn-1"}, {"runtime": "agy"}])
