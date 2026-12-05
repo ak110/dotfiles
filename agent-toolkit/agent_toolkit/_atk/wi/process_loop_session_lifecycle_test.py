@@ -174,7 +174,8 @@ def test_terminal_interrupt_reclaims_candidate_child_and_grandchild(tmp_path):
         start_new_session=True,
     ) as launcher:
         try:
-            deadline = time.monotonic() + 6
+            # 起動の所要は検証の対象外。混んだCIでは6秒を超えうる。  pyfltr: allow-comment
+            deadline = time.monotonic() + 30
             while not ready.exists():
                 assert launcher.poll() is None and time.monotonic() < deadline
                 time.sleep(0.01)
