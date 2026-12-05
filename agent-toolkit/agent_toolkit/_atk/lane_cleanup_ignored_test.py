@@ -1,4 +1,4 @@
-"""lane cleanupが無視対象と準備出力・プロジェクトのteardownを、生成物と手書きのデータに分けて回収か保持する契約を検証する。  pyfltr: allow-comment"""
+"""lane cleanupが無視対象・準備出力・teardownを、生成物と手書きのデータに分けて扱う契約を検証する。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
