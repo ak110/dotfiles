@@ -232,7 +232,9 @@ async def test_release_runs_every_stage_and_wakes_commit_even_if_one_stage_fails
 
 
 @pytest.mark.asyncio
-async def test_surviving_generation_returns_acceptance_left_by_publisher_exited_before_commit(tmp_path: pathlib.Path) -> None:
+async def test_surviving_generation_returns_acceptance_left_by_publisher_exited_before_or_after_commit(
+    tmp_path: pathlib.Path,
+) -> None:
     directory, old, new = _superseded(tmp_path)
     coordinator = _coordinator(directory, old)
     await coordinator.prepare("token", new)
@@ -240,15 +242,6 @@ async def test_surviving_generation_returns_acceptance_left_by_publisher_exited_
         pass
     current = GenerationRegistry(directory).current()
     assert current is not None and current["generation"] == "old"
-
-
-@pytest.mark.asyncio
-async def test_late_commit_from_exited_publisher_keeps_acceptance_on_survivor(tmp_path: pathlib.Path) -> None:
-    directory, old, new = _superseded(tmp_path)
-    coordinator = _coordinator(directory, old)
-    await coordinator.prepare("token", new)
-    async with asyncio.timeout(5), coordinator.gate.admit(new_turn=True):
-        pass
     await coordinator.commit_update("token", new)
     async with asyncio.timeout(5), coordinator.gate.admit(new_turn=True):
         pass

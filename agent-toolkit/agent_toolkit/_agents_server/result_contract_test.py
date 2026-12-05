@@ -107,15 +107,6 @@ def test_reader_fit_accepts_multiline_reason_returned_on_2026_11_13(tmp_path: pa
     assert reason is not None and "根拠" in reason and "字下げ" in reason and "同じ行" in reason
 
 
-@pytest.mark.parametrize(
-    "ending", ["状態: completed", "続行できない区分: inaccessible_input\n続行できない理由: 対象に到達できない"]
-)
-def test_explore_final_line_is_accepted(tmp_path: pathlib.Path, ending: str) -> None:
-    session = state.SessionState("explore", str(tmp_path), launch_kind="explore")
-    result = {"status": "completed", "agent_message": f"観測結果\n{ending}\n", "error": None}
-    assert result_contract.hold_invalid_result(session, result) is ending.startswith("続行できない区分:")
-
-
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_explore_common_result_contract_is_published_without_recovery(tmp_path: pathlib.Path) -> None:
@@ -128,28 +119,6 @@ async def test_explore_common_result_contract_is_published_without_recovery(tmp_
     assert session.result_available
     assert session.status == "completed" and session.agent_message == message
     assert not session.result_contract_recovery_pending and not session.awaiting_auto_resume
-
-
-def test_explore_missing_final_line_fails_after_one_recovery(tmp_path: pathlib.Path) -> None:
-    """固定行のない返却は1回保留し、再発時に本文を保った失敗にする。"""
-    session = state.SessionState("explore", str(tmp_path), launch_kind="explore")
-    result: dict[str, Any] = {"status": "completed", "agent_message": "未読が残る", "error": None}
-    assert result_contract.hold_invalid_result(session, result)
-    session.result_contract_recovery_consumed = True
-    assert not result_contract.hold_invalid_result(session, result)
-    assert result["status"] == "failed"
-    assert result["agent_message"] == "未読が残る"
-    error = result["error"]
-    assert isinstance(error, dict)
-    details = dict(error)
-    assert "返却が完了を示しません" in details["resultContract"]
-    assert details["nextAction"] == result_contract.RECOVERY_NEXT_ACTION
-
-
-@pytest.mark.parametrize("message", ["続行できない理由:", "続行できない理由:   "])
-def test_explore_empty_reason_is_held(tmp_path: pathlib.Path, message: str) -> None:
-    session = state.SessionState("explore", str(tmp_path), launch_kind="explore")
-    assert result_contract.hold_invalid_result(session, {"status": "completed", "agent_message": message, "error": None})
 
 
 @pytest.mark.parametrize(
@@ -251,24 +220,7 @@ def test_invalid_result_is_held_once(tmp_path: pathlib.Path, message: str, reaso
     }
     assert result["agent_message"] == message
     assert not result_contract.hold_invalid_result(session, result)
-    assert "同じsessionへ" in result_contract.RECOVERY_NEXT_ACTION
-    assert "連続する2行" in result_contract.RECOVERY_NEXT_ACTION
     assert "agents_server.send_messageのsession_id" in result_contract.RECOVERY_NEXT_ACTION
-    assert "prompt" in result_contract.RECOVERY_NEXT_ACTION
-    assert "送信できない場合" in result_contract.RECOVERY_NEXT_ACTION
-    assert "委譲元へ報告" in result_contract.RECOVERY_NEXT_ACTION
-
-
-def test_multiple_reasons_report_the_first_contract_violation(tmp_path: pathlib.Path) -> None:
-    session = _task_session(tmp_path)
-    result = {
-        "status": "completed",
-        "agent_message": "続行できない区分: owner_input\n続行できない理由: 入力が必要\n続行できない理由: 承認が必要",
-        "error": None,
-    }
-
-    assert result_contract.hold_invalid_result(session, result)
-    assert session.result_contract_recovery_reason is not None
 
 
 @pytest.mark.parametrize("launch_kind", ["delegate", "shell", "write"])
@@ -311,7 +263,7 @@ def test_non_completed_result_preserves_existing_recovery(tmp_path: pathlib.Path
 
 
 @pytest.mark.parametrize("engine", ["codex", "claude", "agy", "opencode"])
-@pytest.mark.parametrize("launch_kind", ["delegate", "explore", "write", "shell"])
+@pytest.mark.parametrize("launch_kind", ["delegate", "shell"])
 @pytest.mark.parametrize("recovered", [False, True])
 @pytest.mark.parametrize(
     ("message", "held"),

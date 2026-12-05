@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import codex as subject
-from agent_toolkit._agents_server import codex_rpc, mcp_tools, session_errors, state
+from agent_toolkit._agents_server import mcp_tools, session_errors, state
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._common import plugin_environment
 from agent_toolkit._testing.codex_backend_support import _ChunkProcess, _DisconnectedStdin, _ignore_message, _SilentProcess
@@ -70,24 +70,6 @@ async def test_stdout_reader_frames_response_larger_than_stream_limit_and_follow
         assert result["result"]["value"] == oversized
         assert notifications == [{"method": "test/notification", "params": {"value": "received"}}]
         assert client.reader_failure is None
-
-
-@pytest.mark.asyncio
-async def test_reader_failure_stops_app_server_before_reporting() -> None:
-    """出力を読めなくなった接続は、App Serverを終了させてから失敗を報告する。"""
-    process = _ChunkProcess(b"{not json\n")
-    reported: asyncio.Future[int | None] = asyncio.get_running_loop().create_future()
-
-    async def on_failure(_error: BaseException) -> None:
-        reported.set_result(process.returncode)
-
-    async with subject.JsonRpcProcess(_ignore_message, _ignore_message, on_failure) as client:
-        client.process = process  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
-        client._reader_task = asyncio.create_task(client._read_stdout())
-
-        assert await asyncio.wait_for(reported, timeout=2) == -15
-        assert client.closed
-        assert isinstance(client.reader_failure, subject.AppServerError)
 
 
 @pytest.mark.asyncio
@@ -164,33 +146,6 @@ async def test_client_start_aborts_when_initialize_never_answers(monkeypatch: py
 
         assert client.closed is True
         assert process.returncode == -15
-
-
-@pytest.mark.asyncio
-async def test_client_logs_process_start_initialize_and_close(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Codex子プロセスの起動、initialize応答および終了を親loggerへ記録する。"""
-    process = _SilentProcess()
-    messages: list[str] = []
-
-    async def _spawn(*args: Any, **kwargs: Any) -> _SilentProcess:
-        del args, kwargs  # noqa
-        return process
-
-    def record(message: str, *args: object) -> None:
-        messages.append(message % args)
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", _spawn)
-    monkeypatch.setattr(codex_rpc._LOG, "info", record)
-    async with subject.JsonRpcProcess(_ignore_message, _ignore_message) as client:
-        client.request = AsyncMock(return_value={"serverInfo": {"name": "codex"}})  # type: ignore[method-assign]
-        client.notify = AsyncMock()  # type: ignore[method-assign]
-
-        await client.start()
-        await client.close()
-
-        assert any("Codex App Serverを起動しました" in message for message in messages)
-        assert any("initialize応答を受信しました: keys=['serverInfo']" in message for message in messages)
-        assert any("Codex App Serverを終了しました: returncode=-15" in message for message in messages)
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

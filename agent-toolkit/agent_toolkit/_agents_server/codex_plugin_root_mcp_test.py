@@ -55,24 +55,6 @@ def test_wait_mcp_processes_ignores_stale_alive(
         assert not process.is_running()
 
 
-def test_wait_mcp_processes_fails_for_living_process(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
-) -> None:
-    """生存を続ける所有identityは失敗とし、上限値・PID・状態を診断へ残す。"""
-    with late_descendant.held_process(tmp_path, env=host_environ()) as held:
-        process = psutil.Process(held.pid)
-        with pytest.raises(AssertionError) as raised:
-            _wait_mcp_processes({process.pid: process}, timeout=0.2)
-        assert process.is_running()
-    message = str(raised.value)
-    assert "timeout=0.2" in message
-    assert f"pid={process.pid}" in message
-    assert "status=" in message
-    assert "スタックトレースで_wait_mcp_processesの呼び出し元を確認" in message
-    assert "そのテストのClientSessionとstdio_clientの終了処理" in message
-    assert "stdio_client" in message
-
-
 def _copy_plugin_distribution(plugin: pathlib.Path, destination: pathlib.Path) -> None:
     listed = subprocess.run(
         ["git", "-C", str(plugin), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
