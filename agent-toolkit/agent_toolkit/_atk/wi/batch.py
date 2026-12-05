@@ -204,6 +204,24 @@ def _inbox_content(content: str) -> str:
     return _frontmatter.serialize_frontmatter(metadata, body)
 
 
+def _comparable_repo(value: typing.Any) -> typing.Any:
+    try:
+        return _git_remote.normalize_remote_url(value)
+    except TypeError, ValueError:
+        return value
+
+
+def _same_origin(imported: dict[str, typing.Any], stored: tuple[dict[str, typing.Any], str] | None) -> bool:
+    if stored is None:
+        return False
+    metadata = stored[0]
+    return (
+        imported.get("type") == metadata.get("type")
+        and imported.get("source") == metadata.get("source")
+        and _comparable_repo(imported.get("target_repo")) == _comparable_repo(metadata.get("target_repo"))
+    )
+
+
 def _duplicate_original_names(
     private_notes: pathlib.Path,
     entries: list[BatchEntry],
@@ -223,7 +241,8 @@ def _duplicate_original_names(
             continue
         stored_text = _frontmatter.decode_entry_text(stored_path.read_bytes())
         if entry_state_of(stored_path, stored_text) != WI_STATE_INBOX:
-            duplicated.add(entry.original_name)
+            if _same_origin(entry.frontmatter, _frontmatter.parse_frontmatter(stored_text)):
+                duplicated.add(entry.original_name)
             continue
         normalized = _frontmatter.normalize_newlines(entry.raw_text)
         if stored_text in (normalized, _inbox_content(normalized)):
@@ -537,7 +556,7 @@ def cmd_add_batch(
         renamed = f"（{original} -> {saved}）" if original != saved else ""
         print(f"  {shorten_home(_wi_entries.entry_path(private_notes, saved), home)}{renamed}")
     if skipped:
-        print(f"{len(skipped)}件スキップ（同名の既存項目が処理済み・処理中か、本文も一致）:")
+        print(f"{len(skipped)}件スキップ（同名の既存項目と本文が一致するか、処理を始めた同名項目と対象・種類・作成元が一致）:")
         for original in skipped:
             print(f"  {original}")
         print(f"  別の項目として取り込むなら、見出しのファイル名を変えて再投入する。{_REDO_HINT}")

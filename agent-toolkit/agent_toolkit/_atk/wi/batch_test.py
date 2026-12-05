@@ -406,6 +406,41 @@ def test_reimport_of_item_that_left_inbox_is_skipped_even_after_edits(
     assert stored.read_text(encoding="utf-8") == processed
 
 
+@pytest.mark.parametrize(
+    ("field", "imported_value"),
+    [("target_repo", "github.com/example/bar"), ("type", "uwi"), ("source", None)],
+)
+def test_import_renumbers_processed_name_collision_with_different_item_and_rewrites_dependents(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    field: str,
+    imported_value: str | None,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_repo_operations(monkeypatch)
+    existing = "---\ntarget_repo: github.com/example/foo\ntype: awi\nsource: human\nstate: adopted\n---\n\n既存\n"
+    (notes / "2024" / "01" / "clash.md").write_text(existing, encoding="utf-8")
+    fields = {"target_repo": "github.com/example/foo", "type": "awi", "source": "human", field: imported_value}
+    body = "## 質問\n\n別の項目\n\n## 回答\n" if fields["type"] == "uwi" else "別の項目"
+    colliding = (
+        "### clash.md [inbox]\n---\n"
+        + "".join(f"{key}: {value}\n" for key, value in fields.items() if value is not None)
+        + f"state: inbox\n---\n\n{body}\n\n"
+    )
+    dependent = (
+        "### plan.md [inbox]\n---\ntarget_repo: github.com/example/foo\ntype: awi\ndepends_on:\n- clash.md\n---\n\n本文\n\n"
+    )
+
+    mapping, skipped, warnings = batch.add_batch_entries(notes, texts=[colliding + dependent], now=_FIXED_DT)
+
+    renamed = f"{_FIXED_TIMESTAMP}-001.md"
+    assert mapping == [("clash.md", renamed), ("plan.md", "plan.md")]
+    assert not skipped
+    assert not warnings
+    assert f"- {renamed}\n" in (notes / "2024" / "01" / "plan.md").read_text(encoding="utf-8")
+    assert (notes / "2024" / "01" / "clash.md").read_text(encoding="utf-8") == existing
+
+
 def test_import_renumbers_entry_matching_existing_name_with_different_body(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
