@@ -312,6 +312,7 @@ def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_pa
     work = git_repository.init_repository(tmp_path / "work", initial_branch="main", origin=str(origin), commit_message="init")
     _push_branch(work, "main")
     git_repository.run_git(work, "checkout", "--quiet", "-b", "develop")
+    (work / "published.txt").write_text("公開済み\n", encoding="utf-8")
     git_repository.commit_all(work, "feat: 公開済み\n\nWI: published.md")
     _push_branch(work, "develop")
     git_repository.run_git(work, "fetch", "--quiet", "origin")
@@ -385,6 +386,29 @@ def test_observe_repository_ignores_release_merged_back_into_develop(tmp_path):
     git_repository.run_git(work, "remote", "set-head", "origin", "main")
     observed = process_loop_observe.observe_repository(types.SimpleNamespace(worktree=work, branch="develop", key="repo"))
     assert observed is not None and observed.unreleased_at is None
+
+
+def test_unleased_processing_asks_the_orchestrator_once_per_set():
+    now = _START + 60
+    first = process_loop_observe.evaluate(now, process_loop_observe.Context(_START, False, unleased=("a.md",)))
+    (item,) = [item for item in first if item.kind == "unleased_processing"]
+    assert "a.md" in item.text and "atk wi return-to-inbox" in item.text
+    again = process_loop_observe.evaluate(now + 600, process_loop_observe.Context(_START, False, unleased=("a.md",)))
+    assert [entry.id for entry in again if entry.kind == "unleased_processing"] == [item.id]
+    grown = process_loop_observe.evaluate(now, process_loop_observe.Context(_START, False, unleased=("a.md", "b.md")))
+    assert [entry.id for entry in grown if entry.kind == "unleased_processing"] != [item.id]
+
+
+def test_observe_repository_counts_content_only_in_a_merge_resolution(tmp_path):
+    origin = git_repository.init_bare_repository(tmp_path / "origin.git")
+    work = git_repository.init_repository(tmp_path / "work", initial_branch="main", origin=str(origin), commit_message="init")
+    released, candidate = git_repository.diverging_resolutions(work)
+    git_repository.run_git(work, "push", "--quiet", "origin", f"{released}:refs/heads/main", f"{candidate}:refs/heads/develop")
+    git_repository.run_git(work, "checkout", "--quiet", "-b", "develop", candidate)
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    git_repository.run_git(work, "remote", "set-head", "origin", "main")
+    observed = process_loop_observe.observe_repository(types.SimpleNamespace(worktree=work, branch="develop", key="repo"))
+    assert observed is not None and observed.unreleased_at is not None
 
 
 def test_release_merged_into_develop_is_published_without_waiting_for_wis(tmp_path):

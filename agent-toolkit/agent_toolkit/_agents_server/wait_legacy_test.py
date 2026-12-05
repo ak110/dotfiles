@@ -86,6 +86,61 @@ def _legacy_ownership(state_root: pathlib.Path, session_id: str) -> None:
         )
 
 
+def _legacy_rows(state_root: pathlib.Path) -> dict[str, tuple]:
+    """旧版の読み方（`SELECT *`を6列で展開し、`wait_stashes`をJSONで読む）で所有の行を読む。  pyfltr: allow-comment"""
+    path = state_root / "agents-server" / "sessions" / "delegation-owners.sqlite3"
+    rows = {}
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        for row in connection.execute("SELECT * FROM ownership"):
+            session_id, owner, physical_parent, source_root, source_writer, stashes = row
+            rows[session_id] = (owner, physical_parent, source_root, source_writer, json.loads(stashes))
+    return rows
+
+
+@pytest.mark.parametrize("first", ["legacy", "current"])
+def test_legacy_and_current_versions_share_the_ownership_table(tmp_path, first):
+    """更新途中は旧版と新版が同じ所有の表を読み書きする。
+
+    どちらが表を作っても、互いの行を読めて移譲を書ける。  pyfltr: allow-comment
+    """
+    if first == "legacy":
+        _legacy_ownership(tmp_path, "legacy-child")
+    delegation_ownership.move(
+        "current-child", previous="former-root", successor="root-session", source=("former-root", "root.json"), root=tmp_path
+    )
+    if first == "current":
+        _legacy_ownership(tmp_path, "legacy-child")
+
+    rows = _legacy_rows(tmp_path)
+    assert rows["current-child"] == ("root-session", "former-root", "former-root", "root.json", [])
+    assert rows["legacy-child"][0] == "root-session"
+    assert delegation_ownership.lookup("legacy-child", tmp_path) == delegation_ownership.Transfer(
+        "legacy-child", "root-session", "former-root", "former-root", "root.json"
+    )
+    moved = delegation_ownership.move(
+        "legacy-child", previous="root-session", successor="next-root", source=("former-root", "root.json"), root=tmp_path
+    )
+    assert moved is not None and moved.owner == "next-root"
+    assert _legacy_rows(tmp_path)["legacy-child"][0] == "next-root"
+
+
+def test_ownership_table_without_the_legacy_column_gets_it_back(tmp_path):
+    """旧版の列を消した版が書いた表にも列を戻し、旧版が読み書きできるようにする。  pyfltr: allow-comment"""
+    path = tmp_path / "agents-server" / "sessions" / "delegation-owners.sqlite3"
+    path.parent.mkdir(parents=True)
+    with contextlib.closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute(
+            "CREATE TABLE ownership (session_id TEXT PRIMARY KEY, owner TEXT NOT NULL, "
+            "physical_parent TEXT NOT NULL, source_root TEXT NOT NULL, source_writer TEXT NOT NULL)"
+        )
+        connection.execute("INSERT INTO ownership VALUES('dropped', 'root-session', 'former-root', 'former-root', 'root.json')")
+    delegation_ownership.move(
+        "current-child", previous="former-root", successor="root-session", source=("former-root", "root.json"), root=tmp_path
+    )
+    _legacy_ownership(tmp_path, "legacy-child")
+    assert set(_legacy_rows(tmp_path)) == {"dropped", "current-child", "legacy-child"}
+
+
 def _wait(capsys: pytest.CaptureFixture[str]) -> tuple[int, list[dict]]:
     with pytest.raises(SystemExit) as exited:
         atk.main(["agents", "wait"])
@@ -128,9 +183,9 @@ def test_update_announces_undelivered_legacy_runs_once_and_skips_delivered(wait_
     delegation_ownership.move(
         "other", previous="former-root", successor="root-session", source=("former-root", "root.json"), root=tmp_path
     )
-    database = tmp_path / "agents-server" / "sessions" / "delegation-owners.sqlite3"
-    with contextlib.closing(sqlite3.connect(database)) as connection:
-        assert "wait_stashes" not in {row[1] for row in connection.execute("PRAGMA table_info(ownership)")}
+    assert delegation_ownership.lookup("other", tmp_path) == delegation_ownership.Transfer(
+        "other", "root-session", "former-root", "former-root", "root.json"
+    )
 
 
 def test_consumed_run_keeps_the_rows_it_withheld_for_the_successor(wait_environment, tmp_path, capsys):
@@ -373,6 +428,36 @@ def test_stashed_result_without_status_keeps_the_run(wait_environment, tmp_path,
     assert (directory / "run-a.json").exists()
     assert result.exists()
     assert str(result) in caplog.text
+
+
+@pytest.mark.parametrize("pending_root", ["other-root", "root-session"])
+def test_orchestrator_wait_reads_its_signal_while_a_legacy_migration_is_pending(
+    wait_environment, tmp_path, monkeypatch, capsys, pending_root
+):
+    """別の会話（`other-root`）か自分のrootの旧版の待機runがロック中で移行を保留しても、
+
+    統括の追加指示を待機中に返す。  pyfltr: allow-comment
+    """
+    from agent_toolkit._atk.wi import process_loop_log  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
+    _write_own_status(wait_environment, [])
+    _legacy_run(pending_root, "run-x", "running", tmp_path, results=[("other-child", "別の会話の本文")])
+    process_loop_log.append_instruction("公開を急ぐ")
+    lock_path = shared_layout.status_directory(pending_root, tmp_path) / "wait-locks" / "root.json.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock:
+        acquire_lock(lock, blocking=False)
+        try:
+            with pytest.raises(SystemExit) as exited:
+                atk.main(["wi", "process-loop", "wait", "--timeout", "2"])
+        finally:
+            release_lock(lock)
+    assert exited.value.code == 0
+    assert "公開を急ぐ" in capsys.readouterr().out
+    assert not process_loop_log.read_instructions()
 
 
 @pytest.mark.parametrize("other_target", [False, True], ids=["only-legacy", "with-other-target"])

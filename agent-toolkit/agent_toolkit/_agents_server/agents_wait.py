@@ -156,12 +156,15 @@ def wait_for_result(
             or (identity.root_session_id if not identity.root_session_id.startswith(shared_roots.PROCESS_ROOT_PREFIX) else None)
         ),
         state_root=state_root,
-        legacy_pending=legacy_pending,
+        legacy_roots=legacy_pending,
     )
     released_interruptions: list[dict[str, Any]] = []
     origins, _transferred, target_error = route.origins(released_interruptions)
-    # 旧形式の移行を保留した間は、移した結果が対象を足しうるため「対象なし」と確定しない。  # pyfltr: allow-comment
+    # 自分の宛先の旧形式の移行を保留した間は、移した結果が対象を足しうるため「対象なし」と確定しない。  # pyfltr: allow-comment
+    # 保留中も統括の信号は待たせない。  # pyfltr: allow-comment
     while target_error is None and not origins and route.legacy_pending and (remaining := deadline - time.monotonic()) > 0:
+        if interrupt is not None and (signal := interrupt.take()):
+            return _return_signal(signal)
         time.sleep(min(1.0, remaining))
         route.migrate_legacy(deadline, held=False)
         origins, _transferred, target_error = route.origins(released_interruptions)
@@ -169,6 +172,8 @@ def wait_for_result(
         message, code, next_action = target_error
         return fail(message, code, next_action=next_action)
     if not origins and route.legacy_pending:
+        if interrupt is not None and (signal := interrupt.take() or interrupt.at_deadline()):
+            return _return_signal(signal)
         return fail(
             "旧形式の待機runの移行が、他の待機のロックの競合で待機期限まで保留されています。原本は残っています",
             8,
@@ -219,6 +224,13 @@ def wait_for_result(
             release_lock(lock_file)
 
 
+def _return_signal(signal: str) -> int:
+    _LOG.info("wait_return reason=interrupt")
+    row = {"status": "process_loop_signal", "next_action": _INTERRUPT_NEXT_ACTION, "agent_message": signal}
+    print(json.dumps(row, ensure_ascii=False, separators=(",", ":")), flush=True)
+    return 0
+
+
 @dataclasses.dataclass(frozen=True)
 class _Collected:
     """案内する1行と、記録の後に待ち行列から消す原本。
@@ -241,10 +253,10 @@ class _Route:
         writer: str,
         recipient: str | None,
         state_root: pathlib.Path | None,
-        legacy_pending: bool = False,
+        legacy_roots: frozenset[str] = frozenset(),
     ) -> None:
         self.root_session_id = root_session_id
-        self.legacy_pending = legacy_pending
+        self.legacy_roots = legacy_roots
         self.writer = writer
         self.recipient = recipient
         self.state_root = state_root
@@ -266,9 +278,22 @@ class _Route:
             recipient_session_id=self.recipient,
         )
 
+    @property
+    def legacy_pending(self) -> bool:
+        """旧形式の移行を保留したrootのうち、この待機が案内を読むrootがあるか。  pyfltr: allow-comment
+
+        自分のrootと、移譲で引き取った子の移譲前のroot（移行が子の原本を戻す先）を読む。別の会話のrootの保留は対象を足さない。
+        """
+        if not self.legacy_roots:
+            return False
+        roots = {self.root_session_id}
+        if self.recipient is not None:
+            roots.update(transfer.source_root for transfer in delegation_ownership.children(self.recipient, self.state_root))
+        return not self.legacy_roots.isdisjoint(roots)
+
     def migrate_legacy(self, deadline: float, *, held: bool) -> None:
         """保留した旧形式の移行を再試行する。`held`は自分の待機のロックを持っているか。  pyfltr: allow-comment"""
-        self.legacy_pending = wait_legacy.migrate(
+        self.legacy_roots = wait_legacy.migrate(
             self.state_root,
             deadline=min(deadline, time.monotonic() + _LOCK_WAIT_SECONDS),
             held=(self.root_session_id, self.writer) if held else None,
@@ -378,10 +403,7 @@ class _Route:
             if not signal and interrupt is not None and remaining <= 0:
                 signal = interrupt.at_deadline()
             if signal:
-                _LOG.info("wait_return reason=interrupt")
-                row = {"status": "process_loop_signal", "next_action": _INTERRUPT_NEXT_ACTION, "agent_message": signal}
-                print(json.dumps(row, ensure_ascii=False, separators=(",", ":")), flush=True)
-                return 0
+                return _return_signal(signal)
             if remaining <= 0:
                 return self.timeout(ordered_ids)
             poll_delay = _poll_seconds(now - started)

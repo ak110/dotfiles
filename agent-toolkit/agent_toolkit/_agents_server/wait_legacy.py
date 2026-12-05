@@ -13,7 +13,8 @@ runか戻す候補の退避物が在るのに読めない（権限、I/O、解�
 案内済みの行は、本文の受領と進捗の受領の証拠を引き継ぐため、runの所在（`legacy_run`）を添えて案内の記録へ写す。
 旧版の証拠はrunのパスを参照し、`journal_reference`がそれを記録の行へ読み替える。
 移譲された子の原本は移譲前の経路（後任の待機が読む待ち行列）へ戻すため、旧版の`wait_stashes`列は読まない。
-全ての利用環境で移行を終えて旧版の証拠が不要になったら、本モジュールと呼び出し元
+旧版が同じ表を読み書きする間は列を残す（`STASH_COLUMN`）。
+全ての利用環境で移行を終えて旧版の証拠が不要になったら、列と、本モジュールと呼び出し元
 （`agents_wait`、`shared_sweep`、`delegation_ownership`、`progress_evidence_lifecycle`、`wait_body_observation`）、
 `retained_results.requeue_result`と`retained_results.Requeue`を消す。
 """
@@ -44,8 +45,8 @@ _HANDOFF_RECEIPTS = "handoff-receipts"
 
 def migrate(
     state_root: pathlib.Path | None = None, *, deadline: float | None = None, held: tuple[str, str] | None = None
-) -> bool:
-    """全ルートの旧形式の待機runを移す。ロックの競合で移せない書込主体を保留したかを返す。  pyfltr: allow-comment
+) -> frozenset[str]:
+    """全ルートの旧形式の待機runを移す。ロックの競合で移せない書込主体を保留したrootを返す。  pyfltr: allow-comment
 
     書込主体の待機のロック（`wait-locks/<書込主体>.lock`）を取れない書込主体と、
     `deadline`（`time.monotonic`の時刻）までに結果か案内の記録のロックを取れない書込主体は、原本を残して保留する。
@@ -56,8 +57,8 @@ def migrate(
     try:
         directories = sorted({path.parent for path in base.glob("*/wait-results/*/*.json")})
     except OSError:
-        return False
-    pending = False
+        return frozenset()
+    pending: set[str] = set()
     for directory in directories:
         root, writer = directory.parent.parent.name, directory.name
         if not shared_layout.valid_session_id(root):
@@ -67,15 +68,15 @@ def migrate(
                 if acquired:
                     _migrate_directory(directory, root, writer, state_root, deadline)
                 else:
-                    pending = True
+                    pending.add(root)
         except (retained_results.Busy, wait_journal.Busy) as error:
             _LOG.info("legacy_wait_migration_pending path=%s error=%s", directory, error)
-            pending = True
+            pending.add(root)
         except OSError as error:
             _LOG.warning("旧形式の待機runを移せない: path=%s error=%s。権限を確認して次の待機で再試行する", directory, error)
     for receipts in base.glob(f"*/results/{_HANDOFF_RECEIPTS}"):
         shutil.rmtree(receipts, ignore_errors=True)
-    return pending
+    return frozenset(pending)
 
 
 @contextlib.contextmanager
@@ -108,10 +109,17 @@ def undelivered(path: pathlib.Path) -> bool:
     )
 
 
-def drop_stash_column(connection: sqlite3.Connection) -> None:
-    """旧版が移譲先へ退避物の所在を渡した列を消す。退避物は`migrate`が移譲前の経路へ戻す。  pyfltr: allow-comment"""
-    if "wait_stashes" in {row[1] for row in connection.execute("PRAGMA table_info(ownership)")}:
-        connection.execute("ALTER TABLE ownership DROP COLUMN wait_stashes")
+STASH_COLUMN = "wait_stashes TEXT NOT NULL DEFAULT '[]'"
+"""旧版が移譲先へ退避物の所在を渡した列。新版は読まず、挿入時に空の一覧を書く。  pyfltr: allow-comment
+
+更新途中の旧版（更新前から動く待機CLIを含む）は同じ表を`SELECT *`の6列で読み、6つの値で挿入するため、列を残す。
+"""
+
+
+def keep_stash_column(connection: sqlite3.Connection) -> None:
+    """旧版の列を消した版が作った表へ列を戻す。  pyfltr: allow-comment"""
+    if "wait_stashes" not in {row[1] for row in connection.execute("PRAGMA table_info(ownership)")}:
+        connection.execute(f"ALTER TABLE ownership ADD COLUMN {STASH_COLUMN}")
 
 
 def journal_reference(value: object, session_id: str) -> tuple[pathlib.Path, int] | None:

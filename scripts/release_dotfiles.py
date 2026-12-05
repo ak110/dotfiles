@@ -19,6 +19,7 @@ import subprocess
 import sys
 
 import check_plugin_version
+from agent_toolkit._git import release_content
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 _BUMP_KINDS = ("patch", "minor", "major")
@@ -78,16 +79,19 @@ def select_candidate(
             return {**result, "candidate": None, "reason": reason}
         return {**result, "candidate": None, "reason": "締切までにCIが成功したdevelopのcommitが無い"}
     candidate = best["headSha"]
-    unreleased = _git(repo, "rev-list", "--count", "--no-merges", f"{master}..{candidate}").stdout.strip()
-    if unreleased == "0":
+    unreleased = release_content.unreleased(repo, master, candidate)
+    if unreleased is None:
+        raise ValueError(f"候補{candidate}とmaster{master}の内容を比べられない")
+    if not unreleased:
         return {**result, "candidate": None, "reason": "候補にmasterへ未反映の変更が無い"}
+    commits = _git(repo, "rev-list", "--count", f"{master}..{candidate}").stdout.strip()
     bumps = check_plugin_version.check(repo, base=master, current=candidate)
     statusline = bool(_git(repo, "diff", "--name-only", master, candidate, "--", "rust/claude-statusline").stdout.strip())
     return {
         **result,
         "candidate": candidate,
         "ci_run": best["url"],
-        "unreleased_commits": int(unreleased),
+        "unreleased_commits": int(commits),
         "plugins_to_bump": bumps,
         "statusline_changed": statusline,
     }

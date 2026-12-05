@@ -54,9 +54,10 @@ def _connect(root: pathlib.Path | None, *, write: bool = False) -> Generator[sql
         if write:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS ownership (session_id TEXT PRIMARY KEY, owner TEXT NOT NULL, "
-                "physical_parent TEXT NOT NULL, source_root TEXT NOT NULL, source_writer TEXT NOT NULL)"
+                "physical_parent TEXT NOT NULL, source_root TEXT NOT NULL, source_writer TEXT NOT NULL, "
+                f"{wait_legacy.STASH_COLUMN})"
             )
-            wait_legacy.drop_stash_column(connection)
+            wait_legacy.keep_stash_column(connection)
             connection.execute("CREATE INDEX IF NOT EXISTS ownership_owner ON ownership(owner)")
             connection.execute("CREATE INDEX IF NOT EXISTS ownership_physical_parent ON ownership(physical_parent)")
         with connection:
@@ -64,8 +65,8 @@ def _connect(root: pathlib.Path | None, *, write: bool = False) -> Generator[sql
 
 
 def _transfer(row: tuple) -> Transfer:
-    session_id, owner, physical_parent, source_root, source_writer = row[:5]
-    return Transfer(session_id, owner, physical_parent, source_root, source_writer)
+    """列名を明示して選んだ行を読む。旧版の列（`wait_stashes`）は読まない。  pyfltr: allow-comment"""
+    return Transfer(*row)
 
 
 def _select(connection: sqlite3.Connection, query: str, value: str) -> list[tuple]:
@@ -81,7 +82,11 @@ def lookup(session_id: str, root: pathlib.Path | None = None) -> Transfer | None
     with _connect(root) as connection:
         if connection is None:
             return None
-        rows = _select(connection, "SELECT * FROM ownership WHERE session_id = ?", session_id)
+        rows = _select(
+            connection,
+            "SELECT session_id, owner, physical_parent, source_root, source_writer FROM ownership WHERE session_id = ?",
+            session_id,
+        )
         return _transfer(rows[0]) if rows else None
 
 
@@ -89,7 +94,14 @@ def children(owner: str, root: pathlib.Path | None = None) -> list[Transfer]:
     with _connect(root) as connection:
         if connection is None:
             return []
-        return [_transfer(row) for row in _select(connection, "SELECT * FROM ownership WHERE owner = ?", owner)]
+        return [
+            _transfer(row)
+            for row in _select(
+                connection,
+                "SELECT session_id, owner, physical_parent, source_root, source_writer FROM ownership WHERE owner = ?",
+                owner,
+            )
+        ]
 
 
 def physical_children(physical_parent: str, root: pathlib.Path | None = None) -> list[Transfer]:
@@ -97,7 +109,13 @@ def physical_children(physical_parent: str, root: pathlib.Path | None = None) ->
         if connection is None:
             return []
         return [
-            _transfer(row) for row in _select(connection, "SELECT * FROM ownership WHERE physical_parent = ?", physical_parent)
+            _transfer(row)
+            for row in _select(
+                connection,
+                "SELECT session_id, owner, physical_parent, source_root, source_writer FROM ownership "
+                "WHERE physical_parent = ?",
+                physical_parent,
+            )
         ]
 
 
@@ -146,11 +164,15 @@ def _move(
     with _connect(root, write=True) as connection:
         assert connection is not None
         connection.execute("BEGIN IMMEDIATE")
-        row = connection.execute("SELECT * FROM ownership WHERE session_id = ?", (session_id,)).fetchone()
+        row = connection.execute(
+            "SELECT session_id, owner, physical_parent, source_root, source_writer FROM ownership WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()
         if row is None:
             transfer = Transfer(session_id, successor, previous, source_root, source_writer)
             connection.execute(
-                "INSERT INTO ownership VALUES(?, ?, ?, ?, ?)",
+                "INSERT INTO ownership(session_id, owner, physical_parent, source_root, source_writer, wait_stashes) "
+                "VALUES(?, ?, ?, ?, ?, '[]')",
                 (session_id, successor, previous, source_root, source_writer),
             )
         else:

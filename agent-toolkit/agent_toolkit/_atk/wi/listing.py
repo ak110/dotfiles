@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import config_repositories
 from agent_toolkit._atk import config_settings as _config_settings
+from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync import has_remote
 from agent_toolkit._atk.wi import background_sync
@@ -474,8 +475,11 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         _validate_named_staleness_options(args)
     baseline = _wi_snapshot.read(args.new_since) if getattr(args, "new_since", None) is not None else None
     background_sync.prepare_read(private_notes, skip=args.skip_pull, force=getattr(args, "pull", False))
-    if not args.skip_pull:
-        _lease.reconcile(private_notes, now=datetime.datetime.now(datetime.UTC), observer=_lease.observer())
+    if not args.skip_pull and (
+        (reconciled := _lease.reconcile(private_notes, now=datetime.datetime.now(datetime.UTC), observer=_lease.observer()))
+        and (guidance := _lease.unleased_guidance(reconciled.unleased))
+    ):
+        _outcome.report_warning(guidance[0], next_action=guidance[1])
     if filenames:
         _print_named_staleness(args, private_notes, filenames)
         return
