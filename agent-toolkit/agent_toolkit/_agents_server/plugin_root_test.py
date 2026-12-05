@@ -171,3 +171,35 @@ def test_unregistered_service_start_protects_shared_root(tmp_path, monkeypatch, 
         future = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=30)
         managed_temp.sweep_managed_temp(now=future)
     assert root.is_dir()
+
+
+def test_daily_sweep_reclaims_shared_root_despite_processes_of_unreadable_owner(tmp_path, monkeypatch):
+    root = plugin_root.resolve_stable_plugin_root(_source(tmp_path), independent=True)
+    plugin_root_leases.release_plugin_root_use(root.parent)
+
+    class SystemProcess:
+        pid = 123
+
+        def cmdline(self):
+            raise plugin_root_leases.psutil.AccessDenied(self.pid)
+
+        def username(self):
+            raise plugin_root_leases.psutil.AccessDenied(self.pid)
+
+        def status(self):
+            return plugin_root_leases.psutil.STATUS_RUNNING
+
+    monkeypatch.setattr(plugin_root_leases, "_current_processes", lambda: [SystemProcess()])
+    future = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=30)
+    managed_temp.sweep_managed_temp(now=future)
+    assert not root.parent.exists()
+
+
+def test_lease_keeps_expired_shared_root_until_its_process_releases_it(tmp_path):
+    root = plugin_root.resolve_stable_plugin_root(_source(tmp_path), independent=True)
+    future = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=30)
+    managed_temp.sweep_managed_temp(now=future)
+    assert root.is_dir()
+    plugin_root_leases.release_plugin_root_use(root.parent)
+    managed_temp.sweep_managed_temp(now=future + datetime.timedelta(days=2))
+    assert not root.parent.exists()

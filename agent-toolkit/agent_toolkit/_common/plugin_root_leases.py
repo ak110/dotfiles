@@ -7,7 +7,6 @@ import contextvars
 import hashlib
 import json
 import os
-import sys
 import typing
 from collections.abc import Generator
 from pathlib import Path
@@ -302,48 +301,31 @@ def _observed_processes() -> dict[int, psutil.Process]:
     return snapshot["processes"]
 
 
-def _windows_secure_system(process: psutil.Process) -> bool:
-    """通常のWindowsプロセスと区別できた場合だけ、組み込みのSecure Systemとみなす。"""
-    if sys.platform != "win32":
-        return False
-    try:
-        if process.name() != "Secure System" or process.ppid() != 4:
-            return False
-        system = psutil.Process(4)
-
-        return system.name() == "System" and system.ppid() == 0
-    except OSError, psutil.Error:
-        return False
-
-
 def _server_may_use_root(area: Path) -> bool:
     try:
         username = psutil.Process().username()
         for process in _observed_processes().values():
             try:
                 try:
+                    owner = process.username()
+                except psutil.AccessDenied:
+                    continue
+                if owner != username or process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+                    continue
+                try:
                     arguments = process.cmdline()
                 except psutil.NoSuchProcess:
                     continue
-                except psutil.AccessDenied:
-                    if _windows_secure_system(process):
-                        continue
-                    arguments = None
-                except OSError, ValueError, psutil.Error:
-                    arguments = None
-                if arguments is not None and not any(
+                except (OSError, ValueError, psutil.Error) as error:
+                    _usage_details.set(f"起動引数を取得できない: pid={process.pid}: {error}")
+                    return True
+                if not any(
                     Path(argument).parts[-2:] == ("agent_toolkit", "agents_server_mcp.py")
                     or Path(argument).parts[-3:] == ("agent_toolkit", "_agents_server", "service.py")
                     or (Path(argument).parts[-2:] == ("scripts", "launch.py") and "--agents-service" in arguments)
                     for argument in arguments
                 ):
                     continue
-                if process.username() != username or process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
-                    continue
-                if arguments is None:
-                    _usage_details.set(f"起動引数を取得できない: pid={process.pid}")
-                    return True
-
                 if any(Path(argument).is_absolute() and Path(argument).is_relative_to(area) for argument in arguments):
                     return _record_process_use(process, "領域の直接参照")
             except psutil.NoSuchProcess:
