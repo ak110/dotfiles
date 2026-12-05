@@ -97,9 +97,9 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                     assert checked.get("if") == _OWNS, checked
                     junit = " && steps.pytest.outputs.junit != ''" if " junit " in command else ""
                     expected = f"${{{{ failure() && steps.{checked['id']}.outcome == 'failure'{junit} }}}}"
-                elif job_name == "pytest-root":
+                elif job_name in {"pytest-root", "pytest-toolkit"}:
                     if step.get("id") == "impact-history":
-                        expected += " && github.event_name == 'push' && matrix.shard == '1/1'"
+                        expected += " && needs.common-ci-owner.outputs.pytest_impact == 'true'"
                     elif action.startswith("actions/cache/save@"):
                         expected += " && steps.pytest.outputs.impact_baseline == 'true'"
                 assert step.get("if") == expected, step
@@ -265,6 +265,7 @@ def test_common_ci_release_boundary(
         ("docs/development/note.md", "push", "develop", "normal", (True, True)),
         ("docs/development/note.md", "push", "master", "normal", (True, True)),
         ("docs/development/note.md", "push", "release/2026-12-05-08", "normal", (True, True)),
+        ("docs/development/note.md", "push", "ci-candidate/0123456789ab", "normal", (True, True)),
         ("docs/development/note.md", "pull_request", "feature", "pr-base", (False, False)),
         ("docs/development/note.md", "pull_request", "feature", "missing-pr-base", (True, True)),
         ("docs/development/note.md", "push", "feature", "branch-history", (True, False)),
@@ -350,9 +351,12 @@ def test_ci_scope_runs_real_workflow_selection(
     )
     assert result.returncode == 0, result.stderr
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
-    assert set(values) == {"rust", "browser", "scope_reason"}
+    assert set(values) == {"rust", "browser", "pytest_impact", "scope_reason"}
     assert values["rust"] in {"true", "false"} and values["browser"] in {"true", "false"}
     assert (values["rust"] == "true", values["browser"] == "true") == expected
+    # 影響選択を使うのは、統合先・公開・統合候補以外の作業ブランチへのpushだけ。  pyfltr: allow-comment
+    integration = branch in {"develop", "master"} or branch.startswith(("release/", "ci-candidate/"))
+    assert values["pytest_impact"] == str(event == "push" and not integration).lower()
     assert values["scope_reason"] and values["scope_reason"] in result.stdout
     print(
         json.dumps(

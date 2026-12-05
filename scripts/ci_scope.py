@@ -9,10 +9,13 @@ def main() -> None:
     event = os.environ["EVENT_NAME"]
     reason = "判定できない入力のため全体を実行する。"
     ref = os.environ["REF_NAME"] if event == "push" else ""
-    if event == "push" and (
+    integration = event == "push" and (
         ref in {"refs/heads/master", "refs/heads/develop"}
         or ref.startswith(("refs/heads/release/", "refs/heads/ci-candidate/"))
-    ):
+    )
+    # 全件は統合先・公開・統合候補のpushとPRが持ち、作業ブランチへのpushだけが影響選択を使う。  pyfltr: allow-comment
+    pytest_impact = event == "push" and not integration
+    if integration:
         reason = "master・develop・release・統合候補のbranchへのpushは全体を実行する。"
     elif event == "push" and (not os.environ["BEFORE_SHA"] or set(os.environ["BEFORE_SHA"]) == {"0"}):
         reason = "初回pushは全体を実行する。"
@@ -77,9 +80,12 @@ def main() -> None:
                 detail += f": {stderr.strip()}"
             # GITHUB_OUTPUTの1行の値としても出すため、元の診断の改行を空白へ揃える。
             reason = "比較元・履歴・差分を確認できないため全体を実行する。理由: " + " ".join(detail.splitlines())
-    print(f"Rust={str(rust).lower()}, browser={str(browser).lower()}: {reason}")
+    print(f"Rust={str(rust).lower()}, browser={str(browser).lower()}, pytest_impact={str(pytest_impact).lower()}: {reason}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        output.write(f"rust={str(rust).lower()}\nbrowser={str(browser).lower()}\nscope_reason={reason}\n")
+        output.write(
+            f"rust={str(rust).lower()}\nbrowser={str(browser).lower()}\n"
+            f"pytest_impact={str(pytest_impact).lower()}\nscope_reason={reason}\n"
+        )
 
 
 if __name__ == "__main__":

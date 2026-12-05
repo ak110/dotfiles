@@ -30,6 +30,7 @@ jobs:
       scope_reason: ${{ steps.scope.outputs.scope_reason }}
       statusline_release: ${{ steps.statusline-release.outputs.changed }}
       launcher_release: ${{ steps.launcher-release.outputs.needed }}
+      pytest_impact: ${{ steps.scope.outputs.pytest_impact }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -501,11 +502,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: >-
-          ${{ fromJSON((github.event_name == 'pull_request' ||
-          github.ref == 'refs/heads/develop' ||
-          github.ref == 'refs/heads/master' ||
-          startsWith(github.ref, 'refs/heads/release/') ||
-          startsWith(github.ref, 'refs/heads/ci-candidate/')) &&
+          ${{ fromJSON(needs.common-ci-owner.outputs.pytest_impact != 'true' &&
           '["1/2", "2/2"]' || '["1/1"]') }}
     container:
       image: ghcr.io/ak110/pyfltr:latest
@@ -532,9 +529,7 @@ jobs:
           fetch-depth: 2
       - name: pytestの全件履歴を取得
         id: impact-history
-        if: >-
-          needs.common-ci-owner.outputs.owns == 'true' &&
-          github.event_name == 'push' && matrix.shard == '1/1'
+        if: needs.common-ci-owner.outputs.owns == 'true' && needs.common-ci-owner.outputs.pytest_impact == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .testscope
@@ -553,6 +548,7 @@ jobs:
         env:
           AGENT_TOOLKIT_TEST_GIT: ${{ steps.minimum-git.outputs.git }}
           TEST_SHARD: ${{ matrix.shard }}
+          PYTEST_IMPACT: ${{ needs.common-ci-owner.outputs.pytest_impact }}
         run: |
           set -euo pipefail
           git ls-files -z -- '*_test.py' 'test_*.py' \
@@ -569,38 +565,11 @@ jobs:
             echo "junit=$junit"
             echo "artifact=pytest-root-junit-$shard"
           } >> "$GITHUB_OUTPUT"
-          if [[ "$TEST_SHARD" != 1/1 ]]; then
-            uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 \
-              --test-shard="$TEST_SHARD" "${targets[@]}"
-            exit
+          # 作業ブランチへのpushは、testscopeの記録から影響する試験だけを実行する（scripts/ci_pytest_impact.sh）。
+          if [[ "$PYTEST_IMPACT" == true ]]; then
+            exec bash scripts/ci_pytest_impact.sh "$junit" "$TEST_SHARD" "${targets[@]}"
           fi
-          # testscopeの記録（作業ツリーの内容と各試験が実行したコード）と作業ツリーを比べ、影響する試験ファイルだけを実行する。
-          # 記録が無いか全件が必要な時は、push先の作業ブランチでは全件を実行しながら記録し直す。
-          if [[ -s .testscope/map.json ]]; then
-            uv sync --frozen --group pytest-impact
-            rc=0
-            UV_NO_SYNC=true uv run --frozen python scripts/ci_pytest_root_select.py "${targets[@]}" \
-              > "$RUNNER_TEMP/pytest-root-selected" || rc=$?
-            if (( rc == 0 )); then
-              mapfile -d '' -t selected < "$RUNNER_TEMP/pytest-root-selected"
-              if (( ${#selected[@]} == 0 )); then
-                printf '<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"></testsuites>\n' > "$junit"
-                exit 0
-              fi
-              TESTSCOPE=off UV_NO_SYNC=true uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 "${selected[@]}"
-              exit
-            fi
-            test "$rc" -eq 3
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" != refs/heads/develop && "$GITHUB_REF" != refs/heads/master ]]; then
-            rm -rf -- .testscope
-            uv sync --frozen --group pytest-impact
-            UV_NO_SYNC=true uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --testscope-record "${targets[@]}"
-            test -s .testscope/map.json
-            echo "impact_baseline=true" >> "$GITHUB_OUTPUT"
-          else
-            TESTSCOPE=off uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 "${targets[@]}"
-          fi
+          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" "${targets[@]}"
       - name: 失敗した試験を注釈に出す
         # 全ての経路が書くJUnit XMLから注釈を作る。
         if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
@@ -669,6 +638,14 @@ jobs:
         run: echo "$OWNER_REASON"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.common-ci-owner.outputs.owns == 'true'
+      - name: pytestの全件履歴を取得
+        id: impact-history
+        if: needs.common-ci-owner.outputs.owns == 'true' && needs.common-ci-owner.outputs.pytest_impact == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .testscope
+          key: pytest-toolkit-impact-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-${{ github.event.before }}
+          restore-keys: pytest-toolkit-impact-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-
       - uses: ./.github/actions/prepare-python-check
         with:
           native: 'true'
@@ -682,10 +659,11 @@ jobs:
         env:
           AGENT_TOOLKIT_TEST_GIT: ${{ steps.minimum-git.outputs.git }}
           TEST_SHARD: ${{ matrix.shard }}
+          PYTEST_IMPACT: ${{ needs.common-ci-owner.outputs.pytest_impact }}
         run: |
           set -euo pipefail
-          # pyfltrは遅い試験の一覧を上位5件へ切り詰めるため、全ケースの合否と個別所要をJUnit XMLへ保存する。
-          # timeは各試験のsetup・call・teardownの合計であり、jobの準備と終了処理はActionsのstep時刻で別に観測する。
+          # 全ケースの合否と個別所要をJUnit XMLへ保存する。timeは各試験のsetup・call・teardownの合計であり、
+          # jobの準備と終了処理はActionsのstep時刻で別に観測する。
           # container jobではrunner.tempがコンテナー内のパスと異なるため、保存先をstep出力で後続へ渡す。
           shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
           junit="$RUNNER_TEMP/pytest-toolkit-junit-$shard.xml"
@@ -693,13 +671,18 @@ jobs:
             echo "junit=$junit"
             echo "artifact=pytest-toolkit-junit-$shard"
           } >> "$GITHUB_OUTPUT"
-          # 直下の設定と仮想環境で実行する。直下の不変条件試験はpytest直下のjobが担うため、常時対象の追加を外す。
-          pyfltr ci --no-always-targets --commands=pytest --pytest-args="-v --maxfail=0 --junitxml=$junit --test-shard=$TEST_SHARD" \
-            --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl" agent-toolkit
-      - name: 失敗した検査を注釈に出す
-        # runの概要へ失敗した検査と箇所を出し、ログの末尾を読まずに原因を特定できるようにする。
-        if: ${{ failure() && steps.pytest.outcome == 'failure' }}
-        run: uv run --frozen python scripts/ci_annotations.py pyfltr "$RUNNER_TEMP/pyfltr.jsonl"
+          # 直下の設定と仮想環境で実行する。直下の不変条件試験はpytest直下のjobが担う。
+          # 作業ブランチへのpushは、分割ごとのtestscopeの記録から影響する試験だけを実行する（scripts/ci_pytest_impact.sh）。
+          if [[ "$PYTEST_IMPACT" == true ]]; then
+            exec bash scripts/ci_pytest_impact.sh "$junit" "$TEST_SHARD" agent-toolkit
+          fi
+          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" agent-toolkit
+      - name: 失敗した試験を注釈に出す
+        # 全ての経路が書くJUnit XMLから注釈を作る。
+        if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
+        env:
+          JUNIT: ${{ steps.pytest.outputs.junit }}
+        run: uv run --frozen python scripts/ci_annotations.py junit "$JUNIT"
       - name: pytest toolkitのJUnit XMLを保存
         # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。保存先が決まる前の失敗では実行しない。
         if: ${{ !cancelled() && needs.common-ci-owner.outputs.owns == 'true' && steps.pytest.outputs.junit != '' }}
@@ -708,6 +691,12 @@ jobs:
           name: ${{ steps.pytest.outputs.artifact }}
           path: ${{ steps.pytest.outputs.junit }}
           if-no-files-found: error
+      - name: pytestの全件履歴を保存
+        if: needs.common-ci-owner.outputs.owns == 'true' && steps.pytest.outputs.impact_baseline == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .testscope
+          key: pytest-toolkit-impact-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
       - name: Prune uv cache for CI
         if: needs.common-ci-owner.outputs.owns == 'true'
         run: uv cache prune --ci

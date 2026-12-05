@@ -513,7 +513,7 @@ extend-aliases = { datetime = "datetime" }
 "**_test.py" = ["S102", "S301", "S306", "S307", "S602", "S604", "S605", "S608"]
 
 [tool.ty.analysis]
-# testscopeはCIの直下pytestだけが導入する依存グループ（pytest-impact）にあり、lintと手元の環境には無い。
+# testscopeはCIのpytest（直下・toolkit）が作業ブランチへのpushで導入する依存グループ（pytest-impact）にあり、lintと手元の環境には無い。
 allowed-unresolved-imports = ["testscope", "testscope.**"]
 
 [tool.typos.default.extend-words]

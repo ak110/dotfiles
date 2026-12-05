@@ -116,7 +116,7 @@ dotfilesで検証する担当は、変更したファイルと、変更が壊し
 
 ### pytest分割の所要記録更新
 
-toolkitの3分割かブラウザーE2Eの2分割に偏りがあれば、両方を実行した同じ成功runから、`pytest-toolkit-junit-*`と`browser-e2e-junit-*`のJUnit XMLを全て取得する。
+toolkitの3分割かブラウザーE2Eの2分割に偏りがあれば、両方を全件で実行した同じ成功run（developへのpushなど）から、`pytest-toolkit-junit-*`と`browser-e2e-junit-*`のJUnit XMLを全て取得する。
 `gh run download`で成果物ごとのディレクトリへ展開した場合は、次の形で所要記録を作り直し、commitする。
 
 ```bash

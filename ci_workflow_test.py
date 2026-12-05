@@ -262,7 +262,10 @@ def test_minimum_git_is_passed_to_normal_pytest(workflow_data: dict[str, object]
     assert command.startswith("set -euo pipefail\n")
     assert 'echo "junit=$junit"' in command and '>> "$GITHUB_OUTPUT"' in command
     assert command.index('echo "junit=$junit"') < command.index("--junitxml=")
-    assert ('--junitxml="$junit"' if scope == "直下" else "--junitxml=$junit ") in command
+    assert '--junitxml="$junit"' in command
+    # 作業ブランチへのpushだけが影響選択（scripts/ci_pytest_impact.sh）で実行する。  pyfltr: allow-comment
+    assert '--test-shard="$TEST_SHARD"' in command
+    assert 'exec bash scripts/ci_pytest_impact.sh "$junit" "$TEST_SHARD"' in command
     assert pytest_step["id"] == "pytest"
     annotate, upload = steps[pytest_index + 1 : pytest_index + 3]
     assert "scripts/ci_annotations.py" in str(annotate["run"])
@@ -274,7 +277,6 @@ def test_minimum_git_is_passed_to_normal_pytest(workflow_data: dict[str, object]
     assert settings["if-no-files-found"] == "error"
     if scope == "直下":
         assert 'junit="$RUNNER_TEMP/pytest-root-junit-$shard.xml"' in command
-        assert '--test-shard="$TEST_SHARD"' in command
         assert settings["name"] == "${{ steps.pytest.outputs.artifact }}"
     else:
         assert "--maxfail=0" in command

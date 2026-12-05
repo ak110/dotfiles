@@ -32,7 +32,7 @@ def test_ci_scope_preserves_fallback_reason(tmp_path, monkeypatch, capsys, failu
     assert expected in stdout
     assert "全体を実行する" in stdout
     values = output.read_text(encoding="utf-8")
-    assert "rust=true\nbrowser=true\n" in values
+    assert "rust=true\nbrowser=true\npytest_impact=false\n" in values
     assert expected in values
-    assert len(values.splitlines()) == 3
+    assert len(values.splitlines()) == 4
     print(stdout)

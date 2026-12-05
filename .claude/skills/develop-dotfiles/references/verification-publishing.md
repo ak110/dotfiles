@@ -64,6 +64,7 @@ agent_toolkitの起動時の循環importは`agent-toolkit/import_cycle_invariant
 Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で3分割した`pytest-toolkit (3.15, 1/3)`〜`(3.15, 3/3)`が担う。
 必須checkの`pytest-toolkit (3.15)`が全分割の成功を集約する。
 これらは最低Git 2.34.1で、skills配下と横断不変条件も含めて各テストを1回実行する。
+作業ブランチへのpushでは、両者とも前のrunが残したtestscopeの記録から影響する試験だけを実行し（`scripts/ci_pytest_impact.sh`）、全件はdevelop・master・release・統合候補へのpushとPRが実行する。
 これらと次のジョブはローカルの`make test`の実行の外にある。
 
 - `test-windows (tests)`: Windows実機でのWindows固有のテスト、Codex統合、公開ランチャーの動作確認。
