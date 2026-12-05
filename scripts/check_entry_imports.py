@@ -49,7 +49,10 @@ def _display_path(path: pathlib.Path) -> pathlib.Path:
 
 
 class _RuntimeImportVisitor(check_script_imports._ImportVisitor):  # pylint: disable=protected-access
-    """実行時に読み込みうるimportを集める。`if TYPE_CHECKING:`と、例外で失敗を捕捉するimportを除く。
+    """実行時に読み込みうるimportを集める。`if TYPE_CHECKING:`だけを除く。
+
+    例外の捕捉で囲んだimportも集める。捕捉した後に再送出して処理を止める場合があるため、依存が無くても続けられると
+    確かめた辺だけを`_STDLIB_ALLOWED_EDGES`へ置く。
 
     遅延（`lazy`）か関数内のimportは、referencesでの位置を`deferred`に持つ。  pyfltr: allow-comment
     """
@@ -89,14 +92,7 @@ class _RuntimeImportVisitor(check_script_imports._ImportVisitor):  # pylint: dis
         self.generic_visit(node)
 
     def visit_Try(self, node: ast.Try) -> None:  # noqa: N802
-        broad = any(
-            handler.type is None or (isinstance(handler.type, ast.Name) and handler.type.id in {"Exception", "BaseException"})
-            for handler in node.handlers
-        )
-        if not broad:
-            super().visit_Try(node)
-            return
-        for statement in (*node.handlers, *node.orelse, *node.finalbody):
+        for statement in (*node.body, *node.handlers, *node.orelse, *node.finalbody):
             self.visit(statement)
 
 
@@ -160,6 +156,9 @@ _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
     ),
     ("launch", "agent_toolkit._agents_server.plugin_root"): (
         "`--agents-service`の分岐だけが読み込む。この起動はservice_forward.ensure_serviceが共有依存環境のPythonで行う"
+    ),
+    ("agent_toolkit._agents_server.logging_config", "psutil"): (
+        "_process_create_timeだけが関数内で読み込み、失敗を捕捉してNoneを返す。起動時刻が無くても終了診断の記録は続く"
     ),
     ("agent_toolkit._common.agents_generation_index", "psutil"): (
         "generation_process_livenessだけが使う。呼ぶのは管理サービス側（service_generationsの書込み・公開・退役、"
@@ -282,7 +281,7 @@ def _check_stdlib_entry_points() -> list[str]:
 
 _EAGER_LOADER = """
 import importlib, importlib.metadata, importlib.util, json, re, sys, traceback
-payload = json.loads(sys.argv[1])
+payload = json.loads(sys.stdin.read())
 roots = payload["paths"]
 sys.path[:0] = roots
 allowed = {tuple(edge) for edge in payload["allowed_edges"]}
@@ -338,7 +337,8 @@ def _load_eagerly(
 
     def run(batch: list[list[str]]) -> list[str]:
         result = subprocess.run(  # noqa: S603
-            [*python, "-c", _EAGER_LOADER, json.dumps({**payload, "targets": batch, "local": local, "fresh": separately})],
+            [*python, "-c", _EAGER_LOADER],
+            input=json.dumps({**payload, "targets": batch, "local": local, "fresh": separately}),
             capture_output=True,
             text=True,
             encoding="utf-8",

@@ -74,7 +74,10 @@ def test_stdlib_entry_points_reject_cycle_hidden_by_lazy_import(
 def test_stdlib_entry_points_accept_guarded_type_only_and_allowed_lazy_imports(
     _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """型検査専用、失敗を捕捉するimport、許容した遅延の辺は、依存の無いPythonでも起動を妨げない。  pyfltr: allow-comment"""
+    """型検査専用のimportと、依存が無くても続けられると確かめて許容した辺は、依存の無いPythonでも起動を妨げない。
+
+    pyfltr: allow-comment
+    """
     guarded = (
         "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    import yaml\n\n\n"
         "def load():\n    try:\n        import yaml\n    except Exception:\n        return None\n    return yaml\n"
@@ -85,8 +88,39 @@ def test_stdlib_entry_points_accept_guarded_type_only_and_allowed_lazy_imports(
         "guarded": guarded,
     }
     _write_forward_tree(_isolate_repo_root, modules, monkeypatch, "forward")
-    allowed = {("agent_toolkit._agents_server.delivery", "psutil"): "管理サービスだけが呼ぶ"}
+    allowed = {
+        ("agent_toolkit._agents_server.delivery", "psutil"): "管理サービスだけが呼ぶ",
+        ("agent_toolkit._agents_server.guarded", "yaml"): "失敗を捕捉してNoneを返す",
+    }
     monkeypatch.setattr(check_entry_imports, "_STDLIB_ALLOWED_EDGES", allowed)
+    assert check_entry_imports.main() == 0
+
+
+@pytest.mark.parametrize(
+    "handler", ["except ImportError:\n        raise", "except Exception as error:\n        raise RuntimeError() from error"]
+)
+def test_stdlib_entry_points_reject_guarded_import_that_reraises(
+    _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], handler: str
+) -> None:
+    """負の対照: 例外を捕捉しても再送出する必須のimportは、許容一覧に無ければ不合格にする。  pyfltr: allow-comment"""
+    required = f"def send():\n    try:\n        import psutil\n    {handler}\n    return psutil.Process()\n"
+    modules = {
+        "forward": "from agent_toolkit._agents_server import delivery\n\n\ndef run():\n    return delivery.send()\n",
+        "delivery": required,
+    }
+    _write_forward_tree(_isolate_repo_root, modules, monkeypatch, "forward")
+    assert check_entry_imports.main() == 1
+    assert "依存を入れていないPythonで動く入口から`psutil`を読み込みうる" in capsys.readouterr().err
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="Linuxではpyfltrのcheck-entry-importsが同じ検査を実行する")
+@pytest.mark.timeout(600)
+def test_real_entries_load_on_windows() -> None:
+    """Windowsでも実際の入口と対象一覧で子プロセスを起動し、結果を取得できる。  pyfltr: allow-comment
+
+    全モジュールの一覧はWindowsのコマンドラインの上限を超える長さのため、標準入力で渡すことを実機で確かめる。
+    """
     assert check_entry_imports.main() == 0
 
 
