@@ -3,8 +3,10 @@
 Claudeに依存しない汎用部品は`pytools._internal.common`が持つ。
 """
 
+import json
 import logging
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from pytools._internal import common, log_format
@@ -64,6 +66,41 @@ def run_claude(
         extra=log_format.LOG_ONLY,
     )
     return result
+
+
+@dataclass(frozen=True)
+class PluginListing:
+    """`claude plugin list --json`と`claude plugin marketplace list --json`の結果。  pyfltr: allow-comment
+
+    post-applyのClaude Code plugin工程は、外部pluginと管理対象pluginの処理で同じ一覧を共有し、
+    CLIの起動（1回約0.7秒）を重ねない。各処理は自分が管理するplugin・marketplaceの項目だけを変更するため、
+    他の処理が先に変更しても、各処理が読む項目は取得時と同じ値を保つ。
+    """
+
+    plugins: list[object]
+    marketplaces: list[object]
+
+
+def list_plugins() -> PluginListing | None:
+    plugins = _list_json(["plugin", "list", "--json"])
+    if plugins is None:
+        return None
+    marketplaces = _list_json(["plugin", "marketplace", "list", "--json"])
+    if marketplaces is None:
+        return None
+    return PluginListing(plugins, marketplaces)
+
+
+def _list_json(args: list[str]) -> list[object] | None:
+    result = run_claude(args, timeout=PLUGIN_OPERATION_TIMEOUT)
+    if result is None or result.returncode != 0:
+        return None
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+    entries = data.get("marketplaces") if isinstance(data, dict) else data
+    return entries if isinstance(entries, list) else None
 
 
 def advertised_version(marketplaces: list[object], marketplace: str, plugin: str) -> str | None:

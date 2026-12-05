@@ -187,7 +187,7 @@ def _verify_plugin(host: str, execute: Callable[[list[str]], subprocess.Complete
     return True
 
 
-def run(host: Literal["claude", "codex", "antigravity"]) -> bool:
+def run(host: Literal["claude", "codex", "antigravity"], listing: claude_common.PluginListing | None = None) -> bool:
     """fullだけを対象にし、失敗や無効状態を他の更新へ伝播させない。"""
     if dotfiles_mode.is_minimal():
         return False
@@ -215,11 +215,18 @@ def run(host: Literal["claude", "codex", "antigravity"]) -> bool:
         if host == "antigravity":
             changed = _run_agy(executable)
         else:
-            result = execute(["plugin", "list", "--json", *(["--marketplace", "googlechrome"] if host == "codex" else [])])
-            if result is None or result.returncode != 0:
-                raise ValueError(f"導入状態を取得できません: {common.format_cli_error(result)}")
-            data = json.loads(result.stdout)
-            entries = data.get("installed") if host == "codex" and isinstance(data, dict) else data
+            if host == "claude":
+                if listing is None:
+                    raise ValueError("導入状態を取得できません")
+                entries: object = listing.plugins
+                markets: object = listing.marketplaces
+            else:
+                result = execute(["plugin", "list", "--json", "--marketplace", "googlechrome"])
+                if result is None or result.returncode != 0:
+                    raise ValueError(f"導入状態を取得できません: {common.format_cli_error(result)}")
+                data = json.loads(result.stdout)
+                entries = data.get("installed") if isinstance(data, dict) else data
+                markets = None
             if not isinstance(entries, list):
                 raise ValueError("導入状態の形式が不正です")
             installed = [
@@ -227,11 +234,12 @@ def run(host: Literal["claude", "codex", "antigravity"]) -> bool:
             ]
             if any(entry.get("enabled") is False for entry in installed):
                 return False
-            result = execute(["plugin", "marketplace", "list", "--json"])
-            if result is None or result.returncode != 0:
-                raise ValueError(f"marketplace一覧を取得できません: {common.format_cli_error(result)}")
-            data = json.loads(result.stdout)
-            markets = data.get("marketplaces") if isinstance(data, dict) else data
+            if markets is None:
+                result = execute(["plugin", "marketplace", "list", "--json"])
+                if result is None or result.returncode != 0:
+                    raise ValueError(f"marketplace一覧を取得できません: {common.format_cli_error(result)}")
+                data = json.loads(result.stdout)
+                markets = data.get("marketplaces") if isinstance(data, dict) else data
             if not isinstance(markets, list):
                 raise ValueError("marketplace一覧の形式が不正です")
             registered = any(isinstance(entry, dict) and entry.get("name") == "googlechrome" for entry in markets)

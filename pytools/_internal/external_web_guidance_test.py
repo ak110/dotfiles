@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from pytools._internal import claude_common
 from pytools._internal import external_web_guidance as guidance
 
 
@@ -39,8 +40,20 @@ def test_disabled_is_preserved(monkeypatch, host):
         return subprocess.CompletedProcess(args, 0, output, "")
 
     monkeypatch.setattr(guidance.common, "run_subprocess", execute)
-    assert not guidance.run(host)
-    assert len(calls) == 1
+    if host == "claude":
+        listing = claude_common.PluginListing([{"id": guidance.PLUGIN, "enabled": False}], [{"name": "googlechrome"}])
+        assert not guidance.run(host, listing)
+        assert not calls
+    else:
+        assert not guidance.run(host)
+        assert len(calls) == 1
+
+
+def test_claude_without_listing_keeps_existing_state(monkeypatch):
+    monkeypatch.setattr(guidance.dotfiles_mode, "is_minimal", lambda: False)
+    monkeypatch.setattr(guidance.common, "resolve_executable", Path)
+    monkeypatch.setattr(guidance.common, "run_subprocess", pytest.fail)
+    assert not guidance.run("claude", None)
 
 
 def test_failed_codex_marketplace_upgrade_restores_verified_source(monkeypatch, tmp_path):
@@ -170,7 +183,8 @@ def test_partial_claude_update_restores_registered_old_version(monkeypatch, tmp_
         return subprocess.CompletedProcess(args, 0, "", "")
 
     monkeypatch.setattr(guidance.common, "run_subprocess", execute)
-    assert not guidance.run("claude")
+    listing = claude_common.PluginListing([{**original, "id": guidance.PLUGIN, "enabled": True}], [{"name": "googlechrome"}])
+    assert not guidance.run("claude", listing)
     state = json.loads(registry.read_text())
     registered = state["plugins"][guidance.PLUGIN][0]
     assert registered == original
@@ -227,7 +241,9 @@ def test_claude_plugin_update_runs_only_for_new_version(monkeypatch, tmp_path, a
         return subprocess.CompletedProcess(args, 0, "", "")
 
     monkeypatch.setattr(guidance.common, "run_subprocess", execute)
-    assert guidance.run("claude")
+    entry = {"id": guidance.PLUGIN, "enabled": True, "version": "1.0.0", "scope": "user", "installPath": str(cache)}
+    listing = claude_common.PluginListing([entry], [{"name": "googlechrome", "installLocation": str(location)}])
+    assert guidance.run("claude", listing)
     assert calls.count(["plugin", "marketplace", "update", "googlechrome"]) == 1
     assert (["plugin", "update", guidance.PLUGIN, "--scope=user"] in calls) is updated
     assert not list((tmp_path / ".claude").glob(".web-guidance-backup-*"))

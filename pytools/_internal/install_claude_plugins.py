@@ -84,9 +84,12 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     try:
         # plugin CLI が設定を書く前に、ユーザーの選択を読み取れることを確かめる。
         initial_enabled = claude_plugin_settings.read_enabled_plugins()
-        external_changed = external_web_guidance.run("claude")
-        external_changed = external_pstack.run() or external_changed
-        changed, recommendations, disable_failed_count, artifact_failed_count, deferred = _install_plugins(initial_enabled)
+        listing = claude_common.list_plugins()
+        external_changed = external_web_guidance.run("claude", listing)
+        external_changed = external_pstack.run(listing) or external_changed
+        changed, recommendations, disable_failed_count, artifact_failed_count, deferred = _install_plugins(
+            initial_enabled, listing
+        )
     except claude_plugin_settings.PluginSettingsError as error:
         return post_apply_outcome.PostApplyOutcome(
             failure=str(error),
@@ -112,7 +115,9 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     )
 
 
-def _install_plugins(initial_enabled: dict[str, bool]) -> tuple[bool, list[str], int, int, bool]:
+def _install_plugins(
+    initial_enabled: dict[str, bool], listing: claude_common.PluginListing | None
+) -> tuple[bool, list[str], int, int, bool]:
     """導入・更新・自動無効化を行い、結果を返す。
 
     戻り値は`(変更の有無, 推奨コマンド, 自動無効化の失敗件数, 開発用生成物の削除の失敗件数, 修復か削除の延期の有無)`。
@@ -123,7 +128,7 @@ def _install_plugins(initial_enabled: dict[str, bool]) -> tuple[bool, list[str],
     if not _prerequisites_ok():
         return False, [], 0, 0, False
 
-    external_changed = _remove_unused_plugins()
+    external_changed = _remove_unused_plugins(listing)
 
     dotfiles_root = common.find_dotfiles_root()
     if dotfiles_root is None:
@@ -306,13 +311,12 @@ def _plugin_content_matches(root: Path, name: str) -> bool:
     return post_apply_cache.fingerprint([original]) == post_apply_cache.fingerprint([installed])
 
 
-def _remove_unused_plugins() -> bool:
+def _remove_unused_plugins(listing: claude_common.PluginListing | None) -> bool:
     changed = False
-    installed = _get_installed_plugins_raw()
-    if installed is None:
+    if listing is None:
         logger.warning("compact-plusの導入状態を取得できない。update-dotfilesを再実行する")
         return False
-    if "compact-plus@compact-plus" in _user_scope_plugin_ids(installed):
+    if "compact-plus@compact-plus" in _user_scope_plugin_ids(listing.plugins):
         result = claude_common.run_claude(
             ["plugin", "uninstall", "compact-plus@compact-plus", "--scope=user", "--keep-data"],
             timeout=claude_common.PLUGIN_OPERATION_TIMEOUT,
@@ -321,11 +325,7 @@ def _remove_unused_plugins() -> bool:
             logger.warning("compact-plusの削除に失敗: %s。update-dotfilesを再実行する", common.format_cli_error(result))
             return False
         changed = True
-    marketplaces = _get_marketplaces_raw()
-    if marketplaces is None:
-        logger.warning("compact-plusのmarketplace登録を取得できない。update-dotfilesを再実行する")
-        return changed
-    if _marketplace_entry(marketplaces, "compact-plus") is not None:
+    if _marketplace_entry(listing.marketplaces, "compact-plus") is not None:
         result = claude_common.run_claude(
             ["plugin", "marketplace", "remove", "compact-plus"], timeout=claude_common.PLUGIN_OPERATION_TIMEOUT
         )
@@ -336,19 +336,6 @@ def _remove_unused_plugins() -> bool:
         else:
             changed = True
     return changed
-
-
-def _get_marketplaces_raw() -> object | None:
-    """`claude plugin marketplace list --json`の生パース結果を返す。"""
-    result = claude_common.run_claude(
-        ["plugin", "marketplace", "list", "--json"], timeout=claude_common.PLUGIN_OPERATION_TIMEOUT
-    )
-    if result is None or result.returncode != 0:
-        return None
-    try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError:
-        return None
 
 
 def _marketplace_entry(data: object, marketplace_name: str) -> dict[str, object] | None:
