@@ -59,7 +59,6 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as _git_command
 
-# 人向けの表示だけで依存待ちを短くする。JSONLとAPIは内外を区別する既存の値を保つ。
 _DISPLAY_REASONS = {"dependency-unmet-internal": "blocked", "dependency-unmet-external": "blocked"}
 
 

@@ -158,7 +158,6 @@ class TestListJson:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """人向けの表示は内外の依存待ちを`blocked`にそろえ、他の理由はそのまま出す。"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "leader.md")
         _write_awi_file(notes, "external.md", target_repo="github.com/example/bar")
