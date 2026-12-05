@@ -137,7 +137,8 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
   判断の子（`atk run-skill`）には渡さず、run-skillが自分の会話として起動する。
 - レーンの作用は既存の公開CLIを子プロセスで呼ぶ（`_atk/loop/lanes.py`）。
   AcquireLeaseは`atk wi start-processing`、CreateLaneはレーンごとの選定YAMLを書いて`atk lane create`を呼ぶ。
-  StartWorkerは`atk agents start-submit`と`start-status`（役割`exec`、引き継ぎは`atk agents start`の`handoff_from`）を使う。
+  StartWorkerは`atk agents start-submit`と`start-status`（役割`exec`、引き継ぎは要求ID`handoff-<前任>`と`handoff_from`だけの`start-submit`）を使う。
+  引き継ぎの受付はagents_serverが前任ごとの記録を予約した時点で応答し、後任の起動の完了を待たない（同期の`start`は後任の起動まで周期を止める）。
   SendToLaneは`atk agents send-message`（`実装開始`と`統合許可`は定型の指示、他は本文）、StopWorkerは`atk agents kill`と`stop`である。
   SendToLaneは`delivery`が`reply_started`・`steered`・`reply_duplicate`の時だけ成功とし、`reply_failed`などの未配送を成功にしない。
   `reply_handoff_required`と未知の会話は担当の消失、`reply_ambiguous`は結果不明として扱う。
@@ -164,6 +165,8 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
   1周期では待機記録を報告より先に読み、報告を終了より先に畳み込む。
   turnを終える前に書かれた報告が、同じturnの終了より先に相を進めるためである。
   相に入る前に終わったturnの終了（`phase_since`より前の`ended_at`）は、遅れて届いても無視する。
+  起動の結果を記録する前の担当の終了（どのレーンの担当でもない会話の行）は、読み位置を進めた後も`held_ends`（直近50件）に持ち、起動の結果を記録した時にその担当の起動した相の終了として当てる。
+  上申中にturnを終えた担当へは続行の追い指示を置き、再開で届ける（届いた指示の再送は受理済みとして返り、担当は動き出さない）。
 - `atk agents kill`で止めた担当は待機記録に終了の行を残さない。
   待機の子が終わった時と60秒ごとに`atk agents show`で担当の状態を照会し、`interrupted`・`failed`か保持されていない会話を、terminalな終了（`session_gone:<会話ID>`）として記録する。
   引き継ぎ（`handoff_from`）は止めた会話からもでき、会話が保持されていない時だけ作業ツリーを残したまま新しい担当を起動する。
@@ -196,7 +199,7 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
   StartWorkerは起動ごとに固定した要求IDの記録から担当を特定する（`_atk/loop/launches.py`、3回目の指摘対応）。
   要求IDはスケジューラーの会話IDと鍵`lane:<lane uid>:start:<起動の通し番号>`から決まるUUID v4で、通し番号は起動の結果を記録するまで変わらない。
   `start-status`で同じ要求の記録を照会し、無ければ`start-submit`で受け付けさせる（agents_serverが要求IDを起動の前に予約する）。
-  引き継ぎは、agents_serverが前任ごとに持つ記録（要求ID`handoff-<前任>`）を同じく照会してから起動する。
+  引き継ぎは、agents_serverが前任ごとに持つ記録（要求ID`handoff-<前任>`）を同じく照会し、無ければ同じIDで受け付けさせる。
   `atk agents list`のJSONは作業ツリーを持たず、担当名は役割と作業ツリーから決まるため、一覧とラベルでは担当を特定しない。
   起動の失敗を記録で確かめた時（`refused`）だけ通し番号を進め、成否が確定しない時（`pending`の期限切れ・`unknown`）は別の担当を起動せず上申する。
   起動中（`pending`）の記録は作用の中で待たず、結果`pending`としてレーンに最初に見た時刻を持ち、次の周期で照会し直す（900秒を超えたら上申する。4回目の指摘対応）。

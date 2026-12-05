@@ -1,10 +1,10 @@
 ---
-verified-digest: a6630ea691bb0653cb5a2743c4308f0b25851b5f864d91415234c25544b67d65
+verified-digest: 501d34d556361e8d165020ba000f6c73c45ae40380ed93e0a7e1c4c318576afa
 name: lane-machine-interleavings
 user-invocable: false
 description: >
   常駐スケジューラーのレーンの状態機械（`agent-toolkit/agent_toolkit/_atk/loop/`の`lane_rules.py`・`work.py`・`machine.py`のレーンの遷移）と、
-  レーンの作用の実行（`lanes.py`・`launches.py`）の起動・配送・停止・上申・再開・統合の枠の扱いを変える時と、
+  レーンの作用の実行（`lanes.py`・`launches.py`）と担当の終了の取り込み（`sessions.py`）の起動・配送・停止・上申・再開・統合の枠の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、外部の結果と障害の全ての順序で、指示の二重配送・統合許可の重複・担当の停止前のWIの返却・停滞が起きないかを確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/lane_rules.py
@@ -12,6 +12,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/machine.py
   - agent-toolkit/agent_toolkit/_atk/loop/lanes.py
   - agent-toolkit/agent_toolkit/_atk/loop/launches.py
+  - agent-toolkit/agent_toolkit/_atk/loop/sessions.py
   - agent-toolkit/agent_toolkit/_atk/loop/lane_interleaving_test.py
 ---
 
@@ -21,7 +22,7 @@ verifies:
 レビューの往復ごとに障害の順序の組み合わせで新しい穴が見つかったため、1件ずつ直す代わりに全順序を探索する。
 
 `agent-toolkit/agent_toolkit/_atk/loop/lane_interleaving_test.py`は有界の網羅検査（幅優先の明示状態探索）である。
-状態の遷移は実物の`machine.step`と`lane_rules.lane_op`、作用は実物の`lanes.execute`（`launches`を含む）で動かす。
+状態の遷移は実物の`machine.step`と`lane_rules.lane_op`、作用は実物の`lanes.execute`（`launches`を含む）、runnerの取り込みは実物の`sessions.ended`・`sessions.gone`で動かす。
 偽るのはagents_serverとWIキューの応答だけで、要求IDと配送IDの記録は実物と同じく冪等にする。
 作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
 
@@ -32,7 +33,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 ```
 
 - 変数が無い時は小さい予算（`BUDGETS["ci"]`）で3シナリオと全ての陰性対照を通常の試験（`make test`、CI）で実行する（合計約12秒）。
-- 全量（`BUDGETS["all"]`）は約4分かかり、到達した遷移が`REACHED`を含むことも確かめる。
+- 全量（`BUDGETS["all"]`）は約2分半かかり、到達した遷移が`REACHED`を含むことも確かめる。
 - 出力はシナリオごとの到達状態数、回収の結果、到達した遷移の一覧、陰性対照ごとの最短の反例（手順の列）である。
 
 ## 対応と前提
@@ -40,18 +41,20 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | 外部の出来事（非決定の選択肢） | 実際のコード |
 | --- | --- |
 | 新規起動: started、pending、unknown（担当あり・なし）、refused | `launches.ensure`、`atk agents start-submit`・`start-status` |
-| 引き継ぎ: started、pending、unknown（後任の候補あり・なし）、failed | `launches.handoff`、`handoff-<前任>`の記録 |
+| 引き継ぎ: started、pending、unknown（後任の候補あり・なし）、failed | `launches.handoff`、要求ID`handoff-<前任>`の`start-submit`と記録。同期の`start`は統括を待たせるので`blocking`とする |
 | 起動中の記録の確定と、起動待ちの期限（`LAUNCH_WAIT_SECONDS`）の経過 | `lane_rules._pending` |
 | 配送: 受理、受理済みで結果不明、未受理で結果不明、未配送 | `lanes._send`、`send_message`の`delivery_id` |
 | 統括の停止（各作用の外部の効果の後、結果の記録の前） | 同じ`lane_op`の再実行 |
-| 担当の終了、報告（plan_ready、integration_ready、integrated、blocked） | `LaneSessionEnded`、`LaneReported` |
+| 担当の報告（plan_ready、integration_ready、integrated、blocked） | `LaneReported` |
+| 担当の報告の無いturnの終了（待機記録にcompletedの行）と会話の消失（行は残らない） | `sessions.ended`の読み位置、`sessions.gone`、`held_ends` |
+| runnerが待機記録を読み位置から読む周期と、会話の状態を照会する周期 | `runner._lanes` |
 | 判断（accept・abandon、retry・ask_user・abandon_lane）とユーザーの再開・打ち切り・一時停止 | `JudgmentFinished`、`RequestReceived` |
 
 - シナリオは起動前のレーン（`launch`）、実装中で担当が終わりうるレーン（`handoff`）、同じリポジトリで統合を承認済みの2レーン（`permits`）である。
-- 予算は障害（起動・配送の不明、担当の終了、統括の停止、blockedや統合先が含まない報告）の回数とユーザーの要求の回数で、全量は2回と1回（`permits`は1回と1回）である。
+- 予算は障害（起動・配送の不明、担当のturnの終了と会話の消失、統括の停止、blockedや統合先が含まない報告）の回数とユーザーの要求の回数で、全量は2回と1回（`permits`は1回と1回）である。
 - 状態の同一視は、配送IDと会話IDの名前を出現順に付け替え、時刻と世代番号を除いた写しで行う。
-- 範囲の外: 相の期限超過の判断、選定、ユーザーの伝言、レーンの作成とリース、`runner`の周期とスレッド。
-  `runner`が起動中のレーンを同じ周期で照会し直さないことは`runner.py`の`deferred`が担う。
+- 範囲の外: 相の期限超過の判断、選定、ユーザーの伝言、レーンの作成とリース、`runner`のスレッドと、記録と読み位置の書き込みの間の停止。
+  `runner`が起動中のレーンを同じ周期で照会し直さないことは`runner.py`の`deferred`が担い、引き継ぎの応答の保留中に別レーンへ配送し打ち切りを受けることは`lane_effects_test.py`が確かめる。
 
 ## 性質と害
 
@@ -61,7 +64,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | `one-permit`: 同じリポジトリで統合許可を受けたか受けた可能性がある担当のレーンは1つ | 2つの担当が同じ統合先へ並行して書く |
 | `stopped-before-return`: WIを受付へ返す時、そのレーンの担当は全て止まっている | 返したWIを別のレーンが取り、止まっていない担当と重なる |
 | `one-worker`: レーンで動く担当は1人 | 同じ作業ツリーへ2人が書く |
-| `pause`: 一時停止中のレーンは上申の相にとどまる | ユーザーの一時停止が黙って解ける |
+| `pause`: ユーザーが一時停止したレーンは、ユーザーの再開か打ち切りまで一時停止の上申にとどまる | ユーザーの一時停止が黙って解ける |
+| `pause-stopped`: 一時停止のレーンで、停止を確かめた後か、停止の操作もユーザーへの上申も無い時に、動く担当が残らない | 止めたはずの後任が作業ツリーへ書き続ける |
 | `progress`: 各レーンに、統括の操作か、判断・上申・一時停止・担当・サービスの次の出来事がある | レーンが誰にも動かされずに止まる |
 | `blocking`: 作用は統括のスレッドで待たない | 1レーンの起動待ちで全レーンの報告と打ち切りが止まる |
 
@@ -80,6 +84,10 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | `undelivered-nudge-dropped` | 再開で未配送の追い指示を捨てる | `progress` |
 | `paused-lane-gets-permit` | 一時停止中の承認済みレーンへ統合許可を出す | `pause` |
 | `paused-report-advances` | 一時停止中の報告で相を進める | `pause` |
+| `paused-successor-runs` | 一時停止で、記録した担当の終了だけを見て停止済みとする | `pause-stopped` |
+| `unregistered-end-dropped` | 起動の記録前に読んだ担当のturnの終了を捨てる | `progress` |
+| `escalated-end-dropped` | 上申中のturnの終了で続行を持ち越さない | `progress` |
+| `blocking-handoff-start` | 引き継ぎを同期の`start`で行う | `blocking` |
 
 ## 欠陥と検証の誤りの区別
 

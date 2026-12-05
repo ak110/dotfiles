@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import pathlib
 import subprocess
+import types
 import typing
 
 import pytest
@@ -313,3 +314,37 @@ def test_a_refused_launch_is_retried_under_a_new_request(tmp_path: pathlib.Path,
     assert (retried.phase, retried.launches, retried.session_id) == (m.LanePhase.PLANNING, 2, "s-2")
     submitted = [json.loads(pathlib.Path(call[3]).read_text("utf-8")) for call in agents.calls if call[1] == "start-submit"]
     assert len({item["request_id"] for item in submitted}) == 2 and agents.started == ["s-2"]
+
+
+def test_a_pending_handoff_does_not_hold_the_cycle_for_other_lanes_or_requests(
+    tmp_path: pathlib.Path, agents: Agents, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """再レビュー#3: 後任の起動が終わらない間も、同じ周期で別レーンへ配送し、打ち切りの要求を受ける。  pyfltr: allow-comment"""
+    agents.hold_handoff = True
+    agents.status.update({"s-1": "interrupted", "s-9": "running"})
+    waiting = lane(phase=m.LanePhase.IMPLEMENTING, order=None, session_ended=True, resources=RESOURCES)
+    permit = PERMIT.model_copy(update={"delivery_id": "lane-02-u-g0-order"})
+    other = lane(lane_id="lane-02", uid="lane-02-u", session_id="s-9", order=permit, resources=RESOURCES, integration=True)
+    before = m.LoopState(
+        scheduler_id="x",
+        lanes={item.lane_id: item for item in (waiting, other)},
+        last_report_at=NOW,
+        capacity=m.Capacity(evaluated_at=NOW),
+    )
+    store = tmp_path / "store"
+    store.mkdir()
+    scheduler = _runner(store, before)
+    abort = m.InboxRequest(request_id="q1", at=NOW, kind="abort", body="")
+    (scheduler.store.inbox / "q1.json").write_text(abort.model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr(children, "agents_server", lambda: types.SimpleNamespace(journal=lambda _scheduler: []))
+    monkeypatch.setattr(runner.publications, "record_observations", lambda _store, _now: None)
+    monkeypatch.setattr(runner.judgment_runs, "finished", lambda _state, _now: [])
+    scheduler.observed_at = NOW
+    scheduler.cycle(NOW)
+    after = scheduler.store.state
+    assert after.mode == "draining"
+    assert after.lanes["lane-02"].order is not None and after.lanes["lane-02"].order.delivered_to == "s-9"
+    held = after.lanes["lane-01"]
+    assert held.launch_pending_since is not None and held.session_id == "s-1" and held.session_ended
+    submitted = [call for call in agents.calls if call[:2] == ["agents", "start-submit"]]
+    assert len(submitted) == 1 and ["agents", "start"] not in [call[:2] for call in agents.calls]

@@ -10,6 +10,7 @@ from __future__ import annotations
 import collections
 import copy
 import dataclasses
+import datetime
 import inspect
 import json
 import os
@@ -24,7 +25,7 @@ from collections.abc import Callable, Iterator, Sequence
 
 import pytest
 
-from agent_toolkit._atk.loop import children, lane_rules, lanes, launches, machine, observe, work
+from agent_toolkit._atk.loop import children, lane_rules, lanes, launches, machine, observe, sessions, work
 from agent_toolkit._atk.loop import model as m
 
 P = m.LanePhase
@@ -55,13 +56,23 @@ class World:
     deliveries: dict[str, str] = dataclasses.field(default_factory=dict)
     received: list[tuple[str, str, str | None, str]] = dataclasses.field(default_factory=list)
     integrated: set[str] = dataclasses.field(default_factory=set)
+    journal: list[dict[str, typing.Any]] = dataclasses.field(default_factory=list)
     counter: int = 0
 
     def session(self, lane_id: str, *received: tuple[str, str | None]) -> str:
         self.counter += 1
         sid = f"s-{self.counter}"
-        self.sessions[sid] = {"lane": lane_id, "status": "running", "received": list(received), "reported": []}
+        self.sessions[sid] = {"lane": lane_id, "status": "running", "received": list(received), "reported": [], "turns": 0}
         return sid
+
+    def turn_ends(self, sid: str, clock: float) -> None:
+        """担当がturnを終える。agents_serverは待機記録に終了の行（completed）を追記する。  pyfltr: allow-comment"""
+        item = self.sessions[sid]
+        item["status"] = "completed"
+        item["turns"] += 1
+        at = datetime.datetime.fromtimestamp(clock, tz=datetime.UTC).isoformat()
+        row = {"seq": len(self.journal) + 1, "keys": [f"end:{sid}:{item['turns']}:{at}"], "row": {"status": "completed"}}
+        self.journal.append(row)
 
     def running(self, lane_id: str) -> list[str]:
         return [sid for sid, item in self.sessions.items() if item["lane"] == lane_id and item["status"] == "running"]
@@ -74,6 +85,7 @@ class World:
             sorted(self.deliveries.items()),
             sorted(self.received),
             sorted(self.integrated),
+            self.journal,
         ]
 
 
@@ -156,6 +168,8 @@ class Server:
     def _submit(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         payload = json.loads(pathlib.Path(args[3]).read_text(encoding="utf-8"))
         rid = payload["request_id"]
+        if "handoff_from" in payload["arguments"]:
+            return self._submit_handoff(rid, payload["arguments"]["handoff_from"])
         lane_id = payload["arguments"]["lane"]
         if rid not in self.world.launches:
             choice = self.oracle.pick("started", "pending", "unknown_launched", "unknown_none", "refused")
@@ -172,11 +186,14 @@ class Server:
             self.crash_point()
         return self._status(["", "", "", json.dumps({"request_id": rid})])
 
-    def _handoff(self, args: list[str]) -> subprocess.CompletedProcess[str]:
-        predecessor = json.loads(pathlib.Path(args[3]).read_text(encoding="utf-8"))["handoff_from"]
-        rid = f"handoff-{predecessor}"
+    def _handoff(self, _args: list[str]) -> subprocess.CompletedProcess[str]:
+        """同期のstart。サービスは後任の起動の完了まで応答しないので、統括のスレッドで待つことになる。  pyfltr: allow-comment"""
+        raise Blocked
+
+    def _submit_handoff(self, rid: str, predecessor: str) -> subprocess.CompletedProcess[str]:
+        """引き継ぎの非同期受付。前任ごとの記録を予約してから応答し、後任の起動は応答の後に進む。  pyfltr: allow-comment"""
         if rid in self.world.launches:
-            return _done({}, 1, f"前任 {predecessor} の引き継ぎは受付済みです")
+            return self._status(["", "", "", json.dumps({"request_id": rid})])
         lane_id = self.world.sessions[predecessor]["lane"]
         choice = self.oracle.pick("started", "pending", "unknown_candidate", "unknown_none", "failed")
         record: dict[str, typing.Any] = {"lane": lane_id, "state": "failed", "session": None, "candidate": None}
@@ -188,17 +205,15 @@ class Server:
             record["state"] = "unknown"
         self.world.launches[rid] = record
         self.crash_point()
-        if record["state"] == "started":
-            return _done({"session_id": record["session"], "status": "running"})
-        return _done({}, 1, "起動の応答を失った")
+        return self._status(["", "", "", json.dumps({"request_id": rid})])
 
     def _send(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         arguments = json.loads(args[3])
         sid, did = arguments["session_id"], arguments["delivery_id"]
         target = self.world.sessions.get(sid)
-        if target is None:
+        if target is None or target["status"] == "lost":
             return _done({}, 1, f"unknown session: {sid}")
-        if target["status"] != "running":
+        if target["status"] not in ("running", "completed"):
             return _done({"delivery": "reply_handoff_required"})
         known = self.world.deliveries.get(f"{sid}|{did}")
         if known is not None:
@@ -212,6 +227,8 @@ class Server:
             self.world.deliveries[f"{sid}|{did}"] = "accepted" if accepted else "reserved"
             self.world.received.append((sid, verb, head, did))
             if accepted:
+                # turnを終えた担当は、受けた入力で次のturnを始める。  # pyfltr: allow-comment
+                target["status"] = "running"
                 target["received"].append((verb, head))
                 if verb in _REDO_VERBS:
                     # 追い指示を受けた担当は相の作業をやり直し、同じ種類の報告をもう一度出せる。  # pyfltr: allow-comment
@@ -229,7 +246,7 @@ class Server:
 
     def _show(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         target = self.world.sessions.get(args[2])
-        if target is None:
+        if target is None or target["status"] == "lost":
             return _done({}, 1, f"unknown session: {args[2]}")
         return _done({"status": target["status"]})
 
@@ -258,6 +275,8 @@ class Node:
     faults: int
     users: int
     clock: float
+    cursor: int = 0
+    user_paused: frozenset[str] = frozenset()
 
 
 def _step(node: Node, body: typing.Any, world: World | None = None, **budget: typing.Any) -> Node:
@@ -347,14 +366,44 @@ def _worker_events(node: Node) -> Iterator[tuple[str, Node]]:
             label = f"{sid}.report[{phase}{'+contained' if contained else ''}]"
             yield label, _step(node, _report(item["lane"], phase, contained), world, faults=node.faults - faulty)
         if node.faults > 0:
+            # 報告なしのturnの終了（待機記録にcompletedの行が残る）と、会話の消失（行は残らない）。  # pyfltr: allow-comment
             world = copy.deepcopy(node.world)
-            world.sessions[sid]["status"] = "completed"
-            yield f"{sid}.ends", dataclasses.replace(node, world=world, faults=node.faults - 1)
-    for lane in node.state.lanes.values():
-        sid = lane.session_id
-        if sid and not lane.session_ended and node.world.sessions.get(sid, {}).get("status", "gone") != "running":
-            ended = m.LaneSessionEnded(lane_id=lane.lane_id, session_id=sid, terminal=True, ended_at=node.clock)
-            yield f"{lane.lane_id}.notices_end[{sid}]", _step(node, ended)
+            world.turn_ends(sid, node.clock)
+            yield f"{sid}.turn_ends", dataclasses.replace(node, world=world, faults=node.faults - 1)
+            world = copy.deepcopy(node.world)
+            world.sessions[sid]["status"] = "lost"
+            yield f"{sid}.lost", dataclasses.replace(node, world=world, faults=node.faults - 1)
+
+
+def _runner_call(node: Node, call: Callable[[], typing.Any]) -> typing.Any:
+    """runnerの読むだけの照会（待機記録、会話の状態）を実物の関数で行う。  pyfltr: allow-comment"""
+    _CURRENT[:] = [(node.world, Oracle((), 0))]
+    return call()
+
+
+def _gone(node: Node) -> list[tuple[str, m.LaneSessionEnded]]:
+    if not any(
+        lane.session_id and node.world.sessions.get(lane.session_id, {}).get("status") not in ("running", "completed")
+        for lane in node.state.lanes.values()
+    ):
+        return []
+    return _runner_call(node, lambda: sessions.gone(node.state, node.clock))
+
+
+def _runner_events(node: Node) -> Iterator[tuple[str, Node]]:
+    """runnerの取り込み。待機記録を読み位置から読む周期と、会話の状態を照会する周期。  pyfltr: allow-comment"""
+    if any(row["seq"] > node.cursor for row in node.world.journal):
+        ends, latest = _runner_call(node, lambda: sessions.ended(node.state, node.cursor))
+        after = dataclasses.replace(node, cursor=latest)
+        for _, body in ends:
+            after = _step(after, body)
+        yield "runner.reads_ends", after
+    gone = _gone(node)
+    if gone:
+        after = node
+        for _, body in gone:
+            after = _step(after, body)
+        yield "runner.checks_gone", after
 
 
 def _server_events(node: Node) -> Iterator[tuple[str, Node]]:
@@ -403,7 +452,18 @@ def _judgments(node: Node) -> Iterator[tuple[str, Node]]:
         for result in results:
             body = m.JudgmentFinished(judgment_id=pending.judgment_id, outcome="ok", result=result)
             word = result.get("verdict") or result.get("action") or result["actions"][0]["kind"]
-            yield f"judge.{pending.kind}[{pending.subject}->{word}]", _step(node, body)
+            after = _step(node, body)
+            if pending.kind == "comment":
+                # ユーザーの一時停止を覚え、ユーザーの再開か打ち切りだけが解けるとする。  # pyfltr: allow-comment
+                target = result["actions"][0]["lane_id"]
+                paused = after.state.lanes.get(target)
+                held = set(node.user_paused)
+                if word == "pause_lane" and paused is not None and paused.paused:
+                    held.add(target)
+                elif word in ("resume_lane", "abandon_lane"):
+                    held.discard(target)
+                after = dataclasses.replace(after, user_paused=frozenset(held))
+            yield f"judge.{pending.kind}[{pending.subject}->{word}]", after
 
 
 def _user(node: Node) -> Iterator[tuple[str, Node]]:
@@ -432,6 +492,7 @@ def _user(node: Node) -> Iterator[tuple[str, Node]]:
 def _successors(node: Node) -> Iterator[tuple[str, Node]]:
     yield from _ops(node)
     yield from _worker_events(node)
+    yield from _runner_events(node)
     yield from _server_events(node)
     yield from _judgments(node)
     yield from _user(node)
@@ -462,6 +523,16 @@ def _violation(node: Node) -> str | None:
             return "stopped-before-return"
     if any(lane.paused and lane.phase is not P.ESCALATED for lane in state.lanes.values()):
         return "pause"
+    for lane_id in node.user_paused:
+        lane = state.lanes.get(lane_id)
+        if lane is not None and lane.closing is None and not lane.paused:
+            return "pause"
+    for lane in state.lanes.values():
+        # 一時停止は停止を確かめるか、確かめられないことをユーザーへ上申するまで操作を続ける。  # pyfltr: allow-comment
+        asked = any(line.lane_id == lane.lane_id for line in state.escalations.values())
+        settled = lane.stopped or (lane_rules.lane_op(lane) is None and not asked)
+        if lane.paused and settled and world.running(lane.lane_id):
+            return "pause-stopped"
     for lane in state.lanes.values():
         if not _progress(node, lane):
             return "progress"
@@ -482,7 +553,9 @@ def _progress(node: Node, lane: m.Lane) -> bool:
         return True
     if any(r["lane"] == lane.lane_id and r["state"] == "pending" for r in world.launches.values()):
         return True
-    if lane.session_id and not lane.session_ended and world.sessions.get(lane.session_id, {}).get("status") != "running":
+    if any(row["seq"] > node.cursor for row in world.journal):
+        return True
+    if any(ended.lane_id == lane.lane_id for _, ended in _gone(node)):
         return True
     if lane.accepted and any(other.repo == lane.repo for other in state.lanes.values() if other is not lane):
         return True
@@ -521,10 +594,13 @@ def _key(node: Node) -> str:
             sorted(json.dumps(w.lanes, sort_keys=True) for w in state.waiting_responses.values()),
             [(c.lane_id, c.outcome) for c in state.closed_lanes],
             state.mode,
+            sorted((end.session_id, end.terminal) for end in state.held_ends.values()),
             node.world.key(),
             node.faults,
             node.users,
             node.clock,
+            node.cursor,
+            sorted(node.user_paused),
         ],
         sort_keys=True,
         default=list,
@@ -668,6 +744,10 @@ _COMMON = {
     "user.resume_lane[*]",
     "user.abandon_lane[*]",
     "user.pause_lane[*]",
+    "*.turn_ends",
+    "*.lost",
+    "runner.reads_ends",
+    "runner.checks_gone",
 }
 _LAUNCHES = {
     "*.start_worker[pending,continue]->pending",
@@ -680,7 +760,7 @@ _LAUNCHES = {
 }
 REACHED: dict[str, set[str]] = {
     "launch": _COMMON | _LAUNCHES | {"*.start_worker[unknown_launched,continue]->unconfirmed", "*.start_worker[]->refused"},
-    "handoff": _COMMON | _LAUNCHES,
+    "handoff": _COMMON | _LAUNCHES | {"server.settles[handoff-*->started]"},
     "permits": _COMMON,
 }
 MODE = "all" if os.environ.get("AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS") == "all" else "ci"
@@ -698,6 +778,8 @@ def _world_server(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> No
     clock = types.SimpleNamespace(monotonic=time.monotonic, time=time.time, sleep=blocked)
     monkeypatch.setattr(children, "atk", server)
     monkeypatch.setattr(children, "ensure_service", lambda _session: None)
+    journal = types.SimpleNamespace(journal=lambda _scheduler: _CURRENT[0][0].journal)
+    monkeypatch.setattr(children, "agents_server", lambda: journal)
     monkeypatch.setattr(launches, "time", clock, raising=False)
     monkeypatch.setattr(lanes, "time", clock)
     monkeypatch.setattr(lanes, "lane_directory", lambda lane_id: tmp_path / "lanes" / lane_id)
@@ -719,6 +801,8 @@ def test_every_order_keeps_the_lane_invariants(scenario: str) -> None:
     result = explore(SCENARIOS[scenario](budget))
     print(f"{scenario}（{MODE}、{budget}）: 到達状態 {result.states}、回収 {sorted(result.closed)}")
     print("  到達した遷移: " + "、".join(sorted(result.covered)))
+    if result.counterexample is not None:
+        print(f"反例 {result.counterexample[0]}: {' / '.join(result.counterexample[1])}")
     assert result.counterexample is None, result.counterexample
     assert {"*:adopted", "*:returned"} <= {re.sub(r"lane-\d\d", "*", name) for name in result.closed}
     if MODE == "all":
@@ -742,6 +826,52 @@ def _mutate(monkeypatch: pytest.MonkeyPatch, owner: typing.Any, name: str, edits
 
 
 CONTROLS: dict[str, tuple[str, int, str, typing.Any, str, list[tuple[str, str]]]] = {
+    "paused-successor-runs": (
+        "handoff",
+        2,
+        "pause-stopped",
+        lane_rules,
+        "lane_op",
+        [
+            (
+                "if lane.paused and not lane.stopped and not lane.launch_unconfirmed:",
+                "if lane.paused and lane.session_id is not None and not (lane.stopped or lane.session_ended):",
+            )
+        ],
+    ),
+    "unregistered-end-dropped": (
+        "launch",
+        2,
+        "progress",
+        sessions,
+        "_ends",
+        [("if parts[1] in known:", "if parts[1] in known or parts[1] not in lanes:")],
+    ),
+    "escalated-end-dropped": (
+        "handoff",
+        2,
+        "progress",
+        lane_rules,
+        "_ended",
+        [("if lane.phase is m.LanePhase.ESCALATED and lane.resume_phase in m.WORKING_PHASES:", "if False:")],
+    ),
+    "blocking-handoff-start": (
+        "handoff",
+        1,
+        "blocking",
+        launches,
+        "handoff",
+        [
+            (
+                'return _submit(scheduler_id, _handoff_id(predecessor), lambda: {"handoff_from": predecessor}, directory)',
+                'path = directory / "handoff.json"\n'
+                "    path.parent.mkdir(parents=True, exist_ok=True)\n"
+                '    path.write_text(json.dumps({"handoff_from": predecessor}), encoding="utf-8")\n'
+                '    children.atk(["agents", "start", "--arguments-file", str(path)], session_id=scheduler_id)\n'
+                "    return _status(scheduler_id, _handoff_id(predecessor))",
+            )
+        ],
+    ),
     "unknown-candidate": (
         "handoff",
         2,
@@ -827,7 +957,7 @@ CONTROLS: dict[str, tuple[str, int, str, typing.Any, str, list[tuple[str, str]]]
 }
 
 
-@pytest.mark.cpu_limit(2.0, reason="陰性対照は最初の反例で止まる。最大のunknown-candidateは約2,900状態を列挙する")
+@pytest.mark.cpu_limit(3.0, reason="陰性対照は最初の反例で止まる。最大のescalated-end-droppedは約5,500状態を列挙する")
 @pytest.mark.parametrize("control", sorted(CONTROLS))
 def test_the_check_fails_when_a_fix_is_reverted(monkeypatch: pytest.MonkeyPatch, control: str) -> None:
     scenario, faults, violation, owner, name, edits = CONTROLS[control]

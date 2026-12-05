@@ -4,7 +4,8 @@
 決まるUUID v4である。agents_serverの`start_submit`は要求IDを起動の前に予約し、同じIDでは二度起動しない。
 起動の再試行・回収・打ち切りは`start_status`で同じ記録を照会し、起動の応答を失っても担当を特定する。
 どの関数も記録を1回照会して返し、起動中（pending）の確定を待たない。待つのはスケジューラーの周期である。
-引き継ぎ（`handoff_from`）は、agents_serverが前任ごとに持つ記録（要求ID `handoff-<前任>`）を同じく照会する。
+引き継ぎ（`handoff_from`）も同じく非同期に受け付けさせ、agents_serverが前任ごとに持つ記録（要求ID `handoff-<前任>`）を照会する。
+後任の起動の完了を同期の`start`で待つと、その間スケジューラーの周期が止まり、他のレーンの報告や打ち切りを処理できない。
 担当名（label）は表示用で、役割と作業ツリーから決まるため照合に使わない。
 """
 
@@ -49,7 +50,19 @@ def status(scheduler_id: str, key: str) -> Launch:
 
 def ensure(scheduler_id: str, key: str, arguments: Callable[[], dict[str, Any]], directory: pathlib.Path) -> Launch:
     """鍵の起動を1回だけ受け付けさせ、その時点の記録を返す。  pyfltr: allow-comment"""
-    rid = request_id(scheduler_id, key)
+    return _submit(scheduler_id, request_id(scheduler_id, key), arguments, directory)
+
+
+def handoff_status(scheduler_id: str, predecessor: str) -> Launch:
+    return _status(scheduler_id, _handoff_id(predecessor))
+
+
+def handoff(scheduler_id: str, predecessor: str, directory: pathlib.Path) -> Launch:
+    """引き継ぎを1回だけ受け付けさせる。応答を失っても前任の記録から後任を決める。  pyfltr: allow-comment"""
+    return _submit(scheduler_id, _handoff_id(predecessor), lambda: {"handoff_from": predecessor}, directory)
+
+
+def _submit(scheduler_id: str, rid: str, arguments: Callable[[], dict[str, Any]], directory: pathlib.Path) -> Launch:
     current = _status(scheduler_id, rid)
     if current.state == "not_found":
         path = directory / f"start-{rid}.json"
@@ -60,27 +73,6 @@ def ensure(scheduler_id: str, key: str, arguments: Callable[[], dict[str, Any]],
         current = _status(scheduler_id, rid)
         if current.state == "not_found":
             return Launch("failed", rid, detail=f"起動を受け付けなかった: {children.tail(submitted, 400)}")
-    return current
-
-
-def handoff_status(scheduler_id: str, predecessor: str) -> Launch:
-    return _status(scheduler_id, _handoff_id(predecessor))
-
-
-def handoff(scheduler_id: str, predecessor: str, directory: pathlib.Path) -> Launch:
-    """引き継ぎを1回だけ行う。記録が無い時だけ起動し、応答を失っても前任の記録から後任を決める。  pyfltr: allow-comment"""
-    rid = _handoff_id(predecessor)
-    current = _status(scheduler_id, rid)
-    if current.state == "not_found":
-        path = directory / f"handoff-{predecessor}.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"handoff_from": predecessor}), encoding="utf-8")
-        started = children.atk(["agents", "start", "--arguments-file", str(path)], session_id=scheduler_id)
-        if started.returncode == 0:
-            return Launch("started", rid, session_id=str(children.json_output(started)["session_id"]))
-        current = _status(scheduler_id, rid)
-        if current.state == "not_found":
-            return Launch("failed", rid, detail=f"引き継げなかった: {children.tail(started, 400)}")
     return current
 
 

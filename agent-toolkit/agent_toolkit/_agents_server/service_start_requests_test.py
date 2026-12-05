@@ -101,6 +101,62 @@ async def test_general_start_submit_still_rejects_handoff(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_handoff_submit_answers_once_the_record_is_reserved_and_the_launch_continues(tmp_path, monkeypatch):
+    """引き継ぎの非同期受付は、前任ごとの記録の予約で応答し、後任の起動の完了を待たない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda process: process == "live")
+    requests = service_start_requests.StartRequests(tmp_path, "live")
+    request_id = requests.handoff_id("old-session")
+    submit = CallToolRequestParams(
+        name="start_submit", arguments={"request_id": request_id, "arguments": {"handoff_from": "old-session"}}
+    )
+    release = asyncio.Event()
+    starts = 0
+
+    async def start(params):
+        nonlocal starts
+        assert params.name == "start" and params.arguments == {"handoff_from": "old-session"}
+        starts += 1
+        record = await requests.reserve_handoff("owner", "old-session", str(tmp_path))
+        await release.wait()
+        result = {"session_id": "new-session", "status": "running"}
+        await requests.update_handoff("old-session", {**record, "state": "started", "result": result})
+        return CallToolResult(content=[], structured_content=result)
+
+    async def state():
+        query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
+        return (await requests.call("owner", query, start)).structured_content
+
+    accepted = await asyncio.wait_for(requests.call("owner", submit, start), 5)
+    assert accepted.structured_content["request_status"] == "pending"
+    again = await requests.call("owner", submit, start)
+    assert again.structured_content["request_status"] == "pending" and starts == 1
+    release.set()
+    await asyncio.gather(*list(requests.tasks))
+    assert (await state())["session_id"] == "new-session"
+
+
+@pytest.mark.asyncio
+async def test_handoff_submit_refused_before_the_reservation_returns_the_error(tmp_path):
+    requests = service_start_requests.StartRequests(tmp_path, "live")
+    submit = CallToolRequestParams(
+        name="start_submit",
+        arguments={"request_id": requests.handoff_id("old-session"), "arguments": {"handoff_from": "old-session"}},
+    )
+
+    async def refused(_params):
+        raise ActionableError("前任を起動した会話と一致せず、引き継ぎは未受付です", next_action="所有会話から起動する")
+
+    with pytest.raises(ActionableError, match="未受付"):
+        await requests.call("owner", submit, refused)
+    other = CallToolRequestParams(
+        name="start_submit",
+        arguments={"request_id": requests.handoff_id("another"), "arguments": {"handoff_from": "old-session"}},
+    )
+    with pytest.raises(ActionableError, match="だけを渡す"):
+        await requests.call("owner", other, refused)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("started", [True, False])
 async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, monkeypatch, started):
     monkeypatch.setattr(service_start_requests, "process_alive", lambda process: process == "process")

@@ -161,30 +161,6 @@ def _lane_report(work: Work, body: m.LaneReported) -> None:
             work.nudge(lane, "報告の不足", "統合先がintegrated_headを含まない")
 
 
-def _lane_session(work: Work, body: m.LaneSessionEnded) -> None:
-    lane = work.state.lanes.get(body.lane_id)
-    if lane is None or lane.session_id != body.session_id or lane.session_ended:
-        # 同じ終了は待機記録とagents_serverの状態の両方から届きうる。終了済みの担当では数えない。  # pyfltr: allow-comment
-        return
-    # 前の相のturnの終了が遅れて届いた時は、今の相の作業はまだ終わっていないので数えない。  # pyfltr: allow-comment
-    counted = lane.phase in m.WORKING_PHASES and not (body.ended_at and body.ended_at < lane.phase_since)
-    if body.terminal:
-        # 会話の終了は事実として持つ。後任は相が担当を要する時にlane_opが起動する。  # pyfltr: allow-comment
-        ended = lane.model_copy(update={"session_ended": True, "attempts": lane.attempts + int(counted)})
-        work.put_lane(ended)
-        if counted and ended.attempts >= ATTEMPTS:
-            work.stall(ended, "session_ended", f"担当の会話が報告なしに{ended.attempts}回終了した")
-        return
-    if not counted:
-        return
-    if lane.attempts + 1 >= ATTEMPTS:
-        work.stall(lane, "session_ended", f"担当の会話が報告なしに{lane.attempts + 1}回終了した")
-        return
-    work.nudge(
-        lane.model_copy(update={"attempts": lane.attempts + 1}), "続行", "報告がまだ無い。相の作業を続け、区切りで報告する"
-    )
-
-
 def _publication_observed(work: Work, body: m.PublicationObserved) -> None:
     publications.observed(work, body)
 
@@ -382,7 +358,15 @@ def _apply_lane_action(work: Work, pending: m.PendingJudgment, action: Any) -> m
     if action.kind == "pause_lane":
         if not pausable(lane):
             return m.AppliedAction(kind=action.kind, ok=False, detail=f"{lane.lane_id}は止められる相でない（{lane.phase}）")
-        work.move(lane, m.LanePhase.ESCALATED, resume_phase=lane.phase, paused=True)
+        # 停止は起動の不明の有無によらず1回試し、確定しなければユーザーへ上申する。  # pyfltr: allow-comment
+        work.move(
+            lane,
+            m.LanePhase.ESCALATED,
+            resume_phase=lane.phase,
+            paused=True,
+            launch_unconfirmed=False,
+            launch_pending_since=None,
+        )
         return m.AppliedAction(
             kind=action.kind, ok=True, detail=f"{lane.lane_id}の担当を止めた。resume_laneで{lane.phase}から再開する"
         )
@@ -476,7 +460,7 @@ _HANDLERS: dict[str, Callable[[Work, Any], None]] = {
     "request": _request,
     "lane_report": _lane_report,
     "lane_released": lane_rules.lane_released,
-    "lane_session": _lane_session,
+    "lane_session": lane_rules.lane_session,
     "publication_observed": _publication_observed,
     "publication_op": _publication_op,
     "capacity": _capacity,

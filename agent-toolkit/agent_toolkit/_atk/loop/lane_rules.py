@@ -25,7 +25,9 @@ def lane_op(lane: m.Lane) -> m.LaneOp | None:
     target = _target(lane)
     if lane.phase is m.LanePhase.ESCALATED:
         # ユーザーの一時停止だけは担当を止める。判断待ちのエスカレーションでは担当を残す。  # pyfltr: allow-comment
-        if lane.paused and lane.session_id is not None and not (lane.stopped or lane.session_ended):
+        # 記録した担当が終わっていても、記録前に起動した後任を起動の記録で確かめるまで止めたとしない。  # pyfltr: allow-comment
+        # 停止の成否が確定しなければユーザーへ上申済みで、ユーザーの再開か打ち切りを待つ。  # pyfltr: allow-comment
+        if lane.paused and not lane.stopped and not lane.launch_unconfirmed:
             return m.StopWorker(**target)
         return None
     if lane.phase is m.LanePhase.LAUNCHING:
@@ -57,6 +59,11 @@ def lane_op_finished(work: Work, body: m.LaneOpFinished) -> None:
     if op is None or op.kind != body.op:
         # 操作の後にレーンの状態が変わった。結果は今の望む状態に属さない。  # pyfltr: allow-comment
         return
+    if body.outcome == "pending" and isinstance(op, (m.StartWorker, m.StopWorker)):
+        _pending(work, lane, op, body.detail)
+        return
+    # 起動中の記録を待つ期限は、その操作が起動中以外の結果で終わったら数え直す。  # pyfltr: allow-comment
+    lane = lane.model_copy(update={"launch_pending_since": None})
     if body.outcome == "ok":
         _lane_op_ok(work, lane, op, body.detail)
         return
@@ -64,10 +71,6 @@ def lane_op_finished(work: Work, body: m.LaneOpFinished) -> None:
         # 担当が消えていた。終了の事実として持ち、次の周期で後任を起動する。  # pyfltr: allow-comment
         work.put_lane(lane.model_copy(update={"session_ended": True}))
         return
-    if body.outcome == "pending" and isinstance(op, (m.StartWorker, m.StopWorker)):
-        _pending(work, lane, op, body.detail)
-        return
-    lane = lane.model_copy(update={"launch_pending_since": None})
     if body.outcome == "unconfirmed" and isinstance(op, (m.SendToLane, m.StartWorker, m.StopWorker)):
         _unconfirmed(work, lane, op, body.detail)
         return
@@ -108,8 +111,11 @@ def _unconfirmed(work: Work, lane: m.Lane, op: m.SendToLane | m.StartWorker | m.
         again = lane.launch_unconfirmed
         held = lane.model_copy(update={"launch_unconfirmed": True})
         text = detail
-    if again:
+    if again or lane.paused:
+        # 一時停止中の停止の不明は判断の再試行では解けないので、すぐユーザーへ上申する。  # pyfltr: allow-comment
         work.lane_settled(lane.lane_id, ok=False, detail=f"レーンが止まった: {text[:200]}")
+        # 上申中のレーンはask_userが移さないので、不明の印をここで残す。  # pyfltr: allow-comment
+        work.put_lane(held)
         work.ask_user(held, text)
     else:
         work.stall(held, "unconfirmed", text)
@@ -144,6 +150,11 @@ def _lane_op_ok(work: Work, lane: m.Lane, op: m.LaneOp, detail: str) -> None:
         else:
             work.put_lane(started)
         work.lane_settled(lane.lane_id, ok=True, detail=f"{lane.lane_id}の担当を起動した", kind="resume_lane")
+        held = work.state.held_ends.get(started.session_id or "")
+        if held is not None:
+            # 記録の前に読んだこの担当の終了を、起動した相の終了として当てる。  # pyfltr: allow-comment
+            work.update(held_ends={key: value for key, value in work.state.held_ends.items() if key != held.session_id})
+            _ended(work, work.state.lanes[lane.lane_id], terminal=held.terminal, fresh=True)
     elif isinstance(op, m.SendToLane):
         delivered = op.order.model_copy(update={"delivered_to": lane.session_id, "unconfirmed_to": None})
         field = "order" if lane.order is not None and lane.order.delivery_id == delivered.delivery_id else "nudge"
@@ -178,6 +189,48 @@ def _lane_op_ok(work: Work, lane: m.Lane, op: m.LaneOp, detail: str) -> None:
         done = "資源を回収した" if op.outcome == "adopted" else "WIを受付へ戻した（成果を残すため資源は保持）"
         work.lane_settled(lane.lane_id, ok=True, detail=f"{lane.lane_id}の担当を止め、{done}")
         work.maybe_select()
+
+
+def lane_session(work: Work, body: m.LaneSessionEnded) -> None:
+    if body.lane_id is None:
+        lane = next((item for item in work.state.lanes.values() if item.session_id == body.session_id), None)
+        if lane is None:
+            # 起動の結果を記録する前に担当がturnを終えた。読み位置は進むので、起動の記録まで持つ。  # pyfltr: allow-comment
+            held = {**work.state.held_ends, body.session_id: body}
+            work.update(held_ends=dict(list(held.items())[-RECENT:]))
+            return
+    else:
+        lane = work.state.lanes.get(body.lane_id)
+    if lane is None or lane.session_id != body.session_id or lane.session_ended:
+        # 同じ終了は待機記録とagents_serverの状態の両方から届きうる。終了済みの担当では数えない。  # pyfltr: allow-comment
+        return
+    # 前の相のturnの終了が遅れて届いた時は、今の相の作業はまだ終わっていないので数えない。  # pyfltr: allow-comment
+    _ended(work, lane, terminal=body.terminal, fresh=not (body.ended_at and body.ended_at < lane.phase_since))
+
+
+def _ended(work: Work, lane: m.Lane, *, terminal: bool, fresh: bool) -> None:
+    """担当の会話の終了。terminalは後任の起動へ、報告の無いturnの終了は続行の追い指示へつなぐ。  pyfltr: allow-comment"""
+    counted = fresh and lane.phase in m.WORKING_PHASES
+    if terminal:
+        # 会話の終了は事実として持つ。後任は相が担当を要する時にlane_opが起動する。  # pyfltr: allow-comment
+        ended = lane.model_copy(update={"session_ended": True, "attempts": lane.attempts + int(counted)})
+        work.put_lane(ended)
+        if counted and ended.attempts >= ATTEMPTS:
+            work.stall(ended, "session_ended", f"担当の会話が報告なしに{ended.attempts}回終了した")
+        return
+    if lane.phase is m.LanePhase.ESCALATED and lane.resume_phase in m.WORKING_PHASES:
+        # 上申中にturnを終えた担当は、再開で届く指示が受理済みなら動かない。続行を再開へ持ち越す。  # pyfltr: allow-comment
+        if lane.nudge is None:
+            work.nudge(lane, "続行", "報告がまだ無い。相の作業を続け、区切りで報告する")
+        return
+    if not counted:
+        return
+    if lane.attempts + 1 >= ATTEMPTS:
+        work.stall(lane, "session_ended", f"担当の会話が報告なしに{lane.attempts + 1}回終了した")
+        return
+    work.nudge(
+        lane.model_copy(update={"attempts": lane.attempts + 1}), "続行", "報告がまだ無い。相の作業を続け、区切りで報告する"
+    )
 
 
 def _early_report(work: Work, lane: m.Lane, report: m.LaneReport | None) -> None:

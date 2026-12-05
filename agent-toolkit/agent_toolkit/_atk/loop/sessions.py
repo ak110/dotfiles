@@ -67,8 +67,14 @@ def read_cursor(path: pathlib.Path) -> int:
 
 
 def ended(state: m.LoopState, cursor: int) -> tuple[list[tuple[str, m.LaneSessionEnded]], int]:
-    """読み位置より後の終了の行を、担当のいるレーンの`LaneSessionEnded`にする。  pyfltr: allow-comment"""
-    lanes = {lane.session_id: lane.lane_id for lane in state.lanes.values() if lane.session_id}
+    """読み位置より後の終了の行を`LaneSessionEnded`にする。  pyfltr: allow-comment
+
+    担当として記録した会話はそのレーンへ当てる。公開の担当でもない会話の終了は、起動の結果を記録する前の担当の
+    終了でありうるので、レーンを決めずに渡す（読み位置は進むので、起動の結果を記録する時に照合する）。
+    上申の間も起動中の記録は確定しうるので、レーンの相では絞らない。
+    """
+    lanes: dict[str, str | None] = {lane.session_id: lane.lane_id for lane in state.lanes.values() if lane.session_id}
+    known = {pub.session_id for pub in state.publications.values() if pub.session_id}
     events: list[tuple[str, m.LaneSessionEnded]] = []
     latest = cursor
     for entry in children.agents_server().journal(state.scheduler_id):
@@ -76,21 +82,23 @@ def ended(state: m.LoopState, cursor: int) -> tuple[list[tuple[str, m.LaneSessio
         if not isinstance(seq, int) or seq <= cursor:
             continue
         latest = max(latest, seq)
-        events.extend(_ends(entry, lanes))
+        events.extend(_ends(entry, lanes, known))
     return events, latest
 
 
-def _ends(entry: dict, lanes: dict[str, str]) -> Iterator[tuple[str, m.LaneSessionEnded]]:
+def _ends(entry: dict, lanes: dict[str, str | None], known: set[str]) -> Iterator[tuple[str, m.LaneSessionEnded]]:
     row = entry.get("row")
     status = row.get("status") if isinstance(row, dict) else None
     for key in entry.get("keys", []):
         parts = str(key).split(":", 3)
-        if parts[0] != "end" or len(parts) != 4 or parts[1] not in lanes:
+        if parts[0] != "end" or len(parts) != 4:
+            continue
+        if parts[1] in known:
             continue
         yield (
             f"session_end:{key}",
             m.LaneSessionEnded(
-                lane_id=lanes[parts[1]],
+                lane_id=lanes.get(parts[1]),
                 session_id=parts[1],
                 terminal=status != "completed",
                 ended_at=_timestamp(parts[3]),

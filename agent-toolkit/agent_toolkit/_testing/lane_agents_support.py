@@ -36,6 +36,7 @@ class Agents:
         self.calls: list[list[str]] = []
         self.crash: str | None = None
         self.launch_fails = 0
+        self.hold_handoff = False
         self.started: list[str] = []
         self.requests = service_start_requests.StartRequests(directory, service_transport.process_identity(os.getpid()))
 
@@ -53,7 +54,7 @@ class Agents:
             if self.status.get(args[2]) is None:
                 return subprocess.CompletedProcess(args, 1, "", f"unknown session: {args[2]}")
             return self._ok({"status": self.status[args[2]]})
-        if args[:2] in (["agents", "start-submit"], ["agents", "start-status"], ["agents", "start"]):
+        if args[:2] in (["agents", "start-submit"], ["agents", "start-status"]):
             arguments = json.loads(pathlib.Path(args[3]).read_text("utf-8") if args[2] == "--arguments-file" else args[3])
             result = asyncio.run(self._start_request(args[1], arguments))
             if self.crash == "起動の後・スケジューラーの記録前" and args[1] != "start-status":
@@ -62,19 +63,25 @@ class Agents:
         return self._ok({})
 
     async def _start_request(self, verb: str, arguments: dict[str, typing.Any]) -> subprocess.CompletedProcess[str]:
-        if verb == "start":
-            # 引き継ぎ: 前任ごとの記録を予約し、後任の起動結果で確定する（管理サービスと同じ記録）。  # pyfltr: allow-comment
-            predecessor = arguments["handoff_from"]
-            record = await self.requests.reserve_handoff("x", predecessor, "/wt")
-            launched = await self._launch(CallToolRequestParams(name="start", arguments={}))
-            record = {**record, "state": "started", "result": launched.structured_content}
-            await self.requests.update_handoff(predecessor, record)
-            return self._ok(launched.structured_content or {})
         params = CallToolRequestParams(name=verb.replace("-", "_"), arguments=arguments)
-        result = await self.requests.call("x", params, self._launch)
-        await asyncio.gather(*list(self.requests.tasks))
+        result = await self.requests.call("x", params, self._start)
+        if not self.hold_handoff:
+            await asyncio.gather(*list(self.requests.tasks))
         text = next(item.text for item in result.content if isinstance(item, TextContent))
         return subprocess.CompletedProcess([], 1 if result.is_error else 0, text, "")
+
+    async def _start(self, params: CallToolRequestParams) -> CallToolResult:
+        predecessor = (params.arguments or {}).get("handoff_from")
+        if predecessor is None:
+            return await self._launch(params)
+        # 引き継ぎ: 同期のstartと同じく前任ごとの記録を予約し、後任の起動結果で確定する。  # pyfltr: allow-comment
+        record = await self.requests.reserve_handoff("x", predecessor, "/wt")
+        if self.hold_handoff:
+            # 後任の起動が終わらない（起動枠やバックエンドの待ち）。受付の応答は予約の時点で返る。  # pyfltr: allow-comment
+            await asyncio.Event().wait()
+        launched = await self._launch(params)
+        await self.requests.update_handoff(predecessor, {**record, "state": "started", "result": launched.structured_content})
+        return launched
 
     async def _launch(self, _params: CallToolRequestParams) -> CallToolResult:
         if self.launch_fails:

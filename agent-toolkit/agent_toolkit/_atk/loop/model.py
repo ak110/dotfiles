@@ -800,7 +800,9 @@ class LaneReleased(_Strict):
 
 class LaneSessionEnded(_Strict):
     kind: Literal["lane_session"] = "lane_session"
-    lane_id: str
+    lane_id: str | None = pydantic.Field(
+        description="読んだ時点で担当として記録したレーン。Noneは起動の結果の記録前に終わった担当（記録まで持つ）"
+    )
     session_id: str
     terminal: bool
     ended_at: float = 0
@@ -951,6 +953,9 @@ class LoopState(_Strict):
         default={}, description="検収した公開のうち、反映の証拠がまだ届いていない最新の目標（対象→目標）"
     )
     stopping: tuple[str, ...] = pydantic.Field(default=(), description="止めて終了を確かめる公開の担当の会話")
+    held_ends: dict[str, LaneSessionEnded] = pydantic.Field(
+        default={}, description="起動の結果を記録する前に読んだ担当の終了（会話ID→終了）。起動の記録で照合する"
+    )
     conflicts_at: tuple[float, ...] = pydantic.Field(default=(), description="blocker.kindがconflictの報告の時刻（容量の窓）")
     outbox: dict[str, Effect] = {}
     inflight: dict[str, Effect] = {}

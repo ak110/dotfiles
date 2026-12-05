@@ -11,6 +11,7 @@ P = m.LanePhase
 NOW = 1_800_000_000.0
 HEAD = "a" * 40
 OTHER = "b" * 40
+RESOURCES = m.LaneResources(record_path="/nonexistent/lane.json", repo_path="/repo", worktree="/wt", branch="b")
 
 
 def lane(phase: P, lane_id: str = "lane-01", **fields: typing.Any) -> m.Lane:
@@ -412,3 +413,23 @@ def test_exhausted_numbers_hold_selection_until_a_retained_lane_is_released() ->
     released = step(held, m.LaneReleased(lane_id="lane-05", uid="lane-05-u")).state
     assert "lane-05" not in released.retained and released.selection_hold is None
     assert [j.kind for j in released.judgments.values()] == ["select"]
+
+
+def test_a_turn_end_read_before_the_launch_was_recorded_continues_the_new_worker() -> None:
+    """再レビュー#2: 起動の結果を記録する前に読んだturnの終了を、起動の記録で照合して続行を送る。  pyfltr: allow-comment"""
+    launching = state(lane(P.LAUNCHING, session_id=None, leased=True, resources=RESOURCES))
+    early = m.LaneSessionEnded(lane_id=None, session_id="s-2", terminal=False, ended_at=NOW - 30)
+    held = step(launching, early).state
+    assert held.held_ends.keys() == {"s-2"} and held.lanes["lane-01"].phase is P.LAUNCHING
+    started = run(held, "start_worker", detail="s-2").state
+    current = started.lanes["lane-01"]
+    assert started.held_ends == {} and current.phase is P.PLANNING and current.session_id == "s-2"
+    assert current.nudge is not None and current.nudge.verb == "続行" and next_op(started) == "send_to_lane"
+
+
+def test_a_turn_end_during_escalation_carries_a_continue_into_the_resume() -> None:
+    """上申中にturnを終えた担当へは、再開で続行を届ける（届いた指示の再送では動き出さない）。  pyfltr: allow-comment"""
+    escalated = lane(P.ESCALATED, resume_phase=P.INTEGRATING, approved_head=HEAD)
+    after = step(state(escalated), m.LaneSessionEnded(lane_id="lane-01", session_id="s-1", terminal=False, ended_at=NOW))
+    nudge = after.state.lanes["lane-01"].nudge
+    assert nudge is not None and nudge.verb == "続行" and after.state.lanes["lane-01"].phase is P.ESCALATED
