@@ -1,18 +1,22 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
 import json
 import os
 import pathlib
+import secrets
 import subprocess
 import sys
 import threading
 import time
+import traceback
 import uuid
 from typing import Any
 
-from agent_toolkit._agents_server import service_forward_delivery, service_transport
+from agent_toolkit._agents_server import logging_config, service_forward_delivery, service_transport
 from agent_toolkit._common import plugin_environment, process_loop_migration, runtime_environment
+from agent_toolkit._common.next_action import with_next_action
 lazy from agent_toolkit._agents_server import service_migration
 
 _STALL_SECONDS = 10.0
@@ -72,6 +76,72 @@ class HandshakeInterrupted(ConnectionError):
     pass
 
 
+class ForwardDiagnostics:
+    """転送側の要求単位の失敗と異常終了を、管理サービスと同じ起動単位の終了診断へ残す。
+
+    ホストのMCPログは転送側の標準エラーを残さないため、ここが転送側の失敗を後から調べる唯一の記録になる。
+    正常な接続ではファイルを作らず、最初の失敗の時に作る。保持期間と容量の上限は管理サービスの終了診断と同じ掃引が持つ。
+    記録先を決められない時も転送は続け、標準エラーへだけ残す。  pyfltr: allow-comment
+    """
+
+    def __init__(self, caller: runtime_environment.CallerContext) -> None:
+        self._caller = caller
+        self._stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        self.path: pathlib.Path | None = None
+        self._started = False
+        self._lock = threading.Lock()
+
+    def record(self, event: str, error: BaseException | None = None, **fields: Any) -> None:
+        if error is not None:
+            fields |= {
+                "error": f"{type(error).__name__}: {error}"[: logging_config.MESSAGE_LIMIT],
+                "traceback": "".join(traceback.format_exception(error))[-logging_config.MESSAGE_LIMIT :],
+            }
+        with contextlib.suppress(OSError, ValueError):
+            print(f"転送側の失敗: event={event} {fields.get('error', '')}", file=sys.stderr, flush=True)
+        with self._lock:
+            if not self._started:
+                self._started = True
+                try:
+                    with runtime_environment.bind(self._caller):
+                        self.path = logging_config.instance_path(
+                            f"{self._stamp}-{os.getpid()}-forwarder-{secrets.token_hex(4)}"
+                        )
+                except (OSError, ValueError) as failure:
+                    with contextlib.suppress(OSError, ValueError):
+                        print(f"転送側の終了診断の記録先を決められません: {failure}", file=sys.stderr, flush=True)
+                    return
+                logging_config.append_instance_event(
+                    self.path,
+                    writer="forwarder",
+                    event="started",
+                    pid=os.getpid(),
+                    parent_pid=os.getppid(),
+                    connection_id=self._caller.connection_id,
+                    cwd=str(self._caller.cwd),
+                )
+                with contextlib.suppress(OSError, ValueError):
+                    print(f"転送側の終了診断: {self.path}", file=sys.stderr, flush=True)
+            path = self.path
+        if path is not None:
+            logging_config.append_instance_event(path, writer="forwarder", event=event, **fields)
+
+
+def request_failure(identifier: str | int, method: object, error: BaseException, *, sent: bool) -> dict:
+    outcome = "管理サービスへ送った後のため、実行の成否は未確定です" if sent else "管理サービスへは未送信で、実行していません"
+    message = f"転送プロセスが{method}の処理中に失敗しました（{type(error).__name__}: {error}）。{outcome}。"
+    next_action = (
+        "同じ接続で他の要求は続けて使えます。未確定なら再送せず`atk agents show <session_id>`で状態を確かめてください。"
+        "未送信なら再送できます。繰り返し失敗する場合はCLI（`atk agents send-message`など）で代替し、"
+        "標準エラーに表示した転送側の終了診断のパスを添えて報告してください"
+    )
+    return {
+        "jsonrpc": "2.0",
+        "id": identifier,
+        "error": {"code": -32603, "message": with_next_action(message, next_action), "data": {"next_action": next_action}},
+    }
+
+
 class Forwarder:
     def __init__(self, caller: runtime_environment.CallerContext) -> None:
         self.caller = caller
@@ -101,6 +171,7 @@ class Forwarder:
         self._send_lock = threading.Lock()
         self._output_lock = threading.Lock()
         self._stdin = os.dup(0)
+        self.diagnostics = ForwardDiagnostics(caller)
         self.reader = threading.Thread(target=self._read_input, daemon=True)
         self.watchdog = threading.Thread(target=self._watch, daemon=True)
 
@@ -125,41 +196,49 @@ class Forwarder:
         pyfltr: allow-comment
         """
         while True:
-            with self.condition:
-                self.condition.wait(_STALL_SECONDS / 2)
-                if self.closed or self.input_closed:
+            try:
+                if not self._watch_once():
                     return
-                now = time.monotonic()
-                stale = [
-                    key
-                    for key, sent in self.sent_at.items()
-                    if now - sent >= _STALL_SECONDS
-                    and ((deadline := self.delivery_deadlines.get(key)) is None or now >= deadline.probe_at)
-                ]
-                target, peer, health = self.target, self.peer, self._peer_health
-            if not stale or target is None:
-                continue
-            started_at = time.monotonic()
-            error = _probe(target)
-            if peer is not None:
-                health.observe(started_at, error is None)
-            if error is None:
-                continue
-            with self.condition:
-                if self.peer is not peer or self._peer_health is not health:
-                    continue
-                expired = [(key, item) for key, item in self.delivery_deadlines.items() if item.at <= time.monotonic()]
-                abandoned = [
-                    (key, self.pending.pop(key)) for key in stale if key in self.pending and key not in self.delivery_deadlines
-                ]
-                for identifier, _method in abandoned:
-                    self.sent_at.pop(identifier, None)
-                    self._pending_initialization.pop(identifier, None)
-                    self.abandoned.add(identifier)
-            for identifier, deadline in expired:
-                self._expire_delivery(identifier, deadline)
-            for identifier, method in abandoned:
-                self.output(service_forward_delivery.stalled_response(identifier, method, target, error, _STALL_SECONDS))
+            except Exception as error:  # pylint: disable=broad-exception-caught
+                self.diagnostics.record("watchdog_failed", error)
+
+    def _watch_once(self) -> bool:
+        with self.condition:
+            self.condition.wait(_STALL_SECONDS / 2)
+            if self.closed or self.input_closed:
+                return False
+            now = time.monotonic()
+            stale = [
+                key
+                for key, sent in self.sent_at.items()
+                if now - sent >= _STALL_SECONDS
+                and ((deadline := self.delivery_deadlines.get(key)) is None or now >= deadline.probe_at)
+            ]
+            target, peer, health = self.target, self.peer, self._peer_health
+        if not stale or target is None:
+            return True
+        started_at = time.monotonic()
+        error = _probe(target)
+        if peer is not None:
+            health.observe(started_at, error is None)
+        if error is None:
+            return True
+        with self.condition:
+            if self.peer is not peer or self._peer_health is not health:
+                return True
+            expired = [(key, item) for key, item in self.delivery_deadlines.items() if item.at <= time.monotonic()]
+            abandoned = [
+                (key, self.pending.pop(key)) for key in stale if key in self.pending and key not in self.delivery_deadlines
+            ]
+            for identifier, _method in abandoned:
+                self.sent_at.pop(identifier, None)
+                self._pending_initialization.pop(identifier, None)
+                self.abandoned.add(identifier)
+        for identifier, deadline in expired:
+            self._expire_delivery(identifier, deadline)
+        for identifier, method in abandoned:
+            self.output(service_forward_delivery.stalled_response(identifier, method, target, error, _STALL_SECONDS))
+        return True
 
     def _expire_delivery(self, identifier: str | int, deadline: service_forward_delivery.DeliveryDeadline) -> None:
         with self.condition:
@@ -199,10 +278,7 @@ class Forwarder:
                 buffered += chunk
                 while b"\n" in buffered:
                     line, buffered = buffered.split(b"\n", 1)
-                    message = json.loads(line)
-                    if not isinstance(message, dict):
-                        raise ValueError("MCPメッセージはJSON objectで指定する")
-                    self._dispatch(message)
+                    self._handle_line(line)
                     if self.closed:
                         return
             if buffered.strip():
@@ -218,6 +294,49 @@ class Forwarder:
                 self.condition.notify_all()
             if peer is not None:
                 service_transport.disconnect(peer)
+
+    def _handle_line(self, line: bytes) -> None:
+        """1行のMCPメッセージを処理する。処理中の例外はエラー応答に替え、読み取りを続ける。  pyfltr: allow-comment"""
+        if not line.strip():
+            return
+        try:
+            message = json.loads(line)
+        except ValueError as error:
+            self.diagnostics.record("request_failed", error, reason="parse")
+            self.output(
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": f"MCPメッセージをJSONとして解釈できません: {error}"},
+                }
+            )
+            return
+        if not isinstance(message, dict):
+            self.output(
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "MCPメッセージはJSON objectで指定する"}}
+            )
+            return
+        try:
+            self._dispatch(message)
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            self._fail_request(message, error)
+
+    def _fail_request(self, message: dict, error: Exception, *, sent: bool = False) -> None:
+        identifier = message.get("id")
+        method = message.get("method")
+        self.diagnostics.record("request_failed", error, method=method, request_id=identifier)
+        if not isinstance(identifier, (str, int)) or isinstance(identifier, bool):
+            return
+        with self.condition:
+            if self.startup_messages is not None:
+                self.startup_messages = [(queued, done) for queued, done in self.startup_messages if queued is not message]
+            if self.pending.pop(identifier, None) is not None and sent:
+                self.abandoned.add(identifier)
+            self.sent_at.pop(identifier, None)
+            self._pending_initialization.pop(identifier, None)
+            if (deadline := self.delivery_deadlines.pop(identifier, None)) is not None:
+                deadline.cancel()
+        self.output(request_failure(identifier, method, error, sent=sent))
 
     def _dispatch(self, message: dict) -> None:
         method = message.get("method")
@@ -303,7 +422,11 @@ class Forwarder:
 
     def _reply_from_legacy(self, identifier: str | int, caller: runtime_environment.CallerContext, message: dict) -> None:
         try:
-            response = service_migration.reply(caller, message)
+            try:
+                response = service_migration.reply(caller, message)
+            except Exception as error:  # pylint: disable=broad-exception-caught
+                self.diagnostics.record("request_failed", error, method=message.get("method"), request_id=identifier)
+                response = request_failure(identifier, message.get("method"), error, sent=True)
             with self.condition:
                 if self.closed or self.input_closed:
                     return
@@ -356,10 +479,13 @@ class Forwarder:
     def _flush_startup(self, messages: list[tuple[dict, bool]]) -> None:
         try:
             for message, already_replied in messages:
-                with self.condition:
-                    if not already_replied and self._start_legacy_request(message):
-                        continue
-                self._send(message, already_replied=already_replied)
+                try:
+                    with self.condition:
+                        if not already_replied and self._start_legacy_request(message):
+                            continue
+                    self._send(message, already_replied=already_replied)
+                except Exception as error:  # pylint: disable=broad-exception-caught
+                    self._fail_request(message, error)
         finally:
             with self.condition:
                 self._flushing = False

@@ -8,7 +8,7 @@ import typing
 from collections.abc import Callable
 from typing import Any
 
-from agent_toolkit._agents_server import state_publication, state_resume, turn_state
+from agent_toolkit._agents_server import state_resume, turn_state
 from agent_toolkit._agents_server.result_projection import append_result_next_action
 from agent_toolkit._common import task_documents
 
@@ -27,13 +27,6 @@ selected_candidate = state_resume.selected_candidate
 terminal_result_payload = state_resume.terminal_result_payload
 previous_result_payload = state_resume.previous_result_payload
 utc_now = state_resume.utc_now
-add_lifecycle_listener = state_publication.add_lifecycle_listener
-add_terminal_listener = state_publication.add_terminal_listener
-add_touch_listener = state_publication.add_touch_listener
-notify_touch_listeners = state_publication.notify_touch_listeners
-remove_lifecycle_listener = state_publication.remove_lifecycle_listener
-remove_terminal_listener = state_publication.remove_terminal_listener
-remove_touch_listener = state_publication.remove_touch_listener
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.session_state import SessionState as SessionState  # pylint: disable=useless-import-alias
@@ -51,7 +44,6 @@ def __getattr__(name: str) -> Any:
 _LOG = logging.getLogger("agent-toolkit.agents-server.state")
 
 DEFAULT_KILL_TIMEOUT = 270.0
-DEFAULT_SEND_MESSAGE_TIMEOUT = 270.0
 RESULT_RETENTION_SECONDS = 1800.0
 # 委譲先の最終活動時刻からの経過が本値を超えた待機の応答へ、停滞の可能性を示す項目を加える。
 # 値はユーザーの提案に基づく300秒とする。長時間のコマンドの実行待ちでも超過し得るため、

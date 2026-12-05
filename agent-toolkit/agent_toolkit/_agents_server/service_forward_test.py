@@ -919,3 +919,64 @@ def test_reconnect_attempts_published_generation_before_launching(
     assert service_forward.forward(root=tmp_path, environment={service_forward.DEFER_PUBLISH_ENV: "1"}) == 0
     assert launches == [tmp_path] * (1 if available else 2)
     assert attempted == (["original", "published"] if available else ["original", "published", "recovered"])
+
+
+def test_request_failure_replies_error_and_keeps_forwarding(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """要求1件の処理中の例外はエラー応答と終了診断に替わり、同じ接続の後続の要求は送られる。  pyfltr: allow-comment"""
+    bridge = service_forward_link.Forwarder(runtime_environment.CallerContext({"XDG_STATE_HOME": str(tmp_path)}, tmp_path))
+    outputs: list[dict] = []
+    sent: list[dict] = []
+    monkeypatch.setattr(bridge, "output", outputs.append)
+    monkeypatch.setattr(service_forward_link.service_transport, "send", lambda _peer, message: sent.append(message))
+    failing = {"session_id": "failing"}
+
+    def wait_seconds(message: dict) -> float | None:
+        if message["params"]["arguments"] == failing:
+            raise ModuleNotFoundError("No module named 'psutil'")
+        return None
+
+    monkeypatch.setattr(service_forward_link.service_forward_delivery, "wait_seconds", wait_seconds)
+    bridge.peer = object()
+    bridge.target = {"generation": "G1", "process": "123:owner", "endpoint": "unused"}
+
+    def call(identifier: int, arguments: dict) -> bytes:
+        params = {"name": "send_message", "arguments": arguments}
+        return json.dumps({"jsonrpc": "2.0", "id": identifier, "method": "tools/call", "params": params}).encode()
+
+    bridge._handle_line(call(1, failing))
+    bridge._handle_line(b"{broken")
+    bridge._handle_line(call(2, {"session_id": "next"}))
+    os.close(bridge._stdin)
+
+    assert [message["id"] for message in sent] == [2]
+    assert [output["id"] for output in outputs] == [1, None]
+    assert outputs[0]["error"]["code"] == -32603
+    assert "ModuleNotFoundError" in outputs[0]["error"]["message"] and "未送信" in outputs[0]["error"]["message"]
+    assert outputs[0]["error"]["data"]["next_action"]
+    assert outputs[1]["error"]["code"] == -32700
+    assert bridge.pending == {2: "tools/call"}
+    path = bridge.diagnostics.path
+    assert path is not None
+    events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert [event["event"] for event in events] == ["started", "request_failed", "request_failed"]
+    assert {event["writer"] for event in events} == {"forwarder"}
+    assert path.parent == tmp_path / "agent-toolkit" / "agents-server-instances"
+    assert "psutil" in events[1]["error"]
+
+
+def test_legacy_reply_failure_returns_error_from_its_thread(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """移行先へ中継する別スレッドの例外も、その要求へのエラー応答に替える（成否は未確定として返す）。  pyfltr: allow-comment"""
+    bridge = service_forward_link.Forwarder(runtime_environment.CallerContext({"XDG_STATE_HOME": str(tmp_path)}, tmp_path))
+    outputs: list[dict] = []
+    monkeypatch.setattr(bridge, "output", outputs.append)
+
+    def reply(_caller: Any, _message: dict) -> dict:
+        raise ImportError("legacy reply failed")
+
+    monkeypatch.setattr(service_forward_link.service_migration, "reply", reply)
+    message = {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "kill", "arguments": {}}}
+    bridge._reply_from_legacy(5, bridge.caller, message)
+    os.close(bridge._stdin)
+    assert [output["id"] for output in outputs] == [5]
+    assert "未確定" in outputs[0]["error"]["message"]
+    assert not bridge._migration_inflight
