@@ -357,7 +357,9 @@ def _dispatch_with_log(
                 next_action="報告先repoと実行cwdを確認して再実行する",
             )
         repo_root = repo_root.resolve()
-        args.target_repo = resolve_repo_id_or_raise(args.target_repo)
+        if skill_modes.process_loop_judgment(args.skill, args.args) is None:
+            # 判断は報告先を持たない。読む対象のパスのまま渡す（originの無いprivate-notesもある）。  # pyfltr: allow-comment
+            args.target_repo = resolve_repo_id_or_raise(args.target_repo)
     else:
         repo_root = _resolve_repo_root(resolve_local_worktree(args.target_repo))
     # 再開と`atk wi submit`の`launch`（同名のスキルが無い作業名）は確かめない。  # pyfltr: allow-comment

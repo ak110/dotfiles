@@ -78,11 +78,13 @@ def is_running(directory: pathlib.Path) -> bool:
 
 
 def run(*, once: bool = False) -> int:
-    if legacy_pids := legacy.running():
-        pids = "、".join(str(pid) for pid in legacy_pids)
+    bodies, conversations = legacy.running()
+    if bodies or conversations:
+        found = "、".join([f"本体 PID {pid}" for pid in bodies] + [f"会話 PID {pid}" for pid in conversations])
+        stop = f"本体をkill {' '.join(map(str, bodies))}で止め、" if bodies else "会話を/exitで終えるかkillで止め、"
         outcome.report_failure(
-            f"旧統括（対話CLIのprocess-loop、PID {pids}）が動いているため起動しない",
-            next_action=f"旧統括の会話を/exitで終えるか、kill {legacy_pids[0]}で止めてから起動し直す",
+            f"旧統括（対話CLIのprocess-loop。{found}）が動いているため起動しない",
+            next_action=f"旧統括の{stop}本体と会話のプロセスが全て終わったことを確かめてから起動し直す",
         )
         return 1
     directory = loop_store.root()

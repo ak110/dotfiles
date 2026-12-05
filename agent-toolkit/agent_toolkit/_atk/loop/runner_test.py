@@ -70,6 +70,7 @@ def test_restart_goes_through_the_launcher_and_is_not_repeated_for_a_target_it_c
     distribution: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(runner.loop_store, "root", lambda: tmp_path / "state")
+    monkeypatch.setattr(runner.legacy, "running", lambda: ([], []))
     executed: list[list[str]] = []
     monkeypatch.setattr(runner.os, "execv", lambda path, argv: executed.append([path, *argv]))
     monkeypatch.setattr(runner.sys, "argv", ["/x/agent_toolkit/atk.py", "wi", "process-loop", "run"])

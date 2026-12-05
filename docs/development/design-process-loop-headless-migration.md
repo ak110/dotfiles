@@ -351,7 +351,8 @@ S7（2026年12月5日）で旧統括を撤去した時に決めた形を記す�
 - 旧統括の環境印（`AGENT_TOOLKIT_PROCESS_LOOP_SESSION`など）は立てる者がいなくなったので、それを読む分岐ごと消した。
 - 例外は`run`の起動前の検出（`_atk/loop/legacy.py`）である。
   旧統括を動かしたまま配布物を更新した環境では、新版の`abort`は旧統括へ届かず、新版を起動すると旧統括と同じ対象を並行して扱う。
-  そこで`run`は`AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID`を持つプロセス（旧統括の会話）が残る間は起動せず、そのPIDと止め方（`/exit`か`kill`）を1行で示す。
+  そこで`run`は、旧統括の本体（新版に無い起動の`atk wi process-loop`）と、`AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID`か`AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM`を持つプロセス（旧統括の会話）が残る間は起動しない。
+  そのPIDと止め方を示し、本体と会話のプロセスが全て終わったことまで確かめさせる（本体は会話を起動し直すため）。
   旧方式の中断の互換は作らない。
   旧統括の会話が全ての環境で終わったら、この検出ごと消す。
 - 旧形式の`events.jsonl`（S2〜S3の記録）は、撤去した欄（`RunStarted.selection`）を読み捨てて読み込む。
@@ -359,6 +360,7 @@ S7（2026年12月5日）で旧統括を撤去した時に決めた形を記す�
   PATH上の`atk`はユーザーが導入した別版のことがあり、判断の入力と結果の形が合わなくなるためである。
   既知の制限: Codexの判断の子は、ユーザーが導入したプラグイン（atk-modeとagents_serverのMCP）を読み、update-dotfilesで同じ版にそろう前提とする。
 - 判断の子は判断ごとの専用ディレクトリ（`judgments/<ID>/work`）で動き、private-notesとレーンの作業ツリーは入力の`sources`として読むだけにする。
+  判断は報告先を持たないので、`run-skill`は判断の起動で`--target-repo`をリポジトリIDへ解決しない（originの無いローカル管理のprivate-notesでも起動する）。
   通し試験で、判断の子がprivate-notesへ残した結果の下書きがWIの採用を止めたためである。
 - 作業中の相に合わない報告（計画の差し戻し後の`integration_ready`など）は、理由と出し直すべき報告を担当へ伝え、そのturnの終了を報告なしと数えない。
   繰り返しても相は進まず、相の期限の超過で上申の判断が起きる。

@@ -165,3 +165,36 @@ def test_judgment_submits_with_the_launcher_of_the_schedulers_own_distribution()
     assert launcher.is_file() and launcher.parent == root / "scripts"
     assert f"{launcher} wi process-loop decision-submit --judgment comment-q1-1-1" in goal
     assert "`atk wi process-loop decision-submit" not in goal
+
+
+def test_judgment_runs_in_its_own_directory_against_private_notes_without_origin(engine_env, monkeypatch, tmp_path, capsys):
+    """originの無いローカル管理のprivate-notesでも、専用ディレクトリの判断が提出まで通る。  pyfltr: allow-comment"""
+    monkeypatch.setenv("FAKE_REPORT_MODE", "missing")
+    monkeypatch.setenv("FAKE_JUDGMENT_RESULT", _ACCEPT)
+    monkeypatch.setenv("AGENT_TOOLKIT_LOOP_LAUNCH", "launch-1")
+    notes = git_repository.init_repository(tmp_path / "private-notes")
+    subprocess.run(["git", "-C", str(notes), "remote", "remove", "origin"], check=False, capture_output=True)
+    assert subprocess.run(["git", "-C", str(notes), "remote"], check=True, capture_output=True, text=True).stdout == ""
+    work = tmp_path / "work"
+    work.mkdir()
+    judgment_id = _accept_input()
+
+    code, out, err = _run(
+        [
+            "--target-repo",
+            str(notes),
+            "--work-dir",
+            str(work),
+            "--args",
+            f"accept {judgment_id}",
+            "--result-file",
+            str(judgments.result_path(judgment_id)),
+            "agent-toolkit:process-loop",
+        ],
+        capsys,
+    )
+
+    assert code == 0, err
+    assert f"判断{judgment_id}の結果を検証した" in out
+    saved = judgments.read_confirmed(judgment_id, launch="launch-1")
+    assert isinstance(saved, model.AcceptResult) and saved.verdict == "accept"
