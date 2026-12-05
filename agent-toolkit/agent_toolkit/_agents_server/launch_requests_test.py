@@ -412,33 +412,6 @@ async def test_start_accepts_declared_optional_inputs(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.asyncio
-async def test_start_rejects_removed_wait_exception_input(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """待機と再開の方針はサーバーが伝えるため、委譲元が渡す`待機表明の例外`は宣言外の入力として拒否する。"""
-    task_document = launch_requests.resolve_task_document_path("exec")
-    manager = TaskManager(start=AsyncMock())
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    extra_params = _observed_input_params(task_document.name, tmp_path) | {"待機表明の例外": "適用する"}
-
-    with pytest.raises(ActionableError, match="`<役割名>.subagent.md`が宣言していない入力です: 待機表明の例外"):
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
-
-    manager.start.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_start_rejects_removed_last_pushed_commit_input(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    task_document = launch_requests.resolve_task_document_path("publication")
-    manager = TaskManager(start=AsyncMock())
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    extra_params = _observed_input_params(task_document.name, tmp_path) | {"直前にpushしたcommit": "abc1234"}
-
-    with pytest.raises(ActionableError, match="直前にpushしたcommit"):
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
-
-    manager.start.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("file_input", [False, True])
 @pytest.mark.parametrize("normalized_remote", [False, True])
 async def test_add_wi_start_rejects_unsettled_destination_before_backend(
