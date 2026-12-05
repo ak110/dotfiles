@@ -810,8 +810,13 @@ def test_cli_finish_ignores_its_own_launcher_arguments_and_unrelated_rebase_mark
     other_admin = pathlib.Path(git_repository.git_output(other, "rev-parse", "--absolute-git-dir"))
     (other_admin / "REBASE_HEAD").write_text(git_repository.git_output(repo, "rev-parse", "main") + "\n", encoding="ascii")
     trial = trial_worktree.create(repo, _target("launched"), branch=True)
+    # 子の走査は自身と起動元のshだけを見て、共用ホストの無関係なプロセスに合否を左右されない。  # pyfltr: allow-comment
     runner = (
-        "import pathlib, sys\n"
+        "import os, pathlib, sys\n"
+        "import psutil\n"
+        "owned = {os.getpid(), os.getppid()}\n"
+        "every = psutil.process_iter\n"
+        "psutil.process_iter = lambda *a, **k: (p for p in every(*a, **k) if p.pid in owned)\n"
         "from agent_toolkit._atk.managed_temp import paths\n"
         "paths._temp_root_path = lambda: pathlib.Path(sys.argv[1])\n"
         "paths._state_root_path = lambda: pathlib.Path(sys.argv[2])\n"
