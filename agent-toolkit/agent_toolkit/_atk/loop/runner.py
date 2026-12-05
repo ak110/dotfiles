@@ -320,6 +320,8 @@ class _Runner:
         for op in publication_rules.ops(self.store.state):
             body = publications.execute(op, self.store.state)
             self.store.record(f"publication_op:{op.kind}:{body.pub_uid or body.session_id}:{self.store.state.last_seq}", body)
+        # 起動中の記録を待つレーンは、この周期では照会し直さず次の周期へ回す。  # pyfltr: allow-comment
+        deferred: set[str] = set()
         for _ in range(_EFFECTS_PER_CYCLE):
             if self.store.state.outbox:
                 effect = next(iter(self.store.state.outbox.values()))
@@ -329,10 +331,13 @@ class _Runner:
                 self.store.record(f"finish:{effect.effect_id}", finished)
                 continue
             # レーンは積んだ作用を持たず、状態から次の1操作を決めて実行する（照合型）。  # pyfltr: allow-comment
-            op = next((op for lane in self.store.state.lanes.values() if (op := lane_rules.lane_op(lane)) is not None), None)
+            lanes_now = (lane for lane in self.store.state.lanes.values() if lane.uid not in deferred)
+            op = next((op for lane in lanes_now if (op := lane_rules.lane_op(lane)) is not None), None)
             if op is None:
                 return
             outcome, detail = lanes.execute(op, self.store.state)
+            if outcome == "pending":
+                deferred.add(op.lane_uid)
             body = m.LaneOpFinished(
                 lane_id=op.lane_id, lane_uid=op.lane_uid, generation=op.generation, op=op.kind, outcome=outcome, detail=detail
             )

@@ -24,6 +24,8 @@ def lane(phase: P, lane_id: str = "lane-01", **fields: typing.Any) -> m.Lane:
         "session_id": "s-1",
         "uid": f"{lane_id}-u",
         "approved_head": HEAD,
+        # 統合の相へはsettleが許可を出して進めるので、統合の枠を占める。  # pyfltr: allow-comment
+        "integration": phase is P.INTEGRATING,
     }
     return m.Lane(lane_id=lane_id, phase=phase, **{**values, **fields})
 

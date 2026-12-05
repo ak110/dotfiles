@@ -124,6 +124,15 @@ def _lane_report(work: Work, body: m.LaneReported) -> None:
         return
     # 報告は担当が指示を受けた証拠である。上申中のレーンも、止まった相の報告として受けて上申を解く。  # pyfltr: allow-comment
     phase = lane.resume_phase if lane.phase is m.LanePhase.ESCALATED and lane.resume_phase else lane.phase
+    finished = report.phase == "integrated" and body.facts.integrated_contained
+    if lane.paused and not finished:
+        # 一時停止中に止まる前の担当の報告で相を進めると一時停止が解けるので、統合の完了だけを受ける。  # pyfltr: allow-comment
+        # 再開では後任が同じ相の作業を続け、報告し直す。  # pyfltr: allow-comment
+        return
+    if phase is m.LanePhase.LAUNCHING and report.phase in ("plan_ready", "blocked"):
+        # 起動の結果の記録より先に担当が報告した。捨てると担当は指示を待ち続けるので、記録まで持つ。  # pyfltr: allow-comment
+        work.put_lane(lane.model_copy(update={"last_report": report}))
+        return
     if report.phase == "blocked" and phase in m.WORKING_PHASES:
         lane = lane.model_copy(update={"last_report": report})
         blocker = report.blocker
@@ -281,22 +290,26 @@ def _escalate_result(work: Work, pending: m.PendingJudgment, result: Any) -> Non
 
 
 def _resume(work: Work, lane: m.Lane, phase: m.LanePhase) -> None:
-    order = lane.order
-    # まだ担当へ届けるべき指示（未配送・配送の成否が不明・前任が終了）は同じ配送IDのまま続ける。  # pyfltr: allow-comment
-    pending = order if order is not None and (order.delivered_to != lane.session_id or lane.session_ended) else None
+    """上申を解いて相へ戻す。指示は種類によらず同じ配送IDのまま持ち越し、届いた指示を別IDで作り直さない。  pyfltr: allow-comment
+
+    相の指示（order）は後任にも届けるので常に持ち越す。追い指示（nudge）は今の担当にまだ届いていなければ持ち越し、
+    配送が不明だったものは同じIDの照会で受理を確かめる。届けるものが無い作業の相では、今の担当へ続行を追い指示で送る。
+    """
+    nudge = lane.nudge if lane.nudge is not None and lane.nudge.delivered_to != lane.session_id else None
     # 止めた担当は終了の事実として持ち、lane_opが後任を起動する。  # pyfltr: allow-comment
     ended = lane.session_ended or lane.stopped
-    resumed = work.move(lane, phase, resume_phase=None, order=pending, paused=False, stopped=False, session_ended=ended)
+    resumed = work.move(
+        lane, phase, resume_phase=None, order=lane.order, nudge=nudge, paused=False, stopped=False, session_ended=ended
+    )
     work.update(escalations={key: line for key, line in work.state.escalations.items() if line.lane_id != lane.lane_id})
     if phase in m.REVIEW_PHASES:
         work.accept(resumed, "plan" if phase is m.LanePhase.PLAN_REVIEW else "integration", None)
-    elif pending is not None:
         return
-    elif phase is m.LanePhase.INTEGRATING:
-        work.order(resumed, "統合許可", "エスカレーションが解けた。統合許可を続ける", approved_head=resumed.approved_head)
-    elif phase in m.WORKING_PHASES:
-        work.order(resumed, "続行", "エスカレーションが解けた。相の作業を再開する")
-    # 起動・回収の相は、lane_opが状態と照合して残りの操作から続ける。  # pyfltr: allow-comment
+    order = resumed.order
+    undelivered = order is not None and order.delivered_to != resumed.session_id
+    if phase in m.WORKING_PHASES and nudge is None and not undelivered and not resumed.session_ended:
+        work.nudge(resumed, "続行", "エスカレーションが解けた。相の作業を再開する")
+    # 起動・回収の相と、後任が要る相は、lane_opが状態と照合して残りの操作から続ける。  # pyfltr: allow-comment
 
 
 def _comment_result(work: Work, pending: m.PendingJudgment, result: Any) -> None:

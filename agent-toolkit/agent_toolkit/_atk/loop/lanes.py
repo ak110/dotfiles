@@ -23,7 +23,7 @@ from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._git import command as git_command
 
-Outcome = tuple[typing.Literal["ok", "failed", "gone", "unconfirmed", "refused"], str]
+Outcome = tuple[typing.Literal["ok", "failed", "gone", "unconfirmed", "refused", "pending"], str]
 _DIRECT_VERBS = ("実装開始", "統合許可")
 # 送信先が受理した（またはその配送IDを受理済みと答えた）配送の種類。これ以外は未配送として再試行する。  # pyfltr: allow-comment
 _DELIVERED = frozenset({"reply_started", "steered", "reply_duplicate"})
@@ -157,6 +157,8 @@ def _launched(found: launches.Launch) -> Outcome:
         return "ok", found.session_id
     if found.state == "failed":
         return "refused", f"担当を起動できない（要求ID {found.request_id}）: {found.detail}"
+    if found.state == "pending":
+        return "pending", f"担当の起動を受け付けた（要求ID {found.request_id}）。次の周期で同じ記録を照会する"
     return (
         "unconfirmed",
         f"担当の起動が確定しない（要求ID {found.request_id}、{found.state}）。別の担当は起動せず、同じ要求の記録を照会する",
@@ -217,11 +219,21 @@ def _send(lane: m.Lane, op: m.SendToLane, session: str) -> Outcome:
 
 
 def _stop(lane: m.Lane, session: str) -> Outcome:
-    """記録した担当と、記録の前に起動された担当を止め、終了か消失を確かめてから成功を返す。  pyfltr: allow-comment"""
+    """記録した担当と、記録の前に起動された担当を止め、終了か消失を確かめてから成功を返す。  pyfltr: allow-comment
+
+    起動中の記録があれば止めずにpendingを返し、次の周期で照会し直す。成否不明で後任の候補も無い記録は、
+    担当の不在を確かめられないのでunconfirmedを返す（WIを返さず上申する）。
+    """
     children.ensure_service(session)
-    workers, undecided = _workers(lane, session)
-    if undecided:
-        return "failed", f"起動の成否が確定しない担当がいる（要求ID {'、'.join(undecided)}）。確定を待ってから止める"
+    workers, pending, unknown = _workers(lane, session)
+    if pending:
+        return "pending", f"起動中の担当がいる（要求ID {'、'.join(pending)}）。起動の確定を待ってから止める"
+    if unknown:
+        return (
+            "unconfirmed",
+            f"起動の成否が不明で担当を特定できない（要求ID {'、'.join(unknown)}）。"
+            "担当の不在を確かめられないためWIを返さない。`atk agents list`で担当を確かめて止めてから回収を再開する",
+        )
     stopped = []
     for worker in workers:
         target = json.dumps({"session_id": worker})
@@ -237,21 +249,27 @@ def _stop(lane: m.Lane, session: str) -> Outcome:
     return "ok", f"担当の終了を確かめた: {'、'.join(stopped) or 'なし'}"
 
 
-def _workers(lane: m.Lane, session: str) -> tuple[list[str], list[str]]:
-    """止める担当。記録した担当、その後任の引き継ぎの記録、記録前の新規起動の記録から集める。  pyfltr: allow-comment"""
+def _workers(lane: m.Lane, session: str) -> tuple[list[str], list[str], list[str]]:
+    """止める担当と、起動中・成否不明の要求ID。  pyfltr: allow-comment
+
+    担当は記録した担当、その後任の引き継ぎの記録、記録前の新規起動の記録から集める。
+    成否不明（unknown）でも、引き継ぎの記録が後任の候補を持てばその担当を止める対象にする。
+    """
     workers = [lane.session_id] if lane.session_id else []
     records = [launches.status(session, launch_key(lane))]
     if lane.session_id:
         records.append(launches.handoff_status(session, lane.session_id))
-    undecided = []
+    pending, unknown = [], []
     for record in records:
+        found = record.session_id if record.state == "started" else record.candidate
         if record.state == "pending":
-            record = launches.settle(record, session)
-        if record.state == "started" and record.session_id and record.session_id not in workers:
-            workers.append(record.session_id)
-        elif record.state == "pending":
-            undecided.append(record.request_id)
-    return workers, undecided
+            pending.append(record.request_id)
+        elif found is not None:
+            if found not in workers:
+                workers.append(found)
+        elif record.state == "unknown":
+            unknown.append(record.request_id)
+    return workers, pending, unknown
 
 
 def _finish(lane: m.Lane, op: m.FinishLane, session: str) -> Outcome:

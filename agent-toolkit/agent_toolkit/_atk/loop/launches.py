@@ -3,6 +3,7 @@
 要求IDは呼出元（スケジューラー）の会話IDと起動の鍵（レーンの実体と起動の通し番号、公開の実体と試行回数など）から
 決まるUUID v4である。agents_serverの`start_submit`は要求IDを起動の前に予約し、同じIDでは二度起動しない。
 起動の再試行・回収・打ち切りは`start_status`で同じ記録を照会し、起動の応答を失っても担当を特定する。
+どの関数も記録を1回照会して返し、起動中（pending）の確定を待たない。待つのはスケジューラーの周期である。
 引き継ぎ（`handoff_from`）は、agents_serverが前任ごとに持つ記録（要求ID `handoff-<前任>`）を同じく照会する。
 担当名（label）は表示用で、役割と作業ツリーから決まるため照合に使わない。
 """
@@ -13,7 +14,6 @@ import dataclasses
 import hashlib
 import json
 import pathlib
-import time
 import uuid
 from collections.abc import Callable
 from typing import Any, Literal
@@ -22,18 +22,20 @@ from agent_toolkit._atk.loop import children
 
 State = Literal["not_found", "pending", "started", "failed", "unknown"]
 _STATES: frozenset[str] = frozenset({"not_found", "pending", "started", "failed", "unknown"})
-WAIT_SECONDS = 900.0
-_POLL_SECONDS = 2.0
 
 
 @dataclasses.dataclass(frozen=True)
 class Launch:
-    """起動の記録の状態。startedだけがsession_idを持つ。unknownは受付後にサービスが落ちて成否不明。  pyfltr: allow-comment"""
+    """起動の記録の状態。startedだけがsession_idを持つ。unknownは受付後にサービスが落ちて成否不明。  pyfltr: allow-comment
+
+    candidateは、引き継ぎの記録がpendingかunknownの間に、agents_serverが起動前に記録した後任の会話IDである。
+    """
 
     state: State
     request_id: str
     session_id: str | None = None
     detail: str = ""
+    candidate: str | None = None
 
 
 def request_id(scheduler_id: str, key: str) -> str:
@@ -45,10 +47,8 @@ def status(scheduler_id: str, key: str) -> Launch:
     return _status(scheduler_id, request_id(scheduler_id, key))
 
 
-def ensure(
-    scheduler_id: str, key: str, arguments: Callable[[], dict[str, Any]], directory: pathlib.Path, *, wait: float = WAIT_SECONDS
-) -> Launch:
-    """鍵の起動を1回だけ受け付けさせ、成否の確定を待つ。期限で確定しなければpendingを返す。  pyfltr: allow-comment"""
+def ensure(scheduler_id: str, key: str, arguments: Callable[[], dict[str, Any]], directory: pathlib.Path) -> Launch:
+    """鍵の起動を1回だけ受け付けさせ、その時点の記録を返す。  pyfltr: allow-comment"""
     rid = request_id(scheduler_id, key)
     current = _status(scheduler_id, rid)
     if current.state == "not_found":
@@ -60,14 +60,14 @@ def ensure(
         current = _status(scheduler_id, rid)
         if current.state == "not_found":
             return Launch("failed", rid, detail=f"起動を受け付けなかった: {children.tail(submitted, 400)}")
-    return settle(current, scheduler_id, wait=wait)
+    return current
 
 
 def handoff_status(scheduler_id: str, predecessor: str) -> Launch:
     return _status(scheduler_id, _handoff_id(predecessor))
 
 
-def handoff(scheduler_id: str, predecessor: str, directory: pathlib.Path, *, wait: float = WAIT_SECONDS) -> Launch:
+def handoff(scheduler_id: str, predecessor: str, directory: pathlib.Path) -> Launch:
     """引き継ぎを1回だけ行う。記録が無い時だけ起動し、応答を失っても前任の記録から後任を決める。  pyfltr: allow-comment"""
     rid = _handoff_id(predecessor)
     current = _status(scheduler_id, rid)
@@ -81,15 +81,6 @@ def handoff(scheduler_id: str, predecessor: str, directory: pathlib.Path, *, wai
         current = _status(scheduler_id, rid)
         if current.state == "not_found":
             return Launch("failed", rid, detail=f"引き継げなかった: {children.tail(started, 400)}")
-    return settle(current, scheduler_id, wait=wait)
-
-
-def settle(current: Launch, scheduler_id: str, *, wait: float = WAIT_SECONDS) -> Launch:
-    """受付済みで起動中の記録を、起動か失敗が確定するか期限まで照会する。  pyfltr: allow-comment"""
-    deadline = time.monotonic() + wait
-    while current.state == "pending" and time.monotonic() < deadline:
-        time.sleep(_POLL_SECONDS)
-        current = _status(scheduler_id, current.request_id)
     return current
 
 
@@ -110,5 +101,6 @@ def _parse(rid: str, value: dict[str, Any]) -> Launch:
     if state not in _STATES:
         raise ValueError(f"起動の記録の状態を読めない: {value}")
     session = value.get("session_id") if state == "started" else None
+    candidate = value.get("handoff_candidate") if state in ("pending", "unknown") else None
     detail = "; ".join(str(item) for item in value.get("diagnostics", ())) or str(value.get("next_action", ""))
-    return Launch(state, rid, str(session) if session else None, detail)
+    return Launch(state, rid, str(session) if session else None, detail, str(candidate) if candidate else None)

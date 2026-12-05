@@ -120,7 +120,8 @@ class Work:
             self.update(escalations={k: v for k, v in self.state.escalations.items() if v.lane_id != lane.lane_id})
         moved = lane.model_copy(update={**update, **fields})
         self.put_lane(moved)
-        if is_message(lane.nudge) and lane.nudge is not None and lane.nudge.delivered_to != lane.session_id:
+        dropped = moved.nudge != lane.nudge
+        if dropped and is_message(lane.nudge) and lane.nudge is not None and lane.nudge.delivered_to != lane.session_id:
             self.lane_settled(lane.lane_id, ok=False, detail="相が進んだため伝言を送らなかった", kind="message_lane")
         for pending in [j for j in self.state.judgments.values() if j.lane is not None and j.lane.uid == lane.uid]:
             self.expire(pending)
@@ -158,7 +159,12 @@ class Work:
     def close(self, lane: m.Lane, outcome: str) -> None:
         # 回収は担当の停止を確かめてから資源を片付ける。結果種別は再開や後の打ち切りでも変えない。  # pyfltr: allow-comment
         closing = lane.closing or cast(m.CloseOutcome, outcome)
-        self.move(lane, m.LanePhase.CLOSING, accepted=False, closing=closing)
+        # 統合を確かめた回収は統合の枠を空ける。打ち切りは担当の停止を確かめるまで枠を持つ。  # pyfltr: allow-comment
+        integration = lane.integration and outcome != "adopted"
+        # 一時停止で止めた後に起動された担当がありうるので、回収では停止を確かめ直す。  # pyfltr: allow-comment
+        self.move(
+            lane, m.LanePhase.CLOSING, accepted=False, closing=closing, integration=integration, stopped=False, paused=False
+        )
         self.update(escalations={key: line for key, line in self.state.escalations.items() if line.lane_id != lane.lane_id})
 
     def order(self, lane: m.Lane, verb: str, text: str, *, approved_head: str | None = None) -> None:
@@ -406,20 +412,23 @@ class Work:
     def settle(self) -> None:
         lanes = self.state.lanes.values()
         if self.state.mode == "running":
-            busy = {lane.repo for lane in lanes if lane.phase is m.LanePhase.INTEGRATING}
-            waiting = sorted((lane for lane in lanes if lane.accepted), key=lambda lane: lane.phase_since)
+            # 統合の枠は相でなく許可で数える。上申中も、許可の結果が不明な間は先の担当が統合しうる。  # pyfltr: allow-comment
+            busy = {lane.repo for lane in lanes if lane.integration}
+            # 上申中・一時停止中のレーンには許可を出さない（承認は再開の後の検収の相で使う）。  # pyfltr: allow-comment
+            accepted = (lane for lane in lanes if lane.accepted and lane.phase is m.LanePhase.INTEGRATION_REVIEW)
+            waiting = sorted(accepted, key=lambda lane: lane.phase_since)
             for lane in waiting:
                 if lane.repo not in busy:
                     busy.add(lane.repo)
                     wait = self.now - lane.accepted_at if lane.accepted_at is not None else None
-                    moved = self.move(lane, m.LanePhase.INTEGRATING, accepted=False, integration_wait=wait)
+                    moved = self.move(lane, m.LanePhase.INTEGRATING, accepted=False, integration_wait=wait, integration=True)
                     self.order(moved, "統合許可", "統合を許可する", approved_head=moved.approved_head)
         self.launch_merges()
         self.start_comments()
         publications.start_due(self)
         if (
             self.state.mode == "draining"
-            and not any(lane.phase in (m.LanePhase.INTEGRATING, m.LanePhase.CLOSING) for lane in lanes)
+            and not any(lane.integration or lane.phase is m.LanePhase.CLOSING for lane in lanes)
             and not publications.busy(self.state)
         ):
             self.update(mode="stopped")

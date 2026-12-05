@@ -266,7 +266,13 @@ class Lane(_Strict):
     stopped: bool = pydantic.Field(default=False, description="回収か一時停止の相で担当の停止を確かめた")
     paused: bool = pydantic.Field(default=False, description="ユーザーの一時停止。担当を止めて再開を待つ")
     launches: int = pydantic.Field(default=0, description="結果を記録した新規起動の数。次の起動の要求IDの鍵になる")
-    launch_unconfirmed: bool = pydantic.Field(default=False, description="起動の成否が確定せず上申した")
+    launch_unconfirmed: bool = pydantic.Field(default=False, description="起動の成否か止める担当が確定せず上申した")
+    launch_pending_since: float | None = pydantic.Field(
+        default=None, description="起動中（pending）の記録を最初に見た時刻。周期ごとに照会し、期限を超えたら上申する"
+    )
+    integration: bool = pydantic.Field(
+        default=False, description="統合許可を出した。統合の完了か担当の停止の確認まで、同じリポジトリの統合の枠を占める"
+    )
     attempts: int = 0
     last_report: LaneReport | None = None
     accepted: bool = False
@@ -808,7 +814,8 @@ class LaneOpFinished(_Strict):
     """レーンの操作の結果。  pyfltr: allow-comment
 
     goneは担当が消えていた、unconfirmedは配送か起動の成否が確定しない、refusedは起動を受け付けなかったと記録で
-    確かめた（同じ要求は二度と通らないので、次は新しい要求にする）ことを表す。
+    確かめた（同じ要求は二度と通らないので、次は新しい要求にする）、pendingは起動中の記録があり次の周期で照会し直す
+    ことを表す。
     """
 
     kind: Literal["lane_op"] = "lane_op"
@@ -816,7 +823,7 @@ class LaneOpFinished(_Strict):
     lane_uid: str
     generation: int
     op: str
-    outcome: Literal["ok", "failed", "gone", "unconfirmed", "refused"]
+    outcome: Literal["ok", "failed", "gone", "unconfirmed", "refused", "pending"]
     detail: str = ""
 
 

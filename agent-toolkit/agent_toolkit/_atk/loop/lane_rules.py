@@ -10,6 +10,7 @@ from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop.work import RECENT, Work, is_message
 
 ATTEMPTS = 2
+LAUNCH_WAIT_SECONDS = 900.0
 
 
 def _target(lane: m.Lane) -> dict[str, Any]:
@@ -63,7 +64,11 @@ def lane_op_finished(work: Work, body: m.LaneOpFinished) -> None:
         # 担当が消えていた。終了の事実として持ち、次の周期で後任を起動する。  # pyfltr: allow-comment
         work.put_lane(lane.model_copy(update={"session_ended": True}))
         return
-    if body.outcome == "unconfirmed" and isinstance(op, (m.SendToLane, m.StartWorker)):
+    if body.outcome == "pending" and isinstance(op, (m.StartWorker, m.StopWorker)):
+        _pending(work, lane, op, body.detail)
+        return
+    lane = lane.model_copy(update={"launch_pending_since": None})
+    if body.outcome == "unconfirmed" and isinstance(op, (m.SendToLane, m.StartWorker, m.StopWorker)):
         _unconfirmed(work, lane, op, body.detail)
         return
     if body.outcome == "refused" and isinstance(op, m.StartWorker):
@@ -75,7 +80,17 @@ def lane_op_finished(work: Work, body: m.LaneOpFinished) -> None:
         work.stall(lane, f"{op.kind}_failed", body.detail or op.kind)
 
 
-def _unconfirmed(work: Work, lane: m.Lane, op: m.SendToLane | m.StartWorker, detail: str) -> None:
+def _pending(work: Work, lane: m.Lane, op: m.StartWorker | m.StopWorker, detail: str) -> None:
+    """起動中の記録がある。周期へ戻って次に照会し、期限を超えたら成否不明として上申する。  pyfltr: allow-comment"""
+    since = lane.launch_pending_since
+    if since is None:
+        work.put_lane(lane.model_copy(update={"launch_pending_since": work.now}))
+    elif work.now - since > LAUNCH_WAIT_SECONDS:
+        waited = f"{int(work.now - since)}秒たっても起動が確定しない: {detail}"
+        _unconfirmed(work, lane.model_copy(update={"launch_pending_since": None}), op, waited)
+
+
+def _unconfirmed(work: Work, lane: m.Lane, op: m.SendToLane | m.StartWorker | m.StopWorker, detail: str) -> None:
     """配送か起動の成否が確定しない。成功にも再送にもせず上申し、同じ記録の照会で解けるまで持ち越す。  pyfltr: allow-comment
 
     判断は証拠を作れないので、再開の後の照会でも確定しなければユーザーへ上申する（判断の繰り返しを起こさない）。
@@ -120,10 +135,12 @@ def _lane_op_ok(work: Work, lane: m.Lane, op: m.LaneOp, detail: str) -> None:
                 "nudge": nudge,
                 "launches": lane.launches + 1,
                 "launch_unconfirmed": False,
+                "stopped": False,
             }
         )
         if lane.phase is m.LanePhase.LAUNCHING:
-            work.move(started, m.LanePhase.PLANNING)
+            planning = work.move(started, m.LanePhase.PLANNING)
+            _early_report(work, planning, lane.last_report)
         else:
             work.put_lane(started)
         work.lane_settled(lane.lane_id, ok=True, detail=f"{lane.lane_id}の担当を起動した", kind="resume_lane")
@@ -134,7 +151,9 @@ def _lane_op_ok(work: Work, lane: m.Lane, op: m.LaneOp, detail: str) -> None:
         kind = "message_lane" if is_message(op.order) else "resume_lane"
         work.lane_settled(lane.lane_id, ok=True, detail=f"{lane.lane_id}の担当へ{op.order.verb}を届けた", kind=kind)
     elif isinstance(op, m.StopWorker):
-        work.put_lane(lane.model_copy(update={"stopped": True}))
+        # 回収の停止は統合の枠を空ける。一時停止は再開で同じ許可を後任へ届けるので枠を持つ。  # pyfltr: allow-comment
+        integration = lane.integration and lane.phase is not m.LanePhase.CLOSING
+        work.put_lane(lane.model_copy(update={"stopped": True, "integration": integration, "launch_unconfirmed": False}))
     else:
         closed = m.ClosedLane(
             lane_id=lane.lane_id,
@@ -159,6 +178,18 @@ def _lane_op_ok(work: Work, lane: m.Lane, op: m.LaneOp, detail: str) -> None:
         done = "資源を回収した" if op.outcome == "adopted" else "WIを受付へ戻した（成果を残すため資源は保持）"
         work.lane_settled(lane.lane_id, ok=True, detail=f"{lane.lane_id}の担当を止め、{done}")
         work.maybe_select()
+
+
+def _early_report(work: Work, lane: m.Lane, report: m.LaneReport | None) -> None:
+    """起動の結果を記録する前に担当が出した報告を、計画の相の報告として適用する。  pyfltr: allow-comment"""
+    if report is None:
+        return
+    if report.phase == "plan_ready":
+        work.accept(work.move(lane, m.LanePhase.PLAN_REVIEW, last_report=report), "plan", None)
+    elif report.phase == "blocked":
+        blocker = report.blocker
+        held = lane.model_copy(update={"last_report": report})
+        work.stall(held, blocker.kind if blocker else "blocked", blocker.detail if blocker else report.summary)
 
 
 def lane_released(work: Work, body: m.LaneReleased) -> None:
