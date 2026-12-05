@@ -91,13 +91,16 @@ def usage_basis_is_current(basis: dict[str, typing.Any]) -> bool:
         return False
 
 
-def _record_process_use(process: psutil.Process, reason: str, *, record: Path | None = None) -> bool:
+def _record_process_use(
+    process: psutil.Process, reason: str, *, record: Path | None = None, legacy_created: float | None = None
+) -> bool:
     created_at = process.create_time()
     _usage_details.set(f"{reason}: pid={process.pid}, created_at={created_at}")
     _usage_basis.set(
         {
             "pid": process.pid,
             "created_at": created_at,
+            "confirmed": legacy_created is None or legacy_created == created_at,
             "start_id": process_identity.start_id(process),
             "leases": _metadata_signature(_directory()),
             "record": str(record) if record is not None else None,
@@ -298,7 +301,8 @@ def plugin_root_in_use(area: Path) -> bool:
                     psutil.STATUS_ZOMBIE,
                     psutil.STATUS_DEAD,
                 ):
-                    return _record_process_use(process, "領域別lease", record=path)
+                    legacy_created = record["created_at"] if record.get("start_id") is None else None
+                    return _record_process_use(process, "領域別lease", record=path, legacy_created=legacy_created)
             except psutil.NoSuchProcess:
                 pass
             path.unlink()

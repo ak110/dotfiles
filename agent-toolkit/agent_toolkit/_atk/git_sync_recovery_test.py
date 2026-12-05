@@ -22,6 +22,8 @@ from agent_toolkit._testing.git_sync_support import (  # noqa: F401  # pylint: d
     _remote_sync_fixture,
 )
 
+_HISTORY_REJECTION = " ! [rejected] main -> main (fetch first)\n"
+
 
 def _init_diverged_mq_repos(
     tmp_path: pathlib.Path, *, filename: str = "20260831-101752-001.md"
@@ -90,7 +92,7 @@ def test_push_pending_defers_diverged_history_when_worktree_is_dirty(
         del cwd
         calls.append(args)
         if args == ["push"]:
-            raise subprocess.CalledProcessError(1, ["git", *args])
+            raise subprocess.CalledProcessError(1, ["git", *args], stderr=_HISTORY_REJECTION)
         if args == ["merge-base", "--is-ancestor", "HEAD", "@{u}"]:
             raise subprocess.CalledProcessError(1, ["git", *args])
         if args == ["merge-base", "--is-ancestor", "@{u}", "HEAD"]:
@@ -115,7 +117,8 @@ def test_push_pending_defers_diverged_history_when_worktree_is_dirty(
     stderr = capsys.readouterr().err
     assert "Git履歴が分岐している" in stderr
     lines = stderr.splitlines()
-    assert lines[0].startswith(f"警告: {_atk_git_sync.PUSH_DEFERRED_MESSAGE}")
+    assert lines[0] == _HISTORY_REJECTION.rstrip()
+    assert lines[1].startswith(f"警告: {_atk_git_sync.PUSH_DEFERRED_MESSAGE}")
     assert "ローカルのみ1件、upstreamのみ1件" in stderr
     assert "未push commit: 1件" in stderr
     assert "失敗: " not in stderr
@@ -196,7 +199,7 @@ def test_push_suppresses_output_of_recovered_first_push(
                 1,
                 ["git", *args],
                 output="rejected stdout\n",
-                stderr="rejected stderr\n",
+                stderr=_HISTORY_REJECTION,
             )
         if args == ["merge-base", "--is-ancestor", "@{u}", "HEAD"]:
             raise subprocess.CalledProcessError(1, ["git", *args])
@@ -205,7 +208,7 @@ def test_push_suppresses_output_of_recovered_first_push(
         _atk_git_sync.push_pending_commits(repo, run_git=run_git)
 
     assert calls[0] == (["push"], False)
-    assert calls[-2:] == [(["merge", "--ff-only", "@{u}"], True), (["push"], True)]
+    assert calls[-2:] == [(["merge", "--ff-only", "@{u}"], True), (["push"], False)]
     assert capsys.readouterr().err == ""
 
 

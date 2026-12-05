@@ -552,13 +552,13 @@ def test_overlong_shell_text_only_recovers_when_body_position_is_known(tmp_path,
         cmdline=lambda: ["bash", *shell_arguments, body],
     )
     monkeypatch.setattr(lane.psutil, "process_iter", lambda _attrs: iter((process,)))
-    unresolved: list[int] = []
+    unresolved: list[tuple[int, _lane_activity.Uncertainty]] = []
     observations = list(_lane_activity._external_process_paths(unresolved=unresolved))  # pylint: disable=protected-access
     expected = [(prefix, "外部プロセスが使用中: pid=12345")]
     if classified:
         expected.append((prefix, "外部プロセスが資源を参照中: pid=12345"))
     assert observations == expected
-    assert unresolved == ([] if classified else [12345])
+    assert unresolved == ([] if classified else [(12345, _lane_activity.Uncertainty.PATH)])
 
 
 def test_process_activity_resolves_registered_roots_once_per_scan(

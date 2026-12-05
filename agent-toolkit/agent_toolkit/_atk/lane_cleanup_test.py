@@ -43,6 +43,8 @@ def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_lane_orphan_cleanup_keeps_registered_trials(tmp_path, monkeypatch, capsys, branch):
     # 自動掃引と明示回収は同じ掃引ロックを使う。  # pyfltr: allow-comment
     monkeypatch.setattr(auto_sweep, "schedule", lambda _now: None)
+    # 試行の走査は共用ホストの無関係なプロセスを見ない。実OS走査はtrial_worktree_testが検証する。  # pyfltr: allow-comment
+    monkeypatch.setattr(lane_activity, "_external_process_paths", lambda **_kwargs: iter(()))
     repo, _selected, _registered = _create(tmp_path, monkeypatch, capsys)
     _published_main(repo)
     path = managed_temp.create_managed_temp("protected-trial") / "worktree"

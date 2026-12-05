@@ -108,6 +108,11 @@ def timeout_scope(seconds: float) -> Generator[None]:
         _DEADLINE.reset(token)
 
 
+def remaining_timeout() -> float | None:
+    deadline = _DEADLINE.get()
+    return None if deadline is None else max(0.0, deadline - time.monotonic())
+
+
 def command_line(args: Sequence[str]) -> list[str]:
     return ["git", *args]
 
