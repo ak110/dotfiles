@@ -7245,11 +7245,6 @@
     "原因分析表を持たない旧調査表を読み取り互換で受理する。": 1,
     "旧二ファイル計画に残るレビューIDと系統名を読み取り互換で受理する。": 1
   },
-  "agent-toolkit/agent_toolkit/_plan/structure/plan_check_bom_test.py": {
-    "Pythonの起動に必要なPATHを戻し、設定・保存先は隔離したまま公開CLIへ渡す。": 1,
-    "公開plan-checkの由来通知がWI本文のBOMの有無によらず同じになることを検証する。": 1,
-    "実際のrun-scriptの引数解決から通知・終了コードまでをBOM有無で比較する。": 1
-  },
   "agent-toolkit/agent_toolkit/_plan/structure/references.py": {
     "private-notesの履歴で`name`を削除した最新のcommitの短縮OIDと削除前のパスを返す。 削除の記録は登録（追加）の後にしか存在しないため、登録済みだったことの根拠になる。 Git作業ツリーでない、または照会に失敗した場合は`None`を返し、呼出側は現在の配置だけで判定する。": 1,
     "移管先はユーザーが別環境へ移すために削除することがある。登録の記録が履歴にあれば引受済みとして受理する。": 1
