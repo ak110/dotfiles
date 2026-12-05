@@ -79,7 +79,7 @@
   "agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_launcher_check_dependencies_exits_silently": 4.457,
   "agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_launcher_preserves_signal_exit_status[SIGINT]": 19.204,
   "agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_launcher_preserves_signal_exit_status[SIGTERM]": 8.129,
-  "agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_launcher_reclaims_service_after_test_failure[before-capture]": 8.213,
+  "agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_launcher_reclaims_service_after_test_failure": 8.213,
   "agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_launcher_records_server_kill": 14.627,
   "agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_launcher_records_stdin_close_exit": 7.461,
   "agent-toolkit/agent_toolkit/_agents_server/service_context_test.py::test_monitor_keeps_saving_state_while_migration_check_fails": 2.024,
