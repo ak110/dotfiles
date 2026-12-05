@@ -2,10 +2,15 @@
 
 import io
 import logging
+import time
 
 import pytest
 
 from agent_toolkit._agents_server import configured_model, state
+from agent_toolkit._atk import claude_connection, usage_refresh
+from agent_toolkit._common import usage_settings
+
+pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 @pytest.mark.asyncio
@@ -29,3 +34,64 @@ async def test_config_resolution_failure_keeps_limit_path_and_reports_next_actio
     assert "候補の書式が不正" in message
     assert "atk config get chores_model" in message and "修正してください" in message
     assert session.model == "before" and session.error is None
+
+
+def _record_codex_reserve(percent: float) -> None:
+    now = time.time()
+    usage_refresh.record_codex(
+        {
+            "rateLimits": {
+                "limitId": "codex",
+                "planType": "promax",
+                "secondary": {"usedPercent": percent, "windowDurationMins": 10080, "resetsAt": int(now) + 86400},
+            }
+        },
+        account="reserve-test",
+        contract="promax",
+        observed_at=now,
+    )
+
+
+def _record_claude_five_hour(percent: float) -> None:
+    now = int(time.time())
+    usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max"})
+    usage_refresh.record_claude_report(
+        {
+            "rate_limits": {
+                "limits": [
+                    {"kind": "session", "percent": percent, "resets_at": now + 3600},
+                    {"kind": "weekly_all", "percent": 20.0, "resets_at": now + 2 * 86400},
+                ]
+            }
+        },
+        contract="max",
+    )
+
+
+@pytest.mark.parametrize(
+    ("stage", "codex_percent", "claude_five_hour", "engine", "model", "changed"),
+    [
+        ("codex:gpt-test/medium,claude:opus/medium", 100.0, 10.0, "claude", "opus", False),
+        ("claude:opus/medium,codex:gpt-test/medium", 10.0, 100.0, "claude", "opus", False),
+        ("codex:gpt-test/medium,claude:opus/medium", 100.0, 10.0, "codex", "gpt-test", False),
+        ("codex:gpt-test/medium,claude:opus/medium", 10.0, 10.0, "claude", "opus", True),
+        ("claude:after/medium,codex:gpt-test/medium", 10.0, 100.0, "claude", "before", True),
+    ],
+)
+@pytest.mark.asyncio
+async def test_limit_hands_off_only_to_a_candidate_that_can_start_first(
+    monkeypatch, tmp_path, stage, codex_percent, claude_five_hour, engine, model, changed
+):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", stage)
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda *_args, **_kwargs: claude_connection.Candidates((claude_connection.Connection("subscription"),)),
+    )
+    _record_codex_reserve(codex_percent)
+    _record_claude_five_hour(claude_five_hour)
+    session = state.SessionState("limited", str(tmp_path), engine=engine, model=model, model_type="review")
+
+    error = await configured_model.changed_model_error(session)
+
+    assert (error is not None and error["configuredModelChanged"] is True) is changed

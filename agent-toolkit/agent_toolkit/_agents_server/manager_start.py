@@ -70,6 +70,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.plugin_roots import PluginRootError
+lazy from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 lazy from agent_toolkit._agents_server.codex_start import CodexQuotaUnavailable
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
@@ -332,7 +333,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             passes = [("all", candidates)]
         else:
             payg_candidates = await run_file_operation(_payg_pass_candidates, candidates, model_type)
-            passes = [("exclude", candidates)]
+            passes = [("exclude", [candidate for candidate in candidates if candidate not in excluded])]
             if payg_candidates:
                 passes.append(("only", payg_candidates))
         if last_candidate in candidates:
@@ -340,6 +341,24 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             fallback = [(mode, [candidate for candidate in batch if candidate == last_candidate]) for mode, batch in passes]
             passes = [(mode, batch) for mode, batch in others + fallback if batch]
         permanent_excluded: set[ModelCandidate] = set()
+        unavailable_candidate: ModelCandidate | None = None
+
+        async def release_unavailable(*, successor_started: bool = False) -> None:
+            nonlocal unavailable_response, unavailable_session, unavailable_candidate
+            if unavailable_session is not None and unavailable_candidate is not None:
+                excluded_session_ids[unavailable_candidate] = unavailable_session.session_id
+                try:
+                    await self._abandon_unavailable_session(unavailable_session)
+                except ResourceReleaseError as error:
+                    if not successor_started:
+                        raise
+                    _LOG.warning(
+                        "start_unavailable_release_failed session_id=%s successor_started=true error=%s",
+                        unavailable_session.session_id,
+                        error,
+                    )
+            unavailable_response, unavailable_session, unavailable_candidate = None, None, None
+
         for pass_index, (payg_mode, pass_candidates) in enumerate(passes):
             pass_excluded = set(permanent_excluded) if payg_mode == "only" else set(excluded)
             with _config_resolution.payg_mode_scope(payg_mode):
@@ -441,12 +460,15 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                         pass_excluded.add(candidate)
                         if isinstance(exc, ActionableError):
                             candidate_actions[candidate] = exc.next_action
-                        unavailable_response = None
-                        unavailable_session = None
+                        if unavailable_session is not None:
+                            await release_unavailable()
+                            if record_released := HANDOFF_CANDIDATE.get():
+                                await record_released(None)
                         _LOG.warning(
                             "cli_start_failed engine=%s model_type=%s model=%s reason=%s", engine, model_type, model, reason
                         )
                         continue
+                    await release_unavailable(successor_started=True)
                     if connection_limit.current() is not None:
                         await run_file_operation(
                             connection_limit.bind_session,
@@ -558,7 +580,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                         )
                         response["label"] = session.label
                         return response
-                    unavailable_response, unavailable_session = response, session
+                    unavailable_response, unavailable_session, unavailable_candidate = response, session, candidate
                     excluded[candidate] = unavailable_reason
                     pass_excluded.add(candidate)
                     if (
@@ -569,11 +591,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                         read_origin = getattr(self._backend(engine), "session_quota_origin", None)
                         if callable(read_origin) and isinstance(origin := read_origin(session), dict):
                             preferred_codex_quota = origin
-                    if has_more:
-                        excluded_session_ids[candidate] = session.session_id
-                        await self._abandon_unavailable_session(session)
-                        if record_candidate is not None:
-                            await record_candidate(None)
         if unavailable_response is not None:
             assert unavailable_session is not None
             unavailable_response["excluded_candidates"] = excluded_candidate_payload(excluded, excluded_session_ids)
