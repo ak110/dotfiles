@@ -19,6 +19,7 @@ from typing import Any, NamedTuple
 
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
+from agent_toolkit._atk.managed_temp import resources as managed_temp_resources
 from agent_toolkit._common import mcp_environment, next_action, plugin_environment, private_directory
 
 from pytools._internal import common
@@ -39,9 +40,10 @@ HOOKS_TARGET = Path("agent-toolkit/hooks/hooks.codex.json")
 CODEX_PLUGIN_ROOT_TARGET = Path("agent-toolkit-codex")
 LOCAL_MARKETPLACE = ".local-plugin-marketplace"
 LOCAL_RELEASES = Path("releases")
-# 置き換えた配布物を使い続ける会話のため、置き換えから回収までこの期間を空ける。  pyfltr: allow-comment
+# 置き換えた配布物を使い続ける会話のため、切り替えから回収まで少なくともこの期間を空ける。  pyfltr: allow-comment
 LOCAL_RELEASE_RETENTION = datetime.timedelta(days=7)
 _LEGACY_LOCAL_ROOTS = (Path("agent-toolkit"), Path("agent-basics"), CODEX_PLUGIN_ROOT_TARGET)
+_RETIREMENTS = Path("retired-releases.json")
 _LOCAL_CATALOGS = (MARKETPLACE_TARGET, MARKETPLACE_SOURCE)
 DEVELOPMENT_MARKETPLACE_SUFFIX = "-development"
 OPTIONAL_TARGETS = frozenset((MCP_CODEX_TARGET, AGENT_MCP_TARGET, HOOKS_TARGET))
@@ -687,7 +689,8 @@ def _publish_local_release(root: Path, outputs: dict[Path, tuple[bytes, int]]) -
     Claude Codeはdirectory型marketplaceのpluginをcacheへ複製せず、sourceのディレクトリからhookとMCPを起動する。
     公開済みのディレクトリを書き換えると、更新の途中で起動したhookが新旧の混ざったモジュールを読む。
     そのため完成した配布物を別名で用意してから、1ファイルのmarketplace記述を原子的に置き換えて切り替える。
-    起動中の会話が参照する旧ディレクトリは置き換えから`LOCAL_RELEASE_RETENTION`の間は残す。pyfltr: allow-comment
+    起動中の会話は開始時の参照先を使い続けるため、旧版は切り替えの完了を記録し、
+    `LOCAL_RELEASE_RETENTION`を過ぎて参照するプロセスが無くなるまで残す。pyfltr: allow-comment
     """
     local = root / LOCAL_MARKETPLACE
     files = {path: item for path, item in outputs.items() if path not in _LOCAL_CATALOGS}
@@ -710,8 +713,9 @@ def _publish_local_release(root: Path, outputs: dict[Path, tuple[bytes, int]]) -
         if not common.atomic_write_bytes(target, content, mode=mode, tag="local plugin marketplace"):
             raise OSError(f"ローカル導入用marketplaceの書き込みに失敗: {path}")
         changed = True
-    if changed:
-        os.utime(release)
+    if previous != release:
+        retired = [previous] if previous is not None else [local / path for path in _LEGACY_LOCAL_ROOTS]
+        _record_retirement(local, release, [path for path in retired if path.exists()])
     _remove_expired_releases(local, release)
     return changed
 
@@ -785,39 +789,79 @@ def _point_catalog(path: Path, content: bytes, release_id: str) -> bytes:
     return (json.dumps(catalog, ensure_ascii=False, indent=2) + "\n").encode()
 
 
-def _remove_expired_releases(local: Path, current: Path) -> None:
+def _retirements(local: Path) -> dict[str, float]:
+    try:
+        record = json.loads((local / _RETIREMENTS).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return {}
+    if not isinstance(record, dict):
+        return {}
+    return {
+        name: retired_at
+        for name, retired_at in record.items()
+        if isinstance(retired_at, (int, float))
+        and not isinstance(retired_at, bool)
+        and (Path(name) in _LEGACY_LOCAL_ROOTS or (len(Path(name).parts) == 2 and Path(name).parent == LOCAL_RELEASES))
+    }
+
+
+def _save_retirements(local: Path, record: dict[str, float]) -> None:
+    content = (json.dumps(record, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
+    if not common.atomic_write_bytes(local / _RETIREMENTS, content, mode=0o644, tag="local plugin retirements"):
+        raise OSError(f"旧版の退役記録の書き込みに失敗: {local / _RETIREMENTS}")
+
+
+def _record_retirement(local: Path, current: Path, retired: list[Path]) -> None:
+    record = _retirements(local)
+    record.pop(current.relative_to(local).as_posix(), None)
     now = time.time()
-    retention = LOCAL_RELEASE_RETENTION.total_seconds()
+    for path in retired:
+        record[path.relative_to(local).as_posix()] = now
+    _save_retirements(local, record)
+
+
+def _remove_expired_releases(local: Path, current: Path) -> None:
+    """退役の記録から保持期間を過ぎ、参照するプロセスも無い旧版だけを回収する。pyfltr: allow-comment"""
+    now = time.time()
     releases = local / LOCAL_RELEASES
-    published: list[tuple[float, Path]] = []
     for path in releases.iterdir():
         try:
             modified = path.stat().st_mtime
         except OSError:
             continue
-        if path.name.startswith((".staging-", ".trash-")):
-            if now - modified >= datetime.timedelta(days=1).total_seconds():
-                _discard(path, releases)
-        elif path.is_dir():
-            published.append((modified, path))
-    for modified, path in published:
-        superseded = [later for later, _path in published if later > modified]
-        if path != current and superseded and now - min(superseded) >= retention:
+        if path.name.startswith((".staging-", ".trash-")) and now - modified >= datetime.timedelta(days=1).total_seconds():
             _discard(path, releases)
-    legacy = [local / path for path in _LEGACY_LOCAL_ROOTS if (local / path).exists()]
-    if legacy and now - min(modified for modified, _path in published) >= retention:
-        for path in legacy:
-            _discard(path, releases)
+    record = _retirements(local)
+    expired = [
+        name
+        for name, retired_at in record.items()
+        if local / name != current and now - retired_at >= LOCAL_RELEASE_RETENTION.total_seconds()
+    ]
+    if not expired:
+        return
+    references = managed_temp_resources.process_references()
+    for name in expired:
+        path = local / name
+        if path.exists() and (references is None or _referenced(path, references) or not _discard(path, releases)):
+            continue
+        del record[name]
+    _save_retirements(local, record)
 
 
-def _discard(path: Path, releases: Path) -> None:
+def _referenced(path: Path, references: list[Path]) -> bool:
+    areas = {Path(os.path.normcase(path.absolute())), Path(os.path.normcase(path.resolve()))}
+    return any(Path(os.path.normcase(reference)).is_relative_to(area) for reference in references for area in areas)
+
+
+def _discard(path: Path, releases: Path) -> bool:
     # Windowsで使用中の配布物は改名できないため、次の回収まで残す。  pyfltr: allow-comment
     trash = releases / f".trash-{path.name}-{os.getpid()}-{time.monotonic_ns()}"
     try:
         path.rename(trash)
     except OSError:
-        return
+        return False
     shutil.rmtree(trash, ignore_errors=True)
+    return True
 
 
 def repo_root() -> Path:

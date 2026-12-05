@@ -5,6 +5,8 @@
 
 import json
 import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -154,32 +156,74 @@ def test_published_release_is_never_rewritten(manifest_root: Path) -> None:
 
 
 @pytest.mark.windows
-def test_replaced_releases_are_kept_for_retention_period(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_replaced_release_is_collected_only_after_retention_and_use(
+    manifest_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     local = manifest_root / subject.LOCAL_MARKETPLACE
-    legacy = local / "agent-toolkit/agent_toolkit/hook.py"
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text("# 旧形式の配布物\n", encoding="utf-8")
-    assert subject.sync(manifest_root, for_install=True)
-    first = _release(manifest_root)
+    legacy = local / "agent-toolkit"
+    (legacy / "agent_toolkit").mkdir(parents=True)
+    (legacy / "agent_toolkit/hook.py").write_text("# 旧形式の配布物\n", encoding="utf-8")
+    retention = subject.LOCAL_RELEASE_RETENTION.total_seconds()
+    switched = time.time()
+    first = _publish_at(manifest_root, monkeypatch, switched)
     (manifest_root / "agent-toolkit/marker.txt").write_text("更新後\n", encoding="utf-8")
-    assert subject.sync(manifest_root, for_install=True)
-    second = _release(manifest_root)
+    second = _publish_at(manifest_root, monkeypatch, switched)
     staging = second.parent / ".staging-interrupted"
     staging.mkdir()
-    replaced_at = second.stat().st_mtime
-    retention = subject.LOCAL_RELEASE_RETENTION.total_seconds()
 
-    monkeypatch.setattr(subject.time, "time", lambda: replaced_at + retention - 60)
-    assert not subject.sync(manifest_root, for_install=True)
-    assert first.is_dir() and legacy.is_file()
+    assert _publish_at(manifest_root, monkeypatch, switched + retention - 60) == second
+    assert first.is_dir() and legacy.is_dir()
     assert not staging.exists()
 
-    monkeypatch.setattr(subject.time, "time", lambda: replaced_at + retention + 60)
-    assert not subject.sync(manifest_root, for_install=True)
-    assert not first.exists()
-    assert not (local / "agent-toolkit").exists()
-    assert [path.name for path in second.parent.iterdir()] == [second.name]
+    expired = switched + retention + 60
+    # 会話のMCPサーバーと同じく、配布先のパスを起動引数に持つプロセスを置く。  pyfltr: allow-comment
+    user = subprocess.Popen(  # noqa: S603
+        [sys.executable, "-c", "import sys; sys.stdin.read()", str(first / "agent-toolkit"), str(legacy)],
+        stdin=subprocess.PIPE,
+    )
+    try:
+        _publish_at(manifest_root, monkeypatch, expired)
+        assert first.is_dir() and legacy.is_dir()
+    finally:
+        assert user.stdin is not None
+        user.stdin.close()
+        user.wait(timeout=30)
+    with monkeypatch.context() as patch:
+        patch.setattr(subject.managed_temp_resources, "process_references", lambda: None)
+        _publish_at(manifest_root, monkeypatch, expired)
+    assert first.is_dir() and legacy.is_dir()
+
+    _publish_at(manifest_root, monkeypatch, expired)
+    assert not first.exists() and not legacy.exists()
+    assert sorted(path.name for path in second.parent.iterdir()) == [second.name]
     assert _release(manifest_root) == second
+
+
+def test_release_without_retirement_record_is_never_collected(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    retention = subject.LOCAL_RELEASE_RETENTION.total_seconds()
+    started = time.time()
+    first = _publish_at(manifest_root, monkeypatch, started)
+    (manifest_root / "agent-toolkit/marker.txt").write_text("中断した更新\n", encoding="utf-8")
+    with monkeypatch.context() as patch:
+        patch.setattr(subject.common, "atomic_write_bytes", lambda *_args, **_kwargs: False)
+        with pytest.raises(OSError, match="marketplace"):
+            subject.sync(manifest_root, for_install=True)
+    assert _release(manifest_root) == first
+    (unpublished,) = (path for path in first.parent.iterdir() if path != first)
+
+    (manifest_root / "agent-toolkit/marker.txt").write_text("再開した更新\n", encoding="utf-8")
+    switched = started + retention + 120
+    third = _publish_at(manifest_root, monkeypatch, switched)
+    assert first.is_dir() and unpublished.is_dir()
+
+    assert _publish_at(manifest_root, monkeypatch, switched + retention + 60) == third
+    assert not first.exists() and unpublished.is_dir()
+
+
+def _publish_at(root: Path, monkeypatch: pytest.MonkeyPatch, moment: float) -> Path:
+    monkeypatch.setattr(subject.time, "time", lambda: moment)
+    subject.sync(root, for_install=True)
+    return _release(root)
 
 
 def _release(root: Path) -> Path:
