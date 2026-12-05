@@ -400,41 +400,20 @@ def test_process_loop_child_exit_leaves_cleanup_to_repository_owner(
     assert repo.is_dir() and selected.is_file()
 
 
+@pytest.mark.parametrize("location", ["target-root", "target-direct", "nested-worktree"])
 @pytest.mark.cpu_limit(
-    2.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.901秒。"
+    2.0,
+    reason="レーンのworktreeの外（統合先・その直下・入れ子のworktree）をcwdに持つ担当で統合を止めない代表3条件。",
 )
-def test_integrate_ignores_session_in_nested_lane_worktree(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_integrate_ignores_session_outside_the_lane_worktree(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], location: str
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
-    nested = repo / ".claude/worktrees/other"
-    git_repository.run_git(repo, "worktree", "add", "-b", "other", str(nested))
-    session_registry.publish("other-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(nested))
-    handoff = tmp_path / "handoff.md"
-    handoff.touch()
-    manifest = tmp_path / "integration.json"
-    manifest.write_text(
-        json.dumps({"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}]}),
-        encoding="utf-8",
-    )
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, record["initial_head"]))
-    assert code == 0 and result["phase"] == "finalized", stderr
-
-
-@pytest.mark.parametrize("relative", [".", "direct"])
-@pytest.mark.cpu_limit(
-    1.5,
-    reason=("統合先/子dirをcwdに持つ担当で統合を止めない代表2条件。同じ最小実境界群の所有CPU観測を基準に、通常上限と分ける。"),
-)
-def test_integrate_ignores_session_in_target_outside_nested_worktree(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], relative: str
-) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
-    session_registry.publish("target-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(repo / relative))
-    handoff = tmp_path / "handoff.md"
-    handoff.touch()
+    cwd = {"target-root": repo, "target-direct": repo / "direct"}.get(location, repo / ".claude/worktrees/other")
+    if location == "nested-worktree":
+        git_repository.run_git(repo, "worktree", "add", "-b", "other", str(cwd))
+    session_registry.publish("other-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(cwd))
     manifest = tmp_path / "integration.json"
     manifest.write_text(
         json.dumps({"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}]}),
