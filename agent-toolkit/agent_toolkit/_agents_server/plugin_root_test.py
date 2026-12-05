@@ -9,7 +9,7 @@ import typing
 
 import pytest
 
-from agent_toolkit._agents_server import plugin_root
+from agent_toolkit._agents_server import plugin_root, service_forward
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import plugin_environment, plugin_root_leases, state_paths
 
@@ -203,3 +203,35 @@ def test_lease_keeps_expired_shared_root_until_its_process_releases_it(tmp_path)
     plugin_root_leases.release_plugin_root_use(root.parent)
     managed_temp.sweep_managed_temp(now=future + datetime.timedelta(days=2))
     assert not root.parent.exists()
+
+
+def test_service_start_reservation_keeps_shared_root_until_the_child_registers(tmp_path, monkeypatch):
+    root = plugin_root.resolve_stable_plugin_root(_source(tmp_path), independent=True)
+    plugin_root_leases.release_plugin_root_use(root.parent)
+
+    class ElevatedChild:
+        pid = 123
+
+        def cmdline(self):
+            raise plugin_root_leases.psutil.AccessDenied(self.pid)
+
+        def username(self):
+            raise plugin_root_leases.psutil.AccessDenied(self.pid)
+
+        def status(self):
+            return plugin_root_leases.psutil.STATUS_RUNNING
+
+    monkeypatch.setattr(plugin_root_leases, "_current_processes", lambda: [ElevatedChild()])
+    with (tmp_path / "stderr.log").open("ab") as stderr:
+        child = service_forward._launch_service(  # pylint: disable=protected-access
+            [sys.executable, "-c", "pass"], [{}], stderr=stderr, cwd=root, env=dict(os.environ)
+        )
+    child.wait()
+    future = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=30)
+    managed_temp.sweep_managed_temp(now=future)
+    assert root.is_dir()
+
+    monkeypatch.setattr(plugin_root_leases, "START_RESERVATION_SECONDS", 0)
+    managed_temp.sweep_managed_temp(now=future + datetime.timedelta(days=2))
+    assert not root.parent.exists()
+    assert not list((state_paths.state_dir() / "plugin-root-leases").glob("*.start"))

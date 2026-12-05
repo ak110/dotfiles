@@ -7,16 +7,19 @@ import contextvars
 import hashlib
 import json
 import os
+import time
 import typing
 from collections.abc import Generator
 from pathlib import Path
 
-import psutil
+lazy import psutil
 
-from agent_toolkit._common import file_lock, private_directory, process_identity, state_paths
+from agent_toolkit._common import file_lock, private_directory, state_paths
+lazy from agent_toolkit._common import process_identity
 
 SHARED_PLUGIN_ROOT_PREFIX = "agents-server-plugin-root-shared"
 SHARED_PLUGIN_ROOT_MARKER = ".agent-toolkit-plugin-root.json"
+START_RESERVATION_SECONDS = 600
 _process_snapshot: contextvars.ContextVar[dict[str, dict[int, psutil.Process]] | None] = contextvars.ContextVar(
     "plugin_root_processes", default=None
 )
@@ -161,6 +164,12 @@ def release_plugin_root_use(area: Path) -> None:
         (_directory() / f"{_key(area)}-{os.getpid()}.json").unlink(missing_ok=True)
 
 
+def reserve_start(area: Path) -> None:
+    if (area / SHARED_PLUGIN_ROOT_MARKER).is_file():
+        with plugin_root_lock(area):
+            (_directory() / f"{_key(area)}.start").touch()
+
+
 def _record_is_live(record: typing.Any) -> bool:
     if (
         not isinstance(record, dict)
@@ -214,6 +223,13 @@ def sweep_plugin_root_records() -> None:
         except OSError, ValueError, psutil.Error:
             if path.name.startswith("capability-"):
                 legacy_holder = True
+            continue
+    for path in directory.glob("*.start"):
+        try:
+            with _lock(directory / f"{path.stem}.lock", blocking=False):
+                if time.time() - path.stat().st_mtime >= START_RESERVATION_SECONDS:
+                    path.unlink()
+        except OSError:
             continue
     if legacy_holder:
         return
@@ -277,6 +293,13 @@ def plugin_root_in_use(area: Path) -> bool:
         except (OSError, ValueError, psutil.Error) as error:
             _usage_details.set(f"使用記録を取得できない: {path}: {error}")
             return True
+    reservation = _directory() / f"{_key(area)}.start"
+    try:
+        if time.time() - reservation.stat().st_mtime < START_RESERVATION_SECONDS:
+            _usage_details.set(f"起動予約: {reservation}")
+            return True
+    except FileNotFoundError:
+        pass
     if not area.name.startswith("agents-server-plugin-root-"):
         return False
     return _server_may_use_root(area)
