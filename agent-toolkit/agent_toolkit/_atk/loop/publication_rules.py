@@ -82,11 +82,11 @@ def _start_notice(work: Work, item: m.Item) -> None:
     if item.action is None:
         _ask_early(work, item)
     else:
-        start(work, item.action, item.target, item.id, item.text, goal=item.goal, base=item.base)
+        start(work, item.action, item.target, item.id, item.text, goal=item.goal)
 
 
 def _ask_early(work: Work, item: m.Item) -> None:
-    pub = _new(work, "publish", item.target, item.id, item.text, goal=item.goal, base=item.base).model_copy(
+    pub = _new(work, "publish", item.target, item.id, item.text, goal=item.goal).model_copy(
         update={"phase": "escalated", "stage": "early"}
     )
     _put(work, pub)
@@ -121,7 +121,6 @@ def _new(
     note: str = "",
     *,
     goal: m.PublishGoal | None = None,
-    base: str | None = None,
 ) -> m.Publication:
     cutoff = process_loop_release.release_cutoff(work.now)[0] if kind == "release" else None
     return m.Publication(
@@ -134,7 +133,6 @@ def _new(
         since=work.now,
         goal=goal,
         cutoff=cutoff,
-        base=base,
         note=note[:2000],
     )
 
@@ -147,10 +145,9 @@ def start(
     note: str = "",
     *,
     goal: m.PublishGoal | None = None,
-    base: str | None = None,
     phase: typing.Literal["working", "verifying"] = "working",
 ) -> None:
-    _put(work, _new(work, kind, target, trigger, note, goal=goal, base=base).model_copy(update={"phase": phase}))
+    _put(work, _new(work, kind, target, trigger, note, goal=goal).model_copy(update={"phase": phase}))
 
 
 def observed(work: Work, body: m.PublicationObserved) -> None:
@@ -183,6 +180,12 @@ def _observed_working(work: Work, pub: m.Publication, body: m.PublicationObserve
 
 
 def _observed_check(work: Work, pub: m.Publication, check: m.PublicationCheck) -> None:
+    if pub.kind == "reflect" and check.reflect is not None and check.reflect != pub.goal:
+        # 担当が反映中に検収した後続の公開まで反映先を進めた。  # pyfltr: allow-comment
+        # 稼働版は後続と照合済みで、目標を繰り上げる。  # pyfltr: allow-comment
+        update = {"goal": check.reflect, "trigger": f"reflect:{check.reflect.oid}", "since": work.now}
+        pub = pub.model_copy(update=update)
+        _put(work, pub)
     detail = check.detail[:800]
     limit = REFLECT_LIMIT_SECONDS if pub.kind == "reflect" else VERIFY_LIMIT_SECONDS
     if check.verdict == "ok":
@@ -266,7 +269,7 @@ def escalate_result(work: Work, pub: m.Publication, result: Any) -> None:
         _close(work, pub, "superseded", f"ESCALATEの判断でやり直す: {result.reason}")
         # push済み（CIの失敗・時間切れ）なら担当を起こさず検収からやり直す。  # pyfltr: allow-comment
         phase: typing.Literal["working", "verifying"] = "verifying" if stage in _PUSHED else "working"
-        start(work, pub.kind, pub.target, pub.trigger, pub.note, goal=pub.goal, base=pub.base, phase=phase)
+        start(work, pub.kind, pub.target, pub.trigger, pub.note, goal=pub.goal, phase=phase)
 
 
 def _accept(work: Work, pub: m.Publication, check: m.PublicationCheck) -> None:

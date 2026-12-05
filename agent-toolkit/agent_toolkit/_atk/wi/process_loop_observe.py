@@ -78,8 +78,6 @@ class RepositoryObservation:
     """統合先へ取り込んだが系統ブランチへ未公開の、既定ブランチのcommit（リリースの取り込み）。  pyfltr: allow-comment"""
     publication: PublicationCandidate | None = None
     publication_problem: str | None = None
-    default_head: str | None = None
-    """観測した時点の既定ブランチの追跡先の先端（便の公開前の先端）。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -328,7 +326,6 @@ def observe_repository(repo: Any, checkout: IntegrationCheckout | None = None) -
         unpublished_release,
         candidate,
         problem,
-        run_git(repo.worktree, "rev-parse", "--verify", "--quiet", f"refs/remotes/{default}") if default else None,
     )
 
 

@@ -143,13 +143,7 @@ def _item(item: process_loop_observe.Item, observation: process_loop_observe.Rep
         and not candidate.diverged
     )
     action = typing.cast(typing.Any, item.action)
-    # paths条件付きのworkflowの判定に使う、公開先の公開前の先端（publishは追跡先、便は既定ブランチ）。  # pyfltr: allow-comment
-    base = candidate.upstream_head if goal is not None and candidate is not None else None
-    if item.action in ("release", "urgent_release") and observation is not None:
-        base = observation.default_head
-    return m.Item(
-        id=item.id, kind=item.kind, target=item.target, text=item.text, action=action, goal=goal, early=early, base=base
-    )
+    return m.Item(id=item.id, kind=item.kind, target=item.target, text=item.text, action=action, goal=goal, early=early)
 
 
 def capacity() -> m.CapacityObserved:

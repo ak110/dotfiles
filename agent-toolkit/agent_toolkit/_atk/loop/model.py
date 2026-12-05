@@ -156,9 +156,6 @@ class Item(_Strict):
         default=None, description="この通知で始める公開の種類。期限に達したpublishと、release_checkの便・緊急便だけに付く"
     )
     goal: PublishGoal | None = pydantic.Field(default=None, description="publishの通知の公開の目標")
-    base: GitOid | None = pydantic.Field(
-        default=None, description="公開先の公開前の先端（publishは追跡先、便は既定ブランチ）。paths条件の差分の起点"
-    )
     early: bool = pydantic.Field(
         default=False, description="期限前の公開を判断へ渡すpublishの通知（優先区分がurgentのWIが未公開に残る）"
     )
@@ -413,7 +410,6 @@ class Publication(_Strict):
     session_id: str | None = None
     goal: PublishGoal | None = pydantic.Field(default=None, description="publishと反映の目標（反映は検収した公開の目標）")
     cutoff: float | None = pydantic.Field(default=None, description="releaseの便の締切")
-    base: GitOid | None = pydantic.Field(default=None, description="公開先の公開前の先端。paths条件付きのworkflowの差分の起点")
     waiting: Literal["push", "ci"] | None = pydantic.Field(
         default=None, description="検収がpendingの理由（push: 公開先への到達が未確認、ci: 到達済みでCI待ち）"
     )
@@ -836,7 +832,9 @@ class PublicationCheck(_Strict):
         default=None, description="failedは落ちた工程（push・ci・release）、pendingは待つ工程（push: 到達未確認、ci: CI待ち）"
     )
     reflect: PublishGoal | None = pydantic.Field(
-        default=None, description="okの時、このホストの登録checkoutが追跡するrefなら、CIを通った先端を反映の目標にする"
+        default=None,
+        description="公開・便はokの時、このホストの登録checkoutが追跡するrefならCIを通った先端（反映の目標）。"
+        "反映は、反映先が届いた後続の検収済みの目標（繰り上げ先）",
     )
 
 
