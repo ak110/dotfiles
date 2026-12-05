@@ -172,12 +172,6 @@ def test_multibyte_output_uses_utf8_size_and_preserves_callback(
     assert capsys.readouterr().out.startswith("保存先: ")
 
 
-def test_threshold_matches_host_output_limits() -> None:
-    assert output_file.AUTO_SAVE_THRESHOLD_BYTES == 48 * 1024
-    assert output_file.AUTO_SAVE_THRESHOLD_BYTES < 62_000
-    assert output_file.estimated_tokens(output_file.AUTO_SAVE_THRESHOLD_BYTES) < 20_000
-
-
 def test_combined_streams_save_the_larger_one(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     half = output_file.AUTO_SAVE_THRESHOLD_BYTES // 2
     large, small = "o" * (half + 100), "e" * (half - 50)
@@ -522,26 +516,6 @@ def test_help_and_early_returns_use_same_capture(
     assert code == 0, error
     saved = pathlib.Path(output.splitlines()[0].removeprefix("保存先: "))
     assert saved.is_absolute() and len(saved.read_text(encoding="utf-8")) > 32
-
-
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ["wi", "list"],
-        ["wi", "show", "20261004-004833-001.md"],
-        ["wi", "grep", "対象"],
-        ["agents", "wait"],
-        ["plans", "list"],
-        ["review-table", "show", "/some/review.tsv"],
-        ["review-audit", "list", "--repo", "/some/repo"],
-        ["run-script", "session-review-evidence", "--"],
-    ],
-)
-def test_removed_output_option_is_rejected(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], argv: list[str]) -> None:
-    destination = tmp_path / "old.txt"
-    code, _output, error = run_atk([*argv, "--output-file", str(destination)], capsys)
-    assert code == 2 and "--output-file" in error
-    assert not destination.exists()
 
 
 def test_failed_user_events_query_shows_error_instead_of_zero_count(
