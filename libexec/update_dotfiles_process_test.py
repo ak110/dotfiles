@@ -76,33 +76,18 @@ def test_skip_message_preserves_operation_specific_action(operation: str | bool,
     assert expected in update_dotfiles_git.skip_message("進行中の操作", operation, action)
 
 
-def test_run_git_pull_disables_mise_auto_install(monkeypatch: pytest.MonkeyPatch) -> None:
-    """工程1のサブプロセス起動が`MISE_AUTO_INSTALL=0`を含む環境で実行される。"""
+def test_run_git_pull_invocation_environment_and_decoding(monkeypatch: pytest.MonkeyPatch) -> None:
+    """工程1の取得は、mise自動導入とsubmodule再帰を止め、出力をUTF-8で読む。"""
     calls: list[list[str]] = []
     environments: list[dict[str, str]] = []
-    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls, environments=environments))
+    encodings: list[str | None] = []
+    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls, environments=environments, encodings=encodings))
 
     assert update_dotfiles_process.run_git_pull(1, 4) == 0  # pylint: disable=protected-access
     assert environments[0]["MISE_AUTO_INSTALL"] == "0"
-
-
-def test_run_git_pull_disables_submodule_recursion(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[list[str]] = []
-    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-
-    assert update_dotfiles_process.run_git_pull(1, 4) == 0  # pylint: disable=protected-access
     argv = calls[0]
     assert argv[argv.index("-c") + 1] == "submodule.recurse=false"
     assert argv.index("-c") < argv.index("pull")
-
-
-def test_run_git_pull_decodes_output_as_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
-    """工程1の取得出力をUTF-8でデコードする。"""
-    calls: list[list[str]] = []
-    encodings: list[str | None] = []
-    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls, encodings=encodings))
-
-    assert update_dotfiles_process.run_git_pull(1, 4) == 0  # pylint: disable=protected-access
     assert encodings == ["utf-8"]
 
 
