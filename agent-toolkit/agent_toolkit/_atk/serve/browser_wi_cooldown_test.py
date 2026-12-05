@@ -47,19 +47,15 @@ async def test_blocked_badge_tracks_unanswered_uwi_dependency(browser_harness: _
         "waiting_for_answer"
     )
     await playwright.async_api.expect(row).to_have_accessible_name(re.compile("waiting_for_answer"))
-    await playwright.async_api.expect(awi_row.locator("..").locator("..").locator(".blocked-badge")).to_have_text(
-        "dependency-unmet-internal"
-    )
-    await playwright.async_api.expect(awi_row).to_have_accessible_name(re.compile("dependency-unmet-internal"))
+    await playwright.async_api.expect(awi_row.locator("..").locator("..").locator(".blocked-badge")).to_have_text("blocked")
+    await playwright.async_api.expect(awi_row).to_have_accessible_name(re.compile("、blocked、"))
     await playwright.async_api.expect(row.locator("..").locator("..").locator(".state-badge")).to_have_text("inbox")
     question_badges = page.locator('.entry-row:has(.entry-select[data-key="wait-question.md"]) .blocked-badge')
     await playwright.async_api.expect(question_badges).to_have_count(0)
 
     uwi_path.write_text(unanswered + "回答済み\n", encoding="utf-8")
     harness.current_state.publish()
-    await playwright.async_api.expect(row.locator("..").locator("..").locator(".blocked-badge")).to_have_text(
-        "dependency-unmet-internal"
-    )
+    await playwright.async_api.expect(row.locator("..").locator("..").locator(".blocked-badge")).to_have_text("blocked")
     uwi_path.write_text(unanswered.replace("state: inbox", "state: adopted") + "回答済み\n", encoding="utf-8")
     prerequisite = _entry_path(harness.root, "wait-prerequisite.md")
     prerequisite.write_text(
@@ -258,9 +254,13 @@ async def test_cooldown_expiry_updates_remaining_blocked_reasons(
     prefix = "---\nstate: inbox\ntarget_repo: github.com/example/repo\n"
     _entry_path(harness.root, "prerequisite.md").write_text(prefix + "type: awi\n---\n\n前提\n", encoding="utf-8")
     _entry_path(harness.root, "question.md").write_text(prefix + "type: uwi\n---\n\n## 回答\n", encoding="utf-8")
+    _entry_path(harness.root, "upstream.md").write_text(
+        prefix.replace("example/repo", "example/upstream") + "type: awi\n---\n\n上流\n", encoding="utf-8"
+    )
     examples = {
         "free.md": ("", ""),
-        "awi.md": ("depends_on: [prerequisite.md]\n", "dependency-unmet-internal"),
+        "awi.md": ("depends_on: [prerequisite.md]\n", "blocked"),
+        "external.md": ("depends_on: [upstream.md]\n", "blocked"),
         "uwi.md": ("depends_on: [question.md]\n", "waiting_for_answer"),
         "invalid.md": ("depends_on: invalid\n", "invalid-dependency"),
     }
@@ -283,7 +283,8 @@ async def test_cooldown_expiry_updates_remaining_blocked_reasons(
         )
         if reason:
             await playwright.async_api.expect(blocked).to_have_text(reason)
-            await playwright.async_api.expect(row).to_have_accessible_name(re.compile(reason))
+            await playwright.async_api.expect(row).to_have_accessible_name(re.compile(f"、{reason}、"))
+            await playwright.async_api.expect(row).not_to_have_accessible_name(re.compile("dependency-unmet"))
         else:
             await playwright.async_api.expect(blocked).to_have_count(0)
     await playwright.async_api.expect(focused).to_be_focused()

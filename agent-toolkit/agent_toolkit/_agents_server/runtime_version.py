@@ -52,7 +52,10 @@ def _observe(directory: pathlib.Path) -> tuple[bool, str | None]:
             and _GENERATION.fullmatch(generation)
             and isinstance(version, str)
             and _VERSION.fullmatch(version)
-            and current == registry.current()
+            # pyfltr: allow-comment 引継ぎの確定の追記は同じ起動単位のまま起きるため、pingした起動単位と版だけを照合する。
+            and (after := registry.current()) is not None
+            and (after.get("generation"), after.get("process"), after.get("version"))
+            == (generation, current["process"], version)
         ):
             return True, f"{version}/{generation}"
     except OSError, EOFError, RuntimeError, ValueError, KeyError, TypeError:
