@@ -39,7 +39,7 @@ def test_append_accumulates_one_line_per_event_and_creates_the_directory() -> No
     ids=["unset", "falsy", "nested-session", "same-session"],
 )
 def test_append_writes_only_in_the_orchestrator_session(monkeypatch, session_env, session_id, written) -> None:
-    """`AGENT_TOOLKIT_PROCESS_LOOP_SESSION`が`1`でない、または別の会話のIDからはログを作らない。"""
+    """`AGENT_TOOLKIT_PROCESS_LOOP_SESSION`が`1`でない、または別の会話のIDからはログを作らない。 pyfltr: allow-comment"""
     if session_env is None:
         monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION")
     else:

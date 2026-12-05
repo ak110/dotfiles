@@ -34,7 +34,7 @@ class TestCommitAndPushRetry:
         assert git_repository.git_output(local, "status", "--porcelain") == ""
 
     def test_reraises_when_push_keeps_failing(self, tmp_path: pathlib.Path) -> None:
-        """remoteがpushを拒否し続ける場合は、再試行後も例外を送出して成果をローカルに残す。"""
+        """remoteがpushを拒否し続ける場合は、再試行後も例外を送出して成果をローカルに残す。 pyfltr: allow-comment"""
         remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)  # pylint: disable=protected-access
         hook = remote / "hooks" / "pre-receive"
         hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
@@ -179,7 +179,7 @@ class TestExplicitUpstreamIntegration:
         monkeypatch: pytest.MonkeyPatch,
         kind: str,
     ) -> None:
-        """ローカル管理・upstream解決不能のリポジトリはFETCH_HEADが直近でも再利用しない。"""
+        """ローカル管理・upstream解決不能のリポジトリはFETCH_HEADが直近でも再利用しない。 pyfltr: allow-comment"""
         repo = tmp_path / kind
         git_repository.init_repository(repo, initial_branch="main", files={"entry.md": "entry\n"}, commit_message="initial")
         fetch_head = repo / ".git" / "FETCH_HEAD"
@@ -252,7 +252,7 @@ class TestPullIfStale:
     def test_pulls_only_when_stale(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fetched_at: float | None, now: float, pulled: bool
     ) -> None:
-        """直近のpullは省き、期限後と`FETCH_HEAD`不在（経過時間を判定できない）ではpullする。"""
+        """直近のpullは省き、期限後と`FETCH_HEAD`不在（経過時間を判定できない）ではpullする。 pyfltr: allow-comment"""
         calls = self._record_git(tmp_path, monkeypatch, fetched_at, now)
         with _wi_sync.repo_lock(tmp_path):  # pylint: disable=protected-access  # noqa: SLF001
             assert _wi_sync.pull_if_stale(tmp_path) is pulled
@@ -333,7 +333,7 @@ class TestPullWithRecentNotice:
         monkeypatch: pytest.MonkeyPatch,
         failing: list[str],
     ) -> None:
-        """fetch・merge失敗時は後続のgit操作と旧予約移行へ進まず例外を送出する。"""
+        """fetch・merge失敗時は後続のgit操作と旧予約移行へ進まず例外を送出する。 pyfltr: allow-comment"""
         calls: list[list[str]] = []
         migrations: list[pathlib.Path] = []
 

@@ -92,7 +92,7 @@ def test_only_unreclaimed_probe_stops_operating_coordinator(tmp_path, monkeypatc
     if failure == "lock":
 
         def release_after_refresh_failure() -> None:
-            # 更新の失敗が記録されるまで子を終わらせない（時間に依らず、子の実行中に更新が走ることを保証する）。
+            # 更新の失敗の記録まで子を終わらせず、子の実行中に更新を走らせる。  pyfltr: allow-comment
             while not any(event == "claude_connection_refresh_failed" for event, _fields in list(diagnostics)):
                 time.sleep(0.02)
             release.touch()

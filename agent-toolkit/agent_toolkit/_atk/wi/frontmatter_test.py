@@ -14,7 +14,6 @@ from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 def test_write_entry_text_normalizes_crlf(
     tmp_path: pathlib.Path,
 ) -> None:
-    """CRLFをLFのbytesで保存する。"""
     path = tmp_path / "entry.md"
     frontmatter.write_entry_text(path, "1行目\r\n2行目\r3行目\n")
 
@@ -186,7 +185,7 @@ metadata:
 
 
 def test_parse_frontmatter_keeps_bool_type_only_for_important() -> None:
-    """型付きの値を使うキーはimportantで、他のbool様の値は文字列のまま保つ。"""
+    """型付きの値を使うキーはimportantで、他のbool様の値は文字列のまま保つ。 pyfltr: allow-comment"""
     assert frontmatter.parse_frontmatter("---\ntype: awi\nflag: true\n---\n\n本文\n") == (
         {"type": "awi", "flag": "true"},
         "\n本文\n",

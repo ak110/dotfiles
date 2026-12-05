@@ -672,7 +672,6 @@ class _Process:
 
 @pytest.fixture(name="popen")
 def _popen(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Iterator[list[tuple[list[str], pathlib.Path, _Process]]]:
-    """起動の外部境界であるsubprocess.Popenだけを差し替え、起動した子を記録する。"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     monkeypatch.setattr(process_loop_checks, "_inspection", None)
     monkeypatch.setattr(process_loop_checks, "_alert_checks", {})

@@ -22,7 +22,6 @@ from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_fil
 
 
 def _run_wi(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, code: int, argv: list[str]) -> CaptureResult[str]:
-    """公開入口で`atk`を実行し、終了コードを確かめて出力を返す。"""
     with pytest.raises(SystemExit) as exc_info:
         atk.main(argv, home=tmp_path)
     assert exc_info.value.code == code
@@ -108,7 +107,7 @@ class TestListSingle:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """期限待ちと不正期限を安定した理由で表示し、旧確認キーがあっても期限の理由を保つ。"""
+        """期限待ちと不正期限を安定した理由で表示し、旧確認キーがあっても期限の理由を保つ。 pyfltr: allow-comment"""
         notes = _setup_notes(tmp_path)
         pending = _write_awi_file(notes, "pending.md")
         invalid = _write_awi_file(notes, "invalid.md")

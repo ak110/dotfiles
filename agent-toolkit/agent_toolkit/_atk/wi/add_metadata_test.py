@@ -450,9 +450,12 @@ def test_uwi_accepts_matching_metadata_and_rejects_conflicts(
 
 
 def test_add_saved_details_are_read_while_repo_lock_is_held(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """投入後の表示情報は、他の書き手を排他したまま読む（実ロックの保持状態を保存ファイルの読込時に観測する）。"""
+    """投入後の表示情報は、他の書き手を排他したまま読む。
+
+    実ロックの保持状態を、保存ファイルの読込時に観測する。  pyfltr: allow-comment
+    """
     notes = _prepare_notes(tmp_path, monkeypatch)
-    monkeypatch.undo()  # 実ロックを使うため、同期の差し替えを外す
+    monkeypatch.undo()  # 実ロックを使うため、同期の差し替えを外す  pyfltr: allow-comment
     monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
     monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
     lock_path = _wi_sync.repo_lock_path(notes)

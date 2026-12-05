@@ -20,7 +20,6 @@ from agent_toolkit.atk_test import _FIXED_TIMESTAMP, _setup_notes, _write_awi_fi
 
 
 def _run_wi(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, code: int, argv: list[str]) -> CaptureResult[str]:
-    """公開入口で`atk`を実行し、終了コードを確かめて出力を返す。"""
     with pytest.raises(SystemExit) as exc_info:
         atk.main(argv, home=tmp_path)
     assert exc_info.value.code == code

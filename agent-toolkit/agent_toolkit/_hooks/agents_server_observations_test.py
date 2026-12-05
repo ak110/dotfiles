@@ -737,8 +737,12 @@ def test_kill_moved_to_background_clears_only_the_requested_session(tmp_path, mo
         moved_to_background=True,
     )
     saved = session_state.read_state("local")
-    assert agents_server_observations.session_record(saved, "remote-a")["pending_observation"] is False
-    assert agents_server_observations.session_record(saved, "remote-b")["pending_observation"] is True
+    killed = agents_server_observations.session_record(saved, "remote-a")
+    other = agents_server_observations.session_record(saved, "remote-b")
+    assert killed is not None
+    assert other is not None
+    assert killed["pending_observation"] is False
+    assert other["pending_observation"] is True
 
 
 def test_terminal_session_error_is_not_tool_failure(tmp_path, monkeypatch):

@@ -25,7 +25,7 @@ def _git_succeeds(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
 
 @pytest.fixture
 def real_git() -> None:
-    """実Gitを使う試験が要求し、Gitを成功させる既定の代役を外す。"""
+    """実Gitを使う試験が要求し、Gitを成功させる既定の代役を外す。 pyfltr: allow-comment"""
 
 
 @pytest.mark.parametrize(("queue_size", "target_count", "legacy_count"), [(5, 2, 0), (5, 1, 2)])

@@ -152,7 +152,7 @@ def test_payg_orchestrator_uses_api_only(tmp_path: pathlib.Path, monkeypatch: py
 def test_subscription_orchestrator_uses_subscription_only_and_drops_inherited_api_auth(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """API環境ファイルを適用せずサブスクリプションの認証を渡し、継承したAPI認証を落とす。"""
+    """API環境ファイルを適用せずサブスクリプションの認証を渡し、継承したAPI認証を落とす。 pyfltr: allow-comment"""
     observed, settings = _connection_launch(tmp_path, monkeypatch, "subscription")
     assert observed["env"]["CLAUDE_CODE_OAUTH_TOKEN"] == "test-subscription"
     # 設定に無いhelperを空値で渡すと、Claude CodeがCode Modeを無効にする。

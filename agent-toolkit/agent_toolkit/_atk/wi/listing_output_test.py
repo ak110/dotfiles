@@ -19,7 +19,6 @@ from agent_toolkit.atk_test import _FIXED_TIMESTAMP, _setup_notes, _write_awi_fi
 
 
 def _run_wi(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, code: int, argv: list[str]) -> CaptureResult[str]:
-    """公開入口で`atk`を実行し、終了コードを確かめて出力を返す。"""
     with pytest.raises(SystemExit) as exc_info:
         atk.main(argv, home=tmp_path)
     assert exc_info.value.code == code
@@ -34,14 +33,14 @@ def _git_succeeds(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
 
 @pytest.fixture
 def real_git() -> None:
-    """実Gitを使う試験が要求し、Gitを成功させる既定の代役を外す。"""
+    """実Gitを使う試験が要求し、Gitを成功させる既定の代役を外す。 pyfltr: allow-comment"""
 
 
 class TestListCount:
     """listサブコマンド: --count指定時は種別ヘッダ・エントリ行を抑制し件数のみ出力する。"""
 
     def test_count_outputs_total_after_filters(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-        """--countはAWIとUWIの合計を、フィルター適用後の整数1行で出力する。"""
+        """--countはAWIとUWIの合計を、フィルター適用後の整数1行で出力する。 pyfltr: allow-comment"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md")
         _write_awi_file(notes, "fb-002.md")
@@ -216,7 +215,7 @@ def test_list_summary_only_outputs_filename_and_summary(
 def test_list_output_options_are_mutually_exclusive(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], options: list[str]
 ) -> None:
-    """出力形式の同時指定を引数解析で拒否する。"""
+    """出力形式の同時指定を引数解析で拒否する。 pyfltr: allow-comment"""
     captured = _run_wi(capsys, tmp_path, 2, ["wi", "list", *options])
 
     assert "not allowed with argument" in captured.err

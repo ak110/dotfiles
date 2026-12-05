@@ -63,7 +63,7 @@ def _isolate_branch_head(monkeypatch: pytest.MonkeyPatch) -> None:
             ],
             2,
         ),
-        # `schedule`の直近完了runの失敗は、同じワークフローの後の`push`の成功に隠されない。
+        # `schedule`の直近完了runの失敗は、同じワークフローの後の`push`の成功に隠されない。  pyfltr: allow-comment
         (
             [
                 {"workflowName": "Audit", "event": "push", "status": "completed", "conclusion": "success", "databaseId": 5},

@@ -29,7 +29,10 @@ class TestRepoLock:
         monkeypatch.setattr(platformdirs, "user_state_dir", lambda _name, **_kwargs: str(tmp_path / "state"))
 
     def test_lock_excludes_second_holder_until_released(self, tmp_path: pathlib.Path) -> None:
-        """保持中は別インスタンスの取得（明示timeoutもコンストラクタのtimeoutも）が失敗し、解放後は成功する。"""
+        """保持中は別インスタンスの取得が失敗し、解放後は成功する。
+
+        明示のtimeoutとコンストラクタのtimeoutの両方で確かめる。  pyfltr: allow-comment
+        """
         target = tmp_path / "private-notes"
         target.mkdir()
         with _wi_sync.repo_lock(target):
