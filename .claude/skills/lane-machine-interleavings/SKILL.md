@@ -1,5 +1,5 @@
 ---
-verified-digest: 0021002c7ccf05681cd210852a6ef001610232d59d06b675b48e88b5f1347ef3
+verified-digest: 0a32ed7146b1561c8d96e020d8afa96aa202312a9b7e7e1f3153774ad463837d
 name: lane-machine-interleavings
 user-invocable: false
 description: >
@@ -49,6 +49,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | 外部の出来事（非決定の選択肢） | 実際のコード |
 | --- | --- |
 | 所有登録の作成: 作成、作成の後に統括の停止、返らない（`held`、後で返る）、登録を保存した後の準備の失敗（`prepare_failed`、登録は準備未完了のまま残る） | `lanes._create`、`atk lane create`、所有登録（`lane_records.session_directory`）の照合 |
+| 統合済みレーンの回収: 回収、回収の判定で資源を保持（`retained`、終了1） | `lanes._delete`、`atk lane delete --lane` |
 | 新規起動: started、pending、unknown（担当あり・なし）、refused | `launches.ensure`、`atk agents start-submit`・`start-status` |
 | 引き継ぎ: started、pending、unknown（後任の候補あり・なし）、failed | `launches.handoff`、要求ID`handoff-<前任>`の`start-submit`と記録。同期の`start`は統括を待たせるので`blocking`とする |
 | 起動中の記録の確定と、起動待ちの期限（`LAUNCH_WAIT_SECONDS`）の経過 | `lane_rules._pending` |
@@ -74,7 +75,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | 性質 | 破れた時の害 |
 | --- | --- |
 | `one-job`: レーンの仕事が返ってから周期が畳み込むまで、そのレーンの次の操作を受け付けない | 同じ操作が結果の反映前に二度実行される（作用の通知も同じ実行器で二度送られる） |
-| `keep-record`: 資源を残して回収したレーンの番号は、所有登録が残る間予約される | 次のレーンが同じ番号を取り、前のレーンの所有登録と作業ツリーを自分のものとして引き取る |
+| `keep-record`: 閉じたレーンの番号は、所有登録が残る間予約される（統合済みで回収だけを保持したレーンも含む） | 次のレーンが同じ番号を取り、前のレーンの所有登録と作業ツリーを自分のものとして引き取る |
 | `start-prepared`: 担当は所有登録の準備が終わったレーンでだけ起動する | 準備に失敗した作業ツリーで担当が作業を始める |
 | `one-id`: 同じ担当への同じ論理の指示（実装開始、同じHEADの統合許可）は1つの配送IDだけ | 統合許可が重なり、担当が同じ統合を2回行う |
 | `one-permit`: 同じリポジトリで統合許可を受けたか受けた可能性がある担当のレーンは1つ | 2つの担当が同じ統合先へ並行して書く |
@@ -95,6 +96,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | --- | --- | --- |
 | `key-released-before-harvest` | 仕事が終わった時点で鍵を空ける（`jobs.Jobs._run`） | `one-job` |
 | `registration-only-from-create` | 所有登録の照合を作成の結果にだけ添える（`lanes.execute`） | `keep-record` |
+| `integrated-retention-released` | 統合済みで回収を保持したレーンを、番号を予約せずに閉じる（`lane_rules._close`） | `keep-record` |
 | `unprepared-registration-starts` | 準備未完了の登録も起動の条件にする（`lane_rules.lane_op`） | `start-prepared` |
 | `unknown-candidate` | 起動の結果不明で後任の候補を止めず、候補の無い不明も無視する | `pause-reply` |
 | `resume-reissues-permit` | 再開で届いた統合許可を別IDで作り直す | `one-id` |

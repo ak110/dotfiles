@@ -54,6 +54,7 @@ CYCLE_SECONDS = 60.0
 POLL_SECONDS = 2.0
 VERSION_SECONDS = 600.0
 PRUNE_SECONDS = 3600.0
+CLEANUP_RETRY_SECONDS = 1800.0
 _EFFECTS_PER_CYCLE = 200
 STOP_JOBS_SECONDS = 10.0
 """停止で、中止した仕事の子の回収と仕事のスレッドの終わりを待つ上限（秒）。  pyfltr: allow-comment"""
@@ -209,6 +210,7 @@ class _Runner:
         self.cursor_path = directory / "cursor.json"
         self.seen_reports: set[str] = set()
         self.sessions_checked_at = 0.0
+        self.cleanup_retried_at = 0.0
         self.wake = threading.Event()
         self.jobs = jobs.Jobs(self.wake)
         self.observed: m.Observed | None = None
@@ -352,6 +354,18 @@ class _Runner:
                 if not pathlib.Path(kept.record_path).exists():
                     self.store.record(f"released:{kept.uid}", m.LaneReleased(lane_id=kept.lane_id, uid=kept.uid), at=now)
             self.sessions_checked_at = now
+        cleanups = [kept for kept in self.store.state.retained.values() if kept.cleanup is not None]
+        # 統合済みのレーンで保持した資源は、回収の判定が変わるか原因が消えた後に回収できる。  # pyfltr: allow-comment
+        if (
+            cleanups
+            and now - self.cleanup_retried_at >= CLEANUP_RETRY_SECONDS
+            and self.jobs.submit(
+                "retained-cleanup",
+                functools.partial(lanes.retry_cleanup, cleanups, self.store.state.scheduler_id),
+                lambda _result: None,
+            )
+        ):
+            self.cleanup_retried_at = now
         if latest != cursor:
             atomic_write(self.cursor_path, json.dumps({"seq": latest}))
 

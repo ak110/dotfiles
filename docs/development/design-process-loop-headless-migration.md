@@ -147,6 +147,11 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
   agents_serverが動いていなければ、StartWorkerの前に起動する。
 - FinishLaneは、adoptedでは`atk lane delete --lane`で資源を回収する（WIの採用は担当の`atk lane integrate`が済ませている）。
   所有登録が既に無い時は`lane delete`を呼ばず、作成時に記録した作業ツリーの実パス・Gitの登録・branchの3つの消失（`lane_records.resource_state`）を確かめて成功とする。
+  `lane delete`が回収を判定して資源を保持した時（終了1で`retained`に理由がある）は、統合は済んでいるので上申せずにレーンを閉じ、理由を`RetainedLane.cleanup`へ残す。
+  判断のLLMは資源を消せず、上申しても解決しないためである（2026年12月6日の試走で、testの生成物の保持がレーンを3回失敗させて上申へ回した）。
+  runnerは30分ごとに`lane delete`を再試行し、所有登録が消えたら番号を空ける。
+  保持の理由は進捗報告に載せる。
+  終了2などの操作の失敗は従来どおり再試行の後に停滞として扱う。
   returnedとheldでは、WIごとにキューと照合し、スケジューラーがリースを持つ処理中のWIだけを`atk wi return-to-inbox`で戻す。
   成果を残すため作業ツリーとbranchは保持する。
   成否は終了コードではなく、返却の後のキューでWIごとに決める（一部が既に受付にあっても残りだけを返す）。

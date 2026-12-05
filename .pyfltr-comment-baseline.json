@@ -2313,9 +2313,7 @@
   "agent-toolkit/agent_toolkit/_atk/lane_cleanup_test.py": {
     "Git照会の失敗は未統合の説明へ混ぜず、所有登録と残ったbranchを保持する。": 1,
     "ignore判定の失敗時は原診断と再開条件を返して成果を保持する。": 1,
-    "lane cleanupの契約を検証する。": 1,
-    "固有撤去の失敗後も資源と記録を失わず、成功後の回収へ進める。": 1,
-    "固有撤去の未設定・失敗・撤去漏れは資源を保持し、原因解消後の同じdeleteで再開する。": 1
+    "lane cleanupの契約を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/lane_create.py": {
     "別sessionの所有ロックを取るため、自sessionのロックより前に前回資源を回収する。": 1,

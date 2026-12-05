@@ -194,6 +194,8 @@ REACHED: dict[str, set[str]] = {
         "*.create_lane[created,crash]",
         "*.create_lane[prepare_failed]->failed",
         "*.create_lane[]->ok",
+        "*.finish_lane[removed,continue]->ok",
+        "*.finish_lane[retained]->retained",
         "user.abandon_lane[*]",
     },
     "launch": _COMMON | _LAUNCHES | {"*.start_worker[unknown_launched,continue]->unconfirmed", "*.start_worker[]->refused"},
@@ -440,6 +442,14 @@ CONTROLS: dict[str, tuple[str, int, str, typing.Any, str, list[tuple[str, str]]]
         lanes,
         "_launched",
         [('    if found.state == "pending":\n', '    if found.state == "pending":\n        time.sleep(2.0)\n')],
+    ),
+    "integrated-retention-released": (
+        "create",
+        1,
+        "keep-record",
+        lane_rules,
+        "_close",
+        [('(op.outcome != "adopted" or cleanup is not None)', '(op.outcome != "adopted")')],
     ),
     "early-report-dropped": (
         "launch",

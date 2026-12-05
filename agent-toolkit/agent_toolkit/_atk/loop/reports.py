@@ -60,6 +60,7 @@ def build_report(
         pending_requests=tuple(sorted(state.waiting_responses)),
         queue_problems=queue.problems,
         publications=tuple(state.publications.values()),
+        retained=tuple(kept for kept in state.retained.values() if kept.cleanup is not None),
     )
 
 
@@ -105,6 +106,9 @@ def render_markdown(report: m.Report) -> str:
     if report.escalations:
         lines += ["", "## 判断を求める問い", ""]
         lines += [f"- {line.lane_id or '全体'}: {line.question}" for line in report.escalations]
+    if report.retained:
+        lines += ["", "## 統合済みで回収を保持した資源（自動で再試行する）", ""]
+        lines += [f"- {kept.lane_id}: {kept.cleanup}（{kept.record_path}）" for kept in report.retained]
     if report.decisions:
         lines += ["", "## 期間内の判断", ""]
         lines += [f"- {line.kind} {line.outcome}: {line.summary}" for line in report.decisions]
