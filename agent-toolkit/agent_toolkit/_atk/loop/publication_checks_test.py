@@ -309,10 +309,24 @@ def test_conditional_workflow_is_judged_on_the_push_that_made_the_tip_not_on_the
     assert publications.github_ci_state(repo, "origin", tip, "develop")[0] == "success"
 
 
-def _release(kind: typing.Any = "release") -> m.Publication:
+def _release(goal: m.PublishGoal, kind: typing.Any = "release", cutoff: float | None = None) -> m.Publication:
     return m.Publication(
-        key="release:r@develop", uid="r-1", kind=kind, target="r@develop", trigger="t", phase="verifying", since=NOW
+        key="release:r@master",
+        uid="r-1",
+        kind=kind,
+        target="r@develop",
+        trigger="t",
+        phase="verifying",
+        since=NOW,
+        goal=goal,
+        cutoff=cutoff,
     )
+
+
+def _release_goal(paths: dict[str, pathlib.Path]) -> m.PublishGoal:
+    """系統developの観測時の公開先の先端を候補に、既定ブランチmasterへリリースする目標。  pyfltr: allow-comment"""
+    candidate = git_output(paths["main"], "rev-parse", "refs/remotes/origin/develop")
+    return m.PublishGoal(checkout=str(paths["main"]), branch="develop", oid=candidate, remote="origin", ref="refs/heads/master")
 
 
 def test_release_check_gives_a_reflect_goal_only_to_a_registered_checkout_that_tracks_the_released_branch(
@@ -324,13 +338,59 @@ def test_release_check_gives_a_reflect_goal_only_to_a_registered_checkout_that_t
     tip = git_output(linked, "rev-parse", "HEAD")
     monkeypatch.setattr(publications, "ci_state", lambda *args: ("success", "CIが成功した"))
     tracking = config_settings.ConfiguredRepository("r", linked, main / ".git", "develop", "master")
-    result = publications.check(_release("urgent_release"), tracking)
+    goal = _release_goal(two_branches)
+    result = publications.check(_release(goal, "urgent_release"), tracking)
     assert (result["verdict"], result["tip"]) == ("ok", tip)
     assert m.PublishGoal.model_validate(result["reflect"]) == m.PublishGoal(
         checkout=str(linked), branch="master", oid=tip, remote="origin", ref="refs/heads/master"
     )
-    other = publications.check(_release(), _repo(two_branches, "develop"))
+    other = publications.check(_release(goal), _repo(two_branches, "develop"))
     assert other["verdict"] == "ok" and other.get("reflect") is None
+
+
+def test_release_check_judges_the_content_the_ci_and_the_reflect_goal_on_one_tip_and_retries_when_it_moves(
+    two_branches: dict[str, pathlib.Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main, linked = two_branches["main"], two_branches["linked"]
+    run_git(main, "remote", "set-head", "origin", "master")
+    run_git(main, "push", "--quiet")
+    run_git(main, "fetch", "--quiet", "origin")
+    run_git(linked, "push", "--quiet")
+    unreleased = git_output(linked, "rev-parse", "HEAD")
+    goal = _release_goal(two_branches)
+    pub = _release(goal, cutoff=NOW * 2)
+    tracking = config_settings.ConfiguredRepository("r", linked, main / ".git", "develop", "master")
+    judged: list[str] = []
+
+    def ci_state(worktree: pathlib.Path, remote: str, sha: str, branch: str) -> tuple[str, str]:
+        judged.append(sha)
+        return "success", "CIが成功した"
+
+    monkeypatch.setattr(publications, "ci_state", ci_state)
+    lacking = publications.check(pub, tracking)
+    assert (lacking["verdict"], lacking["stage"]) == ("failed", "release")
+
+    # 公開先の先端を照会した直後に、リリース（developの取り込み）がmasterへ入った。  # pyfltr: allow-comment
+    real_tip = publications._remote_tip  # pylint: disable=protected-access
+    calls: list[str | None] = []
+
+    def racing_tip(worktree: pathlib.Path, remote: str, ref: str) -> tuple[str | None, str | None]:
+        found = real_tip(worktree, remote, ref)
+        if not calls:
+            run_git(linked, "merge", "--quiet", "--no-edit", goal.oid)
+            run_git(linked, "push", "--quiet")
+        calls.append(found[0])
+        return found
+
+    monkeypatch.setattr(publications, "_remote_tip", racing_tip)
+    judged.clear()
+    moved = publications.check(pub, tracking)
+    assert calls[0] == unreleased and moved["verdict"] == "pending" and "reflect" not in moved
+    released = git_output(linked, "rev-parse", "HEAD")
+    judged.clear()
+    accepted = publications.check(pub, tracking)
+    assert (accepted["verdict"], accepted["tip"]) == ("ok", released)
+    assert judged == [released] and m.PublishGoal.model_validate(accepted["reflect"]).oid == released
 
 
 def test_publish_check_reflects_the_tip_whose_ci_passed_and_tells_an_unreached_push_from_an_unknown_one(

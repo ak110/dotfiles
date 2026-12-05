@@ -31,9 +31,11 @@ REFLECT_LIMIT_SECONDS = 600
 _PUSHED = frozenset({"ci", "ci_timeout", "push_unconfirmed"})
 
 
-def key_of(kind: m.PublicationKind, target: str) -> str:
-    # 便と緊急便は同じ対象のリリースとして重ねない。  # pyfltr: allow-comment
-    return f"{'release' if kind == 'urgent_release' else kind}:{target}"
+def key_of(kind: m.PublicationKind, target: str, goal: m.PublishGoal | None = None) -> str:
+    if kind in ("release", "urgent_release") and goal is not None:
+        # 便と緊急便は、作業系統でなく実際のリリース先（リポジトリと既定ブランチ）で重ねない。  # pyfltr: allow-comment
+        return f"release:{target.partition('@')[0]}@{goal.ref.removeprefix('refs/heads/')}"
+    return f"{kind}:{target}"
 
 
 def busy(state: m.LoopState) -> bool:
@@ -62,9 +64,9 @@ def start_due(work: Work) -> None:
 
 def _start_notice(work: Work, item: m.Item) -> None:
     kind = item.action or ("publish" if item.early else None)
-    if kind is None or kind == "reflect" or (kind == "publish" and item.goal is None):
+    if kind is None or kind == "reflect" or item.goal is None:
         return
-    key = key_of(kind, item.target)
+    key = key_of(kind, item.target, item.goal)
     current = work.state.publications.get(key)
     if current is not None and current.phase in _ACTIVE:
         return
@@ -124,7 +126,7 @@ def _new(
 ) -> m.Publication:
     cutoff = process_loop_release.release_cutoff(work.now)[0] if kind == "release" else None
     return m.Publication(
-        key=key_of(kind, target),
+        key=key_of(kind, target, goal),
         uid=f"{kind.replace('_', '-')}-{work.effect_id()}",
         kind=kind,
         target=target,

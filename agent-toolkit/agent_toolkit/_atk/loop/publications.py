@@ -164,9 +164,9 @@ def evidence_path(pub: m.Publication) -> pathlib.Path:
 def _start(pub: m.Publication, session: str) -> tuple[typing.Literal["ok", "refused", "unconfirmed"], str]:
     repo = repository(pub.target)
     cwd = repo.worktree
+    if pub.goal is None:
+        return "refused", "公開の目標が無い"
     if pub.kind == "publish":
-        if pub.goal is None:
-            return "refused", "公開の目標が無い"
         if problem := goal_problem(pub.goal):
             return "refused", f"統合先checkoutが公開の目標と一致しない: {problem}"
         cwd = pathlib.Path(pub.goal.checkout)
@@ -228,8 +228,16 @@ def publication_operations(pub: m.Publication) -> str:
             f"{goal.remote}の{goal.ref}へ公開する。これ以外のブランチやremoteへpushしない。{_NO_REFLECT}"
         )
     cutoff = f"締切{display_time.format_display_time(pub.cutoff)}。" if pub.cutoff else ""
+    goal = pub.goal
+    scope = (
+        f"対象系統は{pub.target}（{goal.branch}）、候補は観測時の{goal.remote}/{goal.branch}の先端{goal.oid}とその祖先、"
+        f"リリース先は{goal.remote}の{goal.ref}。"
+        if goal
+        else ""
+    )
     return (
-        f"{pub.note} {cutoff}対象プロジェクトのリリース手順（dotfilesは`.claude/skills/release-dotfiles`）を最後まで進める。"
+        f"{pub.note} {cutoff}{scope}"
+        "対象プロジェクトのリリース手順（dotfilesは`.claude/skills/release-dotfiles`）を最後まで進める。"
         f"{_NO_REFLECT}他のホストへの反映が要る時は、ホストと残る操作を報告に残す。"
     )
 
@@ -355,35 +363,56 @@ def _check_publish(goal: m.PublishGoal, repo: config_settings.ConfiguredReposito
 
 
 def _check_release(pub: m.Publication, repo: config_settings.ConfiguredRepository) -> dict[str, Any]:
-    default = _git(repo.worktree, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-    if default is None:
-        return {"verdict": "failed", "stage": "release", "detail": "公開先の既定ブランチ（origin/HEAD）を解決できない"}
-    ref = f"refs/heads/{default.removeprefix('origin/')}"
-    tip, problem = _remote_tip(repo.worktree, "origin", ref)
+    """公開先から1回取得した先端に、リリース内容・CI・反映の目標をそろえて検収する。  pyfltr: allow-comment
+
+    内容は観測時の候補（`goal.oid`）が先端へ反映されたかで決める。照会の後に先端が変わったら判定を捨てて取り直す。
+    """
+    goal = pub.goal
+    if goal is None:
+        return {"verdict": "failed", "stage": "release", "detail": "リリースの目標が無い"}
+    worktree = repo.worktree
+    tip, problem = _remote_tip(worktree, goal.remote, goal.ref)
     if problem is not None:
         return _unreached(problem)
     if tip is None:
-        return {"verdict": "failed", "stage": "release", "detail": f"公開先に既定ブランチ{ref}が無い"}
-    fetched = git_command.run(
-        ["fetch", "--quiet", "origin"], repo.worktree, capture_output=True, text=True, timeout=_GIT_TIMEOUT
-    )
+        return {"verdict": "failed", "stage": "release", "detail": f"公開先に{goal.ref}が無い"}
+    # 追跡refも更新し、次の観測が反映済みのリリースを未反映と数えないようにする。  # pyfltr: allow-comment
+    fetched = git_command.run(["fetch", "--quiet", goal.remote], worktree, capture_output=True, text=True, timeout=_GIT_TIMEOUT)
     if fetched.returncode != 0:
         return _unreached(f"公開先を取得できない: {fetched.stderr.strip()[-300:]}")
-    observed = loop_observe.observe_repository(repo)
-    if pub.kind == "release" and pub.cutoff and observed.unreleased_at and observed.unreleased_at <= pub.cutoff:
-        return {
-            "verdict": "failed",
-            "stage": "release",
-            "detail": f"{default}へ未反映のcommitが便の締切より前に残る"
-            f"（最古{display_time.format_display_time(observed.unreleased_at)}）",
-        }
-    if pub.kind == "urgent_release" and observed.unreleased_urgent:
-        return {
-            "verdict": "failed",
-            "stage": "release",
-            "detail": f"緊急便のWI {'、'.join(observed.unreleased_urgent)} が{default}へ未反映",
-        }
-    return _with_ci(repo.worktree, "origin", ref, tip, repo)
+    if _git(worktree, "cat-file", "-e", f"{tip}^{{commit}}") is None:
+        # 取得元のミラーが公開先に遅れている。公開先（push先）から取得する。  # pyfltr: allow-comment
+        url = push_url(worktree, goal.remote) or goal.remote
+        git_command.run(["fetch", "--quiet", url, goal.ref], worktree, capture_output=True, text=True, timeout=_GIT_TIMEOUT)
+        if _git(worktree, "cat-file", "-e", f"{tip}^{{commit}}") is None:
+            return _unreached(f"公開先の先端{tip[:12]}を取得できない")
+    if (problem := _release_problem(pub, goal, worktree, tip)) is not None:
+        result: dict[str, Any] = {"verdict": "failed", "stage": "release", "detail": problem}
+    else:
+        result = _with_ci(worktree, goal.remote, goal.ref, tip, repo)
+    if result["verdict"] == "pending":
+        return result
+    again, problem = _remote_tip(worktree, goal.remote, goal.ref)
+    if again != tip:
+        moved = problem or f"{tip[:12]}から{(again or '無し')[:12]}へ変わった"
+        return {"verdict": "pending", "detail": f"検収中に公開先の{goal.ref}が変わったため取り直す: {moved}"}
+    return result
+
+
+def _release_problem(pub: m.Publication, goal: m.PublishGoal, worktree: pathlib.Path, tip: str) -> str | None:
+    """候補の内容のうち、便の締切より前の変更か緊急便のWIが公開先の先端`tip`へ未反映なら理由を返す。  pyfltr: allow-comment"""
+    found = loop_observe.unreleased_content(worktree, tip, goal.oid)
+    if found is None:
+        return f"候補{goal.oid[:12]}と公開先の先端{tip[:12]}の内容を比べられない"
+    unreleased_at, names = found
+    if pub.kind == "release" and pub.cutoff and unreleased_at and unreleased_at <= pub.cutoff:
+        return (
+            f"{goal.ref}の先端{tip[:12]}へ未反映のcommitが便の締切より前に残る"
+            f"（最古{display_time.format_display_time(unreleased_at)}）"
+        )
+    if pub.kind == "urgent_release" and (urgent := loop_observe.urgent_wis(names, pub.target.partition("@")[0])):
+        return f"緊急便のWI {'、'.join(urgent)} が{goal.ref}の先端{tip[:12]}へ未反映"
+    return None
 
 
 def _with_ci(

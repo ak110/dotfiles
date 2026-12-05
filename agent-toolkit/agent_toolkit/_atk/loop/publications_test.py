@@ -6,7 +6,7 @@ import typing
 
 import pytest
 
-from agent_toolkit._atk.loop import machine, publication_rules
+from agent_toolkit._atk.loop import machine, publication_rules, publications
 from agent_toolkit._atk.loop import model as m
 
 NOW = 1_800_000_000.0
@@ -265,16 +265,54 @@ def test_abandoned_notice_is_not_started_again_but_a_new_notice_is() -> None:
     assert ops(state) == ["start_publication"]
 
 
+RELEASE_GOAL = GOAL_A.model_copy(update={"ref": "refs/heads/master"})
+RELEASE_KEY = "release:dotfiles@master"
+SLOT = m.Item(
+    id="release:dotfiles@develop:20261205-12",
+    kind="release_check",
+    target=TARGET,
+    text="便",
+    action="release",
+    goal=RELEASE_GOAL,
+)
+URGENT = m.Item(
+    id="release:dotfiles@develop:urgent:x:0",
+    kind="release_check",
+    target=TARGET,
+    text="緊急便",
+    action="urgent_release",
+    goal=RELEASE_GOAL,
+)
+
+
 def test_scheduled_and_urgent_releases_do_not_overlap() -> None:
-    slot = m.Item(id="release:dotfiles@develop:20261205-12", kind="release_check", target=TARGET, text="便", action="release")
-    urgent = m.Item(
-        id="release:dotfiles@develop:urgent:x:0", kind="release_check", target=TARGET, text="緊急便", action="urgent_release"
-    )
-    state, _ = fold(BASE, observed(slot, urgent))
+    state, _ = fold(BASE, observed(SLOT, URGENT))
     assert ops(state) == ["start_publication"]
     (pub,) = state.publications.values()
-    assert pub.key == "release:dotfiles@develop"
+    assert (pub.key, pub.goal) == (RELEASE_KEY, RELEASE_GOAL)
     assert pub.cutoff is not None and pub.cutoff <= NOW
+
+
+def test_releases_of_two_branches_to_the_same_destination_do_not_overlap() -> None:
+    feature = m.Item(
+        id="release:dotfiles@feature:20261205-12",
+        kind="release_check",
+        target="dotfiles@feature",
+        text="便",
+        action="release",
+        goal=GOAL_B.model_copy(update={"branch": "feature", "ref": "refs/heads/master"}),
+    )
+    other_repo = SLOT.model_copy(update={"id": "release:other@develop:20261205-12", "target": "other@develop"})
+    state, _ = fold(BASE, observed(SLOT, feature, other_repo))
+    assert ops(state) == ["start_publication", "start_publication"]
+    assert set(state.publications) == {RELEASE_KEY, "release:other@master"}
+    assert state.publications[RELEASE_KEY].target == TARGET and state.publications[RELEASE_KEY].goal == RELEASE_GOAL
+
+
+def test_release_worker_is_given_the_branch_the_candidate_and_the_destination() -> None:
+    state, _ = fold(BASE, observed(SLOT))
+    text = publications.publication_operations(state.publications[RELEASE_KEY])
+    assert all(word in text for word in (TARGET, RELEASE_GOAL.oid, "refs/heads/master"))
 
 
 def test_start_refused_by_the_record_is_started_again_with_the_next_request_and_escalates_at_the_limit() -> None:
@@ -371,19 +409,10 @@ def judged_by(state: m.LoopState, judgment_id: str, action: str) -> m.LoopState:
 MASTER = m.PublishGoal(checkout="/home/u/dotfiles", branch="master", oid="c" * 40, remote="origin", ref="refs/heads/master")
 
 
-@pytest.mark.parametrize(
-    "item",
-    [
-        m.Item(id="release:dotfiles@develop:20261205-12", kind="release_check", target=TARGET, text="便", action="release"),
-        m.Item(
-            id="release:dotfiles@develop:urgent:x:0", kind="release_check", target=TARGET, text="緊急", action="urgent_release"
-        ),
-    ],
-    ids=["定時便", "緊急便"],
-)
+@pytest.mark.parametrize("item", [SLOT, URGENT], ids=["定時便", "緊急便"])
 def test_accepted_release_starts_the_reflect_of_a_host_that_tracks_the_released_branch(item: m.Item) -> None:
     state, _ = fold(BASE, observed(item))
-    key = "release:dotfiles@develop"
+    key = RELEASE_KEY
     state = ended(started(state, "s-rel", key), key, "s-rel")
     tracking, _ = checked(state, "ok", "masterのCIが成功した", key=key, tip=MASTER.oid, reflect=MASTER)
     assert tracking.reflect_goals == {TARGET: MASTER}

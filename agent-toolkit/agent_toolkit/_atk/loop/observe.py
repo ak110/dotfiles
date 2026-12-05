@@ -83,6 +83,8 @@ class RepositoryObservation:
     unpublished_urgent: tuple[str, ...] = ()
     unpublished_release: str | None = None
     """統合先へ取り込んだが系統ブランチへ未公開の、既定ブランチのcommit（リリースの取り込み）。  pyfltr: allow-comment"""
+    release: m.PublishGoal | None = None
+    """未反映がある時の便・緊急便の目標（系統ブランチの観測した先端を候補に既定ブランチへ）。  pyfltr: allow-comment"""
     publication: PublicationCandidate | None = None
     publication_problem: str | None = None
 
@@ -179,7 +181,7 @@ def public_branch(repo: typing.Any) -> str | None:
     return current or None
 
 
-def _urgent_wis(names: set[str], target: str) -> tuple[str, ...]:
+def urgent_wis(names: set[str], target: str) -> tuple[str, ...]:
     notes = uwi_scan.private_notes_root()
     if not names or notes is None:
         return ()
@@ -258,7 +260,7 @@ def observe_repository(repo: typing.Any, checkout: IntegrationCheckout | None = 
         if found and oldest is None:
             oldest = oid, float(stamp)
         names |= found
-    unreleased_at, unreleased_wis, unpublished_release = None, set(), None
+    unreleased_at, unreleased_wis, unpublished_release, release = None, set(), None, None
     default = run_git(repo.worktree, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
     if default and default != upstream and head and unpublished:
         # 取り込んだリリースの採番は、WIを記すcommitが無くても系統ブランチを追跡する環境へ届ける。  pyfltr: allow-comment
@@ -268,27 +270,46 @@ def observe_repository(repo: typing.Any, checkout: IntegrationCheckout | None = 
             if oldest is None:
                 stamp = run_git(repo.worktree, "log", "-1", "--format=%ct", released)
                 oldest = (released, float(stamp)) if stamp else None
-    if default and default != upstream and _release_content.unreleased(repo.worktree, default, upstream_head):
-        unreleased = run_git(repo.worktree, "log", "--reverse", "--format=%P%x00%ct%x00%B%x1e", f"{default}..{upstream_head}")
-        records = [record.strip("\n").split("\x00", 2) for record in (unreleased or "").split("\x1e")]
-        commits = [(" " in fields[0], float(fields[1]), fields[2]) for fields in records if len(fields) == 3]
-        # 最古の時刻は内容を足したcommitを優先し、解消だけが未反映ならmergeの時刻を使う。  pyfltr: allow-comment
-        stamped = [stamp for merge, stamp, _ in commits if not merge] or [stamp for _, stamp, _ in commits]
-        if stamped:
-            unreleased_at = stamped[0]
-            unreleased_wis = {name for _, _, body in commits for name in _WI_LINE.findall(body)}
+    if default and default != upstream:
+        unreleased_at, unreleased_wis = unreleased_content(repo.worktree, default, upstream_head) or (None, set())
+        if unreleased_at is not None:
+            release = m.PublishGoal(
+                checkout=str(repo.worktree),
+                branch=branch,
+                oid=upstream_head,
+                remote="origin",
+                ref=f"refs/heads/{default.removeprefix('origin/')}",
+            )
     return RepositoryObservation(
         repo.key,
         len(names),
         oldest[0] if oldest else None,
         oldest[1] if oldest else None,
         unreleased_at,
-        _urgent_wis(unreleased_wis, repo.key.partition("@")[0]),
-        _urgent_wis(names, repo.key.partition("@")[0]),
+        urgent_wis(unreleased_wis, repo.key.partition("@")[0]),
+        urgent_wis(names, repo.key.partition("@")[0]),
         unpublished_release,
+        release,
         candidate,
         problem,
     )
+
+
+def unreleased_content(worktree: pathlib.Path, released: str, candidate: str) -> tuple[float | None, set[str]] | None:
+    """`candidate`から`released`へ未反映のcommitの最古の時刻と記すWI。Gitの失敗はNone。  pyfltr: allow-comment"""
+    found = _release_content.unreleased(worktree, released, candidate)
+    if not found:
+        return None if found is None else (None, set())
+    unreleased = run_git(worktree, "log", "--reverse", "--format=%P%x00%ct%x00%B%x1e", f"{released}..{candidate}")
+    if unreleased is None:
+        return None
+    records = [record.strip("\n").split("\x00", 2) for record in unreleased.split("\x1e")]
+    commits = [(" " in fields[0], float(fields[1]), fields[2]) for fields in records if len(fields) == 3]
+    # 最古の時刻は内容を足したcommitを優先し、解消だけが未反映ならmergeの時刻を使う。  pyfltr: allow-comment
+    stamped = [stamp for merge, stamp, _ in commits if not merge] or [stamp for _, stamp, _ in commits]
+    if not stamped:
+        return None, set()
+    return stamped[0], {name for _, _, body in commits for name in _WI_LINE.findall(body)}
 
 
 def atk_command(*arguments: str) -> list[str]:
@@ -413,7 +434,7 @@ def _observe_repository(repository: config_settings.ConfiguredRepository) -> Rep
 
 def _item(item: Notice, observation: RepositoryObservation | None) -> m.Item:
     candidate = observation.publication if observation else None
-    goal = None
+    goal = observation.release if item.action in ("release", "urgent_release") and observation else None
     if item.kind == "publish" and candidate is not None:
         goal = m.PublishGoal(
             checkout=str(candidate.checkout.worktree),

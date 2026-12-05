@@ -8,6 +8,7 @@ import types
 import pytest
 
 from agent_toolkit._atk.config_settings import ConfiguredRepository
+from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import observe
 from agent_toolkit._testing import git_repository
 
@@ -174,6 +175,27 @@ def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_pa
     git_repository.run_git(work, "fetch", "--quiet", "origin")
     pushed = observe.observe_repository(repo)
     assert pushed is not None and pushed.unreleased_urgent == (urgent,)
+
+
+def test_release_notice_carries_the_branch_candidate_and_the_default_branch_as_its_destination(tmp_path):
+    origin = git_repository.init_bare_repository(tmp_path / "origin.git")
+    work = git_repository.init_repository(tmp_path / "work", initial_branch="main", origin=str(origin), commit_message="init")
+    _push_branch(work, "main")
+    git_repository.run_git(work, "checkout", "--quiet", "-b", "develop")
+    (work / "x.txt").write_text("x\n", encoding="utf-8")
+    git_repository.commit_all(work, "feat: x\n\nWI: x.md")
+    _push_branch(work, "develop")
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    git_repository.run_git(work, "remote", "set-head", "origin", "main")
+    candidate = git_repository.git_output(work, "rev-parse", "HEAD")
+    # 観測の後に系統へ入ったcommitは、この便の候補に含めない。  # pyfltr: allow-comment
+    observed = observe.observe_repository(types.SimpleNamespace(worktree=work, branch="develop", key="repo@develop"))
+    git_repository.commit_all(work, "feat: y\n\nWI: y.md")
+    _push_branch(work, "develop")
+    assert observed.unreleased_at is not None
+    (notice,) = [n for n in observe.evaluate(observed.unreleased_at + 2 * 86400, (observed,), ()) if n.action == "release"]
+    goal = observe._item(notice, observed).goal  # pylint: disable=protected-access
+    assert goal == m.PublishGoal(checkout=str(work), branch="develop", oid=candidate, remote="origin", ref="refs/heads/main")
 
 
 def test_observe_repository_ignores_release_merged_back_into_develop(tmp_path):
