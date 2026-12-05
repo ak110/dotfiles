@@ -47,19 +47,13 @@ def _git_output(arguments: list[str], worktree: pathlib.Path, *, input_text: str
     return result.stdout
 
 
-def _created_oid(ref: str, worktree: pathlib.Path) -> str | None:
-    result = git_command.run(["reflog", "show", "--format=%H", ref, "--"], worktree, capture_output=True, text=True)
-    lines = result.stdout.split() if result.returncode == 0 else []
-    return lines[-1] if lines else None
-
-
-def collect(output: str, protection_prefix: str, worktree: pathlib.Path) -> tuple[list[Backup], list[str]]:
+def collect(output: str, protection_prefix: str) -> tuple[list[Backup], list[str]]:
     stashes: dict[str, dict[str, str]] = {}
     backups: list[Backup] = []
     for line in output.splitlines():
         ref, oid, checked_out = line.split(" ", 2)
         if ref.startswith(_BRANCH_PREFIX):
-            if checked_out or _created_oid(ref, worktree) != oid:
+            if checked_out:
                 continue
             backups.append(Backup(ref.removeprefix(_BRANCH_PREFIX), ref, ((ref, oid),), is_branch=True))
             continue
@@ -97,7 +91,7 @@ def _save_notices(path: pathlib.Path, notices: dict[str, datetime.datetime]) -> 
     os.replace(stream.name, path)
 
 
-def _notice(kept: list[Backup], first_notice: datetime.datetime) -> str:
+def _notice(kept: list[Backup], first_notice: datetime.datetime | None) -> str:
     stash = next((backup.identifier for backup in kept if not backup.is_branch), None)
     branch = next((backup.identifier for backup in kept if backup.is_branch), None)
     actions: list[str] = []
@@ -108,12 +102,15 @@ def _notice(kept: list[Backup], first_notice: datetime.datetime) -> str:
         )
     if branch is not None:
         actions.append(
-            f"元のcommitは git switch {branch} で戻し（commitを積んだ回復branchは自動削除しない）、"
-            f"不要なら git branch -D {branch} で削除する"
+            f"元のcommitは git switch {branch} で戻し、不要なら git branch -D {branch} で削除する（回復branchは自動削除しない）"
         )
+    deadline = (
+        f"（未コミット内容の退避は最初の通知 {first_notice.astimezone():%Y-%m-%d}から{RETENTION.days}日で自動削除）"
+        if first_notice is not None
+        else ""
+    )
     return (
-        f"update-dotfilesが残した退避が{len(kept)}件ある（最初の通知 {first_notice.astimezone():%Y-%m-%d}、"
-        f"通知から{RETENTION.days}日で自動削除）。"
+        f"update-dotfilesが残した退避が{len(kept)}件ある{deadline}。"
         + "。".join(actions)
         + f"。一覧は git for-each-ref '{_STASH_PREFIX}{_STASH_LABEL}' '{_BRANCH_PREFIX}{_BRANCH_NAME}' で確認する。"
     )
@@ -132,11 +129,11 @@ def _sweep(worktree: pathlib.Path, protection_prefix: str, notices_path: pathlib
     )
     if output is None:
         return 1
-    backups, conflicts = collect(output, protection_prefix, worktree)
+    backups, conflicts = collect(output, protection_prefix)
     recorded = _load_notices(notices_path)
-    noticed = {backup.key: recorded.get(backup.key, now) for backup in backups}
-    expired = [backup for backup in backups if now - noticed[backup.key] > RETENTION]
-    kept = [backup for backup in backups if now - noticed[backup.key] <= RETENTION]
+    noticed = {backup.key: recorded.get(backup.key, now) for backup in backups if not backup.is_branch}
+    expired = [backup for backup in backups if backup.key in noticed and now - noticed[backup.key] > RETENTION]
+    kept = [backup for backup in backups if backup not in expired]
     if expired:
         commands = [f"delete {ref} {oid}" for backup in expired for ref, oid in backup.refs]
         transaction = "\n".join(("start", *commands, "prepare", "commit", ""))
@@ -146,10 +143,11 @@ def _sweep(worktree: pathlib.Path, protection_prefix: str, notices_path: pathlib
             f"通知から{RETENTION.days}日を過ぎた退避{len(expired)}件を削除した: "
             + ", ".join(backup.identifier for backup in expired)
         )
-    others = {key: value for key, value in recorded.items() if not key.startswith((protection_prefix, _BRANCH_PREFIX))}
-    _save_notices(notices_path, others | {backup.key: noticed[backup.key] for backup in kept})
+    pending = {backup.key: noticed[backup.key] for backup in kept if backup.key in noticed}
     if kept:
-        print(_notice(kept, min(noticed[backup.key] for backup in kept)))
+        print(_notice(kept, min(pending.values(), default=None)), flush=True)
+    others = {key: value for key, value in recorded.items() if not key.startswith(protection_prefix)}
+    _save_notices(notices_path, others | pending)
     if conflicts:
         outcome.report_failure(
             f"退避と共有保護が別の内容を指すため削除しなかった: {', '.join(conflicts)}",
