@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import time
 import typing
+import urllib.parse
 from collections.abc import Callable, Iterable
 from typing import Any, Literal
 
@@ -33,9 +34,11 @@ from agent_toolkit._common import display_time, process_tree
 from agent_toolkit._git import command as git_command
 
 Outcome = tuple[bool, str]
-CiState = Literal["success", "pending", "failure", "unknown"]
+CiState = Literal["success", "pending", "failure", "absent", "unresolved"]
+"""`absent`はCIが無いと確かめた、`unresolved`はCIの照会先を特定できない（合格にしない）。  pyfltr: allow-comment"""
 _GIT_TIMEOUT = 120
-_GITHUB = re.compile(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+)/([^/]+?)(?:\.git)?/?$")
+_GITHUB_HOSTS = frozenset({"github.com", "ssh.github.com"})
+_SCP_LIKE = re.compile(r"(?:[^@/]+@)?([^:/]+):(.+)")
 _PASSED = frozenset({"success", "skipped", "neutral"})
 _STOP_CONFIRM_SECONDS = 30
 _REFLECT_INTERVAL_SECONDS = 30
@@ -381,7 +384,7 @@ def _with_ci(
     repo: config_settings.ConfiguredRepository,
 ) -> dict[str, Any]:
     state, detail = ci_state(worktree, remote, tip, _short(ref))
-    verdict = {"success": "ok", "unknown": "ok", "pending": "pending", "failure": "failed"}[state]
+    verdict = {"success": "ok", "absent": "ok", "pending": "pending", "failure": "failed", "unresolved": "failed"}[state]
     result: dict[str, Any] = {
         "verdict": verdict,
         "stage": "ci",
@@ -550,10 +553,13 @@ def _pushed_files(worktree: pathlib.Path, base: str | None, sha: str) -> list[st
     count = _git(worktree, "rev-list", "--count", f"{base}..{sha}")
     if count is None or int(count) > _PUSH_COMMIT_LIMIT:
         return None
-    names = _git(worktree, "diff", "--no-renames", "--name-only", base, sha)
+    # 非ASCIIのパスを引用せずに受け取るため、NUL区切りで読み、前後の空白も除かない。  pyfltr: allow-comment
+    names = git_command.optional_stdout(
+        ["diff", "-z", "--no-renames", "--name-only", base, sha], worktree, timeout=_GIT_TIMEOUT
+    )
     if names is None:
         return None
-    files = [name for name in names.splitlines() if name]
+    files = [name for name in names.split("\0") if name]
     # GitHubは差分の先頭300件だけで判定する。超える差分は同じ判定を再現できない。  # pyfltr: allow-comment
     return files if len(files) <= _DIFF_FILE_LIMIT else None
 
@@ -658,12 +664,38 @@ def ci_verdict(runs: Iterable[dict[str, Any]], *, sha: str, branch: str, workflo
 _FAST_FORWARD = frozenset({"push", "pr_merge", "merge_queue_merge"})
 
 
+def github_repository(url: str) -> tuple[str, str] | Literal["local"] | None:
+    """リモートのURLからGitHubのowner・名前を返す。ローカルのリモートは"local"、特定できなければNone。  pyfltr: allow-comment
+
+    scp形式（`git@github.com:o/r.git`）と、ポートや利用者名を含むURL（`ssh://git@github.com:22/o/r.git`）を構文で解析する。
+    """
+    if "://" in url:
+        try:
+            parts = urllib.parse.urlsplit(url)
+            host = parts.hostname
+        except ValueError:
+            return None
+        if parts.scheme == "file":
+            return "local"
+        path = parts.path
+    elif (found := _SCP_LIKE.fullmatch(url)) is not None and not re.match(r"[A-Za-z]:[\\/]", url):
+        host, path = found[1], found[2]
+    else:
+        return "local" if url else None
+    segments = path.strip("/").removesuffix(".git").split("/")
+    if host not in _GITHUB_HOSTS or len(segments) != 2 or not all(segments):
+        return None
+    return segments[0], segments[1]
+
+
 def github_ci_state(worktree: pathlib.Path, remote: str, sha: str, branch: str) -> tuple[CiState, str]:
-    url = _git(worktree, "config", "--get", f"remote.{remote}.url") or ""
-    found = _GITHUB.match(url)
+    url = _git(worktree, "remote", "get-url", remote) or ""
+    found = github_repository(url)
+    if found == "local":
+        return "absent", f"ローカルのリモート（{url}）にCIは無い。公開先の到達だけで検収した"
     if found is None:
-        return "unknown", f"CIを照会できない公開先（{url or 'URL無し'}）。公開先の到達だけで検収した"
-    owner, name = found.groups()
+        return "unresolved", f"CIの照会先を特定できない公開先（{url or 'URL無し'}）。CIを確かめられないので合格にしない"
+    owner, name = found
     try:
         workflows = push_workflows(worktree, sha, branch, base=None)
         if workflows is not None and workflows.undetermined:
@@ -675,7 +707,7 @@ def github_ci_state(worktree: pathlib.Path, remote: str, sha: str, branch: str) 
     except ValueError as error:
         return "pending", f"CIの定義を読めない: {error}"
     if workflows is None:
-        return "unknown", f"{sha[:12]}にCIの定義（{_WORKFLOWS}）が無い。公開先の到達だけで検収した"
+        return "absent", f"{sha[:12]}にCIの定義（{_WORKFLOWS}）が無い。公開先の到達だけで検収した"
     listed, problem = gh_api(f"repos/{owner}/{name}/actions/runs?head_sha={sha}&branch={branch}&event=push&per_page=100")
     if problem is not None:
         return "pending", f"CIを照会できない: {problem}"

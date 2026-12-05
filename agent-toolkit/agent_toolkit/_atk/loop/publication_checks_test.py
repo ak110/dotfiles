@@ -422,7 +422,7 @@ def test_push_record_is_queried_only_for_conditional_workflows_and_its_failure_l
     monkeypatch.setattr(publications, "gh_api", gh_api)
     state, detail = publications.github_ci_state(repo, "origin", tip, "develop")
     assert queried == asked
-    expected = {0: "unknown", 1: "success", 2: "pending"}[len(asked)]
+    expected = {0: "absent", 1: "success", 2: "pending"}[len(asked)]
     assert state == expected
     if expected == "pending":
         assert "docs.yaml" in detail and "未判定" in detail
@@ -566,3 +566,74 @@ def test_observation_reports_only_differences_and_checks_on_the_interval(monkeyp
     )
     again = reflect.model_copy(update={"checked_at": NOW})
     assert publications.observe(m.LoopState(scheduler_id="x", publications={again.key: again}), NOW + 29, reflects=True) == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "git@github.com:o/r.git",
+        "https://github.com/o/r",
+        "https://x-access-token@github.com/o/r.git/",
+        "ssh://git@github.com/o/r.git",
+        "ssh://git@github.com:22/o/r.git",
+        "ssh://git@ssh.github.com:443/o/r.git",
+    ],
+)
+def test_ci_of_any_github_url_form_is_queried_and_its_failure_is_not_accepted(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    """重大レビュー#2: ポート付きのSSH URLなどでもCIを照会し、失敗したCIを合格にしない。  pyfltr: allow-comment"""
+    repo = init_repository(tmp_path / "r", files={CI: "on: push\n"}, commit_message="base")
+    tip = git_output(repo, "rev-parse", "HEAD")
+    run_git(repo, "remote", "add", "origin", url)
+    queried: list[str] = []
+
+    def gh_api(path: str) -> tuple[typing.Any, str | None]:
+        queried.append(path)
+        return {"workflow_runs": [{**_run(CI, conclusion="failure"), "head_sha": tip}]}, None
+
+    monkeypatch.setattr(publications, "gh_api", gh_api)
+    assert publications.github_ci_state(repo, "origin", tip, "develop")[0] == "failure"
+    assert queried and queried[0].startswith("repos/o/r/actions/runs")
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        pytest.param("https://gitlab.com/o/r.git", "unresolved", id="照会できない公開先"),
+        pytest.param("ssh://git@github.com:22/o", "unresolved", id="リポジトリを特定できないURL"),
+        pytest.param("../remote.git", "absent", id="ローカルのリモートにCIは無い"),
+        pytest.param("file:///srv/remote.git", "absent", id="fileのリモートにCIは無い"),
+    ],
+)
+def test_ci_host_that_cannot_be_identified_is_not_accepted_but_a_local_remote_has_no_ci(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, url: str, expected: str
+) -> None:
+    """重大レビュー#2: 「CIが無いと確かめた」と「照会先を特定できない」を分け、後者は合格にしない。  pyfltr: allow-comment"""
+    repo = init_repository(tmp_path / "r", files={CI: "on: push\n"}, commit_message="base")
+    tip = git_output(repo, "rev-parse", "HEAD")
+    run_git(repo, "remote", "add", "origin", url)
+    monkeypatch.setattr(publications, "gh_api", lambda _path: pytest.fail("照会先が無いのにGitHubへ照会した"))
+    assert publications.github_ci_state(repo, "origin", tip, "develop")[0] == expected
+    monkeypatch.setattr(publications, "ci_state", publications.github_ci_state)
+    verdict = publications._with_ci(repo, "origin", "refs/heads/develop", tip, _bare_repo(repo))  # pylint: disable=protected-access
+    assert verdict["verdict"] == ("ok" if expected == "absent" else "failed")
+
+
+def _bare_repo(worktree: pathlib.Path) -> config_settings.ConfiguredRepository:
+    return config_settings.ConfiguredRepository("r", worktree, worktree / ".git", "develop", "develop")
+
+
+def test_conditional_workflow_is_waited_for_when_the_push_changes_a_non_ascii_path(tmp_path: pathlib.Path) -> None:
+    """重大レビュー#1: 日本語名のファイルを変えたpushでも、paths条件に合うworkflowを待つ。  pyfltr: allow-comment"""
+    files = {CI: "on: push\n", DOCS: "on:\n  push:\n    paths: ['docs/**']\n", "a": "1\n"}
+    repo = init_repository(tmp_path / "r", files=files, commit_message="base")
+    base = git_output(repo, "rev-parse", "HEAD")
+    (repo / "docs").mkdir()
+    (repo / "docs" / "参考 資料.md").write_text("x\n", encoding="utf-8")
+    commit_all(repo, "docs")
+    tip = git_output(repo, "rev-parse", "HEAD")
+    found = publications.push_workflows(repo, tip, "develop", base=base)
+    assert found is not None and DOCS in found.required
+    runs = [{**_run(CI), "head_sha": tip}]
+    assert publications.ci_verdict(runs, sha=tip, branch="develop", workflows=found)[0] == "pending"
