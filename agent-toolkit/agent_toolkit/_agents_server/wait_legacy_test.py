@@ -445,7 +445,7 @@ _NOTICE_ID = "20261204T000000000000.0123456789abcdef"
 
 
 def _printed(owner: str, run_path: pathlib.Path, visible: str) -> None:
-    """旧版の待機の出力が会話記録（Claude Codeのtool_result）に届いた状態を置く。  pyfltr: allow-comment"""
+    """旧版の待機の出力がセッション記録（Claude Codeのtool_result）に届いた状態を置く。  pyfltr: allow-comment"""
     record = host_homes.claude_config_dir() / "projects" / "project" / f"{owner}.jsonl"
     record.parent.mkdir(parents=True, exist_ok=True)
     content = f"待機結果の保存先: {run_path}\n{visible}"
@@ -458,7 +458,7 @@ def _printed(owner: str, run_path: pathlib.Path, visible: str) -> None:
 def test_handoff_run_printed_without_receipt_is_announced_to_the_successor(wait_environment, tmp_path, capsys, received):
     """旧版が移譲に備えて残した（`retain_for_handoff`の）runは、出力しただけでは受領済みとしない。
 
-    前任の会話記録に本文と通知の受領の証拠が無いものだけを、後任の待機が案内する。  pyfltr: allow-comment
+    前任のセッション記録に本文と通知の受領の証拠が無いものだけを、後任の待機が案内する。  pyfltr: allow-comment
     """
     _write_own_status(wait_environment, [])
     row = {

@@ -1,8 +1,8 @@
-"""旧版の待機が移譲に備えて残したrun（`retain_for_handoff`）の受領の証拠を、会話記録から読む。  pyfltr: allow-comment
+"""旧版の待機が移譲に備えて残したrun（`retain_for_handoff`）の受領の証拠を、セッション記録から読む。  pyfltr: allow-comment
 
 旧版はこのrunの結果を出力しただけでは受領済みとせず、呼び出した会話の記録に本文と通知が見えたかを結果・通知ごとに確かめた。
 新版はその判定を読むだけで写し、証拠の無い結果と通知を後任の待機が案内し直す（at-least-once）。
-照合は旧版の出力の形（`wait_receipt.py`の`_match_receipts`）に合わせる。本モジュールは`wait_legacy`と一緒に消す。
+照合は旧版の出力の形（旧版の`_match_receipts`）に合わせる。本モジュールは`wait_legacy`と一緒に消す。
 """
 
 from __future__ import annotations
