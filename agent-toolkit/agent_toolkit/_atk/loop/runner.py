@@ -210,8 +210,7 @@ class _Runner:
             self.store.record(f"request:{request.request_id}", m.RequestReceived(request=request), at=now)
             path.replace(self.store.accepted / path.name)
         self._lanes(now)
-        for key, body in publications.observe(self.store.state, now):
-            self.store.record(key, body, at=now)
+        publications.record_observations(self.store, now)
         for finished in judgment_runs.finished(self.store.state, now):
             self.store.record(f"judgment:{finished.judgment_id}", finished, at=now)
         observed = None

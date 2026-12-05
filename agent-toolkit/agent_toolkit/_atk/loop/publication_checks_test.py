@@ -154,8 +154,9 @@ def test_reflect_is_checked_on_the_registered_checkout_and_the_running_versions_
     assert stale["verdict"] == "pending" and "不一致" in stale["detail"]
 
 
+@pytest.mark.parametrize("hung", ["ls-remote", "fetch"])
 def test_timed_out_remote_query_reaches_the_machine_as_an_unconfirmed_push_and_escalates_after_the_limit(
-    two_branches: dict[str, pathlib.Path], monkeypatch: pytest.MonkeyPatch
+    two_branches: dict[str, pathlib.Path], monkeypatch: pytest.MonkeyPatch, hung: str
 ) -> None:
     goal = _goal(two_branches, "develop")
     repo = _repo(two_branches, "develop")
@@ -163,8 +164,11 @@ def test_timed_out_remote_query_reaches_the_machine_as_an_unconfirmed_push_and_e
     real = publications.git_command.run
 
     def hanging(args: list[str], *rest: typing.Any, **options: typing.Any) -> typing.Any:
-        if args[0] in ("ls-remote", "fetch"):
+        if args[0] == hung:
             raise subprocess.TimeoutExpired(["git", *args], options.get("timeout") or 0)
+        if args[0] == "ls-remote":
+            # 公開先が統合先の知らないcommitまで進んでいて、取得（fetch）が要る。  # pyfltr: allow-comment
+            return subprocess.CompletedProcess(args, 0, f"{'f' * 40}\t{goal.ref}\n", "")
         return real(args, *rest, **options)
 
     monkeypatch.setattr(publications.git_command, "run", hanging)
@@ -180,8 +184,9 @@ def test_timed_out_remote_query_reaches_the_machine_as_an_unconfirmed_push_and_e
     )
     state = m.LoopState(scheduler_id="x", last_seq=1, last_report_at=NOW, publications={pub.key: pub})
     late = NOW + publication_rules.VERIFY_LIMIT_SECONDS + 1
-    ((key, body),) = publications.observe(state, late)
+    ((key, body),) = publications.observe(state, late, reflects=False)
     assert body.check is not None and (body.check.verdict, body.check.stage) == ("pending", "push")
+    assert hung in body.check.detail
 
     after = machine.step(state, m.Event(seq=2, at=late, key=key, body=body)).state
     assert (after.publications[pub.key].phase, after.publications[pub.key].stage) == ("escalated", "push_unconfirmed")
@@ -209,6 +214,56 @@ def test_reflect_is_checked_against_a_later_accepted_publication_that_the_worker
     # 反映先がまだ届いていない後続は目標にしない。  # pyfltr: allow-comment
     kept = publications.check(pub, _repo(two_branches, "develop"), elsewhere)
     assert kept["verdict"] == "pending" and kept.get("reflect") is None
+
+
+def test_reflect_is_observed_after_the_same_cycle_accepts_the_later_publication_it_already_reached(
+    two_branches: dict[str, pathlib.Path], monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    monkeypatch.setattr(publications.loop_store, "root", lambda: tmp_path / "state")
+    main = two_branches["main"]
+    run_git(main, "push", "--quiet")
+    repo = _repo(two_branches, "develop")
+    monkeypatch.setattr(publications, "repository", lambda target: repo)
+    monkeypatch.setattr(publications, "ci_state", lambda *args: ("success", "CIが成功した"))
+    reflected = publications.reflect_goal(repo, "origin", "refs/heads/develop", git_output(main, "rev-parse", "HEAD"))
+    b = m.PublishGoal.model_validate(reflected)
+    a = b.model_copy(update={"oid": git_output(main, "rev-parse", "HEAD^")})
+    # 稼働版はBまで切り替わっている（Aの反映の担当のupdate-dotfilesがBまでpullした）。  # pyfltr: allow-comment
+    monkeypatch.setattr(publications, "running_versions_problem", lambda goal: None if goal == b else "不一致")
+    reflect = m.Publication(
+        key="reflect:r@develop",
+        uid="ra",
+        kind="reflect",
+        trigger=f"reflect:{a.oid}",
+        goal=a,
+        target="r@develop",
+        phase="verifying",
+        since=NOW,
+    )
+    publish = m.Publication(
+        key="publish:r@develop", uid="pb", kind="publish", trigger="t", goal=b, target="r@develop", phase="verifying", since=NOW
+    )
+    path = publications.evidence_path(reflect)
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"result": "reflected", "exit_code": 0, "seconds": 3}), encoding="utf-8")
+    store = publications.loop_store.Store(tmp_path / "loop")
+    store.state = m.LoopState(
+        scheduler_id="x",
+        last_seq=1,
+        last_report_at=NOW,
+        publications={reflect.key: reflect, publish.key: publish},
+        reflect_goals={"r@develop": a},
+    )
+
+    # Aの反映の期限切れと、Bの公開の検収の合格が同じ周期で観測される。  # pyfltr: allow-comment
+    publications.record_observations(store, NOW + publication_rules.REFLECT_LIMIT_SECONDS + 1)
+    state = store.state
+    assert state.publications == {} and state.reflect_goals == {} and state.judgments == {}
+    assert [(c.kind, c.outcome, c.trigger) for c in state.closed_publications] == [
+        ("publish", "accepted", "t"),
+        ("reflect", "accepted", f"reflect:{b.oid}"),
+    ]
+    assert not [op for op in publication_rules.ops(state) if isinstance(op, m.StartPublication)]
 
 
 def _activity(before: str, after: str, kind: str = "push") -> dict[str, str]:
@@ -337,6 +392,39 @@ WORKFLOWS = publications.PushWorkflows(required=frozenset({CI}), excluded=frozen
 
 
 @pytest.mark.parametrize(
+    ("files", "asked"),
+    [
+        pytest.param({"a": "1\n"}, [], id="CIの定義なし"),
+        pytest.param({CI: "on: push\n"}, ["runs"], id="無条件のCIが成功"),
+        pytest.param(
+            {CI: "on: push\n", DOCS: "on:\n  push:\n    paths: ['docs/**']\n"}, ["activity", "runs"], id="paths条件付き"
+        ),
+    ],
+)
+def test_push_record_is_queried_only_for_conditional_workflows_and_its_failure_leaves_them_undetermined(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str], asked: list[str]
+) -> None:
+    repo = init_repository(tmp_path / "r", files=files, commit_message="base")
+    tip = git_output(repo, "rev-parse", "HEAD")
+    run_git(repo, "remote", "add", "origin", "git@github.com:o/r.git")
+    queried: list[str] = []
+
+    def gh_api(path: str) -> tuple[typing.Any, str | None]:
+        queried.append(path.partition("?")[0].rsplit("/", 1)[-1])
+        if "/activity" in path:
+            return None, "HTTP 503"
+        return {"workflow_runs": [{**_run(CI), "head_sha": tip}]}, None
+
+    monkeypatch.setattr(publications, "gh_api", gh_api)
+    state, detail = publications.github_ci_state(repo, "origin", tip, "develop")
+    assert queried == asked
+    expected = {0: "unknown", 1: "success", 2: "pending"}[len(asked)]
+    assert state == expected
+    if expected == "pending":
+        assert "docs.yaml" in detail and "未判定" in detail
+
+
+@pytest.mark.parametrize(
     ("runs", "expected"),
     [
         pytest.param([], "pending", id="runが無い"),
@@ -452,19 +540,25 @@ def test_observation_reports_only_differences_and_checks_on_the_interval(monkeyp
         publications, "check", lambda pub, repo, latest: {"verdict": "pending", "detail": f"{repo}のCIが実行中"}
     )
 
-    assert publications.observe(state, NOW) == []
+    assert publications.observe(state, NOW, reflects=False) == []
     statuses["s-pub"] = "completed"
-    ((_key, body),) = publications.observe(state, NOW)
+    ((_key, body),) = publications.observe(state, NOW, reflects=False)
     assert (body.session, body.session_id, body.check) == ("ended", "s-pub", None)
 
     verifying = state.model_copy(
         update={"publications": {pub.key: pub.model_copy(update={"phase": "verifying", "checked_at": NOW})}}
     )
-    assert publications.observe(verifying, NOW + publications.publication_rules.VERIFY_INTERVAL_SECONDS - 1) == []
-    ((_key, body),) = publications.observe(verifying, NOW + publications.publication_rules.VERIFY_INTERVAL_SECONDS)
+    assert (
+        publications.observe(verifying, NOW + publications.publication_rules.VERIFY_INTERVAL_SECONDS - 1, reflects=False) == []
+    )
+    ((_key, body),) = publications.observe(
+        verifying, NOW + publications.publication_rules.VERIFY_INTERVAL_SECONDS, reflects=False
+    )
     assert body.check is not None and body.check.detail == "tのCIが実行中"
     # 反映は担当の終了の直後に確かめ、稼働版の切り替わりを待つ間は短い間隔で確かめ直す。  # pyfltr: allow-comment
     reflect = pub.model_copy(update={"key": "reflect:t", "kind": "reflect", "phase": "verifying", "checked_at": 0})
-    assert len(publications.observe(m.LoopState(scheduler_id="x", publications={reflect.key: reflect}), NOW)) == 1
+    assert (
+        len(publications.observe(m.LoopState(scheduler_id="x", publications={reflect.key: reflect}), NOW, reflects=True)) == 1
+    )
     again = reflect.model_copy(update={"checked_at": NOW})
-    assert publications.observe(m.LoopState(scheduler_id="x", publications={again.key: again}), NOW + 29) == []
+    assert publications.observe(m.LoopState(scheduler_id="x", publications={again.key: again}), NOW + 29, reflects=True) == []
