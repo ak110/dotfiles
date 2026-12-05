@@ -19,7 +19,7 @@ from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
-from agent_toolkit._atk.serve.remote import read_failure_status
+from agent_toolkit._atk.serve.remote import read_failure_payload, read_failure_status
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._common.session_record_paths import codex_record_roots
 
@@ -261,6 +261,30 @@ def _with_assistant_html(detail: dict[str, typing.Any]) -> dict[str, typing.Any]
     return {**detail, "events": events}
 
 
+def _plan_read_error_response(error: serve_plans.PlanFileError) -> quart.Response:
+    response = no_store(error.message, "text/plain; charset=utf-8", status=error.status)
+    if error.kind is not None:
+        response.headers["X-Atk-Read-Failure"] = error.kind
+    return response
+
+
+def read_error_response(error: Exception) -> quart.Response:
+    failure = read_failure_payload(error)
+    kind = str(failure["read_failure_kind"])
+    message = {
+        "permission": "アクセスが拒否されました。接続先の認証または読み取り権限を確認してください。",
+        "missing": "記録が見つかりません。対象を選び直してください。",
+        "timeout": "応答が時間内に戻りませんでした。自動で再取得します。",
+        "transport": "接続が中断しました。自動で再取得します。",
+        "temporary": "一時的に取得できませんでした。自動で再取得します。",
+        "unknown": "取得処理で予期しない失敗が起きました。サーバーの診断を確認してください。",
+    }[kind]
+    response = json_no_store({"error": message})
+    response.status_code = int(failure["read_failure"])
+    response.headers["X-Atk-Read-Failure"] = kind
+    return response
+
+
 def json_no_store(payload: typing.Any) -> quart.Response:
     return no_store(json.dumps(payload, ensure_ascii=False), "application/json; charset=utf-8")
 
@@ -332,7 +356,7 @@ def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) ->
         try:
             body = await serve_plans.render_file_html(context, host, source_id, rel)
         except serve_plans.PlanFileError as error:
-            return no_store(error.message, "text/plain; charset=utf-8", status=error.status)
+            return _plan_read_error_response(error)
         return no_store(body, "text/html; charset=utf-8")
 
     @app.get("/api/plans/raw")
@@ -342,7 +366,7 @@ def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) ->
         try:
             text = await serve_plans.resolve_text(context, host, source_id, rel)
         except serve_plans.PlanFileError as error:
-            return no_store(error.message, "text/plain; charset=utf-8", status=error.status)
+            return _plan_read_error_response(error)
         content_type = "text/plain; charset=utf-8" if serve_plans.is_review_table_path(rel) else "text/markdown; charset=utf-8"
         return no_store(text, content_type)
 
@@ -476,8 +500,7 @@ def register_session_routes(
         except serve_sessions.SessionNotFoundError as error:
             raise FileNotFoundError(str(error)) from error
         except Exception as error:  # noqa: BLE001
-            status = read_failure_status(error)
-            return quart.jsonify(error="セッションの詳細を取得できません。"), status
+            return read_error_response(error)
         return json_no_store(_with_assistant_html(detail))
 
     @app.get("/api/sessions/cost")

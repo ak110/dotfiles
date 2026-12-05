@@ -242,6 +242,36 @@ def test_worker_retries_network_failure_without_blocking_local_save(tmp_path, mo
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == git_repository.git_output(remote, "rev-parse", "HEAD")
 
 
+def test_worker_reads_back_remote_after_push_result_is_lost(tmp_path, monkeypatch):
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", origin=str(remote))
+    git_repository.commit_all(notes, "初期状態")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    (notes / "new.md").write_text("同期する内容", encoding="utf-8")
+    expected = git_repository.commit_all(notes, "送信待ち")
+    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
+    waits: list[float] = []
+    monkeypatch.setattr(background_sync, "time", types.SimpleNamespace(time=time.time, sleep=waits.append))
+    operations: list[str] = []
+    git_run = background_sync.git.run
+
+    def lose_first_push_result(args, *positional, **kwargs):
+        operations.append(args[0])
+        result = git_run(args, *positional, **kwargs)
+        if args[0] == "push" and operations.count("push") == 1:
+            raise subprocess.CalledProcessError(128, args, stderr=b"Connection reset by peer")
+        return result
+
+    monkeypatch.setattr(background_sync.git, "run", lose_first_push_result)
+    assert background_sync.run(notes, retry_transient=True) is True
+    assert waits == [5.0]
+    assert operations.count("push") == 1
+    assert "fetch" in operations[operations.index("push") + 1 :]
+    assert background_sync.read_status(notes)["state"] == "synced"
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == expected
+    assert git_repository.git_output(remote, "rev-parse", "HEAD") == expected
+
+
 @pytest.mark.parametrize(("age", "scheduled"), [(sync.PULL_MIN_INTERVAL_SECONDS + 1, True), (1.0, False)])
 def test_shared_settings_read_schedules_fetch_only_when_last_fetch_is_old(tmp_path, monkeypatch, age, scheduled):
     """`atk wi`を使わないホストでも、共有設定を読む入口から古い取得を予約する。  pyfltr: allow-comment"""
