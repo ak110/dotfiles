@@ -519,7 +519,6 @@ def test_public_runner_stops_limited_cli_and_switches_same_conversation(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    host_environ: typing.Callable[[], dict[str, str]],
     batch_reply: str | None,
 ) -> None:
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "subscription-test")
@@ -554,7 +553,6 @@ def test_public_runner_stops_limited_cli_and_switches_same_conversation(
         options = ["--timeout", "10", "--args", "batch", "agent-toolkit:review-session"]
         result = subprocess.run(
             [sys.executable, "-c", "import sys; from agent_toolkit import atk; atk.main(sys.argv[1:])", "run-skill", *options],
-            env={**host_environ(), **os.environ},
             cwd=tmp_path,
             capture_output=True,
             text=True,
@@ -615,13 +613,11 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
     engine_env: _Env,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    host_environ: typing.Callable[[], dict[str, str]],
     engine: str,
     batch: bool,
 ) -> None:
     set_orchestrate_environment(monkeypatch, f"{engine}:test-model/high")
     environment = {
-        **host_environ(),
         **os.environ,
         "FAKE_SESSION_EXIT": "7",
         "FAKE_REPORT_MODE": "missing",

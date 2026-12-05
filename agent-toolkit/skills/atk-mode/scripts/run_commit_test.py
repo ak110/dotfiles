@@ -6,7 +6,6 @@ import shlex
 import signal
 import sys
 import time
-from collections.abc import Callable
 
 import psutil
 import pytest
@@ -48,12 +47,9 @@ def _holds_resources(process: psutil.Process) -> bool:
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Git hookとSIGINTの公開操作はPOSIX専用")
-def test_public_commit_finishes_hook_with_a_waiting_verification(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_public_commit_finishes_hook_with_a_waiting_verification(tmp_path: pathlib.Path) -> None:
     """競合待機者がいてもhookを自己待機させず、commit終了後に次の検証へ枠を返す。"""
     environment = dict(os.environ)
-    environment["PATH"] = host_environ().get("PATH", "")
     # 競合状態の故障注入を他の検証から分離し、このテストの子だけで同じ枠を共有する。
     environment.update(PYTHONPATH=str(run_script.PLUGIN_ROOT), PYFLTR_CACHE_DIR=str(tmp_path / "cache"))
     repo = git_repository.init_repository(tmp_path / "repo", files={"tracked": "base"}, commit_message="基点")
@@ -123,11 +119,8 @@ def test_public_commit_finishes_hook_with_a_waiting_verification(
 
 @pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
 @pytest.mark.parametrize("hook_kind", ["file", "forwarded", "configured"])
-def test_public_commit_counts_slot_wait_in_timeout_and_does_not_start_commit(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], hook_kind: str
-) -> None:
+def test_public_commit_counts_slot_wait_in_timeout_and_does_not_start_commit(tmp_path: pathlib.Path, hook_kind: str) -> None:
     environment = dict(os.environ)
-    environment["PATH"] = host_environ().get("PATH", "")
     environment.pop(commit_hook_environment.HOOKS_ENV, None)
     environment.pop("GIT_CONFIG_PARAMETERS", None)
     environment.update(PYTHONPATH=str(run_script.PLUGIN_ROOT), PYFLTR_CACHE_DIR=str(tmp_path / "cache"))
@@ -191,10 +184,9 @@ def _install_test_forwarders(tmp_path: pathlib.Path, environment: dict[str, str]
 @pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
 @pytest.mark.parametrize("forwarding", [False, True])
 def test_public_commit_without_executable_checks_finishes_before_slot_is_released(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], forwarding: bool
+    tmp_path: pathlib.Path, forwarding: bool
 ) -> None:
     environment = dict(os.environ)
-    environment["PATH"] = host_environ().get("PATH", "")
     environment.pop(commit_hook_environment.HOOKS_ENV, None)
     environment.pop("GIT_CONFIG_PARAMETERS", None)
     trace = tmp_path / "git-trace.jsonl"
@@ -241,10 +233,9 @@ def test_public_commit_without_executable_checks_finishes_before_slot_is_release
 @pytest.mark.skipif(os.name != "posix", reason="SIGINTとprekの退避復元の入口はPOSIX専用")
 @pytest.mark.parametrize("termination", ["timeout", "interrupt"])
 def test_public_commit_reclaims_detached_verifier_and_restores_unstaged_changes(
-    tmp_path: pathlib.Path, termination: str, host_environ: Callable[[], dict[str, str]]
+    tmp_path: pathlib.Path, termination: str
 ) -> None:
     environment = dict(os.environ)
-    environment["PATH"] = host_environ().get("PATH", "")
     prek = pathlib.Path(sys.executable).absolute().with_name("prek")
     assert prek.is_file() and os.access(prek, os.X_OK), f"{prek} を実行できません。make sync を実行してください。"
     environment.update(PYTHONPATH=str(run_script.PLUGIN_ROOT), PREK_HOME=str(tmp_path / "prek"))

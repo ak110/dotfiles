@@ -4,6 +4,7 @@ import collections.abc
 import contextlib
 import dataclasses
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -60,9 +61,7 @@ def test_journal_keeps_initial_wait_once(monkeypatch: pytest.MonkeyPatch, tmp_pa
 
 
 @pytest.mark.parametrize("interrupt", [False, True])
-def test_slot_wait_journal_survives_completion_and_interruption(
-    tmp_path: pathlib.Path, interrupt: bool, host_environ: collections.abc.Callable[[], dict[str, str]]
-) -> None:
+def test_slot_wait_journal_survives_completion_and_interruption(tmp_path: pathlib.Path, interrupt: bool) -> None:
     driver = tmp_path / "driver.py"
     driver.write_text(
         "import functools,json,pathlib,sys,time\n"
@@ -90,7 +89,7 @@ def test_slot_wait_journal_survives_completion_and_interruption(
         encoding="utf-8",
     )
     environment = {
-        **host_environ(),
+        **os.environ,
         "PYFLTR_CACHE_DIR": str(tmp_path / "cache"),
         "PYTHONPATH": str(pathlib.Path(run_command.__file__).resolve().parents[2]),
     }

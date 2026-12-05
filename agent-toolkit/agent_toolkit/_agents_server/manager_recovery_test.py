@@ -348,7 +348,6 @@ async def test_live_owner_is_observed_and_cli_collects_old_root_result_and_notic
 async def test_owner_lost_executor_stops_before_same_id_resume(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
-    host_environ: Callable[[], dict[str, str]],
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
 
@@ -367,7 +366,6 @@ async def test_owner_lost_executor_stops_before_same_id_resume(
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
-        env=host_environ(),
     ) as process:
         try:
             assert process.stdout is not None
@@ -749,7 +747,6 @@ asyncio.run(run())
 
 def test_new_process_recovers_tree_after_every_original_process_disappears(
     tmp_path: pathlib.Path,
-    host_environ: Callable[[], dict[str, str]],
 ) -> None:
     root = tmp_path / "cold-state"
     root.mkdir()
@@ -758,7 +755,6 @@ def test_new_process_recovers_tree_after_every_original_process_disappears(
     seed = subprocess.run(
         [sys.executable, str(driver), "seed", str(root)],
         cwd=tmp_path,
-        env=host_environ(),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -775,7 +771,6 @@ def test_new_process_recovers_tree_after_every_original_process_disappears(
     resumed = subprocess.run(
         [sys.executable, str(driver), "recover", str(root)],
         cwd=tmp_path,
-        env=host_environ(),
         capture_output=True,
         text=True,
         encoding="utf-8",

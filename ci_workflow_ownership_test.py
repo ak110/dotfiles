@@ -10,7 +10,6 @@ import typing
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -277,7 +276,6 @@ def test_common_ci_release_boundary(
 def test_ci_scope_runs_real_workflow_selection(
     workflow_data: dict[str, object],
     tmp_path: Path,
-    host_environ: Callable[[], dict[str, str]],
     changed_path: str,
     event: str,
     branch: str,
@@ -324,8 +322,9 @@ def test_ci_scope_runs_real_workflow_selection(
     script_path = tmp_path / "scope.py"
     script_path.write_text(script, encoding="utf-8")
     output = tmp_path / "output"
-    host = host_environ()
-    environment: dict[str, str] = {key: host[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "PATHEXT") if key in host}
+    environment: dict[str, str] = {
+        key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "PATHEXT") if key in os.environ
+    }
     environment.update(
         {
             "HOME": str(tmp_path / "home"),
@@ -380,7 +379,6 @@ def test_ci_scope_runs_real_workflow_selection(
 def test_ci_scope_failure_is_not_an_intentional_skip(
     workflow_data: dict[str, object],
     tmp_path: Path,
-    host_environ: Callable[[], dict[str, str]],
     job_name: str,
     owns: str,
     owner_result: str,
@@ -395,9 +393,8 @@ def test_ci_scope_failure_is_not_an_intentional_skip(
     environment = workflow_mapping(step["env"])
     flag = "rust" if job_name == "rust-lint" else "browser"
     assert environment["SELECTED"] == f"${{{{ needs.common-ci-owner.outputs.{flag} }}}}"
-    runtime = host_environ()
     child_environment: dict[str, str] = {
-        key: runtime[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "PATHEXT") if key in runtime
+        key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "PATHEXT") if key in os.environ
     }
     child_environment.update(
         {

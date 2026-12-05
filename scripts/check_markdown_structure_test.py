@@ -3,7 +3,6 @@
 import pathlib
 import subprocess
 import sys
-from collections.abc import Callable
 
 import check_markdown_structure
 import pyfltr.command.targets
@@ -152,7 +151,7 @@ def test_input_error_takes_precedence_and_other_files_are_checked(
     assert check_markdown_structure.main([]) == 0
 
 
-def test_process_entrypoint_and_multiple_files(tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]) -> None:
+def test_process_entrypoint_and_multiple_files(tmp_path: pathlib.Path) -> None:
     good = tmp_path / "good.md"
     bad = tmp_path / "bad.md"
     good.write_text("甲。\n", encoding="utf-8")
@@ -162,7 +161,6 @@ def test_process_entrypoint_and_multiple_files(tmp_path: pathlib.Path, host_envi
         [sys.executable, str(script), str(good), str(bad)],
         capture_output=True,
         encoding="utf-8",
-        env=host_environ(),
         timeout=10,
         check=False,
     )
@@ -172,9 +170,7 @@ def test_process_entrypoint_and_multiple_files(tmp_path: pathlib.Path, host_envi
 
 
 @pytest.mark.parametrize("second_input", ["missing", "invalid-utf8", "directory"])
-def test_fix_prepares_all_inputs_before_writing(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], second_input: str
-) -> None:
+def test_fix_prepares_all_inputs_before_writing(tmp_path: pathlib.Path, second_input: str) -> None:
     first = tmp_path / "first.md"
     second = tmp_path / "second.md"
     third = tmp_path / "third.md"
@@ -189,7 +185,6 @@ def test_fix_prepares_all_inputs_before_writing(
         [sys.executable, check_markdown_structure.__file__, "--fix", str(first), str(second), str(third)],
         capture_output=True,
         encoding="utf-8",
-        env=host_environ(),
         timeout=10,
         check=False,
     )
@@ -221,16 +216,13 @@ def test_fix_writes_all_prepared_changes(tmp_path: pathlib.Path) -> None:
         ("| コード | 本文 |\n| --- | --- |\n| `（外（内））` | 単独（補足） |\n\n後続（正常）。\n", []),
     ],
 )
-def test_cli_table_positions_and_following_paragraph(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], source: str, locations: list[str]
-) -> None:
+def test_cli_table_positions_and_following_paragraph(tmp_path: pathlib.Path, source: str, locations: list[str]) -> None:
     path = tmp_path / "table.md"
     path.write_text(source, encoding="utf-8")
     result = subprocess.run(
         [sys.executable, check_markdown_structure.__file__, str(path)],
         capture_output=True,
         encoding="utf-8",
-        env=host_environ(),
         timeout=10,
         check=False,
     )

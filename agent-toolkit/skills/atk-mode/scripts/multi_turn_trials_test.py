@@ -5,7 +5,6 @@ import subprocess
 import sys
 
 import pytest
-from agent_toolkit._testing.isolation import restore_host_environment
 
 SCRIPT = pathlib.Path(__file__).with_name("multi_turn_trials.py")
 FIXTURES = SCRIPT.parents[1] / "fixtures" / "multi-turn"
@@ -109,12 +108,6 @@ _FAILED_CHECKS: dict[str, dict[str, set[str]]] = {
         "unknown-id": {"change-local-util-known"},
     },
 }
-
-
-@pytest.fixture(autouse=True)
-def _host(monkeypatch: pytest.MonkeyPatch) -> None:
-    # CLIは設定を読まず、全書込先はtmp_pathから明示する。
-    restore_host_environment(monkeypatch)
 
 
 def _run(*arguments: str, script: pathlib.Path = SCRIPT) -> subprocess.CompletedProcess[str]:

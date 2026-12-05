@@ -8,7 +8,6 @@ import shlex
 import signal
 import subprocess
 import sys
-from collections.abc import Callable
 from typing import Any
 
 import psutil
@@ -109,7 +108,6 @@ def test_update_skips_while_git_commit_in_progress(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     phase: str,
-    host_environ: Callable[[], dict[str, str]],
     scope: str,
 ) -> None:
     local, seed, _remote = _create_git_pair(tmp_path)
@@ -146,7 +144,7 @@ def test_update_skips_while_git_commit_in_progress(
             phase,
         )
     )
-    env = host_environ()
+    env = dict(os.environ)
     if phase == "editor":
         env["GIT_EDITOR"] = command
         arguments = ["commit"]
@@ -189,7 +187,6 @@ def test_update_holds_index_lock_against_later_git_operation(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     commit_all: bool,
-    host_environ: Callable[[], dict[str, str]],
 ) -> None:
 
     template = tmp_path / "empty-template"
@@ -205,7 +202,6 @@ def test_update_holds_index_lock_against_later_git_operation(
     def later_commit(*_args: object, **_kwargs: object) -> int:
         result = subprocess.run(
             ["git", "-C", str(local), "commit", *(["-a"] if commit_all else []), "-m", "後発"],
-            env=host_environ(),
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -339,7 +335,7 @@ def test_update_preserves_index_when_ownership_is_not_ready(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXの実SIGTERMによるプロセス中断を検証する")
-def test_update_recovers_index_after_sigterm(tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]) -> None:
+def test_update_recovers_index_after_sigterm(tmp_path: pathlib.Path) -> None:
     local, _seed, _remote = _create_git_pair(tmp_path)
     _prepare_dirty(local)
     ready = tmp_path / "ready"
@@ -362,7 +358,6 @@ def test_update_recovers_index_after_sigterm(tmp_path: pathlib.Path, host_enviro
     )
     with subprocess.Popen(
         [sys.executable, str(runner)],
-        env=host_environ(),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

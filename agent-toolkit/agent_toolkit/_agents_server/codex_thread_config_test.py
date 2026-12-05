@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import pathlib
 import shlex
 import shutil
 import sys
-from collections.abc import Callable
 from unittest.mock import AsyncMock
 
 import pytest
@@ -120,7 +120,7 @@ async def test_mcp_mise_namespace_names_and_explicit_owner_are_separate(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["start", "resume", "reply"])
 async def test_inner_mcp_uses_actual_app_server_parent_environment(
-    operation: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
+    operation: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     supplied = {
         "UNREGISTERED_VENDOR_API_KEY": "synthetic-api-value",
@@ -134,7 +134,7 @@ async def test_inner_mcp_uses_actual_app_server_parent_environment(
     }
     client = _TierClient()
     # App Serverの生成後に外側の環境が変わっても、実際の配送元は起動時のsnapshotである。
-    client.parent_environment = {**host_environ(), **supplied}
+    client.parent_environment = {**os.environ, **supplied}
     client.parent_environment.pop("MISSING_CUSTOM_SETTING", None)
     monkeypatch.setenv("NOT_IN_APP_SERVER_ENV", "not-deliverable")
     async with subject.AppServerManager(root_session_id="chosen-owner") as manager:

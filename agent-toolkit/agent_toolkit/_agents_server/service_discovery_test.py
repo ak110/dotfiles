@@ -68,7 +68,6 @@ async def _wait_for_file(path: pathlib.Path) -> None:
 async def test_stdio_discovery_while_preparing(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    host_environ: Callable[[], dict[str, str]],
     stall: str,
     outcome: str,
 ) -> None:
@@ -76,7 +75,7 @@ async def test_stdio_discovery_while_preparing(
     state = tmp_path / "state"
     monkeypatch.setenv("XDG_STATE_HOME", str(state))
     environment = {
-        **host_environ(),
+        **os.environ,
         "XDG_STATE_HOME": str(state),
         "XDG_CACHE_HOME": str(tmp_path / "cache"),
         "PYTHONPATH": str(plugin),

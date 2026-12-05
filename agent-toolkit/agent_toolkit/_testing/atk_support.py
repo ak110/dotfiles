@@ -20,7 +20,6 @@ from agent_toolkit._common import codex_models
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing import wi_bodies as _wi_bodies
 from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT
-from agent_toolkit._testing.isolation import host_package_cache_environ
 
 _GitCall = dict[str, Any]
 
@@ -48,24 +47,6 @@ def _install_myrepo_git_fake(monkeypatch: pytest.MonkeyPatch, myrepo: pathlib.Pa
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     return git_calls
-
-
-def _isolated_cli_environ(host_environ: Callable[[], dict[str, str]], tmp_path: pathlib.Path) -> dict[str, str]:
-    """実CLIを起動する子プロセスへ、managed-tempのrootと状態ディレクトリを`tmp_path`配下へ向けた環境変数を返す。
-
-    `host_environ`はmiseのshimを解決できるよう実環境のホームと設定ディレクトリを戻す。そのまま渡すと、
-    `atk`の共通起動が実環境のmanaged-tempを読み、別のセッションが残した領域について警告を
-    標準エラーへ書き、実環境の領域を自動回収する。uvのキャッシュは実環境の位置を保ち、依存の再取得を避ける。
-    """
-    environ = host_environ()
-    environ.update(host_package_cache_environ())
-    home = pathlib.Path(environ.get("HOME", str(pathlib.Path.home())))
-    # miseはshimの信頼設定とキャッシュを同じXDG変数から解決するため、実環境の位置を明示して保つ。
-    environ.setdefault("MISE_STATE_DIR", str(pathlib.Path(environ.get("XDG_STATE_HOME", home / ".local" / "state")) / "mise"))
-    environ.setdefault("MISE_CACHE_DIR", str(pathlib.Path(environ.get("XDG_CACHE_HOME", home / ".cache")) / "mise"))
-    environ["XDG_CACHE_HOME"] = str(tmp_path / "cli-cache")
-    environ["XDG_STATE_HOME"] = str(tmp_path / "cli-state")
-    return environ
 
 
 _FIXED_DT = datetime.datetime(2024, 1, 15, 10, 30, 0)

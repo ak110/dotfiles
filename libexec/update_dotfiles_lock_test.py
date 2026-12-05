@@ -12,7 +12,6 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
 from typing import Any
 
 import psutil
@@ -260,7 +259,6 @@ class _FakeUpdater:
 def test_update_reruns_after_real_forced_stop(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
-    host_environ: Callable[[], dict[str, str]],
     stop: str,
 ) -> None:
     local, _seed, _remote = _create_git_pair(tmp_path)
@@ -286,7 +284,6 @@ def test_update_reruns_after_real_forced_stop(
     )
     result = subprocess.run(  # noqa: S603
         [sys.executable, str(runner), stop],
-        env=host_environ(),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -355,9 +352,7 @@ def test_lock_creation_only_file_exists_error_is_classified_as_lock(
     ),
 )
 @pytest.mark.usefixtures("real_stash_runtime")
-def test_update_waits_for_real_git_holding_index_lock(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_update_waits_for_real_git_holding_index_lock(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     local, _seed, _remote = _create_git_pair(tmp_path)
     _prepare_dirty(local)
     before = _dirty_snapshot(local)
@@ -380,7 +375,6 @@ def test_update_waits_for_real_git_holding_index_lock(
     monkeypatch.setattr(update_dotfiles_git, "_PROCESS_EXIT_GRACE_SECONDS", 3.0)
     with subprocess.Popen(
         ["git", "-C", str(local), "commit", "-a", "-m", "同期点"],
-        env=host_environ(),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

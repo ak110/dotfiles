@@ -12,7 +12,6 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
 from typing import Any, cast
 from unittest.mock import Mock
 
@@ -195,7 +194,6 @@ def test_terminal_interrupt_reclaims_candidate_child_and_grandchild(tmp_path):
 def test_process_loop_restarts_limited_claude_after_owned_exit(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    host_environ: Callable[[], dict[str, str]],
     hold: bool,
 ) -> None:
     from agent_toolkit._atk import config_resolution  # pylint: disable=import-outside-toplevel
@@ -255,7 +253,6 @@ def test_process_loop_restarts_limited_claude_after_owned_exit(
     )
     binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
     env = {
-        **host_environ(),
         **os.environ,
         "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
         "SWITCH_ROOT": str(tmp_path),
@@ -493,7 +490,7 @@ def test_codex_usage_limit_child_continues_next_iteration(
 
 @pytest.mark.parametrize("parent_exits", [False, True])
 @pytest.mark.parametrize("residual", [False, True])
-def test_cli_exception_reclaims_known_descendants(tmp_path, monkeypatch, host_environ, parent_exits, residual):
+def test_cli_exception_reclaims_known_descendants(tmp_path, monkeypatch, parent_exits, residual):
     """CLIの本体例外は既知子孫の回収後に伝播し、回収不能なら再試行できる。"""
     release = tmp_path / "child.release"
     child_source = late_descendant.held_source(release)
@@ -535,7 +532,7 @@ def test_cli_exception_reclaims_known_descendants(tmp_path, monkeypatch, host_en
         with pytest.raises(process_tree.ReclaimError if residual else ValueError) as raised:
             _ORIGINAL_CODEX_SESSION(
                 [sys.executable, "-c", source],
-                host_environ(),
+                dict(os.environ),
                 tmp_path,
                 orchestrator="claude",
                 on_process_started=started,
