@@ -64,24 +64,31 @@ _SSH_INTERRUPTED = re.compile(
     rb"control master terminated unexpectedly|shared connection to [^\r\n]+ closed"
     rb"|(?m:^client_loop: send disconnect: broken pipe\r?$)"
 )
-_REMOTE_HELPER_STATUS = {"permission": 403, "timeout": 503, "transport": 503, "unknown": 500}
+_REMOTE_HELPER_STATUS = {"permission": 403, "timeout": 503, "transport": 503, "temporary": 503, "unknown": 500}
+_SSH_PERMISSION_MARKERS = (b"permission denied", b"host key verification failed", b"authentication failed")
+_SSH_CONFIGURATION_MARKERS = (b"bad configuration option", b"terminating, 1 bad configuration options")
+_HELPER_CRASH_MARKER = b"traceback (most recent call last)"
 
 
 def _ssh_read_failure_kind(returncode: int, stderr: bytes) -> str:
+    """SSHの終了コード255を、認証拒否・設定不良・ヘルパーの異常終了と確認できた時だけ再試行の対象外とする。
+
+    pyfltr: allow-comment
+
+    標準エラーが空や未知の文言の255は、接続の中断を含めて原因を断定できないため一時障害として扱う。
+    """
     if returncode != _SSH_CONNECTION_FAILED:
         return "unknown"
     diagnostic = stderr.lower()
-    if any(
-        marker in diagnostic for marker in (b"permission denied", b"host key verification failed", b"authentication failed")
-    ):
+    if any(marker in diagnostic for marker in _SSH_PERMISSION_MARKERS):
         return "permission"
-    if not network_failures.is_transient_process_failure(returncode, stderr, ssh=True):
+    if _HELPER_CRASH_MARKER in diagnostic or any(marker in diagnostic for marker in _SSH_CONFIGURATION_MARKERS):
         return "unknown"
     if _SSH_TIMEOUT.search(diagnostic):
         return "timeout"
     if _SSH_INTERRUPTED.search(diagnostic) or network_failures.is_transient_process_failure(returncode, stderr):
         return "transport"
-    return "unknown"
+    return "temporary"
 
 
 class RemoteHelperError(Exception):

@@ -22,9 +22,11 @@ from agent_toolkit._common import network_retry
         (b"Control master terminated unexpectedly", 503, "transport"),
         (b"Shared connection to peer closed.", 503, "transport"),
         (b"client_loop: send disconnect: Broken pipe\r\n", 503, "transport"),
-        (b"Traceback: write failed: Broken pipe", 500, "unknown"),
+        (b"Traceback (most recent call last):\nBrokenPipeError: write failed", 500, "unknown"),
+        (b"/home/u/.ssh/config: line 3: Bad configuration option: foo", 500, "unknown"),
         (b"Permission denied (publickey).", 403, "permission"),
-        (b"unexpected failure", 500, "unknown"),
+        (b"", 503, "temporary"),
+        (b"unexpected failure", 503, "temporary"),
     ],
 )
 def test_ssh_read_failure_preserves_confirmed_reason(diagnostic, status, kind):
@@ -243,7 +245,8 @@ async def test_unknown_helper_diagnostic_reaches_only_server_log(tmp_path, caplo
         ("before-start", b"Connection reset by peer", 255, 0, 503, "transport"),
         ("during-operation", b"Connection reset by peer", 255, 0, 503, "transport"),
         ("after-finish", b"Connection reset by peer", 255, 0, 503, "transport"),
-        ("after-finish", b"unexpected diagnostic", 255, 0, 500, "unknown"),
+        ("after-finish", b"unexpected diagnostic", 255, 0, 503, "temporary"),
+        ("after-finish", b"", 255, 0, 503, "temporary"),
         ("after-finish", b"Connection reset by peer", 255, 255, 500, "unknown"),
         ("before-start", b"Permission denied (publickey).", 255, 0, 403, "permission"),
     ],

@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import usage_refresh
-from agent_toolkit._atk.serve import sessions_local, sessions_remote
+from agent_toolkit._atk.serve import remote, sessions_local, sessions_remote
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
     _browser_fixture,
@@ -40,12 +40,17 @@ def isolate_background_backends(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.cpu_limit(
-    0.65,
+    0.8,
     reason="ホストの失敗時の再取得と、独立して更新される記録への遷移まで実ブラウザーで確認する",
+)
+@pytest.mark.parametrize(
+    "failure",
+    [ConnectionError("接続が中断しました"), remote.RemoteHelperError(255, b"")],
+    ids=["connection-error", "ssh-255-without-stderr"],
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_agent_record_link_and_independent_remote_failure(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: Exception
 ) -> None:
     session_id = "11111111-2222-3333-4444-555555555555"
     exited = threading.Event()
@@ -64,7 +69,7 @@ async def test_agent_record_link_and_independent_remote_failure(
     async def offline(*_args: object) -> str:
         await asyncio.sleep(0.02)
         if not recovered.is_set():
-            raise ConnectionError("接続が中断しました")
+            raise failure
         return json.dumps(
             {
                 "roots": [{"id": "remote-recovered", "engine": "codex", "status": "running", "children": []}],
