@@ -327,3 +327,35 @@ def test_message_dropped_by_a_phase_change_fails_the_response() -> None:
     (response,) = responses(reported)
     assert response.status == "failed"
     assert reported.state.conflicts_at == (NOW,)
+
+
+def test_pause_lane_applies_in_the_new_phase_when_the_lane_moved_on_during_the_judgment() -> None:
+    """判断の間に相が進んでも、新しい相で止められるなら一時停止を適用する（通し試験5）。  pyfltr: allow-comment"""
+    planning = _lane(m.LanePhase.PLANNING, session_id="s-1")
+    result = {"response": "止める。", "actions": [{"kind": "pause_lane", "lane_id": "lane-01"}]}
+    asked = judging("q1", lanes={"lane-01": planning})
+    moved = planning.model_copy(update={"phase": m.LanePhase.IMPLEMENTING, "generation": planning.generation + 1})
+    after = step(
+        asked.model_copy(update={"lanes": {"lane-01": moved}}),
+        m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result),
+    )
+
+    paused = after.state.lanes["lane-01"]
+    assert paused.paused and (paused.phase, paused.resume_phase) == (m.LanePhase.ESCALATED, m.LanePhase.IMPLEMENTING)
+    assert responses(after) == [] and "q1" in after.state.waiting_responses
+
+
+def test_a_stale_lane_action_is_refused_with_the_action_it_did_not_apply() -> None:
+    planning = _lane(m.LanePhase.PLANNING, session_id="s-1")
+    message = {"response": "伝える。", "actions": [{"kind": "message_lane", "lane_id": "lane-01", "text": "急いで"}]}
+    asked = judging("q1", lanes={"lane-01": planning})
+    closing = planning.model_copy(update={"phase": m.LanePhase.CLOSING, "generation": planning.generation + 1})
+    pause = {"response": "止める。", "actions": [{"kind": "pause_lane", "lane_id": "lane-01"}]}
+    for result, expected in ((message, "伝言を届けない"), (pause, "止められる相でない")):
+        after = step(
+            asked.model_copy(update={"lanes": {"lane-01": closing}}),
+            m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result),
+        )
+        (response,) = responses(after)
+        assert response.status == "failed" and expected in response.actions[0].detail
+        assert "再開しない" not in response.actions[0].detail

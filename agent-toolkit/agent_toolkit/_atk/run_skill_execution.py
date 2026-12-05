@@ -5,6 +5,7 @@ import contextlib
 import dataclasses
 import functools
 import json
+import os
 import pathlib
 import subprocess
 import typing
@@ -64,6 +65,8 @@ def _resume_prompt(*, batch: bool, batch_run_id: str | None) -> str:
 
 
 _JUDGMENT_PLAYBOOK = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-loop" / "SKILL.md"
+JUDGMENT_LAUNCHER = pathlib.Path(__file__).resolve().parents[2] / "scripts" / ("atk.cmd" if os.name == "nt" else "atk")
+"""判断の結果を提出するatk。PATH上のatkは別版のことがあるので、同じ配布物のものを使う。  pyfltr: allow-comment"""
 
 
 def build_goal(skill: str, skill_args: str | None, *, launch: str | None = None) -> str:
@@ -85,7 +88,8 @@ def build_goal(skill: str, skill_args: str | None, *, launch: str | None = None)
         return (
             f"このセッションは常駐スケジューラーの判断`{judgment_id}`（{kind}）を担当する。"
             f"`{_JUDGMENT_PLAYBOOK}`を全文読んで従い、結果を"
-            f"`atk wi process-loop decision-submit --judgment {judgment_id}`で返して終える（報告用UWIは保存しない）。"
+            f"`{JUDGMENT_LAUNCHER} wi process-loop decision-submit --judgment {judgment_id}`で返して終える"
+            "（報告用UWIは保存しない。PATH上の`atk`は別版のことがあるので、提出とその--help・--schemaにはこのコマンドを使う）。"
         )
     if launch is not None:
         return f"このセッションが担当する作業`{scope}`の工程を完遂する（起動元が終了後に行う検収と確定は含まない）。{launch}"

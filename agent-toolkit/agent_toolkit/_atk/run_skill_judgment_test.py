@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from agent_toolkit._atk import run_skill
+from agent_toolkit._atk import run_skill, run_skill_execution
 from agent_toolkit._atk.loop import judgments, model
 from agent_toolkit._common import process_tree
 from agent_toolkit._testing import git_repository, loop_support
@@ -155,3 +155,13 @@ def test_judgment_preflight_rejects_inconsistent_launch(engine_env, capsys, argu
     assert code == 2
     assert message in err
     assert not _records(engine_env, "session")
+
+
+def test_judgment_submits_with_the_launcher_of_the_schedulers_own_distribution() -> None:
+    """判断の結果は、利用者が導入した別版でなく、スケジューラーと同じ配布物のatkで提出する。  pyfltr: allow-comment"""
+    goal = run_skill_execution.build_goal("agent-toolkit:process-loop", "comment comment-q1-1-1")
+    launcher = run_skill_execution.JUDGMENT_LAUNCHER
+    root = pathlib.Path(run_skill_execution.__file__).resolve().parents[2]
+    assert launcher.is_file() and launcher.parent == root / "scripts"
+    assert f"{launcher} wi process-loop decision-submit --judgment comment-q1-1-1" in goal
+    assert "`atk wi process-loop decision-submit" not in goal

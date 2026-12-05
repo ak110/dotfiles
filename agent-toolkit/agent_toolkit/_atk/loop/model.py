@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import enum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 import pydantic
 
@@ -136,7 +136,10 @@ class QueueSnapshot(_Strict):
 
 
 class PublishGoal(_Strict):
-    """公開の目標。観測で1回だけ決め、担当の起動前の照合・担当への入力・検収で同じ値を使う。  pyfltr: allow-comment"""
+    """公開・便の目標。観測で1回だけ決め、担当の起動前の照合・担当への入力・検収で同じ値を使う。  pyfltr: allow-comment
+
+    便・緊急便では、checkoutとbranchは対象系統、oidは観測時の系統の先端（候補）、remoteとrefはリリース先である。
+    """
 
     checkout: str = pydantic.Field(description="統合先checkout（公開元ブランチをcheckoutした作業ツリー）の絶対パス")
     branch: str = pydantic.Field(description="公開元のローカルブランチ")
@@ -155,7 +158,7 @@ class Item(_Strict):
     action: PublicationKind | None = pydantic.Field(
         default=None, description="この通知で始める公開の種類。期限に達したpublishと、release_checkの便・緊急便だけに付く"
     )
-    goal: PublishGoal | None = pydantic.Field(default=None, description="publishの通知の公開の目標")
+    goal: PublishGoal | None = pydantic.Field(default=None, description="publishと便・緊急便の通知の目標")
     early: bool = pydantic.Field(
         default=False, description="期限前の公開を判断へ渡すpublishの通知（優先区分がurgentのWIが未公開に残る）"
     )
@@ -274,6 +277,9 @@ class Lane(_Strict):
         default=False, description="統合許可を出した。統合の完了か担当の停止の確認まで、同じリポジトリの統合の枠を占める"
     )
     attempts: int = 0
+    answered_turn: bool = pydantic.Field(
+        default=False, description="今の担当のturnが受け付けなかった報告を出した。そのturnの終了を報告なしと数えない"
+    )
     last_report: LaneReport | None = None
     accepted: bool = False
     accepted_at: float | None = None
@@ -409,7 +415,9 @@ PublicationStage = Literal["start", "push", "push_unconfirmed", "ci", "ci_timeou
 class Publication(_Strict):
     """公開・リリース・反映の1件。作業は担当が行い、スケジューラーは起動と機械検収だけを行う。  pyfltr: allow-comment"""
 
-    key: str = pydantic.Field(description="`<kind>:<target>`。同じ鍵の公開は同時に1件だけ")
+    key: str = pydantic.Field(
+        description="`<kind>:<target>`（便・緊急便は`release:<repo>@<リリース先のブランチ>`）。同じ鍵の公開は同時に1件だけ"
+    )
     uid: str = pydantic.Field(description="起動ごとの不変ID。担当のラベルと操作の照合に使い、同じ鍵の後任と取り違えない")
     kind: PublicationKind
     target: str = pydantic.Field(description="登録リポジトリの鍵（観測の通知のtarget）")
@@ -417,7 +425,9 @@ class Publication(_Strict):
     phase: Literal["working", "verifying", "escalated"]
     since: float
     session_id: str | None = None
-    goal: PublishGoal | None = pydantic.Field(default=None, description="publishと反映の目標（反映は検収した公開の目標）")
+    goal: PublishGoal | None = pydantic.Field(
+        default=None, description="publish・便・緊急便と反映の目標（反映は検収した公開の目標）"
+    )
     cutoff: float | None = pydantic.Field(default=None, description="releaseの便の締切")
     waiting: Literal["push", "ci"] | None = pydantic.Field(
         default=None, description="検収がpendingの理由（push: 公開先への到達が未確認、ci: 到達済みでCI待ち）"
@@ -765,12 +775,21 @@ PublicationOp = StartPublication | StopSession
 
 
 class RunStarted(_Strict):
+    # S2〜S3の記録が持つ、撤去した欄（観測だけの起動の印）。読み捨てて同じ記録を読み続ける。  # pyfltr: allow-comment
+    _REMOVED: ClassVar[frozenset[str]] = frozenset({"selection"})
     kind: Literal["run_started"] = "run_started"
     scheduler_id: str
     pid: int
     version: str
     restarted_from: str | None = pydantic.Field(default=None, description="配布物の世代の変化で起動し直した時の前の世代")
     generation: str = pydantic.Field(default="", description="このプロセスが読み込んだ配布物の世代（コードと依存）")
+
+    @pydantic.model_validator(mode="before")
+    @classmethod
+    def _drop_removed(cls, data: Any) -> Any:
+        if isinstance(data, dict) and cls._REMOVED & data.keys():
+            return {key: value for key, value in data.items() if key not in cls._REMOVED}
+        return data
 
 
 class Observed(_Strict):

@@ -160,6 +160,25 @@ def _lane_report(work: Work, body: m.LaneReported) -> None:
             work.close(lane.model_copy(update={"last_report": report}), "adopted")
         else:
             work.nudge(lane, "報告の不足", "統合先がintegrated_headを含まない")
+    elif lane.phase in m.WORKING_PHASES:
+        _unaccepted(work, lane, report)
+
+
+_ACCEPTED_REPORTS = {
+    m.LanePhase.PLANNING: ("plan_ready", "計画を直してplan_readyで報告し直し、実装開始の指示を待つ（実装へ進まない）"),
+    m.LanePhase.IMPLEMENTING: ("integration_ready", "実装を続け、integration_readyで報告し直す"),
+    m.LanePhase.INTEGRATING: ("integrated", "統合を続け、integratedで報告し直す"),
+}
+
+
+def _unaccepted(work: Work, lane: m.Lane, report: m.LaneReport) -> None:
+    """相に合わない報告。理由を担当へ伝え、そのturnの終了を報告なしと数えない。  pyfltr: allow-comment
+
+    繰り返しても相は進まないので、相の期限の超過で上申の判断が起きる。
+    """
+    expected, hint = _ACCEPTED_REPORTS[lane.phase]
+    reason = f"{lane.phase}の相では{report.phase}の報告を受け付けない（受け付けるのは{expected}かblocked）"
+    work.nudge(lane.model_copy(update={"last_report": report, "answered_turn": True}), "報告の不足", f"{reason}。{hint}")
 
 
 def _publication_observed(work: Work, body: m.PublicationObserved) -> None:
@@ -237,7 +256,8 @@ def _accept_result(work: Work, pending: m.PendingJudgment, result: Any) -> None:
             work.put_lane(lane.model_copy(update=accepted))
     elif result.verdict == "revise":
         phase = m.LanePhase.PLANNING if plan else m.LanePhase.IMPLEMENTING
-        work.order(work.move(lane, phase), "レビュー指摘の対応をせよ", result.message)
+        _, hint = _ACCEPTED_REPORTS[phase]
+        work.order(work.move(lane, phase), "レビュー指摘の対応をせよ", f"{result.message}\n{hint}")
     elif result.verdict == "abandon":
         work.close(lane, "returned")
     else:
@@ -356,8 +376,10 @@ def _apply_lane_action(work: Work, pending: m.PendingJudgment, action: Any) -> m
             return m.AppliedAction(kind=action.kind, ok=False, detail=f"{lane.lane_id}は回収中")
         work.close(lane, "returned")
         return None
-    if lane.generation != seen.generation:
-        detail = f"{lane.lane_id}は判断の後に相が変わった（{lane.phase}）。古い判断として再開しない"
+    # 一時停止は今の相で止められるかで決める（判断の間に相が進んでも、止める意図は変わらない）。  # pyfltr: allow-comment
+    if lane.generation != seen.generation and action.kind != "pause_lane":
+        refused = "伝言を届けない" if action.kind == "message_lane" else "再開しない"
+        detail = f"{lane.lane_id}は判断の後に相が変わった（{lane.phase}）。古い判断として{refused}"
         return m.AppliedAction(kind=action.kind, ok=False, detail=detail)
     if action.kind == "pause_lane":
         if not pausable(lane):

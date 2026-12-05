@@ -109,6 +109,7 @@ class Work:
             "phase": phase,
             "phase_since": self.now,
             "attempts": 0,
+            "answered_turn": False,
             "overdue_judged": False,
             "overdue_from": 0,
             "generation": lane.generation + 1,

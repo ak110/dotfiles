@@ -36,6 +36,7 @@ from agent_toolkit._atk.loop import (
     judgment_runs,
     lane_rules,
     lanes,
+    legacy,
     machine,
     observe,
     publication_rules,
@@ -77,6 +78,13 @@ def is_running(directory: pathlib.Path) -> bool:
 
 
 def run(*, once: bool = False) -> int:
+    if legacy_pids := legacy.running():
+        pids = "、".join(str(pid) for pid in legacy_pids)
+        outcome.report_failure(
+            f"旧統括（対話CLIのprocess-loop、PID {pids}）が動いているため起動しない",
+            next_action=f"旧統括の会話を/exitで終えるか、kill {legacy_pids[0]}で止めてから起動し直す",
+        )
+        return 1
     directory = loop_store.root()
     directory.mkdir(parents=True, exist_ok=True)
     lock = FileLock(lock_path(directory))
@@ -484,7 +492,7 @@ class _Runner:
     def _wait(self) -> None:
         deadline = self.observed_at + CYCLE_SECONDS
         while not self.stop.is_set() and time.time() < deadline:
-            if any(self.store.inbox.glob("*.json")) or self._active():
+            if self.store.has_requests() or self._active():
                 return
             # 仕事の終了と停止の信号はwakeを立てるので、間隔を待たずに次の周期へ進む。  # pyfltr: allow-comment
             if self.wake.wait(POLL_SECONDS):

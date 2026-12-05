@@ -242,8 +242,14 @@ def lane_session(work: Work, body: m.LaneSessionEnded) -> None:
 
 def _ended(work: Work, lane: m.Lane, *, terminal: bool, fresh: bool) -> None:
     """担当の会話の終了。terminalは後任の起動へ、報告の無いturnの終了は続行の追い指示へつなぐ。  pyfltr: allow-comment"""
-    counted = fresh and lane.phase in m.WORKING_PHASES
     nudge = lane.nudge
+    # 受け付けなかった報告を出したturnの終了は数えない。理由の追い指示がそのturnの中で届いていれば、  # pyfltr: allow-comment
+    # 担当はそれを受けても報告しなかったので数える。  # pyfltr: allow-comment
+    answered = lane.answered_turn and (nudge is None or nudge.delivered_to != lane.session_id)
+    if lane.answered_turn:
+        lane = lane.model_copy(update={"answered_turn": False})
+        work.put_lane(lane)
+    counted = fresh and lane.phase in m.WORKING_PHASES and not answered
     if not terminal and nudge is not None and nudge.verb == "続行" and nudge.delivered_to != lane.session_id:
         # 届いたと確かめていない続行は、受理済みならこのturnで処理された。同じIDの照会は  # pyfltr: allow-comment
         # 重複で終わり担当を動かさないので、別IDの続行に替える（続行は重ねて届いても害がない）。  # pyfltr: allow-comment

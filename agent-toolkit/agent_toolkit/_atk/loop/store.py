@@ -128,11 +128,16 @@ class Store:
     def snapshot(self) -> None:
         atomic_write(self.state_path, self.state.model_dump_json(indent=1))
 
+    def _inbox_files(self) -> list[tuple[pathlib.Path, Literal["serve", "cli"]]]:
+        sources: list[tuple[pathlib.Path, Literal["serve", "cli"]]] = [(path, "serve") for path in self.inbox.glob("*.json")]
+        return sources + [(path, "cli") for path in (self.inbox / "cli").glob("*.json")]
+
+    def has_requests(self) -> bool:
+        return bool(self._inbox_files())
+
     def take_requests(self) -> list[tuple[pathlib.Path, m.Request]]:
         taken = []
-        sources: list[tuple[pathlib.Path, Literal["serve", "cli"]]] = [(path, "serve") for path in self.inbox.glob("*.json")]
-        sources += [(path, "cli") for path in (self.inbox / "cli").glob("*.json")]
-        for path, channel in sources:
+        for path, channel in self._inbox_files():
             try:
                 item = m.InboxRequest.model_validate_json(path.read_bytes())
             except (OSError, pydantic.ValidationError) as error:

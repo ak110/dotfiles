@@ -173,6 +173,9 @@ def _phase(lane: m.Lane) -> m.LanePhase:
     return lane.resume_phase if lane.phase is P.ESCALATED and lane.resume_phase else lane.phase
 
 
+_EXPECTED = {P.PLANNING: "plan_ready", P.IMPLEMENTING: "integration_ready", P.INTEGRATING: "integrated"}
+
+
 def _reports(world: World, sid: str) -> list[tuple[str, bool]]:
     """担当が出せる報告。受けた指示に応じて1種類ずつ1回。blockedは障害として数える。  pyfltr: allow-comment"""
     item = world.sessions[sid]
@@ -209,8 +212,11 @@ def _worker_events(node: Node) -> Iterator[tuple[str, Node]]:
     for sid, item in node.world.sessions.items():
         if item["status"] != "running" or item["lane"] not in node.state.lanes:
             continue
+        lane = node.state.lanes[item["lane"]]
         for phase, flag in _reports(node.world, sid):
-            faulty = phase == "blocked" or (phase == "integrated" and not flag)
+            # 今の相に合わない報告は、理由の追い指示で出し直せるので障害として数える。  # pyfltr: allow-comment
+            mismatched = lane.phase in m.WORKING_PHASES and phase not in (_EXPECTED[lane.phase], "blocked")
+            faulty = phase == "blocked" or (phase == "integrated" and not flag) or mismatched
             if faulty and node.faults <= 0:
                 continue
             world = copy.deepcopy(node.world)
@@ -426,7 +432,7 @@ def _progress(node: Node, lane: m.Lane) -> bool:
         return True
     if lane.accepted and any(other.repo == lane.repo for other in state.lanes.values() if other is not lane):
         return True
-    expected = {P.PLANNING: "plan_ready", P.IMPLEMENTING: "integration_ready", P.INTEGRATING: "integrated"}.get(_phase(lane))
+    expected = _EXPECTED.get(_phase(lane))
     return any(phase == expected for sid in world.running(lane.lane_id) for phase, _ in _reports(world, sid))
 
 

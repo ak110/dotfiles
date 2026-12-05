@@ -627,3 +627,26 @@ def test_restart_after_a_version_change_keeps_the_selection_state() -> None:
     assert machine.step(paused, m.Event(seq=11, at=NOW, key="r1", body=fresh)).state.selection_paused is False
     after = machine.step(paused, m.Event(seq=11, at=NOW, key="r2", body=restarted)).state
     assert after.selection_paused is True and after.scheduler_id == "x"
+
+
+def test_a_report_the_phase_cannot_take_is_answered_and_its_turn_end_is_not_counted_as_silent() -> None:
+    """差し戻し後の統合準備の報告を黙って捨てず、理由を伝え、そのturnの終了を報告なしと数えない。  pyfltr: allow-comment"""
+    sent_back = lane(P.PLANNING, attempts=1)
+    after = step(state(sent_back), reported("integration_ready", **PASSING)).state
+    answered = after.lanes["lane-01"]
+    assert answered.phase is P.PLANNING and answered.last_report is not None
+    assert answered.nudge is not None and answered.nudge.verb == "報告の不足"
+    assert "integration_ready" in answered.nudge.text and "plan_ready" in answered.nudge.text
+    for terminal in (False, True):
+        ended = step(after, m.LaneSessionEnded(lane_id="lane-01", session_id="s-1", terminal=terminal)).state
+        assert ended.lanes["lane-01"].phase is P.PLANNING and not ended.escalations
+        assert ended.lanes["lane-01"].attempts == 1
+
+
+def test_sending_a_plan_back_tells_the_worker_to_report_the_plan_again() -> None:
+    reviewing = with_judgment(state(lane(P.PLAN_REVIEW)), "accept")
+    result = {"verdict": "revise", "reasons": ["粒度が粗い"], "message": "手順を分ける"}
+    after = step(reviewing, m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result)).state
+    order = after.lanes["lane-01"].order
+    assert order is not None and order.verb == "レビュー指摘の対応をせよ"
+    assert "手順を分ける" in order.text and "plan_ready" in order.text and "実装開始" in order.text
