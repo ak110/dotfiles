@@ -1,6 +1,5 @@
 """投入・本文編集の公開CLIで別名リモートへの指定を警告付きで受理する契約を検証する。"""
 
-import collections.abc
 import os
 import pathlib
 import subprocess
@@ -23,10 +22,8 @@ def _invoke(
     repo: pathlib.Path,
     notes: pathlib.Path,
     argv: list[str],
-    host_environ: collections.abc.Callable[[], dict[str, str]],
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
-    env["PATH"] = host_environ()["PATH"]
     env["AGENT_TOOLKIT_PRIVATE_NOTES"] = str(notes)
     return subprocess.run(
         [sys.executable, "-m", "agent_toolkit.atk", *argv],
@@ -65,7 +62,6 @@ def _setup(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
 )
 def test_non_origin_target_is_saved_with_warning(
     tmp_path: pathlib.Path,
-    host_environ: collections.abc.Callable[[], dict[str, str]],
     mode: str,
     dry_run: bool,
 ) -> None:
@@ -94,7 +90,7 @@ def test_non_origin_target_is_saved_with_warning(
     if dry_run:
         argv.append("--dry-run")
     before_files = {p.relative_to(notes): p.read_bytes() for p in iter_entry_paths(notes)}
-    result = _invoke(repo, notes, [*argv, "--body-file", str(body)], host_environ)
+    result = _invoke(repo, notes, [*argv, "--body-file", str(body)])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "警告:" in result.stderr
     assert "upstream" in result.stderr
@@ -114,7 +110,6 @@ def test_non_origin_target_is_saved_with_warning(
 @pytest.mark.parametrize("target", ["origin", "path", "unregistered", "same-origin-alias", "outside-git", "no-origin"])
 def test_target_url_guard_keeps_supported_inputs(
     tmp_path: pathlib.Path,
-    host_environ: collections.abc.Callable[[], dict[str, str]],
     target: str,
 ) -> None:
     repo, notes = _setup(tmp_path)
@@ -138,7 +133,6 @@ def test_target_url_guard_keeps_supported_inputs(
         repo,
         notes,
         ["wi", "add", "--dry-run", "--source=agent", f"--target-repo={value}", "--body-file", str(body)],
-        host_environ,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "origin以外のリモート" not in result.stderr

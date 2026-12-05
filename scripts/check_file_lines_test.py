@@ -147,7 +147,7 @@ def test_git_query_failure(
     assert "次の操作:" in output.err
 
 
-def test_cli_from_subdirectory(tmp_path: pathlib.Path, host_environ) -> None:
+def test_cli_from_subdirectory(tmp_path: pathlib.Path) -> None:
     repository = init_repository(tmp_path, files={"root.py": "x\n" * 1001})
     run_git(repository, "add", ".")
     directory = repository / "nested"
@@ -155,7 +155,6 @@ def test_cli_from_subdirectory(tmp_path: pathlib.Path, host_environ) -> None:
     result = subprocess.run(
         [sys.executable, str(pathlib.Path(check_file_lines.__file__).resolve())],
         cwd=directory,
-        env=host_environ(),
         capture_output=True,
         text=True,
         encoding="utf-8",

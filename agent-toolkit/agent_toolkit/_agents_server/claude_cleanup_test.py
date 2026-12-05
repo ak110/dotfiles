@@ -39,7 +39,7 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
     reason="実親子・無関係プロセスの所有と切断後の回収を最小構成で確認する（Linux CPU合計0.514秒、worker0.386秒）。",
 )
 async def test_disconnect_tracks_new_descendant_until_parent_exits(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, host_environ, outcome: str, delay_collection: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, outcome: str, delay_collection: bool
 ) -> None:
     script = tmp_path / "runtime.py"
     child_pid = tmp_path / "child.pid"
@@ -94,9 +94,8 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
         process_tree.process_scope(
             [sys.executable, str(script), str(child_pid), str(finished), str(runtime_ready)],
             stdin=subprocess.PIPE,
-            env=host_environ(),
         ) as process,
-        late_descendant.held_process(tmp_path, env=host_environ()) as foreign,
+        late_descendant.held_process(tmp_path) as foreign,
     ):
         # Pythonの起動準備をSDK切断の猶予に含めず、負荷による準備の遅れと切断timeoutを分ける。
         async with asyncio.timeout(5):

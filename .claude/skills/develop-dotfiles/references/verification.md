@@ -40,7 +40,8 @@ dotfilesで検証する担当は、変更したファイルと、変更が壊し
   再検証手順は`docs/development/audit-records-project-verification.md`「develop-dotfiles：Git動作テストの状態準備：2026年10月9日」を参照する。
 - pytestの外の単発スクリプトで公開コマンドを呼ぶ検証（hook入力の再生など）は、同モジュールの`isolated_development_state(root)`の区間内で呼ぶ。
   保存先を持つモジュールを個別に差し替えると、差し替えていないモジュールが実運用の保存先へ書き込む。
-- 外部ランタイムやCLIを子プロセスで起動するテストは、同モジュールの`host_environ()`で子プロセスの`env`を作る。
+- 子プロセスは既定で隔離を継承するため、`env`を渡さずに起動する（判断の基準は同モジュールの`apply_development_state_isolation`の説明）。
+  ホストの状態自体を検証するテストだけが、同モジュールの`host_environ()`で子プロセスの`env`を作る。
   子プロセスへ環境変数を渡せない形態では、`restore_host_environment(monkeypatch)`でHOME・設定ディレクトリ・PATHを隔離前へ戻し、テスト対象の設定と状態は別の一時ディレクトリへ退避する。
   検証では`.github/workflows/ci.yaml`の対象ジョブと同じランチャー経由でも実行し、修正前の失敗と比べて環境変数の設定の不足を検出できることを確かめる。
   `uv run --frozen python scripts/run_mise_runtime_tests.py node -- agent-toolkit/agent_toolkit/_hooks/message_format_test.py`のようにruntime名と`--`以降のpytest引数を渡すと、miseのshimを先頭に置いてランタイムの解決を確かめてからpytestを起動する。

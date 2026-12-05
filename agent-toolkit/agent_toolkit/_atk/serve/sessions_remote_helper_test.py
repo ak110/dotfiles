@@ -229,9 +229,7 @@ def test_remote_helper_listing_links_recorded_delegation(tmp_path: pathlib.Path)
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("unknown", [False, True])
-async def test_local_and_remote_detail_use_same_family_cost(
-    tmp_path: pathlib.Path, host_environ: typing.Callable[[], dict[str, str]], unknown: bool
-) -> None:
+async def test_local_and_remote_detail_use_same_family_cost(tmp_path: pathlib.Path, unknown: bool) -> None:
     parent = tmp_path / ".claude/projects/proj/parent.jsonl"
     identity = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     records = [
@@ -304,7 +302,7 @@ async def test_local_and_remote_detail_use_same_family_cost(
             },
         ],
     )
-    environment = host_environ()
+    environment = dict(os.environ)
     environment.update(
         {
             "HOME": str(tmp_path),
@@ -441,9 +439,7 @@ def test_remote_helper_serve_mode_reuses_unchanged_records(tmp_path: pathlib.Pat
 
 
 @pytest.mark.asyncio
-async def test_remote_detail_session_name_follows_local_rules(
-    tmp_path: pathlib.Path, host_environ: typing.Callable[[], dict[str, str]]
-) -> None:
+async def test_remote_detail_session_name_follows_local_rules(tmp_path: pathlib.Path) -> None:
     """実際のremote helperのreadを経由し、リモートの記録にもローカルと同じ規則でセッション名を付ける。
 
     Claude Codeは記録本文の`custom-title`から、Codexはリモートホストの`session_index.jsonl`からヘルパーが返す
@@ -490,7 +486,7 @@ async def test_remote_detail_session_name_follows_local_rules(
             }
         ],
     )
-    environment = host_environ()
+    environment = dict(os.environ)
     environment.update({"HOME": str(remote_home), "USERPROFILE": str(remote_home), "CODEX_HOME": str(codex_home)})
     environment.pop("CLAUDE_CONFIG_DIR", None)
     context = _context(tmp_path, remote_hosts=["remote"], ssh_runner=_helper_runner(environment))

@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from unittest.mock import Mock
 
 import psutil
@@ -29,7 +29,7 @@ _POSIX = pytest.mark.skipif(sys.platform == "win32", reason="fake uvとUnixシ�
 
 
 @pytest.fixture(name="project")
-def _project(tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]) -> tuple[pathlib.Path, dict[str, str]]:
+def _project(tmp_path: pathlib.Path) -> tuple[pathlib.Path, dict[str, str]]:
     root = tmp_path / "project with spaces"
     (root / "libexec").mkdir(parents=True)
     (root / "bin").mkdir()
@@ -67,7 +67,7 @@ def _project(tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]])
     home = tmp_path / "home"
     native = home / ".local/bin"
     native.mkdir(parents=True)
-    environment = host_environ()
+    environment = dict(os.environ)
     environment.update(
         {
             "HOME": str(home),
@@ -801,7 +801,7 @@ def test_state_root_stays_in_isolated_platform_directory(
 
 @_POSIX
 def test_fallback_does_not_claim_reclaimed_group_after_root_exit(
-    monkeypatch: pytest.MonkeyPatch, host_environ: Callable[[], dict[str, str]]
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """非Linux分岐の所有不明を成功にせず、未知groupへの停止要求も出さない。"""
     source = (
@@ -809,7 +809,7 @@ def test_fallback_does_not_claim_reclaimed_group_after_root_exit(
         "print(child.pid,flush=True)"
     )
     with subprocess.Popen(
-        [sys.executable, "-c", source], stdout=subprocess.PIPE, start_new_session=True, encoding="utf-8", env=host_environ()
+        [sys.executable, "-c", source], stdout=subprocess.PIPE, start_new_session=True, encoding="utf-8"
     ) as process:
         assert process.stdout is not None
         child = psutil.Process(int(process.stdout.readline()))

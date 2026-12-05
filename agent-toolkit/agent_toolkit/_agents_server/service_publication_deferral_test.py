@@ -442,9 +442,9 @@ async def _check_delivered_turn(
             assert wait_cli.returncode == 0 and "旧世代の作業結果" in stdout, (stdout, stderr)
     finally:
         phase("新サービスと残存子の片付け")
-        if wait_cli is not None and wait_cli.poll() is None:
-            wait_cli.kill()
-            wait_cli.wait()
+        if wait_cli is not None:
+            with wait_cli:
+                wait_cli.kill()
         earlier_connection.close()
         stop.set()
         if serving is not None:

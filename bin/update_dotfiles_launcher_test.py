@@ -410,10 +410,8 @@ def test_logs_public_launcher_reads_saved_log_without_writing_state(
         pytest.param("logs", marks=pytest.mark.skipif(os.name != "nt", reason="旧batchの読取位置はcmd.exeで検証する")),
     ],
 )
-def test_launcher_replacement_preserves_update_exit(
-    tmp_path: pathlib.Path, version: str, run_exit: int, real_uv: str, host_environ: Callable[[], dict[str, str]]
-) -> None:
-    environment = host_environ()
+def test_launcher_replacement_preserves_update_exit(tmp_path: pathlib.Path, version: str, run_exit: int, real_uv: str) -> None:
+    environment = dict(os.environ)
     environment.pop("CODEX_THREAD_ID", None)
     home = tmp_path / "home"
     native_uv = home / ".local" / "bin" / ("uv.exe" if os.name == "nt" else "uv")
@@ -462,11 +460,9 @@ def test_launcher_replacement_preserves_update_exit(
     assert calls.read_text(encoding="utf-8").splitlines() == ["update"]
 
 
-def test_launcher_runs_cleanup_after_continued_failures_only(
-    tmp_path: pathlib.Path, real_uv: str, host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_launcher_runs_cleanup_after_continued_failures_only(tmp_path: pathlib.Path, real_uv: str) -> None:
     """本体が続行した失敗だけで終えた印を残せば、終了コード1を保ったまま整理へ進む（cmd.exeとbashの両方）。"""
-    environment = host_environ()
+    environment = dict(os.environ)
     environment.pop("CODEX_THREAD_ID", None)
     home = tmp_path / "home"
     native_uv = home / ".local" / "bin" / ("uv.exe" if os.name == "nt" else "uv")
@@ -689,7 +685,6 @@ def test_prune_invokes_post_apply_after_successful_update(tmp_path: pathlib.Path
 def test_public_launcher_prune_boundary_with_real_uv(
     tmp_path: pathlib.Path,
     real_uv: str,
-    host_environ: Callable[[], dict[str, str]],
     run_exit: int,
     prune_exit: int,
     arguments: list[str],
@@ -754,7 +749,7 @@ def test_public_launcher_prune_boundary_with_real_uv(
         endpoint_script.write_text(f'#!/usr/bin/env bash\nexec "{sys.executable}" "{probe}" "$@"\n', encoding="utf-8")
         endpoint_script.chmod(0o755)
         command = [str(launcher)]
-    environment = host_environ()
+    environment = dict(os.environ)
     environment.pop("CODEX_THREAD_ID", None)
     environment.pop("UV_LOCK_TIMEOUT", None)
     environment.update(
@@ -791,10 +786,9 @@ def test_public_launcher_prune_boundary_with_real_uv(
 def test_public_codex_launcher_uses_native_worker_and_saved_job(
     tmp_path: pathlib.Path,
     real_uv: str,
-    host_environ: Callable[[], dict[str, str]],
     run_exit: int,
 ) -> None:
-    environment = host_environ()
+    environment = dict(os.environ)
     environment.pop("UV_LOCK_TIMEOUT", None)
     home = tmp_path / "home with spaces"
     native = home / ".local/bin" / ("uv.exe" if os.name == "nt" else "uv")

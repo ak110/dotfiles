@@ -9,7 +9,6 @@ import datetime
 import json
 import pathlib
 import time
-from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -473,12 +472,10 @@ async def test_unclassified_retry_is_published_and_cleared_on_response(
 
 
 @pytest.mark.asyncio
-async def test_retry_kill_verifies_cli_process_exit(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host_environ: Callable[[], dict[str, str]]
-) -> None:
+async def test_retry_kill_verifies_cli_process_exit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
-    with late_descendant.held_process(tmp_path, env=host_environ()) as process:
+    with late_descendant.held_process(tmp_path) as process:
         cli = _RetryCLI("retry-flow")
         # ClaudeSDKClientのtransportが所有する、起動済みのCLI processと同じ境界を渡す。
         cli._transport = SimpleNamespace(_process=process)  # pylint: disable=protected-access

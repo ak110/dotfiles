@@ -252,7 +252,7 @@ print(json.dumps({
     ),
 )
 def test_public_launcher_child_receives_caller_environment_and_internal_restarts_succeed(
-    tmp_path: Path, host_environ: Callable[[], dict[str, str]], caller_pythonpath: bool
+    tmp_path: Path, caller_pythonpath: bool
 ) -> None:
     """公開の起動口から起動した処理の子は呼出元と同じ環境を受け取り、内部の再起動は継承値なしで成立する。
 
@@ -264,7 +264,7 @@ def test_public_launcher_child_receives_caller_environment_and_internal_restarts
     scripts = Path(subject.__file__).resolve().parents[2] / "skills/atk-mode/scripts"
     shutil.copytree(scripts, root / "skills/atk-mode/scripts", ignore=shutil.ignore_patterns("__pycache__", "*_test.py"))
     (root / "probe.py").write_text(_CHILD_ENVIRONMENT_PROBE, encoding="utf-8")
-    caller = host_environ()
+    caller = dict(os.environ)
     for key in (
         "PYTHONPATH",
         "VIRTUAL_ENV",
@@ -340,15 +340,13 @@ def test_launch_preserves_callers_environment_and_cli_preserves_path(tmp_path: P
     assert incoming == before
 
 
-def test_session_start_persists_before_uv_and_keeps_other_hooks_and_user_path(
-    tmp_path: Path, host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_session_start_persists_before_uv_and_keeps_other_hooks_and_user_path(tmp_path: Path) -> None:
     root = _root(tmp_path / "plugin with 'quote'")
     (root / "probe.py").write_text("", encoding="utf-8")
     env_file = tmp_path / "session-env"
     original = 'export OTHER_HOOK=kept\nexport PATH="other-hook:$PATH"\n'
     env_file.write_text(original, encoding="utf-8")
-    environment = host_environ()
+    environment = dict(os.environ)
     bash = shutil.which("bash", path=environment["PATH"])
     assert bash is not None
     environment.update({"PATH": "", "CLAUDE_ENV_FILE": str(env_file), "CLAUDE_PLUGIN_DATA": str(tmp_path / "data")})
@@ -406,10 +404,8 @@ def test_session_start_persists_before_uv_and_keeps_other_hooks_and_user_path(
 
 
 @pytest.mark.parametrize("previous_name", ["sessionstart-hook-2.sh", "sessionstart-hook-10.sh"])
-def test_claude_session_start_uses_latest_exports_in_filename_order(
-    tmp_path: Path, host_environ: Callable[[], dict[str, str]], previous_name: str
-) -> None:
-    environment = host_environ()
+def test_claude_session_start_uses_latest_exports_in_filename_order(tmp_path: Path, previous_name: str) -> None:
+    environment = dict(os.environ)
     bash = shutil.which("bash", path=environment["PATH"])
     assert bash is not None
     session = tmp_path / "session"
@@ -819,11 +815,9 @@ def test_project_environment_uses_selected_python_for_warmup_key(tmp_path: Path)
     assert expected != subject.project_environment(root, {})
 
 
-def test_prepared_python_is_found_from_inside_shared_environment(
-    tmp_path: Path, host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_prepared_python_is_found_from_inside_shared_environment(tmp_path: Path) -> None:
     root = _root(tmp_path / "plugin")
-    environment = host_environ()
+    environment = dict(os.environ)
     environment[subject.RUNTIME_DATA_ENV] = str(tmp_path / "runtime")
     selected = subject.project_environment(root, environment)
     venv.EnvBuilder(with_pip=False, symlinks=False).create(selected)

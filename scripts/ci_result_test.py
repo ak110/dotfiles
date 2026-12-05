@@ -1,10 +1,10 @@
 """必須checkの成功・失敗・意図した省略をCLIの終了コードで検証する。"""
 
 import json
+import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -19,13 +19,12 @@ from agent_toolkit._testing.git_repository import commit_all, init_repository, r
 @pytest.mark.parametrize("job", ["browser-e2e-shards", "python-lint"])
 def test_required_check_result(
     tmp_path: Path,
-    host_environ: Callable[[], dict[str, str]],
     owns: str,
     result: str,
     job: str,
 ) -> None:
     environment = {
-        **host_environ(),
+        **os.environ,
         "OWNS": owns,
         "OWNER_REASON": "release PRの非所有run",
         "NEEDS": json.dumps({"common-ci-owner": {"result": "success"}, job: {"result": result}}),

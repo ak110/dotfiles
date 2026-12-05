@@ -2,7 +2,6 @@
 
 # pylint: disable=protected-access
 
-import collections.abc
 import contextlib
 import errno
 import io
@@ -205,7 +204,6 @@ def test_update_parent_and_post_apply_child_can_rotate_the_same_log(
     logs_path: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    host_environ: collections.abc.Callable[[], dict[str, str]],
 ) -> None:
     monkeypatch.setattr(update_dotfiles_runtime, "LOG_PATH", logs_path)
     monkeypatch.setattr(update_dotfiles_runtime, "_LOG_MAX_BYTES", 512)
@@ -227,7 +225,6 @@ def test_update_parent_and_post_apply_child_can_rotate_the_same_log(
         update_dotfiles_runtime.logger.info("parent-before")
         result = subprocess.run(
             [sys.executable, str(writer), str(logs_path), str(tmp_path / "child-report.json")],
-            env=host_environ(),
             capture_output=True,
             encoding="utf-8",
             errors="replace",
