@@ -422,14 +422,23 @@ async def run(
                         while not stop.is_set():
                             try:
                                 if coordinator.can_retire():
-                                    for peer_state in tuple(peer_states.values()):
-                                        if (
-                                            peer_state.redirect_supported
-                                            and peer_state.sender is not None
-                                            and not peer_state.redirect_requested
-                                        ):
-                                            peer_state.redirect_requested = True
-                                            await peer_state.sender.redirect(coordinator._current())
+                                    unredirected = [
+                                        (peer_state, peer_state.sender)
+                                        for peer_state in peer_states.values()
+                                        if peer_state.redirect_supported
+                                        and peer_state.sender is not None
+                                        and not peer_state.redirect_requested
+                                    ]
+                                    redirect_target = coordinator._current() if unredirected else {}
+                                    for peer_state, sender in unredirected:
+                                        # pyfltr: allow-comment ACKの受理は要求済みが前提のため送る前に立て、
+                                        # pyfltr: allow-comment 送れなければ次の周回で送り直す。
+                                        peer_state.redirect_requested = True
+                                        try:
+                                            await sender.redirect(redirect_target)
+                                        except OSError:
+                                            peer_state.redirect_requested = False
+                                            _LOG.warning("接続切替を通知できないため、次の周回で送り直します", exc_info=True)
                                     if (
                                         not any(state.pending for state in peer_states.values())
                                         and all(

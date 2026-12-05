@@ -15,6 +15,7 @@ MCPサーバーの環境変数と起動通知を確認する。
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import logging
@@ -179,10 +180,19 @@ def persisted_wait_identity(session_id: str, state_root: pathlib.Path | None) ->
 
     ルート索引も状態ディレクトリも無い会話は待機していないため、自身の`root.json`を返す。
     索引が別のルートを指すのに書込主体を確定できなければNoneを返す。
+    索引や状態ディレクトリを権限・I/Oの失敗で確かめられない時は、不在と区別して`OSError`を送出する。
     """
     resolution = _resolve_conversation_root(session_id, state_root)
     if resolution is None:
         return None
+    alias = _read_if_present(aliases_directory(state_root) / f"{session_id}.json")
+    _stat_if_present(status_directory(session_id, state_root))
+    try:
+        alias_root = json.loads(alias).get("root_session_id") if alias is not None else None
+    except AttributeError, UnicodeError, json.JSONDecodeError:
+        alias_root = None
+    if isinstance(alias_root, str) and valid_session_id(alias_root):
+        _stat_if_present(status_directory(alias_root, state_root))
     if not resolution.alias_present and not resolution.mapping_confirmed:
         return StatusFileIdentity(session_id, "root.json", None)
     if not resolution.mapping_confirmed:
@@ -192,6 +202,18 @@ def persisted_wait_identity(session_id: str, state_root: pathlib.Path | None) ->
     if writer is not None:
         return writer
     return StatusFileIdentity(root, "root.json", None) if root == session_id else None
+
+
+def _read_if_present(path: pathlib.Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def _stat_if_present(path: pathlib.Path) -> None:
+    with contextlib.suppress(FileNotFoundError):
+        path.stat()
 
 
 def _process_loop_session_id(environment: Mapping[str, str]) -> str | None:

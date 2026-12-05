@@ -512,6 +512,10 @@ extend-aliases = { datetime = "datetime" }
 [tool.ruff.lint.per-file-ignores]
 "**_test.py" = ["S102", "S301", "S306", "S307", "S602", "S604", "S605", "S608"]
 
+[tool.ty.analysis]
+# testscopeはCIの直下pytestだけが導入する依存グループ（pytest-impact）にあり、lintと手元の環境には無い。
+allowed-unresolved-imports = ["testscope", "testscope.**"]
+
 [tool.typos.default.extend-words]
 # gitエイリアス名（ba = branch --all）・CSSクラス名（.pl-ba）
 ba = "ba"

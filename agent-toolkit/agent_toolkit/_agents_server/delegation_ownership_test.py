@@ -2,6 +2,7 @@ import asyncio
 import concurrent.futures
 import contextlib
 import errno
+import io
 import json
 import os
 import pathlib
@@ -650,7 +651,7 @@ def _middle_took_the_child(tmp_path, *, alias_root: str):
     )
 
 
-@pytest.mark.parametrize("case", ["restored", "unresolved-route", "unsearchable-runs"])
+@pytest.mark.parametrize("case", ["restored", "unresolved-route", "unsearchable-runs", "unreadable-root-alias"])
 def test_second_transfer_uses_the_wait_route_of_the_collected_middle_conversation(tmp_path, monkeypatch, case):
     """二度目の移譲は、回収済みの前任の待機の経路を待機側と同じ永続索引から復元し、確定できなければ所有を更新しない。
 
@@ -689,6 +690,23 @@ def test_second_transfer_uses_the_wait_route_of_the_collected_middle_conversatio
             patch.setattr(os, "scandir", denied(scandir))
             patch.setattr(os, "lstat", denied(lstat))
             with pytest.raises(ActionableError, match="列挙できない"):
+                asyncio.run(transfer())
+        assert ownership.lookup("child", tmp_path) == before
+    if case == "unreadable-root-alias":
+        aliases = shared_roots.aliases_directory(tmp_path)
+
+        def unreadable(original):
+            def call(path, *args, **kwargs):
+                if isinstance(path, (str, os.PathLike)) and pathlib.Path(os.fsdecode(path)).is_relative_to(aliases):
+                    raise PermissionError(errno.EACCES, "Permission denied", os.fsdecode(path))
+                return original(path, *args, **kwargs)
+
+            return call
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "stat", unreadable(os.stat))
+            patch.setattr(io, "open", unreadable(io.open))
+            with pytest.raises(ActionableError, match="待機の経路"):
                 asyncio.run(transfer())
         assert ownership.lookup("child", tmp_path) == before
     assert asyncio.run(transfer())["sessions"] == [{"session_id": "child", "owner": "next"}]

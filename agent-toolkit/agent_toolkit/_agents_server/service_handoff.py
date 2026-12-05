@@ -70,7 +70,13 @@ class ServiceHandoff:
             root, writer = origin.manager.status_owner()
             if root and writer:
                 return root, writer
-        identity = shared_roots.persisted_wait_identity(previous, self.directory.parent.parent)
+        try:
+            identity = shared_roots.persisted_wait_identity(previous, self.directory.parent.parent)
+        except OSError as error:
+            raise ActionableError(
+                f"前任 {previous} の待機の経路を索引から読めないため、移譲を確定していません: {error}",
+                next_action="前任の会話のルート索引と状態ディレクトリの読取権限を確かめ、同じ移譲を再実行する",
+            ) from error
         if identity is None:
             raise ActionableError(
                 f"前任 {previous} の待機の経路を確定できないため、移譲を確定していません",
