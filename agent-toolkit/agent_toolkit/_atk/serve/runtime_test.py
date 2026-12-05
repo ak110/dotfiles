@@ -56,6 +56,51 @@ async def test_failed_sync_retries_and_clears_error_without_remote_changes(
     assert notifications == ["sync-error", "sync-error", "sync-ok"]
 
 
+@pytest.mark.asyncio
+async def test_background_sync_loop_does_not_sync_after_stop_request(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    operations = wi_operations.Operations(tmp_path)
+    started: list[str] = []
+    monkeypatch.setattr(operations, "background_sync", lambda _begin: started.append("sync"))
+    current_state = state.ServeState(tmp_path)
+    current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), current_state)
+    task = asyncio.create_task(current.background_sync_loop())
+    await asyncio.sleep(0.05)
+    current_state.stop_requested.set()
+    current.sync_requested.set()
+
+    await asyncio.wait_for(task, timeout=5)
+
+    assert started == []
+
+
+@pytest.mark.parametrize("outcome", ["pulled", "failed"])
+@pytest.mark.asyncio
+async def test_background_sync_loop_does_not_notify_after_stop_request(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    operations = wi_operations.Operations(tmp_path)
+    current_state = state.ServeState(tmp_path)
+    notifications: list[str] = []
+    monkeypatch.setattr(current_state, "publish", notifications.append)
+
+    def sync(begin: Callable[[], bool]) -> bool | None:
+        assert begin()
+        current_state.stop_requested.set()
+        if outcome == "failed":
+            raise OSError("通信失敗")
+        return True
+
+    monkeypatch.setattr(operations, "background_sync", sync)
+    current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), current_state)
+    current.sync_requested.set()
+
+    await asyncio.wait_for(current.background_sync_loop(), timeout=5)
+
+    assert notifications == []
+
+
 @pytest.mark.parametrize("owner", ["wi", "plans", "sessions"])
 @pytest.mark.parametrize("stage", ["start", "stop"])
 @pytest.mark.asyncio

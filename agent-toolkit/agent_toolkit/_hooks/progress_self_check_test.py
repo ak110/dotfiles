@@ -175,6 +175,24 @@ def test_notice_waits_for_interval_and_fires_once() -> None:
     assert _entries(sid)["main"]["last_checked_at"] == 1000.0 + 2 * _INTERVAL
 
 
+def test_render_failure_releases_reservation_so_next_hook_can_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    sid = _session_id()
+    payload = {"session_id": sid}
+    _seed(sid, "main", started_at=1.0, last_notified_at=1.0)
+    due = 1.0 + _INTERVAL
+
+    def fail(*_args: object) -> str:
+        raise RuntimeError("描画失敗")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(progress_self_check, "_render_notice", fail)
+        with pytest.raises(RuntimeError, match="描画失敗"):
+            progress_self_check.claim_notice(payload, now=due)
+
+    assert _entries(sid)["main"] == {"started_at": 1.0, "last_notified_at": 1.0}
+    assert progress_self_check.claim_notice(payload, now=due + 1)
+
+
 @pytest.mark.parametrize("old_delivered", [True, False])
 def test_expired_progress_reservation_cannot_change_new_reservation(monkeypatch, old_delivered: bool) -> None:
     sid = _session_id()

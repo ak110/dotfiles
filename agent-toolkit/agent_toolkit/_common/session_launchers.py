@@ -18,7 +18,7 @@ def valid_start_observation(value: object) -> str | None:
     return value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{32}", value) else None
 
 
-_SESSION_ID_PATTERN = re.compile(r"^[0-9A-Za-z_-]+$")
+_SESSION_ID_PATTERN = re.compile(r"[0-9A-Za-z_-]+")
 
 
 def registry_directory(state_root: pathlib.Path) -> pathlib.Path:

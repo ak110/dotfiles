@@ -2,6 +2,8 @@
 
 import asyncio
 import pathlib
+import threading
+import time
 import typing
 
 import pytest
@@ -84,3 +86,37 @@ async def test_state_discards_pending_notification_when_stopped(
     assert not published
     assert (await anext(events)).startswith("event: heartbeat")
     await events.aclose()
+
+
+@pytest.mark.asyncio
+async def test_state_does_not_publish_when_stopped_after_timer_fired(tmp_path: pathlib.Path) -> None:
+    timers: list[_FakeTimer] = []
+
+    def make_timer(interval, function, args=()):
+        timer = _FakeTimer(interval, function, args)
+        timers.append(timer)
+        return timer
+
+    current = state.ServeState(tmp_path, debounce_seconds=0.02, timer_factory=make_timer)
+    current._loop = asyncio.get_running_loop()
+    published: list[str] = []
+    current.publish_listener = published.append
+    current.on_modified(watchdog.events.FileModifiedEvent(str(tmp_path / "entry.md")))
+    timers[0].function(*timers[0].args)
+    current.stop()
+    await asyncio.sleep(0)
+
+    assert not published
+
+
+def test_stop_cancels_pending_notification_timer(tmp_path: pathlib.Path) -> None:
+    current = state.ServeState(tmp_path, debounce_seconds=3.0)
+    current.on_modified(watchdog.events.FileModifiedEvent(str(tmp_path / "entry.md")))
+    pending = [t for t in threading.enumerate() if isinstance(t, threading.Timer)]
+    assert pending
+
+    started = time.monotonic()
+    current.stop()
+
+    assert time.monotonic() - started < 1.5
+    assert not any(t.is_alive() for t in pending)
