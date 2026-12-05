@@ -262,6 +262,9 @@ def _read_distribution(root: pathlib.Path) -> _Distribution:
     return result
 
 
+_PUBLISHED_PER_SOURCE = 32
+
+
 def _published(directory: pathlib.Path) -> dict[str, str]:
     try:
         data = json.loads((directory / "published-distributions.json").read_bytes())
@@ -290,8 +293,16 @@ def publish(directory: pathlib.Path, approved: tuple[str, str]) -> None:
     with (directory / "published-distributions.lock").open("a+", encoding="utf-8") as handle:
         file_lock.acquire_lock(handle)
         try:
-            entries = _published(directory)
-            entries[source] = digest
+            # pyfltr: allow-comment 配布元ごとに過去の公開内容も残す。再公開で消すと、旧内容の保持コピーで動く会話が
+            # pyfltr: allow-comment 次の呼び出しから隔離領域と判定され、通常領域の担当を操作できなくなる（2026-12-02、12-04）。
+            entries = {}
+            for key, value in _published(directory).items():
+                entries[key if "\0" in key else f"{key}\0{value}"] = value
+            entries.pop(f"{source}\0{digest}", None)
+            entries[f"{source}\0{digest}"] = digest
+            same_source = [key for key in entries if key.split("\0", 1)[0] == source]
+            for key in same_source[: max(0, len(same_source) - _PUBLISHED_PER_SOURCE)]:
+                del entries[key]
             atomic_write(directory / "published-distributions.json", json.dumps(entries, ensure_ascii=False))
         finally:
             file_lock.release_lock(handle)
