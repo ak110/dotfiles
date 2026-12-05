@@ -94,11 +94,6 @@ def test_build_options_inherits_parent_settings(
 def test_build_options_contract_for_every_launch_kind(
     monkeypatch: pytest.MonkeyPatch, launch_kind: claude.LaunchKind, session_id: str | None
 ) -> None:
-    """全起動区分で、bypass系以外の権限モード・ユーザー設定のhook・部分出力・十分なバッファで起動する。
-
-    bypass系の受信側はセッション間メッセージを保留するため、起動したセッションが初期化を完了できない。
-    部分出力を受け取らないと、`start`の可用性待機を打ち切るAPIの応答開始が届かない。
-    """
     captured = _capture_options(monkeypatch)
     claude._build_options("/repo", "model", "medium", session_id, launch_kind)
     buffer_size = captured["max_buffer_size"]
@@ -295,10 +290,6 @@ def test_explore_options_keep_search_tools_and_mcp_on_resume(tmp_path: pathlib.P
 def test_lightweight_launch_options_select_kind_specific_tools_and_instructions(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch_kind: claude.LaunchKind, tools: set[str]
 ) -> None:
-    """軽量起動はユーザー設定のhookだけを読み、起動区分ごとの起動の本文とtoolだけを使う。
-
-    書込は汎用コマンドを許可しない。所有セッションを解決できない環境ではそのキーを設定しない。
-    """
     monkeypatch.setenv("PATH", os.defpath)
     options = claude._build_options(str(tmp_path), "model", "high", launch_kind=launch_kind)
     assert options.setting_sources == ["user"]

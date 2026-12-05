@@ -141,7 +141,6 @@ def test_assistant_message_with_text_updates_both_activity_and_output() -> None:
 
 
 def test_api_error_does_not_advance_activity() -> None:
-    """API失敗の再試行はモデル活動・モデル出力に数えず、正常メッセージで失敗記録が消えて出力を観測済みにする。"""
     session = state.SessionState("session-1", "/tmp")
     session.updated_at = "2000-01-01T00:00:00+00:00"
     failure = types.SimpleNamespace(
