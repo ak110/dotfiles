@@ -170,7 +170,7 @@ class ReportFacts(_Strict):
     integrated_contained: bool = False
     merged_from: GitOid | None = pydantic.Field(
         default=None,
-        description="headが承認HEADへ統合先の取り込みmergeだけを重ねたものと確かめた時の承認HEAD（`atk lane integrate`の追随）",
+        description="headが、承認HEADから`atk lane integrate`の自動merge（所有登録のfollow_merges）だけで届いた時の承認HEAD",
     )
 
 

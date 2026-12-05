@@ -155,7 +155,7 @@ def _lane_report(work: Work, body: m.LaneReported) -> None:
         if report.head != lane.approved_head and body.facts.merged_from != lane.approved_head:
             detail = (
                 f"統合したHEAD {report.head}が、統合の検収で承認したHEAD {lane.approved_head}と異なり、"
-                "承認HEADへ統合先を取り込んだだけのmergeでもない"
+                "`atk lane integrate`が承認HEADへ統合先を自動mergeしたHEADでもない"
             )
             work.stall(lane.model_copy(update={"last_report": report}), "unapproved_head", detail)
         elif body.facts.integrated_contained:
