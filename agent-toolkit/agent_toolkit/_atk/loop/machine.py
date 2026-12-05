@@ -13,7 +13,7 @@ from typing import Any, cast
 
 import pydantic
 
-from agent_toolkit._atk.loop import capacity, lane_rules
+from agent_toolkit._atk.loop import capacity, lane_rules, state_compat
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import publication_rules as publications
 from agent_toolkit._atk.loop.lane_rules import ATTEMPTS
@@ -117,7 +117,7 @@ def _request(work: Work, body: m.RequestReceived) -> None:
         else:
             work.respond(request.request_id, "rejected", "中断の要求中ではないため、取り消すものが無い")
     else:
-        work.respond(request.request_id, "rejected", "コメントの受付は撤去した。操作は/interveneの会話から依頼する")
+        work.respond(request.request_id, "rejected", state_compat.REMOVED_COMMENT)
 
 
 def _lane_report(work: Work, body: m.LaneReported) -> None:

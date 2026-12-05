@@ -22,7 +22,7 @@ from typing import Any
 
 import pydantic
 
-from agent_toolkit._atk.loop import machine
+from agent_toolkit._atk.loop import machine, state_compat
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.atomic_file import atomic_write
@@ -61,7 +61,7 @@ class Store:
 
     def _base(self) -> tuple[m.LoopState, dict[str, float]]:
         try:
-            base = _Base.model_validate_json(self.base_path.read_bytes())
+            base = _Base.model_validate_json(state_compat.current_json(self.base_path.read_bytes(), key="state"))
         except FileNotFoundError:
             return m.LoopState(), {}
         return base.state, dict(base.keys)
@@ -91,7 +91,7 @@ class Store:
     def _load(self) -> tuple[m.LoopState, dict[str, float]]:
         _, keys = self._base()
         try:
-            state = m.LoopState.model_validate_json(self.state_path.read_bytes())
+            state = state_compat.read_state(self.state_path.read_bytes())
         except FileNotFoundError, pydantic.ValidationError:
             return self.replay()
         for event in self.events():
@@ -125,14 +125,18 @@ class Store:
     def snapshot(self) -> None:
         atomic_write(self.state_path, self.state.model_dump_json(indent=1))
 
+    def _inbox_files(self) -> list[pathlib.Path]:
+        # 撤去前のCLIは`inbox/cli/`へ書いた。旧版の環境が無くなったらこの場所ごと消す。  # pyfltr: allow-comment
+        return [*self.inbox.glob("*.json"), *(self.inbox / "cli").glob("*.json")]
+
     def has_requests(self) -> bool:
-        return any(self.inbox.glob("*.json"))
+        return bool(self._inbox_files())
 
     def take_requests(self) -> list[tuple[pathlib.Path, m.Request]]:
         taken = []
-        for path in self.inbox.glob("*.json"):
+        for path in self._inbox_files():
             try:
-                item = m.InboxRequest.model_validate_json(path.read_bytes())
+                item = m.Request.model_validate_json(path.read_bytes())
             except (OSError, pydantic.ValidationError) as error:
                 with contextlib.suppress(OSError):
                     path.rename(path.with_suffix(".invalid"))
@@ -142,7 +146,7 @@ class Store:
                 with contextlib.suppress(OSError):
                     path.rename(path.with_suffix(".invalid"))
                 continue
-            taken.append((path, m.Request(**dict(item))))
+            taken.append((path, item))
         return sorted(taken, key=lambda pair: (pair[1].at, pair[1].request_id))
 
     def write_response(self, response: m.Response) -> pathlib.Path:

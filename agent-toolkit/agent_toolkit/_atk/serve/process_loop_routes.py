@@ -17,6 +17,7 @@ from collections.abc import Callable
 import quart
 
 from agent_toolkit._atk.loop import model as m
+from agent_toolkit._atk.loop import state_compat
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -55,7 +56,7 @@ def register_process_loop_routes(app: quart.Quart, directory: Callable[[], pathl
 def read_state(directory: pathlib.Path, now: float) -> dict[str, typing.Any]:
     heartbeat = loop_store.read_heartbeat(directory) or {}
     try:
-        state = m.LoopState.model_validate_json((directory / "state.json").read_bytes())
+        state = state_compat.read_state((directory / "state.json").read_bytes())
     except OSError, ValueError:
         state = None
     cycle_at = heartbeat.get("cycle_at")
@@ -103,7 +104,7 @@ def read_requests(directory: pathlib.Path) -> dict[str, typing.Any]:
     responses: dict[str, m.Response] = {}
     for path in (directory / "responses").glob("*.json"):
         with contextlib.suppress(OSError, ValueError):
-            response = m.Response.model_validate_json(path.read_bytes())
+            response = state_compat.read_response(path.read_bytes())
             responses[response.request_id] = response
     found: list[tuple[m.Request, bool]] = []
     for folder, accepted in (("inbox", False), ("requests", True)):

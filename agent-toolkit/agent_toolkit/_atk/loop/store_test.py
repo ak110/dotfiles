@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import pathlib
 
-from agent_toolkit._atk.loop import machine, reports
+from agent_toolkit._atk.loop import machine, reports, state_compat
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 
@@ -102,8 +102,7 @@ def test_inbox_requests_are_taken_once_and_broken_files_are_set_aside(tmp_path: 
     )
     (store.inbox / "q2.json").write_text("{", encoding="utf-8")
     (store.inbox / "q3.json").write_text(item.model_dump_json(), encoding="utf-8")
-    comment = {"request_id": "q4", "at": NOW, "kind": "comment", "body": "止めて"}
-    (store.inbox / "q4.json").write_text(json.dumps(comment), encoding="utf-8")
+    (store.inbox / "q4.json").write_text(json.dumps({"request_id": "q4", "at": NOW, "kind": "delete"}), encoding="utf-8")
 
     taken = [request for _, request in store.take_requests()]
 
@@ -114,6 +113,77 @@ def test_inbox_requests_are_taken_once_and_broken_files_are_set_aside(tmp_path: 
         "q3.invalid",
         "q4.invalid",
     ]
+
+
+def test_requests_left_by_the_earlier_version_are_taken_and_answered(tmp_path: pathlib.Path) -> None:
+    """撤去前のserveが受付箱へ置いたコメントと、CLIが`inbox/cli/`へ置いた要求を取り込む。  pyfltr: allow-comment"""
+    store = loop_store.Store(tmp_path)
+    comment = {"request_id": "u-1", "at": NOW, "kind": "comment", "report_id": None, "body": "止めて", "urgent": False}
+    (store.inbox / "u-1.json").write_text(json.dumps(comment), encoding="utf-8")
+    (store.inbox / "cli").mkdir()
+    (store.inbox / "cli" / "cli-1.json").write_text(
+        json.dumps({"request_id": "cli-1", "at": NOW + 1, "kind": "abort", "report_id": None, "body": "", "urgent": False}),
+        encoding="utf-8",
+    )
+    assert store.has_requests()
+
+    taken = [request for _, request in store.take_requests()]
+
+    assert [(request.request_id, request.kind) for request in taken] == [("u-1", "comment"), ("cli-1", "abort")]
+    answered = machine.step(m.LoopState(), m.Event(seq=1, at=NOW, key="k", body=m.RequestReceived(request=taken[0])))
+    (effect,) = answered.effects
+    assert isinstance(effect, m.WriteResponse) and effect.response.status == "rejected"
+
+
+def test_state_written_by_the_earlier_version_loads_without_replay_and_answers_pending_comments(
+    tmp_path: pathlib.Path,
+) -> None:
+    """撤去前の`state.json`を記録の再生なしに読み、未処置のコメントへ却下を返す。  pyfltr: allow-comment"""
+    comment = {"request_id": "u-1", "at": NOW, "kind": "comment", "report_id": None, "body": "止めて", "urgent": False}
+    comment |= {"origin": "user", "channel": "serve", "sender": None}
+    pending = {
+        "judgment_id": "comment-u-1-1",
+        "kind": "comment",
+        "subject": "u-1",
+        "attempt": 1,
+        "started_at": NOW,
+        "input": {"judgment_id": "comment-u-1-1", "created_at": NOW, "kind": "comment", "request": comment},
+        "lanes": {},
+    }
+    apply = {
+        "effect_id": "7-1",
+        "kind": "apply_actions",
+        "request_id": "u-2",
+        "judgment_id": "comment-u-2-1",
+        "text": "起票する",
+        "quote": "急いで",
+        "applied": [],
+        "actions": [
+            {"kind": "set_priority", "file": "a.md", "level": "urgent", "reason": "急ぎ"},
+            {"kind": "submit_wi", "repo": "r", "title": "t", "text": "x", "done": "d"},
+        ],
+    }
+    state = m.LoopState(scheduler_id="s", last_seq=7).model_dump(mode="json")
+    state |= {
+        "requests": {"u-1": comment},
+        "judgments": {"comment-u-1-1": pending},
+        "waiting_responses": {"u-2": {"request_id": "u-2", "judgment_id": "comment-u-2-1", "text": "起票する", "queue": True}},
+        "inflight": {"7-1": apply},
+    }
+    (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    (tmp_path / "events.jsonl").write_text("", encoding="utf-8")
+    old = {"request_id": "u-0", "at": NOW, "status": "handled", "text": "止めた", "actions": [], "judgment_id": "j-0"}
+
+    loaded = loop_store.Store(tmp_path).state
+
+    assert loaded.last_seq == 7 and loaded.judgments == {}
+    (answer,) = loaded.outbox.values()
+    assert isinstance(answer, m.WriteResponse)
+    assert (answer.response.request_id, answer.response.status) == ("u-1", "rejected")
+    assert loaded.waiting_responses == {"u-2": m.WaitingResponse(request_id="u-2", queue=True)}
+    (flying,) = loaded.inflight.values()
+    assert isinstance(flying, m.ApplyActions) and [action.kind for action in flying.actions] == ["set_priority"]
+    assert state_compat.read_response(json.dumps(old).encode()).request_id == "u-0"
 
 
 def test_report_is_built_from_the_state_only() -> None:
