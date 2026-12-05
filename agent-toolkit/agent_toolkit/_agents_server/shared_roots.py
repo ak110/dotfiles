@@ -180,18 +180,18 @@ def persisted_wait_identity(session_id: str, state_root: pathlib.Path | None) ->
 
     経路はルート索引を一度だけ読んだ結果から決める。索引が無い時だけ会話自身の状態ディレクトリへ倒し、
     索引も状態ディレクトリも無い会話は待機していないため、自身の`root.json`を返す。
-    索引が別のルートを指すのに書込主体を確定できなければNoneを返す。
+    索引がある時は参照先だけを使い、参照先の状態ディレクトリか書込主体を確定できなければNoneを返す。
     索引や状態ディレクトリを権限・I/Oの失敗で確かめられない時は`OSError`、索引が壊れている時は`ValueError`を送出する。
     """
     if not valid_session_id(session_id):
         return None
     alias_root = _read_alias_root(session_id, state_root)
-    if alias_root is not None and _directory_exists(status_directory(alias_root, state_root)):
-        root = alias_root
-    elif _directory_exists(status_directory(session_id, state_root)):
+    if alias_root is None:
+        if not _directory_exists(status_directory(session_id, state_root)):
+            return StatusFileIdentity(session_id, "root.json", None)
         root = session_id
-    elif alias_root is None:
-        return StatusFileIdentity(session_id, "root.json", None)
+    elif _directory_exists(status_directory(alias_root, state_root)):
+        root = alias_root
     else:
         return None
     writer = _confirmed_host_writer(root, session_id, state_root)
