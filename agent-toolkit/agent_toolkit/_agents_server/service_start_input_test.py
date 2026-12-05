@@ -1,15 +1,14 @@
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools, service_transport
+from agent_toolkit._agents_server import launch_requests
 from agent_toolkit._agents_server.service_context import Conversation
-from agent_toolkit._agents_server.service_publication_test import _coordinator
+from agent_toolkit._agents_server.service_publication_test import _public_service
 from agent_toolkit._atk import config
 from agent_toolkit._common import runtime_environment
 from agent_toolkit._testing.agents_server_support import _manager_with_fake
@@ -20,14 +19,7 @@ from agent_toolkit._testing.agents_server_support import _manager_with_fake
 async def test_public_start_preserves_rejection_scope_and_ignores_unused_contract(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    target = {
-        "generation": "current",
-        "server_instance": "isolated",
-        "process": service_transport.process_identity(os.getpid()),
-    }
-    service = _coordinator(tmp_path / "services" / "agents-server", target)
-    monkeypatch.setattr(service, "_current", lambda: target)
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    service = _public_service(tmp_path, monkeypatch)
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [("claude", "sonnet", "high")])
 
     async with _manager_with_fake("claude") as (manager, backend), _manager_with_fake("claude") as (separate, _):

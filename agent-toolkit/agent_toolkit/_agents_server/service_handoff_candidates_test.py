@@ -1,15 +1,13 @@
 from __future__ import annotations
 
-import os
 from unittest.mock import AsyncMock
 
 import pytest
 from mcp.types import CallToolRequestParams
 
-from agent_toolkit._agents_server import mcp_tools, service_transport
 from agent_toolkit._agents_server.codex_start import CodexQuotaUnavailable
 from agent_toolkit._agents_server.service_context import Conversation
-from agent_toolkit._agents_server.service_publication_test import _coordinator
+from agent_toolkit._agents_server.service_publication_test import _caller, _public_service
 from agent_toolkit._atk import config
 from agent_toolkit._common import runtime_environment
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, _manager_with_fake, install_backend
@@ -23,18 +21,9 @@ async def test_handoff_defers_synthetic_unavailable_predecessor(tmp_path, monkey
     alternative = ("codex", "other", "high")
     candidates = [predecessor_candidate]
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: candidates)
-    target = {
-        "generation": "current",
-        "server_instance": "isolated",
-        "process": service_transport.process_identity(os.getpid()),
-    }
-    service = _coordinator(tmp_path / "services" / "agents-server", target)
-    monkeypatch.setattr(service, "_current", lambda: target)
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    service = _public_service(tmp_path, monkeypatch)
     async with _manager_with_fake("claude") as (manager, claude):
-        caller = runtime_environment.CallerContext(
-            {"CODEX_THREAD_ID": "parent", "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path
-        )
+        caller = _caller(tmp_path, "parent")
         service.managers.conversations["parent"] = Conversation(manager, caller)
         codex = FakeBackend(manager.sessions, "codex")
         install_backend(manager, "codex", codex)

@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from agent_toolkit._agents_server import (
+    mcp_tools,
     service,
     service_coordinator,
     service_forward,
@@ -79,6 +80,25 @@ def _superseded(tmp_path: pathlib.Path, *, publish_new: bool = True) -> tuple[pa
                 server_instance=target["server_instance"],
             )
     return directory, old, new
+
+
+def _public_service(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> ServiceCoordinator:
+    """公開の入口から会話を呼ぶ試験用に、現行世代として動く調整役を作り、公開関数の管理対象へ結び付ける。"""
+    target = {
+        "generation": "current",
+        "server_instance": "isolated",
+        "process": service_transport.process_identity(os.getpid()),
+    }
+    service = _coordinator(tmp_path / "services" / "agents-server", target)
+    monkeypatch.setattr(service, "_current", lambda: target)
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    return service
+
+
+def _caller(tmp_path: pathlib.Path, identifier: str) -> runtime_environment.CallerContext:
+    return runtime_environment.CallerContext(
+        {"CODEX_THREAD_ID": identifier, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path
+    )
 
 
 def _coordinator(directory: pathlib.Path, target: dict[str, Any]) -> ServiceCoordinator:
@@ -232,7 +252,9 @@ async def test_release_runs_every_stage_and_wakes_commit_even_if_one_stage_fails
 
 
 @pytest.mark.asyncio
-async def test_surviving_generation_returns_acceptance_left_by_publisher_exited_before_commit(tmp_path: pathlib.Path) -> None:
+async def test_surviving_generation_returns_acceptance_left_by_publisher_exited_before_or_after_commit(
+    tmp_path: pathlib.Path,
+) -> None:
     directory, old, new = _superseded(tmp_path)
     coordinator = _coordinator(directory, old)
     await coordinator.prepare("token", new)
@@ -240,15 +262,6 @@ async def test_surviving_generation_returns_acceptance_left_by_publisher_exited_
         pass
     current = GenerationRegistry(directory).current()
     assert current is not None and current["generation"] == "old"
-
-
-@pytest.mark.asyncio
-async def test_late_commit_from_exited_publisher_keeps_acceptance_on_survivor(tmp_path: pathlib.Path) -> None:
-    directory, old, new = _superseded(tmp_path)
-    coordinator = _coordinator(directory, old)
-    await coordinator.prepare("token", new)
-    async with asyncio.timeout(5), coordinator.gate.admit(new_turn=True):
-        pass
     await coordinator.commit_update("token", new)
     async with asyncio.timeout(5), coordinator.gate.admit(new_turn=True):
         pass

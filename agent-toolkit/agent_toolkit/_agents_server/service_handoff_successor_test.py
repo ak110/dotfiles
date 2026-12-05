@@ -1,15 +1,14 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from unittest.mock import AsyncMock
 
 import pytest
 from mcp.types import CallToolRequestParams
 
-from agent_toolkit._agents_server import mcp_tools, service_transport, state
+from agent_toolkit._agents_server import state
 from agent_toolkit._agents_server.service_context import Conversation
-from agent_toolkit._agents_server.service_publication_test import _coordinator
+from agent_toolkit._agents_server.service_publication_test import _caller, _coordinator, _public_service
 from agent_toolkit._atk import config
 from agent_toolkit._common import runtime_environment, session_registry
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
@@ -26,14 +25,7 @@ async def test_handoff_without_child_transfer_starts_one_successor(tmp_path, mon
     前任の終了結果を回収した後の2回目の要求で後任が2件起動した。
     管理サービスの再接続や別の名前空間からの要求も、前任の登録で同じ判定にする。
     """
-    target = {
-        "generation": "current",
-        "server_instance": "isolated",
-        "process": service_transport.process_identity(os.getpid()),
-    }
-    service = _coordinator(tmp_path / "services" / "agents-server", target)
-    monkeypatch.setattr(service, "_current", lambda: target)
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    service = _public_service(tmp_path, monkeypatch)
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [("claude", "first", "high")])
     async with (
         _manager_with_fake("claude") as (manager, backend),
@@ -42,9 +34,7 @@ async def test_handoff_without_child_transfer_starts_one_successor(tmp_path, mon
             next_backend,
         ),
     ):
-        caller = runtime_environment.CallerContext(
-            {"CODEX_THREAD_ID": "parent", "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path
-        )
+        caller = _caller(tmp_path, "parent")
         service.managers.conversations["parent"] = Conversation(manager, caller)
 
         async def call(coordinator, name, **arguments):
@@ -61,7 +51,7 @@ async def test_handoff_without_child_transfer_starts_one_successor(tmp_path, mon
             other = service
         else:
             directory = service.directory if requester == "reconnected" else service.directory.with_name("agents-server-other")
-            other = _coordinator(directory, {**target, "generation": "next"})
+            other = _coordinator(directory, {**service.target, "generation": "next"})
             other.managers.conversations["parent"] = Conversation(next_manager, caller)
             monkeypatch.setattr(other, "_current", lambda: other.target)
             monkeypatch.setattr(other, "_owner", AsyncMock(return_value=None))
