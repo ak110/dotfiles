@@ -32,6 +32,7 @@ from agent_toolkit._testing.codex_plugin_support import (
     _stop_mcp_services,
 )
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
+from agent_toolkit._testing.service_stand_in import write_service_stand_in
 
 # 中継の監視と受信の内部状態を、公開のstdio経路を起動せずに確かめる。
 # pylint: disable=protected-access
@@ -430,42 +431,6 @@ def test_ensure_service_waits_past_slow_first_ping_until_ready_deadline(
     assert len(pings) == 2
 
 
-_SERVICE_STAND_IN = """
-import json, os, pathlib, sys, time
-sys.path.insert(0, {code!r})
-from agent_toolkit._agents_server import service_transport
-from agent_toolkit._common.atomic_file import atomic_write
-
-directory, generation = pathlib.Path(sys.argv[-2]), sys.argv[-1]
-signals = pathlib.Path({signals!r})
-address = service_transport.endpoint(directory, generation)
-with service_transport.listen(address) as listener:
-    (signals / "listening").touch()
-    deadline = time.monotonic() + 30
-    while not (signals / "go").exists():
-        if time.monotonic() > deadline:
-            raise SystemExit("ready記録を置く合図が届かない")
-        time.sleep(0.01)
-    record = {{
-        "generation": generation,
-        "endpoint": address,
-        "process": service_transport.process_identity(os.getpid()),
-    }}
-    atomic_write(directory / f"{{generation}}.json", json.dumps(record))
-    while True:
-        try:
-            peer = listener.accept()
-        except TimeoutError:
-            continue
-        with peer:
-            operation = service_transport.receive(peer)["operation"]
-            result = {{"generation": generation}} if operation == "ping" else record
-            service_transport.send(peer, {{"result": result}})
-        if operation == "publish":
-            break
-"""
-
-
 @pytest.mark.windows
 @pytest.mark.parametrize("copy_missing", [False, True])
 def test_restart_does_not_mistake_exited_generation_record_for_new_service(
@@ -480,11 +445,7 @@ def test_restart_does_not_mistake_exited_generation_record_for_new_service(
     root = tmp_path / "root"
     signals = tmp_path / "signals"
     signals.mkdir()
-    (root / "scripts").mkdir(parents=True)
-    code = pathlib.Path(service_forward.__file__).resolve().parents[2]
-    (root / "scripts" / "launch.py").write_text(
-        _SERVICE_STAND_IN.format(code=str(code), signals=str(signals)), encoding="utf-8"
-    )
+    write_service_stand_in(root, signals)
     monkeypatch.setattr(service_transport, "namespace", lambda _caller: directory)
     monkeypatch.setattr(service_forward, "code_identity", lambda _root, _directory: ("G1", "1.0.0"))
     monkeypatch.setattr(service_forward.plugin_environment, "prepared_python", lambda *_args: None)

@@ -9,35 +9,7 @@ import pytest
 
 from agent_toolkit._agents_server import service_forward, service_transport
 from agent_toolkit._common import plugin_environment, runtime_environment
-
-_SERVICE_STAND_IN = """
-import json, os, pathlib, sys
-sys.path.insert(0, {code!r})
-from agent_toolkit._agents_server import service_transport
-from agent_toolkit._common.atomic_file import atomic_write
-
-pathlib.Path({dump!r}).write_text(json.dumps(dict(os.environ)), encoding="utf-8")
-directory, generation = pathlib.Path(sys.argv[-2]), sys.argv[-1]
-address = service_transport.endpoint(directory, generation)
-with service_transport.listen(address) as listener:
-    record = {{
-        "generation": generation,
-        "endpoint": address,
-        "process": service_transport.process_identity(os.getpid()),
-    }}
-    atomic_write(directory / f"{{generation}}.json", json.dumps(record))
-    while True:
-        try:
-            peer = listener.accept()
-        except TimeoutError:
-            continue
-        with peer:
-            operation = service_transport.receive(peer)["operation"]
-            result = {{"generation": generation}} if operation == "ping" else record
-            service_transport.send(peer, {{"result": result}})
-        if operation == "publish":
-            break
-"""
+from agent_toolkit._testing.service_stand_in import write_service_stand_in
 
 
 @pytest.mark.windows
@@ -51,10 +23,10 @@ def test_service_inherits_launcher_environment_except_caller_specific_names(
     """
     directory = tmp_path / "services" / "agents-server"
     root = tmp_path / "root"
-    dump = tmp_path / "environment.json"
-    (root / "scripts").mkdir(parents=True)
-    code = pathlib.Path(service_forward.__file__).resolve().parents[2]
-    (root / "scripts" / "launch.py").write_text(_SERVICE_STAND_IN.format(code=str(code), dump=str(dump)), encoding="utf-8")
+    signals = tmp_path / "signals"
+    signals.mkdir()
+    (signals / "go").touch()
+    write_service_stand_in(root, signals)
     monkeypatch.setattr(service_transport, "namespace", lambda _caller: directory)
     monkeypatch.setattr(service_forward, "code_identity", lambda _root, _directory: ("G1", "1.0.0"))
     monkeypatch.setattr(service_forward.plugin_environment, "prepared_python", lambda *_args: None)
@@ -80,7 +52,7 @@ def test_service_inherits_launcher_environment_except_caller_specific_names(
     }
     caller = runtime_environment.CallerContext({**os.environ, **inherited, **excluded}, tmp_path)
     service_forward.ensure_service(caller, root, python=pathlib.Path(sys.executable))
-    environment = json.loads(dump.read_text(encoding="utf-8"))
+    environment = json.loads((signals / "environment.json").read_text(encoding="utf-8"))
     assert {name: environment.get(name) for name in inherited} == inherited
     assert not {name.casefold() for name in environment} & {name.casefold() for name in excluded}
     assert environment[service_transport.AUTO_PUBLISH_ENV] == "1"
