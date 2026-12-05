@@ -213,7 +213,6 @@ def test_exit_requested_with_current_marker(
 def test_missing_or_stale_marker_keeps_signal_path(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, case: str
 ) -> None:
-    """目印かIDを欠く、または再開前の目印だけがあるClaude Codeには従来のSIGTERMを送る。"""
     target = _claude_target(tmp_path)
     monkeypatch.chdir(tmp_path)
     directory = tmp_path / "agent-toolkit-function-hooks"

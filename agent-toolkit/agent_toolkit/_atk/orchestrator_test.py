@@ -224,7 +224,6 @@ def test_select_available_with_provider_prefers_subscription_then_payg_for_orche
     limited: set[tuple[str, str]],
     expected: tuple[str, str],
 ) -> None:
-    """orchestrateは契約の全候補を試してから従量課金へ進み、cliは候補順に従量課金も含めて進める。"""
     from agent_toolkit._atk import claude_connection, codex_connection  # pylint: disable=import-outside-toplevel
 
     def fake_probe(engine, _probe_models, _env, _cwd, _candidate, context, *, codex_provider=None):

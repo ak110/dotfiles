@@ -37,7 +37,6 @@ _EM = "em-dash(U+2014)"
 _BAR = "horizontal-bar(U+2015)"
 _DOUBLE = "double-dash(U+2500x2)"
 
-# 判定は1件ずつ別の対象で見る。1回の起動へまとめ、対象名ごとの診断（行・列・種別）を照合する。
 _FLAGGED: dict[str, tuple[str, list[tuple[int, int, str]]]] = {
     "em-dash": (f"本文{_EM_DASH}続き\n", [(1, 3, _EM)]),
     "horizontal-bar": (f"# 見出し{_HORIZ_BAR}説明\n", [(1, 6, _BAR)]),
