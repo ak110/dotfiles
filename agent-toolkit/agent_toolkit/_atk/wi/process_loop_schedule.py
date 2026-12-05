@@ -97,7 +97,7 @@ def inspection_evidence() -> tuple[dict[str, pathlib.Path], list[process_loop_ob
     selections = {
         key: checkout.selection
         for key, entry in _dict(state.get("integration_checkouts")).items()
-        if (checkout := _integration_checkout(entry)) is not None
+        if (checkout := _integration_checkout(entry)) is not None and checkout.selection is not None
     }
     return selections, [item for item in _items(state) if item.kind in {"publish", "publication_check"}]
 
