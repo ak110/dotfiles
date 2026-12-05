@@ -230,6 +230,8 @@ class Report(BaseModel, extra="forbid"):
 | --- | --- |
 | `model.py` | 上の型、`Effect`、`Action`、判断の入出力の型 |
 | `machine.py` | `step(state: LoopState, event: Event) -> Transition`、`due(state: LoopState, now: float, observed: Observation) -> list[EventBody]` |
+| `work.py` | `Work`（遷移が状態を更新し作用を積む文脈）、`summary`・`allowed_actions`など状態から求める値 |
+| `lane_rules.py` | `lane_op(lane: Lane) -> LaneOp \| None`、レーンの操作の結果の遷移 |
 | `store.py` | `Store.append(body: EventBody, key: str) -> Event \| None`、`Store.load() -> LoopState`、`Store.snapshot(state: LoopState) -> None`、`Store.take_requests() -> list[Request]`、`Store.write_response(r: Response) -> None`、`Store.write_report(r: Report) -> None` |
 | `observe.py` | `observe(now: float) -> Observation`。現行の`evaluate`・`observe_repository`・`observe_service_versions`を移す |
 | `effects.py` | `execute(effect: Effect, rt: Runtime) -> EffectOutcome`、`reconcile(effect: Effect, rt: Runtime) -> EffectOutcome \| None` |

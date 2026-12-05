@@ -19,14 +19,16 @@ from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.wi import process_loop_release
 
 if TYPE_CHECKING:
-    from agent_toolkit._atk.loop.machine import _Work
+    from agent_toolkit._atk.loop.work import Work
 
 VERIFY_INTERVAL_SECONDS = 120
 VERIFY_LIMIT_SECONDS = 3600
 ATTEMPTS = 2
 _RECENT = 50
 _ACTIVE = frozenset({"working", "verifying"})
-_PUSHED = frozenset({"ci", "ci_timeout"})
+REFLECT_LIMIT_SECONDS = 600
+# 公開先への到達を確かめた後か、到達を確かめられなかった工程。再試行は担当を起こさず検収からやり直す。  # pyfltr: allow-comment
+_PUSHED = frozenset({"ci", "ci_timeout", "push_unconfirmed"})
 
 
 def key_of(kind: m.PublicationKind, target: str) -> str:
@@ -49,7 +51,7 @@ def ops(state: m.LoopState) -> list[m.PublicationOp]:
     return found
 
 
-def start_due(work: _Work) -> None:
+def start_due(work: Work) -> None:
     """期限に達した公開・便の通知と、期限前の判断を要する通知から、まだ起こしていない公開を始める。  pyfltr: allow-comment"""
     if work.state.mode == "running":
         for item in sorted(work.state.notices.values(), key=lambda notice: notice.id):
@@ -58,7 +60,7 @@ def start_due(work: _Work) -> None:
         _start_reflects(work)
 
 
-def _start_notice(work: _Work, item: m.Item) -> None:
+def _start_notice(work: Work, item: m.Item) -> None:
     kind = item.action or ("publish" if item.early else None)
     if kind is None or kind == "reflect" or (kind == "publish" and item.goal is None):
         return
@@ -80,24 +82,24 @@ def _start_notice(work: _Work, item: m.Item) -> None:
     if item.action is None:
         _ask_early(work, item)
     else:
-        start(work, item.action, item.target, item.id, item.text, goal=item.goal)
+        start(work, item.action, item.target, item.id, item.text, goal=item.goal, base=item.base)
 
 
-def _ask_early(work: _Work, item: m.Item) -> None:
-    pub = _new(work, "publish", item.target, item.id, item.text, goal=item.goal).model_copy(
+def _ask_early(work: Work, item: m.Item) -> None:
+    pub = _new(work, "publish", item.target, item.id, item.text, goal=item.goal, base=item.base).model_copy(
         update={"phase": "escalated", "stage": "early"}
     )
     _put(work, pub)
     work.escalate(
         None,
         "publish_early",
-        f"{item.text} 期限前に公開するかを、WI本文の優先の根拠と解除条件、対象プロジェクトの規範の即時公開の条件で決める。",
-        publication=pub.key,
+        f"{item.text} 期限前に公開するかを、urgentのWIの本文にある優先の根拠と解除条件で決める。",
+        publication=pub,
         attempts=0,
     )
 
 
-def _start_reflects(work: _Work) -> None:
+def _start_reflects(work: Work) -> None:
     for target, goal in work.state.reflect_goals.items():
         key = key_of("reflect", target)
         trigger = f"reflect:{goal.oid}"
@@ -112,7 +114,14 @@ def _start_reflects(work: _Work) -> None:
 
 
 def _new(
-    work: _Work, kind: m.PublicationKind, target: str, trigger: str, note: str = "", *, goal: m.PublishGoal | None = None
+    work: Work,
+    kind: m.PublicationKind,
+    target: str,
+    trigger: str,
+    note: str = "",
+    *,
+    goal: m.PublishGoal | None = None,
+    base: str | None = None,
 ) -> m.Publication:
     cutoff = process_loop_release.release_cutoff(work.now)[0] if kind == "release" else None
     return m.Publication(
@@ -125,24 +134,26 @@ def _new(
         since=work.now,
         goal=goal,
         cutoff=cutoff,
+        base=base,
         note=note[:2000],
     )
 
 
 def start(
-    work: _Work,
+    work: Work,
     kind: m.PublicationKind,
     target: str,
     trigger: str,
     note: str = "",
     *,
     goal: m.PublishGoal | None = None,
+    base: str | None = None,
     phase: typing.Literal["working", "verifying"] = "working",
 ) -> None:
-    _put(work, _new(work, kind, target, trigger, note, goal=goal).model_copy(update={"phase": phase}))
+    _put(work, _new(work, kind, target, trigger, note, goal=goal, base=base).model_copy(update={"phase": phase}))
 
 
-def observed(work: _Work, body: m.PublicationObserved) -> None:
+def observed(work: Work, body: m.PublicationObserved) -> None:
     pub = work.state.publications.get(body.key)
     if pub is None or pub.uid != body.pub_uid:
         return
@@ -152,7 +163,7 @@ def observed(work: _Work, body: m.PublicationObserved) -> None:
         _observed_check(work, pub, body.check)
 
 
-def _observed_working(work: _Work, pub: m.Publication, body: m.PublicationObserved) -> None:
+def _observed_working(work: Work, pub: m.Publication, body: m.PublicationObserved) -> None:
     if pub.session_id is None:
         # 担当が決まる前の観測は、成否が確定しない起動の記録の照会である。  # pyfltr: allow-comment
         if not pub.launch_unconfirmed:
@@ -171,17 +182,26 @@ def _observed_working(work: _Work, pub: m.Publication, body: m.PublicationObserv
     _put(work, pub.model_copy(update={"phase": "verifying", "since": work.now, "checked_at": 0, "session_id": session_id}))
 
 
-def _observed_check(work: _Work, pub: m.Publication, check: m.PublicationCheck) -> None:
+def _observed_check(work: Work, pub: m.Publication, check: m.PublicationCheck) -> None:
     detail = check.detail[:800]
+    limit = REFLECT_LIMIT_SECONDS if pub.kind == "reflect" else VERIFY_LIMIT_SECONDS
     if check.verdict == "ok":
-        _accept(work, pub, detail)
+        _accept(work, pub, check)
+    elif check.verdict == "failed" and pub.kind == "publish" and check.stage == "push" and pub.session_id is None:
+        # 検収から再開した公開（担当がいない）で、公開先が目標を含まないと確かめた。  # pyfltr: allow-comment
+        # 担当を起こして公開し直す。  # pyfltr: allow-comment
+        _put(work, pub.model_copy(update={"phase": "working", "since": work.now, "detail": detail, "waiting": None}))
     elif check.verdict == "failed":
         _fail(work, pub, _failed_stage(pub, check), detail)
-    elif work.now - pub.since > VERIFY_LIMIT_SECONDS:
-        stage: m.PublicationStage = "ci_timeout" if pub.kind != "reflect" else "reflect"
-        _fail(work, pub, stage, f"{VERIFY_LIMIT_SECONDS // 60}分で検収が決まらない: {detail}")
+    elif work.now - pub.since > limit:
+        waiting = check.stage if check.stage in ("push", "ci") else pub.waiting
+        stage: m.PublicationStage = (
+            "reflect" if pub.kind == "reflect" else "push_unconfirmed" if waiting == "push" else "ci_timeout"
+        )
+        _fail(work, pub, stage, f"{limit // 60}分で検収が決まらない: {detail}")
     else:
-        _put(work, pub.model_copy(update={"checked_at": work.now, "detail": detail}))
+        waiting = check.stage if check.stage in ("push", "ci") else None
+        _put(work, pub.model_copy(update={"checked_at": work.now, "detail": detail, "waiting": waiting}))
 
 
 def _failed_stage(pub: m.Publication, check: m.PublicationCheck) -> m.PublicationStage:
@@ -192,7 +212,7 @@ def _failed_stage(pub: m.Publication, check: m.PublicationCheck) -> m.Publicatio
     return "push" if pub.kind == "publish" else "release"
 
 
-def op_finished(work: _Work, body: m.PublicationOpFinished) -> None:
+def op_finished(work: Work, body: m.PublicationOpFinished) -> None:
     if body.op == "stop_session":
         if body.outcome == "ok":
             work.update(stopping=tuple(s for s in work.state.stopping if s != body.session_id))
@@ -210,12 +230,12 @@ def op_finished(work: _Work, body: m.PublicationOpFinished) -> None:
         _refused(work, pub, body.detail or "担当を起動できない")
 
 
-def _launched(work: _Work, pub: m.Publication, session_id: str) -> None:
+def _launched(work: Work, pub: m.Publication, session_id: str) -> None:
     update = {"session_id": session_id, "launches": pub.launches + 1, "launch_unconfirmed": False}
     _put(work, pub.model_copy(update=update))
 
 
-def _refused(work: _Work, pub: m.Publication, detail: str) -> None:
+def _refused(work: Work, pub: m.Publication, detail: str) -> None:
     """起動の失敗が記録で確定した。担当はいないので、次の要求IDで起こし直すか、上限なら判断へ渡す。  pyfltr: allow-comment"""
     _count(work, pub.fact("start"))
     refused = pub.model_copy(update={"launches": pub.launches + 1, "launch_unconfirmed": False, "detail": detail[:800]})
@@ -225,7 +245,7 @@ def _refused(work: _Work, pub: m.Publication, detail: str) -> None:
         _fail(work, refused, "start", detail, count=False)
 
 
-def escalate_result(work: _Work, pub: m.Publication, result: Any) -> None:
+def escalate_result(work: Work, pub: m.Publication, result: Any) -> None:
     if pub.phase != "escalated":
         # 判断の間に新しい事実で起こし直した公開には、前の失敗への判断を当てない。  # pyfltr: allow-comment
         return
@@ -246,20 +266,21 @@ def escalate_result(work: _Work, pub: m.Publication, result: Any) -> None:
         _close(work, pub, "superseded", f"ESCALATEの判断でやり直す: {result.reason}")
         # push済み（CIの失敗・時間切れ）なら担当を起こさず検収からやり直す。  # pyfltr: allow-comment
         phase: typing.Literal["working", "verifying"] = "verifying" if stage in _PUSHED else "working"
-        start(work, pub.kind, pub.target, pub.trigger, pub.note, goal=pub.goal, phase=phase)
+        start(work, pub.kind, pub.target, pub.trigger, pub.note, goal=pub.goal, base=pub.base, phase=phase)
 
 
-def _accept(work: _Work, pub: m.Publication, detail: str) -> None:
-    _close(work, pub, "accepted", detail)
-    if pub.kind == "publish" and pub.goal is not None:
-        # 反映中に次の公開が合格しても捨てず、最新の目標として残す。今の反映の後に次の担当へ渡す。  # pyfltr: allow-comment
-        work.update(reflect_goals={**work.state.reflect_goals, pub.target: pub.goal})
+def _accept(work: Work, pub: m.Publication, check: m.PublicationCheck) -> None:
+    _close(work, pub, "accepted", check.detail[:800])
+    if pub.kind != "reflect" and check.reflect is not None:
+        # 公開・便のどちらでも、このホストが追跡するrefでCIを通った先端を反映の目標にする。  # pyfltr: allow-comment
+        # 反映中に次の目標が記録されても捨てず、最新の目標として残す。今の反映の後に次の担当へ渡す。  # pyfltr: allow-comment
+        work.update(reflect_goals={**work.state.reflect_goals, pub.target: check.reflect})
     elif pub.kind == "reflect" and work.state.reflect_goals.get(pub.target) == pub.goal:
         work.update(reflect_goals={k: v for k, v in work.state.reflect_goals.items() if k != pub.target})
     _start_reflects(work)
 
 
-def _fail(work: _Work, pub: m.Publication, stage: m.PublicationStage, detail: str, *, count: bool = True) -> None:
+def _fail(work: Work, pub: m.Publication, stage: m.PublicationStage, detail: str, *, count: bool = True) -> None:
     if count:
         _count(work, pub.fact(stage))
     # 担当はここで止める。止めた会話を後の回収で止め直さないよう、公開からは外す。  # pyfltr: allow-comment
@@ -269,22 +290,20 @@ def _fail(work: _Work, pub: m.Publication, stage: m.PublicationStage, detail: st
     )
     _put(work, failed)
     attempts = work.state.publication_failures.get(pub.fact(stage), 0)
-    work.escalate(None, f"{pub.kind}_{stage}_failed", detail, publication=pub.key, attempts=attempts)
+    work.escalate(None, f"{pub.kind}_{stage}_failed", detail, publication=failed, attempts=attempts)
 
 
-def _count(work: _Work, fact: str) -> None:
+def _count(work: Work, fact: str) -> None:
     failures = {**work.state.publication_failures, fact: work.state.publication_failures.get(fact, 0) + 1}
     work.update(publication_failures=dict(list(failures.items())[-_RECENT:]))
 
 
-def _stop(work: _Work, session_id: str | None) -> None:
+def _stop(work: Work, session_id: str | None) -> None:
     if session_id and session_id not in work.state.stopping:
         work.update(stopping=(*work.state.stopping, session_id))
 
 
-def _close(
-    work: _Work, pub: m.Publication, outcome: typing.Literal["accepted", "abandoned", "superseded"], detail: str
-) -> None:
+def _close(work: Work, pub: m.Publication, outcome: typing.Literal["accepted", "abandoned", "superseded"], detail: str) -> None:
     _stop(work, pub.session_id)
     closed = m.ClosedPublication(
         key=pub.key, kind=pub.kind, target=pub.target, trigger=pub.trigger, outcome=outcome, detail=detail[:800], at=work.now
@@ -295,7 +314,7 @@ def _close(
     )
 
 
-def _put(work: _Work, pub: m.Publication) -> None:
+def _put(work: Work, pub: m.Publication) -> None:
     work.update(publications={**work.state.publications, pub.key: pub})
 
 

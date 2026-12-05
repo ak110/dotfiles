@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from agent_toolkit._atk.loop import machine
+from agent_toolkit._atk.loop import machine, work
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._common import display_time
 
@@ -28,7 +28,7 @@ def build_report(
 ) -> m.Report:
     closed = [lane for lane in state.closed_lanes if lane.at >= since]
     queue = state.queue or m.QueueSnapshot()
-    lanes = tuple(machine.lane_line(lane) for lane in state.lanes.values())
+    lanes = tuple(work.lane_line(lane) for lane in state.lanes.values())
     overdue = sum(
         1
         for lane in state.lanes.values()

@@ -6,7 +6,7 @@ import typing
 
 import pytest
 
-from agent_toolkit._atk.loop import machine, reports
+from agent_toolkit._atk.loop import lane_rules, machine, reports, work
 from agent_toolkit._atk.loop import model as m
 
 P = m.LanePhase
@@ -62,7 +62,7 @@ def with_judgment(base: m.LoopState, kind: typing.Any, subject: str = "lane-01",
             created_at=NOW,
             kind="accept",
             stage="plan",
-            lane=machine.lane_line(base.lanes[subject]) if subject in base.lanes else machine.lane_line(lane(P.PLANNING)),
+            lane=work.lane_line(base.lanes[subject]) if subject in base.lanes else work.lane_line(lane(P.PLANNING)),
             report=report("plan_ready"),
             diff_stat="",
             checks=None,
@@ -72,7 +72,7 @@ def with_judgment(base: m.LoopState, kind: typing.Any, subject: str = "lane-01",
             created_at=NOW,
             kind="escalate",
             problem=m.EscalateProblem(kind="overdue", lane_id=subject, detail="停滞", attempts=0),
-            state=machine.summary(base),
+            state=work.summary(base),
         ),
         "select": lambda: m.SelectInput(
             judgment_id="j-1", created_at=NOW, kind="select", queue=[], lanes=[], free=1, qcd=m.Capacity()
@@ -83,7 +83,7 @@ def with_judgment(base: m.LoopState, kind: typing.Any, subject: str = "lane-01",
             kind="comment",
             request=base.requests[subject],
             report=None,
-            state=machine.summary(base),
+            state=work.summary(base),
             allowed_actions=["pause_lane"],
         ),
     }[kind]()
@@ -118,7 +118,7 @@ PERMIT = m.Order(delivery_id="lane-01-u-g0-order", verb="統合許可", text="�
 def next_kinds(transition: machine.Transition, lane_id: str = "lane-01") -> list[str]:
     """遷移で積んだ作用と、遷移後のレーンが次に行う操作の種類。  pyfltr: allow-comment"""
     after = transition.state.lanes.get(lane_id)
-    op = machine.lane_op(after) if after is not None else None
+    op = lane_rules.lane_op(after) if after is not None else None
     return [effect.kind for effect in transition.effects] + ([op.kind] if op is not None else [])
 
 
@@ -370,7 +370,7 @@ LANE_TABLE = [
                     created_at=NOW,
                     kind="escalate",
                     problem=m.EscalateProblem(kind="x", lane_id=None, detail="x", attempts=0),
-                    state=machine.summary(state()),
+                    state=work.summary(state()),
                 ),
             ),
         ),
@@ -508,7 +508,7 @@ GLOBAL_TABLE = [
 def test_loop_transition(before: m.LoopState, body: typing.Any, fields: dict[str, typing.Any], kinds: list[str]) -> None:
     transition = step(before, body)
     assert {key: getattr(transition.state, key) for key in fields} == fields
-    ops = [op.kind for lane in transition.state.lanes.values() if (op := machine.lane_op(lane)) is not None]
+    ops = [op.kind for lane in transition.state.lanes.values() if (op := lane_rules.lane_op(lane)) is not None]
     assert [effect.kind for effect in transition.effects] + ops == kinds
 
 
@@ -542,7 +542,7 @@ def test_judgment_of_an_earlier_phase_expires_when_the_lane_moves_on() -> None:
 def test_a_held_lane_sends_nothing_and_a_new_phase_drops_the_previous_order() -> None:
     unsent = PERMIT.model_copy(update={"delivered_to": None})
     held = step(state(lane(P.INTEGRATING, order=unsent)), reported("blocked", blocker=m.Blocker(kind="other", detail="x")))
-    assert held.state.lanes["lane-01"].phase is P.ESCALATED and machine.lane_op(held.state.lanes["lane-01"]) is None
+    assert held.state.lanes["lane-01"].phase is P.ESCALATED and lane_rules.lane_op(held.state.lanes["lane-01"]) is None
     start = m.Order(delivery_id="lane-01-u-g0-order", verb="実装開始", text="始める")
     moved = step(state(lane(P.IMPLEMENTING, order=start)), reported("integration_ready", **PASSING)).state
     assert moved.lanes["lane-01"].phase is P.INTEGRATION_REVIEW and moved.lanes["lane-01"].order is None

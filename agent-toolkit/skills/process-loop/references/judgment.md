@@ -47,4 +47,4 @@
 - WIの前提が崩れた時はabandon_laneにし、理由をWIへ残せる形で書く。
 - `problem.publication`は公開の検収の失敗で、retryはやり直し、abandon_laneはこの通知での中止である。
   CIの失敗はretryにしない。
-- `publish_early`（期限前の公開）は、WIの優先の根拠か対象プロジェクトの即時公開の条件を満たす時だけretry、他はabandon_laneにする。
+- `publish_early`（期限前の公開）は、未公開のurgentのWIの優先の根拠が今も有効で解除条件に達していない時だけretry、他はabandon_laneにする。

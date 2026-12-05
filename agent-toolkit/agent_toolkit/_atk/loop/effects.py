@@ -1,7 +1,7 @@
 """常駐スケジューラーの作用の実行と、再起動時の照会。  pyfltr: allow-comment
 
 実行するのは、報告・通知・処置の書き込み、判断の起動と停止、COMMENTの判断が返したWIキューへの操作である。
-レーンと公開の操作はoutboxに積まず、runnerが`machine.lane_op`・`publication_rules.ops`で決めて`lanes`・`publications`で実行する。
+レーンと公開の操作はoutboxに積まず、runnerが`lane_rules.lane_op`・`publication_rules.ops`で決めて`lanes`・`publications`で実行する。
 """
 
 from __future__ import annotations

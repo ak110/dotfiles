@@ -29,7 +29,7 @@ from agent_toolkit._atk.loop import children, launches, publication_rules, sessi
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.wi import process_loop_observe
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, process_tree
 from agent_toolkit._git import command as git_command
 
 Outcome = tuple[bool, str]
@@ -38,6 +38,7 @@ _GIT_TIMEOUT = 120
 _GITHUB = re.compile(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+)/([^/]+?)(?:\.git)?/?$")
 _PASSED = frozenset({"success", "skipped", "neutral"})
 _STOP_CONFIRM_SECONDS = 30
+_REFLECT_INTERVAL_SECONDS = 30
 _WORKFLOWS = ".github/workflows"
 
 
@@ -94,8 +95,8 @@ def observe(state: m.LoopState, now: float) -> list[tuple[str, m.PublicationObse
 
 
 def _interval(pub: m.Publication) -> float:
-    # 反映の証拠はローカルの事実なので、担当の終了の直後に確かめる。  # pyfltr: allow-comment
-    return 0 if pub.kind == "reflect" else publication_rules.VERIFY_INTERVAL_SECONDS
+    # 反映は担当の終了の直後に確かめ、稼働版の切り替わりを待つ間は短い間隔で確かめ直す。  # pyfltr: allow-comment
+    return _REFLECT_INTERVAL_SECONDS if pub.kind == "reflect" else publication_rules.VERIFY_INTERVAL_SECONDS
 
 
 def _observe_session(pub: m.Publication, state: m.LoopState) -> list[tuple[str, m.PublicationObserved]]:
@@ -218,22 +219,22 @@ def publication_operations(pub: m.Publication) -> str:
 def reflect_prompt(pub: m.Publication) -> str:
     goal = pub.goal
     target = f"{goal.remote}の{goal.ref}（{goal.oid}）" if goal else pub.target
+    checkout = goal.checkout if goal else "登録のcheckout"
     evidence = evidence_path(pub)
     return "\n".join(
         (
-            f"常駐スケジューラーが{pub.target}の公開{target}を、公開先の先端とCIの成功で検収した。",
-            "このホストの利用環境へ反映する。スケジューラーは反映のコマンドを実行しない。"
+            f"常駐スケジューラーが{pub.target}の{target}を、公開先の先端とCIの成功で検収した。",
+            f"このホストの利用環境（反映先は登録のcheckout {checkout}）へ反映する。スケジューラーは反映のコマンドを実行しない。"
             "反映の不具合や遅さを、実行した担当が実物で観測して見つけるためである。",
             "1. 対象プロジェクトの規範（AGENTS.mdなど）が定める公開後の反映手順を探す（dotfilesでは`update-dotfiles`）。"
             f'手順が無ければ何もせず、証拠のファイル{evidence}へ{{"result": "no_procedure"}}を書いて終える。',
             "2. 手順のコマンドを実行し、開始と終了の時刻（所要時間）、終了コード、警告とエラーの行を記録する。",
-            "3. 反映先の作業ツリー（手順が更新する作業ツリー。dotfilesでは主checkout）のHEADの完全OIDと、"
-            "反映後に稼働中のバージョン（dotfilesでは`atk serve versions`）を確かめる。",
+            f"3. 反映後に、{checkout}のHEADと稼働中のバージョン（dotfilesでは`atk serve versions`）を確かめる。",
             f"4. 証拠のファイル{evidence}へ、次のJSONを1回だけ書く。"
-            '{"result": "reflected", "checkout": "<反映先の作業ツリーの絶対パス>", "oid": "<そのHEADの完全OID>", '
-            '"version": "<稼働中のバージョン>", "command": "<実行したコマンド>", '
+            '{"result": "reflected", "version": "<稼働中のバージョン>", "command": "<実行したコマンド>", '
             '"exit_code": <終了コード>, "seconds": <所要秒>}。'
-            "スケジューラーは反映先のHEADが公開したcommitを含むことを実物で確かめ、届かなければ反映を閉じない。",
+            f"スケジューラーは{checkout}のHEADが目標のcommitを含み、稼働版が目標と一致することを実物で確かめ、"
+            "届かなければ反映を閉じない（手順が無いという申告も、反映先が目標を含まなければ閉じない）。",
             "5. 失敗、警告、通常より明らかに遅い所要（目安は5分超）があれば、"
             "原因の手がかり（該当する出力の行と所要時間）を添えて"
             "`agent-toolkit:draft-wi`の手順でAWIを1件だけ起票する。正常なら起票しない。"
@@ -271,57 +272,72 @@ def _git(worktree: pathlib.Path, *args: str) -> str | None:
     return process_loop_observe.run_git(worktree, *args)
 
 
-def check(pub: m.Publication, repo: config_settings.ConfiguredRepository) -> dict[str, str]:
-    """公開先の先端とCI（反映は証拠と反映先の実物）で検収する。verdictはok・pending・failed。  pyfltr: allow-comment"""
+def check(pub: m.Publication, repo: config_settings.ConfiguredRepository) -> dict[str, Any]:
+    """公開先の先端とCI（反映は登録のcheckoutと稼働版）で検収する。verdictはok・pending・failed。  pyfltr: allow-comment
+
+    okの時、このホストの登録checkoutが検収したrefを追跡していれば、CIを通った先端を`reflect`（反映の目標）に返す。
+    pendingの`stage`は待つ工程で、`push`は公開先への到達が未確認、`ci`は到達済みでCIを待つことを表す。
+    """
     if pub.kind == "reflect":
         return check_reflect(pub)
     if pub.kind == "publish":
         if pub.goal is None:
             return {"verdict": "failed", "detail": "公開の目標が無い", "stage": "push"}
-        return _check_publish(pub.goal)
+        return _check_publish(pub.goal, pub.base, repo)
     return _check_release(pub, repo)
 
 
-def _remote_tip(worktree: pathlib.Path, remote: str, ref: str) -> tuple[str | None, str]:
+def _remote_tip(worktree: pathlib.Path, remote: str, ref: str) -> tuple[str | None, str | None]:
+    """公開先のrefの先端。照会できなければ(None, 理由)、照会できてrefが無ければ(None, None)。  pyfltr: allow-comment"""
     listed = git_command.run(
         ["ls-remote", "--quiet", remote, ref], worktree, capture_output=True, text=True, timeout=_GIT_TIMEOUT
     )
     if listed.returncode != 0:
         return None, f"公開先{remote}を照会できない: {listed.stderr.strip()[-300:]}"
     tips = [line.split("\t", 1)[0] for line in listed.stdout.splitlines() if line.endswith(f"\t{ref}")]
-    return (tips[0], "") if tips else (None, f"公開先{remote}に{ref}が無い")
+    return (tips[0] if tips else None), None
 
 
-def _check_publish(goal: m.PublishGoal) -> dict[str, str]:
+def _unreached(detail: str) -> dict[str, Any]:
+    return {"verdict": "pending", "stage": "push", "detail": f"公開先への到達を確かめられない: {detail}"}
+
+
+def _check_publish(goal: m.PublishGoal, base: str | None, repo: config_settings.ConfiguredRepository) -> dict[str, Any]:
     worktree = pathlib.Path(goal.checkout)
     tip, problem = _remote_tip(worktree, goal.remote, goal.ref)
+    if problem is not None:
+        return _unreached(problem)
     if tip is None:
-        return {"verdict": "pending", "detail": problem}
+        return {"verdict": "failed", "stage": "push", "detail": f"公開先{goal.remote}に{goal.ref}が無い"}
     if tip != goal.oid and _git(worktree, "cat-file", "-e", f"{tip}^{{commit}}") is None:
         # 公開先が統合先の知らないcommitまで進んでいる。祖先の判定のために取得する。  # pyfltr: allow-comment
         git_command.run(["fetch", "--quiet", goal.remote], worktree, capture_output=True, text=True, timeout=_GIT_TIMEOUT)
+        if _git(worktree, "cat-file", "-e", f"{tip}^{{commit}}") is None:
+            return _unreached(f"公開先の先端{tip[:12]}を取得できない")
     if tip != goal.oid and _git(worktree, "merge-base", "--is-ancestor", goal.oid, tip) is None:
         return {
             "verdict": "failed",
             "stage": "push",
             "detail": f"公開先{goal.remote}の{goal.ref}（{tip[:12]}）が公開元OID {goal.oid[:12]}を含まない",
         }
-    return _with_ci(worktree, goal.remote, tip, _short(goal.ref), f"{goal.remote}の{goal.ref}")
+    return _with_ci(worktree, goal.remote, goal.ref, tip, base, repo)
 
 
-def _check_release(pub: m.Publication, repo: config_settings.ConfiguredRepository) -> dict[str, str]:
+def _check_release(pub: m.Publication, repo: config_settings.ConfiguredRepository) -> dict[str, Any]:
     default = _git(repo.worktree, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
     if default is None:
         return {"verdict": "failed", "stage": "release", "detail": "公開先の既定ブランチ（origin/HEAD）を解決できない"}
-    branch = default.removeprefix("origin/")
-    tip, problem = _remote_tip(repo.worktree, "origin", f"refs/heads/{branch}")
+    ref = f"refs/heads/{default.removeprefix('origin/')}"
+    tip, problem = _remote_tip(repo.worktree, "origin", ref)
+    if problem is not None:
+        return _unreached(problem)
     if tip is None:
-        return {"verdict": "pending", "detail": problem}
+        return {"verdict": "failed", "stage": "release", "detail": f"公開先に既定ブランチ{ref}が無い"}
     fetched = git_command.run(
         ["fetch", "--quiet", "origin"], repo.worktree, capture_output=True, text=True, timeout=_GIT_TIMEOUT
     )
     if fetched.returncode != 0:
-        return {"verdict": "pending", "detail": f"公開先を取得できない: {fetched.stderr.strip()[-300:]}"}
+        return _unreached(f"公開先を取得できない: {fetched.stderr.strip()[-300:]}")
     observed = process_loop_observe.observe_repository(repo)
     if pub.kind == "release" and pub.cutoff and observed.unreleased_at and observed.unreleased_at <= pub.cutoff:
         return {
@@ -336,17 +352,52 @@ def _check_release(pub: m.Publication, repo: config_settings.ConfiguredRepositor
             "stage": "release",
             "detail": f"緊急便のWI {'、'.join(observed.unreleased_urgent)} が{default}へ未反映",
         }
-    return _with_ci(repo.worktree, "origin", tip, branch, default)
+    return _with_ci(repo.worktree, "origin", ref, tip, pub.base, repo)
 
 
-def _with_ci(worktree: pathlib.Path, remote: str, tip: str, branch: str, where: str) -> dict[str, str]:
-    state, detail = ci_state(worktree, remote, tip, branch)
+def _with_ci(
+    worktree: pathlib.Path,
+    remote: str,
+    ref: str,
+    tip: str,
+    base: str | None,
+    repo: config_settings.ConfiguredRepository,
+) -> dict[str, Any]:
+    state, detail = ci_state(worktree, remote, tip, _short(ref), base)
     verdict = {"success": "ok", "unknown": "ok", "pending": "pending", "failure": "failed"}[state]
-    return {"verdict": verdict, "stage": "ci", "detail": f"{where}の先端{tip[:12]}: {detail}", "tip": tip}
+    result: dict[str, Any] = {
+        "verdict": verdict,
+        "stage": "ci",
+        "detail": f"{remote}の{ref}の先端{tip[:12]}: {detail}",
+        "tip": tip,
+    }
+    if verdict == "ok":
+        result["reflect"] = reflect_goal(repo, remote, ref, tip)
+    return result
 
 
-def check_reflect(pub: m.Publication) -> dict[str, str]:
-    """反映の担当が書いた証拠を読み、反映先の作業ツリーのHEADが目標のOIDを含むことを実物で確かめる。  pyfltr: allow-comment"""
+def reflect_goal(repo: config_settings.ConfiguredRepository, remote: str, ref: str, tip: str) -> dict[str, str] | None:
+    """登録のcheckout（このホストの反映先）が`remote`の`ref`を追跡すれば、`tip`を反映の目標にする。  pyfltr: allow-comment"""
+    branch = _git(repo.worktree, "symbolic-ref", "--quiet", "--short", "HEAD")
+    if branch is None:
+        return None
+    upstream = _git(
+        repo.worktree, "for-each-ref", "--format=%(upstream:remotename) %(upstream:remoteref)", f"refs/heads/{branch}"
+    )
+    if upstream != f"{remote} {ref}":
+        return None
+    return {"checkout": str(repo.worktree), "branch": branch, "oid": tip, "remote": remote, "ref": ref}
+
+
+def check_reflect(pub: m.Publication) -> dict[str, Any]:
+    """反映先（登録のcheckout）のHEADが目標を含み、稼働版が目標と一致するかを実物で確かめる。  pyfltr: allow-comment
+
+    担当の証拠は、反映のコマンドを実行したことと所要の記録に使い、反映先と稼働版は証拠の記載でなく実物を読む。
+    手順が無いという申告は、反映先が既に目標を含む（反映が不要と確定した）時だけ受け入れる。
+    """
+    goal = pub.goal
+    if goal is None:
+        return {"verdict": "failed", "detail": "反映の目標が無い"}
     path = evidence_path(pub)
     try:
         evidence = json.loads(path.read_text(encoding="utf-8"))
@@ -354,64 +405,134 @@ def check_reflect(pub: m.Publication) -> dict[str, str]:
         return {"verdict": "failed", "detail": f"反映の担当が証拠（{path}）を残さずに終わった"}
     except (OSError, ValueError) as error:
         return {"verdict": "failed", "detail": f"反映の証拠を読めない: {error}"}
-    if not isinstance(evidence, dict):
-        return {"verdict": "failed", "detail": "反映の証拠がJSONのオブジェクトでない"}
-    if evidence.get("result") == "no_procedure":
-        return {"verdict": "ok", "detail": "対象プロジェクトに反映手順が無い"}
-    goal = pub.goal
-    if goal is None or evidence.get("result") != "reflected":
-        return {"verdict": "failed", "detail": f"反映の証拠の結果が不明（{str(evidence.get('result'))[:50]}）"}
-    if evidence.get("exit_code") != 0:
+    if not isinstance(evidence, dict) or evidence.get("result") not in ("reflected", "no_procedure"):
+        return {"verdict": "failed", "detail": f"反映の証拠の結果が不明（{str(evidence)[:80]}）"}
+    if evidence["result"] == "reflected" and evidence.get("exit_code") != 0:
         return {"verdict": "failed", "detail": f"反映のコマンドが終了コード{evidence.get('exit_code')}で終わった"}
-    checkout = pathlib.Path(str(evidence.get("checkout") or ""))
-    head = _git(checkout, "rev-parse", "--verify", "HEAD") if checkout.is_absolute() and checkout.is_dir() else None
+    checkout = pathlib.Path(goal.checkout)
+    head = _git(checkout, "rev-parse", "--verify", "HEAD") if checkout.is_dir() else None
     if head is None:
-        return {"verdict": "failed", "detail": f"反映先の作業ツリー{checkout}のHEADを読めない"}
+        return {"verdict": "failed", "detail": f"反映先（登録のcheckout）{checkout}のHEADを読めない"}
     if head != goal.oid and _git(checkout, "merge-base", "--is-ancestor", goal.oid, head) is None:
-        return {"verdict": "failed", "detail": f"反映先{checkout}のHEAD {head[:12]}が目標{goal.oid[:12]}を含まない"}
+        claimed = "（担当は反映の手順が無いと申告した）" if evidence["result"] == "no_procedure" else ""
+        return {
+            "verdict": "failed",
+            "detail": f"反映先（登録のcheckout）{checkout}のHEAD {head[:12]}が目標{goal.oid[:12]}を含まない{claimed}",
+        }
+    if problem := running_versions_problem(goal):
+        return {"verdict": "pending", "detail": f"反映先は目標を含むが、稼働版が一致しない: {problem}"}
     seconds = evidence.get("seconds")
     return {
         "verdict": "ok",
         "tip": head,
-        "detail": f"反映先{checkout}のHEAD {head[:12]}が目標{goal.oid[:12]}を含む"
-        f"（版{str(evidence.get('version') or '不明')[:80]}、所要{seconds}秒）",
+        "detail": f"反映先{checkout}のHEAD {head[:12]}が目標{goal.oid[:12]}を含み、稼働版も一致した"
+        f"（{evidence['result']}、所要{seconds}秒）",
     }
+
+
+def running_versions_problem(goal: m.PublishGoal) -> str | None:
+    """反映先がこのホストのサービスの配布元なら、稼働版と目標の不一致を返す（他の反映先はNone）。  pyfltr: allow-comment"""
+    from agent_toolkit._atk.serve import versions  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    source = versions.dotfiles_checkout(pathlib.Path.home())
+    if source is None or source.resolve() != pathlib.Path(goal.checkout).resolve():
+        return None
+    command = process_loop_observe.atk_command("serve", "versions", "--published", goal.oid, "--published-branch", goal.branch)
+    try:
+        result = process_tree.run_with_timeout(
+            command,
+            env=process_loop_observe.child_environment(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"稼働版を照会できない: {type(error).__name__}: {error}"
+    if result.returncode == 0:
+        return None
+    lines = [line for line in result.stdout.splitlines() if line.startswith(("atk serve:", "agents_server:"))]
+    return "、".join(lines)[:600] or children.tail(result, 300)
 
 
 @dataclasses.dataclass(frozen=True)
 class PushWorkflows:
-    """ブランチへのpushで実行されるworkflow（required: 必ず実行される、optional: paths条件付き）。  pyfltr: allow-comment"""
+    """ブランチへのpushで待つworkflow。  pyfltr: allow-comment
+
+    required: 必ず実行されるか、paths条件がpushの差分に該当する。excluded: paths条件が差分に該当しない（対象外）。
+    undetermined: 差分を決められずpaths条件を判定できない。実行される前提で待ち、時間切れで判断へ渡す。
+    """
 
     required: frozenset[str]
-    optional: frozenset[str]
+    excluded: frozenset[str]
+    undetermined: frozenset[str]
 
 
-def push_workflows(worktree: pathlib.Path, sha: str, branch: str) -> PushWorkflows | None:
-    """commitのworkflow定義を読む。workflowが無ければNone（CI定義なし）。  pyfltr: allow-comment"""
-    listed = _git(worktree, "ls-tree", "--name-only", f"{sha}:{_WORKFLOWS}")
-    if not listed:
+_DIFF_FILE_LIMIT = 300
+_PUSH_COMMIT_LIMIT = 1000
+
+
+def push_workflows(worktree: pathlib.Path, sha: str, branch: str, *, base: str | None) -> PushWorkflows | None:
+    """commitのworkflow定義と、pushの差分（`base`から`sha`）から待つworkflowを決める。  pyfltr: allow-comment
+
+    workflowの定義が無ければNone（CI定義なし）。commitや定義を読めない時はValueError（定義なしと区別する）。
+    """
+    if _git(worktree, "cat-file", "-e", f"{sha}^{{commit}}") is None:
+        raise ValueError(f"{sha[:12]}のcommitを読めない")
+    listed = _git(worktree, "ls-tree", "--name-only", sha, f"{_WORKFLOWS}/")
+    if listed is None:
+        raise ValueError(f"{sha[:12]}のworkflowの一覧を読めない")
+    if not listed.strip():
         return None
-    required, optional = set(), set()
-    for name in listed.splitlines():
-        if not name.endswith((".yml", ".yaml")):
+    triggers = {}
+    for path in listed.splitlines():
+        if not path.endswith((".yml", ".yaml")):
             continue
-        path = f"{_WORKFLOWS}/{name}"
-        text = _git(worktree, "show", f"{sha}:{path}") or ""
-        trigger = _push_trigger(text, branch)
+        text = _git(worktree, "show", f"{sha}:{path}")
+        if text is None:
+            raise ValueError(f"{sha[:12]}の{path}を読めない")
+        if (trigger := _push_trigger(text, branch)) is not None:
+            triggers[path] = trigger
+    conditional = any(trigger != "required" for trigger in triggers.values())
+    changed = _pushed_files(worktree, base, sha) if conditional else []
+    found: dict[bool | None, set[str]] = {True: set(), False: set(), None: set()}
+    for path, trigger in triggers.items():
         if trigger == "required":
-            required.add(path)
-        elif trigger == "optional":
-            optional.add(path)
-    return PushWorkflows(frozenset(required), frozenset(optional))
+            found[True].add(path)
+        else:
+            found[None if changed is None else _paths_selected(trigger, changed)].add(path)
+    return PushWorkflows(frozenset(found[True]), frozenset(found[False]), frozenset(found[None]))
 
 
-def _push_trigger(text: str, branch: str) -> Literal["required", "optional"] | None:
+def _pushed_files(worktree: pathlib.Path, base: str | None, sha: str) -> list[str] | None:
+    """GitHubがpushのpaths条件に使う2点の差分の変更ファイル。決められなければNone。  pyfltr: allow-comment"""
+    if base is None or _git(worktree, "merge-base", "--is-ancestor", base, sha) is None:
+        return None
+    count = _git(worktree, "rev-list", "--count", f"{base}..{sha}")
+    if count is None or int(count) > _PUSH_COMMIT_LIMIT:
+        return None
+    names = _git(worktree, "diff", "--no-renames", "--name-only", base, sha)
+    if names is None:
+        return None
+    files = [name for name in names.splitlines() if name]
+    # GitHubは差分の先頭300件だけで判定する。超える差分は同じ判定を再現できない。  # pyfltr: allow-comment
+    return files if len(files) <= _DIFF_FILE_LIMIT else None
+
+
+_PathFilter = tuple[Literal["paths", "paths-ignore"], list[str]]
+
+
+def _push_trigger(text: str, branch: str) -> Literal["required"] | _PathFilter | None:
+    """workflowがbranchへのpushで動くか。paths条件付きなら条件を返し、読めなければ待つ。  pyfltr: allow-comment"""
     try:
         document = yaml.safe_load(text)
     except yaml.YAMLError:
-        return "optional"
+        return "required"
     if not isinstance(document, dict):
-        return "optional"
+        return "required"
     # YAML 1.1では`on`が真偽値のTrueとして読まれる。  # pyfltr: allow-comment
     events = document.get("on", document.get(True))
     if isinstance(events, str):
@@ -422,38 +543,53 @@ def _push_trigger(text: str, branch: str) -> Literal["required", "optional"] | N
         return None
     push = events["push"] or {}
     if not isinstance(push, dict):
-        return "optional"
+        return "required"
     branches, ignored = push.get("branches"), push.get("branches-ignore")
     if branches is None and ignored is None and ("tags" in push or "tags-ignore" in push):
         return None
-    if not _branch_selected(branch, branches, ignored):
+    if not _selected(branch, branches, ignored):
         return None
-    return "optional" if "paths" in push or "paths-ignore" in push else "required"
+    for key in ("paths", "paths-ignore"):
+        patterns = push.get(key)
+        if isinstance(patterns, list):
+            return key, [str(pattern) for pattern in patterns]
+    return "required"
 
 
-def _branch_selected(branch: str, branches: Any, ignored: Any) -> bool:
-    if isinstance(branches, list):
+def _paths_selected(condition: _PathFilter, files: list[str]) -> bool | None:
+    """変更ファイルがpaths条件に該当するか。再現できない記法（`+`・`[`）を含めばNone。  pyfltr: allow-comment"""
+    key, patterns = condition
+    if any(mark in pattern for pattern in patterns for mark in "+["):
+        return None
+    if key == "paths":
+        return any(_selected(name, patterns, None) for name in files)
+    return any(_selected(name, None, patterns) for name in files)
+
+
+def _selected(name: str, included: Any, ignored: Any) -> bool:
+    """GitHub Actionsのフィルター（後に書いた`!`の否定が優先）で、nameが選ばれるか。  pyfltr: allow-comment"""
+    if isinstance(included, list):
         selected = False
-        for pattern in map(str, branches):
+        for pattern in map(str, included):
             if pattern.startswith("!"):
-                selected = selected and not _glob(pattern[1:]).fullmatch(branch)
-            elif _glob(pattern).fullmatch(branch):
+                selected = selected and not _glob(pattern[1:]).fullmatch(name)
+            elif _glob(pattern).fullmatch(name):
                 selected = True
         return selected
     if isinstance(ignored, list):
-        return not any(_glob(str(pattern)).fullmatch(branch) for pattern in ignored)
+        return not any(_glob(str(pattern)).fullmatch(name) for pattern in ignored)
     return True
 
 
 def _glob(pattern: str) -> re.Pattern[str]:
-    """GitHub Actionsのブランチのフィルターの記法（`*`は`/`を除く、`**`は任意）を正規表現にする。  pyfltr: allow-comment"""
+    """GitHub Actionsのフィルターの記法（`*`は`/`を除く、`**`は任意）を正規表現にする。  pyfltr: allow-comment"""
     parts = re.split(r"(\*\*|\*|\?)", pattern)
     table = {"**": ".*", "*": "[^/]*", "?": "."}
     return re.compile("".join(table.get(part, re.escape(part)) for part in parts))
 
 
 def ci_verdict(runs: Iterable[dict[str, Any]], *, sha: str, branch: str, workflows: PushWorkflows) -> tuple[CiState, str]:
-    """公開先ブランチへのpushのrunだけを数え、必須のworkflowが揃って全て成功した時だけ成功とする。  pyfltr: allow-comment"""
+    """公開先ブランチへのpushのrunだけを数え、待つworkflowが揃って全て成功した時だけ成功とする。  pyfltr: allow-comment"""
     latest: dict[str, dict[str, Any]] = {}
     for run in runs:
         if run.get("head_sha") != sha or run.get("head_branch") != branch or run.get("event") != "push":
@@ -462,40 +598,53 @@ def ci_verdict(runs: Iterable[dict[str, Any]], *, sha: str, branch: str, workflo
         if path not in latest or int(run.get("id") or 0) > int(latest[path].get("id") or 0):
             latest[path] = run
     missing = sorted(workflows.required - latest.keys())
-    if missing:
-        return "pending", f"{branch}へのpushのCIがまだ揃わない（未登録: {'、'.join(missing)}）"
+    unknown = sorted(workflows.undetermined - latest.keys())
+    if missing or unknown:
+        waiting = [f"未登録: {'、'.join(missing)}"] if missing else []
+        if unknown:
+            waiting.append(f"paths条件を判定できず実行を待つ（未判定）: {'、'.join(unknown)}")
+        return "pending", f"{branch}へのpushのCIがまだ揃わない（{'。'.join(waiting)}）"
     running = [str(run.get("name")) for run in latest.values() if run.get("status") != "completed"]
     if running:
         return "pending", f"CIが実行中（{'、'.join(running)}）"
     failed = [f"{run.get('name')}={run.get('conclusion')}" for run in latest.values() if run.get("conclusion") not in _PASSED]
     if failed:
         return "failure", f"CIが失敗した（{'、'.join(failed)}）"
+    excluded = sorted(workflows.excluded - latest.keys())
+    skipped = f"。paths条件の対象外: {'、'.join(excluded)}" if excluded else ""
     if not latest:
-        return "success", f"{branch}へのpushで必ず実行されるworkflowが無い（paths条件付きのworkflowだけで、実行は無かった）"
-    return "success", f"{branch}へのpushのCIが成功した（{'、'.join(sorted(str(run.get('name')) for run in latest.values()))}）"
+        return "success", f"{branch}へのpushで待つworkflowが無い{skipped}"
+    names = "、".join(sorted(str(run.get("name")) for run in latest.values()))
+    return "success", f"{branch}へのpushのCIが成功した（{names}）{skipped}"
 
 
-def github_ci_state(worktree: pathlib.Path, remote: str, sha: str, branch: str) -> tuple[CiState, str]:
+def github_ci_state(worktree: pathlib.Path, remote: str, sha: str, branch: str, base: str | None) -> tuple[CiState, str]:
     url = _git(worktree, "config", "--get", f"remote.{remote}.url") or ""
     found = _GITHUB.match(url)
     if found is None:
         return "unknown", f"CIを照会できない公開先（{url or 'URL無し'}）。公開先の到達だけで検収した"
-    workflows = push_workflows(worktree, sha, branch)
+    try:
+        workflows = push_workflows(worktree, sha, branch, base=base)
+    except ValueError as error:
+        return "pending", f"CIの定義を読めない: {error}"
     if workflows is None:
         return "unknown", f"{sha[:12]}にCIの定義（{_WORKFLOWS}）が無い。公開先の到達だけで検収した"
     gh = shutil.which("gh")
     if gh is None:
         return "pending", "ghが無くCIを照会できない"
     owner, name = found.groups()
-    result = subprocess.run(
-        [gh, "api", f"repos/{owner}/{name}/actions/runs?head_sha={sha}&branch={branch}&event=push&per_page=100"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=60,
-        check=False,
-    )
+    try:
+        result = process_tree.run_with_timeout(
+            [gh, "api", f"repos/{owner}/{name}/actions/runs?head_sha={sha}&branch={branch}&event=push&per_page=100"],
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return "pending", f"CIを照会できない: {error}"
     if result.returncode != 0:
         return "pending", f"CIを照会できない: {result.stderr.strip()[-300:]}"
     try:
@@ -505,4 +654,4 @@ def github_ci_state(worktree: pathlib.Path, remote: str, sha: str, branch: str) 
     return ci_verdict(runs, sha=sha, branch=branch, workflows=workflows)
 
 
-ci_state: Callable[[pathlib.Path, str, str, str], tuple[CiState, str]] = github_ci_state
+ci_state: Callable[[pathlib.Path, str, str, str, str | None], tuple[CiState, str]] = github_ci_state

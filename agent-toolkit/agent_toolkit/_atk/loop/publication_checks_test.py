@@ -60,16 +60,18 @@ def test_each_branch_gets_the_checkout_that_has_it_and_only_its_ref_is_checked(
     assert publications.goal_problem(master) is None and publications.goal_problem(develop) is None
     assert "checkout" in (publications.goal_problem(master.model_copy(update={"checkout": develop.checkout})) or "")
 
-    monkeypatch.setattr(publications, "ci_state", lambda worktree, remote, sha, branch: ("success", f"{branch}のCIが成功した"))
+    monkeypatch.setattr(
+        publications, "ci_state", lambda worktree, remote, sha, branch, base: ("success", f"{branch}のCIが成功した")
+    )
     before = git_output(two_branches["remote"], "rev-parse", "refs/heads/develop")
     # 担当が統合先checkoutの追跡先へpushした（公開の担当の操作の代わり）。  # pyfltr: allow-comment
     run_git(pathlib.Path(master.checkout), "push", "--quiet")
 
     assert git_output(two_branches["remote"], "rev-parse", "refs/heads/master") == master.oid
     assert git_output(two_branches["remote"], "rev-parse", "refs/heads/develop") == before
-    accepted = publications._check_publish(master)  # pylint: disable=protected-access
+    accepted = publications._check_publish(master, None, _repo(two_branches, "master"))  # pylint: disable=protected-access
     assert (accepted["verdict"], accepted["tip"]) == ("ok", master.oid) and "masterのCIが成功した" in accepted["detail"]
-    rejected = publications._check_publish(develop)  # pylint: disable=protected-access
+    rejected = publications._check_publish(develop, None, _repo(two_branches, "develop"))  # pylint: disable=protected-access
     assert (rejected["verdict"], rejected["stage"]) == ("failed", "push")
 
 
@@ -116,28 +118,100 @@ def _reflect(goal: m.PublishGoal) -> m.Publication:
     )
 
 
-def test_reflect_is_accepted_only_when_the_evidence_names_a_checkout_that_reaches_the_goal(
+def test_reflect_is_checked_on_the_registered_checkout_and_the_running_versions_not_on_the_evidence(
     two_branches: dict[str, pathlib.Path], monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     monkeypatch.setattr(publications.loop_store, "root", lambda: tmp_path / "state")
-    goal = _goal(two_branches, "master")
-    pub = _reflect(goal)
+    running: list[str | None] = [None]
+    monkeypatch.setattr(publications, "running_versions_problem", lambda goal: running[0])
+    main, linked = two_branches["main"], two_branches["linked"]
+    # 反映先は登録のcheckout（main）。目標は別のworktree（linked）にしか無いcommitである。  # pyfltr: allow-comment
+    elsewhere = m.PublishGoal(
+        checkout=str(main), branch="develop", oid=git_output(linked, "rev-parse", "HEAD"), ref="refs/heads/develop"
+    )
+    pub = _reflect(elsewhere)
     assert publications.check_reflect(pub)["verdict"] == "failed"
 
     path = publications.evidence_path(pub)
     path.parent.mkdir(parents=True)
 
-    def write(**evidence: typing.Any) -> dict[str, str]:
+    def write(target: m.Publication, **evidence: typing.Any) -> dict[str, str]:
         path.write_text(json.dumps(evidence), encoding="utf-8")
-        return publications.check_reflect(pub)
+        return publications.check_reflect(target)
 
-    base = {"result": "reflected", "exit_code": 0, "version": "2.0.0", "seconds": 3}
-    behind = write(**base, checkout=str(two_branches["main"]), oid="0" * 40)
-    assert behind["verdict"] == "failed" and "含まない" in behind["detail"]
-    assert write(**{**base, "exit_code": 1}, checkout=goal.checkout)["verdict"] == "failed"
-    reached = write(**base, checkout=goal.checkout, oid=goal.oid)
-    assert (reached["verdict"], reached["tip"]) == ("ok", goal.oid) and "2.0.0" in reached["detail"]
-    assert write(result="no_procedure")["verdict"] == "ok"
+    reflected = {"result": "reflected", "exit_code": 0, "version": "2.0.0", "seconds": 3}
+    # 担当が目標を含む別のcheckoutを名乗っても、手順が無いと申告しても、  # pyfltr: allow-comment
+    # 登録のcheckoutが目標に届かなければ閉じない。  # pyfltr: allow-comment
+    assert write(pub, **reflected, checkout=str(linked))["verdict"] == "failed"
+    assert write(pub, result="no_procedure")["verdict"] == "failed"
+
+    reached = _reflect(elsewhere.model_copy(update={"oid": git_output(main, "rev-parse", "HEAD")}))
+    assert write(reached, **{**reflected, "exit_code": 1})["verdict"] == "failed"
+    accepted = write(reached, **reflected)
+    assert (accepted["verdict"], accepted["tip"]) == ("ok", reached.goal.oid if reached.goal else "")
+    assert write(reached, result="no_procedure")["verdict"] == "ok"
+    running[0] = "agents_server: 公開バージョンと不一致（未反映）"
+    stale = write(reached, **reflected)
+    assert stale["verdict"] == "pending" and "不一致" in stale["detail"]
+
+
+def _release(kind: typing.Any = "release") -> m.Publication:
+    return m.Publication(
+        key="release:r@develop", uid="r-1", kind=kind, target="r@develop", trigger="t", phase="verifying", since=NOW
+    )
+
+
+def test_release_check_gives_a_reflect_goal_only_to_a_registered_checkout_that_tracks_the_released_branch(
+    two_branches: dict[str, pathlib.Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main, linked = two_branches["main"], two_branches["linked"]
+    run_git(main, "remote", "set-head", "origin", "master")
+    run_git(linked, "push", "--quiet")
+    tip = git_output(linked, "rev-parse", "HEAD")
+    monkeypatch.setattr(publications, "ci_state", lambda *args: ("success", "CIが成功した"))
+    tracking = config_settings.ConfiguredRepository("r", linked, main / ".git", "develop", "master")
+    result = publications.check(_release("urgent_release"), tracking)
+    assert (result["verdict"], result["tip"]) == ("ok", tip)
+    assert m.PublishGoal.model_validate(result["reflect"]) == m.PublishGoal(
+        checkout=str(linked), branch="master", oid=tip, remote="origin", ref="refs/heads/master"
+    )
+    other = publications.check(_release(), _repo(two_branches, "develop"))
+    assert other["verdict"] == "ok" and other.get("reflect") is None
+
+
+def test_publish_check_reflects_the_tip_whose_ci_passed_and_tells_an_unreached_push_from_an_unknown_one(
+    two_branches: dict[str, pathlib.Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main = two_branches["main"]
+    goal = _goal(two_branches, "develop")
+    monkeypatch.setattr(publications, "ci_state", lambda *args: ("success", "CIが成功した"))
+    pub = m.Publication(
+        key="publish:r@develop",
+        uid="p",
+        kind="publish",
+        target="r@develop",
+        trigger="t",
+        phase="verifying",
+        since=NOW,
+        goal=goal,
+    )
+    repo = _repo(two_branches, "develop")
+    unreached = publications.check(pub, repo)
+    assert (unreached["verdict"], unreached["stage"]) == ("failed", "push")
+
+    (main / "b").write_text("b", encoding="utf-8")
+    commit_all(main, "B")
+    run_git(main, "push", "--quiet")
+    tip = git_output(main, "rev-parse", "HEAD")
+    result = publications.check(pub, repo)
+    assert (result["verdict"], result["tip"]) == ("ok", tip)
+    assert m.PublishGoal.model_validate(result["reflect"]).oid == tip
+
+    new_ref = pub.model_copy(update={"goal": goal.model_copy(update={"ref": "refs/heads/not-yet"})})
+    assert (publications.check(new_ref, repo)["verdict"], publications.check(new_ref, repo)["stage"]) == ("failed", "push")
+    run_git(main, "remote", "set-url", "origin", str(two_branches["remote"].parent / "gone.git"))
+    unknown = publications.check(pub, repo)
+    assert (unknown["verdict"], unknown["stage"]) == ("pending", "push")
 
 
 def _run(
@@ -163,7 +237,7 @@ def _run(
 
 CI = ".github/workflows/ci.yaml"
 DOCS = ".github/workflows/docs.yaml"
-WORKFLOWS = publications.PushWorkflows(required=frozenset({CI}), optional=frozenset({DOCS}))
+WORKFLOWS = publications.PushWorkflows(required=frozenset({CI}), excluded=frozenset({DOCS}), undetermined=frozenset())
 
 
 @pytest.mark.parametrize(
@@ -182,7 +256,7 @@ WORKFLOWS = publications.PushWorkflows(required=frozenset({CI}), optional=frozen
         ),
         pytest.param([_run(CI, status="in_progress", conclusion=None)], "pending", id="実行中"),
         pytest.param([_run(CI, conclusion="failure")], "failure", id="必須の失敗"),
-        pytest.param([_run(CI), _run(DOCS, conclusion="failure")], "failure", id="実行されたpaths条件付きの失敗"),
+        pytest.param([_run(CI), _run(DOCS, conclusion="failure")], "failure", id="対象外のworkflowも実行されて失敗すれば失敗"),
         pytest.param([_run(CI, conclusion="failure"), _run(CI, run_id=2)], "success", id="同じworkflowは新しいrunで決める"),
         pytest.param([_run(CI), _run(DOCS, conclusion="skipped")], "success", id="skippedは合格"),
     ],
@@ -194,27 +268,71 @@ def test_ci_counts_only_the_push_runs_of_the_target_branch_until_the_required_se
 
 
 def test_push_workflows_are_read_from_the_commit(tmp_path: pathlib.Path) -> None:
+    prefix = publications._WORKFLOWS  # pylint: disable=protected-access
     files = {
-        f"{publications._WORKFLOWS}/ci.yaml": "on:\n  push:\n    branches: [develop, 'release/**']\n",  # pylint: disable=protected-access
-        f"{publications._WORKFLOWS}/all.yml": "on: [push, pull_request]\n",  # pylint: disable=protected-access
-        f"{publications._WORKFLOWS}/docs.yaml": "on:\n  push:\n    paths: ['docs/**']\n",  # pylint: disable=protected-access
-        f"{publications._WORKFLOWS}/master.yaml": "on:\n  push:\n    branches: [master]\n",  # pylint: disable=protected-access
-        f"{publications._WORKFLOWS}/tags.yaml": "on:\n  push:\n    tags: ['v*']\n",  # pylint: disable=protected-access
-        f"{publications._WORKFLOWS}/pr.yaml": "on: pull_request\n",  # pylint: disable=protected-access
-        f"{publications._WORKFLOWS}/not-develop.yaml": "on:\n  push:\n    branches: ['**', '!develop']\n",  # pylint: disable=protected-access
+        f"{prefix}/ci.yaml": "on:\n  push:\n    branches: [develop, 'release/**']\n",
+        f"{prefix}/all.yml": "on: [push, pull_request]\n",
+        f"{prefix}/master.yaml": "on:\n  push:\n    branches: [master]\n",
+        f"{prefix}/tags.yaml": "on:\n  push:\n    tags: ['v*']\n",
+        f"{prefix}/pr.yaml": "on: pull_request\n",
+        f"{prefix}/not-develop.yaml": "on:\n  push:\n    branches: ['**', '!develop']\n",
+        "src/a.py": "a = 1\n",
     }
     repo = init_repository(tmp_path / "r", files=files, commit_message="ci")
     sha = git_output(repo, "rev-parse", "HEAD")
-    found = publications.push_workflows(repo, sha, "develop")
+    found = publications.push_workflows(repo, sha, "develop", base=None)
     assert found is not None
-    prefix = publications._WORKFLOWS  # pylint: disable=protected-access
-    assert found.required == {f"{prefix}/ci.yaml", f"{prefix}/all.yml"}
-    assert found.optional == {f"{prefix}/docs.yaml"}
-    assert publications.push_workflows(repo, sha, "release/1.0") == publications.PushWorkflows(
-        frozenset({f"{prefix}/ci.yaml", f"{prefix}/all.yml", f"{prefix}/not-develop.yaml"}), frozenset({f"{prefix}/docs.yaml"})
-    )
+    assert found.required == {f"{prefix}/ci.yaml", f"{prefix}/all.yml"} and not found.undetermined
+    release = publications.push_workflows(repo, sha, "release/1.0", base=None)
+    assert release is not None
+    assert release.required == {f"{prefix}/ci.yaml", f"{prefix}/all.yml", f"{prefix}/not-develop.yaml"}
     bare = init_repository(tmp_path / "none", files={"a": "1"}, commit_message="init")
-    assert publications.push_workflows(bare, git_output(bare, "rev-parse", "HEAD"), "develop") is None
+    assert publications.push_workflows(bare, git_output(bare, "rev-parse", "HEAD"), "develop", base=None) is None
+    # 読めないcommitは「CIの定義なし」と区別する。  # pyfltr: allow-comment
+    with pytest.raises(ValueError, match="読めない"):
+        publications.push_workflows(repo, "0" * 40, "develop", base=None)
+
+
+def test_conditional_workflows_are_waited_for_when_the_push_diff_matches_their_paths(tmp_path: pathlib.Path) -> None:
+    prefix = publications._WORKFLOWS  # pylint: disable=protected-access
+    docs, ignore, ci = f"{prefix}/docs.yaml", f"{prefix}/code.yaml", f"{prefix}/ci.yaml"
+    files = {
+        ci: "on: push\n",
+        docs: "on:\n  push:\n    paths: ['docs/**', '!docs/draft/**']\n",
+        ignore: "on:\n  push:\n    paths-ignore: ['docs/**']\n",
+        "docs/a.md": "a\n",
+        "src/a.py": "a = 1\n",
+    }
+    repo = init_repository(tmp_path / "r", files=files, commit_message="base")
+    base = git_output(repo, "rev-parse", "HEAD")
+
+    def pushed(path: str) -> publications.PushWorkflows:
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(path, encoding="utf-8")
+        commit_all(repo, path)
+        found = publications.push_workflows(repo, git_output(repo, "rev-parse", "HEAD"), "develop", base=base)
+        assert found is not None
+        return found
+
+    docs_push = pushed("docs/b.md")
+    assert (docs_push.required, docs_push.excluded) == ({ci, docs}, {ignore})
+    run_git(repo, "reset", "--quiet", "--hard", base)
+    draft_push = pushed("docs/draft/c.md")
+    assert (draft_push.required, draft_push.excluded) == ({ci}, {docs, ignore})
+    run_git(repo, "reset", "--quiet", "--hard", base)
+    code_push = pushed("src/b.py")
+    assert (code_push.required, code_push.excluded) == ({ci, ignore}, {docs})
+    unknown = publications.push_workflows(repo, git_output(repo, "rev-parse", "HEAD"), "develop", base=None)
+    assert unknown is not None and unknown.undetermined == {docs, ignore}
+
+    runs = [_run(ci)]
+    state, detail = publications.ci_verdict(runs, sha="s" * 40, branch="develop", workflows=code_push)
+    assert state == "pending" and "code.yaml" in detail
+    state, detail = publications.ci_verdict(runs, sha="s" * 40, branch="develop", workflows=unknown)
+    assert state == "pending" and "未判定" in detail
+    assert publications.ci_verdict(runs, sha="s" * 40, branch="develop", workflows=docs_push)[0] == "pending"
+    excluded_only = publications.PushWorkflows(required=frozenset({ci}), excluded=frozenset({docs}), undetermined=frozenset())
+    assert publications.ci_verdict(runs, sha="s" * 40, branch="develop", workflows=excluded_only)[0] == "success"
 
 
 def test_observation_reports_only_differences_and_checks_on_the_interval(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -247,6 +365,8 @@ def test_observation_reports_only_differences_and_checks_on_the_interval(monkeyp
     assert publications.observe(verifying, NOW + publications.publication_rules.VERIFY_INTERVAL_SECONDS - 1) == []
     ((_key, body),) = publications.observe(verifying, NOW + publications.publication_rules.VERIFY_INTERVAL_SECONDS)
     assert body.check is not None and body.check.detail == "tのCIが実行中"
-    # 反映の証拠はローカルの事実なので、担当の終了の直後に確かめる。  # pyfltr: allow-comment
-    reflect = pub.model_copy(update={"key": "reflect:t", "kind": "reflect", "phase": "verifying", "checked_at": NOW})
+    # 反映は担当の終了の直後に確かめ、稼働版の切り替わりを待つ間は短い間隔で確かめ直す。  # pyfltr: allow-comment
+    reflect = pub.model_copy(update={"key": "reflect:t", "kind": "reflect", "phase": "verifying", "checked_at": 0})
     assert len(publications.observe(m.LoopState(scheduler_id="x", publications={reflect.key: reflect}), NOW)) == 1
+    again = reflect.model_copy(update={"checked_at": NOW})
+    assert publications.observe(m.LoopState(scheduler_id="x", publications={again.key: again}), NOW + 29) == []

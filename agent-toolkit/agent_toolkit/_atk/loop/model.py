@@ -156,6 +156,9 @@ class Item(_Strict):
         default=None, description="この通知で始める公開の種類。期限に達したpublishと、release_checkの便・緊急便だけに付く"
     )
     goal: PublishGoal | None = pydantic.Field(default=None, description="publishの通知の公開の目標")
+    base: GitOid | None = pydantic.Field(
+        default=None, description="公開先の公開前の先端（publishは追跡先、便は既定ブランチ）。paths条件の差分の起点"
+    )
     early: bool = pydantic.Field(
         default=False, description="期限前の公開を判断へ渡すpublishの通知（優先区分がurgentのWIが未公開に残る）"
     )
@@ -394,7 +397,7 @@ class RetainedLane(_Strict):
     at: float
 
 
-PublicationStage = Literal["start", "push", "ci", "ci_timeout", "release", "reflect", "early"]
+PublicationStage = Literal["start", "push", "push_unconfirmed", "ci", "ci_timeout", "release", "reflect", "early"]
 
 
 class Publication(_Strict):
@@ -410,6 +413,10 @@ class Publication(_Strict):
     session_id: str | None = None
     goal: PublishGoal | None = pydantic.Field(default=None, description="publishと反映の目標（反映は検収した公開の目標）")
     cutoff: float | None = pydantic.Field(default=None, description="releaseの便の締切")
+    base: GitOid | None = pydantic.Field(default=None, description="公開先の公開前の先端。paths条件付きのworkflowの差分の起点")
+    waiting: Literal["push", "ci"] | None = pydantic.Field(
+        default=None, description="検収がpendingの理由（push: 公開先への到達が未確認、ci: 到達済みでCI待ち）"
+    )
     launches: int = pydantic.Field(default=0, description="結果が確定した起動の数。次の起動の要求IDの鍵に使う")
     launch_unconfirmed: bool = pydantic.Field(default=False, description="起動の成否が確定せず、同じ要求の記録の照会を待つ")
     stage: PublicationStage | None = pydantic.Field(default=None, description="escalatedの時、失敗した工程")
@@ -634,10 +641,13 @@ class PendingJudgment(_Strict):
     input: JudgmentInput
     lane: LaneRef | None = pydantic.Field(default=None, description="subjectのレーンの判断の時点の実体と相")
     lanes: dict[str, LaneRef] = pydantic.Field(default={}, description="COMMENTの判断の時点の全レーン（lane_id→実体と相）")
+    publication_uid: str | None = pydantic.Field(
+        default=None, description="公開の判断の時、対象の公開の起動ごとの不変ID。今の公開と一致する時だけ結果を当てる"
+    )
 
 
 class _LaneOp(_Strict):
-    """レーンの操作。outboxに積まず、周期ごとに`machine.lane_op`がレーンの状態から1つ決める。  pyfltr: allow-comment"""
+    """レーンの操作。outboxに積まず、周期ごとに`lane_rules.lane_op`がレーンの状態から1つ決める。  pyfltr: allow-comment"""
 
     lane_id: str
     lane_uid: str
@@ -821,8 +831,13 @@ class JudgmentFinished(_Strict):
 class PublicationCheck(_Strict):
     verdict: Literal["ok", "pending", "failed"]
     detail: str
-    tip: str | None = None
-    stage: PublicationStage | None = pydantic.Field(default=None, description="failedの時に落ちた工程（push・ci・release）")
+    tip: str | None = pydantic.Field(default=None, description="CIを確かめた公開先の先端")
+    stage: PublicationStage | None = pydantic.Field(
+        default=None, description="failedは落ちた工程（push・ci・release）、pendingは待つ工程（push: 到達未確認、ci: CI待ち）"
+    )
+    reflect: PublishGoal | None = pydantic.Field(
+        default=None, description="okの時、このホストの登録checkoutが追跡するrefなら、CIを通った先端を反映の目標にする"
+    )
 
 
 class PublicationObserved(_Strict):

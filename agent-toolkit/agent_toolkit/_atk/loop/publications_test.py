@@ -64,8 +64,18 @@ def ended(state: m.LoopState, key: str = KEY, session_id: str = "s-pub") -> m.Lo
     return seen(state, "ended", key, session_id)[0]
 
 
-def checked(state: m.LoopState, verdict: typing.Any, detail: str = "事実", *, key: str = KEY, at: float = NOW, stage=None):
-    check = m.PublicationCheck(verdict=verdict, detail=detail, stage=stage)
+def checked(
+    state: m.LoopState,
+    verdict: typing.Any,
+    detail: str = "事実",
+    *,
+    key: str = KEY,
+    at: float = NOW,
+    stage: typing.Any = None,
+    tip: str | None = None,
+    reflect: m.PublishGoal | None = None,
+):
+    check = m.PublicationCheck(verdict=verdict, detail=detail, stage=stage, tip=tip, reflect=reflect)
     return fold(state, m.PublicationObserved(key=key, pub_uid=uid(state, key), session="ended", check=check), at=at)
 
 
@@ -85,7 +95,9 @@ BASE = m.LoopState(scheduler_id="x", last_seq=10, last_report_at=NOW)
 
 def published(state: m.LoopState = BASE, item: m.Item = PUBLISH, session: str = "s-pub") -> m.LoopState:
     state, _ = fold(state, observed(item))
-    return checked(ended(started(state, session), session_id=session), "ok", "CIが成功した")[0]
+    goal = item.goal or GOAL_A
+    accepted = ended(started(state, session), session_id=session)
+    return checked(accepted, "ok", "CIが成功した", tip=goal.oid, reflect=goal)[0]
 
 
 def test_due_publish_starts_one_worker_for_its_goal_and_the_session_end_starts_the_check() -> None:
@@ -327,7 +339,7 @@ def test_draining_waits_for_publications_and_reflects_and_starts_no_new_ones() -
     state, _ = fold(state, m.RequestReceived(request=abort))
     assert state.mode == "draining"
     state = ended(state)
-    state, _ = checked(state, "ok")
+    state, _ = checked(state, "ok", tip=GOAL_A.oid, reflect=GOAL_A)
     # 合格した公開の反映は公開の続きとして起こし、反映が終わり担当を止めるまで止まらない。  # pyfltr: allow-comment
     assert state.mode == "draining" and REFLECT in state.publications
     state = ended(started(state, "s-reflect", REFLECT), REFLECT, "s-reflect")
@@ -335,3 +347,73 @@ def test_draining_waits_for_publications_and_reflects_and_starts_no_new_ones() -
     assert state.mode == "draining"
     state = stopped(stopped(state, "s-pub"), "s-reflect")
     assert state.mode == "stopped"
+
+
+def judged_by(state: m.LoopState, judgment_id: str, action: str) -> m.LoopState:
+    result = {"action": action, "reason": "理由", **({"question": "問い"} if action == "ask_user" else {})}
+    return fold(state, m.JudgmentFinished(judgment_id=judgment_id, outcome="ok", result=result))[0]
+
+
+MASTER = m.PublishGoal(checkout="/home/u/dotfiles", branch="master", oid="c" * 40, remote="origin", ref="refs/heads/master")
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        m.Item(id="release:dotfiles@develop:20261205-12", kind="release_check", target=TARGET, text="便", action="release"),
+        m.Item(
+            id="release:dotfiles@develop:urgent:x:0", kind="release_check", target=TARGET, text="緊急", action="urgent_release"
+        ),
+    ],
+    ids=["定時便", "緊急便"],
+)
+def test_accepted_release_starts_the_reflect_of_a_host_that_tracks_the_released_branch(item: m.Item) -> None:
+    state, _ = fold(BASE, observed(item))
+    key = "release:dotfiles@develop"
+    state = ended(started(state, "s-rel", key), key, "s-rel")
+    tracking, _ = checked(state, "ok", "masterのCIが成功した", key=key, tip=MASTER.oid, reflect=MASTER)
+    assert tracking.reflect_goals == {TARGET: MASTER}
+    assert tracking.publications[REFLECT].goal == MASTER and "start_publication" in ops(tracking)
+    # 登録のcheckoutがmasterを追跡しないホストは、リリースの取り込みを含む次の公開で反映する。  # pyfltr: allow-comment
+    other, _ = checked(state, "ok", "masterのCIが成功した", key=key, tip=MASTER.oid)
+    assert other.reflect_goals == {} and REFLECT not in other.publications
+
+
+def test_reflect_goal_is_the_tip_whose_ci_passed_not_the_observed_goal() -> None:
+    state, _ = fold(BASE, observed(PUBLISH))
+    state = ended(started(state))
+    state, _ = checked(state, "ok", "Bを含む先端のCIが成功した", tip=GOAL_B.oid, reflect=GOAL_B)
+    assert state.reflect_goals == {TARGET: GOAL_B} and state.publications[REFLECT].goal == GOAL_B
+
+
+def test_a_late_judgment_for_a_replaced_publication_neither_abandons_nor_starts_the_current_one() -> None:
+    early_a = PUBLISH.model_copy(update={"id": "publish:dotfiles@develop:abc:0:urgent:a", "action": None, "early": True})
+    early_b = early_a.model_copy(update={"id": "publish:dotfiles@develop:abc:0:urgent:b"})
+    state, _ = fold(BASE, observed(early_a))
+    (old,) = state.judgments
+    state, _ = fold(state, observed(early_b))
+    current = uid(state)
+    (new,) = set(state.judgments) - {old}
+
+    for action in ("abandon_lane", "retry", "ask_user"):
+        late = judged_by(state, old, action)
+        assert uid(late) == current and late.publications[KEY].phase == "escalated", action
+        assert ops(late) == [] and late.escalations == {}, action
+    assert ops(judged_by(state, new, "retry")) == ["start_publication"]
+
+
+def test_unconfirmed_push_is_resumed_from_the_check_and_restarts_the_worker_only_when_the_push_is_missing() -> None:
+    state, _ = fold(BASE, observed(PUBLISH))
+    state, _ = checked(ended(started(state)), "pending", "公開先を照会できない", stage="push")
+    late = NOW + publication_rules.VERIFY_LIMIT_SECONDS + 1
+    state, _ = checked(state, "pending", "公開先を照会できない", stage="push", at=late)
+    assert state.publications[KEY].stage == "push_unconfirmed"
+    state = judged(stopped(state, "s-pub"), "retry")
+    assert state.publications[KEY].phase == "verifying" and "start_publication" not in ops(state)
+
+    # 再試行（判断の時刻NOW）から検収をやり直す。  # pyfltr: allow-comment
+    soon = NOW + 10
+    missing, effects = checked(state, "failed", "公開先がAを含まない", stage="push", at=soon)
+    assert effects == [] and missing.publications[KEY].phase == "working" and ops(missing) == ["start_publication"]
+    reached, _ = checked(state, "pending", "CIが実行中", stage="ci", at=soon)
+    assert (reached.publications[KEY].phase, reached.publications[KEY].waiting) == ("verifying", "ci")

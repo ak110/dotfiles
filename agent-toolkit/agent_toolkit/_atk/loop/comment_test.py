@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import typing
 
-from agent_toolkit._atk.loop import machine
+from agent_toolkit._atk.loop import lane_rules, machine, work
 from agent_toolkit._atk.loop import model as m
 
 NOW = 1_800_000_000.0
@@ -26,8 +26,8 @@ def judging(request_id: str, **fields: typing.Any) -> m.LoopState:
         kind="comment",
         request=base.requests[request_id],
         report=None,
-        state=machine.summary(base),
-        allowed_actions=machine.allowed_actions(base),
+        state=work.summary(base),
+        allowed_actions=work.allowed_actions(base),
         repos=["r"],
     )
     pending = m.PendingJudgment(
@@ -135,10 +135,10 @@ def test_allowed_actions_follow_the_state() -> None:
     paused = m.LoopState(selection_paused=True)
     running = m.LoopState(selection_paused=False)
 
-    assert "pause_selection" not in machine.allowed_actions(paused)
-    assert {"pause_selection", "abort", "submit_wi", "set_priority"} <= set(machine.allowed_actions(running))
-    assert "resume_selection" in machine.allowed_actions(paused)
-    assert "resume_selection" not in machine.allowed_actions(running)
+    assert "pause_selection" not in work.allowed_actions(paused)
+    assert {"pause_selection", "abort", "submit_wi", "set_priority"} <= set(work.allowed_actions(running))
+    assert "resume_selection" in work.allowed_actions(paused)
+    assert "resume_selection" not in work.allowed_actions(running)
 
 
 def test_lane_actions_are_offered_by_the_lane_phases() -> None:
@@ -159,7 +159,7 @@ def test_lane_actions_are_offered_by_the_lane_phases() -> None:
 
     def allowed(*phases: str) -> set[str]:
         held = {key: lane for key, lane in lanes.items() if key in phases}
-        return set(machine.allowed_actions(m.LoopState(selection_paused=False, lanes=held)))
+        return set(work.allowed_actions(m.LoopState(selection_paused=False, lanes=held)))
 
     assert {"abandon_lane", "resume_lane"} <= allowed("escalated")
     assert "abandon_lane" in allowed("implementing") and "resume_lane" not in allowed("implementing")
@@ -178,7 +178,7 @@ def _lane(phase: m.LanePhase, **fields: typing.Any) -> m.Lane:
 
 def _finish(before: m.LoopState, kind: str, detail: str = "") -> machine.Transition:
     """レーンが次に行う操作が`kind`であることを確かめ、その成功を畳み込む。  pyfltr: allow-comment"""
-    op = machine.lane_op(before.lanes["lane-01"])
+    op = lane_rules.lane_op(before.lanes["lane-01"])
     assert op is not None and op.kind == kind
     done = m.LaneOpFinished(
         lane_id=op.lane_id, lane_uid=op.lane_uid, generation=op.generation, op=op.kind, outcome="ok", detail=detail
@@ -248,9 +248,9 @@ def test_pause_lane_stops_the_worker_and_resume_lane_hands_it_over() -> None:
     assert [effect.kind for effect in after.effects] == ["write_response"]
     (response,) = responses(after)
     assert response.status == "handled" and response.actions[0].kind == "pause_lane"
-    assert "resume_lane" in machine.allowed_actions(after.state)
+    assert "resume_lane" in work.allowed_actions(after.state)
     stopped = _finish(after.state, "stop_worker").state
-    assert machine.lane_op(stopped.lanes["lane-01"]) is None
+    assert lane_rules.lane_op(stopped.lanes["lane-01"]) is None
 
     resumed = step(
         judging("q2", lanes=stopped.lanes),
@@ -260,7 +260,7 @@ def test_pause_lane_stops_the_worker_and_resume_lane_hands_it_over() -> None:
             result={"response": "再開", "actions": [{"kind": "resume_lane", "lane_id": "lane-01"}]},
         ),
     ).state
-    successor = machine.lane_op(resumed.lanes["lane-01"])
+    successor = lane_rules.lane_op(resumed.lanes["lane-01"])
     assert isinstance(successor, m.StartWorker) and successor.handoff_from == "s-1"
 
 
@@ -270,7 +270,7 @@ def test_message_lane_answers_after_the_message_is_delivered() -> None:
 
     after = step(judging("q1", lanes={"lane-01": working}), m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result))
 
-    send = machine.lane_op(after.state.lanes["lane-01"])
+    send = lane_rules.lane_op(after.state.lanes["lane-01"])
     assert isinstance(send, m.SendToLane)
     assert (send.order.verb, send.order.text) == ("ユーザーからの伝言", "READMEも直して")
     assert responses(after) == [] and "q1" in after.state.waiting_responses

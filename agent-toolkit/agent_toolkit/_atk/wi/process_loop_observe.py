@@ -78,6 +78,8 @@ class RepositoryObservation:
     """統合先へ取り込んだが系統ブランチへ未公開の、既定ブランチのcommit（リリースの取り込み）。  pyfltr: allow-comment"""
     publication: PublicationCandidate | None = None
     publication_problem: str | None = None
+    default_head: str | None = None
+    """観測した時点の既定ブランチの追跡先の先端（便の公開前の先端）。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -135,7 +137,7 @@ def evaluate(now: float, context: Context) -> list[Item]:
             )
             identity = f":urgent:{hashlib.sha256(urgent.encode()).hexdigest()[:16]}" if urgent else ""
             source = ""
-            action = " 期限に達したか、対象のプロジェクト規範が即時の公開を定める場合は公開担当を起動する。"
+            action = " 期限に達したら公開担当を起動する。"
             if repo.unpublished_release:
                 identity += f":release:{repo.unpublished_release}"
                 action = f" リリースの取り込み（{repo.unpublished_release}）を含むため、期限を待たず公開担当を起動する。"
@@ -326,6 +328,7 @@ def observe_repository(repo: Any, checkout: IntegrationCheckout | None = None) -
         unpublished_release,
         candidate,
         problem,
+        run_git(repo.worktree, "rev-parse", "--verify", "--quiet", f"refs/remotes/{default}") if default else None,
     )
 
 

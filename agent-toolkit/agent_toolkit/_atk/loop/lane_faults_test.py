@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import typing
 
-from agent_toolkit._atk.loop import machine
+from agent_toolkit._atk.loop import lane_rules, machine, work
 from agent_toolkit._atk.loop import model as m
 
 P = m.LanePhase
@@ -35,7 +35,7 @@ def step(before: m.LoopState, body: typing.Any) -> machine.Transition:
 
 def run(before: m.LoopState, kind: str, outcome: typing.Any = "ok", detail: str = "") -> machine.Transition:
     """レーンの次の操作が`kind`であることを確かめ、その結果を畳み込む（runnerと同じ順）。  pyfltr: allow-comment"""
-    op = machine.lane_op(before.lanes["lane-01"])
+    op = lane_rules.lane_op(before.lanes["lane-01"])
     assert op is not None and op.kind == kind
     done = m.LaneOpFinished(
         lane_id=op.lane_id, lane_uid=op.lane_uid, generation=op.generation, op=op.kind, outcome=outcome, detail=detail
@@ -45,12 +45,12 @@ def run(before: m.LoopState, kind: str, outcome: typing.Any = "ok", detail: str 
 
 def kinds(value: m.LoopState) -> list[str]:
     """積んだ作用と、各レーンが次に行う操作の種類。  pyfltr: allow-comment"""
-    ops = [op.kind for lane in value.lanes.values() if (op := machine.lane_op(lane)) is not None]
+    ops = [op.kind for lane in value.lanes.values() if (op := lane_rules.lane_op(lane)) is not None]
     return [effect.kind for effect in value.outbox.values()] + ops
 
 
 def next_op(value: m.LoopState) -> str | None:
-    op = machine.lane_op(value.lanes["lane-01"])
+    op = lane_rules.lane_op(value.lanes["lane-01"])
     return op.kind if op is not None else None
 
 
@@ -58,7 +58,7 @@ def drive(before: m.LoopState, execute: typing.Callable[[m.LaneOp, m.Lane], tupl
     """runnerと同じく、レーンの操作が無くなるまで決めて実行し、結果を畳み込む。  pyfltr: allow-comment"""
     current = before
     for _ in range(20):
-        op = next((op for lane in current.lanes.values() if (op := machine.lane_op(lane)) is not None), None)
+        op = next((op for lane in current.lanes.values() if (op := lane_rules.lane_op(lane)) is not None), None)
         if op is None:
             return current
         outcome, detail = execute(op, current.lanes[op.lane_id])
@@ -100,7 +100,7 @@ def accept_pending(base: m.LoopState, verdict: dict[str, typing.Any], *, head: s
         created_at=NOW,
         kind="accept",
         stage="integration",
-        lane=machine.lane_line(target),
+        lane=work.lane_line(target),
         report=report,
         diff_stat="",
         checks=None,
@@ -122,7 +122,7 @@ ACCEPT = {"verdict": "accept", "reasons": ["条件を満たす"]}
 def test_failed_stop_never_returns_the_wis_and_resuming_restarts_only_the_closing() -> None:
     closing = step(accept_pending(state(lane(P.INTEGRATION_REVIEW)), ABANDON), judged(ABANDON)).state
     assert kinds(closing) == ["stop_worker"]
-    for _ in range(machine.ATTEMPTS):
+    for _ in range(lane_rules.ATTEMPTS):
         closing = run(closing, "stop_worker", "failed", "終了1").state
         assert kinds(closing) == ["stop_worker"]
     stalled = run(closing, "stop_worker", "failed", "終了1").state
@@ -144,7 +144,7 @@ def test_failed_return_keeps_the_lane_and_reports_the_comment_as_failed() -> Non
     action = {"kind": "abandon_lane", "lane_id": "lane-01", "reason": "不要"}
     closing = step(asked, judged({"response": "打ち切る。", "actions": [action]}, pending.judgment_id)).state
     finishing = run(closing, "stop_worker").state
-    for _ in range(machine.ATTEMPTS):
+    for _ in range(lane_rules.ATTEMPTS):
         finishing = run(finishing, "finish_lane", "failed", "WIを受付へ戻せていない").state
     stalled = run(finishing, "finish_lane", "failed", "WIを受付へ戻せていない")
     assert stalled.state.lanes["lane-01"].phase is P.ESCALATED
@@ -161,13 +161,13 @@ def test_closing_outcome_is_kept_when_a_stalled_adoption_is_abandoned() -> None:
         facts=m.ReportFacts(head_is_tip=True, integrated_contained=True),
     )
     closing = step(state(lane(P.INTEGRATING, approved_head=HEAD)), integrated).state
-    for _ in range(machine.ATTEMPTS + 1):
+    for _ in range(lane_rules.ATTEMPTS + 1):
         closing = run(closing, "stop_worker", "failed").state
     (pending,) = closing.judgments.values()
     abandoned = step(closing, judged({"action": "abandon_lane", "reason": "諦める"}, pending.judgment_id)).state
     assert abandoned.lanes["lane-01"].closing == "adopted"
     finishing = run(abandoned, "stop_worker").state
-    finish = machine.lane_op(finishing.lanes["lane-01"])
+    finish = lane_rules.lane_op(finishing.lanes["lane-01"])
     assert isinstance(finish, m.FinishLane) and finish.outcome == "adopted"
 
 
@@ -237,11 +237,11 @@ def test_op_result_of_a_replaced_lane_or_an_earlier_state_is_ignored() -> None:
 
 def test_integration_permit_names_the_approved_head_and_a_retry_keeps_its_delivery_id() -> None:
     permitted = step(accept_pending(state(lane(P.INTEGRATION_REVIEW)), ACCEPT), judged(ACCEPT)).state
-    send = machine.lane_op(permitted.lanes["lane-01"])
+    send = lane_rules.lane_op(permitted.lanes["lane-01"])
     assert isinstance(send, m.SendToLane)
     assert (send.order.verb, send.order.approved_head) == ("統合許可", HEAD)
     retried = run(permitted, "send_to_lane", "failed", "未配送").state
-    again = machine.lane_op(retried.lanes["lane-01"])
+    again = lane_rules.lane_op(retried.lanes["lane-01"])
     assert isinstance(again, m.SendToLane) and again.order.delivery_id == send.order.delivery_id
 
 
@@ -304,12 +304,12 @@ def test_an_unconfirmed_permit_escalates_at_once_and_a_retry_queries_the_same_id
     (pending,) = held.judgments.values()
     assert isinstance(pending.input, m.EscalateInput) and order.delivery_id in pending.input.problem.detail
     retried = step(held, judged({"action": "retry", "reason": "照会する"}, pending.judgment_id)).state
-    query = machine.lane_op(retried.lanes["lane-01"])
+    query = lane_rules.lane_op(retried.lanes["lane-01"])
     assert isinstance(query, m.SendToLane) and query.order.delivery_id == order.delivery_id
     delivered = run(retried, "send_to_lane", "ok", "delivery=reply_duplicate").state
     after = delivered.lanes["lane-01"]
     assert after.order is not None and (after.order.delivered_to, after.order.unconfirmed_to) == ("s-1", None)
-    assert machine.lane_op(after) is None and worker.sent == [("s-1", "統合許可", order.delivery_id)]
+    assert lane_rules.lane_op(after) is None and worker.sent == [("s-1", "統合許可", order.delivery_id)]
 
 
 def test_a_query_still_unconfirmed_asks_the_user_and_a_user_resume_queries_again() -> None:
@@ -327,7 +327,7 @@ def test_a_query_still_unconfirmed_asks_the_user_and_a_user_resume_queries_again
     (comment,) = commented.judgments.values()
     resume = {"response": "再開する。", "actions": [{"kind": "resume_lane", "lane_id": "lane-01"}]}
     resumed = step(commented, judged(resume, comment.judgment_id)).state
-    query = machine.lane_op(resumed.lanes["lane-01"])
+    query = lane_rules.lane_op(resumed.lanes["lane-01"])
     assert isinstance(query, m.SendToLane) and query.order.delivery_id == order.delivery_id
     assert resumed.escalations == {}
 

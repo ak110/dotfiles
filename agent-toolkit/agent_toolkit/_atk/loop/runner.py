@@ -27,6 +27,7 @@ from agent_toolkit._atk.loop import (
     capacity,
     effects,
     judgment_runs,
+    lane_rules,
     lanes,
     machine,
     observe,
@@ -37,9 +38,9 @@ from agent_toolkit._atk.loop import (
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
-from agent_toolkit._atk.wi import process_loop_observe
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity
+from agent_toolkit._common.service_code_identity import code_digest
 
 CYCLE_SECONDS = 60.0
 POLL_SECONDS = 2.0
@@ -91,12 +92,21 @@ def run(*, selection: bool = False) -> int:
 
 
 def generation(root: pathlib.Path) -> str:
-    """配布物の世代。コード（Gitのtree、無ければ版）と依存の固定内容（launch.py.lock）から決める。  pyfltr: allow-comment"""
-    tree = process_loop_observe.run_git(root, "rev-parse", "--verify", "--quiet", "HEAD:./")
-    code = f"tree-{tree[:12]}" if tree else f"v{plugin_version(root)}"
+    """配布物の世代。コードの内容と依存の固定内容（launch.py.lock）から決める。  pyfltr: allow-comment
+
+    コードは配布rootのPythonモジュールと起動スクリプトの内容のハッシュで、Gitの管理外の配布物（プラグインのキャッシュ）でも
+    同じ版のまま中身が変われば世代が変わる。
+    """
+    files = sorted(
+        path
+        for pattern in ("agent_toolkit/**/*.py", "scripts/*")
+        for path in root.glob(pattern)
+        if path.is_file() and not path.name.endswith("_test.py") and "__pycache__" not in path.parts
+    )
+    code = code_digest(plugin_version(root), ((path.relative_to(root), path.read_bytes()) for path in files))
     lock = root / "scripts" / "launch.py.lock"
     dependencies = hashlib.sha256(lock.read_bytes()).hexdigest()[:12] if lock.is_file() else "nolock"
-    return f"{code}+deps-{dependencies}"
+    return f"code-{code[:12]}+deps-{dependencies}"
 
 
 def launcher_argv(root: pathlib.Path, arguments: list[str]) -> list[str]:
@@ -127,6 +137,7 @@ class _Runner:
         self.restarted_from = restarted_from
         self.restart_to: str | None = None
         self.generation = generation(_ROOT)
+        self.generation_checked_at = time.monotonic()
         # 起動し直しても目標の世代を読み込めなかった時は、同じ目標へは起動し直さない。  # pyfltr: allow-comment
         self.refused = restart_target if restart_target and restart_target != self.generation else None
         self.store = loop_store.Store(directory)
@@ -290,6 +301,11 @@ class _Runner:
 
     def _generation_changed(self) -> bool:
         """配布物の世代（コードか依存）が変わり、終了を記録していない作用が無ければ起動し直す。  pyfltr: allow-comment"""
+        # 世代は配布物の内容を読んで求めるので、周期（CYCLE_SECONDS）ごとに1回だけ確かめる。  # pyfltr: allow-comment
+        now = time.monotonic()
+        if now - self.generation_checked_at < CYCLE_SECONDS:
+            return False
+        self.generation_checked_at = now
         try:
             current = generation(_ROOT)
         except OSError, ValueError, KeyError:
@@ -313,7 +329,7 @@ class _Runner:
                 self.store.record(f"finish:{effect.effect_id}", finished)
                 continue
             # レーンは積んだ作用を持たず、状態から次の1操作を決めて実行する（照合型）。  # pyfltr: allow-comment
-            op = next((op for lane in self.store.state.lanes.values() if (op := machine.lane_op(lane)) is not None), None)
+            op = next((op for lane in self.store.state.lanes.values() if (op := lane_rules.lane_op(lane)) is not None), None)
             if op is None:
                 return
             outcome, detail = lanes.execute(op, self.store.state)
