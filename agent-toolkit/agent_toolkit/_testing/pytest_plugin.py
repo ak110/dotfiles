@@ -39,7 +39,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk.managed_temp import sweep
-from agent_toolkit._common import codex_models, payg_budget, plugin_environment, process_tree
+from agent_toolkit._common import codex_models, payg_budget, plugin_environment, process_scan, process_tree
 from agent_toolkit._common import wait_schedule as _wait_schedule
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._hooks import notice
@@ -549,7 +549,7 @@ def pytest_configure(config: pytest.Config) -> None:
             if child not in previous_children and child.pid != tracker
         ]
         diagnostic_pids = [os.getpid(), *[child.pid for child in children]]
-        before = [process_tree.identity(pid) for pid in diagnostic_pids] if sys.platform == "win32" else []
+        before = [process_scan.identity(pid) for pid in diagnostic_pids] if sys.platform == "win32" else []
         if sys.platform == "win32":
             print(
                 f"pytest資源回収開始: at={datetime.datetime.now(datetime.UTC).isoformat()} "
@@ -578,7 +578,7 @@ def pytest_configure(config: pytest.Config) -> None:
                     error,
                     directory=directory,
                     before=before,
-                    after=[process_tree.identity(pid) for pid in diagnostic_pids],
+                    after=[process_scan.identity(pid) for pid in diagnostic_pids],
                 )
             raise
         if sys.platform == "win32":

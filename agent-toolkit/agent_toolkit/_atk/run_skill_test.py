@@ -16,8 +16,15 @@ from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import frontmatter, submit, submit_startup
 from agent_toolkit._common import session_review
 from agent_toolkit._testing import git_repository, wi_entry_files
-from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
-from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _log_files, _records, _run, _startup_input
+from agent_toolkit._testing.run_skill_support import (
+    _engine_env,
+    _Env,
+    _log_files,
+    _records,
+    _run,
+    _startup_input,
+    set_orchestrate_environment,
+)
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 __all__ = ["_engine_env", "_records", "_run", "_startup_input"]
@@ -146,17 +153,6 @@ def test_normal_exit_requires_same_run_committed_report(
     assert not out
     assert "報告用UWI" in err and "ローカル保存" in err and "次の操作:" in err
     assert str(_log_files(engine_env)[0]) in err
-
-
-@pytest.mark.parametrize("engine", ["claude", "codex"])
-@pytest.mark.parametrize(("arguments", "expected"), [("inspect", 0), ("other", 1)])
-def test_process_loop_inspection_succeeds_without_report(engine_env, monkeypatch, capsys, engine, arguments, expected):
-    """巡回の点検は報告用UWIが無くても正常終了を成功とし、他の起動は従来どおり失敗とする。  pyfltr: allow-comment"""
-    set_orchestrate_environment(monkeypatch, f"{engine}:test-model/low")
-    monkeypatch.setenv("FAKE_REPORT_MODE", "missing")
-    code, _out, err = _run(["--target-repo", str(engine_env.repo), "--args", arguments, "agent-toolkit:process-loop"], capsys)
-    assert code == expected, err
-    assert ("報告用UWI" in err) == bool(expected)
 
 
 def test_weekly_meta_preserves_report_save_failure_after_child_exits_zero(engine_env, monkeypatch, capsys):

@@ -14,7 +14,14 @@ from agent_toolkit._atk import help_text as _help
 from agent_toolkit._common import delegated_session, runtime_environment, session_layout, status_reader
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report, with_next_action
 
-TOOLS = {"start": "start", "send-message": "send_message", "kill": "kill", "stop": "stop"}
+TOOLS = {
+    "start": "start",
+    "start-submit": "start_submit",
+    "start-status": "start_status",
+    "send-message": "send_message",
+    "kill": "kill",
+    "stop": "stop",
+}
 # pyfltr: allow-comment startは担当の起動の完了まで応答しないため、応答を待つ上限を長めにとる。
 _TIMEOUT_SECONDS = 900.0
 

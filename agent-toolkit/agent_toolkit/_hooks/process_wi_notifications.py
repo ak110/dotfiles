@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-import os
 import pathlib
 import subprocess
 import time
-import uuid
 from typing import NamedTuple
 lazy import json
 
 lazy import filelock
 
-from agent_toolkit._common import process_loop_session, session_state
+from agent_toolkit._common import session_state
 lazy from agent_toolkit._atk.wi import (
     background_sync,
-    process_loop_log,
-    process_loop_schedule,
     queue_changes,
     snapshot,
     sync,
@@ -25,17 +21,13 @@ lazy from agent_toolkit._atk.wi import (
 )
 lazy from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 lazy from agent_toolkit._common import session_activity, uwi_watch
-lazy from agent_toolkit._common.delegated_session import is_delegated
 lazy from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._hooks import uwi_completion
-lazy from agent_toolkit._hooks.notice import NoticeText, formatter
-lazy from agent_toolkit._hooks.notice_render import process_loop_control, wi_queue_changes
+lazy from agent_toolkit._hooks.notice import NoticeText
+lazy from agent_toolkit._hooks.notice_render import wi_queue_changes
 
 _STATE_KEY = "process_wi_change_notifications"
 _PULL_INTERVAL_SECONDS = 60.0
-_ABORT_NOTICE_KEY = "process_loop_abort_notice"
-_SCHEDULE_STAMP_KEY = "process_loop_schedule_stamp"
-_control_notice = formatter("process-loop-control")
 _SCAN_KEYS = ("notes", "index_path", "stamp", "pending_answers")
 _SCOPE_KEYS = (session_state.PROCESS_WI_STATE_KEY, session_state.PROCESS_WI_STARTED_AT_KEY)
 
@@ -94,57 +86,9 @@ def _route_answers(answers: dict[str, tuple[str, str]], result: dict[str, str], 
     return pending
 
 
-def build_control_notice(session_id: str) -> str | None:
-    if (
-        not process_loop_session.is_identified_process_loop_session(session_id, os.environ)
-        or is_delegated(os.environ)
-        or os.environ.get(process_loop_session.ONCE_ENV) == "1"
-    ):
-        return None
-    abort = False
-    instructions = schedule = None
-    try:
-        try:
-            request = process_loop_log.abort_path().read_text(encoding="utf-8") or "legacy"
-        except FileNotFoundError:
-            request = None
-
-        def remember(state: dict) -> dict | None:
-            if state.get(_ABORT_NOTICE_KEY) == request:
-                return None
-            return {**state, _ABORT_NOTICE_KEY: request}
-
-        if session_state.update_state(session_id, remember) and request is not None:
-            abort = True
-    except OSError, UnicodeError:
-        pass
-    try:
-        if process_loop_log.has_instructions():
-            with process_loop_log.launch_instructions(timeout=0) as fetched:
-                pass
-            instructions = fetched
-    except OSError, UnicodeError, ValueError, filelock.Timeout:
-        pass
-    try:
-        # 毎ツール呼び出しの経路のため、判定の状態ファイルが前回から変わった時だけ読む。  # pyfltr: allow-comment
-        if process_loop_schedule.changed(session_state.read_state(session_id).get(_SCHEDULE_STAMP_KEY)) is not None:
-            schedule = process_loop_schedule.take_signal(session_id, instructions=False, lock_timeout=0)
-            stamp = process_loop_schedule.changed(None)
-            session_state.update_state(session_id, lambda state: {**state, _SCHEDULE_STAMP_KEY: stamp})
-    except OSError, UnicodeError, ValueError, filelock.Timeout:
-        pass
-    if not (abort or instructions or schedule):
-        return None
-    return _control_notice(
-        process_loop_control(abort=abort, instructions=instructions, schedule=schedule), tag="notice", subject=uuid.uuid4().hex
-    )
-
-
 def build_notice(session_id: str) -> QueueNotice | None:
     state = session_state.read_state(session_id)
-    if not state.get(session_state.PROCESS_WI_STATE_KEY) and not process_loop_session.is_identified_process_loop_session(
-        session_id, os.environ
-    ):
+    if not state.get(session_state.PROCESS_WI_STATE_KEY):
         return None
     current = state.get(_STATE_KEY, {})
     try:
@@ -174,9 +118,6 @@ def build_notice(session_id: str) -> QueueNotice | None:
                     return None
                 sync.ensure_mutation_allowed(notes)
                 notified = set(current.get("notified", ()))
-                if process_loop_session.is_identified_process_loop_session(session_id, os.environ):
-                    # 起動コマンドの判定が統括へ届けた新着は、この通知で重ねて知らせない。  # pyfltr: allow-comment
-                    notified |= process_loop_schedule.delivered_new_work(session_id)
                 result, answers = queue_changes.scan(notes, sources, notified)
             pending = _route_answers(answers, result, session_id)
             if wait.index_stamp(index) != stamp:
@@ -194,7 +135,6 @@ def build_notice(session_id: str) -> QueueNotice | None:
                     "scope": scope,
                     "updates": updates,
                     "ids": list(result),
-                    "circuit": process_loop_session.is_identified_process_loop_session(session_id, os.environ),
                 }
             )
     except ActionableError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, filelock.Timeout, SystemExit:
@@ -209,8 +149,6 @@ def finish_notice(session_id: str, receipt: str) -> None:
     identifiers = state["ids"]
     if not _remember(session_id, state["scope"], state["before"], state["updates"], identifiers):
         raise OSError("新着WIの送達を記録できない")
-    if state["circuit"]:
-        process_loop_schedule.mark_delivered(session_id, [f"new_work:{key}" for key in identifiers])
 
 
 def _remember(session_id: str, scope: list, before: dict, updates: dict, identifiers: list[str]) -> bool:

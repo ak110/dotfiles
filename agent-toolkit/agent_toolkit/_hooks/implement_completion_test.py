@@ -116,13 +116,6 @@ def test_no_notice_outside_implement_completion(capsys, prompts, source, command
     assert "完了で終える場合は" not in _post(command, capsys, **extra)
 
 
-def test_no_notice_in_process_loop_session(capsys, monkeypatch):
-    _prompt("/atk-mode implement 直して", capsys)
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    _save_awi("implement")
-    assert "完了で終える場合は" not in _post(f"{_ATK} wi unhold {_NAME}", capsys)
-
-
 def test_no_notice_when_awi_remains_on_hold(capsys):
     _prompt("/atk-mode implement 直して", capsys)
     _save_awi("implement", state="hold")

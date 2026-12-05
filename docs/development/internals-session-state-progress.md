@@ -27,11 +27,6 @@
 - `process_wi_skill_invoked`: process-wi起動フラグ。
   PostToolUse(Skill)・UserPromptSubmitが記録、`atk agents-exit-session`の機械可読応答で偽へ戻す。
   セッション終了まで保持する
-- `stop_no_tool_turn_count`: `agent-toolkit/agent_toolkit/_hooks/busy_loop_guard.py`が、自セッションでツール呼び出しをしなかったターンの連続回数を記録し、常駐ループの無進捗の警告に使用する。
-  ツール呼び出しを観測したターン、委譲先やバックグラウンドタスクの完了を待つターン、停止工程の実行時は0に戻す。
-  セッション終了まで保持する
-- `stop_observed_entry_count`: 同フックが、Stop判定時点で観測済みだったセッション記録のエントリ数を記録し、次のターンで差分配信分のみを走査する起点として参照する。
-  セッション終了まで保持する
 
 ## 進捗の点検系
 

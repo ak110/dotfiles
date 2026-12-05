@@ -31,7 +31,14 @@ from agent_toolkit._agents_server.file_operations import finish_task, run_file_o
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
 from agent_toolkit._agents_server.state import LaunchKind, utc_now
 from agent_toolkit._atk import codex_connection, config_resolution
-from agent_toolkit._common import connection_limit, plugin_environment, process_tree, runtime_environment, windows_job
+from agent_toolkit._common import (
+    connection_limit,
+    plugin_environment,
+    process_scan,
+    process_tree,
+    runtime_environment,
+    windows_job,
+)
 from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common.diagnostic_redaction import DiagnosticTail
 
@@ -480,7 +487,7 @@ class JsonRpcProcess:
                 "Codex App Server終了要求前: at=%s observer_pid=%s owned=%s",
                 utc_now(),
                 os.getpid(),
-                await run_file_operation(lambda: [process_tree.identity(pid) for pid in diagnostic_targets]),
+                await run_file_operation(lambda: [process_scan.identity(pid) for pid in diagnostic_targets]),
             )
         if not self._closed:
             self._closed = True
@@ -553,7 +560,7 @@ class JsonRpcProcess:
                 os.getpid(),
                 None if process is None else process.pid,
                 None if process is None else process.returncode,
-                await run_file_operation(lambda: [process_tree.identity(pid) for pid in diagnostic_targets]),
+                await run_file_operation(lambda: [process_scan.identity(pid) for pid in diagnostic_targets]),
             )
         residual = [process_tree.describe(item) for item in self._residual] + self._unresolved
         if process is not None and process.returncode is not None:

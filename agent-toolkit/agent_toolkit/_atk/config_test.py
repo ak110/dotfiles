@@ -366,7 +366,7 @@ class TestConfigSet:
         assert f"失敗: 変更できない設定キーを指定した: {key}" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("stage", ["execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "cli", "write"])
+@pytest.mark.parametrize("stage", ["execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "write"])
 def test_show_keeps_unknown_values_without_repeating_set_warnings(tmp_path, monkeypatch, capsys, stage):
     key = f"{stage}_model"
     unknown = "codex:unknown-model/hgih"

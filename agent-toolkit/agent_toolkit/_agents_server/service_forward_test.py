@@ -962,21 +962,3 @@ def test_request_failure_replies_error_and_keeps_forwarding(monkeypatch: pytest.
     assert {event["writer"] for event in events} == {"forwarder"}
     assert path.parent == tmp_path / "agent-toolkit" / "agents-server-instances"
     assert "psutil" in events[1]["error"]
-
-
-def test_legacy_reply_failure_returns_error_from_its_thread(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """移行先へ中継する別スレッドの例外も、その要求へのエラー応答に替える（成否は未確定として返す）。  pyfltr: allow-comment"""
-    bridge = service_forward_link.Forwarder(runtime_environment.CallerContext({"XDG_STATE_HOME": str(tmp_path)}, tmp_path))
-    outputs: list[dict] = []
-    monkeypatch.setattr(bridge, "output", outputs.append)
-
-    def reply(_caller: Any, _message: dict) -> dict:
-        raise ImportError("legacy reply failed")
-
-    monkeypatch.setattr(service_forward_link.service_migration, "reply", reply)
-    message = {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "kill", "arguments": {}}}
-    bridge._reply_from_legacy(5, bridge.caller, message)
-    os.close(bridge._stdin)
-    assert [output["id"] for output in outputs] == [5]
-    assert "未確定" in outputs[0]["error"]["message"]
-    assert not bridge._migration_inflight

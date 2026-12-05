@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import json
 import os
@@ -17,7 +16,6 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session, lane
 from agent_toolkit._atk import lane_activity as _lane_activity
-from agent_toolkit._atk.wi import process_loop_session, process_loop_session_argv
 from agent_toolkit._common import session_layout, session_registry, session_release, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import worktrees as git_worktrees
@@ -335,68 +333,6 @@ def test_exit_entrypoint_cleans_resources_even_when_interactive_host_is_unidenti
     observed = json.loads(capsys.readouterr().out)
     assert observed["status"] == "unsupported" and observed["lane_cleanup"]["removed"] == ["lane-01"]
     assert not pathlib.Path(record["worktree"]).exists()
-
-
-@pytest.mark.parametrize("engine", ["claude", "codex"])
-@pytest.mark.parametrize("exit_code", [0, 7])
-@pytest.mark.cpu_limit(
-    3.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.560秒。"
-)
-def test_process_loop_child_exit_leaves_cleanup_to_repository_owner(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    engine: str,
-    exit_code: int,
-) -> None:
-    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
-    selected = tmp_path / "selection.yaml"
-    snapshot = tmp_path / "created.json"
-    _selection(selected)
-    script = tmp_path / "child.py"
-    script.write_text(
-        "import contextlib,io,json,pathlib,sys\n"
-        "from agent_toolkit import atk\n"
-        "stream=io.StringIO()\n"
-        "with contextlib.redirect_stdout(stream):\n"
-        "    try:\n"
-        "        atk.main(['lane','create','--session-id','process-loop-repository',"
-        "'--repo',sys.argv[1],'--base-branch','main',"
-        "'--lane','lane-01','--selection-file',sys.argv[2]])\n"
-        "    except SystemExit as result:\n"
-        "        if result.code: raise\n"
-        "pathlib.Path(sys.argv[3]).write_text(stream.getvalue(),encoding='utf-8')\n"
-        "raise SystemExit(int(sys.argv[4]))\n",
-        encoding="utf-8",
-    )
-
-    def child_argv(*_args: Any, **_kwargs: Any) -> tuple[list[str], None, None]:
-        # 外部ホストの起動だけを有限の実プロセスへ差し替え、CLI・登録・Git・回収は実物を使う。
-        return [sys.executable, str(script), str(repo), str(selected), str(snapshot), str(exit_code)], None, None
-
-    monkeypatch.setattr(process_loop_session_argv, "build_session_argv", child_argv)
-    args = argparse.Namespace()
-
-    def execute() -> bool:
-        return process_loop_session.run_process_session(
-            args,
-            repo,
-            "test",
-            dict(os.environ),
-            orchestrator=engine,
-            model="test-model",
-            effort="low",
-            resume_pending=False,
-        )
-
-    assert execute() is (exit_code == 0)
-    created = json.loads(snapshot.read_text(encoding="utf-8"))
-    assert pathlib.Path(created["worktree"]).exists() and pathlib.Path(created["record_path"]).exists()
-    code, cleanup, stderr = _invoke(capsys, "delete", "--session-id", created["session_id"])
-    assert code == 0, stderr
-    assert cleanup["removed"] == ["lane-01"]
-    assert not pathlib.Path(created["worktree"]).exists() and not pathlib.Path(created["record_path"]).exists()
-    assert repo.is_dir() and selected.is_file()
 
 
 @pytest.mark.parametrize("location", ["target-root", "target-direct", "nested-worktree"])

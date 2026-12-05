@@ -24,13 +24,12 @@ managed-tempでは、作業ツリーのルートとGitの共通ディレクト�
 未達の判定には、観測できる証拠による機械判定を選んだ（2026年11月15日の確認回答）。
 `/goal`の評価は中身を調整できないLLM判定で、次の問題を起こしていた。
 
-- 目的文の字義解釈による正当な終了の拒否（2026年10月30〜31日、11月5日、11月6日。[design-cli-run-skill.md](design-cli-run-skill.md)、[design-process-loop-termination.md](design-process-loop-termination.md)）
+- 目的文の字義解釈による正当な終了の拒否（2026年10月30〜31日、11月5日、11月6日。[design-cli-run-skill.md](design-cli-run-skill.md)）
 - バックグラウンドタスクの通知待ちを未完了と読む継続の反復（2026年9月30日に5回。[design-hooks-stop-notices.md](design-hooks-stop-notices.md)「未配送通知」）
 - 権限拒否で進めない状態での評価と無進捗ターンの往復（2026年9月17日。`busy_loop_guard.py`の導入理由）
 
 統括の`/goal`は`7d0179d1d`（2026年8月5日）で入り、ユーザーが利用を要件として指定した記録は見つからなかった。
 
-process-loopの統括は巡回の手順に従い、作業中のターンを終了できる。
 Stopでは次の起動形の報告保存を確認する。
 
 - `atk run-skill`の最上位: `agent-toolkit/agent_toolkit/_hooks/run_skill_report_gate.py`が、その実行の報告用UWIの保存を確認できない場合に警告する。
@@ -41,7 +40,7 @@ Stopでは次の起動形の報告保存を確認する。
 
 対象は環境印（`AGENT_TOOLKIT_RUN_SKILL_ID`）で識別した最上位に限り、委譲先と人が使う対話セッションには働かない。
 機械判定が見るのは終了工程の実行と報告の保存であり、作業内容の未達は見ない。
-巡回の作業内容の未達は統括が終了前に対象別に検収し、run-skillでの報告の保存は起動元が確認する。
+run-skillでの作業内容の未達と報告の保存は起動元が確認する。
 `/goal`の評価が早すぎる終了を防いだ件数の記録は無い。
 
 非対話の`claude -p`はバックグラウンドタスクの完了通知で同じ会話が再開する（`audit-records-hooks-lifecycle.md`の2026年10月10日の実機観測）。
@@ -49,16 +48,7 @@ Stopでは次の起動形の報告保存を確認する。
 Codexの最上位には背景の完了通知で会話が再開する待機が無く、結果は同じターンの中で回収する規範である（`agent-toolkit:delegate/references/delegation-waiting.md`「待機区間の構成」）。
 
 以前のStopは証拠が足りない場合にターンの続行を求めた。
-現在は未確認の報告、未完了の終了工程、無進捗を警告し、それらを理由にターンを続行したり常駐を終了したりしない。
-通常の対象別検収を終えていない場合、次の統括は保存済みの結果と残工程から再開する。
-
-終了要求を送るのは、統括の会話IDを確定でき、hook入力の会話IDと一致する場合に限る（`agent_toolkit/_common/process_loop_session.py`の`is_identified_process_loop_session`）。
-終了工程は祖先をたどって最初の対話CLIを止め、非対話の`codex exec`・`agy -p`・`agy acp`は停止対象から外して、さらに上の祖先を調べる。
-このため、環境印だけで判定すると、統括が入れ子で起動した非対話CLIのhookから外側の統括へSIGTERMが届きうる（2026年11月19日の独立検証で、環境印があり会話IDが無い起動では任意の会話IDのCodex入力が遮断されることを確認）。
-会話IDを起動前に決められない新規起動のCodex・agyとpicker再開は、起動ごとに`AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM`へ新しい値を渡し、最初の委譲先でないSessionStartの会話IDをセッション状態へ確保する。
-統括のSessionStartは入れ子のCLIの起動より先に発火するため、後から始まった会話のSessionStartは確保済みの値を変えない。
-確保済みの統括と別の会話には終了工程の警告を出さない。
-未終了のバックグラウンドタスクが残る場合は`autonomous_exit`が終了要求を取り下げ、完了通知で再開した後のStopで改めて判定する。
+現在は未確認の報告を警告し、それを理由にターンを続行しない。
 
 人が手動で`/goal`を設定したセッションは想定しない（2026年11月15日のユーザーの確認回答「撤去する」）。
 直近30日のClaude Codeのセッション記録では、`/goal`の入力109回のうち107回が統括の自動起動、残る2回が検証用で、人が作業のために使った記録は無かった。

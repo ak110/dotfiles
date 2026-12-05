@@ -1,4 +1,4 @@
-"""途中の本文の送り方を案内し、30分点検の報告を検査する。  pyfltr: allow-comment
+"""途中の本文の送り方を案内する。  pyfltr: allow-comment
 
 端末modの送達の案内が記録にある会話では、ツール呼び出しより前に通常本文を置いた場合と、
 通常本文だけの応答の後、ユーザーの発話が無いままツール呼び出しが続いた場合に通知する。
@@ -8,34 +8,20 @@
 """
 
 import json
-import re
 from collections.abc import Iterator
 lazy import hashlib
 lazy import os
-lazy import unicodedata
 
 from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 from agent_toolkit._hooks import notice
-lazy from agent_toolkit._common import process_loop_session, session_state, transcript
+lazy from agent_toolkit._common import session_state, transcript
 lazy from agent_toolkit._common.completion_exit import ui_receipt
 lazy from agent_toolkit._common.json_lines import split_joined_line
 lazy from agent_toolkit._common.message_format import starts_with_auto_element
-lazy from agent_toolkit._hooks import agent_id, deferred_stop_notices
-lazy from agent_toolkit._hooks import stop_session as _stop_session
+lazy from agent_toolkit._hooks import agent_id
 lazy from agent_toolkit._hooks.background_tasks_notifications import _delivered_user_body
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
-lazy from agent_toolkit._hooks.message_format import llm_notice
-lazy from agent_toolkit._hooks.notice_render import (
-    throughput_actions_needed,
-    throughput_bottlenecks,
-    throughput_figures,
-    throughput_report_followup,
-)
-lazy from agent_toolkit._hooks.notice_text import (
-    REPORT_DELIVERY_CONTINUED_AFTER_TEXT,
-    REPORT_DELIVERY_SHARED_WITH_TOOL,
-    THROUGHPUT_ACTION_REPEATED_NOTICE,
-)
+lazy from agent_toolkit._hooks.notice_text import REPORT_DELIVERY_CONTINUED_AFTER_TEXT, REPORT_DELIVERY_SHARED_WITH_TOOL
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
 lazy from agent_toolkit._hooks.user_response_advisor import _human_prompt, _input_text
 
@@ -89,159 +75,6 @@ def delivered_messages(entries: list[dict]) -> Iterator[tuple[int, int, str]]:
     for sent, index, text, entry, block in _send_attempts(entries):
         if text is not None and block.get("is_error") is not True and ui_receipt(entry, block) is not None:
             yield sent, index, text
-
-
-_PROGRESS_HEADER = '<atk-auto source="progress-self-check" kind="notice">'
-_PROGRESS_TAIL_BYTES = 4 * 1024 * 1024
-INITIAL_TARGET_PENDING = "3時間目標: 初回の評価待ち。"
-_ACTION_CATEGORIES = (
-    "レーン数の増減",
-    "割当の寄せ直し",
-    "ffの順番・まとめ方の変更",
-    "検証の再利用・影響範囲への縮小",
-    "担当の起動・回収",
-    "レビューのエスカレーション対応",
-)
-
-
-def unavailable_throughput(now: float, *, initial_target_pending: bool = False) -> str:
-    target_line = "\n" + INITIAL_TARGET_PENDING if initial_target_pending else ""
-    return (
-        "\nWI処理量: adopted 未確認、統合済み（観測待ち）未確認、新規未確認、処理可能の残り未確認。"
-        "\n律速の観測: 検証枠・CPUの1分load・交代・レビュー不合格の集計未確認。"
-        f"{target_line}\n点検時刻: {int(now)}。"
-    )
-
-
-def _progress_actions(body: str) -> set[str]:
-    actions: set[str] = set()
-    for line in body.splitlines():
-        if not line.startswith("打ち手: "):
-            continue
-        text = unicodedata.normalize("NFKC", line.removeprefix("打ち手: "))
-        category, _, details = text.partition(":")
-        target, separator, change = details.partition(";")
-        old, arrow, new = change.partition("→")
-        if category.strip() not in _ACTION_CATEGORIES or not separator or not arrow:
-            continue
-        subject, before, after = (re.sub(r"\s+", "", value).casefold().strip("。") for value in (target, old, new))
-        if subject and before and after and before != after:
-            actions.add(f"{category.strip()}:{subject};{before}→{after}")
-    return actions
-
-
-def throughput_records(path: object) -> list[dict]:
-    if not isinstance(path, str) or not path:
-        return []
-    try:
-        offset = max(0, os.stat(path).st_size - _PROGRESS_TAIL_BYTES)
-        data = transcript.read_transcript_bytes(path, offset=offset)
-    except OSError, ValueError:
-        return []
-    if data is None:
-        return []
-    entries = []
-    for line in data.split(b"\n")[bool(offset) :]:
-        if not any(marker in line for marker in (b"progress-self-check", b"send_to_user", b"tool_result")):
-            continue
-        try:
-            entry = json.loads(line)
-        except UnicodeError, ValueError:
-            continue
-        if isinstance(entry, dict) and not entry.get("isSidechain"):
-            entries.append(entry)
-    sends = list(delivered_messages(entries))
-    records: list[dict] = []
-    for index, entry in enumerate(entries):
-        attachment = entry.get("attachment")
-        if not isinstance(attachment, dict) or attachment.get("type") != "hook_additional_context":
-            continue
-        for text in attachment.get("content") or ():
-            if not isinstance(text, str) or not text.startswith(_PROGRESS_HEADER):
-                continue
-            figures = re.search(r"^WI処理量: (.+?)。", text, re.MULTILINE)
-            checked_at = re.search(r"^点検時刻: (\d+)。", text, re.MULTILINE)
-            if not figures or not checked_at:
-                continue
-            conditions = re.search(r"^要打ち手: (.+?)。", text, re.MULTILINE)
-            target = re.search(
-                r"^3時間目標: (\d+)件、前値(\d+)件、実績(\d+|未確認)件、(達成|未達|未確認)。", text, re.MULTILINE
-            )
-            bottlenecks = re.search(r"^律速の観測: (.+?)。", text, re.MULTILINE)
-            records.append(
-                {
-                    "time": int(checked_at[1]),
-                    "figures": figures[1],
-                    "conditions": set(conditions[1].split("、")) if conditions else set(),
-                    "target": target.groups() if target else None,
-                    "initial_target_pending": INITIAL_TARGET_PENDING in text.splitlines(),
-                    "index": index,
-                    "bottlenecks": bottlenecks[1] if bottlenecks else None,
-                }
-            )
-    for i, record in enumerate(records):
-        index = record.pop("index")
-        limit = records[i + 1]["index"] if i + 1 < len(records) else len(entries)
-        report = next((body for request, receipt, body in sends if index < request <= receipt < limit), None)
-        record["reported"] = report is not None
-        record["actions"] = _progress_actions(report or "")
-    return records
-
-
-def throughput_report_notice(payload: dict, message: str, *, defer: bool = False) -> str | None:
-    session = payload.get("session_id")
-    if not isinstance(session, str) or not process_loop_session.is_identified_process_loop_session(session, os.environ):
-        return None
-    checks = throughput_records(payload.get("transcript_path"))
-    if not checks or checks[-1]["reported"] or not (gap := _missing_progress(checks, message)):
-        return None
-    checked_at = checks[-1]["time"]
-
-    def claim(state: dict) -> dict | None:
-        last = state.get("throughput_report_notified_at")
-        if isinstance(last, int) and last >= checked_at:
-            return None
-        state = {**state, "throughput_report_notified_at": checked_at}
-        return deferred_stop_notices.remember(state, "throughput", gap) if defer else state
-
-    if session_state.update_state(session, claim) and not defer:
-        return _throughput_notice(gap)
-    return None
-
-
-def deferred_throughput_notice(payload: dict) -> str | None:
-    gap = deferred_stop_notices.take(payload, "throughput")
-    return _throughput_notice(gap) if gap else None
-
-
-def _throughput_notice(gap: str) -> str:
-    return llm_notice(throughput_report_followup(gap=gap), "atk-throughput-report", tag="notice")
-
-
-def _missing_progress(checks: list[dict], message: str) -> str | None:
-    latest = checks[-1]
-    gaps: list[str] = []
-    figures = str(latest["figures"])
-    if figures not in message:
-        gaps.append(throughput_figures(figures=figures))
-    if (bottlenecks := latest.get("bottlenecks")) and bottlenecks not in message:
-        gaps.append(throughput_bottlenecks(bottlenecks=bottlenecks))
-    conditions = latest["conditions"]
-    if not conditions:
-        return "\n".join(gaps) or None
-    actions = _progress_actions(message)
-    if not actions or any(condition not in message for condition in conditions):
-        gaps.append(throughput_actions_needed(conditions=sorted(conditions), categories=_ACTION_CATEGORIES))
-    else:
-        for condition in conditions:
-            prior = next(
-                (check for check in reversed(checks[:-1]) if condition != "停滞" or check.get("target")),
-                None,
-            )
-            if prior and condition in prior["conditions"] and actions <= prior["actions"]:
-                gaps.append(THROUGHPUT_ACTION_REPEATED_NOTICE)
-                break
-    return "\n".join(gaps) or None
 
 
 def _latest_delivery_error(entries: list[dict]) -> bool | None:
@@ -462,24 +295,3 @@ def pretooluse_notice(payload: dict, session_id: str) -> str | None:
             return None
         return _delivery_notice(REPORT_DELIVERY_CONTINUED_AFTER_TEXT, subject="after-text-only-response") or None
     return _delivery_notice(REPORT_DELIVERY_SHARED_WITH_TOOL) or None
-
-
-def evaluate(payload_text: str, *, quiet_intermission: bool = False) -> tuple[str, str]:
-    if quiet_intermission:
-        return "approve", ""
-    resolved = _stop_session.parse_stop_session(payload_text, lambda: None)
-    if resolved is None:
-        return "approve", ""
-    _, payload = resolved
-    path = payload.get("transcript_path")
-    if (
-        is_codex_payload(payload)
-        or is_antigravity_payload(payload)
-        or not agent_id.is_main_agent_context(payload)
-        or not isinstance(path, str)
-        or not path
-    ):
-        return "approve", ""
-    last_message = payload.get("last_assistant_message")
-    throughput_report_notice(payload, last_message if isinstance(last_message, str) else "", defer=True)
-    return "approve", ""

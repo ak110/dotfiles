@@ -1,19 +1,14 @@
 import type { On } from "claude-code";
-import { expect, mock, test } from "claude-code/testing";
-
-// 終了要求を受けた`turn.complete`が`/exit`を実行し、交代と協調の終了をStopの証拠で判定することを検証する。
+import { expect, test } from "claude-code/testing";
 
 type Options = {
   completion?: string;
   completionSurfaces?: ("terminal" | "desktop")[];
   request?: string;
-  rotationVerdict?: string;
-  env?: Record<string, string>;
   exitThrows?: boolean;
 };
 
 const REQUEST_PATH = "/home/tester/.claude/agent-toolkit-function-hooks/request-sess-1.txt";
-const ROTATION_VERDICT_PATH = "/home/tester/.claude/agent-toolkit-function-hooks/rotation-verdict-sess-1.txt";
 const LAUNCH = "a".repeat(32);
 const COMPLETION_PATH = `/home/tester/.claude/agent-toolkit-function-hooks/completion-exit-${LAUNCH}.txt`;
 
@@ -26,18 +21,14 @@ function engine(on: On, options: Options): { calls: string[]; writes: Map<string
   }
   on("env.get", (_$, e) => ({
     value: e.name === "HOME" ? "/home/tester" :
-      e.name === "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID" && options.completion !== undefined ? LAUNCH : options.env?.[e.name],
+      e.name === "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID" && options.completion !== undefined ? LAUNCH : undefined,
   }));
   on("fs.exists", (_$, e) => ({
-    value: e.path === COMPLETION_PATH ? options.completion !== undefined :
-      e.path === ROTATION_VERDICT_PATH && (writes.has(e.path) || options.rotationVerdict !== undefined),
+    value: e.path === COMPLETION_PATH && options.completion !== undefined,
   }));
   on("fs.read", (_$, e) => {
     if (e.path === COMPLETION_PATH && options.completion !== undefined) {
       return { value: writes.get(e.path) ?? JSON.stringify({ session: "sess-1", call: "tool-1", status: options.completion }) };
-    }
-    if (e.path === ROTATION_VERDICT_PATH && (writes.has(e.path) || options.rotationVerdict !== undefined)) {
-      return { value: writes.get(e.path) ?? options.rotationVerdict! };
     }
     if (e.path !== REQUEST_PATH) {
       throw Object.assign(new Error(`ENOENT: ${e.path}`), { code: "ENOENT" });
@@ -139,162 +130,3 @@ for (const surfaces of [[], ["desktop"], ["terminal", "desktop"]] satisfies Opti
     expect(writes.get(COMPLETION_PATH)).toBe("{}");
   });
 }
-
-const ROTATING = `rotation:${"e".repeat(32)}:waiting`;
-const ROTATION_ENV = { AGENT_TOOLKIT_PROCESS_LOOP_SESSION: "1" };
-
-test("交代保留の案内は受け渡しに失敗した時だけ次の点検で再掲する", async ($, on) => {
-  const clock = mock.clock(on);
-  const prompts: string[] = [];
-  let attempts = 0;
-  let toasts = 0;
-  on("ui.toast", () => { toasts++; return { value: undefined }; });
-  on("prompt.submit", (_$, e) => {
-    if (++attempts === 1) throw new Error("試験: 通知の受け渡し失敗");
-    prompts.push(e.text);
-    return { text: "" };
-  });
-  const { calls } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: `unknown:${ROTATING}` });
-  await $.turn.complete(MAIN_TURN);
-  await clock.advance(1).catch(() => undefined);
-  expect(attempts).toBe(1);
-  expect(prompts).toEqual([]);
-  for (let repeat = 0; repeat < 2; repeat++) {
-    await $.turn.complete(MAIN_TURN);
-    await clock.advance(1);
-  }
-  expect(calls).toEqual([]);
-  expect(toasts).toBe(1);
-  expect(attempts).toBe(2);
-  expect(prompts).toHaveLength(1);
-  expect(prompts[0]).toContain("ローカル作業の一覧");
-});
-
-test("交代は現行のStop証拠があれば終了する", async ($, on) => {
-  const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING });
-  await $.turn.complete(MAIN_TURN);
-  expect(calls).toEqual(["command:exit"]);
-  expect(writes.get(REQUEST_PATH)).toBe("consumed");
-});
-
-test("交代はセッション限りのcron taskが残ると要求を消費せず、理由をモデルへ示す", async ($, on) => {
-  const clock = mock.clock(on);
-  const prompts: string[] = [];
-  on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
-  const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: `crons:${ROTATING}` });
-  await $.turn.complete(MAIN_TURN);
-  await clock.advance(1);
-  expect(calls).toEqual([]);
-  expect(writes.has(REQUEST_PATH)).toBe(false);
-  expect(prompts).toHaveLength(1);
-  expect(prompts[0]).toContain("CronDelete");
-});
-
-for (const [verdict, reason] of [
-  [undefined, "rotation-verdict"],
-  ["unknown", "ローカルのバックグラウンドタスク"],
-  [`rotation:${"a".repeat(32)}:waiting`, "rotation-verdict"],
-] as const) {
-  test(`交代には現行のStop証拠が必要で、届かないまま止まれば一度だけ理由を示す: ${verdict}`, async ($, on) => {
-    const clock = mock.clock(on);
-    const prompts: string[] = [];
-    on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
-    const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: verdict });
-    await $.turn.complete(MAIN_TURN);
-    await clock.advance(1);
-    expect(calls).not.toContain("command:exit");
-    expect(writes.has(REQUEST_PATH)).toBe(false);
-    expect(prompts).toEqual([]);
-    await clock.advance(10_000);
-    expect(calls).not.toContain("command:exit");
-    expect(writes.has(REQUEST_PATH)).toBe(false);
-    expect(prompts).toHaveLength(1);
-    expect(prompts[0]).toContain(reason);
-    expect(prompts[0]).toContain("atk agents-exit-session");
-  });
-}
-
-test("完了イベントより遅れて届いたStop証拠でも一度だけ終了する", async ($, on) => {
-  const clock = mock.clock(on);
-  const prompts: string[] = [];
-  on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
-  const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV });
-  await $.turn.complete(MAIN_TURN);
-  expect(calls).toEqual([]);
-  writes.set(ROTATION_VERDICT_PATH, ROTATING);
-  await clock.advance(10_000);
-  expect(calls).toEqual(["command:exit"]);
-  expect(writes.get(REQUEST_PATH)).toBe("consumed");
-  expect(prompts).toEqual([]);
-});
-
-test("Stop証拠を待つ間に新しい入力があれば、照合し直さず理由も示さない", async ($, on) => {
-  const clock = mock.clock(on);
-  const prompts: string[] = [];
-  on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: e.text }; });
-  on("session.surfaces", () => ({ value: ["terminal"] }));
-  const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV });
-  await $.turn.complete(MAIN_TURN);
-  await $.prompt.submit({ text: "続けて", wait: false, origin: { kind: "composer" } });
-  writes.set(ROTATION_VERDICT_PATH, ROTATING);
-  await clock.advance(10_000);
-  expect(calls).toEqual([]);
-  expect(prompts).toEqual(["続けて"]);
-});
-
-for (const [verdict, shouldWarn] of [
-  [`unknown:${ROTATING}`, true],
-  [`unknown:${ROTATING}:99`, false],
-  ["unknown", false],
-] as const) {
-  test(`現行のStopで一覧を読めない場合だけ再試行を案内する: ${verdict}`, async ($, on) => {
-    const clock = mock.clock(on);
-    const prompts: string[] = [];
-    on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
-    const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: verdict });
-    await $.turn.complete(MAIN_TURN);
-    await clock.advance(1);
-    expect(calls).toEqual([]);
-    expect(writes.has(REQUEST_PATH)).toBe(false);
-    expect(prompts).toHaveLength(shouldWarn ? 1 : 0);
-    if (shouldWarn) {
-      expect(prompts[0]).toContain("ローカル作業の一覧");
-      expect(prompts[0]).toContain("atk agents-exit-session");
-    }
-  });
-}
-
-test("交代中の別ターンの証拠を無効にし、現行の空状態が届いてから一度だけ終了する", async ($, on) => {
-  mock.clock(on);
-  const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING });
-  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
-  await $.turn.start({ text: "背景処理の完了", turnId: "t2" });
-  await $.turn.complete(MAIN_TURN);
-  await $.turn.complete({ ...MAIN_TURN, turnId: "t2" });
-  expect(calls).not.toContain("command:exit");
-  writes.set(ROTATION_VERDICT_PATH, ROTATING);
-  await $.turn.complete({ ...MAIN_TURN, turnId: "t2" });
-  expect(calls).not.toContain("command:exit");
-  const current = writes.get(REQUEST_PATH);
-  expect(current).toBe(`${ROTATING}:1`);
-  writes.set(ROTATION_VERDICT_PATH, current!);
-  await $.turn.complete({ ...MAIN_TURN, turnId: "t2" });
-  await $.turn.complete({ ...MAIN_TURN, turnId: "t2" });
-  expect(calls.filter((value) => value === "command:exit")).toEqual(["command:exit"]);
-});
-
-test("予約後の新しい入力で交代を取り消し、遅れて届くStop証拠を使わない", async ($, on) => {
-  const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING, completion: "requested" });
-  on("prompt.submit", (_$, e) => ({ text: e.text }));
-  await $.prompt.submit({ text: "続けて", wait: false, origin: { kind: "composer" } });
-  await $.turn.complete(MAIN_TURN);
-  expect(writes.get(REQUEST_PATH)).toBe("consumed");
-  expect(calls).not.toContain("command:exit");
-});
-
-test("中断した交代は終了せず、要求を消費済みにする", async ($, on) => {
-  const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING });
-  await $.turn.complete({ ...MAIN_TURN, isAborted: true });
-  expect(writes.get(REQUEST_PATH)).toBe("consumed");
-  expect(calls).not.toContain("command:exit");
-});

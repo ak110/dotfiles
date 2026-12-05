@@ -71,6 +71,9 @@ OpenCodeでは実行中turnへ配送しない。`atk agents wait`で終了を観
 指示を保持し、後任の起動結果と実候補を確かめてから継続可能な後任へ一度だけ送る。
 `reply_failed`は新しいturnを開始できなかったこと、`reply_ambiguous`は開始の成否を確定できなかったことを示し、
 いずれも`atk agents wait`で状態を確認してから次の操作を選ぶ。
+`reply_duplicate`は同じ`delivery_id`の指示を受理済みのため配送しなかったことを示す。
+受理を確定できなかった`delivery_id`の再送は配送せず`reply_ambiguous`を返し、記録が変わらない限り同じ応答が続く。
+既知の`delivery_id`には続行の可否や後任の要否より先に記録で答え、`reply_handoff_required`を返さない。
 実行中の担当への訂正は保持したengine・model・effortで継続する。
 終了した役割のモデルが現在の工程の候補外でも、同じWIの同じ役割へのユーザー指定に一致すれば配送する。
 どちらにも一致しなければ配送せず、`handoff_from`による引き継ぎを案内する。
@@ -93,6 +96,12 @@ SEND_MESSAGE_TIMEOUT_DESCRIPTION = parameter_description(
 SEND_MESSAGE_INSTRUCTION_DESCRIPTION = parameter_description(
     "役割文書が宣言する定型継続指示。extra_paramsと組み合わせ、promptと排他的に指定する。任意の説明はsupplementに置く。"
     "指示名は委譲元向け文書の入力契約か`delegation-prompt`の`kind=inputs`で確認する。"
+)
+
+SEND_MESSAGE_DELIVERY_ID_DESCRIPTION = parameter_description(
+    "再送しても一度だけ届けるための呼出元の配送ID。配送の前に予約として記録し、受理で確定する。"
+    "同じIDの再送は配送せず、受理済みならdelivery=reply_duplicate、受理を確定できなかったならreply_ambiguousを返す。"
+    "既知のIDには後任の要否より先に答えるため、同じIDの再送は受理の照会に使える。"
 )
 
 SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION = parameter_description(

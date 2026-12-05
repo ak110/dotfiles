@@ -14,7 +14,6 @@ from agent_toolkit._agents_server import (
     compaction_metrics,
     configured_model,
     context_usage,
-    lane_recovery,
     result_contract,
     resume_waits,
     wait_output_tracking,
@@ -36,6 +35,12 @@ from agent_toolkit._common.shell_tokens import is_agents_wait_command
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
+
+STOP_REASON_KEY = "stopReason"
+STOP_EVIDENCE_KEY = "stopEvidence"
+STOP_PRECOMPACT_HOOK = "precompactHook"
+STOP_COMPACTION = "compaction"
+STOP_UNKNOWN = "unknown"
 
 # `item/started`のうちモデル出力に数えないitem種別。
 # `userMessage`はモデル呼び出しより前に届く入力の記録で、利用上限の失敗はその後に起こり得る。
@@ -97,27 +102,25 @@ def _classify_stop(status: str, error: Any, evidence: Mapping[str, str], compact
         return "failed", {
             **base,
             "message": base.get("message") or "Codexの圧縮前フックがturnを止めた",
-            lane_recovery.STOP_REASON_KEY: lane_recovery.STOP_PRECOMPACT_HOOK,
-            lane_recovery.STOP_EVIDENCE_KEY: "同じturnのhook/completedがeventName=preCompact・status=stoppedを通知した"
+            STOP_REASON_KEY: STOP_PRECOMPACT_HOOK,
+            STOP_EVIDENCE_KEY: "同じturnのhook/completedがeventName=preCompact・status=stoppedを通知した"
             + (f": {stop_text}" if stop_text else ""),
         }
-    if status != "failed" or lane_recovery.STOP_REASON_KEY in base:
+    if status != "failed" or STOP_REASON_KEY in base:
         return status, error
     if compaction_in_progress:
         return status, {
             **base,
             "message": base.get("message") or "Codexの圧縮の途中でturnが失敗した",
-            lane_recovery.STOP_REASON_KEY: lane_recovery.STOP_COMPACTION,
-            lane_recovery.STOP_EVIDENCE_KEY: (
-                "contextCompactionのitem/startedに対応するitem/completedより先にturn/completedが届いた"
-            ),
+            STOP_REASON_KEY: STOP_COMPACTION,
+            STOP_EVIDENCE_KEY: ("contextCompactionのitem/startedに対応するitem/completedより先にturn/completedが届いた"),
         }
     if base:
         return status, error
     return status, {
         "message": "Codexがturnを失敗で終えたが、理由を通知しなかった",
-        lane_recovery.STOP_REASON_KEY: lane_recovery.STOP_UNKNOWN,
-        lane_recovery.STOP_EVIDENCE_KEY: (
+        STOP_REASON_KEY: STOP_UNKNOWN,
+        STOP_EVIDENCE_KEY: (
             "同じturnで圧縮が完了した後に失敗したが、因果関係を示す通知は無い（時間の前後だけ）"
             if "compacted" in evidence
             else "turn/completedにerrorが無く、同じturnに圧縮・フックの停止の通知も無い"

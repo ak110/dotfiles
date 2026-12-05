@@ -5,7 +5,7 @@ from agent_toolkit._hooks.agent_id import is_main_agent_context
 from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 
 _FIELD = "deferred_stop_notices"
-type Kind = Literal["throughput", "language"]
+type Kind = Literal["language"]
 
 
 def remember(state: dict, kind: Kind, value: str) -> dict:

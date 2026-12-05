@@ -40,12 +40,6 @@ from agent_toolkit._common import windows_job
 from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._atk import usage_refresh
 
-PROCESS_LOOP_SESSION_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION"
-"""process-loopが起動した会話を識別する環境印。"""
-
-PROCESS_LOOP_SESSION_ID_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID"
-"""process-loopが起動した会話の会話ID。"""
-
 RESTART_SPEC_ENV = "AGENT_TOOLKIT_RESTART_SPEC"
 
 # Claude Codeの`/exit`による終了は0、Function hooksが無い場合のSIGTERMによる終了は残りの値で正常終了とする。
@@ -428,7 +422,7 @@ def _launch(command: list[str], **kwargs: typing.Any) -> subprocess.CompletedPro
 def _probe_model(orchestrator: str) -> str:
     keys = ("chores_fast_model", "review_fast_model")
     if orchestrator == "agy":
-        keys += ("chores_model", "review_model", "write_model", "execute_model", "orchestrate_model", "cli_model")
+        keys += ("chores_model", "review_model", "write_model", "execute_model", "orchestrate_model")
     for key in keys:
         for engine, model, _effort in _config.parse_stage_model_candidates(_config.resolve_mutable_setting(key)):
             if engine == orchestrator:
@@ -507,8 +501,6 @@ def _probe_argv(orchestrator: str, model: str, prompt: str, *, codex_provider_ar
 
 def _probe_env(env: dict[str, str], orchestrator: str) -> dict[str, str]:
     probe_env = session_env(env, orchestrator)
-    probe_env.pop(PROCESS_LOOP_SESSION_ENV, None)
-    probe_env.pop(PROCESS_LOOP_SESSION_ID_ENV, None)
     probe_env[_delegated_session.DELEGATED_SESSION_ENV] = "1"
     return probe_env
 

@@ -13,13 +13,12 @@ from agent_toolkit._common import codex_models
 _LEGACY_KEYS = ("high_tier_model", "medium_tier_model", "low_tier_model")
 
 _DEFAULTS = {
-    "cli_model": "claude:opus[1m]/medium,codex:sol/high",
-    "orchestrate_model": "codex:sol/high,claude:opus[1m]/medium",
-    "execute_model": "agy:gemini-4-neon/medium,codex:sol/medium,claude:opus[1m]/medium",
-    "review_model": "claude:sonnet[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium",
-    "review_fast_model": "claude:haiku/medium,agy:gemini-4-hydrogen/medium,codex:luna/medium",
-    "chores_model": "agy:gemini-4-neon/medium,codex:sol/medium,claude:sonnet[1m]/low",
-    "chores_fast_model": "agy:gemini-4-hydrogen/medium,codex:luna/medium,claude:haiku/low",
+    "orchestrate_model": "claude:opus[1m]/medium,codex:sol/high",
+    "execute_model": "claude:opus[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium",
+    "review_model": "codex:sol/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium",
+    "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium",
+    "chores_model": "codex:sol/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low",
+    "chores_fast_model": "codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low",
     "write_model": "agy:gemini-4-neon/medium",
 }
 

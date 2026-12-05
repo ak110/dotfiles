@@ -80,7 +80,9 @@ class StartRequests:
     def __init__(self, directory: pathlib.Path, process: str) -> None:
         self.directory = directory / "start-requests"
         self.process = process
-        self.tasks: set[asyncio.Task[None]] = set()
+        self.tasks: set[asyncio.Task[Any]] = set()
+        # 非同期受付の引き継ぎが、同期の起動経路で前任ごとの記録を予約するのを待つ。  # pyfltr: allow-comment
+        self.reserving: dict[str, asyncio.Future[None]] = {}
 
     @staticmethod
     def handoff_id(predecessor: str, attempt: int = 1) -> str:
@@ -91,6 +93,8 @@ class StartRequests:
     async def reserve_handoff(self, owner: str, predecessor: str, cwd: str, *, retry_failed: str | None = None) -> dict:
         key = self.handoff_id(predecessor)
         record, created = await run_file_operation(self._reserve, owner, self.directory / key, "handoff", cwd, retry_failed)
+        if created and (waiter := self.reserving.get(predecessor)) is not None and not waiter.done():
+            waiter.set_result(None)
         if not created:
             result = record.get("result")
             successor = result.get("session_id") if record.get("state") == "started" and isinstance(result, dict) else None
@@ -146,7 +150,7 @@ class StartRequests:
     ) -> CallToolResult:
         inputs = params.arguments or {}
         request_id = inputs.get("request_id")
-        handoff = _handoff_status_id(request_id) if params.name == "start_status" else None
+        handoff = _handoff_status_id(request_id)
         if not isinstance(request_id, str) or not (handoff is not None or _valid_request_id(request_id)):
             raise ActionableError("request_idには標準形式のUUID v4が必要です", next_action=_USE_SAME_ID)
         path = self.directory / request_id
@@ -164,14 +168,27 @@ class StartRequests:
             return _response(request_id, await self._owned_record(owner, path))
 
         arguments = inputs.get("arguments")
+        if set(inputs) == {"request_id", "arguments"} and isinstance(arguments, dict) and handoff is not None:
+            predecessor = arguments.get("handoff_from")
+            if set(arguments) != {"handoff_from"} or handoff != (_HANDOFF_PREFIX + str(predecessor), 1):
+                raise ActionableError(
+                    "引き継ぎのstart_submitには、request_idに`handoff-<前任ID>`、argumentsに`handoff_from`だけを渡す",
+                    next_action="失敗した引き継ぎを再試行する場合は、同期のstartへhandoff_retry_failedを渡す",
+                )
+            request = params.model_copy(update={"name": "start", "arguments": arguments})
+            return await self._submit_handoff(owner, str(predecessor), request, start)
         if (
             set(inputs) != {"request_id", "arguments"}
             or not isinstance(arguments, dict)
+            or handoff is not None
             or {"handoff_from", "handoff_retry_failed"}.intersection(arguments)
         ):
             raise ActionableError(
                 "start_submitにはrequest_idと新規startのargumentsが必要です",
-                next_action="引継ぎには同期のstartを使う。新規起動はstartのスキーマに従ってargumentsを指定する",
+                next_action=(
+                    "新規起動はstartのスキーマに従ってargumentsを指定する。"
+                    "引き継ぎはrequest_idを`handoff-<前任ID>`、argumentsを`handoff_from`だけにする"
+                ),
             )
         cwd = arguments.get("cwd")
         validate_cwd(cwd if isinstance(cwd, str) else "")
@@ -186,6 +203,38 @@ class StartRequests:
         except asyncio.CancelledError:
             receipt.cancel()
             raise
+
+    async def _submit_handoff(
+        self,
+        owner: str,
+        predecessor: str,
+        request: CallToolRequestParams,
+        start: Callable[[CallToolRequestParams], Awaitable[Any]],
+    ) -> CallToolResult:
+        """引き継ぎを同期の起動経路で始め、前任ごとの記録の予約で応答する。会話抽出と起動は後に続く。  pyfltr: allow-comment
+
+        予約・所有の確認・後任の一意性は同期のstartと同じ経路に任せる。記録が既にあれば起動せずにその記録を返す。
+        """
+        path = self.directory / self.handoff_id(predecessor)
+        if (record := await self._owned_record(owner, path)) is None:
+            reserved: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+            self.reserving[predecessor] = reserved
+            task = asyncio.create_task(_attempt(start, request))
+            self.tasks.add(task)
+            task.add_done_callback(self._finished)
+            try:
+                await asyncio.wait({reserved, task}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                if self.reserving.get(predecessor) is reserved:
+                    del self.reserving[predecessor]
+            record = await self._owned_record(owner, path)
+            if record is None:
+                # 予約の前に断られた（所有の不一致、引き継ぎ済みなど）。同期のstartと同じ誤りを返す。  # pyfltr: allow-comment
+                outcome = task.result()
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return outcome
+        return _response(self.handoff_id(predecessor), record)
 
     async def _submit(
         self,
@@ -282,7 +331,7 @@ class StartRequests:
             record = {**record, "state": "unknown"}
         await run_file_operation(atomic_write, path, json.dumps(record))
 
-    def _finished(self, task: asyncio.Task[None]) -> None:
+    def _finished(self, task: asyncio.Task[Any]) -> None:
         self.tasks.discard(task)
         if not task.cancelled() and (error := task.exception()) is not None:
             _LOG.error("非同期起動の結果を保存できません", exc_info=error)
@@ -292,6 +341,14 @@ class StartRequests:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _attempt(start: Callable[[CallToolRequestParams], Awaitable[Any]], request: CallToolRequestParams) -> Any:
+    """起動の結果か誤りを値で返す。予約の後の誤りは同期の経路が記録へ書く。  pyfltr: allow-comment"""
+    try:
+        return await start(request)
+    except Exception as error:  # noqa: BLE001 -- 予約の前の誤りは応答へ返し、後の誤りは記録が持つ
+        return error
 
 
 def _valid_request_id(value: str) -> bool:
@@ -355,9 +412,17 @@ def register_start_request_tools(mcp: AgentsServerMCP) -> None:
         structured_output=True,
     )
     async def start_submit(
-        request_id: Annotated[str, Field(description="呼出元が起動前に生成・保持するUUID v4（標準形式）")],
+        request_id: Annotated[
+            str, Field(description="呼出元が起動前に生成・保持するUUID v4（標準形式）。引き継ぎは`handoff-<前任ID>`")
+        ],
         arguments: Annotated[
-            dict[str, Any], Field(description="startと同じ新規起動の引数（絶対cwdが必須。handoff_fromは不可）")
+            dict[str, Any],
+            Field(
+                description=(
+                    "startと同じ新規起動の引数（絶対cwdが必須）。引き継ぎは`handoff_from`だけを渡し、"
+                    "request_idを`handoff-<前任ID>`にする（前任ごとの記録を予約した時点で応答する）"
+                )
+            ),
         ],
     ) -> dict[str, Any]:
         raise RuntimeError("非同期受付は管理サービス経由の接続で使ってください")

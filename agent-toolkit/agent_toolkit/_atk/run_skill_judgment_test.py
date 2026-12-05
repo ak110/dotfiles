@@ -11,12 +11,11 @@ import time
 
 import pytest
 
-from agent_toolkit._atk import run_skill
+from agent_toolkit._atk import run_skill, run_skill_execution
 from agent_toolkit._atk.loop import judgments, model
 from agent_toolkit._common import process_tree
 from agent_toolkit._testing import git_repository, loop_support
-from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
-from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run
+from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run, set_orchestrate_environment
 
 __all__ = ["_engine_env"]
 
@@ -137,7 +136,6 @@ def test_judgment_fails_without_result_from_this_run(engine_env, monkeypatch, ca
         ("select {id}", "default", "入力はacceptで、起動のselectと異なる"),
         ("accept {id}", None, "--result-file"),
         ("accept {id}", "/tmp/other.json", "--result-file"),
-        ("inspect", "default", "--result-fileはprocess-loopの判断"),
     ],
 )
 def test_judgment_preflight_rejects_inconsistent_launch(engine_env, capsys, arguments, result_file, message):
@@ -157,3 +155,46 @@ def test_judgment_preflight_rejects_inconsistent_launch(engine_env, capsys, argu
     assert code == 2
     assert message in err
     assert not _records(engine_env, "session")
+
+
+def test_judgment_submits_with_the_launcher_of_the_schedulers_own_distribution() -> None:
+    """判断の結果は、ユーザーが導入した別版でなく、スケジューラーと同じ配布物のatkで提出する。  pyfltr: allow-comment"""
+    goal = run_skill_execution.build_goal("agent-toolkit:process-loop", "comment comment-q1-1-1")
+    launcher = run_skill_execution.JUDGMENT_LAUNCHER
+    root = pathlib.Path(run_skill_execution.__file__).resolve().parents[2]
+    assert launcher.is_file() and launcher.parent == root / "scripts"
+    assert f"{launcher} wi process-loop decision-submit --judgment comment-q1-1-1" in goal
+    assert "`atk wi process-loop decision-submit" not in goal
+
+
+def test_judgment_runs_in_its_own_directory_against_private_notes_without_origin(engine_env, monkeypatch, tmp_path, capsys):
+    """originの無いローカル管理のprivate-notesでも、専用ディレクトリの判断が提出まで通る。  pyfltr: allow-comment"""
+    monkeypatch.setenv("FAKE_REPORT_MODE", "missing")
+    monkeypatch.setenv("FAKE_JUDGMENT_RESULT", _ACCEPT)
+    monkeypatch.setenv("AGENT_TOOLKIT_LOOP_LAUNCH", "launch-1")
+    notes = git_repository.init_repository(tmp_path / "private-notes")
+    subprocess.run(["git", "-C", str(notes), "remote", "remove", "origin"], check=False, capture_output=True)
+    assert subprocess.run(["git", "-C", str(notes), "remote"], check=True, capture_output=True, text=True).stdout == ""
+    work = tmp_path / "work"
+    work.mkdir()
+    judgment_id = _accept_input()
+
+    code, out, err = _run(
+        [
+            "--target-repo",
+            str(notes),
+            "--work-dir",
+            str(work),
+            "--args",
+            f"accept {judgment_id}",
+            "--result-file",
+            str(judgments.result_path(judgment_id)),
+            "agent-toolkit:process-loop",
+        ],
+        capsys,
+    )
+
+    assert code == 0, err
+    assert f"判断{judgment_id}の結果を検証した" in out
+    saved = judgments.read_confirmed(judgment_id, launch="launch-1")
+    assert isinstance(saved, model.AcceptResult) and saved.verdict == "accept"

@@ -20,7 +20,6 @@ from agent_toolkit import atk, hook
 from agent_toolkit._atk import run_skill
 from agent_toolkit._common import process_identity, process_tree, session_review, session_review_analysis
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
 
 PROJECT_SKILLS = (
     "busy-skill",
@@ -72,8 +71,6 @@ record = {{
     "connection": "subscription" if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") else
                   "payg" if os.environ.get("ANTHROPIC_API_KEY") else "inherit",
     "env": {{key: os.environ.get(key) for key in (
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION",
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID",
         "AGENT_TOOLKIT_DELEGATED_SESSION",
         "AGENT_TOOLKIT_RESTART_SPEC",
         "AGENT_TOOLKIT_RUN_SKILL_ID",
@@ -311,8 +308,7 @@ def _engine_env(
     if os.name == "nt":
         monkeypatch.setenv("LOCALAPPDATA", str(state))
     set_orchestrate_environment(monkeypatch, "claude:sonnet/high")
-    for name in ("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "AGENT_TOOLKIT_RESTART_SPEC"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("AGENT_TOOLKIT_RESTART_SPEC", raising=False)
     owned: list[subprocess.Popen[typing.Any]] = []
     stop_owned = process_tree.stop_process_tree
 
@@ -429,3 +425,8 @@ def _read_terminal_until(fd: int, expected: str, received: bytes = b"") -> bytes
         assert ready, received.decode(errors="replace")
         received += os.read(fd, 65536)
     return received
+
+
+def set_orchestrate_environment(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", value)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", "codex:gpt-6-luna/medium,claude:haiku/medium")

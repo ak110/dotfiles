@@ -7,7 +7,7 @@ import typing
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import lease, process_loop_schedule
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
 from agent_toolkit._testing import git_repository
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
@@ -190,20 +190,6 @@ def test_start_processing_writes_lease_that_its_session_renews(tmp_path: pathlib
     assert owner is not None and owner.renewed == (_NAME,)
     renewed = _held(path)
     assert renewed == dataclasses.replace(held, expires=later + lease.TTL)
-
-
-def test_process_loop_scheduler_renews_only_the_watched_orchestrator(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main")
-    held = _lease(host=lease.host_name(), session="main-session", process_loop=True, **_DUE)
-    path = _write(notes, held)
-    git_repository.commit_all(notes, "chore: start processing 1 entry")
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    process_loop_schedule._reconcile_leases(_NOW.timestamp(), "next-main")  # pylint: disable=protected-access
-    assert _held(path) == held
-    process_loop_schedule._reconcile_leases(_NOW.timestamp(), "main-session")  # pylint: disable=protected-access
-    assert _held(path) == dataclasses.replace(held, expires=_NOW + lease.TTL)
 
 
 def _expired() -> lease.Lease:

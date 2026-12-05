@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import shared_layout, shared_roots, wait_legacy
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._common import process_loop_session, session_activity, session_launchers, session_registry, status_reader
+from agent_toolkit._common import session_activity, session_launchers, session_registry, status_reader
 from agent_toolkit._common.next_action import ActionableError
 
 if TYPE_CHECKING:
@@ -20,7 +20,7 @@ class ServiceHandoff:
         directory: pathlib.Path
         managers: ServiceManagers
 
-    async def _require_predecessor(self, previous: str, successor: str, allowed_series: frozenset[str]) -> None:
+    async def _require_predecessor(self, previous: str) -> None:
         conversation = self.managers.conversations.get(previous)
         local_hosts = tuple(conversation.hosts.values()) if conversation is not None else ()
         status = await run_file_operation(session_activity.root_activity, previous, state_root=self.directory.parent.parent)
@@ -29,10 +29,10 @@ class ServiceHandoff:
                 f"前任の会話 {previous} が稼働中です",
                 next_action="前任の会話を終了し、同じ前任を指定して再実行する",
             )
-        if not local_hosts and status["status"] != "終了" and previous not in allowed_series:
+        if not local_hosts and status["status"] != "終了":
             raise ActionableError(
-                f"前任の会話 {previous} の終了を確認できず、後任 {successor} と同じ交代系列にもありません",
-                next_action="前任の終了を確かめるか、process-loopのランチャーが起動した後任から引き取る",
+                f"前任の会話 {previous} の終了を確認できません",
+                next_action="前任の会話の終了を確かめ、同じ前任を指定して再実行する",
             )
 
     def _physical_parent(self, identifier: str) -> str | None:
@@ -126,10 +126,8 @@ class ServiceHandoff:
                 next_action="前任の会話ID、孫のsession_id、または前任と対象の両方を渡す",
             )
         root = self.directory.parent.parent
-        series: frozenset[str] = frozenset()
         if predecessor is not None:
-            series = await run_file_operation(process_loop_session.rotation_predecessors, successor, state_root=root)
-            await self._require_predecessor(predecessor, successor, series)
+            await self._require_predecessor(predecessor)
         if identifier is None:
             assert predecessor is not None
             recorded = await run_file_operation(session_registry.delegation_children, state_root=root)
@@ -164,11 +162,8 @@ class ServiceHandoff:
                     if predecessor is None:
                         await self._check_grandchild(successor, previous, manager)
                     elif previous != predecessor:
-                        if identifier is not None and previous in series:
-                            await self._require_predecessor(previous, successor, series)
-                        else:
-                            skipped.append({"session_id": target, "reason": "別の会話へ移譲済み", "owner": previous})
-                            continue
+                        skipped.append({"session_id": target, "reason": "別の会話へ移譲済み", "owner": previous})
+                        continue
                     if inspect:
                         received.append({"session_id": target, "owner": previous})
                         continue

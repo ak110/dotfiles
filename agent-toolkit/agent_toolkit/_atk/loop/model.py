@@ -8,12 +8,14 @@
 from __future__ import annotations
 
 import enum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 import pydantic
 
 JudgmentKind = Literal["select", "accept", "comment", "escalate"]
+PublicationKind = Literal["publish", "release", "urgent_release", "reflect"]
 JUDGMENT_ID_PATTERN = r"^[a-z0-9][a-z0-9-]{0,79}$"
+LANE_NUMBERS = 99
 
 JudgmentId = Annotated[str, pydantic.Field(pattern=JUDGMENT_ID_PATTERN)]
 Text = Annotated[str, pydantic.Field(min_length=1, max_length=2000)]
@@ -133,6 +135,19 @@ class QueueSnapshot(_Strict):
         return tuple(row for row in self.rows if row.state == "processing")
 
 
+class PublishGoal(_Strict):
+    """公開・便の目標。観測で1回だけ決め、担当の起動前の照合・担当への入力・検収で同じ値を使う。  pyfltr: allow-comment
+
+    便・緊急便では、checkoutとbranchは対象系統、oidは観測時の系統の先端（候補）、remoteとrefはリリース先である。
+    """
+
+    checkout: str = pydantic.Field(description="統合先checkout（公開元ブランチをcheckoutした作業ツリー）の絶対パス")
+    branch: str = pydantic.Field(description="公開元のローカルブランチ")
+    oid: GitOid = pydantic.Field(description="公開元OID。push先がこのcommitを含めば公開済み")
+    remote: str = pydantic.Field(default="origin", description="push先のremote")
+    ref: str = pydantic.Field(description="push先のref（refs/heads/<name>）")
+
+
 class Item(_Strict):
     """観測した通知。内容の意味が変わるとidも変わり、経過時間など表示だけの違いではidを変えない。  pyfltr: allow-comment"""
 
@@ -140,6 +155,13 @@ class Item(_Strict):
     kind: str
     target: str
     text: str
+    action: PublicationKind | None = pydantic.Field(
+        default=None, description="この通知で始める公開の種類。期限に達したpublishと、release_checkの便・緊急便だけに付く"
+    )
+    goal: PublishGoal | None = pydantic.Field(default=None, description="publishと便・緊急便の通知の目標")
+    early: bool = pydantic.Field(
+        default=False, description="期限前の公開を判断へ渡すpublishの通知（優先区分がurgentのWIが未公開に残る）"
+    )
 
 
 class ReviewEvidence(_Strict):
@@ -191,8 +213,44 @@ WORKING_PHASES = frozenset({LanePhase.PLANNING, LanePhase.IMPLEMENTING, LanePhas
 REVIEW_PHASES = frozenset({LanePhase.PLAN_REVIEW, LanePhase.INTEGRATION_REVIEW})
 
 
+class LaneRef(_Strict):
+    """判断・作用が対象としたレーンの実体と相。番号は再利用されるので、照合はこの組で行う。  pyfltr: allow-comment"""
+
+    uid: str
+    generation: int
+
+
+class LaneResources(_Strict):
+    """`atk lane create`が作った回収対象。登録を消した後もworktreeとbranchの消失を確かめるために保つ。  pyfltr: allow-comment"""
+
+    record_path: str
+    repo_path: str
+    worktree: str
+    branch: str
+    ready: bool = pydantic.Field(
+        description="作業ツリーの準備まで終えた。登録だけあれば回収の対象で、担当の起動はこれが真になってから"
+    )
+
+
+CloseOutcome = Literal["adopted", "returned", "held"]
+
+
+class Order(_Strict):
+    """担当へ1回だけ届ける指示。配送IDは状態から決まり、後任へ送る時も同じIDを使う。  pyfltr: allow-comment"""
+
+    delivery_id: str
+    verb: Literal["実装開始", "統合許可", "レビュー指摘の対応をせよ", "続行", "報告の不足", "ユーザーからの伝言"]
+    text: str
+    approved_head: GitOid | None = pydantic.Field(default=None, description="統合許可の対象HEAD")
+    delivered_to: str | None = pydantic.Field(default=None, description="受理を確かめた担当の会話ID")
+    unconfirmed_to: str | None = pydantic.Field(
+        default=None, description="配送の結果が不明だった担当の会話ID。上申と再開をまたいで持ち、同じIDの照会で解く"
+    )
+
+
 class Lane(_Strict):
     lane_id: str
+    uid: str = pydantic.Field(description="作成ごとに一意な不変ID。lane_idは表示と所有登録の番号で、回収後に再利用される")
     repo: str
     wis: tuple[str, ...]
     phase: LanePhase
@@ -200,12 +258,44 @@ class Lane(_Strict):
     created_at: float
     resume_phase: LanePhase | None = None
     session_id: str | None = None
-    record_path: str | None = None
+    session_ended: bool = pydantic.Field(
+        default=False, description="担当の会話が終了した（事実。後任は相が担当を要する時に起動する）"
+    )
+    leased: bool = pydantic.Field(default=False, description="WIのリースを取得した")
+    resources: LaneResources | None = None
+    order: Order | None = pydantic.Field(default=None, description="今の相の担当への指示。後任にも同じ配送IDで届ける")
+    nudge: Order | None = pydantic.Field(default=None, description="今の担当だけへの追い指示。後任の起動で捨てる")
+    nudges: int = pydantic.Field(default=0, description="追い指示の通し番号（配送IDに使う）")
+    stopped: bool = pydantic.Field(default=False, description="回収か一時停止の相で担当の停止を確かめた")
+    paused: bool = pydantic.Field(default=False, description="ユーザーの一時停止。担当を止めて再開を待つ")
+    launches: int = pydantic.Field(default=0, description="結果を記録した新規起動の数。次の起動の要求IDの鍵になる")
+    launch_unconfirmed: bool = pydantic.Field(default=False, description="起動の成否か止める担当が確定せず上申した")
+    launch_pending_since: float | None = pydantic.Field(
+        default=None, description="起動中（pending）の記録を最初に見た時刻。周期ごとに照会し、期限を超えたら上申する"
+    )
+    integration: bool = pydantic.Field(
+        default=False, description="統合許可を出した。統合の完了か担当の停止の確認まで、同じリポジトリの統合の枠を占める"
+    )
     attempts: int = 0
+    answered_turn: bool = pydantic.Field(
+        default=False, description="今の担当のturnが受け付けなかった報告を出した。そのturnの終了を報告なしと数えない"
+    )
     last_report: LaneReport | None = None
     accepted: bool = False
+    accepted_at: float | None = None
+    integration_wait: float | None = None
+    approved_head: GitOid | None = pydantic.Field(default=None, description="統合の検収で承認した担当のHEAD")
+    closing: CloseOutcome | None = pydantic.Field(default=None, description="回収を始めた時の結果種別。回収の再開でも変えない")
     overdue_judged: bool = False
+    overdue_from: float = pydantic.Field(default=0, description="期限超過の判断で続行した時刻。相の期限をここから数え直す")
     generation: int = 0
+
+    @property
+    def record_path(self) -> str | None:
+        return self.resources.record_path if self.resources else None
+
+    def ref(self) -> LaneRef:
+        return LaneRef(uid=self.uid, generation=self.generation)
 
 
 class LaneLine(_Strict):
@@ -217,11 +307,28 @@ class LaneLine(_Strict):
     attempts: int = 0
 
 
+class QcdWindow(_Strict):
+    """容量を決める直近の窓の観測。値の出所は`capacity.window`にある。  pyfltr: allow-comment"""
+
+    integration_wait_p50: float = 0
+    lead_time_p50: float = 0
+    rework_rate: float = 0
+    conflicts: int = 0
+    cpu_pressure: float | None = pydantic.Field(default=None, description="1分の負荷/コア数。Noneは観測できなかった")
+    usage_headroom: float | None = pydantic.Field(default=None, description="利用枠の残りの比率。Noneは観測できなかった")
+    ready_in_queue: int = pydantic.Field(default=0, description="どのレーンにも割り当てていない処理可能なWIの件数")
+    active_lanes: int = 0
+    selecting: bool = True
+
+
 class Capacity(_Strict):
     lanes: Annotated[int, pydantic.Field(ge=1)] = 1
     cap: Annotated[int, pydantic.Field(ge=1)] | None = None
     changed_at: float = 0
-    reason: str = "容量の自動調整（S6）までは1で固定"
+    reason: str = "初期値（観測の窓がまだ無い）"
+    calm: int = pydantic.Field(default=0, description="減らす条件に当たらなかった窓が続いた回数")
+    window: QcdWindow | None = None
+    evaluated_at: float = 0
 
     def limit(self) -> int:
         return self.lanes if self.cap is None else min(self.lanes, self.cap)
@@ -246,6 +353,17 @@ class AppliedAction(_Strict):
     kind: str
     ok: bool
     detail: str
+
+
+class WaitingResponse(_Strict):
+    """レーンの作用かキューの操作の終了を待つ処置。待つものが無くなった時に処置を書く。  pyfltr: allow-comment"""
+
+    request_id: str
+    judgment_id: str
+    text: str
+    actions: tuple[AppliedAction, ...] = ()
+    lanes: dict[str, str] = pydantic.Field(default={}, description="レーンID→終了を待つ操作の種類")
+    queue: bool = False
 
 
 class Response(_Strict):
@@ -276,11 +394,69 @@ class ClosedLane(_Strict):
     lane_id: str
     repo: str
     wis: tuple[str, ...]
-    outcome: Literal["adopted", "returned", "held"]
+    outcome: CloseOutcome
+    at: float
+    created_at: float = 0
+    integration_wait: float | None = pydantic.Field(default=None, description="検収の合格から統合許可までの秒数")
+
+
+class RetainedLane(_Strict):
+    """成果を残すため資源を回収しなかったレーン。所有登録が消えるまで番号を予約する。  pyfltr: allow-comment"""
+
+    lane_id: str
+    uid: str
+    record_path: str
+    at: float
+
+
+PublicationStage = Literal["start", "push", "push_unconfirmed", "ci", "ci_timeout", "release", "reflect", "early"]
+
+
+class Publication(_Strict):
+    """公開・リリース・反映の1件。作業は担当が行い、スケジューラーは起動と機械検収だけを行う。  pyfltr: allow-comment"""
+
+    key: str = pydantic.Field(
+        description="`<kind>:<target>`（便・緊急便は`release:<repo>@<リリース先のブランチ>`）。同じ鍵の公開は同時に1件だけ"
+    )
+    uid: str = pydantic.Field(description="起動ごとの不変ID。担当のラベルと操作の照合に使い、同じ鍵の後任と取り違えない")
+    kind: PublicationKind
+    target: str = pydantic.Field(description="登録リポジトリの鍵（観測の通知のtarget）")
+    trigger: str = pydantic.Field(description="起こした通知のid（反映では`reflect:<目標OID>`）")
+    phase: Literal["working", "verifying", "escalated"]
+    since: float
+    session_id: str | None = None
+    goal: PublishGoal | None = pydantic.Field(
+        default=None, description="publish・便・緊急便と反映の目標（反映は検収した公開の目標）"
+    )
+    cutoff: float | None = pydantic.Field(default=None, description="releaseの便の締切")
+    waiting: Literal["push", "ci"] | None = pydantic.Field(
+        default=None, description="検収がpendingの理由（push: 公開先への到達が未確認、ci: 到達済みでCI待ち）"
+    )
+    launches: int = pydantic.Field(default=0, description="結果が確定した起動の数。次の起動の要求IDの鍵に使う")
+    launch_unconfirmed: bool = pydantic.Field(default=False, description="起動の成否が確定せず、同じ要求の記録の照会を待つ")
+    stage: PublicationStage | None = pydantic.Field(default=None, description="escalatedの時、失敗した工程")
+    checked_at: float = 0
+    detail: str = ""
+    note: str = pydantic.Field(default="", description="起こした通知の本文。担当への指示に添える")
+
+    def fact(self, stage: PublicationStage) -> str:
+        """再試行の累計の鍵。同じ公開先・同じ目標・同じ工程の失敗を、起動ごとのuidをまたいで数える。  pyfltr: allow-comment"""
+        target = self.goal.oid if self.goal else self.trigger
+        return f"{self.key}|{target}|{stage}"
+
+
+class ClosedPublication(_Strict):
+    key: str
+    kind: PublicationKind
+    target: str
+    trigger: str
+    outcome: Literal["accepted", "abandoned", "superseded"]
+    detail: str
     at: float
 
 
 class Counts(_Strict):
+    published: int = 0
     integrated: int
     closed_wis: int
     in_lanes: int
@@ -303,6 +479,7 @@ class Report(_Strict):
     qcd: Capacity
     pending_requests: tuple[str, ...]
     queue_problems: tuple[str, ...] = ()
+    publications: tuple[Publication, ...] = ()
 
 
 class StateSummary(_Strict):
@@ -328,6 +505,10 @@ class _Input(_Strict):
     version: Literal[1] = 1
     judgment_id: JudgmentId
     created_at: float
+    sources: list[str] = pydantic.Field(
+        default=[],
+        description="読むだけのリポジトリ（private-notes、レーンの作業ツリー）。判断は書かず、作業ディレクトリは判断専用",
+    )
 
 
 class SelectInput(_Input):
@@ -362,6 +543,7 @@ class CommentInput(_Input):
 class EscalateProblem(_Strict):
     kind: Text
     lane_id: str | None
+    publication: str | None = pydantic.Field(default=None, description="公開の問題の時、公開の鍵（`<種類>:<対象>`）")
     detail: Text
     attempts: Annotated[int, pydantic.Field(ge=0)]
 
@@ -476,54 +658,67 @@ class PendingJudgment(_Strict):
     attempt: int
     started_at: float
     input: JudgmentInput
-    lane_generation: int | None = None
+    lane: LaneRef | None = pydantic.Field(default=None, description="subjectのレーンの判断の時点の実体と相")
+    lanes: dict[str, LaneRef] = pydantic.Field(default={}, description="COMMENTの判断の時点の全レーン（lane_id→実体と相）")
+    publication_uid: str | None = pydantic.Field(
+        default=None, description="公開の判断の時、対象の公開の起動ごとの不変ID。今の公開と一致する時だけ結果を当てる"
+    )
+
+
+class _LaneOp(_Strict):
+    """レーンの操作。outboxに積まず、周期ごとに`lane_rules.lane_op`がレーンの状態から1つ決める。  pyfltr: allow-comment"""
+
+    lane_id: str
+    lane_uid: str
+    generation: int
+
+
+class AcquireLease(_LaneOp):
+    kind: Literal["acquire_lease"] = "acquire_lease"
+    wis: tuple[str, ...]
+
+
+class CreateLane(_LaneOp):
+    kind: Literal["create_lane"] = "create_lane"
+    repo: str
+    wis: tuple[str, ...]
+
+
+class StartWorker(_LaneOp):
+    kind: Literal["start_worker"] = "start_worker"
+    handoff_from: str | None = None
+
+
+class SendToLane(_LaneOp):
+    kind: Literal["send_to_lane"] = "send_to_lane"
+    order: Order
+
+
+class StopWorker(_LaneOp):
+    kind: Literal["stop_worker"] = "stop_worker"
+
+
+class FinishLane(_LaneOp):
+    kind: Literal["finish_lane"] = "finish_lane"
+    outcome: CloseOutcome
+
+
+LaneOp = AcquireLease | CreateLane | StartWorker | SendToLane | StopWorker | FinishLane
 
 
 class _Effect(_Strict):
     effect_id: str
 
 
-class AcquireLease(_Effect):
-    kind: Literal["acquire_lease"] = "acquire_lease"
-    lane_id: str
-    wis: tuple[str, ...]
-
-
-class CreateLane(_Effect):
-    kind: Literal["create_lane"] = "create_lane"
-    lane_id: str
-    repo: str
-    wis: tuple[str, ...]
-
-
-class StartWorker(_Effect):
-    kind: Literal["start_worker"] = "start_worker"
-    lane_id: str
-    handoff_from: str | None = None
-
-
-class SendToLane(_Effect):
-    kind: Literal["send_to_lane"] = "send_to_lane"
-    lane_id: str
-    verb: Literal["実装開始", "統合許可", "レビュー指摘の対応をせよ", "続行", "報告の不足"]
-    text: str
-
-
-class StopWorker(_Effect):
-    kind: Literal["stop_worker"] = "stop_worker"
-    lane_id: str
-
-
-class FinishLane(_Effect):
-    kind: Literal["finish_lane"] = "finish_lane"
-    lane_id: str
-    outcome: Literal["adopted", "returned", "held"]
-
-
 class StartJudgment(_Effect):
     kind: Literal["start_judgment"] = "start_judgment"
     attempt: int
     input: JudgmentInput
+
+
+class StopJudgment(_Effect):
+    kind: Literal["stop_judgment"] = "stop_judgment"
+    judgment_id: str
 
 
 class WriteResponse(_Effect):
@@ -559,29 +754,46 @@ class ApplyActions(_Effect):
 
 
 Effect = Annotated[
-    AcquireLease
-    | CreateLane
-    | StartWorker
-    | SendToLane
-    | StopWorker
-    | FinishLane
-    | StartJudgment
-    | WriteResponse
-    | PublishReport
-    | Notify
-    | ApplyActions,
+    StartJudgment | StopJudgment | WriteResponse | PublishReport | Notify | ApplyActions,
     pydantic.Field(discriminator="kind"),
 ]
 QUEUE_ACTIONS = frozenset({"set_priority", "submit_wi"})
-LANE_EFFECTS = (AcquireLease, CreateLane, StartWorker, SendToLane, StopWorker, FinishLane)
+
+
+class StartPublication(_Strict):
+    """公開の担当の起動。outboxに積まず、周期ごとに`publication_rules.ops`が状態から決める。  pyfltr: allow-comment"""
+
+    kind: Literal["start_publication"] = "start_publication"
+    key: str
+    pub_uid: str
+
+
+class StopSession(_Strict):
+    """検収を終えた公開の担当の停止。止める会話は`LoopState.stopping`が持つ。  pyfltr: allow-comment"""
+
+    kind: Literal["stop_session"] = "stop_session"
+    session_id: str
+
+
+PublicationOp = StartPublication | StopSession
 
 
 class RunStarted(_Strict):
+    # S2〜S3の記録が持つ、撤去した欄（観測だけの起動の印）。読み捨てて同じ記録を読み続ける。  # pyfltr: allow-comment
+    _REMOVED: ClassVar[frozenset[str]] = frozenset({"selection"})
     kind: Literal["run_started"] = "run_started"
     scheduler_id: str
     pid: int
     version: str
-    selection: bool = False
+    restarted_from: str | None = pydantic.Field(default=None, description="配布物の世代の変化で起動し直した時の前の世代")
+    generation: str = pydantic.Field(default="", description="このプロセスが読み込んだ配布物の世代（コードと依存）")
+
+    @pydantic.model_validator(mode="before")
+    @classmethod
+    def _drop_removed(cls, data: Any) -> Any:
+        if isinstance(data, dict) and cls._REMOVED & data.keys():
+            return {key: value for key, value in data.items() if key not in cls._REMOVED}
+        return data
 
 
 class Observed(_Strict):
@@ -603,11 +815,46 @@ class LaneReported(_Strict):
     facts: ReportFacts
 
 
+class LaneReleased(_Strict):
+    """保持したレーンの所有登録が消えた（ユーザーが回収した）。番号の予約を解く。  pyfltr: allow-comment"""
+
+    kind: Literal["lane_released"] = "lane_released"
+    lane_id: str
+    uid: str
+
+
 class LaneSessionEnded(_Strict):
     kind: Literal["lane_session"] = "lane_session"
-    lane_id: str
+    lane_id: str | None = pydantic.Field(
+        description="読んだ時点で担当として記録したレーン。Noneは起動の結果の記録前に終わった担当（記録まで持つ）"
+    )
     session_id: str
     terminal: bool
+    ended_at: float = 0
+
+
+class LaneOpFinished(_Strict):
+    """レーンの操作の結果。  pyfltr: allow-comment
+
+    goneは担当が消えていた、unconfirmedは配送か起動の成否が確定しない、refusedは起動を受け付けなかったと記録で
+    確かめた（同じ要求は二度と通らないので、次は新しい要求にする）、pendingは起動中の記録があり次の周期で照会し直す
+    ことを表す。
+    """
+
+    kind: Literal["lane_op"] = "lane_op"
+    lane_id: str
+    lane_uid: str
+    generation: int
+    op: str
+    subject: str = pydantic.Field(
+        default="", description="操作の対象（配送ID、引き継ぎの前任）。結果を出した操作が今の操作と同じかの照合に使う"
+    )
+    outcome: Literal["ok", "failed", "gone", "unconfirmed", "refused", "pending"]
+    detail: str = ""
+    resources: LaneResources | None = pydantic.Field(
+        default=None,
+        description="操作の後にあったこのレーンの所有登録。相と世代の判定と別に、資源の無いレーンへ記録する",
+    )
 
 
 class JudgmentFinished(_Strict):
@@ -616,6 +863,54 @@ class JudgmentFinished(_Strict):
     outcome: Literal["ok", "invalid", "failed", "timeout"]
     result: Json | None = None
     detail: str = ""
+
+
+class PublicationCheck(_Strict):
+    verdict: Literal["ok", "pending", "failed"]
+    detail: str
+    tip: str | None = pydantic.Field(default=None, description="CIを確かめた公開先の先端")
+    stage: PublicationStage | None = pydantic.Field(
+        default=None, description="failedは落ちた工程（push・ci・release）、pendingは待つ工程（push: 到達未確認、ci: CI待ち）"
+    )
+    reflect: PublishGoal | None = pydantic.Field(
+        default=None,
+        description="公開・便はokの時、このホストの登録checkoutが追跡するrefならCIを通った先端（反映の目標）。"
+        "反映は、反映先が届いた後続の検収済みの目標（繰り上げ先）",
+    )
+
+
+class PublicationObserved(_Strict):
+    """公開の担当と公開先の実物の観測。遷移は望む状態と照合して差分を1つだけ積む。  pyfltr: allow-comment"""
+
+    kind: Literal["publication_observed"] = "publication_observed"
+    key: str
+    pub_uid: str
+    session: Literal["running", "ended", "absent", "refused", "unknown"]
+    session_id: str | None = None
+    detail: str = pydantic.Field(default="", description="起動の記録の診断（refused・unknownの時）")
+    check: PublicationCheck | None = pydantic.Field(default=None, description="検収中の公開先の先端とCIの照合")
+
+
+class PublicationOpFinished(_Strict):
+    """公開の操作の結果。今の`publication_rules.ops`に同じ操作がある時だけ畳み込む。  pyfltr: allow-comment"""
+
+    kind: Literal["publication_op"] = "publication_op"
+    op: Literal["start_publication", "stop_session"]
+    key: str = ""
+    pub_uid: str = ""
+    session_id: str = ""
+    outcome: Literal["ok", "refused", "unconfirmed", "failed"] = pydantic.Field(
+        description="ok: 成功。refused: 起動の失敗が記録で確定した。unconfirmed: 起動の成否が確定しない。failed: 停止の失敗"
+    )
+    detail: str = ""
+
+
+class CapacityObserved(_Strict):
+    """容量の窓を評価する時点の、スケジューラーの外の観測。  pyfltr: allow-comment"""
+
+    kind: Literal["capacity"] = "capacity"
+    cpu_pressure: float | None
+    usage_headroom: float | None
 
 
 class ClockTick(_Strict):
@@ -641,7 +936,12 @@ EventBody = Annotated[
     | Observed
     | RequestReceived
     | LaneReported
+    | LaneReleased
     | LaneSessionEnded
+    | PublicationObserved
+    | PublicationOpFinished
+    | CapacityObserved
+    | LaneOpFinished
     | JudgmentFinished
     | ClockTick
     | EffectStarted
@@ -671,14 +971,30 @@ class LoopState(_Strict):
     notices: dict[str, Item] = {}
     launched_merges: tuple[str, ...] = ()
     escalations: dict[str, EscalationLine] = {}
+    waiting_responses: dict[str, WaitingResponse] = {}
     recent_decisions: tuple[DecisionLine, ...] = ()
-    closed_lanes: tuple[ClosedLane, ...] = ()
+    closed_lanes: tuple[ClosedLane, ...] = pydantic.Field(default=(), description="報告に出す直近の履歴")
+    retained: dict[str, RetainedLane] = pydantic.Field(default={}, description="資源を残したレーン（lane_id→予約）")
+    selection_hold: str | None = pydantic.Field(default=None, description="選定を保留している理由")
+    publications: dict[str, Publication] = {}
+    closed_publications: tuple[ClosedPublication, ...] = ()
+    publication_failures: dict[str, int] = pydantic.Field(
+        default={}, description="公開の失敗の累計（`<鍵>|<目標>|<工程>`→回数）。uidをまたいで再試行の上限に使う"
+    )
+    reflect_goals: dict[str, PublishGoal] = pydantic.Field(
+        default={}, description="検収した公開のうち、反映の証拠がまだ届いていない最新の目標（対象→目標）"
+    )
+    stopping: tuple[str, ...] = pydantic.Field(default=(), description="止めて終了を確かめる公開の担当の会話")
+    held_ends: dict[str, LaneSessionEnded] = pydantic.Field(
+        default={}, description="起動の結果を記録する前に読んだ担当の終了（会話ID→終了）。起動の記録で照合する"
+    )
+    conflicts_at: tuple[float, ...] = pydantic.Field(default=(), description="blocker.kindがconflictの報告の時刻（容量の窓）")
     outbox: dict[str, Effect] = {}
     inflight: dict[str, Effect] = {}
     started_at: float = 0
     last_report_at: float = 0
     last_select_at: float = 0
-    next_lane: int = 1
 
     def free(self) -> int:
-        return max(0, self.capacity.limit() - len(self.lanes))
+        numbers = LANE_NUMBERS - len(self.lanes.keys() | self.retained.keys())
+        return max(0, min(self.capacity.limit() - len(self.lanes), numbers))

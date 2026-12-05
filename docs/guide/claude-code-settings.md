@@ -45,7 +45,7 @@ Remote Control、Chrome連携、computer useは併用できず、Code Modeの会
 Code Modeを使うかは共有設定`claude_code_mode`（`atk config set claude_code_mode false`など）で切り替える。
 変えた値は次の起動から反映される。
 
-- `opus`・`sonnet`・`fable`などのラッパーと巡回の統括は、起動のたびに設定の値を渡すため、どのホストで変えても次の起動から反映される。
+- `opus`・`sonnet`・`fable`などのラッパーは、起動のたびに設定の値を渡すため、どのホストで変えても次の起動から反映される。
   Code Modeで始めた会話は、`claude_code_mode`が`true`の間にラッパーの`--resume`で再開する。
 - 素の`claude`は`~/.claude/settings.json`の`env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`に従う。
   同じホストで変えた場合は、変えた時点でこの値も書き換わり、次の起動から反映される。

@@ -23,7 +23,6 @@ def _repository(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> path
     repository = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git", commit_message="初期履歴")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/repo": {"edit": "allow"}}')
     monkeypatch.setenv("AGENT_TOOLKIT_LOOP_JUDGMENT", _JUDGMENT)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     return repository
 
 

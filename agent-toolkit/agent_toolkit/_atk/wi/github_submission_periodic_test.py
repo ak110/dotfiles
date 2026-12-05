@@ -6,7 +6,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.wi import alerts, entries, frontmatter, process_loop_alerts, process_loop_env
+from agent_toolkit._atk.wi import alerts, entries, frontmatter, process_loop_alerts
 from agent_toolkit._atk.wi.alerts_test import _forge_responses, _prepare_alert_cli, _saved_awis_by_heading
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository
@@ -24,9 +24,7 @@ def _invoke_alert_cli(repo: pathlib.Path, *, periodic: bool = False) -> int:
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
-def test_periodic_alert_cli_respects_settings_interval_and_stop(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
+def test_periodic_alert_cli_respects_settings_and_interval(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     repo, notes = _prepare_alert_cli(monkeypatch, tmp_path, mock_notes=False)
     remote = tmp_path / "notes.git"
     _init_notes_with_origin(notes, remote)
@@ -35,8 +33,6 @@ def test_periodic_alert_cli_respects_settings_interval_and_stop(
     monkeypatch.setattr(state_paths, "state_dir", lambda: state)
     clock = SimpleNamespace(value=10000)
     monkeypatch.setattr(process_loop_alerts, "time", SimpleNamespace(time=lambda: clock.value))
-    monkeypatch.delenv(process_loop_env.NO_ALERTS_ENV, raising=False)
-    monkeypatch.delenv(process_loop_env.ALERT_INTERVAL_ENV, raising=False)
     settings: dict[str, dict] = {}
     monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: settings)
 
@@ -72,16 +68,12 @@ def test_periodic_alert_cli_respects_settings_interval_and_stop(
     _forge_responses(monkeypatch, response, calls)
     assert _invoke_alert_cli(repo, periodic=True) == 0
     assert not calls
-    settings[repo_id] = {"github_issues": True}
-    monkeypatch.setenv(process_loop_env.NO_ALERTS_ENV, "1")
-    assert _invoke_alert_cli(repo, periodic=True) == 0
-    assert not calls
     assert not state.exists()
     assert _invoke_alert_cli(repo) == 0
     assert [command[:3] for command in calls] == [["gh", "run", "list"]]
     calls.clear()
 
-    monkeypatch.setenv(process_loop_env.NO_ALERTS_ENV, "0")
+    settings[repo_id] = {"github_issues": True}
     assert _invoke_alert_cli(repo, periodic=True) == 0
     assert len(calls) == 4
     assert alerts.existing_github_sources(notes, repo_id, entry_type="awi") == {f"https://{repo_id}/issues/7"}
@@ -91,8 +83,7 @@ def test_periodic_alert_cli_respects_settings_interval_and_stop(
     clock.value += 1
     assert _invoke_alert_cli(repo, periodic=True) == 0
     assert len(calls) == 8
-    monkeypatch.setenv(process_loop_env.ALERT_INTERVAL_ENV, "5")
-    clock.value += 5
+    clock.value += 1800
     assert _invoke_alert_cli(repo, periodic=True) == 0
     assert len(calls) == 12
     (record,) = state.glob("wi-periodic-alerts-*.time")
@@ -103,18 +94,11 @@ def test_periodic_alert_cli_respects_settings_interval_and_stop(
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == git_repository.git_output(remote, "rev-parse", "main")
 
 
-@pytest.mark.parametrize(("interval", "due"), [(None, 1800), ("3600", 3600)])
-def test_periodic_gitlab_schedule_is_submitted_once(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, interval: str | None, due: int
-) -> None:
+def test_periodic_gitlab_schedule_is_submitted_once(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     repo, notes = _prepare_alert_cli(monkeypatch, tmp_path, forge="gitlab")
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     clock = SimpleNamespace(value=10000)
     monkeypatch.setattr(process_loop_alerts, "time", SimpleNamespace(time=lambda: clock.value))
-    if interval is None:
-        monkeypatch.delenv(process_loop_env.ALERT_INTERVAL_ENV, raising=False)
-    else:
-        monkeypatch.setenv(process_loop_env.ALERT_INTERVAL_ENV, interval)
     schedule_list = "projects/owner%2Frepo/pipeline_schedules?per_page=100"
 
     def response(command: list[str]) -> object:
@@ -127,10 +111,7 @@ def test_periodic_gitlab_schedule_is_submitted_once(
 
     calls: list[list[str]] = []
     _forge_responses(monkeypatch, response, calls)
-    monkeypatch.setenv(process_loop_env.NO_ALERTS_ENV, "1")
-    assert _invoke_alert_cli(repo, periodic=True) == 0
-    assert not calls
-    monkeypatch.setenv(process_loop_env.NO_ALERTS_ENV, "0")
+    due = process_loop_alerts.PERIODIC_INTERVAL_SECONDS
     for elapsed, expected_checks in [(0, 1), (due - 1, 1), (1, 2)]:
         clock.value += elapsed
         assert _invoke_alert_cli(repo, periodic=True) == 0
@@ -164,7 +145,6 @@ def test_periodic_import_refreshes_and_publishes_shared_queue(monkeypatch: pytes
     git_repository.run_git(other, "push")
     assert alerts.existing_github_sources(notes, repo_id) == set()
     monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {repo_id: {"github_issues": True}})
-    monkeypatch.delenv(process_loop_env.NO_ALERTS_ENV, raising=False)
 
     def response(command: list[str]) -> object:
         if command[:3] == ["gh", "run", "list"]:

@@ -2,14 +2,15 @@
 name: process-wi
 argument-hint: "[single-lane|all-repos]"
 description: >
-  ユーザー・`atk run-skill`・`atk wi process-loop`が`process-wi [single-lane|all-repos]`を名指しした時に、
+  ユーザーか`atk run-skill`が`process-wi [single-lane|all-repos]`を名指しした時に、
   対象リポジトリのAWIを選定から実装・レビュー・公開まで自律で進める。レーン担当として起動された時も使う。
 ---
 
 # AWIの処理
 
 このスキルは、対象リポジトリのAWIを自律モードで選定・実装・実行レビュー・統合・公開まで進め、ユーザーにしか決められない事項だけをユーザーへ渡す。
-手動の入口は`/atk-mode process-wi [single-lane|all-repos] [追加指示]`で、継続して処理する時はprocess-loopの統括が配分と進行を担う。
+手動の入口は`/atk-mode process-wi [single-lane|all-repos] [追加指示]`である。
+継続して処理する時は常駐スケジューラー（`atk wi process-loop run`）が選定と配分を担い、起動したレーン担当は`exec`の役割文書と本書のレーン工程に従う。
 メインの責任と担当の境界は`agent-toolkit:atk-mode/SKILL.md`の「入口ごとの役割」に従う。
 CLIの引数・入力ファイルの書式・出力の欄は文書に写さない。
 `atk <コマンド> --help`、入力検査のエラーが示す次の操作、雛形の出力に従う。
@@ -39,11 +40,11 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
 ## 用語
 
 - **処理対象WI**: メインが選定で確定し、選定原本に載せたAWIの集合。
-  ユーザーの明示の追加、明示された目標から具体化した作業、常駐中に取り込んだWIを含む。
+  ユーザーの明示の追加と、明示された目標から具体化した作業を含む。
 - **レーン担当**: 専用ブランチとworktreeで、計画、実装、レビュー指摘の修正、統合までを同じスレッドで担う担当。
   担当の種別と操作区分は`agent-toolkit:delegate/references/exec-lane-contract.md`で決まる。
 - **主作業ツリー**: マージ先のブランチを追跡する作業ツリー。
-  process-loopとall-reposでは、統括が対象リポジトリと系統ごとに準備した作業ツリー（`worktree-`で始まるブランチ）を指す。
+  all-reposでは、統括が対象リポジトリと系統ごとに準備した作業ツリー（`worktree-`で始まるブランチ）を指す。
 - **公開担当**: push、CI、検証の失敗の修正、公開後の操作、延期adoptを担う委譲先。
 
 ## 不変条件

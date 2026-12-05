@@ -35,12 +35,11 @@ def append_stop_log(session_id: str, decision: str, context: dict, *, max_bytes:
 
 
 def parse_stop_session(raw_stdin: str, approve: collections.abc.Callable[[], None]) -> tuple[str, dict] | None:
-    """Stop系hook共通の前段処理。ペイロード解析とsession_id検証を行う。
+    """Stop系hook共通の前段処理。ペイロード解析とsession_id検証を行う。  pyfltr: allow-comment
 
     JSON解析失敗またはsession_id欠落時は`approve`を呼び出したうえで`None`を返す。
     正常時は`(session_id, payload)`を返す。`stop_hook_active`判定・環境変数判定等の
-    後続分岐は呼び出し側ごとに判定順序（`busy_loop_guard.py`は環境変数判定を
-    `stop_hook_active`より先に行う等）が異なるため、本関数には含めず呼び出し側へ委ねる。
+    後続分岐は呼び出し側ごとに判定順序が異なるため、本関数には含めず呼び出し側へ委ねる。
     """
     try:
         payload = json.loads(raw_stdin)

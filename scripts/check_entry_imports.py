@@ -192,9 +192,6 @@ _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
     ("agent_toolkit._agents_server.service_generations", "agent_toolkit._common.service_load"): (
         "退役と終了済み世代の記録の回収（retire・forget_exited）だけが使い、どちらも管理サービス側から呼ぶ"
     ),
-    ("agent_toolkit._common.session_state", "agent_toolkit._common.session_activity"): (
-        "sweep_stale_statesだけが使う。起動部分のprocess_loop_published_rootが使うread_stateは使わない"
-    ),
 }
 
 

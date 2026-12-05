@@ -4,7 +4,6 @@ import argparse
 import math
 import os
 import pathlib
-import re
 import subprocess
 import sys
 import time
@@ -35,30 +34,6 @@ def _run_start(state: dict) -> float | None:
     ):
         return float(value)
     return None
-
-
-def due_notice(session_id: str, now: float) -> str:
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", session_id) or delegated_session.is_delegated(os.environ):
-        return ""
-    state = session_state.read_state(session_id)
-    if (started := _run_start(state)) is None:
-        return ""
-    try:
-        minutes, argv = _settings()
-    except OSError, ValueError:
-        return "進捗報告の端末設定を取得できない。報告間隔と送信操作を`atk config get <キー>`で確認する。"
-    if not argv:
-        return ""
-    saved = state.get(_SUCCESS_KEY)
-    sent = saved.get("sent_at") if isinstance(saved, dict) and saved.get("started_at") == started else None
-    last = float(sent) if isinstance(sent, (float, int)) and not isinstance(sent, bool) and math.isfinite(sent) else started
-    elapsed = now - last
-    if elapsed < minutes * 60:
-        return ""
-    return (
-        f"進捗報告の起点から{int(elapsed // 60)}分経過した。完了・残り・遅れへの対処を記したMarkdownを"
-        f"作成し、`{_OPERATION} --session-id {session_id} --body-file <本文の絶対パス>`で送る。"
-    )
 
 
 def send_report(session_id: str, body: str) -> int:

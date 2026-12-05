@@ -30,8 +30,7 @@ from agent_toolkit._agents_server import claude, claude_settings, codex, manager
 from agent_toolkit._common import task_documents
 from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
 from agent_toolkit._testing.pretooluse_support import run_hook_with_notice_details
-from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
-from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run
+from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run, set_orchestrate_environment
 
 __all__ = ["_engine_env"]
 

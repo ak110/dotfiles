@@ -8,16 +8,13 @@ import time
 import pytest
 
 from agent_toolkit._agents_server import service_transport
-from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import (
     delegated_session,
-    plugin_environment,
     plugin_root_leases,
     runtime_environment,
     service_distribution,
     state_paths,
 )
-from agent_toolkit._common.next_action import ActionableError
 
 
 @pytest.mark.parametrize("changed", ["agent_toolkit/service.py", "scripts/launch.py", "skills/role.subagent.md"])
@@ -167,70 +164,6 @@ def _distribution(root: pathlib.Path) -> pathlib.Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(name, encoding="utf-8")
     return root
-
-
-def test_process_loop_reconnect_uses_new_approved_distribution(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
-    old = _distribution(tmp_path / "old")
-    new = _distribution(tmp_path / "new")
-    dev = _distribution(tmp_path / "dev")
-    environment = {"AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": "parent"}
-    directory = service_distribution.normal_namespace(runtime_environment.CallerContext(environment, tmp_path))
-    directory.mkdir(parents=True)
-    service_distribution.publish(directory, service_distribution.identity(old))
-    service_distribution.prepare_process_loop_mcp_environment(environment, tmp_path, root=old)
-    assert environment[service_distribution.PROCESS_LOOP_MCP_ROOT_ENV] == str(old)
-    active_parent = {**environment, "CLAUDE_CODE_SESSION_ID": "parent"}
-    assert service_distribution.process_loop_published_root(dev, active_parent, tmp_path) == old
-    registry = GenerationRegistry(directory)
-    registry.reserve("current", new, "2.320.0")
-    registry.publish("current", endpoint="current-endpoint", process="1:start")
-    service_distribution.publish(directory, service_distribution.identity(new))
-
-    cache = new / plugin_environment.LAUNCH_UV_CACHE
-    cache.mkdir()
-    cached_file = cache / "CACHEDIR.TAG"
-    cached_file.write_text("起動時に作られたキャッシュ", encoding="utf-8")
-    assert service_distribution.process_loop_published_root(dev, active_parent, tmp_path) == new
-    cached_file.write_text("起動で更新されたキャッシュ", encoding="utf-8")
-    assert service_distribution.process_loop_published_root(dev, active_parent, tmp_path) == new
-    shutil.rmtree(cache)
-    assert service_distribution.process_loop_published_root(dev, active_parent, tmp_path) == new
-    (new / "scripts" / "launch.py").write_text("公開後の書き換え", encoding="utf-8")
-    with pytest.raises(ActionableError, match="公開済みの配布物を確認できません"):
-        service_distribution.process_loop_published_root(dev, active_parent, tmp_path)
-
-
-@pytest.mark.parametrize(
-    "override",
-    [
-        {"CLAUDE_CODE_SESSION_ID": "different-parent"},
-        {"CLAUDE_CODE_SESSION_ID": "", "CODEX_THREAD_ID": "parent"},
-        {"AGENT_TOOLKIT_PROCESS_LOOP_SESSION": ""},
-        {service_distribution.SCOPE_ENV: "test-isolation"},
-        {service_distribution.UPDATE_ENV: "1"},
-    ],
-)
-def test_published_root_hint_does_not_join_another_context(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    override: dict[str, str],
-) -> None:
-    old = _distribution(tmp_path / "approved")
-    dev = _distribution(tmp_path / "development")
-    environment = {
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": "parent",
-        "CLAUDE_CODE_SESSION_ID": "parent",
-        service_distribution.PROCESS_LOOP_MCP_ROOT_ENV: str(old),
-        **override,
-    }
-    state_access = pytest.fail
-    monkeypatch.setattr(state_paths, "state_dir", lambda: state_access("通常領域の照合を始めた"))
-    assert service_distribution.process_loop_published_root(dev, environment, tmp_path) == dev
 
 
 def test_namespace_rechecks_after_coarse_timestamp_settles(tmp_path, monkeypatch):

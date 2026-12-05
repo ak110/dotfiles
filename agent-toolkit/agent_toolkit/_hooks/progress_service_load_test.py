@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -10,34 +11,20 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import service_load
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_load import Counters, Recorder
-from agent_toolkit._atk.wi import process_loop_schedule
-from agent_toolkit._common import progress_service_load, session_state
+from agent_toolkit._common import progress_service_load
 from agent_toolkit._common import service_load as projection
-from agent_toolkit._hooks import progress_self_check
 
 if TYPE_CHECKING:
     import pathlib
 
 _INTERVAL = projection.INTERVAL_SECONDS
 _EPOCH = 1_800_000_000
-_SESSION = "service-load-test"
 
 
 def _publish(directory: pathlib.Path, generation: str, pid: str) -> None:
     registry = GenerationRegistry(directory)
     registry.reserve(generation, directory, "2.0.0")
     registry.publish(generation, endpoint="test", process=pid)
-
-
-def _process_loop(monkeypatch: pytest.MonkeyPatch, directory: pathlib.Path) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(directory))
-    monkeypatch.setenv("LOCALAPPDATA", str(directory))
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", _SESSION)
-    monkeypatch.setenv("CODEX_THREAD_ID", _SESSION)
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _SESSION)
-    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
 
 
 async def _window(recorder: Recorder, *, start: int = 0, active: int = 0, events: int = 0) -> None:
@@ -65,19 +52,13 @@ async def _window(recorder: Recorder, *, start: int = 0, active: int = 0, events
         (Counters(8, "linux_syscalls", 305, 204, 8700, 4500), 0, "unmeasured"),
     ],
 )
-async def test_interval_from_service_to_both_checks(tmp_path, monkeypatch, capsys, final, events, expected):
-    _process_loop(monkeypatch, tmp_path)
+async def test_interval_measurement(tmp_path, final, events, expected):
     directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
-    monkeypatch.setattr(progress_self_check, "_new_wi_text", lambda *_args, **_kwargs: ("既存のWI経路", "", None))
-    monkeypatch.setattr(progress_self_check, "_orphan_worktree_notice", lambda *_args: "既存のworktree経路")
-    monkeypatch.setattr(progress_service_load.service_distribution, "normal_namespace", lambda _caller: directory)
     _publish(directory, "generated", "100:123")
     supplied = iter([Counters(10, "linux_syscalls", 300, 200, 8000, 4000), final])
     recorder = Recorder(directory, "generated", "100:123", counters=supplied.__next__)
     now = _EPOCH + _INTERVAL
-    payload = {"session_id": _SESSION}
 
-    assert progress_self_check.claim_notice(payload, now=now - progress_self_check.SELF_CHECK_INTERVAL_SECONDS) is None
     await _window(recorder, active=3, events=events)
     observed, snapshot = projection.read_current(directory, now=now)
     assert observed == expected
@@ -87,19 +68,6 @@ async def test_interval_from_service_to_both_checks(tmp_path, monkeypatch, capsy
     assert (row.active_agents_peak, row.events, row.elapsed_seconds) == (3, events, _INTERVAL)
     if expected in ("normal", "quiet"):
         assert (row.cpu_seconds, row.read_count, row.write_count, row.read_bytes, row.write_bytes) == (2, 5, 4, 700, 500)
-
-    monkeypatch.setattr(progress_service_load.time, "time", lambda: now)
-    if expected == "quiet_excessive":
-        assert process_loop_schedule.wait_for_signal(0) == 0
-        wake = capsys.readouterr().out
-        assert "0イベントで過大" in wake
-        assert "世代 generated、起動 100:123" in wake
-    notice = progress_self_check.claim_notice(payload, now=now)
-    assert notice
-    assert "既存のWI経路" in notice and "既存のworktree経路" in notice
-    assert ("agents_serverの負荷が注意線を超えた" in notice) == (expected == "excessive")
-    assert process_loop_schedule.wait_for_signal(0) == process_loop_schedule.WAIT_TIMEOUT_EXIT
-    assert not progress_self_check.claim_service_load_notice(_SESSION, now=now, directory=directory)
 
 
 @pytest.mark.asyncio
@@ -170,20 +138,6 @@ def test_old_or_invalid_state_does_not_create_files(tmp_path):
     assert projection.read_current(tmp_path, now=_EPOCH) == ("unmeasured", None)
 
 
-@pytest.mark.asyncio
-async def test_only_the_process_loop_session_claims_excessive_load(tmp_path, monkeypatch):
-    _process_loop(monkeypatch, tmp_path)
-    _publish(tmp_path, "gen", "101:123")
-    counters = iter(Counters(cpu, "linux_syscalls", 10, 10, 10, 10) for cpu in (0, 50))
-    await _window(Recorder(tmp_path, "gen", "101:123", counters=counters.__next__))
-    now = _EPOCH + _INTERVAL
-    assert not progress_self_check.claim_service_load_notice("nested", now=now, directory=tmp_path)
-    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner")
-    assert not progress_self_check.claim_service_load_notice(_SESSION, now=now, directory=tmp_path)
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION")
-    assert progress_self_check.claim_service_load_notice(_SESSION, now=now, directory=tmp_path)
-
-
 @pytest.mark.parametrize(
     ("platform", "expected"),
     [
@@ -200,27 +154,13 @@ def test_process_counter_units(monkeypatch, platform, expected):
     assert service_load.read_counters() == expected
 
 
-@pytest.mark.asyncio
-async def test_older_excessive_window_is_not_lost_when_latest_is_normal(tmp_path, monkeypatch):
-    _process_loop(monkeypatch, tmp_path)
-    _publish(tmp_path, "gen", "101:123")
-    counters = iter(Counters(cpu, "linux_syscalls", 10, 10, 10, 10) for cpu in (0, 50, 51))
-    recorder = Recorder(tmp_path, "gen", "101:123", counters=counters.__next__)
-
-    await _window(recorder)
-    await _window(recorder, start=_INTERVAL)
-    now = _EPOCH + 2 * _INTERVAL
-    assert projection.read_current(tmp_path, now=now)[0] == "quiet"
-    assert "0イベントで過大" in progress_self_check.claim_service_load_notice(_SESSION, now=now, directory=tmp_path)
-    assert not progress_self_check.claim_service_load_notice(_SESSION, now=now, directory=tmp_path)
-
-
-@pytest.mark.parametrize("size", [0, 1, 9])
-def test_notice_groups_new_windows_and_readonly_details_match_claim(tmp_path, monkeypatch, capsys, size):
-    _process_loop(monkeypatch, tmp_path)
+@pytest.mark.parametrize("size", [1, 9])
+def test_readonly_details_report_the_requested_windows(tmp_path, monkeypatch, capsys, size):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
     monkeypatch.setattr(progress_service_load.service_distribution, "normal_namespace", lambda _caller: directory)
-    monkeypatch.setattr(progress_service_load.time, "time", lambda: _EPOCH)
+    monkeypatch.setattr(time, "time", lambda: _EPOCH)
     _publish(directory, "example-generation", "100:123")
     # 18:42の実通知は区間4〜9。通知に必要な計測値だけを再現する。  # pyfltr: allow-comment
     observed = (
@@ -252,31 +192,6 @@ def test_notice_groups_new_windows_and_readonly_details_match_claim(tmp_path, mo
     ]
     sample = projection.Snapshot(schema_version=1, generation="example-generation", process="100:123", windows=windows)
     (directory / ("example-generation" + projection.FILE_SUFFIX)).write_text(sample.model_dump_json(), encoding="utf-8")
-    monkeypatch.setattr(progress_self_check, "_new_wi_text", lambda *_args, **_kwargs: ("新着の内容", "", None))
-    monkeypatch.setattr(progress_self_check, "_orphan_worktree_notice", lambda *_args: "")
-    payload = {"session_id": _SESSION}
-    assert progress_self_check.claim_notice(payload, now=_EPOCH - progress_self_check.SELF_CHECK_INTERVAL_SECONDS) is None
-    notice = progress_self_check.claim_notice(payload, now=_EPOCH)
-    assert notice is not None
-    if not size:
-        assert "agents_serverの負荷" not in notice
-        assert process_loop_schedule.wait_for_signal(0) == process_loop_schedule.WAIT_TIMEOUT_EXIT
-        return
-    load = notice.split("agents_serverの負荷が注意線を超えた: ", 1)[1]
-    assert len(load.split("点検の材料とし", 1)[0]) <= 420
-    assert "新着の内容" in notice
-    assert f"注意線を超えた: {size}件" in notice
-    assert notice.count("代表: 区間") == 1
-    assert f"代表: 区間{size + 3}" in notice
-    assert "注意線超過: I/O回数" in notice
-    assert process_loop_schedule.wait_for_signal(0) == process_loop_schedule.WAIT_TIMEOUT_EXIT
-    session_state.update_state(_SESSION, lambda state: {k: v for k, v in state.items() if k != "progress_service_load"})
-    assert process_loop_schedule.wait_for_signal(0) == 0
-    wake = capsys.readouterr().out
-    assert f"注意線を超えた: {size}件" in wake and wake.count("代表: 区間") == 1
-    assert process_loop_schedule.wait_for_signal(0) == process_loop_schedule.WAIT_TIMEOUT_EXIT
-
-    before = session_state.read_state(_SESSION)
     args = [
         "run-script",
         "progress-check-detail",
@@ -320,4 +235,3 @@ def test_notice_groups_new_windows_and_readonly_details_match_claim(tmp_path, mo
         atk.main(args, home=tmp_path)
     result = json.loads(capsys.readouterr().out)["service_load"]
     assert result["count"] is None and result["windows"] == []
-    assert session_state.read_state(_SESSION) == before

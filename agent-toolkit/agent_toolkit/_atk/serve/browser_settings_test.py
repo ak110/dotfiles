@@ -193,7 +193,6 @@ async def test_stage_models_are_listed_top_down_before_model_options(screen_harn
     models = page.locator("#settings-group-models")
     await playwright.async_api.expect(models.locator('[data-setting="write_model"]')).to_be_visible()
     assert await models.locator("[data-setting]").evaluate_all("rows => rows.map(row => row.dataset.setting)") == [
-        "cli_model",
         "orchestrate_model",
         "execute_model",
         "review_model",
@@ -383,8 +382,9 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     await order.select_option("claude-primary")
     execute_row = engine_order.locator('tr[data-engine-order-key="execute_model"]')
     after = execute_row.locator("td")
-    current = config_settings.MODEL_DEFAULTS["execute_model"].split(",")
-    expected = [entry.split(":", 1)[0] for entry in reversed(current)]
+    expected = config_settings.ENGINE_ORDERS["claude-primary"]["execute_model"]
+    current = tuple(entry.split(":", 1)[0] for entry in config_settings.MODEL_DEFAULTS["execute_model"].split(","))
+    assert expected != current
     await playwright.async_api.expect(after).to_contain_text(" → ".join(expected))
     await playwright.async_api.expect(after).to_have_class("engine-order-changed")
     await playwright.async_api.expect(after.get_by_text("変更あり", exact=True)).to_be_visible()

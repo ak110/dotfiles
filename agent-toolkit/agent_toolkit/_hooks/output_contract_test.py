@@ -98,12 +98,7 @@ def _build_fixture(
     elif fixture_name == "stop":
         payload["background_tasks"] = []
         payload["transcript_path"] = str(_write_transcript(tmp_path, _FINISHED_TURN_ENTRIES))
-        for name in (
-            "AGENT_TOOLKIT_DELEGATED_SESSION",
-            "AGENT_TOOLKIT_PROCESS_LOOP_SESSION",
-            "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID",
-        ):
-            env.pop(name, None)
+        env.pop("AGENT_TOOLKIT_DELEGATED_SESSION", None)
     elif fixture_name == "subagent_stop_advisor":
         payload["last_assistant_message"] = ""
     elif fixture_name == "user_prompt_submit":

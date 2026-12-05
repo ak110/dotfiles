@@ -8,7 +8,6 @@ lazy import json
 lazy from collections.abc import Callable, Generator, Iterator, Sequence
 
 lazy from agent_toolkit._common import message_format as _common_message_format
-lazy from agent_toolkit._common.output_policy import rules
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._hooks import message_format as _message_format
 
@@ -159,15 +158,6 @@ def release_delivery_reservations(response: dict) -> None:
             _delivery_candidates.remove(receipt)
 
 
-_WI_SNAPSHOT_FIELD = "new_wi_notice_snapshot"
-
-
-class NewWiDelta(NamedTuple):
-    example: str | None
-    show_details: bool
-    snapshot: str | None
-
-
 def snapshot_names(previous: object) -> set[str]:
     if not isinstance(previous, list) or not previous or not isinstance(previous[-1], str):
         return set()
@@ -176,22 +166,6 @@ def snapshot_names(previous: object) -> set[str]:
     except json.JSONDecodeError:
         return set()
     return {item for item in identities if isinstance(item, str)} if isinstance(identities, list) else set()
-
-
-def new_wi_delta(state: dict, recipient: str, names: Sequence[str], *, confirmed: bool) -> NewWiDelta:
-    if not confirmed or not rules()["suppress_repeats"]:
-        return NewWiDelta(names[0] if names else None, bool(names), None)
-    saved = state.get(_WI_SNAPSHOT_FIELD)
-    known = snapshot_names(saved.get(recipient)) if isinstance(saved, dict) else set()
-    current = set(names)
-    if current == known:
-        return NewWiDelta(None, False, None)
-    example = next((name for name in names if name not in known), None)
-    return NewWiDelta(example, bool(current), json.dumps(sorted(current), ensure_ascii=False))
-
-
-def stage_new_wi_snapshot(text: str, session_id: str, recipient: str, snapshot: str, *, scoped: bool = False) -> None:
-    stage_delivery(text, session_id, _WI_SNAPSHOT_FIELD, recipient, snapshot, replace=True, merge_snapshot=scoped)
 
 
 def model_context_fields(response: dict) -> Iterator[tuple[dict, str]]:

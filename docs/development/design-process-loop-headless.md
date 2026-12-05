@@ -4,7 +4,6 @@
 
 本書は案2（2026年12月4日にユーザーが採用）の設計で、データ形とモジュール構成を扱う。
 状態機械・判断・画面・認可・観測した不具合への対応は[状態機械と画面](design-process-loop-headless-machine.md)、撤去・実装順・検証・スキルの骨子は[移行と検証](design-process-loop-headless-migration.md)にある。
-実装が統合されるまでは、[会話IDによる識別と中断要求・統括の区切り](design-process-loop-control.md)など既存の記録が現行の仕組みを表す。
 
 ## 目的
 
@@ -42,7 +41,7 @@ LLMは判断が要る4点（選定と優先、検収の合否、エスカレー�
 ## 前提とする並行ユニット
 
 - w1: リリースはreleaseブランチ型の定時便（8:00・12:00・17:00）になり、`release_check`は時刻枠になる。
-- w2: `atk agents wait`の結果は宛先ごとの読み位置を持つ追記型の記録になり、`agents_wait`から`process_loop_schedule`への逆依存は外れる。
+- w2: `atk agents wait`の結果は宛先ごとの読み位置を持つ追記型の記録になる。
 - w3: WIのprocessingは所有sessionと期限を持つリースになり、期限切れで自動解放される。
 
 本設計は、w2の記録を担当のturn終了の入力、w3のリースをWIの所有の唯一の記録として使う。
@@ -73,6 +72,19 @@ w1の便の時刻は、公開の作用を起こす契機の1つとして読む�
   観測、受付、遷移、作用の実行、報告の順に行う。
 - 判断は子プロセスの`atk run-skill`を非同期に起動し、終了と結果ファイルを周期ごとに回収する。
   スケジューラーは判断の完了を待って止まらない。
+- 外部（atkの子、agents_server、Git、GitHub、通知）を呼ぶレーン・公開の操作、作用、観測は、周期が鍵ごとに1つずつ仕事（`jobs.Jobs`）として受け付けるだけで、完了は次の周期で畳み込む。
+  1レーンの長い待ち（担当の終了を待つ`atk agents kill`など）が、他のレーンへの配送や打ち切りの取り込みを止めない。
+  鍵は仕事が終わった後も、周期が結果を畳み込むまで予約する（同じ通知や操作を結果の反映前に受け付け直さない）。
+  準備を終えた資源（所有登録）を記録していないレーンの操作の結果には、その時点の所有登録を相・世代の判定と別に添える。
+  作成中に打ち切ったレーンでも、回収が番号を予約する。
+  登録があれば回収の対象だが、担当の起動は登録の準備の完了（`LaneResources.ready`）を待ち、未完了なら同じ番号の`atk lane create`で準備を再開する。
+  周期のスレッドに残す外部の呼び出しは、受付だけの起動と上限`jobs.CYCLE_CALL_SECONDS`以下の待ちに限り、`cycle_calls_test.py`が源の全呼び出し点から確かめる。
+- 中断の要求で止まる時は、積まれた作用（停止の応答・報告・通知）を全て終えてから`run.lock`を放す。
+  停止の信号と終了の後始末では仕事の受付を閉じ、仕事の中の子を中止の合図（仕事を囲む`process_tree.cancel_scope`）で子孫ごと止め、上限`runner.STOP_JOBS_SECONDS`まで回収を待つ。
+  合図はGitラッパーのgit（公開観測の`fetch`・`ls-remote`など）にも届く。
+  中止できる子はPOSIXでは新しいプロセスグループ、WindowsではJobで起動し、中止ではグループ全体（`killpg`）かJob全体を止めて、空になるまで上限付きで待つ。
+  PIDの走査で所属を判定しないので、起点が先に終わった孫、走査中に入れ替わる孫、リーダースレッドだけが終わった孫も止まる。
+  `setsid`などでグループやJobを離れた子孫は対象外である。
 - 公開後に配布物が更新され、読み込み済みの版と配布物の版が異なったら、開始済みで終了を記録していない作用が無い区切りで`os.execv`により自分を起動し直す。
   状態はファイルにあるので、どの区切りで起動し直しても同じ状態から続く。
 
@@ -106,7 +118,7 @@ EventBody = (
     Observed            # kind="observed" {queue, notices}。前回から変わった時だけ。新着とマージ用AWIの契機は同じ畳み込みで起こす
     | RequestReceived   # kind="request" {request: Request}
     | LaneReported      # kind="lane_report" {lane_id, report: LaneReport}
-    | LaneSessionEnded  # kind="lane_session" {lane_id, session_id, turn_seq, terminal: bool}
+    | LaneSessionEnded  # kind="lane_session" {lane_id（起動の記録前の担当はNone）, session_id, turn_seq, terminal: bool}
     | JudgmentFinished  # kind="judgment" {judgment_id, outcome: "ok"|"invalid"|"failed"|"timeout", result}
     | EffectStarted     # kind="effect_started" {effect: Effect}
     | EffectFinished    # kind="effect_finished" {effect_id, ok: bool, detail: str}
@@ -126,18 +138,26 @@ class LanePhase(StrEnum):
 
 @dataclass(frozen=True)
 class Lane:
-    lane_id: str
+    lane_id: str                    # 表示と所有登録の番号。回収後に再利用する
+    uid: str                        # 作成ごとに一意な不変ID。判断・作用・冪等キーの照合に使う
     repo: str
     wis: tuple[str, ...]
     phase: LanePhase
     phase_since: float
     resume_phase: LanePhase | None  # ESCALATEDから戻る先
     session_id: str | None
-    record_path: str | None         # atk lane createの所有登録
+    session_ended: bool             # 担当の会話が終了した事実。同じ終了の2回目を数えない。後任はlane_opが起動する
+    leased: bool                    # WIのリースを取得した
+    order: Order | None             # 今の相の担当への指示。配送IDは状態から決まり、後任へも同じIDで送る
+    nudge: Order | None             # 今の担当だけへの追い指示（続行・報告の不足）
+    stopped: bool                   # 回収の相で担当の停止を確かめた
+    resources: LaneResources | None # atk lane createの所有登録・worktree・branch。登録を消した後の照合に使う
     attempts: int                   # 同じ相での担当の起動し直しの回数
     last_report: LaneReport | None
     accepted: bool                  # INTEGRATION_REVIEWで検収に合格し統合枠を待つ
-    generation: int                 # 相に入るたびに1増える。レーンへの判断はこの値に結び付き、相が進むと失効する
+    approved_head: str | None       # 統合の検収で承認したHEAD。統合許可に添え、integratedの報告と照合する
+    closing: Outcome | None         # 回収を始めた時の結果種別。回収の再開でも変えない
+    generation: int                 # 相に入るたびに1増える。レーンへの判断と作用はuidとこの値に結び付き、相が進むと失効する
 
 @dataclass(frozen=True)
 class LoopState:
@@ -147,11 +167,12 @@ class LoopState:
     selection_paused: bool
     last_seq: int
     lanes: Mapping[str, Lane]
-    judgments: Mapping[str, PendingJudgment]   # {judgment_id, kind, subject, attempt, started_at, lane_generation}
+    judgments: Mapping[str, PendingJudgment]   # {judgment_id, kind, subject, attempt, started_at, lane, lanes}
     requests: Mapping[str, Request]            # 処置を返していない要求
     publications: Mapping[str, PublicationState]  # リポジトリごとの公開の相
     capacity: Capacity
     launched_merges: tuple[str, ...]           # レーンを作ったマージ用AWI。キューから消えたら外す
+    retained: Mapping[str, RetainedLane]       # 資源を残したレーン。所有登録が消えるまで番号を予約する
     inflight: Mapping[str, Effect]             # 開始して終了を記録していない作用
     last_report_at: float
 ```
@@ -221,9 +242,12 @@ class Report(BaseModel, extra="forbid"):
 | --- | --- |
 | `model.py` | 上の型、`Effect`、`Action`、判断の入出力の型 |
 | `machine.py` | `step(state: LoopState, event: Event) -> Transition`、`due(state: LoopState, now: float, observed: Observation) -> list[EventBody]` |
+| `work.py` | `Work`（遷移が状態を更新し作用を積む文脈）、`summary`・`allowed_actions`など状態から求める値 |
+| `lane_rules.py` | `lane_op(lane: Lane) -> LaneOp \| None`、レーンの操作の結果の遷移 |
 | `store.py` | `Store.append(body: EventBody, key: str) -> Event \| None`、`Store.load() -> LoopState`、`Store.snapshot(state: LoopState) -> None`、`Store.take_requests() -> list[Request]`、`Store.write_response(r: Response) -> None`、`Store.write_report(r: Report) -> None` |
 | `observe.py` | `observe(now: float) -> Observation`。現行の`evaluate`・`observe_repository`・`observe_service_versions`を移す |
-| `effects.py` | `execute(effect: Effect, rt: Runtime) -> EffectOutcome`、`reconcile(effect: Effect, rt: Runtime) -> EffectOutcome \| None` |
+| `effects.py` | `prepare(effect: Effect, store: Store) -> Outcome \| Callable[[], Outcome]`（外部を呼ぶ作用は仕事にする関数を返す）、`reconcile(effect: Effect, store: Store) -> Outcome \| None` |
+| `jobs.py` | `Jobs.submit(key, work, then)`、`Jobs.harvest()`、`Jobs.close(timeout)`。周期の外で外部を呼ぶ仕事の受付、結果の周期での取り込み、停止での中止 |
 | `judgments.py` | `start(kind: JudgmentKind, subject: str, payload: BaseModel, rt: Runtime) -> PendingJudgment`、`collect(p: PendingJudgment) -> JudgmentFinished \| None`。S1で入出力ファイルの`write_input`・`read_input`・`submit`・`read_result`を置いた |
 | `capacity.py` | `next_capacity(prev: Capacity, window: QcdWindow) -> Capacity` |
 | `reports.py` | `build_report(state: LoopState, events: Sequence[Event], now: float, kind: str) -> Report` |

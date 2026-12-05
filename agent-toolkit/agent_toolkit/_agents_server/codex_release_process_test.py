@@ -15,7 +15,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import codex_rpc
-from agent_toolkit._common import process_identity, process_tree, session_registry
+from agent_toolkit._common import process_identity, process_scan, process_tree, session_registry
 from agent_toolkit._testing import codex_app_server_support, late_descendant
 from agent_toolkit._testing.codex_backend_support import _fake_app_server_manager, _wait_terminal
 
@@ -125,7 +125,7 @@ async def test_stop_reclaims_late_descendant_with_short_lived_parent(
             if snapshot_has_child:
                 await asyncio.to_thread(late_descendant.trigger, work)
             # pyfltr: allow-comment 個別のppid照会はWindowsで全PIDのスナップショットを繰り返す。
-            snapshot = subject.process_tree._parent_pids({spawner.pid})
+            snapshot = process_scan._parent_pids({spawner.pid})
             assert spawner.pid in snapshot
             parent_created = spawner.create_time()
             parent_order = process_identity.start_order(spawner)

@@ -215,9 +215,6 @@ def _serve() -> None:  # pylint: disable=import-outside-toplevel
     from agent_toolkit._agents_server import (
         state as _agents_server_state,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
     )
-    from agent_toolkit._atk.wi import (
-        process_loop_log as _process_loop_log,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
-    )
     from agent_toolkit._common import (
         file_lock as _file_lock,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
     )
@@ -246,9 +243,6 @@ def _serve() -> None:  # pylint: disable=import-outside-toplevel
         stop_session as _stop_session,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
     )
     from agent_toolkit._hooks import (
-        tracked_model_types as _tracked_model_types,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
-    )
-    from agent_toolkit._hooks import (
         transcript_scan as _transcript_scan,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
     )
     from agent_toolkit._plan import (
@@ -268,13 +262,11 @@ def _serve() -> None:  # pylint: disable=import-outside-toplevel
         _message_format,
         _plan_file,
         _plan_format,
-        _process_loop_log,
         _response_language_check,
         _session_state,
         _background_tasks,
         _stop_session,
         _transcript_scan,
-        _tracked_model_types,
         _transcript,
     )
     for line in sys.stdin.buffer:

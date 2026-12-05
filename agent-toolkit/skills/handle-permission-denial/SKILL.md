@@ -98,7 +98,7 @@ permissionsの明示的なdeny・askも上書きしない。
 
 具体的な承認を確かめられないか、上の条件がそろわない時は、ホストの正規の許可手順で追加の回答が処置を変えられる場合に限り、下の手順で確認する。
 正規の許可手順が無いか受理されない場合は再試行せず、影響する操作を未達として記録する。
-ただし`process-loop`の巡回中（無人運転）は`AskUserQuestion`で止まらない。
+ただし無人運転（常駐スケジューラーが起動した担当と`atk run-skill`の起動）では`AskUserQuestion`で止まらない。
 手順1の記録だけを行い、拒否された操作と理由を未達として完了報告に残し、その操作に依らない作業を続ける。
 ユーザーが対話している協調モードでは、下の手順で尋ねる。
 拒否は事前に正確には予測できないため、拒否を観測してから確認する。
@@ -137,7 +137,7 @@ permissionsの明示的なdeny・askも上書きしない。
      管理ラベルや非推奨の文字列と衝突しない独自の文面にする。
    - 汎用のルール: dotfilesを編集できる環境では、管理原本`share/claude_settings_json_managed.json`の`autoMode.allow`へ追記してcommitする。
      公開前から今の環境で有効にするため、同じ文面を`~/.claude/settings.json`の`autoMode.allow`へも追記する。
-     process-wiの巡回中は統合先のworktreeでcommitする。
+     process-wiの実行中は統合先のworktreeでcommitする。
      dotfilesを編集できない環境では、文面、根拠、反映先を書いたdotfiles向けのAWIをdraft-wiで登録し、`~/.claude/settings.json`へは直接追記する。
    - 許可ルールを追加しない場合: 再発可能性と総費用を比べ、追加を省く理由を示す。
      過去に発生例が無いことや分類に迷うことだけを理由にしない。

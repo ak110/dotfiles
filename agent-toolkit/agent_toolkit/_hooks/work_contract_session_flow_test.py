@@ -188,12 +188,12 @@ def test_progress_contract_length_follows_registered_ownership(tmp_path, monkeyp
     assert delegation_ownership.move(
         "outgoing-child", previous="current", successor="other", source=("current", "current.json")
     )
-    assert not progress_self_check._contract_notice("previous", include_corrections=True)
-    body = progress_self_check._contract_notice("current", include_corrections=True)
+    assert not progress_self_check._contract_notice("previous")
+    body = progress_self_check._contract_notice("current")
     assert body.count("作業契約が4000文字を超えています") == 1
     assert str(current) in body
     assert str(outgoing) not in body
-    assert str(outgoing) in progress_self_check._contract_notice("other", include_corrections=True)
+    assert str(outgoing) in progress_self_check._contract_notice("other")
 
 
 def test_delegate_outside_registry_gets_no_contract_notice(monkeypatch):

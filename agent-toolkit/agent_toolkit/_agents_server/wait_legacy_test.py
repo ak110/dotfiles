@@ -259,30 +259,6 @@ def test_twice_handed_off_child_reaches_the_last_recipient_from_the_relay_stash(
     assert again == (10, [])
 
 
-def test_orchestrator_wait_reads_its_signal_while_a_preceding_wait_holds_the_lock(
-    wait_environment, tmp_path, monkeypatch, capsys
-):
-    """同じ書込主体の先行する待機（旧版を含む）がロックを持つ間も、統括の追加指示を返す。  pyfltr: allow-comment"""
-    from agent_toolkit._atk.wi import process_loop_log  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
-    _write_own_status(wait_environment, [{"session_id": "taken", "status": "running"}])
-    process_loop_log.append_instruction("公開を急ぐ")
-    lock_path = shared_layout.status_directory("root-session", tmp_path) / "wait-locks" / "root.json.lock"
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("a+b") as lock:
-        acquire_lock(lock, blocking=False)
-        try:
-            with pytest.raises(SystemExit) as exited:
-                atk.main(["wi", "process-loop", "wait", "--timeout", "30"])
-        finally:
-            release_lock(lock)
-    assert exited.value.code == 0
-    assert "公開を急ぐ" in capsys.readouterr().out
-    assert not process_loop_log.read_instructions()
-
-
 def test_consumed_run_keeps_the_rows_it_withheld_for_the_successor(wait_environment, tmp_path, capsys):
     """旧版の後続の待機は移譲済みの子の行を出力から除いてrunを`consumed`にした。
 

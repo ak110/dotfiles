@@ -1,15 +1,12 @@
 """コマンドhookからセッションの種別と自動名を管理する。"""
 
-import os
 import pathlib
 import re
 
-from agent_toolkit._common import process_loop_session, skill_modes
+from agent_toolkit._common import skill_modes
 from agent_toolkit._common.session_state import read_state, update_state
 
 _ALL_REPOS_TITLE = "process-wi all-repos"
-_PROCESS_LOOP_TITLE = "process-loop"
-_PROCESS_LOOP_ONCE_TITLE = "process-loop --once"
 
 
 def observe_add_awi(session_id: str, skill: str) -> None:
@@ -28,10 +25,7 @@ def proposed_title(session_id: str, current: object) -> str | None:
     state = read_state(session_id)
     kind = state.get("session_title_kind", "")
 
-    if process_loop_session.is_process_loop_session(session_id, os.environ):
-        once = os.environ.get(process_loop_session.ONCE_ENV) == "1"
-        title = _PROCESS_LOOP_ONCE_TITLE if once else _PROCESS_LOOP_TITLE
-    elif kind == "all-repos":
+    if kind == "all-repos":
         title = _ALL_REPOS_TITLE
     else:
         path = state.get("current_plan_file_path", "")

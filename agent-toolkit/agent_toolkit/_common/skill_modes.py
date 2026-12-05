@@ -10,7 +10,7 @@ PROCESS_LOOP_LAUNCH_ENV = "AGENT_TOOLKIT_LOOP_LAUNCH"
 
 _MODES = {
     "process-wi": {"single-lane", "all-repos"},
-    "process-loop": {"inspect", *PROCESS_LOOP_JUDGMENTS},
+    "process-loop": set(PROCESS_LOOP_JUDGMENTS),
     "review-session": {"batch", *weekly_work.DEFINITIONS},
 }
 
@@ -30,12 +30,6 @@ PROCESS_WI = "agent-toolkit:process-wi"
 """作業`process-wi`の修飾名。
 
 入口の起動の読み替え先、`atk run-skill`の位置引数、起動入力の`skill`、WIの`scope`に保存する値であり、同名のスキル名でもある。
-"""
-
-PROCESS_LOOP_INSPECT_SCOPE = "agent-toolkit:process-loop inspect"
-"""巡回の起動コマンドが30分ごとに`atk run-skill`で起動する点検の起動単位。
-
-点検は異常を統括へ届けるだけで終わるため、報告用UWIの保存を完了の条件にしない。  pyfltr: allow-comment
 """
 
 

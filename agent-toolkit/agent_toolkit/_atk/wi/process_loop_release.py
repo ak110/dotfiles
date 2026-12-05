@@ -33,8 +33,8 @@ def release_cutoff(now: float) -> tuple[float, float]:
 
 def release_notices(
     now: float, target: str, unreleased_at: float, urgent_wis: tuple[str, ...], oldest: str
-) -> list[tuple[str, str]]:
-    """未リリースの変更に対して届ける（識別子、本文）を返す。`oldest`は最古の未反映commitの説明。  pyfltr: allow-comment"""
+) -> list[tuple[str, str, str]]:
+    """未リリースの変更に届ける（識別子、本文、公開の種類）を返す。`oldest`は最古の未反映commit。  pyfltr: allow-comment"""
     notices = []
     if urgent := "、".join(urgent_wis):
         retry = max(0, int((now - unreleased_at) // URGENT_RELEASE_RETRY_SECONDS))
@@ -44,6 +44,7 @@ def release_notices(
                 f"緊急便（{target}）: 優先区分urgentのWI {urgent} が既定ブランチへ未反映。{oldest}"
                 "便を待たず、対象のプロジェクトのリリース手順で、このWIの修正を含む候補から緊急便を判定する（公開担当へ渡す）。"
                 "修正のCIが未完了で見送った時も、未反映の間は30分ごとに届け直す。進行中の緊急便があれば重ねない",
+                "urgent_release",
             )
         )
     cutoff, slot = release_cutoff(now)
@@ -54,6 +55,7 @@ def release_notices(
                 f"リリースの便（{target}）: {display_time.format_display_time(slot)}の便、締切"
                 f"{display_time.format_display_time(cutoff)}。{oldest}"
                 "締切までにCIが成功した最新の候補で、対象のプロジェクトのリリース手順を進める（公開担当へ渡す）",
+                "release",
             )
         )
     return notices

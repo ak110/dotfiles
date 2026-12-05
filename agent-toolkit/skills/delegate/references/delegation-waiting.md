@@ -51,7 +51,7 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
   返信を意図して保留する時は、work-contractの「引き継ぎ記録」に理由と再開条件を書く。
 - 終了行は`agent-toolkit:delegate/references/delegation-receiving.md`で受領し、本文を読み直す時と他の担当へ渡す時は`agent_message_path`を使う。
 - `notices`の通知は本文を保持し、終了行が無ければ同じターンで再発行する。
-  `助言依頼:`で始まる通知は`agent-toolkit:delegate/references/advice-request.md`、所有を引き取った子の通知と結果は`agent-toolkit:process-loop/references/orchestrator-recovery.md`「委譲元の回収」で扱う。
+  `助言依頼:`で始まる通知は`agent-toolkit:delegate/references/advice-request.md`、所有を引き取った子の通知と結果は`agent-toolkit:delegate/references/delegation-recovery.md`で扱う。
   処置済みの通知の再表示と確かめられた時と、要否が分からない時は処置を繰り返さない。
 - 回収は結果の削除を伴うため、同じ結果を得る待機を重ねて発行しない（バックグラウンドへ移った後も同じ）。
   完了通知を受けたら出力ファイルの全体を読む。

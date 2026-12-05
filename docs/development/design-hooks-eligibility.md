@@ -34,7 +34,6 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `user_prompt_submit.py` | 状態観測・関連規範の配送 | 実ユーザー入力と機械生成を区別する。意味の判定は受領側が文書に従って行う |
 | `rules_context.py`・`rules_context_codex.py` | 起動時の案内の配送 | メインへ入口の起動、委譲先へ入口文書の所在を案内し、一時領域・原記録の所在を届ける。規範の本文は載せない。開始・圧縮という受領境界に対応する |
 | `response_language_advisor.py` | 記述言語、warn | メインの最終応答の判定結果を知らせ、再出力は求めない |
-| `busy_loop_guard.py`・`process_loop_exit_gate.py` | warn | 常駐セッションの無進捗や終了操作の不足を知らせる。待機は無進捗に数えない |
 | `agents_server_session_advisor.py` | 観測支援、notify | 呼出主体の未観測対象のうち、正常な待機を除いて通知する。応答待ちは同じ返却に1回だけ通知する |
 | `user_response_advisor.py` | 可視本文の欠落支援、notify | 人間入力ごとに本文の有無を調べる。回答の内容は判定せず、同じ不足の反復を共通noticeで抑止する |
 | `completion_report_gate.py` | warn | 完了報告で未回収の委譲結果を知らせる |
@@ -58,7 +57,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | TS `register.ts`・`send_to_user.tsx` | 公開範囲・入力・言語の保護 | 自moduleのメイン専用toolと文字列入力を守り、言語checker障害は許可して一度通知する |
 | TS `response_language.ts` | 言語例外、deny・支援通知 | 言語違反を差し戻し、checker利用不能は継続する。同じ障害の再送を抑止する |
 | TS `compact_conversation.ts` | 圧縮実行・関連支援 | 自moduleのtool、現在のusageと待機状態を扱う。同じ未完了対象への案内を抑止する |
-| TS `session_exit.ts` | 終了と交代の保留 | 同じ失敗の案内を抑止する。正常化後の再発は通知し、未点検を正常化と扱わない |
+| TS `session_exit.ts` | 終了要求の実行 | `atk agents-exit-session`の要求があればターン完了で`/exit`を実行する。協調の終了はStopの許可、端末だけの画面、背景待機の不在を確かめ、満たさなければ取り消す |
 | TS `usage_limit_resume.ts` | 利用上限の解除後の再開 | 所有する予約を世代で置換し、新turnが始まれば再開を重ねない。上限が継続する間はタイマーだけを更新する |
 
 共通noticeは原因・対象・次の操作を同じ主体と操作範囲に結び付ける。

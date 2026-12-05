@@ -24,10 +24,9 @@ from agent_toolkit._agents_server import (
     wait_summary,
 )
 from agent_toolkit._atk import managed_temp, output_file
-from agent_toolkit._common import session_activity, session_registry, session_state, state_paths
+from agent_toolkit._common import session_activity, session_registry, state_paths
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
-from agent_toolkit._testing.agents_wait_support import _write_own_status
 
 
 def _publish(results: pathlib.Path, session_id: str, **fields: Any) -> None:
@@ -62,74 +61,6 @@ def test_agents_wait_passes_explicit_root_to_waiter(
         atk.main(["agents", "wait", "--root-session-id", "mcp-root"])
 
     assert received == ["mcp-root"]
-
-
-@pytest.mark.parametrize("terminal", [False, True])
-def test_delivered_progress_receipt_keeps_only_the_relevant_reference(
-    wait_environment, tmp_path, monkeypatch, capsys, terminal
-):
-    sid = "root-session"
-    worker = "lane-worker"
-    child = "non-main-child"
-    wi = "20261129-040120-001.md"
-    monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
-    assert session_state.update_state(
-        sid,
-        lambda value: {
-            **value,
-            "agents_server_sessions": {worker: {"owner_agent_id": "main"}, child: {"owner_agent_id": "child"}},
-        },
-    )
-    _write_own_status(
-        wait_environment, [{"session_id": worker, "status": "running"}, {"session_id": child, "status": "running"}]
-    )
-    notices = wait_environment.parent / "notices"
-    notices.mkdir(parents=True, exist_ok=True)
-    counter = iter(range(1, 100))
-
-    def notice(session, text):
-        (notices / f"{session}.{next(counter)}.json").write_text(
-            json.dumps(
-                {
-                    "version": 1,
-                    "session_id": session,
-                    "sent_at": "2026-12-05T00:00:00Z",
-                    "body": f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session}">\n{text}\n</atk-auto>',
-                }
-            ),
-            encoding="utf-8",
-        )
-
-    def run_wait():
-        with pytest.raises(SystemExit) as exited:
-            atk.main(["agents", "wait"])
-        return int(str(exited.value.code))
-
-    plan = f"計画検査完了  \n計画ファイル: {tmp_path / 'plan.md'}\n統合区分: マージあり\nAWI: {wi}"
-    if terminal:
-        _publish(wait_environment, worker, agent_message=plan)
-    else:
-        notice(worker, plan)
-    notice(child, plan)
-    assert run_wait() == 0
-    assert "通知本文ファイル:" in capsys.readouterr().out
-    journal = wait_journal.journal_path(sid, tmp_path)
-    entries = wait_journal.entries(journal)
-    seq = next(
-        entry["seq"]
-        for entry in entries
-        if entry["row"]["session_id"] == worker and (entry["row"].get("status") == "completed") == terminal
-    )
-    retained = {
-        worker: {"owner_agent_id": "main", "progress_receipt": {"wis": {wi: wait_journal.reference(journal, seq)}}},
-        child: {"owner_agent_id": "child"},
-    }
-    assert session_state.read_state(sid)["agents_server_sessions"] == retained
-    notice(worker, "別作業の進捗")
-    run_wait()
-    assert session_state.read_state(sid)["agents_server_sessions"] == retained
 
 
 @pytest.mark.usefixtures("session_environment")

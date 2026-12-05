@@ -1,0 +1,87 @@
+"""`atk lane report`が形とGitの事実を確かめてから保存し、誤りでは保存しないことを実際のGitで確かめる。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import subprocess
+from typing import Any
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._testing import git_repository
+
+
+def _git(repo: pathlib.Path, *argv: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *argv], capture_output=True, text=True, check=True).stdout.strip()
+
+
+@pytest.fixture
+def lane(tmp_path: pathlib.Path) -> dict[str, Any]:
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    _git(repo, "branch", "lane-branch")
+    _git(repo, "checkout", "-q", "lane-branch")
+    (repo / "calc.py").write_text("def sub(a, b):\n    return a - b\n", encoding="utf-8")
+    _git(repo, "add", "calc.py")
+    _git(repo, "commit", "-qm", "subを足す")
+    _git(repo, "checkout", "-q", "main")
+    record = tmp_path / "lanes" / "s" / "lane-01.json"
+    record.parent.mkdir(parents=True)
+    record.write_text(json.dumps({"lane": "lane-01", "repo": str(repo), "branch": "lane-branch", "base_branch": "main"}))
+    return {"repo": repo, "record": record, "head": _git(repo, "rev-parse", "lane-branch"), "tmp": tmp_path}
+
+
+def _report(lane: dict[str, Any], capsys: pytest.CaptureFixture[str], **fields: Any) -> tuple[int, str, list[pathlib.Path]]:
+    body = {"lane_id": "lane-01", "phase": "plan_ready", "head": lane["head"], "summary": "計画を作った", **fields}
+    source = lane["tmp"] / "report.json"
+    source.write_text(json.dumps(body), encoding="utf-8")
+    with pytest.raises(SystemExit) as ended:
+        atk.main(["lane", "report", "--record", str(lane["record"]), "--file", str(source)])
+    output = capsys.readouterr()
+    assert isinstance(ended.value.code, int)
+    saved = sorted((lane["record"].parent / "reports").glob("*.json"))
+    return ended.value.code, output.out + output.err, saved
+
+
+def test_saves_a_report_whose_head_is_the_lane_tip(lane: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
+    code, output, saved = _report(lane, capsys)
+    assert code == 0
+    assert [json.loads(path.read_text())["phase"] for path in saved] == ["plan_ready"]
+    assert str(saved[0]) in output
+
+
+@pytest.mark.parametrize(
+    ("fields", "reason"),
+    [
+        ({"head": "0" * 40}, "先端と異なる"),
+        ({"lane_id": "lane-02"}, "所有登録のレーン"),
+        ({"phase": "integration_ready"}, "reviewが無い"),
+        ({"phase": "integrated"}, "integrated_headが無い"),
+        ({"phase": "plan_ready", "extra": 1}, "報告の形が誤り"),
+    ],
+)
+def test_rejects_without_saving(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str], fields: dict[str, Any], reason: str
+) -> None:
+    code, output, saved = _report(lane, capsys, **fields)
+    assert code == 1
+    assert reason in output
+    assert saved == []
+
+
+def test_integrated_requires_the_base_branch_to_contain_the_head_and_a_finalized_integration(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output, saved = _report(lane, capsys, phase="integrated", integrated_head=lane["head"])
+    assert (code, saved) == (1, [])
+    assert "含まない" in output
+    _git(lane["repo"], "merge", "-q", "--ff-only", "lane-branch")
+    code, output, saved = _report(lane, capsys, phase="integrated", integrated_head=lane["head"])
+    assert (code, saved) == (1, [])
+    assert "atk lane integrate" in output
+    record = json.loads(lane["record"].read_text())
+    lane["record"].write_text(json.dumps({**record, "integration": {"phase": "finalized"}}))
+    code, _, saved = _report(lane, capsys, phase="integrated", integrated_head=lane["head"])
+    assert code == 0
+    assert len(saved) == 1

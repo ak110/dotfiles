@@ -6,7 +6,7 @@ from unittest import mock
 import psutil
 import pytest
 
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import process_scan, process_tree
 
 pytestmark = pytest.mark.windows
 
@@ -37,13 +37,13 @@ def test_scan_queries_do_not_grow_with_host_processes(monkeypatch, unrelated, pl
         return [item for item, ppid in parents.items() if ppid == pid]
 
     monkeypatch.setattr(sys, "platform", platform)
-    monkeypatch.setattr(process_tree, "_kernel_lists_children", lambda: True)
-    monkeypatch.setattr(process_tree, "_proc_children", proc_children)
-    monkeypatch.setattr(process_tree, "_proc_ppid", parents.get)
-    monkeypatch.setattr(process_tree.process_identity, "start_id", lambda _process: None)
+    monkeypatch.setattr(process_scan, "_kernel_lists_children", lambda: True)
+    monkeypatch.setattr(process_scan, "_proc_children", proc_children)
+    monkeypatch.setattr(process_scan, "_proc_ppid", parents.get)
+    monkeypatch.setattr(process_scan.process_identity, "start_id", lambda _process: None)
     monkeypatch.setattr(psutil, "_ppid_map", snapshots)
     monkeypatch.setattr(psutil, "Process", constructed)
-    found = process_tree._scan_descendants([root], retain=lambda _process: True)  # pylint: disable=protected-access
+    found = process_scan.scan_descendants([root], retain=lambda _process: True)
     assert found == [child]
     if platform == "win32":
         assert snapshots.call_count == 2
@@ -55,7 +55,7 @@ def test_scan_queries_do_not_grow_with_host_processes(monkeypatch, unrelated, pl
 
 
 @pytest.mark.skipif(
-    not process_tree._children_readable(),  # pylint: disable=protected-access
+    not process_scan._children_readable(),  # pylint: disable=protected-access
     reason="Linuxの/proc/<pid>/task/<tid>/childrenで子孫を辿る経路を検証する",
 )
 def test_periodic_descendant_collection_does_not_list_host_processes(monkeypatch):
@@ -74,10 +74,7 @@ def test_periodic_descendant_collection_does_not_list_host_processes(monkeypatch
             patched.setattr(psutil, "pids", lambda: pytest.fail("全PIDを列挙した"))
             patched.setattr(psutil, "process_iter", lambda *_args, **_kwargs: pytest.fail("全プロセスを列挙した"))
             collected = sorted(child.pid for child in process_tree.collect_descendants(process.pid))
-            scanned = sorted(
-                child.pid
-                for child in process_tree._scan_descendants([root], retain=lambda _process: True)  # pylint: disable=protected-access
-            )
+            scanned = sorted(child.pid for child in process_scan.scan_descendants([root], retain=lambda _process: True))
         assert collected == scanned == expected
         assert process.stdin is not None
         process.stdin.close()
@@ -94,7 +91,7 @@ def test_short_command_lists_host_processes_a_bounded_number_of_times(monkeypatc
 
 
 def test_parent_pids_falls_back_to_public_api_when_private_function_is_missing(monkeypatch):
-    monkeypatch.setattr(process_tree, "_kernel_lists_children", lambda: False)
+    monkeypatch.setattr(process_scan, "_kernel_lists_children", lambda: False)
     monkeypatch.delattr(psutil, "_ppid_map", raising=False)
     monkeypatch.setattr(psutil, "pids", lambda: [11, 12, 13])
 
@@ -104,12 +101,12 @@ def test_parent_pids_falls_back_to_public_api_when_private_function_is_missing(m
         return mock.Mock(ppid=mock.Mock(return_value=pid - 10))
 
     monkeypatch.setattr(psutil, "Process", process)
-    assert process_tree._parent_pids({11}) == {11: 1, 12: 2}  # pylint: disable=protected-access
+    assert process_scan._parent_pids({11}) == {11: 1, 12: 2}  # pylint: disable=protected-access
 
 
 def test_ancestors_match_psutil_parents_for_a_live_process():
     current = psutil.Process()
-    assert [process.pid for process in process_tree.ancestors_of(current)] == [process.pid for process in current.parents()]
+    assert [process.pid for process in process_scan.ancestors_of(current)] == [process.pid for process in current.parents()]
 
 
 @pytest.mark.parametrize("platform", ["linux", "win32"])
@@ -121,13 +118,13 @@ def test_ancestors_list_host_processes_once_and_stop_where_the_caller_stops(monk
     snapshots = mock.Mock(side_effect=lambda: dict(parents))
     constructed = mock.Mock(side_effect=processes.__getitem__)
     monkeypatch.setattr(sys, "platform", platform)
-    monkeypatch.setattr(process_tree, "_kernel_lists_children", lambda: platform == "linux")
-    monkeypatch.setattr(process_tree, "_proc_children", lambda _pid: [])
-    monkeypatch.setattr(process_tree, "_proc_ppid", parents.get)
+    monkeypatch.setattr(process_scan, "_kernel_lists_children", lambda: platform == "linux")
+    monkeypatch.setattr(process_scan, "_proc_children", lambda _pid: [])
+    monkeypatch.setattr(process_scan, "_proc_ppid", parents.get)
     monkeypatch.setattr(psutil, "_ppid_map", snapshots)
     monkeypatch.setattr(psutil, "Process", constructed)
     walked = []
-    for process in process_tree.ancestors_of(processes[chain[0]]):
+    for process in process_scan.ancestors_of(processes[chain[0]]):
         walked.append(process.pid)
         if process.pid == chain[2]:
             break
@@ -140,6 +137,6 @@ def test_ancestors_stop_at_a_parent_started_after_the_child(monkeypatch):
     """親PIDが別のプロセスへ再利用されていれば、`Process.parent`と同じくそこで打ち切る。pyfltr: allow-comment"""
     child, reused = _fake_process(900002), _fake_process(900001)
     child.create_time.return_value, reused.create_time.return_value = 10.0, 20.0
-    monkeypatch.setattr(process_tree, "_parent_pids", lambda _pids: {child.pid: reused.pid, reused.pid: 1})
+    monkeypatch.setattr(process_scan, "_parent_pids", lambda _pids: {child.pid: reused.pid, reused.pid: 1})
     monkeypatch.setattr(psutil, "Process", {reused.pid: reused}.__getitem__)
-    assert not list(process_tree.ancestors_of(child))
+    assert not list(process_scan.ancestors_of(child))

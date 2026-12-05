@@ -1,19 +1,15 @@
 """役割別接続の選択と、認証環境を持たない候補の除外を検証する。"""
 
-import argparse
-import contextlib
 import json
 import pathlib
 import subprocess
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
 from agent_toolkit._atk import claude_connection as connection
 from agent_toolkit._atk import config, config_env, orchestrator
-from agent_toolkit._atk.wi import process_loop_env, process_loop_session, process_loop_session_argv
 from agent_toolkit._common import claude_connection as settings
-from agent_toolkit._common import state_paths
 
 
 def _configure(
@@ -205,67 +201,6 @@ def test_subscription_login_without_environment_token(
     assert bool(calls) is (platform == "darwin")
 
 
-def test_process_loop_reclaims_settings_when_session_start_log_fails(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    """起動前のログ失敗でも、作成済みの対話起動設定を回収する。"""
-    with cast(
-        settings.SettingsFile, settings.merge_settings(None, {"CUSTOM_CONNECTION": "value"}, None, force_file=True)
-    ) as owned:
-        monkeypatch.setattr(
-            process_loop_session_argv, "build_session_argv", lambda *_args, **_kwargs: (["claude", owned], None, None)
-        )
-
-        def failed_log(*_args: Any, **_kwargs: Any) -> None:
-            raise RuntimeError("log failed")
-
-        monkeypatch.setattr(process_loop_session._process_loop_log, "append", failed_log)  # pylint: disable=protected-access
-        with pytest.raises(RuntimeError, match="log failed"):
-            process_loop_session.run_process_session(
-                argparse.Namespace(no_update=True),
-                tmp_path,
-                "調査",
-                {},
-                orchestrator="claude",
-                model="model",
-                effort="low",
-                resume_pending=False,
-            )
-        assert not pathlib.Path(owned).exists()
-
-
-@pytest.mark.parametrize("failure_stage", ["debug", "registry"])
-def test_process_loop_preparation_failure_leaves_no_settings(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failure_stage: str
-) -> None:
-    """argvの準備が失敗した場合も、後続が回収できない設定ファイルを残さない。"""
-    api = tmp_path / "api.env"
-    api.write_text("ANTHROPIC_API_KEY=key\nCUSTOM_CONNECTION=selected\n", encoding="utf-8")
-    monkeypatch.setattr(
-        connection, "candidates", lambda *_args, **_kwargs: connection.Candidates((connection.Connection("payg", str(api)),))
-    )
-
-    def failed_debug(*_args: Any, **_kwargs: Any) -> None:
-        raise RuntimeError(f"{failure_stage} failed")
-
-    if failure_stage == "debug":
-        monkeypatch.setattr(process_loop_env, "create_hook_debug_log", failed_debug)
-    else:
-        monkeypatch.setattr(process_loop_session._registry, "publish", failed_debug)  # pylint: disable=protected-access
-    with pytest.raises(RuntimeError, match=f"{failure_stage} failed"):
-        process_loop_session.run_process_session(
-            argparse.Namespace(no_update=True, resume=None),
-            tmp_path,
-            "調査",
-            {},
-            orchestrator="claude",
-            model="model",
-            effort="low",
-            resume_pending=False,
-        )
-    assert not list(state_paths.state_dir().glob("agents-server/**/settings-*.json"))
-
-
 def test_probe_settings_are_reclaimed_on_interrupt(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     api = tmp_path / "api.env"
     api.write_text("ANTHROPIC_API_KEY=key\nCUSTOM_CONNECTION=selected\n", encoding="utf-8")
@@ -285,48 +220,9 @@ def test_probe_settings_are_reclaimed_on_interrupt(monkeypatch: pytest.MonkeyPat
     with pytest.raises(KeyboardInterrupt):
         orchestrator.select_available(
             [("claude", "model", "low")],
-            {orchestrator.PROCESS_LOOP_SESSION_ENV: "1"},
+            {},
             tmp_path,
             orchestrator.ProbeContext("test", "調査"),
         )
     assert captured
     assert not captured[0].exists()
-
-
-@pytest.mark.parametrize(
-    ("code_mode", "conn_kind", "expected"),
-    [
-        ("true", "inherit", "1"),
-        ("false", "inherit", "0"),
-        ("true", "payg", "0"),
-    ],
-)
-def test_orchestrator_passes_code_mode_in_settings_layer(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, code_mode: str, conn_kind: str, expected: str
-) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CODE_MODE", code_mode)
-    selected = connection.Connection(conn_kind)
-    if conn_kind == "payg":
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=fixture-key\n")
-    monkeypatch.setattr(connection, "apply_current_settings", lambda value, **_kwargs: value)
-    env: dict[str, str] = {}
-    argv, _, _ = process_loop_session_argv.build_session_argv(  # pylint: disable=protected-access
-        argparse.Namespace(resume=None),
-        "作業",
-        env,
-        orchestrator="claude",
-        model="model",
-        effort="low",
-        resume_pending=False,
-        cwd=tmp_path,
-        claude_connection=selected,
-    )
-    value = argv[argv.index("--settings") + 1]
-    with contextlib.ExitStack() as owner:
-        if isinstance(value, settings.SettingsFile):
-            owner.enter_context(value)
-            value = pathlib.Path(value).read_text(encoding="utf-8")
-        assert json.loads(value)["env"]["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"] == expected
-    launch_env = orchestrator.session_env(env, "claude")
-    assert "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" not in launch_env

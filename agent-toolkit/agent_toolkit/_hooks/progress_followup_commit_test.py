@@ -12,7 +12,7 @@ from agent_toolkit._agents_server import delegation_ownership, shared_layout, sh
 from agent_toolkit._atk import lane_records, managed_temp
 from agent_toolkit._atk.wi import lease, listing, progress_source, snapshot
 from agent_toolkit._common import session_registry, session_state
-from agent_toolkit._hooks import progress_self_check, rules_context
+from agent_toolkit._hooks import rules_context
 from agent_toolkit._testing import git_repository
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
 
@@ -31,20 +31,13 @@ def progress_notes(tmp_path, monkeypatch):
         "AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps({_REPO: {"path": str(repo), "process_loop": True, "edit": "allow"}})
     )
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", _SESSION)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _SESSION)
+    assert session_state.update_state(_SESSION, session_state.set_process_wi_invoked)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    baseline = tmp_path / "start.json"
-    source = {
-        "repo": _REPO,
-        "branch": None,
-        "path": str(baseline),
-        "notes": str(notes),
-        "digest": snapshot.save(baseline, ()),
-    }
-    assert session_state.update_state(_SESSION, lambda state: {**state, "process_loop_progress_snapshots": {_REPO: source}})
-    return notes, baseline
+    started = _cli("wi", "list", "--skip-pull", "--count", "--status=processable", "--configured-repos")
+    assert started.returncode == 0, started.stderr
+    (source,) = snapshot.progress_sources(_SESSION).values()
+    return notes, pathlib.Path(source["path"])
 
 
 def _cli(*argv: str) -> subprocess.CompletedProcess[str]:
@@ -169,12 +162,6 @@ def test_progress_cli_and_hook_read_committed_state_while_separate_process_holds
             assert data["snapshot"]["revision"] == revision
             assert data["new_wi"]["count"] == 1 and _FIRST in data["new_wi"]["items"][0]
             assert _SECOND not in str(data)
-            point, answered, _ = progress_self_check._new_wi_text(  # pylint: disable=protected-access
-                _SESSION, _SESSION, time.time(), {}
-            )
-            assert revision in point and "同期先の先端と一致するかは未確認" in point
-            assert all(label in point for label in ("adopted ", "統合済み（観測待ち）", "新規", "処理可能の残り", "律速の観測"))
-            assert _QUESTION in answered
             assert _QUESTION in {row.filename for row in listing.progress_new_wis(_SESSION) or () if row.answered_inbox}
             monkeypatch.setattr(rules_context, "compose_session_start", lambda *_args, **_kwargs: None)
             assert (
@@ -277,8 +264,6 @@ def test_progress_preserves_claim_through_observation_but_not_a_different_claim(
     assert data["tracked_merge"]["count"] == 1 and _FIRST in data["tracked_merge"]["items"][0]
     detail = _detail("--category", "tracked_merge")
     assert "（1件）" in detail and _FIRST in detail
-    point, _, _ = progress_self_check._new_wi_text(_SESSION, _SESSION, time.time(), {})  # pylint: disable=protected-access
-    assert f"取り込み結果待ち（再割当不要）: {_FIRST}" in point
 
     returned = _cli("wi", "return-to-inbox", _FIRST, "--target-repo", _REPO)
     assert returned.returncode == 0, returned.stderr

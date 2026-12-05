@@ -281,15 +281,9 @@ def _integration_input(args: argparse.Namespace) -> tuple[pathlib.Path, str] | N
 def create(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
     """準備の前に所有を登録し、準備済み資源を返す。失敗時も登録を保持する。"""
     if target := _integration_input(args):
-        from agent_toolkit._atk.wi import process_loop_log, process_loop_schedule  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
         worktree, branch = target
         resolved = argparse.Namespace(**(vars(args) | {"repo": worktree, "base_branch": branch}))
         result = _create(resolved, session_id, bounded=True)
-        try:
-            process_loop_schedule.record_integration_checkout(worktree, branch, args.selection_file)
-        except (OSError, UnicodeError, ValueError) as error:
-            process_loop_log.append("schedule_integration_checkout_failed", worktree=str(worktree), error=str(error))
         return {**result, "integration_worktree": str(worktree)}
     return _create(args, session_id)
 

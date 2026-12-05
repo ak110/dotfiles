@@ -1,7 +1,6 @@
 """巡回の開始時集合と現在のWIキューを比べ、新着のAWIと新たに回答されたUWIを求める。
 
-PostToolUseの通知（`_hooks/process_wi_notifications`）と、起動コマンドの時機の判定（`process_loop_schedule`）が
-同じ判定を使う。  pyfltr: allow-comment
+PostToolUseの通知（`_hooks/process_wi_notifications`）が使う。  pyfltr: allow-comment
 """
 
 from __future__ import annotations

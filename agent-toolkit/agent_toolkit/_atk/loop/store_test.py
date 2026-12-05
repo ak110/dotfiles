@@ -79,9 +79,9 @@ def test_new_work_observed_before_a_crash_is_judged_once_after_restart(tmp_path:
 
     never = 1e12
     store = loop_store.Store(tmp_path)
-    store.record("run:1", m.RunStarted(scheduler_id="s", pid=1, version="1", selection=True), at=NOW)
+    store.record("run:1", m.RunStarted(scheduler_id="s", pid=1, version="1"), at=NOW)
     store.record("select:0", m.ClockTick(purpose="select"), at=NOW)
-    store.record("observed:0", queue("a.md"), at=NOW)
+    store.record("observed:0", queue(), at=NOW)
     store.snapshot()
     assert not store.state.outbox
     [(key, body)] = machine.due(store.state, NOW + 60, queue("a.md", "b.md"), report_interval=never)
@@ -126,5 +126,20 @@ def test_report_is_built_from_the_state_only() -> None:
     )
     report = reports.build_report(state, report_id="r-1", kind="periodic", since=NOW - 1, now=NOW + 1)
     assert report.counts == m.Counts(integrated=1, closed_wis=1, in_lanes=0, ready_in_queue=1, processing_in_queue=1, overdue=0)
-    assert report.headline == "レーン0本、処理可能1件、処理中1件、統合1件（選定は停止中）"
+    assert report.headline == "レーン0本、処理可能1件、処理中1件、統合1件、公開0件（選定は停止中）"
     assert report.headline in reports.render_markdown(report)
+
+
+def test_events_recorded_by_the_earlier_scheduler_load_without_the_removed_fields(tmp_path: pathlib.Path) -> None:
+    """S2〜S3の記録（撤去した`RunStarted.selection`を持つ）を読み捨てて読み込む。  pyfltr: allow-comment"""
+    old = {
+        "seq": 1,
+        "at": NOW,
+        "key": "run:1",
+        "body": {"kind": "run_started", "scheduler_id": "s", "pid": 1, "version": "1", "selection": True},
+    }
+    (tmp_path / "events.jsonl").write_text(json.dumps(old) + "\n", encoding="utf-8")
+    store = loop_store.Store(tmp_path)
+    assert (store.state.last_seq, store.state.scheduler_id, store.state.mode) == (1, "s", "running")
+    store.record("run:2", m.RunStarted(scheduler_id="t", pid=2, version="2"), at=NOW + 1)
+    assert loop_store.Store(tmp_path).state.last_seq == 2

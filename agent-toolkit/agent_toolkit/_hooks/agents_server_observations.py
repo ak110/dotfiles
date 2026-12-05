@@ -21,8 +21,6 @@ from agent_toolkit._common import agents_server_tools
 
 # 委譲の観測でだけ使う依存（設定・利用枠・pydanticまで読み込む）は、通常のBashのPostToolUseで毎回読み込まない。
 lazy from agent_toolkit._agents_server import launch_prompts, shared_layout, shared_roots, wait_body_observation, wait_targets
-lazy from agent_toolkit._agents_server import state as _agents_server_state
-lazy from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
 lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common import session_launchers, session_registry, state_paths, task_documents
 lazy from agent_toolkit._common.file_lock import acquire_lock, release_lock
@@ -36,7 +34,6 @@ lazy from agent_toolkit._hooks.notice_render import (
     agents_server_wait_registration_failed,
     repeated_tool_outcome,
 )
-lazy from agent_toolkit._hooks.tracked_model_types import TRACKED_MODEL_TYPES as _TRACKED_MODEL_TYPES
 
 # Claude CodeとCodexが生成するagents_serverの完全修飾MCP tool名。
 _AGENTS_SERVER_NAMESPACES = _agents_server_tool_names.MCP_NAMESPACES
@@ -566,19 +563,6 @@ def _remove_agents_server_session_record(session_id: str, remote_session_id: str
     update_state(session_id, _mutator)
 
 
-def _log_tracked_session_end(session_id: str, structured: dict, remote_session_id: str | None = None) -> None:
-    if structured.get("status") not in _agents_server_state.TERMINAL_STATUSES:
-        return
-    if remote_session_id is None:
-        value = structured.get("session_id")
-        remote_session_id = value if isinstance(value, str) and value else None
-    sessions = read_state(session_id).get(_AGENTS_SERVER_SESSION_STATE_KEY)
-    record = sessions.get(remote_session_id) if isinstance(sessions, dict) else None
-    model_type = record.get("model_type") if isinstance(record, dict) else None
-    if model_type in _TRACKED_MODEL_TYPES:
-        _process_loop_log.append("subagent_end", session_id=session_id, type=model_type)
-
-
 def _clear_agents_server_pending_observation(session_id: str, owner_agent_id: str) -> None:
     """呼出主体が所有する全sessionの観測待ちを解消する。
 
@@ -731,8 +715,6 @@ def observe_tool(
             model_type = restored_type if isinstance(restored_type, str) else None
         else:
             model_type = _agents_server_model_type(tool_input, operation)
-        if model_type in _TRACKED_MODEL_TYPES:
-            _process_loop_log.append("subagent_start", session_id=session_id, type=model_type)
         failure = _record_agents_server_session_state(
             session_id,
             structured,
@@ -747,8 +729,6 @@ def observe_tool(
         _remove_agents_server_session_record(session_id, remote_session_id)
         failure = None
     else:
-        if operation in {"wait", "kill"}:
-            _log_tracked_session_end(session_id, structured, remote_session_id)
         failure = _record_agents_server_session_state(
             session_id,
             structured,

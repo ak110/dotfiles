@@ -36,13 +36,12 @@ from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._atk.wi.mutations.targets import atomic_write_text
 lazy from agent_toolkit._atk.wi.web_input import WebInputError
-lazy from agent_toolkit._common import process_loop_session, session_registry, session_state
+lazy from agent_toolkit._common import session_registry, session_state
 
 KEY = WI_LEASE_KEY
 TTL = datetime.timedelta(hours=6)
 RENEW_AFTER = datetime.timedelta(hours=1)
 RELEASE_HEADING = "着手の解放"
-_PROCESS_LOOP_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION"
 _LEGACY_LOG_LIMIT = 512
 _HELD = "wi_held_leases"
 
@@ -119,7 +118,7 @@ def acquire(now: datetime.datetime, environ: Mapping[str, str] | None = None) ->
         host_name(),
         delegated_session.current_conversation_session_id(environment),
         delegated_session.is_delegated(environment),
-        environment.get(_PROCESS_LOOP_ENV) == "1",
+        False,
         stamp,
         stamp + TTL,
     )
@@ -239,12 +238,11 @@ def _registry_state(session_id: str) -> str:
         return "unreadable"
 
 
-def observer(environ: Mapping[str, str] | None = None, *, orchestrator: str | None = None) -> Observer:
-    """照会した会話自身と、巡回の起動コマンドが監視中の統括（交代元を含む）を生きている会話とする。  pyfltr: allow-comment"""
+def observer(environ: Mapping[str, str] | None = None) -> Observer:
+    """照会した会話自身を、生きている会話とする。  pyfltr: allow-comment"""
     environment = os.environ if environ is None else environ
     own = delegated_session.current_conversation_session_id(environment)
-    lineage = {orchestrator, *process_loop_session.rotation_predecessors(orchestrator)} if orchestrator else set()
-    return Observer(host_name(), frozenset(session for session in (own, *lineage) if session), _registry_state)
+    return Observer(host_name(), frozenset({own} if own else ()), _registry_state)
 
 
 class Action(enum.Enum):

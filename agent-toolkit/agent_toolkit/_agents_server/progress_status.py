@@ -27,7 +27,7 @@ from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions
 from agent_toolkit._atk.wi import constants, lease, listing, snapshot
 from agent_toolkit._atk.wi.repo import resolve_repo_id
-from agent_toolkit._common import process_loop_session, session_activity, session_state
+from agent_toolkit._common import session_activity, session_state
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git
 
@@ -263,9 +263,6 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
 
 def _coordinator() -> tuple[str | None, Mapping[str, str]]:
     identity = shared_roots.resolve_conversation_root(os.environ)
-    expected = process_loop_session.identified_process_loop_session_id(os.environ)
-    if expected is not None:
-        return expected, os.environ
     if identity is not None and identity.mapping_confirmed:
         return identity.current_session_id, os.environ
     roots = [
@@ -276,7 +273,7 @@ def _coordinator() -> tuple[str | None, Mapping[str, str]]:
     if len(roots) != 1:
         return None, os.environ
     (session,) = roots
-    return session, {"AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": session}
+    return session, {"CLAUDE_CODE_SESSION_ID": session}
 
 
 def collect(

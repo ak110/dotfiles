@@ -23,7 +23,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `python3`、プロ�
 | ロールが使うファイル群、配布元と配布先の対応 | `dotfiles-repo-layout` |
 | `pytools/`、`scripts/`、`libexec/`、`bin/`、`rust/`の配置と実装 | `pytools-edit` |
 | LinuxとWindowsのペアファイルの同期 | `sync-platform-pair` |
-| private-notesのGit同期、WIの操作承認、agents_serverの世代交代の更新準備の競合を検証する | Git同期は `git-sync-interleavings`、操作承認は `operation-approval-interleavings`、更新準備は `service-update-interleavings` |
+| private-notesのGit同期、WIの操作承認、agents_serverの世代交代の更新準備、常駐スケジューラーのレーンの競合を検証する | Git同期は `git-sync-interleavings`、操作承認は `operation-approval-interleavings`、更新準備は `service-update-interleavings`、レーンは `lane-machine-interleavings` |
 
 ## 実行する操作から選ぶ
 
