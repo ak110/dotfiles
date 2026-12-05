@@ -1,6 +1,5 @@
 # pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 
-import contextlib
 import pathlib
 import subprocess
 from typing import Any
@@ -9,11 +8,11 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
-from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
+from agent_toolkit._testing.wi_sync_stub import disable_git_sync
 from agent_toolkit._testing.wi_uwi_support import _body_file_args, _invoke_uwi_add, _make_uwi_add_fake
 from agent_toolkit._testing.wi_uwi_support import _clear_agent_environment as _clear_agent_environment
 from agent_toolkit.atk_test import _FIXED_DT, _FIXED_TIMESTAMP, _setup_notes, _write_uwi_file
@@ -21,9 +20,7 @@ from agent_toolkit.atk_test import _FIXED_DT, _FIXED_TIMESTAMP, _setup_notes, _w
 
 def test_flat_uwi_operations_are_public(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = tmp_path / "private-notes"
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     generated = add_module.add_entries(
         notes,
         messages=[f"## 質問\n\nこの方針を採用しますか？\n\n## 回答\n\n{uwi_module.ANSWER_MARKER}\n"],
