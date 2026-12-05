@@ -591,3 +591,42 @@ async def test_payg_pass_retries_a_candidate_excluded_by_record(monkeypatch, tmp
                 await manager.start("execute", "作業", str(tmp_path))
             assert not payg_modes
         assert not codex.start_calls
+
+
+@pytest.mark.parametrize("skipped_by", ["record", "codex_reserve"])
+@pytest.mark.asyncio
+async def test_start_returns_collectable_failure_when_remaining_candidates_never_start(monkeypatch, tmp_path, skipped_by):
+    if skipped_by == "record":
+        failing, skipped = ("codex", "first", "high"), ("claude", "second", "medium")
+        unavailable_candidates.record_unavailable_candidate(
+            "execute", "delegate", skipped, "429:seven_day", now=datetime.datetime.now(datetime.UTC)
+        )
+    else:
+        failing, skipped = ("claude", "first", "high"), ("codex", "second", "medium")
+        now = time.time()
+        usage_refresh.record_codex(
+            {
+                "rateLimits": {
+                    "limitId": "codex",
+                    "planType": "promax",
+                    "secondary": {"usedPercent": 100.0, "windowDurationMins": 10080, "resetsAt": int(now) + 86400},
+                }
+            },
+            account="reserve-test",
+            contract="promax",
+            observed_at=now,
+        )
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [failing, skipped])
+    error = {"message": "Failed to authenticate.", "apiErrorStatus": 401}
+    async with server_manager.AgentsServerManager() as manager:
+        failing_backend = UnavailableStartBackend(manager.sessions, failing[0], error)
+        skipped_backend = FakeBackend(manager.sessions, skipped[0])
+        _install_backend(manager, failing[0], failing_backend)
+        _install_backend(manager, skipped[0], skipped_backend)
+
+        response = await manager.start("execute", "調査", str(tmp_path))
+        result = await manager.wait()
+
+        assert (response["status"], response["model"]) == ("failed", "first")
+        assert (result["session_id"], result["error"]) == (response["session_id"], error)
+        assert not skipped_backend.start_calls
