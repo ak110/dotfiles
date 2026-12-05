@@ -233,10 +233,10 @@ def test_setup_raises_for_systemctl_failures(
             return subprocess.CompletedProcess(command, 1, "", "")
         label = command[2] if command[:2] == ["systemctl", "--user"] else "loginctl"
         code = return_value if label == failed_label else 0
-        return subprocess.CompletedProcess(command, code, "Linger=yes", "")
+        return subprocess.CompletedProcess(command, code, "Linger=yes", "Unit tool.service not found" if code else "")
 
     monkeypatch.setattr(common, "run_subprocess", run)
-    with pytest.raises(systemd_user_unit.SetupError, match=f"{failed_label}に失敗"):
+    with pytest.raises(systemd_user_unit.SetupError, match=f"{failed_label}に失敗") as excinfo:
         systemd_user_unit.setup(
             unit_path=tmp_path / "tool.service",
             executable_path=executable,
@@ -244,6 +244,9 @@ def test_setup_raises_for_systemctl_failures(
             log_tag="test",
             service_name="tool.service",
         )
+    # 接続不能以外の失敗でも、捕捉した標準エラーを失敗の文面へ含める。
+    assert "Unit tool.service not found" in str(excinfo.value)
+    assert not isinstance(excinfo.value, systemd_user_unit.UserManagerUnavailableError)
     # systemctl失敗時は常駐確認へ到達しない（旧プロセス残存による誤判定を避けるため）。
     assert not show_calls
 
@@ -492,10 +495,10 @@ def test_setup_timer_raises_for_systemctl_failures(
         del kwargs
         label = command[2] if command[:2] == ["systemctl", "--user"] else "loginctl"
         code = return_value if label == failed_label else 0
-        return subprocess.CompletedProcess(command, code, "", "")
+        return subprocess.CompletedProcess(command, code, "", "Unit tool.timer not found" if code else "")
 
     monkeypatch.setattr(common, "run_subprocess", run)
-    with pytest.raises(systemd_user_unit.SetupError, match=f"{failed_label}に失敗"):
+    with pytest.raises(systemd_user_unit.SetupError, match=f"{failed_label}に失敗") as excinfo:
         systemd_user_unit.setup_timer(
             service_unit_path=tmp_path / "tool.service",
             timer_unit_path=tmp_path / "tool.timer",
@@ -505,6 +508,7 @@ def test_setup_timer_raises_for_systemctl_failures(
             log_tag="test",
             timer_name="tool.timer",
         )
+    assert "Unit tool.timer not found" in str(excinfo.value)
 
 
 def test_setup_timer_raises_when_timer_is_not_active(
@@ -611,57 +615,6 @@ def test_setup_timer_reports_user_manager_unavailable_without_restart(
         _setup_timer(tmp_path, executable)
     assert "sudo systemctl start user@4321.service" in excinfo.value.next_action
     assert not [command for command in commands if command[2] == "restart"]
-
-
-@pytest.mark.parametrize("failed_label", ["daemon-reload", "enable", "restart"])
-def test_setup_failure_message_includes_stderr(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    failed_label: str,
-) -> None:
-    """接続不能以外のsystemctl失敗でも、捕捉した標準エラーを失敗の文面へ含める。"""
-    executable = tmp_path / "tool"
-    executable.write_text("", encoding="utf-8")
-
-    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        del kwargs
-        if command[2] in {"is-enabled", "is-active"}:
-            return subprocess.CompletedProcess(command, 1, "", "")
-        if command[2] == failed_label:
-            return subprocess.CompletedProcess(command, 1, "", "Unit tool.service not found")
-        return subprocess.CompletedProcess(command, 0, "Linger=yes", "")
-
-    monkeypatch.setattr(common, "run_subprocess", run)
-    with pytest.raises(systemd_user_unit.SetupError, match="Unit tool.service not found") as excinfo:
-        systemd_user_unit.setup(
-            unit_path=tmp_path / "tool.service",
-            executable_path=executable,
-            unit_content="unit\n",
-            log_tag="test",
-            service_name="tool.service",
-        )
-    assert not isinstance(excinfo.value, systemd_user_unit.UserManagerUnavailableError)
-
-
-@pytest.mark.parametrize("failed_label", ["daemon-reload", "enable", "restart"])
-def test_setup_timer_failure_message_includes_stderr(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    failed_label: str,
-) -> None:
-    """timer設定のsystemctl失敗にも標準エラーを含める。"""
-    executable = tmp_path / "uv"
-    executable.write_text("", encoding="utf-8")
-
-    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        del kwargs
-        if command[2] == failed_label:
-            return subprocess.CompletedProcess(command, 1, "", "Unit tool.timer not found")
-        return subprocess.CompletedProcess(command, 0, "", "")
-
-    monkeypatch.setattr(common, "run_subprocess", run)
-    with pytest.raises(systemd_user_unit.SetupError, match="Unit tool.timer not found"):
-        _setup_timer(tmp_path, executable)
 
 
 def test_state_query_failure_message_includes_stderr(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
