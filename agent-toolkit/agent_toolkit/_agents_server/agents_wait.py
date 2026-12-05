@@ -146,7 +146,6 @@ def wait_for_result(
     started = time.monotonic()
     if deadline is None:
         deadline = started + get_cli_wait_timeout("main")
-    wait_legacy.record_delivered(state_root, deadline=min(deadline, started + _LOCK_WAIT_SECONDS))
     route = _Route(
         root_session_id=identity.root_session_id,
         writer=identity.file_name,
@@ -157,6 +156,7 @@ def wait_for_result(
         ),
         state_root=state_root,
     )
+    wait_legacy.record_delivered(route.legacy_route, state_root, deadline=min(deadline, started + _LOCK_WAIT_SECONDS))
     released_interruptions: list[dict[str, Any]] = []
     origins, _transferred, target_error = route.origins(released_interruptions)
     if target_error is not None:
@@ -248,6 +248,7 @@ class _Route:
         self.writer = writer
         self.recipient = recipient
         self.state_root = state_root
+        self.legacy_route = wait_legacy.Route(root_session_id, writer, recipient)
         self.own_status_path = shared_layout.status_directory(root_session_id, state_root) / writer
         self.result_directory = shared_layout.results_directory(root_session_id, state_root)
         self.watched_ids: set[str] = set()
@@ -267,7 +268,7 @@ class _Route:
         )
         self.legacy = {}
         if error is None:
-            for item in wait_legacy.unannounced(self.state_root):
+            for item in wait_legacy.unannounced(self.legacy_route, self.state_root):
                 if item.addressed_to(self.root_session_id, self.writer, self.recipient):
                     self.legacy.setdefault(item.session_id, []).append(item)
                     origins.setdefault(item.session_id, set()).add("legacy")

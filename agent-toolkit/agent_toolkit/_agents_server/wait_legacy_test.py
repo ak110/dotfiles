@@ -1,8 +1,10 @@
 import contextlib
 import errno
 import json
+import os
 import pathlib
 import sqlite3
+import time
 
 import pytest
 
@@ -11,10 +13,12 @@ from agent_toolkit._agents_server import (
     delegation_ownership,
     progress_evidence_lifecycle,
     shared_layout,
+    shared_sweep,
     wait_journal,
     wait_legacy,
+    wait_summary,
 )
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import host_homes, session_registry
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
 from agent_toolkit._testing.agents_wait_support import _write_own_status
@@ -42,15 +46,19 @@ def _legacy_run(
     results=(),
     notices=(),
     output: list[dict] | None = None,
+    retain_for_handoff: bool = False,
 ) -> pathlib.Path:
-    """旧版の待機runと退避物を置く。案内済みのrunの`output`は、旧版が前景へ出した本文抜きの行である。  pyfltr: allow-comment"""
+    """旧版の待機runと退避物を置く。案内済みのrunの`output`は、旧版が前景へ出した本文抜きの行である。
+
+    通知の名前に`<元root>/`を付けると、旧版が別のrootから回収した通知の入れ子の配置になる。  pyfltr: allow-comment
+    """
     directory = shared_layout.status_directory(root, state_root) / "wait-results" / "root.json"
     stash = directory / run_id
     for session_id, body in results:
         (stash / "results").mkdir(parents=True, exist_ok=True)
         (stash / "results" / f"{session_id}.json").write_text(json.dumps(_end(session_id, body)), encoding="utf-8")
     for name, session_id, body in notices:
-        (stash / "notices").mkdir(parents=True, exist_ok=True)
+        (stash / "notices" / name).parent.mkdir(parents=True, exist_ok=True)
         payload = {"version": 1, "session_id": session_id, "sent_at": "2026-12-04T00:00:00+00:00", "body": body}
         (stash / "notices" / name).write_text(json.dumps(payload), encoding="utf-8")
     run: dict[str, object] = {"run_id": run_id, "targets": [session_id for session_id, _ in results], "status": status}
@@ -62,13 +70,19 @@ def _legacy_run(
             "stream": "stdout",
             "result_turns": {row["session_id"]: 1 for row in rows},
         }
+        if retain_for_handoff:
+            run["retain_for_handoff"] = True
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"{run_id}.json").write_text(json.dumps(run, ensure_ascii=False), encoding="utf-8")
     (directory / "current.json").write_text(json.dumps({"run_id": run_id}), encoding="utf-8")
     return directory
 
 
-def _legacy_ownership(state_root: pathlib.Path, session_id: str) -> None:
+def _legacy_ownership(
+    state_root: pathlib.Path,
+    session_id: str,
+    stashes: tuple[tuple[str, str, str], ...] = (("former-root", "root.json", "run-t"),),
+) -> None:
     path = state_root / "agents-server" / "sessions" / "delegation-owners.sqlite3"
     path.parent.mkdir(parents=True, exist_ok=True)
     with contextlib.closing(sqlite3.connect(path)) as connection, connection:
@@ -78,7 +92,7 @@ def _legacy_ownership(state_root: pathlib.Path, session_id: str) -> None:
         )
         connection.execute(
             "INSERT INTO ownership VALUES(?, ?, ?, ?, ?, ?)",
-            (session_id, "root-session", "former-root", "former-root", "root.json", '[["former-root","root.json","run-t"]]'),
+            (session_id, "root-session", "former-root", "former-root", "root.json", json.dumps(stashes)),
         )
 
 
@@ -227,7 +241,8 @@ def test_twice_handed_off_child_reaches_the_last_recipient_from_the_relay_stash(
     """
     _write_own_status(wait_environment, [])
     _legacy_run("relay-root", "run-b", "running", tmp_path, results=[("moved", "中継の退避物の本文")])
-    _legacy_ownership(tmp_path, "moved")
+    # 旧版のB→Cの移譲は、Bの待機の経路にある退避先を所有の行へ足した。  # pyfltr: allow-comment
+    _legacy_ownership(tmp_path, "moved", (("former-root", "root.json", "run-t"), ("relay-root", "root.json", "run-b")))
     lock_path = shared_layout.status_directory("relay-root", tmp_path) / "wait-locks" / "root.json.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+b") as lock:
@@ -313,8 +328,9 @@ def test_progress_receipt_saved_before_the_update_stays_valid(tmp_path, monkeypa
     )
     run_path = directory / "run-p.json"
 
-    wait_legacy.record_delivered(tmp_path)
-    wait_legacy.record_delivered(tmp_path)
+    route = wait_legacy.Route("root-session", "root.json", "root-session")
+    wait_legacy.record_delivered(route, tmp_path)
+    wait_legacy.record_delivered(route, tmp_path)
 
     assert run_path.exists()
     assert len(wait_journal.entries(wait_journal.journal_path("root-session", tmp_path))) == 1
@@ -328,6 +344,21 @@ def test_progress_receipt_saved_before_the_update_stays_valid(tmp_path, monkeypa
     current = session_registry.resolve("worker", state_root=tmp_path)
     assert progress_evidence_lifecycle.read_receipt(record, "worker", current, tmp_path, frozenset({_WI})) == {_WI}
     assert wait_legacy.journal_reference(str(run_path), "other") is None
+
+
+def test_progress_receipt_of_a_run_not_copied_yet_is_copied_on_reference(tmp_path, monkeypatch):
+    """待機が辿らない経路のrunも、受領の証拠が参照した時に写して読み替える。  pyfltr: allow-comment"""
+    monkeypatch.setattr(wait_legacy.state_paths, "state_dir", lambda: tmp_path)
+    directory = _legacy_run(
+        "elsewhere-root",
+        "run-p",
+        "foreground-delivered",
+        tmp_path,
+        output=[{"session_id": "worker", "status": "running", "agent_message_path": "/managed/worker.md"}],
+    )
+    located = wait_legacy.journal_reference(str(directory / "run-p.json"), "worker")
+    assert located is not None and located[0] == wait_journal.journal_path("elsewhere-root", tmp_path)
+    assert wait_journal.delivered_turns(located[0], {"worker": 1}, "elsewhere-root") == {"worker"}
 
 
 @pytest.mark.parametrize("unreadable", ["run", "result", "partial", "handoff", "notice"])
@@ -408,3 +439,130 @@ def test_malformed_handoff_snapshot_is_not_announced_until_it_is_readable(wait_e
     assert code == 0
     assert _delivered(rows) == {"移譲中の本文"}
     assert (directory / "run-a.json").exists()
+
+
+_NOTICE_ID = "20261204T000000000000.0123456789abcdef"
+
+
+def _printed(owner: str, run_path: pathlib.Path, visible: str) -> None:
+    """旧版の待機の出力が会話記録（Claude Codeのtool_result）に届いた状態を置く。  pyfltr: allow-comment"""
+    record = host_homes.claude_config_dir() / "projects" / "project" / f"{owner}.jsonl"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    content = f"待機結果の保存先: {run_path}\n{visible}"
+    entry = {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": content}]}}
+    with record.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+@pytest.mark.parametrize("received", ["none", "notice", "both"])
+def test_handoff_run_printed_without_receipt_is_announced_to_the_successor(wait_environment, tmp_path, capsys, received):
+    """旧版が移譲に備えて残した（`retain_for_handoff`の）runは、出力しただけでは受領済みとしない。
+
+    前任の会話記録に本文と通知の受領の証拠が無いものだけを、後任の待機が案内する。  pyfltr: allow-comment
+    """
+    _write_own_status(wait_environment, [])
+    row = {
+        "session_id": "moved",
+        "status": "completed",
+        "turn_seq": 1,
+        "finalized_at": "2026-12-04T00:00:00+00:00",
+        "notices": [{"body": "前任へ出した通知", "notice_id": _NOTICE_ID}],
+    }
+    directory = _legacy_run(
+        "former-root",
+        "run-w",
+        "foreground-delivered",
+        tmp_path,
+        results=[("moved", "前任へ出した本文")],
+        notices=[(f"moved.{_NOTICE_ID}.json", "moved", "前任へ出した通知")],
+        output=[row],
+        retain_for_handoff=True,
+    )
+    _legacy_ownership(tmp_path, "moved", (("former-root", "root.json", "run-w"),))
+    notice_block = wait_summary.body_block("moved", "前任へ出した通知")
+    body = f"{wait_summary.terminal_line(row)}\n{wait_summary.body_block('moved', '前任へ出した本文')}"
+    if received != "none":
+        _printed("former-root", directory / "run-w.json", notice_block + (body if received == "both" else ""))
+
+    code, rows = _wait(capsys)
+    expected = {"none": {"前任へ出した本文", "前任へ出した通知"}, "notice": {"前任へ出した本文"}, "both": set()}[received]
+    assert (code, _delivered(rows)) == ((0, expected) if expected else (10, set()))
+    assert _wait(capsys) == (10, [])
+
+
+def test_notice_the_legacy_wait_took_from_another_root_is_announced(wait_environment, tmp_path, capsys):
+    """旧版は別のrootから回収した通知を`notices/<元root>/`へ移した。元の通知が消えていても案内する。  pyfltr: allow-comment"""
+    _write_own_status(wait_environment, [{"session_id": "taken", "status": "running"}])
+    _legacy_run(
+        "root-session",
+        "run-a",
+        "running",
+        tmp_path,
+        notices=[(f"stranded-root/taken.{_NOTICE_ID}.json", "taken", "別のrootから回収した通知")],
+    )
+
+    code, rows = _wait(capsys)
+    assert code == 0
+    assert _delivered(rows) == {"別のrootから回収した通知"}
+    code, rows = _wait(capsys)
+    assert not _delivered(rows)
+
+
+@pytest.mark.parametrize("unreadable", ["run", "result"])
+def test_sweep_keeps_a_stale_root_while_a_legacy_file_is_unreadable(
+    wait_environment, tmp_path, monkeypatch, capsys, unreadable
+):
+    """期限切れのrootでも、旧形式のファイルを読めない間は判定不能として残す。読めるようになった待機で案内する。
+
+    pyfltr: allow-comment
+    """
+    _write_own_status(wait_environment, [])
+    directory = _legacy_run("root-session", "run-a", "running", tmp_path, results=[("taken", "読めなかった本文")])
+    failing = directory / "run-a.json" if unreadable == "run" else directory / "run-a" / "results" / "taken.json"
+    root = shared_layout.status_directory("root-session", tmp_path)
+    now = time.time()
+    for path in [root, *root.rglob("*")]:
+        os.utime(path, (now - 8 * 24 * 60 * 60, now - 8 * 24 * 60 * 60))
+    read_text = pathlib.Path.read_text
+
+    def denied_read(path, *args, **kwargs):
+        if path == failing:
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return read_text(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pathlib.Path, "read_text", denied_read)
+        shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
+    assert failing.is_file()
+
+    code, rows = _wait(capsys)
+    assert code == 0 and _delivered(rows) == {"読めなかった本文"}
+
+
+def test_wait_reads_only_its_route_and_the_handed_off_stashes(wait_environment, tmp_path, monkeypatch, capsys):
+    """無関係なrootの旧runは読まず、写し済みのrunは記録を読み直さない。  pyfltr: allow-comment"""
+    _write_own_status(wait_environment, [])
+    for index in range(20):
+        _legacy_run(f"other-root-{index:02}", "run-x", "consumed", tmp_path, results=[(f"other-{index:02}", "無関係な本文")])
+    for index in range(20):
+        _legacy_run("root-session", f"run-{index:02}", "consumed", tmp_path, results=[(f"done-{index:02}", "案内済みの本文")])
+    _legacy_run("former-root", "run-t", "running", tmp_path, results=[("moved", "移譲前に取り出した本文")])
+    _legacy_ownership(tmp_path, "moved")
+    loaded: list[pathlib.Path] = []
+    journal_reads: list[pathlib.Path] = []
+    load, read = wait_legacy._load, wait_journal.read
+    monkeypatch.setattr(wait_legacy, "_load", lambda path: loaded.append(path) or load(path))
+    monkeypatch.setattr(wait_journal, "read", lambda path: journal_reads.append(path) or read(path))
+
+    code, rows = _wait(capsys)
+    assert code == 0 and _delivered(rows) == {"移譲前に取り出した本文"}
+    assert not [path for path in loaded if "other-root-" in str(path)]
+    loaded.clear()
+    journal_reads.clear()
+
+    assert _wait(capsys) == (10, [])
+    assert not [path for path in loaded if "other-root-" in str(path)]
+    # 写し済みのrunはrunごとの鍵で除き、runも記録のロックも読み直さない。  # pyfltr: allow-comment
+    assert not [path for path in loaded if path.parent.parent.parent.name == "root-session"]
+    own_journal = wait_journal.journal_path("root-session", tmp_path)
+    assert journal_reads.count(own_journal) <= 2

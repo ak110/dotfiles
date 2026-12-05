@@ -1,7 +1,9 @@
 import asyncio
 import concurrent.futures
+import contextlib
 import json
 import os
+import sqlite3
 import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -509,7 +511,9 @@ async def test_public_show_uses_only_the_transferred_children_record_when_move_i
             await conversation.manager.close()
 
 
-async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, former_waited, late_notice=False):
+async def _receipt_scenario(
+    tmp_path, monkeypatch, capsys, *, former_kind, former_waited, late_notice=False, legacy_stash=False
+):
     target = {
         "generation": "current",
         "server_instance": "ownership-fixture",
@@ -547,6 +551,8 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, forme
         )
         arguments = {"session_id": "child"}
     _former_arrivals(tmp_path)
+    if legacy_stash:
+        _legacy_wait_took_the_result(tmp_path)
     if former_waited:
         _former_waits(tmp_path, monkeypatch, capsys)
     with runtime_environment.bind(service.managers.conversations["next"].caller):
@@ -570,7 +576,9 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, forme
     }
     shared_layout.status_directory("next", tmp_path).mkdir(parents=True, exist_ok=True)
     try:
-        if late_notice:
+        if legacy_stash:
+            assert _legacy_successor_stashes(tmp_path) == {"run-legacy"}
+        elif late_notice:
             _assert_late_notice_reaches_successor_once(tmp_path, monkeypatch, capsys)
         else:
             _assert_successor_receives_once(tmp_path, monkeypatch, capsys, former_waited=former_waited)
@@ -585,6 +593,48 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, forme
 @pytest.mark.parametrize("former_kind", ("ended-parent", "turn-ended-middle"))
 def test_public_transfer_delivers_only_unannounced_wait_output(tmp_path, monkeypatch, capsys, former_kind, former_waited):
     asyncio.run(_receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, former_waited=former_waited))
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize("former_kind", ("ended-parent", "turn-ended-middle"))
+def test_current_transfer_lists_the_legacy_stash_for_a_legacy_successor(tmp_path, monkeypatch, capsys, former_kind):
+    """旧版の前任の待機が結果を退避した後に新版で移譲しても、旧版の後任が所有の行から退避先を辿れる。  pyfltr: allow-comment"""
+    asyncio.run(
+        _receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, former_waited=False, legacy_stash=True)
+    )
+
+
+def _legacy_wait_took_the_result(tmp_path):
+    """旧版の前任の待機が、子の終了を待ち行列から待機runの退避物へ移した状態を置く。  pyfltr: allow-comment"""
+    directory = shared_layout.status_directory("former", tmp_path) / "wait-results" / "root.json"
+    stashed = directory / "run-legacy" / "results" / "child.json"
+    stashed.parent.mkdir(parents=True)
+    stashed.write_text(json.dumps({"status": "completed", "turn_seq": 1, "finalized_at": "t"}), encoding="utf-8")
+    (directory / "run-legacy.json").write_text(
+        json.dumps({"run_id": "run-legacy", "targets": ["child"], "status": "running"}), encoding="utf-8"
+    )
+    unrelated = directory / "run-unrelated"
+    unrelated.mkdir()
+    (directory / "run-unrelated.json").write_text(
+        json.dumps({"run_id": "run-unrelated", "targets": ["other"], "status": "consumed", "output": "", "exit_code": 0}),
+        encoding="utf-8",
+    )
+
+
+def _legacy_successor_stashes(tmp_path) -> set[str]:
+    """旧版の後任と同じ読み方（`SELECT *`の6列目のJSON）で、子の退避物がある待機runを辿る。  pyfltr: allow-comment"""
+    path = tmp_path / "agents-server" / "sessions" / "delegation-owners.sqlite3"
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        rows = {row[0]: row for row in connection.execute("SELECT * FROM ownership")}
+    _session, owner, _parent, _root, _writer, stashes = rows["child"]
+    assert owner == "next"
+    return {
+        run_id
+        for root, writer, run_id in json.loads(stashes)
+        if (
+            shared_layout.status_directory(root, tmp_path) / "wait-results" / writer / run_id / "results" / "child.json"
+        ).is_file()
+    }
 
 
 def _assert_late_notice_reaches_successor_once(tmp_path, monkeypatch, capsys):

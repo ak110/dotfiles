@@ -141,11 +141,13 @@ def move(
     previous: str,
     successor: str,
     source: tuple[str, str],
+    wait_stashes: tuple[tuple[str, str, str], ...] = (),
     root: pathlib.Path | None = None,
 ) -> Transfer | None:
     """所有を移す。未案内の項目を読む待ち行列（`source`）は最初の移譲で決まり、以後の移譲でも変えない。  pyfltr: allow-comment
 
     待ち行列のrootの案内の記録と同じロックの下で書き換え、待機が所有を確かめて案内を確定する区間と直列化する。
+    `wait_stashes`は旧版の後任が退避物を探す待機run（`wait_legacy.pending_stashes`）で、旧版の列へ足す。
     """
     source_root, source_writer = source
     if not all(session_layout.valid_session_id(value) for value in (session_id, previous, successor, source_root)):
@@ -154,36 +156,94 @@ def move(
         raise ValueError("配信元の書込主体の識別子が不正")
     existing = lookup(session_id, root)
     with wait_journal.locked(existing.source_root if existing is not None else source_root, root):
-        return _move(session_id, previous=previous, successor=successor, source=(source_root, source_writer), root=root)
+        return _move(
+            session_id,
+            previous=previous,
+            successor=successor,
+            source=(source_root, source_writer),
+            wait_stashes=wait_stashes,
+            root=root,
+        )
 
 
 def _move(
-    session_id: str, *, previous: str, successor: str, source: tuple[str, str], root: pathlib.Path | None
+    session_id: str,
+    *,
+    previous: str,
+    successor: str,
+    source: tuple[str, str],
+    wait_stashes: tuple[tuple[str, str, str], ...],
+    root: pathlib.Path | None,
 ) -> Transfer | None:
     source_root, source_writer = source
     with _connect(root, write=True) as connection:
         assert connection is not None
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
-            "SELECT session_id, owner, physical_parent, source_root, source_writer FROM ownership WHERE session_id = ?",
+            "SELECT session_id, owner, physical_parent, source_root, source_writer, wait_stashes FROM ownership "
+            "WHERE session_id = ?",
             (session_id,),
         ).fetchone()
         if row is None:
             transfer = Transfer(session_id, successor, previous, source_root, source_writer)
             connection.execute(
                 "INSERT INTO ownership(session_id, owner, physical_parent, source_root, source_writer, wait_stashes) "
-                "VALUES(?, ?, ?, ?, ?, '[]')",
-                (session_id, successor, previous, source_root, source_writer),
+                "VALUES(?, ?, ?, ?, ?, ?)",
+                (session_id, successor, previous, source_root, source_writer, json.dumps(list(dict.fromkeys(wait_stashes)))),
             )
         else:
-            transfer = _transfer(row)
+            transfer = _transfer(row[:5])
             if transfer.owner == successor:
                 return transfer
             if transfer.owner != previous:
                 return None
+            stashes = list(dict.fromkeys((*_stashes(row[5]), *wait_stashes)))
             transfer = dataclasses.replace(transfer, owner=successor)
-            connection.execute("UPDATE ownership SET owner = ? WHERE session_id = ?", (successor, session_id))
+            connection.execute(
+                "UPDATE ownership SET owner = ?, wait_stashes = ? WHERE session_id = ?",
+                (successor, json.dumps(stashes), session_id),
+            )
         return transfer
+
+
+def legacy_stashes(
+    owner: str, root: pathlib.Path | None = None
+) -> dict[str, tuple[tuple[str, str], tuple[tuple[str, str, str], ...]]]:
+    """`owner`が受け取る子ごとの、待ち行列の経路と旧版の列（`wait_stashes`）が示す待機run。  pyfltr: allow-comment"""
+    with _connect(root) as connection:
+        if connection is None:
+            return {}
+        try:
+            rows = _select(
+                connection, "SELECT session_id, source_root, source_writer, wait_stashes FROM ownership WHERE owner = ?", owner
+            )
+        except sqlite3.OperationalError:
+            # 旧版の列を消した版が作った表は列が無い。  # pyfltr: allow-comment
+            rows = [
+                (*row, "[]")
+                for row in _select(
+                    connection, "SELECT session_id, source_root, source_writer FROM ownership WHERE owner = ?", owner
+                )
+            ]
+        return {
+            session_id: ((source_root, source_writer), _stashes(stashes))
+            for session_id, source_root, source_writer, stashes in rows
+        }
+
+
+def _stashes(value: object) -> tuple[tuple[str, str, str], ...]:
+    """旧版の列の値（`[[root, 書込主体, run], ...]`のJSON）を読む。形の合わない項目は除く。  pyfltr: allow-comment"""
+    try:
+        items = json.loads(value) if isinstance(value, str) else []
+    except json.JSONDecodeError:
+        return ()
+    if not isinstance(items, list):
+        return ()
+    return tuple(
+        (item[0], item[1], item[2])
+        for item in items
+        if isinstance(item, list) and len(item) == 3 and all(isinstance(part, str) for part in item)
+    )
 
 
 @contextlib.asynccontextmanager

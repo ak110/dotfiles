@@ -64,7 +64,7 @@ def sweep_stale_shared_state(
                     for identifier in pending
                 ):
                     continue
-                if wait_legacy.unannounced(root, roots=[directory.name]):
+                if wait_legacy.retains(directory.name, root):
                     continue
                 shutil.rmtree(directory)
         except OSError as exc:
