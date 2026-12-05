@@ -75,7 +75,9 @@ async def test_disconnected_conversation_with_only_expired_sessions_is_closed_af
     from agent_toolkit._testing.agents_server_support import _manager_with_fake  # pylint: disable=import-outside-toplevel
 
     async with _manager_with_fake("codex") as (manager, _backend):
-        manager.expired_sessions["gone"] = SessionResumeState("gone", str(tmp_path), None, None, "codex", status="completed")
+        manager.expired_sessions["gone"] = SessionResumeState(
+            "gone", str(tmp_path), None, None, "codex", status="completed", result_delivered=True
+        )
         caller = runtime_environment.CallerContext({"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path)
         pool = service_context.ServiceManagers(state_root=tmp_path)
         host = cast(process_identity.ProcessIdentity, SimpleNamespace(exists=lambda: True))

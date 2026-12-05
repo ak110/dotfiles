@@ -465,7 +465,27 @@ class ServiceManagers:
         if dead or not (manager.sessions or manager.expired_sessions):
             return True
         # pyfltr: allow-comment 期限切れのsessionは登録簿から復元できるため、生存し続けるホストを待たない。
-        return not manager.sessions and time.monotonic() - conversation.idle_since >= _EXPIRED_ONLY_RECONNECT_GRACE_SECONDS
+        return (
+            not manager.sessions
+            and time.monotonic() - conversation.idle_since >= _EXPIRED_ONLY_RECONNECT_GRACE_SECONDS
+            and not self._descendant_result_pending(conversation)
+        )
+
+    def _descendant_result_pending(self, conversation: Conversation) -> bool:
+        seen: set[str] = set()
+        pending = [conversation]
+        while pending:
+            item = pending.pop()
+            manager = item.manager
+            for identifier in item.started_children | manager.sessions.keys() | manager.expired_sessions.keys():
+                if identifier in seen:
+                    continue
+                seen.add(identifier)
+                if self._uncollected_handoff_child(manager, identifier) is not None:
+                    return True
+                if (child := self.conversations.get(identifier)) is not None:
+                    pending.append(child)
+        return False
 
     async def _monitor(self) -> None:
         async with asyncio.TaskGroup() as group:

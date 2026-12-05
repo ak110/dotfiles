@@ -254,3 +254,61 @@ async def test_successor_with_only_expired_sessions_keeps_uncollected_handoff_af
     collected = await call(1)
     assert collected["session_id"] == _CHILD
     assert collected["agent_message"] == "引き継いだ子の結果"
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_successor_collects_grandchild_after_parent_reconnects_past_grace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = {
+        "generation": "current",
+        "server_instance": "same-instance",
+        "process": service_transport.process_identity(os.getpid()),
+    }
+    service = _coordinator(tmp_path / "services" / "agents-server", target)
+    monkeypatch.setattr(service, "_current", lambda: target)
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+
+    def conversation(identifier: str) -> Conversation:
+        writer = status_file.StatusFileWriter(
+            {}, shared_roots.StatusFileIdentity("shared-root", f"{identifier}.json", identifier), state_root=tmp_path
+        )
+        caller = runtime_environment.CallerContext(
+            {"CODEX_THREAD_ID": identifier, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path
+        )
+        item = Conversation(AgentsServerManager(writer), caller)
+        service.managers.conversations[identifier] = item
+        return item
+
+    parent, predecessor, successor = (conversation(name) for name in ("parent", "predecessor", "successor"))
+    grandchild = state.SessionState(_CHILD, str(tmp_path), engine="codex", turn_seq=1, announced=True)
+    predecessor.manager.sessions[_CHILD] = grandchild
+    predecessor.started_children.add(_CHILD)
+    _complete(grandchild, message="孫の結果")
+    writer = predecessor.manager._status_writer
+    assert writer is not None
+    await writer.activate_async()
+    await writer.flush_async()
+    parent.manager.expired_sessions["predecessor"] = state.SessionResumeState(
+        "predecessor", str(tmp_path), None, None, "codex", status="completed", result_delivered=True
+    )
+    parent.started_children.add("predecessor")
+    try:
+        parent.idle_since -= service_context._EXPIRED_ONLY_RECONNECT_GRACE_SECONDS
+        await service.managers._collect_disconnected_conversations()
+        reconnected = service.managers.conversations.get("parent") or conversation("parent")
+        prepared = await service.managers.prepare_handoff_children(reconnected, "predecessor")
+        service.managers.publish_handoff_children(reconnected, "predecessor", "successor", prepared)
+        with runtime_environment.bind(successor.caller):
+            result = await service.call_tool(
+                None, CallToolRequestParams(name="collect_handoff", arguments={"timeout": 0, "collection_seq": 1})
+            )
+        assert isinstance(result, CallToolResult) and not result.is_error, result
+        assert result.structured_content is not None
+        assert result.structured_content.get("session_id") == _CHILD
+        assert result.structured_content["agent_message"] == "孫の結果"
+    finally:
+        for item in service.managers.conversations.values():
+            item.manager.sessions.clear()
+            await item.manager.close()
