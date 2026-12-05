@@ -99,6 +99,7 @@
 #settings-content :is(.settings-row-result, .settings-row-note, .settings-item-result):empty,
 #settings-content .settings-row-note[hidden] { display: none; }
 #settings-content .settings-row-result[role="alert"] { color: var(--color-warning); }
+#settings-content .settings-row-result { scroll-margin-block: var(--space-1); }
 #settings-content .settings-item-form > .form-actions {
   align-items: baseline;
   margin-block-start: var(--space-2);
