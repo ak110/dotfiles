@@ -7,7 +7,7 @@ const ROTATION_EXIT_TIMEOUT_MS = 75_000;
 // Stopの証拠の書き込みが完了イベントより遅れても拾えるよう、届かない時はこの時間の後に一度だけ照合し直す。 pyfltr: allow-comment
 const STOP_EVIDENCE_GRACE_MS = 10_000;
 const AWAITING_STOP = Symbol("awaiting-stop");
-const LOCAL_WORK_REASON = "同じ会話のローカルの背景作業が残っているため、終了を待っている。完了通知を待つか、不要な作業なら止める";
+const LOCAL_WORK_REASON = "同じ会話のローカルのバックグラウンドタスクが残っているため、終了を待っている。完了通知を待つか、不要なタスクなら止める";
 const MISSING_STOP_REASON = "この会話のStop hookが交代の判定（rotation-verdict）を書かなかった";
 const SESSION_CRONS_REASON =
   "セッション限りの予約タスク（CronCreate・/loop）が残り、/exitが確認画面で止まる。" +
@@ -221,7 +221,7 @@ export function register(on: On): void {
         rotationExitActive = false;
       }
       if (outcome === AWAITING_STOP) {
-        // 判定が届かないまま、または背景作業を待つまま次の入力も無い場合に、交代が黙って止まらないよう一度だけ照合し直して理由を示す。 pyfltr: allow-comment
+        // 判定が届かないまま、またはバックグラウンドタスクを待つまま次の入力も無い場合に、交代が黙って止まらないよう一度だけ照合し直して理由を示す。 pyfltr: allow-comment
         $.clock.after(STOP_EVIDENCE_GRACE_MS, async () => {
           if (rotationExitActive || !unchanged()) return;
           rotationExitActive = true;

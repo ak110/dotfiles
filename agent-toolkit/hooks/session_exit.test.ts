@@ -192,7 +192,7 @@ test("交代はセッション限りのcron taskが残ると要求を消費せ�
 
 for (const [verdict, reason] of [
   [undefined, "rotation-verdict"],
-  ["unknown", "ローカルの背景作業"],
+  ["unknown", "ローカルのバックグラウンドタスク"],
   [`rotation:${"a".repeat(32)}:waiting`, "rotation-verdict"],
 ] as const) {
   test(`交代には現行のStop証拠が必要で、届かないまま止まれば一度だけ理由を示す: ${verdict}`, async ($, on) => {
