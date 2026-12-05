@@ -285,19 +285,92 @@ def test_a_report_read_after_the_worker_ended_still_gets_a_successor_for_the_nex
     assert worker.started == ["s-2"] and [verb for _, verb, _ in worker.sent] == ["統合許可"]
 
 
-def test_an_unconfirmed_delivery_is_held_and_named_by_the_overdue_escalation() -> None:
+def _unconfirmed_permit() -> tuple[m.LoopState, m.Order, Worker]:
+    """統合許可を送り、配送の成否が確定しない（受理の直後に応答を失った）状態を作る。  pyfltr: allow-comment"""
     permitted = step(accept_pending(state(lane(P.INTEGRATION_REVIEW)), ACCEPT), judged(ACCEPT)).state
     worker = Worker(send_outcome="unconfirmed")
     held = drive(permitted, worker)
     order = held.lanes["lane-01"].order
-    assert order is not None and order.unconfirmed_to == "s-1"
-    assert len(worker.sent) == 1 and machine.lane_op(held.lanes["lane-01"]) is None
-    overdue = step(held, m.ClockTick(purpose="overdue", subject="lane-01")).state
-    (escalation,) = overdue.judgments.values()
-    assert isinstance(escalation.input, m.EscalateInput) and order.delivery_id in escalation.input.problem.detail
-    successor = step(held, m.LaneSessionEnded(lane_id="lane-01", session_id="s-1", terminal=True, ended_at=NOW)).state
-    drive(successor, worker)
-    assert [session for session, _, _ in worker.sent] == ["s-1", "s-2"]
+    assert order is not None and len(worker.sent) == 1
+    return held, order, worker
+
+
+def test_an_unconfirmed_permit_escalates_at_once_and_a_retry_queries_the_same_id() -> None:
+    """未確定の指示は上申をまたいで保持し、判断の再試行は同じ配送IDの照会で受理を確かめる。  pyfltr: allow-comment"""
+    held, order, worker = _unconfirmed_permit()
+    escalated = held.lanes["lane-01"]
+    assert (escalated.phase, escalated.resume_phase) == (P.ESCALATED, P.INTEGRATING)
+    assert escalated.order == order.model_copy(update={"unconfirmed_to": "s-1"})
+    (pending,) = held.judgments.values()
+    assert isinstance(pending.input, m.EscalateInput) and order.delivery_id in pending.input.problem.detail
+    retried = step(held, judged({"action": "retry", "reason": "照会する"}, pending.judgment_id)).state
+    query = machine.lane_op(retried.lanes["lane-01"])
+    assert isinstance(query, m.SendToLane) and query.order.delivery_id == order.delivery_id
+    delivered = run(retried, "send_to_lane", "ok", "delivery=reply_duplicate").state
+    after = delivered.lanes["lane-01"]
+    assert after.order is not None and (after.order.delivered_to, after.order.unconfirmed_to) == ("s-1", None)
+    assert machine.lane_op(after) is None and worker.sent == [("s-1", "統合許可", order.delivery_id)]
+
+
+def test_a_query_still_unconfirmed_asks_the_user_and_a_user_resume_queries_again() -> None:
+    """照会でも確定しなければユーザーへ上申し、ユーザー経由の再開でも同じIDを照会する。  pyfltr: allow-comment"""
+    held, order, _worker = _unconfirmed_permit()
+    (pending,) = held.judgments.values()
+    retried = step(held, judged({"action": "retry", "reason": "照会する"}, pending.judgment_id)).state
+    asked = run(retried, "send_to_lane", "unconfirmed", "delivery=reply_ambiguous").state
+    lane_now = asked.lanes["lane-01"]
+    assert lane_now.phase is P.ESCALATED and asked.judgments == {}
+    assert [line.lane_id for line in asked.escalations.values()] == ["lane-01"]
+    assert lane_now.order is not None and lane_now.order.delivery_id == order.delivery_id
+    request = m.Request(request_id="q1", at=NOW, kind="comment", body="lane-01を再開して", origin="user", channel="serve")
+    commented = step(asked.model_copy(update={"selection_paused": True}), m.RequestReceived(request=request)).state
+    (comment,) = commented.judgments.values()
+    resume = {"response": "再開する。", "actions": [{"kind": "resume_lane", "lane_id": "lane-01"}]}
+    resumed = step(commented, judged(resume, comment.judgment_id)).state
+    query = machine.lane_op(resumed.lanes["lane-01"])
+    assert isinstance(query, m.SendToLane) and query.order.delivery_id == order.delivery_id
+    assert resumed.escalations == {}
+
+
+def test_a_report_while_escalated_is_the_evidence_that_the_permit_was_received() -> None:
+    """未確定の統合許可の上申中に統合の報告が届けば、受理の証拠として回収へ進む。  pyfltr: allow-comment"""
+    held, _order, _worker = _unconfirmed_permit()
+    integrated = m.LaneReported(
+        lane_id="lane-01",
+        file="1.json",
+        report=m.LaneReport(lane_id="lane-01", phase="integrated", head=HEAD, summary="統合", integrated_head=OTHER),
+        facts=m.ReportFacts(head_is_tip=True, integrated_contained=True),
+    )
+    closing = step(held, integrated).state
+    assert closing.lanes["lane-01"].phase is P.CLOSING and closing.lanes["lane-01"].closing == "adopted"
+    assert closing.judgments == {} and closing.escalations == {}
+
+
+def test_after_the_worker_ends_the_unconfirmed_permit_goes_to_the_successor_once() -> None:
+    held, order, worker = _unconfirmed_permit()
+    ended = step(held, m.LaneSessionEnded(lane_id="lane-01", session_id="s-1", terminal=True, ended_at=NOW)).state
+    (pending,) = ended.judgments.values()
+    retried = step(ended, judged({"action": "retry", "reason": "後任へ"}, pending.judgment_id)).state
+    worker.send_outcome = "ok"
+    settled = drive(retried, worker)
+    assert worker.sent == [("s-1", "統合許可", order.delivery_id), ("s-2", "統合許可", order.delivery_id)]
+    assert settled.lanes["lane-01"].order is not None and settled.lanes["lane-01"].order.delivered_to == "s-2"
+
+
+def test_retrying_an_overdue_phase_rearms_its_deadline() -> None:
+    """再レビュー#3: 相の期限超過の判断で続行を選んでも、次の期限で再び上申する。  pyfltr: allow-comment"""
+
+    def overdue_ticks(value: m.LoopState, now: float) -> list[tuple[str, typing.Any]]:
+        return [(key, body) for key, body in machine.due(value, now, None, report_interval=10**9) if key.startswith("overdue:")]
+
+    working = state(lane(P.IMPLEMENTING, phase_since=NOW - machine.PHASE_LIMIT_SECONDS - 60))
+    ((key, tick),) = overdue_ticks(working, NOW)
+    overdue = step(working, tick).state
+    (pending,) = overdue.judgments.values()
+    continued = step(overdue, judged({"action": "retry", "reason": "続ける"}, pending.judgment_id)).state
+    assert overdue_ticks(continued, NOW + 60) == []
+    ((again, _),) = overdue_ticks(continued, NOW + machine.PHASE_LIMIT_SECONDS + 60)
+    assert again != key
 
 
 def test_integrating_a_head_other_than_the_approved_one_escalates() -> None:

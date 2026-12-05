@@ -219,7 +219,9 @@ class Order(_Strict):
     text: str
     approved_head: GitOid | None = pydantic.Field(default=None, description="統合許可の対象HEAD")
     delivered_to: str | None = pydantic.Field(default=None, description="受理を確かめた担当の会話ID")
-    unconfirmed_to: str | None = pydantic.Field(default=None, description="配送の結果が不明だった担当の会話ID")
+    unconfirmed_to: str | None = pydantic.Field(
+        default=None, description="配送の結果が不明だった担当の会話ID。上申と再開をまたいで持ち、同じIDの照会で解く"
+    )
 
 
 class Lane(_Strict):
@@ -241,12 +243,15 @@ class Lane(_Strict):
     nudge: Order | None = pydantic.Field(default=None, description="今の担当だけへの追い指示。後任の起動で捨てる")
     nudges: int = pydantic.Field(default=0, description="追い指示の通し番号（配送IDに使う）")
     stopped: bool = pydantic.Field(default=False, description="回収の相で担当の停止を確かめた")
+    launches: int = pydantic.Field(default=0, description="結果を記録した新規起動の数。次の起動の要求IDの鍵になる")
+    launch_unconfirmed: bool = pydantic.Field(default=False, description="起動の成否が確定せず上申した")
     attempts: int = 0
     last_report: LaneReport | None = None
     accepted: bool = False
     approved_head: GitOid | None = pydantic.Field(default=None, description="統合の検収で承認した担当のHEAD")
     closing: CloseOutcome | None = pydantic.Field(default=None, description="回収を始めた時の結果種別。回収の再開でも変えない")
     overdue_judged: bool = False
+    overdue_from: float = pydantic.Field(default=0, description="期限超過の判断で続行した時刻。相の期限をここから数え直す")
     generation: int = 0
 
     @property
@@ -688,14 +693,18 @@ class LaneSessionEnded(_Strict):
 
 
 class LaneOpFinished(_Strict):
-    """レーンの操作の結果。goneは担当が消えていた、unconfirmedは配送の結果が不明だったことを表す。  pyfltr: allow-comment"""
+    """レーンの操作の結果。  pyfltr: allow-comment
+
+    goneは担当が消えていた、unconfirmedは配送か起動の成否が確定しない、refusedは起動を受け付けなかったと記録で
+    確かめた（同じ要求は二度と通らないので、次は新しい要求にする）ことを表す。
+    """
 
     kind: Literal["lane_op"] = "lane_op"
     lane_id: str
     lane_uid: str
     generation: int
     op: str
-    outcome: Literal["ok", "failed", "gone", "unconfirmed"]
+    outcome: Literal["ok", "failed", "gone", "unconfirmed", "refused"]
     detail: str = ""
 
 

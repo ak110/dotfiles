@@ -237,6 +237,9 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             supplement=supplement,
             cwd=current.cwd if current is not None else "",
         )
+        if delivery_id is not None and (known := self._deliveries().known(session_id, delivery_id)) is not None:
+            # 既知の配送IDには続行や後任の判定より先に答える（受理済みの指示を後任へ重ねない）。  # pyfltr: allow-comment
+            return self._known_delivery(known, current)
         if current is not None and pending is None:
             handoff = await self._continuation_handoff_reason(current, new_assignment=new_assignment)
             if handoff is not None:
@@ -255,9 +258,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             validate_prompt(delivery_prompt)
             known = self._deliveries().reserve(session_id, delivery_id)
             if known is not None:
-                # 確定済みは配送しない。予約のままか結果不明のIDも、成否を照合できないので配送しない。  # pyfltr: allow-comment
-                label = current.label if current is not None else None
-                return {"delivery": "reply_duplicate" if known == "accepted" else "reply_ambiguous", "label": label}
+                return self._known_delivery(known, current)
         response = await self._deliver_message(session_id, delivery_prompt)
         if delivery_id is not None:
             self._deliveries().settle(session_id, delivery_id, response["delivery"])
@@ -286,6 +287,12 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         if previous:
             response["previous_result"] = dict(previous)
         return self._deliver_notices(response, notices)
+
+    @staticmethod
+    def _known_delivery(known: str, current: SessionState | SessionResumeState | None) -> dict[str, Any]:
+        # 確定済みは配送しない。予約のままか結果不明のIDも、成否を照合できないので配送しない。  # pyfltr: allow-comment
+        label = current.label if current is not None else None
+        return {"delivery": "reply_duplicate" if known == "accepted" else "reply_ambiguous", "label": label}
 
     async def _continuation_handoff_reason(
         self, current: SessionState | SessionResumeState, *, new_assignment: bool

@@ -137,16 +137,20 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
   判断の子（`atk run-skill`）には渡さず、run-skillが自分の会話として起動する。
 - レーンの作用は既存の公開CLIを子プロセスで呼ぶ（`_atk/loop/lanes.py`）。
   AcquireLeaseは`atk wi start-processing`、CreateLaneはレーンごとの選定YAMLを書いて`atk lane create`を呼ぶ。
-  StartWorkerは`atk agents start`（役割`exec`）、SendToLaneは`atk agents send-message`（`実装開始`と`統合許可`は定型の指示、他は本文）、StopWorkerは`atk agents kill`と`stop`である。
+  StartWorkerは`atk agents start-submit`と`start-status`（役割`exec`、引き継ぎは`atk agents start`の`handoff_from`）を使う。
+  SendToLaneは`atk agents send-message`（`実装開始`と`統合許可`は定型の指示、他は本文）、StopWorkerは`atk agents kill`と`stop`である。
   SendToLaneは`delivery`が`reply_started`・`steered`・`reply_duplicate`の時だけ成功とし、`reply_failed`などの未配送を成功にしない。
   `reply_handoff_required`と未知の会話は担当の消失、`reply_ambiguous`は結果不明として扱う。
-  StopWorkerは`kill`の後に`atk agents show`で終了（`completed`・`interrupted`・`failed`）か消失を確かめてから成功とし、その後にFinishLaneへ進む。
+  StopWorkerは、記録した担当に加えて、記録の前に起動された担当（下の起動の記録で特定する）も止める。
+  `kill`の後に`atk agents show`で終了（`completed`・`interrupted`・`failed`）か消失を確かめてから成功とし、その後にFinishLaneへ進む。
   agents_serverが動いていなければ、StartWorkerの前に起動する。
 - FinishLaneは、adoptedでは`atk lane delete --lane`で資源を回収する（WIの採用は担当の`atk lane integrate`が済ませている）。
   所有登録が既に無い時は`lane delete`を呼ばず、作成時に記録した作業ツリーの実パス・Gitの登録・branchの3つの消失（`lane_records.resource_state`）を確かめて成功とする。
   returnedとheldでは、WIごとにキューと照合し、スケジューラーがリースを持つ処理中のWIだけを`atk wi return-to-inbox`で戻す。
   成果を残すため作業ツリーとbranchは保持する。
-  成否は終了コードではなく、キューで対象WIがスケジューラーの処理中でないことで決める（一部が既に受付にあっても残りだけを返す）。
+  成否は終了コードではなく、返却の後のキューでWIごとに決める（一部が既に受付にあっても残りだけを返す）。
+  受付にあるか、別の担当がリースで取得したWIを処置済みとする。
+  スケジューラーの処理中のまま、リースが無いか読めない処理中（所有者不明）、キューに無いWIが1件でもあれば、WIを名指しして失敗とし、レーンを回収済みにしない。
   保持したレーンは`retained`に入り、所有登録が消えるまで（ユーザーが`atk lane delete`で回収するまで）番号を予約する。
   表示用の履歴`closed_lanes`（直近50件）とは別に持つ。
   番号（lane-01〜99）が尽きたら選定を保留し、理由を進捗報告の見出しに出す。
@@ -188,12 +192,25 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
   結果を取り込む時の世代の照合で失効した判断は、子が終わっているので止めない。
 - 再起動時の照会: StartJudgmentは`launch.json`の有無で決める。
   レーンの操作は照会を持たず、各実行器が実物と照合してから動く。
-  AcquireLeaseはリースを持たないWIだけを取り、CreateLaneは同じ番号の所有登録があれば採り、StartWorkerは同じ作業ツリーで動く別の担当（`atk agents list`）がいれば採る。
+  AcquireLeaseはリースを持たないWIだけを取り、CreateLaneは同じ番号の所有登録があれば採る。
+  StartWorkerは起動ごとに固定した要求IDの記録から担当を特定する（`_atk/loop/launches.py`、3回目の指摘対応）。
+  要求IDはスケジューラーの会話IDと鍵`lane:<lane uid>:start:<起動の通し番号>`から決まるUUID v4で、通し番号は起動の結果を記録するまで変わらない。
+  `start-status`で同じ要求の記録を照会し、無ければ`start-submit`で受け付けさせる（agents_serverが要求IDを起動の前に予約する）。
+  引き継ぎは、agents_serverが前任ごとに持つ記録（要求ID`handoff-<前任>`）を同じく照会してから起動する。
+  `atk agents list`のJSONは作業ツリーを持たず、担当名は役割と作業ツリーから決まるため、一覧とラベルでは担当を特定しない。
+  起動の失敗を記録で確かめた時（`refused`）だけ通し番号を進め、成否が確定しない時（`pending`の期限切れ・`unknown`）は別の担当を起動せず上申する。
+  公開の担当（S5）も鍵`publication:<uid>:<試行>`で同じモジュールを使える。
   SendToLaneは配送IDを`send_message`の`delivery_id`で渡す。
   agents_serverは配送IDを受理の前に予約としてルートの状態ディレクトリ（`deliveries/<会話ID>.json`）へ永続化し、受理で確定する（`_agents_server/delivery_records.py`）。
   確定済みのIDの再送は配送せず`reply_duplicate`を返す。
   予約のまま（受理と確定の間で落ちた）か`reply_ambiguous`だったIDの再送は、配送せず`reply_ambiguous`を返す。
-  スケジューラーは結果不明を成功にも再送にもせず保留し、相の滞留の上限でエスカレーションする。
+  agents_serverは既知の配送IDに、続行の可否や後任の要否より先に記録で答える（受理済みの指示を後任へ重ねない）。
+  スケジューラーは結果不明を成功にも別IDの再送にもせず、指示と対象の会話を持ったまま直ちに上申する（ESCALATEDでは指示を凍結する）。
+  再開（判断の`retry`とユーザー経由の`resume_lane`）は同じ配送IDの照会として送り、受理済みなら`reply_duplicate`で完了とする。
+  照会でも確定しなければ判断を繰り返さずユーザーへ上申する。
+  上申中も担当の報告は止まった相の報告として扱い、受理の証拠として上申を解く。
+  担当が終了すれば、同じ指示を後任へ送る。
+  相の期限超過の判断で続行を選んだ時は、次の期限をその時刻から数え直す。
   未配送と分かった応答（`reply_failed`、起動枠待ちの打ち切り）は予約を消し、同じIDの再送を許す。
 - ACCEPTの`diff_stat`は、起動の作用の実行時に所有登録の開始HEADから報告の`head`までの`git diff --stat`で埋める。
 - コメントの操作に、S3で外したレーンの打ち切り（`abandon_lane`）・再開（`resume_lane`）と選定の再開（`resume_selection`）を戻した。

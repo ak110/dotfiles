@@ -45,7 +45,21 @@ def test_mcp_tool_name_guides_to_cli_send_message(capsys: pytest.CaptureFixture[
 
 
 @pytest.mark.parametrize(
-    "operation", ["wait", "notify", "list", "show", "logs", "effort", "start", "send-message", "kill", "stop"]
+    "operation",
+    [
+        "wait",
+        "notify",
+        "list",
+        "show",
+        "logs",
+        "effort",
+        "start",
+        "start-submit",
+        "start-status",
+        "send-message",
+        "kill",
+        "stop",
+    ],
 )
 def test_existing_agents_operations_keep_help(operation: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit, match="0"):
