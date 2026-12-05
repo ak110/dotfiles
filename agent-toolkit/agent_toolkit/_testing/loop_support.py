@@ -28,5 +28,11 @@ def accept_input(judgment_id: str, *, stage: str = "plan") -> model.AcceptInput:
     )
 
 
-def request() -> model.Request:
-    return model.Request(request_id="q1", at=time.time(), kind="comment", body="止めて", origin="user", channel="serve")
+def request() -> model.InboxRequest:
+    return model.InboxRequest(
+        request_id="q1", at=time.time(), kind="action", action=model.PauseSelection(kind="pause_selection")
+    )
+
+
+def waiting() -> model.WaitingResponse:
+    return model.WaitingResponse(request_id="q1", queue=True)

@@ -17,7 +17,7 @@ def _fill(store: loop_store.Store) -> None:
     store.record("report:r-1", m.ClockTick(purpose="report", subject="r-1"), at=NOW)
     store.record(
         "request:q1",
-        m.RequestReceived(request=m.Request(request_id="q1", at=NOW, kind="abort", origin="user", channel="cli")),
+        m.RequestReceived(request=m.Request(request_id="q1", at=NOW, kind="abort")),
         at=NOW,
     )
 
@@ -60,7 +60,7 @@ def test_idempotency_keys_survive_repeated_rotation_until_the_retention_ends(tmp
     expected = store.state
     reopened = loop_store.Store(tmp_path)
     assert reopened.state == expected
-    again = m.RequestReceived(request=m.Request(request_id="q1", at=NOW, kind="abort", origin="user", channel="cli"))
+    again = m.RequestReceived(request=m.Request(request_id="q1", at=NOW, kind="abort"))
     assert reopened.record("request:q1", again) is None
     assert len(list(tmp_path.glob("events-*.jsonl"))) == 2
     later = NOW + loop_store.KEEP_SECONDS + 30
@@ -95,17 +95,19 @@ def test_new_work_observed_before_a_crash_is_judged_once_after_restart(tmp_path:
 
 def test_inbox_requests_are_taken_once_and_broken_files_are_set_aside(tmp_path: pathlib.Path) -> None:
     store = loop_store.Store(tmp_path)
-    item = m.InboxRequest(request_id="q1", at=NOW, kind="comment", body="止めて")
+    item = m.InboxRequest(request_id="q1", at=NOW, kind="action", action=m.PauseSelection(kind="pause_selection"))
     assert loop_store.submit_request(tmp_path, item)
-    assert not loop_store.submit_request(tmp_path, item.model_copy(update={"body": "再送"}))
+    assert not loop_store.submit_request(
+        tmp_path, item.model_copy(update={"action": m.ResumeSelection(kind="resume_selection")})
+    )
     (store.inbox / "q2.json").write_text("{", encoding="utf-8")
     (store.inbox / "q3.json").write_text(item.model_dump_json(), encoding="utf-8")
-    claimed = {**item.model_dump(), "request_id": "q4", "origin": "user", "channel": "cli"}
-    (store.inbox / "q4.json").write_text(json.dumps(claimed), encoding="utf-8")
+    comment = {"request_id": "q4", "at": NOW, "kind": "comment", "body": "止めて"}
+    (store.inbox / "q4.json").write_text(json.dumps(comment), encoding="utf-8")
 
     taken = [request for _, request in store.take_requests()]
 
-    assert taken == [m.Request(**item.model_dump(), origin="user", channel="serve")]
+    assert taken == [m.Request(**dict(item))]
     assert sorted(path.name for path in store.inbox.iterdir() if not path.name.endswith(".error")) == [
         "q1.json",
         "q2.invalid",

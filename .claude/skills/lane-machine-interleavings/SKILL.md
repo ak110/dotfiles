@@ -1,5 +1,5 @@
 ---
-verified-digest: 476b2e63471386d7b98020910e7a98d1f76455c699d8e135cf53397919ac9264
+verified-digest: c04a0641e3ce55d30309e3f61a3880ea10547b5bbf08129773d3cd73425650ce
 name: lane-machine-interleavings
 user-invocable: false
 description: >
@@ -96,7 +96,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | `key-released-before-harvest` | 仕事が終わった時点で鍵を空ける（`jobs.Jobs._run`） | `one-job` |
 | `registration-only-from-create` | 所有登録の照合を作成の結果にだけ添える（`lanes.execute`） | `keep-record` |
 | `unprepared-registration-starts` | 準備未完了の登録も起動の条件にする（`lane_rules.lane_op`） | `start-prepared` |
-| `unknown-candidate` | 起動の結果不明で後任の候補を止めず、候補の無い不明も無視する | `stopped-before-return` |
+| `unknown-candidate` | 起動の結果不明で後任の候補を止めず、候補の無い不明も無視する | `pause-reply` |
 | `resume-reissues-permit` | 再開で届いた統合許可を別IDで作り直す | `one-id` |
 | `slot-by-phase` | 統合の枠を相（INTEGRATING）で数える | `one-permit` |
 | `blocking-launch-wait` | 起動中の記録の確定を作用の中で待つ | `blocking` |

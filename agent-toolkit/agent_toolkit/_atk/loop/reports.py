@@ -57,7 +57,7 @@ def build_report(
         escalations=tuple(state.escalations.values()),
         notices=tuple(state.notices.values()),
         qcd=state.capacity,
-        pending_requests=tuple(sorted(state.requests)),
+        pending_requests=tuple(sorted(state.waiting_responses)),
         queue_problems=queue.problems,
         publications=tuple(state.publications.values()),
     )

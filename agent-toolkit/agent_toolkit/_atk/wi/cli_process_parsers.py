@@ -32,6 +32,13 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     _atk_help.add_command(loop_sub, "status", **_atk_help.HELP["atk wi process-loop status"])
     _atk_help.add_command(loop_sub, "abort", **_atk_help.HELP["atk wi process-loop abort"])
     _atk_help.add_command(loop_sub, "abort-cancel", **_atk_help.HELP["atk wi process-loop abort-cancel"])
+    for name, build in (
+        ("lane", _loop_cli.build_lane_parser),
+        ("selection", _loop_cli.build_selection_parser),
+        ("capacity-cap", _loop_cli.build_capacity_cap_parser),
+        ("set-priority", _loop_cli.build_set_priority_parser),
+    ):
+        build(_atk_help.add_command(loop_sub, name, **_atk_help.HELP[f"atk wi process-loop {name}"]))
     _loop_cli.build_decision_submit_parser(
         _atk_help.add_command(loop_sub, "decision-submit", **_atk_help.HELP["atk wi process-loop decision-submit"])
     )

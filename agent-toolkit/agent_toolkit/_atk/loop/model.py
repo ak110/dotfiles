@@ -2,6 +2,7 @@
 
 スケジューラーだけが`events.jsonl`へイベントを追記し、`machine.step`で畳み込んだ`LoopState`を写しとして保存する。
 判断はスケジューラーが`input.json`を書き、判断担当が`atk wi process-loop decision-submit`で出力を返す。
+ユーザーと合意した操作は、会話が`atk wi process-loop`の操作のサブコマンドで受付箱へ要求（`Action`）として書く。
 出力の形の誤りはCLIとスケジューラーの両方がこの型で検出する。
 """
 
@@ -12,7 +13,7 @@ from typing import Annotated, Any, ClassVar, Literal
 
 import pydantic
 
-JudgmentKind = Literal["select", "accept", "comment", "escalate"]
+JudgmentKind = Literal["select", "accept", "escalate"]
 PublicationKind = Literal["publish", "release", "urgent_release", "reflect"]
 JUDGMENT_ID_PATTERN = r"^[a-z0-9][a-z0-9-]{0,79}$"
 LANE_NUMBERS = 99
@@ -71,43 +72,14 @@ class SetCapacityCap(_Strict):
     max: Annotated[int, pydantic.Field(ge=1)] | None
 
 
-class SubmitWi(_Strict):
-    kind: Literal["submit_wi"]
-    repo: Text = pydantic.Field(description="対象リポジトリ（キューの行のrepoと同じ形）")
-    title: Annotated[str, pydantic.Field(min_length=1, max_length=120)]
-    text: Annotated[str, pydantic.Field(min_length=1, max_length=20000)] = pydantic.Field(description="反映内容と反映先")
-    done: Text = pydantic.Field(description="完成条件")
-
-
-class Abort(_Strict):
-    kind: Literal["abort"]
-
-
 Action = Annotated[
-    SetPriority
-    | PauseLane
-    | ResumeLane
-    | AbandonLane
-    | MessageLane
-    | PauseSelection
-    | ResumeSelection
-    | SetCapacityCap
-    | SubmitWi
-    | Abort,
+    SetPriority | PauseLane | ResumeLane | AbandonLane | MessageLane | PauseSelection | ResumeSelection | SetCapacityCap,
     pydantic.Field(discriminator="kind"),
 ]
-ActionKind = Literal[
-    "set_priority",
-    "pause_lane",
-    "resume_lane",
-    "abandon_lane",
-    "message_lane",
-    "pause_selection",
-    "resume_selection",
-    "set_capacity_cap",
-    "submit_wi",
-    "abort",
-]
+ACTION: pydantic.TypeAdapter[
+    SetPriority | PauseLane | ResumeLane | AbandonLane | MessageLane | PauseSelection | ResumeSelection | SetCapacityCap
+] = pydantic.TypeAdapter(Action)
+LANE_ACTIONS = frozenset({"abandon_lane", "resume_lane", "pause_lane", "message_lane"})
 
 
 class QueueRow(_Strict):
@@ -335,18 +307,39 @@ class Capacity(_Strict):
 
 
 class InboxRequest(_Strict):
+    """受付箱の要求。操作（`action`）は合意を得た会話が`atk wi process-loop`のサブコマンドで書く。  pyfltr: allow-comment"""
+
     request_id: Annotated[str, pydantic.Field(pattern=r"^[0-9A-Za-z][0-9A-Za-z_-]{0,79}$")]
     at: float
-    kind: Literal["comment", "abort", "abort_cancel"]
-    report_id: str | None = None
-    body: Annotated[str, pydantic.Field(max_length=2000)] = ""
-    urgent: bool = False
+    kind: Literal["action", "abort", "abort_cancel"]
+    action: Action | None = pydantic.Field(default=None, description="kindがactionの時だけ持つ操作")
+    lane: LaneRef | None = pydantic.Field(
+        default=None, description="レーンの操作だけが持つ、要求を書いた時点の対象のレーンの実体と相"
+    )
+
+    @pydantic.model_validator(mode="after")
+    def _shape(self) -> InboxRequest:
+        if (self.kind == "action") != (self.action is not None):
+            raise ValueError("actionはkindがactionの時だけ書く（actionでは必須）")
+        if (self.action is not None and self.action.kind in LANE_ACTIONS) != (self.lane is not None):
+            raise ValueError("laneはレーンの操作の時だけ書く（レーンの操作では必須）")
+        return self
 
 
 class Request(InboxRequest):
-    origin: Literal["user", "agent"]
-    channel: Literal["serve", "cli"]
-    sender: str | None = None
+    """取り込んだ要求。`RequestReceived`として記録に残る。  pyfltr: allow-comment"""
+
+    # コメントの受付を撤去する前の記録は、kindがcommentで本文と出所の欄を持つ。  # pyfltr: allow-comment
+    # 欄は読み捨て、コメントは却下の処置にして、同じ記録を読み続ける。  # pyfltr: allow-comment
+    _REMOVED: ClassVar[frozenset[str]] = frozenset({"report_id", "body", "urgent", "origin", "channel", "sender"})
+    kind: Literal["action", "abort", "abort_cancel", "comment"]  # ty: ignore[incompatible-attribute-override]
+
+    @pydantic.model_validator(mode="before")
+    @classmethod
+    def _drop_removed(cls, data: Any) -> Any:
+        if isinstance(data, dict) and cls._REMOVED & data.keys():
+            return {key: value for key, value in data.items() if key not in cls._REMOVED}
+        return data
 
 
 class AppliedAction(_Strict):
@@ -359,8 +352,6 @@ class WaitingResponse(_Strict):
     """レーンの作用かキューの操作の終了を待つ処置。待つものが無くなった時に処置を書く。  pyfltr: allow-comment"""
 
     request_id: str
-    judgment_id: str
-    text: str
     actions: tuple[AppliedAction, ...] = ()
     lanes: dict[str, str] = pydantic.Field(default={}, description="レーンID→終了を待つ操作の種類")
     queue: bool = False
@@ -372,7 +363,6 @@ class Response(_Strict):
     status: Literal["handled", "rejected", "failed"]
     text: str
     actions: tuple[AppliedAction, ...] = ()
-    judgment_id: str | None = None
 
 
 class EscalationLine(_Strict):
@@ -531,15 +521,6 @@ class AcceptInput(_Input):
     review_records: list[str] = []
 
 
-class CommentInput(_Input):
-    kind: Literal["comment"]
-    request: Request
-    report: Report | None
-    state: StateSummary
-    repos: list[str] = pydantic.Field(default=[], description="submit_wiのrepoに書ける登録リポジトリ")
-    allowed_actions: Annotated[list[ActionKind], pydantic.Field(min_length=1)]
-
-
 class EscalateProblem(_Strict):
     kind: Text
     lane_id: str | None
@@ -554,10 +535,8 @@ class EscalateInput(_Input):
     state: StateSummary
 
 
-JudgmentInput = Annotated[SelectInput | AcceptInput | CommentInput | EscalateInput, pydantic.Field(discriminator="kind")]
-JUDGMENT_INPUT: pydantic.TypeAdapter[SelectInput | AcceptInput | CommentInput | EscalateInput] = pydantic.TypeAdapter(
-    JudgmentInput
-)
+JudgmentInput = Annotated[SelectInput | AcceptInput | EscalateInput, pydantic.Field(discriminator="kind")]
+JUDGMENT_INPUT: pydantic.TypeAdapter[SelectInput | AcceptInput | EscalateInput] = pydantic.TypeAdapter(JudgmentInput)
 
 
 def _context_input(info: pydantic.ValidationInfo) -> Any:
@@ -603,20 +582,6 @@ class AcceptResult(_Strict):
         return self
 
 
-class CommentResult(_Strict):
-    response: Annotated[str, pydantic.Field(min_length=1, max_length=600, description="処置を1〜3文で")]
-    actions: list[Action]
-
-    @pydantic.model_validator(mode="after")
-    def _allowed(self, info: pydantic.ValidationInfo) -> CommentResult:
-        source = _context_input(info)
-        if isinstance(source, CommentInput):
-            denied = sorted({action.kind for action in self.actions} - set(source.allowed_actions))
-            if denied:
-                raise ValueError(f"入力のallowed_actionsに無い操作: {', '.join(denied)}")
-        return self
-
-
 class EscalateResult(_Strict):
     action: Literal["retry", "abandon_lane", "ask_user"]
     question: Text | None = pydantic.Field(default=None, description="ask_userの時だけ必須")
@@ -629,10 +594,9 @@ class EscalateResult(_Strict):
         return self
 
 
-RESULT_TYPES: dict[JudgmentKind, type[SelectResult | AcceptResult | CommentResult | EscalateResult]] = {
+RESULT_TYPES: dict[JudgmentKind, type[SelectResult | AcceptResult | EscalateResult]] = {
     "select": SelectResult,
     "accept": AcceptResult,
-    "comment": CommentResult,
     "escalate": EscalateResult,
 }
 
@@ -659,7 +623,6 @@ class PendingJudgment(_Strict):
     started_at: float
     input: JudgmentInput
     lane: LaneRef | None = pydantic.Field(default=None, description="subjectのレーンの判断の時点の実体と相")
-    lanes: dict[str, LaneRef] = pydantic.Field(default={}, description="COMMENTの判断の時点の全レーン（lane_id→実体と相）")
     publication_uid: str | None = pydantic.Field(
         default=None, description="公開の判断の時、対象の公開の起動ごとの不変ID。今の公開と一致する時だけ結果を当てる"
     )
@@ -743,13 +706,9 @@ class Notify(_Effect):
 class ApplyActions(_Effect):
     kind: Literal["apply_actions"] = "apply_actions"
     request_id: str
-    judgment_id: str
-    text: str
-    quote: str
-    applied: tuple[AppliedAction, ...]
     actions: tuple[Action, ...]
     expected_priorities: dict[str, Literal["urgent", "normal"]] = pydantic.Field(
-        default={}, description="判断の時点のキューにあった、set_priorityの対象の優先区分"
+        default={}, description="要求を適用した時点のキューにあった、set_priorityの対象の優先区分"
     )
 
 
@@ -757,7 +716,7 @@ Effect = Annotated[
     StartJudgment | StopJudgment | WriteResponse | PublishReport | Notify | ApplyActions,
     pydantic.Field(discriminator="kind"),
 ]
-QUEUE_ACTIONS = frozenset({"set_priority", "submit_wi"})
+QUEUE_ACTIONS = frozenset({"set_priority"})
 
 
 class StartPublication(_Strict):
@@ -965,7 +924,6 @@ class LoopState(_Strict):
     last_seq: int = 0
     lanes: dict[str, Lane] = {}
     judgments: dict[str, PendingJudgment] = {}
-    requests: dict[str, Request] = {}
     capacity: Capacity = Capacity()
     queue: QueueSnapshot | None = None
     notices: dict[str, Item] = {}

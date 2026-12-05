@@ -23,15 +23,13 @@ def _scheduler(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, **fields
     return runner._Runner(directory)  # pylint: disable=protected-access
 
 
-def test_a_comment_put_by_the_cli_wakes_the_wait_without_the_cycle(
+def test_a_request_put_by_the_cli_wakes_the_wait_without_the_cycle(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     scheduler = _scheduler(tmp_path, monkeypatch)
     scheduler.observed_at = time.time()
     monkeypatch.setattr(scheduler, "_active", lambda: False)
-    cli = scheduler.store.inbox / "cli"
-    cli.mkdir(parents=True, exist_ok=True)
-    (cli / "cli-1.json").write_text(loop_support.request().model_dump_json(), encoding="utf-8")
+    (scheduler.store.inbox / "q1.json").write_text(loop_support.request().model_dump_json(), encoding="utf-8")
     started = time.monotonic()
     scheduler._wait()  # pylint: disable=protected-access
     assert time.monotonic() - started < runner.POLL_SECONDS

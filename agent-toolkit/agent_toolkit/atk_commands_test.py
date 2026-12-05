@@ -13,7 +13,7 @@ from agent_toolkit._testing.atk_support import _assert_review_table_recovery_err
 __all__ = ["_isolate_agent_and_managed_temp_environment"]
 
 
-def test_process_loop_abort_commands_report_and_leave_requests_in_the_cli_inbox(
+def test_process_loop_abort_commands_report_and_leave_requests_in_the_inbox(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -27,7 +27,7 @@ def test_process_loop_abort_commands_report_and_leave_requests_in_the_cli_inbox(
         assert exc_info.value.code == 0
         assert capsys.readouterr().out.startswith(expected)
 
-    inbox = tmp_path / "state" / "agent-toolkit" / "process-loop" / "inbox" / "cli"
+    inbox = tmp_path / "state" / "agent-toolkit" / "process-loop" / "inbox"
     kinds = sorted(json.loads(path.read_text(encoding="utf-8"))["kind"] for path in inbox.glob("*.json"))
     assert kinds == ["abort", "abort_cancel"]
     assert not (tmp_path / "private-notes").exists()

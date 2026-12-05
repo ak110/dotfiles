@@ -4,10 +4,9 @@ import {registerScreen} from "./shell.js";
 const screen = "process-loop";
 const statusLine = document.getElementById("process-loop-status");
 const summaryLine = document.getElementById("process-loop-summary");
-const abortButton = document.getElementById("process-loop-abort");
 const escalationList = document.getElementById("process-loop-escalations");
 const errorLine = document.getElementById("process-loop-error");
-const general = document.getElementById("process-loop-general");
+const history = document.getElementById("process-loop-history");
 const reportList = document.getElementById("process-loop-reports");
 const moreButton = document.getElementById("process-loop-more");
 const PAGE = 20;
@@ -15,23 +14,20 @@ const modeLabels = {running: "巡回中", draining: "中断の要求により停
 const kindLabels = {periodic: "進捗報告", escalation: "判断を求めている", stopped: "停止の報告"};
 const actionLabels = {
   set_priority: "優先度の変更",
-  submit_wi: "WIの起票",
   pause_selection: "選定の停止",
   resume_selection: "選定の再開",
   set_capacity_cap: "並行レーン数の上限",
   pause_lane: "レーンの一時停止",
   resume_lane: "レーンの再開",
   abandon_lane: "レーンの打ち切り",
-  message_lane: "レーンへの連絡",
-  abort: "中断",
+  message_lane: "レーンへの伝言",
 };
+const requestLabels = {abort: "中断", abort_cancel: "中断の取り消し", comment: "コメント（撤去済み）"};
 const statusLabels = {handled: ["処置済み", "success"], rejected: ["却下", "rejected"], failed: ["処置できなかった", "rejected"]};
 const articles = new Map();
 const reports = new Map();
 let olderCursor = null;
 let olderLoaded = false;
-let comments = {general: [], reports: {}};
-let mode = null;
 let timer;
 let pending = false;
 let focusedOnce = false;
@@ -64,21 +60,6 @@ async function getJson(url) {
   return response.json();
 }
 
-function clientKey() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
-}
-
-async function send(payload) {
-  const response = await fetch(BASE_PATH + "/api/process-loop/requests", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(payload),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error([data.error, data.next_action].filter(Boolean).join("。") || `送信に失敗しました（HTTP ${response.status}）。`);
-  return data;
-}
-
 function renderState(data) {
   const state = data.state;
   if (!data.recorded) {
@@ -89,9 +70,6 @@ function renderState(data) {
     const last = typeof data.cycle_at === "number" ? `最後の周期 ${clock(data.cycle_at)}` : "周期の記録が無い";
     statusLine.replaceChildren(chip("停止", "rejected"), ` ${last}。${Math.round(data.stale_seconds / 60)}分を超えて周期が無い`);
   }
-  mode = data.running && state ? state.mode : null;
-  abortButton.hidden = mode === null || mode === "stopped";
-  abortButton.textContent = mode === "draining" ? "中断を取り消す" : "中断";
   if (!state) {
     summaryLine.textContent = "";
     escalationList.hidden = true;
@@ -104,7 +82,7 @@ function renderState(data) {
     `並行レーン数 ${capacity}（${state.capacity.reason}）`,
     `レーン${state.lanes.length}本`,
     `判断中${state.judgments}件`,
-    `処置待ちのコメント${state.pending_requests}件`,
+    `処置待ちの要求${state.pending_requests}件`,
   ].join("、");
   escalationList.replaceChildren(...state.escalations.map(line => element(
     "li", "process-loop-escalation", `${line.lane_id ?? "全体"}: ${line.question}`,
@@ -112,14 +90,18 @@ function renderState(data) {
   escalationList.hidden = !state.escalations.length;
 }
 
-function renderComment(item) {
+function requestLabel(request) {
+  if (request.kind !== "action") return requestLabels[request.kind] ?? request.kind;
+  const target = request.action.lane_id ?? request.action.file;
+  return [actionLabels[request.action.kind] ?? request.action.kind, target].filter(Boolean).join(" ");
+}
+
+function renderRequest(item) {
   const {request, response, accepted} = item;
-  const row = element("li", "process-loop-comment list-row");
+  const row = element("li", "process-loop-request list-row");
   row.dataset.requestId = request.request_id;
-  const meta = element("p", "process-loop-comment-meta secondary-text");
-  const kind = request.kind === "comment" ? "コメント" : request.kind === "abort" ? "中断の操作" : "中断の取り消し";
-  meta.append(`${kind} ${clock(request.at)}`);
-  if (request.urgent) meta.append(" ", chip("急ぎ", "warning"));
+  const meta = element("p", "process-loop-request-meta secondary-text");
+  meta.append(`${requestLabel(request)} ${clock(request.at)}`);
   if (response) {
     const [label, state] = statusLabels[response.status] ?? [response.status];
     meta.append(" ", chip(label, state));
@@ -127,7 +109,6 @@ function renderComment(item) {
     meta.append(" ", chip(accepted ? `処置待ち（経過${elapsed(request.at)}）` : "受付待ち", "processing"));
   }
   row.append(meta);
-  if (request.body) row.append(element("p", "process-loop-comment-body", request.body));
   if (response) {
     const answer = element("div", "process-loop-response");
     answer.append(element("p", "", response.text));
@@ -144,78 +125,19 @@ function renderComment(item) {
   return row;
 }
 
-function commentForm(reportId, labelText) {
-  const form = element("form", "process-loop-form");
-  const id = `process-loop-input-${reportId ?? "general"}`;
-  const label = element("label", "", labelText);
-  label.htmlFor = id;
-  const input = element("textarea", "process-loop-input");
-  input.id = id;
-  input.maxLength = 2000;
-  input.required = true;
-  input.placeholder = "例: lane-01は止めて、急ぎのWIを先に";
-  const hint = element("p", "field-hint", "統括が数秒で受け取り、処置をこの下に返す。Ctrl+Enterでも送れる。");
-  hint.id = `${id}-hint`;
-  input.setAttribute("aria-describedby", hint.id);
-  const urgent = element("label", "display-option");
-  const box = element("input");
-  box.type = "checkbox";
-  urgent.append(box, "急ぎ（他の処置待ちより先に処置する）");
-  const submit = element("button", "button-primary", "送信");
-  submit.type = "submit";
-  const result = element("p", "secondary-text process-loop-send-status");
-  result.setAttribute("role", "status");
-  const actions = element("div", "form-actions");
-  actions.append(urgent, submit);
-  form.append(label, hint, input, actions, result);
-  let key = null;
-  let sending = false;
-  input.addEventListener("input", () => { key = null; });
-  box.addEventListener("change", () => { key = null; });
-  input.addEventListener("keydown", event => {
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      form.requestSubmit();
-    }
-  });
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
-    if (sending || !input.value.trim()) return;
-    sending = true;
-    key ??= clientKey();
-    submit.disabled = true;
-    result.textContent = "送信中…";
-    try {
-      await send({kind: "comment", report_id: reportId, body: input.value, urgent: box.checked, client_key: key});
-      key = null;
-      input.value = "";
-      box.checked = false;
-      result.textContent = "送信した。処置はこの報告のコメントに出る。";
-      void refresh();
-    } catch (cause) {
-      result.textContent = cause.message;
-    } finally {
-      sending = false;
-      submit.disabled = false;
-    }
-  });
-  return form;
-}
+const historyList = element("ul", "process-loop-requests");
+historyList.setAttribute("role", "list");
+historyList.setAttribute("aria-label", "要求と処置");
+const historyEmpty = element("p", "empty-state", "要求はまだ無い。");
+history.append(historyList, historyEmpty);
 
-function commentBlock(container) {
-  const list = element("ul", "process-loop-comments");
-  list.setAttribute("role", "list");
-  list.setAttribute("aria-label", "コメントと処置");
-  container.append(list);
-  return list;
-}
-
-function renderComments(list, comments) {
-  const snapshot = JSON.stringify(comments);
-  if (list.dataset.snapshot === snapshot) return;
-  list.dataset.snapshot = snapshot;
-  list.replaceChildren(...comments.map(renderComment));
-  list.hidden = !comments.length;
+function renderRequests(items) {
+  const snapshot = JSON.stringify(items);
+  if (historyList.dataset.snapshot === snapshot) return;
+  historyList.dataset.snapshot = snapshot;
+  historyList.replaceChildren(...items.map(renderRequest));
+  historyList.hidden = !items.length;
+  historyEmpty.hidden = Boolean(items.length);
 }
 
 function renderReportBody(body, report) {
@@ -269,10 +191,8 @@ function reportArticle(report) {
   header.append(heading, chip(report.kind === "periodic" ? "定期" : kindLabels[report.kind] ?? report.kind,
     report.kind === "escalation" ? "warning" : report.kind === "stopped" ? "rejected" : undefined));
   const body = element("div", "process-loop-report-body");
-  const comments = commentBlock(article);
-  article.prepend(header, body);
-  article.append(commentForm(report.report_id, "この報告へのコメント"));
-  return {article, body, comments, snapshot: null};
+  article.append(header, body);
+  return {article, body, snapshot: null};
 }
 
 function renderReports() {
@@ -290,14 +210,12 @@ function renderReports() {
       renderReportBody(entry.body, report);
       entry.snapshot = snapshot;
     }
-    renderComments(entry.comments, comments.reports[report.report_id] ?? []);
     ordered.push(entry.article);
   }
   ordered.forEach((article, index) => {
     if (reportList.children[index] !== article) reportList.insertBefore(article, reportList.children[index] ?? null);
   });
   if (!reports.size) reportList.replaceChildren(element("p", "empty-state", "進捗報告はまだ無い。"));
-  renderComments(generalComments, comments.general);
   moreButton.hidden = !olderCursor;
   const target = new URL(location.href).searchParams.get("report");
   if (target && !focusedOnce && articles.has(target)) {
@@ -308,9 +226,6 @@ function renderReports() {
   }
 }
 
-const generalComments = commentBlock(general);
-general.append(commentForm(null, "全体へのコメント（特定の報告に依らない指示）"));
-
 async function refresh() {
   clearTimeout(timer);
   if (pending) return;
@@ -319,13 +234,13 @@ async function refresh() {
     const [state, first, latest] = await Promise.all([
       getJson("/api/process-loop/state"),
       getJson(`/api/process-loop/reports?limit=${PAGE}`),
-      getJson("/api/process-loop/comments"),
+      getJson("/api/process-loop/requests"),
     ]);
     for (const report of first.reports) reports.set(report.report_id, report);
     if (!olderLoaded) olderCursor = first.next_before;
-    comments = latest;
     renderState(state);
     renderReports();
+    renderRequests(latest.requests);
     errorLine.hidden = true;
     recordUpdateSuccess(screen, "state");
   } catch (cause) {
@@ -336,20 +251,6 @@ async function refresh() {
     timer = setTimeout(refresh, foreground ? 2000 : 30_000);
   }
 }
-
-abortButton.addEventListener("click", async () => {
-  if (abortButton.disabled) return;
-  abortButton.disabled = true;
-  try {
-    await send({kind: mode === "draining" ? "abort_cancel" : "abort", report_id: null, body: "", client_key: clientKey()});
-    void refresh();
-  } catch (cause) {
-    errorLine.textContent = cause.message;
-    errorLine.hidden = false;
-  } finally {
-    abortButton.disabled = false;
-  }
-});
 
 moreButton.addEventListener("click", async () => {
   if (!olderCursor || moreButton.disabled) return;
@@ -373,8 +274,8 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function init() {
-  if (general.dataset.initialized) return;
-  general.dataset.initialized = "true";
+  if (history.dataset.initialized) return;
+  history.dataset.initialized = "true";
   void refresh();
 }
 registerScreen(screen, {init});

@@ -28,9 +28,9 @@ MCPサーバーの`SessionState`やセッション登録簿自体の更新は、
 | 状態 | 保存先 | 読む主体と更新する主体・寿命 |
 | --- | --- | --- |
 | 記録と写し | `events.jsonl`、`state.json`、`base.json`、退避した`events-<seq>.jsonl` | `_atk/loop/store.py`が追記・畳み込み・退避をする。`status`は写しと記録を読んで照合する。退避は8MBごと、退避した記録は30日で消す。冪等キーは退避をまたいで30日引き継ぐ |
-| 受付箱と処置 | `inbox/<request_id>.json`、`requests/<request_id>.json`、`responses/<request_id>.json` | serveが受付箱へ排他作成し（`request_id`は画面の送信ごとの`client_key`から決まり、同じ識別子は置き直さない）、スケジューラーが読み終えたら`requests/`へ移す。受付箱のファイルは出所を持たず、取り込む時に受付箱の経路から`origin`を決める。serveは3つを突き合わせて画面に出す。取り込んだ要求と処置はスケジューラーが書き、30日で消す。形の誤った要求は`.invalid`と`.error`へ移す |
+| 受付箱と処置 | `inbox/<request_id>.json`、`requests/<request_id>.json`、`responses/<request_id>.json` | `atk wi process-loop`の操作のサブコマンドと`abort`・`abort-cancel`が受付箱へ排他作成し、スケジューラーが読み終えたら`requests/`へ移す。サブコマンドは`responses/`の処置を待って出力し、serveは3つを突き合わせて画面に出す（serveは書かない）。取り込んだ要求と処置はスケジューラーが書き、30日で消す。形の誤った要求は`.invalid`と`.error`へ移す |
 | 進捗報告 | `reports/<report_id>.json` | スケジューラーが状態から組んで書き、serve（S3）と`status`が読む。30日で消す |
-| 判断の入出力 | `judgments/<judgment_id>/` | スケジューラーが`input.json`と起動の記録`launch.json`（PID・起動時刻・起動の識別）を書き、判断担当が`decision-submit`で`result.json`を書く。`atk run-skill`は自分の実行の結果を検証した時だけ、起動の識別と結果を組にした`confirmed.json`を書き、スケジューラーはそれだけを回収する。`run.log`は`atk run-skill`の出力、`wi-<n>.md`は`submit_wi`で投入した本文である。判断中でないものは7日で消す |
+| 判断の入出力 | `judgments/<judgment_id>/` | スケジューラーが`input.json`と起動の記録`launch.json`（PID・起動時刻・起動の識別）を書き、判断担当が`decision-submit`で`result.json`を書く。`atk run-skill`は自分の実行の結果を検証した時だけ、起動の識別と結果を組にした`confirmed.json`を書き、スケジューラーはそれだけを回収する。`run.log`は`atk run-skill`の出力である。判断中でないものは7日で消す |
 | レーンの入力 | `lanes/<lane_id>/`（`selection.yaml`、`work-contract.md`、`start-<作用ID>.json`） | レーンの作成でスケジューラーが作り直し、`atk lane create`・`lane delete`と担当が読む。番号ごとに1つで、同じ番号のレーンの作成で置き換わる |
 | 担当の終了の読み位置と待機の子 | `cursor.json`、`wait.log` | スケジューラーが待機記録（`agents-server/<scheduler_id>/wait-results/root.json/journal.jsonl`）を読んだ位置を書く。`wait.log`は直近の`atk agents wait`の出力で、起動のたびに置き換える |
 | レーンの報告 | state_dirの`lanes/<scheduler_id>/reports/` | 担当が`atk lane report`で書き、スケジューラーが読む。スケジューラーが30日で消す |

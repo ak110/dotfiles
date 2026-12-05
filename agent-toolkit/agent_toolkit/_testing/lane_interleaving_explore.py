@@ -63,18 +63,19 @@ def step(node: Node, body: typing.Any, world: World | None = None, **budget: typ
     after = stepped.model_copy(update={"outbox": {}, "inflight": {}})
     world = world or node.world
     return dataclasses.replace(
-        node, state=after, world=world, early_reply=node.early_reply or _early_reply(node.state, stepped, world), **budget
+        node,
+        state=after,
+        world=world,
+        early_reply=node.early_reply or _early_reply(node.state, body, stepped, world),
+        **budget,
     )
 
 
-def _early_reply(before: m.LoopState, after: m.LoopState, world: World) -> bool:
+def _early_reply(before: m.LoopState, body: typing.Any, after: m.LoopState, world: World) -> bool:
     """一時停止の成功を、担当が動いているうちに応答したか。  pyfltr: allow-comment"""
-    targets = {
-        pending.subject: typing.cast(m.CommentInput, pending.input).request.body.split(" ")[1]
-        for pending in before.judgments.values()
-        if pending.kind == "comment"
-    }
-    targets.update({waiting.request_id: lane_id for waiting in before.waiting_responses.values() for lane_id in waiting.lanes})
+    targets = {waiting.request_id: lane_id for waiting in before.waiting_responses.values() for lane_id in waiting.lanes}
+    if isinstance(body, m.RequestReceived) and body.request.lane is not None:
+        targets[body.request.request_id] = typing.cast(typing.Any, body.request.action).lane_id
     for effect in after.outbox.values():
         if not isinstance(effect, m.WriteResponse):
             continue
@@ -302,29 +303,12 @@ def _judgments(node: Node) -> Iterator[tuple[str, Node]]:
                 {"action": "ask_user", "question": "どうするか", "reason": "不明"},
                 {"action": "abandon_lane", "reason": "打ち切る"},
             ]
-        elif pending.kind == "comment":
-            intent, lane_id = typing.cast(m.CommentInput, pending.input).request.body.split(" ")
-            action: dict[str, typing.Any] = {"kind": intent, "lane_id": lane_id}
-            if intent == "abandon_lane":
-                action["reason"] = "ユーザーの指示"
-            results = [{"response": "処置した", "actions": [action]}]
         else:
             continue
         for result in results:
             body = m.JudgmentFinished(judgment_id=pending.judgment_id, outcome="ok", result=result)
-            word = result.get("verdict") or result.get("action") or result["actions"][0]["kind"]
-            after = step(node, body)
-            if pending.kind == "comment":
-                # ユーザーの一時停止を覚え、ユーザーの再開か打ち切りだけが解けるとする。  # pyfltr: allow-comment
-                target = result["actions"][0]["lane_id"]
-                paused = after.state.lanes.get(target)
-                held = set(node.user_paused)
-                if word == "pause_lane" and paused is not None and paused.paused:
-                    held.add(target)
-                elif word in ("resume_lane", "abandon_lane"):
-                    held.discard(target)
-                after = dataclasses.replace(after, user_paused=frozenset(held))
-            yield f"judge.{pending.kind}[{pending.subject}->{word}]", after
+            word = result.get("verdict") or result["action"]
+            yield f"judge.{pending.kind}[{pending.subject}->{word}]", step(node, body)
 
 
 def _user(node: Node) -> Iterator[tuple[str, Node]]:
@@ -339,15 +323,25 @@ def _user(node: Node) -> Iterator[tuple[str, Node]]:
         if work.pausable(lane):
             intents.append("pause_lane")
         for intent in intents:
+            fields = {"kind": intent, "lane_id": lane.lane_id} | (
+                {"reason": "ユーザーの指示"} if intent == "abandon_lane" else {}
+            )
             request = m.Request(
                 request_id=f"q{node.users}",
                 at=node.clock,
-                kind="comment",
-                body=f"{intent} {lane.lane_id}",
-                origin="user",
-                channel="cli",
+                kind="action",
+                action=m.ACTION.validate_python(fields),
+                lane=lane.ref(),
             )
-            yield f"user.{intent}[{lane.lane_id}]", step(node, m.RequestReceived(request=request), users=node.users - 1)
+            after = step(node, m.RequestReceived(request=request), users=node.users - 1)
+            # ユーザーの一時停止を覚え、ユーザーの再開か打ち切りだけが解けるとする。  # pyfltr: allow-comment
+            paused = after.state.lanes.get(lane.lane_id)
+            held = set(node.user_paused)
+            if intent == "pause_lane" and paused is not None and paused.paused:
+                held.add(lane.lane_id)
+            elif intent in ("resume_lane", "abandon_lane"):
+                held.discard(lane.lane_id)
+            yield f"user.{intent}[{lane.lane_id}]", dataclasses.replace(after, user_paused=frozenset(held))
 
 
 def _successors(node: Node) -> Iterator[tuple[str, Node]]:
@@ -417,7 +411,7 @@ def _progress(node: Node, lane: m.Lane) -> bool:
     state, world = node.state, node.world
     if lane_rules.lane_op(lane) is not None or any(job.op.lane_uid == lane.uid for job in node.jobs):
         return True
-    if any(j.subject == lane.lane_id or j.kind == "comment" for j in state.judgments.values()):
+    if any(j.subject == lane.lane_id for j in state.judgments.values()):
         return True
     if any(line.lane_id == lane.lane_id for line in state.escalations.values()):
         return True
@@ -463,7 +457,6 @@ def _key(node: Node) -> str:
             lanes_,
             judgments,
             sorted(line.lane_id or "" for line in state.escalations.values()),
-            sorted(r.body for r in state.requests.values()),
             sorted(json.dumps(w.lanes, sort_keys=True) for w in state.waiting_responses.values()),
             [(c.lane_id, c.outcome) for c in state.closed_lanes],
             state.mode,

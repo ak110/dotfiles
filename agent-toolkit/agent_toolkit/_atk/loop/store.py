@@ -1,11 +1,8 @@
 """常駐スケジューラーの状態ディレクトリ（`process-loop/`）の読み書き。  pyfltr: allow-comment
 
 正は追記だけの`events.jsonl`で、`state.json`はそれを畳み込んだ写しである。書き手はスケジューラーの1プロセスだけで、
-serveは`inbox/`へ1件1ファイルで書き、スケジューラーが記録へ取り込んだら`requests/`へ移す。
-受付箱のファイルは出所を持たず、取り込む時に受付箱の経路から`origin`と`channel`を決める。
-`inbox/`はserveの受付、`inbox/cli/`は`atk wi process-loop`の`abort`・`abort-cancel`・`run --comment`である。
-エージェントが受付箱へ直接書く操作と、serveの受付へのHTTP送信は、PreToolUseのhookが拒否する。
-serveは`inbox/`（未受付）、`requests/`（受付済み）、`responses/`（処置）から要求ごとの状況を組む。
+`atk wi process-loop`の操作のサブコマンドは受付箱`inbox/`へ1件1ファイルで書き、スケジューラーが記録へ取り込んだら
+`requests/`へ移す。serveは`inbox/`（未受付）、`requests/`（受付済み）、`responses/`（処置）から要求ごとの状況を組む。
 
 保持: `events.jsonl`が8MBを超えたら、その時点の状態と冪等キーを`base.json`へ書いてから`events-<seq>.jsonl`へ退避する。
 冪等キーは退避をまたいで引き継ぎ、処置（`responses/`）と同じ30日を過ぎたものだけを退避の時に消す。
@@ -21,7 +18,7 @@ import pathlib
 import shutil
 import time
 from collections.abc import Iterator
-from typing import Any, Literal
+from typing import Any
 
 import pydantic
 
@@ -128,16 +125,12 @@ class Store:
     def snapshot(self) -> None:
         atomic_write(self.state_path, self.state.model_dump_json(indent=1))
 
-    def _inbox_files(self) -> list[tuple[pathlib.Path, Literal["serve", "cli"]]]:
-        sources: list[tuple[pathlib.Path, Literal["serve", "cli"]]] = [(path, "serve") for path in self.inbox.glob("*.json")]
-        return sources + [(path, "cli") for path in (self.inbox / "cli").glob("*.json")]
-
     def has_requests(self) -> bool:
-        return bool(self._inbox_files())
+        return any(self.inbox.glob("*.json"))
 
     def take_requests(self) -> list[tuple[pathlib.Path, m.Request]]:
         taken = []
-        for path, channel in self._inbox_files():
+        for path in self.inbox.glob("*.json"):
             try:
                 item = m.InboxRequest.model_validate_json(path.read_bytes())
             except (OSError, pydantic.ValidationError) as error:
@@ -149,7 +142,7 @@ class Store:
                 with contextlib.suppress(OSError):
                     path.rename(path.with_suffix(".invalid"))
                 continue
-            taken.append((path, m.Request(**item.model_dump(), origin="user", channel=channel)))
+            taken.append((path, m.Request(**dict(item))))
         return sorted(taken, key=lambda pair: (pair[1].at, pair[1].request_id))
 
     def write_response(self, response: m.Response) -> pathlib.Path:
@@ -206,8 +199,8 @@ class Store:
         return removed
 
 
-def submit_request(directory: pathlib.Path, request: m.InboxRequest, *, channel: Literal["serve", "cli"] = "serve") -> bool:
-    inbox = directory / "inbox" if channel == "serve" else directory / "inbox" / "cli"
+def submit_request(directory: pathlib.Path, request: m.InboxRequest) -> bool:
+    inbox = directory / "inbox"
     inbox.mkdir(parents=True, exist_ok=True)
     staging = inbox / f".{request.request_id}-{os.getpid()}-{time.monotonic_ns()}.tmp"
     staging.write_text(request.model_dump_json(), encoding="utf-8")
@@ -218,13 +211,6 @@ def submit_request(directory: pathlib.Path, request: m.InboxRequest, *, channel:
     finally:
         staging.unlink()
     return True
-
-
-def find_request(directory: pathlib.Path, request_id: str) -> m.InboxRequest | None:
-    for folder in ("inbox", "requests"):
-        with contextlib.suppress(OSError, ValueError):
-            return m.InboxRequest.model_validate_json((directory / folder / f"{request_id}.json").read_bytes())
-    return None
 
 
 def read_heartbeat(directory: pathlib.Path) -> dict[str, Any] | None:

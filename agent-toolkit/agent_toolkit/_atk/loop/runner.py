@@ -333,15 +333,15 @@ class _Runner:
         """`--once`: この起動の最初の観測で選定し、仕事が全て終わったら中断と同じ経路で止める。  pyfltr: allow-comment"""
         state = self.store.state
         if not self.once_selected:
-            # 起動の時のコメントの処置を先に済ませ、その優先度や停止を選定へ効かせる。  # pyfltr: allow-comment
+            # 起動の前に置いた要求の処置を先に済ませ、その優先度や停止を選定へ効かせる。  # pyfltr: allow-comment
             self.once_observed = self.once_observed or observed is not None
-            if self.once_observed and not state.requests:
+            if self.once_observed and not state.waiting_responses:
                 self.store.record(f"once-select:{self.started_at}", m.ClockTick(purpose="select"), at=now)
                 self.once_selected = True
             return
-        working = state.lanes or state.judgments or state.requests or state.outbox or state.inflight
+        working = state.lanes or state.judgments or state.waiting_responses or state.outbox or state.inflight
         if state.mode == "running" and not working and not publication_rules.busy(state):
-            stop = m.Request(request_id=f"once-{int(self.started_at)}", at=now, kind="abort", origin="user", channel="cli")
+            stop = m.Request(request_id=f"once-{int(self.started_at)}", at=now, kind="abort")
             self.store.record(f"once-stop:{self.started_at}", m.RequestReceived(request=stop), at=now)
 
     def _observe(self, now: float) -> None:

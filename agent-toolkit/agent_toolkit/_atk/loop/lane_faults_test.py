@@ -127,12 +127,14 @@ def test_failed_stop_never_returns_the_wis_and_resuming_restarts_only_the_closin
     assert next_op(finishing) == "finish_lane"
 
 
-def test_failed_return_keeps_the_lane_and_reports_the_comment_as_failed() -> None:
-    request = m.Request(request_id="q1", at=NOW, kind="comment", body="打ち切って", origin="user", channel="serve")
-    asked = step(state(lane(P.IMPLEMENTING), selection_paused=False), m.RequestReceived(request=request)).state
-    (pending,) = asked.judgments.values()
-    action = {"kind": "abandon_lane", "lane_id": "lane-01", "reason": "不要"}
-    closing = step(asked, judged({"response": "打ち切る。", "actions": [action]}, pending.judgment_id)).state
+def _abandon(target: m.Lane) -> m.RequestReceived:
+    action = m.AbandonLane(kind="abandon_lane", lane_id=target.lane_id, reason="不要")
+    return m.RequestReceived(request=m.Request(request_id="q1", at=NOW, kind="action", action=action, lane=target.ref()))
+
+
+def test_failed_return_keeps_the_lane_and_reports_the_request_as_failed() -> None:
+    working = lane(P.IMPLEMENTING)
+    closing = step(state(working, selection_paused=False), _abandon(working)).state
     finishing = run(closing, "stop_worker").state
     for _ in range(lane_rules.ATTEMPTS):
         finishing = run(finishing, "finish_lane", "failed", "WIを受付へ戻せていない").state
@@ -188,11 +190,9 @@ def test_an_ended_worker_is_not_replaced_while_the_lane_waits_for_escalation() -
     assert "start_worker" not in kinds(moved)
 
 
-def test_late_comment_judgment_does_not_abandon_a_new_lane_with_the_same_number() -> None:
+def test_a_request_for_a_closed_lane_does_not_abandon_a_new_lane_with_the_same_number() -> None:
     old = lane(P.INTEGRATING, approved_head=HEAD)
-    request = m.Request(request_id="q1", at=NOW, kind="comment", body="lane-01を止めて", origin="user", channel="serve")
-    asked = step(state(old, selection_paused=False), m.RequestReceived(request=request)).state
-    (comment,) = asked.judgments.values()
+    asked = state(old, selection_paused=False)
     integrated = m.LaneReported(
         lane_id="lane-01",
         file="1.json",
@@ -209,12 +209,11 @@ def test_late_comment_judgment_does_not_abandon_a_new_lane_with_the_same_number(
     allocation = {"allocations": [{"repo": "r", "wis": ["new.md"], "reason": "新着"}], "summary": "1件"}
     renewed = step(selecting, judged(allocation, "j-s")).state
     assert renewed.lanes["lane-01"].wis == ("new.md",) and renewed.lanes["lane-01"].uid != old.uid
-    action = {"kind": "abandon_lane", "lane_id": "lane-01", "reason": "止める"}
-    late = step(renewed, judged({"response": "打ち切る。", "actions": [action]}, comment.judgment_id))
+    late = step(renewed, _abandon(old))
     assert late.state.lanes["lane-01"].phase is P.LAUNCHING
     assert [effect.kind for effect in late.effects] == ["write_response"] and next_op(late.state) == "acquire_lease"
     (response,) = [effect.response for effect in late.effects if isinstance(effect, m.WriteResponse)]
-    assert response.status == "failed" and "古い判断" in response.actions[0].detail
+    assert response.status == "failed" and "別の実体" in response.actions[0].detail
 
 
 def test_op_result_of_a_replaced_lane_or_an_earlier_state_is_ignored() -> None:
@@ -312,11 +311,9 @@ def test_a_query_still_unconfirmed_asks_the_user_and_a_user_resume_queries_again
     assert lane_now.phase is P.ESCALATED and asked.judgments == {}
     assert [line.lane_id for line in asked.escalations.values()] == ["lane-01"]
     assert lane_now.order is not None and lane_now.order.delivery_id == order.delivery_id
-    request = m.Request(request_id="q1", at=NOW, kind="comment", body="lane-01を再開して", origin="user", channel="serve")
-    commented = step(asked.model_copy(update={"selection_paused": True}), m.RequestReceived(request=request)).state
-    (comment,) = commented.judgments.values()
-    resume = {"response": "再開する。", "actions": [{"kind": "resume_lane", "lane_id": "lane-01"}]}
-    resumed = step(commented, judged(resume, comment.judgment_id)).state
+    resume = m.ResumeLane(kind="resume_lane", lane_id="lane-01")
+    request = m.Request(request_id="q1", at=NOW, kind="action", action=resume, lane=lane_now.ref())
+    resumed = step(asked.model_copy(update={"selection_paused": True}), m.RequestReceived(request=request)).state
     query = lane_rules.lane_op(resumed.lanes["lane-01"])
     assert isinstance(query, m.SendToLane) and query.order.delivery_id == order.delivery_id
     assert resumed.escalations == {}

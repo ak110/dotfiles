@@ -387,7 +387,7 @@ def test_early_publication_is_passed_to_the_judgment_and_published_only_when_it_
 def test_draining_waits_for_publications_and_reflects_and_starts_no_new_ones() -> None:
     state, _ = fold(BASE, observed(PUBLISH))
     state = started(state)
-    abort = m.Request(request_id="u-1", at=NOW, kind="abort", origin="user", channel="serve")
+    abort = m.Request(request_id="u-1", at=NOW, kind="abort")
     state, _ = fold(state, m.RequestReceived(request=abort))
     assert state.mode == "draining"
     state = ended(state)

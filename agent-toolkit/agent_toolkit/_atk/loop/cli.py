@@ -9,13 +9,18 @@ import time
 import typing
 import uuid
 
-from agent_toolkit._atk import environment, outcome
+import pydantic
+
+from agent_toolkit._atk import outcome
 from agent_toolkit._atk.loop import judgments, runner
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.run_skill_state import RUN_ID_ENV
 from agent_toolkit._common import display_time, skill_modes
 
+WAIT_SECONDS = 60.0
+_POLL_SECONDS = 0.5
+_LANE_OPERATIONS = ("pause", "resume", "abandon", "message")
 _RESUBMIT = (
     "誤りを直した結果を同じコマンドで出し直す。形は`atk wi process-loop decision-submit --judgment <ID> --schema`で確かめる"
 )
@@ -79,39 +84,151 @@ def build_run_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="起動の時に選定し、選定できるWIが無く、レーン・判断・要求・公開が全て終わったら停止する。",
     )
-    parser.add_argument("--comment", metavar="TEXT", help="起動の時に受付箱へ置くコメント（最初の周期で判断する）。")
-    parser.add_argument("--urgent", action="store_true", help="--commentを急ぎのコメントにする。")
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    if args.urgent and args.comment is None:
-        outcome.report_failure("--urgentは--commentと一緒に指定する", next_action="--commentでコメントの本文を渡す")
-        return 2
-    # 配布物の世代の変化で起動し直した時は同じ引数で来るので、コメントを置き直さない。  # pyfltr: allow-comment
-    if args.comment is not None and runner.RESTARTED_ENV not in os.environ:
-        if environment.is_agent_environment() or not environment.is_human_terminal():
-            outcome.report_failure(
-                "--commentはユーザーの発言として記録するため、エージェント環境でない対話端末でだけ受け付ける",
-                next_action="エージェントからの依頼はWIに書くか、ユーザーへ画面（atk serve）からのコメントを頼む",
-            )
-            return 2
-        if not args.comment.strip():
-            outcome.report_failure("--commentの本文が空である", next_action="本文を書いて再実行する")
-            return 2
-        request_id = submit("comment", body=args.comment, urgent=args.urgent)
-        print(f"コメントを受付箱へ置いた（{request_id}）", flush=True)
     return runner.run(once=args.once)
 
 
-def submit(kind: typing.Literal["comment", "abort", "abort_cancel"], *, body: str = "", urgent: bool = False) -> str:
-    """CLIの要求を受付箱`inbox/cli/`へ1件置き、要求IDを返す。  pyfltr: allow-comment
+def submit(
+    kind: typing.Literal["action", "abort", "abort_cancel"],
+    *,
+    action: m.Action | None = None,
+    lane: m.LaneRef | None = None,
+) -> str:
+    """要求を受付箱`inbox/`へ1件置き、要求IDを返す。  pyfltr: allow-comment
 
     取り込みはスケジューラーの次の周期で行う。
     """
     now = time.time()
-    request = m.InboxRequest(request_id=f"cli-{int(now)}-{uuid.uuid4().hex[:8]}", at=now, kind=kind, body=body, urgent=urgent)
-    loop_store.submit_request(loop_store.root(), request, channel="cli")
+    request = m.InboxRequest(request_id=f"cli-{int(now)}-{uuid.uuid4().hex[:8]}", at=now, kind=kind, action=action, lane=lane)
+    loop_store.submit_request(loop_store.root(), request)
     return request.request_id
+
+
+class _Refused(Exception):
+    def __init__(self, message: str, next_action: str) -> None:
+        super().__init__(message)
+        self.next_action = next_action
+
+
+def _add_wait(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--wait",
+        type=float,
+        default=WAIT_SECONDS,
+        metavar="SECONDS",
+        help=f"処置を待つ秒数（既定{int(WAIT_SECONDS)}）。0は待たずに要求IDを返す。",
+    )
+
+
+def build_lane_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("operation", choices=_LANE_OPERATIONS, help="pause・resume・abandon・message")
+    parser.add_argument("lane_id", metavar="LANE", help="対象のレーン（lane-01など。statusで確かめる）")
+    parser.add_argument("--reason", help="abandonの理由（abandonでは必須）")
+    parser.add_argument("--text", help="messageで作業中の担当へ送る本文（messageでは必須）")
+    _add_wait(parser)
+
+
+def build_selection_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("operation", choices=("pause", "resume"), help="pauseで新しい選定を止め、resumeで再開する")
+    _add_wait(parser)
+
+
+def build_capacity_cap_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("max", metavar="MAX", help="並行レーン数の上限（1以上の整数）。noneで上限を外す")
+    _add_wait(parser)
+
+
+def build_set_priority_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("file", metavar="FILENAME", help="キューのWIのファイル名")
+    parser.add_argument("level", choices=("urgent", "normal"), help="urgentかnormal")
+    parser.add_argument("--reason", required=True, help="優先区分を変える理由")
+    _add_wait(parser)
+
+
+def cmd_request(args: argparse.Namespace) -> int:
+    """ユーザーと合意した操作を要求として受付箱へ書き、処置を待って結果を返す。  pyfltr: allow-comment"""
+    try:
+        action, lane = _action(args)
+    except _Refused as error:
+        outcome.report_failure(str(error), next_action=error.next_action)
+        return 2
+    except pydantic.ValidationError as error:
+        outcome.report_failure(f"操作の形が誤っている: {error}", next_action="--helpで引数を確かめて再実行する")
+        return 2
+    return _await_response(submit("action", action=action, lane=lane), args.wait)
+
+
+def _action(args: argparse.Namespace) -> tuple[typing.Any, m.LaneRef | None]:
+    command = args.process_loop_subcommand
+    if command == "selection":
+        kind = f"{args.operation}_selection"
+        return m.ACTION.validate_python({"kind": kind}), None
+    if command == "capacity-cap":
+        limit = None if args.max == "none" else _positive(args.max)
+        return m.SetCapacityCap(kind="set_capacity_cap", max=limit), None
+    if command == "set-priority":
+        return m.SetPriority(kind="set_priority", file=args.file, level=args.level, reason=args.reason), None
+    fields: dict[str, typing.Any] = {"kind": f"{args.operation}_lane", "lane_id": args.lane_id}
+    for name, operation in (("reason", "abandon"), ("text", "message")):
+        value = getattr(args, name)
+        if (args.operation == operation) != (value is not None):
+            raise _Refused(
+                f"--{name}は{operation}の時だけ指定する（{operation}では必須）", next_action="引数を直して再実行する"
+            )
+        if value is not None:
+            fields[name] = value
+    return m.ACTION.validate_python(fields), _lane_ref(args.lane_id)
+
+
+def _positive(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise _Refused(f"MAXは1以上の整数かnoneで指定する（{text}）", next_action="値を直して再実行する")
+    return value
+
+
+def _lane_ref(lane_id: str) -> m.LaneRef:
+    """要求を書く時点のレーンの実体と相。スケジューラーは今のレーンと照合し、別の実体へ適用しない。  pyfltr: allow-comment"""
+    try:
+        state = m.LoopState.model_validate_json((loop_store.root() / "state.json").read_bytes())
+    except (OSError, ValueError) as error:
+        raise _Refused(
+            f"常駐スケジューラーの状態を読めない: {error}", next_action="atk wi process-loop statusで記録を確かめる"
+        ) from None
+    lane = state.lanes.get(lane_id)
+    if lane is None:
+        running = "、".join(state.lanes) or "なし"
+        raise _Refused(
+            f"{lane_id}は稼働中のレーンに無い（稼働中: {running}）", next_action="atk wi process-loop statusでレーンを確かめる"
+        )
+    return lane.ref()
+
+
+def _await_response(request_id: str, wait: float) -> int:
+    directory = loop_store.root()
+    path = directory / "responses" / f"{request_id}.json"
+    running = runner.is_running(directory)
+    deadline = time.monotonic() + max(wait, 0.0)
+    while running and not path.exists() and time.monotonic() < deadline:
+        time.sleep(_POLL_SECONDS)
+    try:
+        response = m.Response.model_validate_json(path.read_bytes())
+    except OSError, ValueError:
+        detail = "待つ時間内に処置が無い" if running else "常駐スケジューラーが停止中で、次の起動で取り込む"
+        print(
+            json.dumps(
+                {"request_id": request_id, "status": "pending", "detail": detail, "response": str(path)}, ensure_ascii=False
+            )
+        )
+        return 0
+    result = {"request_id": request_id, **response.model_dump(mode="json", include={"status", "text", "actions"})}
+    print(json.dumps(result, ensure_ascii=False))
+    return 0 if response.status == "handled" else 1
 
 
 def cmd_abort() -> int:
@@ -149,7 +266,7 @@ def print_status() -> None:
     state = store.state
     print(
         f"状態: {state.mode}、選定{'停止中' if state.selection_paused else '稼働'}、レーン{len(state.lanes)}本、"
-        f"判断中{len(state.judgments)}件、未処置の要求{len(state.requests)}件、記録{state.last_seq}件"
+        f"判断中{len(state.judgments)}件、処置待ちの要求{len(state.waiting_responses)}件、記録{state.last_seq}件"
     )
     for lane in state.lanes.values():
         print(f"  {lane.lane_id} {lane.repo} {lane.phase} {_clock(lane.phase_since)}〜 {', '.join(lane.wis)}")

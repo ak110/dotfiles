@@ -286,6 +286,10 @@ def dispatch(
             "abort": _loop_cli.cmd_abort,
             "abort-cancel": _loop_cli.cmd_abort_cancel,
             "decision-submit": lambda: _loop_cli.cmd_decision_submit(args),
+            "lane": lambda: _loop_cli.cmd_request(args),
+            "selection": lambda: _loop_cli.cmd_request(args),
+            "capacity-cap": lambda: _loop_cli.cmd_request(args),
+            "set-priority": lambda: _loop_cli.cmd_request(args),
         }
         try:
             return process_loop_dispatch[args.process_loop_subcommand]()

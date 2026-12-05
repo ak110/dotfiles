@@ -66,7 +66,7 @@ atk wi process-loop abort
 atk wi process-loop abort-cancel
 ```
 
-指示やコメントは`atk serve`のprocess-loopの画面から送り、処置も同じ画面に返る（[process-loopへのコメントと中断](claude-code-wi.md#process-loopへのコメントと中断)）。
+指示は`/agent-toolkit:atk-mode intervene`の会話から依頼し、処置は`atk serve`のprocess-loopの画面でも確かめられる（[process-loopへの介入と中断](claude-code-wi.md#process-loopへの介入と中断)）。
 新しい依頼はAWIとして登録すれば次の観測で選定に入る。
 各リポジトリの結果は進捗報告で確かめる。
 

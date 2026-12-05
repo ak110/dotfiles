@@ -21,30 +21,28 @@ from agent_toolkit._common import skill_modes, windows_job
 from agent_toolkit._testing import loop_support
 
 _NO_SUCH_PID = 2**22 + 7
-_RESULT = json.dumps({"response": "起票する。", "actions": []})
+_RESULT = json.dumps({"action": "retry", "reason": "一時的な失敗"})
 
 
-def _comment(judgment_id: str) -> m.CommentInput:
-    return m.CommentInput(
+def _escalate(judgment_id: str) -> m.EscalateInput:
+    return m.EscalateInput(
         judgment_id=judgment_id,
         created_at=time.time(),
-        kind="comment",
-        request=loop_support.request(),
-        report=None,
+        kind="escalate",
+        problem=m.EscalateProblem(kind="stalled", lane_id=None, detail="停滞", attempts=1),
         state=loop_support.summary(),
-        allowed_actions=["submit_wi"],
     )
 
 
-def _pending(source: m.CommentInput) -> m.LoopState:
+def _pending(source: m.EscalateInput) -> m.LoopState:
     pending = m.PendingJudgment(
-        judgment_id=source.judgment_id, kind="comment", subject="q1", attempt=1, started_at=time.time(), input=source
+        judgment_id=source.judgment_id, kind="escalate", subject="loop", attempt=1, started_at=time.time(), input=source
     )
     return m.LoopState(judgments={source.judgment_id: pending})
 
 
 def _finished_launch(judgment_id: str) -> m.LoopState:
-    source = _comment(judgment_id)
+    source = _escalate(judgment_id)
     judgments.write_input(source)
     judgment_runs.launch_path(judgment_id).write_text(
         json.dumps({"pid": _NO_SUCH_PID, "create_time": 0.0, "at": time.time(), "launch": "L1"}), encoding="utf-8"
@@ -58,27 +56,27 @@ def _outcome(state: m.LoopState) -> str:
 
 
 def test_result_without_a_confirmed_record_is_not_applied() -> None:
-    state = _finished_launch("comment-q1-1-1")
-    judgments.submit("comment-q1-1-1", _RESULT, run_id=None)
+    state = _finished_launch("escalate-loop-1-1")
+    judgments.submit("escalate-loop-1-1", _RESULT, run_id=None)
 
     assert _outcome(state) == "failed"
 
 
 def test_record_confirmed_by_another_launch_is_not_applied() -> None:
-    state = _finished_launch("comment-q1-2-1")
-    judgments.submit("comment-q1-2-1", _RESULT, run_id="run-a")
-    judgments.confirm("comment-q1-2-1", run_id="run-a", launch="L2")
+    state = _finished_launch("escalate-loop-2-1")
+    judgments.submit("escalate-loop-2-1", _RESULT, run_id="run-a")
+    judgments.confirm("escalate-loop-2-1", run_id="run-a", launch="L2")
 
     assert _outcome(state) == "failed"
 
 
 def test_record_confirmed_by_this_launch_is_applied() -> None:
-    state = _finished_launch("comment-q1-3-1")
-    judgments.submit("comment-q1-3-1", _RESULT, run_id="run-a")
-    judgments.confirm("comment-q1-3-1", run_id="run-a", launch="L1")
+    state = _finished_launch("escalate-loop-3-1")
+    judgments.submit("escalate-loop-3-1", _RESULT, run_id="run-a")
+    judgments.confirm("escalate-loop-3-1", run_id="run-a", launch="L1")
 
     (finished,) = judgment_runs.finished(state, time.time())
-    assert (finished.outcome, finished.result) == ("ok", {"response": "起票する。", "actions": []})
+    assert (finished.outcome, finished.result) == ("ok", {"action": "retry", "question": None, "reason": "一時的な失敗"})
 
 
 def _store(tmp_path: pathlib.Path) -> loop_store.Store:
@@ -99,7 +97,7 @@ def _collect_a_judgment_that_exits_at_once(
 
     回収を記録より先に始める実装では識別を読めず起動が失敗する。
     """
-    source = _comment(judgment_id)
+    source = _escalate(judgment_id)
     program = (
         "import os, sys\n"
         "from agent_toolkit._atk.loop import judgments\n"
@@ -128,7 +126,7 @@ def _collect_a_judgment_that_exits_at_once(
         time.sleep(0.02)
 
     (finished,) = judgment_runs.finished(_pending(source), time.time())
-    assert (finished.outcome, finished.result) == ("ok", {"response": "起票する。", "actions": []})
+    assert (finished.outcome, finished.result) == ("ok", {"action": "retry", "question": None, "reason": "一時的な失敗"})
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIXのzombieで終了を観測する（Windowsは別の試験）")
@@ -143,7 +141,7 @@ def test_a_judgment_that_exits_at_once_is_collected_as_its_result(
             assert time.monotonic() < deadline, "判断の子が終わらない"
             time.sleep(0.02)
 
-    _collect_a_judgment_that_exits_at_once(tmp_path, monkeypatch, "comment-q1-4-1", wait_until_zombie)
+    _collect_a_judgment_that_exits_at_once(tmp_path, monkeypatch, "escalate-loop-4-1", wait_until_zombie)
 
 
 @pytest.mark.windows
@@ -163,7 +161,7 @@ def test_a_judgment_that_exits_at_once_is_collected_as_its_result_on_windows(
         assert signalled == winapi.WAIT_OBJECT_0, "判断の子が終わらない"
         assert process.returncode is None
 
-    _collect_a_judgment_that_exits_at_once(tmp_path, monkeypatch, "comment-q1-6-1", wait_on_handle)
+    _collect_a_judgment_that_exits_at_once(tmp_path, monkeypatch, "escalate-loop-6-1", wait_on_handle)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIXのPIDから作成時刻を読む経路")
@@ -175,7 +173,7 @@ def test_a_judgment_whose_creation_time_cannot_be_read_is_recorded_and_collected
     def reap(process: subprocess.Popen[bytes]) -> None:
         process.wait(timeout=30)
 
-    _collect_a_judgment_that_exits_at_once(tmp_path, monkeypatch, "comment-q1-7-1", reap, creation_readable=False)
+    _collect_a_judgment_that_exits_at_once(tmp_path, monkeypatch, "escalate-loop-7-1", reap, creation_readable=False)
 
 
 def test_a_launch_whose_record_cannot_be_written_stops_and_reaps_its_child(
@@ -207,13 +205,13 @@ def test_a_launch_whose_record_cannot_be_written_stops_and_reaps_its_child(
     monkeypatch.setattr(windows_job, "start_independent_process", start_and_wait_for_grandchild)
     monkeypatch.setattr(judgment_runs.atomic_file, "atomic_write", refuse)
     with pytest.raises(OSError, match="記録を書けない"):
-        judgment_runs.launch(_comment("comment-q1-5-1"), _store(tmp_path))
+        judgment_runs.launch(_escalate("escalate-loop-5-1"), _store(tmp_path))
 
     (process,) = started
     assert process.returncode is not None, "子を回収していない"
     left = [p for p in psutil.process_iter(["cmdline"]) if any(marker in part for part in p.info["cmdline"] or ())]
     assert left == []
-    assert not judgment_runs.launched("comment-q1-5-1")
+    assert not judgment_runs.launched("escalate-loop-5-1")
 
 
 def test_a_judgment_works_in_its_own_directory_and_reads_private_notes_only_as_an_input(
@@ -230,7 +228,7 @@ def test_a_judgment_works_in_its_own_directory_and_reads_private_notes_only_as_a
         return [sys.executable, "-c", "pass"]
 
     monkeypatch.setattr(children, "argv", argv)
-    source = _comment("comment-q1-6-1")
+    source = _escalate("escalate-loop-6-1")
     judgment_runs.launch(source, _store(tmp_path))
     (args,) = launched
     work = pathlib.Path(args[args.index("--work-dir") + 1])

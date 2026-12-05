@@ -19,12 +19,6 @@ def _write(kind: str, judgment_id: str = "j-1", **fields: typing.Any) -> str:
     defaults: dict[str, dict[str, typing.Any]] = {
         "select": {"queue": [], "lanes": [], "free": 1, "qcd": {}},
         "accept": loop_support.accept_input(judgment_id).model_dump(exclude={"judgment_id", "kind", "created_at"}),
-        "comment": {
-            "request": loop_support.request().model_dump(),
-            "report": None,
-            "state": state,
-            "allowed_actions": ["pause_lane", "submit_wi"],
-        },
         "escalate": {"problem": {"kind": "stalled", "lane_id": "lane-01", "detail": "停滞", "attempts": 2}, "state": state},
     }
     judgments.write_input(model.JUDGMENT_INPUT.validate_python({**base, **defaults[kind], **fields}))
@@ -40,7 +34,6 @@ def test_judgment_kinds_match_run_skill_modes() -> None:
     [
         ("select", {"allocations": [{"repo": "r", "wis": ["a.md"], "reason": "急ぎ"}], "summary": "1件"}),
         ("accept", {"verdict": "revise", "message": "試験を足す", "reasons": ["試験が無い"]}),
-        ("comment", {"response": "止めた。", "actions": [{"kind": "pause_lane", "lane_id": "lane-01"}]}),
         ("escalate", {"action": "ask_user", "question": "認証を更新するか", "reason": "権限の欠け"}),
     ],
 )
@@ -79,7 +72,6 @@ def test_only_the_confirmed_record_of_the_same_launch_is_collected() -> None:
         ("accept", {"verdict": "accept", "reasons": []}, "reasons:"),
         ("accept", {"verdict": "accept", "reasons": ["x"], "extra": 1}, "extra:"),
         ("select", {"allocations": [{"repo": "r", "wis": ["a"], "reason": "x"}] * 2, "summary": "s"}, "free（1件）以下"),
-        ("comment", {"response": "中断した。", "actions": [{"kind": "abort"}]}, "allowed_actionsに無い操作: abort"),
         ("escalate", {"action": "ask_user", "reason": "x"}, "questionは"),
     ],
 )
@@ -105,19 +97,3 @@ def test_input_is_written_once() -> None:
     _write("accept")
     with pytest.raises(FileExistsError):
         _write("accept")
-
-
-@pytest.mark.parametrize(("cap", "accepted"), [(1, True), (None, True), (True, False), ("1", False), (1.0, False)])
-def test_capacity_cap_accepts_only_integer_or_null(cap, accepted) -> None:
-    judgment_id = _write("comment", allowed_actions=["set_capacity_cap"])
-    text = json.dumps({"response": "上限を変えた。", "actions": [{"kind": "set_capacity_cap", "max": cap}]})
-    if accepted:
-        judgments.submit(judgment_id, text, run_id="run-a")
-        saved = judgments.read_result(judgment_id, run_id="run-a")
-        assert isinstance(saved, model.CommentResult) and saved.actions[0] == model.SetCapacityCap(
-            kind="set_capacity_cap", max=cap
-        )
-    else:
-        with pytest.raises(judgments.DecisionError, match="actions.0.set_capacity_cap.max"):
-            judgments.submit(judgment_id, text, run_id=None)
-        assert not judgments.result_path(judgment_id).exists()
