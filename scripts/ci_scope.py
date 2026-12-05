@@ -10,8 +10,8 @@ def _git_succeeds(*arguments: str) -> bool:
 def compare_base(event: str, current: str) -> str:
     """増分を比べる検査（ファイル行数の予算、管理対象の設定の削除）へ渡す比較元のOIDを返す。  pyfltr: allow-comment
 
-    PRは基点を使う。pushは直前の公開状態が今のcommitの祖先として取得できる時だけそれを使い、
-    強制pushで取得できないか祖先でない時、初回push、判定できない時は`origin/develop`とのmerge-baseに戻す。
+    PRは基点を使う。pushはpush前のOIDがcommitとして取得できればそれを使う（祖先かどうかは問わない）。
+    強制pushで取得できない時と初回pushは、その旨を1行出して`origin/develop`とのmerge-baseに戻す。
     merge-baseも求められなければ空を返し、各検査の既定の比較元に任せる。
     """
     if event == "pull_request":
@@ -19,8 +19,12 @@ def compare_base(event: str, current: str) -> str:
     if event != "push" or not current:
         return ""
     before = os.environ["BEFORE_SHA"]
-    if before and set(before) != {"0"} and _git_succeeds("merge-base", "--is-ancestor", before, current):
-        return before
+    if before and set(before) != {"0"}:
+        if _git_succeeds("cat-file", "-e", f"{before}^{{commit}}"):
+            return before
+        print(f"push前のOID {before} を取得できないため、比較元をorigin/developとのmerge-baseにする。")
+    else:
+        print("初回pushのため、比較元をorigin/developとのmerge-baseにする。")
     result = subprocess.run(
         ["git", "merge-base", "refs/remotes/origin/develop", current],
         check=False,

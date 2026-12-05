@@ -262,6 +262,7 @@ def test_common_ci_release_boundary(
         ("docs/development/note.md", "push", "feature", "missing-history", (True, True)),
         ("docs/development/note.md", "push", "feature", "first", (True, True)),
         ("docs/development/note.md", "push", "feature", "force-push", (False, False)),
+        ("docs/development/note.md", "push", "feature", "diverged", (False, False)),
         ("docs/development/note.md", "push", "develop", "normal", (True, True)),
         ("docs/development/note.md", "push", "master", "normal", (True, True)),
         ("docs/development/note.md", "push", "release/2026-12-05-08", "normal", (True, True)),
@@ -298,6 +299,14 @@ def test_ci_scope_runs_real_workflow_selection(
     if branch != "develop":
         _run_git(repository, "switch", "-c", branch)
     before = base
+    if mode == "diverged":
+        # 強制push前の旧tipが取得でき、新HEADの祖先ではない。  pyfltr: allow-comment
+        _run_git(repository, "switch", "-c", "old-tip")
+        (repository / "old.txt").write_text("old\n", encoding="utf-8")
+        _run_git(repository, "add", ".")
+        _run_git(repository, "commit", "-m", "old tip")
+        before = _run_git(repository, "rev-parse", "HEAD")
+        _run_git(repository, "switch", branch)
     if mode == "branch-history":
         (repository / "rust").mkdir()
         (repository / "rust/input.rs").write_text("input\n", encoding="utf-8")
@@ -353,7 +362,9 @@ def test_ci_scope_runs_real_workflow_selection(
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
     assert set(values) == {"rust", "browser", "pytest_impact", "scope_reason", "compare_base"}
     # 強制pushで直前のOIDが無くても、比較元はorigin/developとのmerge-baseへ戻る。  pyfltr: allow-comment
-    expected_base = environment["PR_BASE_SHA"] if event == "pull_request" else before if mode == "branch-history" else base
+    expected_base = (
+        environment["PR_BASE_SHA"] if event == "pull_request" else before if mode in {"branch-history", "diverged"} else base
+    )
     assert values["compare_base"] == expected_base
     assert values["rust"] in {"true", "false"} and values["browser"] in {"true", "false"}
     assert (values["rust"] == "true", values["browser"] == "true") == expected
