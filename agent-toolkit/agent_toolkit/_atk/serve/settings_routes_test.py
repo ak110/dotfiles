@@ -12,6 +12,15 @@ from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.serve import settings_routes, shell_routes, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import network_retry
+
+
+@pytest.fixture(autouse=True)
+def _short_retry_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = network_retry.retry_call
+    monkeypatch.setattr(
+        network_retry, "retry_call", lambda function, **kwargs: original(function, initial_delay=0.01, **kwargs)
+    )
 
 
 @pytest.mark.parametrize("legacy", [False, True])
