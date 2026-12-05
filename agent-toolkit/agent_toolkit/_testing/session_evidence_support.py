@@ -307,3 +307,44 @@ def local_time_jst() -> Iterator[None]:
         else:
             os.environ["TZ"] = previous
         time.tzset()
+
+
+def hook_notice_event(
+    line: int,
+    text: str,
+    *,
+    tag: str,
+    hook: str = "agent-toolkit/pretooluse",
+    hook_name: str = "PreToolUse:Bash",
+    record: str = "main",
+) -> dict[str, object]:
+    """`_candidate_events`へ渡すhook通知の事象を返す。"""
+    return {
+        "kind": "hook-notice",
+        "record": record,
+        "line": line,
+        "text": text,
+        "hook": hook,
+        "hook_name": hook_name,
+        "tag": tag,
+    }
+
+
+def warning_event(line: int, text: str, *, record: str = "main") -> dict[str, object]:
+    """警告の事象を返す。"""
+    return {"kind": "warning", "record": record, "line": line, "text": text}
+
+
+def failed_tool_event(line: int, text: str, *, record: str = "main", **extra: object) -> dict[str, object]:
+    """失敗したツール呼び出しの事象を返す。"""
+    return {"kind": "failed-tool", "record": record, "line": line, "text": text, **extra}
+
+
+def hook_context(content: list[str], *, tool_use_id: str | None = "call-1", hook_name: str | None = "PreToolUse:Bash") -> dict:
+    """hookが追加した文脈（`hook_additional_context`）を持つClaudeの添付記録を返す。"""
+    attachment: dict[str, object] = {"type": "hook_additional_context", "content": content}
+    if hook_name is not None:
+        attachment["hookName"] = hook_name
+    if tool_use_id is not None:
+        attachment["toolUseID"] = tool_use_id
+    return hook_attachment(attachment)

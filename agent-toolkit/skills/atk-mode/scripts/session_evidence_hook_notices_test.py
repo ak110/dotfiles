@@ -13,6 +13,7 @@ from agent_toolkit._testing.session_evidence_support import (
     codex_tool_result_entry,
     events_by_kind,
     hook_attachment,
+    hook_context,
     read_jsonl,
     timestamped_entry,
     usage_record,
@@ -96,16 +97,7 @@ def test_hook_notices_mode_parses_xml_boundary_without_closing_tag(
     notice = f"<{element} {attributes}>\n入力を補正した\n</{element}>"
     transcript = _write_transcript(
         tmp_path,
-        [
-            hook_attachment(
-                {
-                    "type": "hook_additional_context",
-                    "hookName": "PreToolUse:Bash",
-                    "toolUseID": "call-xml-notice",
-                    "content": [notice],
-                }
-            )
-        ],
+        [hook_context([notice], tool_use_id="call-xml-notice")],
     )
 
     assert evidence.main([str(transcript), "--hook-notices"]) == 0
@@ -130,17 +122,7 @@ def test_new_and_old_hook_boundaries_share_one_source(tmp_path: pathlib.Path, ca
     ]
     transcript = _write_transcript(
         tmp_path,
-        [
-            hook_attachment(
-                {
-                    "type": "hook_additional_context",
-                    "hookName": "PreToolUse:Bash",
-                    "toolUseID": f"call-{index}",
-                    "content": [notice],
-                }
-            )
-            for index, notice in enumerate(notices)
-        ],
+        [hook_context([notice], tool_use_id=f"call-{index}") for index, notice in enumerate(notices)],
     )
 
     assert evidence.main([str(transcript), "--hook-notices"]) == 0
@@ -295,14 +277,7 @@ def test_hook_notices_mode_counts_notices_by_hook_origin_tag_and_kind(
                     "stderr": "",
                 }
             ),
-            hook_attachment(
-                {
-                    "type": "hook_additional_context",
-                    "hookName": "PreToolUse:Bash",
-                    "toolUseID": "call-1",
-                    "content": [truncation],
-                }
-            ),
+            hook_context([truncation]),
             hook_attachment(
                 {
                     "type": "hook_success",
@@ -393,22 +368,8 @@ def test_hook_notices_mode_separates_kinds_by_leading_body_and_skips_empty_bodie
     transcript = _write_transcript(
         tmp_path,
         [
-            hook_attachment(
-                {
-                    "type": "hook_additional_context",
-                    "hookName": "PreToolUse:Bash",
-                    "toolUseID": "call-1",
-                    "content": [f"{prefix}{head}x 対象A", f"{prefix}{head}y 対象B"],
-                }
-            ),
-            hook_attachment(
-                {
-                    "type": "hook_additional_context",
-                    "hookName": "PreToolUse:Bash",
-                    "toolUseID": "call-2",
-                    "content": [f"{prefix}{head}x 対象C"],
-                }
-            ),
+            hook_context([f"{prefix}{head}x 対象A", f"{prefix}{head}y 対象B"]),
+            hook_context([f"{prefix}{head}x 対象C"], tool_use_id="call-2"),
             hook_attachment(
                 {"type": "hook_success", "hookName": "Stop", "toolUseID": "call-3", "stdout": "{}", "stderr": "   "}
             ),
@@ -435,16 +396,7 @@ def test_hook_notices_mode_counts_each_marker_of_a_multi_marker_body(
     )
     transcript = _write_transcript(
         tmp_path,
-        [
-            hook_attachment(
-                {
-                    "type": "hook_additional_context",
-                    "hookName": "PreToolUse:Bash",
-                    "toolUseID": "call-1",
-                    "content": [body],
-                }
-            )
-        ],
+        [hook_context([body])],
     )
 
     assert evidence.main([str(transcript), "--hook-notices"]) == 0
@@ -469,12 +421,8 @@ def test_hook_notices_mode_ignores_nested_delivery_and_deduplicates_same_call(
     transcript = _write_transcript(
         tmp_path,
         [
-            hook_attachment(
-                {"type": "hook_additional_context", "hookName": "PreToolUse:Bash", "toolUseID": "call-1", "content": [body]}
-            ),
-            hook_attachment(
-                {"type": "hook_additional_context", "hookName": "PreToolUse:Bash", "toolUseID": "call-1", "content": [body]}
-            ),
+            hook_context([body]),
+            hook_context([body]),
         ],
     )
 
@@ -501,17 +449,7 @@ def test_hook_notices_mode_merges_kinds_differing_only_by_variable_parts(
     ]
     transcript = _write_transcript(
         tmp_path,
-        [
-            hook_attachment(
-                {
-                    "type": "hook_additional_context",
-                    "hookName": "PostToolUse:Write",
-                    "toolUseID": f"call-{index}",
-                    "content": [body],
-                }
-            )
-            for index, body in enumerate(bodies)
-        ],
+        [hook_context([body], tool_use_id=f"call-{index}", hook_name="PostToolUse:Write") for index, body in enumerate(bodies)],
     )
 
     assert evidence.main([str(transcript), "--hook-notices"]) == 0
