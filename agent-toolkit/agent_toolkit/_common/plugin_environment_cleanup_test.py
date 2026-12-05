@@ -19,29 +19,47 @@ def _register_released(*targets: Path) -> None:
         record.write_text(json.dumps({str(target.parent / "removed-source"): "0" * 64}), encoding="utf-8")
 
 
-def test_cleanup_uses_launch_arguments_when_optional_process_fields_are_unreadable(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+def _denied() -> str:
+    raise subject.psutil.AccessDenied()
+
+
+def _process_listing(live: Path, scenario: str) -> list[types.SimpleNamespace]:
+    own = {
+        "username": subject.psutil.Process().username,
+        "status": lambda: subject.psutil.STATUS_RUNNING,
+        "cmdline": lambda: [str(live / "bin/python")],
+        "exe": lambda: str(live / "bin/python"),
+        "environ": dict,
+    }
+    foreign = types.SimpleNamespace(username=_denied, status=_denied, cmdline=_denied, exe=_denied)
+    if scenario == "exe-unreadable":
+        return [types.SimpleNamespace(**{**own, "exe": _denied})]
+    if scenario == "foreign-owner-unreadable":
+        return [foreign, types.SimpleNamespace(**own), foreign]
+    if scenario == "no-reference-readable":
+        return [types.SimpleNamespace(**{**own, "cmdline": list, "exe": _denied})]
+    return [types.SimpleNamespace(**{**own, "cmdline": _denied, "exe": _denied})]
+
+
+@pytest.mark.parametrize(
+    "scenario", ["exe-unreadable", "foreign-owner-unreadable", "own-reference-unreadable", "no-reference-readable"]
+)
+def test_cleanup_reads_process_references_despite_unreadable_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
 ) -> None:
+    """起動引数で使用中を判定でき、他人のプロセスは読めなくても無視する。
+
+    同じアカウントのプロセスの参照が読めない場合は使用中かを判定できないため、全環境を残す。
+    """
     environment = {plugin_environment.RUNTIME_DATA_ENV: str(tmp_path)}
-    live, unused = [tmp_path / "environments" / name for name in ("live", "unused")]
-    for path in (live, unused):
+    required, live, unused = [tmp_path / "environments" / name for name in ("required", "live", "unused")]
+    for path in (required, live, unused):
         path.mkdir(parents=True)
-
-    def denied() -> str:
-        raise subject.psutil.AccessDenied()
-
-    process = types.SimpleNamespace(
-        username=subject.psutil.Process().username,
-        status=lambda: subject.psutil.STATUS_RUNNING,
-        cmdline=lambda: [str(live / "bin/python")],
-        exe=denied,
-        environ=dict,
-    )
-    monkeypatch.setattr(subject.psutil, "process_iter", lambda: [process])
+    monkeypatch.setattr(subject.psutil, "process_iter", lambda: _process_listing(live, scenario))
     _register_released(unused)
-    subject.cleanup([], environment, python_executable=Path(sys.executable))
-    assert live.is_dir() and not unused.exists()
+    subject.cleanup([required], environment, python_executable=Path(sys.executable))
+    assert required.is_dir() and live.is_dir()
+    assert unused.is_dir() == (scenario in {"own-reference-unreadable", "no-reference-readable"})
 
 
 def test_cleanup_retains_required_and_live_then_collects_released_environment(
@@ -132,60 +150,6 @@ def test_cleanup_retains_unknown_usage_and_continues_after_delete_failure(
     monkeypatch.setattr(subject.shutil, "rmtree", remove)
     subject.cleanup([], environment, python_executable=Path(sys.executable))
     assert not blocked.exists()
-
-
-def test_cleanup_skips_processes_whose_owner_is_unreadable(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    environment = {plugin_environment.RUNTIME_DATA_ENV: str(tmp_path)}
-    required, live, unused = [tmp_path / "environments" / name for name in ("required", "live", "unused")]
-    for path in (required, live, unused):
-        path.mkdir(parents=True)
-
-    def denied() -> str:
-        raise subject.psutil.AccessDenied()
-
-    foreign = types.SimpleNamespace(
-        username=denied,
-        status=denied,
-        cmdline=denied,
-        exe=denied,
-    )
-    own = types.SimpleNamespace(
-        username=subject.psutil.Process().username,
-        status=lambda: subject.psutil.STATUS_RUNNING,
-        cmdline=lambda: [str(live / "bin/python")],
-        exe=lambda: str(live / "bin/python"),
-        environ=dict,
-    )
-    monkeypatch.setattr(subject.psutil, "process_iter", lambda: [foreign, own, foreign])
-    _register_released(unused)
-    subject.cleanup([required], environment, python_executable=Path(sys.executable))
-    assert required.is_dir() and live.is_dir() and not unused.exists()
-
-
-def test_cleanup_retains_all_when_own_process_is_unreadable(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """同じアカウントのプロセスの参照を読めない場合は、使用中かを判定できないため全環境を残す。"""
-    environment = {plugin_environment.RUNTIME_DATA_ENV: str(tmp_path)}
-    unused = tmp_path / "environments" / "unused"
-    unused.mkdir(parents=True)
-
-    def denied() -> str:
-        raise subject.psutil.AccessDenied()
-
-    own = types.SimpleNamespace(
-        username=subject.psutil.Process().username,
-        status=lambda: subject.psutil.STATUS_RUNNING,
-        cmdline=denied,
-        exe=denied,
-    )
-    monkeypatch.setattr(subject.psutil, "process_iter", lambda: [own])
-    subject.cleanup([], environment, python_executable=Path(sys.executable))
-    assert unused.is_dir()
 
 
 def test_cleanup_checks_registration_and_usage_at_removal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
