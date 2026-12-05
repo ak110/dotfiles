@@ -7,246 +7,136 @@ import pytest
 
 from agent_toolkit._common import wait_schedule as _wait_schedule
 
-_SETTING_NAME_FOR_BUCKET = {"main": "promptCacheTtl", "subagent": "subagentPromptCacheTtl"}
+_MAIN_ENV = "CLAUDE_CODE_PROMPT_CACHE_TTL"
+_SUB_ENV = "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"
+_ONE_HOUR = "ENABLE_PROMPT_CACHING_1H"
+_ALL_ENV = (
+    "FORCE_PROMPT_CACHING_5M",
+    _MAIN_ENV,
+    _SUB_ENV,
+    _ONE_HOUR,
+    "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB",
+    "CLAUDECODE",
+    "AGENT_TOOLKIT_DELEGATED_SESSION",
+    "AGENT_TOOLKIT_OWNER_SESSION",
+)
 
 
-def _assert_ttl(bucket: str, expected_ttl: str) -> None:
-    assert _wait_schedule.get_prompt_cache_ttl(bucket) == expected_ttl
-
-
-def _user_settings_path() -> pathlib.Path:
-    return pathlib.Path.home() / ".claude" / "settings.json"
+@pytest.fixture(autouse=True)
+def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in _ALL_ENV:
+        monkeypatch.delenv(name, raising=False)
 
 
 def _write_user_settings(text: str) -> None:
-    path = _user_settings_path()
+    path = pathlib.Path.home() / ".claude" / "settings.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
 
 
-def _fail_if_auth_status_is_called(*args: object, **kwargs: object) -> subprocess.CompletedProcess[Any]:
-    """認証状態を参照しない分岐で呼び出しが発生した場合に失敗させる。"""
-    del args
-    del kwargs
-    raise AssertionError("claude auth statusは呼び出さない分岐で実行された")
+def _forbid_auth_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[Any]:
+        raise AssertionError("claude auth statusは呼び出さない分岐で実行された")
+
+    monkeypatch.setattr(_wait_schedule.subprocess, "run", fail)
 
 
-@pytest.mark.parametrize("bucket", ["main", "subagent"])
-def test_force_five_minute_overrides_other_inputs(monkeypatch: pytest.MonkeyPatch, bucket: str) -> None:
-    monkeypatch.setenv("FORCE_PROMPT_CACHING_5M", "1")
-    monkeypatch.setenv("CLAUDE_CODE_PROMPT_CACHE_TTL", "1h")
-    monkeypatch.setenv("CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "1h")
-    monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
+def _auth_status(monkeypatch: pytest.MonkeyPatch, result: subprocess.CompletedProcess[Any] | BaseException) -> None:
+    def run(cmd: list[str], *_args: object, **_kwargs: object) -> subprocess.CompletedProcess[Any]:
+        if isinstance(result, BaseException):
+            raise result
+        return result
 
-    _assert_ttl(bucket, "5m")
+    monkeypatch.setattr(_wait_schedule.subprocess, "run", run)
 
 
 @pytest.mark.parametrize(
-    ("bucket", "environment_name", "value", "expected_ttl"),
+    ("bucket", "env", "settings", "expected"),
     [
-        ("main", "CLAUDE_CODE_PROMPT_CACHE_TTL", "5m", "5m"),
-        ("main", "CLAUDE_CODE_PROMPT_CACHE_TTL", "1h", "1h"),
-        ("subagent", "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "5m", "5m"),
-        ("subagent", "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "1h", "1h"),
+        # 環境変数: 強制5分 > bucket別TTL > 共通1時間 > ユーザー設定の順
+        ("main", {"FORCE_PROMPT_CACHING_5M": "1", _MAIN_ENV: "1h", _SUB_ENV: "1h", _ONE_HOUR: "1"}, None, "5m"),
+        ("subagent", {"FORCE_PROMPT_CACHING_5M": "1", _MAIN_ENV: "1h", _SUB_ENV: "1h", _ONE_HOUR: "1"}, None, "5m"),
+        ("main", {"FORCE_PROMPT_CACHING_5M": "1"}, {"promptCacheTtl": "1h"}, "5m"),
+        ("main", {_MAIN_ENV: "5m"}, None, "5m"),
+        ("main", {_MAIN_ENV: "1h"}, None, "1h"),
+        ("subagent", {_SUB_ENV: "5m"}, None, "5m"),
+        ("subagent", {_SUB_ENV: "1h"}, None, "1h"),
+        ("main", {_MAIN_ENV: "5m", _ONE_HOUR: "1"}, None, "5m"),
+        ("main", {_MAIN_ENV: "10m", _ONE_HOUR: "1"}, None, "1h"),
+        ("subagent", {_SUB_ENV: "10m", _ONE_HOUR: "1"}, None, "1h"),
+        ("main", {_ONE_HOUR: "1"}, None, "1h"),
+        ("subagent", {_ONE_HOUR: "1"}, None, "1h"),
+        ("main", {_MAIN_ENV: "5m"}, {"promptCacheTtl": "1h"}, "5m"),
+        ("subagent", {_SUB_ENV: "5m"}, {"subagentPromptCacheTtl": "1h"}, "5m"),
+        # ユーザー設定
+        ("main", {}, {"promptCacheTtl": "5m"}, "5m"),
+        ("main", {}, {"promptCacheTtl": "1h"}, "1h"),
+        ("subagent", {}, {"subagentPromptCacheTtl": "5m"}, "5m"),
+        ("subagent", {}, {"subagentPromptCacheTtl": "1h"}, "1h"),
+        # 分類できない・読めない設定は無視して下位へ落ちる
+        ("main", {_ONE_HOUR: "1"}, '{"promptCacheTtl": "10m"}', "1h"),
+        ("main", {_ONE_HOUR: "1"}, '{"promptCacheTtl": "1H"}', "1h"),
+        ("main", {_ONE_HOUR: "1"}, '{"promptCacheTtl": 3600}', "1h"),
+        ("main", {_ONE_HOUR: "1"}, '{"subagentPromptCacheTtl": "1h"}', "1h"),
+        ("main", {_ONE_HOUR: "1"}, "{", "1h"),
+        ("main", {_ONE_HOUR: "1"}, "[]", "1h"),
+        ("main", {_ONE_HOUR: "1"}, None, "1h"),
+        ("main", {_ONE_HOUR: "1"}, "directory", "1h"),
+        ("main", {}, '{\n  // 保持期間\n  "promptCacheTtl": "1h"\n}\n', "1h"),
+        # 5分系へ分類する入力
+        ("main", {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}, None, "5m"),
+        ("subagent", {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}, None, "5m"),
+        ("subagent", {}, None, "5m"),
+        *(
+            ("main", {name: value}, None, "5m")
+            for name, value in (
+                ("ANTHROPIC_API_KEY", "api-key-secret"),
+                ("ANTHROPIC_AUTH_TOKEN", "auth-token-secret"),
+                ("ANTHROPIC_BASE_URL", "https://example.invalid"),
+                ("CLAUDE_CODE_USE_BEDROCK", "1"),
+                ("CLAUDE_CODE_USE_MANTLE", "1"),
+                ("CLAUDE_CODE_USE_VERTEX", "1"),
+                ("CLAUDE_CODE_USE_FOUNDRY", "1"),
+                ("CLAUDE_CODE_USE_ANTHROPIC_AWS", "1"),
+            )
+        ),
     ],
 )
-def test_bucket_ttl_override_is_selected(
-    monkeypatch: pytest.MonkeyPatch,
-    bucket: str,
-    environment_name: str,
-    value: str,
-    expected_ttl: str,
+def test_prompt_cache_ttl_selected_without_auth_status(
+    monkeypatch: pytest.MonkeyPatch, bucket: str, env: dict[str, str], settings: str | dict[str, str] | None, expected: str
 ) -> None:
-    monkeypatch.setenv(environment_name, value)
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl(bucket, expected_ttl)
-
-
-@pytest.mark.parametrize(
-    ("bucket", "value"),
-    [
-        ("main", "5m"),
-        ("main", "1h"),
-        ("subagent", "5m"),
-        ("subagent", "1h"),
-    ],
-)
-def test_user_settings_ttl_is_selected(
-    monkeypatch: pytest.MonkeyPatch,
-    bucket: str,
-    value: str,
-) -> None:
-    _write_user_settings(json.dumps({_SETTING_NAME_FOR_BUCKET[bucket]: value}))
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl(bucket, value)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    if settings == "directory":
+        (pathlib.Path.home() / ".claude" / "settings.json").mkdir(parents=True)
+    elif settings is not None:
+        _write_user_settings(settings if isinstance(settings, str) else json.dumps(settings))
+    _forbid_auth_status(monkeypatch)
+    assert _wait_schedule.get_prompt_cache_ttl(bucket) == expected
 
 
-def test_user_settings_ttl_accepts_comments(monkeypatch: pytest.MonkeyPatch) -> None:
-    _write_user_settings('{\n  // 保持期間\n  "promptCacheTtl": "1h"\n}\n')
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl("main", "1h")
-
-
-@pytest.mark.parametrize(
-    ("bucket", "environment_name"),
-    [
-        ("main", "CLAUDE_CODE_PROMPT_CACHE_TTL"),
-        ("subagent", "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"),
-    ],
-)
-def test_bucket_environment_variable_overrides_user_settings(
-    monkeypatch: pytest.MonkeyPatch,
-    bucket: str,
-    environment_name: str,
-) -> None:
-    _write_user_settings(json.dumps({_SETTING_NAME_FOR_BUCKET[bucket]: "1h"}))
-    monkeypatch.setenv(environment_name, "5m")
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl(bucket, "5m")
-
-
-def test_force_five_minute_precedes_user_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    _write_user_settings(json.dumps({"promptCacheTtl": "1h"}))
-    monkeypatch.setenv("FORCE_PROMPT_CACHING_5M", "1")
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl("main", "5m")
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        '{"promptCacheTtl": "10m"}',
-        '{"promptCacheTtl": "1H"}',
-        '{"promptCacheTtl": 3600}',
-        '{"subagentPromptCacheTtl": "1h"}',
-        "{",
-        "[]",
-    ],
-)
-def test_unusable_user_settings_falls_through(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
-    _write_user_settings(text)
-    monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl("main", "1h")
-
-
-def test_missing_user_settings_falls_through(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert not _user_settings_path().exists()
-    monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl("main", "1h")
-
-
-def test_unreadable_user_settings_falls_through(monkeypatch: pytest.MonkeyPatch) -> None:
-    _user_settings_path().mkdir(parents=True)
-    monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl("main", "1h")
-
-
-def test_bucket_ttl_override_precedes_common_one_hour(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CLAUDE_CODE_PROMPT_CACHE_TTL", "5m")
-    monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl("main", "5m")
-
-
-@pytest.mark.parametrize(
-    ("bucket", "environment_name"),
-    [
-        ("main", "CLAUDE_CODE_PROMPT_CACHE_TTL"),
-        ("subagent", "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"),
-    ],
-)
-def test_invalid_bucket_ttl_is_ignored(monkeypatch: pytest.MonkeyPatch, bucket: str, environment_name: str) -> None:
-    monkeypatch.setenv(environment_name, "10m")
-    monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl(bucket, "1h")
-
-
-@pytest.mark.parametrize("bucket", ["main", "subagent"])
-def test_common_one_hour_override_applies_to_both_buckets(monkeypatch: pytest.MonkeyPatch, bucket: str) -> None:
-    monkeypatch.setenv("ENABLE_PROMPT_CACHING_1H", "1")
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl(bucket, "1h")
-
-
-@pytest.mark.parametrize("bucket", ["main", "subagent"])
-def test_environment_scrub_uses_five_minute_ttl(monkeypatch: pytest.MonkeyPatch, bucket: str) -> None:
-    """`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`の指定は5分系へ分類する。"""
-    monkeypatch.setenv("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1")
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl(bucket, "5m")
-
-
-def test_subagent_default_uses_five_minute_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
-    """subagentのTTLを指定しない場合は、認証状態を参照せず5分系へ分類する。"""
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl("subagent", "5m")
-
-
-@pytest.mark.parametrize(
-    ("environment_name", "value"),
-    [
-        ("ANTHROPIC_API_KEY", "api-key-secret"),
-        ("ANTHROPIC_AUTH_TOKEN", "auth-token-secret"),
-        ("ANTHROPIC_BASE_URL", "https://example.invalid"),
-        ("CLAUDE_CODE_USE_BEDROCK", "1"),
-        ("CLAUDE_CODE_USE_MANTLE", "1"),
-        ("CLAUDE_CODE_USE_VERTEX", "1"),
-        ("CLAUDE_CODE_USE_FOUNDRY", "1"),
-        ("CLAUDE_CODE_USE_ANTHROPIC_AWS", "1"),
-    ],
-)
-def test_public_api_and_provider_inputs_use_five_minute_schedule(
-    monkeypatch: pytest.MonkeyPatch,
-    environment_name: str,
-    value: str,
-) -> None:
-    monkeypatch.setenv(environment_name, value)
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl("main", "5m")
+def test_user_settings_ttl_reads_claude_config_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """`CLAUDE_CONFIG_DIR`が絶対パスなら、その配下の`settings.json`のTTL指定を採用する。"""
+    _write_user_settings(json.dumps({"promptCacheTtl": "5m"}))
+    configured = tmp_path / "configured"
+    configured.mkdir()
+    (configured / "settings.json").write_text(json.dumps({"promptCacheTtl": "1h"}), encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(configured))
+    _forbid_auth_status(monkeypatch)
+    assert _wait_schedule.get_prompt_cache_ttl("main") == "1h"
 
 
 def test_valid_subscription_status_uses_one_hour_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
     """正常なClaude.aiサブスクリプション応答を1時間系へ分類する。"""
     calls: list[dict[str, Any]] = []
 
-    def fake_run(cmd: list[str], *args: object, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
-        del args
+    def fake_run(cmd: list[str], *_args: object, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         calls.append({"cmd": list(cmd), "kwargs": dict(kwargs)})
-        return subprocess.CompletedProcess(
-            cmd,
-            returncode=0,
-            stdout=json.dumps(
-                {
-                    "loggedIn": True,
-                    "authMethod": "claude.ai",
-                    "subscriptionType": "max",
-                }
-            ),
-            stderr="",
-        )
+        stdout = json.dumps({"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": "max"})
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout=stdout, stderr="")
 
     monkeypatch.setattr(_wait_schedule.subprocess, "run", fake_run)
-
-    _assert_ttl("main", "1h")
+    assert _wait_schedule.get_prompt_cache_ttl("main") == "1h"
     assert calls == [
         {
             "cmd": ["claude", "auth", "status"],
@@ -263,179 +153,63 @@ def test_valid_subscription_status_uses_one_hour_ttl(monkeypatch: pytest.MonkeyP
     ]
 
 
-@pytest.mark.parametrize(
-    "status",
-    [
-        {
-            "loggedIn": True,
-            "authMethod": "third_party",
-            "apiProvider": "anthropicAws",
-            "analyticsDisabled": True,
-            "projectsDirectory": "/tmp/claude/projects",
-        },
-        {
-            "loggedIn": True,
-            "authMethod": "third_party",
-            "apiProvider": "bedrock",
-            "analyticsDisabled": True,
-            "projectsDirectory": "/tmp/claude/projects",
-        },
-        {
-            "loggedIn": True,
-            "authMethod": "third_party",
-            "apiProvider": "future-provider",
-            "analyticsDisabled": True,
-        },
-        {"loggedIn": False, "authMethod": "claude.ai", "subscriptionType": "max"},
-        {"loggedIn": True, "authMethod": "other", "subscriptionType": "max"},
-        {"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": ""},
-        {"loggedIn": True, "authMethod": "claude.ai"},
-    ],
-)
-def test_non_subscription_status_uses_five_minute_ttl(
-    monkeypatch: pytest.MonkeyPatch,
-    status: dict[str, object],
-) -> None:
-
-    def fake_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[Any]:
-        del args
-        del kwargs
-        return subprocess.CompletedProcess(cmd, returncode=0, stdout=json.dumps(status), stderr="")
-
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", fake_run)
-
-    _assert_ttl("main", "5m")
-
-
-@pytest.mark.parametrize("stdout", ["not-json", "null", "[]"])
-def test_invalid_auth_json_uses_five_minute_ttl(monkeypatch: pytest.MonkeyPatch, stdout: str) -> None:
-    """不正JSONまたはobject以外の認証応答を5分系へ分類する。"""
-
-    def fake_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[Any]:
-        del args
-        del kwargs
-        return subprocess.CompletedProcess(cmd, returncode=0, stdout=stdout, stderr="diagnostic")
-
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", fake_run)
-
-    _assert_ttl("main", "5m")
-
-
-def test_auth_command_failure_uses_five_minute_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
-    """認証状態コマンドの非0終了を5分系へ分類する。"""
-
-    def fake_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[Any]:
-        del args
-        del kwargs
-        return subprocess.CompletedProcess(cmd, returncode=1, stdout="", stderr="auth failed")
-
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", fake_run)
-
-    _assert_ttl("main", "5m")
+_THIRD_PARTY = {"loggedIn": True, "authMethod": "third_party", "analyticsDisabled": True}
 
 
 @pytest.mark.parametrize(
-    "exception",
+    "completed",
     [
+        *(
+            subprocess.CompletedProcess([], 0, stdout=json.dumps(status), stderr="")
+            for status in (
+                {**_THIRD_PARTY, "apiProvider": "anthropicAws"},
+                {**_THIRD_PARTY, "apiProvider": "bedrock"},
+                {**_THIRD_PARTY, "apiProvider": "future-provider"},
+                {"loggedIn": False, "authMethod": "claude.ai", "subscriptionType": "max"},
+                {"loggedIn": True, "authMethod": "other", "subscriptionType": "max"},
+                {"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": ""},
+                {"loggedIn": True, "authMethod": "claude.ai"},
+            )
+        ),
+        *(subprocess.CompletedProcess([], 0, stdout=stdout, stderr="diagnostic") for stdout in ("not-json", "null", "[]")),
+        subprocess.CompletedProcess([], 1, stdout="", stderr="auth failed"),
         FileNotFoundError("claude"),
         UnicodeDecodeError("utf-8", b"\\xff", 0, 1, "invalid start byte"),
         subprocess.TimeoutExpired(["claude", "auth", "status"], 5),
     ],
+    ids=lambda value: type(value).__name__ if isinstance(value, BaseException) else f"rc{value.returncode}-{value.stdout[:24]}",
 )
-def test_auth_command_unavailable_or_timed_out_uses_five_minute_ttl(
-    monkeypatch: pytest.MonkeyPatch,
-    exception: BaseException,
+def test_unconfirmed_subscription_status_uses_five_minute_ttl(
+    monkeypatch: pytest.MonkeyPatch, completed: subprocess.CompletedProcess[Any] | BaseException
 ) -> None:
-    """認証状態コマンドの不在またはtimeoutを5分系へ分類する。"""
-
-    def fake_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[Any]:
-        del cmd
-        del args
-        del kwargs
-        raise exception
-
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", fake_run)
-
-    _assert_ttl("main", "5m")
+    _auth_status(monkeypatch, completed)
+    assert _wait_schedule.get_prompt_cache_ttl("main") == "5m"
 
 
 @pytest.mark.parametrize(
-    ("value", "expected_timeout"),
-    [("5m", 270.0), ("1h", 1740.0)],
-)
-def test_wait_timeout_follows_prompt_cache_ttl(
-    monkeypatch: pytest.MonkeyPatch,
-    value: str,
-    expected_timeout: float,
-) -> None:
-    """保持期間の判定結果に対応する委譲待機の上限秒数を返す。"""
-    monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("CLAUDE_CODE_PROMPT_CACHE_TTL", value)
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    assert _wait_schedule.get_prompt_cache_ttl("main") == value
-    assert _wait_schedule.get_wait_timeout("main") == expected_timeout
-
-
-def test_wait_timeout_falls_back_outside_claude_code(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Claude Codeを確認できないホストでは待機上限を270秒へ制限する。"""
-    monkeypatch.delenv("CLAUDECODE", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.setenv("CLAUDE_CODE_PROMPT_CACHE_TTL", "1h")
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    assert _wait_schedule.get_wait_timeout("main") == 270.0
-
-
-@pytest.mark.parametrize(
-    "environment_name",
-    ["AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION"],
-)
-@pytest.mark.parametrize("value", ["5m", "1h"])
-def test_wait_timeout_is_capped_for_delegated_session(
-    monkeypatch: pytest.MonkeyPatch,
-    environment_name: str,
-    value: str,
-) -> None:
-    """委譲先の印がある場合、MCP内部待機と資源解放の上限は保持期間によらず240秒へ収める。"""
-    monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("CLAUDE_CODE_PROMPT_CACHE_TTL", value)
-    monkeypatch.setenv(environment_name, "1")
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    assert _wait_schedule.get_wait_timeout("main") == 240.0
-
-
-@pytest.mark.parametrize(
-    ("environment", "expected_timeout"),
+    ("environment", "expected_wait", "expected_cli_wait"),
     [
-        ({"CLAUDECODE": "1", "CLAUDE_CODE_PROMPT_CACHE_TTL": "1h"}, 1740.0),
-        ({"CLAUDECODE": "1", "CLAUDE_CODE_PROMPT_CACHE_TTL": "5m"}, 270.0),
-        ({"CLAUDE_CODE_PROMPT_CACHE_TTL": "1h"}, 270.0),
-        ({"CLAUDECODE": "1", "CLAUDE_CODE_PROMPT_CACHE_TTL": "1h", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, 1740.0),
-        ({"CLAUDECODE": "1", "CLAUDE_CODE_PROMPT_CACHE_TTL": "1h", "AGENT_TOOLKIT_OWNER_SESSION": "owner"}, 1740.0),
-        ({"CLAUDECODE": "1", "CLAUDE_CODE_PROMPT_CACHE_TTL": "5m", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, 270.0),
+        ({"CLAUDECODE": "1", _MAIN_ENV: "1h"}, 1740.0, 1740.0),
+        ({"CLAUDECODE": "1", _MAIN_ENV: "5m"}, 270.0, 270.0),
+        ({_MAIN_ENV: "1h"}, 270.0, 270.0),
+        ({"CLAUDECODE": "1", _MAIN_ENV: "1h", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, 240.0, 1740.0),
+        ({"CLAUDECODE": "1", _MAIN_ENV: "1h", "AGENT_TOOLKIT_OWNER_SESSION": "owner"}, 240.0, 1740.0),
+        ({"CLAUDECODE": "1", _MAIN_ENV: "5m", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, 240.0, 270.0),
     ],
     ids=["1h", "5m", "unknown-host", "delegated-1h", "owner-1h", "delegated-5m"],
 )
-def test_cli_wait_timeout_ignores_delegated_session(
-    monkeypatch: pytest.MonkeyPatch,
-    environment: dict[str, str],
-    expected_timeout: float,
+def test_wait_timeouts_follow_ttl_host_and_delegation(
+    monkeypatch: pytest.MonkeyPatch, environment: dict[str, str], expected_wait: float, expected_cli_wait: float
 ) -> None:
-    """CLIの待機上限は保持期間とホストだけから導き、委譲先の印では縮めない。
+    """MCP内の待機は委譲先で240秒へ収める。CLIの待機は保持期間とホストだけから導く。
 
-    CLIはMCPのツール呼び出しを経由しないため、MCPクライアントの上限に由来する240秒を適用すると
-    長時間の背景待機が約4分ごとの終了と再発行を反復する。
+    CLIはMCPのツール呼び出しを経由しないため、240秒を適用すると背景待機が約4分ごとに終了と再発行を反復する。
     """
-    for name in ("CLAUDECODE", "AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION"):
-        monkeypatch.delenv(name, raising=False)
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    assert _wait_schedule.get_cli_wait_timeout("main") == expected_timeout
+    _forbid_auth_status(monkeypatch)
+    assert _wait_schedule.get_wait_timeout("main") == expected_wait
+    assert _wait_schedule.get_cli_wait_timeout("main") == expected_cli_wait
 
 
 def test_rejects_unknown_request_bucket() -> None:
@@ -455,15 +229,3 @@ def test_1h_wait_timeout_below_host_limits() -> None:
     limit = _wait_schedule._WAIT_TIMEOUT_FOR_1H_TTL  # pylint: disable=protected-access
     assert limit < 1800.0
     assert limit < 3600.0
-
-
-def test_user_settings_ttl_reads_claude_config_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """`CLAUDE_CONFIG_DIR`が絶対パスなら、その配下の`settings.json`のTTL指定を採用する。"""
-    _write_user_settings(json.dumps({"promptCacheTtl": "5m"}))
-    configured = tmp_path / "configured"
-    configured.mkdir()
-    (configured / "settings.json").write_text(json.dumps({"promptCacheTtl": "1h"}), encoding="utf-8")
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(configured))
-    monkeypatch.setattr(_wait_schedule.subprocess, "run", _fail_if_auth_status_is_called)
-
-    _assert_ttl("main", "1h")
