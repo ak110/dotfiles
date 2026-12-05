@@ -18,11 +18,13 @@
 写したrunには鍵（`legacy-run:<書込主体>/<run>`）を置き、以後はrunを読まずに除く。
 旧版の証拠はrunのパスを参照し、`journal_reference`がそれを記録の行へ読み替え、写していなければその場で写す。
 旧版が同じ表を読み書きする間は所有表の`wait_stashes`列を残し、新版の移譲も旧版の後任が辿れる退避先を書く（`pending_stashes`）。
+移譲だけは、旧版の待機の退避と直列にするため、退避先の列挙から所有の確定まで前任の待機ロックを持つ（`predecessor_wait_lock`）。
 旧形式のファイル・列・本モジュールは、全ての利用環境が新版になった後の版で消す。
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import logging
@@ -30,12 +32,14 @@ import os
 import pathlib
 import sqlite3
 import time
-from collections.abc import Iterable
+from collections.abc import AsyncGenerator, Iterable
 from typing import Any
 
 from agent_toolkit._agents_server import delegation_ownership, retained_results, shared_layout, wait_journal
-from agent_toolkit._common import json_lines, state_paths
-lazy from agent_toolkit._agents_server import notice_inbox, wait_legacy_receipt, wait_status
+from agent_toolkit._common import file_lock, json_lines, state_paths
+from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._agents_server import notice_inbox, shared_sweep, wait_legacy_receipt, wait_status
+lazy from agent_toolkit._agents_server.file_operations import run_file_operation
 
 _DELIVERED = frozenset({"foreground-delivered", "consumed"})
 _LEGACY_RUN_KEY = "legacy_run"
@@ -153,6 +157,47 @@ def _copy(run_paths: Iterable[pathlib.Path], state_root: pathlib.Path | None, de
             _LOG.info("legacy_wait_receipts_deferred root=%s error=%s", root, error)
 
 
+PREDECESSOR_WAIT_LOCK_SECONDS = 2.0
+"""移譲が前任の待機ロックを待つ上限。待機は長く続きうるため、待ち続けずに再実行を求める。  pyfltr: allow-comment"""
+
+
+@contextlib.asynccontextmanager
+async def predecessor_wait_lock(route: tuple[str, str], state_root: pathlib.Path) -> AsyncGenerator[None]:
+    """前任の待機の経路の待機ロックを取り、退避先の列挙から所有の確定までを旧版の待機と直列にする。  pyfltr: allow-comment
+
+    旧版の待機はこのロックを持つ間に所有を確かめてから結果を退避するため、ロックの外で列挙すると、
+    列挙の後に退避した待機runが旧版の後任の一覧から漏れる。期限までに取れなければ確定せず再実行を求める。
+    """
+    root, writer = route
+    path = shared_layout.status_directory(root, state_root) / "wait-locks" / f"{writer}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as handle:
+        acquired = False
+
+        def remember(_result: None) -> None:
+            nonlocal acquired
+            acquired = True
+
+        try:
+            try:
+                await run_file_operation(
+                    file_lock.acquire_until,
+                    handle,
+                    time.monotonic() + PREDECESSOR_WAIT_LOCK_SECONDS,
+                    target=str(path),
+                    on_success=remember,
+                )
+            except OSError as error:
+                raise ActionableError(
+                    f"前任の待機（{root}/{writer}）が続いているため、移譲を確定していません",
+                    next_action="前任の`atk agents wait`が終わってから、同じ移譲を再実行する",
+                ) from error
+            yield
+        finally:
+            if acquired:
+                file_lock.release_lock(handle)
+
+
 def pending_stashes(
     route: tuple[str, str], session_id: str, state_root: pathlib.Path | None
 ) -> tuple[tuple[str, str, str], ...]:
@@ -160,19 +205,21 @@ def pending_stashes(
 
     旧版の後任はこの列にあるrunからしか退避物を探さないため、子の退避物があるrunと、
     これから退避しうる案内前（`running`・`published`）か読めないrunを全て含める。受領の判定は旧版の後任が行う。
+    runの一覧を列挙できなければ不完全な一覧で移譲を確定しないよう`OSError`を送出し、退避物を列挙できないrunは含める。
     """
     root, writer = route
+    run_paths, listed = _runs(state_root, root, writer)
+    if not listed:
+        raise OSError(f"前任の待機runを列挙できません: {_directory(state_root, root) / 'wait-results' / writer}")
     found = []
-    for run_path in _runs(state_root, root, writer)[0]:
+    for run_path in run_paths:
         stash = run_path.with_suffix("")
         if not shared_layout.valid_session_id(run_path.stem):
             continue
-        stashed = (
-            (stash / "results" / f"{session_id}.json").exists()
-            or (stash / "handoff-results" / f"{session_id}.json").exists()
-            or any((stash / "notices").glob(f"{session_id}.*.json"))
-            or any((stash / "notices").glob(f"*/{session_id}.*.json"))
-        )
+        try:
+            stashed = any(_stashed_session(path, stash) == session_id for path in shared_sweep.files_under(stash))
+        except OSError:
+            stashed = True
         try:
             run = _load(run_path)
             waiting = not isinstance(run, dict) or run.get("status") not in _DELIVERED
@@ -181,6 +228,12 @@ def pending_stashes(
         if stashed or waiting:
             found.append((root, writer, run_path.stem))
     return tuple(found)
+
+
+def _stashed_session(path: pathlib.Path, stash: pathlib.Path) -> str | None:
+    """旧版が退避物を置く配置のファイルなら、そのsession。  pyfltr: allow-comment"""
+    kind = path.relative_to(stash).parts[0]
+    return path.name.partition(".")[0] if path.suffix == ".json" and _placed(path, stash, kind) else None
 
 
 def _receipt_row(row: dict[str, Any], run: dict[str, Any], marker: str) -> dict[str, Any]:
@@ -278,11 +331,21 @@ def _runs(state_root: pathlib.Path | None, root: str, writer: str) -> tuple[list
     """経路（`writer`が`*`ならrootの全ての書込主体）のrun。第2要素は一覧を読めたか。  pyfltr: allow-comment"""
     if not shared_layout.valid_session_id(root):
         return [], True
+    base = _directory(state_root, root) / "wait-results"
     try:
-        paths = list((_directory(state_root, root) / "wait-results").glob(f"{writer}/*.json"))
+        writers = [base / writer] if writer != "*" else [path for path in _entries(base) if path.is_dir()]
+        paths = [path for directory in writers for path in _entries(directory) if path.suffix == ".json"]
     except OSError:
         return [], False
     return sorted(path for path in paths if path.name != "current.json"), True
+
+
+def _entries(directory: pathlib.Path) -> list[pathlib.Path]:
+    """直下の項目。不在は空とし、列挙の失敗は`OSError`で返す（`glob`は空の結果にする）。  pyfltr: allow-comment"""
+    if not os.path.lexists(directory):
+        return []
+    with os.scandir(directory) as entries:
+        return [pathlib.Path(entry.path) for entry in entries]
 
 
 type _Candidate = tuple[str, dict[str, Any] | None, notice_inbox.PendingNotice | None]
@@ -309,10 +372,7 @@ def _candidates(run_path: pathlib.Path, state_root: pathlib.Path | None) -> tupl
 
 
 def _stamp(run_path: pathlib.Path, stash: pathlib.Path) -> tuple[Any, ...]:
-    paths = [
-        run_path,
-        *(pathlib.Path(directory, name) for directory, _subdirectories, names in os.walk(stash) for name in names),
-    ]
+    paths = [run_path, *shared_sweep.files_under(stash)]
     return tuple(sorted((str(path), (stat := path.stat()).st_mtime_ns, stat.st_size) for path in paths))
 
 
@@ -335,9 +395,14 @@ def _read_candidates(
     announced = {row["session_id"] for row in rows}
     retained = run.get("retain_for_handoff") is True
     receipts = wait_legacy_receipt.receipts(run_path, rows, state_root) if retained and rows else {}
+    try:
+        paths = sorted(path for path in shared_sweep.files_under(stash) if path.suffix == ".json")
+    except OSError as error:
+        _LOG.info("legacy_wait_stash_skipped %s", error)
+        return (), False
     found: list[_Candidate] = []
     complete = True
-    for path in sorted(stash.rglob("*.json")) if stash.is_dir() else ():
+    for path in paths:
         kind = path.relative_to(stash).parts[0]
         session_id = path.name.partition(".")[0]
         if not shared_layout.valid_session_id(session_id) or not _placed(path, stash, kind):

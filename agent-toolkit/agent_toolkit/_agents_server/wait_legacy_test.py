@@ -3,6 +3,7 @@ import errno
 import json
 import os
 import pathlib
+import shutil
 import sqlite3
 import time
 
@@ -537,6 +538,61 @@ def test_sweep_keeps_a_stale_root_while_a_legacy_file_is_unreadable(
 
     code, rows = _wait(capsys)
     assert code == 0 and _delivered(rows) == {"読めなかった本文"}
+
+
+def _listing_fails(monkeypatch, failing: pathlib.Path) -> None:
+    """`failing`の列挙だけを権限エラーにし、期限掃引が消す時点で回復させる。  pyfltr: allow-comment"""
+    scandir, rmtree = os.scandir, shutil.rmtree
+    recovered = False
+
+    def denied(path="."):
+        if not recovered and pathlib.Path(os.fsdecode(path)) == failing:
+            raise PermissionError(errno.EACCES, "Permission denied", os.fsdecode(path))
+        return scandir(path)
+
+    def recovering_rmtree(path):
+        nonlocal recovered
+        recovered = True
+        return rmtree(path)
+
+    monkeypatch.setattr(os, "scandir", denied)
+    monkeypatch.setattr(shutil, "rmtree", recovering_rmtree)
+
+
+@pytest.mark.parametrize("listing", ["runs", "stash", "results"])
+def test_sweep_keeps_a_stale_root_while_a_directory_cannot_be_listed(wait_environment, tmp_path, monkeypatch, capsys, listing):
+    """列挙できないディレクトリを空と読まず判定不能として残し、掃引の後の待機が本文を受け取る。  pyfltr: allow-comment"""
+    _write_own_status(wait_environment, [])
+    directory = _legacy_run("root-session", "run-a", "running", tmp_path, results=[("taken", "列挙できなかった本文")])
+    root = shared_layout.status_directory("root-session", tmp_path)
+    now = time.time()
+    for path in [root, *root.rglob("*")]:
+        os.utime(path, (now - 8 * 24 * 60 * 60, now - 8 * 24 * 60 * 60))
+    failing = {"runs": directory, "stash": directory / "run-a", "results": directory / "run-a" / "results"}[listing]
+    with monkeypatch.context() as patch:
+        _listing_fails(patch, failing)
+        shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
+    assert (directory / "run-a" / "results" / "taken.json").is_file()
+
+    code, rows = _wait(capsys)
+    assert code == 0 and _delivered(rows) == {"列挙できなかった本文"}
+
+
+@pytest.mark.parametrize("listing", ["runs", "stash"])
+def test_legacy_retention_and_handoff_stashes_are_undecided_while_a_directory_cannot_be_listed(tmp_path, monkeypatch, listing):
+    """旧形式の保持の判定と移譲の退避先の列挙は、列挙の失敗を「無い」と扱わない。  pyfltr: allow-comment"""
+    directory = _legacy_run("root-session", "run-a", "consumed", tmp_path, results=[("taken", "本文")], output=[])
+    failing = {"runs": directory, "stash": directory / "run-a"}[listing]
+    with monkeypatch.context() as patch:
+        _listing_fails(patch, failing)
+        assert wait_legacy.retains("root-session", tmp_path)
+        if listing == "runs":
+            with pytest.raises(OSError):
+                wait_legacy.pending_stashes(("root-session", "root.json"), "taken", tmp_path)
+        else:
+            assert wait_legacy.pending_stashes(("root-session", "root.json"), "taken", tmp_path) == (
+                ("root-session", "root.json", "run-a"),
+            )
 
 
 def test_wait_reads_only_its_route_and_the_handed_off_stashes(wait_environment, tmp_path, monkeypatch, capsys):

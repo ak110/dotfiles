@@ -160,17 +160,24 @@ class ServiceHandoff:
                     # 未案内の終了と通知は移譲前の経路に残り、後任の待機がそこから取り出す。  # pyfltr: allow-comment
                     # 旧版の後任は所有の行の待機runだけを探すため、前任の経路の退避先を足す。  # pyfltr: allow-comment
                     previous_waiter = await run_file_operation(self._wait_source, previous) if existing is not None else source
-                    wait_stashes = await run_file_operation(wait_legacy.pending_stashes, previous_waiter, target, root)
-                    refresh_statusline = True
-                    result = await run_file_operation(
-                        ownership.move,
-                        target,
-                        previous=previous,
-                        successor=successor,
-                        source=source,
-                        wait_stashes=wait_stashes,
-                        root=root,
-                    )
+                    async with wait_legacy.predecessor_wait_lock(previous_waiter, root):
+                        try:
+                            wait_stashes = await run_file_operation(wait_legacy.pending_stashes, previous_waiter, target, root)
+                        except OSError as error:
+                            raise ActionableError(
+                                f"session {target}の前任の待機runを列挙できないため、移譲を確定していません: {error}",
+                                next_action="前任の状態ディレクトリの読取権限を確かめ、同じ移譲を再実行する",
+                            ) from error
+                        refresh_statusline = True
+                        result = await run_file_operation(
+                            ownership.move,
+                            target,
+                            previous=previous,
+                            successor=successor,
+                            source=source,
+                            wait_stashes=wait_stashes,
+                            root=root,
+                        )
                     if result is None:
                         raise ActionableError(
                             f"session {target}の所有者が並行更新されました",
