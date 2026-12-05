@@ -16,7 +16,6 @@ from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import config
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import agents_server_support
-from agent_toolkit._testing.isolation import restore_host_environment
 
 _CREATE_PROCESS = asyncio.create_subprocess_exec
 
@@ -56,7 +55,6 @@ emit("step_finish", part=dict(type="step-finish", reason="stop", cost=0.01, toke
 
 
 def _install_cli(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    restore_host_environment(monkeypatch)
     directory = tmp_path / "bin"
     directory.mkdir()
     script = directory / "opencode"

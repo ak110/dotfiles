@@ -3,7 +3,6 @@
 原本を置く`.chezmoi-source/`はpytestの通常の収集から外れる隠しディレクトリのため、リポジトリ直下へ置く。
 """
 
-import collections.abc
 import pathlib
 import subprocess
 import tomllib
@@ -16,15 +15,13 @@ import _test_helpers
 REPO_ROOT = pathlib.Path(__file__).resolve().parent
 
 
-def _render_config(content: str, environment: dict[str, str]) -> str:
+def _render_config(content: str) -> str:
     return _test_helpers.render_chezmoi_modify_template(
-        REPO_ROOT / ".chezmoi-source/dot_codex/modify_private_config.toml", content, environment
+        REPO_ROOT / ".chezmoi-source/dot_codex/modify_private_config.toml", content
     )
 
 
-def test_config_template_merges_commit_hook_with_existing_shell_environment(
-    host_environ: collections.abc.Callable[[], dict[str, str]],
-) -> None:
+def test_config_template_merges_commit_hook_with_existing_shell_environment() -> None:
     original = (
         "[shell_environment_policy]\n"
         'include_only = ["PATH", "OTHER"]\n'
@@ -33,7 +30,7 @@ def test_config_template_merges_commit_hook_with_existing_shell_environment(
         'OTHER = "retained"\n'
         "GIT_CONFIG_PARAMETERS = \"'color.ui'='never'\"\n"
     )
-    first = _render_config(original, host_environ())
+    first = _render_config(original)
     policy = tomllib.loads(first)["shell_environment_policy"]
     assert policy["exclude"] == ["UNRELATED_*"]
     assert policy["include_only"] == ["PATH", "OTHER", "AGENT_TOOLKIT_COMMIT_HOOKS", "GIT_CONFIG_PARAMETERS"]
@@ -41,19 +38,17 @@ def test_config_template_merges_commit_hook_with_existing_shell_environment(
     assert settings["OTHER"] == "retained"
     assert settings["GIT_CONFIG_PARAMETERS"].startswith("'color.ui'='never' 'core.hooksPath'=")
     assert settings["GIT_CONFIG_PARAMETERS"].count("core.hooksPath") == 1
-    assert tomllib.loads(_render_config(first, host_environ()))["shell_environment_policy"] == policy
+    assert tomllib.loads(_render_config(first))["shell_environment_policy"] == policy
 
 
 @pytest.mark.parametrize("enabled", [False, True, None])
-def test_config_template_preserves_explicit_plugin_enabled_state(
-    enabled: bool | None, host_environ: collections.abc.Callable[[], dict[str, str]]
-) -> None:
+def test_config_template_preserves_explicit_plugin_enabled_state(enabled: bool | None) -> None:
     plugin_id = "agent-toolkit@ak110-dotfiles"
     content = f'[plugins."{plugin_id}"]\ncustom = "keep"\n'
     if enabled is not None:
         content += f"enabled = {str(enabled).lower()}\n"
     for _ in range(2):
-        content = _render_config(content, host_environ())
+        content = _render_config(content)
         plugin = tomllib.loads(content)["plugins"][plugin_id]
         assert plugin["custom"] == "keep"
         if enabled is None:
@@ -62,27 +57,23 @@ def test_config_template_preserves_explicit_plugin_enabled_state(
             assert plugin["enabled"] is enabled
 
 
-def test_config_template_removes_only_toolkit_pyfltr_settings(
-    host_environ: collections.abc.Callable[[], dict[str, str]],
-) -> None:
+def test_config_template_removes_only_toolkit_pyfltr_settings() -> None:
     original = (
         '[plugins."agent-toolkit@ak110-dotfiles".mcp_servers.pyfltr]\n'
         'default_tools_approval_mode = "approve"\n'
         '[mcp_servers.pyfltr]\ncommand = "user-pyfltr"\n'
     )
-    rendered = tomllib.loads(_render_config(original, host_environ()))
+    rendered = tomllib.loads(_render_config(original))
 
     assert set(rendered["plugins"]["agent-toolkit@ak110-dotfiles"]["mcp_servers"]) == {"agents_server"}
     assert rendered["mcp_servers"]["pyfltr"] == {"command": "user-pyfltr"}
 
 
 @pytest.mark.parametrize("existing", ["", 'personality = "friendly"\n', 'personality = "pragmatic"\n'])
-def test_config_template_disables_personality_and_reapplies(
-    existing: str, host_environ: collections.abc.Callable[[], dict[str, str]]
-) -> None:
+def test_config_template_disables_personality_and_reapplies(existing: str) -> None:
     content = existing + 'model = "custom-model"\n[mcp_servers.custom]\ncommand = "custom-command"\n'
     for _ in range(2):
-        content = _render_config(content, host_environ())
+        content = _render_config(content)
         rendered = tomllib.loads(content)
         assert rendered["personality"] == "none"
         assert rendered["model"] == "custom-model"
@@ -184,16 +175,14 @@ def test_config_template_removes_reasoning_overrides(reasoning_config: str) -> N
 
 
 @pytest.mark.parametrize("existing", ["", "[tui]\nmouse_scroll_speed = 1.0\nstatus_line_use_colors = true\n"])
-def test_config_template_sets_mouse_scroll_speed_and_keeps_tui_keys(
-    existing: str, host_environ: collections.abc.Callable[[], dict[str, str]]
-) -> None:
+def test_config_template_sets_mouse_scroll_speed_and_keeps_tui_keys(existing: str) -> None:
     """マウスホイールの移動量を浮動小数点数の5.0にし、Codexが書いた他の`tui`キーを再適用後も保持する。
 
     codex 0.165.0では値が1イベントあたりの行数になり、正の有限数でない値は起動時に拒否される。
     """
     content = existing
     for _ in range(2):
-        content = _render_config(content, host_environ())
+        content = _render_config(content)
         tui = tomllib.loads(content)["tui"]
         assert tui["mouse_scroll_speed"] == 5.0
         assert isinstance(tui["mouse_scroll_speed"], float)
@@ -210,12 +199,10 @@ def test_config_template_sets_mouse_scroll_speed_and_keeps_tui_keys(
     ],
     ids=["absent", "enabled", "disabled"],
 )
-def test_config_template_disables_experimental_context_management(
-    existing: str, host_environ: collections.abc.Callable[[], dict[str, str]]
-) -> None:
+def test_config_template_disables_experimental_context_management(existing: str) -> None:
     content = existing if existing else existing + "[features]\nuser_feature = true\n"
     for _ in range(2):
-        content = _render_config(content, host_environ())
+        content = _render_config(content)
         features = tomllib.loads(content)["features"]
         assert features["context_management"]["experimental_mode"] is False
         assert features["reasoning_effort_override"] is True

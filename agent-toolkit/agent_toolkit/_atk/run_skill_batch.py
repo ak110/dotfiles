@@ -6,6 +6,7 @@ import contextlib
 import logging
 import os
 import pathlib
+import socket
 import sys
 import time
 from collections.abc import Generator
@@ -35,6 +36,7 @@ lazy from agent_toolkit._atk import (
     run_script,
     run_skill_batch_evidence,
     run_skill_batch_finalize,
+    run_skill_batch_interruption,
     run_skill_batch_records,
     run_skill_state,
     run_skill_weekly_result,
@@ -828,21 +830,6 @@ def _pause_for_usage_limit(args: argparse.Namespace, path: pathlib.Path, code: i
 _INTERRUPTED_REASON = "interrupted: 実行プロセスが終了し成功を確認できない"
 
 
-def _interrupted_before(runs: pathlib.Path, manifest: dict[str, Any]) -> bool:
-    """同じ対象の同じ世代が、直前にも中断として再試行へ戻されたかを返す。
-
-    中断の回数は実行記録だけから数え、待ち記録へ状態を足さない。対象が活動を再開して世代が変わった後の中断は1回目として扱う。
-    """
-    current = {(item["key"], item["generation"]) for item in manifest["targets"]}
-    for path in runs.glob("*.json"):
-        other = session_review.read(path)
-        if other.get("run_id") == manifest["run_id"] or not other.get("interrupted_retry"):
-            continue
-        if current & {(item.get("key"), item.get("generation")) for item in other.get("targets", [])}:
-            return True
-    return False
-
-
 def _resume_args(args: argparse.Namespace, path: pathlib.Path, record: run_skill_state.RunRecord) -> argparse.Namespace:
     resumed = argparse.Namespace(**vars(args))
     resumed.skill, resumed.args = record.input.skill, record.input.arguments
@@ -885,7 +872,11 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             and record.launch_deferred
         ):
             return _resume_batch(_resume_args(args, path, record), execute)
-        if old["status"] == "running" and not old.get("error") and not _interrupted_before(runs, old):
+        interrupted = old["status"] == "running" and not old.get("error")
+        if interrupted:
+            old = run_skill_batch_interruption.judge(path)
+        earlier = run_skill_batch_interruption.earlier_runs(runs, old) if interrupted else []
+        if interrupted and not earlier:
             # 端末の停止などで実行プロセスだけが終了した回は、原因を示す診断を持たない。
             # 1回目は報告と抑止にせず対象を待ちに残し、同じ対象が続けて中断した場合に失敗として報告する。
             session_review.BatchWriter(path).retry_interrupted(_INTERRUPTED_REASON)
@@ -894,7 +885,12 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             item.get("failure_unreported") and item.get("failure_key") == old.get("failure_key")
             for item in session_review.pending()
         ):
-            _failure(old, path, old.get("error", _INTERRUPTED_REASON))
+            diagnostics = (
+                {"interruptions": [run_skill_batch_evidence.interruption(item) for item in [*earlier, old]]}
+                if interrupted
+                else None
+            )
+            _failure(old, path, old.get("error", _INTERRUPTED_REASON), diagnostics=diagnostics)
             session_review.launch_result(manifest=path)
             return 1
     attempted: set[str] = set()
@@ -907,6 +903,7 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
         target_repo, cwd = _report_target(targets)
         run_id = uuid.uuid4().hex
         path = runs / f"{run_id}.json"
+        launcher = session_registry.ProcessIdentity.of(os.getpid())
         manifest: dict[str, Any] = {
             "run_id": run_id,
             "report_scope": session_review.BATCH_SCOPE,
@@ -914,6 +911,9 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             "manifest_path": str(path),
             "status": "running",
             "started_at": session_review.timestamp(),
+            "hostname": socket.gethostname(),
+            "launcher": launcher.payload() if launcher is not None else None,
+            "launch_id": os.environ.get(session_review.LAUNCH_ENV),
             "targets": targets,
             "target_repo": target_repo,
             "prepared": [],
@@ -940,6 +940,7 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
                 session_review.write(scope_path, session_review.read(pathlib.Path(prepared["scope_path"])))
                 prepared["bundle_scope_path"] = prepared["scope_path"]
                 prepared["scope_path"] = str(scope_path)
+                prepared["prepared_at"] = session_review.timestamp()
                 manifest = writer.prepare(prepared)
             if failed:
                 prepare_failed = True

@@ -5,7 +5,6 @@
 導入済みの有効・無効の設定はユーザーの選択として保持する。
 """
 
-import json
 import logging
 
 from agent_toolkit._common import dotfiles_mode
@@ -18,18 +17,6 @@ MARKETPLACE = "pstack-claude"
 SOURCE = "michael-denyer/pstack-claude"
 
 
-def _list_json(args: list[str]) -> list[object] | None:
-    result = claude_common.run_claude(args, timeout=claude_common.PLUGIN_OPERATION_TIMEOUT)
-    if result is None or result.returncode != 0:
-        return None
-    try:
-        data = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        return None
-    entries = data.get("marketplaces") if isinstance(data, dict) else data
-    return entries if isinstance(entries, list) else None
-
-
 def _command(args: list[str]) -> bool:
     result = claude_common.run_claude(args, timeout=claude_common.PLUGIN_OPERATION_TIMEOUT)
     if result is None or result.returncode != 0:
@@ -40,16 +27,15 @@ def _command(args: list[str]) -> bool:
     return True
 
 
-def run() -> bool:
+def run(listing: claude_common.PluginListing | None) -> bool:
     """pstack-claudeを導入または更新し、変更があればTrueを返す。失敗しても他の処理へ伝播させない。"""
     if dotfiles_mode.is_minimal():
         return False
-    plugins = _list_json(["plugin", "list", "--json"])
-    marketplaces = _list_json(["plugin", "marketplace", "list", "--json"])
-    if plugins is None or marketplaces is None:
+    if listing is None:
         logger.warning("pstack-claude: 導入状態を取得できず保留する。update-dotfilesで再試行する")
         return False
-    installed = any(isinstance(entry, dict) and entry.get("id") == PLUGIN for entry in plugins)
+    plugins, marketplaces = listing.plugins, listing.marketplaces
+    installed = next((entry for entry in plugins if isinstance(entry, dict) and entry.get("id") == PLUGIN), None)
     registered = any(isinstance(entry, dict) and entry.get("name") == MARKETPLACE for entry in marketplaces)
     if not (
         _command(["plugin", "marketplace", "update", MARKETPLACE])
@@ -57,6 +43,9 @@ def run() -> bool:
         else _command(["plugin", "marketplace", "add", SOURCE])
     ):
         return False
-    if installed:
+    if installed is not None:
+        latest = claude_common.advertised_version(marketplaces, MARKETPLACE, PLUGIN.partition("@")[0])
+        if latest is not None and installed.get("version") == latest:
+            return False
         return _command(["plugin", "update", PLUGIN, "--scope=user"])
     return _command(["plugin", "install", PLUGIN, "--scope=user"]) and _command(["plugin", "disable", PLUGIN, "--scope=user"])

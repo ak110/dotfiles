@@ -5,7 +5,6 @@
 
 import hashlib
 import json
-import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -24,25 +23,20 @@ from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_
 
 
 @pytest.mark.windows
-def test_local_projection_does_not_rewrite_equivalent_modes_and_repairs_missing_or_modified_files(manifest_root: Path) -> None:
+def test_local_catalog_is_repaired_without_rewriting_release(manifest_root: Path) -> None:
     assert subject.sync(manifest_root, for_install=True)
     assert not subject.sync(manifest_root, for_install=True)
+    release = subject.local_release(manifest_root)
+    assert release is not None
     target = manifest_root / subject.LOCAL_MARKETPLACE / subject.MARKETPLACE_SOURCE
     original = target.read_bytes()
-    actual_mode = stat.S_IMODE(target.stat().st_mode)
-    target.chmod(stat.S_IREAD)
-    try:
-        expected = subject._local_marketplace_outputs(manifest_root, subject._outputs(manifest_root))
-        differences = subject._codex_root_difference_details(manifest_root, expected, target=Path(subject.LOCAL_MARKETPLACE))
-        assert (subject.MARKETPLACE_SOURCE, "mode差") in differences
-    finally:
-        target.chmod(actual_mode)
     target.write_bytes(b"!" + original[1:])
     assert subject.sync(manifest_root, for_install=True)
     assert target.read_bytes() == original
     target.unlink()
     assert subject.sync(manifest_root, for_install=True)
     assert target.read_bytes() == original
+    assert subject.local_release(manifest_root) == release
     assert not subject.sync(manifest_root, for_install=True)
 
 

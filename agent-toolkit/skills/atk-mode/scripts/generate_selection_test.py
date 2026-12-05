@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import collections.abc
 import copy
 import json
 import os
@@ -18,7 +17,7 @@ import yaml
 from agent_toolkit._atk import run_script
 from agent_toolkit._atk.wi.layout import entry_path, entry_state_of
 from agent_toolkit._plan import selection as _selection
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, isolation
 from check_selection_loading import load_inline_addition
 
 
@@ -188,7 +187,7 @@ def test_repository_migration_cli_edit_list_start_and_show(
     environment: tuple[pathlib.Path, pathlib.Path],
     tmp_path: pathlib.Path,
     old_address: str,
-    host_environ: collections.abc.Callable[[], dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """隔離した実CLIで旧住所の未取得から編集・一覧・処理開始・完成条件取得まで進む。"""
     repo, notes = environment
@@ -204,23 +203,8 @@ def test_repository_migration_cli_edit_list_start_and_show(
     source = entry_path(notes, filename)
     source.write_text(body, encoding="utf-8")
     git_repository.init_repository(notes, commit_message="旧住所の要求")
-    child_env = host_environ()
-    # CLIが読むホーム・状態・設定はpytestの隔離値を保ち、実行器のPATHだけホスト値を使う。
-    for name in (
-        "HOME",
-        "USERPROFILE",
-        "XDG_CONFIG_HOME",
-        "XDG_CACHE_HOME",
-        "XDG_DATA_HOME",
-        "XDG_STATE_HOME",
-        "LOCALAPPDATA",
-        "APPDATA",
-    ):
-        if name in os.environ:
-            child_env[name] = os.environ[name]
-        else:
-            child_env.pop(name, None)
-    child_env["AGENT_TOOLKIT_PRIVATE_NOTES"] = str(notes)
+    monkeypatch.setitem(isolation._HOST_ENVIRON, "PATH", str(tmp_path / "host-path-without-git"))  # pylint: disable=protected-access  # noqa: SLF001
+    child_env = {**os.environ, "AGENT_TOOLKIT_PRIVATE_NOTES": str(notes)}
 
     def cli(*args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

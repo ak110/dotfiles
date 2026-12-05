@@ -233,7 +233,7 @@ async def test_sdk_start_and_resume_deliver_executable_cli_without_old_path(
         prompt = options.system_prompt if isinstance(options.system_prompt, str) else options.system_prompt["append"]
         command = next(line.removeprefix("起動部分: ") for line in prompt.splitlines() if line.startswith("起動部分: "))
         assert shlex.split(command) == [str(root / "scripts" / "atk")]
-        environment = {**host_environ(), **options.env}
+        environment = {**os.environ, **options.env}
         assert shutil.which("atk", path=environment["PATH"]) == str(root / "scripts" / "atk")
         result = subprocess.run(
             [bash, "-c", command + " --help"],

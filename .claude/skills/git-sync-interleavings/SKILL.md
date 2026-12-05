@@ -1,5 +1,5 @@
 ---
-verified-digest: 019aa5785554ce9ec54f9272b01514b958fd6d11cd836023a4ee6793fa36f704
+verified-digest: cb64a6b5c91f0425c9c22277b4209e4ce38ef0e14c5ab203e27ee765159a3f8d
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -239,3 +239,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry
 - 2026年12月5日に、エージェントがリースを持つ`processing`の項目を変える状態遷移を、ローカル保存でなく同期した`Storage.mutation`と既存の`commit_guarded`（push競合の再試行前に上流のリースを照合）へ通した。
   この網羅検査の主体は`Storage.mutation`と`Mutation.commit`を直接呼び、`transitions.py`の分岐も`commit_guarded`も通らないため、検査が実行するコードは前回と同じで、全シナリオを再実行せずに記録を進めた。
   照合した側が上流の着手し直しで拒否されて変更を残さないことは、`wi/lease_test.py`の実Gitの2クローンの試験で確かめる。
+- 2026年12月5日の`atk serve`の回線回復の変更（WI 20261204-093627-001）は、対象のうち`background_sync_test.py`へ、送信結果が届かない時に再送の前に同期先を読み直す単体試験を足しただけで、検査が実行するコードと網羅検査の枠組みは変えていない。
+  補助試験25件の成功を確かめ、全シナリオを再実行せずに記録を進めた。
+- 2026年12月5日に、pushの送り直しの変更（WI 20261204-132810-001）とdevelopの`background_sync_test.py`の追加を統合した版で、Linux（Git 2.34.1）の全6シナリオを再検証した（6件成功・既知の反例1件、988秒）。
+  補助試験と関連試験279件も成功した。

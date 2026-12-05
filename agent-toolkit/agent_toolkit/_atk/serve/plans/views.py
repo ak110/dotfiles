@@ -44,7 +44,7 @@ from agent_toolkit._atk.serve.plans.roots import (
     deliver_root_status,
     logger,
 )
-from agent_toolkit._atk.serve.remote import read_failure_status
+from agent_toolkit._atk.serve.remote import read_failure_payload
 from agent_toolkit._common import watch_observer as _watch_observer
 from agent_toolkit._common.async_operations import run_sync_operation
 from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
@@ -444,15 +444,18 @@ async def _plan_exists(context: PlansContext, host: str, source_id: str, plan_re
 class PlanFileError(Exception):
     """計画ファイルの取得に失敗したことを、HTTPステータスとともに示す。"""
 
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(self, status: int, message: str, *, kind: str | None = None) -> None:
         super().__init__(message)
         self.status = status
         self.message = message
+        self.kind = kind
 
 
 def _remote_read_error(error: Exception) -> PlanFileError:
-    status = read_failure_status(error)
-    return PlanFileError(status, {403: "remote read failed", 404: "not found", 503: "remote read unavailable"}[status])
+    failure = read_failure_payload(error)
+    status = int(failure["read_failure"])
+    message = {404: "not found", 503: "remote read unavailable"}.get(status, "remote read failed")
+    return PlanFileError(status, message, kind=str(failure["read_failure_kind"]))
 
 
 async def resolve_text(

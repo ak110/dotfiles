@@ -19,8 +19,8 @@ dotfilesはClaude Code・Agent Plugins向けの`agent-toolkit/`を元にし、Co
 `agent-toolkit-codex/`はAgent Plugins用の直下`plugin.json`と`mcp.json`を除き、`.codex-plugin/plugin.json`、hook、skill、Python実装、lockfileその他の実行資源を通常ファイルとして含む。
 Codex 0.154.0はプラグイン導入時にsourceをsnapshotするため、`agent-toolkit-codex/`は相対シンボリックリンクを含めない。
 作業ツリーの`.agents/plugins/marketplace.json`は開発用の`ak110-dotfiles-development`を公開する。
-通常更新が明示登録する`.local-plugin-marketplace/`内の同名ファイルは正規の`ak110-dotfiles`を公開する。
-両方が`./agent-toolkit-codex`を参照してもプラグインIDは異なり、作業ツリーを開くだけでは正規IDのcacheを置き換えない。
+通常更新が明示登録する`.local-plugin-marketplace/`内の同名ファイルは正規の`ak110-dotfiles`を公開し、sourceは公開ごとの`releases/<内容のハッシュ>/`配下を指す（[公開の設計](design-hosts-plugin-lifecycle.md#ローカル導入用marketplaceの公開)）。
+両方が同じ内容の`agent-toolkit-codex`を参照してもプラグインIDは異なり、作業ツリーを開くだけでは正規IDのcacheを置き換えない。
 単体インストーラーのGitHub登録は`.claude-plugin/marketplace.json`と公開されているプラグイン実体だけを取得する。
 Claude CodeとAgent Pluginsは引き続き`agent-toolkit/`を参照する。
 

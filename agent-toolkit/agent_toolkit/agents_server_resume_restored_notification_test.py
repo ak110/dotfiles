@@ -27,7 +27,6 @@ from agent_toolkit._testing.agents_server_support_claude import claude_manager
 
 isolated_path_value = isolation.isolated_path_value
 isolate_development_state = isolation.isolate_development_state
-host_environ = isolation.host_environ
 share_package_caches = isolation.share_package_caches
 quiet_dependency_loggers = dependency_logging.quiet_dependency_loggers
 

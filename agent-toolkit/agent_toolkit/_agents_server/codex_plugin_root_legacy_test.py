@@ -10,7 +10,6 @@ import pathlib
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
 
 import anyio
 import psutil
@@ -46,7 +45,6 @@ pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 async def test_legacy_plugin_root_real_mcp_lifecycle(
     tmp_path: pathlib.Path,
     tmp_path_factory: pytest.TempPathFactory,
-    host_environ: Callable[[], dict[str, str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     plugin = pathlib.Path(__file__).resolve().parents[2]
@@ -63,7 +61,7 @@ async def test_legacy_plugin_root_real_mcp_lifecycle(
         'mcp_tools.mcp.run(transport="stdio")\n',
         encoding="utf-8",
     )
-    environment = _real_mcp_environment(tmp_path, tmp_path_factory, host_environ)
+    environment = _real_mcp_environment(tmp_path, tmp_path_factory)
     uv = shutil.which("uv", path=environment["PATH"])
     assert uv is not None
     # Windowsでは124パッケージのcopy導入に成功時53秒、失敗時60秒超を観測したため、補助関数の60秒より長い上限を使う。

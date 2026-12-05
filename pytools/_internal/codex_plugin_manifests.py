@@ -5,19 +5,23 @@ pyfltr: allow-comment
 """
 
 import contextlib
+import datetime
+import hashlib
 import json
 import os
 import shlex
+import shutil
 import stat
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
-from agent_toolkit._common import mcp_environment, next_action, plugin_environment
+from agent_toolkit._common import mcp_environment, next_action, plugin_environment, private_directory
 
-from pytools._internal import common
+from pytools._internal import claude_plugin_references, common
 
 PLUGIN_SOURCE = Path("agent-toolkit/.claude-plugin/plugin.json")
 BASICS_PLUGIN_SOURCE = Path("agent-basics/.claude-plugin/plugin.json")
@@ -34,6 +38,12 @@ MARKETPLACE_TARGET = Path(".agents/plugins/marketplace.json")
 HOOKS_TARGET = Path("agent-toolkit/hooks/hooks.codex.json")
 CODEX_PLUGIN_ROOT_TARGET = Path("agent-toolkit-codex")
 LOCAL_MARKETPLACE = ".local-plugin-marketplace"
+LOCAL_RELEASES = Path("releases")
+# 置き換えた配布物を使い続ける会話のため、切り替えから回収まで少なくともこの期間を空ける。  pyfltr: allow-comment
+LOCAL_RELEASE_RETENTION = datetime.timedelta(days=7)
+_LEGACY_LOCAL_ROOTS = (Path("agent-toolkit"), Path("agent-basics"), CODEX_PLUGIN_ROOT_TARGET)
+_RETIREMENTS = Path("retired-releases.json")
+_LOCAL_CATALOGS = (MARKETPLACE_TARGET, MARKETPLACE_SOURCE)
 DEVELOPMENT_MARKETPLACE_SUFFIX = "-development"
 OPTIONAL_TARGETS = frozenset((MCP_CODEX_TARGET, AGENT_MCP_TARGET, HOOKS_TARGET))
 CODEX_ROOT_EXCLUDED = frozenset((Path("plugin.json"), Path("mcp.json")))
@@ -587,11 +597,9 @@ def _local_marketplace_outputs(root: Path, generated: dict[Path, str]) -> dict[P
     return result
 
 
-def _codex_root_difference_details(
-    root: Path, expected: dict[Path, tuple[bytes, int]], *, target: Path = CODEX_PLUGIN_ROOT_TARGET
-) -> tuple[tuple[Path, str], ...]:
+def _codex_root_difference_details(root: Path, expected: dict[Path, tuple[bytes, int]]) -> tuple[tuple[Path, str], ...]:
     """`agent-toolkit-codex/`について、相対パスと不一致の種類を返す。"""
-    target_root = root / target
+    target_root = root / CODEX_PLUGIN_ROOT_TARGET
     # Windowsのchmodが保存できるのは書き込み可否だけ。  # pyfltr: allow-comment
     compared_mode = stat.S_IWRITE if os.name == "nt" else 0o7777
     existing = {}
@@ -628,25 +636,15 @@ def _codex_root_differences(root: Path, expected: dict[Path, tuple[bytes, int]])
     return tuple(dict.fromkeys(path for path, _kind in _codex_root_difference_details(root, expected)))
 
 
-def _sync_codex_root(
-    root: Path,
-    expected: dict[Path, tuple[bytes, int]],
-    *,
-    target: Path = CODEX_PLUGIN_ROOT_TARGET,
-    publish_last: Path | None = None,
-) -> bool:
+def _sync_codex_root(root: Path, expected: dict[Path, tuple[bytes, int]]) -> bool:
     """`agent-toolkit-codex/`を期待集合へ同期する。"""
-    target_root = root / target
-    stale = {path for path, _kind in _codex_root_difference_details(root, expected, target=target)}
+    target_root = root / CODEX_PLUGIN_ROOT_TARGET
+    stale = {path for path, _kind in _codex_root_difference_details(root, expected)}
     if not stale:
         return False
-    if publish_last is not None:
-        # 生成途中で失敗した配布物をホストへ導入しないよう、公開するmarketplaceを最後に戻す。  pyfltr: allow-comment
-        (target_root / publish_last).unlink(missing_ok=True)
-        stale.add(publish_last)
     for relative in sorted(stale - set(expected), key=str, reverse=True):
         (target_root / relative).unlink()
-    for relative in sorted(stale & set(expected), key=lambda path: (path == publish_last, str(path))):
+    for relative in sorted(stale & set(expected), key=str):
         content, mode = expected[relative]
         target = target_root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -661,6 +659,212 @@ def _sync_codex_root(
         for directory in directories:
             with contextlib.suppress(OSError):
                 directory.rmdir()
+    return True
+
+
+def marketplace_plugin_root(marketplace: Path, name: str) -> Path:
+    try:
+        catalog = json.loads((marketplace / MARKETPLACE_SOURCE).read_text(encoding="utf-8"))
+        source = Path(next(item["source"] for item in catalog["plugins"] if item["name"] == name))
+    except (OSError, ValueError, KeyError, TypeError, StopIteration) as error:
+        raise ValueError(f"{marketplace / MARKETPLACE_SOURCE}から{name}のsourceを読めない: {error}") from error
+    return marketplace / source
+
+
+def local_release(root: Path) -> Path | None:
+    local = root / LOCAL_MARKETPLACE
+    try:
+        source = marketplace_plugin_root(local, "agent-toolkit").relative_to(local)
+    except ValueError:
+        return None
+    if len(source.parts) != 3 or source.parts[0] != LOCAL_RELEASES.name:
+        return None
+    return local / LOCAL_RELEASES / source.parts[1]
+
+
+def _publish_local_release(root: Path, outputs: dict[Path, tuple[bytes, int]]) -> bool:
+    """配布物を公開ごとの不変ディレクトリへ置き、marketplaceの参照先をそこへ切り替える。
+
+    Claude Codeはdirectory型marketplaceのpluginをcacheへ複製せず、sourceのディレクトリからhookとMCPを起動する。
+    公開済みのディレクトリを書き換えると、更新の途中で起動したhookが新旧の混ざったモジュールを読む。
+    そのため完成した配布物を別名で用意してから、1ファイルのmarketplace記述を原子的に置き換えて切り替える。
+    起動中の会話は開始時の参照先を使い続けるため、旧版は切り替えの完了を記録し、
+    `LOCAL_RELEASE_RETENTION`を過ぎて参照するプロセスが無くなるまで残す。pyfltr: allow-comment
+    """
+    local = root / LOCAL_MARKETPLACE
+    files = {path: item for path, item in outputs.items() if path not in _LOCAL_CATALOGS}
+    release_id = _release_id(files)
+    release = local / LOCAL_RELEASES / release_id
+    previous = local_release(root)
+    changed = False
+    if not _release_is_complete(release, files):
+        _stage_release(release, files, previous=previous)
+        changed = True
+    _reinstate(local, release)
+    # local_marketplace()はClaude Code向けの存在を完成とみなすため、Claude Code向けを後に置く。  pyfltr: allow-comment
+    for path in _LOCAL_CATALOGS:
+        content, mode = outputs[path]
+        content = _point_catalog(path, content, release_id)
+        target = local / path
+        with contextlib.suppress(OSError):
+            if target.read_bytes() == content:
+                continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not common.atomic_write_bytes(target, content, mode=mode, tag="local plugin marketplace"):
+            raise OSError(f"ローカル導入用marketplaceの書き込みに失敗: {path}")
+        changed = True
+    if previous != release:
+        retired = [previous] if previous is not None else [local / path for path in _LEGACY_LOCAL_ROOTS]
+        _record_retirement(local, [path for path in retired if path.exists()])
+    _remove_expired_releases(local, release)
+    return changed
+
+
+def _release_id(files: dict[Path, tuple[bytes, int]]) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(files, key=lambda item: item.as_posix()):
+        content, mode = files[path]
+        digest.update(f"{path.as_posix()}\0{mode:o}\0{len(content)}\0".encode())
+        digest.update(content)
+    return digest.hexdigest()[:16]
+
+
+def _release_is_complete(release: Path, files: dict[Path, tuple[bytes, int]]) -> bool:
+    if not release.is_dir():
+        return False
+    for path, (content, _mode) in files.items():
+        try:
+            if (release / path).stat().st_size != len(content):
+                break
+        except OSError:
+            break
+    else:
+        return True
+    _discard(release, release.parent)
+    return False
+
+
+def _stage_release(release: Path, files: dict[Path, tuple[bytes, int]], *, previous: Path | None) -> None:
+    release.parent.mkdir(parents=True, exist_ok=True)
+    staging = private_directory.make_temporary(release.parent, ".staging-")
+    try:
+        for relative, (content, mode) in sorted(files.items(), key=lambda item: item[0].as_posix()):
+            target = staging / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if previous is not None and _link_unchanged(previous / relative, target, content, mode):
+                continue
+            target.write_bytes(content)
+            target.chmod(mode)
+        staging.rename(release)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+
+def _link_unchanged(source: Path, target: Path, content: bytes, mode: int) -> bool:
+    compared_mode = stat.S_IWRITE if os.name == "nt" else 0o7777
+    try:
+        metadata = source.lstat()
+        if (
+            not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_size != len(content)
+            or metadata.st_mode & compared_mode != mode & compared_mode
+            or source.read_bytes() != content
+        ):
+            return False
+        os.link(source, target)
+    except OSError:
+        return False
+    return True
+
+
+def _point_catalog(path: Path, content: bytes, release_id: str) -> bytes:
+    catalog = json.loads(content)
+    prefix = (LOCAL_RELEASES / release_id).as_posix()
+    for plugin in catalog["plugins"]:
+        if path == MARKETPLACE_SOURCE:
+            plugin["source"] = f"./{prefix}/{Path(plugin['source']).as_posix().removeprefix('./')}"
+        else:
+            plugin["source"]["path"] = f"./{prefix}/{Path(plugin['source']['path']).as_posix().removeprefix('./')}"
+    return (json.dumps(catalog, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def _retirements(local: Path) -> dict[str, float]:
+    try:
+        record = json.loads((local / _RETIREMENTS).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return {}
+    if not isinstance(record, dict):
+        return {}
+    return {
+        name: retired_at
+        for name, retired_at in record.items()
+        if isinstance(retired_at, (int, float))
+        and not isinstance(retired_at, bool)
+        and (Path(name) in _LEGACY_LOCAL_ROOTS or (len(Path(name).parts) == 2 and Path(name).parent == LOCAL_RELEASES))
+    }
+
+
+def _save_retirements(local: Path, record: dict[str, float]) -> None:
+    content = (json.dumps(record, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
+    if not common.atomic_write_bytes(local / _RETIREMENTS, content, mode=0o644, tag="local plugin retirements"):
+        raise OSError(f"旧版の退役記録の書き込みに失敗: {local / _RETIREMENTS}")
+
+
+def _reinstate(local: Path, release: Path) -> None:
+    """再び公開する旧版の退役を、参照先を切り替える前に取り消す。pyfltr: allow-comment"""
+    record = _retirements(local)
+    if record.pop(release.relative_to(local).as_posix(), None) is not None:
+        claude_plugin_references.mark_current(release)
+        _save_retirements(local, record)
+
+
+def _record_retirement(local: Path, retired: list[Path]) -> None:
+    record = _retirements(local)
+    now = time.time()
+    for path in retired:
+        record[path.relative_to(local).as_posix()] = now
+    _save_retirements(local, record)
+
+
+def _remove_expired_releases(local: Path, current: Path) -> None:
+    """退役の記録から保持期間を過ぎ、参照するプロセスも無い旧版だけを回収する。pyfltr: allow-comment"""
+    now = time.time()
+    releases = local / LOCAL_RELEASES
+    for path in releases.iterdir():
+        try:
+            modified = path.stat().st_mtime
+        except OSError:
+            continue
+        if path.name.startswith((".staging-", ".trash-")) and now - modified >= datetime.timedelta(days=1).total_seconds():
+            _discard(path, releases)
+    record = _retirements(local)
+    expired = [
+        name
+        for name, retired_at in record.items()
+        if local / name != current and now - retired_at >= LOCAL_RELEASE_RETENTION.total_seconds()
+    ]
+    if not expired:
+        return
+    processes = claude_plugin_references.scan()
+    for name in expired:
+        path = local / name
+        if path.exists() and (
+            claude_plugin_references.holding_reasons(processes, path, retired=True) or not _discard(path, releases)
+        ):
+            continue
+        del record[name]
+    _save_retirements(local, record)
+
+
+def _discard(path: Path, releases: Path) -> bool:
+    # Windowsで使用中の配布物は改名できないため、次の回収まで残す。  pyfltr: allow-comment
+    trash = releases / f".trash-{path.name}-{os.getpid()}-{time.monotonic_ns()}"
+    try:
+        path.rename(trash)
+    except OSError:
+        return False
+    shutil.rmtree(trash, ignore_errors=True)
     return True
 
 
@@ -687,12 +891,7 @@ def sync(root: Path, *, for_install: bool = False) -> bool:
     for path in set(existing) - set(expected):
         (root / path).unlink(missing_ok=True)
     if for_install:
-        codex_changed = _sync_codex_root(
-            root,
-            _local_marketplace_outputs(root, expected),
-            target=Path(LOCAL_MARKETPLACE),
-            publish_last=MARKETPLACE_SOURCE,
-        )
+        codex_changed = _publish_local_release(root, _local_marketplace_outputs(root, expected))
     else:
         codex_changed = _sync_codex_root(root, _codex_root_outputs(root, expected))
     return bool(stale) or codex_changed

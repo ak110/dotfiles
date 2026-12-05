@@ -9,7 +9,7 @@ from agent_toolkit._testing import git_repository
 from pytools._internal import codex_plugin_manifests
 
 
-def test_generated_manifests_are_identical_across_hash_seeds(host_environ, tmp_path: pathlib.Path):
+def test_generated_manifests_are_identical_across_hash_seeds(tmp_path: pathlib.Path):
     root = pathlib.Path(__file__).resolve().parents[2]
     input_root = tmp_path / "generation-input"
 
@@ -35,14 +35,12 @@ def test_generated_manifests_are_identical_across_hash_seeds(host_environ, tmp_p
         fixture = tmp_path / f"seed-{seed}"
         shutil.copytree(input_root, fixture)
         git_repository.init_repository(fixture)
-        environment = host_environ()
-        environment.update(
-            {
-                "PYTHONHASHSEED": seed,
-                "PYTHONDONTWRITEBYTECODE": "1",
-                "PYTHONPATH": str(root) + os.pathsep + str(root / "agent-toolkit"),
-            }
-        )
+        environment = {
+            **os.environ,
+            "PYTHONHASHSEED": seed,
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONPATH": str(root) + os.pathsep + str(root / "agent-toolkit"),
+        }
         process_tree.run_with_timeout(
             [sys.executable, "-c", code, str(fixture)],
             cwd=fixture,

@@ -24,7 +24,7 @@
 起動結果の`output_file`へ`stat -c '%s %y %F'`と`stat -L -c '%s %y %F'`を同じ間隔で対にして実行し、リンク自体とリンク先の値を比較する。
 補助観測の更新は終了判定へ代用しない。
 
-## agent-toolkit/skills/delegate/references/delegation-wait-anomalies.md：終了コードと呼び出しの失敗：2026年9月20日
+## agent-toolkit/skills/delegate/references/delegation-waiting.md：終了コードと呼び出しの失敗：2026年9月20日
 
 2026年9月20日、`atk agents wait`が`agents_server`の状態投影に対象を持たない状態を終了コード10で報告し、実行ホストの組み込み委譲は同じ状態投影へ登録されないことを確認した。
 再検証は`agents_server` sessionと組み込み委譲をそれぞれ起動し、`atk agents list`への登録有無、`atk agents wait`の終了コードおよびホストの委譲一覧が返すstatusを比較する。

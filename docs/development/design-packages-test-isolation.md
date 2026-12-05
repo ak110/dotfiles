@@ -51,7 +51,8 @@ fixtureの種別によらず配置で結果が変わるため、明示要求型�
 
 PATHの隔離は、エージェントCLIを含むディレクトリを、CLI以外の項目へのシンボリックリンクだけを持つ一時ディレクトリへ置き換える。
 ディレクトリごと外すと同じ場所の`uv`などテストが使うツールまで失われる。
-実際のCLIやホームを意図して使うテストは、`host_environ`で子プロセスへ渡す環境変数を組み立てるか、`restore_host_environment`で同じプロセスの値を戻す。
+子プロセスは既定で隔離を継承する。
+ホストへ戻す`host_environ`と`restore_host_environment`を使ってよい範囲は`isolation.py`の`apply_development_state_isolation`の説明に従う。
 
 pytestの外の単発スクリプト（hook入力を再生する受入probeなど）は、`isolated_development_state(root)`の区間で同じ隔離を適用する。
 2026年11月18日、managed-tempの状態だけを差し替えた受入probeが`rules_context.main`へSessionStartを渡し、合成会話を実運用の振り返り待ちへ登録した。

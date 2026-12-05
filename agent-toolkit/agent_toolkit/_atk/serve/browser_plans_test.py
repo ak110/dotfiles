@@ -900,6 +900,37 @@ async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarn
     await playwright.async_api.expect(notice).to_be_hidden()
 
 
+@pytest.mark.parametrize("kind", ["unknown", "transport"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_preview_retries_only_the_temporary_remote_failure(screen_harness: _ScreenHarness, kind: str) -> None:
+    page = screen_harness.page
+    requests: list[str] = []
+
+    async def read_plan(route: playwright.async_api.Route) -> None:
+        requests.append(route.request.url)
+        if len(requests) == 1 or kind == "unknown":
+            await route.fulfill(status=500 if kind == "unknown" else 503, headers={"X-Atk-Read-Failure": kind})
+        else:
+            await route.continue_()
+
+    pattern = "**/api/plans/file?*"
+    await page.route(pattern, read_plan)
+    try:
+        await page.clock.install()
+        await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+        preview = page.locator("#preview")
+        if kind == "unknown":
+            await playwright.async_api.expect(preview).to_contain_text("サーバーの診断を確認してください。")
+            await page.clock.run_for(3_000)
+            await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
+            assert len(requests) == 1
+        else:
+            await playwright.async_api.expect(preview.locator("h1")).to_be_visible()
+            assert len(requests) == 2 and requests[0] == requests[1]
+    finally:
+        await page.unroute(pattern, read_plan)
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_preview_retry_stops_when_another_plan_is_selected(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page

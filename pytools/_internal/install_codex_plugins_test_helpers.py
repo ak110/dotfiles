@@ -110,6 +110,11 @@ def plugin_env_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (root / "agent-toolkit/skills").mkdir()
     (root / "agent-toolkit/plugin-note.txt").write_text("source-file", encoding="utf-8")
     (root / "agent-toolkit/scripts").mkdir()
+    (root / ".claude-plugin").mkdir()
+    (root / ".claude-plugin/marketplace.json").write_text(
+        json.dumps({"name": "ak110-dotfiles", "plugins": [{"name": "agent-toolkit", "source": "./agent-toolkit"}]}),
+        encoding="utf-8",
+    )
     (root / "agent-toolkit/scripts/atk-hook").write_text("hook wrapper", encoding="utf-8")
     (root / "agent-toolkit/scripts/atk-hook.cmd").write_text("hook wrapper cmd", encoding="utf-8")
     current_hook = tmp_path / ".codex/plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3/agent_toolkit/hook.py"

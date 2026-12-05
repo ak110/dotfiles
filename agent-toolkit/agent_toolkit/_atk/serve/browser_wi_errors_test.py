@@ -1,17 +1,27 @@
 import asyncio
+import pathlib
 import subprocess
+import threading
+from collections.abc import Callable
+from typing import Any
 
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.serve import runtime, state, wi_operations
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
+    _browser_app,
     _browser_fixture,
     _browser_harness_fixture,
     _BrowserHarness,
+    _BrowserOperations,
     _open_filters,
     _screen_harness_fixture,
     _ScreenHarness,
+    _serve,
 )
+from agent_toolkit._atk.wi import background_sync
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [
@@ -122,20 +132,98 @@ async def test_invalid_state_warning_shows_saved_path_and_fix_action(browser_har
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_background_sync_failure_offers_retry_in_browser(browser_harness: _BrowserHarness) -> None:
-    """定期同期の失敗を通知し、次の成功時に案内を閉じる。"""
+async def test_background_sync_failure_recovers_the_list_in_browser(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
     await page.goto(harness.base_url + "/")
-    await page.locator('.entry-select[data-key="awi.md"]').wait_for(state="visible")
+    entry = page.locator('.entry-select[data-key="awi.md"]')
+    await entry.wait_for(state="visible")
     harness.current_state.publish("sync-error")
     status = page.locator("#update-status")
     await playwright.async_api.expect(status).to_be_hidden()
     harness.current_state.publish("sync-error")
     await playwright.async_api.expect(status).to_contain_text("WIを同期できません。")
     await playwright.async_api.expect(status).to_be_visible()
+    await playwright.async_api.expect(entry).to_be_visible()
+    await entry.click()
+    detail = page.locator("#detail-content")
+    await playwright.async_api.expect(detail).to_be_visible()
+    source = _entry_path(harness.root, "awi.md")
+    next_entry = _entry_path(harness.root, "after-outage.md")
+    original = source.read_text(encoding="utf-8")
+    source.write_text(original + "\n回線復旧後の本文\n", encoding="utf-8")
+    next_entry.write_text(original, encoding="utf-8")
     harness.current_state.publish("sync-ok")
     await playwright.async_api.expect(status).to_be_hidden()
+    harness.current_state.publish()
+    await playwright.async_api.expect(detail).to_contain_text("回線復旧後の本文")
+    await playwright.async_api.expect(page.locator('.entry-select[data-key="after-outage.md"]')).to_have_count(1)
+
+
+class _GitSyncOperations(_BrowserOperations):
+    def background_sync(self, begin: Callable[[], bool]) -> bool | None:
+        return wi_operations.Operations.background_sync(self, begin)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_git_sync_recovers_open_wi_without_manual_refresh(
+    browser: playwright.async_api.Browser,
+    tmp_path: pathlib.Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    git_area = tmp_path_factory.mktemp("wi-sync-peer")
+    remote = git_repository.init_bare_repository(git_area / "remote.git")
+    git_repository.init_repository(tmp_path, initial_branch="main", origin=str(remote))
+    first, second = "20261001-100000-001.md", "20261001-100000-002.md"
+    initial = "---\nstate: inbox\ntype: awi\ntarget_repo: example/repo\n---\n\n同期前の本文\n"
+    _entry_path(tmp_path, first).write_text(initial, encoding="utf-8")
+    git_repository.run_git(tmp_path, "add", "--", "2026/10")
+    git_repository.run_git(tmp_path, "commit", "-m", "同期前")
+    git_repository.run_git(tmp_path, "push", "-u", "origin", "main")
+    peer = git_area / "peer"
+    git_repository.run_git(git_area, "clone", str(remote), str(peer))
+    _entry_path(peer, first).write_text(initial.replace("同期前の本文", "回線復旧後の本文"), encoding="utf-8")
+    _entry_path(peer, second).write_text(initial.replace("同期前の本文", "回線復旧後に追加した本文"), encoding="utf-8")
+    changed = git_repository.commit_all(peer, "回線復旧後に取得する差分")
+    git_repository.run_git(peer, "push")
+
+    page_ready, link_restored = threading.Event(), threading.Event()
+    failures: list[int] = []
+    git_run = background_sync.git.run
+
+    def intermittent_fetch(args: list[str], *positional: Any, **kwargs: Any) -> Any:
+        if args[0] == "fetch" and kwargs.get("cwd") == tmp_path:
+            assert page_ready.wait(timeout=10)
+            if len(failures) < 2:
+                failures.append(128)
+                raise subprocess.CalledProcessError(128, args, stderr=b"Connection reset by peer")
+            assert link_restored.wait(timeout=10)
+        return git_run(args, *positional, **kwargs)
+
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path))
+    monkeypatch.setattr(background_sync.git, "run", intermittent_fetch)
+    monkeypatch.setattr(runtime, "_BACKGROUND_SYNC_INTERVAL_SECONDS", 0.5)
+    monkeypatch.setattr(runtime, "_SYNC_RETRY_INTERVAL_SECONDS", 0.1)
+    async with state.ServeState(tmp_path) as current_state:
+        app = _browser_app(tmp_path, tmp_path / "plans", current_state=current_state, operations=_GitSyncOperations(tmp_path))
+        async with _serve(app, browser) as (_context, page, port):
+            try:
+                await page.goto(f"http://127.0.0.1:{port}/")
+                await page.locator(f'.entry-select[data-key="{first}"]').click()
+                await playwright.async_api.expect(page.locator("#detail-content")).to_contain_text("同期前の本文")
+                page_ready.set()
+                await playwright.async_api.expect(page.locator("#update-status")).to_contain_text("WIを同期できません。")
+                assert len(failures) == 2
+                assert git_repository.git_output(tmp_path, "rev-parse", "HEAD") != changed
+                link_restored.set()
+                await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
+                await playwright.async_api.expect(page.locator("#detail-content")).to_contain_text("回線復旧後の本文")
+                await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{second}"]')).to_be_visible()
+                assert git_repository.git_output(tmp_path, "rev-parse", "HEAD") == changed
+            finally:
+                page_ready.set()
+                link_restored.set()
 
 
 @pytest.mark.asyncio(loop_scope="session")
