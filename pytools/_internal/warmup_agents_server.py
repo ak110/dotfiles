@@ -24,6 +24,7 @@ from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk import config_settings
 from agent_toolkit._common import (
     agents_generation_index,
+    delegated_session,
     dotfiles_mode,
     process_tree,
     runtime_environment,
@@ -123,7 +124,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         "UPDATE_DOTFILES_BOOTSTRAP_REPORT",
         "UPDATE_DOTFILES_BOOTSTRAP_FAILURES",
     }
-    startup_environment = sorted((name, value) for name, value in os.environ.items() if name not in update_markers)
+    startup_environment = sorted((name, value) for name, value in _host_environment().items() if name not in update_markers)
     key = post_apply_cache.fingerprint(paths, values=[repr(commands), repr(startup_environment)])
     # 昇格したプロセスが起動した管理サービスが受付先になると、同じユーザーの非昇格の会話は接続を認証できない。
     # 起動確認を省略した回は起動条件を記録せず、次の非昇格の実行で起動確認と公開を行う。
@@ -268,7 +269,7 @@ async def _check_startup(command: Sequence[str], *, publish_shared: bool = True,
     started = time.monotonic()
     phase = "service-start"
     root = _service_root(command)
-    environment = dict(os.environ, PYTHONIOENCODING="utf-8")
+    environment = {**_host_environment(), "PYTHONIOENCODING": "utf-8"}
     approved = None
     if root is not None:
         environment[service_forward.DEFER_PUBLISH_ENV] = "1"
@@ -279,8 +280,8 @@ async def _check_startup(command: Sequence[str], *, publish_shared: bool = True,
         errors = None
         try:
             if root is not None:
-                if environment.get(service_distribution.SCOPE_ENV):
-                    raise ValueError("隔離した管理サービスの起動から通常側へ公開できません")
+                if scope := environment.get(service_distribution.SCOPE_ENV):
+                    raise ValueError(f"明示した隔離（{scope}）の環境から通常側の管理サービスへ公開できません")
                 if publish_shared or permit_alias:
                     approved = service_distribution.identity(root)
                 if not publish_shared:
@@ -353,6 +354,20 @@ async def _check_startup(command: Sequence[str], *, publish_shared: bool = True,
     )
 
 
+def _host_environment() -> dict[str, str]:
+    """ホスト全体の更新として通常側の管理サービスを準備する環境を返す。  pyfltr: allow-comment
+
+    転送側は、呼出元の配布物が通常側へ未公開なら`distribution:`の隔離と配布物の指定を環境へ付け、委譲先へも引き継ぐ。
+    この隔離は未公開の配布物を通常側から分ける判定で、本更新が配布物を公開すると解消するため、起動元の会話の判定を使わない。
+    ユーザーや観測の起動が明示した隔離は残し、通常側への公開を拒否する。
+    """
+    environment = dict(os.environ)
+    environment.pop(delegated_session.CALLER_PLUGIN_ROOT_ENV, None)
+    if environment.get(service_distribution.SCOPE_ENV, "").startswith(service_distribution.DISTRIBUTION_SCOPE_PREFIX):
+        del environment[service_distribution.SCOPE_ENV]
+    return environment
+
+
 def _service_root(command: Sequence[str]) -> Path | None:
     if "--project" not in command:
         return None
@@ -368,7 +383,7 @@ def _shared_target(commands: Sequence[Sequence[str]]) -> Path | None:
 
 
 def _publish_distribution_alias(root: Path, approved: tuple[str, str]) -> None:
-    caller = runtime_environment.CallerContext(os.environ, Path.cwd())
+    caller = runtime_environment.CallerContext(_host_environment(), Path.cwd())
     directory = service_distribution.normal_namespace(caller)
     generation, version = service_forward.code_identity(root, directory)
     current = GenerationRegistry(directory).current()
@@ -385,7 +400,7 @@ def _publish_distribution_alias(root: Path, approved: tuple[str, str]) -> None:
 
 
 def _published_targets(commands: Sequence[Sequence[str]]) -> bool:
-    caller = runtime_environment.CallerContext(os.environ, Path.cwd())
+    caller = runtime_environment.CallerContext(_host_environment(), Path.cwd())
     directory = service_transport.namespace(caller)
     try:
         expected = _shared_target(commands)
