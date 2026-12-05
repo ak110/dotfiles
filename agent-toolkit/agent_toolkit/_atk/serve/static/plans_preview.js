@@ -224,8 +224,9 @@ export function createPlanPreview({
     document.getElementById("preview").setAttribute("aria-busy", "false");
   }
 
-  function showPreviewError(retry, code = 503) {
-    if (readFailure(code) === "temporary") {
+  function showPreviewError(retry, code = 503, kind) {
+    const failure = readFailure(code, kind);
+    if (failure === "temporary") {
       setDisplayedReadError("plans", "preview", "処理対象WI一覧の本文を取得できません。", retry);
       return;
     }
@@ -233,7 +234,8 @@ export function createPlanPreview({
     document.getElementById("preview").replaceChildren();
     appliedPreviewHtml = null;
     const status = document.getElementById("plans-selection-status");
-    status.textContent = code === 403 ? "処理対象WI一覧の本文を読む権限がありません。" : "処理対象WI一覧の本文を取得できません。";
+    status.textContent = failure === "unknown" ? "処理対象WI一覧の取得で予期しない失敗が起きました。サーバーの診断を確認してください。" :
+      code === 403 ? "処理対象WI一覧の本文を読む権限がありません。" : "処理対象WI一覧の本文を取得できません。";
     status.hidden = false;
     const alert = document.createElement("p");
     alert.setAttribute("role", "status");
@@ -300,7 +302,7 @@ export function createPlanPreview({
         return;
       }
       if (!res.ok) {
-        showPreviewError(updatePreview, res.status);
+        showPreviewError(updatePreview, res.status, res.headers.get("X-Atk-Read-Failure"));
         return;
       }
       const html = await (res.text());
@@ -368,7 +370,7 @@ export function createPlanPreview({
         return;
       }
       if (!res.ok) {
-        showPreviewError(updatePreview, res.status);
+        showPreviewError(updatePreview, res.status, res.headers.get("X-Atk-Read-Failure"));
         if (main) main.scrollTop = 0;
         return;
       }

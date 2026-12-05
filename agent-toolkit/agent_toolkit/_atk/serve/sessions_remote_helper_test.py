@@ -556,13 +556,21 @@ async def test_search_retries_only_timed_out_records_and_keeps_other_matches(tmp
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("rpc", [False, True])
-@pytest.mark.parametrize("status", [403, 404, 503])
-async def test_remote_detail_api_preserves_read_failure(tmp_path, monkeypatch, rpc, status):
+@pytest.mark.parametrize(
+    ("failure", "status", "kind"),
+    [
+        (PermissionError, 403, "permission"),
+        (FileNotFoundError, 404, "missing"),
+        (TimeoutError, 503, "timeout"),
+        (ConnectionError, 503, "transport"),
+        (ValueError, 500, "unknown"),
+    ],
+)
+async def test_remote_detail_api_preserves_read_failure(tmp_path, monkeypatch, caplog, rpc, failure, status, kind):
     helper = _load_remote_helper()
-    failure = {403: PermissionError, 404: FileNotFoundError, 503: TimeoutError}[status]
 
     def read(_path):
-        raise failure
+        raise failure("診断対照 token=synthetic-test-value")
 
     monkeypatch.setattr(helper, "_read_payload", read)
 
@@ -585,10 +593,42 @@ async def test_remote_detail_api_preserves_read_failure(tmp_path, monkeypatch, r
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     shell_routes.register_session_routes(app, context, typing.cast(typing.Any, None))
+    client = app.test_client()
+    for _ in range(2):
+        response = await client.get(
+            "/api/sessions/detail", query_string={"host": "peer", "engine": "claude", "path": "/records/run.jsonl"}
+        )
+        assert response.status_code == status
+        assert response.headers["X-Atk-Read-Failure"] == kind
+        assert "診断対照" not in await response.get_data(as_text=True)
+    if status == 500:
+        assert caplog.text.count("ValueError: 診断対照") == 1
+        assert "[REDACTED]" in caplog.text
+    assert "synthetic-test-value" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rpc", [False, True])
+async def test_legacy_untyped_403_is_not_claimed_to_be_a_permission_failure(tmp_path, rpc):
+    async def request(_op, _args):
+        return {"read_failure": 403}
+
+    async def runner(_host, _op, _args):
+        return json.dumps({"read_failure": 403})
+
+    context = _context(tmp_path, remote_hosts=["peer"], ssh_runner=runner)
+    if rpc:
+        context.state.clients["peer"] = typing.cast(
+            typing.Any, types.SimpleNamespace(is_connected=lambda: True, request=request)
+        )
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    shell_routes.register_session_routes(app, context, typing.cast(typing.Any, None))
     response = await app.test_client().get(
         "/api/sessions/detail", query_string={"host": "peer", "engine": "claude", "path": "/records/run.jsonl"}
     )
-    assert response.status_code == status
+    assert response.status_code == 500
+    assert response.headers["X-Atk-Read-Failure"] == "unknown"
 
 
 @pytest.mark.asyncio

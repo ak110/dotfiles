@@ -1,5 +1,5 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {BASE_PATH, formatDisplayTime, recordUpdateSuccess, recoverRead, retryDisplayedRead, setDisplayedReadError} from "./common.js";
+import {BASE_PATH, formatDisplayTime, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
 import {registerScreen} from "./shell.js";
 
 const hosts = document.getElementById("agents-hosts");
@@ -9,7 +9,13 @@ const retryLabel = "API再試行";
 
 async function fetchJson(url) {
   const response = await recoverRead("agents", BASE_PATH + url);
-  if (!response.ok) throw new Error(`一覧の取得に失敗しました（HTTP ${response.status}）。`);
+  if (!response.ok) {
+    const kind = response.headers.get("X-Atk-Read-Failure");
+    const body = kind ? await response.json().catch(() => null) : null;
+    throw Object.assign(new Error(body?.error ?? `一覧の取得に失敗しました（HTTP ${response.status}）。`), {
+      status: response.status, kind
+    });
+  }
   return response.json();
 }
 
@@ -209,14 +215,21 @@ function watchHost(content, host, heading) {
       failure.hidden = true;
       message.textContent = "";
       recordUpdateSuccess("agents", host);
-    } catch {
+    } catch (error) {
       failed = true;
       if (lastSuccess === undefined) content.replaceChildren();
-      const text = lastSuccess === undefined ? "一覧を取得できません。" :
+      const temporary = readFailure(error?.status, error?.kind) === "temporary";
+      const summary = lastSuccess === undefined ? "一覧を取得できません。" :
         `一覧を更新できません。前回取得: ${formatDisplayTime(lastSuccess)}`;
+      const text = temporary ? summary : `${summary} ${error.message}`;
       if (message.textContent !== text) message.textContent = text;
       failure.hidden = false;
-      button.onclick = retryDisplayedRead("agents", host, refresh);
+      if (temporary) {
+        button.onclick = retryDisplayedRead("agents", host, refresh);
+      } else {
+        stopDisplayedRetry("agents", host);
+        button.onclick = refresh;
+      }
     } finally {
       pending = false;
       if (!failed) {

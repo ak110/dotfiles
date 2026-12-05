@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -306,6 +307,67 @@ async def test_session_line_links_without_ordinal_mark_all_blocks(screen_harness
     page = screen_harness.page
     await page.goto(_shared_record_line_url(screen_harness) + "&line=2")
     await playwright.async_api.expect(page.locator("#detail .event-linked")).to_have_count(2)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_session_detail_recovers_without_reopening_the_record(screen_harness: _ScreenHarness) -> None:
+    (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
+    page = screen_harness.page
+    requests: list[str] = []
+
+    async def detail(route: playwright.async_api.Route) -> None:
+        requests.append(route.request.url)
+        if len(requests) == 1:
+            await route.fulfill(status=503, headers={"X-Atk-Read-Failure": "timeout"}, json={"message": "回線が遅い"})
+        elif len(requests) == 2:
+            await route.abort("connectionreset")
+        else:
+            response = await route.fetch()
+            await route.fulfill(response=response, json={**await response.json(), "session_name": "詳細の取得が回復"})
+
+    pattern = "**/api/sessions/detail?*"
+    await page.route(pattern, detail)
+    query = urlencode({"host": "browser-test", "engine": "claude", "path": record.as_posix()})
+    try:
+        await page.goto(screen_harness.base_url + "/sessions?" + query, wait_until="domcontentloaded")
+        await playwright.async_api.expect(page.locator("#detail-title")).to_contain_text("詳細の取得が回復", timeout=10_000)
+        await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
+        assert len(requests) == 3
+        assert len(set(requests)) == 1
+    finally:
+        await page.unroute(pattern, detail)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_session_detail_permission_error_is_not_retried(screen_harness: _ScreenHarness) -> None:
+    (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
+    page = screen_harness.page
+    await page.clock.install()
+    requests: list[str] = []
+
+    async def denied(route: playwright.async_api.Route) -> None:
+        requests.append(route.request.url)
+        await route.fulfill(status=403, headers={"X-Atk-Read-Failure": "permission"}, json={"message": "アクセス拒否"})
+
+    pattern = "**/api/sessions/detail?*"
+    await page.route(pattern, denied)
+    query = urlencode({"host": "browser-test", "engine": "claude", "path": record.as_posix()})
+    try:
+        await page.goto(screen_harness.base_url + "/sessions?" + query, wait_until="domcontentloaded")
+        notice = page.locator("#detail").get_by_role("status").filter(has_text="アクセスが拒否されました。")
+        await playwright.async_api.expect(notice).to_have_text(
+            re.compile(r"^アクセスが拒否されました。接続先の認証または読み取り権限を確認してください。 .*browser-test")
+        )
+        await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
+        await page.clock.run_for(3_000)
+        assert len(requests) == 1
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            for width in (1280, 320):
+                await page.set_viewport_size({"width": width, "height": 900})
+                await playwright.async_api.expect(notice).to_be_visible()
+                await page.screenshot(path=Path(directory) / f"093627-session-permission-{width}.png")
+    finally:
+        await page.unroute(pattern, denied)
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -33,7 +33,7 @@ from agent_toolkit._atk.serve import (  # noqa: E402  # pylint: disable=wrong-im
     session_watch,
     sessions_models,
 )
-from agent_toolkit._atk.serve.remote import read_failure_status  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._atk.serve.remote import read_failure_diagnostic, read_failure_payload, read_failure_status  # noqa: E402  # pylint: disable=wrong-import-position
 from agent_toolkit._common import (  # noqa: E402  # pylint: disable=wrong-import-position
     host_homes,
     session_cost_records,  # noqa: E402  # pylint: disable=wrong-import-position
@@ -203,7 +203,7 @@ def _search_payload(
             status = read_failure_status(error)
             if status == 503:
                 retry_paths.append(raw)
-            elif status == 403:
+            elif status != 404:
                 unavailable = True
     return {
         "paths": paths,
@@ -273,6 +273,13 @@ def _agents_payload(op: str) -> dict[str, typing.Any]:
     return {"roots": roots, "records": records}
 
 
+def _read_failure(error: Exception) -> dict[str, int | str]:
+    result = read_failure_payload(error)
+    if result["read_failure_kind"] == "unknown":
+        result["error"] = read_failure_diagnostic(error)
+    return result
+
+
 def _handle_request(
     req: dict[str, typing.Any],
     tracker: session_watch.RecordChangeTracker | None = None,
@@ -298,8 +305,7 @@ def _handle_request(
             "type": "response",
             "id": req_id,
             "ok": False,
-            "read_failure": read_failure_status(error),
-            "error": f"{type(error).__name__}: {error}",
+            **_read_failure(error),
         }
 
 
@@ -367,35 +373,38 @@ def _serve() -> int:
     return 0
 
 
+def _single_read(op: str) -> dict[str, typing.Any] | None:
+    if op == "list":
+        return _list_payload()
+    if op == "search" and len(sys.argv) in {3, 4}:
+        paths = sys.argv[3] if len(sys.argv) > 3 else ""
+        return _search_payload(sys.argv[2], paths_b64=paths)
+    if op == "read" and len(sys.argv) >= 3:
+        return _read_payload(sys.argv[2])
+    if op in {"agents-list", "agents-list-all"}:
+        return _agents_payload(op)
+    return None
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         sys.stderr.write("missing operation\n")
         return 2
     op = sys.argv[1]
-    if op == "list":
-        json.dump(_list_payload(), sys.stdout, ensure_ascii=False)
-        return 0
-    if op == "search" and len(sys.argv) in {3, 4}:
-        paths = sys.argv[3] if len(sys.argv) == 4 else ""
-        json.dump(_search_payload(sys.argv[2], paths_b64=paths), sys.stdout, ensure_ascii=False)
-        return 0
-    if op == "read":
-        if len(sys.argv) < 3:
-            sys.stderr.write("missing path\n")
-            return 2
-        try:
-            payload = _read_payload(sys.argv[2])
-        except (OSError, ValueError) as error:
-            payload = {"read_failure": read_failure_status(error)}
-        json.dump(payload, sys.stdout, ensure_ascii=False)
-        return 0
-    if op in {"agents-list", "agents-list-all"}:
-        json.dump(_agents_payload(op), sys.stdout, ensure_ascii=False)
-        return 0
     if op == "serve":
         return _serve()
-    sys.stderr.write(f"unknown operation: {op}\n")
-    return 2
+    if op == "read" and len(sys.argv) < 3:
+        sys.stderr.write("missing path\n")
+        return 2
+    try:
+        payload = _single_read(op)
+    except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        payload = _read_failure(error)
+    if payload is None:
+        sys.stderr.write(f"unknown operation: {op}\n")
+        return 2
+    json.dump(payload, sys.stdout, ensure_ascii=False)
+    return 0
 
 
 if __name__ == "__main__":
