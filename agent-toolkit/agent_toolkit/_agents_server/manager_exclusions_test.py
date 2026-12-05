@@ -15,6 +15,7 @@ import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import session_errors, unavailable_candidates
+from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution, usage_refresh
 from agent_toolkit._testing.agents_server_support import (
@@ -630,3 +631,27 @@ async def test_start_returns_collectable_failure_when_remaining_candidates_never
         assert (response["status"], response["model"]) == ("failed", "first")
         assert (result["session_id"], result["error"]) == (response["session_id"], error)
         assert not skipped_backend.start_calls
+
+
+@pytest.mark.asyncio
+async def test_start_returns_successor_when_releasing_failed_candidate_fails(monkeypatch, tmp_path):
+    candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
+    async with server_manager.AgentsServerManager() as manager:
+        failing = UnavailableStartBackend(
+            manager.sessions, "codex", {"message": "Failed to authenticate.", "apiErrorStatus": 401}
+        )
+
+        async def leave_residual(session):
+            raise ResourceReleaseError(session.session_id, ["pid=1"])
+
+        monkeypatch.setattr(failing, "release_session", leave_residual)
+        successor = FakeBackend(manager.sessions, "claude")
+        _install_backend(manager, "codex", failing)
+        _install_backend(manager, "claude", successor)
+
+        response = await manager.start("execute", "調査", str(tmp_path))
+
+        assert (response["engine"], response["model"]) == ("claude", "second")
+        assert response["session_id"] in manager.sessions
+        assert successor.start_calls == [("second", "medium", "delegate")]
