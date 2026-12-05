@@ -603,15 +603,10 @@ def test_service_outlives_killing_job_of_its_launcher(tmp_path: pathlib.Path, se
 
 @pytest.mark.windows
 @pytest.mark.timeout(240)
-@pytest.mark.cpu_limit(8.0, reason="4配布物の実管理サービスを起動し、隔離領域の3件を同時に確認する。")
-def test_isolated_distributions_are_checked_together_without_stopping_each_other(
+@pytest.mark.cpu_limit(8.0, reason="4配布物の実管理サービスを起動し、隔離領域の3件を確認する。")
+def test_four_distributions_are_checked_with_three_isolated_services(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str]
 ) -> None:
-    """隔離領域の確認を同時に進めても、先に終わった確認が他の管理サービスを止めない。  pyfltr: allow-comment
-
-    2026-11-18、WindowsのMCP SDKのJobに入った管理サービスが、並列に進めた別の確認の終了とともに止まった。
-    現在は配布先ごとの隔離領域で、確認用の接続より先にJobの外で管理サービスを起動する。
-    """
     monkeypatch.setattr(_warmup, "_STARTUP_TIMEOUT", 120.0)
     ignore = shutil.ignore_patterns(".venv", "__pycache__", "node_modules", "*_test.py")
     roots = []
