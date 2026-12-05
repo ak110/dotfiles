@@ -436,6 +436,9 @@ async def run(
                                         peer_state.redirect_requested = True
                                         try:
                                             await sender.redirect(redirect_target)
+                                        except EOFError:
+                                            # pyfltr: allow-comment 終了処理に入った接続は、その回収が状態ごと外す。
+                                            _LOG.info("終了処理中の接続へは切替を通知しません")
                                         except OSError:
                                             peer_state.redirect_requested = False
                                             _LOG.warning("接続切替を通知できないため、次の周回で送り直します", exc_info=True)
