@@ -92,7 +92,10 @@ Codexで元担当（同じ作業のために起動済みの委譲先）を回復
 - 候補外への代替は、ユーザー指定か、全設定候補の週間上限をサーバーが確かめた場合（「工程別モデル設定」の`fallback_failure`）に限る。
   それ以外は同じ工程の設定内の候補から選び、残らなければ利用できない理由を返す。
 - 委譲先の作業やツール入力の失敗はモデルを替えずに原因を直し、利用上限での切替・解除待ち・再開はサーバーに任せる。
-- ユーザーが切替を指示した時（`atk config`の工程別設定の変更を含む）は、前任の終了を確かめ（実行中なら`kill`、即時停止の要求なら`force=true`）、`handoff_from`、後任の`model_type`、`model_override=user_instruction`で起動する。
+- ユーザーが対象の担当の切替を明示した時だけ即時に切り替える。
+  前任の終了を確かめ（実行中なら`kill`、即時停止の要求なら`force=true`）、`handoff_from`、後任の`model_type`、`model_override=user_instruction`で起動する。
+- `atk config`の工程別設定の変更だけでは稼働中の担当に触れない。
+  変更後に利用上限で拒否されると`agents_server`が前任を終了して引き継ぎを案内するため、その終了結果を受けてから`handoff_from`と現行の工程名（`model_type`）で後任を起動する（`model_override`は付けない）。
 - `Agent`ツールの後任には、前任の起動時の本文、`agent-toolkit:delegate/references/delegation-prompt.md`「引き継ぎ記録先」の記録、追加の入力と各ターンの最終応答を全文で渡す。
   前任の会話は`atk run-script session-review-prepare`の`conversation.md`で渡し、Antigravityの前任は`atk agents logs <session_id> --format markdown`の出力を渡す。
 - 起動後のターンで可用性の障害が確定したら、前任の終了と書き込み所有の解放を確かめ、終了結果の`next_action`に従い`handoff_from`で1回起動する。
