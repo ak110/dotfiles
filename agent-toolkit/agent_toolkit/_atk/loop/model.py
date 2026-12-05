@@ -168,6 +168,10 @@ class LaneReport(_Strict):
 class ReportFacts(_Strict):
     head_is_tip: bool
     integrated_contained: bool = False
+    merged_from: GitOid | None = pydantic.Field(
+        default=None,
+        description="headが承認HEADへ統合先の取り込みmergeだけを重ねたものと確かめた時の承認HEAD（`atk lane integrate`の追随）",
+    )
 
 
 class LanePhase(enum.StrEnum):

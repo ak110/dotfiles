@@ -152,8 +152,11 @@ def _lane_report(work: Work, body: m.LaneReported) -> None:
                 work.state.lanes[lane.lane_id], "報告の不足", "統合準備の報告が機械検査に通らない: " + "、".join(missing)
             )
     elif report.phase == "integrated" and phase is m.LanePhase.INTEGRATING:
-        if report.head != lane.approved_head:
-            detail = f"統合したHEAD {report.head}が、統合の検収で承認したHEAD {lane.approved_head}と異なる"
+        if report.head != lane.approved_head and body.facts.merged_from != lane.approved_head:
+            detail = (
+                f"統合したHEAD {report.head}が、統合の検収で承認したHEAD {lane.approved_head}と異なり、"
+                "承認HEADへ統合先を取り込んだだけのmergeでもない"
+            )
             work.stall(lane.model_copy(update={"last_report": report}), "unapproved_head", detail)
         elif body.facts.integrated_contained:
             work.close(lane.model_copy(update={"last_report": report}), "adopted")

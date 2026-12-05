@@ -5,11 +5,15 @@ from __future__ import annotations
 import json
 import pathlib
 import subprocess
+import time
 from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import lane_report
+from agent_toolkit._atk.loop import machine, runner
+from agent_toolkit._atk.loop import model as m
 from agent_toolkit._testing import git_repository
 
 
@@ -85,3 +89,108 @@ def test_integrated_requires_the_base_branch_to_contain_the_head_and_a_finalized
     code, _, saved = _report(lane, capsys, phase="integrated", integrated_head=lane["head"])
     assert code == 0
     assert len(saved) == 1
+
+
+def _commit(repo: pathlib.Path, branch: str, files: dict[str, str], message: str) -> str:
+    _git(repo, "checkout", "-q", branch)
+    for name, text in files.items():
+        (repo / name).write_text(text, encoding="utf-8")
+    _git(repo, "add", *files)
+    _git(repo, "commit", "-qm", message)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _facts(lane: dict[str, Any], head: str, approved: str) -> m.ReportFacts:
+    report = m.LaneReport(lane_id="lane-01", phase="integrated", head=head, summary="統合", integrated_head=head)
+    record = json.loads(lane["record"].read_text())
+    return lane_report.facts(record, report, approved)
+
+
+@pytest.fixture
+def followed(lane: dict[str, Any]) -> dict[str, Any]:
+    """承認HEADの後に統合先が進み、`atk lane integrate`がレーンで統合先を取り込んだ形。  pyfltr: allow-comment"""
+    repo = lane["repo"]
+    shared = "".join(f"行{n}\n" for n in range(20))
+    _commit(repo, "main", {"shared.txt": shared}, "共有ファイル")
+    _git(repo, "checkout", "-q", "lane-branch")
+    _git(repo, "merge", "-q", "--no-edit", "main")
+    approved = _commit(repo, "lane-branch", {"shared.txt": shared.replace("行1\n", "レーン1\n")}, "レーンの変更")
+    _commit(repo, "main", {"shared.txt": shared.replace("行18\n", "統合先18\n"), "other.txt": "他\n"}, "他レーン")
+    _git(repo, "checkout", "-q", "lane-branch")
+    _git(repo, "merge", "-q", "--no-edit", "main")
+    return {**lane, "approved": approved, "shared": shared}
+
+
+def test_a_merge_that_only_takes_in_the_base_branch_follows_the_approved_head(followed: dict[str, Any]) -> None:
+    repo, approved = followed["repo"], followed["approved"]
+    first = _git(repo, "rev-parse", "HEAD")
+    assert (repo / "shared.txt").read_text(encoding="utf-8").count("レーン1") == 1
+    assert _facts(followed, first, approved).merged_from == approved
+    # 統合先がさらに進み、統合の再開がもう1回取り込んだ形も同じ承認HEADへたどる。  # pyfltr: allow-comment
+    _commit(repo, "main", {"more.txt": "追加\n"}, "さらに他レーン")
+    _git(repo, "checkout", "-q", "lane-branch")
+    _git(repo, "merge", "-q", "--no-edit", "main")
+    assert _facts(followed, _git(repo, "rev-parse", "HEAD"), approved).merged_from == approved
+    assert _facts(followed, first, first).merged_from is None
+
+
+def test_a_merge_that_adds_its_own_change_does_not_follow_the_approved_head(followed: dict[str, Any]) -> None:
+    repo, approved = followed["repo"], followed["approved"]
+    (repo / "calc.py").write_text("def sub(a, b):\n    return b - a\n", encoding="utf-8")
+    _git(repo, "commit", "-q", "--amend", "--no-edit", "-a")
+    assert _facts(followed, _git(repo, "rev-parse", "HEAD"), approved).merged_from is None
+
+
+def test_a_conflict_resolution_or_a_merge_of_another_branch_does_not_follow(followed: dict[str, Any]) -> None:
+    repo, approved = followed["repo"], followed["approved"]
+    _git(repo, "reset", "-q", "--hard", approved)
+    _commit(repo, "main", {"shared.txt": followed["shared"].replace("行1\n", "統合先1\n")}, "衝突する変更")
+    _git(repo, "checkout", "-q", "lane-branch")
+    assert subprocess.run(["git", "-C", str(repo), "merge", "-q", "--no-edit", "main"], check=False).returncode != 0
+    (repo / "shared.txt").write_text(followed["shared"].replace("行1\n", "解消1\n"), encoding="utf-8")
+    _git(repo, "commit", "-qam", "衝突の解消")
+    assert _facts(followed, _git(repo, "rev-parse", "HEAD"), approved).merged_from is None
+    _git(repo, "reset", "-q", "--hard", approved)
+    _git(repo, "branch", "side", approved)
+    _commit(repo, "side", {"side.txt": "別\n"}, "統合先外の変更")
+    _git(repo, "checkout", "-q", "lane-branch")
+    _git(repo, "merge", "-q", "--no-ff", "--no-edit", "side")
+    assert _facts(followed, _git(repo, "rev-parse", "HEAD"), approved).merged_from is None
+
+
+def test_scheduler_adopts_a_lane_whose_integration_took_in_the_advanced_base_branch(
+    followed: dict[str, Any], tmp_path: pathlib.Path
+) -> None:
+    """euryaleの試走: 承認HEADへ統合先の追随mergeを足した統合の報告を、採用として閉じる。  pyfltr: allow-comment"""
+    repo, approved = followed["repo"], followed["approved"]
+    head = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "merge", "-q", "--ff-only", "lane-branch")
+    report = m.LaneReport(lane_id="lane-01", phase="integrated", head=head, summary="統合", integrated_head=head)
+    reports = followed["record"].parent / "reports"
+    reports.mkdir()
+    (reports / f"lane-01-{time.time_ns()}-integrated.json").write_text(report.model_dump_json(), encoding="utf-8")
+    resources = m.LaneResources(
+        record_path=str(followed["record"]), repo_path=str(repo), worktree=str(repo), branch="lane-branch", ready=True
+    )
+    integrating = m.Lane(
+        lane_id="lane-01",
+        uid="lane-01-u",
+        repo="r",
+        wis=("w.md",),
+        phase=m.LanePhase.INTEGRATING,
+        phase_since=0,
+        created_at=0,
+        session_id="s-1",
+        resources=resources,
+        approved_head=approved,
+    )
+    before = m.LoopState(scheduler_id="x", lanes={"lane-01": integrating})
+    store = tmp_path / "store"
+    store.mkdir()
+    (store / "base.json").write_text(json.dumps({"state": before.model_dump(mode="json"), "keys": {}}), encoding="utf-8")
+    scheduler = runner._Runner(store)  # pylint: disable=protected-access
+    ((_, body),) = scheduler._reports(integrating)  # pylint: disable=protected-access
+    assert body.facts.merged_from == approved
+    after = machine.step(before, m.Event(seq=1, at=time.time(), key="k", body=body)).state
+    assert after.lanes["lane-01"].closing == "adopted"
