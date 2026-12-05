@@ -146,7 +146,7 @@ def wait_for_result(
     started = time.monotonic()
     if deadline is None:
         deadline = started + get_cli_wait_timeout("main")
-    legacy_pending = wait_legacy.migrate(state_root, deadline=min(deadline, started + _LOCK_WAIT_SECONDS))
+    wait_legacy.record_delivered(state_root, deadline=min(deadline, started + _LOCK_WAIT_SECONDS))
     route = _Route(
         root_session_id=identity.root_session_id,
         writer=identity.file_name,
@@ -156,29 +156,12 @@ def wait_for_result(
             or (identity.root_session_id if not identity.root_session_id.startswith(shared_roots.PROCESS_ROOT_PREFIX) else None)
         ),
         state_root=state_root,
-        legacy_roots=legacy_pending,
     )
     released_interruptions: list[dict[str, Any]] = []
     origins, _transferred, target_error = route.origins(released_interruptions)
-    # 自分の宛先の旧形式の移行を保留した間は、移した結果が対象を足しうるため「対象なし」と確定しない。  # pyfltr: allow-comment
-    # 保留中も統括の信号は待たせない。  # pyfltr: allow-comment
-    while target_error is None and not origins and route.legacy_pending and (remaining := deadline - time.monotonic()) > 0:
-        if interrupt is not None and (signal := interrupt.take()):
-            return _return_signal(signal)
-        time.sleep(min(1.0, remaining))
-        route.migrate_legacy(deadline, held=False)
-        origins, _transferred, target_error = route.origins(released_interruptions)
     if target_error is not None:
         message, code, next_action = target_error
         return fail(message, code, next_action=next_action)
-    if not origins and route.legacy_pending:
-        if interrupt is not None and (signal := interrupt.take() or interrupt.at_deadline()):
-            return _return_signal(signal)
-        return fail(
-            "旧形式の待機runの移行が、他の待機のロックの競合で待機期限まで保留されています。原本は残っています",
-            8,
-            next_action=_RERUN_WAIT_NEXT_ACTION,
-        )
     ordered_ids = sorted(origins)
     own_sessions = wait_status.read_sessions(route.own_status_path)
     if not ordered_ids and (not route.own_status_path.exists() or own_sessions is not None):
@@ -207,6 +190,11 @@ def wait_for_result(
                 break
             except OSError:
                 remaining = deadline - time.monotonic()
+                # 先行する待機がロックを持つ間も、統括の信号は待たせない。  # pyfltr: allow-comment
+                if interrupt is not None and (
+                    signal := interrupt.take() or (interrupt.at_deadline() if remaining <= 0 else None)
+                ):
+                    return _return_signal(signal)
                 if remaining <= 0:
                     return fail(
                         f"同じ宛先の先行する待機が待機期限まで続いています: owner={route.writer}, "
@@ -253,10 +241,10 @@ class _Route:
         writer: str,
         recipient: str | None,
         state_root: pathlib.Path | None,
-        legacy_roots: frozenset[str] = frozenset(),
     ) -> None:
         self.root_session_id = root_session_id
-        self.legacy_roots = legacy_roots
+        self.legacy: dict[str, list[wait_legacy.Item]] = {}
+        """旧版の退避物にあるこの待機宛ての未案内の項目（sessionごと）。対象を求めるたびに読み直す。  pyfltr: allow-comment"""
         self.writer = writer
         self.recipient = recipient
         self.state_root = state_root
@@ -268,7 +256,7 @@ class _Route:
     def origins(
         self, interrupted: list[dict[str, Any]]
     ) -> tuple[dict[str, set[str]], dict[str, delegation_ownership.Transfer], tuple[str, int, str] | None]:
-        return wait_origins.target_origins(
+        origins, transferred, error = wait_origins.target_origins(
             self.own_status_path,
             self.result_directory,
             self.root_session_id,
@@ -277,27 +265,15 @@ class _Route:
             interrupted,
             recipient_session_id=self.recipient,
         )
-
-    @property
-    def legacy_pending(self) -> bool:
-        """旧形式の移行を保留したrootのうち、この待機が案内を読むrootがあるか。  pyfltr: allow-comment
-
-        自分のrootと、移譲で引き取った子の移譲前のroot（移行が子の原本を戻す先）を読む。別の会話のrootの保留は対象を足さない。
-        """
-        if not self.legacy_roots:
-            return False
-        roots = {self.root_session_id}
-        if self.recipient is not None:
-            roots.update(transfer.source_root for transfer in delegation_ownership.children(self.recipient, self.state_root))
-        return not self.legacy_roots.isdisjoint(roots)
-
-    def migrate_legacy(self, deadline: float, *, held: bool) -> None:
-        """保留した旧形式の移行を再試行する。`held`は自分の待機のロックを持っているか。  pyfltr: allow-comment"""
-        self.legacy_roots = wait_legacy.migrate(
-            self.state_root,
-            deadline=min(deadline, time.monotonic() + _LOCK_WAIT_SECONDS),
-            held=(self.root_session_id, self.writer) if held else None,
-        )
+        self.legacy = {}
+        if error is None:
+            for item in wait_legacy.unannounced(self.state_root):
+                if item.addressed_to(self.root_session_id, self.writer, self.recipient):
+                    self.legacy.setdefault(item.session_id, []).append(item)
+                    origins.setdefault(item.session_id, set()).add("legacy")
+                    if item.transfer is not None:
+                        transferred.setdefault(item.session_id, item.transfer)
+        return origins, transferred, error
 
     def absent(self, interrupted: list[dict[str, Any]]) -> int:
         awaiting = continuation_wait.continuation_notices(self.recipient, set(), self.state_root)
@@ -352,8 +328,6 @@ class _Route:
         while True:
             if wakeup is not None:
                 wakeup.clear()
-            if self.legacy_pending:
-                self.migrate_legacy(deadline, held=True)
             current_origins, transferred, target_error = self.origins(released_interruptions)
             if target_error is not None:
                 message, code, next_action = target_error
@@ -410,8 +384,7 @@ class _Route:
             if wakeup is None:
                 time.sleep(min(poll_delay, remaining))
             # 状態投影だけの変化、所有プロセスの終了、旧世代での変更は期限付きの再照合で回収する。  # pyfltr: allow-comment
-            # 保留した旧形式の移行は変化の通知に表れないため、ロックの解放を1秒ごとに確かめる。  # pyfltr: allow-comment
-            elif wakeup.wait(min(1.0 if self.legacy_pending else _POLL_MAX_SECONDS, remaining)):
+            elif wakeup.wait(min(_POLL_MAX_SECONDS, remaining)):
                 throttle = min(now + poll_delay, deadline) - time.monotonic()
                 if throttle > 0:
                     time.sleep(throttle)
@@ -519,11 +492,28 @@ class _Route:
                     fresh.append(notice)
             notices = [notice_inbox.wait_notice(notice) for notice in fresh]
             notice_keys = [wait_status.notice_key(session_id, notice) for notice in notices]
-            if queued is not None:
-                end = queued.end
+            # 旧版の退避物は読むだけで、案内しても消さない（`_Collected`の原本に入れない）。  # pyfltr: allow-comment
+            legacy = [item for item in self.legacy.get(session_id, ()) if item.key not in seen]
+            for item in legacy:
+                if item.notice is not None and item.key not in notice_keys:
+                    notices.append(notice_inbox.wait_notice(item.notice))
+                    notice_keys.append(item.key)
+            # 旧版が取り出した結果は待ち行列の結果より前の終了のため先に案内する。  # pyfltr: allow-comment
+            legacy_result = min(
+                (item.result for item in legacy if item.result is not None),
+                key=lambda payload: retained_results.result_end(payload) or (0, ""),
+                default=None,
+            )
+            found: tuple[dict[str, Any], tuple[int, str] | None, retained_results.Queued | None] | None = None
+            if legacy_result is not None:
+                found = dict(legacy_result), retained_results.result_end(legacy_result), None
+            elif queued is not None:
+                found = dict(queued.payload), queued.end, queued
+            if found is not None:
+                payload, end, retired = found
                 row = self.result_row(
                     session_id,
-                    retained_results.project_retained_result(dict(queued.payload), self.state_root),
+                    retained_results.project_retained_result(payload, self.state_root),
                     notices,
                     end,
                     body_writer,
@@ -532,10 +522,10 @@ class _Route:
                 if isinstance(row, int):
                     return row
                 collected.append(
-                    _Collected(queue_root, [wait_journal.end_key(session_id, end), *notice_keys], row, queued, fresh)
+                    _Collected(queue_root, [wait_journal.end_key(session_id, end), *notice_keys], row, retired, fresh)
                 )
                 continue
-            if fresh:
+            if notices:
                 response = wait_status.running_response(
                     session_id, wait_status.session_output_activity(status_paths, session_id)
                 )

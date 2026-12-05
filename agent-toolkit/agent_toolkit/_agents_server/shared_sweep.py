@@ -38,7 +38,6 @@ def sweep_stale_shared_state(
     cutoff = datetime.datetime.now(datetime.UTC).timestamp() if now is None else now
     cutoff -= STALE_SHARED_STATE_SECONDS
     base = root / "agents-server"
-    wait_legacy.migrate(root)
     pending: set[str] | None = None
     try:
         entries = tuple(base.iterdir())
@@ -65,7 +64,7 @@ def sweep_stale_shared_state(
                     for identifier in pending
                 ):
                     continue
-                if any(wait_legacy.undelivered(path) for path in files):
+                if wait_legacy.unannounced(root, roots=[directory.name]):
                     continue
                 shutil.rmtree(directory)
         except OSError as exc:
