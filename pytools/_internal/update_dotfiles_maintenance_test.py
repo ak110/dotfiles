@@ -307,6 +307,10 @@ def test_untrusted_codex_hook_explains_user_operations(tmp_path: Path, monkeypat
         plugin = root / name / ".codex-plugin/plugin.json"
         plugin.parent.mkdir(parents=True)
         plugin.write_text(json.dumps({"name": name, "version": "1"}), encoding="utf-8")
+    claude_catalog = root / ".claude-plugin/marketplace.json"
+    claude_catalog.parent.mkdir()
+    catalog = {"plugins": [{"name": "agent-toolkit", "source": "./agent-toolkit"}]}
+    claude_catalog.write_text(json.dumps(catalog), encoding="utf-8")
     wrapper = root / "agent-toolkit/scripts/atk-hook"
     wrapper.parent.mkdir()
     wrapper.write_bytes(b"# wrapper")

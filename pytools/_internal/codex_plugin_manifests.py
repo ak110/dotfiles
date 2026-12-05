@@ -13,14 +13,13 @@ import shlex
 import shutil
 import stat
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
-from agent_toolkit._common import mcp_environment, next_action, plugin_environment
+from agent_toolkit._common import mcp_environment, next_action, plugin_environment, private_directory
 
 from pytools._internal import common
 
@@ -743,9 +742,8 @@ def _release_is_complete(release: Path, files: dict[Path, tuple[bytes, int]]) ->
 
 def _stage_release(release: Path, files: dict[Path, tuple[bytes, int]], *, previous: Path | None) -> None:
     release.parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=release.parent))
+    staging = private_directory.make_temporary(release.parent, ".staging-")
     try:
-        staging.chmod(0o755)
         for relative, (content, mode) in sorted(files.items(), key=lambda item: item[0].as_posix()):
             target = staging / relative
             target.parent.mkdir(parents=True, exist_ok=True)
