@@ -11,10 +11,34 @@ from agent_toolkit._agents_server.responses import RUNNING_STOP_NEXT_ACTION, SES
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, RegistryResumeState, SessionResumeState, SessionState
 from agent_toolkit._atk.orchestrator import PROCESS_LOOP_SESSION_ENV
-from agent_toolkit._common import runtime_environment, session_record_paths, session_registry, session_review, task_documents
+from agent_toolkit._common import (
+    registry_forwarding,
+    runtime_environment,
+    session_record_paths,
+    session_registry,
+    session_review,
+    task_documents,
+)
 from agent_toolkit._common.next_action import ActionableError, next_action_line
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
+
+_STOP_REFUSALS: dict[session_registry.ReleaseRefusal | None, str] = {
+    "owner_moved": "停止対象の所有が別の管理サービスかプロセスへ移っている",
+    "resume_pending": "停止対象が再開の受付中である",
+    "server_changed": "停止の受付後に停止対象を記録した管理サービスの世代が変わった",
+    "turn_changed": "停止の受付後に停止対象のturnが登録簿で進んだ",
+    None: "拒否の後に照合し直すと一致した（拒否の時点で登録簿の更新と競合した）",
+}
+
+
+def _stop_refusal(session_id: str, expected_owner: tuple[str | None, int | None]) -> session_registry.ReleaseRefusal | None:
+    """拒否された解放と同じ所有者の束縛で、登録簿の現在の内容から拒否の原因を求める。  pyfltr: allow-comment"""
+    owner = registry_forwarding.PublicationIdentity(
+        session_registry.owner_process(), session_registry.owner_server_instance(), session_registry.effort_receiver()
+    )
+    with registry_forwarding.bind(None, owner=owner):
+        return session_registry.release_refusal(session_id, expected_owner=expected_owner)
 
 
 def _register_stopped_lane(state: SessionResumeState, parent: str | None) -> None:
@@ -177,8 +201,10 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             self.stopped_sessions.pop(session_id, None)
             if self._status_writer is not None:
                 self._status_writer.schedule()
+            refusal = await run_file_operation(_stop_refusal, session_id, expected_owner)
+            cause = f"原因={refusal or 'unknown'}: {_STOP_REFUSALS[refusal]}"
             raise ActionableError(
-                f"停止対象の所有者またはturnが現在の登録簿と一致しないため、現在の記録と結果を保持した: {session_id}",
+                f"停止を拒否し、現在の記録と結果を保持した: {session_id}: {cause}",
                 next_action=(
                     "同じ`session_id`を`show(verbose=true)`で再確認する。実行中か結果が未回収なら`atk agents wait`で観測する。"
                     "終了している場合は、`atk agents wait`の案内の記録（`wait-journal/journal.jsonl`）で"

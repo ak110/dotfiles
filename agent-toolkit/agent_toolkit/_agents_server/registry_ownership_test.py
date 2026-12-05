@@ -179,8 +179,9 @@ async def test_stop_keeps_successor_result_published_after_registry_release(
         assert await manager.stop(child.session_id) == {}
         assert child.session_id in writer._published_results
         assert wait_targets.read_wait_targets(writer.root_session_id, writer.path.name, tmp_path) == ({child.session_id}, None)
-        with pytest.raises(ActionableError, match="所有者またはturn"):
+        with pytest.raises(ActionableError, match="停止を拒否") as rejection:
             await manager.stop(child.session_id)
+        assert "原因=turn_changed" in str(rejection.value)
         result, error = writer.take_result(child.session_id, collector="cli")
         assert error is None and result is not None and result["agent_message"] == "新所有者の結果"
         assert writer.take_result(child.session_id, collector="cli") == (None, None)

@@ -198,8 +198,9 @@ async def test_recovered_stop_finds_older_turns_after_latest_was_collected(
         successor = state.SessionState(session_id, str(tmp_path), engine="codex", turn_seq=3)
         _complete(successor, message="再開後")
         original.retain_result(successor)
-        with pytest.raises(ActionableError, match="所有者またはturn") as rejection:
+        with pytest.raises(ActionableError, match="停止を拒否") as rejection:
             await manager.stop(session_id)
+        assert "原因=turn_changed" in str(rejection.value)
         assert "結果が未回収なら`atk agents wait`" in rejection.value.next_action
         assert "`show(verbose=true)`" in rejection.value.next_action
         assert "wait-journal/journal.jsonl" in rejection.value.next_action
