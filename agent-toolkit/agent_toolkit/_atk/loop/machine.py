@@ -86,7 +86,8 @@ def _observed(work: Work, body: m.Observed) -> None:
         notices=_notices(body),
         launched_merges=tuple(name for name in work.state.launched_merges if name in merging),
     )
-    if before is not None and {row.file for row in body.queue.ready()} - {row.file for row in before.ready()}:
+    # 最初の観測は起動の選定の時計より後に届くため、既存の待ち行列もここで選定へ回す。  # pyfltr: allow-comment
+    if {row.file for row in body.queue.ready()} - {row.file for row in (before.ready() if before else ())}:
         work.maybe_select()
 
 

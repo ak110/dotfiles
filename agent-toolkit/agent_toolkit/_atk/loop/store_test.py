@@ -81,7 +81,7 @@ def test_new_work_observed_before_a_crash_is_judged_once_after_restart(tmp_path:
     store = loop_store.Store(tmp_path)
     store.record("run:1", m.RunStarted(scheduler_id="s", pid=1, version="1"), at=NOW)
     store.record("select:0", m.ClockTick(purpose="select"), at=NOW)
-    store.record("observed:0", queue("a.md"), at=NOW)
+    store.record("observed:0", queue(), at=NOW)
     store.snapshot()
     assert not store.state.outbox
     [(key, body)] = machine.due(store.state, NOW + 60, queue("a.md", "b.md"), report_interval=never)

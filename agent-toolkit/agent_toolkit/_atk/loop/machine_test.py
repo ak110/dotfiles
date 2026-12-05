@@ -466,6 +466,13 @@ GLOBAL_TABLE = [
         ["start_judgment"],
     ),
     (
+        "起動直後の最初の観測で、既存の待ち行列から選定の判断を起こす",
+        state(selection_paused=False),
+        m.Observed(queue=m.QueueSnapshot(rows=(row("n.md"),)), notices=()),
+        {"last_select_at": NOW},
+        ["start_judgment"],
+    ),
+    (
         "取り込み前のマージ用AWIは選定を経ず容量の外でレーンを作る",
         state(lane(P.IMPLEMENTING), selection_paused=False, queue=m.QueueSnapshot()),
         m.Observed(queue=m.QueueSnapshot(rows=(row("m.md", ready=False, merge_branch="feature"),)), notices=()),
