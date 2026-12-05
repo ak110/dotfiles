@@ -41,7 +41,7 @@ def _record_claude_weekly(
 
 
 @pytest.mark.parametrize(("percent", "remaining_seconds"), [(100.0, 86400), (80.0, 4 * 86400)])
-def test_claude_weekly_quota_guard_blocks_exhausted_and_reached(
+def test_claude_weekly_quota_guard_blocks_exhausted_and_reached_unless_overridden(
     monkeypatch: pytest.MonkeyPatch, percent: float, remaining_seconds: int
 ) -> None:
     _record_claude_weekly(monkeypatch, percent=percent, remaining_seconds=remaining_seconds)
@@ -51,9 +51,6 @@ def test_claude_weekly_quota_guard_blocks_exhausted_and_reached(
     assert "claude_quota_override" in next_action
     assert "claude_worker_quota_guard" not in next_action
 
-
-def test_claude_weekly_quota_guard_allows_override(monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_claude_weekly(monkeypatch, percent=85.0, remaining_seconds=4 * 86400)
     token = manager_start.CLAUDE_QUOTA_OVERRIDE.set("緊急の不具合修正")
     try:
         manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
