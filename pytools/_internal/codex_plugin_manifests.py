@@ -662,12 +662,20 @@ def _sync_codex_root(root: Path, expected: dict[Path, tuple[bytes, int]]) -> boo
     return True
 
 
+def marketplace_plugin_root(marketplace: Path, name: str) -> Path:
+    try:
+        catalog = json.loads((marketplace / MARKETPLACE_SOURCE).read_text(encoding="utf-8"))
+        source = Path(next(item["source"] for item in catalog["plugins"] if item["name"] == name))
+    except (OSError, ValueError, KeyError, TypeError, StopIteration) as error:
+        raise ValueError(f"{marketplace / MARKETPLACE_SOURCE}から{name}のsourceを読めない: {error}") from error
+    return marketplace / source
+
+
 def local_release(root: Path) -> Path | None:
     local = root / LOCAL_MARKETPLACE
     try:
-        catalog = json.loads((local / MARKETPLACE_SOURCE).read_text(encoding="utf-8"))
-        source = Path(next(item["source"] for item in catalog["plugins"] if item["name"] == "agent-toolkit"))
-    except OSError, ValueError, KeyError, TypeError, StopIteration:
+        source = marketplace_plugin_root(local, "agent-toolkit").relative_to(local)
+    except ValueError:
         return None
     if len(source.parts) != 3 or source.parts[0] != LOCAL_RELEASES.name:
         return None
