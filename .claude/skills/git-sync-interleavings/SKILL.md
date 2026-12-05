@@ -1,5 +1,5 @@
 ---
-verified-digest: 811daeaa5087cbae877920201e0cf70c8ff9846ee871e86b5ebe26d925ca4912
+verified-digest: c9f2489274d7c7cd67b8546293070b31b2ad80e6e82521f38622bfec3af2695f
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -164,6 +164,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry
 ```
 
 - 範囲: remoteの応答は、一時拒否を0〜5回続けて受理か認証の失敗で終わる12通りと、一時拒否が続く1通りとする。
+  上流が進んだ後の拒否は、標準のGitが返す`fetch first`と`failed to update ref`を試行ごとに入れ替える。
   他の主体のpushは1回だけで、自分のfetch・pushの0〜9番目の直前か、起きないかの11通りとする。
   更新版付きの経路では、その更新が対象のWIを変えるか、別のファイルだけを変えるかの2通りも組み合わせる。
   排他ロックの残り時間は120・16・9・6秒で、Gitの1回の起動を0.5秒とする。
@@ -176,7 +177,8 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry
 - 範囲外: 他の主体の2回以上のpush、Gitの起動途中の割り込み、rebaseの競合、手元の未保存の変更。
   実際のGitの拒否行（色の装飾を含む）と公開の入口での回復は、別の試験が確かめる。
   その試験は`git_sync_push_retry_test.py`、`process_flow_revision_e2e_test.py`、`lane_plan_save_test.py`で、proc-receive hookで拒否を返すbareのremoteを使う。
-- 負の対照（2026年12月5日、Linux）: `commit_guarded`の送り直し前の`verify_upstream()`を削ると、更新版付きの経路で上書きの反例（他の主体が最初のpushの直前にWIを変更）が出た。
+- 負の対照（2026年12月5日、Linux）: `commit_guarded`の取り込み前の`verify_upstream()`を削ると、更新版付きの経路で上書きの反例（他の主体が最初のpushの直前にWIを変更）が出た。
+  拒否の文言で上流の前進を判定していた版では、`failed to update ref`の後に両経路で「再送の機会を残して失敗」の反例が出た。
   回数の上限`_REMOTE_PUSH_RETRY_DELAYS`の走査を`itertools.repeat(2.0)`へ替えると、両経路で上限超過の反例（一時拒否が続き残り120秒）が出た。
   変異を戻すと両経路とも成功した。
 
@@ -232,6 +234,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry
 - 2026年12月5日に、pushの一時的な拒否の送り直しを`git_sync.push_with_retry`へまとめた実装で、Linux（Git 2.34.1）の全6シナリオの1,639通りを検証した。
   `separate-clones`の既知の98通りのほかに違反は無かった。
   履歴が進んだための拒否は従来どおり1回だけ送り直すため、既知の反例は変わらない。
+- 同日、拒否の後は文言によらず上流の前進を先に確かめる形（`git_sync.upstream_advanced`）へ改め、Linux（Git 2.34.1）で全6シナリオを再検証し、6件成功・既知の反例1件の想定どおりの失敗だった（940秒）。
 - 2026年12月5日に、エージェントがリースを持つ`processing`の項目を変える状態遷移を、ローカル保存でなく同期した`Storage.mutation`と既存の`commit_guarded`（push競合の再試行前に上流のリースを照合）へ通した。
   この網羅検査の主体は`Storage.mutation`と`Mutation.commit`を直接呼び、`transitions.py`の分岐も`commit_guarded`も通らないため、検査が実行するコードは前回と同じで、全シナリオを再実行せずに記録を進めた。
   照合した側が上流の着手し直しで拒否されて変更を残さないことは、`wi/lease_test.py`の実Gitの2クローンの試験で確かめる。

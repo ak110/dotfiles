@@ -5,6 +5,7 @@
 
 - remoteの応答は、pushの試行ごとに一時拒否を0〜5回続けた後に受理か認証の失敗で終わる12通りと、一時拒否が続く1通り。
   一時拒否の理由と色の装飾は試行ごとに入れ替える。
+  上流が進んだ後の拒否は、標準のGitが返す`fetch first`と`failed to update ref`を試行ごとに入れ替える。
 - 他の主体のpushは1回だけで、自分のremote操作（fetch・push）の0〜9番目の直前か、起きないかの11通り。
   更新版付きの経路では、その更新が対象のWIを変えるか、別のファイルだけを変えるかの2通り。
 - 排他ロックの残り時間は120・16・9・6秒の4通り。Gitの1回の起動は0.5秒とする。
@@ -37,7 +38,10 @@ _TEMPORARY = (
     " ! [remote rejected] main -> main (incorrect old value provided)\n",
     " \x1b[31m! [remote rejected]\x1b[m main -> main (unable to migrate objects to permanent storage)\n",
 )
-_HISTORY = " ! [rejected] main -> main (fetch first)\n"
+_HISTORY = (
+    " ! [rejected] main -> main (fetch first)\n",
+    " ! [remote rejected] main -> main (failed to update ref)\n",
+)
 _AUTH = "git@example.invalid: Permission denied (publickey).\nfatal: Could not read from remote repository.\n"
 _PATH = pathlib.Path("/model/private-notes")
 
@@ -113,7 +117,7 @@ class _Model:
         elif response == "auth":
             stderr = _AUTH
         elif self.base != self.remote_length:
-            stderr = _HISTORY
+            stderr = _HISTORY[attempt % 2]
         else:
             self.remote_length += 1
             self.accepted = True

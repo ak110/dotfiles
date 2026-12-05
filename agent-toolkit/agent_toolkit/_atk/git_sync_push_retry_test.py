@@ -8,6 +8,7 @@ import pytest
 
 from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.wi import sync as wi_sync
+from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_sync_support import (  # noqa: F401  # pylint: disable=unused-import
@@ -101,7 +102,7 @@ def test_retry_budget_is_shared_after_switching_to_history_recovery(
         assert git_repository.git_output(remote, "rev-parse", "main") == advanced
 
     assert log.read_text(encoding="utf-8").split() == ["rejected"] * times + ["accepted"] * (times == 1)
-    assert sleeps == [2.0, 4.0, 8.0][: min(times, 3)]
+    assert sleeps == [4.0, 8.0][: times - 1]
     assert capsys.readouterr().err.count("[remote rejected]") == (times > 1)
 
 
@@ -122,6 +123,60 @@ def test_retry_stops_inside_lock_deadline_with_first_diagnostic(
     assert (git_repository.git_output(local, "rev-parse", "HEAD") == start) is guarded
 
 
+def _race_once(remote: pathlib.Path, advanced: str) -> None:
+    """次のpushの参照の通知と更新の間に他の主体のpushを1回だけ成立させる。
+
+    標準のGitは送信側へ`! [remote rejected] main -> main (failed to update ref)`を返す。  pyfltr: allow-comment
+    """
+    hook = remote / "hooks" / "pre-receive"
+    hook.write_text(
+        "#!/bin/sh\n"
+        'rm -f "$0"\n'
+        "unset GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES\n"
+        f"git update-ref refs/heads/main {advanced}\n",
+        encoding="utf-8",
+    )
+    hook.chmod(0o755)
+
+
+def _verify_wi_unchanged(local: pathlib.Path) -> None:
+    if git_repository.git_output(local, "show", "@{u}:wi.md") != "state: processing":
+        raise WebInputError("着手後に更新された", next_action="更新版を取り直す")
+
+
+@pytest.mark.parametrize("guarded", [False, True])
+def test_concurrent_push_on_another_file_keeps_both_updates(
+    tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], guarded: bool
+) -> None:
+    remote, local, peer = _clones(tmp_path)
+    advanced = _peer_commit(peer, "other.md", "peer\n")
+    _race_once(remote, advanced)
+
+    _save(local, "result.md", "adopted\n", guarded=guarded, verify=lambda: _verify_wi_unchanged(local))
+
+    assert git_repository.git_output(remote, "rev-parse", "main^") == advanced
+    assert git_repository.git_output(remote, "show", "main:other.md") == "peer"
+    assert git_repository.git_output(remote, "show", "main:result.md") == "adopted"
+    assert git_repository.git_output(local, "rev-parse", "HEAD") == git_repository.git_output(remote, "rev-parse", "main")
+    assert not sleeps
+    assert "failed to update ref" not in capsys.readouterr().err
+
+
+def test_concurrent_push_on_the_same_wi_rejects_the_later_update(tmp_path: pathlib.Path, sleeps: list[float]) -> None:
+    remote, local, peer = _clones(tmp_path)
+    start = git_repository.git_output(local, "rev-parse", "HEAD")
+    advanced = _peer_commit(peer, "wi.md", "state: inbox\n")
+    _race_once(remote, advanced)
+
+    with pytest.raises(WebInputError):
+        _save(local, "wi.md", "state: done\n", guarded=True, verify=lambda: _verify_wi_unchanged(local))
+
+    assert git_repository.git_output(remote, "rev-parse", "main") == advanced
+    assert git_repository.git_output(remote, "show", "main:wi.md") == "state: inbox"
+    assert git_repository.git_output(local, "rev-parse", "HEAD") == start
+    assert not sleeps
+
+
 def _fake_ssh(tmp_path: pathlib.Path, local: pathlib.Path, message: str, code: int) -> pathlib.Path:
     record = tmp_path / "ssh.log"
     script = tmp_path / "ssh.sh"
@@ -136,7 +191,7 @@ def _fake_ssh(tmp_path: pathlib.Path, local: pathlib.Path, message: str, code: i
 def test_other_push_failures_send_no_second_push(
     tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], guarded: bool, failure: str
 ) -> None:
-    remote, local, peer = _clones(tmp_path)
+    remote, local, _peer = _clones(tmp_path)
     start = git_repository.git_output(local, "rev-parse", "HEAD")
     verified: list[bool] = []
     if failure == "authentication":
@@ -146,14 +201,12 @@ def test_other_push_failures_send_no_second_push(
         record = _fake_ssh(tmp_path, local, "ERROR: Repository not found.", 1)
         diagnostic = "ERROR: Repository not found."
     else:
-        advanced = _peer_commit(peer, "peer.md", "peer\n")
         record = tmp_path / "pre-receive.log"
         hook = remote / "hooks" / "pre-receive"
         diagnostic = f"! [remote rejected] main -> main ({_OLD_VALUE})"
         hook.write_text(
             "#!/bin/sh\n"
             f'echo push >> "{record.as_posix()}"\n'
-            f"env -u GIT_QUARANTINE_PATH git update-ref refs/heads/main {advanced}\n"
             f'echo "{diagnostic}" >&2\n'
             "exit 1\n",
             encoding="utf-8",

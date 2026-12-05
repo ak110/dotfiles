@@ -391,7 +391,6 @@ def push_pending_commits(
 _REMOTE_PUSH_RETRY_DELAYS = (2.0, 4.0, 8.0)
 _ROLLBACK_RESERVE_SECONDS = 5.0
 _TEMPORARY_REMOTE_REASONS = ("(incorrect old value provided)", "(unable to migrate objects to permanent storage)")
-_HISTORY_REJECTION_REASONS = ("(fetch first)", "(non-fast-forward)")
 _GIT_COLOR = re.compile(r"\x1b\[[0-9;]*m")
 
 
@@ -403,10 +402,23 @@ def _push_status_matches(error: subprocess.CalledProcessError, marker: str, reas
     return bool(refusals) and all(line.startswith(marker) and line.endswith(reasons) for line in refusals)
 
 
+def upstream_advanced(private_notes: pathlib.Path, *, run_git: _GitRunner = _run_git) -> bool:
+    """remoteを取り直し、手元のHEADに含まれないcommitが上流にあるかを返す。  pyfltr: allow-comment"""
+    run_git(["fetch"], private_notes, forward_error_output=False)
+    return not _is_ancestor("@{u}", "HEAD", private_notes, run_git=run_git)
+
+
 def push_with_retry(
     push: Callable[[], None],
-    refresh: Callable[[subprocess.CalledProcessError], bool],
+    advanced: Callable[[], bool],
+    integrate: Callable[[subprocess.CalledProcessError], bool],
 ) -> None:
+    """pushの拒否の後、上流が進んでいれば取り込んで送り直し、進んでいなければ一時的な拒否だけを待って送り直す。
+
+    拒否の文言では上流の前進を判定しない。標準のGitは並行するpushとの競合を`failed to update ref`などでも返すためである。
+    `advanced`はremoteを取り直して上流の前進を返し、`integrate`は上流を取り込んで送り直しが要るかを返す。
+    回数と期限は両方の経路で共有し、回復しなければ最初のpushの例外を送出する。  pyfltr: allow-comment
+    """
     try:
         push()
         return
@@ -418,7 +430,7 @@ def push_with_retry(
             contextlib.nullcontext() if remaining is None else _git_command.timeout_scope(remaining - _ROLLBACK_RESERVE_SECONDS)
         )
         with scope:
-            if _retry_push(original, push, refresh):
+            if _retry_push(original, push, advanced, integrate):
                 return
     _forward_error_output(original)
     raise original from None
@@ -427,23 +439,26 @@ def push_with_retry(
 def _retry_push(
     original: subprocess.CalledProcessError,
     push: Callable[[], None],
-    refresh: Callable[[subprocess.CalledProcessError], bool],
+    advanced: Callable[[], bool],
+    integrate: Callable[[subprocess.CalledProcessError], bool],
 ) -> bool:
     error = original
-    history_retried = False
+    integrated = False
     for delay in _REMOTE_PUSH_RETRY_DELAYS:
-        if _push_status_matches(error, "! [remote rejected] ", _TEMPORARY_REMOTE_REASONS):
-            remaining = _git_command.remaining_timeout()
-            if remaining is not None and remaining <= delay:
-                return False
-            time.sleep(delay)
-        elif _push_status_matches(error, "! [rejected] ", _HISTORY_REJECTION_REASONS) and not history_retried:
-            history_retried = True
-        else:
-            return False
         try:
-            if not refresh(original):
-                return True
+            if advanced():
+                if integrated:
+                    return False
+                integrated = True
+                if not integrate(original):
+                    return True
+            elif _push_status_matches(error, "! [remote rejected] ", _TEMPORARY_REMOTE_REASONS):
+                remaining = _git_command.remaining_timeout()
+                if remaining is not None and remaining <= delay:
+                    return False
+                time.sleep(delay)
+            else:
+                return False
             push()
         except subprocess.CalledProcessError as next_error:
             if is_reported(next_error):
@@ -473,11 +488,8 @@ def _push_pending_commits_impl(
     count = pending_commit_count(private_notes, result_runner=result_runner)
     _SYNC_ATTEMPT.sync_attempted = True
 
-    def refresh(original_error: subprocess.CalledProcessError) -> bool:
+    def integrate(original_error: subprocess.CalledProcessError) -> bool:
         nonlocal count
-        run_git(["fetch"], private_notes, forward_error_output=False)
-        if _is_ancestor("@{u}", "HEAD", private_notes, run_git=run_git):
-            return True
         if _is_ancestor("HEAD", "@{u}", private_notes, run_git=run_git):
             run_git(["merge", "--ff-only", "@{u}"], private_notes)
             count = 0
@@ -491,7 +503,11 @@ def _push_pending_commits_impl(
         )
         return needs_push
 
-    push_with_retry(lambda: run_git(["push"], private_notes, forward_error_output=False), refresh)
+    push_with_retry(
+        lambda: run_git(["push"], private_notes, forward_error_output=False),
+        lambda: upstream_advanced(private_notes, run_git=run_git),
+        integrate,
+    )
     return count
 
 

@@ -318,7 +318,7 @@ def test_state_transition_with_expected_revision_resends_after_temporary_rejecti
         "wi", "reject", name, "--expect-revision", revision, "--target-repo", str(flow.repo), "--note=再送の確認"
     )
 
-    assert waits == [2.0], (err, rejections.read_text(encoding="utf-8"))
+    assert waits == ([] if advanced else [2.0]), (err, rejections.read_text(encoding="utf-8"))
     if peer_change == "same-wi":
         assert code != 0 and "着手後に更新された" in err
         assert rejections.read_text(encoding="utf-8").split() == ["rejected"]

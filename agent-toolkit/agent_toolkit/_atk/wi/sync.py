@@ -460,14 +460,17 @@ def commit_guarded(
     before = _git_command.output(["rev-parse", "HEAD"], private_notes)
 
     def push_guarded(notes: pathlib.Path) -> None:
-        def refresh(_error: subprocess.CalledProcessError) -> bool:
-            run_git(["fetch"], notes, forward_error_output=False)
+        def integrate(_error: subprocess.CalledProcessError) -> bool:
             verify_upstream()
             run_git(["-c", "submodule.recurse=false", "rebase", "@{u}"], notes, forward_error_output=False)
             return True
 
         try:
-            _atk_git_sync.push_with_retry(lambda: run_git(["push"], notes, forward_error_output=False), refresh)
+            _atk_git_sync.push_with_retry(
+                lambda: run_git(["push"], notes, forward_error_output=False),
+                lambda: _atk_git_sync.upstream_advanced(notes, run_git=run_git),
+                integrate,
+            )
         except Exception, KeyboardInterrupt:
             if _atk_git_sync.is_rebase_in_progress(notes):
                 run_git(["rebase", "--abort"], notes)
