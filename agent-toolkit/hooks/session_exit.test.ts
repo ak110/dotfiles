@@ -28,7 +28,10 @@ function engine(on: On, options: Options): { calls: string[]; writes: Map<string
     value: e.name === "HOME" ? "/home/tester" :
       e.name === "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID" && options.completion !== undefined ? LAUNCH : options.env?.[e.name],
   }));
-  on("fs.exists", (_$, e) => ({ value: e.path === COMPLETION_PATH && options.completion !== undefined }));
+  on("fs.exists", (_$, e) => ({
+    value: e.path === COMPLETION_PATH ? options.completion !== undefined :
+      e.path === ROTATION_VERDICT_PATH && (writes.has(e.path) || options.rotationVerdict !== undefined),
+  }));
   on("fs.read", (_$, e) => {
     if (e.path === COMPLETION_PATH && options.completion !== undefined) {
       return { value: writes.get(e.path) ?? JSON.stringify({ session: "sess-1", call: "tool-1", status: options.completion }) };
@@ -187,14 +190,57 @@ test("交代はセッション限りのcron taskが残ると要求を消費せ�
   expect(prompts[0]).toContain("CronDelete");
 });
 
-for (const verdict of [undefined, "unknown", `rotation:${"a".repeat(32)}:waiting`]) {
-  test(`交代には現行のStop証拠が必要: ${verdict}`, async ($, on) => {
+for (const [verdict, reason] of [
+  [undefined, "rotation-verdict"],
+  ["unknown", "ローカルの背景作業"],
+  [`rotation:${"a".repeat(32)}:waiting`, "rotation-verdict"],
+] as const) {
+  test(`交代には現行のStop証拠が必要で、届かないまま止まれば一度だけ理由を示す: ${verdict}`, async ($, on) => {
+    const clock = mock.clock(on);
+    const prompts: string[] = [];
+    on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
     const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: verdict });
     await $.turn.complete(MAIN_TURN);
+    await clock.advance(1);
     expect(calls).not.toContain("command:exit");
     expect(writes.has(REQUEST_PATH)).toBe(false);
+    expect(prompts).toEqual([]);
+    await clock.advance(10_000);
+    expect(calls).not.toContain("command:exit");
+    expect(writes.has(REQUEST_PATH)).toBe(false);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain(reason);
+    expect(prompts[0]).toContain("atk agents-exit-session");
   });
 }
+
+test("完了イベントより遅れて届いたStop証拠でも一度だけ終了する", async ($, on) => {
+  const clock = mock.clock(on);
+  const prompts: string[] = [];
+  on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
+  const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV });
+  await $.turn.complete(MAIN_TURN);
+  expect(calls).toEqual([]);
+  writes.set(ROTATION_VERDICT_PATH, ROTATING);
+  await clock.advance(10_000);
+  expect(calls).toEqual(["command:exit"]);
+  expect(writes.get(REQUEST_PATH)).toBe("consumed");
+  expect(prompts).toEqual([]);
+});
+
+test("Stop証拠を待つ間に新しい入力があれば、照合し直さず理由も示さない", async ($, on) => {
+  const clock = mock.clock(on);
+  const prompts: string[] = [];
+  on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: e.text }; });
+  on("session.surfaces", () => ({ value: ["terminal"] }));
+  const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV });
+  await $.turn.complete(MAIN_TURN);
+  await $.prompt.submit({ text: "続けて", wait: false, origin: { kind: "composer" } });
+  writes.set(ROTATION_VERDICT_PATH, ROTATING);
+  await clock.advance(10_000);
+  expect(calls).toEqual([]);
+  expect(prompts).toEqual(["続けて"]);
+});
 
 for (const [verdict, shouldWarn] of [
   [`unknown:${ROTATING}`, true],
@@ -219,6 +265,7 @@ for (const [verdict, shouldWarn] of [
 }
 
 test("交代中の別ターンの証拠を無効にし、現行の空状態が届いてから一度だけ終了する", async ($, on) => {
+  mock.clock(on);
   const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: ROTATING });
   on("turn.start", (_$, e) => ({ turnId: e.turnId }));
   await $.turn.start({ text: "背景処理の完了", turnId: "t2" });
