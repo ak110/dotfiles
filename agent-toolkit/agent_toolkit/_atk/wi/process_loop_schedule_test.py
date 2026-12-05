@@ -4,6 +4,7 @@ import subprocess
 import sys
 import time
 import types
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -664,85 +665,88 @@ class _Process:
         return None if self.running else 0
 
     def wait(self) -> int:
-        self.running = False
+        while self.running:
+            time.sleep(0.01)
         return 0
 
 
-def test_inspection_launches_one_process_at_a_time(monkeypatch, tmp_path):
-    launched: list[list[str]] = []
-    processes: list[_Process] = []
-
-    def spawn(arguments, cwd, log_name):
-        del cwd, log_name
-        launched.append(arguments)
-        processes.append(_Process())
-        return processes[-1]
-
-    monkeypatch.setattr(process_loop_checks, "_spawn", spawn)
+@pytest.fixture(name="popen")
+def _popen(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Iterator[list[tuple[list[str], pathlib.Path, _Process]]]:
+    """起動の外部境界であるsubprocess.Popenだけを差し替え、起動した子を記録する。"""
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     monkeypatch.setattr(process_loop_checks, "_inspection", None)
+    monkeypatch.setattr(process_loop_checks, "_alert_checks", {})
+    spawned: list[tuple[list[str], pathlib.Path, _Process]] = []
+
+    def popen(command, **kwargs):
+        spawned.append((list(command), kwargs["cwd"], _Process()))
+        return spawned[-1][2]
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    yield spawned
+    for _, _, process in spawned:
+        process.running = False
+
+
+def test_inspection_launches_one_process_at_a_time(popen, tmp_path):
     assert process_loop_checks.launch_inspection(tmp_path)
     assert not process_loop_checks.launch_inspection(tmp_path)
-    processes[0].running = False
+    popen[0][2].running = False
     assert process_loop_checks.launch_inspection(tmp_path)
-    assert launched == [["run-skill", "--args", "inspect", "--work-dir", str(tmp_path), "agent-toolkit:process-loop"]] * 2
+    assert len(popen) == 2
+    assert all(
+        command[-5:] == ["--args", "inspect", "--work-dir", str(tmp_path), "agent-toolkit:process-loop"]
+        for command, *_ in popen
+    )
 
 
-def test_alert_checks_launch_once_per_worktree_without_overlap(monkeypatch, tmp_path):
+def test_alert_checks_launch_once_per_worktree_without_overlap(monkeypatch, popen, tmp_path):
     first, second = tmp_path / "a", tmp_path / "b"
     repos = [
         types.SimpleNamespace(worktree=first, branch="develop"),
         types.SimpleNamespace(worktree=first, branch="master"),
         types.SimpleNamespace(worktree=second, branch=None),
     ]
-    launched: list[list[str]] = []
-    processes: dict[str, _Process] = {}
-
-    def spawn(arguments, cwd, log_name):
-        del log_name
-        launched.append(arguments)
-        processes[str(cwd)] = _Process()
-        return processes[str(cwd)]
-
     monkeypatch.setattr(process_loop_observe, "configured_repositories", lambda: repos)
-    monkeypatch.setattr(process_loop_checks, "_spawn", spawn)
-    monkeypatch.setattr(process_loop_checks, "_alert_checks", {})
     assert process_loop_checks.launch_alert_checks() == 2
-    assert launched == [
-        ["wi", "check-alerts", "--periodic", "--target-repo", str(first)],
-        ["wi", "check-alerts", "--periodic", "--target-repo", str(second)],
+    assert [(command[-4:], cwd) for command, cwd, _ in popen] == [
+        (["check-alerts", "--periodic", "--target-repo", str(first)], first),
+        (["check-alerts", "--periodic", "--target-repo", str(second)], second),
     ]
-    processes[str(first)].running = False
+    popen[0][2].running = False
     assert process_loop_checks.launch_alert_checks() == 1
-    assert launched[-1] == ["wi", "check-alerts", "--periodic", "--target-repo", str(first)]
+    assert popen[-1][1] == first
 
 
-def test_alert_checks_survive_configuration_error(monkeypatch):
+def test_alert_checks_survive_configuration_error(monkeypatch, popen):
     def broken():
         raise ValueError("登録先のGit作業ツリーを解決できない")
 
     monkeypatch.setattr(process_loop_observe, "configured_repositories", broken)
-    monkeypatch.setattr(process_loop_checks, "_alert_checks", {})
     assert process_loop_checks.launch_alert_checks() == 0
+    assert not popen
 
 
-def test_review_batch_launch_failure_is_logged_not_raised(monkeypatch, tmp_path):
-    def spawn(*_args):
+def test_review_batch_launch_failure_is_logged_not_raised(monkeypatch, popen, tmp_path):
+    def refuse(*_args, **_kwargs):
         raise OSError("起動できない")
 
-    monkeypatch.setattr(process_loop_checks, "_spawn", spawn)
+    monkeypatch.setattr(subprocess, "Popen", refuse)
     assert not process_loop_checks.launch_review_batch(tmp_path)
+    assert not popen
 
 
-def test_spawned_children_do_not_inherit_the_orchestrator_identity(monkeypatch, tmp_path):
+def test_spawned_children_do_not_inherit_the_orchestrator_identity(monkeypatch, popen, tmp_path):
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", _SESSION)
     captured: dict[str, Any] = {}
+    popen_fake = subprocess.Popen
 
-    def popen(command, **kwargs):
+    def capture(command, **kwargs):
         captured.update(kwargs, command=command)
-        return _Process()
+        return popen_fake(command, **kwargs)
 
-    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(subprocess, "Popen", capture)
     process_loop_checks.launch_review_batch(tmp_path)
     assert captured["command"][-4:] == ["run-skill", "--args", "batch", "agent-toolkit:review-session"]
     assert "AGENT_TOOLKIT_PROCESS_LOOP_SESSION" not in captured["env"]

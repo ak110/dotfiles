@@ -172,86 +172,6 @@ class TestUwiAdopt:
         assert not any(c["cmd"] == ["git", "push"] for c in git_calls)
         assert scheduled == [notes]
 
-    def test_rejects_traversal(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        _setup_notes(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "adopt", "../escape.md"], home=tmp_path)
-
-        assert exc_info.value.code == 2
-        captured = capsys.readouterr()
-        assert "不正なファイル名" in captured.err or "基準ディレクトリ外" in captured.err
-
-    def test_missing_file_exits(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        _setup_notes(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "adopt", "nonexistent.md"], home=tmp_path)
-
-        assert exc_info.value.code == 2
-        captured = capsys.readouterr()
-        assert "processing・inbox・holdに存在しない" in captured.err
-
-    def test_partial_missing_file_prevents_any_move(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="q1", answer="a1")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(
-                ["wi", "adopt", f"{_FIXED_TIMESTAMP}-001.md", "nonexistent.md"],
-                home=tmp_path,
-            )
-
-        assert exc_info.value.code == 2
-        assert "state: inbox\n" in _fixed_path(notes, f"{_FIXED_TIMESTAMP}-001.md").read_text(encoding="utf-8")
-
-    def test_duplicate_filenames_deduplicated_without_warning(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        """同一ファイル名を重複指定した場合、初出の1件へ集約して移動する。
-
-        重複除去前は`src.rename(dst)`が1回目の成功後に2回目で対象不在となり
-        `FileNotFoundError`のTracebackが露出していた。
-        """
-        notes = _setup_notes(tmp_path)
-        _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="q", answer="はい")
-        git_calls: list[_GitCall] = []
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake(git_calls))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(
-                ["wi", "adopt", f"{_FIXED_TIMESTAMP}-001.md", f"{_FIXED_TIMESTAMP}-001.md"],
-                home=tmp_path,
-            )
-
-        assert exc_info.value.code == 0
-        assert "state: adopted\n" in _fixed_path(notes, f"{_FIXED_TIMESTAMP}-001.md").read_text(encoding="utf-8")
-        stderr = capsys.readouterr().err
-        assert "重複がある" not in stderr
-        commit_calls = [c["cmd"] for c in git_calls if c["cmd"][:2] == ["git", "commit"]]
-        assert len(commit_calls) == 1
-        assert "chore: process 1 entry (adopted)" in commit_calls[0]
-
 
 class TestUwiRm:
     def test_single_file_removed(
@@ -288,72 +208,60 @@ class TestUwiRm:
         commit_cmd = [c["cmd"] for c in git_calls if "commit" in c["cmd"]][0]
         assert "(理由: 誤投入)" in " ".join(commit_cmd)
 
-    def test_rejects_traversal(
-        self,
-        tmp_path: pathlib.Path,
-    ) -> None:
-        _setup_notes(tmp_path)
-        with pytest.raises(SystemExit):
-            atk.main(["wi", "rm", "../evil.md"], home=tmp_path)
 
-    def test_missing_file_exits(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-    ) -> None:
-        _setup_notes(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-        with pytest.raises(SystemExit):
-            atk.main(
-                ["wi", "rm", f"{_FIXED_TIMESTAMP}-999.md"],
-                home=tmp_path,
-            )
+_ADOPT_COMMIT = {"adopt": "chore: process 1 entry (adopted)", "rm": "chore: remove 1 entry"}
 
-    def test_partial_missing_file_prevents_any_removal(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        existing = _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md")
-        git_calls: list[_GitCall] = []
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake(git_calls))
-        with pytest.raises(SystemExit):
-            atk.main(
-                [
-                    "wi",
-                    "rm",
-                    f"{_FIXED_TIMESTAMP}-001.md",
-                    f"{_FIXED_TIMESTAMP}-999.md",
-                ],
-                home=tmp_path,
-            )
-        assert existing.exists()
-        assert not [c["cmd"] for c in git_calls if "commit" in c["cmd"]]
 
-    def test_duplicate_filenames_deduplicated_without_warning(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        """同一ファイル名を重複指定した場合、初出の1件へ集約して削除する。
+def _committed(git_calls: list[_GitCall]) -> list[list[str]]:
+    return [c["cmd"] for c in git_calls if c["cmd"][:2] == ["git", "commit"]]
 
-        重複除去前は`p.unlink()`が1回目の成功後に2回目で対象不在となり
-        `FileNotFoundError`のTracebackが露出していた。
-        """
-        notes = _setup_notes(tmp_path)
-        _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md")
-        git_calls: list[_GitCall] = []
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake(git_calls))
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(
-                ["wi", "rm", f"{_FIXED_TIMESTAMP}-001.md", f"{_FIXED_TIMESTAMP}-001.md"],
-                home=tmp_path,
-            )
-        assert exc_info.value.code == 0
-        assert not _fixed_path(notes, f"{_FIXED_TIMESTAMP}-001.md").exists()
-        stderr = capsys.readouterr().err
-        assert "重複がある" not in stderr
-        commit_cmd = [c["cmd"] for c in git_calls if "commit" in c["cmd"]][0]
-        assert "chore: remove 1 entry" in " ".join(commit_cmd)
+
+@pytest.mark.parametrize("action", ["adopt", "rm"])
+def test_invalid_filenames_are_rejected(
+    action: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _setup_notes(tmp_path)
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    with pytest.raises(SystemExit) as traversal:
+        atk.main(["wi", action, "../escape.md"], home=tmp_path)
+    assert traversal.value.code == 2
+    err = capsys.readouterr().err
+    assert "不正なファイル名" in err or "基準ディレクトリ外" in err
+    with pytest.raises(SystemExit) as missing:
+        atk.main(["wi", action, "nonexistent.md"], home=tmp_path)
+    assert missing.value.code == 2
+
+
+@pytest.mark.parametrize("action", ["adopt", "rm"])
+def test_partial_missing_file_changes_nothing(action: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    notes = _setup_notes(tmp_path)
+    existing = _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="q1", answer="a1")
+    git_calls: list[_GitCall] = []
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake(git_calls))
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", action, f"{_FIXED_TIMESTAMP}-001.md", "nonexistent.md"], home=tmp_path)
+    assert exc_info.value.code == 2
+    assert "state: inbox\n" in _fixed_path(notes, existing.name).read_text(encoding="utf-8")
+    assert not _committed(git_calls)
+
+
+@pytest.mark.parametrize("action", ["adopt", "rm"])
+def test_duplicate_filenames_are_processed_once_without_warning(
+    action: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    name = f"{_FIXED_TIMESTAMP}-001.md"
+    _write_uwi_file(notes, name, question="q", answer="はい")
+    git_calls: list[_GitCall] = []
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake(git_calls))
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", action, name, name], home=tmp_path)
+    assert exc_info.value.code == 0
+    if action == "adopt":
+        assert "state: adopted\n" in _fixed_path(notes, name).read_text(encoding="utf-8")
+    else:
+        assert not _fixed_path(notes, name).exists()
+    assert "重複がある" not in capsys.readouterr().err
+    commits = _committed(git_calls)
+    assert len(commits) == 1
+    assert _ADOPT_COMMIT[action] in " ".join(commits[0])

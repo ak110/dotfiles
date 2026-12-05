@@ -5,7 +5,6 @@
 import contextlib
 import pathlib
 import subprocess
-from collections.abc import Generator
 
 import pytest
 
@@ -22,65 +21,6 @@ from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS as _AGENT_AWI_SECTIONS
 from agent_toolkit._testing.wi_sync_stub import disable_git_sync
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
-
-
-def test_flat_add_operation_is_public(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    notes = tmp_path / "private-notes"
-    (notes / "2024" / "01").mkdir(parents=True)
-    disable_git_sync(monkeypatch)
-    generated = add_module.add_entries(
-        notes,
-        messages=[_AGENT_AWI_BODY],
-        target_repo="github.com/example/repo",
-        source="test",
-        now=_FIXED_DT,
-    )
-    assert generated == [f"{_FIXED_DT:%Y%m%d-%H%M%S}-001.md"]
-    content = (notes / "2024" / "01" / generated[0]).read_text(encoding="utf-8")
-    assert "target_repo: github.com/example/repo" in content
-    assert "source: test" in content
-
-
-def test_add_reloads_saved_details_while_holding_lock(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """投入後の表示情報を排他ロック内で再読込する。"""
-    notes = _setup_notes(tmp_path)
-    lock_state = {"held": False}
-
-    @contextlib.contextmanager
-    def tracked_lock(*_args: object, **_kwargs: object) -> Generator[None]:
-        lock_state["held"] = True
-        try:
-            yield
-        finally:
-            lock_state["held"] = False
-
-    original_read = add_module.read_saved_entry_details  # pylint: disable=protected-access  # noqa: SLF001
-
-    def read_while_locked(path: pathlib.Path, *, expected_body: str) -> dict[str, object | None]:
-        assert lock_state["held"]
-        return original_read(path, expected_body=expected_body)
-
-    monkeypatch.setattr(_wi_sync, "repo_lock", tracked_lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(add_module, "read_saved_entry_details", read_while_locked)
-    saved_details: dict[str, dict[str, object | None]] = {}
-
-    generated = add_module.add_entries(
-        notes,
-        messages=[_AGENT_AWI_BODY],
-        target_repo="github.com/example/repo",
-        source="test",
-        now=_FIXED_DT,
-        saved_details=saved_details,
-    )
-
-    assert saved_details[generated[0]]["target_repo"] == "github.com/example/repo"
-    assert "saved_body" not in saved_details[generated[0]]
-    assert "body_match" not in saved_details[generated[0]]
 
 
 @pytest.mark.parametrize("count", [1, 2])

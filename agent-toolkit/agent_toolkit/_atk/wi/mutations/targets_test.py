@@ -88,10 +88,7 @@ def test_remove_rejects_changed_and_unreadable_expected_content(
 ) -> None:
     """確認後の内容変更とUTF-8読取り不能を競合として削除しない。"""
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    _disable_transition_git(monkeypatch)
     original = "---\nstate: inbox\ntype: awi\n---\n\n確認時本文\n"
 
     changed = notes / "2026/10/changed.md"

@@ -7,7 +7,6 @@ import subprocess
 import platformdirs
 import pytest
 
-from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_sync_support import _remote_sync as _remote_sync
@@ -34,33 +33,18 @@ class TestCommitAndPushRetry:
         assert git_repository.git_output(remote, "show", "main:queue.md") == "updated"
         assert git_repository.git_output(local, "status", "--porcelain") == ""
 
-    def test_reraises_when_retry_push_also_fails(
-        self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """再試行後もpushが失敗した場合は例外をそのまま送出する。"""
-
-        attempts = []
-
-        def fake_run_git(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
-            del cwd, forward_error_output
-            if args[0] == "push":
-                attempts.append(args)
-                raise subprocess.CalledProcessError(1, ["git", *args])
-            if args[:2] == ["merge-base", "--is-ancestor"]:
-                raise subprocess.CalledProcessError(1, ["git", *args])
-
-        monkeypatch.setattr(_wi_sync, "run_git", fake_run_git)
-        monkeypatch.setattr(_atk_git_sync, "is_worktree_dirty", lambda _path, **_kwargs: False)
-
-        with (
-            pytest.raises(subprocess.CalledProcessError),
-            _wi_sync.repo_lock(tmp_path),  # pylint: disable=protected-access  # noqa: SLF001
-        ):
-            _wi_sync.commit_and_push(tmp_path, "chore: test", ["inbox"])  # pylint: disable=protected-access  # noqa: SLF001
-
-        assert len(attempts) == 2
+    def test_reraises_when_push_keeps_failing(self, tmp_path: pathlib.Path) -> None:
+        """remoteがpushを拒否し続ける場合は、再試行後も例外を送出して成果をローカルに残す。"""
+        remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)  # pylint: disable=protected-access
+        hook = remote / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+        before_remote = git_repository.git_output(remote, "rev-parse", "main")
+        (local / "local.md").write_text("ローカル成果\n", encoding="utf-8")
+        with pytest.raises(subprocess.CalledProcessError), _wi_sync.repo_lock(local):
+            _wi_sync.commit_and_push(local, "local result", ["local.md"])
+        assert git_repository.git_output(remote, "rev-parse", "main") == before_remote
+        assert git_repository.git_output(local, "show", "HEAD:local.md") == "ローカル成果"
 
     def test_keeps_real_rebase_conflict_and_reports_manual_steps(
         self,
@@ -188,28 +172,15 @@ class TestExplicitUpstreamIntegration:
         assert _wi_sync.pulled_recently(behind) is False  # pylint: disable=protected-access  # noqa: SLF001
         assert _wi_sync.pulled_recently(ahead) is True  # pylint: disable=protected-access  # noqa: SLF001
 
-    def test_recent_predicate_excludes_local_only_repository(
+    @pytest.mark.parametrize("kind", ["local-only", "untracked"])
+    def test_recent_predicate_excludes_repository_without_upstream(
         self,
         tmp_path: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
+        kind: str,
     ) -> None:
-        """ローカル管理リポジトリはFETCH_HEADが直近でも再利用しない。"""
-        local_only = tmp_path / "local-only"
-        git_repository.init_repository(local_only, initial_branch="main")
-        fetch_head = local_only / ".git" / "FETCH_HEAD"
-        fetch_head.touch()
-        os.utime(fetch_head, (1000.0, 1000.0))
-        monkeypatch.setattr(_wi_sync.time, "time", lambda: 1010.0)
-
-        assert _wi_sync.pulled_recently(local_only) is False  # pylint: disable=protected-access  # noqa: SLF001
-
-    def test_recent_predicate_excludes_unresolvable_upstream(
-        self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """upstreamを解決できない場合はFETCH_HEADが直近でも再利用しない。"""
-        repo = tmp_path / "untracked"
+        """ローカル管理・upstream解決不能のリポジトリはFETCH_HEADが直近でも再利用しない。"""
+        repo = tmp_path / kind
         git_repository.init_repository(repo, initial_branch="main", files={"entry.md": "entry\n"}, commit_message="initial")
         fetch_head = repo / ".git" / "FETCH_HEAD"
         fetch_head.touch()
@@ -250,55 +221,48 @@ class TestPullAndCommitPushSkipWithoutRemote:
         assert calls == [["add", "--all", "--", "inbox"], ["commit", "-m", "chore: test", "--", "inbox"]]
 
 
+_FETCH_MERGE = [["fetch"], ["merge", "--ff-only", "@{u}"]]
+
+
+def _remote_calls(calls: list[list[str]]) -> list[list[str]]:
+    return [call for call in calls if call[0] in ("fetch", "merge", "rebase", "push")]
+
+
 @pytest.mark.usefixtures("remote_sync")
 class TestPullIfStale:
-    def test_skips_recent_pull(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        git_dir = tmp_path / ".git"
-        git_dir.mkdir()
-        fetch_head = git_dir / "FETCH_HEAD"
-        fetch_head.touch()
-        os.utime(fetch_head, (1000.0, 1000.0))
-        monkeypatch.setattr(_wi_sync.time, "time", lambda: 1010.0)
+    @staticmethod
+    def _record_git(
+        tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fetched_at: float | None, now: float
+    ) -> list[list[str]]:
+        if fetched_at is not None:
+            fetch_head = tmp_path / ".git" / "FETCH_HEAD"
+            fetch_head.parent.mkdir()
+            fetch_head.touch()
+            os.utime(fetch_head, (fetched_at, fetched_at))
+        monkeypatch.setattr(_wi_sync.time, "time", lambda: now)
         calls: list[list[str]] = []
         monkeypatch.setattr(_wi_sync, "run_git", lambda args, cwd, **_kwargs: calls.append(args))  # noqa: ARG005
-        with _wi_sync.repo_lock(tmp_path):  # pylint: disable=protected-access  # noqa: SLF001
-            assert _wi_sync.pull_if_stale(tmp_path) is False
-        assert not any(call[0] in ("fetch", "merge") for call in calls)
+        return calls
 
-    def test_pulls_when_due(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """更新期限を過ぎた定期更新がpullすることを確認する。"""
-        git_dir = tmp_path / ".git"
-        git_dir.mkdir()
-        fetch_head = git_dir / "FETCH_HEAD"
-        fetch_head.touch()
-        os.utime(fetch_head, (1000.0, 1000.0))
-        monkeypatch.setattr(_wi_sync.time, "time", lambda: 1100.0)
-        calls: list[list[str]] = []
-        monkeypatch.setattr(_wi_sync, "run_git", lambda args, cwd, **_kwargs: calls.append(args))  # noqa: ARG005
+    @pytest.mark.parametrize(
+        ("fetched_at", "now", "pulled"),
+        [(1000.0, 1010.0, False), (1000.0, 1100.0, True), (None, 1010.0, True)],
+        ids=["recent", "due", "fetch-head-missing"],
+    )
+    def test_pulls_only_when_stale(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fetched_at: float | None, now: float, pulled: bool
+    ) -> None:
+        """直近のpullは省き、期限後と`FETCH_HEAD`不在（経過時間を判定できない）ではpullする。"""
+        calls = self._record_git(tmp_path, monkeypatch, fetched_at, now)
         with _wi_sync.repo_lock(tmp_path):  # pylint: disable=protected-access  # noqa: SLF001
-            assert _wi_sync.pull_if_stale(tmp_path) is True
-        assert calls == [["fetch"], ["merge", "--ff-only", "@{u}"]]
-
-    def test_pulls_when_fetch_head_missing(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """`FETCH_HEAD`が無い場合は経過時間を判定できないためpullする。"""
-        calls: list[list[str]] = []
-        monkeypatch.setattr(_wi_sync, "run_git", lambda args, cwd, **_kwargs: calls.append(args))  # noqa: ARG005
-        with _wi_sync.repo_lock(tmp_path):  # pylint: disable=protected-access  # noqa: SLF001
-            assert _wi_sync.pull_if_stale(tmp_path) is True
-        assert calls == [["fetch"], ["merge", "--ff-only", "@{u}"]]
+            assert _wi_sync.pull_if_stale(tmp_path) is pulled
+        assert _remote_calls(calls) == (_FETCH_MERGE if pulled else [])
 
     def test_public_pull_ignores_rate_limit(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        git_dir = tmp_path / ".git"
-        git_dir.mkdir()
-        fetch_head = git_dir / "FETCH_HEAD"
-        fetch_head.touch()
-        os.utime(fetch_head, (1000.0, 1000.0))
-        monkeypatch.setattr(_wi_sync.time, "time", lambda: 1010.0)
-        calls: list[list[str]] = []
-        monkeypatch.setattr(_wi_sync, "run_git", lambda args, cwd, **_kwargs: calls.append(args))  # noqa: ARG005
+        calls = self._record_git(tmp_path, monkeypatch, 1000.0, 1010.0)
         with _wi_sync.repo_lock(tmp_path):  # pylint: disable=protected-access  # noqa: SLF001
             _wi_sync.pull(tmp_path)
-        assert calls == [["fetch"], ["merge", "--ff-only", "@{u}"]]
+        assert _remote_calls(calls) == _FETCH_MERGE
 
 
 @pytest.mark.usefixtures("remote_sync")
@@ -362,68 +326,32 @@ class TestPullWithRecentNotice:
         assert [call for call in calls if call[0] in ("fetch", "merge")] == []
         assert migrations == [tmp_path]
 
-    def test_fetch_failure_stops_before_merge_and_migration(
+    @pytest.mark.parametrize("failing", _FETCH_MERGE, ids=["fetch", "merge"])
+    def test_git_failure_stops_before_later_steps_and_migration(
         self,
         tmp_path: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
+        failing: list[str],
     ) -> None:
-        """fetch失敗時はmergeと旧予約移行へ進まず例外を送出する。"""
+        """fetch・merge失敗時は後続のgit操作と旧予約移行へ進まず例外を送出する。"""
         calls: list[list[str]] = []
         migrations: list[pathlib.Path] = []
 
         def run_git(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
-            del forward_error_output
-            del cwd
+            del forward_error_output, cwd
             calls.append(args)
-            if args == ["fetch"]:
+            if args == failing:
                 raise subprocess.CalledProcessError(1, ["git", *args])
 
         monkeypatch.setattr(_wi_sync, "run_git", run_git)
-
-        def migrate(private_notes: pathlib.Path) -> int:
-            migrations.append(private_notes)
-            return 0
-
-        monkeypatch.setattr(_wi_sync, "migrate_legacy_reservations", migrate)
+        monkeypatch.setattr(_wi_sync, "migrate_legacy_reservations", lambda notes: migrations.append(notes) or 0)
         with (
             pytest.raises(subprocess.CalledProcessError),
             _wi_sync.repo_lock(tmp_path),  # pylint: disable=protected-access  # noqa: SLF001
         ):
             _wi_sync.pull_with_recent_reuse(tmp_path, force_pull=True)  # pylint: disable=protected-access  # noqa: SLF001
 
-        assert not any(call[0] in ("merge", "rebase", "commit", "push") for call in calls)
-        assert not migrations
-
-    def test_merge_failure_stops_before_legacy_migration(
-        self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """merge失敗時は旧予約移行へ進まず例外を送出する。"""
-        calls: list[list[str]] = []
-        migrations: list[pathlib.Path] = []
-
-        def run_git(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
-            del forward_error_output
-            del cwd
-            calls.append(args)
-            if args == ["merge", "--ff-only", "@{u}"]:
-                raise subprocess.CalledProcessError(128, ["git", *args])
-
-        monkeypatch.setattr(_wi_sync, "run_git", run_git)
-
-        def migrate(private_notes: pathlib.Path) -> int:
-            migrations.append(private_notes)
-            return 0
-
-        monkeypatch.setattr(_wi_sync, "migrate_legacy_reservations", migrate)
-        with (
-            pytest.raises(subprocess.CalledProcessError),
-            _wi_sync.repo_lock(tmp_path),  # pylint: disable=protected-access  # noqa: SLF001
-        ):
-            _wi_sync.pull_with_recent_reuse(tmp_path, force_pull=True)  # pylint: disable=protected-access  # noqa: SLF001
-
-        assert not any(call[0] in ("rebase", "commit", "push") for call in calls)
+        assert _remote_calls(calls)[-1] == failing
         assert not migrations
 
     def test_failed_merge_after_recent_fetch_is_retried_and_rebased(

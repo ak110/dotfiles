@@ -590,30 +590,15 @@ def test_import_rejects_non_canonical_depends_on_needing_rewrite(
     assert not (notes / "2024" / "01" / "plan.md").exists()
 
 
-def test_import_warns_for_missing_external_dependency(
+@pytest.mark.parametrize("depends_on", ["depends_on:\n- missing.md", "depends_on: missing.md"])
+def test_import_warns_for_missing_dependency(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
+    depends_on: str,
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_repo_operations(monkeypatch)
-    dependent = (
-        "### plan.md [inbox]\n---\ntarget_repo: github.com/example/foo\ntype: awi\ndepends_on:\n- missing.md\n---\n\n本文\n\n"
-    )
-
-    _mapping, _skipped, warnings = batch.add_batch_entries(notes, texts=[dependent], now=_FIXED_DT)
-
-    assert warnings == ["plan.mdのdepends_onが参照するmissing.mdは取り込み先に実在しません"]
-
-
-def test_import_warns_for_missing_scalar_dependency(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    notes = _setup_notes(tmp_path)
-    _patch_repo_operations(monkeypatch)
-    dependent = (
-        "### plan.md [inbox]\n---\ntarget_repo: github.com/example/foo\ntype: awi\ndepends_on: missing.md\n---\n\n本文\n\n"
-    )
+    dependent = f"### plan.md [inbox]\n---\ntarget_repo: github.com/example/foo\ntype: awi\n{depends_on}\n---\n\n本文\n\n"
 
     _mapping, _skipped, warnings = batch.add_batch_entries(notes, texts=[dependent], now=_FIXED_DT)
 

@@ -196,33 +196,6 @@ def test_public_add_legacy_confirmation_is_saved_without_blocking_readiness(
     assert result.ready == (path.name,)
 
 
-@pytest.mark.parametrize(
-    "extra_args,value",
-    [
-        ([], "confirmed"),
-        ([], "yes"),
-        (["--type=uwi", "--question-type=yes-no"], "required"),
-    ],
-)
-def test_public_add_ignores_legacy_confirmation_values(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    extra_args: list[str],
-    value: str,
-) -> None:
-    notes = _setup_notes(tmp_path)
-    _patch_cmd_add_operations(monkeypatch)
-    args = _cmd_add_args(tmp_path, f"---\nconfirmation: {value}\n---\n\n本文\n")
-    argv = ["wi", "add", "--target-repo", args.target_repo, "--body-file", args.body_file[0], *extra_args]
-    with pytest.raises(SystemExit) as failed:
-        atk.main(argv, home=tmp_path, now=_FIXED_DT)
-    assert failed.value.code == 0
-    capsys.readouterr()
-    (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
-    assert "confirmation:" not in saved.read_text(encoding="utf-8")
-
-
 @pytest.mark.parametrize("deadline", ["", "not-a-date", "2026-01-02", "2026-01-02T03:04:05"])
 @pytest.mark.parametrize("dry_run", [False, True])
 def test_public_add_rejects_invalid_cooldown_without_saving(

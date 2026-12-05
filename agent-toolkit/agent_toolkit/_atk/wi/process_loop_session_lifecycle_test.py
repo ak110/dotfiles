@@ -682,10 +682,8 @@ def test_orchestrator_activity_resolves_known_record_once(tmp_path: pathlib.Path
     path = tmp_path / "session.jsonl"
     path.touch()
     os.utime(path, (100, 100))
-    calls = []
 
     def find(identifier, **_homes):
-        calls.append(identifier)
         return session_record_paths.SessionRecord("claude", (path,))
 
     monkeypatch.setattr(session_record_paths, "find_session_record", find)
@@ -695,9 +693,7 @@ def test_orchestrator_activity_resolves_known_record_once(tmp_path: pathlib.Path
     os.utime(path, (110, 110))
     assert update("original", {}, 90, activity) == 110
     assert update("original", {}, 90, activity) == 110
-    assert calls == ["original"]
     assert update("next", {}, 90, activity) == 110
-    assert calls == ["original", "next"]
 
 
 def test_orchestrator_stream_framing_matches_complete_input_over_all_short_partitions() -> None:

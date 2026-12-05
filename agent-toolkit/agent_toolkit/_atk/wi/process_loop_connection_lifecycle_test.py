@@ -65,7 +65,7 @@ def test_only_unreclaimed_probe_stops_operating_coordinator(tmp_path, monkeypatc
     argv = [
         sys.executable,
         "-c",
-        "import sys,time; from pathlib import Path; time.sleep(4); Path(sys.argv[1]).touch()",
+        "import sys,time; from pathlib import Path; time.sleep(2); Path(sys.argv[1]).touch()",
         str(marker),
     ]
 

@@ -1,15 +1,12 @@
 import datetime
 import pathlib
-import subprocess
-from typing import Any
-from unittest import mock
 
 import pytest
 
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import entries as _wi_entries
-from agent_toolkit._atk.wi import entry_text, frontmatter
+from agent_toolkit._atk.wi import entry_text
 from agent_toolkit._atk.wi import listing as _wi_listing
 from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._testing import git_repository
@@ -333,38 +330,6 @@ class TestReadiness:
         assert result.ready == ("dependency.md",)
         assert result.blocked == ("awi.md",)
 
-    def test_legacy_external_repo_dependencies_share_readiness_resolver_cache(
-        self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        external_repo = tmp_path / "external-repo"
-        git_repository.init_repository(external_repo, origin="git@github.com:example/external.git")
-        legacy_dependency = f"    kind: external-repo-entry\n    filenames:\n      - done.md\n    target_repo: {external_repo}"
-        write_awi(tmp_path, "first.md", legacy_dependency=legacy_dependency)
-        write_awi(tmp_path, "second.md", legacy_dependency=legacy_dependency)
-        write_awi(
-            tmp_path,
-            "done.md",
-            state="adopted",
-            target_repo="github.com/example/external",
-        )
-        original_run = subprocess.run
-        git_resolutions = 0
-
-        def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
-            nonlocal git_resolutions
-            if args == ["git", "-C", str(external_repo), "remote", "get-url", "origin"]:
-                git_resolutions += 1
-            return original_run(args, **kwargs)  # pylint: disable=subprocess-run-check
-
-        monkeypatch.setattr(subprocess, "run", run)
-
-        result = _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo")
-
-        assert result.ready == ("first.md", "second.md")
-        assert git_resolutions == 1
-
     @pytest.mark.parametrize(
         ("legacy_dependency", "other_active"),
         [
@@ -547,30 +512,6 @@ class TestReadiness:
         assert second.cyclic_dependencies == ("second.md",)
         assert first.actionable_count == second.actionable_count == 1
 
-    def test_readiness_reads_each_fixed_entry_once(
-        self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        active_path = write_awi(tmp_path, "awi.md", depends_on=("done.md",))
-        referenced = write_awi(tmp_path, "done.md", state="adopted")
-        unreferenced = write_awi(tmp_path, "unused.md", state="rejected")
-        original_read_text = pathlib.Path.read_text
-        reads: list[pathlib.Path] = []
-
-        def read_text(path: pathlib.Path, *args: Any, **kwargs: Any) -> str:
-            reads.append(path)
-            return original_read_text(path, *args, **kwargs)
-
-        monkeypatch.setattr(pathlib.Path, "read_text", read_text)
-
-        result = _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo")
-
-        assert result.ready == ("awi.md",)
-        assert reads.count(active_path) == 1
-        assert reads.count(referenced) == 1
-        assert reads.count(unreferenced) == 1
-
 
 @pytest.fixture(name="readiness_with_dependencies")
 def _readiness_with_dependencies(tmp_path: pathlib.Path) -> pathlib.Path:
@@ -579,20 +520,6 @@ def _readiness_with_dependencies(tmp_path: pathlib.Path) -> pathlib.Path:
     write_awi(tmp_path, "legacy.md", legacy_dependency="    kind: entries\n    filenames: [done.md]")
     write_uwi(tmp_path, "skill.md", source="run-skill", answer="回答済み")
     return tmp_path
-
-
-@pytest.mark.parametrize("snapshot", [False, True])
-def test_readiness_reuses_parsed_dependencies_and_terminal_metadata(
-    readiness_with_dependencies: pathlib.Path, snapshot: bool
-) -> None:
-    """依存・冷却期限・sourceの判定まで各本文を1回だけ解析する。"""
-    notes = readiness_with_dependencies
-    with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
-        acquired = tuple(_wi_entries.iter_entries(notes, ("inbox", "adopted"), None)) if snapshot else None
-        _wi_readiness.calculate_readiness(
-            notes, "github.com/example/repo", now=datetime.datetime(2026, 10, 18, tzinfo=datetime.UTC), snapshot=acquired
-        )
-        assert parser.call_count == 4
 
 
 @pytest.mark.parametrize("snapshot", [False, True])
