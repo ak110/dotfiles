@@ -58,9 +58,14 @@ def launch(source: m.SelectInput | m.AcceptInput | m.CommentInput | m.EscalateIn
         report = _report(store, source.request.report_id) if source.request.report_id else None
         source = source.model_copy(update={"report": report, "repos": _repos()})
     if isinstance(source, m.AcceptInput) and (lane := store.state.lanes.get(source.lane.lane_id)) is not None:
-        # ACCEPTはレーンの差分を読むので、レーンの作業ツリーで動かす。  pyfltr: allow-comment
+        # ACCEPTはレーンの差分を読むので、レーンの作業ツリーを読む対象にする。  pyfltr: allow-comment
         source = source.model_copy(update={"diff_stat": _diff_stat(lane, source.report)})
         target = lanes.read_record(lane).get("worktree") or target
+    # 判断の子は専用のディレクトリで動かし、private-notesとレーンの作業ツリーは入力として読ませる。  # pyfltr: allow-comment
+    # 子が作業ディレクトリへ残したファイル（結果の下書きなど）がWIの採用や統合を止めないようにする。  # pyfltr: allow-comment
+    source = source.model_copy(update={"sources": [str(target)]})
+    work = judgments.directory(judgment_id) / "work"
+    work.mkdir(parents=True, exist_ok=True)
     if not judgments.input_path(judgment_id).exists():
         judgments.write_input(source)
     argv = children.argv(
@@ -68,6 +73,8 @@ def launch(source: m.SelectInput | m.AcceptInput | m.CommentInput | m.EscalateIn
             "run-skill",
             "--target-repo",
             str(target),
+            "--work-dir",
+            str(work),
             "--timeout",
             str(TIMEOUT_SECONDS),
             "--args",

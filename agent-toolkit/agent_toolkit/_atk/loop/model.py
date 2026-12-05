@@ -505,6 +505,10 @@ class _Input(_Strict):
     version: Literal[1] = 1
     judgment_id: JudgmentId
     created_at: float
+    sources: list[str] = pydantic.Field(
+        default=[],
+        description="読むだけのリポジトリ（private-notes、レーンの作業ツリー）。判断は書かず、作業ディレクトリは判断専用",
+    )
 
 
 class SelectInput(_Input):

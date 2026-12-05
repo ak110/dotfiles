@@ -214,3 +214,28 @@ def test_a_launch_whose_record_cannot_be_written_stops_and_reaps_its_child(
     left = [p for p in psutil.process_iter(["cmdline"]) if any(marker in part for part in p.info["cmdline"] or ())]
     assert left == []
     assert not judgment_runs.launched("comment-q1-5-1")
+
+
+def test_a_judgment_works_in_its_own_directory_and_reads_private_notes_only_as_an_input(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """判断の子が作業ディレクトリへ残すファイルで、private-notesやレーンの統合を止めない。  pyfltr: allow-comment"""
+    notes = tmp_path / "private-notes"
+    notes.mkdir()
+    monkeypatch.setattr(judgment_runs, "private_notes_root", lambda: notes)
+    launched: list[list[str]] = []
+
+    def argv(args: list[str]) -> list[str]:
+        launched.append(args)
+        return [sys.executable, "-c", "pass"]
+
+    monkeypatch.setattr(children, "argv", argv)
+    source = _comment("comment-q1-6-1")
+    judgment_runs.launch(source, _store(tmp_path))
+    (args,) = launched
+    work = pathlib.Path(args[args.index("--work-dir") + 1])
+    assert work.is_dir() and work.is_relative_to(judgments.directory(source.judgment_id))
+    assert not work.is_relative_to(notes)
+    assert args[args.index("--target-repo") + 1] == str(notes)
+    written = m.JUDGMENT_INPUT.validate_json(judgments.input_path(source.judgment_id).read_bytes())
+    assert written.sources == [str(notes)]
