@@ -15,9 +15,16 @@ from unittest.mock import AsyncMock
 import pytest
 from mcp.types import CallToolRequestParams
 
-from agent_toolkit._agents_server import service_context, service_io, service_rpc, service_transport, service_turns
+from agent_toolkit._agents_server import (
+    service_context,
+    service_io,
+    service_rpc,
+    service_state,
+    service_transport,
+    service_turns,
+)
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
-from agent_toolkit._agents_server.state import SessionState
+from agent_toolkit._agents_server.state import SessionResumeState, SessionState
 from agent_toolkit._common import effort_requests, process_identity, runtime_environment, session_registry, session_release
 
 
@@ -61,6 +68,60 @@ async def test_short_lived_host_exit_does_not_close_running_conversation(tmp_pat
         pool.disconnect("replacement-mcp")
         await pool._collect_disconnected_conversations()
         assert "parent" not in pool.conversations
+
+
+@pytest.mark.asyncio
+async def test_disconnected_conversation_with_only_expired_sessions_is_closed_after_reconnect_grace(tmp_path):
+    from agent_toolkit._testing.agents_server_support import _manager_with_fake  # pylint: disable=import-outside-toplevel
+
+    async with _manager_with_fake("codex") as (manager, _backend):
+        manager.expired_sessions["gone"] = SessionResumeState("gone", str(tmp_path), None, None, "codex", status="completed")
+        caller = runtime_environment.CallerContext({"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path)
+        pool = service_context.ServiceManagers(state_root=tmp_path)
+        host = cast(process_identity.ProcessIdentity, SimpleNamespace(exists=lambda: True))
+        pool.conversations["parent"] = service_context.Conversation(manager, caller, hosts={12: host}, connections={"mcp"})
+
+        await pool._collect_disconnected_conversations()
+        assert "parent" in pool.conversations
+        pool.disconnect("mcp")
+        await pool._collect_disconnected_conversations()
+        assert "parent" in pool.conversations, "再接続の猶予の間は保持する"
+        pool.conversations["parent"].idle_since -= service_context._EXPIRED_ONLY_RECONNECT_GRACE_SECONDS
+        await pool._collect_disconnected_conversations()
+        assert "parent" not in pool.conversations
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_context_moved_after_its_connection_closed_is_closed(tmp_path):
+    from agent_toolkit._agents_server.service_publication_test import _coordinator  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.service_session_move import _caller_payload  # pylint: disable=import-outside-toplevel
+
+    target = {
+        "generation": "current",
+        "epoch": 1,
+        "server_instance": "isolated",
+        "process": service_transport.process_identity(os.getpid()),
+    }
+    new = _coordinator(tmp_path / "services" / "agents-server", target)
+    new._current = lambda: target
+    new.projections._codec = service_state._StateCodec()
+    caller = runtime_environment.CallerContext(
+        {**os.environ, "CODEX_THREAD_ID": "moved-parent"}, tmp_path, connection_id="closed-in-old-generation"
+    )
+    async with new.managers:
+        await new.accept_context(
+            {
+                "parent": "moved-parent",
+                "caller": _caller_payload(caller),
+                "source": "previous",
+                "expired": {"kind": "dict", "items": {}},
+                "stopped": {"kind": "dict", "items": {}},
+            }
+        )
+        assert "moved-parent" in new.managers.conversations
+        await new.managers._collect_disconnected_conversations()
+        assert "moved-parent" not in new.managers.conversations
 
 
 @pytest.mark.asyncio
