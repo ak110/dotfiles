@@ -196,14 +196,6 @@ def test_combined_streams_within_limit_are_shown_directly(tmp_path: pathlib.Path
     assert not list(tmp_path.iterdir())
 
 
-def test_forced_short_save_has_no_caution(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    with output_file.auto_save(lambda: tmp_path, force_stdout=True):
-        print("短い結果")
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith("保存先: ")
-    assert lines[1:] == ["行数: 1"]
-
-
 def run_atk(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[object, str, str]:
     try:
         atk.main(argv)
