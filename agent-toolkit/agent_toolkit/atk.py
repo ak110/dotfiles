@@ -325,7 +325,7 @@ def _dispatch_wi(invocation: _Invocation) -> int:
         # 常駐スケジューラーが使うagents_serverの起動と待機記録も、両方の層をimportできる起動層で渡す。  # pyfltr: allow-comment
         server = _loop_children.AgentsServer(
             ensure=lambda caller: _service_forward.ensure_service(caller, _loop_children.PLUGIN_ROOT),
-            journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root, "root.json")),
+            journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
         )
         with _loop_children.bind_agents_server(server):
             return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)
