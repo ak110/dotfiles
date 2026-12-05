@@ -236,6 +236,11 @@ def test_a_judgment_works_in_its_own_directory_and_reads_private_notes_only_as_a
     work = pathlib.Path(args[args.index("--work-dir") + 1])
     assert work.is_dir() and work.is_relative_to(judgments.directory(source.judgment_id))
     assert not work.is_relative_to(notes)
+    # Codexが起動できるよう、作業ディレクトリ自身がリポジトリの最上位であること。  # pyfltr: allow-comment
+    toplevel = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"], cwd=work, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    assert pathlib.Path(toplevel).resolve() == work.resolve()
     assert args[args.index("--target-repo") + 1] == str(notes)
     written = m.JUDGMENT_INPUT.validate_json(judgments.input_path(source.judgment_id).read_bytes())
     assert written.sources == [str(notes)]
