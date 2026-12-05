@@ -1,7 +1,7 @@
 """常駐スケジューラーの作用の実行と、再起動時の照会。  pyfltr: allow-comment
 
-報告・通知・処置の書き込み、判断の起動と停止、COMMENTの判断が返したWIキューへの操作と、公開・反映の作用（`publications`）を実行する。
-レーンの操作はoutboxに積まず、runnerが`machine.lane_op`で決めて`lanes.execute`で実行する。
+実行するのは、報告・通知・処置の書き込み、判断の起動と停止、COMMENTの判断が返したWIキューへの操作である。
+レーンと公開の操作はoutboxに積まず、runnerが`machine.lane_op`・`publication_rules.ops`で決めて`lanes`・`publications`で実行する。
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import subprocess
 
 from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 from agent_toolkit._atk.config_settings import parse_progress_report_argv
-from agent_toolkit._atk.loop import children, judgment_runs, judgments, publications, reports
+from agent_toolkit._atk.loop import children, judgment_runs, judgments, reports
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop.store import Store
 from agent_toolkit._atk.serve.web_push import WebPush
@@ -52,8 +52,6 @@ def execute(effect: m.Effect, store: Store) -> Outcome:
         return True, judgment_runs.stop(effect.judgment_id)
     if isinstance(effect, m.ApplyActions):
         return True, _apply_actions(effect, store)
-    if isinstance(effect, m.PUBLICATION_EFFECTS):
-        return publications.execute(effect, store.state)
     return False, f"未知の作用: {effect.kind}"
 
 
@@ -63,8 +61,6 @@ def reconcile(effect: m.Effect, store: Store) -> Outcome | None:
         return (True, "起動済み") if judgment_runs.launched(effect.input.judgment_id) else None
     if isinstance(effect, m.Notify):
         return False, "送信の途中で止まったため、重複を避けて再送しない"
-    if isinstance(effect, m.StartPublication):
-        return publications.reconcile(effect, store.state)
     return None
 
 

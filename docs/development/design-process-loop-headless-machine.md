@@ -6,14 +6,14 @@
 
 ## 作用とレーンの操作
 
-レーンに属さない作用は次の閉じた集合で、状態の`outbox`へ積んで実行する。
+レーンと公開に属さない作用は次の閉じた集合で、状態の`outbox`へ積んで実行する。
+公開の操作（`StartPublication`で担当を起動、`StopSession`で検収を終えた担当を止めて終了を確かめる）はレーンと同じ照合型である。
+outboxに積まず、周期ごとに`publication_rules.ops`が状態（`publications`と`stopping`）から決め、runnerが1周期に各1回だけ実行する。
+公開の検収は操作でなく、周期ごとの観測`PublicationObserved`（担当の会話、公開先の先端とCI、反映の証拠）との照合で行う。
 
 ```python
 Effect = (
-    StartPublication  # {key, pub_uid}。w1の便と公開・反映。作業は担当を起動して任せる（下記）
-    | StopSession       # {session_id}。検収を終えた公開の担当を止め、終了を確かめる
-    # 公開の検収は作用でなく、周期ごとの観測PublicationObserved（担当の会話、公開先の先端とCI）との照合で行う
-    | StartJudgment     # {judgment_id, kind, subject, payload}
+    StartJudgment     # {judgment_id, kind, subject, payload}
     | WriteResponse     # {response}
     | PublishReport     # {report}
     | Notify            # {report_id, title}。web pushとprogress_report_argv
@@ -132,8 +132,10 @@ COMMENTの判断は起動した時の全レーンの`uid`と世代を持ち、�
   `priority: urgent`のWIの新着は、選定の間隔を待たずに選定を起こす。
 - 取り込み前のマージ用AWI（キューの`merge_branch`を持つinboxの行）は選定の判断を経ず、空き容量の外でLAUNCHINGのレーンを作る。
   選定が止まっている間に現れたものは、再開後の最初の遷移で作る。
-- 公開: w1の便の時刻か`publish`の項目でStartPublicationを出す。
-  push先の到達とCIの成功をコードで確かめ、どちらかが失敗したらStartJudgment(ESCALATE)を出す。
+- 公開: w1の便の時刻か`publish`の項目で公開を始め、`StartPublication`で担当を起動する。
+  `publish`は観測で決めた目標（統合先checkout・公開元OID・push先のremoteとref）を持ち、起動前の照合・担当への入力・検収で同じ値を使う。
+  push先が公開元OIDを含むことと、push先ブランチへの`push`のCIの成功をコードで確かめ、どちらかが失敗したらStartJudgment(ESCALATE)を出す。
+  期限前でも優先区分がurgentのWIが未公開に残る`publish`は、StartJudgment(ESCALATE、`publish_early`)で公開するかを判断へ渡す。
 - `version_mismatch`: 自分の版の不一致は区切りでの起動し直しで解消し、それ以外の不一致は報告に出す。
 - 要求: `comment`は同じ周期でStartJudgment(COMMENT)を出す。
   `abort`は`mode`を`draining`にして新しい選定と新しい統合許可を止め、INTEGRATING以降のレーンの終了と公開の結果を待ってから`stopped`にして終了する。
@@ -203,9 +205,9 @@ class QcdWindow:
     lead_time_p50: float         # 選定からレーンの片付けまで
     rework_rate: float           # revise / ACCEPTの判断の数
     conflicts: int               # blocker.kind == "conflict"の報告の数
-    cpu_pressure: float          # 1分の負荷平均 / コア数
-    usage_headroom: float        # atk config usageの残りの比率の最小
-    ready_in_queue: int
+    cpu_pressure: float | None   # 1分の負荷平均 / コア数（Windowsは1秒間のCPU使用率）。Noneは観測できない
+    usage_headroom: float | None # atk config usageの残りの比率の最小。Noneは利用枠を観測していない
+    ready_in_queue: int          # どのレーンにも割り当てていない処理可能なWI
 
 @dataclass(frozen=True)
 class Capacity:
@@ -216,7 +218,9 @@ class Capacity:
 ```
 
 - 減らす: `cpu_pressure > 0.9`、`usage_headroom < 0.15`、`integration_wait_p50 > 1800`、`conflicts >= 2`のどれかで1減らす（最小1）。
-- 増やす: どれにも当たらない窓が2回続き、`ready_in_queue`が稼働中のレーン数を超えれば1増やす（最大6、`cap`があればそれ以下）。
+  観測できない値（None）は減らす理由にしない。
+- 増やす: どれにも当たらない窓が2回続き、`ready_in_queue`が1件以上で、稼働中のレーンが今の枠を埋めていれば1増やす（最大6、`cap`があればそれ以下）。
+  CPUの負荷を観測できない窓では増やさない（負荷0と見なさない）。
 - 評価は30分ごとで、2回続く窓はこの評価の2回を指す。
 - WIの大きさはSELECTの判断が、`qcd`の`lead_time_p50`と`rework_rate`を見て決める（基準はスキルに置く）。
 - 閾値は初期値で、変えた理由と前後の値は毎回の報告の`qcd`に出る。

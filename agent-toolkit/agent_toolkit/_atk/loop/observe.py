@@ -12,7 +12,7 @@ import datetime
 import os
 import typing
 
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_settings, lane_integration_input
 from agent_toolkit._atk.loop import children
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.wi import background_sync, lease, listing, process_loop_observe, uwi_scan
@@ -90,11 +90,11 @@ def _repository_items(now: float, version_mismatches: tuple[str, ...]) -> tuple[
         repositories = config_settings.resolve_configured_repositories()
     except _ERRORS as error:
         return (), (f"登録リポジトリを解決できない: {error}",)
-    observations = []
+    observations: list[process_loop_observe.RepositoryObservation] = []
     problems = []
     for repository in repositories:
         try:
-            observations.append(process_loop_observe.observe_repository(repository))
+            observations.append(_observe_repository(repository))
         except _ERRORS as error:
             problems.append(f"{repository.repo_id}: 公開状況を観測できない: {error}")
     context = process_loop_observe.Context(
@@ -103,28 +103,79 @@ def _repository_items(now: float, version_mismatches: tuple[str, ...]) -> tuple[
         repositories=tuple(observations),
         version_mismatches=version_mismatches,
     )
-    items = tuple(
-        m.Item(id=item.id, kind=item.kind, target=item.target, text=item.text, action=typing.cast(typing.Any, item.action))
-        for item in process_loop_observe.evaluate(now, context)
-    )
+    by_target = {observation.target: observation for observation in observations}
+    items = tuple(_item(item, by_target.get(item.target)) for item in process_loop_observe.evaluate(now, context))
     return items, tuple(problems)
 
 
-def capacity() -> m.CapacityObserved:
-    """容量の窓の外部の観測（1分の負荷平均をコア数で割った値と、利用枠の残りの比率の最小）。  pyfltr: allow-comment"""
+def _observe_repository(repository: config_settings.ConfiguredRepository) -> process_loop_observe.RepositoryObservation:
+    """統合先checkout（`atk lane integrate`の既定の統合先と同じ作業ツリー）を渡して公開元を観測する。  pyfltr: allow-comment"""
+    branch = process_loop_observe.public_branch(repository)
+    if branch is None:
+        return process_loop_observe.observe_repository(repository)
     try:
-        cpu = os.getloadavg()[0] / (os.cpu_count() or 1)
-    except OSError, AttributeError:
-        cpu = 0.0
-    headroom = 1.0
-    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        worktree = lane_integration_input.default_target_worktree(repository.worktree, branch)
+    except (OSError, ValueError) as error:
+        return process_loop_observe.RepositoryObservation(repository.key, publication_problem=str(error))
+    checkout = process_loop_observe.IntegrationCheckout(worktree, branch)
+    return process_loop_observe.observe_repository(repository, checkout)
+
+
+def _item(item: process_loop_observe.Item, observation: process_loop_observe.RepositoryObservation | None) -> m.Item:
+    candidate = observation.publication if observation else None
+    goal = None
+    if item.kind == "publish" and candidate is not None:
+        goal = m.PublishGoal(
+            checkout=str(candidate.checkout.worktree),
+            branch=candidate.checkout.branch,
+            oid=candidate.head,
+            remote=candidate.upstream.removeprefix("refs/remotes/").partition("/")[0],
+            ref=f"refs/heads/{candidate.upstream.removeprefix('refs/remotes/').partition('/')[2]}",
+        )
+    # 期限前でもurgentのWIが未公開に残れば、公開するかを判断へ渡す（分岐していれば渡さない）。  # pyfltr: allow-comment
+    early = bool(
+        item.kind == "publish"
+        and item.action is None
+        and goal is not None
+        and observation is not None
+        and observation.unpublished_urgent
+        and candidate is not None
+        and not candidate.diverged
+    )
+    action = typing.cast(typing.Any, item.action)
+    return m.Item(id=item.id, kind=item.kind, target=item.target, text=item.text, action=action, goal=goal, early=early)
+
+
+def capacity() -> m.CapacityObserved:
+    """容量の窓の外部の観測。観測できない値は0や余裕ありと見なさずNoneで返す。  pyfltr: allow-comment"""
+    return m.CapacityObserved(cpu_pressure=cpu_pressure(), usage_headroom=usage_headroom())
+
+
+def cpu_pressure() -> float | None:
+    """1分の負荷平均をコア数で割った値。負荷平均の無いWindowsでは1秒間のCPU使用率で代える。  pyfltr: allow-comment"""
+    with contextlib.suppress(OSError, AttributeError):
+        return round(os.getloadavg()[0] / (os.cpu_count() or 1), 3)
+    try:
+        import psutil  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+        return round(psutil.cpu_percent(interval=1.0) / 100, 3)
+    except ImportError, OSError, RuntimeError:
+        return None
+
+
+def usage_headroom() -> float | None:
+    """利用枠の残りの比率の最小。利用枠を1つも観測していなければNone。  pyfltr: allow-comment"""
+    try:
         used = [
             float(window["used_percent"])
             for window in usage_observation.snapshot()["current_windows"]
             if window.get("used_percent") is not None
         ]
-        headroom = min([1.0, *((100 - value) / 100 for value in used)])
-    return m.CapacityObserved(cpu_pressure=round(cpu, 3), usage_headroom=round(max(0.0, headroom), 3))
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+    if not used:
+        return None
+    return round(max(0.0, min(1.0, *((100 - value) / 100 for value in used))), 3)
 
 
 def service_versions() -> tuple[str, ...]:

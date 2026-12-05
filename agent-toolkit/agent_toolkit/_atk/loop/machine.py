@@ -579,6 +579,10 @@ def _publication_observed(work: _Work, body: m.PublicationObserved) -> None:
     publications.observed(work, body)
 
 
+def _publication_op(work: _Work, body: m.PublicationOpFinished) -> None:
+    publications.op_finished(work, body)
+
+
 def _capacity(work: _Work, body: m.CapacityObserved) -> None:
     observed = capacity.window(work.state, work.now, cpu_pressure=body.cpu_pressure, usage_headroom=body.usage_headroom)
     before = work.state.capacity.limit()
@@ -834,9 +838,6 @@ def _effect_finished(work: _Work, body: m.EffectFinished) -> None:
     if isinstance(effect, m.ApplyActions):
         _actions_finished(work, effect, body)
         return
-    if isinstance(effect, m.PUBLICATION_EFFECTS):
-        publications.effect_finished(work, effect, body)
-        return
     if isinstance(effect, m.StartJudgment) and not body.ok and (pending := work.state.judgments.get(effect.input.judgment_id)):
         work.update(judgments={k: v for k, v in work.state.judgments.items() if k != pending.judgment_id})
         _judgment_failed(work, pending, body.detail or "判断を起動できない")
@@ -973,6 +974,7 @@ _HANDLERS: dict[str, Callable[[_Work, Any], None]] = {
     "lane_released": _lane_released,
     "lane_session": _lane_session,
     "publication_observed": _publication_observed,
+    "publication_op": _publication_op,
     "capacity": _capacity,
     "lane_op": _lane_op_finished,
     "judgment": _judgment,

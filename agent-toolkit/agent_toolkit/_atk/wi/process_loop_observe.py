@@ -51,7 +51,7 @@ class Item:
 class IntegrationCheckout:
     worktree: pathlib.Path
     branch: str
-    selection: pathlib.Path
+    selection: pathlib.Path | None = None
 
 
 @dataclasses.dataclass(frozen=True)

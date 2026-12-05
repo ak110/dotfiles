@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import pathlib
@@ -22,10 +23,21 @@ import uuid
 from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import lane_report, outcome
-from agent_toolkit._atk.loop import capacity, effects, judgment_runs, lanes, machine, observe, publications, sessions
+from agent_toolkit._atk.loop import (
+    capacity,
+    effects,
+    judgment_runs,
+    lanes,
+    machine,
+    observe,
+    publication_rules,
+    publications,
+    sessions,
+)
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
+from agent_toolkit._atk.wi import process_loop_observe
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity
 
@@ -35,7 +47,8 @@ VERSION_SECONDS = 600.0
 PRUNE_SECONDS = 3600.0
 _EFFECTS_PER_CYCLE = 200
 RESTARTED_ENV = "AGENT_TOOLKIT_LOOP_RESTARTED_FROM"
-"""配布物の版の変化で起動し直した新しいプロセスへ、前の版を渡す。  pyfltr: allow-comment"""
+"""配布物の世代の変化で起動し直した新しいプロセスへ、前の世代と目標の世代をJSONで渡す。  pyfltr: allow-comment"""
+_ROOT = pathlib.Path(__file__).resolve().parents[3]
 _RESTART_LOCK_SECONDS = 60.0
 
 
@@ -55,7 +68,8 @@ def run(*, selection: bool = False) -> int:
     directory = loop_store.root()
     directory.mkdir(parents=True, exist_ok=True)
     lock = FileLock(lock_path(directory))
-    restarted_from = os.environ.pop(RESTARTED_ENV, None)
+    restart = _restart_record(os.environ.pop(RESTARTED_ENV, None))
+    restarted_from = restart.get("from")
     try:
         # 起動し直しでは、前のプロセスがロックを手放すまで待つ（Windowsのexecvは新旧が一瞬重なる）。  # pyfltr: allow-comment
         lock.acquire(timeout=_RESTART_LOCK_SECONDS if restarted_from else 0)
@@ -64,26 +78,61 @@ def run(*, selection: bool = False) -> int:
         outcome.report_success(f"常駐スケジューラーは稼働中（PID {heartbeat.get('pid', '不明')}）のため、この起動は何もしない")
         return 0
     try:
-        runner = _Runner(directory, selection=selection, restarted_from=restarted_from)
+        runner = _Runner(directory, selection=selection, restarted_from=restarted_from, restart_target=restart.get("to"))
         code = runner.loop()
     finally:
         lock.release()
     if runner.restart_to is not None:
-        # 状態はファイルにあるので、同じ引数で新しい配布物のコードを読み込んで続ける。  # pyfltr: allow-comment
-        os.environ[RESTARTED_ENV] = runner.version
-        os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+        # 通常のランチャーで新しい世代のコードと依存環境を選び直し、同じ引数で続ける。  # pyfltr: allow-comment
+        os.environ[RESTARTED_ENV] = json.dumps({"from": runner.generation, "to": runner.restart_to})
+        argv = launcher_argv(_ROOT, sys.argv[1:])
+        os.execv(argv[0], argv)
     return code
 
 
+def generation(root: pathlib.Path) -> str:
+    """配布物の世代。コード（Gitのtree、無ければ版）と依存の固定内容（launch.py.lock）から決める。  pyfltr: allow-comment"""
+    tree = process_loop_observe.run_git(root, "rev-parse", "--verify", "--quiet", "HEAD:./")
+    code = f"tree-{tree[:12]}" if tree else f"v{plugin_version(root)}"
+    lock = root / "scripts" / "launch.py.lock"
+    dependencies = hashlib.sha256(lock.read_bytes()).hexdigest()[:12] if lock.is_file() else "nolock"
+    return f"{code}+deps-{dependencies}"
+
+
+def launcher_argv(root: pathlib.Path, arguments: list[str]) -> list[str]:
+    """通常のランチャー（scripts/atk）の起動引数。ランチャーが依存の固定内容から依存環境を選ぶ。  pyfltr: allow-comment"""
+    if os.name == "nt":
+        return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(root / "scripts" / "atk.cmd"), *arguments]
+    return [str(root / "scripts" / "atk"), *arguments]
+
+
+def _restart_record(value: str | None) -> dict[str, str]:
+    try:
+        record = json.loads(value) if value else {}
+    except ValueError:
+        return {}
+    return {key: str(item) for key, item in record.items() if key in ("from", "to")} if isinstance(record, dict) else {}
+
+
 class _Runner:
-    def __init__(self, directory: pathlib.Path, *, selection: bool, restarted_from: str | None = None) -> None:
+    def __init__(
+        self,
+        directory: pathlib.Path,
+        *,
+        selection: bool,
+        restarted_from: str | None = None,
+        restart_target: str | None = None,
+    ) -> None:
         self.directory = directory
         self.restarted_from = restarted_from
         self.restart_to: str | None = None
+        self.generation = generation(_ROOT)
+        # 起動し直しても目標の世代を読み込めなかった時は、同じ目標へは起動し直さない。  # pyfltr: allow-comment
+        self.refused = restart_target if restart_target and restart_target != self.generation else None
         self.store = loop_store.Store(directory)
         self.stop = threading.Event()
         self.started_at = time.time()
-        self.version = plugin_version(pathlib.Path(__file__).resolve().parents[3])
+        self.version = plugin_version(_ROOT)
         self.selection = selection
         self.versions: tuple[str, ...] = ()
         self.versions_at = 0.0
@@ -119,8 +168,14 @@ class _Runner:
                 version=self.version,
                 selection=self.selection,
                 restarted_from=self.restarted_from,
+                generation=self.generation,
             ),
         )
+        if self.refused:
+            print(
+                f"起動し直したが目標の世代{self.refused}を読み込めていない（{self.generation}）。同じ目標へは起動し直さない",
+                flush=True,
+            )
         self.heartbeat(None)
         self._reconcile()
         print(f"常駐スケジューラーを開始した（PID {os.getpid()}、状態 {self.directory}）", flush=True)
@@ -130,8 +185,8 @@ class _Runner:
                 if self.store.state.mode == "stopped":
                     print("中断の要求により停止した", flush=True)
                     return 0
-                if self._version_changed():
-                    print(f"配布物のバージョンが{self.version}から{self.restart_to}へ変わったため起動し直す", flush=True)
+                if self._generation_changed():
+                    print(f"配布物の世代が{self.generation}から{self.restart_to}へ変わったため起動し直す", flush=True)
                     return 0
                 self._wait()
         finally:
@@ -233,18 +288,22 @@ class _Runner:
             str(path) not in self.seen_reports for path in directory.glob(f"{lane.lane_id}-*.json")
         )
 
-    def _version_changed(self) -> bool:
-        """配布物のバージョンが変わり、終了を記録していない作用が無ければ起動し直す。  pyfltr: allow-comment"""
+    def _generation_changed(self) -> bool:
+        """配布物の世代（コードか依存）が変わり、終了を記録していない作用が無ければ起動し直す。  pyfltr: allow-comment"""
         try:
-            current = plugin_version(pathlib.Path(__file__).resolve().parents[3])
+            current = generation(_ROOT)
         except OSError, ValueError, KeyError:
             return False
-        if current == self.version or self.store.state.inflight:
+        if current in (self.generation, self.refused) or self.store.state.inflight:
             return False
         self.restart_to = current
         return True
 
     def _execute(self) -> None:
+        # 公開の操作は状態から決め、1周期に各1回だけ実行する（失敗した停止を同じ周期で繰り返さない）。  # pyfltr: allow-comment
+        for op in publication_rules.ops(self.store.state):
+            body = publications.execute(op, self.store.state)
+            self.store.record(f"publication_op:{op.kind}:{body.pub_uid or body.session_id}:{self.store.state.last_seq}", body)
         for _ in range(_EFFECTS_PER_CYCLE):
             if self.store.state.outbox:
                 effect = next(iter(self.store.state.outbox.values()))

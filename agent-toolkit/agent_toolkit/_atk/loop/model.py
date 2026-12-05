@@ -135,6 +135,16 @@ class QueueSnapshot(_Strict):
         return tuple(row for row in self.rows if row.state == "processing")
 
 
+class PublishGoal(_Strict):
+    """公開の目標。観測で1回だけ決め、担当の起動前の照合・担当への入力・検収で同じ値を使う。  pyfltr: allow-comment"""
+
+    checkout: str = pydantic.Field(description="統合先checkout（公開元ブランチをcheckoutした作業ツリー）の絶対パス")
+    branch: str = pydantic.Field(description="公開元のローカルブランチ")
+    oid: GitOid = pydantic.Field(description="公開元OID。push先がこのcommitを含めば公開済み")
+    remote: str = pydantic.Field(default="origin", description="push先のremote")
+    ref: str = pydantic.Field(description="push先のref（refs/heads/<name>）")
+
+
 class Item(_Strict):
     """観測した通知。内容の意味が変わるとidも変わり、経過時間など表示だけの違いではidを変えない。  pyfltr: allow-comment"""
 
@@ -144,6 +154,10 @@ class Item(_Strict):
     text: str
     action: PublicationKind | None = pydantic.Field(
         default=None, description="この通知で始める公開の種類。期限に達したpublishと、release_checkの便・緊急便だけに付く"
+    )
+    goal: PublishGoal | None = pydantic.Field(default=None, description="publishの通知の公開の目標")
+    early: bool = pydantic.Field(
+        default=False, description="期限前の公開を判断へ渡すpublishの通知（優先区分がurgentのWIが未公開に残る）"
     )
 
 
@@ -280,9 +294,9 @@ class QcdWindow(_Strict):
     lead_time_p50: float = 0
     rework_rate: float = 0
     conflicts: int = 0
-    cpu_pressure: float = 0
-    usage_headroom: float = 1
-    ready_in_queue: int = 0
+    cpu_pressure: float | None = pydantic.Field(default=None, description="1分の負荷/コア数。Noneは観測できなかった")
+    usage_headroom: float | None = pydantic.Field(default=None, description="利用枠の残りの比率。Noneは観測できなかった")
+    ready_in_queue: int = pydantic.Field(default=0, description="どのレーンにも割り当てていない処理可能なWIの件数")
     active_lanes: int = 0
     selecting: bool = True
 
@@ -375,23 +389,32 @@ class RetainedLane(_Strict):
     at: float
 
 
+PublicationStage = Literal["start", "push", "ci", "ci_timeout", "release", "reflect", "early"]
+
+
 class Publication(_Strict):
     """公開・リリース・反映の1件。作業は担当が行い、スケジューラーは起動と機械検収だけを行う。  pyfltr: allow-comment"""
 
     key: str = pydantic.Field(description="`<kind>:<target>`。同じ鍵の公開は同時に1件だけ")
-    uid: str = pydantic.Field(description="起動ごとの不変ID。担当のラベルと作用の照合に使い、同じ鍵の後任と取り違えない")
+    uid: str = pydantic.Field(description="起動ごとの不変ID。担当のラベルと操作の照合に使い、同じ鍵の後任と取り違えない")
     kind: PublicationKind
     target: str = pydantic.Field(description="登録リポジトリの鍵（観測の通知のtarget）")
-    trigger: str = pydantic.Field(description="起こした通知のid")
+    trigger: str = pydantic.Field(description="起こした通知のid（反映では`reflect:<目標OID>`）")
     phase: Literal["working", "verifying", "escalated"]
     since: float
     session_id: str | None = None
-    expected: str | None = pydantic.Field(default=None, description="publishで公開先が含むべき統合先の先端")
+    goal: PublishGoal | None = pydantic.Field(default=None, description="publishと反映の目標（反映は検収した公開の目標）")
     cutoff: float | None = pydantic.Field(default=None, description="releaseの便の締切")
-    attempts: int = 0
+    start_failed: bool = pydantic.Field(default=False, description="起動に失敗し、担当がいないことの観測を待つ")
+    stage: PublicationStage | None = pydantic.Field(default=None, description="escalatedの時、失敗した工程")
     checked_at: float = 0
     detail: str = ""
     note: str = pydantic.Field(default="", description="起こした通知の本文。担当への指示に添える")
+
+    def fact(self, stage: PublicationStage) -> str:
+        """再試行の累計の鍵。同じ公開先・同じ目標・同じ工程の失敗を、起動ごとのuidをまたいで数える。  pyfltr: allow-comment"""
+        target = self.goal.oid if self.goal else self.trigger
+        return f"{self.key}|{target}|{stage}"
 
 
 class ClosedPublication(_Strict):
@@ -682,17 +705,6 @@ class Notify(_Effect):
     title: str
 
 
-class StartPublication(_Effect):
-    kind: Literal["start_publication"] = "start_publication"
-    key: str
-    pub_uid: str
-
-
-class StopSession(_Effect):
-    kind: Literal["stop_session"] = "stop_session"
-    session_id: str
-
-
 class ApplyActions(_Effect):
     kind: Literal["apply_actions"] = "apply_actions"
     request_id: str
@@ -707,11 +719,28 @@ class ApplyActions(_Effect):
 
 
 Effect = Annotated[
-    StartJudgment | StopJudgment | WriteResponse | PublishReport | Notify | ApplyActions | StartPublication | StopSession,
+    StartJudgment | StopJudgment | WriteResponse | PublishReport | Notify | ApplyActions,
     pydantic.Field(discriminator="kind"),
 ]
 QUEUE_ACTIONS = frozenset({"set_priority", "submit_wi"})
-PUBLICATION_EFFECTS = (StartPublication, StopSession)
+
+
+class StartPublication(_Strict):
+    """公開の担当の起動。outboxに積まず、周期ごとに`publication_rules.ops`が状態から決める。  pyfltr: allow-comment"""
+
+    kind: Literal["start_publication"] = "start_publication"
+    key: str
+    pub_uid: str
+
+
+class StopSession(_Strict):
+    """検収を終えた公開の担当の停止。止める会話は`LoopState.stopping`が持つ。  pyfltr: allow-comment"""
+
+    kind: Literal["stop_session"] = "stop_session"
+    session_id: str
+
+
+PublicationOp = StartPublication | StopSession
 
 
 class RunStarted(_Strict):
@@ -720,7 +749,8 @@ class RunStarted(_Strict):
     pid: int
     version: str
     selection: bool = False
-    restarted_from: str | None = pydantic.Field(default=None, description="配布物の版の変化で起動し直した時の前の版")
+    restarted_from: str | None = pydantic.Field(default=None, description="配布物の世代の変化で起動し直した時の前の世代")
+    generation: str = pydantic.Field(default="", description="このプロセスが読み込んだ配布物の世代（コードと依存）")
 
 
 class Observed(_Strict):
@@ -782,6 +812,7 @@ class PublicationCheck(_Strict):
     verdict: Literal["ok", "pending", "failed"]
     detail: str
     tip: str | None = None
+    stage: PublicationStage | None = pydantic.Field(default=None, description="failedの時に落ちた工程（push・ci・release）")
 
 
 class PublicationObserved(_Strict):
@@ -795,12 +826,24 @@ class PublicationObserved(_Strict):
     check: PublicationCheck | None = pydantic.Field(default=None, description="検収中の公開先の先端とCIの照合")
 
 
+class PublicationOpFinished(_Strict):
+    """公開の操作の結果。今の`publication_rules.ops`に同じ操作がある時だけ畳み込む。  pyfltr: allow-comment"""
+
+    kind: Literal["publication_op"] = "publication_op"
+    op: Literal["start_publication", "stop_session"]
+    key: str = ""
+    pub_uid: str = ""
+    session_id: str = ""
+    ok: bool
+    detail: str = ""
+
+
 class CapacityObserved(_Strict):
     """容量の窓を評価する時点の、スケジューラーの外の観測。  pyfltr: allow-comment"""
 
     kind: Literal["capacity"] = "capacity"
-    cpu_pressure: float
-    usage_headroom: float
+    cpu_pressure: float | None
+    usage_headroom: float | None
 
 
 class ClockTick(_Strict):
@@ -829,6 +872,7 @@ EventBody = Annotated[
     | LaneReleased
     | LaneSessionEnded
     | PublicationObserved
+    | PublicationOpFinished
     | CapacityObserved
     | LaneOpFinished
     | JudgmentFinished
@@ -867,6 +911,13 @@ class LoopState(_Strict):
     selection_hold: str | None = pydantic.Field(default=None, description="選定を保留している理由")
     publications: dict[str, Publication] = {}
     closed_publications: tuple[ClosedPublication, ...] = ()
+    publication_failures: dict[str, int] = pydantic.Field(
+        default={}, description="公開の失敗の累計（`<鍵>|<目標>|<工程>`→回数）。uidをまたいで再試行の上限に使う"
+    )
+    reflect_goals: dict[str, PublishGoal] = pydantic.Field(
+        default={}, description="検収した公開のうち、反映の証拠がまだ届いていない最新の目標（対象→目標）"
+    )
+    stopping: tuple[str, ...] = pydantic.Field(default=(), description="止めて終了を確かめる公開の担当の会話")
     conflicts_at: tuple[float, ...] = pydantic.Field(default=(), description="blocker.kindがconflictの報告の時刻（容量の窓）")
     outbox: dict[str, Effect] = {}
     inflight: dict[str, Effect] = {}

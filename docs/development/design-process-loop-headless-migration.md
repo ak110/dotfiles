@@ -212,11 +212,27 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
 S5（2026年12月5日）で実装した公開と、S4の残りの差分を記す。
 
 - 公開は照合型で書く。
-  状態は`publications`（鍵は`<種類>:<登録の鍵>`、起動ごとの不変ID`uid`）に持ち、周期ごとに実物を観測した`PublicationObserved`（担当の会話の有無と、検収中なら公開先の先端とCIの結果）を望む状態と照合して差分を1つだけ積む（`_atk/loop/publication_rules.py`と`publications.py`）。
-  作用は`StartPublication`と`StopSession`だけで、失敗した作用を積み直さない。
-  起動に失敗した時は、次の観測で`uid`を含むラベルの担当がいないことを確かめてから起こし直し（2回まで）、ラベルの担当が見つかればそれを引き継ぐ。
-  作用の結果と観測は`uid`が今の公開と一致する時だけ適用し、同じ鍵の前任の結果を後任へ当てない。
-  `StopSession`は終了か消失を確かめてから成功とする。
+  状態は`publications`（鍵は`<種類>:<登録の鍵>`、起動ごとの不変ID`uid`）に持つ。
+  周期ごとに実物を観測した`PublicationObserved`（担当の会話の有無、検収中の公開先の先端とCIの結果、反映の証拠）を望む状態と照合する（`_atk/loop/publication_rules.py`と`publications.py`）。
+  操作（`StartPublication`と`StopSession`）はoutboxに積まず、`publication_rules.ops`が状態から決め、runnerが1周期に各1回だけ実行する（S4のレーンの`lane_op`と同じ形）。
+  起動に失敗した時は、次の観測で`uid`を含むラベルの担当がいないことを確かめてから起こし直し、ラベルの担当が見つかればそれを引き継ぐ。
+  操作の結果と観測は`uid`が今の公開と一致する時だけ適用し、同じ鍵の前任の結果を後任へ当てない。
+  `StopSession`は終了か消失を確かめてから成功とし、失敗した停止は`stopping`に残して次の周期にやり直す。
+- `publish`の目標（`PublishGoal`: 統合先checkout・公開元OID・push先のremoteとref）は観測で1回だけ決める。
+  統合先checkoutは`atk lane integrate`の既定の統合先と同じく、登録の系統ブランチをcheckoutした作業ツリーで、分岐の検出もこの観測で働く。
+  起動前に統合先checkoutが目標のブランチと追跡先を持ち公開元OIDを含むことを照合し、担当はその作業ツリーで起動して目標のremoteとrefを入力に受け取る。
+  検収は`git ls-remote`で目標のrefが公開元OIDを含むことを確かめる。
+  1つの作業ツリーを共有する登録の複数系統でも、担当と検収が別のrefを扱わない（S5の再レビューの指摘1）。
+- CIは公開先ブランチへの`push`のrunだけを数える。
+  そのcommitのworkflow定義から、そのブランチへのpushで必ず実行されるworkflow（paths条件の無いもの）の集合を求め、集合が揃って全て成功するまで`pending`とする。
+  同じSHAの別ブランチ・別イベントのrunは成否に数えない（指摘2）。
+  GitHubのrulesetの必須checkは使わない。
+  2026年12月5日に本リポジトリのGitHubを照会すると、developにはruleset・ブランチ保護が無かった。
+  masterのrulesetの必須check（`test-linux`など）はPRのrunの名前で、masterへのpushのrunは`(non-owner)`付きの名前になるため、必須checkの集合ではpushの検収が揃わない。
+- 期限前の公開は、優先区分がurgentのWIが未公開に残り分岐していない`publish`の通知（`Item.early`）を、ESCALATEの判断（`problem.kind`が`publish_early`）へ渡す。
+  retryの時だけ同じ目標で公開を始め、abandon_laneの時は通知のidが変わる（期限に達するなど）まで尋ね直さない（指摘7）。
+  プロジェクト固有の即時公開の条件は、判断がWI本文と対象プロジェクトの規範を読んで確かめる。
+  urgentのWIが無い時は汎用の期限を待つ。
   観測の通知に始める公開の種類（`action`）を持たせ、期限に達した`publish`と、`release_check`の便・緊急便で始める。
   便と緊急便は同じ鍵で、重ねて起こさない。
   中断の要求中（`draining`）は新しい公開を始めず、動いている公開と反映が終わるまで止まらない。
@@ -226,14 +242,23 @@ S5（2026年12月5日）で実装した公開と、S4の残りの差分を記す
   CIが実行中なら2分ごとに観測し直し、60分で決まらなければ失敗とする。
   GitHub以外の公開先ではCIを照会できないので、公開先の到達だけで合格にし、その旨を記録に残す。
 - 検収に落ちた公開と、2回起動できなかった公開はESCALATEの判断へ渡す（入力の`problem.publication`）。
-  retryは同じ公開をやり直し、abandon_laneは同じ通知では起こし直さない。
+  失敗は（鍵・目標のOID・失敗した工程）ごとに`publication_failures`へ累計し、判断の入力の`attempts`はこの累計である。
+  retryは同じ公開をやり直すが、累計が2回に達した失敗はretryでも起こし直さずユーザーに尋ねる（指摘4）。
+  CIの失敗・時間切れのretryはpush済みなので担当を起こさず、検収からやり直す。
+  abandon_laneは同じ通知では起こし直さない。
   止まった公開は、通知のidが変わるか同じリポジトリへ新しい統合が入るまで起こし直さない。
 - 反映（dotfilesの`update-dotfiles`）は、合格した`publish`の後に自由本文の`delegate`の担当を起動して任せ、スケジューラーは実行しない（2026年12月5日のユーザー指定）。
   担当が所要時間・警告・失敗を観測し、異常があればAWIを起票する。
+  合格した`publish`の目標は`reflect_goals`（対象→最新の目標）に残り、反映の担当は終える前に証拠のファイル（反映先の作業ツリー、そのHEAD、稼働中の版、コマンドと終了コード）を書く。
+  スケジューラーは反映先のHEADが目標のOIDを含むことを実物で確かめ、届かなければ反映を閉じない。
+  反映中に次の公開が合格したら、今の反映の後にその目標で次の担当を起動する（指摘3）。
   リリースの合格では反映を起こさない。
   このホストは統合先の系統を追跡し、リリースは`atk lane merge-release`の取り込みを含む次の`publish`で届くためである。
-- 配布物の`plugin.json`の版が読み込み済みの版と変わったら、作用の実行を終えた区切りで同じ引数のまま`os.execv`で起動し直す。
-  新しいプロセスは環境変数`AGENT_TOOLKIT_LOOP_RESTARTED_FROM`で前の版を受け取り、`RunStarted.restarted_from`に記録して選定の停止・再開を引き継ぐ。
+- 配布物の世代（Gitの追跡下なら配布rootのtreeのOID、無ければ`plugin.json`の版と、`scripts/launch.py.lock`のハッシュ）を起動時に記録する。
+  読み込み済みの世代と変わったら、作用の実行を終えた区切りで通常のランチャー（`scripts/atk`、Windowsは`atk.cmd`）を同じ引数で`os.execv`し、ランチャーに依存環境を選び直させる（指摘5）。
+  版を上げないcheckoutの更新と依存の固定内容の変更でも起動し直す。
+  新しいプロセスは環境変数`AGENT_TOOLKIT_LOOP_RESTARTED_FROM`（JSONの`from`と`to`）を受け取り、`RunStarted.restarted_from`と`generation`に記録して選定の停止・再開を引き継ぐ。
+  読み込んだ世代が目標の`to`と違えば、その目標へは起動し直さない（無制限の起動し直しを防ぐ）。
   ロックは前のプロセスが手放すまで60秒待つ（Windowsの`execv`は新旧のプロセスが一瞬重なる）。
 - 判断の`atk run-skill`の会話（印`AGENT_TOOLKIT_LOOP_JUDGMENT`）は、振り返りの対象として記録せず、振り返りbatchの起動の契機にもしない。
   判断の結果ファイルが報告の代わりで、判断1回ごとに振り返りと報告UWIを起こす費用に見合わないためである。
@@ -244,6 +269,8 @@ S5（2026年12月5日）で実装した公開と、S4の残りの差分を記す
 
 - 容量は`capacity.next_capacity`が30分ごとに直近2時間の窓（`QcdWindow`）から決める。
   窓の外部の観測（1分の負荷平均をコア数で割った値と、`atk config usage`の観測の残りの最小）は、スケジューラーが評価の時に`CapacityObserved`として記録する。
+  負荷平均の無いWindowsは1秒間のCPU使用率で代え、どちらも取れない値と利用枠を観測していない値はNoneとして0や余裕ありと区別する（指摘6）。
+  増やす条件は「未割当の処理可能なWIがあり、今の枠が埋まっている」である。
   統合待ちは統合枠を待っている最中のレーンの待ちも数える。
 - 増減の条件と閾値は[状態機械の設計記録](design-process-loop-headless-machine.md#容量qcd)のとおりで、判定の理由と窓の値は容量の`reason`と`window`に残り、報告と選定の入力の`qcd`に出る。
   容量が増えた時は、選定の間隔を待たずに選定を起こす。
