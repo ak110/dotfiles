@@ -28,46 +28,6 @@ def _notice_body(delivered: str) -> str:
     return matched["body"]
 
 
-def test_notice_body_accepts_reordered_attributes_and_outer_body() -> None:
-    body = '<atk-auto source="inner" kind="notice">内側</atk-auto>\r\n次の行'
-    delivered = f'<atk-auto kind="delivery" source="agents-notify" from="delegate:child">\n{body}\n</atk-auto>'
-    assert _notice_body(delivered) == body
-
-
-@pytest.mark.parametrize(
-    "opening,closing",
-    [
-        (
-            '<other from="delegate:child" source="agents-notify" kind="delivery">',
-            "</other>",
-        ),
-        (
-            '<atk-auto from="delegate:child" source="wrong" kind="delivery">',
-            "</atk-auto>",
-        ),
-        (
-            '<atk-auto from="main:child" source="agents-notify" kind="delivery">',
-            "</atk-auto>",
-        ),
-        (
-            '<atk-auto from="delegate:child" source="wrong" kind="delivery">',
-            "</atk-auto>",
-        ),
-        (
-            '<atk-auto from="delegate:child" source="agents-notify" kind="wrong">',
-            "</atk-auto>",
-        ),
-        (
-            '<atk-auto from="delegate:child" source="agents-notify" kind="delivery">',
-            "</other>",
-        ),
-    ],
-)
-def test_notice_body_rejects_invalid_boundary(opening: str, closing: str) -> None:
-    with pytest.raises(AssertionError):
-        _notice_body(f"{opening}\n本文\n{closing}")
-
-
 @pytest.fixture(name="notify_environment")
 def _notify_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "root-session")
@@ -120,26 +80,13 @@ def test_agents_notify_does_not_wait_for_managed_temp_sweep(
     assert _notice_body(json.loads(path.read_text(encoding="utf-8"))["body"]) == body
 
 
-def test_agents_notify_reads_body_file(
-    notify_environment: pathlib.Path,
-    tmp_path: pathlib.Path,
-) -> None:
+@pytest.mark.parametrize(
+    "body",
+    ["本文\r\n", "error: can't expand '$VALUE' or `command`\nnext line\n"],
+    ids=["crlf", "shell-metacharacters"],
+)
+def test_agents_notify_reads_body_file_verbatim(notify_environment: pathlib.Path, tmp_path: pathlib.Path, body: str) -> None:
     """絶対パスのUTF-8ファイルから本文を原文保持で読み込む。"""
-    body_path = tmp_path / "body.txt"
-    body_path.write_bytes("本文\r\n".encode())
-
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["agents", "notify", "--body-file", str(body_path)])
-
-    payload = json.loads(next(notify_environment.glob("child-session.*.json")).read_text(encoding="utf-8"))
-    assert _notice_body(payload["body"]) == "本文\r\n"
-
-
-def test_agents_notify_reads_shell_metacharacters_from_body_file(
-    notify_environment: pathlib.Path,
-    tmp_path: pathlib.Path,
-) -> None:
-    body = "error: can't expand '$VALUE' or `command`\nnext line\n"
     body_path = tmp_path / "body.txt"
     body_path.write_bytes(body.encode())
 

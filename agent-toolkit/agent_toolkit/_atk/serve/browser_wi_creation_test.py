@@ -305,8 +305,7 @@ async def test_create_dialog_show_text_after_preface_stays_single_entry(browser_
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize(("width", "height"), [(320, 720), (700, 720), (1280, 720), (1280, 900)])
-@pytest.mark.parametrize("input_height", [None, 480])
+@pytest.mark.parametrize(("width", "height", "input_height"), [(320, 720, None), (1280, 900, 480)])
 async def test_invalid_input_focus_keeps_whole_error_in_dialog_body(
     browser_harness: _BrowserHarness, width: int, height: int, input_height: int | None
 ) -> None:

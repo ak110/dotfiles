@@ -37,19 +37,18 @@ def test_claude_commit_warning_lists_all_violations_for_variable_repository_path
         ("件名\n本文", True),
     ],
 )
-@pytest.mark.parametrize("hook_installed", [False, True])
-def test_commit_input_checks_format_without_blocking(
-    monkeypatch: pytest.MonkeyPatch, message: str, warned: bool, hook_installed: bool
+def test_codex_commit_input_checks_format_without_blocking(
+    capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, message: str, warned: bool
 ) -> None:
-    monkeypatch.setattr(pretooluse.commit_hook_environment, "commit_hook_installed", lambda **_: hook_installed)
     command = f"git commit --no-verify -m {shlex.quote(message)}"
-    payload = {"turn_id": "codex-turn", "model": "gpt-6.1-sol", "reasoning_effort": "medium"}
+    payload = {**_claude_commit_hook_payload(tmp_path, command), "turn_id": "codex-turn", "model": "gpt-6.1-sol"}
 
-    monkeypatch.setattr(pretooluse, "static_commit_body_safe", lambda *_: True)
-    decision = pretooluse._decide_bash_tool(payload, {"command": command}, "", is_codex=True)
+    assert pretooluse.main(json.dumps(payload)) == 0
 
-    assert decision.block is None
-    assert any("空行" in item for item in decision.notices) is warned
+    output = capsys.readouterr().out
+    specific = json.loads(output)["hookSpecificOutput"] if output else {}
+    assert specific.get("permissionDecision") != "deny"
+    assert ("空行" in specific.get("additionalContext", "")) is warned
 
 
 @pytest.mark.parametrize(

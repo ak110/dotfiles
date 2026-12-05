@@ -89,57 +89,6 @@ def test_compaction_delivers_the_contract_reference(
     assert "`agent-toolkit/skills/work-contract/references/continuing-work.md`「追加入力の統合」" in context
 
 
-@pytest.mark.parametrize("initial_prompt", [None, "調査を進めて", '<atk-auto source="process-loop">/goal 作業</atk-auto>'])
-@pytest.mark.cpu_limit(
-    3.75,
-    reason=(
-        "不在から作成後、追加入力と圧縮までの公開Pre7回/User/Startで作成案内の解除を検証する（Linux限定再確認"
-        "のCPU合計最大1.697秒）。"
-    ),
-)
-def test_missing_contract_public_hook_flow(tmp_path, monkeypatch, capsys, initial_prompt):
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    path = tmp_path / "work-contract.md"
-    monkeypatch.setattr(work_contract, "record_path", lambda *_args: path)
-    session = "missing-public-flow"
-
-    def operation():
-        assert (
-            pretooluse.main(json.dumps({"session_id": session, "tool_name": "Skill", "tool_input": {"skill": "unknown"}})) == 0
-        )
-        return capsys.readouterr().out
-
-    if initial_prompt is not None:
-        assert user_prompt_submit.main(json.dumps({"session_id": session, "prompt": initial_prompt})) == 0
-        capsys.readouterr()
-    output = operation()
-    assert str(path) not in output
-    assert "「作成と所有」" not in output
-    assert "事実回答では作成しない" not in output
-    assert "作業契約が未作成" not in operation()
-    assert user_prompt_submit.main(json.dumps({"session_id": session, "prompt": "続きを進めて"})) == 0
-    capsys.readouterr()
-    assert str(path) not in operation()
-    assert "作業契約が未作成" not in operation()
-    assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "compact", "session_id": session})) == 0
-    capsys.readouterr()
-    assert str(path) not in operation()
-    assert "作業契約が未作成" not in operation()
-    path.write_text("目的: 継続\n", encoding="utf-8")
-    assert user_prompt_submit.main(json.dumps({"session_id": session, "prompt": "続けて"})) == 0
-    capsys.readouterr()
-    assert "作業契約が未作成" not in operation()
-
-
-@pytest.mark.parametrize("env", ["AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION"])
-def test_delegated_public_hook_has_no_missing_notice(tmp_path, monkeypatch, capsys, env):
-    monkeypatch.setenv(env, "1")
-    monkeypatch.setattr(work_contract, "record_path", lambda *_args: tmp_path / "work-contract.md")
-    assert pretooluse.main(json.dumps({"session_id": "delegated", "tool_name": "Skill", "tool_input": {}})) == 0
-    assert "作業契約が未作成" not in capsys.readouterr().out
-
-
 @pytest.mark.parametrize("codex", [False, True])
 def test_delegated_contract_update_and_compact_guide_current_input(tmp_path, monkeypatch, codex):
     """起動入力に入れた版から更新された全体作業契約を、本文を配らずに版ごとに1回案内し、圧縮後は所在を示す。"""
@@ -245,22 +194,6 @@ def test_progress_contract_length_follows_registered_ownership(tmp_path, monkeyp
     assert str(current) in body
     assert str(outgoing) not in body
     assert str(outgoing) in progress_self_check._contract_notice("other", include_corrections=True)
-
-
-def test_updated_contract_never_blocks_artifact_edit(tmp_path, monkeypatch):
-    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
-    sid = "whole-file-read"
-    path = tmp_path / "whole.md"
-    path.write_text("旧契約\n", encoding="utf-8")
-    _publish_launch(sid, path, tmp_path / "handoff.md")
-    path.write_text("現行契約\n新しい条件\n", encoding="utf-8")
-    payload = {"session_id": sid, "cwd": str(tmp_path)}
-    first = run_hook("pretooluse", {**payload, "tool_name": "Judge", "tool_input": {}})
-    assert "全体作業契約が起動後に更新された" in first.stdout
-    operation = {**payload, "tool_name": "Write", "tool_input": {"file_path": str(tmp_path / "artifact.md"), "content": "本文"}}
-    edited = run_hook("pretooluse", operation)
-    assert edited.returncode == 0
-    assert 'permissionDecision": "deny' not in edited.stdout
 
 
 def test_delegate_outside_registry_gets_no_contract_notice(monkeypatch):

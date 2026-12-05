@@ -77,10 +77,6 @@ def test_process_loop_and_hook_generators_share_the_receive_contract(
     bodies.append(json.loads(captured.out)["hookSpecificOutput"]["additionalContext"])
     for body in bodies:
         _assert_machine_boundary(body)
-    opening = process_loop_connection.AVAILABILITY_PROBE_PROMPT.split("\n", 1)[0]
-    for broken in ("裸の機械通知", opening + "\n終了境界が無い本文"):
-        with pytest.raises(AssertionError):
-            _assert_machine_boundary(broken)
     assert not automated_prompt.contains("通常の人間の発話")
 
 

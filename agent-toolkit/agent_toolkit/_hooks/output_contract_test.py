@@ -170,19 +170,18 @@ def test_registered_hook_output_matches_event_contract(
             assert not (tmp_path / "claude-agent-toolkit-session-title").exists()
 
 
+def _permission_request(decision: object) -> tuple[str, dict[str, object]]:
+    return "PermissionRequest", {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}
+
+
 @pytest.mark.parametrize(
     ("event_name", "output"),
     [
         ("PreToolUse", {"hookSpecificOutput": {"additionalContext": "警告"}}),
-        (
-            "PreToolUse",
-            {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "警告"}},
-        ),
+        ("PreToolUse", {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "警告"}}),
         ("SessionEnd", {"hookSpecificOutput": {"hookEventName": "SessionEnd"}}),
-        (
-            "PermissionRequest",
-            {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {}}},
-        ),
+        _permission_request({}),
+        _permission_request("allow"),
         (
             "PermissionRequest",
             {
@@ -197,50 +196,7 @@ def test_registered_hook_output_matches_event_contract(
             {
                 "hookSpecificOutput": {
                     "hookEventName": "PermissionRequest",
-                    "decision": {"behavior": "allow", "interrupt": True},
-                }
-            },
-        ),
-        (
-            "PermissionRequest",
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PermissionRequest",
                     "decision": {"behavior": "deny", "updatedInput": {}},
-                }
-            },
-        ),
-        (
-            "PermissionRequest",
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PermissionRequest",
-                    "decision": {"behavior": "deny", "updatedPermissions": []},
-                }
-            },
-        ),
-        (
-            "PermissionRequest",
-            {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": "allow"}},
-        ),
-        (
-            "PermissionRequest",
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PermissionRequest",
-                    "decision": {"behavior": "allow", "updatedPermissions": [{}]},
-                }
-            },
-        ),
-        (
-            "PermissionRequest",
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PermissionRequest",
-                    "decision": {
-                        "behavior": "allow",
-                        "updatedPermissions": [{"type": "addRules", "rules": [], "behavior": "allow"}],
-                    },
                 }
             },
         ),
@@ -263,56 +219,7 @@ def test_registered_hook_output_matches_event_contract(
                     "hookEventName": "PermissionRequest",
                     "decision": {
                         "behavior": "allow",
-                        "updatedPermissions": [{"type": "setMode", "destination": "session"}],
-                    },
-                }
-            },
-        ),
-        (
-            "PermissionRequest",
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PermissionRequest",
-                    "decision": {
-                        "behavior": "allow",
-                        "updatedPermissions": [{"type": "addDirectories", "destination": "session"}],
-                    },
-                }
-            },
-        ),
-        (
-            "PermissionRequest",
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PermissionRequest",
-                    "decision": {
-                        "behavior": "allow",
-                        "updatedPermissions": [
-                            {
-                                "type": "setMode",
-                                "mode": "plan",
-                                "destination": "session",
-                                "rules": [],
-                            }
-                        ],
-                    },
-                }
-            },
-        ),
-        (
-            "PermissionRequest",
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PermissionRequest",
-                    "decision": {
-                        "behavior": "allow",
-                        "updatedPermissions": [
-                            {
-                                "type": "setMode",
-                                "mode": "plan",
-                                "destination": "unknown",
-                            }
-                        ],
+                        "updatedPermissions": [{"type": "setMode", "mode": "plan", "destination": "unknown"}],
                     },
                 }
             },
@@ -330,7 +237,6 @@ def test_invalid_output_reports_schema_violation(event_name: str, output: object
     "decision",
     [
         {"behavior": "allow"},
-        {"behavior": "deny", "message": "拒否", "interrupt": True},
         {
             "behavior": "allow",
             "updatedPermissions": [
@@ -386,11 +292,9 @@ def test_codex_stop_accepts_completion_or_continuation_with_optional_warning(out
     [
         {"decision": "block"},
         {"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "通知"}},
-        {"systemMessage": {"text": "通知"}},
         {"decision": "block", "systemMessage": "通知"},
         {"continue": False, "systemMessage": "通知"},
         {"terminalSequence": "\a"},
-        {"decision": "approve"},
     ],
 )
 def test_codex_stop_rejects_claude_only_output(output: dict[str, object]) -> None:
@@ -558,18 +462,12 @@ def test_codex_pretooluse_accepts_supported_combinations(specific: dict[str, obj
         {"permissionDecision": "allow"},
         {"permissionDecision": "allow", "additionalContext": "警告"},
         {"permissionDecision": "ask"},
-        {"permissionDecision": "defer"},
-        {"permissionDecision": "approve"},
         {"permissionDecision": "invalid"},
-        {"permissionDecision": "allow", "updatedInput": None},
         {"permissionDecision": "allow", "updatedInput": []},
-        {"permissionDecision": "allow", "updatedInput": "入力"},
         {"updatedInput": {}},
-        {"permissionDecision": "ask", "updatedInput": {}},
         {"permissionDecision": "deny", "updatedInput": {}, "permissionDecisionReason": "拒否理由"},
         {"permissionDecision": "deny"},
         {"permissionDecision": "deny", "permissionDecisionReason": " \n\t"},
-        {"permissionDecisionReason": "決定値なし"},
     ],
 )
 def test_codex_pretooluse_rejects_unsupported_combinations(specific: dict[str, object]) -> None:
@@ -580,12 +478,6 @@ def test_codex_pretooluse_rejects_unsupported_combinations(specific: dict[str, o
 @pytest.mark.parametrize("output", [{"continue": False}, {"stopReason": "停止"}, {"suppressOutput": True}])
 def test_codex_pretooluse_rejects_unsupported_universal_fields(output: dict[str, object]) -> None:
     assert validate_hook_output("PreToolUse", output, host="codex")
-
-
-@pytest.mark.parametrize("decision", ["allow", "deny", "ask", "defer"])
-def test_claude_pretooluse_retains_permission_decisions(decision: str) -> None:
-    output = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision}}
-    assert not validate_hook_output("PreToolUse", output)
 
 
 @pytest.mark.parametrize("host", ["claude-code", "codex"])

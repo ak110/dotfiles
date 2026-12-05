@@ -50,24 +50,9 @@
     "親が待機へ入ると上限内へ戻る": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/agents_wait.py": {
-    "上限はMCPの`wait`と同じ保持期間とホストの判定から導出する。CLIはMCPのツール呼び出しを経由しないため、": 1,
-    "中断と解決して解放した待機対象を、終了診断への参照とともに診断本文の一部へ変換する。": 1,
-    "古いhookが祖先の名前空間へ登録した対象は、本来の書込主体の通知を回収する権限を与えない。": 1,
-    "委譲元がメイン会話かサブエージェントかを判定できないため、MCPと同じくmainのbucketを用いる。": 1,
-    "委譲元のサーバーが替わると、終了時の結果は旧ルートに残る。回収するまで待機対象を解放しない。": 1,
-    "委譲先が失敗または中断で終了した結果へ、受領した主体の次の操作を加える。": 1,
-    "委譲先セッションでもMCPクライアントの上限に由来する短縮を適用しない（`get_cli_wait_timeout`）。": 1,
     "待機中の対象不在は、全対象の登録簿が終了を示す場合だけ確定する。": 1,
-    "待機対象の不在を理由とする終了の理由を返す。": 1,
-    "排他の取得と結果の回収は同じ一回の待機期限を消費する。": 1,
-    "書込に失敗した場合は配送前に終え、run別の退避物と待機対象の登録を残して次の待機で再配送する。": 1,
-    "未終了の待機応答へ最後の活動からの経過を加える。 対象を1件も解決できない場合は`session_id`を省き、`status`だけを返す。": 1,
     "次の操作の文面。待機の結果を受け取った主体が、再待機・調査・巻き取りのどれへ進むかを応答だけで決められるようにする。": 1,
-    "状態ファイルのsession一覧が持つ起動時の`label`を、未終了の待機応答へ加える。": 1,
-    "状態投影の消失と登録簿の不在は待機開始後にsessionを喪失した根拠にならないため、その場合は待機上限まで待つ。": 1,
-    "現行の待機対象と由来を返し、解釈不能な入力は理由・終了コード・次の操作の診断へ変換する。 登録簿が中断と解決したため解放した待機対象は、`interrupted_sessions`へ診断参照とともに加える。": 1,
-    "登録簿が中断を示す待機対象の識別子・turn・理由・診断参照を返す。中断でなければ`None`を返す。": 1,
-    "自身が保持するsessionから、1回の巡回で回収できた終了時の結果と通知を全件返す。 回収できたものは1件1行のJSON Linesで標準出力へ書く。1件ずつ返す形では、未回収の終了時の結果が 残っている間は委譲元がその結果を消化する回数だけ起動を繰り返さないと、稼働中のsessionへ到達できない。 回収の途中で終了時の結果の読取に失敗した場合は、同じ巡回で回収済みの本文を先に配送してから終わる。 回収は結果ファイルと通知ファイルの削除を伴うため、その失敗を理由に配送を取りやめると回収済みの本文が失われる。 読取の失敗は次の起動でも同じ状態で現れるため、その回の診断を1回遅らせても失われない。 対象は、自身の書込主体の状態ファイルへ載るsessionと、終了時の結果ファイルが残るsessionの 双方とする。後者を含めるのは、保持期限で一覧から外れたsessionの結果本文も回収するためである。 対象集合は最初の待機の発行時点で登録簿へ保存し、再発行時も同じ集合を引き継ぐ。 待機中に開始または再稼働したsessionも、巡回ごとに取得して対象へ追加する。 状態ファイルはsession状態の投影であり、そこに対象が無いことからsessionの喪失を判定できない。 終了時の結果と通知が無い場合は、投影が消失しても待機上限まで未終了として扱う。 待機対象の登録も、`starting`を含む保持中sessionも0件の場合は、待機しても回収対象が生じないため、 両方の不在を理由として標準エラーへ書き、即座に非0で終わる。 待機中に全対象が登録簿で終了を示したまま結果も状態も残さなくなった場合も、回収途中の退避物が無ければ同じ理由で終わる。": 1
+    "状態投影の消失と登録簿の不在は待機開始後にsessionを喪失した根拠にならないため、その場合は待機上限まで待つ。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/agents_wait_activity_test.py": {
     "停滞候補の診断後も待機を続け、次の周回で終了時の結果を回収する。": 1,
@@ -142,17 +127,11 @@
     "認証やモデル呼び出しを行わない版数照会に、APIキーを渡さない。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/antigravity_test.py": {
-    "Antigravity CLI backendのコマンド構築とstream-jsonの消費を検証する。": 1,
-    "CLIが未導入の起動失敗を委譲先CLIの失敗として送出し、導入と認証の確認へ分類されるようにする。": 1,
-    "`result`イベントの状態を終了状態へ対応付け、本文の無い完了は失敗として扱う。": 1,
     "この試験は生存するCLIの識別を要求するため、workerでの照会と保存が終わるまで子を保持する。": 1,
     "イベントログの書込失敗を警告し、resultの終了処理を続ける。": 1,
     "他の_FAKE_AGY利用試験はイベント・本文・子環境が対象で、終了後のCLI識別を要求しない。": 1,
-    "可用性失敗の前に届く種別は出力に数えず、本文キーの無い`agent_response`で待機側へ通知する。": 1,
     "孫待機の結果は公開を保留し、完了通知の継続を同じ会話へ配送できる。 子IDを追跡集合へ直接設定し、集合が既にある場合の保留分岐だけを確かめる。Antigravityのイベント処理は 子の起動結果を集合へ登録しないため、本試験は公開起動から自動再開へ到達する能力の根拠にならない。 結果の回収は、起動時に案内する`atk agents wait`が担う。": 1,
-    "記録の追記とその行の処理は同じ同期区間で行われるため、4行目の出現は3件の`step_update`を処理し終えたことを示す。": 1,
-    "起動と再開へ、ホスト規範の現行本文、公開待機の指示、保持CLIの位置を配送する。 Antigravityのイベント処理は子の起動結果を追跡集合へ登録しないため、自動再開の保証は配送しない。": 1,
-    "通常委譲の本文先頭に、言語条件を含む委譲先の通知と起動の本文が届く。 Antigravityはプロジェクト規範を読み込まないため、起動の本文に無いと委譲先へ言語の定めが届かない。 言語条件の文言は原本（`agent-toolkit:delegate/references/subagent.md`「委譲を受けた担当であることの通知」）が持つため、節の到達で確かめる。": 1
+    "起動と再開へ、ホスト規範の現行本文、公開待機の指示、保持CLIの位置を配送する。 Antigravityのイベント処理は子の起動結果を追跡集合へ登録しないため、自動再開の保証は配送しない。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/antigravity_user_rules_test.py": {
     "ユーザー規範の読取失敗が診断と復旧手順を持ち、turnの結果を保つことを確かめる。": 1
@@ -278,8 +257,6 @@
     "診断ログの名前がsession識別子を持つ形へ改名し、確定後の絶対パスを返す。 委譲先CLIが対象ファイルを開いたまま改名する。改名できない実行環境では元の名前を保ち、 session識別子との対応は終了時の結果の`debugFile`から解決する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/claude_diagnostics_test.py": {
-    "API失敗の再試行はモデル活動に数えず、正常メッセージで失敗記録が消える。": 1,
-    "API失敗の合成メッセージではモデル出力を観測済みにせず、通常のassistantメッセージで観測済みにする。": 1,
     "Codexだけを使う場合はClaude Agent SDKを読み込まない。": 1,
     "claudeのdiagnosticsの契約を検証する。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
@@ -319,15 +296,10 @@
   "agent-toolkit/agent_toolkit/_agents_server/claude_options_test.py": {
     "Claude Agent SDKへ自前の基本指示と設定読込元、解決した所有セッションを渡す。": 1,
     "Claude SDK optionsへ保存済みsession IDをresumeとして渡す。": 1,
-    "Claudeのシェル実行起動は探索と同じ軽量条件を共有し、実行用toolと指示を選ぶ。": 1,
-    "Claude探索起動はユーザー設定のhookを読み、探索用toolと指示を明示する。 所有セッションを解決できない環境ではそのキーを設定しない。": 1,
-    "Claude軽量書込は汎用コマンドを許可せず、固定プロンプトと編集toolだけを使う。": 1,
     "Codexだけを使う場合はClaude Agent SDKを読み込まない。": 1,
     "SDKへ届くCLI案内とPATHが同じ配布物を選び、呼び出し元の環境と所有者を保つ。 SDKの外部モデルは代替し、実ラッパーとscripts/launch.pyを経た準備済みPythonで引数・環境と終了コードを観測する。 依存導入とWindowsラッパーの実行は、この試験の観測範囲に含めない。": 1,
     "claudeのoptionsの契約を検証する。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "全起動区分でユーザー設定のplugin hookを読み、軽量起動の道具を限定し、部分出力を受け取る。 部分出力を受け取らないと、`start`の可用性待機を打ち切るAPIの応答開始が届かない。": 1,
-    "起動区分によらずbypass系以外の権限モードで起動する。 bypass系の受信側はセッション間メッセージを保留するため、起動したセッションが初期化を完了できない。": 1
+    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/claude_plugin_reload_backend_test.py": {
     "2.1.319で観測した同期2項目の形と、別の対象外形態を混在させる。": 1,
@@ -378,7 +350,6 @@
     "2026-11-05にCLI 2.1.318 / SDK 0.2.177のinitialize→reload_pluginsで取得した応答を最小化。": 1,
     "2026-11-07のCLI 2.1.319の`claude plugin list --json`で、typescript-lsp@claude-plugins-officialの導入先は": 1,
     "CLI 2.1.319の`claude plugin list --json`と同じく、一時ファイルを作成・改名・削除する。": 1,
-    "Claude Codeは同名の手元導入に隠されたsynced項目をinstallPath空文字で返す。": 1,
     "Claude plugin list --jsonの既存標本（plugin_roots_test.py）と同じ公開項目を使う。": 1,
     "LICENSEとREADME.mdだけを持ち、`.claude-plugin/plugin.json`を持たなかった。": 1,
     "SDKの制御境界と監視資源の終了を直接検証する。": 1,
@@ -476,8 +447,7 @@
     "初期化の完了後の失敗は、原因の特定に要する診断を終了時の結果へ添える。": 1,
     "応答開始以外の部分出力とAPI失敗のメッセージでは、可用性待機を上限まで続ける。": 1,
     "旧poll期限を過ぎてもstreamを維持し、解放後の結果を返す。": 1,
-    "登録簿の記録は、所有プロセスとSDKの転送が起動したClaude CLIの識別を持つ。": 1,
-    "空の後続本文と失敗結果は最後の非空assistant本文を失わない。": 1
+    "登録簿の記録は、所有プロセスとSDKの転送が起動したClaude CLIの識別を持つ。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/claude_turns.py": {
     "Claudeのturn結果と継続コマンドの処理。": 1,
@@ -518,7 +488,6 @@
     "標準エラーの先頭を有界に読み、伏せてから従来の読取上限と同じ`_STDERR_LIMIT_CHARS`バイトに抜粋する。 伏せると短くなるため上限の倍まで読む。EOFに届かずに倍の上限に達した時だけ、途中までになった末尾の行を共通の抜粋が除く。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/cli_turn_test.py": {
-    "OpenCodeの入力補足記録を保持し、CLIが出力した3イベントの全fieldを比較する。": 1,
     "initの後の記録処理が失敗しても、開始は初期化の上限まで待たずに原因を持つ失敗のsessionを返す。": 1,
     "共通のturnの試験では製品の認証ゲートでなく、各試験の子コマンドを使う。": 1,
     "既存sessionの次のturnのCLIを起動できなければ、送信を失敗として返し、前のturnの結果とturn番号を保つ。 作業ディレクトリの削除後の追送で、届いていない指示を開始済みと報告しないことを確かめる。": 1
@@ -621,7 +590,6 @@
     "Codexのnotificationsを検証する。": 1,
     "backendの内部境界を直接検証する。": 1,
     "codex-cli 0.162.1 generate-json-schemaのThreadTokenUsageUpdatedNotification。": 1,
-    "reader異常は失敗した接続を所有するactive sessionだけをfailedへ遷移し、別の接続のsessionを変えない。": 1,
     "stopの失敗は空の構造化結果が付いていても解放の観測に使わない。": 1,
     "共有一覧に他engineと保留中Claudeがあっても、Codex接続の失敗はCodexだけを変更する。": 1,
     "再開した子が残る親の完了・失敗・中断をshowで保留し、子の終了後の再開結果をwaitへ公開する。": 1,
@@ -650,14 +618,12 @@
     "Codexのplugin_root_mcpを検証する。": 1,
     "backendの内部境界を直接検証する。": 1,
     "待機がaliveとして返したidentityも、判定時に終了済みなら残存として扱わない。": 1,
-    "生存を続ける所有identityは失敗とし、上限値・PID・状態を診断へ残す。": 1,
     "配布元と保持先の2環境のcold導入に、実MCP操作の予算を加える。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex_plugin_root_test.py": {
     "Codexのplugin_rootを検証する。": 1,
     "backendの内部境界を直接検証する。": 1,
-    "同namespaceの旧MCPが生存する場合も、失敗物を回収して次の解決で完成した実体を使用する。": 1,
-    "複製に失敗しても例外を伝播させず、解決したrootで委譲の起動を成立させる。": 1
+    "同namespaceの旧MCPが生存する場合も、失敗物を回収して次の解決で完成した実体を使用する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex_protocol.py": {
     "App Serverとの通信または要求検証に失敗した。": 1,
@@ -677,8 +643,7 @@
     "RPC拒否を実監視から継続し、各API候補を一度だけ試して安全な終了を回収する。": 1,
     "上限失敗が孫の保留を解除せず、移行後の次turnも追跡を維持する。": 1,
     "公開startとwaitが内部失敗を返さず、監視後の最終結果だけを回収する。": 1,
-    "公開結果とRPCの内部状態を比較する。": 1,
-    "構造化された失敗情報から有限回の継続を判定し、追加の接続先情報は公開結果へ入れない。": 1
+    "公開結果とRPCの内部状態を比較する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex_provider_resume_test.py": {
     "Codex接続先のresumeを検証する。": 1,
@@ -775,14 +740,11 @@
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex_rpc_test.py": {
     "Codexのrpcを検証する。": 1,
-    "Codex子プロセスの起動、initialize応答および終了を親loggerへ記録する。": 1,
     "backendの内部境界を直接検証する。": 1,
     "停止を確認できない場合も、要求の待機を解き、失敗通知と同じ理由を返す。": 1,
-    "出力を読めなくなった接続は、App Serverを終了させてから失敗を報告する。": 1,
     "別の呼出元のcloseと読取の失敗が重なっても、closeは停止の待ち時間上限まで止まらず、失敗は1回報告される。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex_sandbox_integration_test.py": {
-    "xdistのworkerでは`numprocesses`が渡らないため、xdistがworkerへ設定するworker数を優先する。": 1,
     "モデルを呼ばず、実thread開始とcommand/execで得た本文を入力資料と比べる。 保存済みthreadの再開は実turnの履歴を使うagents_server_live_test.pyの test_live_explore_common_investigationで検収する。 開始・再開への設定配送の両経路はcodex_test.pyで検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex_start.py": {
@@ -803,9 +765,6 @@
     "App Serverの生成後に外側の環境が変わっても、実際の配送元は起動時のsnapshotである。": 1,
     "Codexのenv_varsとenvの解決順をstdio子の環境へ射影する。実CodexのMCP起動は別の受入観測で検収する。": 1,
     "Codexのthread_configを検証する。": 1,
-    "Codexのシェル実行起動は探索と同じthread条件で開始し、指示だけを実行専用へ替える。": 1,
-    "Codexの再開は`mode`に応じた委譲先宣言をthread/resumeへ渡す。": 1,
-    "Codex開始時の承認・sandbox固定値と公開射影を検証する。": 1,
     "`~/.claude/rules/`配下の規範ファイルを委譲先の指示へ連結し、全体指示ファイルが埋め込むものだけを除く。 連結しないとCodexの委譲先はClaudeの委譲先が受け取るホスト固有の制約を知らずに操作し、 埋め込み済みの本文を重ねると指示が重複する。起動時に読んだ値を使い回すと、ユーザーの編集が再開へ反映されない。": 1,
     "backendの内部境界を直接検証する。": 1
   },
@@ -1058,13 +1017,11 @@
   "agent-toolkit/agent_toolkit/_agents_server/launch_requests_test.py": {
     "`_agents_server/launch_requests.py`の振る舞いを検証する。": 1,
     "startは`<役割名>.subagent.md`の必須入力が欠けた委譲プロンプトをbackendへ渡さない。": 1,
-    "この役割の必須項目は記録先だけなので、自動補完も失敗した拒否を観測する。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
     "入力説明の節が実際に欠けた親契約。元の拒否と説明解決失敗を区別して返す。": 1,
     "公開startの入力拒否から同じ版の説明節へ到達でき、解決失敗でも元の不備を保つ。": 1,
     "宣言外の入力名を渡した`start`は委譲先を起動せず、宣言外の項目名と受理する項目名の一覧を返す。 受理すると、`<役割名>.subagent.md`が定める手順を委譲元が委譲プロンプトへ書き足して起動できてしまう。": 1,
     "役割名はサーバー自身のplugin rootの役割文書の置き場所にある`<役割名>.subagent.md`へ解決し、絶対パスと同じ起動になる。 役割名を受理しないと、委譲元はplugin rootを探してから起動する必要がある。 委譲プロンプトの1行目の出所が別のrootを指すと、委譲元と委譲先が別の版の文書を使う。": 1,
-    "待機と再開の方針はサーバーが伝えるため、委譲元が渡す`待機表明の例外`は宣言外の入力として拒否する。": 1,
     "起動時版を固定し、資源更新後の検査失敗と本来の入力不備を公開startから区別する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/launcher_record_evidence_test.py": {
@@ -1545,10 +1502,8 @@
     "テストでは共通監視と所有移管の内部境界を直接検証する。": 1,
     "公開・解放・中断追記・掃引の更新時点が別OSプロセスとの排他区間にある。": 1,
     "同じ掃引の各回収失敗で対象、例外、次操作、報告先と原本保持を確認する。": 1,
-    "子が報告したファイル到達不能を、排他保持中のFalseと区別する。": 1,
     "所有移管と入れ子待機が同じ登録簿の世代を観測することを検証する。": 1,
     "旧managerの保持期限callbackは、資源解放中に再開した新ownerの登録を保持する。": 1,
-    "準備通知前の子の終了をロック取得不能として扱わない。": 1,
     "登録簿の排他取得に失敗しても原本を保持し、確認操作と報告先を通知する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/resource_snapshot.py": {
@@ -1578,7 +1533,6 @@
     "backendが結果を確定する処理を直接検証し、外部CLIの起動を避ける。": 1,
     "共通契約の先頭状態行を持つ返却を、本文と終了状態を保って公開する。": 1,
     "同じsessionへ1回だけ継続し、成功後の最終結果と配送失敗時の本文を保持する。": 1,
-    "固定行のない返却は1回保留し、再発時に本文を保った失敗にする。": 1,
     "孫session待機が併存しても、形式回復へ渡す結果を旧本文で上書きしない。": 1,
     "役割taskは状態行・役割固有の固定行・待機・区分付きの続行不能だけを完了として公開する。": 1,
     "正常結果と待機はそのまま、不足申告は一度再確認して公開する。": 1,
@@ -1680,7 +1634,6 @@
   },
   "agent-toolkit/agent_toolkit/_agents_server/service.py": {
     "service内の協調役として、既存MCP定義とManagerの内部状態を一体で管理する。": 1,
-    "uv等の中間親を越え、認証した転送側の祖先CLIだけを所有主体として観測する。": 1,
     "共有起動の診断をsupervisorへ結び付ける。会話や認証の環境は診断へ渡さない。": 1,
     "内部起動の状態領域・世代だけを受け取り、設定や認証値を保存しない。": 1,
     "委譲先のSDKとApp Serverは本プロセスの環境を継承し、キーの削除を表現できない。": 1,
@@ -1820,8 +1773,6 @@
     "会話の保存が保持期限をまたいで失敗しても、次の世代に再開情報を移して退役する。": 1,
     "会話を持たない旧世代は、確定が一時的な通信の失敗で届かなくても、遅れて届いても退役し、公開は成功する。 公開元は常駐するため、確定か公開元の終了だけを待つ旧世代は、確定を1回失うと残り続ける。 Windowsのファイルロックは競合時に1秒待ってから取り直すため、受付の公開から確定の送信までが1秒を超えることがある。 2026-11-20、版の更新直後の起動確認で、確定より先に退出した旧世代のために新世代の公開が`EOFError`で失敗した。": 1,
     "保存またはClaudeの取り込み用設定の組み立てが、会話本体の解放をまたいで1回失敗する世代。": 1,
-    "候補が受付先を公開した後、応答を返す前に終了しても、生存する世代へ受付を戻してから失敗を返す。": 1,
-    "旧世代が最初の確定を受理して応答だけが遅れても、公開元は10秒で期限切れを返し、直後の公開を通す。": 1,
     "旧世代の会話の状態表示と結果の保存も、終了した受付先へ転送して失敗させない。": 1,
     "旧世代の会話の登録更新を、終了した受付先へ転送して失敗させず、生存する旧世代が保存する。 2026-11-18、Windowsの更新後処理が公開した新世代が起動確認の終了とともに終了し、 旧世代の会話の状態保存が終了した受付先への接続で`FileNotFoundError`になった。": 1,
     "準備が受付済みの新turnの回収を待つ間に、公開元が終了するか確定を通知しても、準備の後で保存と新しいturnを再開する。 準備は新turnを回収してから状態保存と登録簿の更新を静止する。それより先に静止を解くと、後から掛かる静止を解く主体が残らない。 確定は、公開元の準備の要求が待機上限に達して失敗した場合にも届く。": 1,
@@ -1980,7 +1931,6 @@
   },
   "agent-toolkit/agent_toolkit/_agents_server/shared_sweep.py": {
     "7日を超えて更新されていない共有状態を個別失敗で停止せず回収する。 起動単位の終了診断は、登録簿と終了時の結果の掃引の後に残る参照元が指すものを保持する。": 1,
-    "CLIの回収途中・未配送runと、解釈不能な回復記録を期限掃引から保護する。": 1,
     "ディレクトリ直下の期限切れファイルを個別失敗で停止せず削除する。`keep`が真を返すファイルは保持する。": 1,
     "共有状態ディレクトリから、保持期限を過ぎたルート、session登録簿、コンパクションの計測記録と起動単位の終了診断を除く掃引。": 1,
     "参照先のrootを失った会話のルート索引を回収する。読めない索引は残す。 rootの回収と同じ掃引で行い、ツール呼び出しごとの索引の書込では全索引を読まない。": 1,
@@ -1988,8 +1938,7 @@
   },
   "agent-toolkit/agent_toolkit/_agents_server/shared_sweep_test.py": {
     "共有状態の掃引が、解放要求の一時記録と起動単位の終了診断を既存の保持期限と参照に従って回収することを確かめる。": 1,
-    "参照元の登録簿と結果が期限で回収された後は、参照を失った診断も回収する。": 1,
-    "未回収と不正記録は保持し、配送済みrunと正常な参照だけなら期限回収する。": 1
+    "参照元の登録簿と結果が期限で回収された後は、参照を失った診断も回収する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/startup_documents_test.py": {
     "Claude Codeの導入一覧から選んだ導入先に資料が欠けていれば、同じscopeの導入を修復する操作を示して失敗する。": 1,
@@ -2121,17 +2070,12 @@
   "agent-toolkit/agent_toolkit/_agents_server/tool_descriptions_test.py": {
     "Claude Codeが初期送信で切り詰める4,096文字に説明を収め、全引数へ説明を付けて単体で呼び出せるようにする。 初期送信の上限内なら、ツール検索で後から読む説明の上限16,384文字も満たす。 出典はClaude Codeのv2.1.295（検索後16,384文字）とv2.1.296（初期送信とinstructions4,096文字）のリリースノート。": 1,
     "`_agents_server/tool_descriptions.py`の振る舞いを検証する。": 1,
-    "`tools/list`の応答が全ツールの表示名と、副作用の性質を示す注釈をホストへ渡す。 期待値はMCP仕様2025-11-25の`ToolAnnotations`の定義と各ツールの副作用から決めた。 Claude Code 2.1.312は`readOnlyHint`が真のツールを、実行済みの可能性がある接続断の後にも再試行する。 読み取り専用でないツールで`destructiveHint`を省略すると仕様上は真として扱うため、追加だけを行うツールには偽を明示する。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
     "公開操作の省略時に実装が使う待機予算が、schemaと説明の秒数に一致する。": 1,
     "期限の減算だけを固定し、実際のロック待ちと取消・公開エラーへの変換は動かす。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/tool_names.py": {
     "共通のMCPツール名・modeの契約を、従来のimport先で再公開する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/tool_schemas_test.py": {
-    "ツール名、引数名、型、省略時の値、必須、返却の形と注釈は呼出元との契約であり、説明文の改訂で変えない。": 1,
-    "説明文を入出力の決まりだけに限定する前の`tools/list`から、`description`と`title`を除いて取り出した値。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/turn_state.py": {
     "turnの終了段階。対話入力の失敗後も、実行中turnの終了観測を待つ場合を区別する。": 1,
@@ -2222,7 +2166,6 @@
   },
   "agent-toolkit/agent_toolkit/_agents_server/work_contract_test.py": {
     "本番は委譲先へ全体作業契約の手順書を、役割のplugin rootからのこの相対パスで示す（`launch_requests.handoff_notice`）。": 1,
-    "自由本文の軽量起動と引き継ぎ起動は全体作業契約の明示入力を起動前に拒否する。": 1,
     "軽量な役割指定taskは全体契約の確認と専用記録・資料の配送を経由しない。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/agents_exit_session.py": {
@@ -2241,8 +2184,7 @@
     "Function hooksの読込目印が現在のセッションにあるClaude Codeでは、停止シグナルを送らずターン後の終了を要求する。": 1,
     "atk agents-exit-sessionが対象CLIを識別して安全に停止することを検証する。": 1,
     "ネイティブ導入の実体が版数名でも、argv[0]からClaude Code本体を識別する。": 1,
-    "受渡しを含む現行会話の記録を保持し、期限切れとclear対象だけを回収する。": 1,
-    "目印かIDを欠くClaude Codeには従来のSIGTERMを送る。": 1
+    "受渡しを含む現行会話の記録を保持し、期限切れとclear対象だけを回収する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/agy_launch_test.py": {
     "agyの公開CLI契約（実機agy --help）へ、各ランチャーの入力を接続する。": 1
@@ -2259,10 +2201,7 @@
   },
   "agent-toolkit/agent_toolkit/_atk/check_dash_test.py": {
     "agent-toolkit/agent_toolkit/_atk/check_dash.py のテスト。 禁止されたダッシュ文字を検出するスクリプトをfork-server経由（フォールバック時はsubprocess）で起動し、 違反検出・除外・出力形式・ディレクトリ再帰・拡張子フィルタを検証する。": 1,
-    "別のCommonMarkインラインブロックにある閉じ列と対応付けない。": 1,
-    "正常な対象と未読取の対象を同時に指定した場合は、バッチ全体の未完了を終了コードで伝える。": 1,
-    "正当なコードスパンとコードブロック内の禁止文字は除外する。": 1,
-    "閉じ候補行が情報文字列を伴う場合は閉じフェンスと認識せず、フェンス内側のまま扱う。 開始フェンスと同種・同長以上のマーカーでも、末尾に情報文字列（`text`等）が 付いている行はMarkdown仕様上の閉じフェンスではない。閉じ判定を誤ると、 本来フェンス内側にある禁止文字を誤って地の文として検出してしまう。": 1
+    "正常な対象と未読取の対象を同時に指定した場合は、バッチ全体の未完了を終了コードで伝える。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/claude_connection.py": {
     "API接続のenvファイルが値を持つ必要がある、認証または接続方式の変数。": 1,
@@ -2412,10 +2351,7 @@
     "記録は診断の補助であり、書けないことでロックの取得を失敗させない。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/git_sync_property_test.py": {
-    "Git同期の分岐判定と回復操作を独立モデルと比較する。": 1,
     "固定の操作列で分岐・保留・再試行を通し、以後の順序は生成値から選ぶ。": 1,
-    "既知事例: rebase中間状態は新しい同期操作で正常化しない。": 1,
-    "祖先関係、tree一致、dirtyと冗長分岐から安全な回復操作だけを選ぶ。": 1,
     "競合で止まったrebase中間状態では、pullとpushがRebaseInProgressErrorを送出してHEADと作業ツリーを変えない。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/git_sync_recovery_test.py": {
@@ -2789,7 +2725,6 @@
     "plans checkoutの契約を検証する。": 1,
     "remoteだけが新しい場合も同期後の保存元を取得する。": 1,
     "保存済みバンドルをbytes保持で`~/.claude/plans`へ取得し、取得時点を記録する。": 1,
-    "取得後にremoteで更新された同一ファイルと付属ファイルの追加を同期してから拒否する。": 1,
     "取得後の保存側の変更とファイル追加を競合として扱い、双方を変更せずに拒否する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/plans_ci_review_test.py": {
@@ -2916,7 +2851,6 @@
     "`atk review-table`のロックは状態ディレクトリ配下の`locks/`に作成され、`~/.claude`配下には作成されない。": 1,
     "review tableの契約を検証する。": 1,
     "ロックパスは同じ表へ同じ値を返し、別の表とは共有しない。": 1,
-    "初期化の排他も、表と同じディレクトリへロックを残さない。": 1,
     "対応内容と対応不要理由の同時指定を拒否する。": 1,
     "行追加の排他は、ロック格納先へロックを置く。": 1
   },
@@ -3177,7 +3111,6 @@
     "pytestがテストの引数名で参照するfixtureを、このモジュールへ登録する。": 1,
     "コピーの失敗だけを確かめるため、共有の入力にある図を除き、外部CDNの読込を待たずに描画を終える。": 1,
     "一覧表示後に削除された計画ファイルを選ぶと、再試行を求めず移動または削除済みを示して一覧を更新する。 広い画面は一覧の表示後に先頭の計画を自動で開き、本文を取得する。 この取得が削除より後にサーバーへ届くと404から一覧が取り直され、選ぶ項目がDOMから外れる。 負荷の高いCIで起きるこの到着順を、本文の応答の遅延で再現しても成功することを確かめる。": 1,
-    "初期表示の選択は接続確立時の再同期に置き換わることがあるため、表示の確定後に別の計画を選び直して測る。": 1,
     "本文・パスのコピー成功と失敗の表示で、ボタン幅と隣接操作の位置が変わらない。": 1,
     "自動で開いた先頭の計画の本文表示を待ち、本文の取得と削除を競合させない。": 1,
     "見出しは図の描画より先に現れる。初期描画の完了後にコピーして失敗表示を検証する。": 1,
@@ -3274,9 +3207,6 @@
   },
   "agent-toolkit/agent_toolkit/_atk/serve/cli_mutations_test.py": {
     "`target_repo`キーが存在しても値が`null`の場合は必須検証を回避できず400になる。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/serve/cli_synchronization_test.py": {
-    "取り消しと同時に起動した旧タイマーが発火した状況を再現する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/serve/cli_ui_detail_test.py": {
     "一覧の反映後に詳細の取得が失敗しても、古い削除確認を閉じて詳細のダイアログへ復旧手順を示す。": 1,
@@ -4178,8 +4108,7 @@
     "一致する18行を反映内容と完成条件へ分けて置き、対象外の節にも同じ言い回しを置いた原稿。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/add_metadata_test.py": {
-    "位置引数と本文ファイルのCRLFをLFで保存し、保存本文との一致を報告する。": 1,
-    "投入後の表示情報を排他ロック内で再読込する。": 1
+    "位置引数と本文ファイルのCRLFをLFで保存し、保存本文との一致を報告する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/add_openings_test.py": {
     "一時保存不能は失敗し、修復後には新しい抽出を取得できる。": 1
@@ -4210,7 +4139,6 @@
     "REPO_PATHと本文ファイルの間にオプションを配置する旧形式でも互換動作する。": 1,
     "REPO_PATH省略時、対象リポジトリはカレントディレクトリのgit worktreeから解決される。": 1,
     "`atk wi add`のREPO_PATH位置引数廃止に伴うCLI事前変換層の検証。": 1,
-    "remote同期失敗時、エディターで確定済みの本文がstderrへ再表示されたうえで終了コード1になる。": 1,
     "エディター確定後のHEAD取得失敗時に本文を標準エラーへ再表示する。": 1,
     "ローカルworktreeのHEAD取得失敗または不正OIDをexit 2で拒否する。": 1,
     "原稿確定後に同期したremote本文と新規原稿を、ともにremoteへ保存する。": 1,
@@ -4255,15 +4183,12 @@
   "agent-toolkit/agent_toolkit/_atk/wi/alerts_test.py": {
     "CI状態の取得失敗は待機を止めずに警告を出力する。": 1,
     "GitLab Pipelines API / GitHub branches APIの公開フィールドを使い、古い失敗実行だけが残る応答を検証する。": 1,
-    "`alert_keys`未指定・カンマ区切り複数・空文字列の各書式を公開関数経由で検証する。 `_parse_alert_keys`はモジュール非公開のため、フロントマターを持つAWIファイルを 実際に配置して`existing_alert_keys`経由で検証する （`agent-basics:testing-standards/references/testing-design.md`「private関数の直接テスト禁止」節に従う）。": 1,
     "glab 1.122.0のconfig --helpにあるホスト別api_host/api_protocol/tokenと": 1,
     "https://docs.gitlab.com/api/pipelines/ 、jobs/ の応答を使う。": 1,
-    "ワークフローごとに直近の完了runだけを確認し、失敗している場合だけアラート候補を返す。": 1,
     "公開された収集コマンドが不正UTF-8 stdoutを原因付き収集エラーとして警告する。": 1,
     "公開された収集コマンドが非ASCIIのUTF-8 JSON bytesをアラートへ変換する。": 1,
     "公開された収集コマンドが非UTF-8診断bytesを警告へ残す。": 1,
     "単発CLIは対象を解決し、CI失敗を保存して終了する。": 1,
-    "同じワークフローの`push`の成功が後にあっても、`schedule`の直近完了runの失敗をアラート候補として返す。 `event`は`alerts._run_gh_run_list`が`gh run list --json`で取得する公開フィールドである。": 1,
     "失敗候補が無い通常の監視回はHEAD APIを呼ばない。": 1,
     "実Git対象と保存領域を作成し、private-notesの外部同期だけを隔離する。": 1,
     "実glabでbaseline・待機・通知・失敗ログを取得し、ホスト別API設定と認証を確かめる。": 1,
@@ -4418,23 +4343,18 @@
   "agent-toolkit/agent_toolkit/_atk/wi/frontmatter_test.py": {
     "UTF-8のCRLFと単独CRをLFへ正規化する。": 1,
     "parse_frontmatterの契約テスト。": 1,
-    "テキストモードを使わず、CRLFをLFのbytesで保存する。": 1,
     "先頭のBOMはfrontmatterの解析でだけ除き、本文中のBOM文字と、名前を指定した読取・保存で扱う原文は保持する。": 1,
-    "公開CLIの投入・編集・表示が先頭BOMの有無で同じ管理情報と本文を扱う。": 1,
-    "型付きの値を使うキーが無い項目は1回だけ解析し、`important`を持つ項目はbool型を保つ。 純Python実装のPyYAMLでは解析1回が一覧・同期の全件走査の所要の大半を占めるためである。": 1
+    "公開CLIの投入・編集・表示が先頭BOMの有無で同じ管理情報と本文を扱う。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/grep.py": {
     "grepサブコマンド: 本文全体（frontmatterを含む）を検索し、該当行または一致した項目を列挙する。 出力形式を指定しない場合は該当行の`<ファイル名>:<行番号>:<該当行>`形式（git grep準拠の出力形式）で、 行番号はファイル先頭から1始まり。`--count`は一致した項目ごとに`<ファイル名>:<一致行数>`、 `--files-with-matches`は一致した項目のファイル名、`--summary-only`は一致した項目ごとに `atk wi list --summary-only`と同じ`filename`・`summary`に一致行数`match_count`と状態`state`を加え、 1件1行のJSON Linesを書く。 3つの形式は行の列挙と同じ走査で項目を選び、項目の選択と行単位の一致判定を形式ごとに分けない。 `--type`・`--state`・`--answered`・`--source`・`--target-repo`は `list`サブコマンドと同じ選択肢と、省略時に使う値を採用する。パターンはPythonの正規表現（`re`モジュール） として解釈し、`--fixed-strings`指定時は全文字を文字そのものとして扱う。`--ignore-case`指定時は大文字小文字を無視する。 該当0件の場合は1、該当1件以上で0を返す。 非エラーの真偽判定を終了コードで表現し、検索処理自体の失敗とは区別する。 整数で返すことで、`main`が戻り値から終了コードを確定する。 検索結果を返す途中では`SystemExit`を送出しない。 パターンが不正な正規表現の場合は`args.subparser.error()`でexit 2とする（既存の`edit`・ `show`と同じ引数検証エラー時の扱いであり、こちらは意図的に共通後処理をスキップする）。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/grep_test.py": {
-    "--pull指定時は直近の同期形跡があってもfetch・mergeを実行する。": 1,
-    "--skip-pullと--pullの同時指定は終了コード2で拒否する。": 1,
     "-Eは省略時と同じPython正規表現を使い、固定文字列との同時指定は拒否する。": 1,
     "atk (agent-toolkit `atk wi`) のgrepサブコマンドのテスト。 本文全体（frontmatter含む）の正規表現検索・大文字小文字無視・各種フィルター （target-repo・type・status・answered・source）・該当0件時のexit 1・不正な正規表現時のexit 2の 単体テストに加え、件数・ファイル名・要約の出力形式と固定文字列の検索が行の列挙と同じ項目選択へ 作用することを確かめるテストを集約する。共通ヘルパーは`atk_test.py`から再利用する。": 1,
     "grepサブコマンド: `-F`・`--fixed-strings`でPATTERNを文字そのものとして扱う。 保証する契約は、固定文字列の指定がパターンの解釈だけを変え、選択条件と出力は`-F`を指定しない場合と同じ処理を使うことである。": 1,
     "grepサブコマンド: 件数・ファイル名・要約の出力形式が行の列挙と同じ項目と一致行を扱う。 保証する契約は、各形式が行の列挙と同じ選択条件と行単位の一致判定で項目を選ぶことである。 形式ごとの処理が選択条件か一致判定を別に実装すると、行の列挙から数えた値と一致しなくなる。": 1,
     "不正な日付は検索と同期の前に引数エラーで返す。": 1,
-    "直近の同期形跡がある通常検索ではremote同期を省略し、注記を付けない。": 1,
     "重要フラグの指定は一覧・全文表示・検索の公開出力へ同じ選択条件で作用する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/headings.py": {
@@ -4463,14 +4383,10 @@
     "target-repo・source・type・status・answeredの同時指定がAND条件で対象を限定する。 `--answered`はAWIを無条件除外する仕様（`_answered_matches`が`entry_type != WI_TYPE_UWI`時に `False`を返す）のため、`--answered=no`とtype不一致（awi）を1回の呼び出しで同時に指定すると type条件の除外効果がanswered条件の除外効果と区別できなくなる。 target-repo・source・type・statusの4条件は`--answered=all`（無効化）の下で検証し、 answered条件は同一の4条件（uwiのみ）を満たすエントリ同士の回答有無差分で別途検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/listing_legacy_test.py": {
-    "予約の妥当性や期限にかかわらずユーザーデータを通常inboxへ戻す。": 1,
-    "予約・付随項目のキーを持つ項目が無ければYAMLを解析せずに終え、値や本文の同じ語では解析へ進まない。 同期のたびに全件を解析すると、`repo_lock`を保持する時間が件数に比例して伸びるためである。": 1
+    "予約の妥当性や期限にかかわらずユーザーデータを通常inboxへ戻す。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/listing_output_test.py": {
-    "--countと--statusを併用すると、statusフィルター適用後の件数が出力される。": 1,
-    "--jsonと--countの同時指定はargparseの利用エラーとなる。": 1,
     "WIのlisting: outputのテスト。": 1,
-    "`--count`指定時にAWI件数とUWI件数の合計が整数1行で出力される。": 1,
     "inbox空時は0を出力する。": 1,
     "listサブコマンド: --count指定時は種別ヘッダ・エントリ行を抑制し件数のみ出力する。": 1,
     "listサブコマンド: --jsonは端末幅によらず同じ形式のJSON Linesを返す。": 1,
@@ -4479,19 +4395,10 @@
     "各エージェント環境変数で明示指定なしの出力をJSON Linesにする。": 1,
     "旧名は出力形式を誤読させるため、新名の省略形としても受理しない。": 1,
     "狭い端末でも本文要約・target_repo・blocked理由を切り詰めず出力する。": 1,
-    "要約出力と他の出力形式の同時指定を引数解析で拒否する。": 1,
     "要約出力はAWIとUWIをファイル名順の最小JSONへ変換する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/listing_sync_test.py": {
-    "--pull指定時は直近の同期形跡があってもfetch・mergeを実行する。": 1,
-    "--skip-pullと--pullの同時指定は終了コード2で拒否する。": 1,
-    "listサブコマンド: --skip-pull指定時はremote同期全体をスキップする。": 1,
-    "両環境で直近の同期を再利用し、対処不要な注記を付けない。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/listing_test.py": {
     "廃止した計画ファイル付きの型の未終了項目は、計画ファイルが無くても待機理由なしで着手可能と表示する。": 1,
-    "旧確認キーがあっても期限による待機理由を表示する。": 1,
-    "期限待ちと不正期限を安定した理由で表示する。": 1,
     "終了コード2で打ち切るため、失敗行と次の操作で返す。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/mutations/content.py": {
@@ -4622,8 +4529,6 @@
   },
   "agent-toolkit/agent_toolkit/_atk/wi/process_loop_log_test.py": {
     "_process_loop_log モジュールの単体テスト。 排他ロック分岐・ローテーション動作・環境変数が無効な状態でのno-opを検証する。": 1,
-    "`AGENT_TOOLKIT_PROCESS_LOOP_SESSION=0`など非`1`値もno-opとして扱う。": 1,
-    "`AGENT_TOOLKIT_PROCESS_LOOP_SESSION`未設定時はログファイルを作成しない。": 1,
     "各テストを始める際に`AGENT_TOOLKIT_PROCESS_LOOP_SESSION=1`を設定する（`TestNoop`では個別に上書きする）。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/process_loop_session.py": {
@@ -4635,7 +4540,6 @@
     "対話起動は未承認の環境APIキーで確認画面を表示するため、helperから取得する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/process_loop_session_connection_test.py": {
-    "API環境ファイルを適用せずサブスクリプションの認証を渡す。": 1,
     "可用性判定・本起動・再開の起動引数へ同じproviderを渡し、判定へ`config.toml`の定義も渡す。": 1,
     "未設定時とその会話の再開では、親のAPIキーと設定による通常の認証解決を保つ。": 1,
     "統括の認証接続とproviderの選択・保存・再開を検証する。": 1,
@@ -4713,12 +4617,6 @@
   "agent-toolkit/agent_toolkit/_atk/wi/show_states_test.py": {
     "`--status`未指定（省略時はactive）でもFILENAME指定時はadopted配下を探索し表示できる。 省略時に使う`--status=active`をFILENAME単発指定分岐へ適用すると、`atk wi show <FILENAME>` でadopted・rejected状態のエントリを一切参照できなくなるため、単発指定は`--status`を 迂回する契約になっている。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/wi/show_sync_test.py": {
-    "--pull指定時は直近の同期形跡があってもfetch・mergeを実行する。": 1,
-    "--skip-pullと--pullの同時指定は終了コード2で拒否する。": 1,
-    "showサブコマンド: --skip-pull指定時はremote同期全体をスキップする。": 1,
-    "直近の同期形跡がある通常表示ではremote同期を省略し、注記を付けない。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/wi/show_test.py": {
     "同一対象リポジトリの複数指定は1回の取得で対象を絞り、`--skip-pull`では同期しない。": 1
   },
@@ -4784,32 +4682,22 @@
     "起動時のpullが同じキューの移行へ到達しても同じロックを再取得しない。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/sync_remote_test.py": {
-    "`FETCH_HEAD`が無い場合は経過時間を判定できないためpullする。": 1,
     "`commit_and_push`のpush失敗時再試行動作を検証する。": 1,
-    "fetch失敗時はmergeと旧予約移行へ進まず例外を送出する。": 1,
     "fetch後のff-only統合失敗直後は、直近mtimeでも再試行して分岐をrebaseする。": 1,
-    "merge失敗時は旧予約移行へ進まず例外を送出する。": 1,
     "remote同期を再利用しても旧予約移行は実行する。": 1,
     "upstreamの無いディレクトリでは`pull`がremote同期を実行しない。": 1,
-    "upstreamを解決できない場合はFETCH_HEADが直近でも再利用しない。": 1,
     "upstream未設定では別refを使わずローカルの状態を保って同期を省く。": 1,
     "マーカーが残る既存リポジトリも、upstreamの設定で同期対象になる。": 1,
     "ロックファイル配置先を実環境の`user_state_dir`から隔離する。": 1,
-    "ローカル管理リポジトリはFETCH_HEADが直近でも再利用しない。": 1,
-    "再試行後もpushが失敗した場合は例外をそのまま送出する。": 1,
     "実Gitで共有`FETCH_HEAD`とユーザー設定から独立した同期対象を検証する。": 1,
     "実rebaseの競合状態と双方のcommitを保持し、自動abortせず復旧を案内する。": 1,
-    "更新期限を過ぎた定期更新がpullすることを確認する。": 1,
     "直近のFETCH_HEADだけでは再利用せず、upstreamがHEADの祖先の場合だけ再利用する。": 1,
     "直近同期は保存済みsnapshotを使い、強制指定と期限後はremoteの新しい本文を取り込む。": 1,
     "複数fetch候補ではpullによる再現は失敗し、明示upstream同期は成功する。": 1,
     "読み取り専用操作の同期再利用・強制同期・移行契約を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/sync_test.py": {
-    "1つ目のロック保持中は、別インスタンスからの2つ目の取得がタイムアウトする。": 1,
-    "1つ目のロック解放後は、別インスタンスからの2つ目の取得が成功する。": 1,
     "2スレッドが同時に`repo_lock`を取得しても、臨界区間が直列化されること。": 1,
-    "`_repo_lock(..., timeout=...)`のコンストラクタで設定した値が`with lock:`（引数無し取得）へ伝搬する。 Web要求を処理する際は`acquire(timeout=...)`を明示呼び出しせず`with _repo_lock(private_notes, timeout=...):` の形でロックを使うため、コンストラクタで指定した`timeout`が実際の`with`文へ反映されることを保証する。": 1,
     "`repo_lock`のプロセス間排他動作を検証する。": 1,
     "ロックファイル配置先を実環境の`user_state_dir`から隔離する。": 1
   },
@@ -4837,10 +4725,6 @@
     "時間上限なし: 対話型のエディターであり、ユーザーが終了させる。共有ロックは解放済みである。": 1,
     "状態を省略した回答対象の探索順。探索と対象不在のエラー文の双方が参照する。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/wi/uwi_adopt_test.py": {
-    "同一ファイル名を重複指定した場合、初出の1件へ集約して削除する。 重複除去前は`p.unlink()`が1回目の成功後に2回目で対象不在となり `FileNotFoundError`のTracebackが露出していた。": 1,
-    "同一ファイル名を重複指定した場合、初出の1件へ集約して移動する。 重複除去前は`src.rename(dst)`が1回目の成功後に2回目で対象不在となり `FileNotFoundError`のTracebackが露出していた。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/wi/uwi_answer_test.py": {
     "対象が存在しない場合はTracebackを露出せずexit 1で案内する。": 1
   },
@@ -4859,11 +4743,7 @@
   },
   "agent-toolkit/agent_toolkit/_atk/wi/uwi_test.py": {
     "--question-type=choiceで--choices未指定の場合、pullを呼ばずexit 2で失敗する。": 1,
-    "MESSAGE先頭が実在ディレクトリで残り本文がある場合、旧REPO_PATH形式として互換動作する。": 1,
-    "REPO_PATH省略時、対象リポジトリはカレントディレクトリのgit worktreeから解決される。": 1,
     "UWI投入: `collect_message_via_editor`を`pull`より前に呼ぶ順序保証。 エディター起動はロック外・ロック取得前に行う設計であり、`pull`失敗はエディターで 確定済みの本文取得後（`repo_lock`保持下）に発生する。 `question_type == \"choice\" and not args.choices`のバリデーションは エディター起動より前に維持する。": 1,
-    "`atk wi add --type=uwi`（旧`mq add`）でREPO_PATH位置引数を廃止したことに伴うCLI事前変換層の検証。": 1,
-    "messages省略時、エディターは起動された後にpullが失敗して例外が送出される（対象リポジトリはcwdから解決）。": 1,
     "question-type=choiceでも冒頭に問いが無い本文は警告され、保存は成功する。 `uwi-format.md`「構成」は冒頭の疑問文を質問の種類によらず求めるため、choiceを判定から外さない。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/web_input.py": {
@@ -5100,8 +4980,6 @@
     "`file_lock`モジュールの単体テスト。 POSIX/NT両分岐のロック取得・解放、`rotate_if_needed`のローテーション動作を検証する。 OS別ロック実装は実行環境のOSと一致する側のみ`pytest.mark.skipif`で有効化し、実際のロックAPI経由で検証する。": 1,
     "`plans/`外の一般ロックでは除外設定も`.gitignore`も変更しない。": 1,
     "ファイルハンドルからロック対象のパスを返す。": 1,
-    "上限超過の例外は、ロック対象と経過時間を含む。": 1,
-    "取得が常に失敗する場合、上限に達した時点で`OSError`を送出する。": 1,
     "取得できない状態が続く場合に待機が有限時間で終わることを検証する。": 1,
     "実時間を進めずに待機の経過を再現する差し替え用の時計。": 1,
     "指定秒だけ時刻を進め、待機した秒数を記録する。": 1,
@@ -5239,7 +5117,6 @@
   "agent-toolkit/agent_toolkit/_common/plugin_environment_cleanup_test.py": {
     "使用ロックを実装していない配布物が使う環境と、準備途中の環境も保持する。": 1,
     "使用状態の不明は保護し、個別の削除失敗が解消したら次回に回収する。": 1,
-    "同じアカウントのプロセスの参照を読めない場合は、使用中かを判定できないため全環境を残す。": 1,
     "未知の環境と利用ロックを保ち、配布元と利用を失った登録済み環境だけを回収する。": 1
   },
   "agent-toolkit/agent_toolkit/_common/plugin_environment_test.py": {
@@ -5474,8 +5351,7 @@
     "除外対象にせず、人間向け本文が英語で返ることの検出を維持するためである。": 1
   },
   "agent-toolkit/agent_toolkit/_common/response_language_check_test.py": {
-    "agent-toolkit/agent_toolkit/_common/response_language_check.py のテスト。": 1,
-    "check_text()の文字列入力に対する判定契約を検証する。": 1
+    "agent-toolkit/agent_toolkit/_common/response_language_check.py のテスト。": 1
   },
   "agent-toolkit/agent_toolkit/_common/runtime_environment.py": {
     "共有管理サービスの呼出元環境を、taskと同期workerへ非永続で引き継ぐ。": 1,
@@ -5517,8 +5393,7 @@
   "agent-toolkit/agent_toolkit/_common/session_activity_test.py": {
     "2.1.291と0.147.0の記録形は_testing/delegated_threads.pyの採取済み入力にそろえる。": 1,
     "2件目の獲得・利用・前段の解放で失敗しても、獲得済み全件の終了を確認する。": 1,
-    "会話Aのホスト祖先探索が止まっている間も、同じ状態領域の会話Bの記録は共有ロックを待たずに完了する。": 1,
-    "終了・中止・対象変更・再開に追随し、後続の別作業と属性のない旧記録で待機を生じない。": 1
+    "会話Aのホスト祖先探索が止まっている間も、同じ状態領域の会話Bの記録は共有ロックを待たずに完了する。": 1
   },
   "agent-toolkit/agent_toolkit/_common/session_cost.py": {
     "Claude累積額を優先し、その後の応答か未収録部分だけを単価で補う。": 1,
@@ -5689,20 +5564,10 @@
     "警告原因の発生件数を排他ロック下で増やし、増加後の値を返す。": 1
   },
   "agent-toolkit/agent_toolkit/_common/session_state_test.py": {
-    "POSIX (`fcntl.flock`) のロック動作を確認する。": 1,
-    "Windows (`msvcrt.locking`) のロック動作を確認する。": 1,
-    "`cast`で型チェックを回避して入力の妥当性を判定する処理を直接検証する。": 1,
-    "`keep_session_id`の状態とロックは、期限を過ぎても回収しない。": 1,
     "agent-toolkit/agent_toolkit/_common/session_state.py のテスト。 並行書き込み時のキー保持・アトミック書き込みの保証・OS別ロックの動作を検証する。": 1,
     "期限を過ぎた状態ファイルとロックファイルの回収。": 1,
-    "期限を過ぎた状態ファイルは回収するが、対応するロックは削除しない。": 1,
-    "期限内の別セッションの状態は回収しない。": 1,
-    "期限内の状態ファイルと対のロックは残す。": 1,
     "期限切れの候補が無い掃引では、生存する会話の全件確認を行わない。": 1,
-    "期限判定後に更新された通常状態を回収しない。": 1,
-    "状態ファイルが期限内なら、対のロックが古くても残す。 ロックは`open(path, \"a+\")`で開くだけなので更新時刻が進まず、 再開したセッションでは作成時刻が期限を超えうる。": 1,
-    "状態ファイルの無いロックは、期限をいくら過ぎても削除しない。 `update_state`はロックを先に作成するため、状態ファイルの無いロックは セッション開始直後にも生じる。ロックファイルを削除する処理がないため、 回収対象からの除外に`keep_session_id`の指定有無は影響しない。": 1,
-    "静的型は`str`だが、ランタイムでは外部payload由来の非文字列値を防御するため、": 1
+    "期限判定後に更新された通常状態を回収しない。": 1
   },
   "agent-toolkit/agent_toolkit/_common/shell_cwd.py": {
     "`--`終端・`pushd`オプション以外の全シェル字句規則の再実装を要する。": 1,
@@ -5865,19 +5730,9 @@
     "逆の誤りだけがタイムアウト失敗を残す。このため`CLAUDECODE`を確認できない場合も同様のホストとして扱う。": 1
   },
   "agent-toolkit/agent_toolkit/_common/wait_schedule_test.py": {
-    "CLIの待機上限は保持期間とホストだけから導き、委譲先の印では縮めない。 CLIはMCPのツール呼び出しを経由しないため、MCPクライアントの上限に由来する240秒を適用すると 長時間の背景待機が約4分ごとの終了と再発行を反復する。": 1,
-    "Claude Codeを確認できないホストでは待機上限を270秒へ制限する。": 1,
-    "`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`の指定は5分系へ分類する。": 1,
     "`CLAUDE_CONFIG_DIR`が絶対パスなら、その配下の`settings.json`のTTL指定を採用する。": 1,
-    "subagentのTTLを指定しない場合は、認証状態を参照せず5分系へ分類する。": 1,
-    "不正JSONまたはobject以外の認証応答を5分系へ分類する。": 1,
     "保持期間1hの待機上限は、Bashツールの背景実行で上限を指定しない場合の1800秒とキャッシュTTLの3600秒を下回る。 CLIの`atk agents wait`は外側の`timeout`を付けずに背景実行で待つため、上限が1800秒以上になると ホストが先に待機を打ち切り、終了コード3を受けて待機を再発行できない。3600秒以上ではキャッシュが満了してから戻る。": 1,
-    "保持期間の判定結果に対応する委譲待機の上限秒数を返す。": 1,
-    "委譲先の印がある場合、MCP内部待機と資源解放の上限は保持期間によらず240秒へ収める。": 1,
-    "正常なClaude.aiサブスクリプション応答を1時間系へ分類する。": 1,
-    "認証状態を参照しない分岐で呼び出しが発生した場合に失敗させる。": 1,
-    "認証状態コマンドの不在またはtimeoutを5分系へ分類する。": 1,
-    "認証状態コマンドの非0終了を5分系へ分類する。": 1
+    "正常なClaude.aiサブスクリプション応答を1時間系へ分類する。": 1
   },
   "agent-toolkit/agent_toolkit/_common/watch_observer.py": {
     "process-loop（`atk wi process-loop`）と`atk serve`のファイル監視を開始する。 OSの通知資源を確保できなければポーリング監視へ切り替える。 watchdogが標準で選ぶObserver（Linuxでは`InotifyObserver`）は監視先ごとにinotifyのインスタンスを確保し、 その上限（`/proc/sys/fs/inotify/max_user_instances`）は同じOSアカウントの並行作業と共有される。 上限に達すると`start()`が`OSError`を送出し、監視を待機の補助に使う処理（process-loopの待機、 `atk serve`の変更通知）まで止まる。監視は補助機能であるため、同じ監視先を`PollingObserver`で開始し直して 主機能を続け、切り替えたことを呼び出し元のログ出力で警告させる。 新しい常駐の監視を書くときは、`Observer.start()`を直接呼ばず本モジュールの`start_observer`を使う。 開始失敗の扱いが箇所ごとに分かれると、同じ資源不足で一部の処理だけが止まるためである。": 1,
@@ -6098,7 +5953,6 @@
     "Windowsの`os.replace`が返すWinError 5と同じ識別値を持つ置換拒否。": 1,
     "`atomic_file`が指定先へ置換するときだけ、Windowsで続くアクセス拒否と同じ例外で失敗させ、差し替え前の`os.replace`を返す。": 1,
     "agent-toolkit/agent_toolkit/_hooks/agents_server_observations.py のテスト。": 1,
-    "ownerを持たないCodex最上位の会話でMCP応答から書いた索引を、CLIの会話ルート解決と待機主体の解決が読む。": 1,
     "エージェント環境の一覧はJSONを返すため、`AI_AGENT`を立てて構造化した一覧で比べる。": 1,
     "エージェント環境の待機は本文を保存先へ書くため、結果のJSONを標準出力で比べる人間の実行形にする。": 1,
     "会話ごとの環境変数と、その会話のMCPが書く状態ファイルに残る委譲先のsession。": 1,
@@ -6107,8 +5961,6 @@
     "公開startの起動後に応答を止め、同じ呼出主体だけがshowで回復することを確かめる。": 1,
     "前任IDだけの公開start応答から後任のcwdと待機対象を登録し、後任への追送を通す。": 1,
     "同主体の観測済み記録から新作業を保存する更新だけが、同じロック内で通知を解除する。": 1,
-    "所有不明、応答不一致、不正cwdと別主体のshowでは操作権限を回復しない。": 1,
-    "投影失敗の準備で例外が起きても、生成済みmanagerの解放を完了する。": 1,
     "表示保存に失敗した公開start応答から、PostToolUseが所有・cwd・待機登録を記録し、同じsessionへの追送が受理される。": 1,
     "記録する工程種別は、サーバーが各modeの省略時に使う種別と一致する。 writeで種別を省略すると`write`を使うため、shellと同じ`chores_fast`を記録すると工程を別の種別に加算してしまう。": 1
   },
@@ -6226,7 +6078,6 @@
   "agent-toolkit/agent_toolkit/_hooks/background_tasks_nested_test.py": {
     "`is_pending_async_work` の判定を網羅するテスト。 tool_use 種別 × {Agent / ScheduleWakeup / CronCreate / Monitor / Bash背景 / Bash前景 / その他 / なし} と未完了background task（Agent・Bash双方）× {なし / 起動のみ / 起動と通知ペア} の 同値分割で組み合わせを検証する。 SendMessage背景再開テスト群は以下の観点を網羅する。 - SendMessage呼び出しと背景再開tool_resultが存在する場合に`True`を返す（誤発動防止のコア） - 現行形式（`toolUseResult.resumedAgentId`を持ち本文に旧マーカーを含まない）でも`True`を返し、 同`tool_use_id`の完了通知で`False`へ相殺される - `resumedAgentId`を持たない旧形式は本文マーカーとの一致判定へフォールバックして`True`を返す（後方互換） - `resumedAgentId`が非文字列の場合は構造化フィールド判定が成立せず本文マーカーの有無で決まる - 現行形式でもSendMessage呼び出し由来でない`tool_use_id`は加算しない（誤検知防止） - 同`tool_use_id`の旧形式完了通知（user textブロック内`<task-notification>`）で`False`へ相殺される - 同`tool_use_id`の新形式完了通知（`type==\"attachment\"`・`commandMode==\"task-notification\"`）でも`False`へ相殺される - tool_result contentが文字列形式でも`True`を返す（content形式バリエーション） - マーカーを含まない同期SendMessage tool_resultのみの場合は`False`を返す（過剰抑止防止） - SendMessage呼び出しなしでマーカー文字列が他ツール出力に含まれる場合は`False`を返す（誤検知防止） - sidechain内のSendMessage呼び出し・背景再開tool_resultは対象外で`False`を返す": 1,
     "background_tasks_nestedの契約テスト。": 1,
-    "変わっていない子transcriptは次の判定で解析し直さず、追記された子は読み直して新しい孫Agentを待機中と判定する。": 1,
     "子transcriptの一時的な読取失敗は同じ鍵で保存せず、次の判定で読めたら孫Agentを待機中と判定する。": 1,
     "直接の子が完了済みでも、子transcriptの未完了な孫Agentを待機中と判定する。": 1,
     "破損した子metadataは保存せず、同じサイズ・mtime_nsの正しいmetadataへ置き換わった次の判定で孫Agentを待機中と判定する。": 1
@@ -6276,9 +6127,6 @@
   "agent-toolkit/agent_toolkit/_hooks/busy_loop_guard.py": {
     "常駐ループのセッションが無進捗の反復に入った状態を検知して停止するStopフック。 `atk wi process-loop`が起動したセッションでも、無進捗が続くときだけ終了を求める。 権限拒否などで工程が進まない状態では、ツール呼び出しを伴わないターンと続行要求だけが繰り返され、 ユーザーが介入するまでトークンを消費し続ける。本判定はこの反復を検知し、そのセッションへ終了要求を送る。 統括への終了要求は本モジュールの`terminate`だけが送る。 無進捗の停止（`halt`）と、`stop.py`が連続blockの上限で遮断を打ち切る場合の終了はどちらも`terminate`を呼び、 対話型の統括は入力待ちのまま残らず、ランチャーへ終了を返す。 適用対象は、統括の会話IDを確定でき（`is_identified_process_loop_session`）、hook入力の会話IDと一致する最上位セッションに限る。 委譲先セッション、対話セッション、統括が入れ子で起動したCLIは対象外とする。 終了要求は祖先の対話CLIへ届くため、環境印だけで判定すると、入れ子の非対話CLI（`codex exec`など）のhookから外側の統括を止めうる。 無進捗ターンは、前回のStop判定から今回のStop判定までにセッション記録へ加わったエントリの中に、 自セッションのツール呼び出しが1件も無いターンとする。連続回数が`_THRESHOLD`へ達した時点で停止工程へ進む。 本判定は、委譲先またはバックグラウンドタスクの完了を待つターンと無進捗ターンを`is_pending_async_work`で区別できることを 前提とする。この前提が成立しない場合、正当な待機のセッションが本判定で停止する。 本判定は閾値へ達すると停止の意図（`halt`）だけを返し、終了に関わる副作用は実行しない。 Stopの共通ハンドラー（`stop.py`）が全判定を終えてから`halt`を呼び、終了要求の成否に合わせて他の判定の継続要求を扱う。 判定の途中で終了要求を送ると、後続の判定が終了済みのセッションへ継続を求める応答と矛盾するためである。 停止工程（`terminate`）の順序は次のとおりとする。 1. 現在の対話CLI本体を再識別する。Function hooksが読み込まれたClaude Codeではターン後の`/exit`を要求する。 それ以外（Codex・agyの対話CLIを含む）では一致した単一PIDへ終了要求を送る 2. 判定根拠と終了要求の結果を常時ログへ記録する 3. 停止の事実と終了要求の結果を`systemMessage`でユーザーへ伝える本文を返す 委譲先での実行可否: hook入力と委譲先の環境印で判定し、委譲先では何もしない。": 1
   },
-  "agent-toolkit/agent_toolkit/_hooks/busy_loop_guard_test.py": {
-    "agent-toolkit/agent_toolkit/_hooks/busy_loop_guard.py のテスト。 常駐ループのセッションで無進捗ターンが続いた場合の停止工程と、 対象外セッション・進捗のあるターン・待機中のターンで何もしない契約を検証する。": 1
-  },
   "agent-toolkit/agent_toolkit/_hooks/clock_claims.py": {
     "明示された現在時刻と、同じ呼出主体の時刻観測を比較する。": 1
   },
@@ -6304,9 +6152,7 @@
     "`send_to_user`の呼出しと送達後の応答を、同じターンの記録で検査する。 同じターンで成功した送達と通常本文に同じ文がある場合に限り、再掲として差し戻す。 短い確認や新しく得た情報は、送達した文に含まれなければ差し戻さない。 送達に失敗した場合は未表示の情報を通常本文で伝えられる。 `send_to_user`を使えるメインには、現在の入力に限らず常に`send_to_user`を求める（記録全体に端末modの送達の指定の添付があるかで判定する）。 入力ごとの指定は圧縮の後や完了通知で始まるターンに添わず、通常本文へ戻る事象が続いたためである（2026-11-22、ユーザー指摘）。 連続blockの上限は`stop.py`が管理する。 委譲先での実行可否: ユーザーへ送達するメインだけを対象とし、サブエージェントと委譲先、`send_to_user`の無いCodexは判定しない。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/delivered_repost_gate_test.py": {
-    "前のターンの送達の成功・失敗は、完了通知で始まる現ターンの送達に数えない。": 1,
     "機械側のコマンド記録やpromptIdの変化で、同じターンの送達を消さない。": 1,
-    "送達が無い、または送達が失敗したターンの本文は再掲に当たらない。": 1,
     "送達後の終了応答と、未送達の本文への切替をStop入力で確かめる。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/host.py": {
@@ -6435,9 +6281,7 @@
   "agent-toolkit/agent_toolkit/_hooks/posttooluse_plans_test.py": {
     "`create_plan_files.py`のBash標準出力からも現在の計画パスを記録する。": 1,
     "`create_plan_files.py`を含まない実行と、計画ファイルを出力しない実行では記録を変えない。": 1,
-    "posttooluse_plansの契約テスト。": 1,
-    "廃止した`.detail.md`への書込みを現行計画として判定しない。": 1,
-    "詳細計画の編集が既存の現在計画パス契約を変えないことを検証する。": 1
+    "posttooluse_plansの契約テスト。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/posttooluse_process_log_test.py": {
     "posttooluse_process_logの契約テスト。": 1
@@ -6465,7 +6309,6 @@
     "組織ガード下でも、原本を参照する短い圧縮要約を依頼する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/precompact_test.py": {
-    "Claude Codeに記録の無い会話は、Codexなど他の実行系の保存先を一覧せずに指示を省く。": 1,
     "原本を解決できないときに圧縮指示を変更しない。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/__init__.py": {
@@ -6492,15 +6335,11 @@
     "起動経路の回帰テストコードと実際の役割文書の対応を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/agent_checks_test.py": {
-    "`name`キーの値によらず、委譲に必要な他の条件を満たす起動はブロックされない。": 1,
-    "`name`引数を伴うAgent/Task起動が委譲の可否判定で拒否されないことを保証する（`name`の指定を禁じた規程を撤回した後の受理契約）。": 1,
     "agent-toolkit/agent_toolkit/_hooks/pretooluse/agent_checks.py のテスト。 対象外の資料配送を分離し、公開hookのexit code・stderr・stdoutを検証する。": 1,
     "エージェント操作固有の通知を、作業契約を作成済みの状態で比較する。": 1,
     "パス節が本文に存在しない場合はこの判定では通過する（他の条件でブロックされ得る）。": 1,
-    "全ホストのPreToolUseはtranscript言語判定を持たず、Claudeの実行前判定はmodが担う。": 1,
     "公式資料照会専用エージェントも入力が条件を満たすか独立して判定した後に許可する。": 1,
-    "可用性起因の代替としてClaudeによる実行へ切り替えた実行レビュー起動を遮断しない。": 1,
-    "工程のスキルの起動が、委譲の手順書（`agent-toolkit:delegate/SKILL.md`）の状態記録または事前案内を発生させないことを確認する。": 1
+    "可用性起因の代替としてClaudeによる実行へ切り替えた実行レビュー起動を遮断しない。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/block_notices_test.py": {
     "PreToolUseの遮断が原因と次の操作を伝える。 入力は既存dispatchテストと同じClaude Code・Codexのhook payload形式を用いる。 Stopの遮断はツールの実行前ではないため、この文を含めない。": 1
@@ -6550,8 +6389,7 @@
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_plan_test.py": {
     "`atk`サブコマンドを主題とする確認を遮断しない。 受理形式の事前確認は入口の運用の規定（`agent-toolkit:run-commands/SKILL.md`）が定め、 hookの遮断では強制しない。": 1,
-    "dispatch_planの契約テスト。": 1,
-    "計画を編集する前に文章lintの資料を読み終えることを求めた条件が撤去済みであることを検証する。 `permission_mode`の値に依らず、新旧計画root配下の`*.md`に対する Write/Edit/MultiEditのみが警告対象となる。plan file以外の操作は 一切ブロック・警告しない。完成条件を満たさない状態での次工程移行の抑止は `ExitPlanMode`のブロックへ集約する。": 1
+    "dispatch_planの契約テスト。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_recovery_test.py": {
     "対象tool集合の追加漏れと内部出力の分離を契約として検証する。": 1,
@@ -6603,8 +6441,6 @@
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/shell_checks_commit_inputs_test.py": {
     "shell_checks_commit_inputsの契約テスト。": 1,
-    "実行位置が不明な場合の相対パスの本文は読まず、メッセージに作用しうる語の未知語では判定しない。": 1,
-    "対象リポジトリの指定に展開を含んでも、`-m`で確定するメッセージは検査の対象になる。": 1,
     "検索語と確定した引数だけを免除し、ファイル・pager・実行位置の保護を保つ。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/shell_checks_commit_test.py": {
@@ -6722,7 +6558,6 @@
     "未配送の完了通知をホストへ配送し、他のStop遮断が残る場合だけ受領を案内する。 バックグラウンドタスクがターンの終了より前に完了すると、その完了通知は`queue-operation`の`enqueue`として 最上位transcriptのキューへ入る。Stopフックがターンを継続させても、 継続した応答がツールを呼ばない限り通知は配送されない。配送はツール呼び出し時の取り込み （`remove`の`absorbed_mid_turn`）か、ターン終了後の`dequeue`で起きる。 実行主体が完了通知の到着を待ってツールを呼ばずにターンを終えると、継続のたびに同じ状態が続く。 Agent・Taskの起動記録に対応する通知には返却メッセージの利用を案内する。 Bashと種別を判別できない通知には`<task-id>`と`<output-file>`を示し、出力ファイルの読取を促す。 他のStop遮断が無ければ、Stop集約がcontinue=falseでターンを終了し、通知由来の次ターンへ戻す。 遮断が残る場合は、そのターンで実行できる結果受領を案内する。 キューの解析規則は`background_tasks.queued_task_notification_contents`を`background_tasks.is_pending_async_work`と共有する。 ユーザーが入力欄へ取り戻した入力（`popAll`・`popOne`）は同じ本文の要素1件として除く。 `dequeue`で取り出された要素は、その後に配送された`user`エントリの本文と比べて決め、 該当する要素が無い場合だけ先頭とする。ホストは先頭以外の要素を先に取り出すことがあるためである。 発火条件はキューの状態だけとし、待機コマンドの種類と実行主体を条件に含めない。 配送へ戻す場合は案内済みの通知も含め、警告の回数と案内済み状態を更新しない。 遮断が残る場合の警告は同じ通知へ1回だけ返し、状態へ識別子を保持する。 通知の識別には`<task-id>`、無い場合は`<tool-use-id>`、いずれも無い場合は通知本文を用いる。 委譲先での実行可否: 出力ファイルの読取は委譲先も実行でき、委譲先のStopにも同じキューが現れるため、 除外せず案内する。Codexのtranscriptは`queue-operation`を持たないため、Codexでは発火しない。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/queued_notification_advisor_test.py": {
-    "取り戻した入力の後に通知が配送された記録では、案内せず残る非同期作業としても扱わない。": 1,
     "未配送の完了通知の出力ファイルを案内するStop判定を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/repository_protection.py": {
@@ -6808,7 +6643,6 @@
     "期限切れ状態を回収し、会話破棄時だけ自セッション状態も削除する。 失敗時もSessionEndを通過させる。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/session_end_cleanup_test.py": {
-    "Codexの`reason: other`では期限切れ状態だけを回収し、自セッションの状態は残す。": 1,
     "Codexの`reason: other`のSessionEndを`codex-session`で実行し、出力なしの正常終了を確かめる。": 1,
     "SessionEndでの共有状態の回収と、会話破棄時の削除を検証するテスト。": 1,
     "会話破棄時は、自セッションの期限切れ状態も削除する。": 1,
@@ -6816,7 +6650,6 @@
     "全セッションが共有し、状態の有無と期限によらず残す固定lockを作成する。": 1,
     "共有ロックは状態JSONが存在せず、期限を過ぎても回収しない。": 1,
     "期限を過ぎた状態ファイルを回収し、固定の共有ロックと新しい状態を残す。": 1,
-    "期限内の状態と古い共有ロックを保持する。": 1,
     "期限切れの終了要求を回収し、現行IDは再開まで保持してclear時に除く。": 1,
     "期限切れ状態の回収は1日1回に限り、間隔内のSessionEndでは回収しない。": 1,
     "状態パスをディレクトリにしてunlinkを失敗させる。": 1,
@@ -6847,7 +6680,6 @@
     "Stop・SubagentStopへ登録した判定モジュールが、docstringに委譲先での実行可否を記載していることを検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/stop_semantic_boundaries_test.py": {
-    "Codexの公開Stopが必要な遮断を返し、Claude専用の通知欄を送らない。": 1,
     "Stopが質問・完遂・送達の意味判断をエージェント向け文書へ委ねる契約。": 1,
     "背景Bashを待つ実際の報告文を、待機を終える指示へ読み替えない。": 1,
     "途中待機の免除はClaudeだけに限り、他ホストの完了本文を保護する。": 1
@@ -6875,8 +6707,6 @@
     "SubagentStop hook: 空の完了報告を判定する。 公式仕様の`last_assistant_message`を直参照し、空文字列だけの完了報告をblockする。 成果物と検証結果の妥当性は委譲元による現物の確認と実行レビュー担当のレビューへ委ねる。 正常許可と`stop_hook_active`真の再呼び出し時は、両ホスト共通でstdoutを空にする。 完了判定にtranscriptを使わず、両ホストが渡す`last_assistant_message`を使う。 非空の内部返却は言語で遮断せず、ユーザーへの送達主体が説明を日本語で作成する。 委譲先での実行可否: 委譲先も空でない完了報告を再出力できるため、除外せず遮断できる。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/subagent_stop_advisor_test.py": {
-    "Codexでも空の完了報告は遮断する。": 1,
-    "Codexの非空報告は空stdoutで許可する。": 1,
     "`SubagentStop`の助言フックの構造的な完了判定を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/termination_evidence.py": {
@@ -6966,7 +6796,6 @@
     "statは成功し読取だけが失敗する対象として、ディレクトリを使う。": 1,
     "不正なUTF-8は行ごとの解釈で空行として読めるため読取失敗に当たらない。": 1,
     "即着のend_turnは読取1回で戻り、未到着は上限で戻り、読取失敗は待たずに戻る。": 1,
-    "同じ`transcript_path`への2回目の呼び出しは待機と解析を再実行しない。": 1,
     "待機のpollごとに記録を書き換える操作を挿入し、全量の読取・デコード・行分割の回数を数える。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit.py": {
@@ -6978,11 +6807,8 @@
     "UserPromptSubmitの同時通知が必要な指示を1回届けることを検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py": {
-    "Claude Codeでもコンテキストごとに起動案内を一度返し、起動の前後とも同じ案内を繰り返さない。": 1,
     "Claude CodeはPythonのcommand hookが種別と計画名を設定し、Codexはホストの命名を保つ。": 1,
-    "CodexではSkillの起動を観測できないため、コンテキスト1つにつき最初の実ユーザー発話へ1回だけ返す。": 1,
     "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit.py のテスト。 subprocessで起動しexit code・状態ファイルの内容を検証する。 スラッシュコマンド起動時のセッション状態フラグ書き込みを網羅検証する。": 1,
-    "セッション開始後と会話圧縮後の実ユーザー発話に、確認の手順書の取得を促す注記（撤去済み）を付けない。 SessionStart、UserPromptSubmit、PostToolUse(Skill)のhookを`hook.py`のサブコマンドから順に起動し、 入口の起動の前後、機械注入のターン、圧縮の後のどれでも注記が載らないことを確かめる。": 1,
     "既存hook試験と同じホスト入力を使い、時計だけを制御して実時間の待機を省く。": 1,
     "進捗のセルフチェックの時刻を除いたセッション状態を返す。 セルフチェックは発話の種類によらず全てのUserPromptSubmitで時刻を記録する。 本モジュールは発話の種類ごとの状態の違いを検証するため、その記録を比較の対象から外す。 セルフチェック自体の記録は`progress_self_check_test.py`が検証する。": 1
   },
@@ -7242,13 +7068,7 @@
   },
   "agent-toolkit/agent_toolkit/_plan/structure/parsing_test.py": {
     "`source`の有無から由来を推測せず、各WI本文を構文の契約で受理する。": 1,
-    "原因分析表を持たない旧調査表を読み取り互換で受理する。": 1,
     "旧二ファイル計画に残るレビューIDと系統名を読み取り互換で受理する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_plan/structure/plan_check_bom_test.py": {
-    "Pythonの起動に必要なPATHを戻し、設定・保存先は隔離したまま公開CLIへ渡す。": 1,
-    "公開plan-checkの由来通知がWI本文のBOMの有無によらず同じになることを検証する。": 1,
-    "実際のrun-scriptの引数解決から通知・終了コードまでをBOM有無で比較する。": 1
   },
   "agent-toolkit/agent_toolkit/_plan/structure/references.py": {
     "private-notesの履歴で`name`を削除した最新のcommitの短縮OIDと削除前のパスを返す。 削除の記録は登録（追加）の後にしか存在しないため、登録済みだったことの根拠になる。 Git作業ツリーでない、または照会に失敗した場合は`None`を返し、呼出側は現在の配置だけで判定する。": 1,
@@ -7570,7 +7390,6 @@
     "Gitを代替するテストでは、同期の前提となるupstreamの照会も同じ外部応答へ含める。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/helpers.py": {
-    "`link`を`target`へ解決するディレクトリのリンクとして作る。 Windowsのシンボリックリンク作成は特権か開発者モードを要するため、通常ユーザーでも作れるジャンクションを使う。 どちらも`Path.resolve`で`target`へ解決する。": 1,
     "このディレクトリ配下のテストが共有するヘルパー。 セッション状態ファイルの読込、transcriptファイルの生成、配送本文の出所標識の検証、置換で公開した記録の読込を提供する。 fixtureは`conftest.py`に置き、テストからimportして使うヘルパーは本ファイルへ置く （リポジトリ内に`conftest.py`が複数あるとモジュール名が衝突し、 型チェッカーがimport元を一意に解決できないため）。": 1,
     "別プロセスが一時ファイルからの置換で公開した記録の本文を返す。まだ読めなければNoneを返す。 Windowsでは置換した直後の名前を、置換したプロセスが閉じるまで開けない（PermissionError）。 存在だけを待って読むと、この共有違反で失敗する。": 1
   },
@@ -7658,11 +7477,6 @@
   "agent-toolkit/agent_toolkit/_testing/managed_temp_support.py": {
     "managed-tempのサブモジュール。差し替える名前を束縛しうる全モジュール。": 1
   },
-  "agent-toolkit/agent_toolkit/_testing/normative_contract.py": {
-    "`source`の本文が名指しする資料（`source`からの相対パス）の全文を返す。名指しが無ければ失敗する。": 1,
-    "指定した条件・資料を、入口の読込表の行と読む時機の箇条のどちらかが指すことを確かめ、入口と選択した全文だけを返す。 呼出側が検証する判断単位を列挙する。参照先の再帰探索や全規範の連結は行わない。 節（`#見出し`）を指す参照は資料の全文の経路に数えない。": 1,
-    "操作の条件が名指しした資料の節だけを、親契約の「条件と行動」から取得する。": 1
-  },
   "agent-toolkit/agent_toolkit/_testing/plan_file_check_support.py": {
     "メインがAWI本文の再開記録から返す観測のみの再開位置（`pick-wi-check`が読む`再開位置`の書式）。": 1,
     "計画を公開CLIへ1回渡し、終了コードと標準エラーを返す。 CLIは由来を比べるWIファイルをprivate-notesから探すため、実行環境の実物を参照しないよう 一時のprivate-notesへ計画の人間由来行が指すWIファイルを置く。": 1
@@ -7706,7 +7520,6 @@
     "Codexの`apply_patch`入力本文を組み立てる。": 1,
     "Codexの編集payloadを組み立てる。": 1,
     "コーディングエージェントへ届く本文を連結して返す。 Claude Codeの公式仕様では、exit 0で終了したフックのstderrはデバッグログだけに送られ コーディングエージェントへ渡らない。そのためstderrはexit 2（ブロック）の場合だけ含める。": 1,
-    "テストが起動するフックのプロセスが解決するホームディレクトリを実行時に返す。 `_run`が起動するフックは呼び出し時点の環境変数からホームを解決するため、 テスト側も同じ時点で解決する。収集時に評価したクラス変数は、実行環境のホームを 差し替えるfixtureの適用前の値を保持するため、フックが解決する値と一致しない。": 1,
     "元の呼出しと同一のnative終了記録を添え、成功・失敗を本文と独立に指定する。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/process_loop_session_support.py": {
@@ -7767,7 +7580,6 @@
     "別プロセスが実行枠を保持する間に起動したpytestは、保持者の情報を含む待機の通知を標準エラーへ1回出す。": 1,
     "収集時にimportされたモジュールが確定するホームは、実行環境のホームでなくbasetemp配下を指す。 試験関数ごとの隔離は収集の後に始まるため、収集区間の隔離が無いとimport時の定数が実ホームを指す。": 1,
     "子pytestの待機の開始を確かめてから保持を解く。": 1,
-    "子pytestの起動回数を抑えるため2分割で確かめ、2番目はworker間で同じ集合を選ぶことも見るためxdistで実行する。": 1,
     "待機者は試験の区切りでは進まず、最後の試験が終わった後に保持を始める。": 1,
     "最初の試験の完了後に待機者を起動する。残りの試験は待機者が並んだ印を待ってから進む。": 1,
     "統合検証は開始前の待機だけを記録し、実行中に実行枠を取り直さない。": 1,
@@ -7820,9 +7632,6 @@
     "PTYのstderrから指定の進捗が届くまで、期限を付けて読む。": 1,
     "失敗位置に依存せず直接のhandleと、別controllerが記録した同世代の偽CLIを回収する。": 1,
     "実子へ渡された環境をSessionStartへ適用し、消費側のデータと参照先を確かめる。": 1
-  },
-  "agent-toolkit/agent_toolkit/_testing/selection_check_support.py": {
-    "本リポジトリの`pyproject.toml`。設定の削除や条件の縮小で検出が消える退行を、実物の設定で検出する。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/serve_app_support.py": {
     "単件登録と一括取り込みのどちらの処理でもロック・remote同期・commitを無効化する。": 1
@@ -8057,9 +7866,7 @@
     "`AGENT_TOOLKIT_PRIVATE_NOTES`で明示指定したパスが不在の場合にexit 1とディレクトリ不在案内を返すこと。 conftestが適用する隔離（`agent_toolkit._testing.isolation`）が全テストへ`AGENT_TOOLKIT_PRIVATE_NOTES=tmp_path/private-notes`を 設定するため、このディレクトリを作成しない限り「明示指定パスが不在」の分岐（自動生成の対象外）を検証できる。": 1,
     "`mq add --batch`のCLI分岐と併用制約を検証する。": 1,
     "atk addの契約を検証する。": 1,
-    "inbox常時有効化: フラグファイル不在でもprivate-notesさえ揃えば通常どおり動作すること。": 1,
-    "一括取り込み側のロック・remote同期・commitを無効化する。": 1,
-    "削除済みのinbox制御サブコマンドはexit 2で拒否される。": 1
+    "一括取り込み側のロック・remote同期・commitを無効化する。": 1
   },
   "agent-toolkit/agent_toolkit/atk_agent_parser_test.py": {
     "atk agent parserの契約を検証する。": 1,
@@ -8103,7 +7910,6 @@
     "atk wi parserの契約を検証する。": 1,
     "mainへ注入した基準時刻から再処理抑制期限を保存する。": 1,
     "存在しないまたはUTF-8でないメモはprivate-notesの準備前に拒否する。": 1,
-    "標準手段へ置き換えて削除した公開経路を、引数の誤りとして受理しない。": 1,
     "相対メモパスはprivate-notesの準備前に3コマンドで拒否する。": 1
   },
   "agent-toolkit/agent_toolkit/hook.py": {
@@ -8196,8 +8002,6 @@
     "共通の待機条件でsnapshotの取得と時刻だけを差し替える。": 1,
     "後続SHAのrun取得で`gh`呼び出しが失敗した場合。": 1,
     "後続SHA登録猶予末の直近ジョブ取得失敗は、1回の呼び出しの失敗だけで即時GH_ERRORとする。": 1,
-    "後続run完了待ちで、複数runのうち1runのジョブ取得だけが3poll連続失敗しても、 別runの取得成功でカウンターがリセットされない。 両runを同一後続SHA上に配置し、`run_list_fn`が返すリスト順（wf2が先）で `job_list_fn`の呼び出し順を決定的にする。登録猶予フェーズの1回のスナップショット 取得でwf2・wf3の双方が呼ばれるため、最初の2呼び出しは猶予フェーズとして成功させ、 完了待ちフェーズに入ってからwf3のみ失敗させる。": 1,
-    "後続run完了待ちで断続的なジョブ取得失敗（連続3回未満）が発生してもタイムアウトへ至る。 `registration_grace=0.0`でも登録猶予フェーズは1回のスナップショット取得を経由するため、 `calls[\"n\"] == 1`（猶予フェーズの初回取得）は成功させ、以降の完了待ちフェーズでのみ断続的に失敗させる。": 1,
     "複数の後続SHAに跨るrunが全て成功して初めてEXIT_SUCCESSとなる。": 1
   },
   "agent-toolkit/agent_toolkit/wait_ci_forge_test.py": {
@@ -8749,7 +8553,6 @@
   },
   "agent-toolkit/skills/atk-mode/scripts/append_progress_log_test.py": {
     "UTF-8でない入力は変更しない。": 1,
-    "一体の変更を1つのcommitにまとめても、1回の記録で全AWIへ同じcommitが対応付く。 commitの単位を作業項目から切り離す規定（commit/SKILL.md「通常commit」節）が、 作業項目ごとの採否とcommitの対応を失わずに成り立つことを固定する。": 1,
     "保存済み計画の領域の計画は変更せずに失敗し、取得と保存の手順を示す。": 1,
     "原子的書込みが失敗した場合は元ファイルを保つ。": 1,
     "既存のCRLFを維持し、末尾改行が無い表にも1行を追加する。": 1
@@ -8774,7 +8577,6 @@
     "読み取り互換で受理した旧形式の固定記法に移行警告を返す。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/check_plan_file_migration_test.py": {
-    "実在する旧二ファイル計画を公式CLIで基準を満たすか確かめ、旧IDをエラーにしない。": 1,
     "改訂用CLI入力では読み取り互換の移行警告をエラーとして返す。": 1,
     "旧二ファイル形式で同時に発生する移行警告を全てエラーへ移す。": 1,
     "旧形式の計画ファイル（バグ）参照を読み取り互換で受理し、移行警告を返す。": 1,
@@ -8812,13 +8614,10 @@
     "巨大成分と独立成分の配分も候補件数から決まる上限へそろえる。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/check_selection_diagnostics_test.py": {
-    "修正対象と必要な操作を契約から指定し、実装の診断定数を期待値に使わない。": 1,
     "選定入力の失敗診断を検証する。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/check_selection_integration_test.py": {
-    "mergeが読んだ後でmark-integratedを完了させ、実時間の待機なしで書込の順を固定する。": 1,
-    "不正な状態・完了履歴の未知参照・未統合の別レーンの違反・残る未統合競合は、既存の保存先を更新しない。 記録するレーンの項目は作業ツリーの状態を前提とする判定から外れるため、本文の違反は未統合の別レーンの項目へ置く。": 1,
-    "同段階の2レーンが同じ定義を書く選定は、片方が統合済みの場合だけ競合として拒否しない。": 1
+    "mergeが読んだ後でmark-integratedを完了させ、実時間の待機なしで書込の順を固定する。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/check_selection_lanes.py": {
     "`lane`から先行関係を直接または推移的にたどって`target`へ到達するかを返す。循環があっても探索は停止する。": 1,
@@ -8826,23 +8625,11 @@
     "元配分の完了した前段は残し、完了済みの後段だけを新たな待機条件から外す。": 1,
     "通常中断の`~/.claude/plans`と観測のみの`private-notes/plans/`は親ディレクトリが異なるため、": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_lanes_test.py": {
-    "同じ書込先の行順と逆方向の成果依存を循環として拒否し、結果を置換しない。": 1,
-    "選定結果のYAMLの値から、読み取り契約の省略時の値と旧欄名を適用して要約の期待値を求める。": 1
-  },
   "agent-toolkit/skills/atk-mode/scripts/check_selection_loading.py": {
     "選定結果を読み、YAML構文、欄名、必須の欄および値の型を確かめて返す。 ファイルを開けない失敗はパスの誤りとして、読めた内容の誤りは選定結果の修正として、別の次の操作を付けて送出する。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_test.py": {
-    "UWIの判断材料と回答から抽出し、参照先の非書込列挙を求めない。": 1,
-    "公開工程所有の同じpathは反映先を覆うが、別レーンの書込競合には加えない。": 1,
-    "旧版では必須パスと記録の不一致（余分な記録と空の理由）で拒否された記録を置く。": 1
-  },
   "agent-toolkit/skills/atk-mode/scripts/check_selection_transfer_test.py": {
-    "初回a.md（lane-01）と、追加b.md・c.md（lane-02）、追加d.md（lane-03）を持つ選定を保存する。": 1,
-    "指定WIの書込対象と本文へ、共通パス`README.md`を加える。": 1,
-    "移管先の統合済み項目との組は全体検査が記録を求めないため、判定済みの組の記録の付け替えを妨げない。 統合済みのlane-03のdはaと`README.md`を共有するが、a-dの記録は無い。a-cの記録はcの移管先へ付け替わる。": 1,
-    "移管後の全体検査（書込対象の競合）に違反する移管は拒否し、保存しない。": 1
+    "初回a.md（lane-01）と、追加b.md・c.md（lane-02）、追加d.md（lane-03）を持つ選定を保存する。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/compaction_record.py": {
     "一意なClaudeセッション記録だけを返し、不明な記録で圧縮を置き換えない。": 1,
@@ -8893,12 +8680,8 @@
   },
   "agent-toolkit/skills/atk-mode/scripts/cost_metrics_test.py": {
     "WI配置のYAML・状態の不正は所在付きで失敗し、正常な集計と誤認させない。": 1,
-    "再送・修正版で最初の失敗を消さず、初回の期間へ割り当てる。": 1,
-    "実装中の判断、完成条件の除外の判断、統合時の競合解消（対応内容が埋まる）の順。": 1,
     "探索rootの外にあるAntigravityの委譲先も、トークンと被覆範囲へ加える。": 1,
-    "既存CLIは標準のsessions配置を使うため、同じrolloutをその配置へ移す。": 1,
-    "規範が定める書き出しで担当が足した3種類の行を、両CLIが指摘の件数から外す。 書き出しと規範の現物の一致は`agent-toolkit/review_table_label_invariant_test.py`が確かめる。": 1,
-    "読み取り互換trackを含め、実行レビューの行だけで件数と率を計算する。": 1
+    "既存CLIは標準のsessions配置を使うため、同じrolloutをその配置へ移す。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/create_plan_files.py": {
     "`~/.claude/plans`を解決し、`~/.claude`外へのsymlinkを拒否する。": 1,
@@ -8925,9 +8708,7 @@
   },
   "agent-toolkit/skills/atk-mode/scripts/generate_selection_test.py": {
     "CLIが読むホーム・状態・設定はpytestの隔離値を保ち、実行器のPATHだけホスト値を使う。": 1,
-    "lane-01へ合流するadded.mdとlane-02のsecond.mdの組は、既存の記録が判定していないため追加側へ記録する。": 1,
     "wi listの公開JSON Linesが持つfilenameとstalenessの形を使う。": 1,
-    "パスと段階は選定が所有するため、根拠は意味判断の3欄だけを持つ。": 1,
     "個々の有限値の合計が非有限になっても保存前に拒否する。": 1,
     "公開された選定操作で定型欄を生成して保存し、不正入力の拒否と追加時の履歴保持を確かめる。": 1,
     "同じ公開生成から合流し、形式・係数・根拠の不整合で既存保存物を保全する。": 1,
@@ -8937,8 +8718,7 @@
     "未分離の総経過と未計測の待ちは、工程別実測へ置き換えず除外理由と待ちの推定を保存する。": 1,
     "生成経路でも移転前の保存値を拒否し、所属修正後に同じ候補を保存できる。": 1,
     "積は正しくても参照なしの非1係数は受理しない。": 1,
-    "隔離した実CLIで旧住所の未取得から編集・一覧・処理開始・完成条件取得まで進む。": 1,
-    "非書込の未列挙と必要最小限の重なり記録で、生成・合流・統合状態を保存する。": 1
+    "隔離した実CLIで旧住所の未取得から編集・一覧・処理開始・完成条件取得まで進む。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/improvement_intake.py": {
     "受付結果と処置をJSONで返す。失敗時は記録の成功を返さない。": 1,
@@ -9612,7 +9392,6 @@
     "旧世代の遅延した失敗同期を、新しいSessionStartへ適用しない。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_review_window_test.py": {
-    "メインの発話と多数の委譲先が同時に予算を超えても、固定部と省略行を含めた文書全体を上限内に収める。": 1,
     "担当の交互時刻・同時刻・未知時刻を安定した位置へ対応付け、保存bundleを全ページ取得する。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_review_workdir_test.py": {
@@ -9643,9 +9422,6 @@
   "agent-toolkit/skills/commit-changes/references/history_rewrite_invariant_test.py": {
     "`agent-toolkit:commit-changes/references/history-rewrite.md`が指示するautosquashのコマンドを、実Gitの一時リポジトリで実行して確かめる。 環境変数`AGENT_TOOLKIT_TEST_GIT`で最低版のGitを指定すると、同じ手順を最低版で実行できる （`agent_toolkit/_testing/isolation.py`）。": 1,
     "手順書が指示するautosquashのコマンドを、`<base>`を置き換えた引数列で返す。": 1
-  },
-  "agent-toolkit/skills/conftest_test.py": {
-    "実設定で非同期処理の波及を防ぎ、sessionへ戻した対照では同じ波及を検出する。": 1
   },
   "agent-toolkit/skills/review-session/references/session_review_contract_invariant_test.py": {
     "手順書の`atk run-script`の起動例の検査が、受け手の必須入力の追加を検出することを確かめる。 全スキルの起動例の検査は`agent_toolkit/_atk/run_script_invariant_test.py`が行う。": 1
@@ -9774,18 +9550,11 @@
   "ci_workflow_windows_test.py": {
     "CI workflowの主題別契約を検証する。": 1,
     "PowerShellは二重引用の中だけ変数を展開する。`shlex.split`は引用の種類を区別しないため、原文で確かめる。": 1,
-    "Windowsで失敗していたクロスプラットフォーム試験。Windows境界テストが収集するよう`windows` markerを保つ。": 1,
-    "Windowsで失敗していた試験を、Windows境界テストの`-m windows`が収集・実行する指定を保つ。": 1,
     "Windowsの予約タスクcmdletは他のOSに無いため、同名の関数で置き換えて分岐と出力を確かめる。": 1,
     "Windowsの更新検証は、検証rootを作る前に一時領域をrunnerの作業ディスク（runner.temp）へ向ける。 OSディスクでは小さなファイルの書込みが数倍遅く、uvのキャッシュと別ドライブになってhardlinkできない。 診断ログの保存はrunner.temp配下の検証homeを探すため、置き場所がずれると失敗時のログも失われる。": 1,
-    "Windowsの更新検証・境界テスト・初回導入は、互いに依存しない別jobがそれぞれ1回だけ所有する。": 1,
-    "Windowsジョブが公開された起動スクリプトのテストを実行し、`.cmd`の分岐をWindowsで確かめる。": 1,
     "Windows境界テストは、試験の一時領域をuvのキャッシュと同じrunnerの作業ディスク（runner.temp）へ置く。 既定の一時領域はOSディスクにあり、実の依存環境を新規に作る試験がuvのキャッシュからhardlinkできずに全量を複製する。 その書込みが同時に動く他の試験のプロセス起動まで遅らせ、上限切れを起こす。": 1,
-    "リンク非追跡と共有環境のlock境界をWindows上で検証する指定を保つ。 Windows境界テストは`windows` markerで対象を選ぶため、ステップがmarkerを選択し、対象ファイルがmarkerを持つことを確かめる。": 1,
-    "固定版CLIを導入した所有Windows jobが、探索の開始から通常コマンドへ到達することを検査する。": 1,
     "実PowerShellがpytest相当の成否を最終ログとstep終了コードの両方へ保持する。": 1,
     "導入stepの実PowerShellがnpm失敗・CLI不在・版不一致を非0にし、成功時だけPATHを配送する。": 1,
-    "導入モードはWindowsのuser_config_dir（%LOCALAPPDATA%）から読む。": 1,
     "必須checkの`test-windows`は境界テストと初回導入の両jobを待ち、両方の成功だけを成功にする。": 1
   },
   "claude_statusline_invariant_test.py": {
@@ -9979,7 +9748,6 @@
     "plugin状態の不正応答で失敗し、更新を開始しない共通契約を確認する。": 1,
     "使用の終了に当たる。複製が権限を引き継ぐ実装では退避した側の削除も失敗するため、退避した側も戻す。": 1,
     "共有のmarketplace updateが入れ替える、このインストーラーが更新しないagent-toolkitのcacheも残る。": 1,
-    "同version再実行でも廃止した互換台帳を新設しない。": 1,
     "更新と復元を失敗させ、全退避bytesと失敗理由・保存先・次の操作を保持し、次回の実行で戻す。": 1,
     "更新時は全ての通常versionディレクトリを保持し、互換リンクは復元しない。 Codexのpluginsが別ボリュームへのリンクの配下にあり、退避先との間で名前の変更による移動ができない構成も含む。": 1,
     "書込みを拒む版は移動できずに複製で退避され、配下の削除は中身だけ消えて途中で失敗する。": 1,
@@ -10152,17 +9920,10 @@
     "非Linux分岐の所有不明を成功にせず、未知groupへの停止要求も出さない。": 1
   },
   "libexec/update_dotfiles_lock_test.py": {
-    "Windowsの実行ファイル名・バックスラッシュのパスでも、更新主体をOSに依存せず判定する。": 1,
     "update_dotfilesの標準indexロックの待機・残存ロック回収の試験。": 1,
-    "プラグインpullの再実行へ、初回と待機で使った時間を差し引いた上限を渡す。": 1,
-    "プラグインのpullが残存ロックで失敗したら、回収して1回だけ再実行する。": 1,
     "ロックの待機に使った時間を、更新へ渡す上限から差し引く。": 1,
     "ロック作成以外の`FileExistsError`は標準ロックの競合として扱わない。": 1,
-    "判定後、削除の直前に別主体が作り直したロックは削除せず、元の名前へ戻す。": 1,
-    "判定時の実体を別主体が解放し、新しいロックを作った状態を、移動の直前へ注入する。": 1,
-    "別OSの表現（Windowsの名前・コマンドライン・パス）を持つ偽のプロセス。": 1,
     "取得前の確認では操作中でなく、ロック判定の時点で操作中になる。": 1,
-    "回収の排他を保持するプロセスが居る間は後発が回収せず、強制終了した後は回収できる。": 1,
     "従来のupdate-dotfilesが残したロック（所有記録なし）をGit・更新主体の不在を確認して回収し、更新を進める。": 1,
     "所有者が終了した記録つきロックを、再観測を待たずに回収する。PIDの再利用も終了とみなす。": 1,
     "更新jobの実worker（`update_dotfiles_job.py --worker <job ID>`）のコマンドライン。": 1,
@@ -10202,8 +9963,6 @@
     "PR_SET_CHILD_SUBREAPER": 1,
     "二重timeout後は復帰し、POSIXだけが呼出側でpipeを閉じる。": 1,
     "偽のPopenは起動したGit段を`chezmoi git`として記録する。chezmoiの再展開・適用の段は起動しない。": 1,
-    "工程1のサブプロセス起動が`MISE_AUTO_INSTALL=0`を含む環境で実行される。": 1,
-    "工程1の取得出力をUTF-8でデコードする。": 1,
     "時間上限のGit子プロセスを回収できなければ、任意プラグイン更新でも続行せずchezmoiを起動しない。": 1,
     "未設定・正数・0をgit pullの待機上限へ反映する。": 1,
     "正準GitHub SSH以外を別のURLへ切り替えない。": 1,
@@ -10463,26 +10222,17 @@
     "CLI が失敗しても例外を発生させず False を返す (best-effort)。": 1,
     "CLI 実行そのものが失敗 (None 返) しても False を返す。": 1,
     "Claude CLIをテスト用のコマンド名へ固定する。": 1,
-    "JSON 解析失敗の場合は is_directory_type_registered が False。": 1,
     "atomic write が失敗すると repair_marketplace が False を返す。": 2,
     "ensure_marketplace の各 file_check 分岐テスト。 file_check == True (健全状態) のケースは install_claude_plugins_repair_test.py::TestEnsureMarketplaceHealthy でカバー済み。 本クラスでは file_check == False と None の分岐を補完する。": 1,
     "file_check == None + marketplace list 失敗 → add を試みる。": 1,
     "file_check == None で marketplace add も失敗すれば False を返す。": 1,
     "known を旧 GitHub 型にして直接書き換え経路へ誘導する": 1,
-    "known: 旧 GitHub 型 → recheck=False → 直接書き換えへ": 1,
-    "known_marketplaces.json が不正 JSON の場合は repair_marketplace が False を返す。 不正 JSON は ``_load_known_marketplace_entry`` で None を返すため ``_check_marketplace_from_file`` 的には「ファイル不在」と同等の None 扱いになる。 直接書き換え経路では ``load_json_dict`` が None を返すため False となる。 recheck=None + settings の不正 JSON で直接書き換え経路に到達させる。": 1,
     "known_marketplaces.json と settings.json のパスを tmp_path へ差し替える。": 1,
-    "known_marketplaces.json の読み込み分岐が is_directory_type_registered() に正しく反映されること。": 1,
     "known_marketplaces.json 書き換えの境界条件を repair_marketplace 経由で確認する。 直接書き換え経路 (``_rewrite_known_marketplaces_entry``) に到達させるには、 CLI add の後も ``_check_marketplace_from_file()`` が False を返すことが必要。 そのため各テストでは known に旧 GitHub 型エントリを置いておく (CLI の fake_run はファイルを更新しないため recheck == False が継続する)。": 1,
-    "pytools._internal.claude_marketplace の単体テスト。 本ファイルでは以下の観点を網羅する。 - 健全性検証: ensure_marketplace / is_directory_type_registered の各分岐 - 修復ロジック: repair_marketplace の CLI 成功・直接書き換えフォールバック・失敗経路 - 設定ファイル直書きの境界条件: ファイル不在・書き込み失敗・既存キー保持などのケースを repair_marketplace / ensure_marketplace の振る舞いで確認する - marketplace list 出力の各パース形式の許容: ensure_marketplace の CLI 経路で確認 - ensure_marketplace の各分岐 (file_check True/False/None) - refresh_marketplace の成功・失敗 install_claude_plugins_repair_test.py と install_claude_plugins_test.py の TestCheckMarketplaceFromFile・TestLegacyGithubTypeMigration・TestRepairMarketplace などとの 重複を避け、本ファイルではそれらで扱っていない分岐・パラメーター化ケースを追加する。": 1,
     "refresh_marketplace の成功・失敗経路テスト。": 1,
     "settings.json が不正 JSON の場合は repair_marketplace が False を返す。": 1,
-    "settings.json が存在しない場合は is_directory_type_registered が False。": 1,
     "settings.json が存在しない場合は何も書かず、known のみ修復して True を返す。": 1,
     "settings.json が存在するが extraKnownMarketplaces がない場合は追加する。": 1,
-    "settings.json に extraKnownMarketplaces が無い場合は is_directory_type_registered が False。": 1,
-    "settings.json に健全な directory 型エントリがあれば True。": 1,
-    "settings.json の読み込み分岐が is_directory_type_registered() に正しく反映されること。": 1,
     "settings.json 書き換えの境界条件を repair_marketplace 経由で確認する。 直接書き換え経路に到達させるため、各テストでは known に旧 GitHub 型エントリを置く。 settings 側の挙動を孤立して確認するには、known の書き換えを成功させておく必要がある。": 1,
     "旧 GitHub 型 → CLI add 後も recheck が False のまま → 直接書き換え経路へ": 1,
     "旧 GitHub 型 → file_check が False になる": 1,
@@ -10850,18 +10600,8 @@
     "配布元に残った仮想環境を、参照するプロセスが無ければ導入の前に削除する。 削除できない場合も導入は続け、複製後の`_remove_development_artifacts`が導入先から回収する。": 1
   },
   "pytools/_internal/install_claude_plugins_auto_manage_test.py": {
-    "_AUTO_ENABLED_PLUGIN_IDS はモジュールレベルのグローバル定数のため、": 1,
-    "_setup_run() で共通前提を設定したうえで、disable 失敗の振る舞いだけ追加 monkeypatch する。": 1,
-    "_setup_run() の fake_run を上書きし、disable コマンドだけ失敗レスポンスを返す形に差し替える。": 1,
-    "disable CLI が失敗しても例外は送出されず run() が正常終了する。": 1,
-    "disable 失敗でも例外は出ない (changed は False: 成功件数 0)": 1,
     "pytools._internal.install_claude_plugins の自動管理機構のテスト。 `compute_recommended_commands` (install/enable 推奨) と 自動 disable 機構を `run()` 経由で検証する。 また、`run()` 末尾で推奨コマンドが算出され戻り値経由で取り出せること、 自動 disable が発火する経路、および外部 marketplace 向けの自動 install/enable CLI が発行されないことも合わせて検証する。": 1,
-    "settings.json の読み取りを固定値で差し替える": 1,
-    "settings.json 自体が無い (enabled_map=None) 環境でも disable CLI を発行する (設定が無ければ有効として扱うため)。": 1,
-    "インストール済みかつ有効な disable 対象に対し `claude plugin disable` が発行され changed が真になる。": 1,
     "廃止したpluginの削除と、失敗後の管理対象の処理を公開runから検証する。": 1,
-    "引数注入では制御不能。テスト用に1件に固定して振る舞いを確認する。": 1,
-    "自動 disable 機構を `run()` 経由で検証する。 各テストは共通の前提設定をサポートメソッドで統一し、 対象の `_AUTO_DISABLED_PLUGIN_IDS` を1件に固定して分岐を検証する。": 1,
     "自動 enable/disable/install (外部 marketplace 向け) の CLI は発行されない": 1
   },
   "pytools/_internal/install_claude_plugins_cache_artifacts_test.py": {
@@ -10874,8 +10614,6 @@
   "pytools/_internal/install_claude_plugins_main_test.py": {
     "CLIが成功終了しても導入済みの版が目標へ変わらない状態を返す。": 1,
     "GitHub 型残存環境: version 一致で update も install も呼ばれない (回帰防止)。": 1,
-    "MARKETPLACE_NAME が含まれる形で返す": 1,
-    "add が呼ばれ、かつ marketplace.json 由来の全プラグインに対し install が呼ばれていること": 1,
     "agent-toolkitだけが目標より古い版で導入済みの`claude` CLIフェイクを返す。": 1,
     "claude CLI のタイムアウトはスキップとして扱う (post-apply を中断させない)。": 1,
     "directory 型登録が健全な環境での追加検証。 この環境では version 乖離の有無によらず、毎回 ``plugin install <plugin>@<mp> --scope=user`` を 再実行してキャッシュを最新化する (dotfiles 実体からの同期経路)。 ``plugin update`` と ``marketplace update`` は version 一致時 no-op になるため呼ばない。": 1,
@@ -10896,23 +10634,15 @@
     "前提条件 (claude / uv の存在) のチェック。": 1,
     "失敗件数はサマリ行にも残す。": 1,
     "明示した無効化と、導入後に設定が反映されない場合を画面と失敗件数で区別する。": 1,
-    "管理対象pluginが目標の版へ到達しない回の扱い。 pluginの導入・更新の失敗は取得と導入の失敗に当たるため、内容を警告してスキップと数える。 外部pluginの自動無効化は設定の書き換えに当たるため、その失敗は工程の失敗と数える。": 1,
-    "自動 disable 実行と推奨コマンド算出を no-op に差し替える。 既存テストは ak110-dotfiles marketplace のプラグインだけを対象にしているため、 外部 marketplace を参照する自動 disable と推奨コマンド算出は専用テストへ委ねる。 ``_auto_disable_plugins`` / ``compute_recommended_commands`` の振る舞いは ``install_claude_plugins_auto_manage_test.py`` で単体検証している。": 1
+    "管理対象pluginが目標の版へ到達しない回の扱い。 pluginの導入・更新の失敗は取得と導入の失敗に当たるため、内容を警告してスキップと数える。 外部pluginの自動無効化は設定の書き換えに当たるため、その失敗は工程の失敗と数える。": 1
   },
   "pytools/_internal/install_claude_plugins_repair_test.py": {
     "CLI は全て成功を返すがファイルには触れない (問題の再現環境)": 1,
     "Claude CLIをテスト用のコマンド名へ固定する。": 1,
-    "known 側が旧 GitHub 型エントリなら is_directory_type_registered が False。": 1,
     "known_marketplaces.json と settings.json のパスを tmp_path へ差し替える。 2 ファイルを同時に点検・修復するため、両方をテスト専用パスへ差し替えて 実環境の ``~/.claude/settings.json`` を参照しない状態を構築する。": 1,
-    "marketplace エントリの健全性が is_directory_type_registered() の結果に反映されること。 directory 型 + dotfiles 絶対パスの時だけ健全 (True) であることを、 known_marketplaces.json に各エントリ形式を書いて確認する。": 1,
-    "marketplace ファイル検査の 2 ファイル同時検査ケース。 各ファイル状態が is_directory_type_registered() / ensure_marketplace() の結果に正しく反映されることを確認する。": 1,
-    "pytools._internal.claude_marketplace の marketplace 修復ロジックのテスト。 install-claude.sh bootstrap が残した旧 GitHub 型登録を directory 型へ 自動マイグレーションする挙動を検証する。基本的な marketplace ファイル検査の 動作は install_claude_plugins_test.py 側に残しており、本ファイルでは 2 ファイル同時検査・ 修復に関するケースを扱う。": 1,
-    "settings 側が旧 GitHub 型エントリなら is_directory_type_registered が False。": 1,
     "初期状態: settings 側が旧 GitHub 型で破損": 1,
     "原子的置換が失敗した場合 False を返す。": 1,
     "原子的置換で known_marketplaces.json の他キーが保持される。": 1,
-    "旧 GitHub 型が残存している環境では False (マイグレーション前)。": 1,
-    "旧 GitHub 型エントリ (ak110/dotfiles) は旧形式として is_directory_type_registered が False。": 1,
     "旧 GitHub 型エントリで破損した状態": 1
   },
   "pytools/_internal/install_claude_plugins_settings_test.py": {
@@ -10923,29 +10653,17 @@
     "installed_plugins.json の直接読み取りが run() のインストール判定に反映されること。": 1,
     "installed_plugins.json: 全プラグインが最新": 1,
     "known_marketplaces.json: directory 型 + dotfiles 絶対パスで正常登録済み": 1,
-    "marketplace ファイル検査が is_directory_type_registered() の結果に正しく反映されること。 settings.json を含む 2 ファイル同時検査と修復ロジックの詳細テストは ``install_claude_plugins_repair_test.py`` に置いている。": 1,
     "pytools._internal.install_claude_plugins の設定ファイル読み取りテスト。 installed_plugins.json・known_marketplaces.json の直接読み取りパスと directory 型健全環境での統合動作を検証する。": 1,
     "実環境の settings.json を参照しないよう、存在しないパスへ差し替える。": 1,
-    "旧 GitHub 型エントリは is_directory_type_registered が False を返す（マイグレーション対象）。": 1,
-    "正常な installed_plugins.json を読み取り、user scope の version 一致で何も発行しない。 project scope のエントリはバージョン確認の対象外で、除去もしない。 project scope の登録はプロジェクトの共有設定が意図して有効化した結果であるため。": 1,
-    "自動 disable 実行と推奨コマンド算出を no-op に差し替える。 既存テストは ak110-dotfiles marketplace のプラグインだけを対象にしているため、 外部 marketplace を参照する自動 disable と推奨コマンド算出は専用テストへ委ねる。 ``_auto_disable_plugins`` / ``compute_recommended_commands`` の振る舞いは ``install_claude_plugins_auto_manage_test.py`` で単体検証している。": 1
+    "正常な installed_plugins.json を読み取り、user scope の version 一致で何も発行しない。 project scope のエントリはバージョン確認の対象外で、除去もしない。 project scope の登録はプロジェクトの共有設定が意図して有効化した結果であるため。": 1
   },
   "pytools/_internal/install_claude_plugins_test.py": {
-    "CLI remove+add は settings 側を更新しない再現環境として成功のみ返す": 1,
-    "`--keep-data`を付けて除去し、稼働中のセッションのhook・MCPが使う永続データ領域を残す。 `claude plugin uninstall`は導入先の実体を孤立として残し、永続データ領域だけを削除する （Claude Code 2.1.303の隔離環境での観測）。": 1,
     "`claude plugin list --json` のパース結果が run() の install/update 判定に正しく反映される。 各形式の出力を ``_read_installed_plugins_from_file`` を None 返しにして CLI フォールバックから 注入し、実際の install/update/skip 挙動で検証する。": 1,
     "dotfiles_root を marketplace.json が存在しない tmp_path に差し替える": 1,
-    "install-claude.sh bootstrap が残した旧 GitHub 型エントリが directory 型へ 自動マイグレーションされることを検証する。 ``_check_marketplace_from_file`` が旧形式として検出し、修復フローで ``known_marketplaces.json`` と ``settings.json.extraKnownMarketplaces`` を directory 型 (dotfiles 絶対パス) へ書き換えることを検証する。": 1,
-    "install-claude.sh bootstrap 直後の状態 (旧 GitHub 型)": 1,
     "marketplace.json がない場合は対象 plugin なしでスキップし、claude CLI を一切呼ばない。": 1,
     "marketplace.json の読み込みが run() の install 対象選択に反映されること。": 1,
-    "pytools._internal.install_claude_plugins のテスト。 `claude plugin list` 出力フォーマット解析・marketplace CLI フォールバック・ 旧 GitHub 型マイグレーション・marketplace.json 読み込みを検証する。": 1,
     "テストを実際の marketplace.json から切り離す": 1,
-    "ファイル直接読み取りは無効化して CLI フォールバックを通す": 1,
-    "修復の再インストール自体が失敗した場合も、成功として扱わない。": 1,
-    "再インストール後も欠落する場合は、欠落ファイル名を含む失敗で終える。": 1,
-    "欠落した導入先を参照するプロセスか稼働中のClaude Codeがある間は削除せず延期し、終了後の再実行で修復する。 修復は導入先を削除してから再導入するため、参照中に進むと残っているhook・MCPの実体まで消える。": 1,
-    "自動 disable 実行と推奨コマンド算出を no-op に差し替える。 既存テストは ak110-dotfiles marketplace のプラグインだけを対象にしているため、 外部 marketplace を参照する自動 disable と推奨コマンド算出は専用テストへ委ねる。 ``_auto_disable_plugins`` / ``compute_recommended_commands`` の振る舞いは ``install_claude_plugins_auto_manage_test.py`` で単体検証している。": 1
+    "ファイル直接読み取りは無効化して CLI フォールバックを通す": 1
   },
   "pytools/_internal/install_codex_plugins.py": {
     "CLI更新中に旧versionを退避する場所を返す。 cacheと同じ`CODEX_HOME`の配下に置き、通常はプラグインのバージョンディレクトリの名前の変更だけで退避・復元する。 場所を固定し、中断した実行が残した退避は次回の実行が戻す。": 1,
@@ -11848,11 +11566,9 @@
     "linger確認の失敗警告に標準エラーを含める。": 1,
     "systemctl失敗を例外へ変換して後続処理を打ち切る。": 1,
     "systemctl失敗時は常駐確認へ到達しない（旧プロセス残存による誤判定を避けるため）。": 1,
-    "timer設定のsystemctl失敗にも標準エラーを含める。": 1,
     "timer設定のsystemctl失敗を例外へ変換して打ち切る。": 1,
     "両設定はlingerの失敗でも続行し、同じ照会先と手動操作を案内する。": 1,
     "常駐確認の待機時間を無効化する。": 1,
-    "接続不能以外のsystemctl失敗でも、捕捉した標準エラーを失敗の文面へ含める。": 1,
     "状態取得（show）の失敗にも標準エラーを含める。": 1,
     "状態照会が失敗した場合はSetupErrorを送出する。": 1
   },
@@ -11936,7 +11652,6 @@
     "Windows個人hookの生成結果は空白を含むホームパスを単一引数として扱う。": 1,
     "https://json.schemastore.org/claude-code-settings.json の autoMode.properties、2026-08-16時点": 1,
     "update_claude_settingsのproductionの試験。": 1,
-    "再編で廃止した`autoMode.allow`ラベルが配布先から除去されることの検査。 `_strip_stale_labeled_list_items`は配布原本に現存するラベルの旧文面だけを除去するため、 配布原本から消えたラベルは`_REMOVED_LIST_ITEM_SUBSTRINGS`へ登録しないと配布先に残り続ける。": 1,
     "撤去前の設定が起動するPostToolUseの互換起動スクリプトは、console scriptの有無によらず正常終了する。": 1,
     "配布原本3ファイルの`autoMode`サブキーは公式スキーマの許容集合に含まれる。": 1,
     "配布原本`autoMode.allow`の自作要素がラベル形式であることを検査する自動チェック。 `_strip_stale_labeled_list_items`によるラベル単位の旧文面除去は、配布原本側の要素が ラベル形式（`^([A-Za-z][A-Za-z0-9 -]*): `）に一致することを前提とする。 公式仕様の`\"$defaults\"`以外にラベルを持たない要素を追加すると保護対象にならないため、機械的に検出する。": 1,
@@ -11953,7 +11668,6 @@
   "pytools/_internal/update_claude_settings_removed_items_test.py": {
     "`run()`は`~/.claude.json`の`verbose`を除去し、settings.json側の値は保つ。 表示の指定を`~/.claude/settings.json`の1箇所へ残し、両方が同じ表示を指定する状態を解く。": 1,
     "`run()`はsettings.jsonと.claude.jsonの廃止キーを安全に除去する。": 1,
-    "`run()`は旧Codex MCPの許可だけを除去し、現行MCPとユーザー独自許可を保持する。": 1,
     "`run()`経由で settings.json 側にのみ削除マッピングが適用される。 .claude.json 側の同名構造（仮にあった場合）は保持されることを検証する回帰テスト。": 1,
     "update_claude_settingsのremoved_itemsの試験。": 1,
     "配布先（target）側に対象パスが存在しない場合は例外を送出せず通常マージが進む（再発防止テスト）。 managed側にはラベル付き項目が存在するため`labels`は非空になり、target側の 経路解決（`_resolve_dict_container`）がdictでない/存在しないキーで`None`を返す 分岐を検証する。初回導入など`settings.json`に`autoMode`キー自体が無いケースに相当する。": 1
@@ -12174,7 +11888,6 @@
     "（`agent-toolkit/agent_toolkit/_hooks/permissionrequest.py`）で別途処理する。": 1
   },
   "pytools/claude_hook/pretooluse_test.py": {
-    "PS1 EOL チェックは plugin 側に移管されたため dotfiles 側では通す。 新しい必須ディレクティブ チェックには引っかからないよう両ディレクティブを LF 改行で含めて検証する。": 1,
     "PowerShell スクリプトの必須ディレクティブ欠落警告。 書き込んだファイルは再編集で復元できるため遮断せず、検出条件は格下げ前と同じとする。": 1,
     "`uv tool run` / `uvx` に続くコマンド名の並びも、本ファイル自身がブロックされないよう分割して組み立てる。": 1,
     "chezmoi テンプレートで使われる先頭 BOM は除去してから判定する。": 1,
@@ -12285,8 +11998,7 @@
     "非可逆圧縮の出力で許す画素値の差。JPEGは`jpeg_quality`の省略時の値、WebPはPillowへ品質を指定しない保存で再符号化する。": 1
   },
   "pytools/isolation_test.py": {
-    "収集時にimportした製品モジュールのホーム由来の定数は、実ホームを指さずpytestの一時領域を指す。 導入処理の試験がCLIを模擬しても、製品が直接読む登録ファイル（`INSTALLED_PLUGINS_PATH`）が実ホームを指すと、 開発機の導入状態で結果が変わる。": 1,
-    "実設定で非同期処理の波及を防ぎ、sessionへ戻した対照では同じ波及を検出する。": 1
+    "収集時にimportした製品モジュールのホーム由来の定数は、実ホームを指さずpytestの一時領域を指す。 導入処理の試験がCLIを模擬しても、製品が直接読む登録ファイル（`INSTALLED_PLUGINS_PATH`）が実ホームを指すと、 開発機の導入状態で結果が変わる。": 1
   },
   "pytools/markdown_viewer/__init__.py": {
     "PYTHON_ARGCOMPLETE_OK": 1
@@ -12435,14 +12147,11 @@
   },
   "pytools/post_apply_run_test.py": {
     "2番目のステップが同時に動いていなければ、待機が上限に達して失敗する。": 1,
-    "CLI導入失敗を失敗結果へ変換し、後続実行後に終了コード1とする。": 1,
     "Codex plugin処理が案内後に失敗しても案内と後続実行を保持する。": 1,
     "HTTP Request行、claude CLIの実行記録、対象外OSのステップ、開始行を画面から外し、永続ログへ残す。": 1,
-    "statusline開発版の導入失敗を失敗結果へ変換し、後続実行後に終了コード1とする。": 1,
     "先行工程が失敗しても後続ステップを実行し、失敗をそのステップの結果にとどめる。": 1,
     "先行工程が子プロセスを回収できなければ、後続工程を開始せず失敗として数える。": 1,
     "先行工程を持たないステップは同時に実行し、後続ステップは先行工程の完了後に開始する。": 1,
-    "失敗があれば main() は SystemExit(1) で終了する。": 1,
     "未知の先行工程と循環は実行前に拒否する。": 1,
     "案内の発生後に後続が失敗しても非0終了と案内を両立する。": 1,
     "正常な状態表示はstdout、失敗一覧はstderrへ出力する。": 1
@@ -13199,9 +12908,6 @@
     "cmd-shimの各公開バージョンがWindowsで生成するnpm起動スクリプトの形を保存する。 npmはWindowsのグローバル導入で、binごとに拡張子なし（sh）・`.cmd`・`.ps1`の起動スクリプトを同梱のcmd-shimで生成する。 `pytools/_internal/setup_cli_common.py`は、npmで導入したCLIを手動で削除する前に退避を案内するため、 起動スクリプト全体がこのデータの形のどれかと一致するかを調べる。 対象はnpm 6.0.0が同梱した2.0.2以降の、npmレジストリに公開された全バージョンである。 各バージョンの配布物をnpmで隔離した場所へ導入し、binの実体の先頭行（`#!/usr/bin/env node`と、shebangなし）ごとに 起動スクリプトを生成させる。 生成物を実体の相対パスで分割し、パスを差し込む位置と区切り文字を記録する。 別の深さの相対パスでも同じ分割から生成物を再現できることを確かめてから書き出す。 使い方（npmレジストリへの接続と、nodeとnpmが要る）: uv run --frozen python scripts/gen_npm_cmd_shim_forms.py # 生成または更新する uv run --frozen python scripts/gen_npm_cmd_shim_forms.py --check # 再生成した結果がデータと一致するかを確かめる": 1,
     "cmd-shimを1回呼ぶnodeのスクリプト。3.x以前はcallback、4.0.0以降はPromiseを返す。": 1,
     "prefixから見たbinの実体の相対パス。先頭で分割し、2つ目で分割の正しさを確かめる。": 1
-  },
-  "scripts/isolation_test.py": {
-    "実設定で非同期処理の波及を防ぎ、sessionへ戻した対照では同じ波及を検出する。": 1
   },
   "scripts/new_bin_cmd.py": {
     "CP932 エンコード + CRLF で直接書き込む（iconv 不要）": 1,

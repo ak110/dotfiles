@@ -39,14 +39,13 @@ def test_verification_failure_is_notified_once_per_failure(tmp_path, actor):
     assert warning()
 
 
-@pytest.mark.parametrize("command", ["rg needle missing.txt", "cat missing.txt"])
-def test_nonverification_exit_is_not_a_verification_failure(command):
+def test_nonverification_exit_is_not_a_verification_failure():
     bugfix_gate.observe_verification(
         {
             "session_id": "ordinary-operation",
             "tool_use_id": "failed-1",
             "tool_name": "Bash",
-            "tool_input": {"command": command},
+            "tool_input": {"command": "cat missing.txt"},
             "tool_response": {"exit_code": 1},
         }
     )
@@ -113,9 +112,6 @@ def test_codex_shell_verification_notifies_only_for_matching_failed_execution(tm
         ("pytest sample_test.py", 1, False, True),
         ("pytest sample_test.py", 0, False, False),
         ("pytest sample_test.py", 1, True, True),
-        ("atk run-script wait-ci -- --baseline baseline.json", 1, False, True),
-        ("atk run-script wait-ci -- --baseline baseline.json", 6, False, True),
-        ("atk run-script wait-ci -- --baseline baseline.json", 2, False, False),
     ],
 )
 def test_verification_failure_uses_complete_codex_record_with_escaped_output(

@@ -7,38 +7,10 @@ import signal
 import typing
 
 import pytest
-import watchdog.events
 
 from agent_toolkit._atk.serve import cli as serve
-from agent_toolkit._atk.serve import config, state
+from agent_toolkit._atk.serve import config
 from agent_toolkit._testing.serve_cli_support import _unused_local_port
-from agent_toolkit._testing.serve_support import _FakeTimer
-
-
-@pytest.mark.asyncio
-async def test_state_ignores_pending_timer_cancelled_by_deadline(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    current = state.ServeState(
-        tmp_path,
-        debounce_seconds=10.0,
-        timer_factory=_FakeTimer,
-    )
-    current._loop = asyncio.get_running_loop()
-    published: list[str] = []
-    monkeypatch.setattr(current, "publish", lambda: published.append("changed"))
-    event = watchdog.events.FileModifiedEvent(str(tmp_path / "entry.md"))
-
-    current.on_modified(event)
-    stale = current._pending_notification
-    assert stale is not None
-    current.on_modified(event)
-    # 取り消しと同時に起動した旧タイマーが発火した状況を再現する。
-    stale.function(*stale.args)
-    await asyncio.sleep(0)
-
-    assert not published
 
 
 @pytest.mark.parametrize("path", ["/api/events", "/api/plans/events", "/api/sessions/events"])

@@ -201,13 +201,18 @@ def test_send_rejection_with_body_and_reference_does_not_emit_prevention_warning
 
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "ExitPlanMode"])
 @pytest.mark.parametrize("quoted", [False, True])
-def test_user_facing_tools_warn_without_denying_or_changing_input(tool: str, quoted: bool) -> None:
+def test_user_facing_tools_warn_without_denying_or_changing_input(
+    tool: str, quoted: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
     phrase = "既存の条文で足りる"
     text = f"「{phrase}」では再発防止にならない。" if quoted else f"{phrase}ため、再発防止のWIは作らない。"
     args = {"questions": [{"question": text}]} if tool == "AskUserQuestion" else {"plan": text}
-    result = pretooluse._decide({}, tool, args, "", is_codex=False)
-    assert result.block is None and result.updated_input is None
-    assert ('<atk-auto source="norm_excuse_gate" kind="warn">' in (result.context or "")) is not quoted
+    payload = {"session_id": "quoted-warning", "tool_name": tool, "tool_input": args}
+    assert pretooluse.main(json.dumps(payload)) == 0
+    out = capsys.readouterr().out
+    specific = json.loads(out)["hookSpecificOutput"] if out else {}
+    assert specific.get("permissionDecision") != "deny" and not specific.get("updatedInput")
+    assert ('<atk-auto source="norm_excuse_gate" kind="warn">' in specific.get("additionalContext", "")) is not quoted
 
 
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "ExitPlanMode", "mcp__plugin_agent-toolkit_agents_server__send_to_user"])

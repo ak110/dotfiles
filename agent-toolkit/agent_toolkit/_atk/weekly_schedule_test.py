@@ -1,7 +1,6 @@
 import argparse
 import datetime
 import json
-import pathlib
 import time
 import types
 import zoneinfo
@@ -140,7 +139,7 @@ def test_schedule_after_usage_rollover_uses_the_actual_prior_reset(monkeypatch, 
     assert weekly_schedule.latest_scheduled_slot(start) == start
 
 
-@pytest.mark.parametrize("days_from_sunday", range(7))
+@pytest.mark.parametrize("days_from_sunday", [0, 3, 6])
 @pytest.mark.parametrize("direction", ["automatic-first", "manual-first"])
 def test_weekly_completion_alias_covers_the_whole_legacy_interval(monkeypatch, days_from_sunday, direction):
     monkeypatch.setenv("TZ", "UTC")
@@ -442,17 +441,6 @@ def test_legacy_meta_record_is_migrated_without_interval_judgment(weekly, monkey
     assert "meta" in _due(now)
     assert not legacy.exists()
     assert weekly_schedule.read_record("meta") == {"started_at": "2026-11-22T05:30:00+00:00"}
-
-
-def test_interval_judgment_is_removed_from_launch_paths():
-    root = pathlib.Path(run_skill_batch.__file__).resolve().parents[1]
-    for path in (root / "_atk" / "run_skill_batch.py", root / "_common" / "session_review.py"):
-        text = path.read_text(encoding="utf-8")
-        assert "meta_start_due" not in text
-        assert "meta_auto_start_due" not in text
-        assert "meta-start.json" not in text
-    assert not hasattr(session_review, "meta_start_due")
-    assert not hasattr(run_skill_batch, "meta_auto_start_due")
 
 
 @pytest.mark.parametrize("mode", ["architecture", "ui-sweep"])

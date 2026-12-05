@@ -86,6 +86,11 @@ def _write_engine(launcher: pathlib.Path, python: str | pathlib.Path) -> None:
     launcher.chmod(0o700)
 
 
+@pytest.fixture(name="shared_runtime", scope="module")
+def _shared_runtime(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
+    return tmp_path_factory.mktemp("submit")
+
+
 def test_child_playbook_exists_with_session_contract() -> None:
     playbook = pathlib.Path(submit.__file__).resolve().parents[3] / submit._PLAYBOOK  # pylint: disable=protected-access
     assert "\n## 投入セッション契約\n" in playbook.read_text(encoding="utf-8")
@@ -134,7 +139,9 @@ def _wait_receipt(identifier: str) -> dict[str, Any]:
     ),
 )
 @pytest.mark.timeout(60)
-def test_parent_exit_resend_ticket_and_synced_finish(notes, tmp_path, monkeypatch, capsys, host_environ, batched, remote):
+def test_parent_exit_resend_ticket_and_synced_finish(
+    notes, tmp_path, monkeypatch, capsys, host_environ, shared_runtime, batched, remote
+):
     """親と配布物が消えた後も、独立した実子が完了・再送ticketの同一性・同期を保って終える。  pyfltr: allow-comment
 
     配布物の複製からuvで実子の実行環境を用意し、shebangと独立セッションの実境界を越えた実プロセスの連鎖を確かめる。
@@ -191,8 +198,8 @@ def test_parent_exit_resend_ticket_and_synced_finish(notes, tmp_path, monkeypatc
         source,
         ignore=shutil.ignore_patterns(".venv", "__pycache__", ".git", "*_test.py"),
     )
-    runtime = tmp_path / ("runtime " + "x" * 125) / ("y" * 120)
-    monkeypatch.setenv("AGENT_TOOLKIT_RUNTIME_DATA", str(runtime))
+    monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", str(shared_runtime / "python"))
+    monkeypatch.setenv("AGENT_TOOLKIT_RUNTIME_DATA", str(shared_runtime / ("runtime " + "x" * 125) / ("y" * 120)))
     uv = shutil.which("uv", path=host_environ()["PATH"])
     assert uv is not None
     bootstrap = [uv, "run", "--no-cache", "--no-config", "--no-project", "--python", "3.15", "python"]

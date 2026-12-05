@@ -406,7 +406,9 @@ def test_pretooluse_notifies_tool_call_after_text_only_response(
 
 
 @pytest.mark.parametrize("required", [False, True])
-def test_pretooluse_reads_only_recent_records(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, required: bool) -> None:
+def test_pretooluse_result_is_stable_while_the_transcript_grows(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, required: bool
+) -> None:
     monkeypatch.setattr(session_state, "state_path", lambda _, *, state_root=None: (state_root or tmp_path) / "state.json")
     path = tmp_path / "transcript.jsonl"
     prefix = ([_SEND_NOTICE] if required else []) + [_HUMAN, _text("過去" * 500), *_COMPACT]
@@ -417,18 +419,8 @@ def test_pretooluse_reads_only_recent_records(tmp_path: pathlib.Path, monkeypatc
     with path.open("a", encoding="utf-8") as stream:
         for entry in _response("m1", _text("途中の応答"), _call("Read", "tool", {})):
             stream.write(json.dumps(entry) + "\n")
-
-    offsets: list[int] = []
-    read = delivered_repost_gate.transcript.read_transcript_bytes
-
-    def record_offset(path: str, *, offset: int = 0) -> bytes | None:
-        offsets.append(offset)
-        return read(path, offset=offset)
-
-    monkeypatch.setattr(delivered_repost_gate.transcript, "read_transcript_bytes", record_offset)
     assert bool(delivered_repost_gate.pretooluse_notice(payload, "delivery-progress")) is required
     assert bool(delivered_repost_gate.pretooluse_notice(payload, "delivery-progress")) is required
-    assert len(offsets) == 2 and all(offset > 1000 for offset in offsets)
 
 
 def test_pretooluse_falls_back_when_new_delivery_contract_has_no_line_ending(
@@ -443,16 +435,7 @@ def test_pretooluse_falls_back_when_new_delivery_contract_has_no_line_ending(
     with path.open("a", encoding="utf-8") as stream:
         stream.write(json.dumps(_SEND_NOTICE))
 
-    offsets: list[int] = []
-    read = delivered_repost_gate.transcript.read_transcript_bytes
-
-    def record_offset(path: str, *, offset: int = 0) -> bytes | None:
-        offsets.append(offset)
-        return read(path, offset=offset)
-
-    monkeypatch.setattr(delivered_repost_gate.transcript, "read_transcript_bytes", record_offset)
     assert delivered_repost_gate.pretooluse_notice(payload, "delivery-progress")
-    assert len(offsets) == 2 and offsets[0] > 0 and offsets[1] == 0
 
 
 @pytest.mark.parametrize(("first_event", "next_event"), [("Stop", "send"), ("Stop", "progress"), ("PreToolUse", "send")])

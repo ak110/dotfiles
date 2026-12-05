@@ -37,33 +37,26 @@ def _payload(report: str = "完了") -> dict[str, object]:
     }
 
 
-def test_current_minimal_executor_report_passes(capsys: pytest.CaptureFixture[str]) -> None:
-    assert advisor.main(json.dumps(_payload(_minimal_report()))) == 0
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(_payload(_minimal_report()), id="minimal-executor-report"),
+        pytest.param(_payload("完了"), id="short-report"),
+        pytest.param(_payload("Done here."), id="english-report"),
+        pytest.param(_payload("完了報告を確認した。"), id="japanese-report"),
+        pytest.param({**_payload(), "last_assistant_message": {"status": "completed"}}, id="non-string-report"),
+        pytest.param({**_payload(""), "stop_hook_active": True}, id="recursive-hook"),
+        pytest.param({**_payload(_minimal_report()), "turn_id": "turn-1"}, id="codex-report"),
+    ],
+)
+def test_nonempty_report_is_allowed_silently(payload: dict[str, object], capsys: pytest.CaptureFixture[str]) -> None:
+    assert advisor.main(json.dumps(payload)) == 0
     assert capsys.readouterr().out == ""
 
 
-def test_nonempty_report_does_not_require_legacy_labels(capsys: pytest.CaptureFixture[str]) -> None:
-    assert advisor.main(json.dumps(_payload("完了"))) == 0
-    assert capsys.readouterr().out == ""
-
-
-def test_english_internal_completion_report_is_allowed(capsys: pytest.CaptureFixture[str]) -> None:
-    assert advisor.main(json.dumps(_payload("Done here."))) == 0
-    assert capsys.readouterr().out == ""
-
-
-def test_japanese_completion_report_is_allowed(capsys: pytest.CaptureFixture[str]) -> None:
-    assert advisor.main(json.dumps(_payload("完了報告を確認した。"))) == 0
-    assert capsys.readouterr().out == ""
-
-
-def test_non_string_report_is_allowed(capsys: pytest.CaptureFixture[str]) -> None:
-    assert advisor.main(json.dumps({**_payload(), "last_assistant_message": {"status": "completed"}})) == 0
-    assert capsys.readouterr().out == ""
-
-
-def test_empty_completion_report_warns(capsys: pytest.CaptureFixture[str]) -> None:
-    assert advisor.main(json.dumps(_payload("  \n"))) == 0
+@pytest.mark.parametrize("extra", [{}, {"turn_id": "turn-1"}], ids=["claude", "codex"])
+def test_empty_completion_report_warns(extra: dict[str, object], capsys: pytest.CaptureFixture[str]) -> None:
+    assert advisor.main(json.dumps({**_payload("  \n"), **extra})) == 0
 
     decision = json.loads(capsys.readouterr().out)
     assert "decision" not in decision
@@ -71,8 +64,7 @@ def test_empty_completion_report_warns(capsys: pytest.CaptureFixture[str]) -> No
         "source": "subagent-stop",
         "kind": "warn",
     }
-    assert "委譲元へ返す最終応答の本文が空" in decision["systemMessage"]
-    assert "委譲元で成果・判断・未達を確認してください" in decision["systemMessage"]
+    assert "本文が空" in decision["systemMessage"]
     assert "成果・判断・未達" in decision["systemMessage"]
 
 
@@ -111,22 +103,6 @@ def test_pending_child_with_nonempty_report_is_approved(
 
     payload = {**_payload(_minimal_report()), "agent_transcript_path": str(transcript)}
     assert advisor.main(json.dumps(payload, ensure_ascii=False)) == 0
-    assert capsys.readouterr().out == ""
-
-
-def test_recursive_hook_is_approved_with_empty_output(capsys: pytest.CaptureFixture[str]) -> None:
-    assert advisor.main(json.dumps({"stop_hook_active": True})) == 0
-    assert capsys.readouterr().out == ""
-
-
-def test_codex_empty_report_warns(capsys: pytest.CaptureFixture[str]) -> None:
-    assert advisor.main(json.dumps({**_payload("   "), "turn_id": "turn-1"})) == 0
-    assert "本文が空" in json.loads(capsys.readouterr().out)["systemMessage"]
-
-
-def test_codex_normal_report_is_allowed(capsys: pytest.CaptureFixture[str]) -> None:
-    """Codexの非空報告は空stdoutで許可する。"""
-    assert advisor.main(json.dumps({**_payload(_minimal_report()), "turn_id": "turn-1"})) == 0
     assert capsys.readouterr().out == ""
 
 

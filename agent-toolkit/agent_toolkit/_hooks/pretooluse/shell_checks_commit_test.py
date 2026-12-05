@@ -2,57 +2,56 @@
 # pylint: disable=protected-access
 """shell_checks_commitの契約テスト。"""
 
+import json
 import pathlib
 import re
 import shlex
 
 import pytest
 
-from agent_toolkit._hooks.pretooluse import shell_checks, shell_checks_git
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.pretooluse_support import _additional_context, _run
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
 from agent_toolkit._testing.shell_checks_support import _run_git_commit_message_hook
 
 
-class TestGitCommitMessageFormat:
-    @pytest.mark.parametrize(
-        "command",
-        [
-            "git commit -m '件名\n本文'",
-            "git commit --message='件名\nCo-Authored-By: 著者'",
-            "git commit -F - <<'EOF'\n件名\n本文\nEOF",
-            "atk run-script commit-with-timeout -- --timeout 3 -- -F - <<'EOF'\n件名\n本文\nEOF",
-            "git commit --file=message.txt",
-            "atk run-script commit-with-timeout -- --timeout 3 -- --file=message.txt",
-        ],
-    )
-    def test_warns_about_missing_blank_line(self, tmp_path: pathlib.Path, command: str) -> None:
-        (tmp_path / "message.txt").write_text("件名\n本文\n", encoding="utf-8")
-        assert shell_checks._git_commit_warning(shell_checks._git_commit_messages(command, cwd=str(tmp_path))) is not None
+def _hook_text(result) -> str:
+    assert result.returncode == 0 and not result.stderr
+    if not result.stdout:
+        return ""
+    specific = json.loads(result.stdout)["hookSpecificOutput"]
+    return specific.get("permissionDecisionReason", "") + specific.get("additionalContext", "")
 
-    @pytest.mark.parametrize(
-        "command",
-        [
-            "git commit -m 件名",
-            "git commit -m 件名 -m 本文",
-            "git commit -m '件名\n\n本文'",
-            "git commit -F - <<'EOF'\n件名\n\n本文\nEOF",
-            "git commit -F missing.txt",
-            "git commit --amend --no-edit",
-            "git commit --fixup=HEAD -m '件名\n本文'",
-            "git commit --squash HEAD -m '件名\n本文'",
-            "git commit -C HEAD",
-            "git commit -c HEAD",
-            "git commit --reuse-message=HEAD",
-            "git commit --reedit-message HEAD",
-            "echo 'git commit -m message'",
-            "cd elsewhere && git commit -F message.txt",
-        ],
-    )
-    def test_accepts_valid_and_unresolved_messages(self, tmp_path: pathlib.Path, command: str) -> None:
-        (tmp_path / "message.txt").write_text("件名\n本文\n", encoding="utf-8")
-        assert shell_checks._git_commit_warning(shell_checks._git_commit_messages(command, cwd=str(tmp_path))) is None
+
+@pytest.mark.parametrize(
+    ("command", "warned"),
+    [
+        ("git commit -m '件名\n本文'", True),
+        ("git commit --message='件名\nCo-Authored-By: 著者'", True),
+        ("git commit -F - <<'EOF'\n件名\n本文\nEOF", True),
+        ("atk run-script commit-with-timeout -- --timeout 3 -- -F - <<'EOF'\n件名\n本文\nEOF", True),
+        ("git commit --file=message.txt", True),
+        ("atk run-script commit-with-timeout -- --timeout 3 -- --file=message.txt", True),
+        ("git commit -m 件名", False),
+        ("git commit -m 件名 -m 本文", False),
+        ("git commit -m '件名\n\n本文'", False),
+        ("git commit -F - <<'EOF'\n件名\n\n本文\nEOF", False),
+        ("git commit -F missing.txt", False),
+        ("git commit --amend --no-edit", False),
+        ("git commit --fixup=HEAD -m '件名\n本文'", False),
+        ("git commit --squash HEAD -m '件名\n本文'", False),
+        ("git commit -C HEAD", False),
+        ("git commit -c HEAD", False),
+        ("git commit --reuse-message=HEAD", False),
+        ("git commit --reedit-message HEAD", False),
+        ("echo 'git commit -m message'", False),
+        ("cd elsewhere && git commit -F message.txt", False),
+    ],
+)
+def test_commit_message_blank_line_warning(tmp_path: pathlib.Path, command: str, warned: bool) -> None:
+    (tmp_path / "message.txt").write_text("件名\n本文\n", encoding="utf-8")
+    result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}})
+    assert ("空行" in _hook_text(result)) is warned
 
 
 @pytest.mark.parametrize(
@@ -142,14 +141,15 @@ def test_git_commit_without_work_item_filename_passes_public_hook(
 
 
 def test_commit_wrapper_message_file_is_relative_to_current_directory(tmp_path: pathlib.Path) -> None:
-    message = "件名\n\n本文\n"
-    (tmp_path / "-C").write_text(message, encoding="utf-8")
+    (tmp_path / "-C").write_text("本文\n\n対応: 20261020-151224-001.md\n", encoding="utf-8")
     command = "atk run-script commit-with-timeout -- --timeout 3 -- -F -C -m 追記"
-    assert list(shell_checks._git_commit_messages(command, cwd=str(tmp_path))) == ["追記\n\n" + message]
+    result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}})
+    assert "作業項目のファイル名" in _hook_text(result)
 
 
-def test_wi_trailer_line_is_not_a_work_item_filename_violation() -> None:
-    message = "feat: 変更\n\n本文\n\nWI: 20261020-151224-001.md\n"
-    assert shell_checks_git._git_commit_format_violations((message,)) == []
-    body = message.replace("本文", "対応: 20261020-151224-001.md")
-    assert len(shell_checks_git._git_commit_format_violations((body,))) == 1
+@pytest.mark.parametrize(("trailer", "warned"), [("WI: 20261020-151224-001.md", False), ("対応: 20261020-151224-001.md", True)])
+def test_wi_trailer_line_is_not_a_work_item_filename_violation(tmp_path: pathlib.Path, trailer: str, warned: bool) -> None:
+    message = f"feat: 変更\n\n本文\n\n{trailer}\n"
+    command = f"git commit -m {shlex.quote(message)}"
+    result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}})
+    assert ("作業項目のファイル名" in _hook_text(result)) is warned

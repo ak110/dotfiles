@@ -25,16 +25,6 @@ from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
-def test_required_inputs_ignore_heading_inside_code_fence(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    task_document = tmp_path / "task.subagent.md"
-    task_document.write_text(
-        "````text\n## 入力\n````\n\n## 入力\n\n```text\n必須入力名: 対象\n作業ツリーへの書込: あり\n```\n", encoding="utf-8"
-    )
-    monkeypatch.setattr(launch_requests, "_is_agent_toolkit_task_document", lambda _path: True)
-
-    assert launch_requests._validate_required_prompt_inputs(task_document, {"対象": "value"}) is None
-
-
 def test_usability_start_requires_existing_screen_comparison(tmp_path: pathlib.Path) -> None:
     document = launch_requests.resolve_task_document_path("usability-review")
     inputs = {
@@ -196,23 +186,34 @@ async def test_delivery_body_keeps_label_shaped_content_verbatim(
         assert delivered.count("<atk-auto ") == 2
 
 
+_STARTED = {"session_id": "session", "status": "running", "label": "担当"}
+_REQUIRED_TARGET = "## 入力\n\n```text\n必須入力名: 対象\n作業ツリーへの書込: あり\n```\n"
+
+
+def _plugin_task_document(plugin_root: pathlib.Path, text: str, *, plugin: str = "agent-toolkit") -> pathlib.Path:
+    manifest = plugin_root / ".claude-plugin" / "plugin.json"
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(f'{{"name":"{plugin}"}}', encoding="utf-8")
+    task_document = task_documents.role_document_directory(plugin_root) / "task.subagent.md"
+    task_document.parent.mkdir(parents=True, exist_ok=True)
+    task_document.write_text(text, encoding="utf-8")
+    return task_document
+
+
+def _start_manager(monkeypatch: pytest.MonkeyPatch, task_document: pathlib.Path) -> TaskManager:
+    manager = TaskManager(start=AsyncMock(return_value=dict(_STARTED)))
+    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, task_document.name, "execute")
+    return manager
+
+
 @pytest.mark.asyncio
 async def test_start_validates_required_input_for_task_document_from_other_plugin_root(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    task_document = task_documents.role_document_directory(tmp_path / "plugin") / "task.subagent.md"
-    manifest = task_documents.document_plugin_root(task_document) / ".claude-plugin" / "plugin.json"
-    manifest.parent.mkdir(parents=True)
-    manifest.write_text('{"name":"agent-toolkit"}', encoding="utf-8")
-    task_document.parent.mkdir(parents=True)
-    task_document.write_text("## 入力\n\n```text\n必須入力名: 対象\n作業ツリーへの書込: あり\n```\n", encoding="utf-8")
-
-    async def fake_start(*_args: object, **_kwargs: object) -> dict[str, Any]:
-        return {"status": "running"}
-
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=fake_start))
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, task_document.name, "execute")
+    task_document = _plugin_task_document(tmp_path / "plugin", "````text\n## 入力\n````\n\n" + _REQUIRED_TARGET)
+    _start_manager(monkeypatch, task_document)
 
     with pytest.raises(ValueError) as exc_info:
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
@@ -224,52 +225,27 @@ async def test_start_validates_required_input_for_task_document_from_other_plugi
 
 
 @pytest.mark.asyncio
-async def test_start_accepts_task_document_path_with_spaces(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    task_document = task_documents.role_document_directory(tmp_path / "plugin root") / "task.subagent.md"
-    manifest = task_documents.document_plugin_root(task_document) / ".claude-plugin" / "plugin.json"
-    manifest.parent.mkdir(parents=True)
-    manifest.write_text('{"name":"agent-toolkit"}', encoding="utf-8")
-    task_document.parent.mkdir(parents=True)
-    task_document.write_text("## 入力\n\n```text\n必須入力名: 対象\n作業ツリーへの書込: あり\n```\n", encoding="utf-8")
-    manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, task_document.name, "execute")
-
-    response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={"対象": "値"})
-
-    handoff = pathlib.Path(response.pop("handoff_record_path"))
-    assert handoff.is_absolute()
-    assert response == {"session_id": "session", "status": "running", "label": "担当"}
-    manager.start.assert_awaited_once()
-    assert str(task_document) in manager.start.await_args.args[1]
-    assert "必須入力名: 対象" in manager.start.await_args.args[1]
-
-
-@pytest.mark.asyncio
 async def test_start_expands_plugin_root_variable_in_task_document(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """startは`<役割名>.subagent.md`の本文のプラグインルート変数を、そのファイルが属するプラグインルートへ展開して配送する。"""
     plugin_root = tmp_path / "plugin root"
-    task_document = task_documents.role_document_directory(plugin_root) / "task.subagent.md"
-    manifest = plugin_root / ".claude-plugin" / "plugin.json"
-    manifest.parent.mkdir(parents=True)
-    manifest.write_text('{"name":"agent-toolkit"}', encoding="utf-8")
-    task_document.parent.mkdir(parents=True)
-    task_document.write_text("手順: `${CLAUDE_PLUGIN_ROOT}/skills/sample/SKILL.md`を読む。\n", encoding="utf-8")
-    manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, task_document.name, "execute")
+    task_document = _plugin_task_document(
+        plugin_root,
+        _REQUIRED_TARGET.replace("必須入力名: 対象\n", "必須入力名: 対象\n任意入力名: 補足\n")
+        + "手順: `${CLAUDE_PLUGIN_ROOT}/skills/sample/SKILL.md`を読む。\n",
+    )
+    manager = _start_manager(monkeypatch, task_document)
 
-    await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={"補足": "${CLAUDE_PLUGIN_ROOT}"})
+    response = await mcp_tools.start(
+        str(tmp_path), subagent_md_path=str(task_document), extra_params={"対象": "値", "補足": "${CLAUDE_PLUGIN_ROOT}"}
+    )
 
+    assert pathlib.Path(response.pop("handoff_record_path")).is_absolute()
+    assert response == _STARTED
     prompt = manager.start.await_args.args[1]
     assert f"`{plugin_root.resolve()}/skills/sample/SKILL.md`を読む。" in prompt
-
     assert task_documents.task_prompt_inputs(prompt)["補足"] == "${CLAUDE_PLUGIN_ROOT}"
 
 
@@ -278,12 +254,7 @@ async def test_start_rejects_task_document_that_cannot_be_read(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    task_document = task_documents.role_document_directory(tmp_path / "plugin") / "task.subagent.md"
-    manifest = task_documents.document_plugin_root(task_document) / ".claude-plugin" / "plugin.json"
-    manifest.parent.mkdir(parents=True)
-    manifest.write_text('{"name":"agent-toolkit"}', encoding="utf-8")
-    task_document.parent.mkdir(parents=True)
-    task_document.write_text("## 入力\n", encoding="utf-8")
+    task_document = _plugin_task_document(tmp_path / "plugin", "## 入力\n")
     original_read_text = pathlib.Path.read_text
 
     def read_text(
@@ -295,10 +266,8 @@ async def test_start_rejects_task_document_that_cannot_be_read(
             raise OSError("read failed")
         return original_read_text(path, encoding=encoding, errors=errors)
 
-    manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
+    manager = _start_manager(monkeypatch, task_document)
     monkeypatch.setattr(pathlib.Path, "read_text", read_text)
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, task_document.name, "execute")
 
     with pytest.raises(ValueError, match="`<役割名>.subagent.md`をUTF-8で読めません") as raised:
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
@@ -309,24 +278,20 @@ async def test_start_rejects_task_document_that_cannot_be_read(
     manager.start.assert_not_awaited()
 
 
-def test_start_rejects_task_document_without_plugin_manifest(tmp_path: pathlib.Path) -> None:
-    task_document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
-    task_document.parent.mkdir(parents=True)
-    task_document.write_text("## 入力\n", encoding="utf-8")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("plugin", [None, "other-plugin"], ids=["no-manifest", "other-plugin-manifest"])
+async def test_start_rejects_task_document_outside_toolkit_role_directory(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, plugin: str | None
+) -> None:
+    if plugin:
+        task_document = _plugin_task_document(tmp_path / "plugin", "## 入力\n", plugin=plugin)
+    else:
+        task_document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
+        task_document.parent.mkdir(parents=True)
+        task_document.write_text("## 入力\n", encoding="utf-8")
+    manager = _start_manager(monkeypatch, task_document)
 
-    warning = launch_requests._validate_required_prompt_inputs(task_document, {})
-    assert warning is not None
-    assert "`<役割名>.subagent.md`がagent-toolkitの役割文書の置き場所にありません" in warning
+    with pytest.raises(ValueError, match="is not an agent-toolkit task document"):
+        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
 
-
-def test_start_rejects_task_document_for_other_plugin_manifest(tmp_path: pathlib.Path) -> None:
-    task_document = task_documents.role_document_directory(tmp_path / "plugin") / "task.subagent.md"
-    manifest = task_documents.document_plugin_root(task_document) / ".claude-plugin" / "plugin.json"
-    manifest.parent.mkdir(parents=True)
-    manifest.write_text('{"name":"other-plugin"}', encoding="utf-8")
-    task_document.parent.mkdir(parents=True)
-    task_document.write_text("## 入力\n", encoding="utf-8")
-
-    warning = launch_requests._validate_required_prompt_inputs(task_document, {})
-    assert warning is not None
-    assert "`<役割名>.subagent.md`がagent-toolkitの役割文書の置き場所にありません" in warning
+    manager.start.assert_not_awaited()

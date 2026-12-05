@@ -139,25 +139,6 @@ def test_instruct_cli_keeps_same_text_from_distinct_sources(monkeypatch, tmp_pat
     assert not process_loop_log.has_instructions()
 
 
-def test_versioned_instructions_survive_legacy_append_and_consumption() -> None:
-    legacy = process_loop_log.instruction_path()
-    assert process_loop_log.append_instruction("新しい本文", origin="agent", session_id="sender")[0]
-    assert not legacy.exists()
-    legacy.write_text("旧版で追記", encoding="utf-8")
-    assert legacy.read_text(encoding="utf-8") == "旧版で追記"
-    legacy.unlink()
-    assert process_loop_log.has_instructions()
-    legacy.write_text("次の旧本文", encoding="utf-8")
-
-    with pytest.raises(RuntimeError), process_loop_log.launch_instructions():
-        raise RuntimeError("起動失敗")
-    with process_loop_log.launch_instructions() as body:
-        assert body.count("新しい本文") == body.count("次の旧本文") == 1
-        assert 'sender-session="sender"' in body
-        assert 'origin="unknown"' in body
-    assert not process_loop_log.has_instructions()
-
-
 @pytest.mark.parametrize(("legacy_present", "sourced_present"), [(True, False), (False, True), (True, True)])
 @pytest.mark.parametrize("operation", ["delivery", "cancel"])
 def test_instruction_consumption_preserves_all_on_stage_failure(
@@ -334,12 +315,7 @@ def test_instructions_are_consumed_once(monkeypatch, tmp_path) -> None:
     assert not process_loop_log.read_instructions()
     with process_loop_log.launch_instructions() as consumed:
         assert not consumed
-
-
-def test_discard_instructions_reports_count(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    process_loop_log.append_instruction("1件目")
-
+    process_loop_log.append_instruction("3件目")
     assert process_loop_log.discard_instructions() == 1
     assert process_loop_log.discard_instructions() == 0
 

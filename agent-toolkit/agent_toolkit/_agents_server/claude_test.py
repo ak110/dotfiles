@@ -41,6 +41,12 @@ from agent_toolkit._testing.agents_server_support import (
 )
 
 
+async def _until(condition: Callable[[], bool]) -> None:
+    async with asyncio.timeout(5):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_claude_start_records_owner_and_cli_processes(
@@ -82,10 +88,7 @@ async def test_claude_start_result_wait_and_reply(monkeypatch: pytest.MonkeyPatc
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
         monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: options)
         session = await manager.start("調査", str(tmp_path), "model", "high")
-        for _ in range(20):
-            if session.result_available:
-                break
-            await asyncio.sleep(0.01)
+        await _until(lambda: session.result_available)
         assert session.session_id == "claude-session"
         assert session.status == "completed"
         assert session.agent_message == "状態: completed\n結果: Claude結果"
@@ -120,17 +123,11 @@ async def test_claude_resources_remain_identical_when_init_is_resent_per_turn(
             ("続行1", "状態: completed\n結果: 1回目のreply結果"),
             ("続行2", "状態: completed\n結果: 2回目のreply結果"),
         ):
-            for _ in range(200):
-                if session.result_available:
-                    break
-                await asyncio.sleep(0.01)
+            await _until(lambda: session.result_available)
             assert session.result_available is True
             reply = await asyncio.wait_for(manager.send_message(session, prompt), timeout=5)
             assert reply["delivery"] == "reply_started"
-            for _ in range(200):
-                if session.agent_message == expected:
-                    break
-                await asyncio.sleep(0.01)
+            await _until(lambda expected=expected: session.agent_message == expected)
             assert session.agent_message == expected
             assert manager._channels[session.session_id] is channel
             assert manager.sessions[session.session_id] is session
@@ -191,10 +188,7 @@ async def test_claude_message_gap_does_not_cancel_stream(monkeypatch: pytest.Mon
         assert await asyncio.wait_for(client.requested.get(), timeout=5) == 2
         assert not session.result_available and session.progress == "途中"
         client.release.put_nowait(None)
-        for _ in range(40):
-            if session.result_available:
-                break
-            await asyncio.sleep(0.01)
+        await _until(lambda: session.result_available)
         assert session.status == "completed"
         assert session.agent_message == "状態: completed\n結果: 完了"
         assert session.progress == "途中"
@@ -242,10 +236,7 @@ async def test_claude_concatenates_multiple_text_blocks(monkeypatch: pytest.Monk
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
         monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
         session = await manager.start("調査", str(tmp_path))
-        for _ in range(20):
-            if session.result_available:
-                break
-            await asyncio.sleep(0.01)
+        await _until(lambda: session.result_available)
         assert session.progress == "一 二"
 
 
@@ -275,42 +266,28 @@ async def test_claude_task_exception_disconnects_and_retains_failure(
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-async def test_claude_failure_keeps_last_nonempty_assistant_message(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
+@pytest.mark.parametrize("empty_result", ["error", "success"])
+async def test_claude_failed_or_empty_result_is_not_completed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, empty_result: str
 ) -> None:
-    """空の後続本文と失敗結果は最後の非空assistant本文を失わない。"""
     result = ResultMessage("")
-    result.is_error = True
-    client = FakeClaudeClient([[SystemMessage("claude-failed"), AssistantMessage("途中経過"), AssistantMessage(""), result]])
+    result.is_error = empty_result == "error"
+    messages = [
+        SystemMessage("claude-failed"),
+        AssistantMessage("途中経過" if empty_result == "error" else ""),
+        AssistantMessage(""),
+        result,
+    ]
+    client = FakeClaudeClient([messages])
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
         monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
         session = await manager.start("調査", str(tmp_path))
-        for _ in range(20):
-            if session.result_available:
-                break
-            await asyncio.sleep(0.01)
+        await _until(lambda: session.result_available)
         assert session.status == "failed"
-        assert session.agent_message == "途中経過"
-        assert session.progress == "途中経過"
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
-async def test_claude_empty_result_is_not_completed(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    client = FakeClaudeClient([[SystemMessage("claude-empty"), AssistantMessage(""), ResultMessage("")]])
-    async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
-        monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
-        session = await manager.start("調査", str(tmp_path))
-        for _ in range(20):
-            if session.result_available:
-                break
-            await asyncio.sleep(0.01)
-        assert session.status == "failed"
-        assert session.error == {"message": "Claude Agent SDK returned no assistant output"}
+        if empty_result == "error":
+            assert session.agent_message == session.progress == "途中経過"
+        else:
+            assert session.error == {"message": "Claude Agent SDK returned no assistant output"}
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -384,10 +361,7 @@ async def test_claude_server_close_disconnects_and_retains_result(
     async with claude.ClaudeServerManager(sessions, client_factory=lambda _options: client) as backend:
         monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
         session = await backend.start("調査", str(tmp_path))
-        for _ in range(20):
-            if session.result_available:
-                break
-            await asyncio.sleep(0.01)
+        await _until(lambda: session.result_available)
         await backend.close()
         assert client.disconnected is True
         assert sessions[session.session_id].agent_message == "状態: completed\n結果: 完了"

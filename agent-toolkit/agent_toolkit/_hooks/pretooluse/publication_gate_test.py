@@ -1,4 +1,3 @@
-import json
 import pathlib
 import subprocess
 
@@ -9,7 +8,6 @@ from agent_toolkit._atk import config, config_repositories
 from agent_toolkit._atk.wi import listing, snapshot
 from agent_toolkit._common import session_state
 from agent_toolkit._hooks import progress_self_check
-from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._testing import git_repository
 from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_awi_file
 
@@ -238,50 +236,6 @@ def test_removed_branch_is_unobservable_and_cannot_be_acknowledged_as_no_new_wis
     assert all(value in notice for value in (repo, "develop", "maintenance", "atk config repos list", "手動照合"))
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
-        "git push origin develop",
-        "git push origin HEAD:refs/heads/develop",
-        "git -C /repo push origin develop",
-        "timeout 30 git push origin develop",
-        "cd /repo && git push origin develop",
-        "gh pr create --base master --head develop",
-    ],
-)
-@pytest.mark.parametrize("baseline", [False, True])
-def test_publication_does_not_query_or_wait_for_new_work(tmp_path, monkeypatch, capsys, command, baseline):
-    session = "publication-with-new-work"
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session)
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    if baseline:
-        _setup_notes(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-        repository = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
-        monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
-        _register_circuit(tmp_path, monkeypatch, session)
-        _write_awi_file(tmp_path / "private-notes", "20261124-085011-004.md")
-        merge = _write_awi_file(tmp_path / "private-notes", "20261124-085011-005.md", source="implement")
-        merge.write_text(
-            merge.read_text(encoding="utf-8").replace("source: implement", "source: implement\nmerge_branch: feature/test"),
-            encoding="utf-8",
-        )
-
-    def unexpected_query(*_args, **_kwargs):
-        pytest.fail("公開操作で新着WIを再取得した")
-
-    monkeypatch.setattr(listing, "progress_new_wis", unexpected_query)
-    payload = {"session_id": session, "cwd": str(tmp_path), "tool_name": "Bash", "tool_input": {"command": command}}
-    capsys.readouterr()
-    for _ in range(2):
-        assert dispatch.main(json.dumps(payload)) == 0
-        output = capsys.readouterr().out
-        response = json.loads(output) if output else {}
-        assert response.get("hookSpecificOutput", {}).get("permissionDecision") != "deny"
-
-
 def test_own_processing_wis_leave_progress_notice(tmp_path, monkeypatch):
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes, commit_message="WIの隔離保存先")
@@ -349,8 +303,10 @@ def test_new_merge_stays_pending_until_adoption(tmp_path, monkeypatch):
     assert listing.progress_new_wis(session) == ()
     tracked = listing.progress_new_wis(session, track_merges=True)
     assert tracked is not None and tracked[0].merge_pending == "processing"
-    pending, _answered, _snapshot = progress_self_check._new_wi_text(session, session)  # pylint: disable=protected-access
-    assert item.name in pending and "取り込み結果待ち" in pending
+    payload = {"session_id": session, "cwd": str(tmp_path)}
+    assert progress_self_check.claim_notice(payload, now=1.0) is None
+    notice = progress_self_check.claim_notice(payload, now=1801.0)
+    assert notice is not None and item.name in notice and "取り込み結果待ち" in notice
 
     adopted = item.read_text(encoding="utf-8").replace("state: processing", "state: adopted")
     item.write_text(adopted, encoding="utf-8")

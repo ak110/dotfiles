@@ -14,6 +14,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._common import operation_approvals
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
+from agent_toolkit._testing.wi_sync_stub import disable_git_sync
 from agent_toolkit._testing.wi_uwi_support import _AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._testing.wi_uwi_support import _clear_agent_environment as _clear_agent_environment
 from agent_toolkit.atk_test import (
@@ -28,9 +29,7 @@ from agent_toolkit.atk_test import (
 
 def test_answer_saves_operation_binding(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     request = {
         "request_id": "r1",
         "tool_name": "Bash",
@@ -254,9 +253,7 @@ def test_answer_uwi_common_core_accepts_agent_environment(
     notes = _setup_notes(tmp_path)
     path = _write_uwi_file(notes, "uwi.md", question="q?", answer=f"{uwi_module.ANSWER_MARKER}\n")
     monkeypatch.setenv("AI_AGENT", "1")
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
 
     assert uwi_module.answer_uwi(notes, filename=path.name, answer="採用する")
     assert path.read_text(encoding="utf-8").endswith("採用する\n")
@@ -264,9 +261,7 @@ def test_answer_uwi_common_core_accepts_agent_environment(
 
 def test_answer_uwi_splits_at_last_marker(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     path = _fixed_path(notes, "20260101-000000-001.md")
     path.write_text(
         "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: uwi\nquestion_type: free-form\n---\n\n"
@@ -285,9 +280,7 @@ def test_answer_uwi_splits_at_last_marker(tmp_path: pathlib.Path, monkeypatch: p
 
 def test_answer_uwi_keeps_behavior_for_single_marker(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     path = _fixed_path(notes, "20260101-000000-002.md")
     path.write_text(
         "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: uwi\nquestion_type: free-form\n---\n\n"
@@ -358,9 +351,7 @@ def test_answer_uwi_auto_adopt_preserves_unrelated_terminal_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     path = _fixed_path(notes, "post-approval.md")
     path.write_text(
         "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: uwi\nquestion_type: choice\n"
@@ -388,9 +379,7 @@ def test_answer_uwi_does_not_auto_adopt_other_answers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     path = _fixed_path(notes, "post-approval-other.md")
     path.write_text(
         f"---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: uwi\nquestion_type: {question_type}\n"
@@ -446,9 +435,7 @@ def test_answer_uwi_targets_explicit_and_stored_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     content = (
         "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: uwi\nquestion_type: free-form\n---\n\n"
         f"{uwi_module.QUESTION_HEADING}\n\n質問本文。\n\n"
@@ -473,9 +460,7 @@ def test_answer_uwi_accepts_explicit_hold_state(tmp_path: pathlib.Path, monkeypa
     held = _write_uwi_file(notes, "held.md")
     held.write_text(held.read_text(encoding="utf-8") + f"{uwi_module.ANSWER_MARKER}\n", encoding="utf-8")
     held.write_text(held.read_text(encoding="utf-8").replace("state: inbox", "state: hold"), encoding="utf-8")
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
 
     assert uwi_module.answer_uwi(notes, filename="held.md", state="hold", answer="回答") is True
     assert held.read_text(encoding="utf-8").endswith("回答\n")

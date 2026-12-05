@@ -10,22 +10,6 @@ from agent_toolkit import atk
 from agent_toolkit._atk import config as config_module
 from agent_toolkit._common import codex_models
 
-
-def _recovery_old_values(*, multiple=False):
-    values = {
-        "review_engine": "opencode",
-        "opencode_medium_tier_model": "openai/gpt-4.1",
-        "write_model": "agy:gemini-4-argon/high",
-        "codex_fast_mode": "true",
-        "dotfiles_mode": "minimal",
-        "other_setting": "keep",
-        "review_fast_model": "claude:stale",
-    }
-    if multiple:
-        values["chores_engine"] = "opencode"
-    return values
-
-
 _LEGACY_KEYS = ("high_tier_model", "medium_tier_model", "low_tier_model")
 
 _DEFAULTS = {

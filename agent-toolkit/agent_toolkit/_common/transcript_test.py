@@ -91,117 +91,6 @@ def _text_block(text: str) -> dict:
     return {"type": "text", "text": text}
 
 
-class TestIterLatestAssistantMessages:
-    def test_extracts_single_assistant_turn(self, tmp_path: pathlib.Path):
-        transcript = _write_transcript(
-            tmp_path,
-            [
-                _user_entry("質問"),
-                _assistant_entry([_text_block("回答")], msg_id="m1"),
-            ],
-        )
-        messages = list(iter_latest_assistant_messages(str(transcript)))
-        assert len(messages) == 1
-        assert messages[0]["id"] == "m1"
-
-    def test_merges_same_message_id(self, tmp_path: pathlib.Path):
-        transcript = _write_transcript(
-            tmp_path,
-            [
-                _user_entry("質問"),
-                _assistant_entry([_text_block("part1")], msg_id="m1"),
-                _assistant_entry([_text_block("part2")], msg_id="m1"),
-            ],
-        )
-        messages = list(iter_latest_assistant_messages(str(transcript)))
-        assert len(messages) == 2
-        assert all(m["id"] == "m1" for m in messages)
-
-    def test_excludes_sidechain(self, tmp_path: pathlib.Path):
-        sidechain_entry = {
-            "type": "assistant",
-            "isSidechain": True,
-            "message": {"id": "side", "role": "assistant", "content": [_text_block("sub")], "stop_reason": "end_turn"},
-        }
-        transcript = _write_transcript(
-            tmp_path,
-            [
-                _user_entry("質問"),
-                _assistant_entry([_text_block("回答")], msg_id="m1"),
-                sidechain_entry,
-            ],
-        )
-        messages = list(iter_latest_assistant_messages(str(transcript)))
-        assert len(messages) == 1
-        assert messages[0]["id"] == "m1"
-
-    def test_breaks_on_non_assistant_after_assistant(self, tmp_path: pathlib.Path):
-        transcript = _write_transcript(
-            tmp_path,
-            [
-                _assistant_entry([_text_block("前ターン")], msg_id="m0"),
-                _user_entry("中断"),
-                _assistant_entry([_text_block("今ターン")], msg_id="m1"),
-            ],
-        )
-        messages = list(iter_latest_assistant_messages(str(transcript)))
-        assert len(messages) == 1
-        assert messages[0]["id"] == "m1"
-
-    def test_caps_at_three_entries(self, tmp_path: pathlib.Path):
-        transcript = _write_transcript(
-            tmp_path,
-            [
-                _user_entry("質問"),
-                _assistant_entry([_text_block("a")], msg_id="m1"),
-                _assistant_entry([_text_block("b")], msg_id="m1"),
-                _assistant_entry([_text_block("c")], msg_id="m1"),
-                _assistant_entry([_text_block("d")], msg_id="m1"),
-            ],
-        )
-        messages = list(iter_latest_assistant_messages(str(transcript)))
-        assert len(messages) == 3
-
-    def test_empty_transcript_path(self, tmp_path: pathlib.Path):
-        del tmp_path
-        messages = list(iter_latest_assistant_messages(""))
-        assert not messages
-
-    def test_nonexistent_path(self, tmp_path: pathlib.Path):
-        path = tmp_path / "missing.jsonl"
-        messages = list(iter_latest_assistant_messages(str(path)))
-        assert not messages
-
-    def test_skips_invalid_json_lines(self, tmp_path: pathlib.Path):
-        transcript = tmp_path / "transcript.jsonl"
-        transcript.write_text(
-            "\n".join(
-                [
-                    "broken json line",
-                    json.dumps(_assistant_entry([_text_block("回答")], msg_id="m1"), ensure_ascii=False),
-                ],
-            )
-            + "\n",
-            encoding="utf-8",
-        )
-        messages = list(iter_latest_assistant_messages(str(transcript)))
-        assert len(messages) == 1
-        assert messages[0]["id"] == "m1"
-
-    def test_api_error_ends_search_without_returning_earlier_assistant(self, tmp_path: pathlib.Path):
-        transcript = _write_transcript(
-            tmp_path,
-            [
-                _assistant_entry([_text_block("以前の回答")], msg_id="m0"),
-                _user_entry("次の質問"),
-                _api_error_entry("The API request failed."),
-                _system_entry(),
-            ],
-        )
-
-        assert not list(iter_latest_assistant_messages(str(transcript)))
-
-
 def _system_entry(subtype: str = "turn_duration") -> dict:
     return {"type": "system", "subtype": subtype}
 
@@ -212,6 +101,41 @@ def _api_error_entry(text: str) -> dict:
         "isApiErrorMessage": True,
         "message": {"id": "err", "role": "assistant", "content": [_text_block(text)], "stop_reason": None},
     }
+
+
+def _latest_cases() -> list[tuple[str, list[dict], list[str]]]:
+    def reply(msg_id: str, text: str = "回答") -> dict:
+        return _assistant_entry([_text_block(text)], msg_id=msg_id)
+
+    sidechain = {**reply("side", "sub"), "isSidechain": True}
+    return [
+        ("single-turn", [_user_entry("質問"), reply("m1")], ["m1"]),
+        ("same-id-parts", [_user_entry("質問"), reply("m1", "part1"), reply("m1", "part2")], ["m1", "m1"]),
+        ("excludes-sidechain", [_user_entry("質問"), reply("m1"), sidechain], ["m1"]),
+        ("stops-at-previous-user-turn", [reply("m0"), _user_entry("中断"), reply("m1")], ["m1"]),
+        ("same-id-across-user-turn", [reply("m1", "前"), _user_entry("中断"), reply("m1", "後")], ["m1"]),
+        ("caps-at-three", [_user_entry("質問"), *(reply("m1", text) for text in "abcd")], ["m1"] * 3),
+        (
+            "api-error-hides-earlier-reply",
+            [reply("m0"), _user_entry("次の質問"), _api_error_entry("The API request failed."), _system_entry()],
+            [],
+        ),
+    ]
+
+
+@pytest.mark.parametrize(("entries", "expected"), [pytest.param(e, x, id=i) for i, e, x in _latest_cases()])
+def test_iter_latest_assistant_messages(tmp_path: pathlib.Path, entries: list[dict], expected: list[str]) -> None:
+    messages = list(iter_latest_assistant_messages(str(_write_transcript(tmp_path, entries))))
+    assert [message["id"] for message in messages] == expected
+
+
+def test_iter_latest_assistant_messages_tolerates_bad_input(tmp_path: pathlib.Path) -> None:
+    assert not list(iter_latest_assistant_messages(""))
+    assert not list(iter_latest_assistant_messages(str(tmp_path / "missing.jsonl")))
+    transcript = tmp_path / "transcript.jsonl"
+    reply = json.dumps(_assistant_entry([_text_block("回答")], msg_id="m1"), ensure_ascii=False)
+    transcript.write_text(reply + "\nbroken json line\n", encoding="utf-8")
+    assert [message["id"] for message in iter_latest_assistant_messages(str(transcript))] == ["m1"]
 
 
 class TestIterLatestAssistantTextMessages:

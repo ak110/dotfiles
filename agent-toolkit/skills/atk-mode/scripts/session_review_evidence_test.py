@@ -4,7 +4,6 @@ import json
 import pathlib
 
 import pytest
-import session_evidence_candidates as evidence_candidates
 import session_evidence_extract as evidence_extract
 import session_review_evidence as evidence
 from agent_toolkit._agents_server import backends
@@ -42,12 +41,6 @@ def test_combined_locator_query_errors(tmp_path: pathlib.Path, capsys: pytest.Ca
     assert errors and all(event.get("next_action") for event in errors)
     assert evidence.main([str(transcript), "--detail", "main:1", "--record-schema", "main:1", "--stats"]) == 0
     assert {event["kind"] for event in read_jsonl(capsys)} >= {"detail", "record-schema", "stats-total"}
-
-
-def test_output_file_option_is_removed(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit, match="2"):
-        evidence.main(["unused.jsonl", "--output-file", "relative.jsonl"])
-    assert "--output-file" in capsys.readouterr().err
 
 
 def test_send_to_user_message_is_assistant_event(tmp_path: pathlib.Path) -> None:
@@ -453,17 +446,22 @@ def test_extractor_runtimes_match_supported_engines() -> None:
     assert set(evidence_extract.RUNTIME_EXTRACTORS) == backends.SUPPORTED_ENGINES
 
 
-def test_assistant_clipping_without_improvement_and_main_record_separation() -> None:
+def test_long_assistant_text_is_clipped_but_keeps_improvement_note(tmp_path: pathlib.Path) -> None:
     body = "本文" * 1500
-    event = evidence_extract._event("assistant", body)  # pylint: disable=protected-access
-    assert event is not None
-    assert event["text"] == body[:2000] + "…[省略]"
     note = "気付いた改善点: メインの改善点。"
-    event = evidence_extract._event("assistant", body + "\n" + note)  # pylint: disable=protected-access
-    assert event is not None and note in event["text"]
-    event.update(kind="final-result", record="main", line=1)
-    candidates = evidence_candidates._candidate_events([event], [], [])  # pylint: disable=protected-access
-    assert not candidates[:-1]
+    texts = [body, body + "\n" + note]
+    transcript = _write_transcript(
+        tmp_path,
+        [
+            {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}
+            for text in texts
+        ],
+    )
+
+    events = evidence_extract.load_and_extract(str(transcript))
+
+    assert events[0]["text"] == body[:2000] + "…[省略]"
+    assert note in events[1]["text"]
 
 
 def test_bundle_shortens_report_copies_but_detail_keeps_the_original(

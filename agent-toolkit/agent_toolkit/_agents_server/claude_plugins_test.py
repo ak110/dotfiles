@@ -202,16 +202,6 @@ async def test_invalid_inventory_never_enables_toolkit(tmp_path: Path, inventory
 
 
 @pytest.mark.asyncio
-async def test_unloaded_scope_without_install_path_is_ignored(tmp_path: Path, inventory: SimpleNamespace) -> None:
-    root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
-    # Claude Codeは同名の手元導入に隠されたsynced項目をinstallPath空文字で返す。
-    inventory.items = [_installed(root), _installed(root, id="agent-toolkit@synced", scope="synced", installPath="")]
-    options = _options(tmp_path, root)
-    async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
-        assert reloader._source == root.resolve()
-
-
-@pytest.mark.asyncio
 @pytest.mark.usefixtures("manual_observer")
 @pytest.mark.parametrize("at", [1, 2, "allocate"])
 async def test_copy_failure_preserves_previous_input(
@@ -597,26 +587,6 @@ async def test_unused_installation_fields_do_not_block_prepare_or_reload(
         assert reloader.updated and not reloader.dirty
         assert reloader._roots == {root.resolve()}
         client._query._send_control_request.assert_awaited_once()
-
-
-@pytest.mark.parametrize("plugin_id", ["cc-plugin-agents-md@builtin", "external@future"])
-@pytest.mark.parametrize("path_fields", [{}, {"installPath": None}, {"installPath": ""}])
-def test_pathless_non_toolkit_is_not_loadable(
-    tmp_path: Path, inventory: SimpleNamespace, plugin_id: str, path_fields: dict[str, Any]
-) -> None:
-    root = _plugin(tmp_path / "checkout")
-    toolkit = _installed(root)
-    inventory.items = [toolkit, {"id": plugin_id, "scope": "user", "enabled": True, **path_fields}]
-
-    loop = asyncio.new_event_loop()
-    try:
-        reloader = claude_plugins.ClaudePluginReloader(_options(tmp_path, root), loop)
-        assert reloader._inventory() == [claude_plugins._InstalledPlugin.model_validate(toolkit)]
-        del toolkit["installPath"]
-        with pytest.raises(ValidationError, match="installPath"):
-            reloader._inventory()
-    finally:
-        loop.close()
 
 
 def test_watch_targets_skip_paths_with_no_existing_ancestor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

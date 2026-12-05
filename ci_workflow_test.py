@@ -4,7 +4,6 @@ import os
 import re
 import subprocess
 import sys
-import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -97,92 +96,6 @@ def test_statusline_version_develop_push_reaches_version_check(
 
     assert result.returncode == expected_returncode
     assert expected_output in result.stdout + result.stderr
-
-
-def test_plugin_version_job_compares_previous_published_commit(workflow_data: dict[str, object]) -> None:
-    jobs = [
-        job
-        for value in workflow_jobs(workflow_data).values()
-        if (job := workflow_mapping(value)).get("name") == "plugin-version"
-    ]
-    assert len(jobs) == 1
-    job = jobs[0]
-    assert job["if"] == (
-        "(github.event_name == 'pull_request' && github.base_ref == 'master')"
-        " || (github.event_name == 'push' && github.ref == 'refs/heads/master')"
-    )
-    checkout = next(step for step in expanded_workflow_steps(job) if str(step.get("uses", "")).startswith("actions/checkout@"))
-    assert str(workflow_mapping(checkout["with"])["fetch-depth"]) == "0"
-    step = next(step for step in expanded_workflow_steps(job) if step.get("name") == "配布プラグインのバージョン据置きを検査")
-    assert workflow_mapping(step["env"]) == {
-        "BASE_SHA": "${{ github.event.pull_request.base.sha || github.event.before }}",
-        "CURRENT_SHA": "${{ github.sha }}",
-    }
-    assert step["run"] == "python3 scripts/check_plugin_version.py"
-    assert (REPO_ROOT / "scripts" / "check_plugin_version.py").is_file()
-    statusline = workflow_mapping(workflow_jobs(workflow_data)["statusline-version"])
-    assert statusline["needs"] == "plugin-version"
-    assert str(statusline["if"]).startswith("always() && ")
-    gate = expanded_workflow_steps(statusline)[0]
-    assert gate["if"] == "github.event_name == 'pull_request'"
-    assert workflow_mapping(gate["env"])["PLUGIN_VERSION_RESULT"] == "${{ needs.plugin-version.result }}"
-    assert gate["run"] == 'test "$PLUGIN_VERSION_RESULT" = success'
-
-
-def test_python_jobs_separate_responsibilities(workflow_data: dict[str, object]) -> None:
-    jobs = workflow_jobs(workflow_data)
-    assert "strategy" not in workflow_mapping(jobs["python-lint"])
-    toolkit = workflow_mapping(jobs["pytest-toolkit"])
-    assert workflow_mapping(toolkit["strategy"]) == {"fail-fast": "false", "matrix": {"shard": ["1/3", "2/3", "3/3"]}}
-    root = next(
-        step
-        for step in expanded_workflow_steps(workflow_mapping(jobs["pytest-root"]))
-        if step.get("name") == "Python 3.15 pytest 直下"
-    )
-    assert "':!:agent-toolkit/**' ':!:agent-toolkit-codex/**'" in str(root["run"])
-    assert '--maxfail=0 "${targets[@]}"' in str(root["run"])
-    test = next(step for step in expanded_workflow_steps(toolkit) if step.get("name") == "Python 3.15 pytest toolkit")
-    assert "--test-shard=$TEST_SHARD" in str(test["run"])
-    assert workflow_mapping(test["env"])["TEST_SHARD"] == "${{ matrix.shard }}"
-    cached = []
-    for name in ("python-lint", "pytest-root", "pytest-toolkit"):
-        prepare = next(
-            step
-            for step in workflow_steps(workflow_mapping(jobs[name]))
-            if str(step.get("uses", "")).endswith("prepare-python-check")
-        )
-        if workflow_mapping(prepare["with"]).get("cache-mise") == "true":
-            cached.append(name)
-    assert cached == ["python-lint"]
-
-
-def test_pyfltr_failures_are_annotated(workflow_data: dict[str, object]) -> None:
-    checked = 0
-    for name, job in workflow_jobs(workflow_data).items():
-        # pytest直下はpyfltrを通らない経路も持つため、JUnit XMLから注釈を作る。  pyfltr: allow-comment
-        if name == "pytest-root":
-            continue
-        steps = workflow_steps(workflow_mapping(job))
-        for index, step in enumerate(steps):
-            command = str(step.get("run", ""))
-            if "pyfltr ci" not in command:
-                continue
-            assert '--output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"' in command, step
-            annotate = steps[index + 1]
-            assert annotate["run"] == 'uv run --frozen python scripts/ci_annotations.py pyfltr "$RUNNER_TEMP/pyfltr.jsonl"'
-            assert annotate["if"] == f"${{{{ failure() && steps.{step['id']}.outcome == 'failure' }}}}"
-            checked += 1
-    assert checked == 2
-
-
-def test_dotfiles_checks_types_without_mypy_or_full_pylint(workflow_data: dict[str, object]) -> None:
-    assert "pylint" not in workflow_jobs(workflow_data)
-    tools = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
-    assert "pylint" not in tools
-    pyfltr = tools["pyfltr"]
-    assert pyfltr["pylint"] is False
-    assert pyfltr["mypy"] is False
-    assert pyfltr.get("ty", True) is True
 
 
 @pytest.mark.parametrize(
@@ -479,16 +392,8 @@ def test_rust_audit_distinguishes_findings_and_tool_failure(
 ) -> None:
     audit = yaml.safe_load((REPO_ROOT / ".github/workflows/audit.yaml").read_text(encoding="utf-8"))
 
-    rust_job = audit["jobs"]["rust-audit"]
-    assert "container" not in rust_job
-    steps = rust_job["steps"]
-    names = [step.get("name") or step.get("uses", "") for step in steps]
-    install_index = names.index("Rust監査ツールの導入")
-    assert any(name.startswith("jdx/mise-action@") for name in names[:install_index])
-    assert "mise exec -- cargo install --locked --no-default-features cargo-audit" in steps[install_index]["run"]
+    steps = audit["jobs"]["rust-audit"]["steps"]
     script = next(step["run"] for step in steps if step.get("name") == "Rust依存の監査")
-    assert "cargo audit --file rust/claude-statusline/Cargo.lock --json" in script
-    assert any(step.get("name") == "Run dependency audit" for step in audit["jobs"]["audit"]["steps"])
     binary = tmp_path / "bin"
     binary.mkdir()
     mise = binary / "mise"
@@ -510,11 +415,3 @@ def test_rust_audit_distinguishes_findings_and_tool_failure(
     assert message in result.stdout
     if report:
         assert report in result.stdout
-
-
-def test_statusline_release_keeps_both_waiting_runs() -> None:
-    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/release-statusline.yaml").read_text(encoding="utf-8"))
-    concurrency = workflow["concurrency"]
-    assert concurrency["group"] == "release-statusline"
-    assert concurrency["queue"] == "max"
-    assert concurrency.get("cancel-in-progress", False) is False

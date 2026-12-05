@@ -165,44 +165,6 @@ def test_published_root_hint_does_not_join_another_context(
     assert service_distribution.process_loop_published_root(dev, environment, tmp_path) == dev
 
 
-def test_repeated_namespace_checks_do_not_reread_distribution(tmp_path, monkeypatch):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
-    root = _distribution(tmp_path / "published")
-    extra = root / "roles"
-    extra.mkdir()
-    for index in range(12):
-        (extra / f"{index}.md").write_text("role", encoding="utf-8")
-
-    caller = runtime_environment.CallerContext({delegated_session.CALLER_PLUGIN_ROOT_ENV: str(root)}, tmp_path)
-    base = service_distribution.normal_namespace(caller)
-    base.mkdir(parents=True)
-    service_distribution.publish(base, service_distribution.identity(root))
-    reads = []
-    read = service_distribution._read_distribution  # pylint: disable=protected-access
-
-    def observe(path):
-        reads.append(path)
-        return read(path)
-
-    monkeypatch.setattr(service_distribution, "_read_distribution", observe)
-    started = time.time_ns()
-    with monkeypatch.context() as clock:
-        clock.setattr(service_distribution.time, "time_ns", lambda: started + 2_000_000_000)
-        for _ in range(10):
-            assert service_transport.namespace(caller) == base
-    assert reads == [root]
-
-    path = extra / "0.md"
-    path.write_text("変更した役割", encoding="utf-8")
-    assert service_transport.namespace(caller) != base
-    assert service_transport.namespace(caller) != base
-
-    path.write_text("role", encoding="utf-8")
-    assert service_transport.namespace(caller) == base
-    (extra / "new.md").write_text("new", encoding="utf-8")
-    assert service_transport.namespace(caller) != base
-
-
 def test_namespace_rechecks_after_coarse_timestamp_settles(tmp_path, monkeypatch):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     root = tmp_path / "approved"

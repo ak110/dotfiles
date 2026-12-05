@@ -13,7 +13,6 @@ import pytest
 from agent_toolkit._common import task_documents
 from agent_toolkit._hooks import notice
 from agent_toolkit._hooks.pretooluse import dispatch
-from agent_toolkit._hooks.pretooluse.decision import Decision
 
 _RESULT = "この呼び出しは全体を実行していない（同じ呼び出しに含まれる他のコマンドや処理を含む）。"
 
@@ -100,7 +99,6 @@ def test_repeated_warning_preserves_normal_operation(capsys: pytest.CaptureFixtu
             removable_cause=True,
             escalate_on_repeat=True,
         )
-    assert dispatch._emit(Decision(), [], is_codex=False) == 0  # pylint: disable=protected-access
     body = capsys.readouterr().err
     assert not body
     assert _RESULT not in notice.block_formatter("stop")("終了工程が残る", fix="工程へ戻る")

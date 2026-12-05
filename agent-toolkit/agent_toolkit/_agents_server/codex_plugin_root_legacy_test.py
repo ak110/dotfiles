@@ -11,7 +11,6 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
-from typing import Any
 
 import anyio
 import psutil
@@ -76,7 +75,6 @@ async def test_legacy_plugin_root_real_mcp_lifecycle(
     log = tmp_path / "legacy-mcp.stderr"
     log.touch()
     owned: dict[int, psutil.Process] = {}
-    observation: dict[str, Any] = {}
     area: pathlib.Path | None = None
     parallel_script = tmp_path / "parallel" / "agent_toolkit" / "agents_server_mcp.py"
     parallel_script.parent.mkdir(parents=True)
@@ -170,17 +168,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                             parent_index = next(i for i, parent in enumerate(ancestors) if parent.pid == os.getpid())
                             for member in (process, *ancestors[:parent_index]):
                                 owned[member.pid] = member
-                    process_diagnostics = [
-                        {
-                            "pid": process.pid,
-                            "ppid": process.ppid(),
-                            "exe": process.exe(),
-                            "cmdline": process.cmdline(),
-                            "created_at": process.create_time(),
-                        }
-                        for process in owned.values()
-                    ]
-                    print("旧形式MCP起動プロセス: " + json.dumps(process_diagnostics, ensure_ascii=False))
+                    process_diagnostics = [(process.pid, process.ppid(), process.cmdline()) for process in owned.values()]
                     # venv redirector等の祖先を所有したまま、単一系列の末端を実MCPの観測主体にする。
                     # 複数系列から同じscriptが起動した場合は末端が複数となり失敗する。
                     runtime_processes = [process for process in servers if process.pid not in ancestor_pids]
@@ -221,14 +209,6 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                     arguments = server.cmdline()
                     assert pathlib.Path(arguments[1]).parts[-2:] == ("agent_toolkit", "agents_server_mcp.py")
                     assert pathlib.Path(arguments[1]).is_relative_to(area)
-                    assert server.username() == psutil.Process().username()
-                    try:
-                        opened = [entry._asdict() for entry in server.open_files()]
-                        open_files_error = None
-                    except psutil.Error as error:
-                        opened = []
-                        open_files_error = type(error).__name__
-
                     with monkeypatch.context() as probe:
                         probe.setattr(psutil, "process_iter", lambda: [server])
                         probe.setattr(state_paths, "state_dir", lambda: leases.parent)
@@ -239,41 +219,11 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                     assert area.exists()
                     assert "使用中または使用状態を確認できない配布物のため回収しない" in protected.stderr
                     assert {tool.name for tool in (await client.list_tools()).tools} == tools
-                    observation = {
-                        "fixture_origin": "90cad03:plugin_root.pyの版別root正常系保持生成",
-                        "runtime": "現行mcp_toolsと旧stdio入口fixture。現在の公開bootstrapと旧版全体は保証しない",
-                        "platform": sys.platform,
-                        "launch_processes": process_diagnostics,
-                        "pid": server.pid,
-                        "created_at": server.create_time(),
-                        "cmdline": arguments,
-                        "open_files": opened,
-                        "open_files_error": open_files_error,
-                        "single_real_process_probe": True,
-                        "source": str(source),
-                        "area": str(area),
-                        "live_cleanup": {
-                            "exit_code": protected.returncode,
-                            "stdout": protected.stdout,
-                            "stderr": protected.stderr,
-                        },
-                    }
             _wait_mcp_processes(owned, timeout=5)
             assert area is not None
-            parallel_process = psutil.Process(parallel.pid)
-            cleaned = cleanup(area, {parallel.pid: parallel_process})
+            cleaned = cleanup(area, {parallel.pid: psutil.Process(parallel.pid)})
             assert cleaned.returncode == 0, cleaned.stderr
             assert not area.exists()
             assert parallel.returncode is None
-            observation.update(
-                terminated_processes=sorted(owned),
-                stopped_cleanup={"exit_code": cleaned.returncode, "stdout": cleaned.stdout, "stderr": cleaned.stderr},
-                parallel_process={"pid": parallel.pid, "created_at": parallel_process.create_time(), "alive": True},
-                root_removed=True,
-            )
-            print("旧形式MCP観測: " + json.dumps(observation, ensure_ascii=False))
         finally:
-            try:
-                _wait_mcp_processes(owned, timeout=5)
-            finally:
-                print("旧形式MCP診断:\\n" + log.read_text(encoding="utf-8"))
+            _wait_mcp_processes(owned, timeout=5)

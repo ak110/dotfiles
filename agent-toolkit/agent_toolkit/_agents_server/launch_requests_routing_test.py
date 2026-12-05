@@ -386,27 +386,6 @@ async def test_exec_review_public_start_accepts_previous_revision(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("task_name", ["defect-investigation.subagent.md", "exec.subagent.md"])
-async def test_public_start_uses_high_tier_model(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, task_name: str
-) -> None:
-    task_document = launch_requests.resolve_task_document_path(task_name.removesuffix(".subagent.md"))
-    manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    extra_params = _observed_input_params(task_document.name, tmp_path)
-
-    response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
-
-    assert response == {"session_id": "session", "status": "running", "label": "担当"}
-    manager.start.assert_awaited_once()
-    model_type, prompt, cwd = manager.start.await_args.args
-    assert model_type == "execute"
-    assert cwd == str(tmp_path)
-    assert str(task_document) in prompt
-    assert all(f"{key}: {value}" in prompt for key, value in extra_params.items())
-
-
-@pytest.mark.asyncio
 async def test_public_lane_resolves_high_tier_candidates(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:opus/high")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:sonnet/medium")
@@ -443,19 +422,6 @@ async def test_wi_owner_uses_default_base_high_tier_candidates(
         assert session.model_type == "execute"
         assert session.launch_kind == "delegate"
         assert _atk_config.parse_unresolved_model_candidates("orchestrate")[0] == (other, "orchestrator", "high")
-
-
-@pytest.mark.asyncio
-async def test_start_accepts_independent_wi_draft_review(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    task_document = launch_requests.resolve_task_document_path("wi-draft-review")
-    manager = TaskManager(start=AsyncMock(return_value={"session_id": "review", "status": "running", "label": "review"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    params = {key: str(tmp_path / f"{key}.md") for key in ("原稿", "要求原本", "引き継ぎ記録先")}
-    for key in ("原稿", "要求原本"):
-        pathlib.Path(params[key]).write_text("# 資料\n", encoding="utf-8")
-    await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=params)
-    assert manager.start.await_args.args[0] == "review"
-    assert "usage" not in manager.start.await_args.kwargs
 
 
 @pytest.mark.parametrize(

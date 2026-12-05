@@ -1,4 +1,3 @@
-import contextlib
 import datetime
 import pathlib
 import subprocess
@@ -27,10 +26,7 @@ from agent_toolkit.atk_test import _FIXED_DT, _GitCall, _make_subprocess_fake, _
 def test_flat_awi_operations_are_public(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "entry.md")
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    _disable_transition_git(monkeypatch)
     filenames = mutation_transitions.transition_entries(
         notes,
         action="start-processing",
@@ -238,9 +234,7 @@ def test_transition_commits_fixed_path(
 ) -> None:
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "entry.md")
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
+    _disable_transition_git(monkeypatch)
 
     def assert_state_paths_exist(_notes: pathlib.Path, _message: str, paths: list[str], **_kwargs: object) -> None:
         assert paths == ["2026/10/entry.md"]
@@ -313,9 +307,7 @@ def test_set_dependencies_uses_graph_refreshed_after_pull(
     notes = _setup_notes(tmp_path)
     first = _write_convert_awi(notes, "first.md")
     _write_convert_awi(notes, "second.md")
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    _disable_transition_git(monkeypatch)
 
     def pull_with_competing_update(_path: pathlib.Path) -> None:
         first.write_text(

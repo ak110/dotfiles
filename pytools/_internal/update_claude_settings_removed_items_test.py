@@ -10,7 +10,7 @@ import pytest
 from pytools._internal import removal_registry
 from pytools._internal import update_claude_settings as mod
 from pytools._internal.update_claude_settings import update_claude_settings
-from pytools._internal.update_claude_settings_test_helpers import MANAGED_DENY, _setup_run_paths, _use_managed_files
+from pytools._internal.update_claude_settings_test_helpers import _setup_run_paths, _use_managed_files
 
 
 class TestStripRemovedKeys:
@@ -187,99 +187,24 @@ class TestStripRemovedListItems:
         config_result = json.loads(config_path.read_text(encoding="utf-8"))
         assert config_result["autoMode"]["allow"] == [f"{old_rule_marker} を含む config 側項目"]
 
-    def test_run_removes_legacy_env_deny_and_preserves_user_deny(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        settings_path = _setup_run_paths(
-            tmp_path,
-            monkeypatch,
-            {"permissions": {"deny": MANAGED_DENY}},
-        )
-        settings_path.write_text(
-            json.dumps(
-                {
-                    "permissions": {
-                        "deny": [
-                            "Read(./.env)",
-                            "Read(./.secret)",
-                            "Read(*.key)",
-                            "Read(*.crt)",
-                            "Read(//**/.credentials.json)",
-                        ]
-                    }
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
 
-        mod.run()
+_REGISTERED_LIST_REMOVALS = [
+    *((entry, f"{entry[1]}旧文面") for entry in removal_registry.values(mod._REMOVED_LIST_ITEM_SUBSTRINGS)),
+    *((entry, entry[1]) for entry in removal_registry.values(mod._REMOVED_LIST_ITEMS)),
+]
 
-        result = json.loads(settings_path.read_text(encoding="utf-8"))
-        assert result["permissions"]["deny"] == ["Read(./.secret)", "Read(./secrets/**)"]
 
-    def test_run_removes_legacy_personal_repo_push_rule(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        settings_path = _setup_run_paths(tmp_path, monkeypatch, {})
-        settings_path.write_text(
-            json.dumps(
-                {
-                    "autoMode": {
-                        "allow": [
-                            "ak110の個人リポジトリ（dotfiles, pytilpack等）ではデフォルトブランチへの直接pushを許可。",
-                            "ユーザー独自ルール",
-                        ]
-                    }
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
+@pytest.mark.parametrize(("entry", "item"), _REGISTERED_LIST_REMOVALS, ids=lambda value: str(value)[:40])
+def test_run_removes_every_registered_list_item_and_keeps_user_items(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: tuple[str, str], item: str
+) -> None:
+    section, key = entry[0].split(".")
+    settings_path = _setup_run_paths(tmp_path, monkeypatch, {})
+    settings_path.write_text(json.dumps({section: {key: [item, "ユーザー独自ルール"]}}, ensure_ascii=False), encoding="utf-8")
 
-        mod.run()
+    mod.run()
 
-        result = json.loads(settings_path.read_text(encoding="utf-8"))
-        assert result["autoMode"]["allow"] == ["ユーザー独自ルール"]
-
-    def test_run_removes_legacy_codex_mcp_permission(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """`run()`は旧Codex MCPの許可だけを除去し、現行MCPとユーザー独自許可を保持する。"""
-        settings_path = _setup_run_paths(
-            tmp_path,
-            monkeypatch,
-            {"permissions": {"allow": ["mcp__plugin_agent-toolkit_codex_app_server__codex_start"]}},
-        )
-        settings_path.write_text(
-            json.dumps(
-                {
-                    "permissions": {
-                        "allow": [
-                            "mcp__codex__codex",
-                            "mcp__codex__codex_reply",
-                            "Bash(ls:*)",
-                        ]
-                    }
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-
-        mod.run()
-
-        result = json.loads(settings_path.read_text(encoding="utf-8"))
-        assert result["permissions"]["allow"] == [
-            "Bash(ls:*)",
-            "mcp__plugin_agent-toolkit_codex_app_server__codex_start",
-        ]
+    assert json.loads(settings_path.read_text(encoding="utf-8"))[section][key] == ["ユーザー独自ルール"]
 
 
 class TestStripStaleLabeledListItems:

@@ -1,8 +1,4 @@
-import datetime
-import importlib.metadata
-import json
 import logging
-import os
 import pathlib
 import shutil
 import sys
@@ -14,39 +10,14 @@ from agent_toolkit._testing.isolation import restore_host_environment
 
 
 @pytest.fixture(autouse=True)
-def _runtime_diagnostics(request: pytest.FixtureRequest, caplog: pytest.LogCaptureFixture):
+def _codex_log_capture(caplog: pytest.LogCaptureFixture):
     caplog.set_level(logging.INFO, logger="agent-toolkit.agents-server.codex")
     logger = logging.getLogger("agent-toolkit.agents-server.codex")
-
     logger.addHandler(caplog.handler)
-    print(
-        "Codex境界試験開始: "
-        + json.dumps(
-            {
-                "at": datetime.datetime.now(datetime.UTC).isoformat(),
-                "pytest_pid": os.getpid(),
-                "python": sys.version,
-                "executable": sys.executable,
-                "pytest": importlib.metadata.version("pytest"),
-                "xdist": importlib.metadata.version("pytest-xdist"),
-                # xdistのworkerでは`numprocesses`が渡らないため、xdistがworkerへ設定するworker数を優先する。
-                "parallelism": os.environ.get("PYTEST_XDIST_WORKER_COUNT")
-                or request.config.getoption("numprocesses", default=None),
-                "worker": os.environ.get("PYTEST_XDIST_WORKER"),
-                "runner_image": {name: os.environ.get(name) for name in ("ImageOS", "ImageVersion", "RUNNER_OS")},
-            },
-            ensure_ascii=True,
-        ),
-        flush=True,
-    )
     try:
         yield
     finally:
         logger.removeHandler(caplog.handler)
-        print(
-            f"Codex境界試験終了: at={datetime.datetime.now(datetime.UTC).isoformat()} pytest_pid={os.getpid()}",
-            flush=True,
-        )
 
 
 @pytest.mark.asyncio

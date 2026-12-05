@@ -8,6 +8,7 @@
 """
 
 import pathlib
+import typing
 
 import pytest
 
@@ -63,34 +64,21 @@ def _mcp_background_timeout_entries(
     ]
 
 
+@pytest.mark.parametrize("notification", [_user_task_notification_entry, _attachment_task_notification_entry])
+@pytest.mark.parametrize(("tool_use_id", "task_id"), [("toolu_a", None), (None, "agent-a"), ("toolu_a", "agent-a")])
+def test_notification_with_either_id_completes_launch(
+    tmp_path: pathlib.Path, notification: typing.Callable[..., dict], tool_use_id: str | None, task_id: str | None
+) -> None:
+    entries = [
+        _user_async_launched_entry("toolu_a", agent_id="agent-a"),
+        notification(tool_use_id, task_id=task_id),
+        _assistant_entry([{"type": "text", "text": _TEXT}, _bash_no_bg()]),
+    ]
+    t = _write_transcript(tmp_path, entries)
+    assert is_pending_async_work(str(t), "", session_state=None) is False
+
+
 class TestTaskIdFallbackCompletion:
-    def test_tool_use_id_only_completion(self, tmp_path: pathlib.Path) -> None:
-        entries = [
-            _user_async_launched_entry("toolu_a", agent_id="agent-a"),
-            _user_task_notification_entry("toolu_a", task_id=None),
-            _assistant_entry([{"type": "text", "text": _TEXT}, _bash_no_bg()]),
-        ]
-        t = _write_transcript(tmp_path, entries)
-        assert is_pending_async_work(str(t), "", session_state=None) is False
-
-    def test_task_id_only_completion(self, tmp_path: pathlib.Path) -> None:
-        entries = [
-            _user_async_launched_entry("toolu_a", agent_id="agent-a"),
-            _user_task_notification_entry(None, task_id="agent-a"),
-            _assistant_entry([{"type": "text", "text": _TEXT}, _bash_no_bg()]),
-        ]
-        t = _write_transcript(tmp_path, entries)
-        assert is_pending_async_work(str(t), "", session_state=None) is False
-
-    def test_both_present_completion(self, tmp_path: pathlib.Path) -> None:
-        entries = [
-            _user_async_launched_entry("toolu_a", agent_id="agent-a"),
-            _user_task_notification_entry("toolu_a", task_id="agent-a"),
-            _assistant_entry([{"type": "text", "text": _TEXT}, _bash_no_bg()]),
-        ]
-        t = _write_transcript(tmp_path, entries)
-        assert is_pending_async_work(str(t), "", session_state=None) is False
-
     def test_both_missing_leaves_pending(self, tmp_path: pathlib.Path) -> None:
         entries = [
             _user_async_launched_entry("toolu_a", agent_id="agent-a"),
@@ -102,33 +90,6 @@ class TestTaskIdFallbackCompletion:
 
 
 class TestAttachmentTaskIdFallbackCompletion:
-    def test_tool_use_id_only_completion(self, tmp_path: pathlib.Path) -> None:
-        entries = [
-            _user_async_launched_entry("toolu_a", agent_id="agent-a"),
-            _attachment_task_notification_entry("toolu_a", task_id=None),
-            _assistant_entry([{"type": "text", "text": _TEXT}, _bash_no_bg()]),
-        ]
-        t = _write_transcript(tmp_path, entries)
-        assert is_pending_async_work(str(t), "", session_state=None) is False
-
-    def test_task_id_only_completion(self, tmp_path: pathlib.Path) -> None:
-        entries = [
-            _user_async_launched_entry("toolu_a", agent_id="agent-a"),
-            _attachment_task_notification_entry(None, task_id="agent-a"),
-            _assistant_entry([{"type": "text", "text": _TEXT}, _bash_no_bg()]),
-        ]
-        t = _write_transcript(tmp_path, entries)
-        assert is_pending_async_work(str(t), "", session_state=None) is False
-
-    def test_both_present_completion(self, tmp_path: pathlib.Path) -> None:
-        entries = [
-            _user_async_launched_entry("toolu_a", agent_id="agent-a"),
-            _attachment_task_notification_entry("toolu_a", task_id="agent-a"),
-            _assistant_entry([{"type": "text", "text": _TEXT}, _bash_no_bg()]),
-        ]
-        t = _write_transcript(tmp_path, entries)
-        assert is_pending_async_work(str(t), "", session_state=None) is False
-
     def test_both_missing_leaves_pending_and_logs_unresolved(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

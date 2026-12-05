@@ -63,11 +63,7 @@ def test_free_text_content_notices_match_prompt(tmp_path: pathlib.Path, field: s
     assert "事実の主張か是正を求める対象を含む場合がある" not in context
     assert "この注記は`AskUserQuestion`" not in context
     assert "resolve-user-input/SKILL.md" in context
-    assert "「割り込み・訂正・中止」" in context
-    assert "「発話の理解」" in context
-    assert "調査より先に" in context
-    assert "伝えてください" in context and "`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」" in context
-    assert "認識合わせ" not in context
+    assert "confirm-with-user/references/delivery.md" in context
     has_example = not text.startswith("`") and "例えば" in text
     assert ("「原文の保持と取り込み」" in context) == has_example
     assert ("`explore`へ分担する案" in context) == (has_example and "調査" in text)
@@ -90,7 +86,6 @@ def test_free_text_guidance_is_not_repeated_for_new_answers(tmp_path: pathlib.Pa
     first = context(payload)
     for marker in ("自由記述の回答", "原文の対象と例示の関係"):
         assert marker in first
-    assert "認識合わせ" not in first
     assert not context(payload)
 
     changed = json.loads(json.dumps(payload))

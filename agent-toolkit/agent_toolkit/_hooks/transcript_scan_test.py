@@ -22,31 +22,16 @@ def _user_entry(text: str) -> dict:
 class TestReadTranscriptEntriesCached:
     """`read_transcript_entries_cached`の待機・解析の重複回避を検証する。"""
 
-    def test_second_call_with_same_path_skips_wait_and_read(self, tmp_path: pathlib.Path) -> None:
-        """同じ`transcript_path`への2回目の呼び出しは待機と解析を再実行しない。"""
+    def test_second_call_with_same_path_reuses_first_result(self, tmp_path: pathlib.Path) -> None:
         _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()  # pylint: disable=protected-access
         transcript = _write_transcript(tmp_path, [_user_entry("hello")])
-        calls = {"wait": 0, "read": 0}
-        original_read = _transcript.read_transcript_entries
 
-        def counting_wait(_path: str) -> None:
-            calls["wait"] += 1
-
-        def counting_read(path: str) -> list[dict]:
-            calls["read"] += 1
-            return original_read(path)
-
-        with pytest.MonkeyPatch.context() as monkeypatch:
-            monkeypatch.setattr(_transcript_scan, "wait_for_end_turn", counting_wait)
-            monkeypatch.setattr(_transcript, "read_transcript_entries", counting_read)
-
-            first = read_transcript_entries_cached(str(transcript))
-            second = read_transcript_entries_cached(str(transcript))
+        first = read_transcript_entries_cached(str(transcript))
+        transcript.write_text(json.dumps(_user_entry("changed")) + "\n", encoding="utf-8")
+        second = read_transcript_entries_cached(str(transcript))
 
         assert first == [_user_entry("hello")]
-        assert second == [_user_entry("hello")]
-        assert calls["wait"] == 1
-        assert calls["read"] == 1
+        assert second == first
 
     def test_different_path_invalidates_cache(self, tmp_path: pathlib.Path) -> None:
         _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()  # pylint: disable=protected-access

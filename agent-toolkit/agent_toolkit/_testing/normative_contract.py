@@ -1,8 +1,6 @@
 import pathlib
 import re
 
-from agent_toolkit._common.markdown_headings import parse_headings
-
 REFERENCE = re.compile(r"`([^`]+\.md(?:#[^`]*)?)`")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*]|\d+\.)\s+(?P<body>.+)$")
 _CONDITION_TAIL = re.compile(r"(?:には|では|は|に)?[、,]?\s*$")
@@ -77,18 +75,3 @@ def read_contract(source: pathlib.Path, plugin_root: pathlib.Path, *materials: t
         assert body.strip(), target
         bodies.append(body)
     return "\n".join(bodies)
-
-
-def section_text(path: pathlib.Path, heading: str) -> str:
-    text = path.read_text(encoding="utf-8")
-    headings = sorted(
-        (token.map[0], level, name)
-        for level in range(1, 7)
-        for token, name in parse_headings(text, level)
-        if token.map is not None
-    )
-    found = [(line, level) for line, level, name in headings if name == heading]
-    assert len(found) == 1, f"{path}: 見出し「{heading}」が{len(found)}件ある"
-    start, level = found[0]
-    end = next((line for line, other, _name in headings if line > start and other <= level), None)
-    return "\n".join(text.splitlines()[start + 1 : end])

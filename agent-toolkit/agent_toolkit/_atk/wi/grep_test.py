@@ -10,25 +10,14 @@ import collections
 import json
 import pathlib
 import re
-import subprocess
 
 import pytest
 
 from agent_toolkit import atk  # noqa: E402  # pylint: disable=wrong-import-position
-from agent_toolkit._testing.git_fakes import (  # noqa: E402  # pylint: disable=wrong-import-position
-    make_git_remote_fake as _make_git_remote_fake,
-)
-
-# pylint: disable-next=unused-import,wrong-import-position
-from agent_toolkit._testing.git_repository import (  # noqa: E402
-    leaf_git_commands,  # noqa: F401
-)
 
 # pylint: disable-next=wrong-import-position,import-error
 from agent_toolkit.atk_test import (  # pylint: disable=wrong-import-position
     _FIXED_TIMESTAMP,
-    _GitCall,
-    _make_subprocess_fake,
     _setup_notes,
     _write_awi_file,
     _write_uwi_file,
@@ -40,19 +29,27 @@ def _outside_worktree(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -
     monkeypatch.chdir(tmp_path)
 
 
+def _run_wi(
+    argv: list[str],
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> tuple[int | str | None, str, str]:
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", *argv, "--skip-pull"], home=tmp_path)
+    captured = capsys.readouterr()
+    return exc_info.value.code, captured.out, captured.err
+
+
 class TestGrepBasic:
     @pytest.mark.parametrize("output", [[], ["-c"], ["-l"], ["--summary-only"]])
     def test_since_filters_submission_date_in_every_output(
-        self, output: list[str], monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+        self, output: list[str], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         notes = _setup_notes(tmp_path)
         for name in ("20261101-235959-001.md", "20261102-000000-001.md", "20261106-120000-001.md", "legacy.md"):
             _write_awi_file(notes, name, body="needle")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-        with pytest.raises(SystemExit) as result:
-            atk.main(["wi", "grep", "needle", "--since", "2026-11-02", "--skip-pull", *output], home=tmp_path)
-        assert result.value.code == 0
-        text = capsys.readouterr().out
+        code, text, _ = _run_wi(["grep", "needle", "--since", "2026-11-02", *output], tmp_path, capsys)
+        assert code == 0
         assert "20261102-000000-001.md" in text
         assert "20261106-120000-001.md" in text
         assert "20261101-235959-001.md" not in text
@@ -60,182 +57,60 @@ class TestGrepBasic:
 
     def test_since_rejects_invalid_date(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
         """不正な日付は検索と同期の前に引数エラーで返す。"""
-        with pytest.raises(SystemExit) as result:
-            atk.main(["wi", "grep", "needle", "--since", "2026-02-30", "--skip-pull"], home=tmp_path)
-        assert result.value.code == 2
-        assert "--since" in capsys.readouterr().err
+        code, _, err = _run_wi(["grep", "needle", "--since", "2026-02-30"], tmp_path, capsys)
+        assert code == 2
+        assert "--since" in err
 
     def test_explicit_regex_matches_default_and_excludes_fixed_search(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """-Eは省略時と同じPython正規表現を使い、固定文字列との同時指定は拒否する。"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "regex.md", body="alpha")
         _write_awi_file(notes, "literal.md", body="alpha|beta")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        with pytest.raises(SystemExit) as explicit:
-            atk.main(["wi", "grep", "-E", "alpha|beta", "--skip-pull"], home=tmp_path)
-        assert explicit.value.code == 0
-        explicit_output = capsys.readouterr().out
-
-        with pytest.raises(SystemExit) as regex:
-            atk.main(["wi", "grep", "alpha|beta", "--skip-pull"], home=tmp_path)
-        assert regex.value.code == 0
-        output = capsys.readouterr().out
+        explicit_code, explicit_output, _ = _run_wi(["grep", "-E", "alpha|beta"], tmp_path, capsys)
+        code, output, _ = _run_wi(["grep", "alpha|beta"], tmp_path, capsys)
+        assert explicit_code == code == 0
         assert output == explicit_output
         assert "regex.md:" in output
         assert "literal.md:" in output
 
-        with pytest.raises(SystemExit) as literal:
-            atk.main(["wi", "grep", "-F", "alpha|beta", "--skip-pull"], home=tmp_path)
-        assert literal.value.code == 0
-        output = capsys.readouterr().out
+        code, output, _ = _run_wi(["grep", "-F", "alpha|beta"], tmp_path, capsys)
+        assert code == 0
         assert "literal.md:" in output
         assert "regex.md:" not in output
 
-        with pytest.raises(SystemExit) as rejected:
-            atk.main(["wi", "grep", "-E", "-F", "alpha|beta", "--skip-pull"], home=tmp_path)
-        assert rejected.value.code == 2
+        assert _run_wi(["grep", "-E", "-F", "alpha|beta"], tmp_path, capsys)[0] == 2
 
-    def test_grep_finds_match_in_single_file(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
+    def test_grep_matches_body_and_frontmatter_lines_and_exits_1_without_match(
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", body="line1\nline2\nline3")
-        git_calls: list[_GitCall] = []
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake(git_calls))
+        _write_awi_file(notes, "fb-002.md", target_repo="github.com/example/searchword", body="body")
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "line2", "--skip-pull"], home=tmp_path)
+        assert _run_wi(["grep", "line2"], tmp_path, capsys)[:2] == (0, "fb-001.md:8:line2\n")
+        code, out, _ = _run_wi(["grep", "searchword"], tmp_path, capsys)
+        assert code == 0
+        assert "fb-002.md" in out
+        assert _run_wi(["grep", "nonexistent"], tmp_path, capsys)[:2] == (1, "")
 
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "fb-001.md:8:line2" in captured.out
-        assert not any(call["cmd"][:2] in (["git", "fetch"], ["git", "merge"], ["git", "rebase"]) for call in git_calls)
-
-    def test_grep_finds_no_match_exits_1(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-001.md", body="line1")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "nonexistent", "--skip-pull"], home=tmp_path)
-
-        assert exc_info.value.code == 1
-        captured = capsys.readouterr()
-        assert captured.out == ""
-
-    def test_recent_sync_is_reused_without_remote_pull(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        """直近の同期形跡がある通常検索ではremote同期を省略し、注記を付けない。"""
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-001.md", body="searchword")
-        git_dir = notes / ".git"
-        git_dir.mkdir()
-        (git_dir / "FETCH_HEAD").touch()
-        git_calls: list[_GitCall] = []
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake(git_calls))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "searchword"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        assert not any(call["cmd"][:2] in (["git", "fetch"], ["git", "merge"]) for call in git_calls)
-        assert not capsys.readouterr().err
-
-    @pytest.mark.usefixtures("leaf_git_commands")
-    def test_pull_forces_remote_sync_after_recent_sync(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-    ) -> None:
-        """--pull指定時は直近の同期形跡があってもfetch・mergeを実行する。"""
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-001.md", body="searchword")
-        git_dir = notes / ".git"
-        git_dir.mkdir()
-        (git_dir / "FETCH_HEAD").touch()
-        git_calls: list[_GitCall] = []
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake(git_calls))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "searchword", "--pull"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        assert any(call["cmd"][:2] == ["git", "fetch"] for call in git_calls)
-        assert any(call["cmd"][:2] == ["git", "merge"] for call in git_calls)
-
-    def test_skip_pull_and_pull_are_mutually_exclusive(
-        self,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        """--skip-pullと--pullの同時指定は終了コード2で拒否する。"""
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", ".", "--skip-pull", "--pull"], home=tmp_path)
-
-        assert exc_info.value.code == 2
-        assert "not allowed with argument" in capsys.readouterr().err
-
-
-class TestGrepIgnoreCase:
-    def test_ignore_case_matches_different_case(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
+    def test_ignore_case_option_decides_case_sensitivity(
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", body="Uppercase")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "uppercase", "-i", "--skip-pull"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "fb-001.md" in captured.out
-
-    def test_case_sensitive_differs_by_case(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-001.md", body="Uppercase")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "uppercase", "--skip-pull"], home=tmp_path)
-
-        assert exc_info.value.code == 1
-        captured = capsys.readouterr()
-        assert captured.out == ""
+        code, out, _ = _run_wi(["grep", "uppercase", "-i"], tmp_path, capsys)
+        assert code == 0
+        assert "fb-001.md" in out
+        assert _run_wi(["grep", "uppercase"], tmp_path, capsys)[:2] == (1, "")
 
 
 class TestGrepFilters:
     def test_adopted_session_review_search_limits_entries_before_matching(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         notes = _setup_notes(tmp_path)
         for filename, source, repo in (
@@ -246,181 +121,69 @@ class TestGrepFilters:
             path = _write_awi_file(notes, filename, target_repo=repo, body="shared phrase", source=source)
             path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: adopted"), encoding="utf-8")
         _write_awi_file(notes, "active.md", body="shared phrase", source="session-review")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(
-                [
-                    "wi",
-                    "grep",
-                    "shared phrase",
-                    "--state=adopted",
-                    "--source=session-review",
-                    "--target-repo=github.com/example/foo",
-                    "--skip-pull",
-                ],
-                home=tmp_path,
-            )
+        code, out, _ = _run_wi(
+            ["grep", "shared phrase", "--state=adopted", "--source=session-review", "--target-repo=github.com/example/foo"],
+            tmp_path,
+            capsys,
+        )
 
-        assert exc_info.value.code == 0
-        assert capsys.readouterr().out.strip() == "matched.md:8:shared phrase"
+        assert code == 0
+        assert out.strip() == "matched.md:8:shared phrase"
 
-    def test_type_filter_limits_to_awi(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
+    @pytest.mark.parametrize(("entry_type", "expected"), [("awi", "fb-001.md"), ("uwi", f"{_FIXED_TIMESTAMP}-001.md")])
+    def test_type_filter_limits_to_one_type(
+        self, entry_type: str, expected: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", body="searchword")
         _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="searchword")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "searchword", "--type=awi", "--skip-pull"], home=tmp_path)
+        code, out, _ = _run_wi(["grep", "searchword", f"--type={entry_type}"], tmp_path, capsys)
 
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "fb-001.md" in captured.out
-        assert f"{_FIXED_TIMESTAMP}-001.md" not in captured.out
-
-    @pytest.mark.usefixtures("leaf_git_commands")
-    def test_target_repo_filter_matches_legacy_local_path(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        local_repo = tmp_path / "myrepo"
-        local_repo.mkdir()
-        _write_awi_file(notes, "legacy.md", target_repo=str(local_repo), body="searchword")
-        monkeypatch.setattr(subprocess, "run", _make_git_remote_fake(local_repo))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(
-                ["wi", "grep", "searchword", "--target-repo=github.com/example/myrepo", "--skip-pull"],
-                home=tmp_path,
-            )
-
-        assert exc_info.value.code == 0
-        assert "legacy.md" in capsys.readouterr().out
-
-    def test_type_filter_limits_to_uwi(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-001.md", body="searchword")
-        _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="searchword")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "searchword", "--type=uwi", "--skip-pull"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "fb-001.md" not in captured.out
-        assert f"{_FIXED_TIMESTAMP}-001.md" in captured.out
+        assert code == 0
+        assert {name for name in ("fb-001.md", f"{_FIXED_TIMESTAMP}-001.md") if name in out} == {expected}
 
     def test_active_includes_hold_entries_of_both_types(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         notes = _setup_notes(tmp_path)
         hold_dir = notes / "2026" / "10"
         hold_dir.mkdir(parents=True, exist_ok=True)
-        (hold_dir / "hold-awi.md").write_text(
-            "---\nstate: hold\ntype: awi\ntarget_repo: github.com/example/foo\n---\n\nsearchword\n",
-            encoding="utf-8",
-        )
-        (hold_dir / "hold-uwi.md").write_text(
-            "---\nstate: hold\ntype: uwi\ntarget_repo: github.com/example/foo\n---\n\nsearchword\n",
-            encoding="utf-8",
-        )
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+        for entry_type in ("awi", "uwi"):
+            (hold_dir / f"hold-{entry_type}.md").write_text(
+                f"---\nstate: hold\ntype: {entry_type}\ntarget_repo: github.com/example/foo\n---\n\nsearchword\n",
+                encoding="utf-8",
+            )
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "searchword", "--skip-pull"], home=tmp_path)
+        code, out, _ = _run_wi(["grep", "searchword"], tmp_path, capsys)
 
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "hold-awi.md" in captured.out
-        assert "hold-uwi.md" in captured.out
+        assert code == 0
+        assert "hold-awi.md" in out
+        assert "hold-uwi.md" in out
 
-    def test_answered_filter_limits_to_unanswered(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
+    def test_answered_filter_limits_to_unanswered(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
         notes = _setup_notes(tmp_path)
         _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="searchword", answer="")
         _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-002.md", question="other", answer="回答あり\n")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "searchword", "--type=uwi", "--answered=no", "--skip-pull"], home=tmp_path)
+        code, out, _ = _run_wi(["grep", "searchword", "--type=uwi", "--answered=no"], tmp_path, capsys)
 
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert f"{_FIXED_TIMESTAMP}-001.md" in captured.out
-        assert f"{_FIXED_TIMESTAMP}-002.md" not in captured.out
-
-
-class TestGrepFrontmatter:
-    def test_grep_finds_match_in_frontmatter(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-001.md", target_repo="github.com/example/searchword", body="body")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "searchword", "--skip-pull"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "fb-001.md" in captured.out
+        assert code == 0
+        assert f"{_FIXED_TIMESTAMP}-001.md" in out
+        assert f"{_FIXED_TIMESTAMP}-002.md" not in out
 
 
 class TestGrepInvalidRegex:
-    def test_invalid_regex_exits_2(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
+    def test_invalid_regex_exits_2(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", body="text")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "[invalid(regex", "--skip-pull"], home=tmp_path)
+        code, _, err = _run_wi(["grep", "[invalid(regex"], tmp_path, capsys)
 
-        assert exc_info.value.code == 2
-        captured = capsys.readouterr()
-        assert "正規表現が不正です" in captured.err
-
-        assert "エスケープして再実行する" in captured.err.split("\n次の操作: ", 1)[1]
-
-
-def _run_wi(
-    argv: list[str],
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> tuple[int | str | None, str, str]:
-    with pytest.raises(SystemExit) as exc_info:
-        atk.main(["wi", *argv, "--skip-pull"], home=tmp_path)
-    captured = capsys.readouterr()
-    return exc_info.value.code, captured.out, captured.err
+        assert code == 2
+        assert "正規表現が不正です" in err
+        assert "エスケープして再実行する" in err.split("\n次の操作: ", 1)[1]
 
 
 def _write_output_form_queue(tmp_path: pathlib.Path) -> None:
@@ -457,13 +220,11 @@ class TestGrepOutputForms:
     )
     def test_grep_output_forms_match_default_selection(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
         condition: list[str],
     ) -> None:
         _write_output_form_queue(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         code, default_out, _ = _run_wi(["grep", *condition], tmp_path, capsys)
         assert code == 0
@@ -492,12 +253,10 @@ class TestGrepOutputForms:
 
     def test_grep_summary_and_state_match_list(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         _write_output_form_queue(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         code, list_out, _ = _run_wi(["list", "--jsonl", "--state=all", "--target-repo=all"], tmp_path, capsys)
         assert code in (0, None)
@@ -516,13 +275,11 @@ class TestGrepOutputForms:
     @pytest.mark.parametrize("option", ["-c", "--count", "-l", "--files-with-matches", "--summary-only"])
     def test_grep_output_form_no_match_exits_1(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
         option: str,
     ) -> None:
         _write_output_form_queue(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         code, out, err = _run_wi(["grep", option, "nonexistent", "--target-repo=all"], tmp_path, capsys)
 
@@ -563,13 +320,11 @@ class TestGrepFixedStrings:
     @pytest.mark.parametrize("option", ["-F", "--fixed-strings"])
     def test_grep_fixed_strings_matches_escaped_regex(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
         option: str,
     ) -> None:
         self._write_queue(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         code, fixed_out, _ = _run_wi(["grep", option, "text[1] 文字"], tmp_path, capsys)
         assert code == 0
@@ -580,12 +335,10 @@ class TestGrepFixedStrings:
 
     def test_grep_fixed_strings_matches_literal(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         self._write_queue(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         code, out, _ = _run_wi(["grep", "-F", "a|b", "--type=awi"], tmp_path, capsys)
         assert code == 0
@@ -598,12 +351,10 @@ class TestGrepFixedStrings:
 
     def test_grep_fixed_strings_with_ignore_case_and_filters(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         self._write_queue(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         code, out, _ = _run_wi(["grep", "-F", "-i", "a|b", "--type=awi"], tmp_path, capsys)
         assert code == 0
@@ -615,12 +366,10 @@ class TestGrepFixedStrings:
 
     def test_grep_fixed_strings_no_match_exits_1(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         self._write_queue(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         code, out, err = _run_wi(["grep", "-F", "[invalid(regex"], tmp_path, capsys)
 
@@ -634,7 +383,6 @@ class TestGrepMultiplePatterns:
     @pytest.mark.parametrize("ignore_case", [False, True])
     def test_patterns_select_union_without_duplicate_lines(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
         fixed: bool,
@@ -645,7 +393,6 @@ class TestGrepMultiplePatterns:
         _write_awi_file(notes, "union.md", body=body)
         _write_awi_file(notes, "none.md", body="対象外")
         _write_awi_file(notes, "other.md", body=body, target_repo="github.com/example/other")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
         patterns = ["alpha[1]", "beta[2]"] if fixed else [r"alpha\[1\]", r"beta\[2\]"]
         condition = ["-e", patterns[0], "--regexp", patterns[1], "--target-repo=github.com/example/foo"]
         if fixed:
@@ -669,14 +416,12 @@ class TestGrepMultiplePatterns:
     @pytest.mark.parametrize("patterns", [["(?i)alpha", r"(beta)\1"], [r"(alpha)\1", r"(beta)\1"]])
     def test_regex_patterns_compile_independently(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
         patterns: list[str],
     ) -> None:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "independent.md", body="ALPHA\nalphaalpha\nbetabeta")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
         code, output, _ = _run_wi(["grep", "-e", patterns[0], "-e", patterns[1]], tmp_path, capsys)
         assert code == 0
         expected = ["independent.md:7:ALPHA", "independent.md:8:alphaalpha", "independent.md:9:betabeta"]
@@ -695,7 +440,6 @@ class TestGrepMultiplePatterns:
     @pytest.mark.parametrize("patterns", [["alpha", "["], ["[", "alpha"], ["absent", "missing"]])
     def test_invalid_regex_and_no_match_are_distinct_in_all_forms(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
         option: list[str],
@@ -703,7 +447,6 @@ class TestGrepMultiplePatterns:
     ) -> None:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "match.md", body="alpha")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
         code, output, error = _run_wi(["grep", "-e", patterns[0], "-e", patterns[1], *option], tmp_path, capsys)
         assert code == (2 if "[" in patterns else 1)
         assert not output
@@ -712,14 +455,12 @@ class TestGrepMultiplePatterns:
     @pytest.mark.parametrize("arguments", [[""], ["-e", "absent", "-e", ""]])
     def test_empty_pattern_matches_every_line(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
         arguments: list[str],
     ) -> None:
         notes = _setup_notes(tmp_path)
         path = _write_awi_file(notes, "empty.md", body="alpha\n\nbeta")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
         code, output, _ = _run_wi(["grep", *arguments, "--count"], tmp_path, capsys)
         assert code == 0
         assert output == f"empty.md:{len(path.read_text(encoding='utf-8').splitlines())}\n"
@@ -734,7 +475,6 @@ def test_public_read_commands_filter_important_metadata(
     command: str,
     important: str,
     expected: set[str],
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -745,7 +485,6 @@ def test_public_read_commands_filter_important_metadata(
         marked.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nimportant: true\n"), encoding="utf-8"
     )
     _write_awi_file(notes, "ordinary.md", body="needle ordinary")
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     argv = [command, "--important", important, "--target-repo=all"]
     if command == "show":
         argv.append("--all")

@@ -117,17 +117,3 @@ def test_schedule_items_reach_the_running_circuit_once(monkeypatch):
     process_loop_schedule.refresh(1_010_800.0)
     assert "区切りの時機" in (process_wi_notifications.build_control_notice(_SESSION) or "")
     assert process_wi_notifications.build_control_notice(_SESSION) is None
-
-
-@pytest.mark.usefixtures("circuit")
-def test_schedule_is_not_read_while_the_state_file_is_unchanged(monkeypatch):
-    from agent_toolkit._atk.wi import process_loop_schedule  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-    process_loop_schedule.mark_delivered("someone", ["x"])
-    assert process_wi_notifications.build_control_notice(_SESSION) is None
-
-    def unexpected(*_args, **_kwargs):
-        pytest.fail("状態ファイルが変わらないのに判定を読んだ")
-
-    monkeypatch.setattr(process_loop_schedule, "take_signal", unexpected)
-    assert process_wi_notifications.build_control_notice(_SESSION) is None

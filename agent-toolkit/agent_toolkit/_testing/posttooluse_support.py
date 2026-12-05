@@ -143,17 +143,6 @@ def _run(
     return _fork_runner.run_script(_SCRIPT, argv=("posttooluse",), input=text, env=env)
 
 
-def _run_pretooluse(payload: dict, state_dir: pathlib.Path) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    env.update({"TMPDIR": str(state_dir), "TEMP": str(state_dir), "TMP": str(state_dir)})
-    return _fork_runner.run_script(
-        _SCRIPT,
-        argv=("pretooluse",),
-        input=json.dumps(payload, ensure_ascii=False),
-        env=env,
-    )
-
-
 def _ask_user_question_payload(session_id: str, tool_response: dict) -> dict:
     """`AskUserQuestion`のPostToolUse payloadを組み立てる。
 
@@ -174,14 +163,6 @@ def _ask_user_question_payload(session_id: str, tool_response: dict) -> dict:
     }
     response.update(tool_response)
     return {"session_id": session_id, "tool_name": "AskUserQuestion", "tool_input": {}, "tool_response": response}
-
-
-def _single_notice_body(result: subprocess.CompletedProcess[str], source: str) -> str:
-    assert result.returncode == 0, result.stderr
-    context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
-    opening = f'<atk-auto source="{source}" kind="notice">\n'
-    assert context.startswith(opening) and context.endswith("\n</atk-auto>")
-    return context[len(opening) : -len("\n</atk-auto>")]
 
 
 def _registered_posttooluse_names(event: str = "PostToolUse") -> set[str]:

@@ -142,49 +142,42 @@ class TestEnsurePlanLockIgnored:
         assert not (tmp_path / ".gitignore").exists()
 
 
-class TestRotateIfNeeded:
-    def test_rotates_when_size_exceeds_max_bytes(self, tmp_path: pathlib.Path) -> None:
-        path = tmp_path / "sample.log"
-        path.write_text("0123456789", encoding="utf-8")
+@pytest.mark.parametrize(
+    ("content", "max_bytes", "previous", "expected_rotated"),
+    [
+        ("0123456789", 5, None, "0123456789"),
+        ("new-content-long-enough", 1, "old", "new-content-long-enough"),
+        ("short", 1_000, None, None),
+    ],
+    ids=["rotates-over-limit", "overwrites-existing-generation", "keeps-within-limit"],
+)
+def test_rotate_if_needed(
+    tmp_path: pathlib.Path, content: str, max_bytes: int, previous: str | None, expected_rotated: str | None
+) -> None:
+    path = tmp_path / "sample.log"
+    path.write_text(content, encoding="utf-8")
+    rotated = tmp_path / "sample.log.1"
+    if previous is not None:
+        rotated.write_text(previous, encoding="utf-8")
 
-        _file_lock.rotate_if_needed(path, max_bytes=5)
+    _file_lock.rotate_if_needed(path, max_bytes=max_bytes)
 
-        rotated = tmp_path / "sample.log.1"
-        assert rotated.exists()
-        assert rotated.read_text(encoding="utf-8") == "0123456789"
+    if expected_rotated is None:
+        assert path.read_text(encoding="utf-8") == content
+        assert not rotated.exists()
+    else:
+        assert rotated.read_text(encoding="utf-8") == expected_rotated
         assert not path.exists()
 
-    def test_no_rotation_when_size_within_max_bytes(self, tmp_path: pathlib.Path) -> None:
-        path = tmp_path / "sample.log"
-        path.write_text("short", encoding="utf-8")
 
-        _file_lock.rotate_if_needed(path, max_bytes=1_000)
-
-        assert path.exists()
-        assert not (tmp_path / "sample.log.1").exists()
-
-    def test_no_rotation_when_file_missing(self, tmp_path: pathlib.Path) -> None:
-        path = tmp_path / "missing.log"
-
-        _file_lock.rotate_if_needed(path, max_bytes=1)
-
-        assert not path.exists()
-
-    def test_overwrites_existing_generation(self, tmp_path: pathlib.Path) -> None:
-        path = tmp_path / "sample.log"
-        path.write_text("new-content-long-enough", encoding="utf-8")
-        (tmp_path / "sample.log.1").write_text("old", encoding="utf-8")
-
-        _file_lock.rotate_if_needed(path, max_bytes=1)
-
-        assert (tmp_path / "sample.log.1").read_text(encoding="utf-8") == "new-content-long-enough"
-
-    def test_rejects_multi_generation(self, tmp_path: pathlib.Path) -> None:
-        path = tmp_path / "sample.log"
-        path.write_text("x", encoding="utf-8")
-
-        with pytest.raises(NotImplementedError):
-            _file_lock.rotate_if_needed(path, max_bytes=0, generations=2)
+def test_rotate_if_needed_ignores_missing_file_and_rejects_multi_generation(tmp_path: pathlib.Path) -> None:
+    missing = tmp_path / "missing.log"
+    _file_lock.rotate_if_needed(missing, max_bytes=1)
+    assert not missing.exists()
+    path = tmp_path / "sample.log"
+    path.write_text("x", encoding="utf-8")
+    with pytest.raises(NotImplementedError):
+        _file_lock.rotate_if_needed(path, max_bytes=0, generations=2)
 
 
 class _FakeClock:
@@ -206,30 +199,11 @@ class _FakeClock:
 class TestAcquireWithDeadline:
     """取得できない状態が続く場合に待機が有限時間で終わることを検証する。"""
 
-    def test_raises_when_timeout_elapses(self) -> None:
-        """取得が常に失敗する場合、上限に達した時点で`OSError`を送出する。"""
+    def test_timeout_raises_oserror_with_target_elapsed_and_errno(self) -> None:
         clock = _FakeClock()
 
         def _always_fails() -> None:
-            raise OSError("locked")
-
-        with pytest.raises(OSError):
-            _file_lock.acquire_with_deadline(
-                _always_fails,
-                timeout=1.0,
-                poll_interval=0.25,
-                monotonic=clock.monotonic,
-                sleep=clock.sleep,
-            )
-
-        assert clock.slept == [0.25, 0.25, 0.25, 0.25]
-
-    def test_timeout_error_carries_target_and_elapsed(self) -> None:
-        """上限超過の例外は、ロック対象と経過時間を含む。"""
-        clock = _FakeClock()
-
-        def _always_fails() -> None:
-            raise OSError("locked")
+            raise OSError(errno.EACCES, "Permission denied")
 
         with pytest.raises(OSError) as excinfo:
             _file_lock.acquire_with_deadline(
@@ -242,27 +216,10 @@ class TestAcquireWithDeadline:
             )
 
         message = str(excinfo.value)
+        assert excinfo.value.errno == errno.EACCES
         assert "/tmp/example.lock" in message
         assert "elapsed=1.0s" in message
-
-    def test_timeout_error_keeps_errno(self) -> None:
-        clock = _FakeClock()
-
-        def _always_fails() -> None:
-            raise OSError(errno.EACCES, "Permission denied")
-
-        with pytest.raises(OSError) as excinfo:
-            _file_lock.acquire_with_deadline(
-                _always_fails,
-                timeout=0.5,
-                poll_interval=0.25,
-                target="/tmp/example.lock",
-                monotonic=clock.monotonic,
-                sleep=clock.sleep,
-            )
-
-        assert excinfo.value.errno == errno.EACCES
-        assert "/tmp/example.lock" in str(excinfo.value)
+        assert clock.slept == [0.25, 0.25, 0.25, 0.25]
 
     def test_returns_after_transient_failures(self) -> None:
         clock = _FakeClock()
@@ -290,13 +247,6 @@ def test_lock_target_returns_file_path(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "lock"
     with open(path, "a+", encoding="utf-8") as fh:
         assert _file_lock.lock_target(fh) == str(path)
-
-
-def test_acquire_and_release_blocking(tmp_path: pathlib.Path) -> None:
-    path = tmp_path / "lock"
-    with open(path, "a+", encoding="utf-8") as fh:
-        _file_lock.acquire_lock(fh)
-        _file_lock.release_lock(fh)
 
 
 def test_nonblocking_raises_when_already_locked(tmp_path: pathlib.Path) -> None:

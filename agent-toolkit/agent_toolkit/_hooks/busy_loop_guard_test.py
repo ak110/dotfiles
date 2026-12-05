@@ -14,7 +14,6 @@ import pytest
 from agent_toolkit._atk import agents_exit_session as _agents_exit_session
 from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
 from agent_toolkit._common.session_state import read_state, update_state
-from agent_toolkit._hooks import background_tasks as _background_tasks
 from agent_toolkit._hooks import busy_loop_guard, stop
 from agent_toolkit._hooks import transcript_scan as _transcript_scan
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
@@ -23,8 +22,6 @@ _ENV_REQUIRED = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION"
 _ENV_SESSION_ID = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID"
 _ENV_DELEGATED_SESSION = "AGENT_TOOLKIT_DELEGATED_SESSION"
 _SESSION_ID = "session-busy-loop"
-
-_REAL_IS_PENDING_ASYNC_WORK = _background_tasks.is_pending_async_work
 
 
 class _Target:
@@ -38,7 +35,6 @@ def _calls(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Iterator[
     monkeypatch.setenv(_ENV_REQUIRED, "1")
     monkeypatch.setenv(_ENV_SESSION_ID, _SESSION_ID)
     monkeypatch.delenv(_ENV_DELEGATED_SESSION, raising=False)
-    monkeypatch.setattr(_background_tasks, "is_pending_async_work", lambda *args, **kwargs: False)
     recorded = {"terminate": 0}
 
     def _terminate(*, session_id: str) -> tuple[str, object]:
@@ -88,23 +84,14 @@ def test_warns_after_threshold_no_tool_turns(tmp_path: pathlib.Path, calls: dict
     for index in range(3):
         entries = [*entries, _text_entry()]
         decisions.append(_turn(tmp_path, index, entries))
+        if index == 1:
+            assert read_state(_SESSION_ID)["stop_no_tool_turn_count"] == 2
 
     assert [decision for decision, _ in decisions[:2]] == ["approve", "approve"]
     assert decisions[2][0] == "notify_user"
     assert "ターンが3回続いた" in decisions[2][1]
     assert calls == {"terminate": 0}
     assert read_state(_SESSION_ID)["stop_no_tool_turn_count"] == 0
-
-
-def test_below_threshold_keeps_session(tmp_path: pathlib.Path, calls: dict[str, int]) -> None:
-    entries: list[dict] = []
-    for index in range(2):
-        entries = [*entries, _text_entry()]
-        decision, _ = _turn(tmp_path, index, entries)
-        assert decision == "approve"
-
-    assert calls == {"terminate": 0}
-    assert read_state(_SESSION_ID)["stop_no_tool_turn_count"] == 2
 
 
 def test_tool_use_resets_count(tmp_path: pathlib.Path, calls: dict[str, int]) -> None:
@@ -118,29 +105,7 @@ def test_tool_use_resets_count(tmp_path: pathlib.Path, calls: dict[str, int]) ->
     assert calls == {"terminate": 0}
 
 
-def test_pending_async_work_resets_count(
-    tmp_path: pathlib.Path,
-    calls: dict[str, int],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(busy_loop_guard, "is_pending_async_work", lambda *args, **kwargs: True)
-    entries: list[dict] = []
-    for index in range(4):
-        entries = [*entries, _text_entry()]
-        decision, _ = _turn(tmp_path, index, entries)
-        assert decision == "approve"
-
-    assert calls == {"terminate": 0}
-    assert read_state(_SESSION_ID)["stop_no_tool_turn_count"] == 0
-
-
-def test_unretrieved_agents_server_result_is_not_a_no_progress_turn(
-    tmp_path: pathlib.Path,
-    calls: dict[str, int],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(_background_tasks, "is_pending_async_work", _REAL_IS_PENDING_ASYNC_WORK)
-    monkeypatch.setattr(busy_loop_guard, "is_pending_async_work", _REAL_IS_PENDING_ASYNC_WORK)
+def test_unretrieved_agents_server_result_is_not_a_no_progress_turn(tmp_path: pathlib.Path, calls: dict[str, int]) -> None:
     update_state(
         _SESSION_ID,
         lambda _state: {"agents_server_sessions": {"child": {"pending_observation": True, "owner_agent_id": "main"}}},
@@ -155,12 +120,18 @@ def test_unretrieved_agents_server_result_is_not_a_no_progress_turn(
     assert read_state(_SESSION_ID)["stop_no_tool_turn_count"] == 0
 
 
-def test_non_process_loop_session_is_skipped(
-    tmp_path: pathlib.Path,
-    calls: dict[str, int],
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [(_ENV_REQUIRED, None), (_ENV_SESSION_ID, "parent"), (_ENV_SESSION_ID, None), (_ENV_DELEGATED_SESSION, "1")],
+    ids=["non-process-loop", "nested-session", "unidentified-session", "delegated"],
+)
+def test_out_of_scope_session_is_skipped(
+    tmp_path: pathlib.Path, calls: dict[str, int], monkeypatch: pytest.MonkeyPatch, variable: str, value: str | None
 ) -> None:
-    monkeypatch.delenv(_ENV_REQUIRED, raising=False)
+    if value is None:
+        monkeypatch.delenv(variable, raising=False)
+    else:
+        monkeypatch.setenv(variable, value)
     entries: list[dict] = []
     for index in range(4):
         entries = [*entries, _text_entry()]
@@ -169,46 +140,6 @@ def test_non_process_loop_session_is_skipped(
 
     assert calls == {"terminate": 0}
     assert "stop_no_tool_turn_count" not in read_state(_SESSION_ID)
-
-
-def test_nested_session_id_is_skipped(tmp_path: pathlib.Path, calls: dict[str, int], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(_ENV_SESSION_ID, "parent")
-    for index in range(4):
-        _turn(tmp_path, index, [_text_entry()])
-    assert calls == {"terminate": 0}
-    assert "stop_no_tool_turn_count" not in read_state(_SESSION_ID)
-
-
-def test_session_without_identified_id_is_skipped(
-    tmp_path: pathlib.Path, calls: dict[str, int], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv(_ENV_SESSION_ID, raising=False)
-    for index in range(4):
-        _turn(tmp_path, index, [_text_entry()])
-    assert calls == {"terminate": 0}
-    assert "stop_no_tool_turn_count" not in read_state(_SESSION_ID)
-
-
-def test_matching_session_id_is_counted(tmp_path: pathlib.Path, calls: dict[str, int], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(_ENV_SESSION_ID, _SESSION_ID)
-    _turn(tmp_path, 0, [_text_entry()])
-    assert read_state(_SESSION_ID)["stop_no_tool_turn_count"] == 1
-    assert calls == {"terminate": 0}
-
-
-def test_delegated_session_is_skipped(
-    tmp_path: pathlib.Path,
-    calls: dict[str, int],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(_ENV_DELEGATED_SESSION, "1")
-    entries: list[dict] = []
-    for index in range(4):
-        entries = [*entries, _text_entry()]
-        decision, _ = _turn(tmp_path, index, entries)
-        assert decision == "approve"
-
-    assert calls == {"terminate": 0}
 
 
 def test_native_subagent_stop_does_not_abort_parent_loop(tmp_path: pathlib.Path, calls: dict[str, int]) -> None:

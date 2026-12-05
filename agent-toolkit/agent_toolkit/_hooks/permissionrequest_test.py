@@ -138,25 +138,13 @@ class TestRecord:
         state_dir.mkdir(parents=True)
         old_content = "x" * hook._LOG_SIZE_LIMIT  # noqa: SLF001  # pylint: disable=protected-access
         _log_path(state_dir).write_text(old_content, encoding="utf-8")
-
-        assert hook.main(json.dumps({"tool_name": "Bash"})) == 0
-        capsys.readouterr()
-
-        assert _rotated_log_path(state_dir).read_text(encoding="utf-8") == old_content
-        assert json.loads(_log_path(state_dir).read_text(encoding="utf-8"))["tool_name"] == "Bash"
-
-    def test_rotation_overwrites_existing_rotated_log(
-        self, state_dir: pathlib.Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        state_dir.mkdir(parents=True)
-        old_content = "y" * hook._LOG_SIZE_LIMIT  # noqa: SLF001  # pylint: disable=protected-access
-        _log_path(state_dir).write_text(old_content, encoding="utf-8")
         _rotated_log_path(state_dir).write_text("さらに古い世代", encoding="utf-8")
 
         assert hook.main(json.dumps({"tool_name": "Bash"})) == 0
         capsys.readouterr()
 
         assert _rotated_log_path(state_dir).read_text(encoding="utf-8") == old_content
+        assert json.loads(_log_path(state_dir).read_text(encoding="utf-8"))["tool_name"] == "Bash"
 
     def test_keeps_log_when_below_size_limit(self, state_dir: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
         state_dir.mkdir(parents=True)
@@ -192,10 +180,5 @@ class TestEndToEnd:
     def test_bash_request_returns_allow(self, tmp_path: pathlib.Path) -> None:
         payload_text = json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}})
         code, stdout = self._run(payload_text, tmp_path)
-        assert code == 0
-        assert json.loads(stdout) == _ALLOW_RESPONSE
-
-    def test_invalid_json_input_returns_allow(self, tmp_path: pathlib.Path) -> None:
-        code, stdout = self._run("not-json", tmp_path)
         assert code == 0
         assert json.loads(stdout) == _ALLOW_RESPONSE
