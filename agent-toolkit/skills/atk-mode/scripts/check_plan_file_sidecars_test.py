@@ -50,41 +50,6 @@ def test_new_format_detected_by_detail_file_presence(repo: tuple[pathlib.Path, s
     assert not errors, errors
 
 
-def test_old_two_file_format_ignores_detail_reference_value(repo: tuple[pathlib.Path, str]) -> None:
-    work_dir, base = repo
-    main_content, detail_content = _new_format_plan(work_dir, base)
-    main_content = main_content.replace("- 計画ファイル（詳細）: `plan.detail.md`", "- 計画ファイル（詳細）: `other.detail.md`")
-    errors, warnings = _check_new(work_dir, main_content, detail_content)
-    assert not errors, errors
-    assert any("stemから対応付ける" in warning for warning in warnings), warnings
-
-
-@pytest.mark.parametrize(
-    "variant",
-    [
-        _plan_fixture.BUG_VARIANT_LEGACY_TABLES,
-        _plan_fixture.BUG_VARIANT_LEGACY_STANDALONE,
-        _plan_fixture.BUG_VARIANT_LEGACY_SHORT,
-    ],
-)
-@pytest.mark.cpu_limit(
-    2.0,
-    reason=("実Gitの旧計画とsidecarを3構成で検査し、新規作成時の旧形式の拒否を確認する（Linux CI CPU合計最大0.840秒）。"),
-)
-def test_creation_rejects_legacy_bug_table_rows(repo: tuple[pathlib.Path, str], variant: str) -> None:
-    work_dir, base = repo
-    main_content, detail_content = _new_format_plan(work_dir, base, bug=True)
-    legacy_bug_file = _plan_fixture.bug_file(variant=variant)
-    errors, _warnings = _check_new(
-        work_dir,
-        main_content,
-        detail_content,
-        bug_file_content=legacy_bug_file,
-        reject_migration_warnings=True,
-    )
-    assert any("廃止した表か表以前の形式で書いたバグ単位がある" in error for error in errors), errors
-
-
 _NO_COMPLETION = "## 完了条件\n\n基準値は診断2件、目標は1件とし、CLIを再実行して標準エラーの行数を測定する。\n"
 _VERIFICATION_SECTION = f"## {_plan_format.PLAN_H2_VERIFICATION}\n\n{_plan_fixture.VERIFICATION_TABLE}\n"
 

@@ -342,6 +342,10 @@ def test_new_format_accepts_legacy_bug_table_rows_with_warning(repo: tuple[pathl
     errors, warnings = _check_new(work_dir, main_content, detail_content, bug_file_content=legacy_bug_file)
     assert not errors, errors
     assert any("廃止した表か表以前の形式で書いたバグ単位がある" in warning for warning in warnings), warnings
+    errors, _warnings = _check_new(
+        work_dir, main_content, detail_content, bug_file_content=legacy_bug_file, reject_migration_warnings=True
+    )
+    assert any("廃止した表か表以前の形式で書いたバグ単位がある" in error for error in errors), errors
 
 
 def _run_rejecting_migration_warnings(work_dir: pathlib.Path, path: pathlib.Path) -> subprocess.CompletedProcess[str]:
