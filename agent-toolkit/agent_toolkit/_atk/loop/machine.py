@@ -272,6 +272,9 @@ def _resume(work: Work, lane: m.Lane, phase: m.LanePhase) -> None:
     配送が不明だったものは同じIDの照会で受理を確かめる。届けるものが無い作業の相では、今の担当へ続行を追い指示で送る。
     """
     nudge = lane.nudge if lane.nudge is not None and lane.nudge.delivered_to != lane.session_id else None
+    if lane.paused and not lane.stopped:
+        # 停止を確かめる前に再開した。停止の応答を待つ一時停止の処置は、停止できなかったとして閉じる。  # pyfltr: allow-comment
+        work.lane_settled(lane.lane_id, ok=False, detail="停止を確かめる前に再開した", kind="pause_lane")
     # 止めた担当は終了の事実として持ち、lane_opが後任を起動する。  # pyfltr: allow-comment
     ended = lane.session_ended or lane.stopped
     resumed = work.move(
@@ -358,7 +361,7 @@ def _apply_lane_action(work: Work, pending: m.PendingJudgment, action: Any) -> m
     if action.kind == "pause_lane":
         if not pausable(lane):
             return m.AppliedAction(kind=action.kind, ok=False, detail=f"{lane.lane_id}は止められる相でない（{lane.phase}）")
-        # 停止は起動の不明の有無によらず1回試し、確定しなければユーザーへ上申する。  # pyfltr: allow-comment
+        # 停止は起動の不明の有無によらず試し、応答は停止の確認（StopWorkerの成功）か上申まで待つ。  # pyfltr: allow-comment
         work.move(
             lane,
             m.LanePhase.ESCALATED,
@@ -367,9 +370,7 @@ def _apply_lane_action(work: Work, pending: m.PendingJudgment, action: Any) -> m
             launch_unconfirmed=False,
             launch_pending_since=None,
         )
-        return m.AppliedAction(
-            kind=action.kind, ok=True, detail=f"{lane.lane_id}の担当を止めた。resume_laneで{lane.phase}から再開する"
-        )
+        return None
     if action.kind == "message_lane":
         if not reachable(lane):
             return m.AppliedAction(kind=action.kind, ok=False, detail=f"{lane.lane_id}に作業中の担当がいない（{lane.phase}）")

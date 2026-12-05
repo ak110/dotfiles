@@ -357,12 +357,14 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             if record_only
             else session_handoff.prepare_prompt
         )
-        prompt = await run_file_operation(prepare, predecessor)
-        if predecessor.launch_kind != "shell":
-            prompt = await subagent_contract.prepare_handoff(prompt, predecessor.session_id, predecessor.prompt, warnings)
         if reserve := HANDOFF_RESERVE.get():
+            # 所有の確認と要求IDの予約を会話抽出より先に済ませる。非同期受付は予約で応答し、  # pyfltr: allow-comment
+            # 抽出の失敗は同じ要求IDの未起動の失敗として記録する。  # pyfltr: allow-comment
             await reserve(cwd)
         async with _confirm_prelaunch_failure():
+            prompt = await run_file_operation(prepare, predecessor)
+            if predecessor.launch_kind != "shell":
+                prompt = await subagent_contract.prepare_handoff(prompt, predecessor.session_id, predecessor.prompt, warnings)
             if isinstance(current, SessionState):
                 # 終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。
                 await self._backend(current.engine).release_session(current)

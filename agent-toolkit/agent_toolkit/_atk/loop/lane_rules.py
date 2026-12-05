@@ -79,6 +79,9 @@ def lane_op_finished(work: Work, body: m.LaneOpFinished) -> None:
         lane = lane.model_copy(update={"launches": lane.launches + 1})
     if lane.attempts < ATTEMPTS:
         work.put_lane(lane.model_copy(update={"attempts": lane.attempts + 1}))
+    elif lane.paused and isinstance(op, m.StopWorker):
+        # 一時停止中の停止の失敗を判断へ回すと、再試行が一時停止を解く。停止未確認として上申する。  # pyfltr: allow-comment
+        _unconfirmed(work, lane, op, body.detail or op.kind)
     else:
         work.stall(lane, f"{op.kind}_failed", body.detail or op.kind)
 
@@ -165,6 +168,9 @@ def _lane_op_ok(work: Work, lane: m.Lane, op: m.LaneOp, detail: str) -> None:
         # 回収の停止は統合の枠を空ける。一時停止は再開で同じ許可を後任へ届けるので枠を持つ。  # pyfltr: allow-comment
         integration = lane.integration and lane.phase is not m.LanePhase.CLOSING
         work.put_lane(lane.model_copy(update={"stopped": True, "integration": integration, "launch_unconfirmed": False}))
+        if lane.paused:
+            detail = f"{lane.lane_id}の担当の終了を確かめた。resume_laneで{lane.resume_phase}から再開する"
+            work.lane_settled(lane.lane_id, ok=True, detail=detail, kind="pause_lane")
     else:
         closed = m.ClosedLane(
             lane_id=lane.lane_id,
@@ -211,6 +217,12 @@ def lane_session(work: Work, body: m.LaneSessionEnded) -> None:
 def _ended(work: Work, lane: m.Lane, *, terminal: bool, fresh: bool) -> None:
     """担当の会話の終了。terminalは後任の起動へ、報告の無いturnの終了は続行の追い指示へつなぐ。  pyfltr: allow-comment"""
     counted = fresh and lane.phase in m.WORKING_PHASES
+    nudge = lane.nudge
+    if not terminal and nudge is not None and nudge.verb == "続行" and nudge.delivered_to != lane.session_id:
+        # 届いたと確かめていない続行は、受理済みならこのturnで処理された。同じIDの照会は  # pyfltr: allow-comment
+        # 重複で終わり担当を動かさないので、別IDの続行に替える（続行は重ねて届いても害がない）。  # pyfltr: allow-comment
+        work.nudge(lane, "続行", nudge.text)
+        lane = work.state.lanes[lane.lane_id]
     if terminal:
         # 会話の終了は事実として持つ。後任は相が担当を要する時にlane_opが起動する。  # pyfltr: allow-comment
         ended = lane.model_copy(update={"session_ended": True, "attempts": lane.attempts + int(counted)})

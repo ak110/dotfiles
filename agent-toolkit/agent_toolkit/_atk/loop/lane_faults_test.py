@@ -433,3 +433,13 @@ def test_a_turn_end_during_escalation_carries_a_continue_into_the_resume() -> No
     after = step(state(escalated), m.LaneSessionEnded(lane_id="lane-01", session_id="s-1", terminal=False, ended_at=NOW))
     nudge = after.state.lanes["lane-01"].nudge
     assert nudge is not None and nudge.verb == "続行" and after.state.lanes["lane-01"].phase is P.ESCALATED
+
+
+def test_a_turn_end_after_an_unrecorded_continue_resends_it_under_a_new_id() -> None:
+    """受理を記録できなかった続行の後のturnの終了は、別IDの続行を残す（同じIDの照会は重複で終わる）。  pyfltr: allow-comment"""
+    sent = m.Order(delivery_id="lane-01-u-g1-n1", verb="続行", text="続ける", unconfirmed_to="s-1")
+    escalated = lane(P.ESCALATED, resume_phase=P.IMPLEMENTING, nudge=sent, nudges=1)
+    after = step(state(escalated), m.LaneSessionEnded(lane_id="lane-01", session_id="s-1", terminal=False, ended_at=NOW))
+    nudge = after.state.lanes["lane-01"].nudge
+    assert nudge is not None and nudge.verb == "続行" and nudge.delivery_id != sent.delivery_id
+    assert nudge.unconfirmed_to is None and nudge.delivered_to is None

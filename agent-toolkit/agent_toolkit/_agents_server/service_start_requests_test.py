@@ -1,11 +1,13 @@
 import asyncio
+import threading
 import uuid
 
 import pytest
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
-from agent_toolkit._agents_server import service_start_requests
+from agent_toolkit._agents_server import manager_start, service_start_requests, session_handoff
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
 
 
 @pytest.mark.asyncio
@@ -133,6 +135,70 @@ async def test_handoff_submit_answers_once_the_record_is_reserved_and_the_launch
     release.set()
     await asyncio.gather(*list(requests.tasks))
     assert (await state())["session_id"] == "new-session"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize("extraction", ["held", "failed"])
+async def test_handoff_submit_answers_before_the_predecessor_conversation_is_extracted(tmp_path, monkeypatch, extraction):
+    """実物の引き継ぎで、会話抽出の保留中に受付が返り、抽出の失敗は同じ要求IDの未起動の失敗になる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: True)
+    entered, release = threading.Event(), threading.Event()
+
+    def extract(predecessor, **_kwargs):
+        entered.set()
+        if extraction == "failed":
+            raise ActionableError("前任の会話抽出が失敗しました", next_action="抽出が成立してから再発行する")
+        assert release.wait(10), "抽出の保留が解けない"
+        return predecessor.prompt
+
+    monkeypatch.setattr(session_handoff, "prepare_prompt", extract)
+    async with _manager_with_fake("codex") as (manager, backend):
+        started = await manager.start("execute", "元の作業", str(tmp_path))
+        predecessor = started["session_id"]
+        _complete(manager.sessions[predecessor], message="残作業")
+        requests = service_start_requests.StartRequests(tmp_path / "server", "live")
+        record: dict = {}
+
+        async def reserve(cwd):
+            record.update(await requests.reserve_handoff("owner", predecessor, cwd))
+
+        async def finish(response):
+            if response["status"] == "failed":
+                failed = {**record, "state": "failed"}
+                failed["diagnostics"] = service_start_requests.handoff_failure_diagnostics(response)
+            else:
+                failed = {**record, "state": "started", "result": {"session_id": response["session_id"]}}
+            await requests.update_handoff(predecessor, failed)
+
+        async def start(params):
+            return await manager.start_handoff(params.arguments["handoff_from"])
+
+        async def status():
+            query = CallToolRequestParams(name="start_status", arguments={"request_id": requests.handoff_id(predecessor)})
+            return (await requests.call("owner", query, start)).structured_content
+
+        submit = CallToolRequestParams(
+            name="start_submit",
+            arguments={"request_id": requests.handoff_id(predecessor), "arguments": {"handoff_from": predecessor}},
+        )
+        launched = len(backend.start_calls)
+        with manager_start.HANDOFF_RESERVE.set(reserve), manager_start.HANDOFF_FINISH.set(finish):
+            accepted = await asyncio.wait_for(requests.call("owner", submit, start), 5)
+        assert accepted.structured_content["request_status"] in {"pending", "failed"}
+        if extraction == "held":
+            # 抽出が終わっていない間に受付が返り、後任はまだ起動していない。  # pyfltr: allow-comment
+            assert await asyncio.to_thread(entered.wait, 5) and not release.is_set()
+            assert accepted.structured_content["request_status"] == "pending"
+            assert len(backend.start_calls) == launched
+            release.set()
+        await asyncio.gather(*list(requests.tasks))
+        settled = await status()
+        if extraction == "held":
+            assert settled["request_status"] == "started" and len(backend.start_calls) == launched + 1
+        else:
+            assert settled["request_status"] == "failed" and len(backend.start_calls) == launched
+            assert settled["diagnostics"] == [service_start_requests.HANDOFF_FAILED]
 
 
 @pytest.mark.asyncio

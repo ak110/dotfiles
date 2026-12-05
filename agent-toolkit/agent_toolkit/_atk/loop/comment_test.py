@@ -176,12 +176,17 @@ def _lane(phase: m.LanePhase, **fields: typing.Any) -> m.Lane:
     return m.Lane(lane_id="lane-01", repo="r", wis=("w.md",), phase=phase, phase_since=NOW, created_at=NOW, **values)
 
 
-def _finish(before: m.LoopState, kind: str, detail: str = "") -> machine.Transition:
-    """レーンが次に行う操作が`kind`であることを確かめ、その成功を畳み込む。  pyfltr: allow-comment"""
+def _finish(before: m.LoopState, kind: str, detail: str = "", outcome: str = "ok") -> machine.Transition:
+    """レーンが次に行う操作が`kind`であることを確かめ、その結果を畳み込む。  pyfltr: allow-comment"""
     op = lane_rules.lane_op(before.lanes["lane-01"])
     assert op is not None and op.kind == kind
     done = m.LaneOpFinished(
-        lane_id=op.lane_id, lane_uid=op.lane_uid, generation=op.generation, op=op.kind, outcome="ok", detail=detail
+        lane_id=op.lane_id,
+        lane_uid=op.lane_uid,
+        generation=op.generation,
+        op=op.kind,
+        outcome=typing.cast(typing.Any, outcome),
+        detail=detail,
     )
     return step(before, done)
 
@@ -245,11 +250,12 @@ def test_pause_lane_stops_the_worker_and_resume_lane_hands_it_over() -> None:
 
     paused = after.state.lanes["lane-01"]
     assert (paused.phase, paused.resume_phase) == (m.LanePhase.ESCALATED, m.LanePhase.IMPLEMENTING)
-    assert [effect.kind for effect in after.effects] == ["write_response"]
-    (response,) = responses(after)
-    assert response.status == "handled" and response.actions[0].kind == "pause_lane"
+    assert responses(after) == [] and "q1" in after.state.waiting_responses
     assert "resume_lane" in work.allowed_actions(after.state)
-    stopped = _finish(after.state, "stop_worker").state
+    finished = _finish(after.state, "stop_worker")
+    (response,) = responses(finished)
+    assert response.status == "handled" and response.actions[0].kind == "pause_lane"
+    stopped = finished.state
     assert lane_rules.lane_op(stopped.lanes["lane-01"]) is None
 
     resumed = step(
@@ -262,6 +268,37 @@ def test_pause_lane_stops_the_worker_and_resume_lane_hands_it_over() -> None:
     ).state
     successor = lane_rules.lane_op(resumed.lanes["lane-01"])
     assert isinstance(successor, m.StartWorker) and successor.handoff_from == "s-1"
+
+
+def test_a_stop_that_keeps_failing_while_paused_asks_the_user_and_keeps_the_pause() -> None:
+    """停止を確かめられない一時停止は、判断の再試行に回さず、失敗を応答してユーザーへ上申する。  pyfltr: allow-comment"""
+    working = _lane(m.LanePhase.IMPLEMENTING, session_id="s-1")
+    result = {"response": "止める。", "actions": [{"kind": "pause_lane", "lane_id": "lane-01"}]}
+    state = step(judging("q1", lanes={"lane-01": working}), m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result))
+    for _ in range(lane_rules.ATTEMPTS + 1):
+        state = _finish(state.state, "stop_worker", "担当s-1が止まっていない（running）", outcome="failed")
+
+    (response,) = responses(state)
+    assert response.status == "failed" and response.actions[0].kind == "pause_lane"
+    lane = state.state.lanes["lane-01"]
+    assert lane.paused and not lane.stopped and lane.phase is m.LanePhase.ESCALATED
+    assert lane_rules.lane_op(lane) is None and not state.state.judgments
+    assert [line.lane_id for line in state.state.escalations.values()] == ["lane-01"]
+
+
+def test_resuming_before_the_stop_is_confirmed_closes_the_pause_response_as_failed() -> None:
+    working = _lane(m.LanePhase.IMPLEMENTING, session_id="s-1")
+    pause = {"response": "止める。", "actions": [{"kind": "pause_lane", "lane_id": "lane-01"}]}
+    paused = step(judging("q1", lanes={"lane-01": working}), m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=pause))
+    resume = {"response": "再開", "actions": [{"kind": "resume_lane", "lane_id": "lane-01"}]}
+
+    waiting = paused.state.waiting_responses
+    later = judging("q2", lanes=paused.state.lanes, waiting_responses=waiting)
+    resumed = step(later, m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=resume))
+
+    pause_reply = next(item for item in responses(resumed) if item.request_id == "q1")
+    assert pause_reply.status == "failed" and pause_reply.actions[0].kind == "pause_lane"
+    assert not resumed.state.lanes["lane-01"].paused
 
 
 def test_message_lane_answers_after_the_message_is_delivered() -> None:

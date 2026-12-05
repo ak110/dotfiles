@@ -50,7 +50,6 @@ def _agents(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Agents:
     fake = Agents(tmp_path / "server")
     monkeypatch.setattr(children, "atk", fake)
     monkeypatch.setattr(children, "ensure_service", lambda _session: None)
-    monkeypatch.setattr(lanes, "_STOP_CONFIRM_SECONDS", 0.0)
     monkeypatch.setattr(lanes, "lane_directory", lambda lane_id: tmp_path / "lanes" / lane_id)
     monkeypatch.setattr(lanes, "_fresh", lambda _lane: {"cwd": str(tmp_path), "subagent_md_path": "exec"})
     return fake

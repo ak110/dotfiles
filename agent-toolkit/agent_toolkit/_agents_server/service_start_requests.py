@@ -211,7 +211,7 @@ class StartRequests:
         request: CallToolRequestParams,
         start: Callable[[CallToolRequestParams], Awaitable[Any]],
     ) -> CallToolResult:
-        """引き継ぎを同期の起動経路で始め、前任ごとの記録の予約で応答する。後任の起動は応答の後も続く。  pyfltr: allow-comment
+        """引き継ぎを同期の起動経路で始め、前任ごとの記録の予約で応答する。会話抽出と起動は後に続く。  pyfltr: allow-comment
 
         予約・所有の確認・後任の一意性は同期のstartと同じ経路に任せる。記録が既にあれば起動せずにその記録を返す。
         """

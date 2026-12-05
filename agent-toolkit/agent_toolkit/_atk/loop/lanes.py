@@ -11,7 +11,6 @@ import json
 import pathlib
 import shutil
 import subprocess
-import time
 import typing
 from typing import Any
 
@@ -27,7 +26,6 @@ Outcome = tuple[typing.Literal["ok", "failed", "gone", "unconfirmed", "refused",
 _DIRECT_VERBS = ("実装開始", "統合許可")
 # 送信先が受理した（またはその配送IDを受理済みと答えた）配送の種類。これ以外は未配送として再試行する。  # pyfltr: allow-comment
 _DELIVERED = frozenset({"reply_started", "steered", "reply_duplicate"})
-_STOP_CONFIRM_SECONDS = 30.0
 
 
 def lane_directory(lane_id: str) -> pathlib.Path:
@@ -223,6 +221,7 @@ def _stop(lane: m.Lane, session: str) -> Outcome:
 
     起動中の記録があれば止めずにpendingを返し、次の周期で照会し直す。成否不明で後任の候補も無い記録は、
     担当の不在を確かめられないのでunconfirmedを返す（WIを返さず上申する）。
+    停止を求めた後も動いている担当はfailedを返す。統括のスレッドで終了を待たず、次の周期で止め直す。
     """
     children.ensure_service(session)
     workers, pending, unknown = _workers(lane, session)
@@ -238,11 +237,8 @@ def _stop(lane: m.Lane, session: str) -> Outcome:
     for worker in workers:
         target = json.dumps({"session_id": worker})
         killed = children.atk(["agents", "kill", "--arguments", target], session_id=session)
-        deadline = time.monotonic() + _STOP_CONFIRM_SECONDS
-        while (status := sessions.status(worker, session)) not in sessions.ENDED:
-            if time.monotonic() >= deadline:
-                return "failed", f"担当{worker}が止まっていない（{status}）: kill {children.tail(killed, 200)}"
-            time.sleep(1.0)
+        if (status := sessions.status(worker, session)) not in sessions.ENDED:
+            return "failed", f"担当{worker}が止まっていない（{status}）: kill {children.tail(killed, 200)}"
         # 終了済みの会話の破棄は一覧の整理で、失敗しても担当は動かない。  # pyfltr: allow-comment
         children.atk(["agents", "stop", "--arguments", target], session_id=session)
         stopped.append(f"{worker}（{status or '消失'}）")
