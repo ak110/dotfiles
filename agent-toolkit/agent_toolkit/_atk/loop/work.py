@@ -1,4 +1,4 @@
-"""状態機械の遷移が状態を読み書きする文脈（`Work`）と、状態から求める表示・許可の値。  pyfltr: allow-comment
+"""状態機械の遷移が状態を読み書きする文脈（`Work`）と、状態から求める表示の値。  pyfltr: allow-comment
 
 `machine`・`lane_rules`・`publication_rules`の遷移はこの文脈を通して状態を更新し、作用を積む。
 """
@@ -12,9 +12,6 @@ from typing import Any, cast
 
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import publication_rules as publications
-
-COMMENT_SLOTS = 2
-
 
 RECENT = 50
 
@@ -30,7 +27,7 @@ def summary(state: m.LoopState) -> m.StateSummary:
         lanes=[lane_line(lane) for lane in state.lanes.values()],
         capacity=state.capacity,
         ready_in_queue=len(state.queue.ready()) if state.queue else 0,
-        pending_requests=len(state.requests),
+        pending_requests=len(state.waiting_responses),
     )
 
 
@@ -38,24 +35,6 @@ def lane_line(lane: m.Lane) -> m.LaneLine:
     return m.LaneLine(
         lane_id=lane.lane_id, repo=lane.repo, phase=lane.phase, since=lane.phase_since, wis=lane.wis, attempts=lane.attempts
     )
-
-
-def allowed_actions(state: m.LoopState) -> list[m.ActionKind]:
-    # 判断へ渡すのは、この段の実行器が最後まで実行できる操作だけにする。 pyfltr: allow-comment
-    # レーンの操作と選定の再開は、レーンの作用を実行する段（S4）で加える。 pyfltr: allow-comment
-    allowed: list[m.ActionKind] = ["set_priority", "submit_wi", "set_capacity_cap"]
-    allowed.append("resume_selection" if state.selection_paused else "pause_selection")
-    if any(lane.closing is None for lane in state.lanes.values()):
-        allowed.append("abandon_lane")
-    if any(pausable(lane) for lane in state.lanes.values()):
-        allowed.append("pause_lane")
-    if any(reachable(lane) for lane in state.lanes.values()):
-        allowed.append("message_lane")
-    if any(resumable(lane) for lane in state.lanes.values()):
-        allowed.append("resume_lane")
-    if state.mode == "running":
-        allowed.append("abort")
-    return allowed
 
 
 def resumable(lane: m.Lane) -> bool:
@@ -195,7 +174,7 @@ class Work:
     ) -> None:
         judgment_id = f"{kind}-{slug(subject)}-{self.event.seq}-{attempt}"
         source = build(judgment_id)
-        lane = self.state.lanes.get(subject) if kind != "comment" else None
+        lane = self.state.lanes.get(subject)
         pending = m.PendingJudgment(
             judgment_id=judgment_id,
             kind=kind,
@@ -204,7 +183,6 @@ class Work:
             started_at=self.now,
             input=source,
             lane=lane.ref() if lane else None,
-            lanes={key: value.ref() for key, value in self.state.lanes.items()} if kind == "comment" else {},
             publication_uid=publication_uid,
         )
         self.update(judgments={**self.state.judgments, judgment_id: pending})
@@ -273,7 +251,7 @@ class Work:
             return
         self.update(waiting_responses=rest)
         status = "handled" if all(action.ok for action in waiting.actions) else "failed"
-        self.respond(waiting.request_id, status, waiting.text, waiting.judgment_id, waiting.actions)
+        self.respond(waiting.request_id, status, "。".join(action.detail for action in waiting.actions), waiting.actions)
 
     def ask_user(self, lane: m.Lane | None, question: str) -> None:
         if lane is not None and lane.phase is not m.LanePhase.ESCALATED:
@@ -299,24 +277,9 @@ class Work:
         if kind == "periodic":
             self.update(last_report_at=self.now)
 
-    def respond(
-        self,
-        request_id: str,
-        status: str,
-        text: str,
-        judgment_id: str | None = None,
-        actions: Sequence[m.AppliedAction] = (),
-    ) -> None:
-        response = m.Response(
-            request_id=request_id,
-            at=self.now,
-            status=cast(Any, status),
-            text=text,
-            judgment_id=judgment_id,
-            actions=tuple(actions),
-        )
+    def respond(self, request_id: str, status: str, text: str, actions: Sequence[m.AppliedAction] = ()) -> None:
+        response = m.Response(request_id=request_id, at=self.now, status=cast(Any, status), text=text, actions=tuple(actions))
         self.emit(lambda effect_id: m.WriteResponse(effect_id=effect_id, response=response))
-        self.update(requests={key: value for key, value in self.state.requests.items() if key != request_id})
 
     def decide(self, pending: m.PendingJudgment, outcome: str, text: str) -> None:
         line = m.DecisionLine(
@@ -377,31 +340,6 @@ class Work:
 
         self.judge("accept", lane.lane_id, build)
 
-    def start_comments(self) -> None:
-        running = {j.subject for j in self.state.judgments.values() if j.kind == "comment"}
-        waiting = sorted(
-            (r for r in self.state.requests.values() if r.request_id not in running),
-            key=lambda r: (not r.urgent, r.at),
-        )
-        state = summary(self.state)
-        allowed = allowed_actions(self.state)
-        free = max(0, COMMENT_SLOTS - len(running))
-        urgent = [r for r in waiting if r.urgent]
-        for request in [*urgent, *[r for r in waiting if not r.urgent][:free]]:
-
-            def build(judgment_id: str, request: m.Request = request) -> m.CommentInput:
-                return m.CommentInput(
-                    judgment_id=judgment_id,
-                    created_at=self.now,
-                    kind="comment",
-                    request=request,
-                    report=None,
-                    state=state,
-                    allowed_actions=allowed,
-                )
-
-            self.judge("comment", request.request_id, build)
-
     def launch_merges(self) -> None:
         if not self.selectable():
             return
@@ -425,7 +363,6 @@ class Work:
                     moved = self.move(lane, m.LanePhase.INTEGRATING, accepted=False, integration_wait=wait, integration=True)
                     self.order(moved, "統合許可", "統合を許可する", approved_head=moved.approved_head)
         self.launch_merges()
-        self.start_comments()
         publications.start_due(self)
         if (
             self.state.mode == "draining"

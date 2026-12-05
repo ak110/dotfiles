@@ -181,12 +181,11 @@
 .process-loop-lanes :is(th, td) { padding: var(--space-1) var(--space-2); border-block-end: 1px solid var(--color-border); text-align: start; }
 .process-loop-subheading { margin: var(--space-2) 0 0; font-size: var(--font-size-base); }
 .process-loop-list { margin: var(--space-1) 0 0; padding-inline-start: var(--space-4); }
-.process-loop-comments { display: grid; margin: 0; padding: 0; list-style: none; border-block-start: 1px solid var(--color-border); }
-.process-loop-comments[hidden] { display: none; }
-.process-loop-comment { display: grid; gap: var(--space-1); padding-block: var(--space-2); }
-.process-loop-comment p { margin: 0; }
-.process-loop-comment-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
-.process-loop-comment-body { white-space: pre-wrap; }
+.process-loop-requests { display: grid; margin: 0; padding: 0; list-style: none; border-block-start: 1px solid var(--color-border); }
+.process-loop-requests[hidden] { display: none; }
+.process-loop-request { display: grid; gap: var(--space-1); padding-block: var(--space-2); }
+.process-loop-request p { margin: 0; }
+.process-loop-request-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
 .process-loop-response {
   padding: var(--space-2) var(--space-3);
   border-inline-start: 2px solid var(--color-primary);
@@ -195,15 +194,3 @@
 .process-loop-response p { margin: 0; }
 .process-loop-actions { margin: var(--space-1) 0 0; padding-inline-start: var(--space-4); }
 .process-loop-action-failed { color: var(--color-danger); }
-.process-loop-form { display: grid; gap: var(--space-1); }
-.process-loop-form .field-hint { margin: 0; }
-.process-loop-input {
-  field-sizing: content;
-  inline-size: 100%;
-  block-size: auto;
-  min-block-size: 3lh;
-  max-block-size: 12lh;
-  box-sizing: border-box;
-}
-.process-loop-form .form-actions { align-items: center; justify-content: space-between; }
-.process-loop-send-status { margin: 0; min-block-size: 1lh; }

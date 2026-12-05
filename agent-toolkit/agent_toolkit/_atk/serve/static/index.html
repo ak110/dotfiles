@@ -648,16 +648,14 @@
         <section class="monitor-overview" aria-label="統括の稼働状態">
           <div class="monitor-list-heading" data-update-status-anchor>
             <p id="process-loop-status" class="process-loop-status" role="status"></p>
-            <div class="monitor-toolbar">
-              <button id="process-loop-abort" class="button-secondary" type="button" hidden>中断</button>
-            </div>
           </div>
           <p id="process-loop-summary" class="secondary-text"></p>
           <ul id="process-loop-escalations" class="process-loop-escalations" role="list" hidden></ul>
           <p id="process-loop-error" class="inline-error" role="alert" hidden></p>
         </section>
-        <section id="process-loop-general" class="process-loop-report" aria-labelledby="process-loop-general-heading">
-          <h3 id="process-loop-general-heading" class="section-heading">全体へのコメント</h3>
+        <section id="process-loop-history" class="process-loop-report" aria-labelledby="process-loop-history-heading">
+          <h3 id="process-loop-history-heading" class="section-heading">要求と処置</h3>
+          <p class="field-hint">操作は<code>/intervene</code>の会話から依頼する（<code>atk wi process-loop</code>の操作のサブコマンドが受付箱へ書く）。</p>
         </section>
         <div id="process-loop-reports" class="process-loop-reports">
           <progress class="monitor-progress" aria-label="進捗報告を取得中"></progress>

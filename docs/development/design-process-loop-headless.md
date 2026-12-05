@@ -9,7 +9,8 @@
 
 統括をユーザーとの会話から外し、ヘッドレスの常駐プロセスにする。
 担当の起動・待機・統合許可・公開の指示・回収・交代は、atkの決定的なスケジューラーのコードが行う。
-LLMは判断が要る4点（選定と優先、検収の合否、エスカレーション、ユーザーコメントへの処置）だけを担う。
+LLMは判断が要る3点（選定と優先、検収の合否、エスカレーション）だけを担う。
+ユーザーの指示は、ユーザーが手動で起動する介入の会話（`agent-toolkit:intervene`）が受け取り、ユーザーと合意した操作だけを要求として受付箱へ書く。
 各判断は短い`atk run-skill`の1回の起動で、結果を構造化ファイルで返す。
 判断を回すエンジンは選ばない（Claude・Codex・Antigravityの工程別候補から選ぶ）。
 
@@ -25,6 +26,10 @@ LLMは判断が要る4点（選定と優先、検収の合否、エスカレー�
 - コメントは統括が次の周期で必ず読み、処置を同じ画面へ返す。
 - 急ぎのコメントは周期を待たずに処置し、急ぎのWI（`priority: urgent`）の新着は次の選定を即時に起こす。
 - 並行レーン数とWIの大きさはユーザーに尋ねず、QCDの観測から決める。
+
+2026年12月6日、ユーザーは「process-loopとの対話をatk serveから手動起動の別セッションへ移す」と決めた。
+画面は報告・状態・要求と処置の履歴の閲覧とWeb Pushの通知だけにし、1〜3つ目の約束のコメントの入力と処置は、介入の会話と操作のサブコマンド（[状態機械と画面](design-process-loop-headless-machine.md#操作の要求)）に置き換えた。
+コメントの文面を解釈する判断（COMMENT）と、その文面がユーザーの発言かを確かめる仕組み（serveの送信、CLIの`--comment`と端末の判定、受付箱への書き込みを拒むhook）は撤去した。
 
 ## 解く問題
 
@@ -53,13 +58,13 @@ w1の便の時刻は、公開の作用を起こす契機の1つとして読む�
 
 | 観点 | 案A 独立した常駐プロセス（採用） | 案B `atk serve`内のタスク |
 | --- | --- | --- |
-| 状態の所有 | スケジューラーだけが状態を書く。serveとCLIは受付箱へ書く | serveが画面と状態を両方持つ |
+| 状態の所有 | スケジューラーだけが状態を書く。CLIは受付箱へ書く | serveが画面と状態を両方持つ |
 | 更新の反映 | 自分の版が変わったら区切りで自分を起動し直す | serveの再起動が統括を止める |
 | 配置 | 巡回するホストだけで動く | 画面だけを使うホストでも統括が動きうる |
 | 障害の局所化 | 画面の障害が統括を止めない | 1つのプロセスに混在する |
 
 案Aを採用する。
-状態の書き手を1つにし、serveとCLIは1件1ファイルの受付箱にだけ書く。
+状態の書き手を1つにし、CLIは1件1ファイルの受付箱にだけ書く。
 共有するファイルを無くすので、受付箱と状態の間に排他は要らない。
 
 ## プロセスモデル
@@ -96,8 +101,8 @@ w1の便の時刻は、公開の作用を起こす契機の1つとして読む�
 | --- | --- | --- | --- |
 | `events.jsonl` | スケジューラー | スケジューラー、serve | 追記だけの記録。1行1イベント |
 | `state.json` | スケジューラー | serve、`status` | イベントを畳み込んだ写し（`last_seq`付き） |
-| `inbox/<request_id>.json` | serve、CLI | スケジューラー | コメントと操作の要求。排他作成で書く |
-| `responses/<request_id>.json` | スケジューラー | serve | 要求への処置 |
+| `inbox/<request_id>.json` | CLI | スケジューラー | 操作と中断の要求。排他作成で書く |
+| `responses/<request_id>.json` | スケジューラー | serve、CLI | 要求への処置 |
 | `reports/<report_id>.json` | スケジューラー | serve、通知 | 進捗報告 |
 | `judgments/<judgment_id>/input.json`、`result.json` | スケジューラー、判断担当 | スケジューラー | 判断の入出力 |
 | `cursor.json` | スケジューラー | スケジューラー | w2の記録の読み位置 |
@@ -197,16 +202,12 @@ class LaneReport(BaseModel, extra="forbid"):
 要求・処置・報告の形は次のとおりである。
 
 ```python
-class Request(BaseModel, extra="forbid"):
-    request_id: str        # ULID。ファイル名と同じ
+class InboxRequest(BaseModel, extra="forbid"):
+    request_id: str        # ファイル名と同じ
     at: float
-    kind: Literal["comment", "abort", "abort_cancel"]
-    report_id: str | None  # コメントの宛先の報告。Noneは全体へのコメント
-    body: str = Field(max_length=2000)
-    urgent: bool = False
-    origin: Literal["user", "agent"]
-    channel: Literal["serve", "cli"]
-    sender: str | None     # origin="agent"の時の会話IDと処理名
+    kind: Literal["action", "abort", "abort_cancel"]
+    action: Action | None  # kindがactionの時だけ持つ
+    lane: LaneRef | None   # レーンへの操作の時だけ持つ。CLIが書いた時のレーンのuidと世代
 
 class Response(BaseModel, extra="forbid"):
     request_id: str
@@ -214,7 +215,6 @@ class Response(BaseModel, extra="forbid"):
     status: Literal["handled", "rejected", "failed"]
     text: str                            # 画面に出す処置の説明
     actions: tuple[AppliedAction, ...]   # 適用した操作と結果
-    judgment_id: str | None
 
 class Report(BaseModel, extra="forbid"):
     report_id: str                       # "r-<YYYYmmdd-HHMM>"
@@ -242,7 +242,7 @@ class Report(BaseModel, extra="forbid"):
 | --- | --- |
 | `model.py` | 上の型、`Effect`、`Action`、判断の入出力の型 |
 | `machine.py` | `step(state: LoopState, event: Event) -> Transition`、`due(state: LoopState, now: float, observed: Observation) -> list[EventBody]` |
-| `work.py` | `Work`（遷移が状態を更新し作用を積む文脈）、`summary`・`allowed_actions`など状態から求める値 |
+| `work.py` | `Work`（遷移が状態を更新し作用を積む文脈）、`summary`など状態から求める値 |
 | `lane_rules.py` | `lane_op(lane: Lane) -> LaneOp \| None`、レーンの操作の結果の遷移 |
 | `store.py` | `Store.append(body: EventBody, key: str) -> Event \| None`、`Store.load() -> LoopState`、`Store.snapshot(state: LoopState) -> None`、`Store.take_requests() -> list[Request]`、`Store.write_response(r: Response) -> None`、`Store.write_report(r: Report) -> None` |
 | `observe.py` | `observe(now: float) -> Observation`。現行の`evaluate`・`observe_repository`・`observe_service_versions`を移す |
@@ -252,7 +252,7 @@ class Report(BaseModel, extra="forbid"):
 | `capacity.py` | `next_capacity(prev: Capacity, window: QcdWindow) -> Capacity` |
 | `reports.py` | `build_report(state: LoopState, events: Sequence[Event], now: float, kind: str) -> Report` |
 | `runner.py` | `run() -> int`。ロック、周期、作用の実行、自分の起動し直し |
-| `cli.py` | `run`、`status`、`comment`、`abort`、`abort-cancel`、`decision-submit` |
+| `cli.py` | `run`、`status`、操作の要求（`lane`、`selection`、`capacity-cap`、`set-priority`）、`abort`、`abort-cancel`、`decision-submit` |
 
 `Transition`は`(state: LoopState, effects: tuple[Effect, ...])`である。
 作用の集合と冪等性は[状態機械と画面](design-process-loop-headless-machine.md)の「作用」にある。

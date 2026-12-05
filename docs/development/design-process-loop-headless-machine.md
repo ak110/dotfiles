@@ -125,13 +125,13 @@ agents_serverの状態は周期を起こすきっかけで、完了の根拠に�
 | 担当が働く相 | 配送か起動の成否が確定しない | 初回 | ESCALATED（指示を凍結） | StartJudgment(ESCALATE) |
 | 担当が働く相 | 同上 | 再開の後の照会でも確定しない | ESCALATED | ユーザーへの上申（判断を起こさない） |
 | ESCALATED | 報告 | resume_phaseの相の報告として畳み込む | 報告に応じた相 | 上申を解く |
-| ESCALATED | 判断 retry、またはコメントの操作ResumeLane | なし | resume_phase | 検収の相は判断。担当が働く相は、まだ届けるべき指示があれば同じ配送IDで送り、無ければ相の指示（統合は統合許可、他は続行）。起動と回収は残りの操作 |
+| ESCALATED | 判断 retry、または要求の操作ResumeLane | なし | resume_phase | 検収の相は判断。担当が働く相は、まだ届けるべき指示があれば同じ配送IDで送り、無ければ相の指示（統合は統合許可、他は続行）。起動と回収は残りの操作 |
 
 審査の相はPLAN_REVIEWとINTEGRATION_REVIEW、担当が働く相はPLANNING・IMPLEMENTING・INTEGRATINGである。
 レーンを対象にした判断（ACCEPT・ESCALATE）は、起動した時のレーンの不変ID（`uid`）と相の世代（`generation`）に結び付く。
 相が変わると世代が進み、前の世代の判断は失効して`recent_decisions`に`stale`として残る。
 結果の取り込みでも`uid`と世代を照合し、前の相への判断や、同じ番号の別のレーンへの判断がレーンを動かすことはない。
-COMMENTの判断は起動した時の全レーンの`uid`と世代を持ち、打ち切りは`uid`、再開は`uid`と世代が一致する時だけ適用する。
+レーンへの操作の要求は、CLIが書く時に`state.json`から読んだレーンの`uid`と世代を持ち、打ち切り・伝言・再開は`uid`と世代が一致する時だけ適用する（一時停止は世代が進んでいても同じ`uid`なら適用する）。
 機械検査は、報告の`head`がブランチの先端と一致すること、`review.verdict`が`pass`で`review.head`が`head`と一致すること、`verification.passed`が真であることを確かめる。
 相の滞留の上限は、QCDの窓で観測した同じ相の所要の90パーセンタイルの2倍（観測が無い間は3時間）とする。
 担当がturnを終えずに報告だけを書いた場合も、報告ファイルの作成で相が進み、StopWorkerで止める。
@@ -148,7 +148,7 @@ COMMENTの判断は起動した時の全レーンの`uid`と世代を持ち、�
   push先が公開元OIDを含むことと、push先ブランチへの`push`のCIの成功をコードで確かめ、どちらかが失敗したらStartJudgment(ESCALATE)を出す。
   期限前でも優先区分がurgentのWIが未公開に残る`publish`は、StartJudgment(ESCALATE、`publish_early`)で公開するかを判断へ渡す。
 - `version_mismatch`: 自分の版の不一致は区切りでの起動し直しで解消し、それ以外の不一致は報告に出す。
-- 要求: `comment`は同じ周期でStartJudgment(COMMENT)を出す。
+- 要求: `action`は判断を経ずにその遷移で適用する（下の「操作の要求」）。
   `abort`は`mode`を`draining`にして新しい選定と新しい統合許可を止め、INTEGRATING以降のレーンの終了と公開の結果を待ってから`stopped`にして終了する。
   統合枠を待つレーンは合格のまま残り、`abort_cancel`の後に統合許可を受ける。
   `abort_cancel`は`running`へ戻す。
@@ -160,7 +160,7 @@ COMMENTの判断は起動した時の全レーンの`uid`と世代を持ち、�
 
 ## 判断
 
-判断は4種類で、どれも`atk run-skill --args "<kind> <judgment_id>" agent-toolkit:process-loop --result-file <judgments/<id>/result.json> --timeout 900`で起動する。
+判断は3種類で、どれも`atk run-skill --args "<kind> <judgment_id>" agent-toolkit:process-loop --result-file <judgments/<id>/result.json> --timeout 900`で起動する。
 `--result-file`は新設する選択肢で、指定時は報告用UWIの保存を求めず、結果ファイルの存在と形の検証を成功の条件にする。
 判断担当は`atk wi process-loop decision-submit --judgment <id> --file <JSON>`で結果を書き、CLIは形を検証して誤りをその場で返す。
 スケジューラーは読み込み時に同じ型で検証し直す。
@@ -169,25 +169,11 @@ COMMENTの判断は起動した時の全レーンの`uid`と世代を持ち、�
 | --- | --- | --- |
 | SELECT | `queue`（`atk wi list`のJSONの行とリース）、`lanes`、`free`（空き容量）、`qcd`、直近の判断 | `allocations: [{repo, wis, reason}]`（`free`件以下）、`defer: [{file, reason}]`、`summary` |
 | ACCEPT | `lane`、`report`、`diff_stat`、機械検査の結果、計画とレビュー記録のパス | `verdict: accept\|revise\|abandon\|escalate`、`message`（reviseの時は必須）、`reasons`、`question`（escalateの時） |
-| COMMENT | `request`、宛先の`report`、状態の要約、適用できる操作の一覧 | `response`（1〜3文）、`actions: [Action]` |
 | ESCALATE | `problem: {kind, lane_id, detail, attempts}`、状態の要約 | `action: retry\|abandon_lane\|ask_user`、`question`、`reason` |
 
-```python
-Action = (
-    SetPriority        # {file, level: "urgent"|"normal", reason}
-    | PauseLane | ResumeLane   # {lane_id}
-    | AbandonLane      # {lane_id, reason}
-    | MessageLane      # {lane_id, text}
-    | PauseSelection | ResumeSelection
-    | SetCapacityCap   # {max: int | None}
-    | SubmitWi         # {repo, title, text, done}。atk wi addで起票し、本文にコメントの原文を引用する
-    | Abort
-)
-```
-
 - 失敗（`invalid`・`failed`・`timeout`）は、次のエンジン候補で1回だけ起動し直す。
-  2回目も失敗したら、ACCEPT・SELECT・ESCALATEはescalationの報告を出し、COMMENTは`status: failed`の処置を返して報告に出す。
-- スケジューラーが同時に実行する判断は、レーンごとに1つ、SELECTは全体で1つ、COMMENTは2つまでとする。
+  2回目も失敗したら、escalationの報告を出す。
+- スケジューラーが同時に実行する判断は、レーンごとに1つ、SELECTは全体で1つとする。
 - 判断担当の起動環境には印`AGENT_TOOLKIT_LOOP_JUDGMENT=<judgment_id>`を渡す（値を識別子にし、`decision-submit`が別の判断の結果を拒否できるようにした）。
   PreToolUseのhookはこの印のある会話で、登録リポジトリとworktreeへの編集・Gitの書き込みと、`decision-submit`以外の状態を変えるatkの操作を拒否する。
   atkの操作は`outcome.READ_ONLY_COMMANDS`の照会、`decision-submit`、ヘルプの表示だけを通す。
@@ -223,7 +209,7 @@ class QcdWindow:
 @dataclass(frozen=True)
 class Capacity:
     lanes: int
-    cap: int | None   # コメントの操作SetCapacityCapで決まる上限
+    cap: int | None   # 要求の操作SetCapacityCapで決まる上限
     changed_at: float
     reason: str       # 報告に出す
 ```
@@ -236,53 +222,50 @@ class Capacity:
 - WIの大きさはSELECTの判断が、`qcd`の`lead_time_p50`と`rework_rate`を見て決める（基準はスキルに置く）。
 - 閾値は初期値で、変えた理由と前後の値は毎回の報告の`qcd`に出る。
 
+## 操作の要求
+
+ユーザーの指示は、ユーザーが手動で起動した会話（`agent-toolkit:intervene`）が記録を調べ、ユーザーと合意した操作だけを`atk wi process-loop`のサブコマンドで受付箱へ書く。
+スケジューラーは会話を持たず、要求の文面を解釈する判断も起こさない。
+
+```python
+Action = (
+    SetPriority        # {file, level: "urgent"|"normal", reason}。set-priority
+    | PauseLane | ResumeLane   # {lane_id}。lane pause・lane resume
+    | AbandonLane      # {lane_id, reason}。lane abandon
+    | MessageLane      # {lane_id, text}。lane message
+    | PauseSelection | ResumeSelection   # selection pause・selection resume
+    | SetCapacityCap   # {max: int | None}。capacity-cap
+)
+```
+
+- 要求は`{request_id, at, kind: action|abort|abort_cancel, action, lane}`で、`lane`はレーンへの操作の時だけ持つ。
+  WIの起票は`atk wi add`で直接行い、中断は`abort`・`abort-cancel`の要求で行う。
+- 状態の操作（選定、上限）はその遷移で適用して処置を書く。
+  `set_priority`は作用`ApplyActions`で`atk wi set-priority`を実行し、終わってから処置を書く。
+  レーンの操作は、一時停止なら担当の停止を確かめてから、他は適用した時点で処置を書く。
+- サブコマンドは既定で60秒、`responses/<request_id>.json`を待って処置を出力し、スケジューラーが止まっている時や待つ時間を過ぎた時は`pending`を返す。
+- 出所の検証（端末の判定、ブラウザーのヘッダー、受付箱への書き込みを拒むhook）は持たない。
+  操作の対象と範囲は閉じた集合で、公開の範囲や規範の変更を含まず、文面をユーザーの指示として解釈する担当もいないため、取り違えの害は操作1件に限られ、処置と履歴で確かめられる。
+
 ## serveの画面とルート
 
 画面`process-loop`を既存の画面と同じ形（`static/index.html`の`section`、`static/process_loop.js`、`registerScreen`）で加える。
-画面は状態、報告の先頭ページ、コメントを、前面にある間は2秒、裏にある間は30秒ごとに取り直す（`agents`の画面と同じ）。
+画面は閲覧と通知だけで、要求を受け付けない。
+状態、報告の先頭ページ、要求と処置を、前面にある間は2秒、裏にある間は30秒ごとに取り直す（`agents`の画面と同じ）。
 報告の本文は書いた後に変わらないので、「前の報告を表示」で`next_before`から古い側のページを読み足し、読んだ報告は画面に保持する。
-送信は応答までフォームごとに止め、同じ内容の再送には同じ`client_key`（`request_id`は`u-<client_key>`）を使うので、連打と再試行は1件の要求に畳まれる。
 
 | ルート | 働き |
 | --- | --- |
 | `GET /process-loop` | 画面を初期画面にした`index.html` |
 | `GET /api/process-loop/state` | `state.json`の要約と稼働状態（`runner.json`のプロセス識別の生存と、最後の周期の時刻） |
 | `GET /api/process-loop/reports?before=<report_id>&limit=20` | 報告の1ページと、次に古い側を読む`next_before` |
-| `GET /api/process-loop/comments` | 要求と処置の組の全件（報告ごとと全体） |
-| `POST /api/process-loop/requests` | `{kind, report_id, body, urgent, client_key}`を受付箱へ排他作成し、`{request_id, created}`を返す（新規は201、同じ`client_key`の再送は200） |
+| `GET /api/process-loop/requests` | 要求と処置の組の全件（新しい順、受付待ちと処置待ちを区別） |
 
-- 上部に稼働状態（最後の周期から5分を超えたら停止の表示）、容量と理由、中断の操作を置く。
+- 上部に稼働状態（最後の周期から5分を超えたら停止の表示）、容量と理由を置く。
 - 報告を新しい順に並べ、各報告にレーンの表、判断の要約、エスカレーションの問いを示す。
-- 各報告の下に、その報告へのコメントと処置（未処置の間は経過時間）を並べ、入力欄と「急ぎ」の選択と送信を置く。
+- 「要求と処置」に、要求の操作と対象、処置の結果と適用した操作（未処置の間は経過時間）を並べる。
 - `web_push.py`に汎用の`WebPush.notify(title: str, url: str)`を加え、escalationの報告と統括の停止を通知する。
   題名に報告の中身を入れない（ロック画面に出るため、既存の判断と同じ）。
-
-## コメントをユーザーの入力と認める扱い
-
-旧統括の`atk wi process-loop instruct --from-user`は、エージェント環境でない対話端末でだけ通った（S7で`process_loop_control.py`ごと撤去した）。
-防ぐ相手はエージェントの取り違えや注入による「ユーザーを名乗る」入力である。
-AGENTS.mdの脅威モデルは同じユーザーの悪意あるプロセスを含まない。
-
-- `origin: "user"`の要求を作れる経路は、serveの`POST /api/process-loop/requests`と、人間の端末判定を通ったCLIの`comment`（S4）の2つだけにする。
-  CLIの判定は現行の関数を移して使う。
-- 出所はファイルの中身でなく、書いた経路で決める。
-  受付箱のファイル（`InboxRequest`）は`origin`と`channel`を持たず、`origin`を書いたファイルは形の誤りとして取り込まない。
-  スケジューラーが取り込む時に、`inbox/`（serveの受付箱）から`origin: user`・`channel: serve`を決める。
-  CLIの経路を足す段では、CLI用の受付箱を分け、その受付箱から出所を決める。
-- serveの書き込みは、ブラウザーが付ける`Sec-Fetch-Site: same-origin`を要求し、無いか異なれば403を返す。
-  `web_push.py`の261行はcross-siteとsame-siteを拒否するだけでヘッダーの無い要求を通すが、本画面はヘッダーの無い要求も拒否する。
-- エージェントの操作で受付へ届く経路は、PreToolUseのhook（`_check_bash_process_loop_request`と`_decide_edit_tool`）が拒否する。
-  シェルでは、`/api/process-loop/requests`とHTTPのクライアントの語を共に含むコマンドと、`process-loop/inbox`と書き込みの手段（リダイレクト、`cp`・`mv`・`tee`、スクリプトの処理系など）を共に含むコマンドを拒否する。
-  編集ツール（Write・Edit・`apply_patch`）では、`process-loop/inbox/`の下への書き込みを拒否する。
-  検索と一覧（`rg`・`ls`・`cat`）は通す。
-- この水準は、既存のserveでユーザーの入力として保存するAWIのユーザーコメント（`serve/wi_routes.py`の`/api/entries/user-comment`）より強い。
-  既存のその経路は`Sec-Fetch-Site`もhookも持たず、serveへ届いたHTTPの入力をそのままユーザーの入力として保存する。
-  防ぐ相手はエージェントの誤操作でユーザーを装うことで、同じユーザーの悪意あるプロセス（hookを通らない直接の書き込みやヘッダーを偽るクライアント）は脅威モデルの外である（AGENTS.md）。
-  そのため、送信者の認証（鍵やトークン）は足さず、ブラウザーのヘッダーと、エージェントの操作の経路を塞ぐhookで十分とした（2026年12月5日、S3のレビュー指摘への判断）。
-- 判断担当へ渡す時、ユーザー由来の本文は既存の`FORWARDED_USER_INPUT_ELEMENT`で、エージェント由来の本文は`auto_message`で包む。
-- COMMENTの判断が出せる操作は上の閉じた集合で、公開の範囲や規範の変更を含まない。
-  それらを求めるコメントは`SubmitWi`でAWIにし、ユーザーの原文を本文に引用する。
-- 画面の処置には適用した操作を並べ、ユーザーが取り違えをその場で見つけられるようにする。
 
 ## 観測した不具合への対応
 

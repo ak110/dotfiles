@@ -50,7 +50,7 @@ def confirmed_path(judgment_id: str) -> pathlib.Path:
     return directory(judgment_id) / "confirmed.json"
 
 
-def write_input(value: model.SelectInput | model.AcceptInput | model.CommentInput | model.EscalateInput) -> pathlib.Path:
+def write_input(value: model.SelectInput | model.AcceptInput | model.EscalateInput) -> pathlib.Path:
     path = input_path(value.judgment_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x", encoding="utf-8") as stream:
@@ -58,7 +58,7 @@ def write_input(value: model.SelectInput | model.AcceptInput | model.CommentInpu
     return path
 
 
-def read_input(judgment_id: str) -> model.SelectInput | model.AcceptInput | model.CommentInput | model.EscalateInput:
+def read_input(judgment_id: str) -> model.SelectInput | model.AcceptInput | model.EscalateInput:
     path = input_path(judgment_id)
     try:
         value = model.JUDGMENT_INPUT.validate_json(path.read_bytes())
@@ -76,8 +76,8 @@ def result_schema(kind: model.JudgmentKind) -> dict[str, Any]:
 
 
 def validate_result(
-    source: model.SelectInput | model.AcceptInput | model.CommentInput | model.EscalateInput, data: object
-) -> model.SelectResult | model.AcceptResult | model.CommentResult | model.EscalateResult:
+    source: model.SelectInput | model.AcceptInput | model.EscalateInput, data: object
+) -> model.SelectResult | model.AcceptResult | model.EscalateResult:
     try:
         return model.RESULT_TYPES[source.kind].model_validate(data, context={"input": source})
     except pydantic.ValidationError as error:
@@ -103,9 +103,7 @@ def submit(judgment_id: str, text: str, *, run_id: str | None, now: float | None
     return path
 
 
-def read_result(
-    judgment_id: str, *, run_id: str
-) -> model.SelectResult | model.AcceptResult | model.CommentResult | model.EscalateResult:
+def read_result(judgment_id: str, *, run_id: str) -> model.SelectResult | model.AcceptResult | model.EscalateResult:
     return _verified(judgment_id, _envelope(result_path(judgment_id)), run_id)[1]
 
 
@@ -116,9 +114,7 @@ def confirm(judgment_id: str, *, run_id: str, launch: str | None) -> pathlib.Pat
     return path
 
 
-def read_confirmed(
-    judgment_id: str, *, launch: str
-) -> model.SelectResult | model.AcceptResult | model.CommentResult | model.EscalateResult:
+def read_confirmed(judgment_id: str, *, launch: str) -> model.SelectResult | model.AcceptResult | model.EscalateResult:
     path = confirmed_path(judgment_id)
     try:
         record = model.JudgmentConfirmed.model_validate_json(path.read_bytes())
@@ -142,7 +138,7 @@ def _envelope(path: pathlib.Path) -> model.JudgmentResult:
 
 def _verified(
     judgment_id: str, envelope: model.JudgmentResult, run_id: str
-) -> tuple[model.JudgmentResult, model.SelectResult | model.AcceptResult | model.CommentResult | model.EscalateResult]:
+) -> tuple[model.JudgmentResult, model.SelectResult | model.AcceptResult | model.EscalateResult]:
     source = read_input(judgment_id)
     if envelope.judgment_id != judgment_id or envelope.kind != source.kind:
         raise DecisionError(f"結果の判断（{envelope.judgment_id}、{envelope.kind}）が入力（{judgment_id}）と異なる")

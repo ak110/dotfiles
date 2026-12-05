@@ -193,33 +193,57 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "受付入力: 単一の要求object、または同じtarget_repoと一意のrequest_idを持つ要求objectの非空配列。\n単一入力には単一応答、配列には入力順の応答配列を返す。同時に確定した要求は1つの配列で渡す。\n\n実行例:\n\n  atk wi submit --request-file <要求JSONの絶対パス>\n  atk wi submit --show request-1\n  atk wi submit --finish <結果JSONの絶対パス>\n  atk wi submit --resume request-1",
     },
     "atk wi process-loop": {
-        "summary": "常駐スケジューラーを起動し、状態を照会し、中断を要求する",
-        "description": "常駐スケジューラーを起動し、状態を照会し、中断を要求する。\n\n目的: 会話を持たない常駐スケジューラーで、WIの選定・レーン・公開・リリース・反映を進める。\n利用場面: WI処理を常駐して進めるとき（run）、試走で指示を与えて1回だけ回すとき（run --once --comment）、状態を確かめるとき（status）、止めるとき（abort）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
-        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop run --once --comment 'dotfilesのWIだけを処理して'\n  atk wi process-loop status\n  atk wi process-loop abort",
+        "summary": "常駐スケジューラーを起動し、状態を照会し、操作を要求する",
+        "description": "常駐スケジューラーを起動し、状態を照会し、操作を要求する。\n\n目的: 会話を持たない常駐スケジューラーで、WIの選定・レーン・公開・リリース・反映を進める。\n利用場面: WI処理を常駐して進めるとき（run）、1回だけ回すとき（run --once）、状態を確かめるとき（status）、ユーザーと合意した操作を行うとき（lane・selection・capacity-cap・set-priority）、止めるとき（abort）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
+        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop run --once\n  atk wi process-loop status\n  atk wi process-loop abort",
     },
     "atk wi process-loop run": {
         "summary": "常駐スケジューラーを前景で起動する",
-        "description": "常駐スケジューラーを前景で起動する。\n\n目的: 会話を持たない決定的なスケジューラーが、WIキュー・登録リポジトリ・受付箱・レーンの報告を観測して状態を記録し、選定・検収・停滞の判断を`atk run-skill`の子で起こし、レーン（WIの着手、`atk lane create`、担当の起動・送信・停止、片付け）を動かし、定期の進捗報告を状態から組んで保存・送信する。\n利用場面: WI処理を常駐して進めるとき。systemdのユーザーサービスやtmuxなど端末の無い起動でも同じに動く。\n対象と出力: 状態ディレクトリの`process-loop/`に、追記だけの記録`events.jsonl`、その写し`state.json`、報告`reports/<報告ID>.json`、稼働の記録`runner.json`を書く。報告の間隔は`progress_report_minutes`（0は60分）で、`progress_report_argv`が設定されていれば報告のMarkdownを最後の引数で渡して送る。起動すると選定を動かし、容量の範囲でレーンを作り、公開・リリース・反映も担当に任せる。選定はコメントで止められる。担当は`atk lane report`で相の区切りを報告し、相はその報告とGitの事実だけで進む。CIとIssue・PRの定期確認（`atk wi check-alerts --periodic`）を30分ごと、振り返り（`atk run-skill --args batch agent-toolkit:review-session`）を3時間ごとに背景で起動する。--commentは起動の時に受付箱へコメントを1件置き、最初の周期で判断する（--urgentで急ぎにする）。--onceは起動の時に選定し、選定できるWIが無く、レーン・判断・未処置の要求・公開が全て無くなったら中断と同じ経路で停止する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: SIGTERMかSIGINTで周期の区切りに終了コード0で止まる。強制終了しても次の起動で記録から同じ状態へ戻る。記録は8MBごとに退避し、退避した記録・報告・処置は30日、終わった判断の入出力は7日で消す。",
-        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop run --once --comment 'dotfilesのWIだけを処理して'\n  atk wi process-loop status",
+        "description": "常駐スケジューラーを前景で起動する。\n\n目的: 会話を持たない決定的なスケジューラーが、WIキュー・登録リポジトリ・受付箱・レーンの報告を観測して状態を記録し、選定・検収・停滞の判断を`atk run-skill`の子で起こし、レーン（WIの着手、`atk lane create`、担当の起動・送信・停止、片付け）を動かし、定期の進捗報告を状態から組んで保存・送信する。\n利用場面: WI処理を常駐して進めるとき。systemdのユーザーサービスやtmuxなど端末の無い起動でも同じに動く。\n対象と出力: 状態ディレクトリの`process-loop/`に、追記だけの記録`events.jsonl`、その写し`state.json`、報告`reports/<報告ID>.json`、稼働の記録`runner.json`を書く。報告の間隔は`progress_report_minutes`（0は60分）で、`progress_report_argv`が設定されていれば報告のMarkdownを最後の引数で渡して送る。起動すると選定を動かし、容量の範囲でレーンを作り、公開・リリース・反映も担当に任せる。選定は`atk wi process-loop selection pause`で止められる。担当は`atk lane report`で相の区切りを報告し、相はその報告とGitの事実だけで進む。CIとIssue・PRの定期確認（`atk wi check-alerts --periodic`）を30分ごと、振り返り（`atk run-skill --args batch agent-toolkit:review-session`）を3時間ごとに背景で起動する。--onceは起動の時に選定し、選定できるWIが無く、レーン・判断・未処置の要求・公開が全て無くなったら中断と同じ経路で停止する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: SIGTERMかSIGINTで周期の区切りに終了コード0で止まる。強制終了しても次の起動で記録から同じ状態へ戻る。記録は8MBごとに退避し、退避した記録・報告・処置は30日、終わった判断の入出力は7日で消す。",
+        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop run --once\n  atk wi process-loop status",
     },
     "atk wi process-loop status": {
         "summary": "常駐スケジューラーの稼働と状態を表示する",
-        "description": "常駐スケジューラーの稼働と状態を表示する。\n\n目的: 常駐スケジューラー（`atk wi process-loop run`）が動いているか、レーン・判断・要求がどこにあるかを確かめる。\n利用場面: 稼働と状態、写しと記録の照合、最新の報告を確認するとき。\n対象と出力: 稼働（PID、最後の周期の時刻、バージョン）、状態（mode、選定の停止、レーン、判断中、未処置の要求、記録の件数）、写しの`state.json`と記録`events.jsonl`を畳み込み直した結果の照合、最新の報告の見出しを書く。ファイルは変更しない。\n前提: スケジューラーと同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。照合が不一致の時は、スケジューラーを止めて状態ディレクトリの`process-loop/state.json`を消すと、次の起動で記録から作り直す。",
+        "description": "常駐スケジューラーの稼働と状態を表示する。\n\n目的: 常駐スケジューラー（`atk wi process-loop run`）が動いているか、レーン・判断・要求がどこにあるかを確かめる。\n利用場面: 稼働と状態、写しと記録の照合、最新の報告を確認するとき。\n対象と出力: 稼働（PID、最後の周期の時刻、バージョン）、状態（mode、選定の停止、レーン、判断中、処置待ちの要求、記録の件数）、写しの`state.json`と記録`events.jsonl`を畳み込み直した結果の照合、最新の報告の見出しを書く。ファイルは変更しない。\n前提: スケジューラーと同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。照合が不一致の時は、スケジューラーを止めて状態ディレクトリの`process-loop/state.json`を消すと、次の起動で記録から作り直す。",
         "epilog": "実行例:\n\n  atk wi process-loop status",
     },
     "atk wi process-loop abort": {
         "summary": "常駐スケジューラーへ新しい選定を止めて停止するよう要求する",
-        "description": "常駐スケジューラーへ新しい選定を止めて停止するよう要求する。\n\n目的: 統合中のレーンと公開の終了を待ってから、常駐スケジューラーを終了コード0で止める。\n利用場面: 進行中の統合を壊さずにスケジューラーを止めたいとき。\n対象と出力: 状態ディレクトリの受付箱`process-loop/inbox/cli/`へ中断の要求を1件書き、要求IDを標準出力へ書く。スケジューラーは次の周期で取り込み、新しい選定と統合許可を止める。作業中のレーンはそのまま残り、次の起動で続く。\n前提: 稼働中でなくても書ける。次の起動で取り込む。\n復元・後始末: 停止する前なら`atk wi process-loop abort-cancel`で取り消せる。",
+        "description": "常駐スケジューラーへ新しい選定を止めて停止するよう要求する。\n\n目的: 統合中のレーンと公開の終了を待ってから、常駐スケジューラーを終了コード0で止める。\n利用場面: 進行中の統合を壊さずにスケジューラーを止めたいとき。\n対象と出力: 状態ディレクトリの受付箱`process-loop/inbox/`へ中断の要求を1件書き、要求IDを標準出力へ書く。スケジューラーは次の周期で取り込み、新しい選定と統合許可を止める。作業中のレーンはそのまま残り、次の起動で続く。\n前提: 稼働中でなくても書ける。次の起動で取り込む。\n復元・後始末: 停止する前なら`atk wi process-loop abort-cancel`で取り消せる。",
         "epilog": "実行例:\n\n  atk wi process-loop abort",
     },
     "atk wi process-loop abort-cancel": {
         "summary": "常駐スケジューラーへの中断の要求を取り消す",
-        "description": "常駐スケジューラーへの中断の要求を取り消す。\n\n目的: 停止を待っている常駐スケジューラーを巡回へ戻す。\n利用場面: 中断を要求した後に、巡回を続ける判断へ変えたとき。\n対象と出力: 受付箱`process-loop/inbox/cli/`へ取消の要求を1件書き、要求IDを標準出力へ書く。中断の要求中でなければ、スケジューラーは取り消すものが無いという処置を返す。\n前提: スケジューラーが停止する前に取り込まれた時だけ効く。\n復元・後始末: 再び止める時は`atk wi process-loop abort`を使う。",
+        "description": "常駐スケジューラーへの中断の要求を取り消す。\n\n目的: 停止を待っている常駐スケジューラーを巡回へ戻す。\n利用場面: 中断を要求した後に、巡回を続ける判断へ変えたとき。\n対象と出力: 受付箱`process-loop/inbox/`へ取消の要求を1件書き、要求IDを標準出力へ書く。中断の要求中でなければ、スケジューラーは取り消すものが無いという処置を返す。\n前提: スケジューラーが停止する前に取り込まれた時だけ効く。\n復元・後始末: 再び止める時は`atk wi process-loop abort`を使う。",
         "epilog": "実行例:\n\n  atk wi process-loop abort-cancel",
+    },
+    "atk wi process-loop lane": {
+        "summary": "常駐スケジューラーへレーンの一時停止・再開・打ち切り・伝言を要求する",
+        "description": "常駐スケジューラーへレーンの一時停止・再開・打ち切り・伝言を要求する。\n\n目的: ユーザーと合意したレーンの操作を、スケジューラーの判断を経ずに適用させる。\n利用場面: pauseで担当を止めて一時停止の上申にする、resumeで上申か一時停止のレーンを止まった相から続けさせる、abandonでレーンを打ち切ってWIを受付へ返す、messageで作業中の担当へユーザーからの伝言を送るとき。\n対象と出力: 書く時点の`process-loop/state.json`からレーンの実体と相を添える。スケジューラーは今のレーンと照合し、別の実体になったレーンには適用せず、resumeとmessageは相が変わっていれば適用しない。pauseは担当の停止を、abandonは回収の終了を、resumeとmessageは担当への配送を確かめてから処置を書く。受付箱`process-loop/inbox/`へ要求を1件書き、スケジューラーが次の周期で適用して処置を`process-loop/responses/<要求ID>.json`へ書く。処置を--waitの秒数（既定60）まで待ち、要求ID・status（handled・rejected・failed、待つ間に無ければpending）・処置の本文・操作ごとの成否をJSONで標準出力へ書く。handledとpending以外は終了コード1で終わる。\n前提: ユーザーが起動した会話でユーザーと合意した操作だけに使う。スケジューラーが停止中でも書け、次の起動で取り込む（待たずにpendingを返す）。\n復元・後始末: pauseはresumeで、他は戻せない。",
+        "epilog": "uidと世代はatk wi process-loop statusのレーンの行で確かめ、合意した時点の値を渡す。\n\n実行例:\n\n"
+        "  atk wi process-loop lane pause lane-01 --uid 1f2e3d4c\n"
+        "  atk wi process-loop lane resume lane-01 --uid 1f2e3d4c --generation 3\n"
+        "  atk wi process-loop lane abandon lane-01 --uid 1f2e3d4c --reason '要求が取り下げられた'\n"
+        "  atk wi process-loop lane message lane-01 --uid 1f2e3d4c --generation 3 --text 'READMEも直す'",
+    },
+    "atk wi process-loop selection": {
+        "summary": "常駐スケジューラーへ新しい選定の停止・再開を要求する",
+        "description": "常駐スケジューラーへ新しい選定の停止・再開を要求する。\n\n目的: 新しいレーンを作るかを、ユーザーと合意した通りに切り替える。\n利用場面: 作業中のレーンは続けたまま新しい着手を止める、または再開するとき。\n対象と出力: 受付箱`process-loop/inbox/`へ要求を1件書き、スケジューラーが次の周期で適用して処置を`process-loop/responses/<要求ID>.json`へ書く。処置を--waitの秒数（既定60）まで待ち、要求ID・status（handled・rejected・failed、待つ間に無ければpending）・処置の本文・操作ごとの成否をJSONで標準出力へ書く。handledとpending以外は終了コード1で終わる。\n前提: ユーザーが起動した会話でユーザーと合意した操作だけに使う。スケジューラーが停止中でも書け、次の起動で取り込む（待たずにpendingを返す）。\n復元・後始末: 反対の操作で戻せる。中断の要求中か停止済みならresumeは失敗する。",
+        "epilog": "実行例:\n\n  atk wi process-loop selection pause\n  atk wi process-loop selection resume",
+    },
+    "atk wi process-loop capacity-cap": {
+        "summary": "常駐スケジューラーの並行レーン数の上限を設定する",
+        "description": "常駐スケジューラーの並行レーン数の上限を設定する。\n\n目的: 観測で決まる並行レーン数に、ユーザーと合意した上限を掛ける。\n利用場面: CPUや利用枠を空けるためにレーン数を減らすとき、設定した上限を外すとき。\n対象と出力: 上限を超えて動いているレーンは止めず、新しい選定だけが上限に従う。受付箱`process-loop/inbox/`へ要求を1件書き、スケジューラーが次の周期で適用して処置を`process-loop/responses/<要求ID>.json`へ書く。処置を--waitの秒数（既定60）まで待ち、要求ID・status（handled・rejected・failed、待つ間に無ければpending）・処置の本文・操作ごとの成否をJSONで標準出力へ書く。handledとpending以外は終了コード1で終わる。\n前提: ユーザーが起動した会話でユーザーと合意した操作だけに使う。スケジューラーが停止中でも書け、次の起動で取り込む（待たずにpendingを返す）。\n復元・後始末: noneで上限を外す。",
+        "epilog": "実行例:\n\n  atk wi process-loop capacity-cap 1\n  atk wi process-loop capacity-cap none",
+    },
+    "atk wi process-loop set-priority": {
+        "summary": "常駐スケジューラーにWIの優先区分を変えさせる",
+        "description": "常駐スケジューラーにWIの優先区分を変えさせる。\n\n目的: ユーザーと合意したWIの優先区分を、スケジューラーが観測したキューと照合して変える。\n利用場面: 急ぎのWIを先に選定させるとき、急ぎを解くとき。\n対象と出力: スケジューラーは適用時のキューの区分を`atk wi set-priority --expect`で渡し、その後に他の更新があれば上書きせず失敗にする。受付箱`process-loop/inbox/`へ要求を1件書き、スケジューラーが次の周期で適用して処置を`process-loop/responses/<要求ID>.json`へ書く。処置を--waitの秒数（既定60）まで待ち、要求ID・status（handled・rejected・failed、待つ間に無ければpending）・処置の本文・操作ごとの成否をJSONで標準出力へ書く。handledとpending以外は終了コード1で終わる。\n前提: ユーザーが起動した会話でユーザーと合意した操作だけに使う。スケジューラーが停止中でも書け、次の起動で取り込む（待たずにpendingを返す）。\n復元・後始末: 同じコマンドで以前の区分へ戻せる。",
+        "epilog": "実行例:\n\n  atk wi process-loop set-priority awi-1234.md urgent --reason '本番の障害に関わる'",
     },
     "atk wi process-loop decision-submit": {
         "summary": "process-loopの判断の結果を検証して保存する",
-        "description": "process-loopの判断の結果を検証して保存する。\n\n目的: 常駐スケジューラーが`atk run-skill`で起動した判断担当が、担当する判断（select・accept・comment・escalate）の結果を返す。\n利用場面: 判断担当が結果のJSONを決めた後。結果はファイルに書かず標準入力で渡す（作業ディレクトリに残したファイルが統合を止める）。形が分からない時は先に--schemaで入力の所在と結果のJSON Schemaを確かめる。\n対象と出力: 判断の入力と照合して形を検証し、正しければ状態ディレクトリの`process-loop/judgments/<ID>/result.json`へ書き、判断の識別子と保存先をJSONで標準出力へ書く。誤りは保存せず、項目ごとの位置と理由を標準エラーへ書いて終了コード1を返す。\n前提: スケジューラーが同じ識別子の入力を書いている。判断担当の会話では担当する判断の識別子だけを受け付ける。\n復元・後始末: 出し直すと前の結果を置き換える。",
+        "description": "process-loopの判断の結果を検証して保存する。\n\n目的: 常駐スケジューラーが`atk run-skill`で起動した判断担当が、担当する判断（select・accept・escalate）の結果を返す。\n利用場面: 判断担当が結果のJSONを決めた後。結果はファイルに書かず標準入力で渡す（作業ディレクトリに残したファイルが統合を止める）。形が分からない時は先に--schemaで入力の所在と結果のJSON Schemaを確かめる。\n対象と出力: 判断の入力と照合して形を検証し、正しければ状態ディレクトリの`process-loop/judgments/<ID>/result.json`へ書き、判断の識別子と保存先をJSONで標準出力へ書く。誤りは保存せず、項目ごとの位置と理由を標準エラーへ書いて終了コード1を返す。\n前提: スケジューラーが同じ識別子の入力を書いている。判断担当の会話では担当する判断の識別子だけを受け付ける。\n復元・後始末: 出し直すと前の結果を置き換える。",
         "epilog": '実行例:\n\n  atk wi process-loop decision-submit --judgment accept-lane-01-1 --schema\n  atk wi process-loop decision-submit --judgment accept-lane-01-1 --file - <<\'EOF\'\n  {"verdict": "accept", "reasons": ["..."]}\n  EOF',
     },
     "atk wi-processing-lists": {

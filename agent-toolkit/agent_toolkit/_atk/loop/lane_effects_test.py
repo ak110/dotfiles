@@ -359,7 +359,7 @@ def _two_lanes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, waiting:
 
 
 def _abort(scheduler: runner._Runner, request_id: str) -> None:  # pylint: disable=protected-access
-    abort = m.InboxRequest(request_id=request_id, at=NOW, kind="abort", body="")
+    abort = m.InboxRequest(request_id=request_id, at=NOW, kind="abort")
     (scheduler.store.inbox / f"{request_id}.json").write_text(abort.model_dump_json(), encoding="utf-8")
 
 

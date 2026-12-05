@@ -100,8 +100,18 @@ def run(*, once: bool = False) -> int:
         outcome.report_success(f"常駐スケジューラーは稼働中（PID {heartbeat.get('pid', '不明')}）のため、この起動は何もしない")
         return 0
     try:
+        left = _legacy_requests(directory)
+        if left:
+            outcome.report_failure(
+                f"旧版の受付箱{directory / 'inbox' / 'cli'}に未処置の要求が残っているため、選定を始めない: {left}",
+                next_action="各要求を示した処置で依頼し直し、旧版の受付箱から取り除いてから起動し直す",
+            )
+            return 1
         runner = _Runner(directory, restarted_from=restarted_from, restart_target=restart.get("to"), once=once)
         code = runner.loop()
+    except loop_store.UnreadableRecord as error:
+        outcome.report_failure(str(error), next_action=error.next_action)
+        return 1
     finally:
         lock.release()
     if runner.restart_to is not None:
@@ -110,6 +120,26 @@ def run(*, once: bool = False) -> int:
         argv = launcher_argv(_ROOT, sys.argv[1:])
         os.execv(argv[0], argv)
     return code
+
+
+_LEGACY_REDO = {
+    "abort": "新版のatk wi process-loop abortでやり直す",
+    "abort_cancel": "新版のatk wi process-loop abort-cancelでやり直す",
+    "comment": "/interveneの会話で内容を確かめ、必要な操作を依頼し直す",
+}
+
+
+def _legacy_requests(directory: pathlib.Path) -> str:
+    """旧版が受付箱`inbox/cli/`へ書いた未処置の要求と、それぞれの処置。新版はこの場所を取り込まない。  pyfltr: allow-comment"""
+    found = []
+    for path in sorted((directory / "inbox" / "cli").glob("*.json")):
+        try:
+            kind = json.loads(path.read_bytes()).get("kind")
+        except OSError, ValueError, AttributeError:
+            kind = None
+        redo = _LEGACY_REDO.get(str(kind), "中身を確かめ、必要な操作を新版のサブコマンドで依頼し直す")
+        found.append(f"{path.name}（{kind or '形の読めない要求'}。{redo}）")
+    return "、".join(found)
 
 
 def generation(root: pathlib.Path) -> str:
@@ -333,15 +363,15 @@ class _Runner:
         """`--once`: この起動の最初の観測で選定し、仕事が全て終わったら中断と同じ経路で止める。  pyfltr: allow-comment"""
         state = self.store.state
         if not self.once_selected:
-            # 起動の時のコメントの処置を先に済ませ、その優先度や停止を選定へ効かせる。  # pyfltr: allow-comment
+            # 起動の前に置いた要求の処置を先に済ませ、その優先度や停止を選定へ効かせる。  # pyfltr: allow-comment
             self.once_observed = self.once_observed or observed is not None
-            if self.once_observed and not state.requests:
+            if self.once_observed and not state.waiting_responses:
                 self.store.record(f"once-select:{self.started_at}", m.ClockTick(purpose="select"), at=now)
                 self.once_selected = True
             return
-        working = state.lanes or state.judgments or state.requests or state.outbox or state.inflight
+        working = state.lanes or state.judgments or state.waiting_responses or state.outbox or state.inflight
         if state.mode == "running" and not working and not publication_rules.busy(state):
-            stop = m.Request(request_id=f"once-{int(self.started_at)}", at=now, kind="abort", origin="user", channel="cli")
+            stop = m.Request(request_id=f"once-{int(self.started_at)}", at=now, kind="abort")
             self.store.record(f"once-stop:{self.started_at}", m.RequestReceived(request=stop), at=now)
 
     def _observe(self, now: float) -> None:

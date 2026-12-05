@@ -2,7 +2,7 @@ import re
 
 from agent_toolkit._common import weekly_work
 
-PROCESS_LOOP_JUDGMENTS = ("select", "accept", "comment", "escalate")
+PROCESS_LOOP_JUDGMENTS = ("select", "accept", "escalate")
 
 PROCESS_LOOP_JUDGMENT_ENV = "AGENT_TOOLKIT_LOOP_JUDGMENT"
 PROCESS_LOOP_LAUNCH_ENV = "AGENT_TOOLKIT_LOOP_LAUNCH"
@@ -21,6 +21,7 @@ ENTRY_WORKS = (
     "process-user-comments",
     "process-wi",
     "process-loop",
+    "intervene",
     "review-session",
     "export-session",
 )

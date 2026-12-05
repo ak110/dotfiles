@@ -1,6 +1,6 @@
 ---
 name: atk-mode
-argument-hint: "[add-awi-by-user|implement|process-user-comments|process-wi|process-loop|review-session|export-session] [入力]"
+argument-hint: "[add-awi-by-user|implement|process-user-comments|process-wi|process-loop|intervene|review-session|export-session] [入力]"
 description: >
   agent-toolkitの入口。作業（調査、実装、レビュー、WIの操作）を始める前と、会話の圧縮の後に起動する。
   品質原則、ユーザーの方針、用語、場面ごとに使うスキルを示す。`/atk-mode <作業> [入力]`で作業を名指しできる。
@@ -201,7 +201,8 @@ agent-toolkitの文書は次の語をこの意味で使う。
 - implement: 保留したAWIを基準に、隔離worktreeで実装してマージ用AWIにする。
 - process-user-comments: AWIのユーザーコメントを本文へ反映する。
 - process-wi: 対象リポジトリの作業項目を選定から公開まで自律で進め、複数の担当に分ける時は同じ専用ブランチで扱う作業ごとに割り当てる。
-- process-loop: 常駐スケジューラー（`atk wi process-loop run`）が求めた1件の判断（選定、検収、ユーザーコメントへの処置、停滞）を下して返す。
+- process-loop: 常駐スケジューラー（`atk wi process-loop run`）が求めた1件の判断（選定、検収、停滞）を下して返す。
+- intervene: 常駐スケジューラーの様子を記録で確かめ、ユーザーと合意した操作を依頼する。
 - review-session: セッションを振り返り、原因と対策を決める。
 - export-session: 会話をMarkdownとして保存する。
 
