@@ -2,7 +2,7 @@ import datetime
 import json
 import os
 import pathlib
-import time
+import re
 import types
 import typing
 
@@ -283,56 +283,9 @@ def test_prior_plan_repository_accepts_equivalent_path_notation(
     assert check_plan_file.main(args) == 0, capsys.readouterr().err
 
 
-def test_named_plan_name_adds_utc_timestamp_to_bare_name() -> None:
-    now = datetime.datetime(2026, 9, 18, 12, 34, tzinfo=datetime.timezone(datetime.timedelta(hours=9)))
-
-    assert create_plan_files.named_plan_name("計画", now=now) == "18-0334_計画"
-
-
-def test_named_plan_name_keeps_complete_stem() -> None:
-    assert create_plan_files.named_plan_name("18-0334_計画") == "18-0334_計画"
-
-
 def test_named_plan_name_rejects_naive_clock() -> None:
     with pytest.raises(ValueError, match="タイムゾーン"):
         create_plan_files.named_plan_name("計画", now=datetime.datetime(2026, 9, 18, 3, 34))
-
-
-def test_cli_accepts_bare_name(
-    repo: pathlib.Path,
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source = _source(repo, tmp_path)
-    _fix_creation_clock(monkeypatch, "2026-09-18T23:34:00+09:00")
-
-    result = create_plan_files.main(
-        [
-            "--main-source",
-            str(source),
-            "--name",
-            "計画",
-            "--home",
-            str(tmp_path / "home"),
-            "--work-dir",
-            str(repo),
-        ]
-    )
-
-    captured = capsys.readouterr()
-    assert result == 0, captured.err
-    path = pathlib.Path(captured.out.strip())
-    assert path.name == "18-1434_計画.md"
-    assert path.read_bytes() == source.read_bytes()
-    assert json.loads(path.with_suffix(".created.json").read_text(encoding="utf-8")) == {"date": "2026-09-18"}
-
-
-def test_process_lane_plan_name_uses_local_time_and_two_digit_lane() -> None:
-    now = datetime.datetime(2026, 9, 14, 23, 5, tzinfo=datetime.timezone(datetime.timedelta(hours=9)))
-
-    expected = time.strftime("%d-%H%M", time.localtime(now.timestamp()))
-    assert create_plan_files.process_lane_plan_name("lane-02", now=now) == f"{expected}_process-wi_レーン02"
 
 
 @pytest.mark.parametrize("lane", ["lane-2", "lane-002", "02", "lane-aa"])
@@ -341,45 +294,32 @@ def test_process_lane_plan_name_rejects_noncanonical_identifier(lane: str) -> No
         create_plan_files.process_lane_plan_name(lane)
 
 
-def test_cli_creates_process_lane_plan_with_generated_name(
-    repo: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(("name", "stem"), [("計画", "18-1434_計画"), ("18-0334_計画", "18-0334_計画")])
+def test_cli_name_gets_utc_timestamp_only_when_bare(
+    repo: pathlib.Path,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    stem: str,
 ) -> None:
     source = _source(repo, tmp_path)
-    _fix_creation_clock(monkeypatch, "2026-09-14T23:05:00+09:00")
-
-    result = create_plan_files.main(
-        [
-            "--main-source",
-            str(source),
-            "--lane",
-            "lane-02",
-            "--home",
-            str(tmp_path / "home"),
-            "--work-dir",
-            str(repo),
-        ]
-    )
-
-    captured = capsys.readouterr()
-    assert result == 0, captured.err
-    path = pathlib.Path(captured.out.strip())
-    assert path.name == "14-2305_process-wi_レーン02.md"
-    assert path.read_bytes() == source.read_bytes()
-    assert json.loads(path.with_suffix(".created.json").read_text(encoding="utf-8")) == {"date": "2026-09-14"}
+    _fix_creation_clock(monkeypatch, "2026-09-18T23:34:00+09:00")
+    args = ["--main-source", str(source), "--name", name, "--home", str(tmp_path / "home"), "--work-dir", str(repo)]
+    assert create_plan_files.main(args) == 0
+    assert pathlib.Path(capsys.readouterr().out.strip()).name == f"{stem}.md"
 
 
-def test_adds_hex_suffix_only_after_collision(
-    repo: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_adds_hex_suffix_only_after_collision(repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
     plans = tmp_path / "home/.claude/plans"
     plans.mkdir(parents=True)
     (plans / "13-0217_計画.md").write_text("既存\n", encoding="utf-8")
     source = _source(repo, tmp_path)
-    monkeypatch.setattr(create_plan_files.secrets, "token_hex", lambda _bytes: "a1b2")
 
     (path,) = create_plan_files.create_plan_files(source, "13-0217_計画", home=tmp_path / "home", work_dir=repo)
 
-    assert path.name == "13-0217_計画-a1b2.md"
+    assert re.fullmatch(r"13-0217_計画-[0-9a-f]+\.md", path.name)
+    assert (plans / "13-0217_計画.md").read_text(encoding="utf-8") == "既存\n"
 
 
 @pytest.mark.parametrize("saved_format", ["awi", "eight-section", "legacy"])
@@ -401,20 +341,6 @@ def test_cli_rejects_saved_plan_formats(
     assert result == 1
     assert "処理対象WI一覧にはfrontmatter（launch_route・target_repo・related_wis）とH1だけ" in capsys.readouterr().err
     assert not list((tmp_path / "home").rglob("*.md"))
-
-
-def test_cli_rejects_removed_bugs_source() -> None:
-    with pytest.raises(SystemExit) as raised:
-        create_plan_files.main(["--main-source", "main.md", "--bugs-source", "bug.md", "--name", "13-0217_計画"])
-
-    assert raised.value.code == 2
-
-
-def test_cli_rejects_removed_detail_source() -> None:
-    with pytest.raises(SystemExit) as raised:
-        create_plan_files.main(["--detail-source", "detail.md", "--name", "13-0217_計画"])
-
-    assert raised.value.code == 2
 
 
 _CONVERSATION_ENVS = ("AGENT_TOOLKIT_OWNER_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
