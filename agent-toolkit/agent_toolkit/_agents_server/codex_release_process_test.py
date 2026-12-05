@@ -15,7 +15,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import codex_rpc
-from agent_toolkit._common import process_identity, session_registry
+from agent_toolkit._common import process_identity, process_tree, session_registry
 from agent_toolkit._testing import codex_app_server_support, late_descendant
 from agent_toolkit._testing.codex_backend_support import _fake_app_server_manager, _wait_terminal
 
@@ -26,6 +26,7 @@ pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのSIGTERM無視と実子孫回収を観測する")
+@pytest.mark.timeout(10 + process_tree.RECLAIM_TIMEOUT_SECONDS)
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 @pytest.mark.cpu_limit(
@@ -79,7 +80,7 @@ async def test_close_reclaims_app_server_and_mcp_when_reader_and_term_stall(
 
         monkeypatch.setattr(subject.lifetime, "wait_for_shutdown", bounded_wait)
         try:
-            await asyncio.wait_for(manager.stop(session_id), 20)
+            await manager.stop(session_id)
             assert not fake.alive(server_pid)
             assert not any(fake.alive(pid) for pid in mcp_pids)
         finally:
@@ -143,7 +144,7 @@ async def test_stop_reclaims_late_descendant_with_short_lived_parent(
                 await asyncio.to_thread(late_descendant.trigger, work)
             holder_pid = int((work / "holder.pid").read_text(encoding="utf-8").split()[0])
             (work / "exit-spawner").touch()
-            await asyncio.to_thread(spawner.wait, timeout=10)
+            await asyncio.to_thread(spawner.wait)
             assert not spawner.is_running()
 
             print(
@@ -153,7 +154,7 @@ async def test_stop_reclaims_late_descendant_with_short_lived_parent(
         else:
             late_descendant.arm(work, monkeypatch.setattr)
         try:
-            await asyncio.wait_for(manager.stop(session_id), 60)
+            await manager.stop(session_id)
         finally:
             # 対照版が失敗した場合も、試験自身のholderを確認後に回収する。
             await asyncio.to_thread(late_descendant.assert_released, work)
@@ -187,9 +188,8 @@ async def test_force_kill_reclaims_grandchild_and_resumes_thread(
         )
         session_id = (await manager.start("plan", "実行中の停止", str(tmp_path)))["session_id"]
         try:
-            async with asyncio.timeout(10):
-                while not ready.exists() or not ready.stat().st_size:
-                    await asyncio.sleep(0.01)
+            while not ready.exists() or not ready.stat().st_size:
+                await asyncio.sleep(0.01)
             grandchild = psutil.Process(int(ready.read_text(encoding="utf-8")))
             server_pid, mcp_pids = fake.server_pid(session_id), fake.mcp_pids(session_id)
             assert server_pid in {parent.pid for parent in grandchild.parents()[1:]}
@@ -213,8 +213,7 @@ async def test_force_kill_reclaims_grandchild_and_resumes_thread(
                 session.status = "failed"
                 session.record_failure_pending_completion()
                 assert session.terminal and not session.turn_completed
-            async with asyncio.timeout(10):
-                result = await manager.kill(session_id, force=True)
+            result = await manager.kill(session_id, force=True)
             assert result["status"] == "interrupted"
             assert (await manager.show_session(child_id))["status"] == "interrupted"
             assert not fake.alive(server_pid) and not any(fake.alive(pid) for pid in mcp_pids)

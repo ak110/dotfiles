@@ -3,6 +3,7 @@
 外部コマンド・plugin一覧を差し替え、実際の`uv`を起動せずに対象の列挙、失敗、起動確認を検証する。
 """
 
+import asyncio
 import hashlib
 import json
 import os
@@ -454,3 +455,49 @@ class TestCoverage:
         _warmup.run()
 
         assert str(repository / "agent-toolkit" / "agent_toolkit" / "agents_server_mcp.py") in _warmed(calls)
+
+
+class TestStartupOrder:
+    @pytest.mark.asyncio
+    async def test_isolated_checks_run_together_after_shared_publication(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        commands = []
+        for name, version in (("checkout", "1.0.0"), ("claude", "2.0.0"), ("codex", "1.0.0")):
+            root = tmp_path / name / "agent-toolkit"
+            (root / "agent_toolkit" / "_agents_server").mkdir(parents=True)
+            (root / "agent_toolkit" / "_agents_server" / "service.py").touch()
+            (root / ".claude-plugin").mkdir()
+            (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": version}), encoding="utf-8")
+            commands.append(
+                ["python", "launch.py", "--project", str(root), str(root / "agent_toolkit" / "agents_server_mcp.py")]
+            )
+
+        async def dependency(command, **_kwargs):
+            return _warmup.plugin_warmup.CommandOutcome(list(command), subprocess.CompletedProcess(command, 0, "", ""), 0.0)
+
+        events: list[tuple[str, str, bool, bool]] = []
+        isolated = asyncio.Barrier(2)
+
+        async def startup(command, *, publish_shared=True, permit_alias=False):
+            name = pathlib.Path(command[3]).parent.name
+            events.append(("start", name, publish_shared, permit_alias))
+            if not publish_shared:
+                # 1件ずつ確認すると、もう一方が開始しないため時間切れになる。  # pyfltr: allow-comment
+                async with asyncio.timeout(5):
+                    await isolated.wait()
+            events.append(("end", name, publish_shared, permit_alias))
+            return _STARTUP_OUTCOME(True, f"{name}を確認")
+
+        monkeypatch.setattr(_warmup.plugin_warmup, "check_command", dependency)
+        monkeypatch.setattr(_warmup, "_check_startup", startup)
+
+        outcomes = await _warmup._check_targets(commands)  # noqa: SLF001  # pylint: disable=protected-access
+
+        assert [outcome[1].message for outcome in outcomes if isinstance(outcome, tuple) and outcome[1]] == [
+            "checkoutを確認",
+            "claudeを確認",
+            "codexを確認",
+        ]
+        assert events[:2] == [("start", "claude", True, False), ("end", "claude", True, False)]
+        assert sorted(events[2:4]) == [("start", "checkout", False, True), ("start", "codex", False, True)]
