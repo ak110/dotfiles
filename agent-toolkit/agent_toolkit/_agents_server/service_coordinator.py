@@ -101,6 +101,7 @@ class ServiceCoordinator(ServiceSessionControl):
         self._discovery_written = False
         self.retire_requested = False
         self.mcp_connections: Callable[[], int] = lambda: 0
+        self._attached: dict[str, set[object]] = {}
         self.managers.before_controls = self.tick
         self.managers.foreign_sessions = self._foreign_sessions
 

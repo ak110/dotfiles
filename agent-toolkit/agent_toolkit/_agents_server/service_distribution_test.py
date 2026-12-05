@@ -9,7 +9,14 @@ import pytest
 
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import delegated_session, plugin_environment, runtime_environment, service_distribution, state_paths
+from agent_toolkit._common import (
+    delegated_session,
+    plugin_environment,
+    plugin_root_leases,
+    runtime_environment,
+    service_distribution,
+    state_paths,
+)
 from agent_toolkit._common.next_action import ActionableError
 
 
@@ -101,7 +108,8 @@ def test_retained_copy_stays_in_normal_service_after_source_is_republished(tmp_p
     assert service_transport.namespaces(conversation) == (base,)
 
 
-def test_publish_keeps_bounded_history_per_source_and_reads_older_records(tmp_path):
+def test_publish_keeps_bounded_history_per_source_and_reads_older_records(tmp_path, monkeypatch):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     (tmp_path / "published-distributions.json").write_text(json.dumps({"/old": "d0"}), encoding="utf-8")
     for index in range(40):
         service_distribution.publish(tmp_path, ("/src", f"d{index}"))
@@ -109,6 +117,29 @@ def test_publish_keeps_bounded_history_per_source_and_reads_older_records(tmp_pa
     entries = json.loads((tmp_path / "published-distributions.json").read_text(encoding="utf-8"))
     assert entries["/old\0d0"] == "d0"
     assert sorted(value for key, value in entries.items() if key.startswith("/src\0")) == sorted(f"d{i}" for i in range(8, 40))
+
+
+def test_publish_keeps_records_of_retained_copies_beyond_the_per_source_cap(tmp_path, monkeypatch):
+    """再公開が件数上限を超えても、保持コピーが使われる内容の記録は消さず、その会話を隔離しない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    source = _distribution(tmp_path / "dotfiles" / "agent-toolkit-agy")
+    area = tmp_path / "managed-temp" / "agents-server-plugin-root-shared-held"
+    held = area / source.name
+    shutil.copytree(source, held)
+    (area / ".agent-toolkit-plugin-root.json").write_text(
+        json.dumps({"source": str(source), "version": "1.0.0", "root_name": held.name}), encoding="utf-8"
+    )
+    plugin_root_leases.register_plugin_root_use(area)
+    base = tmp_path / "agents-server"
+    base.mkdir()
+    service_distribution.publish(base, service_distribution.identity(source))
+    for index in range(40):
+        (source / "agent_toolkit" / "agents_server_mcp.py").write_text(f"版{index}", encoding="utf-8")
+        service_distribution.publish(base, service_distribution.identity(source))
+
+    assert service_distribution.isolated_scope(base, held) is None
+    entries = json.loads((base / "published-distributions.json").read_text(encoding="utf-8"))
+    assert len(entries) == 33
 
 
 def test_scope_judged_by_older_rules_is_judged_again_by_receiver(tmp_path, monkeypatch):

@@ -75,7 +75,7 @@ def test_current_generation_refuses_retire_request(tmp_path: pathlib.Path, monke
             processes[0].wait(timeout=1.0)
 
 
-def test_forget_exited_removes_only_published_records_of_exited_processes(tmp_path: pathlib.Path) -> None:
+def test_forget_exited_removes_only_discovery_files_of_exited_processes(tmp_path: pathlib.Path) -> None:
     alive = service_transport.process_identity(os.getpid())
     generations = {
         "current": {"epoch": 3, "ready": True, "process": _DEAD, "version": "3"},
@@ -92,8 +92,48 @@ def test_forget_exited_removes_only_published_records_of_exited_processes(tmp_pa
     (tmp_path / "killed.load.json").write_text("{}", encoding="utf-8")
     (tmp_path / "killed.stderr.log").write_text("diagnostics", encoding="utf-8")
 
-    assert GenerationRegistry(tmp_path).forget_exited() == 1
+    registry = GenerationRegistry(tmp_path)
+    assert registry.forget_exited() == 1
+    assert registry.forget_exited() == 0
 
-    assert set(GenerationRegistry(tmp_path).generations()) == {"current", "restored", "running", "reserved"}
+    assert registry.generations() == {name: {**entry} for name, entry in generations.items()}
     assert not (tmp_path / "killed.json").exists() and not (tmp_path / "killed.load.json").exists()
     assert (tmp_path / "killed.stderr.log").exists()
+
+
+def test_forgotten_generation_is_not_reserved_again_from_its_retained_copy(tmp_path: pathlib.Path) -> None:
+    """同じ版の旧世代が退役を記録せず終了しても、片付けの後に旧内容から受付先へ戻らない。  pyfltr: allow-comment"""
+    alive = service_transport.process_identity(os.getpid())
+    generations = {
+        "old": {"epoch": 1, "ready": True, "process": _DEAD, "version": "1"},
+        "new": {"epoch": 2, "ready": True, "process": alive, "version": "1"},
+    }
+    for name, entry in generations.items():
+        entry.update(generation=name, root=str(tmp_path), endpoint="unused")
+    with agents_generation_index.locked_index(tmp_path) as data:
+        data.update(current="new", next_epoch=3, generations=generations)
+    (tmp_path / "old.json").write_text(json.dumps({"process": _DEAD}), encoding="utf-8")
+    registry = GenerationRegistry(tmp_path)
+
+    assert registry.forget_exited() == 1
+
+    assert registry.reserve("old", tmp_path, "1")["generation"] == "new"
+
+
+def test_old_version_without_retire_request_is_kept_without_signal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """終了要求の内部操作を持たない旧版にはシグナルを送らず、理由を返して残す。  pyfltr: allow-comment
+
+    旧版のシグナル処理は受付先かどうかを確かめないため、障害復旧で受付先へ戻った世代も止め得る。
+    """
+
+    def unsupported(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("未対応の操作: request_retire")
+
+    signals: list[tuple[int, int]] = []
+    monkeypatch.setattr(service_rpc, "request_sync", unsupported)
+    monkeypatch.setattr(os, "kill", lambda pid, signum: signals.append((pid, signum)))
+
+    reason = service_prune._request_shutdown({"generation": "G", "process": "4242:1", "endpoint": "unused"})  # noqa: SLF001  # pylint: disable=protected-access
+
+    assert isinstance(reason, str) and "旧版" in reason
+    assert not signals

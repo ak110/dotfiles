@@ -1,4 +1,4 @@
-"""受付先でない管理サービスの世代に終了を求め、終了済みの世代の記録を整理する。  pyfltr: allow-comment
+"""受付先でない管理サービスの世代に終了を求め、終了済みの世代の発見・負荷情報を整理する。  pyfltr: allow-comment
 
 update-dotfilesの後処理から呼ぶ。会話・担当・資源を保持する世代は終了せず、その理由を返す。
 """
@@ -6,9 +6,7 @@ update-dotfilesの後処理から呼ぶ。会話・担当・資源を保持す�
 from __future__ import annotations
 
 import dataclasses
-import os
 import pathlib
-import signal
 import time
 from typing import Any
 
@@ -35,7 +33,7 @@ class PruneReport:
         if self.kept:
             parts.append(f"残置{len(self.kept)}件（" + "、".join(f"{label}: {reason}" for label, reason in self.kept) + "）")
         if self.forgotten:
-            parts.append(f"終了済みの世代の記録{self.forgotten}件を削除")
+            parts.append(f"終了済みの世代の発見・負荷情報{self.forgotten}件を削除")
         return "受付先でない管理サービスの世代: " + "、".join(parts)
 
 
@@ -103,11 +101,8 @@ def _request_shutdown(target: dict[str, Any]) -> list[str] | str:
     except RuntimeError as error:
         if "未対応" not in str(error):
             return f"終了要求が失敗した: {error}"
-        # pyfltr: allow-comment 終了要求の内部操作を持たない旧版は、同じ判定で終了するSIGTERMで求める。
-        if os.name == "nt":
-            return "旧版のため終了を求められない（会話を閉じるか再起動で終了する）"
-        os.kill(int(str(target["process"]).split(":", 1)[0]), signal.SIGTERM)
-        return []
+        # pyfltr: allow-comment 旧版のシグナル処理は受付先かどうかを確かめないため、障害復旧で受付先へ戻った世代も止め得る。
+        return "旧版のため終了を求められない（会話を閉じるとアイドル終了する）"
     except (OSError, EOFError, TimeoutError) as error:
         return f"接続できない: {type(error).__name__}: {error}"
     if not result.get("accepted"):

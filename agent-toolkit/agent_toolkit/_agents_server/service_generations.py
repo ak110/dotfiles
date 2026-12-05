@@ -256,15 +256,17 @@ class GenerationRegistry:
                         entries.pop(name, None)
 
     def forget_exited(self) -> int:
-        """受付先でない公開済みの世代のうち、退役を記録できずに終了した世代の記録を消し、件数を返す。  pyfltr: allow-comment
+        """退役を記録できずに終了した世代の発見・負荷情報を消し、件数を返す。  pyfltr: allow-comment
 
-        強制終了した世代は`ready`のまま残り、受付の復元や依存の判定は生存の照合で除外するが、記録は増え続ける。
-        受付先と、受付先の復元が次の起動のために未公開へ戻した世代は残す。
+        強制終了した世代の受付記録と負荷記録は残り続け、発見の一覧に終了済みの世代として現れる。
+        世代と順序（epoch）の記録は消さない。消すと、同じ版の旧内容の保持コピーからの接続が旧世代を新しい順序で予約し直し、
+        受付先を旧コードへ戻せる。
+        受付先と、受付先の復元が次の起動のために未公開へ戻した世代は対象にしない。
         """
-        removed = []
+        removed = 0
         with self._locked() as data:
             entries = data["generations"]
-            for name, entry in tuple(entries.items()):
+            for name, entry in entries.items():
                 process = entry.get("process")
                 if (
                     name == data["current"]
@@ -274,13 +276,17 @@ class GenerationRegistry:
                     or self._has_live_successor(name, process)
                 ):
                     continue
-                del entries[name]
-                removed.append(name)
+                found = False
                 with contextlib.suppress(OSError, ValueError):
-                    if _ready_process(self.directory / f"{name}.json") == process:
-                        (self.directory / f"{name}.json").unlink(missing_ok=True)
-                    (self.directory / (name + service_load.FILE_SUFFIX)).unlink(missing_ok=True)
-        return len(removed)
+                    receipt = self.directory / f"{name}.json"
+                    if _ready_process(receipt) == process:
+                        receipt.unlink()
+                        found = True
+                with contextlib.suppress(OSError):
+                    (self.directory / (name + service_load.FILE_SUFFIX)).unlink()
+                    found = True
+                removed += found
+        return removed
 
     def _has_live_successor(self, generation: str, process: str | None) -> bool:
         ready_process = _ready_process(self.directory / f"{generation}.json")
