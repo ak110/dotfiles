@@ -1,4 +1,5 @@
 import datetime
+import errno
 import json
 import os
 import pathlib
@@ -158,7 +159,7 @@ def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(rep
     def observe(*, unresolved=None):
         if unknown:
             if unresolved is not None:
-                unresolved.append(-1)
+                unresolved.append((-1, lane_activity.Uncertainty.SHELL))
             return iter(())
         return iter([(target, "作成中のGit子プロセス")])
 
@@ -166,7 +167,8 @@ def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(rep
         patch.setattr(lane_activity, "_external_process_paths", observe)
         result = _one_retry()
         assert not result.removed
-        assert ("参照しているか確認できない" if unknown else "Git子プロセス") in result.reason
+        expected = f"参照しているか確認できないため、回収を保留した（pid=-1、{lane_activity.Uncertainty.SHELL.value}）"
+        assert (expected if unknown else "Git子プロセス") in result.reason
         assert git_repository.git_output(repo, "rev-parse", refs) == git_repository.git_output(repo, "rev-parse", "main")
     assert _retry() == [trial_worktree.Result(target, True)]
     assert not git_repository.git_output(repo, "for-each-ref", "--format=%(refname)", "refs/heads/atk-trial/")
@@ -427,6 +429,7 @@ def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_process
         ("later-statement", True),
         ("direct", True),
         ("unknown", False),
+        ("unparsable", False),
         ("nested-path", False),
         ("nested-input", False),
         ("nested-path", True),
@@ -476,6 +479,8 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
         }[reference]
     elif reference == "unknown":
         argv[2] += '\ncat "$TARGET"'
+    elif reference == "unparsable":
+        argv[2] += '\ncat "unterminated'
     elif reference == "nested-unknown":
         argv[2] += '\nbash -c "$COMMAND"'
     observed = SimpleNamespace(
@@ -511,13 +516,17 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
         _assert_removed(repo, trial)
     else:
         assert not result.removed
+        shell = f"確認できないため、回収を保留した（pid=-41、{lane_activity.Uncertainty.SHELL.value}）"
         expected = {
-            "normal-argument": "確認できないため、回収を保留した（pid=-41）",
-            "unknown": "確認できないため、回収を保留した（pid=-41）",
-            "nested-unknown": "確認できないため、回収を保留した（pid=-41）",
+            "normal-argument": f"確認できないため、回収を保留した（pid=-41、{lane_activity.Uncertainty.PATH.value}）",
+            "unknown": shell,
+            "unparsable": shell,
+            "nested-unknown": shell,
             "cwd": "使用中: pid=-41",
         }.get(reference, "資源を参照中: pid=-41")
         assert expected in result.reason
+        for leaked in (str(repo), "x" * 20, "$TARGET", "$COMMAND", "unterminated", os.strerror(errno.ENAMETOOLONG), "閉じない"):
+            assert leaked not in result.reason
         assert trial.path.is_dir()
         assert trial.ref is not None
         assert git_repository.git_output(repo, "rev-parse", trial.ref)
@@ -646,8 +655,9 @@ def test_trial_recovery_uses_latest_external_reference(repo, scan_processes, mon
         if observation == "inside":
             assert "参照中: pid=-1" in outcome.reason
         else:
-            assert "確認できないため、回収を保留した（pid=-1）" in outcome.reason
+            assert f"確認できないため、回収を保留した（pid=-1、{lane_activity.Uncertainty.PATH.value}）" in outcome.reason
             assert "同じ回収操作を再実行" in outcome.reason
+            assert "読み取れない" not in outcome.reason and str(alias) not in outcome.reason
         assert trial.path.is_dir()
         assert git_repository.git_output(repo, "rev-parse", trial.ref)
     assert _one_retry() == trial_worktree.Result(trial.path, True)
