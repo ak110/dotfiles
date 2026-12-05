@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
@@ -456,3 +456,55 @@ async def test_disconnect_forwards_to_live_current_generation(monkeypatch, tmp_p
     current = own
     await coordinator.disconnect("conn-2")
     assert requested == [("G2", "disconnect", {"connection_id": "conn-1"})]
+
+
+@pytest.mark.asyncio
+async def test_late_teardown_of_replaced_connection_keeps_reconnected_registration(monkeypatch, tmp_path):
+    """同じ接続識別子で再接続した後に旧接続の終了処理が遅れて実行されても、新しい接続の登録を消さない。  pyfltr: allow-comment
+
+    実行中のツール呼び出しを待つ旧接続は、転送プロセスが再接続した後に終了処理へ進む。
+    旧世代からの切断の転送も、受け取った世代に同じ識別子の接続が残る間は登録を消さない。
+    """
+    pool = service_context.ServiceManagers(state_root=tmp_path)
+    own = {"generation": "G1", "epoch": 1, "process": "1:own"}
+    coordinator = ServiceCoordinator(own, tmp_path, pool, AsyncMock(), AsyncMock())
+    monkeypatch.setattr(coordinator.registry, "current", lambda: own)
+    caller = runtime_environment.CallerContext({}, tmp_path)
+    conversation = service_context.Conversation(cast(Any, SimpleNamespace()), caller, connections={"conn-1"})
+    pool.conversations["parent"] = conversation
+    old = coordinator.attach("conn-1")
+    new = coordinator.attach("conn-1")
+
+    await coordinator.detach("conn-1", old)
+    await coordinator.detach("conn-1", old)
+    assert conversation.connections == {"conn-1"}
+    await coordinator.disconnect("conn-1")
+    assert conversation.connections == {"conn-1"}
+    await coordinator.detach("conn-1", new)
+    assert not conversation.connections
+
+
+@pytest.mark.asyncio
+async def test_successor_with_running_transferred_child_is_not_collected(tmp_path):
+    """稼働中の子を`transfer_ownership`で引き取った会話は、接続を失っても子が終わるまで残る。  pyfltr: allow-comment"""
+    from agent_toolkit._agents_server import delegation_ownership, shared_roots, status_file  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.manager import AgentsServerManager  # pylint: disable=import-outside-toplevel
+
+    pool = service_context.ServiceManagers(state_root=tmp_path)
+    for key in ("former", "next"):
+        writer = status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity(key, "root.json", None), state_root=tmp_path)
+        caller = runtime_environment.CallerContext({"CLAUDE_CODE_SESSION_ID": key, "HOME": str(tmp_path)}, tmp_path)
+        pool.conversations[key] = service_context.Conversation(AgentsServerManager(writer), caller, connections={f"mcp-{key}"})
+    child = SessionState("child", str(tmp_path), engine="codex", turn_seq=1, announced=True, status="running")
+    pool.conversations["former"].manager.sessions["child"] = child
+    pool.conversations["former"].started_children.add("child")
+    delegation_ownership.move("child", previous="former", successor="next", source=("former", "root.json"), root=tmp_path)
+    successor = pool.conversations["next"]
+
+    pool.disconnect("mcp-next")
+    await pool._collect_disconnected_conversations()
+    assert pool.conversations.get("next") is successor
+
+    child.status = "completed"
+    await pool._collect_disconnected_conversations()
+    assert "next" not in pool.conversations

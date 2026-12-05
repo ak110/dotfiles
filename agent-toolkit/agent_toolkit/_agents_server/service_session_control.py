@@ -45,6 +45,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):  # pylint: disable=abst
         projections: ProjectionHub
         registry: GenerationRegistry
         _contexts: set[str]
+        _attached: dict[str, set[object]]
 
     async def accept_context(self, packet: dict) -> None:
         current = self._current()
@@ -67,7 +68,29 @@ class ServiceSessionControl(ServiceLocalSessionControl):  # pylint: disable=abst
                 api_credits.merge_caller_observations(source.credit_shortages)
                 self._contexts.add(key)
 
+    def attach(self, identifier: str) -> object:
+        """MCP接続の開始を記録し、終了時に`detach`へ渡す標識を返す。  pyfltr: allow-comment"""
+        token = object()
+        self._attached.setdefault(identifier, set()).add(token)
+        return token
+
+    async def detach(self, identifier: str, token: object) -> None:
+        """MCP接続の終了を記録し、同じ識別子の接続が残らなければ会話から切断する。  pyfltr: allow-comment
+
+        転送プロセスは再接続でも同じ識別子を使うため、旧接続の終了処理が再接続の後に実行されることがある。
+        """
+        tokens = self._attached.get(identifier)
+        if tokens is None or token not in tokens:
+            return
+        tokens.discard(token)
+        if not tokens:
+            del self._attached[identifier]
+            await self.disconnect(identifier)
+
     async def disconnect(self, identifier: str) -> None:
+        if identifier in self._attached:
+            # pyfltr: allow-comment 旧世代から転送された切断でも、この世代に同じ識別子の接続が残る間は登録を消さない。
+            return
         self.managers.disconnect(identifier)
         current = self._current()
         if current["generation"] == self.generation:

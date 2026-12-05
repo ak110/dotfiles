@@ -166,6 +166,7 @@ async def serve_peer(
 ) -> None:
     owned = service_transport.AsyncPeer(peer)
     connection_id = None
+    attachment = None
     try:
         peer_pid = service_transport.authenticate(peer, server=True)
         payload = await owned.call(service_transport.receive)
@@ -187,6 +188,8 @@ async def serve_peer(
         host, settings = await asyncio.to_thread(host_observation.observe_host, peer_pid)
         caller = dataclasses.replace(caller, host_process=host, parent_settings=settings or caller.parent_settings)
         connection_id = caller.connection_id
+        if connection_id is not None:
+            attachment = coordinator.attach(connection_id)
         peer_state.redirect_supported = payload.get("forwarder_protocol") == 1
         caller_directory = await run_file_operation(service_transport.namespace, caller)
         if caller_directory.resolve() != directory.resolve():
@@ -198,7 +201,7 @@ async def serve_peer(
 
             async def acknowledge() -> None:
                 if connection_id is not None:
-                    await coordinator.disconnect(connection_id)
+                    await coordinator.detach(connection_id, attachment)
 
             async def call_tool(context: Any, params: CallToolRequestParams) -> Any:
                 if params.name == "send_message":
@@ -238,8 +241,8 @@ async def serve_peer(
         raise
     finally:
         try:
-            if connection_id is not None and not peer_state.redirect_acknowledged:
-                await coordinator.disconnect(connection_id)
+            if connection_id is not None:
+                await coordinator.detach(connection_id, attachment)
         except Exception:
             _LOG.exception("管理サービスの会話切断処理が失敗しました")
             raise
@@ -301,6 +304,8 @@ async def _rpc(
         elif operation == "force_owned" and isinstance(arguments, dict):
             await coordinator.force_owned(arguments["launcher"], arguments["session_id"], arguments["timeout"])
             result = None
+        elif operation == "request_retire":
+            result = coordinator.request_retire()
         elif operation == "parent_sessions" and isinstance(arguments, dict):
             result = await coordinator.parent_sessions(arguments["parent"], bool(arguments["include_terminated"]))
         elif operation == "ping":
@@ -372,6 +377,7 @@ async def run(
     publish_deadline = None if unpublished_grace is None else loop.time() + unpublished_grace
     idle_since: float | None = None
     shutdown_since: float | None = None
+    reported_holdings: list[str] = []
     registry_unreadable = False
     idle_exit = contextlib.ExitStack()
 
@@ -391,6 +397,7 @@ async def run(
                         "epoch": GenerationRegistry(directory).generations().get(generation, {}).get("epoch", 0),
                     }
                     coordinator = ServiceCoordinator(target, directory, managers, projections, registry)
+                    coordinator.mcp_connections = lambda: sum(1 for state in peer_states.values() if state.sender is not None)
                     workload = service_load.Recorder(directory, generation, target["process"])
 
                     async def observe_load(active: int) -> None:
@@ -457,7 +464,12 @@ async def run(
                                     # pyfltr: allow-comment 取り消せる準備だけを取り消し、作業を保持する間は終了しない。
                                     # pyfltr: allow-comment 作業が無ければ、応答の無い接続が残っても猶予の後に終了する。
                                     coordinator.cancel_preparations()
-                                    if coordinator.can_shutdown():
+                                    held = coordinator.holdings()
+                                    if held != reported_holdings:
+                                        reported_holdings = held
+                                        if held:
+                                            _LOG.info("終了要求を受けたが、保持する作業の終了を待つ: %s", "、".join(held))
+                                    if not held:
                                         if shutdown_since is None:
                                             shutdown_since = loop.time()
                                         if (
@@ -476,7 +488,7 @@ async def run(
                                     now = loop.time()
                                     if idle_since is None:
                                         idle_since = now
-                                    elif now - idle_since >= _IDLE_SECONDS:
+                                    elif coordinator.retire_requested or now - idle_since >= _IDLE_SECONDS:
                                         if _lock_idle_exit(coordinator, idle_exit):
                                             break
                                         idle_since = now

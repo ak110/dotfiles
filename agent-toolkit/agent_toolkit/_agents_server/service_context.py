@@ -223,7 +223,7 @@ class ServiceManagers:
     async def close_conversation(self, key: str, *, disconnected_only: bool = False) -> None:
         async with self._locks.setdefault(key, asyncio.Lock()):
             item = self.conversations.get(key)
-            if item is None or (disconnected_only and not self._retirable(item)):
+            if item is None or (disconnected_only and (not self._retirable(item) or await self._holds_transferred_work(key))):
                 return
             if disconnected_only:
                 _LOG.info("接続と実行中のturnがない会話を回収します: parent=%s", key)
@@ -235,6 +235,19 @@ class ServiceManagers:
                 for successor, grant in self._handoff_children.items()
                 if successor != key and grant.owner is not item
             }
+
+    async def _holds_transferred_work(self, owner: str) -> bool:
+        """`transfer_ownership`で引き取った子が終わるまで、引き取った会話を回収しない。  pyfltr: allow-comment
+
+        引き取った子の状態は物理的な親（前任）の会話の管理に残り、引き取った会話の管理には入らない。
+        2026-12-04に、稼働中の子を引き取った統括の会話が回収され、MCPからの追送が失敗し続けた。
+        """
+        for row in await run_file_operation(ownership.children, owner, self._state_root):
+            origin = self.conversations.get(row.physical_parent)
+            session = None if origin is None else origin.manager.sessions.get(row.session_id)
+            if session is not None and (not session.terminal or session.awaiting_auto_resume):
+                return True
+        return False
 
     async def _collect_disconnected_conversations(self) -> None:
         now = asyncio.get_running_loop().time()
