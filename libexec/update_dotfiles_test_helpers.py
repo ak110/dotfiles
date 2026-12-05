@@ -41,6 +41,16 @@ _REPOSITORY_ATK_BIN = pathlib.Path(__file__).resolve().parents[1] / "agent-toolk
 @pytest.fixture(autouse=True)
 def _separate_git_recovery(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     monkeypatch.setattr(update_dotfiles_runtime, "LOG_PATH", tmp_path / "state" / "update-dotfiles.log")
+    for name, value in (
+        ("current_run_id", None),
+        ("current_stage_title", None),
+        ("last_stderr_tail", None),
+        ("last_step_timed_out", False),
+        ("persistent_log", None),
+        ("update_index", None),
+    ):
+        monkeypatch.setattr(update_dotfiles_runtime, name, value)
+    monkeypatch.setattr(update_dotfiles_runtime, "continued_failures", [])
     monkeypatch.setattr(update_dotfiles.process_tree, "run_with_timeout", _run_with_test_double)
     # 呼出順と回復の回数を確認する単体試験では、本番の再試行待機を実時間で繰り返さない。
     monkeypatch.setattr(
