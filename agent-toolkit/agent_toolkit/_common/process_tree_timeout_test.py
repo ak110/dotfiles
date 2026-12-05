@@ -48,7 +48,7 @@ def test_cancelled_run_reclaims_owned_child_before_returning(tmp_path):
         for process in known:
             with contextlib.suppress(psutil.NoSuchProcess):
                 if sys.platform == "win32":
-                    # Windowsのpsutilは終了直後のプロセスを実行中と報告するため、handleの待機で終了を確かめる。  # pyfltr: allow-comment
+                    # Windowsのpsutilは終了直後を実行中と報告するため、handleの待機で確かめる。  # pyfltr: allow-comment
                     process.wait(timeout=1)
                 else:
                     assert not process.is_running() or process.status() == psutil.STATUS_ZOMBIE
