@@ -25,7 +25,6 @@ from typing import Any
 
 import psutil
 
-from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.loop import children, judgments, lanes
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop.store import Store
@@ -51,12 +50,9 @@ def launched(judgment_id: str) -> bool:
     return launch_path(judgment_id).is_file()
 
 
-def launch(source: m.SelectInput | m.AcceptInput | m.CommentInput | m.EscalateInput, store: Store) -> str:
+def launch(source: m.SelectInput | m.AcceptInput | m.EscalateInput, store: Store) -> str:
     judgment_id = source.judgment_id
     target = private_notes_root()
-    if isinstance(source, m.CommentInput):
-        report = _report(store, source.request.report_id) if source.request.report_id else None
-        source = source.model_copy(update={"report": report, "repos": _repos()})
     if isinstance(source, m.AcceptInput) and (lane := store.state.lanes.get(source.lane.lane_id)) is not None:
         # ACCEPTはレーンの差分を読むので、レーンの作業ツリーを読む対象にする。  pyfltr: allow-comment
         source = source.model_copy(update={"diff_stat": _diff_stat(lane, source.report)})
@@ -198,21 +194,6 @@ def _log_tail(judgment_id: str) -> str:
     except OSError:
         return ""
     return data.decode("utf-8", errors="replace").strip()
-
-
-def _repos() -> list[str]:
-    try:
-        return [repository.repo_id for repository in config_settings.resolve_configured_repositories()]
-    except OSError, ValueError:
-        return []
-
-
-def _report(store: Store, report_id: str) -> m.Report | None:
-    path = store.reports / f"{pathlib.PurePath(report_id).name}.json"
-    try:
-        return m.Report.model_validate_json(path.read_bytes())
-    except OSError, ValueError:
-        return None
 
 
 def _diff_stat(lane: m.Lane, report: m.LaneReport) -> str:

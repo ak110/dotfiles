@@ -104,18 +104,17 @@ def _clock(work: Work, body: m.ClockTick) -> None:
 
 def _request(work: Work, body: m.RequestReceived) -> None:
     request = body.request
-    if request.kind == "abort":
+    if request.action is not None:
+        _apply_request(work, request, request.action)
+    elif request.kind == "abort":
         if work.state.mode == "running":
             work.update(mode="draining")
         work.respond(request.request_id, "handled", "新しい選定を止め、統合中のレーンと公開の終了を待って停止する")
-    elif request.kind == "abort_cancel":
-        if work.state.mode == "draining":
-            work.update(mode="running")
-            work.respond(request.request_id, "handled", "中断を取り消し、巡回を続ける")
-        else:
-            work.respond(request.request_id, "rejected", "中断の要求中ではないため、取り消すものが無い")
+    elif work.state.mode == "draining":
+        work.update(mode="running")
+        work.respond(request.request_id, "handled", "中断を取り消し、巡回を続ける")
     else:
-        work.update(requests={**work.state.requests, request.request_id: request})
+        work.respond(request.request_id, "rejected", "中断の要求中ではないため、取り消すものが無い")
 
 
 def _lane_report(work: Work, body: m.LaneReported) -> None:
@@ -224,9 +223,6 @@ def _judgment_failed(work: Work, pending: m.PendingJudgment, detail: str) -> Non
     if pending.attempt < ATTEMPTS:
         work.rejudge(pending)
         return
-    if pending.kind == "comment":
-        work.respond(pending.subject, "failed", f"判断が2回失敗した: {detail[:300]}", pending.judgment_id)
-        return
     lane = work.state.lanes.get(pending.subject)
     work.ask_user(lane, f"判断{pending.kind}が2回失敗した: {detail[:300]}")
 
@@ -312,74 +308,44 @@ def _resume(work: Work, lane: m.Lane, phase: m.LanePhase) -> None:
     # 起動・回収の相と、後任が要る相は、lane_opが状態と照合して残りの操作から続ける。  # pyfltr: allow-comment
 
 
-def _comment_result(work: Work, pending: m.PendingJudgment, result: Any) -> None:
-    assert isinstance(pending.input, m.CommentInput)
-    quote = pending.input.request.body
-    work.decide(pending, "ok", result.response)
-    applied: list[m.AppliedAction] = []
-    lanes: dict[str, str] = {}
-    for action in result.actions:
-        if action.kind in m.QUEUE_ACTIONS:
-            continue
-        if action.kind in _LANE_ACTIONS:
-            done = _apply_lane_action(work, pending, action)
-            if done is None:
-                lanes[action.lane_id] = action.kind
-                continue
-            applied.append(done)
-        else:
-            applied.append(_apply_action(work, action))
-    queue = tuple(action for action in result.actions if action.kind in m.QUEUE_ACTIONS)
-    rows = {row.file: row.priority for row in (work.state.queue.rows if work.state.queue else ())}
-    expected = {
-        action.file: cast(Any, rows[action.file])
-        for action in queue
-        if isinstance(action, m.SetPriority) and rows.get(action.file) in ("urgent", "normal")
-    }
-    if queue:
+def _apply_request(work: Work, request: m.Request, action: Any) -> None:
+    """ユーザーと合意した操作を、判断を経ずに適用する。処置は待つ作用が終わってから書く。  pyfltr: allow-comment"""
+    if action.kind in m.QUEUE_ACTIONS:
+        rows = {row.file: row.priority for row in (work.state.queue.rows if work.state.queue else ())}
+        priority = rows.get(action.file)
+        expected = {action.file: cast(Any, priority)} if priority in ("urgent", "normal") else {}
         work.emit(
             lambda effect_id: m.ApplyActions(
-                effect_id=effect_id,
-                request_id=pending.subject,
-                judgment_id=pending.judgment_id,
-                text=result.response,
-                quote=quote,
-                applied=tuple(applied),
-                actions=queue,
-                expected_priorities=expected,
+                effect_id=effect_id, request_id=request.request_id, actions=(action,), expected_priorities=expected
             )
         )
-    work.update(requests={key: value for key, value in work.state.requests.items() if key != pending.subject})
-    waiting = m.WaitingResponse(
-        request_id=pending.subject,
-        judgment_id=pending.judgment_id,
-        text=result.response,
-        actions=() if queue else tuple(applied),
-        lanes=lanes,
-        queue=bool(queue),
-    )
-    work.respond_when_settled(waiting)
+        work.respond_when_settled(m.WaitingResponse(request_id=request.request_id, queue=True))
+        return
+    if action.kind in m.LANE_ACTIONS:
+        done = _apply_lane_action(work, request.lane, action)
+        if done is None:
+            work.respond_when_settled(m.WaitingResponse(request_id=request.request_id, lanes={action.lane_id: action.kind}))
+            return
+    else:
+        done = _apply_action(work, action)
+    work.respond_when_settled(m.WaitingResponse(request_id=request.request_id, actions=(done,)))
 
 
-_LANE_ACTIONS = frozenset({"abandon_lane", "resume_lane", "pause_lane", "message_lane"})
-
-
-def _apply_lane_action(work: Work, pending: m.PendingJudgment, action: Any) -> m.AppliedAction | None:
-    """レーンの操作を判断の時点のレーンと照合して作用を積む。作用の終了を待つ時はNoneを返す。  pyfltr: allow-comment"""
+def _apply_lane_action(work: Work, seen: m.LaneRef | None, action: Any) -> m.AppliedAction | None:
+    """レーンの操作を要求を書いた時点のレーンと照合して作用を積む。作用の終了を待つ時はNoneを返す。  pyfltr: allow-comment"""
     lane = work.state.lanes.get(action.lane_id)
-    seen = pending.lanes.get(action.lane_id)
     if lane is None or seen is None or lane.uid != seen.uid:
-        detail = f"{action.lane_id}は判断の時点のレーンと別の実体か、稼働中のレーンに無い。古い判断として適用しない"
+        detail = f"{action.lane_id}は要求を書いた時点のレーンと別の実体か、稼働中のレーンに無い。適用しない"
         return m.AppliedAction(kind=action.kind, ok=False, detail=detail)
     if action.kind == "abandon_lane":
         if lane.closing is not None:
             return m.AppliedAction(kind=action.kind, ok=False, detail=f"{lane.lane_id}は回収中")
         work.close(lane, "returned")
         return None
-    # 一時停止は今の相で止められるかで決める（判断の間に相が進んでも、止める意図は変わらない）。  # pyfltr: allow-comment
+    # 一時停止は今の相で止められるかで決める（要求の後に相が進んでも、止める意図は変わらない）。  # pyfltr: allow-comment
     if lane.generation != seen.generation and action.kind != "pause_lane":
         refused = "伝言を届けない" if action.kind == "message_lane" else "再開しない"
-        detail = f"{lane.lane_id}は判断の後に相が変わった（{lane.phase}）。古い判断として{refused}"
+        detail = f"{lane.lane_id}は要求の後に相が変わった（{lane.phase}）。古い要求として{refused}"
         return m.AppliedAction(kind=action.kind, ok=False, detail=detail)
     if action.kind == "pause_lane":
         if not pausable(lane):
@@ -426,12 +392,7 @@ def _apply_action(work: Work, action: Any) -> m.AppliedAction:
     if action.kind == "set_capacity_cap":
         work.update(capacity=work.state.capacity.model_copy(update={"cap": action.max, "changed_at": work.now}))
         return done("並行レーン数の上限を外した" if action.max is None else f"並行レーン数の上限を{action.max}にした")
-    if action.kind == "abort":
-        if work.state.mode != "running":
-            return done("中断の要求中か停止済みのため、何もしない", ok=False)
-        work.update(mode="draining")
-        return done("新しい選定を止め、統合中のレーンと公開の終了を待って停止する")
-    return done(f"{action.kind}はこの段では適用しない", ok=False)
+    return done(f"{action.kind}は状態の操作でない", ok=False)
 
 
 def _actions_finished(work: Work, effect: m.ApplyActions, body: m.EffectFinished) -> None:
@@ -443,10 +404,8 @@ def _actions_finished(work: Work, effect: m.ApplyActions, body: m.EffectFinished
         results = [
             m.AppliedAction(kind=action.kind, ok=False, detail=body.detail[:300] or "結果不明") for action in effect.actions
         ]
-    waiting = work.state.waiting_responses.get(effect.request_id) or m.WaitingResponse(
-        request_id=effect.request_id, judgment_id=effect.judgment_id, text=effect.text
-    )
-    actions = (*effect.applied, *waiting.actions, *results)
+    waiting = work.state.waiting_responses.get(effect.request_id) or m.WaitingResponse(request_id=effect.request_id)
+    actions = (*waiting.actions, *results)
     work.respond_when_settled(waiting.model_copy(update={"actions": actions, "queue": False}))
 
 
@@ -497,5 +456,4 @@ _RESULT_HANDLERS: dict[str, Callable[[Work, m.PendingJudgment, Any], None]] = {
     "select": _select_result,
     "accept": _accept_result,
     "escalate": _escalate_result,
-    "comment": _comment_result,
 }

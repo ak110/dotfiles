@@ -1,6 +1,6 @@
 """常駐スケジューラーの作用の実行と、再起動時の照会。  pyfltr: allow-comment
 
-実行するのは、報告・通知・処置の書き込み、判断の起動と停止、COMMENTの判断が返したWIキューへの操作である。
+実行するのは、報告・通知・処置の書き込み、判断の起動と停止、受付箱の要求が求めたWIキューへの操作である。
 `prepare`は報告と処置の書き込みをその場で行い、外部（通知の送信、判断の子、`atk wi`）を呼ぶ作用は
 周期の外で動かす関数にして返す（runnerが`jobs.Jobs`の仕事にする）。関数は状態の写しだけを読み、例外を失敗の結果にする。
 レーンと公開の操作はoutboxに積まず、runnerが`lane_rules.lane_op`・`publication_rules.ops`で決めて`lanes`・`publications`で実行する。
@@ -87,12 +87,12 @@ def reconcile(effect: m.Effect, store: Store) -> Outcome | None:
 def _apply_actions(effect: m.ApplyActions, rows: dict[str, m.QueueRow]) -> str:
     """キューの操作を順に実行する。  pyfltr: allow-comment
 
-    操作ごとの識別子（`<判断ID>-<順番>`）をキュー側へ渡すので、途中で止まった後の再実行は適用済みの操作を変えない。
-    優先区分は判断の時点の区分を`--expect`で渡し、その後に他の更新があれば上書きせず失敗にする。
+    操作ごとの識別子（`<要求ID>-<順番>`）をキュー側へ渡すので、途中で止まった後の再実行は適用済みの操作を変えない。
+    優先区分は要求を適用した時点の区分を`--expect`で渡し、その後に他の更新があれば上書きせず失敗にする。
     """
     applied = []
     for index, action in enumerate(effect.actions, 1):
-        operation_id = f"{effect.judgment_id}-{index}"
+        operation_id = f"{effect.request_id}-{index}"
         if isinstance(action, m.SetPriority):
             row = rows.get(action.file)
             expected = effect.expected_priorities.get(action.file)
@@ -115,49 +115,10 @@ def _apply_actions(effect: m.ApplyActions, rows: dict[str, m.QueueRow]) -> str:
                     operation_id,
                 ]
             )
-        elif isinstance(action, m.SubmitWi):
-            path = judgments.directory(effect.judgment_id) / f"wi-{index}.md"
-            path.write_text(_wi_body(effect, action, operation_id), encoding="utf-8")
-            ok, detail = _atk(["wi", "add", "--body-file", str(path), "--source", "process-loop", "--target-repo", action.repo])
         else:
             ok, detail = False, f"{action.kind}はWIキューの操作ではない"
         applied.append(m.AppliedAction(kind=action.kind, ok=ok, detail=detail))
     return json.dumps([action.model_dump(mode="json") for action in applied], ensure_ascii=False)
-
-
-def _wi_body(effect: m.ApplyActions, action: m.SubmitWi, proposal_id: str) -> str:
-    fence = "`" * max([3, *(len(line) + 1 for line in effect.quote.split("\n") if set(line) == {"`"})])
-    return "\n".join(
-        (
-            "---",
-            f"proposal_id: {proposal_id}",
-            "---",
-            f"# {action.title}",
-            "",
-            "## 反映内容と反映先",
-            "",
-            action.text,
-            "",
-            "## 原因分析",
-            "",
-            "不具合ではなく、ユーザーがprocess-loopの画面のコメントで求めた作業である。",
-            "",
-            "## 調査結果と判断根拠",
-            "",
-            f"process-loopのCOMMENTの判断（{effect.judgment_id}）が、画面から適用できる操作に無い要求として起票した。",
-            "",
-            "## 完成条件",
-            "",
-            action.done,
-            "",
-            "## ユーザー指摘の逐語引用",
-            "",
-            f"{fence}text",
-            effect.quote,
-            fence,
-            "",
-        )
-    )
 
 
 def _atk(arguments: list[str]) -> Outcome:

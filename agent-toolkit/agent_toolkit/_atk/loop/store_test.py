@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import pathlib
 
+import pytest
+
 from agent_toolkit._atk.loop import machine, reports
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
@@ -17,7 +19,7 @@ def _fill(store: loop_store.Store) -> None:
     store.record("report:r-1", m.ClockTick(purpose="report", subject="r-1"), at=NOW)
     store.record(
         "request:q1",
-        m.RequestReceived(request=m.Request(request_id="q1", at=NOW, kind="abort", origin="user", channel="cli")),
+        m.RequestReceived(request=m.Request(request_id="q1", at=NOW, kind="abort")),
         at=NOW,
     )
 
@@ -60,7 +62,7 @@ def test_idempotency_keys_survive_repeated_rotation_until_the_retention_ends(tmp
     expected = store.state
     reopened = loop_store.Store(tmp_path)
     assert reopened.state == expected
-    again = m.RequestReceived(request=m.Request(request_id="q1", at=NOW, kind="abort", origin="user", channel="cli"))
+    again = m.RequestReceived(request=m.Request(request_id="q1", at=NOW, kind="abort"))
     assert reopened.record("request:q1", again) is None
     assert len(list(tmp_path.glob("events-*.jsonl"))) == 2
     later = NOW + loop_store.KEEP_SECONDS + 30
@@ -95,23 +97,41 @@ def test_new_work_observed_before_a_crash_is_judged_once_after_restart(tmp_path:
 
 def test_inbox_requests_are_taken_once_and_broken_files_are_set_aside(tmp_path: pathlib.Path) -> None:
     store = loop_store.Store(tmp_path)
-    item = m.InboxRequest(request_id="q1", at=NOW, kind="comment", body="止めて")
+    item = m.InboxRequest(request_id="q1", at=NOW, kind="action", action=m.PauseSelection(kind="pause_selection"))
     assert loop_store.submit_request(tmp_path, item)
-    assert not loop_store.submit_request(tmp_path, item.model_copy(update={"body": "再送"}))
+    assert not loop_store.submit_request(
+        tmp_path, item.model_copy(update={"action": m.ResumeSelection(kind="resume_selection")})
+    )
     (store.inbox / "q2.json").write_text("{", encoding="utf-8")
     (store.inbox / "q3.json").write_text(item.model_dump_json(), encoding="utf-8")
-    claimed = {**item.model_dump(), "request_id": "q4", "origin": "user", "channel": "cli"}
-    (store.inbox / "q4.json").write_text(json.dumps(claimed), encoding="utf-8")
+    (store.inbox / "q4.json").write_text(json.dumps({"request_id": "q4", "at": NOW, "kind": "delete"}), encoding="utf-8")
 
     taken = [request for _, request in store.take_requests()]
 
-    assert taken == [m.Request(**item.model_dump(), origin="user", channel="serve")]
+    assert taken == [m.Request(**dict(item))]
     assert sorted(path.name for path in store.inbox.iterdir() if not path.name.endswith(".error")) == [
         "q1.json",
         "q2.invalid",
         "q3.invalid",
         "q4.invalid",
     ]
+
+
+@pytest.mark.parametrize("name", ["base.json", "events.jsonl"])
+def test_a_record_of_the_removed_comment_form_stops_with_how_to_start_again(tmp_path: pathlib.Path, name: str) -> None:
+    """撤去前の形の記録は読み替えず、状態ディレクトリを消して起動し直すよう案内して止まる。  pyfltr: allow-comment"""
+    comment = {"request_id": "u-1", "at": NOW, "kind": "comment", "body": "止めて", "origin": "user", "channel": "serve"}
+    body = {"kind": "request", "request": comment}
+    if name == "base.json":
+        state = {**m.LoopState().model_dump(mode="json"), "requests": {"u-1": comment}}
+        (tmp_path / name).write_text(json.dumps({"state": state, "keys": {}}), encoding="utf-8")
+    else:
+        (tmp_path / name).write_text(
+            json.dumps({"seq": 1, "at": NOW, "key": "request:u-1", "body": body}) + "\n", encoding="utf-8"
+        )
+
+    with pytest.raises(loop_store.UnreadableRecord, match="旧形式の記録"):
+        loop_store.Store(tmp_path)
 
 
 def test_report_is_built_from_the_state_only() -> None:

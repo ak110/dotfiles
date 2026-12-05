@@ -79,17 +79,8 @@ def with_judgment(base: m.LoopState, kind: typing.Any, subject: str = "lane-01",
         "select": lambda: m.SelectInput(
             judgment_id="j-1", created_at=NOW, kind="select", queue=[], lanes=[], free=1, qcd=m.Capacity()
         ),
-        "comment": lambda: m.CommentInput(
-            judgment_id="j-1",
-            created_at=NOW,
-            kind="comment",
-            request=base.requests[subject],
-            report=None,
-            state=work.summary(base),
-            allowed_actions=["pause_lane"],
-        ),
     }[kind]()
-    target = base.lanes.get(subject) if kind != "comment" else None
+    target = base.lanes.get(subject)
     pending = m.PendingJudgment(
         judgment_id="j-1",
         kind=kind,
@@ -132,7 +123,7 @@ ACCEPT = {"verdict": "accept", "reasons": ["条件を満たす"]}
 REVISE = {"verdict": "revise", "message": "試験を足す", "reasons": ["試験が無い"]}
 ABANDON = {"verdict": "abandon", "reasons": ["前提が崩れた"]}
 ESCALATE = {"verdict": "escalate", "question": "方針を選ぶか", "reasons": ["方針の選択"]}
-REQUEST = m.Request(request_id="q1", at=NOW, kind="comment", body="止めて", origin="user", channel="serve")
+REQUEST = m.Request(request_id="q1", at=NOW, kind="abort")
 
 
 def row(name: str, *, ready: bool = True, merge_branch: str | None = None) -> m.QueueRow:
@@ -438,13 +429,6 @@ GLOBAL_TABLE = [
         ["write_response"],
     ),
     (
-        "コメントはその周期で処置の判断を起こす",
-        state(),
-        m.RequestReceived(request=REQUEST),
-        {},
-        ["start_judgment"],
-    ),
-    (
         "報告の時計で報告を保存して通知する",
         state(),
         m.ClockTick(purpose="report", subject="r-1"),
@@ -500,13 +484,6 @@ GLOBAL_TABLE = [
         ),
         {},
         ["acquire_lease"],
-    ),
-    (
-        "コメントの判断が2回失敗したら失敗の処置を返す",
-        with_judgment(state(requests={"q1": REQUEST}), "comment", subject="q1", attempt=2),
-        judged({}, outcome="failed"),
-        {"requests": {}},
-        ["write_response"],
     ),
 ]
 
@@ -623,7 +600,7 @@ def test_restart_after_a_version_change_keeps_the_selection_state() -> None:
     fresh = m.RunStarted(scheduler_id="y", pid=2, version="2.0.0")
     restarted = m.RunStarted(scheduler_id="y", pid=2, version="2.0.1", restarted_from="2.0.0")
 
-    # 新しい起動は選定を動かし、版の変化による起動し直しはコメントで止めた選定を止めたまま続ける。  # pyfltr: allow-comment
+    # 新しい起動は選定を動かし、版の変化による起動し直しは要求で止めた選定を止めたまま続ける。  # pyfltr: allow-comment
     assert machine.step(paused, m.Event(seq=11, at=NOW, key="r1", body=fresh)).state.selection_paused is False
     after = machine.step(paused, m.Event(seq=11, at=NOW, key="r2", body=restarted)).state
     assert after.selection_paused is True and after.scheduler_id == "x"

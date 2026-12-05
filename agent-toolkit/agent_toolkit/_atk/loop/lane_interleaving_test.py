@@ -378,7 +378,7 @@ CONTROLS: dict[str, tuple[str, int, str, typing.Any, str, list[tuple[str, str]]]
     "unknown-candidate": (
         "handoff",
         2,
-        "stopped-before-return",
+        "pause-reply",
         lanes,
         "_workers",
         [

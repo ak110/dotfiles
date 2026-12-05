@@ -22,11 +22,6 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
     ("agent_checks", "_check_agents_server_continuation_target"): "起動を回復した主体と異なる主体からの操作を遮断する",
     ("dispatch", "_decide"): "メイン専用MCPツールの委譲先呼出とsend_to_userの入力契約違反を遮断する",
     ("shell_checks_process", "_check_bash_process_kill_by_pattern"): "所有確認不能なpkill・killallによる一括終了を遮断する",
-    (
-        "shell_checks_process",
-        "_check_bash_process_loop_request",
-    ): "統括の受付へのエージェントのHTTP送信と受付箱への書き込みを遮断し、ユーザーの入力の認可を守る",
-    ("dispatch", "_decide_edit_tool"): "統括の受付箱への編集ツールの書き込みを遮断し、ユーザーの入力の認可を守る",
 }
 
 

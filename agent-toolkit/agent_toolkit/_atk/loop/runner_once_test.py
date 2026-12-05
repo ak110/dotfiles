@@ -29,16 +29,15 @@ def _keys(scheduler: runner._Runner) -> list[str]:  # pylint: disable=protected-
     return [key.partition(":")[0] for key in scheduler.store.replay()[1]]
 
 
-def test_once_selects_after_the_start_comment_is_handled_and_stops_when_nothing_is_left(
+def test_once_selects_after_the_start_request_is_handled_and_stops_when_nothing_is_left(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    request = loop_support.request()
-    scheduler = _scheduler(tmp_path, monkeypatch, requests={request.request_id: request})
+    scheduler = _scheduler(tmp_path, monkeypatch, waiting_responses={"q1": loop_support.waiting()})
     now = time.time()
     scheduler._once(now, None)  # pylint: disable=protected-access
     scheduler._once(now, _OBSERVED)  # pylint: disable=protected-access
-    assert "once-select" not in _keys(scheduler), "コメントの処置より先に選定しない"
-    scheduler.store.state = scheduler.store.state.model_copy(update={"requests": {}})
+    assert "once-select" not in _keys(scheduler), "要求の処置より先に選定しない"
+    scheduler.store.state = scheduler.store.state.model_copy(update={"waiting_responses": {}})
     scheduler._once(now, None)  # pylint: disable=protected-access
     assert _keys(scheduler).count("once-select") == 1
     scheduler._once(now, None)  # pylint: disable=protected-access
@@ -49,8 +48,7 @@ def test_once_selects_after_the_start_comment_is_handled_and_stops_when_nothing_
 def test_once_keeps_running_while_a_request_remains(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     scheduler = _scheduler(tmp_path, monkeypatch)
     scheduler._once(time.time(), _OBSERVED)  # pylint: disable=protected-access
-    request = loop_support.request()
-    scheduler.store.state = scheduler.store.state.model_copy(update={"requests": {request.request_id: request}})
+    scheduler.store.state = scheduler.store.state.model_copy(update={"waiting_responses": {"q1": loop_support.waiting()}})
     scheduler._once(time.time(), None)  # pylint: disable=protected-access
     assert scheduler.store.state.mode == "running"
     assert "once-stop" not in _keys(scheduler)

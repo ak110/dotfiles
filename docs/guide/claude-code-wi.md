@@ -150,7 +150,7 @@ dotfilesは統合済みの未公開変更をdevelopへ公開・反映し、devel
 同じOSアカウントで動くのは1つだけで、2つ目の起動は終了コード0で戻る。
 配布物のバージョンが変わると、スケジューラーは自分を起動し直す。
 記録の場所、停止と再起動の扱いは`atk wi process-loop run --help`を参照。
-1回だけ回す場合は`atk wi process-loop run --once --comment '<指示>'`を使う（詳細は`--help`）。
+1回だけ回す場合は`atk wi process-loop run --once`を使う（詳細は`--help`）。
 
 今の処理状況を横断で見るには `atk status` を使う。
 対象は、ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先に限り、系統の登録があれば系統別に表示する。
@@ -178,11 +178,12 @@ atk config repos set github.com/OWNER/REPO --github-issues
 空文字列は誰も信頼せず、`@default`は既定に戻す。
 `--no-github-issues`で取り込みを無効にする。
 
-### process-loopへのコメントと中断
+### process-loopへの介入と中断
 
-指示やコメントは、`atk serve`のprocess-loopの画面で、各進捗報告の下にあるコメント欄から送る。
-急ぎを指定したコメントは周期を待たずに処置され、処置は同じ画面に返る。
-エージェントの操作による受付箱への書き込みとHTTP送信はhookが拒否するため、エージェントからは送れない。
+様子がおかしい時は、会話で`/agent-toolkit:atk-mode intervene <気になった事象>`を起動する。
+その会話が記録と担当の会話を読んで事実を示し、合意した操作（レーンの一時停止・再開・打ち切り・伝言、選定の停止・再開、並行数の上限、優先区分）を`atk wi process-loop`のサブコマンドで依頼する。
+処置はサブコマンドの出力と、`atk serve`のprocess-loopの画面の「要求と処置」に表示される。
+画面は報告・状態・要求と処置の閲覧とWeb Pushの通知だけで、画面から指示は送れない。
 新しい依頼はAWIとして登録すれば次の観測で選定に入り、`priority: urgent`の新着は選定をすぐに起こす。
 
 `atk wi process-loop abort`は即時には止めず、新しい選定と統合許可を止め、統合中のレーンと公開の結果を待ってから終了する。
