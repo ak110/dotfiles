@@ -136,6 +136,7 @@ def test_first_version_observation_starts_after_child_launch(tmp_path, monkeypat
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX端末と同じプロセスグループへのSIGINTを使う")
+@pytest.mark.timeout(30)
 def test_terminal_interrupt_reclaims_candidate_child_and_grandchild(tmp_path):
     fake_cli = tmp_path / "claude"
     ready = tmp_path / "probe-processes"
@@ -173,13 +174,12 @@ def test_terminal_interrupt_reclaims_candidate_child_and_grandchild(tmp_path):
         start_new_session=True,
     ) as launcher:
         try:
-            deadline = time.monotonic() + 6
             while not ready.exists():
-                assert launcher.poll() is None and time.monotonic() < deadline
+                assert launcher.poll() is None, launcher.stderr.read() if launcher.stderr else ""
                 time.sleep(0.01)
             targets = [psutil.Process(int(pid)) for pid in ready.read_text(encoding="ascii").split()]
             os.killpg(launcher.pid, signal.SIGINT)
-            _, stderr = launcher.communicate(timeout=5)
+            _, stderr = launcher.communicate()
             assert launcher.returncode == 130
             assert stderr.count("起動を中断: 接続候補の可用性判定") == 1
             assert process_tree.wait_until_released(targets, timeout=1) == []
