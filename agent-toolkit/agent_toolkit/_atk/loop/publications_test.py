@@ -158,6 +158,20 @@ def test_publish_accepted_during_a_reflect_is_reflected_after_it_instead_of_bein
     assert state.reflect_goals == {TARGET: GOAL_B}
 
 
+def test_reflect_that_reached_a_later_accepted_publication_is_accepted_as_it_without_another_reflect() -> None:
+    state = started(published(), "s-reflect-a", REFLECT)
+    second = PUBLISH.model_copy(update={"id": "publish:dotfiles@develop:def:1", "goal": GOAL_B})
+    state = ended(published(state, second, "s-pub-b"), REFLECT, "s-reflect-a")
+    late = NOW + publication_rules.REFLECT_LIMIT_SECONDS + 1
+    state, effects = checked(state, "pending", "稼働版がBへ切り替わる途中", key=REFLECT, reflect=GOAL_B, at=late)
+    pub = state.publications[REFLECT]
+    assert effects == [] and (pub.phase, pub.goal, pub.trigger) == ("verifying", GOAL_B, f"reflect:{GOAL_B.oid}")
+
+    state, _ = checked(state, "ok", "稼働版がBと一致した", key=REFLECT, reflect=GOAL_B, at=late + 30)
+    assert REFLECT not in state.publications and state.reflect_goals == {}
+    assert state.closed_publications[-1].trigger == f"reflect:{GOAL_B.oid}"
+
+
 def test_reflect_worker_that_vanished_without_evidence_is_not_accepted() -> None:
     state = started(published(), "s-reflect", REFLECT)
     state, _ = seen(state, "absent", REFLECT, "s-reflect")

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 import typing
 
 import pytest
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.loop import launches, observe, publications
+from agent_toolkit._atk.loop import launches, machine, observe, publication_rules, publications
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.wi import process_loop_observe
 from agent_toolkit._testing import lane_agents_support
@@ -60,18 +61,16 @@ def test_each_branch_gets_the_checkout_that_has_it_and_only_its_ref_is_checked(
     assert publications.goal_problem(master) is None and publications.goal_problem(develop) is None
     assert "checkout" in (publications.goal_problem(master.model_copy(update={"checkout": develop.checkout})) or "")
 
-    monkeypatch.setattr(
-        publications, "ci_state", lambda worktree, remote, sha, branch, base: ("success", f"{branch}のCIが成功した")
-    )
+    monkeypatch.setattr(publications, "ci_state", lambda worktree, remote, sha, branch: ("success", f"{branch}のCIが成功した"))
     before = git_output(two_branches["remote"], "rev-parse", "refs/heads/develop")
     # 担当が統合先checkoutの追跡先へpushした（公開の担当の操作の代わり）。  # pyfltr: allow-comment
     run_git(pathlib.Path(master.checkout), "push", "--quiet")
 
     assert git_output(two_branches["remote"], "rev-parse", "refs/heads/master") == master.oid
     assert git_output(two_branches["remote"], "rev-parse", "refs/heads/develop") == before
-    accepted = publications._check_publish(master, None, _repo(two_branches, "master"))  # pylint: disable=protected-access
+    accepted = publications._check_publish(master, _repo(two_branches, "master"))  # pylint: disable=protected-access
     assert (accepted["verdict"], accepted["tip"]) == ("ok", master.oid) and "masterのCIが成功した" in accepted["detail"]
-    rejected = publications._check_publish(develop, None, _repo(two_branches, "develop"))  # pylint: disable=protected-access
+    rejected = publications._check_publish(develop, _repo(two_branches, "develop"))  # pylint: disable=protected-access
     assert (rejected["verdict"], rejected["stage"]) == ("failed", "push")
 
 
@@ -153,6 +152,103 @@ def test_reflect_is_checked_on_the_registered_checkout_and_the_running_versions_
     running[0] = "agents_server: 公開バージョンと不一致（未反映）"
     stale = write(reached, **reflected)
     assert stale["verdict"] == "pending" and "不一致" in stale["detail"]
+
+
+def test_timed_out_remote_query_reaches_the_machine_as_an_unconfirmed_push_and_escalates_after_the_limit(
+    two_branches: dict[str, pathlib.Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    goal = _goal(two_branches, "develop")
+    repo = _repo(two_branches, "develop")
+    monkeypatch.setattr(publications, "repository", lambda target: repo)
+    real = publications.git_command.run
+
+    def hanging(args: list[str], *rest: typing.Any, **options: typing.Any) -> typing.Any:
+        if args[0] in ("ls-remote", "fetch"):
+            raise subprocess.TimeoutExpired(["git", *args], options.get("timeout") or 0)
+        return real(args, *rest, **options)
+
+    monkeypatch.setattr(publications.git_command, "run", hanging)
+    pub = m.Publication(
+        key="publish:r@develop",
+        uid="p",
+        kind="publish",
+        target="r@develop",
+        trigger="t",
+        phase="verifying",
+        since=NOW,
+        goal=goal,
+    )
+    state = m.LoopState(scheduler_id="x", last_seq=1, last_report_at=NOW, publications={pub.key: pub})
+    late = NOW + publication_rules.VERIFY_LIMIT_SECONDS + 1
+    ((key, body),) = publications.observe(state, late)
+    assert body.check is not None and (body.check.verdict, body.check.stage) == ("pending", "push")
+
+    after = machine.step(state, m.Event(seq=2, at=late, key=key, body=body)).state
+    assert (after.publications[pub.key].phase, after.publications[pub.key].stage) == ("escalated", "push_unconfirmed")
+
+
+def test_reflect_is_checked_against_a_later_accepted_publication_that_the_worker_already_reached(
+    two_branches: dict[str, pathlib.Path], monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    monkeypatch.setattr(publications.loop_store, "root", lambda: tmp_path / "state")
+    main, linked = two_branches["main"], two_branches["linked"]
+    a = m.PublishGoal(
+        checkout=str(main), branch="develop", oid=git_output(main, "rev-parse", "HEAD^"), ref="refs/heads/develop"
+    )
+    b = a.model_copy(update={"oid": git_output(main, "rev-parse", "HEAD")})
+    elsewhere = a.model_copy(update={"oid": git_output(linked, "rev-parse", "HEAD")})
+    # 稼働版はBまで切り替わっている（反映の担当のupdate-dotfilesがBまでpullした）。  # pyfltr: allow-comment
+    monkeypatch.setattr(publications, "running_versions_problem", lambda goal: None if goal.oid == b.oid else "不一致")
+    pub = _reflect(a)
+    path = publications.evidence_path(pub)
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"result": "reflected", "exit_code": 0, "seconds": 3}), encoding="utf-8")
+
+    promoted = publications.check(pub, _repo(two_branches, "develop"), b)
+    assert promoted["verdict"] == "ok" and m.PublishGoal.model_validate(promoted["reflect"]) == b
+    # 反映先がまだ届いていない後続は目標にしない。  # pyfltr: allow-comment
+    kept = publications.check(pub, _repo(two_branches, "develop"), elsewhere)
+    assert kept["verdict"] == "pending" and kept.get("reflect") is None
+
+
+def _activity(before: str, after: str, kind: str = "push") -> dict[str, str]:
+    return {"before": before, "after": after, "ref": "refs/heads/develop", "activity_type": kind}
+
+
+def test_conditional_workflow_is_judged_on_the_push_that_made_the_tip_not_on_the_observed_base(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prefix = publications._WORKFLOWS  # pylint: disable=protected-access
+    ci, docs = f"{prefix}/ci.yaml", f"{prefix}/docs.yaml"
+    files = {ci: "on: push\n", docs: "on:\n  push:\n    paths: ['docs/**']\n", "docs/a.md": "a\n"}
+    repo = init_repository(tmp_path / "r", files=files, commit_message="base")
+    observed = git_output(repo, "rev-parse", "HEAD")
+    # 観測の後に別のpushがdocs/a.mdを変え、今回のpushがそれを戻した。  # pyfltr: allow-comment
+    (repo / "docs/a.md").write_text("x\n", encoding="utf-8")
+    commit_all(repo, "other push")
+    other = git_output(repo, "rev-parse", "HEAD")
+    (repo / "docs/a.md").write_text("a\n", encoding="utf-8")
+    commit_all(repo, "revert")
+    tip = git_output(repo, "rev-parse", "HEAD")
+    run_git(repo, "remote", "add", "origin", "git@github.com:o/r.git")
+    runs = {"workflow_runs": [{**_run(ci), "head_sha": tip}]}
+    activity: list[dict[str, str]] = []
+
+    def gh_api(path: str) -> tuple[typing.Any, str | None]:
+        return (activity if "/activity" in path else runs), None
+
+    monkeypatch.setattr(publications, "gh_api", gh_api)
+    activity[:] = [_activity(other, tip), _activity(observed, other)]
+    state, detail = publications.github_ci_state(repo, "origin", tip, "develop")
+    assert state == "pending" and "docs.yaml" in detail
+    # pushを対応づけられなければ、条件付きworkflowを対象外と断定しない。  # pyfltr: allow-comment
+    for unmatched in ([_activity(observed, other)], [_activity(observed, tip, "force_push")]):
+        activity[:] = unmatched
+        state, detail = publications.github_ci_state(repo, "origin", tip, "develop")
+        assert state == "pending" and "未判定" in detail
+    # 今回のpushがdocsに触れなければ対象外である。  # pyfltr: allow-comment
+    activity[:] = [_activity(tip, tip)]
+    assert publications.github_ci_state(repo, "origin", tip, "develop")[0] == "success"
 
 
 def _release(kind: typing.Any = "release") -> m.Publication:
@@ -352,7 +448,9 @@ def test_observation_reports_only_differences_and_checks_on_the_interval(monkeyp
     statuses = {"s-pub": "running"}
     monkeypatch.setattr(publications.sessions, "status", lambda session_id, _scheduler: statuses.get(session_id))
     monkeypatch.setattr(publications, "repository", lambda target: target)
-    monkeypatch.setattr(publications, "check", lambda pub, repo: {"verdict": "pending", "detail": f"{repo}のCIが実行中"})
+    monkeypatch.setattr(
+        publications, "check", lambda pub, repo, latest: {"verdict": "pending", "detail": f"{repo}のCIが実行中"}
+    )
 
     assert publications.observe(state, NOW) == []
     statuses["s-pub"] = "completed"
