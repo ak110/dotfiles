@@ -17,6 +17,19 @@ def _write_record(state_root: pathlib.Path, session_id: str, payload: Any) -> No
     (directory / f"{session_id}.json").write_text(json.dumps(payload), encoding="utf-8")
 
 
+@pytest.mark.parametrize(
+    ("value", "valid"), [("abc-DEF_09", True), ("abc\n", False), ("\nabc", False), ("a b", False), ("", False), (None, False)]
+)
+def test_valid_launcher_rejects_anything_but_plain_session_ids(value: object, valid: bool) -> None:
+    assert (session_launchers.valid_launcher(value) is not None) is valid
+
+
+def test_launcher_reader_ignores_session_id_with_trailing_newline(tmp_path: pathlib.Path) -> None:
+    _write_record(tmp_path, "abc\n", {session_launchers.LAUNCHER_KEY: "launcher"})
+
+    assert session_launchers.launcher_reader(tmp_path)("abc\n") is None
+
+
 def test_launcher_reader_returns_recorded_launcher(tmp_path: pathlib.Path) -> None:
     _write_record(tmp_path, "child", {session_launchers.LAUNCHER_KEY: "parent"})
     _write_record(tmp_path, "invalid", {session_launchers.LAUNCHER_KEY: "../parent"})
