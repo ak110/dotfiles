@@ -78,10 +78,15 @@ def _guarded(action: Callable[[], Outcome]) -> Outcome:
         return False, f"{type(error).__name__}: {error}"
 
 
-def observe(state: m.LoopState, now: float) -> list[tuple[str, m.PublicationObserved]]:
-    """作業中と検収中の公開の実物を観測する。望む状態との差分になりうる観測だけを返す。  pyfltr: allow-comment"""
+def observe(state: m.LoopState, now: float, *, reflects: bool) -> list[tuple[str, m.PublicationObserved]]:
+    """作業中と検収中の公開（reflectsなら反映だけ、偽なら反映以外）の実物を観測する。  pyfltr: allow-comment
+
+    望む状態との差分になりうる観測だけを返す。
+    """
     found: list[tuple[str, m.PublicationObserved]] = []
     for pub in list(state.publications.values()):
+        if (pub.kind == "reflect") != reflects:
+            continue
         try:
             if pub.phase == "working":
                 found.extend(_observe_session(pub, state))
@@ -91,6 +96,16 @@ def observe(state: m.LoopState, now: float) -> list[tuple[str, m.PublicationObse
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(f"公開{pub.key}を観測できない: {type(error).__name__}: {error}", flush=True)
     return found
+
+
+def record_observations(store: loop_store.Store, now: float) -> None:
+    """公開・便の観測を記録してから反映を観測する。  pyfltr: allow-comment
+
+    反映の検収は、同じ周期で検収した公開・便を加えた後のreflect_goals（後続の目標）と照合する。
+    """
+    for reflects in (False, True):
+        for key, body in observe(store.state, now, reflects=reflects):
+            store.record(key, body, at=now)
 
 
 def _checked(pub: m.Publication, state: m.LoopState) -> m.PublicationCheck:
@@ -659,11 +674,14 @@ def github_ci_state(worktree: pathlib.Path, remote: str, sha: str, branch: str) 
     if found is None:
         return "unknown", f"CIを照会できない公開先（{url or 'URL無し'}）。公開先の到達だけで検収した"
     owner, name = found.groups()
-    activity, problem = gh_api(f"repos/{owner}/{name}/activity?ref=refs/heads/{branch}&per_page=100")
-    if problem is not None:
-        return "pending", f"pushの記録を照会できない: {problem}"
     try:
-        workflows = push_workflows(worktree, sha, branch, base=push_before(activity, sha))
+        workflows = push_workflows(worktree, sha, branch, base=None)
+        if workflows is not None and workflows.undetermined:
+            # pushの差分の起点（before）はpaths条件付きのworkflowだけが要る。  # pyfltr: allow-comment
+            # 照会できなければ未判定のまま待つ。  # pyfltr: allow-comment
+            activity, problem = gh_api(f"repos/{owner}/{name}/activity?ref=refs/heads/{branch}&per_page=100")
+            if problem is None and (base := push_before(activity, sha)) is not None:
+                workflows = push_workflows(worktree, sha, branch, base=base)
     except ValueError as error:
         return "pending", f"CIの定義を読めない: {error}"
     if workflows is None:
