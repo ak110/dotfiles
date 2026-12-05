@@ -255,6 +255,33 @@ class GenerationRegistry:
                     else:
                         entries.pop(name, None)
 
+    def forget_exited(self) -> int:
+        """受付先でない公開済みの世代のうち、退役を記録できずに終了した世代の記録を消し、件数を返す。  pyfltr: allow-comment
+
+        強制終了した世代は`ready`のまま残り、受付の復元や依存の判定は生存の照合で除外するが、記録は増え続ける。
+        受付先と、受付先の復元が次の起動のために未公開へ戻した世代は残す。
+        """
+        removed = []
+        with self._locked() as data:
+            entries = data["generations"]
+            for name, entry in tuple(entries.items()):
+                process = entry.get("process")
+                if (
+                    name == data["current"]
+                    or not entry.get("ready")
+                    or not process
+                    or service_transport.process_alive(process)
+                    or self._has_live_successor(name, process)
+                ):
+                    continue
+                del entries[name]
+                removed.append(name)
+                with contextlib.suppress(OSError, ValueError):
+                    if _ready_process(self.directory / f"{name}.json") == process:
+                        (self.directory / f"{name}.json").unlink(missing_ok=True)
+                    (self.directory / (name + service_load.FILE_SUFFIX)).unlink(missing_ok=True)
+        return len(removed)
+
     def _has_live_successor(self, generation: str, process: str | None) -> bool:
         ready_process = _ready_process(self.directory / f"{generation}.json")
         return ready_process != process and agents_generation_index.generation_process_alive(ready_process)

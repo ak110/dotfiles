@@ -301,6 +301,8 @@ async def _rpc(
         elif operation == "force_owned" and isinstance(arguments, dict):
             await coordinator.force_owned(arguments["launcher"], arguments["session_id"], arguments["timeout"])
             result = None
+        elif operation == "request_retire":
+            result = coordinator.request_retire()
         elif operation == "parent_sessions" and isinstance(arguments, dict):
             result = await coordinator.parent_sessions(arguments["parent"], bool(arguments["include_terminated"]))
         elif operation == "ping":
@@ -372,6 +374,7 @@ async def run(
     publish_deadline = None if unpublished_grace is None else loop.time() + unpublished_grace
     idle_since: float | None = None
     shutdown_since: float | None = None
+    reported_holdings: list[str] = []
     registry_unreadable = False
     idle_exit = contextlib.ExitStack()
 
@@ -391,6 +394,7 @@ async def run(
                         "epoch": GenerationRegistry(directory).generations().get(generation, {}).get("epoch", 0),
                     }
                     coordinator = ServiceCoordinator(target, directory, managers, projections, registry)
+                    coordinator.mcp_connections = lambda: sum(1 for state in peer_states.values() if state.sender is not None)
                     workload = service_load.Recorder(directory, generation, target["process"])
 
                     async def observe_load(active: int) -> None:
@@ -457,7 +461,12 @@ async def run(
                                     # pyfltr: allow-comment 取り消せる準備だけを取り消し、作業を保持する間は終了しない。
                                     # pyfltr: allow-comment 作業が無ければ、応答の無い接続が残っても猶予の後に終了する。
                                     coordinator.cancel_preparations()
-                                    if coordinator.can_shutdown():
+                                    held = coordinator.holdings()
+                                    if held != reported_holdings:
+                                        reported_holdings = held
+                                        if held:
+                                            _LOG.info("終了要求を受けたが、保持する作業の終了を待つ: %s", "、".join(held))
+                                    if not held:
                                         if shutdown_since is None:
                                             shutdown_since = loop.time()
                                         if (
@@ -476,7 +485,7 @@ async def run(
                                     now = loop.time()
                                     if idle_since is None:
                                         idle_since = now
-                                    elif now - idle_since >= _IDLE_SECONDS:
+                                    elif coordinator.retire_requested or now - idle_since >= _IDLE_SECONDS:
                                         if _lock_idle_exit(coordinator, idle_exit):
                                             break
                                         idle_since = now
