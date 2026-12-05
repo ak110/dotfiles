@@ -363,6 +363,7 @@ globalThis.fetch = async (url, options = {{}}) => {{
   fetchCalls.push({{url, options}});
   const response = await fetchHandler(url, options);
   response.text ??= async () => '';
+  response.headers ??= new Headers();
   response.clone ??= () => ({{...response}});
   return response;
 }};
