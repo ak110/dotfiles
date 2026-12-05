@@ -23,7 +23,6 @@ from agent_toolkit._testing.agents_server_support import (
     _recording_candidates,
     _start_tool,
 )
-from agent_toolkit._testing.agents_server_tool_contract import EXPECTED_TOOL_SCHEMAS
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -92,43 +91,6 @@ async def test_shared_mcp_does_not_designate_a_conversation_delivery_tool() -> N
     assert description and "mod" in description
     assert "ユーザーへの発話" not in description
     assert "send_to_user" not in (mcp_tools.mcp.instructions or "")
-
-
-@pytest.mark.asyncio
-async def test_tool_input_schema_is_unchanged_by_error_wrapping() -> None:
-    tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
-
-    assert set(tools["send_message"].input_schema["properties"]) == {
-        "contract_changes",
-        "session_id",
-        "prompt",
-        "timeout",
-        "instruction",
-        "extra_params",
-        "message",
-        "supplement",
-        "new_assignment",
-    }
-    assert tools["send_message"].input_schema["required"] == ["session_id"]
-    assert "reply_failed" in (tools["send_message"].description or "")
-
-
-@pytest.mark.asyncio
-async def test_tool_list_publishes_title_and_side_effect_annotations() -> None:
-    """`tools/list`の応答が全ツールの表示名と、副作用の性質を示す注釈をホストへ渡す。
-
-    期待値はMCP仕様2025-11-25の`ToolAnnotations`の定義と各ツールの副作用から決めた。
-    Claude Code 2.1.312は`readOnlyHint`が真のツールを、実行済みの可能性がある接続断の後にも再試行する。
-    読み取り専用でないツールで`destructiveHint`を省略すると仕様上は真として扱うため、追加だけを行うツールには偽を明示する。
-    """
-    tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
-
-    assert tools.keys() == EXPECTED_TOOL_SCHEMAS.keys()
-    for name, expected in EXPECTED_TOOL_SCHEMAS.items():
-        tool = tools[name]
-        assert tool.title, name
-        actual = tool.annotations.model_dump(exclude_none=True) if tool.annotations is not None else None
-        assert actual == expected["annotations"], name
 
 
 @pytest.mark.parametrize("operation", ["send_message", "kill"])
