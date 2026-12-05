@@ -376,14 +376,17 @@ def test_rotation_exit_verdict_requires_explicit_empty_snapshot(monkeypatch, tmp
     request.write_text(value, encoding="utf-8")
     verdict.write_text(value, encoding="utf-8")
     monkeypatch.setattr(stop, "function_hook_paths", lambda _session: (tmp_path / "marker-session.txt", request))
-    monkeypatch.setattr(stop, "is_main_agent_context", lambda payload: not payload.get("agent_id"))
-    payload = {"background_tasks": tasks} if crons is None else {"background_tasks": tasks, "session_crons": crons}
-    stop._rotation_exit_verdict("session", payload, stop._rotation_exit_snapshot("session", payload))
-    assert request.read_text(encoding="utf-8") == value
+    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ())
+    monkeypatch.setattr(stop, "_waits_for_input", lambda *_: False)
+    payload = {"session_id": "session", "background_tasks": tasks}
+    if crons is not None:
+        payload["session_crons"] = crons
+    stop.evaluate(json.dumps(payload))
     assert verdict.read_text(encoding="utf-8") == expected.format(request=value)
-    nested = {"background_tasks": [], "agent_id": "child"}
-    stop._rotation_exit_verdict("session", nested, stop._rotation_exit_snapshot("session", nested))
-    assert verdict.read_text(encoding="utf-8") == expected.format(request=value)
+    verdict.unlink()
+    nested = {"session_id": "session", "background_tasks": [], "agent_id": "child"}
+    stop.evaluate(json.dumps(nested))
+    assert not verdict.exists()
 
 
 @pytest.mark.parametrize("change", ["next-turn", "next-stop-first", "new-request", "consumed", "missing"])

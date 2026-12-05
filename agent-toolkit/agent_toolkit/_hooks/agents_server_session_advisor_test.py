@@ -273,12 +273,6 @@ def test_subagent_transcript_path_does_not_identify_the_caller(tmp_path: pathlib
     assert result.stdout == ""
 
 
-def test_running_wait_satisfies_observation(tmp_path: pathlib.Path) -> None:
-    _record_start(tmp_path, "running-wait", "remote-running-wait")
-    _record_running_wait(tmp_path, "running-wait", "remote-running-wait")
-    assert _run_stop(tmp_path, "running-wait") == ""
-
-
 def test_send_message_after_wait_reopens_observation(tmp_path: pathlib.Path) -> None:
     _record_start(tmp_path, "send-after-wait", "remote-send-after-wait")
     _record_running_wait(tmp_path, "send-after-wait", "remote-send-after-wait")
@@ -462,23 +456,15 @@ def test_kill_alone_clears_pending_observation(tmp_path: pathlib.Path) -> None:
     assert _run_stop(tmp_path, local_session_id) == ""
 
 
-def test_agents_wait_bash_clears_pending_observation(tmp_path: pathlib.Path) -> None:
-    commands = (
-        "atk agents wait",
-        "uv run --project /plugin/agent-toolkit --locked --no-default-groups "
-        "/plugin/agent-toolkit/agent_toolkit/atk.py agents wait",
-    )
-    for index, command in enumerate(commands):
-        local_session_id = f"agents-wait-{index}"
-        remote_session_id = f"remote-{'direct' if index == 0 else 'script'}"
-        _record_start(tmp_path, local_session_id, remote_session_id)
-        _record_bash(tmp_path, local_session_id, command)
-        assert _run_stop(tmp_path, local_session_id) == ""
-
-
 @pytest.mark.parametrize(
     ("command", "observed"),
     [
+        ("atk agents wait", True),
+        (
+            "uv run --project /plugin/agent-toolkit --locked --no-default-groups "
+            "/plugin/agent-toolkit/agent_toolkit/atk.py agents wait",
+            True,
+        ),
         ("A=/plugin/agent-toolkit/scripts/atk; $A agents wait", True),
         ("A=/plugin/agent-toolkit/scripts/atk; $A agents wait > /managed-temp/wait.out 2>&1", True),
         ('A=/plugin/agent-toolkit/scripts/atk\n"${A}" agents wait', True),

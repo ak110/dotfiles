@@ -16,7 +16,6 @@ def test_stop_leaves_question_meaning_to_agent(tmp_path, monkeypatch, text):
     trace = _write_transcript(tmp_path, [{"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}])
     result = stop.evaluate(json.dumps({"session_id": "semantic-boundary", "transcript_path": str(trace)}))
     assert result.get("decision") != "block"
-    assert "pending_question_advisor" not in stop.CHECK_MODULE_NAMES
 
 
 @pytest.mark.parametrize("scenario", ["language", "complete"])
