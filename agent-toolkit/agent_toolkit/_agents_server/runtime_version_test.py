@@ -4,6 +4,7 @@ import pytest
 
 from agent_toolkit._agents_server import runtime_version, service, service_rpc
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
+from agent_toolkit._common import agents_generation_index
 
 
 @pytest.mark.asyncio
@@ -62,3 +63,43 @@ def test_generation_whose_process_ended_is_observed_as_stopped(tmp_path, monkeyp
     current = {"generation": generation, "version": "1.2.3", "ready": True, "process": "999999999:1"}
     monkeypatch.setattr(GenerationRegistry, "current", lambda _self: current)
     assert runtime_version.observe() == (False, None)
+
+
+@pytest.mark.parametrize(("change", "expected"), [("handover_confirmed", "1.2.3/" + "a" * 64), ("process_replaced", None)])
+def test_version_survives_handover_record_but_not_process_switch_during_ping(tmp_path, monkeypatch, change, expected):
+    """pingの間に受付先の記録が変わっても、同じ起動単位への引継ぎの確定だけなら稼働版を返す。
+
+    pyfltr: allow-comment
+
+    2026-12-05のWindows CI（job 145657362669）で、公開直後の旧世代の退役が引継ぎの確定を書き、
+    `atk serve versions`が「稼働バージョン: 取得不能」を返した。
+    """
+    directory = tmp_path / "agents-server"
+    generation = "a" * 64
+    with agents_generation_index.locked_index(directory) as data:
+        data["generations"][generation] = {
+            "generation": generation,
+            "epoch": 2,
+            "root": str(tmp_path),
+            "version": "1.2.3",
+            "ready": True,
+            "endpoint": "unused",
+            "process": "1:1",
+            "handover_source": ["old", "2:2"],
+        }
+        data["current"] = generation
+    registry = GenerationRegistry(directory)
+    monkeypatch.setattr(runtime_version.service_distribution, "normal_namespace", lambda _caller: directory)
+    monkeypatch.setattr(runtime_version.service_transport, "process_alive", lambda _process: True)
+
+    def ping(target, operation, arguments, *, timeout):
+        assert (operation, arguments) == ("ping", {})
+        if change == "handover_confirmed":
+            registry.confirm_handover("old", "2:2")
+        else:
+            with agents_generation_index.locked_index(directory) as data:
+                data["generations"][generation]["process"] = "3:3"
+        return {"generation": target["generation"]}
+
+    monkeypatch.setattr(runtime_version.service_rpc, "request_sync", ping)
+    assert runtime_version.observe() == (True, expected)
