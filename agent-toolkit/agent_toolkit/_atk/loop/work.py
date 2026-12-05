@@ -44,7 +44,10 @@ def allowed_actions(state: m.LoopState) -> list[m.ActionKind]:
     # 判断へ渡すのは、この段の実行器が最後まで実行できる操作だけにする。 pyfltr: allow-comment
     # レーンの操作と選定の再開は、レーンの作用を実行する段（S4）で加える。 pyfltr: allow-comment
     allowed: list[m.ActionKind] = ["set_priority", "submit_wi", "set_capacity_cap"]
-    allowed.append("resume_selection" if state.selection_paused else "pause_selection")
+    if not state.selection_paused:
+        allowed.append("pause_selection")
+    elif state.operating:
+        allowed.append("resume_selection")
     if any(lane.closing is None for lane in state.lanes.values()):
         allowed.append("abandon_lane")
     if any(pausable(lane) for lane in state.lanes.values()):
@@ -134,7 +137,7 @@ class Work:
             self.emit(lambda effect_id: m.StopJudgment(effect_id=effect_id, judgment_id=pending.judgment_id))
 
     def selectable(self) -> bool:
-        return self.state.mode == "running" and not self.state.selection_paused
+        return self.state.operating and self.state.mode == "running" and not self.state.selection_paused
 
     def create_lane(self, repo: str, wis: Sequence[str]) -> bool:
         # 返したレーンは成果を残すため所有登録が残る。その番号は所有登録が消えるまで使わない。  # pyfltr: allow-comment

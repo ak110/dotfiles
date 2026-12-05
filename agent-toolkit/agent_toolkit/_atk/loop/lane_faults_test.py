@@ -27,6 +27,7 @@ def lane(phase: P, lane_id: str = "lane-01", **fields: typing.Any) -> m.Lane:
 
 
 def state(*lanes: m.Lane, **fields: typing.Any) -> m.LoopState:
+    fields.setdefault("operating", True)
     return m.LoopState(scheduler_id="x", last_seq=10, lanes={item.lane_id: item for item in lanes}, **fields)
 
 

@@ -308,11 +308,19 @@ def check(
     return _check_release(pub, repo)
 
 
+def push_url(worktree: pathlib.Path, remote: str) -> str | None:
+    """remoteの実際のpush先（pushurl、無ければurl）。push先が1つに決まらなければNone。  pyfltr: allow-comment"""
+    listed = git_command.optional_stdout(["remote", "get-url", "--push", "--all", remote], worktree, timeout=_GIT_TIMEOUT)
+    urls = [line for line in (listed or "").splitlines() if line.strip()]
+    return urls[0] if len(urls) == 1 else None
+
+
 def _remote_tip(worktree: pathlib.Path, remote: str, ref: str) -> tuple[str | None, str | None]:
-    """公開先のrefの先端。照会できなければ(None, 理由)、照会できてrefが無ければ(None, None)。  pyfltr: allow-comment"""
-    listed = git_command.run(
-        ["ls-remote", "--quiet", remote, ref], worktree, capture_output=True, text=True, timeout=_GIT_TIMEOUT
-    )
+    """公開先（push先）のrefの先端。照会できなければ(None, 理由)、refが無ければ(None, None)。  pyfltr: allow-comment"""
+    url = push_url(worktree, remote)
+    if url is None:
+        return None, f"{remote}のpush先を1つに特定できない（pushurlが無いか複数ある）"
+    listed = git_command.run(["ls-remote", "--quiet", url, ref], worktree, capture_output=True, text=True, timeout=_GIT_TIMEOUT)
     if listed.returncode != 0:
         return None, f"公開先{remote}を照会できない: {listed.stderr.strip()[-300:]}"
     tips = [line.split("\t", 1)[0] for line in listed.stdout.splitlines() if line.endswith(f"\t{ref}")]
@@ -332,7 +340,9 @@ def _check_publish(goal: m.PublishGoal, repo: config_settings.ConfiguredReposito
         return {"verdict": "failed", "stage": "push", "detail": f"公開先{goal.remote}に{goal.ref}が無い"}
     if tip != goal.oid and _git(worktree, "cat-file", "-e", f"{tip}^{{commit}}") is None:
         # 公開先が統合先の知らないcommitまで進んでいる。祖先の判定のために取得する。  # pyfltr: allow-comment
-        git_command.run(["fetch", "--quiet", goal.remote], worktree, capture_output=True, text=True, timeout=_GIT_TIMEOUT)
+        # 公開先はpush先なので、fetch側のミラーでなくpush先から取得する。  # pyfltr: allow-comment
+        url = push_url(worktree, goal.remote) or goal.remote
+        git_command.run(["fetch", "--quiet", url, tip], worktree, capture_output=True, text=True, timeout=_GIT_TIMEOUT)
         if _git(worktree, "cat-file", "-e", f"{tip}^{{commit}}") is None:
             return _unreached(f"公開先の先端{tip[:12]}を取得できない")
     if tip != goal.oid and _git(worktree, "merge-base", "--is-ancestor", goal.oid, tip) is None:
@@ -689,7 +699,9 @@ def github_repository(url: str) -> tuple[str, str] | Literal["local"] | None:
 
 
 def github_ci_state(worktree: pathlib.Path, remote: str, sha: str, branch: str) -> tuple[CiState, str]:
-    url = _git(worktree, "remote", "get-url", remote) or ""
+    url = push_url(worktree, remote)
+    if url is None:
+        return "unresolved", f"{remote}のpush先を1つに特定できない。CIを確かめられないので合格にしない"
     found = github_repository(url)
     if found == "local":
         return "absent", f"ローカルのリモート（{url}）にCIは無い。公開先の到達だけで検収した"

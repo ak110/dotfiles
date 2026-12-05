@@ -45,7 +45,7 @@ def ops(state: m.LoopState) -> list[m.PublicationOp]:
     found: list[m.PublicationOp] = [
         m.StartPublication(key=pub.key, pub_uid=pub.uid)
         for pub in state.publications.values()
-        if pub.phase == "working" and pub.session_id is None and not pub.launch_unconfirmed
+        if state.operating and pub.phase == "working" and pub.session_id is None and not pub.launch_unconfirmed
     ]
     found.extend(m.StopSession(session_id=session_id) for session_id in state.stopping)
     return found
@@ -53,6 +53,9 @@ def ops(state: m.LoopState) -> list[m.PublicationOp]:
 
 def start_due(work: Work) -> None:
     """期限に達した公開・便の通知と、期限前の判断を要する通知から、まだ起こしていない公開を始める。  pyfltr: allow-comment"""
+    if not work.state.operating:
+        # 観測だけの起動では、従来の統括と同じ公開・便・反映に重ねて着手しない。  # pyfltr: allow-comment
+        return
     if work.state.mode == "running":
         for item in sorted(work.state.notices.values(), key=lambda notice: notice.id):
             _start_notice(work, item)

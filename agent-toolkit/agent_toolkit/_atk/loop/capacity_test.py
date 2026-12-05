@@ -143,6 +143,7 @@ def test_capacity_increase_starts_a_selection_and_is_reported() -> None:
         scheduler_id="x",
         last_seq=3,
         selection_paused=False,
+        operating=True,
         lanes={"lane-01": busy},
         capacity=m.Capacity(lanes=1, calm=1),
         queue=m.QueueSnapshot(rows=(row, row.model_copy(update={"file": "b.md"}))),

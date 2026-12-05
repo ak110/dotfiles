@@ -35,6 +35,7 @@ RESOURCES = m.LaneResources(record_path="/lanes/lane-01.json", repo_path="/r", w
 
 
 def state(*lanes: m.Lane, **fields: typing.Any) -> m.LoopState:
+    fields.setdefault("operating", True)
     return m.LoopState(scheduler_id="x", last_seq=10, lanes={item.lane_id: item for item in lanes}, **fields)
 
 

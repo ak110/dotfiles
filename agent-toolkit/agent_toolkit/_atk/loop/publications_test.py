@@ -90,7 +90,7 @@ def judged(state: m.LoopState, action: str, question: str | None = None) -> m.Lo
     )[0]
 
 
-BASE = m.LoopState(scheduler_id="x", last_seq=10, last_report_at=NOW)
+BASE = m.LoopState(scheduler_id="x", last_seq=10, last_report_at=NOW, operating=True)
 
 
 def published(state: m.LoopState = BASE, item: m.Item = PUBLISH, session: str = "s-pub") -> m.LoopState:
@@ -431,3 +431,40 @@ def test_unconfirmed_push_is_resumed_from_the_check_and_restarts_the_worker_only
     assert effects == [] and missing.publications[KEY].phase == "working" and ops(missing) == ["start_publication"]
     reached, _ = checked(state, "pending", "CIが実行中", stage="ci", at=soon)
     assert (reached.publications[KEY].phase, reached.publications[KEY].waiting) == ("verifying", "ci")
+
+
+def test_run_without_select_only_observes_and_starts_no_worker_until_started_with_it() -> None:
+    """観測だけの起動（`run`に`--select`無し）は、選定・公開・便・反映の担当を1件も起動しない。  pyfltr: allow-comment
+
+    従来の統括と並べて動かしても、同じ公開・リリースへ重ねて着手しないため（重大レビューの再確認の指摘1）。
+    """
+    release = m.Item(
+        id="release:dotfiles@master:20261206-02", kind="release_check", target="dotfiles@master", text="便", action="release"
+    )
+    early = PUBLISH.model_copy(
+        update={"id": "publish:dotfiles@other:x:1", "target": "dotfiles@other", "action": None, "early": True}
+    )
+    resume = m.Request(request_id="q1", at=NOW, kind="comment", body="選定を再開して", origin="user", channel="cli")
+    before = m.LoopState(
+        scheduler_id="x", last_seq=10, last_report_at=NOW, mode="stopped", reflect_goals={"dotfiles@master": MASTER}
+    )
+    bodies = (
+        observed(PUBLISH, release, early),
+        m.ClockTick(purpose="select"),
+        m.RequestReceived(request=resume),
+    )
+    started_run = m.RunStarted(scheduler_id="x", pid=1, version="1")
+    state, effects = fold(before, started_run, *bodies)
+    assert not state.operating and state.publications == {} and ops(state) == []
+    launched = {effect.kind for effect in effects} & {"create_lane", "start_worker"}
+    selections = [e for e in effects if isinstance(e, m.StartJudgment) and e.input.kind in ("select", "escalate")]
+    assert launched == set() and selections == []
+    (comment,) = [j for j in state.judgments.values() if j.input.kind == "comment"]
+    assert isinstance(comment.input, m.CommentInput) and "resume_selection" not in comment.input.allowed_actions
+    # 配布物の版の変化による起動し直しでも、観測だけのまま引き継ぐ。  # pyfltr: allow-comment
+    restarted = m.RunStarted(scheduler_id="x", pid=2, version="2", selection=True, restarted_from="1")
+    assert not fold(state, restarted)[0].operating
+
+    operating, _ = fold(before, started_run.model_copy(update={"selection": True}), *bodies)
+    assert operating.operating and {pub.kind for pub in operating.publications.values()} == {"publish", "release", "reflect"}
+    assert ops(operating) == ["start_publication"] * 3

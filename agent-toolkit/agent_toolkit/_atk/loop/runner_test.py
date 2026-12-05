@@ -22,7 +22,7 @@ import pytest
 from agent_toolkit._atk.loop import children, effects, publications, runner
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
-from agent_toolkit._testing.git_repository import commit_all, init_repository
+from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
 
 
 @pytest.fixture(name="distribution")
@@ -235,6 +235,7 @@ def test_a_stop_signal_reaps_a_hung_git_of_the_publication_check_with_its_descen
     """
     scheduler = _scheduler(tmp_path, monkeypatch)
     repo = init_repository(tmp_path / "repo")
+    run_git(repo, "remote", "add", "hang", "ssh://hang.invalid/repo")
     marker = f"loop-git-{os.getpid()}-{time.monotonic_ns()}"
     hang = tmp_path / "hang.py"
     hang.write_text(
@@ -246,7 +247,7 @@ def test_a_stop_signal_reaps_a_hung_git_of_the_publication_check_with_its_descen
     monkeypatch.setenv("GIT_SSH_COMMAND", f"{sys.executable} {hang} {marker}-ssh")
     assert scheduler.jobs.submit(
         "publication:x",
-        lambda: publications._remote_tip(repo, "ssh://hang.invalid/repo", "refs/heads/main"),  # pylint: disable=protected-access
+        lambda: publications._remote_tip(repo, "hang", "refs/heads/main"),  # pylint: disable=protected-access
         lambda _r: None,
     )
     found: dict[str, psutil.Process] = {}

@@ -637,3 +637,43 @@ def test_conditional_workflow_is_waited_for_when_the_push_changes_a_non_ascii_pa
     assert found is not None and DOCS in found.required
     runs = [{**_run(CI), "head_sha": tip}]
     assert publications.ci_verdict(runs, sha=tip, branch="develop", workflows=found)[0] == "pending"
+
+
+def test_reach_and_ci_are_checked_on_the_push_destination_not_the_fetch_mirror(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """再確認の指摘2: 到達とCIはpushurl（実際のpush先）で確かめ、push先が一意でなければ合格にしない。  pyfltr: allow-comment"""
+    mirror, pushed = tmp_path / "mirror.git", tmp_path / "pushed.git"
+    for bare in (mirror, pushed):
+        run_git(tmp_path, "init", "--quiet", "--bare", str(bare))
+    main = init_repository(
+        tmp_path / "main", initial_branch="develop", origin=str(pushed), files={CI: "on: push\n"}, commit_message="init"
+    )
+    run_git(main, "push", "--quiet", "origin", "develop")
+    (main / "b").write_text("b", encoding="utf-8")
+    commit_all(main, "B")
+    tip = git_output(main, "rev-parse", "HEAD")
+    # fetch側のミラーだけがBを持ち、実際のpush先には届いていない。  # pyfltr: allow-comment
+    run_git(main, "push", "--quiet", str(mirror), "develop")
+    run_git(main, "remote", "set-url", "origin", str(mirror))
+    run_git(main, "remote", "set-url", "--push", "origin", str(pushed))
+    goal = m.PublishGoal(checkout=str(main), branch="develop", oid=tip, remote="origin", ref="refs/heads/develop")
+    repo = config_settings.ConfiguredRepository("r", main, main / ".git", "develop", "develop")
+    monkeypatch.setattr(publications, "ci_state", lambda *args: ("success", "CIが成功した"))
+    check = publications._check_publish  # pylint: disable=protected-access
+    assert (check(goal, repo)["verdict"], check(goal, repo)["stage"]) == ("failed", "push")
+
+    run_git(main, "push", "--quiet", "origin", "develop")
+    assert check(goal, repo)["verdict"] == "ok"
+    run_git(main, "remote", "set-url", "--add", "--push", "origin", str(mirror))
+    assert check(goal, repo)["verdict"] != "ok"
+
+    # fetch先がローカルのミラーでもpush先がGitHubならCIを照会し、失敗を合格にしない。  # pyfltr: allow-comment
+    run_git(main, "config", "--unset-all", "remote.origin.pushurl")
+    run_git(main, "remote", "set-url", "--push", "origin", "ssh://git@github.com:22/o/r.git")
+    monkeypatch.setattr(
+        publications, "gh_api", lambda _path: ({"workflow_runs": [{**_run(CI, conclusion="failure"), "head_sha": tip}]}, None)
+    )
+    assert publications.github_ci_state(main, "origin", tip, "develop")[0] == "failure"
+    run_git(main, "remote", "set-url", "--add", "--push", "origin", str(pushed))
+    assert publications.github_ci_state(main, "origin", tip, "develop")[0] == "unresolved"
