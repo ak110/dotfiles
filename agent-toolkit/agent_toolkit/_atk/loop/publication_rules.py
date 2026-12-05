@@ -1,8 +1,8 @@
 """公開・リリース・反映の状態機械。`machine`の遷移から呼ばれる純関数だけを置く。  pyfltr: allow-comment
 
 公開（統合先のpush）とリリース（定時便・緊急便）は、観測の通知が期限に達した時に担当（`publication`の役割）を起動して任せる。
-担当の会話が終わったら、スケジューラーは担当の申告ではなくGitとCIの事実（`CheckPublication`）で検収し、
-合格した公開の後に反映の担当を起動する。反映（dotfilesの`update-dotfiles`）はスケジューラーのコードが実行せず、
+作用を積み直して再試行せず、周期ごとの実物の観測（`PublicationObserved`: 担当の会話の有無と、公開先の先端とCIの結果）を
+望む状態と照合し、差分を1つだけ積む。担当の申告は読まず、合格した公開の後に反映の担当を起動する。反映（dotfilesの`update-dotfiles`）はスケジューラーのコードが実行せず、
 担当が実行して所要時間・警告・失敗を観測し、異常をAWIにする。検収に落ちた公開はESCALATEの判断へ渡す。
 """
 
@@ -34,15 +34,6 @@ def busy(state: m.LoopState) -> bool:
     return any(pub.phase in _ACTIVE for pub in state.publications.values())
 
 
-def due(state: m.LoopState, now: float) -> list[tuple[str, m.ClockTick]]:
-    checking = {e.key for e in (*state.outbox.values(), *state.inflight.values()) if isinstance(e, m.CheckPublication)}
-    return [
-        (f"verify:{pub.key}:{int(now // VERIFY_INTERVAL_SECONDS)}", m.ClockTick(purpose="verify", subject=pub.key))
-        for pub in state.publications.values()
-        if pub.phase == "verifying" and pub.key not in checking and now - pub.checked_at >= VERIFY_INTERVAL_SECONDS
-    ]
-
-
 def start_due(work: _Work) -> None:
     """期限に達した公開・便の通知から、まだ起こしていない公開を始める。  pyfltr: allow-comment"""
     if work.state.mode != "running":
@@ -69,65 +60,85 @@ def start(work: _Work, kind: m.PublicationKind, target: str, trigger: str, note:
     cutoff = process_loop_release.release_cutoff(work.now)[0] if kind == "release" else None
     pub = m.Publication(
         key=key_of(kind, target),
+        uid=f"{kind.replace('_', '-')}-{work.effect_id()}",
         kind=kind,
         target=target,
         trigger=trigger,
         phase="working",
         since=work.now,
         cutoff=cutoff,
+        attempts=1,
         note=note[:2000],
     )
     _put(work, pub)
-    work.emit(lambda effect_id: m.StartPublication(effect_id=effect_id, key=pub.key))
+    work.emit(lambda effect_id: m.StartPublication(effect_id=effect_id, key=pub.key, pub_uid=pub.uid))
 
 
-def session_ended(work: _Work, body: m.PublicationSessionEnded) -> None:
+def observed(work: _Work, body: m.PublicationObserved) -> None:
     pub = work.state.publications.get(body.key)
-    if pub is None or pub.phase != "working" or pub.session_id != body.session_id:
+    if pub is None or pub.uid != body.pub_uid:
         return
+    if pub.phase == "working":
+        _observed_working(work, pub, body)
+    elif pub.phase == "verifying" and body.check is not None:
+        _observed_check(work, pub, body.check)
+
+
+def _observed_working(work: _Work, pub: m.Publication, body: m.PublicationObserved) -> None:
+    if body.session == "running":
+        if pub.session_id is None:
+            _put(work, pub.model_copy(update={"session_id": body.session_id}))
+        return
+    if body.session == "absent" and pub.session_id is None:
+        if starting(work.state, pub.uid):
+            return
+        if pub.attempts < ATTEMPTS:
+            _put(work, pub.model_copy(update={"attempts": pub.attempts + 1}))
+            work.emit(lambda effect_id: m.StartPublication(effect_id=effect_id, key=pub.key, pub_uid=pub.uid))
+        else:
+            _fail(work, pub, "publication_start_failed", pub.detail or "担当を起動できない")
+        return
+    # 担当の会話が終わったか消えた。成否は担当の申告でなく公開先の実物で決める。  # pyfltr: allow-comment
     if pub.kind == "reflect":
         # 反映の成否は担当が観測してAWIにする。新しい配布物はスケジューラーの起動し直しで確かめる。  # pyfltr: allow-comment
         _accept(work, pub, "反映の担当が終えた")
         return
-    _put(work, pub.model_copy(update={"phase": "verifying", "since": work.now, "checked_at": work.now}))
-    work.emit(lambda effect_id: m.CheckPublication(effect_id=effect_id, key=pub.key))
+    session_id = pub.session_id or body.session_id
+    _put(work, pub.model_copy(update={"phase": "verifying", "since": work.now, "checked_at": 0, "session_id": session_id}))
 
 
-def verify_tick(work: _Work, key: str) -> None:
-    pub = work.state.publications.get(key)
-    if pub is not None and pub.phase == "verifying":
-        _put(work, pub.model_copy(update={"checked_at": work.now}))
-        work.emit(lambda effect_id: m.CheckPublication(effect_id=effect_id, key=key))
-
-
-def effect_finished(work: _Work, effect: m.Effect, body: m.EffectFinished) -> None:
-    if isinstance(effect, m.StopSession):
-        return
-    pub = work.state.publications.get(getattr(effect, "key", ""))
-    if pub is None:
-        return
-    if isinstance(effect, m.StartPublication):
-        if body.ok:
-            started = _json(body.detail)
-            _put(work, pub.model_copy(update={"session_id": started.get("session_id"), "expected": started.get("expected")}))
-        elif pub.attempts + 1 < ATTEMPTS:
-            _put(work, pub.model_copy(update={"attempts": pub.attempts + 1}))
-            work.emit(lambda effect_id: m.StartPublication(effect_id=effect_id, key=pub.key))
-        else:
-            _fail(work, pub, "publication_start_failed", body.detail or "担当を起動できない")
-        return
-    if not isinstance(effect, m.CheckPublication) or pub.phase != "verifying":
-        return
-    checked = _json(body.detail) if body.ok else {"verdict": "pending", "detail": body.detail}
-    verdict, detail = checked.get("verdict"), str(checked.get("detail", ""))[:800]
-    if verdict == "ok":
+def _observed_check(work: _Work, pub: m.Publication, check: m.PublicationCheck) -> None:
+    detail = check.detail[:800]
+    if check.verdict == "ok":
         _accept(work, pub, detail)
-    elif verdict == "failed":
+    elif check.verdict == "failed":
         _fail(work, pub, f"{pub.kind}_check_failed", detail)
     elif work.now - pub.since > VERIFY_LIMIT_SECONDS:
         _fail(work, pub, f"{pub.kind}_check_timeout", f"{VERIFY_LIMIT_SECONDS // 60}分で検収が決まらない: {detail}")
     else:
         _put(work, pub.model_copy(update={"checked_at": work.now, "detail": detail}))
+
+
+def starting(state: m.LoopState, uid: str) -> bool:
+    return any(
+        isinstance(effect, m.StartPublication) and effect.pub_uid == uid
+        for effect in (*state.outbox.values(), *state.inflight.values())
+    )
+
+
+def effect_finished(work: _Work, effect: m.Effect, body: m.EffectFinished) -> None:
+    if not isinstance(effect, m.StartPublication):
+        return
+    pub = work.state.publications.get(effect.key)
+    if pub is None or pub.uid != effect.pub_uid or pub.phase != "working" or pub.session_id is not None:
+        # 積んだ後に同じ鍵の公開が閉じたか起こし直された。結果は今の公開に属さない。  # pyfltr: allow-comment
+        return
+    if body.ok:
+        started = _json(body.detail)
+        _put(work, pub.model_copy(update={"session_id": started.get("session_id"), "expected": started.get("expected")}))
+    else:
+        # 再試行は積み直さず、次の観測で担当がいないことを確かめてから起こす。  # pyfltr: allow-comment
+        _put(work, pub.model_copy(update={"detail": (body.detail or "担当を起動できない")[:800]}))
 
 
 def escalate_result(work: _Work, pub: m.Publication, result: Any) -> None:

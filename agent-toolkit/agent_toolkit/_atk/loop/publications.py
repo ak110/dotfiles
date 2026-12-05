@@ -1,7 +1,8 @@
 """公開・リリース・反映の作用の実行と、公開の機械検収。  pyfltr: allow-comment
 
 担当（公開とリリースは`publication`の役割、反映は自由本文の`delegate`）を`atk agents start`で起動する。
-検収は担当の申告を読まず、公開先の先端（`git fetch`の後の追跡参照）とCIの結果（`ci_state`）で決める。
+`observe`が周期ごとに担当の会話の有無と、検収中なら公開先の先端（`git fetch`の後の追跡参照）とCIの結果（`ci_state`）を観測し、
+状態機械が望む状態と照合する。担当の申告は読まない。
 `ci_state`はGitHubの公開APIを`gh api`で読む。試験は関数を差し替えて結果を与える。
 反映のコマンドはここでは実行しない（担当が実行して所要時間・警告・失敗を観測する）。
 """
@@ -12,11 +13,12 @@ import json
 import re
 import shutil
 import subprocess
+import time
 from collections.abc import Callable
 from typing import Any, Literal
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.loop import children
+from agent_toolkit._atk.loop import children, publication_rules, sessions
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.wi import process_loop_observe
@@ -28,8 +30,7 @@ CiState = Literal["success", "pending", "failure", "unknown"]
 _GIT_TIMEOUT = 120
 _GITHUB = re.compile(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+)/([^/]+?)(?:\.git)?/?$")
 _PASSED = frozenset({"success", "skipped", "neutral"})
-_STOPPED = frozenset({"interrupted", "failed"})
-_UNKNOWN = "unknown session"
+_STOP_CONFIRM_SECONDS = 30
 
 
 def repository(target: str) -> config_settings.ConfiguredRepository:
@@ -39,8 +40,9 @@ def repository(target: str) -> config_settings.ConfiguredRepository:
     raise ValueError(f"巡回の対象に登録された公開先ではない: {target}")
 
 
-def label(kind: m.PublicationKind) -> str:
-    return kind.replace("_", "-")
+def label(pub: m.Publication) -> str:
+    """担当の会話のラベル。起動ごとの不変IDを含め、同じ鍵の前任や後任の会話と取り違えない。  pyfltr: allow-comment"""
+    return f"publication-{pub.uid}"
 
 
 def execute(effect: m.Effect, state: m.LoopState) -> Outcome:
@@ -48,48 +50,97 @@ def execute(effect: m.Effect, state: m.LoopState) -> Outcome:
         if isinstance(effect, m.StopSession):
             return stop(effect.session_id, state.scheduler_id)
         pub = state.publications.get(getattr(effect, "key", ""))
-        if pub is None:
-            return False, "公開が状態に無い"
-        repo = repository(pub.target)
-        if isinstance(effect, m.StartPublication):
-            return _start(pub, repo, state.scheduler_id)
-        if isinstance(effect, m.CheckPublication):
-            return True, json.dumps(check(pub, repo), ensure_ascii=False)
+        if pub is None or not isinstance(effect, m.StartPublication) or pub.uid != effect.pub_uid:
+            return False, "積んだ後に公開が閉じたか起こし直されたため実行しない"
+        return _start(pub, repository(pub.target), state.scheduler_id)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return False, f"{type(error).__name__}: {error}"
-    return False, f"公開の作用ではない: {effect.kind}"
 
 
 def reconcile(effect: m.StartPublication, state: m.LoopState) -> Outcome | None:
-    """起動の途中で止まった公開の担当をラベルで探す。見つからなければ起動し直させる。  pyfltr: allow-comment"""
+    """起動の途中で止まった公開の担当を不変IDのラベルで探す。見つからなければ次の観測で起こし直す。  pyfltr: allow-comment"""
     pub = state.publications.get(effect.key)
-    if pub is None:
+    if pub is None or pub.uid != effect.pub_uid:
         return False, "公開が状態に無い"
     try:
-        listed = children.json_output(children.atk(["agents", "list"], session_id=state.scheduler_id))
+        found = _labelled(pub, state.scheduler_id)
     except OSError, ValueError, subprocess.SubprocessError:
-        return None
+        found = None
+    if found is None:
+        return False, "起動の途中で止まった。次の観測で担当がいなければ起こし直す"
+    return True, json.dumps({"session_id": found[0], "expected": None})
+
+
+def observe(state: m.LoopState, now: float) -> list[tuple[str, m.PublicationObserved]]:
+    """作業中と検収中の公開の実物を観測する。望む状態との差分になりうる観測だけを返す。  pyfltr: allow-comment"""
+    found: list[tuple[str, m.PublicationObserved]] = []
+    for pub in list(state.publications.values()):
+        try:
+            if pub.phase == "working":
+                found.extend(_observe_session(pub, state))
+            elif pub.phase == "verifying" and now - pub.checked_at >= publication_rules.VERIFY_INTERVAL_SECONDS:
+                checked = m.PublicationCheck.model_validate(check(pub, repository(pub.target)))
+                body = m.PublicationObserved(key=pub.key, pub_uid=pub.uid, session="ended", check=checked)
+                found.append((f"publication:{pub.uid}:check:{int(now)}", body))
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"公開{pub.key}を観測できない: {type(error).__name__}: {error}", flush=True)
+    return found
+
+
+def _observe_session(pub: m.Publication, state: m.LoopState) -> list[tuple[str, m.PublicationObserved]]:
+    session_id = pub.session_id
+    status: str | None
+    if session_id is None:
+        if publication_rules.starting(state, pub.uid):
+            return []
+        labelled = _labelled(pub, state.scheduler_id)
+        session_id, status = labelled if labelled else (None, None)
+    else:
+        status = sessions.status(session_id, state.scheduler_id)
+    if session_id is None:
+        session = "absent"
+    elif status in sessions.ENDED:
+        session = "ended" if status is not None else "absent"
+    else:
+        session = "running"
+    if session == "running" and pub.session_id is not None:
+        return []
+    body = m.PublicationObserved(key=pub.key, pub_uid=pub.uid, session=session, session_id=session_id)
+    return [(f"publication:{pub.uid}:{session}:{session_id}:{pub.attempts}", body)]
+
+
+def _labelled(pub: m.Publication, scheduler_id: str) -> tuple[str, str] | None:
+    listed = children.json_output(children.atk(["agents", "list", "--include-terminated"], session_id=scheduler_id))
     for item in reversed(listed.get("sessions", [])):
-        if item.get("label") == label(pub.kind) and item.get("status") == "running":
-            return True, json.dumps({"session_id": item.get("session_id"), "expected": None})
+        if item.get("label") == label(pub) and item.get("session_id"):
+            return str(item["session_id"]), str(item.get("status") or "")
     return None
 
 
 def stop(session_id: str, scheduler_id: str) -> Outcome:
+    """担当を止め、終了か消失を確かめてから成功を返す。  pyfltr: allow-comment"""
     target = json.dumps({"session_id": session_id})
     killed = children.atk(["agents", "kill", "--arguments", target], session_id=scheduler_id)
-    stopped = children.atk(["agents", "stop", "--arguments", target], session_id=scheduler_id)
-    return True, f"kill {children.tail(killed, 150)} / stop {children.tail(stopped, 150)}"
+    deadline = time.monotonic() + _STOP_CONFIRM_SECONDS
+    while (status := sessions.status(session_id, scheduler_id)) not in sessions.ENDED:
+        if time.monotonic() >= deadline:
+            return False, f"担当が止まっていない（{status}）: kill {children.tail(killed, 200)}"
+        time.sleep(1.0)
+    children.atk(["agents", "stop", "--arguments", target], session_id=scheduler_id)
+    return True, f"担当の終了を確かめた（{status or '消失'}）"
 
 
 def _start(pub: m.Publication, repo: config_settings.ConfiguredRepository, session: str) -> Outcome:
     children.ensure_service(session)
+    if (found := _labelled(pub, session)) is not None:
+        # 先の起動が届いていた。同じ公開の担当を二重に起こさない。  # pyfltr: allow-comment
+        return True, json.dumps({"session_id": found[0], "expected": _local_head(repo) if pub.kind == "publish" else None})
     directory = loop_store.root() / "publications" / pub.key.replace(":", "-").replace("@", "-").replace("/", "-")
     directory.mkdir(parents=True, exist_ok=True)
     contract = directory / "work-contract.md"
     contract.write_text(_contract(pub), encoding="utf-8")
     expected = _local_head(repo) if pub.kind == "publish" else None
-    arguments: dict[str, object] = {"cwd": str(repo.worktree), "label": label(pub.kind), "whole_contract_path": str(contract)}
+    arguments: dict[str, object] = {"cwd": str(repo.worktree), "label": label(pub), "whole_contract_path": str(contract)}
     if pub.kind == "reflect":
         arguments |= {"mode": "delegate", "model_type": "chores", "prompt": reflect_prompt(pub)}
     else:
@@ -97,7 +148,7 @@ def _start(pub: m.Publication, repo: config_settings.ConfiguredRepository, sessi
             "subagent_md_path": "publication",
             "extra_params": {"bump種別": "公開担当が判定", "プロジェクト固有の公開後の操作": publication_operations(pub)},
         }
-    path = directory / f"start-{int(pub.since)}-{pub.attempts}.json"
+    path = directory / f"start-{pub.uid}-{pub.attempts}.json"
     path.write_text(json.dumps(arguments, ensure_ascii=False), encoding="utf-8")
     result = children.atk(["agents", "start", "--arguments-file", str(path)], session_id=session)
     if result.returncode != 0:
@@ -134,7 +185,7 @@ def reflect_prompt(pub: m.Publication) -> str:
             "3. 失敗、警告、通常より明らかに遅い所要（目安は5分超）があれば、"
             "原因の手がかり（該当する出力の行と所要時間）を添えて"
             "`agent-toolkit:draft-wi`の手順でAWIを1件だけ起票する。正常なら起票しない。"
-            "保存の後は出力を切らずに読み、成功の行と保存先で保存を確かめ、同じ原稿を投入し直さない。",
+            "保存の後は出力を全文読み、成功の行と保存先で保存を確かめ、同じ原稿を投入し直さない。",
             "4. 反映後に稼働中のバージョン（dotfilesでは`atk serve versions`）を確かめる。",
             "最後に、実行したコマンド、所要時間、終了コード、警告の有無、起票したAWIの名前を返す。",
         )
@@ -254,48 +305,3 @@ def summarize_runs(runs: list[dict[str, Any]]) -> tuple[CiState, str]:
 
 
 ci_state: Callable[[config_settings.ConfiguredRepository, str], tuple[CiState, str]] = github_ci_state
-
-
-def ended(state: m.LoopState, cursor: int) -> tuple[list[tuple[str, m.PublicationSessionEnded]], int]:
-    """待機記録の読み位置より後の終了の行を、担当が作業中の公開の`PublicationSessionEnded`にする。  pyfltr: allow-comment"""
-    working = _working(state)
-    events: list[tuple[str, m.PublicationSessionEnded]] = []
-    latest = cursor
-    if not working:
-        return events, latest
-    for entry in children.agents_server().journal(state.scheduler_id):
-        seq = entry.get("seq")
-        if not isinstance(seq, int) or seq <= cursor:
-            continue
-        latest = max(latest, seq)
-        for key in entry.get("keys", []):
-            parts = str(key).split(":", 3)
-            if parts[0] == "end" and len(parts) == 4 and parts[1] in working:
-                body = m.PublicationSessionEnded(key=working[parts[1]], session_id=parts[1])
-                events.append((f"publication_end:{key}", body))
-    return events, latest
-
-
-def gone(state: m.LoopState) -> list[tuple[str, m.PublicationSessionEnded]]:
-    """止められたか消えた公開の担当を、終了として返す（待機記録に終了の行が残らないため）。  pyfltr: allow-comment"""
-    events = []
-    for session_id, key in _working(state).items():
-        try:
-            result = children.atk(["agents", "show", session_id], session_id=state.scheduler_id, timeout=60)
-        except OSError, subprocess.SubprocessError:
-            continue
-        if result.returncode == 0:
-            try:
-                status = children.json_output(result).get("status")
-            except ValueError:
-                continue
-            if status not in _STOPPED:
-                continue
-        elif _UNKNOWN not in result.stdout + result.stderr:
-            continue
-        events.append((f"publication_gone:{session_id}", m.PublicationSessionEnded(key=key, session_id=session_id)))
-    return events
-
-
-def _working(state: m.LoopState) -> dict[str, str]:
-    return {pub.session_id: pub.key for pub in state.publications.values() if pub.session_id and pub.phase == "working"}

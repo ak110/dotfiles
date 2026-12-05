@@ -30,7 +30,15 @@ def judging(request_id: str, **fields: typing.Any) -> m.LoopState:
         allowed_actions=machine.allowed_actions(base),
         repos=["r"],
     )
-    pending = m.PendingJudgment(judgment_id="j-1", kind="comment", subject=request_id, attempt=1, started_at=NOW, input=source)
+    pending = m.PendingJudgment(
+        judgment_id="j-1",
+        kind="comment",
+        subject=request_id,
+        attempt=1,
+        started_at=NOW,
+        input=source,
+        lanes={key: lane.ref() for key, lane in base.lanes.items()},
+    )
     return base.model_copy(update={"judgments": {"j-1": pending}})
 
 
@@ -136,7 +144,15 @@ def test_allowed_actions_follow_the_state() -> None:
 def test_lane_actions_are_offered_by_the_lane_phases() -> None:
     lanes = {
         phase.value: m.Lane(
-            lane_id=phase.value, repo="r", wis=("w.md",), phase=phase, phase_since=NOW, created_at=NOW, resume_phase=phase
+            lane_id=phase.value,
+            uid=phase.value,
+            repo="r",
+            wis=("w.md",),
+            phase=phase,
+            phase_since=NOW,
+            created_at=NOW,
+            resume_phase=phase,
+            closing="returned" if phase is m.LanePhase.CLOSING else None,
         )
         for phase in (m.LanePhase.ESCALATED, m.LanePhase.IMPLEMENTING, m.LanePhase.CLOSING)
     }
@@ -156,7 +172,8 @@ def test_lane_actions_are_offered_by_the_lane_phases() -> None:
 
 
 def _lane(phase: m.LanePhase, **fields: typing.Any) -> m.Lane:
-    return m.Lane(lane_id="lane-01", repo="r", wis=("w.md",), phase=phase, phase_since=NOW, created_at=NOW, **fields)
+    values: dict[str, typing.Any] = {"uid": "lane-01-u", **fields}
+    return m.Lane(lane_id="lane-01", repo="r", wis=("w.md",), phase=phase, phase_since=NOW, created_at=NOW, **values)
 
 
 def _finish(before: m.LoopState, kind: type, detail: str = "") -> machine.Transition:
@@ -204,7 +221,7 @@ def test_resuming_an_escalated_lane_responds_after_the_worker_starts() -> None:
 def test_lane_actions_on_a_lane_that_moved_since_the_judgment_fail_at_once() -> None:
     escalated = _lane(m.LanePhase.ESCALATED, resume_phase=m.LanePhase.IMPLEMENTING)
     before = judging("q1", lanes={"lane-01": escalated})
-    moved = before.model_copy(update={"lanes": {"lane-01": _lane(m.LanePhase.IMPLEMENTING)}})
+    moved = before.model_copy(update={"lanes": {"lane-01": _lane(m.LanePhase.IMPLEMENTING, generation=1)}})
     result = {
         "response": "再開する。",
         "actions": [

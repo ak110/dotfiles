@@ -15,6 +15,7 @@ import pydantic
 JudgmentKind = Literal["select", "accept", "comment", "escalate"]
 PublicationKind = Literal["publish", "release", "urgent_release", "reflect"]
 JUDGMENT_ID_PATTERN = r"^[a-z0-9][a-z0-9-]{0,79}$"
+LANE_NUMBERS = 99
 
 JudgmentId = Annotated[str, pydantic.Field(pattern=JUDGMENT_ID_PATTERN)]
 Text = Annotated[str, pydantic.Field(min_length=1, max_length=2000)]
@@ -195,8 +196,28 @@ WORKING_PHASES = frozenset({LanePhase.PLANNING, LanePhase.IMPLEMENTING, LanePhas
 REVIEW_PHASES = frozenset({LanePhase.PLAN_REVIEW, LanePhase.INTEGRATION_REVIEW})
 
 
+class LaneRef(_Strict):
+    """判断・作用が対象としたレーンの実体と相。番号は再利用されるので、照合はこの組で行う。  pyfltr: allow-comment"""
+
+    uid: str
+    generation: int
+
+
+class LaneResources(_Strict):
+    """`atk lane create`が作った回収対象。登録を消した後もworktreeとbranchの消失を確かめるために保つ。  pyfltr: allow-comment"""
+
+    record_path: str
+    repo_path: str
+    worktree: str
+    branch: str
+
+
+CloseOutcome = Literal["adopted", "returned", "held"]
+
+
 class Lane(_Strict):
     lane_id: str
+    uid: str = pydantic.Field(description="作成ごとに一意な不変ID。lane_idは表示と所有登録の番号で、回収後に再利用される")
     repo: str
     wis: tuple[str, ...]
     phase: LanePhase
@@ -204,14 +225,24 @@ class Lane(_Strict):
     created_at: float
     resume_phase: LanePhase | None = None
     session_id: str | None = None
-    record_path: str | None = None
+    session_ended: bool = pydantic.Field(default=False, description="担当の会話の終了を処理済みで、後任の起動を待つ")
+    resources: LaneResources | None = None
     attempts: int = 0
     last_report: LaneReport | None = None
     accepted: bool = False
     accepted_at: float | None = None
     integration_wait: float | None = None
+    approved_head: GitOid | None = pydantic.Field(default=None, description="統合の検収で承認した担当のHEAD")
+    closing: CloseOutcome | None = pydantic.Field(default=None, description="回収を始めた時の結果種別。回収の再開でも変えない")
     overdue_judged: bool = False
     generation: int = 0
+
+    @property
+    def record_path(self) -> str | None:
+        return self.resources.record_path if self.resources else None
+
+    def ref(self) -> LaneRef:
+        return LaneRef(uid=self.uid, generation=self.generation)
 
 
 class LaneLine(_Strict):
@@ -310,7 +341,18 @@ class ClosedLane(_Strict):
     lane_id: str
     repo: str
     wis: tuple[str, ...]
-    outcome: Literal["adopted", "returned", "held"]
+    outcome: CloseOutcome
+    at: float
+    created_at: float = 0
+    integration_wait: float | None = pydantic.Field(default=None, description="検収の合格から統合許可までの秒数")
+
+
+class RetainedLane(_Strict):
+    """成果を残すため資源を回収しなかったレーン。所有登録が消えるまで番号を予約する。  pyfltr: allow-comment"""
+
+    lane_id: str
+    uid: str
+    record_path: str
     at: float
     created_at: float = 0
     integration_wait: float | None = pydantic.Field(default=None, description="検収の合格から統合許可までの秒数")
@@ -320,6 +362,7 @@ class Publication(_Strict):
     """公開・リリース・反映の1件。作業は担当が行い、スケジューラーは起動と機械検収だけを行う。  pyfltr: allow-comment"""
 
     key: str = pydantic.Field(description="`<kind>:<target>`。同じ鍵の公開は同時に1件だけ")
+    uid: str = pydantic.Field(description="起動ごとの不変ID。担当のラベルと作用の照合に使い、同じ鍵の後任と取り違えない")
     kind: PublicationKind
     target: str = pydantic.Field(description="登録リポジトリの鍵（観測の通知のtarget）")
     trigger: str = pydantic.Field(description="起こした通知のid")
@@ -543,48 +586,53 @@ class PendingJudgment(_Strict):
     attempt: int
     started_at: float
     input: JudgmentInput
-    lane_generation: int | None = None
+    lane: LaneRef | None = pydantic.Field(default=None, description="subjectのレーンの判断の時点の実体と相")
+    lanes: dict[str, LaneRef] = pydantic.Field(default={}, description="COMMENTの判断の時点の全レーン（lane_id→実体と相）")
 
 
 class _Effect(_Strict):
     effect_id: str
 
 
-class AcquireLease(_Effect):
-    kind: Literal["acquire_lease"] = "acquire_lease"
+class _LaneEffect(_Effect):
+    """レーンの作用。積んだ時のレーンの実体と相に限って実行し、結果を畳み込む。  pyfltr: allow-comment"""
+
     lane_id: str
+    lane_uid: str
+    generation: int
+
+
+class AcquireLease(_LaneEffect):
+    kind: Literal["acquire_lease"] = "acquire_lease"
     wis: tuple[str, ...]
 
 
-class CreateLane(_Effect):
+class CreateLane(_LaneEffect):
     kind: Literal["create_lane"] = "create_lane"
-    lane_id: str
     repo: str
     wis: tuple[str, ...]
 
 
-class StartWorker(_Effect):
+class StartWorker(_LaneEffect):
     kind: Literal["start_worker"] = "start_worker"
-    lane_id: str
     handoff_from: str | None = None
 
 
-class SendToLane(_Effect):
+class SendToLane(_LaneEffect):
     kind: Literal["send_to_lane"] = "send_to_lane"
-    lane_id: str
     verb: Literal["実装開始", "統合許可", "レビュー指摘の対応をせよ", "続行", "報告の不足", "ユーザーからの伝言"]
     text: str
+    delivery_id: str = pydantic.Field(description="送信先が受理と共に記録する配送ID。再試行でも変えない")
+    approved_head: GitOid | None = pydantic.Field(default=None, description="統合許可の対象HEAD")
 
 
-class StopWorker(_Effect):
+class StopWorker(_LaneEffect):
     kind: Literal["stop_worker"] = "stop_worker"
-    lane_id: str
 
 
-class FinishLane(_Effect):
+class FinishLane(_LaneEffect):
     kind: Literal["finish_lane"] = "finish_lane"
-    lane_id: str
-    outcome: Literal["adopted", "returned", "held"]
+    outcome: CloseOutcome
 
 
 class StartJudgment(_Effect):
@@ -620,12 +668,7 @@ class Notify(_Effect):
 class StartPublication(_Effect):
     kind: Literal["start_publication"] = "start_publication"
     key: str
-    handoff_from: str | None = None
-
-
-class CheckPublication(_Effect):
-    kind: Literal["check_publication"] = "check_publication"
-    key: str
+    pub_uid: str
 
 
 class StopSession(_Effect):
@@ -660,13 +703,12 @@ Effect = Annotated[
     | Notify
     | ApplyActions
     | StartPublication
-    | CheckPublication
     | StopSession,
     pydantic.Field(discriminator="kind"),
 ]
 QUEUE_ACTIONS = frozenset({"set_priority", "submit_wi"})
 LANE_EFFECTS = (AcquireLease, CreateLane, StartWorker, SendToLane, StopWorker, FinishLane)
-PUBLICATION_EFFECTS = (StartPublication, CheckPublication, StopSession)
+PUBLICATION_EFFECTS = (StartPublication, StopSession)
 
 
 class RunStarted(_Strict):
@@ -697,6 +739,14 @@ class LaneReported(_Strict):
     facts: ReportFacts
 
 
+class LaneReleased(_Strict):
+    """保持したレーンの所有登録が消えた（ユーザーが回収した）。番号の予約を解く。  pyfltr: allow-comment"""
+
+    kind: Literal["lane_released"] = "lane_released"
+    lane_id: str
+    uid: str
+
+
 class LaneSessionEnded(_Strict):
     kind: Literal["lane_session"] = "lane_session"
     lane_id: str
@@ -713,10 +763,21 @@ class JudgmentFinished(_Strict):
     detail: str = ""
 
 
-class PublicationSessionEnded(_Strict):
-    kind: Literal["publication_session"] = "publication_session"
+class PublicationCheck(_Strict):
+    verdict: Literal["ok", "pending", "failed"]
+    detail: str
+    tip: str | None = None
+
+
+class PublicationObserved(_Strict):
+    """公開の担当と公開先の実物の観測。遷移は望む状態と照合して差分を1つだけ積む。  pyfltr: allow-comment"""
+
+    kind: Literal["publication_observed"] = "publication_observed"
     key: str
-    session_id: str
+    pub_uid: str
+    session: Literal["running", "ended", "absent"]
+    session_id: str | None = None
+    check: PublicationCheck | None = pydantic.Field(default=None, description="検収中の公開先の先端とCIの照合")
 
 
 class CapacityObserved(_Strict):
@@ -729,7 +790,7 @@ class CapacityObserved(_Strict):
 
 class ClockTick(_Strict):
     kind: Literal["clock"] = "clock"
-    purpose: Literal["report", "select", "overdue", "verify"]
+    purpose: Literal["report", "select", "overdue"]
     subject: str = ""
 
 
@@ -750,8 +811,9 @@ EventBody = Annotated[
     | Observed
     | RequestReceived
     | LaneReported
+    | LaneReleased
     | LaneSessionEnded
-    | PublicationSessionEnded
+    | PublicationObserved
     | CapacityObserved
     | JudgmentFinished
     | ClockTick
@@ -784,7 +846,9 @@ class LoopState(_Strict):
     escalations: dict[str, EscalationLine] = {}
     waiting_responses: dict[str, WaitingResponse] = {}
     recent_decisions: tuple[DecisionLine, ...] = ()
-    closed_lanes: tuple[ClosedLane, ...] = ()
+    closed_lanes: tuple[ClosedLane, ...] = pydantic.Field(default=(), description="報告に出す直近の履歴")
+    retained: dict[str, RetainedLane] = pydantic.Field(default={}, description="資源を残したレーン（lane_id→予約）")
+    selection_hold: str | None = pydantic.Field(default=None, description="選定を保留している理由")
     publications: dict[str, Publication] = {}
     closed_publications: tuple[ClosedPublication, ...] = ()
     conflicts_at: tuple[float, ...] = pydantic.Field(default=(), description="blocker.kindがconflictの報告の時刻（容量の窓）")
@@ -795,4 +859,5 @@ class LoopState(_Strict):
     last_select_at: float = 0
 
     def free(self) -> int:
-        return max(0, self.capacity.limit() - len(self.lanes))
+        numbers = LANE_NUMBERS - len(self.lanes.keys() | self.retained.keys())
+        return max(0, min(self.capacity.limit() - len(self.lanes), numbers))

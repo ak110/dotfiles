@@ -10,15 +10,15 @@
 
 ```python
 Effect = (
-    AcquireLease        # {lane_id, wis}。w3のリース（所有者 = scheduler_id/lane_id）
-    | CreateLane        # {lane_id, repo, wis}。atk lane create
-    | StartWorker       # {lane_id, handoff_from: str | None}。agents start（execロール、label=lane_id）
-    | SendToLane        # {lane_id, verb: "実装開始"|"統合許可"|"レビュー指摘の対応をせよ"|"続行", text}
-    | StopWorker        # {lane_id}
-    | FinishLane        # {lane_id, outcome: "adopted"|"returned"|"held"}。WIの確定、リース解放、lane delete
-    | StartPublication  # {key}。w1の便と公開・反映。作業は担当を起動して任せる（下記）
-    | CheckPublication  # {key}。公開先の先端とCIの結果で検収する
-    | StopSession       # {session_id}。検収を終えた公開の担当を止める
+    AcquireLease        # {lane, wis}。w3のリース（所有者 = scheduler_id）
+    | CreateLane        # {lane, repo, wis}。atk lane create
+    | StartWorker       # {lane, handoff_from: str | None}。agents start（execロール、label=lane_id）
+    | SendToLane        # {lane, verb, text, delivery_id, approved_head}。delivery_idで送信先が重複を受理しない
+    | StopWorker        # {lane}。担当の終了か消失を確かめて成功
+    | FinishLane        # {lane, outcome: "adopted"|"returned"|"held"}。StopWorkerの成功の後。lane deleteかWIの返却
+    | StartPublication  # {key, pub_uid}。w1の便と公開・反映。作業は担当を起動して任せる（下記）
+    | StopSession       # {session_id}。検収を終えた公開の担当を止め、終了を確かめる
+    # 公開の検収は作用でなく、周期ごとの観測PublicationObserved（担当の会話、公開先の先端とCI）との照合で行う
     | StartJudgment     # {judgment_id, kind, subject, payload}
     | WriteResponse     # {response}
     | PublishReport     # {report}
@@ -32,9 +32,16 @@ Effect = (
 担当が`update-dotfiles`を実行し、所要時間・警告・失敗を観測して、異常があればAWIを起票する。
 CLIが反映を自動で実行していた時期に、反映の不具合と遅さにエージェントが気付けなかったためである。
 
+レーンの作用の`lane`は`{lane_id, lane_uid, generation}`で、積んだ時のレーンの実体と相を表す。
+相が変わると、そのレーンの未実行の作用（後任の起動を含む）を捨てる。
+実行器と結果の取り込みは`lane_uid`と`generation`を照合し、合わない作用を実行せず結果も捨てる。
+
 実行の前に`EffectStarted`、後に`EffectFinished`を追記する。
-再起動時に終了の記録が無い作用は、`reconcile`が実物（所有登録の有無、`label`が一致する担当、リースの所有者、run-skillの実行記録）を照会して結果を決める。
-照会で決まらない作用だけを実行し直すので、同じ作用は実物の上で1回だけ起きる。
+再起動時に終了の記録が無い作用は、`reconcile`が実物（`label`が一致する担当、リースの所有者、run-skillの実行記録）を照会して結果を決める。
+それ以外の作用は実行し直し、実行し直しても同じ結果へ収束するように作る。
+送信は配送IDを送信先（agents_server）が受理した指示と共に記録し、同じIDを再受理しない。
+担当の状態（`running`など）は配送の証拠にしない。
+停止は担当の終了か消失、WIの返却はキューの状態、資源の回収は所有登録・worktree・branchの消失を確かめて成功とする。
 
 ## 1周期の手順
 
@@ -57,30 +64,33 @@ agents_serverの状態は周期を起こすきっかけで、完了の根拠に�
 | --- | --- | --- | --- | --- |
 | （レーン無し） | 選定の結果 | 空き容量の範囲 | LAUNCHING | AcquireLease、CreateLane、StartWorkerを1つずつ成功で次へ |
 | LAUNCHING | StartWorkerの成功 | なし | PLANNING | なし |
-| LAUNCHING | 作用の失敗 | attempts < 2 | LAUNCHING | 失敗した作用を再実行 |
-| LAUNCHING | 作用の失敗 | attempts >= 2 | ESCALATED | StartJudgment(ESCALATE) |
+| 任意 | レーンの作用の失敗 | attempts < 2 | 同じ相 | 同じ作用を再実行（送信は同じ配送ID） |
+| 任意 | レーンの作用の失敗 | attempts >= 2 | ESCALATED（resume_phaseは元の相） | StartJudgment(ESCALATE) |
 | PLANNING | 報告 plan_ready | なし | PLAN_REVIEW | StartJudgment(ACCEPT) |
 | PLAN_REVIEW | 判断 accept | なし | IMPLEMENTING | SendToLane(実装開始) |
 | PLAN_REVIEW | 判断 revise | なし | PLANNING | SendToLane(判断の本文) |
-| 審査の相 | 判断 abandon | なし | CLOSING | StopWorker、FinishLane(returned) |
+| 審査の相 | 判断 abandon | なし | CLOSING（closing=returned） | StopWorker |
 | 審査の相 | 判断 escalate | なし | ESCALATED | PublishReport(escalation)、Notify |
 | IMPLEMENTING | 報告 integration_ready | 機械検査に合格 | INTEGRATION_REVIEW | StartJudgment(ACCEPT) |
 | IMPLEMENTING | 報告 integration_ready | 機械検査に不合格 | IMPLEMENTING | SendToLane(不足の定型文) |
-| INTEGRATION_REVIEW | 判断 accept | `mode`が`running`で同じ統合先にINTEGRATINGが無い | INTEGRATING | SendToLane(統合許可) |
+| INTEGRATION_REVIEW | 判断 accept | `mode`が`running`で同じ統合先にINTEGRATINGが無い | INTEGRATING | SendToLane(統合許可、承認HEAD) |
 | INTEGRATION_REVIEW | 判断 accept | 統合先が使用中 | INTEGRATION_REVIEW（accepted） | なし。統合先が空いた周期で統合許可を送る |
 | INTEGRATION_REVIEW | 判断 revise | なし | IMPLEMENTING | SendToLane(レビュー指摘の対応をせよ) |
-| INTEGRATING | 報告 integrated | 統合先がintegrated_headを含む | CLOSING | StopWorker、FinishLane(adopted) |
-| CLOSING | FinishLaneの成功 | なし | （状態から外し`closed_lanes`へ記録） | なし |
+| INTEGRATING | 報告 integrated | headが承認HEADと異なる | ESCALATED | StartJudgment(ESCALATE) |
+| INTEGRATING | 報告 integrated | 統合先がintegrated_headを含む | CLOSING（closing=adopted） | StopWorker |
+| CLOSING | StopWorkerの成功 | なし | CLOSING | FinishLane(closing) |
+| CLOSING | FinishLaneの成功 | なし | （状態から外し`closed_lanes`へ記録。adopted以外は`retained`で番号を予約） | なし |
 | 担当が働く相 | 報告 blocked | なし | ESCALATED | StartJudgment(ESCALATE) |
-| 担当が働く相 | セッション終了で新しい報告が無い | attempts < 2 | 同じ相 | SendToLane(続行)。terminalならStartWorker(handoff_from) |
+| 担当が働く相 | セッション終了で新しい報告が無い | attempts < 2、後任の起動待ちでない | 同じ相 | SendToLane(続行)。terminalなら後任の起動待ちにしてStartWorker(handoff_from) |
 | 担当が働く相 | 同上 | attempts >= 2 | ESCALATED | StartJudgment(ESCALATE) |
 | 担当が働く相 | 相の滞留が上限を超えた | 1相につき1回 | 同じ相 | StartJudgment(ESCALATE) |
-| ESCALATED | 判断 retry、またはコメントの操作ResumeLane | なし | resume_phase | 相に応じた作用 |
+| ESCALATED | 判断 retry、またはコメントの操作ResumeLane | なし | resume_phase | 相に応じた作用（CLOSINGはStopWorkerから回収だけを再開） |
 
 審査の相はPLAN_REVIEWとINTEGRATION_REVIEW、担当が働く相はPLANNING・IMPLEMENTING・INTEGRATINGである。
-レーンを対象にした判断（ACCEPT・ESCALATE）は、起動した時のレーンの相の世代（`generation`）に結び付く。
+レーンを対象にした判断（ACCEPT・ESCALATE）は、起動した時のレーンの不変ID（`uid`）と相の世代（`generation`）に結び付く。
 相が変わると世代が進み、前の世代の判断は失効して`recent_decisions`に`stale`として残る。
-結果の取り込みでも世代を照合し、前の相への判断がレーンを動かすことはない。
+結果の取り込みでも`uid`と世代を照合し、前の相への判断や、同じ番号の別のレーンへの判断がレーンを動かすことはない。
+COMMENTの判断は起動した時の全レーンの`uid`と世代を持ち、打ち切りは`uid`、再開は`uid`と世代が一致する時だけ適用する。
 機械検査は、報告の`head`がブランチの先端と一致すること、`review.verdict`が`pass`で`review.head`が`head`と一致すること、`verification.passed`が真であることを確かめる。
 相の滞留の上限は、QCDの窓で観測した同じ相の所要の90パーセンタイルの2倍（観測が無い間は3時間）とする。
 担当がturnを終えずに報告だけを書いた場合も、報告ファイルの作成で相が進み、StopWorkerで止める。

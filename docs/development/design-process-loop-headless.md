@@ -126,18 +126,22 @@ class LanePhase(StrEnum):
 
 @dataclass(frozen=True)
 class Lane:
-    lane_id: str
+    lane_id: str                    # 表示と所有登録の番号。回収後に再利用する
+    uid: str                        # 作成ごとに一意な不変ID。判断・作用・冪等キーの照合に使う
     repo: str
     wis: tuple[str, ...]
     phase: LanePhase
     phase_since: float
     resume_phase: LanePhase | None  # ESCALATEDから戻る先
     session_id: str | None
-    record_path: str | None         # atk lane createの所有登録
+    session_ended: bool             # 担当の終了を処理済みで後任の起動を待つ。同じ終了の2回目を数えない
+    resources: LaneResources | None # atk lane createの所有登録・worktree・branch。登録を消した後の照合に使う
     attempts: int                   # 同じ相での担当の起動し直しの回数
     last_report: LaneReport | None
     accepted: bool                  # INTEGRATION_REVIEWで検収に合格し統合枠を待つ
-    generation: int                 # 相に入るたびに1増える。レーンへの判断はこの値に結び付き、相が進むと失効する
+    approved_head: str | None       # 統合の検収で承認したHEAD。統合許可に添え、integratedの報告と照合する
+    closing: Outcome | None         # 回収を始めた時の結果種別。回収の再開でも変えない
+    generation: int                 # 相に入るたびに1増える。レーンへの判断と作用はuidとこの値に結び付き、相が進むと失効する
 
 @dataclass(frozen=True)
 class LoopState:
@@ -147,11 +151,12 @@ class LoopState:
     selection_paused: bool
     last_seq: int
     lanes: Mapping[str, Lane]
-    judgments: Mapping[str, PendingJudgment]   # {judgment_id, kind, subject, attempt, started_at, lane_generation}
+    judgments: Mapping[str, PendingJudgment]   # {judgment_id, kind, subject, attempt, started_at, lane, lanes}
     requests: Mapping[str, Request]            # 処置を返していない要求
     publications: Mapping[str, PublicationState]  # リポジトリごとの公開の相
     capacity: Capacity
     launched_merges: tuple[str, ...]           # レーンを作ったマージ用AWI。キューから消えたら外す
+    retained: Mapping[str, RetainedLane]       # 資源を残したレーン。所有登録が消えるまで番号を予約する
     inflight: Mapping[str, Effect]             # 開始して終了を記録していない作用
     last_report_at: float
 ```

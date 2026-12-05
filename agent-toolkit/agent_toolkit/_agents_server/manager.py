@@ -132,6 +132,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         contract_changes: Mapping[str, str] | None = None,
         supplement: str | None = None,
         new_assignment: bool = False,
+        delivery_id: str | None = None,
     ) -> dict[str, Any]:
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
             raise ActionableError(
@@ -150,7 +151,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         try:
             async with asyncio.timeout(float(timeout)):
                 return await self._send_message_response(
-                    session_id, prompt, instruction, extra_params, contract_changes, supplement, new_assignment
+                    session_id, prompt, instruction, extra_params, contract_changes, supplement, new_assignment, delivery_id
                 )
         except TimeoutError as exc:
             if (reply := _REPLY_AT_TIMEOUT.get()) is not None and reply["delivery"] != "reply_ambiguous":
@@ -200,6 +201,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         contract_changes: Mapping[str, str] | None,
         supplement: str | None,
         new_assignment: bool,
+        delivery_id: str | None = None,
     ) -> dict[str, Any]:
         await self._drain_diagnostics()
         pending = self._pending_resumes.get(session_id)
@@ -223,6 +225,12 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             supplement=supplement,
             cwd=current.cwd if current is not None else "",
         )
+        if delivery_id is not None:
+            # 配送IDは受理した指示の本文として記録し、再起動後も同じ記録で再送を見分ける。  # pyfltr: allow-comment
+            marker = f"配送ID: {delivery_id}"
+            if current is not None and any(followup.endswith(f"\n{marker}") for followup in current.followup_prompts):
+                return {"delivery": "reply_duplicate", "label": current.label}
+            prompt = f"{prompt}\n\n{marker}"
         if current is not None and pending is None:
             handoff = await self._continuation_handoff_reason(current, new_assignment=new_assignment)
             if handoff is not None:

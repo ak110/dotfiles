@@ -138,10 +138,16 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
 - レーンの作用は既存の公開CLIを子プロセスで呼ぶ（`_atk/loop/lanes.py`）。
   AcquireLeaseは`atk wi start-processing`、CreateLaneはレーンごとの選定YAMLを書いて`atk lane create`を呼ぶ。
   StartWorkerは`atk agents start`（役割`exec`）、SendToLaneは`atk agents send-message`（`実装開始`と`統合許可`は定型の指示、他は本文）、StopWorkerは`atk agents kill`と`stop`である。
+  SendToLaneは`delivery`が`reply_started`・`steered`・`reply_duplicate`の時だけ成功とし、`reply_failed`などの未配送を成功にしない。
+  StopWorkerは`kill`の後に`atk agents show`で終了（`completed`・`interrupted`・`failed`）か消失を確かめてから成功とし、その後にFinishLaneを積む。
   agents_serverが動いていなければ、StartWorkerの前に起動する。
 - FinishLaneは、adoptedでは`atk lane delete --lane`で資源を回収する（WIの採用は担当の`atk lane integrate`が済ませている）。
+  所有登録が既に無い時は`lane delete`を呼ばず、作成時に記録したworktreeとbranchの消失を確かめて成功とする（登録を消した直後に止まった再実行）。
   returnedとheldでは`atk wi return-to-inbox`でWIを戻し、成果を残すため作業ツリーとbranchを保持する。
-  保持した番号は、新しいレーンの番号（空いている最小の番号）に使わない。
+  成否は終了コードではなく、キューで対象WIが処理中でないことで決める。
+  保持したレーンは`retained`に入り、所有登録が消えるまで（ユーザーが`atk lane delete`で回収するまで）番号を予約する。
+  表示用の履歴`closed_lanes`（直近50件）とは別に持つ。
+  番号（lane-01〜99）が尽きたら選定を保留し、理由を進捗報告の見出しに出す。
 - 担当への`atk lane report`の指示は、S7で役割文書`exec`へ移すまで、起動の入力`固有指示`で渡す。
   指示は、区切りごとの報告、plan_readyの後は`実装開始`、integration_readyの後は`統合許可`まで進まないこと、報告の後にturnを終えることである。
 - WIのリースの延長は作用にせず、観測（60秒ごと）が`lease.reconcile`をスケジューラーの会話IDで呼んで行う。
@@ -163,19 +169,24 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
   ESCALATEDへ移る時は、判断の結果を待たずにescalationの報告と通知を出す。
 - 統合の相で担当を起動し直したら、統合許可を送り直す。
   許可はレーンの相に属し、後任の担当は前任が受けた許可を受けていないためである。
-  相が変わった時は、前の相へ積んだまま実行していない送信を捨てる。
+  相が変わった時は、前の相へ積んだまま実行していない作用を捨てる。
+  統合許可には統合の検収で承認したHEADを添え、担当はそれを`atk lane integrate --reviewed-head`に渡す。
+  integratedの報告の`head`が承認HEADと異なればESCALATEDにする。
+- 担当の終了は待機記録と`agents show`の両方から届きうる。
+  terminalな終了を処理したら後任の起動待ち（`session_ended`）にし、同じ担当の2回目の終了を数えない。
 - 判断の起動と回収はS3の`judgment_runs.py`をSELECT・ACCEPT・ESCALATEにも使う。
   ACCEPTは`--target-repo`にレーンの作業ツリーを渡す。
   スケジューラーが強制終了されても判断の子は続き、再起動後に`launch.json`から引き継いで回収する。
 - 判断が失効した時（相が進んだ時）は、作用`StopJudgment`で子を止める。
   結果を取り込む時の世代の照合で失効した判断は、子が終わっているので止めない。
-- 再起動時の照会: StartJudgmentは`launch.json`の有無、AcquireLeaseはキューのリースの所有者、StartWorkerは`atk agents list`のラベル、SendToLaneは担当のturnが動いているかで決める。
-  決まらない作用（CreateLane、StopWorker、FinishLaneと、照会できなかった送信）は実行し直す。
-  照会できなかった送信の実行し直しは、同じ指示を2回届けうる（未解決）。
+- 再起動時の照会: StartJudgmentは`launch.json`の有無、AcquireLeaseはキューのリースの所有者、StartWorkerは`atk agents list`のラベルで決める。
+  他の作用（CreateLane、SendToLane、StopWorker、FinishLane）は実行し直し、実物の照合で同じ結果へ収束させる。
+  SendToLaneは作用ごとの配送ID（`<lane uid>-<作用ID>`、再試行でも同じ）を`send_message`の`delivery_id`で渡す。
+  agents_serverは配送IDを受理した指示の本文の末尾に記録し（`followup_prompts`として登録簿に残る）、同じIDの再送を配送せず`reply_duplicate`を返す。
 - ACCEPTの`diff_stat`は、起動の作用の実行時に所有登録の開始HEADから報告の`head`までの`git diff --stat`で埋める。
 - コメントの操作に、S3で外したレーンの打ち切り（`abandon_lane`）・再開（`resume_lane`）と選定の再開（`resume_selection`）を戻した。
   判断へは状態で実行できる時だけ渡す（打ち切りは回収中でないレーン、再開はエスカレーション中で戻る相のあるレーン、選定の再開は選定を止めている時）。
-  適用時にレーンの相を確かめ直し、合わなければその操作を失敗として処置に書く。
+  適用時に、判断の時点に記録したレーンの`uid`（打ち切り）または`uid`と世代（再開）を照合し、合わなければ古い判断としてその操作を失敗にする。
   レーンの操作を含む処置は、待つ作用（打ち切りは`FinishLane`、再開は`StartWorker`）が成功するまで`waiting_responses`に保ち、レーンが止まったら失敗として書く。
   検収の相へ戻す再開は、作用を待たずに検収の判断を起こした時点で成功とする。
   `pause_lane`と`message_lane`はS5で渡すようにした（[S5で決めたこと](#s5で決めたこと)）。
@@ -188,14 +199,19 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
 
 S5（2026年12月5日）で実装した公開と、S4の残りの差分を記す。
 
-- 公開の作用は`StartPublication`・`CheckPublication`・`StopSession`で、状態は`publications`（鍵は`<種類>:<登録の鍵>`）に持つ（`_atk/loop/publication_rules.py`と`publications.py`）。
+- 公開は照合型で書く。
+  状態は`publications`（鍵は`<種類>:<登録の鍵>`、起動ごとの不変ID`uid`）に持ち、周期ごとに実物を観測した`PublicationObserved`（担当の会話の有無と、検収中なら公開先の先端とCIの結果）を望む状態と照合して差分を1つだけ積む（`_atk/loop/publication_rules.py`と`publications.py`）。
+  作用は`StartPublication`と`StopSession`だけで、失敗した作用を積み直さない。
+  起動に失敗した時は、次の観測で`uid`を含むラベルの担当がいないことを確かめてから起こし直し（2回まで）、ラベルの担当が見つかればそれを引き継ぐ。
+  作用の結果と観測は`uid`が今の公開と一致する時だけ適用し、同じ鍵の前任の結果を後任へ当てない。
+  `StopSession`は終了か消失を確かめてから成功とする。
   観測の通知に始める公開の種類（`action`）を持たせ、期限に達した`publish`と、`release_check`の便・緊急便で始める。
   便と緊急便は同じ鍵で、重ねて起こさない。
   中断の要求中（`draining`）は新しい公開を始めず、動いている公開と反映が終わるまで止まらない。
 - 公開とリリースの担当は役割`publication`で起動し、利用環境への反映はさせない。
-  担当の会話の終了で検収に移り、担当の申告は読まない。
+  担当の会話の終了（または消失）の観測で検収に移り、担当の申告は読まない。
   検収は`git fetch`の後の公開先の先端が起動時の統合先の先端を含むこと（リリースでは便の締切より前の未反映が無いこと、緊急便ではurgentのWIが反映済みであること）と、その先端のCIの結果（`gh api`でGitHub Actionsのrunを読む）で決める。
-  CIが実行中なら2分ごとに見直し、60分で決まらなければ失敗とする。
+  CIが実行中なら2分ごとに観測し直し、60分で決まらなければ失敗とする。
   GitHub以外の公開先ではCIを照会できないので、公開先の到達だけで合格にし、その旨を記録に残す。
 - 検収に落ちた公開と、2回起動できなかった公開はESCALATEの判断へ渡す（入力の`problem.publication`）。
   retryは同じ公開をやり直し、abandon_laneは同じ通知では起こし直さない。
@@ -224,7 +240,8 @@ S5（2026年12月5日）で実装した公開と、S4の残りの差分を記す
 ## 検証の方法
 
 単体試験は`machine.step`の遷移表をそのまま表にした試験とし、入力のイベントに対する次の相と作用の種類を確かめる。
-外部をモックした試験は書かず、外部に触れる部分は通し試験で確かめる。
+外部に触れる部分は通し試験で確かめる。
+外部作用の非0と、作用の成功と記録の間の停止は、通し試験では時機を選べないため、外部CLIの応答を差し替えて実行器と再起動の経路に注入する（`lane_effects_test.py`）。
 
 通し試験は実プロセスで行う。
 

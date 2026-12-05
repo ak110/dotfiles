@@ -131,7 +131,7 @@ class _Runner:
                     print("中断の要求により停止した", flush=True)
                     return 0
                 if self._version_changed():
-                    print(f"配布物の版が{self.version}から{self.restart_to}へ変わったため起動し直す", flush=True)
+                    print(f"配布物のバージョンが{self.version}から{self.restart_to}へ変わったため起動し直す", flush=True)
                     return 0
                 self._wait()
         finally:
@@ -144,6 +144,8 @@ class _Runner:
             self.store.record(f"request:{request.request_id}", m.RequestReceived(request=request), at=now)
             path.replace(self.store.accepted / path.name)
         self._lanes(now)
+        for key, body in publications.observe(self.store.state, now):
+            self.store.record(key, body, at=now)
         for finished in judgment_runs.finished(self.store.state, now):
             self.store.record(f"judgment:{finished.judgment_id}", finished, at=now)
         observed = None
@@ -171,17 +173,19 @@ class _Runner:
         state = self.store.state
         cursor = sessions.read_cursor(self.cursor_path)
         ends, latest = sessions.ended(state, cursor)
-        published, published_latest = publications.ended(state, cursor)
-        latest = max(latest, published_latest)
         for lane in state.lanes.values():
             for key, body in self._reports(lane):
                 self.store.record(key, body, at=now)
-        for key, body in [*ends, *published]:
+        for key, body in ends:
             self.store.record(key, body, at=now)
         if now - self.sessions_checked_at >= CYCLE_SECONDS:
             # 待機の子が終わった時と観測の周期ごとに、会話ごと消えた担当を探す。  # pyfltr: allow-comment
-            for key, body in [*sessions.gone(self.store.state, now), *publications.gone(self.store.state)]:
+            for key, body in sessions.gone(self.store.state, now):
                 self.store.record(key, body, at=now)
+            # 資源を残したレーンの番号は、ユーザーが所有登録を回収したら空ける。  # pyfltr: allow-comment
+            for kept in list(self.store.state.retained.values()):
+                if not pathlib.Path(kept.record_path).exists():
+                    self.store.record(f"released:{kept.uid}", m.LaneReleased(lane_id=kept.lane_id, uid=kept.uid), at=now)
             self.sessions_checked_at = now
         if latest != cursor:
             atomic_write(self.cursor_path, json.dumps({"seq": latest}))
@@ -230,7 +234,7 @@ class _Runner:
         )
 
     def _version_changed(self) -> bool:
-        """配布物の版が変わり、終了を記録していない作用が無ければ起動し直す。  pyfltr: allow-comment"""
+        """配布物のバージョンが変わり、終了を記録していない作用が無ければ起動し直す。  pyfltr: allow-comment"""
         try:
             current = plugin_version(pathlib.Path(__file__).resolve().parents[3])
         except OSError, ValueError, KeyError:

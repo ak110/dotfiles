@@ -75,6 +75,8 @@ def _headline(state: m.LoopState, counts: m.Counts) -> str:
         parts.append(f"判断待ち{len(state.escalations)}件")
     if counts.overdue:
         parts.append(f"滞留{counts.overdue}本")
+    if state.selection_hold:
+        parts.append(f"選定を保留（{state.selection_hold}）")
     tail = {"draining": "（中断の要求中）", "stopped": "（停止）"}.get(state.mode, "")
     if state.mode == "running" and state.selection_paused:
         tail = "（選定は停止中）"

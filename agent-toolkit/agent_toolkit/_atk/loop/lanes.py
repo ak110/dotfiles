@@ -11,18 +11,22 @@ import json
 import pathlib
 import shutil
 import subprocess
+import time
 from typing import Any
 
 import yaml
 
-from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.loop import children
+from agent_toolkit._atk import config_settings, lane_records
+from agent_toolkit._atk.loop import children, observe, sessions
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._git import command as git_command
 
 Outcome = tuple[bool, str]
 _DIRECT_VERBS = ("実装開始", "統合許可")
+# 送信先が受理した（またはその配送IDを受理済みと答えた）配送の種類。これ以外は未配送として再試行する。  # pyfltr: allow-comment
+_DELIVERED = frozenset({"reply_started", "steered", "reply_duplicate"})
+_STOP_CONFIRM_SECONDS = 30.0
 
 
 def lane_directory(lane_id: str) -> pathlib.Path:
@@ -57,6 +61,8 @@ def execute(effect: m.Effect, state: m.LoopState) -> Outcome:
     lane = state.lanes.get(getattr(effect, "lane_id", ""))
     if lane is None:
         return False, "レーンが状態に無い"
+    if not isinstance(effect, m.LANE_EFFECTS) or (effect.lane_uid, effect.generation) != (lane.uid, lane.generation):
+        return False, "積んだ後にレーンが回収されたか相が変わったため実行しない"
     session = state.scheduler_id
     try:
         if isinstance(effect, m.AcquireLease):
@@ -76,21 +82,18 @@ def execute(effect: m.Effect, state: m.LoopState) -> Outcome:
     return False, f"レーンの作用ではない: {effect.kind}"
 
 
-def reconcile(effect: m.Effect, state: m.LoopState) -> Outcome | None:
-    """途中で止まった作用の結果を実物から決める。決まらなければNoneで実行し直させる。  pyfltr: allow-comment"""
-    lane = state.lanes.get(getattr(effect, "lane_id", ""))
+def reconcile(effect: m.StartWorker, state: m.LoopState) -> Outcome | None:
+    """途中で止まった担当の起動の結果を実物から決める。決まらなければNoneで実行し直させる。  pyfltr: allow-comment
+
+    送信・停止・片付けは実行し直しても同じ結果に収束する（送信は配送IDで送信先が重複を受理しない）ので照会しない。
+    """
+    lane = state.lanes.get(effect.lane_id)
     if lane is None:
         return False, "レーンが状態に無い"
     try:
-        if isinstance(effect, m.StartWorker):
-            return _started_worker(lane, effect, state.scheduler_id)
-        if isinstance(effect, m.SendToLane) and lane.session_id:
-            shown = children.json_output(children.atk(["agents", "show", lane.session_id], session_id=state.scheduler_id))
-            if shown.get("status") == "running":
-                return True, "送信の途中で止まったが、担当のturnが動いているため配送済みとみなす"
+        return _started_worker(lane, effect, state.scheduler_id)
     except OSError, ValueError, subprocess.SubprocessError:
         return None
-    return None
 
 
 def _result(result: subprocess.CompletedProcess[str]) -> Outcome:
@@ -114,7 +117,14 @@ def _create(lane: m.Lane, session: str) -> Outcome:
     result = children.atk([*args, "--selection-file", str(selection), "--session-id", session], session_id=session)
     if result.returncode != 0:
         return False, children.tail(result)
-    return True, str(children.json_output(result)["record_path"])
+    record = children.json_output(result)
+    resources = m.LaneResources(
+        record_path=str(record["record_path"]),
+        repo_path=str(target.worktree),
+        worktree=str(record["worktree"]),
+        branch=str(record["branch"]),
+    )
+    return True, resources.model_dump_json()
 
 
 def _current_branch(worktree: pathlib.Path) -> str:
@@ -176,32 +186,79 @@ def _started_worker(lane: m.Lane, effect: m.StartWorker, session: str) -> Outcom
 
 
 def _send(lane: m.Lane, effect: m.SendToLane, session: str) -> Outcome:
-    if lane.session_id is None:
-        return False, "担当がまだ起動していない"
-    arguments: dict[str, Any] = {"session_id": lane.session_id}
+    if lane.session_id is None or lane.session_ended:
+        return False, "担当がいない（起動前か後任の起動待ち）"
+    arguments: dict[str, Any] = {"session_id": lane.session_id, "delivery_id": effect.delivery_id}
     if effect.verb in _DIRECT_VERBS:
         arguments["instruction"] = effect.verb
+        if effect.approved_head:
+            arguments["supplement"] = (
+                f"承認HEAD: {effect.approved_head}。`atk lane integrate`の--reviewed-headにこのHEADを渡し、これ以外を統合しない"
+            )
     else:
         arguments["prompt"] = f"{effect.verb}: {effect.text}"
-    return _result(
-        children.atk(["agents", "send-message", "--arguments", json.dumps(arguments, ensure_ascii=False)], session_id=session)
+    result = children.atk(
+        ["agents", "send-message", "--arguments", json.dumps(arguments, ensure_ascii=False)], session_id=session
     )
+    if result.returncode != 0:
+        return False, children.tail(result)
+    delivery = children.json_output(result).get("delivery")
+    if delivery not in _DELIVERED:
+        return False, f"未配送（delivery={delivery}）: {children.tail(result, 300)}"
+    return True, f"配送した（{delivery}、配送ID {effect.delivery_id}）"
 
 
 def _stop(lane: m.Lane, session: str) -> Outcome:
+    """担当を止め、終了か消失を確かめてから成功を返す。  pyfltr: allow-comment"""
     if lane.session_id is None:
         return True, "担当がいない"
     target = json.dumps({"session_id": lane.session_id})
     killed = children.atk(["agents", "kill", "--arguments", target], session_id=session)
-    stopped = children.atk(["agents", "stop", "--arguments", target], session_id=session)
-    return True, f"kill {children.tail(killed, 150)} / stop {children.tail(stopped, 150)}"
+    deadline = time.monotonic() + _STOP_CONFIRM_SECONDS
+    while (status := sessions.status(lane.session_id, session)) not in sessions.ENDED:
+        if time.monotonic() >= deadline:
+            return False, f"担当が止まっていない（{status}）: kill {children.tail(killed, 200)}"
+        time.sleep(1.0)
+    # 終了済みの会話の破棄は一覧の整理で、失敗しても担当は動かない。  # pyfltr: allow-comment
+    children.atk(["agents", "stop", "--arguments", target], session_id=session)
+    return True, f"担当の終了を確かめた（{status or '消失'}）"
 
 
 def _finish(lane: m.Lane, effect: m.FinishLane, session: str) -> Outcome:
     if effect.outcome == "adopted":
-        return _result(children.atk(["lane", "delete", "--session-id", session, "--lane", lane.lane_id], session_id=session))
+        return _delete(lane, session)
     returned = children.atk(["wi", "return-to-inbox", *lane.wis], session_id=session)
-    return True, f"WIをinboxへ戻した（{children.tail(returned, 200)}）。成果を残すため作業ツリーとbranchは保持する"
+    # 終了コードではなくキューの実物で決める。再実行で既にinboxへ戻っていても成功に収束する。  # pyfltr: allow-comment
+    queue = observe.read_queue()
+    rows = {row.file: row for row in queue.rows}
+    held = sorted(name for name in lane.wis if (row := rows.get(name)) is not None and row.state == "processing")
+    missing = sorted(set(lane.wis) - rows.keys())
+    if held or missing:
+        problems = "、".join(queue.problems)[:200]
+        detail = f"処理中: {held}、キューに無い: {missing}、{problems}"
+        return False, f"WIを受付へ戻したと確かめられない（{detail}）: {children.tail(returned, 200)}"
+    return True, "WIをinboxへ戻した。成果を残すため作業ツリーとbranchは保持する"
+
+
+def _delete(lane: m.Lane, session: str) -> Outcome:
+    """所有登録・worktree・branchを回収する。登録を消した後に止まった再実行も成功に収束する。  pyfltr: allow-comment"""
+    resources = lane.resources
+    if resources is None:
+        return False, "回収の対象（所有登録）が記録に無い"
+    deleted = ""
+    if pathlib.Path(resources.record_path).exists():
+        result = children.atk(["lane", "delete", "--session-id", session, "--lane", lane.lane_id], session_id=session)
+        if result.returncode != 0:
+            return False, children.tail(result)
+        deleted = "所有登録を消し、"
+    repo = pathlib.Path(resources.repo_path)
+    left = [
+        *([f"worktree {resources.worktree}"] if resources.worktree in lane_records.worktrees(repo) else []),
+        *([f"branch {resources.branch}"] if resources.branch in lane_records.branches(repo) else []),
+    ]
+    if left:
+        return False, f"所有登録は無いが資源が残る: {'、'.join(left)}"
+    return True, f"{deleted}worktreeとbranchの消失を確かめた"
 
 
 def _contract(lane: m.Lane) -> str:
@@ -230,7 +287,7 @@ def instruction(lane_id: str, record_path: str) -> str:
         "計画作成完了・計画なし準備完了・計画検査完了はphase=plan_ready（plan_filesに計画の絶対パス）、"
         "統合準備完了はphase=integration_ready（headはレーンのbranchの先端、reviewは実行レビューの合否・記録・対象HEAD、"
         "verificationは変更範囲の検証のコマンド・合否・記録）。"
-        "統合は`atk lane integrate`で行い（手作業のmergeやpushをしない）、"
+        "統合は`atk lane integrate`で、統合許可に添えた承認HEADを--reviewed-headに渡して行い（手作業のmergeやpushをしない）、"
         "完了したらphase=integrated（integrated_headは統合後の統合先branchの先端）、"
         "続行できない時はphase=blocked（blockerに種類と内容）とする。"
         "plan_readyの後は`実装開始`を、integration_readyの後は`統合許可`を受けるまで次の工程へ進まない（レーンの数に依らない）。"

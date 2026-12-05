@@ -108,6 +108,7 @@ async def test_tool_input_schema_is_unchanged_by_error_wrapping() -> None:
         "message",
         "supplement",
         "new_assignment",
+        "delivery_id",
     }
     assert tools["send_message"].input_schema["required"] == ["session_id"]
     assert "reply_failed" in (tools["send_message"].description or "")

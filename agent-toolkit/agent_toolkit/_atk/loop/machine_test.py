@@ -22,8 +22,14 @@ def lane(phase: P, lane_id: str = "lane-01", **fields: typing.Any) -> m.Lane:
         "phase_since": NOW - 60,
         "created_at": NOW - 600,
         "session_id": "s-1",
+        "uid": f"{lane_id}-u",
+        "approved_head": HEAD,
     }
     return m.Lane(lane_id=lane_id, phase=phase, **{**values, **fields})
+
+
+T: dict[str, typing.Any] = {"lane_id": "lane-01", "lane_uid": "lane-01-u", "generation": 0}
+RESOURCES = m.LaneResources(record_path="/lanes/lane-01.json", repo_path="/r", worktree="/wt/lane-01", branch="b")
 
 
 def state(*lanes: m.Lane, **fields: typing.Any) -> m.LoopState:
@@ -81,7 +87,16 @@ def with_judgment(base: m.LoopState, kind: typing.Any, subject: str = "lane-01",
             allowed_actions=["pause_lane"],
         ),
     }[kind]()
-    pending = m.PendingJudgment(judgment_id="j-1", kind=kind, subject=subject, attempt=attempt, started_at=NOW, input=source)
+    target = base.lanes.get(subject) if kind != "comment" else None
+    pending = m.PendingJudgment(
+        judgment_id="j-1",
+        kind=kind,
+        subject=subject,
+        attempt=attempt,
+        started_at=NOW,
+        input=source,
+        lane=target.ref() if target else None,
+    )
     return base.model_copy(update={"judgments": {"j-1": pending}})
 
 
@@ -120,35 +135,35 @@ def row(name: str, *, ready: bool = True, merge_branch: str | None = None) -> m.
 LANE_TABLE = [
     (
         "リースの取得に成功すると所有登録を作る",
-        with_effect(state(lane(P.LAUNCHING)), m.AcquireLease(effect_id="e-1", lane_id="lane-01", wis=("w.md",))),
+        with_effect(state(lane(P.LAUNCHING)), m.AcquireLease(effect_id="e-1", wis=("w.md",), **T)),
         finished(),
         P.LAUNCHING,
         ["create_lane"],
     ),
     (
         "所有登録を作ると担当を起動する",
-        with_effect(state(lane(P.LAUNCHING)), m.CreateLane(effect_id="e-1", lane_id="lane-01", repo="r", wis=("w.md",))),
-        finished(detail="/lanes/lane-01.json"),
+        with_effect(state(lane(P.LAUNCHING)), m.CreateLane(effect_id="e-1", repo="r", wis=("w.md",), **T)),
+        finished(detail=RESOURCES.model_dump_json()),
         P.LAUNCHING,
         ["start_worker"],
     ),
     (
         "担当が起動すると計画の相へ進む",
-        with_effect(state(lane(P.LAUNCHING, session_id=None)), m.StartWorker(effect_id="e-1", lane_id="lane-01")),
+        with_effect(state(lane(P.LAUNCHING, session_id=None)), m.StartWorker(effect_id="e-1", **T)),
         finished(detail="s-9"),
         P.PLANNING,
         [],
     ),
     (
         "起動の作用の失敗は2回まで同じ作用をやり直す",
-        with_effect(state(lane(P.LAUNCHING, attempts=1)), m.StartWorker(effect_id="e-1", lane_id="lane-01")),
+        with_effect(state(lane(P.LAUNCHING, attempts=1)), m.StartWorker(effect_id="e-1", **T)),
         finished(ok=False),
         P.LAUNCHING,
         ["start_worker"],
     ),
     (
         "起動の作用の3回目の失敗はエスカレーションの判断を起こす",
-        with_effect(state(lane(P.LAUNCHING, attempts=2)), m.StartWorker(effect_id="e-1", lane_id="lane-01")),
+        with_effect(state(lane(P.LAUNCHING, attempts=2)), m.StartWorker(effect_id="e-1", **T)),
         finished(ok=False),
         P.ESCALATED,
         ["start_judgment", "publish_report", "notify"],
@@ -173,7 +188,7 @@ LANE_TABLE = [
         with_judgment(state(lane(P.INTEGRATION_REVIEW)), "accept"),
         judged(ABANDON),
         P.CLOSING,
-        ["stop_worker", "finish_lane"],
+        ["stop_worker"],
     ),
     (
         "審査の相のescalateで判断待ちの報告と通知を出す",
@@ -229,7 +244,7 @@ LANE_TABLE = [
         state(lane(P.INTEGRATING)),
         reported("integrated", contained=True, integrated_head=OTHER),
         P.CLOSING,
-        ["stop_worker", "finish_lane"],
+        ["stop_worker"],
     ),
     (
         "統合先が含まない統合の報告は不足を返す",
@@ -282,7 +297,7 @@ LANE_TABLE = [
     ),
     (
         "統合の相で起動し直した担当へは統合許可を送り直す",
-        with_effect(state(lane(P.INTEGRATING)), m.StartWorker(effect_id="e-1", lane_id="lane-01", handoff_from="s-1")),
+        with_effect(state(lane(P.INTEGRATING)), m.StartWorker(effect_id="e-1", handoff_from="s-1", **T)),
         finished(detail="s-2"),
         P.INTEGRATING,
         ["send_to_lane"],
@@ -368,13 +383,14 @@ def step(before: m.LoopState, body: typing.Any) -> machine.Transition:
 
 def test_closing_a_lane_admits_the_waiting_lane_and_records_the_outcome() -> None:
     waiting = lane(P.INTEGRATION_REVIEW, lane_id="lane-02", accepted=True)
-    before = with_effect(state(lane(P.CLOSING), waiting), m.FinishLane(effect_id="e-1", lane_id="lane-01", outcome="adopted"))
+    closing = lane(P.CLOSING, closing="adopted")
+    before = with_effect(state(closing, waiting), m.FinishLane(effect_id="e-1", outcome="adopted", **T))
     after = step(before, finished()).state
     assert "lane-01" not in after.lanes
     assert after.closed_lanes[-1].outcome == "adopted"
     integrated = step(state(lane(P.INTEGRATING), waiting), reported("integrated", contained=True, integrated_head=OTHER))
     assert integrated.state.lanes["lane-02"].phase is P.INTEGRATING
-    assert [effect.kind for effect in integrated.effects] == ["stop_worker", "finish_lane", "send_to_lane"]
+    assert [effect.kind for effect in integrated.effects] == ["stop_worker", "send_to_lane"]
 
 
 GLOBAL_TABLE = [
@@ -510,7 +526,7 @@ def test_judgment_of_an_earlier_phase_expires_when_the_lane_moves_on() -> None:
 
 
 def test_moving_to_another_phase_drops_unsent_messages_of_the_previous_phase() -> None:
-    queued = m.SendToLane(effect_id="9-1", lane_id="lane-01", verb="統合許可", text="許可")
+    queued = m.SendToLane(effect_id="9-1", verb="統合許可", text="許可", delivery_id="lane-01-u-9-1", **T)
     before = state(lane(P.INTEGRATING)).model_copy(update={"outbox": {"9-1": queued}})
     after = step(before, reported("blocked", blocker=m.Blocker(kind="other", detail="止まった"))).state
     assert after.lanes["lane-01"].phase is P.ESCALATED
@@ -526,9 +542,10 @@ def test_expiring_a_judgment_stops_its_process() -> None:
 
 
 def test_new_lanes_take_the_smallest_number_not_held_by_a_returned_lane() -> None:
-    returned = m.ClosedLane(lane_id="lane-01", repo="r", wis=("x.md",), outcome="returned", at=NOW)
+    returned = m.RetainedLane(lane_id="lane-01", uid="lane-01-u", record_path="/lanes/lane-01.json", at=NOW)
     adopted = m.ClosedLane(lane_id="lane-03", repo="r", wis=("y.md",), outcome="adopted", at=NOW)
-    before = with_judgment(state(lane(P.IMPLEMENTING, lane_id="lane-02"), closed_lanes=(returned, adopted)), "select", "all")
+    held = state(lane(P.IMPLEMENTING, lane_id="lane-02"), closed_lanes=(adopted,), retained={"lane-01": returned})
+    before = with_judgment(held, "select", "all")
     before = before.model_copy(update={"capacity": m.Capacity(lanes=2), "selection_paused": False})
     result = {"allocations": [{"repo": "r", "wis": ["a.md"], "reason": "古い"}], "summary": "1件"}
     after = step(before, judged(result)).state
@@ -538,7 +555,8 @@ def test_new_lanes_take_the_smallest_number_not_held_by_a_returned_lane() -> Non
 def test_result_of_an_earlier_generation_is_discarded_on_import() -> None:
     current = lane(P.IMPLEMENTING, generation=3)
     before = with_judgment(state(current), "escalate")
-    before = before.model_copy(update={"judgments": {"j-1": before.judgments["j-1"].model_copy(update={"lane_generation": 2})}})
+    earlier = m.LaneRef(uid=current.uid, generation=2)
+    before = before.model_copy(update={"judgments": {"j-1": before.judgments["j-1"].model_copy(update={"lane": earlier})}})
     after = step(before, judged({"action": "abandon_lane", "reason": "古い相"}))
     assert after.state.lanes["lane-01"].phase is P.IMPLEMENTING
     assert after.effects == () and after.state.judgments == {}
@@ -551,10 +569,13 @@ def test_draining_finishes_the_running_integration_and_stops_without_admitting_a
     draining = step(state(running, waiting), m.RequestReceived(request=REQUEST.model_copy(update={"kind": "abort"}))).state
     assert draining.mode == "draining"
     closing = step(draining, reported("integrated", contained=True, integrated_head=OTHER))
-    assert [effect.kind for effect in closing.effects] == ["stop_worker", "finish_lane"]
+    assert [effect.kind for effect in closing.effects] == ["stop_worker"]
     assert closing.state.lanes["lane-02"].phase is P.INTEGRATION_REVIEW
-    finish = next(e for e in closing.state.outbox.values() if e.kind == "finish_lane")
-    closed = step(with_effect(closing.state, finish), m.EffectFinished(effect_id=finish.effect_id, ok=True))
+    (stop,) = closing.effects
+    stopped = step(closing.state, m.EffectStarted(effect_id=stop.effect_id)).state
+    stopped_step = step(stopped, m.EffectFinished(effect_id=stop.effect_id, ok=True))
+    (finish,) = stopped_step.effects
+    closed = step(with_effect(stopped_step.state, finish), m.EffectFinished(effect_id=finish.effect_id, ok=True))
     assert closed.state.mode == "stopped"
     assert closed.state.lanes["lane-02"].phase is P.INTEGRATION_REVIEW
     assert [effect.kind for effect in closed.effects] == ["publish_report", "notify"]

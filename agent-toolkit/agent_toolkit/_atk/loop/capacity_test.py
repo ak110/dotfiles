@@ -31,7 +31,9 @@ CALM = m.QcdWindow(ready_in_queue=5, active_lanes=1)
             id="待ちが無ければ増やさない",
         ),
         pytest.param(m.Capacity(lanes=6, calm=1), CALM, 6, 2, id="最大は6"),
-        pytest.param(m.Capacity(lanes=1, calm=1), CALM.model_copy(update={"selecting": False}), 1, 2, id="選定の停止中は増やさない"),
+        pytest.param(
+            m.Capacity(lanes=1, calm=1), CALM.model_copy(update={"selecting": False}), 1, 2, id="選定の停止中は増やさない"
+        ),
         pytest.param(m.Capacity(lanes=2, calm=1, cap=2), CALM, 2, 2, id="ユーザーの上限を超えない"),
         pytest.param(
             m.Capacity(lanes=2, calm=1), CALM.model_copy(update={"cpu_pressure": 0.9}), 3, 0, id="閾値ちょうどは減らさない"
@@ -58,6 +60,7 @@ def test_window_reads_the_last_two_hours_of_the_state() -> None:
     old = NOW - capacity.WINDOW_SECONDS - 1
     waiting = m.Lane(
         lane_id="lane-02",
+        uid="u-2",
         repo="r",
         wis=("x.md",),
         phase=m.LanePhase.INTEGRATION_REVIEW,
@@ -101,7 +104,9 @@ def test_window_reads_the_last_two_hours_of_the_state() -> None:
 
 def test_capacity_increase_starts_a_selection_and_is_reported() -> None:
     row = m.QueueRow(file="a.md", repo="r", type="AWI", state="inbox", ready=True, priority="normal", summary="a")
-    busy = m.Lane(lane_id="lane-01", repo="r", wis=("w.md",), phase=m.LanePhase.IMPLEMENTING, phase_since=NOW, created_at=NOW)
+    busy = m.Lane(
+        lane_id="lane-01", uid="u-1", repo="r", wis=("w.md",), phase=m.LanePhase.IMPLEMENTING, phase_since=NOW, created_at=NOW
+    )
     state = m.LoopState(
         scheduler_id="x",
         last_seq=3,
