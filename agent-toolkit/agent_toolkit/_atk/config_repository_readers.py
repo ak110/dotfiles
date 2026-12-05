@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import enum
 import json
 import os
 import pathlib
@@ -10,22 +11,48 @@ from agent_toolkit._common import agents_generation_index, plugin_root_leases, s
 from agent_toolkit._common.next_action import ActionableError
 
 
-def require_compatible_readers() -> None:
-    prepare_separated_format(required=True)
+class _ReaderReadiness(enum.Enum):
+    READY = enum.auto()
+    LEGACY_IN_USE = enum.auto()
+    NO_COMPATIBLE_RECEIVER = enum.auto()
+    INDETERMINATE = enum.auto()
 
 
-def prepare_separated_format(*, required: bool = False) -> bool:
-    if _prepare():
+_RETRY_REGISTRATION = {
+    _ReaderReadiness.LEGACY_IN_USE: (
+        "旧版を使う作業が残っています",
+        "旧版での作業が終わるか、新しい管理サービスへ引き継ぐまで待つ",
+    ),
+    _ReaderReadiness.NO_COMPATIBLE_RECEIVER: (
+        "新しい管理サービスで登録を読める状態になっていません",
+        "dotfilesを更新してから管理サービスを起動し直す",
+    ),
+    _ReaderReadiness.INDETERMINATE: (
+        "管理サービスの状態を確認できません",
+        "管理サービスを実行する端末で「atk agents list」が動くことを確かめる",
+    ),
+}
+
+
+def require_compatible_readers(operation: str = "変更", *, short_name_retry: str | None = None) -> None:
+    prepare_separated_format(required=True, operation=operation, short_name_retry=short_name_retry)
+
+
+def prepare_separated_format(*, required: bool = False, operation: str = "変更", short_name_retry: str | None = None) -> bool:
+    readiness = _prepare()
+    if readiness is _ReaderReadiness.READY:
         return True
     if required:
-        raise ActionableError(
-            "旧バージョンの委譲先がリポジトリ登録を利用できるか確かめられないため、登録の変更を保留しました",
-            next_action="管理サービスの新しいバージョンを受付先にし、旧バージョンの作業の終了または引継ぎ後に登録操作を再実行する",
-        )
+        reason, next_action = _RETRY_REGISTRATION[readiness]
+        message = f"リポジトリ登録の{operation}を保留しました。{reason}。"
+        if short_name_retry is not None:
+            message += "この操作では短縮名も保存していません。"
+            message += short_name_retry
+        raise ActionableError(message, next_action=f"{next_action}。その後、登録の{operation}をやり直す")
     return False
 
 
-def _prepare() -> bool:
+def _prepare() -> _ReaderReadiness:
     try:
         with contextlib.ExitStack() as stack:
             snapshots = [
@@ -33,28 +60,29 @@ def _prepare() -> bool:
                 for directory in _registry_directories()
             ]
             if all(_fenced(data) for _, data in snapshots):
-                return True
-            if any(_legacy_in_use(directory, entry) for directory, data in snapshots for entry in _legacy_entries(data)):
-                return False
-            anchor = next(
-                (
-                    current
-                    for _, data in snapshots
-                    if (current := _compatible_current(data)) is not None
-                    and current.get("ready")
-                    and agents_generation_index.generation_process_alive(current["process"])
-                ),
-                None,
-            )
+                return _ReaderReadiness.READY
+            legacy = [_legacy_in_use(directory, entry) for directory, data in snapshots for entry in _legacy_entries(data)]
+            if True in legacy:
+                return _ReaderReadiness.LEGACY_IN_USE
+            if None in legacy:
+                return _ReaderReadiness.INDETERMINATE
+            compatible = [
+                (current, agents_generation_index.generation_process_liveness(current["process"]))
+                for _, data in snapshots
+                if (current := _compatible_current(data)) is not None and current.get("ready")
+            ]
+            anchor = next((current for current, liveness in compatible if liveness is True), None)
             if anchor is None:
-                return False
+                if any(liveness is None for _, liveness in compatible):
+                    return _ReaderReadiness.INDETERMINATE
+                return _ReaderReadiness.NO_COMPATIBLE_RECEIVER
             for directory, data in snapshots:
                 if not _fenced(data):
                     _fence(data, anchor)
                     agents_generation_index.save_locked_index(directory, data)
     except OSError, ValueError, KeyError, TypeError:
-        return False
-    return True
+        return _ReaderReadiness.INDETERMINATE
+    return _ReaderReadiness.READY
 
 
 def _registry_directories() -> list[pathlib.Path]:
@@ -118,14 +146,21 @@ def _fence(data: dict[str, Any], anchor: dict[str, Any]) -> None:
     data["repository_reader_minimum"] = list(agents_generation_index.REPOSITORY_READER_MINIMUM)
 
 
-def _legacy_in_use(directory: pathlib.Path, entry: dict[str, Any]) -> bool:
-    if agents_generation_index.generation_process_alive(entry.get("process")):
+def _legacy_in_use(directory: pathlib.Path, entry: dict[str, Any]) -> bool | None:
+    indexed = agents_generation_index.generation_process_liveness(entry.get("process"))
+    if indexed is True:
         return True
     try:
         discovery = json.loads((directory / f"{entry['generation']}.json").read_bytes())
     except FileNotFoundError:
         discovery = {}
-    if not isinstance(discovery, dict) or agents_generation_index.generation_process_alive(discovery.get("process")):
+    if not isinstance(discovery, dict):
+        raise ValueError("登録の読者を確認する記録の形式が不正です")
+    observed = agents_generation_index.generation_process_liveness(discovery.get("process"))
+    if observed is True:
         return True
     root = pathlib.Path(entry["root"])
-    return plugin_root_leases.completed_plugin_copy(root.parent) == root and plugin_root_leases.plugin_root_in_use(root.parent)
+    if plugin_root_leases.completed_plugin_copy(root.parent) == root and plugin_root_leases.plugin_root_in_use(root.parent):
+        basis = plugin_root_leases.usage_basis()
+        return True if basis and basis.get("confirmed") is True else None
+    return None if indexed is None or observed is None else False

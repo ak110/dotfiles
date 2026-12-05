@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import pathlib
 import sys
@@ -16,6 +17,11 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._git import command as git
+
+
+@dataclasses.dataclass(frozen=True)
+class _ShortNameSaved:
+    repo: str
 
 
 def build_parser(sub: argparse._SubParsersAction) -> None:
@@ -60,7 +66,7 @@ def build_parser(sub: argparse._SubParsersAction) -> None:
         )
 
 
-def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
+def update_repositories(args: argparse.Namespace, *, settings_form: bool = False) -> str | dict[str, Any] | _ShortNameSaved:
     if args.repos_subcommand == "list":
         return config_settings.repository_settings(check_paths=False)
     stored = config_settings.load_config_strict()
@@ -68,7 +74,8 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
     if not isinstance(raw, str):
         raise ValueError("repositoriesの保存値はJSON文字列で指定する")
     local = config_repositories.parse_local(raw)
-    repositories = config_repositories.merge(_shared_repositories(), local)
+    shared = _shared_repositories()
+    repositories = config_repositories.merge(shared, local)
     repo_id, located = config_repositories.identifier(args.repo)
     exists = repo_id in repositories
     if args.repos_subcommand == "add" and exists:
@@ -104,9 +111,6 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
         validated: dict[str, Any] = normalized[next(iter(normalized))]
         if args.process_loop is True and not validated.get("path"):
             raise ValueError(f"{repo_id}をこの端末で巡回するには--pathでcloneを関連付ける")
-        _require_matching_origin(repo_id, validated.get("path"))
-        if args.branches is not None:
-            _require_remote_branches(repo_id, validated)
         item = validated
     shareable = config_repositories.is_shared_id(repo_id)
     shared_path = config_shared_migration.shared_write_path() if shareable else None
@@ -115,6 +119,23 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
     fields = {key for unit in config_repositories.SHARED_UNITS if set(unit) & shared_fields for key in unit}
     changes_shared = args.repos_subcommand != "set" or bool(fields)
     short_name_argument = getattr(args, "short_name", None)
+    if (
+        args.repos_subcommand == "set"
+        and item is not None
+        and shared_path is not None
+        and short_name_argument is not None
+        and repo_id in shared
+        and all(item.get(key) == shared[repo_id].get(key) for key in fields)
+        and all(item.get(key) == before.get(key) for key in config_repositories.HOST_ATTRIBUTES)
+    ):
+        alias = config_repositories.shared_short_name_path(shared_path, repo_id)
+        _save_short_name(shared_path, alias, repo_id, item.get("short_name"))
+        return _ShortNameSaved(repo_id)
+
+    if item is not None:
+        _require_matching_origin(repo_id, item.get("path"))
+        if args.branches is not None:
+            _require_remote_branches(repo_id, item)
     corrected_path = (
         item.get("path")
         if (
@@ -128,7 +149,17 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
         else None
     )
     if shared_path is not None and corrected_path is None:
-        config_repository_readers.require_compatible_readers()
+        operation = {"add": "追加", "remove": "削除"}.get(args.repos_subcommand, "変更")
+        short_name_retry = None
+        if short_name_argument is not None:
+            short_name_retry = ""
+            if operation == "変更":
+                short_name_retry = (
+                    "短縮名だけを先に保存するには、ほかの入力を元に戻して「保存」を押してください。"
+                    if settings_form
+                    else "短縮名だけを保存するには、変更の指定を --short-name だけにして実行してください。"
+                )
+        config_repository_readers.require_compatible_readers(operation, short_name_retry=short_name_retry)
     if shared_path is not None and changes_shared:
         attributes = None if item is None else config_repositories.shared_attributes(item)
         config_shared_migration.update_shared_settings(
@@ -242,6 +273,8 @@ def dispatch(args: argparse.Namespace) -> None:
             _print_repositories(result)
         else:
             print("登録済みのリポジトリはない。")
+    elif isinstance(result, _ShortNameSaved):
+        outcome.report_success(f"ワークアイテム画面の短縮名を保存した: {result.repo}")
     else:
         outcome.report_success(f"repository登録を更新した: {result}")
 
