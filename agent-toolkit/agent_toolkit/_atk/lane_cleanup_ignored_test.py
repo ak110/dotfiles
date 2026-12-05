@@ -405,47 +405,58 @@ def test_selected_lane_retains_unknown_ignored_directory(tmp_path, monkeypatch, 
         assert item.is_file()
 
 
-def _mo_catalog() -> bytes:
-    """GNU gettextの空のカタログ（`msgfmt`とbabelが書く形の最小）。  pyfltr: allow-comment"""
-    return (0x950412DE).to_bytes(4, "little") + bytes(4) + bytes(4) + (28).to_bytes(4, "little") * 2 + bytes(8)
+def _testscope_records(root: pathlib.Path) -> pathlib.Path:
+    """testscope 0.4.2が記録の実行で`.testscope/`へ書くファイルを、同じ名前とキーで置く。  pyfltr: allow-comment"""
+    records = root / ".testscope"
+    (records / "tmp" / "gw0" / "1").mkdir(parents=True)
+    contents: dict[str, object] = {
+        "map.json": {
+            "version": 2,
+            "created": 0,
+            "commit": "",
+            "python": "3.15.2",
+            "snap": {},
+            "deps": [],
+            "tests": {},
+            "pkgs": {},
+            "dur": {},
+        },
+        "lastfailed.json": [],
+        "last-selection.json": {"changed": [], "unobserved": [], "full": None, "selected": {}},
+        "ai-cache.json": {"key": "k", "result": {"add": [], "info": {}}},
+        "shard-gw0.json": {"deps": [], "tests": {}, "dur": {}},
+        "tmp/gw0/1/123-4.json": {"funcs": [], "files": [], "dirs": [], "pkgs": []},
+    }
+    for name, content in contents.items():
+        (records / name).write_text(json.dumps(content), encoding="utf-8")
+    return records
 
 
 @pytest.mark.parametrize(
-    "kind", ["test-outputs", "testscope-note", "hand-config", "dot-config", "template-copy", "named-output"]
+    "kind", ["testscope", "testscope-note", "testscope-edited", "compiled-catalog", "same-stem-config", "named-config"]
 )
 @pytest.mark.cpu_limit(2.0, reason="統合済みレーンを実Gitの無視規則と公開CLIで削除か保持する。")
-def test_integrated_lane_removes_test_outputs_and_keeps_hand_written_data(tmp_path, monkeypatch, capsys, idle_lane, kind):
+def test_integrated_lane_removes_test_records_and_keeps_unidentified_data(tmp_path, monkeypatch, capsys, idle_lane, kind):
     repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
     root = pathlib.Path(record["worktree"])
     locales = root / "tests" / "fixtures" / "locales" / "ja" / "LC_MESSAGES"
     locales.mkdir(parents=True)
     (locales / "messages.po").write_text('msgid ""\nmsgstr ""\n', encoding="utf-8")
     (root / "settings.toml").write_text("[tool]\n", encoding="utf-8")
-    (root / ".env.example").write_text("TOKEN=\n", encoding="utf-8")
-    (root / "secrets.example").write_text("{}\n", encoding="utf-8")
-    (root / ".gitignore").write_text("*.mo\n.testscope/\n*.json\n*.local\n/settings.yaml\n", encoding="utf-8")
+    (root / ".gitignore").write_text("*.mo\n.testscope/\n*.json\n/settings.yaml\n", encoding="utf-8")
     git_repository.commit_all(root, "翻訳と無視規則")
     git_repository.run_git(repo, "merge", "--ff-only", record["branch"])
-    records = root / ".testscope"
-    (records / "tmp" / "main" / "1").mkdir(parents=True)
-    for name in ("map.json", "lastfailed.json", "last-selection.json", "pyfltr.json", "tmp/main/1/123-4.json"):
-        (records / name).write_text("{}", encoding="utf-8")
-    (records / "pyfltr.lock").write_bytes(b"")
-    (locales / "messages.mo").write_bytes(_mo_catalog())
-    kept = {
-        "testscope-note": records / "notes.txt",
-        "hand-config": root / "settings.yaml",
-        "dot-config": root / ".env.local",
-        "template-copy": root / "secrets.json",
-        "named-output": None,
-    }.get(kind)
-    if kind == "named-output":
-        (root / ".gitignore").write_text("/tests/fixtures/locales/ja/LC_MESSAGES/messages.mo\n.testscope/\n", encoding="utf-8")
-        git_repository.commit_all(root, "生成物を名前で無視する")
-        git_repository.run_git(repo, "merge", "--ff-only", record["branch"])
-        kept = locales / "messages.mo"
-    elif kept is not None:
-        kept.write_text("手書きのデータ", encoding="utf-8")
+    records = _testscope_records(root)
+    kept, reported = {
+        "testscope": (None, ""),
+        "testscope-note": (records / "notes.json", ".testscope/"),
+        "testscope-edited": (records / "lastfailed.json", ".testscope/"),
+        "compiled-catalog": (locales / "messages.mo", "tests/fixtures/locales/ja/LC_MESSAGES/messages.mo"),
+        "same-stem-config": (root / "settings.json", "settings.json"),
+        "named-config": (root / "settings.yaml", "settings.yaml"),
+    }[kind]
+    if kept is not None:
+        kept.write_text('{"note": "手書きのデータ"}', encoding="utf-8")
 
     status, result, stderr = _invoke(capsys, "delete")
 
@@ -454,8 +465,7 @@ def test_integrated_lane_removes_test_outputs_and_keeps_hand_written_data(tmp_pa
         assert not root.exists()
     else:
         assert status == 1, stderr
-        reason = result["retained"][0]["reason"].removeprefix("Gitの無視対象または新たな変更がある: ")
-        assert reason == (".testscope/" if kind == "testscope-note" else kept.relative_to(root).as_posix())
+        assert result["retained"][0]["reason"] == f"Gitの無視対象または新たな変更がある: {reported}"
         assert kept.is_file()
 
 

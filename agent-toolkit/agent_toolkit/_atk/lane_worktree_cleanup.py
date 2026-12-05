@@ -105,55 +105,48 @@ def _cache_file(root: pathlib.Path, relative: pathlib.Path) -> bool:
 
 
 _TEST_IMPACT_RECORDS = pathlib.Path(".testscope")
-_TEMPLATE_SUFFIXES = frozenset({".example", ".sample", ".template", ".tmpl", ".dist", ".default"})
+_TESTSCOPE_FILES: tuple[tuple[str, type, frozenset[str]], ...] = (
+    ("map.json", dict, frozenset({"version", "created", "commit", "python", "snap", "deps", "tests", "pkgs", "dur"})),
+    ("lastfailed.json", list, frozenset()),
+    ("last-selection.json", dict, frozenset({"changed", "unobserved", "full", "selected"})),
+    ("ai-cache.json", dict, frozenset({"key", "result"})),
+    (r"shard-[A-Za-z0-9_]+\.json", dict, frozenset({"deps", "tests", "dur"})),
+    (r"tmp/[A-Za-z0-9_]+/\d+/\d+-\d+\.json", dict, frozenset({"funcs", "files", "dirs", "pkgs"})),
+)
+"""testscope 0.4.2が`.testscope/`へ書くファイルの名前と、JSONの型・キー。  pyfltr: allow-comment"""
 
 
 def _raise(error: OSError) -> typing.Never:
     raise error
 
 
-def _test_impact_records(path: pathlib.Path) -> bool:
-    """testscopeの依存の記録か。testscope・pyfltr・試験の補助が書くJSONとロックだけから成る。  pyfltr: allow-comment
+def _testscope_file(path: pathlib.Path, relative: str) -> bool:
+    for pattern, kind, keys in _TESTSCOPE_FILES:
+        if re.fullmatch(pattern, relative):
+            try:
+                content = json.loads(path.read_text(encoding="utf-8"))
+            except UnicodeError, ValueError:
+                return False
+            if kind is list:
+                return isinstance(content, list) and all(isinstance(item, str) for item in content)
+            return isinstance(content, dict) and content.keys() == keys
+    return False
 
-    testscopeは置き場をCACHEDIR.TAGで印さないため、置き場の名前と中身の形で同定する。
+
+def _test_impact_records(path: pathlib.Path) -> bool:
+    """testscopeの依存の記録か。testscopeが書く名前と形のファイルだけから成る時に限る。  pyfltr: allow-comment
+
+    testscopeは置き場をCACHEDIR.TAGで印さないため、書くファイルの名前とJSONのキーで同定する。
+    手書きのJSONや他の道具のファイルが1つでもあれば保持する。
     """
     for directory, folders, files in path.walk(on_error=_raise):
-        if any(name.casefold() == ".git" for name in (*folders, *files)):
-            return False
         if any((directory / name).is_junction() for name in folders):
             return False
         for name in files:
             file = directory / name
-            if file.is_symlink() or not file.is_file() or file.suffix not in {".json", ".lock"}:
+            if file.is_symlink() or not file.is_file() or not _testscope_file(file, file.relative_to(path).as_posix()):
                 return False
     return True
-
-
-def _derived_output(worktree: pathlib.Path, raw: str) -> bool:
-    """追跡中のソースを変換した出力か（`messages.po`から作った`messages.mo`など）。  pyfltr: allow-comment
-
-    次の3つがそろう時だけ派生物とする。手書きの設定やメモ・秘密は、どれかを欠くので保持される。
-    - リポジトリが種類ごと無視している（`*.mo`の形の規則に一致する）。
-    - 同じディレクトリに、拡張子だけが違う追跡中のファイルがある（例や雛形の拡張子のものは除く）。
-    - 名前がドットで始まらない（`.env.local`と`.env.example`のような手書きの設定を除く）。
-    """
-    relative = pathlib.PurePosixPath(raw)
-    path = worktree / relative
-    if raw.endswith("/") or not relative.suffix or relative.name.startswith(".") or path.is_symlink() or not path.is_file():
-        return False
-    matched = re.fullmatch(r"(.*):\d+:(.*)", _lane_records.git(worktree, "check-ignore", "--verbose", "--", raw).split("\t")[0])
-    pattern = matched[2] if matched else ""
-    if re.fullmatch(r"(?:\*\*/)?\*" + re.escape(relative.suffix), pattern) is None:
-        return False
-    parent = relative.parent.as_posix()
-    listed = _lane_records.git(worktree, "ls-files", "-z", "--", f":(literal){parent}/" if parent != "." else ".")
-    sources = (pathlib.PurePosixPath(name) for name in listed.split("\0") if name)
-    return any(
-        source.parent == relative.parent
-        and source.stem == relative.stem
-        and source.suffix not in {"", relative.suffix, *_TEMPLATE_SUFFIXES}
-        for source in sources
-    )
 
 
 PROJECTION_MANIFEST = pathlib.Path(".agent-toolkit-generated-files.json")
@@ -404,7 +397,7 @@ def inspect_worktree(
                     blocker = _hashed_output_blocker(worktree, relative)
                     if blocker is not None:
                         ignored.add(blocker.as_posix())
-                elif not _registered_generated_directory(worktree, raw) and not _derived_output(worktree, raw):
+                elif not _registered_generated_directory(worktree, raw):
                     ignored.add(raw)
             except _lane_records.record_errors() as error:
                 result.reasons.append(f"無視対象を確認できない: {raw}: {error}")
