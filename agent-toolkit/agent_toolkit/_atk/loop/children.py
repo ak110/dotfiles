@@ -38,11 +38,20 @@ def argv(args: Sequence[str]) -> list[str]:
 
 
 def atk(
-    args: Sequence[str], *, session_id: str | None, timeout: float = 900, cwd: pathlib.Path | None = None
+    args: Sequence[str],
+    *,
+    session_id: str | None,
+    timeout: float = 900,
+    cwd: pathlib.Path | None = None,
+    machine_output: bool = False,
 ) -> subprocess.CompletedProcess[str]:
+    """atkを子で呼ぶ。machine_outputは人の端末向けの整形でなく、エージェント向けの1行JSONを求める。  pyfltr: allow-comment"""
+    env = environment(session_id)
+    if machine_output:
+        env["AI_AGENT"] = "1"
     return process_tree.run_with_timeout(
         argv(args),
-        env=environment(session_id),
+        env=env,
         cwd=cwd,
         stdin=subprocess.DEVNULL,
         capture_output=True,

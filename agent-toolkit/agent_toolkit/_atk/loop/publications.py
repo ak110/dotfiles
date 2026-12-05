@@ -31,6 +31,7 @@ _GIT_TIMEOUT = 120
 _GITHUB = re.compile(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+)/([^/]+?)(?:\.git)?/?$")
 _PASSED = frozenset({"success", "skipped", "neutral"})
 _STOP_CONFIRM_SECONDS = 30
+_NO_ROOT = "ルートsession対応を確認できません"
 
 
 def repository(target: str) -> config_settings.ConfiguredRepository:
@@ -110,7 +111,11 @@ def _observe_session(pub: m.Publication, state: m.LoopState) -> list[tuple[str, 
 
 
 def _labelled(pub: m.Publication, scheduler_id: str) -> tuple[str, str] | None:
-    listed = children.json_output(children.atk(["agents", "list", "--include-terminated"], session_id=scheduler_id))
+    result = children.atk(["agents", "list", "--include-terminated"], session_id=scheduler_id, machine_output=True)
+    if result.returncode != 0 and _NO_ROOT in result.stdout + result.stderr:
+        # 最初の担当を起動するまで、スケジューラーのrootはagents_serverに無い。  # pyfltr: allow-comment
+        return None
+    listed = children.json_output(result)
     for item in reversed(listed.get("sessions", [])):
         if item.get("label") == label(pub) and item.get("session_id"):
             return str(item["session_id"]), str(item.get("status") or "")
