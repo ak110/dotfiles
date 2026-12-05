@@ -34,7 +34,11 @@ WAITS = frozenset({"wait", "communicate"})
 # loop/の中で外部とみなす関数（agents_serverの部品、通知）。  # pyfltr: allow-comment
 EXTERNAL_LOCAL = frozenset({"children.ensure_service"})
 # 引数を周期の外で動かす部品と、その引数の位置・名前。  # pyfltr: allow-comment
-OFF_CYCLE: dict[str, tuple[int, str]] = {"jobs.Jobs.submit": (1, "work"), "effects._guarded": (0, "call")}
+OFF_CYCLE: dict[str, tuple[int, str]] = {
+    "jobs.Jobs.submit": (1, "work"),
+    "effects._guarded": (0, "call"),
+    "threading.Thread": (1, "target"),
+}
 ROOTS = ("runner.run", "runner._Runner")
 
 
@@ -202,8 +206,8 @@ class Graph:
                 continue
             plain = target.split(":", 1)[1]
             callee = self._callee(plain)
-            if callee in OFF_CYCLE:
-                index, keyword = OFF_CYCLE[callee]
+            if (deferring := callee or plain) in OFF_CYCLE:
+                index, keyword = OFF_CYCLE[deferring]
                 deferred = [*child.args[index : index + 1], *(k.value for k in child.keywords if k.arg == keyword)]
                 for item in deferred:
                     skipped.update(id(inner) for inner in _deferred(module, item))

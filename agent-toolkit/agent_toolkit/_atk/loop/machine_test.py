@@ -31,7 +31,7 @@ def lane(phase: P, lane_id: str = "lane-01", **fields: typing.Any) -> m.Lane:
 
 
 T: dict[str, typing.Any] = {"lane_id": "lane-01", "lane_uid": "lane-01-u", "generation": 0}
-RESOURCES = m.LaneResources(record_path="/lanes/lane-01.json", repo_path="/r", worktree="/wt/lane-01", branch="b")
+RESOURCES = m.LaneResources(record_path="/lanes/lane-01.json", repo_path="/r", worktree="/wt/lane-01", branch="b", ready=True)
 
 
 def state(*lanes: m.Lane, **fields: typing.Any) -> m.LoopState:

@@ -766,6 +766,22 @@ class ProcessCancelled(Exception):
     pass
 
 
+_CANCELLED: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar("process_tree_cancelled", default=None)
+
+
+@contextlib.contextmanager
+def cancel_scope(cancelled: threading.Event) -> Generator[None]:
+    """範囲内の`run_with_timeout`の子（Gitラッパーの子を含む）を、合図で子孫ごと止めて回収する。  pyfltr: allow-comment
+
+    `cancelled`を明示しない呼び出しはこの合図を使い、合図があれば子を止めて`ProcessCancelled`を送出する。
+    """
+    token = _CANCELLED.set(cancelled)
+    try:
+        yield
+    finally:
+        _CANCELLED.reset(token)
+
+
 def _communicate_until_cancelled(
     process: subprocess.Popen[Any], data: Any, timeout: float | None, cancelled: threading.Event
 ) -> tuple[Any, Any]:
@@ -792,6 +808,8 @@ def run_with_timeout(
     cancelled: threading.Event | None = None,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[Any]:
+    if cancelled is None:
+        cancelled = _CANCELLED.get()
     if cancelled is not None and cancelled.is_set():
         raise ProcessCancelled
     if input is not None:

@@ -32,7 +32,7 @@ def lane_op(lane: m.Lane) -> m.LaneOp | None:
     if lane.phase is m.LanePhase.LAUNCHING:
         if not lane.leased:
             return m.AcquireLease(wis=lane.wis, **target)
-        if lane.resources is None:
+        if lane.resources is None or not lane.resources.ready:
             return m.CreateLane(repo=lane.repo, wis=lane.wis, **target)
         return m.StartWorker(handoff_from=lane.session_id, **target)
     if lane.phase is m.LanePhase.CLOSING:
@@ -78,8 +78,8 @@ def lane_op_finished(work: Work, body: m.LaneOpFinished) -> None:
     if current is None or current.uid != body.lane_uid:
         return
     lane = current
-    if body.resources is not None and lane.resources is None:
-        # 作成済みの資源は、相を進める判定と別に記録する。  # pyfltr: allow-comment
+    if body.resources is not None and (lane.resources is None or not lane.resources.ready):
+        # 作成済みの資源は、相を進める判定と別に記録する。準備未完了の登録も回収の対象にする。  # pyfltr: allow-comment
         # 打ち切りで世代が進んだ後に返った作成の結果でも、回収が番号を予約できるよう資源として持つ。  # pyfltr: allow-comment
         lane = lane.model_copy(update={"resources": body.resources})
         work.put_lane(lane)
@@ -158,8 +158,8 @@ def _lane_op_ok(work: Work, lane: m.Lane, op: m.LaneOp, detail: str) -> None:
     if isinstance(op, m.AcquireLease):
         work.put_lane(lane.model_copy(update={"leased": True}))
     elif isinstance(op, m.CreateLane):
-        if lane.resources is None:
-            work.stall(lane, "create_lane_failed", f"作成の後に所有登録が無い: {detail[:300]}")
+        if lane.resources is None or not lane.resources.ready:
+            work.stall(lane, "create_lane_failed", f"作成の後に準備を終えた所有登録が無い: {detail[:300]}")
     elif isinstance(op, m.StartWorker):
         # 後任へは相の指示とユーザーの伝言を届け、前任だけへの追い指示は捨てる。  # pyfltr: allow-comment
         nudge = lane.nudge if is_message(lane.nudge) else None

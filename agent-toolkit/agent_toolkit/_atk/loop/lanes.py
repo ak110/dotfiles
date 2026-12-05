@@ -63,8 +63,8 @@ def read_record(lane: m.Lane) -> dict[str, Any]:
 def execute(op: m.LaneOp, state: m.LoopState) -> m.LaneOpFinished:
     """レーンの操作を1つ実行する。実物と照合して動くので、途中で止まった後の再実行も同じ結果になる。  pyfltr: allow-comment
 
-    資源（所有登録）を記録していないレーンでは、操作の後にあった所有登録を結果に添える。作成の結果を記録する前に
-    レーンが打ち切られたり統括が止まったりしても、回収がその番号を予約し、次のレーンが同じ登録を引き取らない。
+    準備を終えた資源（所有登録）を記録していないレーンでは、操作の後にあった所有登録を結果に添える。作成の結果を
+    記録する前にレーンが打ち切られたり統括が止まったりしても、回収がその番号を予約し、次のレーンが同じ登録を引き取らない。
     """
     lane = state.lanes.get(op.lane_id)
     if lane is None or (op.lane_uid, op.generation) != (lane.uid, lane.generation):
@@ -72,7 +72,7 @@ def execute(op: m.LaneOp, state: m.LoopState) -> m.LaneOpFinished:
     session = state.scheduler_id
     try:
         outcome, detail = _execute(op, lane, session)
-        resources = _registered(lane, session) if lane.resources is None else None
+        resources = _registered(lane, session) if lane.resources is None or not lane.resources.ready else None
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return lane_rules.finished(op, "failed", f"{type(error).__name__}: {error}")
     return lane_rules.finished(op, outcome, detail, resources=resources)
@@ -115,12 +115,17 @@ def _registered(lane: m.Lane, session: str) -> m.LaneResources | None:
         repo_path=str(repository(lane.repo).worktree),
         worktree=str(record["worktree"]),
         branch=str(record["branch"]),
+        ready=record.get("ready") is True,
     )
 
 
 def _create(lane: m.Lane, session: str) -> Outcome:
-    """所有登録と作業ツリーを作る。作った登録は`execute`が結果に添える。  pyfltr: allow-comment"""
-    if _registered(lane, session) is not None:
+    """所有登録と作業ツリーを作る。作った登録は`execute`が結果に添える。  pyfltr: allow-comment
+
+    準備を終えていない登録は、同じ番号の`atk lane create`で準備を再開する（登録は準備の前に保存される）。
+    """
+    registered = _registered(lane, session)
+    if registered is not None and registered.ready:
         return "ok", "作成済みの所有登録を引き取った"
     target = repository(lane.repo)
     branch = target.branch or target.default_branch or _current_branch(target.worktree)

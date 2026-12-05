@@ -40,7 +40,7 @@ from agent_toolkit._testing.lane_interleaving_world import (
 P = m.LanePhase
 
 
-RESOURCES = m.LaneResources(record_path="/nonexistent/lane.json", repo_path="/repo", worktree="/wt", branch="b")
+RESOURCES = m.LaneResources(record_path="/nonexistent/lane.json", repo_path="/repo", worktree="/wt", branch="b", ready=True)
 
 
 def _lane(lane_id: str, phase: m.LanePhase, **fields: typing.Any) -> m.Lane:
@@ -192,6 +192,7 @@ REACHED: dict[str, set[str]] = {
         "*.create_lane.returns[created,continue]->ok",
         "*.create_lane.harvest",
         "*.create_lane[created,crash]",
+        "*.create_lane[prepare_failed]->failed",
         "*.create_lane[]->ok",
         "user.abandon_lane[*]",
     },
@@ -285,6 +286,14 @@ CONTROLS: dict[str, tuple[str, int, str, typing.Any, str, list[tuple[str, str]]]
             )
         ],
     ),
+    "unprepared-registration-starts": (
+        "create",
+        1,
+        "start-prepared",
+        lane_rules,
+        "lane_op",
+        [("if lane.resources is None or not lane.resources.ready:", "if lane.resources is None:")],
+    ),
     "registration-only-from-create": (
         "create",
         1,
@@ -293,7 +302,7 @@ CONTROLS: dict[str, tuple[str, int, str, typing.Any, str, list[tuple[str, str]]]
         "execute",
         [
             (
-                "resources = _registered(lane, session) if lane.resources is None else None",
+                "resources = _registered(lane, session) if lane.resources is None or not lane.resources.ready else None",
                 "resources = _registered(lane, session) if isinstance(op, m.CreateLane) else None",
             )
         ],

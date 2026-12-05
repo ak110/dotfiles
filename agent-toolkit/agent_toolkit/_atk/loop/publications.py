@@ -25,7 +25,7 @@ from typing import Any, Literal
 import yaml
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.loop import children, jobs, launches, publication_rules, sessions
+from agent_toolkit._atk.loop import children, launches, publication_rules, sessions
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.wi import process_loop_observe
@@ -483,7 +483,6 @@ def running_versions_problem(goal: m.PublishGoal) -> str | None:
             errors="replace",
             timeout=120,
             check=False,
-            cancelled=jobs.cancelled(),
         )
     except (OSError, subprocess.SubprocessError) as error:
         return f"稼働版を照会できない: {type(error).__name__}: {error}"
@@ -707,7 +706,6 @@ def gh_api(path: str) -> tuple[Any, str | None]:
             encoding="utf-8",
             errors="replace",
             timeout=60,
-            cancelled=jobs.cancelled(),
         )
     except (OSError, subprocess.SubprocessError) as error:
         return None, f"{type(error).__name__}: {error}"

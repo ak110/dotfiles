@@ -224,6 +224,9 @@ class LaneResources(_Strict):
     repo_path: str
     worktree: str
     branch: str
+    ready: bool = pydantic.Field(
+        description="作業ツリーの準備まで終えた。登録だけあれば回収の対象で、担当の起動はこれが真になってから"
+    )
 
 
 CloseOutcome = Literal["adopted", "returned", "held"]

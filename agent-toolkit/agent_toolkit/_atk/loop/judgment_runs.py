@@ -6,7 +6,9 @@ run-skillが自分の実行の結果を検証した時だけ書く完了記録�
 `JudgmentFinished`の成功にする。完了記録が無い終了は、`result.json`があっても失敗とする。
 スケジューラーが起動し直した後も、`launch.json`のPIDで実行中かを確かめ、終了していれば同じように回収する。
 判断が失効した（相が進んだ）時は、作用`StopJudgment`で子を止める。
-起動した子は専用のスレッドが終了を待って回収する。生死と停止は`launch.json`のプロセス識別だけで決め、
+起動した子は、プロセス識別を`launch.json`へ原子的に公開してから専用のスレッドへ渡し、そのスレッドが終了を待って回収する。
+即時に終わった子も公開までは回収されない（ゾンビとして識別を読める）ので、通常の判断の結果として回収する。
+記録を公開できなければ子を止めて回収し、起動の失敗にする。生死と停止は`launch.json`のプロセス識別だけで決め、
 起動の仕事と周期の間で子のハンドルを共有しない。
 """
 
@@ -27,7 +29,7 @@ from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.loop import children, judgments, lanes
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop.store import Store
-from agent_toolkit._common import process_tree, skill_modes, windows_job
+from agent_toolkit._common import atomic_file, process_tree, skill_modes, windows_job
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan.locations import private_notes_root
 
@@ -88,11 +90,17 @@ def launch(source: m.SelectInput | m.AcceptInput | m.CommentInput | m.EscalateIn
             stderr=log,
             windows=sys.platform == "win32",
         )
+    try:
+        started = psutil.Process(process.pid).create_time()
+        record = {"pid": process.pid, "create_time": started, "at": time.time(), "launch": token}
+        atomic_file.atomic_write(launch_path(judgment_id), json.dumps(record))
+    except BaseException as error:
+        # 記録が無ければ周期は子を見つけられない。ここで子孫ごと止めて回収してから失敗にする。  # pyfltr: allow-comment
+        failure = process_tree.stop_owned_process(process, context="judgment-launch")
+        if failure is not None:
+            error.add_note(f"判断の子を回収できない: {failure}")
+        raise
     threading.Thread(target=process.wait, name=f"judgment-reaper {judgment_id}", daemon=True).start()
-    started = psutil.Process(process.pid).create_time()
-    launch_path(judgment_id).write_text(
-        json.dumps({"pid": process.pid, "create_time": started, "at": time.time(), "launch": token}), encoding="utf-8"
-    )
     return f"PID {process.pid}で起動した"
 
 

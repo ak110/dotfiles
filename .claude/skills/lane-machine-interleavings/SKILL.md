@@ -1,5 +1,5 @@
 ---
-verified-digest: fda6ec6a838430729eea7b9fe6a4537fa8348b394ca50434899af90fa9280f74
+verified-digest: 5d83bef733bd7b9715dd771a3b9c845493c259ee320f87c9ecec0b474a476336
 name: lane-machine-interleavings
 user-invocable: false
 description: >
@@ -48,7 +48,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 
 | 外部の出来事（非決定の選択肢） | 実際のコード |
 | --- | --- |
-| 所有登録の作成: 作成、作成の後に統括の停止、返らない（`held`、後で返る） | `lanes._create`、`atk lane create`、所有登録（`lane_records.session_directory`）の照合 |
+| 所有登録の作成: 作成、作成の後に統括の停止、返らない（`held`、後で返る）、登録を保存した後の準備の失敗（`prepare_failed`、登録は準備未完了のまま残る） | `lanes._create`、`atk lane create`、所有登録（`lane_records.session_directory`）の照合 |
 | 新規起動: started、pending、unknown（担当あり・なし）、refused | `launches.ensure`、`atk agents start-submit`・`start-status` |
 | 引き継ぎ: started、pending、unknown（後任の候補あり・なし）、failed | `launches.handoff`、要求ID`handoff-<前任>`の`start-submit`と記録。同期の`start`は統括を待たせるので`blocking`とする |
 | 起動中の記録の確定と、起動待ちの期限（`LAUNCH_WAIT_SECONDS`）の経過 | `lane_rules._pending` |
@@ -61,7 +61,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | 判断（accept・abandon、retry・ask_user・abandon_lane）とユーザーの再開・打ち切り・一時停止 | `JudgmentFinished`、`RequestReceived` |
 
 - シナリオは所有登録を作る前のレーン（`create`）、起動前のレーン（`launch`）、実装中で担当が終わりうるレーン（`handoff`）、同じリポジトリで統合を承認済みの2レーン（`permits`）、一時停止して停止に再試行の上限まで失敗したレーン（`paused`）である。
-- 予算は障害（作成が返らない、起動・配送の不明、担当のturnの終了と会話の消失、統括の停止、停止後も稼働中の担当、返らないkill、blockedや統合先が含まない報告）の回数とユーザーの要求の回数で、全量は2回と1回（`create`と`permits`は1回と1回）である。
+- 予算は障害（作成が返らない、作成の準備の失敗、起動・配送の不明、担当のturnの終了と会話の消失、統括の停止、停止後も稼働中の担当、返らないkill、blockedや統合先が含まない報告）の回数とユーザーの要求の回数で、全量は2回と1回（`create`と`permits`は1回と1回）である。
 - 状態の同一視は、配送IDと会話IDの名前を出現順に付け替え、時刻と世代番号を除いた写しで行う。
 - 範囲の外: 相の期限超過の判断、選定、ユーザーの伝言、リース、killと作成以外の操作が返らない順序（各操作は1手順で返る）、記録と読み位置の書き込みの間の停止。
   同じ番号の次のレーンの選定は列挙せず、`keep-record`の性質（回収で番号を予約したか）で確かめる。
@@ -75,6 +75,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | --- | --- |
 | `one-job`: レーンの仕事が返ってから周期が畳み込むまで、そのレーンの次の操作を受け付けない | 同じ操作が結果の反映前に二度実行される（作用の通知も同じ実行器で二度送られる） |
 | `keep-record`: 資源を残して回収したレーンの番号は、所有登録が残る間予約される | 次のレーンが同じ番号を取り、前のレーンの所有登録と作業ツリーを自分のものとして引き取る |
+| `start-prepared`: 担当は所有登録の準備が終わったレーンでだけ起動する | 準備に失敗した作業ツリーで担当が作業を始める |
 | `one-id`: 同じ担当への同じ論理の指示（実装開始、同じHEADの統合許可）は1つの配送IDだけ | 統合許可が重なり、担当が同じ統合を2回行う |
 | `one-permit`: 同じリポジトリで統合許可を受けたか受けた可能性がある担当のレーンは1つ | 2つの担当が同じ統合先へ並行して書く |
 | `stopped-before-return`: WIを受付へ返す時、そのレーンの担当は全て止まっている | 返したWIを別のレーンが取り、止まっていない担当と重なる |
@@ -94,6 +95,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | --- | --- | --- |
 | `key-released-before-harvest` | 仕事が終わった時点で鍵を空ける（`jobs.Jobs._run`） | `one-job` |
 | `registration-only-from-create` | 所有登録の照合を作成の結果にだけ添える（`lanes.execute`） | `keep-record` |
+| `unprepared-registration-starts` | 準備未完了の登録も起動の条件にする（`lane_rules.lane_op`） | `start-prepared` |
 | `unknown-candidate` | 起動の結果不明で後任の候補を止めず、候補の無い不明も無視する | `stopped-before-return` |
 | `resume-reissues-permit` | 再開で届いた統合許可を別IDで作り直す | `one-id` |
 | `slot-by-phase` | 統合の枠を相（INTEGRATING）で数える | `one-permit` |

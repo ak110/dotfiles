@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -18,7 +19,7 @@ import typing
 import psutil
 import pytest
 
-from agent_toolkit._atk.loop import children, effects, runner
+from agent_toolkit._atk.loop import children, effects, publications, runner
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._testing.git_repository import commit_all, init_repository
@@ -214,3 +215,56 @@ def test_a_stop_signal_cancels_and_reaps_the_child_of_a_running_job(
     assert not [thread for thread in threading.enumerate() if thread.name == "loop-job lane:x"]
     assert not scheduler.jobs.submit("lane:y", lambda: None, lambda _r: None)
     assert "終わらない仕事" not in capsys.readouterr().out
+
+
+@pytest.mark.timeout(60)
+def test_a_stop_signal_reaps_a_hung_git_of_the_publication_check_with_its_descendants(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """再レビュー#9-2: 公開観測の`git ls-remote`が保留しても、停止の信号でgitと子孫を止めてから戻る。  pyfltr: allow-comment
+
+    `loop`が戻った後に`run`が`run.lock`を放すので、戻った時点でgitとその子（ssh役）・孫が残っていないことを確かめる。
+    """
+    scheduler = _scheduler(tmp_path, monkeypatch)
+    repo = init_repository(tmp_path / "repo")
+    marker = f"loop-git-{os.getpid()}-{time.monotonic_ns()}"
+    hang = tmp_path / "hang.py"
+    hang.write_text(
+        "import subprocess, sys, time\n"
+        f"subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', '{marker}-grandchild'])\n"
+        "time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GIT_SSH_COMMAND", f"{sys.executable} {hang} {marker}-ssh")
+    assert scheduler.jobs.submit(
+        "publication:x",
+        lambda: publications._remote_tip(repo, "ssh://hang.invalid/repo", "refs/heads/main"),  # pylint: disable=protected-access
+        lambda _r: None,
+    )
+    found: dict[str, psutil.Process] = {}
+
+    def signal_when_hung() -> None:
+        deadline = time.monotonic() + 20
+        while len(found) < 3 and time.monotonic() < deadline:
+            for child in psutil.Process().children(recursive=True):
+                with contextlib.suppress(psutil.Error):
+                    line = " ".join(child.cmdline())
+                    if "ls-remote" in line and child.name().startswith("git"):
+                        found.setdefault("git", child)
+                    elif f"{marker}-grandchild" in line:
+                        found.setdefault("grandchild", child)
+                    elif f"{marker}-ssh" in line:
+                        found.setdefault("ssh", child)
+            time.sleep(0.05)
+        scheduler._signal()  # pylint: disable=protected-access
+
+    helper = threading.Thread(target=signal_when_hung)
+    helper.start()
+    started = time.monotonic()
+    assert scheduler.loop() == 0
+    elapsed = time.monotonic() - started
+    helper.join(10)
+    assert set(found) == {"git", "ssh", "grandchild"}, f"gitの子孫が起動しなかった: {sorted(found)}"
+    assert elapsed < runner.STOP_JOBS_SECONDS + 20
+    assert [name for name, process in found.items() if process.is_running()] == []
+    assert not [thread for thread in threading.enumerate() if thread.name == "loop-job publication:x"]

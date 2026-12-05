@@ -49,7 +49,7 @@ class World:
     received: list[tuple[str, str, str | None, str]] = dataclasses.field(default_factory=list)
     integrated: set[str] = dataclasses.field(default_factory=set)
     journal: list[dict[str, typing.Any]] = dataclasses.field(default_factory=list)
-    records: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
+    records: dict[str, dict[str, typing.Any]] = dataclasses.field(default_factory=dict)
     """スケジューラーの会話が持つレーンの所有登録（lane_id→登録）。`atk lane create`が作る。  pyfltr: allow-comment"""
     counter: int = 0
 
@@ -80,7 +80,7 @@ class World:
             sorted(self.received),
             sorted(self.integrated),
             self.journal,
-            sorted(self.records),
+            sorted((lane_id, record["ready"]) for lane_id, record in self.records.items()),
         ]
 
 
@@ -248,14 +248,19 @@ class Server:
     def _create(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         """所有登録と作業ツリーの作成。作成が返らない（held）間にレーンが打ち切られうる。  pyfltr: allow-comment"""
         lane_id = args[args.index("--lane") + 1]
-        if self.oracle.pick("created", "held") == "held":
+        choice = self.oracle.pick("created", "held", "prepare_failed")
+        if choice == "held":
             raise Held
+        # 所有登録は準備の前に保存される。準備に失敗しても登録は残り、同じ要求で準備を再開する。  # pyfltr: allow-comment
         record = {
             "record_path": str(Registrations() / f"{lane_id}.json"),
             "worktree": f"/wt/{lane_id}",
             "branch": f"b-{lane_id}",
+            "ready": choice == "created",
         }
         self.world.records[lane_id] = record
+        if choice == "prepare_failed":
+            return _done({}, 1, "prepare failed")
         self.crash_point()
         return _done(record)
 

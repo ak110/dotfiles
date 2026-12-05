@@ -379,6 +379,9 @@ def _violation(node: Node) -> str | None:
             return "stopped-before-return"
     if node.overlap:
         return "one-job"
+    for lane_id, record in world.records.items():
+        if not record["ready"] and any(item["lane"] == lane_id for item in world.sessions.values()):
+            return "start-prepared"
     for lane_id in world.records:
         closed = [c for c in state.closed_lanes if c.lane_id == lane_id]
         if lane_id not in state.lanes and lane_id not in state.retained and closed and closed[-1].outcome != "adopted":

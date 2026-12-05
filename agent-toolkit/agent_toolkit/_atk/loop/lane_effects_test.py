@@ -202,7 +202,7 @@ def test_adopted_lane_is_finished_only_when_path_registration_and_branch_are_gon
     worktree = tmp_path / "wt"
     _git(repo, "worktree", "add", "-q", "-b", "lane-b", str(worktree))
     resources = m.LaneResources(
-        record_path=str(tmp_path / "gone.json"), repo_path=str(repo), worktree=str(worktree), branch="lane-b"
+        record_path=str(tmp_path / "gone.json"), repo_path=str(repo), worktree=str(worktree), branch="lane-b", ready=True
     )
     closing = state(lane(phase=m.LanePhase.CLOSING, closing="adopted", resources=resources))
     finish = m.FinishLane(outcome="adopted", **T)
@@ -265,7 +265,7 @@ def test_permit_is_accepted_once_wherever_the_scheduler_or_the_server_stopped(
     assert (order.delivered_to, order.unconfirmed_to) == (("s-1", None) if delivered else (None, "s-1"))
 
 
-RESOURCES = m.LaneResources(record_path="/r.json", repo_path="/repo", worktree="/wt", branch="b")
+RESOURCES = m.LaneResources(record_path="/r.json", repo_path="/repo", worktree="/wt", branch="b", ready=True)
 
 
 def _launching() -> m.LoopState:

@@ -11,7 +11,7 @@ P = m.LanePhase
 NOW = 1_800_000_000.0
 HEAD = "a" * 40
 OTHER = "b" * 40
-RESOURCES = m.LaneResources(record_path="/nonexistent/lane.json", repo_path="/repo", worktree="/wt", branch="b")
+RESOURCES = m.LaneResources(record_path="/nonexistent/lane.json", repo_path="/repo", worktree="/wt", branch="b", ready=True)
 
 
 def lane(phase: P, lane_id: str = "lane-01", **fields: typing.Any) -> m.Lane:

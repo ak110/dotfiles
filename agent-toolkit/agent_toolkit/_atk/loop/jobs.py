@@ -8,7 +8,8 @@
 仕事は状態の不変な写し（`LoopState`はfrozen）を受け取り、状態を書かない。
 例外で終わった仕事は続きを動かさずに鍵だけ空ける。状態から決める操作は次の周期で同じ操作を受け付け直し、
 作用は再起動時の照会で決める。
-停止では`close`で受付を閉じ、仕事の中の子（`cancelled`を渡した`process_tree.run_with_timeout`）を止めて、上限まで終わりを待つ。
+停止では`close`で受付を閉じ、仕事の中の子を止めて、上限まで終わりを待つ。仕事は`process_tree.cancel_scope`の中で動くので、
+`process_tree.run_with_timeout`で起動する子（atk、通知、Gitラッパーのgitとその子孫）は呼び出しの層を問わず止まる。
 周期のスレッドに残す外部の呼び出しと上限は`cycle_calls_test.py`が全呼び出し点から確かめる。
 """
 
@@ -20,14 +21,10 @@ import time
 import traceback
 from collections.abc import Callable
 
+from agent_toolkit._common import process_tree
+
 CYCLE_CALL_SECONDS = 5.0
 """周期のスレッドで外部を待ってよい上限（秒）。超えうる呼び出しは仕事にする。  pyfltr: allow-comment"""
-_local = threading.local()
-
-
-def cancelled() -> threading.Event | None:
-    """今のスレッドの仕事の中止の合図（仕事の外ではNone）。子の起動で`run_with_timeout`へ渡す。  pyfltr: allow-comment"""
-    return getattr(_local, "cancelled", None)
 
 
 class Jobs:
@@ -58,10 +55,11 @@ class Jobs:
         return True
 
     def _run[T](self, key: str, work: Callable[[], T], then: Callable[[T], None]) -> None:
-        _local.cancelled = self._cancelled
         finish: Callable[[], None] | None = None
         try:
-            finish = functools.partial(then, work())
+            with process_tree.cancel_scope(self._cancelled):
+                result = work()
+            finish = functools.partial(then, result)
         except BaseException as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
             print(f"仕事{key}が例外で終わった（結果を捨て、次の周期で照合し直す）: {type(error).__name__}: {error}", flush=True)
             if not isinstance(error, Exception):
