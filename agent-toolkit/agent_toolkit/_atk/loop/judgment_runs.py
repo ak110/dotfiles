@@ -66,6 +66,9 @@ def launch(source: m.SelectInput | m.AcceptInput | m.CommentInput | m.EscalateIn
     source = source.model_copy(update={"sources": [str(target)]})
     work = judgments.directory(judgment_id) / "work"
     work.mkdir(parents=True, exist_ok=True)
+    if not (work / ".git").exists():
+        # Codexは信頼済みのGit作業ツリーの外で起動しない。独立受付と同じく空のリポジトリにする。  # pyfltr: allow-comment
+        git_command.run(["init", "--quiet", "--template="], work, check=True, capture_output=True)
     if not judgments.input_path(judgment_id).exists():
         judgments.write_input(source)
     argv = children.argv(
