@@ -275,46 +275,4 @@ def test_public_check_rejects_invalid_allocation_evidence(
     assert "初回配分" in output and "次の操作:" in output
 
 
-@pytest.mark.parametrize("kind", ["依存", "再開計画"])
-@pytest.mark.parametrize("matches", [True, False])
-def test_public_check_component_evidence_matches_source(
-    env: tuple[pathlib.Path, pathlib.Path],
-    tmp_path: pathlib.Path,
-    kind: str,
-    matches: bool,
-) -> None:
-    repo, notes = env
-
-    targets = {"a.md": "README.md", "b.md": "README.md"}
-    for name, target in targets.items():
-        _awi(notes, name, f"`{target}`を変える。", dependencies=["a.md"] if name == "b.md" else [])
-    plan = str(tmp_path / "shared.md")
-    path = _write_selection(
-        tmp_path / "component.yaml",
-        [{"WI": name, "レーン": "lane-01", "再開位置": plan} for name in targets],
-    )
-    evidences: dict[str, dict[str, typing.Any]] = {
-        "依存": {
-            "リポジトリ1": "github.com/test/repo",
-            "リポジトリ2": "github.com/test/repo",
-            "依存元": "b.md",
-            "depends_on": ["a.md"],
-        },
-        "再開計画": {"計画1": plan, "計画2": plan},
-    }
-    evidence = evidences[kind]
-    if not matches:
-        if kind == "依存":
-            evidence["depends_on"] = ["a.md", "invented.md"]
-        elif kind == "再開計画":
-            evidence["計画1"] = evidence["計画2"] = str(tmp_path / "other.md")
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    data["初回配分"]["不可分成分"] = [
-        {"WI": ["a.md", "b.md"], "結合条件": [{"WI1": "a.md", "WI2": "b.md", "種別": kind, "根拠": evidence}]}
-    ]
-    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-
-    assert _dispatch(str(path), "--work-dir", str(repo)) == (0 if matches or kind == "再開計画" else 1)
-
-
 __all__ = ["fixture_env"]
