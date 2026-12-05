@@ -220,6 +220,8 @@ class TestMachineInjectedTurn:
         assert result.returncode == 0
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
         assert context.count("<atk-auto ") == 1 and "発話の理解" in context
+        evidence = _read_state(tmp_path, sid)["termination_evidence"]
+        assert evidence["inputs"][evidence["last_input"]]["text"] == "通常の入力"
 
     @staticmethod
     def test_normal_prompt_after_machine_turn_keeps_context_notice(tmp_path: pathlib.Path) -> None:
