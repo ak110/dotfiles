@@ -217,6 +217,14 @@ def test_a_stop_signal_cancels_and_reaps_the_child_of_a_running_job(
     assert "終わらない仕事" not in capsys.readouterr().out
 
 
+def _exited(process: psutil.Process) -> bool:
+    """終了したか。CIのコンテナーのinitはzombieを回収しないので、zombieは終了とする。  pyfltr: allow-comment"""
+    try:
+        return process.status() == psutil.STATUS_ZOMBIE and process.num_threads() <= 1
+    except psutil.NoSuchProcess:
+        return True
+
+
 @pytest.mark.timeout(60)
 def test_a_stop_signal_reaps_a_hung_git_of_the_publication_check_with_its_descendants(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -266,5 +274,5 @@ def test_a_stop_signal_reaps_a_hung_git_of_the_publication_check_with_its_descen
     helper.join(10)
     assert set(found) == {"git", "ssh", "grandchild"}, f"gitの子孫が起動しなかった: {sorted(found)}"
     assert elapsed < runner.STOP_JOBS_SECONDS + 20
-    assert [name for name, process in found.items() if process.is_running()] == []
+    assert [name for name, process in found.items() if not _exited(process)] == []
     assert not [thread for thread in threading.enumerate() if thread.name == "loop-job publication:x"]

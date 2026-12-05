@@ -79,12 +79,13 @@ def _cancel_after_root_exits(pids: pathlib.Path, cancelled: threading.Event, hol
             root_pid, holder_pid = map(int, pids.read_text().split())
             with contextlib.suppress(psutil.NoSuchProcess):
                 holders.append(psutil.Process(holder_pid))
-            root = psutil.Process(root_pid)
-            if sys.platform == "win32":
-                root.wait(timeout=20)
-            else:
-                while root.status() != psutil.STATUS_ZOMBIE and time.monotonic() < deadline:
-                    time.sleep(0.02)
+            with contextlib.suppress(psutil.NoSuchProcess):
+                root = psutil.Process(root_pid)
+                if sys.platform == "win32":
+                    root.wait(timeout=20)
+                else:
+                    while root.status() != psutil.STATUS_ZOMBIE and time.monotonic() < deadline:
+                        time.sleep(0.02)
         finally:
             cancelled.set()
 
@@ -143,6 +144,14 @@ def test_cancel_that_cannot_stop_the_holder_is_not_a_plain_cancel(tmp_path, monk
                 kill(holder)
 
 
+def _exited(process: psutil.Process) -> bool:
+    """終了したか。zombieを回収しないinitの下でも判定できるよう、スレッドの無いzombieは終了とみなす。  pyfltr: allow-comment"""
+    try:
+        return process.status() == psutil.STATUS_ZOMBIE and process.num_threads() <= 1
+    except psutil.NoSuchProcess:
+        return True
+
+
 def _cancel_and_expect_empty_group(root: str, pids: pathlib.Path) -> int:
     """起点の終了を待って取消し、戻った時点で起点のプロセスグループが空であることを確かめる。  pyfltr: allow-comment"""
     cancelled = threading.Event()
@@ -155,8 +164,12 @@ def _cancel_and_expect_empty_group(root: str, pids: pathlib.Path) -> int:
             )
         trigger.join(25)
         root_pid = int(pids.read_text().split()[0])
-        with pytest.raises(ProcessLookupError):
-            os.killpg(root_pid, 0)
+        survivors = []
+        for pid in psutil.pids():
+            with contextlib.suppress(psutil.Error, OSError):
+                if os.getpgid(pid) == root_pid and not _exited(psutil.Process(pid)):
+                    survivors.append(pid)
+        assert survivors == [], "取消の後もグループに動いている所属が残った"
         return root_pid
     finally:
         for holder in holders:
@@ -185,6 +198,9 @@ def test_cancel_stops_grandchildren_that_keep_replacing_themselves(tmp_path):
     count = len(generations.read_text().split())
     time.sleep(0.5)
     assert len(generations.read_text().split()) == count, "取消の後も孫の連鎖が次の世代を起動した"
+    for pid in map(int, generations.read_text().split()):
+        with contextlib.suppress(psutil.NoSuchProcess):
+            assert _exited(psutil.Process(pid)), f"孫の連鎖の{pid}が動いている"
 
 
 @pytest.mark.skipif(
@@ -213,6 +229,9 @@ def test_cancel_stops_grandchild_whose_leader_thread_exited(tmp_path):
         f"os.replace({str(pids)!r} + '.tmp', {str(pids)!r})"
     )
     _cancel_and_expect_empty_group(root, pids)
+    holder_pid = int(pids.read_text().split()[1])
+    with contextlib.suppress(psutil.NoSuchProcess):
+        assert _exited(psutil.Process(holder_pid)), "リーダースレッドだけが終了した孫の別のスレッドが動いている"
 
 
 @pytest.mark.cpu_limit(

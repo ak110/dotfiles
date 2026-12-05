@@ -29,7 +29,7 @@ from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.loop import children, judgments, lanes
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop.store import Store
-from agent_toolkit._common import atomic_file, process_tree, skill_modes, windows_job
+from agent_toolkit._common import atomic_file, process_scan, process_tree, skill_modes, windows_job
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan.locations import private_notes_root
 
@@ -91,7 +91,7 @@ def launch(source: m.SelectInput | m.AcceptInput | m.CommentInput | m.EscalateIn
             windows=sys.platform == "win32",
         )
     try:
-        started = psutil.Process(process.pid).create_time()
+        started = _creation_time(process)
         record = {"pid": process.pid, "create_time": started, "at": time.time(), "launch": token}
         atomic_file.atomic_write(launch_path(judgment_id), json.dumps(record))
     except BaseException as error:
@@ -102,6 +102,14 @@ def launch(source: m.SelectInput | m.AcceptInput | m.CommentInput | m.EscalateIn
         raise
     threading.Thread(target=process.wait, name=f"judgment-reaper {judgment_id}", daemon=True).start()
     return f"PID {process.pid}で起動した"
+
+
+def _creation_time(process: subprocess.Popen[bytes]) -> float:
+    """起動した子の作成時刻を返す。Windowsは終了した子をPIDで開けないため、保持中のhandleから読む。  pyfltr: allow-comment"""
+    if sys.platform == "win32":
+        owned: Any = process
+        return process_scan.windows_creation_time(int(owned._handle))  # pylint: disable=protected-access
+    return psutil.Process(process.pid).create_time()
 
 
 def stop(judgment_id: str) -> str:

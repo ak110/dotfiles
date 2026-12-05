@@ -537,7 +537,7 @@ class _OwnedGroup:
     PIDの一覧を走査して所属を判定する回収も、走査中に入れ替わった子と、リーダースレッドだけが終了した孫を見失う。
     POSIXでは子を新しいプロセスグループ（セッション）の先頭として起動し、`killpg`でグループ全体へ一括して送る。
     起点を待つ（回収する）までPGIDは再利用されないので、強制終了は起点の回収より前に送る。
-    強制終了を受けた所属は子を起動できず、グループが空になったことは`killpg(pgid, 0)`のESRCHで確かめる。
+    強制終了を受けた所属は子を起動できず、所属が全て終了したこと（ESRCHか、終了済みのzombieだけが残る）で確かめる。
     Windowsでは停止状態の子をJobへ所属させてから再開し、Jobの終了と所属数0で確かめる。
     `setsid`・`setpgid`でグループを離れた子孫と、Jobからの離脱を許した子孫は対象外とする。
     正常に終わった子の子孫は止めない（所有の範囲を時間切れと取消の後始末に限る）。
@@ -581,32 +581,17 @@ class _OwnedGroup:
         if not FORCE_STOP.get():
             _signal_group(pgid, signal.SIGTERM)
             deadline = time.monotonic() + RECLAIM_TIMEOUT_SECONDS
-            while self._members(resources_only=True) and time.monotonic() < deadline:
+            while _live_members(pgid) and time.monotonic() < deadline:
                 time.sleep(_POLL_INTERVAL_SECONDS)
         _signal_group(pgid, signal.SIGKILL)
         _reap_owned_child(process)
         deadline = time.monotonic() + RECLAIM_TIMEOUT_SECONDS
-        while _group_exists(pgid):
+        while members := _live_members(pgid):
             if time.monotonic() >= deadline:
-                members = self._members(resources_only=False)
                 reason = f"プロセスグループ{pgid}が強制終了の後も空にならない"
                 return ReclaimError([describe(member) for member in members], members, context=context, unresolved=[reason])
             time.sleep(_POLL_INTERVAL_SECONDS)
         return None
-
-    def _members(self, *, resources_only: bool) -> list[psutil.Process]:
-        """グループの所属を列挙する。終了要求の猶予と残存の診断だけに使い、回収の完了の根拠にしない。  pyfltr: allow-comment"""
-        members = []
-        for pid in psutil.pids():
-            try:
-                if pid == os.getpid() or os.getpgid(pid) != self._pgid:
-                    continue
-                member = psutil.Process(pid)
-            except psutil.Error, OSError:
-                continue
-            if not resources_only or _holds_resources(member):
-                members.append(member)
-        return members
 
 
 def _signal_group(pgid: int, signum: int) -> None:
@@ -614,18 +599,49 @@ def _signal_group(pgid: int, signum: int) -> None:
         os.killpg(pgid, signum)
 
 
-def _group_exists(pgid: int) -> bool:
-    """所属が1つでも残ればTrueを返す。親として回収を待つ所属（subreaperの場合）はここで回収する。  pyfltr: allow-comment"""
+def _live_members(pgid: int) -> list[psutil.Process]:
+    """グループに残る、終了していない所属を返す。  pyfltr: allow-comment
+
+    強制終了を送った後のグループは子を起動できず所属は減るだけなので、この列挙は所属を見落とさない。
+    強制終了の前の列挙は、終了要求の猶予の判定にだけ使う。
+    親として回収を待つ所属（subreaperの場合）はここで回収する。
+    zombieを回収しないinit（コンテナーの`tail -f /dev/null`など）の下でも空と判定できるよう、終了済みのzombieは除く。
+    """
     with contextlib.suppress(ChildProcessError):
         while os.waitpid(-pgid, os.WNOHANG)[0]:
             pass
     try:
         os.killpg(pgid, 0)
     except ProcessLookupError:
-        return False
+        return []
     except PermissionError:
+        pass
+    members = []
+    for pid in psutil.pids():
+        try:
+            if pid == os.getpid() or os.getpgid(pid) != pgid:
+                continue
+            member = psutil.Process(pid)
+        except psutil.Error, OSError:
+            continue
+        if not _exited(member):
+            members.append(member)
+    return members
+
+
+def _exited(process: psutil.Process) -> bool:
+    """終了したか（回収を待つだけのzombieを含む）。  pyfltr: allow-comment
+
+    Linuxではリーダースレッドだけが終了し他のスレッドが動くプロセスもzombieと表示されるため、スレッド数で区別する。
+    """
+    try:
+        if process.status() != psutil.STATUS_ZOMBIE:
+            return False
+        return not sys.platform.startswith("linux") or process.num_threads() <= 1
+    except psutil.NoSuchProcess:
         return True
-    return True
+    except psutil.Error, OSError:
+        return False
 
 
 def _stop_abandoned(

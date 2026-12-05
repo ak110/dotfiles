@@ -23,6 +23,25 @@ def key(process: psutil.Process) -> tuple[int, str | float] | None:
         return None
 
 
+def windows_creation_time(handle: int) -> float:
+    """プロセスのhandleから作成時刻を返す。終了したプロセスもhandleを保持していれば読める。  pyfltr: allow-comment
+
+    psutilの`create_time`と丸めをそろえ、1601→1970の差を整数で引いてから秒へ変換する。
+    """
+    if sys.platform != "win32":
+        raise OSError("handleからの作成時刻はWindowsだけで読める")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetProcessTimes.restype = ctypes.wintypes.BOOL
+    kernel.GetProcessTimes.argtypes = [ctypes.wintypes.HANDLE, *([ctypes.POINTER(ctypes.wintypes.FILETIME)] * 4)]
+    created, exited, kernel_time, user_time = (ctypes.wintypes.FILETIME() for _ in range(4))
+    if not kernel.GetProcessTimes(
+        handle, ctypes.byref(created), ctypes.byref(exited), ctypes.byref(kernel_time), ctypes.byref(user_time)
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    ticks = (created.dwHighDateTime << 32) | created.dwLowDateTime
+    return float(ticks - 116444736000000000) / 10000000
+
+
 @contextlib.contextmanager
 def retain_windows_process(process: psutil.Process) -> Generator[bool]:
     """同じ世代と確認した親のkernel handleを、子孫列挙が終わるまで保持する。
@@ -53,17 +72,12 @@ def retain_windows_process(process: psutil.Process) -> Generator[bool]:
             return
         raise ctypes.WinError(error)
     try:
-        created, exited, kernel_time, user_time = (ctypes.wintypes.FILETIME() for _ in range(4))
-        if not kernel.GetProcessTimes(
-            handle, ctypes.byref(created), ctypes.byref(exited), ctypes.byref(kernel_time), ctypes.byref(user_time)
-        ):
-            error = ctypes.get_last_error()
+        try:
+            handle_created_at = windows_creation_time(handle)
+        except OSError as error:
             _LOG.warning("Windows親世代保持診断: reason=process-times error=%s observed=%s", error, key(process))
-            raise ctypes.WinError(error)
+            raise
         # is_running()は終了済みの同世代もFalseにする。handle自身の作成時刻を観測済みの値と比べる。
-        # psutilのcreate_timeと丸めを揃え、1601→1970の差を整数で引いてから秒へ変換する。
-        ticks = (created.dwHighDateTime << 32) | created.dwLowDateTime
-        handle_created_at = float(ticks - 116444736000000000) / 10000000
         observed_created_at = process.create_time()
         same_generation = process_identity.matches(process, handle_created_at)
         if not same_generation:
