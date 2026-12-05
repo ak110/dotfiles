@@ -4210,7 +4210,6 @@
     "REPO_PATHと本文ファイルの間にオプションを配置する旧形式でも互換動作する。": 1,
     "REPO_PATH省略時、対象リポジトリはカレントディレクトリのgit worktreeから解決される。": 1,
     "`atk wi add`のREPO_PATH位置引数廃止に伴うCLI事前変換層の検証。": 1,
-    "remote同期失敗時、エディターで確定済みの本文がstderrへ再表示されたうえで終了コード1になる。": 1,
     "エディター確定後のHEAD取得失敗時に本文を標準エラーへ再表示する。": 1,
     "ローカルworktreeのHEAD取得失敗または不正OIDをexit 2で拒否する。": 1,
     "原稿確定後に同期したremote本文と新規原稿を、ともにremoteへ保存する。": 1,
@@ -4427,14 +4426,11 @@
     "grepサブコマンド: 本文全体（frontmatterを含む）を検索し、該当行または一致した項目を列挙する。 出力形式を指定しない場合は該当行の`<ファイル名>:<行番号>:<該当行>`形式（git grep準拠の出力形式）で、 行番号はファイル先頭から1始まり。`--count`は一致した項目ごとに`<ファイル名>:<一致行数>`、 `--files-with-matches`は一致した項目のファイル名、`--summary-only`は一致した項目ごとに `atk wi list --summary-only`と同じ`filename`・`summary`に一致行数`match_count`と状態`state`を加え、 1件1行のJSON Linesを書く。 3つの形式は行の列挙と同じ走査で項目を選び、項目の選択と行単位の一致判定を形式ごとに分けない。 `--type`・`--state`・`--answered`・`--source`・`--target-repo`は `list`サブコマンドと同じ選択肢と、省略時に使う値を採用する。パターンはPythonの正規表現（`re`モジュール） として解釈し、`--fixed-strings`指定時は全文字を文字そのものとして扱う。`--ignore-case`指定時は大文字小文字を無視する。 該当0件の場合は1、該当1件以上で0を返す。 非エラーの真偽判定を終了コードで表現し、検索処理自体の失敗とは区別する。 整数で返すことで、`main`が戻り値から終了コードを確定する。 検索結果を返す途中では`SystemExit`を送出しない。 パターンが不正な正規表現の場合は`args.subparser.error()`でexit 2とする（既存の`edit`・ `show`と同じ引数検証エラー時の扱いであり、こちらは意図的に共通後処理をスキップする）。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/grep_test.py": {
-    "--pull指定時は直近の同期形跡があってもfetch・mergeを実行する。": 1,
-    "--skip-pullと--pullの同時指定は終了コード2で拒否する。": 1,
     "-Eは省略時と同じPython正規表現を使い、固定文字列との同時指定は拒否する。": 1,
     "atk (agent-toolkit `atk wi`) のgrepサブコマンドのテスト。 本文全体（frontmatter含む）の正規表現検索・大文字小文字無視・各種フィルター （target-repo・type・status・answered・source）・該当0件時のexit 1・不正な正規表現時のexit 2の 単体テストに加え、件数・ファイル名・要約の出力形式と固定文字列の検索が行の列挙と同じ項目選択へ 作用することを確かめるテストを集約する。共通ヘルパーは`atk_test.py`から再利用する。": 1,
     "grepサブコマンド: `-F`・`--fixed-strings`でPATTERNを文字そのものとして扱う。 保証する契約は、固定文字列の指定がパターンの解釈だけを変え、選択条件と出力は`-F`を指定しない場合と同じ処理を使うことである。": 1,
     "grepサブコマンド: 件数・ファイル名・要約の出力形式が行の列挙と同じ項目と一致行を扱う。 保証する契約は、各形式が行の列挙と同じ選択条件と行単位の一致判定で項目を選ぶことである。 形式ごとの処理が選択条件か一致判定を別に実装すると、行の列挙から数えた値と一致しなくなる。": 1,
     "不正な日付は検索と同期の前に引数エラーで返す。": 1,
-    "直近の同期形跡がある通常検索ではremote同期を省略し、注記を付けない。": 1,
     "重要フラグの指定は一覧・全文表示・検索の公開出力へ同じ選択条件で作用する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/headings.py": {
@@ -4481,12 +4477,6 @@
     "狭い端末でも本文要約・target_repo・blocked理由を切り詰めず出力する。": 1,
     "要約出力と他の出力形式の同時指定を引数解析で拒否する。": 1,
     "要約出力はAWIとUWIをファイル名順の最小JSONへ変換する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/listing_sync_test.py": {
-    "--pull指定時は直近の同期形跡があってもfetch・mergeを実行する。": 1,
-    "--skip-pullと--pullの同時指定は終了コード2で拒否する。": 1,
-    "listサブコマンド: --skip-pull指定時はremote同期全体をスキップする。": 1,
-    "両環境で直近の同期を再利用し、対処不要な注記を付けない。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/listing_test.py": {
     "廃止した計画ファイル付きの型の未終了項目は、計画ファイルが無くても待機理由なしで着手可能と表示する。": 1,
@@ -4713,12 +4703,6 @@
   "agent-toolkit/agent_toolkit/_atk/wi/show_states_test.py": {
     "`--status`未指定（省略時はactive）でもFILENAME指定時はadopted配下を探索し表示できる。 省略時に使う`--status=active`をFILENAME単発指定分岐へ適用すると、`atk wi show <FILENAME>` でadopted・rejected状態のエントリを一切参照できなくなるため、単発指定は`--status`を 迂回する契約になっている。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/wi/show_sync_test.py": {
-    "--pull指定時は直近の同期形跡があってもfetch・mergeを実行する。": 1,
-    "--skip-pullと--pullの同時指定は終了コード2で拒否する。": 1,
-    "showサブコマンド: --skip-pull指定時はremote同期全体をスキップする。": 1,
-    "直近の同期形跡がある通常表示ではremote同期を省略し、注記を付けない。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/wi/show_test.py": {
     "同一対象リポジトリの複数指定は1回の取得で対象を絞り、`--skip-pull`では同期しない。": 1
   },
@@ -4859,11 +4843,7 @@
   },
   "agent-toolkit/agent_toolkit/_atk/wi/uwi_test.py": {
     "--question-type=choiceで--choices未指定の場合、pullを呼ばずexit 2で失敗する。": 1,
-    "MESSAGE先頭が実在ディレクトリで残り本文がある場合、旧REPO_PATH形式として互換動作する。": 1,
-    "REPO_PATH省略時、対象リポジトリはカレントディレクトリのgit worktreeから解決される。": 1,
     "UWI投入: `collect_message_via_editor`を`pull`より前に呼ぶ順序保証。 エディター起動はロック外・ロック取得前に行う設計であり、`pull`失敗はエディターで 確定済みの本文取得後（`repo_lock`保持下）に発生する。 `question_type == \"choice\" and not args.choices`のバリデーションは エディター起動より前に維持する。": 1,
-    "`atk wi add --type=uwi`（旧`mq add`）でREPO_PATH位置引数を廃止したことに伴うCLI事前変換層の検証。": 1,
-    "messages省略時、エディターは起動された後にpullが失敗して例外が送出される（対象リポジトリはcwdから解決）。": 1,
     "question-type=choiceでも冒頭に問いが無い本文は警告され、保存は成功する。 `uwi-format.md`「構成」は冒頭の疑問文を質問の種類によらず求めるため、choiceを判定から外さない。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/web_input.py": {

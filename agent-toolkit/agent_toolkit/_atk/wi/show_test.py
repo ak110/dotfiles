@@ -6,6 +6,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._testing.git_fakes import make_current_worktree_fake as _make_current_worktree_fake
 from agent_toolkit._testing.git_fakes import make_git_remote_fake as _make_git_remote_fake
+from agent_toolkit._testing.git_repository import leaf_git_commands as leaf_git_commands
 from agent_toolkit._testing.wi_show_support import _SUMMARY_AWI, _SUMMARY_TITLE, _SUMMARY_UWI, _write_awi_state_file
 from agent_toolkit.atk_test import _GitCall, _make_subprocess_fake, _setup_notes, _write_awi_file, _write_uwi_file
 
@@ -94,11 +95,14 @@ class TestShowSingleFile:
         assert "### fb-001.md" in captured.out
         assert "別リポジトリ本文" in captured.out
 
-    def test_filename_filter_matches_legacy_local_path(
+    @pytest.mark.usefixtures("leaf_git_commands")
+    @pytest.mark.parametrize("command", [["show", "legacy.md"], ["grep", "旧形式"]], ids=["show", "grep"])
+    def test_target_repo_filter_matches_legacy_local_path(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
+        command: list[str],
     ) -> None:
         notes = _setup_notes(tmp_path)
         local_repo = tmp_path / "myrepo"
@@ -107,10 +111,7 @@ class TestShowSingleFile:
         monkeypatch.setattr(subprocess, "run", _make_git_remote_fake(local_repo))
 
         with pytest.raises(SystemExit) as exc_info:
-            atk.main(
-                ["wi", "show", "legacy.md", "--target-repo=github.com/example/myrepo", "--skip-pull"],
-                home=tmp_path,
-            )
+            atk.main(["wi", *command, "--target-repo=github.com/example/myrepo", "--skip-pull"], home=tmp_path)
 
         assert exc_info.value.code == 0
         assert "旧形式" in capsys.readouterr().out

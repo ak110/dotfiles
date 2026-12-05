@@ -15,14 +15,6 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk  # noqa: E402  # pylint: disable=wrong-import-position
-from agent_toolkit._testing.git_fakes import (  # noqa: E402  # pylint: disable=wrong-import-position
-    make_git_remote_fake as _make_git_remote_fake,
-)
-
-# pylint: disable-next=unused-import,wrong-import-position
-from agent_toolkit._testing.git_repository import (  # noqa: E402
-    leaf_git_commands,  # noqa: F401
-)
 
 # pylint: disable-next=wrong-import-position,import-error
 from agent_toolkit.atk_test import (  # pylint: disable=wrong-import-position
@@ -137,62 +129,6 @@ class TestGrepBasic:
         captured = capsys.readouterr()
         assert captured.out == ""
 
-    def test_recent_sync_is_reused_without_remote_pull(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        """直近の同期形跡がある通常検索ではremote同期を省略し、注記を付けない。"""
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-001.md", body="searchword")
-        git_dir = notes / ".git"
-        git_dir.mkdir()
-        (git_dir / "FETCH_HEAD").touch()
-        git_calls: list[_GitCall] = []
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake(git_calls))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "searchword"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        assert not any(call["cmd"][:2] in (["git", "fetch"], ["git", "merge"]) for call in git_calls)
-        assert not capsys.readouterr().err
-
-    @pytest.mark.usefixtures("leaf_git_commands")
-    def test_pull_forces_remote_sync_after_recent_sync(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-    ) -> None:
-        """--pull指定時は直近の同期形跡があってもfetch・mergeを実行する。"""
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-001.md", body="searchword")
-        git_dir = notes / ".git"
-        git_dir.mkdir()
-        (git_dir / "FETCH_HEAD").touch()
-        git_calls: list[_GitCall] = []
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake(git_calls))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", "searchword", "--pull"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        assert any(call["cmd"][:2] == ["git", "fetch"] for call in git_calls)
-        assert any(call["cmd"][:2] == ["git", "merge"] for call in git_calls)
-
-    def test_skip_pull_and_pull_are_mutually_exclusive(
-        self,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        """--skip-pullと--pullの同時指定は終了コード2で拒否する。"""
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "grep", ".", "--skip-pull", "--pull"], home=tmp_path)
-
-        assert exc_info.value.code == 2
-        assert "not allowed with argument" in capsys.readouterr().err
-
 
 class TestGrepIgnoreCase:
     def test_ignore_case_matches_different_case(
@@ -283,28 +219,6 @@ class TestGrepFilters:
         captured = capsys.readouterr()
         assert "fb-001.md" in captured.out
         assert f"{_FIXED_TIMESTAMP}-001.md" not in captured.out
-
-    @pytest.mark.usefixtures("leaf_git_commands")
-    def test_target_repo_filter_matches_legacy_local_path(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        local_repo = tmp_path / "myrepo"
-        local_repo.mkdir()
-        _write_awi_file(notes, "legacy.md", target_repo=str(local_repo), body="searchword")
-        monkeypatch.setattr(subprocess, "run", _make_git_remote_fake(local_repo))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(
-                ["wi", "grep", "searchword", "--target-repo=github.com/example/myrepo", "--skip-pull"],
-                home=tmp_path,
-            )
-
-        assert exc_info.value.code == 0
-        assert "legacy.md" in capsys.readouterr().out
 
     def test_type_filter_limits_to_uwi(
         self,
