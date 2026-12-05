@@ -6,6 +6,7 @@ import contextlib
 import pathlib
 import subprocess
 
+import filelock
 import pytest
 
 from agent_toolkit import atk
@@ -446,3 +447,42 @@ def test_uwi_accepts_matching_metadata_and_rejects_conflicts(
         )
         [saved] = notes.rglob(filename)
         assert "choices: 第一案,第二案" in saved.read_text(encoding="utf-8")
+
+
+def test_add_saved_details_are_read_while_repo_lock_is_held(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """投入後の表示情報は、他の書き手を排他したまま読む（実ロックの保持状態を保存ファイルの読込時に観測する）。"""
+    notes = _prepare_notes(tmp_path, monkeypatch)
+    monkeypatch.undo()  # 実ロックを使うため、同期の差し替えを外す
+    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
+    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    lock_path = _wi_sync.repo_lock_path(notes)
+    held_during_saved_reads: list[bool] = []
+    original_read_bytes = pathlib.Path.read_bytes
+
+    def read_bytes(path: pathlib.Path) -> bytes:
+        if path.parent == notes / "2024" / "01" and path.suffix == ".md":
+            probe = filelock.FileLock(lock_path)
+            try:
+                probe.acquire(timeout=0)
+            except filelock.Timeout:
+                held_during_saved_reads.append(True)
+            else:
+                probe.release()
+                held_during_saved_reads.append(False)
+        return original_read_bytes(path)
+
+    monkeypatch.setattr(pathlib.Path, "read_bytes", read_bytes)
+    saved_details: dict[str, dict[str, object | None]] = {}
+
+    add_module.add_entries(
+        notes,
+        messages=[_AGENT_AWI_BODY],
+        target_repo="github.com/example/repo",
+        source="test",
+        now=_FIXED_DT,
+        saved_details=saved_details,
+    )
+
+    assert saved_details
+    assert held_during_saved_reads
+    assert all(held_during_saved_reads)
