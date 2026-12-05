@@ -1,5 +1,5 @@
 ---
-verified-digest: 52bb83e66373804eb32eeb4a72568237d2615cd7c4de7f08f64037497219e1ec
+verified-digest: 177eb6801519b2d784f678ef94778597d70d3391b74ab0983a861aebdcd7c957
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -58,6 +58,8 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
   移譲で引き取った子の未案内の項目は移譲前の経路に残り、後任はその経路と同じrootの記録を読む。
   `delegation_ownership.move`は同じ記録のロックの下で所有表を書き換える。
   記録に鍵（終了回、通知、API再試行）がある原本は、案内せずに消すだけにする。
+  旧版の待機runの退避物（`wait_legacy.unannounced`）は同じ記録のロックと所有の確認で案内し、原本を消す段を持たない。
+  移譲は旧版の後任のために前任の経路の退避先（`wait_legacy.pending_stashes`）を所有表の旧版の列へ足すが、モデルの所有と記録の手順は変えない。
 - モデルの1手順では移譲確定、予約確定、照会、読み取り、出力、記録、原本の削除、待機の停止を別々に進める。
   モデルの`readings`は並行する待機（所有者ごとに1つ）の所有者と確定の段の進みで、移譲の前に読んだ前任の待機と後任の待機が並ぶ順序を含む。
   出力と記録の間は記録のロックを持つ区間で、移譲と他の待機の確定はその間待つ。

@@ -636,7 +636,10 @@ async def test_stdio_resumes_claude_conversation_after_collection(tmp_path, laun
                 current = ServiceCoordinator._current
                 with monkeypatch.context() as failure:
 
-                    def refuse(_self):
+                    def refuse(self):
+                        # 主ループも退役の判定で同じ読み取りを呼ぶため、失敗を要求の経路だけに注入する。  pyfltr: allow-comment
+                        if asyncio.current_task() is server:
+                            return current(self)
                         raise OSError("受付世代を取得できない")
 
                     failure.setattr(ServiceCoordinator, "_current", refuse)
