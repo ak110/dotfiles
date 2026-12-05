@@ -22,7 +22,13 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     if dotfiles_mode.is_minimal() or windows_security.is_elevated_above_user_processes():
         return post_apply_outcome.PostApplyOutcome()
     directory = service_distribution.normal_namespace(runtime_environment.CallerContext(os.environ, Path.cwd()))
-    report = service_prune.prune(directory)
+    try:
+        report = service_prune.prune(directory)
+    except (OSError, ValueError) as error:
+        return post_apply_outcome.PostApplyOutcome(
+            failure=f"受付先でない管理サービスの世代を片付けられない ({directory}): {error}",
+            next_action=post_apply_outcome.CHECK_UPDATE_LOG,
+        )
     summary = report.summary()
     if summary is not None:
         logger.info(log_format.format_status(_TAG, summary), extra=log_format.SHOW)
