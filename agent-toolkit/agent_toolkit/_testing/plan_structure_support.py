@@ -15,8 +15,6 @@ _LEGACY_CONTENT = _plan_fixture.legacy_materials_single_file_plan()
 
 _BUG_SECTION = _plan_fixture.inline_bug_section()
 _BUG_FILE_CONTENT = _plan_fixture.bug_file()
-_LEGACY_TABLES_BUG_FILE_CONTENT = _plan_fixture.bug_file(variant=_plan_fixture.BUG_VARIANT_LEGACY_TABLES)
-_LEGACY_BUG_FILE_CONTENT = _plan_fixture.bug_file(variant=_plan_fixture.BUG_VARIANT_LEGACY_STANDALONE)
 
 _HUMAN_MAIN_CONTENT = _plan_fixture.human_main(related_wi=_plan_fixture.WI_FILES)
 _HUMAN_DETAIL_CONTENT = _plan_fixture.human_detail()

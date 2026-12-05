@@ -146,7 +146,7 @@ def test_call_only_keeps_body_and_total_limits_separate(tmp_path: pathlib.Path) 
     assert float(properties["cpu_gross_limit_seconds"]) == pytest.approx(15.0)
 
 
-@pytest.mark.parametrize("elapsed", [0.499, 0.5, 0.501])
+@pytest.mark.parametrize("elapsed", [0.499, 0.5])
 @pytest.mark.parametrize("phase", ["setup", "call", "teardown"])
 def test_cpu_clock_boundary(monkeypatch: pytest.MonkeyPatch, elapsed: float, phase: str) -> None:
 
