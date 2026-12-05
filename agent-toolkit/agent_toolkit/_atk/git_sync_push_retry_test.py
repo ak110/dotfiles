@@ -139,6 +139,41 @@ def _race_once(remote: pathlib.Path, advanced: str) -> None:
     hook.chmod(0o755)
 
 
+def _lock_ref_once(remote: pathlib.Path) -> pathlib.Path:
+    """最初のpushの間だけ他の主体がmainの参照をロックしている状態を作る。
+
+    上流は進まず、標準のGitは送信側へ`failed to update ref`を返す。次のpushの前にロックを外す。  pyfltr: allow-comment
+    """
+    record = remote / "pre-receive.log"
+    hook = remote / "hooks" / "pre-receive"
+    lock = remote / "refs" / "heads" / "main.lock"
+    hook.write_text(
+        "#!/bin/sh\n"
+        f'if [ -f "{record.as_posix()}" ]; then rm -f "{lock.as_posix()}"; echo second >> "{record.as_posix()}"; exit 0; fi\n'
+        f'echo first > "{record.as_posix()}"\n'
+        f': > "{lock.as_posix()}"\n',
+        encoding="utf-8",
+    )
+    hook.chmod(0o755)
+    return record
+
+
+@pytest.mark.parametrize("guarded", [False, True])
+def test_push_waits_and_resends_while_another_push_holds_the_ref_lock(
+    tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], guarded: bool
+) -> None:
+    remote, local, _peer = _clones(tmp_path)
+    record = _lock_ref_once(remote)
+
+    _save(local, "result.md", "adopted\n", guarded=guarded, verify=lambda: _verify_wi_unchanged(local))
+
+    assert record.read_text(encoding="utf-8").split() == ["first", "second"]
+    assert sleeps == [2.0]
+    assert git_repository.git_output(remote, "show", "main:result.md") == "adopted"
+    assert git_repository.git_output(local, "rev-parse", "HEAD") == git_repository.git_output(remote, "rev-parse", "main")
+    assert "failed to update ref" not in capsys.readouterr().err
+
+
 def _verify_wi_unchanged(local: pathlib.Path) -> None:
     if git_repository.git_output(local, "show", "@{u}:wi.md") != "state: processing":
         raise WebInputError("着手後に更新された", next_action="更新版を取り直す")

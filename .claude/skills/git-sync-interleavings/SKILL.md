@@ -1,5 +1,5 @@
 ---
-verified-digest: c9f2489274d7c7cd67b8546293070b31b2ad80e6e82521f38622bfec3af2695f
+verified-digest: 019aa5785554ce9ec54f9272b01514b958fd6d11cd836023a4ee6793fa36f704
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -235,6 +235,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry
   `separate-clones`の既知の98通りのほかに違反は無かった。
   履歴が進んだための拒否は従来どおり1回だけ送り直すため、既知の反例は変わらない。
 - 同日、拒否の後は文言によらず上流の前進を先に確かめる形（`git_sync.upstream_advanced`）へ改め、Linux（Git 2.34.1）で全6シナリオを再検証し、6件成功・既知の反例1件の想定どおりの失敗だった（940秒）。
+- 同日、上流が進んでいない`failed to update ref`（他の主体が参照をロック中）も一時的な拒否に加え、全6シナリオを再検証した（6件成功・既知の反例1件、795秒）。
 - 2026年12月5日に、エージェントがリースを持つ`processing`の項目を変える状態遷移を、ローカル保存でなく同期した`Storage.mutation`と既存の`commit_guarded`（push競合の再試行前に上流のリースを照合）へ通した。
   この網羅検査の主体は`Storage.mutation`と`Mutation.commit`を直接呼び、`transitions.py`の分岐も`commit_guarded`も通らないため、検査が実行するコードは前回と同じで、全シナリオを再実行せずに記録を進めた。
   照合した側が上流の着手し直しで拒否されて変更を残さないことは、`wi/lease_test.py`の実Gitの2クローンの試験で確かめる。

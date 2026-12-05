@@ -390,7 +390,11 @@ def push_pending_commits(
 
 _REMOTE_PUSH_RETRY_DELAYS = (2.0, 4.0, 8.0)
 _ROLLBACK_RESERVE_SECONDS = 5.0
-_TEMPORARY_REMOTE_REASONS = ("(incorrect old value provided)", "(unable to migrate objects to permanent storage)")
+_TEMPORARY_REMOTE_REASONS = (
+    "(incorrect old value provided)",
+    "(unable to migrate objects to permanent storage)",
+    "(failed to update ref)",
+)
 _GIT_COLOR = re.compile(r"\x1b\[[0-9;]*m")
 
 
