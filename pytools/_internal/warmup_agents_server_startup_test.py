@@ -441,6 +441,59 @@ def test_corrected_checkout_can_publish_shared_service(
 
 
 @pytest.mark.windows
+@pytest.mark.timeout(240)
+@pytest.mark.cpu_limit(4.0, reason="実配布物の依存確認、MCP初期化と通常側の管理サービスの公開を通す。")
+@pytest.mark.parametrize("explicit", [False, True])
+def test_update_from_isolated_delegate_prepares_normal_service(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str], explicit: bool
+) -> None:
+    """未公開の配布物から起動した担当の環境で更新しても、通常側を準備し、担当自身の経路は変えない。  pyfltr: allow-comment
+
+    2026-12-06、常駐スケジューラーの反映担当が`update-dotfiles`を実行し、担当が引き継いだ`distribution:`の隔離で
+    ウォームアップが4対象とも失敗した。ユーザーが明示した隔離からは、引き続き通常側へ公開しない。
+    """
+    repo_id = "github.com/ak110/dotfiles"
+    plugin = tmp_path / "dotfiles" / "agent-toolkit"
+    shutil.copytree(_PLUGIN_ROOT, plugin, ignore=shutil.ignore_patterns(".venv", "__pycache__", "node_modules", "*_test.py"))
+    config = _warmup.config_settings.config_file_path()
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(json.dumps({"repositories": json.dumps({repo_id: {"path": str(plugin.parent)}})}), encoding="utf-8")
+    notes = pathlib.Path(service_environment["AGENT_TOOLKIT_PRIVATE_NOTES"])
+    notes.mkdir()
+    shared = json.dumps({"repositories": json.dumps({repo_id: {"edit": "allow"}})})
+    (notes / _warmup.config_settings.SHARED_SETTINGS_FILENAME).write_text(shared, encoding="utf-8")
+    monkeypatch.setattr(_common, "find_dotfiles_root", lambda: plugin.parent)
+    monkeypatch.setattr(_warmup, "_targets", lambda: [plugin / "agent_toolkit" / "agents_server_mcp.py"])
+    monkeypatch.setattr(_warmup, "_STARTUP_TIMEOUT", 120.0)
+    monkeypatch.setattr(_warmup.windows_security, "is_elevated_above_user_processes", lambda: False)
+    monkeypatch.setattr(_warmup.plugin_warmup, "_find_python", lambda _uv: pathlib.Path(sys.executable))
+    monkeypatch.setattr(_warmup.plugin_warmup, "cleanup_prepared", lambda *_args, **_kwargs: None)
+    registry = GenerationRegistry(service_distribution.normal_namespace(CallerContext(service_environment, tmp_path)))
+    # 担当は、転送側が呼出元の配布物から付けた経路を環境に持つ。  # pyfltr: allow-comment
+    delegate = service_transport.plugin_caller(CallerContext(service_environment, tmp_path), plugin).environment
+    scope = "run-skill-observation" if explicit else delegate[service_distribution.SCOPE_ENV]
+    assert scope.startswith(service_distribution.DISTRIBUTION_SCOPE_PREFIX) != explicit
+    monkeypatch.setenv(service_distribution.SCOPE_ENV, scope)
+    monkeypatch.setenv("AGENT_TOOLKIT_CALLER_PLUGIN_ROOT", str(plugin))
+    delegate_namespace = service_transport.namespace(CallerContext(os.environ, tmp_path))
+    assert delegate_namespace != registry.directory
+    try:
+        results, _ = post_apply.run([("agents_server", _warmup.run)])
+        assert service_transport.namespace(CallerContext(os.environ, tmp_path)) == delegate_namespace
+        if explicit:
+            assert not results[0].ok and "明示した隔離" in (results[0].reason or "")
+            assert registry.current() is None
+            return
+        assert results[0].ok, results[0].reason
+        current = registry.current()
+        assert current is not None and current["generation"] == service_forward.code_identity(plugin, registry.directory)[0]
+        assert service_transport.process_alive(current["process"])
+        assert service_distribution.isolated_scope(registry.directory, plugin) is None
+    finally:
+        _stop_services(registry.directory)
+
+
+@pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Jobの終了が所属プロセスを止める条件を実APIで確かめる")
 @pytest.mark.timeout(240)
 @pytest.mark.cpu_limit(1.5, reason="実Windows Job・管理サービスと資源回収を通す。sthenoの所有CPU実測は1.079秒。")
