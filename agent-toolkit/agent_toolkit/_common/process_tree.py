@@ -650,11 +650,13 @@ def _stop_abandoned(
     """出力の終端を観測せずに待機を打ち切った子を、所有の単位（あれば）と起点の子孫ごと止める。  pyfltr: allow-comment
 
     所有の単位は起点を回収する前に止める（POSIXのPGIDは起点の回収までは再利用されない）。
-    起点の子孫の回収は、グループを離れた子孫のうち観測済みのものを止める。
+    所有の単位を止め終えた後は、起点から子孫を辿り直さない（Windowsでは終了した親の世代を保持できず未確定と誤る）。
     取消でも孫の終了を確かめられなければ`ReclaimError`を返し、呼び出し元は通常の取消の完了と区別して送出する。
     """
     group_failure = None if group is None else group.stop(process, context="run_with_timeout")
-    failure = stop_owned_process(process, context="run_with_timeout", known=known, pins=pins, output_open=True)
+    # グループを止め終えたら、出力を保持する子孫は残らない。起点と観測済みの子孫だけを回収する。  pyfltr: allow-comment
+    output_open = group is None or group_failure is not None
+    failure = stop_owned_process(process, context="run_with_timeout", known=known, pins=pins, output_open=output_open)
     if failure is None:
         return group_failure
     if group_failure is not None:
