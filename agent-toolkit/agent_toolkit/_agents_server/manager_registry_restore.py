@@ -507,7 +507,10 @@ class ManagerRegistryRestore(responses.ManagerResponses):
             result_root_session_id=result_root,
             result_owner_status_file=result_owner or "root.json",
         )
-        self.stopped_sessions[session_id] = resume_state
+        if resolution.state is session_registry.Resolution.RELEASED and resolution.released_reason == "retention_expired":
+            self.expired_sessions[session_id] = resume_state
+        else:
+            self.stopped_sessions[session_id] = resume_state
         return resume_state
 
     async def _take_stopped_result(

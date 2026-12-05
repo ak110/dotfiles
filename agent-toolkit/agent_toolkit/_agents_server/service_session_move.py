@@ -32,11 +32,12 @@ def _caller_payload(caller: runtime_environment.CallerContext) -> dict:
 
 
 def _restore_caller(value: dict) -> runtime_environment.CallerContext:
+    # pyfltr: allow-comment 送信元世代の接続の切断はこの世代へ届く保証がなく、登録すると会話を回収できなくなる。
     return runtime_environment.CallerContext(
         value["environment"],
         pathlib.Path(value["cwd"]),
         dict(value["credit_shortages"]),
-        value["connection_id"],
+        None,
         value["parent_settings"],
         value.get("host_process"),
     )

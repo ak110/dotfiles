@@ -9,6 +9,7 @@ import dataclasses
 import logging
 import pathlib
 import re
+import time
 import types
 import uuid
 import weakref
@@ -45,6 +46,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
+_EXPIRED_ONLY_RECONNECT_GRACE_SECONDS = 300.0
 _NAMESPACE_NAME = re.compile(r"agents-server(?:-(?:standard|elevated))?(?:-isolated-[0-9a-f]{64})?")
 
 
@@ -91,6 +93,7 @@ class Conversation:
     started_children: set[str] = dataclasses.field(default_factory=set)
     handoff_successors: dict[str, str] = dataclasses.field(default_factory=dict)
     last_start_rejection: bytes | None = None
+    idle_since: float = dataclasses.field(default_factory=time.monotonic)
 
 
 @dataclasses.dataclass
@@ -218,7 +221,9 @@ class ServiceManagers:
 
     def disconnect(self, connection_id: str) -> None:
         for item in self.conversations.values():
-            item.connections.discard(connection_id)
+            if connection_id in item.connections:
+                item.connections.discard(connection_id)
+                item.idle_since = time.monotonic()
 
     async def close_conversation(self, key: str, *, disconnected_only: bool = False) -> None:
         async with self._locks.setdefault(key, asyncio.Lock()):
@@ -426,6 +431,7 @@ class ServiceManagers:
                 yield
         finally:
             owner.active -= 1
+            owner.idle_since = time.monotonic()
 
     def _retirable(self, conversation: Conversation) -> bool:
         if conversation.active or conversation.connections:
@@ -434,6 +440,12 @@ class ServiceManagers:
         now = asyncio.get_running_loop().time()
         if any(
             (grant.owner is conversation or successor == launcher) and grant.replay(now) is not None
+            for successor, grant in self._handoff_children.items()
+        ):
+            return False
+        if any(
+            successor == launcher
+            and any(self._uncollected_handoff_child(grant.owner.manager, child) is not None for child in grant.children)
             for successor, grant in self._handoff_children.items()
         ):
             return False
@@ -463,7 +475,30 @@ class ServiceManagers:
         ):
             return False
         dead = bool(conversation.hosts) and not any(host.exists() for host in conversation.hosts.values())
-        return dead or not (manager.sessions or manager.expired_sessions)
+        if dead or not (manager.sessions or manager.expired_sessions):
+            return True
+        # pyfltr: allow-comment 期限切れのsessionは登録簿から復元できるため、生存し続けるホストを待たない。
+        return (
+            not manager.sessions
+            and time.monotonic() - conversation.idle_since >= _EXPIRED_ONLY_RECONNECT_GRACE_SECONDS
+            and not self._descendant_result_pending(conversation)
+        )
+
+    def _descendant_result_pending(self, conversation: Conversation) -> bool:
+        seen: set[str] = set()
+        pending = [conversation]
+        while pending:
+            item = pending.pop()
+            manager = item.manager
+            for identifier in item.started_children | manager.sessions.keys() | manager.expired_sessions.keys():
+                if identifier in seen:
+                    continue
+                seen.add(identifier)
+                if self._uncollected_handoff_child(manager, identifier) is not None:
+                    return True
+                if (child := self.conversations.get(identifier)) is not None:
+                    pending.append(child)
+        return False
 
     async def _monitor(self) -> None:
         async with asyncio.TaskGroup() as group:
@@ -581,6 +616,7 @@ class ServiceManagers:
             _LOG.exception("操作リクエストを処理できませんでした: path=%s。リクエストの所在と所有状態を確認してください", path)
         finally:
             conversation.active -= 1
+            conversation.idle_since = time.monotonic()
 
     async def _stop_session(self, identifier: str, *, retain_result: bool = False) -> dict:
         conversation = next(item for item in self.conversations.values() if identifier in item.manager.sessions)
@@ -660,6 +696,7 @@ class ServiceManagers:
                 yield conversation.manager
         finally:
             conversation.active -= 1
+            conversation.idle_since = time.monotonic()
 
     @staticmethod
     def caller_identity(
