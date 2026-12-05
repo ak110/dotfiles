@@ -102,6 +102,9 @@ def run(*, once: bool = False) -> int:
     try:
         runner = _Runner(directory, restarted_from=restarted_from, restart_target=restart.get("to"), once=once)
         code = runner.loop()
+    except loop_store.UnreadableRecord as error:
+        outcome.report_failure(str(error), next_action=f"状態ディレクトリ{error.directory}を消してから起動し直す")
+        return 1
     finally:
         lock.release()
     if runner.restart_to is not None:

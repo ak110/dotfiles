@@ -149,7 +149,6 @@ agents_serverの状態は周期を起こすきっかけで、完了の根拠に�
   期限前でも優先区分がurgentのWIが未公開に残る`publish`は、StartJudgment(ESCALATE、`publish_early`)で公開するかを判断へ渡す。
 - `version_mismatch`: 自分の版の不一致は区切りでの起動し直しで解消し、それ以外の不一致は報告に出す。
 - 要求: `action`は判断を経ずにその遷移で適用する（下の「操作の要求」）。
-  撤去前に受け付けた`comment`は判断を起こさず`rejected`の処置を返す。
   `abort`は`mode`を`draining`にして新しい選定と新しい統合許可を止め、INTEGRATING以降のレーンの終了と公開の結果を待ってから`stopped`にして終了する。
   統合枠を待つレーンは合格のまま残り、`abort_cancel`の後に統合許可を受ける。
   `abort_cancel`は`running`へ戻す。

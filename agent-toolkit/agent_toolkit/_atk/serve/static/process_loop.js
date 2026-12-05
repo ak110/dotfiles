@@ -22,7 +22,7 @@ const actionLabels = {
   abandon_lane: "レーンの打ち切り",
   message_lane: "レーンへの伝言",
 };
-const requestLabels = {abort: "中断", abort_cancel: "中断の取り消し", comment: "コメント（撤去済み）"};
+const requestLabels = {abort: "中断", abort_cancel: "中断の取り消し"};
 const statusLabels = {handled: ["処置済み", "success"], rejected: ["却下", "rejected"], failed: ["処置できなかった", "rejected"]};
 const articles = new Map();
 const reports = new Map();

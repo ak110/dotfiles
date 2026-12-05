@@ -13,7 +13,7 @@ from typing import Any, cast
 
 import pydantic
 
-from agent_toolkit._atk.loop import capacity, lane_rules, state_compat
+from agent_toolkit._atk.loop import capacity, lane_rules
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import publication_rules as publications
 from agent_toolkit._atk.loop.lane_rules import ATTEMPTS
@@ -110,14 +110,11 @@ def _request(work: Work, body: m.RequestReceived) -> None:
         if work.state.mode == "running":
             work.update(mode="draining")
         work.respond(request.request_id, "handled", "新しい選定を止め、統合中のレーンと公開の終了を待って停止する")
-    elif request.kind == "abort_cancel":
-        if work.state.mode == "draining":
-            work.update(mode="running")
-            work.respond(request.request_id, "handled", "中断を取り消し、巡回を続ける")
-        else:
-            work.respond(request.request_id, "rejected", "中断の要求中ではないため、取り消すものが無い")
+    elif work.state.mode == "draining":
+        work.update(mode="running")
+        work.respond(request.request_id, "handled", "中断を取り消し、巡回を続ける")
     else:
-        work.respond(request.request_id, "rejected", state_compat.REMOVED_COMMENT)
+        work.respond(request.request_id, "rejected", "中断の要求中ではないため、取り消すものが無い")
 
 
 def _lane_report(work: Work, body: m.LaneReported) -> None:

@@ -22,7 +22,7 @@ from typing import Any
 
 import pydantic
 
-from agent_toolkit._atk.loop import machine, state_compat
+from agent_toolkit._atk.loop import machine
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.atomic_file import atomic_write
@@ -36,6 +36,14 @@ _EVENT = pydantic.TypeAdapter(m.Event)
 class _Base(pydantic.BaseModel):
     state: m.LoopState
     keys: dict[str, float]
+
+
+class UnreadableRecord(ValueError):
+    """記録（`base.json`・`events.jsonl`）を今の形で読めない。撤去前の版が書いた記録は読み替えない。  pyfltr: allow-comment"""
+
+    def __init__(self, path: pathlib.Path) -> None:
+        super().__init__(f"旧形式の記録（{path}）。状態ディレクトリ{path.parent}を消してから起動し直す")
+        self.directory = path.parent
 
 
 def root() -> pathlib.Path:
@@ -61,9 +69,11 @@ class Store:
 
     def _base(self) -> tuple[m.LoopState, dict[str, float]]:
         try:
-            base = _Base.model_validate_json(state_compat.current_json(self.base_path.read_bytes(), key="state"))
+            base = _Base.model_validate_json(self.base_path.read_bytes())
         except FileNotFoundError:
             return m.LoopState(), {}
+        except pydantic.ValidationError:
+            raise UnreadableRecord(self.base_path) from None
         return base.state, dict(base.keys)
 
     def events(self, after: int = 0) -> Iterator[m.Event]:
@@ -75,7 +85,10 @@ class Store:
             for line in stream:
                 if not line.endswith(b"\n"):
                     return
-                event = _EVENT.validate_json(line)
+                try:
+                    event = _EVENT.validate_json(line)
+                except pydantic.ValidationError:
+                    raise UnreadableRecord(self.events_path) from None
                 if event.seq > after:
                     yield event
 
@@ -91,7 +104,7 @@ class Store:
     def _load(self) -> tuple[m.LoopState, dict[str, float]]:
         _, keys = self._base()
         try:
-            state = state_compat.read_state(self.state_path.read_bytes())
+            state = m.LoopState.model_validate_json(self.state_path.read_bytes())
         except FileNotFoundError, pydantic.ValidationError:
             return self.replay()
         for event in self.events():
@@ -125,16 +138,12 @@ class Store:
     def snapshot(self) -> None:
         atomic_write(self.state_path, self.state.model_dump_json(indent=1))
 
-    def _inbox_files(self) -> list[pathlib.Path]:
-        # 撤去前のCLIは`inbox/cli/`へ書いた。旧版の環境が無くなったらこの場所ごと消す。  # pyfltr: allow-comment
-        return [*self.inbox.glob("*.json"), *(self.inbox / "cli").glob("*.json")]
-
     def has_requests(self) -> bool:
-        return bool(self._inbox_files())
+        return any(self.inbox.glob("*.json"))
 
     def take_requests(self) -> list[tuple[pathlib.Path, m.Request]]:
         taken = []
-        for path in self._inbox_files():
+        for path in self.inbox.glob("*.json"):
             try:
                 item = m.Request.model_validate_json(path.read_bytes())
             except (OSError, pydantic.ValidationError) as error:

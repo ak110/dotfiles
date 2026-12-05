@@ -429,15 +429,6 @@ GLOBAL_TABLE = [
         ["write_response"],
     ),
     (
-        "撤去前に受け付けたコメントは判断を起こさず断る",
-        state(),
-        m.RequestReceived(
-            request=m.Request.model_validate({"request_id": "q1", "at": NOW, "kind": "comment", "body": "止めて"})
-        ),
-        {"judgments": {}},
-        ["write_response"],
-    ),
-    (
         "報告の時計で報告を保存して通知する",
         state(),
         m.ClockTick(purpose="report", subject="r-1"),

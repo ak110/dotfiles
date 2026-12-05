@@ -242,18 +242,6 @@ def test_a_stale_lane_action_is_refused_with_the_action_it_did_not_apply() -> No
         assert response.status == "failed" and expected in response.actions[0].detail
 
 
-def test_a_comment_recorded_before_the_removal_is_answered_as_rejected() -> None:
-    """撤去前に記録したコメントの要求は、記録の読み直しで却下の処置になり、判断を起こさない。  pyfltr: allow-comment"""
-    recorded = {"request_id": "u-1", "at": NOW, "kind": "comment", "body": "止めて", "urgent": False}
-    legacy = m.Request.model_validate({**recorded, "report_id": None, "origin": "user", "channel": "serve"})
-
-    after = step(loop(), m.RequestReceived(request=legacy))
-
-    (response,) = responses(after)
-    assert (response.request_id, response.status) == ("u-1", "rejected")
-    assert not after.state.judgments
-
-
 @pytest.mark.parametrize(("cap", "accepted"), [(1, True), (None, True), (True, False), ("1", False), (1.0, False)])
 def test_capacity_cap_accepts_only_integer_or_null(cap: typing.Any, accepted: bool) -> None:
     text = json.dumps({"request_id": "q1", "at": NOW, "kind": "action", "action": {"kind": "set_capacity_cap", "max": cap}})

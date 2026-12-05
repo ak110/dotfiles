@@ -88,17 +88,13 @@ async def test_requests_are_listed_newest_first_with_their_responses(client, dir
         m.Response(request_id="q1", at=NOW + 5, status="handled", text="止めた", actions=(action,))
     )
     loop_store.submit_request(directory, m.InboxRequest(request_id="q2", at=NOW + 10, kind="abort"))
-    (directory / "requests" / "q0.json").write_text(
-        '{"request_id": "q0", "at": 1.0, "kind": "comment", "body": "止めて", "origin": "user", "channel": "serve"}',
-        encoding="utf-8",
-    )
 
     listed = (await (await client.get("/api/process-loop/requests")).get_json())["requests"]
 
-    assert [(item["request"]["request_id"], item["accepted"]) for item in listed] == [("q2", False), ("q1", True), ("q0", True)]
+    assert [(item["request"]["request_id"], item["accepted"]) for item in listed] == [("q2", False), ("q1", True)]
     assert listed[1]["response"]["text"] == "止めた"
     assert listed[1]["response"]["actions"][0]["kind"] == "pause_selection"
-    assert listed[0]["response"] is None and listed[2]["request"]["kind"] == "comment"
+    assert listed[0]["response"] is None
 
 
 @pytest.mark.parametrize(("age", "running"), [(0, True), (process_loop_routes.STALE_SECONDS + 60, False)])

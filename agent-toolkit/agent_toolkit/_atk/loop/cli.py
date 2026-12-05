@@ -12,7 +12,7 @@ import uuid
 import pydantic
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.loop import judgments, runner, state_compat
+from agent_toolkit._atk.loop import judgments, runner
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.run_skill_state import RUN_ID_ENV
@@ -195,7 +195,7 @@ def _positive(text: str) -> int:
 def _lane_ref(lane_id: str) -> m.LaneRef:
     """要求を書く時点のレーンの実体と相。スケジューラーは今のレーンと照合し、別の実体へ適用しない。  pyfltr: allow-comment"""
     try:
-        state = state_compat.read_state((loop_store.root() / "state.json").read_bytes())
+        state = m.LoopState.model_validate_json((loop_store.root() / "state.json").read_bytes())
     except (OSError, ValueError) as error:
         raise _Refused(
             f"常駐スケジューラーの状態を読めない: {error}", next_action="atk wi process-loop statusで記録を確かめる"
@@ -217,7 +217,7 @@ def _await_response(request_id: str, wait: float) -> int:
     while running and not path.exists() and time.monotonic() < deadline:
         time.sleep(_POLL_SECONDS)
     try:
-        response = state_compat.read_response(path.read_bytes())
+        response = m.Response.model_validate_json(path.read_bytes())
     except OSError, ValueError:
         detail = "待つ時間内に処置が無い" if running else "常駐スケジューラーが停止中で、次の起動で取り込む"
         print(
@@ -271,7 +271,7 @@ def print_status() -> None:
     for lane in state.lanes.values():
         print(f"  {lane.lane_id} {lane.repo} {lane.phase} {_clock(lane.phase_since)}〜 {', '.join(lane.wis)}")
     try:
-        copy = state_compat.read_state(store.state_path.read_bytes())
+        copy = m.LoopState.model_validate_json(store.state_path.read_bytes())
         replayed, _ = store.replay()
     except (OSError, ValueError) as error:
         print(f"写しの照合: できない（{error}）")

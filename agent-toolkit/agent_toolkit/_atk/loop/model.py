@@ -329,18 +329,6 @@ class InboxRequest(_Strict):
 class Request(InboxRequest):
     """取り込んだ要求。`RequestReceived`として記録に残る。  pyfltr: allow-comment"""
 
-    # コメントの受付を撤去する前の記録は、kindがcommentで本文と出所の欄を持つ。  # pyfltr: allow-comment
-    # 欄は読み捨て、コメントは却下の処置にして、同じ記録を読み続ける。  # pyfltr: allow-comment
-    _REMOVED: ClassVar[frozenset[str]] = frozenset({"report_id", "body", "urgent", "origin", "channel", "sender"})
-    kind: Literal["action", "abort", "abort_cancel", "comment"]  # ty: ignore[incompatible-attribute-override]
-
-    @pydantic.model_validator(mode="before")
-    @classmethod
-    def _drop_removed(cls, data: Any) -> Any:
-        if isinstance(data, dict) and cls._REMOVED & data.keys():
-            return {key: value for key, value in data.items() if key not in cls._REMOVED}
-        return data
-
 
 class AppliedAction(_Strict):
     kind: str
@@ -374,7 +362,7 @@ class EscalationLine(_Strict):
 
 class DecisionLine(_Strict):
     judgment_id: str
-    kind: JudgmentKind | Literal["comment"] = pydantic.Field(description="commentは撤去前のコメントの判断の履歴")
+    kind: JudgmentKind
     outcome: str
     summary: str
     at: float
