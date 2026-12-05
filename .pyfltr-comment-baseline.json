@@ -10413,7 +10413,6 @@
     "撤去表の期限切れ・期限間近の項目を報告するCLI。 定期実行のAudit workflowが`uv run --frozen python -m pytools._internal.removal_registry_report`で毎日実行する。 該当項目があれば項目と対処を標準エラーへ出して終了1、無ければ終了0とする。 規則と、commit hookで判定しない理由は`removal_registry.py`の説明を参照する。": 1
   },
   "pytools/_internal/removal_registry_test.py": {
-    "報告CLIは基準日に期限切れ・期限間近の項目があれば対処を示して1、無ければ0を返す。 2026-11-19は処理時点で期限の近い項目を外した後の基準日、2099-01-01は全項目が期限切れになる基準日である。": 1,
     "期限の15日以上前の項目だけなら報告は空である。": 1,
     "期限は暦の月で数え、同じ日が無い月では月末とする。": 1,
     "期限切れと期限まで14日以内の項目を、表名・登録日・表から外す対処とともに報告する。": 1,
@@ -10455,10 +10454,8 @@
     "chezmoiとpost-applyの配布物から外した旧パスの一覧と、配布先からの削除。 post-applyの「旧配布物の削除」のステップが`cleanup`を実行する。 配布元のファイルを削除・改名した時と、post-applyが配置するファイルの配置先を変えた時は、同じ変更で旧パスを本書の表へ登録する。": 1,
     "chezmoiは配布元の削除を配布先へ伝播しないため、本一覧への登録が必要となる。": 1,
     "dotfiles ホストでは ~/dotfiles/agent-toolkit/scripts（Linux は .chezmoi-source/dot_bashrc、": 1,
-    "dotfiles配布のカスタムコマンド定義（旧`config.toml`）を配布先から除去する。": 1,
     "feedback-inbox.enabled は setup_feedback_inbox（d08f8d5b で廃止）、": 1,
     "plan-impl・plan-codex-reviewはagentsへ移植し、fork型スキルとしては廃止した。": 1,
-    "pyfltr v3.14.1で口語表現チェッカーが内蔵化されたため": 1,
     "rc.xshの値は`git show d074bebbe:.chezmoi-source/dot_config/xonsh/rc.xsh`のSHA-256。": 1,
     "review-balance-mode.claude-heavy は setup_review_balance_mode（4c53faaa で廃止）が配置した。": 1,
     "~/.local/bin 配下の atk は作業ツリーの起動部分を覆い隠す。atk.cmd は install-claude.ps1 が同じ位置へ": 1,
@@ -10472,9 +10469,7 @@
     "常時規範の配布を廃止し、入口のスキル`atk-mode`と手順書へ移したため、post-applyの同期が": 1,
     "廃止した工程が配置したフラグファイル。いずれも廃止時に削除登録がなく残存していた。": 1,
     "所有していた配布先を丸ごと削除する。残すと廃止したスキルの起動を求める旧い規範が読まれ続ける。": 1,
-    "旧 process-feedbacks-loop スキルの配布先ディレクトリを削除する。": 1,
     "旧配布先リンクを除去する。": 1,
-    "現在は atk wi process-loop CLI が常駐ループを担うため、": 1,
     "生成する Windows 版ラッパーであり、同じ理由で除去する。atk-serve と atk-hook は対象外とする。": 1,
     "統合元の旧ファイルを配布先から削除する。": 1,
     "親は他に配布物が無いため、空になった場合だけ削除する。": 1,
