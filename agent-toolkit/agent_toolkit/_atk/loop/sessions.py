@@ -19,7 +19,7 @@ from agent_toolkit._atk.loop import model as m
 from agent_toolkit._common import process_tree
 
 _RETRY_SECONDS = 30.0
-_UNKNOWN = "unknown session"
+UNKNOWN = "unknown session"
 # 止められた（kill）か失敗した会話の状態。続行を送れないので、引き継いで起動し直す。  # pyfltr: allow-comment
 _STOPPED = frozenset({"interrupted", "failed"})
 # 担当がもう動かない状態。Noneはagents_serverが会話を知らない（消えた）ことを表す。  # pyfltr: allow-comment
@@ -131,6 +131,6 @@ def status(session_id: str, scheduler_id: str) -> str | None:
     if result.returncode == 0:
         value = children.json_output(result).get("status")
         return str(value) if value is not None else ""
-    if _UNKNOWN in result.stdout + result.stderr:
+    if UNKNOWN in result.stdout + result.stderr:
         return None
     raise ValueError(f"担当の状態を照会できない: {children.tail(result, 300)}")

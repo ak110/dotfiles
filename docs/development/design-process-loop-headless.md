@@ -134,7 +134,11 @@ class Lane:
     phase_since: float
     resume_phase: LanePhase | None  # ESCALATEDから戻る先
     session_id: str | None
-    session_ended: bool             # 担当の終了を処理済みで後任の起動を待つ。同じ終了の2回目を数えない
+    session_ended: bool             # 担当の会話が終了した事実。同じ終了の2回目を数えない。後任はlane_opが起動する
+    leased: bool                    # WIのリースを取得した
+    order: Order | None             # 今の相の担当への指示。配送IDは状態から決まり、後任へも同じIDで送る
+    nudge: Order | None             # 今の担当だけへの追い指示（続行・報告の不足）
+    stopped: bool                   # 回収の相で担当の停止を確かめた
     resources: LaneResources | None # atk lane createの所有登録・worktree・branch。登録を消した後の照合に使う
     attempts: int                   # 同じ相での担当の起動し直しの回数
     last_report: LaneReport | None

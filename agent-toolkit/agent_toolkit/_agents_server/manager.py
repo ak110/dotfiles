@@ -12,6 +12,7 @@ from typing import Any, Self, cast
 from agent_toolkit._agents_server import (
     backends,
     codex_resume_state,
+    delivery_records,
     effort_control,
     launch_requests,
     lifetime,
@@ -65,6 +66,15 @@ START_AVAILABILITY_TIMEOUT = state.START_AVAILABILITY_TIMEOUT
 
 class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-many-ancestors  # 責務別のmixinへ分割したため。
     _close_task: asyncio.Task[None] | None = None
+    _delivery_store: delivery_records.DeliveryRecords | None = None
+
+    def _deliveries(self) -> delivery_records.DeliveryRecords:
+        if self._delivery_store is None:
+            writer = self._status_writer
+            self._delivery_store = delivery_records.DeliveryRecords.under(
+                None if writer is None else writer.root_session_id, None if writer is None else writer.state_root
+            )
+        return self._delivery_store
 
     async def __aenter__(self) -> Self:
         return self
@@ -168,6 +178,8 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                     ],
                 }
             if isinstance(exc.__cause__, AdmissionWaitCancelled):
+                if delivery_id is not None:
+                    self._deliveries().settle(session_id, delivery_id, None)
                 raise ActionableTimeoutError(
                     f"send_message timed out: {session_id}; message was not delivered (waiting for a slot)",
                     next_action="同じ内容で`send_message`を再送できる。起動枠の待ちが続く場合は`timeout`を延ばす",
@@ -225,12 +237,6 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             supplement=supplement,
             cwd=current.cwd if current is not None else "",
         )
-        if delivery_id is not None:
-            # 配送IDは受理した指示の本文として記録し、再起動後も同じ記録で再送を見分ける。  # pyfltr: allow-comment
-            marker = f"配送ID: {delivery_id}"
-            if current is not None and any(followup.endswith(f"\n{marker}") for followup in current.followup_prompts):
-                return {"delivery": "reply_duplicate", "label": current.label}
-            prompt = f"{prompt}\n\n{marker}"
         if current is not None and pending is None:
             handoff = await self._continuation_handoff_reason(current, new_assignment=new_assignment)
             if handoff is not None:
@@ -245,7 +251,16 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         if current is not None and pathlib.PurePath(current.cwd).is_absolute():
             require_working_directory(current.cwd, session_id)
         delivery_prompt = subagent_contract.mark_contract_update(prompt) if contract_changes else prompt
+        if delivery_id is not None:
+            validate_prompt(delivery_prompt)
+            known = self._deliveries().reserve(session_id, delivery_id)
+            if known is not None:
+                # 確定済みは配送しない。予約のままか結果不明のIDも、成否を照合できないので配送しない。  # pyfltr: allow-comment
+                label = current.label if current is not None else None
+                return {"delivery": "reply_duplicate" if known == "accepted" else "reply_ambiguous", "label": label}
         response = await self._deliver_message(session_id, delivery_prompt)
+        if delivery_id is not None:
+            self._deliveries().settle(session_id, delivery_id, response["delivery"])
         _REPLY_AT_TIMEOUT.set({key: response[key] for key in ("delivery", "label", "error") if key in response})
         if contract_changes:
             launch_prompt = current.prompt if current is not None and current.launch_kind != "shell" else ""

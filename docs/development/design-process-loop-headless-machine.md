@@ -4,19 +4,13 @@
 
 [常駐スケジューラーによるprocess-loop](design-process-loop-headless.md)の型を前提に、遷移・判断・画面・認可を定める。
 
-## 作用
+## 作用とレーンの操作
 
-作用は次の閉じた集合で、`effect_id`は状態から決まる値（例: `send:<lane_id>:integrate:<phase_since>`）にする。
+レーンに属さない作用は次の閉じた集合で、状態の`outbox`へ積んで実行する。
 
 ```python
 Effect = (
-    AcquireLease        # {lane, wis}。w3のリース（所有者 = scheduler_id）
-    | CreateLane        # {lane, repo, wis}。atk lane create
-    | StartWorker       # {lane, handoff_from: str | None}。agents start（execロール、label=lane_id）
-    | SendToLane        # {lane, verb, text, delivery_id, approved_head}。delivery_idで送信先が重複を受理しない
-    | StopWorker        # {lane}。担当の終了か消失を確かめて成功
-    | FinishLane        # {lane, outcome: "adopted"|"returned"|"held"}。StopWorkerの成功の後。lane deleteかWIの返却
-    | StartPublication  # {repo, slot}。w1の便。公開とその後の反映は作業を行う担当を起動して任せる（下記）
+    StartPublication    # {repo, slot}。w1の便。公開とその後の反映は作業を行う担当を起動して任せる（下記）
     | StartJudgment     # {judgment_id, kind, subject, payload}
     | WriteResponse     # {response}
     | PublishReport     # {report}
@@ -30,16 +24,47 @@ Effect = (
 担当が`update-dotfiles`を実行し、所要時間・警告・失敗を観測して、異常があればAWIを起票する。
 CLIが反映を自動で実行していた時期に、反映の不具合と遅さにエージェントが気付けなかったためである。
 
-レーンの作用の`lane`は`{lane_id, lane_uid, generation}`で、積んだ時のレーンの実体と相を表す。
-相が変わると、そのレーンの未実行の作用（後任の起動を含む）を捨てる。
-実行器と結果の取り込みは`lane_uid`と`generation`を照合し、合わない作用を実行せず結果も捨てる。
-
 実行の前に`EffectStarted`、後に`EffectFinished`を追記する。
-再起動時に終了の記録が無い作用は、`reconcile`が実物（`label`が一致する担当、リースの所有者、run-skillの実行記録）を照会して結果を決める。
+再起動時に終了の記録が無い作用は、`reconcile`が実物（run-skillの実行記録）を照会して結果を決める。
 それ以外の作用は実行し直し、実行し直しても同じ結果へ収束するように作る。
-送信は配送IDを送信先（agents_server）が受理した指示と共に記録し、同じIDを再受理しない。
+
+レーンの操作は`outbox`に積まない（照合型）。
+各レーンは望む状態（リース・所有登録・担当・相の指示の配送・停止）を`Lane`の値として持ち、
+周期ごとに`machine.lane_op(lane)`が状態から次の1操作を決め、runnerが実行して`LaneOpFinished`を追記する。
+
+```python
+LaneOp = (
+    AcquireLease        # {lane, wis}。w3のリース（所有者 = scheduler_id）。保持済みのWIは取り直さない
+    | CreateLane        # {lane, repo, wis}。atk lane create。同じ番号の所有登録が既にあれば採る
+    | StartWorker       # {lane, handoff_from}。agents start（execロール、label=lane_id）。同じ作業ツリーで動く別の担当がいれば採る
+    | SendToLane        # {lane, order}。order.delivery_idで送信先が重複を配送しない
+    | StopWorker        # {lane}。担当の終了か消失を確かめて成功
+    | FinishLane        # {lane, outcome}。lane deleteか、リースを持つWIだけの返却
+)
+```
+
+`lane`は`{lane_id, lane_uid, generation}`で、操作を決めた時のレーンの実体と相を表す。
+結果の取り込みは、`lane_uid`と`generation`が合い、今の`lane_op(lane)`が同じ種類の時だけ行い、それ以外は古い結果として捨てる。
+積んだ作用が無いので、相が変わっても捨て忘れる作用は無く、再起動後も同じ状態から同じ操作を決め直す。
+
+`lane_op`は次の順で決める。
+
+1. ESCALATEDは何もしない。
+2. LAUNCHINGはリースの取得、所有登録の作成、担当の起動の順。
+3. CLOSINGは、担当が生きていれば停止、止まっていれば回収（FinishLane）。
+4. その他は、今の担当へ未配送の指示（相の指示`order`、次に追い指示`nudge`）を探す。
+   担当が働く相か未配送の指示があり、担当がいないか終了していれば後任を起動する（`handoff_from`は前任）。
+   担当がいれば指示を送る。
+   今の担当への配送の結果が不明（`unconfirmed_to`）なら何もしない。
+
+指示（`Order`）は`delivery_id`・`verb`・`text`・`approved_head`・`delivered_to`・`unconfirmed_to`を持つ。
+相の指示の配送IDは`<lane uid>-g<世代>-order`、追い指示は`<lane uid>-g<世代>-n<通し番号>`で、状態から決まる。
+後任へは相の指示を同じ配送IDで送り、追い指示は後任の起動で捨てる。
+送信先（agents_server）は配送IDを受理の前に予約として永続化し、受理で確定する。
+確定済みのIDの再送は`reply_duplicate`（配送済みとして扱う）、予約のままか結果不明のIDは配送せず`reply_ambiguous`を返す。
+結果不明は成功にも再送にもせず保留し、相の滞留の上限でエスカレーションする（詳細に配送IDを出す）。
 担当の状態（`running`など）は配送の証拠にしない。
-停止は担当の終了か消失、WIの返却はキューの状態、資源の回収は所有登録・worktree・branchの消失を確かめて成功とする。
+停止は担当の終了か消失、WIの返却はキューの状態とリースの所有者、資源の回収は作業ツリーの実パス・Gitの登録・branchの3つの消失を確かめて成功とする。
 
 ## 1周期の手順
 
@@ -49,40 +74,45 @@ CLIが反映を自動で実行していた時期に、反映の不具合と遅�
 4. `observe(now)`の結果が前回と変わっていれば`Observed`を、時計の契機があれば`ClockTick`を`due`の返すとおりに追記する。
    新着WIとマージ用AWIの契機は`Observed`を畳み込む同じ遷移で起こすので、観測の追記と契機の間で落ちても契機を失わない。
 5. 追記した順に`step`で畳み込み、返った作用を実行して`EffectStarted`・`EffectFinished`を追記する。
+   作用が尽きたら、各レーンの`lane_op`を実行して`LaneOpFinished`を追記し、操作が無くなるまで繰り返す。
 6. `state.json`を書き、未処置のまま2周期を超えた要求があれば報告の`pending_requests`に出す。
 
 読み位置はイベントを追記した後に進めるので、途中で落ちても次の起動で同じ行を読み直し、冪等キーで重複を捨てる。
 
 ## レーンの状態機械
 
-相を進めるのは`LaneReported`（CLIが検証した報告）、判断の結果、作用の結果、時計だけである。
+相を進めるのは`LaneReported`（CLIが検証した報告）、判断の結果、レーンの操作の結果、時計だけである。
+表の「作用」の列のうちレーンの操作は、遷移が置く望む状態（指示・停止など）を`lane_op`が実行するものを示す。
 agents_serverの状態は周期を起こすきっかけで、完了の根拠にしない。
 
 | 相 | 契機 | 条件 | 次の相 | 作用 |
 | --- | --- | --- | --- | --- |
 | （レーン無し） | 選定の結果 | 空き容量の範囲 | LAUNCHING | AcquireLease、CreateLane、StartWorkerを1つずつ成功で次へ |
 | LAUNCHING | StartWorkerの成功 | なし | PLANNING | なし |
-| 任意 | レーンの作用の失敗 | attempts < 2 | 同じ相 | 同じ作用を再実行（送信は同じ配送ID） |
-| 任意 | レーンの作用の失敗 | attempts >= 2 | ESCALATED（resume_phaseは元の相） | StartJudgment(ESCALATE) |
+| 任意 | レーンの操作の失敗 | attempts < 2 | 同じ相 | 次の周期で同じ操作を決め直す（送信は同じ配送ID） |
+| 任意 | レーンの操作の失敗 | attempts >= 2 | ESCALATED（resume_phaseは元の相） | StartJudgment(ESCALATE) |
+| 任意 | 送信先が担当の消失・続行不可を返した | なし | 同じ相 | 担当の終了として持ち、後任を起動してから同じ指示を送る |
+| 任意 | 送信先が配送の結果不明を返した | なし | 同じ相 | 保留（相の滞留でエスカレーション） |
 | PLANNING | 報告 plan_ready | なし | PLAN_REVIEW | StartJudgment(ACCEPT) |
-| PLAN_REVIEW | 判断 accept | なし | IMPLEMENTING | SendToLane(実装開始) |
-| PLAN_REVIEW | 判断 revise | なし | PLANNING | SendToLane(判断の本文) |
+| PLAN_REVIEW | 判断 accept | なし | IMPLEMENTING | 相の指示(実装開始) |
+| PLAN_REVIEW | 判断 revise | なし | PLANNING | 相の指示(判断の本文) |
 | 審査の相 | 判断 abandon | なし | CLOSING（closing=returned） | StopWorker |
 | 審査の相 | 判断 escalate | なし | ESCALATED | PublishReport(escalation)、Notify |
 | IMPLEMENTING | 報告 integration_ready | 機械検査に合格 | INTEGRATION_REVIEW | StartJudgment(ACCEPT) |
-| IMPLEMENTING | 報告 integration_ready | 機械検査に不合格 | IMPLEMENTING | SendToLane(不足の定型文) |
-| INTEGRATION_REVIEW | 判断 accept | `mode`が`running`で同じ統合先にINTEGRATINGが無い | INTEGRATING | SendToLane(統合許可、承認HEAD) |
+| IMPLEMENTING | 報告 integration_ready | 機械検査に不合格 | IMPLEMENTING | 追い指示(不足の定型文) |
+| INTEGRATION_REVIEW | 判断 accept | `mode`が`running`で同じ統合先にINTEGRATINGが無い | INTEGRATING | 相の指示(統合許可、承認HEAD) |
 | INTEGRATION_REVIEW | 判断 accept | 統合先が使用中 | INTEGRATION_REVIEW（accepted） | なし。統合先が空いた周期で統合許可を送る |
-| INTEGRATION_REVIEW | 判断 revise | なし | IMPLEMENTING | SendToLane(レビュー指摘の対応をせよ) |
+| INTEGRATION_REVIEW | 判断 revise | なし | IMPLEMENTING | 相の指示(レビュー指摘の対応をせよ) |
 | INTEGRATING | 報告 integrated | headが承認HEADと異なる | ESCALATED | StartJudgment(ESCALATE) |
 | INTEGRATING | 報告 integrated | 統合先がintegrated_headを含む | CLOSING（closing=adopted） | StopWorker |
-| CLOSING | StopWorkerの成功 | なし | CLOSING | FinishLane(closing) |
+| CLOSING | StopWorkerの成功（または担当の終了） | なし | CLOSING | FinishLane(closing) |
 | CLOSING | FinishLaneの成功 | なし | （状態から外し`closed_lanes`へ記録。adopted以外は`retained`で番号を予約） | なし |
 | 担当が働く相 | 報告 blocked | なし | ESCALATED | StartJudgment(ESCALATE) |
-| 担当が働く相 | セッション終了で新しい報告が無い | attempts < 2、後任の起動待ちでない | 同じ相 | SendToLane(続行)。terminalなら後任の起動待ちにしてStartWorker(handoff_from) |
+| 担当が働く相 | セッション終了で新しい報告が無い | attempts < 2、終了済みの担当でない | 同じ相 | 追い指示(続行)。terminalなら担当の終了として持ち、StartWorker(handoff_from) |
+| 担当が働かない相 | terminalなセッション終了 | なし | 同じ相 | 担当の終了として持つ（数えない）。次に指示を送る時に後任を起動する |
 | 担当が働く相 | 同上 | attempts >= 2 | ESCALATED | StartJudgment(ESCALATE) |
 | 担当が働く相 | 相の滞留が上限を超えた | 1相につき1回 | 同じ相 | StartJudgment(ESCALATE) |
-| ESCALATED | 判断 retry、またはコメントの操作ResumeLane | なし | resume_phase | 相に応じた作用（CLOSINGはStopWorkerから回収だけを再開） |
+| ESCALATED | 判断 retry、またはコメントの操作ResumeLane | なし | resume_phase | 検収の相は判断、担当が働く相は相の指示（統合は統合許可、他は続行）、起動と回収は残りの操作 |
 
 審査の相はPLAN_REVIEWとINTEGRATION_REVIEW、担当が働く相はPLANNING・IMPLEMENTING・INTEGRATINGである。
 レーンを対象にした判断（ACCEPT・ESCALATE）は、起動した時のレーンの不変ID（`uid`）と相の世代（`generation`）に結び付く。

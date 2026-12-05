@@ -151,18 +151,12 @@ class _Work:
                 "attempts": 0,
                 "overdue_judged": False,
                 "generation": generation,
+                "order": None,
+                "nudge": None,
                 **fields,
             }
         )
         self.put_lane(moved)
-        # 前の相へ積んで未実行の作用（後任の起動を含む）は、相が変わると宛先の工程が無くなる。  # pyfltr: allow-comment
-        self.update(
-            outbox={
-                key: effect
-                for key, effect in self.state.outbox.items()
-                if not (isinstance(effect, m.LANE_EFFECTS) and effect.lane_uid == lane.uid)
-            }
-        )
         for pending in [j for j in self.state.judgments.values() if j.lane is not None and j.lane.uid == lane.uid]:
             self.expire(pending)
         return moved
@@ -194,27 +188,29 @@ class _Work:
             created_at=self.now,
         )
         self.put_lane(lane)
-        self.emit(lambda effect_id: m.AcquireLease(effect_id=effect_id, wis=lane.wis, **_target(lane)))
         return True
 
     def close(self, lane: m.Lane, outcome: str) -> None:
         # 回収は担当の停止を確かめてから資源を片付ける。結果種別は再開や後の打ち切りでも変えない。  # pyfltr: allow-comment
         closing = lane.closing or cast(m.CloseOutcome, outcome)
-        moved = self.move(lane, m.LanePhase.CLOSING, accepted=False, closing=closing)
-        self.emit(lambda effect_id: m.StopWorker(effect_id=effect_id, **_target(moved)))
+        self.move(lane, m.LanePhase.CLOSING, accepted=False, closing=closing)
         self.update(escalations={key: line for key, line in self.state.escalations.items() if line.lane_id != lane.lane_id})
 
-    def send(self, lane: m.Lane, verb: str, text: str, *, approved_head: str | None = None) -> None:
-        self.emit(
-            lambda effect_id: m.SendToLane(
-                effect_id=effect_id,
-                verb=cast(Any, verb),
-                text=text,
-                delivery_id=f"{lane.uid}-{effect_id}",
-                approved_head=approved_head,
-                **_target(lane),
-            )
+    def order(self, lane: m.Lane, verb: str, text: str, *, approved_head: str | None = None) -> None:
+        """相の担当への指示を置く。配送IDはレーンの実体と世代で決まり、後任へも同じIDで届ける。  pyfltr: allow-comment"""
+        order = m.Order(
+            delivery_id=f"{lane.uid}-g{lane.generation}-order",
+            verb=cast(Any, verb),
+            text=text,
+            approved_head=approved_head,
         )
+        self.put_lane(lane.model_copy(update={"order": order}))
+
+    def nudge(self, lane: m.Lane, verb: str, text: str) -> None:
+        """今の担当だけへの追い指示を置く。未配送の前の追い指示は新しいもので置き換える。  pyfltr: allow-comment"""
+        number = lane.nudges + 1
+        nudge = m.Order(delivery_id=f"{lane.uid}-g{lane.generation}-n{number}", verb=cast(Any, verb), text=text)
+        self.put_lane(lane.model_copy(update={"nudge": nudge, "nudges": number}))
 
     def judge(self, kind: m.JudgmentKind, subject: str, build: Callable[[str], Any], *, attempt: int = 1) -> None:
         judgment_id = f"{kind}-{_slug(subject)}-{self.event.seq}-{attempt}"
@@ -426,7 +422,7 @@ class _Work:
                 if lane.repo not in busy:
                     busy.add(lane.repo)
                     moved = self.move(lane, m.LanePhase.INTEGRATING, accepted=False)
-                    self.send(moved, "統合許可", "統合を許可する", approved_head=moved.approved_head)
+                    self.order(moved, "統合許可", "統合を許可する", approved_head=moved.approved_head)
         self.launch_merges()
         self.start_comments()
         if self.state.mode == "draining" and not any(
@@ -465,7 +461,11 @@ def _clock(work: _Work, body: m.ClockTick) -> None:
         work.maybe_select()
     elif (lane := work.state.lanes.get(body.subject)) and lane.phase in m.WORKING_PHASES and not lane.overdue_judged:
         work.put_lane(lane.model_copy(update={"overdue_judged": True}))
-        work.escalate(lane, "overdue", f"{lane.phase}の相に{int((work.now - lane.phase_since) // 60)}分とどまっている")
+        detail = f"{lane.phase}の相に{int((work.now - lane.phase_since) // 60)}分とどまっている"
+        unconfirmed = [o for o in (lane.order, lane.nudge) if o is not None and o.unconfirmed_to == lane.session_id]
+        if unconfirmed:
+            detail += f"。指示（配送ID {unconfirmed[0].delivery_id}）の配送が未確定で、再送を保留している"
+        work.escalate(lane, "overdue", detail)
 
 
 def _request(work: _Work, body: m.RequestReceived) -> None:
@@ -502,7 +502,9 @@ def _lane_report(work: _Work, body: m.LaneReported) -> None:
         else:
             work.put_lane(lane.model_copy(update={"last_report": report}))
             missing = [name for name, ok in checks.model_dump().items() if not ok]
-            work.send(lane, "報告の不足", "統合準備の報告が機械検査に通らない: " + "、".join(missing))
+            work.nudge(
+                work.state.lanes[lane.lane_id], "報告の不足", "統合準備の報告が機械検査に通らない: " + "、".join(missing)
+            )
     elif report.phase == "integrated" and lane.phase is m.LanePhase.INTEGRATING:
         if report.head != lane.approved_head:
             detail = f"統合したHEAD {report.head}が、統合の検収で承認したHEAD {lane.approved_head}と異なる"
@@ -510,27 +512,31 @@ def _lane_report(work: _Work, body: m.LaneReported) -> None:
         elif body.facts.integrated_contained:
             work.close(lane.model_copy(update={"last_report": report}), "adopted")
         else:
-            work.send(lane, "報告の不足", "統合先がintegrated_headを含まない")
+            work.nudge(lane, "報告の不足", "統合先がintegrated_headを含まない")
 
 
 def _lane_session(work: _Work, body: m.LaneSessionEnded) -> None:
     lane = work.state.lanes.get(body.lane_id)
-    if lane is None or lane.phase not in m.WORKING_PHASES or lane.session_id != body.session_id or lane.session_ended:
-        # 同じ終了は待機記録とagents_serverの状態の両方から届きうる。後任の起動を待つ間は数えない。  # pyfltr: allow-comment
+    if lane is None or lane.session_id != body.session_id or lane.session_ended:
+        # 同じ終了は待機記録とagents_serverの状態の両方から届きうる。終了済みの担当では数えない。  # pyfltr: allow-comment
         return
-    if body.ended_at and body.ended_at < lane.phase_since:
-        # 前の相のturnの終了が遅れて届いた。今の相の作業はまだ終わっていない。  # pyfltr: allow-comment
+    # 前の相のturnの終了が遅れて届いた時は、今の相の作業はまだ終わっていないので数えない。  # pyfltr: allow-comment
+    counted = lane.phase in m.WORKING_PHASES and not (body.ended_at and body.ended_at < lane.phase_since)
+    if body.terminal:
+        # 会話の終了は事実として持つ。後任は相が担当を要する時にlane_opが起動する。  # pyfltr: allow-comment
+        ended = lane.model_copy(update={"session_ended": True, "attempts": lane.attempts + int(counted)})
+        work.put_lane(ended)
+        if counted and ended.attempts >= ATTEMPTS:
+            work.stall(ended, "session_ended", f"担当の会話が報告なしに{ended.attempts}回終了した")
+        return
+    if not counted:
         return
     if lane.attempts + 1 >= ATTEMPTS:
         work.stall(lane, "session_ended", f"担当の会話が報告なしに{lane.attempts + 1}回終了した")
         return
-    if body.terminal:
-        waiting = lane.model_copy(update={"attempts": lane.attempts + 1, "session_ended": True})
-        work.put_lane(waiting)
-        work.emit(lambda effect_id: m.StartWorker(effect_id=effect_id, handoff_from=body.session_id, **_target(waiting)))
-    else:
-        work.put_lane(lane.model_copy(update={"attempts": lane.attempts + 1}))
-        work.send(lane, "続行", "報告がまだ無い。相の作業を続け、区切りで報告する")
+    work.nudge(
+        lane.model_copy(update={"attempts": lane.attempts + 1}), "続行", "報告がまだ無い。相の作業を続け、区切りで報告する"
+    )
 
 
 def _judgment(work: _Work, body: m.JudgmentFinished) -> None:
@@ -585,13 +591,13 @@ def _accept_result(work: _Work, pending: m.PendingJudgment, result: Any) -> None
     plan = lane.phase is m.LanePhase.PLAN_REVIEW
     if result.verdict == "accept":
         if plan:
-            work.send(work.move(lane, m.LanePhase.IMPLEMENTING), "実装開始", "計画を検収した。実装を始める")
+            work.order(work.move(lane, m.LanePhase.IMPLEMENTING), "実装開始", "計画を検収した。実装を始める")
         else:
             assert isinstance(pending.input, m.AcceptInput)
             work.put_lane(lane.model_copy(update={"accepted": True, "approved_head": pending.input.report.head}))
     elif result.verdict == "revise":
         phase = m.LanePhase.PLANNING if plan else m.LanePhase.IMPLEMENTING
-        work.send(work.move(lane, phase), "レビュー指摘の対応をせよ", result.message)
+        work.order(work.move(lane, phase), "レビュー指摘の対応をせよ", result.message)
     elif result.verdict == "abandon":
         work.close(lane, "returned")
     else:
@@ -616,13 +622,11 @@ def _resume(work: _Work, lane: m.Lane, phase: m.LanePhase) -> None:
     work.update(escalations={key: line for key, line in work.state.escalations.items() if line.lane_id != lane.lane_id})
     if phase in m.REVIEW_PHASES:
         work.accept(resumed, "plan" if phase is m.LanePhase.PLAN_REVIEW else "integration", None)
-    elif phase is m.LanePhase.CLOSING:
-        # 回収だけを再開する。担当の停止の確認から始め直し、資源の片付けは実物と照合して冪等に行う。  # pyfltr: allow-comment
-        work.emit(lambda effect_id: m.StopWorker(effect_id=effect_id, **_target(resumed)))
-    elif phase is m.LanePhase.LAUNCHING and resumed.session_id is None:
-        work.emit(lambda effect_id: m.AcquireLease(effect_id=effect_id, wis=lane.wis, **_target(resumed)))
-    else:
-        work.emit(lambda effect_id: m.StartWorker(effect_id=effect_id, handoff_from=lane.session_id, **_target(resumed)))
+    elif phase is m.LanePhase.INTEGRATING:
+        work.order(resumed, "統合許可", "エスカレーションが解けた。統合許可を続ける", approved_head=resumed.approved_head)
+    elif phase in m.WORKING_PHASES:
+        work.order(resumed, "続行", "エスカレーションが解けた。相の作業を再開する")
+    # 起動・回収の相は、lane_opが状態と照合して残りの操作から続ける。  # pyfltr: allow-comment
 
 
 def _comment_result(work: _Work, pending: m.PendingJudgment, result: Any) -> None:
@@ -764,56 +768,92 @@ def _effect_finished(work: _Work, body: m.EffectFinished) -> None:
     if isinstance(effect, m.ApplyActions):
         _actions_finished(work, effect, body)
         return
-    if isinstance(effect, m.StartJudgment):
-        if not body.ok and (pending := work.state.judgments.get(effect.input.judgment_id)):
-            work.update(judgments={k: v for k, v in work.state.judgments.items() if k != pending.judgment_id})
-            _judgment_failed(work, pending, body.detail or "判断を起動できない")
+    if isinstance(effect, m.StartJudgment) and not body.ok and (pending := work.state.judgments.get(effect.input.judgment_id)):
+        work.update(judgments={k: v for k, v in work.state.judgments.items() if k != pending.judgment_id})
+        _judgment_failed(work, pending, body.detail or "判断を起動できない")
+
+
+def lane_op(lane: m.Lane) -> m.LaneOp | None:
+    """レーンの状態から、望む状態へ近づける次の1操作を返す。何もしない時はNone。  pyfltr: allow-comment
+
+    操作はoutboxに積まず、周期ごとにこの関数で決め直す。後任の起動や指示の配送が別々に積まれて食い違うことはない。
+    """
+    target = _target(lane)
+    if lane.phase is m.LanePhase.ESCALATED:
+        return None
+    if lane.phase is m.LanePhase.LAUNCHING:
+        if not lane.leased:
+            return m.AcquireLease(wis=lane.wis, **target)
+        if lane.resources is None:
+            return m.CreateLane(repo=lane.repo, wis=lane.wis, **target)
+        return m.StartWorker(handoff_from=lane.session_id, **target)
+    if lane.phase is m.LanePhase.CLOSING:
+        if lane.session_id is not None and not (lane.stopped or lane.session_ended):
+            return m.StopWorker(**target)
+        return m.FinishLane(outcome=lane.closing or "returned", **target)
+    alive = lane.session_id is not None and not lane.session_ended
+    undelivered = [order for order in (lane.order, lane.nudge) if order is not None and order.delivered_to != lane.session_id]
+    if alive and any(order.unconfirmed_to == lane.session_id for order in undelivered):
+        # 配送の結果が不明な指示は、再送も成功扱いもせず保留する（相の期限でエスカレーションする）。  # pyfltr: allow-comment
+        return None
+    if not alive and (lane.phase in m.WORKING_PHASES or undelivered):
+        return m.StartWorker(handoff_from=lane.session_id, **target)
+    if undelivered:
+        return m.SendToLane(order=undelivered[0], **target)
+    return None
+
+
+def _lane_op_finished(work: _Work, body: m.LaneOpFinished) -> None:
+    lane = work.state.lanes.get(body.lane_id)
+    if lane is None or (lane.uid, lane.generation) != (body.lane_uid, body.generation):
         return
-    if not isinstance(effect, m.LANE_EFFECTS):
+    op = lane_op(lane)
+    if op is None or op.kind != body.op:
+        # 操作の後にレーンの状態が変わった。結果は今の望む状態に属さない。  # pyfltr: allow-comment
         return
-    lane = work.state.lanes.get(effect.lane_id)
-    if lane is None or lane.uid != effect.lane_uid or lane.generation != effect.generation:
-        # 積んだ後にレーンが回収されたか相が変わった。結果は今の工程に属さない。  # pyfltr: allow-comment
-        return
-    if body.ok:
-        _lane_effect_ok(work, lane, effect, body.detail)
+    if body.outcome == "ok":
+        _lane_op_ok(work, lane, op, body.detail)
+    elif body.outcome == "gone":
+        # 担当が消えていた。終了の事実として持ち、次の周期で後任を起動する。  # pyfltr: allow-comment
+        work.put_lane(lane.model_copy(update={"session_ended": True}))
+    elif body.outcome == "unconfirmed" and isinstance(op, m.SendToLane):
+        marked = op.order.model_copy(update={"unconfirmed_to": lane.session_id})
+        field = "order" if lane.order is not None and lane.order.delivery_id == marked.delivery_id else "nudge"
+        work.put_lane(lane.model_copy(update={field: marked}))
     elif lane.attempts < ATTEMPTS:
-        # 再試行は同じ配送IDのまま積み直すので、先の試行が届いていても二重には届かない。  # pyfltr: allow-comment
         work.put_lane(lane.model_copy(update={"attempts": lane.attempts + 1}))
-        work.emit(lambda effect_id: effect.model_copy(update={"effect_id": effect_id}))
     else:
-        work.stall(lane, f"{effect.kind}_failed", body.detail or effect.kind)
+        work.stall(lane, f"{op.kind}_failed", body.detail or op.kind)
 
 
-def _lane_effect_ok(work: _Work, lane: m.Lane, effect: Any, detail: str) -> None:
-    if isinstance(effect, m.AcquireLease) and lane.phase is m.LanePhase.LAUNCHING:
-        work.emit(lambda effect_id: m.CreateLane(effect_id=effect_id, repo=lane.repo, wis=lane.wis, **_target(lane)))
-    elif isinstance(effect, m.CreateLane) and lane.phase is m.LanePhase.LAUNCHING:
+def _lane_op_ok(work: _Work, lane: m.Lane, op: m.LaneOp, detail: str) -> None:
+    if isinstance(op, m.AcquireLease):
+        work.put_lane(lane.model_copy(update={"leased": True}))
+    elif isinstance(op, m.CreateLane):
         try:
             resources = m.LaneResources.model_validate_json(detail)
         except pydantic.ValidationError as error:
             work.stall(lane, "create_lane_failed", f"所有登録の作成結果を読めない: {str(error)[:300]}")
             return
-        created = lane.model_copy(update={"resources": resources})
-        work.put_lane(created)
-        work.emit(lambda effect_id: m.StartWorker(effect_id=effect_id, **_target(created)))
-    elif isinstance(effect, m.StartWorker):
-        updated = lane.model_copy(update={"session_id": detail or lane.session_id, "session_ended": False})
+        work.put_lane(lane.model_copy(update={"resources": resources}))
+    elif isinstance(op, m.StartWorker):
+        started = lane.model_copy(update={"session_id": detail or lane.session_id, "session_ended": False, "nudge": None})
         if lane.phase is m.LanePhase.LAUNCHING:
-            work.move(updated, m.LanePhase.PLANNING)
+            work.move(started, m.LanePhase.PLANNING)
         else:
-            work.put_lane(updated)
-            work.lane_settled(lane.lane_id, ok=True, detail=f"{lane.lane_id}の担当を起動し直した", kind="resume_lane")
-            if lane.phase is m.LanePhase.INTEGRATING:
-                # 起動し直した担当へ、レーンの相に属する統合許可を送り直す。  # pyfltr: allow-comment
-                work.send(updated, "統合許可", "前任が受けた統合許可を引き継ぐ", approved_head=lane.approved_head)
-    elif isinstance(effect, m.StopWorker) and lane.phase is m.LanePhase.CLOSING and lane.closing is not None:
-        outcome = lane.closing
-        work.emit(lambda effect_id: m.FinishLane(effect_id=effect_id, outcome=outcome, **_target(lane)))
-    elif isinstance(effect, m.FinishLane) and lane.phase is m.LanePhase.CLOSING:
-        closed = m.ClosedLane(lane_id=lane.lane_id, repo=lane.repo, wis=lane.wis, outcome=effect.outcome, at=work.now)
+            work.put_lane(started)
+        work.lane_settled(lane.lane_id, ok=True, detail=f"{lane.lane_id}の担当を起動した", kind="resume_lane")
+    elif isinstance(op, m.SendToLane):
+        delivered = op.order.model_copy(update={"delivered_to": lane.session_id, "unconfirmed_to": None})
+        field = "order" if lane.order is not None and lane.order.delivery_id == delivered.delivery_id else "nudge"
+        work.put_lane(lane.model_copy(update={field: delivered}))
+        work.lane_settled(lane.lane_id, ok=True, detail=f"{lane.lane_id}の担当へ{op.order.verb}を届けた", kind="resume_lane")
+    elif isinstance(op, m.StopWorker):
+        work.put_lane(lane.model_copy(update={"stopped": True}))
+    else:
+        closed = m.ClosedLane(lane_id=lane.lane_id, repo=lane.repo, wis=lane.wis, outcome=op.outcome, at=work.now)
         retained = dict(work.state.retained)
-        if effect.outcome != "adopted" and lane.record_path is not None:
+        if op.outcome != "adopted" and lane.record_path is not None:
             retained[lane.lane_id] = m.RetainedLane(
                 lane_id=lane.lane_id, uid=lane.uid, record_path=lane.record_path, at=work.now
             )
@@ -823,7 +863,7 @@ def _lane_effect_ok(work: _Work, lane: m.Lane, effect: Any, detail: str) -> None
             retained=retained,
         )
         # 回収の終わりを待つのは打ち切りと、回収の途中で止まったレーンの再開だけである。  # pyfltr: allow-comment
-        done = "資源を回収した" if effect.outcome == "adopted" else "WIを受付へ戻した（成果を残すため資源は保持）"
+        done = "資源を回収した" if op.outcome == "adopted" else "WIを受付へ戻した（成果を残すため資源は保持）"
         work.lane_settled(lane.lane_id, ok=True, detail=f"{lane.lane_id}の担当を止め、{done}")
         work.maybe_select()
 
@@ -845,6 +885,7 @@ _HANDLERS: dict[str, Callable[[_Work, Any], None]] = {
     "lane_report": _lane_report,
     "lane_released": _lane_released,
     "lane_session": _lane_session,
+    "lane_op": _lane_op_finished,
     "judgment": _judgment,
     "effect_started": _effect_started,
     "effect_finished": _effect_finished,

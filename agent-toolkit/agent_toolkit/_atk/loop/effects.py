@@ -1,7 +1,7 @@
 """常駐スケジューラーの作用の実行と、再起動時の照会。  pyfltr: allow-comment
 
-段S3までに実行するのは、報告・通知・処置の書き込み、COMMENTの判断の起動と、その判断が返したWIキューへの操作である。
-レーン・公開の作用と、COMMENT以外の判断の起動はS4〜S5で加え、それまでは失敗として記録し、状態機械の失敗時の遷移に任せる。
+実行するのは、報告・通知・処置の書き込み、判断の起動と停止、COMMENTの判断が返したWIキューへの操作である。
+レーンの操作はoutboxに積まず、runnerが`machine.lane_op`で決めて`lanes.execute`で実行する。
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import sys
 from agent_toolkit._atk import orchestrator
 from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 from agent_toolkit._atk.config_settings import parse_progress_report_argv
-from agent_toolkit._atk.loop import judgment_runs, judgments, lanes, observe, reports
+from agent_toolkit._atk.loop import judgment_runs, judgments, reports
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop.store import Store
 from agent_toolkit._atk.serve.web_push import WebPush
@@ -54,7 +54,7 @@ def execute(effect: m.Effect, store: Store) -> Outcome:
         return True, judgment_runs.stop(effect.judgment_id)
     if isinstance(effect, m.ApplyActions):
         return True, _apply_actions(effect, store)
-    return lanes.execute(effect, store.state)
+    return False, f"未知の作用: {effect.kind}"
 
 
 def reconcile(effect: m.Effect, store: Store) -> Outcome | None:
@@ -63,11 +63,6 @@ def reconcile(effect: m.Effect, store: Store) -> Outcome | None:
         return (True, "起動済み") if judgment_runs.launched(effect.input.judgment_id) else None
     if isinstance(effect, m.Notify):
         return False, "送信の途中で止まったため、重複を避けて再送しない"
-    if isinstance(effect, m.AcquireLease):
-        held = {row.file for row in observe.read_queue().processing() if row.owner == store.state.scheduler_id}
-        return (True, "リースを取得済み") if set(effect.wis) <= held else None
-    if isinstance(effect, m.StartWorker):
-        return lanes.reconcile(effect, store.state)
     return None
 
 

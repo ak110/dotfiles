@@ -211,6 +211,17 @@ class LaneResources(_Strict):
 CloseOutcome = Literal["adopted", "returned", "held"]
 
 
+class Order(_Strict):
+    """担当へ1回だけ届ける指示。配送IDは状態から決まり、後任へ送る時も同じIDを使う。  pyfltr: allow-comment"""
+
+    delivery_id: str
+    verb: Literal["実装開始", "統合許可", "レビュー指摘の対応をせよ", "続行", "報告の不足"]
+    text: str
+    approved_head: GitOid | None = pydantic.Field(default=None, description="統合許可の対象HEAD")
+    delivered_to: str | None = pydantic.Field(default=None, description="受理を確かめた担当の会話ID")
+    unconfirmed_to: str | None = pydantic.Field(default=None, description="配送の結果が不明だった担当の会話ID")
+
+
 class Lane(_Strict):
     lane_id: str
     uid: str = pydantic.Field(description="作成ごとに一意な不変ID。lane_idは表示と所有登録の番号で、回収後に再利用される")
@@ -221,8 +232,15 @@ class Lane(_Strict):
     created_at: float
     resume_phase: LanePhase | None = None
     session_id: str | None = None
-    session_ended: bool = pydantic.Field(default=False, description="担当の会話の終了を処理済みで、後任の起動を待つ")
+    session_ended: bool = pydantic.Field(
+        default=False, description="担当の会話が終了した（事実。後任は相が担当を要する時に起動する）"
+    )
+    leased: bool = pydantic.Field(default=False, description="WIのリースを取得した")
     resources: LaneResources | None = None
+    order: Order | None = pydantic.Field(default=None, description="今の相の担当への指示。後任にも同じ配送IDで届ける")
+    nudge: Order | None = pydantic.Field(default=None, description="今の担当だけへの追い指示。後任の起動で捨てる")
+    nudges: int = pydantic.Field(default=0, description="追い指示の通し番号（配送IDに使う）")
+    stopped: bool = pydantic.Field(default=False, description="回収の相で担当の停止を確かめた")
     attempts: int = 0
     last_report: LaneReport | None = None
     accepted: bool = False
@@ -531,49 +549,49 @@ class PendingJudgment(_Strict):
     lanes: dict[str, LaneRef] = pydantic.Field(default={}, description="COMMENTの判断の時点の全レーン（lane_id→実体と相）")
 
 
-class _Effect(_Strict):
-    effect_id: str
-
-
-class _LaneEffect(_Effect):
-    """レーンの作用。積んだ時のレーンの実体と相に限って実行し、結果を畳み込む。  pyfltr: allow-comment"""
+class _LaneOp(_Strict):
+    """レーンの操作。outboxに積まず、周期ごとに`machine.lane_op`がレーンの状態から1つ決める。  pyfltr: allow-comment"""
 
     lane_id: str
     lane_uid: str
     generation: int
 
 
-class AcquireLease(_LaneEffect):
+class AcquireLease(_LaneOp):
     kind: Literal["acquire_lease"] = "acquire_lease"
     wis: tuple[str, ...]
 
 
-class CreateLane(_LaneEffect):
+class CreateLane(_LaneOp):
     kind: Literal["create_lane"] = "create_lane"
     repo: str
     wis: tuple[str, ...]
 
 
-class StartWorker(_LaneEffect):
+class StartWorker(_LaneOp):
     kind: Literal["start_worker"] = "start_worker"
     handoff_from: str | None = None
 
 
-class SendToLane(_LaneEffect):
+class SendToLane(_LaneOp):
     kind: Literal["send_to_lane"] = "send_to_lane"
-    verb: Literal["実装開始", "統合許可", "レビュー指摘の対応をせよ", "続行", "報告の不足"]
-    text: str
-    delivery_id: str = pydantic.Field(description="送信先が受理と共に記録する配送ID。再試行でも変えない")
-    approved_head: GitOid | None = pydantic.Field(default=None, description="統合許可の対象HEAD")
+    order: Order
 
 
-class StopWorker(_LaneEffect):
+class StopWorker(_LaneOp):
     kind: Literal["stop_worker"] = "stop_worker"
 
 
-class FinishLane(_LaneEffect):
+class FinishLane(_LaneOp):
     kind: Literal["finish_lane"] = "finish_lane"
     outcome: CloseOutcome
+
+
+LaneOp = AcquireLease | CreateLane | StartWorker | SendToLane | StopWorker | FinishLane
+
+
+class _Effect(_Strict):
+    effect_id: str
 
 
 class StartJudgment(_Effect):
@@ -620,22 +638,10 @@ class ApplyActions(_Effect):
 
 
 Effect = Annotated[
-    AcquireLease
-    | CreateLane
-    | StartWorker
-    | SendToLane
-    | StopWorker
-    | FinishLane
-    | StartJudgment
-    | StopJudgment
-    | WriteResponse
-    | PublishReport
-    | Notify
-    | ApplyActions,
+    StartJudgment | StopJudgment | WriteResponse | PublishReport | Notify | ApplyActions,
     pydantic.Field(discriminator="kind"),
 ]
 QUEUE_ACTIONS = frozenset({"set_priority", "submit_wi"})
-LANE_EFFECTS = (AcquireLease, CreateLane, StartWorker, SendToLane, StopWorker, FinishLane)
 
 
 class RunStarted(_Strict):
@@ -681,6 +687,18 @@ class LaneSessionEnded(_Strict):
     ended_at: float = 0
 
 
+class LaneOpFinished(_Strict):
+    """レーンの操作の結果。goneは担当が消えていた、unconfirmedは配送の結果が不明だったことを表す。  pyfltr: allow-comment"""
+
+    kind: Literal["lane_op"] = "lane_op"
+    lane_id: str
+    lane_uid: str
+    generation: int
+    op: str
+    outcome: Literal["ok", "failed", "gone", "unconfirmed"]
+    detail: str = ""
+
+
 class JudgmentFinished(_Strict):
     kind: Literal["judgment"] = "judgment"
     judgment_id: str
@@ -714,6 +732,7 @@ EventBody = Annotated[
     | LaneReported
     | LaneReleased
     | LaneSessionEnded
+    | LaneOpFinished
     | JudgmentFinished
     | ClockTick
     | EffectStarted

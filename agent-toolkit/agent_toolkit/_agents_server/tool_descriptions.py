@@ -72,6 +72,7 @@ OpenCodeでは実行中turnへ配送しない。`atk agents wait`で終了を観
 `reply_failed`は新しいturnを開始できなかったこと、`reply_ambiguous`は開始の成否を確定できなかったことを示し、
 いずれも`atk agents wait`で状態を確認してから次の操作を選ぶ。
 `reply_duplicate`は同じ`delivery_id`の指示を受理済みのため配送しなかったことを示す。
+受理を確定できなかった`delivery_id`の再送は配送せず`reply_ambiguous`を返す。
 実行中の担当への訂正は保持したengine・model・effortで継続する。
 終了した役割のモデルが現在の工程の候補外でも、同じWIの同じ役割へのユーザー指定に一致すれば配送する。
 どちらにも一致しなければ配送せず、`handoff_from`による引き継ぎを案内する。
@@ -97,7 +98,8 @@ SEND_MESSAGE_INSTRUCTION_DESCRIPTION = parameter_description(
 )
 
 SEND_MESSAGE_DELIVERY_ID_DESCRIPTION = parameter_description(
-    "再送しても一度だけ届けるための呼出元の配送ID。受理した指示に記録し、同じIDの再送は配送せずdelivery=reply_duplicateを返す。"
+    "再送しても一度だけ届けるための呼出元の配送ID。配送の前に予約として記録し、受理で確定する。"
+    "同じIDの再送は配送せず、受理済みならdelivery=reply_duplicate、受理を確定できなかったならreply_ambiguousを返す。"
 )
 
 SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION = parameter_description(
