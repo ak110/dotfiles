@@ -962,5 +962,3 @@ def test_request_failure_replies_error_and_keeps_forwarding(monkeypatch: pytest.
     assert {event["writer"] for event in events} == {"forwarder"}
     assert path.parent == tmp_path / "agent-toolkit" / "agents-server-instances"
     assert "psutil" in events[1]["error"]
-
-
