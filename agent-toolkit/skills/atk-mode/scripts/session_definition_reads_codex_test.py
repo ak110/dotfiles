@@ -11,7 +11,6 @@ UNRESOLVED = "definition-read-unresolved"
 
 @pytest.fixture
 def prepare(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
-    """記録を準備し、(出力, 候補の一覧)を返す。"""
     return lambda entries: reads_support.prepare(tmp_path, monkeypatch, capsys, entries, kind=None)
 
 
@@ -141,7 +140,7 @@ def test_static_outer_read_survives_missing_inner_execution(prepare) -> None:
 )
 @pytest.mark.parametrize("yielded", [True, False], ids=["yielded", "completed"])
 def test_cells_without_definition_read_do_not_require_inner_execution(prepare, code: str, yielded: bool) -> None:
-    """静的に読取を含まないセルは、内側実行が無くても、実行を保持して戻っても候補にならない。"""
+    """静的に読取を含まないセルは、内側実行が無くても必須候補にならない。"""
     result = reads_support.codex_yielded_result if yielded else reads_support.codex_outer_result
     entries = [
         reads_support.codex_outer_call("2026-10-21T00:00:02Z", "outer", code, "turn-1"),

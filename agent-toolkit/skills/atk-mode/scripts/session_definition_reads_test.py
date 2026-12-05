@@ -362,7 +362,6 @@ _NESTED_DEFINITION_READS = [
 def _bash_calls(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], commands: list[str]
 ) -> dict[str, list[dict]]:
-    """各コマンドを1つの記録のBash呼び出しとして準備し、コマンドごとに読込・読込未確定の呼び出しを返す。"""
     entries: list[dict] = [{"type": "user", "message": {"role": "user", "content": "作業依頼"}}]
     for index, command in enumerate(commands):
         entries.append(support.claude_call("2026-10-21T00:00:02Z", f"shell-{index}", "Bash", {"command": command}))
