@@ -175,7 +175,8 @@ def _launchable_source(
         f"import sys\nsys.path.insert(0, {str(code)!r})\n"
         "from agent_toolkit._agents_server import service\n"
         f"service.__file__ = {str(retained / 'agent_toolkit' / '_agents_server' / 'service.py')!r}\n"
-        "service._IDLE_SECONDS = 1.0\n"
+        "service._IDLE_SECONDS = 0.5\n"
+        "service.service_transport._ACCEPT_TIMEOUT_MS = 100\n"
         f"{setup}\n"
         "sys.argv = [sys.argv[0], *sys.argv[-2:]]\n"
         "raise SystemExit(service.main())\n",
@@ -323,15 +324,15 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
             assert peer.poll(5) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
             _initialize_mcp(peer, "idle-test")
             with pytest.raises(subprocess.TimeoutExpired):
-                processes[0].wait(timeout=1.5)
+                processes[0].wait(timeout=1.0)
             service_transport.send(peer, {"jsonrpc": "2.0", "id": 2, "method": "ping"})
             assert peer.poll(5) and service_transport.receive(peer) == {"jsonrpc": "2.0", "id": 2, "result": {}}
         if isolated:
             with pytest.raises(subprocess.TimeoutExpired):
-                processes[0].wait(timeout=0.5)
+                processes[0].wait(timeout=0.25)
         else:
             with pytest.raises(subprocess.TimeoutExpired):
-                processes[0].wait(timeout=2)
+                processes[0].wait(timeout=1.0)
             reconnect_environment = {key: value for key, value in environment.items() if key != service_distribution.UPDATE_ENV}
             with (directory / "startup.lock").open("a+", encoding="utf-8") as startup:
                 file_lock.acquire_lock(startup)
@@ -427,7 +428,7 @@ def test_idle_service_exits_after_source_distribution_changes(
             assert processes[1].wait(timeout=8) == 0
         else:
             with pytest.raises(subprocess.TimeoutExpired):
-                processes[0].wait(timeout=4)
+                processes[0].wait(timeout=1.5)
             current = GenerationRegistry(directory).current()
             assert current is not None and current["ready"] and pathlib.Path(current["root"]) == retained
         shutil.rmtree(retained)
@@ -469,7 +470,7 @@ def test_isolated_service_without_connections_exits_on_sigterm(tmp_path: pathlib
         first = service_forward.ensure_service(caller, _source)
         assert service_rpc.request_sync(first, "ping", {}, timeout=5) == {"generation": "G1"}
         with pytest.raises(subprocess.TimeoutExpired):
-            processes[0].wait(timeout=1.5)
+            processes[0].wait(timeout=0.5)
         processes[0].send_signal(signal.SIGTERM)
         assert processes[0].wait(timeout=15) == 0
 
