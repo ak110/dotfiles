@@ -199,3 +199,35 @@ def test_agy_stages_only_selected_skill(monkeypatch, tmp_path):
     monkeypatch.setattr(guidance.common, "run_subprocess", execute)
     assert not guidance.run("antigravity")
     assert destination.read_text(encoding="utf-8") == "old"
+
+
+@pytest.mark.parametrize(("advertised", "updated"), [("1.0.0", False), ("1.1.0", True)])
+def test_claude_plugin_update_runs_only_for_new_version(monkeypatch, tmp_path, advertised, updated):
+    monkeypatch.setattr(guidance.dotfiles_mode, "is_minimal", lambda: False)
+    monkeypatch.setattr(guidance.common, "resolve_executable", Path)
+    location = tmp_path / "marketplace"
+    (location / ".claude-plugin").mkdir(parents=True)
+    (location / ".claude-plugin/marketplace.json").write_text(
+        json.dumps({"plugins": [{"name": "modern-web-guidance", "version": advertised}]}), encoding="utf-8"
+    )
+    cache = tmp_path / ".claude/plugins/cache/googlechrome/modern-web-guidance/1.0.0"
+    for name in ("modern-web-guidance", "chrome-extensions"):
+        (cache / "skills" / name).mkdir(parents=True)
+        (cache / "skills" / name / "SKILL.md").write_text("verified", encoding="utf-8")
+    calls = []
+
+    def execute(args, **_kwargs):
+        calls.append(args[1:])
+        if args[1:3] == ["plugin", "list"]:
+            entry = {"id": guidance.PLUGIN, "enabled": True, "version": "1.0.0", "scope": "user", "installPath": str(cache)}
+            return subprocess.CompletedProcess(args, 0, json.dumps([entry]), "")
+        if args[1:4] == ["plugin", "marketplace", "list"]:
+            markets = [{"name": "googlechrome", "installLocation": str(location)}]
+            return subprocess.CompletedProcess(args, 0, json.dumps(markets), "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(guidance.common, "run_subprocess", execute)
+    assert guidance.run("claude")
+    assert calls.count(["plugin", "marketplace", "update", "googlechrome"]) == 1
+    assert (["plugin", "update", guidance.PLUGIN, "--scope=user"] in calls) is updated
+    assert not list((tmp_path / ".claude").glob(".web-guidance-backup-*"))

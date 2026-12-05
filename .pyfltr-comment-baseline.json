@@ -9308,7 +9308,7 @@
   "libexec/update_dotfiles.py": {
     "1段を実行し、画面と診断ログへそれぞれの段番号を記録する。 `timeout`秒を超えた場合は、実行中に控えた子孫プロセスも含めて終了し、失敗（終了コード1）として返す。 取得を指定しないストリームは子へ継承する。 `capture_stderr=True`では標準エラーだけを取得し、段の終了後に親の標準エラーへ転送する。 `capture=True`時は標準出力を文字列で返し、標準エラーは段の終了後に親の標準エラーへ転送する。": 1,
     "`chezmoi status`出力から2列目（apply予定を表す列）が空白以外の行のみ抽出する。 `chezmoi status`は2列構成。1列目=前回chezmoiが書いた状態vs現在のdestination実ファイル、 2列目=現在の実ファイルvsターゲット状態（＝これからapplyで起きる変更）。 2文字未満の行はスライスが空文字列を返すため常に対象外とする。": 1,
-    "dotfilesリポジトリを最新化するPEP 723スクリプト。 `chezmoi git pull --rebase` → Git管理のdotfilesプラグインを名前順にpull → `chezmoi init`（テンプレート再展開） → `chezmoi status`（apply予定ファイルの表示） → `chezmoi diff --no-pager` → `chezmoi apply --force`を、プロセス間排他ロック下で直列実行する。 画面には4段の進捗を示し、diffの詳細は永続ログへ記録する。 pull前にルート`mise.lock`の差分を破棄する。`mise.lock`はコミット済みの`mise.toml`から 再生成でき、更新処理のmise操作が書き戻した差分をユーザーの未コミット内容として保持しないためである。 それ以外の未コミット内容は退避してpull後に復元する。 pullまたは退避復元が競合した場合は、元HEADと未コミット内容を専用参照へ保存し、 設定済み上流へ作業branchを合わせて更新を継続する。 複数の`update-dotfiles`起動（`atk wi process-loop`の複数常駐・手動実行との重複等）が 同時に`git pull`・`chezmoi apply`を実行するとpullとファイル操作の競合を招くため、 `filelock`でプロセス間直列化する。ロック取得に失敗（タイムアウト）した場合は exit code 1で終了し、他プロセスの完了を待って再実行するよう促す。 薄いランチャー`bin/update-dotfiles`・`bin/update-dotfiles.cmd`から `uv run --no-project --script`形式で起動される。dotfilesルートは本ファイルの配置 （`libexec/update_dotfiles.py`）から`Path(__file__)`起点で解決する （`Path.home()`起点は`$HOME`と実チェックアウト先の不一致を招くため使わない）。 各段は、後続の段の前提になる段と、失敗しても後続の段の前提を壊さない段に分ける。 前提になる段は、ロックの取得、git timeout設定の検証、dotfiles自身のGit更新（所有の確認・index管理・ 退避・pull・競合回復）、`chezmoi init`、`chezmoi apply`であり、失敗したexit codeをそのまま伝播して以降の段を実行しない。 ソースの状態が不確定なまま`chezmoi init`・`chezmoi apply`へ進むと不確定な内容を配備するためである。 前提を壊さない段は、失敗を記録して後続の段を続け、全段の実行後に失敗した段と次の操作の一覧を標準エラーへ表示して終了コード1で終える。 該当する段は、過去の退避データの整理（旧形式の参照は残り、今回の退避は新しい参照へ保存される）、 `mise.lock`の差分の破棄（破棄できなかった差分は未コミット内容として退避・復元される）、 `plugins/`配下の各リポジトリのpull、agent-toolkitの共有依存環境の準備（後段のpost-applyのウォームアップが再試行する）、 `chezmoi status`（表示専用）、`chezmoi diff`（表示と記録専用）、 永続ログの開始（開始できない場合は標準出力・標準エラーだけで続ける）である。 段を追加するときは、失敗した状態で後続の段へ進むと不確定な内容を配備するかで分類する。 Gitが進捗を標準エラー出力へ書く場合も、Git更新段が正常終了した場合は `update-dotfiles`の標準出力へ転送する。失敗時はGitの標準エラー出力を維持する。 各段のサブプロセスへ`MISE_AUTO_INSTALL=0`を渡し、miseのshimが呼び出したコマンドと 無関係なツールを自動導入して更新処理を停止させる経路を抑止する。親プロセスの 仮想環境は子へ引き継がず、各工程が自身の設定から環境を解決する。 取得したchezmoi出力は、プラットフォームのロケール設定が決める文字コードによらずUTF-8として厳格にデコードする。 git pull工程は`UPDATE_DOTFILES_GIT_TIMEOUT_SEC`秒で打ち切る。未設定時は600秒、 `0`は上限なしとし、負数または整数でない値は終了コード2で拒否する。 agent-toolkitの共有依存環境は、dotfiles自身のGit更新の直後に主checkoutの`agent-toolkit/scripts/launch.py --prepare`で準備する。 依存の固定内容（`agent-toolkit/scripts/launch.py.lock`）が変わる更新では、準備までの間に起動した主checkoutの`atk`が依存環境の未準備で 終了するため、コードを切り替える段の直後に準備して、その間隔を`chezmoi apply`の所要より短くする。 実行の開始時と終了時に、同期結果を`pytools/_internal/sync_report.py`が定める構造化ファイルへ記録する。 次に起動するコーディングエージェントが、失敗した段と標準エラーの末尾からAWIの処理を 完遂できるかを判定するための記録であり、失敗の内容を人間の目視に頼らず残す。 `chezmoi init`は標準出力を継承し、標準エラーを終了後に表示して診断に残す。 `chezmoi apply`は両ストリームを継承する。 この2段の同期結果には終了コードを残し、post-applyの詳細はpost-apply自身の記録と永続ログで確認する。 共有Codex daemonは稼働したままにし、更新に再起動が要る場合は後処理で案内する。": 1,
+    "dotfilesリポジトリを最新化するPEP 723スクリプト。 `chezmoi git pull --rebase` → Git管理のdotfilesプラグインを名前順にpull → `chezmoi init`（テンプレート再展開） → `chezmoi status`（apply予定ファイルの表示） → `chezmoi diff --no-pager` → `chezmoi apply --force`を、プロセス間排他ロック下で直列実行する。 画面には4段の進捗を示し、diffの詳細は永続ログへ記録する。 pull前にルート`mise.lock`の差分を破棄する。`mise.lock`はコミット済みの`mise.toml`から 再生成でき、更新処理のmise操作が書き戻した差分をユーザーの未コミット内容として保持しないためである。 それ以外の未コミット内容は退避してpull後に復元する。 pullまたは退避復元が競合した場合は、元HEADと未コミット内容を専用参照へ保存し、 設定済み上流へ作業branchを合わせて更新を継続する。 複数の`update-dotfiles`起動（`atk wi process-loop`の複数常駐・手動実行との重複等）が 同時に`git pull`・`chezmoi apply`を実行するとpullとファイル操作の競合を招くため、 `filelock`でプロセス間直列化する。ロック取得に失敗（タイムアウト）した場合は exit code 1で終了し、他プロセスの完了を待って再実行するよう促す。 薄いランチャー`bin/update-dotfiles`・`bin/update-dotfiles.cmd`から `uv run --no-project --script`形式で起動される。dotfilesルートは本ファイルの配置 （`libexec/update_dotfiles.py`）から`Path(__file__)`起点で解決する （`Path.home()`起点は`$HOME`と実チェックアウト先の不一致を招くため使わない）。 各段は、後続の段の前提になる段と、失敗しても後続の段の前提を壊さない段に分ける。 前提になる段は、ロックの取得、git timeout設定の検証、dotfiles自身のGit更新（所有の確認・index管理・ 退避・pull・競合回復）、`chezmoi init`、`chezmoi apply`であり、失敗したexit codeをそのまま伝播して以降の段を実行しない。 ソースの状態が不確定なまま`chezmoi init`・`chezmoi apply`へ進むと不確定な内容を配備するためである。 前提を壊さない段は、失敗を記録して後続の段を続け、全段の実行後に失敗した段と次の操作の一覧を標準エラーへ表示して終了コード1で終える。 該当する段は、過去の退避データの整理（過去の退避は変更されず残り、今回の退避は別の参照へ保存される）、 `mise.lock`の差分の破棄（破棄できなかった差分は未コミット内容として退避・復元される）、 `plugins/`配下の各リポジトリのpull、agent-toolkitの共有依存環境の準備（後段のpost-applyのウォームアップが再試行する）、 `chezmoi status`（表示専用）、`chezmoi diff`（表示と記録専用）、 永続ログの開始（開始できない場合は標準出力・標準エラーだけで続ける）である。 段を追加するときは、失敗した状態で後続の段へ進むと不確定な内容を配備するかで分類する。 Gitが進捗を標準エラー出力へ書く場合も、Git更新段が正常終了した場合は `update-dotfiles`の標準出力へ転送する。失敗時はGitの標準エラー出力を維持する。 各段のサブプロセスへ`MISE_AUTO_INSTALL=0`を渡し、miseのshimが呼び出したコマンドと 無関係なツールを自動導入して更新処理を停止させる経路を抑止する。親プロセスの 仮想環境は子へ引き継がず、各工程が自身の設定から環境を解決する。 取得したchezmoi出力は、プラットフォームのロケール設定が決める文字コードによらずUTF-8として厳格にデコードする。 git pull工程は`UPDATE_DOTFILES_GIT_TIMEOUT_SEC`秒で打ち切る。未設定時は600秒、 `0`は上限なしとし、負数または整数でない値は終了コード2で拒否する。 agent-toolkitの共有依存環境は、dotfiles自身のGit更新の直後に主checkoutの`agent-toolkit/scripts/launch.py --prepare`で準備する。 依存の固定内容（`agent-toolkit/scripts/launch.py.lock`）が変わる更新では、準備までの間に起動した主checkoutの`atk`が依存環境の未準備で 終了するため、コードを切り替える段の直後に準備して、その間隔を`chezmoi apply`の所要より短くする。 実行の開始時と終了時に、同期結果を`pytools/_internal/sync_report.py`が定める構造化ファイルへ記録する。 次に起動するコーディングエージェントが、失敗した段と標準エラーの末尾からAWIの処理を 完遂できるかを判定するための記録であり、失敗の内容を人間の目視に頼らず残す。 `chezmoi init`は標準出力を継承し、標準エラーを終了後に表示して診断に残す。 `chezmoi apply`は両ストリームを継承する。 この2段の同期結果には終了コードを残し、post-applyの詳細はpost-apply自身の記録と永続ログで確認する。 共有Codex daemonは稼働したままにし、更新に再起動が要る場合は後処理で案内する。": 1,
     "主checkoutのatkが使う共有依存環境を、Git更新の直後に準備する。失敗は記録して後続の段を続ける。 minimalはagent-toolkitを導入せず、更新後の整理が共有依存環境を削除するため準備しない。": 1,
     "子の出力より前に並ぶよう、見出しを子プロセスの起動前に書き込む。": 1,
     "更新処理を排他ロック下で直列実行し、最終exit codeを返す。": 1,
@@ -10413,7 +10413,6 @@
     "撤去表の期限切れ・期限間近の項目を報告するCLI。 定期実行のAudit workflowが`uv run --frozen python -m pytools._internal.removal_registry_report`で毎日実行する。 該当項目があれば項目と対処を標準エラーへ出して終了1、無ければ終了0とする。 規則と、commit hookで判定しない理由は`removal_registry.py`の説明を参照する。": 1
   },
   "pytools/_internal/removal_registry_test.py": {
-    "報告CLIは基準日に期限切れ・期限間近の項目があれば対処を示して1、無ければ0を返す。 2026-11-19は処理時点で期限の近い項目を外した後の基準日、2099-01-01は全項目が期限切れになる基準日である。": 1,
     "期限の15日以上前の項目だけなら報告は空である。": 1,
     "期限は暦の月で数え、同じ日が無い月では月末とする。": 1,
     "期限切れと期限まで14日以内の項目を、表名・登録日・表から外す対処とともに報告する。": 1,
@@ -10455,10 +10454,8 @@
     "chezmoiとpost-applyの配布物から外した旧パスの一覧と、配布先からの削除。 post-applyの「旧配布物の削除」のステップが`cleanup`を実行する。 配布元のファイルを削除・改名した時と、post-applyが配置するファイルの配置先を変えた時は、同じ変更で旧パスを本書の表へ登録する。": 1,
     "chezmoiは配布元の削除を配布先へ伝播しないため、本一覧への登録が必要となる。": 1,
     "dotfiles ホストでは ~/dotfiles/agent-toolkit/scripts（Linux は .chezmoi-source/dot_bashrc、": 1,
-    "dotfiles配布のカスタムコマンド定義（旧`config.toml`）を配布先から除去する。": 1,
     "feedback-inbox.enabled は setup_feedback_inbox（d08f8d5b で廃止）、": 1,
     "plan-impl・plan-codex-reviewはagentsへ移植し、fork型スキルとしては廃止した。": 1,
-    "pyfltr v3.14.1で口語表現チェッカーが内蔵化されたため": 1,
     "rc.xshの値は`git show d074bebbe:.chezmoi-source/dot_config/xonsh/rc.xsh`のSHA-256。": 1,
     "review-balance-mode.claude-heavy は setup_review_balance_mode（4c53faaa で廃止）が配置した。": 1,
     "~/.local/bin 配下の atk は作業ツリーの起動部分を覆い隠す。atk.cmd は install-claude.ps1 が同じ位置へ": 1,
@@ -10472,9 +10469,7 @@
     "常時規範の配布を廃止し、入口のスキル`atk-mode`と手順書へ移したため、post-applyの同期が": 1,
     "廃止した工程が配置したフラグファイル。いずれも廃止時に削除登録がなく残存していた。": 1,
     "所有していた配布先を丸ごと削除する。残すと廃止したスキルの起動を求める旧い規範が読まれ続ける。": 1,
-    "旧 process-feedbacks-loop スキルの配布先ディレクトリを削除する。": 1,
     "旧配布先リンクを除去する。": 1,
-    "現在は atk wi process-loop CLI が常駐ループを担うため、": 1,
     "生成する Windows 版ラッパーであり、同じ理由で除去する。atk-serve と atk-hook は対象外とする。": 1,
     "統合元の旧ファイルを配布先から削除する。": 1,
     "親は他に配布物が無いため、空になった場合だけ削除する。": 1,

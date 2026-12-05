@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -45,6 +46,25 @@ def test_installed_is_updated_without_changing_enabled_state(monkeypatch: pytest
         ["plugin", "marketplace", "update", "pstack-claude"],
         ["plugin", "update", "pstack@pstack-claude", "--scope=user"],
     ]
+
+
+@pytest.mark.parametrize(("advertised", "updated"), [("1.0.0", False), ("1.1.0", True)])
+def test_update_runs_only_when_marketplace_advertises_other_version(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, advertised: str, updated: bool
+) -> None:
+    location = tmp_path / "pstack-claude"
+    (location / ".claude-plugin").mkdir(parents=True)
+    (location / ".claude-plugin" / "marketplace.json").write_text(
+        json.dumps({"plugins": [{"name": "pstack", "version": advertised}]}), encoding="utf-8"
+    )
+    calls = _fake_claude(
+        monkeypatch,
+        plugins=[{"id": "pstack@pstack-claude", "version": "1.0.0"}],
+        marketplaces=[{"name": "pstack-claude", "installLocation": str(location)}],
+    )
+    assert external_pstack.run() is updated
+    assert (["plugin", "update", "pstack@pstack-claude", "--scope=user"] in calls) is updated
+    assert ["plugin", "marketplace", "update", "pstack-claude"] in calls
 
 
 def test_install_failure_does_not_disable(monkeypatch: pytest.MonkeyPatch) -> None:

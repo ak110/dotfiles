@@ -49,7 +49,7 @@ def run() -> bool:
     if plugins is None or marketplaces is None:
         logger.warning("pstack-claude: 導入状態を取得できず保留する。update-dotfilesで再試行する")
         return False
-    installed = any(isinstance(entry, dict) and entry.get("id") == PLUGIN for entry in plugins)
+    installed = next((entry for entry in plugins if isinstance(entry, dict) and entry.get("id") == PLUGIN), None)
     registered = any(isinstance(entry, dict) and entry.get("name") == MARKETPLACE for entry in marketplaces)
     if not (
         _command(["plugin", "marketplace", "update", MARKETPLACE])
@@ -57,6 +57,9 @@ def run() -> bool:
         else _command(["plugin", "marketplace", "add", SOURCE])
     ):
         return False
-    if installed:
+    if installed is not None:
+        latest = claude_common.advertised_version(marketplaces, MARKETPLACE, PLUGIN.partition("@")[0])
+        if latest is not None and installed.get("version") == latest:
+            return False
         return _command(["plugin", "update", PLUGIN, "--scope=user"])
     return _command(["plugin", "install", PLUGIN, "--scope=user"]) and _command(["plugin", "disable", PLUGIN, "--scope=user"])
