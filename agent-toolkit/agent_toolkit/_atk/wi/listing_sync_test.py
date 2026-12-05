@@ -24,9 +24,9 @@ def _run_read(
 ) -> list[_GitCall]:
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "fb-001.md", body="searchword")
+    git_dir = notes / ".git"
+    git_dir.mkdir()
     if recent_sync:
-        git_dir = notes / ".git"
-        git_dir.mkdir()
         (git_dir / "FETCH_HEAD").touch()
     git_calls: list[_GitCall] = []
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake(git_calls))
@@ -43,11 +43,13 @@ class TestReadSkipPull:
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
         argv: list[str],
     ) -> None:
         git_calls = _run_read(monkeypatch, tmp_path, [*argv, "--skip-pull"], recent_sync=False)
 
         assert not any(c["cmd"][:2] in (["git", "fetch"], ["git", "merge"], ["git", "rebase"]) for c in git_calls)
+        assert "結果が古い可能性" not in capsys.readouterr().err
 
     @_READ_ARGV
     @pytest.mark.parametrize("agent_environment", [False, True])
