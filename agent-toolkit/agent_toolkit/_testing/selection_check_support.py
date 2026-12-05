@@ -100,20 +100,6 @@ def _dispatch(*args: str) -> int:
     return run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=["--", *args]))
 
 
-def _track(repo: pathlib.Path, *relatives: str) -> None:
-    for relative in relatives:
-        (repo / relative).parent.mkdir(parents=True, exist_ok=True)
-        (repo / relative).write_text("x\n", encoding="utf-8")
-    git_repository.init_repository(repo)
-    git_repository.run_git(repo, "add", "-A")
-
-
-def _write_files(repo: pathlib.Path, *relatives: str) -> None:
-    for relative in relatives:
-        (repo / relative).parent.mkdir(parents=True, exist_ok=True)
-        (repo / relative).write_text("x\n", encoding="utf-8")
-
-
 def additional_active_items(repo: pathlib.Path, notes: pathlib.Path, lane: str, count: int) -> list[dict[str, typing.Any]]:
     """上限の算定集合に含める、互いに独立した処理対象WIを作る。  pyfltr: allow-comment"""
     items = []

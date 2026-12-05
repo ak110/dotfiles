@@ -7561,7 +7561,6 @@
     "Gitを代替するテストでは、同期の前提となるupstreamの照会も同じ外部応答へ含める。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/helpers.py": {
-    "`link`を`target`へ解決するディレクトリのリンクとして作る。 Windowsのシンボリックリンク作成は特権か開発者モードを要するため、通常ユーザーでも作れるジャンクションを使う。 どちらも`Path.resolve`で`target`へ解決する。": 1,
     "このディレクトリ配下のテストが共有するヘルパー。 セッション状態ファイルの読込、transcriptファイルの生成、配送本文の出所標識の検証、置換で公開した記録の読込を提供する。 fixtureは`conftest.py`に置き、テストからimportして使うヘルパーは本ファイルへ置く （リポジトリ内に`conftest.py`が複数あるとモジュール名が衝突し、 型チェッカーがimport元を一意に解決できないため）。": 1,
     "別プロセスが一時ファイルからの置換で公開した記録の本文を返す。まだ読めなければNoneを返す。 Windowsでは置換した直後の名前を、置換したプロセスが閉じるまで開けない（PermissionError）。 存在だけを待って読むと、この共有違反で失敗する。": 1
   },
@@ -7649,11 +7648,6 @@
   "agent-toolkit/agent_toolkit/_testing/managed_temp_support.py": {
     "managed-tempのサブモジュール。差し替える名前を束縛しうる全モジュール。": 1
   },
-  "agent-toolkit/agent_toolkit/_testing/normative_contract.py": {
-    "`source`の本文が名指しする資料（`source`からの相対パス）の全文を返す。名指しが無ければ失敗する。": 1,
-    "指定した条件・資料を、入口の読込表の行と読む時機の箇条のどちらかが指すことを確かめ、入口と選択した全文だけを返す。 呼出側が検証する判断単位を列挙する。参照先の再帰探索や全規範の連結は行わない。 節（`#見出し`）を指す参照は資料の全文の経路に数えない。": 1,
-    "操作の条件が名指しした資料の節だけを、親契約の「条件と行動」から取得する。": 1
-  },
   "agent-toolkit/agent_toolkit/_testing/plan_file_check_support.py": {
     "メインがAWI本文の再開記録から返す観測のみの再開位置（`pick-wi-check`が読む`再開位置`の書式）。": 1,
     "計画を公開CLIへ1回渡し、終了コードと標準エラーを返す。 CLIは由来を比べるWIファイルをprivate-notesから探すため、実行環境の実物を参照しないよう 一時のprivate-notesへ計画の人間由来行が指すWIファイルを置く。": 1
@@ -7697,7 +7691,6 @@
     "Codexの`apply_patch`入力本文を組み立てる。": 1,
     "Codexの編集payloadを組み立てる。": 1,
     "コーディングエージェントへ届く本文を連結して返す。 Claude Codeの公式仕様では、exit 0で終了したフックのstderrはデバッグログだけに送られ コーディングエージェントへ渡らない。そのためstderrはexit 2（ブロック）の場合だけ含める。": 1,
-    "テストが起動するフックのプロセスが解決するホームディレクトリを実行時に返す。 `_run`が起動するフックは呼び出し時点の環境変数からホームを解決するため、 テスト側も同じ時点で解決する。収集時に評価したクラス変数は、実行環境のホームを 差し替えるfixtureの適用前の値を保持するため、フックが解決する値と一致しない。": 1,
     "元の呼出しと同一のnative終了記録を添え、成功・失敗を本文と独立に指定する。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/process_loop_session_support.py": {
@@ -7811,9 +7804,6 @@
     "PTYのstderrから指定の進捗が届くまで、期限を付けて読む。": 1,
     "失敗位置に依存せず直接のhandleと、別controllerが記録した同世代の偽CLIを回収する。": 1,
     "実子へ渡された環境をSessionStartへ適用し、消費側のデータと参照先を確かめる。": 1
-  },
-  "agent-toolkit/agent_toolkit/_testing/selection_check_support.py": {
-    "本リポジトリの`pyproject.toml`。設定の削除や条件の縮小で検出が消える退行を、実物の設定で検出する。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/serve_app_support.py": {
     "単件登録と一括取り込みのどちらの処理でもロック・remote同期・commitを無効化する。": 1

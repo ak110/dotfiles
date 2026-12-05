@@ -13,12 +13,8 @@ from agent_toolkit._common import message_format as _message_format
 from agent_toolkit._common import persisted_output_reference
 from agent_toolkit._common import task_documents as _task_documents
 from agent_toolkit._common.session_state import state_path
-from agent_toolkit._testing import git_repository
 
 _SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "hook.py"
-
-
-_PLUGIN_MANIFEST = pathlib.Path(__file__).resolve().parents[2] / ".claude-plugin" / "plugin.json"
 
 
 _MARKETPLACE_MANIFEST = pathlib.Path(__file__).resolve().parents[3] / ".claude-plugin" / "marketplace.json"
@@ -28,9 +24,6 @@ _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 _ROLES_DIR = _task_documents.role_document_directory(_PLUGIN_ROOT)
-
-
-_SECRETS_COPY_GUIDANCE = "Bashの`cp`で原本を複製"
 
 
 _EXECUTE_REVIEW_TASK_NAMES: tuple[str, ...] = ("exec-review.subagent.md",)
@@ -243,16 +236,6 @@ def _read_session_state(state_dir: pathlib.Path, session_id: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _home_path() -> str:
-    """テストが起動するフックのプロセスが解決するホームディレクトリを実行時に返す。
-
-    `_run`が起動するフックは呼び出し時点の環境変数からホームを解決するため、
-    テスト側も同じ時点で解決する。収集時に評価したクラス変数は、実行環境のホームを
-    差し替えるfixtureの適用前の値を保持するため、フックが解決する値と一致しない。
-    """
-    return str(pathlib.Path.home())
-
-
 def _stage_model_env(tmp_path: pathlib.Path, value: str) -> dict[str, str]:
     config_home = tmp_path / "config"
     config_dir = config_home / "agent-toolkit"
@@ -296,21 +279,6 @@ def _make_plan_file(home_dir: pathlib.Path, name: str = "test.md") -> pathlib.Pa
     return plan
 
 
-def _make_private_notes_plan_file(private_notes: pathlib.Path, name: str = "test.md") -> pathlib.Path:
-    plans = private_notes / "plans" / "2026" / "08"
-    plans.mkdir(parents=True, exist_ok=True)
-    plan = plans / name
-    plan.write_text("# t\n", encoding="utf-8")
-    return plan
-
-
-def _write_tmp_file(tmp_path: pathlib.Path, relative_path: str, content: str) -> pathlib.Path:
-    path = tmp_path / relative_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
-    return path
-
-
 _VALID_H2_PLAN_CONTENT = (
     "## 概要\n\nx\n\n"
     "### 計画メタ情報\n\n"
@@ -319,10 +287,6 @@ _VALID_H2_PLAN_CONTENT = (
     "## 完了条件\n\nx\n\n"
     "## 進捗ログ\n\nx\n"
 )
-
-
-def _make_repo_with_optional_remote(path: pathlib.Path, remote_url: str | None) -> str:
-    return str(git_repository.init_repository(path, origin=remote_url))
 
 
 def _process_loop_log_env(tmp_path: pathlib.Path) -> dict[str, str]:
@@ -342,12 +306,6 @@ def _path_section_build_content(recorded_path: str) -> str:
         "## 計画ファイル（本ファイル）のパス\n\n"
         f"`{recorded_path}`\n"
     )
-
-
-_HANGUL_SAMPLE = "\uac00"
-
-
-_CYRILLIC_SAMPLE = "\u0430"
 
 
 def _patch(*sections: str) -> str:
