@@ -19,6 +19,8 @@ import pytest
 BOUNDARY_FILE = pathlib.Path(".testscope") / "boundary.json"
 _SPAWN_EVENTS = frozenset({"os.system", "os.posix_spawn", "os.spawn", "os.exec", "os.fork", "os.forkpty"})
 _UNTRACED_PROGRAMS = frozenset({"git", "git.exe"})
+# 試験がshutil.whichを差し替えても、子の判定は本物で行う。  pyfltr: allow-comment
+_which = shutil.which
 
 
 def load(root: pathlib.Path) -> set[str] | None:
@@ -46,7 +48,7 @@ def _traced(boot: str, executable: object, args: object, env: object) -> bool:
         return False
     if os.path.basename(program) in _UNTRACED_PROGRAMS:
         return True
-    resolved = program if os.path.dirname(program) else shutil.which(program, path=environ.get("PATH"))
+    resolved = program if os.path.dirname(program) else _which(program, path=environ.get("PATH"))
     if resolved is None or not os.path.basename(resolved).startswith("python"):
         return False
     same_environment = os.path.dirname(os.path.abspath(resolved)) == os.path.dirname(os.path.abspath(sys.executable))
@@ -72,7 +74,11 @@ class _BoundaryRecorder:
             return
         if event == "subprocess.Popen":
             self.popen.spawning = True
-            if not _traced(self.boot, args[0], args[1], args[3]):
+            try:
+                traced = _traced(self.boot, args[0], args[1], args[3])
+            except Exception:  # noqa: BLE001  # pyfltr: allow-comment 試験が差し替えた関数で判定できない子は、記録が届かない側に数える
+                traced = False
+            if not traced:
                 self.nodes.add(self.current)
         elif event == "os.posix_spawn" and getattr(self.popen, "spawning", False):
             self.popen.spawning = False

@@ -42,6 +42,12 @@ _TESTS = {
         "    code = \"import sys, text; sys.exit(text.shout('a') != 'A')\"\n"
         "    subprocess.run([sys.executable, '-c', code], env=env, check=True)\n"
     ),
+    # 試験がshutil.whichを差し替えても、記録は試験を壊さずに子を数える。  pyfltr: allow-comment
+    "patched_test.py": (
+        "import shutil\nimport subprocess\n\n\ndef test_patched_which(monkeypatch):\n"
+        "    monkeypatch.setattr(shutil, 'which', lambda command: command)\n"
+        "    subprocess.run(['true'], check=True)\n"
+    ),
     # 環境変数を引き継いだ同じ仮想環境のPythonとGitの子は、境界に数えない。  pyfltr: allow-comment
     "traced_test.py": (
         "import subprocess\nimport sys\n\n\ndef test_inherited_child():\n"
@@ -123,14 +129,17 @@ def test_selects_only_tests_that_ran_the_changed_code(recorded: pathlib.Path) ->
 
     exit_code, selected, message = _select(recorded)
 
-    assert (exit_code, selected) == (0, ["calc_test.py::test_add", "spawn_test.py::test_child"]), message
+    assert (exit_code, selected) == (
+        0,
+        ["calc_test.py::test_add", "patched_test.py::test_patched_which", "spawn_test.py::test_child"],
+    ), message
 
 
 @pytest.mark.timeout(60)
 def test_records_only_tests_that_start_untraced_children(recorded: pathlib.Path) -> None:
     boundary = json.loads((recorded / ".testscope" / "boundary.json").read_text(encoding="utf-8"))
 
-    assert boundary == ["spawn_test.py::test_child"]
+    assert boundary == ["patched_test.py::test_patched_which", "spawn_test.py::test_child"]
 
 
 @pytest.mark.timeout(60)
@@ -144,7 +153,7 @@ def test_change_run_only_by_an_untraced_child_selects_its_test(recorded: pathlib
     exit_code, selected, message = _select(recorded)
 
     assert exit_code == 0, message
-    assert selected == ["spawn_test.py::test_child", "text_test.py::test_shout"]
+    assert selected == ["patched_test.py::test_patched_which", "spawn_test.py::test_child", "text_test.py::test_shout"]
 
 
 @pytest.mark.timeout(60)
@@ -180,7 +189,7 @@ def test_shard_selects_its_own_nodes_and_nodes_moved_into_it(tmp_path: pathlib.P
     own = _select(root, "--test-shard=1/2")
     other = _select(root, "--test-shard=2/2")
 
-    assert own[:2] == (0, ["spawn_test.py::test_child"]), own[2]
+    assert own[:2] == (0, ["patched_test.py::test_patched_which"]), own[2]
     assert other[0] == 0, other[2]
     assert other[1] and not set(other[1]) & recorded
 
@@ -189,7 +198,7 @@ def test_shard_selects_its_own_nodes_and_nodes_moved_into_it(tmp_path: pathlib.P
 def test_documentation_change_selects_only_untraced_children(recorded: pathlib.Path) -> None:
     (recorded / "README.md").write_text("# changed\n", encoding="utf-8")
 
-    assert _select(recorded)[:2] == (0, ["spawn_test.py::test_child"])
+    assert _select(recorded)[:2] == (0, ["patched_test.py::test_patched_which", "spawn_test.py::test_child"])
 
 
 @pytest.mark.timeout(60)
@@ -208,7 +217,7 @@ def test_generated_files_that_no_test_reads_do_not_request_a_full_run(recorded: 
 
     exit_code, selected, message = _select(recorded)
 
-    assert (exit_code, selected) == (0, ["spawn_test.py::test_child"]), message
+    assert (exit_code, selected) == (0, ["patched_test.py::test_patched_which", "spawn_test.py::test_child"]), message
 
 
 @pytest.mark.timeout(60)
