@@ -293,7 +293,7 @@ def test_explore_options_keep_search_tools_and_mcp_on_resume(tmp_path: pathlib.P
 def test_lightweight_launch_options_select_kind_specific_tools_and_instructions(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch_kind: claude.LaunchKind, tools: set[str]
 ) -> None:
-    """軽量起動はユーザー設定のhookだけを読み、起動区分ごとの固定指示とtoolだけを使う。
+    """軽量起動はユーザー設定のhookだけを読み、起動区分ごとの起動の本文とtoolだけを使う。
 
     書込は汎用コマンドを許可しない。所有セッションを解決できない環境ではそのキーを設定しない。
     """

@@ -127,7 +127,7 @@ async def test_claude_resources_remain_identical_when_init_is_resent_per_turn(
             assert session.result_available is True
             reply = await asyncio.wait_for(manager.send_message(session, prompt), timeout=5)
             assert reply["delivery"] == "reply_started"
-            await _until(lambda: session.agent_message == expected)
+            await _until(lambda expected=expected: session.agent_message == expected)
             assert session.agent_message == expected
             assert manager._channels[session.session_id] is channel
             assert manager.sessions[session.session_id] is session
@@ -270,10 +270,14 @@ async def test_claude_task_exception_disconnects_and_retains_failure(
 async def test_claude_failed_or_empty_result_is_not_completed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, empty_result: str
 ) -> None:
-    """本文の無い結果は完了にせず、失敗結果は最後の非空assistant本文を失わない。"""
     result = ResultMessage("")
     result.is_error = empty_result == "error"
-    messages = [SystemMessage("claude-failed"), AssistantMessage("途中経過" if empty_result == "error" else ""), AssistantMessage(""), result]
+    messages = [
+        SystemMessage("claude-failed"),
+        AssistantMessage("途中経過" if empty_result == "error" else ""),
+        AssistantMessage(""),
+        result,
+    ]
     client = FakeClaudeClient([messages])
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
         monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
