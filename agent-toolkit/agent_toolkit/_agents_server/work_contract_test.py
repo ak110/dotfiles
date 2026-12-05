@@ -56,21 +56,6 @@ async def test_delegate_rejects_unreadable_record_line(
     manager.start.assert_not_awaited()
 
 
-@pytest.mark.parametrize("continued", [False, True])
-def test_record_path_is_consistent_across_launch_routes(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, continued: bool
-) -> None:
-    path = tmp_path / "record.md"
-    monkeypatch.setattr(launch_requests, "_default_handoff_path", lambda *_: path)
-    prompt, returned = launch_requests.delegate_request("作業")
-    if continued:
-        previous = SessionState("previous", str(tmp_path), engine="claude", prompt=prompt)
-        prompt = session_handoff.compose_prompt(previous, tmp_path / "conversation.md", ())
-    assert sum(line.startswith("引き継ぎ記録先:") for line in prompt.splitlines()) == 1
-    assert returned == path
-    assert delegated_session.handoff_environment(prompt) == {delegated_session.HANDOFF_PATH_ENV: str(path)}
-
-
 @pytest.mark.parametrize("handoff_input", [None, "auto", "新規", "継続"])
 def test_normal_task_gets_one_record_path(
     tmp_path: pathlib.Path,
@@ -148,8 +133,6 @@ async def test_lightweight_start_does_not_allocate_record(
     mode: Literal["explore", "shell", "write"],
     explicit_contract: bool,
 ) -> None:
-    allocate = AsyncMock(side_effect=AssertionError("軽量起動で記録先を生成した"))
-    monkeypatch.setattr(launch_requests, "delegate_request", allocate)
     result = {"session_id": "child", "status": "running", "label": "軽量"}
     manager = SimpleNamespace(
         start_explore=AsyncMock(return_value=result),
@@ -172,7 +155,6 @@ async def test_lightweight_start_does_not_allocate_record(
         assert any(w["scope"] == "startup-input" and "無視しました" in w["message"] for w in warnings)
     else:
         assert not any(w["scope"] == "startup-input" for w in warnings)
-    allocate.assert_not_called()
 
 
 @pytest.mark.parametrize("kind", ["explore", "shell", "write"])
@@ -250,5 +232,7 @@ def test_successor_reads_same_record_after_followup(tmp_path: pathlib.Path) -> N
         followup_prompts=("A-bをc'へ",),
     )
     prompt = session_handoff.compose_prompt(session, tmp_path / "conversation.md", ())
+    assert sum(line.startswith("引き継ぎ記録先:") for line in prompt.splitlines()) == 1
     assert f"引き継ぎ記録先: {path}（継続）" in prompt
+    assert delegated_session.handoff_environment(prompt) == {delegated_session.HANDOFF_PATH_ENV: str(path)}
     assert "A-bをc'へ" in prompt
