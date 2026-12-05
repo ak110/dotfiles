@@ -265,7 +265,6 @@ def test_test_shards_partition_collected_tests_across_runs(tmp_path: pathlib.Pat
         return
     expected = set(nodeids)
     executed: list[set[str]] = []
-    # 2分割で確かめる。worker間で同じ集合を選ぶことは、重みの有る場合の2番目だけxdistで見る。
     for index, workers in ((1, []), (2, ["-p", "xdist.plugin", "-n", "2"] if mode == "weighted" else [])):
         targets = nodeids if index == 1 else list(reversed(nodeids))
         result = _run_child_pytest(tmp_path, "-rA", *workers, f"--test-shard={index}/2", *targets)

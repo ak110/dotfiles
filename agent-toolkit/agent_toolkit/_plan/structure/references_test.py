@@ -305,4 +305,3 @@ def test_main_structure_rejects_empty_verification_command() -> None:
     assert matched, errors
 
     assert all("検証コマンドの欄には実行するコマンドを書く" in error for error in matched)
-
