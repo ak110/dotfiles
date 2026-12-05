@@ -259,7 +259,8 @@ def test_cli_accepts_integrated_prior_plan_for_added_lane_wi(repo: tuple[pathlib
         ("valid", ""),
         ("valid-prior-handoff", ""),
         ("missing", "欠落="),
-        ("handoff", "余剰="),
+        ("handoff", "--reopen-wi"),
+        ("starting-handoff", "--reopen-wi"),
         ("integrated", "余剰="),
         ("added-handoff", "--added-wi"),
         ("added-foreign-handoff", "--added-wi"),
@@ -308,6 +309,10 @@ def test_cli_keeps_handed_off_observations_out_of_new_plan(repo, capsys, case, d
     elif case == "handoff":
         offender = handed_off[0]
         named.append(offender)
+    elif case == "starting-handoff":
+        offender = handed_off[0]
+        for name in (*current, offender):
+            argv[-1:-1] = ["--starting-wi", name]
     elif case == "integrated":
         offender = integrated[0]
         named.append(offender)

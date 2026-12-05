@@ -88,9 +88,11 @@ async def _owned_stdio_client(tmp_path: pathlib.Path, host_environment: dict[str
         directory for directory in os.get_exec_path(host_environment) if pathlib.Path(directory).name != "shims"
     )
     env["PATH"] = search_path
+    # pyfltr: allow-comment 転送側は依存を入れていないPythonで動く。-Sでsite-packagesを外し、配布物だけを探索パスに置く。
+    env["PYTHONPATH"] = str(plugin_root)
     params = StdioServerParameters(
         command=sys.executable,
-        args=[str(plugin_root / "agent_toolkit" / "agents_server_mcp.py")],
+        args=["-S", str(plugin_root / "agent_toolkit" / "agents_server_mcp.py")],
         env=env,
     )
     service: psutil.Process | None = None
@@ -166,11 +168,17 @@ async def test_stdio_lists_tools_and_returns_tool_results(tmp_path: pathlib.Path
         assert not result.is_error
         assert result.structured_content is not None
         assert result.structured_content["sessions"] == []
-        for name, arguments in [("show", {"session_id": "missing"}), ("start", {})]:
+        for name, arguments in [
+            ("show", {"session_id": "missing"}),
+            ("start", {}),
+            ("send_message", {"session_id": "missing", "prompt": "追加の指示"}),
+            ("send_message", {"session_id": "missing", "prompt": "追加の指示", "timeout": 5}),
+        ]:
             result = await client.call_tool(name, arguments)
             assert result.is_error
             body = "\n".join(part.text for part in result.content if part.type == "text")
             assert NEXT_ACTION_PREFIX in body
+        assert not (await client.call_tool("list", {})).is_error
     log = (tmp_path / "agent-toolkit" / "agents-server.log").read_text(encoding="utf-8")
     assert "MCP initializeを受信しました" in log
     assert "MCP initialize応答が完了しました" in log
@@ -188,7 +196,7 @@ async def test_stdio_lists_tools_and_returns_tool_results(tmp_path: pathlib.Path
     metrics = tmp_path / "agent-toolkit" / tool_call_metrics.FILE_NAME
     with metrics.open(encoding="utf-8") as stream:
         rows = [json.loads(line) for line in stream]
-    start, end = [row for row in rows if row["tool"] == "list"]
+    start, end = [row for row in rows if row["tool"] == "list"][:2]
     assert (start["phase"], end["phase"], end["result"]) == ("start", "end", "success")
     assert start["call_id"] == end["call_id"]
     instance_path = tmp_path / "agent-toolkit" / logging_config.INSTANCE_DIRECTORY_NAME / f"{start['instance_id']}.jsonl"

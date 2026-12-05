@@ -14,7 +14,7 @@ from agent_toolkit._agents_server import (
     child_environment,
     configured_model,
     result_contract,
-    state,
+    state_publication,
     turn_state,
 )
 from agent_toolkit._agents_server.result_projection import nonempty_error
@@ -267,7 +267,7 @@ def begin_overload_resume_wait(session: SessionState, result: dict[str, Any]) ->
         "first_at": session.overload_first_at,
         "count": session.overload_resume_count,
     }
-    state.notify_touch_listeners(session)
+    state_publication.notify_touch_listeners(session)
     return True
 
 
@@ -399,7 +399,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
             reason,
             limit.limit_type if limit else "credits",
         )
-        state.notify_touch_listeners(session)
+        state_publication.notify_touch_listeners(session)
         return True
     if (
         auth_error
@@ -431,7 +431,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     session.hold_result(turn_state.UsageLimitWait(result, asyncio.get_running_loop().time() + limit.delay_seconds(time.time())))
     session.advance_usage_limit_retry()
     _record_usage_limit_error(session, limit, error)
-    state.notify_touch_listeners(session)
+    state_publication.notify_touch_listeners(session)
     return True
 
 

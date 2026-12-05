@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from agent_toolkit._agents_server import lane_naming, result_projection, state, subagent_contract
+from agent_toolkit._agents_server import lane_naming, result_projection, service_forward_delivery, state, subagent_contract
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.tool_descriptions import (
     COMMAND_DESCRIPTION,
@@ -300,7 +300,9 @@ def register_session_tools(
     async def send_message(
         session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)],
         prompt: Annotated[str | None, Field(description=SEND_MESSAGE_PROMPT_DESCRIPTION)] = None,
-        timeout: Annotated[float, Field(description=SEND_MESSAGE_TIMEOUT_DESCRIPTION)] = state.DEFAULT_SEND_MESSAGE_TIMEOUT,
+        timeout: Annotated[
+            float, Field(description=SEND_MESSAGE_TIMEOUT_DESCRIPTION)
+        ] = service_forward_delivery.DEFAULT_SEND_MESSAGE_TIMEOUT,
         instruction: Annotated[str | None, Field(description=SEND_MESSAGE_INSTRUCTION_DESCRIPTION)] = None,
         extra_params: Annotated[dict[str, str] | None, Field(description=SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION)] = None,
         message: Annotated[str | None, Field(description=SEND_MESSAGE_MESSAGE_DESCRIPTION)] = None,

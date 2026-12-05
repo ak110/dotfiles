@@ -58,6 +58,8 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as _git_command
 
+_DISPLAY_REASONS = {"dependency-unmet-internal": "blocked", "dependency-unmet-external": "blocked"}
+
 
 @dataclasses.dataclass(frozen=True)
 class RepositorySnapshot:
@@ -240,7 +242,11 @@ def print_entries(
                 if state_readiness == "blocked" and (entry_type != WI_TYPE_UWI or answered)
                 else None
             )
-            reason_suffix = f" blocked_reason={reason}" if reason is not None and reason != "frontmatter-broken" else ""
+            reason_suffix = (
+                f" blocked_reason={_DISPLAY_REASONS.get(reason, reason)}"
+                if reason is not None and reason != "frontmatter-broken"
+                else ""
+            )
             branch = _wi_branches.effective(text, target_repo, branch_settings or {})
             if branch is not None:
                 reason_suffix = f" target_branch={branch}{reason_suffix}"

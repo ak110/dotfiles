@@ -24,11 +24,12 @@ import tempfile
 import time
 from collections.abc import Callable, Generator
 
-from agent_toolkit._common import session_activity, state_paths
+from agent_toolkit._common import state_paths
 from agent_toolkit._common import transcript as _transcript
 from agent_toolkit._common.atomic_file import atomic_write as _atomic_write
 from agent_toolkit._common.file_lock import acquire_lock as _acquire_lock
 from agent_toolkit._common.file_lock import release_lock as _release_lock
+lazy from agent_toolkit._common import session_activity
 
 _FILENAME_PREFIX = "claude-agent-toolkit-"
 _FILENAME_SUFFIX = ".json"

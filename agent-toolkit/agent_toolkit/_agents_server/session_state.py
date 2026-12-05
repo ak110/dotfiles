@@ -458,7 +458,7 @@ class SessionState:
         }
         if retry_at is not None:
             self.api_error["retry_at"] = retry_at
-        contracts.notify_touch_listeners(self)
+        state_publication.notify_touch_listeners(self)
 
     def attach_executor(self, pid: int | None) -> None:
         state_publication.attach_executor(self, pid)
