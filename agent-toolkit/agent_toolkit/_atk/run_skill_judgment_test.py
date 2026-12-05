@@ -158,7 +158,7 @@ def test_judgment_preflight_rejects_inconsistent_launch(engine_env, capsys, argu
 
 
 def test_judgment_submits_with_the_launcher_of_the_schedulers_own_distribution() -> None:
-    """判断の結果は、利用者が導入した別版でなく、スケジューラーと同じ配布物のatkで提出する。  pyfltr: allow-comment"""
+    """判断の結果は、ユーザーが導入した別版でなく、スケジューラーと同じ配布物のatkで提出する。  pyfltr: allow-comment"""
     goal = run_skill_execution.build_goal("agent-toolkit:process-loop", "comment comment-q1-1-1")
     launcher = run_skill_execution.JUDGMENT_LAUNCHER
     root = pathlib.Path(run_skill_execution.__file__).resolve().parents[2]
