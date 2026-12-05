@@ -231,9 +231,9 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
     """所有区間内で更新し、競合時は復旧参照を保持して上流へ合わせる。"""
     if update_dotfiles_runtime.update_index is None:
         raise RuntimeError("Git更新にはindexの所有が必要です")
-    if not update_dotfiles_stashing.protect_old_worktree_stashes():
+    if not update_dotfiles_stashing.sweep_backups():
         print(
-            "過去の退避データを確認できませんでしたが、更新を続けます。旧形式の参照は変更されず残り、今回の退避は新しい参照へ保存されます。",
+            "過去の退避データを確認できませんでしたが、更新を続けます。過去の退避は変更されず残り、今回の退避は別の参照へ保存されます。",
             file=sys.stderr,
         )
         update_dotfiles_runtime.continue_after_failure(

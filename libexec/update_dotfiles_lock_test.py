@@ -280,7 +280,7 @@ def test_update_reruns_after_real_forced_stop(
         "if sys.argv[1] == 'before-record':\n"
         "    module.update_dotfiles_git.stale_lock.write_record = die\n"
         "else:\n"
-        "    module.update_dotfiles_git.update_dotfiles_stashing.protect_old_worktree_stashes = die\n"
+        "    module.update_dotfiles_git.update_dotfiles_stashing.sweep_backups = die\n"
         "module.update_dotfiles_git.update_git_with_recovery(1, 4, timeout=30)\n",
         encoding="utf-8",
     )

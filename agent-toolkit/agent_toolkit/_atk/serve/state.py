@@ -136,8 +136,6 @@ class ServeState(watchdog.events.FileSystemEventHandler):
                 return
             self._pending_notification = None
             self._pending_started_at = None
-            if self._stopped:
-                return
         if self._loop is not None:
             self._loop.call_soon_threadsafe(self._publish_if_running)
 

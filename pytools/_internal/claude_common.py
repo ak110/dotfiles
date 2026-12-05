@@ -64,3 +64,22 @@ def run_claude(
         extra=log_format.LOG_ONLY,
     )
     return result
+
+
+def advertised_version(marketplaces: list[object], marketplace: str, plugin: str) -> str | None:
+    location = next(
+        (
+            entry.get("installLocation")
+            for entry in marketplaces
+            if isinstance(entry, dict) and entry.get("name") == marketplace
+        ),
+        None,
+    )
+    if not isinstance(location, str):
+        return None
+    manifest = common.load_json_dict(Path(location) / ".claude-plugin" / "marketplace.json")
+    entries = manifest.get("plugins") if manifest is not None else None
+    if not isinstance(entries, list):
+        return None
+    version = next((entry.get("version") for entry in entries if isinstance(entry, dict) and entry.get("name") == plugin), None)
+    return version if isinstance(version, str) and version else None
