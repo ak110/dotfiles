@@ -73,12 +73,34 @@ _UNCONFIRMED_TESTS = {
         "    try:\n        assert results.get(timeout=30)\n"
         "    finally:\n        process.terminate()\n        process.join(30)\n"
     ),
+    # 記録するラッパーと孫が記録の数を埋めても、記録しない子自身のPIDの記録が無ければ境界に残す。  pyfltr: allow-comment
+    "wrapped_test.py": (
+        "import os\nimport subprocess\nimport sys\n\n"
+        "_CHILD = f'import sys; sys.path.insert(0, {os.path.dirname(os.path.abspath(__file__))!r}); import child_only'\n"
+        "_WRAPPER = \"import subprocess, sys; subprocess.run([sys.executable, '-c', 'pass'], check=True)\"\n\n\n"
+        "def test_unrecorded_environment_beside_wrapper():\n"
+        "    env = {key: value for key, value in os.environ.items() if not key.startswith('TESTSCOPE')}\n"
+        "    subprocess.run([sys.executable, '-c', _CHILD + '; sys.exit(not child_only.ok())'], env=env, check=True)\n"
+        "    subprocess.run([sys.executable, '-c', _WRAPPER], check=True)\n\n\n"
+        "def test_killed_child_beside_wrapper():\n"
+        "    code = _CHILD + '; import os, signal; print(child_only.ok(), flush=True); '\n"
+        "    code += 'os.kill(os.getpid(), signal.SIGKILL)'\n"
+        "    killed = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=False)\n"
+        "    assert killed.stdout.strip() == 'True'\n"
+        "    subprocess.run([sys.executable, '-c', _WRAPPER], check=True)\n"
+    ),
     "tool.sh": "#!/bin/sh\n",
     "mode_test.py": (
         "import os\nimport pathlib\n\n\ndef test_tool_is_executable():\n"
         "    assert os.access(pathlib.Path(__file__).with_name('tool.sh'), os.X_OK)\n"
     ),
 }
+_UNCONFIRMED_NODES = [
+    "isolated_test.py::test_isolated_child",
+    "spawned_test.py::test_spawned_child",
+    "wrapped_test.py::test_unrecorded_environment_beside_wrapper",
+    "wrapped_test.py::test_killed_child_beside_wrapper",
+]
 _FAKE_UV = """#!/bin/sh
 [ "$1" = sync ] && exit 0
 shift
@@ -333,13 +355,13 @@ def test_ci_step_records_then_fails_when_a_test_added_to_a_recorded_file_fails(
 
 @pytest.mark.timeout(60)
 def test_records_children_whose_measurement_is_not_confirmed(tmp_path: pathlib.Path) -> None:
-    """記録を残さなかった子（隔離オプション、止められたspawn）を起動した試験を境界に残す。  pyfltr: allow-comment"""
+    """記録を残さなかった子（隔離オプション、spawn、ラッパーと孫の隣の子）の試験を境界に残す。  pyfltr: allow-comment"""
     root = _repository_with_unconfirmed_children(tmp_path / "repo")
     _record(root)
 
     boundary = set(json.loads((root / ".testscope" / "boundary.json").read_text(encoding="utf-8")))
 
-    assert {"isolated_test.py::test_isolated_child", "spawned_test.py::test_spawned_child"} <= boundary
+    assert set(_UNCONFIRMED_NODES) <= boundary
     assert "traced_test.py::test_inherited_child" not in boundary
 
 
@@ -347,7 +369,7 @@ def test_records_children_whose_measurement_is_not_confirmed(tmp_path: pathlib.P
 @pytest.mark.parametrize(
     ("change", "failed"),
     [
-        ("child", ["isolated_test.py::test_isolated_child", "spawned_test.py::test_spawned_child"]),
+        ("child", _UNCONFIRMED_NODES),
         ("mode", ["mode_test.py::test_tool_is_executable"]),
     ],
 )
