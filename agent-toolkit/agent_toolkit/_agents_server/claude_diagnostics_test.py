@@ -72,7 +72,7 @@ async def test_resume_without_debug_file_reaches_sdk(monkeypatch: pytest.MonkeyP
     assert all("debug-file" not in (value.extra_args or {}) for value in options)
 
 
-def test_debug_file_name_carries_session_id_after_initialization(tmp_path: pathlib.Path) -> None:
+def test_debug_file_name_carries_session_id_after_initialization_unless_renaming_is_rejected(tmp_path: pathlib.Path) -> None:
     debug_file = tmp_path / "20260916T000000000000-delegate.log"
     debug_file.write_text("diagnostic", encoding="utf-8")
 
@@ -82,13 +82,8 @@ def test_debug_file_name_carries_session_id_after_initialization(tmp_path: pathl
     assert renamed.read_text(encoding="utf-8") == "diagnostic"
     assert not debug_file.exists()
 
-
-def test_debug_file_keeps_its_name_when_renaming_is_rejected(tmp_path: pathlib.Path) -> None:
-    debug_file = tmp_path / "missing" / "20260916T000000000000-delegate.log"
-
-    renamed = claude.rename_debug_file_for_session(debug_file, "session-1", "delegate")
-
-    assert renamed == debug_file
+    missing = tmp_path / "missing" / "20260916T000000000000-delegate.log"
+    assert claude.rename_debug_file_for_session(missing, "session-1", "delegate") == missing
 
 
 def test_prepare_debug_file_drops_records_beyond_retention(
@@ -145,24 +140,8 @@ def test_assistant_message_with_text_updates_both_activity_and_output() -> None:
     assert session.last_action == "調査を続ける"
 
 
-def test_only_assistant_messages_without_api_error_count_as_model_output() -> None:
-    """API失敗の合成メッセージではモデル出力を観測済みにせず、通常のassistantメッセージで観測済みにする。"""
-    session = state.SessionState("session-1", "/tmp")
-    api_error = types.SimpleNamespace(
-        content=[types.SimpleNamespace(text="API Error: 429 rate limit")],
-        error="rate_limit",
-    )
-
-    claude.consume_assistant_message(session, api_error)
-    after_error = session.model_output_observed
-    claude.consume_assistant_message(session, types.SimpleNamespace(content=[], error=None))
-
-    assert not after_error
-    assert session.model_output_observed
-
-
 def test_api_error_does_not_advance_activity() -> None:
-    """API失敗の再試行はモデル活動に数えず、正常メッセージで失敗記録が消える。"""
+    """API失敗の再試行はモデル活動・モデル出力に数えず、正常メッセージで失敗記録が消えて出力を観測済みにする。"""
     session = state.SessionState("session-1", "/tmp")
     session.updated_at = "2000-01-01T00:00:00+00:00"
     failure = types.SimpleNamespace(
@@ -173,6 +152,7 @@ def test_api_error_does_not_advance_activity() -> None:
     claude.consume_assistant_message(session, failure)
     claude.consume_assistant_message(session, failure)
 
+    assert not session.model_output_observed
     assert session.updated_at == "2000-01-01T00:00:00+00:00"
     assert session.output_updated_at is None
     assert session.api_error is not None
@@ -187,6 +167,7 @@ def test_api_error_does_not_advance_activity() -> None:
     claude.consume_assistant_message(session, types.SimpleNamespace(content=[], error=None))
 
     assert session.api_error is None
+    assert session.model_output_observed
     assert session.updated_at != "2000-01-01T00:00:00+00:00"
 
 
