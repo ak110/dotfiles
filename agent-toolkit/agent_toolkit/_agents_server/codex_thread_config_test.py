@@ -325,7 +325,6 @@ _BASE_FEATURES = {"context_management": {"experimental_mode": False}, **dict.fro
 async def test_start_and_resume_send_the_same_launch_kind_conditions(
     launch_kind: state.LaunchKind, owner: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """起動と再開は、起動種別ごとの設定・指示・承認・sandboxを同じ内容でthreadとturnへ渡す。"""
     client = _TierClient()
     async with subject.AppServerManager(root_session_id=owner) as manager:
         monkeypatch.setattr(manager, "_ensure_client", AsyncMock(return_value=client))
@@ -359,5 +358,5 @@ async def test_start_and_resume_send_the_same_launch_kind_conditions(
             assert "hooks" not in config
             assert ("project_doc_max_bytes" in config) is (launch_kind != "delegate")
         if launch_kind != "write":
-            assert params["developerInstructions"] == subject._developer_instructions(launch_kind)  # noqa: SLF001
+            assert params["developerInstructions"] == subject._developer_instructions(launch_kind)
     assert threads[0][1]["config"] == threads[1][1]["config"]
