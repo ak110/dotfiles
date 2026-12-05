@@ -12,6 +12,7 @@ from collections.abc import Iterator
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._agents_server import tool_commands
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import wait_schedule
@@ -30,7 +31,7 @@ def test_agents_help_matches_mcp_and_cli_operations(capsys: pytest.CaptureFixtur
     }
     cli = {name.removeprefix("atk agents ") for name, _, _ in _walk_commands() if name.startswith("atk agents ")}
     assert {"start", "send_message", "kill", "stop"} <= registered
-    assert cli == {"wait", "notify", "list", "show", "logs", "effort", "start", "send-message", "kill", "stop"}
+    assert cli == {"wait", "notify", "list", "show", "logs", "effort", *tool_commands.TOOLS}
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "--help"])
     output = capsys.readouterr()

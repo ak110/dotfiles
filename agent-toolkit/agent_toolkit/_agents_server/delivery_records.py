@@ -31,6 +31,10 @@ class DeliveryRecords:
             return cls(None)
         return cls(shared_layout.status_directory(root_session_id, state_root) / "deliveries")
 
+    def known(self, session_id: str, delivery_id: str) -> Mark | None:
+        """記録された状態を返す。書き込まないので、配送するかを決める前の照会に使う。  pyfltr: allow-comment"""
+        return self._read(session_id).get(delivery_id)
+
     def reserve(self, session_id: str, delivery_id: str) -> Mark | None:
         """未知のIDなら予約を永続化してNoneを返す。既知なら記録された状態を返す（配送しない）。  pyfltr: allow-comment"""
         marks = self._read(session_id)

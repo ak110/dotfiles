@@ -8,7 +8,12 @@ import typing
 import pytest
 
 from agent_toolkit._agents_server import delivery_records, mcp_tools
-from agent_toolkit._testing.agents_server_support import _manager_with_fake, _observed_input_params, _recording_candidates
+from agent_toolkit._testing.agents_server_support import (
+    _complete,
+    _manager_with_fake,
+    _observed_input_params,
+    _recording_candidates,
+)
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -67,6 +72,31 @@ async def test_unconfirmed_delivery_is_never_resent(
         again = await mcp_tools.send_message(session_id, **PERMIT)
         assert again["delivery"] == "reply_ambiguous"
         assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("first", "expected"), [("reply_started", "reply_duplicate"), ("reply_ambiguous", "reply_ambiguous")])
+async def test_known_delivery_id_is_answered_before_a_successor_is_required(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, first: str, expected: str
+) -> None:
+    """受理済み・未確定のIDは、担当が完了して後任が要る状態でも後任の起動を求めない。  pyfltr: allow-comment"""
+    _recording_candidates(monkeypatch)
+    async with _manager_with_fake("codex") as (manager, backend):
+        session_id = await _started(monkeypatch, tmp_path, manager)
+        original = backend.send_message
+
+        async def answered(session: typing.Any, prompt: str) -> dict[str, typing.Any]:
+            if first == "reply_ambiguous":
+                return {"delivery": "reply_ambiguous", "previous_result": None}
+            return await original(session, prompt)
+
+        monkeypatch.setattr(backend, "send_message", answered)
+        assert (await mcp_tools.send_message(session_id, **PERMIT))["delivery"] in (first, "steered")
+        _complete(manager.sessions[session_id], message="統合を終えた")
+        again = await mcp_tools.send_message(session_id, **PERMIT, new_assignment=True)
+        assert again["delivery"] == expected
+        fresh = await mcp_tools.send_message(session_id, **{**PERMIT, "delivery_id": "lane-01-u-g4-order"}, new_assignment=True)
+        assert fresh["delivery"] == "reply_handoff_required"
 
 
 @pytest.mark.asyncio

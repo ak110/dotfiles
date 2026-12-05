@@ -16,6 +16,7 @@ import pytest
 from agent_toolkit._atk.loop import children, lanes, observe, runner
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
+from agent_toolkit._testing.lane_agents_support import Agents, Crash
 
 NOW = 1_800_000_000.0
 HEAD = "a" * 40
@@ -43,102 +44,19 @@ def state(item: m.Lane, **fields: typing.Any) -> m.LoopState:
     return m.LoopState(scheduler_id="x", lanes={item.lane_id: item}, **fields)
 
 
-class Crash(BaseException):
-    """操作の途中でスケジューラーかagents_serverが落ちたことを表す。  pyfltr: allow-comment"""
-
-
-class Agents:
-    """agents_serverの代わり。配送IDを受理の前に予約し、受理で確定する（送信先の契約）。  pyfltr: allow-comment"""
-
-    def __init__(self) -> None:
-        self.marks: dict[str, str] = {}
-        self.accepted: list[str] = []
-        self.status: str | None = "running"
-        self.kill_code = 0
-        self.calls: list[list[str]] = []
-        self.crash: str | None = None
-
-    def __call__(self, args: typing.Sequence[str], **_kwargs: typing.Any) -> subprocess.CompletedProcess[str]:
-        args = list(args)
-        self.calls.append(args)
-        if args[:2] == ["agents", "send-message"]:
-            return self._send(json.loads(args[3])["delivery_id"])
-        if args[:2] == ["agents", "kill"]:
-            if self.kill_code == 0:
-                self.status = "interrupted"
-            return subprocess.CompletedProcess(args, self.kill_code, "", "kill failed" if self.kill_code else "")
-        if args[:2] == ["agents", "show"]:
-            if self.status is None:
-                return subprocess.CompletedProcess(args, 1, "", f"unknown session: {args[2]}")
-            return self._ok({"status": self.status})
-        return self._ok({})
-
-    def _send(self, delivery_id: str) -> subprocess.CompletedProcess[str]:
-        known = self.marks.get(delivery_id)
-        if known is not None:
-            return self._ok({"delivery": "reply_duplicate" if known == "accepted" else "reply_ambiguous"})
-        self.marks[delivery_id] = "reserved"
-        self.accepted.append(delivery_id)
-        if self.crash == "受理と確定の間":
-            raise Crash
-        self.marks[delivery_id] = "accepted"
-        if self.crash == "受理の後・スケジューラーの記録前":
-            raise Crash
-        return self._ok({"delivery": "reply_started"})
-
-    @staticmethod
-    def _ok(payload: dict[str, typing.Any]) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess([], 0, json.dumps(payload), "")
-
-
 @pytest.fixture(name="agents")
-def _agents(monkeypatch: pytest.MonkeyPatch) -> Agents:
-    fake = Agents()
+def _agents(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Agents:
+    fake = Agents(tmp_path / "server")
     monkeypatch.setattr(children, "atk", fake)
+    monkeypatch.setattr(children, "ensure_service", lambda _session: None)
     monkeypatch.setattr(lanes, "_STOP_CONFIRM_SECONDS", 0.0)
+    monkeypatch.setattr(lanes, "lane_directory", lambda lane_id: tmp_path / "lanes" / lane_id)
+    monkeypatch.setattr(lanes, "_fresh", lambda _lane: {"cwd": str(tmp_path), "subagent_md_path": "exec"})
     return fake
 
 
 def send() -> m.SendToLane:
     return m.SendToLane(order=PERMIT, **T)
-
-
-def _listing(worker: dict[str, str] | None) -> typing.Callable[..., subprocess.CompletedProcess[str]]:
-    """`atk agents list`の代わり。実物と同じく、エージェント向けを求めた時だけJSONを返す。  pyfltr: allow-comment"""
-
-    def fake(args: typing.Sequence[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[str]:
-        args = list(args)
-        if args[:2] == ["agents", "list"]:
-            if worker is None:
-                return subprocess.CompletedProcess(args, 4, "", "agents_serverのルートsession対応を確認できません。")
-            if not kwargs.get("machine_output"):
-                return subprocess.CompletedProcess(args, 0, f"x\n└─ {worker['session_id']} {worker['label']}\n", "")
-            return subprocess.CompletedProcess(args, 0, json.dumps({"sessions": [worker]}), "")
-        if args[:2] == ["agents", "start"]:
-            return subprocess.CompletedProcess(args, 0, json.dumps({"session_id": "s-new"}), "")
-        return subprocess.CompletedProcess(args, 0, "{}", "")
-
-    return fake
-
-
-@pytest.mark.parametrize(
-    ("worker", "expected"),
-    [
-        ({"session_id": "s-2", "label": "lane-01-exec", "cwd": "/wt", "status": "running"}, "s-2"),
-        (None, "s-new"),
-    ],
-)
-def test_start_adopts_the_worker_started_before_the_crash(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, worker: dict[str, str] | None, expected: str
-) -> None:
-    """起動の後に落ちた再実行は起動済みの担当を使い、rootがまだ無ければ新しく起動する。  pyfltr: allow-comment"""
-    monkeypatch.setattr(children, "atk", _listing(worker))
-    monkeypatch.setattr(children, "ensure_service", lambda _session: None)
-    monkeypatch.setattr(lanes, "lane_directory", lambda _lane_id: tmp_path)
-    monkeypatch.setattr(lanes, "_fresh", lambda _lane: {})
-    resources = m.LaneResources(record_path=str(tmp_path / "r.json"), repo_path="/repo", worktree="/wt", branch="b")
-    item = lane(phase=m.LanePhase.LAUNCHING, session_id=None, order=None, resources=resources)
-    assert lanes.execute(m.StartWorker(**T), state(item)) == ("ok", expected)
 
 
 @pytest.mark.parametrize(
@@ -179,47 +97,43 @@ def test_stop_succeeds_only_after_the_worker_has_ended(agents: Agents) -> None:
     agents.kill_code = 1
     outcome, detail = lanes.execute(stop, state(lane()))
     assert outcome == "failed" and "止まっていない" in detail
-    agents.status = None
+    agents.status["s-1"] = None
     assert lanes.execute(stop, state(lane()))[0] == "ok"
-    agents.kill_code, agents.status = 0, "running"
-    assert lanes.execute(stop, state(lane())) == ("ok", "担当の終了を確かめた（interrupted）")
+    agents.kill_code, agents.status["s-1"] = 0, "running"
+    assert lanes.execute(stop, state(lane())) == ("ok", "担当の終了を確かめた: s-1（interrupted）")
 
 
-def _queue(*rows: tuple[str, str], problems: tuple[str, ...] = ()) -> m.QueueSnapshot:
+def _queue(rows: dict[str, tuple[str, str | None]], problems: tuple[str, ...] = ()) -> m.QueueSnapshot:
     return m.QueueSnapshot(
         rows=tuple(
-            m.QueueRow(
-                file=name,
-                repo="r",
-                type="AWI",
-                state=value,
-                ready=False,
-                priority="normal",
-                summary=name,
-                owner="x" if value == "processing" else None,
-            )
-            for name, value in rows
+            m.QueueRow(file=name, repo="r", type="AWI", state=value, ready=False, priority="normal", summary=name, owner=owner)
+            for name, (value, owner) in rows.items()
         ),
         problems=problems,
     )
 
 
 class Queue:
-    """WIキューの代わり。`return-to-inbox`は指定したWIを戻し、1件でも処理中でなければ全体を拒否する。  pyfltr: allow-comment"""
+    """WIキューの代わり。`return-to-inbox`は指定したWIを戻し、1件でも処理中でなければ全体を拒否する。  pyfltr: allow-comment
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, rows: dict[str, str], problems: tuple[str, ...] = ()) -> None:
+    行はWI名→（状態、処理中なら所有者の会話ID。リースが無いか読めなければNone）。
+    """
+
+    def __init__(
+        self, monkeypatch: pytest.MonkeyPatch, rows: dict[str, tuple[str, str | None]], problems: tuple[str, ...] = ()
+    ) -> None:
         self.rows = rows
         self.problems = problems
         self.returned: list[list[str]] = []
-        monkeypatch.setattr(observe, "read_queue", lambda: _queue(*self.rows.items(), problems=self.problems))
+        monkeypatch.setattr(observe, "read_queue", lambda: _queue(self.rows, self.problems))
         monkeypatch.setattr(children, "atk", self)
 
     def __call__(self, args: typing.Sequence[str], **_kwargs: typing.Any) -> subprocess.CompletedProcess[str]:
         names = list(args[2:])
         self.returned.append(names)
-        if any(self.rows.get(name) != "processing" for name in names):
+        if any(self.rows.get(name, ("", None))[0] != "processing" for name in names):
             return subprocess.CompletedProcess(list(args), 2, "", "processingに存在しない")
-        self.rows.update(dict.fromkeys(names, "inbox"))
+        self.rows.update(dict.fromkeys(names, ("inbox", None)))
         return subprocess.CompletedProcess(list(args), 0, "", "")
 
 
@@ -227,19 +141,38 @@ def _closing(*wis: str) -> m.LoopState:
     return state(lane(phase=m.LanePhase.CLOSING, closing="returned", wis=wis))
 
 
+INBOX = ("inbox", None)
+HELD = ("processing", "x")
+
+
 def test_returning_wis_returns_only_those_still_held(monkeypatch: pytest.MonkeyPatch) -> None:
     """再レビュー#3: 一部が既に受付にあっても、残りのWIだけを返して成功する。  pyfltr: allow-comment"""
-    queue = Queue(monkeypatch, {"a.md": "inbox", "b.md": "processing"})
+    queue = Queue(monkeypatch, {"a.md": INBOX, "b.md": HELD})
     finish = m.FinishLane(outcome="returned", **T)
     assert lanes.execute(finish, _closing("a.md", "b.md"))[0] == "ok"
-    assert queue.returned == [["b.md"]] and queue.rows == {"a.md": "inbox", "b.md": "inbox"}
+    assert queue.returned == [["b.md"]] and queue.rows == {"a.md": INBOX, "b.md": INBOX}
     assert lanes.execute(finish, _closing("a.md", "b.md"))[0] == "ok"
     assert queue.returned == [["b.md"]]
 
 
 @pytest.mark.parametrize(
+    ("other", "outcome", "named"),
+    [(("processing", "s-other"), "ok", "別の担当が取得済み"), (("processing", None), "failed", "所有者不明の処理中")],
+    ids=["別の担当が取得", "所有者不明"],
+)
+def test_returning_tells_a_wi_taken_by_another_from_one_whose_owner_is_unknown(
+    monkeypatch: pytest.MonkeyPatch, other: tuple[str, str | None], outcome: str, named: str
+) -> None:
+    """再レビュー#4: 別の担当の取得は処置済み、所有者を読めない処理中は回収済みにせずWIを示す。  pyfltr: allow-comment"""
+    queue = Queue(monkeypatch, {"a.md": HELD, "b.md": other})
+    result, detail = lanes.execute(m.FinishLane(outcome="returned", **T), _closing("a.md", "b.md"))
+    assert (result, queue.returned) == (outcome, [["a.md"]])
+    assert named in detail and "b.md" in detail
+
+
+@pytest.mark.parametrize(
     ("rows", "problems"),
-    [({"w.md": "inbox"}, ("private-notesを解決できない",)), ({"other.md": "inbox"}, ())],
+    [({"w.md": INBOX}, ("private-notesを解決できない",)), ({"other.md": INBOX}, ())],
     ids=["キューを読めない", "対象がキューに無い"],
 )
 def test_returning_wis_fails_when_the_queue_cannot_confirm(monkeypatch, rows: dict, problems: tuple) -> None:
@@ -305,3 +238,78 @@ def test_permit_is_accepted_once_wherever_the_scheduler_or_the_server_stopped(
     assert order is not None
     # 受理と確定の間で落ちた配送は結果不明として保留し、再送しない（相の期限でエスカレーションする）。  # pyfltr: allow-comment
     assert (order.delivered_to, order.unconfirmed_to) == (("s-1", None) if delivered else (None, "s-1"))
+
+
+RESOURCES = m.LaneResources(record_path="/r.json", repo_path="/repo", worktree="/wt", branch="b")
+
+
+def _launching() -> m.LoopState:
+    return state(lane(phase=m.LanePhase.LAUNCHING, session_id=None, order=None, leased=True, resources=RESOURCES))
+
+
+def _lost_reply(directory: pathlib.Path, agents: Agents, before: m.LoopState) -> None:
+    """起動を受け付けて担当が動き出した後、結果を記録する前にスケジューラーが落ちる。  pyfltr: allow-comment"""
+    agents.crash = "起動の後・スケジューラーの記録前"
+    with pytest.raises(Crash):
+        _runner(directory, before)._execute()  # pylint: disable=protected-access
+    agents.crash = None
+
+
+def test_restarted_start_finds_the_worker_whose_launch_reply_was_lost(tmp_path: pathlib.Path, agents: Agents) -> None:
+    """再レビュー#1: 起動の応答を失っても、同じ要求IDの記録から担当を特定し、二人目を起動しない。  pyfltr: allow-comment"""
+    store = tmp_path / "store"
+    store.mkdir()
+    _lost_reply(store, agents, _launching())
+    assert agents.started == ["s-2"]
+    restarted = runner._Runner(store, selection=False)  # pylint: disable=protected-access
+    restarted._execute()  # pylint: disable=protected-access
+    adopted = loop_store.Store(store).state.lanes["lane-01"]
+    assert (adopted.phase, adopted.session_id, adopted.launches) == (m.LanePhase.PLANNING, "s-2", 1)
+    assert agents.started == ["s-2"]
+
+
+def test_abandoning_after_a_lost_launch_reply_stops_the_unrecorded_worker(
+    tmp_path: pathlib.Path, agents: Agents, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """再レビュー#1: 記録前に起動した担当がいる間に打ち切っても、その担当を止めてからWIを返す。  pyfltr: allow-comment"""
+    store = tmp_path / "store"
+    store.mkdir()
+    _lost_reply(store, agents, _launching())
+    closing = (
+        loop_store.Store(store)
+        .state.lanes["lane-01"]
+        .model_copy(update={"phase": m.LanePhase.CLOSING, "closing": "returned", "generation": 1})
+    )
+    monkeypatch.setattr(observe, "read_queue", lambda: _queue({"w.md": INBOX}))
+    aborted = tmp_path / "aborted"
+    aborted.mkdir()
+    _runner(aborted, state(closing))._execute()  # pylint: disable=protected-access
+    assert ["agents", "kill", "--arguments", json.dumps({"session_id": "s-2"})] in agents.calls
+    assert agents.status["s-2"] == "interrupted"
+    after = loop_store.Store(aborted).state
+    assert "lane-01" not in after.lanes and after.closed_lanes[-1].outcome == "returned"
+
+
+def test_restarted_handoff_finds_the_successor_whose_reply_was_lost(tmp_path: pathlib.Path, agents: Agents) -> None:
+    """再レビュー#1: 引き継ぎの応答を失っても、前任ごとの記録から後任を特定し、二人目を起動しない。  pyfltr: allow-comment"""
+    store = tmp_path / "store"
+    store.mkdir()
+    agents.status["s-1"] = "interrupted"
+    ended = state(lane(phase=m.LanePhase.IMPLEMENTING, order=None, session_ended=True, resources=RESOURCES))
+    _lost_reply(store, agents, ended)
+    runner._Runner(store, selection=False)._execute()  # pylint: disable=protected-access
+    adopted = loop_store.Store(store).state.lanes["lane-01"]
+    assert (adopted.session_id, adopted.session_ended, agents.started) == ("s-2", False, ["s-2"])
+
+
+def test_a_refused_launch_is_retried_under_a_new_request(tmp_path: pathlib.Path, agents: Agents) -> None:
+    """起動の失敗を記録で確かめた時だけ、次の起動を新しい要求IDにする。  pyfltr: allow-comment"""
+    store = tmp_path / "store"
+    store.mkdir()
+    agents.launch_fails = 1
+    first = _runner(store, _launching())
+    first._execute()  # pylint: disable=protected-access
+    retried = first.store.state.lanes["lane-01"]
+    assert (retried.phase, retried.launches, retried.session_id) == (m.LanePhase.PLANNING, 2, "s-2")
+    submitted = [json.loads(pathlib.Path(call[3]).read_text("utf-8")) for call in agents.calls if call[1] == "start-submit"]
+    assert len({item["request_id"] for item in submitted}) == 2 and agents.started == ["s-2"]

@@ -237,7 +237,9 @@ class Order(_Strict):
     text: str
     approved_head: GitOid | None = pydantic.Field(default=None, description="統合許可の対象HEAD")
     delivered_to: str | None = pydantic.Field(default=None, description="受理を確かめた担当の会話ID")
-    unconfirmed_to: str | None = pydantic.Field(default=None, description="配送の結果が不明だった担当の会話ID")
+    unconfirmed_to: str | None = pydantic.Field(
+        default=None, description="配送の結果が不明だった担当の会話ID。上申と再開をまたいで持ち、同じIDの照会で解く"
+    )
 
 
 class Lane(_Strict):
@@ -260,6 +262,8 @@ class Lane(_Strict):
     nudges: int = pydantic.Field(default=0, description="追い指示の通し番号（配送IDに使う）")
     stopped: bool = pydantic.Field(default=False, description="回収か一時停止の相で担当の停止を確かめた")
     paused: bool = pydantic.Field(default=False, description="ユーザーの一時停止。担当を止めて再開を待つ")
+    launches: int = pydantic.Field(default=0, description="結果を記録した新規起動の数。次の起動の要求IDの鍵になる")
+    launch_unconfirmed: bool = pydantic.Field(default=False, description="起動の成否が確定せず上申した")
     attempts: int = 0
     last_report: LaneReport | None = None
     accepted: bool = False
@@ -268,6 +272,7 @@ class Lane(_Strict):
     approved_head: GitOid | None = pydantic.Field(default=None, description="統合の検収で承認した担当のHEAD")
     closing: CloseOutcome | None = pydantic.Field(default=None, description="回収を始めた時の結果種別。回収の再開でも変えない")
     overdue_judged: bool = False
+    overdue_from: float = pydantic.Field(default=0, description="期限超過の判断で続行した時刻。相の期限をここから数え直す")
     generation: int = 0
 
     @property
@@ -405,7 +410,8 @@ class Publication(_Strict):
     session_id: str | None = None
     goal: PublishGoal | None = pydantic.Field(default=None, description="publishと反映の目標（反映は検収した公開の目標）")
     cutoff: float | None = pydantic.Field(default=None, description="releaseの便の締切")
-    start_failed: bool = pydantic.Field(default=False, description="起動に失敗し、担当がいないことの観測を待つ")
+    launches: int = pydantic.Field(default=0, description="結果が確定した起動の数。次の起動の要求IDの鍵に使う")
+    launch_unconfirmed: bool = pydantic.Field(default=False, description="起動の成否が確定せず、同じ要求の記録の照会を待つ")
     stage: PublicationStage | None = pydantic.Field(default=None, description="escalatedの時、失敗した工程")
     checked_at: float = 0
     detail: str = ""
@@ -789,14 +795,18 @@ class LaneSessionEnded(_Strict):
 
 
 class LaneOpFinished(_Strict):
-    """レーンの操作の結果。goneは担当が消えていた、unconfirmedは配送の結果が不明だったことを表す。  pyfltr: allow-comment"""
+    """レーンの操作の結果。  pyfltr: allow-comment
+
+    goneは担当が消えていた、unconfirmedは配送か起動の成否が確定しない、refusedは起動を受け付けなかったと記録で
+    確かめた（同じ要求は二度と通らないので、次は新しい要求にする）ことを表す。
+    """
 
     kind: Literal["lane_op"] = "lane_op"
     lane_id: str
     lane_uid: str
     generation: int
     op: str
-    outcome: Literal["ok", "failed", "gone", "unconfirmed"]
+    outcome: Literal["ok", "failed", "gone", "unconfirmed", "refused"]
     detail: str = ""
 
 
@@ -821,8 +831,9 @@ class PublicationObserved(_Strict):
     kind: Literal["publication_observed"] = "publication_observed"
     key: str
     pub_uid: str
-    session: Literal["running", "ended", "absent"]
+    session: Literal["running", "ended", "absent", "refused", "unknown"]
     session_id: str | None = None
+    detail: str = pydantic.Field(default="", description="起動の記録の診断（refused・unknownの時）")
     check: PublicationCheck | None = pydantic.Field(default=None, description="検収中の公開先の先端とCIの照合")
 
 
@@ -834,7 +845,9 @@ class PublicationOpFinished(_Strict):
     key: str = ""
     pub_uid: str = ""
     session_id: str = ""
-    ok: bool
+    outcome: Literal["ok", "refused", "unconfirmed", "failed"] = pydantic.Field(
+        description="ok: 成功。refused: 起動の失敗が記録で確定した。unconfirmed: 起動の成否が確定しない。failed: 停止の失敗"
+    )
     detail: str = ""
 
 

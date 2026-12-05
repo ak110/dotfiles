@@ -43,7 +43,7 @@ def ops(state: m.LoopState) -> list[m.PublicationOp]:
     found: list[m.PublicationOp] = [
         m.StartPublication(key=pub.key, pub_uid=pub.uid)
         for pub in state.publications.values()
-        if pub.phase == "working" and pub.session_id is None and not pub.start_failed
+        if pub.phase == "working" and pub.session_id is None and not pub.launch_unconfirmed
     ]
     found.extend(m.StopSession(session_id=session_id) for session_id in state.stopping)
     return found
@@ -153,18 +153,18 @@ def observed(work: _Work, body: m.PublicationObserved) -> None:
 
 
 def _observed_working(work: _Work, pub: m.Publication, body: m.PublicationObserved) -> None:
-    if body.session == "running":
-        if pub.session_id is None:
-            _put(work, pub.model_copy(update={"session_id": body.session_id, "start_failed": False}))
-        return
-    if body.session == "absent" and pub.session_id is None:
-        if not pub.start_failed:
-            # 起動の操作がまだ実行されていない。  # pyfltr: allow-comment
+    if pub.session_id is None:
+        # 担当が決まる前の観測は、成否が確定しない起動の記録の照会である。  # pyfltr: allow-comment
+        if not pub.launch_unconfirmed:
             return
-        if work.state.publication_failures.get(pub.fact("start"), 0) < ATTEMPTS:
-            _put(work, pub.model_copy(update={"start_failed": False}))
-        else:
-            _fail(work, pub, "start", pub.detail or "担当を起動できない", count=False)
+        if body.session == "running" and body.session_id:
+            _launched(work, pub, body.session_id)
+        elif body.session == "refused":
+            _refused(work, pub, body.detail or "起動の失敗が記録で確定した")
+        elif body.session == "unknown":
+            _fail(work, pub, "start", f"起動を受け付けた後に成否が分からなくなった: {body.detail}", count=False)
+        return
+    if body.session == "running":
         return
     # 担当の会話が終わったか消えた。成否は担当の申告でなく実物（公開先・反映先）で決める。  # pyfltr: allow-comment
     session_id = pub.session_id or body.session_id
@@ -194,19 +194,35 @@ def _failed_stage(pub: m.Publication, check: m.PublicationCheck) -> m.Publicatio
 
 def op_finished(work: _Work, body: m.PublicationOpFinished) -> None:
     if body.op == "stop_session":
-        if body.ok:
+        if body.outcome == "ok":
             work.update(stopping=tuple(s for s in work.state.stopping if s != body.session_id))
         return
     pub = work.state.publications.get(body.key)
     if pub is None or pub.uid != body.pub_uid or pub.phase != "working" or pub.session_id is not None:
         # 操作の後に同じ鍵の公開が閉じたか起こし直された。結果は今の公開に属さない。  # pyfltr: allow-comment
         return
-    if body.ok:
-        _put(work, pub.model_copy(update={"session_id": body.detail}))
-        return
-    # 再試行はすぐに繰り返さず、次の観測で担当がいないことを確かめてから起こす。  # pyfltr: allow-comment
+    if body.outcome == "ok":
+        _launched(work, pub, body.detail)
+    elif body.outcome == "unconfirmed":
+        # 同じ要求IDの記録が確定するまで、別の要求で起動し直さない。  # pyfltr: allow-comment
+        _put(work, pub.model_copy(update={"launch_unconfirmed": True, "detail": body.detail[:800]}))
+    else:
+        _refused(work, pub, body.detail or "担当を起動できない")
+
+
+def _launched(work: _Work, pub: m.Publication, session_id: str) -> None:
+    update = {"session_id": session_id, "launches": pub.launches + 1, "launch_unconfirmed": False}
+    _put(work, pub.model_copy(update=update))
+
+
+def _refused(work: _Work, pub: m.Publication, detail: str) -> None:
+    """起動の失敗が記録で確定した。担当はいないので、次の要求IDで起こし直すか、上限なら判断へ渡す。  pyfltr: allow-comment"""
     _count(work, pub.fact("start"))
-    _put(work, pub.model_copy(update={"start_failed": True, "detail": (body.detail or "担当を起動できない")[:800]}))
+    refused = pub.model_copy(update={"launches": pub.launches + 1, "launch_unconfirmed": False, "detail": detail[:800]})
+    if work.state.publication_failures.get(pub.fact("start"), 0) < ATTEMPTS:
+        _put(work, refused)
+    else:
+        _fail(work, refused, "start", detail, count=False)
 
 
 def escalate_result(work: _Work, pub: m.Publication, result: Any) -> None:

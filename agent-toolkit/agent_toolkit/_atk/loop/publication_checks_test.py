@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import json
 import pathlib
-import subprocess
 import typing
 
 import pytest
 
 from agent_toolkit._atk import config_settings
+from agent_toolkit._atk.loop import launches, observe, publications
 from agent_toolkit._atk.loop import model as m
-from agent_toolkit._atk.loop import observe, publications
 from agent_toolkit._atk.wi import process_loop_observe
+from agent_toolkit._testing import lane_agents_support
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
 
 NOW = 1_800_000_000.0
@@ -87,28 +87,27 @@ def test_start_runs_the_worker_in_the_goal_checkout_and_names_the_push_target(
         since=NOW,
         goal=goal,
     )
-    calls: list[list[str]] = []
-
-    def atk(args: list[str], **_kwargs: typing.Any) -> subprocess.CompletedProcess[str]:
-        calls.append(list(args))
-        stdout = {"sessions": []} if args[:2] == ["agents", "list"] else {"session_id": "s-1"}
-        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(stdout), stderr="")
-
+    agents = lane_agents_support.Agents(tmp_path / "agents")
     monkeypatch.setattr(publications, "repository", lambda target: _repo(two_branches, "master"))
-    monkeypatch.setattr(publications.children, "atk", atk)
+    monkeypatch.setattr(publications.children, "atk", agents)
+    monkeypatch.setattr(launches.children, "atk", agents)
     monkeypatch.setattr(publications.children, "ensure_service", lambda session: None)
     monkeypatch.setattr(publications.loop_store, "root", lambda: tmp_path / "state")
 
-    assert publications._start(pub, "sched") == (True, "s-1")  # pylint: disable=protected-access
-    (start,) = [call for call in calls if call[:2] == ["agents", "start"]]
-    arguments = json.loads(pathlib.Path(start[-1]).read_text(encoding="utf-8"))
+    outcome, session = publications._start(pub, "sched")  # pylint: disable=protected-access
+    assert outcome == "ok" and agents.started == [session]
+    (submit,) = [call for call in agents.calls if call[:2] == ["agents", "start-submit"]]
+    arguments = json.loads(pathlib.Path(submit[-1]).read_text(encoding="utf-8"))["arguments"]
     assert arguments["cwd"] == goal.checkout
     assert "originのrefs/heads/master" in arguments["extra_params"]["プロジェクト固有の公開後の操作"]
+    # 応答を失って同じ操作をやり直しても、同じ要求IDの記録から同じ担当を返し、2人目を起こさない。  # pyfltr: allow-comment
+    assert publications._start(pub, "sched") == ("ok", session)  # pylint: disable=protected-access
+    assert agents.started == [session]
 
     # 統合先checkoutが目標のブランチを外れていたら、担当を起こさない。  # pyfltr: allow-comment
     run_git(pathlib.Path(goal.checkout), "checkout", "--quiet", "--detach")
-    ok, detail = publications._start(pub, "sched")  # pylint: disable=protected-access
-    assert not ok and "一致しない" in detail
+    outcome, detail = publications._start(pub.model_copy(update={"launches": 1}), "sched")  # pylint: disable=protected-access
+    assert outcome == "refused" and "一致しない" in detail and agents.started == [session]
 
 
 def _reflect(goal: m.PublishGoal) -> m.Publication:

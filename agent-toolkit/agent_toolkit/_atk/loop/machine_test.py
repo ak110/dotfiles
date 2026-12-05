@@ -539,12 +539,13 @@ def test_judgment_of_an_earlier_phase_expires_when_the_lane_moves_on() -> None:
     assert after.effects == ()
 
 
-def test_moving_to_another_phase_drops_unsent_messages_of_the_previous_phase() -> None:
+def test_a_held_lane_sends_nothing_and_a_new_phase_drops_the_previous_order() -> None:
     unsent = PERMIT.model_copy(update={"delivered_to": None})
-    before = state(lane(P.INTEGRATING, order=unsent))
-    after = step(before, reported("blocked", blocker=m.Blocker(kind="other", detail="止まった"))).state
-    assert after.lanes["lane-01"].phase is P.ESCALATED
-    assert after.lanes["lane-01"].order is None and machine.lane_op(after.lanes["lane-01"]) is None
+    held = step(state(lane(P.INTEGRATING, order=unsent)), reported("blocked", blocker=m.Blocker(kind="other", detail="x")))
+    assert held.state.lanes["lane-01"].phase is P.ESCALATED and machine.lane_op(held.state.lanes["lane-01"]) is None
+    start = m.Order(delivery_id="lane-01-u-g0-order", verb="実装開始", text="始める")
+    moved = step(state(lane(P.IMPLEMENTING, order=start)), reported("integration_ready", **PASSING)).state
+    assert moved.lanes["lane-01"].phase is P.INTEGRATION_REVIEW and moved.lanes["lane-01"].order is None
 
 
 def test_expiring_a_judgment_stops_its_process() -> None:

@@ -18,18 +18,16 @@ from typing import Any
 import yaml
 
 from agent_toolkit._atk import config_settings, lane_records
-from agent_toolkit._atk.loop import children, observe, sessions
+from agent_toolkit._atk.loop import children, launches, observe, sessions
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._git import command as git_command
 
-Outcome = tuple[typing.Literal["ok", "failed", "gone", "unconfirmed"], str]
+Outcome = tuple[typing.Literal["ok", "failed", "gone", "unconfirmed", "refused"], str]
 _DIRECT_VERBS = ("実装開始", "統合許可")
 # 送信先が受理した（またはその配送IDを受理済みと答えた）配送の種類。これ以外は未配送として再試行する。  # pyfltr: allow-comment
 _DELIVERED = frozenset({"reply_started", "steered", "reply_duplicate"})
 _STOP_CONFIRM_SECONDS = 30.0
-# 最初の担当を起動するまで、スケジューラーのrootはagents_serverに無い。  # pyfltr: allow-comment
-_NO_ROOT = "ルートsession対応を確認できません"
 
 
 def lane_directory(lane_id: str) -> pathlib.Path:
@@ -138,17 +136,31 @@ def _current_branch(worktree: pathlib.Path) -> str:
     ).stdout.strip()
 
 
+def launch_key(lane: m.Lane) -> str:
+    """新しい担当の起動の鍵。起動の結果を記録するまで同じ値で、要求IDを通して同じ記録を指す。  pyfltr: allow-comment"""
+    return f"lane:{lane.uid}:start:{lane.launches}"
+
+
 def _start(lane: m.Lane, op: m.StartWorker, session: str) -> Outcome:
     children.ensure_service(session)
-    if (running := _started_worker(lane, op, session)) is not None:
-        # 起動の後、結果を記録する前に止まった。起動済みの担当を使い、二人目を起動しない。  # pyfltr: allow-comment
-        return "ok", running
+    directory = lane_directory(lane.lane_id)
     if op.handoff_from:
-        outcome, detail = _launch(lane, op, session, {"handoff_from": op.handoff_from})
-        if outcome == "ok" or "unknown session" not in detail:
-            return outcome, detail
-        # 会話ごと消えた担当（killなど）は引き継げない。作業ツリーを残したまま新しい担当を起動する。  # pyfltr: allow-comment
-    return _launch(lane, op, session, _fresh(lane))
+        found = launches.handoff(session, op.handoff_from, directory)
+        if found.state != "failed":
+            return _launched(found)
+        # 引き継げない（前任の消失か後任の起動の失敗）。作業ツリーを残して新しい担当を起動する。  # pyfltr: allow-comment
+    return _launched(launches.ensure(session, launch_key(lane), lambda: _fresh(lane), directory))
+
+
+def _launched(found: launches.Launch) -> Outcome:
+    if found.state == "started" and found.session_id:
+        return "ok", found.session_id
+    if found.state == "failed":
+        return "refused", f"担当を起動できない（要求ID {found.request_id}）: {found.detail}"
+    return (
+        "unconfirmed",
+        f"担当の起動が確定しない（要求ID {found.request_id}、{found.state}）。別の担当は起動せず、同じ要求の記録を照会する",
+    )
 
 
 def _fresh(lane: m.Lane) -> dict[str, Any]:
@@ -172,36 +184,6 @@ def _fresh(lane: m.Lane) -> dict[str, Any]:
             "固有指示": instruction(lane.lane_id, record["record_path"]),
         },
     }
-
-
-def _launch(lane: m.Lane, op: m.StartWorker, session: str, arguments: dict[str, Any]) -> Outcome:
-    path = lane_directory(lane.lane_id) / f"start-{lane.uid}-g{lane.generation}.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(arguments, ensure_ascii=False), encoding="utf-8")
-    result = children.atk(["agents", "start", "--arguments-file", str(path)], session_id=session)
-    if result.returncode != 0:
-        return "failed", children.tail(result)
-    return "ok", str(children.json_output(result)["session_id"])
-
-
-def _started_worker(lane: m.Lane, op: m.StartWorker, session: str) -> str | None:
-    """このレーンの作業ツリーで動いている、前任と別の担当を探す。  pyfltr: allow-comment"""
-    if lane.resources is None:
-        return None
-    result = children.atk(["agents", "list"], session_id=session, machine_output=True)
-    if result.returncode != 0 and _NO_ROOT in result.stdout + result.stderr:
-        return None
-    listed = children.json_output(result)
-    previous = {op.handoff_from, lane.session_id}
-    for item in reversed(listed.get("sessions", [])):
-        if (
-            str(item.get("label", "")).startswith(f"{lane.lane_id}-")
-            and item.get("cwd") == lane.resources.worktree
-            and item.get("session_id") not in previous
-            and item.get("status") not in sessions.ENDED
-        ):
-            return str(item["session_id"])
-    return None
 
 
 def _send(lane: m.Lane, op: m.SendToLane, session: str) -> Outcome:
@@ -235,19 +217,41 @@ def _send(lane: m.Lane, op: m.SendToLane, session: str) -> Outcome:
 
 
 def _stop(lane: m.Lane, session: str) -> Outcome:
-    """担当を止め、終了か消失を確かめてから成功を返す。  pyfltr: allow-comment"""
-    if lane.session_id is None:
-        return "ok", "担当がいない"
-    target = json.dumps({"session_id": lane.session_id})
-    killed = children.atk(["agents", "kill", "--arguments", target], session_id=session)
-    deadline = time.monotonic() + _STOP_CONFIRM_SECONDS
-    while (status := sessions.status(lane.session_id, session)) not in sessions.ENDED:
-        if time.monotonic() >= deadline:
-            return "failed", f"担当が止まっていない（{status}）: kill {children.tail(killed, 200)}"
-        time.sleep(1.0)
-    # 終了済みの会話の破棄は一覧の整理で、失敗しても担当は動かない。  # pyfltr: allow-comment
-    children.atk(["agents", "stop", "--arguments", target], session_id=session)
-    return "ok", f"担当の終了を確かめた（{status or '消失'}）"
+    """記録した担当と、記録の前に起動された担当を止め、終了か消失を確かめてから成功を返す。  pyfltr: allow-comment"""
+    children.ensure_service(session)
+    workers, undecided = _workers(lane, session)
+    if undecided:
+        return "failed", f"起動の成否が確定しない担当がいる（要求ID {'、'.join(undecided)}）。確定を待ってから止める"
+    stopped = []
+    for worker in workers:
+        target = json.dumps({"session_id": worker})
+        killed = children.atk(["agents", "kill", "--arguments", target], session_id=session)
+        deadline = time.monotonic() + _STOP_CONFIRM_SECONDS
+        while (status := sessions.status(worker, session)) not in sessions.ENDED:
+            if time.monotonic() >= deadline:
+                return "failed", f"担当{worker}が止まっていない（{status}）: kill {children.tail(killed, 200)}"
+            time.sleep(1.0)
+        # 終了済みの会話の破棄は一覧の整理で、失敗しても担当は動かない。  # pyfltr: allow-comment
+        children.atk(["agents", "stop", "--arguments", target], session_id=session)
+        stopped.append(f"{worker}（{status or '消失'}）")
+    return "ok", f"担当の終了を確かめた: {'、'.join(stopped) or 'なし'}"
+
+
+def _workers(lane: m.Lane, session: str) -> tuple[list[str], list[str]]:
+    """止める担当。記録した担当、その後任の引き継ぎの記録、記録前の新規起動の記録から集める。  pyfltr: allow-comment"""
+    workers = [lane.session_id] if lane.session_id else []
+    records = [launches.status(session, launch_key(lane))]
+    if lane.session_id:
+        records.append(launches.handoff_status(session, lane.session_id))
+    undecided = []
+    for record in records:
+        if record.state == "pending":
+            record = launches.settle(record, session)
+        if record.state == "started" and record.session_id and record.session_id not in workers:
+            workers.append(record.session_id)
+        elif record.state == "pending":
+            undecided.append(record.request_id)
+    return workers, undecided
 
 
 def _finish(lane: m.Lane, op: m.FinishLane, session: str) -> Outcome:
@@ -258,15 +262,27 @@ def _finish(lane: m.Lane, op: m.FinishLane, session: str) -> Outcome:
     returned = children.atk(["wi", "return-to-inbox", *held], session_id=session) if held else None
     queue = observe.read_queue()
     rows = {row.file: row for row in queue.rows}
-    kept = sorted(
-        name for name in lane.wis if (row := rows.get(name)) is not None and row.state == "processing" and row.owner == session
-    )
-    missing = sorted(set(lane.wis) - rows.keys())
-    if kept or missing:
+    found: dict[str, list[str]] = {}
+    for name in lane.wis:
+        found.setdefault(_disposition(rows.get(name), session), []).append(name)
+    if found.keys() - {"受付", "別の担当が取得"}:
         problems = "、".join(queue.problems)[:200]
         tail = children.tail(returned, 200) if returned is not None else ""
-        return "failed", f"WIを受付へ戻したと確かめられない（処理中: {kept}、キューに無い: {missing}、{problems}）: {tail}"
-    return "ok", f"WIを受付へ戻した（今回返した: {held}）。成果を残すため作業ツリーとbranchは保持する"
+        listed = "、".join(f"{kind}: {names}" for kind, names in found.items())
+        return "failed", f"WIの処置先を確かめられない（{listed}。{problems}）: {tail}"
+    taken = f"、別の担当が取得済み: {found['別の担当が取得']}" if "別の担当が取得" in found else ""
+    return "ok", f"WIを受付へ戻した（今回返した: {held}{taken}）。成果を残すため作業ツリーとbranchは保持する"
+
+
+def _disposition(row: m.QueueRow | None, session: str) -> str:
+    """返却後のWIの所在。受付と、別の担当の正当な取得だけを処置済みとする。  pyfltr: allow-comment"""
+    if row is None:
+        return "キューに無い"
+    if row.state != "processing":
+        return "受付"
+    if row.owner is None:
+        return "所有者不明の処理中"
+    return "処理中のまま" if row.owner == session else "別の担当が取得"
 
 
 def _delete(lane: m.Lane, session: str) -> Outcome:

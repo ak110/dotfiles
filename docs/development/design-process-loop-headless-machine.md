@@ -38,7 +38,7 @@ CLIが反映を自動で実行していた時期に、反映の不具合と遅�
 LaneOp = (
     AcquireLease        # {lane, wis}。w3のリース（所有者 = scheduler_id）。保持済みのWIは取り直さない
     | CreateLane        # {lane, repo, wis}。atk lane create。同じ番号の所有登録が既にあれば採る
-    | StartWorker       # {lane, handoff_from}。agents start（execロール、label=lane_id）。同じ作業ツリーで動く別の担当がいれば採る
+    | StartWorker       # {lane, handoff_from}。起動ごとに固定した要求IDのstart_submit（execロール）か引き継ぎ。同じ要求の記録から担当を特定する
     | SendToLane        # {lane, order}。order.delivery_idで送信先が重複を配送しない
     | StopWorker        # {lane}。担当の終了か消失を確かめて成功
     | FinishLane        # {lane, outcome}。lane deleteか、リースを持つWIだけの返却
@@ -53,20 +53,24 @@ LaneOp = (
 
 1. ESCALATEDは何もしない。
 2. LAUNCHINGはリースの取得、所有登録の作成、担当の起動の順。
-3. CLOSINGは、担当が生きていれば停止、止まっていれば回収（FinishLane）。
+3. CLOSINGは、停止を確かめていなければ停止（記録前に起動された担当も起動の記録から探して止める）、確かめていれば回収（FinishLane）。
 4. その他は、今の担当へ未配送の指示（相の指示`order`、次に追い指示`nudge`）を探す。
    担当が働く相か未配送の指示があり、担当がいないか終了していれば後任を起動する（`handoff_from`は前任）。
    担当がいれば指示を送る。
-   今の担当への配送の結果が不明（`unconfirmed_to`）なら何もしない。
+   配送の結果が不明だった指示（`unconfirmed_to`）も同じ配送IDで送り、送信先の記録で受理を照会する。
 
 指示（`Order`）は`delivery_id`・`verb`・`text`・`approved_head`・`delivered_to`・`unconfirmed_to`を持つ。
 相の指示の配送IDは`<lane uid>-g<世代>-order`、追い指示は`<lane uid>-g<世代>-n<通し番号>`で、状態から決まる。
 後任へは相の指示を同じ配送IDで送り、追い指示は後任の起動で捨てる。
 送信先（agents_server）は配送IDを受理の前に予約として永続化し、受理で確定する。
 確定済みのIDの再送は`reply_duplicate`（配送済みとして扱う）、予約のままか結果不明のIDは配送せず`reply_ambiguous`を返す。
-結果不明は成功にも再送にもせず保留し、相の滞留の上限でエスカレーションする（詳細に配送IDを出す）。
+既知のIDには、続行の可否や後任の要否より先に記録で答える。
+結果不明は成功にも別IDの再送にもせず、直ちに上申する（詳細に配送IDを出す）。
+上申の間（ESCALATED）は指示を凍結して再開の相へ持ち越し、再開の後の照会でも確定しなければ判断を繰り返さずユーザーへ上申する。
+上申中も担当の報告は止まった相の報告として扱い、上申を解く。
+担当の起動は、起動ごとに固定した要求IDの記録（`start_submit`・`start_status`）で特定し、起動の成否が確定しない時も同じく上申する。
 担当の状態（`running`など）は配送の証拠にしない。
-停止は担当の終了か消失、WIの返却はキューの状態とリースの所有者、資源の回収は作業ツリーの実パス・Gitの登録・branchの3つの消失を確かめて成功とする。
+停止は担当の終了か消失、WIの返却はWIごとのキューの状態とリースの所有者（受付か別の担当の取得だけを処置済みとし、所有者不明は失敗）、資源の回収は作業ツリーの実パス・Gitの登録・branchの3つの消失を確かめて成功とする。
 
 ## 1周期の手順
 
@@ -107,14 +111,17 @@ agents_serverの状態は周期を起こすきっかけで、完了の根拠に�
 | INTEGRATION_REVIEW | 判断 revise | なし | IMPLEMENTING | 相の指示(レビュー指摘の対応をせよ) |
 | INTEGRATING | 報告 integrated | headが承認HEADと異なる | ESCALATED | StartJudgment(ESCALATE) |
 | INTEGRATING | 報告 integrated | 統合先がintegrated_headを含む | CLOSING（closing=adopted） | StopWorker |
-| CLOSING | StopWorkerの成功（または担当の終了） | なし | CLOSING | FinishLane(closing) |
+| CLOSING | StopWorkerの成功（記録前に起動された担当も止めた） | なし | CLOSING | FinishLane(closing) |
 | CLOSING | FinishLaneの成功 | なし | （状態から外し`closed_lanes`へ記録。adopted以外は`retained`で番号を予約） | なし |
 | 担当が働く相 | 報告 blocked | なし | ESCALATED | StartJudgment(ESCALATE) |
 | 担当が働く相 | セッション終了で新しい報告が無い | attempts < 2、終了済みの担当でない | 同じ相 | 追い指示(続行)。terminalなら担当の終了として持ち、StartWorker(handoff_from) |
 | 担当が働かない相 | terminalなセッション終了 | なし | 同じ相 | 担当の終了として持つ（数えない）。次に指示を送る時に後任を起動する |
 | 担当が働く相 | 同上 | attempts >= 2 | ESCALATED | StartJudgment(ESCALATE) |
-| 担当が働く相 | 相の滞留が上限を超えた | 1相につき1回 | 同じ相 | StartJudgment(ESCALATE) |
-| ESCALATED | 判断 retry、またはコメントの操作ResumeLane | なし | resume_phase | 検収の相は判断、担当が働く相は相の指示（統合は統合許可、他は続行）、起動と回収は残りの操作 |
+| 担当が働く相 | 相の滞留が上限を超えた | 期限ごとに1回（判断のretryで期限を数え直す） | 同じ相 | StartJudgment(ESCALATE) |
+| 担当が働く相 | 配送か起動の成否が確定しない | 初回 | ESCALATED（指示を凍結） | StartJudgment(ESCALATE) |
+| 担当が働く相 | 同上 | 再開の後の照会でも確定しない | ESCALATED | ユーザーへの上申（判断を起こさない） |
+| ESCALATED | 報告 | resume_phaseの相の報告として畳み込む | 報告に応じた相 | 上申を解く |
+| ESCALATED | 判断 retry、またはコメントの操作ResumeLane | なし | resume_phase | 検収の相は判断。担当が働く相は、まだ届けるべき指示があれば同じ配送IDで送り、無ければ相の指示（統合は統合許可、他は続行）。起動と回収は残りの操作 |
 
 審査の相はPLAN_REVIEWとINTEGRATION_REVIEW、担当が働く相はPLANNING・IMPLEMENTING・INTEGRATINGである。
 レーンを対象にした判断（ACCEPT・ESCALATE）は、起動した時のレーンの不変ID（`uid`）と相の世代（`generation`）に結び付く。

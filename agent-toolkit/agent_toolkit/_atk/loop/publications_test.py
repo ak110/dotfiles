@@ -33,18 +33,19 @@ def ops(state: m.LoopState) -> list[str]:
 
 def started(state: m.LoopState, session: str = "s-pub", key: str = KEY) -> m.LoopState:
     (op,) = [op for op in publication_rules.ops(state) if isinstance(op, m.StartPublication) and op.key == key]
-    done = m.PublicationOpFinished(op=op.kind, key=op.key, pub_uid=op.pub_uid, ok=True, detail=session)
+    done = m.PublicationOpFinished(op=op.kind, key=op.key, pub_uid=op.pub_uid, outcome="ok", detail=session)
     return fold(state, done)[0]
 
 
-def start_failed(state: m.LoopState, key: str = KEY) -> m.LoopState:
+def start_ended(state: m.LoopState, outcome: typing.Any, key: str = KEY) -> m.LoopState:
     (op,) = [op for op in publication_rules.ops(state) if isinstance(op, m.StartPublication) and op.key == key]
-    done = m.PublicationOpFinished(op=op.kind, key=op.key, pub_uid=op.pub_uid, ok=False, detail="起動できない")
+    done = m.PublicationOpFinished(op=op.kind, key=op.key, pub_uid=op.pub_uid, outcome=outcome, detail="起動できない")
     return fold(state, done)[0]
 
 
 def stopped(state: m.LoopState, session: str, *, ok: bool = True) -> m.LoopState:
-    return fold(state, m.PublicationOpFinished(op="stop_session", session_id=session, ok=ok))[0]
+    done = m.PublicationOpFinished(op="stop_session", session_id=session, outcome="ok" if ok else "failed")
+    return fold(state, done)[0]
 
 
 def observed(*items: m.Item) -> m.Observed:
@@ -250,26 +251,31 @@ def test_scheduled_and_urgent_releases_do_not_overlap() -> None:
     assert pub.cutoff is not None and pub.cutoff <= NOW
 
 
-def test_failed_start_is_started_again_only_after_observing_no_worker() -> None:
+def test_start_refused_by_the_record_is_started_again_with_the_next_request_and_escalates_at_the_limit() -> None:
     state, _ = fold(BASE, observed(PUBLISH))
-    # 起動の操作がまだ実行されていない間は、担当がいない観測を差分にしない。  # pyfltr: allow-comment
-    state, _ = seen(state, "absent", session_id=None)
-    assert ops(state) == ["start_publication"]
-    state = start_failed(state)
-    assert ops(state) == [] and state.publications[KEY].detail == "起動できない"
-    state, _ = seen(state, "absent", session_id=None)
-    assert ops(state) == ["start_publication"]
-    state = start_failed(state)
-    state, effects = seen(state, "absent", session_id=None)
-    assert [effect.kind for effect in effects] == ["start_judgment"]
-    assert (state.publications[KEY].phase, state.publications[KEY].stage) == ("escalated", "start")
+    # 起動の操作がまだ実行されていない間は、記録の照会の観測を差分にしない。  # pyfltr: allow-comment
+    state, _ = seen(state, "refused", session_id=None)
+    assert ops(state) == ["start_publication"] and state.publications[KEY].launches == 0
+    state = start_ended(state, "refused")
+    pub = state.publications[KEY]
+    assert ops(state) == ["start_publication"] and (pub.launches, pub.detail) == (1, "起動できない")
+    state = start_ended(state, "refused")
+    assert ops(state) == [] and (state.publications[KEY].phase, state.publications[KEY].stage) == ("escalated", "start")
+    assert any(j.input.kind == "escalate" for j in state.judgments.values())
 
 
-def test_worker_found_by_its_label_is_adopted_instead_of_starting_another() -> None:
+def test_unconfirmed_start_waits_for_the_same_request_record_instead_of_starting_another() -> None:
     state, _ = fold(BASE, observed(PUBLISH))
-    state = start_failed(state)
+    state = start_ended(state, "unconfirmed")
+    assert ops(state) == [] and state.publications[KEY].launch_unconfirmed
     state, _ = seen(state, "running", session_id="s-found")
-    assert ops(state) == [] and state.publications[KEY].session_id == "s-found"
+    pub = state.publications[KEY]
+    assert ops(state) == [] and (pub.session_id, pub.launches, pub.launch_unconfirmed) == ("s-found", 1, False)
+
+    unknown, _ = fold(BASE, observed(PUBLISH))
+    unknown = start_ended(unknown, "unconfirmed")
+    unknown, effects = seen(unknown, "unknown", session_id=None)
+    assert [effect.kind for effect in effects] == ["start_judgment"] and unknown.publications[KEY].stage == "start"
 
 
 def test_results_for_an_earlier_publication_of_the_same_key_are_ignored() -> None:
@@ -280,7 +286,7 @@ def test_results_for_an_earlier_publication_of_the_same_key_are_ignored() -> Non
     stale = m.PublicationObserved(key=KEY, pub_uid=old, session="ended", session_id="s-pub")
     state, _ = fold(state, stale)
     assert state.publications[KEY].phase == "working"
-    late = m.PublicationOpFinished(op="start_publication", key=KEY, pub_uid=old, ok=True, detail="s-old")
+    late = m.PublicationOpFinished(op="start_publication", key=KEY, pub_uid=old, outcome="ok", detail="s-old")
     assert fold(state, late)[0].publications[KEY].session_id is None
 
 

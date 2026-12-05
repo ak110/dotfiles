@@ -18,13 +18,14 @@ import re
 import shutil
 import subprocess
 import time
+import typing
 from collections.abc import Callable, Iterable
 from typing import Any, Literal
 
 import yaml
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.loop import children, publication_rules, sessions
+from agent_toolkit._atk.loop import children, launches, publication_rules, sessions
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.wi import process_loop_observe
@@ -37,7 +38,6 @@ _GIT_TIMEOUT = 120
 _GITHUB = re.compile(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+)/([^/]+?)(?:\.git)?/?$")
 _PASSED = frozenset({"success", "skipped", "neutral"})
 _STOP_CONFIRM_SECONDS = 30
-_NO_ROOT = "ルートsession対応を確認できません"
 _WORKFLOWS = ".github/workflows"
 
 
@@ -48,22 +48,26 @@ def repository(target: str) -> config_settings.ConfiguredRepository:
     raise ValueError(f"巡回の対象に登録された公開先ではない: {target}")
 
 
-def label(pub: m.Publication) -> str:
-    """担当の会話のラベル。起動ごとの不変IDを含め、同じ鍵の前任や後任の会話と取り違えない。  pyfltr: allow-comment"""
-    return f"publication-{pub.uid}"
+def launch_key(pub: m.Publication) -> str:
+    """担当の起動の鍵。起動の結果が確定するまで同じ値で、要求IDを通して同じ記録を指す。  pyfltr: allow-comment"""
+    return f"publication:{pub.uid}:{pub.launches}"
 
 
 def execute(op: m.PublicationOp, state: m.LoopState) -> m.PublicationOpFinished:
-    """操作を1回実行する。同じラベルの担当がいれば起こさず、再実行も1件に収束する。  pyfltr: allow-comment"""
+    """操作を1回実行する。起動は要求IDの記録で1回に収束し、応答を失っても同じ記録から担当を決める。  pyfltr: allow-comment"""
     if isinstance(op, m.StopSession):
         ok, detail = _guarded(lambda: stop(op.session_id, state.scheduler_id))
-        return m.PublicationOpFinished(op=op.kind, session_id=op.session_id, ok=ok, detail=detail)
+        return m.PublicationOpFinished(op=op.kind, session_id=op.session_id, outcome="ok" if ok else "failed", detail=detail)
     pub = state.publications.get(op.key)
     if pub is None or pub.uid != op.pub_uid:
-        ok, detail = False, "操作を決めた後に公開が閉じたか起こし直された"
+        outcome, detail = "refused", "操作を決めた後に公開が閉じたか起こし直された"
     else:
-        ok, detail = _guarded(lambda: _start(pub, state.scheduler_id))
-    return m.PublicationOpFinished(op=op.kind, key=op.key, pub_uid=op.pub_uid, ok=ok, detail=detail)
+        try:
+            outcome, detail = _start(pub, state.scheduler_id)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            # 受付の前後のどこで落ちたか分からない。同じ要求IDの記録の照会で決める。  # pyfltr: allow-comment
+            outcome, detail = "unconfirmed", f"{type(error).__name__}: {error}"
+    return m.PublicationOpFinished(op=op.kind, key=op.key, pub_uid=op.pub_uid, outcome=outcome, detail=detail)
 
 
 def _guarded(action: Callable[[], Outcome]) -> Outcome:
@@ -96,38 +100,24 @@ def _interval(pub: m.Publication) -> float:
 
 def _observe_session(pub: m.Publication, state: m.LoopState) -> list[tuple[str, m.PublicationObserved]]:
     session_id = pub.session_id
-    status: str | None
+    session: typing.Literal["running", "ended", "absent", "refused", "unknown"]
+    detail = ""
     if session_id is None:
-        if not pub.start_failed:
+        if not pub.launch_unconfirmed:
             # 起動の操作がまだ実行されていない。  # pyfltr: allow-comment
             return []
-        labelled = _labelled(pub, state.scheduler_id)
-        session_id, status = labelled if labelled else (None, None)
+        found = launches.status(state.scheduler_id, launch_key(pub))
+        if found.state in ("not_found", "pending"):
+            return []
+        session = {"started": "running", "failed": "refused", "unknown": "unknown"}[found.state]
+        session_id, detail = found.session_id, found.detail
     else:
         status = sessions.status(session_id, state.scheduler_id)
-    if session_id is None:
-        session = "absent"
-    elif status in sessions.ENDED:
+        if status not in sessions.ENDED:
+            return []
         session = "ended" if status is not None else "absent"
-    else:
-        session = "running"
-    if session == "running" and pub.session_id is not None:
-        return []
-    body = m.PublicationObserved(key=pub.key, pub_uid=pub.uid, session=session, session_id=session_id)
-    failures = state.publication_failures.get(pub.fact("start"), 0)
-    return [(f"publication:{pub.uid}:{session}:{session_id}:{failures}", body)]
-
-
-def _labelled(pub: m.Publication, scheduler_id: str) -> tuple[str, str] | None:
-    result = children.atk(["agents", "list", "--include-terminated"], session_id=scheduler_id, machine_output=True)
-    if result.returncode != 0 and _NO_ROOT in result.stdout + result.stderr:
-        # 最初の担当を起動するまで、スケジューラーのrootはagents_serverに無い。  # pyfltr: allow-comment
-        return None
-    listed = children.json_output(result)
-    for item in reversed(listed.get("sessions", [])):
-        if item.get("label") == label(pub) and item.get("session_id"):
-            return str(item["session_id"]), str(item.get("status") or "")
-    return None
+    body = m.PublicationObserved(key=pub.key, pub_uid=pub.uid, session=session, session_id=session_id, detail=detail[:800])
+    return [(f"publication:{pub.uid}:{pub.launches}:{session}:{session_id}", body)]
 
 
 def stop(session_id: str, scheduler_id: str) -> Outcome:
@@ -152,38 +142,38 @@ def evidence_path(pub: m.Publication) -> pathlib.Path:
     return directory(pub) / f"reflect-{pub.uid}.json"
 
 
-def _start(pub: m.Publication, session: str) -> Outcome:
+def _start(pub: m.Publication, session: str) -> tuple[typing.Literal["ok", "refused", "unconfirmed"], str]:
     repo = repository(pub.target)
     cwd = repo.worktree
     if pub.kind == "publish":
         if pub.goal is None:
-            return False, "公開の目標が無い"
+            return "refused", "公開の目標が無い"
         if problem := goal_problem(pub.goal):
-            return False, f"統合先checkoutが公開の目標と一致しない: {problem}"
+            return "refused", f"統合先checkoutが公開の目標と一致しない: {problem}"
         cwd = pathlib.Path(pub.goal.checkout)
     children.ensure_service(session)
-    if (found := _labelled(pub, session)) is not None:
-        # 先の起動が届いていた。同じ公開の担当を二重に起こさない。  # pyfltr: allow-comment
-        return True, found[0]
+    found = launches.ensure(session, launch_key(pub), lambda: _arguments(pub, cwd), directory(pub))
+    if found.state == "started" and found.session_id:
+        return "ok", found.session_id
+    if found.state == "failed":
+        return "refused", f"担当を起動できない（要求ID {found.request_id}）: {found.detail}"
+    return "unconfirmed", f"担当の起動が確定しない（要求ID {found.request_id}、{found.state}）。同じ要求の記録を照会する"
+
+
+def _arguments(pub: m.Publication, cwd: pathlib.Path) -> dict[str, object]:
+    """新しい要求の起動の引数。記録が無い時だけ作る（反映の証拠はこの起動の前に消す）。  pyfltr: allow-comment"""
     folder = directory(pub)
     folder.mkdir(parents=True, exist_ok=True)
     contract = folder / "work-contract.md"
     contract.write_text(_contract(pub), encoding="utf-8")
-    arguments: dict[str, object] = {"cwd": str(cwd), "label": label(pub), "whole_contract_path": str(contract)}
+    arguments: dict[str, object] = {"cwd": str(cwd), "whole_contract_path": str(contract)}
     if pub.kind == "reflect":
         evidence_path(pub).unlink(missing_ok=True)
-        arguments |= {"mode": "delegate", "model_type": "chores", "prompt": reflect_prompt(pub)}
-    else:
-        arguments |= {
-            "subagent_md_path": "publication",
-            "extra_params": {"bump種別": "公開担当が判定", "プロジェクト固有の公開後の操作": publication_operations(pub)},
-        }
-    path = folder / f"start-{pub.uid}.json"
-    path.write_text(json.dumps(arguments, ensure_ascii=False), encoding="utf-8")
-    result = children.atk(["agents", "start", "--arguments-file", str(path)], session_id=session)
-    if result.returncode != 0:
-        return False, children.tail(result)
-    return True, str(children.json_output(result)["session_id"])
+        return arguments | {"mode": "delegate", "model_type": "chores", "prompt": reflect_prompt(pub)}
+    return arguments | {
+        "subagent_md_path": "publication",
+        "extra_params": {"bump種別": "公開担当が判定", "プロジェクト固有の公開後の操作": publication_operations(pub)},
+    }
 
 
 def goal_problem(goal: m.PublishGoal) -> str | None:
