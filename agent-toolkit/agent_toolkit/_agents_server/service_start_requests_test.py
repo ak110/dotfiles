@@ -143,6 +143,7 @@ async def test_handoff_submit_answers_once_the_record_is_reserved_and_the_launch
 async def test_handoff_submit_answers_before_the_predecessor_conversation_is_extracted(tmp_path, monkeypatch, extraction):
     """実物の引き継ぎで、会話抽出の保留中に受付が返り、抽出の失敗は同じ要求IDの未起動の失敗になる。  pyfltr: allow-comment"""
     monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: True)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium")
     entered, release = threading.Event(), threading.Event()
 
     def extract(predecessor, **_kwargs):
