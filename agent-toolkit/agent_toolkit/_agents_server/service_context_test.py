@@ -125,6 +125,37 @@ async def test_context_moved_after_its_connection_closed_is_closed(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_child_released_by_retention_is_listed_as_expired_after_reconnect(tmp_path):
+    from agent_toolkit._agents_server.service_publication_test import _coordinator  # pylint: disable=import-outside-toplevel
+
+    parent, child = "0b8e4f7a-3c1d-4e2f-9a6b-7c5d4e3f2a10", "5d2c1b0a-9e8f-4a7b-8c6d-5e4f3a2b1c09"
+    session_registry.publish(
+        child,
+        state=session_registry.PublicationState.RESULT_COMPLETED,
+        cwd=str(tmp_path),
+        turn_seq=1,
+        codex_state_provider="state-provider",
+        launcher_session_id=parent,
+    )
+    assert session_registry.release(child, reason="retention_expired")
+    target = {
+        "generation": "current",
+        "epoch": 1,
+        "server_instance": "isolated",
+        "process": service_transport.process_identity(os.getpid()),
+    }
+    service = _coordinator(tmp_path / "services" / "agents-server", target)
+    service._current = lambda: target
+    caller = runtime_environment.CallerContext({**os.environ, "CODEX_THREAD_ID": parent}, tmp_path)
+    async with service.managers:
+        with runtime_environment.bind(caller):
+            result = await service.call_tool(None, CallToolRequestParams(name="list", arguments={"include_terminated": True}))
+    assert not result.is_error, result.content
+    assert [(item["session_id"], item["status"]) for item in result.structured_content["sessions"]] == [(child, "expired")]
+
+
+@pytest.mark.asyncio
 async def test_effort_request_is_consumed_by_its_conversation_only(monkeypatch, tmp_path):
     first = SessionState(session_id="first", cwd=str(tmp_path), effort="low", model_type="chores")
     second = SessionState(session_id="second", cwd=str(tmp_path), effort="low", model_type="chores")

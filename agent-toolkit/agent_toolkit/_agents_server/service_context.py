@@ -430,6 +430,12 @@ class ServiceManagers:
             for successor, grant in self._handoff_children.items()
         ):
             return False
+        if any(
+            successor == launcher
+            and any(self._uncollected_handoff_child(grant.owner.manager, child) is not None for child in grant.children)
+            for successor, grant in self._handoff_children.items()
+        ):
+            return False
         manager = conversation.manager
         if (
             manager._pending_resumes

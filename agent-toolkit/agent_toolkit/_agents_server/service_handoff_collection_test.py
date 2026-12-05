@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import (
     mcp_tools,
     notice_inbox,
     retained_results,
+    service_context,
     service_transport,
     shared_layout,
     shared_roots,
@@ -238,3 +239,18 @@ async def test_numbered_collection_shares_exclusion_with_cli(tmp_path: Path, col
         "shared-root", _CHILD, "predecessor.json", collector="cli-wait", state_root=tmp_path
     ) == (None, None)
     assert await call(2) == first
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_successor_with_only_expired_sessions_keeps_uncollected_handoff_after_reconnect_grace(collection) -> None:
+    managers, _, successor, _, child, call = collection
+    successor.manager.expired_sessions["own-child"] = state.SessionResumeState(
+        "own-child", str(successor.caller.cwd), None, None, "codex", status="completed"
+    )
+    _complete(child, message="引き継いだ子の結果")
+    successor.idle_since -= service_context._EXPIRED_ONLY_RECONNECT_GRACE_SECONDS
+    await managers._collect_disconnected_conversations()
+    collected = await call(1)
+    assert collected["session_id"] == _CHILD
+    assert collected["agent_message"] == "引き継いだ子の結果"
