@@ -116,3 +116,26 @@ def codex_outer_result(timestamp: str, call_id: str, turn_id: str) -> dict:
     return support.codex_item(
         timestamp, {"type": "custom_tool_call_output", "call_id": call_id, "turn_id": turn_id, "output": "完了"}
     )
+
+
+def codex_outer_call(
+    timestamp: str, call_id: str, code: str, turn_id: str | None = None, *, name: str = "functions.exec"
+) -> dict:
+    """Codexの外側のexecセル（`custom_tool_call`）を返す。`turn_id`を省いた記録は持たない。"""
+    item = {"type": "custom_tool_call", "name": name, "call_id": call_id, "input": code}
+    if turn_id is not None:
+        item["turn_id"] = turn_id
+    return support.codex_item(timestamp, item)
+
+
+def codex_yielded_result(timestamp: str, call_id: str, turn_id: str) -> dict:
+    """セルが実行を保持したまま戻った結果（`session_id`付き）を返す。"""
+    return support.codex_item(
+        timestamp,
+        {
+            "type": "custom_tool_call_output",
+            "call_id": call_id,
+            "turn_id": turn_id,
+            "output": '{"session_id": 123, "output": "", "wall_time_seconds": 1.0}',
+        },
+    )
