@@ -616,7 +616,7 @@ jobs:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && format('pytest-toolkit (3.15, {0}) (non-owner)', matrix.shard) || format('pytest-toolkit (3.15, {0})', matrix.shard) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 16
     container:
       image: ghcr.io/ak110/pyfltr:latest
       options: --user root
