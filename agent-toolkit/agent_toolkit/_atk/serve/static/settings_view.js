@@ -489,7 +489,6 @@ export function createSettingsView({content, navigation, actions}) {
       shared.element.append(wrapper);
       shared.inputs.push(input);
     }
-    shared.element.append(shared.result);
     common.append(shared.element);
     shared.payload = () => {
       const payload = {action: "repo", operation: "set", repo};
@@ -511,6 +510,7 @@ export function createSettingsView({content, navigation, actions}) {
     }
     record.hostBody = table.createTBody();
     record.rows.append(common, table);
+    record.footer.after(shared.result);
     record.sharedRow = shared;
     const remove = button("登録を削除", () => {
       if (window.confirm(`${repo}の登録を削除しますか？`)) actions.run("", {action: "repo", operation: "remove", repo}, record.outcome);
