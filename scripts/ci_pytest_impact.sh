@@ -28,4 +28,5 @@ UV_NO_SYNC=true uv run --frozen pytest -p agent_toolkit._testing.impact_boundary
     --testscope-record "${shard_args[@]}" "$@"
 test -s .testscope/map.json
 test -s .testscope/boundary.json
+test -s .testscope/modes.json
 echo "impact_baseline=true" >>"$GITHUB_OUTPUT"

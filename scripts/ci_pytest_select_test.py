@@ -6,7 +6,7 @@ import sys
 
 import pytest
 import yaml
-from agent_toolkit._testing.git_repository import init_repository
+from agent_toolkit._testing.git_repository import init_repository, run_git
 
 pytest.importorskip("testscope")
 
@@ -55,7 +55,30 @@ _TESTS = {
         "def test_git():\n    subprocess.run(['git', '--version'], check=True, capture_output=True)\n"
     ),
 }
-_TARGETS = sorted(path for path in _TESTS if path.endswith("_test.py"))
+# 計測を確かめられない子（隔離オプション、spawn）だけが実行するコードと、実行ビットを検査する試験。  pyfltr: allow-comment
+_UNCONFIRMED_TESTS = {
+    "child_only.py": "def ok():\n    return True\n",
+    "isolated_test.py": (
+        "import os\nimport subprocess\nimport sys\n\n\ndef test_isolated_child():\n"
+        "    code = f'import sys; sys.path.insert(0, {os.path.dirname(os.path.abspath(__file__))!r}); "
+        "import child_only; sys.exit(not child_only.ok())'\n"
+        "    subprocess.run([sys.executable, '-I', '-S', '-c', code], check=True)\n"
+    ),
+    # 結果を返した後に止められたspawnの子は、終了時の記録を残さない（Pool.terminateと同じ）。  pyfltr: allow-comment
+    "spawned_test.py": (
+        "import multiprocessing\nimport time\n\n\ndef _child(results):\n    import child_only\n\n"
+        "    results.put(child_only.ok())\n    time.sleep(60)\n\n\n"
+        "def test_spawned_child():\n    context = multiprocessing.get_context('spawn')\n    results = context.Queue()\n"
+        "    process = context.Process(target=_child, args=(results,))\n    process.start()\n"
+        "    try:\n        assert results.get(timeout=30)\n"
+        "    finally:\n        process.terminate()\n        process.join(30)\n"
+    ),
+    "tool.sh": "#!/bin/sh\n",
+    "mode_test.py": (
+        "import os\nimport pathlib\n\n\ndef test_tool_is_executable():\n"
+        "    assert os.access(pathlib.Path(__file__).with_name('tool.sh'), os.X_OK)\n"
+    ),
+}
 _FAKE_UV = """#!/bin/sh
 [ "$1" = sync ] && exit 0
 shift
@@ -68,12 +91,12 @@ exit 99
 """
 
 
-def _files(prefix: str = "") -> dict[str, str]:
+def _files(prefix: str = "", extra: dict[str, str] | None = None) -> dict[str, str]:
     scripts = {
         f"scripts/{name}": (_SCRIPTS / name).read_text(encoding="utf-8")
         for name in ("ci_pytest_select.py", "ci_pytest_impact.sh")
     }
-    tests = {f"{prefix}{path}": content for path, content in _TESTS.items()}
+    tests = {f"{prefix}{path}": content for path, content in {**_TESTS, **(extra or {})}.items()}
     return {**scripts, **tests, "conftest.py": _CONFTEST, "pytest.ini": "[pytest]\n", "README.md": "# sample\n"}
 
 
@@ -82,15 +105,27 @@ def _environ() -> dict[str, str]:
     return {**env, "PYTHONDONTWRITEBYTECODE": "1"}
 
 
+def _targets(root: pathlib.Path) -> list[str]:
+    return sorted(path.name for path in root.glob("*_test.py"))
+
+
 def _record(root: pathlib.Path, *args: str) -> None:
     subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "agent_toolkit._testing.impact_boundary"]
-        + ["--testscope-record", *args, *_TARGETS],
+        + ["--testscope-record", *args, *_targets(root)],
         cwd=root,
         env=_environ(),
         check=True,
         capture_output=True,
     )
+
+
+def _repository_with_unconfirmed_children(path: pathlib.Path) -> pathlib.Path:
+    root = init_repository(path, files=_files(extra=_UNCONFIRMED_TESTS), commit_message="init")
+    (root / "tool.sh").chmod(0o755)
+    run_git(root, "add", "tool.sh")
+    run_git(root, "commit", "-q", "-m", "tool")
+    return root
 
 
 @pytest.fixture(name="recorded")
@@ -112,7 +147,7 @@ def _forget_module_import(root: pathlib.Path, test_file: str) -> None:
 
 def _select(root: pathlib.Path, *args: str) -> tuple[int, list[str], str]:
     completed = subprocess.run(
-        [sys.executable, "scripts/ci_pytest_select.py", *args, *_TARGETS],
+        [sys.executable, "scripts/ci_pytest_select.py", *args, *_targets(root)],
         cwd=root,
         env=_environ(),
         check=False,
@@ -239,7 +274,7 @@ def test_change_that_cannot_be_scoped_requests_a_full_run(recorded: pathlib.Path
 
 
 @pytest.mark.timeout(60)
-@pytest.mark.parametrize("record", ["map", "boundary"])
+@pytest.mark.parametrize("record", ["map", "boundary", "modes"])
 def test_missing_record_requests_a_full_run(recorded: pathlib.Path, record: str) -> None:
     (recorded / ".testscope" / f"{record}.json").unlink()
 
@@ -294,3 +329,43 @@ def test_ci_step_records_then_fails_when_a_test_added_to_a_recorded_file_fails(
     assert len(ran) == 1, [run.stdout + run.stderr for run in runs]
     assert (ran[0].returncode != 0) is failing, ran[0].stdout
     assert all(run.returncode == 0 for run in runs if run is not ran[0]), [run.stdout for run in runs]
+
+
+@pytest.mark.timeout(60)
+def test_records_children_whose_measurement_is_not_confirmed(tmp_path: pathlib.Path) -> None:
+    """記録を残さなかった子（隔離オプション、止められたspawn）を起動した試験を境界に残す。  pyfltr: allow-comment"""
+    root = _repository_with_unconfirmed_children(tmp_path / "repo")
+    _record(root)
+
+    boundary = set(json.loads((root / ".testscope" / "boundary.json").read_text(encoding="utf-8")))
+
+    assert {"isolated_test.py::test_isolated_child", "spawned_test.py::test_spawned_child"} <= boundary
+    assert "traced_test.py::test_inherited_child" not in boundary
+
+
+@pytest.mark.timeout(240)
+@pytest.mark.parametrize(
+    ("change", "failed"),
+    [
+        ("child", ["isolated_test.py::test_isolated_child", "spawned_test.py::test_spawned_child"]),
+        ("mode", ["mode_test.py::test_tool_is_executable"]),
+    ],
+)
+def test_ci_step_fails_when_a_change_reaches_only_what_the_record_cannot_see(
+    tmp_path: pathlib.Path, change: str, failed: list[str]
+) -> None:
+    """計測を確かめられない子だけが実行するコードの変更と、実行ビットだけの変更でCIが失敗する。  pyfltr: allow-comment"""
+    root = _repository_with_unconfirmed_children(tmp_path / "repo")
+    recording = _run_ci_step(root, tmp_path, "pytest-root", "1/1")
+    assert recording.returncode == 0, recording.stdout + recording.stderr
+    if change == "child":
+        (root / "child_only.py").write_text("def ok():\n    return False\n", encoding="utf-8")
+    else:
+        (root / "tool.sh").chmod(0o644)
+        run_git(root, "add", "tool.sh")
+        run_git(root, "commit", "-q", "-m", "drop the executable bit")
+
+    run = _run_ci_step(root, tmp_path, "pytest-root", "1/1")
+
+    assert run.returncode != 0, run.stdout + run.stderr
+    assert all(f"{node} FAILED" in run.stdout for node in failed), run.stdout + run.stderr

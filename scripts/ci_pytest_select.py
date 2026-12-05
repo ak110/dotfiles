@@ -5,7 +5,7 @@
 選ぶ単位はファイルで、選んだファイルのうち`--test-shard`の分割に入るnodeを出す。
 変更した試験ファイル、記録に無い試験（新しい関数・パラメータ・分割の移動）を収集したファイル、
 記録の届かない子プロセスを起動したファイル（`agent_toolkit._testing.impact_boundary`）は、記録の照合によらず選ぶ。
-影響する試験が無ければ何も出さず終了0。全件が必要な時（記録が無い、形式が違う、影響範囲を限定できないファイルの変更、収集の失敗）は
+影響する試験が無ければ何も出さず終了0。全件が必要な時（記録が無い、形式が違う、ファイルモードの変更、影響範囲を限定できないファイルの変更、収集の失敗）は
 理由を標準エラーへ出して終了3。
 
 pyfltrの影響選択は選定の子プロセスを20秒で打ち切り、本リポジトリでは依存の索引の構築がそれを超えて毎回全件へ戻っていた。
@@ -38,6 +38,12 @@ def select_nodes(root: pathlib.Path, targets: list[str], shard: str | None) -> t
     boundary = impact_boundary.load(root)
     if boundary is None:
         return None, "記録の届かない子プロセスの記録が無い"
+    recorded_modes, current_modes = impact_boundary.load_modes(root), impact_boundary.git_modes(root)
+    if recorded_modes is None or current_modes is None:
+        return None, "比較するファイルモードの記録が無い"
+    mode_changes = sorted(p for p in recorded_modes.keys() & current_modes.keys() if recorded_modes[p] != current_modes[p])
+    if mode_changes:
+        return None, f"ファイルモードの変更: {', '.join(mode_changes)}"
     if os.sep != "/":
         mapping["deps"] = [d[:2] + d[2:].replace(os.sep, "/") if d[:2] in ("f:", "r:", "d:") else d for d in mapping["deps"]]
     found = selection.compute(str(root), mapping)
