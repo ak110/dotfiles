@@ -52,11 +52,7 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     _atk_help.add_command(loop_sub, "abort", **_atk_help.HELP["atk wi process-loop abort"])
     _atk_help.add_command(loop_sub, "abort-cancel", **_atk_help.HELP["atk wi process-loop abort-cancel"])
     _atk_help.add_command(loop_sub, "status", **_atk_help.HELP["atk wi process-loop status"])
-    _atk_help.add_command(loop_sub, "run", **_atk_help.HELP["atk wi process-loop run"]).add_argument(
-        "--select",
-        action="store_true",
-        help="選定・公開・リリース・反映を動かす。省略すると観測と報告だけで、担当を起動しない。",
-    )
+    _atk_help.add_command(loop_sub, "run", **_atk_help.HELP["atk wi process-loop run"])
     _loop_cli.build_decision_submit_parser(
         _atk_help.add_command(loop_sub, "decision-submit", **_atk_help.HELP["atk wi process-loop decision-submit"])
     )

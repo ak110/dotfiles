@@ -220,7 +220,7 @@ def test_adopted_lane_is_finished_only_when_path_registration_and_branch_are_gon
 
 def _runner(directory: pathlib.Path, before: m.LoopState) -> runner._Runner:  # pylint: disable=protected-access
     (directory / "base.json").write_text(json.dumps({"state": before.model_dump(mode="json"), "keys": {}}), encoding="utf-8")
-    return runner._Runner(directory, selection=False)  # pylint: disable=protected-access
+    return runner._Runner(directory)  # pylint: disable=protected-access
 
 
 def _settle(scheduler: runner._Runner) -> None:  # pylint: disable=protected-access
@@ -255,7 +255,7 @@ def test_permit_is_accepted_once_wherever_the_scheduler_or_the_server_stopped(
     if agents.crash:
         _crash(first)
         agents.crash = None
-    restarted = runner._Runner(tmp_path, selection=False)  # pylint: disable=protected-access
+    restarted = runner._Runner(tmp_path)  # pylint: disable=protected-access
     restarted._reconcile()  # pylint: disable=protected-access
     _settle(restarted)
     assert agents.accepted == [PERMIT.delivery_id]
@@ -285,7 +285,7 @@ def test_restarted_start_finds_the_worker_whose_launch_reply_was_lost(tmp_path: 
     store.mkdir()
     _lost_reply(store, agents, _launching())
     assert agents.started == ["s-2"]
-    _settle(runner._Runner(store, selection=False))  # pylint: disable=protected-access
+    _settle(runner._Runner(store))  # pylint: disable=protected-access
     adopted = loop_store.Store(store).state.lanes["lane-01"]
     assert (adopted.phase, adopted.session_id, adopted.launches) == (m.LanePhase.PLANNING, "s-2", 1)
     assert agents.started == ["s-2"]
@@ -320,7 +320,7 @@ def test_restarted_handoff_finds_the_successor_whose_reply_was_lost(tmp_path: pa
     agents.status["s-1"] = "interrupted"
     ended = state(lane(phase=m.LanePhase.IMPLEMENTING, order=None, session_ended=True, resources=RESOURCES))
     _lost_reply(store, agents, ended)
-    _settle(runner._Runner(store, selection=False))  # pylint: disable=protected-access
+    _settle(runner._Runner(store))  # pylint: disable=protected-access
     adopted = loop_store.Store(store).state.lanes["lane-01"]
     assert (adopted.session_id, adopted.session_ended, agents.started) == ("s-2", False, ["s-2"])
 

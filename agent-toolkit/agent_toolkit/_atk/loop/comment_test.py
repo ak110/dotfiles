@@ -18,7 +18,7 @@ def request(request_id: str, *, urgent: bool = False, at: float = NOW) -> m.Requ
 
 
 def judging(request_id: str, **fields: typing.Any) -> m.LoopState:
-    base = m.LoopState(scheduler_id="x", last_seq=10, selection_paused=False, operating=True, **fields)
+    base = m.LoopState(scheduler_id="x", last_seq=10, selection_paused=False, **fields)
     base = base.model_copy(update={"requests": {**base.requests, request_id: request(request_id)}})
     source = m.CommentInput(
         judgment_id="j-1",
@@ -132,16 +132,13 @@ def test_urgent_comment_starts_even_when_the_comment_slots_are_busy() -> None:
 
 
 def test_allowed_actions_follow_the_state() -> None:
-    paused = m.LoopState(selection_paused=True, operating=True)
-    running = m.LoopState(selection_paused=False, operating=True)
-    observing = m.LoopState(selection_paused=True)
+    paused = m.LoopState(selection_paused=True)
+    running = m.LoopState(selection_paused=False)
 
     assert "pause_selection" not in work.allowed_actions(paused)
     assert {"pause_selection", "abort", "submit_wi", "set_priority"} <= set(work.allowed_actions(running))
     assert "resume_selection" in work.allowed_actions(paused)
     assert "resume_selection" not in work.allowed_actions(running)
-    # 観測だけの起動では、コメントからも選定を動かせない。  # pyfltr: allow-comment
-    assert not {"resume_selection", "pause_selection"} & set(work.allowed_actions(observing))
 
 
 def test_lane_actions_are_offered_by_the_lane_phases() -> None:

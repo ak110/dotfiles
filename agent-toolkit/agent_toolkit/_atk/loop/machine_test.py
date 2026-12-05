@@ -35,7 +35,6 @@ RESOURCES = m.LaneResources(record_path="/lanes/lane-01.json", repo_path="/r", w
 
 
 def state(*lanes: m.Lane, **fields: typing.Any) -> m.LoopState:
-    fields.setdefault("operating", True)
     return m.LoopState(scheduler_id="x", last_seq=10, lanes={item.lane_id: item for item in lanes}, **fields)
 
 
@@ -411,10 +410,10 @@ def test_closing_a_lane_admits_the_waiting_lane_and_records_the_outcome() -> Non
 
 GLOBAL_TABLE = [
     (
-        "起動は停止した状態を戻し、選定を止めて始める",
-        state(mode="stopped", selection_paused=False),
+        "起動は停止した状態を戻し、選定を動かして始める",
+        state(mode="stopped"),
         m.RunStarted(scheduler_id="y", pid=1, version="1"),
-        {"mode": "running", "selection_paused": True, "scheduler_id": "x"},
+        {"mode": "running", "selection_paused": False, "scheduler_id": "x"},
         [],
     ),
     (
@@ -613,10 +612,11 @@ def test_changed_notice_replaces_the_one_shown_in_reports() -> None:
 
 
 def test_restart_after_a_version_change_keeps_the_selection_state() -> None:
-    running = state(selection_paused=False)
+    paused = state(selection_paused=True)
     fresh = m.RunStarted(scheduler_id="y", pid=2, version="2.0.0")
-    restarted = m.RunStarted(scheduler_id="y", pid=2, version="2.0.1", selection=False, restarted_from="2.0.0")
+    restarted = m.RunStarted(scheduler_id="y", pid=2, version="2.0.1", restarted_from="2.0.0")
 
-    assert machine.step(running, m.Event(seq=11, at=NOW, key="r1", body=fresh)).state.selection_paused is True
-    after = machine.step(running, m.Event(seq=11, at=NOW, key="r2", body=restarted)).state
-    assert after.selection_paused is False and after.scheduler_id == "x"
+    # 新しい起動は選定を動かし、版の変化による起動し直しはコメントで止めた選定を止めたまま続ける。  # pyfltr: allow-comment
+    assert machine.step(paused, m.Event(seq=11, at=NOW, key="r1", body=fresh)).state.selection_paused is False
+    after = machine.step(paused, m.Event(seq=11, at=NOW, key="r2", body=restarted)).state
+    assert after.selection_paused is True and after.scheduler_id == "x"

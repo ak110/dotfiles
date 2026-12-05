@@ -769,7 +769,6 @@ class RunStarted(_Strict):
     scheduler_id: str
     pid: int
     version: str
-    selection: bool = pydantic.Field(default=False, description="`--select`の起動。選定・公開・リリース・反映を動かす")
     restarted_from: str | None = pydantic.Field(default=None, description="配布物の世代の変化で起動し直した時の前の世代")
     generation: str = pydantic.Field(default="", description="このプロセスが読み込んだ配布物の世代（コードと依存）")
 
@@ -939,10 +938,6 @@ class LoopState(_Strict):
     version: Literal[1] = 1
     scheduler_id: str = ""
     mode: Literal["running", "draining", "stopped"] = "running"
-    operating: bool = pydantic.Field(
-        default=False,
-        description="選定・公開・リリース・反映を動かすか。`run --select`で起動した時だけ真で、既定は観測と報告だけ",
-    )
     selection_paused: bool = True
     last_seq: int = 0
     lanes: dict[str, Lane] = {}

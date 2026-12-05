@@ -72,7 +72,7 @@ def test_restart_goes_through_the_launcher_and_is_not_repeated_for_a_target_it_c
     monkeypatch.setattr(runner.loop_store, "root", lambda: tmp_path / "state")
     executed: list[list[str]] = []
     monkeypatch.setattr(runner.os, "execv", lambda path, argv: executed.append([path, *argv]))
-    monkeypatch.setattr(runner.sys, "argv", ["/x/agent_toolkit/atk.py", "wi", "process-loop", "run", "--selection"])
+    monkeypatch.setattr(runner.sys, "argv", ["/x/agent_toolkit/atk.py", "wi", "process-loop", "run"])
     before = runner.generation(distribution)
     (distribution / "agent_toolkit/code.py").write_text("x = 3\n", encoding="utf-8")
     commit_all(distribution, "code")
@@ -88,16 +88,16 @@ def test_restart_goes_through_the_launcher_and_is_not_repeated_for_a_target_it_c
     monkeypatch.setattr(runner._Runner, "loop", loop)  # pylint: disable=protected-access
     monkeypatch.setenv(runner.RESTARTED_ENV, "")
     monkeypatch.delenv(runner.RESTARTED_ENV)
-    assert runner.run(selection=True) == 0
+    assert runner.run() == 0
     ((path, *argv),) = executed
     if os.name != "nt":
         assert path == argv[0] == str(distribution / "scripts" / "atk")
-    assert argv[-4:] == ["wi", "process-loop", "run", "--selection"]
+    assert argv[-3:] == ["wi", "process-loop", "run"]
     assert json.loads(os.environ[runner.RESTARTED_ENV]) == {"from": before, "to": target}
 
     # 後継が目標の世代を読み込めなかった時は、同じ目標へ起動し直さない。  # pyfltr: allow-comment
     monkeypatch.setattr(runner, "generation", lambda root: before)
-    restarted = runner._Runner(tmp_path / "state", selection=True, restarted_from=before, restart_target=target)  # pylint: disable=protected-access
+    restarted = runner._Runner(tmp_path / "state", restarted_from=before, restart_target=target)  # pylint: disable=protected-access
     monkeypatch.setattr(runner, "generation", lambda root: target)
     restarted.generation_checked_at = 0
     assert restarted.refused == target and not restarted._generation_changed()  # pylint: disable=protected-access
@@ -115,7 +115,7 @@ def _scheduler(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, **fields
     (directory / "base.json").write_text(json.dumps({"state": before.model_dump(mode="json"), "keys": {}}), encoding="utf-8")
     monkeypatch.setattr(runner.signal, "signal", lambda *_args: None)
     monkeypatch.setattr(children, "agents_server", lambda: type("Journal", (), {"journal": staticmethod(lambda _s: [])})())
-    scheduler = runner._Runner(directory, selection=False)  # pylint: disable=protected-access
+    scheduler = runner._Runner(directory)  # pylint: disable=protected-access
     scheduler.observed_at = scheduler.sessions_checked_at = scheduler.pruned_at = later
     return scheduler
 

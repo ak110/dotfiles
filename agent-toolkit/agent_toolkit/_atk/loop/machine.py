@@ -73,9 +73,8 @@ def _run_started(work: Work, body: m.RunStarted) -> None:
         scheduler_id=work.state.scheduler_id or body.scheduler_id,
         mode="running" if work.state.mode == "stopped" else work.state.mode,
         started_at=work.state.started_at or work.now,
-        # 配布物の版の変化で起動し直した時は、選定の停止・再開と副作用の有効化をそのまま引き継ぐ。  # pyfltr: allow-comment
-        selection_paused=work.state.selection_paused if body.restarted_from else not body.selection,
-        operating=work.state.operating if body.restarted_from else body.selection,
+        # 配布物の版の変化で起動し直した時は、選定の停止・再開をそのまま引き継ぐ。  # pyfltr: allow-comment
+        selection_paused=work.state.selection_paused if body.restarted_from else False,
     )
 
 
@@ -398,8 +397,6 @@ def _apply_action(work: Work, action: Any) -> m.AppliedAction:
     if action.kind == "resume_selection":
         if work.state.mode != "running":
             return done("中断の要求中か停止済みのため、選定を再開しない", ok=False)
-        if not work.state.operating:
-            return done("観測だけの起動（--select無し）のため、選定を再開しない", ok=False)
         work.update(selection_paused=False)
         work.maybe_select()
         return done("新しい選定を再開した")

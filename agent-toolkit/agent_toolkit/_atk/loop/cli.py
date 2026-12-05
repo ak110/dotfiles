@@ -71,7 +71,7 @@ def cmd_decision_submit(args: argparse.Namespace) -> int:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    return runner.run(selection=args.select)
+    return runner.run()
 
 
 def print_status() -> None:

@@ -75,7 +75,7 @@ def is_running(directory: pathlib.Path) -> bool:
         return False
 
 
-def run(*, selection: bool = False) -> int:
+def run() -> int:
     directory = loop_store.root()
     directory.mkdir(parents=True, exist_ok=True)
     lock = FileLock(lock_path(directory))
@@ -89,7 +89,7 @@ def run(*, selection: bool = False) -> int:
         outcome.report_success(f"常駐スケジューラーは稼働中（PID {heartbeat.get('pid', '不明')}）のため、この起動は何もしない")
         return 0
     try:
-        runner = _Runner(directory, selection=selection, restarted_from=restarted_from, restart_target=restart.get("to"))
+        runner = _Runner(directory, restarted_from=restarted_from, restart_target=restart.get("to"))
         code = runner.loop()
     finally:
         lock.release()
@@ -139,7 +139,6 @@ class _Runner:
         self,
         directory: pathlib.Path,
         *,
-        selection: bool,
         restarted_from: str | None = None,
         restart_target: str | None = None,
     ) -> None:
@@ -154,7 +153,6 @@ class _Runner:
         self.stop = threading.Event()
         self.started_at = time.time()
         self.version = plugin_version(_ROOT)
-        self.selection = selection
         self.versions: tuple[str, ...] = ()
         self.versions_at = 0.0
         self.observed_at = 0.0
@@ -192,7 +190,6 @@ class _Runner:
                 scheduler_id=str(uuid.uuid4()),
                 pid=os.getpid(),
                 version=self.version,
-                selection=self.selection,
                 restarted_from=self.restarted_from,
                 generation=self.generation,
             ),
