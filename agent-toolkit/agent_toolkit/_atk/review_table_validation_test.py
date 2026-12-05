@@ -25,39 +25,26 @@ def test_add_requires_round(tmp_path: pathlib.Path) -> None:
         table.add(path, "", _TRACK, "module.py:10", "指摘")
 
 
-def test_validate_rejects_non_integer_round(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize(
+    ("cells", "match", "guide"),
+    [
+        (("R1", _TRACK, "位置", "指摘", "詳細", "内容", ""), "ラウンドが1以上の整数ではない", None),
+        (("1", "invalid", "位置", "指摘", "詳細", "内容", ""), "trackが正規値ではない", "trackの正規値集合"),
+        (("1", _TRACK, "位置", "指摘", "詳細", "", "", ""), "未応答", "atk review-table respond <PATH> --row-id 1"),
+    ],
+    ids=["round", "track", "unanswered"],
+)
+def test_validate_rejects_invalid_rows(tmp_path: pathlib.Path, cells: tuple[str, ...], match: str, guide: str | None) -> None:
     path = tmp_path / "review.tsv"
-    cells = ("R1", _TRACK, "位置", "指摘", "詳細", "内容", "")
     path.write_text(
         "\t".join(json.dumps(value, ensure_ascii=False) for value in cells) + "\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="ラウンドが1以上の整数ではない"):
+    with pytest.raises(ValueError, match=match) as exc_info:
         table.validate(path)
-
-
-def test_validate_rejects_invalid_track(tmp_path: pathlib.Path) -> None:
-    path = tmp_path / "review.tsv"
-    cells = ("1", "invalid", "位置", "指摘", "詳細", "内容", "")
-    path.write_text(
-        "\t".join(json.dumps(value, ensure_ascii=False) for value in cells) + "\n",
-        encoding="utf-8",
-    )
-    with pytest.raises(next_action.ActionableError, match="trackが正規値ではない") as exc_info:
-        table.validate(path)
-    assert "trackの正規値集合" in exc_info.value.next_action
-
-
-def test_validate_rejects_unanswered_response(tmp_path: pathlib.Path) -> None:
-    path = tmp_path / "review.tsv"
-    cells = ("1", _TRACK, "位置", "指摘", "詳細", "", "", "")
-    path.write_text(
-        "\t".join(json.dumps(value, ensure_ascii=False) for value in cells) + "\n",
-        encoding="utf-8",
-    )
-    with pytest.raises(next_action.ActionableError, match="未応答") as exc_info:
-        table.validate(path)
-    assert "atk review-table respond <PATH> --row-id 1" in exc_info.value.next_action
+    if guide is not None:
+        assert isinstance(exc_info.value, next_action.ActionableError)
+        assert guide in exc_info.value.next_action
 
 
 def test_row_id_diagnostic_guides_response(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
