@@ -529,6 +529,23 @@ def test_submission_dispatch_uses_its_own_git_worktree(monkeypatch):
     assert submit._execute(run_id) == 0
 
 
+def _save_bound_uwi(notes, run_id, title):
+    return add.add_entries(
+        notes,
+        messages=[
+            "---\nwi_submit_bindings: "
+            + json.dumps({run_id: ["request-1"]})
+            + f"\n---\n{title}\n\n## 判断材料\n\n"
+            + UWI_DECISION_FIELDS
+        ],
+        target_repo=_REQUEST["target_repo"],
+        source="agent",
+        now=datetime.datetime.now(datetime.UTC),
+        entry_type="uwi",
+        question_type="yes-no",
+    )[0]
+
+
 @pytest.mark.cpu_limit(
     1.5,
     reason=("実保存したWIを公開showで照会し、未完了処置の再実行を拒否する。同じ実Git保存群の所有CPU最大0.672秒を基準にする。"),
@@ -538,20 +555,7 @@ def test_public_show_recovers_saved_wi_before_finish_and_same_report(notes, monk
     with pytest.raises(OSError):
         submit.accept(submit.Request.model_validate(_REQUEST))
     run_id = submit.show("request-1")["run"]["run_id"]
-    filename = add.add_entries(
-        notes,
-        messages=[
-            "---\nwi_submit_bindings: "
-            + json.dumps({run_id: ["request-1"]})
-            + "\n---\n保存済みの処置\n\n## 判断材料\n\n"
-            + UWI_DECISION_FIELDS
-        ],
-        target_repo=_REQUEST["target_repo"],
-        source="agent",
-        now=datetime.datetime.now(datetime.UTC),
-        entry_type="uwi",
-        question_type="yes-no",
-    )[0]
+    filename = _save_bound_uwi(notes, run_id, "保存済みの処置")
     code, output, error = _call(["--show", "request-1"], capsys)
     assert code == 0, error
     value = json.loads(output)
@@ -572,20 +576,7 @@ def test_incomplete_submission_waits_for_confirmation_answer(notes, monkeypatch,
     with pytest.raises(OSError):
         submit.accept(submit.Request.model_validate(_REQUEST))
     run_id = submit.show("request-1")["run"]["run_id"]
-    filename = add.add_entries(
-        notes,
-        messages=[
-            "---\nwi_submit_bindings: "
-            + json.dumps({run_id: ["request-1"]})
-            + "\n---\n確認が必要\n\n## 判断材料\n\n"
-            + UWI_DECISION_FIELDS
-        ],
-        target_repo=_REQUEST["target_repo"],
-        source="agent",
-        now=datetime.datetime.now(datetime.UTC),
-        entry_type="uwi",
-        question_type="yes-no",
-    )[0]
+    filename = _save_bound_uwi(notes, run_id, "確認が必要")
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", run_id)
     submit.finish(
         submit.Result(

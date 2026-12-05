@@ -5,8 +5,8 @@
 import contextlib
 import pathlib
 import subprocess
-from collections.abc import Generator
 
+import filelock
 import pytest
 
 from agent_toolkit import atk
@@ -20,68 +20,8 @@ from agent_toolkit._testing.wi_add_support import _invoke_add_body_file, _prepar
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS as _AGENT_AWI_SECTIONS
+from agent_toolkit._testing.wi_sync_stub import disable_git_sync
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
-
-
-def test_flat_add_operation_is_public(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    notes = tmp_path / "private-notes"
-    (notes / "2024" / "01").mkdir(parents=True)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-    generated = add_module.add_entries(
-        notes,
-        messages=[_AGENT_AWI_BODY],
-        target_repo="github.com/example/repo",
-        source="test",
-        now=_FIXED_DT,
-    )
-    assert generated == [f"{_FIXED_DT:%Y%m%d-%H%M%S}-001.md"]
-    content = (notes / "2024" / "01" / generated[0]).read_text(encoding="utf-8")
-    assert "target_repo: github.com/example/repo" in content
-    assert "source: test" in content
-
-
-def test_add_reloads_saved_details_while_holding_lock(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """投入後の表示情報を排他ロック内で再読込する。"""
-    notes = _setup_notes(tmp_path)
-    lock_state = {"held": False}
-
-    @contextlib.contextmanager
-    def tracked_lock(*_args: object, **_kwargs: object) -> Generator[None]:
-        lock_state["held"] = True
-        try:
-            yield
-        finally:
-            lock_state["held"] = False
-
-    original_read = add_module.read_saved_entry_details  # pylint: disable=protected-access  # noqa: SLF001
-
-    def read_while_locked(path: pathlib.Path, *, expected_body: str) -> dict[str, object | None]:
-        assert lock_state["held"]
-        return original_read(path, expected_body=expected_body)
-
-    monkeypatch.setattr(_wi_sync, "repo_lock", tracked_lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(add_module, "read_saved_entry_details", read_while_locked)
-    saved_details: dict[str, dict[str, object | None]] = {}
-
-    generated = add_module.add_entries(
-        notes,
-        messages=[_AGENT_AWI_BODY],
-        target_repo="github.com/example/repo",
-        source="test",
-        now=_FIXED_DT,
-        saved_details=saved_details,
-    )
-
-    assert saved_details[generated[0]]["target_repo"] == "github.com/example/repo"
-    assert "saved_body" not in saved_details[generated[0]]
-    assert "body_match" not in saved_details[generated[0]]
 
 
 @pytest.mark.parametrize("count", [1, 2])
@@ -125,9 +65,7 @@ def test_flat_add_operation_records_matching_target_commit(
 ) -> None:
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
 
     generated = add_module.add_entries(
         notes,
@@ -149,9 +87,7 @@ def test_flat_add_operation_omits_commit_for_frontmatter_repo_override(
 ) -> None:
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     message = "---\ntarget_repo: github.com/other/repo\n---\n\n本文"
 
     generated = add_module.add_entries(
@@ -174,9 +110,7 @@ def test_flat_add_operation_rejects_input_target_commit(
 ) -> None:
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     message = f"---\ntarget_commit: {'f' * 40}\n---\n\n本文"
 
     with pytest.raises(WebInputError, match="target_commit"):
@@ -214,9 +148,7 @@ def test_flat_add_operation_rejects_non_full_oid(
 def test_flat_add_operation_normalizes_frontmatter_target_repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
 
     message = f"---\ntarget_repo: GitHub.com/Example/Repo\nsource: test\n---\n\n{_AGENT_AWI_BODY}"
     generated = add_module.add_entries(
@@ -238,9 +170,7 @@ def test_flat_add_operation_carries_over_unknown_frontmatter_keys(
 ) -> None:
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
 
     message = (
         "---\ntarget_repo: github.com/example/repo.git\nsource: alert-monitor\n"
@@ -268,9 +198,7 @@ def test_flat_add_operation_preserves_nonreserved_frontmatter_for_cross_reposito
 ) -> None:
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     message = (
         f"---\ntarget_repo: github.com/target/repo\nsource: alert-monitor\nalert_keys: github-run:1\n---\n\n{_AGENT_AWI_BODY}"
     )
@@ -298,9 +226,7 @@ def test_flat_add_operation_rejects_input_queue_schedule(
 ) -> None:
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     message = (
         "---\ntarget_repo: github.com/example/repo\nqueue_schedule:\n  type: normal\nalert_keys: github-run:1\n---\n\n本文\n"
     )
@@ -346,9 +272,7 @@ def test_flat_add_operation_rejects_reserved_metadata_atomically(
 ) -> None:
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     message = (
         f"---\ntarget_repo: github.com/example/repo\n{reserved_key}: {reserved_value}\nalert_keys: github-run:1\n---\n\n本文\n"
     )
@@ -374,9 +298,7 @@ def test_add_reports_body_mismatch_when_saved_body_is_altered(
 ) -> None:
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     original_read = add_module.read_saved_entry_details  # pylint: disable=protected-access  # noqa: SLF001
     captured: dict[str, str] = {}
 
@@ -411,9 +333,7 @@ def test_add_reports_body_match_for_trailing_newline_difference_only(
 ) -> None:
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     original_read = add_module.read_saved_entry_details  # pylint: disable=protected-access  # noqa: SLF001
 
     def read_without_trailing_newline(path: pathlib.Path, *, expected_body: str) -> dict[str, object | None]:
@@ -497,9 +417,7 @@ def test_uwi_accepts_matching_metadata_and_rejects_conflicts(
     question_type: str,
 ) -> None:
     notes = tmp_path / "private-notes"
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     message = "---\ntype: uwi\nscope: review\nquestion_type: choice\nchoices: [第一案, 第二案]\n---\n\nどちらを選ぶか。"
     if question_type != "choice":
         with pytest.raises(WebInputError, match="question_type"):
@@ -529,3 +447,42 @@ def test_uwi_accepts_matching_metadata_and_rejects_conflicts(
         )
         [saved] = notes.rglob(filename)
         assert "choices: 第一案,第二案" in saved.read_text(encoding="utf-8")
+
+
+def test_add_saved_details_are_read_while_repo_lock_is_held(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """投入後の表示情報は、他の書き手を排他したまま読む（実ロックの保持状態を保存ファイルの読込時に観測する）。"""
+    notes = _prepare_notes(tmp_path, monkeypatch)
+    monkeypatch.undo()  # 実ロックを使うため、同期の差し替えを外す
+    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
+    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    lock_path = _wi_sync.repo_lock_path(notes)
+    held_during_saved_reads: list[bool] = []
+    original_read_bytes = pathlib.Path.read_bytes
+
+    def read_bytes(path: pathlib.Path) -> bytes:
+        if path.parent == notes / "2024" / "01" and path.suffix == ".md":
+            probe = filelock.FileLock(lock_path)
+            try:
+                probe.acquire(timeout=0)
+            except filelock.Timeout:
+                held_during_saved_reads.append(True)
+            else:
+                probe.release()
+                held_during_saved_reads.append(False)
+        return original_read_bytes(path)
+
+    monkeypatch.setattr(pathlib.Path, "read_bytes", read_bytes)
+    saved_details: dict[str, dict[str, object | None]] = {}
+
+    add_module.add_entries(
+        notes,
+        messages=[_AGENT_AWI_BODY],
+        target_repo="github.com/example/repo",
+        source="test",
+        now=_FIXED_DT,
+        saved_details=saved_details,
+    )
+
+    assert saved_details
+    assert held_during_saved_reads
+    assert all(held_during_saved_reads)

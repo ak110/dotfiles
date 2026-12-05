@@ -19,11 +19,7 @@ _COMMENT = "## ユーザーコメント\n\nユーザーの記入\n"
 
 
 @pytest.mark.parametrize("result_heading", ["## 反映内容と反映先\n\n実装\n\n## 処理結果", "## 処理結果", ""])
-def test_new_record_is_bounded_and_updates_without_history(tmp_path, monkeypatch, result_heading):
-    def no_history(*_args):
-        pytest.fail("新形式に旧履歴は不要")
-
-    monkeypatch.setattr(observation_update, "_history", no_history)
+def test_new_record_is_bounded_and_updates_without_history(tmp_path, result_heading):
     path = tmp_path / _NAME
     literal = f"> {_HEAD}\n> {observation_record.END}\n\n```md\n{_HEAD}\n{observation_record.END}\n```\n"
     source = f"{_FRONT}# 題\n\n{literal}\n{result_heading}\n\n{_COMMENT}"

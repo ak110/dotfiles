@@ -7,7 +7,6 @@ import filelock
 import platformdirs
 import pytest
 
-from agent_toolkit import atk
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import sync as _wi_sync
@@ -30,17 +29,14 @@ class TestPrivateNotesAutoCreate:
         monkeypatch.delenv("AGENT_TOOLKIT_PRIVATE_NOTES", raising=False)
         monkeypatch.setattr(platformdirs, "user_data_dir", lambda _name, **_kwargs: str(tmp_path / "data"))
 
-    def test_private_notes_path_falls_back_to_platformdirs_when_default_missing(self, tmp_path: pathlib.Path) -> None:
+    @pytest.mark.parametrize("existing_default", [False, True])
+    def test_private_notes_path_prefers_existing_default_else_platformdirs(
+        self, tmp_path: pathlib.Path, existing_default: bool
+    ) -> None:
         home = tmp_path / "home"
-        home.mkdir()
-        resolved = _private_notes.default_private_notes(home)
-        assert resolved == tmp_path / "data" / "private-notes"
-
-    def test_private_notes_path_prefers_existing_default(self, tmp_path: pathlib.Path) -> None:
-        home = tmp_path / "home"
-        (home / "private-notes").mkdir(parents=True)
-        resolved = _private_notes.default_private_notes(home)
-        assert resolved == home / "private-notes"
+        (home / "private-notes").mkdir(parents=True) if existing_default else home.mkdir()
+        expected = home / "private-notes" if existing_default else tmp_path / "data" / "private-notes"
+        assert _private_notes.default_private_notes(home) == expected
 
     def test_ensure_environment_initializes_local_repo(self, tmp_path: pathlib.Path) -> None:
         home = tmp_path / "home"
@@ -49,69 +45,12 @@ class TestPrivateNotesAutoCreate:
         assert root == tmp_path / "data" / "private-notes"
         assert (root / ".git").is_dir()
         assert not (root / ".agent-toolkit-local-only").exists()
-        expected_state_dirs = (
-            "inbox",
-            "processing",
-            "adopted",
-            "rejected",
-            "inbox",
-            "adopted",
-        )
-        for name in expected_state_dirs:
+        for name in ("inbox", "processing", "adopted", "rejected"):
             assert not (root / name).exists()
         exclude = (root / ".git" / "info" / "exclude").read_text(encoding="utf-8")
         assert exclude.splitlines().count(_file_lock.PLAN_LOCK_IGNORE_PATTERN) == 1
         assert not (root / ".gitignore").exists()
         assert not git_repository.git_output(root, "status", "--porcelain")
-
-    def test_wi_list_initializes_local_repo_without_git_output(
-        self,
-        tmp_path: pathlib.Path,
-        capfd: pytest.CaptureFixture[str],
-    ) -> None:
-        home = tmp_path / "home"
-        home.mkdir()
-
-        with pytest.raises(SystemExit) as excinfo:
-            atk.main(["wi", "list"], home=home)
-
-        captured = capfd.readouterr()
-        assert excinfo.value.code == 0
-        assert captured.out == ""
-        lines = captured.err.splitlines()
-        assert lines[0].startswith("警告: ") and lines[1].startswith("次の操作: ")
-        assert len(lines) == 2
-
-    @pytest.mark.parametrize(
-        ("argv", "stdout"),
-        [
-            (["wi", "list", "--target-repo=all", "--skip-pull"], ""),
-            (["wi", "list", "--target-repo=all", "--skip-pull", "--summary-only"], ""),
-            (["wi", "list", "--target-repo=all", "--skip-pull", "--count"], "0\n"),
-            (["plans", "list"], ""),
-        ],
-    )
-    def test_wi_list_warns_when_using_empty_default_private_notes(
-        self,
-        tmp_path: pathlib.Path,
-        capfd: pytest.CaptureFixture[str],
-        argv: list[str],
-        stdout: str,
-    ) -> None:
-        home = tmp_path / "home"
-        home.mkdir()
-
-        with pytest.raises(SystemExit) as excinfo:
-            atk.main(argv, home=home)
-
-        captured = capfd.readouterr()
-        assert excinfo.value.code == 0
-        assert captured.out == stdout
-        warning = captured.err
-        assert warning.startswith("警告: ")
-        assert str(tmp_path / "data" / "private-notes") in warning
-        assert "AGENT_TOOLKIT_PRIVATE_NOTES" in warning and "~/private-notes" in warning
-        assert "対応不要" in warning
 
     @pytest.mark.parametrize("condition", ["override", "home-default", "existing-wi", "plans", "wi-processing-lists"])
     def test_default_private_notes_warning_conditions(

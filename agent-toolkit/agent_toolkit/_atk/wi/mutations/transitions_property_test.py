@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import datetime
 import pathlib
 import tempfile
@@ -13,6 +12,7 @@ from agent_toolkit._atk.wi import entry_text, readiness
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
+from agent_toolkit._testing.wi_mutations_support import _disable_transition_git
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
 
 _NOW = datetime.datetime(2026, 10, 5, tzinfo=datetime.UTC)
@@ -37,11 +37,6 @@ _SOURCES = {
 }
 
 
-def _disable_git(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-
-
 def _state(notes: pathlib.Path) -> str | None:
     paths = list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/entry.md"))
     assert len(paths) <= 1
@@ -62,7 +57,7 @@ def _state(notes: pathlib.Path) -> str | None:
     ),
 )
 def test_transition_sequences_match_reference_model(actions: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    _disable_git(monkeypatch)
+    _disable_transition_git(monkeypatch)
     with tempfile.TemporaryDirectory() as directory:
         notes = _setup_notes(pathlib.Path(directory))
         original = _write_awi_file(notes, "entry.md")
@@ -106,7 +101,7 @@ def test_transition_sequences_match_reference_model(actions: list[str], monkeypa
 
 
 def test_reopening_terminal_entry_strips_previous_result(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    _disable_git(monkeypatch)
+    _disable_transition_git(monkeypatch)
     notes = _setup_notes(tmp_path)
     source = _write_awi_file(notes, "entry.md")
     source.write_text(
@@ -125,7 +120,7 @@ def test_reopening_terminal_entry_strips_previous_result(monkeypatch: pytest.Mon
 
 
 def test_bulk_actor_cooldown_and_repeat_contract(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    _disable_git(monkeypatch)
+    _disable_transition_git(monkeypatch)
     notes = _setup_notes(tmp_path)
     first = _write_awi_file(notes, "first.md")
     second = _write_awi_file(notes, "second.md")

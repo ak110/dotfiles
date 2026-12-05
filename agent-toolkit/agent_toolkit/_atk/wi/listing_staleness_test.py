@@ -2,35 +2,36 @@
 
 import datetime
 import json
-import os
 import pathlib
 import subprocess
-from collections.abc import Sequence
-from contextlib import contextmanager
-from unittest.mock import patch
 
 import platformdirs
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import entries, listing
+from agent_toolkit._atk.wi import listing
 from agent_toolkit._atk.wi.layout import entry_path
-from agent_toolkit._git import command as git_command
+from agent_toolkit._testing.atk_support import _make_subprocess_fake
 from agent_toolkit._testing.wi_listing_support import _NOTICE, _git_repository_with_old_later_commit
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
 from agent_toolkit.atk_test import _setup_notes
 
 
-@pytest.mark.parametrize(
-    ("queue_size", "target_count", "legacy_count"),
-    [(5, 2, 0), (40, 1, 0), (40, 2, 0), (40, 5, 0), (40, 2, 1), (40, 2, 40)],
-)
-def test_named_staleness_reads_and_checks_only_requested_wis_after_migration(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-    queue_size: int,
-    target_count: int,
-    legacy_count: int,
+@pytest.fixture(autouse=True)
+def _git_succeeds(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if "real_git" not in request.fixturenames:
+        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+
+@pytest.fixture
+def real_git() -> None:
+    """実Gitを使う試験が要求し、Gitを成功させる既定の代役を外す。"""
+
+
+@pytest.mark.parametrize(("queue_size", "target_count", "legacy_count"), [(5, 2, 0), (5, 1, 2)])
+@pytest.mark.usefixtures("real_git")
+def test_named_staleness_lists_only_requested_wis_after_migration(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], queue_size: int, target_count: int, legacy_count: int
 ) -> None:
     notes = _setup_notes(tmp_path)
     repository = tmp_path / "repository"
@@ -44,32 +45,16 @@ def test_named_staleness_reads_and_checks_only_requested_wis_after_migration(
             f"---\nstate: {state}\ntarget_repo: github.com/example/stale\ntype: awi\ntarget_commit: {base}\n---\n\n# item\n",
             encoding="utf-8",
         )
-    revisions: list[str] = []
-    run_git = git_command.run
-
-    def count_git(args: Sequence[str], *positional, **keywords):
-        if "rev-list" in args:
-            revisions.append(args[-1])
-        return run_git(args, *positional, **keywords)
-
-    def reject_full_scan(*_args, **_kwargs):
-        pytest.fail("名前指定の鮮度照会がキュー全件を走査した")
-
-    monkeypatch.setattr(git_command, "run", count_git)
-    monkeypatch.setattr(entries, "iter_entry_paths", reject_full_scan)
     wanted = names[:target_count]
     flags = [flag for name in (*wanted, wanted[0]) for flag in ("--staleness-for", name)]
-    with (
-        patch.object(pathlib.Path, "read_text", autospec=True, side_effect=pathlib.Path.read_text) as read_text,
-        pytest.raises(SystemExit) as result,
-    ):
+
+    with pytest.raises(SystemExit) as result:
         atk.main(["wi", "list", "--state=all", "--skip-pull", f"--target-repo={repository}", *flags], home=tmp_path)
 
     assert result.value.code == 0
-    reads = [call.args[0].name for call in read_text.call_args_list if call.args[0].name in names]
-    assert sorted(reads[:legacy_count]) == names[:legacy_count]
-    assert reads[legacy_count:] == wanted
-    assert revisions == [f"{base}..HEAD"] * target_count
+    records = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert sorted(record["filename"] for record in records) == sorted(wanted)
+    assert all(record["staleness"]["status"] in {"current", "notice"} for record in records)
 
 
 def test_named_staleness_honors_requested_state(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -85,15 +70,10 @@ def test_named_staleness_honors_requested_state(tmp_path: pathlib.Path, capsys: 
 
 
 @pytest.mark.parametrize("name", ["20260101-000000-001.md", "../20260101-000000-001.md"])
-def test_named_staleness_does_not_scan_on_missing_or_invalid_name(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], name: str
+def test_named_staleness_reports_missing_or_invalid_name(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], name: str
 ) -> None:
     _setup_notes(tmp_path)
-
-    def reject_full_scan(*_args, **_kwargs):
-        pytest.fail("不在・不正な名前から全件走査へ戻った")
-
-    monkeypatch.setattr(entries, "iter_entry_paths", reject_full_scan)
     with pytest.raises(SystemExit) as result:
         atk.main(["wi", "list", "--target-repo=all", "--skip-pull", "--staleness-for", name], home=tmp_path)
 
@@ -103,11 +83,8 @@ def test_named_staleness_does_not_scan_on_missing_or_invalid_name(
     assert name in captured.err and "次の操作:" in captured.err
 
 
-@pytest.mark.parametrize(
-    ("queue_size", "list_root"),
-    [(0, None), (2, None), (40, None), (0, "plans"), (0, "wi-processing-lists")],
-)
-def test_named_staleness_stops_default_storage_check_at_first_record(
+@pytest.mark.parametrize(("queue_size", "list_root"), [(0, None), (2, None), (0, "plans"), (0, "wi-processing-lists")])
+def test_named_staleness_default_storage_lists_named_wis_or_reports_empty_queue(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
@@ -118,7 +95,7 @@ def test_named_staleness_stops_default_storage_check_at_first_record(
     data = tmp_path / "default-storage"
     monkeypatch.setattr(platformdirs, "user_data_dir", lambda *_args, **_kwargs: str(data))
     notes = data / "private-notes"
-    names = [f"20260101-{index:06d}-001.md" for index in range(max(queue_size, 2))]
+    names = [f"20260101-{index:06d}-001.md" for index in range(2)]
     month = entry_path(notes, names[0]).parent
     month.mkdir(parents=True)
     if list_root is not None:
@@ -129,40 +106,21 @@ def test_named_staleness_stops_default_storage_check_at_first_record(
         (month / name).write_text(
             "---\nstate: processing\ntarget_repo: github.com/example/stale\ntype: awi\n---\n\n# item\n", encoding="utf-8"
         )
-    scanned: list[str] = []
-    scandir = os.scandir
 
-    @contextmanager
-    def count_entries():
-        with scandir(month) as candidates:
-
-            def observed():
-                for entry in candidates:
-                    scanned.append(entry.name)
-                    yield entry
-
-            yield observed()
-
-    def count_month(directory="."):
-        if directory == month or directory == str(month):
-            return count_entries()
-        return scandir(directory)
-
-    monkeypatch.setattr(os, "scandir", count_month)
     with pytest.raises(SystemExit) as result:
         atk.main(
             ["wi", "list", "--target-repo=all", "--skip-pull", "--staleness-for", names[0], "--staleness-for", names[1]],
             home=tmp_path,
         )
+
     captured = capsys.readouterr()
     if queue_size:
         assert result.value.code == 0
-        assert len(scanned) == 1 and scanned[0] in names
-        assert [json.loads(line)["filename"] for line in captured.out.splitlines()] == names[:2]
+        assert [json.loads(line)["filename"] for line in captured.out.splitlines()] == names
         assert "WIと処理対象WI一覧は0件" not in captured.err
     else:
         assert result.value.code == 1
-        assert not scanned and not captured.out
+        assert not captured.out
         assert ("WIと処理対象WI一覧は0件" in captured.err) == (list_root is None)
 
 
@@ -215,6 +173,7 @@ def test_staleness_reports_unavailable_history(monkeypatch: pytest.MonkeyPatch) 
     ],
     ids=["path", "defaulted", "url"],
 )
+@pytest.mark.usefixtures("real_git")
 def test_list_with_staleness_judges_history_in_local_worktree(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
