@@ -210,7 +210,10 @@ def main(argv: list[str] | None = None) -> int:
         "--handoff-observation",
         action="append",
         metavar="WI",
-        help="公開後の観測を統括が引き取るレーン所属WIを記録する。--outputと組で反復指定可",
+        help=(
+            "公開後の観測を統括が引き取るレーン所属WIを記録する。記録したWIはレーンの新しい計画・統合の対象から外れる。"
+            "再実装が要るWIには使わず、--reopen-wiで元レーンへ戻す。--outputと組で反復指定可"
+        ),
     )
     parser.add_argument("--lane-session-id", metavar="ID", help="--handoff-observationの選定原本を持つ対象別のレーン所有ID")
     parser.add_argument(
