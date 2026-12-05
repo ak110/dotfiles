@@ -12,7 +12,7 @@ from typing import Literal
 
 from agent_toolkit._common import dotfiles_mode, private_directory
 
-from pytools._internal import common
+from pytools._internal import claude_common, common
 
 logger = logging.getLogger(__name__)
 PLUGIN = "modern-web-guidance@googlechrome"
@@ -241,9 +241,20 @@ def run(host: Literal["claude", "codex", "antigravity"]) -> bool:
                 if host == "codex"
                 else ["plugin", "update" if installed else "install", PLUGIN, "--scope=user"]
             )
+            if host == "claude" and installed and registered:
+                if not command(["plugin", "marketplace", *operation]):
+                    raise ValueError("marketplaceを更新できません")
+                latest = claude_common.advertised_version(markets, "googlechrome", PLUGIN.partition("@")[0])
+                if latest is not None and all(entry.get("version") == latest for entry in installed):
+                    return True
+                operation = []
             changed = _preserve_cache(
                 host,
-                lambda: command(["plugin", "marketplace", *operation]) and command(args) and _verify_plugin(host, execute),
+                lambda: (
+                    (not operation or command(["plugin", "marketplace", *operation]))
+                    and command(args)
+                    and _verify_plugin(host, execute)
+                ),
             )
         if not changed:
             raise ValueError("導入または更新に失敗しました")
