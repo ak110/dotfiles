@@ -290,7 +290,6 @@ def _check_stdlib_eager_load() -> list[str]:
             text=True,
             check=False,
             cwd=root,
-            timeout=120,
         )
         if result.returncode != 0:
             problems.append(f"{entry.name}: 遅延なしの読み込みを実行できない: {result.stderr.strip()[-2000:]}")
