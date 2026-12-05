@@ -651,13 +651,26 @@ def _middle_took_the_child(tmp_path, *, alias_root: str):
     )
 
 
-@pytest.mark.parametrize("case", ["restored", "unresolved-route", "unsearchable-runs", "unreadable-root-alias"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "restored",
+        "unresolved-route",
+        "unsearchable-runs",
+        "unreadable-root-alias",
+        "root-alias-unreadable-once",
+        "corrupt-root-alias",
+    ],
+)
 def test_second_transfer_uses_the_wait_route_of_the_collected_middle_conversation(tmp_path, monkeypatch, case):
     """二度目の移譲は、回収済みの前任の待機の経路を待機側と同じ永続索引から復元し、確定できなければ所有を更新しない。
 
-    経路の待機runを祖先の権限で列挙できない間も確定せず、回復後の再実行で退避先を旧版の後任へ渡す。  pyfltr: allow-comment
+    経路の待機runを祖先の権限で列挙できない間も確定せず、回復後の再実行で退避先を旧版の後任へ渡す。
+    前任自身の状態ディレクトリがあっても、索引を一度だけ読めない時や索引が壊れている時はそこへ倒さない。  pyfltr: allow-comment
     """
     _middle_took_the_child(tmp_path, alias_root="missing-root" if case == "unresolved-route" else "shared-root")
+    if case in ("root-alias-unreadable-once", "corrupt-root-alias"):
+        shared_layout.status_directory("middle", tmp_path).mkdir(parents=True)
     monkeypatch.setattr(session_activity, "root_activity", lambda key, **_: {"status": "終了"})
     controller = service_handoff.ServiceHandoff()
     controller.directory = tmp_path / "agents-server" / "namespace"
@@ -709,6 +722,33 @@ def test_second_transfer_uses_the_wait_route_of_the_collected_middle_conversatio
             with pytest.raises(ActionableError, match="待機の経路"):
                 asyncio.run(transfer())
         assert ownership.lookup("child", tmp_path) == before
+    if case == "root-alias-unreadable-once":
+        alias = shared_roots.aliases_directory(tmp_path) / "middle.json"
+        denied_once: list[str] = []
+
+        def unreadable_once(original):
+            def call(path, *args, **kwargs):
+                if isinstance(path, (str, os.PathLike)) and pathlib.Path(os.fsdecode(path)) == alias and not denied_once:
+                    denied_once.append(os.fsdecode(path))
+                    raise PermissionError(errno.EACCES, "Permission denied", os.fsdecode(path))
+                return original(path, *args, **kwargs)
+
+            return call
+
+        with monkeypatch.context() as patch:
+            patch.setattr(io, "open", unreadable_once(io.open))
+            with pytest.raises(ActionableError, match="待機の経路"):
+                asyncio.run(transfer())
+        assert denied_once
+        assert ownership.lookup("child", tmp_path) == before
+    if case == "corrupt-root-alias":
+        alias = shared_roots.aliases_directory(tmp_path) / "middle.json"
+        intact = alias.read_bytes()
+        alias.write_bytes(b"{")
+        with pytest.raises(ActionableError, match="待機の経路"):
+            asyncio.run(transfer())
+        assert ownership.lookup("child", tmp_path) == before
+        alias.write_bytes(intact)
     assert asyncio.run(transfer())["sessions"] == [{"session_id": "child", "owner": "next"}]
     assert _legacy_successor_stashes(tmp_path) == {"run-b"}
 
