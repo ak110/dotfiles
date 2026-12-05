@@ -4144,83 +4144,8 @@
   "agent-toolkit/agent_toolkit/_atk/wi/operation_permissions.py": {
     "ホストが返した拒否だけを記録する。記録したことを再試行の許可にはしない。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop.py": {
-    "待機中の子を回収してからシグナルによる終了を返す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_alerts.py": {
-    "GitHubの対象リポジトリで未判定のDependabotアラート番号を返す。取得できない場合は警告してNoneを返す。": 1,
-    "`atk wi process-loop`の待機中と各セッションの開始前のアラートの確認。": 1,
-    "外部APIの照会は1件あたり数秒から十数秒かかるため、待機中と区別できるよう着手を表示する。": 1,
-    "確認間隔によらず未判定のDependabotアラート番号を取得する。`--no-alerts`と取得の失敗ではNoneを返す。 セッションの終了時に、起動時の未判定アラートが判定されたかを確かめるために使う。": 1,
-    "確認間隔を満たす場合だけアラートを確認し、確認時刻、CI失敗のAWI投入件数、未判定のDependabotアラート番号を返す。 CI失敗の確認は、キューが空の待機中に加えて各セッションの開始前にも呼ぶ。処理中の期間に起きた失敗も 人の操作を介さずにAWIへ入れるためであり、確認時刻を両方の呼び出しで共有して`--alert-interval`より短い間隔で 外部APIを呼ばない。 Dependabotアラートはprocess-wiの実行が行う自動コードレビュー監査が判定するため、AWIを起票せず番号だけを返す。 呼び出し側は投入が無く番号が1件以上のとき、監査を実施させるためにprocess-wiを1回実行させる。 セッション開始前の呼び出し（`count_dependabot`が偽）はこれから起動するセッションが監査を行うため数えない。 番号の代わりのNoneはアラートを観測しなかったこと（`--no-alerts`、確認間隔内の省略、数えない呼び出し、 取得の失敗）を示し、起動要否の判定はその反復のアラートを比較に使わない。 系統を登録したrepositoryでは系統（`branch`）ごとに呼び、その系統のブランチのCI失敗をその系統宛てのAWIにする。 repository単位のアラート（GitLabのPipeline Schedule）は`include_repository_alerts`の対象（default_branchの系統）だけが扱う。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_alerts_test.py": {
-    "取得に成功した反復だけが番号集合を返し、失敗・確認間隔内・無効化・数えない呼び出しは未観測を返す。": 1,
-    "外部コマンド・Claude設定・初期値のTTLをユーザー環境から分離する。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/wi/process_loop_all_repos_test.py": {
     "登録集合の取得と候補数の契約を検証する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_cli_monitor.py": {
-    "既存のCLI待機で実行主体を保持し、上限停止と無出力停止を監視する。 Codexの`codex_provider`は再開時に同じ接続を使うため、セッション記録へ保存する。": 1,
-    "時間上限なし: 長時間の子セッションの実行そのものであり、無出力の監視と中断は呼び出し側の待機ループが扱う。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_control.py": {
-    "端末が連続するBELを1回へまとめないよう、鳴動の間に置く待機秒。": 1,
-    "起動だけを保護し、停止した所有者を無期限に待たない。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_control_test.py": {
-    "外部コマンド・Claude設定・初期値のTTLをユーザー環境から分離する。": 1,
-    "起動失敗時は指示を保持し、成功した次の起動だけへ配送する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_env.py": {
-    "Claude Codeのhook診断ログを所有者限定で事前作成する。": 1,
-    "POSIXのターミナルを初期化し、子セッションが残した表示状態を復旧する。": 1,
-    "Windows APIのCREATE_NEW_PROCESS_GROUP。POSIXでも純粋関数が契約どおりに動作するかを確かめられるよう値を固定する。": 1,
-    "Windows Codexを親process-loopと別のコンソール制御グループで起動する。": 1,
-    "process-loopが起動した会話を環境印と会話IDで識別する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_identity.py": {
-    "SessionStartの実ID/cwdを書き戻し、有限期限内に所有の確定を待つ。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_log.py": {
-    "Claude Code agent-toolkit: `atk wi process-loop`実行時の観測ログモジュール。 目的は`process-loop`起動セッションのAWI件数・セッション全体の所要時間・ 計画実行系サブエージェントの所要時間を後から分析できるよう機械記録することにある。 有効化条件は環境変数`AGENT_TOOLKIT_PROCESS_LOOP_SESSION=1`のセッションに限定し、 それ以外の対話セッションでは`append`を呼んでも何も書き込まない（no-op）。 本モジュールのimport自体は環境変数の値に関わらず副作用を持たない （判定は`append`呼び出し時に行う）。 ログパスは状態ディレクトリ（`agent_toolkit._common.state_paths.state_dir`）配下の `process-wi.log`とする。排他ロックとサイズローテーションは`_common/file_lock.py`へ委譲する。": 1,
-    "観測イベントを1行追記する。 `AGENT_TOOLKIT_PROCESS_LOOP_SESSION=1`未設定のセッションではno-opとする。 出力形式: `<ISO8601> event=<name> k=v k=v ...`。 書き込み失敗（権限不足等）は呼び出し元の動作へ影響させないため無視する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_log_test.py": {
-    "_process_loop_log モジュールの単体テスト。 排他ロック分岐・ローテーション動作・環境変数が無効な状態でのno-opを検証する。": 1,
-    "各テストを始める際に`AGENT_TOOLKIT_PROCESS_LOOP_SESSION=1`を設定する（`TestNoop`では個別に上書きする）。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_session.py": {
-    "Codexの統括担当で可用性を判定するprovider IDを順に返す。接続を管理しない環境では空を返す。": 1,
-    "候補を先頭から事前に試し、最初に可用な3つ組とCodexのprovider IDを返す。全候補が失敗した場合は異常終了する。 Codexの統括担当は使用順の先頭から利用可能なproviderを判定し、本起動と再開へ同じproviderを渡す。 再開では保存したproviderを使い、その種別を使用順から外した場合だけ使用順の先頭の利用可能な候補へ移す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_session_argv.py": {
-    "共有daemonでは起動元の統括識別をhookが継承せず、終了操作も対話CLIを祖先から特定できない。": 1,
-    "対話起動は未承認の環境APIキーで確認画面を表示するため、helperから取得する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_session_connection_test.py": {
-    "可用性判定・本起動・再開の起動引数へ同じproviderを渡し、判定へ`config.toml`の定義も渡す。": 1,
-    "未設定時とその会話の再開では、親のAPIキーと設定による通常の認証解決を保つ。": 1,
-    "統括の認証接続とproviderの選択・保存・再開を検証する。": 1,
-    "設定に無いhelperを空値で渡すと、Claude CodeがCode Modeを無効にする。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_session_diagnostics_test.py": {
-    "診断専用の偽CLIはOS資源を所有しない。workerの子を実回収へ流さない。": 1,
-    "起動境界の失敗理由と設定の修正操作をCLI出力で確かめる。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_session_lifecycle_test.py": {
-    "CLIの本体例外は既知子孫の回収後に伝播し、回収不能なら再試行できる。": 1,
-    "停止の結果に、統括CLIの子孫が残った状態を注入する。統括CLI自身は実際に止める。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_session_test.py": {
-    "Git BashへWindowsパスを渡し、hookの入出力契約を保持すること。": 1,
-    "POSIXのTTYでresetを解決できる場合だけコンソールを初期化する。": 1,
-    "Windows Codexだけが親と別のコンソール制御グループで起動すること。": 1,
-    "Windows Codexだけに適用するプロセスグループとhook互換PATHを検証する。": 1,
-    "`PATH`の空要素を除去対象に含めないこと。 POSIXの`PATH`では空要素がカレントディレクトリを表すため、除去すると解決順序が宣言外に変わる。": 1,
-    "process-loopサブコマンド: claudeへ渡す最初のプロンプトと環境変数、正常終了時の反復継続を検証する。": 1,
-    "共通環境を変更せず、Windows Codex用コピーだけへshimを追加すること。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/readiness.py": {
     "依存グラフ内で循環に属する全項目名を返す。": 1,
@@ -4845,10 +4770,6 @@
   },
   "agent-toolkit/agent_toolkit/_common/process_identity_test.py": {
     "起動識別の取得中に世代を失ったmacOS観測を、再利用先の識別へ付け替えない。": 1
-  },
-  "agent-toolkit/agent_toolkit/_common/process_loop_session.py": {
-    "会話IDを渡さずに起動した統括で、最初のSessionStartの会話IDを統括の会話IDとして確保する。 統括のSessionStartは入れ子のCLIの起動より先に発火するため、後から始まった会話のSessionStartは確保済みの値を変えない。 委譲先の会話は確保しない。確保が先に済むよう、各ホストのSessionStart処理の失敗しうる処理より前で呼ぶ。": 1,
-    "統括の会話IDを確定でき、hook入力の会話IDと一致する場合だけ真を返す。 終了要求は祖先の対話CLIへ届くため、環境印だけで判定すると、 統括が入れ子で起動した非対話CLIのhookから外側の統括を止めうる。": 1
   },
   "agent-toolkit/agent_toolkit/_common/process_scan.py": {
     "ERROR_INVALID_PARAMETER: 既に消滅している。": 1,
@@ -5898,9 +5819,6 @@
     "`create_plan_files.py`を含まない実行と、計画ファイルを出力しない実行では記録を変えない。": 1,
     "posttooluse_plansの契約テスト。": 1
   },
-  "agent-toolkit/agent_toolkit/_hooks/posttooluse_process_log_test.py": {
-    "posttooluse_process_logの契約テスト。": 1
-  },
   "agent-toolkit/agent_toolkit/_hooks/posttooluse_process_wi_test.py": {
     "posttooluse_process_wiの契約テスト。": 1
   },
@@ -6025,11 +5943,6 @@
     "保存ログの表示、ヘルプ・一覧などの照会、構築と導入を検証の実行と判定しない。": 1,
     "未知の出力先と未知の接頭部を持つ出力先は、推測した実パスへ変えない。": 1,
     "未知の実行でも、静的な絶対出力先は通常の書込先として返す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/pretooluse/process_loop_question_test.py": {
-    "process-loopの統括も公開PreToolUse hookで質問を拒否されないことを検証する。": 1,
-    "主体と起動環境の判定に必要なフィールドを持つ合成PreToolUse入力。": 1,
-    "確認の前に読む資料の未取得による拒否は、起動環境によらない別の判定である。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/shell_checks.py": {
     "PreToolUse統合フックのBashコマンドに対する実害保護と手順支援。": 1,
@@ -6353,9 +6266,6 @@
     "操作種別。`write`はClaudeの`Write`（全文書き込み）、残りはCodex patchの4形式に対応する。": 1,
     "操作記録へ現在のファイル内容を適用し、変更前後の全文像を返す。 現在内容の取得に失敗した場合、またはpatchのhunkを現在内容へ適用できない場合はNoneを返す。": 1,
     "編集ツール入力を操作記録の一覧へ変換する。 対象外のツールではNoneを返す。 Codexのpatch構文を認識できない場合は空リストを返し、呼び出し側は内容を判定せずに通過させる （patchの妥当性判定は`apply_patch`本体へ委ねる）。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/tracked_model_types.py": {
-    "process-loopが所要時間を観測する`agents_server`の`model_type`。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/transcript_scan.py": {
     "1エントリー限定（`background_tasks._PENDING_ASYNC_WORK_CACHE`と同じ方式）。`transcript_path`のみをキーとし、": 1,
@@ -7062,17 +6972,6 @@
     "Codexの編集payloadを組み立てる。": 1,
     "コーディングエージェントへ届く本文を連結して返す。 Claude Codeの公式仕様では、exit 0で終了したフックのstderrはデバッグログだけに送られ コーディングエージェントへ渡らない。そのためstderrはexit 2（ブロック）の場合だけ含める。": 1,
     "元の呼出しと同一のnative終了記録を添え、成功・失敗を本文と独立に指定する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_testing/process_loop_session_support.py": {
-    "Claudeのオーケストレーターを1回起動し、本起動の`subprocess.run`を`launch`で受ける。": 1,
-    "Codexの統括担当の接続設定と、`config.toml`だけに定義したproviderを用意する。": 1,
-    "外部コマンド・Claude設定・初期値のTTLをユーザー環境から分離する。": 1,
-    "従来の起動引数の試験は外部CLI全体をrunで代用する。実子試験は監視を含む本体へ到達する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_testing/process_loop_support.py": {
-    "Claude起動コマンドからhook診断ログを取得し、共通契約を検証する。": 1,
-    "外部コマンド・Claude設定・初期値のTTLをユーザー環境から分離する。 `atk wi process-loop`を公開CLI経由で動かすテストが、各テストの前に呼ぶ。": 1,
-    "工程別候補列を公開CLIで保存し、軽量プローブにはCodexの完全IDを与える。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/pytest_plugin.py": {
     "Codexの利用可能モデル一覧を固定値へ差し替え、実行環境の`codex` CLIの有無によらず同じ結果にする。 工程別モデル設定で値を省略した場合の候補にはCodexの系列名が含まれ、系列の解決は`codex app-server`を起動して一覧を取得する。 `codex`を導入していない継続的インテグレーションでは解決が失敗し、設定の解決を経由する process-loopなどのテストが対象外の理由で失敗する。一覧の内容や取得失敗を検証するテストは、 モジュール側のfixtureやテスト内で改めて差し替える。子プロセスへは本差し替えが及ばないため、 `atk`を別プロセスで起動するテストは系列名を含まない値を`AGENT_TOOLKIT_CONFIG_<キー>`で与える。": 1,

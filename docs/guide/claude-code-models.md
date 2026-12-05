@@ -197,7 +197,7 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 
 初期設定ではCodexの5時間枠の解除を待つ。
 それ以外の枠はCodexの自動リセットを有効にした場合は先に確認し、resetしなければ使用順の残りの接続先や次のモデル候補を使う。
-利用上限で待つ間は、`agents_server`の委譲先、`atk wi process-loop`、`atk run-skill`が解除後に同じ会話で作業を続け、待機理由と予定時刻を表示する。
+利用上限で待つ間は、`agents_server`の委譲先と`atk run-skill`が解除後に同じ会話で作業を続け、待機理由と予定時刻を表示する。
 ユーザーが起動したClaude Codeの会話も、agent-toolkitのFunction hooksを有効にしていれば解除後に自動で再開する。
 解除予定が不明な場合も定期的に再確認して再開するため、待機中はClaude Codeを起動したままにする。
 [Remote Control](https://code.claude.com/docs/en/remote-control)で接続している間も同じく再開する。

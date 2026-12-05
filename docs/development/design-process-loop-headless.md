@@ -4,7 +4,6 @@
 
 本書は案2（2026年12月4日にユーザーが採用）の設計で、データ形とモジュール構成を扱う。
 状態機械・判断・画面・認可・観測した不具合への対応は[状態機械と画面](design-process-loop-headless-machine.md)、撤去・実装順・検証・スキルの骨子は[移行と検証](design-process-loop-headless-migration.md)にある。
-実装が統合されるまでは、[会話IDによる識別と中断要求・統括の区切り](design-process-loop-control.md)など既存の記録が現行の仕組みを表す。
 
 ## 目的
 
@@ -42,7 +41,7 @@ LLMは判断が要る4点（選定と優先、検収の合否、エスカレー�
 ## 前提とする並行ユニット
 
 - w1: リリースはreleaseブランチ型の定時便（8:00・12:00・17:00）になり、`release_check`は時刻枠になる。
-- w2: `atk agents wait`の結果は宛先ごとの読み位置を持つ追記型の記録になり、`agents_wait`から`process_loop_schedule`への逆依存は外れる。
+- w2: `atk agents wait`の結果は宛先ごとの読み位置を持つ追記型の記録になる。
 - w3: WIのprocessingは所有sessionと期限を持つリースになり、期限切れで自動解放される。
 
 本設計は、w2の記録を担当のturn終了の入力、w3のリースをWIの所有の唯一の記録として使う。

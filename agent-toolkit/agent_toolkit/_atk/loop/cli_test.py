@@ -12,6 +12,7 @@ import time
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgments, model, runner
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._common import process_identity
@@ -129,4 +130,56 @@ def test_unreadable_scheduler_record_still_shows_the_rest_of_the_status(capsys) 
     code, out = _status(capsys)
     assert code in (0, None)
     assert "常駐スケジューラーの記録を読めない" in out
-    assert "process-loopへの中断要求: なし" in out
+
+
+def _process_loop(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int | str | None, str]:
+    with pytest.raises(SystemExit) as raised:
+        atk.main(["wi", "process-loop", *argv])
+    captured = capsys.readouterr()
+    return raised.value.code, captured.out + captured.err
+
+
+def _human(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(loop_cli.environment, "is_agent_environment", lambda *_args: False)
+    monkeypatch.setattr(loop_cli.environment, "is_human_terminal", lambda *_args: True)
+
+
+def test_cli_requests_reach_the_scheduler_as_cli_channel_in_submission_order(capsys, monkeypatch) -> None:
+    _human(monkeypatch)
+    monkeypatch.setattr(runner, "run", lambda *, once: 0)
+    assert _process_loop(capsys, "run", "--comment", "dotfilesのWIを先に", "--urgent")[0] in (0, None)
+    assert _process_loop(capsys, "abort")[0] in (0, None)
+    assert _process_loop(capsys, "abort-cancel")[0] in (0, None)
+    taken = [request for _path, request in loop_store.Store(loop_store.root()).take_requests()]
+    assert [(request.kind, request.channel, request.origin) for request in taken] == [
+        ("comment", "cli", "user"),
+        ("abort", "cli", "user"),
+        ("abort_cancel", "cli", "user"),
+    ]
+    assert taken[0].body == "dotfilesのWIを先に" and taken[0].urgent
+
+
+def test_restarted_run_does_not_place_the_start_comment_again(capsys, monkeypatch) -> None:
+    _human(monkeypatch)
+    started: list[bool] = []
+    monkeypatch.setattr(runner, "run", lambda *, once: started.append(once) or 0)
+    monkeypatch.setenv(runner.RESTARTED_ENV, json.dumps({"from": "a", "to": "b"}))
+    assert _process_loop(capsys, "run", "--once", "--comment", "指示")[0] in (0, None)
+    assert started == [True]
+    assert not loop_store.Store(loop_store.root()).take_requests()
+
+
+@pytest.mark.parametrize("argv", [["--urgent"], ["--comment", " "]])
+def test_run_rejects_urgent_without_comment_and_an_empty_comment(capsys, monkeypatch, argv) -> None:
+    _human(monkeypatch)
+    monkeypatch.setattr(runner, "run", lambda *, once: pytest.fail("起動しない"))
+    code, output = _process_loop(capsys, "run", *argv)
+    assert code == 2 and "次の操作" in output
+
+
+def test_comment_from_an_agent_is_not_recorded_as_the_user(capsys, monkeypatch) -> None:
+    monkeypatch.setattr(loop_cli.environment, "is_agent_environment", lambda *_args: True)
+    monkeypatch.setattr(runner, "run", lambda *, once: pytest.fail("起動しない"))
+    code, output = _process_loop(capsys, "run", "--comment", "指示")
+    assert code == 2 and "対話端末" in output
+    assert not loop_store.Store(loop_store.root()).take_requests()

@@ -1,10 +1,10 @@
 import { expect, mock, test } from "claude-code/testing";
 
-for (const scenario of ["restart", "update", "process", "none", "other", "repl", "failure", "delegated", "plugin", "path", "ownership", "denied", "exception"] as const) {
+for (const scenario of ["restart", "update", "none", "other", "repl", "failure", "delegated", "plugin", "path", "ownership", "denied", "exception"] as const) {
   test(`再起動は所有waitだけを止めJSON印とホスト拒否を保つ: ${scenario}`, async ($, on) => {
-    mock.env(on, { HOME: "/home/tester", ...(scenario === "process" ? { AGENT_TOOLKIT_PROCESS_LOOP_SESSION: "1" } : {}), ...(scenario === "delegated" ? { AGENT_TOOLKIT_DELEGATED_SESSION: "1" } : {}) });
+    mock.env(on, { HOME: "/home/tester", ...(scenario === "delegated" ? { AGENT_TOOLKIT_DELEGATED_SESSION: "1" } : {}) });
     const clock = mock.clock(on);
-    const withWait = !["process", "none"].includes(scenario);
+    const withWait = scenario !== "none";
     const saved: string[] = [];
     const stopped: string[] = [];
     let core = 0;
@@ -48,7 +48,7 @@ for (const scenario of ["restart", "update", "process", "none", "other", "repl",
       expect(stopped).toEqual([]);
     } else if (scenario === "failure") expect(saved).toEqual([]);
     else {
-      expect(JSON.parse(saved.at(-1) ?? "{}")).toEqual({ phase: "pending", operationId: expect.any(String), waits: scenario === "process" ? [] : [{ id: "owned-wait", command: "atk agents wait" }] });
+      expect(JSON.parse(saved.at(-1) ?? "{}")).toEqual({ phase: "pending", operationId: expect.any(String), waits: [{ id: "owned-wait", command: "atk agents wait" }] });
     }
   });
 }
@@ -105,14 +105,25 @@ for (const status of ["completed", "failed", "killed"] as const) {
 
 for (const outcome of ["failed-write", "new-record", "unknown-command"] as const) {
   test(`再起動コマンドの診断と別の再開記録を保つ: ${outcome}`, async ($, on) => {
-    mock.env(on, { HOME: "/home/tester", AGENT_TOOLKIT_PROCESS_LOOP_SESSION: "1" });
+    mock.env(on, { HOME: "/home/tester" });
+    const clock = mock.clock(on);
     let record = "初回";
     const newer = JSON.stringify({ phase: "pending", operationId: "another-restart", waits: [] });
     const isRestartRecord = (path: string) => path.endsWith("/restart-controller.txt");
     on("session.id", () => ({ value: "controller" }));
     on("session.start", (_$, e) => ({ cwd: e.cwd }));
     on("command.register", (_$, e) => ({ value: { command: e.name } }));
-    on("fs.read", (_$, e) => ({ value: isRestartRecord(e.path) ? record : "consumed" }));
+    const waitRequest = `ui-request-controller-${"a".repeat(32)}.txt`;
+    on("fs.list", () => ({ value: [{ name: waitRequest, kind: "file", size: 1, mtimeMs: 0, isLink: false }] }));
+    on("fs.exists", () => ({ value: true }));
+    on("fs.read", (_$, e) => ({
+      value: isRestartRecord(e.path) ? record : e.path.endsWith(waitRequest) ?
+        JSON.stringify({ id: "a".repeat(32), operation: "background_task", input: { id: "owned-wait", command: "atk agents wait" }, expires: 99999999999 }) : "consumed",
+    }));
+    on("process.run", () => ({ value: { exitCode: 0, stdout: '{"eligible":true,"sessions":[{"session_id":"child"}]}', stderr: "", isStdoutTruncated: false, isStderrTruncated: false } }));
+    on("tool.check", () => ({ decision: "allow" }));
+    on("tool.call", { tool: "TaskStop" }, (_$, e) => ({ result: { task_id: String(e.task_id), task_type: "local_bash", message: "Successfully stopped task" } }));
+    on("turn.start", (_$, e) => ({ turnId: e.turnId }));
     on("fs.write", (_$, e) => {
       if (isRestartRecord(e.path)) {
         if (outcome === "failed-write" && JSON.parse(e.text).phase === "resumed") {
@@ -128,6 +139,8 @@ for (const outcome of ["failed-write", "new-record", "unknown-command"] as const
       return { exitCode: 17, text: "再起動コマンドの実行をホストが拒否" };
     });
     await $.session.start({ cwd: "/work", surface: null, isInteractive: true });
+    await $.turn.start({ text: "作業", turnId: "controller-turn" });
+    await clock.advance(100);
     const result = await $.command.run({
       command: "restart", args: "", origin: { kind: "composer" },
       presentation: { isFullscreen: false, columns: 80 },

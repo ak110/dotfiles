@@ -26,7 +26,6 @@ def test_stop_timing_distinguishes_checks_and_before_after(tmp_path, monkeypatch
     assert {
         "stop_session",
         "current_turn_delivery",
-        "delivered_repost_gate",
         "aggregate_result",
         "completion_verdict",
         "background_snapshot",

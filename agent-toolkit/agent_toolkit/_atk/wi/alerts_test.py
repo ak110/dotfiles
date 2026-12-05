@@ -1,4 +1,3 @@
-import argparse
 import datetime
 import http.server
 import json
@@ -14,10 +13,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk, wait_ci
-from agent_toolkit._atk.wi import (
-    alerts,  # noqa: E402  # pylint: disable=wrong-import-position
-    process_loop_alerts,
-)
+from agent_toolkit._atk.wi import alerts  # noqa: E402  # pylint: disable=wrong-import-position
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_STATES
@@ -455,18 +451,9 @@ def _invoke_alert_cli(repo: pathlib.Path | None = None, *, forge: str = "auto") 
     return result.value.code
 
 
-def _invoke_loop_alerts(repo: pathlib.Path, notes: pathlib.Path, forge: str) -> int:
-    args = argparse.Namespace(no_alerts=False, alert_interval=0, alert_forge=forge)
-    host = "github.com" if forge == "github" else "gitlab.example.com"
-    return process_loop_alerts.check_process_loop_alerts(args, notes, f"{host}/owner/repo", repo, None, count_dependabot=False)[
-        1
-    ]
-
-
-@pytest.mark.parametrize("mode", ["single", "loop"])
 @pytest.mark.parametrize("authority", ["gitlab.example.com:40108", "gitlab.example.com"])
 def test_local_origin_preserves_monitor_api_endpoint(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, mode: str, authority: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, authority: str
 ) -> None:
     repo, notes = _prepare_alert_cli(monkeypatch, tmp_path, forge="gitlab")
     origin = f"http://{authority}/owner/repo.git"
@@ -497,10 +484,7 @@ def test_local_origin_preserves_monitor_api_endpoint(
         return subprocess.CompletedProcess(command, 0, stdout=json.dumps(payload).encode(), stderr=b"")
 
     monkeypatch.setattr(_json_command.subprocess, "run", run)
-    if mode == "single":
-        assert _invoke_alert_cli(repo, forge="gitlab") == 0
-    else:
-        assert _invoke_loop_alerts(repo, notes, "gitlab") == 1
+    assert _invoke_alert_cli(repo, forge="gitlab") == 0
     assert "projects/owner%2Frepo/pipeline_schedules?per_page=100" in endpoints
     assert "projects/owner%2Frepo/pipeline_schedules/1" in endpoints
     saved = _saved_awis_by_heading(notes)
@@ -554,50 +538,10 @@ def test_check_alerts_cli_and_loop_deduplicate(
     assert "AWI投入=1件" in capsys.readouterr().out
     assert _invoke_alert_cli(repo) == 0
     assert "AWI投入=0件" in capsys.readouterr().out
-    assert _invoke_loop_alerts(repo, notes, "github") == 0
     assert alerts.existing_alert_keys(notes, "github.com/owner/repo") == {
         *(f"github-run:{number}" for number in range(1, len(WI_STATES) + 1)),
         "github-run:99",
     }
-
-
-@pytest.mark.parametrize("case", ["github-push", "github-schedule", "gitlab-normal", "gitlab-schedule", "gitlab-disabled"])
-def test_check_alerts_cli_matches_loop_by_forge(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, case: str) -> None:
-    forge = "github" if case.startswith("github") else "gitlab"
-
-    def response(command: list[str]) -> object:
-        if forge == "github":
-            return [
-                {
-                    "workflowName": "CI",
-                    "event": case.split("-")[1],
-                    "status": "completed",
-                    "conclusion": "failure",
-                    "databaseId": 21,
-                }
-            ]
-        if command[1:3] == ["ci", "list"]:
-            return [{"id": 22, "status": "failed"}] if case == "gitlab-normal" else []
-        if command[-1].endswith("?per_page=100"):
-            return [{"id": 1, "ref": "main", "active": case == "gitlab-schedule"}]
-        return {"last_pipeline": {"id": 23, "status": "failed", "ref": "main"}}
-
-    repo, notes = _prepare_alert_cli(monkeypatch, tmp_path / "single", forge=forge)
-    _forge_responses(monkeypatch, response, [])
-    assert _invoke_alert_cli(repo) == 0
-    single = _saved_awis_by_heading(notes)
-
-    repo, notes = _prepare_alert_cli(monkeypatch, tmp_path / "loop", forge=forge)
-    assert _invoke_loop_alerts(repo, notes, forge) == (0 if case == "gitlab-disabled" else 1)
-    loop = _saved_awis_by_heading(notes)
-
-    def normalize(text):
-        return "\n".join(line for line in text.splitlines() if not line.startswith("created_at:"))
-
-    assert {heading: normalize(text) for heading, text in single.items()} == {
-        heading: normalize(text) for heading, text in loop.items()
-    }
-    assert len(single) == (0 if case == "gitlab-disabled" else 1)
 
 
 @pytest.mark.parametrize("case", ["empty", "github-unavailable", "gitlab-partial", "branch-unresolved", "save-failure"])

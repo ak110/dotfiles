@@ -19,7 +19,7 @@ import typing
 import psutil
 import pytest
 
-from agent_toolkit._atk.loop import children, effects, publications, runner
+from agent_toolkit._atk.loop import checks, children, effects, publications, runner
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
@@ -118,6 +118,25 @@ def _scheduler(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, **fields
     scheduler = runner._Runner(directory)  # pylint: disable=protected-access
     scheduler.observed_at = scheduler.sessions_checked_at = scheduler.pruned_at = later
     return scheduler
+
+
+def test_alert_checks_every_30_minutes_and_review_batch_every_3_hours_counted_from_start(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scheduler = _scheduler(tmp_path, monkeypatch)
+    launched: list[str] = []
+    monkeypatch.setattr(checks, "launch_alert_checks", lambda: launched.append("alert") or 1)
+    monkeypatch.setattr(checks, "launch_review_batch", lambda _cwd: launched.append("review") or True)
+    start = scheduler.started_at
+    steps: list[set[str]] = []
+    for elapsed in (0, 1799, 1800, 3599, 3600, 5400, 7200, 9000, 10799, 10800, 12600, 21599, 21600):
+        launched.clear()
+        scheduler._checks(start + elapsed)  # pylint: disable=protected-access
+        scheduler.jobs.settle()
+        scheduler.jobs.harvest()
+        steps.append(set(launched))
+    alert, review, both = {"alert"}, {"review"}, {"alert", "review"}
+    assert steps == [set(), set(), alert, set(), alert, alert, alert, alert, set(), both, alert, alert, review]
 
 
 def _notify(effect_id: str, title: str) -> m.Notify:

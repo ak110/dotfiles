@@ -4,13 +4,10 @@
 """
 
 import json
-import os
 import re
 
 from agent_toolkit._hooks.notice import _WARN_TAG, snapshot_names, stage_delivery
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
-lazy from agent_toolkit._atk.agents_exit_session import function_hook_paths
-lazy from agent_toolkit._common import delegated_session
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._hooks import background_tasks as _background_tasks
 lazy from agent_toolkit._hooks import transcript_scan as _transcript_scan
@@ -71,12 +68,9 @@ def evaluate(payload_text: str) -> tuple[str, str]:
 
     notified = _notified_keys(read_state(session_id))
     pending: dict[str, str] = {}
-    restarted_waits = _restarted_wait_ids(session_id, payload)
     entries = _transcript_scan.read_transcript_entries_cached(transcript_path)
     for content in _background_tasks.queued_task_notification_contents(entries):
         for notification in _notification_elements(content):
-            if _first(_TASK_ID_RE, notification) in restarted_waits:
-                continue
             key = _notification_key(notification)
             if key not in pending and key not in notified:
                 pending[key] = notification
@@ -101,30 +95,3 @@ def evaluate(payload_text: str) -> tuple[str, str]:
             )
             notices.append(text)
     return "notify", "\n".join(notices)
-
-
-def _restarted_wait_ids(session_id: str, payload: dict) -> set[str]:
-    if (
-        os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") != "1"
-        or payload.get("agent_id") is not None
-        or delegated_session.is_delegated(os.environ)
-    ):
-        return set()
-    paths = function_hook_paths(session_id)
-    if paths is None:
-        return set()
-    try:
-        record = json.loads(paths[1].with_name(f"restart-{session_id}.txt").read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return set()
-    if (
-        not isinstance(record, dict)
-        or record.get("phase") not in ("submitting", "resumed")
-        or not isinstance(record.get("waits"), list)
-    ):
-        return set()
-    return {
-        item["id"]
-        for item in record["waits"]
-        if isinstance(item, dict) and isinstance(item.get("id"), str) and isinstance(item.get("command"), str)
-    }

@@ -104,12 +104,19 @@ def launch(source: m.SelectInput | m.AcceptInput | m.CommentInput | m.EscalateIn
     return f"PID {process.pid}で起動した"
 
 
-def _creation_time(process: subprocess.Popen[bytes]) -> float:
-    """起動した子の作成時刻を返す。Windowsは終了した子をPIDで開けないため、保持中のhandleから読む。  pyfltr: allow-comment"""
+def _creation_time(process: subprocess.Popen[bytes]) -> float | None:
+    """起動した子の作成時刻を返す。Windowsは終了した子をPIDで開けないため、保持中のhandleから読む。  pyfltr: allow-comment
+
+    POSIXで子が既に終わって読めない時はNoneを返す。記録の識別が一致しないので、周期は生存とみなさず結果だけを回収し、
+    PIDの再利用先を止めることも無い。
+    """
     if sys.platform == "win32":
         owned: Any = process
         return process_scan.windows_creation_time(int(owned._handle))  # pylint: disable=protected-access
-    return psutil.Process(process.pid).create_time()
+    try:
+        return psutil.Process(process.pid).create_time()
+    except psutil.Error:
+        return None
 
 
 def stop(judgment_id: str) -> str:

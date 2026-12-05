@@ -11,7 +11,6 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
 from agent_toolkit._atk.wi import frontmatter, readiness
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import process_loop_session
 from agent_toolkit._testing.wi_add_support import _cmd_add_args, _patch_cmd_add_operations, _run_public_add
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_sync_stub import disable_git_sync
@@ -317,25 +316,21 @@ def test_public_add_hold_rejects_unsupported_combinations(
     assert message in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("once", [True, False])
 def test_public_add_hold_in_process_wi_warns_and_keeps_hold(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], once: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv(process_loop_session.ONCE_ENV, "1" if once else "0")
-    args = _cmd_add_args(tmp_path, "本文")
+    args = _cmd_add_args(tmp_path, "# 既存の処理結果を確認する\n\n## 反映内容と反映先\n\n今の条件で照合する。\n")
     with pytest.raises(SystemExit) as finished:
         atk.main(
-            ["wi", "add", "--target-repo", args.target_repo, "--body-file", args.body_file[0], "--hold"],
+            ["wi", "add", "--target-repo", args.target_repo, "--body-file", args.body_file[0], "--hold", "--source=process-wi"],
             home=tmp_path,
             now=_FIXED_DT,
         )
     assert finished.value.code == 0
     err = capsys.readouterr().err
-    # 単回実行だけが実行の対象を持つ。常駐の保留は通常の保留と同じく警告しない。  # pyfltr: allow-comment
-    assert ("保留として保存する" in err) == once
-    assert ("この実行の対象には加えない" in err) == once
+    assert "保留として保存する" in err
+    assert "この実行の対象には加えない" in err
     (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
     assert "state: hold" in saved.read_text(encoding="utf-8")

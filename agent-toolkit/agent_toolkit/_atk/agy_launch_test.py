@@ -5,15 +5,12 @@ import json
 import os
 import pathlib
 import stat
-import subprocess
 import sys
-from typing import Any
 
 import pytest
 
 from agent_toolkit._atk import orchestrator, run_skill
 from agent_toolkit._atk.wi import add as wi_add
-from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_env, process_loop_log, process_loop_session
 
 
 def test_agy_probe_works_without_tier_settings(tmp_path: pathlib.Path) -> None:
@@ -36,63 +33,6 @@ def test_agy_probe_works_without_tier_settings(tmp_path: pathlib.Path) -> None:
     assert argv[argv.index("--model") + 1] == "gemini-4-hydrogen"
     assert argv[argv.index("--mode") + 1] == "plan"
     assert "--dangerously-skip-permissions" not in argv
-
-
-@pytest.mark.parametrize("resume", [None, "", "saved-conversation"])
-def test_process_loop_agy_interactive_and_resume(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, resume: str | None
-) -> None:
-    calls: list[list[str]] = []
-
-    def execute(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-        calls.append(argv)
-        assert kwargs["cwd"] == tmp_path
-        return subprocess.CompletedProcess(argv, 0)
-
-    monkeypatch.setattr(process_loop_cli_monitor.subprocess, "run", execute)
-
-    def launch(argv: list[str], env: dict[str, str], cwd: pathlib.Path, **_kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-        return execute(argv, env=env, cwd=cwd)
-
-    monkeypatch.setattr(process_loop_cli_monitor, "run_cli_session", launch)
-    monkeypatch.setattr(process_loop_env, "reset_console", lambda: None)
-    monkeypatch.setattr(process_loop_log, "append", lambda *_args, **_kwargs: None)
-    args = argparse.Namespace(resume=resume)
-    if resume == "":
-        with pytest.raises(ValueError, match="picker"):
-            process_loop_session.run_process_session(
-                args,
-                tmp_path,
-                "",
-                {},
-                orchestrator="agy",
-                model="gemini-4-argon",
-                effort="medium",
-                resume_pending=True,
-            )
-        assert not calls
-        return
-    process_loop_session.run_process_session(
-        args,
-        tmp_path,
-        process_loop_session.build_process_loop_prompt(),
-        {},
-        orchestrator="agy",
-        model="gemini-4-argon",
-        effort="medium",
-        resume_pending=resume is not None,
-    )
-    argv = calls[0]
-    assert argv[0] == "agy"
-    assert argv[argv.index("--model") + 1] == "gemini-4-argon"
-    assert argv[argv.index("--effort") + 1] == "medium"
-    delivered = argv[argv.index("-i") + 1]
-    assert delivered == (
-        '<atk-auto source="process-loop" kind="goal">\n'
-        "スキル`agent-toolkit:atk-mode`を作業`process-loop`で起動して始める。\n</atk-auto>"
-    )
-    if resume:
-        assert argv[argv.index("--conversation") + 1] == resume
 
 
 def test_run_skill_agy_noninteractive(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -108,7 +108,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         default=None,
         help=(
             "スキルへ渡す任意の文字列。先頭語がprocess-wiのsingle-lane/all-repos、"
-            f"process-loopのinspect/{'/'.join(skill_modes.PROCESS_LOOP_JUDGMENTS)}、review-sessionのbatch/"
+            f"process-loopの{'/'.join(skill_modes.PROCESS_LOOP_JUDGMENTS)}、review-sessionのbatch/"
             f"{'/'.join(weekly_work.DEFINITIONS)}に"
             "完全一致する時はモードに使い、残りを自由記述として保持する。"
         ),
@@ -606,10 +606,7 @@ def _wait_session(
         if _orchestrator.is_normal_session_exit(orchestrator, returncode):
             if judgment_id is not None:
                 return _check_judgment_result(judgment_id, run_id=run_id, log=log, log_path=log_path)
-            if (
-                scope in (session_review.BATCH_SCOPE, skill_modes.PROCESS_LOOP_INSPECT_SCOPE)
-                or scope in weekly_work.REQUIRED_RESULT_SCOPES
-            ):
+            if scope == session_review.BATCH_SCOPE or scope in weekly_work.REQUIRED_RESULT_SCOPES:
                 return 0
             try:
                 notes = _private_notes.default_private_notes()

@@ -245,7 +245,6 @@ def _environment() -> dict[str, str]:
             session_review.LAUNCH_ENV,
         } or key.startswith(
             (
-                "AGENT_TOOLKIT_PROCESS_LOOP_",
                 "AGENT_TOOLKIT_RUN_SKILL_",
                 "AGENT_TOOLKIT_LANE_",
             )

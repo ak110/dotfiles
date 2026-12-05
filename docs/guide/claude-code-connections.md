@@ -36,7 +36,7 @@ provider IDの定義と認証は各端末の`config.toml`と環境変数に置�
 共有設定ファイルの場所は`atk config show`の標準エラーで確認できる。
 特定のホストだけ変えるには`atk config temporary`か環境変数を使う。
 
-`agents_server`の委譲先と、`atk wi process-loop`・all-reposの統括担当（オーケストレーター）は、Claude・Codexのそれぞれで次の3種類の接続を役割ごとの固定の順序で使い分ける。
+`agents_server`の委譲先と、all-reposの統括担当（オーケストレーター）は、Claude・Codexのそれぞれで次の3種類の接続を役割ごとの固定の順序で使い分ける。
 `atk run-skill`のClaude起動も統括担当の使用順を使う。
 ユーザーが直接起動するClaude Code・Codex、組み込みのサブエージェント、Codexの`atk run-skill`は対象外である。
 
@@ -58,11 +58,9 @@ Claudeの認証には[種別ごとの環境変数](#認証の用意)を用意す
 接続の使用順は役割別の固定規約とする（認証を設定していない種別は自動で除く）。
 
 - 委譲先と`orchestrate_model`: 1巡目で全モデル候補のサブスクリプション（Claude委譲先は`credits`→`subscription`、agyは自身の認証）を順に試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う。
-- Claudeの`cli_model`（`atk wi process-loop`の統括CLI）: サブスクリプションを優先する。
+- Claudeの統括担当: サブスクリプションを優先する。
   次の作業の区切りまでにサブスクリプションの枠が尽きる見込みか、既に上限に達した場合は、週予算内の従量課金を優先する。
-  稼働中に枠が尽きると見込まれたときや、従量課金が週予算の上限に達したときは、進行中の操作を終えたところで統括が交代し、利用できる接続を選ぶ。
-  `--cli-subscription`を指定すると従量課金は使わない。
-- Codexの`cli_model`: 従量課金の週次予算が無制限、残額が半分以上、またはサブスクリプションの週間枠の使用率が90%以上の場合、週予算内の従量課金を優先する。
+- Codexの統括担当: 従量課金の週次予算が無制限、残額が半分以上、またはサブスクリプションの週間枠の使用率が90%以上の場合、週予算内の従量課金を優先する。
 
 従量課金は、その製品の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）へ正の数値または`unlimited`を設定した環境だけで使う。
 その製品の今週（月曜0:00 JST起点）の推定使用額が上限に達すると、新規の`payg`起動とフォールバックを自動で抑止する。
@@ -73,7 +71,7 @@ Claudeの認証には[種別ごとの環境変数](#認証の用意)を用意す
 - 認証の値が空の種別は候補から除く。
   値を設定したのに読めないか、認証・接続方式の変数が無い場合は、キー名と修正方法を表示して候補から除く。
 - [APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)はClaude APIとAgent SDKを対象とし、Claude Codeを対象外とする。
-  そのため`claude` CLIで起動するClaudeの統括担当（`atk wi process-loop`・`atk run-skill`）は`credits`を候補から除く。
+  そのため`claude` CLIで起動するClaudeの統括担当（`atk run-skill`を含む）は`credits`を候補から除く。
   Agent SDKで起動する`agents_server`のClaudeは`credits`を使う。
 - Codexの`subscription`はprovider `openai`をChatGPTログインで使う場合だけを指す。
   APIキーでログインしている場合は`subscription`を候補から除いて診断を表示するため、`codex_payg_provider`へ`openai`を設定する。
@@ -89,9 +87,6 @@ Claudeの統括担当は、起動時と再開時に利用可能な接続を確�
 サブスクに余裕があるか枯渇の見込みが不明なら、サブスクを先に試す。
 次の安全な作業の区切りまでに枯渇する見込みがあり、週予算が残っていて従量課金に接続できる場合だけ、先に従量課金へ切り替える。
 区切りまでの見積りは[接続切替の設計](../development/design-agents-runtime-connections.md#api失敗過負荷利用上限の待機)を参照。
-利用上限で中断した場合は、起動元の`atk wi process-loop`が旧CLIの終了を確認し、
-次の利用可能な接続で同じ会話を圧縮してから再開する。
-手動で圧縮する必要はない。
 代替がない場合の待機には既存の待機設定を使う。
 Codexの統括担当は起動時に使用順の先頭の使える接続を選び、会話の途中では切り替えない。
 
@@ -128,9 +123,6 @@ atk config temporary show
 必要なAPI認証は既存のローカル接続定義を使う。
 仕事の社内プロキシの実値や認証情報はリポジトリへ保存しない。
 設定変更だけで実行中CLIの接続は変わらず、次の継続境界で適用する。
-Claude統括が上限で停止した場合は、旧CLIの終了確認後に同じ会話IDで次の接続へ再開する既存経路を使う。
-上限待機中の巡回を手動で再開する場合は、所有する巡回を停止して終了を確認し、`atk wi process-loop resume SESSION_ID`で同じ会話の再開を予約する。
-巡回が停止中なら `atk wi process-loop` で起動する。
 緊急指定を解除する操作は`atk config temporary clear`であり、その時点の通常設定へ戻る。
 モデルの一時指定だけでは、従量課金やresetの消費を許可しない。
 

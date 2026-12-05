@@ -12,8 +12,7 @@ import uuid
 from typing import Any
 
 from agent_toolkit._agents_server import service_forward_delivery, service_transport
-from agent_toolkit._common import plugin_environment, process_loop_migration, runtime_environment
-lazy from agent_toolkit._agents_server import service_migration
+from agent_toolkit._common import plugin_environment, runtime_environment
 
 _STALL_SECONDS = 10.0
 PROBE_SECONDS = 10.0
@@ -75,8 +74,6 @@ class HandshakeInterrupted(ConnectionError):
 class Forwarder:
     def __init__(self, caller: runtime_environment.CallerContext) -> None:
         self.caller = caller
-        self.migration = process_loop_migration.from_caller(caller)
-        self._migration_inflight: set[str | int] = set()
         self.condition = threading.Condition()
         self.peer: Any = None
         self.pending: dict[str | int, str] = {}
@@ -248,7 +245,7 @@ class Forwarder:
                     return
             else:
                 self.condition.wait_for(lambda: self.closed or not self._flushing)
-                if self.closed or self._start_legacy_request(message):
+                if self.closed:
                     return
                 send_now = True
         if send_now:
@@ -275,42 +272,6 @@ class Forwarder:
                     if method == "tools/list":
                         self._discovery_listed = True
             self._write_output(response)
-
-    def _start_legacy_request(self, message: dict) -> bool:
-        identifier = message.get("id")
-        params = message.get("params")
-        if (
-            self.closed
-            or self.migration is None
-            or message.get("method") != "tools/call"
-            or not isinstance(identifier, (str, int))
-            or isinstance(identifier, bool)
-            or not isinstance(params, dict)
-            or not isinstance(arguments := params.get("arguments"), dict)
-        ):
-            return False
-        meta = params.get("_meta")
-        if meta is not None and not isinstance(meta, dict):
-            return False
-        conversation = meta.get("threadId") if meta is not None else None
-        if not self.migration.routes(params.get("name"), arguments.get("session_id"), conversation, self.caller.environment):
-            return False
-        if identifier not in self._migration_inflight:
-            self._migration_inflight.add(identifier)
-            legacy = self.migration.legacy_caller(self.caller)
-            threading.Thread(target=self._reply_from_legacy, args=(identifier, legacy, message), daemon=True).start()
-        return True
-
-    def _reply_from_legacy(self, identifier: str | int, caller: runtime_environment.CallerContext, message: dict) -> None:
-        try:
-            response = service_migration.reply(caller, message)
-            with self.condition:
-                if self.closed or self.input_closed:
-                    return
-            self.output(response)
-        finally:
-            with self.condition:
-                self._migration_inflight.discard(identifier)
 
     def _send(self, message: dict, *, already_replied: bool = False) -> None:
         # pyfltr: allow-comment 送信が止まっても受信側は期限と応答を確定できる。書込みの直列化は状態ロックから分ける。
@@ -356,9 +317,6 @@ class Forwarder:
     def _flush_startup(self, messages: list[tuple[dict, bool]]) -> None:
         try:
             for message, already_replied in messages:
-                with self.condition:
-                    if not already_replied and self._start_legacy_request(message):
-                        continue
                 self._send(message, already_replied=already_replied)
         finally:
             with self.condition:

@@ -30,6 +30,7 @@ from filelock import FileLock, Timeout
 from agent_toolkit._atk import lane_report, outcome
 from agent_toolkit._atk.loop import (
     capacity,
+    checks,
     effects,
     jobs,
     judgment_runs,
@@ -75,7 +76,7 @@ def is_running(directory: pathlib.Path) -> bool:
         return False
 
 
-def run() -> int:
+def run(*, once: bool = False) -> int:
     directory = loop_store.root()
     directory.mkdir(parents=True, exist_ok=True)
     lock = FileLock(lock_path(directory))
@@ -89,7 +90,7 @@ def run() -> int:
         outcome.report_success(f"常駐スケジューラーは稼働中（PID {heartbeat.get('pid', '不明')}）のため、この起動は何もしない")
         return 0
     try:
-        runner = _Runner(directory, restarted_from=restarted_from, restart_target=restart.get("to"))
+        runner = _Runner(directory, restarted_from=restarted_from, restart_target=restart.get("to"), once=once)
         code = runner.loop()
     finally:
         lock.release()
@@ -141,8 +142,12 @@ class _Runner:
         *,
         restarted_from: str | None = None,
         restart_target: str | None = None,
+        once: bool = False,
     ) -> None:
         self.directory = directory
+        self.once = once
+        self.once_selected = False
+        self.once_observed = False
         self.restarted_from = restarted_from
         self.restart_to: str | None = None
         self.generation = generation(_ROOT)
@@ -157,6 +162,7 @@ class _Runner:
         self.versions_at = 0.0
         self.observed_at = 0.0
         self.pruned_at = 0.0
+        self.alert_checks_at = self.review_batch_at = self.started_at
         identity = ProcessIdentity.of(os.getpid())
         self.process = identity.payload() if identity else None
         self.waiter = sessions.Waiter(directory / "wait.log")
@@ -258,9 +264,12 @@ class _Runner:
             self.store.record(f"judgment:{finished.judgment_id}", finished, at=now)
         if now - self.observed_at >= CYCLE_SECONDS:
             self._observe(now)
+        self._checks(now)
         observed, self.observed = self.observed, None
         for key, body in machine.due(self.store.state, now, observed, report_interval=effects.report_interval()):
             self.store.record(key, body, at=now)
+        if self.once:
+            self._once(now, observed)
         if now - self.store.state.capacity.evaluated_at >= capacity.EVALUATE_SECONDS:
             self.store.record(f"capacity:{int(now // capacity.EVALUATE_SECONDS)}", observe.capacity(), at=now)
         self._execute(now)
@@ -273,6 +282,17 @@ class _Runner:
                     lane_report.prune(lane_report.reports_directory(pathlib.Path(lane.record_path)), now)
             self.pruned_at = now
         self.heartbeat(now)
+
+    def _checks(self, now: float) -> None:
+        """定期確認（30分ごと）と振り返り（3時間ごと）を、起動から数えて背景で起動する仕事にする。  pyfltr: allow-comment"""
+        if now - self.alert_checks_at >= checks.ALERT_CHECK_SECONDS and self.jobs.submit(
+            "alert_checks", checks.launch_alert_checks, lambda _launched: None
+        ):
+            self.alert_checks_at = now
+        if now - self.review_batch_at >= checks.REVIEW_BATCH_SECONDS and self.jobs.submit(
+            "review_batch", functools.partial(checks.launch_review_batch, pathlib.Path.cwd()), lambda _launched: None
+        ):
+            self.review_batch_at = now
 
     def _lanes(self, now: float) -> None:
         state = self.store.state
@@ -298,6 +318,21 @@ class _Runner:
     def _record_all(self, at: float, found: list[tuple[str, typing.Any]]) -> None:
         for key, body in found:
             self.store.record(key, body, at=at)
+
+    def _once(self, now: float, observed: m.Observed | None) -> None:
+        """`--once`: この起動の最初の観測で選定し、仕事が全て終わったら中断と同じ経路で止める。  pyfltr: allow-comment"""
+        state = self.store.state
+        if not self.once_selected:
+            # 起動の時のコメントの処置を先に済ませ、その優先度や停止を選定へ効かせる。  # pyfltr: allow-comment
+            self.once_observed = self.once_observed or observed is not None
+            if self.once_observed and not state.requests:
+                self.store.record(f"once-select:{self.started_at}", m.ClockTick(purpose="select"), at=now)
+                self.once_selected = True
+            return
+        working = state.lanes or state.judgments or state.requests or state.outbox or state.inflight
+        if state.mode == "running" and not working and not publication_rules.busy(state):
+            stop = m.Request(request_id=f"once-{int(self.started_at)}", at=now, kind="abort", origin="user", channel="cli")
+            self.store.record(f"once-stop:{self.started_at}", m.RequestReceived(request=stop), at=now)
 
     def _observe(self, now: float) -> None:
         """外部（WIキュー、Git、サービス）の観測を仕事にする。結果は次の周期の`due`へ渡す。  pyfltr: allow-comment"""

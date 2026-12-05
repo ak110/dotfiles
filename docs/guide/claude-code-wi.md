@@ -139,26 +139,25 @@ WIの宛先は`atk wi add --target-branch <系統>`か本文frontmatterの`targe
 process-loopは系統ごとに処理し、登録パスの作業ツリーのブランチは切り替えない（処理の単位とCI監視の分担は[巡回の所有の設計](../development/design-process-loop-ownership.md)を参照）。
 `/agent-toolkit:atk-mode process-wi`を手動で起動する場合は、処理したい系統を追跡する作業ツリーで起動する。
 
-## process-loopと再開予約
+## process-loop
 
-`atk wi process-loop` は登録リポジトリを巡回する対話セッションを起動する。
-新着WIの選定から公開まで自動で処理する。
+`atk wi process-loop run` で、登録リポジトリのWIを処理する常駐スケジューラーを前景で起動する。
+会話を持たないこのプロセスが、新着WIの選定、レーンの担当の起動と統合許可、公開、リリース、利用環境へ反映する担当の起動、進捗報告を担う。
+選定や検収などの判断だけは`atk run-skill`で起動する短い会話が下す。
 公開・CIの確認中も通常は次の処理が続く。
 dotfilesは統合済みの未公開変更をdevelopへ公開・反映し、developからmasterへのリリースは3〜6時間の周期で判定する。
-成果は、dotfilesではリリースごと、リリース周期のないリポジトリでは公開ごとに、回答不要の報告用UWIへまとめる。
-判断事項と未達は随時UWIで通知する。
-処理中の作業を止めずに、統括の会話だけを交代することがある（[巡回の所有の設計](../development/design-process-loop-ownership.md)）。
-`--once` を指定すると、セッション終了後に次のセッションを起動しない。
-終了コードはランチャーの実行結果を示す。
-`status`では中断要求、再開予約、保持している追加指示を確認できる。
-各リポジトリの処理結果と残作業は巡回会話の報告で確認する。
+進捗報告は`progress_report_minutes`（0は60分）ごとに保存・送信し、escalationと停止はWebPushで通知する。
+同じOSアカウントで動くのは1つだけで、2つ目の起動は終了コード0で戻る。
+配布物のバージョンが変わると、スケジューラーは自分を起動し直す。
+記録の場所、停止と再起動の扱いは`atk wi process-loop run --help`を参照。
+1回だけ回す場合は`atk wi process-loop run --once --comment '<指示>'`を使う（詳細は`--help`）。
 
 今の処理状況を横断で見るには `atk status` を使う。
 対象は、ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先に限り、系統の登録があれば系統別に表示する。
 要対応、対象別のWI件数、レーンとセッション、取得できなかった情報を分けて表示する。
 `atk status --target-repo ~/project` でその対象の中から絞れる。
 既定ではローカルの情報だけを読み、private-notesの最新の内容が必要な時だけ `--pull` を指定する。
-`atk wi process-loop status` は巡回の再開予約などを確認する別のコマンドである。
+`atk wi process-loop status` はスケジューラー自身の稼働と状態を表示する別のコマンドである。
 
 公開GitHubリポジトリの開いているIssueとPRの取り込みは、登録ごとに有効にできる（初期値は無効）。
 
@@ -168,7 +167,6 @@ atk config repos set github.com/OWNER/REPO --github-issues
 
 巡回はCI失敗と合わせて定期的に照会する。
 既定の確認間隔はリポジトリごとに1,800秒。
-起動時の`atk wi process-loop --alert-interval SECONDS`で間隔を変更し、`--no-alerts`で両方の定期確認を止める。
 `--periodic`を付けずに手動で`atk wi check-alerts`を実行すると、CI失敗だけを確認する。
 `gh`はGitHubでの認証が必要で、`gh auth status --hostname github.com`で確認できる。
 非公開のリポジトリや公開を確認できないリポジトリからは取り込まない。
@@ -180,37 +178,12 @@ atk config repos set github.com/OWNER/REPO --github-issues
 空文字列は誰も信頼せず、`@default`は既定に戻す。
 `--no-github-issues`で取り込みを無効にする。
 
-次回に再開する会話は、常駐が停止中でも予約できる。
+### process-loopへのコメントと中断
 
-```bash
-atk wi process-loop resume SESSION_ID
-atk wi process-loop status
-atk wi process-loop resume-cancel
-```
+指示やコメントは、`atk serve`のprocess-loopの画面で、各進捗報告の下にあるコメント欄から送る。
+急ぎを指定したコメントは周期を待たずに処置され、処置は同じ画面に返る。
+エージェントの操作による受付箱への書き込みとHTTP送信はhookが拒否するため、エージェントからは送れない。
+新しい依頼はAWIとして登録すれば次の観測で選定に入り、`priority: urgent`の新着は選定をすぐに起こす。
 
-予約コマンド自体は会話を起動せず、後から受理した予約で置き換えられる。
-`resume`をIDなしで実行すると会話選択の予約を保存する。
-その予約で会話を選択できるのはCodexだけである。
-Claude Codeで巡回を起動するとIDなしの予約では会話を起動せず、予約を保持する。
-`status`に表示される直近の統括のIDか、`atk serve`のセッション一覧で探したIDを指定して予約し直す。
-Claude Codeでは起動元の`atk wi process-loop`が同じ会話を圧縮してから再開するため、手動で圧縮する必要はない。
-予約はCLIの実起動で1回消費され、準備・起動の前に失敗した場合は残る。
-旧`--resume`・`--auto-resume`オプションは使わない。
-再開予約に廃止済みのモード`auto`が指定されていると、巡回は起動しない。
-`status`で予約を確かめ、`resume-cancel`で取り消してから、必要なら会話IDで予約し直す。
-
-管理サービスの状態ホーム自体を切り替える場合は、[状態ホームの移行手順](claude-code-process-loop-migration.md)に従う。
-
-### 巡回の中断と追加指示
-
-`atk wi process-loop abort`と`atk wi process-loop instruct`は、稼働中の巡回会話（`--once`の実行を除く）へ次のツール実行後の通知として届く。
-`abort`は即時停止はせず、巡回は新たな選定を止めて区切りで終了する（終了までの順序は[巡回の制御の設計](../development/design-process-loop-control.md)を参照）。
-現在の会話の終了後は、次の巡回会話を起動せずランチャーを終了する。
-`abort`は未消費の再開予約を保持する。
-`instruct --from-user '追加指示'`は巡回の会話欄ではなく、同じOSアカウントの別の通常シェルの対話端末で入力する。
-エージェントの連絡や出所不明の本文は、ユーザーの要求や認可として扱われない。
-保持中の本文と出所は`status`で確認できる。
-稼働中の通知・待機では本文を取り出す時点で消費し、未消費なら次に実起動する1会話へ渡す。
-出所付きの指示に対応するバージョンへ更新したら、指示を送る前に、巡回の起動プロセスと会話を更新後のバージョンで起動し直す。
-未消費の指示は`instruct-cancel`で取り消せる。
-`--once`、`abort`、ユーザーの中断では、統括が完了報告を保存して終了する。
+`atk wi process-loop abort`は即時には止めず、新しい選定と統合許可を止め、統合中のレーンと公開の結果を待ってから終了する。
+`atk wi process-loop abort-cancel`は中断要求を解除し、待っていたレーンに統合許可を出す。

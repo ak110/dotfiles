@@ -5,8 +5,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import run_skill, run_skill_lookup
-from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
-from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run
+from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run, set_orchestrate_environment
 
 __all__ = ["_engine_env"]
 

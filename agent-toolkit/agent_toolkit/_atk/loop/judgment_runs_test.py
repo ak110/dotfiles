@@ -92,6 +92,8 @@ def _collect_a_judgment_that_exits_at_once(
     monkeypatch: pytest.MonkeyPatch,
     judgment_id: str,
     wait_for_exit: typing.Callable[[subprocess.Popen[bytes]], None],
+    *,
+    creation_readable: bool = True,
 ) -> None:
     """起動の関数が子の終了を観測してから戻る順序で、記録の公開と確定結果の取り込みを確かめる。  pyfltr: allow-comment
 
@@ -118,7 +120,8 @@ def _collect_a_judgment_that_exits_at_once(
     assert "起動した" in judgment_runs.launch(source, _store(tmp_path))
     (process,) = started
     record = json.loads(judgment_runs.launch_path(judgment_id).read_text(encoding="utf-8"))
-    assert record["pid"] == process.pid and isinstance(record["create_time"], float)
+    assert record["pid"] == process.pid
+    assert isinstance(record["create_time"], float) if creation_readable else record["create_time"] is None
     deadline = time.monotonic() + 10
     while judgment_runs._alive(judgment_id):  # pylint: disable=protected-access
         assert time.monotonic() < deadline
@@ -161,6 +164,18 @@ def test_a_judgment_that_exits_at_once_is_collected_as_its_result_on_windows(
         assert process.returncode is None
 
     _collect_a_judgment_that_exits_at_once(tmp_path, monkeypatch, "comment-q1-6-1", wait_on_handle)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIXのPIDから作成時刻を読む経路")
+def test_a_judgment_whose_creation_time_cannot_be_read_is_recorded_and_collected(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """起動直後に終わってPIDから作成時刻を読めない子も、起動を失敗にせず記録し、結果を回収する。  pyfltr: allow-comment"""
+
+    def reap(process: subprocess.Popen[bytes]) -> None:
+        process.wait(timeout=30)
+
+    _collect_a_judgment_that_exits_at_once(tmp_path, monkeypatch, "comment-q1-7-1", reap, creation_readable=False)
 
 
 def test_a_launch_whose_record_cannot_be_written_stops_and_reaps_its_child(

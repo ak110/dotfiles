@@ -2,7 +2,8 @@
 
 正は追記だけの`events.jsonl`で、`state.json`はそれを畳み込んだ写しである。書き手はスケジューラーの1プロセスだけで、
 serveは`inbox/`へ1件1ファイルで書き、スケジューラーが記録へ取り込んだら`requests/`へ移す。
-受付箱のファイルは出所を持たず、取り込む時に受付箱の経路（`inbox/`はserveの受付）から`origin`と`channel`を決める。
+受付箱のファイルは出所を持たず、取り込む時に受付箱の経路から`origin`と`channel`を決める。
+`inbox/`はserveの受付、`inbox/cli/`は`atk wi process-loop`の`abort`・`abort-cancel`・`run --comment`である。
 エージェントが受付箱へ直接書く操作と、serveの受付へのHTTP送信は、PreToolUseのhookが拒否する。
 serveは`inbox/`（未受付）、`requests/`（受付済み）、`responses/`（処置）から要求ごとの状況を組む。
 
@@ -20,7 +21,7 @@ import pathlib
 import shutil
 import time
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, Literal
 
 import pydantic
 
@@ -129,7 +130,9 @@ class Store:
 
     def take_requests(self) -> list[tuple[pathlib.Path, m.Request]]:
         taken = []
-        for path in self.inbox.glob("*.json"):
+        sources: list[tuple[pathlib.Path, Literal["serve", "cli"]]] = [(path, "serve") for path in self.inbox.glob("*.json")]
+        sources += [(path, "cli") for path in (self.inbox / "cli").glob("*.json")]
+        for path, channel in sources:
             try:
                 item = m.InboxRequest.model_validate_json(path.read_bytes())
             except (OSError, pydantic.ValidationError) as error:
@@ -141,7 +144,7 @@ class Store:
                 with contextlib.suppress(OSError):
                     path.rename(path.with_suffix(".invalid"))
                 continue
-            taken.append((path, m.Request(**item.model_dump(), origin="user", channel="serve")))
+            taken.append((path, m.Request(**item.model_dump(), origin="user", channel=channel)))
         return sorted(taken, key=lambda pair: (pair[1].at, pair[1].request_id))
 
     def write_response(self, response: m.Response) -> pathlib.Path:
@@ -198,8 +201,8 @@ class Store:
         return removed
 
 
-def submit_request(directory: pathlib.Path, request: m.InboxRequest) -> bool:
-    inbox = directory / "inbox"
+def submit_request(directory: pathlib.Path, request: m.InboxRequest, *, channel: Literal["serve", "cli"] = "serve") -> bool:
+    inbox = directory / "inbox" if channel == "serve" else directory / "inbox" / "cli"
     inbox.mkdir(parents=True, exist_ok=True)
     staging = inbox / f".{request.request_id}-{os.getpid()}-{time.monotonic_ns()}.tmp"
     staging.write_text(request.model_dump_json(), encoding="utf-8")

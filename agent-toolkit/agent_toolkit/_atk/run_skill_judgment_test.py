@@ -15,8 +15,7 @@ from agent_toolkit._atk import run_skill
 from agent_toolkit._atk.loop import judgments, model
 from agent_toolkit._common import process_tree
 from agent_toolkit._testing import git_repository, loop_support
-from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
-from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run
+from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run, set_orchestrate_environment
 
 __all__ = ["_engine_env"]
 
@@ -137,7 +136,6 @@ def test_judgment_fails_without_result_from_this_run(engine_env, monkeypatch, ca
         ("select {id}", "default", "入力はacceptで、起動のselectと異なる"),
         ("accept {id}", None, "--result-file"),
         ("accept {id}", "/tmp/other.json", "--result-file"),
-        ("inspect", "default", "--result-fileはprocess-loopの判断"),
     ],
 )
 def test_judgment_preflight_rejects_inconsistent_launch(engine_env, capsys, arguments, result_file, message):

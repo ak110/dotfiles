@@ -375,7 +375,7 @@ def test_progress_coverage_checks_the_transferred_sources(monkeypatch, tmp_path,
         write("old-b", ["transferred-b"], filename=f"root-p{os.getpid()}.json" if source == "alias" else "root.json")
     for owner, identifier in (("old-a", "transferred-a"), ("old-b", "transferred-b")):
         delegation_ownership.move(identifier, previous=owner, successor="next", source=(owner, "root.json"), root=tmp_path)
-    env = {"CLAUDE_CODE_SESSION_ID": "next", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1"}
+    env = {"CLAUDE_CODE_SESSION_ID": "next"}
     owner, active = progress_history.progress_coverage("next", environment=env)
     assert owner == "next"
     assert active == ({"transferred-a": "next", "transferred-b": "next"} if source != "unavailable" else None)

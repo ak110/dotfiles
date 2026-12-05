@@ -12,8 +12,6 @@ import pytest
 from agent_toolkit._common import session_state
 from agent_toolkit._hooks import (
     delivered_repost_gate,
-    process_loop_exit_gate,
-    run_skill_report_gate,
     stop,
     termination_evidence,
 )
@@ -48,7 +46,6 @@ def _interactive(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
         "AGENT_TOOLKIT_DELEGATED_SESSION",
         "AGENT_TOOLKIT_OWNER_SESSION",
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION",
         "AGENT_TOOLKIT_RUN_SKILL_ID",
     ):
         monkeypatch.delenv(name, raising=False)
@@ -252,18 +249,6 @@ def test_runtime_receipt_allows_pause_but_not_completion(tmp_path: pathlib.Path,
     )
     assert "decision" not in result
     assert "completion_report_gate" not in str(result)
-
-
-@pytest.mark.parametrize("expired", [False, True])
-def test_runtime_wait_only_exempts_the_process_loop_exit_gate(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, expired: bool
-) -> None:
-    monkeypatch.setattr(process_loop_exit_gate, "evaluate", lambda _: ("notify_user", "巡回継続の判定"))
-    monkeypatch.setattr(run_skill_report_gate, "evaluate", lambda _: ("notify_user", "別の警告"))
-    when = time.time() * 1000 + (-1 if expired else 30_000)
-    result = runtime_review_stop(tmp_path, {"id": "c" * 32, "ok": True, "applyBy": when}, "machine")
-    assert ("巡回継続の判定" in str(result)) is expired
-    assert "別の警告" in str(result)
 
 
 @pytest.mark.cpu_limit(1.0, reason="実Stopに続けてClaude CodeのFunction hooks試験用コピーを構成する")

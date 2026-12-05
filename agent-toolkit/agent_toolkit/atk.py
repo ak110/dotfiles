@@ -14,12 +14,10 @@ from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
 
 # pylint: disable=wrong-import-position,protected-access
 # 使うサブコマンドだけを読み込む。
-lazy from agent_toolkit._agents_server import agents_wait as _agents_wait
 lazy from agent_toolkit._agents_server import commands as _agents
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime_version
 lazy from agent_toolkit._agents_server import service_forward as _service_forward
-lazy from agent_toolkit._agents_server import service_migration as _service_migration
 lazy from agent_toolkit._agents_server import wait_journal as _wait_journal
 lazy from agent_toolkit._agents_server.session_listing import serve_agent_listing as _agent_listing  # noqa: E402
 lazy from agent_toolkit._atk import agents_exit_session as _agents_exit_session  # noqa: E402
@@ -49,8 +47,6 @@ lazy from agent_toolkit._atk.managed_temp import auto_sweep as _auto_sweep
 lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
-lazy from agent_toolkit._atk.wi import process_loop_schedule as _process_loop_schedule
-lazy from agent_toolkit._atk.wi import process_loop_state_migration as _process_loop_state_migration
 lazy from agent_toolkit._atk.wi import show as _wi_show
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
 lazy from agent_toolkit._common import private_notes as _private_notes  # noqa: E402
@@ -223,7 +219,7 @@ def _auto_saves_output(args: argparse.Namespace) -> bool:
     if (
         args.command == "wi"
         and args.wi_subcommand == "process-loop"
-        and getattr(args, "process_loop_subcommand", None) in (None, "all-repos", "run")
+        and getattr(args, "process_loop_subcommand", None) == "run"
     ):
         return False
     return not (args.command == "agents" and args.agents_subcommand == "logs" and getattr(args, "follow", False))
@@ -231,13 +227,7 @@ def _auto_saves_output(args: argparse.Namespace) -> bool:
 
 def _writes_stdout_directly(args: argparse.Namespace) -> bool:
     """出力が呼び出し元へ届いた後に状態を確定する待機か。標準出力を受け取らずに直接書く。  pyfltr: allow-comment"""
-    if args.command == "agents":
-        return args.agents_subcommand == "wait"
-    return (
-        args.command == "wi"
-        and args.wi_subcommand == "process-loop"
-        and getattr(args, "process_loop_subcommand", None) == "wait"
-    )
+    return args.command == "agents" and args.agents_subcommand == "wait"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -315,12 +305,6 @@ def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
 
 def _dispatch_wi(invocation: _Invocation) -> int:
     args = invocation.args
-    if args.wi_subcommand == "process-loop" and args.process_loop_subcommand == "wait":
-        # 配下の待機と統括の信号の合成は、両方の層をimportできる起動層で行う。  # pyfltr: allow-comment
-        return _process_loop_schedule.wait_for_signal(
-            args.timeout,
-            children_wait=lambda source, deadline: _agents_wait.wait_for_result(interrupt=source, deadline=deadline),
-        )
     if args.wi_subcommand == "process-loop" and args.process_loop_subcommand == "run":
         # 常駐スケジューラーが使うagents_serverの起動と待機記録も、両方の層をimportできる起動層で渡す。  # pyfltr: allow-comment
         server = _loop_children.AgentsServer(
@@ -328,11 +312,6 @@ def _dispatch_wi(invocation: _Invocation) -> int:
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
         )
         with _loop_children.bind_agents_server(server):
-            return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)
-    if args.wi_subcommand == "process-loop" and args.process_loop_subcommand is None:
-        with _process_loop_state_migration.bind_lane_inspector(
-            lambda caller, candidates: _service_migration.inspect_lanes(caller, candidates)
-        ):
             return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)
     return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)
 

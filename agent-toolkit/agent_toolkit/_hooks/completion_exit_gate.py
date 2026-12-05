@@ -47,7 +47,6 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         or is_codex_payload(payload)
         or is_antigravity_payload(payload)
         or not is_main_agent_context(payload)
-        or os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") == "1"
         # 自動終了の対象外の起動では、呼んでも終了しないため求めない。 pyfltr: allow-comment
         or completion_exit.state_path(os.environ.get(completion_exit.LAUNCH_ENV, "")) is None
         or completion_exit.DISABLE_ENV in os.environ

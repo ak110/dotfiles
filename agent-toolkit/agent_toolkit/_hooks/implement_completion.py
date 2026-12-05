@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import os
 import pathlib
 
 lazy from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
@@ -74,7 +73,6 @@ def notice_body(payload: dict, session_id: str, tool_name: str, tool_input: dict
         or is_antigravity_payload(payload)
         or not is_main_agent_context(payload)
         or is_background_bash_response(payload)
-        or os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") == "1"
     ):
         return None
     names = _unheld_names(command)

@@ -13,51 +13,24 @@ from agent_toolkit._testing.atk_support import _assert_review_table_recovery_err
 __all__ = ["_isolate_agent_and_managed_temp_environment"]
 
 
-def test_process_loop_abort_commands_report_and_transition_state(
+def test_process_loop_abort_commands_report_and_leave_requests_in_the_cli_inbox(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    state_file = tmp_path / "state" / "agent-toolkit" / "process-wi-abort"
-    scheduler = "常駐スケジューラー: 記録なし（atk wi process-loop runで起動する）\n"
-    status_suffix = (
-        "再開予約: 未予約\n"
-        "最近の統括の会話ID（終了時刻）:\n"
-        "  記録なし\n"
-        "一覧にない会話IDは atk serve のセッション一覧で探せます。\n"
-        "保持中の追加指示: 0件\n"
-    )
-
     for command, expected in (
-        ("status", f"{scheduler}process-loopへの中断要求: なし\n{status_suffix}"),
-        ("abort-cancel", "成功: process-loopへの中断要求は設定されていないため、解除の変更は無い\n"),
-        ("abort", "成功: process-loopへ中断を要求した\n"),
-        ("status", f"{scheduler}process-loopへの中断要求: あり\n{status_suffix}"),
-        ("abort-cancel", "成功: process-loopへの中断要求を解除した\n"),
-        ("status", f"{scheduler}process-loopへの中断要求: なし\n{status_suffix}"),
+        ("status", "常駐スケジューラー: 記録なし（atk wi process-loop runで起動する）\n"),
+        ("abort", "成功: 常駐スケジューラーへ中断を要求した（cli-"),
+        ("abort-cancel", "成功: 常駐スケジューラーへ中断の取消を要求した（cli-"),
     ):
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "process-loop", command], home=tmp_path)
         assert exc_info.value.code == 0
-        assert capsys.readouterr().out == expected
+        assert capsys.readouterr().out.startswith(expected)
 
-    assert not state_file.exists()
+    inbox = tmp_path / "state" / "agent-toolkit" / "process-loop" / "inbox" / "cli"
+    kinds = sorted(json.loads(path.read_text(encoding="utf-8"))["kind"] for path in inbox.glob("*.json"))
+    assert kinds == ["abort", "abort_cancel"]
     assert not (tmp_path / "private-notes").exists()
-
-
-def test_process_loop_instruction_commands_complete_storage_cycle(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    for argv, expected in (
-        (["instruct", "次の起動で確認する"], "成功: 巡回会話へ渡す追加指示を保持した。"),
-        (["status"], "保持中の追加指示: 1件"),
-        (["instruct-cancel"], "成功: 保持中の追加指示を1件破棄した"),
-        (["status"], "保持中の追加指示: 0件"),
-    ):
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "process-loop", *argv], home=tmp_path)
-        assert exc_info.value.code == 0
-        assert expected in capsys.readouterr().out
 
 
 def test_review_table_subcommands_are_public() -> None:

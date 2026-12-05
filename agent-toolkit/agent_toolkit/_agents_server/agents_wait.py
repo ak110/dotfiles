@@ -17,7 +17,7 @@ import sys
 import time
 from collections.abc import Mapping
 from contextlib import ExitStack
-from typing import Any, Protocol
+from typing import Any
 
 from agent_toolkit._agents_server import (
     continuation_wait,
@@ -55,19 +55,6 @@ _LOCK_WAIT_SECONDS = 0.5
 """1回の確認で結果と記録のロックを待つ上限。取れないものは次の確認へ回す。  pyfltr: allow-comment"""
 
 
-class WaitInterrupt(Protocol):
-    """待機を終わらせる、委譲先の終了と通知以外の新着の源。  pyfltr: allow-comment
-
-    `paths`の変化で待機を起こし、`take`が本文を返したら待機を終える。`at_deadline`は待機上限で1回だけ呼ぶ。
-    """
-
-    def paths(self) -> set[pathlib.Path]: ...
-
-    def take(self) -> str | None: ...
-
-    def at_deadline(self) -> str | None: ...
-
-
 def _poll_seconds(elapsed: float) -> float:
     """待機の開始からの経過秒に応じた次の確認までの秒数を返す。
 
@@ -83,7 +70,6 @@ def _poll_seconds(elapsed: float) -> float:
 
 # 次の操作の文面。待機の結果を受け取った主体が、再待機・調査・巻き取りのどれへ進むかを応答だけで決められるようにする。
 _RERUN_WAIT_NEXT_ACTION = "`atk agents wait`を再実行して待機を続ける"
-_INTERRUPT_NEXT_ACTION = "次にやることを読んで処置し、待機を続ける場合は同じ待機のコマンドを再実行する"
 _READ_FAILURE_NEXT_ACTION = recover_from_failure(
     component="待機結果の読取",
     evidence="診断と結果ファイル",
@@ -118,7 +104,6 @@ def wait_for_result(
     environment: Mapping[str, str] | None = None,
     state_root: pathlib.Path | None = None,
     root_session_id: str | None = None,
-    interrupt: WaitInterrupt | None = None,
     deadline: float | None = None,
 ) -> int:
     """保持する委譲先の未案内の終了と通知を、新着が来るまで待って全件案内する。  pyfltr: allow-comment
@@ -128,7 +113,6 @@ def wait_for_result(
     移譲で引き取ったsessionである。
     対象が0件なら待機しても新着が生じないため、標準エラーへ理由を書いて終了コード10で終わる。
     待機上限までに新着が無ければ`status: running`の行を書いて終了コード3で終わる。
-    `interrupt`を渡すと、その新着でも待機を終える。
     `deadline`（`time.monotonic`の時刻）を渡すと、先行する待機のロックの取得と待機の両方をその時刻で打ち切る。
     """
     logging_config.configure_logging()
@@ -169,8 +153,7 @@ def wait_for_result(
     own_sessions = wait_status.read_sessions(route.own_status_path)
     if not ordered_ids and (not route.own_status_path.exists() or own_sessions is not None):
         if (
-            interrupt is None
-            and root_resolution is not None
+            root_resolution is not None
             and root_resolution.root_session_id == route.root_session_id
             and not root_resolution.mapping_confirmed
         ):
@@ -193,11 +176,6 @@ def wait_for_result(
                 break
             except OSError:
                 remaining = deadline - time.monotonic()
-                # 先行する待機がロックを持つ間も、統括の信号は待たせない。  # pyfltr: allow-comment
-                if interrupt is not None and (
-                    signal := interrupt.take() or (interrupt.at_deadline() if remaining <= 0 else None)
-                ):
-                    return _return_signal(signal)
                 if remaining <= 0:
                     return fail(
                         f"同じ宛先の先行する待機が待機期限まで続いています: owner={route.writer}, "
@@ -209,17 +187,10 @@ def wait_for_result(
                 time.sleep(min(1.0, remaining))
         try:
             wait_targets.retain_wait_targets(route.root_session_id, route.writer, ordered_ids, state_root)
-            wakeup = resources.enter_context(route.observe(ordered_ids, interrupt)) if deadline > started else None
-            return route.wait(ordered_ids, released_interruptions, interrupt, wakeup, started=started, deadline=deadline)
+            wakeup = resources.enter_context(route.observe(ordered_ids)) if deadline > started else None
+            return route.wait(ordered_ids, released_interruptions, wakeup, started=started, deadline=deadline)
         finally:
             release_lock(lock_file)
-
-
-def _return_signal(signal: str) -> int:
-    _LOG.info("wait_return reason=interrupt")
-    row = {"status": "process_loop_signal", "next_action": _INTERRUPT_NEXT_ACTION, "agent_message": signal}
-    print(json.dumps(row, ensure_ascii=False, separators=(",", ":")), flush=True)
-    return WaitExit.COLLECTED
 
 
 @dataclasses.dataclass(frozen=True)
@@ -290,15 +261,13 @@ class _Route:
         _LOG.info("wait_return reason=absent owner=%s", self.writer)
         return fail(message, WaitExit.ABSENT, next_action=_ABSENT_TARGETS_NEXT_ACTION)
 
-    def observe(self, ordered_ids: list[str], interrupt: WaitInterrupt | None) -> Any:
+    def observe(self, ordered_ids: list[str]) -> Any:
         notices = shared_layout.notices_directory(self.root_session_id, self.state_root)
         owned_targets = shared_layout.wait_targets_directory(self.root_session_id, self.writer, self.state_root)
         registry_directory = session_registry.registry_directory(self.state_root)
         self.watched_ids = set(ordered_ids)
         self.watched_files = delegation_ownership.change_paths(self.state_root)
         self.watched_files.update(registry_directory / f"{session_id}.json" for session_id in ordered_ids)
-        if interrupt is not None:
-            self.watched_files.update(interrupt.paths())
         writer = self.writer
 
         def accepts_change(path: pathlib.Path) -> bool:
@@ -322,7 +291,6 @@ class _Route:
         self,
         ordered_ids: list[str],
         released_interruptions: list[dict[str, Any]],
-        interrupt: WaitInterrupt | None,
         wakeup: Any,
         *,
         started: float,
@@ -377,11 +345,6 @@ class _Route:
                 return outcome
             now = time.monotonic()
             remaining = deadline - now
-            signal = interrupt.take() if interrupt is not None else None
-            if not signal and interrupt is not None and remaining <= 0:
-                signal = interrupt.at_deadline()
-            if signal:
-                return _return_signal(signal)
             if remaining <= 0:
                 return self.timeout(ordered_ids)
             poll_delay = _poll_seconds(now - started)
@@ -662,9 +625,6 @@ class _Route:
                 for _item, row, path, seq in delivered
                 if row.get("status") in state.TERMINAL_STATUSES and isinstance(row.get("turn_seq"), int)
             },
-        )
-        wait_output.remember_progress_receipts(
-            self.recipient, [(row, wait_journal.reference(path, seq)) for _item, row, path, seq in delivered]
         )
         # 記録の後に原本を消す。ここで止まっても、次の待機は記録の鍵を見て削除だけを行う。  # pyfltr: allow-comment
         for item in [*settled, *(entry[0] for entry in delivered)]:

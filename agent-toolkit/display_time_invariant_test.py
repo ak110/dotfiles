@@ -42,7 +42,6 @@ _ALLOWED = (
     ("agent-toolkit/agent_toolkit/_atk/plans_storage.py", '"%Y/%m/%d"', "計画の保存先ディレクトリの年・月"),
     ("agent-toolkit/agent_toolkit/_plan/locations.py", '"%Y/%m"', "計画の保存先ディレクトリの年・月との照合"),
     ("agent-toolkit/agent_toolkit/_atk/research_sources.py", '"%Y-%m-%dT%H:%M:%SZ"', "外部APIの引数"),
-    ("agent-toolkit/agent_toolkit/_atk/wi/process_loop_log.py", '"%Y-%m-%dT%H:%M:%S"', "行頭の時刻を集計が読むログ"),
     ("agent-toolkit/agent_toolkit/_common/send_misdetection.py", '"%Y-%m-%dT%H:%M:%S"', "行頭の時刻を集計が読むログ"),
     ("agent-toolkit/agent_toolkit/_hooks/stop_session.py", '"%Y-%m-%dT%H:%M:%S"', "行頭の時刻を集計が読むログ"),
     ("agent-toolkit/agent_toolkit/_hooks/clock_claims.py", '"%Y-%m-%d %H:%M"', "表示形式の申告値との照合"),
@@ -52,7 +51,6 @@ _ALLOWED = (
     ("agent-toolkit/agent_toolkit/_agents_server/claude_messages.py", "resets_at_iso()", "APIエラーの状態の欄"),
     ("agent-toolkit/agent_toolkit/_agents_server/codex_reset.py", "resets_at_iso()", "応答のusageLimitと状態の欄"),
     ("agent-toolkit/agent_toolkit/_agents_server/resume_waits.py", "resets_at_iso()", "応答のusageLimitと状態の欄"),
-    ("agent-toolkit/agent_toolkit/_atk/wi/process_loop_session.py", "resets_at_iso()", "巡回ログと状態の欄"),
     ("pytools/git_justify.py", '"%Y-%m-%d %H:%M:%S"', "git filter-branchへ渡すコミット日時"),
 )
 

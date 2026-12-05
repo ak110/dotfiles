@@ -63,7 +63,7 @@ def _resume_prompt(*, batch: bool, batch_run_id: str | None) -> str:
     )
 
 
-_JUDGMENT_PLAYBOOK = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-loop" / "references" / "judgment.md"
+_JUDGMENT_PLAYBOOK = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-loop" / "SKILL.md"
 
 
 def build_goal(skill: str, skill_args: str | None, *, launch: str | None = None) -> str:
@@ -138,13 +138,7 @@ def run_locked(
                 "元の実行の時間予算が残っていない", next_action=f"ログ{record.log_path}で未完了作業を確認する"
             )
             return TIMEOUT_EXIT_CODE
-    env = _orchestrator.child_env(
-        drop=(
-            _orchestrator.RESTART_SPEC_ENV,
-            _orchestrator.PROCESS_LOOP_SESSION_ENV,
-            _orchestrator.PROCESS_LOOP_SESSION_ID_ENV,
-        )
-    )
+    env = _orchestrator.child_env(drop=(_orchestrator.RESTART_SPEC_ENV,))
     run_id = getattr(args, "run_id", None) or ((_run_state.ISOLATED_ID_PREFIX if notes else "") + uuid.uuid4().hex)
     env[_run_state.RUN_ID_ENV] = run_id
     if notes is not None:

@@ -333,14 +333,11 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
         else:
             with pytest.raises(subprocess.TimeoutExpired):
                 processes[0].wait(timeout=2)
-            reconnect_environment = {key: value for key, value in environment.items() if key != service_distribution.UPDATE_ENV}
             with (directory / "startup.lock").open("a+", encoding="utf-8") as startup:
                 file_lock.acquire_lock(startup)
                 service_distribution.publish(directory, service_distribution.identity(source))
                 current = GenerationRegistry(directory).current()
                 assert current is not None and pathlib.Path(current["root"]) == retained
-                service_distribution.prepare_process_loop_mcp_environment(reconnect_environment, tmp_path, root=retained)
-                assert reconnect_environment[service_distribution.PROCESS_LOOP_MCP_ROOT_ENV] == str(source)
         assert processes[0].wait(timeout=6) == 0
         assert not (directory / "G1.json").exists()
         current = GenerationRegistry(directory).current()

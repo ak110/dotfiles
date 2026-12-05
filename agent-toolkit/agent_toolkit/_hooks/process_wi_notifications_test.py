@@ -57,18 +57,13 @@ def _direct_notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, sessi
     return notes
 
 
-@pytest.mark.parametrize("direct", [False, True])
-def test_circuit_notifies_new_processable_work_once(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], direct: bool
+def test_process_wi_notifies_new_processable_work_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes = git_repository.init_repository(tmp_path / "notes")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _SESSION)
-    if direct:
-        assert session_state.update_state(_SESSION, session_state.set_process_wi_invoked)
-    else:
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", _SESSION)
+    assert session_state.update_state(_SESSION, session_state.set_process_wi_invoked)
     original = _save(notes, 1)
     answered_elsewhere = _save(notes, 2, uwi=True)
     missing_submitter = _save(notes, 3, uwi=True)
@@ -104,7 +99,6 @@ def test_reset_queue_scope_discards_late_delivery() -> None:
             "before": dict.fromkeys(("notes", "index_path", "stamp", "pending_answers")),
             "updates": {"notes": "/queued", "stamp": "old"},
             "ids": ["awi:old.md"],
-            "circuit": False,
         }
     )
 
@@ -172,8 +166,8 @@ def test_other_clone_is_notified_after_detached_fetch(tmp_path: pathlib.Path, mo
     fetched = background_sync.read_status(notes)["last_fetch"]
     assert isinstance(fetched, (float, int))
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", _SESSION)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _SESSION)
+    assert session_state.update_state(_SESSION, session_state.set_process_wi_invoked)
     isolation.allow_owned_background_sync(monkeypatch, tmp_path)
     initial = tuple(entries.iter_entries(notes, WI_STATES, None))
     assert snapshot.record_list_start(

@@ -18,7 +18,7 @@ from agent_toolkit._agents_server import (
     wait_output,
 )
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import progress_service_load, service_load, session_registry, task_documents
+from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_wait_support import _running_body, _wait_for_session_1_result, _write_own_status
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
@@ -620,101 +620,3 @@ def test_agents_wait_adds_review_receipt_to_review_session_notice(
 
         assert "通知が指摘を含む場合" in action
         assert "指摘を受領した" not in action
-
-
-@pytest.mark.parametrize("caller", ["orchestrator", "delegated", "plain"])
-def test_orchestrator_wait_returns_on_process_loop_signal_only_for_the_orchestrator(
-    monkeypatch: pytest.MonkeyPatch,
-    wait_environment: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-    caller: str,
-) -> None:
-    """巡回の統括自身の待機だけが、追加指示で待機対象を残したまま戻る。委譲先などは従来どおり待つ。  pyfltr: allow-comment"""
-    from agent_toolkit._atk.wi import process_loop_log  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-    _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
-    if caller != "plain":
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
-    if caller == "orchestrator":
-        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
-    if caller == "delegated":
-        monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
-    process_loop_log.append_instruction("公開を急ぐ")
-    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0.0)
-    # 配下の待機は統括の信号では戻らない。信号は統括の待機（process-loop wait）だけが届ける。  # pyfltr: allow-comment
-    with pytest.raises(SystemExit) as exited:
-        atk.main(["agents", "wait"])
-    assert exited.value.code != 0
-    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
-    assert all(row.get("status") != "process_loop_signal" for row in rows)
-    assert process_loop_log.read_instructions() == [process_loop_log.Instruction("公開を急ぐ")]
-    with pytest.raises(SystemExit) as exited:
-        atk.main(["wi", "process-loop", "wait"])
-    assert (exited.value.code == 0) is (caller == "orchestrator")
-    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
-    if caller != "orchestrator":
-        assert process_loop_log.read_instructions() == [process_loop_log.Instruction("公開を急ぐ")]
-        return
-    assert [row["status"] for row in rows] == ["process_loop_signal"]
-    assert "公開を急ぐ" in rows[0]["agent_message"] and "再実行" in rows[0]["next_action"]
-    assert not process_loop_log.read_instructions()
-    with pytest.raises(SystemExit, match="3"):
-        atk.main(["wi", "process-loop", "wait", "--timeout", "0"])
-    assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"
-
-
-@pytest.mark.parametrize("count", [0, 1, 6, 9])
-def test_orchestrator_wait_reports_service_load_at_deadline(monkeypatch, wait_environment, capsys, count):
-    _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
-    windows = [
-        service_load.Window(
-            sequence=i,
-            started_at=i * 300,
-            ended_at=(i + 1) * 300,
-            elapsed_seconds=300,
-            events=0,
-            active_agents_peak=0,
-            cpu_seconds=100,
-            io_source=None,
-            read_count=None,
-            write_count=None,
-            read_bytes=None,
-            write_bytes=None,
-        )
-        for i in range(1, count + 1)
-    ]
-    sample = service_load.Snapshot(schema_version=1, generation="test-gen", process="1:2", windows=windows)
-    monkeypatch.setattr(progress_service_load, "current_directory", lambda *_args: wait_environment)
-    monkeypatch.setattr(service_load, "read_current", lambda *_args, **_kwargs: ("quiet_excessive", sample))
-    if count:
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["wi", "process-loop", "wait", "--timeout", "0"])
-        result = json.loads(capsys.readouterr().out)
-        assert result["status"] == "process_loop_signal"
-        text = result["agent_message"]
-        assert f"注意線を超えた: {count}件" in text
-        assert text.count("代表: 区間") == 1 and "0イベントで過大" in text
-    with pytest.raises(SystemExit, match="3"):
-        atk.main(["wi", "process-loop", "wait", "--timeout", "0"])
-    assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"
-
-
-def test_process_loop_wait_without_current_conversation_diagnoses_identity_not_empty_targets(
-    monkeypatch, wait_environment, capsys
-):
-    monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
-    for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"):
-        monkeypatch.delenv(name, raising=False)
-    _write_own_status(wait_environment, [])
-    with pytest.raises(SystemExit, match="4"):
-        atk.main(["agents", "wait"])
-    result = capsys.readouterr()
-    assert not result.out
-    assert "現在のClaude Code会話IDを確認できません" in result.err
-    assert "待機対象の登録が0件" not in result.err

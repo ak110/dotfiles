@@ -29,10 +29,6 @@ PROGRESS_SELF_CHECK_RECORDS = (
     "`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」で、"
     "繰り返し読む作業記録の重複を確かめてください。"
 )
-NEW_WI_TOTAL = "処理可能な新着WI: 計{count}件"
-NEW_WI_PARTIAL = "処理可能な新着WI: 確認分{count}件"
-NEW_WI_DETAIL = "全件: `{command}`"
-NEW_WI_EXAMPLE = "例 {filename}。"
 TRUNCATED_OUTPUT_GUIDANCE = (
     "この出力は省略された。判断に必要な未取得部分を補ってください。"
     "対象や条件を限定するか、収まる範囲に分けて再実行するか、"
@@ -118,15 +114,8 @@ SHELL_BLOCK_NOT_EXECUTED_NOTICE = (
     "リダイレクトや出力オプションによるファイルの作成も行われていない。\n"
     "分割して再実行する場合は、前段が作るはずだったファイルの有無を確認してから後段を実行してください。"
 )
-_THROUGHPUT_FOLLOWUP_BODY = "次の報告に含め、補足だけの送信はしないでください。{gap}"
 _UPSTREAM_NOTICE_BODY = "上り通知: {visible}。 `atk agents wait` で受け取って対応してください。"
 _UPSTREAM_NOTICE_OMITTED_BODY = "、ほか{omitted}担当"
-_THROUGHPUT_FIGURES_BODY = "進捗点検の4件数: {figures}"
-_THROUGHPUT_BOTTLENECKS_BODY = "進捗点検の律速: {bottlenecks}"
-_THROUGHPUT_ACTIONS_NEEDED_BODY = (
-    "該当条件（{conditions}）と、打ち手を報告してください。書式: 打ち手: 分類：対象；変更前→変更後。 分類: {categories}"
-)
-THROUGHPUT_ACTION_REPEATED_NOTICE = "前の区間と同じ条件が続いています。前の報告とは別の打ち手を実行して1行で報告してください。"
 HOOK_OUTPUT_OVER_LIMIT_BODY = "hookの出力上限を超過。"
 HOOK_OUTPUT_NO_SESSION_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "会話IDが無いため詳細を保存できなかった。"
 HOOK_OUTPUT_PATH_TOO_LONG_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "詳細の保存先パスが長すぎるため参照を返せなかった。"
@@ -219,18 +208,6 @@ PROCESS_SEARCH_MATCHES_SELF = NoticeText(
     "ホストのバックグラウンド実行・`atk agents wait`の識別子で待ってください。"
     "プロセスの一覧が必要なら、`[p]ytest`のように先頭の1文字を文字クラスで書き、パターンが本文に一致しない形にしてください。",
 )
-PROCESS_LOOP_ROTATION_EXIT_MISSING = NoticeText(
-    "統括の交代は予約済みだが、終了操作を確認できない。",
-    "配下の終了を待たず、報告を再送せずに、`atk agents-exit-session`で終了してください。",
-)
-PROCESS_LOOP_ROTATION_TASKS_UNKNOWN = NoticeText(
-    "交代は予約済みだが、この会話のバックグラウンドタスクを確認できないため自動終了を保留した。",
-    "タスクの完了通知かホストの状態を確認し、同じ会話で `atk agents-exit-session` を実行してください。",
-)
-PROCESS_LOOP_FINISHED_EXIT_MISSING = NoticeText(
-    "報告用の`UWI`は保存済みだが、巡回統括の終了操作を確認できない。",
-    "未送達の報告があれば送達し、送達済みなら再送せず、`atk agents-exit-session`で終了してください。",
-)
 COMMIT_TARGET_FROM_ENV_UNRESOLVED = NoticeText(
     "環境変数で変更されたコミット先のリポジトリを解決できない。",
     "対象の指定には`git -C`か`--git-dir`を使い、対象を選ぶ環境変数の代入を外して再実行してください。",
@@ -247,7 +224,6 @@ GIT_WORKTREE_UNCONFIRMED = NoticeText(
     COMMIT_REPOSITORY_UNRESOLVED.body,
     "対象が実在するGit作業ツリーであることを確認して再実行してください。",
 )
-ORCHESTRATOR_REPOSITORY_DENIAL_PREFIX = "巡回の統括は登録リポジトリ"
 LOOP_JUDGMENT_WRITE_DENIAL = NoticeText(
     "`process-loop`の判断担当は、登録リポジトリとその作業ツリー、`atk`が管理する状態を変更せず、担当やユーザーへ送信しない。",
     "変更は行わず、必要な処置を判断の結果に書いて`atk wi process-loop decision-submit`で返してください。照会の操作は使えます。",
@@ -282,11 +258,6 @@ QUESTIONS_WITH_TOOL = NoticeText(
 AFTER_CONTEXT_COMPACTION = NoticeText(
     "会話が圧縮された。作業契約と会話の要約で、作業の目的と現行の依頼を復元してください。"
     "再開時に案内された資料を読み、ほかの資料は次に行う操作・判断の条件に該当した時に読んでください。",
-)
-_STARTUP_RESERVATION_FAILURE_BODY = (
-    "{error}。起動側のワーカーのログを読み、`atk wi process-loop status`で予約を確認してください。"
-    "原因の解消後は`atk wi process-loop resume ID`で再予約してください。"
-    "取り消す場合は`atk wi process-loop resume-cancel`を使ってください。"
 )
 _STARTUP_REPOSITORY_FAILURE_BODY = (
     "リポジトリ設定を確認できない: {error}。`atk config repos list`で診断を確認してください。"
@@ -377,14 +348,9 @@ ASSEMBLY: dict[str, str] = {
     "って送達の成功を確かめてから、最後のツール呼び出しとして`atk agents-exit-session --after-completion`を実行してください（"
     "工程7）。保留を解いた`source: implement`のAWI: {released}",
     # 実装の結果と巡回  # pyfltr: allow-comment
-    "PROCESS_LOOP_CONTROL_PART": "`process-loop`への中断要求がある。新たな選定を止め、書き込み担当と公開の結果を回収し、完了"
-    "報告（`completion_report: true`）を保存してから `atk agents-exit-session` で終了してください。",
-    "PROCESS_LOOP_CONTROL_PART_2": "`process-loop`への追加指示:\n",
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
     "WI_QUEUE_CHANGES_BODY_2": "。`agent-toolkit:process-wi/references/orchestration.md`に従って選"
     "定へ加えるかを判断してください。",
-    "BUSY_TURNS_BODY": "ツール呼び出しも待機中の作業もないターンが{count}回続いた。",
-    "BUSY_TURNS_FIX": "作業が進まない理由を確認し、残る作業を進めるか、途中経過を報告して終了してください。",
     "IMPROVEMENT_CATEGORY_VALUE": "不要",
     "IMPROVEMENT_CATEGORY_VALUE_2": "<理由>",
     "IMPROVEMENT_CATEGORY_VALUE_3": "<再開条件>",
@@ -534,9 +500,6 @@ ASSEMBLY: dict[str, str] = {
     "JUDGMENT_RESULT_MISSING_BODY": "判断{judgment_id}の結果をこの実行で保存していない。\n{detail}",
     "JUDGMENT_RESULT_MISSING_FIX": "`atk wi process-loop decision-submit --judgment {judgment_id} --file <結果のJSON>`"
     "で結果を返してから終えてください。",
-    "ORCHESTRATOR_REPOSITORY_DENIAL_BODY": "{orchestrator_repository_denial_prefix}{repo_id}とその作業ツリーを直接変更しない。",
-    "ORCHESTRATOR_REPOSITORY_DENIAL_FIX": "編集・検証・統合はレーン担当へ、`push`・リリースは公開担当へ指示してください。終わ"
-    "ったレーンの回収は`atk lane delete`か`git worktree remove`で行えます。",
     "REPOSITORY_EDIT_RESTRICTION_FIX": "直接編集せず、`agent-toolkit:draft-wi/SKILL.md`を全文読んでください。同書の手順に従い"
     "、対象リポジトリに`{repo_id}`を指定してAWIを投入してください（`clone`は不要）。",
     "REPOSITORY_EDIT_RESTRICTION_FIX_2": "編集せず、必要な変更をユーザーへ報告してください。",

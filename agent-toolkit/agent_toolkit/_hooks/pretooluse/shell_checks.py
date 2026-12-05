@@ -73,7 +73,7 @@ def _check_read_predicate_stderr_discard(command: str) -> str | None:
     return None
 
 
-_ATK_PROCESS_LOOP_CONTROL_SUBCOMMANDS = frozenset({"abort", "abort-cancel", "status", "instruct", "instruct-cancel"})
+_ATK_PROCESS_LOOP_CONTROL_SUBCOMMANDS = frozenset({"abort", "abort-cancel", "status", "decision-submit"})
 
 
 """`atk wi process-loop`のうち常駐を起動せずに結果を返すサブコマンド。"""

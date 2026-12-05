@@ -193,64 +193,34 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "受付入力: 単一の要求object、または同じtarget_repoと一意のrequest_idを持つ要求objectの非空配列。\n単一入力には単一応答、配列には入力順の応答配列を返す。同時に確定した要求は1つの配列で渡す。\n\n実行例:\n\n  atk wi submit --request-file <要求JSONの絶対パス>\n  atk wi submit --show request-1\n  atk wi submit --finish <結果JSONの絶対パス>\n  atk wi submit --resume request-1",
     },
     "atk wi process-loop": {
-        "summary": "巡回を担う対話セッションを起動・再起動する",
-        "description": "巡回を担う対話セッションを起動・再起動する。\n\n目的: 現在の作業ディレクトリで巡回スキルを起動し、終了後に次のセッションを開く。\n利用場面: 巡回を続けたいとき。1セッションで終える場合は--onceを使う。\n対象と出力: 対話CLIを前景で起動する。正常終了後は再開予約または新規会話で起動し、異常終了が3回続けば診断ログを案内して非0で終了する。常駐中（--onceを除く）は60秒ごとに次にやること（区切り、公開、リリース判定、公開中と稼働中のバージョンの不一致、新着のWI）を判定して起動入力・ツール実行後の通知・待機コマンドで会話へ届け、会話の開始から30分ごとに点検（`atk run-skill --args inspect agent-toolkit:process-loop`）を、交代の時点で前の会話の振り返り（`atk run-skill --args batch agent-toolkit:review-session`）を背景で起動する。\n前提: 利用可能な統括向けのCLIとモデル設定があること。WIの選定、公開、更新は起動したセッションが担う。\n復元・後始末: --once、シグナル、中断要求では再起動しない。追加指示は稼働中の巡回会話への配送時か次の実起動時、再開予約は実起動時に消費する。",
-        "epilog": "実行例:\n\n  atk wi process-loop\n  atk wi process-loop --once",
+        "summary": "常駐スケジューラーを起動し、状態を照会し、中断を要求する",
+        "description": "常駐スケジューラーを起動し、状態を照会し、中断を要求する。\n\n目的: 会話を持たない常駐スケジューラーで、WIの選定・レーン・公開・リリース・反映を進める。\n利用場面: WI処理を常駐して進めるとき（run）、試走で指示を与えて1回だけ回すとき（run --once --comment）、状態を確かめるとき（status）、止めるとき（abort）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
+        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop run --once --comment 'dotfilesのWIだけを処理して'\n  atk wi process-loop status\n  atk wi process-loop abort",
     },
-    "atk wi process-loop rotate": {
-        "summary": "統括の次の会話への交代を予約する",
-        "description": "統括の次の会話への交代を予約する。\n\n目的: レーンを動かしたまま別の会話へ統括を交代する。\n利用場面: 成果報告を保存・送達した後や、ホストの更新・モデル変更で会話を替えるとき。\n対象と出力: 現在の会話IDと引き継ぎ記録の絶対パスを登録する。予約後は atk agents-exit-session で終了する。\n前提: 中断要求のない常駐の対話統括から、引き継ぎ記録を指定する。\n復元・後始末: 後任が起動入力の記録からレーンと未完了の作業を引き取る。",
-        "epilog": "実行例:\n\n  atk wi process-loop rotate --handoff-file <引き継ぎ記録の絶対パス>\n  atk agents-exit-session",
+    "atk wi process-loop run": {
+        "summary": "常駐スケジューラーを前景で起動する",
+        "description": "常駐スケジューラーを前景で起動する。\n\n目的: 会話を持たない決定的なスケジューラーが、WIキュー・登録リポジトリ・受付箱・レーンの報告を観測して状態を記録し、選定・検収・停滞の判断を`atk run-skill`の子で起こし、レーン（WIの着手、`atk lane create`、担当の起動・送信・停止、片付け）を動かし、定期の進捗報告を状態から組んで保存・送信する。\n利用場面: WI処理を常駐して進めるとき。systemdのユーザーサービスやtmuxなど端末の無い起動でも同じに動く。\n対象と出力: 状態ディレクトリの`process-loop/`に、追記だけの記録`events.jsonl`、その写し`state.json`、報告`reports/<報告ID>.json`、稼働の記録`runner.json`を書く。報告の間隔は`progress_report_minutes`（0は60分）で、`progress_report_argv`が設定されていれば報告のMarkdownを最後の引数で渡して送る。起動すると選定を動かし、容量の範囲でレーンを作り、公開・リリース・反映も担当に任せる。選定はコメントで止められる。担当は`atk lane report`で相の区切りを報告し、相はその報告とGitの事実だけで進む。CIとIssue・PRの定期確認（`atk wi check-alerts --periodic`）を30分ごと、振り返り（`atk run-skill --args batch agent-toolkit:review-session`）を3時間ごとに背景で起動する。--commentは起動の時に受付箱へコメントを1件置き、最初の周期で判断する（--urgentで急ぎにする）。--onceは起動の時に選定し、選定できるWIが無く、レーン・判断・未処置の要求・公開が全て無くなったら中断と同じ経路で停止する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: SIGTERMかSIGINTで周期の区切りに終了コード0で止まる。強制終了しても次の起動で記録から同じ状態へ戻る。記録は8MBごとに退避し、退避した記録・報告・処置は30日、終わった判断の入出力は7日で消す。",
+        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop run --once --comment 'dotfilesのWIだけを処理して'\n  atk wi process-loop status",
+    },
+    "atk wi process-loop status": {
+        "summary": "常駐スケジューラーの稼働と状態を表示する",
+        "description": "常駐スケジューラーの稼働と状態を表示する。\n\n目的: 常駐スケジューラー（`atk wi process-loop run`）が動いているか、レーン・判断・要求がどこにあるかを確かめる。\n利用場面: 稼働と状態、写しと記録の照合、最新の報告を確認するとき。\n対象と出力: 稼働（PID、最後の周期の時刻、バージョン）、状態（mode、選定の停止、レーン、判断中、未処置の要求、記録の件数）、写しの`state.json`と記録`events.jsonl`を畳み込み直した結果の照合、最新の報告の見出しを書く。ファイルは変更しない。\n前提: スケジューラーと同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。照合が不一致の時は、スケジューラーを止めて状態ディレクトリの`process-loop/state.json`を消すと、次の起動で記録から作り直す。",
+        "epilog": "実行例:\n\n  atk wi process-loop status",
     },
     "atk wi process-loop abort": {
-        "summary": "process-loopへ新たな選定を止めて終了するよう要求する",
-        "description": "process-loopへ新たな選定を止めて終了するよう要求する。\n\n目的: 稼働中のprocess-loopへ中断を要求し、次のツール実行後に巡回会話へ届け、新たな選定を止めて書き込み担当と公開の結果を回収し、完了報告を保存して終了させる。\n利用場面: 進行中の成果を回収してprocess-loopを安全に止めたいとき。\n対象と出力: 中断要求の状態ファイルを作成し、中断要求を設定したことを標準出力へ書く。会話を強制停止せず、巡回会話へ中断を通知する。\n前提: process-loopと同じOSアカウントの状態ディレクトリを使う。稼働中の巡回会話が無い場合は次回起動時に中断する。--onceの会話と委譲先には通知しない。\n復元・後始末: 要求は`atk wi process-loop abort-cancel`で解除できる。process-loopが中断で終了した時点でも解除される。",
+        "summary": "常駐スケジューラーへ新しい選定を止めて停止するよう要求する",
+        "description": "常駐スケジューラーへ新しい選定を止めて停止するよう要求する。\n\n目的: 統合中のレーンと公開の終了を待ってから、常駐スケジューラーを終了コード0で止める。\n利用場面: 進行中の統合を壊さずにスケジューラーを止めたいとき。\n対象と出力: 状態ディレクトリの受付箱`process-loop/inbox/cli/`へ中断の要求を1件書き、要求IDを標準出力へ書く。スケジューラーは次の周期で取り込み、新しい選定と統合許可を止める。作業中のレーンはそのまま残り、次の起動で続く。\n前提: 稼働中でなくても書ける。次の起動で取り込む。\n復元・後始末: 停止する前なら`atk wi process-loop abort-cancel`で取り消せる。",
         "epilog": "実行例:\n\n  atk wi process-loop abort",
     },
     "atk wi process-loop abort-cancel": {
-        "summary": "process-loopへの中断要求を解除する",
-        "description": "process-loopへの中断要求を解除する。\n\n目的: 設定済みの中断要求を取り消し、process-loopが反復を続ける状態へ戻す。\n利用場面: 中断を要求した後に、process-loopの継続へ判断を変えたとき。\n対象と出力: 中断要求の状態ファイルを削除し、中断要求を解除したことを標準出力へ書く。要求が無い場合も中断要求が設定されていないことを書いて正常終了する。\n前提: process-loopと同じOSアカウントの状態ディレクトリを使う。\n復元・後始末: 解除後に再び止める場合は`atk wi process-loop abort`を実行する。",
+        "summary": "常駐スケジューラーへの中断の要求を取り消す",
+        "description": "常駐スケジューラーへの中断の要求を取り消す。\n\n目的: 停止を待っている常駐スケジューラーを巡回へ戻す。\n利用場面: 中断を要求した後に、巡回を続ける判断へ変えたとき。\n対象と出力: 受付箱`process-loop/inbox/cli/`へ取消の要求を1件書き、要求IDを標準出力へ書く。中断の要求中でなければ、スケジューラーは取り消すものが無いという処置を返す。\n前提: スケジューラーが停止する前に取り込まれた時だけ効く。\n復元・後始末: 再び止める時は`atk wi process-loop abort`を使う。",
         "epilog": "実行例:\n\n  atk wi process-loop abort-cancel",
     },
     "atk wi process-loop decision-submit": {
         "summary": "process-loopの判断の結果を検証して保存する",
         "description": "process-loopの判断の結果を検証して保存する。\n\n目的: 常駐スケジューラーが`atk run-skill`で起動した判断担当が、担当する判断（select・accept・comment・escalate）の結果を返す。\n利用場面: 判断担当が結果のJSONを書いた後。形が分からない時は先に--schemaで入力の所在と結果のJSON Schemaを確かめる。\n対象と出力: 判断の入力と照合して形を検証し、正しければ状態ディレクトリの`process-loop/judgments/<ID>/result.json`へ書き、判断の識別子と保存先をJSONで標準出力へ書く。誤りは保存せず、項目ごとの位置と理由を標準エラーへ書いて終了コード1を返す。\n前提: スケジューラーが同じ識別子の入力を書いている。判断担当の会話では担当する判断の識別子だけを受け付ける。\n復元・後始末: 出し直すと前の結果を置き換える。",
         "epilog": "実行例:\n\n  atk wi process-loop decision-submit --judgment accept-lane-01-1 --schema\n  atk wi process-loop decision-submit --judgment accept-lane-01-1 --file /tmp/result.json",
-    },
-    "atk wi process-loop status": {
-        "summary": "常駐スケジューラーの状態と、中断要求・再開予約・保持中の追加指示を表示する",
-        "description": "常駐スケジューラーの状態と、中断要求・再開予約・保持中の追加指示を表示する。\n\n目的: 常駐スケジューラー（`atk wi process-loop run`）の稼働と状態、次のprocess-loopの起動に使う制御状態を確かめる。\n利用場面: スケジューラーが動いているか、レーン・判断・要求がどこにあるか、中断、再開、追加指示が設定済みかを確認するとき。\n対象と出力: スケジューラーの稼働（PID、最後の周期の時刻、バージョン）、状態（mode、選定の停止、レーン、判断中、未処置の要求、記録の件数）、写しの`state.json`と記録`events.jsonl`を畳み込み直した結果の照合、最新の報告の見出しを書き、続けて対話CLIの統括の制御状態を書く。ファイルは変更しない。\n前提: process-loopと同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。照合が不一致の時は、スケジューラーを止めて状態ディレクトリの`process-loop/state.json`を消すと、次の起動で記録から作り直す。",
-        "epilog": "実行例:\n\n  atk wi process-loop status",
-    },
-    "atk wi process-loop run": {
-        "summary": "常駐スケジューラーを前景で起動する",
-        "description": "常駐スケジューラーを前景で起動する。\n\n目的: 会話を持たない決定的なスケジューラーが、WIキュー・登録リポジトリ・受付箱・レーンの報告を観測して状態を記録し、選定・検収・停滞の判断を`atk run-skill`の子で起こし、レーン（WIの着手、`atk lane create`、担当の起動・送信・停止、片付け）を動かし、定期の進捗報告を状態から組んで保存・送信する。\n利用場面: WI処理を常駐して進めるとき。systemdのユーザーサービスやtmuxなど端末の無い起動でも同じに動く。\n対象と出力: 状態ディレクトリの`process-loop/`に、追記だけの記録`events.jsonl`、その写し`state.json`、報告`reports/<報告ID>.json`、稼働の記録`runner.json`を書く。報告の間隔は`progress_report_minutes`（0は60分）で、`progress_report_argv`が設定されていれば報告のMarkdownを最後の引数で渡して送る。起動すると選定を動かし、容量の範囲でレーンを作り、公開・リリース・反映も担当に任せる。選定はコメントで止められる。担当は`atk lane report`で相の区切りを報告し、相はその報告とGitの事実だけで進む。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: SIGTERMかSIGINTで周期の区切りに終了コード0で止まる。強制終了しても次の起動で記録から同じ状態へ戻る。記録は8MBごとに退避し、退避した記録・報告・処置は30日、終わった判断の入出力は7日で消す。",
-        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop status",
-    },
-    "atk wi process-loop resume": {
-        "summary": "次回の会話再開を予約する",
-        "description": "次回の会話再開を予約する。\n\n目的: 次の起動で指定した会話を再開する。Claude Codeでは会話IDが必要で、起動前に同じ会話を圧縮する。Codexでは引数を省略して会話を選べる。\n利用場面: 現在の処理を終えてから会話を再開するとき。会話IDはprocess-loop statusで確かめる。\n対象と出力: 同じOSアカウントの状態へ1件保存し、後から受理した予約で置き換える。予約時にCLIは起動しない。\n前提: 停止中も設定できる。対象の停止を確認できない場合やabortでは予約を保持する。停止済みの会話の圧縮失敗・時間切れはログへ記録し、圧縮なしで同じ会話を再開する。予約は実起動で1回消費する。\n復元・後始末: 未消費分はresume-cancelで取り消せる。",
-        "epilog": "実行例:\n\n  atk wi process-loop status\n  atk wi process-loop resume SESSION_ID",
-    },
-    "atk wi process-loop resume-cancel": {
-        "summary": "未消費の再開予約を取り消す",
-        "description": "未消費の再開予約を取り消す。\n\n目的: 次回の再開指定を解除する。\n利用場面: 予約を取り消すとき。\n対象と出力: 同じOSアカウントの未消費予約だけを削除し、結果を表示する。\n前提: 既に起動したCLIは停止しない。\n復元・後始末: 必要ならresumeで予約し直す。",
-        "epilog": "実行例:\n\n  atk wi process-loop resume-cancel",
-    },
-    "atk wi process-loop instruct": {
-        "summary": "稼働中か次に起動する1会話へ渡す追加指示を保持する",
-        "description": "稼働中か次に起動する1会話へ渡す追加指示を保持する。\n\n目的: 稼働中の巡回会話があれば次のツール実行後にその会話へ、無ければ次に起動する1会話へ追加指示を届ける。\n利用場面: 巡回中または次に起動する会話に方針を伝えるとき。\n対象と出力: 本文と出所を保持し、件数を標準出力へ書く。本文と出所がともに一致する投入は重ねて保持しない。出所を特定できない本文も保持するが、ユーザー由来とは扱わない。\n前提: process-loopと同じOSアカウントの状態ディレクトリを使う。手入力の--from-userは対話端末で使う。エージェント送信は--from-agentでスキル・処理名を渡す。環境から会話IDを得られない場合は、確認できた自分の会話IDを--sender-sessionで渡す。保持中の合計が上限を超える投入は非0で終了する。\n復元・後始末: 保持は`atk wi process-loop instruct-cancel`で破棄できる。稼働中の通知・待機では取り出した時、次回起動では実起動に成功した時に消費する。--onceの会話と委譲先には通知しない。",
-        "epilog": "実行例:\n\n  atk wi process-loop instruct --from-user 'まず既存のテストコードを読んでから実装する'\n  atk wi process-loop instruct --from-agent agent-toolkit:process-loop/inspect --body-file <本文ファイルの絶対パス>",
-    },
-    "atk wi process-loop wait": {
-        "summary": "統括が配下の終了・通知、次にやること、追加指示のどれかが現れるまで待つ",
-        "description": "統括が配下の終了・通知、次にやること、追加指示のどれかが現れるまで待つ。\n\n目的: 巡回の統括が、配下の委譲先の終了・通知と、起動コマンドが判定した次にやること（区切り、公開、リリース判定、公開中と稼働中のバージョンの不一致、新着のWI）と未消費の追加指示を1つの待機で受け取る。\n利用場面: 巡回の統括が次の契機を待つとき。統括は配下の結果もこのコマンドで待つ。\n対象と出力: 配下があれば`atk agents wait`と同じ行で配下の終了・通知を返す。配下が無ければ信号だけを待つ。起動コマンドの判定の状態ファイルと追加指示の状態ファイルを読む。未配送の項目か追加指示が現れたら、見出し`起動コマンドが判定した次にやること:`の本文と追加指示を標準出力へ書いて終了コード0で終わり、届けた項目を配送済み、追加指示を消費済みにする。上限秒数まで現れなければ終了コード3で終わる。上限は開始時に1回だけ決め、配下の待機（先行する待機のロックの取得を含む）と信号の待機に同じ期限を使う。\n前提: `atk wi process-loop`が起動した常駐の統括の会話から実行する。委譲先と--onceの会話では非0で終了する。上限は既定・最大とも1800秒。\n復元・後始末: 配送済みの項目は同じ会話へ再配送しない。",
-        "epilog": "実行例:\n\n  atk wi process-loop wait\n  atk wi process-loop wait --timeout 600",
-    },
-    "atk wi process-loop instruct-cancel": {
-        "summary": "保持中の追加指示を破棄する",
-        "description": "保持中の追加指示を破棄する。\n\n目的: 未配送の追加指示を全件取り消す。\n利用場面: 投入した追加指示を送らない判断へ変えたとき。\n対象と出力: 追加指示の状態ファイルを削除し、破棄した件数を標準出力へ書く。保持中の追加指示が無い場合も、その状態を書いて正常終了する。\n前提: process-loopと同じOSアカウントの状態ディレクトリを使う。\n復元・後始末: 破棄した本文は復元できないため、必要な場合は同じ本文を投入し直す。",
-        "epilog": "実行例:\n\n  atk wi process-loop instruct-cancel",
     },
     "atk wi-processing-lists": {
         "summary": "処理対象WI一覧を取得・保存・一覧表示する",

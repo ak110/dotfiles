@@ -21,7 +21,7 @@
 | `process_loop_log.py`の追加指示の保管、`process_loop_control.py`の`resume`・`resume-cancel`・`rotate`・`wait`・`instruct`・`instruct-cancel` | 約500（推測） | 受付箱の要求に置き換わる |
 | run-skillの`inspect`の作業と`skills/process-loop/references/periodic-inspection.md` | 約120 | 点検の項目（所要超過、停滞、未検収、取りこぼし）は状態機械の滞留の上限とイベントで分かる |
 | `skills/process-loop/references/`の4ファイル | 346（52,383バイト、SKILL.mdを含む） | 統括の手順はコードへ移る。SKILL.mdは下の骨子（約8KB）に書き換える |
-| `docs/development/design-process-loop-control.md`の識別・再開・交代の節、`design-process-loop-instructions.md`、`design-process-loop-termination.md`、`internals-agents-server-state-process-loop.md`の「再開予約と追加指示」 | 232のうち約180（推測） | 記述する仕組みが無くなる |
+| `docs/development/design-process-loop-control.md`の識別・再開・交代の節、`design-process-loop-instructions.md`、`design-process-loop-termination.md`、`internals-agents-server-state-process-loop.md`の再開予約と追加指示の節 | 232のうち約180（推測） | 記述する仕組みが無くなる |
 
 合計の削除は約9,000行（推測、上の実測と推定の和）である。
 足すものは`_atk/loop/`（製品約1,800行、試験約1,200行の見込み）、serveの画面（約400行）、run-skillの`--result-file`（約150行）、`atk lane report`（約200行）である（いずれも見込み）。
@@ -119,7 +119,7 @@ S3（2026年12月5日）で実装した形と、上の設計からの差分を�
 - `SubmitWi`は`{repo, title, text, done}`にした。
   本文は`judgments/<ID>/wi-<n>.md`に、AWIの必須の節とユーザーの原文の逐語引用を付けて組み、`proposal_id`で同じ起票の二重投入を防ぐ。
   `repo`の候補として判断の入力に`repos`（登録リポジトリ）を渡す。
-- ユーザーの入力かどうかは、判断の入力の`request.origin`で判断担当へ伝える（`agent-toolkit:process-loop/references/judgment.md`）。
+- ユーザーの入力かどうかは、判断の入力の`request.origin`で判断担当へ伝える（`agent-toolkit:process-loop/SKILL.md`）。
   `FORWARDED_USER_INPUT_ELEMENT`での包装は、判断の入力をファイルで渡す形では使わない。
 - 通知は`WebPush.notify(title, url)`で、escalationと停止の報告だけを送る。
   題名は報告の種類だけで、URLは画面の`?report=<ID>`である。
@@ -232,7 +232,8 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
   レーンの操作を含む処置は、待つ操作（打ち切りは`FinishLane`、再開は再開後の担当の起動か指示の配送）が成功するまで`waiting_responses`に保ち、レーンが止まったら失敗として書く。
   検収の相へ戻す再開は、作用を待たずに検収の判断を起こした時点で成功とする。
   `pause_lane`と`message_lane`はS5で渡すようにした（[S5で決めたこと](#s5で決めたこと)）。
-- `atk wi process-loop run`は起動すると選定し、公開・リリース・反映も進める。選定はコメントの`pause_selection`で止め、版の変化による起動し直しはその状態を引き継ぐ。
+- `atk wi process-loop run`は起動すると選定し、公開・リリース・反映も進める。
+  選定はコメントの`pause_selection`で止め、版の変化による起動し直しはその状態を引き継ぐ。
 - レーンの報告は所有登録のディレクトリの`reports/<lane_id>-<時刻ns>-<phase>.json`に置く。
   同じ番号の前のレーンの報告は、ファイル名の時刻がレーンの作成より前なので読まない。
   報告は30日で消す。
@@ -326,7 +327,30 @@ S5（2026年12月5日）で実装した公開と、S4の残りの差分を記す
   統合待ちは統合枠を待っている最中のレーンの待ちも数える。
 - 増減の条件と閾値は[状態機械の設計記録](design-process-loop-headless-machine.md#容量qcd)のとおりで、判定の理由と窓の値は容量の`reason`と`window`に残り、報告と選定の入力の`qcd`に出る。
   容量が増えた時は、選定の間隔を待たずに選定を起こす。
-- WIの大きさはSELECTの判断が`qcd.window`から決め、基準は`agent-toolkit:process-loop/references/judgment.md`の`select`にある。
+- WIの大きさはSELECTの判断が`qcd.window`から決め、基準は`agent-toolkit:process-loop/SKILL.md`の`select`にある。
+
+## S7で決めたこと
+
+S7（2026年12月5日）で旧統括を撤去した時に決めた形を記す。
+
+- `atk wi process-loop`のサブコマンドは`run`・`status`・`abort`・`abort-cancel`・`decision-submit`だけにした。
+  旧統括の起動（引数なしの起動、`--once`、`--cli-subscription`、`--no-alerts`、`--alert-interval`）と`resume`・`resume-cancel`・`rotate`・`wait`・`instruct`・`instruct-cancel`は消した。
+- `abort`・`abort-cancel`と`run --comment`は受付箱の`inbox/cli/`へ1件書き、スケジューラーは`channel`を`cli`として取り込む。
+  旧統括の中断要求のファイルは消した。
+- 試走で指示を与えて1回だけ回す操作は`atk wi process-loop run --once --comment '<指示>'`である。
+  `--comment`は起動の前に受付箱へコメントを置く（`--urgent`で急ぎ）。
+  配布物の世代の変化で起動し直した時は同じ引数で来るので、コメントを置き直さない。
+  `--comment`はユーザーの発言として記録するため、エージェント環境でない対話端末でだけ受け付ける（旧`instruct --from-user`の判定と同じ関数）。
+  `--once`は、この起動の最初の観測が届き、未処置の要求が無くなった時点で選定を1回起こす（コメントの処置を先に選定へ効かせるため）。
+  その後、レーン・判断・要求・作用・公開が全て無くなったら中断と同じ経路（`draining`→`stopped`）で止まる。
+  公開の期限に達していない未公開の統合は公開を待たずに止まる。
+- 旧統括は30分ごとにCIとIssue・PRの定期確認（`atk wi check-alerts --periodic`）を、交代の時に振り返り（`run-skill --args batch agent-toolkit:review-session`）を起動した。
+  スケジューラーはこの2つを起動から数えて30分ごと・3時間ごとに背景で起動する（`_atk/loop/checks.py`）。
+  定期確認の間隔は既定の1800秒に固定した。
+- 公開・リリース・バージョンの不一致の判定（旧`process_loop_observe`）は`_atk/loop/observe.py`へ移し、旧統括だけが使った区切り・新着・マージ用AWI・リース前の項目を消した。
+- 旧統括の環境印（`AGENT_TOOLKIT_PROCESS_LOOP_SESSION`など）は立てる者がいなくなったので、それを読む分岐ごと消した。
+- 判断の子が起動直後に終わってPIDから作成時刻を読めない時は、起動を失敗にせず作成時刻を空で記録する。
+  識別が一致しないので生存とはみなさず、結果だけを回収し、PIDの再利用先を止めない。
 
 ## 検証の方法
 

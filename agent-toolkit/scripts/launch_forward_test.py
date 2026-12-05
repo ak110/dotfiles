@@ -13,7 +13,7 @@ import psutil
 import pytest
 from agent_toolkit._agents_server import plugin_root, service_forward
 from agent_toolkit._atk.wi import submit
-from agent_toolkit._common import plugin_root_leases, process_identity, service_distribution, state_paths
+from agent_toolkit._common import plugin_root_leases, process_identity, state_paths
 
 _LAUNCH_PATH = pathlib.Path(__file__).resolve().with_name("launch.py")
 
@@ -84,41 +84,6 @@ def test_agents_server_forwards_only_when_root_has_shared_service(
 
     assert launch.main() == 0
     assert calls == (["forward"] if has_service else [f"direct:{target.resolve()}"])
-
-
-def test_process_loop_mcp_runs_published_launcher_before_dependency_selection(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    launch = _load_launch()
-    dev = tmp_path / "development"
-    approved = tmp_path / "published"
-    target = dev / "agent_toolkit" / "agents_server_mcp.py"
-    target.parent.mkdir(parents=True)
-    target.touch()
-    monkeypatch.setattr(sys, "argv", ["launch.py", "--project", str(dev), str(target)])
-    monkeypatch.setattr(
-        service_distribution,
-        "process_loop_published_root",
-        lambda root, _environment, _cwd: approved if root == dev else root,
-    )
-
-    def unexpected(*_args: object) -> typing.NoReturn:
-        pytest.fail("開発版の依存環境を選んだ")
-
-    selected: list[tuple[list[str], str]] = []
-
-    def record(arguments: list[str], environment: dict[str, str], **_kwargs: object) -> int:
-        selected.append((arguments, environment["CLAUDE_PLUGIN_ROOT"]))
-        return 7
-
-    monkeypatch.setattr(launch.plugin_environment, "project_environment", unexpected)
-    monkeypatch.setattr(launch, "_run_agents_server", record)
-    monkeypatch.setattr(launch.os, "execve", lambda _executable, args, env: record(args, env))
-    assert launch.main() == (7 if os.name == "nt" else 1)
-    assert selected == [
-        ([sys.executable, str(approved / "scripts" / "launch.py"), str(target.relative_to(dev))], str(approved)),
-    ]
 
 
 @pytest.mark.parametrize("case", ["pre", "agy", "timeout", "cancel", "changed"])
@@ -319,28 +284,3 @@ def test_exit_paths_release_own_lease_and_keep_services_copy(tmp_path, monkeypat
 
     assert not own.exists()
     assert (root / path.relative_to(source)).is_file()
-
-
-def test_process_loop_cli_selects_approved_distribution_before_dependency_selection(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    launch = _load_launch()
-    dev = tmp_path / "development"
-    approved = tmp_path / "published"
-    target = pathlib.Path("agent_toolkit/atk.py")
-    for root in (dev, approved):
-        (root / target).parent.mkdir(parents=True)
-        (root / target).touch()
-    arguments = ["agents", "send-message", "--arguments", "{}"]
-    monkeypatch.setattr(sys, "argv", ["launch.py", "--project", str(dev), str(target), *arguments])
-    monkeypatch.setattr(service_distribution, "process_loop_published_root", lambda root, _env, _cwd: approved)
-    chosen: list[pathlib.Path] = []
-
-    def choose(root: pathlib.Path, _env: object) -> pathlib.Path:
-        chosen.append(root)
-        raise OSError("環境選定の入口")
-
-    monkeypatch.setattr(launch.plugin_environment, "project_environment", choose)
-    assert launch.main() == 1
-    assert chosen == [approved]

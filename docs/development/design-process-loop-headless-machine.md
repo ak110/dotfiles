@@ -259,7 +259,7 @@ class Capacity:
 
 ## コメントをユーザーの入力と認める扱い
 
-現行の`atk wi process-loop instruct --from-user`は、エージェント環境でない対話端末でだけ通る（`process_loop_control.py`の220行）。
+旧統括の`atk wi process-loop instruct --from-user`は、エージェント環境でない対話端末でだけ通った（S7で`process_loop_control.py`ごと撤去した）。
 防ぐ相手はエージェントの取り違えや注入による「ユーザーを名乗る」入力である。
 AGENTS.mdの脅威モデルは同じユーザーの悪意あるプロセスを含まない。
 

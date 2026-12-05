@@ -32,7 +32,7 @@ description: >
 | 配布するプラグインの文書、スキル、役割の契約を編集する、機構や外部インターフェースの変更に伴う文書と生成物の追随先を確定する、観測に基づく技術的条文と監査記録を扱う | `.claude/skills/agent-toolkit-edit/references/agent-documents.md` |
 | 読込表の行を書く・直す | `agent-basics:agent-document-standards/references/agent-documents-basics.md`「読込表」 |
 | WI処理の工程や運用を担うスキル、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`、`atk wi`の実装、`agent-toolkit/agent_toolkit/_atk/run_skill.py`、`agent-toolkit/agent_toolkit/_atk/orchestrator.py`を編集する | `agent-toolkit:atk-mode/references/workflow-overview.md`を読む。ユーザーの判断、操作、観測結果が変わる時だけ、対応する`docs/guide/`の節も読む |
-| 統括の起動引数、turnの終了、再開、外部制御の経路を変える | `agent-toolkit:process-loop/references/orchestrator-runtime.md`。同資料の実装由来の要約も同じ変更で直す |
+| 常駐スケジューラー（`atk wi process-loop`）の観測、状態機械、判断の起動、受付箱を変える | `docs/development/design-process-loop-headless.md`と`docs/development/design-process-loop-headless-machine.md` |
 | スキル（`SKILL.md`、`references/`）を新設・編集する | `agent-basics:agent-document-standards/references/agent-skills.md` |
 | `.ps1`、`.ps1.tmpl`、`.psm1`、`.psd1`を編集する | `agent-basics:coding-standards/references/powershell.md` |
 | レビュー担当への指示かモデルの割り当てを変える、レビュー評価の事例・合成素材を足す・直す | `.claude/skills/agent-toolkit-edit/references/review-eval-set.md` |

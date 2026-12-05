@@ -39,8 +39,6 @@ from agent_toolkit._agents_server import (
     wait_targets,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk.wi import process_loop_cli_monitor
-from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._common import process_tree, reclaim_records, recorded_process, session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import late_descendant
@@ -595,44 +593,6 @@ def test_registry_sweep_keeps_unfinished_records_until_completion(
             os.utime(path, (old, old))
         shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path)
         assert not list(session_registry.registry_directory(tmp_path).glob("*.json"))
-
-
-def test_process_loop_record_stays_running_while_claude_child_survives(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    """process-loopの記録は`claude`子プロセスの識別を持ち、process-loopの終了後も子の生存中は終了と解決されない（完成条件7）。"""
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    identifier = "019a2c41-5b6e-7d10-8f21-0000000000aa"
-    owner = session_registry.owner_process()
-    assert owner is not None
-
-    session_registry.publish(
-        identifier,
-        state=session_registry.PublicationState.PENDING_RUNNING,
-        engine="claude",
-        cwd=str(tmp_path),
-        model_type="orchestrate",
-        claude_role="orchestrator",
-        processes=(owner,),
-    )
-    record = session_registry.registry_directory() / f"{identifier}.json"
-    environment = {**os.environ, _pl_env.PROCESS_LOOP_SESSION_ID_ENV: identifier}
-    with late_descendant.held_process(tmp_path, env=environment) as child:
-        try:
-            identity = session_registry.ProcessIdentity.of(child.pid)
-            assert identity is not None
-
-            process_loop_cli_monitor._attach_orchestrator_child(identifier, identity)  # pylint: disable=protected-access
-            assert [process.pid for process in session_registry.resolve(identifier).executor_processes] == [child.pid]
-
-            payload = json.loads(record.read_text(encoding="utf-8"))
-            payload["processes"][0] = session_registry.process_payload(exited_process_identity())
-            record.write_text(json.dumps(payload), encoding="utf-8")
-            assert session_registry.resolve(identifier).state is session_registry.Resolution.RUNNING
-        finally:
-            child.kill()
-            child.wait()
-    assert session_registry.resolve(identifier).state is session_registry.Resolution.TERMINAL
 
 
 @pytest.mark.windows

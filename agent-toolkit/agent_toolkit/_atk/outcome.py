@@ -62,11 +62,6 @@ STATE_CHANGE_COMMANDS = frozenset(
         "atk wi pull",
         "atk wi process-loop abort",
         "atk wi process-loop abort-cancel",
-        "atk wi process-loop instruct",
-        "atk wi process-loop instruct-cancel",
-        "atk wi process-loop resume",
-        "atk wi process-loop resume-cancel",
-        "atk wi process-loop rotate",
         "atk wi-processing-lists checkout",
         "atk wi-processing-lists commit",
         "atk config set",
@@ -99,7 +94,6 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk agents stop",
         "atk wi submit",
         "atk wi wait",
-        "atk wi process-loop wait",
         "atk wi process-loop decision-submit",
         "atk worktree-stash save",
         "atk worktree-stash drop",
@@ -148,7 +142,7 @@ READ_ONLY_COMMANDS = frozenset(
 )
 """読み取り専用型のリーフサブコマンド。成功行を書かない。"""
 
-OUT_OF_SCOPE_COMMANDS = frozenset({"atk wi process-loop", "atk wi process-loop run", "atk serve", "atk run-script"})
+OUT_OF_SCOPE_COMMANDS = frozenset({"atk wi process-loop run", "atk serve", "atk run-script"})
 """結果行の規約の対象外。process-loop、サーバーおよび委譲先scriptが終了状態を表す。"""
 
 NO_MATCH_COMMANDS = frozenset({"atk wi grep"})

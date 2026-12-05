@@ -289,14 +289,6 @@ _VALID_H2_PLAN_CONTENT = (
 )
 
 
-def _process_loop_log_env(tmp_path: pathlib.Path) -> dict[str, str]:
-    return {
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
-        "XDG_STATE_HOME": str(tmp_path / "state"),
-        "LOCALAPPDATA": str(tmp_path / "state"),
-    }
-
-
 def _path_section_build_content(recorded_path: str) -> str:
     return (
         "## 概要\n\nx\n\n"

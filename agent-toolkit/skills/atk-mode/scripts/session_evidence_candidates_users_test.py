@@ -7,11 +7,19 @@ import pytest
 import session_evidence_candidates as evidence_candidates
 import session_evidence_extract as evidence_extract
 import session_review_evidence as evidence
-from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._atk.wi.constants import PROCESS_WI_GOAL_BODY
-from agent_toolkit._common import skill_modes
+from agent_toolkit._common import automated_prompt, skill_modes
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_support import timeline_event
+
+
+def _legacy_loop_goal() -> str:
+    """撤去した旧統括が起動時に渡した目的文。過去の記録を判別できることを確かめる。  pyfltr: allow-comment"""
+    return automated_prompt.wrap(
+        skill_modes.entry_launch("process-loop", free_text=False),
+        source=automated_prompt.SOURCE_PROCESS_LOOP,
+        kind=automated_prompt.KIND_GOAL,
+    )
 
 
 def _answer_event(line: int, answers: list[str], *, intervention: bool = False) -> dict[str, object]:
@@ -311,7 +319,7 @@ def test_human_intervention_after_process_loop_start_remains_candidate(
     assert candidates[-1]["excluded"] == expected_excluded
 
 
-@pytest.mark.parametrize("prompt", [PROCESS_WI_GOAL_BODY, _pl_session.build_process_loop_prompt()])
+@pytest.mark.parametrize("prompt", [PROCESS_WI_GOAL_BODY, _legacy_loop_goal()])
 def test_process_loop_goal_matches_launch_prompt_body(prompt: str) -> None:
     timeline = [
         timeline_event("user", 1, "<atk-auto>規範", runtime_inserted=True),

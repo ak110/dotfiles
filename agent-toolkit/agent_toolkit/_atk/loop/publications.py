@@ -28,8 +28,8 @@ import yaml
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.loop import children, launches, publication_rules, sessions
 from agent_toolkit._atk.loop import model as m
+from agent_toolkit._atk.loop import observe as loop_observe
 from agent_toolkit._atk.loop import store as loop_store
-from agent_toolkit._atk.wi import process_loop_observe
 from agent_toolkit._common import display_time, process_tree
 from agent_toolkit._git import command as git_command
 
@@ -199,13 +199,13 @@ def goal_problem(goal: m.PublishGoal) -> str | None:
     """統合先checkoutが目標のブランチと追跡先を持ち、目標のOIDを含むかを照合する。  pyfltr: allow-comment"""
     checkout = pathlib.Path(goal.checkout)
     branch_ref = f"refs/heads/{goal.branch}"
-    if process_loop_observe.run_git(checkout, "symbolic-ref", "--quiet", "HEAD") != branch_ref:
+    if loop_observe.run_git(checkout, "symbolic-ref", "--quiet", "HEAD") != branch_ref:
         return f"{checkout}が{goal.branch}をcheckoutしていない"
-    upstream = process_loop_observe.run_git(checkout, "rev-parse", "--symbolic-full-name", "@{upstream}")
+    upstream = loop_observe.run_git(checkout, "rev-parse", "--symbolic-full-name", "@{upstream}")
     expected = f"refs/remotes/{goal.remote}/{_short(goal.ref)}"
     if upstream != expected:
         return f"{goal.branch}の追跡先が{upstream or '無し'}で、push先{expected}と一致しない"
-    if process_loop_observe.run_git(checkout, "merge-base", "--is-ancestor", goal.oid, branch_ref) is None:
+    if loop_observe.run_git(checkout, "merge-base", "--is-ancestor", goal.oid, branch_ref) is None:
         return f"{goal.branch}が公開元OID {goal.oid[:12]}を含まない"
     return None
 
@@ -287,7 +287,7 @@ def _contract(pub: m.Publication) -> str:
 
 
 def _git(worktree: pathlib.Path, *args: str) -> str | None:
-    return process_loop_observe.run_git(worktree, *args)
+    return loop_observe.run_git(worktree, *args)
 
 
 def check(
@@ -369,7 +369,7 @@ def _check_release(pub: m.Publication, repo: config_settings.ConfiguredRepositor
     )
     if fetched.returncode != 0:
         return _unreached(f"公開先を取得できない: {fetched.stderr.strip()[-300:]}")
-    observed = process_loop_observe.observe_repository(repo)
+    observed = loop_observe.observe_repository(repo)
     if pub.kind == "release" and pub.cutoff and observed.unreleased_at and observed.unreleased_at <= pub.cutoff:
         return {
             "verdict": "failed",
@@ -484,11 +484,11 @@ def running_versions_problem(goal: m.PublishGoal) -> str | None:
     source = versions.dotfiles_checkout(pathlib.Path.home())
     if source is None or source.resolve() != pathlib.Path(goal.checkout).resolve():
         return None
-    command = process_loop_observe.atk_command("serve", "versions", "--published", goal.oid, "--published-branch", goal.branch)
+    command = loop_observe.atk_command("serve", "versions", "--published", goal.oid, "--published-branch", goal.branch)
     try:
         result = process_tree.run_with_timeout(
             command,
-            env=process_loop_observe.child_environment(),
+            env=loop_observe.child_environment(),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,

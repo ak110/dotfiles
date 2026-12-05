@@ -21,7 +21,6 @@ EXTERNAL: dict[str, frozenset[str] | None] = {
     "process_tree": None,
     "git_command": None,
     "windows_job": None,
-    "process_loop_observe": None,
     "lease": None,
     "listing": None,
     "background_sync": None,

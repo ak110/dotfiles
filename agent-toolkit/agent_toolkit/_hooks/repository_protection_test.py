@@ -7,7 +7,7 @@ import shlex
 import pytest
 
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import private_notes
+from agent_toolkit._common import private_notes, skill_modes
 from agent_toolkit._hooks import rules_context
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process, denial_reason
@@ -408,11 +408,8 @@ def test_unconfirmed_commit_does_not_incriminate_valid_worktree(tmp_path, monkey
     assert "作業ツリーの外" not in reason and "--work-tree" not in reason.split("指定した対象:")[1]
 
 
-def _orchestrator(monkeypatch: pytest.MonkeyPatch, session_id: str = "orchestrator-session") -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session_id)
-    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+def _judgment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(skill_modes.PROCESS_LOOP_JUDGMENT_ENV, "1")
 
 
 def _decision(payload: dict) -> str | None:
@@ -460,17 +457,17 @@ def test_commit_denial_marks_an_abbreviated_unresolved_word(tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["Write", "Edit", "NotebookEdit", "patch", "commit"])
-def test_orchestrator_cannot_write_registered_repository(tmp_path, monkeypatch, kind):
-    """巡回の統括は、編集を許可した登録リポジトリとそのworktreeでも、編集ツールとcommitを使えない。  pyfltr: allow-comment"""
+def test_judgment_cannot_write_registered_repository(tmp_path, monkeypatch, kind):
+    """判断担当は、編集を許可した登録リポジトリとそのworktreeでも、編集ツールとcommitを使えない。  pyfltr: allow-comment"""
     repository = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git", commit_message="初期履歴")
     linked = tmp_path / "linked"
     git.run_git(repository, "worktree", "add", "-b", "linked", str(linked))
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/repo": {"edit": "allow"}}')
-    _orchestrator(monkeypatch)
+    _judgment(monkeypatch)
     for target in (repository, linked):
         payload = {**_payload(target, kind), "session_id": "orchestrator-session"}
         reason = _decision(payload)
-        assert reason is not None and "巡回の統括は登録リポジトリexample.test/team/repo" in reason
+        assert reason is not None and "`process-loop`の判断担当は" in reason
 
 
 @pytest.mark.parametrize(
@@ -488,11 +485,11 @@ def test_orchestrator_cannot_write_registered_repository(tmp_path, monkeypatch, 
         ('git -C "$UNKNOWN" merge other', False),
     ],
 )
-def test_orchestrator_git_writes_are_denied_but_reads_and_cleanup_pass(tmp_path, monkeypatch, command, denied):
-    """統括のgitの書き込みは登録リポジトリで止め、読み取り・worktreeの回収・未解決の対象は通す。  pyfltr: allow-comment"""
+def test_judgment_git_writes_are_denied_but_reads_and_cleanup_pass(tmp_path, monkeypatch, command, denied):
+    """判断担当のgitの書き込みは登録リポジトリで止め、読み取り・worktreeの回収・未解決の対象は通す。  pyfltr: allow-comment"""
     target = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git", commit_message="初期履歴")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/repo": {"edit": "allow"}}')
-    _orchestrator(monkeypatch)
+    _judgment(monkeypatch)
     payload = {
         "cwd": str(tmp_path),
         "session_id": "orchestrator-session",
@@ -500,14 +497,14 @@ def test_orchestrator_git_writes_are_denied_but_reads_and_cleanup_pass(tmp_path,
         "tool_input": {"command": command.format(target=shlex.quote(str(target)))},
     }
     reason = _decision(payload)
-    assert (reason is not None and "巡回の統括" in reason) is denied
+    assert (reason is not None and "`process-loop`の判断担当は" in reason) is denied
 
 
-def test_orchestrator_may_write_records_and_unregistered_paths(tmp_path, monkeypatch):
-    """統括はmanaged-tempの記録と、登録リポジトリの外のファイルへ書き込める。  pyfltr: allow-comment"""
+def test_judgment_may_write_records_and_unregistered_paths(tmp_path, monkeypatch):
+    """判断担当はmanaged-tempの記録と、登録リポジトリの外のファイルへ書き込める。  pyfltr: allow-comment"""
     git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/repo": {"edit": "allow"}}')
-    _orchestrator(monkeypatch)
+    _judgment(monkeypatch)
     records = managed_temp.temp_root_path() / "session-orchestrator"
     records.mkdir(parents=True, exist_ok=True)
     outside = tmp_path / "outside"
@@ -516,17 +513,12 @@ def test_orchestrator_may_write_records_and_unregistered_paths(tmp_path, monkeyp
         assert _decision({**_payload(root, "Write"), "session_id": "orchestrator-session"}) is None
 
 
-@pytest.mark.parametrize("case", ["other-session", "delegated"])
-def test_writes_by_other_sessions_follow_registration(tmp_path, monkeypatch, case):
-    """統括と異なる会話と、統括の環境を継いだ委譲先は、登録の編集可否だけで判定する。  pyfltr: allow-comment"""
+def test_writes_outside_judgment_follow_registration(tmp_path, monkeypatch):
+    """判断の実行の外では、登録の編集可否だけで判定する。  pyfltr: allow-comment"""
     repository = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git", commit_message="初期履歴")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/repo": {"edit": "allow"}}')
-    _orchestrator(monkeypatch)
-    session_id = "orchestrator-session"
-    if case == "delegated":
-        monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
-    else:
-        session_id = "lane-session"
+    monkeypatch.delenv(skill_modes.PROCESS_LOOP_JUDGMENT_ENV, raising=False)
+    session_id = "lane-session"
     for kind in ("Write", "commit"):
         assert _decision({**_payload(repository, kind), "session_id": session_id}) is None
     merge = {

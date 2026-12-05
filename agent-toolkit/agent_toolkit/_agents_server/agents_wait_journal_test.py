@@ -296,16 +296,12 @@ def test_second_transfer_after_a_recorded_but_undeleted_result_does_not_repeat_i
 
 
 @pytest.mark.parametrize("held", ["result", "journal"])
-def test_orchestrator_wait_returns_at_the_timeout_while_another_process_holds_a_lock(
-    wait_environment, tmp_path, monkeypatch, capsys, held
-):
+def test_wait_returns_at_the_timeout_while_another_process_holds_a_lock(wait_environment, tmp_path, monkeypatch, capsys, held):
     """別プロセスが結果か案内の記録のロックを持つ間も`--timeout`で戻り、
 
     原本を残して次の待機で案内する。  pyfltr: allow-comment
     """
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
-    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 60)
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 1)
     _write_own_status(wait_environment, [{"session_id": "lane", "status": "running"}])
     original = _publish(wait_environment, "lane", agent_message="レーンの結果")
     lock = (
@@ -317,12 +313,12 @@ def test_orchestrator_wait_returns_at_the_timeout_while_another_process_holds_a_
     with _lock_held_by_another_process(lock):
         started = time.monotonic()
         with pytest.raises(SystemExit, match="3"):
-            atk.main(["wi", "process-loop", "wait", "--timeout", "1"])
+            atk.main(["agents", "wait"])
         assert 1 <= time.monotonic() - started < 5
         assert "レーンの結果" not in capsys.readouterr().out
         assert original.exists()
     with pytest.raises(SystemExit, match="0"):
-        atk.main(["wi", "process-loop", "wait", "--timeout", "1"])
+        atk.main(["agents", "wait"])
     assert "レーンの結果" in capsys.readouterr().out
 
 
@@ -389,39 +385,6 @@ def test_real_wait_blocks_until_a_new_end_arrives(
     assert "新着" in out
 
 
-def test_orchestrator_wait_returns_a_child_end_then_waits_for_signals(wait_environment, monkeypatch, capsys):
-    from agent_toolkit._atk.wi import process_loop_log  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
-    _write_own_status(wait_environment, [{"session_id": "lane", "status": "running"}])
-    _publish(wait_environment, "lane", agent_message="レーンの結果")
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["wi", "process-loop", "wait"])
-    assert "レーンの結果" in capsys.readouterr().out
-
-    _write_own_status(wait_environment, [])
-    process_loop_log.append_instruction("配下が無い間の指示")
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["wi", "process-loop", "wait"])
-    assert "配下が無い間の指示" in capsys.readouterr().out
-    assert not process_loop_log.read_instructions()
-
-
-def test_orchestrator_wait_with_a_quiet_child_returns_at_the_given_timeout(wait_environment, monkeypatch, capsys):
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
-    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 60)
-    _write_own_status(wait_environment, [{"session_id": "lane", "status": "running"}])
-
-    started = time.monotonic()
-    with pytest.raises(SystemExit, match="3"):
-        atk.main(["wi", "process-loop", "wait", "--timeout", "1"])
-    elapsed = time.monotonic() - started
-    assert 1 <= elapsed < 5
-    assert '"session_id":"lane","status":"running"' in capsys.readouterr().out
-
-
 _CRASH_AFTER_JOURNAL = """
 import os, pathlib, sys
 from agent_toolkit import atk
@@ -453,9 +416,8 @@ def _delivered_text(stdout: str) -> str:
     return "\n".join([stdout, *referenced])
 
 
-@pytest.mark.parametrize("command", [["agents", "wait"], ["wi", "process-loop", "wait", "--timeout", "1"]])
 @pytest.mark.parametrize("kind", ["result", "notice"])
-def test_cli_wait_stopped_right_after_the_journal_has_already_delivered_the_row(wait_environment, tmp_path, command, kind):
+def test_cli_wait_stopped_right_after_the_journal_has_already_delivered_the_row(wait_environment, tmp_path, kind):
     """エージェント環境のCLIが記録の確定直後に止まっても、案内の行は既に呼び出し元の標準出力へ届いている。
 
     `atk`の自動保存が標準出力を受け取って終了時に書く形では、ここで止まると記録だけが残り案内を失う。  pyfltr: allow-comment
@@ -477,11 +439,9 @@ def test_cli_wait_stopped_right_after_the_journal_has_already_delivered_the_row(
         **os.environ,
         "CLAUDECODE": "1",
         "CLAUDE_CODE_SESSION_ID": "root-session",
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": "root-session",
     }
     completed = subprocess.run(  # noqa: S603
-        [sys.executable, "-c", _CRASH_AFTER_JOURNAL, str(tmp_path), *command],
+        [sys.executable, "-c", _CRASH_AFTER_JOURNAL, str(tmp_path), "agents", "wait"],
         env=environment,
         capture_output=True,
         text=True,

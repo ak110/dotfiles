@@ -15,7 +15,7 @@ import shlex
 import pytest
 
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._atk.wi import process_loop_identity, process_loop_log, submit
+from agent_toolkit._atk.wi import submit
 from agent_toolkit._common import plugin_environment, plugin_roots, session_state, skill_modes, windows_powershell
 from agent_toolkit._hooks import plugin_resources, rules_context, termination_evidence_state
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
@@ -50,24 +50,6 @@ def test_main_start_records_unversioned_plugin_version_in_cli_notice(
 def test_subagent_start_context_fits_claude_code_cap(capsys: pytest.CaptureFixture[str]) -> None:
     rules_context.main(json.dumps({"hook_event_name": "SubagentStart", "agent_type": "general-purpose"}))
     assert len(_output(capsys)) <= rules_context.CLAUDE_CODE_OUTPUT_LIMIT
-
-
-@pytest.mark.parametrize("host", ["claude", "codex"])
-def test_resume_identity_failure_preserves_resume_without_startup_instruction(
-    host: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def unavailable(*_args: object) -> None:
-        raise ValueError("予約の識別子が一致しない")
-
-    monkeypatch.setattr(process_loop_identity, "capture", unavailable)
-    monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", '{"source":"process-loop"}')
-    event = {"hook_event_name": "SessionStart", "source": "resume", "session_id": "resume-warning"}
-    assert rules_context.main(json.dumps(event), host=host) == 0
-    response = json.loads(capsys.readouterr().out)
-    assert "continue" not in response and "stopReason" not in response
-    context = response["hookSpecificOutput"]["additionalContext"]
-    assert "予約の識別子が一致しない" in context
-    assert "起動入力:" not in context
 
 
 @pytest.mark.parametrize("source", ["startup", "resume", "clear", "compact", "fork"])
@@ -123,7 +105,6 @@ def test_session_start_context_fits_cap_with_maximum_instruction(
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    monkeypatch.setenv(rules_context.PROCESS_LOOP_INSTRUCTION_ENV, "あ" * process_loop_log.INSTRUCTION_MAX_CHARS)
     root = pathlib.Path("/" + "r" * (root_length - 1))
     assert len(str(root)) == root_length
     session_temp = root / "cache" / "agent-toolkit" / "managed-temp" / "session-0123456789abcdef"
@@ -143,7 +124,6 @@ def test_session_start_context_fits_cap_with_maximum_instruction(
 
     output = _output(capsys)
     assert len(output) <= rules_context.CLAUDE_CODE_OUTPUT_LIMIT, _session_start_length_report(output)
-    assert "あ" * process_loop_log.INSTRUCTION_MAX_CHARS in output
     assert rules_context.ENTRY_COMPACT_NOTICE in output
     assert f"このセッションのmanaged-temp: {session_temp}" in output
     assert "起動部分:" in output and str(root / "scripts") in output
@@ -186,28 +166,6 @@ def test_direct_hooks_deliver_cli_when_bash_environment_file_is_unavailable(
     assert len(output) <= rules_context.CLAUDE_CODE_OUTPUT_LIMIT
     assert os.environ["PATH"] == "/user/tools"
     assert "CLAUDE_ENV_FILE" not in os.environ
-
-
-def test_session_start_injects_process_loop_instruction(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    monkeypatch.setenv(rules_context.PROCESS_LOOP_INSTRUCTION_ENV, "既存のテストコードを先に読む")
-    setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
-
-    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup", "session_id": "session-1"}))
-    main_output = _output(capsys)
-
-    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
-    rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup", "session_id": "session-2"}))
-    delegated_output = _output(capsys)
-
-    assert "既存のテストコードを先に読む" in main_output
-    assert 'kind="instruction"' in main_output and 'origin="unknown"' in main_output
-    assert "<forwarded-user-input " not in main_output
-    assert "既存のテストコードを先に読む" not in delegated_output
 
 
 @pytest.mark.parametrize("source", ["startup", "resume", "compact"])
@@ -276,20 +234,9 @@ def test_startup_input_does_not_inject_launch(skill, monkeypatch, capsys):
     assert _COMPLETION_PLAYBOOK in context.split("終了契約", 1)[1]
 
 
-def test_process_loop_startup_points_to_result_contract(monkeypatch, capsys):
-    """常駐の統括には、移した手順書の「結果と終了」を終了契約として示す。"""
-    data = {"source": "process-loop", "skill": skill_modes.PROCESS_WI, "mode": "all-repos", "manifest": "/m.json"}
-    monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
-    assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
-    contract = _output(capsys).split("終了契約", 1)[1]
-    assert "`agent-toolkit:process-wi/references/orchestration.md`" in contract
-    assert "指定スキルを起動し" not in contract
-
-
 @pytest.mark.parametrize(
     ("data", "autonomous", "kind"),
     [
-        ({"source": "process-loop", "skill": skill_modes.PROCESS_WI, "mode": "all-repos"}, True, "all-repos"),
         ({"source": "run-skill", "skill": skill_modes.PROCESS_WI, "arguments": "single-lane 追加"}, True, "single-lane"),
         ({"source": "run-skill", "skill": "agent-toolkit:atk-mode", "arguments": "process-wi"}, True, "process-wi"),
         ({"source": "run-skill", "skill": "agent-toolkit:review-session", "arguments": "batch"}, False, None),
@@ -307,9 +254,6 @@ def test_startup_input_sets_autonomous_state(data, autonomous, kind, actor, monk
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data, ensure_ascii=False))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
-    if data["source"] == "process-loop":
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session_id)
     if actor == "delegated":
         monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     source = "compact" if actor == "compact" else "startup"
@@ -322,55 +266,6 @@ def test_startup_input_sets_autonomous_state(data, autonomous, kind, actor, monk
     assert state.get("session_title_kind") == (kind if expected else None)
 
 
-def _process_loop_input(manifest: pathlib.Path) -> dict[str, str]:
-    data = {"source": "process-loop", "skill": skill_modes.PROCESS_WI, "mode": "all-repos", "manifest": str(manifest)}
-    return {"AGENT_TOOLKIT_SESSION_START_INPUT": json.dumps(data, ensure_ascii=False)}
-
-
-@pytest.mark.parametrize("resume_only", [True, False])
-def test_picker_resume_of_ordinary_conversation_stays_out_of_autonomous_mode(resume_only, monkeypatch, capsys, tmp_path):
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
-    manifest = tmp_path / "manifest.json"
-    manifest.write_text(json.dumps({"instruction": ""}), encoding="utf-8")
-    environ = _process_loop_input(manifest)
-    process_loop_identity.prepare(environ)
-    process_loop_identity.acknowledge(environ, resume_only=resume_only)
-    environ |= {"AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM": "picker"}
-    for name, value in environ.items():
-        monkeypatch.setenv(name, value)
-    payload = {"hook_event_name": "SessionStart", "source": "resume", "session_id": "picked", "cwd": str(tmp_path)}
-    assert rules_context.main(json.dumps(payload), host="claude") == 0
-    assert ("再開予約から同じ会話を再開した" in _output(capsys)) is resume_only
-    state = session_state.read_state("picked")
-    assert bool(state.get(session_state.PROCESS_WI_STATE_KEY)) is not resume_only
-    assert state.get("session_title_kind") == (None if resume_only else "all-repos")
-
-
-@pytest.mark.parametrize(
-    "coordinator_env",
-    [{"AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": "coordinator"}, {"AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM": "claim"}],
-)
-def test_nested_cli_inheriting_launch_environment_stays_out_of_autonomous_mode(coordinator_env, monkeypatch, capsys, tmp_path):
-    """統括が起動した入れ子のCLIは起動入力と環境印を継承するが、会話IDが統括と異なるため自律モードを立てない。"""
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
-    for name, value in {
-        **_process_loop_input(tmp_path / "manifest.json"),
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
-        **coordinator_env,
-    }.items():
-        monkeypatch.setenv(name, value)
-    for session_id in ("coordinator", "nested"):
-        payload = {"hook_event_name": "SessionStart", "source": "startup", "session_id": session_id}
-        assert rules_context.main(json.dumps(payload), host="claude") == 0
-        capsys.readouterr()
-    assert session_state.read_state("coordinator").get(session_state.PROCESS_WI_STATE_KEY) is True
-    nested = session_state.read_state("nested")
-    assert not nested.get(session_state.PROCESS_WI_STATE_KEY)
-    assert nested.get("session_title_kind") is None
-
-
 def test_batch_startup_input_separates_procedure_from_termination(monkeypatch, capsys):
     """batchの手順全体を終了契約として案内せず、開始前のUWI照会と区別する。"""
     data = {"source": "run-skill", "skill": "agent-toolkit:review-session", "batch_manifest": "/batch/manifest.json"}
@@ -379,14 +274,3 @@ def test_batch_startup_input_separates_procedure_from_termination(monkeypatch, c
     before, contract = _output(capsys).split("終了契約", 1)
     assert _ANSWER_TRANSITIONS in before and "review-session/references/review-session-batch.md" in before
     assert _COMPLETION_PLAYBOOK in contract and "batch.md" not in contract
-
-
-@pytest.mark.parametrize(("arguments", "requires_report"), [("inspect", False), ("other", True)])
-def test_process_loop_inspection_startup_does_not_require_report(monkeypatch, capsys, arguments, requires_report):
-    """巡回の点検は報告用UWIを保存しないため、完了報告の手順書と過去の実行の照会を案内しない。  pyfltr: allow-comment"""
-    data = {"source": "run-skill", "skill": "agent-toolkit:process-loop", "arguments": arguments}
-    monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
-    assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
-    context = _output(capsys)
-    assert (_COMPLETION_PLAYBOOK in context) == requires_report
-    assert (_ANSWER_TRANSITIONS in context) == requires_report

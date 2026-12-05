@@ -53,7 +53,6 @@ def test_command_hooks_name_session(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     session = "title-test"
     session_state.update_state(session, lambda state: {**state, "current_plan_file_path": "C:\\plans\\18-1921_画像整理.md"})
     if not manual:
@@ -79,17 +78,8 @@ def test_command_hooks_name_session(
     assert not output or "sessionTitle" not in json.loads(output)["hookSpecificOutput"]
 
 
-@pytest.mark.parametrize("loop", [False, True])
-def test_plan_writes_update_automatic_title(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], loop: bool
-) -> None:
+def test_plan_writes_update_automatic_title(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     session = "plan-title"
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ONCE", raising=False)
-    if loop:
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session)
     user_prompt_submit.main(json.dumps({"session_id": session, "prompt": "/atk-mode process-wi"}))
     capsys.readouterr()
     plans = pathlib.Path.home() / ".claude/plans"
@@ -111,11 +101,8 @@ def test_plan_writes_update_automatic_title(
         capsys.readouterr()
         user_prompt_submit.main(json.dumps({"session_id": session, "prompt": "続ける", "session_title": current}))
         output = capsys.readouterr().out
-        if loop and current:
-            assert not output or "sessionTitle" not in json.loads(output)["hookSpecificOutput"]
-            continue
         current = json.loads(output)["hookSpecificOutput"]["sessionTitle"]
-        assert current == ("process-loop" if loop else "process-wi " + name.split("_", 1)[1].removesuffix(".md"))
+        assert current == "process-wi " + name.split("_", 1)[1].removesuffix(".md")
     user_prompt_submit.main(json.dumps({"session_id": session, "prompt": "続ける", "session_title": "手動名"}))
     output = capsys.readouterr().out
     assert not output or "sessionTitle" not in json.loads(output)["hookSpecificOutput"]
@@ -145,30 +132,9 @@ def _hook_title(session: str, current: str, capsys: pytest.CaptureFixture[str]) 
     return json.loads(output)["hookSpecificOutput"].get("sessionTitle")
 
 
-@pytest.mark.parametrize(
-    ("route", "expected"),
-    [
-        ("explicit", "process-wi all-repos"),
-        ("process-loop", "process-loop"),
-        ("process-loop-once", "process-loop --once"),
-    ],
-)
-def test_orchestrator_title_stays_across_plan_switches(
-    route: str,
-    expected: str,
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_all_repos_title_stays_across_plan_switches(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     session = "all-repos-title"
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ONCE", raising=False)
-    if route.startswith("process-loop"):
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session)
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ONCE", "1" if route == "process-loop-once" else "0")
-    arguments = "all-repos" if route == "explicit" else ""
+    arguments = "all-repos"
     posttooluse.main(
         json.dumps(
             {
@@ -181,49 +147,13 @@ def test_orchestrator_title_stays_across_plan_switches(
     )
     capsys.readouterr()
     current = _hook_title(session, "", capsys)
-    assert current == expected
+    assert current == "process-wi all-repos"
     for name in ("31-1000_pyfltr.md", "31-1001_lc.md"):
         _write_plan(session, tmp_path, name)
         capsys.readouterr()
 
         assert _hook_title(session, current, capsys) is None
-    if route != "explicit":
-        posttooluse.main(
-            json.dumps(
-                {
-                    "session_id": session,
-                    "hook_event_name": "PostToolUse",
-                    "tool_name": "Skill",
-                    "tool_input": {"skill": skill_modes.PROCESS_WI, "args": "single-lane"},
-                }
-            )
-        )
-        capsys.readouterr()
-        assert _hook_title(session, current, capsys) is None
-
     assert _hook_title(session, "手動名", capsys) is None
-
-
-def test_process_loop_child_keeps_plan_title(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "loop-owner")
-    session = "loop-child"
-    posttooluse.main(
-        json.dumps(
-            {
-                "session_id": session,
-                "hook_event_name": "PostToolUse",
-                "tool_name": "Skill",
-                "tool_input": {"skill": skill_modes.PROCESS_WI, "args": "single-lane"},
-            }
-        )
-    )
-    capsys.readouterr()
-    _write_plan(session, tmp_path, "31-1002_pyfltr.md")
-    capsys.readouterr()
-    assert _hook_title(session, "", capsys) == "single-lane pyfltr"
 
 
 @pytest.mark.parametrize(

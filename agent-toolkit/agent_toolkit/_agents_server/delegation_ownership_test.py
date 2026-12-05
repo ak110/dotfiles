@@ -37,7 +37,6 @@ from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_publication_test import _coordinator
 from agent_toolkit._common import (
-    process_loop_session,
     runtime_environment,
     session_activity,
     session_registry,
@@ -229,7 +228,7 @@ def test_successor_distinguishes_an_announced_notice_from_a_new_notice_with_the_
     assert not capsys.readouterr().out
 
 
-def test_successor_excludes_other_callers_and_reclaims_children_from_both_predecessors(tmp_path, monkeypatch):
+def test_successor_reclaims_children_only_from_an_ended_predecessor(tmp_path, monkeypatch):
     registry = session_registry.registry_directory(tmp_path)
     registry.mkdir(parents=True)
     for identifier in ("left", "right"):
@@ -247,11 +246,6 @@ def test_successor_excludes_other_callers_and_reclaims_children_from_both_predec
         )
     statuses = {"former": "稼働中"}
     monkeypatch.setattr(session_activity, "root_activity", lambda key, **_: {"status": statuses.get(key, "不明")})
-    monkeypatch.setattr(
-        process_loop_session,
-        "rotation_predecessors",
-        lambda key, **_: {"middle": frozenset({"former"}), "next": frozenset({"former", "middle"})}.get(key, frozenset()),
-    )
 
     def service():
         controller = service_handoff.ServiceHandoff()
@@ -266,16 +260,23 @@ def test_successor_excludes_other_callers_and_reclaims_children_from_both_predec
         with pytest.raises(ActionableError, match="稼働中"):
             await handoff("middle", manager, predecessor="former", identifier=None)
         statuses.clear()
-        with pytest.raises(ActionableError, match="交代系列"):
-            await handoff("unrelated", manager, predecessor="former", identifier=None)
+        with pytest.raises(ActionableError, match="終了を確認できません"):
+            await handoff("middle", manager, predecessor="former", identifier=None)
+        statuses["former"] = "終了"
         result = await handoff("middle", manager, predecessor="former", identifier="left")
         assert result == {"sessions": [{"session_id": "left", "owner": "middle"}], "skipped": []}
         handoff = service()._handoff_sessions  # pylint: disable=protected-access
-        left = await handoff("next", manager, predecessor="former", identifier="left")
+        moved = await handoff("next", manager, predecessor="former", identifier="left")
+        assert moved == {
+            "sessions": [],
+            "skipped": [{"session_id": "left", "reason": "別の会話へ移譲済み", "owner": "middle"}],
+        }
+        statuses["middle"] = "終了"
+        left = await handoff("next", manager, predecessor="middle", identifier="left")
         right = await handoff("next", manager, predecessor="former", identifier="right")
         assert left["sessions"][0]["owner"] == right["sessions"][0]["owner"] == "next"
         assert {row.session_id for row in ownership.children("next", tmp_path)} == {"left", "right"}
-        assert await handoff("next", manager, predecessor="former", identifier="left") == left
+        assert await handoff("next", manager, predecessor="middle", identifier="left") == left
 
     asyncio.run(scenario())
 
@@ -319,8 +320,6 @@ async def _grandchild_scenario(tmp_path, monkeypatch, capsys):
         caller = runtime_environment.CallerContext(
             {
                 "CLAUDE_CODE_SESSION_ID": key,
-                "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
-                "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": "middle",
                 "HOME": str(tmp_path),
             },
             tmp_path,
@@ -393,7 +392,7 @@ async def _grandchild_scenario(tmp_path, monkeypatch, capsys):
         mcp_rows = {item["session_id"]: item["status"] for item in listed.structured_content["sessions"]}
         assert mcp_rows == {"grandchild": "running", "middle": "completed"}
 
-        env = {**parent.caller.environment, "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": "parent", "AI_AGENT": "1"}
+        env = {**parent.caller.environment, "AI_AGENT": "1"}
         parser = atk._build_parser("agents")
         args = parser.parse_args(["agents", "list"])
         assert commands.dispatch(args, environment=env) == 0

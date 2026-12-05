@@ -50,14 +50,6 @@ def progress_self_check(*, elapsed: str | None, previous: str | None, substance:
     return NoticeText(elapsed_text + previous_text + substance + answered)
 
 
-def new_wi_progress(*, count: int, confirmed: bool, example: str | None, detail_command: str | None) -> str:
-    text = (templates.NEW_WI_TOTAL if confirmed else templates.NEW_WI_PARTIAL).format(count=count)
-    if detail_command is None:
-        return text + "。"
-    sample = templates.NEW_WI_EXAMPLE.format(filename=example) if example is not None else ""
-    return f"{text}（{sample}{templates.NEW_WI_DETAIL.format(command=detail_command)}）。"
-
-
 def awaiting_result_summary(awaiting: dict[str, int]) -> str:
     return ", ".join(
         templates.ASSEMBLY["AWAITING_RESULT_SUMMARY_BODY"].format(identifier=identifier, seconds=seconds)
@@ -186,29 +178,10 @@ def implement_release_complete(*, released: Sequence[str]) -> NoticeText:
     return NoticeText(templates.ASSEMBLY["IMPLEMENT_RELEASE_COMPLETE_BODY"].format(released="、".join(released)))
 
 
-def process_loop_control(*, abort: bool, instructions: str | None, schedule: str | None) -> NoticeText:
-    # 追加指示・日程の内容を保ち、長い時は共通の出力制限で全文を保存する。  pyfltr: allow-comment
-    lines = []
-    if abort:
-        lines.append(templates.ASSEMBLY["PROCESS_LOOP_CONTROL_PART"])
-    if instructions:
-        lines.append(templates.ASSEMBLY["PROCESS_LOOP_CONTROL_PART_2"] + instructions)
-    if schedule:
-        lines.append(schedule)
-    return NoticeText("\n\n".join(lines))
-
-
 def wi_queue_changes(*, changes: Sequence[str]) -> NoticeText:
     # 対象の一覧は選定に使う。長い時は共通の出力制限で全文を保存する。  pyfltr: allow-comment
     return NoticeText(
         templates.ASSEMBLY["WI_QUEUE_CHANGES_BODY"] + "、".join(changes) + templates.ASSEMBLY["WI_QUEUE_CHANGES_BODY_2"]
-    )
-
-
-def busy_turns(*, count: int) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["BUSY_TURNS_BODY"].format(count=count),
-        templates.ASSEMBLY["BUSY_TURNS_FIX"],
     )
 
 
@@ -465,31 +438,12 @@ def task_stop_targets(*, targets: Sequence[str]) -> str:
     return templates._TASK_STOP_TARGETS_BODY.format(targets=_excerpt(", ".join(targets), 800))
 
 
-def throughput_report_followup(*, gap: str) -> str:
-    return templates._THROUGHPUT_FOLLOWUP_BODY.format(gap=gap)
-
-
 def upstream_notice_summary(*, arrivals: Sequence[str]) -> str:
     visible = "、".join(_excerpt(arrival, 160) for arrival in arrivals[:5])
     omitted = len(arrivals) - 5
     if omitted > 0:
         visible += templates._UPSTREAM_NOTICE_OMITTED_BODY.format(omitted=omitted)
     return templates._UPSTREAM_NOTICE_BODY.format(visible=visible)
-
-
-def throughput_figures(*, figures: str) -> str:
-    return templates._THROUGHPUT_FIGURES_BODY.format(figures=_excerpt(figures, 200))
-
-
-def throughput_bottlenecks(*, bottlenecks: str) -> str:
-    return templates._THROUGHPUT_BOTTLENECKS_BODY.format(bottlenecks=_excerpt(bottlenecks, 600))
-
-
-def throughput_actions_needed(*, conditions: Sequence[str], categories: Sequence[str]) -> str:
-    return templates._THROUGHPUT_ACTIONS_NEEDED_BODY.format(
-        conditions=_excerpt("、".join(conditions), 300),
-        categories=_excerpt("、".join(categories), 300),
-    )
 
 
 def hook_output_save_failed(*, error_type: str) -> str:
@@ -623,15 +577,6 @@ def judgment_result_missing(*, judgment_id: str, detail: str) -> NoticeText:
     )
 
 
-def orchestrator_repository_denial(*, repo_id: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["ORCHESTRATOR_REPOSITORY_DENIAL_BODY"].format(
-            orchestrator_repository_denial_prefix=templates.ORCHESTRATOR_REPOSITORY_DENIAL_PREFIX, repo_id=repo_id
-        ),
-        templates.ASSEMBLY["ORCHESTRATOR_REPOSITORY_DENIAL_FIX"],
-    )
-
-
 def repository_edit_restriction(*, repo_id: str, edit: str | None) -> NoticeText:
     if edit == "awi":
         fix = templates.ASSEMBLY["REPOSITORY_EDIT_RESTRICTION_FIX"].format(repo_id=repo_id)
@@ -684,10 +629,6 @@ def batch_analysis_record(*, path: str, missing: Sequence[str] | None) -> Notice
             path=path, missing=", ".join(missing) if missing else templates.ASSEMBLY["NO_MISSING_BATCH_ANALYSIS_ITEMS"]
         )
     )
-
-
-def startup_reservation_failure(*, error: str) -> str:
-    return templates._STARTUP_RESERVATION_FAILURE_BODY.format(error=_excerpt(error, 400))
 
 
 def startup_repository_failure(*, error: str) -> str:

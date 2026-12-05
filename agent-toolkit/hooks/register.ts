@@ -26,7 +26,7 @@ async function isTerminalMain($: EngineInterface): Promise<boolean> {
 }
 
 export const register: Register = (on) => {
-  const usageLimitSession = { delegated: true, processLoop: false };
+  const usageLimitSession = { delegated: true };
   // MCPはmodの無い会話にも同じツールを公開する。画面を持つmodが、その会話の説明だけを初期公開する。
   on("tool.describe", { tool: SEND_TO_USER }, async ($, e, next) => {
     const result = await next(e);
@@ -53,7 +53,6 @@ export const register: Register = (on) => {
   });
   on("session.start", async ($, e, next) => {
     usageLimitSession.delegated = await isDelegated($);
-    usageLimitSession.processLoop = (await $.env.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION")) === "1";
     // 操作パネルはメイン会話だけへ、最初の発話より前に登録する。
     if (!(await isDelegated($))) {
       await $.command.register({ name: "atk", description: "担当への追送・effort変更・推定費用を表示する", immediate: true });

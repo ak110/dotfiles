@@ -12,7 +12,6 @@ import pytest
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.loop import launches, machine, observe, publication_rules, publications
 from agent_toolkit._atk.loop import model as m
-from agent_toolkit._atk.wi import process_loop_observe
 from agent_toolkit._testing import lane_agents_support
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
 
@@ -45,7 +44,7 @@ def _repo(paths: dict[str, pathlib.Path], branch: str) -> config_settings.Config
 
 def _goal(paths: dict[str, pathlib.Path], branch: str) -> m.PublishGoal:
     observation = observe._observe_repository(_repo(paths, branch))  # pylint: disable=protected-access
-    item = process_loop_observe.Item(f"publish:r@{branch}:x:1", "publish", f"r@{branch}", "公開", "publish")
+    item = observe.Notice(f"publish:r@{branch}:x:1", "publish", f"r@{branch}", "公開", "publish")
     goal = observe._item(item, observation).goal  # pylint: disable=protected-access
     assert goal is not None
     return goal

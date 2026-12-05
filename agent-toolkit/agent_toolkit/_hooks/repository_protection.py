@@ -1,8 +1,6 @@
-"""明示登録の編集可否による編集ツールとcommitの保護と、巡回の統括・判断担当による書き込みの遮断。  pyfltr: allow-comment
+"""明示登録の編集可否による編集ツールとcommitの保護と、常駐スケジューラーの判断担当による書き込みの遮断。  pyfltr: allow-comment
 
-巡回の統括は配分と検収だけを行い、製品の編集・検証・統合・公開はレーン担当と公開担当が行う。
-統括が手順の範囲を越えて自分で書き込む事例が繰り返されたため、判定できる編集ツールとgitの書き込みだけを止める。
-常駐スケジューラーの判断担当（環境の印`AGENT_TOOLKIT_LOOP_JUDGMENT`）は、同じ書き込みに加えて、
+判断担当（環境の印`AGENT_TOOLKIT_LOOP_JUDGMENT`）は、登録リポジトリへの編集ツールとgitの書き込みに加えて、
 `decision-submit`と照会のほかのatkの操作も止める。作用はスケジューラーだけが行うためである。
 """
 
@@ -12,10 +10,9 @@ import os
 import pathlib
 import subprocess
 
-from agent_toolkit._common import private_notes, process_loop_session, shell_cwd, skill_modes
+from agent_toolkit._common import private_notes, shell_cwd, skill_modes
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 from agent_toolkit._common.bash_invocations import is_unknown_word
-from agent_toolkit._common.delegated_session import is_delegated
 from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
 from agent_toolkit._git import remote
 from agent_toolkit._hooks import tool_input
@@ -23,20 +20,19 @@ from agent_toolkit._hooks.notice import NoticeText, block_formatter
 from agent_toolkit._hooks.pretooluse.shell_checks_git import _GLOBAL_OPTIONS_WITH_VALUE, git_subcommand_tokens
 lazy from agent_toolkit._atk import config_repositories, config_settings, managed_temp, outcome
 lazy from agent_toolkit._common.diagnostic_redaction import redact_secrets
-lazy from agent_toolkit._hooks.notice_render import orchestrator_repository_denial, repository_edit_restriction
+lazy from agent_toolkit._hooks.notice_render import repository_edit_restriction
 lazy from agent_toolkit._hooks.notice_text import (
     COMMIT_REPOSITORY_UNRESOLVED,
     COMMIT_TARGET_FROM_ENV_UNRESOLVED,
     GIT_WORKTREE_UNCONFIRMED,
     LOOP_JUDGMENT_WRITE_DENIAL,
-    ORCHESTRATOR_REPOSITORY_DENIAL_PREFIX,
     REPOSITORY_AUTHORIZATION_UNAVAILABLE,
 )
 
 _block = block_formatter("repository-protection")
 # 作業ツリー・index・履歴・リモートを書き換えるgitのサブコマンド。  # pyfltr: allow-comment
 # `worktree`は終わったレーンの回収に使うため含めない。  # pyfltr: allow-comment
-_ORCHESTRATOR_GIT_WRITES = frozenset(
+_JUDGMENT_GIT_WRITES = frozenset(
     {
         "add",
         "am",
@@ -141,17 +137,12 @@ def _judgment_allows_atk(tokens: tuple[str, ...] | list[str]) -> bool:
     return not names
 
 
-def is_orchestrator(session_id: str) -> bool:
-    return process_loop_session.is_identified_process_loop_session(session_id, os.environ) and not is_delegated(os.environ)
-
-
 def path_restriction(
     path: str,
     *,
     git_options: tuple[str, ...] = (),
     git_commit: bool = False,
     require_repository: bool = False,
-    orchestrator: bool = False,
     judgment: bool = False,
 ) -> NoticeText | None:
     original = pathlib.Path(path).expanduser().absolute()
@@ -179,8 +170,6 @@ def path_restriction(
         item = repositories.get(location.repo_id)
         if judgment and item:
             return LOOP_JUDGMENT_WRITE_DENIAL
-        if orchestrator and item:
-            return orchestrator_repository_denial(repo_id=location.repo_id)
         edit = item["edit"] if item else None
         if edit == "allow":
             continue
@@ -231,16 +220,15 @@ def _fixed_git_base(options: tuple[str, ...]) -> pathlib.Path | None:
     return base
 
 
-def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = "") -> str | None:
+def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
     judgment = bool(os.environ.get(skill_modes.PROCESS_LOOP_JUDGMENT_ENV))
     if judgment and any(
         tool_name.startswith(prefix) and tool_name.removeprefix(prefix) not in _JUDGMENT_ALLOWED_AGENTS_TOOLS
         for prefix in MCP_NAMESPACES
     ):
         return _block(LOOP_JUDGMENT_WRITE_DENIAL)
-    orchestrator = judgment or (bool(session_id) and is_orchestrator(session_id))
     paths: list[tuple[str, tuple[str, ...], bool, bool]] = []
-    orchestrator_paths: list[tuple[str, tuple[str, ...]]] = []
+    judgment_paths: list[tuple[str, tuple[str, ...]]] = []
     if tool_name == "NotebookEdit":
         path = tool_input_value.get("notebook_path")
         if isinstance(path, str) and path:
@@ -270,10 +258,10 @@ def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = ""
             if parsed[0] == "init":
                 initialized_scopes.add(invocation.cwd_scope)
             commit = parsed[0] == "commit"
-            orchestrator_write = orchestrator and parsed[0] in _ORCHESTRATOR_GIT_WRITES and not is_atk_command(tokens)
-            if not commit and not orchestrator_write:
+            judgment_write = judgment and parsed[0] in _JUDGMENT_GIT_WRITES and not is_atk_command(tokens)
+            if not commit and not judgment_write:
                 continue
-            # commit以外の統括向けの遮断は、対象を解決できた時だけ行う（フェイルオープン）。  # pyfltr: allow-comment
+            # commit以外の判断担当向けの遮断は、対象を解決できた時だけ行う（フェイルオープン）。  # pyfltr: allow-comment
             if any(value.partition("=")[0] in repository_variables for value in invocation.environment_assignments) or any(
                 invocation.cwd_scope[: len(scope)] == scope for scope in modified_scopes
             ):
@@ -303,7 +291,7 @@ def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = ""
             if commit:
                 paths.append((str(base), options, not current.resolved, initialized))
             else:
-                orchestrator_paths.append((str(base), options))
+                judgment_paths.append((str(base), options))
     else:
         operations = tool_input.parse_operations(tool_name, tool_input_value, cwd)
         if operations is None:
@@ -317,7 +305,6 @@ def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = ""
                 git_options=options,
                 git_commit=tool_name in ATK_SHELL_TOOLS,
                 require_repository=require_repository,
-                orchestrator=orchestrator,
                 judgment=judgment,
             )
             if restriction:
@@ -326,14 +313,12 @@ def check(tool_name: str, tool_input_value: dict, cwd: str, session_id: str = ""
                 return _block(restriction)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return _block(REPOSITORY_AUTHORIZATION_UNAVAILABLE, details=str(error))
-    for path, options in dict.fromkeys(orchestrator_paths):
+    for path, options in dict.fromkeys(judgment_paths):
         try:
-            restriction = path_restriction(path, git_options=options, git_commit=True, orchestrator=True, judgment=judgment)
+            restriction = path_restriction(path, git_options=options, git_commit=True, judgment=True)
         except OSError, ValueError, subprocess.SubprocessError:
             continue
-        if restriction and (
-            restriction is LOOP_JUDGMENT_WRITE_DENIAL or restriction.body.startswith(ORCHESTRATOR_REPOSITORY_DENIAL_PREFIX)
-        ):
+        if restriction is LOOP_JUDGMENT_WRITE_DENIAL:
             return _block(restriction)
     return None
 

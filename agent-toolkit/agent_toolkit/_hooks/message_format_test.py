@@ -24,7 +24,6 @@ from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import run_skill
 from agent_toolkit._atk.run_skill_progress import Progress
 from agent_toolkit._atk.wi import add as wi_add
-from agent_toolkit._atk.wi import process_loop_connection, process_loop_session
 from agent_toolkit._common import automated_prompt
 from agent_toolkit._hooks import pretooluse
 from agent_toolkit._hooks.message_format import llm_notice
@@ -62,12 +61,10 @@ def _assert_machine_boundary(text: str) -> dict[str, str]:
     return attributes
 
 
-def test_process_loop_and_hook_generators_share_the_receive_contract(
+def test_hook_generators_share_the_receive_contract(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     bodies = [
-        process_loop_session.build_process_loop_prompt(),
-        process_loop_connection.AVAILABILITY_PROBE_PROMPT,
         llm_notice("定型の通知", "example"),
         llm_notice("別の原因", "another", tag="warn"),
     ]

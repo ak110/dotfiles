@@ -35,7 +35,7 @@ _SETTING_USES = {
     "claude_usage_limit_wait": ("config_usageのClaude使用量上限待機", "Claudeの上限待ちの時間枠を選ぶ"),
     "codex_usage_limit_wait": ("config_usageのCodex使用量上限待機", "Codexの上限待ちの時間枠を選ぶ"),
     "repositories": ("config_settings.resolve_configured_repositories", "巡回と選定の対象を構成する"),
-    "progress_report_minutes": ("progress_report.due_notice", "この端末で進捗報告を促す間隔を決める"),
+    "progress_report_minutes": ("loop.effects.report_interval", "常駐スケジューラーが進捗報告を組む間隔を決める"),
     "progress_report_argv": ("progress_report.send_report", "この端末の報告先へ送るコマンドと引数を選ぶ"),
     "session_review_auto_start": ("run_skill_batchのセッションレビュー起動", "個別の振り返りを自動起動するか決める"),
     "weekly_meta_auto_start": ("weekly_scheduleのmeta起動判定", "週次のメタレビューに資源を使うか決める"),

@@ -134,7 +134,7 @@ class TestBashAtkOutputLoss:
             "atk agents list >saved.stdout 2>&1 | head",
             "atk agents wait >$OUTPUT",
             "atk wi process-loop status > status.out",
-            "atk wi process-loop --target-repo . instruct --body-file note.md 2>&1",
+            "atk wi process-loop abort 2>&1",
             "atk agents logs sample > logs.out",
             "for item in one; do atk wi list; done | cat",
             "for ((i=0;i<2;i++)); do atk wi list; done > out.log",

@@ -56,7 +56,7 @@ def _command(names: list[str]) -> list[str]:
 
 
 def sweep_for_update(*, no_sudo: bool, logger: logging.Logger) -> None:
-    if not sys.stdin.isatty() or os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") == "1":
+    if not sys.stdin.isatty():
         return
     # pyfltr: allow-comment 旧親のsys.modulesには更新前のモジュールが残るため、掃引は新プロセスへ引き継ぐ。
     root = pathlib.Path(__file__).resolve().parents[4]
@@ -79,7 +79,7 @@ def sweep_for_update(*, no_sudo: bool, logger: logging.Logger) -> None:
 
 
 def sweep_interactively(*, no_sudo: bool, logger: logging.Logger) -> None:
-    if not sys.stdin.isatty() or os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") == "1":
+    if not sys.stdin.isatty():
         return
     result = sweep.sweep_managed_temp(now=datetime.datetime.now(datetime.UTC), force=True)
     for target in result.deleted:

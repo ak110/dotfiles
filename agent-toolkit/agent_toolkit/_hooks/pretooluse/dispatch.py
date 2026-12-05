@@ -228,14 +228,7 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
         if denial_notice := permission_denial_notice.next_notice(payload, session_id):
             pending_notices.append(denial_notice)
         decision = _decide(payload, tool_name, tool_input, session_id, is_codex=is_codex)
-        if decision.block is None and is_send_to_user_tool(tool_name):
-            message = (decision.updated_input or tool_input).get("message")
-            if isinstance(message, str) and (
-                reminder := delivered_repost_gate.deferred_throughput_notice(payload)
-                or delivered_repost_gate.throughput_report_notice(payload, message)
-            ):
-                pending_notices.append(reminder)
-        protection = repository_protection.check(tool_name, tool_input, str(payload.get("cwd", "")), session_id)
+        protection = repository_protection.check(tool_name, tool_input, str(payload.get("cwd", "")))
         if protection is not None:
             decision = dataclasses.replace(decision, block="\n\n".join(filter(None, (decision.block, protection))))
         if decision.block is None and not decision.allow and not is_codex:
