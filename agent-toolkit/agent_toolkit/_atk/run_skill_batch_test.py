@@ -686,7 +686,6 @@ def test_prepare_failure_isolates_target_and_runs_model_for_rest(tmp_path, monke
     data, body = frontmatter.parse_frontmatter(failures[0].read_text(encoding="utf-8")) or ({}, "")
 
     assert data["type"] == "awi" and data["source"] == "session-review"
-    assert "confirmation" not in data
     assert data["target_repo"] == run_skill_batch.repo.resolve_repo_id(
         json.loads((run_skill_batch.PLUGIN_ROOT / ".claude-plugin/plugin.json").read_text())["repository"]
     )

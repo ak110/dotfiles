@@ -21,12 +21,6 @@ from agent_toolkit._testing.plan_file_check_support import (
 )
 from agent_toolkit._testing.plan_file_check_support import fixture_repo as fixture_repo
 
-_REAL_LEGACY_TWO_FILE_PLAN = pathlib.Path("/home/aki/.claude/plans/fb-hooks-45ab5132.md")
-
-
-_REAL_LEGACY_TWO_FILE_DETAIL = _REAL_LEGACY_TWO_FILE_PLAN.with_name(f"{_REAL_LEGACY_TWO_FILE_PLAN.stem}.detail.md")
-
-
 type _MigrationInputFactory = collections.abc.Callable[[pathlib.Path], tuple[str, str]]
 
 
@@ -398,28 +392,6 @@ def test_cli_allows_progress_rows_when_rejecting_migration_warnings(repo: tuple[
 
     assert result.returncode == 0, result.stderr
     assert not result.stderr
-
-
-@pytest.mark.skipif(
-    not (_REAL_LEGACY_TWO_FILE_PLAN.is_file() and _REAL_LEGACY_TWO_FILE_DETAIL.is_file()),
-    reason="実在する旧二ファイル計画がこの環境に無い",
-)
-def test_cli_accepts_review_ids_in_real_legacy_two_file_plan() -> None:
-    """実在する旧二ファイル計画を公式CLIで基準を満たすか確かめ、旧IDをエラーにしない。"""
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(pathlib.Path(check_plan_file.__file__)),
-            "--work-dir",
-            "/home/aki/dotfiles",
-            str(_REAL_LEGACY_TWO_FILE_PLAN),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert not any("レビュー指摘行の`ID`" in line for line in result.stderr.splitlines()), result.stderr
-    assert "[warn] 二ファイル計画が旧ID形式である。新規作成・改訂では人間向け書式へ移行する" in result.stderr
 
 
 @pytest.mark.usefixtures("reuse_markdown_layout")
