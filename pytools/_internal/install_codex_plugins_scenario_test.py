@@ -233,6 +233,11 @@ def test_update_dotfiles_public_entry_restores_all_previous_plugin_caches(
     basics_manifest = root / "agent-basics/.codex-plugin/plugin.json"
     basics_manifest.parent.mkdir(parents=True)
     basics_manifest.write_text(json.dumps({"name": "agent-basics", "version": "1.0.0"}), encoding="utf-8")
+    claude_catalog = root / ".claude-plugin/marketplace.json"
+    claude_catalog.parent.mkdir()
+    claude_catalog.write_text(
+        json.dumps({"plugins": [{"name": "agent-toolkit", "source": "./agent-toolkit"}]}), encoding="utf-8"
+    )
     wrapper_source = root / "agent-toolkit/scripts/atk-hook"
     wrapper_source.parent.mkdir(parents=True)
     shutil.copyfile(Path(__file__).resolve().parents[2] / "agent-toolkit/scripts/atk-hook", wrapper_source)
