@@ -51,7 +51,6 @@ def __getattr__(name: str) -> Any:
 _LOG = logging.getLogger("agent-toolkit.agents-server.state")
 
 DEFAULT_KILL_TIMEOUT = 270.0
-DEFAULT_SEND_MESSAGE_TIMEOUT = 270.0
 RESULT_RETENTION_SECONDS = 1800.0
 # 委譲先の最終活動時刻からの経過が本値を超えた待機の応答へ、停滞の可能性を示す項目を加える。
 # 値はユーザーの提案に基づく300秒とする。長時間のコマンドの実行待ちでも超過し得るため、

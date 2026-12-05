@@ -8,7 +8,9 @@ from typing import Any
 
 from agent_toolkit._agents_server import service_rpc
 from agent_toolkit._common.next_action import with_next_action
-lazy from agent_toolkit._agents_server.state import DEFAULT_SEND_MESSAGE_TIMEOUT
+
+DEFAULT_SEND_MESSAGE_TIMEOUT = 270.0
+"""`send_message`の`timeout`の既定値（秒）。依存の無い転送側も使うため本モジュールが持つ。  pyfltr: allow-comment"""
 
 SEND_MESSAGE_UNCERTAIN_ACTION = (
     "同じ指示は再送しないでください。`atk agents show <session_id>`で宛先・所有・稼働状態を確かめてください。"

@@ -545,13 +545,13 @@ def forward(
                 previous_progress = bridge.progress
                 # pyfltr: allow-comment 公開先へ直接つなぐ。配布ルートから再計算すると退役済みの旧コードを再予約する。
                 target = current
-        except Exception as error:
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            # pyfltr: allow-comment どの型の失敗でも、ホストへ未送信の応答を返し、転送側の終了診断に残してから終える。
             with contextlib.suppress(OSError):
                 bridge.fail_startup()
-            if not isinstance(error, (EOFError, OSError, ValueError, RuntimeError)):
-                raise
             if target is not None:
                 _add_service_diagnostic(error, registry.directory, target["generation"])
+            bridge.diagnostics.record("process_exited", error, returncode=1)
             traceback.print_exc()
             report(
                 str(error),

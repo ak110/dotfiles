@@ -8,14 +8,14 @@ import uuid
 from collections.abc import Generator, Iterable
 from typing import Any
 
-from mcp.types import LATEST_PROTOCOL_VERSION
-from mcp_types import PROTOCOL_VERSION_META_KEY
-
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import delegated_session, process_loop_migration, runtime_environment, service_distribution
 from agent_toolkit._common.next_action import with_next_action
 
+# pyfltr: allow-comment 転送側は依存の無いPythonで動くため、MCP SDKの値を写して持つ。
+PROTOCOL_VERSION = "2026-07-28"
+PROTOCOL_VERSION_META_KEY = "io.modelcontextprotocol/protocolVersion"
 _SETUP_SECONDS = 30
 _RESPONSE_SECONDS = 300
 
@@ -82,7 +82,7 @@ def _initialize(peer: Any) -> None:
             "id": identifier,
             "method": "initialize",
             "params": {
-                "protocolVersion": LATEST_PROTOCOL_VERSION,
+                "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {},
                 "clientInfo": {"name": "agent-toolkit process-loop", "version": "1"},
             },
