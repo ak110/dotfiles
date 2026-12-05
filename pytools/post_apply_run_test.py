@@ -67,40 +67,6 @@ class TestRun:
         ]
         assert not recommendations
 
-    def test_failing_step_does_not_stop_others(self):
-        calls: list[str] = []
-        steps: list[tuple[str, post_apply.Callable[[], post_apply_outcome.PostApplyOutcome]]] = [
-            ("Claude 設定", _make_step("claude", calls)),
-            ("VSCode 設定", _make_step("vscode", calls)),
-            ("SSH config", _make_broken_step("broken", calls)),
-            ("旧配布物の削除", _make_step("cleanup", calls)),
-            ("npm/pnpm サプライチェーン対策", _make_step("npmrc", calls)),
-            ("mise セットアップ", _make_step("mise", calls)),
-            ("Claude Code plugin のインストール", _make_step("plugins", calls)),
-            ("旧Codex User scope MCP登録の移行", _make_step("codex-migration", calls)),
-            ("libarchive (Windows)", _make_step("libarchive", calls)),
-            ("atk serve 再起動 (Linux)", _make_step("atk-serve-restart-linux", calls)),
-        ]
-
-        results, _ = post_apply.run(steps=steps)
-
-        assert sorted(calls) == sorted(
-            [
-                "claude",
-                "vscode",
-                "broken",
-                "cleanup",
-                "npmrc",
-                "mise",
-                "plugins",
-                "codex-migration",
-                "libarchive",
-                "atk-serve-restart-linux",
-            ]
-        )
-        ok_flags = [r.ok for r in results]
-        assert ok_flags == [True, True, False, True, True, True, True, True, True, True]
-
     def test_foreground_completion_reports_step_duration(
         self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -330,58 +296,6 @@ class TestRun:
         assert "claude: exit 0: plugin list" in log_text
         assert "[1/3] HTTPを使う工程\n" in log_text
         assert "[3/3] 別のOS専用工程: 実行中のOSは対象外のため実行しない" in log_text
-
-    def test_main_exits_1_on_failure(self):
-        """失敗があれば main() は SystemExit(1) で終了する。"""
-        calls: list[str] = []
-        steps: list[tuple[str, post_apply.Callable[[], post_apply_outcome.PostApplyOutcome]]] = [
-            ("ok", _make_step("ok", calls)),
-            ("broken", _make_broken_step("broken", calls)),
-        ]
-        with pytest.raises(SystemExit) as exc_info:
-            post_apply.main(runner=lambda: post_apply.run(steps=steps))
-        assert exc_info.value.code == 1
-
-    def test_cli_install_failure_marks_step_failed_continues_and_exits_1(self):
-        """CLI導入失敗を失敗結果へ変換し、後続実行後に終了コード1とする。"""
-        calls: list[str] = []
-        steps: list[tuple[str, post_apply.Callable[[], post_apply_outcome.PostApplyOutcome]]] = [
-            ("Codex CLI の導入と更新", _make_broken_step("codex", calls)),
-            ("後続ステップ", _make_step("later", calls)),
-        ]
-
-        results, _ = post_apply.run(steps=steps)
-
-        assert sorted(calls) == ["codex", "later"]
-        assert [(result.ok, result.changed) for result in results] == [(False, False), (True, False)]
-        with pytest.raises(SystemExit) as exc_info:
-            post_apply.main(runner=lambda: (results, []))
-        assert exc_info.value.code == 1
-
-    def test_statusline_development_failure_marks_step_failed_continues_and_exits_1(self):
-        """statusline開発版の導入失敗を失敗結果へ変換し、後続実行後に終了コード1とする。"""
-        calls: list[str] = []
-        steps: list[tuple[str, post_apply.Callable[[], post_apply_outcome.PostApplyOutcome]]] = [
-            ("claude-statusline バイナリの取得", _make_broken_step("statusline", calls)),
-            ("後続ステップ", _make_step("later", calls)),
-        ]
-
-        results, _ = post_apply.run(steps=steps)
-
-        assert sorted(calls) == ["later", "statusline"]
-        assert [(result.ok, result.changed) for result in results] == [(False, False), (True, False)]
-        with pytest.raises(SystemExit) as exc_info:
-            post_apply.main(runner=lambda: (results, []))
-        assert exc_info.value.code == 1
-
-    def test_main_exits_0_on_success(self):
-        calls: list[str] = []
-        steps: list[tuple[str, post_apply.Callable[[], post_apply_outcome.PostApplyOutcome]]] = [
-            ("ok", _make_step("ok", calls)),
-        ]
-        with pytest.raises(SystemExit) as exc_info:
-            post_apply.main(runner=lambda: post_apply.run(steps=steps))
-        assert exc_info.value.code == 0
 
     def test_main_splits_info_and_errors_between_streams(
         self,

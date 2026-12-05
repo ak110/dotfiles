@@ -148,10 +148,14 @@ async def _owned_stdio_client(tmp_path: pathlib.Path, host_environment: dict[str
 
 @pytest.mark.asyncio
 @pytest.mark.cpu_limit(
-    2.5, reason="準備済みruntimeで実MCPのschemaを取得し、サービス・共有リスナーの回収まで確認する（Linux CI CPU合計1.084秒）。"
+    2.5,
+    reason=(
+        "準備済みruntimeで実MCPのschemaと成功・失敗応答を取得し、サービス・共有リスナーの回収まで確認する"
+        "（Linux CI CPU合計1.084秒）。"
+    ),
 )
 @pytest.mark.timeout(35)
-async def test_stdio_initializes_and_lists_tools(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
+async def test_stdio_lists_tools_and_returns_tool_results(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
     async with _stdio_client(tmp_path, launcher_environment) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
         assert set(tools) == EXPECTED_TOOL_NAMES
@@ -162,6 +166,15 @@ async def test_stdio_initializes_and_lists_tools(tmp_path: pathlib.Path, launche
         schema = tools["send_message"].input_schema
         assert schema["required"] == ["session_id"]
         assert {"prompt", "instruction", "extra_params"} <= schema["properties"].keys()
+        result = await client.call_tool("list", {})
+        assert not result.is_error
+        assert result.structured_content is not None
+        assert result.structured_content["sessions"] == []
+        for name, arguments in [("show", {"session_id": "missing"}), ("start", {})]:
+            result = await client.call_tool(name, arguments)
+            assert result.is_error
+            body = "\n".join(part.text for part in result.content if part.type == "text")
+            assert NEXT_ACTION_PREFIX in body
     log = (tmp_path / "agent-toolkit" / "agents-server.log").read_text(encoding="utf-8")
     assert "MCP initializeを受信しました" in log
     assert "MCP initialize応答が完了しました" in log
@@ -175,28 +188,6 @@ async def test_stdio_initializes_and_lists_tools(tmp_path: pathlib.Path, launche
             logging_config.InstanceReference(path.stem, 1), state_root=tmp_path / "agent-toolkit"
         )
         assert reference["status"] == "collected"
-
-
-@pytest.mark.asyncio
-@pytest.mark.cpu_limit(
-    2.5,
-    reason=(
-        "準備済みruntimeで実MCPの成功・失敗応答を取得し、サービス・共有リスナーの回収まで確認する。"
-        "schema試験と同じ起動・回収境界（Linux CI CPU合計1.084秒）。"
-    ),
-)
-@pytest.mark.timeout(35)
-async def test_stdio_tool_results(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
-    async with _stdio_client(tmp_path, launcher_environment) as client:
-        result = await client.call_tool("list", {})
-        assert not result.is_error
-        assert result.structured_content is not None
-        assert result.structured_content["sessions"] == []
-        for name, arguments in [("show", {"session_id": "missing"}), ("start", {})]:
-            result = await client.call_tool(name, arguments)
-            assert result.is_error
-            body = "\n".join(part.text for part in result.content if part.type == "text")
-            assert NEXT_ACTION_PREFIX in body
 
     metrics = tmp_path / "agent-toolkit" / tool_call_metrics.FILE_NAME
     with metrics.open(encoding="utf-8") as stream:
@@ -417,6 +408,7 @@ async def test_process_loop_mcp_reconnects_to_existing_child_in_old_generation(
     registry = GenerationRegistry(directory)
     registry.reserve(generation, old_root, version)
     real_create = ServiceManagers._create_conversation
+    current: dict[str, Any] | None = None
     flags = "import sys\nfor line in sys.stdin: print(line, end='', flush=True)"
     monkeypatch.setattr(
         atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "sonnet", "high")]
@@ -548,6 +540,9 @@ async def test_process_loop_mcp_reconnects_to_existing_child_in_old_generation(
                     child.stdin.close()
             stop.set()
             await asyncio.wait_for(old, timeout=10)
+            if current is not None:
+                with contextlib.suppress(psutil.NoSuchProcess):
+                    psutil.Process(int(current["process"].split(":", 1)[0])).kill()
 
 
 @pytest.mark.asyncio

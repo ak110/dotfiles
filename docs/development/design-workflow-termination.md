@@ -16,12 +16,12 @@ turnごとの一律回収は使用中の資源を失うため採らず、消費�
 `agent-toolkit:atk-mode`の作業`process-wi`は起動時に副作用のない終了能力probeを実行し、完了した全条件一致だけを停止可能とし、未実行、読取失敗、値の不一致のいずれかを停止不能とする。
 `atk agents-exit-session`は起動時の判定を再利用せず停止直前に対象を新規識別し、PIDの開始時刻と実行ファイルのデバイス・inodeを比べ、一致した場合だけ停止する。
 `/exit`は終了とともに停止するセッション限りの作業が残ると確認画面を表示し、無人の常駐セッションはそこで止まる。
-このため`turn.complete`は`/exit`の直前に非durableのcron taskを削除し、Stop hookの`autonomous_exit.py`はバックグラウンドタスクが残る場合に終了要求を取り下げる。
-2つを分けたのは、失う状態の有無が異なるためである。
-セッション限りのcron taskは終了とともに消えるため、削除しても失う状態が無く、確認画面で「Exit and stop tasks」を選ぶのと同じ結果になる。
+このためStop hookは、入力の`background_tasks`が残る場合と`session_crons`が残る場合に、交代と協調の終了を承認しない。
 バックグラウンドタスク（shell、subagent、monitor、workflowなど）は停止すると作業途中の結果を失うため、自動では止めずに作業の終了を確かめてから終了工程をやり直させる。
-cron taskの削除は許可の判定が`allow`の場合だけ行う。
-`$.tool.call`は権限確認のダイアログを経由するため、判定を省くと別の確認画面で同じく止まる。
+セッション限りのcron taskは、交代ではmodがモデルへ、協調の終了ではStopがユーザーへ、旧版の定期再確認のtaskを`CronDelete`で消す手順とともに保留の理由を示す。
+2026年12月5日の定期再確認の撤去までは`turn.complete`が`/exit`の直前に非durableのcron taskを削除していた。
+撤去で`CronList`・`CronDelete`の許可を配布しなくなり、`$.tool.check`が`allow`でも`ask`を返す事例もあったため、modからの削除をやめた。
+ユーザーが作ったtaskを自動で消すと、ユーザーの予約を失うためでもある。
 Python側はファイルの更新時刻が現在の本体プロセスの開始より後か確かめ、moduleなしで再開した場合の古い記録を採用しない。
 Pythonの一時ディレクトリだけを使うと、Function hooks側と異なる位置を指し得るため採らない。
 Function hooksを読み込まないClaude CodeとCodexへのシグナルによる本体停止は、現在の対話CLI本体として安全に一意識別した自身か、自身が起動して停止識別子を保持した対象だけに行う。

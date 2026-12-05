@@ -1,4 +1,3 @@
-import contextlib
 import pathlib
 import subprocess
 from typing import Any
@@ -9,7 +8,6 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import batch as wi_batch
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
-from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._atk.wi.mutations import dependencies as mutation_dependencies
@@ -211,10 +209,7 @@ def test_remove_targets_explicit_and_stored_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    _disable_transition_git(monkeypatch)
     content = "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: awi\n---\n\n本文\n"
     inbox = _fixed_path(notes, "inbox.md")
     processing = _fixed_path(notes, "processing.md")
@@ -264,10 +259,7 @@ def test_set_dependencies_can_clear_dependencies(tmp_path: pathlib.Path, monkeyp
 def test_return_to_inbox_moves_processing_to_inbox(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "entry.md")
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    _disable_transition_git(monkeypatch)
     mutation_transitions.transition_entries(notes, action="start-processing", filenames=["entry.md"], now=_FIXED_DT)
     filenames = mutation_transitions.transition_entries(
         notes,

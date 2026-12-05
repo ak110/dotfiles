@@ -70,25 +70,20 @@ def _published(repo: pathlib.Path, integrated: str | None, public: str | None) -
 
 
 def _wait_receipt_names(reference: str, session: str, current: SessionResolution, root: pathlib.Path) -> frozenset[str]:
-    from agent_toolkit._agents_server import shared_layout, wait_journal  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import wait_journal, wait_legacy  # pylint: disable=import-outside-toplevel
 
-    owner = current.owner_root_session_id
-    parsed = wait_journal.parse_reference(reference)
-    if owner is None or parsed is None:
+    parsed = wait_journal.parse_reference(reference) or wait_legacy.journal_reference(reference, session)
+    if parsed is None:
         return frozenset()
     path, seq = parsed
-    if path.is_symlink() or not path.is_file():
+    if not wait_journal.is_journal_path(path) or path.is_symlink() or not path.is_file():
         return frozenset()
-    wait_root = shared_layout.status_directory(owner) / "wait-results"
-    if path.resolve().parent.parent != wait_root.resolve() or path.stat().st_size > MAX_RECORD_BYTES:
+    if path.stat().st_size > MAX_RECORD_BYTES:
         return frozenset()
     entry = wait_journal.find(path, seq)
     if entry is None or (row := entry["row"]).get("session_id") != session:
         return frozenset()
-    names: set[str] = set()
-    for notice in row.get("notices") or ():
-        if isinstance(notice, dict) and isinstance(body := notice.get("body"), str):
-            names.update(wait_journal.assignment_wis(wait_journal.assignment_notice_body(session, body)))
+    names: set[str] = {name for name in row.get(wait_journal.NOTICE_WIS_KEY) or () if isinstance(name, str)}
     if row.get("status") == "completed" and (receipt := row.get("agent_message_path")):
         body = read_owned_evidence(root, receipt)
         info = current.resume_info or current.handoff_info

@@ -162,6 +162,22 @@ def acquire_with_deadline(
             sleep(poll_interval)
 
 
+def acquire_until(fh: IO, deadline: float, *, target: str = "", poll_interval: float = 0.05) -> None:
+    """`fh`のロックの取得を`deadline`（`time.monotonic`の時刻）まで試み、取れなければ`OSError`を送出する。
+
+    競合が無ければ時刻を読まずに取得する。  pyfltr: allow-comment
+    """
+    try:
+        acquire_lock(fh, blocking=False)
+    except OSError:
+        acquire_with_deadline(
+            lambda: acquire_lock(fh, blocking=False),
+            timeout=max(0.0, deadline - time.monotonic()),
+            poll_interval=poll_interval,
+            target=target,
+        )
+
+
 def _timeout_error(error: OSError, *, target: str, elapsed: float) -> OSError:
     """待機の上限を超えた取得の`OSError`へ、対象と経過時間を加えたものを返す。"""
     context = f"lock target={target or 'unknown'}, elapsed={elapsed:.1f}s"

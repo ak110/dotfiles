@@ -115,11 +115,10 @@ def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(pro
         shared_roots.write_root_alias(owner, owner)
     alias = shared_layout.status_directory(predecessor) / f"root-p{process.pid}.json"
     assert delegation_ownership.move(worker, previous=predecessor, successor=_SESSION, source=(predecessor, "root.json"))
-    journal = wait_journal.journal_path(predecessor, "root.json")
-    body = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{worker}">\n受領WI: {_FIRST}\n</atk-auto>'
-    (seq,) = wait_journal.append(
-        journal,
-        [([f"notice:{worker}:1"], {"session_id": worker, "status": "running", "notices": [{"body": body}]})],
+    journal = wait_journal.journal_path(predecessor)
+    (seq,) = wait_journal.record(
+        predecessor,
+        [([f"notice:{worker}:1"], {"session_id": worker, "status": "running", "notice_wis": [_FIRST]})],
         recipient=_SESSION,
     )
     receipt = wait_journal.reference(journal, seq)

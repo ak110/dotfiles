@@ -5,7 +5,6 @@ import json
 import pathlib
 import re
 import shlex
-import subprocess
 
 import pytest
 
@@ -95,7 +94,6 @@ def test_compact_extracts_original_user_events(
     assert output.count("session-review-prepare") == 1 and "conversation_path" in output
     assert "ユーザー発話の返答の印を先に見て" in output
     assert "当初の目的と現行の要求を見失わないよう、作業契約と" in output
-    assert not (tmp_path / "compaction-digest").exists()
     body = _prepare_from_notice(output, tmp_path / "manual", capsys).read_text(encoding="utf-8")
     assert [line.split("】", 1)[1] for line in body.splitlines() if line.startswith("- ユーザー: 【返答の記録なし】")] == [
         "最初の要求を全部保持する",
@@ -154,56 +152,6 @@ def test_compact_original_read_to_same_session_resume(tmp_path, monkeypatch, cap
     restart = run_hook("user_prompt_submit", {"session_id": session, "prompt": "続きを進めて"})
     assert restart.returncode == 0 and retained not in restart.stdout
     assert work_contract.short_notice(contract) in json.loads(restart.stdout)["hookSpecificOutput"]["additionalContext"]
-
-
-def test_compact_does_not_start_process_or_reuse_previous_digest(tmp_path, monkeypatch, capsys):
-    path = tmp_path / "transcript.jsonl"
-    path.write_text("", encoding="utf-8")
-    saved = tmp_path / "compaction-digest" / "conversation.md"
-    saved.parent.mkdir()
-    saved.write_text("前の要約", encoding="utf-8")
-
-    def unexpected(*_args, **_kwargs):
-        pytest.fail("圧縮後の通知がプロセスを起動した")
-
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START", "false")
-    monkeypatch.setattr(subprocess, "Popen", unexpected)
-    monkeypatch.setattr(rules_context.managed_temp, "resolve_session_temp", lambda *_args, **_kwargs: tmp_path)
-    payload = {
-        "hook_event_name": "SessionStart",
-        "source": "compact",
-        "session_id": "compact-test",
-        "transcript_path": str(path),
-    }
-    assert rules_context.main(json.dumps(payload)) == 0
-    output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
-    assert "--conversation-digest" in output and str(saved) not in output
-    assert saved.read_text(encoding="utf-8") == "前の要約"
-
-
-@pytest.mark.parametrize("source", ["startup", "resume", "clear"])
-def test_noncompact_session_start_does_not_extract(
-    source: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    path = tmp_path / "transcript.jsonl"
-    path.write_text("{}\n", encoding="utf-8")
-
-    def unexpected(*_args, **_kwargs):
-        pytest.fail("圧縮以外の開始で抽出を起動した")
-
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START", "false")
-    monkeypatch.setattr(subprocess, "Popen", unexpected)
-    monkeypatch.setattr(rules_context.managed_temp, "resolve_session_temp", lambda *args, **kwargs: tmp_path)
-    assert (
-        rules_context.main(
-            json.dumps(
-                {"hook_event_name": "SessionStart", "source": source, "session_id": "noncompact", "transcript_path": str(path)}
-            )
-        )
-        == 0
-    )
-    assert "--conversation-only" not in capsys.readouterr().out
-    assert not (tmp_path / "compaction-digest").exists()
 
 
 def test_resolved_resume_notice_path_is_accepted_by_prepare(

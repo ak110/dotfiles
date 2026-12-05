@@ -1,5 +1,5 @@
 ---
-verified-digest: 9ea7fe88a97ef168ab7a60c65bdcc6e4c803a33cfb5a891f06065aa150717cd6
+verified-digest: 60bc22379a7ddb3abeb6f75567cafd63d6425df61f6d49b41f49a766a1b88678
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -13,6 +13,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_agents_server/service_start_requests.py
   - agent-toolkit/agent_toolkit/_agents_server/agents_wait.py
   - agent-toolkit/agent_toolkit/_agents_server/wait_journal.py
+  - agent-toolkit/agent_toolkit/_agents_server/wait_journal_test.py
   - agent-toolkit/agent_toolkit/_agents_server/wait_origins.py
   - agent-toolkit/agent_toolkit/_agents_server/retained_results.py
   - agent-toolkit/agent_toolkit/_agents_server/wait_summary.py
@@ -27,7 +28,8 @@ verifies:
 
 委譲1件と移譲2回までの設計モデルを全列挙する。
 正当な所有者を拒否すると後任が起動せず、同じ前任に後任が複数できると処置が重なる。
-案内の前に結果を失うと処置できず、同じ結果を二度案内すると処置が重なる。
+案内の保証は「失わない（at-least-once）」で、案内の前に結果を失うと処置できない。
+同じ結果の重複は処置を重ねるため、出力の後・記録の前に止まった待機がある順序に限って許し、到達した重複を数えて出力する。
 
 ## 実行
 
@@ -36,12 +38,13 @@ dotfilesの対象worktreeで実行する。
 ```bash
 uv run --frozen pytest -n 0 -s agent-toolkit/agent_toolkit/_agents_server/rotation_receipt_model_test.py
 uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/service_handoff_{lineage,successor}_test.py
-uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/agents_wait_journal_test.py
+uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_wait_journal,wait_journal}_test.py
 ```
 
-モデルの出力には到達状態数と各負の対照の最短反例を含む。
-旧判定による正当な所有者の拒否、受理済み予約の置換、案内済みの項目の再案内（`once`）、記録の欠落による出力消失後の回復不能（`recoverable`）を、それぞれ対応する性質違反として検出する。
-記録の前に原本を消す変更と、原本を所有者別の退避先へ移してから記録する旧設計（退避の後に移譲して待機が止まる順序）は、現在の所有者が読めず記録も無い項目（`stranded`）として検出する。
+モデルの出力には到達状態数、重複した案内の状態数、各負の対照の最短反例を含む。
+旧判定による正当な所有者の拒否、受理済み予約の置換を、それぞれ対応する性質違反として検出する。
+宛先ごとに記録を持つ旧設計（`per-recipient-journal`）と、記録のロックで移譲と確定を直列化しない変更（`unlocked`）は、停止の無い重複（`once-unless-crashed`）として検出する。
+所有を確かめ直さずに前任が出力する変更、出力の前に記録する変更、記録の前に原本を消す変更は、所有者へ案内せず読めもしない結果（`lost`）として検出する。
 
 ## 実装との対応
 
@@ -50,11 +53,19 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/agents_wa
   `ServiceLocalSessionControl._call_local`では、予約時に`operation_lock`の下で現在の所有を確認し、同じ前任に1つの予約を確保する。
   物理起動元と、現在の所有か正当な後続系列を分ける。
 - 結果の読み取り、案内、記録: `agents_wait`は未案内の項目を`retained_results.peek_result`・`notice_inbox.read_notices`で待ち行列に置いたまま読む。
-  本文ファイルを書いてから`wait_journal.append`で宛先ごとの記録へ追記し、出力の後に`retire_result`・`consume_notices`で原本を消す。
-  移譲で引き取った子の未案内の項目は移譲前の経路に残り、後任はその経路を読む。
-  自分の記録か移譲前の経路の記録に鍵（終了回、通知、API再試行）がある原本は、案内せずに消すだけにする。
-- モデルの1手順では移譲確定、予約確定、照会、読み取り、記録と出力、原本の削除、待機の停止、出力の消失、記録からの再取得を別々に進める。
-  モデルの`reading`は読み取った待機の所有者で、移譲の後も前任の待機が記録まで進む順序を含む。
+  本文ファイルを書いてから`wait_journal.locked`で待ち行列のrootの記録をロックし、`wait_origins.may_collect`で所有を確かめ直して出力し、`wait_journal.Writer.flush`で鍵を追記する。
+  ロックの外で`retire_result`・`consume_notices`で原本を消す。
+  移譲で引き取った子の未案内の項目は移譲前の経路に残り、後任はその経路と同じrootの記録を読む。
+  `delegation_ownership.move`は同じ記録のロックの下で所有表を書き換える。
+  記録に鍵（終了回、通知、API再試行）がある原本は、案内せずに消すだけにする。
+  旧版の待機runの退避物（`wait_legacy.unannounced`）は同じ記録のロックと所有の確認で案内し、原本を消す段を持たない。
+  移譲は旧版の後任のために前任の経路の退避先（`wait_legacy.pending_stashes`）を所有表の旧版の列へ足すが、モデルの所有と記録の手順は変えない。
+  旧版の待機の退避と直列にするため、列挙から所有の確定まで前任の待機ロック（`wait_legacy.predecessor_wait_lock`）を持ち、取れなければ確定しない。
+  回収済みの前任の待機の経路は待機側と同じ索引から復元し（`shared_roots.persisted_wait_identity`）、確定できなければ確定しない。
+  この順序はモデルの外で、`delegation_ownership_test.py`の実操作試験が扱う。
+- モデルの1手順では移譲確定、予約確定、照会、読み取り、出力、記録、原本の削除、待機の停止を別々に進める。
+  モデルの`readings`は並行する待機（所有者ごとに1つ）の所有者と確定の段の進みで、移譲の前に読んだ前任の待機と後任の待機が並ぶ順序を含む。
+  出力と記録の間は記録のロックを持つ区間で、移譲と他の待機の確定はその間待つ。
 - モデル中の正当な後続系列は所属が確認済みであることを前提にする。
   実際の系列の確認と旧所有者の拒否は実操作試験で扱う。
 - モデルの成功は宣言した状態の内側の結果であり、実装の全順序・複数の担当・任意回数の移譲や必ず将来に回収できることは保証しない。

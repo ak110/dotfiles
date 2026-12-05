@@ -3,9 +3,6 @@
 
 import pathlib
 
-import pytest
-
-from agent_toolkit._testing.helpers import _read_state
 from agent_toolkit._testing.posttooluse_support import _run
 
 
@@ -57,9 +54,8 @@ class TestAgentsServerProcessLoopLog:
         log_path = xdg_state_home / "agent-toolkit" / "process-wi.log"
         return log_path.read_text(encoding="utf-8") if log_path.exists() else ""
 
-    @pytest.mark.parametrize("observe_tool", ("kill",))
-    def test_terminal_status_logs_start_and_end(self, tmp_path: pathlib.Path, observe_tool: str) -> None:
-        text = self._run_session(tmp_path, model_type="execute", observe_tool=observe_tool)
+    def test_terminal_status_logs_start_and_end(self, tmp_path: pathlib.Path) -> None:
+        text = self._run_session(tmp_path, model_type="execute")
         assert "event=subagent_start" in text
         assert "event=subagent_end" in text
         assert text.count("type=execute") == 2
@@ -82,42 +78,3 @@ class TestAgentsServerProcessLoopLog:
         text = self._run_session(tmp_path, model_type="execute", expected_session_id="process-loop")
         assert "event=subagent_start" in text
         assert "event=subagent_end" in text
-
-
-class TestRemovedRecordsAreAbsent:
-    _REMOVED_KEYS = (
-        "test_executed",
-        "git_log_checked",
-        "amend_pending_status_check",
-        "session_edited_files",
-        "atk_help_observed",
-        "always_loaded_rule_before_sizes",
-        "always_loaded_rule_added_texts",
-    )
-
-    def test_bash_and_edit_do_not_record_removed_state(self, tmp_path: pathlib.Path) -> None:
-        sid = "removed-records"
-        rule = pathlib.Path(__file__).resolve().parents[2] / "skills" / "atk-mode" / "SKILL.md"
-        payloads: list[dict] = [
-            {"session_id": sid, "tool_name": "Bash", "tool_input": {"command": "uv run pytest"}, "tool_response": {}},
-            {"session_id": sid, "tool_name": "Bash", "tool_input": {"command": "git log -3"}, "tool_response": {}},
-            {
-                "session_id": sid,
-                "tool_name": "Bash",
-                "tool_input": {"command": "git commit --amend --no-edit"},
-                "tool_response": {},
-            },
-            {"session_id": sid, "tool_name": "Bash", "tool_input": {"command": "atk wi list --help"}, "tool_response": {}},
-            {
-                "session_id": sid,
-                "tool_name": "Edit",
-                "tool_input": {"file_path": str(rule), "old_string": "a", "new_string": "b"},
-            },
-        ]
-        for payload in payloads:
-            result = _run(payload, state_dir=tmp_path)
-
-            assert result.returncode == 0
-            assert result.stdout == ""
-        state = _read_state(tmp_path, sid)
-        assert not [key for key in self._REMOVED_KEYS if key in state]

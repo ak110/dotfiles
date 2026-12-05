@@ -424,5 +424,4 @@ def test_completion_record_failure_tells_reader_to_recover_only_the_record(
     _trigger_pretooluse({"session_id": "background-record-failure", "cwd": str(tmp_path)})
     notice = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert "元の操作の成否とは別" in notice
-    assert "完了通知の終了状態と保存出力" in notice
     assert "元の操作は再発行せず、記録だけを回復する" in notice

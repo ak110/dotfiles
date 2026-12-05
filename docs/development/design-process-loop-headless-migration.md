@@ -332,7 +332,7 @@ S5（2026年12月5日）で実装した公開と、S4の残りの差分を記す
 通し試験は実プロセスで行う。
 
 - 隔離: managed-tempの下に専用の`XDG_STATE_HOME`、bareのリモートを持つ一時のprivate-notesと対象リポジトリを作り、その状態領域で`atk config repos`に登録する。
-  agents_serverは作業ツリーのコードから同じ`XDG_STATE_HOME`で起動する（`.claude/skills/develop-dotfiles/references/worktree.md`の4）。
+  agents_serverは作業ツリーのコードから同じ`XDG_STATE_HOME`で起動する（`.claude/skills/develop-dotfiles/references/worktree.md`の手順4）。
 - 判断は実エンジンで回す（Claudeの最安候補とCodexの最安候補を1回ずつ）。
 - 確かめるものは`events.jsonl`、`state.json`、`git log`、`atk wi list`、`atk agents list`の実物である。
 

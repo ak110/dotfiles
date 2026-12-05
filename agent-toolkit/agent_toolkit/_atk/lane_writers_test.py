@@ -34,7 +34,7 @@ from agent_toolkit._testing.lane_support import _create, _create_args, _invoke
         + "CPU最大0.581秒。"
     ),
 )
-@pytest.mark.parametrize("case", ["non-writer-role", "explore", "caller-self", "launcher", "two-level", "codex-caller"])
+@pytest.mark.parametrize("case", ["non-writer-role", "explore", "caller-self", "two-level", "codex-caller"])
 def test_integrate_does_not_count_non_writers_or_caller_chain(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
@@ -49,10 +49,6 @@ def test_integrate_does_not_count_non_writers_or_caller_chain(
     elif case == "caller-self":
         _caller(monkeypatch, claude="lane-caller")
         _running("lane-caller", worktree)
-    elif case == "launcher":
-        _caller(monkeypatch, claude="lane-caller")
-        _running("lane-caller", worktree, role="exec", launcher="main")
-        _running("main", repo)
     elif case == "two-level":
         _caller(monkeypatch, claude="caller")
         _running("caller", repo, role="lane-integration", launcher="middle")

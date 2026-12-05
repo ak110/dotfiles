@@ -2,6 +2,7 @@
 
 `atk wi start-processing`はfrontmatterの`lease`へ着手したホスト・会話・期限を書く。
 所有者の活動が期限を延ばし、所有者が消えたか期限が過ぎた項目は`reconcile`が経緯を本文へ残してinboxへ戻す。
+リース欄の無い項目（リース導入前の着手）は戻さず`Result.unleased`で示し、統括かユーザーが判断して戻す。
 `atk wi list`・`atk status --pull`・巡回のスケジューラは同じ`reconcile`を呼び、解放と延長の判定は`judge`だけが行う。
 
 期限は取得から`TTL`で、前回の取得・延長から`RENEW_AFTER`を過ぎた時だけ延長して延長のcommitを抑える。
@@ -31,7 +32,6 @@ from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_front
 from agent_toolkit._atk.wi.layout import iter_entry_paths
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.display_time import format_display_time
-from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._atk.wi.mutations.targets import atomic_write_text
@@ -262,19 +262,8 @@ class Verdict:
 _KEEP = Verdict(Action.KEEP)
 
 
-def judge(
-    lease: Lease | None, *, now: datetime.datetime, observer: Observer, legacy_started: datetime.datetime | None
-) -> Verdict:
-    """1件のprocessingの項目を保つか、延長するか、解放するかを決める。
-
-    リース欄の無い項目はリース導入前の着手である。所有者を確かめられないため、着手のcommitの時刻を取得時刻として扱い、
-    その時刻から`TTL`が過ぎたか時刻を確かめられなければ解放する。延長する主体はいないため、導入から`TTL`以内に全て解放される。
-    pyfltr: allow-comment
-    """
-    if lease is None:
-        if legacy_started is None or now - legacy_started >= TTL:
-            return Verdict(Action.RELEASE, "リース導入前の着手で、着手から6時間を過ぎたか着手の時刻を確かめられない")
-        return _KEEP
+def judge(lease: Lease, *, now: datetime.datetime, observer: Observer) -> Verdict:
+    """リースを持つ1件のprocessingの項目を保つか、延長するか、解放するかを決める。  pyfltr: allow-comment"""
     local = lease.host == observer.host
     tracked = local and lease.delegated and lease.session is not None
     state = observer.resolve(lease.session) if tracked and lease.session is not None else None
@@ -295,14 +284,29 @@ def judge(
 class Change:
     path: pathlib.Path
     verdict: Verdict
-    lease: Lease | None
+    lease: Lease
     raw: object
+
+
+@dataclasses.dataclass(frozen=True)
+class Unleased:
+    """リース欄の無いprocessingの項目（リース導入前の着手）と、着手と最終更新のcommitの時刻。
+
+    旧版の担当は着手の会話もホストも記録せず、private-notesのcommitも全ホストで同じ作者になる。
+    旧版はリースを照合せずに確定できるため、まだ処理中なら戻して別の担当が着手し直すと二重に処理する。
+    稼働を判定できる記録が無いため自動では戻さない。  pyfltr: allow-comment
+    """
+
+    name: str
+    started: datetime.datetime | None
+    updated: datetime.datetime | None
 
 
 @dataclasses.dataclass(frozen=True)
 class Result:
     released: tuple[tuple[str, str], ...] = ()
     renewed: tuple[str, ...] = ()
+    unleased: tuple[Unleased, ...] = ()
 
 
 def _processing(private_notes: pathlib.Path) -> Iterable[tuple[pathlib.Path, dict[str, object]]]:
@@ -318,18 +322,14 @@ def _processing(private_notes: pathlib.Path) -> Iterable[tuple[pathlib.Path, dic
             yield path, parsed[0]
 
 
-def _legacy_start_times(private_notes: pathlib.Path) -> dict[str, datetime.datetime]:
+def _commit_times(
+    private_notes: pathlib.Path, paths: list[pathlib.Path]
+) -> dict[str, tuple[datetime.datetime | None, datetime.datetime]]:
+    """項目ごとに、最後の着手のcommitと最後のcommitの時刻を返す。  pyfltr: allow-comment"""
+    relative = [path.relative_to(private_notes).as_posix() for path in paths]
+    names = {path.name for path in paths}
     result = _git_command.run(
-        [
-            "log",
-            f"--max-count={_LEGACY_LOG_LIMIT}",
-            "--grep=^chore: start processing ",
-            "--format=%x1e%ct",
-            "--name-only",
-            "-z",
-            "HEAD",
-            "--",
-        ],
+        ["log", f"--max-count={_LEGACY_LOG_LIMIT}", "--format=%x1e%ct%x00%s", "--name-only", "-z", "HEAD", "--", *relative],
         cwd=private_notes,
         capture_output=True,
         text=True,
@@ -338,17 +338,30 @@ def _legacy_start_times(private_notes: pathlib.Path) -> dict[str, datetime.datet
     )
     if result.returncode:
         return {}
-    times: dict[str, datetime.datetime] = {}
+    times: dict[str, tuple[datetime.datetime | None, datetime.datetime]] = {}
     for block in result.stdout.split("\x1e")[1:]:
-        raw_time, _, names = block.partition("\0")
+        raw_time, _, rest = block.partition("\0")
+        subject, _, files = rest.partition("\n")
         if not raw_time.strip().isdecimal():
             continue
         stamp = datetime.datetime.fromtimestamp(int(raw_time.strip()), datetime.UTC)
-        for raw in names.strip("\n\0").split("\0"):
+        for raw in files.strip("\n\0").split("\0"):
             name = pathlib.PurePosixPath(raw).name
-            if DATED_NAME.fullmatch(name):
-                times[name] = max(stamp, times.get(name, stamp))
+            if name not in names:
+                continue
+            started, updated = times.get(name, (None, stamp))
+            if started is None and subject.startswith("chore: start processing "):
+                started = stamp
+            times[name] = (started, updated)
     return times
+
+
+def unleased(private_notes: pathlib.Path) -> tuple[Unleased, ...]:
+    paths = sorted(path for path, data in _processing(private_notes) if Lease.parse(data.get(KEY)) is None)
+    if not paths:
+        return ()
+    times = _commit_times(private_notes, paths)
+    return tuple(Unleased(path.name, *times.get(path.name, (None, None))) for path in paths)
 
 
 def _uncommitted(private_notes: pathlib.Path, paths: list[pathlib.Path]) -> set[str]:
@@ -370,12 +383,13 @@ def plan(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Obser
     entries = list(_processing(private_notes))
     edited = _uncommitted(private_notes, [path for path, _ in entries])
     entries = [(path, data) for path, data in entries if path.name not in edited]
-    legacy = _legacy_start_times(private_notes) if any(KEY not in data for _, data in entries) else {}
     changes = []
     for path, data in entries:
         raw = data.get(KEY)
         lease = Lease.parse(raw)
-        verdict = judge(lease, now=now, observer=observer, legacy_started=legacy.get(path.name))
+        if lease is None:
+            continue
+        verdict = judge(lease, now=now, observer=observer)
         if verdict.action is not Action.KEEP:
             changes.append(Change(path, verdict, lease, raw))
     return changes
@@ -384,17 +398,14 @@ def plan(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Obser
 def _trace(change: Change, data: Mapping[str, object], now: datetime.datetime) -> str:
     lease = change.lease
     parts = [f"{format_display_time(now)}: {change.verdict.reason}ため、processingからinboxへ戻した。"]
-    if lease is None:
-        parts.append("リース欄なし。")
-    else:
-        role = "巡回の委譲先" if lease.process_loop and lease.delegated else "巡回" if lease.process_loop else "会話"
-        parts.append(
-            f"着手: {format_display_time(lease.acquired)}、ホスト{lease.host}、{role}{lease.session or '（会話ID不明）'}。"
-        )
-        if lease.session is not None and lease.host == host_name():
-            area = managed_temp.find_session_temp(lease.session)
-            if area is not None:
-                parts.append(f"再開記録の候補: {area}。")
+    role = "巡回の委譲先" if lease.process_loop and lease.delegated else "巡回" if lease.process_loop else "会話"
+    parts.append(
+        f"着手: {format_display_time(lease.acquired)}、ホスト{lease.host}、{role}{lease.session or '（会話ID不明）'}。"
+    )
+    if lease.session is not None and lease.host == host_name():
+        area = managed_temp.find_session_temp(lease.session)
+        if area is not None:
+            parts.append(f"再開記録の候補: {area}。")
     branch = data.get("merge_branch")
     if isinstance(branch, str) and branch:
         parts.append(f"作業ブランチ: {branch}。")
@@ -414,7 +425,6 @@ def _apply(change: Change, now: datetime.datetime) -> None:
     assert parsed is not None
     data, body = parsed
     if change.verdict.action is Action.RENEW:
-        assert change.lease is not None
         stamp = now.astimezone(datetime.UTC).replace(microsecond=0)
         data[KEY] = dataclasses.replace(change.lease, expires=stamp + TTL).to_frontmatter()
     else:
@@ -470,13 +480,15 @@ def reconcile(
     observer: Observer,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
 ) -> Result | None:
-    """期限切れと所有者の消えたリースを解放し、所有者のリースを延長する。
+    """期限切れと所有者の消えたリースを解放し、所有者のリースを延長する。リース欄の無い項目は戻さずに`unleased`で返す。
 
     呼出元の読取を止めないよう、同期や競合の失敗は警告して`None`を返す。次の呼出が同じ判定をやり直す。
     pyfltr: allow-comment
     """
     try:
-        result = _reconcile(private_notes, now=now, observer=observer, storage=storage)
+        result = dataclasses.replace(
+            _reconcile(private_notes, now=now, observer=observer, storage=storage), unleased=unleased(private_notes)
+        )
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         _outcome.report_warning(
             f"processingのリースを確かめられなかった（{type(error).__name__}: {error}）",
@@ -490,3 +502,19 @@ def reconcile(
             next_action=f"経緯は各項目の`## {RELEASE_HEADING}`にある。作業を続ける場合は`atk wi start-processing`で着手し直す",
         )
     return result
+
+
+def unleased_guidance(items: Iterable[Unleased]) -> tuple[str, str] | None:
+    """リース欄の無い項目を示す文と、判断と戻し方を示す次の操作を返す。項目が無ければ`None`。  pyfltr: allow-comment"""
+
+    def stamp(value: datetime.datetime | None) -> str:
+        return format_display_time(value) if value is not None else "不明"
+
+    listed = [f"{item.name}（着手 {stamp(item.started)}、最終更新 {stamp(item.updated)}）" for item in items]
+    if not listed:
+        return None
+    return (
+        f"リース導入前に着手したprocessingの項目が{len(listed)}件ある: {'、'.join(listed)}",
+        "旧版の担当がまだ処理中なら戻すと二重に処理するため、自動では戻さない。"
+        "着手したホストと会話で処理が止まったと確かめた項目だけ`atk wi return-to-inbox <名前>`で戻す",
+    )

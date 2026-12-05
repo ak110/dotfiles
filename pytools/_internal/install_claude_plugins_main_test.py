@@ -14,11 +14,11 @@ import pytest
 from pytools import post_apply
 from pytools._internal import claude_common as _claude_common
 from pytools._internal import claude_marketplace as _claude_marketplace
-from pytools._internal import claude_plugin_references as _claude_plugin_references
 from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
 from pytools._internal import post_apply_outcome
 
+from ._test_helpers import _disable_auto_managed_plugins as _disable_auto_managed_plugins  # pylint: disable=useless-import-alias
 from ._test_helpers import _fake_target_info as _fake_target_info  # pylint: disable=useless-import-alias
 from ._test_helpers import _fake_which_present as _fake_which_present  # pylint: disable=useless-import-alias
 from ._test_helpers import (
@@ -30,14 +30,7 @@ from ._test_helpers import (
     make_installed_two_plugin_fake,
     plugin_management_response,
 )
-
-
-@pytest.fixture(autouse=True)
-def _isolate_plugin_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_install_claude_plugins.external_web_guidance, "run", lambda _host: False)
-    monkeypatch.setattr(_install_claude_plugins.external_pstack, "run", lambda: False)
-    monkeypatch.setattr(_install_claude_plugins, "_remove_unused_plugins", lambda: False)
-    monkeypatch.setattr(_claude_plugin_references, "scan", lambda: ())
+from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup  # pylint: disable=useless-import-alias
 
 
 class TestPrerequisites:
@@ -101,19 +94,6 @@ def _disable_file_reads(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path)
     monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", settings)
     monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # pylint: disable=protected-access  # 引数注入では到達不能（グローバル状態の差し替え）
     monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
-
-
-@pytest.fixture(name="disable_auto_managed_plugins")
-def _disable_auto_managed_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
-    """自動 disable 実行と推奨コマンド算出を no-op に差し替える。
-
-    既存テストは ak110-dotfiles marketplace のプラグインだけを対象にしているため、
-    外部 marketplace を参照する自動 disable と推奨コマンド算出は専用テストへ委ねる。
-    ``_auto_disable_plugins`` / ``compute_recommended_commands`` の振る舞いは
-    ``install_claude_plugins_auto_manage_test.py`` で単体検証している。
-    """
-    monkeypatch.setattr(_install_claude_plugins, "_auto_disable_plugins", lambda _raw, _enabled: (0, 0))
-    monkeypatch.setattr(_install_claude_plugins, "compute_recommended_commands", lambda _raw, _enabled: [])
 
 
 @pytest.mark.usefixtures("fake_which_present", "fake_target_info", "disable_file_reads", "disable_auto_managed_plugins")
@@ -271,11 +251,8 @@ class TestRunFlow:
         assert _install_claude_plugins.run().changed is True
         assert any(command_matches(c, ["claude", "plugin", "marketplace", "update"]) for c in calls)
         update_calls = [c for c in calls if command_matches(c, ["claude", "plugin", "update"])]
-        assert any("agent-toolkit@ak110-dotfiles" in c for c in update_calls)
-
-        assert any("--scope=user" in c for c in update_calls)
-
-        assert not any("sample-plugin@ak110-dotfiles" in c for c in update_calls)
+        assert len(update_calls) == 1
+        assert command_matches(update_calls[0], ["claude", "plugin", "update", "agent-toolkit@ak110-dotfiles", "--scope=user"])
 
         refresh_index = next(
             i for i, c in enumerate(calls) if command_matches(c, ["claude", "plugin", "marketplace", "update"])
@@ -290,41 +267,8 @@ class TestRunFlow:
         monkeypatch.setattr(_common, "run_subprocess", fake_run)
 
         assert _install_claude_plugins.run().changed is True
-        # add が呼ばれ、かつ marketplace.json 由来の全プラグインに対し install が呼ばれていること
         assert any(command_matches(c, ["claude", "plugin", "marketplace", "add"]) for c in calls)
-        install_calls = [c for c in calls if command_matches(c, ["claude", "plugin", "install"])]
-        assert any("agent-toolkit@ak110-dotfiles" in c for c in install_calls)
-        assert any("sample-plugin@ak110-dotfiles" in c for c in install_calls)
-
-        for ic in install_calls:
-            assert "--scope=user" in ic
-
-    def test_marketplace_already_registered_skips_add(self, monkeypatch: pytest.MonkeyPatch):
-        calls: list[list[str]] = []
-
-        def fake_run(cmd, **_kwargs):  # noqa: ANN001
-            calls.append(cmd)
-            if command_matches(cmd, ["claude", "plugin", "list"]):
-                return _FakeResult(returncode=0, stdout="[]")
-            if command_matches(cmd, ["claude", "plugin", "marketplace", "list"]):
-                # MARKETPLACE_NAME が含まれる形で返す
-                return _FakeResult(
-                    returncode=0,
-                    stdout=json.dumps([{"name": _claude_common.MARKETPLACE_NAME}], ensure_ascii=False),
-                )
-            if command_matches(cmd, ["claude", "plugin", "install"]):
-                return _FakeResult(returncode=0)
-            return _FakeResult(returncode=1)
-
-        monkeypatch.setattr(_common, "run_subprocess", fake_run)
-
-        assert _install_claude_plugins.run().changed is True
-
-        assert [c for c in calls if command_matches(c, ["claude", "plugin", "marketplace", "add"])] == []
-
-        install_calls = [c for c in calls if command_matches(c, ["claude", "plugin", "install"])]
-        assert any("agent-toolkit@ak110-dotfiles" in c for c in install_calls)
-        assert any("sample-plugin@ak110-dotfiles" in c for c in install_calls)
+        assert_scope_user_install_calls(calls)
 
     def test_mixed_installed_and_missing(self, monkeypatch: pytest.MonkeyPatch):
         calls: list[list[str]] = []
@@ -359,6 +303,7 @@ class TestRunFlow:
         assert any("sample-plugin@ak110-dotfiles" in c for c in install_calls)
 
         assert [c for c in calls if command_matches(c, ["claude", "plugin", "update"])] == []
+        assert [c for c in calls if command_matches(c, ["claude", "plugin", "marketplace", "add"])] == []
 
     def test_empty_target_versions_skips(self, monkeypatch: pytest.MonkeyPatch):
         """marketplace.json に対象 plugin が無ければ claude コマンドを一切呼ばずにスキップする。"""

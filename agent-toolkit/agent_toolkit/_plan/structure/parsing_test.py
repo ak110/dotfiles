@@ -8,11 +8,9 @@ from agent_toolkit._plan.structure import materials as plan_materials
 from agent_toolkit._plan.structure import sections as plan_sections
 from agent_toolkit._testing import plan_fixture as _plan_fixture
 from agent_toolkit._testing.plan_structure_support import (
-    _BUG_FILE_CONTENT,
     _HUMAN_DETAIL_CONTENT,
     _HUMAN_MAIN_CONTENT,
     _HUMAN_PARTIAL_ROW,
-    _LEGACY_BUG_FILE_CONTENT,
     _VALID_CONTENT,
     _VALID_DETAIL_CONTENT,
     _VALID_MAIN_CONTENT,
@@ -100,18 +98,6 @@ def test_human_readable_main_rejects_internal_identifiers(mutation: str, expecte
         )
     errors = plan_sections.check_plan_main_structure(content)[1]
     assert any(expected in error for error in errors), errors
-
-
-def test_bug_file_structure_rejects_record_line_without_text() -> None:
-    content = _BUG_FILE_CONTENT.replace(_plan_fixture.cause_record_line("対策"), "- **対策**: ")
-    errors = plan_sections.check_bug_file_structure(content)
-    content_of_action = _plan_format.CAUSE_RECORD_REQUIRED_LABELS["対策"]
-    assert errors == [f"`### {_plan_fixture.BUG_UNIT_H3}`: `対策:`の行に本文が無い（同じ行に書く内容: {content_of_action}）"]
-
-
-def test_bug_file_structure_accepts_legacy_standalone_table() -> None:
-    """原因分析表を持たない旧調査表を読み取り互換で受理する。"""
-    assert not plan_sections.check_bug_file_structure(_LEGACY_BUG_FILE_CONTENT)
 
 
 def test_optional_exclusion_section_may_be_absent() -> None:

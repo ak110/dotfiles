@@ -17,6 +17,7 @@ from typing import Any
 from agent_toolkit._atk import config_repositories
 from agent_toolkit._atk.wi import process_loop_release
 from agent_toolkit._common import display_time, process_tree
+from agent_toolkit._git import release_content as _release_content
 
 INSPECTION_INTERVAL_SECONDS = 1800
 _WI_LINE = re.compile(r"^WI:\s*(\S+)", re.MULTILINE)
@@ -70,7 +71,7 @@ class RepositoryObservation:
     oldest_unpublished: str | None = None
     oldest_unpublished_at: float | None = None
     unreleased_at: float | None = None
-    """既定ブランチと異なる系統ブランチの、既定ブランチへ未反映のcommit（mergeを除く）の最古の時刻。  pyfltr: allow-comment"""
+    """系統ブランチに既定ブランチへ未反映の内容がある時の、未反映のcommitの最古の時刻。  pyfltr: allow-comment"""
     unreleased_urgent: tuple[str, ...] = ()
     """既定ブランチへ未反映のcommitが記す、優先区分がurgentのWI。  pyfltr: allow-comment"""
     unpublished_urgent: tuple[str, ...] = ()
@@ -90,6 +91,8 @@ class Context:
     """未通知の新着の、通知の識別子（`<種類>:<ファイル名>`）と本文の1行。  pyfltr: allow-comment"""
     merges: tuple[tuple[str, str], ...] = ()
     """取り込み前のマージ用AWIの（ファイル名、対象）。開始時の集合に含まれていても毎回示す。  pyfltr: allow-comment"""
+    unleased: tuple[str, ...] = ()
+    """リース導入前に着手したprocessingの項目のファイル名。自動では戻さないため統括に判断を求める。  pyfltr: allow-comment"""
 
 
 def _elapsed(seconds: float) -> str:
@@ -197,6 +200,18 @@ def evaluate(now: float, context: Context) -> list[Item]:
         )
         for name, target in context.merges
     )
+    if context.unleased:
+        names = "、".join(context.unleased)
+        items.append(
+            Item(
+                f"unleased_processing:{hashlib.sha256(names.encode()).hexdigest()[:16]}",
+                "unleased_processing",
+                "",
+                f"リース導入前に着手したprocessingの項目: {names}。旧版の担当がまだ処理中なら戻すと二重に処理するため、"
+                "自動では戻さない。担当の一覧と`atk wi show`の経緯で処理が止まったと確かめた項目だけ"
+                "`atk wi return-to-inbox <名前>`で戻す。判断できなければユーザーへ確認する",
+            )
+        )
     return items
 
 
@@ -305,16 +320,15 @@ def observe_repository(repo: Any, checkout: IntegrationCheckout | None = None) -
             if oldest is None:
                 stamp = run_git(repo.worktree, "log", "-1", "--format=%ct", released)
                 oldest = (released, float(stamp)) if stamp else None
-    if default and default != upstream:
-        # リリースを開発branchへ戻すmergeは公開済みの内容だけを運ぶため、未反映に数えない。  pyfltr: allow-comment
-        unreleased = run_git(
-            repo.worktree, "log", "--reverse", "--no-merges", "--format=%ct%x00%B%x1e", f"{default}..{upstream_head}"
-        )
-        records = [record.strip("\n").split("\x00", 1) for record in (unreleased or "").split("\x1e")]
-        stamps = [fields for fields in records if len(fields) == 2]
-        if stamps:
-            unreleased_at = float(stamps[0][0])
-            unreleased_wis = {name for _, body in stamps for name in _WI_LINE.findall(body)}
+    if default and default != upstream and _release_content.unreleased(repo.worktree, default, upstream_head):
+        unreleased = run_git(repo.worktree, "log", "--reverse", "--format=%P%x00%ct%x00%B%x1e", f"{default}..{upstream_head}")
+        records = [record.strip("\n").split("\x00", 2) for record in (unreleased or "").split("\x1e")]
+        commits = [(" " in fields[0], float(fields[1]), fields[2]) for fields in records if len(fields) == 3]
+        # 最古の時刻は内容を足したcommitを優先し、解消だけが未反映ならmergeの時刻を使う。  pyfltr: allow-comment
+        stamped = [stamp for merge, stamp, _ in commits if not merge] or [stamp for _, stamp, _ in commits]
+        if stamped:
+            unreleased_at = stamped[0]
+            unreleased_wis = {name for _, _, body in commits for name in _WI_LINE.findall(body)}
     return RepositoryObservation(
         repo.key,
         len(names),

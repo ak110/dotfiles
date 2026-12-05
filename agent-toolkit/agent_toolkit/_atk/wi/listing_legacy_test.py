@@ -3,7 +3,6 @@
 import datetime
 import pathlib
 import subprocess
-import typing
 
 import pytest
 
@@ -15,6 +14,11 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.wi_entry_files import HELD_LEASE
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
 from agent_toolkit.atk_test import _GitCall, _make_subprocess_fake, _setup_notes, _write_awi_file
+
+
+@pytest.fixture(autouse=True)
+def _git_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
 
 class TestLegacyReservationMigration:
@@ -111,35 +115,6 @@ class TestLegacyReservationMigration:
         ]
         assert len(migration_commits) == 1
 
-    def test_migration_skips_yaml_parsing_without_reservation_keys(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-    ) -> None:
-        """予約・付随項目のキーを持つ項目が無ければYAMLを解析せずに終え、値や本文の同じ語では解析へ進まない。
-
-        同期のたびに全件を解析すると、`repo_lock`を保持する時間が件数に比例して伸びるためである。
-        """
-        notes = _setup_notes(tmp_path)
-        for filename, text in (
-            (
-                "20261001-000000-001.md",
-                "---\nstate: inbox\ntype: uwi\nscope: feedback-reservation-public-contract\n---\n\n本文\n",
-            ),
-            ("20261001-000000-002.md", "---\nstate: processing\ntype: awi\n---\n\nreservation: 本文中の記述\n"),
-        ):
-            path = entry_path(notes, filename)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
-
-        def fail_parse(_text: str) -> None:
-            raise AssertionError("予約キーの無い項目を解析した")
-
-        def fail_commit(_root: pathlib.Path, _message: str, _paths: typing.Iterable[str], /) -> None:
-            raise AssertionError("移行対象の無い状態でcommitした")
-
-        monkeypatch.setattr(legacy_module, "parse_frontmatter", fail_parse)
-
-        assert legacy_module.migrate_legacy_reservations(notes, assert_lock_fn=lambda _path: None, commit_fn=fail_commit) == 0
-
     def test_conflicting_inbox_entry_stops_migration_with_manual_steps(self, tmp_path: pathlib.Path) -> None:
         notes = _setup_notes(tmp_path, legacy_layout=True)
         main = self._write_legacy_main(notes, reservation="broken", legacy_layout=True)
@@ -156,7 +131,6 @@ class TestLegacyReservationMigration:
 
     def test_invalid_reservation_keeps_unrelated_dependency(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
         notes = _setup_notes(tmp_path)
@@ -165,7 +139,6 @@ class TestLegacyReservationMigration:
             reservation="{companion_dependency_added: 'true', companion_dependency_filename: normal.md}",
         )
         self._write_companion(notes)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "list", "--pull"], home=tmp_path)
@@ -178,7 +151,6 @@ class TestLegacyReservationMigration:
 
     def test_orphan_companion_and_only_its_dependencies_are_removed(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
         notes = _setup_notes(tmp_path)
@@ -191,7 +163,6 @@ class TestLegacyReservationMigration:
             ),
             encoding="utf-8",
         )
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "list", "--pull"], home=tmp_path)
@@ -299,9 +270,10 @@ class TestLegacyReservationMigration:
 
 
 class TestListPlanImplementationClassification:
-    def test_missing_schedule_metadata_is_labeled_plan_implementation(
+    @pytest.mark.parametrize("suffix", ["", "\n本文変更\n"], ids=["missing-schedule", "stale-schedule"])
+    def test_schedule_metadata_missing_or_stale_is_labeled_plan_implementation(
         self,
-        monkeypatch: pytest.MonkeyPatch,
+        suffix: str,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
@@ -309,10 +281,9 @@ class TestListPlanImplementationClassification:
         plan = tmp_path / "plan.md"
         path = _write_awi_file(notes, "plan.md", target_repo="github.com/example/repo", body="本文")
         path.write_text(
-            path.read_text(encoding="utf-8").replace("type: awi\n", f"type: awi\nplan_file: {plan}\n"),
+            path.read_text(encoding="utf-8").replace("type: awi\n", f"type: awi\nplan_file: {plan}\n") + suffix,
             encoding="utf-8",
         )
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "list"], home=tmp_path)
@@ -324,7 +295,6 @@ class TestListPlanImplementationClassification:
 
     def test_missing_dependency_displays_repair_reason(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
@@ -334,34 +304,9 @@ class TestListPlanImplementationClassification:
             path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\ndepends_on: [missing.md]\n"),
             encoding="utf-8",
         )
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "list", "--target-repo", "github.com/example/repo"], home=tmp_path)
 
         assert exc_info.value.code == 0
         assert "blocked_reason=missing-dependency" in capsys.readouterr().out
-
-    def test_stale_schedule_metadata_is_labeled_plan_implementation(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        plan = tmp_path / "plan.md"
-        path = _write_awi_file(notes, "plan.md", target_repo="github.com/example/repo", body="本文")
-        text = path.read_text(encoding="utf-8").replace(
-            "type: awi\n",
-            f"type: awi\nplan_file: {plan}\n",
-        )
-        path.write_text(text + "\n本文変更\n", encoding="utf-8")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        output = capsys.readouterr().out
-        assert "[inbox/plan/ready]" in output
-        assert "unclassified" not in output

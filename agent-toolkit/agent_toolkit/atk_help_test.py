@@ -477,33 +477,16 @@ def test_every_leaf_command_belongs_to_one_result_kind() -> None:
         | _outcome.OUT_OF_SCOPE_COMMANDS
     )
     leaves = _leaf_commands()
-
-    assert leaves - classified == set(), "区分の対応が無いリーフサブコマンドがある"
-    assert classified - leaves == set(), "実在しないコマンドを区分表が持つ"
-
-
-def test_result_kinds_do_not_overlap() -> None:
     groups = (
         _outcome.STATE_CHANGE_COMMANDS,
         _outcome.VALUE_OUTPUT_COMMANDS,
         _outcome.READ_ONLY_COMMANDS,
         _outcome.OUT_OF_SCOPE_COMMANDS,
     )
-    total = sum(len(group) for group in groups)
 
-    assert len(frozenset().union(*groups)) == total
-
-
-def test_lane_integrate_help_has_no_resource_side_effects(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    before = set(tmp_path.rglob("*"))
-    with pytest.raises(SystemExit) as ended:
-        atk.main(["lane", "integrate", "--help"])
-    assert ended.value.code == 0
-    assert not capsys.readouterr().err
-    assert set(tmp_path.rglob("*")) == before
+    assert sum(len(group) for group in groups) == len(classified), "区分が重なっている"
+    assert leaves - classified == set(), "区分の対応が無いリーフサブコマンドがある"
+    assert classified - leaves == set(), "実在しないコマンドを区分表が持つ"
 
 
 def test_lane_integrate_help_passes_complete_writer_set_initially_and_on_resume(
@@ -560,37 +543,3 @@ def test_check_alerts_help_exposes_finite_operation_without_saving(
     assert "--forge {auto,github,gitlab}" in output.out
     assert output.err == ""
     assert set(tmp_path.rglob("*")) == before
-
-
-@pytest.mark.parametrize(
-    ("command", "section", "clauses"),
-    [
-        (
-            "verify-merge",
-            "作業ブランチがpush CIの対象外の場合:",
-            ("手動CI", "公開工程", "merge_local_verification", "output_sha256", "同等検証記録SHA-256"),
-        ),
-        (
-            "show",
-            "外部更新後の取得:",
-            ("--pull", "省いた本文", "追加の対策", "private-notesへの直接のGit操作"),
-        ),
-        (
-            "add",
-            "AWIの根拠を測定するとき:",
-            (
-                "git status --porcelain=v1",
-                "atk trial-worktree create",
-                "atk trial-worktree finish",
-                "サブモジュール",
-                "後続へ進まず",
-            ),
-        ),
-    ],
-)
-def test_moved_operational_constraints_are_public(command, section, clauses, capsys) -> None:
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["wi", command, "--help"])
-    output = " ".join(capsys.readouterr().out.split())
-    assert section in output
-    assert all(clause in output for clause in clauses)

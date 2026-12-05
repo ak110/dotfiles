@@ -23,9 +23,9 @@ host-codexスキルの「agents_serverの起動」で`started`の`session_id`を
 | --- | --- | --- |
 | 自分が`agents_server`で起動した子と、`transfer_ownership`で所有を引き取った子 | `atk agents wait` | 終了行の`session_id`と`agent_message_path`の本文 |
 | `handoff_from`で一時操作を引き継いだ子 | MCPの`collect_handoff`。初回は `collection_seq=1`、応答欠落・通知も結果もない `running` は同じ番号 | 通知・終了結果の受領後は次の番号。`expired` は対象なしまたは保持期限切れ |
-| ホストの`Agent`ツールのサブエージェント | ホストの完了通知と委譲一覧 | 完了通知か戻り値と、依頼文で指定した成果物 |
+| ホストの`Agent`ツールのサブエージェント | ホストの完了通知と委譲一覧。Claude Codeで他に期限で返る待機が無ければ`atk wait-background`も起動する | 完了通知か戻り値と、依頼文で指定した成果物 |
 | Codexの組み込み委譲のthread | `wait_agent`と`list_agents` | `wait_agent`の終了通知と照会した状態 |
-| ホストのバックグラウンドタスク | ホストのバックグラウンド実行と完了通知 | 実行識別子の終了状態と、出力ファイルの終了状態行 |
+| ホストのバックグラウンドタスク | ホストのバックグラウンド実行と完了通知。Claude Codeで他に期限で返る待機が無ければ、出力ファイルを渡した`atk wait-background`も起動する | 実行識別子の終了状態と、出力ファイルの終了状態行 |
 | Codexの`functions.exec`のcell ID、`exec_command`のsession ID | `functions.wait`、`write_stdin` | 同じターンで回収した出力と終了コード |
 | 外部サービスの状態変化 | `agent-toolkit:delegate/references/delegation-wait-monitoring.md`「外部サービスの状態変化を待つ場合」 | 終了条件が成立したコマンドの結果 |
 | ユーザーの回答 | バックグラウンドで起動した`atk wi wait --uwi <正式名> --timeout <秒>` | 終了0で対象のUWIの回答を検知。時間切れの3では再発行する |

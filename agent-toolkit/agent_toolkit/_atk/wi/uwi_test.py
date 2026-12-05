@@ -1,6 +1,5 @@
 # pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 
-import contextlib
 import pathlib
 import subprocess
 from typing import Any
@@ -9,11 +8,11 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
-from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
+from agent_toolkit._testing.wi_sync_stub import disable_git_sync
 from agent_toolkit._testing.wi_uwi_support import _body_file_args, _invoke_uwi_add, _make_uwi_add_fake
 from agent_toolkit._testing.wi_uwi_support import _clear_agent_environment as _clear_agent_environment
 from agent_toolkit.atk_test import _FIXED_DT, _FIXED_TIMESTAMP, _setup_notes, _write_uwi_file
@@ -21,9 +20,7 @@ from agent_toolkit.atk_test import _FIXED_DT, _FIXED_TIMESTAMP, _setup_notes, _w
 
 def test_flat_uwi_operations_are_public(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = tmp_path / "private-notes"
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
     generated = add_module.add_entries(
         notes,
         messages=[f"## 質問\n\nこの方針を採用しますか？\n\n## 回答\n\n{uwi_module.ANSWER_MARKER}\n"],
@@ -407,61 +404,6 @@ class TestUwiAddEditorBeforePull:
 
         assert _invoke_uwi_add(tmp_path, str(myrepo), "--question-type", "choice", body="q").code == 2
         assert not any(c[:2] in (["git", "fetch"], ["git", "merge"], ["git", "rebase"]) for c in git_cmds)
-
-
-class TestUwiAddRepoPathOverrideCli:
-    """`atk wi add --type=uwi`（旧`mq add`）でREPO_PATH位置引数を廃止したことに伴うCLI事前変換層の検証。"""
-
-    def test_repo_path_omitted_resolves_from_cwd(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-    ) -> None:
-        """REPO_PATH省略時、対象リポジトリはカレントディレクトリのgit worktreeから解決される。"""
-        notes = _setup_notes(tmp_path)
-        cwd_repo = tmp_path / "cwdrepo"
-        cwd_repo.mkdir()
-
-        def fake_run(cmd: list[str], *_a: object, **kw: object) -> subprocess.CompletedProcess[Any]:
-            empty: Any = "" if kw.get("text") else b""
-            if cmd == ["git", "rev-parse", "--show-toplevel"]:
-                stdout: Any = f"{cwd_repo}\n" if kw.get("text") else f"{cwd_repo}\n".encode()
-                return subprocess.CompletedProcess(cmd, returncode=0, stdout=stdout, stderr=empty)
-            if cmd == ["git", "-C", str(cwd_repo), "rev-parse", "--is-inside-work-tree"]:
-                return subprocess.CompletedProcess(cmd, returncode=0, stdout="true\n", stderr="")
-            if cmd == ["git", "-C", str(cwd_repo), "remote", "get-url", "origin"]:
-                stdout = (
-                    "https://github.com/example/cwdrepo.git\n"
-                    if kw.get("text")
-                    else b"https://github.com/example/cwdrepo.git\n"
-                )
-                return subprocess.CompletedProcess(cmd, returncode=0, stdout=stdout, stderr=empty)
-            if cmd == ["git", "-C", str(cwd_repo), "rev-parse", "--verify", "HEAD^{commit}"]:
-                stdout = f"{_FIXED_HEAD_COMMIT}\n" if kw.get("text") else f"{_FIXED_HEAD_COMMIT}\n".encode()
-                return subprocess.CompletedProcess(cmd, returncode=0, stdout=stdout, stderr=empty)
-            return subprocess.CompletedProcess(cmd, returncode=0, stdout=empty, stderr=empty)
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-
-        assert _invoke_uwi_add(tmp_path, body="この対応でよいか").code == 0
-        content = next(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")).read_text(encoding="utf-8")
-        assert "target_repo: github.com/example/cwdrepo" in content
-
-    def test_directory_followed_by_message_uses_compat_path(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-    ) -> None:
-        """MESSAGE先頭が実在ディレクトリで残り本文がある場合、旧REPO_PATH形式として互換動作する。"""
-        notes = _setup_notes(tmp_path)
-        myrepo = tmp_path / "myrepo"
-        myrepo.mkdir()
-        monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(myrepo))
-
-        assert _invoke_uwi_add(tmp_path, str(myrepo), body="この対応でよいか").code == 0
-        content = next(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")).read_text(encoding="utf-8")
-        assert "target_repo: github.com/example/myrepo" in content
-        assert "この対応でよいか" in content
 
 
 class TestUwiAddSourceOption:

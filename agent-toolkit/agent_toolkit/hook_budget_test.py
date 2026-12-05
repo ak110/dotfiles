@@ -22,7 +22,11 @@ _UNUSED_ON_PLAIN_USER_PROMPT = (
 
 
 def _loaded_modules(tmp_path: pathlib.Path, arguments: list[str], payload: dict) -> list[str]:
-    environment = dict(os.environ, XDG_STATE_HOME=str(tmp_path / "state"), XDG_CACHE_HOME=str(tmp_path / "cache"))
+    # 実際のhookの起動と同じく、試験の実行が子へ足す読込（PYTHONPATH経由の計測など）を外して数える。  pyfltr: allow-comment
+    environment = {
+        name: value for name, value in os.environ.items() if name != "PYTHONPATH" and not name.startswith("TESTSCOPE_")
+    }
+    environment.update(XDG_STATE_HOME=str(tmp_path / "state"), XDG_CACHE_HOME=str(tmp_path / "cache"))
     result = subprocess.run(  # noqa: S603
         [sys.executable, "-X", "importtime", str(_HOOK), *arguments],
         input=json.dumps(payload),

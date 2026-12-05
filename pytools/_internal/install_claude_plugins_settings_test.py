@@ -15,29 +15,11 @@ from pytools._internal import claude_plugin_settings
 from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
 
+from ._test_helpers import _disable_auto_managed_plugins as _disable_auto_managed_plugins  # pylint: disable=useless-import-alias
 from ._test_helpers import _fake_target_info as _fake_target_info  # pylint: disable=useless-import-alias
 from ._test_helpers import _fake_which_present as _fake_which_present  # pylint: disable=useless-import-alias
 from ._test_helpers import _FakeResult, assert_scope_user_install_calls, command_matches, make_fresh_install_fake
-
-
-@pytest.fixture(autouse=True)
-def _isolate_plugin_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_install_claude_plugins.external_web_guidance, "run", lambda _host: False)
-    monkeypatch.setattr(_install_claude_plugins.external_pstack, "run", lambda: False)
-    monkeypatch.setattr(_install_claude_plugins, "_remove_unused_plugins", lambda: False)
-
-
-@pytest.fixture(name="disable_auto_managed_plugins")
-def _disable_auto_managed_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
-    """自動 disable 実行と推奨コマンド算出を no-op に差し替える。
-
-    既存テストは ak110-dotfiles marketplace のプラグインだけを対象にしているため、
-    外部 marketplace を参照する自動 disable と推奨コマンド算出は専用テストへ委ねる。
-    ``_auto_disable_plugins`` / ``compute_recommended_commands`` の振る舞いは
-    ``install_claude_plugins_auto_manage_test.py`` で単体検証している。
-    """
-    monkeypatch.setattr(_install_claude_plugins, "_auto_disable_plugins", lambda _raw, _enabled: (0, 0))
-    monkeypatch.setattr(_install_claude_plugins, "compute_recommended_commands", lambda _raw, _enabled: [])
+from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup  # pylint: disable=useless-import-alias
 
 
 @pytest.fixture(name="enabled_target_plugins")
@@ -145,44 +127,6 @@ class TestReadInstalledFromFile:
         assert changed is True
         # CLI フォールバックとして plugin list が呼ばれている
         assert any(command_matches(c, ["claude", "plugin", "list"]) for c in calls)
-
-
-class TestCheckMarketplaceFromFile:
-    """marketplace ファイル検査が is_directory_type_registered() の結果に正しく反映されること。
-
-    settings.json を含む 2 ファイル同時検査と修復ロジックの詳細テストは
-    ``install_claude_plugins_repair_test.py`` に置いている。
-    """
-
-    def test_legacy_github_type_unhealthy(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path):
-        """旧 GitHub 型エントリは is_directory_type_registered が False を返す（マイグレーション対象）。"""
-        path = tmp_path / "known_marketplaces.json"
-        path.write_text(
-            json.dumps(
-                {
-                    _claude_common.MARKETPLACE_NAME: {
-                        "source": {"source": "github", "repo": "ak110/dotfiles"},
-                    },
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        monkeypatch.setattr(_claude_marketplace, "_KNOWN_MARKETPLACES_PATH", path)
-        monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", tmp_path / "settings.json")
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_marketplace_not_registered(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path):
-        path = tmp_path / "known_marketplaces.json"
-        path.write_text(json.dumps({"other-marketplace": {}}, ensure_ascii=False), encoding="utf-8")
-        monkeypatch.setattr(_claude_marketplace, "_KNOWN_MARKETPLACES_PATH", path)
-        monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", tmp_path / "settings.json")
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_file_not_found(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path):
-        monkeypatch.setattr(_claude_marketplace, "_KNOWN_MARKETPLACES_PATH", tmp_path / "missing.json")
-        monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", tmp_path / "settings.json")
-        assert _claude_marketplace.is_directory_type_registered() is False
 
 
 @pytest.mark.usefixtures(

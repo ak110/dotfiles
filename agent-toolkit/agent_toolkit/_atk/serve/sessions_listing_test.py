@@ -203,37 +203,25 @@ def test_listing_links_claude_start_result_and_excluded_candidate(tmp_path: path
     assert entries[str(excluded)].parent_path == str(parent)
 
 
-def test_listing_uses_only_the_first_line_of_the_first_user_message(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize(
+    ("first", "expected"),
+    [({"message": {"content": "1行目\n2行目"}}, "1行目"), ({}, None)],
+    ids=["first-line-only", "missing"],
+)
+def test_listing_reports_first_line_of_first_user_message_or_none(
+    tmp_path: pathlib.Path, first: dict, expected: str | None
+) -> None:
     path = _write(
         tmp_path / "claude" / "projects" / "encoded-path" / "first.jsonl",
         [
-            {"type": "user", "cwd": "/actual/path", "message": {"content": "1行目\n2行目"}},
+            {"type": "user", "cwd": "/actual/path", **first},
             {"type": "user", "message": {"content": "後続の発話"}},
         ],
     )
 
     entries = sessions.list_local_sessions(_context(tmp_path))
 
-    assert len(entries) == 1
-    entry = entries[0]
-    assert entry.path == str(path)
-    assert entry.cwd == "/actual/path"
-    assert entry.first_user_message == "1行目"
-
-
-def test_listing_keeps_missing_first_user_message_as_none(tmp_path: pathlib.Path) -> None:
-    _write(
-        tmp_path / "claude" / "projects" / "encoded-path" / "missing.jsonl",
-        [
-            {"type": "user", "cwd": "/actual/path"},
-            {"type": "user", "message": {"content": "後続の発話"}},
-        ],
-    )
-
-    entries = sessions.list_local_sessions(_context(tmp_path))
-
-    assert len(entries) == 1
-    assert entries[0].first_user_message is None
+    assert [(entry.path, entry.cwd, entry.first_user_message) for entry in entries] == [(str(path), "/actual/path", expected)]
 
 
 def test_listing_restores_only_ancestors_dropped_by_the_limit(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

@@ -5,14 +5,13 @@ import hashlib
 import json
 import os
 import pathlib
-import subprocess
-import sys
 import time
 import types
 from collections import Counter
 
 import pytest
 
+from agent_toolkit import atk
 from agent_toolkit._common import session_activity, session_family, session_review, session_state
 
 
@@ -222,17 +221,11 @@ def _transcript(path: pathlib.Path, text: str, *, append: bool = False) -> None:
 
 
 def _dispatch(script_name: str, arguments: list[str]) -> int:
-    result = subprocess.run(
-        [sys.executable, str(pathlib.Path(__file__).parents[1] / "atk.py"), "run-script", script_name, "--", *arguments],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-        timeout=30,
-    )
-    sys.stdout.write(result.stdout)
-    sys.stderr.write(result.stderr)
-    return result.returncode
+    try:
+        atk.main(["run-script", script_name, "--", *arguments])
+    except SystemExit as exit_:
+        return exit_.code if isinstance(exit_.code, int) else int(exit_.code is not None)
+    return 0
 
 
 def _prepare(path: pathlib.Path, capsys, *, after: pathlib.Path | None = None) -> dict:

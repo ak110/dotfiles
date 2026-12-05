@@ -8,71 +8,57 @@ import shutil
 import subprocess
 
 import pytest
+from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.atk_support import _make_subprocess_fake
 from agent_toolkit._testing.wi_listing_support import _AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
-from agent_toolkit.atk_test import _FIXED_TIMESTAMP, _make_subprocess_fake, _setup_notes, _write_awi_file, _write_uwi_file
+from agent_toolkit.atk_test import _FIXED_TIMESTAMP, _setup_notes, _write_awi_file, _write_uwi_file
+
+
+def _run_wi(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, code: int, argv: list[str]) -> CaptureResult[str]:
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(argv, home=tmp_path)
+    assert exc_info.value.code == code
+    return capsys.readouterr()
+
+
+@pytest.fixture(autouse=True)
+def _git_succeeds(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if "real_git" not in request.fixturenames:
+        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+
+@pytest.fixture
+def real_git() -> None:
+    """実Gitを使う試験が要求し、Gitを成功させる既定の代役を外す。 pyfltr: allow-comment"""
 
 
 class TestListCount:
     """listサブコマンド: --count指定時は種別ヘッダ・エントリ行を抑制し件数のみ出力する。"""
 
-    def test_count_outputs_total_of_awi_and_uwi(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        """`--count`指定時にAWI件数とUWI件数の合計が整数1行で出力される。"""
+    def test_count_outputs_total_after_filters(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+        """--countはAWIとUWIの合計を、フィルター適用後の整数1行で出力する。 pyfltr: allow-comment"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md")
         _write_awi_file(notes, "fb-002.md")
-        _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="q1")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--count", "--status=all"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert captured.out == "3\n"
-
-    def test_count_with_status_filter(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        """--countと--statusを併用すると、statusフィルター適用後の件数が出力される。"""
-        notes = _setup_notes(tmp_path)
         _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="q1", answer="")
         _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-002.md", question="q2", answer="回答あり\n")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--type=uwi", "--answered=yes", "--count"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert captured.out == "1\n"
+        assert _run_wi(capsys, tmp_path, 0, ["wi", "list", "--count", "--status=all"]).out == "4\n"
+        assert _run_wi(capsys, tmp_path, 0, ["wi", "list", "--type=uwi", "--answered=yes", "--count"]).out == "1\n"
 
     def test_count_empty_inbox_outputs_zero(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         """inbox空時は0を出力する。"""
         _setup_notes(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--count"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
+        captured = _run_wi(capsys, tmp_path, 0, ["wi", "list", "--count"])
         assert captured.out == "0\n"
 
 
@@ -94,7 +80,6 @@ class TestListJson:
             path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\ndepends_on: [missing.md]\n"),
             encoding="utf-8",
         )
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         def get_terminal_size(*args: object, **kwargs: object) -> os.terminal_size:
             del args, kwargs
@@ -115,6 +100,7 @@ class TestListJson:
         assert record["blocked_reason"] == "missing-dependency"
 
     @pytest.mark.parametrize("initial", [False, True])
+    @pytest.mark.usefixtures("real_git")
     def test_json_splits_dependency_unmet_by_candidate_set(
         self,
         tmp_path: pathlib.Path,
@@ -167,22 +153,6 @@ class TestListJson:
             "outer.md": "dependency-unmet-external",
         }
 
-    def test_json_and_count_are_mutually_exclusive(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        """--jsonと--countの同時指定はargparseの利用エラーとなる。"""
-        _setup_notes(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--jsonl", "--count"], home=tmp_path)
-
-        assert exc_info.value.code == 2
-        assert "not allowed with argument" in capsys.readouterr().err
-
     @pytest.mark.parametrize("environment_name", _AGENT_ENVIRONMENT_VARIABLES)
     def test_agent_environment_defaults_to_json_lines(
         self,
@@ -195,7 +165,6 @@ class TestListJson:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "awi.md", body="全文")
         monkeypatch.setenv(environment_name, "1")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "list"], home=tmp_path)
@@ -213,7 +182,6 @@ class TestListJson:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "awi.md", body="全文")
         monkeypatch.setenv("CODEX_CI", "1")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as text_exit:
             atk.main(["wi", "list", "--no-jsonl"], home=tmp_path)
@@ -227,7 +195,6 @@ class TestListJson:
 
 
 def test_list_summary_only_outputs_filename_and_summary(
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -235,13 +202,8 @@ def test_list_summary_only_outputs_filename_and_summary(
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "z-awi.md", body="AWIの要約")
     _write_uwi_file(notes, "a-uwi.md", question="UWIの質問", answer="")
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-    with pytest.raises(SystemExit) as exc_info:
-        atk.main(["wi", "list", "--summary-only", "--skip-pull"], home=tmp_path)
-
-    assert exc_info.value.code == 0
-    captured = capsys.readouterr()
+    captured = _run_wi(capsys, tmp_path, 0, ["wi", "list", "--summary-only", "--skip-pull"])
     assert [json.loads(line) for line in captured.out.splitlines()] == [
         {"filename": "a-uwi.md", "summary": "UWIの質問"},
         {"filename": "z-awi.md", "summary": "AWIの要約"},
@@ -249,18 +211,14 @@ def test_list_summary_only_outputs_filename_and_summary(
     assert not captured.err
 
 
-@pytest.mark.parametrize("other_output", ["--count", "--jsonl"])
-def test_list_summary_only_conflicts_with_other_output_options(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-    other_output: str,
+@pytest.mark.parametrize("options", [["--jsonl", "--count"], ["--summary-only", "--count"], ["--summary-only", "--jsonl"]])
+def test_list_output_options_are_mutually_exclusive(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], options: list[str]
 ) -> None:
-    """要約出力と他の出力形式の同時指定を引数解析で拒否する。"""
-    with pytest.raises(SystemExit) as exc_info:
-        atk.main(["wi", "list", "--summary-only", other_output], home=tmp_path)
+    """出力形式の同時指定を引数解析で拒否する。 pyfltr: allow-comment"""
+    captured = _run_wi(capsys, tmp_path, 2, ["wi", "list", *options])
 
-    assert exc_info.value.code == 2
-    assert "not allowed with argument" in capsys.readouterr().err
+    assert "not allowed with argument" in captured.err
 
 
 @pytest.mark.parametrize("legacy_option", ["--json", "--no-json"])

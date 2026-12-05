@@ -9,6 +9,7 @@ import session_evidence_candidates as evidence_candidates
 import session_review_evidence as evidence
 from agent_toolkit._testing.failure_records import bash_failure_entries, failure_entries
 from agent_toolkit._testing.helpers import _write_transcript
+from agent_toolkit._testing.session_evidence_support import failed_tool_event
 
 
 @pytest.mark.parametrize("mode", ["argv", "shell", "Bash"])
@@ -111,9 +112,9 @@ def test_failure_reasons_are_distinct(tmp_path: pathlib.Path, capsys: pytest.Cap
 def test_candidate_events_separates_failures_with_different_exit_codes_and_diagnostics() -> None:
     """失敗署名を構成する終了コードと診断が異なる失敗は別候補にする。"""
     timeline = [
-        {"kind": "failed-tool", "record": "main", "line": 2, "tool": "toolu_01", "text": "Exit code 1\n詳細1"},
-        {"kind": "failed-tool", "record": "main", "line": 5, "tool": "toolu_02", "text": "Exit code 2\n詳細2"},
-        {"kind": "failed-tool", "record": "main", "line": 9, "tool": "toolu_03", "text": "Exit code 3\n詳細3"},
+        failed_tool_event(2, "Exit code 1\n詳細1", tool="toolu_01"),
+        failed_tool_event(5, "Exit code 2\n詳細2", tool="toolu_02"),
+        failed_tool_event(9, "Exit code 3\n詳細3", tool="toolu_03"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
@@ -131,16 +132,12 @@ def test_candidate_events_separates_failures_with_different_exit_codes_and_diagn
 def test_candidate_events_classifies_auto_mode_denial_as_permission_denial() -> None:
     """auto mode classifierの拒否は、他の失敗と分かれた候補種別として抽出する。"""
     timeline = [
-        {
-            "kind": "failed-tool",
-            "record": "main",
-            "line": 2,
-            "tool": "toolu_01",
-            "text": (
-                "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Self-Modification]."
-            ),
-        },
-        {"kind": "failed-tool", "record": "main", "line": 5, "tool": "toolu_02", "text": "Exit code 1\n詳細"},
+        failed_tool_event(
+            2,
+            "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Self-Modification].",
+            tool="toolu_01",
+        ),
+        failed_tool_event(5, "Exit code 1\n詳細", tool="toolu_02"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
@@ -153,15 +150,9 @@ def test_candidate_events_classifies_auto_mode_denial_as_permission_denial() -> 
 
 
 def _bash_failure(line: int, command: str, text: str = "Exit code 1") -> dict[str, object]:
-    return {
-        "kind": "failed-tool",
-        "record": "main",
-        "line": line,
-        "tool": f"toolu_{line}",
-        "tool_name": "Bash",
-        "operation": json.dumps({"command": command}, ensure_ascii=False),
-        "text": text,
-    }
+    return failed_tool_event(
+        line, text, tool=f"toolu_{line}", tool_name="Bash", operation=json.dumps({"command": command}, ensure_ascii=False)
+    )
 
 
 @pytest.mark.parametrize("tool", ["CommandExecution", "Bash"])

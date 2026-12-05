@@ -323,15 +323,20 @@ def _record_baseline() -> dict[str, Any]:
     }
 
 
-def _reconcile_leases(now: float, orchestrator: str | None) -> None:
-    """監視中の統括（交代元を含む）と稼働中の委譲先のリースを延長し、所有者の消えたリースを解放する。  pyfltr: allow-comment"""
+def _reconcile_leases(now: float, orchestrator: str | None) -> tuple[str, ...]:
+    """監視中の統括（交代元を含む）と稼働中の委譲先のリースを延長し、所有者の消えたリースを解放する。
+
+    リース欄の無いprocessingの項目のファイル名を返す。  pyfltr: allow-comment
+    """
     from agent_toolkit._atk.wi import lease, uwi_scan  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     notes = uwi_scan.private_notes_root()
-    if notes is not None:
-        lease.reconcile(
-            notes, now=datetime.datetime.fromtimestamp(now, datetime.UTC), observer=lease.observer(orchestrator=orchestrator)
-        )
+    if notes is None:
+        return ()
+    result = lease.reconcile(
+        notes, now=datetime.datetime.fromtimestamp(now, datetime.UTC), observer=lease.observer(orchestrator=orchestrator)
+    )
+    return tuple(item.name for item in result.unleased) if result is not None else ()
 
 
 def _observe_new_work(state: dict[str, Any]) -> tuple[tuple[str, str], ...]:
@@ -459,7 +464,7 @@ def refresh(
             else None
         )
         versions = {"checked_at": now, "mismatches": list(mismatches), "host": host}
-    _reconcile_leases(now, orchestrator)
+    unleased = _reconcile_leases(now, orchestrator)
     try:
         new_work = _observe_new_work(state)
     except Exception as error:  # noqa: BLE001  # キューを走査できない回は前回の結果を使わず項目を出さない
@@ -477,6 +482,7 @@ def refresh(
         (*mismatches, *((host,) if isinstance(host, str) else ())),
         new_work,
         merges,
+        unleased,
     )
     items = process_loop_observe.evaluate(now, context)
     with _locked() as current_state:

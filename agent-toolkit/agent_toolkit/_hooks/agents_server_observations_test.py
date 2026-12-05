@@ -101,33 +101,6 @@ def _hook(hook: Callable[[str], int], payload: dict[str, Any]) -> int:
 
 
 @pytest.mark.asyncio
-async def test_projection_probe_preparation_failure_closes_manager(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """投影失敗の準備で例外が起きても、生成済みmanagerの解放を完了する。"""
-    acquired = []
-    closed = []
-
-    class TrackedManager(manager.AgentsServerManager):  # pylint: disable=too-many-ancestors  # 責務別のmixinを合成した本体を継承するため。
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__(*args, **kwargs)
-            acquired.append(self)
-
-        async def close(self) -> None:
-            await super().close()
-            closed.append(self)
-
-    def fail(*_args: Any, **_kwargs: Any) -> Callable[..., None]:
-        raise RuntimeError("投影試験の準備失敗")
-
-    monkeypatch.setattr(manager, "AgentsServerManager", TrackedManager)
-    monkeypatch.setitem(globals(), "_refuse_replace_into", fail)
-    with pytest.raises(RuntimeError, match="投影試験の準備失敗"):
-        await test_public_start_after_projection_failure_reaches_hook_records_and_send_message(tmp_path, monkeypatch)
-    assert acquired and closed == acquired
-
-
-@pytest.mark.asyncio
 async def test_public_start_after_projection_failure_reaches_hook_records_and_send_message(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -192,60 +165,6 @@ async def test_public_start_after_projection_failure_reaches_hook_records_and_se
             assert len(backend.start_calls) == 1
         finally:
             monkeypatch.setattr(atomic_file.os, "replace", original_replace)
-
-
-def test_kill_observation_attempt_clears_only_the_requested_session(monkeypatch: pytest.MonkeyPatch) -> None:
-    state = {
-        "agents_server_sessions": {
-            "remote-a": {"pending_observation": True, "owner_agent_id": "main"},
-            "remote-b": {"pending_observation": True, "owner_agent_id": "main"},
-        }
-    }
-
-    def apply(_session_id: str, mutator: Callable[[dict[str, Any]], object]) -> None:
-        mutator(state)
-
-    monkeypatch.setattr(agents_server_observations, "update_state", apply)
-    agents_server_observations._record_agents_server_observation_attempt(  # pylint: disable=protected-access
-        "local", {"session_id": "remote-a"}, operation="kill"
-    )
-
-    assert state["agents_server_sessions"]["remote-a"]["pending_observation"] is False
-    assert state["agents_server_sessions"]["remote-b"]["pending_observation"] is True
-
-
-def test_start_state_record_writes_conversation_root_alias(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    shared_layout.status_directory("root-session", tmp_path).mkdir(parents=True)
-
-    agents_server_observations._record_agents_server_root_alias(  # pylint: disable=protected-access
-        "current-session",
-        {"root_session_id": "root-session"},
-    )
-
-    alias = tmp_path / "agents-server" / "aliases" / "current-session.json"
-    assert json.loads(alias.read_text(encoding="utf-8")) == {"version": 1, "root_session_id": "root-session"}
-
-
-def test_codex_top_level_alias_resolves_mcp_root_for_cli(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """ownerを持たないCodex最上位の会話でMCP応答から書いた索引を、CLIの会話ルート解決と待機主体の解決が読む。"""
-    for name in ("AGENT_TOOLKIT_OWNER_SESSION", "CLAUDE_CODE_SESSION_ID", "AGENT_TOOLKIT_DELEGATED_SESSION"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("CODEX_THREAD_ID", "codex-thread")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    root = "mcp-0123456789abcdef0123456789abcdef"
-    shared_layout.status_directory(root, tmp_path).mkdir(parents=True)
-
-    agents_server_observations._record_agents_server_root_alias(  # pylint: disable=protected-access
-        "codex-thread", {"root_session_id": root}
-    )
-
-    resolution = shared_roots.resolve_conversation_root(os.environ, tmp_path)
-    assert resolution is not None
-    assert (resolution.root_session_id, resolution.mapping_confirmed) == (root, True)
-    identity = shared_roots.resolve_wait_identity(os.environ, None, tmp_path)
-    assert identity == shared_roots.StatusFileIdentity(root, "root.json", None)
 
 
 _CONVERSATION_ENVS = (
@@ -352,21 +271,6 @@ async def test_public_list_response_through_hook_reaches_cli_list_and_wait(
     assert json.loads(captured.out) == result
 
 
-def test_start_state_record_without_shared_status_does_not_write_alias(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-
-    agents_server_observations._record_agents_server_root_alias(  # pylint: disable=protected-access
-        "current-session",
-        {"session_id": "remote-session"},
-    )
-
-    assert not (tmp_path / "agents-server" / "aliases" / "current-session.json").exists()
-
-
 @pytest.mark.parametrize("has_root", [True, False])
 def test_predecessor_list_records_root_alias_or_warns(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, has_root: bool
@@ -394,29 +298,6 @@ def test_predecessor_list_records_root_alias_or_warns(
         assert len(warnings) == 1
         assert "root_session_id" in warnings[0].body
         assert not alias.exists()
-
-
-def test_root_alias_uses_explicit_response_without_scanning_other_roots(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    for root_session_id in ("root-a", "root-b"):
-        root = shared_layout.status_directory(root_session_id, tmp_path)
-        root.mkdir(parents=True)
-        (root / "root.json").write_text(
-            json.dumps({"version": 1, "sessions": [{"session_id": "remote-session"}]}),
-            encoding="utf-8",
-        )
-
-    agents_server_observations._record_agents_server_root_alias(  # pylint: disable=protected-access
-        "current-session",
-        {"root_session_id": "root-b"},
-    )
-
-    alias = tmp_path / "agents-server" / "aliases" / "current-session.json"
-    assert json.loads(alias.read_text(encoding="utf-8"))["root_session_id"] == "root-b"
 
 
 @pytest.mark.parametrize(
@@ -836,6 +717,34 @@ def test_error_response_preserves_observation_state(tmp_path, monkeypatch, tool_
     assert result == "notify" and "child" in message
 
 
+def test_kill_moved_to_background_clears_only_the_requested_session(tmp_path, monkeypatch):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    session_state.update_state(
+        "local",
+        lambda _state: {
+            "agents_server_sessions": {
+                name: {"session_id": name, "status": "running", "owner_agent_id": "main", "pending_observation": True}
+                for name in ("remote-a", "remote-b")
+            }
+        },
+    )
+    arguments = {"session_id": "remote-a"}
+    agents_server_observations.observe_tool(
+        {"tool_input": arguments, "tool_response": "バックグラウンドへ移った"},
+        "local",
+        "mcp__agents_server__kill",
+        arguments,
+        moved_to_background=True,
+    )
+    saved = session_state.read_state("local")
+    killed = agents_server_observations.session_record(saved, "remote-a")
+    other = agents_server_observations.session_record(saved, "remote-b")
+    assert killed is not None
+    assert other is not None
+    assert killed["pending_observation"] is False
+    assert other["pending_observation"] is True
+
+
 def test_terminal_session_error_is_not_tool_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session_state.update_state(
@@ -847,7 +756,13 @@ def test_terminal_session_error_is_not_tool_failure(tmp_path, monkeypatch):
                     "status": "running",
                     "owner_agent_id": "main",
                     "pending_observation": True,
-                }
+                },
+                "sibling": {
+                    "session_id": "sibling",
+                    "status": "running",
+                    "owner_agent_id": "main",
+                    "pending_observation": True,
+                },
             }
         },
     )
@@ -866,3 +781,5 @@ def test_terminal_session_error_is_not_tool_failure(tmp_path, monkeypatch):
     record = agents_server_observations.session_record(session_state.read_state("local"), "child")
     assert record is not None and record["error"] == {"message": "中断した"}
     assert record["pending_observation"] is False
+    sibling = agents_server_observations.session_record(session_state.read_state("local"), "sibling")
+    assert sibling is not None and sibling["pending_observation"] is True

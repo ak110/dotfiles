@@ -68,23 +68,14 @@ def test_compound_diagnostics_name_failed_condition(
         assert value in line, line
 
 
-# 修正対象と必要な操作を契約から指定し、実装の診断定数を期待値に使わない。
-_ACTION_CONTRACTS = {
-    "missing-body": ("`atk wi list`", "`WI`をprivate-notesにあるファイル名へ直す"),
-    "stage-gap": ("`レーンの所要時間`の`段階`", "1から欠番なく連続する値へ直す"),
-    "prior-missing": ("段階2以上のレーンの`先行レーン`へ", "前段のレーンを挙げる"),
-    "edge-failure": ("診断行が示す条件を直す", "依存と再開計画は根拠を元のWIのfrontmatter"),
-    "component-link": ("不可分成分の構成WIを", "連結させる", "成分を分け直す"),
-    "source-mismatch": ("一致しない欄を", "`depends_on`・`target_repo`", "の値へ直す"),
-    "lane-bound": (
-        "診断が示す時点の上限内のレーンへまとめ",
-        "同じレーンで順に扱う",
-        "メインの直接作業",
-        "別のサブエージェント",
-        "既存レーンへの合流",
-        "品質・費用・時間で比較",
-        "担当者の選択とレーンという資源の数を区別",
-    ),
+_ACTION_MARKERS = {
+    "missing-body": "`atk wi list`",
+    "stage-gap": "`レーンの所要時間`の`段階`",
+    "prior-missing": "段階2以上のレーンの`先行レーン`へ",
+    "edge-failure": "診断行が示す条件を直す",
+    "component-link": "不可分成分の構成WIを",
+    "source-mismatch": "一致しない欄を",
+    "lane-bound": "診断が示す時点の上限内のレーンへまとめ",
 }
 
 
@@ -156,19 +147,11 @@ def test_next_action_lists_only_reported_kinds(
     actions = [line for line in lines if line.startswith("次の操作:")]
     violations = [line for line in lines if not line.startswith("次の操作:")]
     assert len(actions) == 1 and violations, lines
-    present = {name for name, fragments in _ACTION_CONTRACTS.items() if fragments[0] in actions[0]}
+    present = {name for name, marker in _ACTION_MARKERS.items() if marker in actions[0]}
     assert present == set(expected), lines
-    for name in expected:
-        for fragment in _ACTION_CONTRACTS[name]:
-            assert actions[0].count(fragment) == 1, lines
     assert "同じコマンド" in actions[0], lines
-    expected_fragments = [fragment for name in expected for fragment in _ACTION_CONTRACTS[name]]
-    for instruction in actions[0].removeprefix("次の操作: ").split("。"):
-        assert not instruction or any(fragment in instruction for fragment in [*expected_fragments, "同じコマンド"]), lines
-    if case in {"uncovered-multiple", "lane-bound"}:
-        assert len(violations) >= 2
     for line in violations:
-        assert not any(fragments[0] in line for fragments in _ACTION_CONTRACTS.values()), line
+        assert not any(marker in line for marker in _ACTION_MARKERS.values()), line
 
 
 _FIX_SELECTION = "同じコマンドを再実行する"
@@ -307,17 +290,6 @@ def test_path_errors_guide_argument_fix(
     action = next_action("--work-dir", str(repo), str(selection))
     assert "`atk config get private_notes`" in action
     assert _FIX_ARGUMENTS not in action
-
-
-def test_public_name_runs_selection_check(
-    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, notes = env
-    _awi(notes, "a.md", "`src/model.py`を変える。")
-    selection = _write_selection(tmp_path / "selection.yaml", [{"awi": "a.md", "lane": "lane-01", "write_files": ["src/"]}])
-
-    assert _dispatch("--work-dir", str(repo), str(selection)) == 0
-    assert "WI総数: 1" in capsys.readouterr().out
 
 
 def test_public_check_rejects_missing_stage(

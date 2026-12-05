@@ -49,34 +49,27 @@ def _make_changes(worktree: pathlib.Path, marker: str) -> None:
     (worktree / "untracked.txt").write_text(f"{marker}-untracked\n", encoding="utf-8")
 
 
-def _save(worktree: pathlib.Path, label: str, *, timeout: float = 20.0) -> subprocess.CompletedProcess[str]:
+def _stash_command(worktree: pathlib.Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     env["GIT_CONFIG_GLOBAL"] = str(worktree / "gitconfig-global")
     return subprocess.run(
-        [sys.executable, str(_SCRIPT), "worktree-stash", "save", "--label", label],
+        [sys.executable, str(_SCRIPT), "worktree-stash", *arguments],
         cwd=worktree,
         env=env,
         capture_output=True,
         text=True,
         check=False,
-        timeout=timeout,
+        timeout=20.0,
     )
 
 
-def _drop(worktree: pathlib.Path, identifier: str, *, timeout: float = 20.0) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
-    env["GIT_CONFIG_GLOBAL"] = str(worktree / "gitconfig-global")
-    return subprocess.run(
-        [sys.executable, str(_SCRIPT), "worktree-stash", "drop", identifier],
-        cwd=worktree,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=timeout,
-    )
+def _save(worktree: pathlib.Path, label: str) -> subprocess.CompletedProcess[str]:
+    return _stash_command(worktree, "save", "--label", label)
+
+
+def _drop(worktree: pathlib.Path, identifier: str) -> subprocess.CompletedProcess[str]:
+    return _stash_command(worktree, "drop", identifier)
 
 
 def test_two_worktrees_can_save_concurrently_and_restore_three_states(
@@ -131,14 +124,8 @@ def test_two_worktrees_can_save_concurrently_and_restore_three_states(
     assert second_push.is_set()
     assert git_repository.run_git(repo, "rev-parse", "--verify", "refs/stash", check=False).returncode != 0
 
-    for worktree, label, marker in (
-        (first, "first-save", "first"),
-        (second, "second-save", "second"),
-    ):
-        assert git_repository.run_git(worktree, "stash", "apply", "--index", f"refs/worktree/{label}").returncode == 0
-        assert git_repository.run_git(worktree, "show", ":state.txt").stdout == f"{marker}-staged\n"
-        assert (worktree / "state.txt").read_text(encoding="utf-8") == f"{marker}-unstaged\n"
-        assert (worktree / "untracked.txt").read_text(encoding="utf-8") == f"{marker}-untracked\n"
+    _assert_restored(first, "refs/worktree/first-save", "first")
+    _assert_restored(second, "refs/worktree/second-save", "second")
 
 
 def test_existing_stash_is_preserved(tmp_path: pathlib.Path) -> None:

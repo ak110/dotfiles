@@ -54,7 +54,6 @@ def test_prepare_conversation_summarizes_main_and_delegate_records(
     assert "失敗1件" in document
     assert result["conversation_utf8_bytes"] == len(document.encode("utf-8"))
     assert result["conversation_limit_bytes"] == 100_000
-    assert "conversation_ranges" not in result and "reader_ranges" not in result and "main_known_scope" not in result
     comparison = pathlib.Path(result["comparison_materials_path"]).read_text(encoding="utf-8")
     assert "### claude:" in comparison and "agent-child" in comparison
     assert "/repo/child.md" in comparison
@@ -130,7 +129,6 @@ def test_prepare_conversation_preserves_full_utterances_with_bounded_overview(
     assert actual_bytes <= 100_000
     assert result["conversation_over_budget_bytes"] == 0
     assert (result["conversation_inline_over_budget_bytes"] > 0) is over_budget
-    assert "reader_ranges" not in result and "conversation_ranges" not in result
     full_path = result["conversation_utterances_path"]
     if over_budget:
         assert full_path is not None

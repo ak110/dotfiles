@@ -189,7 +189,7 @@
 .process-loop-comment-body { white-space: pre-wrap; }
 .process-loop-response {
   padding: var(--space-2) var(--space-3);
-  border-inline-start: 3px solid var(--color-primary);
+  border-inline-start: 2px solid var(--color-primary);
   background: var(--color-primary-quiet);
 }
 .process-loop-response p { margin: 0; }

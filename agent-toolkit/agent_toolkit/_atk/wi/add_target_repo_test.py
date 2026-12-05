@@ -158,10 +158,12 @@ class TestAddOrderEditorFirst:
 class TestAddRepoPathOverrideCli:
     """`atk wi add`のREPO_PATH位置引数廃止に伴うCLI事前変換層の検証。"""
 
+    @pytest.mark.parametrize("type_args", [[], ["--type=uwi", "--question-type=yes-no"]], ids=["awi", "uwi"])
     def test_repo_path_omitted_resolves_from_cwd(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
+        type_args: list[str],
     ) -> None:
         """REPO_PATH省略時、対象リポジトリはカレントディレクトリのgit worktreeから解決される。"""
         notes = _setup_notes(tmp_path)
@@ -180,7 +182,7 @@ class TestAddRepoPathOverrideCli:
         body_path = tmp_path / "body.md"
         body_path.write_text("本文", encoding="utf-8")
         with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "add", "--body-file", str(body_path)], home=tmp_path, now=_FIXED_DT)
+            atk.main(["wi", "add", *type_args, "--body-file", str(body_path)], home=tmp_path, now=_FIXED_DT)
 
         assert exc_info.value.code == 0
         content = next(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")).read_text(encoding="utf-8")
@@ -210,10 +212,12 @@ class TestAddRepoPathOverrideCli:
         assert "REPO_PATH" not in error_line
         assert "MESSAGE" not in error_line
 
+    @pytest.mark.parametrize("type_args", [[], ["--type=uwi", "--question-type=yes-no"]], ids=["awi", "uwi"])
     def test_directory_followed_by_body_file_uses_compat_path(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
+        type_args: list[str],
     ) -> None:
         """実在ディレクトリに本文ファイルが続く場合、旧REPO_PATH形式として互換動作する。"""
         notes = _setup_notes(tmp_path)
@@ -225,7 +229,7 @@ class TestAddRepoPathOverrideCli:
         body_path = tmp_path / "body.md"
         body_path.write_text("本文", encoding="utf-8")
         with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "add", str(myrepo), "--body-file", str(body_path)], home=tmp_path, now=_FIXED_DT)
+            atk.main(["wi", "add", *type_args, str(myrepo), "--body-file", str(body_path)], home=tmp_path, now=_FIXED_DT)
 
         assert exc_info.value.code == 0
         content = next(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")).read_text(encoding="utf-8")

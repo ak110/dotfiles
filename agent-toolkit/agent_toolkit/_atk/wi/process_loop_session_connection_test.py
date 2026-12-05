@@ -55,31 +55,25 @@ def test_only_claude_process_loop_launch_passes_the_published_mcp_root(
     observed = []
 
     def prepare(environment: dict[str, str], cwd: pathlib.Path, **_kwargs: object) -> None:
-        assert cwd == tmp_path
-        assert environment[_pl_env.PROCESS_LOOP_SESSION_ID_ENV] == "coordinator"
         environment[setting] = str(root)
 
     def run(
         argv: list[str], environment: dict[str, str], cwd: pathlib.Path, **_kwargs: object
     ) -> subprocess.CompletedProcess[str]:
-        assert cwd == tmp_path
         observed.append(environment.get(setting))
         return subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(service_distribution, "prepare_process_loop_mcp_environment", prepare)
     monkeypatch.setattr(process_loop_cli_monitor, "run_cli_session", run)
-    monkeypatch.setattr(_pl_session, "_publish_session_result", lambda *_args, **_kwargs: None)
-    assert _pl_session._run_started_process_session(  # pylint: disable=protected-access
+    _pl_session.run_process_session(
+        argparse.Namespace(resume=None, no_update=True),
         tmp_path,
-        {_pl_env.PROCESS_LOOP_SESSION_ID_ENV: "coordinator", setting: "inherited"},
-        session_argv=[engine],
-        hook_debug_log=None,
+        "作業",
+        {setting: "inherited"},
         orchestrator=engine,
         model="test",
         effort="high",
-        on_session_finished=lambda _completed: None,
-        on_session_started=None,
-        on_process_started=None,
+        resume_pending=False,
     )
     assert observed == [str(root) if engine == "claude" else None]
 
@@ -155,17 +149,15 @@ def test_payg_orchestrator_uses_api_only(tmp_path: pathlib.Path, monkeypatch: py
     assert "selected-test-key" not in str(observed["argv"])
 
 
-def test_subscription_orchestrator_uses_subscription_only(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """API環境ファイルを適用せずサブスクリプションの認証を渡す。"""
+def test_subscription_orchestrator_uses_subscription_only_and_drops_inherited_api_auth(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """API環境ファイルを適用せずサブスクリプションの認証を渡し、継承したAPI認証を落とす。 pyfltr: allow-comment"""
     observed, settings = _connection_launch(tmp_path, monkeypatch, "subscription")
     assert observed["env"]["CLAUDE_CODE_OAUTH_TOKEN"] == "test-subscription"
     # 設定に無いhelperを空値で渡すと、Claude CodeがCode Modeを無効にする。
     assert "apiKeyHelper" not in settings
     assert "api.example.test" not in str(observed) + str(settings)
-
-
-def test_subscription_orchestrator_drops_inherited_api_auth(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    observed, settings = _connection_launch(tmp_path, monkeypatch, "subscription")
     assert "ANTHROPIC_API_KEY" not in observed["env"]
     assert "ANTHROPIC_AUTH_TOKEN" not in observed["env"]
     assert "ANTHROPIC_API_KEY" not in settings["env"]

@@ -9,7 +9,6 @@ import pytest
 
 from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 from agent_toolkit._testing.pretooluse_support import (
-    _VALID_H2_PLAN_CONTENT,
     _make_plan_file,
     _plan_file_state_env,
     _run,
@@ -114,105 +113,20 @@ class TestPlanModeSkillCallSites:
         assert result.stdout == ""
 
 
-class TestPlanFileDoesNotRequireTextlintRead:
-    """計画を編集する前に文章lintの資料を読み終えることを求めた条件が撤去済みであることを検証する。
-
-    `permission_mode`の値に依らず、新旧計画root配下の`*.md`に対する
-    Write/Edit/MultiEditのみが警告対象となる。plan file以外の操作は
-    一切ブロック・警告しない。完成条件を満たさない状態での次工程移行の抑止は
-    `ExitPlanMode`のブロックへ集約する。
-    """
-
-    _state_env = staticmethod(_plan_file_state_env)
-    _make_plan = staticmethod(_make_plan_file)
-
-    @staticmethod
-    def _prior_flags(tmp_path: pathlib.Path, session_id: str, **flags: object) -> None:
-        _write_session_state(
-            tmp_path,
-            session_id,
-            dict(flags),
-        )
-
-    def test_write_without_read_does_not_warn(self, tmp_path: pathlib.Path):
-        home = tmp_path / "home"
-        plan = self._make_plan(home)
-        env = self._state_env(tmp_path, home)
-        sid = "req-both-unread"
-        self._prior_flags(tmp_path, sid, plan_mode_skill_invoked=True)
-        result = _run(
-            {
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(plan), "content": "# t\n"},
-                "session_id": sid,
-                "permission_mode": "default",
-            },
-            env_overrides=env,
-        )
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-        assert "textlint-violations.md" not in (result.stdout + result.stderr)
-
-    def test_edit_without_read_does_not_warn(self, tmp_path: pathlib.Path):
-        home = tmp_path / "home"
-        plan = self._make_plan(home, "edit.md")
-        env = self._state_env(tmp_path, home)
-        sid = "req-textlint-unread"
-        self._prior_flags(tmp_path, sid, plan_mode_skill_invoked=True)
-        result = _run(
-            {
-                "tool_name": "Edit",
-                "tool_input": {"file_path": str(plan), "old_string": "a", "new_string": "b"},
-                "session_id": sid,
-                "permission_mode": "default",
-            },
-            env_overrides=env,
-        )
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-        assert "textlint-violations.md" not in (result.stdout + result.stderr)
-
-    def test_legacy_read_flag_does_not_change_result(self, tmp_path: pathlib.Path):
-        home = tmp_path / "home"
-        plan = self._make_plan(home)
-        env = self._state_env(tmp_path, home)
-        sid = "req-read"
-        self._prior_flags(
-            tmp_path,
-            sid,
-            plan_mode_skill_invoked=True,
-            textlint_violations_read=True,
-        )
-        result = _run(
-            {
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(plan), "content": _VALID_H2_PLAN_CONTENT},
-                "session_id": sid,
-                "permission_mode": "default",
-            },
-            env_overrides=env,
-        )
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-    def test_allows_non_plan_file_edit_without_read(self, tmp_path: pathlib.Path):
-        home = tmp_path / "home"
-        home.mkdir()
-        env = self._state_env(tmp_path, home)
-        self._prior_flags(tmp_path, "req-other-file")
-        result = _run(
-            {
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(tmp_path / "x.md"), "content": "# t\n"},
-                "session_id": "req-other-file",
-                "permission_mode": "default",
-            },
-            env_overrides=env,
-        )
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-        assert result.stdout == ""
+def test_plan_file_write_is_not_denied(tmp_path: pathlib.Path):
+    home = tmp_path / "home"
+    plan = _make_plan_file(home)
+    env = _plan_file_state_env(tmp_path, home)
+    _write_session_state(tmp_path, "plan-write", {"plan_mode_skill_invoked": True})
+    result = _run(
+        {
+            "tool_name": "Write",
+            "tool_input": {"file_path": str(plan), "content": "# t\n"},
+            "session_id": "plan-write",
+            "permission_mode": "default",
+        },
+        env_overrides=env,
+    )
+    assert result.returncode == 0
+    specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
+    assert specific.get("permissionDecision") != "deny"

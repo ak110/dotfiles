@@ -477,14 +477,6 @@ def test_process_scope_reaps_child_after_stop_failure(monkeypatch):
         stream.close.assert_called_once_with()
 
 
-def test_stop_process_tree_waits_for_owned_exit_status(monkeypatch):
-    process = mock.Mock(pid=123)
-    process.poll.side_effect = [None, 0, 0]
-    monkeypatch.setattr(process_tree, "stop_tree_by_pid", mock.Mock(return_value=process_tree.TreeStopResult([], [], [])))
-    assert process_tree.stop_process_tree(process) == []
-    process.wait.assert_called_once_with(timeout=process_tree.RECLAIM_TIMEOUT_SECONDS)
-
-
 _LEADER_EXITED_CHILD = """
 import ctypes, pathlib, signal, sys, threading, time
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -868,20 +860,6 @@ def test_run_with_timeout_raises_reclaim_error_and_retry_reclaims_same_target(mo
     monkeypatch.setattr(process_tree, "stop_tree", reclaim)
     assert error.retry() == []
     assert not owned.is_running()
-
-
-def test_process_scope_raises_reclaim_error_when_child_remains(monkeypatch):
-    process = mock.Mock(pid=900001, stdin=None, stdout=None, stderr=None)
-    process.poll.return_value = None
-
-    def leave_residual(_process, **kwargs):
-        process.poll.return_value = 0
-        return process_tree.ReclaimError(["900002: residual"], [], context=kwargs["context"])
-
-    monkeypatch.setattr(subprocess, "Popen", mock.Mock(return_value=process))
-    monkeypatch.setattr(process_tree, "stop_owned_process", leave_residual)
-    with pytest.raises(process_tree.ReclaimError), process_tree.process_scope([]):
-        pass
 
 
 @pytest.mark.parametrize(

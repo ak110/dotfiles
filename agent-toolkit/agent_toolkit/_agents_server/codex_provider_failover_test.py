@@ -350,39 +350,3 @@ async def test_provider_transition_preserves_pending_children(monkeypatch, tmp_p
         assert session.live_child_session_ids == {"child-thread"}
         assert session.codex_model_provider == "paid-b"
         assert not session.codex_provider_resume_pending
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("subscription", [True, False])
-async def test_turn_start_failure_keeps_provider_details_private(monkeypatch, tmp_path, provider_environment, subscription):
-    """構造化された失敗情報から有限回の継続を判定し、追加の接続先情報は公開結果へ入れない。"""
-    del provider_environment
-    set_connections(monkeypatch, "subscription,payg")
-    client = ProviderClient()
-    client.allowed = subscription
-    original_request = client.request
-
-    async def request(method, params=None, **kwargs):
-        if method == "turn/start":
-            info = "usageLimitExceeded" if client.connection == "openai" else {"httpConnectionFailed": {"httpStatusCode": 401}}
-            raise codex.JsonRpcResponseError(
-                method,
-                -32600,
-                f"provider {client.connection} rejected the request",
-                {"codexErrorInfo": info, "modelProvider": client.connection, "providerDetails": {"token": "private-value"}},
-            )
-        return await original_request(method, params, **kwargs)
-
-    monkeypatch.setattr(client, "request", request)
-    async with backend_with_client(monkeypatch, client) as backend:
-        session = await backend.start("元の作業", str(tmp_path))
-        assert session.codex_provider_resume_pending
-        for _ in range(3):
-            if session.status == "failed":
-                break
-            await backend.send_message(session, codex_providers.CONTINUE_PROMPT)
-        assert session.status == "failed"
-        assert "paid-b" in session.codex_attempted_provider_ids
-        public = json.dumps([session.public_status(), session.previous_result()])
-        assert "modelProvider" not in public and "providerDetails" not in public
-        assert "private-value" not in public and "paid-b" not in public

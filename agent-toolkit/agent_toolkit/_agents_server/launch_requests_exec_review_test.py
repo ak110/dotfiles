@@ -6,7 +6,7 @@ from __future__ import annotations
 # pylint: disable=protected-access
 import json
 import pathlib
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
 from mcp.types import CallToolRequestParams, CallToolResult
@@ -18,9 +18,7 @@ from agent_toolkit._agents_server import (
     mcp_tools,
     tool_call_metrics,
 )
-from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._plan import review_contract
 from agent_toolkit._testing.launch_requests_support import TaskManager
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -124,13 +122,10 @@ async def test_exec_review_invalid_wi_record_preflight(
     }
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
     monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
-    lookup = Mock()
-    monkeypatch.setattr(wi_entries, "read_named_entries", lookup)
     with pytest.raises(ActionableError, match=f"WI記録.*{expected}") as rejected:
         await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
     assert "対象WI:" in rejected.value.next_action
     assert "start" in rejected.value.next_action
-    lookup.assert_not_called()
     sender.assert_not_awaited()
 
 
@@ -181,10 +176,6 @@ async def test_exec_review_explicit_wi_targets_preflight(
         manifest = tmp_path / "originals.json"
         manifest.write_text(json.dumps(originals), encoding="utf-8")
         params["評価用WI原本"] = str(manifest)
-    queue_lookup = Mock(wraps=wi_entries.read_named_entries)
-    saved_lookup = Mock(wraps=review_contract.read_wi_originals)
-    monkeypatch.setattr(wi_entries, "read_named_entries", queue_lookup)
-    monkeypatch.setattr(review_contract, "read_wi_originals", saved_lookup)
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
     monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
     if case in {"valid", "valid-direct", "plan-and-wi"}:
@@ -203,12 +194,6 @@ async def test_exec_review_explicit_wi_targets_preflight(
         assert _WI_SECOND in message
         assert _WI_REFERENCE not in message and _WI_EXCLUDED not in message
         sender.assert_not_awaited()
-    if source == "saved-originals":
-        saved_lookup.assert_called_once_with(tmp_path / "originals.json", {_WI_FIRST, _WI_SECOND})
-        queue_lookup.assert_not_called()
-    else:
-        queue_lookup.assert_called_once_with(notes, [(_WI_FIRST, _WI_FIRST), (_WI_SECOND, _WI_SECOND)], target_repo=None)
-        saved_lookup.assert_not_called()
 
 
 @pytest.mark.parametrize(

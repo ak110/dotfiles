@@ -1,5 +1,6 @@
 import dataclasses
 import datetime
+import os
 import pathlib
 import typing
 
@@ -29,36 +30,29 @@ _DUE = {"acquired": _NOW - 2 * lease.RENEW_AFTER, "expires": _NOW + lease.TTL - 
 
 
 @pytest.mark.parametrize(
-    ("held", "observer", "legacy_started", "expected"),
+    ("held", "observer", "expected"),
     [
-        pytest.param(None, _observer(), _NOW - lease.TTL / 2, lease.Action.KEEP, id="legacy-recent"),
-        pytest.param(None, _observer(), _NOW - lease.TTL, lease.Action.RELEASE, id="legacy-old"),
-        pytest.param(None, _observer(), None, lease.Action.RELEASE, id="legacy-unknown-start"),
-        pytest.param(_lease(expires=_NOW), _observer("lane"), None, lease.Action.RELEASE, id="expired"),
-        pytest.param(
-            _lease(delegated=True, **_FRESH), _observer(registry="missing"), None, lease.Action.RELEASE, id="lost-delegate"
-        ),
+        pytest.param(_lease(expires=_NOW), _observer("lane"), lease.Action.RELEASE, id="expired"),
+        pytest.param(_lease(delegated=True, **_FRESH), _observer(registry="missing"), lease.Action.RELEASE, id="lost-delegate"),
         pytest.param(
             _lease(delegated=True, host="elsewhere", **_FRESH),
             _observer(registry="missing"),
-            None,
             lease.Action.KEEP,
             id="other-host-registry-unknown",
         ),
-        pytest.param(_lease(**_FRESH), _observer("lane"), None, lease.Action.KEEP, id="owner-recently-renewed"),
-        pytest.param(_lease(**_DUE), _observer("lane"), None, lease.Action.RENEW, id="owner-renews"),
-        pytest.param(_lease(**_DUE), _observer("other"), None, lease.Action.KEEP, id="stranger-keeps"),
-        pytest.param(_lease(host="elsewhere", **_DUE), _observer("lane"), None, lease.Action.KEEP, id="other-host-keeps"),
+        pytest.param(_lease(**_FRESH), _observer("lane"), lease.Action.KEEP, id="owner-recently-renewed"),
+        pytest.param(_lease(**_DUE), _observer("lane"), lease.Action.RENEW, id="owner-renews"),
+        pytest.param(_lease(**_DUE), _observer("other"), lease.Action.KEEP, id="stranger-keeps"),
+        pytest.param(_lease(host="elsewhere", **_DUE), _observer("lane"), lease.Action.KEEP, id="other-host-keeps"),
         pytest.param(
-            _lease(process_loop=True, **_DUE), _observer("loop", "lane"), None, lease.Action.RENEW, id="loop-lineage-renews"
+            _lease(process_loop=True, **_DUE), _observer("loop", "lane"), lease.Action.RENEW, id="loop-lineage-renews"
         ),
         pytest.param(
-            _lease(process_loop=True, **_DUE), _observer("next-loop"), None, lease.Action.KEEP, id="other-loop-keeps-dead-main"
+            _lease(process_loop=True, **_DUE), _observer("next-loop"), lease.Action.KEEP, id="other-loop-keeps-dead-main"
         ),
         pytest.param(
             _lease(process_loop=True, delegated=True, **_DUE),
             _observer("loop", registry="running"),
-            None,
             lease.Action.RENEW,
             id="running-lane-renews",
         ),
@@ -66,7 +60,6 @@ _DUE = {"acquired": _NOW - 2 * lease.RENEW_AFTER, "expires": _NOW + lease.TTL - 
             pytest.param(
                 _lease(process_loop=True, delegated=True, **_DUE),
                 _observer("loop", registry=state),
-                None,
                 lease.Action.KEEP,
                 id=f"{state}-lane-not-renewed",
             )
@@ -74,8 +67,8 @@ _DUE = {"acquired": _NOW - 2 * lease.RENEW_AFTER, "expires": _NOW + lease.TTL - 
         ),
     ],
 )
-def test_judge(held, observer, legacy_started, expected) -> None:
-    assert lease.judge(held, now=_NOW, observer=observer, legacy_started=legacy_started).action is expected
+def test_judge(held, observer, expected) -> None:
+    assert lease.judge(held, now=_NOW, observer=observer).action is expected
 
 
 @pytest.mark.parametrize("session", ["lane", None])
@@ -148,19 +141,28 @@ def test_release_loses_to_a_concurrent_renewal(tmp_path: pathlib.Path, monkeypat
     assert git_repository.git_output(host_a, "status", "--porcelain") == ""
 
 
-def test_wi_list_releases_legacy_processing_but_skip_pull_does_not(tmp_path: pathlib.Path) -> None:
+def test_wi_list_keeps_legacy_processing_and_asks_for_a_decision(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """リース導入前の着手は、旧版の担当がまだ処理中かを判定できないため戻さない。
+
+    一覧の警告で判断を求める。  pyfltr: allow-comment
+    """
     notes = git_repository.init_repository(_setup_notes(tmp_path), initial_branch="main")
     path = _write_awi_file(notes, _NAME)
     path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8")
-    git_repository.commit_all(notes, "リース導入前の着手")
-    with pytest.raises(SystemExit):
-        atk.main(["wi", "list", "--skip-pull"], home=tmp_path)
-    assert "state: processing" in path.read_text(encoding="utf-8")
+    old = {"GIT_AUTHOR_DATE": "2026-12-01T00:00:00+00:00", "GIT_COMMITTER_DATE": "2026-12-01T00:00:00+00:00"}
+    git_repository.commit_all(notes, "chore: start processing 1 entry", env={**os.environ, **old})
     with pytest.raises(SystemExit) as listed:
-        atk.main(["wi", "list"], home=tmp_path)
+        atk.main(["wi", "list"], home=tmp_path, now=_NOW)
     assert listed.value.code == 0
-    text = path.read_text(encoding="utf-8")
-    assert "state: inbox" in text and "リース導入前の着手" in text
+    assert "state: processing" in path.read_text(encoding="utf-8")
+    err = capsys.readouterr().err
+    assert _NAME in err and "atk wi return-to-inbox" in err
+    result = lease.reconcile(notes, now=_NOW, observer=_observer())
+    assert result is not None and result.released == ()
+    started = datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC)
+    assert result.unleased == (lease.Unleased(_NAME, started, started),)
     assert git_repository.git_output(notes, "status", "--porcelain") == ""
 
 

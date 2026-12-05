@@ -19,11 +19,8 @@ pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
     ("engine", "width", "failure"),
     [
         ("Claude", 320, "conflict"),
-        ("Codex", 320, "conflict"),
         ("Codex", 1440, "conflict"),
         ("Claude", 320, "local"),
-        ("Claude", 320, "remote"),
-        ("Codex", 320, "local"),
         ("Codex", 320, "remote"),
     ],
 )

@@ -39,6 +39,9 @@ from agent_toolkit._common import registry_forwarding, runtime_environment, sess
 pytestmark = [pytest.mark.windows, pytest.mark.timeout(20)]
 
 
+_COMMIT_WAIT = 2.0
+
+
 def _exited_process() -> str:
     with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as process:
         identity = service_transport.process_identity(process.pid)
@@ -229,7 +232,9 @@ async def test_release_runs_every_stage_and_wakes_commit_even_if_one_stage_fails
 
 
 @pytest.mark.asyncio
-async def test_surviving_generation_returns_acceptance_left_by_publisher_exited_before_commit(tmp_path: pathlib.Path) -> None:
+async def test_surviving_generation_returns_acceptance_left_by_publisher_exited_before_or_after_commit(
+    tmp_path: pathlib.Path,
+) -> None:
     directory, old, new = _superseded(tmp_path)
     coordinator = _coordinator(directory, old)
     await coordinator.prepare("token", new)
@@ -237,15 +242,6 @@ async def test_surviving_generation_returns_acceptance_left_by_publisher_exited_
         pass
     current = GenerationRegistry(directory).current()
     assert current is not None and current["generation"] == "old"
-
-
-@pytest.mark.asyncio
-async def test_late_commit_from_exited_publisher_keeps_acceptance_on_survivor(tmp_path: pathlib.Path) -> None:
-    directory, old, new = _superseded(tmp_path)
-    coordinator = _coordinator(directory, old)
-    await coordinator.prepare("token", new)
-    async with asyncio.timeout(5), coordinator.gate.admit(new_turn=True):
-        pass
     await coordinator.commit_update("token", new)
     async with asyncio.timeout(5), coordinator.gate.admit(new_turn=True):
         pass
@@ -737,6 +733,7 @@ async def _publisher_with_delayed_commit_response(
 async def test_first_commit_response_deadline_releases_publication(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, prepare_delay: float
 ) -> None:
+    monkeypatch.setattr(service_coordinator, "_COMMIT_WAIT_SECONDS", _COMMIT_WAIT)
     async with _publisher_with_delayed_commit_response(tmp_path, monkeypatch) as new:
         deliver = service_rpc.request
         loop = asyncio.get_running_loop()
@@ -760,7 +757,7 @@ async def test_first_commit_response_deadline_releases_publication(
         request.node.user_properties.extend(
             [("before_commit_seconds", started - requested), ("commit_response_seconds", elapsed)]
         )
-        assert 9 <= budget <= 10
+        assert _COMMIT_WAIT - 1 <= budget <= _COMMIT_WAIT
         assert budget - 0.1 <= elapsed <= budget + 2
         assert (await deliver(new, "publish", {}, timeout=30))["generation"] == "new"
         assert (tmp_path / "commit-accepted").exists()
@@ -774,6 +771,7 @@ async def test_commit_retry_deadline_returns_first_error_and_releases_publicatio
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, delay_response: bool
 ) -> None:
     """確定の応答が止まっても、失敗し続けても、10秒で最初のエラーを返して後続の公開を通す。"""
+    monkeypatch.setattr(service_coordinator, "_COMMIT_WAIT_SECONDS", _COMMIT_WAIT)
     async with _publisher_with_delayed_commit_response(tmp_path, monkeypatch) as new:
         deliver = service_rpc.request
         first_failure: asyncio.Future[float] = asyncio.get_running_loop().create_future()
@@ -793,9 +791,9 @@ async def test_commit_retry_deadline_returns_first_error_and_releases_publicatio
             async with asyncio.timeout(30):
                 start = await first_failure
             following = group.create_task(deliver(new, "publish", {}, timeout=30))
-            # pyfltr: allow-comment 確定の10秒には、期限切れ後の接続回収や後続の公開RPCの往復は含まれない。
+            # pyfltr: allow-comment 確定の待機期限には、期限切れ後の接続回収や後続の公開RPCの往復は含まれない。
             async with asyncio.timeout(20):
-                assert await publishing - start >= 9
+                assert await publishing - start >= _COMMIT_WAIT - 1
             assert (await following)["generation"] == "new"
 
 

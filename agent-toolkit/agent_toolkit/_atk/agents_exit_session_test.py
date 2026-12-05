@@ -6,7 +6,6 @@ import pathlib
 import subprocess
 import sys
 import time
-import types
 import typing
 
 import psutil
@@ -177,29 +176,6 @@ def test_changed_target_names_rerun_and_exit_command(
     assert "/exit" in next_action_lines[0]
 
 
-def test_rechecked_target_is_terminated(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
-) -> None:
-    executable = tmp_path / "codex"
-    executable.write_text("", encoding="utf-8")
-    stat = executable.stat()
-    target = agents_exit_session.Target(123, "codex", 1.0, executable, stat.st_dev, stat.st_ino)
-    killed: list[tuple[int, int]] = []
-    monkeypatch.setattr(agents_exit_session, "identify_current_host", lambda: target)
-    monkeypatch.setattr(agents_exit_session, "_same_process", lambda _target: True)
-    host_os_name = os.name
-    monkeypatch.setattr(
-        agents_exit_session,
-        "os",
-        types.SimpleNamespace(name="posix", environ=os.environ, kill=lambda pid, sig: killed.append((pid, sig))),
-    )
-    assert os.name == host_os_name
-
-    assert agents_exit_session.main() == 0
-    assert killed and killed[0][0] == 123
-    assert json.loads(capsys.readouterr().out)["status"] == "terminating"
-
-
 def _claude_target(tmp_path: pathlib.Path) -> agents_exit_session.Target:
     executable = tmp_path / "claude"
     executable.write_text("", encoding="utf-8")
@@ -233,18 +209,23 @@ def test_exit_requested_with_current_marker(
     assert (directory / "request-session-1.txt").read_text(encoding="utf-8") == "requested"
 
 
-@pytest.mark.parametrize("session_id", [None, "session-2"])
-def test_missing_marker_or_session_id_keeps_signal_path(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, session_id: str | None
+@pytest.mark.parametrize("case", ["no-session-id", "no-marker", "marker-from-before-resume"])
+def test_missing_or_stale_marker_keeps_signal_path(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, case: str
 ) -> None:
-    """目印かIDを欠くClaude Codeには従来のSIGTERMを送る。"""
     target = _claude_target(tmp_path)
     monkeypatch.chdir(tmp_path)
+    directory = tmp_path / "agent-toolkit-function-hooks"
+    directory.mkdir()
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
-    if session_id is None:
+    if case == "no-session-id":
         monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     else:
-        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session_id)
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-3")
+    if case == "marker-from-before-resume":
+        marker = directory / "marker-session-3.txt"
+        marker.write_text("ready", encoding="utf-8")
+        os.utime(marker, (target.create_time - 1, target.create_time - 1))
     monkeypatch.setattr(agents_exit_session, "identify_current_host", lambda: target)
     monkeypatch.setattr(agents_exit_session, "_same_process", lambda _target: True)
     killed: list[int] = []
@@ -254,25 +235,6 @@ def test_missing_marker_or_session_id_keeps_signal_path(
 
     assert killed == [target.pid]
     assert json.loads(capsys.readouterr().out)["status"] == "terminating"
-
-
-def test_old_marker_from_resume_keeps_signal_path(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    target = _claude_target(tmp_path)
-    monkeypatch.chdir(tmp_path)
-    directory = tmp_path / "agent-toolkit-function-hooks"
-    directory.mkdir()
-    marker = directory / "marker-session-3.txt"
-    marker.write_text("ready", encoding="utf-8")
-    os.utime(marker, (target.create_time - 1, target.create_time - 1))
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-3")
-    monkeypatch.setattr(agents_exit_session, "identify_current_host", lambda: target)
-    monkeypatch.setattr(agents_exit_session, "_same_process", lambda _target: True)
-    killed: list[int] = []
-    monkeypatch.setattr(agents_exit_session.os, "kill", lambda pid, _sig: killed.append(pid))
-
-    assert agents_exit_session.main() == 0
-    assert killed == [target.pid]
     assert not (directory / "request-session-3.txt").exists()
 
 

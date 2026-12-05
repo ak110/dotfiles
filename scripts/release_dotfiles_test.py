@@ -4,6 +4,7 @@ import subprocess
 
 import pytest
 import release_dotfiles
+from agent_toolkit._testing import git_repository
 
 _JST = datetime.timezone(datetime.timedelta(hours=9))
 
@@ -73,6 +74,17 @@ def test_candidate_ignores_runs_outside_develop_and_already_released(repo):
     released = [_run(repo, "develop", "2026-12-04T21:00:00Z")]
     result = release_dotfiles.select_candidate(repo, cutoff, released)
     assert result["candidate"] is None and "未反映の変更が無い" in str(result["reason"])
+
+
+def test_candidate_whose_new_content_is_only_a_merge_resolution(repo):
+    cutoff = datetime.datetime(2026, 12, 5, 7, 0, tzinfo=_JST)
+    released, candidate = git_repository.diverging_resolutions(repo)
+    _git(repo, "update-ref", "refs/remotes/origin/master", released)
+    _git(repo, "update-ref", "refs/remotes/origin/develop", candidate)
+
+    result = release_dotfiles.select_candidate(repo, cutoff, [_run(repo, candidate, "2026-12-04T21:00:00Z")])
+
+    assert result["candidate"] == candidate
 
 
 def test_urgent_candidate_must_contain_the_fix(repo):

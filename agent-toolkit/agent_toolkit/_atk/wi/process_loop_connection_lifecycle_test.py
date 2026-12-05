@@ -2,6 +2,7 @@ import contextlib
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Generator
 from pathlib import Path
@@ -26,6 +27,7 @@ from agent_toolkit._testing.process_loop_session_support import _isolate_process
 def test_only_unreclaimed_probe_stops_operating_coordinator(tmp_path, monkeypatch, kind, failure):
     lock_path = tmp_path / "schedule.lock"
     marker = tmp_path / "operation-finished"
+    release = tmp_path / "release-operation"
     diagnostics = []
     retained = []
     checks = []
@@ -65,8 +67,12 @@ def test_only_unreclaimed_probe_stops_operating_coordinator(tmp_path, monkeypatc
     argv = [
         sys.executable,
         "-c",
-        "import sys,time; from pathlib import Path; time.sleep(4); Path(sys.argv[1]).touch()",
+        "import sys,time; from pathlib import Path\n"
+        "deadline = time.monotonic() + 60\n"
+        "while not Path(sys.argv[2]).exists() and time.monotonic() < deadline: time.sleep(0.05)\n"
+        "Path(sys.argv[1]).touch()",
         str(marker),
+        str(release),
     ]
 
     def run() -> subprocess.CompletedProcess[bytes]:
@@ -84,8 +90,18 @@ def test_only_unreclaimed_probe_stops_operating_coordinator(tmp_path, monkeypatc
             assert not pending
 
     if failure == "lock":
+
+        def release_after_refresh_failure() -> None:
+            # 更新の失敗の記録まで子を終わらせず、子の実行中に更新を走らせる。  pyfltr: allow-comment
+            while not any(event == "claude_connection_refresh_failed" for event, _fields in list(diagnostics)):
+                time.sleep(0.02)
+            release.touch()
+
+        releaser = threading.Thread(target=release_after_refresh_failure, daemon=True)
+        releaser.start()
         with FileLock(lock_path):
             assert run().returncode == 0
+        releaser.join(5)
         assert marker.exists()
         assert not retained
         failures = [fields for event, fields in diagnostics if event == "claude_connection_refresh_failed"]

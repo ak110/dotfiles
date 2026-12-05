@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import json
 import logging
+import os
 import pathlib
 import shutil
 from collections.abc import Callable
@@ -38,7 +39,6 @@ def sweep_stale_shared_state(
     cutoff = datetime.datetime.now(datetime.UTC).timestamp() if now is None else now
     cutoff -= STALE_SHARED_STATE_SECONDS
     base = root / "agents-server"
-    wait_legacy.migrate(root)
     pending: set[str] | None = None
     try:
         entries = tuple(base.iterdir())
@@ -53,7 +53,7 @@ def sweep_stale_shared_state(
         ):
             continue
         try:
-            files = tuple(path for path in directory.rglob("*") if path.is_file())
+            files = files_under(directory)
             if any(path.parent == directory / "results" and result_session_id(path) is not None for path in files):
                 continue
             latest = max((path.stat().st_mtime for path in files), default=directory.stat().st_mtime)
@@ -65,7 +65,7 @@ def sweep_stale_shared_state(
                     for identifier in pending
                 ):
                     continue
-                if any(wait_legacy.undelivered(path) for path in files):
+                if wait_legacy.retains(directory.name, root):
                     continue
                 shutil.rmtree(directory)
         except OSError as exc:
@@ -104,6 +104,22 @@ def sweep_stale_shared_state(
     referenced = registry_index.recorded_server_instances(root) | _result_server_instances(base)
     logging_config.sweep_instance_diagnostics(
         state_root=root, cutoff=cutoff, referenced=referenced, max_total_bytes=instance_max_bytes
+    )
+
+
+def files_under(directory: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    """`directory`以下のファイル。不在は空とし、列挙の失敗は`OSError`で返す。
+
+    `Path.glob`・`Path.rglob`と既定の`os.walk`は列挙の権限エラーを空の結果にするため、保持の判定には使わない。
+    pyfltr: allow-comment
+    """
+
+    def fail(error: OSError) -> None:
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
+    return tuple(
+        pathlib.Path(parent, name) for parent, _directories, names in os.walk(directory, onerror=fail) for name in names
     )
 
 

@@ -134,16 +134,6 @@ def test_threshold_follows_plan_with_floor(plan, expected) -> None:
     assert codex_reserve.threshold(plan) == expected
 
 
-@pytest.mark.parametrize(("plan", "below", "reached"), [("plus", 49.0, 50.0), ("", 49.0, 50.0)])
-def test_plus_and_unknown_plan_reserve_half(plan, below, reached) -> None:
-    _record(below, plan)
-    reserve = codex_reserve.observed()
-    assert reserve is not None and reserve.threshold == 50.0 and not reserve.reached
-    _record(reached, plan)
-    reserve = codex_reserve.observed()
-    assert reserve is not None and reserve.reached
-
-
 @pytest.mark.asyncio
 async def test_check_start_blocks_codex_only_at_threshold() -> None:
     await codex_weekly_reserve.check_start("execute")

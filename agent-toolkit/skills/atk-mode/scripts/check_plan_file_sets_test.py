@@ -1,6 +1,8 @@
 # pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 
 import collections.abc
+import contextlib
+import io
 import pathlib
 import subprocess
 import typing
@@ -113,12 +115,21 @@ def _set_decisions(*names: str) -> list[dict[str, str]]:
     return [{"awi": name, "lane": "lane-01"} for name in names]
 
 
-def _run_plan_launcher(
-    work_dir: pathlib.Path,
-    plans: list[pathlib.Path],
-    host_environ: collections.abc.Callable[[], dict[str, str]],
-    *extra: str,
-) -> subprocess.CompletedProcess[str]:
+def _run_cli(
+    work_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch, plans: list[pathlib.Path], *extra: str
+) -> tuple[int, str]:
+    _write_related_wis(work_dir)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(work_dir / "private-notes"))
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        try:
+            code = check_plan_file.main(["--work-dir", str(work_dir), *extra, *(str(p) for p in plans)])
+        except SystemExit as exited:
+            code = int(exited.code or 0)
+    return code, stderr.getvalue()
+
+
+def _write_related_wis(work_dir: pathlib.Path) -> pathlib.Path:
     queue = work_dir / "private-notes"
     inbox = queue / "inbox"
     inbox.mkdir(parents=True, exist_ok=True)
@@ -129,6 +140,16 @@ def _run_plan_launcher(
             names.update(name for name, _summary in metadata.related_wi)
     for name in names:
         (inbox / name).write_text("# 要求\n\n本文。\n", encoding="utf-8")
+    return queue
+
+
+def _run_plan_launcher(
+    work_dir: pathlib.Path,
+    plans: list[pathlib.Path],
+    host_environ: collections.abc.Callable[[], dict[str, str]],
+    *extra: str,
+) -> subprocess.CompletedProcess[str]:
+    queue = _write_related_wis(work_dir)
     env = host_environ()
     env["AGENT_TOOLKIT_PRIVATE_NOTES"] = str(queue)
     env["AGENT_TOOLKIT_RUNTIME_DATA"] = str(work_dir / "runtime")
@@ -149,65 +170,69 @@ def _run_plan_launcher(
     )
 
 
-@pytest.mark.parametrize("case", ["complete", "missing", "extra"])
-@pytest.mark.cpu_limit(
-    3.0,
-    reason=(
-        "99件のWI集合と欠落/余剰を実配布plan-checkへ渡し、CLI入口から全件の照合を検証する（Linux CI CPU合計最大1.293秒）。"
-    ),
-)
-def test_cli_checks_expected_wi_set(
-    repo: tuple[pathlib.Path, str], case: str, host_environ: collections.abc.Callable[[], dict[str, str]]
-) -> None:
-    work_dir, _base = repo
-    expected = tuple(f"20261018-000000-{index:03}.md" for index in range(1, 100))
-    extra = "20261018-000000-100.md"
-    actual = expected[:5] if case == "missing" else (*expected, extra) if case == "extra" else expected
+_EXPECTED_SET = tuple(f"20261018-000000-{index:03}.md" for index in range(1, 100))
+
+
+def _write_expected_set_plan(work_dir: pathlib.Path, actual: tuple[str, ...]) -> pathlib.Path:
     path = _write_set_plan(work_dir, "expected.md", actual[0])
     content = _plan_fixture.eight_section_plan(repo=work_dir.resolve(), related_wi=tuple((name, "要求") for name in actual))
     path.write_text(content.replace(_plan_fixture.WI_FILES[0][0], actual[0]), encoding="utf-8")
-    result = _run_plan_launcher(work_dir, [path], host_environ, *(arg for name in expected for arg in ("--expected-wi", name)))
-    assert result.returncode == (0 if case == "complete" else 1), result.stderr
+    return path
+
+
+def _expected_args(names: tuple[str, ...]) -> list[str]:
+    return [arg for name in names for arg in ("--expected-wi", name)]
+
+
+@pytest.mark.parametrize("case", ["complete", "missing", "extra"])
+@pytest.mark.cpu_limit(1.5, reason="99件のWI集合と欠落/余剰を公開CLIへ渡し、全件の照合を検証する。")
+def test_cli_checks_expected_wi_set(repo: tuple[pathlib.Path, str], monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    work_dir, _base = repo
+    extra = "20261018-000000-100.md"
+    actual = _EXPECTED_SET[:5] if case == "missing" else (*_EXPECTED_SET, extra) if case == "extra" else _EXPECTED_SET
+    path = _write_expected_set_plan(work_dir, actual)
+    code, stderr = _run_cli(work_dir, monkeypatch, [path], *_expected_args(_EXPECTED_SET))
+    assert code == (0 if case == "complete" else 1), stderr
     if case == "missing":
-        assert all(name in result.stderr for name in expected[5:]), result.stderr
-        assert "欠落=" in result.stderr
+        assert all(name in stderr for name in _EXPECTED_SET[5:]), stderr
+        assert "欠落=" in stderr
     elif case == "extra":
-        assert f"余剰=['{extra}']" in result.stderr
+        assert f"余剰=['{extra}']" in stderr
 
 
 @pytest.mark.cpu_limit(
-    2.5,
-    reason=(
-        "同じ計画の2件から3件への追加を実plan-checkの3起動で確認し、先行対象の保持を検証する（Linux CI CPU合計最大1.037秒）。"
-    ),
+    3.0,
+    reason="実配布のatkランチャーが準備したruntimeでplan-checkを起動し、引数・標準エラー・終了コードの受け渡しを検証する。",
 )
-def test_cli_expected_wi_tracks_explicit_addition(
+def test_distributed_launcher_runs_plan_check(
     repo: tuple[pathlib.Path, str], host_environ: collections.abc.Callable[[], dict[str, str]]
 ) -> None:
+    work_dir, _base = repo
+    path = _write_expected_set_plan(work_dir, _EXPECTED_SET[:5])
+    result = _run_plan_launcher(work_dir, [path], host_environ, *_expected_args(_EXPECTED_SET))
+    assert result.returncode == 1, result.stderr
+    assert "欠落=" in result.stderr
+    assert all(name in result.stderr for name in _EXPECTED_SET[5:]), result.stderr
+
+
+def test_cli_expected_wi_tracks_explicit_addition(repo: tuple[pathlib.Path, str], monkeypatch: pytest.MonkeyPatch) -> None:
     work_dir, _base = repo
     first, second, added = _SET_AWIS
     plans = [_write_set_plan(work_dir, "first.md", first), _write_set_plan(work_dir, "second.md", second)]
     args = ["--expected-wi", first, "--expected-wi", second]
-    assert _run_plan_launcher(work_dir, plans, host_environ, *args).returncode == 0
+    assert _run_cli(work_dir, monkeypatch, plans, *args)[0] == 0
     args.extend(["--expected-wi", added])
-    missing = _run_plan_launcher(work_dir, plans, host_environ, *args)
-    assert missing.returncode == 1, missing.stderr
-    assert added in missing.stderr
+    code, stderr = _run_cli(work_dir, monkeypatch, plans, *args)
+    assert code == 1, stderr
+    assert added in stderr
     plans.append(_write_set_plan(work_dir, "added.md", added))
-    result = _run_plan_launcher(work_dir, plans, host_environ, *args)
-    assert result.returncode == 0, result.stderr
+    code, stderr = _run_cli(work_dir, monkeypatch, plans, *args)
+    assert code == 0, stderr
 
 
 @pytest.mark.parametrize("case", ["match", "missing", "extra", "resumed", "prior", "multiple"])
-@pytest.mark.cpu_limit(
-    3.0,
-    reason=(
-        "match/missing/extra/resumed/prior/multipleの6入力を実CLIへ渡し、選定と追加WI集合の"
-        "保持を検証する（Linux CI CPU合計最大1.256秒）。"
-    ),
-)
 def test_cli_preserves_lane_selection_with_expected_wi_extension(
-    repo: tuple[pathlib.Path, str], case: str, host_environ: collections.abc.Callable[[], dict[str, str]]
+    repo: tuple[pathlib.Path, str], monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     work_dir, _base = repo
     first, second, third = _SET_AWIS
@@ -231,23 +256,15 @@ def test_cli_preserves_lane_selection_with_expected_wi_extension(
     decisions.append({"awi": third, "lane": "lane-02"})
     selection = work_dir / "selection.yaml"
     selection.write_text(yaml.safe_dump({"decisions": decisions}), encoding="utf-8")
-    result = _run_plan_launcher(
-        work_dir, plans, host_environ, "--selection-file", str(selection), "--lane", "lane-01", *extra_args
-    )
-    assert result.returncode == (1 if case in {"missing", "extra"} else 0), result.stderr
+    code, stderr = _run_cli(work_dir, monkeypatch, plans, "--selection-file", str(selection), "--lane", "lane-01", *extra_args)
+    assert code == (1 if case in {"missing", "extra"} else 0), stderr
     if case in {"missing", "extra"}:
-        assert second in result.stderr
+        assert second in stderr
 
 
 @pytest.mark.parametrize("case", ["invalid", "combined", "duplicate-expected", "duplicate-related"])
-@pytest.mark.cpu_limit(
-    2.5,
-    reason=(
-        "不正/複合/重複4入力を実配布plan-checkへ渡し、選定と先行計画を含む公開拒否を検証する（Linux CI CPU合計最大1.010秒）。"
-    ),
-)
 def test_cli_expected_wi_reports_invalid_or_duplicate_input(
-    repo: tuple[pathlib.Path, str], case: str, host_environ: collections.abc.Callable[[], dict[str, str]]
+    repo: tuple[pathlib.Path, str], monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     work_dir, _base = repo
     name = _SET_AWIS[0]
@@ -262,9 +279,9 @@ def test_cli_expected_wi_reports_invalid_or_duplicate_input(
     elif case == "duplicate-related":
         duplicate = _write_set_plan(work_dir, "duplicate.md", name)
         args.extend(["--prior-plan", str(duplicate)])
-    result = _run_plan_launcher(work_dir, [plan], host_environ, *args)
-    assert result.returncode == (2 if case in {"invalid", "combined"} else 1), result.stderr
-    assert ("invalid.md" if case == "invalid" else "--expected-wi" if case == "combined" else "重複") in result.stderr
+    code, stderr = _run_cli(work_dir, monkeypatch, [plan], *args)
+    assert code == (2 if case in {"invalid", "combined"} else 1), stderr
+    assert ("invalid.md" if case == "invalid" else "--expected-wi" if case == "combined" else "重複") in stderr
 
 
 @pytest.mark.cpu_limit(

@@ -138,16 +138,6 @@ def test_writer_failure_keeps_original_file(tmp_path: pathlib.Path) -> None:
     assert path.read_bytes() == original
 
 
-def test_cli_rejects_removed_start_head_option(tmp_path: pathlib.Path) -> None:
-    path = tmp_path / "plan.md"
-    path.write_text(_plan(), encoding="utf-8")
-    saved = path.read_bytes()
-    with pytest.raises(SystemExit) as error_exit:
-        append_progress_log.main([str(path), "--completed-step", "開始", "--result", "専用worktree", "--start-head", "HEAD"])
-    assert error_exit.value.code == 2
-    assert path.read_bytes() == saved
-
-
 def test_main_rejects_saved_plan_root(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -186,18 +176,6 @@ def test_public_cli_handoff_progress_uses_current_utc_clock(tmp_path: pathlib.Pa
         assert before <= recorded <= after
         assert rest == f"{step}: {result}"
     assert path.read_text(encoding="utf-8").splitlines()[0].endswith(" 検証: 成功")
-
-
-@pytest.mark.parametrize("option", ["--datetime", "--time", "--recorded-at", "--now"])
-def test_public_cli_rejects_time_arguments(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], option: str) -> None:
-    path = tmp_path / "handoff.md"
-    path.write_text("# 引き継ぎ\n", encoding="utf-8")
-    argv = [str(path), "--handoff", "--completed-step", "検証", "--result", "成功", option, "2026-11-24T00:00:00Z"]
-    with pytest.raises(SystemExit) as raised:
-        append_progress_log.main(argv)
-    assert raised.value.code == 2
-    assert option in capsys.readouterr().err
-    assert path.read_text(encoding="utf-8") == "# 引き継ぎ\n"
 
 
 def _awi_plan(target_repo: pathlib.Path, *wis: str) -> str:

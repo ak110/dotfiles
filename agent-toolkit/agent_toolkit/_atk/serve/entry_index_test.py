@@ -25,6 +25,31 @@ def _age(path: pathlib.Path) -> None:
     os.utime(path, ns=(past_ns, past_ns))
 
 
+def _count_parses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    parsed: list[str] = []
+    original_parse = entry_index.frontmatter.parse_frontmatter
+
+    def counting_parse(text: str) -> tuple[dict[str, typing.Any], str] | None:
+        parsed.append(text)
+        return original_parse(text)
+
+    monkeypatch.setattr(entry_index.frontmatter, "parse_frontmatter", counting_parse)
+    return parsed
+
+
+def _count_reads(monkeypatch: pytest.MonkeyPatch) -> list[pathlib.Path]:
+    read: list[pathlib.Path] = []
+    original_read = pathlib.Path.read_text
+
+    def recording_read(self: pathlib.Path, *args: typing.Any, **kwargs: typing.Any) -> str:
+        if self.suffix == ".md":
+            read.append(self)
+        return original_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", recording_read)
+    return read
+
+
 def test_index_reuses_unchanged_files_without_reading_or_parsing(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -36,30 +61,15 @@ def test_index_reuses_unchanged_files_without_reading_or_parsing(
     assert len(first) == 2
     assert not warnings
 
-    original_read_text = pathlib.Path.read_text
-    original_parse = entry_index.frontmatter.parse_frontmatter
-    read_calls = 0
-    parse_calls = 0
-
-    def counting_read_text(path: pathlib.Path, *args: typing.Any, **kwargs: typing.Any) -> str:
-        nonlocal read_calls
-        read_calls += 1
-        return original_read_text(path, *args, **kwargs)
-
-    def counting_parse(text: str) -> tuple[dict[str, typing.Any], str] | None:
-        nonlocal parse_calls
-        parse_calls += 1
-        return original_parse(text)
-
-    monkeypatch.setattr(pathlib.Path, "read_text", counting_read_text)
-    monkeypatch.setattr(entry_index.frontmatter, "parse_frontmatter", counting_parse)
+    reads = _count_reads(monkeypatch)
+    parses = _count_parses(monkeypatch)
 
     second, second_warnings = index.scan(("inbox",))
 
     assert [item.path.name for item in second] == ["one.md", "two.md"]
     assert not second_warnings
-    assert read_calls == 0
-    assert parse_calls == 0
+    assert not reads
+    assert not parses
 
 
 def test_index_invalidates_changed_file_and_removes_deleted_file(
@@ -70,15 +80,7 @@ def test_index_invalidates_changed_file_and_removes_deleted_file(
     deleted = _write_entry(tmp_path, "inbox", "deleted.md", "削除前")
     index = entry_index.EntryIndex(tmp_path)
     index.scan(("inbox",))
-    original_parse = entry_index.frontmatter.parse_frontmatter
-    parse_calls = 0
-
-    def counting_parse(text: str) -> tuple[dict[str, typing.Any], str] | None:
-        nonlocal parse_calls
-        parse_calls += 1
-        return original_parse(text)
-
-    monkeypatch.setattr(entry_index.frontmatter, "parse_frontmatter", counting_parse)
+    parses = _count_parses(monkeypatch)
     changed.write_text(
         "---\nstate: inbox\ntype: awi\ntarget_repo: example/changed.md\n---\n\n変更後の長い本文\n",
         encoding="utf-8",
@@ -90,7 +92,7 @@ def test_index_invalidates_changed_file_and_removes_deleted_file(
     assert [item.path.name for item in result] == ["changed.md"]
     assert result[0].text.endswith("変更後の長い本文\n")
     assert not warnings
-    assert parse_calls == 1
+    assert len(parses) == 1
 
 
 def test_index_omits_file_moved_during_parse(
@@ -121,18 +123,10 @@ def test_operations_entries_and_target_repos_share_index(
     entries, warnings = operations.entries_with_warnings({"status": "active"})
     assert len(entries) == 1
     assert not warnings
-    parse_calls = 0
-    original_parse = entry_index.frontmatter.parse_frontmatter
-
-    def counting_parse(text: str) -> tuple[dict[str, typing.Any], str] | None:
-        nonlocal parse_calls
-        parse_calls += 1
-        return original_parse(text)
-
-    monkeypatch.setattr(entry_index.frontmatter, "parse_frontmatter", counting_parse)
+    parses = _count_parses(monkeypatch)
 
     assert operations.target_repos("active") == ["example/entry.md"]
-    assert parse_calls == 0
+    assert not parses
 
 
 def test_index_uses_nanosecond_mtime_and_size_as_invalidation_key(
@@ -240,24 +234,15 @@ def test_index_trusts_parsed_result_after_mtime_precision_window(
         return now_ns
 
     monkeypatch.setattr(entry_index, "time", types.SimpleNamespace(time_ns=time_ns, monotonic=time.monotonic))
-    original_read_text = pathlib.Path.read_text
-    read_calls = 0
-
-    def counting_read_text(candidate: pathlib.Path, *args: typing.Any, **kwargs: typing.Any) -> str:
-        nonlocal read_calls
-        read_calls += 1
-        return original_read_text(candidate, *args, **kwargs)
-
-    monkeypatch.setattr(pathlib.Path, "read_text", counting_read_text)
+    read = _count_reads(monkeypatch)
     index = entry_index.EntryIndex(tmp_path)
 
     def reads_during_scan() -> int:
-        nonlocal read_calls
-        read_calls = 0
+        read.clear()
         result, warnings = index.scan(("inbox",))
         assert [item.path.name for item in result] == ["entry.md"]
         assert not warnings
-        return read_calls
+        return len(read)
 
     assert reads_during_scan() == 1
     assert reads_during_scan() == 1
@@ -301,22 +286,14 @@ def test_switching_states_keeps_index_of_unscanned_state(
     operations = wi_operations.Operations(tmp_path)
     operations.entries_with_warnings({"status": "adopted"})
     operations.entries_with_warnings({"status": "active"})
-    parse_calls = 0
-    original_parse = entry_index.frontmatter.parse_frontmatter
-
-    def counting_parse(text: str) -> tuple[dict[str, typing.Any], str] | None:
-        nonlocal parse_calls
-        parse_calls += 1
-        return original_parse(text)
-
-    monkeypatch.setattr(entry_index.frontmatter, "parse_frontmatter", counting_parse)
+    parses = _count_parses(monkeypatch)
 
     adopted, _warnings = operations.entries_with_warnings({"status": "adopted"})
     active, _warnings = operations.entries_with_warnings({"status": "active"})
 
     assert [entry["filename"] for entry in adopted] == ["done.md"]
     assert [entry["filename"] for entry in active] == ["active.md"]
-    assert parse_calls == 0
+    assert not parses
 
 
 def test_target_repos_does_not_reparse_terminal_entries(
@@ -512,22 +489,8 @@ def test_saved_index_skips_parsing_after_restart_and_reads_body_on_demand(
     assert cache.is_file()
     _write_entry(notes, "processing", "changed.md", "後の本文に変えた")
     _age(changed)
-    parsed: list[str] = []
-    read: list[pathlib.Path] = []
-    original_parse = entry_index.frontmatter.parse_frontmatter
-    original_read = pathlib.Path.read_text
-
-    def recording_parse(text: str) -> typing.Any:
-        parsed.append(text)
-        return original_parse(text)
-
-    def recording_read(self: pathlib.Path, *args: typing.Any, **kwargs: typing.Any) -> str:
-        if self.suffix == ".md":
-            read.append(self)
-        return original_read(self, *args, **kwargs)
-
-    monkeypatch.setattr(entry_index.frontmatter, "parse_frontmatter", recording_parse)
-    monkeypatch.setattr(pathlib.Path, "read_text", recording_read)
+    parsed = _count_parses(monkeypatch)
+    read = _count_reads(monkeypatch)
     restarted = entry_index.EntryIndex(notes, cache_path=cache)
     inbox, _ = restarted.scan(("inbox",))
     processing, _ = restarted.scan(("processing",))
@@ -564,15 +527,7 @@ def test_preloaded_texts_let_first_search_after_restart_skip_reading_bodies(
     restarted = wi_operations.Operations(notes, index_cache_path=cache)
     restarted.warm_index()
     restarted.preload_entry_texts()
-    read: list[pathlib.Path] = []
-    original_read = pathlib.Path.read_text
-
-    def recording_read(self: pathlib.Path, *args: typing.Any, **kwargs: typing.Any) -> str:
-        if self.suffix == ".md":
-            read.append(self)
-        return original_read(self, *args, **kwargs)
-
-    monkeypatch.setattr(pathlib.Path, "read_text", recording_read)
+    read = _count_reads(monkeypatch)
     found, _warnings = restarted.entries_with_warnings({"q": "検索語1"})
     assert [item["filename"] for item in found] == ["entry-1.md"]
     assert not read

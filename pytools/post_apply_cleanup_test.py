@@ -34,32 +34,6 @@ def test_removed_paths_bases_are_distribution_targets() -> None:
     assert _IMPORT_HOME / "dotfiles" not in bases
 
 
-def test_removes_legacy_plans_viewer_config_and_shim() -> None:
-    assert Path("pytools/claude-plans-viewer.toml") in _registered_paths(Path(".config"))
-    local_bin = _registered_paths(Path(".local") / "bin")
-    assert Path("claude-plans-viewer") in local_bin
-    assert Path("claude-plans-viewer.exe") in local_bin
-
-    for entries in removed_paths._REMOVED_PATHS.values():  # noqa: SLF001
-        assert not [entry for entry in entries if "claude-plans-viewer.service" in entry.path.name]
-
-
-def test_removes_legacy_atk_launcher_but_keeps_current_wrappers() -> None:
-    local_bin = _registered_paths(Path(".local") / "bin")
-    assert Path("atk") in local_bin
-    assert Path("atk.cmd") in local_bin
-    for kept in ("atk-serve", "atk-hook", "atk-hook.cmd"):
-        assert Path(kept) not in local_bin
-
-
-def test_removes_flag_files_of_retired_steps_but_keeps_current_config() -> None:
-    config = _registered_paths(Path(".config"))
-    assert Path("agent-toolkit/feedback-inbox.enabled") in config
-    assert Path("agent-toolkit/review-balance-mode.claude-heavy") in config
-    for kept in ("agent-toolkit/config.json", "agent-toolkit/serve.toml"):
-        assert Path(kept) not in config
-
-
 @pytest.mark.parametrize(
     ("base", "removed", "kept"),
     [

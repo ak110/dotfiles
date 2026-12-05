@@ -97,7 +97,7 @@ WIの保存処理では表記診断を生成しない。
 handoffの抽出は成功時に`conversation.md`だけを残し、失敗時だけ抽出の両出力を診断として残す。
 保持する保存物は、`atk`が自動保存した出力（判定は[design-cli-auto-save.md](design-cli-auto-save.md)）、review-sessionの上限付き索引と全量bundle、会話不明時のhandoffである。
 レーンの回収結果とworktree-hookの診断、pytestの実行単位の隔離領域、稼働MCP向けのバージョンを固定したplugin-rootの複製とleaseも保持する。
-`atk agents wait`の本文は`agents-wait/<session_id>.md`の1ファイルだけが持ち、案内済みの行の記録（`journal.jsonl`）は本文のパスを持つ。
+`atk agents wait`の本文は`agents-wait/<session_id>.md`の1ファイルだけが持ち、案内済みの鍵の記録（`wait-journal/journal.jsonl`）は本文のパスだけを持つ。
 索引と全量は用途が異なり、plugin-rootとレーンの診断は作業ツリーと寿命が異なる。
 専用の検証証拠（`atk-command/record.json`、`plan-verify-results/results.json`、`exec-review-input/reviews.json`など）の生成機構は撤去した。
 検証結果の原本は引き継ぎ記録に置き、返却はその所在を示す。

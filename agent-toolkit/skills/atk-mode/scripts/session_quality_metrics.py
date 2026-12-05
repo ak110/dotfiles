@@ -482,21 +482,6 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                                 "scope": re.findall(r"(?m)^((?:\S+ )?(?:完成条件\d+|原文要求\d+「.+」)): ", tail),
                             }
                         )
-            if "--verify-run" in command and "pyfltr_precommit" in command:
-                match = re.search(
-                    r"pyfltr-precommit: run (\S+)は現在のHEADの内容(でpytestに成功している|の成功と確かめられない)", body
-                )
-                if match:
-                    events.append(
-                        {
-                            **common,
-                            "stage": "final-verification",
-                            "identity": f"run:{match[1]}",
-                            "outcome": ("success" if match[2].startswith("で") else "failure")
-                            if len(active_tables) == 1
-                            else "unknown",
-                        }
-                    )
             if "wait_ci" in command or "wait-ci" in command:
                 if _CI_RESULT_LINE.search(body):
                     legacy_ci_sources.add(item.record_id)

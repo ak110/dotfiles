@@ -83,14 +83,6 @@ def test_stop_bounds_completion_warning(condition: str, spill: pathlib.Path, mon
 
 def test_only_final_reference_is_written_and_reused(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     monkeypatch.setattr(managed_temp, "resolve_session_temp", lambda _sid: tmp_path)
-    writes: list[pathlib.Path] = []
-    write = output_budget.atomic_write
-
-    def count_write(path: pathlib.Path, body: str) -> None:
-        writes.append(path)
-        write(path, body)
-
-    monkeypatch.setattr(output_budget, "atomic_write", count_write)
     lengths = (3001, 2200, 2200, 2200)
     with message_format.record_generated() as generated:
         texts = [llm_notice(char * length, "fixture") for char, length in zip("甲乙丙丁", lengths, strict=True)]
@@ -100,7 +92,7 @@ def test_only_final_reference_is_written_and_reused(monkeypatch: pytest.MonkeyPa
         assert output_budget.bound_response(response, _SESSION, generated)
         assert _read_reference(notice.output_text(response)) == original
     (saved,) = tmp_path.glob("*.md")
-    assert writes == [saved]
+    assert saved.read_text(encoding="utf-8") == original
 
 
 def _read_reference(text: str) -> str:

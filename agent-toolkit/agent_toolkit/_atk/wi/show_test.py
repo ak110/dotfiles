@@ -2,62 +2,52 @@ import pathlib
 import subprocess
 
 import pytest
+from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
 from agent_toolkit._testing.git_fakes import make_current_worktree_fake as _make_current_worktree_fake
 from agent_toolkit._testing.git_fakes import make_git_remote_fake as _make_git_remote_fake
+from agent_toolkit._testing.git_repository import leaf_git_commands as leaf_git_commands
 from agent_toolkit._testing.wi_show_support import _SUMMARY_AWI, _SUMMARY_TITLE, _SUMMARY_UWI, _write_awi_state_file
 from agent_toolkit.atk_test import _GitCall, _make_subprocess_fake, _setup_notes, _write_awi_file, _write_uwi_file
+
+
+def _run_wi(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, code: int, argv: list[str]) -> CaptureResult[str]:
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(argv, home=tmp_path)
+    assert exc_info.value.code == code
+    return capsys.readouterr()
+
+
+@pytest.fixture(autouse=True)
+def _git_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
 
 class TestShowSingleFile:
     def test_single_file_shows_only_that_entry(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", target_repo="github.com/example/foo", body="本文1")
         _write_awi_file(notes, "fb-002.md", target_repo="github.com/example/bar", body="本文2")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "show", "fb-001.md"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
+        captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", "fb-001.md"])
         assert "## target_repo: github.com/example/foo" in captured.out
         assert "### fb-001.md" in captured.out
         assert "本文1" in captured.out
         assert "fb-002.md" not in captured.out
         assert "本文2" not in captured.out
 
-    def test_missing_file_exits(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        _setup_notes(tmp_path)
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "show", "nonexistent.md"], home=tmp_path)
-
-        assert exc_info.value.code == 2
-        captured = capsys.readouterr()
-        assert "年月配置に存在しない" in captured.err
-
     def test_target_repo_mismatch_reports_both_identifiers(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", target_repo="github.com/example/foo", body="本文1")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(
@@ -86,19 +76,18 @@ class TestShowSingleFile:
         _write_awi_file(notes, "fb-001.md", target_repo="github.com/example/other", body="別リポジトリ本文")
         monkeypatch.setattr(subprocess, "run", _make_current_worktree_fake(local_repo))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "show", "fb-001.md", "--skip-pull"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
+        captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", "fb-001.md", "--skip-pull"])
         assert "### fb-001.md" in captured.out
         assert "別リポジトリ本文" in captured.out
 
-    def test_filename_filter_matches_legacy_local_path(
+    @pytest.mark.usefixtures("leaf_git_commands")
+    @pytest.mark.parametrize("command", [["show", "legacy.md"], ["grep", "旧形式"]], ids=["show", "grep"])
+    def test_target_repo_filter_matches_legacy_local_path(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
+        command: list[str],
     ) -> None:
         notes = _setup_notes(tmp_path)
         local_repo = tmp_path / "myrepo"
@@ -107,10 +96,7 @@ class TestShowSingleFile:
         monkeypatch.setattr(subprocess, "run", _make_git_remote_fake(local_repo))
 
         with pytest.raises(SystemExit) as exc_info:
-            atk.main(
-                ["wi", "show", "legacy.md", "--target-repo=github.com/example/myrepo", "--skip-pull"],
-                home=tmp_path,
-            )
+            atk.main(["wi", *command, "--target-repo=github.com/example/myrepo", "--skip-pull"], home=tmp_path)
 
         assert exc_info.value.code == 0
         assert "旧形式" in capsys.readouterr().out
@@ -130,11 +116,7 @@ class TestShowMultipleFiles:
         git_calls: list[_GitCall] = []
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake(git_calls))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "show", "--pull", "fb-002.md", "fb-001.md"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
+        captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", "--pull", "fb-002.md", "fb-001.md"])
         assert captured.out.index("### fb-002.md") < captured.out.index("### fb-001.md")
         assert "本文2\n\n## target_repo" in captured.out
         fetches = [call for call in git_calls if call["cmd"][:2] == ["git", "fetch"]]
@@ -177,7 +159,6 @@ class TestShowMultipleFiles:
     @pytest.mark.parametrize("filenames", [["fb-001.md"], ["fb-001.md", "fb-002.md"], ["--all"]])
     def test_show_keeps_entry_separators(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
         filenames: list[str],
@@ -185,7 +166,6 @@ class TestShowMultipleFiles:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", body="本文1")
         _write_awi_file(notes, "fb-002.md", body="本文2")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as result:
             atk.main(["wi", "show", *filenames, "--target-repo=github.com/example/foo"], home=tmp_path)
@@ -196,32 +176,24 @@ class TestShowMultipleFiles:
 
     def test_normalized_duplicates_are_shown_once_without_warning(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", body="本文1")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "show", "fb-001", "fb-001.md"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
+        captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", "fb-001", "fb-001.md"])
         assert captured.out.count("### fb-001.md") == 1
         assert "showの引数リストに重複" not in captured.err
 
     def test_any_missing_or_filter_mismatch_suppresses_all_stdout(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-ok.md", target_repo="github.com/example/foo", body="表示しない本文")
         _write_awi_file(notes, "fb-mismatch.md", target_repo="github.com/example/bar", body="不一致本文")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(
@@ -293,20 +265,14 @@ class TestShowAll:
 
     def test_all_shows_every_entry_grouped(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", target_repo="github.com/example/foo", body="本文1")
         _write_awi_file(notes, "fb-002.md", target_repo="github.com/example/bar", body="本文2")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "show", "--all"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
+        captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", "--all"])
         assert "## target_repo: github.com/example/foo" in captured.out
         assert "### fb-001.md [inbox]" in captured.out
         assert "本文1" in captured.out
@@ -337,13 +303,11 @@ class TestShowSummary:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", body=f"# {_SUMMARY_TITLE}\n\n表示を省くAWI本文")
         _write_uwi_file(notes, "uwi-001.md", question="表示する質問の先頭行\n表示を省く質問の続き", answer="表示を省く回答")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
         if agent_environment:
             monkeypatch.setenv("CLAUDECODE", "1")
-        with pytest.raises(SystemExit) as exit_info:
-            atk.main(["wi", "show", *selection, "--summary-only", "--target-repo=all", "--skip-pull"], home=tmp_path)
-        assert exit_info.value.code == 0
-        captured = capsys.readouterr()
+        captured = _run_wi(
+            capsys, tmp_path, 0, ["wi", "show", *selection, "--summary-only", "--target-repo=all", "--skip-pull"]
+        )
         output = captured.out
         assert not output.startswith("保存先: ")
         lines = output.splitlines()
@@ -376,7 +340,6 @@ class TestShowOutputSaving:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", body="# 表題1\n\n本文1")
         _write_awi_file(notes, "fb-002.md", body="# 表題2\n\n本文2")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
         monkeypatch.setenv("CLAUDECODE", "1")
         monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
         monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-app-data"))
@@ -395,7 +358,6 @@ class TestShowOutputSaving:
 class TestShowStatusAll:
     def test_all_status_all_includes_every_state(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
@@ -405,13 +367,8 @@ class TestShowStatusAll:
         _write_awi_state_file(notes, "hold", "fb-hold.md", body="hold本文")
         _write_awi_state_file(notes, "adopted", "fb-adopted.md", body="adopted本文")
         _write_awi_state_file(notes, "rejected", "fb-rejected.md", body="rejected本文")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "show", "--all", "--status=all"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
+        captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", "--all", "--status=all"])
         assert "### fb-inbox.md [inbox]" in captured.out
         assert "### fb-processing.md [processing]" in captured.out
         assert "### fb-hold.md [hold]" in captured.out

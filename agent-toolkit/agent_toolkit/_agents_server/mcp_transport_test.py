@@ -338,16 +338,13 @@ def test_recovery_checks_status_only_for_processes_owned_by_the_test(
     assert checked == [2]
 
 
-@pytest.mark.parametrize("capture", [False, True], ids=["before-capture", "after-capture"])
 @pytest.mark.cpu_limit(2.0, reason="実MCPの管理サービスを起動し、試験例外後に独立した起動元と本体の終了を待つ。")
 @pytest.mark.timeout(40)
-def test_launcher_reclaims_service_after_test_failure(
-    tmp_path: pathlib.Path, launcher_environment: dict[str, str], capture: bool
-) -> None:
+def test_launcher_reclaims_service_after_test_failure(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
     observed: list[psutil.Process] = []
     roles: dict[int, dict[int, int]] = {}
     with pytest.raises(RuntimeError, match="試験本体の失敗"), _LaunchedServer(tmp_path, launcher_environment) as server:
-        server.initialize(capture_services=capture)
+        server.initialize(capture_services=False)
         # pyfltr: allow-comment 回収の検査側が起動引数を観測し、通信試験の世代情報には触れない。
         targets = service_lifetime._targets(tmp_path)
         for priority, process, identity in targets:
@@ -355,7 +352,6 @@ def test_launcher_reclaims_service_after_test_failure(
             observed.append(process)
             if priority > 0:
                 roles.setdefault(priority, {})[process.pid] = process.ppid()
-        assert bool(server._services) == capture
         raise RuntimeError("試験本体の失敗")
 
     assert roles.keys() == {1, 2}

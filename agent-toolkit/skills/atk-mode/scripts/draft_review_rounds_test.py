@@ -458,18 +458,6 @@ def test_index_preserves_attribution_from_same_timestamp_requests(tmp_path, prom
         assert draft_review_rounds.period(found, _time(26), _time(28)) == expected
 
 
-def test_code_version_follows_transitive_script_imports(tmp_path):
-    (tmp_path / "entry.py").write_text("from helper import value\n", encoding="utf-8")
-    (tmp_path / "helper.py").write_text("from detail import value\n", encoding="utf-8")
-    detail = tmp_path / "detail.py"
-    detail.write_text("value = 1\n", encoding="utf-8")
-    version = draft_review_rounds.derived_index.code_version
-    first = version("entry", script_root=tmp_path)
-    detail.write_text("value = 2\n", encoding="utf-8")
-    version.cache_clear()
-    assert version("entry", script_root=tmp_path) != first
-
-
 @pytest.fixture(name="copied_sources")
 def _copied_sources(tmp_path, monkeypatch):
     root = tmp_path / "sources"
@@ -490,22 +478,32 @@ def _append(path: Path, text: str) -> None:
     draft_review_rounds.derived_index.code_version.cache_clear()
 
 
-@pytest.mark.parametrize(
-    "unrelated",
-    [
-        "agent_toolkit/_atk/help_text.py",
-        "agent_toolkit/_atk/wi/add.py",
-        "agent_toolkit/_agents_server/tool_descriptions.py",
-        "agent_toolkit/_agents_server/state.py",
-        "scripts/review_second_round.py",
-        "scripts/session_evidence_extract.py",
-        "scripts/session_evidence_tool_calls_records.py",
-        "scripts/session_evidence_stats.py",
-        "agent_toolkit/_common/session_family.py",
-        "agent_toolkit/_common/record_metadata_index.py",
-    ],
-)
-def test_index_reuses_values_after_unrelated_code_changes(tmp_path, capsys, copied_sources, unrelated):
+_UNRELATED = [
+    "agent_toolkit/_atk/help_text.py",
+    "agent_toolkit/_atk/wi/add.py",
+    "agent_toolkit/_agents_server/tool_descriptions.py",
+    "agent_toolkit/_agents_server/state.py",
+    "scripts/review_second_round.py",
+    "scripts/session_evidence_extract.py",
+    "scripts/session_evidence_tool_calls_records.py",
+    "scripts/session_evidence_stats.py",
+    "agent_toolkit/_common/session_family.py",
+    "agent_toolkit/_common/record_metadata_index.py",
+]
+_RELATED = [
+    "scripts/draft_review_rounds.py",
+    "scripts/session_evidence_calls.py",
+    "scripts/session_evidence_execution.py",
+    "agent_toolkit/_common/session_record_data.py",
+    "agent_toolkit/_common/agy_records.py",
+]
+
+
+def test_index_follows_only_extraction_code_changes(tmp_path, capsys, copied_sources):
+    """抽出に使わないコードの変更は値を再利用し、使うコード（推移的importを含む）の変更は再解析する。
+
+    pyfltr: allow-comment
+    """
     log = _Log(tmp_path / "records" / "source.jsonl")
     log.path.parent.mkdir()
     log.start("reviewer", subagent_md_path=_ROLE)
@@ -515,34 +513,10 @@ def test_index_reuses_values_after_unrelated_code_changes(tmp_path, capsys, copi
     index = tmp_path / "index.json"
     assert draft_review_rounds.collect([log.path], index=index) == expected
     assert "解析=1件、再利用=0件" in capsys.readouterr().err
-    _append(copied_sources / unrelated, "\n# 抽出に使わない変更\n")
-    assert draft_review_rounds.collect([log.path], index=index) == expected
-    assert "解析=0件、再利用=1件" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    "related",
-    [
-        "scripts/draft_review_rounds.py",
-        "scripts/session_evidence_calls.py",
-        "scripts/session_evidence_execution.py",
-        "agent_toolkit/_common/session_record_data.py",
-        "agent_toolkit/_common/agy_records.py",
-    ],
-)
-def test_index_reparses_records_after_extraction_code_changes(tmp_path, capsys, copied_sources, related):
-    log = _Log(tmp_path / "records" / "source.jsonl")
-    log.path.parent.mkdir()
-    log.start("reviewer", subagent_md_path=_ROLE)
-    log.wait("reviewer", _judgment("/draft.md", "合格"))
-    expected = log.collect()
-    os.utime(log.path, (1, 1))
-    index = tmp_path / "index.json"
-    assert draft_review_rounds.collect([log.path], index=index) == expected
-    capsys.readouterr()
-    _append(copied_sources / related, "\n# 抽出に使う変更\n")
-    assert draft_review_rounds.collect([log.path], index=index) == expected
-    assert "解析=1件、再利用=0件" in capsys.readouterr().err
+    for changed, reparsed in [*((name, False) for name in _UNRELATED), *((name, True) for name in _RELATED)]:
+        _append(copied_sources / changed, "\n# 変更\n")
+        assert draft_review_rounds.collect([log.path], index=index) == expected
+        assert ("解析=1件、再利用=0件" if reparsed else "解析=0件、再利用=1件") in capsys.readouterr().err, changed
 
 
 def test_index_version_tracks_every_import_used_for_extraction():

@@ -401,10 +401,22 @@ def test_stage_heading_precedes_child_output_when_stdout_is_not_a_terminal() -> 
     assert result.stdout.splitlines() == ["=== [1/4] stage ===", "child", "=== [2/4] next ===", "child2"]
 
 
-@pytest.mark.parametrize(
-    "operation",
-    ["init", "status", "diff", "apply", "prepare", "plugins", "log", "report", "git", "validation", "lock"],
-)
+_STAGE_FAULT_OPERATIONS = {
+    "永続ログの開始": "log",
+    "git timeout設定の検証": "validation",
+    "更新ロックの取得": "lock",
+    "dotfiles自身のGit更新": "git",
+    "agent-toolkitの共有依存環境の準備": "prepare",
+    "dotfilesプラグインのgit pull": "plugins",
+    "chezmoi init (テンプレート再展開)": "init",
+    "chezmoi status (apply予定のファイル)": "status",
+    "chezmoi diff (上書き前の差分)": "diff",
+    "chezmoi apply (post-apply実行)": "apply",
+    "更新失敗の起票": "report",
+}
+
+
+@pytest.mark.parametrize("operation", _STAGE_FAULT_OPERATIONS.values())
 @pytest.mark.parametrize("timed_out", [False, True])
 def test_main_injected_production_boundary(
     monkeypatch: pytest.MonkeyPatch,
@@ -469,19 +481,8 @@ def test_main_injected_production_boundary(
 # test-copy-contract: 本体の宣言段追加時に本番境界注入の被覆漏れを検出する。
 def test_production_injection_covers_non_bootstrap_declarations() -> None:
     """新しい本体段も、本番境界の注入が無ければ検証を失敗させる。"""
-    assert {stage.name for stage in update_dotfiles.update_dotfiles_stages.STAGES if stage.where != "bootstrap"} == {
-        "永続ログの開始",
-        "git timeout設定の検証",
-        "更新ロックの取得",
-        "dotfiles自身のGit更新",
-        "agent-toolkitの共有依存環境の準備",
-        "dotfilesプラグインのgit pull",
-        "chezmoi init (テンプレート再展開)",
-        "chezmoi status (apply予定のファイル)",
-        "chezmoi diff (上書き前の差分)",
-        "chezmoi apply (post-apply実行)",
-        "更新失敗の起票",
-    }
+    declared = {stage.name for stage in update_dotfiles.update_dotfiles_stages.STAGES if stage.where != "bootstrap"}
+    assert declared == set(_STAGE_FAULT_OPERATIONS)
 
 
 @pytest.mark.parametrize(

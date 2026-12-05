@@ -18,7 +18,6 @@ from agent_toolkit._testing.plan_structure_support import (
     _VALID_DETAIL_CONTENT,
     _VALID_MAIN_CONTENT,
     _canonical_human_main_content,
-    _canonical_main_content,
     _origin_check,
     _plan_with_uncovered_requirement,
     _wi_source,
@@ -305,13 +304,6 @@ def test_markdown_body_text_excludes_code_fence() -> None:
 
     assert "`~/.claude/plans/01-計画-1a2b.bugs.md`" in body
     assert "のパスで書く" not in body
-
-
-def test_main_and_detail_canonical_pass_structure_check() -> None:
-    work_type, main_errors = plan_sections.check_plan_main_structure(_canonical_main_content())
-    assert work_type == "通常変更"
-    assert not main_errors
-    assert not plan_sections.check_plan_detail_structure(_VALID_DETAIL_CONTENT, work_type)
 
 
 @pytest.mark.parametrize(

@@ -4,6 +4,7 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._hooks import stop_session
 from agent_toolkit._hooks.background_tasks import is_pending_async_work
 from agent_toolkit._testing.background_tasks_support import (
     _assistant_entry,
@@ -129,16 +130,13 @@ class TestIsPendingAsyncWork:
         assert is_pending_async_work(str(t), "", session_state=None) is expected
 
 
-def test_unresolved_completion_log_redacts_before_truncating(monkeypatch: pytest.MonkeyPatch) -> None:
-    from agent_toolkit._hooks import background_tasks_notifications  # pylint: disable=import-outside-toplevel
+def test_unresolved_completion_log_redacts_before_truncating(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+    detail = "z" * 400 + " https://" + "A" * 45 + "@example.org token=synthetic-secret-0123"
+    entry = _user_entry("<task-notification><status>completed</status><summary>" + detail + "</summary></task-notification>")
+    t = _write_transcript(tmp_path, [_user_entry("hello"), entry])
+    is_pending_async_work(str(t), "S1", session_state=None)
 
-    recorded: list[dict] = []
-    monkeypatch.setattr(
-        background_tasks_notifications, "append_stop_log", lambda _session, _decision, context: recorded.append(context)
-    )
-    detail = "z" * 480 + " https://" + "A" * 45 + "@example.org token=synthetic-secret-0123"
-    background_tasks_notifications._log_unresolved_completion("S1", detail)  # pylint: disable=protected-access
-
-    saved = recorded[0]["notification"]
-    assert "A" * 10 not in saved
-    assert len(saved) <= 500
+    saved = stop_session.stop_log_path("S1").read_text(encoding="utf-8")
+    assert "task_notification_unresolved" in saved
+    assert "A" * 10 not in saved and "synthetic-secret" not in saved

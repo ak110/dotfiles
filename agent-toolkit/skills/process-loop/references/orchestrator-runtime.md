@@ -33,7 +33,6 @@ CLIは対話セッションを起動し、そのセッションが複数リポ�
 依存、既存のレーン上限、後続が使う配布物のバージョンと接続の検収は変えない。
 外部の返事を待つのか、ユーザーの回答を待つのかは、引き継ぎだけで判断せず対象の質問UWIと依存するAWIを読む。
 待ちの事情を新たに知った時点でUWIへ経過を追記し、AWIには参照と作業固有の再開条件を置く。
-`--once`は対話CLIが終了した後に再起動しない指定である。
 Codexの上限を検出した単回実行の終了0はCLIの停止を示す。
 処理の完遂は、統括が保存した対象別の結果と残工程で確かめる。
 登録全体を手動で1回だけ処理する場合は `process-wi all-repos` を選ぶ。
@@ -62,20 +61,20 @@ Herdrの監視だけが止まるため、通知が来ないことを承認や質
 
 ## 次にやることの項目
 
-起動コマンド（前景の`atk wi process-loop`。交代をまたいで動き続ける）は、60秒ごとに観測して次にやることを判定する。
-届ける経路は起動入力、PostToolUseの通知、`atk wi process-loop wait`の`status: process_loop_signal`の行（配下の待機と合成した時）か本文（配下が無い時）で、同じ項目を会話ごとに1回だけ届ける。
+起動コマンドが判定した次にやることを届ける経路は起動入力、PostToolUseの通知、`atk wi process-loop wait`の`status: process_loop_signal`の行（配下の待機と合成した時）か本文（配下が無い時）で、同じ項目を会話ごとに1回だけ届ける。
 統括は経過時間を測らず、届いた項目を下表で処置する。
 閾値は起動コマンドが持つ。
 統括は項目の事実とプロジェクト規範を照合し、`agent-toolkit:process-wi/references/orchestration.md`の着手・統合・公開の順へ反映する。
 
 | 項目 | 届く条件 | 処置と読む資料 |
 | --- | --- | --- |
-| merge | 巡回の対象のinboxに、取り込み前のマージ用AWI（`source: implement`で`merge_branch`を持つ）がある。30分ごとと区切りごとに届け直す | 統合を行うレーン担当へ取り込みを指示する。同じ資源を使う作業と競合する時は通常の着手順に従う。統合だけで成果が届くため、レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象にしない。手順は`agent-toolkit:implement/SKILL.md`「マージ用AWIの処理」 |
+| merge | 巡回の対象のinboxに、取り込み前のマージ用AWI（`source: implement`で`merge_branch`を持つ）がある。30分ごとと区切りごとに届け直す | 統合を行うレーン担当へ、本文の制約に従って取り込みを指示する。手順は`agent-toolkit:implement/SKILL.md`「マージ用AWIの処理」 |
 | rotate | 前の区切りから3時間、統括の会話の稼働が20時間 | 原子的な操作を終えた区切りで、process-wiのall-reposの「統括の交代」で交代する |
 | publish | 対象に未公開の統合かリリースの取り込み（期限到達として示す）がある | `agent-toolkit:process-loop/references/orchestrator-publication.md`「継続中の公開と更新」で統合先、公開先、担当の有無と期限前の先行公開を確かめる |
 | publication_check | 公開元・追跡先・履歴の照会に失敗し、未公開の有無が未確認 | 選定原本と公開先の設定を確かめて観測し直す。それまでは公開・分岐調整を起動しない |
 | release_check | 系統が既定ブランチと異なる対象で、便の締切より前の未リリースのcommitがある時に便ごとに1回。urgentのWIが未リリースなら緊急便として30分ごと | `agent-toolkit:process-loop/references/orchestrator-publication.md`「継続中の公開と更新」で公開担当へ割り当てる。統合は止めない |
 | version_mismatch | `atk serve versions`の対象サービスの不一致・取得不能か、ホスト本体のバージョンが区間の開始時と異なる | 更新・再起動の要否を判定し、取り込みが要れば交代する。後任が`atk serve versions --published <公開OID> --published-branch <対象ホストの追跡系統>`で稼働中のバージョンを検収する。dotfilesの運用対象と確認操作は`docs/development/operations-services.md` |
+| unleased_processing | リース導入前に着手したprocessingの項目がある。集合が変わるたびに1回 | 本文の確認で処理が止まった項目だけ戻す。判断できなければユーザーへ確認する |
 | new_work | 新着AWI、新たに回答されたUWI（CI失敗とIssue・PRの定期確認で保存されたAWIを含む） | 固定の手順2で`agent-toolkit:process-wi/references/orchestration.md`により判定する |
 | `abort`の通知 | `atk wi process-loop abort` | `agent-toolkit:process-loop/references/orchestrator-recovery.md`「中断と終了」 |
 | 追加指示の通知 | `atk wi process-loop instruct` | 本書「追加指示を受け取った時」に従う |
@@ -99,6 +98,5 @@ Herdrの監視だけが止まるため、通知が来ないことを承認や質
 目的や認可などユーザーしか決められない事項が残った時だけ確認する。
 調べた結果、実際の処置、未処置の理由と残る対応はreport-to-userの「逸脱の報告」に従う。
 
-起動コマンドは、点検担当（`agent-toolkit:process-loop/references/periodic-inspection.md`）、CI失敗とIssue・PRの定期確認、交代時の振り返りを統括の会話の外で起動する。
-起動の時機と停止の指定は`atk wi process-loop --help`にある。
+統括の会話の外で起動する点検・定期確認・振り返りの時機と停止は`atk wi process-loop --help`にある。
 点検担当は異常があれば追加指示として統括へ届け、定期確認が保存したAWIはnew_workの項目で届く。

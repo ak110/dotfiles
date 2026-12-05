@@ -111,7 +111,6 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk lane delete",
         "atk lane integrate",
         "atk lane merge-release",
-        "atk lane verify-project",
         "atk lane recover",
         "atk trial-worktree create",
         "atk trial-worktree finish",
@@ -144,6 +143,7 @@ READ_ONLY_COMMANDS = frozenset(
         "atk review-table show",
         "atk review-audit list",
         "atk review-audit pending",
+        "atk wait-background",
     }
 )
 """読み取り専用型のリーフサブコマンド。成功行を書かない。"""

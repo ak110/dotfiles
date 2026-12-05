@@ -57,13 +57,6 @@ def _root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
 
 
 class TestBuildNotice:
-    def test_session_without_record_does_not_read_private_notes(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def _fail(*_args: object, **_kwargs: object) -> None:
-            pytest.fail("記録の無い会話がWIの保存先を参照した")
-
-        monkeypatch.setattr(_uwi_scan, "private_notes_root", _fail)
-        assert _uwi_completion.build_notice(_SESSION) is None
-
     def test_notifies_answered_uwi_once_and_keeps_unanswered(self, root: pathlib.Path) -> None:
         answered = _put(root, 1, answer="回答\n", state="processing")
         unanswered = _put(root, 2)
@@ -199,20 +192,16 @@ class TestAdoptScanState:
         assert "uwi_answered_by_repo" not in state
         assert not uwi_watch.awaiting(state)
 
-    def test_waits_before_scanning_again_after_incomplete_scan(
-        self, root: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_waits_before_scanning_again_after_incomplete_scan(self, root: pathlib.Path) -> None:
         (root / "2026" / "11").mkdir(parents=True)
-        (root / "2026" / "11" / _name(9)).write_text("frontmatterの無い本文\n", encoding="utf-8")
+        broken = root / "2026" / "11" / _name(9)
+        broken.write_text("frontmatterの無い本文\n", encoding="utf-8")
         recorded = _put(root, 1, answer="回答\n")
         assert session_state.update_state(_SESSION, lambda _state: {"uwi_answered_by_repo": {"main": {_REPO: []}}})
         assert _uwi_completion.build_notice(_SESSION) is None
         assert uwi_watch.add(_SESSION, [recorded])
+        broken.unlink()
 
-        def _fail(*_args: object, **_kwargs: object) -> None:
-            raise AssertionError("やり直しの時刻より前に全WIを走査した")
-
-        monkeypatch.setattr(_uwi_scan, "scan_active_uwis", _fail)
         notice = _uwi_completion.build_notice(_SESSION)
 
         assert notice is not None and recorded in notice

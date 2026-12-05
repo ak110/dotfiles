@@ -20,7 +20,8 @@ Python側は、目印が`ready`であり、かつファイルの更新時刻が�
 予約の消費は次のCLIの実起動が担当し、終了コマンドは予約を保持する。
 
 終了要求は、セッションが配下の作業と結果を回収してから送る。
-agent-toolkitはcronのタスクを作らないため、`/exit`の前にcronのタスクを削除しない。
+agent-toolkitはcronのタスクを作らず、`/exit`の前にcronのタスクを削除しない。
+Stop入力の`session_crons`が空でない時は、交代と協調の終了を保留して理由を示す（`docs/development/design-workflow-termination.md`「セッションの終了」）。
 
 無進捗のStop判定は警告にとどまり、終了要求は発行しない。
 終了要求が`requested`か特定PIDへの終了要求として成立した場合、そのStop hookの応答は停止の通知だけになる。

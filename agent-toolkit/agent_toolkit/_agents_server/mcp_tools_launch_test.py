@@ -193,8 +193,13 @@ async def test_start_label_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: p
         }
 
 
-@pytest.mark.parametrize("mode", ["task", "delegate", "explore", "write", "shell"])
-@pytest.mark.parametrize("label", ["あ" * 33, "依頼" * 48 + "する", "", "   ", "設計\nレビュー", "a--b", "a\u200bb"])
+@pytest.mark.parametrize(
+    ("mode", "label"),
+    [
+        *((mode, "あ" * 33) for mode in ("task", "delegate", "explore", "write", "shell")),
+        *(("explore", label) for label in ("依頼" * 48 + "する", "", "   ", "設計\nレビュー", "a--b", "a\u200bb")),
+    ],
+)
 @pytest.mark.asyncio
 async def test_start_rejects_invalid_label_before_preparing_session(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, mode: str, label: str

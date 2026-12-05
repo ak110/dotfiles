@@ -98,7 +98,7 @@ def public_wait_response(payload: Mapping[str, Any]) -> dict[str, Any]:
     return response
 
 
-def print_rows(rows: list[dict[str, Any]], *, journal: pathlib.Path | None) -> None:
+def print_rows(rows: list[dict[str, Any]]) -> None:
     """待機の行を前景へ書く。  pyfltr: allow-comment
 
     エージェント環境では、通知・終了の内訳と上限内の本文の要約を書き、終了以外の行を1行のJSONとして続ける。
@@ -120,7 +120,7 @@ def print_rows(rows: list[dict[str, Any]], *, journal: pathlib.Path | None) -> N
         for row in public
         if row.get("status") not in state.TERMINAL_STATUSES
     )
-    notices_reference, warning = wait_summary.prepare_notices_reference(public, _write_notices, journal)
+    notices_reference, warning = wait_summary.prepare_notices_reference(public, _write_notices)
     if warning is not None:
         print(warning, file=sys.stderr, flush=True)
     summary = wait_summary.render(public, reserved_bytes=len(others.encode("utf-8")), notices_reference=notices_reference)
@@ -135,12 +135,15 @@ def _write_notices(text: str) -> pathlib.Path:
         raise OSError(str(error)) from error
 
 
-def remember_progress_receipts(recipient: str | None, journal: pathlib.Path, rows: list[tuple[dict[str, Any], int]]) -> None:
-    """統括が受け取った担当の受領WIを、案内した記録の行への参照とともに会話の状態へ残す。  pyfltr: allow-comment"""
+def remember_progress_receipts(recipient: str | None, rows: list[tuple[dict[str, Any], str]]) -> None:
+    """統括が受け取った担当の受領WIを、
+
+    案内した記録の行への参照（`<path>#<seq>`）とともに会話の状態へ残す。  pyfltr: allow-comment
+    """
     if recipient is None or recipient != process_loop_session.identified_process_loop_session_id(os.environ):
         return
     receipts: dict[str, dict[str, str]] = {}
-    for row, seq in rows:
+    for row, reference in rows:
         if not isinstance(session_id := row.get("session_id"), str):
             continue
         bodies = (
@@ -153,7 +156,7 @@ def remember_progress_receipts(recipient: str | None, journal: pathlib.Path, row
         )
         for body in bodies:
             for name in wait_journal.assignment_wis(body):
-                receipts.setdefault(session_id, {})[name] = wait_journal.reference(journal, seq)
+                receipts.setdefault(session_id, {})[name] = reference
     if not receipts:
         return
 

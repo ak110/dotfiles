@@ -23,52 +23,30 @@ def _enable_autonomous_exit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", raising=False)
 
 
-class TestAppend:
-    def test_append_writes_one_line(self) -> None:
-        _process_loop_log.append("loop_iter_start", count=3)
-        content = _process_loop_log.log_path().read_text(encoding="utf-8")
-        lines = content.splitlines()
-        assert len(lines) == 1
-        assert "event=loop_iter_start" in lines[0]
-        assert "count=3" in lines[0]
-
-    def test_append_multiple_events_accumulate(self) -> None:
-        _process_loop_log.append("session_start")
-        _process_loop_log.append("session_end", elapsed_sec=12.5)
-        lines = _process_loop_log.log_path().read_text(encoding="utf-8").splitlines()
-        assert len(lines) == 2
-        assert "event=session_start" in lines[0]
-        assert "event=session_end" in lines[1]
-        assert "elapsed_sec=12.5" in lines[1]
-
-    def test_append_creates_parent_directory(self) -> None:
-        assert not _process_loop_log.log_path().parent.exists()
-        _process_loop_log.append("session_start")
-        assert _process_loop_log.log_path().exists()
+def test_append_accumulates_one_line_per_event_and_creates_the_directory() -> None:
+    assert not _process_loop_log.log_path().parent.exists()
+    _process_loop_log.append("loop_iter_start", count=3)
+    _process_loop_log.append("session_end", elapsed_sec=12.5)
+    lines = _process_loop_log.log_path().read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    assert "event=loop_iter_start" in lines[0] and "count=3" in lines[0]
+    assert "event=session_end" in lines[1] and "elapsed_sec=12.5" in lines[1]
 
 
-class TestNoop:
-    def test_append_is_noop_without_env_var(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """`AGENT_TOOLKIT_PROCESS_LOOP_SESSION`未設定時はログファイルを作成しない。"""
-        monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
-        _process_loop_log.append("session_start")
-        assert not _process_loop_log.log_path().exists()
-
-    def test_append_is_noop_with_falsy_value(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """`AGENT_TOOLKIT_PROCESS_LOOP_SESSION=0`など非`1`値もno-opとして扱う。"""
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "0")
-        _process_loop_log.append("session_start")
-        assert not _process_loop_log.log_path().exists()
-
-    def test_nested_session_id_does_not_write(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "parent")
-        _process_loop_log.append("subagent_start", session_id="nested")
-        assert not _process_loop_log.log_path().exists()
-
-    def test_matching_session_id_writes(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "parent")
-        _process_loop_log.append("subagent_start", session_id="parent")
-        assert "event=subagent_start" in _process_loop_log.log_path().read_text(encoding="utf-8")
+@pytest.mark.parametrize(
+    ("session_env", "session_id", "written"),
+    [(None, "parent", False), ("0", "parent", False), ("1", "nested", False), ("1", "parent", True)],
+    ids=["unset", "falsy", "nested-session", "same-session"],
+)
+def test_append_writes_only_in_the_orchestrator_session(monkeypatch, session_env, session_id, written) -> None:
+    """`AGENT_TOOLKIT_PROCESS_LOOP_SESSION`が`1`でない、または別の会話のIDからはログを作らない。 pyfltr: allow-comment"""
+    if session_env is None:
+        monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION")
+    else:
+        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", session_env)
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "parent")
+    _process_loop_log.append("subagent_start", session_id=session_id)
+    assert _process_loop_log.log_path().exists() is written
 
 
 class TestRotation:

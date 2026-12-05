@@ -49,10 +49,8 @@ writes_worktree: true
 1. 代表レーンの担当は、各レーンの原HEADと証拠、現在のベースの完全OIDを保ち、代表レーンの専用worktreeでベースと待ちのレーンを通常のmergeで重ねる。
    実装OID、要求、レビューの収束と各レーンの所有登録は保ち、競合解消の検収は`agent-toolkit:process-wi/references/integration.md`に従う。
 2. 合成直後に、プロジェクトが定める短い検査を実行する。
-   dotfilesでは `.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」の行数とスキル参照の検査を先に行う。
    不合格なら広い試験や統合操作を始めず、手順4で切り分け、是正した候補で検証をやり直す。
    前段が成功したら、合成候補とベースの差分から、変更箇所と直接の利用側の検証対象の和集合を選び、プロジェクトが統合の前に必須とする受理の操作までを1回の変更範囲の検証にまとめる。
-   dotfilesでは範囲検証の実引数を固定し、候補外から読むファイルをmanifestへ列挙する。
    各レーンのベースコミットでの成功は統合待ちへの証拠であり、合成候補の成功とは区別する。
    ローカルの全体検証を追加せず、全体はpublish-changesの「検証とCI」へ渡す。
 3. 成功した候補を、代表レーンのmanifestと`atk lane integrate`の既存の排他で一括してfast-forwardする。

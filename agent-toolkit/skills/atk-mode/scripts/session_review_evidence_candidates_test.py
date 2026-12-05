@@ -62,64 +62,63 @@ def test_transcript_alias_selects_the_single_record_source(
     assert evidence.main([str(transcript), "--transcript", str(transcript)]) == 2
 
 
-def test_candidates_exclude_runtime_inputs_before_selecting_initial_request() -> None:
-    timeline = [
-        {"kind": "user", "record": "main", "line": 1, "text": "環境情報", "runtime_generated": True},
-        {"kind": "user", "record": "main", "line": 2, "text": "<skill>\n本文\n</skill>", "runtime_inserted": True},
-        {"kind": "user", "record": "main", "line": 3, "text": "最初の依頼"},
-        {"kind": "user", "record": "main", "line": 4, "text": "後続の訂正"},
-        {"kind": "user", "record": "main", "line": 5, "text": "通常文中の <skill> という表記"},
-    ]
-
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
-
-    items = [item for item in candidates if item["kind"] == "candidate"]
-    assert sorted(item["locators"][0]["line"] for item in items) == [4, 5]
-    assert candidates[-1]["excluded"] == {"initial-request": 1, "runtime-inserted": 1, "runtime-meta": 1}
+def _user(line: int, text: str, **flags: bool) -> dict:
+    return {"kind": "user", "record": "main", "line": line, "text": text, **flags}
 
 
-def test_candidates_exclude_boundary_marked_injections() -> None:
-    normative = '<normative-context source="agent-toolkit" kind="rules-main">\n条文\n</normative-context>'
-    hook_notice = (
-        '<agent-toolkit-hook-message source="agent-toolkit/rules_context" kind="notice">\n注記\n</agent-toolkit-hook-message>'
-    )
-    timeline = [
-        {"kind": "user", "record": "main", "line": 1, "text": normative, "runtime_inserted": True},
-        {"kind": "user", "record": "main", "line": 2, "text": hook_notice, "runtime_inserted": True},
-        {"kind": "user", "record": "main", "line": 3, "text": "最初の依頼"},
-        {"kind": "user", "record": "main", "line": 4, "text": "後続の訂正"},
-    ]
-
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
-
-    items = [item for item in candidates if item["kind"] == "candidate"]
-    assert sorted(item["locators"][0]["line"] for item in items) == [4]
-    assert candidates[-1]["excluded"]["runtime-inserted"] == 2
-    assert candidates[-1]["excluded"]["initial-request"] == 1
+_NORMATIVE = '<normative-context source="agent-toolkit" kind="rules-main">\n条文\n</normative-context>'
+_HOOK_NOTICE = (
+    '<agent-toolkit-hook-message source="agent-toolkit/rules_context" kind="notice">\n注記\n</agent-toolkit-hook-message>'
+)
 
 
-def test_candidates_exclude_initial_codex_skill_pair_without_hiding_later_intervention() -> None:
-    timeline = [
-        {"kind": "user", "record": "main", "line": 1, "text": "環境情報", "runtime_generated": True},
-        {"kind": "user", "record": "main", "line": 2, "text": f"${skill_modes.PROCESS_WI}"},
-        {
-            "kind": "user",
-            "record": "main",
-            "line": 3,
-            "text": f"<skill>\n<name>{skill_modes.PROCESS_WI}</name>\n本文は後段で省略",
-        },
-        {"kind": "user", "record": "main", "line": 4, "text": "途中で方針を変更する"},
-    ]
-
+@pytest.mark.parametrize(
+    ("timeline", "lines", "excluded"),
+    [
+        pytest.param(
+            [
+                _user(1, "環境情報", runtime_generated=True),
+                _user(2, "<skill>\n本文\n</skill>", runtime_inserted=True),
+                _user(3, "最初の依頼"),
+                _user(4, "後続の訂正"),
+                _user(5, "通常文中の <skill> という表記"),
+            ],
+            [4, 5],
+            {"initial-request": 1, "runtime-inserted": 1, "runtime-meta": 1},
+            id="runtime-inputs",
+        ),
+        pytest.param(
+            [
+                _user(1, _NORMATIVE, runtime_inserted=True),
+                _user(2, _HOOK_NOTICE, runtime_inserted=True),
+                _user(3, "最初の依頼"),
+                _user(4, "後続の訂正"),
+            ],
+            [4],
+            {"runtime-inserted": 2, "initial-request": 1},
+            id="boundary-marked",
+        ),
+        pytest.param(
+            [
+                _user(1, "環境情報", runtime_generated=True),
+                _user(2, f"${skill_modes.PROCESS_WI}"),
+                _user(3, f"<skill>\n<name>{skill_modes.PROCESS_WI}</name>\n本文は後段で省略"),
+                _user(4, "途中で方針を変更する"),
+            ],
+            [4],
+            {"initial-skill-body": 1, "initial-skill-request": 1, "runtime-meta": 1},
+            id="codex-skill-pair",
+        ),
+    ],
+)
+def test_candidates_exclude_injections_before_selecting_initial_request(
+    timeline: list[dict], lines: list[int], excluded: dict[str, int]
+) -> None:
     records = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
 
-    candidates = [record for record in records if record["kind"] == "candidate"]
-    assert [candidate["locators"] for candidate in candidates] == [[{"record": "main", "line": 4}]]
-    assert records[-1]["excluded"] == {
-        "initial-skill-body": 1,
-        "initial-skill-request": 1,
-        "runtime-meta": 1,
-    }
+    items = [item for item in records if item["kind"] == "candidate"]
+    assert sorted(item["locators"][0]["line"] for item in items) == lines
+    assert records[-1]["excluded"] == excluded
 
 
 @pytest.mark.parametrize(

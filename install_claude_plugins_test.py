@@ -221,29 +221,6 @@ def test_other_plugin_details_do_not_block_install(kind: str, tmp_path: pathlib.
 
 
 @pytest.mark.parametrize("kind", installer_runners())
-def test_same_version_does_not_create_compat_ledger(kind: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
-    """同version再実行でも廃止した互換台帳を新設しない。"""
-    home = tmp_path / "home"
-    home.mkdir()
-    codex_home = tmp_path / "custom-codex"
-    stub_bin, stub_log = make_command_stubs(tmp_path)
-
-    run_installer(
-        kind,
-        home,
-        raw_base_url,
-        stub_bin=stub_bin,
-        stub_log=stub_log,
-        codex_plugin_before=("1.2.3", True),
-        codex_plugin_after=("1.2.3", True),
-        codex_home=codex_home,
-    )
-
-    versions = codex_home / "plugins/cache-compat/ak110-dotfiles/agent-basics/versions"
-    assert not versions.exists()
-
-
-@pytest.mark.parametrize("kind", installer_runners())
 def test_plugin_add_failure_restores_previous_cache(kind: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
     """plugin addが旧cacheを削除して失敗した場合は、更新前の全versionを復旧する。"""
     home = tmp_path / "home"

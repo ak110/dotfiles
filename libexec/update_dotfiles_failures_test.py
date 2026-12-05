@@ -352,41 +352,23 @@ class TestCapturedStderr:
         )
         assert len(calls) == 1
 
-    def test_successful_status_stderr_is_forwarded(
+    @pytest.mark.parametrize("command", ["status", "diff"])
+    def test_successful_chezmoi_query_stderr_is_forwarded(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
+        command: str,
     ) -> None:
         calls: list[list[str]] = []
         monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
         monkeypatch.setattr(
-            subprocess,
-            "run",
-            _fake_run({}, calls, stderr_by_command={"status": "chezmoi status warning\n"}),
+            subprocess, "run", _fake_run({}, calls, stderr_by_command={command: f"chezmoi {command} warning\n"})
         )
         monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
 
         assert update_dotfiles.main() == 0
-        assert capsys.readouterr().err == "chezmoi status warning\n"
-
-    def test_diff_stderr_is_forwarded(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(
-            subprocess,
-            "run",
-            _fake_run({}, calls, stderr_by_command={"diff": "chezmoi diff warning\n"}),
-        )
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
-
-        assert update_dotfiles.main() == 0
-        assert capsys.readouterr().err == "chezmoi diff warning\n"
+        assert capsys.readouterr().err == f"chezmoi {command} warning\n"
 
 
 def test_interrupted_apply_reports_stage_and_exits_130(monkeypatch, tmp_path, capsys, sync_report_path):

@@ -174,6 +174,19 @@ test("交代は現行のStop証拠があれば終了する", async ($, on) => {
   expect(writes.get(REQUEST_PATH)).toBe("consumed");
 });
 
+test("交代はセッション限りのcron taskが残ると要求を消費せず、理由をモデルへ示す", async ($, on) => {
+  const clock = mock.clock(on);
+  const prompts: string[] = [];
+  on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
+  const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: `crons:${ROTATING}` });
+  await $.turn.complete(MAIN_TURN);
+  await clock.advance(1);
+  expect(calls).toEqual([]);
+  expect(writes.has(REQUEST_PATH)).toBe(false);
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain("CronDelete");
+});
+
 for (const verdict of [undefined, "unknown", `rotation:${"a".repeat(32)}:waiting`]) {
   test(`交代には現行のStop証拠が必要: ${verdict}`, async ($, on) => {
     const { calls, writes } = engine(on, { request: ROTATING, env: ROTATION_ENV, rotationVerdict: verdict });

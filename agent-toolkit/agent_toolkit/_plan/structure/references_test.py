@@ -15,14 +15,11 @@ from agent_toolkit._testing.plan_structure_support import (
     _HUMAN_MAIN_CONTENT,
     _HUMAN_PARTIAL_ROW,
     _LEGACY_CONTENT,
-    _LEGACY_TABLES_BUG_FILE_CONTENT,
     _VALID_CONTENT,
     _VALID_DETAIL_CONTENT,
     _VALID_MAIN_CONTENT,
     _canonical_human_main_content,
     _plan_with_uncovered_requirement,
-    _wi_source,
-    _write_wi,
 )
 
 pytestmark = pytest.mark.windows
@@ -101,12 +98,6 @@ def test_bug_file_structure_rejects_missing_record_line() -> None:
     errors = plan_sections.check_bug_file_structure(content)
     content_of_check = _plan_format.CAUSE_RECORD_REQUIRED_LABELS["確認"]
     assert errors == [f"`### {_plan_fixture.BUG_UNIT_H3}`: `確認:`の行が無い（書く内容: {content_of_check}）"]
-
-
-def test_bug_file_structure_accepts_saved_legacy_tables() -> None:
-    assert not plan_sections.check_bug_file_structure(_LEGACY_TABLES_BUG_FILE_CONTENT)
-    assert plan_sections.has_legacy_cause_record(_LEGACY_TABLES_BUG_FILE_CONTENT)
-    assert not plan_sections.has_legacy_cause_record(_BUG_FILE_CONTENT)
 
 
 def test_history_review_rows_reject_duplicate_track_and_round() -> None:
@@ -314,9 +305,3 @@ def test_main_structure_rejects_empty_verification_command() -> None:
     assert matched, errors
 
     assert all("検証コマンドの欄には実行するコマンドを書く" in error for error in matched)
-
-
-def test_origin_check_is_inactive_without_collectors(tmp_path: pathlib.Path) -> None:
-    _write_wi(tmp_path, _wi_source(source=True))
-    _work_type, errors = plan_sections.check_plan_main_structure(_HUMAN_MAIN_CONTENT)
-    assert not errors, errors

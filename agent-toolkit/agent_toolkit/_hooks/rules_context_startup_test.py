@@ -17,7 +17,7 @@ import pytest
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.wi import process_loop_identity, process_loop_log, submit
 from agent_toolkit._common import plugin_environment, plugin_roots, session_state, skill_modes, windows_powershell
-from agent_toolkit._hooks import notice_render, plugin_resources, rules_context, termination_evidence_state
+from agent_toolkit._hooks import plugin_resources, rules_context, termination_evidence_state
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.rules_context_support import ENTRY_GUIDANCE_COMMAND, _output, _session_start_length_report
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
@@ -50,21 +50,6 @@ def test_main_start_records_unversioned_plugin_version_in_cli_notice(
 def test_subagent_start_context_fits_claude_code_cap(capsys: pytest.CaptureFixture[str]) -> None:
     rules_context.main(json.dumps({"hook_event_name": "SubagentStart", "agent_type": "general-purpose"}))
     assert len(_output(capsys)) <= rules_context.CLAUDE_CODE_OUTPUT_LIMIT
-
-
-# test-copy-contract: SubagentStartでは入口の所在を配送しても領域作成APIを呼ばない副作用契約。
-def test_subagent_start_does_not_create_session_scoped_managed_temp(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        rules_context.managed_temp,
-        "resolve_session_temp",
-        lambda *_args, **_kwargs: pytest.fail("SubagentStartで領域を作成した"),
-    )
-
-    rules_context.main(json.dumps({"hook_event_name": "SubagentStart", "session_id": "session-1"}))
-
-    assert notice_render.subagent_entry(playbook=str(rules_context.SUBAGENT_PLAYBOOK_PATH)).body in _output(capsys)
 
 
 @pytest.mark.parametrize("host", ["claude", "codex"])

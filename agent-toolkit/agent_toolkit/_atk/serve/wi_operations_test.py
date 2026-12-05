@@ -240,18 +240,6 @@ def test_non_string_targets_do_not_break_display_name_resolution(
     assert normal.read_text(encoding="utf-8") == original
 
 
-def test_legacy_confirmation_is_preserved_without_a_special_operation(tmp_path: pathlib.Path) -> None:
-    path = write_awi(tmp_path, "legacy.md")
-    content = path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nconfirmation: required\n")
-    path.write_text(content, encoding="utf-8")
-    operations = wi_operations.Operations(tmp_path)
-    rows, warnings = operations.entries_with_warnings({"type": "awi", "status": "active"})
-    assert not warnings
-    assert "confirmation" not in rows[0]
-    assert path.read_text(encoding="utf-8") == content
-    assert not hasattr(operations, "set_confirmation")
-
-
 def test_web_add_preserves_literal_cli_draft_reference(tmp_path: pathlib.Path) -> None:
     git_repository.init_repository(tmp_path)
     literal = "説明の例: {{key:EXAMPLE}}"

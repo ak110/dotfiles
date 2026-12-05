@@ -8,12 +8,13 @@ from typing import Any
 from agent_toolkit._agents_server import shared_layout, wait_file, wait_journal
 from agent_toolkit._atk.managed_temp.creation import find_session_temp
 from agent_toolkit._common import session_registry, session_state
+lazy from agent_toolkit._agents_server import wait_legacy
 
 BODY_DIRECTORY = "agents-wait"
 
 
-def remember_delivery(recipient: str | None, journal: pathlib.Path, delivered: dict[str, tuple[int, int]]) -> None:
-    """本文を案内した子ごとに、案内の記録の行（`seq`）とturnを受け取った会話の状態へ残す。  pyfltr: allow-comment"""
+def remember_delivery(recipient: str | None, delivered: dict[str, tuple[pathlib.Path, int, int]]) -> None:
+    """本文を案内した子ごとに、案内の記録とその行（`seq`）、turnを受け取った会話の状態へ残す。  pyfltr: allow-comment"""
     if not recipient or not delivered:
         return
 
@@ -22,7 +23,7 @@ def remember_delivery(recipient: str | None, journal: pathlib.Path, delivered: d
         if not isinstance(records, dict):
             return None
         changed = False
-        for identifier, (seq, turn) in delivered.items():
+        for identifier, (journal, seq, turn) in delivered.items():
             record = records.get(identifier)
             if not isinstance(record, dict) or record.get("pending_observation") is not True:
                 continue
@@ -68,12 +69,18 @@ def was_delivered(recipient: str, session_id: str, reference: dict) -> bool:
     if not shared_layout.valid_session_id(session_id):
         return False
     path_text, seq, turn = reference.get("path"), reference.get("seq"), reference.get("turn")
-    if not isinstance(path_text, str) or type(seq) is not int or type(turn) is not int:
-        return False
-    journal = pathlib.Path(path_text)
-    if not journal.is_absolute():
+    if not isinstance(path_text, str) or type(turn) is not int:
         return False
     try:
+        if type(seq) is not int:
+            # 更新前の版が残した参照は`seq`を持たず、待機runを指す。  # pyfltr: allow-comment
+            located = wait_legacy.journal_reference(path_text, session_id)
+            if located is None:
+                return False
+            path_text, seq = str(located[0]), located[1]
+        journal = pathlib.Path(path_text)
+        if not journal.is_absolute():
+            return False
         entry = wait_journal.find(journal, seq)
         if entry is None or entry["row"].get("session_id") != session_id or entry["row"].get("turn_seq") != turn:
             return False

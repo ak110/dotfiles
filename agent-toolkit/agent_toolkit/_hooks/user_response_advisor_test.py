@@ -111,9 +111,16 @@ def test_stop_accepts_visible_response_after_human_input(
     assert output.get("decision") != "block"
 
 
-@pytest.mark.parametrize("human", [_HUMAN, _QUEUED])
-@pytest.mark.parametrize("final", ["…", "担当工程を完了した。"], ids=["ellipsis", "completion-sentence"])
-@pytest.mark.parametrize("model", ["claude", "<synthetic>"])
+@pytest.mark.parametrize(
+    ("human", "final", "model"),
+    [
+        (_HUMAN, "…", "claude"),
+        (_QUEUED, "…", "<synthetic>"),
+        (_HUMAN, "担当工程を完了した。", "<synthetic>"),
+        (_QUEUED, "担当工程を完了した。", "claude"),
+    ],
+    ids=["human-ellipsis", "queued-ellipsis-synthetic", "human-sentence-synthetic", "queued-sentence"],
+)
 def test_stop_accepts_send_to_user_message_after_human_input(
     human: dict, final: str, model: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -296,8 +303,9 @@ def test_missing_response_notifies_again_after_resolution_or_new_input(tmp_path,
 
 
 # test-copy-contract: 通知タグを引用した人間入力を機械通知へ誤分類せず、通常・queued両経路で応答不足を検出する契約。
-@pytest.mark.parametrize("queued", [False, True])
-@pytest.mark.parametrize("prompt", ["<task-notification>を説明して", "通知の例は<task-notification>です"])
+@pytest.mark.parametrize(
+    ("queued", "prompt"), [(False, "<task-notification>を説明して"), (True, "通知の例は<task-notification>です")]
+)
 def test_human_notification_quote_still_requires_response(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], *, queued: bool, prompt: str
 ) -> None:

@@ -89,59 +89,36 @@ def test_build_options_inherits_parent_settings(
         assert not pathlib.Path(merged).exists()
 
 
-@pytest.mark.parametrize("launch_kind", ["delegate", "explore", "write", "shell"])
+@pytest.mark.parametrize("launch_kind", ["delegate", "explore", "shell", "write"])
 @pytest.mark.parametrize("session_id", [None, "saved"])
-def test_build_options_buffer_and_skill_contract(
+def test_build_options_contract_for_every_launch_kind(
     monkeypatch: pytest.MonkeyPatch, launch_kind: claude.LaunchKind, session_id: str | None
 ) -> None:
     captured = _capture_options(monkeypatch)
-    claude._build_options("/repo", None, None, session_id, launch_kind)
+    claude._build_options("/repo", "model", "medium", session_id, launch_kind)
     buffer_size = captured["max_buffer_size"]
     assert isinstance(buffer_size, int) and buffer_size > 1073741824
     assert captured.get("disallowed_tools", []) == ([] if launch_kind == "delegate" else ["Skill"])
-
-
-def test_build_options_keeps_every_launch_out_of_bypass_modes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """起動区分によらずbypass系以外の権限モードで起動する。
-
-    bypass系の受信側はセッション間メッセージを保留するため、起動したセッションが初期化を完了できない。
-    """
-    captured = _capture_options(monkeypatch)
-
-    claude._build_options("/tmp", "model", "medium", launch_kind="delegate")  # pylint: disable=protected-access
-
     assert captured["permission_mode"] == "auto"
-
-
-@pytest.mark.parametrize("launch_kind", ["delegate", "explore", "shell", "write"])
-def test_build_options_loads_user_hooks_for_every_launch(
-    monkeypatch: pytest.MonkeyPatch,
-    launch_kind: claude.LaunchKind,
-) -> None:
-    """全起動区分でユーザー設定のplugin hookを読み、軽量起動の道具を限定し、部分出力を受け取る。
-
-    部分出力を受け取らないと、`start`の可用性待機を打ち切るAPIの応答開始が届かない。
-    """
-    captured = _capture_options(monkeypatch)
-
-    claude._build_options(  # pylint: disable=protected-access
-        "/tmp", "model", "medium", launch_kind=launch_kind
-    )
-
     assert captured["setting_sources"] == (["user", "project"] if launch_kind == "delegate" else ["user"])
     assert captured["include_partial_messages"] is True
     if launch_kind != "delegate":
         assert captured["skills"] == []
-        assert captured["allowed_tools"] == claude._LAUNCH_ALLOWED_TOOLS[launch_kind]  # pylint: disable=protected-access
+        assert captured["allowed_tools"] == claude._LAUNCH_ALLOWED_TOOLS[launch_kind]
 
 
-def test_build_options_passes_debug_file_to_cli(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("with_debug_file", [False, True])
+def test_build_options_passes_debug_file_to_cli_only_when_set(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, with_debug_file: bool
+) -> None:
     captured = _capture_options(monkeypatch)
     debug_file = tmp_path / "delegate.log"
 
-    claude._build_options("/tmp", "model", "medium", debug_file=debug_file)  # pylint: disable=protected-access
+    claude._build_options("/tmp", "model", "medium", debug_file=debug_file if with_debug_file else None)
 
-    assert captured["extra_args"] == {"debug-file": str(debug_file), "no-chrome": None}
+    assert captured["extra_args"] == (
+        {"debug-file": str(debug_file), "no-chrome": None} if with_debug_file else {"no-chrome": None}
+    )
 
 
 @pytest.mark.parametrize("cli_path", ["/opt/claude/bin/claude", None])
@@ -153,14 +130,6 @@ def test_build_options_resolves_cli_from_path(monkeypatch: pytest.MonkeyPatch, c
 
     assert captured.get("cli_path") == cli_path
     assert ("cli_path" in captured) is (cli_path is not None)
-
-
-def test_build_options_omits_debug_file_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured = _capture_options(monkeypatch)
-
-    claude._build_options("/tmp", "model", "medium")  # pylint: disable=protected-access
-
-    assert captured["extra_args"] == {"no-chrome": None}
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -310,27 +279,33 @@ def test_explore_options_keep_search_tools_and_mcp_on_resume(tmp_path: pathlib.P
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.usefixtures("_owner_session_environment")
-def test_claude_explore_options_reduce_instruction_sources_and_keep_tools(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("launch_kind", "tools"),
+    [
+        ("explore", {"Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch"}),
+        ("write", {"Read", "Glob", "Grep", "Write", "Edit"}),
+        ("shell", {"Bash", "Read"}),
+    ],
+)
+def test_lightweight_launch_options_select_kind_specific_tools_and_instructions(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch_kind: claude.LaunchKind, tools: set[str]
 ) -> None:
-    """Claude探索起動はユーザー設定のhookを読み、探索用toolと指示を明示する。
-
-    所有セッションを解決できない環境ではそのキーを設定しない。
-    """
     monkeypatch.setenv("PATH", os.defpath)
-    options = claude._build_options(str(tmp_path), "model", "high", launch_kind="explore")
+    options = claude._build_options(str(tmp_path), "model", "high", launch_kind=launch_kind)
     assert options.setting_sources == ["user"]
     assert options.skills == []
-    assert options.env == _lightweight_environment("explore")
     assert options.system_prompt == (
-        f"{launch_prompts.launch_prompt('explore')}\n{launch_prompts.auto_resume_notice()}\n"
+        f"{launch_prompts.launch_prompt(launch_kind)}\n{launch_prompts.auto_resume_notice()}\n"
         f"{launch_prompts.python_runtime_instructions()}\n"
         f"{launch_prompts.cli_runtime_instructions(claude.plugin_roots.SERVER_PLUGIN_ROOT)}"
     )
-    assert options.tools == {"type": "preset", "preset": "claude_code"}
-    assert set(options.allowed_tools) == {"Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch"}
-    assert not options.mcp_servers
-    assert options.extra_args == {"permission-prompts": "none", "no-chrome": None}
+    assert set(options.allowed_tools) == tools
+    if launch_kind != "write":
+        assert options.env == _lightweight_environment(launch_kind)
+    if launch_kind == "explore":
+        assert options.tools == {"type": "preset", "preset": "claude_code"}
+        assert not options.mcp_servers
+        assert options.extra_args == {"permission-prompts": "none", "no-chrome": None}
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -344,37 +319,3 @@ def test_full_explore_keeps_role_and_skips_feature_suppression(tmp_path: pathlib
         not startup_features.CLAUDE_SETTINGS.keys()
         & json.loads(pathlib.Path(options.settings).read_text(encoding="utf-8")).keys()
     )
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.usefixtures("_owner_session_environment")
-def test_claude_write_options_limit_lightweight_session_to_file_edits(tmp_path: pathlib.Path) -> None:
-    """Claude軽量書込は汎用コマンドを許可せず、固定プロンプトと編集toolだけを使う。"""
-    options = claude._build_options(str(tmp_path), "model", "high", launch_kind="write")
-    assert options.setting_sources == ["user"]
-    assert options.skills == []
-    assert options.system_prompt == (
-        f"{launch_prompts.launch_prompt('write')}\n{launch_prompts.auto_resume_notice()}\n"
-        f"{launch_prompts.python_runtime_instructions()}\n"
-        f"{launch_prompts.cli_runtime_instructions(claude.plugin_roots.SERVER_PLUGIN_ROOT)}"
-    )
-    assert set(options.allowed_tools) == {"Read", "Glob", "Grep", "Write", "Edit"}
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.usefixtures("_owner_session_environment")
-def test_claude_shell_options_share_lightweight_launch_with_command_tools(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Claudeのシェル実行起動は探索と同じ軽量条件を共有し、実行用toolと指示を選ぶ。"""
-    monkeypatch.setenv("PATH", os.defpath)
-    options = claude._build_options(str(tmp_path), "model", "high", launch_kind="shell")
-    assert options.setting_sources == ["user"]
-    assert options.skills == []
-    assert options.env == _lightweight_environment("shell")
-    assert options.system_prompt == (
-        f"{launch_prompts.launch_prompt('shell')}\n{launch_prompts.auto_resume_notice()}\n"
-        f"{launch_prompts.python_runtime_instructions()}\n"
-        f"{launch_prompts.cli_runtime_instructions(claude.plugin_roots.SERVER_PLUGIN_ROOT)}"
-    )
-    assert set(options.allowed_tools) == {"Bash", "Read"}

@@ -6,9 +6,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk import config_resolution
 from agent_toolkit._common import completion_exit, session_state
-from agent_toolkit._common import transcript as _transcript
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from agent_toolkit._hooks import agents_server_session_advisor, clock_claims, notice, stop
 from agent_toolkit._hooks import background_tasks as _background_tasks
@@ -109,16 +107,6 @@ def test_stop_bell_skips_non_claude_or_unusable_payload(monkeypatch, payload) ->
 
 
 @pytest.mark.usefixtures("bell_ready")
-@pytest.mark.parametrize("legacy", ["environment", "terminal_config"])
-def test_stop_bell_ignores_removed_setting_values(monkeypatch, legacy) -> None:
-    if legacy == "environment":
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL", "false")
-    else:
-        monkeypatch.setattr(config_resolution, "resolve_mutable_setting", lambda *_args, **_kwargs: "false")
-    assert stop.evaluate('{"session_id": "bell-legacy"}') == {"terminalSequence": "\a"}
-
-
-@pytest.mark.usefixtures("bell_ready")
 @pytest.mark.parametrize(("session_id", "rings"), [("bell-owner", False), ("bell-other", True)])
 def test_stop_bell_respects_process_loop_session_identity(monkeypatch, session_id, rings) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
@@ -179,52 +167,6 @@ def test_exception_isolated_per_check(monkeypatch: pytest.MonkeyPatch, capsys: p
     assert stop.evaluate('{"session_id":"check-failure"}') == {"terminalSequence": "\a"}
     assert not capsys.readouterr().err
     assert "故障" in (tmp_path / "claude-agent-toolkit-stop-check-failure.log").read_text(encoding="utf-8")
-
-
-def test_stop_evaluations_scan_transcript_once(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", raising=False)
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
-    monkeypatch.setenv("TEMP", str(tmp_path))
-    monkeypatch.setenv("TMP", str(tmp_path))
-    transcript = _write_transcript(tmp_path, [])
-    payload = json.dumps(
-        {
-            "session_id": "scan-once",
-            "transcript_path": str(transcript),
-            "background_tasks": [],
-        }
-    )
-    original = _transcript.read_transcript_bytes  # pylint: disable=protected-access
-    calls = 0
-    waits = 0
-
-    def finish_transcript(_path: str) -> None:
-        nonlocal waits
-        waits += 1
-        _write_transcript(tmp_path, [{"type": "assistant", "message": {"stop_reason": "end_turn", "content": []}}])
-
-    def count_reads(path: str, *, offset: int = 0) -> bytes | None:
-        nonlocal calls
-        if path == str(transcript) and offset == 0:
-            calls += 1
-        return original(path, offset=offset)
-
-    monkeypatch.setattr(_transcript_scan, "wait_for_end_turn", finish_transcript)
-    monkeypatch.setattr(_transcript, "read_transcript_bytes", count_reads)
-    _background_tasks._PENDING_ASYNC_WORK_CACHE.clear()  # pylint: disable=protected-access
-    _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()  # pylint: disable=protected-access
-
-    assert "decision" not in stop.evaluate(payload)
-    assert waits == 1
-    assert calls == 1
-    assert "decision" not in stop.evaluate(payload)
-    assert waits == 2
-    assert calls == 2
 
 
 @pytest.mark.parametrize(
@@ -332,6 +274,7 @@ def test_stop_warns_about_unverified_clock_claim_in_plain_completion():
     [
         ("clear", True),
         ("background", False),
+        ("crons", False),
         ("unrelated", False),
         ("repl", True),
         ("repl-error", False),
@@ -396,17 +339,22 @@ def test_stop_completion_exit_verdict(case, approved, monkeypatch, tmp_path):
         if case == "repl-body-ref":
             assert completion_exit.save_receipt("stop-completion", "b" * 32, "最新の報告。", root=tmp_path)
         transcript = _write_transcript(tmp_path, entries)
-    stop.evaluate(
+    result = stop.evaluate(
         json.dumps(
             {
                 "session_id": "stop-completion",
                 "transcript_path": str(transcript),
                 "last_assistant_message": "…",
                 "background_tasks": [{"id": "held", "type": "local_bash", "status": "running"}] if case == "background" else [],
+                "session_crons": [{"id": "c1", "schedule": "*/30 * * * *", "recurring": True, "prompt": "p"}]
+                if case == "crons"
+                else [],
             }
         )
     )
     assert completion_exit.read_state(state).get("status") == ("approved" if approved else None)
+    assert (stop.SESSION_CRONS_NOTICE in str(result.get("systemMessage"))) == (case == "crons")
+    assert (stop.SESSION_CRONS_NOTICE in str(result.get("hookSpecificOutput"))) == (case == "crons")
 
 
 @pytest.mark.parametrize(("ok", "expected"), [(True, "完了しました。"), (False, None)])

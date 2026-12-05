@@ -212,10 +212,8 @@ async def test_shared_wait_delivery_releases_tracking(monkeypatch, tmp_path, cas
         if case != "no-turn":
             row["turn_seq"] = 1 if case == "old-turn" else 2
         if case != "not-journaled":
-            wait_journal.append(
-                wait_journal.journal_path("root-session", f"{parent}.json", tmp_path),
-                [([f"end:{child}:2:2026-12-04T00:00:00+00:00"], row)],
-                recipient=parent,
+            wait_journal.record(
+                "root-session", [([f"end:{child}:2:2026-12-04T00:00:00+00:00"], row)], recipient=parent, state_root=tmp_path
             )
 
         response = await manager.wait()
@@ -244,13 +242,14 @@ async def test_journaled_delivery_preserves_restarted_child(monkeypatch, tmp_pat
             session_registry.publish(
                 child, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path), turn_seq=2
             )
-        wait_journal.append(
-            wait_journal.journal_path("root-session", f"{delegate.session_id}.json", tmp_path),
+        wait_journal.record(
+            "root-session",
             [
                 ([f"end:{child}:2:2026-12-04T00:00:00+00:00"], {"status": "completed", "session_id": child, "turn_seq": 2})
                 for child in sorted(children)
             ],
             recipient=delegate.session_id,
+            state_root=tmp_path,
         )
         run = manager_resume.run_file_operation
         checks = 0

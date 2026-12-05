@@ -3,7 +3,6 @@ import json
 import os
 import pathlib
 import sys
-import typing
 from asyncio.subprocess import Process
 from collections.abc import Callable
 from textwrap import indent
@@ -15,6 +14,7 @@ from agent_toolkit._agents_server import antigravity, cli_turn, opencode, sessio
 from agent_toolkit._agents_server.cli_turn import CliTurnManager
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import process_tree
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._testing import late_descendant
 
 _ACP_OPEN = """
@@ -269,75 +269,47 @@ async def test_send_message_fails_when_next_turn_cannot_launch(tmp_path: pathlib
     assert (session.status, session.agent_message, session.error) == ("completed", first_result, None)
 
 
-@pytest.mark.parametrize("eof", [True, False])
-def test_failure_stderr_redacts_before_truncating(monkeypatch: pytest.MonkeyPatch, eof: bool) -> None:
-    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
-
-    from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values  # pylint: disable=import-outside-toplevel
-
-    async def read() -> str:
-        reader = asyncio.StreamReader()
-        reader.feed_data(b"x" * 3960 + b" https://" + b"A" * 45 + b"@example.org\n" + b"normal\n" * (1 if eof else 2000))
-        if eof:
-            reader.feed_eof()
-        process = typing.cast(Process, SimpleNamespace(stderr=reader))
-        return await cli_turn._read_stderr(process)  # pylint: disable=protected-access
-
-    captured: dict = {}
-    monkeypatch.setattr(cli_turn, "finalize_turn", lambda _session, result: captured.update(result))
-    session = typing.cast(
-        SessionState, SimpleNamespace(engine="claude", model="synthetic", session_id="S1", agent_message=None)
-    )
-    cli_turn._record_failure(session, RuntimeError("失敗"), asyncio.run(read()))  # pylint: disable=protected-access
-
-    saved = redact_diagnostic_values(captured["error"])["stderr"]
-    assert "A" * 10 not in saved
-    assert len(saved) <= cli_turn._STDERR_LIMIT_CHARS  # pylint: disable=protected-access
-
-
-def test_ignored_non_json_output_log_redacts_before_truncating(caplog: pytest.LogCaptureFixture) -> None:
-    from agent_toolkit._common.diagnostic_redaction import redact_secrets  # pylint: disable=import-outside-toplevel
-
-    line = ("x" * 180 + " https://" + "A" * 45 + "@example.org").encode()
-    with caplog.at_level("DEBUG", logger=cli_turn._LOG.name):  # pylint: disable=protected-access
-        assert cli_turn.decode_event(line) is None
-
-    assert all("A" * 10 not in redact_secrets(record.getMessage()) for record in caplog.records)
-    assert caplog.records
-
-
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("data", "eof"),
-    [(b"backend initialization failed", False), (b"backend initialization failed", True), (("診" * 2500).encode(), True)],
-    ids=["short-open", "short-eof", "multibyte-eof"],
+    "stderr",
+    [
+        pytest.param(b"x" * 3960 + b" https://" + b"A" * 45 + b"@example.org\n" + b"normal\n" * 2000, id="secret-at-limit"),
+        pytest.param(b"backend initialization failed", id="short"),
+        pytest.param(("診" * 2500).encode(), id="multibyte"),
+        pytest.param(b"x" * 8000, id="one-line-over-limit"),
+    ],
 )
-def test_read_stderr_keeps_short_output_and_byte_limit(data: bytes, eof: bool) -> None:
-    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+async def test_failed_child_reports_redacted_bounded_stderr(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, stderr: bytes
+) -> None:
+    """初期化前に終了した子の標準エラーは、伏せて上限内に抜粋して失敗へ載せる。非JSON行も伏せる。  pyfltr: allow-comment"""
+    secret_line = "x" * 180 + " https://" + "A" * 45 + "@example.org"
+    emitter = tmp_path / "emit.py"
+    emitter.write_text(
+        "import pathlib, sys\n"
+        f"print({secret_line!r}, flush=True)\n"
+        "sys.stderr.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())\n"
+        "sys.stderr.flush()\n"
+        "sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    data = tmp_path / "stderr.bin"
+    data.write_bytes(stderr)
+    command = [sys.executable, str(emitter), str(data)]
+    monkeypatch.setattr(opencode.OpenCodeManager, "build_command", staticmethod(lambda *_args: command))
+    monkeypatch.setattr(opencode.OpenCodeManager, "system_prompt", staticmethod(lambda _kind: "失敗試験"))
+    condition = asyncio.Condition()
+    with caplog.at_level("DEBUG", logger="agent-toolkit.agents-server.cli-turn"):
+        async with opencode.OpenCodeManager(condition=condition, log_directory=tmp_path / "logs") as manager:
+            with pytest.raises(session_errors.DelegateBackendError, match="ended before the init event") as raised:
+                await manager.start("失敗試験", str(tmp_path), "test-model", "low")
 
-    async def read() -> str:
-        reader = asyncio.StreamReader()
-        reader.feed_data(data)
-        if eof:
-            reader.feed_eof()
-        process = typing.cast(Process, SimpleNamespace(stderr=reader))
-        return await cli_turn._read_stderr(process)  # pylint: disable=protected-access
-
-    result = asyncio.run(read())
-    assert len(result.encode()) <= cli_turn._STDERR_LIMIT_CHARS  # pylint: disable=protected-access
-    if len(data) < cli_turn._STDERR_LIMIT_CHARS:  # pylint: disable=protected-access
-        assert result == data.decode()
-
-
-def test_read_stderr_keeps_complete_line_at_read_limit() -> None:
-    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
-
-    data = b"x" * (cli_turn._STDERR_LIMIT_CHARS * 2)  # pylint: disable=protected-access
-
-    async def read() -> str:
-        reader = asyncio.StreamReader()
-        reader.feed_data(data)
-        reader.feed_eof()
-        process = typing.cast(Process, SimpleNamespace(stderr=reader))
-        return await cli_turn._read_stderr(process)  # pylint: disable=protected-access
-
-    assert asyncio.run(read()) == "x" * cli_turn._STDERR_LIMIT_CHARS  # pylint: disable=protected-access
+    saved = str(raised.value).split("stderr=", 1)[1]
+    assert "A" * 10 not in redact_secrets(saved)
+    assert len(saved.encode()) <= 4000
+    if len(stderr) < 4000:
+        assert saved == stderr.decode()
+    if stderr == b"x" * 8000:
+        assert saved == "x" * 4000
+    assert caplog.records
+    assert all("A" * 10 not in redact_secrets(record.getMessage()) for record in caplog.records)

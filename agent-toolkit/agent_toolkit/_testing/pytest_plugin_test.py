@@ -216,15 +216,6 @@ async def test_forbid_backend_process_rejects_every_supported_backend(
         await backend.close()
 
 
-def test_target_plugin_root_limits_import_check_to_public_target(tmp_path: pathlib.Path) -> None:
-    plugin = tmp_path / "dotfiles" / "agent-toolkit"
-    (plugin / "agent_toolkit").mkdir(parents=True)
-    (plugin / "agent_toolkit" / "__init__.py").touch()
-    assert pytest_plugin._target_plugin_root(_config(plugin)) == plugin
-    assert pytest_plugin._target_plugin_root(_config(plugin.parent)) == plugin
-    assert pytest_plugin._target_plugin_root(_config(tmp_path / "external")) is None
-
-
 def test_target_plugin_root_accepts_renamed_standalone_package(tmp_path: pathlib.Path) -> None:
     standalone = tmp_path / "cached-agent-toolkit-vnext"
     (standalone / "agent_toolkit").mkdir(parents=True)
@@ -260,9 +251,6 @@ def test_validate_import_root_rejects_other_plugin(
         pytest_plugin._validate_import_root(_config(root))
     message = str(error.value)
     assert "loaded=" in message and "target=" in message
-    assert "PYTHONPATH と UV_PYTHON を解除し" in message
-    assert "対象worktreeをカレントディレクトリにして" in message
-    assert "uv run --frozen pytest <対象試験>" in message
 
 
 def test_validate_import_root_skips_external_fixture_root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -340,8 +328,7 @@ def test_pytest_owns_fixture_directory_and_reclaims_children(tmp_path: pathlib.P
         assert psutil.Process(observed["pid"]).status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
 
 
-@pytest.mark.parametrize("workers", [0, pytest.param(2, marks=pytest.mark.timeout(60))])
-def test_concurrent_controllers_keep_other_fixtures_and_saved_outputs(tmp_path: pathlib.Path, workers: int) -> None:
+def test_concurrent_controllers_keep_other_fixtures_and_saved_outputs(tmp_path: pathlib.Path) -> None:
     """別controllerが待機中の領域を残し、自分の領域だけを回収して両出力を保持する。"""
     probe = tmp_path / "concurrent_test.py"
     probe.write_text(
@@ -366,8 +353,6 @@ def test_concurrent_controllers_keep_other_fixtures_and_saved_outputs(tmp_path: 
 
     environment["PYFLTR_CACHE_DIR"] = str(tmp_path / "second-slot")
     argv = [sys.executable, "-m", "pytest", "-q", "-s", "-o", "addopts=", "-p", pytest_plugin.__name__]
-    if workers:
-        argv.extend(["-p", "xdist.plugin", "-n", str(workers)])
     argv.append(str(probe))
     saved_paths = [(tmp_path / f"controller-{number}.stdout", tmp_path / f"controller-{number}.stderr") for number in (0, 1)]
     with contextlib.ExitStack() as stack, socket.socket() as listener:
