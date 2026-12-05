@@ -826,6 +826,10 @@ class LaneOpFinished(_Strict):
     )
     outcome: Literal["ok", "failed", "gone", "unconfirmed", "refused", "pending"]
     detail: str = ""
+    resources: LaneResources | None = pydantic.Field(
+        default=None,
+        description="操作の後にあったこのレーンの所有登録。相と世代の判定と別に、資源の無いレーンへ記録する",
+    )
 
 
 class JudgmentFinished(_Strict):

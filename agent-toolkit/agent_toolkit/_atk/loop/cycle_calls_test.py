@@ -12,6 +12,9 @@
 from __future__ import annotations
 
 import inspect
+import textwrap
+import threading
+import time
 
 import pytest
 
@@ -21,8 +24,8 @@ from agent_toolkit._testing import cycle_calls
 ALLOWED: dict[tuple[str, str], tuple[str, str]] = {
     ("sessions.Waiter.poll", "subprocess.Popen"): ("受付", "`atk agents wait`を起動するだけで、終了は次の周期のpollで観測する"),
     ("judgment_runs._kill", "process_tree.stop_tree"): ("上限", "期限切れの判断の子の停止"),
-    ("judgment_runs._kill", "*.wait"): ("上限", "止めた判断の子の回収"),
     ("runner._Runner._wait", "*.wait"): ("上限", "周期の間の待機。仕事の終了と停止の信号で起きる"),
+    ("runner._Runner._finish_effects", "*.wait"): ("上限", "停止を決めた後、残る作用の仕事の終了を待つ間隔"),
     ("sessions.Waiter.close", "process_tree.stop_owned_process"): ("終了時", "ループを抜けた後の待機の子の回収"),
 }
 
@@ -80,6 +83,60 @@ def test_the_listing_catches_an_external_call_moved_onto_the_cycle(module: str, 
     texts[module] = texts[module].replace(old, new)
     found = {site.target for site in cycle_calls.Graph(texts).cycle_sites() if (site.function, site.target) not in ALLOWED}
     assert (target in found) if target else not found, found
+
+
+def _contract_problems(executor: jobs.Jobs) -> list[str]:
+    """`submit`が仕事を待たずに戻り、仕事は別のスレッド、続きは`harvest`を呼んだスレッドで動くか。  pyfltr: allow-comment"""
+    problems = []
+    gate = threading.Event()
+    threads: dict[str, threading.Thread] = {}
+
+    def work() -> int:
+        threads["work"] = threading.current_thread()
+        gate.wait(2)
+        return 1
+
+    def then(value: int) -> None:
+        threads["then"] = threading.current_thread()
+        assert value == 1
+
+    started = time.monotonic()
+    executor.submit("k", work, then)
+    if gate.is_set() or time.monotonic() - started > 1.0:
+        problems.append("submitが仕事の終わりを待った")
+    if threads.get("work") is threading.current_thread():
+        problems.append("仕事が受け付けたスレッドで動いた")
+    gate.set()
+
+    def harvest() -> None:
+        deadline = time.monotonic() + 5
+        while not executor.harvest() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+    harvester = threading.Thread(target=harvest)
+    harvester.start()
+    harvester.join(5)
+    if threads.get("then") is not harvester:
+        problems.append("続きがharvestを呼んだスレッドで動かなかった")
+    return problems
+
+
+def test_jobs_run_the_work_off_the_submitting_thread_and_the_continuation_on_the_harvesting_thread() -> None:
+    """静的検査が周期の外とみなす`Jobs.submit`の`work`の前提を、実物の`Jobs`で確かめる。  pyfltr: allow-comment
+
+    陰性対照として、`submit`が仕事を受け付けたスレッドで同期に動かす版では、同じ確認が落ちることも確かめる。
+    """
+    assert cycle_calls.OFF_CYCLE["jobs.Jobs.submit"] == (1, "work")
+    assert _contract_problems(jobs.Jobs(threading.Event())) == []
+    source = textwrap.dedent(inspect.getsource(jobs.Jobs.submit))
+    assert source.count("    thread.start()") == 1
+    namespace = dict(vars(jobs))
+    exec(compile(source.replace("    thread.start()", "    self._run(key, work, then)"), "<対照 submit>", "exec"), namespace)  # noqa: S102  # pylint: disable=exec-used
+    synchronous = type("Synchronous", (jobs.Jobs,), {"submit": namespace["submit"]})
+    assert _contract_problems(synchronous(threading.Event())) == [
+        "submitが仕事の終わりを待った",
+        "仕事が受け付けたスレッドで動いた",
+    ]
 
 
 def test_the_bound_check_catches_a_long_wait_on_the_cycle() -> None:

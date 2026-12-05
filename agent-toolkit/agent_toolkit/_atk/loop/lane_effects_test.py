@@ -57,6 +57,11 @@ def _agents(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Agents:
     return fake
 
 
+def _run(op: m.LaneOp, before: m.LoopState) -> tuple[str, str]:
+    body = lanes.execute(op, before)
+    return body.outcome, body.detail
+
+
 def send() -> m.SendToLane:
     return m.SendToLane(order=PERMIT, **T)
 
@@ -76,33 +81,33 @@ def test_send_outcome_follows_the_delivery(monkeypatch, code: int, payload: dict
     monkeypatch.setattr(
         children, "atk", lambda args, **_k: subprocess.CompletedProcess(args, code, json.dumps(payload), stderr)
     )
-    assert lanes.execute(send(), state(lane()))[0] == outcome
+    assert _run(send(), state(lane()))[0] == outcome
 
 
 def test_permit_carries_the_delivery_id_and_the_approved_head(agents: Agents) -> None:
-    outcome, detail = lanes.execute(send(), state(lane()))
+    outcome, detail = _run(send(), state(lane()))
     assert outcome == "ok" and "reply_started" in detail
     arguments = json.loads(agents.calls[-1][3])
     assert arguments["delivery_id"] == PERMIT.delivery_id and HEAD in arguments["supplement"]
-    assert lanes.execute(send(), state(lane()))[0] == "ok"
+    assert _run(send(), state(lane()))[0] == "ok"
     assert agents.accepted == [PERMIT.delivery_id]
 
 
 def test_op_of_another_lane_or_generation_is_not_executed(agents: Agents) -> None:
-    assert lanes.execute(send(), state(lane(uid="lane-01-new")))[0] == "failed"
-    assert lanes.execute(send(), state(lane(generation=1)))[0] == "failed"
+    assert _run(send(), state(lane(uid="lane-01-new")))[0] == "failed"
+    assert _run(send(), state(lane(generation=1)))[0] == "failed"
     assert agents.calls == []
 
 
 def test_stop_succeeds_only_after_the_worker_has_ended(agents: Agents) -> None:
     stop = m.StopWorker(**T)
     agents.kill_code = 1
-    outcome, detail = lanes.execute(stop, state(lane()))
+    outcome, detail = _run(stop, state(lane()))
     assert outcome == "failed" and "止まっていない" in detail
     agents.status["s-1"] = None
-    assert lanes.execute(stop, state(lane()))[0] == "ok"
+    assert _run(stop, state(lane()))[0] == "ok"
     agents.kill_code, agents.status["s-1"] = 0, "running"
-    assert lanes.execute(stop, state(lane())) == ("ok", "担当の終了を確かめた: s-1（interrupted）")
+    assert _run(stop, state(lane())) == ("ok", "担当の終了を確かめた: s-1（interrupted）")
 
 
 def _queue(rows: dict[str, tuple[str, str | None]], problems: tuple[str, ...] = ()) -> m.QueueSnapshot:
@@ -151,9 +156,9 @@ def test_returning_wis_returns_only_those_still_held(monkeypatch: pytest.MonkeyP
     """再レビュー#3: 一部が既に受付にあっても、残りのWIだけを返して成功する。  pyfltr: allow-comment"""
     queue = Queue(monkeypatch, {"a.md": INBOX, "b.md": HELD})
     finish = m.FinishLane(outcome="returned", **T)
-    assert lanes.execute(finish, _closing("a.md", "b.md"))[0] == "ok"
+    assert _run(finish, _closing("a.md", "b.md"))[0] == "ok"
     assert queue.returned == [["b.md"]] and queue.rows == {"a.md": INBOX, "b.md": INBOX}
-    assert lanes.execute(finish, _closing("a.md", "b.md"))[0] == "ok"
+    assert _run(finish, _closing("a.md", "b.md"))[0] == "ok"
     assert queue.returned == [["b.md"]]
 
 
@@ -167,7 +172,7 @@ def test_returning_tells_a_wi_taken_by_another_from_one_whose_owner_is_unknown(
 ) -> None:
     """再レビュー#4: 別の担当の取得は処置済み、所有者を読めない処理中は回収済みにせずWIを示す。  pyfltr: allow-comment"""
     queue = Queue(monkeypatch, {"a.md": HELD, "b.md": other})
-    result, detail = lanes.execute(m.FinishLane(outcome="returned", **T), _closing("a.md", "b.md"))
+    result, detail = _run(m.FinishLane(outcome="returned", **T), _closing("a.md", "b.md"))
     assert (result, queue.returned) == (outcome, [["a.md"]])
     assert named in detail and "b.md" in detail
 
@@ -179,7 +184,7 @@ def test_returning_tells_a_wi_taken_by_another_from_one_whose_owner_is_unknown(
 )
 def test_returning_wis_fails_when_the_queue_cannot_confirm(monkeypatch, rows: dict, problems: tuple) -> None:
     Queue(monkeypatch, {} if problems else rows, problems)
-    assert lanes.execute(m.FinishLane(outcome="returned", **T), _closing("w.md"))[0] == "failed"
+    assert _run(m.FinishLane(outcome="returned", **T), _closing("w.md"))[0] == "failed"
 
 
 def _git(cwd: pathlib.Path, *args: str) -> str:
@@ -201,15 +206,15 @@ def test_adopted_lane_is_finished_only_when_path_registration_and_branch_are_gon
     )
     closing = state(lane(phase=m.LanePhase.CLOSING, closing="adopted", resources=resources))
     finish = m.FinishLane(outcome="adopted", **T)
-    outcome, detail = lanes.execute(finish, closing)
+    outcome, detail = _run(finish, closing)
     assert outcome == "failed" and "Gitのworktree登録" in detail and "branch" in detail
     _git(repo, "worktree", "remove", str(worktree))
     _git(repo, "branch", "-D", "lane-b")
     worktree.mkdir()
-    outcome, detail = lanes.execute(finish, closing)
+    outcome, detail = _run(finish, closing)
     assert outcome == "failed" and "実ディレクトリ" in detail and "Gitのworktree登録" not in detail
     worktree.rmdir()
-    assert lanes.execute(finish, closing) == ("ok", "作業ツリーの実パス・Git登録・branchの消失を確かめた")
+    assert _run(finish, closing) == ("ok", "作業ツリーの実パス・Git登録・branchの消失を確かめた")
     assert not [call for call in agents.calls if call[:2] == ["lane", "delete"]]
 
 
@@ -233,7 +238,9 @@ def _crash(scheduler: runner._Runner) -> None:  # pylint: disable=protected-acce
     """操作の途中でスケジューラーが落ちる。仕事は結果を残さず、結果の記録（続き）は動かない。  pyfltr: allow-comment"""
     scheduler._execute(NOW)  # pylint: disable=protected-access
     scheduler.jobs.settle()
-    assert scheduler.jobs.harvest() == []
+    seq = scheduler.store.state.last_seq
+    scheduler.jobs.harvest()
+    assert scheduler.store.state.last_seq == seq
 
 
 @pytest.mark.parametrize(
@@ -364,10 +371,8 @@ def _timed_cycle(scheduler: runner._Runner, now: float) -> None:  # pylint: disa
 
 
 def _wait_until_done(scheduler: runner._Runner, key: str) -> None:  # pylint: disable=protected-access
-    deadline = time.monotonic() + 10
-    while scheduler.jobs.busy(key):
-        assert time.monotonic() < deadline, f"仕事{key}が終わらない"
-        time.sleep(0.01)
+    """仕事が終わるまで待つ。鍵は次の周期が結果を畳み込むまで予約されたままである。  pyfltr: allow-comment"""
+    scheduler.jobs.settle(key, timeout=10)
 
 
 def test_a_pending_handoff_does_not_hold_the_cycle_for_other_lanes_or_requests(

@@ -75,7 +75,12 @@ w1の便の時刻は、公開の作用を起こす契機の1つとして読む�
   スケジューラーは判断の完了を待って止まらない。
 - 外部（atkの子、agents_server、Git、GitHub、通知）を呼ぶレーン・公開の操作、作用、観測は、周期が鍵ごとに1つずつ仕事（`jobs.Jobs`）として受け付けるだけで、完了は次の周期で畳み込む。
   1レーンの長い待ち（担当の終了を待つ`atk agents kill`など）が、他のレーンへの配送や打ち切りの取り込みを止めない。
+  鍵は仕事が終わった後も、周期が結果を畳み込むまで予約する（同じ通知や操作を結果の反映前に受け付け直さない）。
+  資源（所有登録）を記録していないレーンの操作の結果には、その時点の所有登録を相・世代の判定と別に添える。
+  作成中に打ち切ったレーンでも、回収が番号を予約する。
   周期のスレッドに残す外部の呼び出しは、受付だけの起動と上限`jobs.CYCLE_CALL_SECONDS`以下の待ちに限り、`cycle_calls_test.py`が源の全呼び出し点から確かめる。
+- 中断の要求で止まる時は、積まれた作用（停止の応答・報告・通知）を全て終えてから`run.lock`を放す。
+  停止の信号と終了の後始末では仕事の受付を閉じ、仕事の中の子を中止の合図（`jobs.cancelled`）で止め、上限`runner.STOP_JOBS_SECONDS`まで回収を待つ。
 - 公開後に配布物が更新され、読み込み済みの版と配布物の版が異なったら、開始済みで終了を記録していない作用が無い区切りで`os.execv`により自分を起動し直す。
   状態はファイルにあるので、どの区切りで起動し直しても同じ状態から続く。
 
@@ -238,7 +243,7 @@ class Report(BaseModel, extra="forbid"):
 | `store.py` | `Store.append(body: EventBody, key: str) -> Event \| None`、`Store.load() -> LoopState`、`Store.snapshot(state: LoopState) -> None`、`Store.take_requests() -> list[Request]`、`Store.write_response(r: Response) -> None`、`Store.write_report(r: Report) -> None` |
 | `observe.py` | `observe(now: float) -> Observation`。現行の`evaluate`・`observe_repository`・`observe_service_versions`を移す |
 | `effects.py` | `prepare(effect: Effect, store: Store) -> Outcome \| Callable[[], Outcome]`（外部を呼ぶ作用は仕事にする関数を返す）、`reconcile(effect: Effect, store: Store) -> Outcome \| None` |
-| `jobs.py` | `Jobs.submit(key, work, then)`、`Jobs.harvest()`。周期の外で外部を呼ぶ仕事の受付と、結果の周期での取り込み |
+| `jobs.py` | `Jobs.submit(key, work, then)`、`Jobs.harvest()`、`Jobs.close(timeout)`、`cancelled()`。周期の外で外部を呼ぶ仕事の受付、結果の周期での取り込み、停止での中止 |
 | `judgments.py` | `start(kind: JudgmentKind, subject: str, payload: BaseModel, rt: Runtime) -> PendingJudgment`、`collect(p: PendingJudgment) -> JudgmentFinished \| None`。S1で入出力ファイルの`write_input`・`read_input`・`submit`・`read_result`を置いた |
 | `capacity.py` | `next_capacity(prev: Capacity, window: QcdWindow) -> Capacity` |
 | `reports.py` | `build_report(state: LoopState, events: Sequence[Event], now: float, kind: str) -> Report` |

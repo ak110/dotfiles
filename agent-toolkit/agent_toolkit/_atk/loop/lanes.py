@@ -17,7 +17,7 @@ from typing import Any
 import yaml
 
 from agent_toolkit._atk import config_settings, lane_records
-from agent_toolkit._atk.loop import children, launches, observe, sessions
+from agent_toolkit._atk.loop import children, lane_rules, launches, observe, sessions
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._git import command as git_command
@@ -60,26 +60,36 @@ def read_record(lane: m.Lane) -> dict[str, Any]:
     return value
 
 
-def execute(op: m.LaneOp, state: m.LoopState) -> Outcome:
-    """レーンの操作を1つ実行する。実物と照合して動くので、途中で止まった後の再実行も同じ結果になる。  pyfltr: allow-comment"""
+def execute(op: m.LaneOp, state: m.LoopState) -> m.LaneOpFinished:
+    """レーンの操作を1つ実行する。実物と照合して動くので、途中で止まった後の再実行も同じ結果になる。  pyfltr: allow-comment
+
+    資源（所有登録）を記録していないレーンでは、操作の後にあった所有登録を結果に添える。作成の結果を記録する前に
+    レーンが打ち切られたり統括が止まったりしても、回収がその番号を予約し、次のレーンが同じ登録を引き取らない。
+    """
     lane = state.lanes.get(op.lane_id)
     if lane is None or (op.lane_uid, op.generation) != (lane.uid, lane.generation):
-        return "failed", "操作を決めた後にレーンが回収されたか相が変わったため実行しない"
+        return lane_rules.finished(op, "failed", "操作を決めた後にレーンが回収されたか相が変わったため実行しない")
     session = state.scheduler_id
     try:
-        if isinstance(op, m.AcquireLease):
-            return _lease(op, session)
-        if isinstance(op, m.CreateLane):
-            return _create(lane, session)
-        if isinstance(op, m.StartWorker):
-            return _start(lane, op, session)
-        if isinstance(op, m.SendToLane):
-            return _send(lane, op, session)
-        if isinstance(op, m.StopWorker):
-            return _stop(lane, session)
-        return _finish(lane, op, session)
+        outcome, detail = _execute(op, lane, session)
+        resources = _registered(lane, session) if lane.resources is None else None
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        return "failed", f"{type(error).__name__}: {error}"
+        return lane_rules.finished(op, "failed", f"{type(error).__name__}: {error}")
+    return lane_rules.finished(op, outcome, detail, resources=resources)
+
+
+def _execute(op: m.LaneOp, lane: m.Lane, session: str) -> Outcome:
+    if isinstance(op, m.AcquireLease):
+        return _lease(op, session)
+    if isinstance(op, m.CreateLane):
+        return _create(lane, session)
+    if isinstance(op, m.StartWorker):
+        return _start(lane, op, session)
+    if isinstance(op, m.SendToLane):
+        return _send(lane, op, session)
+    if isinstance(op, m.StopWorker):
+        return _stop(lane, session)
+    return _finish(lane, op, session)
 
 
 def _held(session: str) -> set[str]:
@@ -94,19 +104,25 @@ def _lease(op: m.AcquireLease, session: str) -> Outcome:
     return ("ok" if result.returncode == 0 else "failed"), children.tail(result, 300)
 
 
-def _create(lane: m.Lane, session: str) -> Outcome:
-    target = repository(lane.repo)
+def _registered(lane: m.Lane, session: str) -> m.LaneResources | None:
+    """このレーンの番号の所有登録。番号は登録が消えるまで予約するので、あればこのレーンの登録である。  pyfltr: allow-comment"""
     existing = lane_records.session_directory(session) / f"{lane.lane_id}.json"
-    if existing.exists():
-        # 作成後・記録前に止まった。番号は所有登録が消えるまで予約するので、このレーンの登録である。  # pyfltr: allow-comment
-        record = json.loads(existing.read_text(encoding="utf-8"))
-        resources = m.LaneResources(
-            record_path=str(existing),
-            repo_path=str(target.worktree),
-            worktree=str(record["worktree"]),
-            branch=str(record["branch"]),
-        )
-        return "ok", resources.model_dump_json()
+    if not existing.exists():
+        return None
+    record = json.loads(existing.read_text(encoding="utf-8"))
+    return m.LaneResources(
+        record_path=str(existing),
+        repo_path=str(repository(lane.repo).worktree),
+        worktree=str(record["worktree"]),
+        branch=str(record["branch"]),
+    )
+
+
+def _create(lane: m.Lane, session: str) -> Outcome:
+    """所有登録と作業ツリーを作る。作った登録は`execute`が結果に添える。  pyfltr: allow-comment"""
+    if _registered(lane, session) is not None:
+        return "ok", "作成済みの所有登録を引き取った"
+    target = repository(lane.repo)
     branch = target.branch or target.default_branch or _current_branch(target.worktree)
     directory = lane_directory(lane.lane_id)
     shutil.rmtree(directory, ignore_errors=True)
@@ -124,14 +140,7 @@ def _create(lane: m.Lane, session: str) -> Outcome:
     )
     if result.returncode != 0:
         return "failed", children.tail(result)
-    record = children.json_output(result)
-    resources = m.LaneResources(
-        record_path=str(record["record_path"]),
-        repo_path=str(target.worktree),
-        worktree=str(record["worktree"]),
-        branch=str(record["branch"]),
-    )
-    return "ok", resources.model_dump_json()
+    return "ok", f"所有登録を作った: {children.json_output(result)['record_path']}"
 
 
 def _current_branch(worktree: pathlib.Path) -> str:

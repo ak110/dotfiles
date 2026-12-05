@@ -53,6 +53,8 @@ POLL_SECONDS = 2.0
 VERSION_SECONDS = 600.0
 PRUNE_SECONDS = 3600.0
 _EFFECTS_PER_CYCLE = 200
+STOP_JOBS_SECONDS = 10.0
+"""停止で、中止した仕事の子の回収と仕事のスレッドの終わりを待つ上限（秒）。  pyfltr: allow-comment"""
 PENDING_RETRY_SECONDS = 10.0
 """起動中の記録を待つレーンの照会の間隔。仕事の終了ごとに周期が起きても、この間は照会し直さない。  pyfltr: allow-comment"""
 RESTARTED_ENV = "AGENT_TOOLKIT_LOOP_RESTARTED_FROM"
@@ -207,6 +209,7 @@ class _Runner:
             while not self.stop.is_set():
                 self.cycle(time.time())
                 if self.store.state.mode == "stopped":
+                    self._finish_effects()
                     print("中断の要求により停止した", flush=True)
                     return 0
                 if self._generation_changed():
@@ -214,13 +217,37 @@ class _Runner:
                     return 0
                 self._wait()
         finally:
-            self.waiter.close()
+            self._close()
         print("停止の信号を受けて終了した", flush=True)
         return 0
 
     def _signal(self) -> None:
         self.stop.set()
         self.wake.set()
+
+    def _finish_effects(self) -> None:
+        """積まれた作用（停止の応答・報告・通知）を全て終えるまで続ける。ロックはその後に放す。  pyfltr: allow-comment
+
+        先に積まれた外部の作用が仕事として残っていても、その終わりを待ってから停止の報告を書く。停止の信号で打ち切る。
+        """
+        while not self.stop.is_set():
+            self.wake.clear()
+            self.jobs.harvest()
+            self._effects()
+            self.store.snapshot()
+            state = self.store.state
+            if not state.outbox and not state.inflight and not self.jobs.busy("effects"):
+                return
+            self.wake.wait(POLL_SECONDS)
+
+    def _close(self) -> None:
+        """新しい仕事の受付を閉じ、仕事の中の子を止めて上限まで回収を待ち、待機の子を回収する。  pyfltr: allow-comment"""
+        left = self.jobs.close(STOP_JOBS_SECONDS)
+        if left:
+            print(
+                f"{STOP_JOBS_SECONDS}秒で終わらない仕事を残して終了する（次の起動で照合し直す）: {'、'.join(left)}", flush=True
+            )
+        self.waiter.close()
 
     def cycle(self, now: float) -> None:
         self.wake.clear()
@@ -378,19 +405,18 @@ class _Runner:
             if op is None or self.retry_at.get(lane.uid, 0.0) > now:
                 continue
             self.jobs.submit(
-                f"lane:{lane.uid}", functools.partial(lanes.execute, op, state), functools.partial(self._lane_finished, op, now)
+                f"lane:{lane.uid}", functools.partial(lanes.execute, op, state), functools.partial(self._lane_finished, now)
             )
         self._effects()
 
     def _publication_finished(self, body: m.PublicationOpFinished) -> None:
         self.store.record(f"publication_op:{body.op}:{body.pub_uid or body.session_id}:{self.store.state.last_seq}", body)
 
-    def _lane_finished(self, op: m.LaneOp, submitted_at: float, result: lanes.Outcome) -> None:
-        outcome, detail = result
-        if outcome == "pending":
+    def _lane_finished(self, submitted_at: float, body: m.LaneOpFinished) -> None:
+        if body.outcome == "pending":
             # 起動中の記録を待つレーンは、間隔を置いてから照会し直す。  # pyfltr: allow-comment
-            self.retry_at[op.lane_uid] = submitted_at + PENDING_RETRY_SECONDS
-        self.store.record(f"op:{op.lane_uid}:{self.store.state.last_seq}", lane_rules.finished(op, outcome, detail))
+            self.retry_at[body.lane_uid] = submitted_at + PENDING_RETRY_SECONDS
+        self.store.record(f"op:{body.lane_uid}:{self.store.state.last_seq}", body)
 
     def _effects(self) -> None:
         """作用を積んだ順に実行する。外部を呼ぶ作用は仕事にし、終わるまで後の作用を始めない。  pyfltr: allow-comment

@@ -1,14 +1,26 @@
-"""配布物の世代の変化で通常のランチャー経由で起動し直すことを、Gitの作業ツリーとexecの引数で確かめる。  pyfltr: allow-comment"""
+"""常駐スケジューラーの前景の実行を確かめる。  pyfltr: allow-comment
+
+配布物の世代の変化で通常のランチャー経由で起動し直すことを、Gitの作業ツリーとexecの引数で確かめる。
+仕事の結果を畳み込むまで同じ作用を受け付け直さないことと、停止の後始末（作用を終えてから終わる、仕事の子を止める）を
+実物の`_Runner`・`jobs.Jobs`・子プロセスで確かめる。
+"""
 
 from __future__ import annotations
 
 import json
 import os
 import pathlib
+import sys
+import threading
+import time
+import typing
 
+import psutil
 import pytest
 
-from agent_toolkit._atk.loop import runner
+from agent_toolkit._atk.loop import children, effects, runner
+from agent_toolkit._atk.loop import model as m
+from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._testing.git_repository import commit_all, init_repository
 
 
@@ -91,3 +103,114 @@ def test_restart_goes_through_the_launcher_and_is_not_repeated_for_a_target_it_c
     monkeypatch.setattr(runner, "generation", lambda root: "newer")
     restarted.generation_checked_at = 0
     assert restarted._generation_changed() and restarted.restart_to == "newer"  # pylint: disable=protected-access
+
+
+def _scheduler(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, **fields: typing.Any) -> runner._Runner:  # pylint: disable=protected-access
+    """外部の観測を次の周期まで起こさないスケジューラー。シグナルの登録は試験のプロセスへ残さない。  pyfltr: allow-comment"""
+    later = time.time() + 3600
+    before = m.LoopState(scheduler_id="x", last_report_at=time.time(), capacity=m.Capacity(evaluated_at=later), **fields)
+    directory = tmp_path / "store"
+    directory.mkdir()
+    (directory / "base.json").write_text(json.dumps({"state": before.model_dump(mode="json"), "keys": {}}), encoding="utf-8")
+    monkeypatch.setattr(runner.signal, "signal", lambda *_args: None)
+    monkeypatch.setattr(children, "agents_server", lambda: type("Journal", (), {"journal": staticmethod(lambda _s: [])})())
+    scheduler = runner._Runner(directory, selection=False)  # pylint: disable=protected-access
+    scheduler.observed_at = scheduler.sessions_checked_at = scheduler.pruned_at = later
+    return scheduler
+
+
+def _notify(effect_id: str, title: str) -> m.Notify:
+    return m.Notify(effect_id=effect_id, report_id="r0", title=title)
+
+
+def test_a_notify_that_finished_before_its_result_is_folded_is_not_sent_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """再レビュー#8-1: 周期の`harvest`の直後に終わった通知を、結果の畳み込みまで受け付け直さない。  pyfltr: allow-comment"""
+    scheduler = _scheduler(tmp_path, monkeypatch, outbox={"n0": _notify("n0", "通知")})
+    sent: list[threading.Thread] = []
+    gate = threading.Event()
+
+    def notify(_effect: m.Notify, _store: loop_store.Store) -> tuple[bool, str]:
+        sent.append(threading.current_thread())
+        gate.wait(10)
+        return True, "送った"
+
+    monkeypatch.setattr(effects, "_notify", notify)
+    scheduler._effects()  # pylint: disable=protected-access
+    gate.set()
+    scheduler.jobs.settle("effects")
+    scheduler._effects()  # pylint: disable=protected-access
+    assert len(sent) == 1 and sent[0] is not threading.current_thread()
+    scheduler.jobs.harvest()
+    assert "n0" not in scheduler.store.state.inflight and "n0" not in scheduler.store.state.outbox
+    scheduler._effects()  # pylint: disable=protected-access
+    assert len(sent) == 1
+
+
+@pytest.mark.timeout(60)
+def test_a_requested_stop_writes_the_stop_report_after_a_pending_notify_before_ending(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """再レビュー#8-3: 先に積まれた通知が仕事に残っていても、停止の報告と通知を終えてから終わる。  pyfltr: allow-comment"""
+    scheduler = _scheduler(tmp_path, monkeypatch, mode="draining", outbox={"n0": _notify("n0", "先の通知")})
+    titles: list[str] = []
+    release = threading.Event()
+    seen: dict[str, bool] = {}
+
+    def notify(effect: m.Notify, _store: loop_store.Store) -> tuple[bool, str]:
+        titles.append(effect.title)
+        if effect.effect_id == "n0":
+            release.wait(10)
+        return True, "送った"
+
+    def hold_then_release() -> None:
+        deadline = time.monotonic() + 10
+        while not titles and time.monotonic() < deadline:
+            time.sleep(0.01)
+        time.sleep(0.3)
+        seen["stopped_before_release"] = any(scheduler.store.reports.glob("*-stopped.json"))
+        release.set()
+
+    monkeypatch.setattr(effects, "_notify", notify)
+    helper = threading.Thread(target=hold_then_release)
+    helper.start()
+    assert scheduler.loop() == 0
+    helper.join(10)
+    after = loop_store.Store(scheduler.directory).state
+    assert after.mode == "stopped" and not after.outbox and not after.inflight
+    assert seen == {"stopped_before_release": False}
+    assert any(scheduler.store.reports.glob("*-stopped.json"))
+    assert titles == ["先の通知", "process-loopが停止した"]
+
+
+@pytest.mark.timeout(60)
+def test_a_stop_signal_cancels_and_reaps_the_child_of_a_running_job(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """再レビュー#8-3: 停止の信号で受付を閉じ、仕事の中のatkの子を上限内に止めて回収してから終わる。  pyfltr: allow-comment"""
+    scheduler = _scheduler(tmp_path, monkeypatch)
+    marker = f"loop-stop-{os.getpid()}-{time.monotonic_ns()}"
+    monkeypatch.setattr(children, "argv", lambda _args: [sys.executable, "-c", "import time; time.sleep(60)", marker])
+    assert scheduler.jobs.submit("lane:x", lambda: children.atk(["x"], session_id=None, timeout=120), lambda _r: None)
+    found: list[psutil.Process] = []
+
+    def signal_when_started() -> None:
+        deadline = time.monotonic() + 20
+        while not found and time.monotonic() < deadline:
+            found.extend(child for child in psutil.Process().children(recursive=True) if marker in child.cmdline())
+            time.sleep(0.05)
+        scheduler._signal()  # pylint: disable=protected-access
+
+    helper = threading.Thread(target=signal_when_started)
+    helper.start()
+    started = time.monotonic()
+    assert scheduler.loop() == 0
+    elapsed = time.monotonic() - started
+    helper.join(10)
+    assert found, "仕事の子が起動しなかった"
+    assert elapsed < runner.STOP_JOBS_SECONDS + 20
+    assert not found[0].is_running()
+    assert not [thread for thread in threading.enumerate() if thread.name == "loop-job lane:x"]
+    assert not scheduler.jobs.submit("lane:y", lambda: None, lambda _r: None)
+    assert "終わらない仕事" not in capsys.readouterr().out

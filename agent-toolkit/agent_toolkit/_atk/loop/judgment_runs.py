@@ -6,16 +6,18 @@ run-skillが自分の実行の結果を検証した時だけ書く完了記録�
 `JudgmentFinished`の成功にする。完了記録が無い終了は、`result.json`があっても失敗とする。
 スケジューラーが起動し直した後も、`launch.json`のPIDで実行中かを確かめ、終了していれば同じように回収する。
 判断が失効した（相が進んだ）時は、作用`StopJudgment`で子を止める。
+起動した子は専用のスレッドが終了を待って回収する。生死と停止は`launch.json`のプロセス識別だけで決め、
+起動の仕事と周期の間で子のハンドルを共有しない。
 """
 
 from __future__ import annotations
 
-import contextlib
 import json
 import pathlib
 import secrets
 import subprocess
 import sys
+import threading
 import time
 from typing import Any
 
@@ -33,8 +35,6 @@ PLUGIN_ROOT = children.PLUGIN_ROOT
 TIMEOUT_SECONDS = 900
 _GRACE_SECONDS = 120
 _STOP_SECONDS = 1.0
-_REAP_SECONDS = 1.0
-_handles: dict[str, subprocess.Popen[bytes]] = {}
 
 
 def launch_path(judgment_id: str) -> pathlib.Path:
@@ -88,7 +88,7 @@ def launch(source: m.SelectInput | m.AcceptInput | m.CommentInput | m.EscalateIn
             stderr=log,
             windows=sys.platform == "win32",
         )
-    _handles[judgment_id] = process
+    threading.Thread(target=process.wait, name=f"judgment-reaper {judgment_id}", daemon=True).start()
     started = psutil.Process(process.pid).create_time()
     launch_path(judgment_id).write_text(
         json.dumps({"pid": process.pid, "create_time": started, "at": time.time(), "launch": token}), encoding="utf-8"
@@ -122,7 +122,6 @@ def _collect(judgment_id: str, now: float) -> m.JudgmentFinished | None:
             return None
         _kill(judgment_id)
         return m.JudgmentFinished(judgment_id=judgment_id, outcome="timeout", detail=f"{TIMEOUT_SECONDS}秒を超えた")
-    _handles.pop(judgment_id, None)
     try:
         result = judgments.read_confirmed(judgment_id, launch=str(_launch(judgment_id).get("launch", "")))
     except judgments.DecisionError as error:
@@ -139,9 +138,6 @@ def _launch(judgment_id: str) -> dict[str, Any]:
 
 
 def _alive(judgment_id: str) -> bool:
-    handle = _handles.get(judgment_id)
-    if handle is not None:
-        return handle.poll() is None
     launch = _launch(judgment_id)
     try:
         process = psutil.Process(int(launch["pid"]))
@@ -151,19 +147,16 @@ def _alive(judgment_id: str) -> bool:
 
 
 def _kill(judgment_id: str) -> None:
-    handle = _handles.pop(judgment_id, None)
     launch = _launch(judgment_id)
     try:
-        root = psutil.Process(handle.pid if handle is not None else int(launch["pid"]))
-        if handle is None and root.create_time() != launch.get("create_time"):
+        root = psutil.Process(int(launch["pid"]))
+        if root.create_time() != launch.get("create_time"):
             return
     except KeyError, TypeError, ValueError, psutil.Error:
         return
     # 期限切れの回収は周期のスレッドで動くので、待ちを`jobs.CYCLE_CALL_SECONDS`に収める。  # pyfltr: allow-comment
+    # 終了した子の回収は起動時のスレッドが行う。  # pyfltr: allow-comment
     process_tree.stop_tree(root, timeout=_STOP_SECONDS)
-    if handle is not None:
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            handle.wait(timeout=_REAP_SECONDS)
 
 
 def _log_tail(judgment_id: str) -> str:

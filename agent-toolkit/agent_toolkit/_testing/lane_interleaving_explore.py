@@ -10,10 +10,11 @@ import copy
 import dataclasses
 import json
 import re
+import threading
 import typing
 from collections.abc import Callable, Iterator
 
-from agent_toolkit._atk.loop import lane_rules, lanes, machine, sessions, work
+from agent_toolkit._atk.loop import jobs, lane_rules, lanes, machine, sessions, work
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._testing.lane_interleaving_world import (
     CURRENT,
@@ -32,6 +33,15 @@ P = m.LanePhase
 
 
 @dataclasses.dataclass(frozen=True)
+class Job:
+    """runnerが受け付けたレーンの仕事。返るまで結果が無く、返った後は周期が畳み込むまで結果を持つ。  pyfltr: allow-comment"""
+
+    op: m.LaneOp
+    lane: m.Lane
+    result: m.LaneOpFinished | None = None
+
+
+@dataclasses.dataclass(frozen=True)
 class Node:
     state: m.LoopState
     world: World
@@ -41,8 +51,10 @@ class Node:
     cursor: int = 0
     user_paused: frozenset[str] = frozenset()
     early_reply: bool = False
-    jobs: tuple[tuple[m.LaneOp, m.Lane], ...] = ()
-    """返らない外部の呼び出しで終わらずに残るレーンの仕事（受け付けた操作と、その時のレーン）。  pyfltr: allow-comment"""
+    jobs: tuple[Job, ...] = ()
+    """返らない呼び出しで残る仕事と、返ったが周期がまだ畳み込んでいない仕事。  pyfltr: allow-comment"""
+    overlap: bool = False
+    """同じレーンの仕事が残る間に、そのレーンの次の操作を受け付けた。  pyfltr: allow-comment"""
 
 
 def step(node: Node, body: typing.Any, world: World | None = None, **budget: typing.Any) -> Node:
@@ -73,19 +85,52 @@ def _early_reply(before: m.LoopState, after: m.LoopState, world: World) -> bool:
     return False
 
 
+def _key_of(uid: str) -> str:
+    return f"lane:{uid}"
+
+
+def _reserved(node: Node) -> set[str]:
+    """残る仕事を実物の`jobs.Jobs`へ積み直し、runnerが受け付けない鍵を返す。  pyfltr: allow-comment
+
+    返った仕事は終わるまで待ち、返らない仕事は止めたまま、`busy`を問う。畳み込み（`harvest`）はしない。
+    """
+    if not node.jobs:
+        return set()
+    executor = jobs.Jobs(threading.Event())
+    for job in node.jobs:
+        if job.result is not None:
+            executor.submit(_key_of(job.op.lane_uid), lambda: None, lambda _value: None)
+    executor.settle()
+    gate = threading.Event()
+    for job in node.jobs:
+        if job.result is None:
+            executor.submit(_key_of(job.op.lane_uid), gate.wait, lambda _value: None)
+    try:
+        return {_key_of(job.op.lane_uid) for job in node.jobs if executor.busy(_key_of(job.op.lane_uid))}
+    finally:
+        gate.set()
+        executor.settle()
+
+
 def _ops(node: Node) -> Iterator[tuple[str, Node]]:
-    """runnerと同じく、仕事が残るレーンを除いて各レーンの次の操作を実行する。  pyfltr: allow-comment"""
-    running = {op.lane_id for op, _ in node.jobs}
+    """runnerと同じく、`jobs.Jobs`が受け付けるレーンだけ次の操作を実行する。  pyfltr: allow-comment"""
+    reserved = _reserved(node)
     for lane in node.state.lanes.values():
         op = lane_rules.lane_op(lane)
-        if op is None or lane.lane_id in running:
+        if op is None or _key_of(lane.uid) in reserved:
+            continue
+        if any(job.op.lane_uid == lane.uid for job in node.jobs):
+            yield f"{lane.lane_id}.{op.kind}[again]", dataclasses.replace(node, overlap=True)
             continue
         yield from _run(node, op, lane, f"{lane.lane_id}.{op.kind}")
 
 
-def _run(node: Node, op: m.LaneOp, lane: m.Lane, name: str) -> Iterator[tuple[str, Node]]:
-    """受け付けた時のレーンで操作を実行し、返らなければ仕事として残し、返れば今の状態へ畳み込む。  pyfltr: allow-comment"""
-    jobs = tuple(job for job in node.jobs if job[0].lane_id != op.lane_id)
+def _run(node: Node, op: m.LaneOp, lane: m.Lane, name: str, *, returning: bool = False) -> Iterator[tuple[str, Node]]:
+    """受け付けた時のレーンで操作を実行する。返らなければ仕事として残し、返れば今の状態へ畳み込む。  pyfltr: allow-comment
+
+    返らなかった仕事が後で返る時（`returning`）は、結果を仕事に残し、畳み込みは別の出来事（`harvest`）にする。
+    """
+    jobs_ = tuple(job for job in node.jobs if job.op.lane_uid != op.lane_uid)
     submitted = node.state.model_copy(update={"lanes": {lane.lane_id: lane}})
 
     def run(oracle: Oracle) -> tuple[World, typing.Any]:
@@ -101,20 +146,27 @@ def _run(node: Node, op: m.LaneOp, lane: m.Lane, name: str) -> Iterator[tuple[st
     for oracle, (world, result) in choices(run, node.faults):
         label = f"{name}[{','.join(oracle.labels)}]"
         if result is Held:
-            yield label, dataclasses.replace(node, world=world, faults=oracle.faults, jobs=(*jobs, (op, lane)))
+            yield label, dataclasses.replace(node, world=world, faults=oracle.faults, jobs=(*jobs_, Job(op, lane)))
             continue
         if result is None:
-            yield label, dataclasses.replace(node, world=world, faults=oracle.faults, jobs=jobs)
+            yield label, dataclasses.replace(node, world=world, faults=oracle.faults, jobs=jobs_)
             continue
-        outcome, detail = result
-        finished = lane_rules.finished(op, outcome, detail)
-        yield f"{label}->{outcome}", dataclasses.replace(step(node, finished, world, faults=oracle.faults), jobs=jobs)
+        finished = result
+        if returning:
+            done = (*jobs_, Job(op, lane, finished))
+            yield f"{label}->{finished.outcome}", dataclasses.replace(node, world=world, faults=oracle.faults, jobs=done)
+            continue
+        yield f"{label}->{finished.outcome}", dataclasses.replace(step(node, finished, world, faults=oracle.faults), jobs=jobs_)
 
 
 def _job_events(node: Node) -> Iterator[tuple[str, Node]]:
-    """返らなかった呼び出しが返る。受け付けた時のレーンで同じ操作を実行し直す（照合型で冪等）。  pyfltr: allow-comment"""
-    for op, lane in node.jobs:
-        yield from _run(node, op, lane, f"{op.lane_id}.{op.kind}.returns")
+    """返らなかった呼び出しが返る（受付時のレーンで同じ操作を実行し直す）か、返った仕事を畳み込む。  pyfltr: allow-comment"""
+    for job in node.jobs:
+        if job.result is None:
+            yield from _run(node, job.op, job.lane, f"{job.op.lane_id}.{job.op.kind}.returns", returning=True)
+            continue
+        rest = tuple(other for other in node.jobs if other is not job)
+        yield f"{job.op.lane_id}.{job.op.kind}.harvest", dataclasses.replace(step(node, job.result), jobs=rest)
 
 
 def _phase(lane: m.Lane) -> m.LanePhase:
@@ -325,6 +377,12 @@ def _violation(node: Node) -> str | None:
         lane_ids = [lane_id for lane_id, names in world.wis.items() if name in names]
         if queued == "inbox" and any(world.running(lane_id) for lane_id in lane_ids):
             return "stopped-before-return"
+    if node.overlap:
+        return "one-job"
+    for lane_id in world.records:
+        closed = [c for c in state.closed_lanes if c.lane_id == lane_id]
+        if lane_id not in state.lanes and lane_id not in state.retained and closed and closed[-1].outcome != "adopted":
+            return "keep-record"
     if node.early_reply:
         return "pause-reply"
     if any(lane.paused and lane.phase is not P.ESCALATED for lane in state.lanes.values()):
@@ -348,7 +406,7 @@ def _violation(node: Node) -> str | None:
 def _progress(node: Node, lane: m.Lane) -> bool:
     """レーンに、統括が進める操作か、判断・上申・担当・サービスの次の出来事があるか。  pyfltr: allow-comment"""
     state, world = node.state, node.world
-    if lane_rules.lane_op(lane) is not None or any(op.lane_id == lane.lane_id for op, _ in node.jobs):
+    if lane_rules.lane_op(lane) is not None or any(job.op.lane_uid == lane.uid for job in node.jobs):
         return True
     if any(j.subject == lane.lane_id or j.kind == "comment" for j in state.judgments.values()):
         return True
@@ -407,7 +465,15 @@ def _key(node: Node) -> str:
             node.clock,
             node.cursor,
             sorted(node.user_paused),
-            [(op.model_dump_json(), held.model_dump_json(exclude={"phase_since", "created_at"})) for op, held in node.jobs],
+            [
+                (
+                    job.op.model_dump_json(),
+                    job.lane.model_dump_json(exclude={"phase_since", "created_at"}),
+                    job.result.model_dump_json() if job.result else None,
+                )
+                for job in node.jobs
+            ],
+            node.overlap,
         ],
         sort_keys=True,
         default=list,

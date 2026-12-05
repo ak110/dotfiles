@@ -14,7 +14,7 @@ from collections.abc import Callable
 
 from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 from agent_toolkit._atk.config_settings import parse_progress_report_argv
-from agent_toolkit._atk.loop import children, judgment_runs, judgments, reports
+from agent_toolkit._atk.loop import children, jobs, judgment_runs, judgments, reports
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop.store import Store
 from agent_toolkit._atk.serve.web_push import WebPush
@@ -195,6 +195,7 @@ def _notify(effect: m.Notify, store: Store) -> Outcome:
             errors="replace",
             timeout=_NOTIFY_TIMEOUT,
             check=False,
+            cancelled=jobs.cancelled(),
         )
     except (OSError, subprocess.SubprocessError) as error:
         return False, f"{pushed}送信操作を起動できない: {error}"

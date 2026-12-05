@@ -5,8 +5,6 @@ from __future__ import annotations
 import typing
 from typing import Any
 
-import pydantic
-
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop.work import RECENT, Work, is_message
 
@@ -61,7 +59,7 @@ def op_subject(op: m.LaneOp) -> str:
     return ""
 
 
-def finished(op: m.LaneOp, outcome: str, detail: str = "") -> m.LaneOpFinished:
+def finished(op: m.LaneOp, outcome: str, detail: str = "", *, resources: m.LaneResources | None = None) -> m.LaneOpFinished:
     """操作の結果。対象（`op_subject`）を添え、今の操作と違う操作の結果を畳み込みで捨てる。  pyfltr: allow-comment"""
     return m.LaneOpFinished(
         lane_id=op.lane_id,
@@ -71,14 +69,23 @@ def finished(op: m.LaneOp, outcome: str, detail: str = "") -> m.LaneOpFinished:
         subject=op_subject(op),
         outcome=typing.cast(typing.Any, outcome),
         detail=detail,
+        resources=resources,
     )
 
 
 def lane_op_finished(work: Work, body: m.LaneOpFinished) -> None:
-    lane = work.state.lanes.get(body.lane_id)
-    if lane is None or (lane.uid, lane.generation) != (body.lane_uid, body.generation):
+    current = work.state.lanes.get(body.lane_id)
+    if current is None or current.uid != body.lane_uid:
         return
-    op = lane_op(lane)
+    lane = current
+    if body.resources is not None and lane.resources is None:
+        # 作成済みの資源は、相を進める判定と別に記録する。  # pyfltr: allow-comment
+        # 打ち切りで世代が進んだ後に返った作成の結果でも、回収が番号を予約できるよう資源として持つ。  # pyfltr: allow-comment
+        lane = lane.model_copy(update={"resources": body.resources})
+        work.put_lane(lane)
+    if current.generation != body.generation:
+        return
+    op = lane_op(current)
     if op is None or op.kind != body.op or op_subject(op) != body.subject:
         # 操作を受け付けた後にレーンの状態が変わった。結果は今の望む状態に属さない。  # pyfltr: allow-comment
         return
@@ -151,12 +158,8 @@ def _lane_op_ok(work: Work, lane: m.Lane, op: m.LaneOp, detail: str) -> None:
     if isinstance(op, m.AcquireLease):
         work.put_lane(lane.model_copy(update={"leased": True}))
     elif isinstance(op, m.CreateLane):
-        try:
-            resources = m.LaneResources.model_validate_json(detail)
-        except pydantic.ValidationError as error:
-            work.stall(lane, "create_lane_failed", f"所有登録の作成結果を読めない: {str(error)[:300]}")
-            return
-        work.put_lane(lane.model_copy(update={"resources": resources}))
+        if lane.resources is None:
+            work.stall(lane, "create_lane_failed", f"作成の後に所有登録が無い: {detail[:300]}")
     elif isinstance(op, m.StartWorker):
         # 後任へは相の指示とユーザーの伝言を届け、前任だけへの追い指示は捨てる。  # pyfltr: allow-comment
         nudge = lane.nudge if is_message(lane.nudge) else None

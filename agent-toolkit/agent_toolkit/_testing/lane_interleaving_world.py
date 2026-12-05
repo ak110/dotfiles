@@ -49,6 +49,8 @@ class World:
     received: list[tuple[str, str, str | None, str]] = dataclasses.field(default_factory=list)
     integrated: set[str] = dataclasses.field(default_factory=set)
     journal: list[dict[str, typing.Any]] = dataclasses.field(default_factory=list)
+    records: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
+    """スケジューラーの会話が持つレーンの所有登録（lane_id→登録）。`atk lane create`が作る。  pyfltr: allow-comment"""
     counter: int = 0
 
     def session(self, lane_id: str, *received: tuple[str, str | None]) -> str:
@@ -78,6 +80,7 @@ class World:
             sorted(self.received),
             sorted(self.integrated),
             self.journal,
+            sorted(self.records),
         ]
 
 
@@ -140,6 +143,7 @@ class Server:
             ("agents", "kill"): self._kill,
             ("agents", "show"): self._show,
             ("wi", "return-to-inbox"): self._return,
+            ("lane", "create"): self._create,
         }.get(verb)
         return handler(args) if handler else _done({})
 
@@ -241,6 +245,20 @@ class Server:
         self.crash_point()
         return _done({})
 
+    def _create(self, args: list[str]) -> subprocess.CompletedProcess[str]:
+        """所有登録と作業ツリーの作成。作成が返らない（held）間にレーンが打ち切られうる。  pyfltr: allow-comment"""
+        lane_id = args[args.index("--lane") + 1]
+        if self.oracle.pick("created", "held") == "held":
+            raise Held
+        record = {
+            "record_path": str(Registrations() / f"{lane_id}.json"),
+            "worktree": f"/wt/{lane_id}",
+            "branch": f"b-{lane_id}",
+        }
+        self.world.records[lane_id] = record
+        self.crash_point()
+        return _done(record)
+
     def _show(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         target = self.world.sessions.get(args[2])
         if target is None or target["status"] == "lost":
@@ -267,3 +285,28 @@ def queue_snapshot(world: World) -> m.QueueSnapshot:
 
 # 実行中の作用が使う世界と選択。偽のatkの呼び出しがこれを読む。  # pyfltr: allow-comment
 CURRENT: list[tuple[World, Oracle]] = []
+
+
+class Registrations:
+    """スケジューラーの所有登録のディレクトリ（`lane_records.session_directory`）。世界の登録を読む。  pyfltr: allow-comment"""
+
+    def __truediv__(self, name: str) -> Registration:
+        return Registration(name.removesuffix(".json"))
+
+    def __str__(self) -> str:
+        return "/records"
+
+
+@dataclasses.dataclass(frozen=True)
+class Registration:
+    lane_id: str
+
+    def exists(self) -> bool:
+        return self.lane_id in CURRENT[0][0].records
+
+    def read_text(self, encoding: str = "utf-8") -> str:
+        del encoding
+        return json.dumps(CURRENT[0][0].records[self.lane_id])
+
+    def __str__(self) -> str:
+        return f"/records/{self.lane_id}.json"

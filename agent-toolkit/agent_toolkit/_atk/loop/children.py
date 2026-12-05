@@ -18,6 +18,7 @@ from collections.abc import Callable, Generator, Iterable, Sequence
 from typing import Any
 
 from agent_toolkit._atk import orchestrator
+from agent_toolkit._atk.loop import jobs
 from agent_toolkit._common import plugin_environment, process_tree
 from agent_toolkit._common.runtime_environment import CallerContext
 
@@ -46,7 +47,10 @@ def atk(
     timeout: float,
     cwd: pathlib.Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """atkを子で呼ぶ。上限（timeout）は必須で、周期のスレッドからは呼ばず`jobs.Jobs`の仕事の中で呼ぶ。  pyfltr: allow-comment"""
+    """atkを子で呼ぶ。上限（timeout）は必須で、周期のスレッドからは呼ばず`jobs.Jobs`の仕事の中で呼ぶ。  pyfltr: allow-comment
+
+    停止で仕事が中止されたら（`jobs.cancelled`）、子を止めて回収し`ProcessCancelled`で戻る。
+    """
     return process_tree.run_with_timeout(
         argv(args),
         env=environment(session_id),
@@ -58,6 +62,7 @@ def atk(
         errors="replace",
         timeout=timeout,
         check=False,
+        cancelled=jobs.cancelled(),
     )
 
 

@@ -21,7 +21,7 @@ from collections.abc import Callable, Sequence
 
 import pytest
 
-from agent_toolkit._atk.loop import children, lane_rules, lanes, launches, machine, observe, sessions, work
+from agent_toolkit._atk.loop import children, jobs, lane_rules, lanes, launches, machine, observe, sessions, work
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._testing.lane_interleaving_explore import Node, explore, step
 from agent_toolkit._testing.lane_interleaving_world import (
@@ -31,6 +31,7 @@ from agent_toolkit._testing.lane_interleaving_world import (
     REPO,
     SCHEDULER,
     Blocked,
+    Registrations,
     Server,
     World,
     queue_snapshot,
@@ -129,7 +130,14 @@ def _paused(budget: Budget) -> Node:
     return dataclasses.replace(_node(lane, world=world, budget=budget), user_paused=frozenset({lane.lane_id}))
 
 
+def _creating(budget: Budget) -> Node:
+    """所有登録をまだ作っていないレーン。作成が返らない間の打ち切りと、作成後・記録前の停止を調べる。  pyfltr: allow-comment"""
+    item = _lane("lane-01", P.LAUNCHING, resources=None)
+    return _node(item, world=_world(item), budget=budget)
+
+
 SCENARIOS: dict[str, Callable[[Budget], Node]] = {
+    "create": _creating,
     "launch": _launching,
     "handoff": _handoff,
     "permits": _permits,
@@ -137,8 +145,20 @@ SCENARIOS: dict[str, Callable[[Budget], Node]] = {
 }
 # 通常の試験（CI）の予算と、環境変数で選ぶ全量の予算。全量は数分かかるので通常の試験では動かさない。  # pyfltr: allow-comment
 BUDGETS: dict[str, dict[str, Budget]] = {
-    "ci": {"launch": Budget(1, 1), "handoff": Budget(1, 1), "permits": Budget(0, 1), "paused": Budget(1, 1)},
-    "all": {"launch": Budget(2, 1), "handoff": Budget(2, 1), "permits": Budget(1, 1), "paused": Budget(2, 1)},
+    "ci": {
+        "create": Budget(1, 1),
+        "launch": Budget(1, 1),
+        "handoff": Budget(1, 1),
+        "permits": Budget(0, 1),
+        "paused": Budget(1, 1),
+    },
+    "all": {
+        "create": Budget(1, 1),
+        "launch": Budget(2, 1),
+        "handoff": Budget(2, 1),
+        "permits": Budget(1, 1),
+        "paused": Budget(2, 1),
+    },
 }
 # 全量の実行で到達を確かめる遷移。障害の注入が検査の中で実際に起きたことを示す。  # pyfltr: allow-comment
 _COMMON = {
@@ -167,14 +187,23 @@ _LAUNCHES = {
     "clock.passes_launch_wait",
 }
 REACHED: dict[str, set[str]] = {
+    "create": {
+        "*.create_lane[held]",
+        "*.create_lane.returns[created,continue]->ok",
+        "*.create_lane.harvest",
+        "*.create_lane[created,crash]",
+        "*.create_lane[]->ok",
+        "user.abandon_lane[*]",
+    },
     "launch": _COMMON | _LAUNCHES | {"*.start_worker[unknown_launched,continue]->unconfirmed", "*.start_worker[]->refused"},
-    "handoff": _COMMON | _LAUNCHES | {"server.settles[handoff-*->started]", "*.stop_worker[held]"},
+    "handoff": _COMMON | _LAUNCHES | {"server.settles[handoff-*->started]", "*.stop_worker[held]", "*.stop_worker.harvest"},
     "permits": _COMMON,
     "paused": {
         "*.stop_worker[still_running,continue]->failed",
         "*.stop_worker[stopped,continue]->ok",
         "*.stop_worker[held]",
         "*.stop_worker.returns[stopped,continue]->ok",
+        "*.stop_worker.harvest",
     },
 }
 MODE = "all" if os.environ.get("AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS") == "all" else "ci"
@@ -202,6 +231,9 @@ def _world_server(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> No
     absent = types.SimpleNamespace(absent=True)
     monkeypatch.setattr(lanes.lane_records, "common", lambda _repo: "/repo/.git")
     monkeypatch.setattr(lanes.lane_records, "resource_state", lambda _record: absent)
+    monkeypatch.setattr(lanes.lane_records, "session_directory", lambda _session: Registrations())
+    target = types.SimpleNamespace(worktree=pathlib.Path("/repo"), branch="main", default_branch="main")
+    monkeypatch.setattr(lanes, "repository", lambda _repo: target)
 
 
 @pytest.mark.timeout(600)
@@ -240,6 +272,32 @@ def _mutate(monkeypatch: pytest.MonkeyPatch, owner: typing.Any, name: str, edits
 
 
 CONTROLS: dict[str, tuple[str, int, str, typing.Any, str, list[tuple[str, str]]]] = {
+    "key-released-before-harvest": (
+        "create",
+        1,
+        "one-job",
+        jobs.Jobs,
+        "_run",
+        [
+            (
+                "        self._done.append((key, finish))",
+                "        del self._reserved[key]\n        self._done.append((key, finish))",
+            )
+        ],
+    ),
+    "registration-only-from-create": (
+        "create",
+        1,
+        "keep-record",
+        lanes,
+        "execute",
+        [
+            (
+                "resources = _registered(lane, session) if lane.resources is None else None",
+                "resources = _registered(lane, session) if isinstance(op, m.CreateLane) else None",
+            )
+        ],
+    ),
     "pause-reply-before-stop": (
         "handoff",
         1,

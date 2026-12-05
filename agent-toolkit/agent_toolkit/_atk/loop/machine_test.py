@@ -159,7 +159,7 @@ LANE_TABLE = [
     (
         "所有登録を作ると担当を起動する",
         state(lane(P.LAUNCHING, leased=True, session_id=None)),
-        op_done("create_lane", detail=RESOURCES.model_dump_json()),
+        op_done("create_lane", resources=RESOURCES),
         P.LAUNCHING,
         ["start_worker"],
     ),
