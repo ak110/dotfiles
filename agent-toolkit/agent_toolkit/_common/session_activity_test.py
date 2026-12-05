@@ -133,7 +133,6 @@ def test_living_roots_include_waiting_but_preserve_activity(
 
 @pytest.mark.parametrize("variant", ["live", "broken", "mismatched", "missing-process", "reused", "dead"])
 def test_living_roots_and_sweep_require_valid_process_evidence(tmp_path: pathlib.Path, variant: str) -> None:
-    """生存の根は有効なプロセスの根拠を持つ記録だけで、回収は終了と確認できた記録だけを消す。"""
     session_activity.record_activity(
         {"session_id": "root", "hook_event_name": "SessionStart"},
         process=_host("codex"),

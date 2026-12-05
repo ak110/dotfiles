@@ -46,7 +46,6 @@ def test_check_payg_budget_enforces_limit_unlimited_and_zero(monkeypatch: pytest
     assert unlimited.unlimited
     assert unlimited.remaining_usd is None
 
-    # 0は課金を許さず、集計した支出に左右されない。
     zero = payg_budget.check_payg_budget("claude", "0")
     assert not zero.allowed
     assert zero.budget_usd == 0.0

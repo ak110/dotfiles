@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import datetime
 import hashlib
 import json
@@ -12,7 +11,7 @@ from collections import Counter
 
 import pytest
 
-from agent_toolkit._atk import run_script
+from agent_toolkit import atk
 from agent_toolkit._common import session_activity, session_family, session_review, session_state
 
 
@@ -222,8 +221,11 @@ def _transcript(path: pathlib.Path, text: str, *, append: bool = False) -> None:
 
 
 def _dispatch(script_name: str, arguments: list[str]) -> int:
-    """`atk run-script`の分配を、起動の費用を払わず同じ処理で実行する。"""
-    return run_script.dispatch(argparse.Namespace(script_name=script_name, script_args=["--", *arguments]))
+    try:
+        atk.main(["run-script", script_name, "--", *arguments])
+    except SystemExit as exit_:
+        return exit_.code if isinstance(exit_.code, int) else int(exit_.code is not None)
+    return 0
 
 
 def _prepare(path: pathlib.Path, capsys, *, after: pathlib.Path | None = None) -> dict:

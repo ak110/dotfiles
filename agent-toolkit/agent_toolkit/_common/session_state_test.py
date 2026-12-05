@@ -180,7 +180,6 @@ class TestUpdateState:
 
 @pytest.mark.parametrize("session_id", ["", 123])
 def test_invalid_session_ids_are_rejected(session_id: object) -> None:
-    # 外部payload由来の非文字列値を防御する入口をcastで直接検証する。
     sid = cast(str, session_id)
     assert update_state(sid, lambda current: {**current, "a": 1}) is False
     assert delete_state(sid) is False
@@ -338,7 +337,7 @@ class TestSweepStaleStates:
         """期限切れの状態だけを回収する。ロックは、対の状態が古くても新しくても、孤立していても削除しない。
 
         ロックは`open(path, "a+")`で開くだけなので更新時刻が進まず、再開したセッションでは作成時刻が期限を超えうる。
-        `keep_session_id`の状態は期限を過ぎても回収しない。
+        `keep_session_id`の状態は期限を過ぎても回収しない。  pyfltr: allow-comment
         """
         old = STALE_STATE_MAX_AGE_SECONDS + 60
         for session in ("fresh", "resumed", "stale", "ending"):

@@ -53,7 +53,6 @@ def _auth_status(monkeypatch: pytest.MonkeyPatch, result: subprocess.CompletedPr
 @pytest.mark.parametrize(
     ("bucket", "env", "settings", "expected"),
     [
-        # 環境変数: 強制5分 > bucket別TTL > 共通1時間 > ユーザー設定の順
         ("main", {"FORCE_PROMPT_CACHING_5M": "1", _MAIN_ENV: "1h", _SUB_ENV: "1h", _ONE_HOUR: "1"}, None, "5m"),
         ("subagent", {"FORCE_PROMPT_CACHING_5M": "1", _MAIN_ENV: "1h", _SUB_ENV: "1h", _ONE_HOUR: "1"}, None, "5m"),
         ("main", {"FORCE_PROMPT_CACHING_5M": "1"}, {"promptCacheTtl": "1h"}, "5m"),
@@ -68,12 +67,10 @@ def _auth_status(monkeypatch: pytest.MonkeyPatch, result: subprocess.CompletedPr
         ("subagent", {_ONE_HOUR: "1"}, None, "1h"),
         ("main", {_MAIN_ENV: "5m"}, {"promptCacheTtl": "1h"}, "5m"),
         ("subagent", {_SUB_ENV: "5m"}, {"subagentPromptCacheTtl": "1h"}, "5m"),
-        # ユーザー設定
         ("main", {}, {"promptCacheTtl": "5m"}, "5m"),
         ("main", {}, {"promptCacheTtl": "1h"}, "1h"),
         ("subagent", {}, {"subagentPromptCacheTtl": "5m"}, "5m"),
         ("subagent", {}, {"subagentPromptCacheTtl": "1h"}, "1h"),
-        # 分類できない・読めない設定は無視して下位へ落ちる
         ("main", {_ONE_HOUR: "1"}, '{"promptCacheTtl": "10m"}', "1h"),
         ("main", {_ONE_HOUR: "1"}, '{"promptCacheTtl": "1H"}', "1h"),
         ("main", {_ONE_HOUR: "1"}, '{"promptCacheTtl": 3600}', "1h"),
@@ -83,7 +80,6 @@ def _auth_status(monkeypatch: pytest.MonkeyPatch, result: subprocess.CompletedPr
         ("main", {_ONE_HOUR: "1"}, None, "1h"),
         ("main", {_ONE_HOUR: "1"}, "directory", "1h"),
         ("main", {}, '{\n  // 保持期間\n  "promptCacheTtl": "1h"\n}\n', "1h"),
-        # 5分系へ分類する入力
         ("main", {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}, None, "5m"),
         ("subagent", {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}, None, "5m"),
         ("subagent", {}, None, "5m"),
@@ -204,6 +200,7 @@ def test_wait_timeouts_follow_ttl_host_and_delegation(
     """MCP内の待機は委譲先で240秒へ収める。CLIの待機は保持期間とホストだけから導く。
 
     CLIはMCPのツール呼び出しを経由しないため、240秒を適用すると背景待機が約4分ごとに終了と再発行を反復する。
+    pyfltr: allow-comment
     """
     for name, value in environment.items():
         monkeypatch.setenv(name, value)

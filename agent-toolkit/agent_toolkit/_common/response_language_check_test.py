@@ -9,6 +9,7 @@ from agent_toolkit._common.response_language_check import (
     check_text,
 )
 
+
 def _make_mixed(japanese_count: int, english_word_count: int) -> str:
     japanese = "あ" * japanese_count
     words = " ".join(["word"] * english_word_count)
@@ -60,8 +61,7 @@ def test_review_return_explanation_is_not_hidden_by_json(fenced: bool):
         [
             {
                 "retain": (
-                    "reviewer/reviewee 기준의 소유 위치, review-table 8열 TSV, "
-                    "file経由の入出力、対象成果物作成規範の読込順。"
+                    "reviewer/reviewee 기준의 소유 위치, review-table 8열 TSV, file経由の入出力、対象成果物作成規範の読込順。"
                 )
             }
         ],
@@ -72,6 +72,7 @@ def test_review_return_explanation_is_not_hidden_by_json(fenced: bool):
     assert check_text(text)[0] is CheckOutcome.WARN
     corrected = text.replace("기준의 소유 위치", "基準の所有位置").replace("8열", "8列")
     assert check_text(corrected)[0] is not CheckOutcome.WARN
+
 
 @pytest.mark.parametrize(
     "text",

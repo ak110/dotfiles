@@ -200,7 +200,6 @@ class TestAcquireWithDeadline:
     """取得できない状態が続く場合に待機が有限時間で終わることを検証する。"""
 
     def test_timeout_raises_oserror_with_target_elapsed_and_errno(self) -> None:
-        """上限に達した時点で、元のerrnoを保ったまま、ロック対象と経過時間を含む`OSError`を送出する。"""
         clock = _FakeClock()
 
         def _always_fails() -> None:

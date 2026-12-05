@@ -49,7 +49,7 @@ def test_cleanup_reads_process_references_despite_unreadable_fields(
 ) -> None:
     """起動引数で使用中を判定でき、他人のプロセスは読めなくても無視する。
 
-    同じアカウントのプロセスの参照が読めない場合は使用中かを判定できないため、全環境を残す。
+    同じアカウントのプロセスの参照が読めない場合は使用中かを判定できないため、全環境を残す。  pyfltr: allow-comment
     """
     environment = {plugin_environment.RUNTIME_DATA_ENV: str(tmp_path)}
     required, live, unused = [tmp_path / "environments" / name for name in ("required", "live", "unused")]
