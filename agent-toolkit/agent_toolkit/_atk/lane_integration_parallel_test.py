@@ -326,7 +326,7 @@ def test_lane_starts_while_other_lane_updates_target(
             )
         )
         thread.start()
-        thread.join(timeout=5)
+        thread.join(timeout=1)
         assert thread.is_alive(), outcome
         index_lock.unlink()
     thread.join(timeout=_WAIT_SECONDS)

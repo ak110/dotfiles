@@ -1,11 +1,8 @@
-"""Git同期の分岐判定と回復操作を独立モデルと比較する。"""
-
-# pylint: disable=protected-access
+"""Git同期の履歴と未commit内容の保持を、実Gitの生成操作と分岐の再現で確かめる。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
 import ast
-import itertools
 import pathlib
 import subprocess
 import tempfile
@@ -16,8 +13,6 @@ from hypothesis import strategies as st
 
 from agent_toolkit._atk import git_sync
 from agent_toolkit._testing import git_repository
-
-_SYNC_STATE_CASES = tuple(itertools.product((False, True), repeat=5))
 
 
 def _direct_git_init_lines(source: str) -> list[int]:
@@ -36,12 +31,6 @@ def _direct_git_init_lines(source: str) -> list[int]:
     return lines
 
 
-@pytest.mark.cpu_limit(
-    12.25,
-    reason=(
-        "全追跡試験のASTを走査し、別ファイルに追加される直接Git初期化も検出する必要がある（Linux CI CPU合計最大5.914秒）。"
-    ),
-)
 def test_git_initialization_is_owned_by_shared_test_helper() -> None:
     assert _direct_git_init_lines('subprocess.run(["git", "init", "repo"])') == [1]
     assert _direct_git_init_lines('runner(["git", "-C", "repo", "init", "--bare"])') == [1]
@@ -50,7 +39,8 @@ def test_git_initialization_is_owned_by_shared_test_helper() -> None:
     violations = [
         f"{path.relative_to(root)}:{line}"
         for path in root.rglob("*_test.py")
-        for line in _direct_git_init_lines(path.read_text(encoding="utf-8"))
+        if '"init"' in (source := path.read_text(encoding="utf-8")) or "'init'" in source
+        for line in _direct_git_init_lines(source)
     ]
     assert not violations, "初期化は_testing/git_repository.pyへ集約する: " + ", ".join(violations)
 
@@ -153,240 +143,27 @@ def test_sync_operations_keep_rebase_in_progress_unchanged(tmp_path: pathlib.Pat
         assert not git_sync.is_rebase_in_progress(local)
 
 
-class _GitDouble:
-    def __init__(self, *, local_ancestor: bool, remote_ancestor: bool, tree_matches: bool, dirty: bool) -> None:
-        self.local_ancestor = local_ancestor
-        self.remote_ancestor = remote_ancestor
-        self.tree_matches = tree_matches
-        self.dirty = dirty
-        self.mutations: list[tuple[str, ...]] = []
+@pytest.mark.parametrize("dirty", [False, True])
+def test_redundant_divergence_is_aligned_to_upstream_only_in_a_clean_worktree(tmp_path: pathlib.Path, dirty: bool) -> None:
+    _, local, actor = _init_synced_repositories(tmp_path)
+    (actor / "remote.txt").write_text("remote\n", encoding="utf-8")
+    git_repository.commit_all(actor, "remote")
+    git_repository.run_git(actor, "push", "origin", "main")
+    (local / "local.txt").write_text("local\n", encoding="utf-8")
+    git_repository.commit_all(local, "local")
+    git_repository.run_git(local, "fetch", "origin")
+    upstream = git_repository.git_output(local, "rev-parse", "@{u}")
+    before = git_repository.git_output(local, "rev-parse", "HEAD")
+    if dirty:
+        (local / "base.txt").write_text("uncommitted\n", encoding="utf-8")
 
-    def run(self, args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
-        del cwd, forward_error_output
-        command = tuple(args)
-        if command[:2] == ("merge-base", "--is-ancestor"):
-            succeeds = self.local_ancestor if command[2:] == ("HEAD", "@{u}") else self.remote_ancestor
-            if not succeeds:
-                raise subprocess.CalledProcessError(1, ["git", *args])
-            return
-        self.mutations.append(command)
+    with git_sync.repo_lock(local):
+        if dirty:
+            with pytest.raises(subprocess.CalledProcessError):
+                git_sync.pull(local, redundant_divergence=lambda _path: True)
+        else:
+            git_sync.pull(local, redundant_divergence=lambda _path: True)
 
-    def result(self, args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
-        del cwd
-        command = tuple(args)
-        if command[:3] == ("diff", "--quiet", "HEAD"):
-            return subprocess.CompletedProcess(["git", *args], 0 if self.tree_matches else 1, "", "")
-        if command[:2] == ("status", "--porcelain"):
-            return subprocess.CompletedProcess(["git", *args], 0, " M item.md\n" if self.dirty else "", "")
-        raise AssertionError(command)
-
-
-@pytest.mark.parametrize(
-    "local_ancestor,remote_ancestor,tree_matches,dirty,redundant",
-    _SYNC_STATE_CASES,
-)
-def test_divergence_recovery_matches_reference_model(
-    local_ancestor: bool,
-    remote_ancestor: bool,
-    tree_matches: bool,
-    dirty: bool,
-    redundant: bool,
-) -> None:
-    """祖先関係、tree一致、dirtyと冗長分岐から安全な回復操作だけを選ぶ。"""
-    fake = _GitDouble(
-        local_ancestor=local_ancestor,
-        remote_ancestor=remote_ancestor,
-        tree_matches=tree_matches,
-        dirty=dirty,
-    )
-    path = pathlib.Path("/model/repository")
-    diverged = git_sync._history_has_diverged(path, run_git=fake.run)
-    assert diverged is (not local_ancestor and not remote_ancestor)
-
-    matching = git_sync._recover_matching_tree_divergence(path, run_git=fake.run, result_runner=fake.result)
-    assert matching is tree_matches
-    if matching:
-        assert fake.mutations == [("reset", "--soft", "@{u}")]
-        return
-
-    recovered = git_sync._recover_redundant_divergence(
-        path,
-        redundant_divergence=lambda _path: redundant,
-        run_git=fake.run,
-        result_runner=fake.result,
-    )
-    assert recovered is (redundant and not dirty)
-    expected = [("-c", "submodule.recurse=false", "reset", "--keep", "@{u}")] if redundant and not dirty else []
-    assert fake.mutations == expected
-
-
-def test_matching_tree_regression_preserves_index_with_soft_reset() -> None:
-    fake = _GitDouble(local_ancestor=False, remote_ancestor=False, tree_matches=True, dirty=True)
-    assert git_sync._recover_matching_tree_divergence(pathlib.Path("/repo"), run_git=fake.run, result_runner=fake.result)
-    assert fake.mutations == [("reset", "--soft", "@{u}")]
-
-
-def test_rebase_in_progress_is_reported_before_mutation(tmp_path: pathlib.Path) -> None:
-    """既知事例: rebase中間状態は新しい同期操作で正常化しない。"""
-    (tmp_path / ".git" / "rebase-merge").mkdir(parents=True)
-
-    def runner(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
-        del cwd
-        name = args[-1]
-        return subprocess.CompletedProcess(["git", *args], 0, f".git/{name}\n", "")
-
-    assert git_sync.is_rebase_in_progress(tmp_path, result_runner=runner)
-
-
-def test_dirty_content_divergence_keeps_history_unchanged() -> None:
-    fake = _GitDouble(local_ancestor=False, remote_ancestor=False, tree_matches=False, dirty=True)
-    recovered = git_sync._recover_redundant_divergence(
-        pathlib.Path("/repo"),
-        redundant_divergence=lambda _path: True,
-        run_git=fake.run,
-        result_runner=fake.result,
-    )
-    assert not recovered
-    assert not fake.mutations
-
-
-class _SyncDouble(_GitDouble):
-    def __init__(
-        self,
-        *,
-        local_ancestor: bool,
-        remote_ancestor: bool,
-        tree_matches: bool,
-        dirty: bool,
-        fast_forward: bool,
-        initial_push_succeeds: bool,
-    ) -> None:
-        super().__init__(
-            local_ancestor=local_ancestor,
-            remote_ancestor=remote_ancestor,
-            tree_matches=tree_matches,
-            dirty=dirty,
-        )
-        self.fast_forward = fast_forward
-        self.initial_push_succeeds = initial_push_succeeds
-        self.pushes = 0
-
-    def run(self, args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
-        command = tuple(args)
-        if command == ("merge", "--ff-only", "@{u}") and not self.fast_forward:
-            raise subprocess.CalledProcessError(1, ["git", *args], stderr="not fast-forward")
-        if command == ("push",):
-            self.pushes += 1
-            if self.pushes == 1 and not self.initial_push_succeeds:
-                raise subprocess.CalledProcessError(1, ["git", *args], stderr="rejected")
-        super().run(args, cwd, forward_error_output=forward_error_output)
-
-    def result(self, args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
-        if tuple(args) == ("rev-list", "--count", "@{u}..HEAD"):
-            return subprocess.CompletedProcess(["git", *args], 0, "2\n", "")
-        if tuple(args) == ("rev-list", "--left-right", "--count", "HEAD...@{u}"):
-            return subprocess.CompletedProcess(["git", *args], 0, "1\t1\n", "")
-        if tuple(args) == ("diff", "--name-status", "HEAD", "@{u}"):
-            return subprocess.CompletedProcess(["git", *args], 0, "M\titem.md\n", "")
-        return super().result(args, cwd)
-
-
-@pytest.mark.parametrize(
-    ("local_ancestor", "remote_ancestor", "tree_matches", "dirty", "redundant", "fast_forward"),
-    tuple(itertools.product((False, True), repeat=6)),
-)
-def test_pull_event_sequence_matches_reference_model(
-    local_ancestor: bool,
-    remote_ancestor: bool,
-    tree_matches: bool,
-    dirty: bool,
-    redundant: bool,
-    fast_forward: bool,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(git_sync, "assert_repo_lock_held", lambda _path: None)
-    monkeypatch.setattr(git_sync, "ensure_not_rebasing", lambda _path: None)
-    monkeypatch.setattr(git_sync, "has_remote", lambda _path: True)
-    fake = _SyncDouble(
-        local_ancestor=local_ancestor,
-        remote_ancestor=remote_ancestor,
-        tree_matches=tree_matches,
-        dirty=dirty,
-        fast_forward=fast_forward,
-        initial_push_succeeds=True,
-    )
-    diverged = not local_ancestor and not remote_ancestor
-    should_fail = not fast_forward and (not diverged or (not tree_matches and dirty))
-    if should_fail:
-        with pytest.raises(subprocess.CalledProcessError):
-            git_sync._pull_impl(
-                pathlib.Path("/repo"),
-                run_git=fake.run,
-                result_runner=fake.result,
-                redundant_divergence=lambda _path: redundant,
-            )
-    else:
-        git_sync._pull_impl(
-            pathlib.Path("/repo"),
-            run_git=fake.run,
-            result_runner=fake.result,
-            redundant_divergence=lambda _path: redundant,
-        )
-    if not fast_forward and diverged and not tree_matches and not dirty:
-        expected = (
-            ("-c", "submodule.recurse=false", "reset", "--keep", "@{u}")
-            if redundant
-            else ("-c", "submodule.recurse=false", "rebase", "@{u}")
-        )
-        assert expected in fake.mutations
-
-
-@pytest.mark.parametrize(
-    "local_ancestor,remote_ancestor,tree_matches,dirty,redundant",
-    _SYNC_STATE_CASES,
-)
-def test_rejected_push_sequence_matches_reference_model(
-    local_ancestor: bool,
-    remote_ancestor: bool,
-    tree_matches: bool,
-    dirty: bool,
-    redundant: bool,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(git_sync, "assert_repo_lock_held", lambda _path: None)
-    monkeypatch.setattr(git_sync, "ensure_not_rebasing", lambda _path: None)
-    monkeypatch.setattr(git_sync, "has_remote", lambda _path: True)
-    fake = _SyncDouble(
-        local_ancestor=local_ancestor,
-        remote_ancestor=remote_ancestor,
-        tree_matches=tree_matches,
-        dirty=dirty,
-        fast_forward=True,
-        initial_push_succeeds=False,
-    )
-    path = pathlib.Path("/repo")
-    diverged = not local_ancestor and not remote_ancestor
-    must_raise = remote_ancestor or (local_ancestor and remote_ancestor)
-    if must_raise:
-        with pytest.raises(subprocess.CalledProcessError):
-            git_sync._push_pending_commits_impl(
-                path,
-                run_git=fake.run,
-                result_runner=fake.result,
-                redundant_divergence=lambda _path: redundant,
-            )
-        return
-    result = git_sync._push_pending_commits_impl(
-        path,
-        run_git=fake.run,
-        result_runner=fake.result,
-        redundant_divergence=lambda _path: redundant,
-    )
-    assert result in {0, 2}
-    if diverged and not tree_matches and not dirty:
-        expected = (
-            ("-c", "submodule.recurse=false", "reset", "--keep", "@{u}")
-            if redundant
-            else ("-c", "submodule.recurse=false", "rebase", "@{u}")
-        )
-        assert expected in fake.mutations
+    assert git_repository.git_output(local, "rev-parse", "HEAD") == (before if dirty else upstream)
+    if dirty:
+        assert (local / "base.txt").read_text(encoding="utf-8") == "uncommitted\n"

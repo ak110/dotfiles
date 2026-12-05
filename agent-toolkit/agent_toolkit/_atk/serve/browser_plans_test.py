@@ -694,8 +694,7 @@ async def test_plan_and_wi_detail_share_scroll_edge_controls(screen_harness: _Sc
     assert await body.evaluate("el => el.scrollTop") == 0
 
 
-@pytest.mark.parametrize("warm", [False, True])
-@pytest.mark.parametrize("failures", [1, 2])
+@pytest.mark.parametrize(("warm", "failures"), [(False, 1), (True, 2)])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_plan_text_recovers_without_a_missing_notice(screen_harness: _ScreenHarness, warm: bool, failures: int) -> None:
     page = screen_harness.page

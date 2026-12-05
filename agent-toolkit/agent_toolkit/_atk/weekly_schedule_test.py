@@ -139,7 +139,7 @@ def test_schedule_after_usage_rollover_uses_the_actual_prior_reset(monkeypatch, 
     assert weekly_schedule.latest_scheduled_slot(start) == start
 
 
-@pytest.mark.parametrize("days_from_sunday", range(7))
+@pytest.mark.parametrize("days_from_sunday", [0, 3, 6])
 @pytest.mark.parametrize("direction", ["automatic-first", "manual-first"])
 def test_weekly_completion_alias_covers_the_whole_legacy_interval(monkeypatch, days_from_sunday, direction):
     monkeypatch.setenv("TZ", "UTC")

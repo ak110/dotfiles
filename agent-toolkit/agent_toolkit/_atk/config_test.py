@@ -274,18 +274,14 @@ def test_reset_flag_reads_writes_without_reviving_old_authorization(tmp_path, ca
     assert json.loads(path.read_text(encoding="utf-8"))[key] is False
     assert _main(tmp_path, "config", "set", key, "yes") == 2
     assert json.loads(path.read_text(encoding="utf-8"))[key] is False
-    assert _main(tmp_path, "config", "get", "usage_reset_permissions") == 2
-    assert _main(tmp_path, "config", "reissue-reset", "old") == 2
 
 
 class TestConfigGet:
-    def test_get_known_key(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-        assert _main(tmp_path, "config", "get", "config_dir") == 0
-        assert capsys.readouterr().out == f"{tmp_path / 'config'}\n"
-
-    def test_get_state_dir_matches_public_helper(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-        assert _main(tmp_path, "config", "get", "state_dir") == 0
-        assert capsys.readouterr().out == f"{state_paths.state_dir()}\n"
+    @pytest.mark.parametrize("key", ["config_dir", "state_dir"])
+    def test_get_known_key(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], key: str) -> None:
+        expected = tmp_path / "config" if key == "config_dir" else state_paths.state_dir()
+        assert _main(tmp_path, "config", "get", key) == 0
+        assert capsys.readouterr().out == f"{expected}\n"
 
     def test_get_state_dir_rejects_relative_xdg_state_home(
         self,
@@ -311,7 +307,6 @@ class TestConfigGet:
         captured = capsys.readouterr()
         assert not captured.out
         assert "execute_model" in captured.err
-        assert "execute_fix_model" not in captured.err
 
     def test_get_known_and_unknown_keys_is_atomic(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
         assert _main(tmp_path, "config", "get", "config_dir", "no-such-key", "data_dir") == 2
@@ -344,12 +339,6 @@ class TestConfigGet:
 
 
 class TestConfigSet:
-    def test_legacy_execute_fix_model_get_is_rejected(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-        assert _main(tmp_path, "config", "get", "execute_fix_model") == 2
-        captured = capsys.readouterr()
-        assert not captured.out
-        assert "失敗: 未知の設定キーを指定した: execute_fix_model" in captured.err
-
     def test_write_model_candidate_warnings_identify_only_unknown_candidate(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:

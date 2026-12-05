@@ -164,26 +164,14 @@ def _request_batch_start(tmp_path, monkeypatch, spawn) -> None:
     )
 
 
-def test_hook_requests_existing_cli_without_wait(tmp_path, monkeypatch) -> None:
-    calls = []
-
-    def spawn(argv, **kwargs):
-        calls.append((argv, kwargs))
-        return types.SimpleNamespace(pid=None, wait=lambda: 0)
-
-    _request_batch_start(tmp_path, monkeypatch, spawn)
-    assert len(calls) == 1
-    assert calls[0][0][-4:] == ["run-skill", "--args", "batch", "agent-toolkit:review-session"]
-    assert calls[0][1]["stdin"] == run_skill_batch.subprocess.DEVNULL
-
-
 @pytest.mark.parametrize(("platform", "denied"), [("linux", False), ("win32", False), ("win32", True)])
-def test_hook_launch_does_not_open_console_window_on_windows(tmp_path, monkeypatch, platform, denied) -> None:
+def test_hook_launches_existing_cli_detached_without_console_window(tmp_path, monkeypatch, platform, denied) -> None:
     """Windowsでは非表示で離脱し、離脱できなければJobを継承せずに失敗する。"""
     calls = []
+    argvs = []
 
     def spawn(argv, **kwargs):
-        del argv
+        argvs.append(argv)
         calls.append(kwargs)
         if denied:
             raise PermissionError(5, "アクセスが拒否されました。")
@@ -192,6 +180,8 @@ def test_hook_launch_does_not_open_console_window_on_windows(tmp_path, monkeypat
     monkeypatch.setattr(run_skill_batch, "sys", types.SimpleNamespace(**(vars(sys) | {"platform": platform})))
     _request_batch_start(tmp_path, monkeypatch, spawn)
     assert len(calls) == 1
+    assert argvs[0][-4:] == ["run-skill", "--args", "batch", "agent-toolkit:review-session"]
+    assert calls[0]["stdin"] == run_skill_batch.subprocess.DEVNULL
     if platform == "win32":
         # Win32のDETACHED_PROCESS=0x8、CREATE_NO_WINDOW=0x08000000、CREATE_NEW_PROCESS_GROUP=0x200。
         assert calls[0]["creationflags"] & 0x00000008 == 0
