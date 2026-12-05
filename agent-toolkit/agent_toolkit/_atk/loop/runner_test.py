@@ -83,7 +83,7 @@ def test_restart_goes_through_the_launcher_and_is_not_repeated_for_a_target_it_c
         assert self.generation == target
         self.generation = before
         self.generation_checked_at = 0
-        assert self._generation_changed()  # pylint: disable=protected-access
+        assert self._restart_due()  # pylint: disable=protected-access
         return 0
 
     monkeypatch.setattr(runner._Runner, "loop", loop)  # pylint: disable=protected-access
@@ -101,10 +101,10 @@ def test_restart_goes_through_the_launcher_and_is_not_repeated_for_a_target_it_c
     restarted = runner._Runner(tmp_path / "state", restarted_from=before, restart_target=target)  # pylint: disable=protected-access
     monkeypatch.setattr(runner, "generation", lambda root: target)
     restarted.generation_checked_at = 0
-    assert restarted.refused == target and not restarted._generation_changed()  # pylint: disable=protected-access
+    assert restarted.refused == target and not restarted._restart_due()  # pylint: disable=protected-access
     monkeypatch.setattr(runner, "generation", lambda root: "newer")
     restarted.generation_checked_at = 0
-    assert restarted._generation_changed() and restarted.restart_to == "newer"  # pylint: disable=protected-access
+    assert restarted._restart_due() and restarted.restart_to == "newer"  # pylint: disable=protected-access
 
 
 def _scheduler(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, **fields: typing.Any) -> runner._Runner:  # pylint: disable=protected-access
