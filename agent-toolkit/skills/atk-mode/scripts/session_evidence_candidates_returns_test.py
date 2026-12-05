@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 import session_evidence_candidates as evidence_candidates
 from agent_toolkit._agents_server import tool_descriptions
+from agent_toolkit._testing.session_evidence_support import timeline_event
 
 
 def test_candidate_events_separates_escalations_from_unsuccessful_delegate_returns() -> None:
@@ -11,26 +12,11 @@ def test_candidate_events_separates_escalations_from_unsuccessful_delegate_retur
     `続行できない理由:`の行を持つ返却に加え、過去の記録に残る旧形式の状態値の返却も読み取り互換としてエスカレーションとする。
     """
     timeline = [
-        {"kind": "final-result", "record": "agent-1", "line": 20, "text": "status: needs_escalation\nreason: 認可の不足"},
-        {
-            "kind": "final-result",
-            "record": "agent-2",
-            "line": 30,
-            "text": "status: analysis_failed\nreason: 記録の取得に失敗した",
-        },
-        {"kind": "final-result", "record": "agent-3", "line": 40, "text": "status: failed"},
-        {
-            "kind": "final-result",
-            "record": "agent-4",
-            "line": 50,
-            "text": "状態: needs_escalation\n続行できない理由: 入力の欠落",
-        },
-        {
-            "kind": "final-result",
-            "record": "agent-5",
-            "line": 60,
-            "text": "未解決の指摘数: 0\n続行できない理由: 認可範囲の外にある不良",
-        },
+        timeline_event("final-result", 20, "status: needs_escalation\nreason: 認可の不足", record="agent-1"),
+        timeline_event("final-result", 30, "status: analysis_failed\nreason: 記録の取得に失敗した", record="agent-2"),
+        timeline_event("final-result", 40, "status: failed", record="agent-3"),
+        timeline_event("final-result", 50, "状態: needs_escalation\n続行できない理由: 入力の欠落", record="agent-4"),
+        timeline_event("final-result", 60, "未解決の指摘数: 0\n続行できない理由: 認可範囲の外にある不良", record="agent-5"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
@@ -71,14 +57,14 @@ def test_candidate_events_excludes_delegate_returns_that_only_report_success() -
         "I already retrieved all results. The completion report stands as issued.\n\nstatus: completed\nunresolved: 0"
     )
     timeline = [
-        {"kind": "final-result", "record": f"agent-{index}", "line": 10, "text": text}
+        timeline_event("final-result", 10, text, record=f"agent-{index}")
         for index, text in enumerate([*excluded_texts, *kept_texts])
     ]
     timeline.extend(
         [
-            {"kind": "user", "record": "agent-resumed", "line": 1, "text": "レビューを依頼する"},
-            {"kind": "user", "record": "agent-resumed", "line": 8, "text": "再開の指示"},
-            {"kind": "final-result", "record": "agent-resumed", "line": 10, "text": resumed_preface},
+            timeline_event("user", 1, "レビューを依頼する", record="agent-resumed"),
+            timeline_event("user", 8, "再開の指示", record="agent-resumed"),
+            timeline_event("final-result", 10, resumed_preface, record="agent-resumed"),
         ]
     )
 
@@ -110,10 +96,10 @@ def test_candidate_events_excludes_successful_shell_delegation_returns() -> None
     }
     timeline: list[dict[str, object]] = []
     for record, text in returns.items():
-        timeline.append({"kind": "user", "record": record, "line": 1, "text": delivery})
-        timeline.append({"kind": "final-result", "record": record, "line": 5, "text": text})
-    timeline.append({"kind": "user", "record": "not-shell", "line": 1, "text": "調査を依頼する"})
-    timeline.append({"kind": "final-result", "record": "not-shell", "line": 5, "text": returns["shell-ok-1"]})
+        timeline.append(timeline_event("user", 1, delivery, record=record))
+        timeline.append(timeline_event("final-result", 5, text, record=record))
+    timeline.append(timeline_event("user", 1, "調査を依頼する", record="not-shell"))
+    timeline.append(timeline_event("final-result", 5, returns["shell-ok-1"], record="not-shell"))
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
 
@@ -134,14 +120,11 @@ def test_codex_project_instructions_do_not_change_delegation_kind_or_resume(inse
     """Codexの先頭注入を除いた配送本文からshell委譲と再開を判定する。"""
     record = "codex-shell"
     timeline = [
-        {"kind": "user", "record": record, "line": 1, "text": inserted, "runtime_inserted": True},
-        {
-            "kind": "user",
-            "record": record,
-            "line": 2,
-            "text": "<atk-auto>次のコマンドを実行し、結果を報告せよ。 実行するコマンド: true</atk-auto>",
-        },
-        {"kind": "final-result", "record": record, "line": 3, "text": "- 終了コード: `0`\n- 警告: 0件"},
+        timeline_event("user", 1, inserted, record=record, runtime_inserted=True),
+        timeline_event(
+            "user", 2, "<atk-auto>次のコマンドを実行し、結果を報告せよ。 実行するコマンド: true</atk-auto>", record=record
+        ),
+        timeline_event("final-result", 3, "- 終了コード: `0`\n- 警告: 0件", record=record),
     ]
 
     shell_records, resumed_records = evidence_candidates._delegation_record_kinds(timeline)  # pylint: disable=protected-access
@@ -151,7 +134,7 @@ def test_codex_project_instructions_do_not_change_delegation_kind_or_resume(inse
     assert not resumed_records
     assert candidates[-1]["excluded"]["normal-delegate-return"] == 1
     assert all(candidate["candidate_kind"] != "delegate-return" for candidate in candidates[:-1])
-    timeline.append({"kind": "user", "record": record, "line": 4, "text": "再開して確認する"})
+    timeline.append(timeline_event("user", 4, "再開して確認する", record=record))
     assert evidence_candidates._delegation_record_kinds(timeline) == ({record}, {record})  # pylint: disable=protected-access
 
 
@@ -163,8 +146,8 @@ def test_shell_delegation_marker_matches_agents_server_prompt() -> None:
 
 def test_candidate_events_includes_delegate_returns_without_status_line() -> None:
     timeline = [
-        {"kind": "final-result", "record": "agent-1", "line": 30, "text": "調査結果を報告する。\n対象の関数は3件だった。"},
-        {"kind": "final-result", "record": "main", "line": 40, "text": "対応を完了した。"},
+        timeline_event("final-result", 30, "調査結果を報告する。\n対象の関数は3件だった。", record="agent-1"),
+        timeline_event("final-result", 40, "対応を完了した。"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
@@ -176,24 +159,9 @@ def test_candidate_events_includes_delegate_returns_without_status_line() -> Non
 def test_candidate_events_aggregates_delegate_returns_sharing_a_reason() -> None:
     shared_prefix = "確認に必要な条件 " * 15
     timeline = [
-        {
-            "kind": "final-result",
-            "record": "agent-1",
-            "line": 20,
-            "text": f"続行できない理由: {shared_prefix}認可の不足",
-        },
-        {
-            "kind": "final-result",
-            "record": "agent-2",
-            "line": 30,
-            "text": f"続行できない理由: {shared_prefix}認可の不足",
-        },
-        {
-            "kind": "final-result",
-            "record": "agent-3",
-            "line": 40,
-            "text": f"続行できない理由: {shared_prefix}入力の欠落",
-        },
+        timeline_event("final-result", 20, f"続行できない理由: {shared_prefix}認可の不足", record="agent-1"),
+        timeline_event("final-result", 30, f"続行できない理由: {shared_prefix}認可の不足", record="agent-2"),
+        timeline_event("final-result", 40, f"続行できない理由: {shared_prefix}入力の欠落", record="agent-3"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
@@ -218,19 +186,17 @@ def test_candidate_events_aggregates_delegate_returns_sharing_a_reason() -> None
 def test_candidate_keeps_improvement_in_every_normal_return(body: str, shell: bool) -> None:
     note = "  気付いた改善点: CLIの回避操作を繰り返した。"
     text = body + "\n" + note
-    timeline = [{"kind": "final-result", "record": "agent-case", "line": 2, "text": text}]
+    timeline = [timeline_event("final-result", 2, text, record="agent-case")]
     if shell:
         timeline.insert(
             0,
-            {
-                "kind": "user",
-                "record": "agent-case",
-                "line": 1,
-                "text": (
-                    "<agent-toolkit-auto-inserted> 次のコマンドを実行し、結果を報告せよ。"
-                    " 実行するコマンド: make test </agent-toolkit-auto-inserted>"
-                ),
-            },
+            timeline_event(
+                "user",
+                1,
+                "<agent-toolkit-auto-inserted> 次のコマンドを実行し、結果を報告せよ。"
+                " 実行するコマンド: make test </agent-toolkit-auto-inserted>",
+                record="agent-case",
+            ),
         )
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
     assert len(candidates[:-1]) == 1

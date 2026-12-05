@@ -11,17 +11,17 @@ from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._atk.wi.constants import PROCESS_WI_GOAL_BODY
 from agent_toolkit._common import skill_modes
 from agent_toolkit._testing.helpers import _write_transcript
+from agent_toolkit._testing.session_evidence_support import timeline_event
 
 
 def _answer_event(line: int, answers: list[str], *, intervention: bool = False) -> dict[str, object]:
-    event: dict[str, object] = {
-        "kind": "user",
-        "record": "main",
-        "line": line,
-        "text": "\n".join(answers),
-        "assistant_context": [{"question": "方針", "options": [{"label": "推奨", "description": ""}]}],
-        "user_response": [{"answers": answers}],
-    }
+    event: dict[str, object] = timeline_event(
+        "user",
+        line,
+        "\n".join(answers),
+        assistant_context=[{"question": "方針", "options": [{"label": "推奨", "description": ""}]}],
+        user_response=[{"answers": answers}],
+    )
     if intervention:
         event["answer_intervention"] = True
     return event
@@ -29,11 +29,11 @@ def _answer_event(line: int, answers: list[str], *, intervention: bool = False) 
 
 def test_candidate_events_excludes_non_interventions_and_reports_counts() -> None:
     timeline = [
-        {"kind": "user", "record": "main", "line": 1, "text": "初期要求"},
-        {"kind": "user", "record": "agent-1", "line": 1, "text": "委譲入力"},
-        {"kind": "user", "record": "main", "line": 2, "text": "<normative-context>規範", "runtime_inserted": True},
+        timeline_event("user", 1, "初期要求"),
+        timeline_event("user", 1, "委譲入力", record="agent-1"),
+        timeline_event("user", 2, "<normative-context>規範", runtime_inserted=True),
         _answer_event(3, ["推奨"]),
-        {"kind": "user", "record": "main", "line": 4, "text": "実際の是正要求"},
+        timeline_event("user", 4, "実際の是正要求"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
@@ -48,7 +48,7 @@ def test_candidate_events_excludes_non_interventions_and_reports_counts() -> Non
 
 def test_candidate_events_keeps_answers_marked_as_intervention() -> None:
     timeline = [
-        {"kind": "user", "record": "main", "line": 1, "text": "初期要求"},
+        timeline_event("user", 1, "初期要求"),
         _answer_event(2, ["推奨"]),
         _answer_event(3, ["対象範囲を広げる"], intervention=True),
     ]
@@ -163,36 +163,12 @@ def test_codex_answers_from_transcript_are_classified_by_offered_choices(tmp_pat
 
 def test_candidate_events_excludes_runtime_generated_user_messages() -> None:
     timeline = [
-        {"kind": "user", "record": "main", "line": 1, "text": "初期要求"},
-        {
-            "kind": "user",
-            "record": "main",
-            "line": 2,
-            "text": "Goal check-in: «目標» is still active",
-            "runtime_inserted": True,
-        },
-        {
-            "kind": "user",
-            "record": "main",
-            "line": 3,
-            "text": "Stop hook feedback:\n[目標]: incomplete evidence",
-            "runtime_inserted": True,
-        },
-        {
-            "kind": "user",
-            "record": "main",
-            "line": 4,
-            "text": "<local-command-stdout>Goal set</local-command-stdout>",
-            "runtime_inserted": True,
-        },
-        {
-            "kind": "user",
-            "record": "main",
-            "line": 5,
-            "text": "A session-scoped Stop hook is now active with条件",
-            "runtime_inserted": True,
-        },
-        {"kind": "user", "record": "main", "line": 6, "text": "実際の是正要求"},
+        timeline_event("user", 1, "初期要求"),
+        timeline_event("user", 2, "Goal check-in: «目標» is still active", runtime_inserted=True),
+        timeline_event("user", 3, "Stop hook feedback:\n[目標]: incomplete evidence", runtime_inserted=True),
+        timeline_event("user", 4, "<local-command-stdout>Goal set</local-command-stdout>", runtime_inserted=True),
+        timeline_event("user", 5, "A session-scoped Stop hook is now active with条件", runtime_inserted=True),
+        timeline_event("user", 6, "実際の是正要求"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
@@ -275,9 +251,9 @@ def test_bundle_keeps_interrupt_markers_and_excludes_runtime_outputs(
 
 def test_candidate_events_excludes_runtime_generated_user_records() -> None:
     timeline = [
-        {"kind": "user", "record": "main", "line": 1, "text": "初期要求"},
-        {"kind": "user", "record": "main", "line": 2, "text": "注記", "runtime_generated": True},
-        {"kind": "user", "record": "main", "line": 3, "text": "実際の是正要求"},
+        timeline_event("user", 1, "初期要求"),
+        timeline_event("user", 2, "注記", runtime_generated=True),
+        timeline_event("user", 3, "実際の是正要求"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
@@ -288,15 +264,9 @@ def test_candidate_events_excludes_runtime_generated_user_records() -> None:
 
 def test_first_human_request_after_automated_start_is_initial_request() -> None:
     timeline = [
-        {
-            "kind": "user",
-            "record": "main",
-            "line": 1,
-            "text": "<agent-toolkit-auto-inserted>自動起動",
-            "runtime_inserted": True,
-        },
-        {"kind": "user", "record": "main", "line": 2, "text": "最初の人間の依頼"},
-        {"kind": "user", "record": "main", "line": 3, "text": "後続の人間の指摘"},
+        timeline_event("user", 1, "<agent-toolkit-auto-inserted>自動起動", runtime_inserted=True),
+        timeline_event("user", 2, "最初の人間の依頼"),
+        timeline_event("user", 3, "後続の人間の指摘"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
@@ -330,9 +300,9 @@ def test_human_intervention_after_process_loop_start_remains_candidate(
 ) -> None:
     """process-loopが自動起動した記録では、最初の人間の発話を初期要求へ除かず介入の候補に残す。"""
     timeline = [
-        {"kind": "user", "record": "main", "line": 1, "text": "<atk-auto>規範", "runtime_inserted": True},
+        timeline_event("user", 1, "<atk-auto>規範", runtime_inserted=True),
         {"kind": "user", "record": "main", "line": 2, **goal_event},
-        {"kind": "user", "record": "main", "line": 3, "text": "途中で割り込んだ人間の指摘"},
+        timeline_event("user", 3, "途中で割り込んだ人間の指摘"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
@@ -344,9 +314,9 @@ def test_human_intervention_after_process_loop_start_remains_candidate(
 @pytest.mark.parametrize("prompt", [PROCESS_WI_GOAL_BODY, _pl_session.build_process_loop_prompt()])
 def test_process_loop_goal_matches_launch_prompt_body(prompt: str) -> None:
     timeline = [
-        {"kind": "user", "record": "main", "line": 1, "text": "<atk-auto>規範", "runtime_inserted": True},
-        {"kind": "user", "record": "main", "line": 2, "text": "# AGENTS.md instructions\n" + prompt},
-        {"kind": "user", "record": "main", "line": 3, "text": "途中で割り込んだ人間の指摘"},
+        timeline_event("user", 1, "<atk-auto>規範", runtime_inserted=True),
+        timeline_event("user", 2, "# AGENTS.md instructions\n" + prompt),
+        timeline_event("user", 3, "途中で割り込んだ人間の指摘"),
     ]
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
     assert [candidate["locators"] for candidate in candidates[:-1]] == [[{"record": "main", "line": 3}]]

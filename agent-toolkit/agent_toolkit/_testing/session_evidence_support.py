@@ -348,3 +348,8 @@ def hook_context(content: list[str], *, tool_use_id: str | None = "call-1", hook
     if tool_use_id is not None:
         attachment["toolUseID"] = tool_use_id
     return hook_attachment(attachment)
+
+
+def timeline_event(kind: str, line: int, text: str, *, record: str = "main", **extra: object) -> dict[str, object]:
+    """`_candidate_events`へ渡す、記録上の位置と本文を持つ事象を返す。"""
+    return {"kind": kind, "record": record, "line": line, "text": text, **extra}
