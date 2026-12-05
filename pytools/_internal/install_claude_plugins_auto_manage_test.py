@@ -24,247 +24,79 @@ from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup  #
 _REAL_REMOVE_UNUSED_PLUGINS = _install_claude_plugins._remove_unused_plugins  # noqa: SLF001  # pylint: disable=protected-access
 
 
-class TestComputeRecommendedCommands:
-    _ENABLE_TARGET = "typescript-lsp@claude-plugins-official"
-
-    def test_install_recommended_when_missing(self, monkeypatch: pytest.MonkeyPatch):
-        # _AUTO_ENABLED_PLUGIN_IDS はモジュールレベルのグローバル定数のため、
-        # 引数注入では制御不能。テスト用に1件に固定して振る舞いを確認する。
-        monkeypatch.setattr(  # noqa: SLF001 -- グローバル定数のため引数注入では到達不能
-            _install_claude_plugins, "_AUTO_ENABLED_PLUGIN_IDS", frozenset({self._ENABLE_TARGET})
-        )
-        monkeypatch.setattr(  # noqa: SLF001 -- グローバル定数のため引数注入では到達不能
-            _install_claude_plugins, "_AUTO_DISABLED_PLUGIN_IDS", frozenset()
-        )
-        result = _install_claude_plugins.compute_recommended_commands([], {})
-        assert f"claude plugin install {self._ENABLE_TARGET} --scope=user" in result
-
-    def test_enable_recommended_when_explicitly_disabled(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(  # noqa: SLF001 -- グローバル定数のため引数注入では到達不能
-            _install_claude_plugins, "_AUTO_ENABLED_PLUGIN_IDS", frozenset({self._ENABLE_TARGET})
-        )
-        monkeypatch.setattr(  # noqa: SLF001 -- グローバル定数のため引数注入では到達不能
-            _install_claude_plugins, "_AUTO_DISABLED_PLUGIN_IDS", frozenset()
-        )
-        raw_data = [{"id": self._ENABLE_TARGET, "scope": "user", "version": "1.0.0"}]
-        result = _install_claude_plugins.compute_recommended_commands(raw_data, {self._ENABLE_TARGET: False})
-        assert result == [f"claude plugin enable {self._ENABLE_TARGET} --scope=user"]
-
-    def test_no_recommendation_when_enabled(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(  # noqa: SLF001 -- グローバル定数のため引数注入では到達不能
-            _install_claude_plugins, "_AUTO_ENABLED_PLUGIN_IDS", frozenset({self._ENABLE_TARGET})
-        )
-        monkeypatch.setattr(  # noqa: SLF001 -- グローバル定数のため引数注入では到達不能
-            _install_claude_plugins, "_AUTO_DISABLED_PLUGIN_IDS", frozenset()
-        )
-        raw_data = [{"id": self._ENABLE_TARGET, "scope": "user", "version": "1.0.0"}]
-        assert not _install_claude_plugins.compute_recommended_commands(raw_data, {self._ENABLE_TARGET: True})
-
-    def test_no_recommendation_when_key_missing(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(  # noqa: SLF001 -- グローバル定数のため引数注入では到達不能
-            _install_claude_plugins, "_AUTO_ENABLED_PLUGIN_IDS", frozenset({self._ENABLE_TARGET})
-        )
-        monkeypatch.setattr(  # noqa: SLF001 -- グローバル定数のため引数注入では到達不能
-            _install_claude_plugins, "_AUTO_DISABLED_PLUGIN_IDS", frozenset()
-        )
-        raw_data = [{"id": self._ENABLE_TARGET, "scope": "user", "version": "1.0.0"}]
-        assert not _install_claude_plugins.compute_recommended_commands(raw_data, {})
+_ENABLE_TARGET = "typescript-lsp@claude-plugins-official"
+_DISABLE_TARGET = "serena@claude-plugins-official"
 
 
-class TestAutoDisablePlugins:
-    """自動 disable 機構を `run()` 経由で検証する。
-
-    各テストは共通の前提設定をサポートメソッドで統一し、
-    対象の `_AUTO_DISABLED_PLUGIN_IDS` を1件に固定して分岐を検証する。
-    """
-
-    _DISABLE_TARGET = "serena@claude-plugins-official"
-
-    _DEPRECATED_SENTINEL = "deprecated-sentinel"
-
-    def _setup_run(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        *,
-        disable_target: str,
-        installed_ids: list[str],
-        enabled_map: dict[str, bool] | None,
-    ) -> list[list[str]]:
-        monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
-        monkeypatch.setattr(
-            _install_claude_plugins,
-            "_read_target_info",
-            lambda _root: ({}, {self._DEPRECATED_SENTINEL}),
-        )
-        monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
-        monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # pylint: disable=protected-access  # 引数注入では到達不能（グローバル状態の差し替え）
-        monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
-        monkeypatch.setattr(  # noqa: SLF001 -- グローバル定数のため引数注入では到達不能
-            _install_claude_plugins, "_AUTO_DISABLED_PLUGIN_IDS", frozenset({disable_target})
-        )
-        monkeypatch.setattr(  # noqa: SLF001 -- グローバル定数のため引数注入では到達不能
-            _install_claude_plugins, "_AUTO_ENABLED_PLUGIN_IDS", frozenset()
-        )
-        # settings.json の読み取りを固定値で差し替える
-        monkeypatch.setattr(
-            claude_plugin_settings,
-            "read_enabled_plugins",
-            lambda: enabled_map or {},
-        )
-
-        calls: list[list[str]] = []
-        raw_list = [{"id": pid, "scope": "user", "version": "1.0.0"} for pid in installed_ids]
-
-        def fake_run(cmd, **_kwargs):  # noqa: ANN001
-            calls.append(cmd)
-            if command_matches(cmd, ["claude", "plugin", "list"]):
-                return _FakeResult(returncode=0, stdout=json.dumps(raw_list, ensure_ascii=False))
-            if command_matches(cmd, ["claude", "plugin", "marketplace", "list"]):
-                return _FakeResult(
-                    returncode=0,
-                    stdout=json.dumps([{"name": _claude_common.MARKETPLACE_NAME}], ensure_ascii=False),
-                )
-            return _FakeResult(returncode=0)
-
-        monkeypatch.setattr(_common, "run_subprocess", fake_run)
-        return calls
-
-    def test_disable_called_when_installed_and_not_disabled(self, monkeypatch: pytest.MonkeyPatch):
-        calls = self._setup_run(
-            monkeypatch,
-            disable_target=self._DISABLE_TARGET,
-            installed_ids=[self._DISABLE_TARGET],
-            enabled_map={self._DISABLE_TARGET: True},
-        )
-        changed = _install_claude_plugins.run().changed
-        assert changed is True
-        assert ["claude", "plugin", "disable", self._DISABLE_TARGET, "--scope=user"] in calls
-
-    def test_disable_called_when_settings_missing(self, monkeypatch: pytest.MonkeyPatch):
-        """settings.json 自体が無い (enabled_map=None) 環境でも disable CLI を発行する (設定が無ければ有効として扱うため)。"""
-        calls = self._setup_run(
-            monkeypatch,
-            disable_target=self._DISABLE_TARGET,
-            installed_ids=[self._DISABLE_TARGET],
-            enabled_map=None,
-        )
-        changed = _install_claude_plugins.run().changed
-        assert changed is True
-        assert ["claude", "plugin", "disable", self._DISABLE_TARGET, "--scope=user"] in calls
-
-    def test_disable_skipped_when_already_disabled(self, monkeypatch: pytest.MonkeyPatch):
-        calls = self._setup_run(
-            monkeypatch,
-            disable_target=self._DISABLE_TARGET,
-            installed_ids=[self._DISABLE_TARGET],
-            enabled_map={self._DISABLE_TARGET: False},
-        )
-        changed = _install_claude_plugins.run().changed
-        assert changed is False
-        assert not any(command_matches(c, ["claude", "plugin", "disable"]) for c in calls)
-
-    def test_disable_skipped_when_not_installed(self, monkeypatch: pytest.MonkeyPatch):
-        calls = self._setup_run(
-            monkeypatch,
-            disable_target=self._DISABLE_TARGET,
-            installed_ids=[],
-            enabled_map={},
-        )
-        changed = _install_claude_plugins.run().changed
-        assert changed is False
-        assert not any(command_matches(c, ["claude", "plugin", "disable"]) for c in calls)
-
-    def test_disable_failure_does_not_raise(self, monkeypatch: pytest.MonkeyPatch):
-        """disable CLI が失敗しても例外は送出されず run() が正常終了する。"""
-        # _setup_run() で共通前提を設定したうえで、disable 失敗の振る舞いだけ追加 monkeypatch する。
-        calls = self._setup_run(
-            monkeypatch,
-            disable_target=self._DISABLE_TARGET,
-            installed_ids=[self._DISABLE_TARGET],
-            enabled_map={self._DISABLE_TARGET: True},
-        )
-
-        # _setup_run() の fake_run を上書きし、disable コマンドだけ失敗レスポンスを返す形に差し替える。
-        raw_list = [
-            {"id": self._DISABLE_TARGET, "scope": "user", "version": "1.0.0"},
-        ]
-
-        def fake_run_with_disable_failure(cmd, **_kwargs):  # noqa: ANN001
-            calls.append(cmd)
-            if command_matches(cmd, ["claude", "plugin", "list"]):
-                return _FakeResult(returncode=0, stdout=json.dumps(raw_list, ensure_ascii=False))
-            if command_matches(cmd, ["claude", "plugin", "marketplace", "list"]):
-                return _FakeResult(
-                    returncode=0,
-                    stdout=json.dumps([{"name": _claude_common.MARKETPLACE_NAME}], ensure_ascii=False),
-                )
-            if command_matches(cmd, ["claude", "plugin", "disable"]):
-                return _FakeResult(returncode=1, stderr="boom")
-            return _FakeResult(returncode=0)
-
-        monkeypatch.setattr(_common, "run_subprocess", fake_run_with_disable_failure)
-
-        # disable 失敗でも例外は出ない (changed は False: 成功件数 0)
-        changed = _install_claude_plugins.run().changed
-        assert changed is False
-        assert any(command_matches(c, ["claude", "plugin", "disable"]) for c in calls)
+@pytest.mark.parametrize(
+    "enabled_map,expected",
+    [
+        pytest.param({}, "install", id="missing-and-unlisted"),
+        pytest.param({_ENABLE_TARGET: False}, "enable", id="explicitly-disabled"),
+        pytest.param({_ENABLE_TARGET: True}, None, id="enabled"),
+    ],
+)
+def test_recommended_commands_follow_installed_and_enabled_state(
+    monkeypatch: pytest.MonkeyPatch, enabled_map: dict[str, bool], expected: str | None
+):
+    monkeypatch.setattr(_install_claude_plugins, "_AUTO_ENABLED_PLUGIN_IDS", frozenset({_ENABLE_TARGET}))
+    monkeypatch.setattr(_install_claude_plugins, "_AUTO_DISABLED_PLUGIN_IDS", frozenset())
+    raw_data = [] if expected == "install" else [{"id": _ENABLE_TARGET, "scope": "user", "version": "1.0.0"}]
+    result = _install_claude_plugins.compute_recommended_commands(raw_data, enabled_map)
+    assert result == ([f"claude plugin {expected} {_ENABLE_TARGET} --scope=user"] if expected else [])
 
 
-class TestRunAutoDisable:
-    def test_disable_called_and_changed_set(self, monkeypatch: pytest.MonkeyPatch):
-        """インストール済みかつ有効な disable 対象に対し `claude plugin disable` が発行され changed が真になる。"""
-        target_disable = "serena@claude-plugins-official"
-        monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
-        monkeypatch.setattr(
-            _install_claude_plugins,
-            "_read_target_info",
-            lambda _root: ({"agent-toolkit": "0.2.0"}, set()),
-        )
-        monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
-        monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # pylint: disable=protected-access  # 引数注入では到達不能（グローバル状態の差し替え）
-        monkeypatch.setattr(
-            claude_plugin_settings,
-            "read_enabled_plugins",
-            lambda: {"agent-toolkit@ak110-dotfiles": True},
-        )
+def test_installed_plugin_without_settings_entry_is_not_recommended(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(_install_claude_plugins, "_AUTO_ENABLED_PLUGIN_IDS", frozenset({_ENABLE_TARGET}))
+    monkeypatch.setattr(_install_claude_plugins, "_AUTO_DISABLED_PLUGIN_IDS", frozenset())
+    raw_data = [{"id": _ENABLE_TARGET, "scope": "user", "version": "1.0.0"}]
+    assert not _install_claude_plugins.compute_recommended_commands(raw_data, {})
 
-        monkeypatch.setattr(  # noqa: SLF001 -- グローバル定数のため引数注入では到達不能
-            _install_claude_plugins, "_AUTO_ENABLED_PLUGIN_IDS", frozenset()
-        )
-        monkeypatch.setattr(  # noqa: SLF001 -- グローバル定数のため引数注入では到達不能
-            _install_claude_plugins, "_AUTO_DISABLED_PLUGIN_IDS", frozenset({target_disable})
-        )
 
-        calls: list[list[str]] = []
+@pytest.mark.parametrize(
+    "installed,enabled_map,disable_returncode,changed,disable_issued",
+    [
+        pytest.param(True, {_DISABLE_TARGET: True}, 0, True, True, id="enabled-is-disabled"),
+        pytest.param(True, None, 0, True, True, id="no-settings-counts-as-enabled"),
+        pytest.param(True, {_DISABLE_TARGET: False}, 0, False, False, id="already-disabled"),
+        pytest.param(False, {}, 0, False, False, id="not-installed"),
+        pytest.param(True, {_DISABLE_TARGET: True}, 1, False, True, id="cli-failure-does-not-raise"),
+    ],
+)
+def test_run_disables_installed_and_enabled_auto_disabled_plugin(
+    monkeypatch: pytest.MonkeyPatch,
+    installed: bool,
+    enabled_map: dict[str, bool] | None,
+    disable_returncode: int,
+    changed: bool,
+    disable_issued: bool,
+):
+    monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
+    monkeypatch.setattr(_install_claude_plugins, "_read_target_info", lambda _root: ({}, {"deprecated-sentinel"}))
+    monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
+    monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # pylint: disable=protected-access
+    monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
+    monkeypatch.setattr(_install_claude_plugins, "_AUTO_DISABLED_PLUGIN_IDS", frozenset({_DISABLE_TARGET}))
+    monkeypatch.setattr(_install_claude_plugins, "_AUTO_ENABLED_PLUGIN_IDS", frozenset())
+    monkeypatch.setattr(claude_plugin_settings, "read_enabled_plugins", lambda: enabled_map or {})
+    raw_list = [{"id": _DISABLE_TARGET, "scope": "user", "version": "1.0.0"}] if installed else []
+    calls: list[list[str]] = []
 
-        def fake_run(cmd, **_kwargs):  # noqa: ANN001 -- subprocess.run 互換シグネチャ
-            calls.append(cmd)
-            if command_matches(cmd, ["claude", "plugin", "list"]):
-                return _FakeResult(
-                    returncode=0,
-                    stdout=_plugin_list_json(
-                        {"id": "agent-toolkit@ak110-dotfiles", "version": "0.2.0", "scope": "user"},
-                        {"id": target_disable, "scope": "user", "version": "1.0.0"},
-                    ),
-                )
-            if command_matches(cmd, ["claude", "plugin", "marketplace", "list"]):
-                return _FakeResult(
-                    returncode=0,
-                    stdout=json.dumps([{"name": _claude_common.MARKETPLACE_NAME}], ensure_ascii=False),
-                )
-            return _FakeResult(returncode=0)
+    def fake_run(cmd, **_kwargs):  # noqa: ANN001
+        calls.append(cmd)
+        if command_matches(cmd, ["claude", "plugin", "list"]):
+            return _FakeResult(returncode=0, stdout=json.dumps(raw_list))
+        if command_matches(cmd, ["claude", "plugin", "marketplace", "list"]):
+            return _FakeResult(returncode=0, stdout=json.dumps([{"name": _claude_common.MARKETPLACE_NAME}]))
+        if command_matches(cmd, ["claude", "plugin", "disable"]):
+            return _FakeResult(returncode=disable_returncode, stderr="boom" if disable_returncode else "")
+        return _FakeResult(returncode=0)
 
-        monkeypatch.setattr(_common, "run_subprocess", fake_run)
-
-        outcome = _install_claude_plugins.run()
-
-        changed = outcome.changed
-
-        recommendations = list(outcome.recommendations)
-
-        assert changed is True
-        assert not recommendations
-        assert ["claude", "plugin", "disable", target_disable, "--scope=user"] in calls
+    monkeypatch.setattr(_common, "run_subprocess", fake_run)
+    outcome = _install_claude_plugins.run()
+    assert outcome.changed is changed
+    assert not outcome.recommendations
+    assert (["claude", "plugin", "disable", _DISABLE_TARGET, "--scope=user"] in calls) is disable_issued
 
 
 class TestRunNoAutomaticStateChange:
@@ -286,7 +118,7 @@ class TestRunNoAutomaticStateChange:
             },
         )
 
-        target_enable = "typescript-lsp@claude-plugins-official"
+        target_enable = _ENABLE_TARGET
         monkeypatch.setattr(  # noqa: SLF001 -- グローバル定数のため引数注入では到達不能
             _install_claude_plugins, "_AUTO_ENABLED_PLUGIN_IDS", frozenset({target_enable})
         )
