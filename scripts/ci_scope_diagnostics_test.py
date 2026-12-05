@@ -34,5 +34,6 @@ def test_ci_scope_preserves_fallback_reason(tmp_path, monkeypatch, capsys, failu
     values = output.read_text(encoding="utf-8")
     assert "rust=true\nbrowser=true\npytest_impact=false\n" in values
     assert expected in values
-    assert len(values.splitlines()) == 4
+    assert len(values.splitlines()) == 5
+    assert values.splitlines()[-1] == ("compare_base=" if failure == "sha" else "compare_base=base")
     print(stdout)

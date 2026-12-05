@@ -738,7 +738,7 @@ def release_refusal(
     """`release`が登録を解放しない原因を返す。  pyfltr: allow-comment
 
     `release`は登録ロックの中で読んだ`payload`を渡す。拒否を受けた側は`payload`を省いて登録を読み直し、
-    同じ照合で原因を利用者へ示す。所有の照合は`registry_forwarding`に束ねた所有者で行う。
+    同じ照合で原因を呼び出し元へ示す。所有の照合は`registry_forwarding`に束ねた所有者で行う。
     """
     if payload is None:
         _validate_session_id(session_id)
