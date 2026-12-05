@@ -830,7 +830,5 @@
   "agent-toolkit/skills/atk-mode/scripts/session_review_window_test.py::test_long_session_overview_covers_whole_period[False]": 8.855,
   "agent-toolkit/skills/atk-mode/scripts/session_review_window_test.py::test_long_session_overview_covers_whole_period[True]": 2.584,
   "agent-toolkit/skills/atk-mode/scripts/session_review_window_test.py::test_many_delegates_are_spread_over_whole_period": 1.815,
-  "agent-toolkit/skills/conftest_test.py::test_async_operations_end_before_next_test_environment[None]": 1.092,
-  "agent-toolkit/skills/conftest_test.py::test_async_operations_end_before_next_test_environment[session]": 1.767,
   "agent-toolkit/subprocess_encoding_invariant_test.py::test_text_subprocesses_use_utf8_with_replacement": 5.277
 }

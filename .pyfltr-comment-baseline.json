@@ -9639,9 +9639,6 @@
     "`agent-toolkit:commit-changes/references/history-rewrite.md`が指示するautosquashのコマンドを、実Gitの一時リポジトリで実行して確かめる。 環境変数`AGENT_TOOLKIT_TEST_GIT`で最低版のGitを指定すると、同じ手順を最低版で実行できる （`agent_toolkit/_testing/isolation.py`）。": 1,
     "手順書が指示するautosquashのコマンドを、`<base>`を置き換えた引数列で返す。": 1
   },
-  "agent-toolkit/skills/conftest_test.py": {
-    "実設定で非同期処理の波及を防ぎ、sessionへ戻した対照では同じ波及を検出する。": 1
-  },
   "agent-toolkit/skills/review-session/references/session_review_contract_invariant_test.py": {
     "手順書の`atk run-script`の起動例の検査が、受け手の必須入力の追加を検出することを確かめる。 全スキルの起動例の検査は`agent_toolkit/_atk/run_script_invariant_test.py`が行う。": 1
   },
@@ -12280,8 +12277,7 @@
     "非可逆圧縮の出力で許す画素値の差。JPEGは`jpeg_quality`の省略時の値、WebPはPillowへ品質を指定しない保存で再符号化する。": 1
   },
   "pytools/isolation_test.py": {
-    "収集時にimportした製品モジュールのホーム由来の定数は、実ホームを指さずpytestの一時領域を指す。 導入処理の試験がCLIを模擬しても、製品が直接読む登録ファイル（`INSTALLED_PLUGINS_PATH`）が実ホームを指すと、 開発機の導入状態で結果が変わる。": 1,
-    "実設定で非同期処理の波及を防ぎ、sessionへ戻した対照では同じ波及を検出する。": 1
+    "収集時にimportした製品モジュールのホーム由来の定数は、実ホームを指さずpytestの一時領域を指す。 導入処理の試験がCLIを模擬しても、製品が直接読む登録ファイル（`INSTALLED_PLUGINS_PATH`）が実ホームを指すと、 開発機の導入状態で結果が変わる。": 1
   },
   "pytools/markdown_viewer/__init__.py": {
     "PYTHON_ARGCOMPLETE_OK": 1
@@ -13194,9 +13190,6 @@
     "cmd-shimの各公開バージョンがWindowsで生成するnpm起動スクリプトの形を保存する。 npmはWindowsのグローバル導入で、binごとに拡張子なし（sh）・`.cmd`・`.ps1`の起動スクリプトを同梱のcmd-shimで生成する。 `pytools/_internal/setup_cli_common.py`は、npmで導入したCLIを手動で削除する前に退避を案内するため、 起動スクリプト全体がこのデータの形のどれかと一致するかを調べる。 対象はnpm 6.0.0が同梱した2.0.2以降の、npmレジストリに公開された全バージョンである。 各バージョンの配布物をnpmで隔離した場所へ導入し、binの実体の先頭行（`#!/usr/bin/env node`と、shebangなし）ごとに 起動スクリプトを生成させる。 生成物を実体の相対パスで分割し、パスを差し込む位置と区切り文字を記録する。 別の深さの相対パスでも同じ分割から生成物を再現できることを確かめてから書き出す。 使い方（npmレジストリへの接続と、nodeとnpmが要る）: uv run --frozen python scripts/gen_npm_cmd_shim_forms.py # 生成または更新する uv run --frozen python scripts/gen_npm_cmd_shim_forms.py --check # 再生成した結果がデータと一致するかを確かめる": 1,
     "cmd-shimを1回呼ぶnodeのスクリプト。3.x以前はcallback、4.0.0以降はPromiseを返す。": 1,
     "prefixから見たbinの実体の相対パス。先頭で分割し、2つ目で分割の正しさを確かめる。": 1
-  },
-  "scripts/isolation_test.py": {
-    "実設定で非同期処理の波及を防ぎ、sessionへ戻した対照では同じ波及を検出する。": 1
   },
   "scripts/new_bin_cmd.py": {
     "CP932 エンコード + CRLF で直接書き込む（iconv 不要）": 1,
