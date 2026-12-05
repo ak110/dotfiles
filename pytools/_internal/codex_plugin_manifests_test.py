@@ -27,6 +27,11 @@ def test_worktree_and_install_catalogs_have_distinct_names(manifest_root: Path) 
     official = json.loads(installed_before)
     assert development["name"] == "ak110-dotfiles-development"
     assert official["name"] == "ak110-dotfiles"
+    release = subject.local_release(manifest_root)
+    assert release is not None
+    prefix = "./" + release.relative_to(subject.local_marketplace(manifest_root)).as_posix() + "/"
+    for item in official["plugins"]:
+        item["source"]["path"] = "./" + item["source"]["path"].removeprefix(prefix)
     assert development["plugins"] == official["plugins"]
     assert installed.read_bytes() == installed_before
     assert not subject.check_diagnostics(manifest_root)
@@ -36,7 +41,7 @@ def test_local_marketplace_uses_native_launcher(manifest_root: Path, monkeypatch
     launcher = manifest_root / "user bin" / "atk-launcher"
     monkeypatch.setattr(plugin_environment, "native_launcher", lambda: launcher)
     assert subject.sync(manifest_root, for_install=True)
-    local = subject.local_marketplace(manifest_root)
+    local = _release(manifest_root)
     claude = json.loads((local / subject.MCP_SOURCE).read_text(encoding="utf-8"))["mcpServers"]["agents_server"]
     assert claude["command"] == str(launcher)
     assert claude["args"] == ["${CLAUDE_PLUGIN_ROOT}", "agent_toolkit/agents_server_mcp.py"]
@@ -66,7 +71,7 @@ def test_local_develop_marketplace_uses_commit_count_without_modifying_release_m
     git("add", ".")
     git("commit", "-m", "初回")
     assert subject.sync(manifest_root, for_install=True)
-    local = subject.local_marketplace(manifest_root)
+    local = _release(manifest_root)
     for path in (subject.PLUGIN_SOURCE, subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json"):
         assert version(local / path) == "1.2.3.1"
     for path in (subject.BASICS_PLUGIN_SOURCE, subject.BASICS_PLUGIN_TARGET, subject.BASICS_AGENT_PLUGIN_TARGET):
@@ -86,39 +91,105 @@ def test_local_develop_marketplace_uses_commit_count_without_modifying_release_m
     git("add", str(changed))
     git("commit", "-m", "版数を変えずに更新")
     assert subject.sync(manifest_root, for_install=True)
+    local = _release(manifest_root)
     assert version(local / subject.PLUGIN_SOURCE) == "1.2.3.2"
     assert version(local / subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json") == "1.2.3.2"
     assert (local / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "新しい配布物"
 
     git("branch", "-m", "master")
     assert subject.sync(manifest_root, for_install=True)
+    local = _release(manifest_root)
     assert version(local / subject.PLUGIN_SOURCE) == "1.2.3"
     assert version(local / subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json") == "1.2.3"
 
 
-def test_local_marketplace_is_not_installed_when_snapshot_write_fails(
-    manifest_root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_failed_release_keeps_previous_release_published(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert subject.sync(manifest_root, for_install=True)
+    published = _release(manifest_root)
     marker = manifest_root / "agent-toolkit/marker.txt"
     marker.write_text("新しい配布物", encoding="utf-8")
-    atomic_write = subject.common.atomic_write_bytes
+    write_bytes = Path.write_bytes
 
-    def fail_snapshot_write(target: Path, content: bytes, *, mode: int, tag: str) -> bool:
-        if target.name == marker.name:
-            return False
-        return atomic_write(target, content, mode=mode, tag=tag)
+    def fail_marker(path: Path, data: bytes) -> int:
+        if path.name == marker.name:
+            raise OSError("書き込みに失敗")
+        return write_bytes(path, data)
 
     with monkeypatch.context() as context:
-        context.setattr(subject.common, "atomic_write_bytes", fail_snapshot_write)
+        context.setattr(Path, "write_bytes", fail_marker)
         with pytest.raises(OSError, match="書き込みに失敗"):
             subject.sync(manifest_root, for_install=True)
-    with pytest.raises(RuntimeError, match="配布物が未完成"):
-        subject.local_marketplace(manifest_root)
+    assert _release(manifest_root) == published
+    assert not (published / subject.CODEX_PLUGIN_ROOT_TARGET / marker.name).exists()
+    assert [path.name for path in published.parent.iterdir()] == [published.name]
 
     assert subject.sync(manifest_root, for_install=True)
-    local = subject.local_marketplace(manifest_root)
+    local = _release(manifest_root)
     assert (local / subject.CODEX_PLUGIN_ROOT_TARGET / marker.name).read_text(encoding="utf-8") == "新しい配布物"
+
+
+@pytest.mark.windows
+def test_published_release_is_never_rewritten(manifest_root: Path) -> None:
+    assert subject.sync(manifest_root, for_install=True)
+    first = _release(manifest_root)
+    before = _tree(first)
+    module = manifest_root / "agent-toolkit/agent_toolkit/new_module.py"
+    module.parent.mkdir(parents=True, exist_ok=True)
+    module.write_text("VALUE = 1\n", encoding="utf-8")
+    (manifest_root / "agent-toolkit/marker.txt").write_text("更新後\n", encoding="utf-8")
+
+    assert subject.sync(manifest_root, for_install=True)
+    second = _release(manifest_root)
+    assert second != first
+    assert _tree(first) == before
+    assert (second / "agent-toolkit/agent_toolkit/new_module.py").read_text(encoding="utf-8") == "VALUE = 1\n"
+    assert (second / subject.CODEX_PLUGIN_ROOT_TARGET / "agent_toolkit/new_module.py").is_file()
+    assert not subject.sync(manifest_root, for_install=True)
+
+    module.unlink()
+    (manifest_root / "agent-toolkit/marker.txt").unlink()
+    assert subject.sync(manifest_root, for_install=True)
+    assert _release(manifest_root) == first
+    assert _tree(first) == before
+
+
+@pytest.mark.windows
+def test_replaced_releases_are_kept_for_retention_period(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    local = manifest_root / subject.LOCAL_MARKETPLACE
+    legacy = local / "agent-toolkit/agent_toolkit/hook.py"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("# 旧形式の配布物\n", encoding="utf-8")
+    assert subject.sync(manifest_root, for_install=True)
+    first = _release(manifest_root)
+    (manifest_root / "agent-toolkit/marker.txt").write_text("更新後\n", encoding="utf-8")
+    assert subject.sync(manifest_root, for_install=True)
+    second = _release(manifest_root)
+    staging = second.parent / ".staging-interrupted"
+    staging.mkdir()
+    replaced_at = second.stat().st_mtime
+    retention = subject.LOCAL_RELEASE_RETENTION.total_seconds()
+
+    monkeypatch.setattr(subject.time, "time", lambda: replaced_at + retention - 60)
+    assert not subject.sync(manifest_root, for_install=True)
+    assert first.is_dir() and legacy.is_file()
+    assert not staging.exists()
+
+    monkeypatch.setattr(subject.time, "time", lambda: replaced_at + retention + 60)
+    assert not subject.sync(manifest_root, for_install=True)
+    assert not first.exists()
+    assert not (local / "agent-toolkit").exists()
+    assert [path.name for path in second.parent.iterdir()] == [second.name]
+    assert _release(manifest_root) == second
+
+
+def _release(root: Path) -> Path:
+    release = subject.local_release(root)
+    assert release is not None
+    return release
+
+
+def _tree(root: Path) -> dict[str, bytes]:
+    return {path.relative_to(root).as_posix(): path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
 
 
 def test_basics_outputs_are_generated_without_claude_dependencies(manifest_root: Path) -> None:
