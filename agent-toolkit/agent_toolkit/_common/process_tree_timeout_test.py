@@ -8,7 +8,7 @@ import time
 import psutil
 import pytest
 
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import process_scan, process_tree
 
 pytestmark = pytest.mark.windows
 
@@ -51,6 +51,91 @@ def test_cancelled_run_reclaims_owned_child_before_returning(tmp_path):
         for process in known:
             with contextlib.suppress(psutil.NoSuchProcess):
                 process.kill()
+
+
+def _start_root_that_leaves_holder(tmp_path: pathlib.Path) -> tuple[str, pathlib.Path]:
+    """出力を継承した孫を起動して先に終了する起点のプログラムと、起点・孫のPIDを書くファイルを返す。  pyfltr: allow-comment"""
+    pids = tmp_path / "pids"
+    holder = "import time; time.sleep(60)"
+    root = (
+        "import os, pathlib, subprocess, sys; "
+        f"holder = subprocess.Popen([sys.executable, '-c', {holder!r}]); "
+        f"pathlib.Path({str(pids)!r} + '.tmp').write_text(f'{{os.getpid()}} {{holder.pid}}'); "
+        f"os.replace({str(pids)!r} + '.tmp', {str(pids)!r})"
+    )
+    return root, pids
+
+
+def _cancel_after_root_exits(pids: pathlib.Path, cancelled: threading.Event, holders: list[psutil.Process]) -> threading.Thread:
+    """起点の終了（POSIXはzombie、Windowsは保持中のhandleでの終了）を観測してから取消の合図を出す。  pyfltr: allow-comment"""
+
+    def run() -> None:
+        try:
+            deadline = time.monotonic() + 20
+            while not pids.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            root_pid, holder_pid = map(int, pids.read_text().split())
+            holders.append(psutil.Process(holder_pid))
+            root = psutil.Process(root_pid)
+            if sys.platform == "win32":
+                root.wait(timeout=20)
+            else:
+                while root.status() != psutil.STATUS_ZOMBIE and time.monotonic() < deadline:
+                    time.sleep(0.02)
+        finally:
+            cancelled.set()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread
+
+
+@pytest.mark.cpu_limit(3.0, reason="起点が先に終わり出力を保持する孫が残る実プロセス2つで、取消が孫まで止めることを確かめる。")
+def test_cancel_after_root_exits_stops_the_output_holder(tmp_path):
+    """再レビュー#10-1: 起点が先に終わって親から離れた孫も、取消で止めてから`ProcessCancelled`を返す。  pyfltr: allow-comment"""
+    root, pids = _start_root_that_leaves_holder(tmp_path)
+    cancelled = threading.Event()
+    holders: list[psutil.Process] = []
+    trigger = _cancel_after_root_exits(pids, cancelled, holders)
+    try:
+        with pytest.raises(process_tree.ProcessCancelled):
+            process_tree.run_with_timeout(
+                [_python_without_launcher(), "-c", root], capture_output=True, timeout=30, cancelled=cancelled
+            )
+        trigger.join(25)
+        (holder,) = holders
+        assert not process_tree._holds_resources(holder), "取消の後も出力を保持する孫が動いている"  # pylint: disable=protected-access
+    finally:
+        for holder in holders:
+            with contextlib.suppress(psutil.Error):
+                holder.kill()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="セッションの所属への終了要求を差し替える。WindowsはJobの終了で止める")
+@pytest.mark.cpu_limit(3.0, reason="起点が先に終わり孫が止まらない実プロセス2つで、取消の完了と回収不能を区別する。")
+def test_cancel_that_cannot_stop_the_holder_is_not_a_plain_cancel(tmp_path, monkeypatch):
+    """再レビュー#10-1: 孫の終了を確かめられなければ、`ProcessCancelled`ではなく`ReclaimError`で戻る。  pyfltr: allow-comment"""
+    root, pids = _start_root_that_leaves_holder(tmp_path)
+    cancelled = threading.Event()
+    holders: list[psutil.Process] = []
+    kill, terminate = psutil.Process.kill, psutil.Process.terminate
+    monkeypatch.setattr(psutil.Process, "kill", lambda target: None if target in holders else kill(target))
+    monkeypatch.setattr(psutil.Process, "terminate", lambda target: None if target in holders else terminate(target))
+    monkeypatch.setattr(process_tree, "RECLAIM_TIMEOUT_SECONDS", 0.5)
+    trigger = _cancel_after_root_exits(pids, cancelled, holders)
+    try:
+        with pytest.raises(process_tree.ReclaimError) as raised:
+            process_tree.run_with_timeout(
+                [_python_without_launcher(), "-c", root], capture_output=True, timeout=30, cancelled=cancelled
+            )
+        trigger.join(25)
+        (holder,) = holders
+        assert any(entry.startswith(f"{holder.pid}:") for entry in raised.value.residual)
+        assert isinstance(raised.value.__cause__, process_tree.ProcessCancelled)
+    finally:
+        for holder in holders:
+            with contextlib.suppress(psutil.Error):
+                kill(holder)
 
 
 @pytest.mark.cpu_limit(
@@ -126,7 +211,7 @@ def test_run_with_timeout_skips_rescan_after_normal_exit(monkeypatch):
     observed = psutil.Process.is_running
     monkeypatch.setattr(subprocess, "Popen", RecordingPopen)
     monkeypatch.setattr(psutil.Process, "is_running", lambda target: target.pid in roots or observed(target))
-    monkeypatch.setattr(process_tree, "_scan_descendants", lambda *_args, **_kwargs: pytest.fail("正常終了した所有の再走査"))
+    monkeypatch.setattr(process_scan, "scan_descendants", lambda *_args, **_kwargs: pytest.fail("正常終了した所有の再走査"))
     result = process_tree.run_with_timeout(
         [_python_without_launcher(), "-c", "print('完了')"], capture_output=True, encoding="utf-8", timeout=30
     )
@@ -147,7 +232,7 @@ def _observe_exited_parent_like_windows(monkeypatch: pytest.MonkeyPatch, pids: p
     Windowsは保持したhandleで終了後の起点の世代を確かめられ（PIDと起動時刻で識別する）、子の親PIDを書き換えない。
     POSIXでは親を失った子がinitへ付け替わって起点から辿れないため、`pids`に記録された起点と子の観測だけをWindowsにそろえる。
     """
-    parent_pids = process_tree._parent_pids  # pylint: disable=protected-access
+    parent_pids = process_scan._parent_pids  # pylint: disable=protected-access
     retain = process_tree.ProcessIdentityPins.retain
 
     def recorded() -> tuple[int, int] | None:
@@ -165,6 +250,6 @@ def _observe_exited_parent_like_windows(monkeypatch: pytest.MonkeyPatch, pids: p
     def retain_root(self: process_tree.ProcessIdentityPins, process: psutil.Process) -> bool:
         return ((pair := recorded()) is not None and process.pid == pair[0]) or retain(self, process)
 
-    monkeypatch.setattr(process_tree.process_identity, "start_id", lambda _process: None)
-    monkeypatch.setattr(process_tree, "_parent_pids", keep_parent)
+    monkeypatch.setattr(process_scan.process_identity, "start_id", lambda _process: None)
+    monkeypatch.setattr(process_scan, "_parent_pids", keep_parent)
     monkeypatch.setattr(process_tree.ProcessIdentityPins, "retain", retain_root)

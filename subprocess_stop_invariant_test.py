@@ -27,6 +27,7 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "terminate_gracefully",
     ): "生成を止めてから子孫を回収する共通実装",
     ("agent-toolkit/agent_toolkit/_common/process_tree.py", "kill_all"): "生成を止めてから子孫を回収する共通実装",
+    ("agent-toolkit/agent_toolkit/_common/process_tree.py", "stop"): "取消・時間切れの子のWindows Jobの所属を回収する共通実装",
     ("agent-toolkit/agent_toolkit/_common/process_tree.py", "process_scope"): "停止処理の例外時にも所有Popenを回収する共通実装",
     (
         "agent-toolkit/agent_toolkit/_common/process_tree.py",

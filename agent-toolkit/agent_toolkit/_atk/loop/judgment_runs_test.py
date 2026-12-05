@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import pathlib
@@ -86,40 +87,80 @@ def _store(tmp_path: pathlib.Path) -> loop_store.Store:
     return loop_store.Store(directory)
 
 
-def test_a_judgment_that_exits_at_once_is_collected_as_its_result(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+def _collect_a_judgment_that_exits_at_once(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    judgment_id: str,
+    wait_for_exit: typing.Callable[[subprocess.Popen[bytes]], None],
 ) -> None:
-    """再レビュー#9-3: 起動直後に終わった子も、識別を記録してから回収し、確かめた結果を判断の結果にする。  pyfltr: allow-comment
+    """起動の関数が子の終了を観測してから戻る順序で、記録の公開と確定結果の取り込みを確かめる。  pyfltr: allow-comment
 
-    起動の関数は子の終了（ゾンビになるまで）を待ってから戻る。回収を記録より先に始める実装では識別を読めず起動が失敗する。
+    回収を記録より先に始める実装では識別を読めず起動が失敗する。
     """
-    source = _comment("comment-q1-4-1")
+    source = _comment(judgment_id)
     program = (
         "import os, sys\n"
         "from agent_toolkit._atk.loop import judgments\n"
-        f"judgments.submit('comment-q1-4-1', {_RESULT!r}, run_id='run-a')\n"
-        "judgments.confirm('comment-q1-4-1', run_id='run-a', launch=os.environ[sys.argv[1]])\n"
+        f"judgments.submit({judgment_id!r}, {_RESULT!r}, run_id='run-a')\n"
+        f"judgments.confirm({judgment_id!r}, run_id='run-a', launch=os.environ[sys.argv[1]])\n"
     )
     monkeypatch.setattr(children, "argv", lambda _args: [sys.executable, "-c", program, skill_modes.PROCESS_LOOP_LAUNCH_ENV])
     start = windows_job.start_independent_process
+    started: list[subprocess.Popen[bytes]] = []
 
     def start_and_wait_for_exit(*args: typing.Any, **kwargs: typing.Any) -> subprocess.Popen[bytes]:
         process = start(*args, **kwargs)
-        deadline = time.monotonic() + 30
-        while psutil.Process(process.pid).status() != psutil.STATUS_ZOMBIE:
-            assert time.monotonic() < deadline, "判断の子が終わらない"
-            time.sleep(0.02)
+        started.append(process)
+        wait_for_exit(process)
         return process
 
     monkeypatch.setattr(windows_job, "start_independent_process", start_and_wait_for_exit)
     assert "起動した" in judgment_runs.launch(source, _store(tmp_path))
+    (process,) = started
+    record = json.loads(judgment_runs.launch_path(judgment_id).read_text(encoding="utf-8"))
+    assert record["pid"] == process.pid and isinstance(record["create_time"], float)
     deadline = time.monotonic() + 10
-    while judgment_runs._alive("comment-q1-4-1"):  # pylint: disable=protected-access
+    while judgment_runs._alive(judgment_id):  # pylint: disable=protected-access
         assert time.monotonic() < deadline
         time.sleep(0.02)
 
     (finished,) = judgment_runs.finished(_pending(source), time.time())
     assert (finished.outcome, finished.result) == ("ok", {"response": "起票する。", "actions": []})
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIXのzombieで終了を観測する（Windowsは別の試験）")
+def test_a_judgment_that_exits_at_once_is_collected_as_its_result(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """再レビュー#9-3: 起動直後に終わった子も識別を記録して回収し、確かめた結果を判断の結果にする。  pyfltr: allow-comment"""
+
+    def wait_until_zombie(process: subprocess.Popen[bytes]) -> None:
+        deadline = time.monotonic() + 30
+        while psutil.Process(process.pid).status() != psutil.STATUS_ZOMBIE:
+            assert time.monotonic() < deadline, "判断の子が終わらない"
+            time.sleep(0.02)
+
+    _collect_a_judgment_that_exits_at_once(tmp_path, monkeypatch, "comment-q1-4-1", wait_until_zombie)
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="Windowsの保持中のプロセスhandleで終了を観測する")
+def test_a_judgment_that_exits_at_once_is_collected_as_its_result_on_windows(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """再レビュー#10-2: Windowsでも終了済みの子の識別を記録して回収し、確かめた結果を判断の結果にする。  pyfltr: allow-comment
+
+    Windowsにzombieは無いので、Popenが保持するhandleで終了を観測してから起動の関数へ返す（Popenの待機は使わない）。
+    """
+
+    def wait_on_handle(process: subprocess.Popen[bytes]) -> None:
+        winapi: typing.Any = importlib.import_module("_winapi")
+        owned: typing.Any = process
+        signalled = winapi.WaitForSingleObject(int(owned._handle), 30_000)  # pylint: disable=protected-access
+        assert signalled == winapi.WAIT_OBJECT_0, "判断の子が終わらない"
+        assert process.returncode is None
+
+    _collect_a_judgment_that_exits_at_once(tmp_path, monkeypatch, "comment-q1-6-1", wait_on_handle)
 
 
 def test_a_launch_whose_record_cannot_be_written_stops_and_reaps_its_child(

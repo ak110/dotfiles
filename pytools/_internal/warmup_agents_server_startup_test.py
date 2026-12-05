@@ -23,7 +23,14 @@ from agent_toolkit._agents_server.service_publication_test import (
     _wait_for_child_file,
 )
 from agent_toolkit._agents_server.service_publication_test_child import PREVIOUS_GENERATION
-from agent_toolkit._common import delegated_session, plugin_environment, process_tree, service_distribution, windows_job
+from agent_toolkit._common import (
+    delegated_session,
+    plugin_environment,
+    process_scan,
+    process_tree,
+    service_distribution,
+    windows_job,
+)
 from agent_toolkit._common.runtime_environment import CallerContext
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing import isolation
@@ -95,7 +102,7 @@ def _stop_services(directory: pathlib.Path) -> None:
                 service.kill()
                 deadline = time.monotonic() + process_tree.RECLAIM_TIMEOUT_SECONDS
                 while _registered_service_running(service, identity):
-                    assert time.monotonic() < deadline, process_tree.identity(service.pid)
+                    assert time.monotonic() < deadline, process_scan.identity(service.pid)
                     time.sleep(0.02)
 
 

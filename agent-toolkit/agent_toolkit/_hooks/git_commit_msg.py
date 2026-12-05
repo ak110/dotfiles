@@ -13,7 +13,7 @@ import subprocess
 # commit本文の検査と一時リポジトリの判定だけが使う依存は、使う時まで読み込まない。  # pyfltr: allow-comment
 lazy import psutil
 
-from agent_toolkit._common import commit_hook_environment, inherited_venv, process_tree
+from agent_toolkit._common import commit_hook_environment, inherited_venv, process_scan
 from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._atk import outcome
 lazy from agent_toolkit._atk.managed_temp import paths
@@ -113,7 +113,7 @@ def _path_exists(path: pathlib.Path) -> bool:
 
 def _parent_git_command() -> tuple[str, tuple[str, ...]] | None:
     try:
-        for parent in process_tree.ancestors_of(psutil.Process()):
+        for parent in process_scan.ancestors_of(psutil.Process()):
             if parent.name().lower() not in {"git", "git.exe"}:
                 continue
             argv = parent.cmdline()

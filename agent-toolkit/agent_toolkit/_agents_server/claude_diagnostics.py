@@ -14,7 +14,7 @@ lazy import psutil
 
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import LaunchKind
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import process_scan, process_tree
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.diagnostic_redaction import DiagnosticTail
 
@@ -139,7 +139,7 @@ def _owned_runtime_processes(
             if pins is not None and not pins.retain(parent):
                 continue
             if parent.is_running():
-                children = process_tree.descendants_of(parent)
+                children = process_scan.descendants_of(parent)
                 owned.update(dict.fromkeys(children if pins is None else [child for child in children if pins.retain(child)]))
         except psutil.NoSuchProcess:
             continue

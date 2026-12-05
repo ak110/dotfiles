@@ -19,7 +19,7 @@ import psutil
 from pyfltr.command import execution_slot
 
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import process_scan
 
 
 def _slot_process(pid: int) -> dict[str, Any]:
@@ -172,7 +172,7 @@ def file_holders(path: pathlib.Path) -> dict[str, Any]:
         observed = sorted({int(pid) for pid in pids if pid})
         return {
             "state": "success",
-            "holders": [process_tree.identity(pid) for pid in observed if pid != os.getpid()],
+            "holders": [process_scan.identity(pid) for pid in observed if pid != os.getpid()],
             "diagnostic_handle_pid": os.getpid(),
             "diagnostic_pid_observed": os.getpid() in observed,
             "self_other_handles": "not_distinguished",
