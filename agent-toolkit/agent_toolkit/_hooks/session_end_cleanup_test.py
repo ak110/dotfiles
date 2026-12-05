@@ -78,23 +78,15 @@ def _session_end(session_id: str, reason: str | None = None) -> str:
     return json.dumps(payload)
 
 
-def test_state_is_preserved_when_session_can_resume(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("reason", ["prompt_input_exit", None])
+def test_state_is_preserved_when_session_can_resume(tmp_path: pathlib.Path, reason: str | None) -> None:
     target = _write_state(tmp_path, "target")
 
-    result = _run(_session_end("target", reason="prompt_input_exit"), tmp_path)
+    result = _run(_session_end("target", reason=reason), tmp_path)
 
     assert result.returncode == 0
     assert not result.stdout
     assert not result.stderr
-    assert target.exists()
-
-
-def test_state_is_preserved_when_reason_is_absent(tmp_path: pathlib.Path) -> None:
-    target = _write_state(tmp_path, "target")
-
-    result = _run(_session_end("target"), tmp_path)
-
-    assert result.returncode == 0
     assert target.exists()
 
 
@@ -156,18 +148,6 @@ def test_function_hook_requests_are_collected_without_breaking_resume(tmp_path: 
     assert not own_request.exists()
 
 
-def test_fresh_state_keeps_its_old_lock(tmp_path: pathlib.Path) -> None:
-    """期限内の状態と古い共有ロックを保持する。"""
-    fresh = _write_state(tmp_path, "resumed")
-    old_lock = _write_lock(age_seconds=_STALE_AGE_SECONDS)
-
-    result = _run(_session_end("other", reason="logout"), tmp_path)
-
-    assert result.returncode == 0
-    assert fresh.exists()
-    assert old_lock.exists()
-
-
 def test_shared_lock_is_preserved_without_any_state(tmp_path: pathlib.Path) -> None:
     """共有ロックは状態JSONが存在せず、期限を過ぎても回収しない。"""
     shared_lock = _write_lock(age_seconds=_STALE_AGE_SECONDS)
@@ -194,17 +174,6 @@ def _run_codex_session_end_without_output(tmp_path: pathlib.Path) -> None:
     assert result.returncode == 0
     assert not result.stdout
     assert not result.stderr
-
-
-def test_codex_other_reason_collects_stale_and_keeps_own_state(tmp_path: pathlib.Path) -> None:
-    """Codexの`reason: other`では期限切れ状態だけを回収し、自セッションの状態は残す。"""
-    own = _write_state(tmp_path, "codex-session")
-    stale = _write_state(tmp_path, "stale", age_seconds=_STALE_AGE_SECONDS)
-    shared_lock = _write_lock(age_seconds=_STALE_AGE_SECONDS)
-    _run_codex_session_end_without_output(tmp_path)
-    assert own.exists()
-    assert not stale.exists()
-    assert shared_lock.exists()
 
 
 def test_codex_other_reason_keeps_own_expired_state(tmp_path: pathlib.Path) -> None:

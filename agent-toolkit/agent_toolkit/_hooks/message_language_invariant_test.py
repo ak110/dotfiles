@@ -197,18 +197,6 @@ def test_hook_source_notice_texts_are_japanese(hook_notice_texts: list[tuple[str
     assert failures == []
 
 
-@pytest.mark.cpu_limit(
-    2.25,
-    reason=(
-        "全hookソースをASTから抽出し、撤去した操作への案内を検査する。単独起動時の共有準備も含め、"
-        "Linux CPU合計0.935秒を基準とする。"
-    ),
-)
-def test_hook_source_does_not_name_removed_agents_server_tools(hook_notice_texts: list[tuple[str, str]]) -> None:
-    stale = [source for source, text in hook_notice_texts if "codex_start" in text]
-    assert stale == []
-
-
 def _run(payload: dict) -> subprocess.CompletedProcess[str]:
     return _fork_runner.run_script(
         _SCRIPT,

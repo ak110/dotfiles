@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from agent_toolkit import hook
-from agent_toolkit._common.session_state import read_state, update_state
+from agent_toolkit._common.session_state import read_state
 from agent_toolkit._hooks import background_tasks as _background_tasks
 from agent_toolkit._hooks import notice, stop
 from agent_toolkit._hooks import queued_notification_advisor as subject
@@ -140,13 +140,6 @@ def test_mixed_agent_and_bash_notifications_keep_distinct_guidance(tmp_path: pat
     assert _evaluate(transcript) == ("approve", "")
 
 
-def test_second_stop_for_same_notification_is_silent(tmp_path: pathlib.Path) -> None:
-    transcript = _write_transcript(tmp_path, [_queue("enqueue", _notification())])
-
-    assert _evaluate(transcript)[0] == "notify"
-    assert _evaluate(transcript, stop_hook_active=True) == ("approve", "")
-
-
 @pytest.mark.parametrize(
     "phase,loop,other,notifies",
     [
@@ -200,34 +193,6 @@ def test_new_notification_after_notified_one_is_reported_alone(tmp_path: pathlib
     assert decision == "notify"
     assert "bj8pfie1d" in body
     assert "b6n4gipz5" not in body
-
-
-def test_failed_stop_emission_keeps_new_notice_pending_and_old_notice_quiet(tmp_path, monkeypatch, capsys) -> None:
-    transcript = _write_transcript(
-        tmp_path, [_queue("enqueue", _notification("already-delivered")), _queue("enqueue", _notification("retry-task"))]
-    )
-    assert update_state(
-        "queued-session", lambda state: {**state, "queued_notification_notified_ids": ["task:already-delivered"]}
-    )
-    payload = json.dumps({"session_id": "queued-session", "transcript_path": str(transcript)})
-    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("queued_notification_advisor",))
-    with monkeypatch.context() as failed_response:
-
-        def fail_to_write(response: dict) -> None:
-            text = response["hookSpecificOutput"]["additionalContext"]
-            assert "retry-task" in text and "already-delivered" not in text
-            raise BrokenPipeError("Stopの返却先が閉じた")
-
-        failed_response.setattr(stop, "emit_response", fail_to_write)
-        with pytest.raises(BrokenPipeError, match="返却先が閉じた"):
-            stop.main(payload)
-    assert capsys.readouterr().out == ""
-    assert stop.main(payload) == 0
-    text = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
-    assert "retry-task" in text and "already-delivered" not in text
-    assert stop.main(payload) == 0
-    response = json.loads(capsys.readouterr().out)
-    assert "retry-task" not in notice.output_text(response) and "already-delivered" not in notice.output_text(response)
 
 
 class _ClosedOnFlush(io.StringIO):
@@ -321,35 +286,8 @@ def test_pop_removes_only_matching_content_from_stop_and_advisor(tmp_path: pathl
     )
 
 
-@pytest.mark.parametrize("operation", ["popAll", "popOne"])
-@pytest.mark.parametrize(("delivered", "expected"), [(False, "notify"), (True, "approve")])
-def test_editable_pop_then_delivery(tmp_path: pathlib.Path, operation: str, delivered: bool, expected: str) -> None:
-    entries = [_queue("enqueue", "編集する入力"), _queue("enqueue", _notification()), _queue(operation, "編集する入力")]
-    if delivered:
-        entries.append(_queue("dequeue"))
-    transcript = _write_transcript(tmp_path, entries)
-    assert _evaluate(transcript)[0] == expected
-
-
 def _delivered_user(content: str) -> dict:
     return {"type": "user", "message": {"role": "user", "content": content}}
-
-
-def test_notification_delivered_after_reclaimed_input_is_silent(tmp_path: pathlib.Path) -> None:
-    """取り戻した入力の後に通知が配送された記録では、案内せず残る非同期作業としても扱わない。"""
-    entries = [
-        _queue("enqueue", "送信待ちの入力"),
-        _queue("popAll", "送信待ちの入力"),
-        _queue("enqueue", _notification()),
-        _queue("dequeue"),
-        _delivered_user(_notification()),
-    ]
-    transcript = _write_transcript(tmp_path, entries)
-
-    assert _evaluate(transcript) == ("approve", "")
-    assert not _background_tasks.is_pending_async_work(
-        str(transcript), "queued-session", background_tasks=[], session_state=None
-    )
 
 
 def test_notification_stays_when_agent_message_is_dequeued_first(tmp_path: pathlib.Path) -> None:

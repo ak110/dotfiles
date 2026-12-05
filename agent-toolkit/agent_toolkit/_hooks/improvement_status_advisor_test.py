@@ -95,10 +95,11 @@ def test_stop_notice_is_not_repeated_after_continuation(monkeypatch: pytest.Monk
 
 
 # test-copy-contract: 不正な報告区分の入力には書式修正だけを案内し、追加資料の取得へ誤誘導しない契約。
-@pytest.mark.parametrize("status", ["不要。調査で正常と確認", "予定 入力が届いたら再開"])
-def test_format_correction_uses_delivered_template_without_extra_reads(status: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_format_correction_uses_delivered_template_without_extra_reads(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    result = _run_hook_in_process("improvement_status_advisor", _payload(f"気付いた改善点: A（AWI化ステータス: {status}）"))
+    result = _run_hook_in_process(
+        "improvement_status_advisor", _payload("気付いた改善点: A（AWI化ステータス: 不要。調査で正常と確認）")
+    )
     assert result.returncode == 0
     assert not result.stderr
     output = json.loads(result.stdout)

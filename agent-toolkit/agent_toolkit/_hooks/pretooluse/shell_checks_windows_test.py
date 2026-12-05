@@ -49,12 +49,8 @@ class TestBashWindowsDriveLetterPath:
         monkeypatch.setattr(sys, "platform", "win32")
         assert shell_checks._warn_windows_drive_letter_path(command, is_codex=False) is None  # pylint: disable=protected-access
 
-    def test_not_warned_outside_windows(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(sys, "platform", "linux")
+    @pytest.mark.parametrize(("platform", "is_codex"), [("linux", False), ("win32", True)])
+    def test_not_warned_outside_windows_or_for_codex(self, monkeypatch: pytest.MonkeyPatch, platform: str, is_codex: bool):
+        monkeypatch.setattr(sys, "platform", platform)
         command = 'export PATH="C:/x/bin:$PATH"'
-        assert shell_checks._warn_windows_drive_letter_path(command, is_codex=False) is None  # pylint: disable=protected-access
-
-    def test_not_warned_for_codex(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(sys, "platform", "win32")
-        command = 'export PATH="C:/x/bin:$PATH"'
-        assert shell_checks._warn_windows_drive_letter_path(command, is_codex=True) is None  # pylint: disable=protected-access
+        assert shell_checks._warn_windows_drive_letter_path(command, is_codex=is_codex) is None  # pylint: disable=protected-access

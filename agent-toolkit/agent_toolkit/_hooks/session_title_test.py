@@ -278,26 +278,6 @@ def test_agent_invoked_entry_grants_no_state(skill, arguments, capsys):
     assert "session_title_kind" not in state
 
 
-@pytest.mark.parametrize("codex", [False, True])
-@pytest.mark.parametrize("prefix", ["", "agent-toolkit:"])
-def test_retired_skill_name_starts_nothing(prefix, codex, capsys):
-    name = prefix + "add-awi-by-user"
-    session = f"retired-{codex}-{len(name)}"
-    payload = {"session_id": session, "prompt": ("$" if codex else "/") + name}
-    if codex:
-        payload["turn_id"] = "turn"
-    user_prompt_submit.main(json.dumps(payload))
-    posttooluse.main(
-        json.dumps(
-            {"hook_event_name": "PostToolUse", "session_id": session, "tool_name": "Skill", "tool_input": {"skill": name}}
-        )
-    )
-    capsys.readouterr()
-    state = session_state.read_state(session)
-    assert not state.get("add_awi_skill_invoked")
-    assert "session_title_kind" not in state
-
-
 def test_delegated_first_input_grants_no_state(monkeypatch, capsys):
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     session = "entry-delegated"

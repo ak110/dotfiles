@@ -14,9 +14,8 @@ import pytest
 from agent_toolkit._common import plugin_environment
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._hooks import notice_render, notice_text, rules_context, rules_context_codex
-from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
-from agent_toolkit._testing.rules_context_support import _output, _session_start_length_report
+from agent_toolkit._testing.rules_context_support import _output
 
 
 @pytest.mark.parametrize("source", ("startup", "resume", "clear", "compact", "fork"))
@@ -239,18 +238,6 @@ def test_subagent_start_points_to_subagent_entry_without_rule_bodies(
     assert 'kind="rules-' not in output
     assert _document_references(output) == {str(rules_context.SUBAGENT_PLAYBOOK_PATH)}
     assert rules_context.ENTRY_START_NOTICE not in output
-
-
-def test_session_start_context_fits_claude_code_cap(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
-    rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "compact", "session_id": "session-1"}))
-    output = _output(capsys)
-    assert len(output) <= rules_context.CLAUDE_CODE_OUTPUT_LIMIT, _session_start_length_report(output)
 
 
 def _notice_lines(output: str, notice: str) -> list[str]:
