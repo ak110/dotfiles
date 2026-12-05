@@ -7,6 +7,7 @@ import datetime
 import json
 import pathlib
 import re
+import socket
 import stat
 import sys
 from typing import Any
@@ -254,6 +255,7 @@ def failure_details(manifest: dict[str, Any]) -> str:
     stage = reason.partition(":")[0] if reason else "不明"
     prepared = {(item.get("host"), item.get("session_id")) for item in manifest.get("prepared", [])}
     details = {
+        "hostname": socket.gethostname(),
         "os": sys.platform,
         "plugin_version": manifest.get("failure_version") or "不明",
         "plugin_source": manifest.get("failure_source") or {"commit": None, "source": "不明"},
@@ -273,6 +275,41 @@ def failure_details(manifest: dict[str, Any]) -> str:
             if (target.get("host"), target.get("session_id")) not in prepared
         ]
     return _details_block(details)
+
+
+def _launch(launch_id: Any) -> dict[str, Any]:
+    if not isinstance(launch_id, str) or not launch_id:
+        return {"status": "起動記録なし（手動実行）"}
+    try:
+        value = session_review.read(session_review.directory() / "launches" / f"{launch_id}.json")
+    except FileNotFoundError:
+        return {"status": "起動記録なし（掃引済み）"}
+    except (OSError, ValueError) as error:
+        return {"status": "起動記録を読めない", "error": _portable_text(str(error))}
+    code = value.get("exit_code")
+    return {
+        "status": "取得済み",
+        "exit_code": code if isinstance(code, int) else "起動元が回収していない",
+        "log": _log_diagnostics(value.get("log_path"), missing="起動ログの所在未記録"),
+    }
+
+
+def interruption(manifest: dict[str, Any]) -> dict[str, Any]:
+    launcher = manifest.get("launcher") or {}
+    judged = manifest.get("interruption") or {}
+    prepared = [item["prepared_at"] for item in manifest.get("prepared", []) if item.get("prepared_at")]
+    return {
+        "run_id": manifest.get("run_id"),
+        "hostname": manifest.get("hostname") or "未記録",
+        "started_at": manifest.get("started_at"),
+        "prepared_at": max(prepared) if prepared else None,
+        "prepared_count": len(manifest.get("prepared", [])),
+        "interrupted_judged_at": judged.get("judged_at"),
+        "launcher_pid": launcher.get("pid"),
+        "launcher_alive_at_judgment": judged.get("launcher_alive"),
+        "model_launched": bool(manifest.get("processes")),
+        "launch": _launch(manifest.get("launch_id")),
+    }
 
 
 def _details_block(details: dict[str, Any]) -> str:
