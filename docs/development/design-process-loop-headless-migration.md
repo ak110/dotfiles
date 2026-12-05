@@ -138,10 +138,16 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
 - レーンの作用は既存の公開CLIを子プロセスで呼ぶ（`_atk/loop/lanes.py`）。
   AcquireLeaseは`atk wi start-processing`、CreateLaneはレーンごとの選定YAMLを書いて`atk lane create`を呼ぶ。
   StartWorkerは`atk agents start`（役割`exec`）、SendToLaneは`atk agents send-message`（`実装開始`と`統合許可`は定型の指示、他は本文）、StopWorkerは`atk agents kill`と`stop`である。
+  SendToLaneは`delivery`が`reply_started`・`steered`・`reply_duplicate`の時だけ成功とし、`reply_failed`などの未配送を成功にしない。
+  StopWorkerは`kill`の後に`atk agents show`で終了（`completed`・`interrupted`・`failed`）か消失を確かめてから成功とし、その後にFinishLaneを積む。
   agents_serverが動いていなければ、StartWorkerの前に起動する。
 - FinishLaneは、adoptedでは`atk lane delete --lane`で資源を回収する（WIの採用は担当の`atk lane integrate`が済ませている）。
+  所有登録が既に無い時は`lane delete`を呼ばず、作成時に記録したworktreeとbranchの消失を確かめて成功とする（登録を消した直後に止まった再実行）。
   returnedとheldでは`atk wi return-to-inbox`でWIを戻し、成果を残すため作業ツリーとbranchを保持する。
-  保持した番号は、新しいレーンの番号（空いている最小の番号）に使わない。
+  成否は終了コードではなく、キューで対象WIが処理中でないことで決める。
+  保持したレーンは`retained`に入り、所有登録が消えるまで（ユーザーが`atk lane delete`で回収するまで）番号を予約する。
+  表示用の履歴`closed_lanes`（直近50件）とは別に持つ。
+  番号（lane-01〜99）が尽きたら選定を保留し、理由を進捗報告の見出しに出す。
 - 担当への`atk lane report`の指示は、S7で役割文書`exec`へ移すまで、起動の入力`固有指示`で渡す。
   指示は、区切りごとの報告、plan_readyの後は`実装開始`、integration_readyの後は`統合許可`まで進まないこと、報告の後にturnを終えることである。
 - WIのリースの延長は作用にせず、観測（60秒ごと）が`lease.reconcile`をスケジューラーの会話IDで呼んで行う。
@@ -163,19 +169,24 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
   ESCALATEDへ移る時は、判断の結果を待たずにescalationの報告と通知を出す。
 - 統合の相で担当を起動し直したら、統合許可を送り直す。
   許可はレーンの相に属し、後任の担当は前任が受けた許可を受けていないためである。
-  相が変わった時は、前の相へ積んだまま実行していない送信を捨てる。
+  相が変わった時は、前の相へ積んだまま実行していない作用を捨てる。
+  統合許可には統合の検収で承認したHEADを添え、担当はそれを`atk lane integrate --reviewed-head`に渡す。
+  integratedの報告の`head`が承認HEADと異なればESCALATEDにする。
+- 担当の終了は待機記録と`agents show`の両方から届きうる。
+  terminalな終了を処理したら後任の起動待ち（`session_ended`）にし、同じ担当の2回目の終了を数えない。
 - 判断の起動と回収はS3の`judgment_runs.py`をSELECT・ACCEPT・ESCALATEにも使う。
   ACCEPTは`--target-repo`にレーンの作業ツリーを渡す。
   スケジューラーが強制終了されても判断の子は続き、再起動後に`launch.json`から引き継いで回収する。
 - 判断が失効した時（相が進んだ時）は、作用`StopJudgment`で子を止める。
   結果を取り込む時の世代の照合で失効した判断は、子が終わっているので止めない。
-- 再起動時の照会: StartJudgmentは`launch.json`の有無、AcquireLeaseはキューのリースの所有者、StartWorkerは`atk agents list`のラベル、SendToLaneは担当のturnが動いているかで決める。
-  決まらない作用（CreateLane、StopWorker、FinishLaneと、照会できなかった送信）は実行し直す。
-  照会できなかった送信の実行し直しは、同じ指示を2回届けうる（未解決）。
+- 再起動時の照会: StartJudgmentは`launch.json`の有無、AcquireLeaseはキューのリースの所有者、StartWorkerは`atk agents list`のラベルで決める。
+  他の作用（CreateLane、SendToLane、StopWorker、FinishLane）は実行し直し、実物の照合で同じ結果へ収束させる。
+  SendToLaneは作用ごとの配送ID（`<lane uid>-<作用ID>`、再試行でも同じ）を`send_message`の`delivery_id`で渡す。
+  agents_serverは配送IDを受理した指示の本文の末尾に記録し（`followup_prompts`として登録簿に残る）、同じIDの再送を配送せず`reply_duplicate`を返す。
 - ACCEPTの`diff_stat`は、起動の作用の実行時に所有登録の開始HEADから報告の`head`までの`git diff --stat`で埋める。
 - コメントの操作に、S3で外したレーンの打ち切り（`abandon_lane`）・再開（`resume_lane`）と選定の再開（`resume_selection`）を戻した。
   判断へは状態で実行できる時だけ渡す（打ち切りは回収中でないレーン、再開はエスカレーション中で戻る相のあるレーン、選定の再開は選定を止めている時）。
-  適用時にレーンの相を確かめ直し、合わなければその操作を失敗として処置に書く。
+  適用時に、判断の時点に記録したレーンの`uid`（打ち切り）または`uid`と世代（再開）を照合し、合わなければ古い判断としてその操作を失敗にする。
   レーンの操作を含む処置は、待つ作用（打ち切りは`FinishLane`、再開は`StartWorker`）が成功するまで`waiting_responses`に保ち、レーンが止まったら失敗として書く。
   検収の相へ戻す再開は、作用を待たずに検収の判断を起こした時点で成功とする。
   `pause_lane`と`message_lane`はまだ渡さない。
@@ -187,7 +198,8 @@ S4（2026年12月5日）で実装したレーンの作用と判断の起動の�
 ## 検証の方法
 
 単体試験は`machine.step`の遷移表をそのまま表にした試験とし、入力のイベントに対する次の相と作用の種類を確かめる。
-外部をモックした試験は書かず、外部に触れる部分は通し試験で確かめる。
+外部に触れる部分は通し試験で確かめる。
+外部作用の非0と、作用の成功と記録の間の停止は、通し試験では時機を選べないため、外部CLIの応答を差し替えて実行器と再起動の経路に注入する（`lane_effects_test.py`）。
 
 通し試験は実プロセスで行う。
 

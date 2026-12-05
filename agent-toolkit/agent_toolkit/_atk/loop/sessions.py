@@ -22,6 +22,8 @@ _RETRY_SECONDS = 30.0
 _UNKNOWN = "unknown session"
 # 止められた（kill）か失敗した会話の状態。続行を送れないので、引き継いで起動し直す。  # pyfltr: allow-comment
 _STOPPED = frozenset({"interrupted", "failed"})
+# 担当がもう動かない状態。Noneはagents_serverが会話を知らない（消えた）ことを表す。  # pyfltr: allow-comment
+ENDED: frozenset[str | None] = frozenset({"completed", "interrupted", "failed", None})
 
 
 class Waiter:
@@ -110,21 +112,25 @@ def gone(state: m.LoopState, now: float) -> list[tuple[str, m.LaneSessionEnded]]
     """
     events = []
     for lane in state.lanes.values():
-        if not lane.session_id or lane.phase not in m.WORKING_PHASES:
+        if not lane.session_id or lane.session_ended or lane.phase not in m.WORKING_PHASES:
             continue
         try:
-            result = children.atk(["agents", "show", lane.session_id], session_id=state.scheduler_id, timeout=60)
-        except OSError, subprocess.SubprocessError:
+            current = status(lane.session_id, state.scheduler_id)
+        except OSError, ValueError, subprocess.SubprocessError:
             continue
-        if result.returncode == 0:
-            try:
-                status = children.json_output(result).get("status")
-            except ValueError:
-                continue
-            if status not in _STOPPED:
-                continue
-        elif _UNKNOWN not in result.stdout + result.stderr:
+        if current is not None and current not in _STOPPED:
             continue
         ended = m.LaneSessionEnded(lane_id=lane.lane_id, session_id=lane.session_id, terminal=True, ended_at=now)
         events.append((f"session_gone:{lane.session_id}", ended))
     return events
+
+
+def status(session_id: str, scheduler_id: str) -> str | None:
+    """担当の会話の状態を返す。agents_serverが会話を知らなければNone、照会できなければ例外にする。  pyfltr: allow-comment"""
+    result = children.atk(["agents", "show", session_id], session_id=scheduler_id, timeout=60)
+    if result.returncode == 0:
+        value = children.json_output(result).get("status")
+        return str(value) if value is not None else ""
+    if _UNKNOWN in result.stdout + result.stderr:
+        return None
+    raise ValueError(f"担当の状態を照会できない: {children.tail(result, 300)}")

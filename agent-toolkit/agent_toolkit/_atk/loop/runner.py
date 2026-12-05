@@ -155,6 +155,10 @@ class _Runner:
             # 待機の子が終わった時と観測の周期ごとに、会話ごと消えた担当を探す。  # pyfltr: allow-comment
             for key, body in sessions.gone(self.store.state, now):
                 self.store.record(key, body, at=now)
+            # 資源を残したレーンの番号は、ユーザーが所有登録を回収したら空ける。  # pyfltr: allow-comment
+            for kept in list(self.store.state.retained.values()):
+                if not pathlib.Path(kept.record_path).exists():
+                    self.store.record(f"released:{kept.uid}", m.LaneReleased(lane_id=kept.lane_id, uid=kept.uid), at=now)
             self.sessions_checked_at = now
         if latest != cursor:
             atomic_write(self.cursor_path, json.dumps({"seq": latest}))

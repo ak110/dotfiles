@@ -66,7 +66,7 @@ def reconcile(effect: m.Effect, store: Store) -> Outcome | None:
     if isinstance(effect, m.AcquireLease):
         held = {row.file for row in observe.read_queue().processing() if row.owner == store.state.scheduler_id}
         return (True, "リースを取得済み") if set(effect.wis) <= held else None
-    if isinstance(effect, (m.StartWorker, m.SendToLane)):
+    if isinstance(effect, m.StartWorker):
         return lanes.reconcile(effect, store.state)
     return None
 

@@ -80,6 +80,7 @@ REPLY_NEXT_ACTIONS = {
         "pending・unknownの間は再起動も配送もしない。failedを確認し再起動するときは、そのIDをhandoff_retry_failedで指定する"
     ),
     "reply_failed": "新しいturnを開始できなかった。`atk agents wait`で終了時の結果を受領して原因を確かめてから次の操作を選ぶ",
+    "reply_duplicate": "同じ配送IDの指示は受理済みのため配送していない。再送せず、`atk agents wait`で結果を受け取る",
     "reply_ambiguous": (
         "turnの開始を確定できなかった。`atk agents wait`で状態を確認し、turnが始まっていない場合だけ`send_message`を再送する"
     ),
