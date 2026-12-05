@@ -312,6 +312,16 @@ fast = false
 pass-filenames = false
 subproject-aware = false
 
+[tool.pyfltr.custom-commands.check-entry-imports]
+type = "linter"
+path = "uv"
+args = ["run", "--no-project", "--script", "scripts/check_entry_imports.py"]
+targets = ["*.py", "pyproject.toml"]
+# 入口ごとの環境で、遅延importが隠す外部依存の不足と循環importを調べる。
+fast = false
+pass-filenames = false
+subproject-aware = false
+
 [tool.pyfltr.custom-commands.check-cmd-encoding]
 type = "linter"
 path = "scripts/check-cmd-encoding.sh"

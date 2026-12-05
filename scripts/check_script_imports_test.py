@@ -28,9 +28,6 @@ def _isolate_repo_root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) 
     (tmp_path / "pyproject.toml").write_text("[project.scripts]\n", encoding="utf-8")
     monkeypatch.setattr(check_script_imports, "_REPO_ROOT", tmp_path)
     monkeypatch.setattr(check_script_imports, "_PYPROJECT_PATH", tmp_path / "pyproject.toml")
-    for entry in check_script_imports._STDLIB_ENTRY_POINTS:  # pylint: disable=protected-access
-        (tmp_path / entry).write_text("", encoding="utf-8")
-    monkeypatch.setattr(check_script_imports, "_STDLIB_ALLOWED_EDGES", {})
     return tmp_path
 
 
@@ -531,62 +528,3 @@ def test_agent_toolkit_dev_dependency_import_is_accepted_in_testing_and_tests(_i
     _write_toolkit_module(_isolate_repo_root, "_common/tools.py", '"""対象。"""\n\nimport pyfltr\nimport yaml\n')
 
     assert check_script_imports.main() == 0
-
-
-def _write_forward_tree(root: pathlib.Path, modules: dict[str, str]) -> None:
-    package = root / "agent-toolkit/agent_toolkit"
-    (package / "__init__.py").write_text("", encoding="utf-8")
-    (root / "agent-toolkit/scripts/launch.py").write_text("import json\n", encoding="utf-8")
-    (package / "agents_server_mcp.py").write_text(
-        "def main():\n    from agent_toolkit._agents_server import forward\n\n    return forward.run()\n", encoding="utf-8"
-    )
-    (package / "_agents_server").mkdir()
-    (package / "_agents_server/__init__.py").write_text("", encoding="utf-8")
-    for name, body in modules.items():
-        (package / "_agents_server" / f"{name}.py").write_text(body, encoding="utf-8")
-
-
-_FORWARD = "lazy from agent_toolkit._agents_server import delivery\n\n\ndef run():\n    return delivery.wait()\n"
-
-
-def test_stdlib_entry_points_reject_external_import_reached_lazily(
-    _isolate_repo_root: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """負の対照: 転送側から遅延importと関数内importでたどれる外部依存を、経路とともに不合格にする。  pyfltr: allow-comment"""
-    _write_forward_tree(
-        _isolate_repo_root,
-        {"forward": _FORWARD, "delivery": "def wait():\n    import psutil\n\n    return psutil.Process()\n"},
-    )
-    assert check_script_imports.main() == 1
-    err = capsys.readouterr().err
-    assert "`psutil`を読み込みうる" in err
-    assert (
-        "agent_toolkit._agents_server.delivery <- agent_toolkit._agents_server.forward <- agent_toolkit.agents_server_mcp"
-        in err
-    )
-
-
-def test_stdlib_entry_points_accept_guarded_and_type_only_imports(_isolate_repo_root: pathlib.Path) -> None:
-    """型検査専用と、失敗を捕捉するimportは、依存の無いPythonでも起動を妨げないため合格にする。  pyfltr: allow-comment"""
-    delivery = (
-        "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    import psutil\n\n\n"
-        "def wait():\n    try:\n        import psutil\n    except Exception:\n        return None\n    return psutil\n"
-    )
-    _write_forward_tree(_isolate_repo_root, {"forward": _FORWARD, "delivery": delivery})
-    assert check_script_imports.main() == 0
-
-
-def test_stdlib_entry_points_allowed_edge_must_be_in_use(
-    _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """許容した辺の先はたどらず、読み込み範囲から消えた許容の辺は不合格にする。  pyfltr: allow-comment"""
-    _write_forward_tree(
-        _isolate_repo_root,
-        {"forward": _FORWARD, "delivery": "def wait():\n    import psutil\n\n    return psutil.Process()\n"},
-    )
-    allowed = {("agent_toolkit._agents_server.delivery", "psutil"): "管理サービスだけが呼ぶ"}
-    monkeypatch.setattr(check_script_imports, "_STDLIB_ALLOWED_EDGES", allowed)
-    assert check_script_imports.main() == 0
-    allowed[("agent_toolkit.forward", "yaml")] = "削除済みの辺"
-    assert check_script_imports.main() == 1
-    assert "('agent_toolkit.forward', 'yaml')は読み込み範囲に無い" in capsys.readouterr().err

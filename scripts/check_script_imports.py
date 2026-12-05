@@ -42,12 +42,6 @@ r"""PEP 723スクリプトと`[project.scripts]`のimport解決可能性を検�
   開発環境は直下の1つの仮想環境にpytoolsと開発用の依存も導入するためテストは成功するが、
   配布先の環境には無く、そのモジュールを読み込んだ時点で失敗するため。`_testing`配下は本番のコードから
   importできないことを対象種別3が保証するため、テスト専用の依存を使ってよい
-- 対象種別7: 依存を入れていないPythonで動く起動部分（`agent-toolkit/scripts/launch.py`）と、MCPホストが会話ごとに
-  起動する転送側（`agents_server_mcp.py`から`service_forward`まで）の読み込み範囲を、遅延importと関数内のimportまで
-  たどり、標準ライブラリ外のimportを失敗にする。型検査専用の`if TYPE_CHECKING:`と、例外で失敗を捕捉するimportは除く。
-  実行される関数が使わない辺は`_STDLIB_ALLOWED_EDGES`に根拠とともに置く。2026-12-04に転送側が`send_message`のたびに
-  `psutil`を読み込もうとして終了し、ホストのMCP接続が切断されたため。
-  本スクリプト自体も依存の無い環境で動く  pyfltr: allow-comment
 
 スクリプトをimportまたは実行する方式は採らない。生成処理・ファイル書き込みなどの副作用を
 実行し得るうえ、`--help`への対応も保証されていないため。
@@ -734,151 +728,6 @@ def _check_project_scripts() -> list[str]:
     return problems
 
 
-class _RuntimeImportVisitor(_ImportVisitor):
-    """実行時に読み込みうるimportを集める。`if TYPE_CHECKING:`と、例外で失敗を捕捉するimportを除く。  pyfltr: allow-comment"""
-
-    def visit_If(self, node: ast.If) -> None:  # noqa: N802
-        if "TYPE_CHECKING" in ast.unparse(node.test):
-            for statement in node.orelse:
-                self.visit(statement)
-            return
-        self.generic_visit(node)
-
-    def visit_Try(self, node: ast.Try) -> None:  # noqa: N802
-        broad = any(
-            handler.type is None or (isinstance(handler.type, ast.Name) and handler.type.id in {"Exception", "BaseException"})
-            for handler in node.handlers
-        )
-        if not broad:
-            super().visit_Try(node)
-            return
-        for statement in (*node.handlers, *node.orelse, *node.finalbody):
-            self.visit(statement)
-
-
-_STDLIB_ENTRY_POINTS = ("agent-toolkit/scripts/launch.py", "agent-toolkit/agent_toolkit/agents_server_mcp.py")
-# pyfltr: allow-comment 対象種別7の許容一覧。値は辺の先を読み込む関数と、起動部分・転送側がそれを呼ばない根拠。
-_STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
-    ("agent_toolkit.agents_server_mcp", "agent_toolkit._agents_server.mcp_tools"): (
-        "`--check-dependencies`の時だけ読み込む。launch.pyは引数付きの起動を転送せず、共有依存環境のPythonで実行する"
-    ),
-    ("launch", "agent_toolkit._agents_server.plugin_root"): (
-        "`--agents-service`の分岐だけが読み込む。この起動はservice_forward.ensure_serviceが共有依存環境のPythonで行う"
-    ),
-    ("agent_toolkit._common.agents_generation_index", "psutil"): (
-        "generation_process_livenessだけが使う。呼ぶのは管理サービス側（service_generationsの書込み・公開・退役、"
-        "service_coordinator）とatkのCLIで、転送側のGenerationRegistry.reserve・currentは呼ばない"
-    ),
-    ("agent_toolkit._common.agents_generation_index", "agent_toolkit._common.process_identity"): (
-        "generation_process_livenessだけが使う（psutilの辺と同じ根拠）"
-    ),
-    ("agent_toolkit._common.plugin_root_leases", "psutil"): (
-        "使用記録の生存判定と回収だけが使う。転送側のreserve_startと、起動部分のleased_areas・completed_plugin_copyは使わない"
-    ),
-    ("agent_toolkit._common.plugin_root_leases", "agent_toolkit._common.process_identity"): (
-        "使用記録の生存判定だけが使う（psutilの辺と同じ根拠）"
-    ),
-    ("agent_toolkit._common.commit_hook_environment", "tomlkit"): (
-        "merge_codex_configだけが使い、呼ぶのはscripts/install_git_hooks.py。起動部分のatk_environmentは使わない"
-    ),
-    ("agent_toolkit._common.private_notes", "platformdirs"): (
-        "implicit_private_notesだけが使う。転送側のmcp_environmentは環境変数名の定数だけを参照する"
-    ),
-    ("agent_toolkit._common.state_paths", "platformdirs"): (
-        "state_dirが呼出元の文脈も環境変数も無い時だけ使う。転送側はservice_distribution.normal_namespaceで"
-        "呼出元の文脈を束縛してから呼ぶ"
-    ),
-    ("agent_toolkit._common.windows_powershell", "agent_toolkit._common.process_tree"): (
-        "can_run_scriptだけが使う。呼ぶのはcli_instructions経由のhookと管理サービスで、起動部分・転送側は呼ばない"
-    ),
-    ("agent_toolkit._common.connection_limit", "agent_toolkit._common.session_registry"): (
-        "会話ごとの記録を読み書きする関数だけが使う。転送側のmcp_environmentは環境変数名の定数ENVだけを参照する"
-    ),
-    ("agent_toolkit._agents_server.service_generations", "agent_toolkit._common.service_load"): (
-        "退役と終了済み世代の記録の回収（retire・forget_exited）だけが使い、どちらも管理サービス側から呼ぶ"
-    ),
-    ("agent_toolkit._common.session_state", "agent_toolkit._common.session_activity"): (
-        "sweep_stale_statesだけが使う。起動部分のprocess_loop_published_rootが使うread_stateは使わない"
-    ),
-}
-
-
-def _check_stdlib_entry_points() -> list[str]:
-    """依存を入れていないPythonで動く起動部分と転送側の読み込み範囲に、標準ライブラリ外のimportが無いことを検査する。
-
-    遅延import（`lazy`）と関数内のimportもたどる。実行される関数が使わない辺は`_STDLIB_ALLOWED_EDGES`に理由とともに置き、
-    その辺の先はたどらない。使われなくなった許容の辺も失敗とし、一覧を実態に合わせる。  pyfltr: allow-comment
-    """
-    allowed = _STDLIB_ALLOWED_EDGES
-    root = _REPO_ROOT / "agent-toolkit"
-    search_paths = [root]
-
-    def name_of(path: pathlib.Path) -> str:
-        relative = path.relative_to(root).with_suffix("")
-        parts = relative.parts[:-1] if relative.name == "__init__" else relative.parts
-        return ".".join(parts[1:] if parts[0] == "scripts" else parts)
-
-    starts = [_REPO_ROOT / entry for entry in _STDLIB_ENTRY_POINTS]
-    missing = [
-        f"{entry}: 依存を入れていないPythonで動く起点が無い。次の操作: scripts/check_script_imports.pyの"
-        "`_STDLIB_ENTRY_POINTS`を現在の起点のパスへ直す"
-        for entry, path in zip(_STDLIB_ENTRY_POINTS, starts, strict=True)
-        if not path.is_file()
-    ]
-    if missing:
-        return missing
-    parents: dict[pathlib.Path, pathlib.Path | None] = dict.fromkeys(starts)
-    queued = list(starts)
-    used: set[tuple[str, str]] = set()
-    found: dict[tuple[str, str], pathlib.Path] = {}
-    while queued:
-        source_path = queued.pop(0)
-        importer = name_of(source_path)
-        visitor = _RuntimeImportVisitor()
-        visitor.visit(ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path)))
-        for reference in visitor.references:
-            top_level = reference.name.partition(".")[0]
-            if top_level == "__future__" or top_level in sys.stdlib_module_names:
-                continue
-            resolved = _resolved_files(reference, search_paths)
-            if resolved is None:
-                if (importer, top_level) in allowed:
-                    used.add((importer, top_level))
-                else:
-                    found.setdefault((importer, top_level), source_path)
-                continue
-            for module_path in resolved:
-                if module_path == source_path:
-                    continue
-                if (importer, name_of(module_path)) in allowed:
-                    used.add((importer, name_of(module_path)))
-                    continue
-                if module_path not in parents:
-                    parents[module_path] = source_path
-                    queued.append(module_path)
-
-    def chain(path: pathlib.Path) -> str:
-        names = []
-        current: pathlib.Path | None = path
-        while current is not None:
-            names.append(name_of(current))
-            current = parents[current]
-        return " <- ".join(names)
-
-    problems = [
-        f"{_display_path(path)}: 依存を入れていないPythonで動く起動部分・転送側から`{top_level}`を読み込みうる"
-        f"（経路: {chain(path)}）。次の操作: 標準ライブラリだけで書き直すか、読み込む処理を転送側が呼ばない場所へ移す。"
-        "転送側が呼ばない関数だけが読み込むと確かめた場合は、scripts/check_script_imports.pyの"
-        "`_STDLIB_ALLOWED_EDGES`へ辺と根拠を加える"
-        for (_importer, top_level), path in sorted(found.items(), key=lambda item: (str(item[1]), item[0][1]))
-    ]
-    problems.extend(
-        f"scripts/check_script_imports.py: `_STDLIB_ALLOWED_EDGES`の辺{edge}は読み込み範囲に無い。次の操作: 一覧から削除する"
-        for edge in sorted(set(allowed) - used)
-    )
-    return problems
-
-
 def main() -> int:
     problems = (
         _check_script_directories()
@@ -887,7 +736,6 @@ def main() -> int:
         + _check_agent_toolkit_root_modules()
         + _check_agent_toolkit_sources()
         + _check_project_modules_have_no_pep723()
-        + _check_stdlib_entry_points()
     )
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)

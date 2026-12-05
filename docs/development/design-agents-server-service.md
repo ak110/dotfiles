@@ -8,7 +8,7 @@
 転送側へManager、backend、MCP SDKを読み込む方式は採らない。
 接続ごとの管理処理と監視の重複を減らし、接続切断だけで委譲先を停止しないためである。
 転送側は依存を入れていないPythonで動く。
-この前提は`scripts/check_script_imports.py`の対象種別7が読み込み範囲を静的に調べて守り、`mcp_stdio_test.py`がsite-packagesを外したPythonで転送側を起動して確かめる。
+この前提は`scripts/check_entry_imports.py`が読み込み範囲を静的に調べ、依存の無いPythonで遅延なしに読み込んで守り、`mcp_stdio_test.py`がsite-packagesを外したPythonで転送側を起動して確かめる。
 転送側は要求1件の処理中の例外でプロセスを終えず、その要求へJSON-RPCのエラーを返して続ける。
 要求単位の失敗と異常終了は、管理サービスと同じ起動単位の終了診断（`agents-server-instances/`、`writer`は`forwarder`）へ最初の失敗の時に記録する。
 保持期間と容量の上限は管理サービスの終了診断と同じ掃引が持つ。
