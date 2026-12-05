@@ -1,18 +1,18 @@
 from __future__ import annotations
 
+import argparse
 import datetime
 import hashlib
 import json
 import os
 import pathlib
-import subprocess
-import sys
 import time
 import types
 from collections import Counter
 
 import pytest
 
+from agent_toolkit._atk import run_script
 from agent_toolkit._common import session_activity, session_family, session_review, session_state
 
 
@@ -222,17 +222,8 @@ def _transcript(path: pathlib.Path, text: str, *, append: bool = False) -> None:
 
 
 def _dispatch(script_name: str, arguments: list[str]) -> int:
-    result = subprocess.run(
-        [sys.executable, str(pathlib.Path(__file__).parents[1] / "atk.py"), "run-script", script_name, "--", *arguments],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-        timeout=30,
-    )
-    sys.stdout.write(result.stdout)
-    sys.stderr.write(result.stderr)
-    return result.returncode
+    """`atk run-script`の分配を、起動の費用を払わず同じ処理で実行する。"""
+    return run_script.dispatch(argparse.Namespace(script_name=script_name, script_args=["--", *arguments]))
 
 
 def _prepare(path: pathlib.Path, capsys, *, after: pathlib.Path | None = None) -> dict:
