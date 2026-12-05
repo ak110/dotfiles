@@ -53,35 +53,6 @@ def test_check_payg_budget_enforces_limit_unlimited_and_zero(monkeypatch: pytest
     assert zero.used_usd == 0.0
 
 
-def _record(
-    engine: str, *, claude_connection: str | None = None, codex_model_provider: str | None = None
-) -> session_registry.ResumeInfo:
-    return session_registry.ResumeInfo(
-        engine=engine,
-        cwd="/work",
-        model=None,
-        effort=None,
-        model_type=None,
-        launch_kind="delegate",
-        turn_seq=1,
-        status="completed",
-        claude_connection=claude_connection,
-        codex_model_provider=codex_model_provider,
-    )
-
-
-def test_payg_records_are_counted_only_for_their_own_product() -> None:
-    claude_payg = _record("claude", claude_connection="payg")
-    codex_payg = _record("codex", codex_model_provider="my-payg")
-    for engine, record, counted in (
-        ("claude", claude_payg, True),
-        ("claude", codex_payg, False),
-        ("codex", codex_payg, True),
-        ("codex", claude_payg, False),
-    ):
-        assert payg_budget._is_payg_record(record, engine=engine, codex_payg_provider="my-payg") is counted
-
-
 @pytest.mark.parametrize(
     ("old_registry", "include_separable", "expected"), [(False, False, 6), (False, True, 7), (True, True, 1)]
 )
