@@ -18,10 +18,13 @@ pullとpushの失敗も呼び出し元の実行主体が次の操作を決めら
 
 from __future__ import annotations
 
+import contextlib
 import pathlib
+import re
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterable
 from typing import Protocol
 
@@ -385,6 +388,74 @@ def push_pending_commits(
         raise
 
 
+_REMOTE_PUSH_RETRY_DELAYS = (2.0, 4.0, 8.0)
+_ROLLBACK_RESERVE_SECONDS = 5.0
+_TEMPORARY_REMOTE_REASONS = ("(incorrect old value provided)", "(unable to migrate objects to permanent storage)")
+_HISTORY_REJECTION_REASONS = ("(fetch first)", "(non-fast-forward)")
+_GIT_COLOR = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _push_status_matches(error: subprocess.CalledProcessError, marker: str, reasons: tuple[str, ...]) -> bool:
+    if not isinstance(error.stderr, str):
+        return False
+    lines = (_GIT_COLOR.sub("", raw).strip() for raw in error.stderr.splitlines())
+    refusals = [line for line in lines if line.startswith("! ")]
+    return bool(refusals) and all(line.startswith(marker) and line.endswith(reasons) for line in refusals)
+
+
+def push_with_retry(
+    push: Callable[[], None],
+    refresh: Callable[[subprocess.CalledProcessError], bool],
+) -> None:
+    try:
+        push()
+        return
+    except subprocess.CalledProcessError as error:
+        original = error
+    remaining = _git_command.remaining_timeout()
+    if remaining is None or remaining > _ROLLBACK_RESERVE_SECONDS:
+        scope = (
+            contextlib.nullcontext() if remaining is None else _git_command.timeout_scope(remaining - _ROLLBACK_RESERVE_SECONDS)
+        )
+        with scope:
+            if _retry_push(original, push, refresh):
+                return
+    _forward_error_output(original)
+    raise original from None
+
+
+def _retry_push(
+    original: subprocess.CalledProcessError,
+    push: Callable[[], None],
+    refresh: Callable[[subprocess.CalledProcessError], bool],
+) -> bool:
+    error = original
+    history_retried = False
+    for delay in _REMOTE_PUSH_RETRY_DELAYS:
+        if _push_status_matches(error, "! [remote rejected] ", _TEMPORARY_REMOTE_REASONS):
+            remaining = _git_command.remaining_timeout()
+            if remaining is not None and remaining <= delay:
+                return False
+            time.sleep(delay)
+        elif _push_status_matches(error, "! [rejected] ", _HISTORY_REJECTION_REASONS) and not history_retried:
+            history_retried = True
+        else:
+            return False
+        try:
+            if not refresh(original):
+                return True
+            push()
+        except subprocess.CalledProcessError as next_error:
+            if is_reported(next_error):
+                raise
+            error = next_error
+        except subprocess.TimeoutExpired:
+            return False
+        else:
+            return True
+    return False
+
+
 def _push_pending_commits_impl(
     private_notes: pathlib.Path,
     *,
@@ -399,39 +470,45 @@ def _push_pending_commits_impl(
         return 0
     if is_human_terminal():
         print(f"remoteへ送信して同期中: {private_notes}", file=sys.stderr, flush=True)
-    original_error: subprocess.CalledProcessError
     count = pending_commit_count(private_notes, result_runner=result_runner)
     _SYNC_ATTEMPT.sync_attempted = True
-    try:
-        run_git(["push"], private_notes, forward_error_output=False)
-        return count
-    except subprocess.CalledProcessError as error:
-        original_error = error
 
-    try:
-        run_git(["fetch"], private_notes)
-        local_is_ancestor = _is_ancestor("HEAD", "@{u}", private_notes, run_git=run_git)
-        remote_is_ancestor = _is_ancestor("@{u}", "HEAD", private_notes, run_git=run_git)
-    except subprocess.CalledProcessError:
-        # upstream未設定・通信失敗・認証失敗など、履歴分岐を確定できない場合は
-        # 最初のpush失敗を保持し、別の失敗を原因として見せない。
-        _forward_error_output(original_error)
-        raise original_error from None
+    def refresh(original_error: subprocess.CalledProcessError) -> bool:
+        nonlocal count
+        run_git(["fetch"], private_notes, forward_error_output=False)
+        if _is_ancestor("@{u}", "HEAD", private_notes, run_git=run_git):
+            return True
+        if _is_ancestor("HEAD", "@{u}", private_notes, run_git=run_git):
+            run_git(["merge", "--ff-only", "@{u}"], private_notes)
+            count = 0
+            return True
+        needs_push, count = _recover_push_divergence(
+            private_notes,
+            original_error,
+            run_git=run_git,
+            result_runner=result_runner,
+            redundant_divergence=redundant_divergence,
+        )
+        return needs_push
 
-    if local_is_ancestor and not remote_is_ancestor:
-        run_git(["merge", "--ff-only", "@{u}"], private_notes)
-        run_git(["push"], private_notes)
-        return 0
-    if remote_is_ancestor or (local_is_ancestor and remote_is_ancestor):
-        _forward_error_output(original_error)
-        raise original_error
+    push_with_retry(lambda: run_git(["push"], private_notes, forward_error_output=False), refresh)
+    return count
 
+
+def _recover_push_divergence(
+    private_notes: pathlib.Path,
+    original_error: subprocess.CalledProcessError,
+    *,
+    run_git: _GitRunner,
+    result_runner: _GitResultRunner,
+    redundant_divergence: _DivergenceRecovery | None,
+) -> tuple[bool, int | None]:
     if _recover_matching_tree_divergence(
         private_notes,
         run_git=run_git,
         result_runner=result_runner,
     ):
-        return 0
+        return False, 0
 
     if is_worktree_dirty(private_notes, result_runner=result_runner):
         _forward_error_output(original_error)
@@ -443,7 +520,7 @@ def _push_pending_commits_impl(
             next_action=_diagnostics.push_deferred_next_action(private_notes),
         )
         _SYNC_ATTEMPT.push_deferred.add(private_notes.resolve())
-        return 0
+        return False, 0
 
     if _recover_redundant_divergence(
         private_notes,
@@ -451,7 +528,7 @@ def _push_pending_commits_impl(
         run_git=run_git,
         result_runner=result_runner,
     ):
-        return 0
+        return False, 0
 
     try:
         _rebase_onto_upstream(private_notes, run_git=run_git)
@@ -459,9 +536,7 @@ def _push_pending_commits_impl(
         _diagnostics.report_rebase_failure(private_notes, result_runner=result_runner)
         mark_reported(error)
         raise
-    count = pending_commit_count(private_notes, result_runner=result_runner)
-    run_git(["push"], private_notes)
-    return count
+    return True, pending_commit_count(private_notes, result_runner=result_runner)
 
 
 def _target_has_staged_changes(

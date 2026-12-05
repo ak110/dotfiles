@@ -8,14 +8,16 @@ from __future__ import annotations
 
 import json
 import pathlib
+import types
 
 import pytest
 import yaml
 
-from agent_toolkit._atk import lane_integration, lane_integration_input, output_file
+from agent_toolkit._atk import git_sync, lane_integration, lane_integration_input, output_file
 from agent_toolkit._atk.wi import sync
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
 from agent_toolkit._testing.process_flow_support import _adopt as _adopt
 from agent_toolkit._testing.process_flow_support import _create_lane as _create_lane
@@ -287,3 +289,43 @@ def test_versioned_adoption_checks_update_between_commit_and_push(
     current = json.loads(flow.ok("wi", "show", update, "--with-revision"))
     assert "別の環境からの追記。" in current["body"]
     assert _state(flow, name) == ("processing" if same_wi else "adopted")
+
+
+@pytest.mark.parametrize("peer_change", ["none", "other-file", "same-wi"])
+def test_state_transition_with_expected_revision_resends_after_temporary_rejection(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, peer_change: str
+) -> None:
+    name = _add_awi(flow, "retry")
+    flow.ok("wi", "commit")
+    revision = json.loads(flow.ok("wi", "show", name, "--with-revision"))["revision"]
+    remote = flow.tmp / "notes-remote.git"
+    advanced = None
+    if peer_change != "none":
+        other = _other_notes(flow)
+        changed = next(other.glob(f"20??/??/{name}")) if peer_change == "same-wi" else other / "unrelated.md"
+        changed.write_text(
+            changed.read_text(encoding="utf-8") + "\n別の環境からの追記。\n" if changed.exists() else "別の主体\n",
+            encoding="utf-8",
+        )
+        advanced = git_repository.commit_all(other, "別の主体の更新")
+        git_repository.run_git(other, "push", "--quiet", "origin", "HEAD:refs/heads/peer")
+    rejections = reject_pushes(remote, "incorrect old value provided", advance_to=advanced)
+    waits: list[float] = []
+    monkeypatch.setattr(git_sync, "time", types.SimpleNamespace(sleep=waits.append), raising=False)
+    before = git_repository.git_output(flow.notes, "rev-parse", "HEAD")
+
+    code, _out, err = flow.atk(
+        "wi", "reject", name, "--expect-revision", revision, "--target-repo", str(flow.repo), "--note=再送の確認"
+    )
+
+    assert waits == [2.0], (err, rejections.read_text(encoding="utf-8"))
+    if peer_change == "same-wi":
+        assert code != 0 and "着手後に更新された" in err
+        assert rejections.read_text(encoding="utf-8").split() == ["rejected"]
+        assert git_repository.git_output(flow.notes, "rev-parse", "HEAD") == before
+        assert git_repository.git_output(remote, "rev-parse", "main") == advanced
+    else:
+        assert code == 0, err
+        assert rejections.read_text(encoding="utf-8").split() == ["rejected", "accepted"]
+        assert "[rejected]" in flow.ok("wi", "show", name)
+        flow.assert_notes_synced()

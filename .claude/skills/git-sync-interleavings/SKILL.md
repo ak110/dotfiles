@@ -1,5 +1,5 @@
 ---
-verified-digest: 704df79ce040bd4c2f2f16ee0749ccef1a6eb77139d6f087932f1a027728ecaf
+verified-digest: d200e228bbcb6c8c06f41010463c029397cce0fc2e116d5ebede96f8a568f9c2
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -19,6 +19,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/wi/mutations/transition_preflight.py
   - agent-toolkit/agent_toolkit/_git/command.py
   - agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py
+  - agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py
 ---
 
 # private-notesのGit同期の網羅検査
@@ -91,6 +92,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   参照のロックの競合による失敗、通信・認証の失敗と時間切れ、ロックの待機上限、操作の途中のプロセスの停止は範囲外とする。
   更新回数の上限を超える継続的な書き込みと、Windowsでのプロセス起動の違いも範囲外とする。
   後続の同期は他の主体が動かない状態で1回だけ行う。
+  直前のpushの処理中にremoteが返す一時的な拒否はこの列挙に含めず、「pushの送り直しの有界検査」で確かめる。
 
 ## 性質と害
 
@@ -151,6 +153,33 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
    再送も拒否され、Bのcommitは`y`のmainに残り、次の同期で送られる。
    `wi/sync.py`の`commit_and_push`は再試行を1回とし、再試行後の失敗を例外のまま送出する。
 
+## pushの送り直しの有界検査
+
+`agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py`は、remoteが直前のpushの処理中に返す一時的な拒否からの送り直しを列挙する。
+製品の`git_sync.push_pending_commits`（通常の経路）と`wi/sync.py`の`commit_guarded`（更新版付きの経路）へ、remoteを模したGitの応答と時計を与える。
+通常のテストに含まれ、2経路で1秒未満に終わる。
+
+```bash
+uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py
+```
+
+- 範囲: remoteの応答は、一時拒否を0〜5回続けて受理か認証の失敗で終わる12通りと、一時拒否が続く1通りとする。
+  他の主体のpushは1回だけで、自分のfetch・pushの0〜9番目の直前か、起きないかの11通りとする。
+  更新版付きの経路では、その更新が対象のWIを変えるか、別のファイルだけを変えるかの2通りも組み合わせる。
+  排他ロックの残り時間は120・16・9・6秒で、Gitの1回の起動を0.5秒とする。
+  通常の経路は572通り、更新版付きの経路は1,144通りになる。
+- 性質: 更新版を確かめずに他の主体のWIの更新を上書きしない。
+  追加のpushは3回まで、排他ロックの保持期限を超えない。
+  成功の報告とremoteの受理が一致し、失敗時は最初のpushの例外を送出してその診断を1回だけ出す。
+  失敗した更新版付きの操作は手元の更新を戻す。
+  残り時間が120秒で認証の失敗でもなければ、再送の機会を残して失敗しない。
+- 範囲外: 他の主体の2回以上のpush、Gitの起動途中の割り込み、rebaseの競合、手元の未保存の変更。
+  実際のGitの拒否行（色の装飾を含む）と公開の入口での回復は、別の試験が確かめる。
+  その試験は`git_sync_push_retry_test.py`、`process_flow_revision_e2e_test.py`、`lane_plan_save_test.py`で、proc-receive hookで拒否を返すbareのremoteを使う。
+- 負の対照（2026年12月5日、Linux）: `commit_guarded`の送り直し前の`verify_upstream()`を削ると、更新版付きの経路で上書きの反例（他の主体が最初のpushの直前にWIを変更）が出た。
+  回数の上限`_REMOTE_PUSH_RETRY_DELAYS`の走査を`itertools.repeat(2.0)`へ替えると、両経路で上限超過の反例（一時拒否が続き残り120秒）が出た。
+  変異を戻すと両経路とも成功した。
+
 ## 欠陥と検証の誤りの区別
 
 反例の各行は、主体と、その主体が実行したGitのコマンドである。
@@ -200,6 +229,9 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 - 変更後も、守る性質の向きにコードを一時的に変えて失敗することを確かめてから戻す。
 - 2026年12月3日に着手識別子を進捗点検の記録にも渡す実装で、Linuxの全6シナリオの1,639通りを検証した。
   既知の98通り以外の違反は無かった。
+- 2026年12月5日に、pushの一時的な拒否の送り直しを`git_sync.push_with_retry`へまとめた実装で、Linux（Git 2.34.1）の全6シナリオの1,639通りを検証した。
+  `separate-clones`の既知の98通りのほかに違反は無かった。
+  履歴が進んだための拒否は従来どおり1回だけ送り直すため、既知の反例は変わらない。
 - 2026年12月5日に、エージェントがリースを持つ`processing`の項目を変える状態遷移を、ローカル保存でなく同期した`Storage.mutation`と既存の`commit_guarded`（push競合の再試行前に上流のリースを照合）へ通した。
   この網羅検査の主体は`Storage.mutation`と`Mutation.commit`を直接呼び、`transitions.py`の分岐も`commit_guarded`も通らないため、検査が実行するコードは前回と同じで、全シナリオを再実行せずに記録を進めた。
   照合した側が上流の着手し直しで拒否されて変更を残さないことは、`wi/lease_test.py`の実Gitの2クローンの試験で確かめる。

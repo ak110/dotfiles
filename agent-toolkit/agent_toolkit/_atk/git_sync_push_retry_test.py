@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+import pathlib
+import subprocess
+import types
+
+import pytest
+
+from agent_toolkit._atk import git_sync
+from agent_toolkit._atk.wi import sync as wi_sync
+from agent_toolkit._git import command as git_command
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.git_sync_support import (  # noqa: F401  # pylint: disable=unused-import
+    REAL_GIT_CPU,
+    _agent_output_fixture,
+    reject_pushes,
+)
+
+_OLD_VALUE = "incorrect old value provided"
+_MIGRATION = "unable to migrate objects to permanent storage"
+
+pytestmark = REAL_GIT_CPU
+
+
+def _clones(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    local = git_repository.init_repository(
+        tmp_path / "local",
+        initial_branch="main",
+        origin=str(remote),
+        files={"wi.md": "state: processing\n"},
+        commit_message="base",
+    )
+    git_repository.run_git(local, "push", "--quiet", "--set-upstream", "origin", "main")
+    peer = tmp_path / "peer"
+    git_repository.run_git(tmp_path, "clone", "--quiet", str(remote), str(peer))
+    git_repository.run_git(peer, "config", "user.name", "peer")
+    git_repository.run_git(peer, "config", "user.email", "peer@example.invalid")
+    return remote, local, peer
+
+
+def _peer_commit(peer: pathlib.Path, name: str, text: str) -> str:
+    (peer / name).write_text(text, encoding="utf-8")
+    head = git_repository.commit_all(peer, f"peer {name}")
+    git_repository.run_git(peer, "push", "--quiet", "origin", "HEAD:refs/heads/peer")
+    return head
+
+
+@pytest.fixture(name="sleeps")
+def _sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    waited: list[float] = []
+    monkeypatch.setattr(git_sync, "time", types.SimpleNamespace(sleep=waited.append), raising=False)
+    return waited
+
+
+def _save(local: pathlib.Path, name: str, text: str, *, guarded: bool = False, verify=lambda: None) -> None:
+    (local / name).write_text(text, encoding="utf-8")
+    with git_sync.repo_lock(local):
+        if guarded:
+            wi_sync.commit_guarded(local, name, [name], verify)
+        else:
+            wi_sync.commit_and_push(local, name, [name])
+
+
+@pytest.mark.parametrize("colored", [False, True])
+@pytest.mark.parametrize("reason", [_OLD_VALUE, _MIGRATION])
+def test_push_right_after_previous_push_resends_after_temporary_rejection(
+    tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], reason: str, colored: bool
+) -> None:
+    remote, local, _peer = _clones(tmp_path)
+    if colored:
+        git_repository.run_git(local, "config", "color.transport", "always")
+    log = reject_pushes(remote, reason, only_if=("result.md", "adopted"))
+
+    _save(local, "plan.md", "plan\n")
+    _save(local, "result.md", "adopted\n")
+
+    assert log.read_text(encoding="utf-8").split() == ["accepted", "rejected", "accepted"]
+    assert sleeps == [2.0]
+    assert git_repository.git_output(remote, "rev-parse", "main") == git_repository.git_output(local, "rev-parse", "HEAD")
+    assert git_repository.git_output(remote, "show", "main:plan.md") == "plan"
+    assert reason not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("times", [1, 4])
+def test_retry_budget_is_shared_after_switching_to_history_recovery(
+    tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], times: int
+) -> None:
+    remote, local, peer = _clones(tmp_path)
+    advanced = _peer_commit(peer, "peer.md", "peer\n")
+    log = reject_pushes(remote, _OLD_VALUE, times=times, advance_to=advanced)
+
+    if times == 1:
+        _save(local, "result.md", "adopted\n")
+        assert git_repository.git_output(remote, "rev-parse", "main^") == advanced
+        assert git_repository.git_output(remote, "show", "main:result.md") == "adopted"
+    else:
+        with pytest.raises(subprocess.CalledProcessError) as failure:
+            _save(local, "result.md", "adopted\n")
+        assert _OLD_VALUE in failure.value.stderr
+        assert git_repository.git_output(remote, "rev-parse", "main") == advanced
+
+    assert log.read_text(encoding="utf-8").split() == ["rejected"] * times + ["accepted"] * (times == 1)
+    assert sleeps == [2.0, 4.0, 8.0][: min(times, 3)]
+    assert capsys.readouterr().err.count("[remote rejected]") == (times > 1)
+
+
+@pytest.mark.parametrize("guarded", [False, True])
+def test_retry_stops_inside_lock_deadline_with_first_diagnostic(
+    tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], guarded: bool
+) -> None:
+    remote, local, _peer = _clones(tmp_path)
+    start = git_repository.git_output(local, "rev-parse", "HEAD")
+    log = reject_pushes(remote, _OLD_VALUE, times=99)
+
+    with git_command.timeout_scope(git_sync._ROLLBACK_RESERVE_SECONDS + 3.0), pytest.raises(subprocess.CalledProcessError):
+        _save(local, "result.md", "adopted\n", guarded=guarded)
+
+    assert sleeps == [2.0]
+    assert log.read_text(encoding="utf-8").split() == ["rejected", "rejected"]
+    assert capsys.readouterr().err.count(_OLD_VALUE) == 1
+    assert (git_repository.git_output(local, "rev-parse", "HEAD") == start) is guarded
+
+
+def _fake_ssh(tmp_path: pathlib.Path, local: pathlib.Path, message: str, code: int) -> pathlib.Path:
+    record = tmp_path / "ssh.log"
+    script = tmp_path / "ssh.sh"
+    script.write_text(f'#!/bin/sh\necho "$*" >> "{record.as_posix()}"\necho "{message}" >&2\nexit {code}\n', encoding="utf-8")
+    git_repository.run_git(local, "config", "core.sshCommand", f'sh "{script.as_posix()}"')
+    git_repository.run_git(local, "remote", "set-url", "origin", "ssh://git@example.invalid/notes.git")
+    return record
+
+
+@pytest.mark.parametrize("guarded", [False, True])
+@pytest.mark.parametrize("failure", ["authentication", "missing-remote", "declined"])
+def test_other_push_failures_send_no_second_push(
+    tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], guarded: bool, failure: str
+) -> None:
+    remote, local, peer = _clones(tmp_path)
+    start = git_repository.git_output(local, "rev-parse", "HEAD")
+    verified: list[bool] = []
+    if failure == "authentication":
+        record = _fake_ssh(tmp_path, local, "git@example.invalid: Permission denied (publickey).", 255)
+        diagnostic = "Permission denied (publickey)."
+    elif failure == "missing-remote":
+        record = _fake_ssh(tmp_path, local, "ERROR: Repository not found.", 1)
+        diagnostic = "ERROR: Repository not found."
+    else:
+        advanced = _peer_commit(peer, "peer.md", "peer\n")
+        record = tmp_path / "pre-receive.log"
+        hook = remote / "hooks" / "pre-receive"
+        diagnostic = f"! [remote rejected] main -> main ({_OLD_VALUE})"
+        hook.write_text(
+            "#!/bin/sh\n"
+            f'echo push >> "{record.as_posix()}"\n'
+            f"env -u GIT_QUARANTINE_PATH git update-ref refs/heads/main {advanced}\n"
+            f'echo "{diagnostic}" >&2\n'
+            "exit 1\n",
+            encoding="utf-8",
+        )
+        hook.chmod(0o755)
+
+    with pytest.raises(subprocess.CalledProcessError) as raised:
+        _save(local, "result.md", "adopted\n", guarded=guarded, verify=lambda: verified.append(True))
+
+    pushes = [line for line in record.read_text(encoding="utf-8").splitlines() if "git-receive-pack" in line or line == "push"]
+    assert len(pushes) == 1, pushes
+    assert diagnostic in raised.value.stderr
+    assert diagnostic in capsys.readouterr().err
+    assert not verified and not sleeps
+    assert (git_repository.git_output(local, "rev-parse", "HEAD") == start) is guarded
+
+
+def test_exclusive_claim_does_not_resend_after_temporary_rejection(tmp_path: pathlib.Path, sleeps: list[float]) -> None:
+    remote, local, _peer = _clones(tmp_path)
+    log = reject_pushes(remote, _OLD_VALUE)
+    (local / "wi.md").write_text("state: processing\nowner: me\n", encoding="utf-8")
+
+    with git_sync.repo_lock(local), pytest.raises(subprocess.CalledProcessError):
+        wi_sync.commit_and_push(local, "claim", ["wi.md"], exclusive_claim=True)
+
+    assert log.read_text(encoding="utf-8").split() == ["rejected"]
+    assert not sleeps
