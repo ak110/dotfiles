@@ -14,7 +14,7 @@ from agent_toolkit._common import file_lock, private_directory, reclaim_records,
 from agent_toolkit._common import session_launchers as _session_launchers
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.process_identity import ProcessIdentity
+from agent_toolkit._common.process_identity import ProcessIdentity, recorded_processes
 from agent_toolkit._common.session_registry_state import PublicationState, Resolution, RunningOwnership
 from agent_toolkit._common.startup_features import StartupProfile
 
@@ -25,6 +25,7 @@ _RELEASE_REASONS: frozenset[str] = frozenset({"retention_expired", "stopped"})
 LAUNCHER_KEY = _session_launchers.LAUNCHER_KEY
 HANDOFF_SUCCESSOR_KEY = "handoff_successor"
 HandoffClaim = Literal["claimed", "started", "busy", "unregistered"]
+ReleaseRefusal = Literal["owner_moved", "resume_pending", "server_changed", "turn_changed"]
 InterruptionReason = Literal["owner_processes_exited", "owner_server_stopped"]
 OWNER_PROCESSES_EXITED: InterruptionReason = "owner_processes_exited"
 OWNER_SERVER_STOPPED: InterruptionReason = "owner_server_stopped"
@@ -381,7 +382,7 @@ def publish(
             isinstance(claim, dict)
             and (claimed_turn := _recorded_turn(claim)) is not None
             and turn_seq <= claimed_turn
-            and any(process.exists() for process in _recorded_processes(claim))
+            and any(process.exists() for process in recorded_processes(claim))
         ):
             return
         previous_turn = _recorded_turn(prior)
@@ -471,7 +472,7 @@ def claim_resume(session_id: str, turn_seq: int, *, state_root: pathlib.Path | N
         if not payload:
             return True
         claim = payload.get("resume_claim")
-        if isinstance(claim, dict) and any(process.exists() for process in _recorded_processes(claim)):
+        if isinstance(claim, dict) and any(process.exists() for process in recorded_processes(claim)):
             return False
         process = owner_process()
         if process is None:
@@ -504,7 +505,7 @@ def transfer_owner(
             _recorded_turn(payload),
         ):
             return False
-        processes = _recorded_processes(payload)
+        processes = recorded_processes(payload)
         payload["processes"] = [process_payload(new_owner), *(process_payload(item) for item in processes[1:])]
         payload["server_instance"] = new_server_instance
         payload["effort_receiver"] = {"version": 1, "process": process_payload(new_owner)}
@@ -522,7 +523,7 @@ def release_resume_claim(session_id: str, turn_seq: int, *, state_root: pathlib.
         path = registry_directory(state_root) / f"{session_id}.json"
         payload = _read_payload(path)
         claim = payload.get("resume_claim")
-        if isinstance(claim, dict) and claim.get("turn_seq") == turn_seq and _recorded_processes(claim) == (owner_process(),):
+        if isinstance(claim, dict) and claim.get("turn_seq") == turn_seq and recorded_processes(claim) == (owner_process(),):
             payload.pop("resume_claim")
             atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
 
@@ -587,7 +588,7 @@ def resolve_payload(session_id: str, payload: Any) -> SessionResolution:
         return SessionResolution(Resolution.UNREADABLE)
     instance = _recorded_server_instance(payload)
     turns = _recorded_interrupted_turns(payload)
-    processes = _recorded_processes(payload)
+    processes = recorded_processes(payload)
     owner = processes[0] if processes else None
     executors = processes[1:]
     owner_root = _recorded_owner_root(payload)
@@ -655,7 +656,7 @@ def _with_resume_claim(payload: dict[str, Any], resolution: SessionResolution) -
     info = resolution.resume_info or resolution.handoff_info
     if not isinstance(claim, dict) or info is None or _recorded_turn(claim) != info.turn_seq:
         return resolution
-    claimed = _recorded_processes(claim)
+    claimed = recorded_processes(claim)
     if not claimed or not any(process.exists() for process in claimed):
         return resolution
     return dataclasses.replace(
@@ -667,25 +668,6 @@ def _with_resume_claim(payload: dict[str, Any], resolution: SessionResolution) -
         interruption=None,
         resume_pending=True,
     )
-
-
-def _recorded_processes(payload: dict[str, Any]) -> tuple[ProcessIdentity, ...]:
-    entries = payload.get("processes")
-    if not isinstance(entries, list) or not entries:
-        return ()
-    processes: list[ProcessIdentity] = []
-    for entry in entries:
-        pid = entry.get("pid") if isinstance(entry, dict) else None
-        create_time = entry.get("create_time") if isinstance(entry, dict) else None
-        if (
-            not isinstance(pid, int)
-            or isinstance(pid, bool)
-            or not isinstance(create_time, (int, float))
-            or isinstance(create_time, bool)
-        ):
-            return ()
-        processes.append(ProcessIdentity(pid, float(create_time), entry.get("start_id")))
-    return tuple(processes)
 
 
 def release(
@@ -704,14 +686,7 @@ def release(
     with registry_lock(session_id, state_root=state_root):
         path = registry_directory(state_root) / f"{session_id}.json"
         prior_payload = _read_payload(path)
-        if not _proxy_owner_matches(prior_payload):
-            return False
-        if resolve(session_id, state_root=state_root).resume_pending:
-            return False
-        if expected_owner is not None and expected_owner != (
-            _recorded_server_instance(prior_payload),
-            _recorded_turn(prior_payload),
-        ):
+        if release_refusal(session_id, prior_payload, state_root=state_root, expected_owner=expected_owner) is not None:
             return False
         payload: dict[str, Any] = {
             "version": 3,
@@ -753,6 +728,32 @@ def release(
         return True
 
 
+def release_refusal(
+    session_id: str,
+    payload: dict[str, Any] | None = None,
+    *,
+    state_root: pathlib.Path | None = None,
+    expected_owner: tuple[str | None, int | None] | None = None,
+) -> ReleaseRefusal | None:
+    """`release`が登録を解放しない原因を返す。  pyfltr: allow-comment
+
+    `release`は登録ロックの中で読んだ`payload`を渡す。拒否を受けた側は`payload`を省いて登録を読み直し、
+    同じ照合で原因を利用者へ示す。所有の照合は`registry_forwarding`に束ねた所有者で行う。
+    """
+    if payload is None:
+        _validate_session_id(session_id)
+        payload = _read_payload(registry_directory(state_root) / f"{session_id}.json")
+    if not _proxy_owner_matches(payload):
+        return "owner_moved"
+    if resolve(session_id, state_root=state_root).resume_pending:
+        return "resume_pending"
+    if expected_owner is not None and expected_owner[0] != _recorded_server_instance(payload):
+        return "server_changed"
+    if expected_owner is not None and expected_owner[1] != _recorded_turn(payload):
+        return "turn_changed"
+    return None
+
+
 def handoff_successor(session_id: str, *, state_root: pathlib.Path | None = None) -> str | None:
     """前任の登録から、起動を確定した後任のIDを返す。予約中・未記録・読めない登録は後任なしとする。  pyfltr: allow-comment"""
     _validate_session_id(session_id)
@@ -777,7 +778,7 @@ def claim_handoff(predecessor: str, *, state_root: pathlib.Path | None = None) -
         if (successor := _started_successor(payload)) is not None:
             return "started", successor
         current = payload.get(HANDOFF_SUCCESSOR_KEY)
-        if isinstance(current, dict) and any(process.exists() for process in _recorded_processes(current)):
+        if isinstance(current, dict) and any(process.exists() for process in recorded_processes(current)):
             return "busy", None
         process = owner_process()
         payload[HANDOFF_SUCCESSOR_KEY] = {
@@ -857,12 +858,12 @@ def _proxy_owner_matches(payload: dict[str, Any], *, allow_claim: bool = False) 
     identity = registry_forwarding.identity()
     if identity is None or not payload:
         return True
-    if allow_claim and isinstance(claim := payload.get("resume_claim"), dict) and identity.owner in _recorded_processes(claim):
+    if allow_claim and isinstance(claim := payload.get("resume_claim"), dict) and identity.owner in recorded_processes(claim):
         return True
     instance = _recorded_server_instance(payload)
     if instance is not None and instance != identity.server_instance:
         return False
-    processes = _recorded_processes(payload)
+    processes = recorded_processes(payload)
     return not processes or identity.owner is not None and processes[0].compatible_with(identity.owner)
 
 

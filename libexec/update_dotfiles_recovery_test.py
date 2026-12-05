@@ -62,6 +62,11 @@ def test_save_worktree_uses_repository_launcher(monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.mark.usefixtures("real_stash_runtime")
+def test_real_stash_runtime_keeps_development_state_isolated(tmp_path: pathlib.Path) -> None:
+    isolation.assert_development_state_isolated(tmp_path)
+
+
+@pytest.mark.usefixtures("real_stash_runtime")
 def test_alternate_index_is_passed_only_to_update_git(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """本体Gitと退避だけが代替indexを受け取り、pluginとchezmoiは通常環境を使う。"""
     local, _seed, remote = _create_git_pair(tmp_path)

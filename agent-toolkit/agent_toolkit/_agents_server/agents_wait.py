@@ -39,6 +39,7 @@ from agent_toolkit._agents_server import (
     wait_summary,
     wait_targets,
 )
+from agent_toolkit._agents_server.wait_exit import WaitExit
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import delegated_session, session_registry, status_reader
@@ -106,7 +107,7 @@ def _preceding_wait_next_action(journal: pathlib.Path) -> str:
     )
 
 
-def fail(message: str, code: int, *, next_action: str, session_id: str | None = None) -> int:
+def fail(message: str, code: WaitExit, *, next_action: str, session_id: str | None = None) -> int:
     _LOG.info("wait_return reason=abnormal code=%d session_id=%s", code, session_id or "none")
     report(message, next_action=next_action)
     return code
@@ -138,11 +139,13 @@ def wait_for_result(
     except ValueError as error:
         return fail(
             f"agents_serverの待機ルートまたは状態書込主体を解決できません: {error}",
-            4,
+            WaitExit.ROOT_UNRESOLVED,
             next_action=error.next_action if isinstance(error, ActionableError) else _IDENTITY_NEXT_ACTION,
         )
     if identity is None:
-        return fail("agents_serverの状態ディレクトリを解決できません。", 4, next_action=_IDENTITY_NEXT_ACTION)
+        return fail(
+            "agents_serverの状態ディレクトリを解決できません。", WaitExit.ROOT_UNRESOLVED, next_action=_IDENTITY_NEXT_ACTION
+        )
     started = time.monotonic()
     if deadline is None:
         deadline = started + get_cli_wait_timeout("main")
@@ -172,7 +175,7 @@ def wait_for_result(
             and not root_resolution.mapping_confirmed
         ):
             reason, next_action = shared_roots.unconfirmed_root_recovery(root_resolution, "atk agents wait")
-            return fail(reason, 4, next_action=next_action)
+            return fail(reason, WaitExit.ROOT_UNRESOLVED, next_action=next_action)
         return route.absent(released_interruptions)
     _LOG.info(
         "wait_start targets=%s origins=%s",
@@ -199,7 +202,7 @@ def wait_for_result(
                     return fail(
                         f"同じ宛先の先行する待機が待機期限まで続いています: owner={route.writer}, "
                         f"targets={','.join(ordered_ids) or 'none'}",
-                        8,
+                        WaitExit.PRECEDING_WAIT,
                         next_action=_preceding_wait_next_action(wait_journal.journal_path(route.root_session_id, state_root)),
                     )
                 _LOG.info("wait_lock_failed owner=%s", route.writer)
@@ -216,7 +219,7 @@ def _return_signal(signal: str) -> int:
     _LOG.info("wait_return reason=interrupt")
     row = {"status": "process_loop_signal", "next_action": _INTERRUPT_NEXT_ACTION, "agent_message": signal}
     print(json.dumps(row, ensure_ascii=False, separators=(",", ":")), flush=True)
-    return 0
+    return WaitExit.COLLECTED
 
 
 @dataclasses.dataclass(frozen=True)
@@ -256,7 +259,7 @@ class _Route:
 
     def origins(
         self, interrupted: list[dict[str, Any]]
-    ) -> tuple[dict[str, set[str]], dict[str, delegation_ownership.Transfer], tuple[str, int, str] | None]:
+    ) -> tuple[dict[str, set[str]], dict[str, delegation_ownership.Transfer], tuple[str, WaitExit, str] | None]:
         origins, transferred, error = wait_origins.target_origins(
             self.own_status_path,
             self.result_directory,
@@ -285,7 +288,7 @@ class _Route:
         if interrupted:
             message += "; " + wait_summary.interrupted_targets_text(interrupted)
         _LOG.info("wait_return reason=absent owner=%s", self.writer)
-        return fail(message, 10, next_action=_ABSENT_TARGETS_NEXT_ACTION)
+        return fail(message, WaitExit.ABSENT, next_action=_ABSENT_TARGETS_NEXT_ACTION)
 
     def observe(self, ordered_ids: list[str], interrupt: WaitInterrupt | None) -> Any:
         notices = shared_layout.notices_directory(self.root_session_id, self.state_root)
@@ -411,7 +414,7 @@ class _Route:
             "\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in (response, *awaiting)), flush=True
         )
         _LOG.info("wait_return reason=timeout session_id=%s", selected or "none")
-        return 3
+        return WaitExit.TIMEOUT
 
     def collect(
         self,
@@ -549,7 +552,7 @@ class _Route:
         if collected and (outcome := self.announce(collected, ordered_ids, deadline)) is not None:
             return outcome
         if read_failure is not None:
-            return fail(read_failure, 6, next_action=_READ_FAILURE_NEXT_ACTION)
+            return fail(read_failure, WaitExit.RESULT_UNREADABLE, next_action=_READ_FAILURE_NEXT_ACTION)
         return None
 
     def _oldest_unannounced_result(
@@ -594,7 +597,7 @@ class _Route:
             except (_managed_temp.ManagedTempError, OSError) as error:
                 return fail(
                     f"結果本文のファイルを書けません: session_id={session_id}: {error}",
-                    11,
+                    WaitExit.BODY_FILE_UNWRITABLE,
                     next_action=_BODY_FILE_NEXT_ACTION,
                     session_id=session_id,
                 )
@@ -681,7 +684,7 @@ class _Route:
             len(delivered),
             ",".join(str(row.get("session_id")) for _item, row, _path, _seq in delivered),
         )
-        return 0
+        return WaitExit.COLLECTED
 
     def _journal_row(self, row: dict[str, Any]) -> dict[str, Any]:
         """記録へ置く最小の参照。本文と通知の内容は置かない。  pyfltr: allow-comment"""
