@@ -192,7 +192,11 @@ def run(host: Literal["claude", "codex", "antigravity"], listing: claude_common.
     if dotfiles_mode.is_minimal():
         return False
     # Nodeはmise shimが唯一の提供元になり得る。CLI本体は従来のnative探索を使う。
-    executable = shutil.which("npx") if host == "antigravity" else common.resolve_executable(host)
+    executable = {
+        "antigravity": lambda: shutil.which("npx"),
+        "claude": claude_common.resolve_claude,
+        "codex": lambda: common.resolve_executable("codex"),
+    }[host]()
     if executable is None:
         return False
     executable = Path(executable)

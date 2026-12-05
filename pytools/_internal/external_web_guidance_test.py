@@ -28,7 +28,7 @@ def test_minimal_does_not_resolve_cli(monkeypatch):
 @pytest.mark.parametrize("host", ["claude", "codex"])
 def test_disabled_is_preserved(monkeypatch, host):
     monkeypatch.setattr(guidance.dotfiles_mode, "is_minimal", lambda: False)
-    monkeypatch.setattr(guidance.common, "resolve_executable", Path)
+    monkeypatch.setattr(guidance.common, "resolve_executable", lambda name, **_kwargs: Path(name))
     calls = []
 
     def execute(args, **_kwargs):
@@ -51,7 +51,7 @@ def test_disabled_is_preserved(monkeypatch, host):
 
 def test_claude_without_listing_keeps_existing_state(monkeypatch):
     monkeypatch.setattr(guidance.dotfiles_mode, "is_minimal", lambda: False)
-    monkeypatch.setattr(guidance.common, "resolve_executable", Path)
+    monkeypatch.setattr(guidance.common, "resolve_executable", lambda name, **_kwargs: Path(name))
     monkeypatch.setattr(guidance.common, "run_subprocess", pytest.fail)
     assert not guidance.run("claude", None)
 
@@ -59,7 +59,7 @@ def test_claude_without_listing_keeps_existing_state(monkeypatch):
 def test_failed_codex_marketplace_upgrade_restores_verified_source(monkeypatch, tmp_path):
     """CLIが直接更新するmarketplace実体も、失敗前の検証済み版へ戻す。"""
     monkeypatch.setattr(guidance.dotfiles_mode, "is_minimal", lambda: False)
-    monkeypatch.setattr(guidance.common, "resolve_executable", Path)
+    monkeypatch.setattr(guidance.common, "resolve_executable", lambda name, **_kwargs: Path(name))
     root = tmp_path / ".codex/.tmp/marketplaces/googlechrome"
     root.mkdir(parents=True)
     marker = root / "verified"
@@ -94,7 +94,7 @@ def test_backup_cleanup_does_not_treat_all_access_denials_as_readonly(monkeypatc
         skill.parent.mkdir(parents=True)
         skill.write_text("verified")
     monkeypatch.setattr(guidance.dotfiles_mode, "is_minimal", lambda: False)
-    monkeypatch.setattr(guidance.common, "resolve_executable", Path)
+    monkeypatch.setattr(guidance.common, "resolve_executable", lambda name, **_kwargs: Path(name))
 
     def execute(args, **_kwargs):
         output = json.dumps(
@@ -141,7 +141,7 @@ def test_partial_claude_update_restores_registered_old_version(monkeypatch, tmp_
     別pluginの新しい値は保つ。
     """
     monkeypatch.setattr(guidance.dotfiles_mode, "is_minimal", lambda: False)
-    monkeypatch.setattr(guidance.common, "resolve_executable", Path)
+    monkeypatch.setattr(guidance.common, "resolve_executable", lambda name, **_kwargs: Path(name))
     home = tmp_path / ".claude"
     old = home / "plugins/cache/googlechrome/modern-web-guidance/1.0.0"
     for name in ("modern-web-guidance", "chrome-extensions"):
@@ -218,7 +218,7 @@ def test_agy_stages_only_selected_skill(monkeypatch, tmp_path):
 @pytest.mark.parametrize(("advertised", "updated"), [("1.0.0", False), ("1.1.0", True)])
 def test_claude_plugin_update_runs_only_for_new_version(monkeypatch, tmp_path, advertised, updated):
     monkeypatch.setattr(guidance.dotfiles_mode, "is_minimal", lambda: False)
-    monkeypatch.setattr(guidance.common, "resolve_executable", Path)
+    monkeypatch.setattr(guidance.common, "resolve_executable", lambda name, **_kwargs: Path(name))
     location = tmp_path / "marketplace"
     (location / ".claude-plugin").mkdir(parents=True)
     (location / ".claude-plugin/marketplace.json").write_text(

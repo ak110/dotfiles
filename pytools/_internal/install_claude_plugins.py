@@ -464,7 +464,7 @@ def _read_installed_plugins_from_file() -> list[dict[str, object]] | None:
 
 def _prerequisites_ok() -> bool:
     """前提条件 (claude と uv の両方が PATH にあるか) を確認する。"""
-    if common.resolve_executable("claude", preferred_directories=(Path.home() / ".local" / "bin",)) is None:
+    if claude_common.resolve_claude() is None:
         logger.info(
             log_format.format_status(
                 "plugins",

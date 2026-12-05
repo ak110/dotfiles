@@ -28,6 +28,11 @@ CLAUDE_TIMEOUT = 30
 PLUGIN_OPERATION_TIMEOUT = 300
 
 
+def resolve_claude() -> Path | None:
+    """post-applyが操作する`claude`を返す。公式導入先の`~/.local/bin`をPATHより優先する。  pyfltr: allow-comment"""
+    return common.resolve_executable("claude", preferred_directories=(Path.home() / ".local" / "bin",))
+
+
 def run_claude(
     args: list[str],
     *,
@@ -42,7 +47,7 @@ def run_claude(
     原因追跡のため、実行コマンドと戻り値を永続ログに残す。ユーザーの判断には使わないため、
     post-applyの画面へは出力しない。
     """
-    claude = common.resolve_executable("claude", preferred_directories=(Path.home() / ".local" / "bin",))
+    claude = resolve_claude()
     if claude is None:
         logger.warning(
             log_format.format_status(
