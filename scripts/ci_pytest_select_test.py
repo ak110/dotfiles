@@ -6,6 +6,7 @@ import sys
 
 import pytest
 import yaml
+from agent_toolkit._testing import impact_boundary
 from agent_toolkit._testing.git_repository import init_repository, run_git
 
 pytest.importorskip("testscope")
@@ -206,7 +207,7 @@ def test_selects_only_tests_that_ran_the_changed_code(recorded: pathlib.Path) ->
 
 @pytest.mark.timeout(60)
 def test_records_only_tests_that_start_untraced_children(recorded: pathlib.Path) -> None:
-    boundary = json.loads((recorded / ".testscope" / "boundary.json").read_text(encoding="utf-8"))
+    boundary = sorted(impact_boundary.load(recorded) or ())
 
     assert boundary == ["patched_test.py::test_patched_which", "spawn_test.py::test_child"]
 
@@ -315,6 +316,14 @@ def test_missing_record_requests_a_full_run(recorded: pathlib.Path, record: str)
     assert _select(recorded)[:2] == (3, [])
 
 
+@pytest.mark.timeout(60)
+def test_boundary_of_another_record_version_requests_a_full_run(recorded: pathlib.Path) -> None:
+    """子孫をたどらない旧方式の境界の記録（試験の配列）が復元されたら、全件の記録に戻す。  pyfltr: allow-comment"""
+    (recorded / ".testscope" / "boundary.json").write_text(json.dumps(["spawn_test.py::test_child"]), encoding="utf-8")
+
+    assert _select(recorded)[:2] == (3, [])
+
+
 def _run_ci_step(root: pathlib.Path, tmp_path: pathlib.Path, job: str, shard: str) -> subprocess.CompletedProcess[str]:
     jobs = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
     step = next(step for step in jobs[job]["steps"] if step.get("id") == "pytest")
@@ -371,7 +380,7 @@ def test_records_children_whose_measurement_is_not_confirmed(tmp_path: pathlib.P
     root = _repository_with_unconfirmed_children(tmp_path / "repo")
     _record(root)
 
-    boundary = set(json.loads((root / ".testscope" / "boundary.json").read_text(encoding="utf-8")))
+    boundary = impact_boundary.load(root) or set()
 
     assert set(_UNCONFIRMED_NODES) <= boundary
     assert not {"traced_test.py::test_inherited_child", "traced_test.py::test_inherited_grandchild"} & boundary

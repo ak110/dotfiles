@@ -24,13 +24,18 @@ from agent_toolkit._testing import impact_launches
 
 BOUNDARY_FILE = pathlib.Path(".testscope") / "boundary.json"
 MODES_FILE = pathlib.Path(".testscope") / "modes.json"
+# 境界の記録方式の版。版の違う記録（子孫をたどらない旧方式など）は読まず、選定を全件の記録に戻す。  pyfltr: allow-comment
+BOUNDARY_VERSION = 2
 
 
 def load(root: pathlib.Path) -> set[str] | None:
     try:
-        nodes = json.loads((root / BOUNDARY_FILE).read_text(encoding="utf-8"))
+        record = json.loads((root / BOUNDARY_FILE).read_text(encoding="utf-8"))
     except OSError, ValueError:
         return None
+    if not isinstance(record, dict) or record.get("version") != BOUNDARY_VERSION:
+        return None
+    nodes = record.get("nodes")
     if not isinstance(nodes, list) or not all(isinstance(node, str) for node in nodes):
         return None
     return set(nodes)
@@ -64,7 +69,7 @@ class _BoundaryRecorder:
         self.config = config
         self.nodes: set[str] = set()
         self.launches: str | None = None
-        impact_launches.Tracker(lambda: self.launches)
+        self.tracker = impact_launches.Tracker(lambda: self.launches)
 
     @pytest.hookimpl(wrapper=True, trylast=True)
     def pytest_runtest_protocol(self, item: pytest.Item, nextitem: pytest.Item | None) -> object:
@@ -72,7 +77,7 @@ class _BoundaryRecorder:
         del nextitem
         out = os.environ.get("TESTSCOPE_OUT")
         saved = {key: os.environ.get(key) for key in (impact_launches.ENVIRON, "PYTHONPATH")}
-        self.launches = tempfile.mkdtemp(prefix="impact-launches-")
+        self.launches, self.tracker.failed = tempfile.mkdtemp(prefix="impact-launches-"), False
         os.environ[impact_launches.ENVIRON] = self.launches
         os.environ["PYTHONPATH"] = os.pathsep.join([impact_launches.BOOT, *filter(None, [saved["PYTHONPATH"]])])
         try:
@@ -84,7 +89,7 @@ class _BoundaryRecorder:
                     os.environ.pop(key, None)
                 else:
                     os.environ[key] = value
-            if not _descendants_recorded(launches, _recorded_pids(out)):
+            if self.tracker.failed or not _descendants_recorded(launches, _recorded_pids(out)):
                 self.nodes.add(item.nodeid)
             shutil.rmtree(launches, ignore_errors=True)
 
@@ -100,7 +105,8 @@ class _BoundaryRecorder:
         for part in sorted(directory.glob("boundary-*.json")):
             nodes.update(json.loads(part.read_text(encoding="utf-8")))
             part.unlink()
-        (root / BOUNDARY_FILE).write_text(json.dumps(sorted(nodes)), encoding="utf-8")
+        record = {"version": BOUNDARY_VERSION, "nodes": sorted(nodes)}
+        (root / BOUNDARY_FILE).write_text(json.dumps(record), encoding="utf-8")
         modes = git_modes(root)
         if modes is not None:
             (root / MODES_FILE).write_text(json.dumps(modes, sort_keys=True), encoding="utf-8")

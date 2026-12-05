@@ -102,6 +102,8 @@ class Tracker:
 
     def __init__(self, directory: collections.abc.Callable[[], str | None]) -> None:
         self.directory = directory
+        # 起動記録へ書けなかった起動がある。pytestは試験ごとに戻し、立っていれば試験を境界に入れる。  pyfltr: allow-comment
+        self.failed = False
         # 監査で`python`と判定した子のPIDを、同じthreadの_execute_childが返した後に得る。  pyfltr: allow-comment
         self.launch = threading.local()
         sys.addaudithook(self._audit)
@@ -129,7 +131,7 @@ class Tracker:
             with open(os.path.join(directory, str(os.getpid())), "a", encoding="utf-8") as stream:
                 stream.write(line + "\n")
         except OSError:
-            pass
+            self.failed = True
 
     def _audit(self, event: str, args: tuple[object, ...]) -> None:
         if event == "subprocess.Popen":
