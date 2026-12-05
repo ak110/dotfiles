@@ -205,10 +205,7 @@ def test_other_push_failures_send_no_second_push(
         hook = remote / "hooks" / "pre-receive"
         diagnostic = f"! [remote rejected] main -> main ({_OLD_VALUE})"
         hook.write_text(
-            "#!/bin/sh\n"
-            f'echo push >> "{record.as_posix()}"\n'
-            f'echo "{diagnostic}" >&2\n'
-            "exit 1\n",
+            f'#!/bin/sh\necho push >> "{record.as_posix()}"\necho "{diagnostic}" >&2\nexit 1\n',
             encoding="utf-8",
         )
         hook.chmod(0o755)
