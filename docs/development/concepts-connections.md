@@ -26,9 +26,7 @@
   週次上限は2026年12月1日のユーザー要望で製品別の`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`（既定`0`、数値のUSDか`unlimited`）に分け、それぞれの製品の使用額だけと比べる。
   全環境で初期値のままだったため、旧キー`payg_weekly_budget_usd`からの移行処理は持たない（同日のユーザーの発話）。
   Codexは2026年12月1日にユーザーが選んだ方針に従い、クレジットの接続は使わず、委譲先・統括とも`subscription[,payg]`とする。
-  Claudeの`cli_model`（`atk wi process-loop`の統括CLI）はサブスクリプションを優先し、次の作業の区切りまでに枠が尽きる見込みか、既に上限に達した場合に予算内の`payg`を優先する（2026年12月4日、ユーザー発話）。
-  Codexの同CLIは、週の従量課金予算が無制限か半分以上残る場合、またはサブスクリプションの週間枠の使用率が90%以上の場合に、許可された`payg`を優先する。
-  `cli_model`以外の全工程（委譲先と`orchestrate_model`）では、どのモデル候補もサブスクリプション（Claude委譲先は`credits`と`subscription`、agyは自身の認証）で起動できない時だけ、2巡目として予算内の`payg`を使う（2026年12月2日、ユーザー発話）。
+  委譲先と`orchestrate_model`の全工程では、どのモデル候補もサブスクリプション（Claude委譲先は`credits`と`subscription`、agyは自身の認証）で起動できない時だけ、2巡目として予算内の`payg`を使う（2026年12月2日、ユーザー発話）。
   実行中の委譲先が待たない利用上限で拒否された時も、他候補が1巡目で起動できる間は同じ会話のまま`payg`へ移らず引き継ぎを案内し、どの候補も起動できない時だけ`payg`へ移る（同日、ユーザー発話）。
   週次予算の使用額は、既存の`session_cost`と`model_pricing`を使って`payg`接続セッションの推定USDを月曜0:00 JST起点で合算する。
   委譲先の固定順は、失効する前払いのクレジットを先に使い、サブスクリプションを次に使う順とする。
@@ -59,20 +57,22 @@
   - Codexは不定期のリセットがあるので優先して使い、ユーザーのチャット用の取り置きだけ残す。
   - agyは5時間枠で週次枠を持たないため残さず使う。
   - Codexは実装では作り込みすぎ、レビューでは細かい指摘に偏る傾向があるため、実装とレビューの両方を同時に担わせることを避ける。
-- この方針に基づき、まずagyの5時間枠を使い切る方向で`execute`・`chores`・`chores_fast`の先頭にagyを置き、溢れた分をCodexへ、さらに溢れた分をClaudeへ回す。
-  `review`・`review_fast`はClaudeを先頭に置き、次にagy、最後にCodexを置く。
-  この配置を持つ`codex-balanced`を新しい初期値と同じにする（2026年12月2日、ユーザー発話）。
+- `codex-balanced`は統括の判断（`orchestrate`）と実装（`execute`）でClaudeを先頭に置き、`execute`はagy、Codexの順で続ける。
+  `review`・`review_fast`はCodex、Claude、agyの順、`chores`・`chores_fast`はCodex、agy、Claudeの順とする。
+  最近のCodexは手を抜く癖と作り込みすぎる癖があり、統括の判断と実装を任せられない一方、レビューと雑務は1回で終わり目的がはっきりしているためCodexに向く（2026年12月6日、ユーザー指示）。
+  この配置を持つ`codex-balanced`を初期値と同じにする。
+  2026年12月2日の初版は、agyの5時間枠を使い切る方向で`execute`・`chores`・`chores_fast`の先頭にagyを置き、`review`・`review_fast`の先頭をClaudeとしていた。
 - `execute_model`は3エンジンとも`medium`、軽い工程（`review_fast`・`chores_fast`）のagy候補は`gemini-4-hydrogen`を使う（同日、ユーザー発話）。
-- 画面で見るprocess-loopの統括（`cli_model`）はできるだけClaudeで動かす。
-  CodexのUIを避けたいことが、`cli_model`を`orchestrate_model`（process-loop以外の統括と`atk run-skill`）から分けた理由である（2026年11月28日、ユーザー回答）。
-  `cli_model`と`orchestrate_model`はagyを候補へ補わず、ClaudeとCodexの2エンジン順のまま扱う（2026年12月2日、ユーザー発話）。
+- `orchestrate_model`はagyを候補へ補わず、ClaudeとCodexの2エンジン順のまま扱う（2026年12月2日、ユーザー発話）。
+- process-loopの統括CLI用の設定`cli_model`は統括CLIの撤去で使う場所が無くなったため2026年12月6日のユーザー指示で撤去した。
+  設定ファイルに残った値は知らない設定キーとして無視する。
 - 他の4つのエンジン順（`codex-primary`・`codex-near-primary`・`claude-balanced`・`claude-primary`）は従来の先頭エンジンとClaude・Codexの相対順を保つ。
   これら4種では`execute`・`review`・`review_fast`・`chores`・`chores_fast`の3番目に`agy`を置く。
 - エンジン順（`atk config engine-order`）の適用は各`*_model`に定義されたモデル名とeffortを保ったまま、登録済みの候補の並び順だけを入れ替える。
   現在値に無いエンジンの候補は追加しない（2026年12月2日、ユーザーの発話）。
 - 利用上限後の再開は、起動形態ごとに扱う。
   解除待ちのagents_serverの委譲先と背景waitは保持する。
-  2026年11月23日時点では初期の候補を委譲でCodex先頭、統括でClaude Code先頭としていたが、2026年12月2日に上記3エンジン構成（`codex-balanced`）へ改めた。
+  2026年11月23日時点では初期の候補を委譲でCodex先頭、統括でClaude Code先頭としていたが、2026年12月2日に3エンジン構成（`codex-balanced`）へ改め、2026年12月6日に上記の配置へ改めた。
   初期の待機設定ではCodexの5時間枠の解除を待ち、週次枠などは使えるreset許可で消費しなければ次の候補へ進む。
   利用枠の観測値は候補順に影響させない。
 - 端末で`codex`を直接起動した対話画面は、利用上限の解除後に自動再開しない。

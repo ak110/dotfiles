@@ -264,7 +264,7 @@ def validate_start_inputs(mode: str, **inputs: Any) -> None:
         details.append(f"mode={mode}が受理しない入力が指定されています: {', '.join(unexpected)}")
     next_action = f"入力を直して`start`を再発行する。最小の呼び出し例: {START_MODE_EXAMPLES[mode]}"
     if mode == "delegate" and "model_type" in missing:
-        phases = "・".join(f"`{phase}`" for phase in _atk_config.MODEL_TYPES if phase != "cli")
+        phases = "・".join(f"`{phase}`" for phase in _atk_config.MODEL_TYPES)
         next_action += f"工程名: {phases}。自由本文の実装・修正には`execute`を使う。"
     raise ActionableError(
         f"{'; '.join(details)}; mode={mode}の必須入力: {', '.join(required)}。委譲先は起動していない。",

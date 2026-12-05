@@ -161,7 +161,7 @@ async def check_model_override(
             phase is None
             or phase not in _atk_config.MODEL_TYPES
             or (known_phase is not None and phase != known_phase)
-            or (known_phase is None and phase in {"cli", "write"})
+            or (known_phase is None and phase == "write")
             or not await manager.has_weekly_limit_for_all(phase, launch_kind, launch)
         ):
             raise ActionableError(

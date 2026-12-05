@@ -15,8 +15,7 @@
 | `chores_fast` | 定型走査、軽微な作業、コマンド実行 |
 | `review` | 実行レビュー、ユーザビリティレビュー、投入前レビュー（画像・画面の品質レビューを含む） |
 | `review_fast` | 小規模レビュー |
-| `orchestrate` | 最上位の統括（process-loopの統括CLIを除く）と`atk run-skill` |
-| `cli` | `atk wi process-loop`の統括CLIセッション専用 |
+| `orchestrate` | 最上位の統括と`atk run-skill` |
 | `write` | 手順3の日本語文面の書き直しと、ユーザーが指定した場合の文章起草 |
 
 1. 既存のCLI・API・標準コマンドで済まない部分（本スキルの「要否判定」）にだけ工程を当てる。

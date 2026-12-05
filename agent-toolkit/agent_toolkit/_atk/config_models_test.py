@@ -53,7 +53,6 @@ def test_unset_write_model_displays_and_resolves_default(tmp_path, capsys):
 
 def test_config_list_orders_stage_models_top_down_with_write_last(tmp_path, capsys):
     expected = [
-        "cli_model",
         "orchestrate_model",
         "execute_model",
         "review_model",
@@ -99,7 +98,7 @@ def test_public_model_round_trip_and_environment_precedence(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("name", ["codex-balanced", "codex-near-primary", "codex-primary", "claude-balanced", "claude-primary"])
-def test_engine_orders_save_exact_seven_stage_values_and_preserve_write(tmp_path, capsys, name):
+def test_engine_orders_save_exact_six_stage_values_and_preserve_write(tmp_path, capsys, name):
     expected = config_settings.engine_order_models(name)
     kept = {"write_model": "agy:gemini-4-argon/high", "codex_fast_mode": "true", "dotfiles_mode": "minimal"}
     _write_config(tmp_path, kept)
@@ -115,26 +114,25 @@ def test_engine_order_preserves_custom_model_names_and_efforts(tmp_path, capsys)
         tmp_path,
         {
             "execute_model": "codex:astra/xhigh,claude:opus/high",
-            "cli_model": "claude:sonnet/low,codex:sol/medium",
+            "orchestrate_model": "claude:sonnet/low,codex:sol/medium",
         },
     )
     assert _main(tmp_path, "config", "engine-order", "claude-primary") == 0
     capsys.readouterr()
     saved = _saved(tmp_path)
     assert saved["execute_model"] == "claude:opus/high,codex:astra/xhigh"
-    assert saved["cli_model"] == "claude:sonnet/low,codex:sol/medium"
-    assert _main(tmp_path, "config", "engine-order", "codex-balanced") == 0
-    capsys.readouterr()
-    saved = _saved(tmp_path)
-    assert saved["execute_model"] == "codex:astra/xhigh,claude:opus/high"
-    assert saved["cli_model"] == "claude:sonnet/low,codex:sol/medium"
-    assert "agy:" not in saved["orchestrate_model"]
-    assert "agy:" not in saved["cli_model"]
+    assert saved["orchestrate_model"] == "claude:sonnet/low,codex:sol/medium"
     assert _main(tmp_path, "config", "engine-order", "codex-primary") == 0
     capsys.readouterr()
     saved = _saved(tmp_path)
     assert saved["execute_model"] == "codex:astra/xhigh,claude:opus/high"
-    assert saved["cli_model"] == "codex:sol/medium,claude:sonnet/low"
+    assert saved["orchestrate_model"] == "codex:sol/medium,claude:sonnet/low"
+    assert _main(tmp_path, "config", "engine-order", "codex-balanced") == 0
+    capsys.readouterr()
+    saved = _saved(tmp_path)
+    assert saved["execute_model"] == "claude:opus/high,codex:astra/xhigh"
+    assert saved["orchestrate_model"] == "claude:sonnet/low,codex:sol/medium"
+    assert "agy:" not in saved["orchestrate_model"]
 
 
 @pytest.mark.parametrize("arguments", [[], ["show"]])
@@ -225,9 +223,9 @@ def test_execute_uses_medium_by_default_but_keeps_explicit_candidates(tmp_path, 
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", raising=False)
     parse = config_module.parse_unresolved_model_candidates
     assert parse("execute") == [
+        ("claude", "opus[1m]", "medium"),
         ("agy", "gemini-4-neon", "medium"),
         ("codex", "sol", "medium"),
-        ("claude", "opus[1m]", "medium"),
     ]
     assert parse("codex:sol/low") == [("codex", "sol", "low")]
     _write_config(tmp_path, {"execute_model": "codex:sol/high"})
@@ -269,7 +267,7 @@ def test_show_and_guidance_preserve_engineering_key_order(tmp_path, capsys):
     assert _main(tmp_path, "config", "show") == 0
     output = capsys.readouterr().out
     keys = [line.partition(" ")[0] for line in output.splitlines()]
-    assert keys[:12] == ["config_dir", "state_dir", "data_dir", "private_notes", *_DEFAULTS]
+    assert keys[: 4 + len(_DEFAULTS)] == ["config_dir", "state_dir", "data_dir", "private_notes", *_DEFAULTS]
     assert not _config_file(tmp_path).exists()
     assert _main(tmp_path, "config", "set", "missing-key", "x") == 2
     error = capsys.readouterr().err

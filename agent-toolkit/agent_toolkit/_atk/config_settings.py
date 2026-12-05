@@ -27,18 +27,17 @@ lazy from agent_toolkit._atk import config_repositories
 
 CONFIG_FILENAME = "config.json"
 
-MODEL_TYPES = ("cli", "orchestrate", "execute", "review", "review_fast", "chores", "chores_fast", "write")
+MODEL_TYPES = ("orchestrate", "execute", "review", "review_fast", "chores", "chores_fast", "write")
 
 """工程ごとに直接解決するモデル候補列の種別。"""
 
 MODEL_DEFAULTS = {
-    "cli_model": "claude:opus[1m]/medium,codex:sol/high",
-    "orchestrate_model": "codex:sol/high,claude:opus[1m]/medium",
-    "execute_model": "agy:gemini-4-neon/medium,codex:sol/medium,claude:opus[1m]/medium",
-    "review_model": "claude:sonnet[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium",
-    "review_fast_model": "claude:haiku/medium,agy:gemini-4-hydrogen/medium,codex:luna/medium",
-    "chores_model": "agy:gemini-4-neon/medium,codex:sol/medium,claude:sonnet[1m]/low",
-    "chores_fast_model": "agy:gemini-4-hydrogen/medium,codex:luna/medium,claude:haiku/low",
+    "orchestrate_model": "claude:opus[1m]/medium,codex:sol/high",
+    "execute_model": "claude:opus[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium",
+    "review_model": "codex:sol/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium",
+    "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium",
+    "chores_model": "codex:sol/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low",
+    "chores_fast_model": "codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low",
     "write_model": "agy:gemini-4-neon/medium",
 }
 
@@ -46,16 +45,14 @@ ENGINE_ORDER_KEYS = tuple(key for key in MODEL_DEFAULTS if key != "write_model")
 
 ENGINE_ORDERS: dict[str, dict[str, tuple[str, ...]]] = {
     "codex-balanced": {
-        "cli_model": ("claude", "codex"),
-        "orchestrate_model": ("codex", "claude"),
-        "execute_model": ("agy", "codex", "claude"),
-        "review_model": ("claude", "agy", "codex"),
-        "review_fast_model": ("claude", "agy", "codex"),
-        "chores_model": ("agy", "codex", "claude"),
-        "chores_fast_model": ("agy", "codex", "claude"),
+        "orchestrate_model": ("claude", "codex"),
+        "execute_model": ("claude", "agy", "codex"),
+        "review_model": ("codex", "claude", "agy"),
+        "review_fast_model": ("codex", "claude", "agy"),
+        "chores_model": ("codex", "agy", "claude"),
+        "chores_fast_model": ("codex", "agy", "claude"),
     },
     "codex-near-primary": {
-        "cli_model": ("claude", "codex"),
         "orchestrate_model": ("codex", "claude"),
         "execute_model": ("codex", "claude", "agy"),
         "review_model": ("codex", "claude", "agy"),
@@ -64,7 +61,6 @@ ENGINE_ORDERS: dict[str, dict[str, tuple[str, ...]]] = {
         "chores_fast_model": ("codex", "claude", "agy"),
     },
     "codex-primary": {
-        "cli_model": ("codex", "claude"),
         "orchestrate_model": ("codex", "claude"),
         "execute_model": ("codex", "claude", "agy"),
         "review_model": ("codex", "claude", "agy"),
@@ -73,7 +69,6 @@ ENGINE_ORDERS: dict[str, dict[str, tuple[str, ...]]] = {
         "chores_fast_model": ("codex", "claude", "agy"),
     },
     "claude-balanced": {
-        "cli_model": ("claude", "codex"),
         "orchestrate_model": ("claude", "codex"),
         "execute_model": ("claude", "codex", "agy"),
         "review_model": ("codex", "claude", "agy"),
@@ -82,7 +77,6 @@ ENGINE_ORDERS: dict[str, dict[str, tuple[str, ...]]] = {
         "chores_fast_model": ("claude", "codex", "agy"),
     },
     "claude-primary": {
-        "cli_model": ("claude", "codex"),
         "orchestrate_model": ("claude", "codex"),
         "execute_model": ("claude", "codex", "agy"),
         "review_model": ("claude", "codex", "agy"),
@@ -428,8 +422,7 @@ _SETTING_DESCRIPTIONS = {
     "review_fast_model": "一括置換後レビューを担当するモデル候補",
     "chores_model": "補助作業を担当するモデル候補",
     "chores_fast_model": "軽量な補助作業を担当するモデル候補",
-    "orchestrate_model": "process-loop以外の統括とrun-skillを担当するモデル候補",
-    "cli_model": "process-loopの統括CLIを担当するモデル候補",
+    "orchestrate_model": "統括とrun-skillを担当するモデル候補",
     "write_model": "文書執筆を担当するモデル候補",
     "codex_fast_mode": "Codexの高速モード（autoは契約と提供期間で判定）",
     "claude_auto_reset": "Claudeのリセット権を手動で使う目安をatk config usageで示す",
@@ -466,7 +459,7 @@ def setting_format(key: str) -> str:
         return ", ".join(SETTING_CHOICES[key])
     if key in MODEL_DEFAULTS:
         standard = "<claude|codex|agy>:<model>[/<effort>]"
-        opencode = "" if key in {"orchestrate_model", "cli_model"} else " または opencode:<provider>/<model>[@<effort>]"
+        opencode = "" if key == "orchestrate_model" else " または opencode:<provider>/<model>[@<effort>]"
         return f"{standard}{opencode}。候補はASCIIカンマ区切り。effortを省略するとmedium"
     if key in PAYG_BUDGET_KEYS:
         return "0以上の数値（USD。0で従量課金禁止）、またはunlimited"
@@ -535,9 +528,7 @@ def validate_mutable_setting(key: str, value: str) -> None:
         parse_progress_report_argv(value)
     elif key in MODEL_DEFAULTS:
         validate_stage_model_candidates(value)
-        if key in {"orchestrate_model", "cli_model"} and any(
-            candidate.startswith("opencode:") for candidate in value.split(",")
-        ):
+        if key == "orchestrate_model" and any(candidate.startswith("opencode:") for candidate in value.split(",")):
             raise ValueError(f"受理可能書式: {key}はclaude、codex、agyの候補だけをASCIIカンマ区切りで指定する")
     else:
         validate_stage_model_candidates(value)

@@ -193,7 +193,6 @@ async def test_stage_models_are_listed_top_down_before_model_options(screen_harn
     models = page.locator("#settings-group-models")
     await playwright.async_api.expect(models.locator('[data-setting="write_model"]')).to_be_visible()
     assert await models.locator("[data-setting]").evaluate_all("rows => rows.map(row => row.dataset.setting)") == [
-        "cli_model",
         "orchestrate_model",
         "execute_model",
         "review_model",
