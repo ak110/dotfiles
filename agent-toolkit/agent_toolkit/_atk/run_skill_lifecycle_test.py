@@ -470,6 +470,7 @@ def test_unreclaimed_timeout_is_failure_and_resume_reclaims_same_descendant(
         return process_tree.TreeStopResult([root, grandchild], [grandchild], [])
 
     monkeypatch.setattr(process_tree, "stop_tree_by_pid", leave_grandchild)
+    monkeypatch.setattr(run_skill, "OUTPUT_DRAIN_SECONDS", 0.2)
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "--timeout", "3", "my-skill"], capsys)
     monkeypatch.setattr(process_tree, "stop_tree_by_pid", real_stop)
     grandchild = psutil.Process(int(pid_file.read_text(encoding="utf-8")))
