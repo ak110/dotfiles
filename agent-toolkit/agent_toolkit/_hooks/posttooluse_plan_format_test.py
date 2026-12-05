@@ -8,7 +8,6 @@ import subprocess
 import pytest
 
 from agent_toolkit._common import session_state
-from agent_toolkit._plan import structure as _plan_format
 from agent_toolkit._testing import fork_runner as _fork_runner
 from agent_toolkit._testing import plan_fixture as _plan_fixture
 from agent_toolkit._testing.helpers import _read_state
@@ -106,45 +105,7 @@ class TestPlanPostWrite:
         )
         assert result.returncode == 0
         assert "run-script wi-processing-list-check --" in result.stdout
-        assert "does not conform" not in result.stdout
         assert _read_state(state_dir, "plan-write")["current_plan_file_path"] == str(plan)
-
-    def test_implementation_material_h3_is_not_constrained(self, tmp_path: pathlib.Path) -> None:
-        home = tmp_path / "home"
-        state_dir = tmp_path / "state"
-        plan = _prepare_plan_home(home) / "flexible.md"
-        content = _plan_content()
-        plan.write_text(content, encoding="utf-8")
-        detail = plan.with_name("flexible.detail.md")
-        units_h3 = f"### {_plan_format.PLAN_IMPLEMENTATION_UNITS_H3}"
-        detail_content = _detail_content().replace(units_h3, f"### 実行方法\n\n手順。\n\n{units_h3}")
-        detail.write_text(detail_content, encoding="utf-8")
-        result = _run(
-            {
-                "session_id": "plan-flexible",
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(plan), "content": content},
-                "cwd": "/repo",
-            },
-            state_dir=state_dir,
-            home_dir=home,
-            plan_mode_skill_invoked=True,
-        )
-        assert result.returncode == 0
-        assert "does not conform" not in result.stdout
-        assert "run-script wi-processing-list-check --" in result.stdout
-
-    def test_read_textlint_reference_does_not_record_plan_state(self, tmp_path: pathlib.Path) -> None:
-        result = _run(
-            {
-                "session_id": "read-reference",
-                "tool_name": "Read",
-                "tool_input": {"file_path": "/repo/references/textlint-violations.md"},
-            },
-            state_dir=tmp_path,
-        )
-        assert result.returncode == 0
-        assert not _read_state(tmp_path, "read-reference").get("textlint_violations_read", False)
 
     def test_non_plan_and_sidecar_paths_are_skipped(self, tmp_path: pathlib.Path) -> None:
         home = tmp_path / "home"

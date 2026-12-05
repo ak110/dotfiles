@@ -92,58 +92,25 @@ class TestCurrentPlanFilePathTracking:
         state = _read_state(tmp_path, sid)
         assert state.get("current_plan_file_path") == str(plan_path)
 
-    def test_non_plan_file_write_does_not_record(self, tmp_path: pathlib.Path):
-        sid = "plan-path-non-plan"
-        _run(
-            {
-                "session_id": sid,
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(tmp_path / "a.py"), "content": "x"},
-            },
-            state_dir=tmp_path,
-        )
-        state = _read_state(tmp_path, sid)
-        assert "current_plan_file_path" not in state
-
-
-class TestDetailCurrentPlanPathTracking:
-    """詳細計画の編集が既存の現在計画パス契約を変えないことを検証する。"""
-
-    def test_detail_file_write_does_not_record_current_plan_file_path(self, tmp_path: pathlib.Path):
+    @pytest.mark.parametrize("name", ["a.py", "sample.detail.md", "sample.review.md"])
+    def test_non_main_plan_file_write_does_not_record(self, tmp_path: pathlib.Path, name: str):
         home = tmp_path / "home"
         plans_dir = home / ".claude" / "plans"
         plans_dir.mkdir(parents=True)
-        detail_path = plans_dir / "sample.detail.md"
-        sid = "plan-path-detail-write"
+        target = tmp_path / name if name == "a.py" else plans_dir / name
+        sid = "plan-path-non-plan"
         _run(
-            {
-                "session_id": sid,
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(detail_path), "content": "# x\n"},
-            },
+            {"session_id": sid, "tool_name": "Write", "tool_input": {"file_path": str(target), "content": "# x\n"}},
             state_dir=tmp_path,
             home_dir=home,
         )
-        state = _read_state(tmp_path, sid)
-        assert "current_plan_file_path" not in state
+        assert "current_plan_file_path" not in _read_state(tmp_path, sid)
 
 
-class TestEdgeCases:
-    def test_invalid_json_exits_zero(self, tmp_path: pathlib.Path):
-        result = _run("not json", state_dir=tmp_path)
-        assert result.returncode == 0
-
-    def test_missing_session_id(self, tmp_path: pathlib.Path):
-        result = _run({"tool_input": {"command": "pytest"}}, state_dir=tmp_path)
-        assert result.returncode == 0
-
-    def test_missing_command(self, tmp_path: pathlib.Path):
-        result = _run({"session_id": "x", "tool_input": {}}, state_dir=tmp_path)
-        assert result.returncode == 0
-
-    def test_silent_output(self, tmp_path: pathlib.Path):
-        result = _run({"session_id": "silent", "tool_input": {"command": "pytest"}}, state_dir=tmp_path)
-        assert result.stdout == ""
+@pytest.mark.parametrize("payload", ["not json", {"tool_input": {"command": "pytest"}}, {"session_id": "x", "tool_input": {}}])
+def test_malformed_input_exits_zero_silently(tmp_path: pathlib.Path, payload):
+    result = _run(payload, state_dir=tmp_path)
+    assert (result.returncode, result.stdout) == (0, "")
 
 
 class TestPlanFilePostWriteNotice:
@@ -203,85 +170,28 @@ class TestPlanFilePostWriteNotice:
 
         assert f"--work-dir {shlex.quote(str(work_dir))}" in message
 
-    def test_notice_on_removed_detail_file_write_is_skipped(self, tmp_path: pathlib.Path) -> None:
-        """廃止した`.detail.md`への書込みを現行計画として判定しない。"""
+    @pytest.mark.parametrize("case", ["detail", "plan-mode-not-invoked", "non-plan", "edit", "sidecar"])
+    def test_no_notice_unless_plan_file_written_in_plan_mode(self, tmp_path: pathlib.Path, case: str) -> None:
         plan_path = self._make_plan_path(tmp_path)
-        detail_path = plan_path.with_name("sample.detail.md")
-        sid = "post-write-notice-detail"
+        tool, target = "Write", plan_path
+        if case == "detail":
+            target = plan_path.with_name("sample.detail.md")
+        elif case == "non-plan":
+            target = tmp_path / "a.py"
+        elif case == "sidecar":
+            target = plan_path.with_name("sample.review.md")
+        elif case == "edit":
+            tool = "Edit"
+            plan_path.write_text("# t\n", encoding="utf-8")
+        tool_input = {
+            "file_path": str(target),
+            **({"old_string": "t", "new_string": "u"} if tool == "Edit" else {"content": "# x\n"}),
+        }
         result = _run(
-            {
-                "session_id": sid,
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(detail_path), "content": "# x\n"},
-            },
+            {"session_id": f"post-write-{case}", "tool_name": tool, "tool_input": tool_input},
             state_dir=tmp_path,
+            plan_mode_skill_invoked=case != "plan-mode-not-invoked",
             home_dir=plan_path.parents[2],
-            plan_mode_skill_invoked=True,
-        )
-        assert result.returncode == 0
-        assert result.stdout == ""
-
-    def test_notice_skipped_when_plan_mode_not_invoked(self, tmp_path: pathlib.Path) -> None:
-        plan_path = self._make_plan_path(tmp_path)
-        sid = "post-write-no-write-plan"
-        result = _run(
-            {
-                "session_id": sid,
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(plan_path), "content": "# x\n"},
-            },
-            state_dir=tmp_path,
-            home_dir=plan_path.parents[2],
-        )
-        assert result.returncode == 0
-        assert not result.stdout
-
-    def test_no_notice_on_non_plan_file_write(self, tmp_path: pathlib.Path) -> None:
-        sid = "post-write-non-plan"
-        result = _run(
-            {
-                "session_id": sid,
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(tmp_path / "a.py"), "content": "x"},
-            },
-            state_dir=tmp_path,
-            plan_mode_skill_invoked=True,
-        )
-        assert result.returncode == 0
-        assert not result.stdout
-
-    def test_no_notice_on_plan_file_edit(self, tmp_path: pathlib.Path) -> None:
-        plan_path = self._make_plan_path(tmp_path)
-        plan_path.write_text("# t\n", encoding="utf-8")
-        sid = "post-write-edit"
-        result = _run(
-            {
-                "session_id": sid,
-                "tool_name": "Edit",
-                "tool_input": {"file_path": str(plan_path), "old_string": "t", "new_string": "u"},
-            },
-            state_dir=tmp_path,
-            plan_mode_skill_invoked=True,
-            home_dir=plan_path.parents[2],
-        )
-        assert result.returncode == 0
-        assert not result.stdout
-
-    def test_no_notice_on_sidecar_file_write(self, tmp_path: pathlib.Path) -> None:
-        home = tmp_path / "home"
-        plans = home / ".claude" / "plans"
-        plans.mkdir(parents=True)
-        sidecar = plans / "sample.review.md"
-        sid = "post-write-sidecar"
-        result = _run(
-            {
-                "session_id": sid,
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(sidecar), "content": "# x\n"},
-            },
-            state_dir=tmp_path,
-            plan_mode_skill_invoked=True,
-            home_dir=home,
         )
         assert result.returncode == 0
         assert not result.stdout

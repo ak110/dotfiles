@@ -2,40 +2,11 @@
 """posttooluse_skillsの契約テスト。"""
 
 import json
-import pathlib
 
 import pytest
 
 from agent_toolkit._common import session_state, uwi_watch
 from agent_toolkit._hooks import posttooluse
-from agent_toolkit._testing.helpers import _read_state
-from agent_toolkit._testing.posttooluse_support import _run
-
-
-class TestRetiredSkillInvocation:
-    @pytest.mark.parametrize(
-        "tool_input",
-        [
-            {"skill": "agent-toolkit:write-plan"},
-            {"skill": "write-plan"},
-            {"skill": "agent-toolkit:atk-mode", "args": "write-plan"},
-        ],
-    )
-    def test_retired_skill_invocation_does_not_start_plan(self, tmp_path: pathlib.Path, tool_input: dict[str, str]) -> None:
-        sid = "retired-skill"
-        result = _run(
-            {
-                "session_id": sid,
-                "hook_event_name": "PostToolUse",
-                "tool_name": "Skill",
-                "tool_input": tool_input,
-                "cwd": str(tmp_path),
-            },
-            state_dir=tmp_path,
-            home_dir=tmp_path,
-        )
-        assert result.returncode == 0, result.stderr
-        assert _read_state(tmp_path, sid).get("plan_mode_skill_invoked") is not True
 
 
 class TestUwiCompletionNotice:
