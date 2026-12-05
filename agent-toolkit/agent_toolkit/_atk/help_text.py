@@ -394,7 +394,7 @@ HELP["atk wi show"]["description"] += (
     "  atk wi show <ファイル名> --pull\n"
     "   項目を特定するための一覧も`atk wi list --pull`で取得する。\n"
     "   同期しても項目が無いか更新前のままなら、送信側の保存が終わっていない可能性がある。\n"
-    "   次の確認時点を`agent-toolkit:delegate/references/delegation-wait-monitoring.md`「外部サービスの状態変化を待つ場合」で決める。\n"
+    "   次の確認時点を`agent-toolkit:delegate/references/delegation-waiting.md`「外部サービスの状態変化を待つ場合」で決める。\n"
     "   その時点で、特定済みなら`atk wi show <ファイル名> --pull`を、未特定なら同じ抽出条件の`atk wi list --pull`をやり直す。\n"
     "   同期の成功と更新内容の到達は分けて扱う。\n"
     "   通常の軽い参照、投入前の回答済みUWIとの整合確認、同期済みの候補の定期的な参照は、強制同期の対象から外す。\n"
