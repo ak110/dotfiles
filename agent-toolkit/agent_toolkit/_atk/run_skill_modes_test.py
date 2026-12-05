@@ -12,8 +12,7 @@ import pytest
 from agent_toolkit._atk import run_skill, run_skill_state, weekly_schedule
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._common import session_activity, session_review, skill_modes
-from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
-from agent_toolkit._testing.run_skill_support import _engine_env, _records, _run, _startup_input
+from agent_toolkit._testing.run_skill_support import _engine_env, _records, _run, _startup_input, set_orchestrate_environment
 
 __all__ = ["_engine_env"]
 

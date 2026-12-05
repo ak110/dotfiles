@@ -26,7 +26,6 @@ from agent_toolkit._testing.rules_context_support import _output
 @pytest.mark.parametrize("result", ["answer", "failed", "unselected", "delegated"])
 def test_compact_restores_answered_uwi_notice(tmp_path, monkeypatch, capsys, result):
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     if result == "delegated":
         monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")

@@ -14,11 +14,13 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Generator, Iterator
 from multiprocessing import resource_tracker
+from types import FrameType
 from typing import Any, cast
 
 import playwright.async_api
@@ -37,7 +39,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk.managed_temp import sweep
-from agent_toolkit._common import codex_models, payg_budget, plugin_environment, process_tree
+from agent_toolkit._common import codex_models, payg_budget, plugin_environment, process_scan, process_tree
 from agent_toolkit._common import wait_schedule as _wait_schedule
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._hooks import notice
@@ -108,8 +110,32 @@ def pytest_timeout_set_timer(item: pytest.Item, settings: Any) -> Generator[None
     del item
     result = yield
     if settings.method == "signal":
+        _report_awaited_tasks_on_timeout()
         cpu_accounting.defer_timeout_alarm_outside_gc()
     return result
+
+
+def _report_awaited_tasks_on_timeout() -> None:
+    """時間切れの時、主threadで動くイベントループの各タスクが待っている箇所を標準エラーへ出す。
+
+    pytest-timeoutのstack出力は、非同期の試験ではイベントループのselect待ちしか示さない。
+    試験の中で個別の短い期限を掛けずに、時間切れの報告から何を待っていたかを読めるようにする。
+
+    pyfltr: allow-comment
+    """
+    handler = signal.getsignal(signal.SIGALRM)
+    if not callable(handler):
+        return
+    original: Callable[[int, FrameType | None], Any] = handler
+
+    def reporting(signum: int, frame: FrameType | None) -> Any:
+        loop = asyncio._get_running_loop()  # pylint: disable=protected-access
+        if loop is not None:
+            for task in asyncio.all_tasks(loop):
+                sys.stderr.write(asyncio.format_call_graph(task))
+        return original(signum, frame)
+
+    signal.signal(signal.SIGALRM, reporting)
 
 
 def _tracker_state() -> tuple[int | None, float | None, bool]:
@@ -523,7 +549,7 @@ def pytest_configure(config: pytest.Config) -> None:
             if child not in previous_children and child.pid != tracker
         ]
         diagnostic_pids = [os.getpid(), *[child.pid for child in children]]
-        before = [process_tree.identity(pid) for pid in diagnostic_pids] if sys.platform == "win32" else []
+        before = [process_scan.identity(pid) for pid in diagnostic_pids] if sys.platform == "win32" else []
         if sys.platform == "win32":
             print(
                 f"pytest資源回収開始: at={datetime.datetime.now(datetime.UTC).isoformat()} "
@@ -552,7 +578,7 @@ def pytest_configure(config: pytest.Config) -> None:
                     error,
                     directory=directory,
                     before=before,
-                    after=[process_tree.identity(pid) for pid in diagnostic_pids],
+                    after=[process_scan.identity(pid) for pid in diagnostic_pids],
                 )
             raise
         if sys.platform == "win32":

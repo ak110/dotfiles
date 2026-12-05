@@ -77,6 +77,10 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                     "anyOf": [{"additionalProperties": {"type": "string"}, "type": "object"}, {"type": "null"}],
                     "default": None,
                 },
+                "delivery_id": {
+                    "anyOf": [{"maxLength": 200, "minLength": 1, "type": "string"}, {"type": "null"}],
+                    "default": None,
+                },
                 "extra_params": {
                     "anyOf": [{"additionalProperties": {"type": "string"}, "type": "object"}, {"type": "null"}],
                     "default": None,

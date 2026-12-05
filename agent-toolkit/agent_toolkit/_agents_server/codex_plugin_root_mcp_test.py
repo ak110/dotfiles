@@ -9,7 +9,6 @@ import pathlib
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
 from typing import Any
 
 import anyio
@@ -36,11 +35,9 @@ from agent_toolkit._testing.plugin_environment_support import prepare_plugin_env
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 
 
-def test_wait_mcp_processes_ignores_stale_alive(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_wait_mcp_processes_ignores_stale_alive(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """待機がaliveとして返したidentityも、判定時に終了済みなら残存として扱わない。"""
-    with late_descendant.held_process(tmp_path, env=host_environ()) as held:
+    with late_descendant.held_process(tmp_path) as held:
         process = psutil.Process(held.pid)
 
         def _stale_wait(processes: list[psutil.Process], timeout: float) -> tuple[list[psutil.Process], list[psutil.Process]]:
@@ -74,14 +71,13 @@ def _copy_plugin_distribution(plugin: pathlib.Path, destination: pathlib.Path) -
 async def test_discovery_does_not_retain_versioned_distribution(
     tmp_path: pathlib.Path,
     tmp_path_factory: pytest.TempPathFactory,
-    host_environ: Callable[[], dict[str, str]],
 ) -> None:
     plugin = pathlib.Path(__file__).resolve().parents[2]
     version = json.loads((plugin / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
     source = tmp_path / "distribution" / version
     for directory in (".claude-plugin", "agent_toolkit"):
         shutil.copytree(plugin / directory, source / directory, ignore=shutil.ignore_patterns("__pycache__", "*_test.py"))
-    environment = _real_mcp_environment(tmp_path, tmp_path_factory, host_environ)
+    environment = _real_mcp_environment(tmp_path, tmp_path_factory)
     parameters = StdioServerParameters(
         command=sys.executable,
         args=["-m", "agent_toolkit._agents_server.mcp_discovery"],
@@ -104,7 +100,6 @@ async def test_discovery_does_not_retain_versioned_distribution(
 async def test_stable_plugin_root_shared_across_processes(
     tmp_path: pathlib.Path,
     tmp_path_factory: pytest.TempPathFactory,
-    host_environ: Callable[[], dict[str, str]],
 ) -> None:
     plugin = pathlib.Path(__file__).resolve().parents[2]
     manifest = json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
@@ -113,7 +108,7 @@ async def test_stable_plugin_root_shared_across_processes(
     _copy_plugin_distribution(plugin, source)
     version_file = pathlib.Path("skills/atk-mode/SKILL.md")
     original = (source / version_file).read_bytes()
-    environment = _real_mcp_environment(tmp_path, tmp_path_factory, host_environ)
+    environment = _real_mcp_environment(tmp_path, tmp_path_factory)
     state_base = tmp_path / "runtime-state"
     uv = shutil.which("uv", path=environment["PATH"])
     assert uv is not None

@@ -68,7 +68,6 @@ def test_all_approve_returns_empty_object(monkeypatch: pytest.MonkeyPatch) -> No
 def bell_ready(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     _set_state_directory(monkeypatch, tmp_path)
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     _replace_checks(monkeypatch, dict.fromkeys(stop.CHECK_MODULE_NAMES, ("approve", "")))
 
 
@@ -104,14 +103,6 @@ def test_stop_bell_follows_final_output(monkeypatch, decision, body, expected) -
 def test_stop_bell_skips_non_claude_or_unusable_payload(monkeypatch, payload) -> None:
     monkeypatch.setattr(stop, "pending_async_status", lambda *_args, **_kwargs: pytest.fail("不要な背景判定"))
     assert "terminalSequence" not in stop.evaluate(payload)
-
-
-@pytest.mark.usefixtures("bell_ready")
-@pytest.mark.parametrize(("session_id", "rings"), [("bell-owner", False), ("bell-other", True)])
-def test_stop_bell_respects_process_loop_session_identity(monkeypatch, session_id, rings) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "bell-owner")
-    assert ("terminalSequence" in stop.evaluate(json.dumps({"session_id": session_id}))) is rings
 
 
 @pytest.mark.usefixtures("bell_ready")
@@ -181,8 +172,6 @@ def test_queued_notifications_warn_without_discarding_answer(
     delegated: bool,
 ) -> None:
     _set_state_directory(monkeypatch, tmp_path)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", raising=False)
     if delegated:
         monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     else:

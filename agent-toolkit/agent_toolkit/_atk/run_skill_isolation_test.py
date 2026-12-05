@@ -8,9 +8,8 @@ import pytest
 
 from agent_toolkit._atk import run_skill_isolation, run_skill_state
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
 from agent_toolkit._testing.run_skill_support import _engine_env as _engine_env
-from agent_toolkit._testing.run_skill_support import _Env, _log_files, _records, _run
+from agent_toolkit._testing.run_skill_support import _Env, _log_files, _records, _run, set_orchestrate_environment
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="明示隔離はLinuxのClaude起動が対象")
 

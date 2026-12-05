@@ -9,8 +9,14 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import config
 from agent_toolkit._atk.wi import listing, readiness, snapshot
+from agent_toolkit._common import session_state
 from agent_toolkit._testing import git_repository
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
+
+
+def _enter_process_wi(monkeypatch: pytest.MonkeyPatch, session: str) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+    assert session_state.update_state(session, session_state.set_process_wi_invoked)
 
 
 def test_current_progress_remains_available_without_initial_scope(tmp_path, monkeypatch):
@@ -187,9 +193,7 @@ def test_process_loop_baseline_finds_new_merge_work_item(tmp_path, monkeypatch, 
     git_repository.init_repository(notes)
     repository = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "snapshot-loop")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "snapshot-loop")
+    _enter_process_wi(monkeypatch, "snapshot-loop")
     before = "20261123-140000-001.md"
     new = "merge-lane.md"
     outside = "20261123-145959-002.md"
@@ -283,9 +287,7 @@ def test_process_loop_progress_reads_new_merge_work_item_from_upstream(tmp_path,
     git_repository.run_git(notes, "push", "-u", "origin", "main")
     repository = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "snapshot-remote")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "snapshot-remote")
+    _enter_process_wi(monkeypatch, "snapshot-remote")
     baseline = tmp_path / "snapshot.json"
     with pytest.raises(SystemExit) as invocation:
         atk.main(
@@ -328,9 +330,7 @@ def test_first_circuit_list_contract(tmp_path, monkeypatch, configured, explicit
     repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git", "main")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda: (repository,))
     session = "first-list-contract"
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session)
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+    _enter_process_wi(monkeypatch, session)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     expected = set()
     for branch, number in (("main", "001"), ("other", "002")):
@@ -367,9 +367,7 @@ def test_failed_first_circuit_list_does_not_replace_the_initial_set(tmp_path, mo
     repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git", "main")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda: (repository,))
     session = "first-list-failure"
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session)
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+    _enter_process_wi(monkeypatch, session)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     _write_awi_file(notes, "20261124-085015-001.md", target_repo=repo)
     lock_name = "wi-circuit-start.lock"
@@ -495,9 +493,7 @@ def test_parallel_target_lists_share_the_first_circuit_snapshot(tmp_path, monkey
     git_repository.init_repository(notes, initial_branch="main")
     monkeypatch.chdir(notes)
     session = "parallel-circuit"
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session)
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+    _enter_process_wi(monkeypatch, session)
     for name in ("foo", "bar"):
         repository = tmp_path / name
         git_repository.init_repository(repository, initial_branch="main")

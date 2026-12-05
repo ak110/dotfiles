@@ -108,7 +108,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         default=None,
         help=(
             "スキルへ渡す任意の文字列。先頭語がprocess-wiのsingle-lane/all-repos、"
-            f"process-loopのinspect/{'/'.join(skill_modes.PROCESS_LOOP_JUDGMENTS)}、review-sessionのbatch/"
+            f"process-loopの{'/'.join(skill_modes.PROCESS_LOOP_JUDGMENTS)}、review-sessionのbatch/"
             f"{'/'.join(weekly_work.DEFINITIONS)}に"
             "完全一致する時はモードに使い、残りを自由記述として保持する。"
         ),
@@ -357,7 +357,9 @@ def _dispatch_with_log(
                 next_action="報告先repoと実行cwdを確認して再実行する",
             )
         repo_root = repo_root.resolve()
-        args.target_repo = resolve_repo_id_or_raise(args.target_repo)
+        if skill_modes.process_loop_judgment(args.skill, args.args) is None:
+            # 判断は報告先を持たない。読む対象のパスのまま渡す（originの無いprivate-notesもある）。  # pyfltr: allow-comment
+            args.target_repo = resolve_repo_id_or_raise(args.target_repo)
     else:
         repo_root = _resolve_repo_root(resolve_local_worktree(args.target_repo))
     # 再開と`atk wi submit`の`launch`（同名のスキルが無い作業名）は確かめない。  # pyfltr: allow-comment
@@ -606,10 +608,7 @@ def _wait_session(
         if _orchestrator.is_normal_session_exit(orchestrator, returncode):
             if judgment_id is not None:
                 return _check_judgment_result(judgment_id, run_id=run_id, log=log, log_path=log_path)
-            if (
-                scope in (session_review.BATCH_SCOPE, skill_modes.PROCESS_LOOP_INSPECT_SCOPE)
-                or scope in weekly_work.REQUIRED_RESULT_SCOPES
-            ):
+            if scope == session_review.BATCH_SCOPE or scope in weekly_work.REQUIRED_RESULT_SCOPES:
                 return 0
             try:
                 notes = _private_notes.default_private_notes()

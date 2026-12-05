@@ -3,7 +3,6 @@ import contextlib
 import dataclasses
 import datetime
 import json
-import os
 import pathlib
 import re
 import shutil
@@ -58,6 +57,8 @@ from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as _git_command
+
+_DISPLAY_REASONS = {"dependency-unmet-internal": "blocked", "dependency-unmet-external": "blocked"}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -241,7 +242,11 @@ def print_entries(
                 if state_readiness == "blocked" and (entry_type != WI_TYPE_UWI or answered)
                 else None
             )
-            reason_suffix = f" blocked_reason={reason}" if reason is not None and reason != "frontmatter-broken" else ""
+            reason_suffix = (
+                f" blocked_reason={_DISPLAY_REASONS.get(reason, reason)}"
+                if reason is not None and reason != "frontmatter-broken"
+                else ""
+            )
             branch = _wi_branches.effective(text, target_repo, branch_settings or {})
             if branch is not None:
                 reason_suffix = f" target_branch={branch}{reason_suffix}"
@@ -489,7 +494,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     repositories = _config.resolve_configured_repositories() if configured else None
 
     def configured_start() -> tuple[list[tuple[str, str | None]], frozenset[_wi_snapshot.Identifier]]:
-        if not configured and os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") != "1":
+        if not configured:
             values = args.target_repo if isinstance(args.target_repo, list) else [args.target_repo] if args.target_repo else []
             repos = tuple(dict.fromkeys(resolve_repo_id(repo) for repo in values))
             branch = _wi_branches.requested_filter(args, repos, _wi_branches.registry())

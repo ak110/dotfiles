@@ -21,11 +21,6 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
         cleanup_paths.RemovedPath(Path("skills/refine-prompt"), datetime.date(2026, 9, 29)),
         cleanup_paths.RemovedPath(Path("skills/export-session"), datetime.date(2026, 9, 29)),
         cleanup_paths.RemovedPath(Path("skills/session-review-dotfiles"), datetime.date(2026, 8, 7)),
-        cleanup_paths.RemovedPath(Path("skills/feedback-add"), datetime.date(2026, 6, 16)),
-        cleanup_paths.RemovedPath(Path("skills/process-feedback"), datetime.date(2026, 6, 16)),
-        # 現在は atk wi process-loop CLI が常駐ループを担うため、
-        # 旧 process-feedbacks-loop スキルの配布先ディレクトリを削除する。
-        cleanup_paths.RemovedPath(Path("skills/process-feedbacks-loop"), datetime.date(2026, 7, 5)),
         cleanup_paths.RemovedPath(Path("skills/add-feedback"), datetime.date(2026, 7, 8)),
         cleanup_paths.RemovedPath(Path("skills/process-feedbacks"), datetime.date(2026, 7, 8)),
         cleanup_paths.RemovedPath(Path("skills/sync-cross-project"), datetime.date(2026, 9, 13)),
@@ -61,8 +56,6 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
         cleanup_paths.RemovedPath(Path("skills/refine-prompt"), datetime.date(2026, 9, 29)),
         cleanup_paths.RemovedPath(Path("skills/export-session"), datetime.date(2026, 9, 29)),
         cleanup_paths.RemovedPath(Path("skills/session-review-dotfiles"), datetime.date(2026, 8, 7)),
-        cleanup_paths.RemovedPath(Path("skills/feedback-add"), datetime.date(2026, 6, 16)),
-        cleanup_paths.RemovedPath(Path("skills/process-feedback"), datetime.date(2026, 6, 16)),
         cleanup_paths.RemovedPath(Path("skills/sync-cross-project"), datetime.date(2026, 9, 13)),
         cleanup_paths.RemovedPath(Path("skills/ak110-projects-operations"), datetime.date(2026, 11, 1)),
         # 常時規範の配布の廃止に伴い、post-applyの同期が所有していたCodex向けの配布先を削除する。
@@ -71,9 +64,6 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
         cleanup_paths.RemovedPath(Path("agent-toolkit"), datetime.date(2026, 11, 20), empty_dir_only=True),
     ],
     Path.home() / ".config": [
-        # pyfltr v3.14.1で口語表現チェッカーが内蔵化されたため
-        # dotfiles配布のカスタムコマンド定義（旧`config.toml`）を配布先から除去する。
-        cleanup_paths.RemovedPath(Path("pyfltr/config.toml"), datetime.date(2026, 7, 1)),
         cleanup_paths.RemovedPath(Path("pytools/claude-plans-viewer.toml"), datetime.date(2026, 9, 2)),
         # 廃止した工程が配置したフラグファイル。いずれも廃止時に削除登録がなく残存していた。
         # feedback-inbox.enabled は setup_feedback_inbox（d08f8d5b で廃止）、

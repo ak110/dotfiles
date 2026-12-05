@@ -18,7 +18,7 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._agents_server import codex, codex_clients, mcp_tools, state
+from agent_toolkit._agents_server import codex, codex_clients, mcp_tools, state, state_publication
 from agent_toolkit._agents_server.session_errors import KILL_NOT_DELIVERED_NEXT_ACTION, ActionableTimeoutError
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import codex_memory_app_server as harness
@@ -48,11 +48,11 @@ def _stopped_when_published(clients: list[harness.MemoryAppServer]) -> Generator
         [client] = [client for client in clients if client.thread_id == session.session_id]
         stopped[session.session_id] = client.stopped
 
-    state.add_terminal_listener(record)
+    state_publication.add_terminal_listener(record)
     try:
         yield stopped
     finally:
-        state.remove_terminal_listener(record)
+        state_publication.remove_terminal_listener(record)
 
 
 async def _start_other(backend: codex.AppServerManager, monkeypatch: pytest.MonkeyPatch, cwd: Path) -> state.SessionState:

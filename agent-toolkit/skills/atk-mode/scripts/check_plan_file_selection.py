@@ -105,6 +105,18 @@ def _check_lane_selection(
         return [f"--added-wiへ統括に観測を移管したWIを指定できない: {invalid_added}"]
     if invalid_added := sorted(resumed.intersection(added_wi)):
         return [f"--added-wiへ既存の作業として再開するWIを指定できない: {invalid_added}"]
+    planned = {
+        name
+        for _label, text in plans
+        if (metadata := structure.parse_plan_metadata(text)[0]) is not None
+        for name, _summary in metadata.related_wi
+    }
+    if reclaimed := sorted(handed_off_here.intersection(planned | set(starting_wi))):
+        return [
+            f"公開後の観測を統括へ移したWIは新しい計画の対象にできない: {reclaimed}。"
+            "再実装が要るなら`atk run-script pick-wi-check`の`--reopen-wi`で元レーンへ戻してから同じ照合を再実行し、"
+            "観測だけなら計画から外す。選定原本を手で書き換えない"
+        ]
     prior_only = integrated | handed_off_here | resumed_with_plan
     if starting_wi:
         if outside := sorted(set(starting_wi) - set(expected)):

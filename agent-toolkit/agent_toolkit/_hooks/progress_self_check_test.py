@@ -16,10 +16,9 @@ from types import SimpleNamespace
 import pytest
 
 from agent_toolkit._agents_server import progress_evidence, progress_findings
-from agent_toolkit._atk import config, lane_cleanup, managed_temp
+from agent_toolkit._atk import lane_cleanup, managed_temp
 from agent_toolkit._atk.wi import listing
 from agent_toolkit._atk.wi.formatters import NewWorkItem
-from agent_toolkit._atk.wi.listing import ProgressWiSnapshot
 from agent_toolkit._common import session_state
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._hooks import notice as notice_module
@@ -175,6 +174,24 @@ def test_notice_waits_for_interval_and_fires_once() -> None:
     assert _entries(sid)["main"]["last_checked_at"] == 1000.0 + 2 * _INTERVAL
 
 
+def test_render_failure_releases_reservation_so_next_hook_can_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    sid = _session_id()
+    payload = {"session_id": sid}
+    _seed(sid, "main", started_at=1.0, last_notified_at=1.0)
+    due = 1.0 + _INTERVAL
+
+    def fail(*_args: object) -> str:
+        raise RuntimeError("描画失敗")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(progress_self_check, "_render_notice", fail)
+        with pytest.raises(RuntimeError, match="描画失敗"):
+            progress_self_check.claim_notice(payload, now=due)
+
+    assert _entries(sid)["main"] == {"started_at": 1.0, "last_notified_at": 1.0}
+    assert progress_self_check.claim_notice(payload, now=due + 1)
+
+
 @pytest.mark.parametrize("old_delivered", [True, False])
 def test_expired_progress_reservation_cannot_change_new_reservation(monkeypatch, old_delivered: bool) -> None:
     sid = _session_id()
@@ -215,32 +232,14 @@ def test_progress_recheck_distinguishes_transfer_receipt_wait_and_lost_evidence(
     scope = frozenset({target, "github.com/example/other"})
     session = _session_id()
     monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session)
-    registered = tuple(config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git") for repo in sorted(scope))
-    snapshot = ProgressWiSnapshot((), (), registered)
-    observed = []
-
-    def observe(*_args, **_kwargs):
-        observed.append(session)
-        return snapshot
-
-    monkeypatch.setattr("agent_toolkit._atk.wi.listing.progress_wi_snapshot", observe)
     monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
     monkeypatch.setattr(managed_temp, "find_session_temp", lambda sid: tmp_path if sid == session else None)
-    payload = {"session_id": session}
 
     def recheck(at: float = 1000.0) -> tuple[str, ...]:
         return progress_findings.transfers(tmp_path, assigned, scope, at)
 
     (first,) = recheck()
     assert f"{target} {wi}" in first and "未実行" in first
-    assert progress_self_check.claim_notice(payload, now=1000.0) is None
-    first_due = 1000.0 + _INTERVAL
-    notice = progress_self_check.claim_notice(payload, now=first_due)
-    assert notice and "[transfer]" in notice and wi in notice
-    assert progress_self_check.claim_notice(payload, now=first_due) is None
-    assert observed == [session]
 
     save({"再確認時刻": "1970-01-01T00:20:00Z", "待機理由": "旧担当が実行中"})
     (waiting,) = recheck()
@@ -253,9 +252,6 @@ def test_progress_recheck_distinguishes_transfer_receipt_wait_and_lost_evidence(
     assert "起動受付のみ・実受領未確認" in recheck(1200.0)[0]
     assigned.receipts.add((successor, target, wi))
     assert not recheck(1201.0)
-    next_notice = progress_self_check.claim_notice(payload, now=first_due + _INTERVAL)
-    assert next_notice and "[transfer]" not in next_notice
-    assert observed == [session, session]
     assigned.receipts.clear()
     assigned.live_sessions = None
     assert "根拠未確認" in recheck(1202.0)[0]
@@ -497,95 +493,8 @@ def test_two_wait_returns_notify_just_before_the_normal_due_time(monkeypatch: py
             assert entry["last_checked_at"] == clock["now"]
 
 
-@pytest.mark.parametrize("failed", [None, OSError, SystemExit])
-def test_process_loop_new_wis_reports_unconfirmed(monkeypatch, failed):
-    from agent_toolkit._atk.wi import listing  # pylint: disable=import-outside-toplevel
-
-    sid = _session_id()
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
-    if failed:
-
-        def unable(_sid, **_kwargs):
-            raise failed("取得不能")
-
-        monkeypatch.setattr(listing, "progress_wi_snapshot", unable)
-    notice = _due_notice(sid)
-    assert "新着WIは未確認" in notice
-    assert "処理可能な新着WI: 計0件" not in notice
-
-
-def test_new_wi_details_depend_on_delivered_confirmed_candidates(monkeypatch):
-    sid = str(uuid.uuid4())
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
-    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
-    clock = {"now": 10_000.0}
-    view = {"snapshot": ProgressWiSnapshot((), (), ())}
-    monkeypatch.setattr(progress_self_check.time, "time", lambda: clock["now"])
-    monkeypatch.setattr(progress_self_check, "_point_text", lambda *_args, **_kwargs: f"\n点検 {clock['now']}")
-    monkeypatch.setattr(listing, "progress_wi_snapshot", lambda *_args, **_kwargs: view["snapshot"])
-    first, second = (NewWorkItem(f"20261203-000000-00{i}.md", "process-loop", False) for i in (1, 2))
-
-    def sample(rows, *, partial=False):
-        view["snapshot"] = ProgressWiSnapshot(rows, (), (), unconfirmed={"new_wi": ("一部の取得に失敗",)} if partial else {})
-        body = _in_process("posttooluse", {**_POSTTOOLUSE_PAYLOAD, "session_id": sid})
-        clock["now"] += _INTERVAL
-        return body
-
-    def preview(body: str) -> str:
-        label = "処理可能な新着WI:"
-        line = next(line for line in body.splitlines() if label in line)
-        return line[line.index(label) :]
-
-    assert _OPENING not in sample(())
-    with monkeypatch.context() as pending:
-        pending.setattr(notice_module, "record_delivery", lambda _text: None)
-        assert first.filename in sample((first,))
-    sent = sample((first,))
-    assert first.filename in sent
-    assert_output_policy("wi_progress_first", preview(sent))
-    unchanged = sample((first,))
-    assert "処理可能な新着WI: 計1件。" in unchanged
-    assert first.filename not in unchanged and "--category new_wi" not in unchanged
-    assert_output_policy("wi_progress_repeat", preview(unchanged))
-    partial = sample((second,), partial=True)
-    assert "確認分1件" in partial and second.filename in partial
-    assert first.filename not in sample((first,))
-    replacement = sample((second,))
-    assert second.filename in replacement and first.filename not in replacement
-    assert "--category new_wi" in replacement
-    assert "新着WIは未確認" in sample(None)
-    assert second.filename not in sample((second,))
-    assert "処理可能な新着WI: 計0件。" in sample(())
-    assert second.filename in sample((second,))
-
-
-def test_process_loop_due_notice_reports_each_open_correction(monkeypatch, tmp_path):
-    sid = _session_id()
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
-    path = tmp_path / "work-contract.md"
-    monkeypatch.setattr(progress_self_check.work_contract, "record_path", lambda _: path)
-    prefix = "## 完遂事項\n\n"
-    first = "- 未処理の是正: 配分（作業記録A）\n"
-    second = "- 未処理の是正: 報告（作業記録B）\n"
-    ignored = "\n```md\n- 未処理の是正: 例（作業記録D）\n```\n\n## 守る制約\n\n- 未処理の是正: 対象外（作業記録C）\n"
-    path.write_text(prefix + first + second + ignored, encoding="utf-8")
-    initial = _due_notice(sid)
-    assert f"未処理の是正 2件。作業契約の「完遂事項」で確かめる: {path}" in initial
-    assert first.strip() not in initial and second.strip() not in initial
-    assert "作業記録C" not in initial and "作業記録D" not in initial
-    path.write_text(prefix + second + ignored, encoding="utf-8")
-    later = _due_notice(sid)
-    assert "未処理の是正 1件。" in later and second.strip() not in later
-    assert "作業記録A" not in later
-
-
 def test_manually_selected_main_repeats_answered_uwi_until_processing(monkeypatch):
     sid = _session_id()
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
     monkeypatch.setattr(progress_self_check, "_orphan_worktree_notice", lambda *_args: "")
@@ -607,106 +516,3 @@ def test_manually_selected_main_repeats_answered_uwi_until_processing(monkeypatc
     rows = (NewWorkItem(name, "process-wi", False),)
     notice = progress_self_check.claim_notice(payload, now=5401)
     assert not notice or name not in notice
-
-
-def test_scoped_notices_merge_at_delivery_even_if_built_before_either_was_sent() -> None:
-    sid = _session_id()
-    left, right, extra = (f"20261123-152201-00{i}.md" for i in (1, 2, 3))
-
-    def delta(*names: str, recipient: str = "main") -> notice_module.NewWiDelta:
-        return notice_module.new_wi_delta(session_state.read_state(sid), recipient, names, confirmed=True)
-
-    def stage(name: str, *, scoped: bool = True) -> None:
-        snapshot = delta(name).snapshot
-        assert snapshot is not None
-        notice_module.stage_new_wi_snapshot(name, sid, "main", snapshot, scoped=scoped)
-
-    stage(left)
-    stage(right)
-    stage(extra)
-    notice_module.record_delivery(left)
-    notice_module.record_delivery(right)
-    assert delta(left, right, extra).example == extra
-    assert delta(left, right, extra, recipient="other").example == left
-    stage(right, scoped=False)
-    notice_module.record_delivery(right)
-    assert delta(left).example == left
-
-
-def test_pending_merge_awi_repeats_every_check_including_initial_baseline(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from agent_toolkit import atk  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk import config  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._testing import git_repository  # pylint: disable=import-outside-toplevel
-    from agent_toolkit.atk_test import (  # pylint: disable=import-outside-toplevel
-        _setup_notes,
-        _write_awi_file,
-    )
-
-    notes = _setup_notes(tmp_path)
-    git_repository.init_repository(notes)
-    repo = "github.com/example/foo"
-    repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git")
-    monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
-    sid = _session_id()
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid)
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-
-    initial_merge = _write_awi_file(notes, "20261201-130726-001.md", source="implement")
-    initial_merge.write_text(
-        initial_merge.read_text(encoding="utf-8").replace(
-            "source: implement\n", "source: implement\nmerge_branch: feat/init\n"
-        ),
-        encoding="utf-8",
-    )
-    git_repository.commit_all(notes, "取り込み候補を確定")
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(
-            [
-                "wi",
-                "list",
-                "--skip-pull",
-                "--count",
-                "--configured-repos",
-                "--snapshot-output",
-                str(tmp_path / "baseline.json"),
-            ],
-            home=tmp_path,
-        )
-
-    new_merge = _write_awi_file(notes, "20261201-173332-001.md", source="implement")
-    new_merge.write_text(
-        new_merge.read_text(encoding="utf-8").replace("source: implement\n", "source: implement\nmerge_branch: feat/new\n"),
-        encoding="utf-8",
-    )
-    regular = _write_awi_file(notes, "20261201-174000-001.md", source="process-loop")
-    regular_second = _write_awi_file(notes, "20261201-174001-001.md", source="process-loop")
-    git_repository.commit_all(notes, "新着WIを確定")
-
-    payload = {"session_id": sid, "cwd": str(tmp_path)}
-    assert progress_self_check.claim_notice(payload, now=1.0) is None
-    first = progress_self_check.claim_notice(payload, now=1801.0)
-    assert first is not None
-    assert initial_merge.name in first and new_merge.name in first
-    assert "最初に取り込む" in first and "一時停止の対象外" in first
-    assert f"新着WI: 計2件（例 {regular.name}" in first
-    assert regular_second.name not in first
-    notice_module.record_delivery(first)
-
-    second = progress_self_check.claim_notice(payload, now=3601.0)
-    assert second is not None
-    assert initial_merge.name in second and new_merge.name in second
-    assert "最初に取り込む" in second and "一時停止の対象外" in second
-    assert "処理可能な新着WI: 計2件。" in second
-    assert regular.name not in second and regular_second.name not in second
-    notice_module.record_delivery(second)
-
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["wi", "start-processing", new_merge.name, f"--target-repo={repo}"], home=tmp_path)
-    third = progress_self_check.claim_notice(payload, now=5401.0)
-    assert third is not None
-    assert initial_merge.name in third
-    assert f"取り込み結果待ち（再割当不要）: {new_merge.name}" in third

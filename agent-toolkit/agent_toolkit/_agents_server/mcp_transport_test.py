@@ -14,7 +14,7 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import AsyncGenerator, Callable, Generator
+from collections.abc import AsyncGenerator, Generator
 from types import SimpleNamespace
 from typing import Any, TextIO
 
@@ -60,8 +60,9 @@ def _launcher_runtime(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
 
 
 @pytest.fixture(name="launcher_environment")
-def _launcher_environment(launcher_runtime: pathlib.Path, host_environ: Callable[[], dict[str, str]]) -> dict[str, str]:
-    environment = host_environ()
+def _launcher_environment(launcher_runtime: pathlib.Path, share_package_caches: None) -> dict[str, str]:
+    del share_package_caches
+    environment = dict(os.environ)
     environment["AGENT_TOOLKIT_RUNTIME_DATA"] = str(launcher_runtime)
     environment.pop("UV_FROZEN", None)
     prepare_plugin_environment(_PLUGIN_ROOT, environment)
@@ -454,7 +455,6 @@ def test_launched_server_reclaims_resources_on_failure(
     failure: str,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
-    host_environ: Callable[[], dict[str, str]],
 ) -> None:
     """reader開始途中、本文、待機の失敗でも獲得済み子・thread・全pipeを回収する。"""
     original_scope = process_tree.process_scope
@@ -479,7 +479,7 @@ def test_launched_server_reclaims_resources_on_failure(
     monkeypatch.setattr(process_tree, "process_scope", sleeping_process)
     monkeypatch.setattr(threading.Thread, "start", start)
     expected = subprocess.TimeoutExpired if failure == "wait" else RuntimeError
-    with pytest.raises(expected), _LaunchedServer(tmp_path, host_environ()) as server:
+    with pytest.raises(expected), _LaunchedServer(tmp_path, dict(os.environ)) as server:
         if failure == "wait":
             original_wait = server.process.wait
 

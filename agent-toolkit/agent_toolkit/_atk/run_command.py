@@ -35,8 +35,9 @@ _GIT_STATE_TIMEOUT_SECONDS = 30.0
 # miseのセッション差分とshimの起動経路（プロセス番号を含む）は、
 # 実行や再開のたびに値が変わるが、同じバージョン・argv・cwdでの検証結果は変わらない。
 # 値の比較で再開ごとに同じ検証を繰り返さないよう、有無だけを比較する。有無は通知先の解決などで動作を切り替えうる。
-# 委譲の種別や`1`で有効化するフラグ（`AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND`、`AGENT_TOOLKIT_DELEGATED_SESSION`、
-# `AGENT_TOOLKIT_PROCESS_LOOP_SESSION`など）は値が動作を変えるため、ここへ入れず値を比較する。
+# 委譲の種別や`1`で有効化するフラグ  pyfltr: allow-comment
+# （`AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND`、`AGENT_TOOLKIT_DELEGATED_SESSION`など）は  pyfltr: allow-comment
+# 値が動作を変えるため、ここへ入れず値を比較する。  pyfltr: allow-comment
 # cwdは記録の`cwd`で別に比較する。名前で扱うのはここに挙げた既知の変数だけとし、未知の変数は値を比較する。
 _VOLATILE_ENVIRONMENT_NAMES = frozenset(
     {
@@ -46,7 +47,6 @@ _VOLATILE_ENVIRONMENT_NAMES = frozenset(
         "SHLVL",
         "AGENT_TOOLKIT_HANDOFF_PATH",
         "AGENT_TOOLKIT_OWNER_SESSION",
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID",
         "CLAUDE_CODE_MESSAGING_SOCKET",
         "CLAUDE_CODE_MESSAGING_TOKEN",
         *delegated_session.CURRENT_CONVERSATION_ENVS,

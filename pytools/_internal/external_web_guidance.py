@@ -12,7 +12,7 @@ from typing import Literal
 
 from agent_toolkit._common import dotfiles_mode, private_directory
 
-from pytools._internal import common
+from pytools._internal import claude_common, common
 
 logger = logging.getLogger(__name__)
 PLUGIN = "modern-web-guidance@googlechrome"
@@ -187,12 +187,16 @@ def _verify_plugin(host: str, execute: Callable[[list[str]], subprocess.Complete
     return True
 
 
-def run(host: Literal["claude", "codex", "antigravity"]) -> bool:
+def run(host: Literal["claude", "codex", "antigravity"], listing: claude_common.PluginListing | None = None) -> bool:
     """fullだけを対象にし、失敗や無効状態を他の更新へ伝播させない。"""
     if dotfiles_mode.is_minimal():
         return False
     # Nodeはmise shimが唯一の提供元になり得る。CLI本体は従来のnative探索を使う。
-    executable = shutil.which("npx") if host == "antigravity" else common.resolve_executable(host)
+    executable = {
+        "antigravity": lambda: shutil.which("npx"),
+        "claude": claude_common.resolve_claude,
+        "codex": lambda: common.resolve_executable("codex"),
+    }[host]()
     if executable is None:
         return False
     executable = Path(executable)
@@ -215,11 +219,18 @@ def run(host: Literal["claude", "codex", "antigravity"]) -> bool:
         if host == "antigravity":
             changed = _run_agy(executable)
         else:
-            result = execute(["plugin", "list", "--json", *(["--marketplace", "googlechrome"] if host == "codex" else [])])
-            if result is None or result.returncode != 0:
-                raise ValueError(f"導入状態を取得できません: {common.format_cli_error(result)}")
-            data = json.loads(result.stdout)
-            entries = data.get("installed") if host == "codex" and isinstance(data, dict) else data
+            if host == "claude":
+                if listing is None:
+                    raise ValueError("導入状態を取得できません")
+                entries: object = listing.plugins
+                markets: object = listing.marketplaces
+            else:
+                result = execute(["plugin", "list", "--json", "--marketplace", "googlechrome"])
+                if result is None or result.returncode != 0:
+                    raise ValueError(f"導入状態を取得できません: {common.format_cli_error(result)}")
+                data = json.loads(result.stdout)
+                entries = data.get("installed") if isinstance(data, dict) else data
+                markets = None
             if not isinstance(entries, list):
                 raise ValueError("導入状態の形式が不正です")
             installed = [
@@ -227,11 +238,12 @@ def run(host: Literal["claude", "codex", "antigravity"]) -> bool:
             ]
             if any(entry.get("enabled") is False for entry in installed):
                 return False
-            result = execute(["plugin", "marketplace", "list", "--json"])
-            if result is None or result.returncode != 0:
-                raise ValueError(f"marketplace一覧を取得できません: {common.format_cli_error(result)}")
-            data = json.loads(result.stdout)
-            markets = data.get("marketplaces") if isinstance(data, dict) else data
+            if markets is None:
+                result = execute(["plugin", "marketplace", "list", "--json"])
+                if result is None or result.returncode != 0:
+                    raise ValueError(f"marketplace一覧を取得できません: {common.format_cli_error(result)}")
+                data = json.loads(result.stdout)
+                markets = data.get("marketplaces") if isinstance(data, dict) else data
             if not isinstance(markets, list):
                 raise ValueError("marketplace一覧の形式が不正です")
             registered = any(isinstance(entry, dict) and entry.get("name") == "googlechrome" for entry in markets)
@@ -241,9 +253,20 @@ def run(host: Literal["claude", "codex", "antigravity"]) -> bool:
                 if host == "codex"
                 else ["plugin", "update" if installed else "install", PLUGIN, "--scope=user"]
             )
+            if host == "claude" and installed and registered:
+                if not command(["plugin", "marketplace", *operation]):
+                    raise ValueError("marketplaceを更新できません")
+                latest = claude_common.advertised_version(markets, "googlechrome", PLUGIN.partition("@")[0])
+                if latest is not None and all(entry.get("version") == latest for entry in installed):
+                    return True
+                operation = []
             changed = _preserve_cache(
                 host,
-                lambda: command(["plugin", "marketplace", *operation]) and command(args) and _verify_plugin(host, execute),
+                lambda: (
+                    (not operation or command(["plugin", "marketplace", *operation]))
+                    and command(args)
+                    and _verify_plugin(host, execute)
+                ),
             )
         if not changed:
             raise ValueError("導入または更新に失敗しました")

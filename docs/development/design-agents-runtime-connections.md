@@ -39,7 +39,7 @@ Claudeの巡回統括は、同じアカウントと契約の過去15分の五時
 
 Codexの接続先は、役割別の固定接続順、`codex_payg_weekly_budget_usd`、および種別ごとのprovider IDから決める。
 委譲先と`orchestrate_model`は1巡目で全モデル候補のサブスクリプション（Claude委譲先は`credits`と`subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う。
-Codexの`cli_model`（`atk wi process-loop`の統括CLI）は、従量課金の週次予算が`unlimited`か残額が週次予算の半分以上の間は1巡目から`payg`を先頭にし、半分を下回ると通常どおり`subscription`を先頭にする（週次枠90%以上のひっ迫時は`payg`を先頭）。
+Codexの`atk wi process-loop`の統括CLI（撤去済み）は、従量課金の週次予算が`unlimited`か残額が週次予算の半分以上の間は1巡目から`payg`を先頭にし、半分を下回ると通常どおり`subscription`を先頭にする（週次枠90%以上のひっ迫時は`payg`を先頭）。
 委譲先は待機対象外のサブスク利用上限とAPIの不受理で、状態互換性を確認して使用順の次の候補へ同じ会話を移すが、待たない利用上限で他に1巡目で起動できるモデル候補がある間は`payg`へ移らず引き継ぎを案内する。
 統括担当は会話の中で切り替えない。
 `codex_payg_provider`を設定しない場合はCodex通常設定に従い代替試行しない。

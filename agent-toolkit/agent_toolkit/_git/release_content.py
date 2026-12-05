@@ -1,6 +1,6 @@
 """公開先へ取り込んだ時に、候補の内容が未反映のまま残るかの判定。  pyfltr: allow-comment
 
-巡回の未リリースの観測（`process_loop_observe`）とリリース候補の選定（`scripts/release_dotfiles.py`）が使う。
+常駐スケジューラーの未リリースの観測（`_atk/loop/observe`）とリリース候補の選定（`scripts/release_dotfiles.py`）が使う。
 commitの数え方（`--no-merges`など）では、競合解消などでmergeのcommitだけが持つ内容を見落とし、
 公開先を開発ブランチへ戻すだけのmergeを未反映に数える。そのため内容（ファイル）で判定する。
 """

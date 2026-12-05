@@ -1,3 +1,4 @@
+import asyncio
 import copy
 import json
 import os
@@ -9,7 +10,7 @@ import threading
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, config_settings, usage_refresh
+from agent_toolkit._atk import config, config_repository_readers, config_settings, usage_refresh
 from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
@@ -46,9 +47,92 @@ async def test_repository_short_name_save_refreshes_existing_work_list(screen_ha
             await _open_setting(repository)
         await repository.get_by_label("ワークアイテム画面の短縮名").fill(saved)
         await repository.get_by_role("button", name="保存", exact=True).click()
-        await expect(repository.locator("[data-row-result]").first).to_have_text("保存しました。")
+        await expect(repository.locator(".settings-item-form > [data-row-result]")).to_have_text("保存しました。")
         await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
         await expect(row).to_have_text(shown)
+
+
+@pytest.mark.parametrize("width", (1280, 320))
+@pytest.mark.asyncio(loop_scope="session")
+async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    repo = "github.com/example/long-name"
+    notes, shared = _seed_shared_repository(tmp_path, monkeypatch, repo)
+    monkeypatch.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.LEGACY_IN_USE)
+    suffix = f"093611-{width}"
+    entry = wi_entry_files.entry_path(screen_harness.root.parent, "repo-boundary.md")
+    entry.write_text(f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# Repository\n", encoding="utf-8")
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 820})
+    await page.goto(screen_harness.base_url + "/settings")
+    categories = page.get_by_role("navigation", name="設定の分類")
+    picker = categories.get_by_label("分類", exact=True)
+    if await picker.is_visible():
+        await picker.select_option("repos")
+    else:
+        await categories.get_by_role("button", name="リポジトリ", exact=True).click()
+    item = page.locator(f'[data-repository="{repo}"]')
+    await _open_setting(item)
+    name = item.get_by_label("ワークアイテム画面の短縮名")
+    permission = item.get_by_label("編集可否")
+    save = item.get_by_role("button", name="保存", exact=True)
+    result = item.locator(".settings-item-form > [data-row-result]")
+    expect = playwright.async_api.expect
+    await name.fill("業務")
+    await permission.select_option("awi")
+    response_allowed = asyncio.Event()
+
+    async def wait_before_saving(route: playwright.async_api.Route) -> None:
+        if route.request.method == "POST":
+            await response_allowed.wait()
+        await route.continue_()
+
+    await page.route("**/api/settings", wait_before_saving)
+    try:
+        await save.focus()
+        await save.evaluate("button => button.scrollIntoView({block: 'end'})")
+        await save.press("Enter")
+        await expect(result).to_have_text("保存中")
+        await expect(result).to_be_in_viewport(ratio=1)
+        await expect(save).to_be_focused()
+        await expect(save).to_be_in_viewport(ratio=1)
+        await _screenshot(page, f"{suffix}-pending")
+    finally:
+        response_allowed.set()
+    await expect(result).to_contain_text("登録の変更を保留しました")
+    await page.unroute("**/api/settings", wait_before_saving)
+    await expect(result).to_contain_text("旧版を使う作業が残っています")
+    await expect(result).to_contain_text("登録の変更をやり直す")
+    await expect(result).to_contain_text("短縮名も保存していません")
+    await expect(name).to_have_value("業務")
+    await expect(result).to_be_in_viewport()
+    await expect(save).to_be_focused()
+    await expect(save).to_be_in_viewport(ratio=1)
+    await _screenshot(page, f"{suffix}-blocked")
+
+    await permission.select_option("allow")
+    await save.press("Enter")
+    await expect(result).to_have_text("保存しました。")
+    await _screenshot(page, f"{suffix}-saved")
+    await page.goto(screen_harness.base_url + "/")
+    await expect(page.locator(".entry-row:has(a[data-key='repo-boundary.md']) .target-repo-cell")).to_have_text("業務")
+    assert (notes / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8") == shared
+
+
+def _seed_shared_repository(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, repo: str) -> tuple[pathlib.Path, str]:
+    remote = git.init_bare_repository(tmp_path / "notes.git")
+    shared = json.dumps({"repositories": json.dumps({repo: {"edit": "allow"}})})
+    notes = git.init_repository(
+        tmp_path / "notes",
+        initial_branch="main",
+        origin=str(remote),
+        files={config_settings.SHARED_SETTINGS_FILENAME: shared},
+        commit_message="seed",
+    )
+    git.run_git(notes, "push", "-u", "origin", "main")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    return notes, shared
 
 
 async def _open_setting(row: playwright.async_api.Locator) -> None:
@@ -109,7 +193,6 @@ async def test_stage_models_are_listed_top_down_before_model_options(screen_harn
     models = page.locator("#settings-group-models")
     await playwright.async_api.expect(models.locator('[data-setting="write_model"]')).to_be_visible()
     assert await models.locator("[data-setting]").evaluate_all("rows => rows.map(row => row.dataset.setting)") == [
-        "cli_model",
         "orchestrate_model",
         "execute_model",
         "review_model",
@@ -251,14 +334,15 @@ async def test_settings_temporary_repository_and_array_operations(
     await _open_setting(existing)
     await existing.get_by_label("編集可否").select_option("awi")
     short_name = existing.get_by_label("ワークアイテム画面の短縮名")
+    result = existing.locator(".settings-item-form > [data-row-result]")
     await short_name.fill("短い名前")
     await existing.get_by_role("button", name="保存", exact=True).click()
-    await playwright.async_api.expect(existing.locator("[data-row-result]").first).to_have_text("保存しました。")
+    await playwright.async_api.expect(result).to_have_text("保存しました。")
     assert "github.com/example/project" in config_settings.load_config()["repositories"]
     assert config_settings.repository_settings()["github.com/example/project"]["short_name"] == "短い名前"
     await short_name.fill("")
     await existing.get_by_role("button", name="保存", exact=True).click()
-    await playwright.async_api.expect(existing.locator("[data-row-result]").first).to_have_text("保存しました。")
+    await playwright.async_api.expect(result).to_have_text("保存しました。")
     assert "short_name" not in config_settings.repository_settings()["github.com/example/project"]
     page.once("dialog", lambda dialog: dialog.accept())
     await existing.get_by_role("button", name="登録を削除").click()
@@ -298,8 +382,9 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     await order.select_option("claude-primary")
     execute_row = engine_order.locator('tr[data-engine-order-key="execute_model"]')
     after = execute_row.locator("td")
-    current = config_settings.MODEL_DEFAULTS["execute_model"].split(",")
-    expected = [entry.split(":", 1)[0] for entry in reversed(current)]
+    expected = config_settings.ENGINE_ORDERS["claude-primary"]["execute_model"]
+    current = tuple(entry.split(":", 1)[0] for entry in config_settings.MODEL_DEFAULTS["execute_model"].split(","))
+    assert expected != current
     await playwright.async_api.expect(after).to_contain_text(" → ".join(expected))
     await playwright.async_api.expect(after).to_have_class("engine-order-changed")
     await playwright.async_api.expect(after.get_by_text("変更あり", exact=True)).to_be_visible()
@@ -609,7 +694,7 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await hosts.get_by_label("alphaのprocess-loopの対象").select_option("true")
     await _screenshot(page, "settings-repository")
     await item.get_by_role("button", name="保存", exact=True).click()
-    await expect(shared.locator("[data-row-result]")).to_have_text("保存しました。")
+    await expect(item.locator(".settings-item-form > [data-row-result]")).to_have_text("保存しました。")
     await expect(hosts.locator('[data-host="alpha"] [data-row-result]')).to_have_text("保存しました。")
     assert json.loads(config_settings.load_config()["repositories"])[repo]["edit"] == "awi"
     assert remotes.updates == [
@@ -624,17 +709,7 @@ async def test_repository_corrects_local_path_without_a_compatible_acceptor(
     repo = "github.com/example/project"
     correct = git.init_repository(tmp_path / "correct", origin=f"https://{repo}.git")
     wrong = git.init_repository(tmp_path / "wrong", origin="https://github.com/example/other.git")
-    remote = git.init_bare_repository(tmp_path / "notes.git")
-    shared = json.dumps({"repositories": json.dumps({repo: {"edit": "allow"}})})
-    notes = git.init_repository(
-        tmp_path / "notes",
-        initial_branch="main",
-        origin=str(remote),
-        files={config_settings.SHARED_SETTINGS_FILENAME: shared},
-        commit_message="seed",
-    )
-    git.run_git(notes, "push", "-u", "origin", "main")
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    notes, shared = _seed_shared_repository(tmp_path, monkeypatch, repo)
     _remotes(tmp_path, monkeypatch, ())
     registered = {"path": str(tmp_path / "deleted"), "overrides": {"edit": "deny"}}
     config_settings.save_config({"repositories": json.dumps({repo: registered})})

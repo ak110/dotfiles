@@ -577,3 +577,40 @@ def test_tracker_guard_classifies_generation_boundary(monkeypatch: pytest.Monkey
     assert bool(reports) is failed
     if failed:
         assert reports[0].nodeid == "probe" and reports[0].when == "teardown"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pytest-timeoutのsignal方式だけが主threadで時間切れを扱う")
+@pytest.mark.timeout(60)
+def test_timeout_report_names_what_async_test_awaits(tmp_path: pathlib.Path) -> None:
+    probe = tmp_path / "probe_test.py"
+    probe.write_text(
+        textwrap.dedent("""\
+            import asyncio
+            import pytest
+
+            async def child_ready(event):
+                await event.wait()
+
+            @pytest.mark.asyncio
+            @pytest.mark.timeout(1)
+            async def test_probe():
+                await child_ready(asyncio.Event())
+            """),
+        encoding="utf-8",
+    )
+    environment = {**os.environ, "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "PYFLTR_CACHE_DIR": str(tmp_path / "pyfltr")}
+    environment.pop("PYTEST_ADDOPTS", None)
+    environment.pop("PYTEST_TIMEOUT", None)
+    plugins = ["-p", pytest_plugin.__name__, "-p", "pytest_asyncio.plugin", "-p", "pytest_timeout"]
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-o", "addopts=", *plugins, str(probe)],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Timeout" in result.stdout
+    assert "in async child_ready()" in result.stdout, result.stdout

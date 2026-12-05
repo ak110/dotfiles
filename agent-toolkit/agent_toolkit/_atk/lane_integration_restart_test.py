@@ -1,4 +1,4 @@
-"""lane integrateの再レビューからの再開と、他レーンが統合した成果の--no-mergeの最終化を検証する。  pyfltr: allow-comment"""
+"""lane integrateの中断からの再開と、他レーンが統合した成果の--no-mergeの最終化を検証する。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import sys
 from typing import Any
 
 import pytest
+import yaml
 
 from agent_toolkit._atk import lane_integration
 from agent_toolkit._testing import git_repository, wi_entry_files
@@ -208,3 +209,59 @@ def test_ancestor_check_failure_reports_git_diagnostic_and_next_step(tmp_path: p
     for error in (restart, no_merge):
         assert missing in str(error.value) and "診断なし" not in str(error.value)
         assert "git cat-file -e <OID>" in str(error.value)
+
+
+@pytest.mark.parametrize("change", [None, "restart-review", "moved", "reviewed-head", "manifest"])
+@pytest.mark.cpu_limit(3.0, reason="実Gitの統合を検証で止め、選定の追加後に公開CLIで再開する状態列を通す。")
+def test_resume_before_git_integration_keeps_accepted_wis(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str | None
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "feature.txt").write_text("成果", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "成果")
+    done, late = _WI, "20261023-000000-004.md"
+    passed = tmp_path / "verification-passes"
+    check = [sys.executable, "-c", "import pathlib,sys;sys.exit(0 if pathlib.Path(sys.argv[1]).exists() else 3)", str(passed)]
+    manifest = tmp_path / "integration.json"
+    accepted = {"plans": [], "wis": [{"name": done, "commands": []}], "verification": [check]}
+    manifest.write_text(json.dumps(accepted), encoding="utf-8")
+    args = _integration_args(record, repo, manifest, head)
+    code, stopped, stderr = _invoke(capsys, *args)
+    assert code == 2 and stopped["phase"] == "verified" and stopped["failed_step"] == "verification-0", stderr
+
+    notes = selected.parent / "notes"
+    wi_entry_files.entry_path(notes, late, state="processing").write_bytes(
+        wi_entry_files.entry_path(notes, done, state="processing").read_bytes()
+    )
+    document = yaml.safe_load(selected.read_text(encoding="utf-8"))
+    document["選定"].append(dict(document["選定"][0], WI=late))
+    document["追加WI"] = [late]
+    if change == "moved":
+        document["選定"][0]["レーン"] = "lane-02"
+    selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+    passed.touch()
+    if change == "restart-review":
+        args = (*args, "--restart-review")
+    elif change == "reviewed-head":
+        (worktree / "feature.txt").write_text("検証後の変更", encoding="utf-8")
+        args = _integration_args(record, repo, manifest, git_repository.commit_all(worktree, "検証後の変更"))
+    elif change == "manifest":
+        manifest.write_text(json.dumps({**accepted, "verification": [check, check]}), encoding="utf-8")
+
+    code, result, stderr = _invoke(capsys, *args)
+
+    target_head = git_repository.git_output(repo, "rev-parse", "HEAD")
+    if change is not None:
+        assert code == 2 and target_head != head, stderr
+        if change in {"restart-review", "moved"}:
+            assert "WI集合" in stderr
+        return
+    assert code == 0 and result["phase"] == "finalized" and target_head == head, stderr
+    assert result["selection_integrated"] is False
+    rows = yaml.safe_load(selected.read_text(encoding="utf-8"))["選定"]
+    assert [(row["WI"], row.get("統合状態")) for row in rows] == [(done, "統合済み"), (late, None)]
+    stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+    assert stored["selection"]["processed_wis"] == [done]
+    assert stored["selection"]["lane_wis"] == [done, late]

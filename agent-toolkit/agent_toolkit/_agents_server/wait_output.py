@@ -13,15 +13,12 @@ from agent_toolkit._agents_server import (
     session_handoff,
     state,
     wait_body_observation,
-    wait_journal,
     wait_summary,
 )
 from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._common import delegated_session, private_directory, process_loop_session, session_state
-
-_RECEIPT_ENTRY_LIMIT = 256
+from agent_toolkit._common import delegated_session, private_directory
 
 _NOTICE_NEXT_ACTION = "`notices`の通知を読んで対処し、終了を待つ場合は`atk agents wait`を再実行する"
 _FAILED_RESULT_NEXT_ACTION = (
@@ -133,55 +130,6 @@ def _write_notices(text: str) -> pathlib.Path:
         return BodyFileWriter().write("notices", text)
     except _managed_temp.ManagedTempError as error:
         raise OSError(str(error)) from error
-
-
-def remember_progress_receipts(recipient: str | None, rows: list[tuple[dict[str, Any], str]]) -> None:
-    """統括が受け取った担当の受領WIを、
-
-    案内した記録の行への参照（`<path>#<seq>`）とともに会話の状態へ残す。  pyfltr: allow-comment
-    """
-    if recipient is None or recipient != process_loop_session.identified_process_loop_session_id(os.environ):
-        return
-    receipts: dict[str, dict[str, str]] = {}
-    for row, reference in rows:
-        if not isinstance(session_id := row.get("session_id"), str):
-            continue
-        bodies = (
-            [row["agent_message"]] if row.get("status") == "completed" and isinstance(row.get("agent_message"), str) else []
-        )
-        bodies.extend(
-            wait_journal.assignment_notice_body(session_id, notice["body"])
-            for notice in row.get("notices") or ()
-            if isinstance(notice, dict) and isinstance(notice.get("body"), str)
-        )
-        for body in bodies:
-            for name in wait_journal.assignment_wis(body):
-                receipts.setdefault(session_id, {})[name] = reference
-    if not receipts:
-        return
-
-    def remember(value: dict) -> dict | None:
-        tracked = value.get("agents_server_sessions")
-        if not isinstance(tracked, dict):
-            return None
-        changed = False
-        for session, names in receipts.items():
-            record = tracked.get(session)
-            if not isinstance(record, dict) or record.get("owner_agent_id") != "main" or record.get("kill_requested"):
-                continue
-            previous = record.get("progress_receipt")
-            previous = previous if isinstance(previous, dict) else {}
-            saved = previous.get("wis")
-            saved = saved if isinstance(saved, dict) else {}
-            selected = {name: val for name, val in saved.items() if name not in names}
-            selected.update(sorted(names.items()))
-            next_receipts = {**previous, "wis": dict(list(selected.items())[-_RECEIPT_ENTRY_LIMIT:])}
-            if next_receipts != previous:
-                record["progress_receipt"] = next_receipts
-                changed = True
-        return value if changed else None
-
-    session_state.update_state(recipient, remember)
 
 
 def with_result_next_action(result: dict[str, Any], state_root: pathlib.Path | None = None) -> dict[str, Any]:

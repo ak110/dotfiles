@@ -45,7 +45,7 @@ def validate_frontmatter(task_document: pathlib.Path, document_text: str) -> Tas
         if mode not in LAUNCH_KINDS:
             raise ValueError(f"modeは{LAUNCH_KINDS}から指定する")
         model_type = values["model_type"]
-        if model_type not in ("execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "cli", "write"):
+        if model_type not in ("execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "write"):
             raise ValueError("model_typeは工程別モデル種別から指定する")
         writes = values["writes_worktree"]
         if not isinstance(writes, bool):

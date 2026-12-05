@@ -16,7 +16,6 @@ from agent_toolkit._common import (
     file_lock,
     next_action,
     private_directory,
-    process_loop_session,
     session_state,
 )
 from agent_toolkit._common.atomic_file import atomic_write
@@ -88,17 +87,6 @@ def new_entries(entries: Iterable[EntryRecord], baseline: frozenset[Identifier])
     return [entry for entry in entries if (canonical_repo(entry[1], cache) or "", entry[0].name) not in baseline]
 
 
-def _progress_session_id() -> str | None:
-    if os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") != "1":
-        return None
-    conversation = delegated_session.current_conversation_session_id(os.environ)
-    expected = process_loop_session._expected_session_id(os.environ)  # noqa: SLF001  # pylint: disable=protected-access
-    if delegated_session.is_delegated(os.environ):
-        return None
-    return expected if conversation is None or conversation == expected else None
-
-
-_LEGACY_START = "process_loop_progress_snapshots"
 _START_DIRECTORY = "wi-circuit-start"
 _START_UNAVAILABLE = "process_loop_start_directory_unavailable"
 _START_LOCATION = "process_loop_start_directory"
@@ -125,7 +113,7 @@ def _start_lock(root: pathlib.Path, session_id: str) -> Generator[None]:
         except OSError as error:
 
             def mark_before_claim(state: dict) -> dict:
-                if _LEGACY_START in state or _registered_directory(state) is not None or (root / _START_DIRECTORY).is_dir():
+                if _registered_directory(state) is not None:
                     return state
                 return {**state, _START_UNAVAILABLE: True}
 
@@ -186,14 +174,11 @@ def record_list_start(
 ) -> bool:
     if not candidate_list and output is None:
         return False
-    session_id = _progress_session_id()
-    direct = session_id is None
-    if session_id is None:
-        if delegated_session.is_delegated(os.environ):
-            return False
-        session_id = delegated_session.current_conversation_session_id(os.environ)
-        if not session_id or not session_state.read_state(session_id).get(session_state.PROCESS_WI_STATE_KEY):
-            return False
+    if delegated_session.is_delegated(os.environ):
+        return False
+    session_id = delegated_session.current_conversation_session_id(os.environ)
+    if not session_id or not session_state.read_state(session_id).get(session_state.PROCESS_WI_STATE_KEY):
+        return False
     try:
         root = managed_temp.resolve_session_temp(session_id)
     except (OSError, managed_temp.ManagedTempError) as error:
@@ -201,33 +186,22 @@ def record_list_start(
         _unavailable(f"処理の開始時集合を保存できない: {error}", output)
         return True
 
-    directory = None
     try:
         with _start_lock(root, session_id):
             state = session_state.read_state(session_id)
-            if _LEGACY_START not in state:
-                registered = _registered_directory(state)
-                name = f"{_START_DIRECTORY}-{uuid.uuid4().hex}" if direct else _START_DIRECTORY
-                directory = registered or root / name
-                if state.get(_START_UNAVAILABLE) and _read_start(directory) is None:
-                    raise OSError("初回取得で保存できなかった")
-                if registered is None and direct:
-                    location = str(directory.resolve())
-                    if not session_state.update_state(session_id, lambda current: {**current, _START_LOCATION: location}):
-                        raise OSError("初回取得の保存先を記録できなかった")
-                # ディレクトリが残っていれば、保存したプロセスが終了しても現在の一覧で作り直さない。  # pyfltr: allow-comment
-                if registered is None and _claim_or_record_failure(directory, session_id):
-                    _save_start(directory, private_notes, entries, configured_start, ready_by_target)
-                    if not direct:
-                        location = str(directory.resolve())
-                        session_state.update_state(session_id, lambda current: {**current, _START_LOCATION: location})
+            registered = _registered_directory(state)
+            directory = registered or root / f"{_START_DIRECTORY}-{uuid.uuid4().hex}"
+            if state.get(_START_UNAVAILABLE) and _read_start(directory) is None:
+                raise OSError("初回取得で保存できなかった")
+            if registered is None:
+                location = str(directory.resolve())
+                if not session_state.update_state(session_id, lambda current: {**current, _START_LOCATION: location}):
+                    raise OSError("初回取得の保存先を記録できなかった")
+            # ディレクトリが残っていれば、保存したプロセスが終了しても現在の一覧で作り直さない。  # pyfltr: allow-comment
+            if registered is None and _claim_or_record_failure(directory, session_id):
+                _save_start(directory, private_notes, entries, configured_start, ready_by_target)
     except (OSError, ActionableError) as error:
         _unavailable(f"処理の開始時集合を保存できない: {error}", output)
-        return True
-    if directory is None:
-        if output is not None:
-            scope = configured_start()[0] if configured_output else None
-            _export_legacy(state[_LEGACY_START], private_notes, scope, output)
         return True
     if output is not None:
         path = directory / "baseline.json"
@@ -262,35 +236,6 @@ def _unavailable(reason: str, output: pathlib.Path | None) -> None:
     next_action.report(reason, next_action=action)
 
 
-def _export_legacy(rows: object, notes: pathlib.Path, scope: list[tuple[str, str | None]] | None, output: pathlib.Path) -> None:
-    if not isinstance(rows, dict) or not rows:
-        _unavailable("旧形式の開始時集合を参照できない", output)
-        return
-    values_by_source = set()
-    paths = []
-    if scope is not None and any(branch is not None for _, branch in scope):
-        _unavailable("旧形式の開始時集合から登録系統別の識別子を区別できない", output)
-        return
-    for row in rows.values():
-        if not isinstance(row, dict) or row.get("notes") != str(notes.resolve()):
-            _unavailable("旧形式の開始時集合の保存先が一致しない", output)
-            return
-        if not isinstance(row.get("digest"), str) or not isinstance(row.get("path"), str):
-            _unavailable("旧形式の開始時集合の参照が不正", output)
-            return
-        path = pathlib.Path(row["path"])
-        values_by_source.add(read(path, expected_digest=row["digest"]))
-        paths.append(path)
-    if len(values_by_source) != 1:
-        _unavailable("旧形式の開始時集合が複数あり、共通の受け渡し元を確定できない", output)
-        return
-    values = next(iter(values_by_source))
-    if scope is not None:
-        repos = {repo for repo, _ in scope}
-        values = frozenset(value for value in values if value[0] in repos or (repos and not value[0]))
-    _export(output, values, paths)
-
-
 def _export(output: pathlib.Path, values: Iterable[Identifier], protected: Iterable[pathlib.Path]) -> None:
     encoded = _encode(values)
     if output.resolve() in {path.resolve() for path in protected}:
@@ -301,16 +246,9 @@ def _export(output: pathlib.Path, values: Iterable[Identifier], protected: Itera
 
 
 def progress_sources(session_id: str) -> dict:
-    state = session_state.read_state(session_id)
-    if _LEGACY_START in state:
-        legacy = state[_LEGACY_START]
-        return legacy if isinstance(legacy, dict) else {}
-    directory = _registered_directory(state)
+    directory = _registered_directory(session_state.read_state(session_id))
     if directory is None:
-        root = managed_temp.find_session_temp(session_id)
-        if root is None:
-            return {}
-        directory = root / _START_DIRECTORY
+        return {}
     source = _read_start(directory)
     if source is None:
         return {}

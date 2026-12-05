@@ -12,9 +12,17 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import run_skill_execution, session_record_format, session_records
-from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._atk.wi.constants import PROCESS_LOOP_GOAL_BODY
 from agent_toolkit._common import automated_prompt, display_time, message_format, skill_modes
+
+
+def _legacy_loop_goal() -> str:
+    """撤去した旧統括が起動時に渡した目的文。過去の記録を判別できることを確かめる。  pyfltr: allow-comment"""
+    return automated_prompt.wrap(
+        skill_modes.entry_launch("process-loop", free_text=False),
+        source=automated_prompt.SOURCE_PROCESS_LOOP,
+        kind=automated_prompt.KIND_GOAL,
+    )
 
 
 def _write_record(path: pathlib.Path, records: list[object], modified_at: int = 10) -> None:
@@ -116,7 +124,7 @@ def test_codex_display_distinguishes_startup_notice_from_other_developer_message
 @pytest.mark.parametrize("source", ["process-loop", "run-skill"])
 def test_display_marks_initial_goal_but_not_a_later_delivery(engine: str, source: str) -> None:
     goal = (
-        _pl_session.build_process_loop_prompt()
+        _legacy_loop_goal()
         if source == "process-loop"
         else automated_prompt.wrap(
             run_skill_execution.build_goal(skill_modes.PROCESS_WI, "single-lane"),
@@ -235,7 +243,7 @@ class TestInvokedProcessWi:
     @pytest.mark.parametrize("engine", ["codex", "agy"])
     @pytest.mark.parametrize("role", ["user", "assistant"])
     def test_process_loop_goal_is_detected_only_as_input(self, tmp_path: pathlib.Path, engine: str, role: str) -> None:
-        text = "# AGENTS.md instructions\n" + _pl_session.build_process_loop_prompt()
+        text = "# AGENTS.md instructions\n" + _legacy_loop_goal()
         record = (
             _codex_message_record(role=role, item_type="input_text", text=text)
             if engine == "codex"
@@ -261,7 +269,7 @@ class TestInvokedProcessWi:
     def test_claude_goal_is_detected(self, tmp_path: pathlib.Path, content: str, prompt: str) -> None:
         """入口`atk-mode`へ移した後の目的文と、移す前の常駐の目的文を、Claude Codeの記録でも起動として判別する。"""
         text = {
-            "process-loop": _pl_session.build_process_loop_prompt(),
+            "process-loop": _legacy_loop_goal(),
             "run-skill": run_skill_execution.build_goal(skill_modes.PROCESS_WI, "single-lane"),
             "legacy-loop": "/goal " + PROCESS_LOOP_GOAL_BODY,
         }[prompt]

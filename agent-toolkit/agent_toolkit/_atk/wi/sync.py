@@ -419,14 +419,16 @@ def commit_and_push(
     skip_push: bool = False,
     exclusive_claim: bool = False,
 ) -> int | None:
-    """指定パスをaddしcommit・pushする。
+    """指定パスをaddしcommit・pushする。  pyfltr: allow-comment
 
     不変条件表明: `repo_lock`保持下でのみ呼び出す。
-    push失敗時（他プロセス・他端末による先行pushとの非fast-forward等）は
+    pushが他プロセス・他端末による先行pushとの非fast-forwardで拒否された場合は、
     `git fetch`後に明示した`@{u}`へrebaseしてpushを1回だけ再試行する。rebase自体が
     失敗した場合はrebase中の状態を保持し、競合解消と`git rebase --continue`の手順を
     stderrへ出力して元の例外を送出する。
-    再試行後のpushが失敗した場合はその例外をそのまま送出する。
+    remoteが直前のpushの処理中に一時的に拒否した場合は、間隔を空けて上限内で送り直す。
+    送り直しで回復しない場合と、その他の失敗では、最初のpushの例外を送出する。
+    `exclusive_claim=True`の場合は拒否の後に送り直さない。
     remote未設定（`init_local_private_notes_repo`が生成したローカル管理リポジトリ等）の場合は
     commitのみ実行しpushをスキップする。
     `skip_push=True`の場合はcommitだけを実行し、remote設定時は未pushのcommitが残る警告と、
@@ -458,20 +460,20 @@ def commit_guarded(
     before = _git_command.output(["rev-parse", "HEAD"], private_notes)
 
     def push_guarded(notes: pathlib.Path) -> None:
+        def integrate(_error: subprocess.CalledProcessError) -> bool:
+            verify_upstream()
+            run_git(["-c", "submodule.recurse=false", "rebase", "@{u}"], notes, forward_error_output=False)
+            return True
+
         try:
-            run_git(["push"], notes, forward_error_output=False)
-        except subprocess.CalledProcessError:
-            try:
-                run_git(["fetch"], notes)
-                verify_upstream()
-                run_git(["-c", "submodule.recurse=false", "rebase", "@{u}"], notes, forward_error_output=False)
-                run_git(["push"], notes)
-            except Exception, KeyboardInterrupt:
-                if _atk_git_sync.is_rebase_in_progress(notes):
-                    run_git(["rebase", "--abort"], notes)
-                run_git(["reset", "--keep", before], notes)
-                raise
-        except subprocess.TimeoutExpired, KeyboardInterrupt:
+            _atk_git_sync.push_with_retry(
+                lambda: run_git(["push"], notes, forward_error_output=False),
+                lambda: _atk_git_sync.upstream_advanced(notes, run_git=run_git),
+                integrate,
+            )
+        except Exception, KeyboardInterrupt:
+            if _atk_git_sync.is_rebase_in_progress(notes):
+                run_git(["rebase", "--abort"], notes)
             run_git(["reset", "--keep", before], notes)
             raise
 
@@ -489,7 +491,6 @@ def _push_claim(private_notes: pathlib.Path) -> int | None:
 
 
 def push_pending_commits(private_notes: pathlib.Path) -> int | None:
-    """ローカルcommitをpushし、同等終了の回復またはrebase後に1回だけ再試行する。"""
     if _LOCAL_SAVE.get():
         return 0
     return _atk_git_sync.push_pending_commits(

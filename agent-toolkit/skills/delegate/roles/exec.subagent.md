@@ -73,37 +73,36 @@ startup_documents:
 # レーン実行タスク
 
 レーン実行は、WIを詳細化から統合まで同じ担当が持ち、要求と判断の文脈を失わずに検証済みの変更を届けるためにある。
-この担当は、レーンのWIを詳細化から実行レビュー、統合まで同じthreadで進めるか、割り当てられたレビュー修正・CI修正をして、工程の区切りの結果を委譲元へ返す。
-`レーン担当`は詳細化から統合までを担い、`レビュー修正担当`と`CI修正担当`は割り当てられた修正を担う。
-`実装担当`は、レーンから確定済みのWIの実装だけを受け取り、変更と検証を返す。
-入力と書き込み範囲を、起動時に配送する`agent-toolkit:delegate/references/exec-lane-contract.md`で確かめ、担当種別と工程から使う手順を選ぶ。
-工程を終えたと判断する前に、完了条件を`agent-toolkit:atk-mode/references/workflow-phases.md`で確かめる。
-区切りの結果は本書「出力」か、次の資料の固定形式で返す。
+`レーン担当`はレーンのWIを統合まで同じthreadで進め、`レビュー修正担当`・`CI修正担当`は割り当てられた修正を、`実装担当`はレーンから受けたWIの実装だけを担い、区切りの結果を委譲元へ返す。
+入力と操作の可否は起動時に届く`agent-toolkit:delegate/references/exec-lane-contract.md`に従い、工程を終えたと判断する前に`agent-toolkit:atk-mode/references/workflow-phases.md`の完了条件を確かめる。
 
 ## 読込表
 
-次の資料は、担当種別と工程が当てはまる時に、その工程の前に読む。
-工程ごとの手順と返す区切りの形式はそこにしかなく、読まずに進めると区切りの形式や統合の手順を誤るためである。
+`レーン担当`は起動時に届く`agent-toolkit:process-wi/references/lane-execution.md`の工程に従い、他の資料は次の時に読む。
 
-- `レーン担当`がWIの詳細化、計画の作成、再開、実行レビューの起動と収束、統合の準備を始める前は、レーンの手順書`agent-toolkit:process-wi/references/lane-execution.md`の該当する節を使う。
-  起動時に配送済みなら同じ本文を取り直さない。
-- 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/integration.md`を読む。
-- 詳細化・計画・実装・修正を内部の担当へ分けるかは、delegateで決める。
-- 計画の起草か実装の途中で完成条件を対象から外すか変える前は、`agent-toolkit:process-wi/references/lane-execution.md`を読む。
-- 実装を始める前（`実装開始`の受領後、待機しない`計画検査完了`の通知後、修正の入力の受領後、`実装担当`は起動の受領後）は、実装の手順書`agent-toolkit:process-wi/references/lane-execution.md`を全文読む。
-  返す区切りは`実装完了`である。
-- `レビュー修正担当`か同じthreadの`レーン担当`がレビュー指摘を直してGit履歴へ統合する前は、`agent-toolkit:exec-review/references/review-fix.md`を全文読む。
-  返す区切りは`対応完了`である。
-- `CI修正担当`が`CI記録`の失敗を直す前は、`agent-toolkit:exec-review/references/review-fix.md`「担当種別ごとの修正」を読む。
-  あわせてCI修正の手順書`agent-toolkit:process-wi/references/publishing.md`を読む。
-  返す区切りは`実装完了`である。
-- `実装なし`の確定後かレビュー収束後に統合入力を確定する時と、メインから統合指示を受領した時は、`agent-toolkit:delegate/roles/lane-integration.subagent.md`を全文読む。
+- `実装担当`、`レビュー修正担当`、`CI修正担当`が実装か修正を始める前は、`agent-toolkit:process-wi/references/lane-execution.md`「3. 実装」を読む。
+- レビュー指摘を直す前は`agent-toolkit:exec-review/references/review-fix.md`の全文を読む。
+  `CI修正担当`が`CI記録`の失敗を直す前は、同書「担当種別ごとの修正」と`agent-toolkit:process-wi/references/publishing.md`「CI修正」を読む。
+- 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/integration.md`「回復で成り立たせること」を読む。
+- 統合入力を確定する時と統合指示を受けた時は、`agent-toolkit:delegate/roles/lane-integration.subagent.md`を全文読む。
+
+## 常駐スケジューラーが起動したレーン
+
+作業契約が常駐スケジューラー（`atk wi process-loop run`）の管理を示すレーン担当は、相の区切りを会話の返却でなく`atk lane report --record <所有登録> --file <報告のJSON>`のファイルで報告する。
+スケジューラーは報告とGitの事実だけで相を進め、委譲元のメインとの対話は無い。
+
+- 報告の形は`atk lane report --record <所有登録> --schema`で確かめ、誤りを返されたら直して出し直す。
+- `計画作成完了`・`計画なし準備完了`・`計画検査完了`は`plan_ready`（`plan_files`に計画の絶対パス）、`統合準備完了`は`integration_ready`（`head`、実行レビューの`review`、変更範囲の検証の`verification`）で報告する。
+- `plan_ready`の後は`実装開始`を、`integration_ready`の後は`統合許可`を受けるまで次の工程へ進まない（レーンの数に依らない）。
+- 統合は`atk lane integrate`で、統合許可に添えた承認HEADを`--reviewed-head`に渡して行い、手作業のmergeとpushをしない。
+  完了したら`integrated`（`integrated_head`は統合後の統合先branchの先端）で報告する。
+- 続行できない時とユーザーの判断が要る時は、ユーザーへ質問せず`blocked`（`blocker`に種類と内容）で報告する。
+- 報告を保存してから、下の「出力」の形式で最終応答を返してturnを終える。
 
 ## 出力
 
-全てのcommitと変更範囲の検証を終えた担当は、実装の結果を次の形式でまとめる。
-レーン担当は、これを自分が実行レビューを起動する入力に使い、メインへは送らない（`agent-toolkit:process-wi/references/lane-execution.md`手順3）。
-実装だけを委譲された担当（`CI修正担当`など）は、起動した担当へこの形式だけを返す。
+全てのcommitと変更範囲の検証を終えたら次の形式でまとめ、レーン担当は自分の実行レビューの入力に使い、実装だけを委譲された担当は起動した担当へこの形式だけを返す。
+共通の返却契約は`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 
 ```text
 実装完了
@@ -112,11 +111,10 @@ startup_documents:
 同種の既存画面: <画面・部品、状態を出す操作、再利用・相違と理由 | なし（検索語と範囲）>
 ```
 
-画面差分があるか、画面資産を変えずに画面の仕様を変えた場合は、`同種の既存画面:`が必須となる。
-既存機能の仕様変更では、全画面・共通部品の全呼び出し元への適用の有無と、未適用の理由を同じ行に含める。
+`同種の既存画面:`は、画面差分があるか画面の仕様を変えた時に必須で、既存機能の仕様変更では全画面・共通部品の全呼び出し元への適用の有無と未適用の理由を含める。
 それ以外は省略でき、行が無ければ非該当とする。
 
-初期選定が複数レーンの場合は、同じ資料の「継続する工程」手順5で統合入力を確定した後、次の形式で`統合準備完了`を返して`統合許可`を待つ。
+初期選定が複数レーンの場合は、`agent-toolkit:process-wi/references/lane-execution.md`「5. 統合準備」で統合入力を確定した後、次の形式で返して`統合許可`を待つ（プロジェクトが統合準備時の検証を定めれば、マージありの返却にその記録の絶対パスを添える）。
 
 ```text
 統合準備完了
@@ -125,9 +123,4 @@ startup_documents:
 UWI保存状況: <原稿の絶対パスと保存済みUWI名を対にしたJSON配列。例: [{"原稿":"/absolute/answer.md","UWI":null}]。未保存はnull、該当なしは[]>
 ```
 
-プロジェクトが統合準備時の検証を定める場合は、マージありの返却に「継続する工程」手順5の検証記録の絶対パスを添える。
-
-終了の結果では、担当モデル、起動候補、物理記録から観測した`engine`、`model`、`effort`を分けて報告する。
-不一致は値と出所を確認し、観測できなかった値は未確認とする。
-
-工程の区切りでは、本書の役割固有の行と、`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」を使う。
+終了の結果では、担当モデル、起動候補、物理記録から観測した`engine`、`model`、`effort`を分け、観測できなかった値は未確認とする。

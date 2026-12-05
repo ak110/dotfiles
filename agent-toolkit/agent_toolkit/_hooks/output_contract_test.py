@@ -9,7 +9,6 @@ import re
 import shlex
 import subprocess
 import sys
-from collections.abc import Callable
 
 import pytest
 
@@ -99,12 +98,7 @@ def _build_fixture(
     elif fixture_name == "stop":
         payload["background_tasks"] = []
         payload["transcript_path"] = str(_write_transcript(tmp_path, _FINISHED_TURN_ENTRIES))
-        for name in (
-            "AGENT_TOOLKIT_DELEGATED_SESSION",
-            "AGENT_TOOLKIT_PROCESS_LOOP_SESSION",
-            "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID",
-        ):
-            env.pop(name, None)
+        env.pop("AGENT_TOOLKIT_DELEGATED_SESSION", None)
     elif fixture_name == "subagent_stop_advisor":
         payload["last_assistant_message"] = ""
     elif fixture_name == "user_prompt_submit":
@@ -489,11 +483,8 @@ def test_codex_pretooluse_rejects_unsupported_universal_fields(output: dict[str,
         "CPU合計最大0.791秒）。"
     ),
 )
-def test_pretooluse_public_entry_returns_host_output(
-    tmp_path: pathlib.Path, host: str, scenario: str, host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_pretooluse_public_entry_returns_host_output(tmp_path: pathlib.Path, host: str, scenario: str) -> None:
     payload, environment = _build_fixture("PreToolUse", "pretooluse", tmp_path)
-    environment = {**host_environ(), **environment}
     for name in ("AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION"):
         environment.pop(name, None)
     if host == "codex":

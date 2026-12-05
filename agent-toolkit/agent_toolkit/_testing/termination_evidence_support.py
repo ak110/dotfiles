@@ -19,8 +19,6 @@ def isolated_session(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) ->
     for key in (
         "AGENT_TOOLKIT_DELEGATED_SESSION",
         "AGENT_TOOLKIT_OWNER_SESSION",
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION",
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID",
     ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("TMPDIR", str(tmp_path))

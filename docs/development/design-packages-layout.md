@@ -87,6 +87,11 @@ importを関数の中へ移す案は、トップレベルでimportする記述�
 `agent-toolkit/agent_toolkit/hook_inventory_test.py`の`TestLazyDependencyLoading`は公開`hook.py`を子プロセスで実行し、遅延を無効化した対照より読み込むモジュールが少なく、応答が同じであることを確かめる。
 PEP 810は無効化の指定として`-X lazy_imports=none`を記すが、Python 3.15.0はこの値を拒否するため、対照は`sys.set_lazy_imports_filter`へ常に偽を返す関数を渡して作成する。
 
+遅延importは外部依存の不足と循環importを初回の使用時まで隠す。
+`scripts/check_entry_imports.py`は入口ごとの環境で遅延を無効にして読み込み、これらを試験の段階で失敗にする。
+入口と環境の一覧は同スクリプトの`_ENTRIES`にあり、`lazy`を使うファイルがどの入口にも属さなければ失敗にする。
+`_hooks/pretooluse/__init__.py`の関数内importは遅延の手段ではなく、サブモジュールの読み込みが判定の実装全体を読み込む循環を断つためにある。
+
 ## agent-toolkitの依存の宣言と開発環境
 
 `agent-toolkit/`は`pyproject.toml`と`uv.lock`を持たず、uvのプロジェクトではない。

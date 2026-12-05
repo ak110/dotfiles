@@ -11,20 +11,6 @@ Codexはagent-toolkitの標準構成に含まれる。
 dotfilesユーザーは`update-dotfiles`または`chezmoi apply`で、Codex向け`AGENTS.md`（dotfilesの個人用の規範）、スキルのリンク、プラグインをまとめて設定する。
 配布される構成と規範の届け方は[architecture-agents-codex.md](../development/architecture-agents-codex.md#codex向けの配布構成)を参照。
 
-## Codexで`atk wi process-loop`を使う
-
-統括担当をCodexにする場合は、起動前に候補列を設定する。
-起動・停止・再開などの操作は[agent-toolkit導入ガイド](claude-code-workflows.md#推奨ワークフロー)と共通である。
-
-```bash
-atk config set cli_model codex:sol/high,claude:opus[1m]/medium
-atk wi process-loop
-```
-
-process-loopはCodexの承認方針とsandbox設定を引き継ぐ。
-Windowsでは親の監視ループをCtrl+Cで終了できる。
-自動で終了できない環境では、完了報告の後に`/exit`を入力して監視ループへ戻る。
-
 ## モデル別ランチャー
 
 `astra`、`sol`、`terra`は、ローカルの通常起動で使うCodexからモデル一覧を取得し、対応する系列で利用可能な最新モデルを選ぶ。
@@ -51,7 +37,7 @@ OSS providerや`-c model_provider=...`でOpenAI以外のproviderを選んだ場�
 権限と承認の方針を保持し、再起動前の承認リクエストへの応答を新しいリクエストへ転用しない。
 新しい承認や認証が必要な場合は、Codexの表示に従って操作する。
 
-`atk run-skill`とprocess-loopの非対話Codex、および`agents_server`の委譲先は、daemonの再起動の後も作業を続ける（仕組みは[Codexの実行基盤の設計](../development/design-hosts-codex-runtime.md)を参照）。
+`atk run-skill`の非対話Codexと`agents_server`の委譲先はdaemonの再起動の後も作業を続ける（仕組みは[Codexの実行基盤の設計](../development/design-hosts-codex-runtime.md)を参照）。
 再開した親の委譲先の結果も、元の親へ届く。
 自動復旧が失敗した場合は表示された診断を確認し、`codex doctor`で状態を調べてから`codex resume`で元の会話を選ぶ。
 明示した`--remote`や`--no-daemon`の接続管理は、その指定に従う。
@@ -147,7 +133,7 @@ daemonへの更新を反映する手順は[プラグイン更新の反映](#プ�
 
 ## CodexのサブスクとAPI接続先
 
-`agents_server`のCodex委譲先と、Codexで動く`atk wi process-loop`の統括担当は、サブスクリプションと従量課金APIを役割ごとの固定の使用順で使い分ける。
+`agents_server`のCodex委譲先と、Codexで動く統括担当は、サブスクリプションと従量課金APIを役割ごとの固定の使用順で使い分ける。
 Codexではクレジットの接続を自動で使わない。
 使用順と設定例は、Claudeと共通の[接続の使い分け](claude-code-connections.md#接続の使い分け)を参照する。
 本節はCodex固有のprovider定義だけを扱う。
@@ -178,7 +164,7 @@ ChatGPTのtokenをAPIキーとして使わない。
 
 ## 利用上限後の再開
 
-`atk run-skill`、`atk wi process-loop`、`agents_server`の委譲先は、Codexの利用上限の解除後に自動で作業を続ける。
+`atk run-skill`と`agents_server`の委譲先はCodexの利用上限の解除後に自動で作業を続ける。
 待つ範囲は`codex_usage_limit_wait`で選ぶ（[工程別モデル設定](claude-code-models.md#工程別モデル設定)を参照）。
 
 ユーザーが端末で`codex`を実行して開いた対話画面は、利用上限の解除後に自動では再開しない。

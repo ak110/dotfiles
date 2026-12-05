@@ -26,7 +26,7 @@
 
 ### 自律型
 
-`atk wi process-loop`を常駐させ、依頼したい内容をAWIとして登録する。
+`atk wi process-loop run`で常駐スケジューラーを起動し、依頼したい内容をAWIとして登録する。
 登録したAWIは、調査・計画・実装・レビュー・公開まで自動で処理される。
 
 処理するリポジトリを登録し、ホームなどから起動する。
@@ -37,8 +37,11 @@ atk config repos add ~/project-a --edit allow --process-loop
 atk config repos add ~/project-b --edit allow --process-loop
 atk config repos list
 atk wi list --configured-repos
-atk wi process-loop
+atk wi process-loop run
 ```
+
+端末の前景のほか、systemdのユーザーサービスやtmuxからも起動できる。
+動作と止め方は`atk wi process-loop run --help`を参照。
 
 登録していないリポジトリへもAWIを登録できる（常駐実行の処理対象にはならない）。
 直接編集してよいリポジトリは`--edit allow`、AWIだけを投入するものは`--edit awi`、編集しないものは`--edit deny`で登録する。
@@ -48,47 +51,30 @@ cloneの無い対象も`atk config repos add github.com/example/project --edit a
 検証OSを限定する場合は`atk config repos set ~/project-a --platforms windows`のように指定する（未指定はLinuxとWindows）。
 保守ブランチと次期開発ブランチのように作業が入るブランチが複数あるリポジトリは、ブランチを系統として登録すると系統ごとに処理される（[ブランチの系統](claude-code-wi.md#ブランチの系統)）。
 ほかの配列設定は`atk config add remote_hosts remote-host`と`atk config remove remote_hosts remote-host`で要素単位に操作できる。
-統括担当をCodexにする場合は、起動前に`atk config set cli_model codex:sol/high,claude:opus[1m]/medium`を実行する。
 
 起動後に担当不在や未公開の変更、確認できない情報を調べる時は `atk status` を使う。
 ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先の要対応を、系統の登録があれば系統別に確認できる。
-対象を絞る操作と同期の違いは [process-loopと再開予約](claude-code-wi.md#process-loopと再開予約) を参照。
+対象を絞る操作と同期の違いは [process-loop](claude-code-wi.md#process-loop) を参照。
 
 未回答の確認があっても、回答に依存しない作業は続く。
 
-常駐中の操作は、巡回の会話欄と別の、同じOSアカウントの通常シェルの対話端末で行う。
+常駐中の状態の確認と中断は、別の端末で次のコマンドを使う。
 
 ```bash
 atk wi process-loop status
 atk wi process-loop abort
-atk wi process-loop instruct --from-user '次の処理へ適用する指示'
+atk wi process-loop abort-cancel
 ```
 
-`abort`と`instruct`が届く先と適用される範囲は[巡回の中断と追加指示](claude-code-wi.md#巡回の中断と追加指示)を参照。
-登録した全リポジトリを1つの統括会話が処理し、その対話CLIが端末のフォアグラウンドに表示されるため、画面を見て直接入力できる。
-前回の会話は、`resume`で予約した場合だけ再開する。
-中断した処理は `atk wi process-loop resume ID` で次回の再開を予約する。
-予約コマンド自体は会話を起動しない。
-`resume`をIDなしで実行した予約はCodexの会話選択に使える。
-Claude Codeで常駐実行を起動するとIDなしの予約では会話を起動せず、予約を保持する。
-`atk wi process-loop status`で直近の会話IDを確認し、IDを指定して予約し直す。
-Claude Codeでは起動元の`atk wi process-loop`が同じ会話を圧縮してから再開するため、手動で圧縮する必要はない。
-`resume-cancel`で未消費の予約を取り消せる。
-廃止済みのモード`auto`が指定された再開予約の確認と取消、検証OSの意味は[WIの登録と回答](claude-code-wi.md)を参照する。
+指示やコメントは`atk serve`のprocess-loopの画面から送り、処置も同じ画面に返る（[process-loopへのコメントと中断](claude-code-wi.md#process-loopへのコメントと中断)）。
+新しい依頼はAWIとして登録すれば次の観測で選定に入る。
+各リポジトリの結果は進捗報告で確かめる。
 
 登録全体を1回だけ処理する場合は、会話で `/agent-toolkit:atk-mode process-wi all-repos` を実行する。
-`atk wi process-loop --cli-subscription` を指定すると統括CLIの準備確認・起動・再試行はサブスクリプション接続に限る。
-従量課金を優先する週次予算でも切り替えず、統括が起動する委譲先の既定の接続順は変えない。
-別の接続で起動した会話を予約している場合は `atk wi process-loop resume ID` でサブスクリプション接続の会話IDを予約し直す。
-次の起動に `atk wi process-loop --cli-subscription` を指定する。
-
-`atk wi process-loop --once` は、起動した会話が終わった後に次の会話を起動しない指定である。
-Claude Codeの自動タイトルと `atk serve` のセッション一覧では、常駐の統括は `process-loop`、単回起動は `process-loop --once`、手動の全体処理は `process-wi all-repos` と表示される。
+`atk serve` のセッション一覧で、手動の全体処理は `process-wi all-repos` と表示される。
 セッション一覧の `publication` は、統合後の公開を担う担当である。
-手動の単回実行（`process-wi`と`process-loop --once`）の対象へAWIを加えるかは`atk wi add`の`--process-wi-timing`で選ぶ（詳細は`atk wi add --help`）。
-常駐実行の間はこの指定を無視してAWIをキューに残し、常駐実行の選定で扱う。
-単回の終了コードと`status`で照会できる操作要求は、[WIの登録と回答](claude-code-wi.md)を参照する。
-各リポジトリの結果は統括会話の報告で確かめる。
+手動の`process-wi`の対象へAWIを加えるかは`atk wi add`の`--process-wi-timing`で選ぶ（詳細は`atk wi add --help`）。
+常駐実行には対象の区切りが無いため、この指定を無視してAWIをキューに残し、常駐実行の選定で扱う。
 
 CIの失敗だけを1回確認してAWIとして登録する場合は、`atk wi check-alerts --target-repo <リポジトリの絶対パス>`を実行する（省略時は現在の作業ツリー）。
 AWIの処理は始めず、取得に失敗した場合は理由を示して終了コード1で終わる。

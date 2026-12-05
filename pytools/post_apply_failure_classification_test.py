@@ -32,6 +32,7 @@ from pytools._internal import (
     install_libarchive,
     install_opencode_toolkit,
     post_apply_outcome,
+    prune_agents_generations,
     prune_claude_plugin_cache,
     prune_codex_sessions,
     prune_foreign_tools,
@@ -516,6 +517,10 @@ def _atk_acl_restore_blocked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setattr(restore_agent_toolkit_acl.windows_security, "restore_inheritance", lambda _root: blocked)
 
 
+def _agents_generations_registry_unreadable(monkeypatch: pytest.MonkeyPatch, _tmp_path: Path) -> None:
+    monkeypatch.setattr(prune_agents_generations.service_prune, "prune", _raise(OSError("generations.lock")))
+
+
 # 工程名ごとに、失敗を模す手段と期待する終了コードの組を並べる。
 # 1つの工程が取得と書き換えの両方を行う場合は、両方の組を並べる。
 _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
@@ -547,6 +552,7 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "Codex plugin snapshot の生成": [(_codex_snapshot_write_fails, 1)],
     "Codex plugin のインストール": [(_codex_plugins_add_fails, 0)],
     "agents_serverのuv環境ウォームアップ": [(_uv_environment_build_fails, 1)],
+    "agents_server 旧世代の片付け": [(_agents_generations_registry_unreadable, 1)],
     "旧Codex User scope MCP登録の移行": [(_legacy_codex_mcp_removal_fails, 1)],
     "Claude 設定": [(_claude_settings_write_fails, 1)],
     "Gemini 設定": [(_gemini_settings_write_fails, 1)],

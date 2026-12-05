@@ -82,7 +82,7 @@ hookが新たに操作を止めた時と、修正の後も同じ事象が出る�
    - `setup_codex_links`で、Codex向けのdotfiles固有のスキルと`docs`へのシンボリックリンクを作る。
    - Codexのmarketplaceを登録し、プラグインの導入と更新を終える。
 2. Claude Codeを再起動するか、`/reload-plugins`を実行する。
-   巡回の統括は自分で再起動せず、公開単位の検収後の交代（`agent-toolkit:process-wi/references/orchestration.md`）で新しい会話が反映済みのプラグインを読み込む。
+   常駐スケジューラー（`atk wi process-loop run`）は、配布物のバージョンが変わると自分を起動し直す。
    対話のメインは、`mcp__plugin_agent-toolkit_agents_server__apply_runtime_changes`の`targets`へ`plugins`と`agents_server`から必要な対象を指定して反映を予約できる。
    予約した後は今のターンを終え、プラグインの再読み込みとMCPの再接続の結果を確かめる。
    再起動と反映の受付を完了と扱わず、確かめていない操作を自動で繰り返さない。

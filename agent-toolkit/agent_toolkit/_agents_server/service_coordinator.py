@@ -9,13 +9,10 @@ import logging
 import pathlib
 import uuid
 import weakref
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from typing import Any
 
-from mcp.types import CallToolRequestParams
-
 from agent_toolkit._agents_server import (
-    lane_recovery,
     resume_waits,
     retained_results,
     service_io,
@@ -33,7 +30,7 @@ from agent_toolkit._agents_server.service_projection import ProjectionHub, seed_
 from agent_toolkit._agents_server.service_registry import RegistryForwarder, restore_generation
 from agent_toolkit._agents_server.service_session_control import ServiceSessionControl, _caller_payload
 from agent_toolkit._agents_server.service_start_requests import StartRequests
-from agent_toolkit._common import agents_generation_index, file_lock, process_loop_session, session_registry
+from agent_toolkit._common import agents_generation_index, file_lock, session_registry
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 
@@ -50,7 +47,6 @@ _PREPARE_WAIT_SECONDS = 90.0
 # 確認ごとに世代索引のロックを取るため、退役を記録する旧世代とロックを取り合わない程度に間隔を空ける。
 _COMMIT_WAIT_SECONDS = 10.0
 _COMMIT_RETRY_SECONDS = 0.25
-_LANE_RECOVERY_SCAN_SECONDS = 10.0
 
 
 @dataclasses.dataclass
@@ -96,9 +92,10 @@ class ServiceCoordinator(ServiceSessionControl):
         self._contexts: set[str] = set()
         self._pending_adoptions: dict[str, dict] = {}
         self._supervisors: set[asyncio.Task[None]] = set()
-        self._lane_recovery_task: asyncio.Task[None] | None = None
-        self._next_lane_recovery_scan = 0.0
         self._discovery_written = False
+        self.retire_requested = False
+        self.mcp_connections: Callable[[], int] = lambda: 0
+        self._attached: dict[str, set[object]] = {}
         self.managers.before_controls = self.tick
         self.managers.foreign_sessions = self._foreign_sessions
 
@@ -267,18 +264,50 @@ class ServiceCoordinator(ServiceSessionControl):
     def _superseded(self) -> bool:
         return self._current()["epoch"] > self.target["epoch"]
 
+    def _handover_holdings(self) -> list[str]:
+        conversations = self.managers.conversations.values()
+        held = []
+        if conversations:
+            connected = sum(1 for item in conversations if item.connections)
+            held.append(f"会話{len(conversations)}件（接続中{connected}件）")
+        if self._runtime is None:
+            held.append("起動処理中")
+        elif self._runtime.broker._resources:
+            held.append(f"移管か回収を待つ資源{len(self._runtime.broker._resources)}件")
+        if self._incoming or self._pending_adoptions:
+            held.append(f"取り込み中の担当{len(self._incoming) + len(self._pending_adoptions)}件")
+        if self.start_requests.tasks:
+            held.append(f"処理中の起動要求{len(self.start_requests.tasks)}件")
+        return held
+
+    def holdings(self) -> list[str]:
+        """終了を妨げる保持の理由を返す。空なら終了できる。  pyfltr: allow-comment"""
+        held = self._handover_holdings()
+        if self._updates:
+            held.append("更新の準備中")
+        if any(not task.done() for task in self._moving.values()):
+            held.append("担当の移送中")
+        return held
+
     def holds_handover(self) -> bool:
-        return bool(
-            self.managers.conversations
-            or self._runtime is None
-            or self._runtime.broker._resources
-            or self._incoming
-            or self._pending_adoptions
-            or self.start_requests.tasks
-        )
+        return bool(self._handover_holdings())
 
     def can_shutdown(self) -> bool:
-        return not self._updates and not self.holds_handover() and not any(not task.done() for task in self._moving.values())
+        return not self.holdings()
+
+    def request_retire(self) -> dict:
+        """受付先でない世代に、MCP接続と保持する作業が無くなった時点での終了を求める。  pyfltr: allow-comment
+
+        アイドル終了の待ち時間だけを省き、終了の判定はアイドル終了と同じものを使う。
+        """
+        current = self.registry.current()
+        if current is not None and current["generation"] == self.generation and current["process"] == self.target["process"]:
+            return {"accepted": False, "held": ["現在の受付先"]}
+        self.retire_requested = True
+        held = self.holdings()
+        if connections := self.mcp_connections():
+            held.insert(0, f"MCP接続{connections}件")
+        return {"accepted": True, "held": held}
 
     def has_dependent_generation(self) -> bool:
         # pyfltr: allow-comment 現行受付は退役前の旧世代の登録・結果も書く。
@@ -458,102 +487,6 @@ class ServiceCoordinator(ServiceSessionControl):
         if not supervisor.cancelled() and (error := supervisor.exception()) is not None:
             _LOG.error("準備の静止の解除で失敗しました", exc_info=error)
 
-    def _schedule_lane_recovery(self) -> None:
-        now = asyncio.get_running_loop().time()
-        if (
-            now < self._next_lane_recovery_scan
-            or self._lane_recovery_task is not None
-            or not any(
-                process_loop_session.identified_process_loop_session_id(conversation.caller.environment)
-                for conversation in self.managers.conversations.values()
-            )
-        ):
-            return
-        self._next_lane_recovery_scan = now + _LANE_RECOVERY_SCAN_SECONDS
-        # 走査は受付中の起動に数えない。数えると会話の無い世代の終了と引き渡しが走査の間止まる。  pyfltr: allow-comment
-        # 走査が発行する`start`は、通常の受付と同じ`gate`の受理で引き渡しと順序付けられる。  pyfltr: allow-comment
-        task = asyncio.create_task(self._recover_stopped_lanes())
-        self._lane_recovery_task = task
-
-        def finished(completed: asyncio.Task[None]) -> None:
-            self._lane_recovery_task = None
-            if not completed.cancelled() and (error := completed.exception()) is not None:
-                _LOG.error("レーンの自動引き継ぎの確認に失敗しました", exc_info=error)
-
-        task.add_done_callback(finished)
-
-    async def _recover_stopped_lanes(self) -> None:
-        """稼働中の統括の配下で、作業を残して終わったレーン担当の後任を`handoff_from`で起動する。  pyfltr: allow-comment
-
-        統括が待機の表示を読む操作を待たない。対象の判定と後任の一意性は`lane_recovery`と`start`の引き継ぎ経路が持つ。
-        """
-        state_root = self.directory.parent.parent
-        for owner, conversation in tuple(self.managers.conversations.items()):
-            if not process_loop_session.identified_process_loop_session_id(conversation.caller.environment):
-                continue
-            with self.managers._bound(conversation):
-                root = await run_file_operation(lane_recovery.active_root, owner, conversation.caller.environment, state_root)
-                if root is None:
-                    continue
-                sessions = conversation.manager.sessions
-                for session in tuple(sessions.values()):
-                    try:
-                        await self._recover_stopped_lane(owner, conversation, root, session, state_root)
-                    except Exception:  # pylint: disable=broad-exception-caught
-                        # 1件の確認の失敗で、同じ統括の他のレーンの引き継ぎを止めない。  pyfltr: allow-comment
-                        _LOG.exception("レーンの自動引き継ぎの確認に失敗しました: session_id=%s", session.session_id)
-
-    async def _recover_stopped_lane(
-        self, owner: str, conversation: Any, root: str, session: Any, state_root: pathlib.Path
-    ) -> None:
-        reason = lane_recovery.candidate(session)
-        if (
-            reason is None
-            or session.session_id in conversation.handoff_successors
-            or await self.start_requests.read_handoff(owner, session.session_id) is not None
-        ):
-            return
-        if lane_recovery.handoff_depth(session, conversation.manager.sessions) >= lane_recovery.MAX_CONSECUTIVE_HANDOFFS:
-            _LOG.warning(
-                "lane_recovery_skipped root=%s predecessor=%s reason=%s cause=consecutive_handoffs",
-                root,
-                session.session_id,
-                reason,
-            )
-            return
-        request = lane_recovery.Recovery(root, session.session_id, session.turn_seq, reason)
-        if not await run_file_operation(
-            lane_recovery.recoverable_assignment, session, request, owner, conversation.caller.environment, state_root
-        ):
-            return
-        progress = await run_file_operation(lane_recovery.capture_progress, session, state_root)
-        if progress is not None and session.handoff_predecessor is not None:
-            previous = await self.start_requests.read_handoff(owner, session.handoff_predecessor)
-            if lane_recovery.did_not_progress(session.session_id, previous, progress):
-                _LOG.info(
-                    "lane_recovery_skipped root=%s predecessor=%s reason=%s cause=no_progress",
-                    root,
-                    session.session_id,
-                    reason,
-                )
-                return
-        request = dataclasses.replace(request, progress=progress)
-        params = CallToolRequestParams(name="start", arguments={"handoff_from": request.predecessor})
-        with lane_recovery.AUTOMATIC_HANDOFF.set(request):
-            result = await self.call_tool(None, params)
-        outcome = {} if result.is_error else result.structured_content or {}
-        _LOG.info(
-            "lane_recovery root=%s predecessor=%s successor=%s status=%s reason=%s error=%s",
-            root,
-            request.predecessor,
-            outcome.get("session_id"),
-            outcome.get("status"),
-            reason,
-            " ".join(item.text for item in result.content if getattr(item, "type", None) == "text")[:500]
-            if result.is_error
-            else None,
-        )
-
     async def tick(self) -> bool:
         """未確定の旧所有者の復旧を再試行し、受付が先に進んでいれば終了した会話を移す。"""
         await self._retry_adoptions()
@@ -587,10 +520,7 @@ class ServiceCoordinator(ServiceSessionControl):
         if current["generation"] == self.generation:
             # pyfltr: allow-comment 自分が現行の記録にいる通常経路では、索引を読み直さない。
             registered_here = current is not self.target and current.get("process") == self.target.get("process")
-            allow_new_work = not self._updates and (registered_here or not self.registration_lost())
-            if allow_new_work:
-                self._schedule_lane_recovery()
-            return allow_new_work
+            return not self._updates and (registered_here or not self.registration_lost())
         for conversation in tuple(self.managers.conversations.values()):
             for session in tuple(conversation.manager.sessions.values()):
                 if self._ended_turn(session) and session.session_id not in self._uncertain:

@@ -69,7 +69,7 @@ def _stop(path: pathlib.Path, **extra: object) -> dict[str, object]:
 
 @pytest.fixture(name="transcript")
 def _transcript(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
-    for key in ("AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION"):
+    for key in ("AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.delenv(completion_exit.DISABLE_ENV, raising=False)
     monkeypatch.setenv(completion_exit.LAUNCH_ENV, "a" * 32)

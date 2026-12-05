@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import (
     service_transport,
     shared_roots,
     state,
+    state_publication,
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
@@ -557,7 +558,7 @@ async def test_control_save_snapshots_only_affected_sessions(tmp_path, monkeypat
     updated = sessions[f"child-{unchanged_count}"]
     writer = service_projection.ServiceStatusWriter(sessions, shared_roots.StatusFileIdentity("root", "root.json", None), hub)
     await writer.activate_async()
-    state.add_touch_listener(writer.schedule, sessions=sessions, on_session=writer.schedule_session)
+    state_publication.add_touch_listener(writer.schedule, sessions=sessions, on_session=writer.schedule_session)
     snapshot = service_state.snapshot
     seen = []
 
@@ -584,7 +585,7 @@ async def test_control_save_snapshots_only_affected_sessions(tmp_path, monkeypat
         await writer._flush_pending()  # pylint: disable=protected-access
         assert seen[-2:] == [updated.session_id, first.session_id]
     finally:
-        state.remove_touch_listener(writer.schedule)
+        state_publication.remove_touch_listener(writer.schedule)
         await writer.deactivate_async()
 
 

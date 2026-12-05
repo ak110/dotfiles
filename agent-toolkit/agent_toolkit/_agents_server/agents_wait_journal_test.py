@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 
 import pytest
 
@@ -22,7 +22,6 @@ from agent_toolkit._agents_server import (
     wait_output,
 )
 from agent_toolkit._common import file_lock
-from agent_toolkit._testing import isolation
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
 from agent_toolkit._testing.agents_wait_support import _write_own_status
 
@@ -59,7 +58,7 @@ def _wait_as(recipient: str, state_root: pathlib.Path, capsys: pytest.CaptureFix
 
 
 @contextlib.contextmanager
-def _lock_held_by_another_process(lock: pathlib.Path, environment: dict[str, str]) -> Generator[None]:
+def _lock_held_by_another_process(lock: pathlib.Path) -> Generator[None]:
     holder = subprocess.Popen(  # noqa: S603
         [
             sys.executable,
@@ -72,7 +71,6 @@ def _lock_held_by_another_process(lock: pathlib.Path, environment: dict[str, str
             "time.sleep(60)\n",
             str(lock),
         ],
-        env=environment,
         stdout=subprocess.PIPE,
         text=True,
     )
@@ -298,16 +296,12 @@ def test_second_transfer_after_a_recorded_but_undeleted_result_does_not_repeat_i
 
 
 @pytest.mark.parametrize("held", ["result", "journal"])
-def test_orchestrator_wait_returns_at_the_timeout_while_another_process_holds_a_lock(
-    wait_environment, tmp_path, monkeypatch, capsys, host_environ, held
-):
+def test_wait_returns_at_the_timeout_while_another_process_holds_a_lock(wait_environment, tmp_path, monkeypatch, capsys, held):
     """別プロセスが結果か案内の記録のロックを持つ間も`--timeout`で戻り、
 
     原本を残して次の待機で案内する。  pyfltr: allow-comment
     """
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
-    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 60)
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 1)
     _write_own_status(wait_environment, [{"session_id": "lane", "status": "running"}])
     original = _publish(wait_environment, "lane", agent_message="レーンの結果")
     lock = (
@@ -316,15 +310,15 @@ def test_orchestrator_wait_returns_at_the_timeout_while_another_process_holds_a_
         else wait_journal.journal_path("root-session", tmp_path).with_name("journal.jsonl.lock")
     )
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with _lock_held_by_another_process(lock, host_environ()):
+    with _lock_held_by_another_process(lock):
         started = time.monotonic()
         with pytest.raises(SystemExit, match="3"):
-            atk.main(["wi", "process-loop", "wait", "--timeout", "1"])
+            atk.main(["agents", "wait"])
         assert 1 <= time.monotonic() - started < 5
         assert "レーンの結果" not in capsys.readouterr().out
         assert original.exists()
     with pytest.raises(SystemExit, match="0"):
-        atk.main(["wi", "process-loop", "wait", "--timeout", "1"])
+        atk.main(["agents", "wait"])
     assert "レーンの結果" in capsys.readouterr().out
 
 
@@ -347,7 +341,6 @@ def test_real_wait_blocks_until_a_new_end_arrives(
     wait_environment: pathlib.Path,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
-    host_environ: Callable[[], dict[str, str]],
 ) -> None:
     _write_own_status(
         wait_environment, [{"session_id": "session-1", "status": "running"}, {"session_id": "session-2", "status": "running"}]
@@ -364,12 +357,7 @@ def test_real_wait_blocks_until_a_new_end_arrives(
         "atk.main(['agents', 'wait'])\n",
         encoding="utf-8",
     )
-    environment = host_environ()
-    for name in (*isolation.HOME_ENVIRONMENT_NAMES, *isolation.CONFIG_DIRECTORY_ENVIRONMENT_NAMES):
-        if name in os.environ:
-            environment[name] = os.environ[name]
-        else:
-            environment.pop(name, None)
+    environment = dict(os.environ)
     for name in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION", "CODEX_THREAD_ID", "CLAUDECODE"):
         environment.pop(name, None)
     environment["CLAUDE_CODE_SESSION_ID"] = "root-session"
@@ -395,39 +383,6 @@ def test_real_wait_blocks_until_a_new_end_arrives(
     assert "session_id=session-2" in out
     assert "session_id=session-1" not in out
     assert "新着" in out
-
-
-def test_orchestrator_wait_returns_a_child_end_then_waits_for_signals(wait_environment, monkeypatch, capsys):
-    from agent_toolkit._atk.wi import process_loop_log  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
-    _write_own_status(wait_environment, [{"session_id": "lane", "status": "running"}])
-    _publish(wait_environment, "lane", agent_message="レーンの結果")
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["wi", "process-loop", "wait"])
-    assert "レーンの結果" in capsys.readouterr().out
-
-    _write_own_status(wait_environment, [])
-    process_loop_log.append_instruction("配下が無い間の指示")
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["wi", "process-loop", "wait"])
-    assert "配下が無い間の指示" in capsys.readouterr().out
-    assert not process_loop_log.read_instructions()
-
-
-def test_orchestrator_wait_with_a_quiet_child_returns_at_the_given_timeout(wait_environment, monkeypatch, capsys):
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
-    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 60)
-    _write_own_status(wait_environment, [{"session_id": "lane", "status": "running"}])
-
-    started = time.monotonic()
-    with pytest.raises(SystemExit, match="3"):
-        atk.main(["wi", "process-loop", "wait", "--timeout", "1"])
-    elapsed = time.monotonic() - started
-    assert 1 <= elapsed < 5
-    assert '"session_id":"lane","status":"running"' in capsys.readouterr().out
 
 
 _CRASH_AFTER_JOURNAL = """
@@ -461,9 +416,8 @@ def _delivered_text(stdout: str) -> str:
     return "\n".join([stdout, *referenced])
 
 
-@pytest.mark.parametrize("command", [["agents", "wait"], ["wi", "process-loop", "wait", "--timeout", "1"]])
 @pytest.mark.parametrize("kind", ["result", "notice"])
-def test_cli_wait_stopped_right_after_the_journal_has_already_delivered_the_row(wait_environment, tmp_path, command, kind):
+def test_cli_wait_stopped_right_after_the_journal_has_already_delivered_the_row(wait_environment, tmp_path, kind):
     """エージェント環境のCLIが記録の確定直後に止まっても、案内の行は既に呼び出し元の標準出力へ届いている。
 
     `atk`の自動保存が標準出力を受け取って終了時に書く形では、ここで止まると記録だけが残り案内を失う。  pyfltr: allow-comment
@@ -485,11 +439,9 @@ def test_cli_wait_stopped_right_after_the_journal_has_already_delivered_the_row(
         **os.environ,
         "CLAUDECODE": "1",
         "CLAUDE_CODE_SESSION_ID": "root-session",
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": "root-session",
     }
     completed = subprocess.run(  # noqa: S603
-        [sys.executable, "-c", _CRASH_AFTER_JOURNAL, str(tmp_path), *command],
+        [sys.executable, "-c", _CRASH_AFTER_JOURNAL, str(tmp_path), "agents", "wait"],
         env=environment,
         capture_output=True,
         text=True,
@@ -530,7 +482,7 @@ def test_windows_lock_contention_on_a_result_keeps_it_for_the_next_wait(wait_env
     assert _announced(rows, "session-1") == 1
 
 
-def test_a_locked_journal_of_another_root_does_not_hold_back_free_results(wait_environment, tmp_path, host_environ, capsys):
+def test_a_locked_journal_of_another_root_does_not_hold_back_free_results(wait_environment, tmp_path, capsys):
     """移譲で引き取った別rootの記録のロックを別プロセスが持つ間も、
 
     自分のrootの結果はその待機で案内する。  pyfltr: allow-comment
@@ -543,7 +495,7 @@ def test_a_locked_journal_of_another_root_does_not_hold_back_free_results(wait_e
     )
     lock = wait_journal.journal_path("former-root", tmp_path).with_name("journal.jsonl.lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with _lock_held_by_another_process(lock, host_environ()):
+    with _lock_held_by_another_process(lock):
         code, rows = _wait(capsys)
         assert code == 0
         assert [(row["session_id"], row["status"]) for row in rows] == [("session-1", "completed")]

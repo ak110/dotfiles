@@ -298,8 +298,8 @@ def show_versions(
         print("共有の更新では隔離領域のagents_serverは置き換わりません。実際のMCP接続先は別に確認してください。")
     if agents[0] and target is not None and branch is None:
         print("公開の配布経路を特定できません。--published と --published-branch（develop または master）を指定してください。")
-    if not checks or any(check.status != "match" for check in checks):
-        if checks and not unresolved:
+    if any(check.status != "match" for check in checks):
+        if not unresolved:
             print("検収対象の配布系統を確認してください。")
         else:
             print("接続と稼働状態を確認し、必要な更新・再起動の後に同じコマンドで再確認してください。")

@@ -479,7 +479,7 @@ async def test_session_retry_reports_terminal_failure(screen_harness: _ScreenHar
         await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     else:
         await item.click()
-    expected = "見つかりません" if terminal == 404 else "取得できません"
+    expected = "見つかりません" if terminal == 404 else "アクセスが拒否されました"
     await playwright.async_api.expect(page.locator("#detail")).to_contain_text(expected, timeout=15000)
     await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
     assert calls == 3

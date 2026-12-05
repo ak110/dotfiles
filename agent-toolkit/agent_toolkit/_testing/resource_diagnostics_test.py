@@ -18,7 +18,7 @@ from unittest import mock
 import pytest
 from pyfltr.command import execution_slot
 
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import process_scan, process_tree
 from agent_toolkit._testing import pytest_plugin, resource_diagnostics
 
 
@@ -133,7 +133,7 @@ def test_file_holders_preserves_api_state_and_closes_handle(monkeypatch: pytest.
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(ctypes, "WinDLL", lambda name, **_kwargs: kernel if name == "kernel32" else native, raising=False)
     monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
-    monkeypatch.setattr(process_tree, "identity", lambda pid, **_kwargs: {"pid": pid, "created_at": 1.0, "ppid": 12})
+    monkeypatch.setattr(process_scan, "identity", lambda pid, **_kwargs: {"pid": pid, "created_at": 1.0, "ppid": 12})
     if outcome in ("raise", "close-failed"):
         with pytest.raises(OSError, match="模擬API失敗" if outcome == "raise" else "handleを閉じられません"):
             resource_diagnostics.file_holders(pathlib.Path("failure"))
@@ -252,9 +252,7 @@ def test_pytest_cleanup_preserves_failure_and_reports_cause_path(
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windowsのファイル共有違反とネイティブAPIを検証する")
-def test_windows_owned_holder_is_identified_and_released(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_windows_owned_holder_is_identified_and_released(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     """所有子の実PIDと失敗パスを対応付け、子の終了後に削除と診断handleの解放を確認する。"""
     target = tmp_path / "locked.txt"
     target.write_text("保持試験", encoding="utf-8")
@@ -273,7 +271,6 @@ def test_windows_owned_holder_is_identified_and_released(
     with process_tree.process_scope(
         [sys.executable, str(script), str(target), str(ready)],
         stdin=subprocess.PIPE,
-        env=host_environ(),
     ) as child:
         deadline = time.monotonic() + 30
         holder_pid = None
@@ -285,7 +282,7 @@ def test_windows_owned_holder_is_identified_and_released(
                 holder_pid = int(ready.read_text(encoding="utf-8"))
             if holder_pid is None:
                 time.sleep(0.01)
-        before = [process_tree.identity(holder_pid)]
+        before = [process_scan.identity(holder_pid)]
         with pytest.raises(OSError) as failure:
             target.unlink()
         assert getattr(failure.value, "winerror", None) == 32
@@ -293,7 +290,7 @@ def test_windows_owned_holder_is_identified_and_released(
             failure.value,
             directory=tmp_path,
             before=before,
-            after=[process_tree.identity(holder_pid)],
+            after=[process_scan.identity(holder_pid)],
         )
         record = json.loads(capsys.readouterr().err.removeprefix("resource-diagnostics: "))
         observed = record["failures"][0]

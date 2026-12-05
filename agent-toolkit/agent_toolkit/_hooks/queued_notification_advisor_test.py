@@ -140,47 +140,6 @@ def test_mixed_agent_and_bash_notifications_keep_distinct_guidance(tmp_path: pat
     assert _evaluate(transcript) == ("approve", "")
 
 
-@pytest.mark.parametrize(
-    "phase,loop,other,notifies",
-    [
-        ("resumed", True, False, False),
-        ("resumed", True, True, True),
-        ("submitting", True, False, False),
-        ("submitting", True, True, True),
-        ("pending", True, False, True),
-        ("resumed", False, False, True),
-    ],
-)
-def test_restarted_wait_notification_does_not_pause_loop(
-    tmp_path,
-    monkeypatch,
-    phase,
-    loop,
-    other,
-    notifies,
-) -> None:
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1" if loop else "")
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    directory = tmp_path / "agent-toolkit-function-hooks"
-    directory.mkdir()
-    (directory / "restart-queued-session.txt").write_text(
-        json.dumps(
-            {
-                "phase": phase,
-                "waits": [{"id": "b6n4gipz5", "command": "atk agents wait"}],
-            }
-        ),
-        encoding="utf-8",
-    )
-    events = [_queue("enqueue", _notification())]
-    if other:
-        events.append(_queue("enqueue", _notification("unrelated")))
-    transcript = _write_transcript(tmp_path, events)
-    payload = json.dumps({"session_id": "queued-session", "transcript_path": str(transcript)})
-    assert (subject.evaluate(payload)[0] == "notify") is notifies
-
-
 def test_new_notification_after_notified_one_is_reported_alone(tmp_path: pathlib.Path) -> None:
     first = _notification()
     second = _notification("bj8pfie1d", "/tmp/claude-1000/tasks/bj8pfie1d.output")

@@ -18,7 +18,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import layout, submit
 from agent_toolkit._common import recorded_process, session_registry, state_paths
 from agent_toolkit._testing import git_repository, isolation
-from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
+from agent_toolkit._testing.run_skill_support import set_orchestrate_environment
 
 _REQUEST: dict[str, Any] = {
     "request_id": "request-1",
@@ -50,7 +50,7 @@ assert pathlib.Path.cwd() == path.parent / "checkout"
 assert (pathlib.Path.cwd() / ".git").is_dir()
 assert not any(name in os.environ for name in (
     "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID", "AGENT_TOOLKIT_LANE_SESSION_ID",
-    "AGENT_TOOLKIT_RESTART_SPEC", "AGENT_TOOLKIT_HANDOFF_PATH", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION",
+    "AGENT_TOOLKIT_RESTART_SPEC", "AGENT_TOOLKIT_HANDOFF_PATH",
     "GIT_INDEX_FILE", "GIT_WORK_TREE"
 ))
 notes = private_notes.default_private_notes()
@@ -187,7 +187,6 @@ def test_parent_exit_resend_ticket_and_synced_finish(
         "AGENT_TOOLKIT_LANE_SESSION_ID",
         "AGENT_TOOLKIT_RESTART_SPEC",
         "AGENT_TOOLKIT_HANDOFF_PATH",
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION",
         "GIT_INDEX_FILE",
         "GIT_WORK_TREE",
     ):

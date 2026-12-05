@@ -32,10 +32,12 @@ export function entryStateText(entry) {
   return STATE_LABELS[displayState(entry)] || STATE_LABELS.unknown;
 }
 
+const DISPLAY_REASONS = {'dependency-unmet-internal': 'blocked', 'dependency-unmet-external': 'blocked'};
+
 function blockedLabel(entry) {
   if (entry.waiting_for_answer === true) return 'waiting_for_answer';
   if (!entry.blocked_reason || entry.blocked_reason === 'cooldown-until') return '';
-  return entry.blocked_reason;
+  return DISPLAY_REASONS[entry.blocked_reason] || entry.blocked_reason;
 }
 
 function updateEntryStateDisplay(entry, button, badge, title) {

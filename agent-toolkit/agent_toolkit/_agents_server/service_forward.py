@@ -20,7 +20,9 @@ from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import (
     delegated_session,
     file_lock,
+    mcp_environment,
     plugin_environment,
+    plugin_root_leases,
     runtime_environment,
     service_distribution,
     windows_job,
@@ -134,6 +136,7 @@ def _launch_service(
     離脱を許さないJobは、離脱を指定した起動をアクセス拒否で拒む。実行ファイルへの権限不足も同じ拒否になるため、
     指定を替えた起動が成功した場合だけ、Jobによる拒否として診断へ残す。
     """
+    plugin_root_leases.reserve_start(cwd.parent)
     refused = False
     for index, flags in enumerate(attempts):
         try:
@@ -238,32 +241,15 @@ def ensure_service(
             if generation == requested:
                 root = source
             python = plugin_environment.prepared_python(root, caller.environment) or python or pathlib.Path(sys.executable)
-            env = {
-                key: value
-                for key, value in caller.environment.items()
-                if key
-                in {
-                    "PATH",
-                    "PATHEXT",
-                    "HOME",
-                    "USERPROFILE",
-                    "LOCALAPPDATA",
-                    "APPDATA",
-                    "SYSTEMROOT",
-                    "WINDIR",
-                    "TEMP",
-                    "TMP",
-                    "TMPDIR",
-                    "XDG_STATE_HOME",
-                    "XDG_CONFIG_HOME",
-                    "XDG_CACHE_HOME",
-                    "XDG_DATA_HOME",
+            env = mcp_environment.shared_service_environment(
+                caller.environment,
+                retained=(
                     codex_spawn_diagnostics.ENV,
                     plugin_environment.RUNTIME_DATA_ENV,
                     "CLAUDE_PLUGIN_DATA",
                     "PLUGIN_DATA",
-                }
-            }
+                ),
+            )
             if publish:
                 env[service_transport.AUTO_PUBLISH_ENV] = "1"
             command = [
@@ -559,13 +545,13 @@ def forward(
                 previous_progress = bridge.progress
                 # pyfltr: allow-comment 公開先へ直接つなぐ。配布ルートから再計算すると退役済みの旧コードを再予約する。
                 target = current
-        except Exception as error:
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            # pyfltr: allow-comment どの型の失敗でも、ホストへ未送信の応答を返し、転送側の終了診断に残してから終える。
             with contextlib.suppress(OSError):
                 bridge.fail_startup()
-            if not isinstance(error, (EOFError, OSError, ValueError, RuntimeError)):
-                raise
             if target is not None:
                 _add_service_diagnostic(error, registry.directory, target["generation"])
+            bridge.diagnostics.record("process_exited", error, returncode=1)
             traceback.print_exc()
             report(
                 str(error),

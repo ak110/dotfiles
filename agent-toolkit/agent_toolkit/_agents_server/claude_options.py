@@ -89,8 +89,7 @@ def _build_options(
 ) -> Any:
     """起動区分ごとの自前システム指示と委譲先の印を持つSDKオプションを組む。
 
-    `ClaudeAgentOptions.env`は継承環境へ後から重なるため、process-loopの印を継承したまま
-    委譲先の印を追加する。
+    `ClaudeAgentOptions.env`は継承環境へ後から重なるため、継承した印を残したまま委譲先の印を追加する。
     共有状態を所有するManagerから受け取ったrootを委譲先へ渡す。
     親の`--settings`層へ同じenvを合成し、ユーザー・project設定のenvより優先させる。
     親を取得・解析できない場合はenvだけのsettingsを使う。

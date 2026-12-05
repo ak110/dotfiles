@@ -417,7 +417,8 @@ _UNRESPONSIVE = "import time; time.sleep(120)"
         pytest.param(0.3, _UNRESPONSIVE, 2, id="deadline-in-launch"),
         pytest.param(
             0.5,
-            f"import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); {_UNRESPONSIVE}",
+            "import signal, pathlib; signal.signal(signal.SIGTERM, signal.SIG_IGN); pathlib.Path({ready!r}).touch(); "
+            + _UNRESPONSIVE,
             1,
             id="deadline-while-ending-listing",
             marks=pytest.mark.skipif(os.name != "posix", reason="WindowsのTerminateProcessは子が拒めない"),
@@ -425,7 +426,7 @@ _UNRESPONSIVE = "import time; time.sleep(120)"
     ],
 )
 async def test_one_shot_to_unresponsive_host_ends_within_its_timeout(
-    monkeypatch: pytest.MonkeyPatch, resolve_timeout: float, remote_code: str, ssh_runs: int
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, resolve_timeout: float, remote_code: str, ssh_runs: int
 ) -> None:
     """応答しない接続先への単発の要求は、版の照会と起動を合わせて要求の上限で、その上限を示す`subprocess.TimeoutExpired`になる。
 
@@ -440,7 +441,11 @@ async def test_one_shot_to_unresponsive_host_ends_within_its_timeout(
 
     async def unresponsive(*cmd: str, **kwargs: typing.Any) -> asyncio.subprocess.Process:
         runs.append(cmd)
-        return await real_exec(sys.executable, "-c", remote_code, **kwargs)
+        ready = tmp_path / f"ready-{len(runs)}"
+        process = await real_exec(sys.executable, "-c", remote_code.format(ready=str(ready)), **kwargs)
+        while "{ready" in remote_code and not ready.exists():
+            await asyncio.sleep(0.01)
+        return process
 
     monkeypatch.setattr(serve_remote.asyncio, "create_subprocess_exec", unresponsive)
     request = serve_remote.run_remote_helper(
@@ -893,6 +898,11 @@ def test_stderr_excerpt_redacts_credentials_before_taking_tail(prefix: str) -> N
         (serve_remote.RemoteHelperError(255, b"user@host: Permission denied (publickey)."), 403),
         (serve_remote.RemoteHelperError(255, b"Connection timed out"), 503),
         (serve_remote.RemoteHelperError(255, b"Host key verification failed."), 403),
+        (ValueError("invalid helper result"), 500),
+        (serve_remote.RemoteHelperError(1, b"unexpected bug"), 500),
+        (serve_remote.RemoteHelperError(255, b"unexpected diagnostic"), 503),
+        (serve_remote.RemoteHelperError(255, b"Traceback (most recent call last):\nValueError"), 500),
+        (serve_remote.RemoteHelperError(255, b"Connection to peer port 22 timed out"), 503),
     ],
 )
 def test_read_failure_status_preserves_the_cause(error, status):

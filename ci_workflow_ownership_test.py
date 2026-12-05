@@ -10,7 +10,6 @@ import typing
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -262,6 +261,8 @@ def test_common_ci_release_boundary(
         ("future/input.bin", "push", "feature", "normal", (True, True)),
         ("docs/development/note.md", "push", "feature", "missing-history", (True, True)),
         ("docs/development/note.md", "push", "feature", "first", (True, True)),
+        ("docs/development/note.md", "push", "feature", "force-push", (False, False)),
+        ("docs/development/note.md", "push", "feature", "diverged", (False, False)),
         ("docs/development/note.md", "push", "develop", "normal", (True, True)),
         ("docs/development/note.md", "push", "master", "normal", (True, True)),
         ("docs/development/note.md", "push", "release/2026-12-05-08", "normal", (True, True)),
@@ -277,7 +278,6 @@ def test_common_ci_release_boundary(
 def test_ci_scope_runs_real_workflow_selection(
     workflow_data: dict[str, object],
     tmp_path: Path,
-    host_environ: Callable[[], dict[str, str]],
     changed_path: str,
     event: str,
     branch: str,
@@ -299,6 +299,14 @@ def test_ci_scope_runs_real_workflow_selection(
     if branch != "develop":
         _run_git(repository, "switch", "-c", branch)
     before = base
+    if mode == "diverged":
+        # 強制push前の旧tipが取得でき、新HEADの祖先ではない。  pyfltr: allow-comment
+        _run_git(repository, "switch", "-c", "old-tip")
+        (repository / "old.txt").write_text("old\n", encoding="utf-8")
+        _run_git(repository, "add", ".")
+        _run_git(repository, "commit", "-m", "old tip")
+        before = _run_git(repository, "rev-parse", "HEAD")
+        _run_git(repository, "switch", branch)
     if mode == "branch-history":
         (repository / "rust").mkdir()
         (repository / "rust/input.rs").write_text("input\n", encoding="utf-8")
@@ -324,8 +332,9 @@ def test_ci_scope_runs_real_workflow_selection(
     script_path = tmp_path / "scope.py"
     script_path.write_text(script, encoding="utf-8")
     output = tmp_path / "output"
-    host = host_environ()
-    environment: dict[str, str] = {key: host[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "PATHEXT") if key in host}
+    environment: dict[str, str] = {
+        key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "PATHEXT") if key in os.environ
+    }
     environment.update(
         {
             "HOME": str(tmp_path / "home"),
@@ -335,7 +344,7 @@ def test_ci_scope_runs_real_workflow_selection(
             "REF_NAME": f"refs/heads/{branch}",
             "CURRENT_SHA": head,
             "PR_BASE_SHA": "" if mode == "missing-pr-base" else base,
-            "BEFORE_SHA": "0" * 40 if mode == "first" else before,
+            "BEFORE_SHA": {"first": "0" * 40, "force-push": "1" * 40}.get(mode, before),
             "GITHUB_OUTPUT": str(output),
         }
     )
@@ -351,7 +360,12 @@ def test_ci_scope_runs_real_workflow_selection(
     )
     assert result.returncode == 0, result.stderr
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
-    assert set(values) == {"rust", "browser", "pytest_impact", "scope_reason"}
+    assert set(values) == {"rust", "browser", "pytest_impact", "scope_reason", "compare_base"}
+    # 強制pushで直前のOIDが無くても、比較元はorigin/developとのmerge-baseへ戻る。  pyfltr: allow-comment
+    expected_base = (
+        environment["PR_BASE_SHA"] if event == "pull_request" else before if mode in {"branch-history", "diverged"} else base
+    )
+    assert values["compare_base"] == expected_base
     assert values["rust"] in {"true", "false"} and values["browser"] in {"true", "false"}
     assert (values["rust"] == "true", values["browser"] == "true") == expected
     # 影響選択を使うのは、統合先・公開・統合候補以外の作業ブランチへのpushだけ。  pyfltr: allow-comment
@@ -380,7 +394,6 @@ def test_ci_scope_runs_real_workflow_selection(
 def test_ci_scope_failure_is_not_an_intentional_skip(
     workflow_data: dict[str, object],
     tmp_path: Path,
-    host_environ: Callable[[], dict[str, str]],
     job_name: str,
     owns: str,
     owner_result: str,
@@ -395,9 +408,8 @@ def test_ci_scope_failure_is_not_an_intentional_skip(
     environment = workflow_mapping(step["env"])
     flag = "rust" if job_name == "rust-lint" else "browser"
     assert environment["SELECTED"] == f"${{{{ needs.common-ci-owner.outputs.{flag} }}}}"
-    runtime = host_environ()
     child_environment: dict[str, str] = {
-        key: runtime[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "PATHEXT") if key in runtime
+        key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "PATHEXT") if key in os.environ
     }
     child_environment.update(
         {

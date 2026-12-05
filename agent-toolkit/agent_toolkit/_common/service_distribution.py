@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import functools
 import hashlib
@@ -9,24 +8,19 @@ import os
 import pathlib
 import stat
 import time
-from collections.abc import Mapping
 
 from agent_toolkit._common import (
-    agents_generation_index,
-    delegated_session,
     file_lock,
     plugin_environment,
-    process_loop_session,
     runtime_environment,
     state_paths,
 )
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._common import plugin_root_leases
 lazy from agent_toolkit._common.windows_elevation import current_process_elevated
 
 SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
 UPDATE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_UPDATE"
-PROCESS_LOOP_MCP_ROOT_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_MCP_ROOT"
 DISTRIBUTION_SCOPE_PREFIX = "distribution:"
 _MARKER = ".agent-toolkit-plugin-root.json"
 # pyfltr: allow-comment `.orphaned_at`（Claude Code）と`.dotfiles-retired-holders.json`（dotfilesのcache回収）は
@@ -59,59 +53,6 @@ def scoped_namespace(base: pathlib.Path, scope: str | None) -> pathlib.Path:
         return base
     digest = hashlib.sha256(scope.encode()).hexdigest()
     return base.with_name(f"{base.name}-isolated-{digest}")
-
-
-def _published_mcp_root(root: pathlib.Path, caller: runtime_environment.CallerContext) -> pathlib.Path | None:
-    directory = normal_namespace(caller)
-    current = agents_generation_index.current_generation(directory) if directory.is_dir() else None
-    roots = (current.get("root"),) if current else (caller.environment.get(PROCESS_LOOP_MCP_ROOT_ENV), str(root))
-    if current and isinstance(value := current.get("root"), str) and pathlib.Path(value).is_absolute():
-        # pyfltr: allow-comment 受付終了と起動が重なっても、回収される保持コピーより先に公開済みの配布元を使う。
-        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-            roots = (str(source_root(pathlib.Path(value))), *roots)
-    for value in dict.fromkeys(value for value in roots if isinstance(value, str)):
-        candidate = pathlib.Path(value)
-        if not candidate.is_absolute():
-            continue
-        candidate = candidate.resolve()
-        if (
-            (candidate / "scripts" / "launch.py").is_file()
-            and (candidate / "agent_toolkit" / "agents_server_mcp.py").is_file()
-            and (candidate / "agent_toolkit" / "_agents_server" / "service.py").is_file()
-            and isolated_scope(directory, candidate) is None
-        ):
-            return candidate
-    return None
-
-
-def _uses_explicit_service_route(environment: Mapping[str, str]) -> bool:
-    return bool(environment.get(SCOPE_ENV) or environment.get(UPDATE_ENV) == "1")
-
-
-def prepare_process_loop_mcp_environment(environment: dict[str, str], cwd: pathlib.Path, *, root: pathlib.Path) -> None:
-    environment.pop(PROCESS_LOOP_MCP_ROOT_ENV, None)
-    if _uses_explicit_service_route(environment):
-        return
-    with contextlib.suppress(OSError, ValueError):
-        if selected := _published_mcp_root(root, runtime_environment.CallerContext(environment, cwd)):
-            environment[PROCESS_LOOP_MCP_ROOT_ENV] = str(selected)
-
-
-def process_loop_published_root(root: pathlib.Path, environment: Mapping[str, str], cwd: pathlib.Path) -> pathlib.Path:
-    actual_session = environment.get("CLAUDE_CODE_SESSION_ID")
-    if (
-        not actual_session
-        or _uses_explicit_service_route(environment)
-        or delegated_session.is_delegated(environment)
-        or not process_loop_session.is_identified_process_loop_session(actual_session, environment)
-    ):
-        return root
-    if approved := _published_mcp_root(root, runtime_environment.CallerContext(environment, cwd)):
-        return approved
-    raise ActionableError(
-        "統括を通常の管理領域へ接続できません。公開済みの配布物を確認できませんでした",
-        next_action="通常の管理領域で正式な配布物を準備・反映し、同じ統括の会話で接続し直す",
-    )
 
 
 def source_root(root: pathlib.Path) -> pathlib.Path:
@@ -262,6 +203,9 @@ def _read_distribution(root: pathlib.Path) -> _Distribution:
     return result
 
 
+_PUBLISHED_PER_SOURCE = 32
+
+
 def _published(directory: pathlib.Path) -> dict[str, str]:
     try:
         data = json.loads((directory / "published-distributions.json").read_bytes())
@@ -285,13 +229,40 @@ def isolated_scope(directory: pathlib.Path, root: pathlib.Path) -> str | None:
     return f"{DISTRIBUTION_SCOPE_PREFIX}{source}"
 
 
+def _retained_digests(source: str) -> set[str] | None:
+    """配布元から作られ、使用記録の残る保持コピーの内容を返す。確かめられなければNoneを返す。  pyfltr: allow-comment
+
+    会話・サービスは保持コピーを使う間その使用記録を持つため、生きている会話・サービスが参照する内容はここに含まれる。
+    """
+    digests = set()
+    try:
+        for area in plugin_root_leases.leased_areas():
+            root = plugin_root_leases.completed_plugin_copy(area)
+            if root is not None and os.path.normcase(str(source_root(root))) == source:
+                digests.add(_content_digest(root))
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+    return digests
+
+
 def publish(directory: pathlib.Path, approved: tuple[str, str]) -> None:
     source, digest = approved
     with (directory / "published-distributions.lock").open("a+", encoding="utf-8") as handle:
         file_lock.acquire_lock(handle)
         try:
-            entries = _published(directory)
-            entries[source] = digest
+            # pyfltr: allow-comment 配布元ごとに過去の公開内容も残す。再公開で消すと、旧内容の保持コピーで動く会話が
+            # pyfltr: allow-comment 次の呼び出しから隔離領域と判定され、通常領域の担当を操作できなくなる（2026-12-02、12-04）。
+            entries = {}
+            for key, value in _published(directory).items():
+                entries[key if "\0" in key else f"{key}\0{value}"] = value
+            entries.pop(f"{source}\0{digest}", None)
+            entries[f"{source}\0{digest}"] = digest
+            same_source = [key for key in entries if key.split("\0", 1)[0] == source]
+            # pyfltr: allow-comment 上限は保持コピーの残らない内容だけに当てる。保持コピーを確かめられなければ消さない。
+            if len(same_source) > _PUBLISHED_PER_SOURCE and (retained := _retained_digests(source)) is not None:
+                unreferenced = [key for key in same_source if entries[key] not in retained]
+                for key in unreferenced[: max(0, len(unreferenced) - _PUBLISHED_PER_SOURCE)]:
+                    del entries[key]
             atomic_write(directory / "published-distributions.json", json.dumps(entries, ensure_ascii=False))
         finally:
             file_lock.release_lock(handle)

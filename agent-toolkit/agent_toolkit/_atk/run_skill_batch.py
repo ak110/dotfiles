@@ -6,6 +6,7 @@ import contextlib
 import logging
 import os
 import pathlib
+import socket
 import sys
 import time
 from collections.abc import Generator
@@ -18,7 +19,6 @@ lazy import io
 lazy import json
 lazy import re
 lazy import subprocess
-lazy import threading
 lazy import uuid
 lazy from collections.abc import Callable
 
@@ -29,12 +29,12 @@ lazy from agent_toolkit._atk import (
     config,
     config_settings,
     managed_temp,
-    orchestrator,
     outcome,
     research_sources,
     run_script,
     run_skill_batch_evidence,
     run_skill_batch_finalize,
+    run_skill_batch_interruption,
     run_skill_batch_records,
     run_skill_state,
     run_skill_weekly_result,
@@ -53,21 +53,16 @@ lazy from agent_toolkit._atk.wi.constants import (
     WI_TYPE_AWI,
     WI_TYPE_UWI,
 )
-lazy from agent_toolkit._atk.wi.web_input import WebInputError
 lazy from agent_toolkit._common import (
     automated_prompt,
-    delegated_session,
-    diagnostic_process,
     display_time,
     markdown_headings,
-    plugin_environment,
     private_notes,
     session_activity,
     session_registry,
     session_review,
     skill_modes,
     weekly_work,
-    windows_job,
 )
 lazy from agent_toolkit._common.diagnostic_redaction import redact_secrets
 lazy from agent_toolkit._common.wi_layout import DATED_NAME
@@ -76,108 +71,6 @@ lazy from agent_toolkit._git import command as git_command
 _LOG = logging.getLogger(__name__)
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _PREPARE_TEMP_PREFIX = "review-batch"
-
-
-def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
-    if delegated_session.is_delegated(os.environ) or payload.get("agent_id"):
-        return None
-    event = payload.get("hook_event_name")
-    target_repo = None
-    cwd = payload.get("cwd")
-    if event in {"SessionStart", "UserPromptSubmit"} and isinstance(cwd, str):
-        with contextlib.suppress(WebInputError):
-            target_repo = repo.resolve_repo_id_or_raise(None, cwd=pathlib.Path(cwd))
-    session_review.record(payload, host=host, target_repo=target_repo)
-    if session_review.is_review_run():
-        return None
-    if event not in {"SessionStart", "SessionEnd"}:
-        return None
-    notice = session_review.launch_notice(host) if event == "SessionStart" else None
-    pending = session_review.pending()
-    count = len(pending)
-    if notice is not None:
-        return f"{notice}\n振り返り待ち{count}件（活動中・失敗抑止中を含む）。" if count else notice
-    batch_enabled = config.resolve_mutable_setting("session_review_auto_start") != "false"
-    hosted = session_activity.host_process() is not None
-    now = time.time()
-    # 週次の作業は作業ごとの設定を共通の判定で読み、batchの自動起動の設定では止めない。  # pyfltr: allow-comment
-    weekly = next((work for work in weekly_schedule.WORKS if weekly_auto_start_due(work, now=now)), None) if hosted else None
-    if weekly is None and not batch_enabled:
-        if event == "SessionStart" and count:
-            waiting = (
-                f"振り返り待ち{count}件（活動中・失敗抑止中を含む）。"
-                "まとめて振り返る場合は、起動の失敗があれば先に原因を是正してください。"
-                "未処理の対象を確認できた場合だけ、"
-                f"`{skill_modes.entry_command(host, 'review-session batch')}`を実行してください。"
-            )
-            return waiting
-        return notice
-    if not hosted:
-        return notice
-    if weekly is not None:
-        mode = weekly
-    elif (
-        count
-        and session_review.auto_start_due(now=now)
-        and any(
-            not target.get("review_batch") and not run_skill_batch_records.waiting_for_rollout(target) for target in pending
-        )
-    ):
-        mode = "batch"
-    else:
-        return notice
-    env = plugin_environment.direct_environment(PLUGIN_ROOT, orchestrator.child_env(drop=(session_review.BATCH_ENV,)))
-
-    launch_id = uuid.uuid4().hex
-    env[session_review.LAUNCH_ENV] = launch_id
-    program = (
-        ["-m", "agent_toolkit._atk.session_review_launch"]
-        if sys.platform == "win32"
-        else [str(PLUGIN_ROOT / "agent_toolkit" / "atk.py")]
-    )
-    launch_path = session_review.directory() / "launches" / f"{launch_id}.json"
-    log_path = launch_path.with_suffix(".log")
-    with session_review.locked():
-        owner = session_registry.ProcessIdentity.of(os.getpid())
-        value = session_review.LaunchAttempt.model_validate(
-            {
-                "host": host,
-                "event": event,
-                "mode": mode,
-                "status": "starting",
-                "log_path": str(log_path),
-                "owner": owner.payload() if owner else None,
-            }
-        )
-        value.save(launch_path)
-        with log_path.open("ab") as log:
-            try:
-                process = windows_job.start_independent_process(
-                    diagnostic_process.command(
-                        [
-                            sys.executable,
-                            *program,
-                            "run-skill",
-                            "--args",
-                            mode,
-                            "agent-toolkit:review-session",
-                        ]
-                    ),
-                    cwd=PLUGIN_ROOT,
-                    env=env,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=log,
-                    windows=sys.platform == "win32",
-                )
-            except OSError as error:
-                log.write(redact_secrets(f"独立起動に失敗: {error}\n").encode("utf-8"))
-                value.attach(None).save(launch_path)
-                return notice
-        identity = session_registry.ProcessIdentity.of(process.pid)
-        value.attach(identity).save(launch_path)
-    threading.Thread(target=process.wait, daemon=True).start()
-    return notice
 
 
 _FAILURE_SOURCE = "session-review"
@@ -828,21 +721,6 @@ def _pause_for_usage_limit(args: argparse.Namespace, path: pathlib.Path, code: i
 _INTERRUPTED_REASON = "interrupted: 実行プロセスが終了し成功を確認できない"
 
 
-def _interrupted_before(runs: pathlib.Path, manifest: dict[str, Any]) -> bool:
-    """同じ対象の同じ世代が、直前にも中断として再試行へ戻されたかを返す。
-
-    中断の回数は実行記録だけから数え、待ち記録へ状態を足さない。対象が活動を再開して世代が変わった後の中断は1回目として扱う。
-    """
-    current = {(item["key"], item["generation"]) for item in manifest["targets"]}
-    for path in runs.glob("*.json"):
-        other = session_review.read(path)
-        if other.get("run_id") == manifest["run_id"] or not other.get("interrupted_retry"):
-            continue
-        if current & {(item.get("key"), item.get("generation")) for item in other.get("targets", [])}:
-            return True
-    return False
-
-
 def _resume_args(args: argparse.Namespace, path: pathlib.Path, record: run_skill_state.RunRecord) -> argparse.Namespace:
     resumed = argparse.Namespace(**vars(args))
     resumed.skill, resumed.args = record.input.skill, record.input.arguments
@@ -885,7 +763,11 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             and record.launch_deferred
         ):
             return _resume_batch(_resume_args(args, path, record), execute)
-        if old["status"] == "running" and not old.get("error") and not _interrupted_before(runs, old):
+        interrupted = old["status"] == "running" and not old.get("error")
+        if interrupted:
+            old = run_skill_batch_interruption.judge(path)
+        earlier = run_skill_batch_interruption.earlier_runs(runs, old) if interrupted else []
+        if interrupted and not earlier:
             # 端末の停止などで実行プロセスだけが終了した回は、原因を示す診断を持たない。
             # 1回目は報告と抑止にせず対象を待ちに残し、同じ対象が続けて中断した場合に失敗として報告する。
             session_review.BatchWriter(path).retry_interrupted(_INTERRUPTED_REASON)
@@ -894,7 +776,12 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             item.get("failure_unreported") and item.get("failure_key") == old.get("failure_key")
             for item in session_review.pending()
         ):
-            _failure(old, path, old.get("error", _INTERRUPTED_REASON))
+            diagnostics = (
+                {"interruptions": [run_skill_batch_evidence.interruption(item) for item in [*earlier, old]]}
+                if interrupted
+                else None
+            )
+            _failure(old, path, old.get("error", _INTERRUPTED_REASON), diagnostics=diagnostics)
             session_review.launch_result(manifest=path)
             return 1
     attempted: set[str] = set()
@@ -907,6 +794,7 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
         target_repo, cwd = _report_target(targets)
         run_id = uuid.uuid4().hex
         path = runs / f"{run_id}.json"
+        launcher = session_registry.ProcessIdentity.of(os.getpid())
         manifest: dict[str, Any] = {
             "run_id": run_id,
             "report_scope": session_review.BATCH_SCOPE,
@@ -914,6 +802,9 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             "manifest_path": str(path),
             "status": "running",
             "started_at": session_review.timestamp(),
+            "hostname": socket.gethostname(),
+            "launcher": launcher.payload() if launcher is not None else None,
+            "launch_id": os.environ.get(session_review.LAUNCH_ENV),
             "targets": targets,
             "target_repo": target_repo,
             "prepared": [],
@@ -940,6 +831,7 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
                 session_review.write(scope_path, session_review.read(pathlib.Path(prepared["scope_path"])))
                 prepared["bundle_scope_path"] = prepared["scope_path"]
                 prepared["scope_path"] = str(scope_path)
+                prepared["prepared_at"] = session_review.timestamp()
                 manifest = writer.prepare(prepared)
             if failed:
                 prepare_failed = True

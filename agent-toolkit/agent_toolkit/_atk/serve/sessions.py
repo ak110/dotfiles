@@ -164,7 +164,7 @@ def _search_local(context: SessionsContext, entries: list[SessionSummary], query
             status = read_failure_status(error)
             if status == 503:
                 retry.append(entry.path)
-            elif status == 403:
+            elif status != 404:
                 unavailable = True
     return found, unavailable, retry
 

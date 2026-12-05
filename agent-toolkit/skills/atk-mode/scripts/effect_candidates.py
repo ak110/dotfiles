@@ -13,8 +13,9 @@ from pathlib import Path
 
 from agent_toolkit._atk import config_repositories
 from agent_toolkit._atk.config_settings import repository_settings
-from agent_toolkit._common import host_homes, private_notes, session_record_paths
-from agent_toolkit._common.session_family import _codex_text_blocks, _load_records, _record_timestamp, _text_blocks
+from agent_toolkit._common import host_homes, private_notes, session_record_data, session_record_paths
+from agent_toolkit._common.session_family import _codex_text_blocks, _record_timestamp, _text_blocks
+from agent_toolkit._common.session_record_data import _load_records, _Record
 from effect_candidate_classification import Observation, Release, Result, classify
 from effect_candidate_queue import pending, pending_entries
 from effect_record_observations import DEVELOPMENT_VERSION, RecordEvent, Runtime, observations
@@ -56,8 +57,7 @@ def _claude_notices(entry: Mapping[str, object]) -> list[str]:
     return [content] if isinstance(content, str) else [text for text in content or () if isinstance(text, str)]
 
 
-def _read_paths(file: Path, tagged: Mapping[str, tuple[str, Path]]) -> Iterator[RecordEvent]:
-    records = _load_records(str(file)) or []
+def _read_paths(file: Path, records: list[_Record], tagged: Mapping[str, tuple[str, Path]]) -> Iterator[RecordEvent]:
     calls = collections.defaultdict(list)
     for call in _record_tool_calls(records):
         calls[call.line].append(call)
@@ -119,16 +119,57 @@ def _read_paths(file: Path, tagged: Mapping[str, tuple[str, Path]]) -> Iterator[
             )
 
 
-def _record_files(args: argparse.Namespace, since: datetime.datetime) -> Iterator[Path]:
+@dataclasses.dataclass(frozen=True)
+class _Missing:
+    path: Path
+    reason: str
+
+
+def _present_records(path: Path, since: datetime.datetime) -> list[_Record] | None:
+    """期間より前に更新を終えた記録は空、一覧の後に不在となった記録は`None`を返す。 pyfltr: allow-comment"""
+    try:
+        if path.stat().st_mtime < since.timestamp():
+            return []
+    except FileNotFoundError:
+        return None
+    loaded = session_record_data._load_records_checked(str(path))  # pylint: disable=protected-access
+    if loaded.records is None and not path.exists():
+        return None
+    return loaded.records or []
+
+
+def _searched_record(file: Path, since: datetime.datetime, codex_home: Path | None) -> tuple[Path, list[_Record]] | _Missing:
+    """Codexが記録を通常とアーカイブの保存先の間で移すため、同名・同IDの写しが一意な時だけ回収する。 pyfltr: allow-comment"""
+    if (records := _present_records(file, since)) is not None:
+        return file, records
+    if codex_home is None:
+        return _Missing(file, "一覧の後に記録が見つからない")
+    copies = session_record_paths.find_codex_rollout_copies(
+        session_record_paths.codex_session_id(file), file.name, codex_home=codex_home
+    )
+    if len(copies) != 1:
+        return _Missing(file, f"同名・同IDの記録が{len(copies)}件ある" if copies else "別の保存先にも同じ記録が無い")
+    if (records := _present_records(copies[0], since)) is None:
+        return _Missing(file, f"移動先の記録も見つからない: {copies[0]}")
+    return copies[0], records
+
+
+def _record_files(args: argparse.Namespace, since: datetime.datetime) -> Iterator[tuple[Path, list[_Record]] | _Missing]:
     if args.record:
-        yield from dict.fromkeys(file.resolve() for file in args.record)
+        for file in dict.fromkeys(file.resolve() for file in args.record):
+            yield file, _load_records(str(file)) or []
         return
-    sessions, archive = session_record_paths.codex_record_roots(host_homes.codex_home())
-    fallback = (Path.home() / ".claude" / "projects").rglob("*.jsonl")
-    for group in (sessions.rglob("rollout-*.jsonl"), archive.glob("rollout-*.jsonl"), fallback):
-        for file in group:
-            if file.stat().st_mtime >= since.timestamp():
-                yield file
+    codex_home = host_homes.codex_home()
+    sessions, archive = session_record_paths.codex_record_roots(codex_home)
+    codex = [*sessions.rglob("rollout-*.jsonl"), *archive.glob("rollout-*.jsonl")]
+    claude = list((Path.home() / ".claude" / "projects").rglob("*.jsonl"))
+    names: set[str] = set()
+    for file in codex:
+        if file.name not in names:
+            names.add(file.name)
+            yield _searched_record(file, since, codex_home)
+    for file in claude:
+        yield _searched_record(file, since, None)
 
 
 def _worktrees(worktrees: list[Path]) -> dict[str, Path]:
@@ -242,8 +283,13 @@ def main(argv: list[str] | None = None) -> int:
         requested = frozenset(path for item in queue for change in item.changes for path in change.paths)
         records: dict[str, list[Observation]] = collections.defaultdict(list)
         oldest: datetime.datetime | None = None
-        for file in _record_files(args, since):
-            events = list(_read_paths(file, tagged_tools))
+        missing: list[_Missing] = []
+        for found in _record_files(args, since):
+            if isinstance(found, _Missing):
+                missing.append(found)
+                continue
+            file, rows = found
+            events = list(_read_paths(file, rows, tagged_tools))
             if events:
                 first = min(event.time for event in events)
                 oldest = first if oldest is None else min(oldest, first)
@@ -272,6 +318,7 @@ def main(argv: list[str] | None = None) -> int:
                 includes=history.includes,
                 first_parent_packages=frozenset(catalog) if item.repository in plugins else frozenset(),
                 development=development,
+                incomplete=bool(missing),
             )
             results.append((result, item.reason))
         totals: collections.Counter[str] = collections.Counter(
@@ -286,7 +333,15 @@ def main(argv: list[str] | None = None) -> int:
                     ensure_ascii=False,
                 )
             )
-        print(json.dumps({"kind": "effect-candidates", "counts": dict(totals)}, ensure_ascii=False))
+        summary: dict[str, object] = {"kind": "effect-candidates", "counts": dict(totals)}
+        if missing:
+            summary["missing_records"] = [{"path": str(row.path), "reason": row.reason} for row in missing]
+            print(
+                f"警告: 回収できない記録が{len(missing)}件ある（missing_records）。"
+                "理由が「記録の欠測で否定できない」の記録不明は、記録が揃えば別の分類になりうるため、適用機会なしの根拠にしない",
+                file=sys.stderr,
+            )
+        print(json.dumps(summary, ensure_ascii=False))
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"失敗: {error}", file=sys.stderr)

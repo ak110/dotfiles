@@ -1,5 +1,5 @@
 ---
-verified-digest: 1f20dd722e3e775af23ce1ff4b413ffc7813b250885f44886808284361e0e696
+verified-digest: 15957e9208f3ac64b5c3c54bf3898631779cffbb0601be5a45c5fc0efc429187
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -65,9 +65,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=all uv ru
     射影と登録は代用し、射影の静止だけを`publisher.stages`まで待たせる。
   - 範囲は、更新1件、受理済みのturn1件、後続の起動1件、期限1回、終了要求1回である。
     同じ取消を公開元が確定の後に送る順序は、公開元の手順が生成しないため範囲の外とする。
-  - レーンの自動引き継ぎの走査（`_recover_stopped_lanes`）が発行する`start`は、`later.admit`と同じ`gate.admit(new_turn=True)`を通る後続の起動として扱う。
-    走査は更新の準備中（`_updates`が空でない間）には新たに始めず、受付中の起動（`start_requests.tasks`）にも数えない。
-    後続の起動が2件以上同時に届く順序は範囲の外とする。
+  - 後続の起動が2件以上同時に届く順序は範囲の外とする。
 
 ## 性質と害
 

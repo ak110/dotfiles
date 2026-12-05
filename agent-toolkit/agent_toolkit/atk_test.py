@@ -10,7 +10,6 @@ import pathlib
 import subprocess
 import sys
 import time
-from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -42,7 +41,6 @@ from agent_toolkit._testing.atk_support import (
     _child_config_env,
     _GitCall,
     _isolate_agent_and_managed_temp_environment,
-    _isolated_cli_environ,
     _make_subprocess_fake,
     _prepare_non_saving_operation,
     _prepare_sync_mutation,
@@ -110,7 +108,6 @@ def test_info_reports_current_execution_context(capsys: pytest.CaptureFixture[st
 def test_cli_exits_quietly_when_stdout_pipe_is_closed_early(
     tmp_path: pathlib.Path,
     argv: list[str],
-    host_environ: Callable[[], dict[str, str]],
 ) -> None:
     """公開された出力処理は読取側の早期クローズをTracebackなしのexit 1として処理する。"""
     notes = _setup_notes(tmp_path)
@@ -120,7 +117,7 @@ def test_cli_exits_quietly_when_stdout_pipe_is_closed_early(
         descriptors.callback(os.close, write_fd)
         reader_owner.callback(os.close, read_fd)
         reader_owner.close()
-        env = _isolated_cli_environ(host_environ, tmp_path)
+        env = dict(os.environ)
         env["AGENT_TOOLKIT_PRIVATE_NOTES"] = str(notes)
         env["XDG_CONFIG_HOME"] = str(tmp_path / "config")
         env["LOCALAPPDATA"] = str(tmp_path / "config")

@@ -13,24 +13,23 @@ Codexから届く正規化済みの入力も同じ操作記録を使う。
 1. plan file（`~/.claude/plans/` または
    保存済み計画root `$(atk config get private_notes)/plans/` 配下）書式の判定 (Write / Edit / MultiEdit / apply_patch)
 2. write-planスキル呼び出し検出 (Skill)
-3. 計画実行系`model_type`の`agents_server` sessionの起動時刻と終了時刻の`_process_loop_log`記録
-4. agents_server MCP呼び出しと`atk agents wait`実行後のsession状態記録、開始・再開したsessionの待機対象登録
-5. exit-sessionの実行結果に基づく`process_wi_skill_invoked`のリセット
-6. 現在の計画ファイルパス記録 (Write / Edit / MultiEdit / apply_patch、plan file判定時)
+3. agents_server MCP呼び出しと`atk agents wait`実行後のsession状態記録、開始・再開したsessionの待機対象登録
+4. exit-sessionの実行結果に基づく`process_wi_skill_invoked`のリセット
+5. 現在の計画ファイルパス記録 (Write / Edit / MultiEdit / apply_patch、plan file判定時)
    （UserPromptSubmitの命名が計画名の解決に使用）
-7. Bashの背景実行、MCP呼び出しの移行通知およびAgent・Taskの背景起動が返した識別子を、
+6. Bashの背景実行、MCP呼び出しの移行通知およびAgent・Taskの背景起動が返した識別子を、
    バックグラウンドタスクの所有記録へ記録 (Bash / MCP / Agent / Task)
    PostToolUseFailure: Bash・PowerShellのバックグラウンドタスク識別子を同じ所有記録へ保存し、その他は変更せず終了
-8. PermissionDenied: 承認と実入力の一致を確認するため実際の拒否を記録して終了（再試行は実行しない）
-9. この会話が投入したUWIへ新たに付いた回答の通知（全ツール共通）
-10. このセッションで作成または編集した計画ファイル（メイン）の絶対パス蓄積
+7. PermissionDenied: 承認と実入力の一致を確認するため実際の拒否を記録して終了（再試行は実行しない）
+8. この会話が投入したUWIへ新たに付いた回答の通知（全ツール共通）
+9. このセッションで作成または編集した計画ファイル（メイン）の絶対パス蓄積
     （編集ツールの操作記録と処理対象WI一覧の作成コマンド（旧入口を含む）の標準出力）
-11. `AskUserQuestion`の自由記述の回答へ、UserPromptSubmitと同じ現物確認・内容別の注記を返す (AskUserQuestion)
-12. ホストの上限を超えて退避した出力の抜粋を、未読と保存先、次の操作を示す本文へ置き換える
+10. `AskUserQuestion`の自由記述の回答へ、UserPromptSubmitと同じ現物確認・内容別の注記を返す (AskUserQuestion)
+11. ホストの上限を超えて退避した出力の抜粋を、未読と保存先、次の操作を示す本文へ置き換える
     `updatedToolOutput` (Bash / PowerShell。`persisted_output`が判定する)
-13. 一定間隔ごとの進捗のセルフチェック通知（全ツール共通。`progress_self_check`が判定する）
-14. Codexが省略した出力へ、省略を回収する操作の通知 (Bash。`codex_truncation`が判定する)
-15. 作業`implement`で`source: implement`のAWIの保留を解いた直後に、完了報告の残りの工程の案内
+12. 一定間隔ごとの進捗のセルフチェック通知（全ツール共通。`progress_self_check`が判定する）
+13. Codexが省略した出力へ、省略を回収する操作の通知 (Bash。`codex_truncation`が判定する)
+14. 作業`implement`で`source: implement`のAWIの保留を解いた直後に、完了報告の残りの工程の案内
     (Bash・PowerShell。`implement_completion`が判定する)
 """
 
@@ -440,9 +439,7 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
         # pyfltr: allow-comment -- 送達した報告への警告は、送信結果の外の添付として届ける（`_common/sent_warnings.py`）。
         notices.extend(sent_warnings.take(session_id, tool_use_id))
     if is_main_agent_context(payload):
-        if control_notice := process_wi_notifications.build_control_notice(session_id):
-            notices.append(control_notice)
-        elif notice := boundary_notice(session_id, payload):
+        if notice := boundary_notice(session_id, payload):
             notices.append(_llm_notice(notice, tag="notice"))
         uwi_notice = _uwi_completion.build_notice(session_id)
         if uwi_notice is not None:
@@ -507,7 +504,6 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
 def main(payload_text: str) -> int:
     begin_delivery()
     notices: list[str] = []
-    report_notice = ""
     try:
         payload = json.loads(payload_text)
     except json.JSONDecodeError, ValueError:
@@ -555,12 +551,6 @@ def main(payload_text: str) -> int:
             notices.append(language_notice)
         if (self_check_notice := _progress_self_check.claim_notice(payload)) is not None:
             notices.append(self_check_notice)
-        if self_check_notice or (
-            event_name == "PostToolUse"
-            and tool_name in (ATK_SHELL_TOOLS | {"exec_command"})
-            and _agents_server_observations.runs_agents_wait(tool_input.get("command", tool_input.get("cmd")))
-        ):
-            report_notice = _progress_self_check.report_notice(payload)
     try:
         termination_evidence.observe_tool(payload_text, after=True)
     except (OSError, ValueError, TypeError, KeyError) as error:
@@ -573,13 +563,10 @@ def main(payload_text: str) -> int:
         )
     updated_output = _persisted_output.replacement(payload)
     session = payload.get("session_id")
-    routine = [text for text in notices if 'source="process-loop-control"' not in text]
     fresh = set(
-        new_notices(session if isinstance(session, str) else "", resolve_hook_agent_id(payload), "posttooluse", routine)
+        new_notices(session if isinstance(session, str) else "", resolve_hook_agent_id(payload), "posttooluse", notices)
     )
-    notices = list(dict.fromkeys(text for text in notices if text in fresh or 'source="process-loop-control"' in text))
-    if report_notice:
-        notices.append(report_notice)
+    notices = list(dict.fromkeys(text for text in notices if text in fresh))
     if notices or updated_output is not None:
         event_name = payload.get("hook_event_name", "PostToolUse")
         if event_name not in {"PostToolUse", "PostToolUseFailure"}:

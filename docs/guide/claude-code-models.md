@@ -144,21 +144,24 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 後任も含め、設定済みの執筆モデルを使うために専用の指定行や原文の所在を渡す必要はない。
 設定した候補を使う場合と、[ユーザーが候補を直接指定する場合](../../agent-toolkit/skills/delegate/references/model-settings.md#ユーザー指定による上書き)は別の手順である。
 
-`atk config engine-order <名前>`は`write_model`を除く7工程について、各工程でagy・Codex・Claudeをどの順に使うか（エンジン順）を一括で切り替える。
-各`*_model`に定義したモデル名とeffortは保ったまま候補の並び順を入れ替え、新しいエンジン順に含まれていて現在値に無いエンジンがあれば既定値（`MODEL_DEFAULTS`）から補う（`cli_model`と`orchestrate_model`は`agy`を補わない）。
+`atk config engine-order <名前>`は`write_model`を除く6工程について、各工程でagy・Codex・Claudeをどの順に使うか（エンジン順）を一括で切り替える。
+各`*_model`に定義したモデル名とeffortは保ったまま候補の並び順を入れ替え、新しいエンジン順に含まれていて現在値に無いエンジンがあれば既定値（`MODEL_DEFAULTS`）から補う（`orchestrate_model`は`agy`を補わない）。
 引数を省くか`show`を指定すると、各エンジン順の並び替え結果を保存せずに表示する。
 `atk serve`の設定画面の「工程別モデル」でも、各エンジン順を開くと、工程ごとに今と適用後の候補の並びを見比べて適用できる（変更が入る工程に印が付く）。
 
 普段は`codex-balanced`（初期値と同じ）を使い、Claudeやagyの利用枠の偏りに合わせて他のエンジン順を選ぶ。
+`codex-balanced`は統括の判断（`orchestrate`）と実装（`execute`）ではClaudeを先頭に、レビュー（`review`・`review_fast`）と雑務（`chores`・`chores_fast`）ではCodexを先頭に置く。
+最近のCodexは手を抜く癖と作り込みすぎる癖があり、統括の判断と実装を任せられないためである。
+レビューと雑務は1回で終わり目的がはっきりしているため、Codexに向く。
 `execute`は次のレーンから、`orchestrate`は担当が起動し直した時から有効である。
 
-| エンジン順 | execute | orchestrate | cli | chores・chores_fast | review・review_fast |
-| --- | --- | --- | --- | --- | --- |
-| `codex-primary` | Codex→Claude→agy | Codex→Claude | Codex→Claude | Codex→Claude→agy | Codex→Claude→agy |
-| `codex-near-primary` | Codex→Claude→agy | Codex→Claude | Claude→Codex | Codex→Claude→agy | Codex→Claude→agy |
-| `codex-balanced`（初期値と同じ） | agy→Codex→Claude | Codex→Claude | Claude→Codex | agy→Codex→Claude | Claude→agy→Codex |
-| `claude-balanced` | Claude→Codex→agy | Claude→Codex | Claude→Codex | Claude→Codex→agy | Codex→Claude→agy |
-| `claude-primary` | Claude→Codex→agy | Claude→Codex | Claude→Codex | Claude→Codex→agy | Claude→Codex→agy |
+| エンジン順 | execute | orchestrate | chores・chores_fast | review・review_fast |
+| --- | --- | --- | --- | --- |
+| `codex-primary` | Codex→Claude→agy | Codex→Claude | Codex→Claude→agy | Codex→Claude→agy |
+| `codex-near-primary` | Codex→Claude→agy | Codex→Claude | Codex→Claude→agy | Codex→Claude→agy |
+| `codex-balanced`（初期値と同じ） | Claude→agy→Codex | Claude→Codex | Codex→agy→Claude | Codex→Claude→agy |
+| `claude-balanced` | Claude→Codex→agy | Claude→Codex | Claude→Codex→agy | Codex→Claude→agy |
+| `claude-primary` | Claude→Codex→agy | Claude→Codex | Claude→Codex→agy | Claude→Codex→agy |
 
 その他の主な設定は次のとおりである。
 
@@ -178,12 +181,12 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 
 未設定の環境では、次の順で候補を試す。
 
-- execute: `agy:gemini-4-neon/medium,codex:sol/medium,claude:opus[1m]/medium`
-- review: `claude:sonnet[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium`
-- review_fast: `claude:haiku/medium,agy:gemini-4-hydrogen/medium,codex:luna/medium`
-- chores: `agy:gemini-4-neon/medium,codex:sol/medium,claude:sonnet[1m]/low`
-- chores_fast: `agy:gemini-4-hydrogen/medium,codex:luna/medium,claude:haiku/low`
-- cli: `claude:opus[1m]/medium,codex:sol/high`
+- orchestrate: `claude:opus[1m]/medium,codex:sol/high`
+- execute: `claude:opus[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium`
+- review: `codex:sol/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium`
+- review_fast: `codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium`
+- chores: `codex:sol/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low`
+- chores_fast: `codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low`
 
 以前に保存した候補列はそのまま使う。
 
@@ -197,7 +200,7 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 
 初期設定ではCodexの5時間枠の解除を待つ。
 それ以外の枠はCodexの自動リセットを有効にした場合は先に確認し、resetしなければ使用順の残りの接続先や次のモデル候補を使う。
-利用上限で待つ間は、`agents_server`の委譲先、`atk wi process-loop`、`atk run-skill`が解除後に同じ会話で作業を続け、待機理由と予定時刻を表示する。
+利用上限で待つ間は、`agents_server`の委譲先と`atk run-skill`が解除後に同じ会話で作業を続け、待機理由と予定時刻を表示する。
 ユーザーが起動したClaude Codeの会話も、agent-toolkitのFunction hooksを有効にしていれば解除後に自動で再開する。
 解除予定が不明な場合も定期的に再確認して再開するため、待機中はClaude Codeを起動したままにする。
 [Remote Control](https://code.claude.com/docs/en/remote-control)で接続している間も同じく再開する。

@@ -99,8 +99,8 @@ CIを扱った時は`agent-toolkit:review-session/references/review-session-ci.m
 
 ### WI処理の区間の比較
 
-対象がWI処理のセッション（`agent-toolkit:atk-mode`の作業`process-wi`の単回実行と、`atk wi process-loop`が起動した常駐の統括）なら、内訳の分析より前に過去の同じ種類の区間と比べる。
-単回実行は開始から終了までを1区間とし、終わらずに続く常駐の統括はWIの着手から統合、統合から公開・CI検収、公開から成果報告など記録から識別できる観測区間ごとに比べ、単回実行の全体の所要と混ぜない。
+対象がWI処理のセッション（`agent-toolkit:atk-mode`の作業`process-wi`の単回実行）なら、内訳の分析より前に過去の同じ種類の区間と比べる。
+単回実行は開始から終了までを1区間とする。
 完了報告の`WIの所要時間`（`agent-toolkit:report-to-user/references/report-formats.md`）はWIごとの値であり、区間の比較の内訳の説明に添える。
 比べ方はbugfixの「場面ごとの確かめ方」にある所要が増えた時の確かめ方に従い、WI処理に固有の値は次のとおり取る。
 
@@ -114,7 +114,6 @@ CIを扱った時は`agent-toolkit:review-session/references/review-session-ci.m
 - 同時に作業中だった数と、完了件数・時間上限の失敗から、agents_serverの同時稼働数の上限の係数を上げるか下げるかを判定し、判定と根拠を報告に載せる。
   係数の初期値を変えるのが妥当なら、配布物の初期値を変えるAWIを通常の手順で登録し、実行中のマシンの設定は変えない。
 - 区間の境界は、統括のセッション記録とレーンの所有登録・公開の記録から識別できる場合に限って取り、候補とレーンの上限は選定YAMLから取り、得られない時は「未取得」と理由を記して対象の区間を分析する。
-  周回の区切りで結果ファイルを書いていた古いバージョン（commit `dfe757772`より前に起動したランチャー）の回は、その回の`process-loop-ownership/rounds/`の集合JSONと結果が残っている場合だけ使い、日付では判別しない。
   過去の振り返り報告は`atk wi grep`で`agent-toolkit:review-session batch`を検索して取得し、対象ごとの所要秒数を使う。
 - 件数は比較の材料として添えるだけで、判定と延びた理由は所要時間の内訳から決める。
 
@@ -124,7 +123,7 @@ CIを扱った時は`agent-toolkit:review-session/references/review-session-ci.m
 
 ### レーンの保存済み統計
 
-単回実行の終了時と常駐の成果報告の時に、対象区間の保存済み計画とCodex rolloutを明示して1回集計する。
+単回実行の終了時に、対象区間の保存済み計画とCodex rolloutを明示して1回集計する。
 パスはファイル名でも引用したglobでもよく、各引数を繰り返して複数のレーンを指定できる。
 
 ```sh

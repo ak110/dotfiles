@@ -9,7 +9,6 @@ import os
 import pathlib
 import re
 import sys
-from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -23,6 +22,7 @@ from agent_toolkit._agents_server import (
     context_usage,
     shared_layout,
     state,
+    state_publication,
     status_file,
 )
 from agent_toolkit._agents_server.cli_turn_test import _ACP_OPEN, _acp_update
@@ -134,7 +134,7 @@ def test_shared_usage_examples_match_python_format() -> None:
 
 @pytest.mark.asyncio
 async def test_antigravity_uses_latest_acp_update_and_retains_terminal_usage(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host_environ: Callable[[], dict[str, str]]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     name = "agy-context"
     events: list[dict[str, Any]] = [
@@ -157,14 +157,14 @@ async def test_antigravity_uses_latest_acp_update_and_retains_terminal_usage(
 
     monkeypatch.setattr(antigravity.AntigravityManager, "prepare_command", fake_command)
 
-    monkeypatch.setattr(cli_turn, "_child_env", lambda _root: host_environ())
+    monkeypatch.setattr(cli_turn, "_child_env", lambda _root: dict(os.environ))
     async with antigravity.AntigravityManager() as backend:
         terminal = asyncio.Event()
 
         def on_terminal(_session: state.SessionState) -> None:
             terminal.set()
 
-        state.add_terminal_listener(on_terminal)
+        state_publication.add_terminal_listener(on_terminal)
         try:
             # 使用量の試験へ初期化速度の上限を重ねず、ハングは共通のpytest timeoutで検出する。
             session = await backend.start("調査", str(tmp_path))
@@ -174,7 +174,7 @@ async def test_antigravity_uses_latest_acp_update_and_retains_terminal_usage(
             assert session.agent_message == "状態: completed\n結果: 完了"
         finally:
             await backend.close()
-            state.remove_terminal_listener(on_terminal)
+            state_publication.remove_terminal_listener(on_terminal)
 
 
 @pytest.mark.asyncio
@@ -192,7 +192,7 @@ async def test_context_usage_reaches_human_show_without_activity(
     writer = status_file.StatusFileWriter(
         {session.session_id: session}, status_file.StatusFileIdentity("root-session", "root.json", None), state_root=tmp_path
     )
-    state.add_touch_listener(writer.schedule)
+    state_publication.add_touch_listener(writer.schedule)
     writer.activate()
     try:
         context_usage.record_context_usage(session, tokens, 1000000)
@@ -222,7 +222,7 @@ async def test_context_usage_reaches_human_show_without_activity(
         assert row["context_tokens"] == 1000
         assert "context_window" not in row
     finally:
-        state.remove_touch_listener(writer.schedule)
+        state_publication.remove_touch_listener(writer.schedule)
         writer.deactivate()
 
 
@@ -293,7 +293,7 @@ async def test_agent_wait_result_and_retained_show_omit_context_usage(
     writer = status_file.StatusFileWriter(
         {session.session_id: session}, status_file.StatusFileIdentity("root-session", "root.json", None), state_root=tmp_path
     )
-    state.add_touch_listener(writer.schedule)
+    state_publication.add_touch_listener(writer.schedule)
     writer.activate()
     try:
         context_usage.record_context_usage(session, 53500, 1000000)
@@ -321,7 +321,7 @@ async def test_agent_wait_result_and_retained_show_omit_context_usage(
         for text in (shown, output, body):
             assert "context_tokens" not in text and "context_window" not in text
     finally:
-        state.remove_touch_listener(writer.schedule)
+        state_publication.remove_touch_listener(writer.schedule)
         writer.deactivate()
 
 
@@ -341,7 +341,7 @@ async def test_claude_context_usage_updates_init_response_compaction_and_termina
     client = Client([[SystemMessage("context-session")], [SystemMessage("context-session")]])
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
         changed = asyncio.Event()
-        state.add_touch_listener(changed.set)
+        state_publication.add_touch_listener(changed.set)
 
         async def await_value(session: state.SessionState, expected: int | None, message: str | None = None) -> None:
             async with asyncio.timeout(2):
@@ -384,7 +384,7 @@ async def test_claude_context_usage_updates_init_response_compaction_and_termina
             assert session.status == "running"
         finally:
             await backend.close()
-            state.remove_touch_listener(changed.set)
+            state_publication.remove_touch_listener(changed.set)
         assert client.disconnected
 
 
@@ -405,7 +405,7 @@ async def test_claude_slow_context_request_keeps_receiver_and_closes_owned_task(
     client = Client([[SystemMessage("slow-context"), AssistantMessage("応答"), ResultMessage("状態: completed\n結果: 完了")]])
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
         changed = asyncio.Event()
-        state.add_touch_listener(changed.set)
+        state_publication.add_touch_listener(changed.set)
         try:
             async with asyncio.timeout(2):
                 session = await backend.start("調査", str(tmp_path))
@@ -417,6 +417,6 @@ async def test_claude_slow_context_request_keeps_receiver_and_closes_owned_task(
             assert session.context_tokens is None
         finally:
             await backend.close()
-            state.remove_touch_listener(changed.set)
+            state_publication.remove_touch_listener(changed.set)
         assert client.finished.is_set()
         assert client.disconnected

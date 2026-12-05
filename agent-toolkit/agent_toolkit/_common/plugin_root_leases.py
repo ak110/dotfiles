@@ -7,17 +7,19 @@ import contextvars
 import hashlib
 import json
 import os
-import sys
+import time
 import typing
 from collections.abc import Generator
 from pathlib import Path
 
-import psutil
+lazy import psutil
 
-from agent_toolkit._common import file_lock, private_directory, process_identity, state_paths
+from agent_toolkit._common import file_lock, private_directory, state_paths
+lazy from agent_toolkit._common import process_identity
 
 SHARED_PLUGIN_ROOT_PREFIX = "agents-server-plugin-root-shared"
 SHARED_PLUGIN_ROOT_MARKER = ".agent-toolkit-plugin-root.json"
+START_RESERVATION_SECONDS = 600
 _process_snapshot: contextvars.ContextVar[dict[str, dict[int, psutil.Process]] | None] = contextvars.ContextVar(
     "plugin_root_processes", default=None
 )
@@ -89,13 +91,16 @@ def usage_basis_is_current(basis: dict[str, typing.Any]) -> bool:
         return False
 
 
-def _record_process_use(process: psutil.Process, reason: str, *, record: Path | None = None) -> bool:
+def _record_process_use(
+    process: psutil.Process, reason: str, *, record: Path | None = None, legacy_created: float | None = None
+) -> bool:
     created_at = process.create_time()
     _usage_details.set(f"{reason}: pid={process.pid}, created_at={created_at}")
     _usage_basis.set(
         {
             "pid": process.pid,
             "created_at": created_at,
+            "confirmed": legacy_created is None or legacy_created == created_at,
             "start_id": process_identity.start_id(process),
             "leases": _metadata_signature(_directory()),
             "record": str(record) if record is not None else None,
@@ -157,9 +162,27 @@ def register_plugin_root_use(area: Path) -> None:
     temporary.replace(destination)
 
 
+def leased_areas() -> set[Path]:
+    """使用記録のある保持配布物の領域を返す。終了したプロセスの記録も、回収されるまでは含める。  pyfltr: allow-comment"""
+    areas = set()
+    for path in _directory().glob("*.json"):
+        if path.name.startswith("capability-"):
+            continue
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(record, dict) and isinstance(record.get("path"), str):
+            areas.add(Path(record["path"]))
+    return areas
+
+
 def release_plugin_root_use(area: Path) -> None:
     with plugin_root_lock(area):
         (_directory() / f"{_key(area)}-{os.getpid()}.json").unlink(missing_ok=True)
+
+
+def reserve_start(area: Path) -> None:
+    if (area / SHARED_PLUGIN_ROOT_MARKER).is_file():
+        with plugin_root_lock(area):
+            (_directory() / f"{_key(area)}.start").touch()
 
 
 def _record_is_live(record: typing.Any) -> bool:
@@ -216,6 +239,13 @@ def sweep_plugin_root_records() -> None:
             if path.name.startswith("capability-"):
                 legacy_holder = True
             continue
+    for path in directory.glob("*.start"):
+        try:
+            with _lock(directory / f"{path.stem}.lock", blocking=False):
+                if time.time() - path.stat().st_mtime >= START_RESERVATION_SECONDS:
+                    path.unlink()
+        except OSError:
+            continue
     if legacy_holder:
         return
     for path in directory.glob("*.lock"):
@@ -271,13 +301,21 @@ def plugin_root_in_use(area: Path) -> bool:
                     psutil.STATUS_ZOMBIE,
                     psutil.STATUS_DEAD,
                 ):
-                    return _record_process_use(process, "領域別lease", record=path)
+                    legacy_created = record["created_at"] if record.get("start_id") is None else None
+                    return _record_process_use(process, "領域別lease", record=path, legacy_created=legacy_created)
             except psutil.NoSuchProcess:
                 pass
             path.unlink()
         except (OSError, ValueError, psutil.Error) as error:
             _usage_details.set(f"使用記録を取得できない: {path}: {error}")
             return True
+    reservation = _directory() / f"{_key(area)}.start"
+    try:
+        if time.time() - reservation.stat().st_mtime < START_RESERVATION_SECONDS:
+            _usage_details.set(f"起動予約: {reservation}")
+            return True
+    except FileNotFoundError:
+        pass
     if not area.name.startswith("agents-server-plugin-root-"):
         return False
     return _server_may_use_root(area)
@@ -302,48 +340,31 @@ def _observed_processes() -> dict[int, psutil.Process]:
     return snapshot["processes"]
 
 
-def _windows_secure_system(process: psutil.Process) -> bool:
-    """通常のWindowsプロセスと区別できた場合だけ、組み込みのSecure Systemとみなす。"""
-    if sys.platform != "win32":
-        return False
-    try:
-        if process.name() != "Secure System" or process.ppid() != 4:
-            return False
-        system = psutil.Process(4)
-
-        return system.name() == "System" and system.ppid() == 0
-    except OSError, psutil.Error:
-        return False
-
-
 def _server_may_use_root(area: Path) -> bool:
     try:
         username = psutil.Process().username()
         for process in _observed_processes().values():
             try:
                 try:
+                    owner = process.username()
+                except psutil.AccessDenied:
+                    continue
+                if owner != username or process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+                    continue
+                try:
                     arguments = process.cmdline()
                 except psutil.NoSuchProcess:
                     continue
-                except psutil.AccessDenied:
-                    if _windows_secure_system(process):
-                        continue
-                    arguments = None
-                except OSError, ValueError, psutil.Error:
-                    arguments = None
-                if arguments is not None and not any(
+                except (OSError, ValueError, psutil.Error) as error:
+                    _usage_details.set(f"起動引数を取得できない: pid={process.pid}: {error}")
+                    return True
+                if not any(
                     Path(argument).parts[-2:] == ("agent_toolkit", "agents_server_mcp.py")
                     or Path(argument).parts[-3:] == ("agent_toolkit", "_agents_server", "service.py")
                     or (Path(argument).parts[-2:] == ("scripts", "launch.py") and "--agents-service" in arguments)
                     for argument in arguments
                 ):
                     continue
-                if process.username() != username or process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
-                    continue
-                if arguments is None:
-                    _usage_details.set(f"起動引数を取得できない: pid={process.pid}")
-                    return True
-
                 if any(Path(argument).is_absolute() and Path(argument).is_relative_to(area) for argument in arguments):
                     return _record_process_use(process, "領域の直接参照")
             except psutil.NoSuchProcess:

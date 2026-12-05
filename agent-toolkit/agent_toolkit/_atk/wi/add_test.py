@@ -11,7 +11,6 @@ from agent_toolkit import atk
 from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
 from agent_toolkit._atk.wi import submit
-from agent_toolkit._common import process_loop_session
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_add_support import _patch_add_editor, _patch_add_git
@@ -300,10 +299,6 @@ class TestAddBodyFile:
     ("context", "timing", "defaulted"),
     [
         ("source", None, True),
-        ("process-loop", None, False),
-        ("process-loop", "this-run", False),
-        ("process-loop-once", None, True),
-        ("process-loop-once", "this-run", False),
         ("frontmatter", None, True),
         ("source", "this-run", False),
         ("source", "next-run", False),
@@ -324,12 +319,8 @@ def test_process_wi_timing_at_add_boundary(
     myrepo = tmp_path / "myrepo"
     myrepo.mkdir()
     _patch_add_git(monkeypatch, myrepo)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     extra = []
-    if context.startswith("process-loop"):
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-        monkeypatch.setenv(process_loop_session.ONCE_ENV, "1" if context == "process-loop-once" else "0")
-    elif context == "source":
+    if context == "source":
         extra = ["--source", "process-wi"]
     body = "# 既存の処理結果を確認する\n\n## 反映内容と反映先\n\n今の条件で照合する。\n"
     if context == "frontmatter":
@@ -348,9 +339,8 @@ def test_process_wi_timing_at_add_boundary(
     assert exc_info.value.code == (0 if accepted else 2), captured.err
     assert bool(saved) == accepted
     assert ("情報:" in captured.out and "next-run" in captured.out) == defaulted
-    joins = timing == "this-run" and context != "process-loop"
+    joins = timing == "this-run"
     assert ("pick-wi-check --merge" in captured.err) == joins
-    assert ("常駐のprocess-loopには対象の区切りが無い" in captured.err) == (context == "process-loop" and timing is not None)
     if not accepted:
         assert "--process-wi-timing" in captured.err
     if joins:
@@ -410,13 +400,11 @@ def test_process_wi_dry_run_reports_same_default_as_save(tmp_path: pathlib.Path,
         "wrong-repo",
         "completed",
         "failed",
-        "loop",
         "flag",
     ],
 )
 def test_process_wi_submission_bindings_at_add_boundary(tmp_path, monkeypatch, capsys, case):
     notes = git_repository.init_repository(_setup_notes(tmp_path), commit_message="notes")
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     target = "github.com/example/repo"
     run_id = "a" * 32
     request_id = "receipt-1"
@@ -457,8 +445,6 @@ def test_process_wi_submission_bindings_at_add_boundary(tmp_path, monkeypatch, c
         "# 受付からの変更\n\n## 反映内容と反映先\n\n受付が確認した要件を保存する。\n",
         encoding="utf-8",
     )
-    if case == "loop":
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     extra = ["--source", "process-wi"] if case == "flag" else ["--hold"] if case == "hold" else []
     for options in (["--dry-run"], []):
         with pytest.raises(SystemExit) as status:
@@ -470,7 +456,7 @@ def test_process_wi_submission_bindings_at_add_boundary(tmp_path, monkeypatch, c
         captured = capsys.readouterr()
         assert status.value.code == 0, captured.err
         assert "pick-wi-check --merge" not in captured.err
-        assert ("next-run" in captured.out) == (case not in {"valid", "hold", "loop"})
+        assert ("next-run" in captured.out) == (case not in {"valid", "hold"})
         if options:
             assert not tuple(notes.rglob("*.md"))
         else:

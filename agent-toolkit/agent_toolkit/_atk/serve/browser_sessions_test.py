@@ -9,6 +9,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import run_skill_execution
+from agent_toolkit._atk.serve import sessions_models, sessions_remote
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _hold_route,
@@ -612,3 +613,68 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     await expect(status).to_have_text("検索を中断しました。")
     await expect(page.get_by_role("button", name="検索を再開")).to_be_visible()
     assert attempts == 1
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [320, 1280])
+@pytest.mark.parametrize("failure", ["temporary", "permission", "unknown"])
+async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenHarness, width: int, failure: str) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.clock.install()
+    await page.route("**/api/sessions/events", lambda route: route.fulfill(content_type="text/event-stream", body=""))
+    host = "test-offline-peer"
+    attempts = 0
+
+    async def remote_runner(_host: str, _op: str, _argv: list[str]) -> str:
+        match failure:
+            case "temporary":
+                raise ConnectionError("模擬の中断")
+            case "permission":
+                raise PermissionError("模擬の拒否")
+            case _:
+                raise RuntimeError("模擬の異常")
+
+    root = screen_harness.root
+    ctx = sessions_models.SessionsContext("local", root, root, (host,), remote_runner, sessions_models.SessionsState())
+    entries, warning = await sessions_remote._remote_sessions(ctx, host)
+    assert not entries and warning is not None
+
+    async def listing(route: playwright.async_api.Route) -> None:
+        nonlocal attempts
+        attempts += 1
+        base = await route.fetch()
+        content = await base.json()
+        if failure != "temporary" or attempts <= 2:
+            content["warnings"] = [warning]
+        else:
+            content["sessions"].append({**content["sessions"][0], "host": host, "path": "/records/recovered-list.jsonl"})
+        await route.fulfill(response=base, json=content)
+
+    pattern = "**/api/sessions/list"
+    await page.route(pattern, listing)
+    try:
+        await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
+        expect = playwright.async_api.expect
+        await expect(page.locator(".session-item").first).to_be_visible()
+        if failure == "temporary":
+            await page.clock.run_for(1_600)
+            notice = page.locator("#update-status")
+            await expect(notice).to_contain_text(host)
+            await expect(notice.get_by_role("button", name="再取得")).to_be_visible()
+        else:
+            notice = page.locator("#warnings")
+            await expect(notice).to_contain_text(host)
+            await expect(notice).to_contain_text("権限を確認" if failure == "permission" else "サーバーの診断を確認")
+        assert await notice.evaluate("(el) => el.scrollWidth <= el.clientWidth")
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            await page.screenshot(path=Path(directory) / f"093627-session-list-{failure}-{width}.png")
+        await page.clock.run_for(3_500)
+        if failure == "temporary":
+            await expect(page.locator('.session-item[data-path="/records/recovered-list.jsonl"]')).to_be_visible()
+            await expect(notice).to_be_hidden()
+            assert attempts == 3
+        else:
+            assert attempts == 1
+    finally:
+        await page.unroute(pattern, listing)

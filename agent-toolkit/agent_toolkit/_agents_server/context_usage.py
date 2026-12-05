@@ -22,11 +22,11 @@ def fields(tokens: object, context_window: object) -> dict[str, int | float]:
 
 
 def record_context_usage(session: state.SessionState, tokens: object, context_window: object) -> None:
-    from agent_toolkit._agents_server import state  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import state_publication  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     session.context_tokens = valid_number(tokens)
     session.context_window = valid_number(context_window)
-    state.notify_touch_listeners(session)
+    state_publication.notify_touch_listeners(session)
 
 
 def format_tokens(tokens: object, context_window: object) -> str | None:

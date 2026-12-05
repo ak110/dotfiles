@@ -66,7 +66,7 @@ export async function restoreRuntimeRestart($: EngineInterface, path: string): P
   });
 }
 
-export function register(on: On, session: { delegated: boolean; processLoop?: boolean }): void {
+export function register(on: On, session: { delegated: boolean }): void {
   on("command.run", { command: /^(restart|update)$/ }, async ($, e, next) => {
     // ホストの自動実行制限を保ち、ユーザーの再起動だけを補助する。
     if (e.origin.kind !== "composer" || session.delegated) return next(e);
@@ -97,7 +97,7 @@ export function register(on: On, session: { delegated: boolean; processLoop?: bo
         delete waits[wait.id];
         await $.state.set({ plugin: "agent-toolkit", key: "backgroundWaits" }, waits);
       }
-      const recorded = stopped.length > 0 || session.processLoop === true;
+      const recorded = stopped.length > 0;
       const pending: RestartRecord = { phase: "pending", waits: stopped, operationId: recorded ? crypto.randomUUID() : undefined };
       const expected = JSON.stringify(pending);
       if (recorded) await updateRecord(path, () => $.fs.write(path, expected));

@@ -7,18 +7,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from pyfltr.command import execution_slot
 
 from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_findings
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
-from agent_toolkit._common import progress_service_load, service_load
 from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
 from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._plan import locations, owner_records
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
 
 def test_transfer_reconciles_contract_decision_with_end_and_receipt(tmp_path):
@@ -75,62 +72,6 @@ def test_elapsed_uses_wi_clock_and_adoption_history_for_same_target(tmp_path):
     result = progress_self_check.time_overruns(snapshot, starts, {(target, names[4]): 3200.0, (target, names[5]): 1.0}, 4000.0)
     assert result == (((names[4], 800.0, 600.0, 3, True), (names[5], 3999.0, 600.0, 3, True)), (names[6],))
     assert progress_self_check.time_overruns(snapshot, None, {}, 4000.0) is None
-
-
-def test_overrun_warning_lists_only_the_top_wis(tmp_path, monkeypatch):
-    repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
-    names = [f"20261129-022850-{index:03}.md" for index in range(1, 21)]
-    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: progress_evidence.Assignments(complete=True))
-    overdue = tuple((name, 10000.0 + index * 60, 600.0, 3, False) for index, name in enumerate(names))
-    monkeypatch.setattr(progress_findings, "time_overruns", lambda *_args, **_kwargs: (overdue, ()))
-    scope = RepositorySnapshot(
-        repo,
-        tuple((Path(name), repo.key, "", "processing", "awi") for name in names),
-        ReadinessResult(),
-        tmp_path,
-    )
-    result = progress_self_check._point_text("fixture", ProgressWiSnapshot((), (scope,), (repo,)), 90000.0, {})
-    assert "見込み超過: 20件（例 " in result
-    assert names[-1] in result
-    assert names[-2] not in result
-    assert names[0] not in result
-    assert "progress-check-detail" in result
-
-
-def test_progress_shows_open_capacity_only_when_a_ready_unassigned_wi_exists(tmp_path, monkeypatch):
-    repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
-    names = [f"20261129-022850-{index:03}.md" for index in range(1, 23)]
-    assigned = progress_evidence.Assignments(complete=True)
-    assigned.targets.add(repo.key)
-    for session, wi in zip(("lane-01", "lane-02"), names, strict=False):
-        assigned.wis.add((repo.key, wi))
-        assigned.receipts.add((session, repo.key, wi))
-        assigned.lane_worktrees[(repo.key, session)] = tmp_path
-    assigned.selection.update((repo.key, name) for name in names[:-1])
-    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
-
-    def point(*, can_start, full=False):
-        candidates = (*names[:19], names[-1]) if full else names if can_start else names[:-1]
-        scope = RepositorySnapshot(
-            repo,
-            tuple((Path(name), repo.key, "", "inbox", "awi") for name in names),
-            ReadinessResult(ready=tuple(candidates), internal_dependency_waits=() if can_start else (names[-1],)),
-            tmp_path,
-        )
-        snapshot = ProgressWiSnapshot((), (scope,), (repo,))
-        return progress_self_check._point_text("fixture", snapshot, 4000.0, {})
-
-    result = point(can_start=True)
-    assert "処理可能な担当なし: 1件（例 " in result
-    assert names[-1] in result
-    assert "書込対象" not in result
-    assert "追加配分は未確定" in result
-    assigned.writes.update({(repo.key, name): frozenset({name}) for name in names})
-    assert "配分可能" in point(can_start=True)
-    assigned.writes[(repo.key, names[-1])] = frozenset({names[0]})
-    assert "配分可能" not in point(can_start=True)
-    assert "上限を使用中" in point(can_start=True, full=True)
-    assert "処理可能な担当なし:" not in point(can_start=False)
 
 
 @pytest.mark.parametrize(
@@ -398,16 +339,6 @@ def test_wi_elapsed_uses_same_target_median_without_write_size_bucketing(tmp_pat
     assert result == (((names[4], 800.0, 300.0, 4, False), (names[5], 800.0, 300.0, 4, False)), ())
 
 
-@pytest.mark.parametrize("occupied", [False, True])
-def test_verification_slot_evidence_does_not_claim_a_lane_wait(monkeypatch, occupied):
-    monkeypatch.setattr(execution_slot, "slot_count", lambda: 2)
-    owners = [SimpleNamespace(is_alive=lambda: True)] * (2 if occupied else 1)
-    monkeypatch.setattr(execution_slot, "read_owners", lambda: owners)
-    message = progress_self_check._verification_capacity()
-    assert ("全2枠の保持を確認" in message) is occupied
-    assert ("個別の待機は未確認" in message) is not occupied
-
-
 def test_owned_plan_assignment_uses_current_related_wis_not_title(tmp_path, monkeypatch):
     monkeypatch.setattr(locations, "working_plans_root", lambda: tmp_path)
     lane = tmp_path / "lane"
@@ -444,132 +375,6 @@ def test_publication_problem_tracks_the_matched_branch_or_reports_unknown(tmp_pa
     assigned.publication_results[tmp_path] = (10.0, issue, None)
     findings = progress_evidence_lifecycle.publication_problems(snapshot, assigned)
     assert findings == ((f"{a.key}、{b.key}", f"公開結果の系統を未確認（{issue}）"),)
-
-
-def test_throughput_reads_batched_adoption_and_addition_from_queue_history(tmp_path):
-    notes = git_repository.init_repository(tmp_path / "notes", commit_message="隔離したWIキュー")
-    files = [notes / f"2026/11/20261129-123000-{n:03}.md" for n in range(1, 4)]
-    files[0].parent.mkdir(parents=True)
-    for path in files:
-        path.write_text("state: processing\n", encoding="utf-8")
-    git_repository.run_git(notes, "add", "--", "2026")
-    git_repository.run_git(notes, "commit", "-m", "chore: add 3 awi items")
-    for path in files[:2]:
-        path.write_text("state: adopted\n", encoding="utf-8")
-    git_repository.run_git(notes, "commit", "-am", "chore: process 2 entries (adopted)")
-    touched = files[-1]
-    touched.write_text("state: rejected\n", encoding="utf-8")
-    git_repository.run_git(notes, "commit", "-am", "chore: process 1 entry (rejected)")
-    now = float(git_repository.git_output(notes, "show", "-s", "--format=%ct", "HEAD"))
-    summary = progress_self_check._throughput_history(notes, now)
-    assert summary is not None
-    additions, adoptions = summary
-    assert set(additions) == {path.name for path in files}
-    assert set(adoptions) == {path.name for path in files[:2]}
-
-
-def test_throughput_goal_moves_after_two_consecutive_results():
-    first = {"time": 0, "target": ("30", "30", "31", "達成"), "actions": set()}
-    second = {"time": 3600, "target": ("30", "30", "30", "達成"), "actions": set()}
-    assert progress_self_check._throughput_target([first, second], 7199, 36) == (
-        "次回の3時間目標: 36件（前値30件）。",
-        "評価間",
-    )
-    assert progress_self_check._throughput_target([], 7199, 36, previous=3600) == (
-        "3時間目標: 過去の評価を取得できないため未確認。",
-        "未確認",
-    )
-    assert progress_self_check._throughput_target([first, second], 7200, 35) == (
-        "3時間目標: 36件、前値30件、実績35件、未達。",
-        "未達",
-    )
-    third = {"time": 7200, "target": ("36", "30", "35", "未達"), "actions": {"検証"}}
-    fourth = {"time": 10800, "target": ("36", "30", "31", "未達"), "actions": {"割当"}}
-    assert progress_self_check._throughput_target([third, fourth], 14400, 30) == (
-        "3時間目標: 30件、前値30件、実績30件、達成。",
-        "達成",
-    )
-
-
-def test_posttooluse_recovers_the_target_after_initial_collection_failure(tmp_path, monkeypatch):
-    from agent_toolkit._atk.wi import listing  # pylint: disable=import-outside-toplevel
-
-    sid = f"self-check-{uuid.uuid4().hex}"
-    path = tmp_path / "session.jsonl"
-    path.write_text("", encoding="utf-8")
-    payload = {
-        "hook_event_name": "PostToolUse",
-        "tool_name": "Read",
-        "tool_input": {"file_path": str(path)},
-        "tool_response": {},
-        "session_id": sid,
-        "transcript_path": str(path),
-    }
-    interval = progress_self_check.SELF_CHECK_INTERVAL_SECONDS
-    clock = {"now": 10_000.0}
-    monkeypatch.setattr(progress_self_check.time, "time", lambda: clock["now"])
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
-    snapshots = iter((None, None, *([listing.ProgressWiSnapshot((), (), ())] * 5)))
-    monkeypatch.setattr(listing, "progress_wi_snapshot", lambda *_args, **_kwargs: next(snapshots))
-    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: progress_evidence.Assignments(complete=True))
-
-    def notify(step):
-        clock["now"] = 10_000.0 + step * interval
-        result = _run_hook_in_process("posttooluse", payload)
-        assert result.returncode == 0, result.stderr
-        if not result.stdout:
-            return ""
-        return json.loads(result.stdout)["hookSpecificOutput"].get("additionalContext", "")
-
-    def save(content):
-        attachment = {"type": "hook_additional_context", "hookEvent": "PostToolUse", "content": [content]}
-        with path.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps({"type": "attachment", "attachment": attachment}, ensure_ascii=False) + "\n")
-
-    assert progress_self_check.SOURCE not in notify(0)
-    for check in (1, 2):
-        missing = notify(check)
-        assert "候補取得なし" in missing
-        save(missing)
-
-    recovered = notify(3)
-    assert "3時間目標: 30件、前値30件、実績0件、未達。" in recovered
-    assert "停滞" in recovered.partition("要打ち手: ")[2]
-    save(recovered)
-    assert "3時間目標:" not in (early := notify(4))
-    save(early)
-
-    original = path.read_text(encoding="utf-8")
-    path.write_text("", encoding="utf-8")
-    assert "過去の評価を取得できないため未確認" in notify(5)
-    path.write_text(original, encoding="utf-8")
-    assert "3時間目標: 30件、前値30件、実績0件、未達。" in notify(6)
-
-
-def test_progress_reports_threshold_boundaries_without_making_missing_history_zero(tmp_path, monkeypatch):
-    repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
-    wi = "20261129-123000-001.md"
-    scope = RepositorySnapshot(repo, ((Path(wi), repo.repo_id, "", "inbox", "awi"),), ReadinessResult(ready=(wi,)), tmp_path)
-    snapshot = ProgressWiSnapshot((), (scope,), (repo,))
-    current = 18000.0
-    assigned = progress_evidence.Assignments(complete=True, selection={(repo.key, wi)})
-    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
-    monkeypatch.setattr(progress_self_check, "_throughput_history", lambda *_args: None)
-    monkeypatch.setattr(progress_self_check.status_resources, "queue_pressure", lambda _now: (2, 5, 899))
-    monkeypatch.setattr(progress_self_check, "_load_pressure", lambda: (7.9, 4))
-    point = progress_self_check._point_text("fixture", snapshot, current, {})
-    assert "adopted 未確認" in point
-    assert "処理可能の残り1件" in point
-    assert "要打ち手:" not in point
-
-    monkeypatch.setattr(progress_self_check.status_resources, "queue_pressure", lambda _now: (2, 6, 10))
-    monkeypatch.setattr(progress_self_check, "_load_pressure", lambda: (8.0, 4))
-    assigned.selection.clear()
-    point = progress_self_check._point_text("fixture", snapshot, current, {})
-    assert "検証枠の飽和" in point
-    assert "CPUの飽和" in point
-    assert "担当のいないWI" in point
 
 
 def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_path, monkeypatch):
@@ -645,70 +450,17 @@ def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_pa
     assert assigned.lane_pending == {(key, "new"): set()}
 
 
-def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_all(tmp_path, monkeypatch, capsys):
+def test_progress_detail_script_returns_all_categories(tmp_path, monkeypatch, capsys):
     from agent_toolkit import atk  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi import listing  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi.formatters import NewWorkItem  # pylint: disable=import-outside-toplevel
     from agent_toolkit._common import session_state  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks import delivered_repost_gate, notice_text, output_budget  # pylint: disable=import-outside-toplevel
 
     sid = str(uuid.uuid4())
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid)
+    assert session_state.update_state(sid, session_state.set_process_wi_invoked)
     for key in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION"):
         monkeypatch.delenv(key, raising=False)
-    contract = tmp_path / "work-contract.md"
-    contract.write_text(
-        "## 完遂事項\n" + "- 未処理の是正: " + ("長い是正の原文" * 150 + "\n- 未処理の是正: ") * 19 + "最後の是正\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(progress_self_check.work_contract, "record_path", lambda _sid: contract)
-    monkeypatch.setattr(progress_self_check.work_contract, "length_notice", lambda *_args: "")
-    monkeypatch.setattr(progress_self_check.lane_cleanup, "repository_at", lambda _path: tmp_path)
-    monkeypatch.setattr(progress_self_check.lane_records, "list_resources", lambda: {"records": [], "errors": []})
-    monkeypatch.setattr(
-        progress_self_check.lane_cleanup,
-        "classify_orphans",
-        lambda *_args, **_kwargs: [
-            {
-                "worktree": f"/{index}-" + "長すぎる作業ツリー" * 30,
-                "removable": bool(index % 2),
-                "reason": "長すぎる保持理由" * 40,
-                "age_seconds": 86_401,
-            }
-            for index in range(20)
-        ],
-    )
-    # 18:42の通知の区間4〜9。時刻・世代・プロセスだけを試験用に置き換える。pyfltr: allow-comment
-    measured = (
-        (301, 3215, 10, 32.40, 1_419_185, 8_694, 5_324_615_428, 175_721_725),
-        (301, 7516, 10, 29.08, 675_426, 8_052, 2_245_170_605, 227_008_777),
-        (300, 8398, 10, 29.39, 1_057_574, 9_096, 3_815_526_135, 212_853_374),
-        (301, 7727, 9, 30.74, 1_854_477, 24_231, 6_876_152_501, 185_536_885),
-        (300, 3810, 8, 18.93, 1_445_812, 77_156, 5_381_673_717, 132_319_672),
-        (300, 3397, 9, 20.52, 1_690_479, 240_457, 5_460_236_274, 317_120_572),
-    )
-    load_windows = [
-        service_load.Window(
-            sequence=i + 4,
-            started_at=100 + i * 300,
-            ended_at=100 + i * 300 + elapsed,
-            elapsed_seconds=elapsed,
-            events=events,
-            active_agents_peak=active,
-            cpu_seconds=cpu,
-            io_source="linux_syscalls",
-            read_count=reads,
-            write_count=writes,
-            read_bytes=read_bytes,
-            write_bytes=write_bytes,
-        )
-        for i, (elapsed, events, active, cpu, reads, writes, read_bytes, write_bytes) in enumerate(measured)
-    ]
-    load = service_load.Snapshot(schema_version=1, generation="sample", process="100:123", windows=load_windows)
-    monkeypatch.setattr(progress_service_load, "current_directory", lambda *_args: tmp_path)
-    monkeypatch.setattr(service_load, "read_current", lambda *_args, **_kwargs: ("excessive", load))
     repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
     overrun_names = [f"20261201-010000-{index:03}.md" for index in range(1, 25)]
     unpushed_names = [f"20261201-020000-{index:03}.md" for index in range(1, 12)]
@@ -736,60 +488,6 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(old_names)), tmp_path)
     snapshot = ProgressWiSnapshot(new_wis, (scope,), (repo,))
     monkeypatch.setattr(listing, "progress_wi_snapshot", lambda *_args, **_kwargs: snapshot)
-
-    payload = {
-        "hook_event_name": "PostToolUse",
-        "session_id": sid,
-        "cwd": str(tmp_path),
-        "tool_name": "Read",
-        "tool_input": {"file_path": str(tmp_path / "sample.txt")},
-        "tool_response": {},
-    }
-    clock = {"now": 1801.0}
-    monkeypatch.setattr(progress_self_check.time, "time", lambda: clock["now"])
-    assert progress_self_check.claim_notice(payload, now=1.0) is None
-
-    def delivered(when: float) -> str:
-        clock["now"] = when
-        result = _run_hook_in_process("posttooluse", payload)
-        assert result.returncode == 0, result.stderr
-        response = json.loads(result.stdout)
-        return response["hookSpecificOutput"]["additionalContext"]
-
-    first, second = (delivered(when) for when in (1801.0, 3601.0))
-    assert "注意線を超えた: 6件" in first and first.count("代表: 区間") == 1
-    assert "agents_serverの負荷" not in second
-    assert "処理可能な新着WI: 計15件（例 20261201-060000-001.md" in first
-    assert "処理可能な新着WI: 計15件。" in second
-    assert "--category new_wi" not in second
-    for body in (first, second):
-        assert "未処理の是正 20件" in body and "長い是正の原文" not in body
-        assert f"{contract}\n取り込み前のマージ用AWI" in body
-        assert "回収可能な登録外worktree 10件" in body and "保持候補 10件" in body
-        assert "長すぎる作業ツリー" not in body and "長すぎる保持理由" not in body
-        assert "[unconfirmed] 未確認:" in body and "長い未確認理由" * 15 not in body
-        assert "取り込み前のマージ用AWI 2件: 20261201-050000-001.md、20261201-050000-002.md" in body
-        assert "20261201-060000-002.md" not in body
-        assert "[answered_uwi] 回答済みで未着手のUWI: 12件（例 " in body
-        assert "[overrun] 見込み超過: 24件（例 " in body
-        assert "[unpushed] 統合済み・未反映: 11件（例 " in body
-        assert "[old_integrated] 旧統合済み表示の要照合: 8件（例 " in body
-        assert "WI処理量:" in body and "律速の観測:" in body and "点検時刻:" in body
-        assert "atk run-script progress-check-detail" in body
-        assert len(body) <= output_budget.NOTICE_BODY_CHARS
-        combined = body + "\n" + "別の通常通知。" * 20
-        response = {"hookSpecificOutput": {"additionalContext": combined}}
-        assert not output_budget.bound_response(response, sid)
-        assert notice_text.HOOK_OUTPUT_OVER_LIMIT_BODY not in response["hookSpecificOutput"]["additionalContext"]
-
-    transcript = tmp_path / "progress.jsonl"
-    transcript.write_text(
-        json.dumps({"attachment": {"type": "hook_additional_context", "content": [first]}}) + "\n", encoding="utf-8"
-    )
-    (record,) = delivered_repost_gate.throughput_records(str(transcript))
-    assert "adopted " in record["figures"] and "統合済み（観測待ち）" in record["figures"]
-    assert "新規" in record["figures"] and "処理可能の残り" in record["figures"]
-    assert "CPUの1分load" in record["bottlenecks"] and "見込み超過" in record["conditions"]
 
     before_state = session_state.read_state(sid)
     with pytest.raises(SystemExit) as exited:
@@ -822,57 +520,3 @@ def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_a
     assert unknown_exit.value.code == 2
     stderr = capsys.readouterr().err
     assert "未知の種類" in stderr and "overrun" in stderr and "new_wi" in stderr
-
-
-@pytest.mark.parametrize("failure", ["baseline", "snapshot", "findings"])
-@pytest.mark.parametrize("size", [1, 70])
-def test_unconfirmed_progress_keeps_full_reason_in_detail(tmp_path, monkeypatch, capsys, failure, size):
-    from agent_toolkit import atk  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import listing  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi.formatters import NewWorkItem  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._common.next_action import ActionableError  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks import output_budget  # pylint: disable=import-outside-toplevel
-
-    sid = "baseline-diagnostic"
-    path = tmp_path / "unreadable-work-contract.md"
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid)
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.setattr(progress_self_check.work_contract, "record_path", lambda _sid: path)
-    reason = "登録の不一致: " + "、".join(f"github.com/example/target-{i}-maintenance" for i in range(size))
-    next_action = "登録を読み直してください。"
-
-    def fail(*_args, **_kwargs):
-        raise ActionableError(reason, next_action=next_action)
-
-    if failure == "baseline":
-        snapshot = ProgressWiSnapshot(None, (), (), baseline_error=reason, unconfirmed={"new_wi": (reason,)})
-    else:
-        snapshot = ProgressWiSnapshot((NewWorkItem("20261203-000000-001.md", "process-loop", False),), (), ())
-    monkeypatch.setattr(listing, "progress_wi_snapshot", fail if failure == "snapshot" else lambda *_a, **_kw: snapshot)
-    if failure == "findings":
-        monkeypatch.setattr(progress_self_check, "collect_progress_findings", fail)
-        monkeypatch.setattr(progress_findings, "collect_progress_findings", fail)
-    payload = {"session_id": sid, "cwd": str(tmp_path)}
-    assert progress_self_check.claim_notice(payload, now=1.0) is None
-    notice = progress_self_check.claim_notice(payload, now=1801.0)
-    assert notice is not None and "未確認" in notice
-    assert f"作業契約を読み直す: {path}\n" in notice
-    if size == 1:
-        assert reason in notice
-        if failure != "baseline":
-            assert next_action in notice
-    else:
-        assert reason not in notice
-        assert f"progress-check-detail -- --session-id {sid}" in notice
-    response = {"hookSpecificOutput": {"additionalContext": notice + "\n" + "別の通常通知。" * 20}}
-    assert not output_budget.bound_response(response, sid)
-    with pytest.raises(SystemExit, match="0" if failure == "baseline" else "2"):
-        atk.main(["run-script", "progress-check-detail", "--", "--session-id", sid, "--json"], home=tmp_path)
-    result = capsys.readouterr()
-    if failure == "baseline":
-        category = json.loads(result.out)["new_wi"]
-        assert category["count"] is None and category["unconfirmed"] == [reason]
-    else:
-        assert reason in result.err and next_action in result.err

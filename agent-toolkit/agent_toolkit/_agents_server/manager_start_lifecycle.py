@@ -161,7 +161,7 @@ async def check_model_override(
             phase is None
             or phase not in _atk_config.MODEL_TYPES
             or (known_phase is not None and phase != known_phase)
-            or (known_phase is None and phase in {"cli", "write"})
+            or (known_phase is None and phase == "write")
             or not await manager.has_weekly_limit_for_all(phase, launch_kind, launch)
         ):
             raise ActionableError(
@@ -280,10 +280,9 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             and backends.excludes_with_recorded_reason(candidate[0], recorded[candidate])
             and not (candidate[0] == "codex" and engine_availability.codex_quota_exclusion(recorded[candidate]))
         }
-        remaining = [item for item in candidates if item not in excluded]
-        if not remaining:
+        if all(item in excluded for item in candidates):
             return candidates, unsupported, preferred
-        return remaining, excluded | unsupported, preferred
+        return candidates, excluded | unsupported, preferred
 
     async def start_handoff(
         self,
@@ -357,12 +356,14 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             if record_only
             else session_handoff.prepare_prompt
         )
-        prompt = await run_file_operation(prepare, predecessor)
-        if predecessor.launch_kind != "shell":
-            prompt = await subagent_contract.prepare_handoff(prompt, predecessor.session_id, predecessor.prompt, warnings)
         if reserve := HANDOFF_RESERVE.get():
+            # 所有の確認と要求IDの予約を会話抽出より先に済ませる。非同期受付は予約で応答し、  # pyfltr: allow-comment
+            # 抽出の失敗は同じ要求IDの未起動の失敗として記録する。  # pyfltr: allow-comment
             await reserve(cwd)
         async with _confirm_prelaunch_failure():
+            prompt = await run_file_operation(prepare, predecessor)
+            if predecessor.launch_kind != "shell":
+                prompt = await subagent_contract.prepare_handoff(prompt, predecessor.session_id, predecessor.prompt, warnings)
             if isinstance(current, SessionState):
                 # 終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。
                 await self._backend(current.engine).release_session(current)

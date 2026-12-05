@@ -98,7 +98,7 @@ def _record_activity(payload: object, *, output: str = "", returncode: int = 0) 
             submission = importlib.import_module("agent_toolkit._atk.wi.submit")
             submission.reobserve()
         if payload.get("hook_event_name") == "UserPromptSubmit":
-            review = importlib.import_module("agent_toolkit._atk.run_skill_batch")
+            review = importlib.import_module("agent_toolkit._atk.run_skill_batch_hook")
             review.hook_request(payload, host="codex" if os.environ.get("CODEX_THREAD_ID") else "claude")
 
 
@@ -128,13 +128,12 @@ def main(argv: list[str]) -> int:
             payload["session_id"] = ""
             payload_text = json.dumps(payload, ensure_ascii=False)
     if isinstance(payload, dict) and isinstance(payload.get("session_id"), str):
-        _notice.set_warning_session_id(payload["session_id"])
-        if isinstance(payload, dict):
-            session_id = payload.get("session_id")
-            transcript_path = payload.get("transcript_path")
-            if isinstance(session_id, str) and isinstance(transcript_path, str):
-                session_state = importlib.import_module("agent_toolkit._common.session_state")
-                session_state.inherit_state_from_transcript(session_id, transcript_path)
+        session_id = payload["session_id"]
+        _notice.set_warning_session_id(session_id)
+        transcript_path = payload.get("transcript_path")
+        if isinstance(transcript_path, str):
+            session_state = importlib.import_module("agent_toolkit._common.session_state")
+            session_state.inherit_state_from_transcript(session_id, transcript_path)
     warning_event = _warning_event(argv[0], payload)
 
     if argv[0] != "session_activity":

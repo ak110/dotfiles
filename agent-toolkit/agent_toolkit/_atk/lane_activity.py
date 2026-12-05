@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import enum
 import errno
 import os
 import pathlib
@@ -26,6 +27,15 @@ lazy from agent_toolkit._common import bash_invocations, session_registry, shell
 
 # 所有側の解放応答は短い制御操作であり、LLMの結果待機TTLまで引き延ばさない。
 _RELEASE_WAIT_SECONDS = 30.0
+
+
+class Uncertainty(enum.Enum):
+    SHELL = "シェル本文の参照先を確定できない"
+    PATH = "OSがパスを解決できない"
+
+
+class _ShellUndetermined(Exception):
+    pass
 
 
 @dataclasses.dataclass(frozen=True)
@@ -85,7 +95,7 @@ def _owners_by_cwd(
 
 
 def observe_read_only_activity(
-    entries: list[git_worktrees.Worktree], *, unresolved: list[int] | None = None
+    entries: list[git_worktrees.Worktree], *, unresolved: list[tuple[int, Uncertainty]] | None = None
 ) -> ReadOnlyActivityInspection:
     owners = git_worktrees.resolve_worktrees(entries)
     registry = registry_index.entries(state_paths.state_dir())
@@ -247,17 +257,17 @@ def _process_argument_paths(argument: str, *, strict: bool, shell_body: bool) ->
     except OSError as error:
         if not shell_body or error.errno != errno.ENAMETOOLONG:
             raise
-        yield from _overlong_shell_paths(argument, error)
+        yield from _overlong_shell_paths(argument)
 
 
-def _overlong_shell_paths(body: str, original_error: OSError) -> Iterator[pathlib.Path]:
+def _overlong_shell_paths(body: str) -> Iterator[pathlib.Path]:
     # シェル本文全体で失敗した要素から、後続の文や別のファイル名の参照までは否定できない。  # pyfltr: allow-comment
     try:
         words = bash_invocations.bash_reference_words(body)
     except ValueError as error:
-        raise original_error from error
+        raise _ShellUndetermined from error
     if not words:
-        raise original_error
+        raise _ShellUndetermined
     for word in words:
         if word is None:
             continue
@@ -267,10 +277,10 @@ def _overlong_shell_paths(body: str, original_error: OSError) -> Iterator[pathli
         if candidate.is_absolute():
             yield _resolve_process_path(candidate, strict=True, shell_body=True)
     if None in words:
-        raise original_error
+        raise _ShellUndetermined
 
 
-def _external_process_paths(*, unresolved: list[int] | None = None) -> Iterator[tuple[pathlib.Path, str]]:
+def _external_process_paths(*, unresolved: list[tuple[int, Uncertainty]] | None = None) -> Iterator[tuple[pathlib.Path, str]]:
     username = psutil.Process().username()
     for process in psutil.process_iter(["username"]):
         if process.info["username"] != username:
@@ -295,9 +305,12 @@ def _external_process_paths(*, unresolved: list[int] | None = None) -> Iterator[
                     argument, strict=unresolved is not None, shell_body=index == shell_body
                 ):
                     yield resolved, f"外部プロセスが資源を参照中: pid={process.pid}"
+            except _ShellUndetermined:
+                if unresolved is not None:
+                    unresolved.append((process.pid, Uncertainty.SHELL))
             except OSError:
                 if unresolved is not None:
-                    unresolved.append(process.pid)
+                    unresolved.append((process.pid, Uncertainty.PATH))
 
 
 def worktree_activity(

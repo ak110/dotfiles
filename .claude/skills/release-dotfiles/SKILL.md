@@ -15,7 +15,8 @@ description: >
 CIが成功した`develop`のcommitを起点に`release/<名前>`を作り、採番のcommitはそのbranchだけに積み、PRは`release/<名前>`から`master`へ出す。
 公開範囲はユーザーの明示の指示に従う。
 対象は`agent-toolkit:atk-mode`の作業`process-wi`と、`operate-ak110-projects`「リリース運用」の恒常的な認可か明示の指定で公開まで担当する協調モードである。
-統括はprocess-wiかprocess-loopを進めるメインを指し、公開を委譲する時は公開担当に本書の工程1から8を割り当てる。
+統括はprocess-wiを進めるメインを指し、公開を委譲する時は公開担当に本書の工程1から8を割り当てる。
+常駐スケジューラー（`atk wi process-loop run`）では、スケジューラーが公開担当を起動し、利用環境への反映（工程7）は公開担当でなくスケジューラーが起動する反映の担当が行う。
 branchの設計と便の時刻の根拠は`docs/development/design-release-branches.md`にある。
 
 ## 便
@@ -28,8 +29,8 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
 | 緊急便 | 判定した時刻 | 進行に支障が出る不具合の修正を含み、push CIが成功した`develop`の最新のcommit |
 
 時刻はホストのローカル時刻とし、深夜の便は置かない。
-`atk wi process-loop`の起動コマンドは、締切を過ぎて未反映の変更がある時に便のrelease_checkの項目を1回届ける。
-優先区分がurgentのWIが`master`へ未反映の時は、便を待たず緊急便の項目を届け、未反映の間は30分ごとに届け直す。
+常駐スケジューラーは、締切を過ぎて未反映の変更がある時に便の公開を始める。
+優先区分がurgentのWIが`master`へ未反映の時は、便を待たず緊急便を始める。
 緊急便は、そのWI本文で進行に支障が出る不具合の修正だと確かめた時だけ進める。
 進行中の緊急便があれば重ねない。
 項目が届かない協調モードでは、公開担当が締切の時刻か緊急便の要否を確かめた時に工程1から始める。
@@ -90,7 +91,6 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
    `master`を追跡するホストでは`update-dotfiles`から稼働中のバージョンの確認まで行う。
    `develop`を追跡するホストでは、リリースの取り込みを含む`develop`を次の公開で届け、稼働中のバージョンを確かめる。
    手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡系統に対応する公開OID・配布物のバージョンを渡す。
-   巡回では統括に、交代によるプラグイン・MCPの反映（`agent-toolkit:process-wi/references/orchestration.md`）を引き継ぐ。
    反映に失敗したら`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
    - 完了条件: 対象ホスト全てで、公開OIDと導入済みの両サービスのバージョンの一致を確かめている。
 8. 結果を分けて報告する。

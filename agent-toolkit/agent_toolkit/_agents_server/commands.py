@@ -23,6 +23,7 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     tool_commands,
+    wait_exit,
 )
 from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import help_text as _help
@@ -44,7 +45,8 @@ _CLEAR_SCREEN = "\x1b[H\x1b[2J"
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
     sub = _help.add_subcommands(parser, dest="agents_subcommand", required=False, show_help_when_missing=True)
-    wait = _help.add_command(sub, "wait", **_help.HELP["atk agents wait"])
+    wait_help = _help.HELP["atk agents wait"]
+    wait = _help.add_command(sub, "wait", **{**wait_help, "epilog": f"{wait_exit.help_section()}\n\n{wait_help['epilog']}"})
     wait.add_argument(
         "--root-session-id",
         help="agents_serverの起動応答が返した待機ルート。環境からルートを解決できない場合に指定する。",

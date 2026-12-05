@@ -17,7 +17,7 @@ from agent_toolkit._common.session_state import read_state
 def _resolve_session_id(explicit: str | None) -> str:
     if explicit:
         return explicit
-    for env_key in ("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
+    for env_key in ("CLAUDE_CODE_SESSION_ID",):
         value = os.environ.get(env_key)
         if value:
             return value

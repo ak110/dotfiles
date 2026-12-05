@@ -21,9 +21,7 @@ lazy from agent_toolkit._atk.wi import effect_check as _effect_check
 lazy from agent_toolkit._atk.wi import grep as _grep
 lazy from agent_toolkit._atk.wi import listing as _listing
 lazy from agent_toolkit._atk.wi import merge_verification as _merge_verification
-lazy from agent_toolkit._atk.wi import process_loop as _process_loop
 lazy from agent_toolkit._atk.wi import process_loop_alerts as _process_loop_alerts
-lazy from agent_toolkit._atk.wi import process_loop_control as _process_loop_control
 lazy from agent_toolkit._atk.wi import repo as _wi_repo
 lazy from agent_toolkit._atk.wi import show as _show
 lazy from agent_toolkit._atk.wi import submit as _submit
@@ -35,7 +33,6 @@ lazy from agent_toolkit._atk.wi.mutations import dependencies as _mutation_depen
 lazy from agent_toolkit._atk.wi.mutations import priority as _mutation_priority
 lazy from agent_toolkit._atk.wi.mutations import targets as _mutation_targets
 lazy from agent_toolkit._atk.wi.mutations import transition_cli as _transition_cli
-lazy from agent_toolkit._common import next_action as _next_action
 lazy from agent_toolkit._common import private_notes as _private_notes
 
 
@@ -269,15 +266,9 @@ def validate_args(args: argparse.Namespace) -> None:
         _validate_uwi_add_args(args)
 
 
-def _instruct_body(args: argparse.Namespace) -> str:
-    if (args.body is None) == (args.body_file is None):
-        raise ValueError("追加指示の本文はBODYか--body-fileのどちらか一方で指定する")
-    return args.body if args.body is not None else args.body_file.read_text(encoding="utf-8")
-
-
-def _process_loop_status() -> None:
+def _process_loop_status() -> int:
     _loop_cli.print_status()
-    _process_loop_control.cmd_process_loop_status()
+    return 0
 
 
 def dispatch(
@@ -287,40 +278,17 @@ def dispatch(
     now: datetime.datetime,
 ) -> int:
     sub = args.wi_subcommand
-    process_loop_subcommand = getattr(args, "process_loop_subcommand", None)
-    if sub == "process-loop" and process_loop_subcommand is not None:
-        # これらの操作はprivate-notesを必要としないため、環境の用意より前で処理する。
-        process_loop_state_dispatch = {
-            "abort": _process_loop_control.cmd_process_loop_abort,
-            "abort-cancel": _process_loop_control.cmd_process_loop_abort_cancel,
-            "status": _process_loop_status,
-            "instruct": lambda: _process_loop_control.cmd_process_loop_instruct(
-                _instruct_body(args),
-                from_user=args.from_user,
-                sender_action=args.from_agent,
-                sender_session=args.sender_session,
-            ),
-            "instruct-cancel": _process_loop_control.cmd_process_loop_instruct_cancel,
-            "resume": lambda: _process_loop_control.cmd_process_loop_resume(args.value, migration_home=args.migrate_state_home),
-            "resume-cancel": _process_loop_control.cmd_process_loop_resume_cancel,
-            "rotate": lambda: _process_loop_control.cmd_process_loop_rotate(args.handoff_file),
-        }
-        if process_loop_subcommand == "run":
-            return _loop_cli.cmd_run(args)
-        if process_loop_subcommand == "decision-submit":
-            return _loop_cli.cmd_decision_submit(args)
-        try:
-            process_loop_state_dispatch[process_loop_subcommand]()
-        except (OSError, ValueError) as error:
-            _outcome.report_failure(str(error), next_action="process-loop statusで状態を確認し、入力や保存先を直して再実行する")
-            return 1
-        return 0
     if sub == "process-loop":
+        # これらの操作はprivate-notesを必要としないため、環境の用意より前で処理する。
+        process_loop_dispatch = {
+            "run": lambda: _loop_cli.cmd_run(args),
+            "status": _process_loop_status,
+            "abort": _loop_cli.cmd_abort,
+            "abort-cancel": _loop_cli.cmd_abort_cancel,
+            "decision-submit": lambda: _loop_cli.cmd_decision_submit(args),
+        }
         try:
-            return _process_loop.cmd_process_loop(args)
-        except _next_action.ActionableError as error:
-            _outcome.report_failure(error.reason, next_action=error.next_action)
-            return 1
+            return process_loop_dispatch[args.process_loop_subcommand]()
         except (OSError, ValueError) as error:
             _outcome.report_failure(str(error), next_action="process-loop statusで状態を確認し、原因を解消して再実行する")
             return 1

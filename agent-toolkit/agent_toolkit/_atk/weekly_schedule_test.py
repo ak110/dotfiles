@@ -13,6 +13,7 @@ from agent_toolkit._atk import (
     research_sources,
     run_skill,
     run_skill_batch,
+    run_skill_batch_hook,
     run_skill_state,
     weekly_account,
     weekly_command,
@@ -401,7 +402,9 @@ def _hook_launch(monkeypatch, tmp_path):
     monkeypatch.setattr(run_skill_batch.repo, "resolve_repo_id_or_raise", lambda *args, **kwargs: _REPO)
     monkeypatch.setattr(session_activity, "host_process", object)
     monkeypatch.setattr(run_skill_batch.subprocess, "Popen", spawn)
-    run_skill_batch.hook_request({"hook_event_name": "SessionStart", "session_id": "main", "cwd": str(tmp_path)}, host="claude")
+    run_skill_batch_hook.hook_request(
+        {"hook_event_name": "SessionStart", "session_id": "main", "cwd": str(tmp_path)}, host="claude"
+    )
     for argv, env in launched:
         monkeypatch.setenv(session_review.LAUNCH_ENV, env[session_review.LAUNCH_ENV])
         parser = argparse.ArgumentParser()

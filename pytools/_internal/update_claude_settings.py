@@ -26,7 +26,6 @@ from pytools._internal import (
 )
 
 logger = logging.getLogger(__name__)
-_TOOLKIT_PREFIX = "agent-" + "toolkit"
 
 
 _MANAGED_SETTINGS_RELATIVE = Path("share") / "claude_settings_json_managed.json"
@@ -146,13 +145,6 @@ _REMOVED_LIST_ITEM_SUBSTRINGS: tuple[removal_registry.Registered[tuple[str, str]
     # 2026-08: agents_serverへ移行したため旧Codex App Serverの許可項目を除去
     removal_registry.Registered(
         ("permissions.allow", "mcp__plugin_agent-toolkit_codex_app_server__"), datetime.date(2026, 8, 24)
-    ),
-    removal_registry.Registered(
-        (
-            "autoMode.allow",
-            f"{_TOOLKIT_PREFIX}:careful-review スキル等でレビュー指摘修正をコミットに反映する際",
-        ),
-        datetime.date(2026, 6, 21),
     ),
     # 2026-07: Exit-Session Termination の文面を数回改訂した際、union マージで
     # 旧文面が除去されず`~/.claude/settings.json`に重複蓄積していたため除去する

@@ -58,7 +58,7 @@ async def _process_session(
             if not isinstance(record, dict) or not effort_requests.authorized(actor, session.session_id, record):
                 raise ValueError("effortを変更できるのは自身と直接の親だけ")
             if session.launch_kind != "delegate" or session.model_type == "cli":
-                raise ValueError("effort操作はcli（process-loop統括）を除くtask/delegateだけが対象")
+                raise ValueError("effort操作はcliを除くtask/delegateだけが対象")
             levels = session.effort_levels
             if not levels:
                 async with asyncio.timeout(max(0.0, payload["deadline"] - time.monotonic())):

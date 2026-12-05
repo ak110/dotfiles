@@ -187,7 +187,6 @@ def test_unreadable_record_is_activity_candidate(tmp_path: pathlib.Path) -> None
 
 
 def test_loop_descendants_and_other_loop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     for session_id, parent in (("loop", None), ("child", "loop"), ("grandchild", "child"), ("other", None)):
         if parent:
             monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", parent)

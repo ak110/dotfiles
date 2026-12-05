@@ -20,7 +20,7 @@ from unittest import mock
 import psutil
 import pytest
 
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import process_scan, process_tree
 from agent_toolkit._testing import late_descendant
 
 pytestmark = pytest.mark.windows
@@ -54,16 +54,14 @@ def test_unreaped_direct_child_and_retry_do_not_report_argv(monkeypatch) -> None
     ),
 )
 @pytest.mark.parametrize("listed_after_exit", [False, True], ids=["observed-exit", "listed-after-exit"])
-def test_retained_root_cohort_can_finish_normally(host_environ, monkeypatch, listed_after_exit):
+def test_retained_root_cohort_can_finish_normally(monkeypatch, listed_after_exit):
     """既知cohortの全終了を検収し、不要な全OS再走査によるtimeoutを防ぐ。
 
     Windowsのpsutilは、終了直後のプロセスを一覧から消えるまで実行中と報告することがある（CIで観測）。
     起点の終了はこの報告によらず、wait済みのPopenから確定する。
     """
     with (
-        subprocess.Popen(
-            [sys.executable, "-c", "import sys; sys.stdin.readline()"], stdin=subprocess.PIPE, env=host_environ()
-        ) as parent,
+        subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.readline()"], stdin=subprocess.PIPE) as parent,
         process_tree.ProcessIdentityPins() as pins,
     ):
         known = process_tree.collect_descendants(parent.pid, pins=pins, include_root=True)
@@ -71,7 +69,7 @@ def test_retained_root_cohort_can_finish_normally(host_environ, monkeypatch, lis
         assert parent.stdin is not None
         parent.stdin.close()
         assert parent.wait(timeout=10) == 0
-        monkeypatch.setattr(process_tree, "_scan_descendants", lambda *_args, **_kwargs: pytest.fail("終了済み所有の再走査"))
+        monkeypatch.setattr(process_scan, "scan_descendants", lambda *_args, **_kwargs: pytest.fail("終了済み所有の再走査"))
         observed = psutil.Process.is_running
         with (
             mock.patch.object(psutil.Process, "is_running", lambda target: target.pid == parent.pid or observed(target))
@@ -92,7 +90,7 @@ def test_retained_root_cohort_can_finish_normally(host_environ, monkeypatch, lis
         + "へ変換しない。Windows CPU最大3.750秒。"
     ),
 )
-def test_owned_stop_after_parent_exit_preserves_known_or_unconfirmed_ownership(ownership, depth, host_environ):
+def test_owned_stop_after_parent_exit_preserves_known_or_unconfirmed_ownership(ownership, depth):
     leaf = "import time; time.sleep(30)"
     middle = (
         f"import subprocess,sys; child=subprocess.Popen([sys.executable,'-c',{leaf!r}]); "
@@ -116,7 +114,6 @@ def test_owned_stop_after_parent_exit_preserves_known_or_unconfirmed_ownership(o
                 stdout=subprocess.PIPE,
                 text=True,
                 encoding="utf-8",
-                env=host_environ(),
             )
         )
         assert parent.stdout is not None and parent.stdin is not None
@@ -193,7 +190,7 @@ def test_stop_tree_retains_leaf_before_it_spawns_and_exits(monkeypatch):
         return process.pid in held
 
     pins.retain.side_effect = retain
-    original = process_tree._scan_descendants  # pylint: disable=protected-access
+    original = process_scan.scan_descendants
 
     def scan(parents, **kwargs):
         found = original(parents, **kwargs)
@@ -203,7 +200,7 @@ def test_stop_tree_retains_leaf_before_it_spawns_and_exits(monkeypatch):
             spawner.is_running.return_value = False
         return found
 
-    monkeypatch.setattr(process_tree, "_scan_descendants", scan)
+    monkeypatch.setattr(process_scan, "scan_descendants", scan)
     _mock_process_snapshot(monkeypatch, entries)
     monkeypatch.setattr(sys, "platform", "win32")
     result = process_tree.stop_tree(root, pins=pins, timeout=0)
@@ -260,7 +257,7 @@ def test_windows_parent_handle_is_checked_and_closed(monkeypatch, caplog, same_g
     process.create_time.return_value = 1.0
     process.is_running.return_value = running
     # pylint: disable=protected-access
-    with pytest.raises(RuntimeError, match="列挙失敗"), process_tree._retain_windows_process(process) as retained:
+    with pytest.raises(RuntimeError, match="列挙失敗"), process_scan.retain_windows_process(process) as retained:
         assert retained is same_generation
         kernel.CloseHandle.assert_not_called()
         raise RuntimeError("列挙失敗")
@@ -290,7 +287,7 @@ def test_windows_retention_diagnostic_keeps_snapshot_children(monkeypatch, caplo
     pins = mock.Mock()
     pins.retain.return_value = False
     _mock_process_snapshot(monkeypatch, [child, unrelated])
-    monkeypatch.setattr(process_tree, "identity", lambda pid, **_kwargs: {"pid": pid, "status": "observed"})
+    monkeypatch.setattr(process_scan, "identity", lambda pid, **_kwargs: {"pid": pid, "status": "observed"})
     monkeypatch.setattr(sys, "platform", "win32")
     result = process_tree.stop_tree(parent, pins=pins, timeout=0)
     assert result.targets == [parent]
@@ -309,7 +306,7 @@ def test_windows_retention_diagnostic_keeps_snapshot_children(monkeypatch, caplo
 
 def _mock_process_snapshot(monkeypatch, entries):
 
-    monkeypatch.setattr(process_tree.process_identity, "start_id", lambda _process: None)
+    monkeypatch.setattr(process_scan.process_identity, "start_id", lambda _process: None)
 
     def pids(**_kwargs):
         return [process.pid for process in entries]
@@ -328,8 +325,8 @@ def _mock_process_snapshot(monkeypatch, entries):
     monkeypatch.setattr(psutil, "_ppid_map", ppid_map)
     monkeypatch.setattr(psutil, "Process", process)
     # Linuxの子孫走査が読む/procの子一覧と親PIDも、同じ模擬一覧から返す。
-    monkeypatch.setattr(process_tree, "_proc_children", lambda pid: [pid_ for pid_, ppid in ppid_map().items() if ppid == pid])
-    monkeypatch.setattr(process_tree, "_proc_ppid", ppid_map().get)
+    monkeypatch.setattr(process_scan, "_proc_children", lambda pid: [pid_ for pid_, ppid in ppid_map().items() if ppid == pid])
+    monkeypatch.setattr(process_scan, "_proc_ppid", ppid_map().get)
 
 
 def _fake_process(pid, ppid):
@@ -356,7 +353,7 @@ def test_stop_tree_reclaims_children_of_exited_parent_with_retained_handle(tmp_p
     with _reporting_root(tmp_path) as parent:
         descendants = parent.children(recursive=True)
         try:
-            with process_tree._retain_windows_process(parent) as retained:  # pylint: disable=protected-access
+            with process_scan.retain_windows_process(parent) as retained:
                 assert retained
                 parent.kill()
                 parent.wait(timeout=5)
@@ -638,7 +635,7 @@ def test_stop_tree_keeps_suspended_targets_when_listing_fails(monkeypatch):
     """2回目の列挙失敗でも、既に所有した対象を終了させて未確定を保持する。"""
     root, child = _fake_process(900001, 0), _fake_process(900002, 900001)
     _mock_process_snapshot(monkeypatch, [child])
-    original = process_tree._scan_descendants  # pylint: disable=protected-access
+    original = process_scan.scan_descendants
     calls = 0
 
     def scan(*args, **kwargs):
@@ -648,7 +645,7 @@ def test_stop_tree_keeps_suspended_targets_when_listing_fails(monkeypatch):
             raise psutil.AccessDenied(0)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(process_tree, "_scan_descendants", scan)
+    monkeypatch.setattr(process_scan, "scan_descendants", scan)
     result = process_tree.stop_tree(root, pins=mock.Mock(retain=mock.Mock(return_value=True)), timeout=0)
     assert [reason for reason in result.unresolved if "子孫を列挙できない" in reason]
     assert {item.pid for item in result.targets} == {root.pid, child.pid}
@@ -951,10 +948,10 @@ def test_identity_limits_fields_and_keeps_unavailable(monkeypatch):
     process.ppid.return_value = 99
     process.status.return_value = "running"
     monkeypatch.setattr(psutil, "Process", mock.Mock(return_value=process))
-    assert process_tree.identity(123) == {"pid": 123, "created_at": 12.5, "ppid": 99, "status": "running"}
+    assert process_scan.identity(123) == {"pid": 123, "created_at": 12.5, "ppid": 99, "status": "running"}
     process.cmdline.assert_not_called()
     process.environ.assert_not_called()
     process.ppid.side_effect = psutil.AccessDenied(123)
-    assert process_tree.identity(123) == {"pid": 123, "created_at": 12.5, "unavailable": "AccessDenied"}
+    assert process_scan.identity(123) == {"pid": 123, "created_at": 12.5, "unavailable": "AccessDenied"}
     monkeypatch.setattr(psutil, "Process", mock.Mock(side_effect=psutil.NoSuchProcess(123)))
-    assert process_tree.identity(123) == {"pid": 123, "unavailable": "NoSuchProcess"}
+    assert process_scan.identity(123) == {"pid": 123, "unavailable": "NoSuchProcess"}

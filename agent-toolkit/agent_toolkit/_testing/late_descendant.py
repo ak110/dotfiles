@@ -25,7 +25,7 @@ from typing import Any
 
 import psutil
 
-from agent_toolkit._common import process_identity, process_tree
+from agent_toolkit._common import process_identity, process_scan, process_tree
 from agent_toolkit._testing import helpers
 
 _SCRIPT = r"""
@@ -132,15 +132,15 @@ def wait_spawner(directory: pathlib.Path) -> None:
 def arm(
     directory: pathlib.Path, setattr_: Callable[[Any, str, Any], None], *, thread_name: str | None = None
 ) -> threading.Event:
-    """`process_tree`の子孫列挙を包み、最初の列挙の直後にholderを起動させる。
+    """`process_tree`の子孫列挙（`process_scan.scan_descendants`）を包み、最初の列挙の直後にholderを起動させる。
 
-    修正前の実装は`collect_descendants`、修正後は`_scan_descendants`で列挙するため、存在する方を包む。
+    pyfltr: allow-comment
+
     `thread_name`を指定すると、そのスレッドからの列挙だけを対象にする。
     holderが起動しない場合（列挙より先に生成が止められた場合）は上限まで待って処理を続ける。
     戻り値のEventは同期点を通過したときに設定される。
     """
-    name = "_scan_descendants" if hasattr(process_tree, "_scan_descendants") else "collect_descendants"
-    original = getattr(process_tree, name)
+    original = process_scan.scan_descendants
     fired = threading.Event()
 
     def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -148,7 +148,7 @@ def arm(
         if not fired.is_set() and (thread_name is None or threading.current_thread().name == thread_name):
             fired.set()
             spawner = int((directory / "spawner.pid").read_text(encoding="utf-8"))
-            roots = [parent.pid for parent in args[0]] if name == "_scan_descendants" else [args[0]]
+            roots = [parent.pid for parent in args[0]]
             observation = {
                 "thread": threading.current_thread().name,
                 "roots": roots,
@@ -160,7 +160,7 @@ def arm(
             trigger(directory)
         return result
 
-    setattr_(process_tree, name, wrapper)
+    setattr_(process_scan, "scan_descendants", wrapper)
     return fired
 
 

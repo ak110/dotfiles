@@ -167,7 +167,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         "--process-wi-timing",
         choices=("this-run", "next-run"),
         help=(
-            "process-wiとprocess-loop --onceの単回実行で、AWIを実行の対象へ加える（this-run）か、"
+            "process-wiの単回実行で、AWIを実行の対象へ加える（this-run）か、"
             "キューに残す（next-run）かの指定。単回実行で省略するとnext-runとして通知する。"
             "常駐のprocess-loopには対象の区切りが無いため指定せず投入する（指定は警告して無視する）。"
         ),

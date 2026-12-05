@@ -5,8 +5,11 @@ import json
 import os
 import pathlib
 import sys
+import time
+import typing
+import uuid
 
-from agent_toolkit._atk import outcome
+from agent_toolkit._atk import environment, outcome
 from agent_toolkit._atk.loop import judgments, runner
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
@@ -70,8 +73,59 @@ def cmd_decision_submit(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_run(_args: argparse.Namespace) -> int:
-    return runner.run()
+def build_run_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="起動の時に選定し、選定できるWIが無く、レーン・判断・要求・公開が全て終わったら停止する。",
+    )
+    parser.add_argument("--comment", metavar="TEXT", help="起動の時に受付箱へ置くコメント（最初の周期で判断する）。")
+    parser.add_argument("--urgent", action="store_true", help="--commentを急ぎのコメントにする。")
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    if args.urgent and args.comment is None:
+        outcome.report_failure("--urgentは--commentと一緒に指定する", next_action="--commentでコメントの本文を渡す")
+        return 2
+    # 配布物の世代の変化で起動し直した時は同じ引数で来るので、コメントを置き直さない。  # pyfltr: allow-comment
+    if args.comment is not None and runner.RESTARTED_ENV not in os.environ:
+        if environment.is_agent_environment() or not environment.is_human_terminal():
+            outcome.report_failure(
+                "--commentはユーザーの発言として記録するため、エージェント環境でない対話端末でだけ受け付ける",
+                next_action="エージェントからの依頼はWIに書くか、ユーザーへ画面（atk serve）からのコメントを頼む",
+            )
+            return 2
+        if not args.comment.strip():
+            outcome.report_failure("--commentの本文が空である", next_action="本文を書いて再実行する")
+            return 2
+        request_id = submit("comment", body=args.comment, urgent=args.urgent)
+        print(f"コメントを受付箱へ置いた（{request_id}）", flush=True)
+    return runner.run(once=args.once)
+
+
+def submit(kind: typing.Literal["comment", "abort", "abort_cancel"], *, body: str = "", urgent: bool = False) -> str:
+    """CLIの要求を受付箱`inbox/cli/`へ1件置き、要求IDを返す。  pyfltr: allow-comment
+
+    取り込みはスケジューラーの次の周期で行う。
+    """
+    now = time.time()
+    request = m.InboxRequest(request_id=f"cli-{int(now)}-{uuid.uuid4().hex[:8]}", at=now, kind=kind, body=body, urgent=urgent)
+    loop_store.submit_request(loop_store.root(), request, channel="cli")
+    return request.request_id
+
+
+def cmd_abort() -> int:
+    request_id = submit("abort")
+    outcome.report_success(f"常駐スケジューラーへ中断を要求した（{request_id}）。統合中のレーンと公開の終了を待って止まる")
+    return 0
+
+
+def cmd_abort_cancel() -> int:
+    request_id = submit("abort_cancel")
+    outcome.report_success(
+        f"常駐スケジューラーへ中断の取消を要求した（{request_id}）。処置は`atk wi process-loop status`で確かめる"
+    )
+    return 0
 
 
 def print_status() -> None:

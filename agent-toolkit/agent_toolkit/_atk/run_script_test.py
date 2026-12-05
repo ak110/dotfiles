@@ -11,7 +11,6 @@ from agent_toolkit._atk import run_script
 from agent_toolkit._common import next_action, plugin_environment
 from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository, plan_fixture, termination_evidence_support
-from agent_toolkit._testing.isolation import restore_host_environment
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
 
 
@@ -19,7 +18,6 @@ from agent_toolkit._testing.plugin_environment_support import prepare_plugin_env
 def test_public_multi_turn_trials_prepares_and_grades_saved_artifacts(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str, kind: str
 ) -> None:
-    restore_host_environment(monkeypatch)
     trial = json.loads(
         (
             run_script.PLUGIN_ROOT / "skills/atk-mode/fixtures/multi-turn" / case.replace("-", "_") / "private/trial.json"
@@ -86,7 +84,6 @@ def test_public_multi_turn_trials_execution_failure_has_retry_action(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, termination: str, errors: list[str]
 ) -> None:
     """単独試行の障害診断から同一条件の再試行まで、公開gradeと保存結果で確認する。"""
-    restore_host_environment(monkeypatch)
     trial = json.loads(
         (run_script.PLUGIN_ROOT / "skills/atk-mode/fixtures/multi-turn/verification_status/private/trial.json").read_text(
             encoding="utf-8"

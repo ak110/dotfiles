@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import datetime
+import os
 import pathlib
 import subprocess
 import sys
-from collections.abc import Callable
 
 import pytest
 
@@ -16,7 +16,6 @@ from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.atk_support import (
     _ATK_PATH,
     _isolate_agent_and_managed_temp_environment,
-    _isolated_cli_environ,
     _make_subprocess_fake,
     _setup_notes,
     _write_awi_file,
@@ -28,7 +27,6 @@ __all__ = ["_isolate_agent_and_managed_temp_environment"]
 
 def test_cli_local_path_filter_counts_legacy_and_current_uwis(
     tmp_path: pathlib.Path,
-    host_environ: Callable[[], dict[str, str]],
 ) -> None:
     notes = _setup_notes(tmp_path)
     local_repo = tmp_path / "repo"
@@ -36,7 +34,7 @@ def test_cli_local_path_filter_counts_legacy_and_current_uwis(
     _write_uwi_file(notes, "legacy.md", target_repo=str(local_repo), question="旧形式")
     _write_uwi_file(notes, "current.md", target_repo="github.com/example/repo", question="現行形式")
     _write_uwi_file(notes, "other.md", target_repo="github.com/example/other", question="対象外")
-    env = _isolated_cli_environ(host_environ, tmp_path)
+    env = dict(os.environ)
     env["AGENT_TOOLKIT_PRIVATE_NOTES"] = str(notes)
 
     result = subprocess.run(  # noqa: S603

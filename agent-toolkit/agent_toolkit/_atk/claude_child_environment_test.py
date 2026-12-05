@@ -1,4 +1,3 @@
-import argparse
 import json
 import pathlib
 import subprocess
@@ -7,41 +6,19 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import claude_connection, orchestrator
-from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_env, process_loop_session
 from agent_toolkit._testing import git_repository
 
 
-def _run_cli_route(route: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, environment: dict[str, str]) -> None:
-    if route == "probe":
-        orchestrator.select_available(
-            [("claude", "model", "low")], environment, tmp_path, orchestrator.ProbeContext("test", "確認")
-        )
-    else:
-
-        def launch(
-            argv: list[str], env: dict[str, str], cwd: pathlib.Path, **_kwargs: Any
-        ) -> subprocess.CompletedProcess[bytes]:
-            return subprocess.run(argv, env=env, cwd=cwd, check=False)
-
-        monkeypatch.setattr(process_loop_cli_monitor, "run_cli_session", launch)
-        monkeypatch.setattr(process_loop_env, "create_hook_debug_log", lambda *_args, **_kwargs: tmp_path / "hooks.log")
-        process_loop_session.run_process_session(
-            argparse.Namespace(resume=None, no_update=True),
-            tmp_path,
-            "確認",
-            environment,
-            orchestrator="claude",
-            model="model",
-            effort="low",
-            resume_pending=False,
-        )
+def _probe(tmp_path: pathlib.Path, environment: dict[str, str]) -> None:
+    orchestrator.select_available(
+        [("claude", "model", "low")], environment, tmp_path, orchestrator.ProbeContext("test", "確認")
+    )
 
 
-@pytest.mark.parametrize("route", ["probe", "session"])
 @pytest.mark.parametrize("kind", ["subscription", "payg"])
 @pytest.mark.parametrize("source", ["none", "user", "project", "local"])
 def test_cli_descendants_receive_only_configured_empty_keys(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str, kind: str, source: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str, source: str
 ) -> None:
     git_repository.init_repository(tmp_path)
     api = tmp_path / "api.env"
@@ -80,9 +57,8 @@ def test_cli_descendants_receive_only_configured_empty_keys(
         "CUSTOM_CONNECTION": "parent",
         "ANTHROPIC_API_KEY": "parent",
         "CREDITS_CONNECTION": "parent-credits",
-        orchestrator.PROCESS_LOOP_SESSION_ENV: "1",
     }
-    _run_cli_route(route, tmp_path, monkeypatch, environment)
+    _probe(tmp_path, environment)
     assert len(effective) == 1
     values = effective[0]
     assert values.get("AWS_PROFILE") == ("profile" if kind == "payg" else "" if source != "none" else None)
@@ -107,9 +83,8 @@ def test_api_only_has_no_implicit_authentication(monkeypatch: pytest.MonkeyPatch
             choices.require_first()
 
 
-@pytest.mark.parametrize("route", ["probe", "session"])
 def test_subscription_with_disallowed_payg_reaches_cli_isolated(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=payg-key")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
@@ -136,7 +111,6 @@ def test_subscription_with_disallowed_payg_reaches_cli_isolated(
     environment = {
         "ANTHROPIC_API_KEY": "parent-api",
         "CLAUDE_CODE_OAUTH_TOKEN": "subscription",
-        orchestrator.PROCESS_LOOP_SESSION_ENV: "1",
     }
-    _run_cli_route(route, tmp_path, monkeypatch, environment)
+    _probe(tmp_path, environment)
     assert len(observed) == 1

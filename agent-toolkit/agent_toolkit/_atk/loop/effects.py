@@ -1,26 +1,28 @@
 """常駐スケジューラーの作用の実行と、再起動時の照会。  pyfltr: allow-comment
 
-段S3までに実行するのは、報告・通知・処置の書き込み、COMMENTの判断の起動と、その判断が返したWIキューへの操作である。
-レーン・公開の作用と、COMMENT以外の判断の起動はS4〜S5で加え、それまでは失敗として記録し、状態機械の失敗時の遷移に任せる。
+実行するのは、報告・通知・処置の書き込み、判断の起動と停止、COMMENTの判断が返したWIキューへの操作である。
+`prepare`は報告と処置の書き込みをその場で行い、外部（通知の送信、判断の子、`atk wi`）を呼ぶ作用は
+周期の外で動かす関数にして返す（runnerが`jobs.Jobs`の仕事にする）。関数は状態の写しだけを読み、例外を失敗の結果にする。
+レーンと公開の操作はoutboxに積まず、runnerが`lane_rules.lane_op`・`publication_rules.ops`で決めて`lanes`・`publications`で実行する。
 """
 
 from __future__ import annotations
 
 import json
 import subprocess
-import sys
+from collections.abc import Callable
 
-from agent_toolkit._atk import orchestrator
 from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 from agent_toolkit._atk.config_settings import parse_progress_report_argv
-from agent_toolkit._atk.loop import judgment_runs, judgments, reports
+from agent_toolkit._atk.loop import children, judgment_runs, judgments, reports
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop.store import Store
 from agent_toolkit._atk.serve.web_push import WebPush
-from agent_toolkit._common import plugin_environment, process_tree
+from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
 
 Outcome = tuple[bool, str]
+Prepared = Outcome | Callable[[], Outcome]
 DEFAULT_REPORT_MINUTES = 60
 _NOTIFY_TIMEOUT = 60
 _ATK_TIMEOUT = 300
@@ -35,7 +37,8 @@ def report_interval() -> float:
     return (minutes if minutes > 0 else DEFAULT_REPORT_MINUTES) * 60.0
 
 
-def execute(effect: m.Effect, store: Store) -> Outcome:
+def prepare(effect: m.Effect, store: Store) -> Prepared:
+    """書き込みだけの作用はその場で実行して結果を、外部を呼ぶ作用は周期の外で動かす関数を返す。  pyfltr: allow-comment"""
     if isinstance(effect, m.PublishReport):
         report = reports.build_report(
             store.state, report_id=effect.report_id, kind=effect.report_kind, since=effect.since, now=effect.at
@@ -44,34 +47,49 @@ def execute(effect: m.Effect, store: Store) -> Outcome:
     if isinstance(effect, m.WriteResponse):
         return True, str(store.write_response(effect.response))
     if isinstance(effect, m.Notify):
-        return _notify(effect, store)
-    if isinstance(effect, m.StartJudgment) and effect.input.kind == "comment":
-        try:
-            return True, judgment_runs.launch(effect.input, store)
-        except (OSError, judgments.DecisionError) as error:
-            return False, f"判断を起動できない: {error}"
+        return _guarded(lambda: _notify(effect, store))
+    if isinstance(effect, m.StartJudgment):
+        return _guarded(lambda: _start_judgment(effect, store))
+    if isinstance(effect, m.StopJudgment):
+        return _guarded(lambda: (True, judgment_runs.stop(effect.judgment_id)))
     if isinstance(effect, m.ApplyActions):
-        return True, _apply_actions(effect, store)
-    return False, f"作用{effect.kind}はこの段では実行しない"
+        rows = {row.file: row for row in (store.state.queue.rows if store.state.queue else ())}
+        return _guarded(lambda: (True, _apply_actions(effect, rows)))
+    return False, f"未知の作用: {effect.kind}"
 
 
-def reconcile(effect: m.Effect) -> Outcome | None:
-    if isinstance(effect, (m.PublishReport, m.WriteResponse, m.ApplyActions)):
-        return None
-    if isinstance(effect, m.StartJudgment) and effect.input.kind == "comment":
+def _guarded(call: Callable[[], Outcome]) -> Callable[[], Outcome]:
+    def run() -> Outcome:
+        try:
+            return call()
+        except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            return False, f"作用の実行が例外で終わった: {type(error).__name__}: {error}"
+
+    return run
+
+
+def _start_judgment(effect: m.StartJudgment, store: Store) -> Outcome:
+    try:
+        return True, judgment_runs.launch(effect.input, store)
+    except (OSError, ValueError, judgments.DecisionError) as error:
+        return False, f"判断を起動できない: {error}"
+
+
+def reconcile(effect: m.Effect, store: Store) -> Outcome | None:
+    """再起動時に終了の記録が無い作用の結果を実物から決める。Noneは「実行し直す」を表す。  pyfltr: allow-comment"""
+    if isinstance(effect, m.StartJudgment):
         return (True, "起動済み") if judgment_runs.launched(effect.input.judgment_id) else None
     if isinstance(effect, m.Notify):
         return False, "送信の途中で止まったため、重複を避けて再送しない"
-    return False, "実行の途中で止まり、結果を照会できない"
+    return None
 
 
-def _apply_actions(effect: m.ApplyActions, store: Store) -> str:
+def _apply_actions(effect: m.ApplyActions, rows: dict[str, m.QueueRow]) -> str:
     """キューの操作を順に実行する。  pyfltr: allow-comment
 
     操作ごとの識別子（`<判断ID>-<順番>`）をキュー側へ渡すので、途中で止まった後の再実行は適用済みの操作を変えない。
     優先区分は判断の時点の区分を`--expect`で渡し、その後に他の更新があれば上書きせず失敗にする。
     """
-    rows = {row.file: row for row in (store.state.queue.rows if store.state.queue else ())}
     applied = []
     for index, action in enumerate(effect.actions, 1):
         operation_id = f"{effect.judgment_id}-{index}"
@@ -143,25 +161,11 @@ def _wi_body(effect: m.ApplyActions, action: m.SubmitWi, proposal_id: str) -> st
 
 
 def _atk(arguments: list[str]) -> Outcome:
-    env = plugin_environment.direct_environment(judgment_runs.PLUGIN_ROOT, orchestrator.child_env())
     try:
-        result = process_tree.run_with_timeout(
-            [sys.executable, "-m", "agent_toolkit.atk", *arguments],
-            cwd=judgment_runs.PLUGIN_ROOT,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=_ATK_TIMEOUT,
-            check=False,
-        )
+        result = children.atk(arguments, session_id=None, timeout=_ATK_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as error:
         return False, f"atkを起動できない: {error}"
-    lines = [line for line in (result.stdout + "\n" + result.stderr).splitlines() if line.startswith(("成功:", "失敗:"))]
-    detail = " / ".join(lines)[:300] or (result.stderr or result.stdout).strip()[-300:]
-    return result.returncode == 0, detail
+    return children.outcome(result)
 
 
 def _notify(effect: m.Notify, store: Store) -> Outcome:

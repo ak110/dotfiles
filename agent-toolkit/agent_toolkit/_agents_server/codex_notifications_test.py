@@ -791,13 +791,13 @@ async def test_simultaneous_mcp_failures_recheck_after_the_first_global_reload(
 
 
 _STOP_CASES = {
-    # 事象: (追送後の通知, turnの状態とerror, 中断要求, 期待する状態・stopReason, 後任の起動理由)  pyfltr: allow-comment
-    "steered-then-completed": ([], "completed", None, False, "completed", None, None),
-    "precompact-hook": (["hook-stop"], "interrupted", None, False, "failed", "precompactHook", "圧縮前フックによる停止"),
-    "during-compaction": (["compaction-started"], "failed", None, False, "failed", "compaction", "圧縮中の停止"),
-    "after-compaction": (["compaction-started", "compaction-completed"], "failed", None, False, "failed", "unknown", None),
-    "requested-interrupt": (["hook-stop"], "interrupted", None, True, "interrupted", None, None),
-    "unrequested-interrupt": ([], "interrupted", None, False, "interrupted", None, None),
+    # 事象: (追送後の通知, turnの状態とerror, 中断要求, 期待する状態・stopReason)  pyfltr: allow-comment
+    "steered-then-completed": ([], "completed", None, False, "completed", None),
+    "precompact-hook": (["hook-stop"], "interrupted", None, False, "failed", "precompactHook"),
+    "during-compaction": (["compaction-started"], "failed", None, False, "failed", "compaction"),
+    "after-compaction": (["compaction-started", "compaction-completed"], "failed", None, False, "failed", "unknown"),
+    "requested-interrupt": (["hook-stop"], "interrupted", None, True, "interrupted", None),
+    "unrequested-interrupt": ([], "interrupted", None, False, "interrupted", None),
     "execution-error": (
         [],
         "failed",
@@ -805,9 +805,8 @@ _STOP_CASES = {
         False,
         "failed",
         None,
-        "実行エラー",
     ),
-    "no-reason": ([], "failed", None, False, "failed", "unknown", None),
+    "no-reason": ([], "failed", None, False, "failed", "unknown"),
 }
 
 
@@ -822,9 +821,7 @@ async def test_turn_end_after_steer_records_stop_reason_matching_evidence(
     2026-11-29のレーンの失敗は、追送の直後でも圧縮前フックによる交代（撤去済み）が原因だった。
     時間の前後しか分からない終了は理由を不明とし、根拠を残す。
     """
-    from agent_toolkit._agents_server import lane_recovery  # pylint: disable=import-outside-toplevel
-
-    events, turn_status, turn_error, requested, expected_status, expected_reason, recovery = _STOP_CASES[case]
+    events, turn_status, turn_error, requested, expected_status, expected_reason = _STOP_CASES[case]
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     async with (
         server_manager.AgentsServerManager(None) as manager,
@@ -891,14 +888,13 @@ async def test_turn_end_after_steer_records_stop_reason_matching_evidence(
         if case == "steered-then-completed":
             assert session.agent_message.endswith("追送を反映した")
         error = session.error
-        reason = error.get(lane_recovery.STOP_REASON_KEY) if isinstance(error, dict) else None
+        reason = error.get(codex_notifications.STOP_REASON_KEY) if isinstance(error, dict) else None
         assert reason == expected_reason
         if expected_reason is not None:
-            assert error[lane_recovery.STOP_EVIDENCE_KEY]
+            assert error[codex_notifications.STOP_EVIDENCE_KEY]
         if case == "after-compaction":
-            assert "時間の前後" in error[lane_recovery.STOP_EVIDENCE_KEY]
+            assert "時間の前後" in error[codex_notifications.STOP_EVIDENCE_KEY]
         if case == "execution-error":
             assert error == turn_error
-        assert lane_recovery.failure_reason(error) == recovery
         assert not codex_notifications._TURN_COMPACTION_EVIDENCE
         await manager.close()

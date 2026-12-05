@@ -4,7 +4,6 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -390,7 +389,7 @@ def test_removal_registry_expiry_runs_only_in_scheduled_audit() -> None:
     ],
 )
 def test_rust_audit_distinguishes_findings_and_tool_failure(
-    tmp_path: Path, host_environ: Callable[[], dict[str, str]], report: str, audit_rc: int, expected_rc: int, message: str
+    tmp_path: Path, report: str, audit_rc: int, expected_rc: int, message: str
 ) -> None:
     audit = yaml.safe_load((REPO_ROOT / ".github/workflows/audit.yaml").read_text(encoding="utf-8"))
 
@@ -403,7 +402,7 @@ def test_rust_audit_distinguishes_findings_and_tool_failure(
     mise.chmod(0o755)
     source = tmp_path / "audit.sh"
     source.write_text(script, encoding="utf-8")
-    environment = host_environ()
+    environment = dict(os.environ)
     environment.update(
         PATH=str(binary) + os.pathsep + environment["PATH"],
         RUNNER_TEMP=str(tmp_path),

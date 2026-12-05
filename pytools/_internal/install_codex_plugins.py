@@ -273,9 +273,13 @@ def _hook_bin() -> Path:
 
 
 def _install_hook_wrapper(root: Path) -> bool:
+    try:
+        plugin_root = codex_plugin_manifests.marketplace_plugin_root(root, "agent-toolkit").resolve()
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
     changed = False
     for name in ("atk-hook", "atk-hook.cmd") if os.name == "nt" else ("atk-hook",):
-        source = root / "agent-toolkit" / "scripts" / name
+        source = plugin_root / "scripts" / name
         destination = _hook_bin() / name
         data = source.read_bytes()
         if destination.is_file() and destination.read_bytes() == data:
@@ -285,7 +289,6 @@ def _install_hook_wrapper(root: Path) -> bool:
         if name == "atk-hook":
             destination.chmod(0o755)
         changed = True
-    plugin_root = (root / "agent-toolkit").resolve()
     if (plugin_root / "agent_toolkit/_hooks/git_commit_msg.py").is_file():
         directory = host_homes.commit_hook_directory(Path.home(), "codex")
         hooks_changed = commit_hook_environment.install(directory, plugin_root)

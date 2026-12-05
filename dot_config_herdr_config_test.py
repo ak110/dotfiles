@@ -3,7 +3,6 @@
 原本を置く`.chezmoi-source/`はpytestの通常の収集から外れる隠しディレクトリのため、リポジトリ直下へ置く。
 """
 
-import collections.abc
 import pathlib
 import tomllib
 
@@ -24,12 +23,10 @@ TEMPLATES = [
     ["", 'onboarding = false\n[ui]\nmouse_scroll_lines = 3\ntheme = "dark"\n'],
     ids=["absent", "written-by-herdr"],
 )
-def test_herdr_config_sets_scroll_lines_and_keeps_existing_keys(
-    template: pathlib.Path, existing: str, host_environ: collections.abc.Callable[[], dict[str, str]]
-) -> None:
+def test_herdr_config_sets_scroll_lines_and_keeps_existing_keys(template: pathlib.Path, existing: str) -> None:
     content = existing
     for _ in range(2):
-        content = _test_helpers.render_chezmoi_modify_template(template, content, host_environ())
+        content = _test_helpers.render_chezmoi_modify_template(template, content)
         config = tomllib.loads(content)
         assert config["ui"]["mouse_scroll_lines"] == 5
         if existing:

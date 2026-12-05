@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple
 
-from agent_toolkit._common import atomic_file, next_action, runtime_environment, session_launchers, session_registry
+lazy from agent_toolkit._common import atomic_file, next_action, runtime_environment, session_launchers, session_registry
 
 ENV = "AGENT_TOOLKIT_CONVERSATION_CONNECTION"
 

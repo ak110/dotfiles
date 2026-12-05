@@ -19,7 +19,6 @@ from agent_toolkit._testing.pretooluse_support import (
     _make_plan_file,
     _path_section_build_content,
     _plan_file_state_env,
-    _process_loop_log_env,
     _read_session_state,
     _run,
     _run_posttooluse,
@@ -510,7 +509,7 @@ class TestAgentTaskLaunchIndependence:
     def test_main_launch_after_delivery_is_allowed(self, tmp_path: pathlib.Path, tool_name: str) -> None:
         sid = f"missing-{tool_name.lower()}"
         plan = _make_plan_file(tmp_path / "home", f"{tool_name.lower()}-missing.md")
-        env = {**_plan_file_state_env(tmp_path), **_process_loop_log_env(tmp_path)}
+        env = _plan_file_state_env(tmp_path)
         result = _run(
             {
                 "session_id": sid,

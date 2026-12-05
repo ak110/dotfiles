@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from agent_toolkit._agents_server import lane_naming, result_projection, state, subagent_contract
+from agent_toolkit._agents_server import lane_naming, result_projection, service_forward_delivery, state, subagent_contract
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.tool_descriptions import (
     COMMAND_DESCRIPTION,
@@ -20,6 +20,7 @@ from agent_toolkit._agents_server.tool_descriptions import (
     MODEL_TYPE_DESCRIPTION,
     PROMPT_DESCRIPTION,
     SEND_MESSAGE_CONTRACT_CHANGES_DESCRIPTION,
+    SEND_MESSAGE_DELIVERY_ID_DESCRIPTION,
     SEND_MESSAGE_DESCRIPTION,
     SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION,
     SEND_MESSAGE_INSTRUCTION_DESCRIPTION,
@@ -287,6 +288,7 @@ def register_session_tools(
     class _ReplyOptions(TypedDict, total=False):
         contract_changes: dict[str, str]
         new_assignment: bool
+        delivery_id: str
 
     @mcp.tool(
         name="send_message",
@@ -298,7 +300,9 @@ def register_session_tools(
     async def send_message(
         session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)],
         prompt: Annotated[str | None, Field(description=SEND_MESSAGE_PROMPT_DESCRIPTION)] = None,
-        timeout: Annotated[float, Field(description=SEND_MESSAGE_TIMEOUT_DESCRIPTION)] = state.DEFAULT_SEND_MESSAGE_TIMEOUT,
+        timeout: Annotated[
+            float, Field(description=SEND_MESSAGE_TIMEOUT_DESCRIPTION)
+        ] = service_forward_delivery.DEFAULT_SEND_MESSAGE_TIMEOUT,
         instruction: Annotated[str | None, Field(description=SEND_MESSAGE_INSTRUCTION_DESCRIPTION)] = None,
         extra_params: Annotated[dict[str, str] | None, Field(description=SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION)] = None,
         message: Annotated[str | None, Field(description=SEND_MESSAGE_MESSAGE_DESCRIPTION)] = None,
@@ -310,6 +314,9 @@ def register_session_tools(
             bool,
             Field(description="終了済みの担当への新しい作業枠の割当ならtrue。前任に配送せず、記録からの引き継ぎを案内する。"),
         ] = False,
+        delivery_id: Annotated[
+            str | None, Field(min_length=1, max_length=200, description=SEND_MESSAGE_DELIVERY_ID_DESCRIPTION)
+        ] = None,
     ) -> dict[str, Any]:
         from agent_toolkit._agents_server.responses import public_send_message_response  # pylint: disable=import-outside-toplevel
 
@@ -326,6 +333,7 @@ def register_session_tools(
             and contract_changes is None
             and supplement is None
             and not new_assignment
+            and delivery_id is None
         ):
             response = await _manager().send_message(session_id, prompt, timeout)
         else:
@@ -334,6 +342,8 @@ def register_session_tools(
                 options["contract_changes"] = contract_changes
             if new_assignment:
                 options["new_assignment"] = True
+            if delivery_id is not None:
+                options["delivery_id"] = delivery_id
             response = await _manager().send_message(
                 session_id,
                 prompt,

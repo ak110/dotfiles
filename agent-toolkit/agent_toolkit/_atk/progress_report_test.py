@@ -12,15 +12,12 @@ def _start(session: str, at: float) -> None:
     )
 
 
-def test_deadline_tracks_actual_send_and_isolates_processing_runs(tmp_path, monkeypatch, capsys):
+def test_send_report_records_actual_success_and_keeps_failures_unrecorded(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(config_settings, "config_file_path", lambda: tmp_path / "config.json")
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.setattr(progress_report.delegated_session, "current_conversation_session_id", lambda _env: None)
-    assert progress_report.due_notice("one", 100) == ""
     _start("one", 100)
-    _start("other", 200)
-    assert progress_report.due_notice("one", 1000) == ""
     destination = tmp_path / "test-delivery"
     script = (
         "import pathlib,sys; "
@@ -33,24 +30,14 @@ def test_deadline_tracks_actual_send_and_isolates_processing_runs(tmp_path, monk
     assert config.save_mutable_settings(settings)
     assert json.loads((tmp_path / "config.json").read_bytes()) == settings
     assert not set(settings) & config_settings.SHARED_SETTING_KEYS
-    assert progress_report.due_notice("one", 100) == ""
-    assert progress_report.due_notice("one", 219) == ""
-    due = progress_report.due_notice("one", 220)
-    assert "2分" in due and "progress-report-send" in due and "--session-id one" in due
-    assert not destination.exists()
     monkeypatch.setattr(progress_report.time, "time", lambda: 230)
     body = tmp_path / "message.md"
     body.write_text("失敗", encoding="utf-8")
     args = ["--session-id", "one", "--body-file", str(body)]
     assert progress_report.main(args) == 7
-    assert progress_report.due_notice("one", 230)
+    assert progress_report._SUCCESS_KEY not in session_state.read_state("one")
     body.write_text("完了: 1件\n残り: 3件", encoding="utf-8")
     assert progress_report.main(args) == 0
     assert destination.read_text(encoding="utf-8") == "完了: 1件\n残り: 3件"
     assert "成功時刻を記録した" in capsys.readouterr().out
-    assert progress_report.due_notice("one", 349) == ""
-    assert progress_report.due_notice("one", 350)
-    assert progress_report.due_notice("other", 320)
-    _start("one", 240)
-    assert progress_report.due_notice("one", 359) == ""
-    assert progress_report.due_notice("one", 360)
+    assert session_state.read_state("one")[progress_report._SUCCESS_KEY] == {"started_at": 100, "sent_at": 230}

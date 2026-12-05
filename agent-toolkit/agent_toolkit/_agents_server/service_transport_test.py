@@ -24,11 +24,13 @@ from agent_toolkit._agents_server import (
     codex_spawn_diagnostics,
     mcp_tools,
     plugin_root,
+    runtime_version,
     service,
     service_context,
     service_forward,
     service_io,
     service_owner_lookup,
+    service_prune,
     service_rpc,
     service_transport,
     tool_commands,
@@ -513,6 +515,40 @@ async def _restore(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert restored is not None and restored["generation"] == "live"
 
 
+def _registry_with_reused(directory: pathlib.Path) -> GenerationRegistry:
+    registry = GenerationRegistry(directory)
+    for name, process in (("reused", _REUSED), ("live", service_transport.process_identity(os.getpid()))):
+        registry.reserve(name, directory, "1.0.0")
+        registry.publish(name, endpoint=name, process=process)
+    return registry
+
+
+async def _forget_exited(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    del monkeypatch
+    registry = _registry_with_reused(tmp_path)
+    registry.forget_exited()
+    assert "live" in registry.generations()
+
+
+async def _prune_targets(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service_prune, "_unrecorded_processes", lambda _directory: [])
+    assert service_prune._targets(tmp_path, _registry_with_reused(tmp_path)) == []
+
+
+async def _prune_unrecorded(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    argv = ["python", "agent_toolkit/_agents_server/service.py", str(tmp_path), "reused"]
+    process = SimpleNamespace(info={"pid": _REUSED_PID, "cmdline": argv})
+    monkeypatch.setattr(service_prune.psutil, "process_iter", lambda _attributes: [process])
+    assert service_prune._unrecorded_processes(tmp_path) == []
+
+
+async def _prune(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service_prune, "_unrecorded_processes", lambda _directory: [])
+    _registry_with_reused(tmp_path)
+    report = service_prune.prune(tmp_path, wait_seconds=0)
+    assert not report.stopped
+
+
 async def _conversation_generation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     del monkeypatch
     session_id = "0b4cb3ae-e1cd-43b7-9067-5fc9ed09d8a6"
@@ -577,6 +613,16 @@ async def _record_service_launch(_tmp_path: pathlib.Path, _monkeypatch: pytest.M
     assert f"child={_REUSED_PID}:unknown " in lines[0]
 
 
+async def _runtime_version(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    del monkeypatch
+    directory = tmp_path / "agents-server"
+    registry = GenerationRegistry(directory)
+    registry.reserve("reused", tmp_path, "1.0.0")
+    registry.publish("reused", endpoint="reused", process=_REUSED)
+    assert registry.current() is not None
+    assert runtime_version._observe(directory) == (False, None)
+
+
 async def _owner_process_ended(_tmp_path: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
     assert not service_owner_lookup.process_ended(_REUSED)
 
@@ -596,10 +642,15 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
     "service_context._foreign_owner_scopes": _foreign_owner_scopes,
     "service_io.CodexResource._close": _close,
     "service_owner_lookup.process_ended": _owner_process_ended,
+    "runtime_version._observe": _runtime_version,
     "service_forward.ensure_service": _ensure_service,
     "service_forward._record_service_launch.identity": _record_service_launch,
     "service_forward.publish_service": _publish_service,
     "service_generations.GenerationRegistry.restore": _restore,
+    "service_generations.GenerationRegistry.forget_exited": _forget_exited,
+    "service_prune._targets": _prune_targets,
+    "service_prune._unrecorded_processes": _prune_unrecorded,
+    "service_prune.prune": _prune,
     "tool_commands._conversation_generation": _conversation_generation,
 }
 

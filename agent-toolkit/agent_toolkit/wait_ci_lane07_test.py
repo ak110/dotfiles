@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import subprocess
 import sys
-from collections.abc import Callable
 from unittest import mock
 
 from agent_toolkit import wait_ci
@@ -74,10 +74,9 @@ def test_main_wait_sha_uses_all_runs(monkeypatch) -> None:
     assert waited.call_args.kwargs["baseline_ids"] == frozenset()
 
 
-def test_main_emits_utf8_in_non_utf8_environment(tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]) -> None:
+def test_main_emits_utf8_in_non_utf8_environment(tmp_path: pathlib.Path) -> None:
     """ASCII標準出力で起動しても、公開CLIの引数エラーは日本語をUTF-8で出力する。"""
-    environment = host_environ()
-    environment.update(PYTHONIOENCODING="ascii", PYTHONUTF8="0")
+    environment = {**os.environ, "PYTHONIOENCODING": "ascii", "PYTHONUTF8": "0"}
     result = subprocess.run(
         [sys.executable, str(pathlib.Path(wait_ci.__file__).resolve()), "--wait-sha", "invalid"],
         cwd=tmp_path,

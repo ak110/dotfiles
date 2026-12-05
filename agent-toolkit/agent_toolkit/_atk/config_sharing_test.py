@@ -25,7 +25,7 @@ class _Hosts:
     def __init__(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.tmp_path = tmp_path
         self.monkeypatch = monkeypatch
-        monkeypatch.setattr(agents_generation_index, "generation_process_alive", lambda process: process == "test-service")
+        monkeypatch.setattr(agents_generation_index, "generation_process_liveness", lambda process: process == "test-service")
         remote = git.init_bare_repository(tmp_path / "notes.git")
         seed = git.init_repository(tmp_path / "seed", initial_branch="main", origin=str(remote), files={".gitkeep": ""})
         git.commit_all(seed, "initialize")

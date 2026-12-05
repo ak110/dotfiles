@@ -11,7 +11,7 @@ from unittest import mock
 import psutil
 import pytest
 
-from agent_toolkit._common import process_identity, process_tree
+from agent_toolkit._common import process_identity, process_scan, process_tree
 from agent_toolkit._testing import late_descendant, service_lifetime
 
 _WORKER = """
@@ -97,7 +97,7 @@ def test_guard_reclaims_only_the_workers_service(tmp_path: pathlib.Path, outcome
         actual_worker = process_identity.ProcessIdentity.parse(record["worker"])
         identities = [process_identity.ProcessIdentity.parse(item) for item in record["services"]]
         root = psutil.Process(worker.pid)
-        launched = [root, *process_tree.descendants_of(root)]
+        launched = [root, *process_scan.descendants_of(root)]
         process = _retain_launched(actual_worker, launched, pins)
         for identity in identities:
             _retain_launched(identity, launched, pins)

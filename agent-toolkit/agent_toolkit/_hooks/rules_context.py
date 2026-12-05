@@ -37,7 +37,6 @@ from agent_toolkit._hooks import plugin_resources
 from agent_toolkit._hooks.notice import NoticeText, begin_delivery, emit_response, forget_subject_notices, new_notices
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import claude_code_mode
-lazy from agent_toolkit._atk.wi.process_loop_log import Instruction
 lazy from agent_toolkit._common import (
     host_homes,
     plugin_roots,
@@ -47,11 +46,6 @@ lazy from agent_toolkit._common import (
     session_review_analysis,
     session_state,
     wait_schedule,
-)
-lazy from agent_toolkit._common.process_loop_session import (
-    claim_process_loop_session,
-    is_identified_process_loop_session,
-    is_process_loop_session,
 )
 lazy from agent_toolkit._common.session_state import update_state
 lazy from agent_toolkit._hooks import (
@@ -104,19 +98,8 @@ def delegated_compact_notice(
 
 CLAUDE_CODE_OUTPUT_LIMIT = 10_000
 
-PROCESS_LOOP_INSTRUCTION_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_INSTRUCTION"
 
-
-def _resumed_for_original_goal_only() -> bool:
-    from agent_toolkit._atk.wi import process_loop_identity as startup_identity  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-    response = startup_identity.read(os.environ)
-    return response is not None and bool(response.get("ack")) and bool(response.get("resume_only"))
-
-
-def _launch_input_process_wi(data: dict[str, Any], session_id: str) -> tuple[bool, str | None]:
-    if data.get("source") == "process-loop":
-        return is_process_loop_session(session_id, os.environ) and not _resumed_for_original_goal_only(), "all-repos"
+def _launch_input_process_wi(data: dict[str, Any]) -> tuple[bool, str | None]:
     skill, arguments = data.get("skill"), data.get("arguments")
     if not isinstance(skill, str):
         return False, None
@@ -131,79 +114,39 @@ def compose_session_start(
     host: str,
     launch: work_contract.DelegatedLaunch | None = None,
     own_contract: pathlib.Path | None = None,
-    startup_allowed: bool = True,
 ) -> str | None:
     parts: list[str] = []
-    if not delegated and startup_allowed:
-        startup_instruction = ""
-        if raw := os.environ.get(mcp_environment.SESSION_START_INPUT_ENV):
-            data = json.loads(raw)
-            if not isinstance(data, dict) or data.get("source") not in ("process-loop", "run-skill"):
-                raise ValueError("起動入力はsourceがprocess-loopまたはrun-skillのJSON objectで指定する")
-            data.pop("identity", None)
-            resume_only = _resumed_for_original_goal_only()
-            if resume_only:
-                parts.append(
-                    message_format.auto_message(
-                        "再開予約から同じ会話を再開した。圧縮後の復元通知がある場合は、それに従って作業契約と要約から状態を戻し、"
-                        "保存済みの要求・認可・成果と元の目的を確認し、"
-                        "最初の未完了工程から続行してください。未達の目的を達成扱いに変えず、成功済みの操作を繰り返さないでください。",
-                        source="process-loop",
-                        kind="resume",
-                    )
+    if not delegated and (raw := os.environ.get(mcp_environment.SESSION_START_INPUT_ENV)):
+        data = json.loads(raw)
+        if not isinstance(data, dict) or data.get("source") != "run-skill":
+            raise ValueError("起動入力はsourceがrun-skillのJSON objectで指定する")
+        # 参照先ごとに適用する時機が異なる。過去の実行のUWIの照会は作業開始前の契約であり、
+        # 終了契約と同じ案内に束ねると照会が報告工程まで遅れる。
+        # 作業の始め方は目的文が示す。ここでは起動を差し込まず、終了契約の所在だけを示す。
+        if os.environ.get(skill_modes.PROCESS_LOOP_JUDGMENT_ENV):
+            guidance = (
+                "この起動は報告用UWIを保存しない。判断の結果は"
+                "`atk wi process-loop decision-submit`で返し、成功を確かめてから終えてください。"
+            )
+        else:
+            guidance = (
+                f"作業を始める前に、`agent-toolkit:{review_batch_observation.ANSWER_TRANSITIONS}`を全文読み、"
+                "「`atk run-skill`の過去の実行のUWI」に従って過去の実行のUWIを照会してください。"
+            )
+            if data.get("batch_manifest"):
+                # batchの手順書は起動から保存までの手順全体であり、終了契約に含めない。
+                guidance += (
+                    "\nbatchの起動から保存までは、"
+                    f"`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`を全文読んで従ってください。"
                 )
-                manifest = data.get("manifest")
-                if not isinstance(manifest, str) or not pathlib.Path(manifest).is_absolute():
-                    raise ValueError("再開時のmanifestは絶対パスで指定する")
-                startup_instruction = json.loads(pathlib.Path(manifest).read_text(encoding="utf-8")).get("instruction", "")
-                if not isinstance(startup_instruction, str):
-                    raise ValueError("再開時の追加指示には文字列が必要")
-            # 参照先ごとに適用する時機が異なる。過去の実行のUWIの照会は作業開始前の契約であり、
-            # 終了契約と同じ案内に束ねると照会が報告工程まで遅れる。
-            # 作業の始め方は目的文が示す。ここでは起動を差し込まず、終了契約の所在だけを示す。
-            if data["source"] == "process-loop":
-                guidance = (
-                    "次の終了契約を読んでください: "
-                    "`agent-toolkit:process-wi/references/orchestration.md`。"
-                    "常駐では成果の報告後も同じ会話で取り込みか待機へ戻り、終了は"
-                    "`agent-toolkit:process-loop/SKILL.md`「中断と再開」の条件に限る。"
-                )
-            elif os.environ.get(skill_modes.PROCESS_LOOP_JUDGMENT_ENV):
-                guidance = (
-                    "この起動は報告用UWIを保存しない。判断の結果は"
-                    "`atk wi process-loop decision-submit`で返し、成功を確かめてから終えてください。"
-                )
-            elif (
-                skill_modes.invocation_scope(
-                    str(data.get("skill") or ""), data.get("arguments") if isinstance(data.get("arguments"), str) else None
-                )
-                == skill_modes.PROCESS_LOOP_INSPECT_SCOPE
-            ):
-                # 点検は異常を統括へ届けて終わる起動であり、報告用UWIの保存と過去の照会を求めない。  # pyfltr: allow-comment
-                guidance = "この起動は報告用UWIを保存しない。点検の終え方は起動したスキルの手順に従ってください。"
-            else:
-                guidance = (
-                    f"作業を始める前に、`agent-toolkit:{review_batch_observation.ANSWER_TRANSITIONS}`を全文読み、"
-                    "「`atk run-skill`の過去の実行のUWI」に従って過去の実行のUWIを照会してください。"
-                )
-                if data.get("batch_manifest"):
-                    # batchの手順書は起動から保存までの手順全体であり、終了契約に含めない。
-                    guidance += (
-                        "\nbatchの起動から保存までは、"
-                        f"`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`を全文読んで従ってください。"
-                    )
-                guidance += f"\n次の終了契約: 完了報告の手順書`{completion_playbook_path()}`の全文を読んでください。"
-            if not resume_only:
-                parts.append(
-                    message_format.auto_message(
-                        "起動入力: " + html.escape(json.dumps(data, ensure_ascii=False)) + "\n" + guidance,
-                        source=data["source"],
-                        kind="startup-input",
-                    )
-                )
-        instruction = os.environ.get(PROCESS_LOOP_INSTRUCTION_ENV, "").strip() or startup_instruction
-        if instruction:
-            parts.append(Instruction(instruction).render())
+            guidance += f"\n次の終了契約: 完了報告の手順書`{completion_playbook_path()}`の全文を読んでください。"
+        parts.append(
+            message_format.auto_message(
+                "起動入力: " + html.escape(json.dumps(data, ensure_ascii=False)) + "\n" + guidance,
+                source=data["source"],
+                kind="startup-input",
+            )
+        )
     if delegated:
         if source == "compact":
             parts.append(_llm_notice(delegated_compact_notice(launch, own_contract)))
@@ -217,7 +160,7 @@ def compose_session_start(
         parts.append(_llm_notice(QUESTIONS_WITH_TOOL))
     toolkit_root = plugin_resources.plugin_root()
     cli = plugin_environment.cli_instructions(toolkit_root)
-    if not delegated and startup_allowed and host in {"claude", "codex"}:
+    if not delegated and host in {"claude", "codex"}:
         with contextlib.suppress(plugin_roots.PluginRootError):
             basics_root = plugin_roots.resolve_plugin_root("agent-basics", toolkit_root, host)
             cli = f"{cli}\n{plugin_roots.agent_basics_runtime_notice(basics_root, host)}"
@@ -353,18 +296,8 @@ def main(payload_text: str, *, host: str = "claude") -> int:
 
     subject = resolve_hook_agent_id(payload)
     delegated = not is_main_agent_context(payload)
-    startup_warning = ""
     if event_name == "SessionStart":
         source = payload.get("source")
-        if source == "resume" and not delegated:
-            from agent_toolkit._atk.wi import process_loop_identity as startup_identity  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-            try:
-                startup_identity.capture(payload, host, os.environ)
-            except (OSError, ValueError) as error:
-                startup_warning = notice_render.startup_reservation_failure(error=str(error))
-        if not startup_warning and isinstance(session_id, str):
-            claim_process_loop_session(session_id, os.environ)
         if not isinstance(source, str):
             raise ValueError("sourceは文字列である必要がある")
         session_temp = None
@@ -399,25 +332,23 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             host=host,
             launch=launch,
             own_contract=own_contract,
-            startup_allowed=not startup_warning,
         )
         timing.record(payload, "rules_context", started, "ok", stage="normative-content")
         if (
-            not startup_warning
-            and not delegated
+            not delegated
             and source != "compact"
             and isinstance(session_id, str)
             and session_id
             and (raw := os.environ.get(mcp_environment.SESSION_START_INPUT_ENV))
-            and (launch := _launch_input_process_wi(json.loads(raw), session_id))[0]
+            and (launch := _launch_input_process_wi(json.loads(raw)))[0]
         ):
             update_state(session_id, session_state.set_process_wi_invoked)
             if host == "claude":
                 session_title.observe_skill(session_id, skill_modes.PROCESS_WI, launch[1])
-        from agent_toolkit._atk import run_skill_batch  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._atk import run_skill_batch_hook  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
         started = time.monotonic()
-        review_notice = run_skill_batch.hook_request(payload, host=host) if host in {"claude", "codex"} else None
+        review_notice = run_skill_batch_hook.hook_request(payload, host=host) if host in {"claude", "codex"} else None
         timing.record(payload, "rules_context", started, "ok", stage="review-session-request")
         if review_notice is not None:
             content = f"{content}\n\n{_llm_notice(review_notice)}" if content else _llm_notice(review_notice)
@@ -460,9 +391,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                 if not delegated and subject == MAIN_AGENT_ID and (analysis_notice := _batch_analysis_notice()):
                     recovery = f"{recovery}\n{_llm_notice(analysis_notice)}"
                 if not delegated and subject == MAIN_AGENT_ID:
-                    answered = progress_self_check.answered_wi_notice(
-                        session_id, process_loop=is_identified_process_loop_session(session_id, os.environ)
-                    )
+                    answered = progress_self_check.answered_wi_notice(session_id)
                     if answered:
                         recovery = f"{recovery}\n{_llm_notice(answered)}"
                 content = f"{content}\n\n{recovery}" if content else recovery
@@ -480,8 +409,6 @@ def main(payload_text: str, *, host: str = "claude") -> int:
         repository_notice = notice_render.startup_repository_failure(error=str(error))
     if repository_notice:
         content = f"{content}\n\n{_llm_notice(repository_notice)}" if content else _llm_notice(repository_notice)
-    if startup_warning:
-        content = "\n\n".join(part for part in (content, _llm_notice(startup_warning)) if part)
     if content is not None:
         if (
             host == "claude"
