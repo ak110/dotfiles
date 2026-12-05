@@ -631,15 +631,19 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_TAIL_PX;
   }
 
-  function showDetailFailure(status) {
+  function showDetailFailure(status, kind) {
     setUpdateError("sessions", "detail");
     currentDetail = null;
     setReadingControlsVisible(false);
     detailEl.replaceChildren();
     const alert = document.createElement("p");
     alert.setAttribute("role", "status");
-    alert.textContent = sessionDiagnostic(selected, readFailure(status) === "missing" ?
-      "記録が見つかりません。" : "記録を取得できません。");
+    const failure = readFailure(status, kind);
+    const message = failure === "missing" ? "記録が見つかりません。" :
+      failure === "unknown" ? "取得処理で予期しない失敗が起きました。サーバーの診断を確認してください。" :
+      status === 403 ? "アクセスが拒否されました。接続先の認証または読み取り権限を確認してください。" :
+      "記録を取得できません。";
+    alert.textContent = `${message} ${sessionDiagnostic(selected, "")}`;
     detailEl.append(alert);
   }
 
@@ -654,8 +658,9 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
         "sessions", `${BASE_PATH}/api/sessions/detail?${new URLSearchParams({host, engine, path}).toString()}`, {fresh: true}, timing
       );
       if (!response.ok) {
-        if (readFailure(response.status) === "temporary") throw new Error("取得失敗");
-        if (generation === detailGeneration) showDetailFailure(response.status);
+        const kind = response.headers.get("X-Atk-Read-Failure");
+        if (readFailure(response.status, kind) === "temporary") throw new Error("取得失敗");
+        if (generation === detailGeneration) showDetailFailure(response.status, kind);
         return;
       }
       const detail = await response.json();
@@ -730,6 +735,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       if (!response.ok) {
         const error = new Error(`記録を取得できません (${response.status})`);
         error.status = response.status;
+        error.kind = response.headers.get("X-Atk-Read-Failure");
         throw error;
       }
       const detail = await (response.json());
@@ -747,12 +753,12 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
         outcome = "superseded";
         return;
       }
-      if (readFailure(error.status) === "temporary") {
+      if (readFailure(error.status, error.kind) === "temporary") {
         pendingStatus.remove();
         setDisplayedReadError("sessions", "detail", "セッションの詳細を取得できません。", refreshSelectedDetail);
         return;
       }
-      showDetailFailure(error.status);
+      showDetailFailure(error.status, error.kind);
     } finally {
       operation.end(outcome);
     }

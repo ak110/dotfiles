@@ -24,6 +24,7 @@ from agent_toolkit._agents_server import (
     codex_spawn_diagnostics,
     mcp_tools,
     plugin_root,
+    runtime_version,
     service,
     service_context,
     service_forward,
@@ -612,6 +613,16 @@ async def _record_service_launch(_tmp_path: pathlib.Path, _monkeypatch: pytest.M
     assert f"child={_REUSED_PID}:unknown " in lines[0]
 
 
+async def _runtime_version(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    del monkeypatch
+    directory = tmp_path / "agents-server"
+    registry = GenerationRegistry(directory)
+    registry.reserve("reused", tmp_path, "1.0.0")
+    registry.publish("reused", endpoint="reused", process=_REUSED)
+    assert registry.current() is not None
+    assert runtime_version._observe(directory) == (False, None)
+
+
 async def _owner_process_ended(_tmp_path: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
     assert not service_owner_lookup.process_ended(_REUSED)
 
@@ -631,6 +642,7 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
     "service_context._foreign_owner_scopes": _foreign_owner_scopes,
     "service_io.CodexResource._close": _close,
     "service_owner_lookup.process_ended": _owner_process_ended,
+    "runtime_version._observe": _runtime_version,
     "service_forward.ensure_service": _ensure_service,
     "service_forward._record_service_launch.identity": _record_service_launch,
     "service_forward.publish_service": _publish_service,

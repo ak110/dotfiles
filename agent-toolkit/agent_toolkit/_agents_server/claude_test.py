@@ -49,15 +49,13 @@ async def _until(condition: Callable[[], bool]) -> None:
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-async def test_claude_start_records_owner_and_cli_processes(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
-) -> None:
+async def test_claude_start_records_owner_and_cli_processes(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """登録簿の記録は、所有プロセスとSDKの転送が起動したClaude CLIの識別を持つ。"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     owner = session_registry.owner_process()
     assert owner is not None
     options = SimpleNamespace(system_prompt={"type": "preset", "preset": "claude_code"})
-    with late_descendant.held_process(tmp_path, env=host_environ()) as process:
+    with late_descendant.held_process(tmp_path) as process:
         child = session_registry.ProcessIdentity.of(process.pid)
         assert child is not None
         client = _TransportClient(
@@ -370,7 +368,7 @@ async def test_claude_server_close_disconnects_and_retains_result(
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_close_reclaims_cli_when_sdk_disconnect_never_returns(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     script = tmp_path / "runtime.py"
     script.write_text(
@@ -391,7 +389,7 @@ async def test_close_reclaims_cli_when_sdk_disconnect_never_returns(
 
     monkeypatch.setattr(claude_runtime, "_DISCONNECT_TIMEOUT", 0.05)
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
-    with process_tree.process_scope([sys.executable, str(script), str(tmp_path / "child.pid")], env=host_environ()) as process:
+    with process_tree.process_scope([sys.executable, str(script), str(tmp_path / "child.pid")]) as process:
         targets = [psutil.Process(process.pid)]
         client = StalledClient([[SystemMessage("claude-stalled-disconnect"), ResultMessage("状態: completed\n結果: 完了")]])
         client._transport = SimpleNamespace(_process=process)

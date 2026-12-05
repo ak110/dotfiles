@@ -57,32 +57,60 @@ _HELPER_FINISHED = "atk-remote-helper-finished"
 _remote_pythons: dict[str, str] = {}
 
 
-class RemoteHelperError(Exception):
-    """リモートヘルパーの実行が非0で終了したことを、失敗元の標準エラー出力とともに示す。
+_SSH_TIMEOUT = re.compile(
+    rb"timeout, server [^\r\n]+ not responding|(?:connection(?: to [^\r\n]+ port [0-9]+:?)?|operation) timed out"
+)
+_SSH_INTERRUPTED = re.compile(
+    rb"control master terminated unexpectedly|shared connection to [^\r\n]+ closed"
+    rb"|(?m:^client_loop: send disconnect: broken pipe\r?$)"
+)
+_REMOTE_HELPER_STATUS = {"permission": 403, "timeout": 503, "transport": 503, "temporary": 503, "unknown": 500}
+_SSH_PERMISSION_MARKERS = (b"permission denied", b"host key verification failed", b"authentication failed")
+_SSH_CONFIGURATION_MARKERS = (b"bad configuration option", b"terminating, 1 bad configuration options")
+_HELPER_CRASH_MARKER = b"traceback (most recent call last)"
 
-    本例外の文字列表現はエンドユーザーへ渡る警告本文と記録へそのまま引き継がれるため、失敗元の標準エラー出力を含める。
-    SSHの接続が成立したうえでリモート側の実行が失敗する場合も本例外となるため、
-    到達できるかを判別していない場合は、原因が確定したと読める語を使わない。
+
+def _ssh_read_failure_kind(returncode: int, stderr: bytes) -> str:
+    """SSHの終了コード255を、認証拒否・設定不良・ヘルパーの異常終了と確認できた時だけ再試行の対象外とする。
+
+    pyfltr: allow-comment
+
+    標準エラーが空や未知の文言の255は、接続の中断を含めて原因を断定できないため一時障害として扱う。
     """
+    if returncode != _SSH_CONNECTION_FAILED:
+        return "unknown"
+    diagnostic = stderr.lower()
+    if any(marker in diagnostic for marker in _SSH_PERMISSION_MARKERS):
+        return "permission"
+    if _HELPER_CRASH_MARKER in diagnostic or any(marker in diagnostic for marker in _SSH_CONFIGURATION_MARKERS):
+        return "unknown"
+    if _SSH_TIMEOUT.search(diagnostic):
+        return "timeout"
+    if _SSH_INTERRUPTED.search(diagnostic) or network_failures.is_transient_process_failure(returncode, stderr):
+        return "transport"
+    return "temporary"
 
-    def __init__(self, returncode: int, stderr: bytes) -> None:
+
+class RemoteHelperError(Exception):
+    def __init__(self, returncode: int, stderr: bytes, *, operation_exited: bool = False) -> None:
         super().__init__(f"リモートヘルパーの実行が終了コード{returncode}で失敗しました: {stderr_excerpt(stderr)}")
         self.returncode = returncode
-        self.transient_ssh_failure = network_failures.is_transient_process_failure(returncode, stderr, ssh=True)
-        diagnostic = stderr.lower()
-        self.status = (
-            503
-            if returncode == _SSH_CONNECTION_FAILED
-            and not any(
-                marker in diagnostic
-                for marker in (
-                    b"permission denied",
-                    b"host key verification failed",
-                    b"authentication failed",
-                )
-            )
-            else 403
-        )
+        self.failure_kind = "unknown" if operation_exited else _ssh_read_failure_kind(returncode, stderr)
+        self.status = _REMOTE_HELPER_STATUS[self.failure_kind]
+
+    @property
+    def transient_ssh_failure(self) -> bool:
+        return self.status == 503
+
+
+class _RemoteReadError(RuntimeError):
+    def __init__(self, diagnostic: str | None) -> None:
+        super().__init__("リモートヘルパーが記録を取得できません。")
+        self.diagnostic = diagnostic
+
+
+class _UnspecifiedTemporaryRead(ConnectionError):
+    pass
 
 
 def read_failure_status(error: Exception) -> int:
@@ -90,17 +118,47 @@ def read_failure_status(error: Exception) -> int:
         return error.status
     if isinstance(error, FileNotFoundError):
         return 404
+    if isinstance(error, PermissionError):
+        return 403
     if isinstance(error, (TimeoutError, ConnectionError, subprocess.TimeoutExpired)):
         return 503
-    return 403
+    return 500
 
 
-def raise_read_failure(status: int) -> typing.NoReturn:
+def read_failure_payload(error: Exception) -> dict[str, int | str]:
+    status = read_failure_status(error)
+    if status == 503:
+        if isinstance(error, RemoteHelperError):
+            kind = error.failure_kind
+        elif isinstance(error, _UnspecifiedTemporaryRead):
+            kind = "temporary"
+        else:
+            kind = "timeout" if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)) else "transport"
+    else:
+        kind = {403: "permission", 404: "missing", 500: "unknown"}[status]
+    return {"read_failure": status, "read_failure_kind": kind}
+
+
+def read_failure_diagnostic(error: Exception) -> str:
+    if isinstance(error, _RemoteReadError) and error.diagnostic:
+        return diagnostic_excerpt(error.diagnostic, collapse_whitespace=True, tail_chars=STDERR_EXCERPT_MAX_CHARS)
+    prefix = f"{type(error).__name__}: "
+    reason = diagnostic_excerpt(str(error), collapse_whitespace=True, tail_chars=STDERR_EXCERPT_MAX_CHARS - len(prefix))
+    return prefix + reason
+
+
+def raise_read_failure(status: int, kind: object = None, *, diagnostic: object = None) -> typing.NoReturn:
     if status == 404:
         raise FileNotFoundError("記録が見つかりません。")
     if status == 503:
-        raise TimeoutError("記録を一時的に取得できません。")
-    raise PermissionError("記録を読み取れません。")
+        if kind == "transport":
+            raise ConnectionError("記録を転送する接続が中断しました。")
+        if kind == "timeout":
+            raise TimeoutError("記録を時間内に取得できません。")
+        raise _UnspecifiedTemporaryRead("記録を一時的に取得できません。")
+    if status == 403 and kind == "permission":
+        raise PermissionError("記録を読み取れません。")
+    raise _RemoteReadError(diagnostic if isinstance(diagnostic, str) else None)
 
 
 def stderr_excerpt(stderr: bytes) -> str:
@@ -307,6 +365,24 @@ async def _attempts(host: str, ssh_options: tuple[str, ...], deadline: float) ->
                     yield attempt
 
 
+def _check_remote_result(request: str, returncode: int, stderr: bytes) -> bool:
+    prefix = re.escape(request.encode("ascii"))
+    started_line = re.compile(rb"^" + _HELPER_STARTED.encode() + rb" " + prefix + rb"\r?$\n?", re.MULTILINE)
+    finished_line = re.compile(rb"^" + _HELPER_FINISHED.encode() + rb" " + prefix + rb" ([0-9]+)\r?$\n?", re.MULTILINE)
+    started = started_line.search(stderr)
+    finished = finished_line.search(stderr)
+    diagnostic = finished_line.sub(b"", started_line.sub(b"", stderr))
+    if started and (not finished or started.start() > finished.start()):
+        raise RemoteHelperError(returncode or 1, b"Remote operation result unknown\n" + diagnostic)
+    if finished and started and int(finished[1]) == returncode:
+        if returncode != 0:
+            raise RemoteHelperError(returncode, diagnostic, operation_exited=True)
+        return True
+    if returncode == 0 or finished:
+        raise RemoteHelperError(returncode or 1, diagnostic + b"\nUnmatched remote operation result")
+    return False
+
+
 async def _launch(
     host: str, ssh_options: tuple[str, ...], program: list[str], *, timeout: float, request: str | None = None
 ) -> tuple[str, bytes]:
@@ -327,25 +403,9 @@ async def _launch(
             async for attempt in attempts:
                 command = ["ssh", *ssh_options, host, *_uv_run_python(attempt.python, offline=attempt.offline), *program]
                 returncode, stdout, stderr = await run_ssh(command, timeout=_time_left(deadline, command))
-                helper_stderr = stderr
-                finished = None
-                if request is not None:
-                    prefix = re.escape(request.encode("ascii"))
-                    started_line = re.compile(rb"^" + _HELPER_STARTED.encode() + rb" " + prefix + rb"\r?$\n?", re.MULTILINE)
-                    finished_line = re.compile(
-                        rb"^" + _HELPER_FINISHED.encode() + rb" " + prefix + rb" ([0-9]+)\r?$\n?", re.MULTILINE
-                    )
-                    finished = finished_line.search(stderr)
-                    started = started_line.search(stderr)
-                    helper_stderr = finished_line.sub(b"", started_line.sub(b"", stderr))
-                    if started and (not finished or started.start() > finished.start()):
-                        raise RemoteHelperError(returncode or 1, b"Remote operation result unknown\n" + helper_stderr)
-                    if (returncode == 0 or finished) and (not started or not finished or int(finished[1]) != returncode):
-                        raise RemoteHelperError(returncode or 1, helper_stderr + b"\nUnmatched remote operation result")
-                if returncode == 0 or finished is not None:
+                completed = request is not None and _check_remote_result(request, returncode, stderr)
+                if returncode == 0 or completed:
                     _remote_pythons[host] = attempt.python
-                    if returncode != 0:
-                        raise RemoteHelperError(returncode, helper_stderr)
                     return attempt.python, stdout
                 failure = RemoteHelperError(returncode, stderr)
                 if returncode == _SSH_CONNECTION_FAILED:

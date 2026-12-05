@@ -52,10 +52,9 @@ def _launcher(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 
 
 # test-copy-contract: 公開launcherの--helpを実起動し、準備前にサーバー診断依存をimportしない境界を観測する。
-def test_launcher_help_does_not_import_server_logging(host_environ: Callable[[], dict[str, str]]) -> None:
+def test_launcher_help_does_not_import_server_logging() -> None:
     result = subprocess.run(
         [sys.executable, "-X", "importtime", str(_PROJECT_ROOT / "scripts" / "launch.py"), "--help"],
-        env=host_environ(),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -74,9 +73,7 @@ def _plugin_root(root: pathlib.Path) -> pathlib.Path:
     return root
 
 
-def test_session_start_persists_claude_environment_without_site_packages(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_session_start_persists_claude_environment_without_site_packages(tmp_path: pathlib.Path) -> None:
     root = _plugin_root(tmp_path / "plugin")
     commit_hook = root / "agent_toolkit/_hooks/git_commit_msg.py"
     commit_hook.parent.mkdir(parents=True)
@@ -84,7 +81,7 @@ def test_session_start_persists_claude_environment_without_site_packages(
     hook = root / "agent_toolkit/hook.py"
     hook.write_text("import sys; print(sys.prefix)", encoding="utf-8")
     env_file = tmp_path / "sessionstart-hook-0.sh"
-    environment = host_environ()
+    environment = dict(os.environ)
     environment["CLAUDE_ENV_FILE"] = str(env_file)
     environment[plugin_environment.RUNTIME_DATA_ENV] = str(tmp_path / "runtime")
     cache_home = tmp_path / "cache home"
@@ -374,9 +371,7 @@ def test_launcher_stops_stubborn_group_with_bounded_wait(
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXの停止無視と所有groupの強制回収を観測する")
 @pytest.mark.parametrize("diagnostics", [True, False], ids=["diagnostics", "plain"])
-def test_launcher_signal_reaches_bounded_reclaim(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], diagnostics: bool
-) -> None:
+def test_launcher_signal_reaches_bounded_reclaim(tmp_path: pathlib.Path, diagnostics: bool) -> None:
     script = tmp_path / "launcher_probe.py"
     ready = tmp_path / "ready.json"
     script.write_text(
@@ -396,7 +391,7 @@ def test_launcher_signal_reaches_bounded_reclaim(
         encoding="utf-8",
     )
     targets: list[psutil.Process] = []
-    with process_tree.process_scope([sys.executable, str(script)], env=host_environ(), start_new_session=True) as process:
+    with process_tree.process_scope([sys.executable, str(script)], start_new_session=True) as process:
         try:
             deadline = time.monotonic() + 10
             while not ready.exists():
@@ -414,9 +409,7 @@ def test_launcher_signal_reaches_bounded_reclaim(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXの停止シグナルを終了診断の書込中に届ける")
-def test_launcher_keeps_exit_diagnostics_when_stopped_while_writing(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_launcher_keeps_exit_diagnostics_when_stopped_while_writing(tmp_path: pathlib.Path) -> None:
     script = tmp_path / "launcher_probe.py"
     diagnostics = tmp_path / "instance.jsonl"
     script.write_text(
@@ -440,7 +433,6 @@ def test_launcher_keeps_exit_diagnostics_when_stopped_while_writing(
     )
     result = subprocess.run(
         [sys.executable, str(script)],
-        env=host_environ(),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -479,10 +471,8 @@ def test_windows_launcher_observes_parent_handle(
     assert closed == [123]
 
 
-def test_public_launcher_preserves_argument_error_exit_status(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
-) -> None:
-    env = host_environ()
+def test_public_launcher_preserves_argument_error_exit_status(tmp_path: pathlib.Path) -> None:
+    env = dict(os.environ)
     env["AGENT_TOOLKIT_RUNTIME_DATA"] = str(tmp_path / "runtime")
     _prepared(env)
     result = subprocess.run(
@@ -504,11 +494,10 @@ def test_public_launcher_preserves_argument_error_exit_status(
 @pytest.mark.parametrize("project_environment", [None, "", "別の仮想環境"])
 def test_launcher_restores_callers_project_environment_for_children(
     tmp_path: pathlib.Path,
-    host_environ: Callable[[], dict[str, str]],
     project_environment: str | None,
 ) -> None:
     """実launcherから起動した子で、同期先の分離と子への値・未設定の配送を同時に確認する。"""
-    env = host_environ()
+    env = dict(os.environ)
     env["AGENT_TOOLKIT_RUNTIME_DATA"] = str(tmp_path / "runtime")
     other = tmp_path / "別の仮想環境"
     venv.EnvBuilder(with_pip=False).create(other)

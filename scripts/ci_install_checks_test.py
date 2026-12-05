@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -6,7 +7,7 @@ from pathlib import Path
 import pytest
 
 
-def test_linux_placement(tmp_path: Path, host_environ: Callable[[], dict[str, str]]) -> None:
+def test_linux_placement(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     source = workspace / "dotfiles"
     source.mkdir(parents=True)
@@ -20,7 +21,7 @@ def test_linux_placement(tmp_path: Path, host_environ: Callable[[], dict[str, st
     process = subprocess.run(
         ["bash", str(Path(__file__).with_name("ci_place_linux.sh"))],
         cwd=workspace,
-        env={**host_environ(), "HOME": str(home), "GITHUB_WORKSPACE": str(workspace), "GITHUB_ENV": str(output)},
+        env={**os.environ, "HOME": str(home), "GITHUB_WORKSPACE": str(workspace), "GITHUB_ENV": str(output)},
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -35,7 +36,7 @@ def test_linux_placement(tmp_path: Path, host_environ: Callable[[], dict[str, st
 
 
 @pytest.mark.parametrize("missing", ["", ".vimrc", "path"])
-def test_linux_distribution_check(tmp_path: Path, host_environ: Callable[[], dict[str, str]], missing: str) -> None:
+def test_linux_distribution_check(tmp_path: Path, missing: str) -> None:
     for name in (".bashrc", ".vimrc", ".claude/rules/myprojects-common.md", ".ssh/config"):
         if name == missing:
             continue
@@ -44,7 +45,7 @@ def test_linux_distribution_check(tmp_path: Path, host_environ: Callable[[], dic
         target.write_text("" if missing == "path" else "$HOME/dotfiles/bin", encoding="utf-8")
     process = subprocess.run(
         ["bash", str(Path(__file__).with_name("ci_verify_linux.sh"))],
-        env={**host_environ(), "HOME": str(tmp_path)},
+        env={**os.environ, "HOME": str(tmp_path)},
         capture_output=True,
         text=True,
         encoding="utf-8",

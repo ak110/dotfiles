@@ -52,7 +52,8 @@ document.addEventListener("focusin", event => {
   else lastFocus = event.target;
 });
 
-export function readFailure(status) {
+export function readFailure(status, kind) {
+  if (kind === "unknown") return "unknown";
   if (status === 404) return "missing";
   if (!status || status >= 500 || [408, 429].includes(status)) return "temporary";
   return "restricted";
@@ -127,7 +128,7 @@ function recoveryDelay(failures) {
 
 const displayedRetries = new Map();
 
-function stopDisplayedRetry(screen, key) {
+export function stopDisplayedRetry(screen, key) {
   const id = JSON.stringify([screen, key]);
   clearTimeout(displayedRetries.get(id)?.timer);
   displayedRetries.delete(id);
@@ -221,7 +222,7 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
         try {
           const timeout = AbortSignal.timeout(timeoutMs);
           const response = await fetch(url, {...requestOptions, signal: AbortSignal.any([timeout, read.controller.signal])});
-          if (response.ok || readFailure(response.status) !== "temporary") {
+          if (response.ok || readFailure(response.status, response.headers.get("X-Atk-Read-Failure")) !== "temporary") {
             readFailures.delete(key);
             return response;
           }

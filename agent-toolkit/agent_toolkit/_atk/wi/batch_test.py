@@ -19,7 +19,7 @@ from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 
 _FIXED_DT = datetime.datetime(2024, 1, 15, 10, 30, 0)
 _FIXED_TIMESTAMP = _FIXED_DT.strftime("%Y%m%d-%H%M%S")
-_EXISTING_TEXT = "---\nstate: adopted\ntarget_repo: github.com/example/foo\ntype: awi\n---\n\n既存\n"
+_EXISTING_TEXT = "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: awi\n---\n\n既存\n"
 
 
 def _setup_notes(tmp_path: pathlib.Path, name: str = "private-notes") -> pathlib.Path:
@@ -377,6 +377,68 @@ def test_import_skips_entry_matching_existing_name_and_body(
     assert not warnings
     assert len(commits) == 1
     assert sorted(path.name for path in notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")) == ["same.md"]
+
+
+@pytest.mark.parametrize("state", ["processing", "hold", "adopted", "rejected"])
+def test_reimport_of_item_that_left_inbox_is_skipped_even_after_edits(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    state: str,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    commits = _patch_repo_operations(monkeypatch)
+    draft = _entry_text("same.md", body="起票時の本文")
+    batch.add_batch_entries(notes, texts=[draft], now=_FIXED_DT)
+    stored = notes / "2024" / "01" / "same.md"
+    processed = (
+        "---\ntarget_repo: github.com/example/foo\ntype: awi\n"
+        f"state: {state}\ndetailed: 'true'\n---\n\n詳細化した本文\n\n## 処理結果\n\n- 採否: {state}\n"
+    )
+    stored.write_text(processed, encoding="utf-8")
+
+    mapping, skipped, warnings = batch.add_batch_entries(notes, texts=[draft], now=_FIXED_DT)
+
+    assert not mapping
+    assert skipped == ["same.md"]
+    assert not warnings
+    assert len(commits) == 1
+    assert sorted(path.name for path in notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")) == ["same.md"]
+    assert stored.read_text(encoding="utf-8") == processed
+
+
+@pytest.mark.parametrize(
+    ("field", "imported_value"),
+    [("target_repo", "github.com/example/bar"), ("type", "uwi"), ("source", None)],
+)
+def test_import_renumbers_processed_name_collision_with_different_item_and_rewrites_dependents(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    field: str,
+    imported_value: str | None,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_repo_operations(monkeypatch)
+    existing = "---\ntarget_repo: github.com/example/foo\ntype: awi\nsource: human\nstate: adopted\n---\n\n既存\n"
+    (notes / "2024" / "01" / "clash.md").write_text(existing, encoding="utf-8")
+    fields = {"target_repo": "github.com/example/foo", "type": "awi", "source": "human", field: imported_value}
+    body = "## 質問\n\n別の項目\n\n## 回答\n" if fields["type"] == "uwi" else "別の項目"
+    colliding = (
+        "### clash.md [inbox]\n---\n"
+        + "".join(f"{key}: {value}\n" for key, value in fields.items() if value is not None)
+        + f"state: inbox\n---\n\n{body}\n\n"
+    )
+    dependent = (
+        "### plan.md [inbox]\n---\ntarget_repo: github.com/example/foo\ntype: awi\ndepends_on:\n- clash.md\n---\n\n本文\n\n"
+    )
+
+    mapping, skipped, warnings = batch.add_batch_entries(notes, texts=[colliding + dependent], now=_FIXED_DT)
+
+    renamed = f"{_FIXED_TIMESTAMP}-001.md"
+    assert mapping == [("clash.md", renamed), ("plan.md", "plan.md")]
+    assert not skipped
+    assert not warnings
+    assert f"- {renamed}\n" in (notes / "2024" / "01" / "plan.md").read_text(encoding="utf-8")
+    assert (notes / "2024" / "01" / "clash.md").read_text(encoding="utf-8") == existing
 
 
 def test_import_renumbers_entry_matching_existing_name_with_different_body(

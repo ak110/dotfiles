@@ -381,9 +381,7 @@ def test_git_subprocess_closes_both_pipes_when_one_close_fails(monkeypatch: pyte
 
 
 @pytest.mark.parametrize("retain", [False, True])
-def test_git_reclaim_after_root_exit_keeps_retry_ownership(
-    retain: bool, host_environ: typing.Callable[[], dict[str, str]]
-) -> None:
+def test_git_reclaim_after_root_exit_keeps_retry_ownership(retain: bool) -> None:
     source = (
         "import subprocess,sys; child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)']); "
         "print(child.pid,flush=True); sys.stdin.readline()"
@@ -396,7 +394,6 @@ def test_git_reclaim_after_root_exit_keeps_retry_ownership(
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 encoding="utf-8",
-                env=host_environ(),
             )
         )
         assert process.stdin is not None and process.stdout is not None

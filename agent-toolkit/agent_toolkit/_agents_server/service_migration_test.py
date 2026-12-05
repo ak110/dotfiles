@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import multiprocessing
-from collections.abc import Callable
+import os
 from pathlib import Path
 from typing import Any
 
@@ -63,19 +63,17 @@ def test_legacy_mutation_never_resends_after_an_unknown_outcome(tmp_path, monkey
             assert "再送せず" in output["error"]["data"]["next_action"]
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "share_package_caches")
 @pytest.mark.asyncio
 @pytest.mark.cpu_limit(5.0, reason="移転元の実リスナと共有領域の公開MCPを起動して2会話を対照する")
 @pytest.mark.timeout(40)
-async def test_migrated_forwarder_controls_only_the_legacy_lane(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host_environ: Callable[[], dict[str, str]]
-) -> None:
+async def test_migrated_forwarder_controls_only_the_legacy_lane(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     old_home = tmp_path / "old"
     new_home = tmp_path / "new"
     parent = "609066e3-b28d-4020-bb9a-836fa2e71dbb"
     foreign = "5bdb3844-7c55-4ed6-876e-270fdc8f1bec"
     environment = {
-        **host_environ(),
+        **os.environ,
         "CLAUDE_CODE_SESSION_ID": parent,
         "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
         "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": parent,
