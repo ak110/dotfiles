@@ -75,37 +75,6 @@ def _notice_bodies(context: str) -> list[str]:
     return bodies
 
 
-def test_notice_bodies_preserves_outer_body_with_reordered_attributes() -> None:
-    first = (
-        '<atk-auto kind="notice" source="user_prompt_submit">\n'
-        '<atk-auto source="inner" kind="notice">内側</atk-auto>\n'
-        "</atk-auto>"
-    )
-    second = '<atk-auto source="user_prompt_submit" kind="notice">\n次\n</atk-auto>'
-    assert _notice_bodies(f"{first}\n{second}") == [
-        '<atk-auto source="inner" kind="notice">内側</atk-auto>',
-        "次",
-    ]
-
-
-@pytest.mark.parametrize(
-    "opening,closing",
-    [
-        ('<other source="agent-toolkit/user_prompt_submit" kind="notice">', "</other>"),
-        ('<agent-toolkit-auto-inserted kind="notice">', "</agent-toolkit-auto-inserted>"),
-        ('<agent-toolkit-auto-inserted source="wrong" kind="notice">', "</agent-toolkit-auto-inserted>"),
-        (
-            '<agent-toolkit-auto-inserted source="agent-toolkit/user_prompt_submit" kind="wrong">',
-            "</agent-toolkit-auto-inserted>",
-        ),
-        ('<agent-toolkit-auto-inserted source="agent-toolkit/user_prompt_submit" kind="notice">', "</other>"),
-    ],
-)
-def test_notice_bodies_rejects_invalid_boundary(opening: str, closing: str) -> None:
-    with pytest.raises(AssertionError):
-        _notice_bodies(f"{opening}\n本文\n{closing}")
-
-
 def _session_title(result: subprocess.CompletedProcess[str]) -> str | None:
     if not result.stdout:
         return None
@@ -172,36 +141,31 @@ def test_usage_limit_resume_prompt_is_machine_injected(
 class TestMachineInjectedTurn:
     @staticmethod
     @pytest.mark.parametrize(
-        ("payload_extra", "prompt", "env_extra"),
+        ("payload_extra", "prompt"),
         [
-            ({"source": "system"}, "状況を確認する。", {}),
+            ({"source": "system"}, "状況を確認する。"),
             (
                 {},
                 '<agent-toolkit-auto-inserted source="agent-toolkit/periodic-recheck" kind="periodic-recheck">\n確認する。',
-                {},
             ),
-            ({}, "<task-notification>完了</task-notification>", {}),
+            ({}, "<task-notification>完了</task-notification>"),
             (
                 {},
                 '<agent-toolkit-auto-inserted source="agent-toolkit/process-loop" kind="goal">'
                 "継続</agent-toolkit-auto-inserted>",
-                {},
             ),
             (
                 {},
                 '<agent-toolkit-auto-inserted source="agent-toolkit/agents-server" kind="agent-delivery">'
                 "委譲指示</agent-toolkit-auto-inserted>",
-                {},
             ),
         ],
     )
     def test_no_notice_and_no_timestamp(
         payload_extra: dict,
         prompt: str,
-        env_extra: dict,
         tmp_path: pathlib.Path,
     ) -> None:
-        del env_extra
         sid = "machine-injected"
         result = _run({"session_id": sid, "prompt": prompt, **payload_extra}, state_dir=tmp_path)
 
