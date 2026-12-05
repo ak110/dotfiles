@@ -220,7 +220,11 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     "atk wi process-loop lane": {
         "summary": "常駐スケジューラーへレーンの一時停止・再開・打ち切り・伝言を要求する",
         "description": "常駐スケジューラーへレーンの一時停止・再開・打ち切り・伝言を要求する。\n\n目的: ユーザーと合意したレーンの操作を、スケジューラーの判断を経ずに適用させる。\n利用場面: pauseで担当を止めて一時停止の上申にする、resumeで上申か一時停止のレーンを止まった相から続けさせる、abandonでレーンを打ち切ってWIを受付へ返す、messageで作業中の担当へユーザーからの伝言を送るとき。\n対象と出力: 書く時点の`process-loop/state.json`からレーンの実体と相を添える。スケジューラーは今のレーンと照合し、別の実体になったレーンには適用せず、resumeとmessageは相が変わっていれば適用しない。pauseは担当の停止を、abandonは回収の終了を、resumeとmessageは担当への配送を確かめてから処置を書く。受付箱`process-loop/inbox/`へ要求を1件書き、スケジューラーが次の周期で適用して処置を`process-loop/responses/<要求ID>.json`へ書く。処置を--waitの秒数（既定60）まで待ち、要求ID・status（handled・rejected・failed、待つ間に無ければpending）・処置の本文・操作ごとの成否をJSONで標準出力へ書く。handledとpending以外は終了コード1で終わる。\n前提: ユーザーが起動した会話でユーザーと合意した操作だけに使う。スケジューラーが停止中でも書け、次の起動で取り込む（待たずにpendingを返す）。\n復元・後始末: pauseはresumeで、他は戻せない。",
-        "epilog": "実行例:\n\n  atk wi process-loop lane pause lane-01\n  atk wi process-loop lane resume lane-01\n  atk wi process-loop lane abandon lane-01 --reason '要求が取り下げられた'\n  atk wi process-loop lane message lane-01 --text 'READMEも直す'",
+        "epilog": "uidと世代はatk wi process-loop statusのレーンの行で確かめ、合意した時点の値を渡す。\n\n実行例:\n\n"
+        "  atk wi process-loop lane pause lane-01 --uid 1f2e3d4c\n"
+        "  atk wi process-loop lane resume lane-01 --uid 1f2e3d4c --generation 3\n"
+        "  atk wi process-loop lane abandon lane-01 --uid 1f2e3d4c --reason '要求が取り下げられた'\n"
+        "  atk wi process-loop lane message lane-01 --uid 1f2e3d4c --generation 3 --text 'READMEも直す'",
     },
     "atk wi process-loop selection": {
         "summary": "常駐スケジューラーへ新しい選定の停止・再開を要求する",

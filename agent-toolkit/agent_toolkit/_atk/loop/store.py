@@ -42,8 +42,12 @@ class UnreadableRecord(ValueError):
     """記録（`base.json`・`events.jsonl`）を今の形で読めない。撤去前の版が書いた記録は読み替えない。  pyfltr: allow-comment"""
 
     def __init__(self, path: pathlib.Path) -> None:
-        super().__init__(f"旧形式の記録（{path}）。状態ディレクトリ{path.parent}を消してから起動し直す")
-        self.directory = path.parent
+        super().__init__(f"旧形式の記録（{path}）を今の版では読めない")
+        directory = path.parent
+        self.next_action = (
+            f"旧版で進行中のレーン・公開・要求を処置して止めてから、状態ディレクトリ{directory}を別名へ退避し"
+            f"（mv {directory} {directory}.old など）、起動し直す"
+        )
 
 
 def root() -> pathlib.Path:

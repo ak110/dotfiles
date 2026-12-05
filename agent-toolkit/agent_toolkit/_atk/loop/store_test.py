@@ -130,7 +130,7 @@ def test_a_record_of_the_removed_comment_form_stops_with_how_to_start_again(tmp_
             json.dumps({"seq": 1, "at": NOW, "key": "request:u-1", "body": body}) + "\n", encoding="utf-8"
         )
 
-    with pytest.raises(loop_store.UnreadableRecord, match="旧形式の記録.*状態ディレクトリ.*を消してから起動し直す"):
+    with pytest.raises(loop_store.UnreadableRecord, match="旧形式の記録"):
         loop_store.Store(tmp_path)
 
 

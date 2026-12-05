@@ -125,6 +125,12 @@ def _add_wait(parser: argparse.ArgumentParser) -> None:
 def build_lane_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("operation", choices=_LANE_OPERATIONS, help="pause・resume・abandon・message")
     parser.add_argument("lane_id", metavar="LANE", help="対象のレーン（lane-01など。statusで確かめる）")
+    parser.add_argument("--uid", required=True, help="合意の前にstatusで確かめたレーンのuid。実体が変わっていたら適用しない")
+    parser.add_argument(
+        "--generation",
+        type=int,
+        help="合意の前にstatusで確かめたレーンの世代（resumeとmessageでは必須）。相が進んでいたら適用しない",
+    )
     parser.add_argument("--reason", help="abandonの理由（abandonでは必須）")
     parser.add_argument("--text", help="messageで作業中の担当へ送る本文（messageでは必須）")
     _add_wait(parser)
@@ -179,7 +185,9 @@ def _action(args: argparse.Namespace) -> tuple[typing.Any, m.LaneRef | None]:
             )
         if value is not None:
             fields[name] = value
-    return m.ACTION.validate_python(fields), _lane_ref(args.lane_id)
+    if args.operation in ("resume", "message") and args.generation is None:
+        raise _Refused(f"{args.operation}では--generationが必須", next_action="statusでレーンの世代を確かめて再実行する")
+    return m.ACTION.validate_python(fields), _lane_ref(args.lane_id, args.uid, args.generation)
 
 
 def _positive(text: str) -> int:
@@ -192,8 +200,11 @@ def _positive(text: str) -> int:
     return value
 
 
-def _lane_ref(lane_id: str) -> m.LaneRef:
-    """要求を書く時点のレーンの実体と相。スケジューラーは今のレーンと照合し、別の実体へ適用しない。  pyfltr: allow-comment"""
+def _lane_ref(lane_id: str, uid: str, generation: int | None) -> m.LaneRef:
+    """合意した時点のレーンの実体と相。スケジューラーは受付時に今のレーンと照合し、別の実体へ適用しない。  pyfltr: allow-comment
+
+    世代を省いた操作（pauseとabandon）は世代を照合しないので、今の世代を添える。
+    """
     try:
         state = m.LoopState.model_validate_json((loop_store.root() / "state.json").read_bytes())
     except (OSError, ValueError) as error:
@@ -206,7 +217,14 @@ def _lane_ref(lane_id: str) -> m.LaneRef:
         raise _Refused(
             f"{lane_id}は稼働中のレーンに無い（稼働中: {running}）", next_action="atk wi process-loop statusでレーンを確かめる"
         )
-    return lane.ref()
+    seen = m.LaneRef(uid=uid, generation=lane.generation if generation is None else generation)
+    if lane.ref() != seen:
+        raise _Refused(
+            f"{lane_id}は合意した時点（uid {seen.uid}{'' if generation is None else f'、世代 {generation}'}）と変わった"
+            f"（今はuid {lane.uid}、世代 {lane.generation}、{lane.phase}）",
+            next_action="atk wi process-loop statusで今のレーンを確かめ、ユーザーと合意し直す",
+        )
+    return seen
 
 
 def _await_response(request_id: str, wait: float) -> int:
@@ -260,6 +278,9 @@ def print_status() -> None:
         print("常駐スケジューラー: 停止")
     try:
         store = loop_store.Store(directory, writer=False)
+    except loop_store.UnreadableRecord as error:
+        print(f"常駐スケジューラーの記録を読めない: {error}。{error.next_action}")
+        return
     except (OSError, ValueError) as error:
         print(f"常駐スケジューラーの記録を読めない: {error}")
         return
@@ -269,7 +290,10 @@ def print_status() -> None:
         f"判断中{len(state.judgments)}件、処置待ちの要求{len(state.waiting_responses)}件、記録{state.last_seq}件"
     )
     for lane in state.lanes.values():
-        print(f"  {lane.lane_id} {lane.repo} {lane.phase} {_clock(lane.phase_since)}〜 {', '.join(lane.wis)}")
+        print(
+            f"  {lane.lane_id} {lane.repo} {lane.phase} {_clock(lane.phase_since)}〜 {', '.join(lane.wis)}"
+            f"（uid {lane.uid}、世代 {lane.generation}）"
+        )
     try:
         copy = m.LoopState.model_validate_json(store.state_path.read_bytes())
         replayed, _ = store.replay()

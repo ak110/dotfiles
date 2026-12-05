@@ -100,10 +100,17 @@ def run(*, once: bool = False) -> int:
         outcome.report_success(f"常駐スケジューラーは稼働中（PID {heartbeat.get('pid', '不明')}）のため、この起動は何もしない")
         return 0
     try:
+        left = _legacy_requests(directory)
+        if left:
+            outcome.report_failure(
+                f"旧版の受付箱{directory / 'inbox' / 'cli'}に未処置の要求が残っているため、選定を始めない: {left}",
+                next_action="各要求を示した処置で依頼し直し、旧版の受付箱から取り除いてから起動し直す",
+            )
+            return 1
         runner = _Runner(directory, restarted_from=restarted_from, restart_target=restart.get("to"), once=once)
         code = runner.loop()
     except loop_store.UnreadableRecord as error:
-        outcome.report_failure(str(error), next_action=f"状態ディレクトリ{error.directory}を消してから起動し直す")
+        outcome.report_failure(str(error), next_action=error.next_action)
         return 1
     finally:
         lock.release()
@@ -113,6 +120,26 @@ def run(*, once: bool = False) -> int:
         argv = launcher_argv(_ROOT, sys.argv[1:])
         os.execv(argv[0], argv)
     return code
+
+
+_LEGACY_REDO = {
+    "abort": "新版のatk wi process-loop abortでやり直す",
+    "abort_cancel": "新版のatk wi process-loop abort-cancelでやり直す",
+    "comment": "/interveneの会話で内容を確かめ、必要な操作を依頼し直す",
+}
+
+
+def _legacy_requests(directory: pathlib.Path) -> str:
+    """旧版が受付箱`inbox/cli/`へ書いた未処置の要求と、それぞれの処置。新版はこの場所を取り込まない。  pyfltr: allow-comment"""
+    found = []
+    for path in sorted((directory / "inbox" / "cli").glob("*.json")):
+        try:
+            kind = json.loads(path.read_bytes()).get("kind")
+        except OSError, ValueError, AttributeError:
+            kind = None
+        redo = _LEGACY_REDO.get(str(kind), "中身を確かめ、必要な操作を新版のサブコマンドで依頼し直す")
+        found.append(f"{path.name}（{kind or '形の読めない要求'}。{redo}）")
+    return "、".join(found)
 
 
 def generation(root: pathlib.Path) -> str:

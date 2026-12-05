@@ -169,7 +169,7 @@ def test_operation_subcommands_reach_the_scheduler_in_submission_order(capsys) -
         ["selection", "pause", "--wait", "0"],
         ["capacity-cap", "2", "--wait", "0"],
         ["set-priority", "a.md", "urgent", "--reason", "急ぎ", "--wait", "0"],
-        ["lane", "abandon", "lane-01", "--reason", "不要", "--wait", "0"],
+        ["lane", "abandon", "lane-01", "--uid", "lane-01-u", "--reason", "不要", "--wait", "0"],
         ["abort"],
         ["abort-cancel"],
     ]
@@ -190,9 +190,12 @@ def test_operation_subcommands_reach_the_scheduler_in_submission_order(capsys) -
 @pytest.mark.parametrize(
     ("argv", "problem"),
     [
-        (["lane", "pause", "lane-09"], "稼働中のレーンに無い"),
-        (["lane", "abandon", "lane-01"], "--reasonはabandonの時だけ"),
-        (["lane", "pause", "lane-01", "--text", "x"], "--textはmessageの時だけ"),
+        (["lane", "pause", "lane-09", "--uid", "lane-01-u"], "稼働中のレーンに無い"),
+        (["lane", "abandon", "lane-01", "--uid", "lane-01-u"], "--reasonはabandonの時だけ"),
+        (["lane", "pause", "lane-01", "--uid", "lane-01-u", "--text", "x"], "--textはmessageの時だけ"),
+        (["lane", "resume", "lane-01", "--uid", "lane-01-u"], "--generationが必須"),
+        (["lane", "abandon", "lane-01", "--uid", "lane-02-u", "--reason", "不要"], "合意した時点"),
+        (["lane", "message", "lane-01", "--uid", "lane-01-u", "--generation", "1", "--text", "x"], "合意した時点"),
         (["capacity-cap", "0"], "1以上の整数"),
     ],
 )
@@ -203,8 +206,22 @@ def test_wrong_operation_is_refused_without_a_request(capsys, argv, problem) -> 
     assert not _requests()
 
 
+def test_lane_operation_needs_the_uid_agreed_on_and_carries_it(capsys) -> None:
+    """レーンの操作は合意の前に確かめたuidを必須とし、要求はその実体と世代を持つ。  pyfltr: allow-comment"""
+    _write_state(_lane())
+    with pytest.raises(SystemExit) as raised:
+        atk.main(["wi", "process-loop", "lane", "pause", "lane-01"])
+    assert raised.value.code == 2 and "--uid" in capsys.readouterr().err
+    argv = ["lane", "message", "lane-01", "--uid", "lane-01-u", "--generation", "0", "--text", "x", "--wait", "0"]
+    assert _process_loop(capsys, *argv)[0] in (0, None)
+    loop_store.Store(loop_store.root()).record("run:1", model.RunStarted(scheduler_id="x", pid=1, version="t"))
+    assert "（uid lane-01-u、世代 0）" in _status(capsys)[1]
+    (taken,) = _requests()
+    assert taken.lane == model.LaneRef(uid="lane-01-u", generation=0)
+
+
 def test_lane_operation_without_a_scheduler_record_is_refused(capsys) -> None:
-    code, output = _process_loop(capsys, "lane", "pause", "lane-01")
+    code, output = _process_loop(capsys, "lane", "pause", "lane-01", "--uid", "lane-01-u")
     assert code == 2 and "状態を読めない" in output
     assert not _requests()
 
