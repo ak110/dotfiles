@@ -125,7 +125,7 @@ S3（2026年12月5日）で実装した形と、上の設計からの差分を�
   題名は報告の種類だけで、URLは画面の`?report=<ID>`である。
 - エージェントの操作が受付（`/api/process-loop/requests`へのHTTP送信と受付箱`process-loop/inbox/`への書き込み）へ届くのは、PreToolUseのhookが拒否する。
   受付箱のファイルは出所を持たず、スケジューラーが受付箱の経路から`origin`を決める。
-  認可の水準と根拠は[状態機械の設計記録](design-process-loop-headless-machine.md#コメントをユーザーの入力と認める扱い)にある。
+  この認可の仕組みは、介入の会話へ移した時に撤去した（[介入の会話へ移した時に決めたこと](#介入の会話へ移した時に決めたこと)）。
 - 判断の回収は、run-skillが自分の実行の結果を検証した時だけ書く完了記録`confirmed.json`を、起動の識別（`AGENT_TOOLKIT_LOOP_LAUNCH`）で照合して行う。
 
 ## S4で決めたこと
