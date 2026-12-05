@@ -14,6 +14,7 @@ import pytest
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._common import mcp_environment, plugin_environment
 
+from pytools._internal import claude_plugin_references
 from pytools._internal import codex_plugin_manifests as subject
 from pytools._internal.codex_plugin_manifests_test_helpers import _CODEX_HOOK_PREFIX, _basics_plugin_data, _plugin_data
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
@@ -155,9 +156,8 @@ def test_published_release_is_never_rewritten(manifest_root: Path) -> None:
     assert _tree(first) == before
 
 
-@pytest.mark.windows
-def test_replaced_release_is_collected_only_after_retention_and_use(
-    manifest_root: Path, monkeypatch: pytest.MonkeyPatch
+def test_replaced_release_is_kept_while_claude_or_referencing_process_runs(
+    manifest_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     local = manifest_root / subject.LOCAL_MARKETPLACE
     legacy = local / "agent-toolkit"
@@ -176,30 +176,36 @@ def test_replaced_release_is_collected_only_after_retention_and_use(
     assert not staging.exists()
 
     expired = switched + retention + 60
-    # 会話のMCPサーバーと同じく、配布先のパスを起動引数に持つプロセスを置く。  pyfltr: allow-comment
-    user = subprocess.Popen(  # noqa: S603
-        [sys.executable, "-c", "import sys; sys.stdin.read()", str(first / "agent-toolkit"), str(legacy)],
-        stdin=subprocess.PIPE,
-    )
+    claude = tmp_path / "bin/claude"
+    claude.parent.mkdir()
+    claude.symlink_to(sys.executable)
+    # 旧版で始まりMCPサーバーが止まった会話と、旧版のパスを起動引数に持つプロセスを置く。  pyfltr: allow-comment
+    session = _waiting_process([str(claude)])
+    user = _waiting_process([sys.executable, str(first / "agent-toolkit"), str(legacy)])
+    _scan_only(monkeypatch, {session.pid, user.pid})
     try:
         _publish_at(manifest_root, monkeypatch, expired)
         assert first.is_dir() and legacy.is_dir()
+        _stop(user)
+        _publish_at(manifest_root, monkeypatch, expired)
+        assert first.is_dir() and legacy.is_dir()
     finally:
-        assert user.stdin is not None
-        user.stdin.close()
-        user.wait(timeout=30)
+        _stop(user)
+        _stop(session)
+    unknown = claude_plugin_references.ReferencingProcess(1, "不明 (pid 1)", claude=True, values=(), complete=False)
     with monkeypatch.context() as patch:
-        patch.setattr(subject.managed_temp_resources, "process_references", lambda: None)
+        patch.setattr(claude_plugin_references, "scan", lambda: (unknown,))
         _publish_at(manifest_root, monkeypatch, expired)
     assert first.is_dir() and legacy.is_dir()
 
     _publish_at(manifest_root, monkeypatch, expired)
     assert not first.exists() and not legacy.exists()
-    assert sorted(path.name for path in second.parent.iterdir()) == [second.name]
+    assert [path.name for path in second.parent.iterdir() if not path.name.startswith(".")] == [second.name]
     assert _release(manifest_root) == second
 
 
 def test_release_without_retirement_record_is_never_collected(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _scan_only(monkeypatch, set())
     retention = subject.LOCAL_RELEASE_RETENTION.total_seconds()
     started = time.time()
     first = _publish_at(manifest_root, monkeypatch, started)
@@ -218,6 +224,53 @@ def test_release_without_retirement_record_is_never_collected(manifest_root: Pat
 
     assert _publish_at(manifest_root, monkeypatch, switched + retention + 60) == third
     assert not first.exists() and unpublished.is_dir()
+
+
+def test_rolled_back_release_is_kept_after_interrupted_switches(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _scan_only(monkeypatch, set())
+    retention = subject.LOCAL_RELEASE_RETENTION.total_seconds()
+    started = time.time()
+    marker = manifest_root / "agent-toolkit/marker.txt"
+    first = _publish_at(manifest_root, monkeypatch, started)
+    marker.write_text("更新後\n", encoding="utf-8")
+    _publish_at(manifest_root, monkeypatch, started)
+
+    rolled_back = started + retention + 60
+    for content in (None, "次の更新\n"):
+        if content is None:
+            marker.unlink()
+        else:
+            marker.write_text(content, encoding="utf-8")
+        with monkeypatch.context() as patch:
+            patch.setattr(subject.time, "time", lambda: rolled_back)
+            patch.setattr(subject, "_record_retirement", _interrupt)
+            with pytest.raises(OSError, match="中断"):
+                subject.sync(manifest_root, for_install=True)
+        assert (_release(manifest_root) == first) == (content is None)
+
+    third = _publish_at(manifest_root, monkeypatch, rolled_back + 60)
+    assert third != first
+    assert first.is_dir()
+
+
+def _interrupt(*_args: object) -> None:
+    raise OSError("切り替えの直後に中断")
+
+
+def _waiting_process(command: list[str]) -> subprocess.Popen[bytes]:
+    return subprocess.Popen([*command[:1], "-c", "import sys; sys.stdin.read()", *command[1:]], stdin=subprocess.PIPE)  # noqa: S603
+
+
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    if process.stdin is not None and not process.stdin.closed:
+        process.stdin.close()
+    process.wait(timeout=30)
+
+
+def _scan_only(monkeypatch: pytest.MonkeyPatch, pids: set[int]) -> None:
+    # 試験を実行するホストの会話を除き、試験が起動したプロセスだけを走査結果に残す。  pyfltr: allow-comment
+    scan = claude_plugin_references.scan
+    monkeypatch.setattr(claude_plugin_references, "scan", lambda: tuple(item for item in scan() if item.pid in pids))
 
 
 def _publish_at(root: Path, monkeypatch: pytest.MonkeyPatch, moment: float) -> Path:

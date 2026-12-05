@@ -19,10 +19,9 @@ from typing import Any, NamedTuple
 
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
-from agent_toolkit._atk.managed_temp import resources as managed_temp_resources
 from agent_toolkit._common import mcp_environment, next_action, plugin_environment, private_directory
 
-from pytools._internal import common
+from pytools._internal import claude_plugin_references, common
 
 PLUGIN_SOURCE = Path("agent-toolkit/.claude-plugin/plugin.json")
 BASICS_PLUGIN_SOURCE = Path("agent-basics/.claude-plugin/plugin.json")
@@ -701,6 +700,7 @@ def _publish_local_release(root: Path, outputs: dict[Path, tuple[bytes, int]]) -
     if not _release_is_complete(release, files):
         _stage_release(release, files, previous=previous)
         changed = True
+    _reinstate(local, release)
     # local_marketplace()はClaude Code向けの存在を完成とみなすため、Claude Code向けを後に置く。  pyfltr: allow-comment
     for path in _LOCAL_CATALOGS:
         content, mode = outputs[path]
@@ -715,7 +715,7 @@ def _publish_local_release(root: Path, outputs: dict[Path, tuple[bytes, int]]) -
         changed = True
     if previous != release:
         retired = [previous] if previous is not None else [local / path for path in _LEGACY_LOCAL_ROOTS]
-        _record_retirement(local, release, [path for path in retired if path.exists()])
+        _record_retirement(local, [path for path in retired if path.exists()])
     _remove_expired_releases(local, release)
     return changed
 
@@ -811,9 +811,16 @@ def _save_retirements(local: Path, record: dict[str, float]) -> None:
         raise OSError(f"旧版の退役記録の書き込みに失敗: {local / _RETIREMENTS}")
 
 
-def _record_retirement(local: Path, current: Path, retired: list[Path]) -> None:
+def _reinstate(local: Path, release: Path) -> None:
+    """再び公開する旧版の退役を、参照先を切り替える前に取り消す。pyfltr: allow-comment"""
     record = _retirements(local)
-    record.pop(current.relative_to(local).as_posix(), None)
+    if record.pop(release.relative_to(local).as_posix(), None) is not None:
+        claude_plugin_references.mark_current(release)
+        _save_retirements(local, record)
+
+
+def _record_retirement(local: Path, retired: list[Path]) -> None:
+    record = _retirements(local)
     now = time.time()
     for path in retired:
         record[path.relative_to(local).as_posix()] = now
@@ -839,18 +846,15 @@ def _remove_expired_releases(local: Path, current: Path) -> None:
     ]
     if not expired:
         return
-    references = managed_temp_resources.process_references()
+    processes = claude_plugin_references.scan()
     for name in expired:
         path = local / name
-        if path.exists() and (references is None or _referenced(path, references) or not _discard(path, releases)):
+        if path.exists() and (
+            claude_plugin_references.holding_reasons(processes, path, retired=True) or not _discard(path, releases)
+        ):
             continue
         del record[name]
     _save_retirements(local, record)
-
-
-def _referenced(path: Path, references: list[Path]) -> bool:
-    areas = {Path(os.path.normcase(path.absolute())), Path(os.path.normcase(path.resolve()))}
-    return any(Path(os.path.normcase(reference)).is_relative_to(area) for reference in references for area in areas)
 
 
 def _discard(path: Path, releases: Path) -> bool:
