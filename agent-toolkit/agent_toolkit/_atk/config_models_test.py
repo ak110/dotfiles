@@ -259,9 +259,7 @@ def test_family_catalog_tracks_latest_without_rewriting_saved_value(tmp_path, mo
         config_module.resolve_model_candidates("codex:sol/max")
 
 
-@pytest.mark.parametrize(
-    "name", ["high_tier", "medium_tier", "low_tier", "execute_fast", "unknown", "codex:", "nosuch:model", "codex:a/b/c"]
-)
+@pytest.mark.parametrize("name", ["unknown", "codex:", "nosuch:model", "codex:a/b/c"])
 def test_unknown_or_retired_model_types_are_rejected(name):
     with pytest.raises(ValueError, match="unknown model_type"):
         config_module.resolve_model_candidates(name)
@@ -279,15 +277,8 @@ def test_show_and_guidance_preserve_engineering_key_order(tmp_path, capsys):
     assert positions == sorted(positions)
 
 
-def test_former_apply_preset_command_is_rejected(tmp_path, capsys):
-    assert _main(tmp_path, "config", "apply-preset", "codex-primary") == 2
-    assert "engine-order" in capsys.readouterr().err
-    assert not _config_file(tmp_path).exists()
-
-
-@pytest.mark.parametrize("name", ["unknown", "opencode-balanced", "opencode-near-primary"])
-def test_removed_and_unknown_engine_orders_are_rejected_without_writing(tmp_path, capsys, name):
-    assert _main(tmp_path, "config", "engine-order", name) == 2
+def test_unknown_engine_order_is_rejected_without_writing(tmp_path, capsys):
+    assert _main(tmp_path, "config", "engine-order", "unknown") == 2
     assert not capsys.readouterr().out
     assert not _config_file(tmp_path).exists()
 

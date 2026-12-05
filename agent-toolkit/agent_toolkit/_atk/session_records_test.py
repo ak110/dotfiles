@@ -305,17 +305,18 @@ class TestInvokedProcessWi:
 
 
 class TestExitSessionReached:
-    def test_claude_true_when_marker_present(self, tmp_path: pathlib.Path) -> None:
+    @pytest.mark.parametrize(
+        ("record", "expected"),
+        [
+            (_claude_tool_result_record("Launching skill: agent-toolkit:exit-session"), True),
+            (_claude_user_text_record("通常の入力"), False),
+        ],
+    )
+    def test_claude_skill_marker(self, tmp_path: pathlib.Path, record: dict[str, object], expected: bool) -> None:
         path = tmp_path / "records.jsonl"
-        _write_record(path, [_claude_tool_result_record("Launching skill: agent-toolkit:exit-session")])
+        _write_record(path, [record])
 
-        assert session_records.exit_session_reached(path, "claude") is True
-
-    def test_claude_false_when_marker_absent(self, tmp_path: pathlib.Path) -> None:
-        path = tmp_path / "records.jsonl"
-        _write_record(path, [_claude_user_text_record("通常の入力")])
-
-        assert session_records.exit_session_reached(path, "claude") is False
+        assert session_records.exit_session_reached(path, "claude") is expected
 
     @pytest.mark.parametrize(
         ("command", "expected"),
