@@ -121,7 +121,9 @@ def test_build_options_passes_debug_file_to_cli_only_when_set(
 
     claude._build_options("/tmp", "model", "medium", debug_file=debug_file if with_debug_file else None)
 
-    assert captured["extra_args"] == ({"debug-file": str(debug_file), "no-chrome": None} if with_debug_file else {"no-chrome": None})
+    assert captured["extra_args"] == (
+        {"debug-file": str(debug_file), "no-chrome": None} if with_debug_file else {"no-chrome": None}
+    )
 
 
 @pytest.mark.parametrize("cli_path", ["/opt/claude/bin/claude", None])
@@ -326,5 +328,3 @@ def test_full_explore_keeps_role_and_skips_feature_suppression(tmp_path: pathlib
         not startup_features.CLAUDE_SETTINGS.keys()
         & json.loads(pathlib.Path(options.settings).read_text(encoding="utf-8")).keys()
     )
-
-
