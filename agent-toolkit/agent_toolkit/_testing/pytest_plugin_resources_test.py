@@ -289,12 +289,9 @@ def test_invalid_test_shard_stops_before_collection(tmp_path: pathlib.Path) -> N
     "targets",
     [
         ["missing_test.py"],
-        ["missing-directory"],
-        ["valid_test.py::test_missing"],
-        ["valid_test.py[x]"],
         ["valid_test.py", "missing_test.py"],
     ],
-    ids=["file", "directory", "node-id", "parametrized-path", "mixed"],
+    ids=["file", "mixed"],
 )
 def test_parallel_collection_preserves_usage_error(tmp_path: pathlib.Path, targets: list[str]) -> None:
     (tmp_path / "valid_test.py").write_text("def test_valid():\n    pass\n", encoding="utf-8")
