@@ -501,7 +501,8 @@ def update_settings(payload: dict[str, Any]) -> None:
         config_repositories_cli.update_repositories(
             argparse.Namespace(
                 repos_subcommand=operation, repo=repo, process_loop=process_loop, github_issues=github_issues, **values
-            )
+            ),
+            settings_form=True,
         )
         return
     key, value = operation_text(payload, "key"), operation_text(payload, "value")

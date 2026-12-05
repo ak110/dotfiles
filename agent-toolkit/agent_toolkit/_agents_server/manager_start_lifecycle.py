@@ -280,10 +280,9 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             and backends.excludes_with_recorded_reason(candidate[0], recorded[candidate])
             and not (candidate[0] == "codex" and engine_availability.codex_quota_exclusion(recorded[candidate]))
         }
-        remaining = [item for item in candidates if item not in excluded]
-        if not remaining:
+        if all(item in excluded for item in candidates):
             return candidates, unsupported, preferred
-        return remaining, excluded | unsupported, preferred
+        return candidates, excluded | unsupported, preferred
 
     async def start_handoff(
         self,

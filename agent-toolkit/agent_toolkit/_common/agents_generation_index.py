@@ -146,6 +146,10 @@ def current_generation(directory: pathlib.Path) -> dict[str, Any] | None:
 
 
 def generation_process_alive(value: object) -> bool:
+    return generation_process_liveness(value) is not False
+
+
+def generation_process_liveness(value: object) -> bool | None:
     if not isinstance(value, str):
         return False
     try:
@@ -161,4 +165,4 @@ def generation_process_alive(value: object) -> bool:
     except ValueError, psutil.NoSuchProcess:
         return False
     except psutil.AccessDenied:
-        return True
+        return None

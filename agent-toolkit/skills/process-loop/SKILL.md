@@ -41,7 +41,7 @@ description: >
    点検が届けたレーンの未完了候補と、中間・統合返却の直後に残るWIは、lane-receiptの「レーンの残作業を再開する」で確かめる。
    WIの起草を任せる時は`agent-toolkit:delegate/roles/add-wi.parent.md`「渡す入力」に従う。
 4. 統合済みの変更やpublish・release_checkの項目は`agent-toolkit:process-loop/references/orchestrator-publication.md`「継続中の公開と更新」で確かめる。
-   未処置で通常pushの前提を満たす公開候補は、process-wiの公開工程の「独立した公開単位」へ渡す。
+   未処置で通常pushの前提を満たす公開候補は、process-wiの「公開の時機と単位（統括の判断基準）」へ渡す。
    公開を待つ間もレーンの処理と統合を続ける。
    利用環境のcheckoutが追う系統への公開（その系統へのpushとCIの成功、リリースを追う環境ではリリース）を検収したら、利用環境へ反映する。
    process-wiの公開工程の「公開状態の検収と再起動」で反映（dotfilesでは`update-dotfiles`）の成功を確かめ、公開担当が同じホストで成功済みでなければ統括が実行する。

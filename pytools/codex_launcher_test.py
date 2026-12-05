@@ -8,7 +8,6 @@ import pathlib
 import shlex
 import subprocess
 import sys
-from collections.abc import Callable
 from typing import Any
 
 import psutil
@@ -99,9 +98,7 @@ sys.exit(codex_launcher.main())
         + "る。Windows同群CPU最大1.313秒。"
     ),
 )
-def test_public_wrapper_uses_installed_runtime_without_environment_setup(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
-) -> None:
+def test_public_wrapper_uses_installed_runtime_without_environment_setup(tmp_path: pathlib.Path) -> None:
     runtime = tmp_path / "runtime.py"
     runtime.write_text(
         "import json,sys; print(json.dumps({'args':sys.argv[1:],'stdin':sys.stdin.read()})); sys.exit(7)",
@@ -117,7 +114,7 @@ def test_public_wrapper_uses_installed_runtime_without_environment_setup(
         command.chmod(0o755)
     root = pathlib.Path(__file__).resolve().parent.parent
     wrapper = root / "bin" / ("codex-medium.cmd" if sys.platform == "win32" else "codex-medium")
-    environment = host_environ()
+    environment = dict(os.environ)
     environment.update(
         PATH=str(tmp_path) + os.pathsep + environment.get("PATH", ""),
         UV_OFFLINE="1",
@@ -190,13 +187,13 @@ class _Peer:
 
 
 @pytest.fixture(name="peer")
-def _peer(tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]) -> _Peer:
+def _peer(tmp_path: pathlib.Path) -> _Peer:
     root, work = tmp_path / "peer", tmp_path / "work"
     root.mkdir()
     work.mkdir()
     runner = tmp_path / "runner.py"
     runner.write_text(_RUNNER, encoding="utf-8")
-    environment = host_environ()
+    environment = dict(os.environ)
     environment.update(
         CODEX_PEER_ROOT=str(root),
         CODEX_HOME=str(root),
@@ -422,12 +419,10 @@ async def test_parallel_public_launchers_keep_distinct_threads(peer: _Peer) -> N
         ["exec", "--json", "literal spaces ; $(not-executed) & %NAME%"],
     ],
 )
-def test_noninteractive_commands_skip_recovery_dependencies(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], arguments: list[str]
-) -> None:
+def test_noninteractive_commands_skip_recovery_dependencies(tmp_path: pathlib.Path, arguments: list[str]) -> None:
     probe = tmp_path / "probe.py"
     probe.write_text(_NONINTERACTIVE_PROBE, encoding="utf-8")
-    environment = host_environ()
+    environment = dict(os.environ)
     environment["CODEX_PROBE_WINDOWS"] = "1" if sys.platform == "win32" else "0"
     result = process_tree.run_with_timeout(
         [sys.executable, str(probe), *arguments],

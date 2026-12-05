@@ -185,3 +185,22 @@ class ProcessIdentity:
         if not legacy and self.start_id is not None:
             result["start_id"] = self.start_id
         return result
+
+
+def recorded_processes(payload: dict[str, Any]) -> tuple[ProcessIdentity, ...]:
+    entries = payload.get("processes")
+    if not isinstance(entries, list) or not entries:
+        return ()
+    processes: list[ProcessIdentity] = []
+    for entry in entries:
+        pid = entry.get("pid") if isinstance(entry, dict) else None
+        create_time = entry.get("create_time") if isinstance(entry, dict) else None
+        if (
+            not isinstance(pid, int)
+            or isinstance(pid, bool)
+            or not isinstance(create_time, (int, float))
+            or isinstance(create_time, bool)
+        ):
+            return ()
+        processes.append(ProcessIdentity(pid, float(create_time), entry.get("start_id")))
+    return tuple(processes)

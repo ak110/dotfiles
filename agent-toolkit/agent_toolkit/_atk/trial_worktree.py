@@ -186,11 +186,11 @@ class _InvocationReferences:
         return reason in self._ancestors
 
 
-def _uncertain_reference(unresolved: list[int], own: _InvocationReferences) -> str | None:
-    for pid in unresolved:
+def _uncertain_reference(unresolved: list[tuple[int, lane_activity.Uncertainty]], own: _InvocationReferences) -> str | None:
+    for pid, kind in unresolved:
         if f"外部プロセスが資源を参照中: pid={pid}" not in own:
             return (
-                f"外部プロセスの引数が試行worktreeを参照しているか確認できないため、回収を保留した（pid={pid}）。"
+                f"外部プロセスの引数が試行worktreeを参照しているか確認できないため、回収を保留した（pid={pid}、{kind.value}）。"
                 "対象を参照していないこと、またはそのプロセスの終了を確認してから、同じ回収操作を再実行してください。"
             )
     return None
@@ -199,7 +199,7 @@ def _uncertain_reference(unresolved: list[int], own: _InvocationReferences) -> s
 def _external_references(path: pathlib.Path) -> str | None:
     resolved = path.resolve()
     own = _InvocationReferences()
-    unresolved: list[int] = []
+    unresolved: list[tuple[int, lane_activity.Uncertainty]] = []
     for observed, reason in lane_activity._external_process_paths(unresolved=unresolved):  # pylint: disable=protected-access
         if observed.is_relative_to(resolved) and reason not in own:
             return reason
@@ -217,7 +217,7 @@ def _ensure_unused(record: registry.Record) -> None:
     protected.update(item["record"]["worktree"] for item in resources["records"])
     if any(pathlib.Path(other).resolve().is_relative_to(path.resolve()) for other in protected):
         raise ValueError("レーン・統合先のworktreeは回収しない")
-    unresolved: list[int] = []
+    unresolved: list[tuple[int, lane_activity.Uncertainty]] = []
     inspection = lane_activity.observe_read_only_activity(worktrees.list_worktrees(path), unresolved=unresolved)
     target = worktrees.owning_resolved_worktree(path, inspection.owners)
     reference = inspection.processes.get(target) if target is not None else None

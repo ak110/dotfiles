@@ -12,7 +12,6 @@ import platformdirs
 import psutil
 import pytest
 from agent_toolkit._git import stale_lock
-from agent_toolkit._testing.isolation import restore_host_environment
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
@@ -441,9 +440,7 @@ def _patch_real_pull(monkeypatch: pytest.MonkeyPatch, local: pathlib.Path) -> No
 
 
 @pytest.fixture(name="real_stash_runtime")
-def _real_stash_runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, share_package_caches: None) -> None:
-    del share_package_caches
-    restore_host_environment(monkeypatch)
+def _real_stash_runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_RUNTIME_DATA", str(tmp_path / "runtime"))
 
 

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent
 
 @pytest.mark.parametrize("mode", ["full", "minimal"])
 @pytest.mark.parametrize("shell", ["bash", "pwsh"])
-def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path, host_environ):
+def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path):
     executable = shutil.which(shell)
     if executable is None:
         pytest.skip(f"{shell}が未導入")
@@ -34,7 +34,7 @@ def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path, host_e
     )
     chezmoi.chmod(0o755)
     environment = {
-        **host_environ(),
+        **os.environ,
         "HOME": str(home),
         "USERPROFILE": str(home),
         "LOCALAPPDATA": str(home / "AppData/Local"),
@@ -54,12 +54,12 @@ def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path, host_e
     assert (home / "observed-mode").read_text().strip() == mode
 
 
-def _render_global_mise_tools(mode, home, host_environ):
+def _render_global_mise_tools(mode, home):
     chezmoi = shutil.which("chezmoi")
     if chezmoi is None:
         pytest.skip("chezmoiが未導入")
     environment = {
-        **host_environ(),
+        **os.environ,
         "HOME": str(home),
         "XDG_CONFIG_HOME": str(home / ".config"),
         "AGENT_TOOLKIT_CONFIG_DOTFILES_MODE": mode,
@@ -79,12 +79,12 @@ def _render_global_mise_tools(mode, home, host_environ):
 
 @pytest.mark.parametrize("mode", ["full", "minimal"])
 @pytest.mark.parametrize("config_exists", [False, True])
-def test_global_mise_template_contains_mode_target_set(mode, config_exists, tmp_path, host_environ):
+def test_global_mise_template_contains_mode_target_set(mode, config_exists, tmp_path):
     if config_exists:
         config = tmp_path / ".config/agent-toolkit/config.json"
         config.parent.mkdir(parents=True)
         config.write_text('{"review_model": "codex:terra/medium"}', encoding="utf-8")
-    tools = _render_global_mise_tools(mode, tmp_path, host_environ)
+    tools = _render_global_mise_tools(mode, tmp_path)
     assert {"chezmoi", "fzf", "gh", "glab", "glow", "jq", "ripgrep"} == set(tools) - (
         {
             "dotnet",
@@ -117,9 +117,9 @@ def test_global_mise_template_contains_mode_target_set(mode, config_exists, tmp_
     assert development <= locked.keys()
 
 
-def test_minimal_prune_covers_every_full_only_global_tool(tmp_path, host_environ):
-    full = _render_global_mise_tools("full", tmp_path, host_environ)
-    minimal = _render_global_mise_tools("minimal", tmp_path, host_environ)
+def test_minimal_prune_covers_every_full_only_global_tool(tmp_path):
+    full = _render_global_mise_tools("full", tmp_path)
+    minimal = _render_global_mise_tools("minimal", tmp_path)
     full_only = set(full) - set(minimal)
     assert full_only
     assert full_only <= prune_installation.FULL_TOOLS

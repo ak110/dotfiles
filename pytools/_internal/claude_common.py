@@ -3,8 +3,10 @@
 Claudeに依存しない汎用部品は`pytools._internal.common`が持つ。
 """
 
+import json
 import logging
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from pytools._internal import common, log_format
@@ -26,6 +28,11 @@ CLAUDE_TIMEOUT = 30
 PLUGIN_OPERATION_TIMEOUT = 300
 
 
+def resolve_claude() -> Path | None:
+    """post-applyが操作する`claude`を返す。公式導入先の`~/.local/bin`をPATHより優先する。  pyfltr: allow-comment"""
+    return common.resolve_executable("claude", preferred_directories=(Path.home() / ".local" / "bin",))
+
+
 def run_claude(
     args: list[str],
     *,
@@ -40,7 +47,7 @@ def run_claude(
     原因追跡のため、実行コマンドと戻り値を永続ログに残す。ユーザーの判断には使わないため、
     post-applyの画面へは出力しない。
     """
-    claude = common.resolve_executable("claude", preferred_directories=(Path.home() / ".local" / "bin",))
+    claude = resolve_claude()
     if claude is None:
         logger.warning(
             log_format.format_status(
@@ -64,3 +71,57 @@ def run_claude(
         extra=log_format.LOG_ONLY,
     )
     return result
+
+
+@dataclass(frozen=True)
+class PluginListing:
+    """`claude plugin list --json`と`claude plugin marketplace list --json`の結果。  pyfltr: allow-comment
+
+    post-applyのClaude Code plugin工程は、外部pluginと管理対象pluginの処理で同じ一覧を共有し、
+    CLIの起動（1回約0.7秒）を重ねない。各処理は自分が管理するplugin・marketplaceの項目だけを変更するため、
+    他の処理が先に変更しても、各処理が読む項目は取得時と同じ値を保つ。
+    """
+
+    plugins: list[object]
+    marketplaces: list[object]
+
+
+def list_plugins() -> PluginListing | None:
+    plugins = _list_json(["plugin", "list", "--json"])
+    if plugins is None:
+        return None
+    marketplaces = _list_json(["plugin", "marketplace", "list", "--json"])
+    if marketplaces is None:
+        return None
+    return PluginListing(plugins, marketplaces)
+
+
+def _list_json(args: list[str]) -> list[object] | None:
+    result = run_claude(args, timeout=PLUGIN_OPERATION_TIMEOUT)
+    if result is None or result.returncode != 0:
+        return None
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+    entries = data.get("marketplaces") if isinstance(data, dict) else data
+    return entries if isinstance(entries, list) else None
+
+
+def advertised_version(marketplaces: list[object], marketplace: str, plugin: str) -> str | None:
+    location = next(
+        (
+            entry.get("installLocation")
+            for entry in marketplaces
+            if isinstance(entry, dict) and entry.get("name") == marketplace
+        ),
+        None,
+    )
+    if not isinstance(location, str):
+        return None
+    manifest = common.load_json_dict(Path(location) / ".claude-plugin" / "marketplace.json")
+    entries = manifest.get("plugins") if manifest is not None else None
+    if not isinstance(entries, list):
+        return None
+    version = next((entry.get("version") for entry in entries if isinstance(entry, dict) and entry.get("name") == plugin), None)
+    return version if isinstance(version, str) and version else None

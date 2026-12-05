@@ -3,6 +3,38 @@ import os
 import subprocess
 
 
+def _git_succeeds(*arguments: str) -> bool:
+    return subprocess.run(["git", *arguments], check=False, capture_output=True).returncode == 0
+
+
+def compare_base(event: str, current: str) -> str:
+    """増分を比べる検査（ファイル行数の予算、管理対象の設定の削除）へ渡す比較元のOIDを返す。  pyfltr: allow-comment
+
+    PRは基点を使う。pushはpush前のOIDがcommitとして取得できればそれを使う（祖先かどうかは問わない）。
+    強制pushで取得できない時と初回pushは、その旨を1行出して`origin/develop`とのmerge-baseに戻す。
+    merge-baseも求められなければ空を返し、各検査の既定の比較元に任せる。
+    """
+    if event == "pull_request":
+        return os.environ["PR_BASE_SHA"]
+    if event != "push" or not current:
+        return ""
+    before = os.environ["BEFORE_SHA"]
+    if before and set(before) != {"0"}:
+        if _git_succeeds("cat-file", "-e", f"{before}^{{commit}}"):
+            return before
+        print(f"push前のOID {before} を取得できないため、比較元をorigin/developとのmerge-baseにする。")
+    else:
+        print("初回pushのため、比較元をorigin/developとのmerge-baseにする。")
+    result = subprocess.run(
+        ["git", "merge-base", "refs/remotes/origin/develop", current],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
 def main() -> None:
     """GitHub Actionsの環境入力から判定結果を出力する。"""
     rust = browser = True
@@ -85,6 +117,7 @@ def main() -> None:
         output.write(
             f"rust={str(rust).lower()}\nbrowser={str(browser).lower()}\n"
             f"pytest_impact={str(pytest_impact).lower()}\nscope_reason={reason}\n"
+            f"compare_base={compare_base(event, os.environ['CURRENT_SHA'])}\n"
         )
 
 

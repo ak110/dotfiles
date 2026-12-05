@@ -893,6 +893,11 @@ def test_stderr_excerpt_redacts_credentials_before_taking_tail(prefix: str) -> N
         (serve_remote.RemoteHelperError(255, b"user@host: Permission denied (publickey)."), 403),
         (serve_remote.RemoteHelperError(255, b"Connection timed out"), 503),
         (serve_remote.RemoteHelperError(255, b"Host key verification failed."), 403),
+        (ValueError("invalid helper result"), 500),
+        (serve_remote.RemoteHelperError(1, b"unexpected bug"), 500),
+        (serve_remote.RemoteHelperError(255, b"unexpected diagnostic"), 503),
+        (serve_remote.RemoteHelperError(255, b"Traceback (most recent call last):\nValueError"), 500),
+        (serve_remote.RemoteHelperError(255, b"Connection to peer port 22 timed out"), 503),
     ],
 )
 def test_read_failure_status_preserves_the_cause(error, status):

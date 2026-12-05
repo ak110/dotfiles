@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from agent_toolkit._testing import session_definition_reads_support as reads_support
 from agent_toolkit._testing import session_evidence_support as support
-from session_evidence_tool_calls_definitions import _cell_operations, _definition_read_operations
+from session_evidence_tool_calls_definitions import _CallOperations, _cell_operations, _definition_read_operations
 
 
 def _launch_entry(route: str) -> dict:
@@ -111,28 +111,30 @@ def test_read_and_launch_in_the_same_codex_cell_remain_suspected(
 
 
 @pytest.mark.parametrize(
-    ("context", "suspected"),
+    ("context", "launch"),
     [
-        ("no-launch", False),
-        ("launch-before-read", False),
-        ("start", True),
-        ("agent-without-definition", True),
-        ("start-submit", True),
-        ("exec-start-submit", True),
-        ("same-cell-start", True),
-        ("dynamic-read-without-launch", False),
-        ("template-code-without-launch", False),
-        ("template-code-with-launch", True),
-        ("python-match-start", False),
-        ("comment-and-quote", False),
-        ("computed-call", False),
-        ("mixed-real-start", True),
+        ("no-launch", None),
+        ("launch-before-read", None),
+        ("start", "launched"),
+        ("agent-without-definition", "launched"),
+        ("start-submit", "launched"),
+        ("exec-start-submit", "launched"),
+        ("same-cell-start", "launched"),
+        ("dynamic-read-without-launch", None),
+        ("template-code-without-launch", None),
+        ("template-code-with-launch", "launched"),
+        ("python-match-start", None),
+        ("comment-and-quote", None),
+        ("computed-call", "unresolved"),
+        ("string-key-call", "launched"),
+        ("aliased-launch-tool", "unresolved"),
+        ("mixed-real-start", "launched"),
     ],
 )
 def test_unresolved_read_is_mandatory_only_when_any_launch_follows_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], context: str, suspected: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], context: str, launch: str | None
 ) -> None:
-    """未確定の読取は役割を特定できないため、役割名を照合せず、同じ呼び出しか後に起動があるかで判定する。
+    """未確定の読取は役割を特定できないため、役割名を照合せず、同じ呼び出しか後に起動か起動未確定の呼び出しがあるかで判定する。
 
     pyfltr: allow-comment
     """
@@ -180,6 +182,8 @@ def test_unresolved_read_is_mandatory_only_when_any_launch_follows_it(
         "python-match-start": """await tools.exec_command({cmd: "python3 -c 'print(re.search(p, s).start())'"});""",
         "comment-and-quote": '// tools.spawn_agent({});\nlet x = "tools.mcp__agents_server__start({})";',
         "computed-call": "await tools[method]({});",
+        "string-key-call": "await tools['mcp__agents_server__start']({subagent_md_path: 'add-wi'});",
+        "aliased-launch-tool": "const launch = tools.spawn_agent; await launch({message: request});",
         "mixed-real-start": (
             """await tools.exec_command({cmd: "python3 -c 'print(match.start())'"});"""
             "await tools.mcp__agents_server__start({subagent_md_path: 'add-wi'});"
@@ -195,8 +199,10 @@ def test_unresolved_read_is_mandatory_only_when_any_launch_follows_it(
     output, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, entries, kind=None)
     unresolved = next(row for row in candidates if row["candidate_kind"] == "definition-read-unresolved")
     check = unresolved["calls"][0]["launch_check"]
+    suspected = launch is not None
     assert check["status"] == ("suspected" if suspected else "cleared") and check["reason"]
-    assert bool(check["launch_lines"]) is suspected
+    assert bool(check["launch_lines"]) is (launch == "launched")
+    assert bool(check["unresolved_launch_lines"]) is (launch == "unresolved")
     assert (unresolved["candidate_id"] in output["mandatory_candidates"]) is suspected
     index = [json.loads(line) for line in Path(output["review_index_path"]).read_text(encoding="utf-8").splitlines()]
     assert next(row for row in index if row["candidate_id"] == unresolved["candidate_id"])["mandatory"] is suspected
@@ -219,7 +225,23 @@ def test_cell_roles_belong_to_launch_arguments_not_other_calls() -> None:
         "await tools.exec_command({cmd: 'cat reader-fit-review.subagent.md'});"
         "await tools.apply_patch('*** Begin Patch');"
     )
-    assert _cell_operations(script, definitions) == (True, {"add-wi"}, True)
+    assert _cell_operations(script, definitions) == _CallOperations("launched", frozenset({"add-wi"}), frozenset(), edit=True)
+
+
+@pytest.mark.parametrize(
+    ("path", "roles"),
+    [
+        ("root + '/roles/add-wi.subagent.md'", {"add-wi"}),
+        ("`${root}/roles/add-wi.subagent.md`", {"add-wi"}),
+        ("root + name", set()),
+        ("`${root}/${name}`", set()),
+    ],
+)
+def test_launch_role_is_confirmed_only_when_the_file_name_is_static(path: str, roles: set[str]) -> None:
+    operations = _cell_operations(
+        f"await tools.mcp__agents_server__start({{subagent_md_path: {path}}});", {"add-wi.subagent.md"}
+    )
+    assert (operations.roles, bool(operations.unresolved_roles)) == (roles, not roles)
 
 
 @pytest.mark.parametrize(
@@ -256,5 +278,140 @@ def test_definition_related_operations_skip_non_callable_literals(
         )
     _, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, entries)
     event = candidates[0]["calls"][0]
-    assert event["launch_check"]["launch_lines"] == ([len(entries)] if suspected else [])
+    check = event["launch_check"]
+    assert check["launch_lines"] + check["role_unresolved_launch_lines"] == ([len(entries)] if suspected else [])
     assert [related["line"] for related in event["related_operations"]] == [len(entries)]
+
+
+_DRAFT_CELL = 'const p=load("p"); text(await tools.exec_command({cmd:`wc -lc ${p}/file.md`}));'
+_FIXED_CELL = 'text(await tools.exec_command({cmd:"wc -lc /fixture/file.md"}));'
+_SAVE_CELL = 'const p=load("p"); await tools.exec_command({cmd:`cp "${p}/draft.md" "${p}/saved.md"`});'
+_WAIT_CELLS = (
+    "await tools.exec_command({cmd: 'atk agents wait --all'});",
+    "const r = await tools.mcp__agents_server__wait({request_id: ids[0]}); text(r);",
+    "text(await tools.mcp__agents_server__result({request_id: load('id')}));",
+    "await tools.mcp__agents_server__stop({request_id: load('id')});",
+)
+_REAL_LAUNCH = 'await tools.mcp__agents_server__start_submit({arguments:{subagent_md_path:"publication"}});'
+_COMPUTED_CALL = 'await tools[load("name")]({});'
+
+
+@pytest.mark.parametrize(
+    ("launch_cell", "launch_lines", "unresolved_lines"),
+    [(_REAL_LAUNCH, [5], []), (None, [], []), (_COMPUTED_CALL, [], [5])],
+    ids=["real-launch", "no-launch", "computed-call"],
+)
+def test_unresolved_read_separates_confirmed_and_unresolved_launches(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    launch_cell: str | None,
+    launch_lines: list[int],
+    unresolved_lines: list[int],
+) -> None:
+    """読取の後のコマンド・保存・待機・返却取得・終了要求のセルは起動根拠に数えず、実起動だけを確定、計算された呼び出しを起動未確定とする。
+
+    pyfltr: allow-comment
+    """
+    cells = [_DRAFT_CELL, _FIXED_CELL, *([launch_cell] if launch_cell else []), _SAVE_CELL, *_WAIT_CELLS]
+    entries: list[dict] = [
+        {"type": "user", "message": {"role": "user", "content": "作業依頼"}},
+        support.claude_call("2026-10-21T00:00:02Z", "read", "Bash", {"command": 'cat "$ROLE_PATH"'}),
+    ]
+    entries.extend(
+        support.codex_item(
+            f"2026-10-21T00:00:{offset + 4:02}Z",
+            {"type": "custom_tool_call", "name": "functions.exec", "call_id": f"cell-{offset}", "input": cell},
+        )
+        for offset, cell in enumerate(cells)
+    )
+    output, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, entries, kind="definition-read-unresolved")
+    check = candidates[0]["calls"][0]["launch_check"]
+    assert (check["launch_lines"], check["unresolved_launch_lines"]) == (launch_lines, unresolved_lines)
+    suspected = bool(launch_lines or unresolved_lines)
+    assert check["status"] == ("suspected" if suspected else "cleared")
+    assert ("未確定" in check["reason"]) is bool(unresolved_lines)
+    assert (candidates[0]["candidate_id"] in output["mandatory_candidates"]) is suspected
+
+
+def _submitted(timestamp: str, item_id: str, request_id: str, role: str) -> dict:
+    return support.codex_item(
+        timestamp,
+        {
+            "type": "item_completed",
+            "turn_id": "turn",
+            "item": {
+                "type": "McpToolCall",
+                "id": item_id,
+                "server": "agents_server",
+                "tool": "start_submit",
+                "arguments": {"request_id": request_id, "arguments": {"cwd": "/repo", "subagent_md_path": role}},
+                "status": "completed",
+                "result": {"content": [{"type": "text", "text": json.dumps({"request_id": request_id})}]},
+            },
+        },
+    )
+
+
+@pytest.mark.parametrize("attributed", [True, False], ids=["result-matches-submissions", "no-correspondence"])
+def test_dynamic_submit_cell_takes_roles_only_from_matching_submissions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], attributed: bool
+) -> None:
+    first, second = "47275e14-527a-4dd3-b0dc-906918b432f6", "47b07e35-e962-4446-b8e9-8d8f7bbadf9a"
+    cell = (
+        'const ids = load("ids"); for (const [j, key] of [[0, "a"], [1, "b"]]) {'
+        "let z = await tools.mcp__agents_server__start_submit({request_id: ids[j], arguments: load(key)});"
+        "text(z.structuredContent ?? z.content);}"
+    )
+    output_text = f'{{"request_id":"{first}"}}\n{{"request_id":"{second}"}}' if attributed else "Script completed"
+    entries = [{"type": "user", "message": {"role": "user", "content": "作業依頼"}}]
+    entries.extend(reads_support.read_call("Read"))
+    entries.extend(
+        [
+            reads_support.codex_outer_call("2026-10-21T00:00:04Z", "outer", cell, "turn"),
+            _submitted("2026-10-21T00:00:05Z", "exec-1", first, "exec-review"),
+            _submitted("2026-10-21T00:00:06Z", "exec-2", second, "usability-review"),
+            support.codex_item(
+                "2026-10-21T00:00:07Z",
+                {"type": "custom_tool_call_output", "call_id": "outer", "turn_id": "turn", "output": output_text},
+            ),
+        ]
+    )
+    output, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, entries)
+    check = candidates[0]["calls"][0]["launch_check"]
+    assert check["launch_lines"] == []
+    assert check["role_unresolved_launch_lines"] == ([] if attributed else [4])
+    assert check["status"] == ("cleared" if attributed else "suspected")
+    assert "同じ役割を起動した" not in check["reason"]
+    assert (candidates[0]["candidate_id"] in output["mandatory_candidates"]) is not attributed
+
+
+@pytest.mark.parametrize(
+    ("inputs", "same_role", "role_unresolved"),
+    [
+        ({"subagent_type": "reader-fit-review", "prompt": "探索せよ"}, True, False),
+        ({"subagent_type": "add-wi", "prompt": "参考: reader-fit-review.subagent.md の用語に合わせよ"}, False, True),
+        ({"subagent_type": "add-wi", "prompt": "WIを起票せよ"}, False, False),
+        ({"prompt": "調査せよ"}, False, True),
+        (None, False, False),
+    ],
+    ids=["explicit-same-role", "reference-only", "explicit-other-role", "no-role", "no-launch"],
+)
+def test_builtin_launch_role_is_not_inferred_from_reference_names(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    inputs: dict | None,
+    same_role: bool,
+    role_unresolved: bool,
+) -> None:
+    entries = [{"type": "user", "message": {"role": "user", "content": "作業依頼"}}]
+    entries.extend(reads_support.read_call("Read"))
+    if inputs is not None:
+        entries.append(support.claude_call("2026-10-21T00:00:04Z", "launch", "Agent", inputs))
+    output, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, entries)
+    check = candidates[0]["calls"][0]["launch_check"]
+    assert bool(check["launch_lines"]) is same_role
+    assert bool(check["role_unresolved_launch_lines"]) is role_unresolved
+    assert ("同じ役割を起動した" in check["reason"]) is same_role
+    assert (candidates[0]["candidate_id"] in output["mandatory_candidates"]) is (same_role or role_unresolved)

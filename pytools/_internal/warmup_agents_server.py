@@ -184,6 +184,9 @@ class _StartupOutcome:
     inherited_job: bool = False
 
 
+type _Outcome = tuple[plugin_warmup.CommandOutcome, _StartupOutcome | None] | BaseException
+
+
 def _exception_summary(error: BaseException) -> str:
     while isinstance(error, BaseExceptionGroup):
         error = error.exceptions[0]
@@ -195,11 +198,14 @@ async def _check_targets(
     commands: Sequence[Sequence[str]],
     *,
     skip_startup: str | None = None,
-) -> list[tuple[plugin_warmup.CommandOutcome, _StartupOutcome | None] | BaseException]:
-    """独立rootの依存確認を並列に進め、MCP起動確認は1件ずつ行い、1rootの失敗でも全対象を回収する。  pyfltr: allow-comment
+) -> list[_Outcome]:
+    """独立rootの依存確認を並列に進め、1rootの失敗でも全対象を回収する。  pyfltr: allow-comment
 
     通常受付へ公開するのは、対象のうち最も新しい版（同じ版では最初の配布先）だけ。
-    ほかの配布先は隔離領域で起動を確かめ、同じ更新の途中で通常受付を別系統へ切り替えない。
+    通常受付を使う起動確認を先に1件ずつ済ませ、ほかの配布先は配布先ごとの隔離領域で同時に起動を確かめる。
+    隔離領域の管理サービスは配布先ごとに別で、確認用の接続より先にMCP SDKのJobの外で起動するため、
+    先に終わった確認の接続の終了が、他の確認の管理サービスを止めない。
+    同じ更新の途中で通常受付を別系統へ切り替えない。
     `skip_startup`を指定すると起動確認を行わず、その理由を確認結果として返す。
     """
     dependencies = await asyncio.gather(
@@ -209,30 +215,39 @@ async def _check_targets(
         shared_root = _shared_target(commands) if skip_startup is None else None
     except (OSError, ValueError, TypeError, KeyError) as error:
         return [error] * len(commands)
-    outcomes: dict[int, tuple[plugin_warmup.CommandOutcome, _StartupOutcome | None] | BaseException] = {}
-    order = sorted(range(len(commands)), key=lambda index: _service_root(commands[index]) != shared_root)
-    shared_ok = False
-    for index in order:
+
+    async def check(index: int, *, permit_alias: bool = False) -> _Outcome:
         command, dependency = commands[index], dependencies[index]
         if isinstance(dependency, BaseException):
-            outcomes[index] = dependency
-        elif not dependency.ok:
-            outcomes[index] = (dependency, None)
-        elif skip_startup is not None:
-            outcomes[index] = (dependency, _StartupOutcome(True, skip_startup))
-        else:
-            try:
-                root = _service_root(command)
-                startup = (
-                    await _check_startup(command)
-                    if root is None or root == shared_root
-                    else await _check_startup(command, publish_shared=False, permit_alias=shared_ok)
-                )
-                if shared_root is not None and root == shared_root:
-                    shared_ok = startup.ok
-                outcomes[index] = (dependency, startup)
-            except process_tree.ReclaimError as error:
-                outcomes[index] = error
+            return dependency
+        if not dependency.ok:
+            return (dependency, None)
+        if skip_startup is not None:
+            return (dependency, _StartupOutcome(True, skip_startup))
+        root = _service_root(command)
+        try:
+            startup = (
+                await _check_startup(command)
+                if root is None or root == shared_root
+                else await _check_startup(command, publish_shared=False, permit_alias=permit_alias)
+            )
+        except process_tree.ReclaimError as error:
+            return error
+        return (dependency, startup)
+
+    roots = [_service_root(command) for command in commands]
+    isolated = [index for index, root in enumerate(roots) if root is not None and root != shared_root]
+    outcomes: dict[int, _Outcome] = {}
+    shared_ok = False
+    for index in range(len(commands)):
+        if index in isolated:
+            continue
+        outcomes[index] = outcome = await check(index)
+        if shared_root is not None and roots[index] == shared_root:
+            shared_ok = isinstance(outcome, tuple) and outcome[1] is not None and outcome[1].ok
+    async with asyncio.TaskGroup() as group:
+        tasks = {index: group.create_task(check(index, permit_alias=shared_ok)) for index in isolated}
+    outcomes.update((index, task.result()) for index, task in tasks.items())
     return [outcomes[index] for index in range(len(commands))]
 
 

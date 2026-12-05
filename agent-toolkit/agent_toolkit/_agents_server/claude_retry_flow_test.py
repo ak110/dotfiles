@@ -8,7 +8,7 @@ import asyncio
 import datetime
 import json
 import pathlib
-from collections.abc import Callable
+import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -163,9 +163,27 @@ async def _wait_reason(owner: manager.AgentsServerManager, session_id: str) -> d
             await asyncio.sleep(0)
 
 
-@pytest.mark.parametrize("countdown_sample", [False, True])
+@pytest.mark.parametrize(
+    ("countdown_sample", "model_type"),
+    [(False, "claude:opus/medium"), (True, "claude:opus/medium"), (False, "review")],
+)
 @pytest.mark.asyncio
-async def test_long_five_hour_retry_waits_after_credit_shortage(tmp_path, monkeypatch, caplog, countdown_sample):
+async def test_long_five_hour_retry_waits_after_credit_shortage(tmp_path, monkeypatch, caplog, countdown_sample, model_type):
+    if model_type == "review":
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "codex:gpt-test/medium,claude:opus/medium")
+        now = time.time()
+        usage_refresh.record_codex(
+            {
+                "rateLimits": {
+                    "limitId": "codex",
+                    "planType": "promax",
+                    "secondary": {"usedPercent": 100.0, "windowDurationMins": 10080, "resetsAt": int(now) + 86400},
+                }
+            },
+            account="reserve-test",
+            contract="promax",
+            observed_at=now,
+        )
     credit_file = tmp_path / "credits.env"
     credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
@@ -187,7 +205,7 @@ async def test_long_five_hour_retry_waits_after_credit_shortage(tmp_path, monkey
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
     ):
         install_backend(owner, "claude", backend)
-        started = await owner.start("claude:opus/medium", "作業を継続する", str(tmp_path))
+        started = await owner.start(model_type, "作業を継続する", str(tmp_path))
         await owner.activate_async()
         session_id = started["session_id"]
         assert owner.sessions[session_id].claude_connection == "credits"
@@ -454,12 +472,10 @@ async def test_unclassified_retry_is_published_and_cleared_on_response(
 
 
 @pytest.mark.asyncio
-async def test_retry_kill_verifies_cli_process_exit(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host_environ: Callable[[], dict[str, str]]
-) -> None:
+async def test_retry_kill_verifies_cli_process_exit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
-    with late_descendant.held_process(tmp_path, env=host_environ()) as process:
+    with late_descendant.held_process(tmp_path) as process:
         cli = _RetryCLI("retry-flow")
         # ClaudeSDKClientのtransportが所有する、起動済みのCLI processと同じ境界を渡す。
         cli._transport = SimpleNamespace(_process=process)  # pylint: disable=protected-access

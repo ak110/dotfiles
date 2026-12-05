@@ -173,7 +173,30 @@ def is_safe_remote_record_path(raw: str) -> bool:
     return path.is_absolute() and ".." not in path.parts
 
 
+def _check_remote_read_payload(payload: dict[str, typing.Any]) -> None:
+    status = payload.get("read_failure")
+    if status in (403, 404, 500, 503):
+        _atk_serve_remote.raise_read_failure(status, payload.get("read_failure_kind"), diagnostic=payload.get("error"))
+
+
 async def _remote_call(context: SessionsContext, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    key = (host, op)
+    try:
+        payload = await _read_remote(context, host, op, args)
+    except Exception as error:
+        if _atk_serve_remote.read_failure_status(error) == 500:
+            reason = _atk_serve_remote.read_failure_diagnostic(error)
+            if context.state.read_diagnostics.get(key) != reason:
+                context.state.read_diagnostics[key] = reason
+                logger.warning("リモートヘルパーで読み取りに失敗 host=%s op=%s: %s", host, op, reason)
+        else:
+            context.state.read_diagnostics.pop(key, None)
+        raise
+    context.state.read_diagnostics.pop(key, None)
+    return payload
+
+
+async def _read_remote(context: SessionsContext, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
     """常駐RPCを優先し、未接続・失敗と、`_NO_FALLBACK_ON_RPC_TIMEOUT`以外の期限超過では単発SSHへ切り替える。"""
     client = context.state.clients.get(host)
     key = (host, op)
@@ -209,13 +232,12 @@ async def _remote_call(context: SessionsContext, host: str, op: str, args: dict[
                         display_time.format_display_time(first),
                     )
                 return response
-            if (status := response.get("read_failure")) in (403, 404, 503):
-                _atk_serve_remote.raise_read_failure(status)
+            _check_remote_read_payload(response)
             logger.warning(
                 "セッション記録のRPCがエラーを返した host=%s op=%s: %s（単発SSHへ）",
                 host,
                 op,
-                response.get("error"),
+                _atk_serve_remote.stderr_excerpt(str(response.get("error", "")).encode()),
             )
     argument = {"read": "path", "search": "query"}.get(op)
     argv = [str(args[argument])] if argument is not None else []
@@ -225,8 +247,7 @@ async def _remote_call(context: SessionsContext, host: str, op: str, args: dict[
     payload = json.loads(raw)
     if not isinstance(payload, dict):
         raise ValueError(f"リモート応答の形式が不正です: host={host}")
-    if (status := payload.get("read_failure")) in (403, 404, 503):
-        _atk_serve_remote.raise_read_failure(status)
+    _check_remote_read_payload(payload)
     return payload
 
 
@@ -235,9 +256,14 @@ async def _remote_sessions(context: SessionsContext, host: str) -> tuple[list[Se
     try:
         payload = await _remote_call(context, host, "list", {})
     except Exception as error:  # noqa: BLE001
-        logger.warning("リモートのセッション一覧を取得できません host=%s: %s", host, error)
-        retryable = _atk_serve_remote.read_failure_status(error) == 503
-        return [], {"host": host, "reason": f"記録を取得できません: {error}", "retryable": str(retryable).lower()}
+        status = _atk_serve_remote.read_failure_status(error)
+        reason = {
+            403: "読み取り権限を確認してください。",
+            404: "記録が見つかりません。",
+            503: "一時的に取得できません。自動で再取得します。",
+            500: "サーバーの診断を確認してください。",
+        }[status]
+        return [], {"host": host, "reason": f"記録を取得できません: {reason}", "retryable": str(status == 503).lower()}
     entries: list[SessionSummary] = []
     for item in payload.get("entries", []):
         if not isinstance(item, dict) or not isinstance(item.get("path"), str):

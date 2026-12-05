@@ -183,7 +183,7 @@ PACKAGE_CACHE_ENVIRONMENT_NAMES = (
 )
 _HOST_PACKAGE_CACHE_ENVIRON = {
     name: host_value
-    for name in (*PACKAGE_CACHE_ENVIRONMENT_NAMES, "PNPM_HOME", "UV_CACHE_DIR")
+    for name in (*PACKAGE_CACHE_ENVIRONMENT_NAMES, "PNPM_HOME", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR")
     if (host_value := os.environ.get(name)) is not None
 }
 
@@ -264,9 +264,11 @@ def isolate_development_state(tmp_path: pathlib.Path, monkeypatch: pytest.Monkey
 def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path_value: str) -> None:
     """6つの次元の隔離を適用する。
 
-    差し替えた環境変数はテストが起動する子プロセスへも継承される。実行環境のホーム・設定ディレクトリや
-    PATH上のCLIを意図して使うテスト（miseのshimとして提供される`uv`・`node`の起動、委譲先CLIの実機テストなど）は、
-    `host_environ`が組み立てる環境変数を子プロセスへ渡すか、`restore_host_environment`で戻す。
+    差し替えた環境変数はテストが起動する子プロセスへも継承され、子は既定で`env`を渡さずにこの隔離を使う。
+    子だけをホストへ戻すと、親が隔離下で準備・比較する状態と子が読む状態が一致しない。
+    `host_environ`や`restore_host_environment`でホストへ戻すのは、ホストの状態自体を検証するテスト
+    （miseのshimとして提供される`uv`・`node`の起動、委譲先CLIの実機テストなど）に限る。
+    実行ファイルの解決だけなら絶対パスを子へ渡し、取得物のキャッシュだけなら`share_package_caches`を使う。
     """
     home = tmp_path / "home"
     for name in HOME_ENVIRONMENT_NAMES:
@@ -401,14 +403,21 @@ def package_cache_environ(environ: Mapping[str, str], platform: str) -> dict[str
 @functools.cache
 def host_package_cache_environ() -> dict[str, str]:
     environ = dict(os.environ)
-    for name in (*_HOST_RESTORED_ENVIRONMENT_NAMES, "UV_CACHE_DIR"):
+    for name in (*_HOST_RESTORED_ENVIRONMENT_NAMES, "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR"):
         environ.pop(name, None)
     environ.update(_HOST_ENVIRON)
     environ.update(_HOST_PACKAGE_CACHE_ENVIRON)
-    uv_cache = subprocess.run(
-        ["uv", "cache", "dir"], capture_output=True, text=True, encoding="utf-8", errors="replace", env=environ, check=True
-    ).stdout.strip()
-    return {**package_cache_environ(environ, sys.platform), "UV_CACHE_DIR": uv_cache}
+
+    def uv_directory(*command: str) -> str:
+        return subprocess.run(
+            ["uv", *command], capture_output=True, text=True, encoding="utf-8", errors="replace", env=environ, check=True
+        ).stdout.strip()
+
+    return {
+        **package_cache_environ(environ, sys.platform),
+        "UV_CACHE_DIR": uv_directory("cache", "dir"),
+        "UV_PYTHON_INSTALL_DIR": uv_directory("python", "dir"),
+    }
 
 
 @pytest.fixture(name="share_package_caches")

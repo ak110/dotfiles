@@ -9,7 +9,6 @@ import os
 import pathlib
 import subprocess
 import sys
-from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -22,7 +21,7 @@ from agent_toolkit._atk.wi import process_loop_session, process_loop_session_arg
 from agent_toolkit._common import session_layout, session_registry, session_release, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import worktrees as git_worktrees
-from agent_toolkit._testing import git_repository, isolation
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection, _legacy
 from agent_toolkit._testing.lane_support import _create, _create_args, _create_in, _invoke, _selection
 from agent_toolkit._testing.session_release_support import held_registry_lock, retained_executor
@@ -553,13 +552,13 @@ def test_overlong_shell_text_only_recovers_when_body_position_is_known(tmp_path,
         cmdline=lambda: ["bash", *shell_arguments, body],
     )
     monkeypatch.setattr(lane.psutil, "process_iter", lambda _attrs: iter((process,)))
-    unresolved: list[int] = []
+    unresolved: list[tuple[int, _lane_activity.Uncertainty]] = []
     observations = list(_lane_activity._external_process_paths(unresolved=unresolved))  # pylint: disable=protected-access
     expected = [(prefix, "外部プロセスが使用中: pid=12345")]
     if classified:
         expected.append((prefix, "外部プロセスが資源を参照中: pid=12345"))
     assert observations == expected
-    assert unresolved == ([] if classified else [12345])
+    assert unresolved == ([] if classified else [(12345, _lane_activity.Uncertainty.PATH)])
 
 
 def test_process_activity_resolves_registered_roots_once_per_scan(
@@ -626,20 +625,16 @@ async def test_lane_releases_retained_executor_through_owner_monitor(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     entrypoint: str,
-    host_environ: Callable[[], dict[str, str]],
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(_lane_activity, "get_wait_timeout", lambda _bucket: 5.0)
     async with retained_executor(
         pathlib.Path(record["worktree"]),
-        host_environ(),
+        dict(os.environ),
         monkeypatch,
         keep_executor=entrypoint == "residual",
     ) as retained:
         if entrypoint == "cli":
-            environment = host_environ()
-            for name in (*isolation.HOME_ENVIRONMENT_NAMES, *isolation.CONFIG_DIRECTORY_ENVIRONMENT_NAMES):
-                environment[name] = os.environ[name]
             command = await asyncio.to_thread(
                 subprocess.run,
                 [
@@ -651,7 +646,6 @@ async def test_lane_releases_retained_executor_through_owner_monitor(
                     "lane-test-session",
                 ],
                 cwd=repo,
-                env=environment,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -714,7 +708,6 @@ async def test_lane_returns_independent_activity_after_owner_release_without_rep
     capsys: pytest.CaptureFixture[str],
     operation: str,
     activity: str,
-    host_environ: Callable[[], dict[str, str]],
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
@@ -739,7 +732,7 @@ async def test_lane_returns_independent_activity_after_owner_release_without_rep
             session_registry.publish("new-user", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(path))
         return original_activity(path)
 
-    async with retained_executor(worktree, host_environ(), monkeypatch) as retained:
+    async with retained_executor(worktree, dict(os.environ), monkeypatch) as retained:
         with subprocess.Popen(
             [sys.executable, "-c", "import sys;print('ready',flush=True);sys.stdin.read()"],
             cwd=worktree,

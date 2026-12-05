@@ -76,8 +76,9 @@
 `definition-body-read`は、明示的な読み取りか、静的に読み取りと対象を対応付けた操作の候補である。
 `definition-read-unresolved`は、取得の有無を静的に決められない操作の候補で、`calls`と個別の証拠の`definition_reads`に元の記録位置、入力、結果の位置、操作ごとの理由を持つ。
 準備は各発生位置を`launch_check`で判定する。
-`definition-body-read`は同じ記録の後で同じ役割を起動した読み取りを`suspected`とし、`definition-read-unresolved`は読んだ手順書を特定できないため役割を問わず、同じ呼び出しか後に担当の起動がある位置を`suspected`とする。
-それ以外は`cleared`とする。
+`definition-body-read`は同じ記録の後で同じ役割を起動した（`launch_lines`）か役割未特定の起動がある（`role_unresolved_launch_lines`）読み取りを`suspected`とする。
+`definition-read-unresolved`は役割を問わず同じ呼び出しか後に担当の起動（`launch_lines`）か起動未確定の呼び出し（`unresolved_launch_lines`）がある位置を`suspected`とし、それ以外を`cleared`とする。
+役割未特定と起動未確定を確認済みの起動と扱わない。
 メインが分類するのは、両種別の`suspected`の発生位置であり、`cleared`は判定の理由（`reason`）を確かめれば十分である。
 
 Codexの`functions.exec`の記録では、`calls`の要素の`tool`の末尾の名前が`exec`なら、その要素の`line`・`result_line`は外側のセル（`functions.exec`へ渡したJavaScriptの1回の実行）の位置である。

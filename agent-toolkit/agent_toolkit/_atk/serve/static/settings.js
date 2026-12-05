@@ -139,14 +139,23 @@ function showSaving(row) {
   progress.className = "inline-loading";
   progress.textContent = message;
   row.result.replaceChildren(progress);
+  if (row.result.previousElementSibling === row.item.footer) revealResult(row);
 }
 
 function showResult(row, message, failed) {
   row.result.setAttribute("role", failed ? "alert" : "status");
   row.result.textContent = message;
+  revealResult(row);
+}
+
+function revealResult(row) {
   const active = document.activeElement;
   if (active && row.item.block?.contains(active) && active.matches("button")) {
     row.result.scrollIntoView({block: "nearest"});
+    if (row.result.previousElementSibling === row.item.footer) {
+      const bounds = active.getBoundingClientRect();
+      if (bounds.top < 0 || bounds.bottom > window.innerHeight) active.scrollIntoView({block: "center"});
+    }
   }
 }
 

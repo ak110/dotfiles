@@ -389,9 +389,10 @@ def _fake_target_info(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(name="isolate_plugin_cleanup", autouse=True)
 def _isolate_plugin_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_install_claude_plugins.external_web_guidance, "run", lambda _host: False)
-    monkeypatch.setattr(_install_claude_plugins.external_pstack, "run", lambda: False)
-    monkeypatch.setattr(_install_claude_plugins, "_remove_unused_plugins", lambda: False)
+    monkeypatch.setattr(_install_claude_plugins.external_web_guidance, "run", lambda _host, _listing=None: False)
+    monkeypatch.setattr(_install_claude_plugins.external_pstack, "run", lambda _listing: False)
+    monkeypatch.setattr(_install_claude_plugins, "_remove_unused_plugins", lambda _listing: False)
+    monkeypatch.setattr(_install_claude_plugins.claude_common, "list_plugins", lambda: None)
     monkeypatch.setattr(_claude_plugin_references, "scan", lambda: ())
 
 

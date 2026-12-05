@@ -11,6 +11,7 @@ import yaml
 from agent_toolkit._atk import lane_integration_input, lane_plan_selection, plans_save_evidence, plans_storage
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection, _plan_operation
 from agent_toolkit._testing.lane_support import _create, _invoke
 
@@ -28,6 +29,70 @@ def _working_plan(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     review.write_text("付属記録\n", encoding="utf-8")
     main.with_suffix(".created.json").write_text('{"date":"2026-10-23"}', encoding="utf-8")
     return main, review
+
+
+@pytest.mark.cpu_limit(3.0, reason="ローカルbare remoteに計画とWIを送る実統合を確かめる。")
+def test_lane_integrate_finalizes_after_one_temporary_wi_push_rejection(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    remote = git_repository.init_bare_repository(tmp_path / "remote", initial_branch="main")
+    notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", origin=str(remote))
+    item = wi_entry_files.entry_path(notes, _WI, state="processing").relative_to(notes).as_posix()
+    base = git_repository.commit_all(notes, "private-notes初期状態")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    source, _sidecar = _working_plan(config / "plans")
+    rejections = reject_pushes(remote, "incorrect old value provided", only_if=(item, "state: adopted"))
+    injection = tmp_path / "injection"
+    injection.mkdir()
+    waits = injection / "waits"
+    (injection / "sitecustomize.py").write_text(
+        "import types\n"
+        "from agent_toolkit._atk import git_sync\n"
+        "def _record(seconds):\n"
+        f"    with open({str(waits)!r}, 'a', encoding='ascii') as file:\n"
+        "        file.write(f'{seconds}\\n')\n"
+        "git_sync.time = types.SimpleNamespace(sleep=_record)\n",
+        encoding="utf-8",
+    )
+    python_path = os.environ.get("PYTHONPATH")
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, [str(injection), python_path])))
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "change").touch()
+    head = git_repository.commit_all(worktree, "レーンの成果")
+    prefix = [sys.executable, "-m", "agent_toolkit.atk"]
+    manifest = tmp_path / "integration.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "plans": [{"name": _NAME, "commands": [[*prefix, "wi-processing-lists", "commit", str(source)]]}],
+                "wis": [
+                    {
+                        "name": _WI,
+                        "commands": [
+                            [*prefix, "wi", "adopt", _WI, "--target-repo", str(repo), "--expect-revision", base, "--note=検収"]
+                        ],
+                    }
+                ],
+                "wi_revisions": {_WI: base},
+                "verification": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+
+    assert (code, result.get("phase")) == (0, "finalized"), (stderr, result)
+    assert rejections.read_text(encoding="utf-8").split() == ["accepted", "rejected", "accepted"]
+    assert waits.read_text(encoding="ascii").split() == ["2.0"]
+    parent = git_repository.git_output(remote, "rev-parse", "refs/heads/main^")
+    assert git_repository.git_output(remote, "show", f"{parent}:plans/{_RELATIVE.as_posix()}") == "# 計画"
+    assert "state: adopted" in git_repository.git_output(remote, "show", f"refs/heads/main:{item}")
+    assert git_repository.git_output(remote, "rev-list", "--count", f"{base}..refs/heads/main") == "2"
 
 
 @pytest.mark.parametrize(

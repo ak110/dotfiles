@@ -4,6 +4,11 @@ import { runtimeNotices, startNextTurn, WarningDelivery } from "./automated_mess
 const SESSION_ID = /^[A-Za-z0-9_-]+$/;
 const ROTATION_REQUEST = /^(rotation:[0-9a-f]{32}:waiting)(?::[0-9]+)?$/;
 const ROTATION_EXIT_TIMEOUT_MS = 75_000;
+// Stopの証拠の書き込みが完了イベントより遅れても拾えるよう、届かない時はこの時間の後に一度だけ照合し直す。 pyfltr: allow-comment
+const STOP_EVIDENCE_GRACE_MS = 10_000;
+const AWAITING_STOP = Symbol("awaiting-stop");
+const LOCAL_WORK_REASON = "同じ会話のローカルのバックグラウンドタスクが残っているため、終了を待っている。完了通知を待つか、不要なタスクなら止める";
+const MISSING_STOP_REASON = "この会話のStop hookが交代の判定（rotation-verdict）を書かなかった";
 const SESSION_CRONS_REASON =
   "セッション限りの予約タスク（CronCreate・/loop）が残り、/exitが確認画面で止まる。" +
   "CronListで確かめ、旧版の定期再確認のタスク（本文の1行目が<atk-auto source=\"periodic-recheck\"）はCronDeleteで消し、" +
@@ -46,7 +51,7 @@ function isMissing(error: unknown): boolean {
 async function requestRotationExit(
   $: EngineInterface, request: string, content: string, sessionId: string,
   aborted: boolean, unchanged: () => boolean,
-): Promise<string | null | undefined> {
+): Promise<string | null | undefined | typeof AWAITING_STOP> {
   if (!unchanged()) return undefined;
   if (aborted) {
     if (await $.fs.read(request) === content && unchanged()) await $.fs.write(request, "consumed");
@@ -66,10 +71,12 @@ async function requestRotationExit(
       resolve(`${stage}の応答を確認できなかった（時間切れ）`);
     });
   });
-  const checkAndExit = async (): Promise<string | null | undefined> => {
+  const checkAndExit = async (): Promise<string | null | undefined | typeof AWAITING_STOP> => {
     try {
+      if (!await $.fs.exists(verdict)) return current() ? AWAITING_STOP : undefined;
       const snapshot = await $.fs.read(verdict);
       if (!current()) return undefined;
+      if (snapshot === "unknown") return AWAITING_STOP;
       if (snapshot === `unknown:${content}`) {
         if (await $.fs.read(request) !== content || !current()) return undefined;
         return "Stopでローカル作業の一覧を確認できなかった。作業が残っていれば完了通知を待ち、残っていないことを確認する";
@@ -78,7 +85,7 @@ async function requestRotationExit(
         if (await $.fs.read(request) !== content || !current()) return undefined;
         return SESSION_CRONS_REASON;
       }
-      if (snapshot !== content) return undefined;
+      if (snapshot !== content) return AWAITING_STOP;
       stage = "Stopの証拠の再照合";
       if (!await approved()) return undefined;
       stage = "終了要求の記録";
@@ -199,17 +206,41 @@ export function register(on: On): void {
     }
     if (ROTATION_REQUEST.test(content)) {
       if (rotationExitActive || (mainTurn !== undefined && mainTurn !== e.turnId)) return result;
+      const unchanged = () => inputSequence === sequence;
+      const report = async (error: string | null) => {
+        const model = rotationWarnings.reserve(sessionId, error === null ? null : runtimeNotices.rotationDeferred({ error }));
+        const toast = rotationToasts.reserve(sessionId, error);
+        await toast?.deliver((text) => $.ui.toast(`巡回の自動交代を保留: ${text.slice(0, 300)}。理由を解消し、同じ会話で atk agents-exit-session を再実行してください。`)).catch(() => undefined);
+        if (model) $.clock.after(0, async () => { await model.deliver((text) => startNextTurn($, text)).catch(() => undefined); });
+      };
       rotationExitActive = true;
+      let outcome: Awaited<ReturnType<typeof requestRotationExit>>;
       try {
-        const error = await requestRotationExit($, request, content, sessionId, e.isAborted, () => inputSequence === sequence);
-        if (error !== undefined) {
-          const model = rotationWarnings.reserve(sessionId, error === null ? null : runtimeNotices.rotationDeferred({ error }));
-          const toast = rotationToasts.reserve(sessionId, error);
-          await toast?.deliver((text) => $.ui.toast(`巡回の自動交代を保留: ${text.slice(0, 300)}。理由を解消し、同じ会話で atk agents-exit-session を再実行してください。`)).catch(() => undefined);
-          if (model) $.clock.after(0, async () => { await model.deliver((text) => startNextTurn($, text)).catch(() => undefined); });
-        }
+        outcome = await requestRotationExit($, request, content, sessionId, e.isAborted, unchanged);
       } finally {
         rotationExitActive = false;
+      }
+      if (outcome === AWAITING_STOP) {
+        // 判定が届かないまま、またはバックグラウンドタスクを待つまま次の入力も無い場合に、交代が黙って止まらないよう一度だけ照合し直して理由を示す。 pyfltr: allow-comment
+        $.clock.after(STOP_EVIDENCE_GRACE_MS, async () => {
+          if (rotationExitActive || !unchanged()) return;
+          rotationExitActive = true;
+          try {
+            const retry = await requestRotationExit($, request, content, sessionId, false, unchanged);
+            if (retry !== AWAITING_STOP) {
+              if (retry !== undefined) await report(retry);
+              return;
+            }
+            const verdict = await statePath($, sessionId, "rotation-verdict");
+            const snapshot = verdict && await $.fs.exists(verdict) ? await $.fs.read(verdict).catch(() => undefined) : undefined;
+            if (!unchanged() || await $.fs.read(request).catch(() => undefined) !== content) return;
+            await report(snapshot === "unknown" ? LOCAL_WORK_REASON : MISSING_STOP_REASON);
+          } finally {
+            rotationExitActive = false;
+          }
+        });
+      } else if (outcome !== undefined) {
+        await report(outcome);
       }
       return result;
     }

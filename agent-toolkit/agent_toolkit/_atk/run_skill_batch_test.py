@@ -7,6 +7,7 @@ import datetime
 import json
 import os
 import pathlib
+import socket
 import subprocess
 import sys
 import sysconfig
@@ -963,7 +964,26 @@ def test_interrupted_run_is_retried_once_before_failure_report(tmp_path, monkeyp
     assert not calls
     failures = _failure_awis(notes)
     assert len(failures) == 1
-    assert "interrupted: 実行プロセスが終了し成功を確認できない" in failures[0].read_text(encoding="utf-8")
+    body = failures[0].read_text(encoding="utf-8")
+    assert "interrupted: 実行プロセスが終了し成功を確認できない" in body
+    assert "初期要求" not in body
+    details = json.loads("\n".join(line[4:] for line in body.splitlines() if line.startswith("    ")))
+    assert details["hostname"] == socket.gethostname()
+    runs = sorted(
+        (session_review.read(path) for path in (session_review.directory() / "runs").glob("*.json")),
+        key=lambda item: item["started_at"],
+    )
+    interruptions = details["failure_diagnostics"]["interruptions"]
+    assert [item["run_id"] for item in interruptions] == [run["run_id"] for run in runs]
+    for item, run in zip(interruptions, runs, strict=True):
+        assert item["hostname"] == socket.gethostname()
+        assert item["started_at"] == run["started_at"]
+        assert item["started_at"] <= item["prepared_at"] <= item["interrupted_judged_at"]
+        assert item["prepared_count"] == 1
+        assert item["launcher_pid"] == os.getpid()
+        assert item["launcher_alive_at_judgment"] is True
+        assert item["model_launched"] is False
+        assert item["launch"] == {"status": "起動記録なし（手動実行）"}
 
 
 @_REAL_REPORT_CPU

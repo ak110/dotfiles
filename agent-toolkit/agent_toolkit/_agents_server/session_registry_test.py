@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import mcp_tools, resume_waits, state, turn_state
-from agent_toolkit._common import process_identity, state_paths
+from agent_toolkit._common import process_identity, registry_forwarding, state_paths
 from agent_toolkit._common import session_registry as subject
 from agent_toolkit._common import wait_schedule as _wait_schedule
 from agent_toolkit._testing.agents_server_support import (
@@ -372,6 +372,7 @@ async def test_resume_reservation_prevents_release_and_takeover(
     reserved = path.read_bytes()
     subject.publish(identifier, state=subject.PublicationState.RESULT_COMPLETED, turn_seq=0, state_root=tmp_path)
     assert not subject.release(identifier, reason="retention_expired", expected_owner=expected_owner, state_root=tmp_path)
+    assert subject.release_refusal(identifier, expected_owner=expected_owner, state_root=tmp_path) == "resume_pending"
     async with server_manager.AgentsServerManager(None) as manager:
         backend = ThreadReadBackend(manager.sessions, [("old-turn", "completed")])
         install_backend(manager, "codex", backend)
@@ -415,3 +416,26 @@ def test_handoff_claim_allows_one_successor_and_survives_republish_and_release(
     assert subject.claim_handoff("orphaned", state_root=tmp_path) == ("claimed", None)
     monkeypatch.undo()
     assert subject.claim_handoff("orphaned", state_root=tmp_path) == ("claimed", None)
+
+
+@pytest.mark.parametrize(
+    ("bound_server", "expected", "refusal"),
+    [
+        ("current", ("current", 1), None),
+        ("elsewhere", ("current", 1), "owner_moved"),
+        ("current", ("previous", 1), "server_changed"),
+        ("current", ("current", 2), "turn_changed"),
+    ],
+)
+def test_release_refusal_names_the_cause_release_used(
+    tmp_path: pathlib.Path,
+    bound_server: str,
+    expected: tuple[str, int],
+    refusal: subject.ReleaseRefusal | None,
+) -> None:
+    with registry_forwarding.bind(None, owner=registry_forwarding.PublicationIdentity(None, "current", None)):
+        subject.publish("child", state=subject.PublicationState.RESULT_COMPLETED, turn_seq=1, state_root=tmp_path)
+    with registry_forwarding.bind(None, owner=registry_forwarding.PublicationIdentity(None, bound_server, None)):
+        assert subject.release_refusal("child", expected_owner=expected, state_root=tmp_path) == refusal
+        released = subject.release("child", reason="stopped", expected_owner=expected, state_root=tmp_path)
+    assert released is (refusal is None)

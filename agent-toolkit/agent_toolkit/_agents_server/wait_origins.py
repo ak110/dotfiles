@@ -13,6 +13,7 @@ from agent_toolkit._agents_server import (
     wait_summary,
     wait_targets,
 )
+from agent_toolkit._agents_server.wait_exit import WaitExit
 from agent_toolkit._common import session_registry, status_reader
 from agent_toolkit._common.next_action import recover_from_failure
 
@@ -49,7 +50,7 @@ def target_origins(
     interrupted_sessions: list[dict[str, Any]] | None = None,
     *,
     recipient_session_id: str | None,
-) -> tuple[dict[str, set[str]], dict[str, delegation_ownership.Transfer], tuple[str, int, str] | None]:
+) -> tuple[dict[str, set[str]], dict[str, delegation_ownership.Transfer], tuple[str, WaitExit, str] | None]:
     """現行の待機対象と由来、移譲で引き取った対象を返し、解釈不能な入力は理由・終了コード・次の操作の診断へ変換する。
 
     登録簿が中断と解決したため解放した待機対象は、`interrupted_sessions`へ診断参照とともに加える。  pyfltr: allow-comment
@@ -57,12 +58,16 @@ def target_origins(
     listed = wait_status.read_sessions(own_status_path)
     invalid = [session["session_id"] for session in listed or () if not shared_layout.valid_session_id(session["session_id"])]
     if invalid:
-        return {}, {}, (f"session_idの形式が不正です: {invalid[0]}", 5, _BROKEN_STATE_NEXT_ACTION)
+        return {}, {}, (f"session_idの形式が不正です: {invalid[0]}", WaitExit.INVALID_SESSION_ID, _BROKEN_STATE_NEXT_ACTION)
     listed_ids = {session["session_id"] for session in listed or ()}
     result_ids = wait_status.retained_result_session_ids(result_directory, owner_status_file=owner_status_file)
     registered_ids, registry_error = wait_targets.read_wait_targets(root_session_id, owner_status_file, state_root)
     if registry_error is not None:
-        return {}, {}, (f"待機対象登録簿を読めません: {registry_error}", 9, _BROKEN_STATE_NEXT_ACTION)
+        return (
+            {},
+            {},
+            (f"待機対象登録簿を読めません: {registry_error}", WaitExit.REGISTRY_UNREADABLE, _BROKEN_STATE_NEXT_ACTION),
+        )
     transferred = _transfer_targets(recipient_session_id, state_root)
     # 古いhookが祖先の名前空間へ登録した対象は、本来の書込主体の通知を回収する権限を与えない。  # pyfltr: allow-comment
     owners = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions

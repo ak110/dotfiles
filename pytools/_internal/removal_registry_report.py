@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         for line in report:
             print(line, file=sys.stderr)
         print(
-            "次の操作: 報告された項目をpytools/post_apply.pyと"
+            "次の操作: 報告された項目をpytools/_internal/removed_paths.pyと"
             "pytools/_internal/update_claude_settings.pyの表から外してcommitする",
             file=sys.stderr,
         )

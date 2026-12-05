@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 import session_evidence_execution
 import session_evidence_static
@@ -293,57 +293,115 @@ def _cell_object_fields(tokens: list[str]) -> tuple[dict[str, list[str]], bool]:
     return fields, True
 
 
-def _cell_operations(source: str, definitions: set[str]) -> tuple[bool, set[str], bool]:
+class _CallOperations(NamedTuple):
+    """1回の呼び出しから静的に読み取った起動と編集。
+
+    `launch`は起動あり（`launched`）・起動なし（`not-launched`）・起動未確定（`unresolved`）の3値で、
+    起動未確定は呼ぶツールを静的に決められない参照（`tools[式]`など）だけがある呼び出しを表す。
+    `roles`は起動引数から確定した役割、`unresolved_roles`は役割を確定できなかった起動のツール名で、
+    空なら起動した役割は全て確定している。未特定を全役割の集合で代用しない。
+
+    pyfltr: allow-comment
+    """
+
+    launch: Literal["launched", "not-launched", "unresolved"]
+    roles: frozenset[str] = frozenset()
+    unresolved_roles: frozenset[str] = frozenset()
+    edit: bool = False
+
+
+_COMPUTED_TOOL_CONTEXT = frozenset({"[", "?", ")", ";", ",", "}", "]", "&&", "||", "??"})
+
+
+def _cell_string(values: list[str]) -> str | None:
+    if len(values) == 1 and values[0].startswith(('"', "'", "`")) and "${" not in values[0]:
+        return values[0][1:-1]
+    return None
+
+
+def _cell_role_path(values: list[str]) -> str | None:
+    """起動引数の手順書パスのうち、ファイル名が静的に決まる値を返す。
+
+    `dir + "/x.subagent.md"`やテンプレート文字列の`${dir}/x.subagent.md`は、
+    最後の`/`以降が固定ならファイル名から役割を確定できる。
+
+    pyfltr: allow-comment
+    """
+    if (literal := _cell_string(values)) is not None:
+        return literal
+    last = values[-1] if values and values[-1][:1] in {'"', "'", "`"} else None
+    if last is None or (len(values) > 1 and values[-2] != "+"):
+        return None
+    tail = last[1:-1].rsplit("}", 1)[-1]
+    return tail if "/" in tail else None
+
+
+def _cell_operations(source: str, definitions: set[str]) -> _CallOperations:
     tokens = _cell_tokens(source)
     roles: set[str] = set()
-    launch = edit = False
-    uncertain = False
+    unresolved_roles: set[str] = set()
+    launched = computed = edit = False
     for idx, token in enumerate(tokens):
-        if token in {"'", '"', "`"} or token.startswith("`") and re.search(r"(?<!\\)\$\{", token):
-            uncertain = True
         if token != "tools":
             continue
-        member = tokens[idx + 1 : idx + 3]
-        if len(member) != 2 or member[0] != ".":
-            uncertain |= member[:1] in (["["], ["?"], [")"], [";"], [])
+        member = tokens[idx + 1 : idx + 4]
+        if member[:1] == ["."] and len(member) >= 2:
+            name, call_at = member[1], idx + 3
+        elif len(member) == 3 and member[0] == "[" and member[1][:1] in {'"', "'"} and member[2] == "]":
+            name, call_at = member[1][1:-1], idx + 4
+        else:
+            computed |= member[:1] == [] or member[0] in _COMPUTED_TOOL_CONTEXT
             continue
-        name = member[1]
         if name == "apply_patch":
-            edit |= tokens[idx + 3 : idx + 4] == ["("]
+            edit |= tokens[call_at : call_at + 1] == ["("]
         if name not in _CELL_LAUNCH:
             continue
-        if tokens[idx + 3 : idx + 4] != ["("]:
+        if tokens[call_at : call_at + 1] != ["("]:
+            computed = True
             continue
-        launch = True
+        launched = True
         depth = 1
-        for end in range(idx + 4, len(tokens)):
+        for end in range(call_at + 1, len(tokens)):
             depth += (tokens[end] == "(") - (tokens[end] == ")")
             if not depth:
                 break
         else:
-            uncertain = True
+            unresolved_roles.add(name)
             continue
-        fields, dynamic = _cell_object_fields(tokens[idx + 4 : end])
-        uncertain |= dynamic
+        fields, dynamic = _cell_object_fields(tokens[call_at + 1 : end])
         if name == "spawn_agent":
-            for field in ("message", "prompt"):
-                values = fields.get(field, [])
-                if len(values) == 1 and values[0].startswith(('"', "'", "`")):
-                    roles.update(_role_name(definition) for definition in definitions if definition in values[0])
-                elif values:
-                    uncertain = True
+            texts = [_cell_string(fields[field]) for field in ("message", "prompt", "items") if field in fields]
+            literals = [value for value in texts if value is not None]
+            role_field = _cell_string(fields["agent_type"]) if "agent_type" in fields else None
+            static = not dynamic and len(literals) == len(texts) and ("agent_type" not in fields or role_field is not None)
+            text = " ".join(literals) if static else None
+            found, unresolved = _builtin_launch_roles(role_field, text, definitions)
         else:
             if name.endswith("_submit"):
                 fields, dynamic = _cell_object_fields(fields.get("arguments", []))
-                uncertain |= dynamic
-            values = fields.get("subagent_md_path", [])
-            if len(values) == 1 and values[0].startswith(('"', "'", "`")) and "${" not in values[0]:
-                roles.add(_role_name(values[0][1:-1]))
-            elif values or not fields:
-                uncertain = True
-    if launch and uncertain:
-        roles.update(_role_name(definition) for definition in definitions)
-    return launch, roles, edit
+            role = _cell_role_path(fields.get("subagent_md_path", []))
+            found, unresolved = ({_role_name(role)}, False) if role is not None else (set(), True)
+        roles |= found
+        if unresolved:
+            unresolved_roles.add(name)
+    launch = "launched" if launched else "unresolved" if computed else "not-launched"
+    return _CallOperations(launch, frozenset(roles), frozenset(unresolved_roles), edit)
+
+
+def _builtin_launch_roles(role: str | None, text: str | None, definitions: set[str]) -> tuple[set[str], bool]:
+    """ホスト組み込みの起動の役割と、役割を確定できないかを返す。
+
+    役割欄（`subagent_type`・`agent_type`）が記録中で読んだ手順書の役割を指せばその役割とする。
+    依頼本文に手順書名があるだけでは、起動した役割の指定か参考資料かを区別できないため役割未特定とする。
+    手順書名の無い依頼は役割欄の値を役割とし、役割欄も無ければ役割未特定とする。
+
+    pyfltr: allow-comment
+    """
+    if role is not None and _role_name(role) in {_role_name(definition) for definition in definitions}:
+        return {_role_name(role)}, False
+    if text is None or role is None or any(definition in text for definition in definitions):
+        return set(), True
+    return {_role_name(role)}, False
 
 
 def _role_name(value: str) -> str:
@@ -351,39 +409,100 @@ def _role_name(value: str) -> str:
     return pathlib.PurePath(value).name.removesuffix(".md").removesuffix(".subagent")
 
 
-def _launched_roles(call: _ToolCall, inputs: dict[str, Any], definitions: set[str]) -> set[str]:
+def _call_operations(call: _ToolCall, inputs: dict[str, Any], definitions: set[str]) -> _CallOperations:
     name = call.tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
+    if name.casefold() == "exec":
+        return _cell_operations(call.text, definitions)
     if name in _START_TOOLS:
         arguments = inputs.get("arguments") if name == "start_submit" else inputs
         role = arguments.get("subagent_md_path") if isinstance(arguments, dict) else None
-        return {_role_name(role)} if isinstance(role, str) else set()
+        if isinstance(role, str):
+            return _CallOperations("launched", frozenset({_role_name(role)}))
+        return _CallOperations("launched", unresolved_roles=frozenset({name}))
     if name in {"Agent", "Task", "spawn_agent"}:
+        role = inputs.get("subagent_type", inputs.get("agent_type"))
         text = json.dumps(inputs, ensure_ascii=False) if inputs else call.text
-        return {_role_name(definition) for definition in definitions if definition in text}
-    return set()
+        roles, unresolved = _builtin_launch_roles(role if isinstance(role, str) else None, text, definitions)
+        return _CallOperations("launched", frozenset(roles), frozenset({name}) if unresolved else frozenset())
+    return _CallOperations("not-launched", edit=name in {"Edit", "Write", "apply_patch"})
 
 
-def _launch_check(
-    call: _ToolCall, targets: list[str], role_document: str | None, launches: list[tuple[_ToolCall, set[str]]]
-) -> dict[str, Any]:
+def _submitted_roles(calls: list[_ToolCall], entries: dict[int, dict[str, Any]]) -> dict[str, str]:
+    submitted: dict[str, str] = {}
+    for call in calls:
+        if call.tool.rsplit("__", 1)[-1] != "start_submit":
+            continue
+        inputs = _recorded_input(entries[call.line], call.call_id)
+        arguments = inputs.get("arguments")
+        role = arguments.get("subagent_md_path") if isinstance(arguments, dict) else None
+        if isinstance(inputs.get("request_id"), str) and isinstance(role, str):
+            submitted[inputs["request_id"]] = _role_name(role)
+    return submitted
+
+
+def _attributed_cell(
+    call: _ToolCall, operations: _CallOperations, entries: dict[int, dict[str, Any]], submitted: dict[str, str]
+) -> _CallOperations:
+    """役割を確定できない`start_submit`を含むセルの役割を、セルの結果に現れる受付の識別子から確定する。
+
+    記録の行順ではなく、外側セルと同じ`call_id`の結果が個別の受付と同じ識別子を返した場合だけ帰属させる。
+
+    pyfltr: allow-comment
+    """
+    if operations.unresolved_roles != {"mcp__agents_server__start_submit"} or call.result_line is None:
+        return operations
+    result = json.dumps(entries[call.result_line], ensure_ascii=False)
+    matched = {
+        role for request_id, role in submitted.items() if re.search(rf"(?<![\w-]){re.escape(request_id)}(?![\w-])", result)
+    }
+    if not matched:
+        return operations
+    return operations._replace(roles=operations.roles | matched, unresolved_roles=frozenset())
+
+
+_Observed = list[tuple[_ToolCall, _CallOperations]]
+
+
+def _launch_check(call: _ToolCall, targets: list[str], role_document: str | None, observed: _Observed) -> dict[str, Any]:
     roles = {_role_name(target) for target in targets}
     if role_document is not None and roles <= {role_document}:
-        return {"status": "cleared", "reason": "読む主体の役割文書と同じ手順書（自身が受領した定義）", "launch_lines": []}
-    lines = [
-        launch.line
-        for launch, launched in launches
-        if (launch.line > call.line or launch is call) and launched & (roles - {role_document})
+        return {
+            "status": "cleared",
+            "reason": "読む主体の役割文書と同じ手順書（自身が受領した定義）",
+            "launch_lines": [],
+            "role_unresolved_launch_lines": [],
+        }
+    wanted = roles - {role_document}
+    after = [
+        (other, operations)
+        for other, operations in observed
+        if operations.launch == "launched" and (other.line > call.line or other is call)
     ]
-    if lines:
-        return {"status": "suspected", "reason": "読取の後に同じ役割を起動した", "launch_lines": lines}
-    return {"status": "cleared", "reason": "読取の後に同じ役割の起動が無い", "launch_lines": []}
+    same = [other.line for other, operations in after if operations.roles & wanted]
+    unknown = [other.line for other, operations in after if operations.unresolved_roles and not operations.roles & wanted]
+    lines = {"launch_lines": same, "role_unresolved_launch_lines": unknown}
+    if same:
+        return {"status": "suspected", "reason": "読取の後に同じ役割を起動した", **lines}
+    if unknown:
+        return {"status": "suspected", "reason": "読取の後に役割を特定できない起動がある（同じ役割かは未確定）", **lines}
+    return {"status": "cleared", "reason": "読取の後に同じ役割の起動も役割を特定できない起動も無い", **lines}
 
 
-def _unresolved_launch_check(call: _ToolCall, launches: list[_ToolCall]) -> dict[str, Any]:
-    lines = [launch.line for launch in launches if launch.line > call.line or launch is call]
-    if lines:
-        return {"status": "suspected", "reason": "取得を確定できない読取の後に担当を起動した", "launch_lines": lines}
-    return {"status": "cleared", "reason": "取得を確定できない読取の後に担当の起動が無い", "launch_lines": []}
+def _unresolved_launch_check(call: _ToolCall, observed: _Observed) -> dict[str, Any]:
+    after = [(other, operations) for other, operations in observed if other.line > call.line or other is call]
+    lines = {
+        "launch_lines": [other.line for other, operations in after if operations.launch == "launched"],
+        "unresolved_launch_lines": [other.line for other, operations in after if operations.launch == "unresolved"],
+    }
+    if lines["launch_lines"]:
+        return {"status": "suspected", "reason": "取得を確定できない読取の後に担当を起動した", **lines}
+    if lines["unresolved_launch_lines"]:
+        return {
+            "status": "suspected",
+            "reason": "取得を確定できない読取の後に起動を否定できない呼び出しがある（起動は未確定）",
+            **lines,
+        }
+    return {"status": "cleared", "reason": "取得を確定できない読取の後に担当の起動も起動を否定できない呼び出しも無い", **lines}
 
 
 def definition_body_read_events(collected: list[_CollectedRecord]) -> list[dict[str, Any]]:
@@ -397,25 +516,17 @@ def definition_body_read_events(collected: list[_CollectedRecord]) -> list[dict[
             for call in calls
             for target in _definition_read_targets(call.tool, _recorded_input(entries[call.line], call.call_id), call.text)
         }
+        submitted = _submitted_roles(calls, entries)
+        observed: _Observed = []
         related = []
-        launches = []
-        any_launches = []
         for call in calls:
-            name = call.tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
-            if name.casefold() == "exec":
-                launch, roles, edit = _cell_operations(call.text, definitions)
-            else:
-                launch = name in _START_TOOLS | {"Agent", "Task", "spawn_agent"}
-                edit = name in {"Edit", "Write", "apply_patch"}
-                roles = (
-                    _launched_roles(call, _recorded_input(entries[call.line], call.call_id), definitions) if launch else set()
-                )
-            if launch or edit:
+            operations = _attributed_cell(
+                call, _call_operations(call, _recorded_input(entries[call.line], call.call_id), definitions), entries, submitted
+            )
+            if operations.launch != "not-launched" or operations.edit:
                 related.append(call)
-            if launch:
-                any_launches.append(call)
-            if roles:
-                launches.append((call, roles))
+            if operations.launch != "not-launched":
+                observed.append((call, operations))
         for call in calls:
             inputs = _recorded_input(entries[call.line], call.call_id)
 
@@ -451,9 +562,9 @@ def definition_body_read_events(collected: list[_CollectedRecord]) -> list[dict[
                         if call.result_line is not None
                         else "結果記録なし",
                         "purpose": "未判定",
-                        "launch_check": _launch_check(call, targets, role_document, launches)
+                        "launch_check": _launch_check(call, targets, role_document, observed)
                         if kind == "definition-body-read"
-                        else _unresolved_launch_check(call, any_launches),
+                        else _unresolved_launch_check(call, observed),
                         "related_operations": [
                             {"line": other.line, "tool": other.tool, "result_line": other.result_line} for other in neighbors
                         ],

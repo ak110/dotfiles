@@ -47,7 +47,7 @@ MCP接続が維持されていれば、管理サービスの生存確認に応�
 読取権限のある受信側のセッション記録で、宛先、送信時刻、agents_serverの配送ブロック内の本文が一意に一致する場合だけ到着と判定する。
 Codexでは`input_text`の最初の `<atk-auto source="agents-server" kind="delivery">` から最後の `</atk-auto>` の内側を使う。
 定型指示の照合は`instruction`だけでなく`extra_params`や`supplement`も含める。
-組み立て方は`agent-toolkit:delegate/references/delegation-wait-anomalies.md`の「追送の配送が未確定の場合」を参照する。
+組み立て方は`agent-toolkit:delegate/references/delegation-waiting.md`の「追送の配送が未確定の場合」を参照する。
 ブロック外の引用や部分一致、区別できない同文の複数送信、記録の未発見は不明のままとする。
 Claude・Codexの実行中turnには指示を加える。
 Antigravityでは実行中turnを型付きで中断し、直前の結果を保持して同じsessionの新しいturnを開始する。

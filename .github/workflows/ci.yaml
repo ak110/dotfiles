@@ -28,6 +28,7 @@ jobs:
       rust: ${{ steps.scope.outputs.rust }}
       browser: ${{ steps.scope.outputs.browser }}
       scope_reason: ${{ steps.scope.outputs.scope_reason }}
+      compare_base: ${{ steps.scope.outputs.compare_base }}
       statusline_release: ${{ steps.statusline-release.outputs.changed }}
       launcher_release: ${{ steps.launcher-release.outputs.needed }}
       pytest_impact: ${{ steps.scope.outputs.pytest_impact }}
@@ -477,9 +478,10 @@ jobs:
         id: pyfltr
         if: needs.common-ci-owner.outputs.owns == 'true'
         env:
-          CLAUDE_SETTINGS_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
-          # 予算の許容値の増額を、commit済みの候補でもPRの基点かpush前のOIDと比べて検出する。
-          DOTFILES_FILE_LINES_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
+          # 比較元はcommon-ci-ownerがPRの基点か取得できるpush前のOID、無ければorigin/developとのmerge-baseに決める。
+          CLAUDE_SETTINGS_BASE: ${{ needs.common-ci-owner.outputs.compare_base }}
+          # 予算の許容値の増額を、commit済みの候補でも同じ比較元と比べて検出する。
+          DOTFILES_FILE_LINES_BASE: ${{ needs.common-ci-owner.outputs.compare_base }}
           DOTFILES_FILE_LINES_ALL: "1"
         # テキストの要約は標準出力に保ち、注釈の入力をJSONLでファイルへ書く。
         run: pyfltr ci --disable=pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"
@@ -533,8 +535,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .testscope
-          key: pytest-root-impact-${{ runner.os }}-${{ runner.arch }}-3.15-${{ hashFiles('uv.lock') }}-${{ github.event.before }}
-          restore-keys: pytest-root-impact-${{ runner.os }}-${{ runner.arch }}-3.15-${{ hashFiles('uv.lock') }}-
+          key: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ hashFiles('uv.lock') }}-${{ github.event.before }}
+          restore-keys: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ hashFiles('uv.lock') }}-
       - uses: ./.github/actions/prepare-python-check
         with:
           native: 'true'
@@ -589,7 +591,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .testscope
-          key: pytest-root-impact-${{ runner.os }}-${{ runner.arch }}-3.15-${{ hashFiles('uv.lock') }}-${{ github.sha }}
+          key: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ hashFiles('uv.lock') }}-${{ github.sha }}
       - name: Prune uv cache for CI
         if: needs.common-ci-owner.outputs.owns == 'true'
         run: uv cache prune --ci
@@ -644,8 +646,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .testscope
-          key: pytest-toolkit-impact-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-${{ github.event.before }}
-          restore-keys: pytest-toolkit-impact-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-
+          key: pytest-toolkit-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-${{ github.event.before }}
+          restore-keys: pytest-toolkit-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-
       - uses: ./.github/actions/prepare-python-check
         with:
           native: 'true'
@@ -696,7 +698,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .testscope
-          key: pytest-toolkit-impact-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
+          key: pytest-toolkit-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
       - name: Prune uv cache for CI
         if: needs.common-ci-owner.outputs.owns == 'true'
         run: uv cache prune --ci

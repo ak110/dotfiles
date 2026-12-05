@@ -1,4 +1,5 @@
 import concurrent.futures
+import contextlib
 import datetime
 import pathlib
 import queue
@@ -54,15 +55,22 @@ def test_worker_pushes_locally_committed_changes_without_holding_git_lock_during
         operation = args[0]
         if operation in release and not release[operation].is_set():
             waiting.put(operation)
-            assert release[operation].wait(5)
+            release[operation].wait()
         return git_run(args, *positional, **kwargs)
 
     monkeypatch.setattr(background_sync.git, "run", delayed)
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         worker = pool.submit(background_sync.run, notes)
+
+        def reached() -> str:
+            while True:
+                with contextlib.suppress(queue.Empty):
+                    return waiting.get(timeout=0.01)
+                assert not worker.done(), f"同期が通信の前に終わった: {worker.result()}"
+
         try:
             for operation, add in (("fetch", during_fetch), ("push", during_push)):
-                assert waiting.get(timeout=5) == operation
+                assert reached() == operation
                 with sync.repo_lock(notes, timeout=0):
                     if add:
                         git(notes, "commit", "--allow-empty", "-m", f"local during {operation}")
@@ -72,7 +80,7 @@ def test_worker_pushes_locally_committed_changes_without_holding_git_lock_during
         finally:
             for event in release.values():
                 event.set()
-        assert worker.result(timeout=5) is True
+        assert worker.result() is True
 
     assert git(notes, "rev-parse", "HEAD") == git(remote, "rev-parse", "HEAD")
     assert background_sync.read_status(notes)["state"] == "synced"
@@ -240,6 +248,36 @@ def test_worker_retries_network_failure_without_blocking_local_save(tmp_path, mo
     assert waits == [5.0]
     assert background_sync.read_status(notes)["state"] == "synced"
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == git_repository.git_output(remote, "rev-parse", "HEAD")
+
+
+def test_worker_reads_back_remote_after_push_result_is_lost(tmp_path, monkeypatch):
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", origin=str(remote))
+    git_repository.commit_all(notes, "初期状態")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    (notes / "new.md").write_text("同期する内容", encoding="utf-8")
+    expected = git_repository.commit_all(notes, "送信待ち")
+    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
+    waits: list[float] = []
+    monkeypatch.setattr(background_sync, "time", types.SimpleNamespace(time=time.time, sleep=waits.append))
+    operations: list[str] = []
+    git_run = background_sync.git.run
+
+    def lose_first_push_result(args, *positional, **kwargs):
+        operations.append(args[0])
+        result = git_run(args, *positional, **kwargs)
+        if args[0] == "push" and operations.count("push") == 1:
+            raise subprocess.CalledProcessError(128, args, stderr=b"Connection reset by peer")
+        return result
+
+    monkeypatch.setattr(background_sync.git, "run", lose_first_push_result)
+    assert background_sync.run(notes, retry_transient=True) is True
+    assert waits == [5.0]
+    assert operations.count("push") == 1
+    assert "fetch" in operations[operations.index("push") + 1 :]
+    assert background_sync.read_status(notes)["state"] == "synced"
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == expected
+    assert git_repository.git_output(remote, "rev-parse", "HEAD") == expected
 
 
 @pytest.mark.parametrize(("age", "scheduled"), [(sync.PULL_MIN_INTERVAL_SECONDS + 1, True), (1.0, False)])

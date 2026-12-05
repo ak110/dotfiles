@@ -5,6 +5,8 @@
 
 import json
 import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ import pytest
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._common import mcp_environment, plugin_environment
 
+from pytools._internal import claude_plugin_references
 from pytools._internal import codex_plugin_manifests as subject
 from pytools._internal.codex_plugin_manifests_test_helpers import _CODEX_HOOK_PREFIX, _basics_plugin_data, _plugin_data
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
@@ -27,6 +30,11 @@ def test_worktree_and_install_catalogs_have_distinct_names(manifest_root: Path) 
     official = json.loads(installed_before)
     assert development["name"] == "ak110-dotfiles-development"
     assert official["name"] == "ak110-dotfiles"
+    release = subject.local_release(manifest_root)
+    assert release is not None
+    prefix = "./" + release.relative_to(subject.local_marketplace(manifest_root)).as_posix() + "/"
+    for item in official["plugins"]:
+        item["source"]["path"] = "./" + item["source"]["path"].removeprefix(prefix)
     assert development["plugins"] == official["plugins"]
     assert installed.read_bytes() == installed_before
     assert not subject.check_diagnostics(manifest_root)
@@ -36,7 +44,7 @@ def test_local_marketplace_uses_native_launcher(manifest_root: Path, monkeypatch
     launcher = manifest_root / "user bin" / "atk-launcher"
     monkeypatch.setattr(plugin_environment, "native_launcher", lambda: launcher)
     assert subject.sync(manifest_root, for_install=True)
-    local = subject.local_marketplace(manifest_root)
+    local = _release(manifest_root)
     claude = json.loads((local / subject.MCP_SOURCE).read_text(encoding="utf-8"))["mcpServers"]["agents_server"]
     assert claude["command"] == str(launcher)
     assert claude["args"] == ["${CLAUDE_PLUGIN_ROOT}", "agent_toolkit/agents_server_mcp.py"]
@@ -66,7 +74,7 @@ def test_local_develop_marketplace_uses_commit_count_without_modifying_release_m
     git("add", ".")
     git("commit", "-m", "初回")
     assert subject.sync(manifest_root, for_install=True)
-    local = subject.local_marketplace(manifest_root)
+    local = _release(manifest_root)
     for path in (subject.PLUGIN_SOURCE, subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json"):
         assert version(local / path) == "1.2.3.1"
     for path in (subject.BASICS_PLUGIN_SOURCE, subject.BASICS_PLUGIN_TARGET, subject.BASICS_AGENT_PLUGIN_TARGET):
@@ -86,39 +94,199 @@ def test_local_develop_marketplace_uses_commit_count_without_modifying_release_m
     git("add", str(changed))
     git("commit", "-m", "版数を変えずに更新")
     assert subject.sync(manifest_root, for_install=True)
+    local = _release(manifest_root)
     assert version(local / subject.PLUGIN_SOURCE) == "1.2.3.2"
     assert version(local / subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json") == "1.2.3.2"
     assert (local / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "新しい配布物"
 
     git("branch", "-m", "master")
     assert subject.sync(manifest_root, for_install=True)
+    local = _release(manifest_root)
     assert version(local / subject.PLUGIN_SOURCE) == "1.2.3"
     assert version(local / subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json") == "1.2.3"
 
 
-def test_local_marketplace_is_not_installed_when_snapshot_write_fails(
-    manifest_root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_failed_release_keeps_previous_release_published(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert subject.sync(manifest_root, for_install=True)
+    published = _release(manifest_root)
     marker = manifest_root / "agent-toolkit/marker.txt"
     marker.write_text("新しい配布物", encoding="utf-8")
-    atomic_write = subject.common.atomic_write_bytes
+    write_bytes = Path.write_bytes
 
-    def fail_snapshot_write(target: Path, content: bytes, *, mode: int, tag: str) -> bool:
-        if target.name == marker.name:
-            return False
-        return atomic_write(target, content, mode=mode, tag=tag)
+    def fail_marker(path: Path, data: bytes) -> int:
+        if path.name == marker.name:
+            raise OSError("書き込みに失敗")
+        return write_bytes(path, data)
 
     with monkeypatch.context() as context:
-        context.setattr(subject.common, "atomic_write_bytes", fail_snapshot_write)
+        context.setattr(Path, "write_bytes", fail_marker)
         with pytest.raises(OSError, match="書き込みに失敗"):
             subject.sync(manifest_root, for_install=True)
-    with pytest.raises(RuntimeError, match="配布物が未完成"):
-        subject.local_marketplace(manifest_root)
+    assert _release(manifest_root) == published
+    assert not (published / subject.CODEX_PLUGIN_ROOT_TARGET / marker.name).exists()
+    assert [path.name for path in published.parent.iterdir()] == [published.name]
 
     assert subject.sync(manifest_root, for_install=True)
-    local = subject.local_marketplace(manifest_root)
+    local = _release(manifest_root)
     assert (local / subject.CODEX_PLUGIN_ROOT_TARGET / marker.name).read_text(encoding="utf-8") == "新しい配布物"
+
+
+@pytest.mark.windows
+def test_published_release_is_never_rewritten(manifest_root: Path) -> None:
+    assert subject.sync(manifest_root, for_install=True)
+    first = _release(manifest_root)
+    before = _tree(first)
+    module = manifest_root / "agent-toolkit/agent_toolkit/new_module.py"
+    module.parent.mkdir(parents=True, exist_ok=True)
+    module.write_text("VALUE = 1\n", encoding="utf-8")
+    (manifest_root / "agent-toolkit/marker.txt").write_text("更新後\n", encoding="utf-8")
+
+    assert subject.sync(manifest_root, for_install=True)
+    second = _release(manifest_root)
+    assert second != first
+    assert _tree(first) == before
+    assert (second / "agent-toolkit/agent_toolkit/new_module.py").read_text(encoding="utf-8") == "VALUE = 1\n"
+    assert (second / subject.CODEX_PLUGIN_ROOT_TARGET / "agent_toolkit/new_module.py").is_file()
+    assert not subject.sync(manifest_root, for_install=True)
+
+    module.unlink()
+    (manifest_root / "agent-toolkit/marker.txt").unlink()
+    assert subject.sync(manifest_root, for_install=True)
+    assert _release(manifest_root) == first
+    assert _tree(first) == before
+
+
+def test_replaced_release_is_kept_while_claude_or_referencing_process_runs(
+    manifest_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    local = manifest_root / subject.LOCAL_MARKETPLACE
+    legacy = local / "agent-toolkit"
+    (legacy / "agent_toolkit").mkdir(parents=True)
+    (legacy / "agent_toolkit/hook.py").write_text("# 旧形式の配布物\n", encoding="utf-8")
+    retention = subject.LOCAL_RELEASE_RETENTION.total_seconds()
+    switched = time.time()
+    first = _publish_at(manifest_root, monkeypatch, switched)
+    (manifest_root / "agent-toolkit/marker.txt").write_text("更新後\n", encoding="utf-8")
+    second = _publish_at(manifest_root, monkeypatch, switched)
+    staging = second.parent / ".staging-interrupted"
+    staging.mkdir()
+
+    assert _publish_at(manifest_root, monkeypatch, switched + retention - 60) == second
+    assert first.is_dir() and legacy.is_dir()
+    assert not staging.exists()
+
+    expired = switched + retention + 60
+    claude = tmp_path / "bin/claude"
+    claude.parent.mkdir()
+    claude.symlink_to(sys.executable)
+    # 旧版で始まりMCPサーバーが止まった会話と、旧版のパスを起動引数に持つプロセスを置く。  pyfltr: allow-comment
+    session = _waiting_process([str(claude)])
+    user = _waiting_process([sys.executable, str(first / "agent-toolkit"), str(legacy)])
+    _scan_only(monkeypatch, {session.pid, user.pid})
+    try:
+        _publish_at(manifest_root, monkeypatch, expired)
+        assert first.is_dir() and legacy.is_dir()
+        _stop(user)
+        _publish_at(manifest_root, monkeypatch, expired)
+        assert first.is_dir() and legacy.is_dir()
+    finally:
+        _stop(user)
+        _stop(session)
+    unknown = claude_plugin_references.ReferencingProcess(1, "不明 (pid 1)", claude=True, values=(), complete=False)
+    with monkeypatch.context() as patch:
+        patch.setattr(claude_plugin_references, "scan", lambda: (unknown,))
+        _publish_at(manifest_root, monkeypatch, expired)
+    assert first.is_dir() and legacy.is_dir()
+
+    _publish_at(manifest_root, monkeypatch, expired)
+    assert not first.exists() and not legacy.exists()
+    assert [path.name for path in second.parent.iterdir() if not path.name.startswith(".")] == [second.name]
+    assert _release(manifest_root) == second
+
+
+def test_release_without_retirement_record_is_never_collected(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _scan_only(monkeypatch, set())
+    retention = subject.LOCAL_RELEASE_RETENTION.total_seconds()
+    started = time.time()
+    first = _publish_at(manifest_root, monkeypatch, started)
+    (manifest_root / "agent-toolkit/marker.txt").write_text("中断した更新\n", encoding="utf-8")
+    with monkeypatch.context() as patch:
+        patch.setattr(subject.common, "atomic_write_bytes", lambda *_args, **_kwargs: False)
+        with pytest.raises(OSError, match="marketplace"):
+            subject.sync(manifest_root, for_install=True)
+    assert _release(manifest_root) == first
+    (unpublished,) = (path for path in first.parent.iterdir() if path != first)
+
+    (manifest_root / "agent-toolkit/marker.txt").write_text("再開した更新\n", encoding="utf-8")
+    switched = started + retention + 120
+    third = _publish_at(manifest_root, monkeypatch, switched)
+    assert first.is_dir() and unpublished.is_dir()
+
+    assert _publish_at(manifest_root, monkeypatch, switched + retention + 60) == third
+    assert not first.exists() and unpublished.is_dir()
+
+
+def test_rolled_back_release_is_kept_after_interrupted_switches(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _scan_only(monkeypatch, set())
+    retention = subject.LOCAL_RELEASE_RETENTION.total_seconds()
+    started = time.time()
+    marker = manifest_root / "agent-toolkit/marker.txt"
+    first = _publish_at(manifest_root, monkeypatch, started)
+    marker.write_text("更新後\n", encoding="utf-8")
+    _publish_at(manifest_root, monkeypatch, started)
+
+    rolled_back = started + retention + 60
+    for content in (None, "次の更新\n"):
+        if content is None:
+            marker.unlink()
+        else:
+            marker.write_text(content, encoding="utf-8")
+        with monkeypatch.context() as patch:
+            patch.setattr(subject.time, "time", lambda: rolled_back)
+            patch.setattr(subject, "_record_retirement", _interrupt)
+            with pytest.raises(OSError, match="中断"):
+                subject.sync(manifest_root, for_install=True)
+        assert (_release(manifest_root) == first) == (content is None)
+
+    third = _publish_at(manifest_root, monkeypatch, rolled_back + 60)
+    assert third != first
+    assert first.is_dir()
+
+
+def _interrupt(*_args: object) -> None:
+    raise OSError("切り替えの直後に中断")
+
+
+def _waiting_process(command: list[str]) -> subprocess.Popen[bytes]:
+    return subprocess.Popen([*command[:1], "-c", "import sys; sys.stdin.read()", *command[1:]], stdin=subprocess.PIPE)  # noqa: S603
+
+
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    if process.stdin is not None and not process.stdin.closed:
+        process.stdin.close()
+    process.wait(timeout=30)
+
+
+def _scan_only(monkeypatch: pytest.MonkeyPatch, pids: set[int]) -> None:
+    # 試験を実行するホストの会話を除き、試験が起動したプロセスだけを走査結果に残す。  pyfltr: allow-comment
+    scan = claude_plugin_references.scan
+    monkeypatch.setattr(claude_plugin_references, "scan", lambda: tuple(item for item in scan() if item.pid in pids))
+
+
+def _publish_at(root: Path, monkeypatch: pytest.MonkeyPatch, moment: float) -> Path:
+    monkeypatch.setattr(subject.time, "time", lambda: moment)
+    subject.sync(root, for_install=True)
+    return _release(root)
+
+
+def _release(root: Path) -> Path:
+    release = subject.local_release(root)
+    assert release is not None
+    return release
+
+
+def _tree(root: Path) -> dict[str, bytes]:
+    return {path.relative_to(root).as_posix(): path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
 
 
 def test_basics_outputs_are_generated_without_claude_dependencies(manifest_root: Path) -> None:

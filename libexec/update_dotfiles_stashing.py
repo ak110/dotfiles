@@ -17,11 +17,11 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
     display_title = {
         "save": "未コミット変更の一時保存",
         "drop": "復元済みの一時保存データの回収",
-        "protect-old": "過去の退避データの整理",
+        "sweep": "過去の退避データの整理",
     }.get(arguments[0], "退避データの保護")
     update_dotfiles_runtime.current_stage_title = title
     update_dotfiles_runtime.last_stderr_tail = None
-    if arguments[0] != "protect-old":
+    if arguments[0] != "sweep":
         print(f"{display_title}を行っています。", flush=True)
     started_at = time.monotonic()
     update_dotfiles_runtime.logger.info("退避操作開始: %s", title)
@@ -57,9 +57,7 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
             except subprocess.TimeoutExpired:
                 stdout, stderr = "", ""
             outcome = (
-                "子孫プロセスを終了しました。"
-                if arguments[0] == "protect-old"
-                else "子孫プロセスを終了して更新を中止しました。"
+                "子孫プロセスを終了しました。" if arguments[0] == "sweep" else "子孫プロセスを終了して更新を中止しました。"
             )
             message = (
                 f"{display_title}が{update_dotfiles_runtime.WORKTREE_STASH_TIMEOUT_SEC}秒以内に完了しなかったため、"
@@ -161,12 +159,13 @@ def drop_restored_worktree(ref: str) -> bool:
     return True
 
 
-def protect_old_worktree_stashes() -> bool:
-    result = _run_worktree_stash("protect-old")
+def sweep_backups() -> bool:
+    result = _run_worktree_stash("sweep")
     if result is None:
         return False
-    if result.stdout.strip():
-        print(result.stdout.strip().splitlines()[-1], flush=True)
+    for line in result.stdout.splitlines():
+        if line.strip():
+            print(line, flush=True)
     return True
 
 

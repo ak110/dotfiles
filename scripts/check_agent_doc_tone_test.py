@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import pathlib
 import subprocess
-from collections.abc import Callable
+import sys
 
 import check_agent_doc_tone
 import pytest
@@ -70,7 +70,6 @@ def test_split_sentences_excludes_non_prose_blocks() -> None:
 )
 def test_report_counts_markdown_blocks_and_preserves_physical_positions(
     tmp_path: pathlib.Path,
-    host_environ: Callable[[], dict[str, str]],
     body: str,
     expected: list[str],
     lines: list[int],
@@ -78,11 +77,9 @@ def test_report_counts_markdown_blocks_and_preserves_physical_positions(
 ) -> None:
     """公開reportの文数と否定形終端にブロック末を含め、折返しの文末は物理行を指す。"""
     path = _write(tmp_path, body, name="AGENTS.md")
-    arguments = ["uv", "run", "--frozen", "python", str(pathlib.Path(check_agent_doc_tone.__file__)), "--report", str(path)]
+    arguments = [sys.executable, str(pathlib.Path(check_agent_doc_tone.__file__)), "--report", str(path)]
 
-    result = subprocess.run(
-        arguments, capture_output=True, text=True, encoding="utf-8", timeout=30, env=host_environ(), check=False
-    )
+    result = subprocess.run(arguments, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
 
     print(
         json.dumps(

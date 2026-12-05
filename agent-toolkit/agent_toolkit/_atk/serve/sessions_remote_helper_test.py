@@ -8,6 +8,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import threading
 import types
 import typing
 
@@ -229,9 +230,7 @@ def test_remote_helper_listing_links_recorded_delegation(tmp_path: pathlib.Path)
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("unknown", [False, True])
-async def test_local_and_remote_detail_use_same_family_cost(
-    tmp_path: pathlib.Path, host_environ: typing.Callable[[], dict[str, str]], unknown: bool
-) -> None:
+async def test_local_and_remote_detail_use_same_family_cost(tmp_path: pathlib.Path, unknown: bool) -> None:
     parent = tmp_path / ".claude/projects/proj/parent.jsonl"
     identity = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     records = [
@@ -304,7 +303,7 @@ async def test_local_and_remote_detail_use_same_family_cost(
             },
         ],
     )
-    environment = host_environ()
+    environment = dict(os.environ)
     environment.update(
         {
             "HOME": str(tmp_path),
@@ -440,10 +439,39 @@ def test_remote_helper_serve_mode_reuses_unchanged_records(tmp_path: pathlib.Pat
     assert opened == [record, record]
 
 
+def test_remote_helper_serve_mode_answers_agents_list_during_a_long_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+    helper_path = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
+    spec = importlib.util.spec_from_file_location("_atk_serve_sessions_remote_helper_under_test", helper_path)
+    assert spec is not None and spec.loader is not None
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    answered = threading.Event()
+
+    class Output(io.StringIO):
+        def write(self, text: str) -> int:
+            if '"id": 2' in text:
+                answered.set()
+            return super().write(text)
+
+    def slow_scan(*_args: object) -> dict[str, object]:
+        return {"entries": [], "agents_list_answered_during_scan": answered.wait(timeout=5)}
+
+    monkeypatch.setattr(helper, "_start_watch", lambda: (None, None))
+    monkeypatch.setattr(helper, "_list_payload", slow_scan)
+    monkeypatch.setattr(helper, "_agents_payload", lambda _op: {"roots": [], "records": {}})
+    monkeypatch.setattr(sys, "stdin", io.StringIO('{"id": 1, "op": "list"}\n{"id": 2, "op": "agents-list"}\n'))
+    output = Output()
+    monkeypatch.setattr(sys, "stdout", output)
+
+    assert helper._serve() == 0
+
+    responses = [json.loads(line) for line in output.getvalue().splitlines() if '"response"' in line]
+    assert [response["id"] for response in responses] == [2, 1]
+    assert responses[1]["agents_list_answered_during_scan"] is True
+
+
 @pytest.mark.asyncio
-async def test_remote_detail_session_name_follows_local_rules(
-    tmp_path: pathlib.Path, host_environ: typing.Callable[[], dict[str, str]]
-) -> None:
+async def test_remote_detail_session_name_follows_local_rules(tmp_path: pathlib.Path) -> None:
     """実際のremote helperのreadを経由し、リモートの記録にもローカルと同じ規則でセッション名を付ける。
 
     Claude Codeは記録本文の`custom-title`から、Codexはリモートホストの`session_index.jsonl`からヘルパーが返す
@@ -490,7 +518,7 @@ async def test_remote_detail_session_name_follows_local_rules(
             }
         ],
     )
-    environment = host_environ()
+    environment = dict(os.environ)
     environment.update({"HOME": str(remote_home), "USERPROFILE": str(remote_home), "CODEX_HOME": str(codex_home)})
     environment.pop("CLAUDE_CONFIG_DIR", None)
     context = _context(tmp_path, remote_hosts=["remote"], ssh_runner=_helper_runner(environment))
@@ -556,13 +584,21 @@ async def test_search_retries_only_timed_out_records_and_keeps_other_matches(tmp
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("rpc", [False, True])
-@pytest.mark.parametrize("status", [403, 404, 503])
-async def test_remote_detail_api_preserves_read_failure(tmp_path, monkeypatch, rpc, status):
+@pytest.mark.parametrize(
+    ("failure", "status", "kind"),
+    [
+        (PermissionError, 403, "permission"),
+        (FileNotFoundError, 404, "missing"),
+        (TimeoutError, 503, "timeout"),
+        (ConnectionError, 503, "transport"),
+        (ValueError, 500, "unknown"),
+    ],
+)
+async def test_remote_detail_api_preserves_read_failure(tmp_path, monkeypatch, caplog, rpc, failure, status, kind):
     helper = _load_remote_helper()
-    failure = {403: PermissionError, 404: FileNotFoundError, 503: TimeoutError}[status]
 
     def read(_path):
-        raise failure
+        raise failure("診断対照 token=synthetic-test-value")
 
     monkeypatch.setattr(helper, "_read_payload", read)
 
@@ -585,10 +621,42 @@ async def test_remote_detail_api_preserves_read_failure(tmp_path, monkeypatch, r
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     shell_routes.register_session_routes(app, context, typing.cast(typing.Any, None))
+    client = app.test_client()
+    for _ in range(2):
+        response = await client.get(
+            "/api/sessions/detail", query_string={"host": "peer", "engine": "claude", "path": "/records/run.jsonl"}
+        )
+        assert response.status_code == status
+        assert response.headers["X-Atk-Read-Failure"] == kind
+        assert "診断対照" not in await response.get_data(as_text=True)
+    if status == 500:
+        assert caplog.text.count("ValueError: 診断対照") == 1
+        assert "[REDACTED]" in caplog.text
+    assert "synthetic-test-value" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rpc", [False, True])
+async def test_legacy_untyped_403_is_not_claimed_to_be_a_permission_failure(tmp_path, rpc):
+    async def request(_op, _args):
+        return {"read_failure": 403}
+
+    async def runner(_host, _op, _args):
+        return json.dumps({"read_failure": 403})
+
+    context = _context(tmp_path, remote_hosts=["peer"], ssh_runner=runner)
+    if rpc:
+        context.state.clients["peer"] = typing.cast(
+            typing.Any, types.SimpleNamespace(is_connected=lambda: True, request=request)
+        )
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    shell_routes.register_session_routes(app, context, typing.cast(typing.Any, None))
     response = await app.test_client().get(
         "/api/sessions/detail", query_string={"host": "peer", "engine": "claude", "path": "/records/run.jsonl"}
     )
-    assert response.status_code == status
+    assert response.status_code == 500
+    assert response.headers["X-Atk-Read-Failure"] == "unknown"
 
 
 @pytest.mark.asyncio

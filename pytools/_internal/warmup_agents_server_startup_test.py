@@ -606,3 +606,45 @@ def test_service_outlives_killing_job_of_its_launcher(tmp_path: pathlib.Path, se
         assert service_transport.process_alive(current["process"])
     finally:
         _stop_services(registry.directory)
+
+
+@pytest.mark.windows
+@pytest.mark.timeout(240)
+@pytest.mark.cpu_limit(8.0, reason="4配布物の実管理サービスを起動し、隔離領域の3件を同時に確認する。")
+def test_isolated_distributions_are_checked_together_without_stopping_each_other(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str]
+) -> None:
+    """隔離領域の確認を同時に進めても、先に終わった確認が他の管理サービスを止めない。  pyfltr: allow-comment
+
+    2026-11-18、WindowsのMCP SDKのJobに入った管理サービスが、並列に進めた別の確認の終了とともに止まった。
+    現在は配布先ごとの隔離領域で、確認用の接続より先にJobの外で管理サービスを起動する。
+    """
+    monkeypatch.setattr(_warmup, "_STARTUP_TIMEOUT", 120.0)
+    ignore = shutil.ignore_patterns(".venv", "__pycache__", "node_modules", "*_test.py")
+    roots = []
+    for name, version in (("claude", "2.340.1"), ("codex", "2.340.1"), ("agy", "2.340.0"), ("checkout", "2.340.0")):
+        root = tmp_path / name / "agent-toolkit"
+        shutil.copytree(_PLUGIN_ROOT, root, ignore=ignore)
+        shutil.copytree(_PLUGIN_ROOT.with_name("agent-basics"), root.with_name("agent-basics"), ignore=ignore)
+        manifest = root / ".claude-plugin" / "plugin.json"
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["version"] = version
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        roots.append(root)
+    directory = service_transport.namespace(CallerContext(service_environment, tmp_path))
+    scopes = [
+        service_distribution.scoped_namespace(
+            directory, service_distribution.DISTRIBUTION_SCOPE_PREFIX + os.path.normcase(str(root))
+        )
+        for root in roots[1:]
+    ]
+    try:
+        outcomes = asyncio.run(_warmup._check_targets([_launch_command(root) for root in roots]))
+        for outcome in outcomes:
+            assert isinstance(outcome, tuple) and outcome[1] is not None and outcome[1].ok, outcome
+        current = GenerationRegistry(directory).current()
+        assert current is not None and service_transport.process_alive(current["process"])
+        assert service_distribution.source_root(pathlib.Path(current["root"])) == roots[0].resolve()
+    finally:
+        for namespace in (directory, *scopes):
+            _stop_services(namespace)

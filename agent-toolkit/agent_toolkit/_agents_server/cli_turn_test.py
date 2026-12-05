@@ -4,7 +4,6 @@ import os
 import pathlib
 import sys
 from asyncio.subprocess import Process
-from collections.abc import Callable
 from textwrap import indent
 
 import psutil
@@ -112,7 +111,6 @@ async def test_close_reclaims_descendants_when_kill_wait_stalls(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     manager_type: type[CliTurnManager],
-    host_environ: Callable[[], dict[str, str]],
 ) -> None:
     script = tmp_path / "runtime.py"
     startup = (
@@ -138,7 +136,7 @@ async def test_close_reclaims_descendants_when_kill_wait_stalls(
     )
     monkeypatch.setattr(manager_type, "system_prompt", staticmethod(lambda _kind: "停止試験"))
     monkeypatch.setattr(cli_turn, "_STOP_TIMEOUT", 0.05)
-    monkeypatch.setattr(cli_turn, "_child_env", lambda _owner: host_environ())
+    monkeypatch.setattr(cli_turn, "_child_env", lambda _owner: dict(os.environ))
     targets: list[psutil.Process] = []
     async with manager_type(condition=asyncio.Condition(), log_directory=tmp_path / "logs") as manager:
         try:
@@ -176,7 +174,7 @@ async def test_close_reclaims_descendants_when_kill_wait_stalls(
 @pytest.mark.windows
 @pytest.mark.asyncio
 async def test_close_reclaims_descendant_started_after_first_listing(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host_environ: Callable[[], dict[str, str]]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime = tmp_path / "runtime.py"
     runtime.write_text(
@@ -187,7 +185,7 @@ async def test_close_reclaims_descendant_started_after_first_listing(
     command = late_descendant.cli_command(tmp_path, str(runtime))
     monkeypatch.setattr(opencode.OpenCodeManager, "build_command", staticmethod(lambda *_args: command))
     monkeypatch.setattr(opencode.OpenCodeManager, "system_prompt", staticmethod(lambda _kind: "停止試験"))
-    monkeypatch.setattr(cli_turn, "_child_env", lambda _owner: host_environ())
+    monkeypatch.setattr(cli_turn, "_child_env", lambda _owner: dict(os.environ))
     async with opencode.OpenCodeManager(condition=asyncio.Condition(), log_directory=tmp_path / "logs") as manager:
         await manager.start("停止試験", str(tmp_path), "test-model", "low")
         await asyncio.to_thread(late_descendant.wait_spawner, tmp_path)

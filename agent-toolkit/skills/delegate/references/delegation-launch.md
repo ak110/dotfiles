@@ -1,152 +1,76 @@
 # 委譲の起動
 
-委譲元が手段と`mode`を選び、起動の準備から`start`の発行までを行う手順である。
-必要な入力と前提を起動の前にそろえ、委譲先が目的・権限・完了の条件を誤らずに着手できるようにする。
-要否と委譲単位はdelegateスキルの「要否判定」「委譲単位の確定」で先に決める。
+委譲元が手段と`mode`を選び、委譲先が他から得られない入力を確かめてそろえて`start`を発行し、委譲先が目的・権限・完了の条件を誤らずに着手できるようにする。
 
 ## 実行手段
 
-`start`のうち、`mode`が`delegate`の起動と、`mode`を宣言しないか`delegate`を宣言した役割文書の`task`を通常起動と呼ぶ。
-`mode`が`explore`・`shell`・`write`の起動と、それらを宣言した役割文書の`task`を軽量起動と呼ぶ。
-軽量起動にはプロジェクトの規範が自動で届かないため、作業に必要な指示は依頼文で渡す。
-`handoff_from`で前任から後任を起こす引き継ぎ起動は、前任の起動の区分を継ぐ。
+標準は`agents_server`の`start`で起動し、`atk agents wait`で終了を観測する。
+役割文書がある作業は`task`、それ以外は`start`の`mode`の説明から作業に合う`mode`を選ぶ。
+軽量起動（`explore`・`shell`・`write`とそれらを宣言した役割の`task`）にはプロジェクトの規範が届かないため、要る指示は依頼文で渡す。
 
-1. 委譲は`agents_server`を標準とし、`atk agents wait`で終了を観測する。
-2. `mode`は作業の形で選ぶ。
-   - 役割文書がある作業は`task`で渡し、手順、権限、検証、返却の形式は役割文書に任せる。
-   - 対話・要求の組み直し、複数対象の網羅や長い記録の分類、成果ファイルの作成や全公開操作と呼び出し元の対応表の検収を伴う調査は`delegate`にする。
-     自由本文と作業全体の記録の絶対パスを渡せば`mode`は省ける。
-   - 割り当て済みの範囲の実装・修正は`start(mode=delegate, model_type=execute)`で渡せる。
-     委譲元が作業範囲、書き込み所有権、完成判定を定め、通常の作業契約を使って検収する。
-     レーンと役割の契約が必要な場合は所定の`exec`を使う。
-   - 単一対象の結論と所在を返す調査は`explore`、終了状態と要約で成り立つコマンド実行は`shell`にする。
-   - 画像・画面の品質レビューにも担当に応じて`review`または`review_fast`を使い、候補列を独自に組まない。
-3. 次の場合に限り、Claude Codeの`Agent`ツールとCodexの`spawn_agent`を使う。
-   - `agents_server`のMCPツールを呼べない場合。
-     切り替えた工程、本来の設定値（engine、モデル、effort）、理由を報告に書く。
-   - `agents_server`の各modeに同等の手段が無い専用のagent定義（プロジェクト固有の定義など）を使う場合。
-     同等かは各modeが公開する機能で、工程の候補となる実行エンジンごとに判定し、対応する`mode`で起動して同等の結果を得られなかった場合も含める。
-     Claude Codeの組み込みの`web-fetch`はhookが遮断しない。
-     直接の`WebFetch`を持たない会話でWebページを読む標準の手段のため、取得にはそのまま使う。
-   - ユーザーが明示した場合。
-   - 本書「会話を引き継ぐ委譲」でforkを選ぶ場合。
-   組み込みの委譲の依頼文には、委譲先向けの共通規範`agent-toolkit:delegate/references/subagent.md`と役割文書の絶対パスを書く。
-4. 役割文書を指定する委譲は、委譲元の会話を引き継がない形で起動する。
-   Codexで`agents_server`を使えず組み込みの委譲で代える時は、`spawn_agent`に`fork_turns: "none"`を明示する。
-5. 起動時の可用性の障害による候補の切り替えはサーバーに任せる。
-   実行中の担当は、経過時間や無応答の長さだけを理由に置き換えず、終了まで観測を続ける。
-6. 通常の委譲が使えず認可の範囲でCodex CLIを直接使う場合は、`agent-toolkit:delegate/references/delegation-start-recovery.md`の非対話の直接起動に従う。
+- Claude Codeの`Agent`ツールとCodexの`spawn_agent`を使うのは、次の時に限る。
+  `agents_server`のMCPツールを呼べない時（切り替えた工程、本来のengine・モデル・effort、理由を報告する）、どの`mode`でも候補のエンジンで同等の結果を得られない専用のagent定義を使う時、ユーザーの明示がある時、本書「会話を引き継ぐ委譲」でforkを選んだ時である。
+  依頼文には`agent-toolkit:delegate/references/subagent.md`と役割文書の絶対パスを書き、役割文書を指定する時は会話を引き継がない形（Codexでは`fork_turns: "none"`）で起動する。
+- Claude Codeの組み込みの`web-fetch`は、直接の`WebFetch`を持たない会話でWebページを読む標準の手段とする。
+- 起動時の候補の切り替えはサーバーに任せ、実行中の担当を経過時間や無応答の長さだけで置き換えない。
+- 認可の範囲でCodex CLIを直接使う時は`agent-toolkit:delegate/references/delegation-recovery.md`の非対話の直接起動に従う。
 
 ### 会話を引き継ぐ委譲
 
-独立コンテキストレビューでは、委譲元の会話を引き継がず、原要求と成果物を渡す。
-それ以外でforkを選ぶ前に、`agent-toolkit:delegate/references/delegation-start-recovery.md`の「会話を引き継ぐ起動」の適用条件を全て満たすか確かめる。
+独立コンテキストレビューは会話を引き継がず、原要求と成果物を渡す。
+それ以外で`agents_server`の代わりにforkを選ぶ前に、`agent-toolkit:delegate/references/delegation-recovery.md`「会話を引き継ぐ起動」の適用条件を全て満たすか確かめる。
 
 ## 送信
 
-起動の準備から`start`の発行までを上から実行する。
+`start`の前に、対象、読み書きの権限、完了の条件、返却で受け取る観測値を確定し、未回答の確認や未反映の指摘を先に解く。
+入力の実在と、比較の基準・PATH上のコマンド・plugin配下の資源のバージョンが前提と一致することを確かめ（役割の起動ではサーバーが確かめる）、解けなければ起動を見送って不足と観測値を報告する。
 
-1. 対象、読み取り・書き込みの権限、完了の条件、返却で受け取る観測値を確定する。
-   委譲する方針に未回答の確認か未反映の指摘が残っていれば、先に解く。
-2. 自由本文の`delegate`を起動する前に、セッションのmanaged-temp直下に現行の`work-contract.md`が無ければ、work-contractの手順で作業全体の目的・完遂事項・守る制約を先に記録する。
-   委譲先も作業が長引いた時や圧縮の後に目的を見失わないためである。
-   その絶対パスを`start`の`whole_contract_path`へ渡す。
-   役割の`task`では、起動契約の入力の区間（`<!-- input-contract:... -->`）が案内する準備に従う。
-   軽量起動にはこの準備は不要である。
-3. 依頼文が指す入力を確かめる。
-   - パスは全て絶対パスで書き、既存の入力ファイルと、委譲先が自分で解決するplugin配下の資源が実在することを確かめる。
-   - 読ませるファイルには行数か取得範囲を添える（努力目標。初回の読み込みが出力の上限で途中までになると取り直しの往復が起きるため）。
-   - コマンドの出力を読ませる時は、全量をmanaged-tempへ保存して絶対パスで渡す。
-   - 比較の基準、PATH上のコマンド、plugin配下の資源のバージョンが、委譲元の前提と一致することを確かめる。
-   - 起動から使用までに別の主体が変えうる値（統合先の先端OID、rebaseの起点など）は、取得の手段と時点を添え、使う直前の取り直しを指示する。
-   - フォアグラウンドで孫の終了を見る委譲先には、孫の起動手段と、その終了を見る公開の待機機能（`atk agents wait`、Codexの`wait_agent`）を組で渡す。
-   役割の起動では、必須入力と資源の実在とバージョンをサーバーが確かめるので、この確認と行数の添付を省いてよい。
-   不足か不一致を解けない時は起動を見送り、不足の項目、無かったパス、不一致の対象と観測値を報告する。
-4. 本書「実行手段」で手段と`mode`を、工程別モデル設定で工程を決め、役割起動では`model_type`を省く。
-   `write`の使用条件は工程別モデル設定の手順3に従う。
-   設定済み候補の試行と設定外の上書きは、工程別モデル設定で区別する。
-5. 書き込みを伴う時は、delegateスキルの「作業ツリーの保護」で書き込み先と主体を確定する。
-6. 依頼文を`agent-toolkit:delegate/references/delegation-prompt.md`の「委譲プロンプトの構成」で組み、入れる要素を同書「入力の適格性と追送」で選ぶ。
-   役割文書を持つ委譲は本書「`<役割名>.parent.md`を持つ委譲の起動」に従う。
-7. 引数、省略時の値、応答の項目を、起動の直前にMCPツールのスキーマで確かめ、`start`を1回発行する。
-   Claude Codeでは`agent-toolkit:host-claude-code`「ツールの入出力」の、hookが入力を書き換える呼び出しの扱いに従う。
-   Codexで新規起動する場合は、ここで決めた引数をhost-codexの非同期受付（`start_submit`と`start_status`）へ渡す。
-   返った`session_id`と`handoff_record_path`を保持し、待機と回収へ進む。
+- 依頼文は`agent-toolkit:delegate/references/delegation-prompt.md`、工程は`agent-toolkit:delegate/references/model-settings.md`「工程別モデル設定」で決める。
+  書き込みの主体はdelegateスキルの「作業ツリーの保護」で決める。
+- 自由本文の`delegate`には、セッションのmanaged-temp直下の現行の`work-contract.md`（無ければwork-contractの手順で先に記録する）を`whole_contract_path`で渡す。
+- パスは絶対パスで書き、コマンドの出力は全量をmanaged-tempへ保存して渡す。
+  別の主体が変えうる値（統合先の先端OID、rebaseの起点など）は取得の手段と時点を添え、使う直前に取り直させる。
+  孫の終了をフォアグラウンドで見る委譲先には、孫の起動手段と公開の待機機能（`atk agents wait`、Codexの`wait_agent`）を組で渡す。
+- 配布前から従うルールのうち担当に適用する項目を届ける。
+  作業全体の記録が自動で届かない委譲（軽量起動、ホスト組み込み）では該当項目だけを依頼文に入れ、役割の起動では未宣言の入力名を足さず、稼働中の担当へは再読通知か変わった項目が分かる追送で届ける。
 
-起動手段にかかわらず、配布前から従うルールのうち担当に適用する項目を依頼文の入力の要素として届ける。
-軽量起動（同じmodeの役割を含む）やホスト組み込みなど、作業全体の記録が自動で届かない委譲は、該当する項目だけを起動依頼に入れる。
-役割の起動では既存の依頼用入力に添え、未宣言の入力名を追加しない。
-稼働中の担当に関係する追加・更新・解除は、既存の再読通知か、原本と変わった項目が分かる追送で届ける。
+引数はMCPツールのスキーマで確かめて`start`を1回発行する。
+Claude Codeでは`agent-toolkit:host-claude-code`「ツールの入出力」のhookが入力を書き換える呼び出しの扱い、Codexの新規起動はhost-codexの`start_submit`と`start_status`に従う。
 
 ### `<役割名>.parent.md`を持つ委譲の起動
 
-呼び出し元の起動契約（共有の`<役割名>.parent.md`か、呼び出し元の手順書へ統合された契約）で手順が決まった委譲は、次の手順で起動する。
-
-1. 起動契約を読み、前提の条件、入力値の決め方、受領と検収の要件に従う。
-   入力と担当の手順書の扱いは、起動契約の入力一覧にある注記に従う。
-   入力名・条件付き必須・説明の所在は、相手の`<役割名>.subagent.md`を開かずに得る。
-   要求JSON`{"kind": "inputs", "subagent_md_path": "<役割名>"}`を`atk run-script delegation-prompt -- --input <要求JSONの絶対パス>`へ渡す。
-2. `start`へ、起動契約が定める絶対パスを`cwd`、役割名（例: `add-wi`）を`subagent_md_path`、名前付きの入力を`extra_params`として渡す。
-   `mode`は指定せず、`model_type`は起動契約に値の決め方がある時だけ指定する。
-   作業全体の記録の絶対パスは、起動契約の入力の区間が案内する時だけ`whole_contract_path`へ渡す。
-3. `extra_params`の値へ、依頼文の構成と同じ値の制限、`未検証`の明記、`forwarded-user-input`の標識、絶対パスを適用する。
-   入力名は起動契約の名前のまま使い、宣言の無い入力名は加えない。
-4. 確定した引数で`start`を1回呼ぶ。
-   Codexなら本書「送信」と同じく非同期受付へ渡す。
-   拒否された時は、診断が示す項目と指示に従って再発行する。
-5. 返った`session_id`を`atk agents wait`で観測する。
+呼び出し元の起動契約（共有の`<役割名>.parent.md`か、呼び出し元の手順書へ統合された契約）がある委譲は、前提、入力値の決め方、受領と検収をその契約に従う。
+入力名と説明は相手の`<役割名>.subagent.md`を開かずに得る。
+要求JSON`{"kind": "inputs", "subagent_md_path": "<役割名>"}`を`atk run-script delegation-prompt -- --input <要求JSONの絶対パス>`へ渡す。
+`start`には契約が定める`cwd`、役割名の`subagent_md_path`、名前付きの入力の`extra_params`を渡し、`mode`は渡さず、`model_type`と`whole_contract_path`は契約が案内する時だけ渡す。
+`extra_params`の値にも依頼文と同じ扱い（`未検証`の明記、`forwarded-user-input`の標識、絶対パス）を適用し、宣言の無い入力名は加えない。
 
 ### 軽量の起動
 
-自己完結した1回の入力と返却で終わる作業に`explore`・`shell`・`write`を使う。
-
-1. 全体の点検の分担は、コンテキスト消費が大きい調査の切り出しの手順で決める。
-2. 入力は命令1文と必要な値（元の要求、対象、完了の条件、返却の形式、基準の記録）に限り、軽量起動に届かないプロジェクト固有の指示と出力の保持は依頼文で渡す。
-3. 各modeの入力は、公開の`start`の説明とスキーマで確かめ、`cwd`へ作業ディレクトリの絶対パスを渡す。
-   `explore`と`write`は`prompt`を、`shell`は`command`と`summary_policy`を使い、スキルの手順を要する作業は`task`か`delegate`へ回す。
-   配布前から従うルールのうちshellの要約に関わるものは`summary_policy`に入れ、実行に関わる条件は適合するコマンドを渡した上で同じ欄に明示する。
-   対象の日本語文面の書き直しは、本書「日本語の文面の書き直し」に従い、設定済みの`write`を使う。
-4. `explore`は読み取り専用とする。
-   後続に結果を渡す時は、`atk agents wait`が保存した`agent_message_path`と、判断・引用・検証に使う一次資料の絶対パスを分けて渡す。
-5. `shell`と`write`の書き込み先を、生成物も含めて他の担当と重ならない範囲に限り、同じ担当の交代は先行の終了後に行う。
-6. `session_id`を保持し、終了状態と結果本文を回収する。
-7. 終了後に差分、実行結果、診断を確かめ、返却の形式と、対象・権限・完了の条件との整合を検収する。
-   不足は受領の手順で差し戻し、後続が参照する`agent_message_path`は参照を終えるまで残す。
+自己完結した1回の入力と返却で終わる作業に使い、スキルの手順を要する作業は`task`か`delegate`へ回す。
+届かないプロジェクト固有の指示と出力の保持の指定は依頼文（`shell`では`summary_policy`）に入れる。
+`shell`と`write`の書き込み先は生成物も含めて他の担当と重ねず、`explore`の結果は`agent_message_path`（参照を終えるまで残す）と一次資料の絶対パスを分けて後続へ渡す。
 
 ### 日本語の文面の書き直し
 
-対象と対象外は`agent-toolkit:delegate/references/model-settings.md`「工程別モデル設定」の手順3で決める。
-この手順は起草した担当が行い、書き直しだけを委ねる。
+起草した担当が事実を含む下書きを書き、`write`の担当に書き直しだけを委ねて、意味を保ったまま読みやすい文面を得る。
+対象は`agent-toolkit:delegate/references/model-settings.md`「工程別モデル設定」の手順3で決める。
 
-1. 事実を含む下書きと、想定読者、求める判断や行動、根拠付きの必須事項、書かないことの短いメモを用意する。
-2. `start(mode=write)`で書き直しを頼む。
-   `model_type`を省き、設定済みの`write_model`を使う。
-   `cwd`には、出力を置く作業ツリー外の既存の一時ディレクトリの絶対パスを渡す。
-   下書き、メモ、`cwd`内の別の出力ファイル1つと、適用する文章規範の絶対パスを渡す。
-   dotfilesの`japanese-tech-writing`が導入されていれば、`~/.gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md`を絶対パスに展開して渡す。
-   無ければ、その環境の`agent-basics:writing-standards/references/writing.md`と`agent-basics:writing-standards/references/tone-examples.md`の実在する絶対パスを渡す。
-   起動するエンジンにかかわらず、担当には先に規範を読み、事実を足さず、主張、数値、識別子、コマンド、条件、確度、逐語引用、リンク、コードを保ち、出力先だけに書くよう依頼する。
-3. 下書きと返った文面を比べ、主張、理由、根拠、対象、条件、例外、数値、識別子と確度を確かめる。
-   比べ方は`agent-basics:review-standards/references/review-only-criteria.md`「読解と意味の保持」と`agent-basics:writing-standards/references/writing.md`「原文の保持」に従う。
-   意味が変わった箇所は起草した担当が戻す。
-4. 今までの文章チェックと独立コンテキストレビューへ進む。
-   外部への文面は`agent-toolkit:review-external-writes`、エンドユーザー向けの文書は実行レビューで扱う。
-   投稿に必要な認可は別に確かめる。
-5. 設定したどの候補も使えない場合や、返った文面を手順3に適合させられない場合は、下書きを使って手順4へ進む。
-   書き直しを省いた事実と理由は報告に残す。
+1. 下書きと、想定読者・求める判断や行動・根拠付きの必須事項・書かないことのメモを用意する。
+   `model_type`を省いた`start(mode=write)`へ、`cwd`（作業ツリー外の既存の一時ディレクトリ）、下書き、メモ、`cwd`内の出力ファイル1つ、文章規範の絶対パスを渡す。
+   文章規範は`~/.gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md`とする。
+   無ければ`agent-basics:writing-standards/references/writing.md`と`agent-basics:writing-standards/references/tone-examples.md`とする。
+   規範を先に読み、事実を足さず、主張・数値・識別子・コマンド・条件・確度・逐語引用・リンク・コードを保ち、出力先だけに書くよう頼む。
+2. 返った文面を下書きと`agent-basics:review-standards/references/review-only-criteria.md`「読解と意味の保持」で比べ、意味が変わった箇所は起草した担当が戻す。
+3. 文章チェックと独立コンテキストレビュー（外部への文面は`agent-toolkit:review-external-writes`、エンドユーザー向けの文書は実行レビュー）へ進み、投稿の認可は別に確かめる。
+4. 候補が使えない時や手順2に適合させられない時は、下書きで手順3へ進み、省いた理由を報告に残す。
 
 ## 実機の観測だけを目的とする起動
 
-応答の内容を使わず、実機の確認、対照実験、識別子の観測だけのためにエージェントCLIか`agents_server`の委譲を起動する時の指定である。
-観測にも作業に合う工程設定を使い、観測のために候補やeffortを変更しない。
-共有状態の隔離は`agent-basics:writing-standards/references/investigation.md`「エージェントCLIを検証で起動する時の隔離」に従う。
+実機の確認・対照実験・識別子の観測だけのために起動する時も作業に合う工程設定を使い、共有状態は`agent-basics:writing-standards/references/investigation.md`「エージェントCLIを検証で起動する時の隔離」に従って隔離する。
 
-- `agents_server`: `task`は役割の工程を使い、それ以外では該当する工程名を渡す。
-  検証の対象が`delegate`か`task`の起動そのものでない限り、`mode`は`explore`か`shell`にする。
-- Claude CodeのCLI: 工程設定のClaude候補に合わせて`--model`と`--effort`を指定し、`--no-session-persistence --setting-sources ""`を付ける。
-  加えて`--tools "" --strict-mcp-config --disable-slash-commands --system-prompt <文>`を指定する。
-  プロンプトは`--`の後ろに置く（`--tools ""`が後続の位置引数を値として取るため）。
-  `--bare`はOAuthの認証を読まないので使わない。
-- CodexのCLI: 工程設定のCodex候補に合わせてモデルとeffortを指定し、`--ignore-user-config --ignore-rules`を付ける。
-  記録が不要なら`--ephemeral`も加える。
-  `codex exec`はChatGPTの認証で系列名`luna`を拒否するため、`luna`系列の最新の完全なIDを指定する。
+- `agents_server`: 起動そのものの検証でない限り`explore`か`shell`にする。
+- Claude CodeのCLI: `--no-session-persistence --setting-sources "" --tools "" --strict-mcp-config --disable-slash-commands --system-prompt <文>`を付ける。
+  プロンプトは`--`の後ろに置く（`--tools ""`が後続を値として取る）。
+  `--bare`はOAuthの認証を読まない。
+- CodexのCLI: `--ignore-user-config --ignore-rules`（記録が不要なら`--ephemeral`も）を付け、`codex exec`はChatGPTの認証で系列名`luna`を拒否するので完全なIDを指定する。

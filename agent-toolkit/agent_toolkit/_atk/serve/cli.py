@@ -186,12 +186,16 @@ def show_versions(
     elif not args.skip_serve:
         config = _atk_serve_config.resolve_config(host=args.host, port=args.port)
         serve_address = (config.host, config.port)
-    version = agents_version()[1] if not args.skip_agents_server and agents_version else None
+    agents = (not args.skip_agents_server, None)
+    if not args.skip_agents_server and agents_version:
+        agents = agents_version()
+        if not agents[0]:
+            print("agents_server: 未起動（MCP接続を持つ会話が無い間は常駐しない）のため照合の対象外")
     return versions.show_versions(
         repo,
         published=args.published,
         published_branch=args.published_branch,
         serve_address=serve_address,
-        agents=(not args.skip_agents_server, version),
+        agents=agents,
         isolated_agents=isolated_agents_version() if not args.skip_agents_server and isolated_agents_version else None,
     )

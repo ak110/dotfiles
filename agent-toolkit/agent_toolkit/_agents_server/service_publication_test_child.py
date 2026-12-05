@@ -81,6 +81,12 @@ async def main():
             await serving
         await asyncio.sleep(0.01)
     coordinator = managers.before_controls.__self__
+    # 実際の世代は公開後の接続だけで会話を持つ。別の世代が公開中に会話を作ると、状態の射影がその世代へ転送され、
+    # その世代が状態ファイルの書込主体として残る。
+    while (current := coordinator.registry.current()) is not None and current["generation"] != generation:
+        if serving.done():
+            await serving
+        await asyncio.sleep(0.01)
     if mode == "move_refused":
         async def owned_call(*_args):
             return {"move_required": True}

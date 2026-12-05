@@ -73,12 +73,20 @@ def classify(
     includes: Callable[[str, str], bool],
     first_parent_packages: frozenset[str] = frozenset(),
     development: Mapping[str, str] | None = None,
+    incomplete: bool = False,
 ) -> Result:
     """`development`は開発バージョンの文字列から、そのバージョンの生成元のコミットへの対応である。
 
-    開発バージョンは公開タグの列に無いため、対応commitを祖先に持つかで稼働を判定する。pyfltr: allow-comment
+    開発バージョンは公開タグの列に無いため、対応commitを祖先に持つかで稼働を判定する。
+    `incomplete`は読めなかった記録があることを表し、記録に基づく否定の結果を記録不明に変える。pyfltr: allow-comment
     """
     built = development or {}
+
+    def unconfirmed(state: State, reason: str, *evidence: tuple) -> Result:
+        if incomplete:
+            return Result(name, "記録不明", f"記録の欠測で否定できない: {reason}", *evidence)
+        return Result(name, state, reason, *evidence)
+
     if adopted is None:
         return Result(name, "記録不明", "処理日時不明")
     affected = tuple(changes)
@@ -112,11 +120,10 @@ def classify(
         )
         if not current:
             if not retains_period:
-                return Result(name, "記録不明", "期間外の記録", tuple(published))
+                return unconfirmed("記録不明", "期間外の記録", tuple(published))
             if not seen:
-                return Result(name, "記録不明", f"実行時のバージョンが不明: {change.package}", tuple(published))
-            return Result(
-                name,
+                return unconfirmed("記録不明", f"実行時のバージョンが不明: {change.package}", tuple(published))
+            return unconfirmed(
                 "配布未確認",
                 f"対応commitを含む公開バージョンまたは開発commitでの稼働を確認できない: {change.package}",
                 tuple(published),
@@ -129,5 +136,5 @@ def classify(
     if candidates and len(candidates) == len(published):
         return Result(name, "観測可能", "稼働中の適用候補あり", tuple(published), tuple(running), tuple(candidates))
     if not retains_period:
-        return Result(name, "記録不明", "期間外の記録", tuple(published), tuple(running))
-    return Result(name, "適用機会待ち", "稼働中の適用候補なし", tuple(published), tuple(running))
+        return unconfirmed("記録不明", "期間外の記録", tuple(published), tuple(running))
+    return unconfirmed("適用機会待ち", "稼働中の適用候補なし", tuple(published), tuple(running))

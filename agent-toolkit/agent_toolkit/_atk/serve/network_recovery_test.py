@@ -3,14 +3,66 @@ import json
 import re
 import subprocess
 import types
+import typing
 
 import pytest
+import quart
 
-from agent_toolkit._atk.serve import remote, sessions_models, sessions_remote, settings_routes
+from agent_toolkit._atk.serve import agent_routes, remote, sessions_models, sessions_remote, settings_routes, shell_routes
 from agent_toolkit._atk.serve.plans import remote as plans_remote
+from agent_toolkit._atk.serve.plans import views as plans_views
 from agent_toolkit._common import network_retry
 
 
+@pytest.mark.parametrize(
+    ("diagnostic", "status", "kind"),
+    [
+        (b"Timeout, server peer not responding.", 503, "timeout"),
+        (b"Connection to peer port 22 timed out", 503, "timeout"),
+        (b"Control master terminated unexpectedly", 503, "transport"),
+        (b"Shared connection to peer closed.", 503, "transport"),
+        (b"client_loop: send disconnect: Broken pipe\r\n", 503, "transport"),
+        (b"Traceback (most recent call last):\nBrokenPipeError: write failed", 500, "unknown"),
+        (b"/home/u/.ssh/config: line 3: Bad configuration option: foo", 500, "unknown"),
+        (b"Permission denied (publickey).", 403, "permission"),
+        (b"", 503, "temporary"),
+        (b"unexpected failure", 503, "temporary"),
+    ],
+)
+def test_ssh_read_failure_preserves_confirmed_reason(diagnostic, status, kind):
+    error = remote.RemoteHelperError(255, diagnostic)
+    assert remote.read_failure_payload(error) == {"read_failure": status, "read_failure_kind": kind}
+    assert error.transient_ssh_failure is (status == 503)
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "kind"),
+    [(ValueError, 500, "unknown"), (ConnectionError, 503, "transport"), (TimeoutError, 503, "timeout")],
+)
+def test_remote_plan_preview_http_response_preserves_read_failure(failure, status, kind):
+    plan_error = plans_views._remote_read_error(failure("内部の診断"))
+    response = shell_routes._plan_read_error_response(plan_error)
+    assert response.status_code == status
+    assert response.headers["X-Atk-Read-Failure"] == kind
+
+
+def test_legacy_read_failure_keeps_reason_unspecified():
+    with pytest.raises(ConnectionError) as failure:
+        remote.raise_read_failure(503)
+    assert not isinstance(failure.value, TimeoutError)
+    assert remote.read_failure_payload(failure.value) == {"read_failure": 503, "read_failure_kind": "temporary"}
+
+
+@pytest.mark.parametrize("phase", ["before-start", "during-operation", "after-finish"])
+@pytest.mark.parametrize(
+    "diagnostic",
+    [
+        b"Connection reset by peer",
+        b"Timeout, server peer not responding.",
+        b"Control master terminated unexpectedly",
+        b"client_loop: send disconnect: Broken pipe",
+    ],
+)
 @pytest.mark.parametrize(
     ("runner", "operation", "limit"),
     [(plans_remote.default_ssh_runner, op, 30.0) for op in ("read", "search")]
@@ -18,7 +70,7 @@ from agent_toolkit._common import network_retry
         (sessions_remote.default_ssh_runner, op, sessions_models.OPERATION_TIMEOUT_SEC[op]) for op in ("read", "list", "search")
     ],
 )
-def test_read_runner_retries_disconnected_ssh_with_connection_options(monkeypatch, runner, operation, limit):
+def test_read_runner_retries_disconnected_ssh_with_connection_options(monkeypatch, runner, operation, limit, diagnostic, phase):
     calls = []
     host = "disconnected-host"
     monkeypatch.setitem(remote._remote_pythons, host, "3.15")
@@ -30,13 +82,14 @@ def test_read_runner_retries_disconnected_ssh_with_connection_options(monkeypatc
     async def fake_ssh(argv, timeout):
         calls.append(timeout)
         assert argv[:10] == ["ssh", *remote.SSH_SESSION_OPTIONS, host]
-        if len(calls) == 1:
-            return 255, b"", b"Connection reset by peer"
         request = re.search("atk-remote-helper-started ([0-9a-f]+)", argv[-3])
         assert request is not None
-        key = request[1]
-        markers = f"atk-remote-helper-started {key}\natk-remote-helper-finished {key} 0\n"
-        return 0, b"worked", markers.encode()
+        start = f"atk-remote-helper-started {request[1]}\n".encode()
+        finish = f"atk-remote-helper-finished {request[1]} 0\n".encode()
+        if len(calls) == 1:
+            received = {"before-start": b"", "during-operation": start, "after-finish": start + finish}[phase]
+            return 255, b"partial response", received + diagnostic
+        return 0, b"worked", start + finish
 
     monkeypatch.setattr(remote, "run_ssh", fake_ssh)
     result = asyncio.run(runner(host, operation, ["test-record"]))
@@ -102,3 +155,130 @@ def test_agents_list_rpc_warning_aggregates_timeout_streak(tmp_path, monkeypatch
     assert len(started) == 5
     assert caplog.text.count("セッション記録のRPCが時間切れ") == 2
     assert "5回（初回:" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_agents_list_reports_and_recovers_from_a_remote_failure(tmp_path, caplog):
+    error: Exception | None = TimeoutError("模擬した通信の期限切れ")
+
+    async def runner(_host, _op, _args):
+        await asyncio.sleep(0.001)
+        if error is not None:
+            raise error
+        return json.dumps({"roots": [{"id": "new-root", "engine": "codex", "children": []}], "records": {}})
+
+    state = sessions_models.SessionsState()
+    context = sessions_models.SessionsContext("local", tmp_path, tmp_path, ("peer",), runner, state)
+    app = quart.Quart(__name__)
+    agent_routes.register_agent_routes(app, context, None)
+    caplog.set_level("INFO")
+    client = app.test_client()
+    url = "/api/agents/list?host=peer"
+    for _ in range(3):
+        response = await client.get(url)
+        assert response.status_code == 503
+        assert response.headers["X-Atk-Read-Failure"] == "timeout"
+    assert caplog.text.count("kind=timeout") == 1
+    error = ValueError("模擬した不正な応答")
+    response = await client.get(url)
+    assert response.status_code == 500
+    assert response.headers["X-Atk-Read-Failure"] == "unknown"
+    assert "模擬した不正な応答" in caplog.text
+    error = PermissionError("模擬した読み取り拒否")
+    response = await client.get(url)
+    assert response.status_code == 403
+    assert response.headers["X-Atk-Read-Failure"] == "permission"
+    error = None
+    response = await client.get(url)
+    assert response.status_code == 200
+    assert (await response.get_json())["roots"][0]["id"] == "new-root"
+    assert caplog.text.count("取得が回復しました") == 1
+
+
+@pytest.mark.parametrize("path", ["/api/sessions/list", "/api/sessions/detail?host=peer&engine=codex&path=/fake.jsonl"])
+@pytest.mark.parametrize("mode", ["rpc", "payload", "nonzero"])
+@pytest.mark.asyncio
+async def test_unknown_helper_diagnostic_reaches_only_server_log(tmp_path, caplog, mode, path):
+    cause = "RuntimeError: 模擬原因 token=ghp_" + "x" * 36
+    failure = {"read_failure": 500, "read_failure_kind": "unknown", "error": cause}
+    recovering = False
+
+    async def runner(_host, _op, _argv):
+        if recovering:
+            return '{"entries":[],"data":"e30="}'
+        if mode == "nonzero":
+            raise remote.RemoteHelperError(1, cause.encode())
+        return json.dumps(failure)
+
+    state = sessions_models.SessionsState()
+    if mode == "rpc":
+
+        async def request(_op, _args):
+            return {"ok": True, "entries": [], "data": "e30="} if recovering else {"ok": False, **failure}
+
+        state.clients["peer"] = typing.cast(
+            sessions_remote.RemoteSessionClient, types.SimpleNamespace(is_connected=lambda: True, request=request)
+        )
+    ctx = sessions_models.SessionsContext("local", tmp_path, tmp_path, ("peer",), runner, state)
+    app = quart.Quart(__name__)
+    shell_routes.register_session_routes(app, ctx, typing.cast(plans_views.PlansContext, None))
+    client = app.test_client()
+    for _ in range(2):
+        response = await client.get(path)
+        if path.endswith("/list"):
+            assert response.status_code == 200
+            assert (await response.get_json())["warnings"][0]["retryable"] == "false"
+        else:
+            assert response.status_code == 500
+            assert response.headers["X-Atk-Read-Failure"] == "unknown"
+        assert "模擬原因" not in await response.get_data(as_text=True)
+    assert caplog.text.count("模擬原因") == 1
+    assert "RuntimeError:" in caplog.text and "ghp_" not in caplog.text
+    recovering = True
+    await sessions_remote._remote_call(ctx, "peer", "list" if path.endswith("/list") else "read", {"path": "/fake.jsonl"})
+    assert not state.read_diagnostics
+
+
+@pytest.mark.parametrize(
+    ("phase", "reason", "rc", "reported_rc", "status", "kind"),
+    [
+        ("before-start", b"Connection reset by peer", 255, 0, 503, "transport"),
+        ("during-operation", b"Connection reset by peer", 255, 0, 503, "transport"),
+        ("after-finish", b"Connection reset by peer", 255, 0, 503, "transport"),
+        ("after-finish", b"unexpected diagnostic", 255, 0, 503, "temporary"),
+        ("after-finish", b"", 255, 0, 503, "temporary"),
+        ("after-finish", b"Connection reset by peer", 255, 255, 500, "unknown"),
+        ("before-start", b"Permission denied (publickey).", 255, 0, 403, "permission"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_shared_ssh_result_classification_does_not_retry_a_write(
+    monkeypatch, phase, reason, rc, reported_rc, status, kind
+):
+    host = "test-host"
+    calls = []
+    monkeypatch.setitem(remote._remote_pythons, host, "3.15")
+
+    async def fake_options(_host, options, timeout):
+        return options, timeout, None
+
+    async def fail(argv, timeout):
+        calls.append(timeout)
+        request = re.search("atk-remote-helper-started ([0-9a-f]+)", argv[-2])
+        assert request is not None
+        started = f"atk-remote-helper-started {request[1]}\n".encode()
+        finished = f"atk-remote-helper-finished {request[1]} {reported_rc}\n".encode()
+        received = {"before-start": b"", "during-operation": started, "after-finish": started + finished}[phase]
+        return rc, b"partial response", received + reason
+
+    monkeypatch.setattr(remote, "_shared_ssh_options", fake_options)
+    monkeypatch.setattr(remote, "run_ssh", fail)
+    with pytest.raises(remote.RemoteHelperError) as error:
+        await remote.run_remote_helper("pass", host, "write", [], ssh_options=(), timeout=8)
+    assert remote.read_failure_payload(error.value) == {"read_failure": status, "read_failure_kind": kind}
+    assert len(calls) == 1
+    if status != 503:
+        with pytest.raises(remote.RemoteHelperError) as error:
+            await remote.run_remote_read("pass", host, "read", [], timeout=8)
+        assert remote.read_failure_payload(error.value) == {"read_failure": status, "read_failure_kind": kind}
+        assert len(calls) == 2
