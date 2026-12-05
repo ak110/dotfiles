@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import pathlib
 import threading
-import time
+from typing import Any
 
+import filelock
 import pytest
 
 from agent_toolkit._atk import (
@@ -26,6 +27,7 @@ __all__ = ["_isolate_platformdirs"]
 
 _OFFLINE_VALUE = "claude:opus/high"
 _REMOTE_VALUE = "claude:sonnet/medium"
+_SIGNAL_SECONDS = 5
 
 
 @pytest.mark.parametrize(
@@ -250,20 +252,51 @@ def test_shared_settings_write_waits_for_running_worker(clones, monkeypatch) -> 
     remote, notes, _ = clones
     monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: notes.parent / "state")
     held = threading.Event()
+    release = threading.Event()
+    contended = threading.Event()
     events: list[str] = []
+    written: list[bool] = []
+
+    class _ContentionObservedLock(filelock.FileLock):
+        """workerとの排他のロックを保持中に、別の呼び出しが取得を試みた時点を合図する。  pyfltr: allow-comment"""
+
+        def acquire(self, *args: Any, **kwargs: Any) -> Any:
+            if pathlib.Path(self.lock_file).parent.name == "wi-sync":
+                try:
+                    return super().acquire(timeout=0)
+                except filelock.Timeout:
+                    contended.set()
+            return super().acquire(*args, **kwargs)
+
+    monkeypatch.setattr(filelock, "FileLock", _ContentionObservedLock)
 
     def worker() -> None:
         with background_sync.exclusive(notes):
             held.set()
-            time.sleep(0.2)
+            release.wait(_SIGNAL_SECONDS)
             events.append("worker-finished")
 
-    thread = threading.Thread(target=worker)
-    thread.start()
-    assert held.wait(5)
-    path = notes / "atk-config.json"
-    assert config_shared_migration.update_shared_settings(path, lambda current: current | {"write_model": _REMOTE_VALUE})
-    events.append("write-finished")
-    thread.join()
+    def write() -> None:
+        path = notes / "atk-config.json"
+        written.append(
+            config_shared_migration.update_shared_settings(path, lambda current: current | {"write_model": _REMOTE_VALUE})
+        )
+        events.append("write-finished")
+
+    holder = threading.Thread(target=worker)
+    writer = threading.Thread(target=write)
+    holder.start()
+    assert held.wait(_SIGNAL_SECONDS)
+    before = (_shared(remote), git_repository.git_output(notes, "rev-parse", "HEAD"))
+    writer.start()
+    try:
+        assert contended.wait(_SIGNAL_SECONDS), "共有設定の書き込みがworkerとの排他を取りに来なかった"
+        assert writer.is_alive() and not events
+        assert (_shared(remote), git_repository.git_output(notes, "rev-parse", "HEAD")) == before
+    finally:
+        release.set()
+        holder.join(_SIGNAL_SECONDS)
+        writer.join(_SIGNAL_SECONDS)
     assert events == ["worker-finished", "write-finished"]
+    assert written == [True]
     assert _shared(remote)["write_model"] == _REMOTE_VALUE

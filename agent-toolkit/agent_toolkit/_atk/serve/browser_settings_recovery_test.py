@@ -80,11 +80,12 @@ async def test_pending_save_blocks_only_the_latest_requested_value(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_setting_missing_on_a_remote_host_is_marked_unsupported(
+async def test_remote_host_settings_are_limited_to_the_local_setting_list(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_settings.save_config({"remote_hosts": '["demo-host"]'})
-    snapshot = {"settings": {}, "paths": {}}
+    # 旧版のatkは、このホストに無い設定とその保存値を返しうる。  # pyfltr: allow-comment
+    snapshot = {"settings": {"retired_remote_setting": {"saved": '[{"id":"retired-saved-value"}]'}}, "paths": {}}
     monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda _host, **_kwargs: (snapshot, None))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
@@ -93,6 +94,8 @@ async def test_setting_missing_on_a_remote_host_is_marked_unsupported(
     await expect(page.locator('[data-setting="claude_usage_limit_wait"] [data-host="demo-host"]')).to_contain_text(
         "このホストのatkにはない設定です"
     )
+    await expect(page.locator('[data-setting="retired_remote_setting"]')).to_have_count(0)
+    await expect(page.locator("#settings-content")).not_to_contain_text("retired-saved-value")
 
 
 @pytest.mark.asyncio(loop_scope="session")

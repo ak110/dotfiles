@@ -83,25 +83,30 @@ class TestFollowCancelled:
 
         return _fn
 
-    def test_failed_job_ends_follow_registration_grace(self):
+    @pytest.mark.parametrize(("registration_grace", "failing_from_call"), [(100.0, 1), (0.0, 2)])
+    def test_failed_job_of_running_follow_run_ends_wait(self, registration_grace: float, failing_from_call: int):
+        """後続runが実行中のまま、登録時か登録後の完了待ちで現れた失敗ジョブで待機を終える。  pyfltr: allow-comment"""
         cancelled = [_run(conclusion="cancelled", db_id=1, head_sha="sha1")]
         follow = [_run(status="in_progress", conclusion=None, db_id=2, head_sha="sha2")]
+        calls = {"n": 0}
 
         def job_list_fn(run):
-            if run["databaseId"] == 2:
-                return [_job(conclusion="failure")]
-            return []
+            if run["databaseId"] != 2:
+                return []
+            calls["n"] += 1
+            return [_job(conclusion="failure")] if calls["n"] >= failing_from_call else []
 
         assert (
             _run_wait(
                 self._run_list_dispatch(cancelled, {"sha2": follow}),
                 follow_cancelled=True,
-                registration_grace=100.0,
+                registration_grace=registration_grace,
                 follow_shas_fn=lambda _b: ["sha2"],
                 job_list_fn=job_list_fn,
             )
             == wait_ci.EXIT_NEW_FAILURE
         )
+        assert calls["n"] == failing_from_call
 
     def test_follow_job_failures_retry_three_times(self):
         cancelled = [_run(conclusion="cancelled", db_id=1, head_sha="sha1")]

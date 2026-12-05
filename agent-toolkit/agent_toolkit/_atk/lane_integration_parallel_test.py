@@ -20,6 +20,7 @@ import yaml
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane, lane_integration_input, lane_records
+from agent_toolkit._common import file_lock
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args
 
@@ -317,6 +318,19 @@ def test_lane_starts_while_other_lane_updates_target(
     outcome: list[tuple[int, dict[str, Any], str]] = []
     # --no-mergeは統合先を書かないが、統合先の作業ツリーと中断状態を確かめるため同じ待機を観測する。
     extra = ("--no-merge",) if no_merge else ()
+    contended = threading.Event()
+    acquire_lock = file_lock.acquire_lock
+
+    def observe_contention(stream: Any, *, blocking: bool = True) -> None:
+        if blocking and pathlib.Path(stream.name).parent.name == "lane-targets":
+            try:
+                acquire_lock(stream, blocking=False)
+                return
+            except OSError:
+                contended.set()
+        acquire_lock(stream, blocking=blocking)
+
+    monkeypatch.setattr(file_lock, "acquire_lock", observe_contention)
     # 他レーンのfast-forwardの途中（統合先単位の排他を保持し、統合先にindex.lockがある状態）を作る。
     with lane_records.target_locked(record, "main"):
         index_lock.write_text("", encoding="utf-8")
@@ -326,8 +340,9 @@ def test_lane_starts_while_other_lane_updates_target(
             )
         )
         thread.start()
-        thread.join(timeout=1)
-        assert thread.is_alive(), outcome
+        # 統合が統合先の排他の取得を試みて待機したことを観測してから、他レーンの更新を終える。  # pyfltr: allow-comment
+        assert contended.wait(_WAIT_SECONDS), outcome
+        assert thread.is_alive() and not outcome
         index_lock.unlink()
     thread.join(timeout=_WAIT_SECONDS)
     assert not thread.is_alive(), "排他の解放後に統合が終わらなかった"
