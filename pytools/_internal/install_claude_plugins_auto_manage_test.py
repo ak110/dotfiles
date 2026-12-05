@@ -22,6 +22,7 @@ from ._test_helpers import _FakeResult, command_matches, make_installed_two_plug
 from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup  # pylint: disable=useless-import-alias
 
 _REAL_REMOVE_UNUSED_PLUGINS = _install_claude_plugins._remove_unused_plugins  # noqa: SLF001  # pylint: disable=protected-access
+_REAL_LIST_PLUGINS = _claude_common.list_plugins
 
 
 _ENABLE_TARGET = "typescript-lsp@claude-plugins-official"
@@ -162,6 +163,7 @@ class TestUnusedPlugins:
     ) -> None:
         monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
         monkeypatch.setattr(_install_claude_plugins, "_remove_unused_plugins", _REAL_REMOVE_UNUSED_PLUGINS)
+        monkeypatch.setattr(_claude_common, "list_plugins", _REAL_LIST_PLUGINS)
         monkeypatch.setattr(_install_claude_plugins, "_read_target_info", lambda _root: ({"dummy": "1.0.0"}, set()))
         monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
         monkeypatch.setattr(_claude_marketplace, "ensure_marketplace", lambda: True)

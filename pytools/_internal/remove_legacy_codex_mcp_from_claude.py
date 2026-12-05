@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-from pathlib import Path
 from typing import Any
 
 from pytools._internal import claude_common, common, log_format, post_apply_outcome
@@ -61,7 +60,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     設定を読めない場合も何もせずに終える。post-applyは他のステップを続ける必要があるため、
     判定できない設定では失敗させない。
     """
-    if common.resolve_executable("claude", preferred_directories=(Path.home() / ".local" / "bin",)) is None:
+    if claude_common.resolve_claude() is None:
         logger.info(
             log_format.format_status("legacy-codex-mcp", "claude CLI 未検出のためスキップ。未導入のため対応不要"),
         )
