@@ -183,7 +183,7 @@ PACKAGE_CACHE_ENVIRONMENT_NAMES = (
 )
 _HOST_PACKAGE_CACHE_ENVIRON = {
     name: host_value
-    for name in (*PACKAGE_CACHE_ENVIRONMENT_NAMES, "PNPM_HOME", "UV_CACHE_DIR")
+    for name in (*PACKAGE_CACHE_ENVIRONMENT_NAMES, "PNPM_HOME", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR")
     if (host_value := os.environ.get(name)) is not None
 }
 
@@ -403,14 +403,21 @@ def package_cache_environ(environ: Mapping[str, str], platform: str) -> dict[str
 @functools.cache
 def host_package_cache_environ() -> dict[str, str]:
     environ = dict(os.environ)
-    for name in (*_HOST_RESTORED_ENVIRONMENT_NAMES, "UV_CACHE_DIR"):
+    for name in (*_HOST_RESTORED_ENVIRONMENT_NAMES, "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR"):
         environ.pop(name, None)
     environ.update(_HOST_ENVIRON)
     environ.update(_HOST_PACKAGE_CACHE_ENVIRON)
-    uv_cache = subprocess.run(
-        ["uv", "cache", "dir"], capture_output=True, text=True, encoding="utf-8", errors="replace", env=environ, check=True
-    ).stdout.strip()
-    return {**package_cache_environ(environ, sys.platform), "UV_CACHE_DIR": uv_cache}
+
+    def uv_directory(*command: str) -> str:
+        return subprocess.run(
+            ["uv", *command], capture_output=True, text=True, encoding="utf-8", errors="replace", env=environ, check=True
+        ).stdout.strip()
+
+    return {
+        **package_cache_environ(environ, sys.platform),
+        "UV_CACHE_DIR": uv_directory("cache", "dir"),
+        "UV_PYTHON_INSTALL_DIR": uv_directory("python", "dir"),
+    }
 
 
 @pytest.fixture(name="share_package_caches")

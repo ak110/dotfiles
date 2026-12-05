@@ -39,6 +39,7 @@ pathlib.Path(os.environ["HOOK_RESULT"]).write_text("|".join(sys.argv[1:]), encod
 
 @pytest.mark.parametrize("failure", [None, "disabled", "ambiguous", "missing", "cli-failure"])
 @pytest.mark.windows
+@pytest.mark.usefixtures("share_package_caches")
 def test_external_hook_uses_effective_scope_and_reports_failed_resolution(tmp_path: Path, failure: str | None) -> None:
     wrapper = tmp_path / "bin/atk-hook"
     wrapper.parent.mkdir()
@@ -106,7 +107,6 @@ def test_external_hook_uses_effective_scope_and_reports_failed_resolution(tmp_pa
             capture_output=True,
             encoding="utf-8",
             check=False,
-            timeout=15,
         )
         if failure and index == 0 or failure == "cli-failure":
             assert result.returncode == 1

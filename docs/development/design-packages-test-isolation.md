@@ -69,7 +69,7 @@ pnpm 10以前のCorepack手順と、Corepackを実行し得るテストの環境
 実際のuv、pnpm、corepackを使い、取得物の冷えた状態自体はチェックしないテストは、`share_package_caches`を明示して取得物だけを再利用する。
 公開された起動コマンド、起動形式、導入テストが個別にキャッシュを解決すると、隔離後の空の保存先を選ぶテストが残るため、解決を共通fixtureへ集約する。
 空キャッシュからの導入自体を確かめるテストには共有を強制せず、初回取得と取得済みキャッシュ・新規仮想環境の双方で公開結果を確かめる。
-uvの保存先は隔離前の環境から`uv cache dir`で解決し、`UV_CACHE_DIR`で子プロセスへ渡す。
+uvのキャッシュと導入済みPythonの保存先は隔離前の環境から`uv cache dir`と`uv python dir`で解決し、`UV_CACHE_DIR`と`UV_PYTHON_INSTALL_DIR`で子プロセスへ渡す。
 解決は利用時にプロセスで1回だけ行う。
 HOME、設定、一時出力、private-notes、managed-tempの状態と仮想環境は試験ごとに隔離し、複数worktreeの仮想環境を共有しない。
 

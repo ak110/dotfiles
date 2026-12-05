@@ -1,4 +1,5 @@
 import concurrent.futures
+import contextlib
 import datetime
 import pathlib
 import queue
@@ -54,15 +55,22 @@ def test_worker_pushes_locally_committed_changes_without_holding_git_lock_during
         operation = args[0]
         if operation in release and not release[operation].is_set():
             waiting.put(operation)
-            assert release[operation].wait(5)
+            release[operation].wait()
         return git_run(args, *positional, **kwargs)
 
     monkeypatch.setattr(background_sync.git, "run", delayed)
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         worker = pool.submit(background_sync.run, notes)
+
+        def reached() -> str:
+            while True:
+                with contextlib.suppress(queue.Empty):
+                    return waiting.get(timeout=0.01)
+                assert not worker.done(), f"同期が通信の前に終わった: {worker.result()}"
+
         try:
             for operation, add in (("fetch", during_fetch), ("push", during_push)):
-                assert waiting.get(timeout=5) == operation
+                assert reached() == operation
                 with sync.repo_lock(notes, timeout=0):
                     if add:
                         git(notes, "commit", "--allow-empty", "-m", f"local during {operation}")
@@ -72,7 +80,7 @@ def test_worker_pushes_locally_committed_changes_without_holding_git_lock_during
         finally:
             for event in release.values():
                 event.set()
-        assert worker.result(timeout=5) is True
+        assert worker.result() is True
 
     assert git(notes, "rev-parse", "HEAD") == git(remote, "rev-parse", "HEAD")
     assert background_sync.read_status(notes)["state"] == "synced"

@@ -311,7 +311,6 @@ async def _wait_terminal(
 ) -> state.SessionState:
     assert session_id in manager.sessions and not manager.sessions[session_id].terminal
     await fake.complete_turn(session_id)
-    async with asyncio.timeout(10):
-        while not ((session := manager.sessions.get(session_id)) is not None and session.terminal):
-            await asyncio.sleep(0.02)
+    while not ((session := manager.sessions.get(session_id)) is not None and session.terminal):
+        await asyncio.sleep(0.02)
     return session
