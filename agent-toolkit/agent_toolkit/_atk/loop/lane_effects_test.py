@@ -416,6 +416,10 @@ def test_a_kill_waiting_for_the_worker_to_end_does_not_hold_the_cycle_for_other_
         assert during.mode == "draining"
         assert during.lanes["lane-02"].order is not None and during.lanes["lane-02"].order.delivered_to == "s-9"
         assert not during.lanes["lane-01"].stopped and scheduler.jobs.busy("lane:lane-01-u")
+        # killの仕事は受け付け済みでも、別スレッドが呼び出しを記録するまで遅れうる。  pyfltr: allow-comment
+        deadline = time.monotonic() + 10
+        while ["agents", "kill"] not in [call[:2] for call in agents.calls] and time.monotonic() < deadline:
+            time.sleep(0.01)
         assert [call[:2] for call in agents.calls].count(["agents", "kill"]) == 1
     finally:
         agents.kill_released.set()

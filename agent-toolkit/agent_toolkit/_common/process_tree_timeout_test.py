@@ -108,7 +108,11 @@ def test_cancel_after_root_exits_stops_the_output_holder(tmp_path):
             )
         trigger.join(25)
         (holder,) = holders
-        assert not process_tree._holds_resources(holder), "取消の後も出力を保持する孫が動いている"  # pylint: disable=protected-access
+        if sys.platform == "win32":
+            # Windowsのpsutilは終了した直後のプロセスを実行中と報告しうるので、終了の待機で確かめる。  pyfltr: allow-comment
+            holder.wait(timeout=10)
+        else:
+            assert _exited(holder), "取消の後も出力を保持する孫が動いている"
     finally:
         for holder in holders:
             with contextlib.suppress(psutil.Error):
