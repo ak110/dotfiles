@@ -8,7 +8,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import launch_requests
 from agent_toolkit._agents_server.service_context import Conversation
-from agent_toolkit._agents_server.service_publication_test import _public_service
+from agent_toolkit._agents_server.service_handoff_test import _public_service
 from agent_toolkit._atk import config
 from agent_toolkit._common import runtime_environment
 from agent_toolkit._testing.agents_server_support import _manager_with_fake

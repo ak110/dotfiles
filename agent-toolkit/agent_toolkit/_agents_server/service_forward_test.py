@@ -33,7 +33,6 @@ from agent_toolkit._testing.codex_plugin_support import (
 )
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
 
-
 # 中継の監視と受信の内部状態を、公開のstdio経路を起動せずに確かめる。
 # pylint: disable=protected-access
 

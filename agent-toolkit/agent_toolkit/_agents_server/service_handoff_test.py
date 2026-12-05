@@ -28,7 +28,7 @@ from agent_toolkit._agents_server.codex_start import CodexQuotaUnavailable
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_context import Conversation
 from agent_toolkit._agents_server.service_force import _pending_launch
-from agent_toolkit._agents_server.service_publication_test import _caller, _coordinator, _public_service
+from agent_toolkit._agents_server.service_publication_test import _coordinator
 from agent_toolkit._agents_server.service_session_move import _restore_caller
 from agent_toolkit._atk import config
 from agent_toolkit._common import delegated_session, runtime_environment, session_registry
@@ -40,6 +40,24 @@ from agent_toolkit._testing.agents_server_support import (
     _write_notice,
     install_backend,
 )
+
+
+def _public_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    target = {
+        "generation": "current",
+        "server_instance": "isolated",
+        "process": service_transport.process_identity(os.getpid()),
+    }
+    service = _coordinator(tmp_path / "services" / "agents-server", target)
+    monkeypatch.setattr(service, "_current", lambda: target)
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    return service
+
+
+def _caller(tmp_path: Path, identifier: str) -> runtime_environment.CallerContext:
+    return runtime_environment.CallerContext(
+        {"CODEX_THREAD_ID": identifier, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path
+    )
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

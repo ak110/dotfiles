@@ -18,7 +18,6 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from agent_toolkit._agents_server import (
-    mcp_tools,
     service,
     service_coordinator,
     service_forward,
@@ -80,25 +79,6 @@ def _superseded(tmp_path: pathlib.Path, *, publish_new: bool = True) -> tuple[pa
                 server_instance=target["server_instance"],
             )
     return directory, old, new
-
-
-def _public_service(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> ServiceCoordinator:
-    """公開の入口から会話を呼ぶ試験用に、現行世代として動く調整役を作り、公開関数の管理対象へ結び付ける。"""
-    target = {
-        "generation": "current",
-        "server_instance": "isolated",
-        "process": service_transport.process_identity(os.getpid()),
-    }
-    service = _coordinator(tmp_path / "services" / "agents-server", target)
-    monkeypatch.setattr(service, "_current", lambda: target)
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
-    return service
-
-
-def _caller(tmp_path: pathlib.Path, identifier: str) -> runtime_environment.CallerContext:
-    return runtime_environment.CallerContext(
-        {"CODEX_THREAD_ID": identifier, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path
-    )
 
 
 def _coordinator(directory: pathlib.Path, target: dict[str, Any]) -> ServiceCoordinator:
