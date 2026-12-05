@@ -11922,7 +11922,6 @@
     "Windows個人hookの生成結果は空白を含むホームパスを単一引数として扱う。": 1,
     "https://json.schemastore.org/claude-code-settings.json の autoMode.properties、2026-08-16時点": 1,
     "update_claude_settingsのproductionの試験。": 1,
-    "再編で廃止した`autoMode.allow`ラベルが配布先から除去されることの検査。 `_strip_stale_labeled_list_items`は配布原本に現存するラベルの旧文面だけを除去するため、 配布原本から消えたラベルは`_REMOVED_LIST_ITEM_SUBSTRINGS`へ登録しないと配布先に残り続ける。": 1,
     "撤去前の設定が起動するPostToolUseの互換起動スクリプトは、console scriptの有無によらず正常終了する。": 1,
     "配布原本3ファイルの`autoMode`サブキーは公式スキーマの許容集合に含まれる。": 1,
     "配布原本`autoMode.allow`の自作要素がラベル形式であることを検査する自動チェック。 `_strip_stale_labeled_list_items`によるラベル単位の旧文面除去は、配布原本側の要素が ラベル形式（`^([A-Za-z][A-Za-z0-9 -]*): `）に一致することを前提とする。 公式仕様の`\"$defaults\"`以外にラベルを持たない要素を追加すると保護対象にならないため、機械的に検出する。": 1,
@@ -11939,7 +11938,6 @@
   "pytools/_internal/update_claude_settings_removed_items_test.py": {
     "`run()`は`~/.claude.json`の`verbose`を除去し、settings.json側の値は保つ。 表示の指定を`~/.claude/settings.json`の1箇所へ残し、両方が同じ表示を指定する状態を解く。": 1,
     "`run()`はsettings.jsonと.claude.jsonの廃止キーを安全に除去する。": 1,
-    "`run()`は旧Codex MCPの許可だけを除去し、現行MCPとユーザー独自許可を保持する。": 1,
     "`run()`経由で settings.json 側にのみ削除マッピングが適用される。 .claude.json 側の同名構造（仮にあった場合）は保持されることを検証する回帰テスト。": 1,
     "update_claude_settingsのremoved_itemsの試験。": 1,
     "配布先（target）側に対象パスが存在しない場合は例外を送出せず通常マージが進む（再発防止テスト）。 managed側にはラベル付き項目が存在するため`labels`は非空になり、target側の 経路解決（`_resolve_dict_container`）がdictでない/存在しないキーで`None`を返す 分岐を検証する。初回導入など`settings.json`に`autoMode`キー自体が無いケースに相当する。": 1
