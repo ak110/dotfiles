@@ -359,62 +359,62 @@ _NESTED_DEFINITION_READS = [
 ]
 
 
-def _bash_candidates(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
-) -> list[dict]:
-    entries = [
-        {"type": "user", "message": {"role": "user", "content": "作業依頼"}},
-        support.claude_call("2026-10-21T00:00:02Z", "shell", "Bash", {"command": command}),
-        support.claude_result("2026-10-21T00:00:03Z", "shell", "出力"),
-    ]
+def _bash_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], commands: list[str]
+) -> dict[str, list[dict]]:
+    """各コマンドを1つの記録のBash呼び出しとして準備し、コマンドごとに読込・読込未確定の呼び出しを返す。"""
+    entries: list[dict] = [{"type": "user", "message": {"role": "user", "content": "作業依頼"}}]
+    for index, command in enumerate(commands):
+        entries.append(support.claude_call("2026-10-21T00:00:02Z", f"shell-{index}", "Bash", {"command": command}))
+        entries.append(support.claude_result("2026-10-21T00:00:03Z", f"shell-{index}", "出力"))
     _output, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, entries, kind=None)
-    return [row for row in candidates if row["candidate_kind"] in {"definition-body-read", "definition-read-unresolved"}]
+    by_line = {2 + 2 * index: command for index, command in enumerate(commands)}
+    found: dict[str, list[dict]] = {command: [] for command in commands}
+    for row in candidates:
+        if row["candidate_kind"] in {"definition-body-read", "definition-read-unresolved"}:
+            for call in row["calls"]:
+                found[by_line[call["line"]]].append({"kind": row["candidate_kind"], **call})
+    return found
 
 
-@pytest.mark.parametrize("command", _NO_DEFINITION_READS)
-def test_operations_that_cannot_read_a_definition_are_not_candidates(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
-) -> None:
+def test_operations_that_cannot_read_a_definition_are_not_candidates(tmp_path, monkeypatch, capsys) -> None:
     """手順書を読む可能性が無い操作は、読込とも読込未確定とも扱わず、評価必須の候補にしない。"""
-    assert _bash_candidates(tmp_path, monkeypatch, capsys, command) == []
+    found = _bash_calls(tmp_path, monkeypatch, capsys, _NO_DEFINITION_READS)
+    assert {command: calls for command, calls in found.items() if calls} == {}
 
 
-@pytest.mark.parametrize("command", _POSSIBLE_DEFINITION_READS)
-def test_operations_that_may_read_a_definition_remain_unresolved(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
-) -> None:
+def test_operations_that_may_read_a_definition_remain_unresolved(tmp_path, monkeypatch, capsys) -> None:
     """手順書を読み得る動的な操作と、前置語の値境界や実行コマンドが未知の区間は、読込未確定に残す。"""
-    kinds = [row["candidate_kind"] for row in _bash_candidates(tmp_path, monkeypatch, capsys, command)]
-    assert kinds == ["definition-read-unresolved"]
+    found = _bash_calls(tmp_path, monkeypatch, capsys, _POSSIBLE_DEFINITION_READS)
+    assert {command: [call["kind"] for call in calls] for command, calls in found.items()} == {
+        command: ["definition-read-unresolved"] for command in _POSSIBLE_DEFINITION_READS
+    }
 
 
-@pytest.mark.parametrize("command", _NESTED_DEFINITION_READS)
-def test_reads_inside_substitutions_and_compound_commands_are_detected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
-) -> None:
+def test_reads_inside_substitutions_and_compound_commands_are_detected(tmp_path, monkeypatch, capsys) -> None:
     """コマンド置換と複合コマンドの内側の読取も、外側と同じ基準で読込と判定する。"""
-    rows = _bash_candidates(tmp_path, monkeypatch, capsys, command)
-    assert [row["candidate_kind"] for row in rows] == ["definition-body-read"]
-    assert rows[0]["calls"][0]["targets"] == ["/p/x.subagent.md"]
+    found = _bash_calls(tmp_path, monkeypatch, capsys, _NESTED_DEFINITION_READS)
+    assert {command: [(call["kind"], call["targets"]) for call in calls] for command, calls in found.items()} == {
+        command: [("definition-body-read", ["/p/x.subagent.md"])] for command in _NESTED_DEFINITION_READS
+    }
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
-        "C=cat; C=head; $C /p/share/x.subagent.md",
-        "f=a.md; f=/p/share/x.subagent.md; cat $f",
-        "for f in /p/share/x.subagent.md; do cat $f; done",
-        "cat /p/share/{x,y}.subagent.md",
-        "D=/p/share; f=${D}/x.subagent.md; cat $f",
-    ],
-)
-def test_fixed_expansions_preserve_definition_targets(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
-) -> None:
+_FIXED_EXPANSIONS = [
+    "C=cat; C=head; $C /p/share/x.subagent.md",
+    "f=a.md; f=/p/share/x.subagent.md; cat $f",
+    "for f in /p/share/x.subagent.md; do cat $f; done",
+    "cat /p/share/{x,y}.subagent.md",
+    "D=/p/share; f=${D}/x.subagent.md; cat $f",
+]
+
+
+def test_fixed_expansions_preserve_definition_targets(tmp_path, monkeypatch, capsys) -> None:
     """同一入力で解決した手順書も、公開prepareの読込候補とする。"""
-    rows = _bash_candidates(tmp_path, monkeypatch, capsys, command)
-    assert [row["candidate_kind"] for row in rows] == ["definition-body-read"]
-    assert "/p/share/x.subagent.md" in rows[0]["calls"][0]["targets"]
+    found = _bash_calls(tmp_path, monkeypatch, capsys, _FIXED_EXPANSIONS)
+    assert {command: [call["kind"] for call in calls] for command, calls in found.items()} == {
+        command: ["definition-body-read"] for command in _FIXED_EXPANSIONS
+    }
+    assert all("/p/share/x.subagent.md" in calls[0]["targets"] for calls in found.values())
 
 
 def test_outer_cell_without_inner_execution_has_no_candidate_for_operations_that_cannot_read(
