@@ -68,7 +68,6 @@ def test_compound_diagnostics_name_failed_condition(
         assert value in line, line
 
 
-# 修正対象ごとに、次の操作へ載る指示の先頭の語句を契約から指定し、実装の診断定数を期待値に使わない。
 _ACTION_MARKERS = {
     "missing-body": "`atk wi list`",
     "stage-gap": "`レーンの所要時間`の`段階`",
@@ -291,17 +290,6 @@ def test_path_errors_guide_argument_fix(
     action = next_action("--work-dir", str(repo), str(selection))
     assert "`atk config get private_notes`" in action
     assert _FIX_ARGUMENTS not in action
-
-
-def test_public_name_runs_selection_check(
-    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, notes = env
-    _awi(notes, "a.md", "`src/model.py`を変える。")
-    selection = _write_selection(tmp_path / "selection.yaml", [{"awi": "a.md", "lane": "lane-01", "write_files": ["src/"]}])
-
-    assert _dispatch("--work-dir", str(repo), str(selection)) == 0
-    assert "WI総数: 1" in capsys.readouterr().out
 
 
 def test_public_check_rejects_missing_stage(

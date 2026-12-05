@@ -103,7 +103,6 @@ def _compatible(first, second):
 
 
 def _independent_groups():
-    """意味の不備を全て同時に入れた入力と、読めない形の不備ごとに両立する不備を全て足した入力を作る。"""
     yield _MEANING_FAULTS
     unreadable = [fault for fault in _CHECK_CASES if fault in _UNREADABLE]
     for index, first in enumerate(unreadable):
