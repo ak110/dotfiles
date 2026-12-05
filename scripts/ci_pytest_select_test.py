@@ -52,7 +52,10 @@ _TESTS = {
     "traced_test.py": (
         "import subprocess\nimport sys\n\n\ndef test_inherited_child():\n"
         "    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n\n\n"
-        "def test_git():\n    subprocess.run(['git', '--version'], check=True, capture_output=True)\n"
+        "def test_git():\n    subprocess.run(['git', '--version'], check=True, capture_output=True)\n\n\n"
+        "def test_inherited_grandchild():\n"
+        "    code = \"import subprocess, sys; subprocess.run([sys.executable, '-c', 'pass'], check=True)\"\n"
+        "    subprocess.run([sys.executable, '-c', code], check=True)\n"
     ),
 }
 # 計測を確かめられない子（隔離オプション、spawn）だけが実行するコードと、実行ビットを検査する試験。  pyfltr: allow-comment
@@ -89,6 +92,14 @@ _UNCONFIRMED_TESTS = {
         "    assert killed.stdout.strip() == 'True'\n"
         "    subprocess.run([sys.executable, '-c', _WRAPPER], check=True)\n"
     ),
+    # 記録する子が隔離オプションで起動した孫は、記録を残さない。  pyfltr: allow-comment
+    "grandchild_test.py": (
+        "import os\nimport subprocess\nimport sys\n\n\ndef test_isolated_grandchild():\n"
+        "    code = f'import sys; sys.path.insert(0, {os.path.dirname(os.path.abspath(__file__))!r}); "
+        "import child_only; sys.exit(not child_only.ok())'\n"
+        '    child = f\'import subprocess, sys; subprocess.run([sys.executable, "-I", "-S", "-c", {code!r}], check=True)\'\n'
+        "    subprocess.run([sys.executable, '-c', child], check=True)\n"
+    ),
     "tool.sh": "#!/bin/sh\n",
     "mode_test.py": (
         "import os\nimport pathlib\n\n\ndef test_tool_is_executable():\n"
@@ -100,6 +111,7 @@ _UNCONFIRMED_NODES = [
     "spawned_test.py::test_spawned_child",
     "wrapped_test.py::test_unrecorded_environment_beside_wrapper",
     "wrapped_test.py::test_killed_child_beside_wrapper",
+    "grandchild_test.py::test_isolated_grandchild",
 ]
 _FAKE_UV = """#!/bin/sh
 [ "$1" = sync ] && exit 0
@@ -123,7 +135,7 @@ def _files(prefix: str = "", extra: dict[str, str] | None = None) -> dict[str, s
 
 
 def _environ() -> dict[str, str]:
-    env = {key: value for key, value in os.environ.items() if not key.startswith(("PYTEST_", "TESTSCOPE"))}
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("PYTEST_", "TESTSCOPE", "DOTFILES_IMPACT"))}
     return {**env, "PYTHONDONTWRITEBYTECODE": "1"}
 
 
@@ -362,7 +374,7 @@ def test_records_children_whose_measurement_is_not_confirmed(tmp_path: pathlib.P
     boundary = set(json.loads((root / ".testscope" / "boundary.json").read_text(encoding="utf-8")))
 
     assert set(_UNCONFIRMED_NODES) <= boundary
-    assert "traced_test.py::test_inherited_child" not in boundary
+    assert not {"traced_test.py::test_inherited_child", "traced_test.py::test_inherited_grandchild"} & boundary
 
 
 @pytest.mark.timeout(240)
