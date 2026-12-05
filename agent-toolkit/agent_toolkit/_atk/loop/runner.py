@@ -190,7 +190,10 @@ class _Runner:
         self.once_selected = False
         self.once_observed = False
         self.restarted_from = restarted_from
+        self.pending_generation: str | None = None
+        """見つけた新しい世代。受け付けた仕事の終わりを待つ間だけ持つ。  pyfltr: allow-comment"""
         self.restart_to: str | None = None
+        """起動し直しを決めて周期を抜けた時だけ持つ目標の世代。停止で抜けた時は持たない。  pyfltr: allow-comment"""
         self.generation = generation(_ROOT)
         self.generation_checked_at = time.monotonic()
         # 起動し直しても目標の世代を読み込めなかった時は、同じ目標へは起動し直さない。  # pyfltr: allow-comment
@@ -462,19 +465,23 @@ class _Runner:
         )
 
     def _restart_due(self) -> bool:
-        """配布物の世代が変わったら新しい仕事の受付を閉じ、受け付けた仕事が全て終わった区切りで真を返す。  pyfltr: allow-comment
+        """配布物の世代が変わったら新しい仕事の受付を閉じ、受け付けた仕事が終わった区切りで起動し直す。  pyfltr: allow-comment
 
         観測と担当の照会は世代の確認と同じ周期に毎回受け付けられるので、受付を閉じずに空きを待つと区切りが来ない。
         担当のturn終了の待機（`atk agents wait`の子）は仕事ではなく、終了時に止めても次の起動が読み位置から読み直す。
         終了を記録していない作用は、次の起動の照会（`_reconcile`）と`_effects`が引き継ぐ。
+        待つ間に中断が成立した時は、停止の報告と通知を実行して止まる（作用の列の受付は残す）。
         """
-        if self.restart_to is None:
-            self.restart_to = self._changed_generation()
-            if self.restart_to is None:
+        if self.pending_generation is None:
+            self.pending_generation = self._changed_generation()
+            if self.pending_generation is None:
                 return False
-            self.jobs.drain()
-            print(f"配布物の世代が{self.restart_to}へ変わった。受け付けた仕事の終わりを待って起動し直す", flush=True)
-        return self.jobs.idle()
+            self.jobs.drain("effects")
+            print(f"配布物の世代が{self.pending_generation}へ変わった。受け付けた仕事の終わりを待って起動し直す", flush=True)
+        if not self.jobs.idle():
+            return False
+        self.restart_to = self.pending_generation
+        return True
 
     def _changed_generation(self) -> str | None:
         # 世代は配布物の内容を読んで求めるので、周期（CYCLE_SECONDS）ごとに1回だけ確かめる。  # pyfltr: allow-comment
@@ -520,8 +527,11 @@ class _Runner:
 
         開始を記録して終了の記録が無い作用（再起動の照会で決まらなかったもの、仕事が例外で終わったもの）から先に実行する。
         """
+        if self.pending_generation is not None and self.store.state.mode != "stopped":
+            # 起動し直しを待つ間は作用を始めない。中断の成立後は停止の報告と通知を実行して止まる。  # pyfltr: allow-comment
+            return
         for _ in range(_EFFECTS_PER_CYCLE):
-            if self.restart_to is not None or self.jobs.busy("effects"):
+            if self.jobs.busy("effects"):
                 return
             state = self.store.state
             effect = next(iter(state.inflight.values()), None) or next(iter(state.outbox.values()), None)
