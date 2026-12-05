@@ -1,5 +1,7 @@
 import contextlib
+import os
 import pathlib
+import shlex
 import subprocess
 import sys
 import threading
@@ -75,7 +77,8 @@ def _cancel_after_root_exits(pids: pathlib.Path, cancelled: threading.Event, hol
             while not pids.exists() and time.monotonic() < deadline:
                 time.sleep(0.02)
             root_pid, holder_pid = map(int, pids.read_text().split())
-            holders.append(psutil.Process(holder_pid))
+            with contextlib.suppress(psutil.NoSuchProcess):
+                holders.append(psutil.Process(holder_pid))
             root = psutil.Process(root_pid)
             if sys.platform == "win32":
                 root.wait(timeout=20)
@@ -111,7 +114,7 @@ def test_cancel_after_root_exits_stops_the_output_holder(tmp_path):
                 holder.kill()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="セッションの所属への終了要求を差し替える。WindowsはJobの終了で止める")
+@pytest.mark.skipif(sys.platform == "win32", reason="プロセスグループへの終了要求を差し替える。WindowsはJobの終了で止める")
 @pytest.mark.cpu_limit(3.0, reason="起点が先に終わり孫が止まらない実プロセス2つで、取消の完了と回収不能を区別する。")
 def test_cancel_that_cannot_stop_the_holder_is_not_a_plain_cancel(tmp_path, monkeypatch):
     """再レビュー#10-1: 孫の終了を確かめられなければ、`ProcessCancelled`ではなく`ReclaimError`で戻る。  pyfltr: allow-comment"""
@@ -121,6 +124,8 @@ def test_cancel_that_cannot_stop_the_holder_is_not_a_plain_cancel(tmp_path, monk
     kill, terminate = psutil.Process.kill, psutil.Process.terminate
     monkeypatch.setattr(psutil.Process, "kill", lambda target: None if target in holders else kill(target))
     monkeypatch.setattr(psutil.Process, "terminate", lambda target: None if target in holders else terminate(target))
+    killpg = os.killpg
+    monkeypatch.setattr(process_tree.os, "killpg", lambda pgid, signum: killpg(pgid, 0) if signum == 0 else None)
     monkeypatch.setattr(process_tree, "RECLAIM_TIMEOUT_SECONDS", 0.5)
     trigger = _cancel_after_root_exits(pids, cancelled, holders)
     try:
@@ -136,6 +141,78 @@ def test_cancel_that_cannot_stop_the_holder_is_not_a_plain_cancel(tmp_path, monk
         for holder in holders:
             with contextlib.suppress(psutil.Error):
                 kill(holder)
+
+
+def _cancel_and_expect_empty_group(root: str, pids: pathlib.Path) -> int:
+    """起点の終了を待って取消し、戻った時点で起点のプロセスグループが空であることを確かめる。  pyfltr: allow-comment"""
+    cancelled = threading.Event()
+    holders: list[psutil.Process] = []
+    trigger = _cancel_after_root_exits(pids, cancelled, holders)
+    try:
+        with pytest.raises(process_tree.ProcessCancelled):
+            process_tree.run_with_timeout(
+                [_python_without_launcher(), "-c", root], capture_output=True, timeout=30, cancelled=cancelled
+            )
+        trigger.join(25)
+        root_pid = int(pids.read_text().split()[0])
+        with pytest.raises(ProcessLookupError):
+            os.killpg(root_pid, 0)
+        return root_pid
+    finally:
+        for holder in holders:
+            with contextlib.suppress(psutil.Error):
+                holder.kill()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIXのプロセスグループの回収。WindowsはJobの所属数で確かめる")
+@pytest.mark.cpu_limit(
+    3.0, reason="次の子を起動して自分は終わる孫の連鎖を実プロセスで回し、取消が連鎖の全世代を止めることを確かめる。"
+)
+def test_cancel_stops_grandchildren_that_keep_replacing_themselves(tmp_path):
+    """再レビュー#11-1: 次の子を起動して終わる孫が続いても、取消はグループ全体を止めてから戻る。  pyfltr: allow-comment"""
+    pids = tmp_path / "pids"
+    generations = tmp_path / "generations"
+    chain = f'echo $$ >> {shlex.quote(str(generations))}; sh -c "$CHAIN" &'
+    root = (
+        "import os, pathlib, subprocess, sys, time; "
+        f"first = subprocess.Popen(['sh', '-c', {chain!r}], env={{**os.environ, 'CHAIN': {chain!r}}}); "
+        f"path = pathlib.Path({str(generations)!r}); deadline = time.monotonic() + 20\n"
+        "while (not path.exists() or len(path.read_text().split()) < 50) and time.monotonic() < deadline: time.sleep(0.02)\n"
+        f"pathlib.Path({str(pids)!r} + '.tmp').write_text(f'{{os.getpid()}} {{first.pid}}'); "
+        f"os.replace({str(pids)!r} + '.tmp', {str(pids)!r})"
+    )
+    _cancel_and_expect_empty_group(root, pids)
+    count = len(generations.read_text().split())
+    time.sleep(0.5)
+    assert len(generations.read_text().split()) == count, "取消の後も孫の連鎖が次の世代を起動した"
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="リーダースレッドだけを終了させる手順がLinuxのpthreadに依存する"
+)
+@pytest.mark.cpu_limit(
+    3.0, reason="リーダースレッドだけが終わり別のスレッドが出力を保持する孫を実プロセスで作り、取消が止めることを確かめる。"
+)
+def test_cancel_stops_grandchild_whose_leader_thread_exited(tmp_path):
+    """再レビュー#11-2: zombieと表示されても別のスレッドが動く孫を、回収済みと誤らずに止める。  pyfltr: allow-comment"""
+    pids = tmp_path / "pids"
+    holder = (
+        "import ctypes, threading, time; "
+        "threading.Thread(target=time.sleep, args=(60,)).start(); "
+        "ctypes.CDLL(None).pthread_exit(None)"
+    )
+    root = (
+        "import os, pathlib, subprocess, sys, time; "
+        f"holder = subprocess.Popen([sys.executable, '-c', {holder!r}]); "
+        "deadline = time.monotonic() + 20\n"
+        "while not pathlib.Path(f'/proc/{holder.pid}/task').exists() or "
+        "len(os.listdir(f'/proc/{holder.pid}/task')) < 2: time.sleep(0.02)\n"
+        "while open(f'/proc/{holder.pid}/stat').read().rsplit(')', 1)[1].split()[0] != 'Z' and time.monotonic() < deadline: "
+        "time.sleep(0.02)\n"
+        f"pathlib.Path({str(pids)!r} + '.tmp').write_text(f'{{os.getpid()}} {{holder.pid}}'); "
+        f"os.replace({str(pids)!r} + '.tmp', {str(pids)!r})"
+    )
+    _cancel_and_expect_empty_group(root, pids)
 
 
 @pytest.mark.cpu_limit(

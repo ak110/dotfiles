@@ -28,6 +28,7 @@ import contextvars
 import dataclasses
 import logging
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -530,17 +531,21 @@ def _communicate_until_cancelled(
 
 
 class _OwnedGroup:
-    """取消できる子の所有を、起点の終了後も辿れる単位で持つ。  pyfltr: allow-comment
+    """取消できる子の所有を、起点の終了後もカーネルが束ねる単位で持つ。  pyfltr: allow-comment
 
     起点から子孫を辿る回収は、起点が先に終わると親から離れた孫（出力を保持し続けるGitのssh等）を見失う。
-    POSIXでは子を新しいセッションの先頭として起動し、セッションの所属を回収の対象にする（`setsid`で離れた子孫は除く）。
-    Windowsでは停止状態の子をJobへ所属させてから再開し、Jobの所属を回収の対象にする（離脱を許した子孫は除く）。
+    PIDの一覧を走査して所属を判定する回収も、走査中に入れ替わった子と、リーダースレッドだけが終了した孫を見失う。
+    POSIXでは子を新しいプロセスグループ（セッション）の先頭として起動し、`killpg`でグループ全体へ一括して送る。
+    起点を待つ（回収する）までPGIDは再利用されないので、強制終了は起点の回収より前に送る。
+    強制終了を受けた所属は子を起動できず、グループが空になったことは`killpg(pgid, 0)`のESRCHで確かめる。
+    Windowsでは停止状態の子をJobへ所属させてから再開し、Jobの終了と所属数0で確かめる。
+    `setsid`・`setpgid`でグループを離れた子孫と、Jobからの離脱を許した子孫は対象外とする。
     正常に終わった子の子孫は止めない（所有の範囲を時間切れと取消の後始末に限る）。
     """
 
     def __init__(self, kwargs: dict[str, Any]) -> None:
         self._job: windows_job.WindowsJob | None = None
-        self._sid: int | None = None
+        self._pgid: int | None = None
         if sys.platform == "win32":
             self._job = windows_job.WindowsJob(kill_on_close=False)
             kwargs["creationflags"] = kwargs.get("creationflags", 0) | windows_job.CREATE_SUSPENDED
@@ -556,13 +561,13 @@ class _OwnedGroup:
 
     def adopt(self, process: subprocess.Popen[Any]) -> None:
         if self._job is None:
-            self._sid = process.pid
+            self._pgid = process.pid
             return
         owned: Any = process
         self._job.assign_suspended(int(owned._handle), process.pid)  # pylint: disable=protected-access
 
-    def stop(self, *, context: str) -> ReclaimError | None:
-        """所属を止め、終了を確認できなければ`ReclaimError`を返す（送出しない）。  pyfltr: allow-comment"""
+    def stop(self, process: subprocess.Popen[Any], *, context: str) -> ReclaimError | None:
+        """所属を止め、空になったと確かめられなければ`ReclaimError`を返す（送出しない）。  pyfltr: allow-comment"""
         if self._job is not None:
             try:
                 self._job.terminate(timeout=RECLAIM_TIMEOUT_SECONDS)
@@ -570,40 +575,70 @@ class _OwnedGroup:
                 reason = f"Windows Jobの所属の終了を確認できない: {type(error).__name__}: {error}"
                 return ReclaimError([reason], [], context=context, unresolved=[reason])
             return None
-        for _ in range(_FREEZE_MAX_ROUNDS):
-            if not (members := self._members()):
-                return None
-            if residual := reclaim_processes(members, timeout=RECLAIM_TIMEOUT_SECONDS):
-                return ReclaimError([describe(member) for member in residual], residual, context=context)
-        members = self._members()
-        reason = f"{_FREEZE_MAX_ROUNDS}回の回収の後もセッション{self._sid}の所属が増え続けた"
-        return ReclaimError([describe(member) for member in members], members, context=context, unresolved=[reason])
+        if self._pgid is None:
+            return None
+        pgid = self._pgid
+        if not FORCE_STOP.get():
+            _signal_group(pgid, signal.SIGTERM)
+            deadline = time.monotonic() + RECLAIM_TIMEOUT_SECONDS
+            while self._members(resources_only=True) and time.monotonic() < deadline:
+                time.sleep(_POLL_INTERVAL_SECONDS)
+        _signal_group(pgid, signal.SIGKILL)
+        _reap_owned_child(process)
+        deadline = time.monotonic() + RECLAIM_TIMEOUT_SECONDS
+        while _group_exists(pgid):
+            if time.monotonic() >= deadline:
+                members = self._members(resources_only=False)
+                reason = f"プロセスグループ{pgid}が強制終了の後も空にならない"
+                return ReclaimError([describe(member) for member in members], members, context=context, unresolved=[reason])
+            time.sleep(_POLL_INTERVAL_SECONDS)
+        return None
 
-    def _members(self) -> list[psutil.Process]:
-        if self._sid is None:
-            return []
+    def _members(self, *, resources_only: bool) -> list[psutil.Process]:
+        """グループの所属を列挙する。終了要求の猶予と残存の診断だけに使い、回収の完了の根拠にしない。  pyfltr: allow-comment"""
         members = []
         for pid in psutil.pids():
             try:
-                if pid == os.getpid() or os.getsid(pid) != self._sid:
+                if pid == os.getpid() or os.getpgid(pid) != self._pgid:
                     continue
                 member = psutil.Process(pid)
             except psutil.Error, OSError:
                 continue
-            if _holds_resources(member):
+            if not resources_only or _holds_resources(member):
                 members.append(member)
         return members
+
+
+def _signal_group(pgid: int, signum: int) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pgid, signum)
+
+
+def _group_exists(pgid: int) -> bool:
+    """所属が1つでも残ればTrueを返す。親として回収を待つ所属（subreaperの場合）はここで回収する。  pyfltr: allow-comment"""
+    with contextlib.suppress(ChildProcessError):
+        while os.waitpid(-pgid, os.WNOHANG)[0]:
+            pass
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 def _stop_abandoned(
     process: subprocess.Popen[Any], *, known: list[psutil.Process], pins: ProcessIdentityPins, group: _OwnedGroup | None
 ) -> ReclaimError | None:
-    """出力の終端を観測せずに待機を打ち切った子を、起点の子孫と所有の単位（あれば）ごと止める。  pyfltr: allow-comment
+    """出力の終端を観測せずに待機を打ち切った子を、所有の単位（あれば）と起点の子孫ごと止める。  pyfltr: allow-comment
 
+    所有の単位は起点を回収する前に止める（POSIXのPGIDは起点の回収までは再利用されない）。
+    起点の子孫の回収は、グループを離れた子孫のうち観測済みのものを止める。
     取消でも孫の終了を確かめられなければ`ReclaimError`を返し、呼び出し元は通常の取消の完了と区別して送出する。
     """
+    group_failure = None if group is None else group.stop(process, context="run_with_timeout")
     failure = stop_owned_process(process, context="run_with_timeout", known=known, pins=pins, output_open=True)
-    group_failure = None if group is None else group.stop(context="run_with_timeout")
     if failure is None:
         return group_failure
     if group_failure is not None:
