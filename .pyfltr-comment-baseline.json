@@ -6550,8 +6550,7 @@
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_plan_test.py": {
     "`atk`サブコマンドを主題とする確認を遮断しない。 受理形式の事前確認は入口の運用の規定（`agent-toolkit:run-commands/SKILL.md`）が定め、 hookの遮断では強制しない。": 1,
-    "dispatch_planの契約テスト。": 1,
-    "計画を編集する前に文章lintの資料を読み終えることを求めた条件が撤去済みであることを検証する。 `permission_mode`の値に依らず、新旧計画root配下の`*.md`に対する Write/Edit/MultiEditのみが警告対象となる。plan file以外の操作は 一切ブロック・警告しない。完成条件を満たさない状態での次工程移行の抑止は `ExitPlanMode`のブロックへ集約する。": 1
+    "dispatch_planの契約テスト。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_recovery_test.py": {
     "対象tool集合の追加漏れと内部出力の分離を契約として検証する。": 1,
