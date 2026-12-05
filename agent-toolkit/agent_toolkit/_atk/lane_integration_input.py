@@ -190,7 +190,7 @@ def integration_input(
             manifest = _restore_finalization_wis(args, record, manifest, names, expected, reviewed=reviewed, target=target)
             names = {row["name"] for row in manifest["wis"]}
         if names != expected:
-            resuming = (record.get("integration") or {}).get("phase") in {"git-integrated", "finalized"}
+            resuming = (record.get("integration") or {}).get("phase") in _SAVED_INPUT_PHASES
             if not resuming or (not issues and not _continues_frozen_wis(args, record, manifest, names, expected)):
                 issues.append("manifestのWI集合が選定の今回のレーン集合と一致しない")
     if issues:
@@ -248,7 +248,10 @@ def _continues_frozen_wis(
 ) -> bool:
     integration = record.get("integration") or {}
     phase = integration.get("phase")
-    if phase not in {"git-integrated", "finalized"}:
+    if phase not in _SAVED_INPUT_PHASES:
+        return False
+    # Git統合前は--restart-reviewと履歴書換えの記録が新しい統合を始めるため、受理済みの入力を使わない。  pyfltr: allow-comment
+    if phase in {"prepared", "merging", "verified"} and (args.restart_review or "rewrite_map" in integration):
         return False
     identity = integration["input"]
     if phase == "finalized" and (
@@ -261,6 +264,9 @@ def _continues_frozen_wis(
     frozen = identity["manifest"]["wis"]
     affected = finalization_wis(identity["manifest"])
     return {row["name"] for row in frozen} == names and affected <= expected
+
+
+_SAVED_INPUT_PHASES = frozenset({"prepared", "merging", "verified", "git-integrated", "finalized"})
 
 
 def finalization_wis(manifest: dict[str, typing.Any]) -> set[str]:
