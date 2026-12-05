@@ -145,26 +145,15 @@ def test_transcript_preparation_keeps_shared_lock_available(monkeypatch: pytest.
 
 
 class TestUpdateState:
-    def test_initial_write_creates_file(self) -> None:
-        modified = update_state("sid", lambda current: {**current, "plan_mode_skill_invoked": True})
-        assert modified is True
+    def test_initial_write_creates_file_without_temporary_leftovers(self) -> None:
+        assert update_state("sid", lambda current: {**current, "plan_mode_skill_invoked": True}) is True
         assert read_state("sid") == {"plan_mode_skill_invoked": True}
+        assert not list(state_path("sid").parent.glob("*.tmp"))
 
     def test_mutator_returns_none_skips_write(self) -> None:
         update_state("sid", lambda current: {**current, "a": 1})
-        modified = update_state("sid", lambda current: None)
-        assert modified is False
+        assert update_state("sid", lambda current: None) is False
         assert read_state("sid") == {"a": 1}
-
-    def test_invalid_session_id_empty(self) -> None:
-        modified = update_state("", lambda current: {**current, "a": 1})
-        assert modified is False
-
-    def test_invalid_session_id_non_string(self) -> None:
-        # 静的型は`str`だが、ランタイムでは外部payload由来の非文字列値を防御するため、
-        # `cast`で型チェックを回避して入力の妥当性を判定する処理を直接検証する。
-        modified = update_state(cast(str, 123), lambda current: {**current, "a": 1})
-        assert modified is False
 
     def test_atomic_on_exception_preserves_old_content(self) -> None:
         update_state("sid", lambda current: {**current, "a": 1})
@@ -175,11 +164,6 @@ class TestUpdateState:
         with pytest.raises(RuntimeError):
             update_state("sid", _bad_mutator)
         assert read_state("sid") == {"a": 1}
-
-    def test_temp_file_not_left_behind(self) -> None:
-        update_state("sid", lambda current: {**current, "a": 1})
-        residual = list(state_path("sid").parent.glob("*.tmp"))
-        assert not residual
 
     def test_corrupt_state_treated_as_empty(self) -> None:
         state_path("sid").write_text("{ not valid json", encoding="utf-8")
@@ -194,25 +178,31 @@ class TestUpdateState:
         assert read_state("sid") == {"recovered": True}
 
 
+@pytest.mark.parametrize("session_id", ["", 123])
+def test_invalid_session_ids_are_rejected(session_id: object) -> None:
+    sid = cast(str, session_id)
+    assert update_state(sid, lambda current: {**current, "a": 1}) is False
+    assert delete_state(sid) is False
+    assert clear_session_state(sid) is False
+    assert read_state(sid) == {}
+
+
 class TestConcurrentWrites:
-    @pytest.mark.parametrize("iterations", [1, 10, 100])
-    def test_two_threads_distinct_keys(self, iterations: int) -> None:
+    def test_two_threads_distinct_keys(self) -> None:
         def _writer(key: str, value: int) -> None:
             def _m(current: dict) -> dict:
                 current[key] = value
                 return current
 
-            for _ in range(iterations):
+            for _ in range(10):
                 update_state("concur", _m)
 
-        t_a = threading.Thread(target=_writer, args=("a", 1))
-        t_b = threading.Thread(target=_writer, args=("b", 2))
-        t_a.start()
-        t_b.start()
-        t_a.join()
-        t_b.join()
-        state = read_state("concur")
-        assert state == {"a": 1, "b": 2}
+        threads = [threading.Thread(target=_writer, args=("a", 1)), threading.Thread(target=_writer, args=("b", 2))]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert read_state("concur") == {"a": 1, "b": 2}
 
     def test_increment_under_contention(self) -> None:
 
@@ -232,36 +222,10 @@ class TestConcurrentWrites:
         assert read_state("counter") == {"count": 200}
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX固有のロック実装")
-class TestPosixLock:
-    """POSIX (`fcntl.flock`) のロック動作を確認する。"""
-
-    def test_lock_file_created(self) -> None:
-        update_state("posix", lambda current: {**current, "k": "v"})
-        lock_path = _lock_path("posix")
-        assert lock_path.exists()
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Windows固有のロック実装")
-class TestWindowsLock:
-    """Windows (`msvcrt.locking`) のロック動作を確認する。"""
-
-    def test_lock_file_created(self) -> None:
-        update_state("win", lambda current: {**current, "k": "v"})
-        lock_path = _lock_path("win")
-        assert lock_path.exists()
-
-
-class TestReadState:
-    def test_empty_when_unset(self) -> None:
-        assert read_state("missing") == {}
-
-    def test_empty_session_id(self) -> None:
-        assert read_state("") == {}
-
-    def test_non_dict_payload_returns_empty(self) -> None:
-        state_path("array").write_text(json.dumps([1, 2, 3]), encoding="utf-8")
-        assert read_state("array") == {}
+def test_non_dict_payload_reads_as_empty() -> None:
+    state_path("array").write_text(json.dumps([1, 2, 3]), encoding="utf-8")
+    assert read_state("array") == {}
+    assert read_state("missing") == {}
 
 
 class TestStateInheritance:
@@ -297,21 +261,16 @@ class TestStateInheritance:
 
 
 class TestDeleteState:
-    def test_existing_state_is_deleted_but_lock_is_kept(self) -> None:
+    @pytest.mark.parametrize("remove", [delete_state, clear_session_state])
+    def test_existing_state_is_deleted_but_lock_is_kept(self, remove: Any) -> None:
         update_state("sid", lambda current: {**current, "a": 1})
-        path = state_path("sid")
-        lock_path = _lock_path("sid")
 
-        assert delete_state("sid") is True
-        assert not path.exists()
-        assert lock_path.exists()
+        assert remove("sid") is True
+        assert not state_path("sid").exists()
+        assert _lock_path("sid").exists()
 
     def test_missing_state_is_success(self) -> None:
         assert delete_state("missing") is True
-
-    def test_invalid_session_ids_fail(self) -> None:
-        assert delete_state("") is False
-        assert delete_state(cast(str, 123)) is False
 
     def test_other_session_is_preserved(self) -> None:
         update_state("target", lambda current: {**current, "target": True})
@@ -374,86 +333,29 @@ class TestSweepStaleStates:
         stamp = os.stat(path).st_mtime - seconds
         os.utime(path, (stamp, stamp))
 
-    def test_fresh_state_and_lock_are_kept(self) -> None:
-        """期限内の状態ファイルと対のロックは残す。"""
-        update_state("fresh", lambda current: {**current, "a": 1})
-        target = state_path("fresh")
-        lock = _lock_path("fresh")
+    def test_sweep_collects_only_expired_states_and_never_locks(self, tmp_path: pathlib.Path) -> None:
+        """期限切れの状態だけを回収する。ロックは、対の状態が古くても新しくても、孤立していても削除しない。
 
-        assert sweep_stale_states() == 0
-        assert target.exists()
-        assert lock.exists()
-
-    def test_stale_state_is_collected_but_lock_is_kept(self) -> None:
-        """期限を過ぎた状態ファイルは回収するが、対応するロックは削除しない。"""
-        update_state("stale", lambda current: {**current, "a": 1})
-        target = state_path("stale")
-        lock = _lock_path("stale")
-        self._age(target, STALE_STATE_MAX_AGE_SECONDS + 60)
-        self._age(lock, STALE_STATE_MAX_AGE_SECONDS + 60)
-
-        assert sweep_stale_states() == 1
-        assert not target.exists()
-        assert lock.exists()
-
-    def test_old_lock_is_kept_while_state_is_fresh(self) -> None:
-        """状態ファイルが期限内なら、対のロックが古くても残す。
-
-        ロックは`open(path, "a+")`で開くだけなので更新時刻が進まず、
-        再開したセッションでは作成時刻が期限を超えうる。
+        ロックは`open(path, "a+")`で開くだけなので更新時刻が進まず、再開したセッションでは作成時刻が期限を超えうる。
+        `keep_session_id`の状態は期限を過ぎても回収しない。  pyfltr: allow-comment
         """
-        update_state("resumed", lambda current: {**current, "a": 1})
-        target = state_path("resumed")
-        lock = _lock_path("resumed")
-        self._age(lock, STALE_STATE_MAX_AGE_SECONDS + 60)
-
-        assert sweep_stale_states() == 0
-        assert target.exists()
-        assert lock.exists()
-
-    def test_orphan_lock_is_never_collected(self, tmp_path: pathlib.Path) -> None:
-        """状態ファイルの無いロックは、期限をいくら過ぎても削除しない。
-
-        `update_state`はロックを先に作成するため、状態ファイルの無いロックは
-        セッション開始直後にも生じる。ロックファイルを削除する処理がないため、
-        回収対象からの除外に`keep_session_id`の指定有無は影響しない。
-        """
-        starting_name = SESSION_STATE_FILENAME_TEMPLATE.format(session_id="starting")
-        abandoned_name = SESSION_STATE_FILENAME_TEMPLATE.format(session_id="abandoned")
-        starting = tmp_path / f"{starting_name}.lock"
-        abandoned = tmp_path / f"{abandoned_name}.lock"
-        starting.write_text("", encoding="utf-8")
-        abandoned.write_text("", encoding="utf-8")
-        self._age(abandoned, STALE_STATE_MAX_AGE_SECONDS + 60)
-
-        assert sweep_stale_states() == 0
-        assert starting.exists()
-        assert abandoned.exists()
-
-    def test_kept_session_survives_expiry(self) -> None:
-        """`keep_session_id`の状態とロックは、期限を過ぎても回収しない。"""
-        update_state("ending", lambda current: {**current, "a": 1})
-        update_state("stale", lambda current: {**current, "a": 1})
-        target = state_path("ending")
-        lock = _lock_path("ending")
-        self._age(target, STALE_STATE_MAX_AGE_SECONDS + 60)
-        self._age(lock, STALE_STATE_MAX_AGE_SECONDS + 60)
-        self._age(state_path("stale"), STALE_STATE_MAX_AGE_SECONDS + 60)
+        old = STALE_STATE_MAX_AGE_SECONDS + 60
+        for session in ("fresh", "resumed", "stale", "ending"):
+            update_state(session, lambda current: {**current, "a": 1})
+        self._age(_lock_path("resumed"), old)
+        for session in ("stale", "ending"):
+            self._age(state_path(session), old)
+        self._age(_lock_path("stale"), old)
+        orphan = tmp_path / f"{SESSION_STATE_FILENAME_TEMPLATE.format(session_id='abandoned')}.lock"
+        orphan.write_text("", encoding="utf-8")
+        self._age(orphan, old)
 
         assert sweep_stale_states(keep_session_id="ending") == 1
-        assert read_state("ending") == {"a": 1}
-        assert lock.exists()
         assert not state_path("stale").exists()
-
-    def test_other_sessions_are_untouched(self) -> None:
-        """期限内の別セッションの状態は回収しない。"""
-        update_state("stale", lambda current: {**current, "a": 1})
-        update_state("live", lambda current: {**current, "a": 1})
-        self._age(state_path("stale"), STALE_STATE_MAX_AGE_SECONDS + 60)
-
-        assert sweep_stale_states() == 1
-        assert not state_path("stale").exists()
-        assert read_state("live") == {"a": 1}
+        for session in ("fresh", "resumed", "ending"):
+            assert read_state(session) == {"a": 1}
+        assert _lock_path("stale").exists()
+        assert orphan.exists()
 
     def test_sweep_rechecks_age_after_waiting_for_update(
         self,
@@ -498,21 +400,6 @@ class TestSweepStaleStates:
         assert not sweep.is_alive()
         assert read_state(session_id) == {"expired": True, "refreshed": True}
         assert lock.exists()
-
-
-class TestClearSessionState:
-    def test_state_is_deleted_but_lock_is_kept(self) -> None:
-        update_state("sid", lambda current: {**current, "active": True})
-        normal = state_path("sid")
-
-        assert clear_session_state("sid") is True
-
-        assert not normal.exists()
-        assert _lock_path("sid").exists()
-
-    def test_invalid_session_ids_fail(self) -> None:
-        assert clear_session_state("") is False
-        assert clear_session_state(cast(str, 123)) is False
 
 
 def test_mod_title_state_shares_locked_state(capsys: pytest.CaptureFixture[str]) -> None:

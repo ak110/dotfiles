@@ -6,7 +6,7 @@ import pathlib
 import pytest
 import session_review_evidence as evidence
 from agent_toolkit._testing.helpers import _write_transcript
-from agent_toolkit._testing.session_evidence_support import hook_attachment, read_jsonl
+from agent_toolkit._testing.session_evidence_support import hook_context, read_jsonl
 
 
 def test_warn_excludes_hook_marker_in_command_output(
@@ -40,17 +40,7 @@ def test_warn_keeps_hook_marker_in_hook_record(
     notice = "[auto-generated: agent-toolkit/pretooluse][warn] 実行時の警告"
     transcript = _write_transcript(
         tmp_path,
-        [
-            {
-                "type": "attachment",
-                "attachment": {
-                    "type": "hook_additional_context",
-                    "hookName": "PreToolUse:Bash",
-                    "toolUseID": "call-1",
-                    "content": [notice],
-                },
-            }
-        ],
+        [hook_context([notice])],
     )
 
     assert evidence.main([str(transcript), "--warn"]) == 0
@@ -74,16 +64,7 @@ def test_warn_keeps_xml_hook_marker_in_hook_record(
     notice = f"<{element} {attributes}>\n実行時の警告\n</{element}>"
     transcript = _write_transcript(
         tmp_path,
-        [
-            hook_attachment(
-                {
-                    "type": "hook_additional_context",
-                    "hookName": "PreToolUse:Bash",
-                    "toolUseID": "call-xml-warn",
-                    "content": [notice],
-                }
-            )
-        ],
+        [hook_context([notice], tool_use_id="call-xml-warn")],
     )
 
     assert evidence.main([str(transcript), "--warn"]) == 0

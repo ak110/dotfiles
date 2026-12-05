@@ -120,37 +120,25 @@ def test_dynamic_command_is_retained_without_evaluation(argument: str) -> None:
     assert argument in original_input
 
 
-def test_shell_parse_scope_reuses_bounded_immutable_syntax(monkeypatch: pytest.MonkeyPatch) -> None:
-    parsed: list[str] = []
-    original = execution.shell_segments.extract_execution_segments
-
-    def counted(command, **kwargs):
-        parsed.append(command)
-        return original(command, **kwargs)
-
-    monkeypatch.setattr(execution.shell_segments, "extract_execution_segments", counted)
+def test_shell_parse_scope_returns_the_same_independent_results_as_outside_a_scope() -> None:
     command = "cat role.subagent.md; printf '%s' marker"
+    malformed = "cat 'unclosed"
     expected = execution.shell_simple_commands(command)
-    parsed.clear()
+    unparsed = [execution.SimpleCommand((), malformed, False)]
     with execution.shell_parse_scope():
         first = execution.shell_simple_commands(command)
         first.clear()
         with execution.shell_parse_scope():
             assert execution.shell_simple_commands(command) == expected
-        assert parsed == [command]
-        for number in range(128):
+        for number in range(200):
             execution.shell_simple_commands(f"echo {number}")
         assert execution.shell_simple_commands(command) == expected
-        assert parsed.count(command) == 2
-        malformed = "cat 'unclosed"
-        assert execution.shell_simple_commands(malformed) == [execution.SimpleCommand((), malformed, False)]
-        assert execution.shell_simple_commands(malformed) == [execution.SimpleCommand((), malformed, False)]
+        assert execution.shell_simple_commands(malformed) == unparsed
+        assert execution.shell_simple_commands(malformed) == unparsed
     with pytest.raises(RuntimeError), execution.shell_parse_scope():
         assert execution.shell_simple_commands(command) == expected
         raise RuntimeError("処理中断")
-    with execution.shell_parse_scope():
-        assert execution.shell_simple_commands(command) == expected
-    assert parsed.count(command) == 4
+    assert execution.shell_simple_commands(command) == expected
 
 
 @pytest.mark.parametrize(

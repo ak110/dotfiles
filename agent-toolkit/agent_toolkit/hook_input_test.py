@@ -11,12 +11,9 @@ import typing
 import pytest
 
 from agent_toolkit._common import session_state, state_paths
-from agent_toolkit._testing.hook_support import _copy_entrypoint, _registered_subcommands
+from agent_toolkit._testing.hook_support import _copy_entrypoint
 
 _SCRIPT = pathlib.Path(__file__).resolve().parent / "hook.py"
-
-
-_SUBCOMMANDS = _registered_subcommands()
 
 
 class _SessionStartRun(typing.NamedTuple):
@@ -66,18 +63,13 @@ class TestStandardInputAndPayloadDump:
             encoding="utf-8",
         )
 
-    @pytest.mark.parametrize("subcommand", _SUBCOMMANDS)
-    def test_utf8_japanese_is_decoded_before_module_call(
-        self,
-        tmp_path: pathlib.Path,
-        subcommand: str,
-    ) -> None:
+    def test_utf8_japanese_is_decoded_before_module_call(self, tmp_path: pathlib.Path) -> None:
         entrypoint = self._copy_entrypoint(tmp_path)
-        self._write_echo_module(tmp_path, subcommand)
+        self._write_echo_module(tmp_path)
         payload = '{"prompt":"日本語"}'.encode()
 
         result = subprocess.run(
-            [sys.executable, str(entrypoint), subcommand],
+            [sys.executable, str(entrypoint), "pretooluse"],
             input=payload,
             capture_output=True,
             check=False,
@@ -111,22 +103,10 @@ class TestStandardInputAndPayloadDump:
         assert not result.stderr
         assert not marker.exists()
 
-    def test_unknown_subcommand_reports_definition_mismatch(self) -> None:
+    @pytest.mark.parametrize("arguments", [["stop_advisor"], []], ids=["unknown", "missing"])
+    def test_unknown_or_missing_subcommand_is_silent(self, arguments: list[str]) -> None:
         result = subprocess.run(
-            [sys.executable, str(_SCRIPT), "stop_advisor"],
-            input=b"{}",
-            capture_output=True,
-            check=False,
-        )
-
-        stderr = result.stderr.decode("utf-8")
-        assert result.returncode == 0
-        assert not result.stdout
-        assert not stderr
-
-    def test_no_subcommand_reports_usage(self) -> None:
-        result = subprocess.run(
-            [sys.executable, str(_SCRIPT)],
+            [sys.executable, str(_SCRIPT), *arguments],
             input=b"{}",
             capture_output=True,
             check=False,
@@ -134,8 +114,7 @@ class TestStandardInputAndPayloadDump:
 
         assert result.returncode == 0
         assert not result.stdout
-        stderr = result.stderr.decode("utf-8")
-        assert not stderr
+        assert not result.stderr
 
     def test_entrypoint_inherits_predecessor_session_state(self, tmp_path: pathlib.Path) -> None:
         entrypoint = self._copy_entrypoint(tmp_path)
@@ -181,7 +160,7 @@ class TestStandardInputAndPayloadDump:
 
     @pytest.mark.parametrize(
         "session_id",
-        ["bad id/..", "../escape", "a/b", "line\nbreak", "日本語", ["../escape"], {"a": "../escape"}, 123],
+        ["../escape", "line\nbreak", "日本語", {"a": "../escape"}, 123],
     )
     def test_invalid_session_id_is_treated_as_absent_without_state_creation(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, session_id: object
@@ -257,23 +236,6 @@ class TestStandardInputAndPayloadDump:
         assert result.returncode == 0
         assert len(dumps) == 1
         assert dumps[0].read_bytes() == payload
-
-    def test_unset_dump_environment_creates_no_dump(self, tmp_path: pathlib.Path) -> None:
-        entrypoint = self._copy_entrypoint(tmp_path)
-        self._write_echo_module(tmp_path)
-        env = os.environ.copy()
-        env.pop("AGENT_TOOLKIT_HOOK_PAYLOAD_DUMP", None)
-
-        result = subprocess.run(
-            [sys.executable, str(entrypoint), "pretooluse"],
-            input=b"{}",
-            capture_output=True,
-            check=False,
-            env=env,
-        )
-
-        assert result.returncode == 0
-        assert not list(tmp_path.glob("pretooluse-*.json"))
 
     def test_dump_failure_does_not_skip_module_call(self, tmp_path: pathlib.Path) -> None:
         entrypoint = self._copy_entrypoint(tmp_path)

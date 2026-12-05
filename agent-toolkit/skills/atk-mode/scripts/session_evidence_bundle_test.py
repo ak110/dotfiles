@@ -10,7 +10,7 @@ from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_support import (
     codex_tool_result_entry,
     codex_tool_use_entry,
-    hook_attachment,
+    hook_context,
     read_jsonl,
 )
 from session_evidence_extract import _CollectedRecord, _load_records
@@ -118,13 +118,10 @@ def test_bundle_writes_every_scan_to_files_and_returns_summary_only(
                     "content": [{"type": "tool_result", "tool_use_id": "call-2", "content": "warning: 警告が出た"}],
                 },
             },
-            hook_attachment(
-                {
-                    "type": "hook_additional_context",
-                    "hookName": "PostToolUse:Bash",
-                    "toolUseID": "call-2",
-                    "content": ["[auto-generated: agent-toolkit/posttooluse][notice] 通知本文"],
-                }
+            hook_context(
+                ["[auto-generated: agent-toolkit/posttooluse][notice] 通知本文"],
+                tool_use_id="call-2",
+                hook_name="PostToolUse:Bash",
             ),
             {
                 "type": "user",

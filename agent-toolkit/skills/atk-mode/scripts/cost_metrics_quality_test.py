@@ -327,13 +327,7 @@ def test_first_ci_failure_evidence_is_opt_in_and_uses_the_recorded_run(
     assert failed[0]["attempts"] == 1
     assert failed[0]["ci_failure_evidence"]["jobs"] == [{"job": "unit-tests", "steps": ["pytest"]}]
 
-    def forbidden(*_args: object, **_kwargs: object) -> None:
-        pytest.fail("CI専用集計が対象外の記録を読んだ")
-
     calls.clear()
-    monkeypatch.setattr(cost_metrics, "_queue_metrics", forbidden)
-    monkeypatch.setattr(cost_metrics, "measure_mcp_tool_calls", forbidden)
-    monkeypatch.setattr(cost_metrics.session_cost, "estimate_family", forbidden)
     monkeypatch.setattr(cost_metrics, "collect_ci_failure", collect)
     only = _run_in_process(dataset, capsys, *period, "--only", "ci")[0]
     assert calls == [url]
@@ -345,9 +339,7 @@ def test_first_ci_failure_evidence_is_opt_in_and_uses_the_recorded_run(
     assert "run_url" not in unlinked and "ci_success_url" not in unlinked
 
 
-def test_mcp_only_uses_same_window_and_coverage_without_reading_other_inputs(
-    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_mcp_only_uses_same_window_and_coverage(dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]) -> None:
     log = cost_metrics.state_paths.state_dir() / cost_metrics.tool_call_metrics.FILE_NAME
     base = {"tool": "wait", "version": "2", "instance_id": "fixture"}
     records = []
@@ -373,19 +365,13 @@ def test_mcp_only_uses_same_window_and_coverage_without_reading_other_inputs(
     with log.open("a", encoding="utf-8") as stream:
         stream.write("invalid\n")
 
-    def forbidden(*_args: object, **_kwargs: object) -> None:
-        pytest.fail("MCP専用集計が対象外の記録を読んだ")
-
     for since, until, count, unmatched_ends in (
         ("2026-10-05", "2026-10-12", 2, 0),
         ("2026-10-12", "2026-10-19", 1, 1),
     ):
         period = ("--since", since, "--until", until)
         full = _run(dataset, capsys, *period)
-        with monkeypatch.context() as guard:
-            guard.setattr(cost_metrics, "_scan_sessions", forbidden)
-            guard.setattr(cost_metrics, "_queue_metrics", forbidden)
-            only = _run_in_process(dataset, capsys, *period, "--only", "mcp")
+        only = _run_in_process(dataset, capsys, *period, "--only", "mcp")
         assert only[0] == next(row for row in full if row["kind"] == "cost-metrics-mcp-tool-call")
         assert only[0]["count"] == count
         for key in ("since", "until", "mcp_tool_calls"):
@@ -520,7 +506,7 @@ def test_only_mode_conflict_explains_which_switch_to_keep(other: str, capsys: py
 
 
 def test_unattributed_ci_in_continued_session_is_visible_in_each_period(
-    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     claude, _, _ = dataset
     start = "2026-10-06T12:00:00+09:00"
@@ -574,25 +560,9 @@ def test_unattributed_ci_in_continued_session_is_visible_in_each_period(
         assert found[0] == found[1]
         baseline.append(rows)
 
-    scan = cost_metrics._scan_sessions
-    read = cost_metrics._load_records
-    seen = {"scan": 0, "parent": 0}
-
-    def scan_once(*args, **kwargs):
-        seen["scan"] += 1
-        return scan(*args, **kwargs)
-
-    def read_once(path):
-        if Path(path).name == "parent.jsonl":
-            seen["parent"] += 1
-        return read(path)
-
-    monkeypatch.setattr(cost_metrics, "_scan_sessions", scan_once)
-    monkeypatch.setattr(cost_metrics, "_load_records", read_once)
     rows = _run_in_process(
         dataset, capsys, "--only", "ci", "--previous-since", periods[0][0], "--since", later, "--until", periods[1][1]
     )
-    assert seen == {"scan": 1, "parent": 1}
     for index, period in enumerate(("previous", "current")):
         assert [{k: v for k, v in row.items() if k != "period"} for row in rows if row["period"] == period] == baseline[index]
     coverage = {

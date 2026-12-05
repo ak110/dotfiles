@@ -131,8 +131,8 @@ def test_living_roots_include_waiting_but_preserve_activity(
     assert {path: path.read_bytes() for path in before} == before
 
 
-@pytest.mark.parametrize("invalid", ["broken", "mismatched", "missing-process", "reused", "dead"])
-def test_living_roots_require_valid_process_evidence(tmp_path: pathlib.Path, invalid: str) -> None:
+@pytest.mark.parametrize("variant", ["live", "broken", "mismatched", "missing-process", "reused", "dead"])
+def test_living_roots_and_sweep_require_valid_process_evidence(tmp_path: pathlib.Path, variant: str) -> None:
     session_activity.record_activity(
         {"session_id": "root", "hook_event_name": "SessionStart"},
         process=_host("codex"),
@@ -140,38 +140,21 @@ def test_living_roots_require_valid_process_evidence(tmp_path: pathlib.Path, inv
     )
     path = session_activity.activity_directory(tmp_path) / "root.json"
     record = json.loads(path.read_text(encoding="utf-8"))
-    if invalid == "mismatched":
+    if variant == "mismatched":
         record["session_id"] = "other"
-    elif invalid == "missing-process":
-        record.pop("process")
-    elif invalid == "reused":
-        record["process"]["start_id"] = "other-generation"
-    elif invalid == "dead":
-        record["process"] = {"pid": 2147483647, "create_time": 1}
-    path.write_text("{" if invalid == "broken" else json.dumps(record), encoding="utf-8")
-    before = path.read_bytes()
-    assert not session_activity.living_root_session_ids(state_root=tmp_path)
-    expected = "終了" if invalid == "dead" else "不明"
-    assert session_activity.root_activity("root", state_root=tmp_path)["status"] == expected
-    assert path.read_bytes() == before
-
-
-@pytest.mark.parametrize("variant", ["live", "dead", "reused", "missing-process", "broken"])
-def test_sweep_removes_only_records_of_exited_processes(tmp_path: pathlib.Path, variant: str) -> None:
-    session_activity.record_activity(
-        {"session_id": "root", "hook_event_name": "SessionStart"},
-        process=_host("codex"),
-        state_root=tmp_path,
-    )
-    path = session_activity.activity_directory(tmp_path) / "root.json"
-    record = json.loads(path.read_text(encoding="utf-8"))
-    if variant == "dead":
-        record["process"] = {"pid": 2147483647, "create_time": 1}
-    elif variant == "reused":
-        record["process"]["start_id"] = "other-generation"
     elif variant == "missing-process":
         record.pop("process")
+    elif variant == "reused":
+        record["process"]["start_id"] = "other-generation"
+    elif variant == "dead":
+        record["process"] = {"pid": 2147483647, "create_time": 1}
     path.write_text("{" if variant == "broken" else json.dumps(record), encoding="utf-8")
+    before = path.read_bytes()
+    live = variant == "live"
+    assert session_activity.living_root_session_ids(state_root=tmp_path) == ({"root"} if live else set())
+    status = session_activity.root_activity("root", state_root=tmp_path)["status"]
+    assert status == ("稼働中" if live else "終了" if variant == "dead" else "不明"), status
+    assert path.read_bytes() == before
     exited = variant in {"dead", "reused"}
     assert session_activity.sweep_exited_records(state_root=tmp_path) == int(exited)
     assert path.exists() is not exited

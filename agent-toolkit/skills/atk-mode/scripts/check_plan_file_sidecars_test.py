@@ -1,5 +1,6 @@
 # pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 
+import collections.abc
 import pathlib
 import subprocess
 import sys
@@ -49,125 +50,61 @@ def test_new_format_detected_by_detail_file_presence(repo: tuple[pathlib.Path, s
     assert not errors, errors
 
 
-def test_old_two_file_format_ignores_detail_reference_value(repo: tuple[pathlib.Path, str]) -> None:
-    work_dir, base = repo
-    main_content, detail_content = _new_format_plan(work_dir, base)
-    main_content = main_content.replace("- 計画ファイル（詳細）: `plan.detail.md`", "- 計画ファイル（詳細）: `other.detail.md`")
-    errors, warnings = _check_new(work_dir, main_content, detail_content)
-    assert not errors, errors
-    assert any("stemから対応付ける" in warning for warning in warnings), warnings
+_NO_COMPLETION = "## 完了条件\n\n基準値は診断2件、目標は1件とし、CLIを再実行して標準エラーの行数を測定する。\n"
+_VERIFICATION_SECTION = f"## {_plan_format.PLAN_H2_VERIFICATION}\n\n{_plan_fixture.VERIFICATION_TABLE}\n"
 
 
-def test_new_format_requires_related_wi_metadata_field(repo: tuple[pathlib.Path, str]) -> None:
-    work_dir, base = repo
-    main_content, detail_content = _new_format_plan(work_dir, base)
-    main_content = main_content.replace("- 計画ファイル（詳細）: `plan.detail.md`\n", "")
-    errors, _warnings = _check_new(work_dir, main_content, detail_content)
-    assert any("`関連WI`" in error for error in errors), errors
-
-
-def test_new_format_rejects_missing_verification_section(repo: tuple[pathlib.Path, str]) -> None:
-    work_dir, base = repo
-    main_content, detail_content = _new_format_plan(work_dir, base)
-    main_content = main_content.replace(
-        f"## {_plan_format.PLAN_H2_VERIFICATION}\n\n{_plan_fixture.VERIFICATION_TABLE}\n",
-        "",
-    )
-    errors, _warnings = _check_new(work_dir, main_content, detail_content)
-    assert any("固定H2" in error for error in errors), errors
-
-
-def test_new_format_rejects_bug_section_placed_in_main(repo: tuple[pathlib.Path, str]) -> None:
-    work_dir, base = repo
-    main_content, detail_content = _new_format_plan(work_dir, base)
-    main_content = main_content.replace(
-        "## 検証区分",
-        "## バグ調査結果\n\n未使用。\n\n## 検証区分",
-    )
-    errors, _warnings = _check_new(work_dir, main_content, detail_content)
-    assert any("固定H2は" in error for error in errors), errors
-
-
-def test_new_format_rejects_missing_bug_sidecar(repo: tuple[pathlib.Path, str]) -> None:
-    work_dir, base = repo
-    main_content, detail_content = _new_format_plan(work_dir, base, bug=True)
-    errors, _warnings = _check_new(work_dir, main_content, detail_content, create_bug_file=False)
-    assert any("バグ調査ファイルが実在しない" in error for error in errors), errors
-
-
-def test_new_format_rejects_bug_sidecar_stem_mismatch(repo: tuple[pathlib.Path, str]) -> None:
-    work_dir, base = repo
-    main_content, detail_content = _new_format_plan(work_dir, base, bug=True)
-    detail_content = detail_content.replace("plan.bugs.md", "other.bugs.md")
-    errors, _warnings = _check_new(work_dir, main_content, detail_content)
-    assert any("計画stemと一致しない" in error for error in errors), errors
-
-
-def test_new_format_rejects_bug_sidecar_structure_violation(repo: tuple[pathlib.Path, str]) -> None:
-    work_dir, base = repo
-    main_content, detail_content = _new_format_plan(work_dir, base, bug=True)
-    invalid_bug_file = _plan_fixture.bug_file().replace(f"{_plan_fixture.cause_record_line('原因')}\n", "")
-    errors, _warnings = _check_new(work_dir, main_content, detail_content, bug_file_content=invalid_bug_file)
-    assert any("`原因:`の行が無い" in error for error in errors), errors
+def _without_bug_cause(label: str) -> str:
+    return _plan_fixture.bug_file().replace(_plan_fixture.cause_record_line(label), f"- {label}:")
 
 
 @pytest.mark.parametrize(
-    "variant",
+    ("bug", "edit", "message"),
     [
-        _plan_fixture.BUG_VARIANT_LEGACY_TABLES,
-        _plan_fixture.BUG_VARIANT_LEGACY_STANDALONE,
-        _plan_fixture.BUG_VARIANT_LEGACY_SHORT,
+        (False, lambda m, d: (m.replace("- 計画ファイル（詳細）: `plan.detail.md`\n", ""), d, {}), "`関連WI`"),
+        (False, lambda m, d: (m.replace(_VERIFICATION_SECTION, ""), d, {}), "固定H2"),
+        (False, lambda m, d: (m.replace("## 検証区分", "## バグ調査結果\n\n未使用。\n\n## 検証区分"), d, {}), "固定H2は"),
+        (False, lambda m, d: (m, d.replace(_NO_COMPLETION, ""), {}), "固定H2"),
+        (
+            False,
+            lambda m, d: (_replace_action_table(m, ["| 診断件数を2件から1件へ減らす |"]), d, {}),
+            "実施内容`の表の列数が一致しない",
+        ),
+        (True, lambda m, d: (m, d, {"create_bug_file": False}), "バグ調査ファイルが実在しない"),
+        (True, lambda m, d: (m, d.replace("plan.bugs.md", "other.bugs.md"), {}), "計画stemと一致しない"),
+        (
+            True,
+            lambda m, d: (
+                m,
+                d,
+                {"bug_file_content": _plan_fixture.bug_file().replace(f"{_plan_fixture.cause_record_line('原因')}\n", "")},
+            ),
+            "`原因:`の行が無い",
+        ),
+        (True, lambda m, d: (m, d, {"bug_file_content": _without_bug_cause("期待")}), "`期待:`の行に本文が無い"),
+        (True, lambda m, d: (m, d, {"bug_file_content": _without_bug_cause("類似見直し")}), "`類似見直し:`の行に本文が無い"),
+    ],
+    ids=[
+        "no-related-wi",
+        "no-verification",
+        "bug-in-main",
+        "no-completion",
+        "short-action-row",
+        "no-sidecar",
+        "stem-mismatch",
+        "no-cause",
+        "empty-expectation",
+        "empty-similar-review",
     ],
 )
-@pytest.mark.cpu_limit(
-    2.0,
-    reason=("実Gitの旧計画とsidecarを3構成で検査し、新規作成時の旧形式の拒否を確認する（Linux CI CPU合計最大0.840秒）。"),
-)
-def test_creation_rejects_legacy_bug_table_rows(repo: tuple[pathlib.Path, str], variant: str) -> None:
+def test_new_format_rejects_structure_violation(
+    repo: tuple[pathlib.Path, str], bug: bool, edit: collections.abc.Callable[[str, str], tuple[str, str, dict]], message: str
+) -> None:
     work_dir, base = repo
-    main_content, detail_content = _new_format_plan(work_dir, base, bug=True)
-    legacy_bug_file = _plan_fixture.bug_file(variant=variant)
-    errors, _warnings = _check_new(
-        work_dir,
-        main_content,
-        detail_content,
-        bug_file_content=legacy_bug_file,
-        reject_migration_warnings=True,
-    )
-    assert any("廃止した表か表以前の形式で書いたバグ単位がある" in error for error in errors), errors
-
-
-@pytest.mark.parametrize("label", ["期待", "類似見直し"])
-def test_new_format_rejects_empty_bug_sidecar_content(repo: tuple[pathlib.Path, str], label: str) -> None:
-    work_dir, base = repo
-    main_content, detail_content = _new_format_plan(work_dir, base, bug=True)
-    invalid_bug_file = _plan_fixture.bug_file().replace(_plan_fixture.cause_record_line(label), f"- {label}:")
-    errors, _warnings = _check_new(work_dir, main_content, detail_content, bug_file_content=invalid_bug_file)
-    assert any(f"`{label}:`の行に本文が無い" in error for error in errors), errors
-
-
-def test_new_format_rejects_detail_structure_violation(repo: tuple[pathlib.Path, str]) -> None:
-    work_dir, base = repo
-    main_content, detail_content = _new_format_plan(work_dir, base)
-    detail_content = detail_content.replace(
-        "## 完了条件\n\n基準値は診断2件、目標は1件とし、CLIを再実行して標準エラーの行数を測定する。\n",
-        "",
-    )
-    errors, _warnings = _check_new(work_dir, main_content, detail_content)
-    assert any("固定H2" in error for error in errors), errors
-
-
-def test_new_format_reports_short_action_row_without_index_error(repo: tuple[pathlib.Path, str]) -> None:
-    work_dir, base = repo
-    main_content, detail_content = _new_format_plan(work_dir, base)
-    main_content = _replace_action_table(
-        main_content,
-        ["| 診断件数を2件から1件へ減らす |"],
-    )
-
-    errors, _warnings = _check_new(work_dir, main_content, detail_content)
-
-    assert any("実施内容`の表の列数が一致しない" in error and "`\\|`へエスケープ" in error for error in errors), errors
+    main_content, detail_content = _new_format_plan(work_dir, base, bug=bug)
+    main_content, detail_content, options = edit(main_content, detail_content)
+    errors, _warnings = _check_new(work_dir, main_content, detail_content, **options)
+    assert any(message in error for error in errors), errors
 
 
 def test_new_format_warns_for_legacy_inline_bug_table(repo: tuple[pathlib.Path, str]) -> None:

@@ -27,24 +27,13 @@ def _origin_plan(repo: pathlib.Path, private_notes: pathlib.Path, *, source: boo
     return main_path
 
 
-def test_source_does_not_imply_origin_mismatch_on_read(repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path) -> None:
-    work_dir, _base = repo
-    private_notes = tmp_path / "private-notes"
-    main_path = _origin_plan(work_dir, private_notes, source=True)
-    errors, warnings = check_plan_file.check(main_path, work_dir, private_notes=private_notes)
-    assert not errors, errors
-    assert not warnings, warnings
-
-
-def test_source_does_not_imply_origin_mismatch_on_creation(repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("creation", [False, True])
+def test_source_does_not_imply_origin_mismatch(repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path, creation: bool) -> None:
     work_dir, _base = repo
     private_notes = tmp_path / "private-notes"
     main_path = _origin_plan(work_dir, private_notes, source=True)
     errors, warnings = check_plan_file.check(
-        main_path,
-        work_dir,
-        private_notes=private_notes,
-        reject_migration_warnings=True,
+        main_path, work_dir, private_notes=private_notes, reject_migration_warnings=creation
     )
     assert not errors, errors
     assert not warnings, warnings
@@ -75,61 +64,30 @@ def _agent_wi_plan(repo: pathlib.Path, private_notes: pathlib.Path, wi_sections:
     return path
 
 
-def test_agent_wi_adopted_action_without_reason_accepts_new_format(
-    repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path
-) -> None:
-    work_dir, _base = repo
-    private_notes = tmp_path / "private-notes"
-    path = _agent_wi_plan(work_dir, private_notes, "## 反映内容と反映先\n\n対象。\n")
-    read_errors, read_warnings = check_plan_file.check(path, work_dir, private_notes=private_notes)
-    errors, warnings = check_plan_file.check(
-        path,
-        work_dir,
-        private_notes=private_notes,
-        reject_migration_warnings=True,
-    )
-    assert not read_errors, read_errors
-    assert not any("適用範囲を再導出した結果と根拠" in warning for warning in read_warnings), read_warnings
-    assert not any("適用範囲を再導出した結果と根拠" in error for error in errors), errors
-    assert not any("適用範囲を再導出した結果と根拠" in warning for warning in warnings), warnings
+_SCOPE_MESSAGE = "適用範囲を再導出した結果と根拠"
 
 
 @pytest.mark.parametrize(
-    "scope",
+    ("sections", "rejected"),
     [
-        "## 適用範囲\n\n",
-        "```markdown\n## 適用範囲\n\n誤りの機構が依存する条件。\n```\n",
-        "## 反映内容と反映先\n\n",
-        "```markdown\n## 反映内容と反映先\n\n対象。\n```\n",
+        ("## 反映内容と反映先\n\n対象。\n", False),
+        ("## 適用範囲\n\n誤りの機構が依存する条件。\n\n## 実現性\n\n確認済み。\n", False),
+        ("## 適用範囲\n\n\n## 実現性\n\n確認済み。\n", True),
+        ("```markdown\n## 適用範囲\n\n誤りの機構が依存する条件。\n```\n\n## 実現性\n\n確認済み。\n", True),
+        ("## 反映内容と反映先\n\n\n## 実現性\n\n確認済み。\n", True),
+        ("```markdown\n## 反映内容と反映先\n\n対象。\n```\n\n## 実現性\n\n確認済み。\n", True),
     ],
-    ids=["empty-scope", "fenced-scope", "empty-content", "fenced-content"],
+    ids=["new-format", "scope", "empty-scope", "fenced-scope", "empty-content", "fenced-content"],
 )
-def test_agent_wi_adopted_action_without_reason_rejected_when_wi_scope_empty(
-    repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path, scope: str
+def test_agent_wi_adopted_action_without_reason_needs_wi_scope(
+    repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path, sections: str, rejected: bool
 ) -> None:
     work_dir, _base = repo
     private_notes = tmp_path / "private-notes"
-    path = _agent_wi_plan(work_dir, private_notes, f"{scope}\n## 実現性\n\n確認済み。\n")
-    errors, _warnings = check_plan_file.check(
-        path,
-        work_dir,
-        private_notes=private_notes,
-        reject_migration_warnings=True,
-    )
-    assert any("適用範囲を再導出した結果と根拠" in error for error in errors), errors
-
-
-def test_agent_wi_adopted_action_without_reason_accepted_when_wi_has_scope(
-    repo: tuple[pathlib.Path, str],
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    work_dir, _base = repo
-    private_notes = tmp_path / "private-notes"
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(private_notes))
-    path = _agent_wi_plan(work_dir, private_notes, "## 適用範囲\n\n誤りの機構が依存する条件。\n\n## 実現性\n\n確認済み。\n")
-    _assert_creation_check_passes_silently(work_dir, path, capsys)
+    path = _agent_wi_plan(work_dir, private_notes, sections)
+    errors, warnings = check_plan_file.check(path, work_dir, private_notes=private_notes, reject_migration_warnings=True)
+    assert any(_SCOPE_MESSAGE in error for error in errors) is rejected, errors
+    assert not any(_SCOPE_MESSAGE in warning for warning in warnings), warnings
 
 
 def test_agent_wi_adopted_action_without_reason_skips_when_wi_unresolvable(

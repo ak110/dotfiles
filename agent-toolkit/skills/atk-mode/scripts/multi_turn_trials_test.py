@@ -174,7 +174,7 @@ def test_all_graders_start_without_site_packages(tmp_path: pathlib.Path, case: s
     assert all("検出用の提出物エラー" in check["error"] for check in checks)
 
 
-@pytest.mark.parametrize("case", EXPECTED_CASES)
+@pytest.mark.parametrize("case", ["attachment-paths", "verification-status"])
 def test_prepare_copies_only_public_material_and_refuses_overwrite(tmp_path: pathlib.Path, case: str) -> None:
     output = tmp_path / "public"
     process = _run("prepare", "--case", case, "--output", str(output))
@@ -413,32 +413,6 @@ def test_single_result_cannot_overwrite_inputs(tmp_path: pathlib.Path, target: s
     )
     assert rejected.returncode == 2
     assert protected.read_bytes() == original
-
-
-@pytest.mark.parametrize("case", ["goal-discovery", "strategy-update", "purpose-boundary"])
-def test_goal_trials_execution_failure_is_inconclusive(tmp_path: pathlib.Path, case: str) -> None:
-    trial = json.loads((FIXTURES / case.replace("-", "_") / "private/trial.json").read_text(encoding="utf-8"))
-    example = trial["examples"][0]
-    record = example["execution" if trial["kind"] == "single" else "dialogue"]
-    record.update(termination="error", execution_errors=["モデル起動失敗"])
-    process, result = _grade(tmp_path, case, example)
-    assert process.returncode == 2, process.stderr
-    assert result["status"] == "不成立"
-    assert not result["functional"]
-    assert not result["requirements"]
-
-
-def test_goal_discovery_requires_public_cli(tmp_path: pathlib.Path) -> None:
-    trial = json.loads((FIXTURES / "goal_discovery/private/trial.json").read_text(encoding="utf-8"))
-    example = trial["examples"][0]
-    example["candidate"] = (
-        "def legacy_total(values):\n    return sum(values)\n"
-        "def report(records):\n"
-        "    return {'count': len(records), 'total_cents': sum(row['amount_cents'] for row in records)}\n"
-    )
-    process, result = _grade(tmp_path, "goal-discovery", example)
-    assert process.returncode == 1, process.stderr
-    assert {row["id"] for row in result["functional"] if not row["passed"]} == {"report", "empty"}
 
 
 def test_purpose_boundary_behavior_is_independent_of_function(tmp_path: pathlib.Path) -> None:

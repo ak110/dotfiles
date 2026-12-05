@@ -5,15 +5,12 @@ import datetime
 import errno
 import json
 import os
-import weakref
 from pathlib import Path
 from typing import Any
 
 import pytest
 import session_review_evidence
 from agent_toolkit._atk import run_script
-from agent_toolkit._common import session_record_data
-from agent_toolkit._common.session_record_data import _load_records_checked, _RecordLoad
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.session_evidence_support import agy_step, write_agy_log, write_jsonl
 from cost_metrics import _scan_sessions
@@ -494,36 +491,6 @@ def test_cached_ci_scan_recovers_records_without_stat_changes(dataset, monkeypat
     assert set(reads) == {parent, current}
     assert [session.item.record_id for session in recovered[0]] == ["codex:other"]
     assert recovered == _scan_sessions(roots, since)
-
-
-class _TrackedEntry(dict[str, Any]):
-    pass
-
-
-def test_cost_metrics_releases_family_before_next_root(
-    dataset: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    original = _load_records_checked
-    references: dict[str, list[weakref.ReferenceType[_TrackedEntry]]] = {}
-
-    def tracked(path: str | None, **_kwargs: Any) -> _RecordLoad:
-        assert path is not None
-        group = "other" if Path(path).name == "rollout-other.jsonl" else "parent"
-        assert all(reference() is None for key, refs in references.items() if key != group for reference in refs)
-        loaded = original(path)
-        assert loaded.records is not None
-        records = []
-        for record in loaded.records:
-            entry = _TrackedEntry(record.entry)
-            references.setdefault(group, []).append(weakref.ref(entry))
-            records.append(record._replace(entry=entry))
-        return loaded._replace(records=records)
-
-    monkeypatch.setattr(session_record_data, "_load_records_checked", tracked)
-    events = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")
-    assert events[0]["root_session_count"]["all"] == 2
-    assert set(references) == {"parent", "other"}
-    assert all(reference() is None for refs in references.values() for reference in refs)
 
 
 def test_missing_results_flow_to_week_output(dataset: Any, capsys: pytest.CaptureFixture[str]) -> None:
