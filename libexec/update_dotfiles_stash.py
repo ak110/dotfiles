@@ -7,9 +7,11 @@ atk全体の起動前処理を繰り返すことを避け、Gitの退避ロッ�
 import argparse
 import dataclasses
 import datetime
+import json
+import os
 import pathlib
-import re
 import sys
+import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "agent-toolkit"))
 
@@ -23,14 +25,14 @@ _STASH_PREFIX = "refs/worktree/"
 _BRANCH_PREFIX = "refs/heads/"
 _STASH_LABEL = "update-dotfiles-*"
 _BRANCH_NAME = "update-dotfiles-recovery-*"
-_CREATED_IN_NAME = re.compile(r"update-dotfiles-(?:recovery-)?(?P<ns>[0-9]{16,})-[0-9]+")
+_NOTICES = "update-dotfiles-backup-notices.json"
 
 
 @dataclasses.dataclass(frozen=True)
 class Backup:
     identifier: str
+    key: str
     refs: tuple[tuple[str, str], ...]
-    created: datetime.datetime
     is_branch: bool
 
 
@@ -45,38 +47,57 @@ def _git_output(arguments: list[str], worktree: pathlib.Path, *, input_text: str
     return result.stdout
 
 
-def _created(name: str, committed_unix: str) -> datetime.datetime:
-    if match := _CREATED_IN_NAME.fullmatch(name):
-        return datetime.datetime.fromtimestamp(int(match["ns"]) / 1e9, tz=datetime.UTC)
-    return datetime.datetime.fromtimestamp(int(committed_unix), tz=datetime.UTC)
+def _created_oid(ref: str, worktree: pathlib.Path) -> str | None:
+    result = git_command.run(["reflog", "show", "--format=%H", ref, "--"], worktree, capture_output=True, text=True)
+    lines = result.stdout.split() if result.returncode == 0 else []
+    return lines[-1] if lines else None
 
 
-def collect(output: str, protection_prefix: str) -> tuple[list[Backup], list[str]]:
-    stashes: dict[str, dict[str, tuple[str, str]]] = {}
+def collect(output: str, protection_prefix: str, worktree: pathlib.Path) -> tuple[list[Backup], list[str]]:
+    stashes: dict[str, dict[str, str]] = {}
     backups: list[Backup] = []
     for line in output.splitlines():
-        ref, oid, committed, checked_out = line.split(" ", 3)
+        ref, oid, checked_out = line.split(" ", 2)
         if ref.startswith(_BRANCH_PREFIX):
-            if checked_out:
+            if checked_out or _created_oid(ref, worktree) != oid:
                 continue
-            name = ref.removeprefix(_BRANCH_PREFIX)
-            backups.append(Backup(name, ((ref, oid),), _created(name, committed), is_branch=True))
+            backups.append(Backup(ref.removeprefix(_BRANCH_PREFIX), ref, ((ref, oid),), is_branch=True))
             continue
         label = ref.removeprefix(protection_prefix).removeprefix(_STASH_PREFIX)
-        stashes.setdefault(label, {})[ref] = (oid, committed)
+        stashes.setdefault(label, {})[ref] = oid
     conflicts: list[str] = []
     for label, refs in stashes.items():
-        if len({oid for oid, _ in refs.values()}) > 1:
+        if len(set(refs.values())) > 1:
             conflicts.append(_STASH_PREFIX + label)
             continue
-        committed = next(iter(refs.values()))[1]
-        pairs = tuple((ref, oid) for ref, (oid, _) in sorted(refs.items(), reverse=True))
-        backups.append(Backup(_STASH_PREFIX + label, pairs, _created(label, committed), is_branch=False))
-    return sorted(backups, key=lambda backup: backup.created), conflicts
+        pairs = tuple(sorted(refs.items(), reverse=True))
+        backups.append(Backup(_STASH_PREFIX + label, protection_prefix + label, pairs, is_branch=False))
+    return backups, conflicts
 
 
-def _notice(kept: list[Backup]) -> str:
-    oldest = kept[0]
+def _load_notices(path: pathlib.Path) -> dict[str, datetime.datetime]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError, ValueError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    notices = {}
+    for key, value in data.items():
+        try:
+            notices[key] = datetime.datetime.fromisoformat(value)
+        except TypeError, ValueError:
+            continue
+    return notices
+
+
+def _save_notices(path: pathlib.Path, notices: dict[str, datetime.datetime]) -> None:
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+        json.dump({key: value.isoformat() for key, value in notices.items()}, stream, ensure_ascii=False, indent=2)
+    os.replace(stream.name, path)
+
+
+def _notice(kept: list[Backup], first_notice: datetime.datetime) -> str:
     stash = next((backup.identifier for backup in kept if not backup.is_branch), None)
     branch = next((backup.identifier for backup in kept if backup.is_branch), None)
     actions: list[str] = []
@@ -86,20 +107,23 @@ def _notice(kept: list[Backup]) -> str:
             f"git stash apply --index {stash} で取り出し、不要なら atk worktree-stash drop {stash} で削除する"
         )
     if branch is not None:
-        actions.append(f"元のcommitは git switch {branch} で戻し、不要なら git branch -D {branch} で削除する")
+        actions.append(
+            f"元のcommitは git switch {branch} で戻し（commitを積んだ回復branchは自動削除しない）、"
+            f"不要なら git branch -D {branch} で削除する"
+        )
     return (
-        f"update-dotfilesが残した退避が{len(kept)}件ある（最古 {oldest.created.astimezone():%Y-%m-%d}、"
-        f"作成から{RETENTION.days}日で自動削除）。"
+        f"update-dotfilesが残した退避が{len(kept)}件ある（最初の通知 {first_notice.astimezone():%Y-%m-%d}、"
+        f"通知から{RETENTION.days}日で自動削除）。"
         + "。".join(actions)
         + f"。一覧は git for-each-ref '{_STASH_PREFIX}{_STASH_LABEL}' '{_BRANCH_PREFIX}{_BRANCH_NAME}' で確認する。"
     )
 
 
-def _sweep(worktree: pathlib.Path, protection_prefix: str, now: datetime.datetime) -> int:
+def _sweep(worktree: pathlib.Path, protection_prefix: str, notices_path: pathlib.Path, now: datetime.datetime) -> int:
     output = _git_output(
         [
             "for-each-ref",
-            "--format=%(refname) %(objectname) %(committerdate:unix) %(worktreepath)",
+            "--format=%(refname) %(objectname) %(worktreepath)",
             _STASH_PREFIX + _STASH_LABEL,
             protection_prefix + _STASH_LABEL,
             _BRANCH_PREFIX + _BRANCH_NAME,
@@ -108,20 +132,24 @@ def _sweep(worktree: pathlib.Path, protection_prefix: str, now: datetime.datetim
     )
     if output is None:
         return 1
-    backups, conflicts = collect(output, protection_prefix)
-    expired = [backup for backup in backups if now - backup.created > RETENTION]
-    kept = [backup for backup in backups if now - backup.created <= RETENTION]
+    backups, conflicts = collect(output, protection_prefix, worktree)
+    recorded = _load_notices(notices_path)
+    noticed = {backup.key: recorded.get(backup.key, now) for backup in backups}
+    expired = [backup for backup in backups if now - noticed[backup.key] > RETENTION]
+    kept = [backup for backup in backups if now - noticed[backup.key] <= RETENTION]
     if expired:
         commands = [f"delete {ref} {oid}" for backup in expired for ref, oid in backup.refs]
         transaction = "\n".join(("start", *commands, "prepare", "commit", ""))
         if _git_output(["update-ref", "--stdin"], worktree, input_text=transaction) is None:
             return 1
         print(
-            f"作成から{RETENTION.days}日を過ぎた退避{len(expired)}件を削除した: "
+            f"通知から{RETENTION.days}日を過ぎた退避{len(expired)}件を削除した: "
             + ", ".join(backup.identifier for backup in expired)
         )
+    others = {key: value for key, value in recorded.items() if not key.startswith((protection_prefix, _BRANCH_PREFIX))}
+    _save_notices(notices_path, others | {backup.key: noticed[backup.key] for backup in kept})
     if kept:
-        print(_notice(kept))
+        print(_notice(kept, min(noticed[backup.key] for backup in kept)))
     if conflicts:
         outcome.report_failure(
             f"退避と共有保護が別の内容を指すため削除しなかった: {', '.join(conflicts)}",
@@ -151,7 +179,7 @@ def sweep(*, cwd: pathlib.Path | None = None, now: datetime.datetime | None = No
         with (common_dir / worktree_stash._LOCK_NAME).open("a+", encoding="utf-8") as lock_file:  # pylint: disable=protected-access
             file_lock.acquire_lock(lock_file)
             try:
-                return _sweep(worktree, protection_prefix, now or datetime.datetime.now(datetime.UTC))
+                return _sweep(worktree, protection_prefix, common_dir / _NOTICES, now or datetime.datetime.now(datetime.UTC))
             finally:
                 file_lock.release_lock(lock_file)
     except OSError as error:

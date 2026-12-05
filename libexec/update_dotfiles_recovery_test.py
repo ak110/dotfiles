@@ -367,8 +367,8 @@ class TestStashLifecycle:
         assert left
         capsys.readouterr()
 
-        assert update_dotfiles_stash.sweep(cwd=local, now=created + datetime.timedelta(days=1)) == 0
-        assert "作成から7日で自動削除" in capsys.readouterr().out
+        assert update_dotfiles_stash.sweep(cwd=local, now=created) == 0
+        assert "通知から7日で自動削除" in capsys.readouterr().out
         assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree/", "refs/heads/update-dotfiles-*") == left
 
         monkeypatch.setattr(update_dotfiles_git, "time", time)
@@ -376,7 +376,7 @@ class TestStashLifecycle:
         monkeypatch.setattr(update_dotfiles_stashing, "_run_worktree_stash", run_stash)
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
 
-        assert "作成から7日を過ぎた退避" in capsys.readouterr().out
+        assert "通知から7日を過ぎた退避" in capsys.readouterr().out
         assert not _git(local, "for-each-ref", "refs/worktree/", "refs/atk/worktree-stash/", "refs/heads/update-dotfiles-*")
 
 
