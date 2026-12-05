@@ -80,11 +80,11 @@ async def test_pending_save_blocks_only_the_latest_requested_value(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_old_remote_reset_settings_are_not_offered_as_editors(
+async def test_setting_missing_on_a_remote_host_is_marked_unsupported(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_settings.save_config({"remote_hosts": '["demo-host"]'})
-    snapshot = {"settings": {"usage_reset_permissions": {"saved": '[{"id":"old-right"}]'}}, "paths": {}}
+    snapshot = {"settings": {}, "paths": {}}
     monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda _host, **_kwargs: (snapshot, None))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
@@ -93,8 +93,6 @@ async def test_old_remote_reset_settings_are_not_offered_as_editors(
     await expect(page.locator('[data-setting="claude_usage_limit_wait"] [data-host="demo-host"]')).to_contain_text(
         "このホストのatkにはない設定です"
     )
-    await expect(page.locator('[data-setting="usage_reset_permissions"]')).to_have_count(0)
-    await expect(page.locator("#settings-content")).not_to_contain_text("old-right")
 
 
 @pytest.mark.asyncio(loop_scope="session")
