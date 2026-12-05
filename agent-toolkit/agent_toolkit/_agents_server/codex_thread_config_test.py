@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import pathlib
 import shlex
 import shutil
 import sys
 from collections.abc import Callable
-from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
@@ -18,9 +16,9 @@ import pytest
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server import shared_roots, state
-from agent_toolkit._common import inherited_venv, plugin_environment, startup_features, windows_powershell
-from agent_toolkit._testing.agents_server_support import FakeCodexClient, _complete
-from agent_toolkit._testing.codex_backend_support import _return, _return_none, _ThreadStartClient, _TierClient
+from agent_toolkit._common import plugin_environment, startup_features, windows_powershell
+from agent_toolkit._testing.agents_server_support import _complete
+from agent_toolkit._testing.codex_backend_support import _TierClient
 from agent_toolkit._testing.codex_plugin_support import _make_plugin_root, _owned_async_child
 
 # backendの内部境界を直接検証する。
@@ -32,43 +30,6 @@ pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 @pytest.fixture(autouse=True)
 def _disable_auto_speed_rpc(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "false")
-
-
-@pytest.mark.asyncio
-async def test_thread_start_overrides_agents_server_with_owner_and_writer_env(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    client = _ThreadStartClient()
-    runtime_data = tmp_path / "plugin data"
-    monkeypatch.setenv(plugin_environment.RUNTIME_DATA_ENV, str(runtime_data))
-    async with subject.AppServerManager(root_session_id="root-session") as manager:
-        monkeypatch.setattr(manager, "_ensure_client", lambda *_args, **_kwargs: _return(client))
-        monkeypatch.setattr(
-            shared_roots, "write_host_alias", lambda root, writer, thread: aliases.append((root, writer, thread))
-        )
-        aliases: list[tuple[str, str, str]] = []
-        monkeypatch.setattr(manager, "_start_turn", lambda *_args: _return_none())
-
-        await manager.start("実装する", str(tmp_path))
-
-        assert client.params is not None
-        server = client.params["config"]["mcp_servers"]["agents_server"]
-        assert server["command"] == "uv"
-        assert server["args"][-1].endswith("agent_toolkit/agents_server_mcp.py")
-        assert set(server["env"]) == {
-            "AGENT_TOOLKIT_OWNER_SESSION",
-            "AGENT_TOOLKIT_STATUS_HOST_SESSION",
-            "AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT",
-            plugin_environment.RUNTIME_DATA_ENV,
-        }
-        assert server["env"][plugin_environment.RUNTIME_DATA_ENV] == str(runtime_data)
-        assert server["env"]["AGENT_TOOLKIT_OWNER_SESSION"] == "root-session"
-        assert server["default_tools_approval_mode"] == "approve"
-        parent_environment = dict(os.environ)
-        inherited_venv.strip_inherited_venv(parent_environment)
-        assert server["env_vars"] == list(subject.mcp_environment.runtime_environment_variable_names(parent_environment))
-        assert "AGENT_TOOLKIT_DELEGATED_SESSION" not in server["env"]
-        assert aliases == [("root-session", server["env"]["AGENT_TOOLKIT_STATUS_HOST_SESSION"], "inner-thread")]
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -113,6 +74,9 @@ async def test_mcp_mise_namespace_names_and_explicit_owner_are_separate(
         method_name = "start" if operation == "start" else "resume"
         params = next(params for method, params in client.requests if method == f"thread/{method_name}")
         server = params["config"]["mcp_servers"]["agents_server"]
+        assert server["command"] == "uv"
+        assert server["args"][-1].endswith("agent_toolkit/agents_server_mcp.py")
+        assert server["default_tools_approval_mode"] == "approve"
         assert set(names) & set(server["env_vars"]) == (set(names) if configured else set())
         assert len(server["env_vars"]) == len(set(server["env_vars"]))
         assert set(server["env"]) == {
@@ -240,31 +204,6 @@ async def test_agents_server_config_uses_the_stable_plugin_root() -> None:
     assert args[3:] == [arg.replace("${CLAUDE_PLUGIN_ROOT}", str(expected_root)) for arg in definition["args"][2:]]
 
 
-@pytest.mark.parametrize("launch_kind", ["delegate", "explore", "shell", "write"])
-@pytest.mark.parametrize("owner", [None, "owner"])
-@pytest.mark.asyncio
-async def test_all_start_and_resume_requests_disable_experimental_context_management(
-    launch_kind: state.LaunchKind, owner: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    client = _TierClient()
-    async with subject.AppServerManager(root_session_id=owner) as manager:
-        monkeypatch.setattr(manager, "_ensure_client", AsyncMock(return_value=client))
-        await manager.start("初回依頼", str(tmp_path), launch_kind=launch_kind)
-        await manager.resume("tier-thread", state.ResumePrompt("追送変更"), str(tmp_path), launch_kind=launch_kind)
-        requests = [(method, params) for method, params in client.requests if method in {"thread/start", "thread/resume"}]
-        assert [method for method, _params in requests] == ["thread/start", "thread/resume"]
-        for _method, params in requests:
-            features = params["config"]["features"]
-            assert features["context_management"]["experimental_mode"] is False
-            assert "async_compaction" not in features
-            if launch_kind == "explore":
-                assert features["plugins"] is False
-                assert features["hooks"] is True
-                assert "PreCompact" not in params["config"]["hooks"]
-            else:
-                assert "hooks" not in params["config"]
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("launch_kind", ["delegate", "explore", "shell", "write"])
 @pytest.mark.parametrize("windows", [False, True])
@@ -376,159 +315,49 @@ def test_developer_instructions_include_user_rules_except_embedded(
     assert "GitHubへ書き込まない。" not in rewritten
 
 
+_BASE_FEATURES = {"context_management": {"experimental_mode": False}, **dict.fromkeys(startup_features.CODEX_DISABLED, False)}
+
+
 @pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize("launch_kind", ["delegate", "explore", "shell", "write"])
+@pytest.mark.parametrize("owner", [None, "owner"])
 @pytest.mark.asyncio
-async def test_codex_start_uses_noninteractive_policy_and_shared_projection(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
+async def test_start_and_resume_send_the_same_launch_kind_conditions(
+    launch_kind: state.LaunchKind, owner: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """Codex開始時の承認・sandbox固定値と公開射影を検証する。"""
-    async with subject.AppServerManager() as manager:
-        client = FakeCodexClient()
-
-        async def ensure_client(*_args: Any, **_kwargs: Any) -> FakeCodexClient:
-            return client
-
-        monkeypatch.setattr(manager, "_ensure_client", ensure_client)
-        session = await manager.start("調査", str(tmp_path), "gpt-test", "high")
+    """起動と再開は、起動種別ごとの設定・指示・承認・sandboxを同じ内容でthreadとturnへ渡す。"""
+    client = _TierClient()
+    async with subject.AppServerManager(root_session_id=owner) as manager:
+        monkeypatch.setattr(manager, "_ensure_client", AsyncMock(return_value=client))
+        session = await manager.start("初回依頼", str(tmp_path), "gpt-test", "high", launch_kind=launch_kind)
         assert session.status == "starting"
-        thread_start = client.requests[0][1]
-        turn_start = client.requests[1][1]
-        assert thread_start["approvalPolicy"] == "never"
-        assert thread_start["sandbox"] == "danger-full-access"
-        assert turn_start["sandboxPolicy"] == {"type": "dangerFullAccess"}
-        assert turn_start["model"] == "gpt-test"
-        assert turn_start["effort"] == "high"
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
-async def test_codex_explore_commands_reach_start_resume_and_followup(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    async with subject.AppServerManager() as normal_manager:
-        normal_client = FakeCodexClient()
-
-        async def ensure_normal_client(*_args: Any, **_kwargs: Any) -> FakeCodexClient:
-            return normal_client
-
-        monkeypatch.setattr(normal_manager, "_ensure_client", ensure_normal_client)
-        await normal_manager.start("調査", str(tmp_path), "model", "high")
-
-        async with subject.AppServerManager() as explore_manager:
-            explore_client = _TierClient()
-
-            async def ensure_explore_client(*_args: Any, **_kwargs: Any) -> _TierClient:
-                return explore_client
-
-            monkeypatch.setattr(explore_manager, "_ensure_client", ensure_explore_client)
-            session = await explore_manager.start("調査", str(tmp_path), "model", "high", launch_kind="explore")
-            await explore_manager._start_turn(session, "追送", cast(subject.JsonRpcProcess, explore_client))
-            await explore_manager._resume_thread(session, explore_client)
-
-            normal_thread = normal_client.requests[0][1]
-            explore_thread = explore_client.requests[0][1]
-            assert normal_thread["config"] == {
-                "bypass_hook_trust": True,
-                "features": {
-                    "context_management": {"experimental_mode": False},
-                    **dict.fromkeys(startup_features.CODEX_DISABLED, False),
-                },
-            }
-            assert normal_thread["developerInstructions"] == subject._developer_instructions("delegate")  # noqa: SLF001
-            assert explore_thread["config"]["bypass_hook_trust"] is True
-            assert explore_thread["config"]["project_doc_max_bytes"] == 0
-            assert explore_thread["config"]["features"] == {
-                "plugins": False,
-                "hooks": True,
-                "context_management": {"experimental_mode": False},
-                **dict.fromkeys(startup_features.CODEX_DISABLED, False),
-            }
-
-            assert "mcp_servers" not in explore_thread["config"]
-            configured = explore_thread["config"]["hooks"]["PostToolUse"][0]
+        await manager.resume("tier-thread", state.ResumePrompt("追送変更"), str(tmp_path), launch_kind=launch_kind)
+    threads = [(method, params) for method, params in client.requests if method in {"thread/start", "thread/resume"}]
+    turns = [params for method, params in client.requests if method == "turn/start"]
+    assert [method for method, _params in threads] == ["thread/start", "thread/resume"]
+    assert turns[0]["model"] == "gpt-test" and turns[0]["effort"] == "high"
+    for params in turns:
+        assert params["approvalPolicy"] == "never"
+        assert params["sandboxPolicy"] == {"type": "dangerFullAccess"}
+    for _method, params in threads:
+        config = params["config"]
+        assert params["approvalPolicy"] == "never" and params["sandbox"] == "danger-full-access"
+        assert config["bypass_hook_trust"] is True
+        assert config["features"].get("context_management") == {"experimental_mode": False}
+        assert "async_compaction" not in config["features"]
+        if launch_kind == "explore":
+            assert config["project_doc_max_bytes"] == 0
+            assert config["features"] == {"plugins": False, "hooks": True, **_BASE_FEATURES}
+            assert owner is not None or "mcp_servers" not in config
+            configured = config["hooks"]["PostToolUse"][0]
             assert configured["matcher"] == "Bash"
             assert all("additionalContextLimit" not in handler for handler in configured["hooks"])
             assert all("${PLUGIN_ROOT}" not in handler["command"] for handler in configured["hooks"])
-            assert explore_thread["developerInstructions"] == subject._developer_instructions("explore")  # noqa: SLF001
-            for method, params in explore_client.requests:
-                assert params["approvalPolicy"] == "never"
-                if method in {"thread/start", "thread/resume"}:
-                    assert params["sandbox"] == "danger-full-access"
-                    assert params["config"] == explore_thread["config"]
-                else:
-                    assert params["sandboxPolicy"] == {"type": "dangerFullAccess"}
-            assert normal_client.requests[1][1]["sandboxPolicy"] == {"type": "dangerFullAccess"}
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
-async def test_codex_shell_start_shares_explore_thread_conditions(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    """Codexのシェル実行起動は探索と同じthread条件で開始し、指示だけを実行専用へ替える。"""
-    async with subject.AppServerManager() as manager:
-        client = FakeCodexClient()
-
-        async def ensure_client(*_args: Any, **_kwargs: Any) -> FakeCodexClient:
-            return client
-
-        monkeypatch.setattr(manager, "_ensure_client", ensure_client)
-        await manager.start("make test", str(tmp_path), "model", "high", launch_kind="shell")
-
-        thread_params = client.requests[0][1]
-        assert thread_params["config"]["bypass_hook_trust"] is True
-        assert thread_params["config"]["project_doc_max_bytes"] == 0
-
-        assert thread_params["config"]["features"] == {
-            "context_management": {"experimental_mode": False},
-            **dict.fromkeys(startup_features.CODEX_DISABLED, False),
-        }
-        assert "hooks" not in thread_params["config"]
-        assert thread_params["developerInstructions"] == subject._developer_instructions("shell")  # noqa: SLF001
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
-async def test_codex_resume_passes_delegate_instructions(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """Codexの再開は`mode`に応じた委譲先宣言をthread/resumeへ渡す。"""
-    client = _TierClient()
-    async with subject.AppServerManager() as manager:
-        monkeypatch.setattr(manager, "_ensure_client", AsyncMock(return_value=client))
-        normal_session = state.SessionState("thread-normal", str(tmp_path), engine="codex")
-        explore_session = state.SessionState("thread-explore", str(tmp_path), engine="codex", launch_kind="explore")
-        shell_session = state.SessionState("thread-shell", str(tmp_path), engine="codex", launch_kind="shell")
-
-        for session in (normal_session, explore_session, shell_session):
-            await manager.resume(session.session_id, state.ResumePrompt("続行"), session.cwd, launch_kind=session.launch_kind)
-
-        normal_resume, explore_resume, shell_resume = [
-            params for method, params in client.requests if method == "thread/resume"
-        ]
-        assert normal_resume["developerInstructions"] == subject._developer_instructions("delegate")  # noqa: SLF001
-        assert normal_resume["config"] == {
-            "bypass_hook_trust": True,
-            "features": {
-                "context_management": {"experimental_mode": False},
-                **dict.fromkeys(startup_features.CODEX_DISABLED, False),
-            },
-        }
-        assert explore_resume["developerInstructions"] == subject._developer_instructions("explore")  # noqa: SLF001
-        assert explore_resume["config"]["project_doc_max_bytes"] == 0
-        assert explore_resume["config"]["features"] == {
-            "plugins": False,
-            "hooks": True,
-            "context_management": {"experimental_mode": False},
-            **dict.fromkeys(startup_features.CODEX_DISABLED, False),
-        }
-        assert "mcp_servers" not in explore_resume["config"]
-        assert shell_resume["developerInstructions"] == subject._developer_instructions("shell")  # noqa: SLF001
-        assert shell_resume["config"]["bypass_hook_trust"] is True
-        assert shell_resume["config"]["project_doc_max_bytes"] == 0
-        assert shell_resume["config"]["features"] == {
-            "context_management": {"experimental_mode": False},
-            **dict.fromkeys(startup_features.CODEX_DISABLED, False),
-        }
-        assert "hooks" not in shell_resume["config"]
+            assert "PreCompact" not in config["hooks"]
+        else:
+            assert config["features"] == _BASE_FEATURES
+            assert "hooks" not in config
+            assert ("project_doc_max_bytes" in config) is (launch_kind != "delegate")
+        if launch_kind != "write":
+            assert params["developerInstructions"] == subject._developer_instructions(launch_kind)  # noqa: SLF001
+    assert threads[0][1]["config"] == threads[1][1]["config"]
