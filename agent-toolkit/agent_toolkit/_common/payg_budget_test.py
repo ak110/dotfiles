@@ -31,23 +31,7 @@ def test_week_start_jst_is_monday_midnight() -> None:
     assert start == datetime.datetime(2026, 11, 30, 0, 0, tzinfo=payg_budget.JST)
 
 
-def test_check_payg_budget_zero_skips_spend_scan(monkeypatch: pytest.MonkeyPatch) -> None:
-    called = False
-
-    def fail_scan(_engine: str, **_kwargs: object) -> float:
-        nonlocal called
-        called = True
-        return 999.0
-
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", fail_scan)
-    status = payg_budget.check_payg_budget("claude", "0")
-    assert not called
-    assert not status.allowed
-    assert status.budget_usd == 0.0
-    assert status.used_usd == 0.0
-
-
-def test_check_payg_budget_enforces_limit_and_unlimited(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_check_payg_budget_enforces_limit_unlimited_and_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 25.0)
     within = payg_budget.check_payg_budget("codex", "30")
     assert within.allowed
@@ -61,6 +45,12 @@ def test_check_payg_budget_enforces_limit_and_unlimited(monkeypatch: pytest.Monk
     assert unlimited.allowed
     assert unlimited.unlimited
     assert unlimited.remaining_usd is None
+
+    # 0は課金を許さず、集計した支出に左右されない。
+    zero = payg_budget.check_payg_budget("claude", "0")
+    assert not zero.allowed
+    assert zero.budget_usd == 0.0
+    assert zero.used_usd == 0.0
 
 
 def _record(
