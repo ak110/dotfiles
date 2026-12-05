@@ -82,6 +82,21 @@ def test_versions_excludes_only_configured_non_installation(publication, monkeyp
         assert "atk serve: バージョンを取得できません" in out and len(calls) == 1
 
 
+@pytest.mark.parametrize("skip_serve", (["--skip-serve"], []))
+def test_stopped_agents_server_is_not_a_version_failure(publication, monkeypatch, capsys, skip_serve):
+    _origin, checkout, published = publication
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_INSTALLED", "false")
+    monkeypatch.setattr(versions, "dotfiles_checkout", lambda _home: checkout)
+    parser = argparse.ArgumentParser()
+    command.build_parser(parser)
+    args = parser.parse_args(["versions", "--published", published, "--published-branch", "develop", *skip_serve])
+    result = command.dispatch(args, home=checkout, agents_version=lambda: (False, None))
+    out = capsys.readouterr().out
+    assert result == 0
+    assert "agents_server: 未起動" in out
+    assert "バージョンを取得できません" not in out
+
+
 @pytest.mark.parametrize("shared_status", ("match", "older", "unavailable"))
 def test_cli_isolated_version_does_not_decide_publication(publication, monkeypatch, capsys, shared_status):
     _origin, checkout, published = publication
@@ -97,7 +112,7 @@ def test_cli_isolated_version_does_not_decide_publication(publication, monkeypat
     result = command.dispatch(
         args,
         home=checkout,
-        agents_version=lambda: (shared is not None, shared),
+        agents_version=lambda: (True, shared),
         isolated_agents_version=lambda: ("agents-server-isolated-test", isolated),
     )
     lines = capsys.readouterr().out.splitlines()
