@@ -1,0 +1,179 @@
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+import psutil
+import pytest
+
+from agent_toolkit._git import stale_lock
+
+_DEAD_OWNER_PID = 2**22 + 12345
+
+
+@pytest.fixture(autouse=True)
+def _fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.02)
+    monkeypatch.setattr(stale_lock, "POLL_MAX_SECONDS", 0.05)
+
+
+def _context() -> stale_lock.LockContext:
+    return stale_lock.LockContext(
+        git_operation=lambda: False,
+        scan_git=lambda: stale_lock.ProcessScan(()),
+        scan_updaters=lambda: stale_lock.ProcessScan(()),
+    )
+
+
+def _lock_with_record(tmp_path: pathlib.Path, *, pid: int, create_time: float) -> pathlib.Path:
+    lock = tmp_path / "index.lock"
+    lock.write_bytes(b"")
+    status = lock.stat()
+    (tmp_path / stale_lock.RECORD_NAME).write_text(
+        json.dumps(
+            {
+                "format": stale_lock.RECORD_FORMAT,
+                "pid": pid,
+                "create_time": create_time,
+                "host": stale_lock.socket.gethostname(),
+                "index": str(tmp_path / "index"),
+                "lock_dev": status.st_dev,
+                "lock_ino": status.st_ino,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return lock
+
+
+def _acquire(tmp_path: pathlib.Path, wait_seconds: float) -> os.stat_result:
+    return stale_lock.acquire(tmp_path / "index.lock", index=tmp_path / "index", context=_context(), wait_seconds=wait_seconds)
+
+
+def test_acquire_refuses_lock_replaced_just_before_removal(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    lock = _lock_with_record(tmp_path, pid=_DEAD_OWNER_PID, create_time=1.0)
+    judged = lock.stat().st_mtime_ns
+    original_rename = os.rename
+
+    def replace_then_rename(source: os.PathLike[str], destination: os.PathLike[str]) -> None:
+        os.unlink(source)
+        pathlib.Path(source).write_bytes(b"other")
+        os.utime(source, ns=(judged + 10**9, judged + 10**9))
+        original_rename(source, destination)
+
+    monkeypatch.setattr(stale_lock.os, "rename", replace_then_rename)
+
+    with pytest.raises(stale_lock.LockBusy):
+        _acquire(tmp_path, wait_seconds=0)
+
+    assert lock.read_bytes() == b"other"
+    assert not list(tmp_path.glob("index.lock.reclaim-*"))
+
+
+def test_reclaim_exclusion_follows_owner_lifetime(tmp_path: pathlib.Path) -> None:
+    lock = _lock_with_record(tmp_path, pid=_DEAD_OWNER_PID, create_time=1.0)
+    ready = tmp_path / "ready"
+    holder = tmp_path / "holder.py"
+    holder.write_text(
+        "import pathlib, sys, time\n"
+        f"sys.path.insert(0, {str(pathlib.Path(stale_lock.__file__).parents[2])!r})\n"
+        "from agent_toolkit._common import file_lock\n"
+        "handle = (pathlib.Path(sys.argv[1]) / 'update-dotfiles-index-reclaim.lock').open('a+b')\n"
+        "file_lock.acquire_lock(handle, blocking=False)\n"
+        "pathlib.Path(sys.argv[2]).touch()\n"
+        "time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    with subprocess.Popen(
+        [sys.executable, str(holder), str(tmp_path), str(ready)], stderr=subprocess.PIPE, text=True
+    ) as process:
+        try:
+            deadline = time.monotonic() + 15
+            while not ready.exists():
+                assert process.poll() is None
+                assert time.monotonic() < deadline
+                time.sleep(0.02)
+            with pytest.raises(stale_lock.LockBusy):
+                _acquire(tmp_path, wait_seconds=0.3)
+            assert lock.read_bytes() == b""
+        finally:
+            process.kill()
+            process.communicate(timeout=15)
+
+    _acquire(tmp_path, wait_seconds=5)
+
+    assert lock.exists()
+    assert json.loads((tmp_path / stale_lock.RECORD_NAME).read_text(encoding="utf-8"))["pid"] == os.getpid()
+
+
+def test_acquire_discards_interrupted_reclaim_leftover_and_reports_it_while_busy(tmp_path: pathlib.Path) -> None:
+    leftover = tmp_path / "index.lock.reclaim-1-2"
+    leftover.write_bytes(b"")
+    lock = _lock_with_record(tmp_path, pid=os.getpid(), create_time=psutil.Process().create_time())
+
+    with pytest.raises(stale_lock.LockBusy) as busy:
+        _acquire(tmp_path, wait_seconds=0.1)
+
+    assert leftover.name in busy.value.diagnosis.alternates
+    assert leftover.exists()
+    lock.unlink()
+    _lock_with_record(tmp_path, pid=_DEAD_OWNER_PID, create_time=1.0)
+
+    _acquire(tmp_path, wait_seconds=5)
+
+    assert not leftover.exists()
+    assert (tmp_path / "index.lock").exists()
+
+
+class _FakeProcess:
+    def __init__(self, pid: int, name: str, cmdline: list[str]) -> None:
+        self.pid = pid
+        self.info = {"name": name, "cmdline": cmdline, "create_time": 1.0}
+
+    def environ(self) -> dict[str, str]:
+        return {}
+
+    def cwd(self) -> str:
+        return "C:\\repo"
+
+
+@pytest.mark.parametrize(
+    ("name", "cmdline", "detected"),
+    [
+        ("python.exe", ["C:\\Python\\python.exe", "C:\\dotfiles\\libexec\\update_dotfiles_job.py", "--worker", "job-1"], True),
+        ("uv.exe", ["C:\\Users\\a\\uv.exe", "run", "C:\\dotfiles\\libexec\\update_dotfiles.py"], True),
+        ("Python.EXE", ["C:\\Python\\Python.EXE", "C:\\dotfiles\\libexec\\UPDATE_DOTFILES.PY"], True),
+        ("update-dotfiles.exe", ["C:\\bin\\update-dotfiles.exe"], True),
+        ("python.exe", ["C:\\Python\\python.exe", "C:\\work\\other.py"], False),
+        ("python.exe", ["C:\\Python\\python.exe", "C:\\work\\update_dotfiles_other.py"], False),
+    ],
+)
+def test_updater_scan_understands_windows_command_lines(
+    monkeypatch: pytest.MonkeyPatch, name: str, cmdline: list[str], detected: bool
+) -> None:
+    fake = _FakeProcess(4321, name, cmdline)
+    monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([fake]))
+
+    scan = stale_lock.scan_update_dotfiles_processes()
+
+    assert bool(scan.processes) == detected
+    assert not scan.indeterminate
+
+
+def test_git_scan_understands_windows_command_line(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    fake = _FakeProcess(4321, "git.exe", ["C:\\Program Files\\Git\\cmd\\git.exe", "-C", "C:\\repo", "-c", "a=b", "commit"])
+    monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([fake]))
+    queries: list[list[str]] = []
+
+    def fake_run(args: list[str], *_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        queries.append(args)
+        return subprocess.CompletedProcess(args, 0, f"{tmp_path.resolve()}\n", "")
+
+    monkeypatch.setattr(stale_lock.command, "run", fake_run)
+
+    scan = stale_lock.scan_git_processes(stale_lock.Target(tmp_path.resolve()), probe_cwd=tmp_path)
+
+    assert [(item.pid, item.name) for item in scan.processes] == [(4321, "git.exe")]
+    assert queries == [["-C", "C:\\repo", "-C", "C:\\repo", "-c", "a=b", "rev-parse", "--absolute-git-dir"]]
