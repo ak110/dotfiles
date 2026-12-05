@@ -32,10 +32,13 @@ export function entryStateText(entry) {
   return STATE_LABELS[displayState(entry)] || STATE_LABELS.unknown;
 }
 
+// 依存待ちは内外とも`atk wi list`の人向け表示と同じ`blocked`にする。APIの値は内外を区別したまま保つ。
+const DISPLAY_REASONS = {'dependency-unmet-internal': 'blocked', 'dependency-unmet-external': 'blocked'};
+
 function blockedLabel(entry) {
   if (entry.waiting_for_answer === true) return 'waiting_for_answer';
   if (!entry.blocked_reason || entry.blocked_reason === 'cooldown-until') return '';
-  return entry.blocked_reason;
+  return DISPLAY_REASONS[entry.blocked_reason] || entry.blocked_reason;
 }
 
 function updateEntryStateDisplay(entry, button, badge, title) {

@@ -153,6 +153,32 @@ class TestListJson:
             "outer.md": "dependency-unmet-external",
         }
 
+    def test_text_output_shows_unmet_dependencies_as_blocked(
+        self,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """人向けの表示は内外の依存待ちを`blocked`にそろえ、他の理由はそのまま出す。"""
+        notes = _setup_notes(tmp_path)
+        _write_awi_file(notes, "leader.md")
+        _write_awi_file(notes, "external.md", target_repo="github.com/example/bar")
+        for name, dependency in (("inner.md", "[leader.md]"), ("outer.md", "[external.md]"), ("broken.md", "invalid")):
+            path = _write_awi_file(notes, name)
+            path.write_text(
+                path.read_text(encoding="utf-8").replace("type: awi\n", f"type: awi\ndepends_on: {dependency}\n"),
+                encoding="utf-8",
+            )
+
+        with pytest.raises(SystemExit) as exc_info:
+            atk.main(["wi", "list", "--no-jsonl", "--skip-pull"], home=tmp_path)
+
+        assert exc_info.value.code == 0
+        lines = {line.split(":", 1)[0]: line for line in capsys.readouterr().out.splitlines() if ".md:" in line}
+        assert " blocked_reason=blocked " in lines["inner.md"]
+        assert " blocked_reason=blocked " in lines["outer.md"]
+        assert " blocked_reason=invalid-dependency " in lines["broken.md"]
+        assert "dependency-unmet" not in "\n".join(lines.values())
+
     @pytest.mark.parametrize("environment_name", _AGENT_ENVIRONMENT_VARIABLES)
     def test_agent_environment_defaults_to_json_lines(
         self,
