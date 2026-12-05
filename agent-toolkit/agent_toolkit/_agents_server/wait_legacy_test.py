@@ -595,6 +595,54 @@ def test_legacy_retention_and_handoff_stashes_are_undecided_while_a_directory_ca
             )
 
 
+def _search_denied(monkeypatch, ancestor: pathlib.Path) -> list[bool]:
+    """`ancestor`の探索権限が無い状態を作る。配下の存在確認と列挙が権限エラーになる。返り値へ`True`を足すと回復する。
+
+    pyfltr: allow-comment
+    """
+    recovered: list[bool] = []
+    scandir, lstat = os.scandir, os.lstat
+
+    def below(path) -> bool:
+        return (
+            not recovered
+            and pathlib.Path(os.fsdecode(path)).is_relative_to(ancestor)
+            and pathlib.Path(os.fsdecode(path)) != ancestor
+        )
+
+    def denied_scandir(path="."):
+        if below(path):
+            raise PermissionError(errno.EACCES, "Permission denied", os.fsdecode(path))
+        return scandir(path)
+
+    def denied_lstat(path, *args, **kwargs):
+        if below(path):
+            raise PermissionError(errno.EACCES, "Permission denied", os.fsdecode(path))
+        return lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "scandir", denied_scandir)
+    monkeypatch.setattr(os, "lstat", denied_lstat)
+    return recovered
+
+
+def test_handoff_stashes_are_undecided_while_an_ancestor_cannot_be_searched(tmp_path, monkeypatch):
+    """祖先の探索権限が無く配下の存在を確かめられない時も、退避先の一覧を空と読まず、回復後は退避先を返す。
+
+    pyfltr: allow-comment
+    """
+    directory = _legacy_run("root-session", "run-a", "running", tmp_path, results=[("taken", "本文")])
+    recovered = _search_denied(monkeypatch, directory.parent)
+    with pytest.raises(OSError):
+        wait_legacy.pending_stashes(("root-session", "root.json"), "taken", tmp_path)
+    with pytest.raises(OSError):
+        shared_sweep.files_under(directory / "run-a")
+    assert wait_legacy.retains("root-session", tmp_path)
+    recovered.append(True)
+    assert wait_legacy.pending_stashes(("root-session", "root.json"), "taken", tmp_path) == (
+        ("root-session", "root.json", "run-a"),
+    )
+
+
 def test_wait_reads_only_its_route_and_the_handed_off_stashes(wait_environment, tmp_path, monkeypatch, capsys):
     """無関係なrootの旧runは読まず、写し済みのrunは記録を読み直さない。  pyfltr: allow-comment"""
     _write_own_status(wait_environment, [])
