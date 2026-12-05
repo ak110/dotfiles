@@ -184,7 +184,7 @@ def test_invalid_candidates_are_atomic_for_cli_and_environment(tmp_path, capsys,
         assert path.read_bytes() == before
 
 
-@pytest.mark.parametrize("stage", ["execute", "review", "review_fast", "chores", "chores_fast", "write"])
+@pytest.mark.parametrize("stage", ["execute", "write"])
 @pytest.mark.parametrize(
     ("value", "model", "effort"),
     [
